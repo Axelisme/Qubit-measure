@@ -41,6 +41,41 @@ def test_joint_capacitive_lc_directional_and_gibbs() -> None:
     )
 
 
+@pytest.mark.parametrize("temperature_k", [0, 0.08])
+def test_signed_bath_spectrum_matches_unit_coupling_rates(temperature_k: float) -> None:
+    from zcu_tools.simulate import baths
+
+    assert callable(getattr(baths, "bath_spectrum", None)), (
+        "signed bath spectrum is missing"
+    )
+    channels = (
+        baths.CapacitiveLoss(0.3, 1e6),
+        baths.InductiveLoss(0.8, 1e8),
+        baths.QuasiparticleLoss(8.0, 1e-6),
+        baths.ChargeImpedance(50.0),
+        baths.FluxLineLoss(50.0, 400.0),
+        baths.PurcellLoss(7.08, 0.007),
+    )
+    unit_coupling = np.array([[0, 1], [1, 0]], dtype=complex)
+    for channel in channels:
+        gaps = np.array([[7.08, -7.08], [-0.2, 0.2]])
+        spectrum = baths.bath_spectrum(gaps, temperature_k, channel)
+        assert spectrum.shape == gaps.shape
+        for positive, negative, gap in (
+            (spectrum[0, 0], spectrum[0, 1], 7.08),
+            (spectrum[1, 1], spectrum[1, 0], 0.2),
+        ):
+            rates = baths.directional_rates(
+                np.array([0.0, gap]),
+                unit_coupling,
+                channel,
+                temperature_k=temperature_k,
+            )
+            np.testing.assert_allclose(
+                [positive, negative], rates[[0, 1], [1, 0]], rtol=1e-14, atol=0
+            )
+
+
 def test_quasiparticle_low_temperature_is_finite_zero_temperature_limit() -> None:
     from zcu_tools.simulate.baths import QuasiparticleLoss, directional_rates
 

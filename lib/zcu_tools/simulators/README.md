@@ -61,14 +61,15 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 這張表列能使用的物理效果與已知限制，不是個別脈衝或工作點的驗收表。Integer fluxonium 使用 single 後端。[ADR-0086 的標籤與支援格](../../../docs/adr/0086-simulator-charter.md#機制標籤)決定哪些機制列入範圍；[ADR-0096 的場景與完整 Run 驗證](../../../docs/adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)說明怎樣比較精度和耗時。表內的估計只適用所標的版本與輸入，不代表目前 Run 成本。要判定一份編譯序列能否取數，先查該工廠的通道路由及讀出限制。
 
-使用者 2026-12-05 選擇 FTF 的相干轉移、四環境的 Purcell 與有條件支援 MIST，並排除靜態 TLS、顯式腔 Fock 態及需要外部輸入的板卡響應。MIST 目前未實作是功能狀態，不是另一次裁定。各列連固定版本的歷史 README 時，只用該版本所記的比較，不把它當目前的量測或獨立收據。
+使用者 2026-12-05 選擇 FTF 的相干轉移、四環境的 Purcell 與有條件支援 MIST，並排除靜態 TLS、顯式腔 Fock 態及需要外部輸入的板卡響應。各列連固定版本的歷史 README 時，只用該版本所記的比較，不把它當目前的量測或獨立收據。
 
 | 機制與狀態 | 可用效果、估計與限制 |
 | --- | --- |
 | 支援：Markov 浴、退相干、數值漂移、源線響應、投影與 ADC CTMC | 物理組裝見上方環境入口。中段觸發讀出投影至 rank-1 DC 能態，不依 IQ 群集，也不做資料相依的 active reset。White noise 沒有脈衝響應。 |
 | 支援：FTF secular coherence transfer | 歷史無驅動比較 `e13f88081` 的四個預設模型中，拿掉 pair-complete transfer，FTF Q1/Q2 的 Ramsey T₂ 改變約 29%，其餘環境小於 10⁻⁵%。這不是現行路由或其他輸入的誤差界。見[無驅動量測](../../../docs/discussions/2026-12-06-secular-coherence-transfer.md#後記2026-12-07-重量與速度驗收)及下方驅動證據。 |
 | 支援：各環境保留躍遷的 Purcell 損耗 | 預設 DC 點的 0→3 linewidth 相對本徵值增加 12.54%（FTF F2，`e357af4e6`）、21.83%（Six Q6，`0499d6a14`）、1046.72%（Integer，`5944106ba`）。[FTF 雙腔模型](ftf/physics/README.md)不含共線交叉阻尼，二階估計要求耦合遠小於 detuning。[Fluxonium 模型](../simulate/fluxonium/README.md)為強混合能態也指派不同的 dressed state；Fock 截斷只在預設 DC 檢查過。見[DC／STIRAP 輸入與 Run 計時條件](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#purcell-measurement-inputs)。 |
-| 支援但待實作：四個環境的 MIST | MIST 是量測誘發態轉移（measurement-induced state transitions）。FTF F2 在 `3b51c35` 的 `chain_power` 工作點（7.079687937 GHz、2100.801 ns、n̄=447.75），有限脈衝躍遷估計為 59.04%。先試 Purcell 式近似；抽樣 proxy 沒有包括算表，不能代替完整 Run。把算表納入 [ADR-0086 的完整 Run 成本關](../../../docs/adr/0086-simulator-charter.md#成本關與數值精度)。若加速後仍不過關，single、six、integer 優先考慮不建模。見[歷史查表與抽樣估計](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
+| 支援：FTF 的 MIST | MIST 是量測誘發態轉移（measurement-induced state transitions）。以 `3b51c35` 的 F2 `chain_power` 工作點為例（7.079687937 GHz、2100.801 ns、n̄ 約 450）。以 `f1e8d8f1b` 為基準的 Colab 原型讓腔場按線寬升降，估計每次讀出額外離開機率約 2 個百分點。突開突關的定幅場會把暫時混態的成分算成離開，不能用來估實際讀出。見 [FTF 讀出 MIST 的做法與界線](ftf/environment/README.md#讀出的-mist)。 |
+| 支援但待實作：single、six、integer 的 MIST；影響未估 | 等共用加速完成後，按各環境的工作點、脈衝及損耗估影響，不能拿 FTF 的數值代替。見 [ADR-0086 的凍結條件](../../../docs/adr/0086-simulator-charter.md#機制清單的凍結)。 |
 | 不建模，只報警告：跨讀出殘場 | 在 n̄=1、間隔 5/κ 的 toy，加入殘場使第二讀 assignment 降約 10%（FTF、single、six）或 0.5%（integer）；FTF `55fd73d2`，其餘 `de076f5488`。不外推至別的脈衝。每次讀出仍從真空開始；[ADC 警告](../simulate/adc/README.md#residual-field-between-reads)不改 IQ。將殘場納入 IQ 不是主要需求，還會增加前後狀態配對類別，見[撤回的理由](../../../docs/simulator-attempts/2026-12-09-readout-residual-field-carry.md#為何採用或否決)和[歷史 toy 輸入與 A/B/C 計時](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |
 | 支援：逐發讀出跳躍續接 | FTF、single、integer 和 six 的 raw 與 decimated 沿用前一讀抽到的態。Compact bins 不帶逐發的前後讀配對。見 [ADR-0094 的續接規則與近似](../../../docs/adr/0094-simulation-readout.md#projective-chain)及[下方的量測與磁通邊界](#讀出續接的量測與磁通邊界)。 |
 | 不建模：靜態 TLS | `3b51c35` 的預設 FTF，對每 qubit 做 100,000 次 prior 抽樣，T1 相對改變中位數約 16%，第 5 至第 95 百分位約 2%–72%。單點可用既有 bath 損耗吸收，不能再現隨 flux 的 T1 凹陷；非指數 T1、向上率未估，其餘環境缺裝置 TLS 輸入。見[分位數與 T1 計時](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulators/README.md#mechanism-catalog)。 |

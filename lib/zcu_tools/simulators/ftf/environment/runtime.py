@@ -69,9 +69,13 @@ from zcu_tools.simulators import _warmup_process
 from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.ftf.config import FTFSettings, load_ftf, parse_ftf
+from zcu_tools.simulators.ftf.environment._photon_tables import PhotonTableCache
+from zcu_tools.simulators.ftf.environment._span_mist import SpanMist
+from zcu_tools.simulators.ftf.environment._triggered_mist import TriggeredMist
 from zcu_tools.simulators.ftf.environment.acquisition import FTFAcquisitionOptions
 from zcu_tools.simulators.ftf.environment.cavity import (
     CavityEvolutionOptions,
+    CavityMist,
     ProjectionChainEvolution,
     ProjectiveCapture,
     ProjectiveNodeSpan,
@@ -102,6 +106,7 @@ from zcu_tools.simulators.ftf.environment.template import (
     FTFTemplatePlan,
     plan_template,
 )
+from zcu_tools.simulators.ftf.physics import JointModel, PhotonTransitions, Resonator
 from zcu_tools.simulators.preparation_cache import PreparationCache
 from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
 from zcu_tools.simulators.readout_limits import ReadoutPhotonWarnings
@@ -165,6 +170,7 @@ def _readout_distribution(
     plans: tuple[FTFTemplatePlan, ...],
     point_dims: tuple[int, ...],
     projected: ProjectionChain | None,
+    mist: TriggeredMist,
 ) -> ProjectionReadout | ProjectionChain:
     if projected is not None:
         order = np.argsort(evolved.points)
@@ -190,6 +196,11 @@ def _readout_distribution(
     )
     populations = batch_populations(evolved.densities, basis, basis)
     probabilities[evolved.points] = normalize_populations(populations)
+    for plan in plans:
+        for local, point in enumerate(plan.batch.points):
+            before = mist.read(plan, local, 0).before
+            if before is not None:
+                probabilities[point] = probabilities[point] @ before
     return ProjectionReadout.unprojected(
         probabilities.reshape((*point_dims, state_count))
     )
@@ -650,6 +661,7 @@ class FTFAcquire:
         options: CavityEvolutionOptions,
         model: ModelSource,
         reference: EvolutionResult | None,
+        mist: CavityMist,
     ) -> tuple[EvolutionResult, ProjectionChainEvolution | None]:
         owner = self._source
         settings = owner.effective_settings
@@ -665,10 +677,12 @@ class FTFAcquire:
             return evolved, None
         if any(any(plan.projective_reads) for plan in plans):
             projection = evolve_projection_chain(
-                owner.engine, plans, facts, settings, options=options
+                owner.engine, plans, facts, settings, options=options, mist=mist
             )
             return projection.result, projection
-        return evolve_plans(owner.engine, plans, facts, settings, options=options), None
+        return evolve_plans(
+            owner.engine, plans, facts, settings, options=options, mist=mist.span
+        ), None
 
     def _prepare(
         self,
@@ -703,7 +717,13 @@ class FTFAcquire:
             photon_monitor = FTFPhotonMonitor(facts, fractions)
             options = replace(options, photon_monitor=photon_monitor)
         model, reference = self._round_model(plans, facts, options)
-        evolved, projection = self._evolve(plans, facts, options, model, reference)
+        mist = CavityMist(
+            TriggeredMist(facts, owner.photon_transitions, cancel=options.cancel),
+            SpanMist(facts, owner.photon_transitions),
+        )
+        evolved, projection = self._evolve(
+            plans, facts, options, model, reference, mist
+        )
         if owner.telemetry is not None:
             self.routing.append(evolved.paths)
         # Retain solve diagnostics even when ADC preparation rejects a row.
@@ -734,6 +754,7 @@ class FTFAcquire:
                     plans,
                     acquire.point_dims,
                     None if projection is None else projection.readout,
+                    mist.triggered,
                 )
             except PopulationValidationError as error:
                 owner.evaluations = (
@@ -883,6 +904,7 @@ class FTFSource:
         self.evaluations: tuple[FTFNumericUse, ...] = ()
         self._session: FTFAcquire | None = None
         self._facts: FTFModelFacts | None = None
+        self._photon_tables = PhotonTableCache()
         self.preparation_cache: PreparationCache[_Prepared] = PreparationCache()
         self._dimensions: OrderedDict[bytes, int] = OrderedDict()
         self.envelope_encoder = EnvelopeEncoder()
@@ -973,6 +995,24 @@ class FTFSource:
                 self.effective_settings, snapshot, history=self._history
             )
         return self._facts
+
+    def photon_transitions(
+        self,
+        joint: JointModel,
+        resonators: tuple[Resonator, Resonator],
+        cavity: int,
+        max_photons: float,
+    ) -> PhotonTransitions:
+        """Borrow or build a fixed-DC photon table in this environment's cache.
+
+        Inputs follow PhotonTransitions: a DC joint model, its two resonators,
+        zero-based cavity index, and maximum mean photon count. The caller
+        decides whether a read needs a table. Tables survive acquire boundaries
+        but not environment close. A closed source raises RuntimeError.
+        """
+        if self._closed:
+            raise RuntimeError("FTF source is closed")
+        return self._photon_tables.get(joint, resonators, cavity, max_photons)
 
     def retire_raw_plans(self) -> None:
         """Drop the current session's raw plans without affecting diagnostics."""
@@ -1114,7 +1154,7 @@ class FTFSource:
         )
 
     def close(self) -> None:
-        """Release preparations, dimensions, model/source usage and Engine; safe to repeat."""
+        """Release preparations, DC tables, model/source usage and Engine; safe to repeat."""
         if self._session is not None:
             self._session.invalidate()
             self._session = None
@@ -1122,6 +1162,7 @@ class FTFSource:
             self._facts.close()
         self._facts = None
         self._clear_preparations()
+        self._photon_tables.clear()
         self.envelope_encoder.clear()
         self._closed = True
         self.engine.close()

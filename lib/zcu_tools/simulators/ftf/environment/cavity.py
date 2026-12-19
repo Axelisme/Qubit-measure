@@ -1,7 +1,7 @@
 """Sequential FTF density and dominant-branch cavity memory composition."""
 
-from collections.abc import Callable, Collection, Generator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
 
@@ -33,7 +33,6 @@ from zcu_tools.simulate.evolution import (
     StarkOrderInversion,
     TimelineBatch,
     merge_path_diagnostics,
-    read_capture_metadata,
     segment_spans,
 )
 from zcu_tools.simulators.ftf.config import FTFSettings
@@ -46,6 +45,14 @@ from zcu_tools.simulators.ftf.environment._cavity_timeline import (
 from zcu_tools.simulators.ftf.environment._cavity_timeline import (
     drive_onsets as _drive_onsets,
 )
+from zcu_tools.simulators.ftf.environment._projective_capture import (
+    ProjectiveCapture as ProjectiveCapture,
+)
+from zcu_tools.simulators.ftf.environment._span_mist import SpanMist, apply_to_density
+from zcu_tools.simulators.ftf.environment._triggered_mist import (
+    ReadBoundary,
+    TriggeredMist,
+)
 from zcu_tools.simulators.ftf.environment.numeric import EVOLUTION_BUDGET, resonators
 from zcu_tools.simulators.ftf.environment.photon_limits import FTFPhotonMonitor
 from zcu_tools.simulators.ftf.environment.template import FTFModelFacts, FTFTemplatePlan
@@ -54,50 +61,14 @@ from zcu_tools.simulators.ftf.physics import CavityDrive
 _CAVITY_SPAN_CACHE_BYTES = 512 * 1024**2
 
 
-class ProjectiveCapture:
-    """FTF-owned provenance alongside a single acquire's Engine recordings."""
+@dataclass(frozen=True)
+class CavityMist:
+    """One preparation's MIST integrators on either side of the read handoff."""
 
-    def __init__(self, buffer: CaptureBuffer) -> None:
-        self._buffer = buffer
-        self.spans: dict[str, object] = {}
-
-    @contextmanager
-    def recording(
-        self,
-        round_index: int,
-        point: int,
-        span: tuple[float, float],
-        provenance: dict[str, object],
-    ) -> Generator[None]:
-        """Associate one routing.evolve's recording with its FTF origin.
-
-        round_index is the zero-based software round. point is the original
-        flattened C-order acquisition index. span gives the absolute start and
-        end in ns.
-
-        provenance uses decimal-string Engine row IDs. The history route maps
-        them to tuples of DC state indices under histories. The chain route
-        supplies a zero-based event_index and maps them to DC state indices
-        under nodes. Before the first projection, the event and node state
-        are both None.
-
-        On exit, including failure, use the capture ID from the first row
-        appended in this scope. With no new row, write nothing. The explicit
-        round_index, point and span_ns take precedence over provenance keys.
-        """
-        before = len(self._buffer.records)
-        try:
-            yield
-        finally:
-            records = self._buffer.records
-            if len(records) > before:
-                capture_id = read_capture_metadata(records[before])["capture_id"]
-                self.spans[capture_id] = {
-                    **provenance,
-                    "round_index": round_index,
-                    "point": point,
-                    "span_ns": span,
-                }
+    triggered: TriggeredMist
+    """Transfer before the handoff, using each triggered read's vacuum origin."""
+    span: SpanMist
+    """Transfer through an evolution span, including any incoming cavity field."""
 
 
 @dataclass(frozen=True)
@@ -562,6 +533,7 @@ class _ChainSolves:
     facts: FTFModelFacts
     options: CavityEvolutionOptions
     cache: CavityAverageCache
+    mist: SpanMist
     jump_transitions: dict[float, NDArray[np.float64]] = field(default_factory=dict)
     routing_facts: list[RoutingFacts] = field(default_factory=list)
     paths: list[PathDiagnostics] = field(default_factory=list)
@@ -635,10 +607,12 @@ class _ChainSolves:
         point = layer.point
         nodes = tuple((row_id, state) for row_id, (state, _) in layer.nodes.items())
         batches = []
+        transfers = {}
         with options.reading():
             for row_id, (_, timeline) in layer.nodes.items():
                 if options.cancel is not None and options.cancel.is_set():
                     raise Cancelled()
+                transfers[row_id] = timeline.transfers(step, self.mist).get(0)
                 batches.append(
                     timeline.advance(step, points=np.array([row_id], dtype=np.int64))
                 )
@@ -677,8 +651,11 @@ class _ChainSolves:
                     f"{location} batch states {[state for _, state in nodes]}"
                 )
                 raise
-        for row_id, density in zip(result.points, result.densities, strict=True):
-            layer.nodes[row_id][1].density = density[None]
+        with options.reading():
+            for row_id, density in zip(result.points, result.densities, strict=True):
+                layer.nodes[row_id][1].density = apply_to_density(
+                    density, transfers[row_id]
+                )[None]
         self.routing_facts.extend(result.routing_facts)
         self.paths.append(result.paths)
         self.spans.append(
@@ -707,12 +684,11 @@ def _project_chain_point(
     solves: _ChainSolves,
     timeline: _CavityTimeline,
     pulses: tuple[ReadoutPulse, ...],
-    read_starts: tuple[float, ...],
-    controls: tuple[float, ...],
+    reads: tuple[ReadBoundary, ...],
     floor: float,
 ) -> _PointChain:
     spans = timeline.spans[0]
-    end = float(timeline.batch.end_ns[0])
+    end = reads[-1].start_ns
     indices = {start: step for step, (start, _) in enumerate(spans)}
     indices[end] = len(spans)
     point = int(timeline.batch.points[0])
@@ -720,27 +696,24 @@ def _project_chain_point(
     solves.advance(
         _NodeLayer(point, None, {prefix_id: (None, timeline)}),
         timeline,
-        range(indices[read_starts[0]]),
+        range(indices[reads[0].start_ns]),
     )
     with solves.options.reading():
         initial = normalize_populations(timeline.density[0].diagonal().real)
+        if reads[0].mist.before is not None:
+            initial = initial @ reads[0].mist.before
     marginal, density = initial, timeline.density[0]
     departures, free, continued, skipped = [], [], [], []
-    monitor = solves.options.photon_monitor
-    for event, (start, control, stop) in enumerate(
-        zip(read_starts, controls, (*read_starts[1:], end), strict=True)
-    ):
+    onsets = timeline.onsets[0] if solves.options.photon_monitor is not None else {}
+    for event, (read, next_read) in enumerate(zip(reads[:-1], reads[1:], strict=True)):
         if solves.options.cancel is not None and solves.options.cancel.is_set():
             raise Cancelled()
+        start, control, stop = read.start_ns, read.control_ns, next_read.start_ns
         with solves.options.reading():
-            if monitor is not None:
-                for onset, tones in timeline.onsets[0].items():
-                    if start <= onset < control:
-                        monitor.observe_drive(
-                            tones, marginal @ solves.jump_transition(onset - start)
-                        )
-            free.append(control - start)
-            pending = marginal @ solves.jump_transition(free[-1])
+            duration, pending, bridge = read.propagate_free(
+                marginal, solves.jump_transition, onsets, solves.options.photon_monitor
+            )
+            free.append(duration)
             departure = np.eye(len(initial))
         outputs = {}
         if control < stop:
@@ -776,9 +749,11 @@ def _project_chain_point(
                 density = np.diag(leftover).astype(np.complex128)
                 for state, output in outputs.items():
                     density += pending[state] * output
-            else:
+            if next_read.mist.before is not None:
+                departure = departure @ next_read.mist.before
+            if stop != end:
                 marginal = pending @ departure
-            departures.append(departure)
+            departures.append(departure if bridge is None else bridge @ departure)
     return _PointChain(
         initial,
         tuple(free),
@@ -796,20 +771,22 @@ def evolve_projection_chain(
     settings: FTFSettings,
     *,
     options: CavityEvolutionOptions,
+    mist: CavityMist,
 ) -> ProjectionChainEvolution:
     """Evolve each point's ordered projective layers into ADC transition rows.
 
     Plans have a common topology with at least one nonterminal projection per
-    point. Before the first control after each read, propagate populations by
-    DC jump rates and build the fields from vacuum in each state's branch. If
-    control follows, evolve the states whose control-onset marginal meets the
-    floor; skipped rows are identity. Terminal density retains the evolved
-    coherences. No sampled ADC state feeds back into ensemble solves. Errors
+    point. Before the first control or nonzero probe after each read, propagate
+    populations by DC jump rates and the borrowed MIST tables, and build the
+    fields from vacuum in each state's branch. If control or a probe follows,
+    evolve the states whose marginal at the handoff meets the floor. Skipped
+    rows stay in the source state through the continuation. Terminal density
+    retains the evolved coherences. No sampled ADC state feeds back into ensemble solves. Errors
     retain span and node context. Stop raises Cancelled without a partial result.
     """
     points = np.concatenate([plan.batch.points for plan in plans])
     cache = CavityAverageCache(max_bytes=_CAVITY_SPAN_CACHE_BYTES)
-    solves = _ChainSolves(engine, facts, options, cache)
+    solves = _ChainSolves(engine, facts, options, cache, mist.span)
     rows = []
     try:
         pair = resonators(settings)
@@ -821,7 +798,9 @@ def evolve_projection_chain(
                     *(p for read in reads for p in read.pulses),
                 )
                 starts = tuple(read.start_ns for read in reads)
-                batch, controls = control_boundaries(batch, starts, facts.joint.dc_flux)
+                batch, controls = control_boundaries(
+                    batch, starts, facts.joint.dc_flux, plan.cavity_drives[point]
+                )
                 timeline = _CavityTimeline(
                     batch,
                     segment_spans(batch),
@@ -831,14 +810,16 @@ def evolve_projection_chain(
                     (_drive_onsets(plan.cavity_drives[point]),)
                     if options.photon_monitor is not None
                     else (),
+                    (pulses,),
                 )
+                with options.reading():
+                    boundaries = mist.triggered.boundaries(plan, point, controls)
                 rows.append(
                     _project_chain_point(
                         solves,
                         timeline,
                         pulses,
-                        starts,
-                        controls,
+                        boundaries,
                         settings.numerics.projection_weight_floor,
                     )
                 )
@@ -880,15 +861,16 @@ def evolve_plans(
     settings: FTFSettings,
     *,
     options: CavityEvolutionOptions,
+    mist: SpanMist,
 ) -> EvolutionResult:
     """Advance cavity-driven templates through evolution-owned final spans.
 
     plans share facts.source and contain absolute common-origin numeric controls.
     settings supplies the resonator parameters used by facts. options supplies
     the routing policy, telemetry switch and read-only cancel query. Each span
-    receives the preceding DC density unchanged and all cavity branches start
-    from the previous main branch's final field. The main branch is the maximum
-    span-start population, ties choosing the lowest DC energy. This is a
+    receives the preceding DC density after any span-end MIST kick. All cavity
+    branches start from the previous main branch's final field. The main branch
+    is the maximum span-start population, ties choosing the lowest DC energy. This is a
     semiclassical approximation, not quantum cavity-state entanglement.
 
     With no cavity drives, retains the original single evolve call without
@@ -931,11 +913,14 @@ def evolve_plans(
                 tuple(_drive_onsets(pulses) for pulses in plan.cavity_drives)
                 if options.photon_monitor is not None
                 else (),
+                plan.cavity_drives,
             )
             for plan in plans
             if any(plan.cavity_drives)
         ]
-        return _evolve_cavities(engine, plans, facts, timelines, options=options)
+        return _evolve_cavities(
+            engine, plans, facts, timelines, options=options, mist=mist
+        )
     finally:
         cache.clear()
 
@@ -947,6 +932,7 @@ def _evolve_cavities(
     timelines: list[_CavityTimeline],
     *,
     options: CavityEvolutionOptions,
+    mist: SpanMist,
 ) -> EvolutionResult:
     plain = tuple(plan.batch for plan in plans if not any(plan.cavity_drives))
     paths = []
@@ -966,6 +952,7 @@ def _evolve_cavities(
     )
     for step in range(steps):
         with options.reading():
+            transfers = [timeline.transfers(step, mist) for timeline in timelines]
             batches = tuple(
                 timeline.advance(step, photon_monitor=options.photon_monitor)
                 for timeline in timelines
@@ -975,10 +962,16 @@ def _evolve_cavities(
         paths.append(result.paths)
         routing_facts.extend(result.routing_facts)
         offset = 0
-        for timeline in timelines:
-            count = len(timeline.batch.points)
-            timeline.density = result.densities[offset : offset + count]
-            offset += count
+        with options.reading():
+            for timeline, kicks in zip(timelines, transfers, strict=True):
+                count = len(timeline.batch.points)
+                densities = result.densities[offset : offset + count]
+                if kicks:
+                    densities = densities.copy()
+                    for point, transfer in kicks.items():
+                        densities[point] = apply_to_density(densities[point], transfer)
+                timeline.density = densities
+                offset += count
     output_points.extend(timeline.batch.points for timeline in timelines)
     output_densities.extend(timeline.density for timeline in timelines)
     played_points = np.concatenate(output_points)

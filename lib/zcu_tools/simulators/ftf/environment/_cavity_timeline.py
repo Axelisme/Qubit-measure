@@ -7,6 +7,7 @@ from numpy.typing import NDArray
 
 from zcu_tools.simulate.adc import ReadoutPulse
 from zcu_tools.simulate.evolution import SegmentShift, TimelineBatch, first_control_ns
+from zcu_tools.simulators.ftf.environment._span_mist import SpanMist
 from zcu_tools.simulators.ftf.environment.photon_limits import FTFPhotonMonitor
 from zcu_tools.simulators.ftf.physics import CavityDrive
 
@@ -23,18 +24,29 @@ def drive_onsets(
 
 
 def control_boundaries(
-    batch: TimelineBatch, reads: tuple[float, ...], dc_flux: NDArray[np.float64]
+    batch: TimelineBatch,
+    reads: tuple[float, ...],
+    dc_flux: NDArray[np.float64],
+    probes: tuple[ReadoutPulse, ...],
 ) -> tuple[TimelineBatch, tuple[float, ...]]:
-    """Insert first-control cuts for the read intervals of a single-point batch."""
+    """Cut each read interval at its first control, nonzero probe, or next read."""
     stops = (*reads[1:], float(batch.end_ns[0]))
-    controls = tuple(
-        float(first_control_ns(batch, start, stop, dc_flux=dc_flux)[0])
-        for start, stop in zip(reads, stops, strict=True)
+    probe_starts = tuple(
+        p.start_ns for p in probes if p.amplitude != 0 and p.end_ns > p.start_ns
     )
+    controls = []
+    for start, stop in zip(reads, stops, strict=True):
+        control = float(first_control_ns(batch, start, stop, dc_flux=dc_flux)[0])
+        controls.append(
+            min(
+                (onset for onset in probe_starts if start <= onset < control),
+                default=control,
+            )
+        )
     existing = batch.segment_boundaries[0] if batch.segment_boundaries else ()
     # A filtered ramp can leave DC inside an Evolution span.
     boundaries = tuple(sorted(set(existing).union(controls)))
-    return replace(batch, segment_boundaries=(boundaries,)), controls
+    return replace(batch, segment_boundaries=(boundaries,)), tuple(controls)
 
 
 @dataclass
@@ -47,6 +59,19 @@ class CavityTimeline:
     density: NDArray[np.complex128]
     fields: NDArray[np.complex128]
     onsets: tuple[dict[float, tuple[ReadoutPulse, ...]], ...] = ()
+    pulses: tuple[tuple[ReadoutPulse, ...], ...] = ()
+
+    def transfers(self, step: int, mist: SpanMist) -> dict[int, NDArray[np.float64]]:
+        """Get nonidentity kicks by local point, before advance changes the fields."""
+        transfers = {}
+        for point, (spans, pulses, initial) in enumerate(
+            zip(self.spans, self.pulses, self.fields, strict=True)
+        ):
+            if step < len(spans):
+                transfer = mist.transfer(pulses, spans[step], initial)
+                if transfer is not None:
+                    transfers[point] = transfer
+        return transfers
 
     def advance(
         self,

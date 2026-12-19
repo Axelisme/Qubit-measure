@@ -39,7 +39,23 @@ SQUID 不套 fluxonium 的電感損耗或準粒子通道。讀出腔各自提供
 
 [`readout_model(joint, resonators)`](model.py) 回傳 DC 的 [ADC `ReadoutModel`](../../../simulate/adc/README.md#readout-model)，由環境接上實際 receiver。條件頻率的虛躍遷和取遍保留的 local product，不限於演化保留的 M 態，也不把漏出態當零色散位移。ADC 用 [`JointModel.readout_rates_per_ns`](model.py) 供給的含 Purcell 方向率算讀出事件內的跳變；矩陣軸順序見該方法。殘餘磁通和重疊控制的讀出假設見 [ADR-0094〈固定訊號契約與重現〉](../../../../../docs/adr/0094-simulation-readout.md#固定訊號契約與重現)。Flat、mux 和 shaped 的場求解入口見 [FTF 讀出與取樣](../environment/README.md#readout-and-sampling)。
 
-FTF 不另設雙頻 solver，也不加 drive-dressed bath。要追弱 probe 的 Floquet 選路，查 [Evolution kernel 表](../../../simulate/evolution/README.md#kernel-summary)。其中週期 `k=0` playback 的 [`advance_periodic`](../../../simulate/evolution/kernels/_floquet_k0.py) 用 adaptive step-doubled RK4 積分一個週期的 channel，對整週期取冪重用，再積分不足一週期的尾段。
+FTF 的演化不另設雙頻 solver，也不向 Evolution 加入 drive-dressed bath。要追弱 probe 的 Floquet 選路，查 [Evolution kernel 表](../../../simulate/evolution/README.md#kernel-summary)。其中週期 `k=0` playback 的 [`advance_periodic`](../../../simulate/evolution/kernels/_floquet_k0.py) 用 adaptive step-doubled RK4 積分一個週期的 channel，對整週期取冪重用，再積分不足一週期的尾段。
+
+## 光子躍遷表
+
+[`PhotonTransitions`](photon_transitions.py) 用 DC 保留基底、共用方向浴及兩個讀出腔的 Purcell 損耗，為指定的腔建光子躍遷表。它在光子網格上算一個裸腔載波週期，同時取準能階交叉和場混態後的額外耗散。扣除的真空方向率與 ADC 用的是同一份固定 DC 模型資料。交叉附近三個光子數標準差內，同一能態對只用交叉率。表預留五個標準差，最多 1000 顆光子；超過上限只保留端點的額外耗散。較高級的表沿用同一物理鍵已有的低級格點和 Floquet 分支終點，只推進新格點。
+
+側帶耗散以每一格點、每個浴的最大矩陣元平方為基準。低於或等於該最大值的 10⁻⁶ 的項不求浴譜；頻率差小於 20 MHz 的項和 Purcell 浴保留原本 10⁻¹² 的門檻。零頻率項由交叉模型處理，不算側帶耗散。所有浴都略過 Boltzmann 因子低於 exp(−30) 的吸收項。這些門檻是數值近似，不是任意磁通、損耗或脈衝的誤差界。
+
+`integrated_rates` 接受各時間段、各 DC 態的平均光子數，回傳 `[起始態, 終態]` 的額外躍遷率時間積分。兩顆腔同時有光子時，先相加兩張表的積分率，再由 `transfer_from_rates` 以單一 Markov 矩陣指數求轉移機率。單腔的 `transfer` 依序做這兩步。這項近似不重算逐段量子演化、不建腔的 Fock 空間，也不含零光子時已存在的躍遷率。
+
+### 光子躍遷表的適用界線
+
+表只涵蓋保留能階間的躍遷。超過 1000 顆光子不加入新交叉或新躍遷，不模擬腔頻隨光子數改變，也不計入光子使高能階衰減變慢的部分。F1 與 F2 躍遷頻率幾乎相等的 DC 點，零光子時兩態已混合，交叉公式不適用。
+
+建表預篩對弱光額外耗散的估計乘 14。這是 `46db098bc` 用 11 個磁通點、兩顆腔、968 格校準得到的經驗裕量，不是上界。這組格點沒有漏掉需建表的案例；其他接近單光子共振的磁通點，在極弱光下仍可能漏算。
+
+`94555daa5` 的 Colab 格點對照用預設 FTF 的 24 個保留態。每腔用 2100.8 ns 方波和 1500 ns 殘場衰減，把 `√n̄` 格距由 0.50 減半至 0.25，量每個初態的額外離開機率。四個計算態最大差 0.34 個百分點。部分高態在受測的 900 或 1000 顆光子未達 1 個百分點的收斂門檻，最大差 4.1 個百分點，出現在 R2 的 1000 顆光子，初態為以 `|110⟩` 為主的 DC 索引 9。這是該版本的單次讀出對照，不是現行內插的通用誤差界。
 
 <a id="cavity-drive-composition"></a>
 

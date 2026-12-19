@@ -12,7 +12,7 @@ ADC 從固定 DC 模型、脈衝、樣點與已排序的古典布居產生 IQ。
 | 不配置逐發陣列的讀出統計 | [`PreparedStatistics`／`round_statistics`](readout_batch.py)；見[條件均值如何生成統計](#integrated-chain-statistics)。 |
 | 保留跨讀出配對的逐發積分 IQ | [`PreparedRawShots`／`ADCRawShots`](raw.py)；見 [raw 的材料化、Stop 與 memo](#integrated-raw-shots)。 |
 | 保留每個 ADC 樣點 | [`sample_traces`](sampling.py)；見[逐發 trace](#raw-sampling)。 |
-| 不含 receiver 的腔場或二階 moments | [`cavity_fields`／`cavity_field_average`](cavity.py)；見[腔場 span](#cavity-span)。 |
+| 不含 receiver 的腔場、光子數或二階 moments | [`cavity_fields`／`cavity_photons`／`cavity_field_average`](cavity.py)；見[腔場 span](#cavity-span)。 |
 
 ## Readout model
 
@@ -72,6 +72,8 @@ Roughness 用 512 個 Gaussian spectral modes 與獨立均勻相位，從 `SeedS
 
 [`cavity_fields`／`cavity_field_average`](cavity.py) 用 emitted time，場是 model rotating reference 的 `sqrt(photons)`。`cavity_fields` 回 `(time,state,cavity)`，`cavity_field_average` 回期間 photon occupations 和同時刻的 field products，不作布居混合或 receiver 校正。預設真空、起始時間 0；指定 `initial_field` 時以同一 `(cavity,)` 場初始化所有態，從 `initial_time_ns` 向後推。早於起始時間的查詢拒絕，不重啟 pulse 的相位或 envelope 時鐘。Flat 用解析傳播和二階積分；小區塊有[共享積分與 augmented exponential fallback](../../../../docs/simulator-attempts/2026-11-24-adc-cavity-product-integrals.md)。Shaped 用 ODE 和收斂的 quadrature，跨 pulse boundary、envelope corner 和 decay timescale 分段。
 
+[`cavity_photons`](cavity.py) 一次回傳 `(time,state,cavity)` 的光子數，不回傳場相位。平頂區段一次算區段內所有樣點，不逐點推進。成形 envelope 在每小段取中點作常數近似，載波相位仍連續。分段規則與初始條件見函式 docstring。[`cavity_flat_photons`](cavity.py) 批次計算各點獨立的真空起算平頂單音，結果多一個點軸。時刻可以逐點不同；若模態基底的條件數過大，沿用一般求解器。
+
 `CavityAverageCache.average` 重用 flat 二階 moments，`span` 另回所有態的末場。兩者共用預設 64 MiB 的容量；滿額不新增、不驅逐。呼叫端序列化存取並在 owner 壽命結束清除；回傳是獨立可寫陣列。`span` 只在起始時間等於 span start、兩個求解用同一組邊界、且鍵可精確表達時共用求解。兩腔每小段最多一 active tone 且 modes 條件良好時用解析 mode integrals；其他 flat span 用一般 coherent integrator。
 
 鍵保留模型、初場、pulse 順序、時序、carrier、phase、breakpoints 的型別與精確 bits。起點在 span end 之後或剛好相等的 pulse 振幅不區分 span keys。空 pulse tuple、早期歷史、shaped／opaque 或未證明等價的輸入不准入 span 快取。兩端須為有效 float64 查詢時間，若 rounding 使兩端重合則拋 `ValueError`。不需快取時直接呼叫場或平均 helper；[FTF 腔驅動](../../simulators/ftf/environment/README.md#cavity-drives)另說明怎麼交接末場。
@@ -84,9 +86,9 @@ Roughness 用 512 個 Gaussian spectral modes 與獨立均勻相位，從 `SeedS
 
 ### Projection chain sampling
 
-[`ProjectionChain`](projection.py) 收首次布居、方向率、自由時間與控制後轉移表；各欄形狀、索引順序與單讀約定見 docstring。ADC 用 [`jump_transfer`](_jump_transfer.py) 算自由時間的閉式轉移，再乘控制後轉移表，得到 `chain.transitions`。逐發準備要求各 ADC 模型的方向率與鏈相同。
+[`ProjectionChain`](projection.py) 收首次布居、方向率、自由時間與續接轉移表；各欄形狀、索引順序與單讀約定見 docstring。ADC 用 [`jump_transfer`](_jump_transfer.py) 算自由時間的閉式轉移，再乘續接轉移表，得到 `chain.transitions`。逐發準備要求各 ADC 模型的方向率與鏈相同。
 
-`free_ns` 從事件的布居起點（擁有該狀態的讀出起點）算到第一個控制；沒有控制時算到下一讀起點。逐發 raw 和 trace 從路徑起點耗用這段自由時間，最多到讀窗終點。讀窗橫跨兩個 block 時，路徑可能從較早的脈衝起算，因此窗內末段的跳躍可能不續接；自由時間的總長不變。ADC 用閉式轉移補完剩餘自由時間，再抽下一讀的起始態。該次 IQ 仍用不含控制的路徑。不觀測就不抽事件內跳躍，改用整段轉移表。在相同取樣身分下，續接不改第一讀的起始態、跳躍路徑或含雜訊 IQ。最後一讀不計算續接。改換逐發表示法時，必須保留各讀配對後的 joint I/Q 分佈，不能只保留各讀的邊際。
+`free_ns` 從事件的布居起點（擁有該狀態的讀出起點）算到環境提供的續算交界。交界通常是第一個控制，FTF 的非零未觸發腔音也可提前交界。不需續算時算到下一讀起點。逐發 raw 和 trace 從路徑起點耗用這段自由時間，最多到讀窗終點。讀窗橫跨兩個 block 時，路徑可能從較早的脈衝起算，因此窗內末段的跳躍可能不續接；自由時間的總長不變。ADC 用閉式轉移補完剩餘自由時間，再抽下一讀的起始態。該次 IQ 仍用不含控制的路徑。不觀測就不抽事件內跳躍，改用整段轉移表。在相同取樣身分下，續接不改第一讀的起始態、跳躍路徑或含雜訊 IQ。最後一讀不計算續接。改換逐發表示法時，必須保留各讀配對後的 joint I/Q 分佈，不能只保留各讀的邊際。
 
 同事件有入射場且有觀測的 ADC 共用 CTMC 路徑，讀窗內的跳躍保留腔場記憶。ADC 以 `SamplingIdentity` 的 seed 與完整 stream 作為 entropy，用用途及讀出座標派生本地 PCG64。起始態和跳躍按事件各用一串；同一事件內的所有發與點組仍共用一串跳躍亂數。接收雜訊按 ADC 編號和實體讀出各用一串。新增 ADC 若延長同事件的取樣時間範圍，即使 seed 相同，原 ADC 的逐發 IQ 也可能改變，其分佈不變。後一讀改變抽樣量，不改前面讀出的亂數或任何讀出的接收雜訊。跨讀的實體狀態仍可因續接而變。相同輸入、取樣身分與數值／RNG 版本可逐位元重現，不用全域 RNG，也不保證跨版本逐發相同。
 
