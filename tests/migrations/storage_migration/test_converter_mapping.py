@@ -138,23 +138,33 @@ def test_invalid_current_point_is_not_restored(
     assert point.read_text() == "invalid: true"
 
 
-@pytest.mark.parametrize("origin", ["manual", "missing-event", "invalid-time"])
-def test_historical_parameters_remain_evidence_and_unresolved_sources_stay_pending(
-    request_data: MigrationRequest, mapping: MigrationMapping, origin: str
+@pytest.mark.parametrize(
+    ("origin", "at", "valid_time"),
+    [
+        ("manual", "2025-09-30T00:00:00Z", True),
+        ("missing-event", "2025-09-30T00:00:00Z", True),
+        ("manual", "2025-09-30T00:00:00", False),
+    ],
+)
+def test_historical_parameter_source_requires_utc_not_a_ledger_event(
+    request_data: MigrationRequest,
+    mapping: MigrationMapping,
+    origin: str,
+    at: str,
+    valid_time: bool,
 ) -> None:
     request, source = write_run(replace(request_data, part="data"))
+    original = source.read_bytes()
     assert request.run_evidence is not None
     evidence = request.run_evidence.entries[0]
     parameter = LegacyParameterSnapshot(
         value=12.5,
         unit="MHz",
         source=LegacyParameterSource(
-            source="manual" if origin == "invalid-time" else origin,
+            source=origin,
             kind=None,
             run_id=None,
-            at="2025-09-30T00:00:00"
-            if origin == "invalid-time"
-            else "2025-09-30T00:00:00Z",
+            at=at,
             stderr=0.2,
             cloned_from=None,
         ),
@@ -170,6 +180,13 @@ def test_historical_parameters_remain_evidence_and_unresolved_sources_stay_pendi
     path = request.result_root.parent / "with-parameters.json"
     path.write_text(json.dumps(raw), encoding="utf-8")
     request = replace(request, run_evidence=load_run_evidence(path))
+    preview = migrate_storage(
+        replace(request, dry_run=True),
+        mapping=mapping,
+        validate_cfg=validate_cfg,
+        validate_native=noop_validation,
+    )
+    assert not preview.destination.database_path.exists()
     report = migrate_storage(
         request,
         mapping=mapping,
@@ -178,16 +195,18 @@ def test_historical_parameters_remain_evidence_and_unresolved_sources_stay_pendi
     )
     manifest = json.loads(manifest_path(request).read_text())
     assert manifest["evidence"] == raw
-    if origin == "manual":
-        assert len(report.converted_files) == 1
-        stored = read_migrated(report.converted_files[0].destination)
-        assert stored.cfg == evidence.cfg
-        assert len(report.moved_labber_files) == 1
+    if valid_time:
+        assert not preview.pending
+        assert not report.pending
+        (native,) = report.converted_files
+        assert read_migrated(native.destination).cfg == evidence.cfg
+        (preserved,) = report.moved_labber_files
+        assert preserved.destination.read_bytes() == original
     else:
         assert source.is_file()
         assert not report.converted_files
-        expected_reason = "timestamp" if origin == "invalid-time" else "missing-event"
-        assert any(expected_reason in item.reason for item in report.pending)
+        for result in (preview, report):
+            assert any("timestamp" in item.reason for item in result.pending)
 
 
 def test_planned_evidence_is_immutable_including_future_fields(

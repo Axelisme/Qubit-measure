@@ -15,7 +15,6 @@ from zcu_tools.datafile import (
 from zcu_tools.experiment.metadata import CfgSnapshot, RunMetadata, RunSnapshot
 from zcu_tools.resources.entry import (
     ArtifactKey,
-    ResultEntry,
     SaveLayout,
     new_run_id,
 )
@@ -47,23 +46,13 @@ _PRESERVATION_ONLY = {
 }
 
 
-def _check_evidence(evidence: LegacyRunEvidence, entry: ResultEntry | None) -> None:
+def _check_evidence(evidence: LegacyRunEvidence) -> None:
     if evidence.cfg is None:
         raise ValueError("cfg.cfg_type: missing explicit historical identity")
     if has_legacy_expression(evidence.cfg.values):
         raise ValueError("cfg: legacy expression cannot be converted")
     for path, parameter in evidence.snapshot.params.items():
-        source = parameter.source
-        parse_utc_time(source.at, f"snapshot.params.{path}.source.at")
-        if source.source != "manual":
-            if entry is None:
-                raise ValueError(f"snapshot.params.{path}: ledger source is not proven")
-            try:
-                entry.ledger.get(source.source)
-            except KeyError as exc:
-                raise ValueError(
-                    f"snapshot.params.{path}: unresolved ledger event {source.source!r}"
-                ) from exc
+        parse_utc_time(parameter.source.at, f"snapshot.params.{path}.source.at")
 
 
 def _run_metadata(
@@ -92,7 +81,6 @@ def _load_payload(
     source: Path,
     legacy: LegacyRunEvidence,
     session: MigrationSession,
-    entry: ResultEntry | None,
     mapping: MigrationMapping,
 ) -> Container:
     if legacy.cfg is None:
@@ -105,7 +93,7 @@ def _load_payload(
         raise ValueError(
             "source_hash: acquisition evidence disagrees with source bytes"
         )
-    _check_evidence(legacy, entry)
+    _check_evidence(legacy)
     payload, metadata = load_legacy_labber_payload(source, schema=schema)
     known_tags = {
         tag for tag, _cfg_type in mapping.data_schemas.keys() | _PRESERVATION_ONLY
@@ -175,7 +163,6 @@ def _validate_native(
 
 def _convert_run(
     session: MigrationSession,
-    entry: ResultEntry | None,
     mapping: MigrationMapping,
     legacy: LegacyRunEvidence,
     validate_cfg: Callable[[str, CfgSnapshot], None],
@@ -196,7 +183,7 @@ def _convert_run(
     device_snapshot = None
     if native is None or native.phase == "planned":
         try:
-            payload = _load_payload(source, legacy, session, entry, mapping)
+            payload = _load_payload(source, legacy, session, mapping)
             validate_cfg(legacy.experiment, cfg)
             projection = mapping.run_payload_projections.get(
                 (legacy.experiment, cfg.cfg_type)
@@ -329,7 +316,6 @@ def _convert_run(
 
 def convert_data(
     session: MigrationSession,
-    entry: ResultEntry | None,
     mapping: MigrationMapping,
     evidence_document: MigrationRunEvidenceDocument | None,
     validate_cfg: Callable[[str, CfgSnapshot], None],
@@ -337,8 +323,8 @@ def convert_data(
 ) -> None:
     """Convert evidence-backed Labber sources and preserve all original Labber bytes.
 
-    session owns fixed run identities and publication recovery. entry resolves
-    historical ledger references; mapping supplies disk schemas and optional
+    session owns fixed run identities and publication recovery. Parameter origins
+    stay in the historical evidence. mapping supplies disk schemas and optional
     canonical native-tag renames without changing historical callback identities.
     evidence_document is the selected complete historical evidence or None.
     validate_cfg purely checks the historical cfg before assignment/planning;
@@ -393,7 +379,7 @@ def convert_data(
             # The existing raw copy pass preserves these bytes and evidence.
             clear_pending(session, source, "run evidence")
             continue
-        _convert_run(session, entry, mapping, legacy, validate_cfg, validate_native)
+        _convert_run(session, mapping, legacy, validate_cfg, validate_native)
     preserve_database_files(session)
     session.manifest = replace(session.manifest, data_complete=True)
     session.checkpoint()
