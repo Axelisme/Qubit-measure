@@ -108,7 +108,9 @@ Roughness 用 512 個 Gaussian spectral modes 與獨立均勻相位，從 `SeedS
 
 要重用 deterministic raw plan，用 `RawPlanOwner.bind(prepared, identity)`。Owner 以 prepared **物件身分**只保留當批 memo。換批（即使 A→B→A）先退役舊 generation；明示 `retire()` 清除當批，下一次 bind 才建新的。每個事件的條件轉移 CDF 在同一 active generation 只算一次。已交付來源保留原輸入，退役後可重算但不回填任一 memo。直接 bind 與 trace 不用 owner。[ADR-0094〈Integrated raw〉](../../../../docs/adr/0094-simulation-readout.md#integrated-raw)說明環境退役責任。
 
-同批、同模型、detuning bits 相同可共用 driven solve。一個 waveform 的 incident／detuning bits 相同時，two-mode vacuum table 可共用關閉前完全相等的 float64 pulse age，限 4 MiB；不合併鄰近時刻，ringdown 或不匹配照原求解，解調仍用原絕對時間。Cache 不存 RNG、抽到的態、跳躍、雜訊、IQ 或 Stop query。重用不改 seeded 輸出。
+同批的單 ADC flat chain 共用同一模型的[腔場矩陣與模態分解](_raw_line.py)。Detuning 的型別與位元相同才重用 driven solve，最多保留 128 組。以首樣點為原點的各段時間差、按原絕對時間計算的各點解調因子都逐位相同，才共用 memory prefix。重用索引的鍵與表合計上限 16 MiB，滿額後新格點各自建表。
+
+一個 waveform 的 incident／detuning bits 相同時，two-mode vacuum table 可共用關閉前完全相等的 float64 pulse age，限 4 MiB。鄰近時刻不合併，ringdown 或不匹配照原求解。Cache 不存 RNG、抽到的態、跳躍、雜訊、IQ 或 Stop query。重用不改 seeded 輸出。
 
 | Raw 路徑 | 適用條件與 fallback |
 | --- | --- |

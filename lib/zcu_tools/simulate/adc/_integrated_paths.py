@@ -352,7 +352,7 @@ class VacuumFields:
         )
         all_times = (
             self.times[0]
-            if len(self.times) == 1
+            if len(self.times) == 1 and all(p.envelope is None for p in pulses)
             else np.unique(np.concatenate(self.times))
         )
         self.end = max(self.start, float(all_times[-1]))
@@ -447,7 +447,12 @@ class VacuumFields:
         receiver = self.model.receiver
         # Background is already included carrier-wise in the fields and memory.
         calibrated = np.conj(outgoing) * receiver.gain * np.exp(1j * receiver.phase_rad)
-        iq = np.stack((calibrated.real, calibrated.imag), axis=-1)
+        # The contiguous complex buffer already holds interleaved I and Q.
+        iq = (
+            np.ascontiguousarray(calibrated)
+            .view(calibrated.real.dtype)
+            .reshape(*calibrated.shape, 2)
+        )
         iq += samples * receiver.offset
         return iq
 
@@ -639,6 +644,9 @@ _DRAW_INPUTS = (int64[::1], types.UniTuple(float64, 2), PATH_RATES_TYPE, types.n
 @warmup_njit("(_FLAT_MODES, _FLAT_GRID, *_PATH_STATE, complex128[::1])", nogil=True)
 def _jumped_sums(modes, grid, wave, step, output):
     """Accumulate a wave's vacuum and two-mode memory prefix differences."""
+    count = modes.decay.shape[1]
+    at_reference = np.empty(count, np.complex128)
+    weights = np.empty(count, np.complex128)
     for i, shot in enumerate(step.shots):
         state = wave.states[shot]
         left = wave.left[shot]
@@ -646,11 +654,15 @@ def _jumped_sums(modes, grid, wave, step, output):
         last = np.searchsorted(grid.times, step.right[i])
         if first != last:
             # E(t-left) = E(t-reference) E(reference-left), at actual times.
-            at_reference = modes.inverse[state] @ wave.memory[shot]
-            at_reference *= np.exp(-modes.decay[state] * (grid.times[0] - left))
+            np.dot(modes.inverse[state], wave.memory[shot], at_reference)
             rows = grid.memory[state]
+            for mode in range(count):
+                at_reference[mode] *= np.exp(
+                    -modes.decay[state, mode] * (grid.times[0] - left)
+                )
+                weights[mode] = rows[last, mode] - rows[first, mode]
             output[shot] += (grid.vacuum[last, state] - grid.vacuum[first, state]) - (
-                (rows[last] - rows[first]) @ at_reference
+                weights @ at_reference
             )
 
 
