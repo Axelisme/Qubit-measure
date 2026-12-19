@@ -260,7 +260,7 @@ def drive_track(
     Convert compiled start and duration ticks without resnapping (ADR-0084).
     Equal duration ticks give equal durations at any onset. The end is
     start_ns + duration_ns, within one ulp of the converted absolute end tick.
-    Phase retains the common t=0 carrier origin, including phase_reference_ticks.
+    Convert the per-point phase to radians and its scalar reference to exact ns.
     Signed gains and complex samples are unchanged; inactive rows remain masked.
     Returned arrays own read-only copies. No calibration or physics is applied.
     Invalid supports, shapes, sample values or indices raise ValueError through
@@ -271,15 +271,12 @@ def drive_track(
         time_base.ns(event.start_ticks),
         time_base.ns(event.duration_ticks),
         event.frequency_mhz / 1000,
-        np.deg2rad(event.phase_deg)
-        - 2
-        * np.pi
-        * event.frequency_mhz
-        * (time_base.ns(event.phase_reference_ticks) / 1000),
+        np.deg2rad(event.phase_deg),
         event.gain,
         envelope_specs(event, memo, time_base=time_base),
         event.envelope_index,
         event.active,
+        phase_reference_ns=time_base.exact_ns(event.phase_reference_ticks),
     )
 
 

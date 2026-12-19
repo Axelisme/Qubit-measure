@@ -10,6 +10,7 @@ import hashlib
 import json
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +32,7 @@ from .secular import (
     validate_coherence_groups,
 )
 
-FROZEN_PHYSICAL_VERSION = 3
+FROZEN_PHYSICAL_VERSION = 4
 """Physical decoding contract shared by manifests and standalone inputs.
 
 Bump when fields, units, dtypes, defaults or Engine-input reconstruction change.
@@ -58,7 +59,8 @@ class FrozenRecord:
     """Named numeric physics with opaque caller-owned JSON metadata.
 
     Hash properties reflect the current physical mapping: full identity for
-    physical_sha256 and only model namespaces removed for oracle_sha256.
+    physical_sha256; oracle_sha256 omits model namespaces and exact zero
+    phase references, preserving the numeric identity of zero-reference scenes.
     Writers calculate both; readers verify stored hashes before returning.
     Metadata is stored without interpreting caller fields. It carries no codec
     or solver policy. Constructing/reading a record does not construct a model.
@@ -77,7 +79,17 @@ class FrozenRecord:
         physical = json.loads(canonical_json(self.physical))
         for model in physical["models"]:
             del model["identity"]
+        _omit_zero_phase_references(physical)
         return digest(physical)
+
+
+def _omit_zero_phase_references(physical: dict[str, Any]) -> None:
+    # A metadata-only capture can have no batch. For numeric inputs, [0, 1]
+    # denotes precisely the old oscillator origin; nonzero references stay.
+    if "batch" in physical:
+        for track in physical["batch"]["tracks"]:
+            if not _phase_reference_ns(track["phase_reference_ns"]):
+                del track["phase_reference_ns"]
 
 
 def canonical_json(value: object) -> str:
@@ -110,8 +122,9 @@ def physical_input(
     """Snapshot complete Engine physics without evolving or closing source.
 
     Include scheduled flux levels and the all-zero DC level, initial density,
-    optional continuous-flux expansion and slow-envelope subdivisions. False
-    removes only model identity namespaces, allowing reference sharing. Arrays
+    optional continuous-flux expansion and slow-envelope subdivisions. With
+    include_identity=False, omit model namespaces and exact zero references
+    for oracle identity; that projection is not a replay input. Arrays
     follow their public numeric-record dtypes. Registered source shifts and
     routing history are not persisted; batch segment corrections are included.
     Model construction and missing expansion failures propagate.
@@ -129,8 +142,12 @@ def physical_input(
         if not include_identity:
             model.pop("identity")
         models.append(model)
-    return {
-        "batch": asdict(batch),
+    batch_record = asdict(batch)
+    for track, record in zip(batch.tracks, batch_record["tracks"], strict=True):
+        reference = track.phase_reference_ns
+        record["phase_reference_ns"] = [reference.numerator, reference.denominator]
+    physics: dict[str, object] = {
+        "batch": batch_record,
         "initial_density": source.initial_density,
         "models": models,
         "expansion": asdict(source.flux_expansion())
@@ -138,6 +155,9 @@ def physical_input(
         else None,
         "slow_envelope_segments_per_period": source.slow_envelope_segments_per_period,
     }
+    if not include_identity:
+        _omit_zero_phase_references(physics)
+    return physics
 
 
 def _complex_object(value: dict[str, Any]) -> object:
@@ -227,6 +247,21 @@ def _validate_frozen_models(value: dict[str, object]) -> None:
         _frozen_coherence_groups(model)
 
 
+def _phase_reference_ns(value: object) -> Fraction:
+    if (
+        not isinstance(value, (list, tuple))
+        or len(value) != 2
+        or type(value[0]) is not int
+        or type(value[1]) is not int
+        or value[1] <= 0
+    ):
+        raise ValueError("phase_reference_ns must be a reduced integer ratio")
+    reference = Fraction(value[0], value[1])
+    if (reference.numerator, reference.denominator) != tuple(value):
+        raise ValueError("phase_reference_ns must be a reduced integer ratio")
+    return reference
+
+
 def _track(value: dict[str, Any]) -> DriveTrack:
     envelopes = tuple(
         EnvelopeSpec(
@@ -244,6 +279,7 @@ def _track(value: dict[str, Any]) -> DriveTrack:
         envelopes,
         np.asarray(value["envelope_index"]),
         np.asarray(value["active"]),
+        phase_reference_ns=_phase_reference_ns(value["phase_reference_ns"]),
     )
 
 
@@ -318,7 +354,8 @@ def read_physical_input(value: dict[str, object]) -> FrozenInput:
     """Reconstruct a physical_input snapshot, including JSON-decoded snapshots.
 
     Numeric record constructors reject invalid shape, ordering and physics.
-    Duplicate flux levels, invalid jumps or invalid coherence groups raise ValueError.
+    Duplicate flux levels, invalid jumps, coherence groups or phase references
+    raise ValueError.
     Missing fields raise KeyError; malformed JSON values raise TypeError or
     ValueError. Identity-free snapshots cannot reconstruct a source. No model
     is built outside the finite supplied mapping and no solver is invoked.

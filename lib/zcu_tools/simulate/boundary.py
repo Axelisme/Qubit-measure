@@ -112,6 +112,14 @@ class TimeBase:
         self.validate_ticks(ticks.numerator)
         return ticks.numerator
 
+    def exact_ns(self, ticks: int | np.int64) -> Fraction:
+        """Return a signed scalar tick as exact nanoseconds, without rounding.
+
+        Type and overflow checks match the scalar form of ns().
+        """
+        self.validate_ticks(ticks)
+        return Fraction(int(ticks) * 1000) / self.ticks_per_us
+
     @overload
     def ns(self, ticks: int | np.int64, *, quantum_ns: int | None = None) -> float: ...
 

@@ -125,9 +125,18 @@ def _origin_outputs(
                 initial,
                 envelope,
                 64.0,
-                shift=shift,
-                phase_only=phase_only,
+                shift=0.0 if phase_only else shift,
             )
+            if phase_only:
+                # Keep the relative recipe exactly the same. Changing only
+                # the oscillator reference now changes the played Hamiltonian.
+                timeline = replace(
+                    timeline,
+                    tracks=tuple(
+                        replace(line, phase_reference_ns=Fraction(-int(shift)))
+                        for line in timeline.tracks
+                    ),
+                )
             result = routing.evolve(
                 engine, src, (timeline,), families=families, budget=0.02
             )
@@ -245,13 +254,16 @@ def _projected_channel_deltas(
     )
 
 
+@pytest.mark.parametrize(
+    "families", [None, ("shaped_sambe",)], ids=["default", "fixed"]
+)
+@pytest.mark.parametrize("shift", [137, 144])
 def test_folded_sambe_carrier_scan_preserves_interpolation_at_translated_origin(
-    monkeypatch, record_property
+    families: tuple[str, ...] | None, shift: int, monkeypatch, record_property
 ):
     model, timeline = _sambe_carrier_case()
     # With t=0 values, the 144 ns translation straddles a binary64 ULP step
     # across this carrier band. Translate the clock, not either phase value.
-    shift = 144
     moved = replace(
         timeline,
         start_ns=timeline.tracks[0].start_ns - shift,
@@ -300,7 +312,7 @@ def test_folded_sambe_carrier_scan_preserves_interpolation_at_translated_origin(
             references.append(exact.densities)
             hits = 0
             result = routing.evolve(
-                engine, src, (case,), families=("shaped_sambe",), budget=1e-2
+                engine, src, (case,), families=families, budget=1e-2
             )
             assert result.paths.segments_by_kernel == {"shaped_sambe": count}
             assert not result.paths.guard_failed_by_family
@@ -313,6 +325,98 @@ def test_folded_sambe_carrier_scan_preserves_interpolation_at_translated_origin(
     record_property("direct_max_delta", direct_delta)
     assert direct_delta <= 1e-8
     assert min(carrier_hits) > 0
+    assert delta_f <= 1e-8
+    assert delta_p <= 1e-6
+
+
+def test_folded_sambe_preserves_damped_signed_drive_with_distinct_references():
+    coupling = np.array([[0, 0.020, 0], [0.020, 0, 0.016], [0, 0.016, 0]], complex)
+    rates = np.zeros((3, 3))
+    rates[0, 1] = 1 / 30000
+    rates[1, 2] = 1 / 15000
+    model = SecularModel(
+        (0,),
+        "folded-sambe-qutrit",
+        np.array([0.0, 1.125, 2.30]),
+        np.eye(3, dtype=complex),
+        tuple(
+            SecularDrive(port, coupling, np.zeros_like(coupling)) for port in ("a", "b")
+        ),
+        rates,
+        np.zeros((3, 3)),
+    )
+    states = np.array([[1, 0, 0], [0, 1, 0], [1, 1, 0], [1, 1j, 0]], dtype=complex)
+    states[2:] /= np.sqrt(2)
+    initial = states[:, :, None] * states[:, None, :].conj()
+    count = len(initial)
+    frequency, duration = -1.125, 64.0
+    phases = (np.pi - 0.15, -np.pi + 0.29)
+    envelope = EnvelopeSpec("sampled", np.array([0.2, 1.0]), np.array([0.0, duration]))
+    seed = replace(
+        track(count, envelope, start=160.0, duration=duration),
+        port="a",
+        frequency_ghz=np.full(count, frequency),
+    )
+    # Build the unfurled reference phasor from the two signed-carrier lines.
+    combined = np.exp(1j * phases[0]) + np.exp(
+        1j * (phases[1] - 2 * np.pi * frequency / 8)
+    )
+    equivalent = replace(
+        batch(count),
+        tracks=(
+            replace(
+                seed,
+                amplitude=np.full(count, abs(combined)),
+                phase_rad=np.full(count, np.angle(combined)),
+            ),
+        ),
+        start_ns=seed.start_ns,
+        end_ns=seed.start_ns + duration,
+        initial_densities=initial,
+    )
+    outputs = []
+    with (
+        closing(ModelSource(initial[0], lambda _: model)) as src,
+        closing(Engine(1, backend="cpu")) as engine,
+    ):
+        direct = routing.evolve(
+            engine, src, (equivalent,), families=("dop853",), budget=1e-8
+        )
+        for clock in (0, 2**53):
+            # At the distant origin the two distinct exact references round to
+            # the same float. The event times themselves are exactly representable.
+            first = replace(
+                seed,
+                start_ns=seed.start_ns + clock,
+                phase_rad=np.full(count, phases[0]),
+                phase_reference_ns=Fraction(clock),
+            )
+            second = replace(
+                first,
+                port="b",
+                phase_rad=np.full(count, phases[1]),
+                phase_reference_ns=Fraction(clock) + Fraction(1, 8),
+            )
+            timeline = replace(
+                equivalent,
+                tracks=(first, second),
+                start_ns=first.start_ns,
+                end_ns=first.start_ns + duration,
+            )
+            if not clock:
+                folded_direct = routing.evolve(
+                    engine, src, (timeline,), families=("dop853",), budget=1e-8
+                )
+                np.testing.assert_allclose(
+                    folded_direct.densities, direct.densities, rtol=0, atol=1e-8
+                )
+            result = routing.evolve(
+                engine, src, (timeline,), families=("shaped_sambe",), budget=1e-2
+            )
+            assert result.paths.segments_by_kernel == {"shaped_sambe": count}
+            assert not result.paths.guard_failed_by_family
+            outputs.append(result.densities)
+    delta_f, delta_p = _projected_channel_deltas(*outputs)
     assert delta_f <= 1e-8
     assert delta_p <= 1e-6
 

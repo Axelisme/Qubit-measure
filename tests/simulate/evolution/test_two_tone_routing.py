@@ -77,7 +77,7 @@ def test_two_point_stark_plateau_does_not_build_unused_floquet_frame() -> None:
     (entry,) = (
         row for row in entries if row.name == "feature_floquet_integer_stark_plateau"
     )
-    (record,) = read_scene_records(data / "scenes/v1-physical-v3", (entry,))
+    (record,) = read_scene_records(data / "scenes/v2-physical-v4", (entry,))
     case = read_physical_input(record.physical)
 
     with closing(case.source), closing(Engine(1, backend="cpu")) as engine:

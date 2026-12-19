@@ -38,7 +38,32 @@ from .telemetry import (
 )
 
 # Numerical algorithm revision used by capture, reporting, and simulator caches.
-SEGMENT_NUMERIC_VERSION = "segment-engine-v17"
+SEGMENT_NUMERIC_VERSION = "segment-engine-v18"
+
+
+@overload
+def elapsed_from_reference_ns(time_ns: float, reference_ns: Fraction) -> float: ...
+
+
+@overload
+def elapsed_from_reference_ns(
+    time_ns: NDArray[np.float64], reference_ns: Fraction
+) -> NDArray[np.float64]: ...
+
+
+def elapsed_from_reference_ns(
+    time_ns: float | NDArray[np.float64], reference_ns: Fraction
+) -> float | NDArray[np.float64]:
+    """Subtract an exact scalar reference from finite binary64 coordinates.
+
+    Scalars return a float and arrays preserve their shape. A reference out
+    of float64 range raises OverflowError. A zero reference returns time_ns
+    unchanged; a nonzero reference also accounts for the conversion residual.
+    """
+    if not reference_ns:
+        return time_ns
+    nearest = float(reference_ns)
+    return (time_ns - nearest) - float(reference_ns - Fraction(nearest))
 
 
 @dataclass(frozen=True)
@@ -186,12 +211,7 @@ class DriveTrack:
         point selects positional rows, not logical point IDs. Invalid indices
         raise IndexError. Finite ns need not be inside the pulse support.
         """
-        elapsed = time_ns
-        reference = self.phase_reference_ns
-        if reference:
-            nearest = float(reference)
-            # Retain the residual for clocks close to the oscillator reference.
-            elapsed = (time_ns - nearest) - float(reference - Fraction(nearest))
+        elapsed = elapsed_from_reference_ns(time_ns, self.phase_reference_ns)
         return 2 * np.pi * self.frequency_ghz[point] * elapsed + self.phase_rad[point]
 
 

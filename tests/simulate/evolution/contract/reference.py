@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -366,8 +367,14 @@ def _timeline_dynamics(
                 continue
             drive = next(d for d in model.drives if d.name == track.port)
             envelope = track.envelopes[track.envelope_index[point]]
+            oscillator_time = (
+                float(Fraction(float(time)) - track.phase_reference_ns)
+                if track.phase_reference_ns
+                else time
+            )
             phase = (
-                2 * np.pi * track.frequency_ghz[point] * time + track.phase_rad[point]
+                2 * np.pi * track.frequency_ghz[point] * oscillator_time
+                + track.phase_rad[point]
             )
             z = (
                 track.amplitude[point]

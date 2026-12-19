@@ -1,6 +1,7 @@
 """Independent exact interaction-picture reference for fixed-DC timelines."""
 
 from collections.abc import Callable
+from fractions import Fraction
 from typing import NamedTuple
 
 import numpy as np
@@ -164,8 +165,8 @@ def interaction_density(
     ceiling in ns. Return complex128 densities (points,M,M) without clipping or
     normalization; the caller owns source.
     To continue, supply these matrices as TimelineBatch.initial_densities with
-    each previous end_ns as the new start_ns. Keep track origins and phase at
-    the common absolute origin unchanged. Check convergence only after both
+    each previous end_ns as the new start_ns. Keep track origins, phases and
+    their reference times unchanged. Check convergence only after both
     independent tolerance chains have finished the original timeline.
     """
     if batch.flux_waveform is not None:
@@ -288,6 +289,13 @@ def _interval_rhs(
                 times, envelope.sample_ns, envelope.samples.real
             ) + 1j * np.interp(times, envelope.sample_ns, envelope.samples.imag)
         values *= track.amplitude[point] * np.exp(1j * track.phase_rad[point])
+        # Evaluate the carrier on the interval clock without rephasing the
+        # drive to shot zero. Retain historical absolute arithmetic for ref=0.
+        if track.phase_reference_ns:
+            phase_origin = left
+            phase_elapsed = float(Fraction(float(left)) - track.phase_reference_ns)
+        else:
+            phase_origin = phase_elapsed = 0.0
         # Every envelope is linear on this interval because all knots are stops.
         tones.append(
             (
@@ -295,10 +303,12 @@ def _interval_rhs(
                 values[0],
                 (values[1] - values[0]) / (right - left),
                 left,
+                phase_origin,
+                phase_elapsed,
             )
         )
         drives.append((drive.in_phase_ghz, drive.quadrature_ghz))
-    tone_data = np.asarray(tones, dtype=np.complex128).reshape(-1, 4)
+    tone_data = np.asarray(tones, dtype=np.complex128).reshape(-1, 6)
     drive_data = np.asarray(drives, dtype=np.complex128).reshape(-1, 2, size, size)
 
     def rhs(time: float, flat: NDArray[np.complex128]) -> NDArray[np.complex128]:
@@ -326,13 +336,16 @@ def _interaction_derivative(
 ) -> NDArray[np.complex128]:
     # Packed arrays keep Python objects outside the independent compiled RHS.
     # bath[0/1] = rates/damping; tones = angular carrier, envelope intercept,
-    # envelope slope, interval origin; drives[:,0/1] = in-phase/quadrature.
+    # envelope slope, interval origin, carrier clock origin and its elapsed ns.
+    # drives[:,0/1] = in-phase/quadrature.
     size = gaps.shape[0]
     rho = flat.reshape((size, size))
     h = np.zeros((size, size), np.complex128)
     for tone in range(tones.shape[0]):
-        omega, value, slope, left = tones[tone]
-        z = (value + slope * (time - left.real)) * np.exp(1j * omega.real * time)
+        omega, value, slope, left, origin, elapsed = tones[tone]
+        z = (value + slope * (time - left.real)) * np.exp(
+            1j * omega.real * ((time - origin.real) + elapsed.real)
+        )
         for i in range(size):
             for j in range(size):
                 h[i, j] += (

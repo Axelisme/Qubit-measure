@@ -1,6 +1,7 @@
 """Batch source-line filtering and F1/C/F2 lattice sampling in engine units."""
 
 from dataclasses import dataclass, fields
+from fractions import Fraction
 
 import numpy as np
 from numpy.typing import NDArray
@@ -11,6 +12,7 @@ from zcu_tools.simulate.evolution import (
     FluxSchedule,
     FluxWaveform,
 )
+from zcu_tools.simulate.evolution.engine import elapsed_from_reference_ns
 from zcu_tools.simulate.lines import FluxLine
 
 RealArray = NDArray[np.float64]
@@ -28,8 +30,8 @@ class FluxTrack:
     source: nonempty FluxLine.source name. start_ns/duration_ns: nonnegative
     (points,) pulse support; start and start+duration round independently to
     nearest 2 ns, ties even, matching FilteredFlux. frequency_ghz: signed
-    carrier cycles/ns. phase_rad:
-    phase at absolute source time zero (before line delay), in radians.
+    carrier cycles/ns. phase_rad: per-point radians at phase_reference_ns,
+    the exact scalar source-clock reference before line delay.
     amplitude: signed real source gain. These five arrays are finite float64.
     envelopes: candidate EnvelopeSpecs. envelope_index: int64 (points,) index
     into envelopes. active: bool (points,) source-activity mask. Sampled complex
@@ -47,6 +49,7 @@ class FluxTrack:
     envelopes: tuple[EnvelopeSpec, ...]
     envelope_index: NDArray[np.int64]
     active: NDArray[np.bool_]
+    phase_reference_ns: Fraction = Fraction(0)
 
     def __post_init__(self) -> None:
         # The microwave and flux records share playback and array invariants.
@@ -60,6 +63,7 @@ class FluxTrack:
             self.envelopes,
             self.envelope_index,
             self.active,
+            phase_reference_ns=self.phase_reference_ns,
         )
         for item in fields(DriveTrack):
             if item.name != "port":
@@ -164,7 +168,8 @@ def _lowpass_track(
     duration = (end - start)[:, None]
     local = times[None, :] - delay_ns - start[:, None]
     omega = 2 * np.pi * track.frequency_ghz[:, None]
-    phase = track.phase_rad[:, None] + omega * start[:, None]
+    elapsed = elapsed_from_reference_ns(start, track.phase_reference_ns)
+    phase = track.phase_rad[:, None] + omega * elapsed[:, None]
     output: ComplexArray = np.zeros(local.shape, dtype=np.complex128)
     for index, env in enumerate(track.envelopes):
         selected = track.active & (track.envelope_index == index)

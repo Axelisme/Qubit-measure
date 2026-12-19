@@ -15,6 +15,8 @@ from zcu_tools.simulate import evolution, routing
 from tests.simulate.evolution.contract.accuracy_cases import accuracy_case
 
 from ._engine import batch, source, track
+from .contract.interaction_reference import interaction_density
+from .contract.reference import reference_timeline
 
 
 def test_coherence_groups_round_trip_with_phase_sensitive_physical_hash(
@@ -121,8 +123,14 @@ def test_frozen_round_trip_replays_a_nonzero_rational_phase_reference(tmp_path: 
         actual = routing.evolve(
             engine, replay.source, (replay.batch,), families=("dop853",), budget=1e-8
         )
+        lab = reference_timeline(replay.source, replay.batch, rtol=2e-12, atol=2e-14)
+        interaction = interaction_density(
+            replay.source, replay.batch, evolution.SolverTolerances(2e-12, 2e-14)
+        )
     assert replay.batch.tracks[0].phase_reference_ns == reference
     np.testing.assert_allclose(actual.densities, expected.densities, rtol=0, atol=1e-9)
+    np.testing.assert_allclose(lab, expected.densities, rtol=0, atol=1e-8)
+    np.testing.assert_allclose(interaction, expected.densities, rtol=0, atol=1e-8)
 
 
 @pytest.mark.parametrize("container", ["input", "manifest"])
