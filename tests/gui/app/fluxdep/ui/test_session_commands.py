@@ -67,6 +67,55 @@ def limited_work(tmp_path: Path) -> Path:
     return path
 
 
+@pytest.mark.parametrize("action", ["Open", "Save"])
+def test_interrupted_session_chooser_preserves_the_error(
+    qapp: QApplication, evidence: Path, action: str
+) -> None:
+    interrupted = RuntimeError("Input interrupted")
+
+    def interrupt() -> None:
+        with _window(qapp) as driver:
+            driver.click(f"{action}…")
+            chooser = driver.dialog(f"{action} Fluxdep session")
+            chooser.screenshot(evidence / f"interrupted-{action}.png")
+            raise interrupted
+
+    with pytest.raises(RuntimeError) as error:
+        interrupt()
+    assert error.value is interrupted
+
+
+def test_session_window_reports_an_unanswered_chooser(
+    qapp: QApplication, evidence: Path
+) -> None:
+    def leave_open() -> None:
+        with _window(qapp) as driver:
+            driver.click("Save…")
+            driver.dialog("Save Fluxdep session").screenshot(
+                evidence / "unanswered.png"
+            )
+
+    with pytest.raises(AssertionError, match="Save Fluxdep session"):
+        leave_open()
+
+
+def test_session_window_leaves_another_windows_save_and_replace_prompt_alone(
+    qapp: QApplication, notebook_work: Path, evidence: Path
+) -> None:
+    images = evidence / "other-owner"
+    with _window(qapp, work_path=notebook_work) as owner:
+        with _window(qapp):
+            owner.click("Save…")
+            owner.dialog("Save Fluxdep session").screenshot(images / "01-save.png")
+        with _window(qapp):
+            owner.dialog("Save Fluxdep session").click("&Save")
+            owner.dialog("Replace session?").screenshot(images / "02-replace.png")
+        owner.dialog("Replace session?").click("Cancel")
+        assert not owner.dialogs()
+        assert owner.observe("Save…").enabled
+        owner.screenshot(images / "03-cancelled.png")
+
+
 def test_save_without_project_and_ask_before_replacing(
     qapp: QApplication,
     tmp_path: Path,
