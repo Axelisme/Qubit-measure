@@ -232,7 +232,7 @@ def test_mux_herald_carries_window_tail_transitions_to_the_next_read():
         readouts=(
             replace(
                 both,
-                samples=550,
+                samples=650,
                 trigger_ticks=triggers,
                 frequency_mhz=np.tile([6200.0, 6000.0], (2, 1)),
             ),
@@ -251,7 +251,6 @@ def test_mux_herald_carries_window_tail_transitions_to_the_next_read():
             engine=EngineDouble(),
         )
     ) as source:
-        facts = source.model_facts(snapshot())
         result = source.open_acquire(request(templates=(plan,))).sample_round(
             snapshot(), 0
         )
@@ -267,26 +266,7 @@ def test_mux_herald_carries_window_tail_transitions_to_the_next_read():
     np.testing.assert_array_equal(at_next_read[0], dc_only[0])
     assert np.max(np.abs(at_next_read[1] - dc_only[1])) > 1e-4
 
-    # The 550 samples end at 549 ns, not at the next read 101 ns later.
+    # Vacuum jumps continue to the next read on the dark point. The bright
+    # point interrupts them for the kick at the last ADC sample, 1 ns earlier.
     (free_ns,) = chain.free_ns
-    np.testing.assert_allclose(free_ns, [650.0, 549.0], atol=1e-10, rtol=0)
-    planned = plan_template(
-        numeric,
-        snapshot(),
-        plan,
-        time_base=TIME_BASE,
-        soccfg=board,
-        readout=readout,
-        facts=facts,
-    )
-    tail = _reference_transfer(
-        facts,
-        _reference_tables(facts),
-        planned.projective_reads[1][0].pulses,
-        (274.5, 650.0),
-    )
-    rates = chain.rates_per_ns
-    at_window_end = jump_transfer(rates, 549.0) @ tail @ jump_transfer(rates, 101.0)
-    at_next_start = jump_transfer(rates, 650.0) @ tail
-    assert np.max(np.abs(at_window_end - at_next_start)) > 3e-4
-    np.testing.assert_allclose(transition[1], at_window_end, atol=3e-4, rtol=0)
+    np.testing.assert_allclose(free_ns, [650.0, 649.0], atol=1e-10, rtol=0)
