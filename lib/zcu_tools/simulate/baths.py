@@ -15,6 +15,7 @@ from numpy.typing import NDArray
 from scipy.constants import h, k
 
 from .spectra import (
+    RealValue,
     capacitive_spectrum,
     charge_impedance_spectrum,
     flux_line_spectrum,
@@ -227,7 +228,7 @@ def gibbs_weights(energies_ghz: RealArray, *, temperature_k: float) -> RealArray
     return weights / weights.sum()
 
 
-def _down_spectrum(gap: float, temperature: float, channel: LossChannel) -> float:
+def _spectrum(gap: RealValue, temperature: float, channel: LossChannel) -> RealValue:
     omega = 2 * np.pi * gap
     if isinstance(channel, CapacitiveLoss):
         spectrum = capacitive_spectrum(
@@ -251,7 +252,29 @@ def _down_spectrum(gap: float, temperature: float, channel: LossChannel) -> floa
         spectrum = quasiparticle_spectrum(
             omega, temperature, channel.ej_ghz, channel.density, channel.gap_ev
         )
-    return float(spectrum)
+    return spectrum
+
+
+def bath_spectrum(
+    gaps_ghz: RealArray | float, temperature_k: float, channel: LossChannel
+) -> RealArray:
+    """Evaluate one channel at signed cyclic frequencies, without matrix elements.
+
+    Positive gaps in GHz transfer energy to the bath; negative gaps absorb
+    energy. The result has the input shape (0-D for a scalar). Multiplying by
+    the squared physical coupling matrix element gives a rate in 1/ns.
+    Temperature must be finite and nonnegative (K), and gaps must be finite
+    and nonzero. Invalid inputs or nonfinite/negative spectra raise ValueError.
+    """
+    gaps = np.asarray(gaps_ghz, dtype=np.float64)
+    if not np.isfinite(temperature_k) or temperature_k < 0:
+        raise ValueError("bath temperature must be finite and nonnegative")
+    if not np.isfinite(gaps).all() or np.any(gaps == 0):
+        raise ValueError("bath spectrum requires finite nonzero gaps")
+    spectrum = np.asarray(_spectrum(gaps, temperature_k, channel), dtype=np.float64)
+    if not np.isfinite(spectrum).all() or np.any(spectrum < 0):
+        raise ValueError("bath produced invalid spectrum")
+    return spectrum
 
 
 def directional_rates(
@@ -287,7 +310,7 @@ def directional_rates(
             gap = float(energies_ghz[source] - energies_ghz[target])
             if gap == 0:
                 raise ValueError("active exactly degenerate secular transition")
-            down = strength * _down_spectrum(gap, temperature_k, channel)
+            down = strength * float(_spectrum(gap, temperature_k, channel))
             rates[target, source] = down
             rates[source, target] = (
                 0

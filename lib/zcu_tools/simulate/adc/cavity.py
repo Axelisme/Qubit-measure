@@ -12,6 +12,7 @@ from scipy.linalg import expm
 
 from ._cavity_modes import flat_mode_integral
 from ._constant import ConstantLine
+from ._photon_trace import flat_photon_traces, photon_trace
 from ._trajectories import PathFields, line_parameters
 from .model import ReadoutModel, RealArray, Receiver, readonly_array
 from .request import PiecewiseLinearEnvelope, ReadoutPulse
@@ -48,9 +49,7 @@ def cavity_fields(
     RuntimeError. All-flat pulse tuples use singular-safe ConstantLine
     propagators. Shaped tuples use the field ODE with rtol=1e-9 and atol=1e-11.
     """
-    times = readonly_array(times_ns, "cavity times")
-    if times.ndim != 1 or not len(times) or np.any(np.diff(times) <= 0):
-        raise ValueError("cavity times must be nonempty and strictly increasing")
+    times = _cavity_times(times_ns)
     initial = _initial_field(initial_field, model.cavity_count)
     _validate_origin(initial_time_ns, float(times[0]))
     if pulses and all(pulse.envelope is None for pulse in pulses):
@@ -76,6 +75,82 @@ def cavity_fields(
         )
         fields += path.baseline(times) * phase[:, None, None]
     return fields
+
+
+def cavity_photons(
+    model: ReadoutModel,
+    pulses: tuple[ReadoutPulse, ...],
+    times_ns: RealArray,
+    initial_field: NDArray[np.complex128] | None = None,
+    initial_time_ns: float = 0.0,
+) -> RealArray:
+    """Return owned float64 photon numbers shaped (time, state, cavity).
+
+    model supplies state order, cavity frequencies, shared-line damping and the
+    rotating reference. States stay fixed; population rates and the receiver
+    do not enter the result. pulses are coherent incident ReadoutPulse records
+    in the model reference. Overlaps add as fields before taking |alpha|².
+    Empty pulses leave only free decay. times_ns is a finite, nonempty,
+    strictly increasing vector of absolute emitted times in ns.
+
+    initial_field is a finite complex (cavity,) vector in sqrt(photons) in the
+    model reference, shared by all states at initial_time_ns. None means vacuum.
+    initial_time_ns is finite and nonnegative and uses the same absolute ns
+    origin as pulses and queries. Earlier pulse history is not propagated;
+    pulse-local carrier phase and envelope coordinates do not restart there.
+
+    Use the closed form for constant envelopes, evaluated in batches across
+    query times. Use the midpoint value of each shaped-pulse segment while the
+    carrier keeps rotating. Split piecewise-linear envelopes at their knots and
+    declared breakpoints, and subdivide until the change per segment is at most
+    1/1024 of the envelope's peak magnitude. Split other callables at declared
+    breakpoints and subdivide each interval uniformly. Use enough segments to
+    make each at most 1/2048 of the pulse duration, with a minimum per interval
+    of 512 or 2048 divided by the interval count (rounded down), whichever is
+    smaller, but at least one. The grid does not depend on the query times.
+
+    Invalid time coordinates, initial fields or nonfinite sampled incident
+    values raise ValueError. Nonfinite analytic propagation raises RuntimeError.
+    """
+    times = _cavity_times(times_ns)
+    initial = _initial_field(initial_field, model.cavity_count)
+    _validate_origin(initial_time_ns, float(times[0]))
+    near, converted, field = _near_carrier(model, pulses, initial, initial_time_ns)
+    return photon_trace(near, converted, times, field, initial_time_ns)
+
+
+def cavity_flat_photons(
+    model: ReadoutModel, pulses: tuple[ReadoutPulse, ...], times_ns: RealArray
+) -> RealArray:
+    """Return (point, time, state, cavity) photons for independent flat tones.
+
+    Supply one finite flat pulse from 0 ns per point, starting from vacuum,
+    and a matching row of sorted nonnegative query ns (repeated times allowed).
+    Invalid inputs raise ValueError; nonfinite propagation raises RuntimeError.
+    """
+    times = np.asarray(times_ns, dtype=np.float64)
+    if (
+        not pulses
+        or times.ndim != 2
+        or times.shape[0] != len(pulses)
+        or not np.isfinite(times).all()
+        or np.any(times < 0)
+        or np.any(np.diff(times, axis=1) < 0)
+        or any(p.start_ns != 0 or p.envelope is not None for p in pulses)
+    ):
+        raise ValueError("expected flat pulses from zero and sorted query rows")
+    if times.shape[1] == 0:
+        return np.empty((*times.shape, len(model.state_labels), model.cavity_count))
+    # Use a frame fixed by the model, not by batch membership or order.
+    near = replace(model, reference_frequency_ghz=float(model.frequencies_ghz[0, 0]))
+    photons = flat_photon_traces(near, pulses, times)
+    if photons is not None:
+        return photons
+    output = []
+    for pulse, row in zip(pulses, times, strict=True):
+        unique, index = np.unique(row, return_inverse=True)
+        output.append(cavity_photons(model, (pulse,), unique)[index])
+    return np.stack(output)
 
 
 @dataclass(frozen=True)
@@ -634,6 +709,13 @@ def _flat_pulse_key(pulse: ReadoutPulse) -> bytes:
         pulse.phase_rad,
         len(pulse.breakpoints_ns),
     ) + pack(f"!{len(pulse.breakpoints_ns)}d", *pulse.breakpoints_ns)
+
+
+def _cavity_times(times_ns: RealArray) -> RealArray:
+    times = readonly_array(times_ns, "cavity times")
+    if times.ndim != 1 or not len(times) or np.any(np.diff(times) <= 0):
+        raise ValueError("cavity times must be nonempty and strictly increasing")
+    return times
 
 
 def _initial_field(

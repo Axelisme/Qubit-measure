@@ -16,6 +16,7 @@ from .cavity import (
     CavitySpanResult,
     cavity_field_average,
     cavity_fields,
+    cavity_photons,
 )
 from .histograms import HistogramBins, cumulative_count_bins
 from .model import (

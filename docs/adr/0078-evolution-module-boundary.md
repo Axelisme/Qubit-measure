@@ -70,7 +70,9 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 同次 acquire 可跨點、讀出與事件借用確定性資料。輸入不相同時，須由該數值的 owner 依本身的精度契約證明等價；沒有一套通用的近似鍵。數值 owner 管理限同次 acquire 共用的資料，容量有上限，不晚於該次 acquire 結束退役，不共用抽樣結果、RNG 或 noise。這個退役期限不適用於呼叫端持有的完整 preparation。FTF 可在一次完整 preparation 內借給 Evolution 探針證明 memo；不因此借用 density 或免除每次選路與記帳。見 [探針 memo 的取捨](../discussions/2026-11-23-ftf-rwa-probe-memo.md)、[Evolution 的 preparation 所有權](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。環境的 loss snapshot 見 [ADR-0097〈每輪輸入〉](0097-simulation-environment.md#每輪輸入)；模組的重建與退役方式見 [FTF 漂移時整份 preparation 重建](../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)及 [single 保留損耗無關結構](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime)。
 
-**依據。** 使用者 2026-10-27 裁定支援損耗漂移並移除用不到的快取；FTF 的重建策略為同日 advisor 代裁，使用者未覆核（Git `257e8cc3a`）。使用者 2026-11-23 裁定暫存單次 preparation 的探針證明，2026-12-15 裁定確定性共用不限 ADC。使用者 2026-12-17 裁定由呼叫端把選路紀錄與準備一起保存，避免紀錄先淘汰而讓仍在的準備失去重用資格。
+**MIST 例外。** FTF 的光子躍遷表在環境內保留最近約 1000 個 DC 點，跨 acquire 與實驗共用，環境關閉就清掉。鍵含完整物理輸入，磁通值完全相同才命中。這不延長 density、抽樣結果、RNG 或 noise 的共用期限。
+
+**依據。** 使用者 2026-10-27 裁定支援損耗漂移並移除用不到的快取；FTF 的重建策略為同日 advisor 代裁，使用者未覆核（Git `257e8cc3a`）。使用者 2026-11-23 裁定暫存單次 preparation 的探針證明，2026-12-15 裁定確定性共用不限 ADC。使用者 2026-12-17 裁定由呼叫端把選路紀錄與準備一起保存，避免紀錄先淘汰而讓仍在的準備失去重用資格。使用者 2026-12-18 核准 FTF 光子躍遷表的環境級保留例外。
 
 ## 執行裝置與取消
 

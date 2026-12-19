@@ -18,15 +18,17 @@ class ProjectionChain:
     rates_per_ns: finite nonnegative (states, states) rates in 1/ns, indexed
         [target, source], with zero diagonal. Must match the ADC model's rates.
     free_ns: one finite nonnegative (*point_dims,) duration per interval from
-        the preceding event's population start to its first control, or to the
-        next read start when there is no control. For a window spanning readout
-        blocks, a path can start at a pulse before this population origin.
-        Carry uses the same elapsed budget from that path's start, so jumps
-        near the end of such a window may not carry to the next read.
+        the preceding event's population start to the end of its initial
+        constant-rate propagation. This ends at the first control or next read
+        start, unless an earlier window-tail transfer ends it. A window can
+        include paths whose pulses precede the population origin. Carry uses
+        the same elapsed budget from each path's own start.
     departures: one (*point_dims, states, states) table per interval from the
-        first control to the next read start, indexed [source, target]. The
-        finite nonnegative rows sum to 1 within 1e-6. Use identity with no
-        control. Both tuples are empty for a single event.
+        end of free_ns to the next read start, indexed [source, target]. It can
+        include a window-tail transfer, remaining free wait, control evolution
+        or a transfer into the next read. Use identity if nothing remains.
+        The finite nonnegative rows sum to 1 within 1e-6. Both tuples are empty
+        for a single event.
     transitions: derived probabilities between successive read starts. Shot
         sampling carries the prior path state up to the window end or the end
         of its free-time budget, whichever comes first.
