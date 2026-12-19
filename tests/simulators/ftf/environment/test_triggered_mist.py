@@ -5,13 +5,26 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 from zcu_tools.device import DeviceManager
 from zcu_tools.program.v2.simulation import IntegratedRound
-from zcu_tools.simulate.adc import ADCRawShots, ProjectionChain, jump_transfer
+from zcu_tools.simulate.adc import (
+    ADCRawShots,
+    ProjectionChain,
+    ProjectionReadout,
+    cavity_photons,
+    jump_transfer,
+)
+from zcu_tools.simulate.boundary import TimelineTemplate
 from zcu_tools.simulators.ftf.config import parse_ftf
-from zcu_tools.simulators.ftf.environment import FTFSource
+from zcu_tools.simulators.ftf.environment import (
+    FTFReadoutConfig,
+    FTFSource,
+    plan_template,
+)
+from zcu_tools.simulators.ftf.physics import PhotonTransitions, transfer_from_rates
 
-from tests.core._simulation import tick_array
+from tests.core._simulation import TIME_BASE, tick_array
 from tests.program._profiles import profile_soccfg
 from tests.simulators._engine import EngineDouble
 from tests.simulators.ftf.config._data import ftf_document
@@ -22,6 +35,151 @@ from tests.simulators.ftf.environment._templates import (
 )
 
 pytestmark = pytest.mark.sim
+
+
+def _lossy_settings():
+    numeric = parse_ftf(ftf_document()).with_telemetry(enabled=False)
+    chip = numeric.chip
+    # Resolve drive-induced population changes in the synthetic device.
+    lossy = chip.model_copy(
+        update={
+            name: loop.model_copy(update={"q_cap": 100.0})
+            for name, loop in (
+                ("f1", chip.f1),
+                ("coupler", chip.coupler),
+                ("f2", chip.f2),
+            )
+        }
+    )
+    return numeric.model_copy(update={"chip": lossy})
+
+
+def _terminal_template(
+    gains: tuple[float, ...], *, second_tone: bool = False
+) -> tuple[TimelineTemplate, FTFReadoutConfig]:
+    base, config = herald_template()
+    pulse = base.events[0]
+    read = base.readouts[0]
+    n = len(gains)
+    zeros = np.zeros(n, dtype=np.int64)
+    frequency = 5940.0 if second_tone else 6200.0
+    pulse = replace(
+        pulse,
+        start_ticks=zeros,
+        duration_ticks=tick_array(np.full(n, 0.48)),
+        frequency_mhz=np.full(n, frequency),
+        phase_deg=np.zeros(n),
+        gain=np.array(gains),
+        envelopes=(None,),
+        envelope_index=zeros,
+        active=np.ones(n, dtype=bool),
+        phase_reference_ticks=0,
+    )
+    events = (pulse,)
+    if second_tone:
+        # A 125 MHz beat completes exactly 60 cycles before switch-off. The
+        # phase reversal changes whether the leftover fields add or cancel.
+        other = replace(
+            pulse, frequency_mhz=np.full(n, 6065.0), phase_deg=np.array([0.0, 180.0])
+        )
+        events += (other,)
+    read = replace(
+        read,
+        samples=1501,
+        trigger_ticks=zeros[:, None],
+        frequency_mhz=np.full((n, 1), frequency),
+        phase_deg=np.zeros((n, 1)),
+        generator_channels=np.full((n, 1), pulse.gen_ch, dtype=np.int64),
+    )
+    return (
+        TimelineTemplate(np.arange(n), events, (read,), tick_array(np.full(n, 1.6))),
+        config,
+    )
+
+
+def _read_populations(source: FTFSource, plan: TimelineTemplate) -> NDArray[np.float64]:
+    acquire = replace(
+        request(templates=(plan,)),
+        loop_dims=(3, len(plan.points)),
+        point_dims=(len(plan.points),),
+        readouts=(plan.readouts[0].window_at(0, gen_ch=plan.events[0].gen_ch),),
+    )
+    result = source.open_acquire(acquire).sample_round(snapshot(), 0)
+    if not isinstance(result, IntegratedRound) or not isinstance(
+        result.raw, ADCRawShots
+    ):
+        raise AssertionError("expected an integrated acquire with an ADC raw plan")
+    readout = result.raw.prepared.readout
+    assert isinstance(readout, ProjectionReadout)
+    return readout.populations[0][:, 0]
+
+
+def test_comparable_mux_fields_match_coherent_ringdown():
+    template_plan, config = _terminal_template((25.0, 25.0), second_tone=True)
+    numeric = _lossy_settings()
+    board = profile_soccfg("ftf")
+    with closing(
+        FTFSource(
+            numeric,
+            DeviceManager(),
+            soccfg=board,
+            readout=config,
+            engine=EngineDouble(),
+        )
+    ) as source:
+        facts = source.model_facts(snapshot())
+        actual = _read_populations(source, template_plan)
+    plan = plan_template(
+        numeric,
+        snapshot(),
+        template_plan,
+        time_base=TIME_BASE,
+        soccfg=board,
+        readout=config,
+        facts=facts,
+    )
+    tables = [
+        PhotonTransitions(facts.joint, facts.resonators, i, 1000.0) for i in range(2)
+    ]
+    # Fine midpoint quadrature of the joint analytic field, including its
+    # ringdown through the common readout midpoint at 750 ns.
+    edges = np.linspace(0.0, 750.0, 24001)
+    widths = np.diff(edges)
+    expected = []
+    for tones in plan.terminal_pulses:
+        photons = cavity_photons(facts.readout, tones, edges[:-1] + widths / 2)
+        r1, r2 = tables
+        rates = r1.integrated_rates(photons[..., 0], widths) + r2.integrated_rates(
+            photons[..., 1], widths
+        )
+        expected.append(transfer_from_rates(rates)[0])
+    np.testing.assert_allclose(actual, expected, atol=3e-4, rtol=0)
+    # The incoherent sum can be close in absolute population, but predicts
+    # no effect from reversing one tone's phase. Resolve the phase contrast.
+    phase_effect = expected[1] - expected[0]
+    scale = float(np.max(np.abs(phase_effect)))
+    assert scale > 1e-7
+    np.testing.assert_allclose(
+        (actual[1] - actual[0]) / scale, phase_effect / scale, atol=0.12, rtol=0
+    )
+
+
+def test_terminal_single_tone_is_independent_of_the_gain_sweep():
+    alone, config = _terminal_template((1.0,))
+    sweep, _ = _terminal_template((1.0, 8.0))
+    reverse, _ = _terminal_template((8.0, 1.0))
+    with closing(
+        FTFSource(
+            _lossy_settings(),
+            DeviceManager(),
+            soccfg=profile_soccfg("ftf"),
+            readout=config,
+            engine=EngineDouble(),
+        )
+    ) as source:
+        expected = _read_populations(source, alone)[0]
+        np.testing.assert_array_equal(_read_populations(source, sweep)[0], expected)
+        np.testing.assert_array_equal(_read_populations(source, reverse)[1], expected)
 
 
 def test_mux_herald_carries_window_tail_transitions_to_the_next_read():
@@ -63,23 +221,10 @@ def test_mux_herald_carries_window_tail_transitions_to_the_next_read():
         ),
         duration_ticks=tick_array(np.full(2, 1.4)),
     )
-    numeric = parse_ftf(ftf_document()).with_telemetry(enabled=False)
-    chip = numeric.chip
-    # Increase capacitive loss in the synthetic device to resolve the tail
-    # population separately from vacuum relaxation in the same interval.
-    lossy = chip.model_copy(
-        update={
-            name: loop.model_copy(update={"q_cap": 100.0})
-            for name, loop in (
-                ("f1", chip.f1),
-                ("coupler", chip.coupler),
-                ("f2", chip.f2),
-            )
-        }
-    )
+    numeric = _lossy_settings()
     with closing(
         FTFSource(
-            numeric.model_copy(update={"chip": lossy}),
+            numeric,
             DeviceManager(),
             soccfg=profile_soccfg("ftf"),
             readout=readout,
