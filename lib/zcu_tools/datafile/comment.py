@@ -22,10 +22,10 @@ def encode_labber_comment(
     values supplies the cfg object; snapshot optionally carries the producer's
     point and roles. Both are validated as JSON-shaped objects without
     interpreting their keys. comment adds optional user text. None omits either
-    optional field. Invalid object shapes or a non-string comment raise
-    ValueError. Non-finite floats are not rejected; the encoder may emit
-    Infinity or NaN, which strict JSON readers reject. timestamp is the local
-    encoding time (YYYY-MM-DD HH:MM:SS), not the Run start or completion time.
+    optional field. Invalid object shapes, non-finite numbers anywhere in
+    values or snapshot, and non-string comments raise ValueError. timestamp
+    is the local encoding time (YYYY-MM-DD HH:MM:SS), not the Run start or
+    completion time.
     """
     cfg = _CFG_JSON.validate_python(values, strict=True)
     comment = _TEXT.validate_python(comment, strict=True)
@@ -35,4 +35,4 @@ def encode_labber_comment(
     if comment is not None:
         envelope["comment"] = comment
     envelope["timestamp"] = time.strftime("%Y-%m-%d %H:%M:%S")
-    return json.dumps(envelope, indent=2)
+    return json.dumps(envelope, indent=2, allow_nan=False)
