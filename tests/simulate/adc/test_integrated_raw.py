@@ -408,6 +408,34 @@ def _fixed_chain(initial, batch, transitions=()):
     )
 
 
+def test_jumped_shots_keep_their_own_demodulation_and_elapsed_times():
+    rates = np.array([[0, 0.03, 0.01], [0.03, 0, 0.02], [0.01, 0.02, 0]])
+    line = replace(model(rates), kappa_external_per_ns=np.array([0.04, 0.03]))
+    # The first two windows have equal elapsed times but different absolute
+    # phases. The last two have the same oscillator but different spacing.
+    events = tuple(
+        adc.ReadoutEvent(
+            (adc.ReadoutPulse(start, start + 60, 0.8 + 0.2j, 6.0),),
+            (adc.SampleGrid(start + np.array(ages), demod),),
+        )
+        for start, ages, demod in (
+            (0.0, (8.0, 17.0, 50.0), 6.003),
+            (128.0, (8.0, 17.0, 50.0), 6.003),
+            (256.0, (8.0, 17.0, 50.0), 6.0),
+            (384.0, (8.0, 34.0, 50.0), 6.0),
+        )
+    )
+    content = adc.ReadoutBatch(line, (events,), np.array([0]))
+    chain = _fixed_chain(np.array([0.2, 0.7, 0.1]), content, (np.eye(3),) * 3)
+    identity = SamplingIdentity(931)
+    one = adc.PreparedRawShots(chain, {0: content}, reps=32)
+    # The second ADC observes the same paths through the general sums.
+    two = adc.PreparedRawShots(chain, {0: content, 1: content}, reps=32)
+    expected = two.bind(identity).materialize(32, 0)[0]
+    actual = adc.RawPlanOwner().bind(one, identity).materialize(32, 0)[0]
+    assert_array_equal(actual, expected)
+
+
 def test_flat_raw_preserves_seeded_iq_in_a_late_sample_window():
     # The chain can jump from f to e to g before or within the sample window.
     rates = np.array([[0, 0.003, 0], [0, 0, 0.002], [0, 0, 0]])
