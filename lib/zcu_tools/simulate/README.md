@@ -41,7 +41,7 @@
 
 ## 確定性數值的磁碟快取
 
-[`simulate.numeric_cache.NumericCache`](numeric_cache.py) 只收[逐項核准的數值](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。數值 owner 給固定名稱、正整數版本與完整輸入鍵，負責編解碼、驗證與重建。數值語意或格式改變就升版。儲存層以 SHA-256 核對鍵與內容，不能代替數值驗證。
+[`simulate.numeric_cache.NumericCache`](numeric_cache.py) 只收[逐項核准的數值](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。數值 owner 給固定名稱、正整數版本與完整輸入鍵，負責編解碼、驗證與重建。數值語意或格式改變就升版。儲存層以 SHA-256 核對鍵與內容，不能代替數值驗證。首例見 [FTF 光子躍遷表](../simulators/ftf/physics/README.md#固定損耗的磁碟表)。
 
 - 預設 `ZCU_TOOLS_SIM_CACHE=on`。建構前設為 `off` 可略過這一層，不影響記憶體或 Numba。其他值會拋 `ValueError`。
 - 只用可信的本機個人目錄。SQLite 位於 `<user-cache-root>/simulation/numerics.sqlite3`，根目錄沿用 [Numba 的解析規則](#numba-machine-code-cache)。不要放在網路磁碟。需要手動清理時，先關閉所有使用它的程序，再移除 `simulation/`，不要刪整個快取根目錄。
