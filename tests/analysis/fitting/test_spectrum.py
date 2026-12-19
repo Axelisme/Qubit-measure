@@ -4,6 +4,7 @@ from typing import Literal
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.fitting import detect_peaks
 from zcu_tools.analysis.fitting.spectrum import SpectrumFitOptions, fit_spectrum
@@ -40,12 +41,42 @@ def test_selected_peak_excludes_its_neighbour(
     np.testing.assert_array_equal(observed, original)
 
 
+def _signed_sinc() -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    freqs = np.linspace(4900.0, 5100.0, 401)
+    return freqs, 0.1 + 2 * np.sinc((freqs - 5000) / 5)
+
+
+@pytest.mark.parametrize("descending, expected", [(False, None), (True, 5001.0)])
+def test_isolated_sinc_recovers_linewidth_between_sidelobes(
+    descending: bool, expected: float | None
+) -> None:
+    freqs, observed = _signed_sinc()
+    if descending:
+        freqs, observed = freqs[::-1], observed[::-1]
+    options = SpectrumFitOptions(model_type="sinc", expected_center_mhz=expected)
+    peaks = None
+    if expected is not None:
+        peaks = tuple(
+            detect_peaks(freqs, observed, min_width_samples=options.min_width_samples)
+        )
+
+    fit = fit_spectrum(freqs, observed, options, peaks=peaks)
+
+    assert len(fit.peaks) == 3
+    assert fit.selected_peak is not None
+    assert fit.selected_peak.center == 5000.0
+    window = (freqs >= 4994) & (freqs <= 5006)
+    np.testing.assert_array_equal(fit.freqs, freqs[window])
+    assert fit.freq == pytest.approx(5000.0, abs=0.01)
+    assert fit.fwhm == pytest.approx(6.0335, abs=0.01)
+    assert np.sqrt(np.mean((fit.fitted - fit.observed) ** 2)) < 1e-6
+
+
 @pytest.mark.parametrize("isolate", [True, False])
 def test_signed_sinc_recovers_center_width_and_negative_sidelobes(
     isolate: bool,
 ) -> None:
-    freqs = np.linspace(4900.0, 5100.0, 401)
-    observed = 0.1 + 2 * np.sinc((freqs - 5000) / 5)
+    freqs, observed = _signed_sinc()
 
     fit = fit_spectrum(
         freqs,
@@ -202,8 +233,7 @@ def test_local_peak_selects_most_prominent_or_highest_nearby(
 
 
 def test_local_sinc_recovers_width_with_detected_sidelobe_neighbours() -> None:
-    freqs = np.linspace(4900.0, 5100.0, 401)
-    observed = 0.1 + 2 * np.sinc((freqs - 5000) / 5)
+    freqs, observed = _signed_sinc()
 
     fit = fit_spectrum(
         freqs,

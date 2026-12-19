@@ -116,7 +116,8 @@ def fit_spectrum(
     samples. PeakCandidate.width is the full width at half prominence (FWHM
     for an isolated zero-background peak), not HWHM: the radius is 3 * width.
     Local lor uses a positive peak with baseline allowed below the window
-    minimum; local sinc seeds its width from the candidate rather than span.
+    minimum. Both isolation modes seed sinc width from the selected peak
+    rather than the window span; the returned FWHM is fitted, not measured.
     Clipped peaks use their observable width. Fewer than six total input samples
     still fails. freqs in the result reports the actual fitted window.
     isolate_peaks=False retains the legacy whole-window fit for single-mode
@@ -208,21 +209,9 @@ def fit_spectrum(
         frequency, error = parameters[3], errors[3]
         width, width_error = 2 * parameters[4], 2 * errors[4]
         fitted = lorfunc(freqs, *parameters)
-    elif local_peak and selected is not None:
-        # Neighbouring sinc sidelobes shorten the window. Seed the principal
-        # lobe from its detected width, not one tenth of the cropped span.
-        baseline = float((observed[0] + observed[-1]) / 2)
-        parameters, covariance = fitsinc(
-            freqs,
-            observed,
-            fitparams=[
-                baseline,
-                0.0,
-                selected.height - baseline,
-                selected.center,
-                selected.width / 1.2067,
-            ],
-        )
+    elif isolate_peaks and selected is not None:
+        seed = _isolated_sinc_seed(observed, selected, local_peak=local_peak)
+        parameters, covariance = fitsinc(freqs, observed, fitparams=seed)
         errors = np.sqrt(np.diag(covariance))
         frequency, error = parameters[3], errors[3]
         width, width_error = 1.2067 * parameters[4], 1.2067 * errors[4]
@@ -245,6 +234,18 @@ def fit_spectrum(
         _parameters=tuple(parameters),
         _window_mhz=(float(freqs.min()), float(freqs.max())),
     )
+
+
+def _isolated_sinc_seed(
+    observed: NDArray[np.float64], selected: PeakCandidate, *, local_peak: bool
+) -> list[float | None]:
+    """Use the detected width when sidelobes crop the window around the peak."""
+    gamma = selected.width / 1.2067
+    if not local_peak:
+        # Keep fitsinc's background, slope, amplitude and center estimates.
+        return [None, None, None, None, gamma]
+    baseline = float((observed[0] + observed[-1]) / 2)
+    return [baseline, 0.0, selected.height - baseline, selected.center, gamma]
 
 
 def _local_peak_window(
