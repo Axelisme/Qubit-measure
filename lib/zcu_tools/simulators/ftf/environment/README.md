@@ -44,7 +44,7 @@
 
 [`plan_template`](template.py) 以[從 Program 分離出的控制時間線 template](../../../program/v2/simulation/README.md#numeric-contract-and-extension-points)、該輪快照、原 request 的 `time_base` 及 `soccfg` 交付 `FTFTemplatePlan`。它可以借用 `FTFSource.model_facts` 提供的 `FTFModelFacts`，但完整設定、快照和數值 revision 必須符合。Source 只留最近一份 facts。這份 facts 持有 DC 模型的物理輸入，不包含演化結果或 ADC 求解器。
 
-[`FTFSource.photon_transitions`](runtime.py) 向環境的表庫借用[光子躍遷表](../physics/README.md#光子躍遷表)。表庫用完整物理參數和精確的 DC 磁通值區分點。每腔選擇涵蓋峰值的最小固定光子上限，按上限保留用過的表，讓查表結果不依掃描方向而變。同一讀出計畫內可共用的單音增益組，用組內最大光子峰值選表。
+[`FTFSource.photon_transitions`](runtime.py) 向環境的表庫借用[光子躍遷表](../physics/README.md#光子躍遷表)。表庫用完整物理參數、精確的 DC 磁通值和保留基底區分點。每腔選擇涵蓋峰值的最小固定光子上限，按上限保留用過的表，讓查表結果不依掃描方向而變。同一讀出計畫內可共用的單音增益組，用組內最大光子峰值選表。
 
 記憶體沒有指定級別的表時，只有未啟用損耗漂移的環境才查[固定損耗的磁碟表](../physics/README.md#固定損耗的磁碟表)。開啟漂移時，即使本次取數的損耗已凍結，也只用記憶體。關閉環境會清掉記憶體中的表，不刪磁碟副本。跨 acquire 的保留與退役期限見 [ADR-0078 的 MIST 例外](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
 

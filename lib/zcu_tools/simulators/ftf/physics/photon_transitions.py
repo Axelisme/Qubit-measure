@@ -48,10 +48,11 @@ def _photon_grid(amplitudes: RealArray) -> RealArray:
 
 def _table_inputs(
     joint: JointModel, resonators: tuple[Resonator, Resonator], cavity: int
-) -> tuple[JointParameters, bytes, float, tuple[Resonator, Resonator], int]:
+) -> tuple[JointParameters, bytes, bytes, float, tuple[Resonator, Resonator], int]:
     return (
         joint.parameters,
         joint.dc_flux.tobytes(),
+        joint.dc_projection_key,
         joint.temperature_k,
         resonators,
         cavity,
@@ -450,7 +451,7 @@ class PhotonTransitions:
             )
 
         # Bump for changes to crossing rules, sideband sources, integrator or NPZ.
-        store = NumericCache("ftf.mist", version=1)
+        store = NumericCache("ftf.mist", version=2)
         settings = (
             ceiling,
             _AMPLITUDE_STEP,
@@ -519,7 +520,7 @@ class PhotonTransitions:
 
         The returned table shares the drive and copies prefix rows; this table
         is unchanged. A different cavity, resonator pair, circuit parameters,
-        DC flux or temperature raises ValueError. A nonfinite requested ceiling,
+        DC flux, projected basis or temperature raises ValueError. A nonfinite requested ceiling,
         a ceiling above 1000 photons, or one that does not extend the existing
         padded grid also raises ValueError.
         """

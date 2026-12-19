@@ -168,6 +168,7 @@ class JointModel:
         m = parameters.retained_levels
         self.energies_ghz = energies[:m]
         self.parent_vectors = vectors[:, :m]
+        self._dc_projection_key: bytes | None = None
         self.basis = Basis(
             "ftf-fixed-dc",
             tuple(f"joint-{i}" for i in range(m)),
@@ -187,6 +188,18 @@ class JointModel:
         self.energies_ghz.setflags(write=False)
         self.parent_vectors.setflags(write=False)
 
+    @property
+    def dc_projection_key(self) -> bytes:
+        """Fingerprint the fixed retained basis's columns in product coordinates.
+
+        Compare this key together with the circuit inputs and DC point. The
+        columns retain their exact complex values, including their phases.
+        """
+        if self._dc_projection_key is None:
+            vectors = self.parent_vectors.astype("<c16", copy=False)
+            self._dc_projection_key = sha256(vectors.tobytes()).digest()
+        return self._dc_projection_key
+
     def energy_prefix(self, dimension: int) -> "JointModel":
         """Use the first dimension states of this model's DC energy basis.
 
@@ -205,6 +218,7 @@ class JointModel:
         # eigenvector phases. Project through those same columns before truncating.
         result.parent_vectors = self.parent_vectors @ vectors[:, :dimension]
         result.parent_vectors.setflags(write=False)
+        result._dc_projection_key = None
         result.basis = Basis(
             self.basis.identity,
             self.basis.labels[:dimension],

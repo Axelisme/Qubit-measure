@@ -22,7 +22,7 @@ class PhotonTableCache:
     def __init__(self, *, fixed_losses: bool) -> None:
         self._fixed_losses = fixed_losses
         self._points: OrderedDict[
-            tuple[JointParameters, bytes, float, tuple[Resonator, Resonator]],
+            tuple[JointParameters, bytes, bytes, float, tuple[Resonator, Resonator]],
             dict[tuple[int, float], PhotonTransitions],
         ] = OrderedDict()
 
@@ -35,7 +35,7 @@ class PhotonTableCache:
     ) -> PhotonTransitions:
         """Borrow or build the smallest fixed ceiling covering the requested mean.
 
-        The numeric inputs, including exact flux bytes, identify the DC point.
+        The numeric inputs, exact flux bytes and projected basis identify a point.
         Cavity is the zero-based index. Above 1000 mean photons the table uses
         its endpoint. Invalid cavity or nonfinite/negative ceiling raises
         ValueError without changing the cache.
@@ -50,6 +50,7 @@ class PhotonTableCache:
         key = (
             joint.parameters,
             joint.dc_flux.tobytes(),
+            joint.dc_projection_key,
             joint.temperature_k,
             resonators,
         )
