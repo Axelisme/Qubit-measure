@@ -320,7 +320,7 @@ FTF 在 terminal readout 使用該 DC 工作點的模型與 energy-basis populat
 
 Pulse 模式有 active readout pulse 時，每點恰有一個 terminal pulse，由動態設定的 ADC 在指定頻率解調。Mux 的 tones 共用 terminal 起點與物理線路，不分配給個別 resonator；各 ADC 先依板子的 PFB 頻道選 carriers 再解調。同一 shot index 的 ADC 共用 joint-state 抽樣，各自加 receiver noise。模式限制見 [FTF〈Readout and sampling〉](../../../lib/zcu_tools/simulators/ftf/environment/README.md#readout-and-sampling)。
 
-每次讀出都從真空起算，殘場不計入 IQ 或 qubit 演化。
+每次讀出都從真空起算。上一讀的殘場不帶入新讀出的腔場或 I/Q；上一讀結束後到下一讀之間的 MIST 仍可改變布居。續接規則見 [ADR-0094〈Projective chain〉](../../../docs/adr/0094-simulation-readout.md#projective-chain)。
 若看到 [ADC 殘場警告](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads)，延長 `post_delay` 讓腔場衰減。
 
 ### Cavity
@@ -343,8 +343,8 @@ CKP 兩個 preparation 分支的腔中心分裂由 χ/κ 決定。κ ≫ χ 時�
 腔場響應採弱色散耦合。頻移與去相位本身不改變能階布居。有 ADC trigger 的讀出另依各態的腔內光子數估計量測誘發態轉移（MIST），並改變該次及後續讀出的起始布居。沒有 trigger 的探測音也計 MIST，不產生投影。在腔音或殘場所在的演化段結束時，轉移布居並降低相干。
 
 若腔驅動的 Stark 頻移讓相鄰能階的能量順序反轉，FTF 保留原有能階順序，不中止 acquire。
-只有交給演化的段會檢查；讀出之間沒有微波脈衝或快磁通時，這段只用固定跳躍率推進，不檢查這項反轉。
-Acquire 結束時，FTF 對每對反轉的能階彙整發出一則 `UserWarning`。警告內容見 [FTF 腔驅動契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)。
+兩次讀出之間，首個微波脈衝、磁通離開 DC、首個非零未觸發腔音、下一讀起點，取最早者為續算交界。交界前用固定跳躍率與 MIST 推進布居，不檢查 Stark 反序。交界後只在交給 Evolution 的段檢查。見 [FTF 投影鏈的續算交界](../../../lib/zcu_tools/simulators/ftf/environment/README.md#projective-chain-construction)。
+Acquire 結束時，FTF 對每對反轉的能階彙整發出一則 `UserWarning`。警告內容見 [FTF Stark 反序警告](../../../lib/zcu_tools/simulators/ftf/environment/README.md#stark-反序警告)。
 沒有出現這項警告，不代表模型在強驅動下仍適用，也不代表截斷或色散近似已通過驗證。
 
 ### Pulse drive
