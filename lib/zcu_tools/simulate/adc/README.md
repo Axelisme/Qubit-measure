@@ -72,7 +72,7 @@ Roughness 用 512 個 Gaussian spectral modes 與獨立均勻相位，從 `SeedS
 
 [`cavity_fields`／`cavity_field_average`](cavity.py) 用 emitted time，場是 model rotating reference 的 `sqrt(photons)`。`cavity_fields` 回 `(time,state,cavity)`，`cavity_field_average` 回期間 photon occupations 和同時刻的 field products，不作布居混合或 receiver 校正。預設真空、起始時間 0；指定 `initial_field` 時以同一 `(cavity,)` 場初始化所有態，從 `initial_time_ns` 向後推。早於起始時間的查詢拒絕，不重啟 pulse 的相位或 envelope 時鐘。Flat 用解析傳播和二階積分；小區塊有[共享積分與 augmented exponential fallback](../../../../docs/simulator-attempts/2026-11-24-adc-cavity-product-integrals.md)。Shaped 用 ODE 和收斂的 quadrature，跨 pulse boundary、envelope corner 和 decay timescale 分段。
 
-[`cavity_photons`](cavity.py) 一次回傳 `(time,state,cavity)` 的光子數，不回傳場相位。平頂區段一次算區段內所有樣點，不逐點推進。成形 envelope 在每小段取中點作常數近似，載波相位仍連續。分段規則與初始條件見函式 docstring。
+[`cavity_photons`](cavity.py) 一次回傳 `(time,state,cavity)` 的光子數，不回傳場相位。平頂區段一次算區段內所有樣點，不逐點推進。成形 envelope 在每小段取中點作常數近似，載波相位仍連續。分段規則與初始條件見函式 docstring。[`cavity_flat_photons`](cavity.py) 批次計算各點獨立的真空起算平頂單音，結果多一個點軸。時刻可以逐點不同；若模態基底的條件數過大，沿用一般求解器。
 
 `CavityAverageCache.average` 重用 flat 二階 moments，`span` 另回所有態的末場。兩者共用預設 64 MiB 的容量；滿額不新增、不驅逐。呼叫端序列化存取並在 owner 壽命結束清除；回傳是獨立可寫陣列。`span` 只在起始時間等於 span start、兩個求解用同一組邊界、且鍵可精確表達時共用求解。兩腔每小段最多一 active tone 且 modes 條件良好時用解析 mode integrals；其他 flat span 用一般 coherent integrator。
 
