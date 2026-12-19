@@ -67,7 +67,8 @@ def _record_evaluations(row: Row, result: object, metric: EvaluationMetric) -> N
     # In an on-time successful CZOptimizeResult, a recorded peak without
     # seed counts means the experiment skipped that candidate at its peak check.
     acquired = np.any(~np.isnan(counts), axis=tuple(range(1, counts.ndim)))
-    reached = ~np.isnan(peak)
+    # The original CZ pulse can have seed counts but no recorded peak.
+    reached = acquired | ~np.isnan(peak)
     row["point_count"] = int(np.count_nonzero(acquired))
     row["rejected_evaluations"] = int(np.count_nonzero(reached & ~acquired))
     row["unreached_evaluations"] = int(np.count_nonzero(~reached))
