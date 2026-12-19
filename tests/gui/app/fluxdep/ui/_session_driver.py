@@ -42,7 +42,11 @@ def session_window(
     interactive_jobs: InteractiveQueue | None = None,
     work_path: Path | None = None,
 ) -> Generator[ComponentDriver]:
-    """Mount an offline session window with optional seeded work and preview jobs."""
+    """Mount an offline session window with optional seeded work and preview jobs.
+
+    Cancel this window's pending session chooser before closing. An unanswered
+    chooser fails an otherwise successful scenario.
+    """
     runner = BackgroundRunner()
     search_runner = BackgroundRunner()
 
@@ -67,14 +71,25 @@ def session_window(
         ctrl.open_session(str(work_path))
     view = MainWindow(ctrl, interactive_runner=runner, search_runner=search_runner)
     view.show()
+    driver = ComponentDriver(view)
     try:
-        yield ComponentDriver(view)
+        yield driver
     finally:
+        pending = [
+            dialog.title
+            for dialog in driver.dialogs()
+            if dialog.title in ("Open Fluxdep session", "Save Fluxdep session")
+        ]
+        for title in pending:
+            driver.dialog(title).click("Cancel")
         assert runner.quiesce(timeout_ms=30_000)
         assert search_runner.quiesce(timeout_ms=30_000)
         close_discarding_changes(view)
         view.deleteLater()
         qapp.processEvents()
+
+    if pending:
+        raise AssertionError(f"Unanswered session chooser: {', '.join(pending)}")
 
 
 def pick_session_path(dialog: ComponentDriver, path: Path, action: str) -> None:
