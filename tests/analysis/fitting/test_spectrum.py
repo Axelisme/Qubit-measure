@@ -1,5 +1,6 @@
 """Candidate selection and isolated numerical spectrum fitting contracts."""
 
+import json
 from typing import Literal
 
 import numpy as np
@@ -39,6 +40,14 @@ def test_selected_peak_excludes_its_neighbour(
     assert fit.freqs.shape == fit.observed.shape == fit.fitted.shape
     assert np.isfinite([fit.freq_err, fit.fwhm_err]).all()
     np.testing.assert_array_equal(observed, original)
+
+
+def test_isolated_fit_rejects_unknown_model() -> None:
+    freqs, observed = _signed_sinc()
+    options = SpectrumFitOptions(**json.loads('{"model_type": "sincx"}'))
+
+    with pytest.raises(ValueError, match="model_type"):
+        fit_spectrum(freqs, observed, options)
 
 
 def _signed_sinc() -> tuple[NDArray[np.float64], NDArray[np.float64]]:

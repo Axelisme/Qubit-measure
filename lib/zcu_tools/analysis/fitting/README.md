@@ -85,7 +85,7 @@ print(fit.decay_time, fit.decay_time_err, fit.quality.invalid)
 
 [`detect_peaks`](peaks.py) 需要有限、同形的一維 float64 座標和正向投影訊號。座標嚴格單調，負向特徵先翻號。Prominence 用訊號全距比例，distance 用座標單位。候選按 prominence 排序，不代表第一個必是主峰。`truncated=True` 表示半高交點超出掃描窗，寬度只描述窗內部分。SNR 與寬度是統計篩選；短序列、相關雜訊或訊號佔滿窗口時，不可由門檻推斷誤報數。
 
-[`spectrum.fit_spectrum`](spectrum.py) 以 MHz 座標擬合 Lorentzian 或 sinc。預設選最顯著候選或靠近指定中心的候選，以鄰峰中點隔離；無合格峰或有效樣本不足六點時報 `AnalysisFailed`。`local_peak=True` 只保留 SNR 門檻，改用附近局部峰和局部窗口。不會因指定中心附近沒峰而改擬合遠處的峰；補足最近六點時可跨鄰峰中點。兩種隔離模式都用所選候選的半突出度寬度估計 sinc 初值。`SpectrumFit.fwhm` 是擬合主峰的半高全寬，不是候選寬度。`SpectrumFit.evaluate` 只在實際 fit 的範圍求值，不重擬合、不外推。此函式與 [Notebook 能譜精修的同名 `fit_spectrum`](../../notebook/analysis/fluxdep/README.md#能譜搜尋與微調) 不同。
+[`spectrum.fit_spectrum`](spectrum.py) 以 MHz 座標擬合 Lorentzian 或 sinc。預設選最顯著候選或靠近指定中心的候選，以鄰峰中點隔離；無合格峰或有效樣本不足六點時報 `AnalysisFailed`。`local_peak=True` 只保留 SNR 門檻，改用附近局部峰和局部窗口。不會因指定中心附近沒峰而改擬合遠處的峰；補足最近六點時可跨鄰峰中點。`SpectrumFit.fwhm` 是擬合主峰的半高全寬，不是候選寬度。`SpectrumFit.evaluate` 只在實際 fit 的範圍求值，不重擬合、不外推。此函式與 [Notebook 能譜精修的同名 `fit_spectrum`](../../notebook/analysis/fluxdep/README.md#能譜搜尋與微調) 不同。
 
 ## 電延遲與共振背景
 
