@@ -123,6 +123,23 @@ def test_bad_tier_cavity_or_prefix_fails_even_with_a_warm_target(
     assert len(publications) == 2
 
 
+def test_cached_rejects_prefix_from_a_different_dc_projection(
+    mist_dc, publications
+) -> None:
+    joint, pair = mist_dc
+    projected = joint.energy_prefix(12)
+    direct = physics.JointModel(
+        projected.parameters, projected.dc_flux, temperature_k=projected.temperature_k
+    )
+    assert projected.parent_vectors.tobytes() != direct.parent_vectors.tobytes()
+    cached = physics.PhotonTransitions.cached
+    prefix = cached(projected, pair, 0, 4)
+    cached(direct, pair, 0, 16)
+
+    with pytest.raises(ValueError, match="prefix"):
+        cached(direct, pair, 0, 16, prefix=prefix)
+
+
 def test_invalid_table_with_intact_storage_checksum_is_replaced(
     mist_dc, publications
 ) -> None:
