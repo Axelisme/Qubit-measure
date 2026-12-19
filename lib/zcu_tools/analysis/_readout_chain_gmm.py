@@ -512,6 +512,22 @@ def _constrained_step(
     raise ArithmeticError("Constrained least-squares active set did not settle")
 
 
+def feasible_start(x: Real, bounds: Box, sum_groups: tuple[slice, ...]) -> Real:
+    """Return a copy of a feasible start whose group sums do not round above one.
+
+    Pass the box bounds and sum groups of gauss_newton. Raise ValueError if x
+    is outside the box or exceeds a group sum limit by more than one
+    floating-point spacing at one per term.
+    """
+    if np.any((x < bounds[0]) | (x > bounds[1])):
+        raise ValueError("Gauss–Newton start is outside the bounds")
+    for group in sum_groups:
+        row = x[group]
+        if row.sum() > 1 + row.size * np.spacing(1.0):
+            raise ValueError("Gauss–Newton start group sum exceeds one")
+    return _feasible_point(x, bounds, sum_groups)
+
+
 def _feasible_point(x: Real, bounds: Box, sum_groups: tuple[slice, ...]) -> Real:
     point = np.clip(x, *bounds)
     for group in sum_groups:
@@ -623,20 +639,13 @@ def gauss_newton(
 
     Pass a compact segment Jacobian, finite starting coordinates, box bounds,
     and disjoint nonempty slices with zero lower bounds whose coordinate sums
-    must not exceed one. Sum groups cannot span multiple parameter blocks. Raise
-    ValueError if the start is outside the box or exceeds a group sum limit
-    by more than one floating-point spacing at one per term. Repair smaller
-    sum excesses. Stop below the constrained undamped criterion decrement,
-    or retain the last point if no trial improves it or 500 residual evaluations
-    are used. Numerical failures propagate.
+    must not exceed one. Sum groups cannot span multiple parameter blocks.
+    Raise ValueError for a start that feasible_start rejects. Stop below the
+    constrained undamped criterion decrement, or retain the last point if no
+    trial improves it or 500 residual evaluations are used. Numerical failures
+    propagate.
     """
-    if np.any((x < bounds[0]) | (x > bounds[1])):
-        raise ValueError("Gauss–Newton start is outside the bounds")
-    for group in sum_groups:
-        row = x[group]
-        if row.sum() > 1 + row.size * np.spacing(1.0):
-            raise ValueError("Gauss–Newton start group sum exceeds one")
-    x = _feasible_point(x, bounds, sum_groups)
+    x = feasible_start(x, bounds, sum_groups)
     r = residual(x)
     j = _criterion(r)
     calls, damping = 1, 1e-3

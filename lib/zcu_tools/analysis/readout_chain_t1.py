@@ -225,7 +225,7 @@ def _fit_relaxation(
     transitions = dynamics.transitions(waits)
     schedule = ReadoutSchedule(
         transitions[:, fit_index_for_iq][:, :, fit_index_for_iq],
-        dynamics.p[fit_index_for_iq],
+        free.schedule.initial,
         sums.block_counts,
         sums.pair_counts,
     )
@@ -255,6 +255,7 @@ def _fit_relaxation(
             dynamics,
             fit_index_for_gef,
             iq_index_for_gef,
+            dynamics.p[fit_index_for_iq],
             rates,
             vectors[fit_index_for_iq],
             single,
@@ -304,19 +305,23 @@ def _lifetimes(
 
 @dataclass(frozen=True)
 class _PlotCurve:
-    """Wait curve, thermal rank, and IQ-label modes used to render correlations."""
+    """Wait curve, thermal rank, and IQ-label modes used to render correlations.
+
+    iq_thermal is the relaxed start of the redrawn curve, in IQ-label order.
+    The rounds themselves may start from any population.
+    """
 
     waits: Real
     dynamics: WaitDynamics
     fit_index_for_gef: NDArray[np.intp]
     iq_index_for_gef: NDArray[np.intp]
+    iq_thermal: Real
     rates: Real
     iq_vectors: Real
     single: tuple[str, int] | None
 
-    def correlation_amplitudes(
-        self, readout: ReadoutParameters, p: Real, angle: float
-    ) -> Real:
+    def correlation_amplitudes(self, readout: ReadoutParameters, angle: float) -> Real:
+        p = self.iq_thermal
         transition, mean, square = projected_pair_moments(readout, angle)
         # Normalize the thermally prepared first pair by its variance; only
         # the wait changes between that pair and the second pair.
@@ -345,9 +350,7 @@ def _fit_plot(
 ) -> ReadoutChainT1PlotData:
     waits = curve.waits
     measured = readout_chain_correlation(sums)
-    amplitudes = curve.correlation_amplitudes(
-        readout, schedule.initial, measured.axis_angle
-    )
+    amplitudes = curve.correlation_amplitudes(readout, measured.axis_angle)
     rates = curve.rates[:-1]
     line_waits = np.linspace(waits.min(), waits.max(), 241)
     decays = np.exp(line_waits[:, None] * rates) * amplitudes
