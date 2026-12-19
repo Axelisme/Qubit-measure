@@ -147,7 +147,9 @@ class ConditionalReadout:
         self._batch_integrated(solver, batch, model_key)
         events = tuple(content[0] for content in batch.events)
         times_by_content = [
-            np.unique(np.concatenate([g.times_ns for g in event.grids]))
+            event.grids[0].times_ns
+            if len(event.grids) == 1
+            else np.unique(np.concatenate([g.times_ns for g in event.grids]))
             for event in events
         ]
         relative_keys = [

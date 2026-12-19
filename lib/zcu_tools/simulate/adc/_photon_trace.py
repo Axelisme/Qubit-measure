@@ -195,6 +195,7 @@ def _modal_trace(
     if (
         len(omegas) == 1
         and omegas[0] == 0
+        and incidents[0, 0] != 0
         and not np.any(fields)
         and (len(incidents) == 1 or (len(incidents) == 2 and incidents[1, 0] == 0))
     ):

@@ -20,11 +20,19 @@ def chain_counts(
     histograms = [counts]
     for event, transition in enumerate(chain.transitions, start=1):
         rng = sampling_rng(identity, SamplingPurpose.EVENT_COUNTS, event)
-        # Consume the same stream source by source, then point by point in
-        # C order. Only the reduction over sources is shared.
-        source_counts = np.ascontiguousarray(np.moveaxis(counts, -1, 0))
-        probabilities = np.ascontiguousarray(np.moveaxis(transition, -2, 0))
-        counts = rng.multinomial(source_counts, probabilities).sum(axis=0)
+        # Preserve source-major, then C-order point draws. Limit the reordered
+        # probabilities and sampled flows to 1 MiB each or one source row.
+        tile = max(1, (1 << 20) // max(1, counts.nbytes))
+        source_counts = np.moveaxis(counts, -1, 0)
+        probabilities = np.moveaxis(transition, -2, 0)
+        following = np.zeros_like(counts)
+        for start in range(0, len(source_counts), tile):
+            rows = slice(start, start + tile)
+            following += rng.multinomial(
+                np.ascontiguousarray(source_counts[rows]),
+                np.ascontiguousarray(probabilities[rows]),
+            ).sum(axis=0)
+        counts = following
         histograms.append(counts)
     return cumulative_count_bins(tuple(histograms))
 
