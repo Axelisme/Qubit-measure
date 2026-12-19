@@ -38,8 +38,8 @@ def evidence(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def notebook_work(tmp_path: Path) -> Path:
-    """Seed aligned, sampled work with one selected and one excluded point."""
+def aligned_twotone() -> FluxdepSpectrum:
+    """Return a fresh aligned two-tone scan with one selected and one excluded point."""
     dev = np.linspace(0.0, 3.0, 7)
     freq = np.linspace(4.0, 4.8, 41)
     ii, jj = np.meshgrid(dev, freq, indexing="ij")
@@ -48,7 +48,7 @@ def notebook_work(tmp_path: Path) -> Path:
     picker[0, :2] = False
     region = np.ones(signals.shape, dtype=np.bool_)
     region[4, 30:36] = False
-    scan = FluxdepSpectrum(
+    return FluxdepSpectrum(
         spec_type="TwoTone",
         device="coil",
         unit="mA",
@@ -65,6 +65,12 @@ def notebook_work(tmp_path: Path) -> Path:
         ),
         region_mask=region,
     )
+
+
+@pytest.fixture
+def notebook_work(tmp_path: Path, aligned_twotone: FluxdepSpectrum) -> Path:
+    """Save the aligned two-tone scan and a single-row scan in a temporary session."""
+    freq = aligned_twotone.freqs_ghz
     limited = FluxdepSpectrum(
         spec_type="OneTone",
         device="coil",
@@ -80,7 +86,7 @@ def notebook_work(tmp_path: Path) -> Path:
         str(path),
         FluxdepSession(
             spectrums={
-                "/offline/a/R38/data.h5": scan,
+                "/offline/a/R38/data.h5": aligned_twotone,
                 "/offline/b/R38/data.h5": limited,
             },
         ),

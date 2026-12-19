@@ -19,7 +19,7 @@ from zcu_tools.resources.entry.schema import ComponentSchema
 from zcu_tools.resources.fluxdep_session_file import (
     FluxdepFit,
     FluxdepSession,
-    load_fluxdep_session,
+    FluxdepSpectrum,
     save_fluxdep_session,
 )
 
@@ -267,11 +267,12 @@ def _assert_predictor_suggestion(
 
 
 def test_scroll_export_warning_without_moving_search_parameters(
-    qapp: QApplication, notebook_work: Path, tmp_path: Path, evidence: Path
+    qapp: QApplication, aligned_twotone: FluxdepSpectrum, tmp_path: Path, evidence: Path
 ) -> None:
-    scan = next(iter(load_fluxdep_session(str(notebook_work)).spectrums.values()))
     work = FluxdepSession(
-        spectrums={f"s{i}.h5": replace(scan, device=f"coil{i}") for i in range(2)},
+        spectrums={
+            f"s{i}.h5": replace(aligned_twotone, device=f"coil{i}") for i in range(2)
+        },
         fit=FluxdepFit(params=(5.0, 1.0, 0.5)),
     )
     path = tmp_path / "work.h5"
