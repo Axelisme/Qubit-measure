@@ -20,12 +20,13 @@ class SmoothingOptions:
 
     method selects wavelet thresholding or a Gaussian filter. sigma is the
     Gaussian standard deviation in samples, or the wavelet threshold scale.
-    wavelet names the PyWavelets family. A wavelet_level of 0 selects the
-    smaller of 3 and the maximum valid level for that wavelet and axis length.
-    No decomposition is performed if the maximum is 0. A valid positive level
-    selects that exact depth. wavelet_threshold overrides sigma only for wavelet
-    smoothing; None uses sigma. threshold_mode selects soft or hard coefficient
-    thresholding.
+    wavelet names the PyWavelets family. For wavelet_level, pass 0 to use
+    the smaller of 3 and the maximum level for that wavelet and axis length,
+    or a positive integer for an exact depth. Traces with fewer than two
+    finite samples or a maximum level of 0 are not decomposed. Otherwise,
+    requesting more than the maximum raises ValueError.
+    wavelet_threshold overrides sigma only for wavelet smoothing; None uses
+    sigma. threshold_mode selects soft or hard coefficient thresholding.
     """
 
     method: SmoothMethod = "wavelet"

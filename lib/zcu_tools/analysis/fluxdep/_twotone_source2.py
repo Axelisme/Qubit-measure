@@ -5,19 +5,19 @@ line. Interior median power estimates one noise scale for the whole spectrum,
 so signal-rich traces do not each lower their own scores. Clip after scaling
 to limit the contribution of each cell to the coherent sum.
 
-Cells without a qualifying scan window receive the noise floor f in S.
-When the height threshold h is at or below f, a filled plateau can be picked;
-the strength filter uses the longest window's cell count for these peaks.
-Otherwise, peaks on S need both a high score and sufficient mean strength
-per cell, so long, faint structures do not pass on length alone. Width is
-measured at half prominence on S. A strong local maximum on unclipped
+The noise floor fills cells without a qualifying scan window so their
+scores contribute to width measurements at half prominence. A peak must
+have a winning window at its original position, even when the height
+threshold admits the noise floor. Peaks need both a high score and
+sufficient mean strength per cell, so long, faint structures do not pass
+on length alone. A strong local maximum on unclipped
 Gaussian magnitude in noise units is more accurate than the score peak,
 which can shift under clipping. Weak peaks stay put rather than moving onto a noise spike.
 At merge, a source-1 peak masks its estimated footprint and the same
 frequencies on nearby traces. That prior includes wide peaks and frequency
 edges, even if they cannot be emitted. On each trace, source-2 candidates
 compete by score; surviving source-1 peaks also reserve their neighborhood.
-See docs/discussions/2026-12-10-twotone-candidate-nfa.md for peak criteria.
+See docs/discussions/2026-12-10-twotone-candidate-nfa.md for the history of the peak criteria.
 """
 
 from __future__ import annotations
