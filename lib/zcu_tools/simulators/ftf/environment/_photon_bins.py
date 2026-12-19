@@ -69,7 +69,7 @@ def _separate_tones(pulses: tuple[ReadoutPulse, ...], linewidth: float) -> bool:
         return False
     linewidth_ghz = linewidth / (2 * np.pi)
     return all(
-        abs(left.frequency_ghz - right.frequency_ghz) >= 64 * linewidth_ghz
+        abs(left.frequency_ghz - right.frequency_ghz) >= 100 * linewidth_ghz
         for left, right in combinations(pulses, 2)
     )
 
