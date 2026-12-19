@@ -39,7 +39,10 @@ def _integration_edges(
         # field approaches a plateau. Do not miss a beat between active tones.
         scale = 4 * linewidth
         extent = np.log1p(width * scale)
-        count = max(1, ceil(extent / np.log(1.5)))
+        # In the separated path there is no beat mesh to also sample the
+        # edges of narrow transitions while the field approaches its plateau.
+        growth = 1.5 if resolve_beats else 1.2
+        count = max(1, ceil(extent / np.log(growth)))
         transient = left + np.expm1(np.linspace(0, extent, count + 1)) / scale
         transient[-1] = right
         frequencies = [
@@ -112,7 +115,10 @@ def photon_bins(
         return photons
 
     refined = _refined_edges(
-        edges, np.sqrt(sample(edges)), resolve_bright=resolve_bright
+        edges,
+        np.sqrt(sample(edges)),
+        resolve_bright=resolve_bright,
+        amplitude_step=0.125 if separate else 0.5,
     )
     durations = np.diff(refined)
     # Distinct bins may round to the same midpoint at a coincident boundary.
@@ -153,10 +159,14 @@ def flat_photon_bins(
 
 
 def _refined_edges(
-    edges: NDArray[np.float64], amplitudes: NDArray[np.float64], *, resolve_bright: bool
+    edges: NDArray[np.float64],
+    amplitudes: NDArray[np.float64],
+    *,
+    resolve_bright: bool,
+    amplitude_step: float = 0.5,
 ) -> NDArray[np.float64]:
     # Since n = |alpha|², a half unit in sqrt(n) is about one Poisson standard
-    # deviation in n. Divide where light changes, rather than along plateaus.
+    # deviation in n. Use a quarter of that on a transient-only mux grid.
     change = np.abs(np.diff(amplitudes, axis=0))
     if not resolve_bright:
         # Keep the original transient and beat grid. Skip extra subdivision
@@ -165,7 +175,7 @@ def _refined_edges(
         nearer = np.minimum(amplitudes[:-1], amplitudes[1:])
         change[nearer >= np.sqrt(PHOTON_LIMIT) + change] = 0
     changes = np.max(change, axis=(1, 2))
-    subdivisions = np.maximum(1, np.ceil(changes / 0.5)).astype(np.int64)
+    subdivisions = np.maximum(1, np.ceil(changes / amplitude_step)).astype(np.int64)
     added = [
         np.linspace(left, right, int(count) + 1)[1:-1]
         for left, right, count in zip(edges[:-1], edges[1:], subdivisions, strict=True)
