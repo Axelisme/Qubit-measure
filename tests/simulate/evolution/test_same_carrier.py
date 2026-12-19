@@ -310,7 +310,11 @@ def test_folded_sambe_carrier_scan_preserves_interpolation_at_translated_origin(
     assert delta_p <= 1e-6
 
 
+@pytest.mark.parametrize(
+    "shift_events", [True, False], ids=["both", "remote-reference"]
+)
 def test_folded_sambe_preserves_damped_signed_drive_with_distinct_references(
+    shift_events: bool,
     record_property,
 ):
     coupling = np.array([[0, 0.020, 0], [0.020, 0, 0.016], [0, 0.016, 0]], complex)
@@ -366,13 +370,14 @@ def test_folded_sambe_preserves_damped_signed_drive_with_distinct_references(
             engine, src, (equivalent,), families=("dop853",), budget=1e-8
         )
         for clock in (0, 2**53):
-            # At the distant origin the two distinct exact references round to
-            # the same float. The event times themselves are exactly representable.
+            # Moving only the second reference by this many integral carrier
+            # cycles is also equivalent, and must preserve its fractional cycle.
+            event_shift = clock if shift_events else 0
             first = replace(
                 seed,
-                start_ns=seed.start_ns + clock,
+                start_ns=seed.start_ns + event_shift,
                 phase_rad=np.full(count, phases[0]),
-                phase_reference_ns=Fraction(clock),
+                phase_reference_ns=Fraction(event_shift),
             )
             second = replace(
                 first,
