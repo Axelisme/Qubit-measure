@@ -166,7 +166,7 @@ uv run --directory . --no-sync -- python -m tools.experiment_wall_time --report-
 
 ## Simulator capture inspection
 
-給 [`inspect_simulator_capture.py`](inspect_simulator_capture.py) 一份 capture 或目錄，搭配 `--telemetry-directory "$telemetry"` 指出對應的紀錄目錄。省略 capture 時用 [Evolution 的 capture 目錄](../lib/zcu_tools/simulate/evolution/README.md#capture-persistence)；若是舊容器，看[格式相容範圍](../docs/storage-format-history/2026-12-03-simulator-debug-physical-v3.md)。
+給 [`inspect_simulator_capture.py`](inspect_simulator_capture.py) 一份 capture 或目錄，搭配 `--telemetry-directory "$telemetry"` 指出對應的紀錄目錄。省略 capture 時用 [Evolution 的 capture 目錄](../lib/zcu_tools/simulate/evolution/README.md#capture-persistence)；若是舊容器，看[格式相容範圍](../docs/storage-format-history/2026-12-19-simulator-physical-v4.md)。
 
 JSON 分列 caller 和 worker 選路。`unchecked` 是略過檢查，不是通過；`停在deferred` 是已延後但沒有 worker 結果；prefix adopter 顯示沿用的 representative，不算另一次演化。Guard 計數是整次 evolve 的，會在該次各 batch 重複，不能加總 batch。以 `capture_file` basename 配對唯一 telemetry 列；沒有才報未配對，多列或配到缺少三段數值的 partial 列會失敗。這裡的 `remainder_s` 與 routing analyzer 一樣只扣三段。
 

@@ -6,7 +6,7 @@ status: accepted
 
 ## 凍結數值輸入與參考解交接
 
-**規則。** `simulate.evolution` 持有凍結數值的 codec、身分與 reference I/O，只接顯式路徑。Tools 選場景、解讀 metadata 並管理量測與比較；`tests` 持有獨立 solver 和參考解 producer。Producer 依顯式的場景與 solver 對應寫檔，不猜、不在失敗時切換 solver。Consumer 整批查齊輸入與參考解後才建 policy 或 Engine，缺件就列出待補的身分，不自行重算。Full-L 參考解須用獨立、已核對相同物理且證明完整 density 收斂的 solver。缺參考解時，producer 若沒有支援凍結模型物理的 solver，就拒絕求解，不發佈結果。[Evolution 凍結數值介面](../../lib/zcu_tools/simulate/evolution/README.md#frozen-numeric-inputs-and-references)列出容器欄位與單位、身分核對及拒絕條件；[舊 capture 的辨認與讀取](../storage-format-history/2026-12-03-simulator-debug-physical-v3.md)說明 v3 如何與舊 capture 隔離。
+**規則。** `simulate.evolution` 持有凍結數值的 codec、身分與 reference I/O，只接顯式路徑。Tools 選場景、解讀 metadata 並管理量測與比較；`tests` 持有獨立 solver 和參考解 producer。Producer 依顯式的場景與 solver 對應寫檔，不猜、不在失敗時切換 solver。Consumer 整批查齊輸入與參考解後才建 policy 或 Engine，缺件就列出待補的身分，不自行重算。Full-L 參考解須用獨立、已核對相同物理且證明完整 density 收斂的 solver。缺參考解時，producer 若沒有支援凍結模型物理的 solver，就拒絕求解，不發佈結果。[Evolution 凍結數值介面](../../lib/zcu_tools/simulate/evolution/README.md#frozen-numeric-inputs-and-references)列出容器欄位與單位、身分核對及拒絕條件；[凍結場景與 capture 的格式歷程](../storage-format-history/2026-12-19-simulator-physical-v4.md)說明如何讀取歷史資料。
 
 凍結資料及參考解預設留在 worktree 共用快取，Git 釘名稱與身分。重建對不上 pin 就停止，不能用新資料冒充原比較。[Physical v3 重建的例子](../discussions/2026-12-06-secular-coherence-transfer.md#凍結場景與留下的問題)區分符合原 pin、物理改變須換 pin、以及對不上舊 pin 而不發布的場景。只有[共用特徵場景庫](#場景庫)的輸入數值入庫，參考解仍留快取。入庫場景保住輸入 pin，快取遺失時只須補解，不必重做整套舊比較。[場景凍結與 pin](../../tools/README.md#freeze-numeric-scenes)說明 producer、重建及檔案位置；[Tools README〈Single-scenario remeasurement〉](../../tools/README.md#single-scenario-remeasurement)也列出整批預查命令和缺件報表。
 

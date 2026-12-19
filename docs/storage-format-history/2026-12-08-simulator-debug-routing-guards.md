@@ -14,8 +14,8 @@
 新版的 `routes[].candidates[].guard` 以 `unchecked` 記錄明示略過精度檢查，不記成 `accepted`。
 逐列選路只存於 capture；routing telemetry 以 `guard_unchecked_by_family` 分開計數。
 
-新檔預設寫在快取根的 `simulator-debug/v3/routing-guards-v1`。
+這一版寫在快取根的 `simulator-debug/v3/routing-guards-v1`。
 把舊 physical v3 的檔案或目錄傳入
 [`tools/inspect_simulator_capture.py`](../../tools/README.md#simulator-capture-inspection)
-即可讀取。舊檔沒有版本與計數，讀取時顯示 `null`。工具不改舊檔，也不重跑精度檢查來補值。
+即可讀取，需用 [v3 checkout](2026-12-19-simulator-physical-v4.md#舊檔怎麼讀)。舊檔沒有 metadata 版本與計數，讀取時顯示 `null`。工具不改舊檔，也不重跑精度檢查來補值。
 更早的 physical 格式仍需[對應版本的工具](2026-12-03-simulator-debug-physical-v3.md)。
