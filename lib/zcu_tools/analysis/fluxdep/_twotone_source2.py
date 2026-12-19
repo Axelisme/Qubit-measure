@@ -161,7 +161,8 @@ def score_peaks(
 ) -> list[list[ScoredPeak]]:
     """Return per-trace (power, frequency bin) candidates in descending strength.
 
-    Exclude the first and last ``edge`` bins after refining peak positions.
+    Require a winning window at the original peak. Exclude the first and
+    last ``edge`` bins after refining peak positions.
     """
     rows, cols = scan.signal.shape
     candidates: list[list[ScoredPeak]] = []
@@ -180,18 +181,19 @@ def score_peaks(
             width=(None, None),
             rel_height=0.5,
         )
+        # Floor fills contribute to peak widths but cannot seed a peak.
         winning = scan.windows[i, peaks]
-        windows = np.where(winning == -1, _SIDES.size**2 - 1, winning)
+        eligible = np.flatnonzero((winning != -1) & (props["widths"] <= max_width))
+        windows = winning[eligible]
         # The strength rule uses window length clipped at the first and last trace.
         cells = (
             1
             + np.minimum(_SIDES[windows // _SIDES.size], i)
             + np.minimum(_SIDES[windows % _SIDES.size], rows - 1 - i)
         )
-        keep = score[peaks] / np.sqrt(cells) >= min_amplitude
-        keep &= props["widths"] <= max_width
+        amplitudes = score[peaks[eligible]] / np.sqrt(cells)
         trace: list[ScoredPeak] = []
-        for k in np.flatnonzero(keep):
+        for k in eligible[amplitudes >= min_amplitude]:
             left = max(0, math.floor(props["left_ips"][k]))
             right = min(cols, math.ceil(props["right_ips"][k]) + 1)
             peak = int(peaks[k])
