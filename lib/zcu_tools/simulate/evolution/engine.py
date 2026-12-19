@@ -8,10 +8,11 @@ from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from hashlib import sha256
 from threading import Lock
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, overload
 
 if TYPE_CHECKING:
     from ._routing_facts import RoutingFacts
@@ -111,7 +112,9 @@ class DriveTrack:
     port: nonempty SecularDrive name.
     start_ns, duration_ns: nonnegative float64 support [start,start+duration).
     frequency_ghz: signed float64 carrier in cycles/ns.
-    phase_rad: float64 phase at common absolute t=0, including virtual Z.
+    phase_rad: float64 phase at phase_reference_ns, including virtual Z.
+    phase_reference_ns: exact scalar oscillator reference in ns, shared by
+        all points in the track. It may lie outside the pulse or shot.
     amplitude: signed float64 real gain times the port's input scale.
     envelopes: candidate EnvelopeSpec tuple; identities enter prepare keys.
     envelope_index: int64 index into envelopes for each point.
@@ -122,6 +125,8 @@ class DriveTrack:
     Raises:
         ValueError: message names shape, nonnegative support, or envelope
         index when that condition fails.
+        TypeError: phase_reference_ns is not a Fraction.
+        OverflowError: phase_reference_ns is outside the float64 range.
     """
 
     port: str
@@ -133,8 +138,12 @@ class DriveTrack:
     envelopes: tuple[EnvelopeSpec, ...]
     envelope_index: NDArray[np.int64]
     active: NDArray[np.bool_]
+    phase_reference_ns: Fraction = Fraction(0)
 
     def __post_init__(self) -> None:
+        if type(self.phase_reference_ns) is not Fraction:
+            raise TypeError("phase_reference_ns must be a Fraction")
+        float(self.phase_reference_ns)  # Reject references outside float64 range.
         if not self.port or np.asarray(self.start_ns).ndim != 1:
             raise ValueError("drive requires a port and per-point vectors")
         expected = self.start_ns.shape
@@ -160,6 +169,30 @@ class DriveTrack:
         shape(active, expected, "active mask")
         object.__setattr__(self, "envelope_index", indices)
         object.__setattr__(self, "active", active)
+
+    @overload
+    def phase_at_ns(self, time_ns: float, point: int) -> np.float64: ...
+
+    @overload
+    def phase_at_ns(
+        self, time_ns: NDArray[np.float64], point: NDArray[np.int64]
+    ) -> NDArray[np.float64]: ...
+
+    def phase_at_ns(
+        self, time_ns: float | NDArray[np.float64], point: int | NDArray[np.int64]
+    ) -> np.float64 | NDArray[np.float64]:
+        """Evaluate the unwrapped carrier phase at scalar or aligned absolute ns.
+
+        point selects positional rows, not logical point IDs. Invalid indices
+        raise IndexError. Finite ns need not be inside the pulse support.
+        """
+        elapsed = time_ns
+        reference = self.phase_reference_ns
+        if reference:
+            nearest = float(reference)
+            # Retain the residual for clocks close to the oscillator reference.
+            elapsed = (time_ns - nearest) - float(reference - Fraction(nearest))
+        return 2 * np.pi * self.frequency_ghz[point] * elapsed + self.phase_rad[point]
 
 
 @dataclass(frozen=True)

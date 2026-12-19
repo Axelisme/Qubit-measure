@@ -117,6 +117,7 @@ def input_key(
         digest.text(str(len(batch.tracks)))
         for track in batch.tracks:
             digest.text(track.port)
+            digest.text(str(track.phase_reference_ns))
             for array in (
                 track.start_ns,
                 track.duration_ns,

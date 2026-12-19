@@ -1,5 +1,7 @@
 """Batch filtering agrees with the independent scalar convolution contract."""
 
+from fractions import Fraction
+
 import numpy as np
 import pytest
 from zcu_tools.simulate.evolution import (
@@ -32,6 +34,7 @@ def test_batch_midpoints_and_waveform_match_scalar_filter(
         if sampled
         else EnvelopeSpec("constant")
     )
+    reference_ns = Fraction(13, 7)
     track = ftf.FluxTrack(
         "bias",
         np.array([4.0, 8.0, 0.0]),
@@ -42,6 +45,7 @@ def test_batch_midpoints_and_waveform_match_scalar_filter(
         (spec,),
         np.zeros(3, dtype=np.int64),
         np.array([True, True, False]),
+        phase_reference_ns=reference_ns,
     )
     dc = np.array([0.31, 0.17, 0.43])
     lines = (FluxLine("bias", (0.11, -0.06, 0.03), 3.0, tau, distortion),)
@@ -53,7 +57,7 @@ def test_batch_midpoints_and_waveform_match_scalar_filter(
     )
     for p in range(2):
         start, duration = track.start_ns[p], track.duration_ns[p]
-        # FilteredFlux uses local carrier phase; FluxTrack uses absolute phase.
+        # FilteredFlux uses local phase; FluxTrack specifies a carrier reference.
         envelope = (
             Envelope.flat()
             if not sampled
@@ -69,7 +73,7 @@ def test_batch_midpoints_and_waveform_match_scalar_filter(
                 )
             ),
             track.frequency_ghz[p],
-            track.phase_rad[p] + 2 * np.pi * track.frequency_ghz[p] * start,
+            track.phase_rad[p] + 2 * np.pi * track.frequency_ghz[p] * (start - 13 / 7),
             breakpoints_ns=tuple(start + t for t in spec.sample_ns if t <= duration),
         )
         reference = FilteredFlux(dc, ControlSequence((control,)), lines)

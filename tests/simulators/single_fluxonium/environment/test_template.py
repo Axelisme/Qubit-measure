@@ -6,9 +6,10 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from tests.core._simulation import TIME_BASE
+from tests.core._simulation import TIME_BASE, ticks
 from tests.simulators.single_fluxonium.environment._inputs import (
     settings,
+    slot,
     snapshot,
     template,
 )
@@ -53,6 +54,32 @@ def test_plan_preserves_complete_timeline_and_filtered_flux() -> None:
     )
     original.events[0].gain[:] = 0.9
     np.testing.assert_array_equal(detached.batch.tracks[0].amplitude, [-0.2, -0.2])
+
+
+def test_fast_flux_uses_the_carrier_time_reference_before_line_delay() -> None:
+    planner = importlib.import_module(
+        "zcu_tools.simulators.single_fluxonium.environment.template"
+    )
+    config = settings()
+    assert config.flux_line is not None
+    config = config.model_copy(
+        update={"flux_line": config.flux_line.model_copy(update={"tau_ns": 0})}
+    )
+    original = template()
+    # At source onset (4 ns), advance a quarter cycle from 2 ns. The
+    # 2 ns line delay moves the waveform but does not advance its phase.
+    flux = replace(
+        slot(2, 4, 8, frequency_mhz=125, phase_deg=90, gain=0.5),
+        phase_reference_ticks=ticks(0.002),
+    )
+    original = replace(original, events=(original.events[0], flux, original.events[2]))
+    plan = planner.plan_template(config, snapshot(), original, time_base=TIME_BASE)
+    waveform = plan.batch.flux_waveform
+    assert waveform is not None
+    times = waveform.time_ns[: waveform.offsets[1]]
+    values = waveform.flux[: waveform.offsets[1], 0]
+    assert values[np.searchsorted(times, 6.0)] == pytest.approx(0.4)
+    assert values[np.searchsorted(times, 10.0)] == pytest.approx(0.6)
 
 
 def test_ideal_flux_platforms_use_levels_without_artificial_ramps() -> None:

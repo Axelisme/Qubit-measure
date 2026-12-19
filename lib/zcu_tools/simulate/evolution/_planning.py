@@ -293,10 +293,7 @@ def _tone_columns(batch, tracks, table, source, flux_point):
             original_tracks[chosen, slot] = track_index
         frequency[chosen, slot] = track.frequency_ghz[point[chosen]]
         amplitude[chosen, slot] = track.amplitude[point[chosen]]
-        theta[chosen, slot] = (
-            2 * np.pi * frequency[chosen, slot] * start[chosen]
-            + track.phase_rad[point[chosen]]
-        )
+        theta[chosen, slot] = track.phase_at_ns(start[chosen], pulse_points)
         offset[chosen, slot] = np.maximum(
             start[chosen] - track.start_ns[point[chosen]], 0
         )

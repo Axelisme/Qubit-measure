@@ -4,14 +4,17 @@ import gzip
 import json
 from contextlib import closing
 from dataclasses import replace
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
 import pytest
 from numpy.testing import assert_array_equal
-from zcu_tools.simulate import evolution
+from zcu_tools.simulate import evolution, routing
 
 from tests.simulate.evolution.contract.accuracy_cases import accuracy_case
+
+from ._engine import batch, source, track
 
 
 def test_coherence_groups_round_trip_with_phase_sensitive_physical_hash(
@@ -68,9 +71,64 @@ def test_no_group_model_keeps_base_content_identity_pin_and_reference_key() -> N
         )
 
 
+def test_frozen_round_trip_replays_a_nonzero_rational_phase_reference(tmp_path: Path):
+    reference = Fraction(-17, 13)
+    original = replace(
+        track(1, evolution.EnvelopeSpec("constant")),
+        phase_rad=np.array([0.75]),
+        phase_reference_ns=reference,
+    )
+    timeline = replace(batch(1), tracks=(original,))
+    # Calculate a zero-reference equivalent independently from frequency and clock.
+    equivalent = replace(
+        timeline,
+        tracks=(
+            replace(
+                original,
+                phase_reference_ns=Fraction(0),
+                phase_rad=np.array([0.75 + 2 * np.pi * 0.1 * 17 / 13]),
+            ),
+        ),
+    )
+    standalone, manifest = tmp_path / "input.json", tmp_path / "manifest.json.gz"
+    with closing(source()) as src:
+        evolution.write_frozen_input(standalone, src, timeline)
+        record = evolution.FrozenRecord(
+            "replay", evolution.physical_input(src, timeline)
+        )
+        evolution.write_frozen_manifest(manifest, (record,))
+        # Two exact references that round to the same float must not share a key.
+        nearby = replace(
+            timeline,
+            tracks=(
+                replace(original, phase_reference_ns=reference + Fraction(1, 10**22)),
+            ),
+        )
+        assert evolution.reference_key(src, timeline) != evolution.reference_key(
+            src, nearby
+        )
+    restored = evolution.read_frozen_input(standalone)
+    with closing(restored.source):
+        assert restored.batch.tracks[0].phase_reference_ns == reference
+        assert_array_equal(restored.batch.tracks[0].phase_rad, [0.75])
+
+    (restored_record,) = evolution.read_frozen_manifest(manifest)
+    replay = evolution.read_physical_input(restored_record.physical)
+    with closing(replay.source), closing(evolution.Engine(1, backend="cpu")) as engine:
+        expected = routing.evolve(
+            engine, replay.source, (equivalent,), families=("dop853",), budget=1e-8
+        )
+        actual = routing.evolve(
+            engine, replay.source, (replay.batch,), families=("dop853",), budget=1e-8
+        )
+    assert replay.batch.tracks[0].phase_reference_ns == reference
+    np.testing.assert_allclose(actual.densities, expected.densities, rtol=0, atol=1e-9)
+
+
 @pytest.mark.parametrize("container", ["input", "manifest"])
+@pytest.mark.parametrize("version", [2, 3])
 def test_previous_physical_containers_are_rejected_with_valid_hashes(
-    tmp_path: Path, container: str
+    tmp_path: Path, container: str, version: int
 ) -> None:
     case = accuracy_case("idle_coherence")
     with closing(case.source):
@@ -80,7 +138,7 @@ def test_previous_physical_containers_are_rejected_with_valid_hashes(
         for model in json.loads(evolution.canonical_json(physical))["models"]
     ]
     standalone, manifest = _signed_frozen_files(
-        tmp_path, evolution.FrozenRecord(case.name, physical), version=2
+        tmp_path, evolution.FrozenRecord(case.name, physical), version=version
     )
     decode = {
         "input": lambda: evolution.read_frozen_input(standalone).source.close(),
@@ -172,8 +230,7 @@ def test_scene_index_rejects_version_missing_and_mismatched_records(
     cache, index = tmp_path / "cache", tmp_path / "index.json"
     evolution.write_frozen_index(index, (entry,))
     payload = json.loads(index.read_text())
-    payload["version"] = 99
-    index.write_text(json.dumps(payload))
+    index.write_text(json.dumps({"version": 1, "inputs": payload["inputs"]}))
     with pytest.raises(ValueError, match="version"):
         evolution.read_frozen_index(index)
     with pytest.raises(FileNotFoundError, match=f"pinned.*{entry.physical_sha256}"):

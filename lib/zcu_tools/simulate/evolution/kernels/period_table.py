@@ -4,7 +4,6 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.integrate import solve_ivp
 
-from .._carrier_fold import FoldedDrive
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import SecularModel
 from ._period_table import (
@@ -37,15 +36,6 @@ def _unitary_table(
     energies = model.energies_ghz
     h0 = np.diag(energies - (energies[0] + energies[-1]) / 2)
     drive = model.drives[port]
-    fft_scale = 1 / 16
-    if isinstance(drive, FoldedDrive):
-        # Sample relative to the first folded line so clock translations
-        # do not rotate the physical lattice or its aliased harmonics.
-        phases -= drive.phase_rad
-        # Express the fit in the original theta coordinate used by playback.
-        # Match its FFT mode convention, including Nyquist at -8.
-        modes = np.fft.fftfreq(16, d=1 / 16)
-        fft_scale = np.exp(1j * modes[None, :, None, None] * drive.phase_rad) / 16
 
     def rhs(time: float, flat: NDArray[np.complex128]) -> NDArray[np.complex128]:
         z = amplitudes[:, None] * np.exp(
@@ -74,7 +64,7 @@ def _unitary_table(
         raise RuntimeError(f"period table preparation: {solution.message}")
     values = solution.y[:, -1].reshape(8, 16, size, size)
     coefficients = np.einsum(
-        "ab,bkij->akij", transform, np.fft.fft(values, axis=1) * fft_scale
+        "ab,bkij->akij", transform, np.fft.fft(values, axis=1) / 16
     )
     return np.asarray([coefficients], dtype=np.complex128)
 

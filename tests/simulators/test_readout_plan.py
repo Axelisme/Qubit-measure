@@ -524,7 +524,9 @@ def test_drive_support_preserves_native_gap_and_carrier_phase_relative_to_readou
     expected_phase = np.pi / 6 + 2 * np.pi * 297.7419989 * (
         (np.array([23126, 59171]) + 904 - 7) / 430.08
     )
-    onset_phase = track.phase_rad + 2 * np.pi * track.frequency_ghz * track.start_ns
+    np.testing.assert_allclose(track.phase_rad, [np.pi / 6] * 2, rtol=0, atol=1e-15)
+    assert track.phase_reference_ns == Fraction(700000, 43008)
+    onset_phase = track.phase_at_ns(track.start_ns, np.arange(2, dtype=np.int64))
     np.testing.assert_allclose(onset_phase, expected_phase, rtol=0, atol=1e-9)
 
 
