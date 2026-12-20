@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from qtpy.QtWidgets import QLabel
@@ -10,6 +11,8 @@ from zcu_tools.device import BaseDeviceInfo
 from zcu_tools.device.fake import FakeDeviceInfo
 from zcu_tools.device.sgs100a import RohdeSchwarzSGS100AInfo
 from zcu_tools.gui.session.device_models import SetupDeviceRequest
+from zcu_tools.gui.session.expression import EvalRef
+from zcu_tools.gui.session.ui.device_dialog import DeviceDialog
 from zcu_tools.gui.session.ui.eval_field import EvalNumericField
 
 from tests.gui._user_input import ComponentDriver
@@ -168,18 +171,19 @@ def test_eval_apply_out_of_range_fast_fails(qapp):
     dialog = make_device_dialog(ctrl)
     device_list(dialog).setCurrentRow(0)
 
-    panel = device_panel(dialog)
-    # rampstep_field has minimum=1e-9; expression evaluates to 0.0 → below minimum
-    labelled_field(panel, "Ramp step:", EvalNumericField).load_expression(
-        "general.ext.flx_int"
-    )
+    # rampstep_field has a positive minimum; the expression evaluates to 0.0
+    field = labelled_field(device_panel(dialog), "Ramp step:", EvalNumericField)
+    field.load_expression("general.ext.flx_int")
+    bounds = field.read_raw()
+    assert isinstance(bounds, EvalRef)
 
     apply_button(dialog).click()
 
     ctrl.start_setup_device.assert_not_called()
-    assert "fd: field 'rampstep': value 0.0 out of range [1e-09, 1000000000.0]" in [
-        label.text() for label in dialog.findChildren(QLabel)
-    ]
+    assert (
+        "fd: field 'rampstep': value 0.0 out of range "
+        f"[{bounds.minimum}, {bounds.maximum}]"
+    ) in [label.text() for label in dialog.findChildren(QLabel)]
 
 
 _SGS100A = RohdeSchwarzSGS100AInfo(
@@ -187,7 +191,7 @@ _SGS100A = RohdeSchwarzSGS100AInfo(
 )
 
 
-@pytest.mark.parametrize(
+_LEAVE_CASES = pytest.mark.parametrize(
     ("info", "label", "attr", "expression"),
     [
         pytest.param(_SGS100A, "Freq (Hz):", "freq_Hz", "6.2", id="frequency-below"),
@@ -205,42 +209,73 @@ _SGS100A = RohdeSchwarzSGS100AInfo(
         ),
     ],
 )
-def test_leaving_out_of_range_expression_keeps_previous_value(
-    qapp, tmp_path: Path, info: BaseDeviceInfo, label: str, attr: str, expression: str
-) -> None:
-    """The device never receives a range limit that the operator did not enter."""
-    previous = getattr(info, attr)
+
+
+def _single_device_control(info: BaseDeviceInfo) -> MagicMock:
     ctrl = make_device_control()
     ctrl.list_devices.return_value = [device_entry("dev", info.type)]
     ctrl.get_device_snapshot.return_value = connected_snapshot("dev", info)
     ctrl.get_device_info.return_value = info
-    dialog = make_device_dialog(ctrl)
+    return ctrl
+
+
+def _leave_out_of_range_expression(
+    dialog: DeviceDialog, info: BaseDeviceInfo, label: str, expression: str, shots: Path
+) -> ComponentDriver:
+    """Type expression in the labelled field, switch it back and return its driver."""
+    dialog.show()
+    window = ComponentDriver(dialog)
+    window.select_list_row(f"dev ({info.type})")
+    field = ComponentDriver(
+        labelled_field(device_panel(dialog), label, EvalNumericField)
+    )
+    field.invoke_context_action(object_name="eval.numeric", action="Use expression")
+    field.enter_text(object_name="eval.expression", value=expression, commit=False)
+    preview = field.observe(object_name="eval.preview")
+    assert preview.tooltip.startswith("out of range")
+    window.screenshot(shots / "01-expression.png")
+    field.invoke_context_action(
+        object_name="eval.expression", action="Use direct value"
+    )
+    window.screenshot(shots / "02-direct.png")
+    return field
+
+
+@_LEAVE_CASES
+def test_leaving_out_of_range_expression_shows_previous_value(
+    qapp, tmp_path: Path, info: BaseDeviceInfo, label: str, attr: str, expression: str
+) -> None:
+    """The operator sees the value from before the expression, also after Apply."""
+    dialog = make_device_dialog(_single_device_control(info))
     try:
-        dialog.show()
-        device_list(dialog).setCurrentRow(0)
-        field = ComponentDriver(
-            labelled_field(device_panel(dialog), label, EvalNumericField)
+        field = _leave_out_of_range_expression(
+            dialog, info, label, expression, tmp_path
         )
-        window = ComponentDriver(dialog)
-
-        field.invoke_context_action(object_name="eval.numeric", action="Use expression")
-        field.enter_text(object_name="eval.expression", value=expression, commit=False)
-        assert field.observe(object_name="eval.preview").tooltip.startswith(
-            "out of range"
-        )
-        window.screenshot(tmp_path / "01-expression.png")
-
-        field.invoke_context_action(
-            object_name="eval.expression", action="Use direct value"
-        )
-        window.screenshot(tmp_path / "02-direct.png")
         shown = field.text_input(object_name="qt_spinbox_lineedit").text
-        assert float(shown) == previous
+        assert float(shown) == getattr(info, attr)
 
+        window = ComponentDriver(dialog)
         window.click("Apply Changes")
         window.screenshot(tmp_path / "03-applied.png")
+        shown = field.text_input(object_name="qt_spinbox_lineedit").text
+        assert float(shown) == getattr(info, attr)
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
+@_LEAVE_CASES
+def test_leaving_out_of_range_expression_requests_previous_value(
+    qapp, tmp_path: Path, info: BaseDeviceInfo, label: str, attr: str, expression: str
+) -> None:
+    """The device control never receives a range limit the operator did not enter."""
+    ctrl = _single_device_control(info)
+    dialog = make_device_dialog(ctrl)
+    try:
+        _leave_out_of_range_expression(dialog, info, label, expression, tmp_path)
+        ComponentDriver(dialog).click("Apply Changes")
         (request,) = ctrl.start_setup_device.call_args.args
-        assert getattr(request.info, attr) == previous
+        assert getattr(request.info, attr) == getattr(info, attr)
     finally:
         dialog.close()
         dialog.deleteLater()

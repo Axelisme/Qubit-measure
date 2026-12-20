@@ -7,8 +7,8 @@ where eval expressions are resolved once at apply time against the current Docum
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
-from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 from qtpy import QtCore
@@ -25,6 +25,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from zcu_tools.gui.expected_error import ExpectedError
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.expression import (
     EvalRef,
@@ -38,6 +39,8 @@ from zcu_tools.gui.widgets.spinbox import TrimDoubleSpinBox
 
 if TYPE_CHECKING:
     from zcu_tools.gui.session.parameters import DocumentSetCapture
+
+logger = logging.getLogger(__name__)
 
 
 class EvalNumericField(QWidget):
@@ -252,12 +255,15 @@ class EvalNumericField(QWidget):
 
     def _switch_to_direct(self) -> None:
         # Best-effort: carry the live-resolved ghost value into the spinbox.
-        # Any failure (no context, source fault, invalid expression, out of range)
-        # keeps the stored direct value and never surfaces an error here.
-        with suppress(Exception):
+        # Any failure keeps the stored direct value.
+        try:
             self._direct_value = float(
                 resolve_eval_ref(self._eval_ref(), self._parameter_provider())
             )
+        except ExpectedError:
+            pass  # No context, invalid or out of range: the preview already said so.
+        except Exception:
+            logger.exception("parameter source failed")
         self._mode = "direct"
         self._spin.setValue(self._direct_value)
         self._spin.setVisible(True)

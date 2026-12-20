@@ -13,6 +13,7 @@ from qtpy.QtWidgets import (
     QMenu,
     QWidget,
 )
+from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.session.expression import EvalRef
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.session.ui.eval_field import EvalNumericField
@@ -212,6 +213,30 @@ def test_out_of_range_expression_returns_to_latest_readback(qapp) -> None:
     field.load_direct(-10.0)  # Device readback while the expression is being edited.
     _choose_mode(_edit(field), "Use direct value")
     assert field.read_raw() == -10.0
+
+
+@pytest.mark.parametrize(
+    ("failure", "logged"),
+    [
+        (RuntimeError("source fault"), ["parameter source failed"]),
+        (FailedPreconditionError("no active context"), []),
+    ],
+)
+def test_leaving_expression_logs_only_unexpected_source_failures(
+    qapp, caplog, failure: Exception, logged: list[str]
+) -> None:
+    def provider() -> DocumentSetCapture:
+        raise failure
+
+    field = EvalNumericField(
+        minimum=-1e9, maximum=1e9, decimals=6, parameter_provider=provider
+    )
+    field.load_expression("general.ext.flx_int", direct_fallback=7.0)
+    with caplog.at_level("ERROR"):
+        _choose_mode(_edit(field), "Use direct value")
+    assert field.read_raw() == 7.0
+    assert [record.message for record in caplog.records] == logged
+    assert all(record.exc_info is not None for record in caplog.records)
 
 
 def test_load_direct_in_eval_mode_preserves_expression(qapp):

@@ -8,7 +8,10 @@ import pytest
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.session.context_types import CommandOrigin, PointCreateRequest
 from zcu_tools.gui.session.services.context import ContextService
-from zcu_tools.gui.session.services.predictor import PredictorService
+from zcu_tools.gui.session.services.predictor import (
+    PredictFreqRequest,
+    PredictorService,
+)
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.gui.session.ui.predictor_dialog import PredictorDialog
@@ -370,8 +373,12 @@ def test_dialog_displays_actual_calibration_and_clamping_without_point_writes(
     try:
         dialog.set_flux(PredictorFlux(0.2, {"coil": 2.0}, {"coil": "A"}), {"coil": 0.1})
         result = dialog.calibrate(target)
-        calibrated_flux = dialog.flux().offset + 0.1 / 2.0
-        actual = params.build_predictor().predict_freq(calibrated_flux, (0, 1))
+        actual = query.predict_freq(
+            params,
+            PredictFreqRequest(
+                dialog.flux().to_frame(), dialog.device_values(), (0, 1)
+            ),
+        )
         text = "\n".join(label.text() for label in dialog.findChildren(QLabel))
         assert f"clamped={str(clamped).lower()}" in text
         assert f"{actual:.6g} MHz" in text

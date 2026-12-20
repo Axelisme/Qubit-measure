@@ -529,11 +529,23 @@ def test_predictor_dialog_remove_all_empties_table(qapp):
 
 
 def test_predictor_dialog_value_column_runtime_error_is_logged(qapp, caplog):
-    ctrl = MagicMock()
-    # A query-port failure exercises UI recovery without replacing a successful kernel.
-    ctrl.predict_freq.side_effect = RuntimeError("compute failed")
-    dialog = PredictorDialog(ctrl, params=FluxoniumParams())
+    ctrl = MagicMock(wraps=PredictorService())
+    dialog = PredictorDialog(ctrl, params=FluxoniumParams(4.5, 1.0, 1.0))
     dialog.set_flux(PredictorFlux(0.2, {"coil": 1.0}, {"coil": "A"}), {"coil": 0.1})
+    table = _table(dialog)
+
+    def values() -> list[str]:
+        items = [
+            table.item(row, column)
+            for row in range(table.rowCount())
+            for column in range(1, table.columnCount())
+        ]
+        return [item.text() for item in items if item is not None]
+
+    _value_spin(dialog).setValue(0.15)
+    qt_until(lambda: "—" not in values(), label="value columns filled")
+    # A query-port failure must clear the values that were just shown.
+    ctrl.predict_freq.side_effect = RuntimeError("compute failed")
 
     with caplog.at_level("ERROR"):
         # The edit recomputes the value columns after the debounce delay.
@@ -542,11 +554,7 @@ def test_predictor_dialog_value_column_runtime_error_is_logged(qapp, caplog):
             lambda: "compute failed" in _status(dialog), label="value columns updated"
         )
 
-    table = _table(dialog)
-    for row in range(table.rowCount()):
-        for column in range(1, table.columnCount()):
-            item = table.item(row, column)
-            assert item is not None and item.text() == "—"
+    assert values() == ["—"] * (table.rowCount() * (table.columnCount() - 1))
     assert (
         sum(
             record.message == "predictor value-column update failed"
