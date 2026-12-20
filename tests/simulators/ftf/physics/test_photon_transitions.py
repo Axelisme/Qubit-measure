@@ -1,10 +1,12 @@
 """DC photon-induced transitions in a calibrated retained FTF basis."""
 
 from dataclasses import replace
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
 import pytest
+from threadpoolctl import threadpool_limits
 from zcu_tools.simulate.numeric_cache import NumericCache
 from zcu_tools.simulators.ftf import physics
 
@@ -140,14 +142,43 @@ def test_cached_rejects_prefix_from_a_different_dc_projection(
         cached(direct, pair, 0, 16, prefix=prefix)
 
 
+@pytest.mark.parametrize("warm", [False, True])
+def test_cached_rejects_prefix_from_different_blas_settings(
+    mist_dc, publications, warm: bool
+) -> None:
+    joint, pair = mist_dc
+    cached = physics.PhotonTransitions.cached
+    with threadpool_limits(limits=1, user_api="blas"):
+        prefix = cached(joint, pair, 0, 4)
+    with threadpool_limits(limits=2, user_api="blas"):
+        if warm:
+            cached(joint, pair, 0, 16)
+        with pytest.raises(ValueError, match="prefix"):
+            cached(joint, pair, 0, 16, prefix=prefix)
+    assert len(publications) == (2 if warm else 1)
+
+
+@pytest.mark.parametrize("damage", ["invalid_format", "nonorthogonal_drive"])
 def test_invalid_table_with_intact_storage_checksum_is_replaced(
-    mist_dc, publications
+    mist_dc, publications, damage: str
 ) -> None:
     joint, pair = mist_dc
     cached = physics.PhotonTransitions.cached
     expected = cached(joint, pair, 0, 16)
     ((store, key),) = publications
-    store.put(key, b"not a numerical table")
+    payload = store.get(key)
+    assert payload is not None
+    if damage == "nonorthogonal_drive":
+        with np.load(BytesIO(payload), allow_pickle=False) as arrays:
+            record = dict(arrays)
+        modes = record["modes"]
+        modes[:, 1] = modes[:, 0]
+        corrupt = BytesIO()
+        np.savez(corrupt, **record)
+        payload = corrupt.getvalue()
+    else:
+        payload = b"not a numerical table"
+    store.put(key, payload)
     rebuilt = cached(joint, pair, 0, 16)
     restored = cached(joint, pair, 0, 16)
     assert len(publications) == 3
