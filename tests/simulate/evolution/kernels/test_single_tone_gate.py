@@ -12,6 +12,7 @@ from zcu_tools.simulate.evolution import (
     DriveTrack,
     Engine,
     EnvelopeSpec,
+    FluxExpansion,
     FluxSchedule,
     FluxWaveform,
     ModelSource,
@@ -109,8 +110,11 @@ def test_inventory_amortizes_once_but_small_inventory_stays_sambe_even_when_warm
 
     monkeypatch.setattr(scipy.integrate, "solve_ivp", observed)
     with closing(Engine(1)) as engine:
-        cold_small = routing.evolve(engine, source(), (batch(2),), cancel=Event())
+        cold_small = routing.evolve(
+            engine, source(), (batch(2),), cancel=Event(), telemetry=True
+        )
         assert cold_small.paths.segments_by_kernel.get("shaped_sambe") == 2
+        assert "single_tone_gate" not in cold_small.paths.routing
         for phase in (0.0, 0.713):
             result = routing.evolve(
                 engine, source(), (batch(1024, phase),), cancel=Event()
@@ -152,6 +156,30 @@ def test_reuse_rechecks_an_unpriced_gate_even_if_the_route_will_not_change() -> 
         fresh = routing.evolve(engine, src, small, budget=budget)
         assert fresh.paths.segments_by_kernel == cold.paths.segments_by_kernel
         assert routing.reuse(src, fresh.routing_facts, budget=budget)
+
+
+def test_mixed_flux_keeps_the_exact_quote_for_a_shared_gate_key() -> None:
+    # The two drives share a key and a quantized level, but only one has flat flux.
+    timeline = batch(2)
+    waveform = FluxWaveform(
+        np.array([0, 2, 4]),
+        np.array([0.0, timeline.end_ns[0], 0.0, timeline.end_ns[1]]),
+        np.array([[0.0], [0.0], [0.0], [0.001]]),
+    )
+    with closing(source()) as fixed, closing(Engine(1, backend="cpu")) as engine:
+        expansion = FluxExpansion(
+            np.diag(fixed.model((0,)).energies_ghz).astype(complex), ()
+        )
+        with closing(ModelSource(fixed.initial_density, fixed.model, expansion)) as src:
+            result = routing.evolve(
+                engine,
+                src,
+                (replace(timeline, flux_waveform=waveform),),
+                telemetry=True,
+            )
+
+    assert result.paths.segments_by_kernel.get("single_tone_gate", 0) == 0
+    assert "single_tone_gate" in result.paths.routing
 
 
 def test_dispatch_query_preserves_later_small_acquire_route_and_density():
