@@ -122,13 +122,13 @@ Omitting named fields keeps the Reset values. Reset does not prefill the frequen
 `fit_quality` is null.
 If there is a crossing, Primary proposes a full gate at `$coupler.gates.cz`, replacing only the frequencies of the two pulses with the fitted common carrier. A second row points `$coupler.module.cz` to it. [Check and select both rows together](../v2/two_qubit/conditional_phase/guide.md#next-step).
 
-## heralded_conditional_phase
+## two_qubit_conditional_phase_heralded
 
-`heralded_conditional_phase` runs `heralded/conditional_phase` once.
-Use the same input fields. The gate count spacing must meet the [heralded adapter's input requirements](../v2/heralded/conditional_phase/guide.md#sequence-and-key-settings), for example `[1, 2, 3]`.
+`two_qubit_conditional_phase_heralded` runs `two_qubit/conditional_phase_heralded` once.
+Use the same input fields. The gate count spacing must meet the [heralded adapter's input requirements](../v2/two_qubit/conditional_phase_heralded/guide.md#sequence-and-key-settings), for example `[1, 2, 3]`.
 Each shot uses mux herald before the phase sequence. Both conditional phase adapters accept only ordinary reset in `reset`, not the mux-herald reset override above.
 
-`frequency_mhz` comes from the [π crossing of the slope jointly fitted to all four categories](../v2/heralded/conditional_phase/guide.md#read-the-figures), not from the gg-only crossing.
+`frequency_mhz` comes from the [π crossing of the slope jointly fitted to all four categories](../v2/two_qubit/conditional_phase_heralded/guide.md#read-the-figures), not from the gg-only crossing.
 If there is no unique crossing, the recipe likewise returns null and `frequency_reason` without prompting for writeback.
 If there is a crossing, the proposals are again the gate with the updated common carrier and the slot pointing to that gate. Select both rows together.
 
@@ -178,14 +178,14 @@ The two arms' diagnostics are in `reference_fit_quality` and `interleaved_fit_qu
 If there is no estimate, the estimate fields are null and `reason` explains why. If analysis raises an error, the recipe reports failure and the original error.
 The recipe saves after a completed Run even if analysis fails. It does not prompt for writeback.
 
-## heralded_rb
+## two_qubit_rb_heralded
 
-`heralded_rb` runs `heralded/rb` once.
-Each shot includes [herald readout](../v2/heralded/rb/guide.md#shot-sequence).
+`two_qubit_rb_heralded` runs `two_qubit/rb_heralded` once.
+Each shot includes [herald readout](../v2/two_qubit/rb_heralded/guide.md#shot-sequence).
 `reset` only accepts ordinary reset. Do not select `reset/mux_herald`.
 Use the same [RB inputs](#two_qubit_rb). For long sequences, you can also use the [const waveform overrides](#use-const-waveforms-for-long-sequences) above.
 
-The estimate fields and failure reasons are the same as for RB, but the decay comes from a [joint fit of gg, ge, eg, and ee](../v2/heralded/rb/guide.md#read-the-figures).
+The estimate fields and failure reasons are the same as for RB, but the decay comes from a [joint fit of gg, ge, eg, and ee](../v2/two_qubit/rb_heralded/guide.md#read-the-figures).
 `n_paired_seeds` counts the union of valid seeds across the four groups. **Analyze** shows diagnostics for all four groups. The recipe report lists only gg and ee.
 The four diagnostic fields, in order, are `gg_reference_fit_quality`, `gg_interleaved_fit_quality`, `ee_reference_fit_quality`, and `ee_interleaved_fit_quality`.
 The base `fit_quality` is null. The recipe saves after a completed Run even if analysis fails. It does not prompt for writeback.

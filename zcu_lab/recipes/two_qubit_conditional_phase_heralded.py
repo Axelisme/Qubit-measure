@@ -7,21 +7,21 @@ from zcu_lab.recipes.two_qubit_conditional_phase import (
     ConditionalPhaseReport,
 )
 from zcu_lab.recipes.two_qubit_helpers import apply_selected_writeback
-from zcu_lab.v2.heralded.conditional_phase.core import (
+from zcu_lab.v2.two_qubit.conditional_phase_heralded.core import (
     ConditionalPhaseHeraldedAnalysis,
 )
 
 
 @recipe(
-    "heralded_conditional_phase",
+    "two_qubit_conditional_phase_heralded",
     description="Scan common CZ frequency after mux heralding, review a four-class joint π crossing for writeback and save.",
 )
-async def heralded_conditional_phase(
+async def two_qubit_conditional_phase_heralded(
     session: RecipeSession, inputs: ConditionalPhaseInputs
 ) -> ConditionalPhaseReport:
     """Scan CZ frequency with a mux herald and use the four-class joint crossing.
 
-    See [Read the figures](../v2/heralded/conditional_phase/guide.md#read-the-figures).
+    See [Read the figures](../v2/two_qubit/conditional_phase_heralded/guide.md#read-the-figures).
     Set ramsey_role (Form target), positive gate_count values, frequency_range
     in MHz and frequency_points (frequency.n → Expts). Omission keeps the Reset
     value. Null frequency_range clears both endpoints; other nulls go to the Form.
@@ -30,7 +30,7 @@ async def heralded_conditional_phase(
     Save after a completed Run, even if analysis fails.
     """
     tab = session.open_tab(
-        "heralded/conditional_phase",
+        "two_qubit/conditional_phase_heralded",
         target=inputs.target.aliases() if inputs.target is not None else None,
         reuse=inputs.reuse_tab_id,
     )
@@ -69,4 +69,4 @@ async def heralded_conditional_phase(
         )
 
 
-DEFINITION = heralded_conditional_phase
+DEFINITION = two_qubit_conditional_phase_heralded

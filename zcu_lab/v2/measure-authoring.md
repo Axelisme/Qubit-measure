@@ -40,6 +40,7 @@
 Factory 從接收登錄的 `registry.templates` 取得持久範本。
 
 依命名慣例，用宣告模組相對 `zcu_lab/v2/` 的完整目錄作 key；同目錄有多個入口時，各加一段非空的 `/變體名`。分組目錄也包含在 key 裡，New Tab 按實際登錄的 key 分組。
+新實驗先按量什麼選家族，怎麼量寫成名稱後綴，例如 `two_qubit/rb_heralded` 放在 `two_qubit/rb` 旁邊；不另開以方法命名的家族。這條規則不要求既有實驗改名。使用者 2026-12-20 裁定，適用整個 repo 的新實驗。
 [路徑檢查](../../tools/README.md#registry-key-paths) 用同次成功登錄的來源比對，不看 Run 放在哪裡。偏離慣例只警告，不阻擋交付。
 2026-11-26，使用者說：「S2報錯就超過了，警告可以，這是慣例而不是規則，是為了方便維護而不是提供阻礙。」選項與理由見[實驗選單 key 路徑警告](../../docs/discussions/2026-11-26-registry-key-path-warning.md)。
 

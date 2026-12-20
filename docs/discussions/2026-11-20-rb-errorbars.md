@@ -41,4 +41,4 @@ basis:
 
 ## 後記
 
-2026-11-22 入庫的 `8c3dbfa5f` 在 two-qubit RB 的 pooled 圖另加逐點 shot SEM 棒，和原有的 seed 間標準差分開。現行圖例見[普通 RB](../../zcu_lab/v2/two_qubit/rb/guide.md#read-the-figures)與 [heralded RB](../../zcu_lab/v2/heralded/rb/guide.md#read-the-figures)。
+2026-11-22 入庫的 `8c3dbfa5f` 在 two-qubit RB 的 pooled 圖另加逐點 shot SEM 棒，和原有的 seed 間標準差分開。現行圖例見[普通 RB](../../zcu_lab/v2/two_qubit/rb/guide.md#read-the-figures)與 [heralded RB](../../zcu_lab/v2/two_qubit/rb_heralded/guide.md#read-the-figures)。

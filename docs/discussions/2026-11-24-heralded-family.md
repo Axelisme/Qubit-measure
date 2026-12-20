@@ -8,7 +8,7 @@ related:
   - docs/discussions/2026-11-20-heralded-experiment-pruning.md
   - docs/discussions/2026-11-23-heralded-conditional-spectroscopy.md
   - docs/discussions/2026-11-23-heralded-pooled-display.md
-  - zcu_lab/v2/heralded/README.md
+  - zcu_lab/v2/README.md
 basis:
   - "使用者 2026-11-24 裁決；架構核對與分析設計的原始工作檔未入庫。"
   - "repo@288738e803b85b6ab53232eaed449c4e279aa8ab：八個入口與共用模組的落地狀態。"
@@ -18,7 +18,9 @@ basis:
 
 ## 結論
 
-2026-11-24，使用者裁定 `reset/herald` 和 `reset/mux_herald` 繼續只留一類，需要保留多類的分析就開獨立實驗。New Tab 新增與 `two_qubit` 並列的 `heralded` 家族，registry key 跟目錄一致。RB、conditional phase、conditional spectroscopy 搬入，分兩批再增 CZ amplitude、CZ optimize、Chevron、Local Z、Idle ZZ。2026-12-21，使用者裁定[移除其中的 CZ amplitude、CZ optimize、Chevron 和 Idle ZZ](../storage-format-history/2026-12-21-two-qubit-experiment-removal.md)。[ADR-0093](../adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件)持有篩一類與留多類的分工；[家族 README](../../zcu_lab/v2/heralded/README.md)列各入口、Native tag 與載入方式。
+2026-11-24，使用者裁定 `reset/herald` 和 `reset/mux_herald` 繼續只留一類，需要保留多類的分析就開獨立實驗。New Tab 新增與 `two_qubit` 並列的 `heralded` 家族，registry key 跟目錄一致。RB、conditional phase、conditional spectroscopy 搬入，分兩批再增 CZ amplitude、CZ optimize、Chevron、Local Z、Idle ZZ。2026-12-21，使用者裁定[移除其中的 CZ amplitude、CZ optimize、Chevron 和 Idle ZZ](../storage-format-history/2026-12-21-two-qubit-experiment-removal.md)。[ADR-0093](../adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件)持有篩一類與留多類的分工；[two-qubit 實驗清單](../../zcu_lab/v2/README.md#保留多類-herald-的實驗)列各入口。
+
+2026-12-20，使用者裁定實驗選單先按量什麼分類，剩下的 RB、conditional phase、conditional spectroscopy 和 Local Z 併回 `two_qubit`，名稱加 `_heralded`。本篇的獨立家族、選單位置和目錄由 [ADR-0093](../adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件)取代；單類用 reset、多類另開實驗的分工不變。
 
 ## 為什麼家族與目錄一起拆
 

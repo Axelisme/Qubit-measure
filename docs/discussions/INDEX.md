@@ -328,7 +328,7 @@
 - 2026-11-20 [Herald 改為 reset 模塊與逐 shot 遮罩](2026-11-20-herald-reset-shot-masks.md)：取數分工。Herald 成為 reset 的模塊選項，依實測分類只留指定初態，不做主動 reset；其遮罩由取數層統一處理，tracker 換成 reducer，FTF 模擬保留逐發 IQ 抽樣；[多類分析另開實驗](2026-11-24-heralded-family.md)。
 - 2026-11-20 [只為共用參數保留獨立 heralded 實驗（已取代）](2026-11-20-heralded-experiment-pruning.md)：入口收窄。當時只為讓 gg、ee 共估同一個量而保留 RB 與 conditional phase，後改按[分析是否需要多類](2026-11-24-heralded-family.md)決定。
 - 2026-11-23 [以準備後的 herald 分支量條件頻譜](2026-11-23-heralded-conditional-spectroscopy.md)：新增入口。先做名目 I／Xπ 準備，再按實測 gg、ge、eg、ee 畫終端 P(e) 的條件頻譜；後搬入 [heralded 家族](2026-11-24-heralded-family.md)。
-- 2026-11-24 [多類 herald 分析改用獨立家族](2026-11-24-heralded-family.md)：實驗家族。多類分析改在與 `two_qubit` 並列的 `heralded` 開啟，搬入 RB、conditional phase 與條件頻譜的多類入口，另增五個入口；reset 仍只留一類。
+- 2026-11-24 [多類 herald 分析改用獨立家族（家族位置已取代）](2026-11-24-heralded-family.md)：實驗家族。當時多類分析改在與 `two_qubit` 並列的 `heralded` 開啟，搬入 RB、conditional phase 與條件頻譜的多類入口，另增五個入口；reset 仍只留一類。後來[併回 `two_qubit`，名稱加 `_heralded`](../adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件)。
 - 2026-11-19 [Integer fluxonium 的 MIST 與 erasure check](2026-11-19-integer-fluxonium-mist.md)：物理研究。對照零磁通與半磁通的 MIST；精確零磁通的單頻 drive 禁止 e/f 經零光子避交叉交換；在 gf 編碼中，check 要防 e 轉回計算態、漏到無旗標高態，以及 g/f 腔場分歧。
 - 2026-11-20 [T1 二階矩實驗以 t1_cov 恢復](2026-11-20-t1-cov-restore.md)：恢復實驗。更名區分二階矩自校準與 herald post-selection，先恢復 T1、加可選脈衝 reset，不載入舊 `heralding/t1` 檔。
 - 2026-11-20 [Two-qubit RB 在 Clifford 邊界對齊兩條時間線](2026-11-20-rb-clifford-barrier.md)：排程修正。普通與 heralded RB 的基準組、插入 CZ 組都在 Clifford 結尾 join；原先只有基準組可跨界重疊，加上對齊後也只有基準組變長。

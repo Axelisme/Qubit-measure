@@ -3,7 +3,7 @@ date: 2026-11-23
 status: active
 superseded_by: null
 related:
-  - zcu_lab/v2/heralded/README.md
+  - zcu_lab/v2/README.md
   - docs/discussions/2026-11-20-heralded-experiment-pruning.md
 basis: 8cd18afcda65bba24a81f0b7e6c03b8e7f56e613
 ---
@@ -28,4 +28,4 @@ basis: 8cd18afcda65bba24a81f0b7e6c03b8e7f56e613
 
 ## 後記（2026-11-24）
 
-入口搬到 [`heralded/conditional_spectroscopy`](../../zcu_lab/v2/heralded/conditional_spectroscopy/guide.md)，該指南說明序列與讀圖。原 Native tag 和 schema 保留；[家族 README 的載入規則](../../zcu_lab/v2/heralded/README.md#開新-tab-與載入搬移前的結果)列 tag 及可載入的舊結果。準備在前、按實測類別分組的做法不變，保存多類改為[獨立 heralded 家族的通則](2026-11-24-heralded-family.md)，不再是共用擬合的例外。
+入口搬到 `heralded/conditional_spectroscopy`，原 Native tag 和 schema 保留。現行入口與 tag 同名，序列與讀圖見[指南](../../zcu_lab/v2/two_qubit/conditional_spectroscopy_heralded/guide.md)。準備在前、按實測類別分組的做法不變，保存多類改為[獨立 heralded 家族的通則](2026-11-24-heralded-family.md)，不再是共用擬合的例外。

@@ -57,8 +57,8 @@ from zcu_lab.v2.support.paired_ramsey import (
 )
 from zcu_lab.v2.support.phase_crossing import fitted_crossings
 
-from ..counts import herald_probabilities, terminal_counts
-from ._plot import (
+from .._herald_counts import herald_probabilities, terminal_counts
+from .._phase_plot import (
     AccumulatedPhaseSeries,
     BlochSeries,
     conditional_phase_plot_data,

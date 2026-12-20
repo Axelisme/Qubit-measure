@@ -51,7 +51,7 @@ from zcu_lab.v2.support.paired_ramsey import (
     wrap_phase,
 )
 
-from ..counts import terminal_counts
+from .._herald_counts import terminal_counts
 
 _Target: TypeAlias = Literal["qubit1", "qubit2"]
 _Herald: TypeAlias = tuple[Literal["g", "e"], Literal["g", "e"]]
@@ -307,7 +307,7 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
             cfg_type=LocalZHeraldedCfg,
             # ADR-0063: Replacing drive with gate requires a new cfg major.
             cfg_schema_version="3.0",
-            tag="heralded/local_z",
+            tag="two_qubit/local_z_heralded",
             result_builder=restore_result,
         )
     )

@@ -9,7 +9,7 @@ from zcu_lab.recipes.two_qubit_rb_helpers import (
     RBRecipeInputs,
     rb_estimate_fields,
 )
-from zcu_lab.v2.heralded.rb.core import RBHeraldedAnalysis
+from zcu_lab.v2.two_qubit.rb_heralded.core import RBHeraldedAnalysis
 
 
 class RBHeraldedReport(RBEstimateReport):
@@ -32,22 +32,22 @@ class RBHeraldedReport(RBEstimateReport):
 
 
 @recipe(
-    "heralded_rb",
+    "two_qubit_rb_heralded",
     description="Fit gg, ge, eg and ee return jointly for paired two-qubit RB. Report the shared CZ error estimate and gg/ee diagnostics, then save without writeback.",
 )
-async def heralded_rb(
+async def two_qubit_rb_heralded(
     session: RecipeSession, inputs: RBRecipeInputs
 ) -> RBHeraldedReport:
     """Fit four herald classes jointly and report the gg and ee diagnostics.
 
-    See [Read the figures](../v2/heralded/rb/guide.md#read-the-figures).
+    See [Read the figures](../v2/two_qubit/rb_heralded/guide.md#read-the-figures).
     Set depths (random Cliffords) and seeds (paired sequence identities).
     Omission keeps the Reset value; explicit null goes to the Form.
     Every shot includes a herald read. Optional reset overrides accept ordinary
     reset only. Save after a completed Run even if analysis fails; no writeback.
     """
     tab = session.open_tab(
-        "heralded/rb",
+        "two_qubit/rb_heralded",
         target=inputs.target.aliases() if inputs.target is not None else None,
         reuse=inputs.reuse_tab_id,
     )
@@ -92,4 +92,4 @@ async def heralded_rb(
         )
 
 
-DEFINITION = heralded_rb
+DEFINITION = two_qubit_rb_heralded

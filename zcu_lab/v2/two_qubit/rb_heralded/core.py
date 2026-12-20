@@ -50,7 +50,7 @@ from zcu_lab.v2.support.paired_rb_scheduling import (
 )
 from zcu_lab.v2.support.paired_rb_sequence import RBArm, make_rb_arms
 
-from ..counts import herald_probabilities
+from .._herald_counts import herald_probabilities
 
 _HERALDS = ((0, 0), (0, 1), (1, 0), (1, 1))
 _HERALD_LABELS = tuple("ge"[q1] + "ge"[q2] for q1, q2 in _HERALDS)

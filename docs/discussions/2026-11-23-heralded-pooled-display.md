@@ -5,8 +5,8 @@ superseded_by: null
 related:
   - 2026-11-20-heralded-experiment-pruning.md#後記
   - 2026-11-23-phase-figures-physics-order.md
-  - ../../zcu_lab/v2/heralded/rb/guide.md#read-the-figures
-  - ../../zcu_lab/v2/heralded/conditional_phase/guide.md#read-the-figures
+  - ../../zcu_lab/v2/two_qubit/rb_heralded/guide.md#read-the-figures
+  - ../../zcu_lab/v2/two_qubit/conditional_phase_heralded/guide.md#read-the-figures
 basis:
   repo_commit: 2b8f628c31a181dfd9fe187859408c9f4d236c7e
   external_sources: none
@@ -27,4 +27,4 @@ basis:
 
 ## 依據與後記
 
-改版起點為 `2b8f628c3`；原始裁決未入庫。2026-11-24，兩個入口搬入[獨立 heralded 家族，主估計從 gg、ee 擴成四類](2026-11-24-heralded-family.md#各入口怎樣用多類資料)。現行讀法見 [RB 的主圖和診斷](../../zcu_lab/v2/heralded/rb/guide.md#read-the-figures)及 [Conditional phase 的對齊和合併](../../zcu_lab/v2/heralded/conditional_phase/guide.md#read-the-figures)。
+改版起點為 `2b8f628c3`；原始裁決未入庫。2026-11-24，兩個入口搬入[獨立 heralded 家族，主估計從 gg、ee 擴成四類](2026-11-24-heralded-family.md#各入口怎樣用多類資料)。現行讀法見 [RB 的主圖和診斷](../../zcu_lab/v2/two_qubit/rb_heralded/guide.md#read-the-figures)及 [Conditional phase 的對齊和合併](../../zcu_lab/v2/two_qubit/conditional_phase_heralded/guide.md#read-the-figures)。
