@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import html
-import io
+import math
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from markdown_it import MarkdownIt
-from matplotlib import mathtext, rc_context
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
 from matplotlib.font_manager import FontProperties
+from matplotlib.mathtext import MathTextParser
+from matplotlib.transforms import Bbox
 from mdit_py_plugins.dollarmath import dollarmath_plugin
+from PIL import Image
 from qtpy.QtCore import QUrl
 from qtpy.QtGui import (
     QDesktopServices,
@@ -137,24 +141,66 @@ class GuideView(QTextBrowser):
 
     def _render_math(self, expression: str) -> QImage | None:
         ratio = self.devicePixelRatioF()
-        buffer = io.BytesIO()
+        dpi = self.logicalDpiY() * ratio
+        font = FontProperties(size=QFontInfo(self.font()).pointSizeF())
+        formula = f"${expression}$"
         try:
-            # math_to_image saves an opaque white figure by default, which
-            # shows as a box on non-white palettes.
-            with rc_context({"savefig.transparent": True}):
-                mathtext.math_to_image(
-                    f"${expression}$",
-                    buffer,
-                    prop=FontProperties(size=QFontInfo(self.font()).pointSizeF()),
-                    dpi=self.logicalDpiY() * ratio,
-                    format="png",
-                    color=self.palette().color(QPalette.ColorRole.Text).name(),
-                )
+            parser = MathTextParser("path")
+            metrics = parser.parse(formula, dpi=dpi, prop=font)
+            depth_points = parser.parse(formula, dpi=72, prop=font).depth
         except ValueError:
-            # mathtext rejects unsupported or malformed TeX with ValueError;
-            # the caller shows the source text instead.
+            # Unsupported TeX stays visible as source text.
             return None
-        image = QImage.fromData(buffer.getvalue(), "PNG")
+
+        # Negative spacing can move ink outside the net advance. Bound each
+        # positioned glyph by its font's design box, including italic overhang.
+        boxes = [Bbox.from_bounds(*rect) for rect in metrics.rects]
+        pixels_per_point = dpi / 72
+        for face, size, *_, x, y in metrics.glyphs:
+            pixels_per_unit = size * pixels_per_point / face.units_per_EM
+            xmin, ymin, xmax, ymax = face.bbox
+            boxes.append(
+                Bbox.from_extents(
+                    x + xmin * pixels_per_unit,
+                    y + ymin * pixels_per_unit,
+                    x + xmax * pixels_per_unit,
+                    y + ymax * pixels_per_unit,
+                )
+            )
+        if not boxes:
+            # A spacing-only expression still has a layout advance.
+            boxes.append(
+                Bbox.from_bounds(0, -metrics.depth, metrics.width, metrics.height)
+            )
+        bounds = Bbox.union(boxes)
+        # Include a pixel for hinting and a clear outer pixel on each side.
+        left = math.floor(bounds.xmin) - 2
+        # Keep math_to_image's point-based baseline on the same subpixel.
+        baseline_offset = (depth_points * pixels_per_point) % 1
+        bottom = math.floor(bounds.ymin + baseline_offset) - 2
+        width = math.ceil(bounds.xmax) + 2 - left
+        height = math.ceil(bounds.ymax + baseline_offset) + 2 - bottom
+        figure = Figure(figsize=(width / dpi, height / dpi), dpi=dpi, facecolor="none")
+        canvas = FigureCanvasAgg(figure)
+        # Figure coordinates start at bottom left; the baseline is y=0 in the boxes.
+        figure.text(
+            -left / width,
+            (baseline_offset - bottom) / height,
+            formula,
+            fontproperties=font,
+            color=self.palette().color(QPalette.ColorRole.Text).name(),
+        )
+        canvas.draw()
+        pixels = Image.frombytes(
+            "RGBA", canvas.get_width_height(), bytes(canvas.buffer_rgba())
+        )
+        ink = pixels.getbbox()
+        if ink is not None:
+            left, top, right, bottom = ink
+            pixels = pixels.crop((left - 1, top - 1, right + 1, bottom + 1))
+        image = QImage(
+            pixels.tobytes(), pixels.width, pixels.height, QImage.Format.Format_RGBA8888
+        ).copy()
         image.setDevicePixelRatio(ratio)
         return image
 
