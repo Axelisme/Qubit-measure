@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-20 | `4a8e3733f` | [Idle ZZ 移除 DC 掃描](2026-12-20-idle-zz.md)。每個 delay 先 I 再 Xπ。 | Tag `two_qubit/idle_zz`；`cfg_schema_version` 8.0 → 9.0；`sums` 少了 `DC source value (inactive if disabled)` 軸；cfg 沒有 `dc_device`、`dc_unit`、`dc` | 現行 Load 因軸數不同拒絕 8.0 檔，不轉檔。用 `db0d8907f` 離線讀取。 |
 | 2026-12-19 | `c1c6aeb59` | [模擬器凍結輸入 physical v4](2026-12-19-simulator-physical-v4.md) | `version: 4`、`phase_reference_ns`、可選 `exact_timing`；場景索引 `version: 2`、`physical_version: 4` | 既有 v3 檔不改；用 v3 checkout 讀取。只另發已追蹤場景，補零參考，不重算參考解。 |
 | 2026-12-18 | `d10f9d4dc4` | [脈衝振幅 Rabi 讀出鏈](2026-12-18-readout-chain-amp-rabi.md) | Tag `chain/amp_rabi`；`cfg_schema_version: 2.0`；變數 `sums`、`block_counts`、`pair_counts` | 同名的退役 1.0 檔缺少新版必填變數，Load 拒絕，不轉檔。 |
 | 2026-12-18 | `c47d1a8a01` | [脈衝長度 Rabi 讀出鏈](2026-12-18-readout-chain-len-rabi.md) | Tag `chain/len_rabi`；`cfg_schema_version: 2.0`；變數 `sums`、`block_counts`、`pair_counts` | 同名的退役 1.0 檔缺少新版必填變數，Load 拒絕，不轉檔。 |
