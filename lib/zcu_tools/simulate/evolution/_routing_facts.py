@@ -11,7 +11,8 @@ from ._multitone_dispatch import (
 )
 from ._routing_policy import RoutingPolicy
 from ._shaped_dispatch import (
-    GateFamilyCost,
+    SingleGateQuote,
+    choose_single_gate_plans,
     populate_single_gate_plan,
     single_gate_costs,
 )
@@ -35,7 +36,7 @@ class RoutingFacts:
     content: bytes
     inventory: tuple[tuple[bytes, int], ...]
     priced_usage: tuple[tuple[bytes, int], ...]
-    single: tuple[GateFamilyCost, ...]
+    single: tuple[SingleGateQuote, ...]
     multiple: tuple[tuple[int, bytes, MultitoneCost], ...]
     selected: tuple[bytes, ...]
     direct: frozenset[int]
@@ -102,9 +103,10 @@ def reuse_routing_facts(
     if tuple(usage.items()) == facts.priced_usage:
         source.history.record_gate_usage(inventory, content=facts.content)
         return True
-    selected = tuple(
-        sorted({key for family in facts.single for key in family.choose(usage).keys})
-    )
+    choices = choose_single_gate_plans(facts.single, usage)
+    if choices is None:
+        return False
+    selected = tuple(sorted({key for choice in choices for key in choice.keys}))
     direct = frozenset(
         row for row, key, cost in facts.multiple if cost.direct_cheaper(usage[key])
     )

@@ -204,6 +204,7 @@ def evolve(
             WorkPlan(
                 complete_table=geometry.table,
                 content_key=content_key,
+                prefilter_single_gate=policy.families is None and not policy.routes,
                 unchecked_rows=frozenset(
                     row for row, use in geometry.routes.items() if not use.check_guard
                 ),
@@ -331,6 +332,7 @@ def inspect_dispatch(
                 complete_table=geometry.table,
                 content_key=input_key(source, batches, budget, geometry.table),
                 history_mode="project",
+                prefilter_single_gate=policy.families is None,
             )
         ) as work_plan:
             populate_work_plan(
@@ -370,8 +372,9 @@ def reuse(
 
     True means every record still selects the same route and its usage has been
     recorded. A different source, budget or policy, cleared history or changed
-    route returns False at the first mismatch. Prior successful checks still
-    count, and recording identical content again does not count it twice.
+    route returns False at the first mismatch. False also means that increased
+    usage made a saved price bound insufficient to confirm the route. Prior
+    successful checks still count; identical content is not counted twice.
     Serialize checks and evolves sharing a source or RoutingHistory.
 
     Empty facts, unknown families or a route specifying a family outside the

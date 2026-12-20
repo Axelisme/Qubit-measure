@@ -2,7 +2,8 @@
 
 from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from math import isclose, isfinite, ulp
 
 import numpy as np
 from numpy.typing import NDArray
@@ -10,7 +11,7 @@ from numpy.typing import NDArray
 from ._carrier_plan import plan_ramp_families, ramp_families_for_rows
 from ._prepare_keys import group_keys
 from .kernel import Kernel, KernelContext, SegmentTable
-from .kernels._rwa_gate import canonical_keys, gate_segments
+from .kernels._rwa_gate import MIN_GATE_SEGMENTS, canonical_keys, gate_segments
 from .kernels._rwa_numeric import retained_edges
 from .kernels._shaped import row_drive_bounds
 from .kernels._workload_facts import envelope_bounds, fixed_flux
@@ -172,28 +173,42 @@ class SingleGateChoice:
 
 @dataclass(frozen=True)
 class GateCost:
-    """Immutable geometry/guard pricing for one key, independent of usage."""
+    """Usage-independent prices for one canonical key.
+
+    key: canonical playback key. scale: model dimension scaling for all costs.
+    build: gate preparation at the minimum legal segment count, before scaling.
+    segments: quoted playback count, or zero if the guard refused the gate.
+    sambe: variable Sambe playback per row, before scaling.
+    """
 
     key: bytes
     scale: float
     build: float
-    play: float
+    segments: int
     sambe: float
 
     def price(self, count: int) -> tuple[float, float]:
-        return self.scale * (
-            self.build + count * self.play
-        ), self.scale * count * self.sambe
+        """Return gate (infinite if refused) and variable Sambe prices for count rows."""
+        if not self.segments:
+            return np.inf, self.scale * count * self.sambe
+        build = self.build + 0.001 * (self.segments - MIN_GATE_SEGMENTS)
+        play = 0.0000075 * self.segments + 0.00008
+        return self.scale * (build + count * play), self.scale * count * self.sambe
 
 
 @dataclass(frozen=True)
 class GateFamilyCost:
-    """Complete spectral family's key costs and shared Sambe construction."""
+    """Exact cold quote for a complete spectral family.
+
+    shared: Sambe construction price, charged once when any row uses Sambe.
+    costs: priced key representatives, excluding rows waiving accuracy checks.
+    """
 
     shared: float
     costs: tuple[GateCost, ...]
 
     def choose(self, usage: Mapping[bytes, int]) -> SingleGateChoice:
+        """Compare all-Sambe, mixed and all-gate plans at the supplied row totals."""
         costs = [(cost.key, *cost.price(usage[cost.key])) for cost in self.costs]
         all_sambe = self.shared + sum(sambe for _, _, sambe in costs)
         selected = {key for key, gate, sambe in costs if gate < sambe}
@@ -216,10 +231,55 @@ class GateFamilyCost:
         )
 
 
-def _cold_key_cost(
+@dataclass(frozen=True)
+class SingleGateLowerBound:
+    """Quote retained when even the minimum legal gate price loses to Sambe.
+
+    shared: the one-time Sambe build price.
+    minimum: the price of one key at the minimum legal gate segment count,
+        not an admission result or a measured price.
+    """
+
+    shared: float
+    minimum: GateCost
+
+    def choose(self, usage: Mapping[bytes, int]) -> SingleGateChoice | None:
+        """Return the all-Sambe choice if still provable at usage, else None."""
+        count = usage[self.minimum.key]
+        gate, variable = self.minimum.price(count)
+        sambe = self.shared + variable
+        # The exact quote uses the same arithmetic at a count of at least four
+        # segments. Still leave near-equal prices to the exact comparison.
+        if (
+            isfinite(gate)
+            and isfinite(sambe)
+            and gate > sambe
+            and not isclose(gate, sambe, rel_tol=8 * ulp(1.0))
+        ):
+            return SingleGateChoice((), count, sambe, sambe, False)
+        return None
+
+
+type SingleGateQuote = GateFamilyCost | SingleGateLowerBound
+
+
+def choose_single_gate_plans(
+    quotes: tuple[SingleGateQuote, ...], usage: Mapping[bytes, int]
+) -> tuple[SingleGateChoice, ...] | None:
+    """Resolve each complete-family quote, or return None if a bound expired."""
+    choices = []
+    for quote in quotes:
+        choice = quote.choose(usage)
+        if choice is None:
+            return None
+        choices.append(choice)
+    return tuple(choices)
+
+
+def _minimum_key_cost(
     table: SegmentTable, row: int, key: bytes, context: KernelContext, subdivisions: int
 ) -> GateCost:
-    """Estimate cold gate build/play and Sambe variable playback for one key."""
+    """Price the key as if the guard admitted it at the minimum segment count."""
     model = table.model(context.source, row)
     scale = (len(model.energies_ghz) / 16) ** 3
     duration = float(table.duration_ns[row])
@@ -238,16 +298,9 @@ def _cold_key_cost(
     strength = (
         abs(table.tone_amplitude[row, 0]) * peak * 2 * np.linalg.norm(retained, 2)
     )
-    kernel = SingleToneGateKernel()
-    with context.work_plan.routing.measure(kernel.name, "prepare"):
-        admitted = kernel.guard(table, np.array([row], dtype=np.int64), context)[0]
-    build, play = np.inf, 0.0
-    if admitted:
-        segments = gate_segments(table, row, context)
-        build = 0.10 * duration / 256 * (
-            1 + 4 * motion + 0.1 * 2 * np.pi * duration * strength
-        ) + 0.001 * (segments - 4)
-        play = 0.0000075 * segments + 0.00008
+    build = (
+        0.10 * duration / 256 * (1 + 4 * motion + 0.1 * 2 * np.pi * duration * strength)
+    )
     steps = duration * frequency * subdivisions
     whole_steps = np.floor(steps + 1e-10)
     tail = (
@@ -260,7 +313,17 @@ def _cold_key_cost(
     subperiod = 0.0000005 * 4 + 0.000004 * 2 + 0.00001
     fractional = 0.0009 * tail if frequency >= 1 else (0.00010 if tail > 1e-10 else 0)
     sambe = phase + whole_steps * subperiod + fractional + 0.00002
-    return GateCost(key, scale, float(build), float(play), float(sambe))
+    return GateCost(key, scale, float(build), MIN_GATE_SEGMENTS, float(sambe))
+
+
+def _measure_key_cost(
+    table: SegmentTable, row: int, context: KernelContext, minimum: GateCost
+) -> GateCost:
+    kernel = SingleToneGateKernel()
+    with context.work_plan.routing.measure(kernel.name, "prepare"):
+        admitted = kernel.guard(table, np.array([row], dtype=np.int64), context)[0]
+    segments = gate_segments(table, row, context) if admitted else 0
+    return replace(minimum, segments=segments)
 
 
 def populate_single_gate_plan(
@@ -269,7 +332,8 @@ def populate_single_gate_plan(
     """Choose cold plans using source-cumulative complete-acquire key usage.
 
     Each canonical gate key pays its own numerically admitted build plus n-step
-    playback. The alternative pays actual Sambe subdivisions, four-coefficient/
+    playback, unless its lower bound already rules out an early offer. The
+    alternative pays actual Sambe subdivisions, four-coefficient/
     seven-mode phase contraction, two polar iterations, D-U-D and fractional
     tails. Peak gain and subdivision count partition shared Sambe construction,
     not an entire carrier/shape domain. Within each family, compare all Sambe,
@@ -298,24 +362,32 @@ def populate_single_gate_plan(
             if plan.history_mode == "record"
             else history.projected_gate_usage(dict(inventory), content=plan.content_key)
         )
-        return tuple(family.choose(usage) for family in families)
+        choices = choose_single_gate_plans(families, usage)
+        if choices is None:
+            raise RuntimeError("single-tone gate quote expired during WorkPlan setup")
+        return choices
 
     return plan.fact(FactKey(("single-tone-gate-mixed-cold-v3", budget), tuple), build)
 
 
 def single_gate_costs(
     table: SegmentTable, source: ModelSource, plan: WorkPlan, budget: float
-) -> tuple[tuple[tuple[bytes, int], ...], tuple[GateFamilyCost, ...]]:
-    """Publish immutable pricing and inventory once, without counting usage."""
+) -> tuple[tuple[tuple[bytes, int], ...], tuple[SingleGateQuote, ...]]:
+    """Publish complete-table key counts and quotes once, without recording usage.
 
-    def build() -> tuple[tuple[tuple[bytes, int], ...], tuple[GateFamilyCost, ...]]:
+    For default routing, projected usage may justify retaining a lower-bound
+    quote instead of running a guard for price alone. Numerical failures from
+    guards that do run propagate.
+    """
+
+    def build() -> tuple[tuple[tuple[bytes, int], ...], tuple[SingleGateQuote, ...]]:
         context = KernelContext(source, budget, plan)
         families = plan.ramp_families or plan_ramp_families(table, source, plan)
         if not families:
             return (), ()
         canonical = canonical_keys(table, context)
         inventory: dict[bytes, int] = {}
-        costs = []
+        quotes: list[SingleGateQuote] = []
         for family in families:
             group: dict[tuple[bytes, bool], int] = {}
             for row in family.rows:
@@ -324,16 +396,38 @@ def single_gate_costs(
                 if row not in plan.unchecked_rows:
                     group.setdefault((key, fixed_flux(table, row)), row)
             scale = (len(source.model(family.level).energies_ghz) / 16) ** 3
-            costs.append(
-                GateFamilyCost(
-                    scale * 0.008,
-                    tuple(
-                        _cold_key_cost(table, row, key, context, family.subdivisions)
-                        for (key, _fixed), row in group.items()
-                    ),
+            shared = scale * 0.008
+            if (
+                plan.prefilter_single_gate
+                and not plan.unchecked_rows
+                and len(families) == len(inventory) == len(group) == 1
+            ):
+                (((key, _fixed), row),) = group.items()
+                minimum = _minimum_key_cost(
+                    table, row, key, context, family.subdivisions
                 )
-            )
-        return tuple(inventory.items()), tuple(costs)
+                bound = SingleGateLowerBound(shared, minimum)
+                usage = source.history.projected_gate_usage(
+                    inventory, content=plan.content_key
+                )
+                if bound.choose(usage) is not None:
+                    quotes.append(bound)
+                    continue
+                costs = (_measure_key_cost(table, row, context, minimum),)
+            else:
+                costs = tuple(
+                    _measure_key_cost(
+                        table,
+                        row,
+                        context,
+                        _minimum_key_cost(
+                            table, row, key, context, family.subdivisions
+                        ),
+                    )
+                    for (key, _fixed), row in group.items()
+                )
+            quotes.append(GateFamilyCost(shared, costs))
+        return tuple(inventory.items()), tuple(quotes)
 
     return plan.fact(FactKey(("single-tone-gate-costs", budget), tuple), build)
 

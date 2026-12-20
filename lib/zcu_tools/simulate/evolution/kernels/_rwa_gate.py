@@ -44,7 +44,7 @@ from ._secular import (
 )
 from ._workload_facts import TableIdentity, envelope_bounds, fixed_flux
 
-_MIN_SUBSEGMENTS = 4
+MIN_GATE_SEGMENTS = 4
 # Bound work on a cold key (no more than 128 playback or 256 trial steps).
 # A stricter row that cannot converge here needs a different family.
 _MAX_TRANSFER_SEGMENTS = 128
@@ -56,7 +56,7 @@ _ATOL = 1e-11
 GATE_POLICY = (
     "joint-covariant-adaptive-v2",
     RWA_GRAPH_POLICY,
-    _MIN_SUBSEGMENTS,
+    MIN_GATE_SEGMENTS,
     _SPLIT_ALLOWANCE,
     _MAX_STEP_NS,
     _RTOL,
@@ -326,7 +326,7 @@ def _initial_split_segments(
     if not np.isfinite(turns):
         raise RuntimeError("nonfinite gate split phase bound")
     # At 2n steps the phase per step is turns/(2n), strictly below half a turn.
-    segments = _MIN_SUBSEGMENTS
+    segments = MIN_GATE_SEGMENTS
     while segments <= _MAX_TRANSFER_SEGMENTS and segments <= turns:
         segments *= 2
     return segments
@@ -347,7 +347,7 @@ def _measured_split(
     charges = graph.charges[:, 0]
     if segments > _MAX_TRANSFER_SEGMENTS:
         return _GateSplit(0)
-    if segments != _MIN_SUBSEGMENTS:
+    if segments != MIN_GATE_SEGMENTS:
         coarse_bath = bath.lab_step(model, duration / (2 * segments))
     while segments <= _MAX_TRANSFER_SEGMENTS:
         fine_count = 2 * segments
@@ -413,7 +413,7 @@ def _gate_split(table: SegmentTable, row: int, context: KernelContext) -> _GateS
         if model.coherence_groups:
             duration = float(table.duration_ns[row])
             half = bath.driven_half_step(
-                model, duration / (2 * _MIN_SUBSEGMENTS), duration, context.budget
+                model, duration / (2 * MIN_GATE_SEGMENTS), duration, context.budget
             )
             if len(half.blocks.rows):
                 return _measured_split(table, row, context, graph, half)
@@ -430,7 +430,7 @@ def _gate_split(table: SegmentTable, row: int, context: KernelContext) -> _GateS
         )
         duration_cubed = table.duration_ns[row] ** 3
         squared = duration_cubed * gamma * strength**2 / _SPLIT_ALLOWANCE
-        return _GateSplit(max(_MIN_SUBSEGMENTS, int(np.ceil(np.sqrt(squared)))))
+        return _GateSplit(max(MIN_GATE_SEGMENTS, int(np.ceil(np.sqrt(squared)))))
 
     return context.work_plan.fact(key, build)
 
@@ -512,9 +512,9 @@ def _single_rhs(time, state, context):
 )
 def _single_unitaries(context, duration_ns):
     size = len(context.energy)
-    result = np.empty((_MIN_SUBSEGMENTS, size, size), dtype=np.complex128)
-    boundaries = np.linspace(0.0, duration_ns, _MIN_SUBSEGMENTS + 1)
-    for segment in range(_MIN_SUBSEGMENTS):
+    result = np.empty((MIN_GATE_SEGMENTS, size, size), dtype=np.complex128)
+    boundaries = np.linspace(0.0, duration_ns, MIN_GATE_SEGMENTS + 1)
+    for segment in range(MIN_GATE_SEGMENTS):
         start, end = boundaries[segment], boundaries[segment + 1]
         interval = _SingleContext(
             context.energy,
@@ -682,7 +682,7 @@ def _build_unitaries(
             else None,
         )
         duration = float(table.duration_ns[row])
-        if segments == _MIN_SUBSEGMENTS:
+        if segments == MIN_GATE_SEGMENTS:
             return _single_unitaries(single_context, duration)
         return _adaptive_unitaries(single_context, duration, segments)
 
@@ -740,8 +740,8 @@ def _play(
         rho = states[row] * start.conj()[:, None] * start[None, :]
         half_step = gate_bath_at(baths, key)
         count = (
-            _MIN_SUBSEGMENTS
-            if unitaries.shape[1] == _MIN_SUBSEGMENTS
+            MIN_GATE_SEGMENTS
+            if unitaries.shape[1] == MIN_GATE_SEGMENTS
             else segments[key]
         )
         if len(half_step.blocks.rows):
@@ -855,7 +855,7 @@ class CovariantGateKernel:
     def cost(self, table: SegmentTable, rows: NDArray[np.int64]) -> NDArray[np.float64]:
         """Four-step baseline work; the cold planner also charges adaptive n."""
         del table
-        return np.full(len(rows), float(_MIN_SUBSEGMENTS))
+        return np.full(len(rows), float(MIN_GATE_SEGMENTS))
 
     def prepare(
         self,
