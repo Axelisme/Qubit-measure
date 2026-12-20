@@ -41,7 +41,7 @@ description: 量測或分析任務的推進與裁定。接到新任務、恢復�
 
 操作 GUI、核對 live operation 或編輯作用中 point 的參數、library、aliases 前，讀 [Run measure GUI](../run-measure-gui/SKILL.md)，依該頁選入口並取得現況。離線分析依 [Analysis〈Round 與裁定〉](references/analysis.md#round-與裁定)，執行環境依 [CLAUDE.md〈MEASUREMENT〉](../../../CLAUDE.md#measurement)。
 
-按 [Round〈持久化〉](references/round.md#持久化) 記錄輸入、操作和產物。執行改寫的 recipe 時，另記副本路徑與相對共用檔的改動。Point 檔案編輯須記路徑與 reload 回覆或 watcher 已安裝的 revision 證據；未驗證的磁碟候選列為待確認，不當作生效值。
+按 [Round〈持久化〉](references/round.md#持久化) 記錄輸入、操作和產物。執行 recipe 時記下檔案路徑；執行改寫的副本時，另記相對共用檔的改動。Point 檔案編輯須記路徑與 reload 回覆或 watcher 已安裝的 revision 證據；未驗證的磁碟候選列為待確認，不當作生效值。
 
 完成條件：round 可追溯輸入、執行與產物，失敗或未知項目皆有已核對範圍與待確認事項。
 
