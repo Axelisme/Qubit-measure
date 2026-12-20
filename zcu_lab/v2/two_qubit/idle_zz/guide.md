@@ -2,7 +2,7 @@
 
 **Readers:** operator, agent. Measure how much one qubit's frequency changes when its neighbor goes from g to e, using two Ramsey traces at a fixed operating point.
 
-Without a reset, the neighbor's I and Xπ preparations start from its thermal mixture. The result then compares two mixtures, not pure g and e, and the fringes lose contrast.
+Without a reset, the neighbor's I and Xπ preparations start from its thermal mixture. The result then compares two mixtures, not pure g and e. If the neighbor starts in e with probability p, a small ζ reads about `1 − 2p` times its true value: p = 0.11 gives 0.78 times. The fringes also lose contrast.
 
 ## Sequence and key settings
 
