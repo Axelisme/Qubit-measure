@@ -4,21 +4,24 @@
 
 import warnings
 from collections.abc import Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from fractions import Fraction
 
 from qick.asm_v2 import (
     AsmInst,
     CondJump,
+    ConfigReadout,
     Delay,
     Jump,
     Label,
     Macro,
     OpenLoop,
+    Pulse,
     QickParam,
     QickProgramV2,
     TimedMacro,
+    Trigger,
     Wait,
     WriteReg,
 )
@@ -42,8 +45,10 @@ from ._timeline_runtime import (
     RuntimeMath,
     SelectedEventEnd,
     Time,
+    add_static,
     align_end,
     ceil_tick,
+    held_registers,
     optional_time_bounds,
     source_expression,
     step_time,
@@ -189,6 +194,8 @@ class TimelineBoundary(Macro):
         if self.section == "reset":
             self.book.ends = {"default": 0.0}
             self.book.table_ends.clear()
+            self.book.table_registers.clear()
+            self.book.line_registers.clear()
             self.book.cycle_axes.clear()
             self.book.source_expressions.clear()
             self.book.shell_wait_bound = None
@@ -318,7 +325,7 @@ class TimelineAdvance(TimedMacro):
             )
         ):
             # The physical selection already materialized this exact aggregate.
-            return self.book.math.cycles(event.rounded[0])
+            return self.book.math.capture(event.rounded[0])
         offsets = tuple(
             offset + post + duration
             for offset, post in zip(event.offsets, event.posts, strict=True)
@@ -363,7 +370,7 @@ class TimelineAdvance(TimedMacro):
             else:
                 if isinstance(value, QickParam) and not value.is_sweep():
                     value = value.start
-                fractional += value
+                fractional = add_static(fractional, value)
         static_cycles = event.static_cycles
         if static_cycles is None and isinstance(event.offset, (float, int)):
             static_cycles = Fraction(str(event.offset)) * Fraction(str(get_fclk(prog)))
@@ -473,18 +480,22 @@ class TimelineSync(Delay):
         if isinstance(self.t, RuntimeEnd):
             # Split a nonnegative register + literal advance at translation;
             # closure consumes the value without allocating storage or touching s14.
+            placed = self.book.math.place(self.t)
             self.literal_advance = (
-                self.t.offset
-                if self.t.offset > 0
-                and self.t.minimum is not None
-                and self.t.minimum >= self.t.offset
+                placed.offset
+                if placed.offset > 0
+                and placed.minimum is not None
+                and placed.minimum >= placed.offset
                 else 0
             )
             self.t_regs["t"] = (
-                self.t.register
+                placed.register
                 if self.literal_advance
-                else self.book.math.cycles(self.t).register
+                else self.book.math.cycles(placed).register
             )
+            if placed.register == "s0":
+                # An advance equal at every point needs only its literal.
+                self.t_regs["t"], self.literal_advance = placed.offset, 0
             self.book.native_only = True
             try:
                 if self.t.minimum is not None:
@@ -1038,6 +1049,18 @@ class NativeTimelineDelay(TimedMacro):
         return self.source.list_time_params()
 
 
+# Macros that read the registers of their converted times and never write them.
+_TIME_READERS = (
+    Delay,
+    Pulse,
+    ConfigReadout,
+    Trigger,
+    NativeTimelineDelay,
+    TimelineRuntimeAdvance,
+    TimelineSelectedPulse,
+)
+
+
 class PreparedTimelineMacro(TimedMacro):
     """Keep cycle arithmetic at the native operation's execution position."""
 
@@ -1093,7 +1116,10 @@ class PreparedTimelineMacro(TimedMacro):
         # inside native macros. Restore the counter so nested wrappers do not
         # count the same trigger twice.
         before = {ch: ro["trigs"] for ch, ro in prog.ro_chs.items()}
-        self.source.preprocess(prog)
+        # Any other macro keeps the registers it asks for, since it may write them.
+        reads_times = isinstance(self.source, _TIME_READERS)
+        with prog.shared_sweep_registers() if reads_times else nullcontext():
+            self.source.preprocess(prog)
         for ch, ro in prog.ro_chs.items():
             self.book.read_counts[ch] += ro["trigs"] - before[ch]
             ro["trigs"] = before[ch]
@@ -1289,8 +1315,7 @@ class TimelineBranch(Macro):
         entry = self._capture_path(prog)
         outer_used = self.book.used
         pins = prog._timeline_live_registers() | {
-            value.register
-            for value in [*self.entry_inputs.values(), *self.captured_ends]
+            *held_registers([*self.entry_inputs.values(), *self.captured_ends])
         }
         states: list[PathState] = []
         self.prepared = []

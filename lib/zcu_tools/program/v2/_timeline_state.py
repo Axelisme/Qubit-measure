@@ -29,10 +29,12 @@ from ._timeline_expression import (
 from ._timeline_guard import PulseGuard as _PulseGuard
 from ._timeline_guard import bounds
 from ._timeline_runtime import (
+    CycleTable,
     RuntimeEnd,
     RuntimeMath,
     Time,
     bounded_source_expression,
+    held_registers,
     lookup_expression,
     native_event_expression,
     optional_time_bounds,
@@ -237,7 +239,7 @@ class RepeatFrame:
                 *self.tail_gens.values(),
                 *self.tail_ros.values(),
             ]
-            if isinstance(end, RuntimeEnd)
+            if isinstance(end, RuntimeEnd) and held_registers([end])
         }
         for math, advance in self.debits:
             for end in stores.values():
@@ -436,6 +438,10 @@ class TimelineBook:
         # Keep the end alive with its table so its id cannot be reused. A new
         # non-table end has no entry; saved immutable ends retain their source.
         self.table_ends: dict[int, tuple[RuntimeEnd, TableParam]] = {}
+        # Registers of compiler-owned sweeps, shared by every equal sweep: tables
+        # by their words, linear sweeps by start and (loop, nonzero step) pairs.
+        self.table_registers: dict[CycleTable, str] = {}
+        self.line_registers: dict[tuple[int, frozenset[tuple[str, int]]], str] = {}
         self.shell_wait_bound: int | None = None
         self.cycle_axes: dict[str, CycleAxis] = {}
         # Native length sweeps are immutable program parameters. Share their

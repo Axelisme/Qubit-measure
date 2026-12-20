@@ -103,7 +103,7 @@ class TimelineObservedPulse(Pulse):
             # nearest applies to each placement, not to each duration.
             actual_end = t + prog.pulses[self.name].get_length()
             self.book.native_timestamp(prog, actual_end, gen_ch=self.ch)
-            finish = self.book.math.cycles(actual_end)
+            finish = self.book.math.capture(actual_end)
             self.book.runtime_gens[self.ch] = finish
             self.book.record_native(prog, self.ch, finish, generator=True)
             self.record(prog, t)
@@ -153,7 +153,7 @@ class TimelinePlacedPulse(TimelineObservedPulse):
         if self.relative_t == "auto":
             end = self.book.math.maximum(end, previous)
         if isinstance(self.relative_t, TableParam):
-            end = self.book.math.cycles(end)
+            end = self.book.math.capture(end)
         if isinstance(end, RuntimeEnd):
             scheduled = self.book.math.add(
                 end,
@@ -237,7 +237,7 @@ class TimelinePlacedPulse(TimelineObservedPulse):
         if isinstance(actual_end, TableParam):
             # Native auto playback consumes QICK's nearest timestamp, not the
             # ceiled timeline boundary retained in event_end.rounded.
-            self.book.runtime_gens[self.ch] = self.book.math.cycles(actual_end)
+            self.book.runtime_gens[self.ch] = self.book.math.capture(actual_end)
         elif isinstance(finish, RuntimeEnd):
             self.book.runtime_gens[self.ch] = finish
         else:
@@ -352,7 +352,7 @@ class TimelinePlacedTrigger(Trigger):
     def preprocess(self, prog) -> None:
         origin = self.book.end(self.timeline)
         if isinstance(self.relative_t, TableParam):
-            origin = self.book.math.cycles(origin)
+            origin = self.book.math.capture(origin)
         if self.relative_width is not None:
             self.width = placement_time(prog, self.relative_width)
         if isinstance(origin, RuntimeEnd):
@@ -386,7 +386,7 @@ class TimelinePlacedTrigger(Trigger):
                     # rule; register-only origins still owe runtime ceil above.
                     ro_end = table + length
                     self.book.native_timestamp(prog, ro_end, ro_ch=ch)
-                    self.book.runtime_ros[ch] = self.book.math.cycles(ro_end)
+                    self.book.runtime_ros[ch] = self.book.math.capture(ro_end)
                     self.book.record_native(prog, ch, ro_end, generator=False)
             offset = placement_time(prog, self.relative_t)
             self.event_end = EventEnd(

@@ -1,8 +1,11 @@
 """Native QICK operations annotated without replacing their control shell."""
 
+from collections.abc import Sequence
+
 from qick.asm_v2 import (
     AsmInst,
     CloseLoop,
+    Macro,
     OpenLoop,
     Pulse,
     QickProgramV2,
@@ -17,6 +20,8 @@ from ..ir.compiled_stream import SOURCE_END, SOURCE_START
 from ..table_param import TableRawParam
 
 _WAVE_FIELDS = ("freq", "phase", "env", "gain", "length", "conf")
+# QICK's closing shell never increments these fields.
+_UNSTEPPED = ("env", "conf")
 
 
 def native_loop_sweeps(prog: QickProgramV2, name: str) -> dict[str, object]:
@@ -56,6 +61,30 @@ def native_loop_sweeps(prog: QickProgramV2, name: str) -> dict[str, object]:
     }
 
 
+def writes_wave_memory(macro: Macro) -> bool:
+    """Return whether this macro, apart from macros it contains, may write WMEM.
+
+    A macro class from outside QICK and this package is opaque until it expands,
+    so it counts as a possible writer.
+    """
+    if isinstance(macro, AsmInst):
+        return macro.inst["CMD"] == "WMEM_WR" or "WW" in macro.inst
+    package = type(macro).__module__.partition(".")[0]
+    return isinstance(macro, WriteWmem) or package not in ("qick", "zcu_tools")
+
+
+def _rotated_table(prog, values: Sequence[int]) -> int:
+    """Return the DMEM offset of values rotated by one row, sharing equal tables.
+
+    Only for tables the compiler reads at loop ends. Author data allocated with
+    add_dmem is never shared because its owner may rewrite it.
+    """
+    rotated = tuple((v + 2**31) % 2**32 - 2**31 for v in (*values[1:], values[0]))
+    if rotated not in prog.loop_table_offsets:
+        prog.loop_table_offsets[rotated] = prog.add_dmem(rotated)
+    return prog.loop_table_offsets[rotated]
+
+
 class SourcePulse(Pulse):
     """Native Pulse with a diagnostic source_name around its full expansion.
 
@@ -81,6 +110,9 @@ class MarkedOpenLoop(OpenLoop):
     words; step is per iteration of this loop. Definitions come from resolved
     QICK sweeps, not their instruction expansions. tables maps WMEM word/field
     indexes to rotated DMEM word offsets discovered from TableRawParam fields.
+    Evenly spaced table fields appear in sweeps instead, unless the body may
+    rewrite WMEM: a table load would restore the word, an increment would not.
+    Equal tables may share one offset.
     register_tables maps resolved register addresses to rotated DMEM offsets
     and ordered integer values. Those registers are discovered after time
     consumers preprocess. Both kinds advance in the native closing shell.
@@ -93,12 +125,14 @@ class MarkedOpenLoop(OpenLoop):
             fields: dict[int, int] = {}
             for field, par in enumerate(_WAVE_FIELDS):
                 raw = getattr(wave, par)
-                if isinstance(raw, TableRawParam) and raw.loop == self.name:
-                    raw.to_steps(prog.loop_dict)
-                    rotated = raw.values[1:] + raw.values[:1]
-                    fields[field] = prog.add_dmem(
-                        [(word + 2**31) % 2**32 - 2**31 for word in rotated]
-                    )
+                if not isinstance(raw, TableRawParam) or raw.loop != self.name:
+                    continue
+                raw.to_steps(prog.loop_dict)
+                step = raw.even_step
+                if step is None or par in _UNSTEPPED or prog.body_writes_waves:
+                    fields[field] = _rotated_table(prog, raw.values)
+                elif step:
+                    raw.steps = {self.name: {"step": step, "span": step * (self.n - 1)}}
             if fields:
                 self.tables[int(prog.wave2idx[wave.name])] = fields
         prog.loop_wave_tables[self.name] = self.tables
@@ -160,7 +194,7 @@ class MarkedCloseLoop(CloseLoop):
             if address not in tables:
                 raw.to_steps(prog.loop_dict)
                 tables[address] = {
-                    "offset": prog.add_dmem(list(raw.values[1:] + raw.values[:1])),
+                    "offset": _rotated_table(prog, raw.values),
                     "values": raw.values,
                 }
                 prog.add_reg(name="scratch", allow_reuse=True)

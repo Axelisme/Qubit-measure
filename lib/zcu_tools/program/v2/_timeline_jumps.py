@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Literal
 from qick.asm_v2 import CondJump, Jump, Label, Macro
 
 from ._timeline_expression import choose_time
-from ._timeline_runtime import RuntimeEnd, RuntimeMath, Time
+from ._timeline_runtime import RuntimeEnd, RuntimeMath, Time, held_registers
 from ._timeline_state import PathState, TimelineBook
 from .ir.compiled_stream import CONTROL_JUMP, CONTROL_LABEL
 from .ir.instruction_fields import VALID_COND_CODES
@@ -58,12 +58,9 @@ class TimelineJump(Macro):
         """Save the current path and keep its runtime-end registers live."""
         self.state = _capture(prog, self.flow.book)
         self.flow.live.setdefault(self.target, set()).update(
-            value.register
-            for value in (
-                *self.state.ends.values(),
-                *self.state.channel_ends().values(),
+            held_registers(
+                [*self.state.ends.values(), *self.state.channel_ends().values()]
             )
-            if isinstance(value, RuntimeEnd)
         )
 
     def translate(self, prog: TimelineProgramV2) -> None:

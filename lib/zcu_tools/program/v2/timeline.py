@@ -53,13 +53,14 @@ from ._timeline_outputs import (
     TimelinePlacedPulse,
     TimelinePlacedTrigger,
 )
-from ._timeline_runtime import RuntimeEnd
+from ._timeline_runtime import CycleTable, held_registers
 from ._timeline_selected import SelectedPlayback, TimelineSelectedPulse
 from ._timeline_state import TimelineBook
 from .base import MyProgramV2
 from .ir import TimingLayout, TimingLoop
 from .ir.instructions import BaseInst, RegWriteInst
 from .macro.delay import DelayRegAuto
+from .macro.structure import writes_wave_memory
 from .macro.table import TableSelection
 from .modules.base import Module
 from .resources import ProgramResourcesMixin
@@ -136,6 +137,7 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
         self._time_origin: Macro | None = None
         self._timeline_register_pool: list[str] = []
         self._timeline_math_active = False
+        self._sharing_sweeps = False
         self._declared_modules: list[Module] = []
         self._module_states: dict[int, tuple[Module, object]] = {}
         self._declaration_module: Module | None = None
@@ -165,6 +167,7 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
         self._timeline_book.output_time = None
         self._timeline_book.time_bounds = ProducerBounds()
         self._timeline_book.read_counts = dict.fromkeys(self.ro_chs, 0)
+        self.body_writes_waves = False
         for macro in self.macro_list:
             self._observe_time_producers(macro)
         super()._make_asm()
@@ -207,7 +210,7 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
         for frame in self._timeline_book.repeats:
             values.extend(frame.external.values())
         return self._timeline_book.pinned.union(
-            (value.register for value in values if isinstance(value, RuntimeEnd)),
+            held_registers(values),
             *self._timeline_jumps.live.values(),
         )
 
@@ -216,6 +219,7 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
             self._observe_time_producers(macro.source)
             return
         self._time_bounds.observe(macro)
+        self.body_writes_waves |= writes_wave_memory(macro)
         if type(macro) is FixedRepeatLoop:
             self._time_bounds.register_fixed_loop(macro.index, macro, macro.closing)
         if isinstance(macro, TimeProducer):
@@ -546,7 +550,10 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
         Explicit allow_reuse retains QICK's scratch-register borrowing contract
         (addr/init must be None). Reading an existing register never claims it.
         Native calls outside declare(module) retain QICK validation.
+        Each call returns its own register, even for an equal init.
         """
+        if self._sharing_sweeps and name is None and addr is None and init is not None:
+            return self._shared_sweep_register(init)
         if not allow_reuse:
             if name is not None:
                 self._check_resource_owner("register", name)
@@ -564,6 +571,43 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
         self._remember_resource_owner("register", result)
         self._remember_resource_owner("register address", self.reg_dict[result].addr)
         return result
+
+    @contextmanager
+    def shared_sweep_registers(self) -> Generator[None]:
+        """Give equal unnamed sweeps requested in this compiler scope one register.
+
+        Use it only around code that reads these registers: the loop ends own
+        every write. Author calls to add_reg are never made in this scope.
+        """
+        previous, self._sharing_sweeps = self._sharing_sweeps, True
+        try:
+            yield
+        finally:
+            self._sharing_sweeps = previous
+
+    def _shared_sweep_register(self, init: QickRawParam) -> str:
+        """Return the register of an equal compiler sweep, allocating the first."""
+        book = self._timeline_book
+        if not isinstance(init, TableRawParam):
+            if init.steps is None:
+                raise RuntimeError("a sweep register needs its steps resolved first")
+            steps = {loop: s["step"] for loop, s in init.steps.items() if s["step"]}
+            line = (init.start, frozenset(steps.items()))
+            if line not in book.line_registers:
+                book.line_registers[line] = super().add_reg(init=init)
+            return book.line_registers[line]
+        table = CycleTable(init.loop, init.values)
+        if table not in book.table_registers:
+            step = init.even_step
+            # A linear sweep steps once past its last point before it resets.
+            if step is None or abs(init.values[-1] + step) >= 2**31:
+                book.table_registers[table] = super().add_reg(init=init)
+            else:
+                spans = {init.loop: step * (len(init.values) - 1)} if step else {}
+                linear = QickRawParam(init.par, init.start, spans)
+                linear.to_steps(self.loop_dict)
+                book.table_registers[table] = self._shared_sweep_register(linear)
+        return book.table_registers[table]
 
     @contextmanager
     def timeline(self, name: str) -> Generator[None]:
@@ -832,7 +876,7 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
                             gen_ch=ch if generator else None,
                             ro_ch=None if generator else ch,
                         )
-                        runtime[ch] = book.math.cycles(end)
+                        runtime[ch] = book.math.capture(end)
         else:
             super().decrement_timestamps(t)
         if t is not None:

@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from fractions import Fraction
+from itertools import pairwise
 from math import isfinite
 from typing import Never, override
 
@@ -215,7 +216,9 @@ class TableRawParam(QickRawParam):
     point and start. A Fraction denominator must divide every point or raise
     ValueError without changing the table. Modulo is deferred to Waveform.compile.
     scale and offset track manager transforms for to_rounded; steps is None
-    before loop validation and an empty dict afterward, never linear increments.
+    before loop validation and an empty dict afterward. The program's loop
+    opening may then record {loop: {"step", "span"}} for an evenly spaced wave
+    field, so QICK's closing shell adds the increment instead of a table load.
     """
 
     def __init__(
@@ -233,6 +236,17 @@ class TableRawParam(QickRawParam):
     def is_sweep(self) -> bool:
         """Return True so QICK allocates a swept register, never a literal."""
         return True
+
+    @property
+    def even_step(self) -> int | None:
+        """The one increment between successive words, or None if they vary.
+
+        A single point has increment 0.
+        """
+        increments = {b - a for a, b in pairwise(self.values)}
+        if len(increments) > 1:
+            return None
+        return next(iter(increments), 0)
 
     def to_steps(self, loops: dict[str, int]) -> None:
         """Validate the owning loop and point count; produce no linear steps.
