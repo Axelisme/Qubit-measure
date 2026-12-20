@@ -194,8 +194,6 @@ class TimelineBoundary(Macro):
         if self.section == "reset":
             self.book.ends = {"default": 0.0}
             self.book.table_ends.clear()
-            self.book.table_registers.clear()
-            self.book.line_registers.clear()
             self.book.cycle_axes.clear()
             self.book.source_expressions.clear()
             self.book.shell_wait_bound = None

@@ -12,6 +12,7 @@
 | Timeline、排 pulse 和 ADC、推 reference | [放置事件與推進 reference](#放置事件與推進-reference) |
 | 分支、固定或 register 次數迴圈、往後跳 | [控制流與守衛](#控制流與守衛) |
 | 每發 trigger 數、QICK 讀取配置 | [每發讀取數](#每發讀取數) |
+| 掃描值佔多少 register 和 DMEM | [掃描值的 register 與 DMEM](#掃描值的-register-與-dmem) |
 | 各種掃描的取整、結尾證明 | [Timeline 取整](#timeline-取整)、[時間證明與 shot 收尾](#時間證明與-shot-收尾) |
 
 ### 建構與資源
@@ -64,6 +65,29 @@ builder.emit(PulseReadout("readout", readout_cfg, freq=freq, gain=gain))
 範例用尚未 build 的 `builder` 和 native `PulseReadout.Cfg`。兩張表都要與 loop 等長。每點的硬體字要符合以該物理值獨立編譯的純量。頂層 loop 與 QICK 編碼規則見 [ADR-0083〈查表掃描與 QICK 協定〉](../../../../docs/adr/0083-program-macros-and-timelines.md#查表掃描與-qick-協定)，DMEM 旋轉表與 register metadata 見 [IR 快照](ir/README.md#pre-optimization-compile-snapshot)。
 
 比較 linear/table parity 時，先以 `get_pulse_param(..., as_array=True)` 或 `get_rounded` 取實際線性點，再在同一 profile 驗證純量回編的字。Gain 等截斷取整欄位可能差一個最小單位；等浮點參數不保證等硬體字。
+
+### 掃描值的 register 與 DMEM
+
+**規則。** 編譯器替掃描配置 register 和 DMEM 時，依序決定三件事，各點送到硬體的值不變：
+
+1. 沒有指令讀的值不配置。查表時間加延遲、扣推進量和取最大值，都先在編譯期逐點算成整數 cycles。
+2. 取整成硬體字後，相鄰點的差固定，就在 loop 收尾加這個差，不放 DMEM 表。頻率、gain 和時間都適用。
+3. 相同的資料共用一份，條件見下表。
+
+| 兩份掃描資料 | DMEM 表 | Register |
+| --- | --- | --- |
+| 同 loop，每點都相同 | 共用 | 共用 |
+| 同 loop 的時間，只差一個常數，且小於 2²³ cycles | 共用 | 共用，常數寫在指令裡 |
+| 不同 loop，內容相同 | 共用 | 分開，因為更新時機不同 |
+| 有任何一點不符合以上關係 | 分開 | 分開 |
+
+線性掃描的起點和各 loop 步長都相同時，也共用 register。
+
+作者自己要的資源永遠獨立，因為作者可能改寫它：每次 `add_reg` 都拿到自己的 register，每次 `add_dmem` 和 `LoadValue` 都拿到自己的 DMEM 區段。Body 可能寫 WMEM 時，波形欄位一律保留 DMEM 表：讀表會把欄位恢復成該點的值，加固定差不會。QICK 和本 package 以外的 macro class 都當成可能寫 WMEM。
+
+同一個 loop 的結果固定存成表，即使原來的值已在 register 裡也不改在板上比較。DMEM 不夠時拋 `TProcMemoryError`。時間的表示由 [`RuntimeEnd` 和 `CycleTable`](_timeline_runtime.py) 負責，共用 register 由 [`shared_sweep_registers`](timeline.py) 負責，波形欄位由 [`MarkedOpenLoop`](macro/structure.py) 負責。
+
+**依據。** 使用者 2026-12-20 裁定，見[掃描值存放方式的比較](../../../../docs/discussions/2026-12-20-swept-value-storage.md)。把外來的 macro class 當成可能寫 WMEM，是 designer 代裁，使用者未覆核。
 
 ## 型別與 cfg 契約
 

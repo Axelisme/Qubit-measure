@@ -138,6 +138,11 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
         self._timeline_register_pool: list[str] = []
         self._timeline_math_active = False
         self._sharing_sweeps = False
+        # Registers of the compiler's own sweeps in this compile, one per equal
+        # sweep: tables by their cycles, linear sweeps by start word and
+        # (loop, nonzero step) pairs.
+        self._table_registers: dict[CycleTable, str] = {}
+        self._line_registers: dict[tuple[int, frozenset[tuple[str, int]]], str] = {}
         self._declared_modules: list[Module] = []
         self._module_states: dict[int, tuple[Module, object]] = {}
         self._declaration_module: Module | None = None
@@ -167,6 +172,8 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
         self._timeline_book.output_time = None
         self._timeline_book.time_bounds = ProducerBounds()
         self._timeline_book.read_counts = dict.fromkeys(self.ro_chs, 0)
+        self._table_registers.clear()
+        self._line_registers.clear()
         self.body_writes_waves = False
         for macro in self.macro_list:
             self._observe_time_producers(macro)
@@ -587,27 +594,26 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
 
     def _shared_sweep_register(self, init: QickRawParam) -> str:
         """Return the register of an equal compiler sweep, allocating the first."""
-        book = self._timeline_book
         if not isinstance(init, TableRawParam):
             if init.steps is None:
                 raise RuntimeError("a sweep register needs its steps resolved first")
             steps = {loop: s["step"] for loop, s in init.steps.items() if s["step"]}
             line = (init.start, frozenset(steps.items()))
-            if line not in book.line_registers:
-                book.line_registers[line] = super().add_reg(init=init)
-            return book.line_registers[line]
+            if line not in self._line_registers:
+                self._line_registers[line] = super().add_reg(init=init)
+            return self._line_registers[line]
         table = CycleTable(init.loop, init.values)
-        if table not in book.table_registers:
+        if table not in self._table_registers:
             step = init.even_step
             # A linear sweep steps once past its last point before it resets.
             if step is None or abs(init.values[-1] + step) >= 2**31:
-                book.table_registers[table] = super().add_reg(init=init)
+                self._table_registers[table] = super().add_reg(init=init)
             else:
                 spans = {init.loop: step * (len(init.values) - 1)} if step else {}
                 linear = QickRawParam(init.par, init.start, spans)
                 linear.to_steps(self.loop_dict)
-                book.table_registers[table] = self._shared_sweep_register(linear)
-        return book.table_registers[table]
+                self._table_registers[table] = self._shared_sweep_register(linear)
+        return self._table_registers[table]
 
     @contextmanager
     def timeline(self, name: str) -> Generator[None]:

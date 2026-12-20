@@ -221,8 +221,9 @@ class RuntimeEnd:
     nonnegative advance; negative operations and reference debits drop it.
 
     storage accepts a QICK register name for a zero-offset operand, an
-    existing storage/displacement pair, or a table. Constructor endpoints only seed a fresh
-    independent source when expression is omitted. Equal endpoints seed a constant. An explicit expression is
+    existing storage/displacement pair, or a table. Constructor endpoints only
+    seed a fresh independent source when expression is omitted; a table requires
+    expression. Equal endpoints seed a constant. An explicit expression is
     authoritative; copying a value must retain it rather than a register name.
     Final ends must be nonnegative; arithmetic intermediates may be signed32.
     """
@@ -635,7 +636,8 @@ class EventTime(Macro):
     Translation compares expression with TimelineBook.output_time. A proven
     constant difference that fits an ALU immediate updates s14 by that amount,
     or emits nothing for zero; otherwise it loads base + offset. Both operands
-    need registers before translation, when QICK writes the initial values. It then caches expression as output_time.
+    need registers before translation, when QICK writes the initial values. It
+    then caches expression as output_time.
     Native/raw s14 writes and branch flow invalidate that cache. Timeline event
     self-copies leave it valid. s14 does not own persistent timeline storage:
     consumers must capture ends before a later operation can overwrite it.
@@ -764,7 +766,7 @@ class RuntimeMath(TimedMacro):
     def _table_storage(self, table: CycleTable) -> _CycleStorage:
         if len(set(table.words)) == 1 and abs(table.words[0]) < LITERAL_LIMIT:
             return _CycleStorage("s0", table.words[0])
-        for other, register in self.prog._timeline_book.table_registers.items():
+        for other, register in self.prog._table_registers.items():
             distance = table.distance(other)
             if distance is not None and abs(distance) < LITERAL_LIMIT:
                 return _CycleStorage(register, distance)

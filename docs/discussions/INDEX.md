@@ -183,6 +183,7 @@
 - 2026-11-20 [Timeline 往後跳轉與 two-qubit RB 分塊](2026-11-20-timeline-forward-jumps.md)：控制流範圍。裁定跳轉限於 `_body` 最外層，由 label 合併入邊；RB 分塊代裁已由[不分塊的板上掃描](2026-11-20-rb-depth-program.md)取代。
 - 2026-11-20 [板上 RB 程式改寫](2026-11-20-rb-depth-program.md)：容量取捨。取消[原先的超量分塊](2026-11-20-timeline-forward-jumps.md)，每 seed、arm 編一支板上掃描，recovery 就地插入，超量就報錯；[後續改取數歸約與擬合品質](2026-11-20-rb-round-reduction-and-fit-quality.md)。
 - 2026-11-20 [RB 取數歸約與衰減擬合品質](2026-11-20-rb-round-reduction-and-fit-quality.md)：資料與分析。由 acquire 歸約 rounds，不保留 round 軸；two-qubit RB 用衰減長度的相對誤差回報擬合品質。
+- 2026-12-20 [掃描值存放方式的比較](2026-12-20-swept-value-storage.md)：容量取捨。查表掃描由編譯器合併相同的表，同一個 loop 的結果一律在編譯期算；在板上比較能省 DMEM 表，因追蹤成本高而未採用。
 
 ## Measure UI
 
