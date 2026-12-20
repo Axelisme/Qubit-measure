@@ -44,7 +44,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 ## 數值決策只依賴不隨時鐘起點改變的量
 
-**規則。** 同一條物理脈衝改用不同時間原點時，dispatch 和 kernel 不得因座標記帳而改變步長、凍結區塊長度、選路或 guard。換時鐘起點不改變每個物理時刻的 Hamiltonian，也不應改變其數值近似方式。例如成形單音採用譜範數 ‖X − iY‖₂，因為共同相位旋轉不改變它；不取隨旋轉而變的 max(‖X‖₂, ‖Y‖₂)。目前只有成形單音採用這組界。折疊後的同載頻線仍有兩處不符合這項規則，見 [Kernel README〈成形單音〉](../../lib/zcu_tools/simulate/evolution/kernels/README.md#成形單音)。
+**規則。** 同一條物理脈衝改用不同時間原點時，dispatch 和 kernel 不得因座標記帳而改變步長、凍結區塊長度、選路或 guard。換時鐘起點不改變每個物理時刻的 Hamiltonian，也不應改變其數值近似方式。例如成形單音採用譜範數 ‖X − iY‖₂，因為共同相位旋轉不改變它；不取隨旋轉而變的 max(‖X‖₂, ‖Y‖₂)。目前只有成形單音採用這組界。折疊後同載頻線的相位取樣方式和插值限制，見 [Kernel README〈成形單音〉](../../lib/zcu_tools/simulate/evolution/kernels/README.md#成形單音)。
 
 **依據。** 使用者 2026-11-30、2026-12-02 裁定成形單音的共用強度。使用者 2026-12-17 裁定將同一原則用於 `single_tone_gate` 的對角項 guard 與分段估計。見[成形單音的時間原點不變性](../discussions/2026-12-17-shaped-single-tone-origin-invariance.md)。
 

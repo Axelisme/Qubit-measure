@@ -234,6 +234,31 @@ def test_filtered_three_loop_waveform_retains_delays_and_tail_until_readout(
     np.testing.assert_array_equal(plan.batch.flux.level[-1], [0, 0, 0])
 
 
+def test_fast_flux_template_uses_exact_carrier_reference_before_delay() -> None:
+    original = template(tones=0)
+    pulse = replace(
+        flux_slot(4, 0.2),
+        frequency_mhz=np.full(2, 125.0),
+        phase_deg=np.full(2, 90.0),
+        phase_reference_ticks=ticks(-0.002),
+    )
+    plan = plan_template(
+        flux_settings(),
+        snapshot(),
+        replace(original, events=(pulse, *original.events)),
+        soccfg=profile_soccfg("ftf"),
+        time_base=TIME_BASE,
+    )
+    waveform = plan.batch.flux_waveform
+    assert waveform is not None
+    times = waveform.time_ns[: waveform.offsets[1]]
+    values = waveform.flux[: waveform.offsets[1], 0]
+    # At the 2 ns delayed onset, the source carrier is one quarter cycle
+    # past its 90-degree reference, so F1 flux is at its negative peak.
+    assert values[np.searchsorted(times, 2.0)] == pytest.approx(0.28)
+    assert values[np.searchsorted(times, 4.0)] == pytest.approx(0.30)
+
+
 @pytest.mark.parametrize(
     "kind,family",
     [
@@ -463,7 +488,8 @@ def test_unbound_flux_configuration_preserves_elementwise_batch_contract() -> No
     np.testing.assert_array_equal(track.start_ns, [0.0, 2.0])
     np.testing.assert_array_equal(track.duration_ns, [2.0, 2.0])
     np.testing.assert_array_equal(track.frequency_ghz, [0.25, 0.25])
-    np.testing.assert_array_equal(track.phase_rad, [0.0, 0.0])
+    np.testing.assert_array_equal(track.phase_rad, [np.pi / 2, np.pi / 2])
+    assert track.phase_reference_ns == 1
     np.testing.assert_array_equal(track.amplitude, [-0.2, -0.2])
     np.testing.assert_array_equal(track.envelope_index, [0, 0])
     np.testing.assert_array_equal(track.active, [True, True])

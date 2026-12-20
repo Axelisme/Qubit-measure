@@ -64,7 +64,8 @@ def test_template_units_common_phase_flat_readout_and_dc_model() -> None:
     np.testing.assert_array_equal(track.start_ns, [0.0, 2.0])
     np.testing.assert_array_equal(track.duration_ns, [2.0, 2.0])
     np.testing.assert_array_equal(track.frequency_ghz, [0.25, 0.25])
-    np.testing.assert_allclose(track.phase_rad, [0.0, 0.0], atol=1e-14)
+    np.testing.assert_array_equal(track.phase_rad, [np.pi / 2, np.pi / 2])
+    assert track.phase_reference_ns == 1
     np.testing.assert_array_equal(track.amplitude, [-0.2, -0.2])
     np.testing.assert_array_equal(plan.batch.end_ns, [8.0, 10.0])
     pulse = plan.readouts[0].batch.events[0][0].pulses[0]
@@ -122,9 +123,13 @@ def test_template_engine_paths_match_strict_secular_reference(
             for track in plan.batch.tracks:
                 if track.start_ns[p] <= t < track.start_ns[p] + track.duration_ns[p]:
                     drive = next(d for d in model.drives if d.name == track.port)
+                    elapsed = t - float(track.phase_reference_ns)
                     z = track.amplitude[p] * np.exp(
                         1j
-                        * (2 * np.pi * track.frequency_ghz[p] * t + track.phase_rad[p])
+                        * (
+                            2 * np.pi * track.frequency_ghz[p] * elapsed
+                            + track.phase_rad[p]
+                        )
                     )
                     h += z.real * drive.in_phase_ghz + z.imag * drive.quadrature_ghz
             out = -2j * np.pi * (h @ rho - rho @ h) - decay * rho

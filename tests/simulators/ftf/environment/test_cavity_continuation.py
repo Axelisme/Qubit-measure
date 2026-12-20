@@ -77,6 +77,7 @@ def _assert_preserved_controls(batch, original, density):
     np.testing.assert_array_equal(batch.flux.level, original.flux.level)
     np.testing.assert_array_equal(batch.flux.start_ns, original.flux.start_ns)
     for actual, prior in zip(batch.tracks, original.tracks, strict=True):
+        assert actual.phase_reference_ns == prior.phase_reference_ns
         for name in (
             "start_ns",
             "duration_ns",

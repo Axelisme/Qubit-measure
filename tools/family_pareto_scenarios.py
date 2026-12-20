@@ -890,6 +890,16 @@ def make_real_inputs(scenario: str | None = None) -> list[Input]:
     return profile_inputs(scenario)
 
 
+def _scenario_inputs(name: str) -> list[Input]:
+    if name in MULTITONE_PRICE_SCENES:
+        return make_multitone_price_inputs(name)
+    if name in KERNEL_SCENES:
+        return make_kernel_inputs(name)
+    if name == "idle_coherence":
+        return make_inputs()
+    return make_real_inputs(name)
+
+
 def main(argv: list[str] | None = None, *, inputs: list[Input] | None = None) -> int:
     """Prepare pinned numeric scenes without timing or solving.
 
@@ -897,10 +907,11 @@ def main(argv: list[str] | None = None, *, inputs: list[Input] | None = None) ->
     both category indexes. --scene-cache is an absolute override of the local
     producer cache. To publish a library payload, explicitly point it at the
     checkout library. --scenario processes only its indexed row, or appends a declared new
-    scene to its category with --update-index. inputs optionally supplies
-    caller-owned declarations instead of the fixed and profile inventory. Default
-    --scenario routing constructs only the selected Input, including profile
-    names, and rejects unknown names before model work. Builder sources
+    scene to its category with --update-index. Without --scenario, build only
+    the names in the selected indexes. inputs optionally supplies caller-owned
+    declarations; that inventory must match the indexes for a bulk rebuild.
+    A named selection constructs only its Input, including profile names, and
+    rejects unknown names before model work. Builder sources
     are closed after snapshotting. Native thread settings are fixed/logged at 1.
     --update-index explicitly updates selected identities only after all selected
     builders succeed. Inventory deletion/regrouping is never inferred; edit the
@@ -951,20 +962,11 @@ def main(argv: list[str] | None = None, *, inputs: list[Input] | None = None) ->
     with threadpool_limits(limits=1):
         if inputs is not None:
             selected = inputs
-        elif args.scenario in MULTITONE_PRICE_SCENES:
-            selected = make_multitone_price_inputs(args.scenario)
-        elif args.scenario in KERNEL_SCENES:
-            selected = make_kernel_inputs(args.scenario)
-        elif args.scenario == "idle_coherence":
-            selected = make_inputs()
-        elif args.scenario:
-            selected = make_real_inputs(args.scenario)
+        elif args.scenario is not None:
+            selected = _scenario_inputs(args.scenario)
         else:
             selected = [
-                *make_inputs(),
-                *make_real_inputs(),
-                *make_kernel_inputs(),
-                *make_multitone_price_inputs(),
+                item for _, entry in entries for item in _scenario_inputs(entry.name)
             ]
         prepare_scenes(
             selected,

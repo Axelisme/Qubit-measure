@@ -62,6 +62,13 @@ def _valid_point_position(position: object, count: int) -> bool:
 
 
 def _select_drive_rows(track: DriveTrack, index: NDArray[np.int64]) -> DriveTrack:
+    timing = track.exact_timing
+    if timing is not None:
+        timing = replace(
+            timing,
+            start_ticks=timing.start_ticks[index],
+            duration_ticks=timing.duration_ticks[index],
+        )
     return replace(
         track,
         start_ns=track.start_ns[index],
@@ -71,6 +78,7 @@ def _select_drive_rows(track: DriveTrack, index: NDArray[np.int64]) -> DriveTrac
         amplitude=track.amplitude[index],
         envelope_index=track.envelope_index[index],
         active=track.active[index],
+        exact_timing=timing,
     )
 
 
