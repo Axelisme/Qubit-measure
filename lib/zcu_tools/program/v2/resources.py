@@ -34,14 +34,15 @@ class ProgramResourcesMixin(QickProgramV2):
         # (loop, nonzero step) pairs.
         self._table_registers: dict[CycleTable, str] = {}
         self._line_registers: dict[tuple[int, frozenset[tuple[str, int]]], str] = {}
-        self._reset_resources()
         super().__init__(*args, **kwargs)
 
-    def _reset_resources(self) -> None:
+    def _init_declarations(self) -> None:
+        # QICK starts every build here, so a rebuild never keeps the last one's data.
         self._dmem_buffer: list[int] = []
         self._template_names: set[str] = set()
         self._protected_gen_routes: dict[int, str] = {}
         self._protected_ro_routes: dict[int, str] = {}
+        super()._init_declarations()
 
     def _make_asm(self) -> None:
         # QICK forgets every register at the start of a build.

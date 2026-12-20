@@ -124,6 +124,8 @@ class TimelineProgramV2(MyProgramV2):
 
     macro_list: list[Macro]
 
+    _orders_table_times = True
+
     def __init__(self, *args, **kwargs):
         self._timeline_book = TimelineBook()
         self._time_origin: Macro | None = None
@@ -325,7 +327,6 @@ class TimelineProgramV2(MyProgramV2):
         AveragerProgramV2's order.
         """
         # QICK 0.2.436 provides no public shell boundary hooks.
-        self._reset_resources()
         self._timeline_jumps = TimelineJumps(self._timeline_book)
         self._timeline_default = None
         self._emission_serial = 0

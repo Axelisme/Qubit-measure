@@ -61,6 +61,9 @@ class MyProgramV2(  # pyright: ignore[reportIncompatibleMethodOverride]
     TypeError; TimelineProgramV2 accepts them.
     """
 
+    # Whether this class keeps channel ends that it compares at every point.
+    _orders_table_times = False
+
     def __init__(
         self,
         soccfg: QickConfig,
@@ -165,14 +168,28 @@ class MyProgramV2(  # pyright: ignore[reportIncompatibleMethodOverride]
             for macro in self.macro_list
         ]
 
+    def set_timestamp(
+        self,
+        val: float | QickParam,
+        gen_ch: int | None = None,
+        ro_ch: int | None = None,
+    ) -> None:
+        """Record when one channel ends in us, or raise TypeError for a table."""
+        self._refuse_table_time(val)
+        super().set_timestamp(val, gen_ch=gen_ch, ro_ch=ro_ch)
+
     def decrement_timestamps(self, t: float | QickParam | None) -> None:
-        """Move QICK's channel ends back by t us, or raise TypeError for a table."""
-        if isinstance(t, TableParam):
+        """Move every channel end back by t us, or raise TypeError for a table."""
+        self._refuse_table_time(t)
+        super().decrement_timestamps(t)
+
+    def _refuse_table_time(self, t: float | QickParam | None) -> None:
+        # Checked on every end, since a longer scalar end would hide the table.
+        if isinstance(t, TableParam) and not self._orders_table_times:
             raise TypeError(
                 "QICK cannot order table times point by point; "
                 "use TimelineProgramV2 for table waits, starts and lengths"
             )
-        super().decrement_timestamps(t)
 
     def _init_declarations(self) -> None:
         super()._init_declarations()

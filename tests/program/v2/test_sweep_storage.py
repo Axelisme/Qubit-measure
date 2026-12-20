@@ -5,6 +5,7 @@ words are compared with programs built for one point, never with another sweep.
 """
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -309,8 +310,8 @@ class _NativeLow(MyProgramV2):
         self.point = point
         super().__init__(_SOCCFG, reps=2, initial_delay=0, relax_delay=1.0)
 
-    def events_per_shot(self) -> list[tuple[ir.TimingEvent, ...]]:
-        """Return each shot's events with cycles counted from that shot's start."""
+    def relative_shots(self) -> list[ir.ShotTiming]:
+        """Return each shot counted from its own start, without its loop position."""
         layout = ir.TimingLayout.from_metadata(
             self.meta_infos, tuple(ir.TimingLoop(name, n) for name, n, *_ in self.loops)
         )
@@ -321,7 +322,10 @@ class _NativeLow(MyProgramV2):
             dmem=self.compile_datamem(),
             wmem=ir.compiled_wmem(self),
         )
-        return [relative_shot(shot).events for shot in ir.analyze_timing(timing).shots]
+        return [
+            replace(relative_shot(shot), index=0, loop_indices=())
+            for shot in ir.analyze_timing(timing).shots
+        ]
 
     def at_point(self, values: list[float]) -> float | TableParam:
         return TableParam("point", values) if self.point is None else values[self.point]
@@ -329,7 +333,8 @@ class _NativeLow(MyProgramV2):
     def _initialize(self, cfg: None) -> None:
         if self.point is None:
             self.add_loop("point", 3)
-        self.declare_gen(ch=1, nqz=1)
+        for ch in (0, 1):
+            self.declare_gen(ch=ch, nqz=1)
 
     def _body(self, cfg: None) -> None:
         self.meta_macro("TIMING_BOUNDARY", "body_start")
@@ -610,9 +615,9 @@ def test_a_custom_pulse_may_write_what_it_owns(
         )
         prog.append_macro(macro(ch=1, name="x", t=0))
 
-    timeline = [shot.events for shot in analyze(_HandWritten(body, reps=2)).shots]
-    for shots in (timeline, _NativeLow(body).events_per_shot()):
-        played = [e.wave_words for events in shots for e in events if e.wave_words]
+    timeline = analyze(_HandWritten(body, reps=2)).shots
+    for shots in (timeline, _NativeLow(body).relative_shots()):
+        played = [e.wave_words for shot in shots for e in shot.events if e.wave_words]
         assert [fields[3] for fields in played] == words * 2
 
 
@@ -695,8 +700,8 @@ def test_pulses_by_register_share_one_swept_start() -> None:
 
 def _assert_native_points(body: Callable[[_NativeLow], None]) -> None:
     # The first shot of a program also carries its start-up, so use the second.
-    scalar = [_NativeLow(body, point=point).events_per_shot()[1] for point in range(3)]
-    assert _NativeLow(body).events_per_shot() == scalar * 2
+    scalar = [_NativeLow(body, point=point).relative_shots()[1] for point in range(3)]
+    assert _NativeLow(body).relative_shots() == scalar * 2
 
 
 def _native_waits(count: int) -> Callable[[_NativeLow], None]:
@@ -751,26 +756,51 @@ def test_the_low_level_program_stores_wave_tables_once(
     _assert_native_points(body)
 
 
-@pytest.mark.parametrize("use", ["wait", "start", "length"])
+@pytest.mark.parametrize("use", ["wait", "start", "length", "length beside a tone"])
 def test_the_low_level_program_refuses_table_times(use: str) -> None:
     """QICK compares whole sweeps, so a table could end early at some points."""
-    times = TableParam("point", [word / TPROC_MHZ for word in (200, 310, 470)])
+    times = TableParam("point", [word / TPROC_MHZ for word in (200, 90, 430)])
 
     def body(prog: _NativeLow) -> None:
-        length = times if use == "length" else 0.1
+        length = times if use.startswith("length") else 0.1
         prog.add_pulse(
-            ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=length
+            ch=0, name="x", style="const", freq=80, phase=0, gain=0.2, length=length
         )
-        prog.pulse(ch=1, name="x", t=times if use == "start" else 0)
+        prog.pulse(ch=0, name="x", t=times if use == "start" else 0)
         if use == "wait":
             prog.delay(times)
+        if use == "length beside a tone":
+            # It outlasts x at two points, so QICK alone would end the shot with it.
+            prog.add_pulse(
+                ch=1,
+                name="y",
+                style="const",
+                freq=80,
+                phase=0,
+                gain=0.2,
+                length=300 / TPROC_MHZ,
+            )
+            prog.pulse(ch=1, name="y", t=0)
 
     with pytest.raises(TypeError, match="TimelineProgramV2"):
         _NativeLow(body)
 
 
-def test_recompiling_gives_the_same_binary() -> None:
-    prog = _build(_parallel_tones(3, 0.01), 4)
+def _uneven_gain(prog: _NativeLow) -> None:
+    gain = prog.at_point([0.1, 0.5, 0.2])
+    prog.add_pulse(
+        ch=1, name="x", style="const", freq=80, phase=0, gain=gain, length=0.1
+    )
+    prog.pulse(ch=1, name="x", t=0)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [lambda: _build(_parallel_tones(3, 0.01), 4), lambda: _NativeLow(_uneven_gain)],
+    ids=["timeline", "low-level"],
+)
+def test_recompiling_gives_the_same_binary(build: Callable[[], MyProgramV2]) -> None:
+    prog = build()
     first = {name: list(words) for name, words in prog.binprog.items() if words}
     recompile(prog)
     assert first == {name: list(words) for name, words in prog.binprog.items() if words}
