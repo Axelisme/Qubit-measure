@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-21 | `1538063da` | [Heralded Local Z 的 tag 改為 `two_qubit/local_z_heralded`](2026-12-21-heralded-local-z-tag.md)。計數、軸和 cfg 3.0 不變。 | Tag `two_qubit/local_z_heralded`；前一版 tag `heralded/local_z` | 不接受前一版 tag，不轉檔。用 `1ef6d8f9b` 離線讀取。 |
 | 2026-12-21 | `74ef4f462` | [移除六個雙比特實驗](2026-12-21-two-qubit-experiment-removal.md) | Tag `two_qubit/joint_readout`、`two_qubit/cz_optimize/fourier-v2`、`heralded/cz_optimize/fourier-v2`、`heralded/idle_zz`、`heralded/chevron`、`heralded/cz_amplitude` | 只有模擬資料，不支援舊檔，也不改原檔。 |
 | 2026-12-21 | `36c5cdd9f` | [Two-qubit single-shot GE](2026-12-21-two-qubit-singleshot-ge.md) | Tag `two_qubit/singleshot_ge`；`cfg_schema_version: 1.0`；變數 `data`，NaN 是被 herald 篩掉或沒有量的 shot | 新 tag，沒有同名舊格式要轉換。 |
 | 2026-12-20 | `4a8e3733f` | [Idle ZZ 移除 DC 掃描](2026-12-20-idle-zz.md)。每個 delay 先 I 再 Xπ。 | Tag `two_qubit/idle_zz`；`cfg_schema_version` 8.0 → 9.0；`sums` 少了 `DC source value (inactive if disabled)` 軸；cfg 沒有 `dc_device`、`dc_unit`、`dc` | 現行 Load 因軸數不同拒絕 8.0 檔，不轉檔。用 `db0d8907f` 離線讀取。 |
