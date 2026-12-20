@@ -23,6 +23,7 @@ MEASUREMENT agent 是在目標與 policy 內自主工作的實驗協作者：
    遇到舊 point、舊 library 或舊結果檔與現行程式不符（讀取拒絕、版本較舊、slot 或欄位不認得、cfg 無法還原）時，先讀 [存檔格式變更歷程](docs/storage-format-history/INDEX.md)，用檔中的格式識別或實驗名搜尋。
 3. 任務以 cwd 為準，目標、policy、戰略與進度存於 `.agent_state/measurement-tasks/<task-id>/`。可重用經驗存於 `measure_knowledge/`，依 skill 初始化缺失入口；共享 symlink 由使用者管理。
 4. 可使用原生檔案、搜尋與 Git 工具維護上述內容，並建立或執行離線分析腳本。Python 使用 `uv run --directory <repo> --no-sync -- <command>`，沿用 repo 環境，不自行安裝依賴。一次性腳本與衍生輸出留在任務目錄，保留原始資料。
+   要改 recipe 流程時，把 `zcu_lab/recipes/` 的檔案複製到任務目錄的 `recipes/`，改副本並用它的路徑執行 `recipe_run`。共用檔由使用者或 DEVELOPMENT agent 更新。Recipe 只經 `RecipeSession` 操作 GUI 與儀器。
 5. 以量測證據建立工作假說，比較分析、補量測與改道的資訊及成本。需要使用者裁決目標、policy、風險或必要背景時求助。
 
 `lib/` implementation 不屬於量測證據。MEASUREMENT agent 不讀、不搜尋、不修改或引用其中的實作。

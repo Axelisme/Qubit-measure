@@ -13,6 +13,7 @@ from zcu_tools.mcp.measure.recipe_api import RecipeSession, recipe
 from zcu_tools.mcp.measure.session import GuiRpcError
 from zcu_tools.plotting.plots import Plots
 
+from tests._recipe_files import write_recipe
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._synthetic import (
     SampleAdapter,
@@ -132,11 +133,9 @@ def test_operation_errors_reach_wire_and_recipe_author(
             raise AssertionError("Operation failure must raise to its author")
         return Report(half=0.0, written=0)
 
-    _, call = mcp_client(
-        fx.service.port, tmp_path, request=request, recipes=(analyze_error,)
-    )
+    _, call = mcp_client(fx.service.port, tmp_path, request=request)
     call("connect", {"port": fx.service.port})
-    result = call("analyze-error", {})
+    result = call("recipe_run", {"path": str(write_recipe(tmp_path, analyze_error))})
     assert result["status"] == "completed", result
     assert observed == [expected]
 
@@ -167,9 +166,9 @@ def test_updates_reach_owner_and_done_resumes_same_recipe_before_writeback_answe
         receipt.raise_for_error()
         return Report(half=picked.result.flx_half, written=len(receipt.items))
 
-    _, call = mcp_client(fx.service.port, tmp_path, request=request, recipes=(pick,))
+    _, call = mcp_client(fx.service.port, tmp_path, request=request)
     call("connect", {"port": fx.service.port})
-    started = call("pick", {})
+    started = call("recipe_run", {"path": str(write_recipe(tmp_path, pick))})
     assert started["status"] == "interactive", started
     execution = started["execution"]
     pending = started["pending"]

@@ -259,7 +259,7 @@ def test_check_ready_reports_every_owner_error_without_mutation_or_run(
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))
     try:
-        reply = client.call("synthetic", {"count": 9}).data
+        reply = client.run_recipe("synthetic", {"count": 9}).data
         assert reply["status"] == "needs_parameters", reply
         errors = reply["parameter_errors"]
         assert {tuple(e["path"]) for e in errors} == {
@@ -412,8 +412,7 @@ def test_json_overrides_preserve_expression_sweep_nested_objects_and_null(
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))
     try:
-        schema = client.tools["synthetic"]["inputSchema"]
-        edit_schema = schema["$defs"]["FieldEdit"]
+        edit_schema = synthetic.input_schema()["$defs"]["FieldEdit"]
         assert edit_schema["required"] == ["path"]
         assert edit_schema["oneOf"] == [
             {"required": ["value"]},
@@ -421,7 +420,7 @@ def test_json_overrides_preserve_expression_sweep_nested_objects_and_null(
             {"required": ["command"]},
         ]
         assert set(edit_schema["properties"]["value"]) == {"description"}
-        reply = client.call(
+        reply = client.run_recipe(
             "synthetic",
             {
                 "overrides": [
@@ -476,7 +475,7 @@ def test_apply_overrides_stops_on_owner_error_and_keeps_successful_prefix(
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))
     try:
-        reply = client.call("synthetic", arguments)
+        reply = client.run_recipe("synthetic", arguments)
         assert reply.data["status"] == "completed", reply.data
         assert [
             params["ops"]
@@ -504,7 +503,7 @@ def test_structured_overrides_cannot_replace_generated_selectors(
     try:
         execution = client.context.session.recipes.start(
             client.context,
-            "synthetic",
+            client.recipe_path("synthetic"),
             {
                 "overrides": [
                     {
@@ -555,7 +554,7 @@ def test_open_tab_named_controls_reset_with_local_target(
     client = make_client(tmp_path, SyntheticGui().respond, recipes=(synthetic,))
     try:
         execution = client.context.session.recipes.start(
-            client.context, "synthetic", arguments
+            client.context, client.recipe_path("synthetic"), arguments
         )
         execution.join()
         assert execution.snapshot().status == "completed", execution.snapshot()
@@ -609,7 +608,7 @@ def test_open_tab_resets_all_provided_roles_together(
 
     client = make_client(tmp_path, SyntheticGui().respond, recipes=(synthetic,))
     try:
-        reply = client.call("synthetic", {"target": target}).data
+        reply = client.run_recipe("synthetic", {"target": target}).data
         assert reply["status"] == "completed", reply
         assert [p for m, p in client.transport.sent if m == "tab.reset_cfg"] == [
             {"tab_id": "tab-1", "aliases": aliases},
@@ -699,7 +698,7 @@ def test_keep_defaults_are_omittable_but_null_reaches_the_form(tmp_path: Path) -
     try:
         execution = client.context.session.recipes.start(
             client.context,
-            "synthetic",
+            client.recipe_path("synthetic"),
             {
                 "overrides": [
                     {"path": ["gain"], "value": 0.3},

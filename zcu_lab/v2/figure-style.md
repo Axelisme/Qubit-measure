@@ -2,7 +2,7 @@
 
 # 實驗呈現指南
 
-呈現規範適用於 GUI 與 recipe。操作員看到的是 cfg 表單文字、operator guide、recipe schema、liveplot 與 Analyze 圖和摘要。建圖、顯示與更新的 API 見[實驗作者契約](experiment-authoring.md#圖的建立顯示與更新)。
+呈現規範適用於 GUI 與 recipe。操作員看到的是 cfg 表單文字、operator guide、recipe 的輸入與報告說明、liveplot 與 Analyze 圖和摘要。建圖、顯示與更新的 API 見[實驗作者契約](experiment-authoring.md#圖的建立顯示與更新)。
 
 ## R0：不讀程式碼也能判讀
 

@@ -16,6 +16,7 @@ from math import isfinite
 from typing import (
     TYPE_CHECKING,
     Annotated,
+    Any,
     Literal,
     Protocol,
     Self,
@@ -33,7 +34,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic.json_schema import JsonSchemaValue
+from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue
 from pydantic_core import PydanticOmit, PydanticUndefined, core_schema
 
 from zcu_tools.analysis.fitting.quality import FitQuality as FitQuality
@@ -652,11 +653,21 @@ class RecipeTab:
         return self._runtime.accept_writeback(self.tab, selections)
 
 
+class _RecipeInputSchema(GenerateJsonSchema):
+    """Present recipe properties without generated titles; keep authored titles."""
+
+    def field_title_should_be_set(self, schema: object) -> bool:
+        """Ignore schema; leave property titles to explicit author declarations."""
+        del schema
+        return False
+
+
 @dataclass(frozen=True)
 class RecipeDeclaration:
-    """An explicit catalog declaration, without import-time registration or I/O.
+    """What one recipe file defines, without import-time registration or I/O.
 
-    name is the tool name; description explains its operations/handoffs. inputs
+    name labels executions and cancel paths; it need not match the file name.
+    description explains its operations/handoffs. inputs
     is the authored BaseModel inferred from the function's second parameter.
     _body preserves its input/report pairing at the reflection boundary.
     """
@@ -676,6 +687,14 @@ class RecipeDeclaration:
         """Bind validated inputs without running authored code; host owns execution."""
         return self._body(session, inputs)
 
+    def input_schema(self) -> dict[str, Any]:
+        """Return the JSON schema that execution inputs must match.
+
+        Generated property titles are left out; authored titles remain. An input
+        model that pydantic cannot describe raises its PydanticUserError.
+        """
+        return self.inputs.model_json_schema(schema_generator=_RecipeInputSchema)
+
 
 class RecipeDecorator(Protocol):
     """Infer separate Inputs and Report models from an async authored function."""
@@ -691,9 +710,10 @@ class RecipeDecorator(Protocol):
 def recipe(name: str, description: str) -> RecipeDecorator:
     """Declare async (session, inputs:BaseModel)->Report without running it.
 
-    name/description must be nonblank. Return the declaration in an explicit
-    RECIPES tuple. Inputs and Report must be named BaseModel subclasses. No
-    implicit registry, mandatory overrides or GUI connection is created.
+    name/description must be nonblank. Assign the returned declaration to the
+    file's DEFINITION, which recipe_run executes. Inputs and Report must be named
+    BaseModel subclasses. No registry, mandatory overrides or GUI connection is
+    created.
     """
     if not name.strip() or not description.strip():
         raise ValueError("Recipe name and description must be nonblank")

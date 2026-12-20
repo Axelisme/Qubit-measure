@@ -29,7 +29,7 @@ class RecipeHost:
 type RecipeHostFactory = Callable[
     [MeasureToolContext, Callable[[], None], str], RecipeHost
 ]
-"""Bind tools, progress callback and the explicit recipe catalog name on its worker."""
+"""Bind tools, progress callback and the recipe's declaration name on its worker."""
 
 
 def create_recipe_host(
@@ -37,7 +37,7 @@ def create_recipe_host(
 ) -> RecipeHost:
     """Bind the current GUI once and compose its runtime with the production host.
 
-    name is the registered recipe catalog name, used for its root scope.
+    name is the recipe's declaration name, used for its root scope.
     This can perform the initial connection. Source/transport errors propagate;
     the bound runtime never reconnects or retries an uncertain mutation.
     """
