@@ -10,7 +10,13 @@ from numpy.typing import NDArray
 
 from zcu_tools.plotting.plots import Plots
 
-from .base import GE_FitResult, GEFitOptions, GENumericalError, fidelity_func
+from .base import (
+    GE_FitResult,
+    GEFitOptions,
+    GENumericalError,
+    PreparedIQ,
+    fidelity_func,
+)
 from .center import fit_ge_by_center
 from .density import plot_ge_iq_density
 from .manual import fit_ge_manual
@@ -88,7 +94,7 @@ def singleshot_visualize(
 
 
 def singleshot_ge_analysis(
-    signals: NDArray[np.complex128],
+    signals: PreparedIQ,
     angle: float | None = None,
     backend: Literal["center", "pca"] = "pca",
     *,
@@ -104,9 +110,10 @@ def singleshot_ge_analysis(
 
     Parameters
     ----------
-    signals : NDArray
-        Complex array of shape (2, N) containing measurement signals.
-        Rows are predominantly ground/excited preparations, not necessarily pure
+    signals : PreparedIQ
+        Finite complex shots of the ground, then the excited preparation: a (2, N)
+        array, or two 1-D arrays that may hold different numbers of shots. Each
+        preparation weighs the same in the fit. They are not necessarily pure
         states. The empirical equal-weight assignment score includes preparation
         mixing and is not latent pure-state readout fidelity.
     angle : float, default=None
@@ -137,8 +144,7 @@ def singleshot_ge_analysis(
         Rotation/classification, histogram fitting, population/center validation
         or fidelity calculation failed with ValueError, RuntimeError,
         ArithmeticError or numpy.linalg.LinAlgError; __cause__ retains it.
-        Plotting and unknown backend errors propagate unchanged. signals must
-        contain paired rows (2,N); kwargs follow the selected fitting backend.
+        Plotting and unknown backend errors propagate unchanged.
     """
     if angle is not None:
         return fit_ge_manual(
@@ -162,6 +168,7 @@ __all__ = [
     "GE_FitResult",
     "GEFitOptions",
     "GENumericalError",
+    "PreparedIQ",
     "fidelity_func",
     # center
     "fit_ge_by_center",

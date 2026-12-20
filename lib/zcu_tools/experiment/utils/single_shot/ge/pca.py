@@ -6,7 +6,7 @@ from numpy.typing import NDArray
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.utils.process import find_rotate_angle
 
-from .base import GE_FitResult, GEFitOptions, fitting_ge_and_plot
+from .base import GE_FitResult, GEFitOptions, PreparedIQ, fitting_ge_and_plot
 
 
 def get_rotate_angle(
@@ -21,13 +21,13 @@ def get_rotate_angle(
 
 
 def fit_ge_by_pca(
-    signals: NDArray[np.complex128],
+    signals: PreparedIQ,
     *,
     plots: Plots | None = None,
     options: GEFitOptions | None = None,
     figure_name: str = "fit",
 ) -> tuple[float, NDArray[np.float64], GE_FitResult]:
-    """Fit paired IQ (2,N); plots=None returns calibration without diagnostics.
+    """Fit the g and e preparations; plots=None returns calibration without diagnostics.
 
     IQ uses normalized ADC units. options controls the shared histogram model;
     figure_name names the 2x2 diagnostic when plots is supplied. Caller owns
