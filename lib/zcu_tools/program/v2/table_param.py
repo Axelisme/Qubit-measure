@@ -310,11 +310,24 @@ class TableRawParam(QickRawParam):
         return max(self.values)
 
 
+def adds_unrounded(a: float | QickParam, b: float | QickParam) -> bool:
+    """Return whether add_unrounded_us accepts this pair.
+
+    A table adds to a constant or to a table on its own loop, not to another sweep.
+    """
+    if isinstance(a, TableParam) and isinstance(b, TableParam):
+        return a.loop == b.loop
+    table = isinstance(a, TableParam) or isinstance(b, TableParam)
+    return not table or not all(
+        isinstance(v, QickParam) and v.is_sweep() for v in (a, b)
+    )
+
+
 def add_unrounded_us(a: float | QickParam, b: float | QickParam) -> float | QickParam:
     """Add two times in us before any rounding.
 
-    Two tables on one loop add point by point. Tables on different loops, or a
-    table and a linear sweep, raise TypeError.
+    Two tables on one loop add point by point. Where adds_unrounded is False,
+    raise TypeError. Unequal numbers of points on one loop raise ValueError.
     """
     if isinstance(a, TableParam) and isinstance(b, TableParam) and a.loop == b.loop:
         return TableParam(
@@ -327,7 +340,8 @@ def add_unrounded_us(a: float | QickParam, b: float | QickParam) -> float | Qick
 class CycleTable:
     """One integer tProc cycle count per point of a top-level loop, in no register.
 
-    loop names the owning loop and words keeps its point order. The compiler
+    loop names the owning loop and words keeps its point order. A word outside
+    signed 32 bits raises ValueError, as the tProc would wrap it. The compiler
     combines tables point by point. RuntimeMath.place gives one a register when
     an instruction reads it, so a time that nothing reads costs nothing. Equal
     words stay a table: as one plain number, a later swept advance would be
@@ -336,6 +350,12 @@ class CycleTable:
 
     loop: str
     words: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        if min(self.words) < -(2**31) or max(self.words) >= 2**31:
+            raise ValueError(
+                f"table loop {self.loop!r} has a time beyond signed 32-bit tProc cycles"
+            )
 
     def distance(self, other: "CycleTable") -> int | None:
         """Return the constant self - other, or None if no constant relates them."""

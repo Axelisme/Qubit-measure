@@ -119,8 +119,9 @@ class MarkedOpenLoop(OpenLoop):
     words; step is per iteration of this loop. Definitions come from resolved
     QICK sweeps, not their instruction expansions. tables maps WMEM word/field
     indexes to rotated DMEM word offsets discovered from TableRawParam fields.
-    Evenly spaced table fields appear in sweeps instead, unless the body may
-    rewrite WMEM: a table load would restore the word, an increment would not.
+    Evenly spaced table fields appear in sweeps instead, except in two cases.
+    QICK never increments env or conf, and where the body may rewrite WMEM only
+    a table load restores the word.
     Equal tables may share one offset.
     register_tables maps resolved register addresses to rotated DMEM offsets
     and ordered integer values. Those registers are discovered after time
@@ -250,11 +251,12 @@ class SharedTimeMacro(TimedMacro):
         return repr(self.source)
 
     def preprocess(self, prog) -> None:
-        with prog.shared_sweep_registers():
+        with prog.shared_sweep_registers() as self.sums:
             self.source.preprocess(prog)
 
     def translate(self, prog) -> None:
-        self.source.translate(prog)
+        for macro in [*self.sums, self.source]:
+            macro.translate(prog)
 
     def list_time_params(self) -> list[str]:
         return self.source.list_time_params()

@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import NDArray
 from qick.asm_v2 import QickProgramV2, QickRawParam
 
-from .macro.write_reg import fits_literal
+from .macro.write_reg import WriteRegOp, fits_literal
 from .table_param import CycleTable, TableRawParam
 
 
@@ -28,7 +28,8 @@ class ProgramResourcesMixin(QickProgramV2):
     """
 
     def __init__(self, *args, **kwargs):
-        self._sharing_sweeps = False
+        # Set inside shared_sweep_registers: the sums its code needs formed first.
+        self._time_sums: list[WriteRegOp] | None = None
         # Registers of the compiler's own sweeps in this compile, one per equal
         # sweep: tables by their cycles, linear sweeps by start word and
         # (loop, nonzero step) pairs.
@@ -65,13 +66,13 @@ class ProgramResourcesMixin(QickProgramV2):
         its own register, even for an equal init; only allow_reuse borrows one.
         """
         if (
-            self._sharing_sweeps
+            self._time_sums is not None
             and init is not None
             and name is None
             and addr is None
             and not allow_reuse
         ):
-            return self._shared_sweep_register(init)
+            return self._shared_sweep_register(init, self._time_sums)
         return self._own_register(name, addr, init, allow_reuse=allow_reuse)
 
     def _own_register(
@@ -93,17 +94,23 @@ class ProgramResourcesMixin(QickProgramV2):
         return super().add_reg(**options, allow_reuse=allow_reuse)
 
     @contextmanager
-    def shared_sweep_registers(self) -> Generator[None]:
+    def shared_sweep_registers(self) -> Generator[list[WriteRegOp]]:
         """Give equal unnamed sweeps requested in this compiler scope one register.
 
-        Use it only around code that reads these registers: the loop ends own
-        every write. Author calls to add_reg are never made in this scope.
+        Use it only around the preprocess of one macro that reads these
+        registers: the loop ends own every write. A table a constant away from a
+        stored one gets a temporary register instead. Translate the yielded
+        writes just before that macro to fill the temporaries.
+
+        A Program hook the macro calls, such as an overridden set_timestamp, also
+        runs in this scope. It must name any register it wants to write.
         """
-        previous, self._sharing_sweeps = self._sharing_sweeps, True
+        previous = self._time_sums
+        self._time_sums = sums = []
         try:
-            yield
+            yield sums
         finally:
-            self._sharing_sweeps = previous
+            self._time_sums = previous
 
     def shared_table_register(self, table: CycleTable) -> tuple[str, int] | None:
         """Return a shared register and the literal cycles that turn it into table.
@@ -116,8 +123,15 @@ class ProgramResourcesMixin(QickProgramV2):
                 return register, distance
         return None
 
-    def _shared_sweep_register(self, init: QickRawParam) -> str:
-        """Return the register of an equal compiler sweep, allocating the first."""
+    def _time_sum_register(self, index: int) -> str:
+        """Return the temporary register for sum number index of one macro."""
+        return self.add_reg(name=f"time_sum_{index}", allow_reuse=True)
+
+    def _shared_sweep_register(self, init: QickRawParam, sums: list[WriteRegOp]) -> str:
+        """Return the register of an equal compiler sweep, allocating the first.
+
+        For a table a constant away from a stored one, append its sum to sums.
+        """
         if not isinstance(init, TableRawParam):
             if init.steps is None:
                 raise RuntimeError("a sweep register needs its steps resolved first")
@@ -127,6 +141,15 @@ class ProgramResourcesMixin(QickProgramV2):
                 self._line_registers[line] = self._own_register(None, None, init)
             return self._line_registers[line]
         table = CycleTable(init.loop, init.values)
+        near = self.shared_table_register(table)
+        if near is not None and near[1]:
+            register, cycles = near
+            for made in sums:
+                if (made.lhs, made.rhs) == near:
+                    return made.dst
+            target = self._time_sum_register(len(sums))
+            sums.append(WriteRegOp(dst=target, lhs=register, op="+", rhs=cycles))
+            return target
         if table not in self._table_registers:
             step = init.even_step
             # A linear sweep steps once past its last point before it resets.
@@ -136,7 +159,7 @@ class ProgramResourcesMixin(QickProgramV2):
                 spans = {init.loop: step * (len(init.values) - 1)} if step else {}
                 linear = QickRawParam(init.par, init.start, spans)
                 linear.to_steps(self.loop_dict)
-                register = self._shared_sweep_register(linear)
+                register = self._shared_sweep_register(linear, sums)
             self._table_registers[table] = register
         return self._table_registers[table]
 

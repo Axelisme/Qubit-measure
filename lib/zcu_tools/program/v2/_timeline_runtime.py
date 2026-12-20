@@ -191,8 +191,8 @@ class RuntimeEnd:
 
     storage accepts a QICK register name for a zero-offset operand, an
     existing storage/displacement pair, or a table. Constructor endpoints only
-    seed a fresh independent source when expression is omitted; a table requires
-    expression. Equal endpoints seed a constant. An explicit expression is
+    seed a fresh independent source when expression is omitted. Equal endpoints
+    seed a constant; a table without them requires expression. An explicit one is
     authoritative; copying a value must retain it rather than a register name.
     Final ends must be nonnegative; arithmetic intermediates may be signed32.
     """
@@ -602,9 +602,9 @@ class EventTime(Macro):
 
     Translation compares expression with TimelineBook.output_time. A proven
     constant difference that fits an ALU immediate updates s14 by that amount,
-    or emits nothing for zero; otherwise it loads base + offset. Both operands
-    need registers before translation, when QICK writes the initial values. It
-    then caches expression as output_time.
+    or emits nothing for zero; otherwise it loads base + offset. Every RuntimeEnd
+    operand needs a register before translation, when QICK writes the initial
+    values. It then caches expression as output_time.
     Native/raw s14 writes and branch flow invalidate that cache. Timeline event
     self-copies leave it valid. s14 does not own persistent timeline storage:
     consumers must capture ends before a later operation can overwrite it.
@@ -680,11 +680,6 @@ class RuntimeMath(TimedMacro):
         previous = prog._timeline_book.math if prog._timeline_book.preparing else None
         self.reserved = set() if previous is None else previous.reserved.copy()
         self.claimed.update(self.reserved)
-
-    def convert_time(self, prog, t, name):
-        """Convert like QICK, sharing the register of an equal compiler sweep."""
-        with prog.shared_sweep_registers():
-            return super().convert_time(prog, t, name)
 
     def capture(self, value: Time) -> RuntimeEnd:
         """Resolve a time to an end, leaving a table with the compiler.
@@ -1579,7 +1574,9 @@ class RuntimeMath(TimedMacro):
         if isinstance(value, QickParam) and not any(value.spans.values()):
             value = value.start
         key = str(len(self.t_regs))
-        rounded = self.convert_time(self.prog, value, key)
+        # A linear sweep never yields a sum to form first.
+        with self.prog.shared_sweep_registers():
+            rounded = self.convert_time(self.prog, value, key)
         self.prog._time_bounds.time_parameters(self)
         if rounded is None:
             raise ValueError("timeline time cannot be None")
@@ -1839,12 +1836,6 @@ class RuntimeMath(TimedMacro):
         )
         return lower is not None and lower >= 0
 
-    def offset_register(self, register: str, cycles: int) -> str:
-        """Return a temporary register holding register + cycles for this macro."""
-        target = self.allocate()
-        self.operations.append(WriteRegOp(dst=target, lhs=register, op="+", rhs=cycles))
-        return target
-
     def snapshot(self, value: RuntimeEnd) -> RuntimeEnd:
         """Copy a live register so later writes cannot change this end.
 
@@ -1852,11 +1843,12 @@ class RuntimeMath(TimedMacro):
         """
         if isinstance(value.storage, CycleTable):
             return value
-        if value.offset:
-            register = self.offset_register(value.register, value.offset)
-        else:
-            register = self.allocate()
-            self.operations.append(WriteReg(dst=register, src=value.register))
+        register = self.allocate()
+        self.operations.append(
+            WriteRegOp(dst=register, lhs=value.register, op="+", rhs=value.offset)
+            if value.offset
+            else WriteReg(dst=register, src=value.register)
+        )
         return self.prog._timeline_book.remember_table(
             RuntimeEnd(
                 register,

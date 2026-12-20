@@ -7,7 +7,13 @@ from typing import Literal, overload
 import numpy as np
 from numpy.typing import NDArray
 from qick import QickConfig
-from qick.asm_v2 import AveragerProgramV2, QickParam, QickRawParam
+from qick.asm_v2 import (
+    AveragerProgramV2,
+    Pulse,
+    QickParam,
+    QickRawParam,
+    Trigger,
+)
 
 from .ir import IRCompileMixin
 from .macro import ImproveAsmV2
@@ -164,6 +170,11 @@ class MyProgramV2(  # pyright: ignore[reportIncompatibleMethodOverride]
 
     def make_program(self) -> None:
         super().make_program()
+        for macro in self.macro_list:
+            # QICK moves a start that conflicts at any point behind the previous
+            # output, so the channel end it records would not show the table.
+            if isinstance(macro, Pulse) or (isinstance(macro, Trigger) and macro.ros):
+                self._refuse_table_time(macro.t)
         self.macro_list = [
             SharedTimeMacro(macro) if type(macro) in TIME_READERS else macro
             for macro in self.macro_list

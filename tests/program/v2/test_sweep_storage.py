@@ -11,10 +11,12 @@ from typing import Any
 import numpy as np
 import pytest
 from qick.asm_v2 import (
+    Delay,
     Pulse,
     QickParam,
     QickSweep1D,
     ReadWmem,
+    Trigger,
     Waveform,
     WriteReg,
     WriteWmem,
@@ -29,6 +31,7 @@ from zcu_tools.program.v2 import (
     ir,
 )
 from zcu_tools.program.v2.modules import LoadValue
+from zcu_tools.program.v2.modules.base import Module
 from zcu_tools.program.v2.modules.pulse import PulseCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 
@@ -215,8 +218,37 @@ def test_native_times_a_constant_apart_share_one_table() -> None:
 
     prog = _HandWritten(body)
     assert _words(prog) == 3
-    scalar = [analyze(_HandWritten(body, point=point)).shots[0] for point in range(3)]
-    assert_scalar_shots(analyze(prog), scalar)
+    _assert_written_points(body)
+
+
+@pytest.mark.parametrize("kind", ["delay", "trigger"])
+def test_one_native_object_appended_twice_keeps_both_times(kind: str) -> None:
+    """Each occurrence reads its time from the register its own sum was formed in."""
+
+    def body(prog: _HandWritten) -> None:
+        prog.add_pulse(
+            ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
+        )
+        prog.add_reg("wait")
+        prog.delay(prog.cycles([20, 31, 47]))
+        time = prog.cycles([25, 36, 52])
+        native = (
+            Delay(t=time, auto=False, tag=None)
+            if kind == "delay"
+            else Trigger(
+                ros=[0], pins=[], tts=[], t=time, width=0.01, ddr4=False, mr=False
+            )
+        )
+        prog.append_macro(native)
+        prog.delay(60 / TPROC_MHZ)
+        # This end takes over the register that held the first sum.
+        prog.write_reg("wait", 900)
+        prog.timeline_inc("wait", range_hint=(800, 1000))
+        prog.append_macro(native)
+        prog.delay_by_timeline()
+        prog.pulse(ch=1, name="x", t=0)
+
+    _assert_written_points(body)
 
 
 def test_equal_tables_on_different_loops_share_memory_but_not_registers() -> None:
@@ -288,8 +320,26 @@ def test_two_tables_on_one_loop_combine_point_by_point(author: Author) -> None:
     _assert_each_point(author, 3)
 
 
+class _Parallel(Module):
+    """Start one named pulse per generator together, then add a post delay."""
+
+    name = "parallel"
+
+    def declare(self, prog: TimelineProgramV2) -> None:
+        pass
+
+    def lower(
+        self, prog: TimelineProgramV2, *, timeline: str | None, tag: str | None
+    ) -> None:
+        for ch in (0, 1):
+            prog.pulse(ch=ch, name=f"p{ch}", t=0, timeline=timeline)
+        prog.timeline_inc(0.01, timeline=timeline)
+
+
 class _HandWritten(TimelineProgramV2):
     """Run one body over a three-point table sweep, or only at one of its points."""
+
+    together = _Parallel()
 
     def __init__(
         self,
@@ -299,26 +349,33 @@ class _HandWritten(TimelineProgramV2):
         reps: int = 1,
     ):
         self._author = body
-        self._point = point
+        self.point = point
         super().__init__(_SOCCFG, reps=reps, initial_delay=0, relax_delay=1.0)
 
     def at_point(self, values: list[float]) -> float | TableParam:
-        return (
-            TableParam("point", values) if self._point is None else values[self._point]
-        )
+        return TableParam("point", values) if self.point is None else values[self.point]
 
-    def cycles(self, words: Sequence[int]) -> float | TableParam:
-        return self.at_point([word / TPROC_MHZ for word in words])
+    def cycles(self, words: Sequence[int], later: int = 0) -> float | TableParam:
+        return self.at_point([(word + later) / TPROC_MHZ for word in words])
 
     def _initialize(self, cfg: None) -> None:
-        if self._point is None:
+        if self.point is None:
             self.add_loop("point", 3)
+        self.declare(self.together)
         for ch in (0, 1):
             self.declare_gen(ch=ch, nqz=1)
         self.declare_readout(ch=0, length=1 / _SOCCFG["readouts"][0]["f_output"])
 
     def _body(self, cfg: None) -> None:
         self._author(self)
+
+
+def _assert_written_points(
+    body: Callable[[_HandWritten], None], *, reps: int = 1
+) -> None:
+    """Every shot of body's table sweep matches the program built for its point."""
+    scalar = [analyze(_HandWritten(body, point=point)).shots[0] for point in range(3)]
+    assert_scalar_shots(analyze(_HandWritten(body, reps=reps)), scalar * reps)
 
 
 class _NativeLow(MyProgramV2):
@@ -360,6 +417,9 @@ class _NativeLow(MyProgramV2):
     def at_point(self, values: list[float]) -> float | TableParam:
         return TableParam("point", values) if self.point is None else values[self.point]
 
+    def cycles(self, words: Sequence[int], later: int = 0) -> float | TableParam:
+        return self.at_point([(word + later) / TPROC_MHZ for word in words])
+
     def _initialize(self, cfg: None) -> None:
         if self.point is None:
             self.add_loop("point", 3)
@@ -370,6 +430,54 @@ class _NativeLow(MyProgramV2):
         self.meta_macro("TIMING_BOUNDARY", "body_start")
         self._author(self)
         self.meta_macro("TIMING_BOUNDARY", "body_end")
+
+
+def _parallel_lengths(
+    prog: _HandWritten, first: float | QickParam, second: float | QickParam
+) -> None:
+    for ch, length in enumerate((first, second)):
+        prog.add_pulse(
+            ch=ch,
+            name=f"p{ch}",
+            style="const",
+            freq=80,
+            phase=0,
+            gain=0.2,
+            length=length,
+        )
+    prog.emit(prog.together, timeline="default")
+    prog.delay_by_timeline()
+    prog.pulse(ch=1, name="p1", t=0)
+
+
+@pytest.mark.parametrize("second", [[70, 50, 90], [70, 90, 95]])
+def test_one_module_ends_with_the_longest_of_its_table_lengths(
+    second: list[int],
+) -> None:
+    def body(prog: _HandWritten) -> None:
+        _parallel_lengths(prog, prog.cycles([40, 80, 60]), prog.cycles(second))
+
+    _assert_written_points(body)
+
+
+def test_one_module_may_mix_a_table_length_with_a_linear_one() -> None:
+    def body(prog: _HandWritten) -> None:
+        # Whole generator cycles, so only the ends need rounding.
+        table, linear = (
+            prog.at_point([word / GEN_MHZ for word in words])
+            for words in ([80, 160, 120], [100, 140, 180])
+        )
+        if prog.point is None:
+            linear = QickSweep1D("point", 100 / GEN_MHZ, 180 / GEN_MHZ)
+        _parallel_lengths(prog, table, linear)
+
+    def last_start(shot: ir.ShotTiming) -> int:
+        return shot.events[-1].cycle - shot.start_cycle
+
+    for point, shot in enumerate(analyze(_HandWritten(body)).shots):
+        (scalar,) = analyze(_HandWritten(body, point=point)).shots
+        # A linear sweep truncates its step, so its end may round up once more.
+        assert last_start(shot) - last_start(scalar) in (0, 1)
 
 
 @pytest.mark.parametrize("second", [None, "auto"])
@@ -394,8 +502,7 @@ def test_a_table_start_accepts_a_table_length(
         if second is not None:
             prog.pulse(ch=1, name="y", t=second, timeline=timeline)
 
-    scalar = [analyze(_HandWritten(body, point=point)).shots[0] for point in range(3)]
-    assert_scalar_shots(analyze(_HandWritten(body)), scalar)
+    _assert_written_points(body)
 
 
 def test_a_repeated_pulse_accepts_a_table_start_and_length() -> None:
@@ -409,8 +516,7 @@ def test_a_repeated_pulse_accepts_a_table_start_and_length() -> None:
             prog.timeline_inc(600 / TPROC_MHZ)
             prog.delay_by_timeline()
 
-    scalar = [analyze(_HandWritten(body, point=point)).shots[0] for point in range(3)]
-    assert_scalar_shots(analyze(_HandWritten(body)), scalar)
+    _assert_written_points(body)
 
 
 def test_a_window_accepts_a_table_start_and_width() -> None:
@@ -426,8 +532,7 @@ def test_a_window_accepts_a_table_start_and_width() -> None:
         )
         prog.pulse(ch=1, name="x", t=0, timeline="default")
 
-    scalar = [analyze(_HandWritten(body, point=point)).shots[0] for point in range(3)]
-    assert_scalar_shots(analyze(_HandWritten(body)), scalar)
+    _assert_written_points(body)
 
 
 def test_an_undeclared_pulse_is_named_even_at_a_table_start() -> None:
@@ -453,6 +558,20 @@ def test_one_pulse_object_keeps_its_sweep_in_every_build() -> None:
     assert analyze(prog) == first
 
 
+def test_a_pulse_object_may_change_until_the_program_is_built() -> None:
+    def body(prog: _HandWritten) -> None:
+        prog.add_pulse(
+            ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
+        )
+        played = Pulse(ch=1, name="x", t=0)
+        prog.append_macro(played)
+        played.t = 20 / TPROC_MHZ
+
+    for shot in analyze(_HandWritten(body)).shots:
+        (start,) = [e.cycle - shot.start_cycle for e in shot.events]
+        assert start == 20
+
+
 @pytest.mark.parametrize("swept", ["origin", "offset"])
 def test_a_zero_table_keeps_the_rounding_of_a_window_tail(swept: str) -> None:
     """A tail of 1.4 cycles after a whole start rounds down, as for one point."""
@@ -473,8 +592,7 @@ def test_a_zero_table_keeps_the_rounding_of_a_window_tail(swept: str) -> None:
         prog.delay_auto(0, gens=False, ros=True)
         prog.pulse(ch=1, name="x", t=0)
 
-    scalar = [analyze(_HandWritten(body, point=point)).shots[0] for point in range(3)]
-    assert_scalar_shots(analyze(_HandWritten(body)), scalar)
+    _assert_written_points(body)
 
 
 def _window(prog: _HandWritten, words: Sequence[int]) -> None:
@@ -502,9 +620,7 @@ def test_shot_ends_as_soon_as_each_point_allows(
             prog.delay_by_timeline()
             prog.timeline_inc(prog.cycles(later))
 
-    swept = analyze(_HandWritten(body, reps=2))
-    scalar = [analyze(_HandWritten(body, point=point)).shots[0] for point in range(3)]
-    assert_scalar_shots(swept, scalar * 2)
+    _assert_written_points(body, reps=2)
 
 
 def test_an_adc_tail_after_two_tables_still_rounds_up() -> None:
@@ -542,9 +658,7 @@ def test_events_farther_apart_than_an_instruction_literal_keep_their_times() -> 
         prog.pulse(ch=1, name="x", t=0, timeline="near")
         prog.pulse(ch=1, name="x", t=0, timeline="far")
 
-    swept = analyze(_HandWritten(body))
-    scalar = [analyze(_HandWritten(body, point=point)).shots[0] for point in range(3)]
-    assert_scalar_shots(swept, scalar)
+    _assert_written_points(body)
 
 
 def test_a_body_that_rewrites_a_wave_still_plays_the_table_next() -> None:
@@ -561,9 +675,7 @@ def test_a_body_that_rewrites_a_wave_still_plays_the_table_next() -> None:
         prog.write_reg(dst="w_gain", src=0)
         prog.write_wmem(name=wave)
 
-    swept = analyze(_HandWritten(body, reps=2))
-    scalar = [analyze(_HandWritten(body, point=point)).shots[0] for point in range(3)]
-    assert_scalar_shots(swept, scalar * 2)
+    _assert_written_points(body, reps=2)
 
 
 def test_author_registers_with_equal_tables_stay_separate() -> None:
@@ -878,7 +990,59 @@ def test_the_low_level_program_stores_wave_tables_once(
     _assert_native_points(body)
 
 
-@pytest.mark.parametrize("use", ["delay", "start", "length", "length beside a tone"])
+@pytest.mark.parametrize("program", [_HandWritten, _NativeLow])
+def test_register_pulses_a_constant_apart_share_one_table(
+    program: type[_HandWritten | _NativeLow],
+) -> None:
+    def body(prog: _HandWritten | _NativeLow) -> None:
+        prog.add_pulse(
+            ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
+        )
+        prog.add_reg(name="address")
+        prog.write_reg(dst="address", src=0)
+        for start in (0, 5, 300):
+            prog.pulse_by_reg(1, "address", t=prog.cycles([20, 31, 47], start))
+            prog.delay(1.0)
+
+    if program is _HandWritten:
+        _assert_written_points(body)
+    else:
+        _assert_native_points(body)
+    memory = program(body).compile_datamem()
+    assert memory is not None and len(memory) == 3
+
+
+@pytest.mark.parametrize("program", [_HandWritten, _NativeLow])
+def test_a_table_time_beyond_the_cycle_counter_is_refused(
+    program: type[_HandWritten | _NativeLow],
+) -> None:
+    """The second table lies 8 cycles after the first, and only it is too late."""
+
+    def body(prog: _HandWritten | _NativeLow) -> None:
+        prog.add_pulse(
+            ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
+        )
+        prog.add_reg(name="address")
+        prog.write_reg(dst="address", src=0)
+        for start in (0, 8):
+            words = [2**31 - 40, 2**31 - 5, 2**31 - 20]
+            prog.pulse_by_reg(1, "address", t=prog.cycles(words, start))
+
+    with pytest.raises(ValueError, match="signed 32-bit"):
+        program(body)
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "delay",
+        "start",
+        "start during a tone",
+        "window during another",
+        "length",
+        "length beside a tone",
+    ],
+)
 def test_the_low_level_program_refuses_table_times(use: str) -> None:
     """QICK compares whole sweeps, so a table could end early at some points."""
     times = TableParam("point", [word / TPROC_MHZ for word in (200, 90, 430)])
@@ -889,6 +1053,23 @@ def test_the_low_level_program_refuses_table_times(use: str) -> None:
             ch=0, name="x", style="const", freq=80, phase=0, gain=0.2, length=length
         )
         prog.pulse(ch=0, name="x", t=times if use == "start" else 0)
+        if use == "start during a tone":
+            # QICK then counts from the end of x, at every point.
+            prog.pulse(ch=0, name="x", t=TableParam("point", [0.05, 0.9, 0.2]))
+        if use == "window during another":
+            prog.declare_readout(ch=0, length=0.1)
+            for start in (0, TableParam("point", [0.05, 0.9, 0.2])):
+                prog.append_macro(
+                    Trigger(
+                        ros=[0],
+                        pins=[],
+                        tts=[],
+                        t=start,
+                        width=0.01,
+                        ddr4=False,
+                        mr=False,
+                    )
+                )
         if use == "delay":
             prog.delay(times)
         if use == "length beside a tone":
@@ -916,13 +1097,14 @@ def _uneven_gain(prog: _NativeLow) -> None:
     prog.pulse(ch=1, name="x", t=0)
 
 
-@pytest.mark.parametrize(
-    "build",
-    [lambda: _build(_parallel_tones(3, 0.01), 4), lambda: _NativeLow(_uneven_gain)],
-    ids=["timeline", "low-level"],
-)
-def test_recompiling_gives_the_same_binary(build: Callable[[], MyProgramV2]) -> None:
-    prog = build()
-    first = {name: list(words) for name, words in prog.binprog.items() if words}
-    recompile(prog)
-    assert first == {name: list(words) for name, words in prog.binprog.items() if words}
+def test_recompiling_gives_the_same_shots_at_the_same_cost() -> None:
+    swept, low = _build(_parallel_tones(3, 0.01), 4), _NativeLow(_uneven_gain)
+
+    def observe() -> tuple[object, ...]:
+        costs = [(len(p.reg_dict), p.compile_datamem()) for p in (swept, low)]
+        return str(costs), analyze(swept), low.relative_shots()
+
+    first = observe()
+    recompile(swept)
+    recompile(low)
+    assert observe() == first

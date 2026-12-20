@@ -1,6 +1,5 @@
 """Place timeline-managed outputs while retaining native QICK consumers."""
 
-from copy import copy
 from fractions import Fraction
 from typing import Literal
 
@@ -66,10 +65,7 @@ class TimelineObservedPulse(Pulse):
             ch=source.ch, name=source.name, tag=getattr(source, "tag", None)
         )
         self.book = book
-        # Preprocessing replaces the start, and an author may append one pulse
-        # object again, in this build or the next.
-        self.source = copy(source)
-        self.source.t_params, self.source.t_regs = {}, {}
+        self.source = source
         self.runtime_start: RuntimeEnd | None = None
 
     def native_length(self, prog) -> NativeLength:
@@ -142,8 +138,13 @@ class TimelineObservedPulse(Pulse):
         tail = prog.get_timestamp(gen_ch=self.ch)
         if isinstance(tail, TableParam):
             self.book.native_timestamp(prog, tail.maxval(), gen_ch=self.ch)
+        # The author may append this pulse object again, in this build or the next.
+        original = self.source.t
         self.source.t = self.book.math.preprocess_time(start)
-        self.source.preprocess(prog)
+        try:
+            self.source.preprocess(prog)
+        finally:
+            self.source.t = original
 
     def translate(self, prog) -> None:
         self.source.translate(prog)

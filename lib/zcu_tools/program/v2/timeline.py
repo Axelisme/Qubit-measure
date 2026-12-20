@@ -65,7 +65,7 @@ from .macro.structure import writes_wave_memory
 from .macro.table import TableSelection
 from .modules.base import Module
 from .sweep import SweepCfg
-from .table_param import CycleTable, TableParam, TableRawParam
+from .table_param import TableParam, TableRawParam
 from .utils import sweep2param
 
 
@@ -542,7 +542,7 @@ class TimelineProgramV2(MyProgramV2):
         Explicit allow_reuse retains QICK's scratch-register borrowing contract
         (addr/init must be None). Reading an existing register never claims it.
         Native calls outside declare(module) retain QICK validation.
-        Each call returns its own register, even for an equal init.
+        Each author call returns its own register, even for an equal init.
         """
         if not allow_reuse:
             if name is not None:
@@ -555,13 +555,9 @@ class TimelineProgramV2(MyProgramV2):
         return result
 
     @override
-    def _shared_sweep_register(self, init: QickRawParam) -> str:
-        """Also form a table a constant away from a shared one just before its reader."""
-        if isinstance(init, TableRawParam):
-            near = self.shared_table_register(CycleTable(init.loop, init.values))
-            if near is not None and near[1]:
-                return self._timeline_book.math.offset_register(*near)
-        return super()._shared_sweep_register(init)
+    def _time_sum_register(self, index: int) -> str:
+        """Borrow a register that no live timeline end holds."""
+        return self._timeline_book.math.allocate()
 
     @contextmanager
     def timeline(self, name: str) -> Generator[None]:
