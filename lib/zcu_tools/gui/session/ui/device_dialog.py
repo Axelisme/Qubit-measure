@@ -800,6 +800,7 @@ class DeviceDialog(QDialog):
         except ValidationError as exc:
             self._show_error(f"{name}: {error_summary(exc)}")
             return
+        self._add_status.setText("")  # An earlier rejection no longer applies.
         self._dev.start_setup_device(SetupDeviceRequest(name=name, info=new_info))
 
     def _resolve_panel_updates(

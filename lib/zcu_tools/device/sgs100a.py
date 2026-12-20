@@ -92,6 +92,10 @@ class RohdeSchwarzSGS100A(BaseDevice[RohdeSchwarzSGS100AInfo]):
 
     @device_operation
     def set_power(self, power_dBm: float) -> float:
+        """Set RF power in dBm, rounded to 0.01 dBm, and return the readback.
+
+        ValueError rejects values outside MIN_POWER_DBM to MAX_POWER_DBM before I/O.
+        """
         self._check_power(power_dBm)
         self.write(f":SOUR:POW:POW {power_dBm:.2f}")
         return self.get_power()

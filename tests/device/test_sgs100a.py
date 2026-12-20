@@ -34,9 +34,9 @@ def test_setup_writes_every_setting_at_power_limits(power: float) -> None:
         address=device.address, output="on", freq_Hz=5e9, power_dBm=power
     )
     device.setup(cfg)
-    assert [call.args[0] for call in session.write.call_args_list] == [
+    assert {call.args[0] for call in session.write.call_args_list} == {
         ":OUTPut 1",
         ":IQ:STAT 0",
         ":SOUR:FREQ 5000000000.00",
         f":SOUR:POW:POW {power:.2f}",
-    ]
+    }

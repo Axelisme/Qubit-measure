@@ -290,7 +290,7 @@ def _yoko(mode: Literal["current", "voltage"], value: float) -> YOKOGS200Info:
     return YOKOGS200Info(address="sim", mode=mode, output="on", value=value)
 
 
-def test_yoko_apply_without_edit_keeps_readback(qapp) -> None:
+def test_yoko_apply_without_edit_keeps_readback(qapp, tmp_path: Path) -> None:
     info = _yoko("current", 0.00123456)
     ctrl = _single_device_control(info)
     dialog = make_device_dialog(ctrl)
@@ -298,7 +298,9 @@ def test_yoko_apply_without_edit_keeps_readback(qapp) -> None:
         dialog.show()
         window = ComponentDriver(dialog)
         window.select_list_row("dev (YOKOGS200)")
+        window.screenshot(tmp_path / "01-selected.png")
         window.click("Apply Changes")
+        window.screenshot(tmp_path / "02-applied.png")
         (request,) = ctrl.start_setup_device.call_args.args
         assert request.info == info
     finally:
@@ -306,7 +308,7 @@ def test_yoko_apply_without_edit_keeps_readback(qapp) -> None:
         dialog.deleteLater()
 
 
-def test_yoko_accepts_current_below_one_microamp(qapp) -> None:
+def test_yoko_keeps_typed_digits_below_one_microamp(qapp, tmp_path: Path) -> None:
     ctrl = _single_device_control(_yoko("current", 0.0))
     dialog = make_device_dialog(ctrl)
     try:
@@ -316,7 +318,9 @@ def test_yoko_accepts_current_below_one_microamp(qapp) -> None:
         window.enter_text(
             object_name="qt_spinbox_lineedit", value="0.00234567", commit=False
         )
+        window.screenshot(tmp_path / "01-entered.png")
         window.click("Apply Changes")
+        window.screenshot(tmp_path / "02-applied.png")
         (request,) = ctrl.start_setup_device.call_args.args
         assert request.info.value == 0.00234567
     finally:
@@ -348,9 +352,16 @@ def test_yoko_over_output_limit_is_explained_and_not_sent(
         window.screenshot(tmp_path / "02-entered.png")
         window.click("Apply Changes")
         window.screenshot(tmp_path / "03-rejected.png")
-        # Raises LookupError unless the reason is visible in the dialog.
-        window.observe(f"dev: Value error, value exceeds {mode} output limit {limit}")
+        reason = f"dev: Value error, value exceeds {mode} output limit {limit}"
+        window.observe(reason)  # LookupError unless the reason is visible.
         ctrl.start_setup_device.assert_not_called()
+
+        window.enter_text(object_name="qt_spinbox_lineedit", value="0.01", commit=False)
+        window.click("Apply Changes")
+        window.screenshot(tmp_path / "04-corrected.png")
+        ctrl.start_setup_device.assert_called_once()
+        with pytest.raises(LookupError):
+            window.observe(reason)
     finally:
         dialog.close()
         dialog.deleteLater()
