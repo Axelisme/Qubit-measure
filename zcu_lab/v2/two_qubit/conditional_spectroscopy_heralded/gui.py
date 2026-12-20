@@ -1,4 +1,4 @@
-"""Measure adapter for post-preparation heralded spectroscopy."""
+"""Measure attachment for heralded conditional spectroscopy; it proposes no writeback."""
 
 from pathlib import Path
 from typing import TypeAlias
@@ -12,30 +12,39 @@ from .core import (
     HeraldedSpectroscopyCfg,
     HeraldedSpectroscopyExp,
     HeraldedSpectroscopyResult,
+    SpectroscopyOptions,
 )
-from .form import make_form
+from .form import HeraldedSpectroscopyInput, make_form
 
 HeraldedSpectroscopyRun: TypeAlias = RunRecord[
     HeraldedSpectroscopyCfg, HeraldedSpectroscopyResult
 ]
 
 
-def run(
-    cfg: HeraldedSpectroscopyCfg, *, context: RunContext
-) -> HeraldedSpectroscopyRun:
-    """Acquire the joint counts in context and retain the applied configuration."""
-    return RunRecord(
-        cfg=cfg, result=HeraldedSpectroscopyExp().run(cfg, context=context)
+def _analyze(
+    req: AnalyzeRequest[HeraldedSpectroscopyRun, SpectroscopyOptions], *, plots: Plots
+) -> None:
+    """Fit saved cfg and counts only; current aliases, Form and library are ignored."""
+    return HeraldedSpectroscopyExp().analyze(
+        req.run_result, req.analyze_params, plots=plots
     )
 
 
-def _analyze(
-    req: AnalyzeRequest[HeraldedSpectroscopyRun, None], *, plots: Plots
-) -> None:
-    HeraldedSpectroscopyExp().analyze(req.run_result, None, plots=plots)
+def run(
+    inp: HeraldedSpectroscopyInput, *, context: RunContext
+) -> HeraldedSpectroscopyRun:
+    """Run the settings the Form built and retain them with the counts."""
+    if inp.cfg is None:
+        raise ValueError(
+            "Heralded conditional spectroscopy input must come from its Form"
+        )
+    return RunRecord(
+        cfg=inp.cfg, result=HeraldedSpectroscopyExp().run(inp.cfg, context=context)
+    )
 
 
 def _summary_lines(source: HeraldedSpectroscopyRun) -> tuple[str, ...]:
+    """Display the retained cfg's shots per point."""
     cfg = source.cfg
     return () if cfg is None else (f"Reps×Rounds {cfg.reps}×{cfg.rounds}",)
 
@@ -45,5 +54,9 @@ DEFINITION = Adapter(
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),
-    analysis=Analysis(fn=_analyze, summary_lines=_summary_lines),
+    analysis=Analysis(
+        fn=_analyze,
+        options=lambda source, env: SpectroscopyOptions(),
+        summary_lines=_summary_lines,
+    ),
 )

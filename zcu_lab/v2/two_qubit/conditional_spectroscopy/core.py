@@ -1,17 +1,18 @@
-"""Four-branch two-line spectroscopy with acquisition-side joint counts."""
+"""Conditional spectroscopy at a fixed bias: a two-line probe after four preparations."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, ClassVar, Literal, Self
+from typing import Annotated, ClassVar, Self
 
 import numpy as np
-from matplotlib.colors import Normalize
-from matplotlib.figure import Figure
-from matplotlib.ticker import MaxNLocator
+from matplotlib.artist import Artist
+from matplotlib.axes import Axes
+from matplotlib.lines import Line2D
 from numpy.typing import NDArray
 from pydantic import Field, model_validator
-from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
+from zcu_tools.analysis.fitting.spectrum import SpectrumFit
+from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
     Experiment,
     GroupedAxesSpec,
@@ -37,40 +38,39 @@ from zcu_tools.program.v2 import (
 from zcu_tools.program.v2.modules import MuxReadout
 
 from zcu_lab.v2.support import live_errorbar
-from zcu_lab.v2.support.conditional_spectra import (
-    excitation_sem,
-    summarize_spectra,
+from zcu_lab.v2.support.paired_counts import (
+    Confusions,
+    joint_covariance,
+    joint_populations,
+    qubit_confusions,
+    validate_qubit_tones,
 )
-from zcu_lab.v2.support.device import set_flux
-from zcu_lab.v2.support.paired_counts import validate_qubit_tones
 
-from .._readout import MuxResetCfg
+from .._conditional_spectra import SpectroscopyOptions, fit_dips
+from .._readout import MuxResetCfg, select_pair_tones
 
 
 @dataclass(frozen=True)
 class SpectroscopyResult:
-    """Raw float64 sums (DC,2,2,frequency,3,3), terminal Qubit1/Qubit2 g/e/other.
+    """Unnormalized float64 counts (2, 2, F, 3, 3) and their F probe RFs in MHz.
 
-    DC coordinates are device-native, or [0] when inactive. Frequencies are MHz.
-    Preparation axes are fixed [0,1] (g/e), Qubit1 outer. Unmeasured points
-    remain NaN; completed acquisition rounds survive cancellation.
+    The first two sums axes are the prepared Qubit1 and Qubit2 state (g, e);
+    the last two are terminal Qubit1 and Qubit2 g/e/Other. Completed rounds
+    accumulate without averaging and survive cancellation; unmeasured points
+    stay NaN. No shots or IQ are retained.
     """
-
-    dc_values: NDArray[np.float64]
 
     frequencies: NDArray[np.float64]
     sums: NDArray[np.float64]
 
 
 class SpectroscopyCfg(ConfigBase):
-    """Optional reset → B00/01/10/11 → dual probe → optional double Xπ → mux.
+    """Optional reset, gg/ge/eg/ee preparation, two-line probe, double Xπ, readout.
 
-    Frequency is a common MHz hardware sweep; pulses carry explicit waveforms,
-    gains and phases (degrees), with timing in us. contrast applies both Xπ
-    pulses after the probe. Qubit1/Qubit2 require circle classifiers with GE Post radii.
-    rounds accumulate counts at acquisition, not on a host round axis.
-    dc_device=None leaves all sources untouched and uses the sentinel axis [0].
-    Otherwise sweep the named source in dc_unit, without compensation or restore.
+    The scan replaces the RF of both gate pulses with one common value in MHz
+    and keeps their other settings. The tone indices address the full readout,
+    of which only those two tones are played. Qubit1/Qubit2 require circle
+    classifiers with radii from GE Post.
     """
 
     reset: Annotated[
@@ -84,28 +84,28 @@ class SpectroscopyCfg(ConfigBase):
         Pulse.Cfg,
         FieldMeta(
             label="Qubit1 Xπ",
-            description="Enter the Rabi-calibrated Qubit1 flip for nominal preparation and readout contrast.",
+            description="Rabi-calibrated Qubit1 flip for preparation and before readout.",
         ),
     ]
     x180_qubit2: Annotated[
         Pulse.Cfg,
         FieldMeta(
             label="Qubit2 Xπ",
-            description="Enter the Rabi-calibrated Qubit2 flip for nominal preparation and readout contrast.",
+            description="Rabi-calibrated Qubit2 flip for preparation and before readout.",
         ),
     ]
     gate: Annotated[
         CZGate.Cfg,
         FieldMeta(
             label="Gate",
-            description="Use both CZ pulses as the probe. Convert the gate to inline to lower their gains. The scan replaces their common carrier.",
+            description="Play both CZ pulses as the probe at the scanned common RF.",
         ),
     ]
     readout: Annotated[
         MuxReadout.Cfg,
         FieldMeta(
             label="Mux readout",
-            description="Enter the full mux module used after probe and optional contrast, with GE Post circle radii for both qubits.",
+            description="Enter the full mux module used after the double Xπ, with GE Post circle radii for both qubits.",
         ),
     ]
     qubit1_tone: Annotated[
@@ -122,40 +122,12 @@ class SpectroscopyCfg(ConfigBase):
             description="Zero-based Qubit2 position in the full mux readout.",
         ),
     ]
-    contrast: Annotated[
-        bool,
-        FieldMeta(
-            label="Double Xπ contrast",
-            description="Enable an Xπ on each qubit after the probe, immediately before readout.",
-        ),
-    ] = True
-    dc_device: Annotated[
-        DeviceName | None,
-        FieldMeta(
-            label="Coupler DC source",
-            description="Select the connected coupler-bias source by name; leave blank to keep all sources unchanged.",
-        ),
-    ] = None
-    dc_unit: Annotated[
-        Literal["A", "V", "native"],
-        FieldMeta(
-            label="DC source unit",
-            description="Select amperes, volts or the selected source's native unit for the bias sweep.",
-        ),
-    ] = "native"
-    dc: Annotated[
-        SweepCfg,
-        FieldMeta(
-            label="Coupler DC bias sweep",
-            description="Enter the sweep in DC source unit (A, V or native); leave the source blank to ignore this sweep.",
-        ),
-    ] = Field(default_factory=lambda: SweepCfg(start=0, stop=0, step=0, expts=1))
     frequency: Annotated[
         SweepCfg,
         FieldMeta(
-            unit="MHz",
             label="Common probe RF frequency",
-            description="Enter the RF sweep (MHz); each point replaces the frequency of both probe pulses.",
+            unit="MHz",
+            description="Enter the RF sweep that both probe pulses follow.",
         ),
     ]
     reps: Annotated[
@@ -163,7 +135,7 @@ class SpectroscopyCfg(ConfigBase):
         FieldMeta(
             label="Reps",
             unit="count",
-            description="Enter attempted shots per preparation and frequency per round.",
+            description="Enter attempted shots per frequency and preparation in one round.",
         ),
     ] = Field(gt=0)
     rounds: Annotated[
@@ -171,7 +143,7 @@ class SpectroscopyCfg(ConfigBase):
         FieldMeta(
             label="Rounds",
             unit="count",
-            description="Enter repeated frequency scans at each DC bias point.",
+            description="Enter how many times to repeat the whole scan.",
         ),
     ] = Field(default=1, gt=0)
     relax_delay: Annotated[
@@ -186,59 +158,69 @@ class SpectroscopyCfg(ConfigBase):
 
     @model_validator(mode="after")
     def validate_pair(self) -> Self:
-        """Require calibrated qubit tones, matched probe lines and finite scans."""
+        """Require both calibrated tones and each probe on its qubit's Xπ generator."""
         validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        # A herald condition on a third tone cannot be read; report it before Run.
+        select_pair_tones(self.readout, self.reset, self.qubit1_tone, self.qubit2_tone)
         if (
             self.gate.pulse_qubit1.ch != self.x180_qubit1.ch
             or self.gate.pulse_qubit2.ch != self.x180_qubit2.ch
         ):
             raise ValueError("Each probe must use its qubit's calibrated Xπ generator")
-        if self.dc_device is not None and not self.dc_device.strip():
-            raise ValueError("DC source must name a connected device or be None")
         return self
 
 
 def restore_result(data: GroupedLoadData[SpectroscopyCfg]) -> SpectroscopyResult:
-    """Restore summed counts; old per-shot IQ files lack sums and are rejected.
+    """Restore summed counts and their frequency axis from a native file.
 
-    data supplies the grouped sums variable and its persisted scan axes. Return
-    this experiment's Result with float64 class counts and its original axis
-    ordering. Missing variables and invalid data propagate load errors. Do not
-    mutate the loaded data, acquire or draw; no raw-IQ reconstruction is attempted.
+    Files without the sums variable raise ValueError. The loaded data is not
+    changed and no raw IQ is reconstructed.
     """
     sums = data.variable("sums")
     return SpectroscopyResult(
-        dc_values=sums.axes[5], frequencies=sums.axes[2], sums=sums.z.astype(np.float64)
+        frequencies=sums.axes[2].astype(np.float64), sums=sums.z.astype(np.float64)
     )
 
 
-_PREPARATIONS = ("g,g", "g,e", "e,g", "e,e")
-_QUBITS = ("Qubit1", "Qubit2")
+_STATES = ("gg", "ge", "eg", "ee")  # Prepared Qubit1, Qubit2 in count order.
+_RETURNS = ("ee", "eg", "ge", "gg")  # What the double Xπ makes of each state.
+_MARKERS = ("o", "s", "^", "D")
+_MARKER_SIZE = 4
+_CAP_SIZE = 1.6
 
 
-def _spectra_title(cfg: SpectroscopyCfg, index: int) -> str:
-    """Name the measured population and active pulse-sequence variant."""
-    title = "Conditional spectroscopy · Qubit1 / Qubit2 · Terminal P(e)"
-    if cfg.dc_device is not None:
-        title += f" · Bias sweep point {index + 1}"
-    variant = "Double Xπ contrast" if cfg.contrast else "No contrast pulses"
-    return f"{title}\n{variant}"
+def _return_spectra(
+    sums: NDArray[np.float64], confusions: Confusions | None
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return each state's joint return probability after double Xπ and its shot SEM.
+
+    sums is laid out as in SpectroscopyResult. Both outputs are (4, F) in _STATES
+    order, corrected for readout errors unless confusions is None.
+    """
+    probabilities, errors = [], []
+    for state, counts in enumerate(sums.reshape(4, -1, 3, 3)):
+        # The double Xπ exchanges g (0) and e (1) on both qubits.
+        outcome = divmod(3 - state, 2)
+        weight = np.zeros((1, 3, 3))
+        weight[0][outcome] = 1
+        fractions = joint_populations(counts, confusions).probabilities
+        probabilities.append(fractions[:, *outcome])
+        variance = joint_covariance(counts, confusions, weight)[:, 0, 0]
+        errors.append(np.sqrt(variance))
+    return np.stack(probabilities), np.stack(errors)
 
 
-def _label_spectra(fig: Figure) -> None:
-    """Apply the common preparation panel order and spectrum axes for Run and Analyze."""
-    for ax, branch in zip(fig.axes, _PREPARATIONS, strict=True):
-        ax.set(
-            title=f"Nominal preparation: {branch}",
-            xlabel="Common probe RF frequency (MHz)",
-            ylabel="Terminal P(e)",
-            ylim=(-0.02, 1.02),
-        )
-        ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
+def _label_axes(ax: Axes, *, corrected: bool) -> None:
+    """Label the spectrum axes shared by Run and Analyze."""
+    ax.set_xlabel("Common probe RF frequency (MHz)")
+    ax.set_ylabel("Joint probability after double Xπ")
+    ax.ticklabel_format(axis="x", useOffset=False, style="plain")
+    note = f"{'Readout corrected · ' if corrected else ''}±1 shot SEM"
+    ax.set_title(note, loc="right", fontsize=12)
 
 
 class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
-    """Measure Qubit1/Qubit2 excitation versus common probe frequency in four branches."""
+    """Compare the transition frequencies that start from gg, ge, eg and ee."""
 
     AXES_SPEC: ClassVar[GroupedAxesSpec[SpectroscopyResult, SpectroscopyCfg]] = (
         GroupedAxesSpec(
@@ -270,11 +252,6 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
                             values=(0, 1),
                             dtype=np.int64,
                         ),
-                        VariableAxisSpec(
-                            label="DC source value (inactive if dc_device=null)",
-                            unit="a.u.",
-                            field_name="dc_values",
-                        ),
                     ),
                     z=VariableZSpec(
                         field_name="sums",
@@ -286,8 +263,8 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
             ),
             result_type=SpectroscopyResult,
             cfg_type=SpectroscopyCfg,
-            # ADR-0063: Removing persisted initial_delay requires a new cfg major.
-            cfg_schema_version="9.0",
+            # ADR-0063: Removing persisted DC and contrast fields needs a new cfg major.
+            cfg_schema_version="10.0",
             tag="two_qubit/conditional_spectroscopy",
             result_builder=restore_result,
         )
@@ -296,240 +273,262 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
     def run(
         self, config: SpectroscopyCfg, *, context: RunContext
     ) -> SpectroscopyResult:
-        """Acquire optional reset → nominal branch → probe → contrast → terminal.
+        """Acquire reset if set → preparation → probe → double Xπ → terminal readout.
 
-        Return raw counts, not IQ or proportions. Unmeasured points remain NaN
-        after cooperative cancellation. Acquisition exceptions propagate unchanged.
-        The stop signal carries only stop requests and reason text.
-
+        Each repetition scans the RF in hardware and takes gg, ge, eg and ee at
+        every RF. Return unnormalized counts of the completed rounds.
         """
-        # 1. Show Qubit1/Qubit2 excitation spectra by nominal preparation and optional DC setting.
+        # 1. Plan the RF axis and keep only the two qubits' tones.
         frequencies = sweep2array(config.frequency)
-        dc_values = (
-            np.array([0.0]) if config.dc_device is None else sweep2array(config.dc)
+        readout_cfg, reset_cfg = select_pair_tones(
+            config.readout, config.reset, config.qubit1_tone, config.qubit2_tone
         )
-        views = []
-        for index in range(len(dc_values)):
-            fig, _ = context.plots.subplots(
-                num=f"spectra_{index}",
-                nrows=2,
-                ncols=2,
-                figsize=(10, 7),
-                layout="constrained",
+        confusions = qubit_confusions(
+            config.readout, config.qubit1_tone, config.qubit2_tone
+        )
+
+        # 2. Show the four return probabilities on one axis.
+        fig, ax = context.plots.subplots(
+            num="spectra", figsize=(12, 9), layout="constrained"
+        )
+        fig.suptitle("Conditional spectroscopy · Qubit1, Qubit2", fontsize=15)
+        _label_axes(ax, corrected=confusions is not None)
+        traces = [
+            live_errorbar(
+                ax, label=f"{state} → P({back})", capsize=_CAP_SIZE, marker=marker
             )
-            _label_spectra(fig)
-            panels = [live_errorbar(ax, num_lines=2) for ax in fig.axes]
-            fig.legend(
-                fig.axes[0].get_lines(), _QUBITS, loc="outside lower center", ncols=2
-            )
-            fig.suptitle(_spectra_title(config, index))
-            views.append((fig, panels))
-            fig.show()
+            for state, back, marker in zip(_STATES, _RETURNS, _MARKERS, strict=True)
+        ]
+        for line in ax.get_lines():
+            line.set_markersize(_MARKER_SIZE)
+        ax.legend(loc="lower left", title="Preparation → readout", title_fontsize=10)
+        fig.show()
 
         @context.plots.on_plot_thread
-        def update_view(sums: NDArray[np.float64]) -> tuple[Figure, ...]:
-            answer = summarize_spectra(sums)
-            sem = excitation_sem(sums)
-            for index, (_, panels) in enumerate(views):
-                for panel, (qubit1, qubit2) in zip(
-                    panels, np.ndindex(2, 2), strict=True
-                ):
-                    panel.set(
-                        frequencies,
-                        answer.excitation[index, qubit1, qubit2].T,
-                        sem[index, qubit1, qubit2].T,
-                    )
-            return tuple(fig for fig, _ in views)
+        def update_view(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
+            values, errors = _return_spectra(np.moveaxis(sums, 0, 2), confusions)
+            for trace, value, error in zip(traces, values, errors, strict=True):
+                trace.set(frequencies, value, error)
+            return (fig,)
 
-        # 2. Set DC on the host; scan preparations and common probe frequency in hardware before contrast/readout.
+        # 3. Reps → RF → prepared Qubit1 → prepared Qubit2, all in hardware.
         buffer = SignalBuffer(
-            (len(dc_values), 2, 2, len(frequencies), 3, 3),
-            dtype=np.float64,
-            on_update=update_view,
+            (len(frequencies), 2, 2, 3, 3), dtype=np.float64, on_update=update_view
         )
         with Schedule(buffer, scope=context.scope) as sched:
-            # DC stays on the host because each point sets an external instrument.
-            for dc_value, step in sched.scan("dc", dc_values.tolist()):
-                if config.dc_device is not None:
-                    set_flux(
-                        context.devices[config.dc_device],
-                        dc_value,
-                        unit=config.dc_unit,
-                        stop=context.scope.stop,
-                    )
-                builder = TimelineBuilder(
-                    context.soccfg,
-                    reps=config.reps,
-                    relax_delay=config.relax_delay,
-                )
-                builder.add_loop("prepared_qubit1", 2)  # 0 = g, 1 = e (outer)
-                builder.add_loop("prepared_qubit2", 2)  # 0 = g, 1 = e (inner)
-                frequency = builder.add_sweep("frequency", config.frequency)
-                x180_qubit1 = Pulse("prepare_qubit1", config.x180_qubit1)
-                x180_qubit2 = Pulse("prepare_qubit2", config.x180_qubit2)
-                readout = MuxReadout("readout", config.readout)
-                if config.reset is not None:
-                    builder.emit(Reset("reset", config.reset, terminal=readout))
-                builder.fork("default", into=["qubit1", "qubit2"])
-                with (
-                    builder.branch(
-                        by="prepared_qubit1", align_timeline=True, timeline="qubit1"
-                    ) as cases,
-                    cases.case(1),
-                ):
-                    builder.emit(x180_qubit1)
-                with (
-                    builder.branch(
-                        by="prepared_qubit2", align_timeline=True, timeline="qubit2"
-                    ) as cases,
-                    cases.case(1),
-                ):
-                    builder.emit(x180_qubit2)
-                builder.join("qubit1", "qubit2", into="default")
-                builder.fork("default", into=["probe_qubit1_time", "probe_qubit2_time"])
-                builder.emit(
-                    Pulse("probe_qubit1", config.gate.pulse_qubit1, freq=frequency),
-                    timeline="probe_qubit1_time",
-                )
-                builder.emit(
-                    Pulse("probe_qubit2", config.gate.pulse_qubit2, freq=frequency),
-                    timeline="probe_qubit2_time",
-                )
-                builder.join("probe_qubit1_time", "probe_qubit2_time", into="default")
-                if config.contrast:
-                    builder.emit(Pulse("contrast_qubit1", config.x180_qubit1))
-                    builder.emit(Pulse("contrast_qubit2", config.x180_qubit2))
-                builder.emit(readout, tag="terminal")
-                prog = builder.build()
-                step.run_acquire_summed(
-                    prog,
-                    context.soc,
-                    reducer=shot_sums(
-                        prog,
-                        [
-                            Classify("terminal", config.qubit1_tone),
-                            Classify("terminal", config.qubit2_tone),
-                        ],
-                    ),
-                    rounds=config.rounds,
-                    options=RunOptions(),
-                )
-        # 3. Keep raw joint counts on planned DC/frequency axes; unmeasured points remain NaN.
-        return SpectroscopyResult(dc_values, frequencies, buffer.array)
+            builder = TimelineBuilder(
+                context.soccfg, reps=config.reps, relax_delay=config.relax_delay
+            )
+            frequency = builder.add_sweep("frequency", config.frequency)
+            builder.add_loop("prepared_qubit1", 2)  # 0 = g, 1 = e
+            builder.add_loop("prepared_qubit2", 2)  # 0 = g, 1 = e (inner)
+            x180_qubit1 = Pulse("x180_qubit1", config.x180_qubit1)
+            x180_qubit2 = Pulse("x180_qubit2", config.x180_qubit2)
+            readout = MuxReadout("readout", readout_cfg)
+            if reset_cfg is not None:
+                builder.emit(Reset("reset", reset_cfg, terminal=readout))
+
+            # Flip each qubit that starts in e; a qubit left in g waits as long.
+            builder.fork("default", into=["prepare_qubit1", "prepare_qubit2"])
+            with (
+                builder.branch(
+                    by="prepared_qubit1", align_timeline=True, timeline="prepare_qubit1"
+                ) as cases,
+                cases.case(1),
+            ):
+                builder.emit(x180_qubit1)
+            with (
+                builder.branch(
+                    by="prepared_qubit2", align_timeline=True, timeline="prepare_qubit2"
+                ) as cases,
+                cases.case(1),
+            ):
+                builder.emit(x180_qubit2)
+            builder.join("prepare_qubit1", "prepare_qubit2", into="default")
+
+            # Drive both lines at the scanned RF.
+            builder.fork("default", into=["probe_qubit1", "probe_qubit2"])
+            for name, pulse in (
+                ("probe_qubit1", config.gate.pulse_qubit1),
+                ("probe_qubit2", config.gate.pulse_qubit2),
+            ):
+                builder.emit(Pulse(name, pulse, freq=frequency), timeline=name)
+            builder.join("probe_qubit1", "probe_qubit2", into="default")
+
+            # Start both contrast flips together and read after the longer one.
+            builder.fork("default", into=["contrast_qubit1", "contrast_qubit2"])
+            builder.emit(x180_qubit1, timeline="contrast_qubit1")
+            builder.emit(x180_qubit2, timeline="contrast_qubit2")
+            builder.join("contrast_qubit1", "contrast_qubit2", into="default")
+            builder.emit(readout, tag="terminal")
+            prog = builder.build()
+            # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
+            axes = [Classify("terminal", 0), Classify("terminal", 1)]
+            sched.run_acquire_summed(
+                prog,
+                context.soc,
+                reducer=shot_sums(prog, axes),
+                rounds=config.rounds,
+                options=RunOptions(),
+            )
+        return SpectroscopyResult(
+            frequencies=frequencies, sums=np.moveaxis(buffer.array, 0, 2)
+        )
 
     def analyze(
         self,
         source: RunRecord[SpectroscopyCfg, SpectroscopyResult],
-        options: None,
+        options: SpectroscopyOptions,
         *,
         plots: Plots,
     ) -> None:
-        """Plot count-derived Qubit1/Qubit2 P_e with other retained in the denominator."""
-        # 1. Use saved axes for preparation-resolved excitation spectra with other classes in the denominator.
-        del options
-        data = source.result
-        cfg = source.cfg
+        """Fit one dip per prepared state and tabulate their signed differences.
+
+        Other stays in the denominator. A state without a fit keeps its points
+        and the table gives the reason; the other states are unaffected. A
+        missing cfg or mismatched count axes raise ValueError. Nothing is
+        written back.
+        """
+        cfg, result = source.cfg, source.result
         if cfg is None:
-            raise ValueError("Spectroscopy analysis requires saved cfg")
-        dc = np.array([0.0]) if cfg.dc_device is None else sweep2array(cfg.dc)
-        frequencies = sweep2array(cfg.frequency)
-        if (
-            not np.array_equal(data.dc_values, dc)
-            or data.frequencies.shape != frequencies.shape
-            or not np.allclose(
-                data.frequencies, frequencies, rtol=8 * np.finfo(float).eps, atol=0
-            )
-            or data.sums.shape != (len(dc), 2, 2, len(frequencies), 3, 3)
-        ):
+            raise ValueError("Conditional spectroscopy analysis requires the saved cfg")
+        if result.sums.shape != (2, 2, cfg.frequency.expts, 3, 3):
             raise ValueError(
-                "Spectroscopy requires saved axes and sums (DC,2,2,frequency,3,3)"
+                "Conditional spectroscopy counts must be 2 × 2 × frequency × 3 × 3"
             )
-        answer = summarize_spectra(data.sums)
-        sem = excitation_sem(data.sums)
-        for index in range(len(dc)):
-            fig, _ = plots.subplots(
-                num=f"spectra_{index}",
-                nrows=2,
-                ncols=2,
-                figsize=(10, 7),
-                layout="constrained",
-            )
-            _label_spectra(fig)
-            fig.suptitle(_spectra_title(cfg, index))
-            for ax, (qubit1, qubit2) in zip(fig.axes, np.ndindex(2, 2), strict=True):
-                for values, errors, label in zip(
-                    answer.excitation[index, qubit1, qubit2].T,
-                    sem[index, qubit1, qubit2].T,
-                    _QUBITS,
-                    strict=True,
-                ):
-                    ax.errorbar(frequencies, values, yerr=errors, fmt=".-", label=label)
-            fig.legend(
-                *fig.axes[0].get_legend_handles_labels(),
-                loc="outside lower center",
-                ncols=2,
-            )
+        # 1. Undo readout errors if both matrices exist, then fit each state alone.
+        confusions = (
+            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
+            if options.readout_correction
+            else None
+        )
+        values, errors = _return_spectra(result.sums, confusions)
+        fits = fit_dips(result.frequencies, values, options)
 
-        # A map tracks peak motion with bias without overlaying all slices.
-        if cfg.dc_device is not None and len(dc) > 1:
-            bias_unit = "native unit" if cfg.dc_unit == "native" else cfg.dc_unit
-            for target, role in enumerate(_QUBITS):
-                fig, _ = plots.subplots(
-                    num=f"map_{role.lower()}",
-                    nrows=2,
-                    ncols=2,
-                    figsize=(11, 7),
-                    layout="constrained",
-                )
-                variant = "Double Xπ contrast" if cfg.contrast else "No contrast pulses"
-                fig.suptitle(
-                    f"Conditional spectroscopy · {role} · Terminal P(e) map\n{variant}"
-                )
-                values = np.ma.masked_invalid(answer.excitation[..., target])
-                norm = Normalize()
-                norm.autoscale(values)
-                for ax, index in zip(fig.axes, np.ndindex(2, 2), strict=True):
-                    qubit1, qubit2 = index
-                    ax.pcolormesh(
-                        frequencies,
-                        dc,
-                        values[:, qubit1, qubit2, :],
-                        shading="nearest",
-                        norm=norm,
-                        cmap="viridis",
-                    )
-                    ax.grid(False)
-                    ax.set(
-                        title=f"Nominal preparation: {_PREPARATIONS[2 * qubit1 + qubit2]}",
-                        xlabel="Common probe RF frequency (MHz)",
-                        ylabel=f"Coupler DC bias · {cfg.dc_device} ({bias_unit})",
-                    )
-                fig.colorbar(
-                    fig.axes[0].collections[0],
-                    ax=fig.axes,
-                    label=f"{role} terminal P(e)",
-                )
-
-        # Coverage answers whether the measured points have any retained shots.
-        for index, shots in enumerate(answer.acquired_shots):
-            fig, _ = plots.subplots(
-                num=f"coverage_{index}",
-                nrows=2,
-                ncols=2,
-                figsize=(10, 7),
-                layout="constrained",
+        # 2. Draw the Live overlay with the fits, above both tables.
+        fig, _ = plots.subplots(
+            2,
+            1,
+            num="spectra",
+            figsize=(12, 9),
+            layout="constrained",
+            gridspec_kw={"height_ratios": (2.5, 1)},
+        )
+        ax, table = fig.axes
+        fig.suptitle("Conditional spectroscopy · Qubit1, Qubit2", fontsize=15)
+        _label_axes(ax, corrected=confusions is not None)
+        for state, fit in enumerate(fits):
+            fitted = not isinstance(fit, str)
+            ax.errorbar(
+                result.frequencies,
+                values[state],
+                yerr=errors[state],
+                color=f"C{state}",
+                marker=_MARKERS[state],
+                markersize=_MARKER_SIZE,
+                linestyle="none" if fitted else "-",
+                linewidth=0.9,
+                capsize=_CAP_SIZE,
+                alpha=0.65,
             )
-            title = "Conditional spectroscopy · Qubit1 / Qubit2 · Retained shots"
-            if cfg.dc_device is not None:
-                title += f" · Bias sweep point {index + 1}"
-            fig.suptitle(title)
-            for ax, branch, (qubit1, qubit2) in zip(
-                fig.axes, _PREPARATIONS, np.ndindex(2, 2), strict=True
-            ):
-                ax.plot(frequencies, shots[qubit1, qubit2], ".-", color="0.3")
-                ax.set(
-                    title=f"Nominal preparation: {branch}",
-                    xlabel="Common probe RF frequency (MHz)",
-                    ylabel="Retained shots (count)",
-                )
-                ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
+            if fitted:
+                _draw_fit(ax, fit, f"C{state}")
+        _draw_legend(ax, fits)
+        _draw_tables(table, fits)
+
+
+def _draw_fit(ax: Axes, fit: SpectrumFit, color: str) -> None:
+    """Draw one fitted dip over its window, its center and the other candidates."""
+    grid = np.linspace(fit.freqs.min(), fit.freqs.max(), 500)
+    ax.plot(grid, 1 - fit.evaluate(grid), color=color, linewidth=1.8)
+    ax.axvline(fit.freq, color=color, linestyle=":", linewidth=1.1, alpha=0.78)
+    others = [peak for peak in fit.peaks if peak != fit.selected_peak]
+    ax.plot(
+        [peak.center for peak in others],
+        [1 - peak.height for peak in others],
+        "v",
+        color=color,
+        markerfacecolor="none",
+        markersize=9,
+    )
+
+
+def _draw_legend(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
+    """Explain the line styles; the table below names each state's marker."""
+    handles = [
+        Line2D([], [], marker="o", ls="", ms=4, color="0.35", label="Data ± shot SEM")
+    ]
+    drawn = [fit for fit in fits if not isinstance(fit, str)]
+    if drawn:
+        handles += [
+            Line2D([], [], linewidth=1.8, color="0.2", label="Lorentzian fit"),
+            Line2D([], [], linestyle=":", color="0.35", label="Fitted center"),
+        ]
+    if any(len(fit.peaks) > 1 for fit in drawn):
+        handles.append(
+            Line2D(
+                [], [], marker="v", ls="", mfc="none", color="0.35", label="Other dips"
+            )
+        )
+    ax.legend(handles=handles, loc="lower left")
+
+
+def _draw_tables(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
+    """List each state's fit on the left and its signed detunings on the right.
+
+    A detuning is the column's fitted center minus the row's. A state without a
+    fit shows its reason and leaves its detunings blank.
+    """
+    ax.set(xlim=(0, 1), ylim=(0, 6))
+    ax.set_axis_off()
+    ax.axvspan(0.586, 0.588, color="#cdd9e1", linewidth=0)
+    ax.axhspan(4, 5, color="#e7eef4", linewidth=0, zorder=0)
+    ax.text(0.011, 5.48, "Selected dips (MHz)", fontweight="bold", va="center")
+    ax.text(
+        0.603,
+        5.48,
+        "Detuning (MHz)  ·  column − target",
+        fontweight="bold",
+        va="center",
+    )
+    columns = (0.075, 0.216, 0.365, 0.507, 0.635, 0.709, 0.790, 0.871, 0.952)
+    headers = ("Prep → readout", "Fit window", "Center ± SE", "FWHM ± SE", "Target")
+    for x, header in zip(columns, (*headers, *_STATES), strict=True):
+        ax.text(
+            x, 4.5, header, fontsize=10, fontweight="bold", ha="center", va="center"
+        )
+    for row, fit in enumerate(fits):
+        y = 3.5 - row
+        if row % 2:
+            ax.axhspan(y - 0.5, y + 0.5, color="#f3f7fa", linewidth=0, zorder=0)
+        ax.plot(0.019, y, marker=_MARKERS[row], color=f"C{row}", markersize=6)
+        name = f"{_STATES[row]} → P({_RETURNS[row]})"
+        if isinstance(fit, str):
+            cells = [name, "", fit, ""]
+        else:
+            cells = [
+                name,
+                f"{fit.freqs.min():.2f}–{fit.freqs.max():.2f}",
+                f"{fit.freq:.3f} ± {fit.freq_err:.3f}",
+                f"{fit.fwhm:.3f} ± {fit.fwhm_err:.3f}",
+            ]
+        cells.append(_STATES[row])
+        for column, other in enumerate(fits):
+            if column == row:
+                cells.append("—")
+            elif isinstance(fit, str) or isinstance(other, str):
+                cells.append("")
+            else:
+                cells.append(f"{other.freq - fit.freq:+.3f}".replace("-", "−"))
+        for x, cell in zip(columns, cells, strict=True):
+            target = x == columns[4]
+            ax.text(
+                x,
+                y,
+                cell,
+                fontsize=10.5,
+                fontweight="bold" if target else "normal",
+                color=f"C{row}" if target else "#152a3d",
+                ha="center",
+                va="center",
+            )

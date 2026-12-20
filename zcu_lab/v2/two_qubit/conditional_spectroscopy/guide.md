@@ -1,26 +1,36 @@
 # Conditional spectroscopy
 
-**Readers:** operator, agent. Use terminal spectra from four nominal preparations to choose a window for follow-up CZ measurements.
+**Readers:** operator, agent. Compare the transition frequencies that a two-line probe drives from gg, ge, eg and ee at a fixed coupler bias. Use them to choose a CZ transition and see how far the other three lie from it.
 
-The observable is classified terminal P(e) for each qubit. It does not reconstruct populations before the double Xπ contrast pulses.
+Each shot applies an Xπ to both qubits after the probe, then reads both. If the probe does nothing, gg reads ee, ge reads eg, eg reads ge and ee reads gg. The figure shows the probability of reading that expected pair in the same shot. A probe that moves population out of the prepared state makes a dip. The dip gives a frequency. It does not say which state was reached and its depth is not the coupler excitation probability.
 
 ## Sequence and key settings
 
-Each shot runs **optional Reset → nominal g,g / g,e / e,g / e,e preparation → weak two-line probe at a common frequency → optional double Xπ contrast → terminal mux readout**. Labels are in Qubit1, Qubit2 order. Use I for g and Xπ for e. In the double-flip preparation, both pulses start together. Thermal population remains without reset. To split the results by the measured class after preparation, use [Heralded conditional spectroscopy](../conditional_spectroscopy_heralded/guide.md).
+Each shot runs **optional Reset → prepare gg, ge, eg or ee with I/Xπ → two-line probe at a common RF → Xπ on both qubits together → terminal mux readout**. States name Qubit1, then Qubit2. At every RF the four preparations follow one another, so slow drift affects the four spectra almost equally.
 
-- Check [qubit positions and mux tone order](../guide.md#bind-qubit-positions-and-readout-tones). No coupler binding is required. Each qubit's **Xπ** references its own `x180` slot and stays blank if the slot is missing. Use the full **Mux readout** with GE circles and GE Post radii calibrated under the same readout conditions.
-- **Gate** takes the two probe pulses from `$coupler.module.cz`, not the Xπ pulses used for preparation. Choose **Convert to inline** on Gate, then lower both gains for spectroscopy. If the slot or coupler binding is missing, the form builds an inline cosine template from the two qubits' wiring. Fill the common carrier and each pulse's gain, length and NQZ. The two pulses share the envelope length and pre-delay. Each pulse uses the same generator as its own qubit's Xπ.
-- Fill the **Common probe RF frequency** endpoints (MHz). At each point the scan sets both RF frequencies and leaves the other pulse settings unchanged. It does not use the carrier saved in the Library. The plots show the requested sweep frequency, not an independently measured RF. **Double Xπ contrast** is on by default. After the probe it applies Xπ to Qubit1 and then Qubit2. Turning it off reads out directly.
-- Leave **Coupler DC source** blank to leave DC unchanged. For a bias sweep, select A, V or native in **DC source unit** and fill **Coupler DC bias sweep** in that unit. The scan does not compensate other loops or restore the bias on completion or Stop. Leave **Reset** blank to omit it. For mux herald, see [readout and wait](../guide.md#herald-reset-and-dedicated-heralded-entries).
+- **Calibrations come from the library.** Run uses both qubits' `x180` and `$mux.module.readout` exactly as saved. Open **Resolved configuration** to check them. If one is missing, the form names the slot and blocks **Run**. After changing a calibration, click **Refresh**. Both qubits need circle classifiers with radii from [Two-qubit single-shot GE](../singleshot_ge/guide.md) under the same readout settings. Check the [qubit positions and tone order](../guide.md#bind-qubit-positions-and-readout-tones).
+- **Reset** starts at `$mux.module.reset` and is blank if that slot is unset. Without a reset, only the shots that start in gg prepare the named state. The rest lower the level and the dip depth of every spectrum. To keep only shots that start in gg, select a `reset/mux_herald` module. To use every shot instead, run the [heralded entry](../conditional_spectroscopy_heralded/guide.md).
+- **Gate** provides the two probe pulses and starts at `$coupler.module.cz`. Choose **Convert to inline** and lower both gains for spectroscopy: the CZ gain is meant to return the population and broadens the lines. Without a gate or a `$coupler` binding, the form starts an inline cosine template. Fill in each pulse's gain, length and NQZ. Both lines share the length and pre-delay, and each uses the generator of its qubit's Xπ.
+- **Common probe RF frequency** has 101 points and blank endpoints. Both lines follow it, and the RF saved in the gate is ignored. For a first search, scan the whole window you are allowed to drive. To fit a dip, use a step well below its width and keep flat signal on both sides.
+- The coupler bias is not touched. Set it before **Run**.
 
 ## Read the figures
 
-- **Terminal P(e)** shows both qubits' terminal P(e) versus RF in the four preparation panels at each bias. The denominator includes retained g, e and other shots. Use peaks and dips to choose a window. The 1D spectra in Run and Analyze connect measured points. Each bar is the shot SEM of P(e) from retained shots at that frequency. It shows sampling uncertainty for that probability, not fit uncertainty or round-to-round spread. Fewer than two shots gives no bar.
-- For multiple bias points, **Terminal P(e) map** shows an RF × DC map for each qubit. The four branches share the measured probability scale for that figure. Follow bright and dark bands to trace the spectral lines. The maps have no cell error bars.
-- **Retained shots** compares the retained counts versus RF for each preparation. Zero means the point was acquired but no shot passed. A missing point means it was not acquired. Do not read a blank as zero excitation.
+**Run** overlays the four spectra. The legend gives each preparation and the pair it should read. Bars are one **shot SEM**: the sampling error of that point, not the fit error or the spread between rounds. Shots read as Other count in the denominator. The level away from the dips stays below 1 because of preparation, Xπ and readout errors and thermal population.
+
+If both qubits have a 3×3 confusion matrix, the counts are corrected for readout errors and the figure says **Readout corrected**. The bars then include the noise added by the correction and treat the matrices as exact. Corrected values can fall outside 0–1. In **Analyze**, turn off **Readout correction** to plot the measured fractions.
+
+**Analyze** selects one dip in each spectrum and fits a Lorentzian around it, following the [Two-tone spectroscopy](../../twotone/freq/guide.md#sequence-and-key-settings) rules:
+
+- **Min SNR** (default 5) is how far a dip must stand out, in units of the point-to-point noise.
+- **Expected center** is blank by default, which selects the most prominent dip. If a spectrum has several dips, enter a frequency for that state. Analyze then takes the deepest dip within two scan steps or half that dip's width of it, whichever is larger. If there is none, it says so and does not fit a distant dip.
+
+Solid lines are the fits, drawn only over the fitted window. Dotted lines mark the centers, and open triangles mark dips that passed Min SNR but were not fitted. A spectrum without a fit keeps its connected points, and the left table gives the reason.
+
+The left table lists each fit window, center and FWHM with their fit standard errors. The FWHM includes broadening by the probe's power and length. The right table lists signed detunings in MHz: **the column's center minus the row's center**. Read along the row of the transition you want to drive. A positive number means that the other transition lies higher in frequency. Cells without both centers stay blank. The table compares the selected dips and does not prove that they belong to different transitions.
 
 ## Next step
 
-Compare peaks and dips for the same qubit across preparations. Center a narrower scan on a candidate sampled frequency and keep baseline on both sides of the feature. If the feature still reaches an edge, extend the window first. To compare scans with and without **Double Xπ contrast**, keep the other settings fixed. A reversal is not a new transition. These classified thermal-ensemble spectra do not by themselves identify higher levels, leakage, Hamiltonian parameters or a CZ frequency. There is no peak fit or writeback.
+Choose a target state whose row has large detunings. Scan again around the dips with a smaller step if a window is cut by the scan edge or only a few points define a dip. Then set the phase between the two lines with [Constructive phase](../constructive_phase/guide.md). Nothing is written back.
 
 For older files, see the [family load note](../guide.md#open-defaults-and-manual-apply). For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

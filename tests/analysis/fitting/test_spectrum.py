@@ -8,7 +8,11 @@ import pytest
 from numpy.typing import NDArray
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.fitting import detect_peaks
-from zcu_tools.analysis.fitting.spectrum import SpectrumFitOptions, fit_spectrum
+from zcu_tools.analysis.fitting.spectrum import (
+    NoPeakCandidate,
+    SpectrumFitOptions,
+    fit_spectrum,
+)
 
 
 @pytest.mark.parametrize(
@@ -174,13 +178,13 @@ def test_supplied_empty_candidates_allow_legacy_whole_window_fit() -> None:
 
 def test_no_candidate_distinguishes_flat_signal_from_narrow_peak() -> None:
     freqs = np.linspace(4900.0, 5100.0, 401)
-    with pytest.raises(AnalysisFailed, match="No candidate.*prominence and SNR"):
+    with pytest.raises(NoPeakCandidate, match="No candidate.*prominence and SNR"):
         fit_spectrum(freqs, np.zeros_like(freqs), SpectrumFitOptions())
 
     spike = np.zeros_like(freqs)
     spike[200] = 1.0
     with pytest.raises(
-        AnalysisFailed,
+        NoPeakCandidate,
         match=r"min_width_samples=3 samples: 5000 MHz .*observable width 1 samples",
     ):
         fit_spectrum(freqs, spike, SpectrumFitOptions(min_width_samples=3.0))
@@ -263,7 +267,7 @@ def test_local_peak_reports_snr_rejection_without_fitting_distant_peak() -> None
     observed += np.random.default_rng(42).normal(0, 0.001, freqs.size)
 
     with pytest.raises(
-        AnalysisFailed,
+        NoPeakCandidate,
         match=r"Selected candidates=0 .*min_snr=100.*SNR thresholds",
     ):
         fit_spectrum(
@@ -272,6 +276,25 @@ def test_local_peak_reports_snr_rejection_without_fitting_distant_peak() -> None
             SpectrumFitOptions(expected_center_mhz=5500.0, min_snr=100),
             local_peak=True,
         )
+
+
+@pytest.mark.parametrize("expected", [None, 4995.0])
+def test_local_peak_without_candidate_differs_from_other_failures(
+    expected: float | None,
+) -> None:
+    options = SpectrumFitOptions(expected_center_mhz=expected)
+    with pytest.raises(NoPeakCandidate):
+        fit_spectrum(np.arange(5000.0, 5011.0), np.zeros(11), options, local_peak=True)
+
+    # A peak exists here, but five samples cannot support the fit.
+    with pytest.raises(AnalysisFailed, match="Fewer than six") as failure:
+        fit_spectrum(
+            np.arange(4993.0, 4998.0),
+            np.array([0.0, 0, 1, 0, 0]),
+            SpectrumFitOptions(expected_center_mhz=expected, min_snr=0),
+            local_peak=True,
+        )
+    assert not isinstance(failure.value, NoPeakCandidate)
 
 
 def test_supplied_neighbours_with_too_few_isolated_samples_fail() -> None:

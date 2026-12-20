@@ -12,7 +12,7 @@
 
 ## Avoidance table and N
 
-- Only the relative weights matter. You can set them using relative peak heights from [Conditional spectroscopy](../zcu_lab/v2/two_qubit/conditional_spectroscopy/guide.md).
+- Only the relative weights matter. You can set them using relative dip depths from [Conditional spectroscopy](../zcu_lab/v2/two_qubit/conditional_spectroscopy/guide.md).
 - If you do not know the photon count for a frequency, add two rows at the same frequency with photon counts of 1 and 2.
 - Include strong one-photon lines even if they are far from the carrier. If you list only lines near the carrier, the design can push energy into regions outside the list. If you see a warning, first check that you included all strong one-photon lines.
 - Increasing N can lower the score without improving performance on the hardware. If N is greater than 3 and the calibrated carrier oscillates instead of converging, repeat the design with N = 3.

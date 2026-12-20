@@ -1,28 +1,28 @@
 # Heralded conditional spectroscopy
 
-**Readers:** operator, agent. Find candidate CZ frequencies by the two-qubit class measured before the probe.
+**Readers:** operator, agent. Compare the transition frequencies from gg, ge, eg and ee like [Conditional spectroscopy](../conditional_spectroscopy/guide.md), but name each shot's state by a measurement instead of assuming that it started in gg.
 
-Herald follows preparation, so gg, ge, eg and ee are measured classes rather than nominal preparations. The four preparations redistribute thermal population to aim for similar shot counts in the four classes. The actual fractions depend on preparation and readout.
+A herald readout finds the pair's state. An X mask then flips neither, one or both qubits. The state before the probe is the herald result with the masked qubits flipped. For example, herald ge followed by an Xπ on Qubit1 counts as ee. Shots that start thermally excited are used too. Only a herald that reads Other drops its shot.
 
 ## Sequence and key settings
 
-Each shot runs **optional ordinary Reset → nominal I/Xπ preparation → mux herald → wait → two-line probe at a common frequency → optional double Xπ contrast → terminal mux readout**. Nominal preparation applies I or Xπ to each qubit simultaneously. Labels are in Qubit1, Qubit2 order.
+Each shot runs **optional ordinary Reset → mux herald → wait → X mask (II, IX, XI or XX) → two-line probe at a common RF → Xπ on both qubits together → terminal mux readout**. States and masks name Qubit1, then Qubit2. At every RF the four masks follow one another with equal shots, and I waits as long as Xπ. The mask does not depend on the herald result.
 
-In New Tab, select `two_qubit/conditional_spectroscopy_heralded`.
+The four groups get similar numbers of shots even if the thermal population is uneven, because each herald result is spread over all four states. The label assumes a correct herald and mask. Xπ errors and decay after the herald remain in the signal and lower its level.
 
-- Check [qubit positions and mux tone order](../guide.md#bind-qubit-positions-and-readout-tones). Both qubits need calibrated Xπ pulses and GE Post circle classifiers under the same readout conditions. Herald and terminal reads share the full **Mux readout** and its `post_delay`. Start at `5/(2π·κ)` µs, with κ the smallest readout tone linewidth. See [how to calibrate the wait](../guide.md#herald-reset-and-dedicated-heralded-entries). Leave **Reset** blank to omit it. Use only ordinary reset. Do not add a herald reset.
-- **Gate** takes the two probe pulses from `$coupler.module.cz`. Choose **Convert to inline** on Gate, then lower both gains for spectroscopy. If the slot or coupler binding is missing, the form builds an inline cosine template from the two qubits' wiring. Fill the common carrier and each pulse's gain, length and NQZ. The two pulses must share the envelope length and pre-delay. **Common probe RF frequency** sets both RF frequencies, overriding the frequencies saved in the Library. When **Double Xπ contrast** is on, the probe is followed by a flip on Qubit1 and then Qubit2. Terminal P(e) still reports the classified e fraction at readout.
-- Leave **Coupler DC source** blank to leave the bias unchanged without a `coupler` alias. To sweep bias, fill the device, unit and sweep range. The scan changes only the selected source and does not restore it on completion or Stop.
+- **Calibrations, Gate and Common probe RF frequency** work as in [Conditional spectroscopy](../conditional_spectroscopy/guide.md#sequence-and-key-settings). Lower the gate's gains for spectroscopy. The coupler bias is not touched.
+- **Reset** starts at `$mux.module.reset` and accepts only an ordinary reset, because the sequence has its own herald. If the slot holds a `reset/mux_herald`, the entry does not open and names the slot.
+- **The wait after the herald** is `post_delay` of `$mux.module.readout`, shown in **Resolved configuration**. If it is too short, photons left in the resonators shift the qubits during the mask and the probe. See [how to calibrate the wait](../guide.md#herald-reset-and-dedicated-heralded-entries).
+- **Reps** counts attempted shots per RF and mask. Each shot takes one more readout and wait than in the standard entry.
 
 ## Read the figures
 
-- **Terminal P(e)** shows both qubits' traces for each herald branch. At each bias and frequency, combine shots across the four nominal preparations in that branch, then divide the terminal e count by the total terminal g, e and other count. The per-point bars are shot SEM from the retained shots. They show sampling uncertainty only, not readout classification error or round-to-round drift. Fewer than two shots gives no bar.
-- **Retained shots by herald** shows the retained count by branch at each frequency. Zero means the point was acquired but no shots landed in that herald class. A missing point means none of the four preparations was acquired. Before reading a peak or dip, compare the count at that point with its neighbors. If a feature appears only at points with low retained counts, collect more shots before deciding. Heralds classified as other on either tone are saved but excluded from the four traces.
-- **Herald class fractions** shows one row per nominal preparation. The bars pool shots from sampled frequencies at that bias to show the fractions of the nine herald classes. `0%` means there were shots but none landed in that class. `No shots` means the preparation has no shots to calculate a fraction. Use the figure to see how nominal preparations map to measured classes. It does not measure state purity, gate fidelity or leakage.
-- For multiple bias points, use each qubit's **Terminal P(e) map** to track peaks and dips across RF × DC. The four panels share the figure's color scale.
+**Run** and **Analyze** look the same as in [Conditional spectroscopy](../conditional_spectroscopy/guide.md#read-the-figures): four overlaid spectra, then one fitted dip per state, the table of centers and FWHM, and the signed detunings (column − row). Here a preparation is the herald result after the mask.
+
+Each probability divides the expected terminal pair by all terminal shots of that group, including terminal Other. Bars are one shot SEM. If both qubits have a 3×3 confusion matrix, the herald and the terminal readout are both corrected for each mask before the masks are merged, and the figure says **Readout corrected**.
 
 ## Next step
 
-Center a narrower scan on a peak or dip away from the sweep edge and keep baseline on both sides. A contrast sign reversal when switching **Double Xπ contrast** does not identify a new line. This entry does not fit peaks or write back.
+Choose a target state whose row has large detunings, then set the phase between the two lines with [Constructive phase](../constructive_phase/guide.md). If the detunings differ from the standard entry's by more than their errors, check the wait after the herald first. Nothing is written back.
 
-After Save, use the same entry to Load. Analyze uses only the saved cfg and classified counts, not the current form. For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
+For older files, see the [family load note](../guide.md#open-defaults-and-manual-apply). For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

@@ -134,7 +134,7 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 
 | Registry key／guide | 分析入口 |
 | --- | --- |
-| [`two_qubit/conditional_spectroscopy_heralded`](two_qubit/conditional_spectroscopy_heralded/guide.md) | 依實測 herald 分開畫條件頻譜。 |
+| [`two_qubit/conditional_spectroscopy_heralded`](two_qubit/conditional_spectroscopy_heralded/guide.md) | Herald 後輪替四種 X mask，按 herald ⊕ mask 分四組，各擬合一個谷。 |
 | [`two_qubit/conditional_phase_heralded`](two_qubit/conditional_phase_heralded/guide.md) | 對齊各類的 spectator 與 X/Y 符號，再估斜率差與 π 交點。 |
 | [`two_qubit/local_z_heralded`](two_qubit/local_z_heralded/guide.md) | 按 herald 調整 X/Y 符號，分 spectator 狀態估斜率。 |
 | [`two_qubit/rb_heralded`](two_qubit/rb_heralded/guide.md) | 四類同類回返，共用每臂衰減；guide 說明自由偏移與固定偏移的估計。 |

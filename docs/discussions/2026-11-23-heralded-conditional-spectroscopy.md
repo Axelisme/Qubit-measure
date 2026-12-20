@@ -14,6 +14,8 @@ basis: 8cd18afcda65bba24a81f0b7e6c03b8e7f56e613
 
 2026-11-23，使用者同意新增獨立的 heralded conditional spectroscopy。先打四種名目 I／Xπ 準備，再以 mux herald 將讀數分類為 gg、ge、eg、ee。按 herald 當下的實測類別畫終端 P(e) 頻譜，不聯合擬合。一般條件頻譜的行為與存檔格式不變。
 
+使用者 2026-12-20 裁定取代其中的序列、分組和訊號，保留獨立入口。現在先讀 herald，等待後輪替 II、IX、XI、XX 四種 X mask，按 herald ⊕ mask 分組，畫雙 Xπ 後的終端聯合機率，每組各擬合一個谷。現行做法見[指南](../../zcu_lab/v2/two_qubit/conditional_spectroscopy_heralded/guide.md)。
+
 ## 為什麼把 herald 放在 Xπ 後
 
 [一般條件頻譜](../../zcu_lab/v2/two_qubit/conditional_spectroscopy/guide.md)若選 gg herald，先篩選，再用 Xπ 做其他準備。半磁通點的熱布居會降低 gg 保留率。Xπ 即使沒把 qubit 轉到預定態，shot 仍列在名目準備分支。使用者要求依實測 gg／ge／eg／ee 分類，也要求保留 π pulse 準備，目的是讓分類比例不受熱布居影響；順序是先打 Xπ，然後才讀 herald。
@@ -28,4 +30,4 @@ basis: 8cd18afcda65bba24a81f0b7e6c03b8e7f56e613
 
 ## 後記（2026-11-24）
 
-入口搬到 `heralded/conditional_spectroscopy`，原 Native tag 和 schema 保留。現行入口與 tag 同名，序列與讀圖見[指南](../../zcu_lab/v2/two_qubit/conditional_spectroscopy_heralded/guide.md)。準備在前、按實測類別分組的做法不變，保存多類改為[獨立 heralded 家族的通則](2026-11-24-heralded-family.md)，不再是共用擬合的例外。
+入口搬到 `heralded/conditional_spectroscopy`，原 Native tag 和 schema 保留。現行入口與 tag 同名，序列與讀圖見[指南](../../zcu_lab/v2/two_qubit/conditional_spectroscopy_heralded/guide.md)。當時準備在前、按實測類別分組的做法不變，後來的取代見〈結論〉。保存多類改為[獨立 heralded 家族的通則](2026-11-24-heralded-family.md)，不再是共用擬合的例外。
