@@ -63,9 +63,14 @@ class ReadoutChainT1PlotData:
     waits_us: NDArray[np.float64]
     """Shape (points,). Measured waits in µs."""
     dots: NDArray[np.float64]
-    """Dimensionless measured correlations redrawn from the relaxed start, per wait."""
+    """Dimensionless measured correlation per wait, plus the fitted relaxed-start value
+    minus the fitted value for the actual finite segment. Misfit stays visible: each dot
+    is as far from the relaxed-start curve as the measurement is from its own model.
+    """
     errors: NDArray[np.float64] | None
-    """Standard errors propagated from finite-segment covariance, or None if unavailable."""
+    """Standard errors of the measured correlations, propagated from finite-segment
+    covariance, or None if unavailable.
+    """
     line_waits_us: NDArray[np.float64]
     """241 waits in µs across the sweep range."""
     line: NDArray[np.float64]
@@ -363,18 +368,13 @@ def _fit_plot(
     model_r = project_correlation(
         model, projection, sums.block_counts, sums.pair_counts > 0
     )
-    ratio = np.divide(
-        relaxed, model_r, out=np.full_like(relaxed, np.nan), where=model_r != 0
-    )
     try:
         covariance = average_covariances(
             segment_covariances(readout, schedule),
             counts,
             schedule.block_counts.astype(np.float64),
         )
-        errors = _correlation_errors(model, projection, model_r, covariance) * np.abs(
-            ratio
-        )
+        errors = _correlation_errors(model, projection, model_r, covariance)
     except (ArithmeticError, ValueError, np.linalg.LinAlgError):
         errors = None
     fit_to_gef, iq_to_gef = curve.fit_index_for_gef, curve.iq_index_for_gef
@@ -383,7 +383,9 @@ def _fit_plot(
     ]
     return ReadoutChainT1PlotData(
         waits,
-        measured.r * ratio,
+        # Add the difference: both model values decay to rounding noise at long
+        # waits, so their ratio would scale the measurement by an arbitrary factor.
+        measured.r + (relaxed - model_r),
         errors,
         line_waits,
         decays.sum(axis=1),
