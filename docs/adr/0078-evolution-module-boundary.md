@@ -66,13 +66,15 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 ## 損耗漂移下的結構與 preparation lifetime
 
-**規則。** 有損耗漂移時，每次 acquire 只取一份有效損耗，該次的點和輪共用。損耗無關的結構、可重用的完整 preparation 由呼叫端管理。Rates、傳播結果和完整 preparation 不跨不同損耗重用。演化將選路紀錄隨結果交給呼叫端。呼叫端把紀錄與 preparation 一起保存及淘汰，讓準備仍在時就能重新檢查選路。`Engine` 不持有跨 evolve 的選路紀錄、數值 preparation 或 exact result。只在 acquire 之間可能命中，不是保留一個沒有同次命中的快取層的理由。
+**規則。** 有損耗漂移時，每次 acquire 只取一份有效損耗，該次的點和輪共用。損耗無關的結構、可重用的完整 preparation 由呼叫端管理。Rates、傳播結果和完整 preparation 不跨不同損耗重用。演化將選路紀錄隨結果交給呼叫端。呼叫端把紀錄與 preparation 一起保存及淘汰，讓準備仍在時就能重新檢查選路。`Engine` 不持有跨 evolve 的選路紀錄、數值 preparation 或 exact result。只在 acquire 之間可能命中，不足以證明值得保留快取。
 
-同次 acquire 可跨點、讀出與事件借用確定性資料。輸入不相同時，須由該數值的 owner 依本身的精度契約證明等價；沒有一套通用的近似鍵。數值 owner 管理限同次 acquire 共用的資料，容量有上限，不晚於該次 acquire 結束退役，不共用抽樣結果、RNG 或 noise。這個退役期限不適用於呼叫端持有的完整 preparation。FTF 可在一次完整 preparation 內借給 Evolution 探針證明 memo；不因此借用 density 或免除每次選路與記帳。見 [探針 memo 的取捨](../discussions/2026-11-23-ftf-rwa-probe-memo.md)、[Evolution 的 preparation 所有權](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。環境的 loss snapshot 見 [ADR-0097〈每輪輸入〉](0097-simulation-environment.md#每輪輸入)；模組的重建與退役方式見 [FTF 漂移時整份 preparation 重建](../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)及 [single 保留損耗無關結構](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime)。
+同次 acquire 可跨點、讀出與事件借用確定性資料。輸入不相同時，須由該數值的 owner 依本身的精度契約證明等價；沒有一套通用的近似鍵。確定性數值預設由 owner 設容量上限，最遲在該次 acquire 結束時退役。抽樣結果、RNG 和 noise 不共用。這個退役期限不適用於呼叫端持有的完整 preparation。FTF 可在一次完整 preparation 內借給 Evolution 探針證明 memo；不因此借用 density 或免除每次選路與記帳。見 [探針 memo 的取捨](../discussions/2026-11-23-ftf-rwa-probe-memo.md)、[Evolution 的 preparation 所有權](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。環境的 loss snapshot 見 [ADR-0097〈每輪輸入〉](0097-simulation-environment.md#每輪輸入)；模組的重建與退役方式見 [FTF 漂移時整份 preparation 重建](../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)及 [single 保留損耗無關結構](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime)。
 
-**MIST 例外。** FTF 的光子躍遷表在環境內保留最近約 1000 個 DC 點，跨 acquire 與實驗共用，環境關閉就清掉。鍵含完整物理輸入，磁通值完全相同才命中。這不延長 density、抽樣結果、RNG 或 noise 的共用期限。
+**跨程序重用。** 高成本的純數值須逐項核准，才能跨 acquire、環境與程序留存。數值 owner 要定義完整精確的輸入、版本、容量與重建契約，並以重建耗時與完整 Run 證明收益。各層各自管理容量，不互借記憶體額度。[共用磁碟快取](../../lib/zcu_tools/simulate/README.md#確定性數值的磁碟快取)負責內容完整性、原子發佈、閒置清理與淘汰，不判斷兩組物理輸入是否等價。
 
-**依據。** 使用者 2026-10-27 裁定支援損耗漂移並移除用不到的快取；FTF 的重建策略為同日 advisor 代裁，使用者未覆核（Git `257e8cc3a`）。使用者 2026-11-23 裁定暫存單次 preparation 的探針證明，2026-12-15 裁定確定性共用不限 ADC。使用者 2026-12-17 裁定由呼叫端把選路紀錄與準備一起保存，避免紀錄先淘汰而讓仍在的準備失去重用資格。使用者 2026-12-18 核准 FTF 光子躍遷表的環境級保留例外。
+**MIST 例外。** FTF 環境在記憶體保留最近約 1000 個 DC 點的光子躍遷表，跨 acquire 與實驗共用，關閉環境就清掉記憶體副本。鍵含完整物理輸入，磁通值完全相同才命中。只有固定損耗的表獲准在關閉環境後保留磁碟副本；損耗漂移時不讀寫。這項例外不延長 density、抽樣結果、RNG 或 noise 的共用期限。
+
+**依據。** 使用者 2026-10-27 裁定支援損耗漂移並移除用不到的快取；FTF 的重建策略為同日 advisor 代裁，使用者未覆核（Git `257e8cc3a`）。使用者 2026-11-23 裁定暫存單次 preparation 的探針證明，2026-12-15 裁定確定性共用不限 ADC。使用者 2026-12-17 裁定由呼叫端把選路紀錄與準備一起保存，避免紀錄先淘汰而讓仍在的準備失去重用資格。使用者 2026-12-18 核准 FTF 光子躍遷表的環境級保留例外，2026-12-19 裁定磁碟重用逐項核准，首例只限固定損耗的 FTF MIST 表。
 
 ## 執行裝置與取消
 

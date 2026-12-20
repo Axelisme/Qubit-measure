@@ -32,3 +32,8 @@ jobs:
           tests/utils/test_logging_setup.py
           tests/gui/session/test_shared_persistence.py
           tests/gui/app/measure/test_entry_launch_flow.py
+
+      - name: Run Windows numeric cache tests
+        run: >-
+          uv run --directory . --no-sync -- pytest -q -m "not requires_opencl"
+          tests/simulate/test_numeric_cache_windows.py
