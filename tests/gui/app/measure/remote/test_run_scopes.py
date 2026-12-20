@@ -2,7 +2,6 @@
 
 from threading import Event
 
-from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import Adapter
@@ -10,7 +9,7 @@ from zcu_tools.gui.app.measure.services.pane_commit import commit_run
 from zcu_tools.gui.app.measure.state import RunPaneState
 
 from tests.gui._qt_waits import qt_until
-from tests.gui.app.measure._synthetic import SampleAdapter
+from tests.gui.app.measure._synthetic import SampleAdapter, SampleCfg
 
 
 def test_tab_snapshot_keeps_partial_fact_without_metadata_and_resets_on_replacement(
@@ -43,7 +42,7 @@ def test_scope_rpc_reports_live_branches_and_receipts_of_the_exact_run(
     forked, release = Event(), Event()
     paths = ["run/schedule#1", "run/schedule#2"]
 
-    def run(cfg: ConfigBase, *, context: RunContext):
+    def run(cfg: SampleCfg, *, context: RunContext):
         with context.scope.branch("schedule"), context.scope.branch("schedule"):
             forked.set()
             # The test releases this worker after reading both live branches.

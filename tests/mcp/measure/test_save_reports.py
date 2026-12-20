@@ -158,7 +158,7 @@ def test_recipe_save_keeps_each_attempt_in_terminal_and_full_status(
     tmp_path: Path, use_save_scope: bool, fail_second_save: bool
 ) -> None:
     gui = SyntheticGui()
-    attempts: list[list[dict[str, object]]] = []
+    attempts: list[list[dict[str, str | None]]] = []
 
     def respond(method, params):
         assert method != "tab.save_data"
