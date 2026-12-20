@@ -68,7 +68,7 @@ builder.emit(PulseReadout("readout", readout_cfg, freq=freq, gain=gain))
 
 ### 掃描值的 register 與 DMEM
 
-**規則。** 編譯器替掃描配置 register 和 DMEM 時，依序決定三件事，各點送到硬體的值不變：
+**規則。** `TimelineProgramV2`（包括 `TimelineBuilder` 建出的 Program）替掃描配置 register 和 DMEM 時，依序決定三件事，各點送到硬體的值不變。直接繼承 `MyProgramV2` 的 Program 沿用 QICK 的配置，每次使用各佔一份。
 
 1. 沒有指令讀的值不配置。查表時間加延遲、扣推進量和取最大值，都先在編譯期逐點算成整數 cycles。
 2. 取整成硬體字後，相鄰點的差固定，就在 loop 收尾加這個差，不放 DMEM 表。頻率、gain 和時間都適用，例外見下文。
