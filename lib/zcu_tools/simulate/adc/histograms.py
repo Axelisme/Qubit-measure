@@ -70,8 +70,25 @@ def cumulative_count_bins(histograms: tuple[NDArray[np.int64], ...]) -> Histogra
     )
     return HistogramBins(
         np.diff(boundaries, axis=-1),
-        tuple(
-            np.sum(boundaries[..., :-1, None] >= values[..., None, :-1], axis=-1)
-            for values in cumulative
-        ),
+        tuple(_categories(boundaries[..., :-1], values) for values in cumulative),
     )
+
+
+def _categories(
+    starts: NDArray[np.int64], cumulative: NDArray[np.int64]
+) -> NDArray[np.int64]:
+    # For few categories a broadcast comparison is cheaper than visiting each
+    # point. For long chains avoid the (points, bins, categories) temporary.
+    if cumulative.shape[-1] <= 4:
+        return np.sum(starts[..., None] >= cumulative[..., None, :-1], axis=-1)
+    indices = np.empty(starts.shape, dtype=np.int64)
+    width = starts.shape[-1]
+    for row, bins, out in zip(
+        cumulative.reshape(-1, cumulative.shape[-1]),
+        starts.reshape(-1, width),
+        indices.reshape(-1, width),
+        strict=True,
+    ):
+        # Count all coincident boundaries, including empty categories.
+        out[:] = np.searchsorted(row[:-1], bins, side="right")
+    return indices

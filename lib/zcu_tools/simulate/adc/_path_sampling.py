@@ -3,7 +3,6 @@
 from collections.abc import Callable
 from itertools import groupby
 from math import prod
-from struct import pack
 from threading import Lock
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -11,18 +10,13 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled, SamplingIdentity
+from zcu_tools.simulate.compilation import warmup_njit
 
 from ._chain_paths import EventDraw, event_states
-from ._integrated_paths import (
-    DrivenCoupling,
-    DrivenGrid,
-    DrivenSolve,
-    FlatRawPaths,
-    IntegratedPaths,
-    solve_driven_coupling,
-)
+from ._integrated_paths import DrivenGrid, FlatRawPaths, IntegratedPaths
 from ._jump_paths import JumpPaths, PathRates, can_precompute_wait_scales
 from ._noise import noise_root
+from ._raw_line import RawLine
 from ._sampling_rng import SamplingPurpose, sampling_rng
 from ._time import adc_to_device_time_ns
 from .model import RealArray
@@ -67,14 +61,17 @@ class EventPlanMemo:
         self._lock = Lock()
         self._events: dict[int, _EventPlans] | None = {}
         self._chain_cdfs: dict[int, RealArray] | None = {}
-        self._driven: dict[tuple[type, bytes], DrivenCoupling] | None = {}
+        self._line: RawLine | None = None
         self._grid: DrivenGrid | None = {}
 
     def retire(self) -> None:
+        """Disable reuse, including by in-flight builders that borrowed the line."""
         with self._lock:
+            if self._line is not None:
+                self._line.retire()
+                self._line = None
             self._events = None
             self._chain_cdfs = None
-            self._driven = None
             self._grid = None
 
     def plans(
@@ -84,12 +81,15 @@ class EventPlanMemo:
             if self._events is not None and event_index in self._events:
                 return self._events[event_index]
             grid = self._grid
+            if flat and self._events is not None and self._line is None:
+                self._line = RawLine(prepared.batches[0][1].model)
+            line = self._line
         working_grid = None if not flat or grid is None else grid.copy()
         plans = _build_event_plans(
             prepared,
             event_index,
             flat=flat,
-            driven_solve=self._driven_coupling,
+            line=line,
             driven_grid=working_grid,
         )
         with self._lock:
@@ -100,26 +100,6 @@ class EventPlanMemo:
                     self._grid = working_grid
                 return self._events.setdefault(event_index, plans)
         return plans
-
-    def _driven_coupling(
-        self, a: NDArray[np.complex128], v: NDArray[np.complex128], omega: float
-    ) -> DrivenCoupling:
-        # A flat batch has exactly one model. The guarded solve depends only
-        # on its generator and the carrier detuning, not on pulse coordinates.
-        if type(omega) not in (float, np.float64):
-            return solve_driven_coupling(a, v, omega)
-        key = type(omega), pack("!d", omega)
-        with self._lock:
-            if (
-                self._driven is not None
-                and (cached := self._driven.get(key)) is not None
-            ):
-                return cached
-        coupling = solve_driven_coupling(a, v, omega)
-        with self._lock:
-            if self._driven is not None:
-                return self._driven.setdefault(key, coupling)
-        return coupling
 
     def chain_cdf(self, event_index: int, rows: Callable[[], RealArray]) -> RealArray:
         """Reuse deterministic conditional CDF rows only while the batch is live."""
@@ -192,7 +172,11 @@ def physical_shots(
         prepared, output, identity, traces=traces, flat_groups=flat_groups
     )
     for channel, batch in batches:
-        order = batch.column_order[batch.content_index][:, None, :]
+        if batch.output_order is None:
+            continue
+        order = batch.output_order[batch.content_index][:, None, :]
+        if np.all(order == np.arange(order.shape[-1])):
+            continue
         output[channel] = np.take_along_axis(
             output[channel],
             order[..., None, None] if traces else order[..., None],
@@ -299,6 +283,9 @@ def _observe_general_group(
 def _store_group_values(
     output: RealArray, points: NDArray[np.int64], offset: int, values: RealArray
 ) -> None:
+    if len(points) == 1:
+        output[points[0], :, offset : offset + values.shape[1]] = values
+        return
     output[points, :, offset : offset + values.shape[1]] = values.reshape(
         (len(points), output.shape[1], *values.shape[1:])
     )
@@ -314,8 +301,15 @@ def _shot_arrays(
         )
         if traces and len(set(counts)) != 1:
             raise ValueError("trace reads of one ADC must have equal sample counts")
-        shape = (points_count, prepared.reps, len(counts))
-        output[channel] = np.zeros((*shape, *((counts[0],) if traces else ()), 2))
+        if traces:
+            output[channel] = np.zeros(
+                (points_count, prepared.reps, len(counts), counts[0], 2)
+            )
+        else:
+            # Both the path and noise passes write a complete read at a time.
+            # Keep shots contiguous within each read, without changing axes.
+            reads = np.zeros((len(counts), points_count, prepared.reps, 2))
+            output[channel] = reads.transpose(1, 2, 0, 3)
         _fill_empty_events(batch, output[channel], traces=traces)
     return output
 
@@ -353,7 +347,7 @@ def _build_event_plans(
     event_index: int,
     *,
     flat: bool,
-    driven_solve: DrivenSolve = solve_driven_coupling,
+    line: RawLine | None = None,
     driven_grid: DrivenGrid | None = None,
 ) -> _EventPlans:
     """Prepare noiseless observers for one logical event, keyed by ADC and content."""
@@ -371,12 +365,39 @@ def _build_event_plans(
                 prepared.atol,
             )
             if flat:
-                candidate = FlatRawPaths(*inputs, driven_solve=driven_solve)
+                candidate = FlatRawPaths(*inputs, line=line)
                 if candidate.prepare_prefixes(driven_grid):
                     plans[channel, content] = candidate
                     continue
             plans[channel, content] = IntegratedPaths(*inputs)
     return plans
+
+
+@warmup_njit(
+    "(float64[:, :, :, :], none, float64[::1], int64[::1], int64[::1], int64)",
+    "(float64[:, :, :, :], float64[:, :, :, :], float64[::1], int64[::1], int64[::1], int64)",
+    "(float64[:, :, :, ::1], none, float64[::1], int64[::1], int64[::1], int64)",
+    "(float64[:, :, :, ::1], float64[:, :, :, ::1], float64[::1], int64[::1], int64[::1], int64)",
+    nogil=True,
+)
+def _needs_rounding(clean, noise, margins, points, jumped, offset):
+    eps = np.finfo(np.float64).eps
+    for shot in jumped:
+        point = points[shot // clean.shape[1]]
+        rep = shot % clean.shape[1]
+        for read in range(len(margins)):
+            for iq in range(2):
+                value = clean[point, rep, offset + read, iq]
+                scale = abs(value)
+                if noise is not None:
+                    sample = noise[point, rep, offset + read, iq]
+                    scale += abs(sample)
+                    value += sample
+                if not np.isfinite(value):
+                    return True
+                if 0.5 - abs(value - np.rint(value)) <= margins[read] + 4 * eps * scale:
+                    return True
+    return False
 
 
 def _resolve_flat_rounding(
@@ -388,18 +409,22 @@ def _resolve_flat_rounding(
     """Redo only ambiguous groups in the original arithmetic, with the same paths."""
     batch = prepared.batches[0][1]
     for group in groups:
+        if not _needs_rounding(
+            shots, noise, group.plan.margins, group.points, group.jumped, group.offset
+        ):
+            continue
         count = len(group.plan.grids)
         columns = slice(group.offset, group.offset + count)
         point = group.points[group.jumped // prepared.reps]
         rep = group.jumped % prepared.reps
-        if not group.plan.needs_exact_rounding(
-            shots[point, rep, columns],
-            None if noise is None else noise[point, rep, columns],
-        ):
-            continue
         event = batch.events[group.content][group.event_index]
         observer = IntegratedPaths(
-            batch.model, event.pulses, event.grids, prepared.rtol, prepared.atol
+            batch.model,
+            event.pulses,
+            event.grids,
+            prepared.rtol,
+            prepared.atol,
+            line=group.plan.line,
         )
         original = np.stack(observer.evaluate(group.paths), axis=1)
         shots[point, rep, columns] = original[group.jumped]

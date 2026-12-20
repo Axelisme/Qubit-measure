@@ -19,13 +19,11 @@ def line_parameters(model: ReadoutModel) -> tuple[ComplexArray, RealArray]:
     not enter these vacuum-field equations.
     """
     v = np.sqrt(model.kappa_external_per_ns / 2)
-    a = np.array(
-        [
-            np.diag(model.kappa_internal_per_ns / 2 + 2j * np.pi * detuning)
-            + np.outer(v, v)
-            for detuning in model.frequencies_ghz - model.reference_frequency_ghz
-        ]
-    )
+    detuning = model.frequencies_ghz - model.reference_frequency_ghz
+    a = np.zeros((*detuning.shape, len(v)), dtype=np.complex128)
+    diagonal = np.arange(len(v))
+    a[:, diagonal, diagonal] = model.kappa_internal_per_ns / 2 + 2j * np.pi * detuning
+    a += np.outer(v, v)
     return a, v
 
 
