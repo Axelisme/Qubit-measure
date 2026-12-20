@@ -7,6 +7,7 @@ where eval expressions are resolved once at apply time against the current Docum
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -24,11 +25,13 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from zcu_tools.gui.expected_error import ExpectedError
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.expression import (
     EvalRef,
     coerce_eval_result,
     evaluate_numeric_expr,
+    resolve_eval_ref,
 )
 from zcu_tools.gui.widgets import error_colour, secondary_colour, set_foreground
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
@@ -36,6 +39,8 @@ from zcu_tools.gui.widgets.spinbox import TrimDoubleSpinBox
 
 if TYPE_CHECKING:
     from zcu_tools.gui.session.parameters import DocumentSetCapture
+
+logger = logging.getLogger(__name__)
 
 
 class EvalNumericField(QWidget):
@@ -48,7 +53,9 @@ class EvalNumericField(QWidget):
     the EvalRef marker returned by read_raw(). The parameter_provider callback is used solely
     to supply a fixed capture (or None for pure calculation) for the ghost preview
     and for carrying the resolved value back when switching from
-    eval to direct mode.
+    eval to direct mode. An expression that fails to resolve or resolves outside
+    minimum/maximum is not carried back: direct mode shows the latest loaded or
+    entered direct value instead of a range limit the user never entered.
 
     R3 compliance: load_direct() in eval mode updates the stored backing value without
     clobbering the user's expression, so 1-second poll repaints do not reset the field.
@@ -219,13 +226,16 @@ class EvalNumericField(QWidget):
         eval mode: EvalRef(expr, type_) — the dialog resolves this at apply time.
         """
         if self._mode == "eval":
-            return EvalRef(
-                expr=self._line_edit.text(),
-                type_=self._type,
-                minimum=self._minimum,
-                maximum=self._maximum,
-            )
+            return self._eval_ref()
         return self._spin.value()
+
+    def _eval_ref(self) -> EvalRef:
+        return EvalRef(
+            expr=self._line_edit.text(),
+            type_=self._type,
+            minimum=self._minimum,
+            maximum=self._maximum,
+        )
 
     # ------------------------------------------------------------------
     # Internal mode switching
@@ -245,17 +255,15 @@ class EvalNumericField(QWidget):
 
     def _switch_to_direct(self) -> None:
         # Best-effort: carry the live-resolved ghost value into the spinbox.
-        # Falls back to the stored direct value if resolution fails (no context,
-        # invalid expression, etc.) — never surfaces an error here.
+        # Any failure keeps the stored direct value.
         try:
-            parameters = self._parameter_provider()
-            resolved = coerce_eval_result(
-                evaluate_numeric_expr(self._line_edit.text(), parameters), self._type
+            self._direct_value = float(
+                resolve_eval_ref(self._eval_ref(), self._parameter_provider())
             )
-            self._direct_value = float(resolved)
-        # tolerated: Any capture/source failure must retain the stored direct value when leaving eval mode.
-        except Exception:  # noqa: BLE001
-            pass
+        except ExpectedError:
+            pass  # No context, invalid or out of range: the preview already said so.
+        except Exception:
+            logger.exception("parameter source failed")
         self._mode = "direct"
         self._spin.setValue(self._direct_value)
         self._spin.setVisible(True)
@@ -271,11 +279,12 @@ class EvalNumericField(QWidget):
         """
         if self._mode != "eval":
             return
-        expr = self._line_edit.text()
+        ref = self._eval_ref()
         try:
+            # An out-of-range value stays visible, so this does not use resolve_eval_ref.
             parameters = self._parameter_provider()
             resolved = coerce_eval_result(
-                evaluate_numeric_expr(expr, parameters), self._type
+                evaluate_numeric_expr(ref.expr, parameters), ref.type_
             )
             # Float trailing-zero stripping: mirrors ScalarWidget ghost formatting.
             if self._type is float:
@@ -287,12 +296,9 @@ class EvalNumericField(QWidget):
                 text = f"= {raw}"
             else:
                 text = f"= {resolved}"
-            # Range check mirrors the inclusive bounds of the direct spinbox.
-            if not (self._minimum <= float(resolved) <= self._maximum):
+            if not ref.in_range(resolved):
                 self._ghost.setText(text)
-                self._ghost.setToolTip(
-                    f"out of range [{self._minimum}, {self._maximum}]"
-                )
+                self._ghost.setToolTip(f"out of range [{ref.minimum}, {ref.maximum}]")
                 set_foreground(self._ghost, error_colour(self))
             else:
                 self._ghost.setText(text)

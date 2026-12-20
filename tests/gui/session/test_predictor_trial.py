@@ -208,19 +208,6 @@ def calibration_trial() -> PredictorTrial:
     return trial
 
 
-def test_calibration_readiness_live_mode_takes_precedence(
-    calibration_trial: PredictorTrial,
-) -> None:
-    calibration_trial.set_energy_text("fluxonium", "EJ", "oops")
-    calibration_trial.set_flux(None, {})
-    block = calibration_trial.calibration_readiness(
-        live_mode=True, selected=(), frequency=0.0
-    )
-    assert block is not None
-    assert block.reason == "Live mode keeps calibration read-only."
-    assert not block.is_error
-
-
 @pytest.mark.parametrize(
     ("text", "reason"),
     [
@@ -233,9 +220,7 @@ def test_calibration_readiness_invalid_energy_precedes_missing_frame(
 ) -> None:
     calibration_trial.set_energy_text("fluxonium", "EJ", text)
     calibration_trial.set_flux(None, {})
-    block = calibration_trial.calibration_readiness(
-        live_mode=False, selected=(), frequency=0.0
-    )
+    block = calibration_trial.calibration_readiness(selected=(), frequency=0.0)
     assert block is not None
     assert block.reason == reason
     assert block.is_error
@@ -258,9 +243,7 @@ def test_calibration_readiness_requires_frame_and_native_values(
         calibration_trial.set_device_text("coil", "")
     else:
         calibration_trial.set_offset_text("nan")
-    block = calibration_trial.calibration_readiness(
-        live_mode=False, selected=(), frequency=0.0
-    )
+    block = calibration_trial.calibration_readiness(selected=(), frequency=0.0)
     assert block is not None
     assert block.reason == reason
     assert block.is_error
@@ -270,9 +253,7 @@ def test_calibration_readiness_requires_frame_and_native_values(
 def test_calibration_readiness_requires_exactly_one_transition(
     calibration_trial: PredictorTrial, selected: tuple[tuple[int, int], ...]
 ) -> None:
-    block = calibration_trial.calibration_readiness(
-        live_mode=False, selected=selected, frequency=0.0
-    )
+    block = calibration_trial.calibration_readiness(selected=selected, frequency=0.0)
     assert block is not None
     assert block.reason == "Select exactly one transition to calibrate."
     assert block.is_error
@@ -285,7 +266,7 @@ def test_calibration_readiness_blocks_unresolved_or_out_of_range_frequency(
     from zcu_tools.gui.session.expression import EvalRef
 
     block = calibration_trial.calibration_readiness(
-        live_mode=False, selected=((0, 1),), frequency=EvalRef(expr, float, 0, 10)
+        selected=((0, 1),), frequency=EvalRef(expr, float, 0, 10)
     )
     assert block is not None
     assert block.reason == "Calibration frequency is unresolved."
@@ -354,9 +335,7 @@ def test_calibration_frequency_success_and_readiness(
     assert resolved.frequency_mhz == 1200.0
     assert resolved.error is None
     assert (
-        calibration_trial.calibration_readiness(
-            live_mode=False, selected=((0, 1),), frequency=raw
-        )
+        calibration_trial.calibration_readiness(selected=((0, 1),), frequency=raw)
         is None
     )
 
@@ -371,7 +350,7 @@ def test_calibration_frequency_retains_detailed_range_error(
         EvalRef(expr, float, 0, 10)
     )
     assert resolved.frequency_mhz is None
-    assert resolved.error == f"value {float(expr)} out of range"
+    assert resolved.error == f"value {float(expr)} out of range [0, 10]"
     assert not caplog.records
 
 
@@ -388,16 +367,12 @@ def test_calibration_frequency_isolates_provider_failure_and_captures_lazily(
         raise RuntimeError("capture offline")
 
     raw = EvalRef("1200", float, 0, 2000)
-    for live_mode, selected in [(True, ((0, 1),)), (False, ())]:
-        assert (
-            calibration_trial.calibration_readiness(
-                live_mode=live_mode,
-                selected=selected,
-                frequency=raw,
-                parameter_provider=unavailable,
-            )
-            is not None
+    assert (
+        calibration_trial.calibration_readiness(
+            selected=(), frequency=raw, parameter_provider=unavailable
         )
+        is not None
+    )
     assert (
         calibration_trial.resolve_calibration_frequency_mhz(
             1200.0, unavailable
@@ -409,7 +384,6 @@ def test_calibration_frequency_isolates_provider_failure_and_captures_lazily(
     assert resolved.frequency_mhz is None
     assert resolved.error == "capture offline"
     block = calibration_trial.calibration_readiness(
-        live_mode=False,
         selected=((0, 1),),
         frequency=raw,
         parameter_provider=unavailable,
@@ -504,10 +478,6 @@ def test_table_batch_and_curve_coordinates_share_explicit_inputs(valid: bool) ->
     assert coordinates.frame == flux.to_frame()
     assert coordinates.axis_device == "trim"
     assert coordinates.device_values == {"coil": 0.3, "trim": -0.4}
-    assert trial.predict_frequency((1, 2)) == 1234.5
-    assert service.points[-1] == PredictFreqRequest(
-        flux.to_frame(), {"coil": 0.3, "trim": -0.4}, (1, 2)
-    )
 
 
 @pytest.mark.parametrize(
@@ -622,7 +592,7 @@ def test_missing_frame_and_device_require_explicit_source() -> None:
     trial = PredictorTrial(PredictorService())
     trial.set_parameters(TransmonParams(20.0, 0.3, 0.1))
     with pytest.raises(PredictorInputError, match="flux frame"):
-        trial.predict_frequency()
+        trial.calibrate(4300.0)
     trial.set_flux(PredictorFlux(0.2, {"coil": 2.0}, {"coil": "A"}), {})
     with pytest.raises(PredictorInputError, match="coil: enter a finite number"):
-        trial.predict_frequency()
+        trial.calibrate(4300.0)

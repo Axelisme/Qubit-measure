@@ -18,7 +18,7 @@ from tests.gui.session.ui._predictor_support import SyntheticCurves
 
 
 @pytest.fixture
-def predictor_ui(qapp, monkeypatch: pytest.MonkeyPatch, request):
+def predictor_ui(qapp, monkeypatch: pytest.MonkeyPatch):
     # Qt scheduling is the external clock seam; completion is still visible state.
     original = QTimer.setInterval
 
@@ -31,8 +31,6 @@ def predictor_ui(qapp, monkeypatch: pytest.MonkeyPatch, request):
         params=FluxoniumParams(4.0, 1.0, 1.0),
     )
     dialog.set_flux(PredictorFlux(0.0, {"coil": 1.0}, {"coil": "A"}), {"coil": 0.0})
-    if getattr(request, "param", False):
-        dialog.set_live_mode(enabled=True)
     dialog.show()
     driver = ComponentDriver(dialog)
     qt_until(lambda: driver.observe("Refresh files").visible, label="predictor shown")
@@ -147,23 +145,3 @@ def test_predictor_calibration_button_tracks_input_blockers(
     assert driver.observe("Calibrate").enabled
     assert driver.observe("Calibrate").tooltip == ""
     driver.screenshot(root / "06-ready.png")
-
-
-@pytest.mark.parametrize("predictor_ui", [True], indirect=True)
-def test_predictor_live_controls_stay_locked(predictor_ui, tmp_path: Path) -> None:
-    driver = predictor_ui
-    assert not driver.observe(object_name="predictor_input_EJ").enabled
-    assert not driver.observe("Refresh files").enabled
-    assert not driver.observe("Load").enabled
-    assert not driver.observe("Add").enabled
-    assert not driver.observe("Calibrate").enabled
-    assert (
-        driver.observe("Calibrate").tooltip == "Live mode keeps calibration read-only."
-    )
-    driver.enter_text(object_name="predictor_input_EJ", value="", commit=False)
-    driver.choose_option("Model:", "SQUID transmon")
-    assert driver.observe(object_name="predictor_input_EJ").text == "4.0"
-    driver.select_tab("|phi|")
-    qt_until(lambda: _has_curve(driver, "|<i|phi|j>|"), label="live matrix viewing")
-    assert driver.tabs("|phi|").current == "|phi|"
-    _capture(driver, tmp_path, "08-live-locked")

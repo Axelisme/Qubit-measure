@@ -340,22 +340,18 @@ class PredictorTrial:
     def calibration_readiness(
         self,
         *,
-        live_mode: bool,
         selected: Sequence[tuple[int, int]],
         frequency: float | EvalRef,
         parameter_provider: Callable[[], DocumentSetCapture | None] | None = None,
     ) -> CalibrationReadiness | None:
         """Return the first calibration blocker, or None when ready, without changes.
 
-        live_mode blocks before parsing. selected contains the selected level pairs.
-        frequency is measured MHz or a bounded EvalRef in MHz.
-        parameter_provider captures expression sources
+        selected contains the selected level pairs. frequency is measured MHz or
+        a bounded EvalRef in MHz. parameter_provider captures expression sources
         only after valid physics, frame, native values and exactly one selection.
         Expected input errors become blockers; unexpected model/control failures
         propagate. Callers own button/status presentation and all notifications.
         """
-        if live_mode:
-            return CalibrationReadiness("Live mode keeps calibration read-only.", False)
         try:
             self.parameters().build_predictor()
             self.flux()
@@ -415,14 +411,6 @@ class PredictorTrial:
         )
         self.set_offset(inputs.frame.offset + result.offset_correction)
         return result
-
-    def predict_frequency(self, transition: tuple[int, int] = (0, 1)) -> float:
-        """Return MHz for a level pair at current native values; query failures propagate."""
-        inputs = self.inputs()
-        return self._predictor.predict_freq(
-            inputs.params,
-            PredictFreqRequest(inputs.frame, inputs.device_values, transition),
-        )
 
     def curve_coordinates(self) -> CurveCoordinates:
         """Return current scan coordinates; invalid drafts or a missing axis raise."""
