@@ -204,7 +204,7 @@ def evolve(
             WorkPlan(
                 complete_table=geometry.table,
                 content_key=content_key,
-                prefilter_single_gate=policy.families is None and not policy.routes,
+                prefilter_single_gate=policy.is_default,
                 unchecked_rows=frozenset(
                     row for row, use in geometry.routes.items() if not use.check_guard
                 ),
@@ -332,7 +332,7 @@ def inspect_dispatch(
                 complete_table=geometry.table,
                 content_key=input_key(source, batches, budget, geometry.table),
                 history_mode="project",
-                prefilter_single_gate=policy.families is None,
+                prefilter_single_gate=policy.is_default,
             )
         ) as work_plan:
             populate_work_plan(

@@ -162,7 +162,7 @@ Stark 位移若反轉相鄰能態，FTF 繼續原色散計算並保留態的順�
 
 `open_acquire` 建固定 request 的 session。相同快照的下一輪可重用完整 noiseless preparation；首輪拆出 pilot 的 preparation 不供下一輪的 full batch 使用。每輪仍抽新樣本。Session 換批或結束就退役 [ADC raw plan](../../../simulate/adc/README.md#integrated-raw-shots)，即使關了 telemetry 和 capture 也一樣。延後 raw 可用保留輸入重算，不回填退役的 memo。
 
-FTF 的[共用準備快取](../../README.md#preparation-cache)可跨 acquire 保留首輪 split 或 full batch。另有 256 筆的維度 LRU；準備淘汰或選路改變時，若維度仍命中，就重跑 full batch、略過 pilot。快照、物理／數值 revision 或 Engine 更換，準備失敗、準備途中取消或關閉時，清空兩份快取。已開 session 的後續輪換 DC 仍保留該 session 維度；新 acquire 則按當前內容決定。
+FTF 的[共用準備快取](../../README.md#preparation-cache)可跨 acquire 保留首輪 split 或 full batch。另有 256 筆的維度 LRU；準備淘汰或未通過重用檢查時，若維度仍命中，就重跑 full batch、略過 pilot。快照、物理／數值 revision 或 Engine 更換，準備失敗、準備途中取消或關閉時，清空兩份快取。已開 session 的後續輪換 DC 仍保留該 session 維度；新 acquire 則按當前內容決定。
 
 [`FTFSource.envelope_encoder`](runtime.py) 只為不可變脈衝 envelope 保留內容指紋，不取代對借用陣列的重讀。位元組計量、SHA256 鍵與停用 residency 的行為見 [`EnvelopeEncoder`](preparation.py)。用於[旋轉波近似（RWA）探針](../../../simulate/evolution/README.md#workplan-and-cache-ownership)的 memo 在該次 preparation 結束、失敗或取消時退役，不成為跨 acquire 的快取。直接呼叫 source 需自行序列化，透過 binding 呼叫由 binding 負責。
 
