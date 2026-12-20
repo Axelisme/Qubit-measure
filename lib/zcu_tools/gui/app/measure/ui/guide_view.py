@@ -12,6 +12,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.font_manager import FontProperties
 from matplotlib.mathtext import MathTextParser
+from matplotlib.transforms import Bbox
 from mdit_py_plugins.dollarmath import dollarmath_plugin
 from PIL import Image
 from qtpy.QtCore import QUrl
@@ -144,22 +145,47 @@ class GuideView(QTextBrowser):
         font = FontProperties(size=QFontInfo(self.font()).pointSizeF())
         formula = f"${expression}$"
         try:
-            metrics = MathTextParser("path").parse(formula, dpi=72, prop=font)
+            parser = MathTextParser("path")
+            metrics = parser.parse(formula, dpi=dpi, prop=font)
+            depth_points = parser.parse(formula, dpi=72, prop=font).depth
         except ValueError:
             # Unsupported TeX stays visible as source text.
             return None
 
-        # Vector advances can miss hinted glyphs and italic overhangs. Render
-        # with an extra em on each side, then trim to the actual pixel bounds.
-        scale = dpi / 72
-        margin = math.ceil(font.get_size_in_points() * scale)
-        width = math.ceil(metrics.width * scale) + 2 * margin
-        height = math.ceil(metrics.height * scale) + 2 * margin
+        # Negative spacing can move ink outside the net advance. Bound each
+        # positioned glyph by its font's design box, including italic overhang.
+        boxes = [Bbox.from_bounds(*rect) for rect in metrics.rects]
+        pixels_per_point = dpi / 72
+        for face, size, *_, x, y in metrics.glyphs:
+            pixels_per_unit = size * pixels_per_point / face.units_per_EM
+            xmin, ymin, xmax, ymax = face.bbox
+            boxes.append(
+                Bbox.from_extents(
+                    x + xmin * pixels_per_unit,
+                    y + ymin * pixels_per_unit,
+                    x + xmax * pixels_per_unit,
+                    y + ymax * pixels_per_unit,
+                )
+            )
+        if not boxes:
+            # A spacing-only expression still has a layout advance.
+            boxes.append(
+                Bbox.from_bounds(0, -metrics.depth, metrics.width, metrics.height)
+            )
+        bounds = Bbox.union(boxes)
+        # Include a pixel for hinting and a clear outer pixel on each side.
+        left = math.floor(bounds.xmin) - 2
+        # Keep math_to_image's point-based baseline on the same subpixel.
+        baseline_offset = (depth_points * pixels_per_point) % 1
+        bottom = math.floor(bounds.ymin + baseline_offset) - 2
+        width = math.ceil(bounds.xmax) + 2 - left
+        height = math.ceil(bounds.ymax + baseline_offset) + 2 - bottom
         figure = Figure(figsize=(width / dpi, height / dpi), dpi=dpi, facecolor="none")
         canvas = FigureCanvasAgg(figure)
+        # Figure coordinates start at bottom left; the baseline is y=0 in the boxes.
         figure.text(
-            margin / width,
-            (margin + metrics.depth * scale) / height,
+            -left / width,
+            (baseline_offset - bottom) / height,
             formula,
             fontproperties=font,
             color=self.palette().color(QPalette.ColorRole.Text).name(),
@@ -168,9 +194,9 @@ class GuideView(QTextBrowser):
         pixels = Image.frombytes(
             "RGBA", canvas.get_width_height(), bytes(canvas.buffer_rgba())
         )
-        bounds = pixels.getbbox()
-        if bounds is not None:
-            left, top, right, bottom = bounds
+        ink = pixels.getbbox()
+        if ink is not None:
+            left, top, right, bottom = ink
             pixels = pixels.crop((left - 1, top - 1, right + 1, bottom + 1))
         image = QImage(
             pixels.tobytes(), pixels.width, pixels.height, QImage.Format.Format_RGBA8888
