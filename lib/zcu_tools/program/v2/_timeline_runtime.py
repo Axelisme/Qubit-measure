@@ -4,7 +4,6 @@ import math
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from operator import add, sub
 
 import numpy as np
 from qick.asm_v2 import AsmInst, Macro, QickParam, TimedMacro, WriteReg
@@ -13,6 +12,7 @@ from ._timeline_axis import CycleAxis, CycleProducer, TimeVariable
 from ._timeline_bounds import CycleBounds
 from ._timeline_expression import (
     TimeAbs,
+    TimeChoicePlan,
     TimeExpression,
     add_time,
     author_time_source,
@@ -794,10 +794,12 @@ class RuntimeMath(TimedMacro):
 
     @staticmethod
     def _pointwise(
-        values: Sequence[int | CycleTable | None], function: Callable[..., int]
+        values: Sequence[int | CycleTable | None],
+        function: Callable[[Sequence[int]], int],
     ) -> CycleTable | None:
         """Combine constants and at least one table, all tables on one loop.
 
+        function receives each point's cycles in the order of values.
         Return None when a value is unknown or the tables follow several loops:
         only the tProc knows the first, and the second would need a 2-D table.
         """
@@ -813,7 +815,7 @@ class RuntimeMath(TimedMacro):
             ),
             strict=True,
         )
-        return CycleTable(tables[0].loop, tuple(function(*row) for row in rows))
+        return CycleTable(tables[0].loop, tuple(function(row) for row in rows))
 
     def event_time(self, base: RuntimeEnd, offset: float | QickParam) -> RuntimeEnd:
         """Place a runtime event in s14 without allocating event-time storage.
@@ -842,7 +844,7 @@ class RuntimeMath(TimedMacro):
                 self._known_cycles(base),
                 operand if isinstance(operand, int) else self._known_cycles(operand),
             ),
-            add,
+            sum,
         )
         if event is not None:
             base = RuntimeEnd(event, expression=result.expression)
@@ -1075,33 +1077,7 @@ class RuntimeMath(TimedMacro):
                     "fractional cycle coefficient lost its conversion recipe"
                 )
             coefficient = int(coefficient)
-            if variable in inputs:
-                term = inputs[variable]
-            elif variable.producer.reconstruction is not None:
-                term = self.reconstruct(variable.producer.reconstruction, inputs)
-                term = replace(
-                    term,
-                    expression=TimeVariable(terms=((variable, 1),)),
-                )
-            elif variable.producer.fixed_point is not None:
-                term = self._reconstruct_fixed_point(variable, inputs)
-            elif variable.producer.selection is not None:
-                index, words = variable.producer.selection
-                selected = self.reconstruct(index, inputs)
-                term = self.selected_end(
-                    selected.register,
-                    tuple(word / get_fclk(self.prog) for word in words),
-                    selector_expression=index,
-                )
-            elif len(variable.producer.axes) == 1 and variable.producer.points is None:
-                axis, count = variable.producer.axes[0]
-                term = self.cycles(
-                    QickParam(0, {axis: count - 1}) / get_fclk(self.prog)
-                )
-            else:
-                raise RuntimeError(
-                    f"{variable.name}: integer time expression lost its runtime producer"
-                )
+            term = self._linear_term(variable, inputs)
             scaled = self.multiply(term, abs(coefficient))
             read = {result.register, scaled.register}
             result = (
@@ -1112,6 +1088,35 @@ class RuntimeMath(TimedMacro):
             if result.register not in read:
                 own = result.register
         return result
+
+    def _linear_term(
+        self, variable: CycleAxis, inputs: dict[CycleAxis, RuntimeEnd]
+    ) -> RuntimeEnd:
+        """Read or rebuild one variable of a linear expression.
+
+        An input is returned as it stands, so its register is not the caller's.
+        """
+        if variable in inputs:
+            return inputs[variable]
+        if variable.producer.reconstruction is not None:
+            term = self.reconstruct(variable.producer.reconstruction, inputs)
+            return replace(term, expression=TimeVariable(terms=((variable, 1),)))
+        if variable.producer.fixed_point is not None:
+            return self._reconstruct_fixed_point(variable, inputs)
+        if variable.producer.selection is not None:
+            index, words = variable.producer.selection
+            selected = self.reconstruct(index, inputs)
+            return self.selected_end(
+                selected.register,
+                tuple(word / get_fclk(self.prog) for word in words),
+                selector_expression=index,
+            )
+        if len(variable.producer.axes) == 1 and variable.producer.points is None:
+            axis, count = variable.producer.axes[0]
+            return self.cycles(QickParam(0, {axis: count - 1}) / get_fclk(self.prog))
+        raise RuntimeError(
+            f"{variable.name}: integer time expression lost its runtime producer"
+        )
 
     def _reconstruct_quotients(
         self, expression: TimeVariable, inputs: dict[CycleAxis, RuntimeEnd]
@@ -1190,21 +1195,7 @@ class RuntimeMath(TimedMacro):
             else time_expression(self.prog, value)
             for value in values
         )
-        captured = (
-            tuple(value for value in values if isinstance(value, RuntimeEnd))
-            if inputs is None
-            # No later write can change a table, so its end stays readable here.
-            else (
-                *captured_ends,
-                *inputs.values(),
-                *(
-                    value
-                    for value in values
-                    if isinstance(value, RuntimeEnd)
-                    and isinstance(value.storage, CycleTable)
-                ),
-            )
-        )
+        captured = self._readable_ends(values, inputs, captured_ends)
         bindings = {runtime_expression(value): value for value in captured}
         plan = plan_time_choice(expressions, maximum=maximum, captured=tuple(bindings))
         # A max is no earlier than any operand, so each operand's debt remains
@@ -1236,7 +1227,7 @@ class RuntimeMath(TimedMacro):
                 sources[axis] = bindings[expression]
         table = self._pointwise(
             [self._known_cycles(value) for value in values],
-            lambda *row: max(row) if maximum else min(row),
+            max if maximum else min,
         )
         if table is not None:
             return self.prog._timeline_book.remember_table(
@@ -1253,6 +1244,22 @@ class RuntimeMath(TimedMacro):
             return self.join(
                 merged, inputs, captured_ends, maximum=maximum, target=target
             )
+        result = self._choose_at_runtime(plan, sources, maximum=maximum, target=target)
+        proof = choose_time(*expressions, maximum=maximum)
+        return self.prog._timeline_book.remember_table(
+            replace(result, expression=proof, covers=covers, deferred=deferred),
+            self.table_choice(values, maximum=maximum),
+        )
+
+    def _choose_at_runtime(
+        self,
+        plan: TimeChoicePlan,
+        sources: dict[CycleAxis, RuntimeEnd],
+        *,
+        maximum: bool,
+        target: str | None,
+    ) -> RuntimeEnd:
+        """Rebuild the plan's operands and emit the comparisons between them."""
         shared = self.reconstruct(plan.common, sources)
         operands = [
             self.reconstruct(value, sources, (shared,)) for value in plan.residuals
@@ -1263,12 +1270,21 @@ class RuntimeMath(TimedMacro):
             destination = self.allocate() if target is None else target
         for operand in operands[1:]:
             result = self._select(result, operand, maximum=maximum, target=destination)
-        result = self.add(shared, result, target=destination)
-        proof = choose_time(*expressions, maximum=maximum)
-        return self.prog._timeline_book.remember_table(
-            replace(result, expression=proof, covers=covers, deferred=deferred),
-            self.table_choice(values, maximum=maximum),
-        )
+        return self.add(shared, result, target=destination)
+
+    @staticmethod
+    def _readable_ends(
+        values: Sequence[Time | TimeExpression],
+        inputs: dict[CycleAxis, RuntimeEnd] | None,
+        captured_ends: Sequence[RuntimeEnd],
+    ) -> tuple[RuntimeEnd, ...]:
+        """Return the ends whose storage still holds them where the join runs."""
+        ends = tuple(value for value in values if isinstance(value, RuntimeEnd))
+        if inputs is None:
+            return ends
+        # The paths may have rewritten registers since, but never a table.
+        tables = (end for end in ends if isinstance(end.storage, CycleTable))
+        return (*captured_ends, *inputs.values(), *tables)
 
     def _join_each_loop(
         self, values: Sequence[Time | TimeExpression], *, maximum: bool
@@ -1873,7 +1889,7 @@ class RuntimeMath(TimedMacro):
     def add(self, a: Time, b: Time, *, target: str | None = None) -> RuntimeEnd:
         if isinstance(b, QickParam) and not b.is_sweep():
             b = b.start
-        table = self._pointwise((self._known_cycles(a), self._known_cycles(b)), add)
+        table = self._pointwise((self._known_cycles(a), self._known_cycles(b)), sum)
         if table is not None:
             return self._table_result(a, "+", b, table)
         left = a if isinstance(a, RuntimeEnd) else self.cycles(a)
@@ -1904,7 +1920,9 @@ class RuntimeMath(TimedMacro):
     def subtract(self, a: Time, b: Time) -> RuntimeEnd:
         if isinstance(b, QickParam) and not b.is_sweep():
             b = b.start
-        table = self._pointwise((self._known_cycles(a), self._known_cycles(b)), sub)
+        table = self._pointwise(
+            (self._known_cycles(a), self._known_cycles(b)), lambda row: row[0] - row[1]
+        )
         if table is not None:
             return self._table_result(a, "-", b, table)
         left = self.cycles(a)

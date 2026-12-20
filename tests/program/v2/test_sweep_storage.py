@@ -195,13 +195,25 @@ def _delays_within_a_tone(builder, cycles) -> None:
     _tone(builder, 1, "after")
 
 
+def _length_after_a_delay_within_a_tone(builder, cycles) -> None:
+    _tone(builder, 0, "long")
+    builder.delay(cycles([6, 2, 4]))
+    _tone(builder, 1, "swept", cycles([80, 200, 130]))
+
+
 def _length_and_post(builder, cycles) -> None:
     _tone(builder, 0, "swept", cycles([81, 200, 130]), post=cycles([50, 11, 90]))
     _tone(builder, 1, "after")
 
 
 @pytest.mark.parametrize(
-    "author", [_length_then_waits, _delays_within_a_tone, _length_and_post]
+    "author",
+    [
+        _length_then_waits,
+        _delays_within_a_tone,
+        _length_after_a_delay_within_a_tone,
+        _length_and_post,
+    ],
 )
 def test_two_tables_on_one_loop_combine_point_by_point(author: Author) -> None:
     _assert_each_point(author, 3)

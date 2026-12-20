@@ -152,7 +152,7 @@ class TimelinePlacedPulse(TimelineObservedPulse):
         previous = self.book.channel_end(prog, self.ch, generator=True)
         if self.relative_t == "auto":
             end = self.book.math.maximum(end, previous)
-        if isinstance(self.relative_t, TableParam):
+        if isinstance(self.relative_t, TableParam) or isinstance(end, TableParam):
             end = self.book.math.capture(end)
         if isinstance(end, RuntimeEnd):
             scheduled = self.book.math.add(
