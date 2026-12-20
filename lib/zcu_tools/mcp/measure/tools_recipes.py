@@ -22,6 +22,7 @@ def run_recipe(tools: MeasureToolContext, arguments: dict[str, object]) -> ToolR
     """Load and start one recipe file, then wait for its next handoff.
 
     path is absolute or relative to the repository root; inputs defaults to {}.
+    timeout is the wait in seconds, 0 to 300, default 300.
     Malformed arguments raise ValueError. Busy or closed sessions and files that
     are missing or fail to load raise GuiRpcError, before any GUI work.
     Every reply carries execution, recipe and the absolute path. Terminal replies

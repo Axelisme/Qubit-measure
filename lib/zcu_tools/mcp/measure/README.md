@@ -198,13 +198,14 @@ Recipe 欄位操作和 overrides 見下節與[共用輸入與自訂步驟](#共�
 
 ### 執行 recipe 檔
 
-`recipe_run(path, inputs={}, timeout=300)` 執行一個 recipe 檔。`path` 是絕對路徑，或相對於 MCP server 所在的 repo 根目錄。`inputs` 是該檔 Inputs class 的欄位，不含 `timeout`。共用的 recipe 在 [zcu_lab/recipes](../../../../zcu_lab/recipes/README.md)。選用前先讀檔：第一行是用途，Inputs 列欄位、單位和預設，async 函式是操作順序。
+`recipe_run(path, inputs={}, timeout=300)` 執行一個 recipe 檔。`path` 是絕對路徑，或相對於 MCP server 所在的 repo 根目錄。`inputs` 是該檔 Inputs class 的欄位。等待秒數放在頂層 `timeout`。共用的 recipe 在 [zcu_lab/recipes](../../../../zcu_lab/recipes/README.md)。選用前先讀檔：第一行是用途，Inputs 列欄位、單位和預設，async 函式是操作順序。
 
 每次執行都從磁碟上的原始碼載入，不用 bytecode cache：
 
 | 改了什麼 | 何時生效 |
 | --- | --- |
-| Recipe 檔，或它 import 的任何 lab 模組 | 下一次 `recipe_run`；執行中的 recipe 不變 |
+| Recipe 檔，或它在檔案頂層 import 的任何 lab 模組 | 下一次 `recipe_run`；執行中的 recipe 不變 |
+| 只在函式內 import、還沒載入過的 lab 模組 | 執行到那一行時，包含執行中的 recipe；所以 lab import 寫在檔案頂層 |
 | GUI 裡的實驗定義 | 在 GUI 按 Reload；GUI 是另一個 process |
 | `lib/` | 重啟 MCP server |
 
@@ -214,7 +215,7 @@ Recipe 欄位操作和 overrides 見下節與[共用輸入與自訂步驟](#共�
 | --- | --- |
 | 已有 recipe 在執行 | 工具錯誤 `recipe_busy`，帶它的 execution ID；不讀檔 |
 | 不是既有的 `.py` 檔 | 工具錯誤 `recipe_not_found`，帶解析後的路徑 |
-| 語法錯誤、import 失敗，或 `DEFINITION` 不是 `@recipe` 宣告 | 工具錯誤 `recipe_load_failed`，帶原因、檔案與行號 |
+| 語法錯誤、import 失敗，或 `DEFINITION` 不是 `@recipe` 宣告 | 工具錯誤 `recipe_load_failed`，帶原因與檔案；由某一行引發時帶行號 |
 | `inputs` 不合 Inputs | Execution 以 `failed` 結束，附 `input_schema` |
 
 前三種不建立 execution。檔案以可信的 Python 在 MCP process 執行，不是 sandbox。Recipe 的 `print` 寫到 server 的 stderr，不會出現在回覆；要給 agent 看的內容放進 Report。為何用路徑而不註冊工具，見 [ADR-0075〈用路徑執行 recipe〉](../../../../docs/adr/0075-agent-interface-layers.md#用路徑執行-recipe)。載入由 [`recipe_loader.load_recipe`](recipe_loader.py) 負責。
@@ -226,7 +227,7 @@ Recipe 欄位操作和 overrides 見下節與[共用輸入與自訂步驟](#共�
 Inputs 與 Report 是作者選擇的 `BaseModel`，可分別繼承 `RecipeInputs` 與 `RecipeReport`。
 檔案把裝飾後的宣告指定給 `DEFINITION`。
 框架推導 inputs schema，不另維護手寫 schema、SummaryParameter 或 SummaryEstimate 宣告。
-Recipe inputs 只驗 JSON schema 與 pydantic，不渲染 GUI Form。
+Recipe inputs 只由 pydantic 驗證，不渲染 GUI Form。
 Adapter tab 的 Form 仍由 GUI owner 產生與驗證。
 
 `session.open_tab(adapter, target=..., reuse=...)` 開 tab 或驗證 reuse，再 Reset 捕捉來源。
@@ -501,7 +502,7 @@ answer 符合 pending question 的 Answer schema 與 evidence 規則。
 問題沒有自動預設回答或 timeout。等答覆時 status 與 phase 都是 waiting。
 Answer 後同一作者 coroutine 繼續一次，根 Stop 可中斷等待。
 
-每個 recipe 回覆都有 `recipe`（`@recipe` 的 name）與 `path`（執行檔的絕對路徑）。Terminal recipe summary 另回 execution／status／report／runs。Status 另帶 active_path 與結構化 live_paths。
+Recipe 的進度與終態回覆都有 `recipe`（`@recipe` 的 name）與 `path`（執行檔的絕對路徑）；取消回條只帶 execution ID。Terminal recipe summary 另回 execution／status／report／runs。Status 另帶 active_path 與結構化 live_paths。
 Failed 另帶 `failure: {phase, reason}`，full detail 也保留同一 failure 與原 error。
 Phase 在失敗動作處記錄：作者／Run／開 tab 為 operation，分析結果讀取與解碼為 result_read，
 Save 為 image_save，preview 為 figure_read，writeback 候選讀取為 writeback_read。

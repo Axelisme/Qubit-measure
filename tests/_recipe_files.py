@@ -1,5 +1,6 @@
 """Expose recipes declared inside a test as files the production loader can run."""
 
+import sys
 from pathlib import Path
 from uuid import uuid4
 from weakref import WeakValueDictionary
@@ -13,6 +14,17 @@ _DECLARED: WeakValueDictionary[str, RecipeDeclaration] = WeakValueDictionary()
 def declared_recipe(key: str) -> RecipeDeclaration:
     """Return the live declaration a generated file refers to; KeyError if gone."""
     return _DECLARED[key]
+
+
+def forget_modules_under(directory: Path) -> None:
+    """Drop imported modules whose file is below directory from sys.modules.
+
+    Call it after closing the session that ran recipes from a test directory.
+    """
+    for name, module in tuple(sys.modules.items()):
+        source = getattr(module, "__file__", None)
+        if source is not None and Path(source).is_relative_to(directory):
+            del sys.modules[name]
 
 
 def write_recipe(directory: Path, declaration: RecipeDeclaration) -> Path:

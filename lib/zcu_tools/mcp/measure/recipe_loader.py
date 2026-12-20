@@ -23,11 +23,15 @@ def load_recipe(path: Path, lab_package: str) -> RecipeDeclaration:
     path names a Python file anywhere on disk. lab_package is the top-level
     package whose loaded modules are all dropped first, so edits to any lab file
     the recipe imports also apply; unrelated lab files are not imported.
-    Declarations from earlier loads keep the code they were loaded with.
+    Declarations from earlier loads keep the code they were loaded with. An
+    import inside a function runs later: a lab module not loaded by then is read
+    as it is on disk at that moment.
 
     Raises GuiRpcError with reason recipe_not_found when path is not an existing
-    .py file, or recipe_load_failed, naming cause and line, when the file or an
-    import fails or DEFINITION is not a ``@recipe`` declaration. The file runs as
+    .py file, or recipe_load_failed when the file or an import fails or DEFINITION
+    is not a ``@recipe`` declaration. The latter names the cause, the file and,
+    when a line raised, that line. An OSError from looking path up, such as a
+    permission error, propagates. The file runs as
     trusted Python in this process; this is not a sandbox. Callers must not load
     while another recipe is running.
     """
@@ -45,6 +49,7 @@ def load_recipe(path: Path, lab_package: str) -> RecipeDeclaration:
         definition = getattr(_execute(path), "DEFINITION", None)
         if not isinstance(definition, RecipeDeclaration):
             raise TypeError("DEFINITION must be assigned an @recipe function")
+        # Fail now, so that rejected inputs can always be answered with the schema.
         definition.input_schema()
     except Exception as error:
         raise GuiRpcError(

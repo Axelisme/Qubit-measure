@@ -53,6 +53,7 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 from zcu_tools.resources.entry import ResultEntry
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
+from tests._recipe_files import forget_modules_under
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._form_fakes import form_sources
 from tests.gui.app.measure._synthetic import SampleAdapter, register_all
@@ -475,7 +476,8 @@ def mcp_client(
     """Build a fixed-session MCP caller for the test-owned loopback GUI.
 
     port is the fixture service port. tmp_path owns unused launch paths; no GUI
-    process is launched. request registers session.close for teardown when given.
+    process is launched. request registers session.close and the removal
+    of recipe modules loaded from tmp_path for teardown when given.
     Return the bridge and a Qt-pumping caller that propagates tool failures.
     """
     config = MCPBridgeConfig(
@@ -503,6 +505,8 @@ def mcp_client(
     bridge = McpBridge(config)
     session.attach_bridge(bridge)
     if request is not None:
+        # Finalizers run last-in first-out: close the session, then drop its recipes.
+        request.addfinalizer(partial(forget_modules_under, tmp_path))
         request.addfinalizer(session.close)
     tools = build_measure_tools(
         MeasureToolContext(config, session, resolve_connect_port=resolver),

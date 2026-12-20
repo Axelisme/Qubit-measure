@@ -1,8 +1,6 @@
 """A recipe file loads from current source, with the lab modules it imports."""
 
 import os
-import sys
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -36,16 +34,14 @@ DEFINITION = sample
 
 
 @pytest.fixture
-def lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    """Yield an importable lab package directory and forget its modules afterwards."""
+def lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Return an importable lab package directory."""
     package = tmp_path / LAB
     package.mkdir()
     (package / "__init__.py").touch()
     (package / "helpers.py").write_text('PURPOSE = "first"\n', encoding="utf-8")
     monkeypatch.syspath_prepend(str(tmp_path))
-    yield package
-    for name in [name for name in sys.modules if name.split(".")[0] == LAB]:
-        del sys.modules[name]
+    return package
 
 
 def rewrite_unnoticed(path: Path, old: str, new: str) -> None:

@@ -200,8 +200,9 @@ def run_stdio_loop(
     ``server_version`` is the ``serverInfo.version`` reported on ``initialize``.
     input_stream/output_stream optionally supply caller-owned text streams; the
     loop does not close them. Defaults use process stdin/stdout; absent process
-    streams raise RuntimeError before dispatch. While the loop runs, anything
-    else the process prints goes to stderr, so only replies reach the output.
+    streams raise RuntimeError before dispatch. From on_start until
+    the loop ends, Python prints go to stderr, so they cannot mix with replies; a
+    child process that inherits stdout still writes there.
 
     A ``RuntimeError`` carrying a ``reason`` attribute (set from the GUI wire error
     envelope) has its tag appended to the tool-error text, so an agent can branch
@@ -217,11 +218,11 @@ def run_stdio_loop(
         _use_utf8(incoming)
     if output_stream is None:
         _use_utf8(outgoing)
-    if hooks.on_start is not None:
-        hooks.on_start()
-
     # Tools may run user scripts; one stray print would corrupt the JSON stream.
     with redirect_stdout(sys.stderr):
+        if hooks.on_start is not None:
+            hooks.on_start()
+
         while True:
             try:
                 line = incoming.readline()

@@ -107,6 +107,17 @@ def test_an_edit_during_a_run_applies_to_the_next_run_only(
     assert decline(client, waiting)["report"] == {"version": "new", "count": 1}
 
 
+def test_changing_a_read_input_schema_leaves_the_execution_unchanged(
+    client: MeasureClient, path: Path
+) -> None:
+    reply = client.call("recipe_run", {"path": str(path), "inputs": {"count": "many"}})
+    execution = client.context.session.recipes.get(reply.data["execution"])
+    read = execution.snapshot().input_schema
+    assert read
+    read.clear()
+    assert execution.snapshot().input_schema == reply.data["input_schema"]
+
+
 def test_invalid_inputs_return_the_recipe_schema_before_gui_work(
     client: MeasureClient, path: Path
 ) -> None:

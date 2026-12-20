@@ -47,7 +47,7 @@ Recipe 輸入由作者宣告。Framework 用作者的 pydantic `BaseModel` 驗�
 **邊界。** `recipe_run` 在 MCP process 執行可信的 Python，不是 sandbox。Agent 本來就有 shell，能力沒有變大。Recipe 對 GUI 與硬體的操作仍只經 `RecipeSession`，每個命令由 GUI owner 放行。量測 agent 對共用的 `zcu_lab/recipes/` 只讀，改寫的副本放在自己的任務目錄，以免臨時改動影響別的任務。這是角色規則，`recipe_run` 不按路徑攔截。實驗與 workflow 仍明確註冊。
 
 **否決的選項。**
-- 每個 recipe 註冊一個工具：在 main `b6097998d`，80 個工具的定義共 203,896 字元，52 個 recipe 佔 89%。Agent 看得到參數，看不到流程，改檔也要重啟 MCP。
+- 每個 recipe 註冊一個工具：在 main `b6097998d`，80 個工具的定義共 203,896 字元，52 個 recipe 佔 89%（實測 `tools/list`，把每個工具的 compact JSON 字元數加總，非 ASCII 不跳脫）。Agent 看得到參數，看不到流程，改檔也要重啟 MCP。
 - `recipe_run(name)` 加查詢 schema 的工具，保留註冊表：清單會變短，但改檔仍要重啟，agent 也不能執行自己的 recipe。
 - 用 YAML 描述 recipe：recipe 有分支與寫回問答，要另造一套流程語法。
 - 由 lab 列出要重新載入的模組：重載整個 lab 套件一樣快，不必多維護一份清單。

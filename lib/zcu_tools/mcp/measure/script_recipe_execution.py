@@ -138,11 +138,12 @@ class ScriptRecipeExecution:
             self._finish(None, error)
 
     def snapshot(self) -> ScriptRecipeSnapshot:
-        """Read detached progress; report identity is retained, questions are copied."""
+        """Read detached progress; report identity is retained, the rest is copied."""
         with self._condition:
             return replace(
                 self._progress,
                 pending_question=deepcopy(self._progress.pending_question),
+                input_schema=deepcopy(self._progress.input_schema),
                 details=self._host.runtime.details() if self._host is not None else (),
                 active_path=self._host.scheduler.active_path
                 if self._host is not None
