@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 from unittest.mock import MagicMock
 
 import pytest
@@ -10,6 +11,7 @@ from qtpy.QtWidgets import QLabel
 from zcu_tools.device import BaseDeviceInfo
 from zcu_tools.device.fake import FakeDeviceInfo
 from zcu_tools.device.sgs100a import RohdeSchwarzSGS100AInfo
+from zcu_tools.device.yoko import MAX_CURRENT, MAX_VOLTAGE, YOKOGS200Info
 from zcu_tools.gui.session.device_models import SetupDeviceRequest
 from zcu_tools.gui.session.expression import EvalRef
 from zcu_tools.gui.session.ui.device_dialog import DeviceDialog
@@ -199,6 +201,9 @@ _LEAVE_CASES = pytest.mark.parametrize(
         pytest.param(
             _SGS100A, "Power (dBm):", "power_dBm", "15 + 20", id="power-above"
         ),
+        pytest.param(
+            _SGS100A, "Power (dBm):", "power_dBm", "28", id="power-above-driver-limit"
+        ),
         pytest.param(_SGS100A, "Power (dBm):", "power_dBm", "-200", id="power-below"),
         pytest.param(
             FakeDeviceInfo(address="none", rampstep=0.5),
@@ -276,6 +281,76 @@ def test_leaving_out_of_range_expression_requests_previous_value(
         ComponentDriver(dialog).click("Apply Changes")
         (request,) = ctrl.start_setup_device.call_args.args
         assert getattr(request.info, attr) == getattr(info, attr)
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
+def _yoko(mode: Literal["current", "voltage"], value: float) -> YOKOGS200Info:
+    return YOKOGS200Info(address="sim", mode=mode, output="on", value=value)
+
+
+def test_yoko_apply_without_edit_keeps_readback(qapp) -> None:
+    info = _yoko("current", 0.00123456)
+    ctrl = _single_device_control(info)
+    dialog = make_device_dialog(ctrl)
+    try:
+        dialog.show()
+        window = ComponentDriver(dialog)
+        window.select_list_row("dev (YOKOGS200)")
+        window.click("Apply Changes")
+        (request,) = ctrl.start_setup_device.call_args.args
+        assert request.info == info
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
+def test_yoko_accepts_current_below_one_microamp(qapp) -> None:
+    ctrl = _single_device_control(_yoko("current", 0.0))
+    dialog = make_device_dialog(ctrl)
+    try:
+        dialog.show()
+        window = ComponentDriver(dialog)
+        window.select_list_row("dev (YOKOGS200)")
+        window.enter_text(
+            object_name="qt_spinbox_lineedit", value="0.00234567", commit=False
+        )
+        window.click("Apply Changes")
+        (request,) = ctrl.start_setup_device.call_args.args
+        assert request.info.value == 0.00234567
+    finally:
+        dialog.close()
+        dialog.deleteLater()
+
+
+@pytest.mark.parametrize(
+    ("mode", "limit", "entered"),
+    [("current", MAX_CURRENT, "0.5"), ("voltage", MAX_VOLTAGE, "25")],
+)
+def test_yoko_over_output_limit_is_explained_and_not_sent(
+    qapp,
+    tmp_path: Path,
+    mode: Literal["current", "voltage"],
+    limit: float,
+    entered: str,
+) -> None:
+    ctrl = _single_device_control(_yoko(mode, 0.001))
+    dialog = make_device_dialog(ctrl)
+    try:
+        dialog.show()
+        window = ComponentDriver(dialog)
+        window.select_list_row("dev (YOKOGS200)")
+        window.screenshot(tmp_path / "01-selected.png")
+        window.enter_text(
+            object_name="qt_spinbox_lineedit", value=entered, commit=False
+        )
+        window.screenshot(tmp_path / "02-entered.png")
+        window.click("Apply Changes")
+        window.screenshot(tmp_path / "03-rejected.png")
+        # Raises LookupError unless the reason is visible in the dialog.
+        window.observe(f"dev: Value error, value exceeds {mode} output limit {limit}")
+        ctrl.start_setup_device.assert_not_called()
     finally:
         dialog.close()
         dialog.deleteLater()

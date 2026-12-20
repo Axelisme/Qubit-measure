@@ -41,7 +41,7 @@
 | Driver | 操作入口 |
 | --- | --- |
 | [`YOKOGS200`](yoko.py) | DC 電源，提供電流／電壓 ramp。 |
-| [`RohdeSchwarzSGS100A`](sgs100a.py) | 微波 LO／IQ，各 setter 直接送設定，沒有 ramp。 |
+| [`RohdeSchwarzSGS100A`](sgs100a.py) | 微波 LO／IQ，各 setter 直接送設定，沒有 ramp。`setup` 在第一次寫入前檢查功率上下限。 |
 | [`AnritsuMG3692`](mg3692.py) | 微波訊號源。 |
 | [`FakeDevice`](fake.py) | 記憶體裝置，模擬 ramp、進度與取消；`fast_mode=True` 略過每步等待。 |
 

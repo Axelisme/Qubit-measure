@@ -9,6 +9,8 @@ if TYPE_CHECKING:
     from pyvisa import ResourceManager
 
 STATUS_MAP: dict[Literal["on", "off"], str] = {"on": "1", "off": "0"}
+MIN_POWER_DBM = -120.0  # inclusive setting limit
+MAX_POWER_DBM = 25.0  # inclusive setting limit
 
 
 STATUS_MAP_INV: dict[str, Literal["on", "off"]] = {v: k for k, v in STATUS_MAP.items()}
@@ -81,12 +83,16 @@ class RohdeSchwarzSGS100A(BaseDevice[RohdeSchwarzSGS100AInfo]):
     def get_power(self) -> float:
         return float(self.query("SOUR:POW:POW?"))
 
+    def _check_power(self, power_dBm: float) -> None:
+        if not (MIN_POWER_DBM <= power_dBm <= MAX_POWER_DBM):
+            raise ValueError(
+                f"Power {power_dBm} dBm is outside expected range "
+                f"[{MIN_POWER_DBM}, {MAX_POWER_DBM}]"
+            )
+
     @device_operation
     def set_power(self, power_dBm: float) -> float:
-        if not (-120 <= power_dBm <= 25):
-            raise ValueError(
-                f"Power {power_dBm} dBm is outside expected range (-120, 25)"
-            )
+        self._check_power(power_dBm)
         self.write(f":SOUR:POW:POW {power_dBm:.2f}")
         return self.get_power()
 
@@ -100,6 +106,8 @@ class RohdeSchwarzSGS100A(BaseDevice[RohdeSchwarzSGS100AInfo]):
         progress: bool = True,
         stop_event: threading.Event | None = None,
     ) -> None:
+        # Reject the power before the first write, so a bad value changes nothing.
+        self._check_power(cfg.power_dBm)
         self.set_output(cfg.output)
         self.set_IQ_state(cfg.IQ)
         self.set_frequency(cfg.freq_Hz)

@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from pydantic import ValidationError
 from qtpy.QtCore import Qt, QTimer
 from qtpy.QtWidgets import (
     QComboBox,
@@ -41,6 +42,7 @@ from zcu_tools.gui.session.events import (
     DeviceSetupStartedPayload,
 )
 from zcu_tools.gui.session.state import DeviceStatus
+from zcu_tools.gui.session.ui.component_editing import error_summary
 from zcu_tools.gui.session.ui.progress_stack import ProgressStack
 from zcu_tools.gui.widgets import (
     accent_colour,
@@ -793,7 +795,11 @@ class DeviceDialog(QDialog):
         info = self._dev.get_device_info(name)
         if info is None:
             return
-        new_info = info.with_updates(**resolved_updates)
+        try:
+            new_info = info.with_updates(**resolved_updates)
+        except ValidationError as exc:
+            self._show_error(f"{name}: {error_summary(exc)}")
+            return
         self._dev.start_setup_device(SetupDeviceRequest(name=name, info=new_info))
 
     def _resolve_panel_updates(
