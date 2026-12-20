@@ -194,7 +194,7 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 有點的 `routing.evolve` 隨結果回傳一份不可變的 `RoutingFacts`。紀錄不含密度，也不延長 `ModelSource` 的壽命。保留結果時一起保存 `EvolutionResult.routing_facts`；合成多次結果時依演化順序接起來。換 Engine 或物理輸入改變時，由呼叫端丟掉保存的結果和紀錄。
 
-以原 `ModelSource`、保存的紀錄、相同的 `budget`、有效 `families` 和 `routes` 呼叫 [`routing.reuse`](../routing.py)。它以目前 history 的用量逐段比價，不建 geometry，也不演化。全部通過才回 `True`；路由改變或 history 清除時回 `False`，呼叫端要重算。第一份不通過就停止，已通過的用量會記入；相同內容不重複計數。沒有點的演化不帶紀錄，拿空紀錄要求重用會拋 `ValueError`。
+以原 `ModelSource`、保存的紀錄、相同的 `budget`、有效 `families` 和 `routes` 呼叫 [`routing.reuse`](../routing.py)。它以目前 history 的用量逐段比價，不建 geometry，也不演化。全部通過才回 `True`。路由改變、history 清除，或用量增加到[單音成本下界](kernels/README.md#成形單音)不足以確認原選擇時，回 `False`，呼叫端要重算。重算仍可能選到原路由。第一份不通過就停止，已通過的用量會記入；相同內容不重複計數。沒有點的演化不帶紀錄，拿空紀錄要求重用會拋 `ValueError`。
 
 模擬環境如何保存和淘汰結果與紀錄，見 [Simulators〈Preparation cache〉](../../simulators/README.md#preparation-cache)。
 
