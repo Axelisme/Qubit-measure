@@ -904,7 +904,7 @@ class FTFSource:
         self.evaluations: tuple[FTFNumericUse, ...] = ()
         self._session: FTFAcquire | None = None
         self._facts: FTFModelFacts | None = None
-        self._photon_tables = PhotonTableCache()
+        self._photon_tables = PhotonTableCache(fixed_losses=settings.drift is None)
         self.preparation_cache: PreparationCache[_Prepared] = PreparationCache()
         self._dimensions: OrderedDict[bytes, int] = OrderedDict()
         self.envelope_encoder = EnvelopeEncoder()
@@ -1007,8 +1007,10 @@ class FTFSource:
 
         Inputs follow PhotonTransitions: a DC joint model, its two resonators,
         zero-based cavity index, and maximum mean photon count. The caller
-        decides whether a read needs a table. Tables survive acquire boundaries
-        but not environment close. A closed source raises RuntimeError.
+        decides whether a read needs a table. Memory entries survive acquires
+        until eviction or close. Only fixed-loss sources read or publish disk
+        entries on a memory miss. A closed source raises RuntimeError. Invalid
+        indices, ceilings or cache settings raise ValueError.
         """
         if self._closed:
             raise RuntimeError("FTF source is closed")

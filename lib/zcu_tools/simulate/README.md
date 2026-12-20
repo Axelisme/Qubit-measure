@@ -39,6 +39,15 @@
 
 [`lines.FluxLine`／`FilteredFlux`](lines.py) 先對各 source 套 causal delay 與 scalar filter，再混合到任意正數個 reduced-flux loops；DC 向量與迴路數須相符且有限。`DistortionTerm` 將帶符號的指數權重與正衰減時間加到 base lowpass step response。零 base time constant 保留瞬時 feedthrough；空 terms 保留一階響應。被動尾巴在一發內無 cutoff，不跨 shot。Planner 負責把連續磁通轉成演化輸入；線路工具不凍結讀出。[`ControlSequence`／`Envelope`](evolution/controls.py) 與 [`NumericModel`](evolution/model.py) 是連續控制與物理模型的數值輸入，本身不是取數 backend。
 
+## 確定性數值的磁碟快取
+
+[`simulate.numeric_cache.NumericCache`](numeric_cache.py) 只收[逐項核准的數值](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。數值 owner 給固定名稱、正整數版本與完整輸入鍵，負責編解碼、驗證與重建。數值語意或格式改變就升版。儲存層以 SHA-256 核對鍵與內容，不能代替數值驗證。首例見 [FTF 光子躍遷表](../simulators/ftf/physics/README.md#固定損耗的磁碟表)。
+
+- 預設 `ZCU_TOOLS_SIM_CACHE=on`。建構前設為 `off` 可略過這一層，不影響記憶體或 Numba。其他值會拋 `ValueError`。
+- 只用可信的本機個人目錄。SQLite 位於 `<user-cache-root>/simulation/numerics.sqlite3`，根目錄沿用 [Numba 的解析規則](#numba-machine-code-cache)。Windows 只用可保存 ACL 的本機磁碟。除目前使用者、系統和管理員外，其他帳戶不得在快取目錄或既有 SQLite 檔案取得權限。快取不放寬或修補權限，不使用網路磁碟。需要手動清理時，先關閉所有使用它的程序，再移除 `simulation/`，不要刪整個快取根目錄。
+- 每筆最多 16 MiB。寫入或通過完整性檢查的磁碟讀取會更新使用日。UTC 日期相差 30 天即過期，下次存取資料庫時清理。記憶體命中不續期。所有 owner 與版本合計超過 1 GiB 時，按寫入順序淘汰。索引、空頁與交易日誌不計入，刪除資料不代表檔案立即縮小。
+- 多個程序可以同時重算。每次寫入在同一交易內替換舊值及淘汰，讀者只會取得完整內容或未命中。鎖忙超過 20 ms、權限不足或資料庫損壞時會警告並略過失敗的操作，不自動刪庫。
+
 ## Numba machine-code cache
 
 只從 `zcu_tools.simulate` 匯入 `value2flux` 或 `flux2value` 只需要 NumPy，不載入 Numba／SciPy、不掃描來源、不碰快取儲存區，也不設定 Numba 政策。首次匯入 `simulate.evolution`、`simulate.adc` 或 `simulate.compilation` 時，[共用 bootstrap](_numba_cache.py) 在 dispatcher 建立前設定一次程序全域的 Numba 快取。初始化失敗會傳遞例外；下次匯入會重試。
