@@ -2,7 +2,7 @@
 
 # 測試套件
 
-[Repository 測試契約](../CLAUDE.md#4-實作與測試)管路徑對應和狀態隔離；[程式碼品質〈測試驗證可觀察契約〉](../docs/code-quality.md#測試驗證可觀察契約)管測試範圍和斷言。本頁的 task scratch 指[目前任務的暫存目錄](../CLAUDE.md#暫存檔生命週期)。
+本頁管測試的[路徑對應](#路徑對應)、[狀態隔離](#狀態隔離)與執行方式；[程式碼品質〈測試驗證可觀察契約〉](../docs/code-quality.md#測試驗證可觀察契約)管測試範圍和斷言。本頁的 task scratch 指[目前任務的暫存目錄](../docs/workspace.md#暫存檔生命週期)。
 
 | 管轄本套件的 ADR | 用它決定什麼 |
 | --- | --- |
@@ -13,10 +13,27 @@
 ## 放置新增測試
 
 1. 先找擁有這項行為的模組及既有測試。在同一契約的測試檔加 regression。責任可獨立命名時才另建 `test_*.py`，不按票號或階段切檔。依語意判讀名稱，例如 `T1` 可指物理量。案例名稱寫情境與預期結果。
-2. 以 [repository 路徑契約](../CLAUDE.md#4-實作與測試)找到對應目錄，跨模組測試放在擁有整合行為的一側。不要另建頂層 unit／integration／e2e 目錄。Notebook helper 的公開契約放在 helper 的模組路徑，不必為了測試把它提升成通用工具。
+2. 依[路徑對應](#路徑對應)找到目錄，跨模組測試放在擁有整合行為的一側。不要另建頂層 unit／integration／e2e 目錄。Notebook helper 的公開契約放在 helper 的模組路徑，不必為了測試把它提升成通用工具。
 3. 核對這次新增的斷言可區分正確和錯誤結果，再依[公開接縫與協作者替換規則](../docs/code-quality.md#測試驗證可觀察契約)選測法。碰到 registry 或 cache 時，先查所在目錄的 fixture 與 guard。
 
 依 [ADR-0072〈分層〉](../docs/adr/0072-module-boundaries.md#分層)檢查框架測試是否依賴 lab 定義。Review 在正常目錄布局查 import，不靠搬開 `zcu_lab/`、改 `ZCU_LAB` 或裝 import hook。[實驗定義](#實驗定義)另有離線流程。
+
+### 路徑對應
+
+測試位於 root `tests/`，檔名使用 `test_*.py`。含 `test_*.py` 的目錄必須對應一個實際存在的模組目錄。對應是模組層級，檔名不受約束。
+
+| `tests/` 下的路徑 | 對應的模組目錄 |
+| --- | --- |
+| `apps`、`mcp_servers`、`migrations`、`scripts`、`tools`、`zcu_lab` | repo root 的同名目錄 |
+| 其餘 | `lib/zcu_tools/` 之下 |
+
+`contract` 與 `parity` 為保留名稱，豁免該段及其以下，但其前的路徑前綴仍須對應。新增保留名稱需使用者同意。
+
+用 `tools/check_quality.py test-paths` 判定。只看本次改動觸及的路徑；若有既有違規，不以全庫總數判定本次改動。
+
+### 狀態隔離
+
+測試不依賴外部狀態。修改 module-level 集合、cache、registry 等 mutable state 後必須還原。共用狀態的測試在 module 前後比對，並由 guard 指出污染者。
 
 ### 跨接縫時找哪個 owner
 
@@ -35,7 +52,7 @@
 
 ## Fixture 與測試支援碼
 
-一檔專用的 fixture 留在測試檔。跨檔共用放到最近的 `conftest.py`，全套件才放 root。目錄決定可見範圍，`scope=` 決定實例活多久。共用 setup 須有相同語意，不靠多個旗標混用。不 import `conftest.py` 或其他 `test_*.py`；可匯入的 builder、fake 和 recorder 用獨立支援模組。替身沿用[型別契約](../CLAUDE.md#2-守住決策與-scope-邊界)，用相容 fake；fixture 型別過寬時用 runtime assertion 收窄。故意輸入錯型別的案例不把公開簽名放寬成 `Any`。
+一檔專用的 fixture 留在測試檔。跨檔共用放到最近的 `conftest.py`，全套件才放 root。目錄決定可見範圍，`scope=` 決定實例活多久。共用 setup 須有相同語意，不靠多個旗標混用。不 import `conftest.py` 或其他 `test_*.py`；可匯入的 builder、fake 和 recorder 用獨立支援模組。替身沿用[型別契約](../docs/code-quality.md#在適當位置建立資料與錯誤契約)，用相容 fake；fixture 型別過寬時用 runtime assertion 收窄。故意輸入錯型別的案例不把公開簽名放寬成 `Any`。
 
 | 需要 | 入口與用法 |
 | --- | --- |
