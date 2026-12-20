@@ -60,17 +60,17 @@ class Producer:
     ) -> list[NDArray[np.float64]]:
         self.calls += 1
         if self.ending == "before_data":
-            assert self.root.cancel("acquire").cancelled
+            assert self.root.cancel("acquire").accepted
             raise StoppedPartialAcquireError("no completed round")
         if self.ending == "interrupt":
             raise KeyboardInterrupt("producer interrupted")
         raw = [np.array([7.0])]
         round_hook(1, raw, cancel_flag)
         if self.ending in {"finite", "failure"}:
-            assert self.root.cancel("acquire").cancelled
+            assert self.root.cancel("acquire").accepted
         elif self.ending == "final_hook":
             round_hook(rounds, raw, cancel_flag)
-            assert self.root.cancel("acquire").cancelled
+            assert self.root.cancel("acquire").accepted
         if self.ending == "failure":
             raise self.error
         return raw
@@ -152,7 +152,7 @@ def test_external_stop_observer_runs_after_cleanup_once_and_isolates_next_acquir
     ):
 
         def on_stop() -> None:
-            assert root.active_path == sched.scope.path
+            assert root.live_paths == [sched.scope.path]
             assert bars and all(bar.closed for bar in bars)
             observed.append(producer.calls)
 
@@ -181,7 +181,7 @@ def test_external_stop_observer_runs_after_cleanup_once_and_isolates_next_acquir
             assert observed == ([1] if cancelled else [])
             assert producer.calls == 2
             assert not sched.is_stop()
-    assert root.active_path == "run"
+    assert root.live_paths == ["run"]
     assert not root.stop.is_set()
 
 
@@ -272,7 +272,7 @@ def test_exception_does_not_report_cooperative_stop(entry: Entry, ending: str) -
             assert caught.value is cause
         assert producer.calls == (3 if ending == "failure" else 1)
         assert observed == []
-        assert root.active_path == sched.scope.path
+        assert root.live_paths == [sched.scope.path]
         assert all(bar.closed for bar in bars)
 
 
@@ -299,5 +299,5 @@ def test_stop_callback_failure_propagates_without_retry_or_outcome_change(
         assert producer.calls == 1
         assert sched.outcome.status == "completed"
         assert not sched.is_stop()
-        assert root.active_path == sched.scope.path
-    assert root.active_path == "run"
+        assert root.live_paths == [sched.scope.path]
+    assert root.live_paths == ["run"]

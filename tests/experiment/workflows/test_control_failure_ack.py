@@ -119,8 +119,7 @@ def test_engine_root_selector_does_not_add_another_loop_acknowledgement(
                 "Engine must use the Host's immediate root acceptance"
             )
             acknowledgement = caller.result(timeout=5)
-            assert acknowledgement.cancelled
-            assert acknowledgement.active_path == "workflow:example"
+            assert acknowledgement.accepted
             assert not execution.done(), (
                 "The root acknowledgement is not a drain receipt"
             )

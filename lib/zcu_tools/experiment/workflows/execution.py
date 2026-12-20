@@ -319,15 +319,13 @@ class WorkflowRun[P: BaseModel, T: BaseModel, Summary: BaseModel | None, C]:
         label, sequence = parse_cancel_scope(scope, expected)
         if label in {self._host.root.kind, self._host.root.path} and sequence is None:
             if not self._request_stop():
-                return CancelResult(False, "scope not active", self._host.active_path)
-            result = self._host.cancel()
+                return CancelResult(False, "scope not active")
+            self._host.cancel()
             # Stop remains accepted if Host drained before owner finalization.
-            return CancelResult(
-                True, "scope cancellation requested", result.active_path
-            )
+            return CancelResult(True, "scope cancellation requested")
         with self._lock:
             if self._lifecycle in _TERMINAL:
-                return CancelResult(False, "scope not active", self._host.active_path)
+                return CancelResult(False, "scope not active")
         return self._host.cancel(scope, expected=expected)
 
     def pending_question(self) -> PendingQuestion | None:
@@ -488,7 +486,6 @@ class WorkflowRun[P: BaseModel, T: BaseModel, Summary: BaseModel | None, C]:
                 self._reason,
                 self._displays.snapshot(),
                 self.pending_question(),
-                self._host.active_path,
                 self._host.live_paths,
             )
 

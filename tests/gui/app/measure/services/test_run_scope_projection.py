@@ -16,16 +16,15 @@ def test_run_scope_reports_fork_candidates_and_exact_leaf_selection() -> None:
             context.scope.branch("operation", name="T1") as first,
             context.scope.branch("operation", name="T1") as second,
         ):
-            assert service.status_scope(token) == "run"
             paths = ["run/operation:T1#1", "run/operation:T1#2"]
             assert service.live_paths_scope(token) == paths
             rejected = service.cancel_scope(token, "operation:T1")
-            assert (rejected.cancelled, rejected.reason) == (False, "ambiguous")
+            assert (rejected.accepted, rejected.reason) == (False, "ambiguous")
             assert rejected.candidates == paths
             assert not first.cancelled and not second.cancelled
-            assert service.cancel_scope(token, paths[1]).cancelled
+            assert service.cancel_scope(token, paths[1]).accepted
             assert not first.cancelled and second.cancelled
-            assert service.cancel_scope(token, "operation:T1#1").cancelled
+            assert service.cancel_scope(token, "operation:T1#1").accepted
         return RunRecord(None, object())
 
     adapter.run.side_effect = run

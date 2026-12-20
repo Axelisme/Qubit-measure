@@ -45,7 +45,7 @@ Run、Analysis、Post 和 Workflow 的具名圖用兩欄圖磚，每頁最多四
 
 按鈕由左至右為 Refresh、Defaults、Start。Defaults 和 Refresh 在相同條件下顯示並可按，分頁執行中兩者都不顯示。Defaults 與實驗分頁共用確認文字；取消不讀儀器、不重設。確認後，重設成功才清掉兩份表單的未提交文字。Refresh 或 Defaults 失敗時，未提交文字保留，原因顯示在分頁的訊息列。Workflow 失敗時，訊息列顯示作者例外或背景錯誤的原因，到下次 Start 才清掉；取消與完成不顯示錯誤。來源與草稿的契約見 [Workflow hosting](../README.md#workflow-hosting)。
 
-新的 Ask 切到問題頁，badge 顯示等待回答，從別的 tab 點 badge 可回到 pending Ask。該頁用作者問題與 owner 交的 schema 顯示 JSON 答案欄，送出時帶畫面上那一題的 request ID，不重新查目前 ID。`last_exchange` 的 submitted、answered 和 cancelled 分別顯示「回答已提交」、「已回答」、「提問已取消」；已取消不能再答。`active_path` 顯示到第一分岔的路徑，`live_paths` 逐行顯示完整葉路徑；只有一條且與 `active_path` 相同時不重複列。這些事實與 [Workflow RPC](../remote/README.md#workflow-namespace) 共用。
+新的 Ask 切到問題頁，badge 顯示等待回答，從別的 tab 點 badge 可回到 pending Ask。該頁用作者問題與 owner 交的 schema 顯示 JSON 答案欄，送出時帶畫面上那一題的 request ID，不重新查目前 ID。`last_exchange` 的 submitted、answered 和 cancelled 分別顯示「回答已提交」、「已回答」、「提問已取消」；已取消不能再答。`live_paths` 逐行顯示目前位置，每個分支一條完整路徑；還沒有 native status 時隱藏。這些事實與 [Workflow RPC](../remote/README.md#workflow-namespace) 共用。
 
 Busy Stop 在 Remote holder 下仍可按。因 [Start 的 operation ID 不等於 native Run ID](../remote/README.md#workflow-namespace)，尚無 native Run ID 時先回 `Workflow has not started`，不收回控制或取消 pending Start。有 Run ID 才取回 locked Local，再交給同一 facet。回答和 Tunables 仍須 holder。關 tab 被拒則保留畫面；接受後才解除訂閱、editor 和 timer，再刪子元件。關閉是否允許見 [Workflow hosting](../README.md#workflow-hosting)。
 

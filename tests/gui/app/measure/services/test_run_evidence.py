@@ -175,12 +175,11 @@ def test_scoped_acquire_cancel_keeps_run_live_and_publishes_partial_metadata(
         schedule = context.scope.branch("schedule")
         first = schedule.branch("acquire")
         try:
-            assert service.status_scope(token) == "run/schedule#1/acquire#1"
+            assert service.live_paths_scope(token) == ["run/schedule#1/acquire#1"]
             rejected = service.cancel_scope(token, scope="acquire", expected=2)
-            assert not rejected.cancelled
+            assert not rejected.accepted
             assert rejected.reason == "sequence mismatch"
-            accepted = service.cancel_scope(token, scope="acquire#1")
-            assert accepted.cancelled
+            assert service.cancel_scope(token, scope="acquire#1").accepted
             acquisitions.append(first.cancelled)
         finally:
             first.release()
@@ -201,11 +200,11 @@ def test_scoped_acquire_cancel_keeps_run_live_and_publishes_partial_metadata(
     outcome = handles.poll(token)
     assert outcome is not None and outcome.status == "finished"
     assert acquisitions == [True, False]
-    assert not service.cancel_scope(token, scope="acquire").cancelled
+    assert not service.cancel_scope(token, scope="acquire").accepted
 
     def next_run(*_args: object, context: RunContext) -> object:
         rejected = service.cancel_scope(token, scope="run")
-        assert not rejected.cancelled
+        assert not rejected.accepted
         assert rejected.reason == "scope not active"
         assert not context.scope.stop.is_set()
         return record
@@ -232,7 +231,7 @@ def test_stop_request_without_native_metadata_resets_before_next_run(
     def partial(*_args: object, context: RunContext) -> object:
         child = context.scope.branch("acquire")
         if frontend_request:
-            assert service.cancel_scope(token, scope="acquire").cancelled
+            assert service.cancel_scope(token, scope="acquire").accepted
         else:
             child.stop.set(reason="author-local stop")
         child.release()

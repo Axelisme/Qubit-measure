@@ -49,11 +49,7 @@ def test_root_cancel_reuses_acceptance_while_first_loop_notification_is_pending(
             first_ack = first.result(timeout=2)
             second_ack = second.result(timeout=2)
             assert first_ack == second_ack
-            assert (first_ack.cancelled, first_ack.active_path, root.cancelled) == (
-                True,
-                "workflow:synthetic",
-                True,
-            )
+            assert first_ack.accepted and root.cancelled
             hold.release.set()
             assert cleanup_entered.wait(5), "Accepted Stop reaches authored finally"
             assert not execution.done(), (

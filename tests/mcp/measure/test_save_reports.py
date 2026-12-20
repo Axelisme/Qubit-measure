@@ -226,7 +226,6 @@ def test_recipe_save_keeps_each_attempt_in_terminal_and_full_status(
             failed = fail_second_save and index == 1
             assert saved["status"] == ("failed" if failed else "completed")
             assert saved["run_id"] == run["run_id"] == "native-1"
-            assert len(saved["reports"]) == 1
             assert len(saved["outputs"]) == len(formats)
             assert {output["format"]: output for output in saved["outputs"]} == {
                 output_format: {
@@ -342,7 +341,6 @@ def test_needs_parameters_retains_previous_run_save_result(
             assert first["save_errors"] == []
             [receipt] = first["saves"]
             assert (receipt["status"], receipt["run_id"]) == ("completed", "native-1")
-            assert len(receipt["reports"]) == 1
         assert [
             params["run_operation_id"]
             for method, params in client.transport.sent

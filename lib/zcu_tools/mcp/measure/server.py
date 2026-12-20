@@ -94,7 +94,8 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext  # noqa: E402
 # v133: Fixed draft tools forward logical tab cfg reads, descriptions and edits.
 # v134: recipe_run executes a recipe file by path and replaces per-recipe tools.
 # v135: Recipe executions drop phase; status already tells live from finished.
-MCP_VERSION = 135
+# v136: Replies report live_paths only, cancel receipts use accepted, saves keep outputs only.
+MCP_VERSION = 136
 
 _SERVER_INSTRUCTIONS = """\
 Attach with connect and inspect connect.status before acting. Launch a GUI only

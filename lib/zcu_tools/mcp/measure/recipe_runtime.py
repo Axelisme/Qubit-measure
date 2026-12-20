@@ -92,21 +92,7 @@ def _figure_image(reply: Mapping[str, object]) -> PngImage:
     return validated_png(base64.b64decode(encoded, validate=True))
 
 
-@dataclass(frozen=True)
-class ScopeProjection:
-    """Recipe/GUI path observation, not a cross-process atomic snapshot.
-
-    active_path is the single chain from the root through the first fork.
-    live_paths lists every live leaf's full composite path, including the root
-    when no descendants live. GUI run roots are omitted from composite paths.
-    """
-
-    active_path: str
-    live_paths: list[str]
-
-
 class _ScopeReply(BaseModel):
-    active_path: str
     live_paths: list[str]
 
 
@@ -292,25 +278,28 @@ class RecipeRuntime:
         with self._lock:
             return deepcopy(self._run_progress)
 
-    def scope_status(self) -> ScopeProjection:
-        """Read the local tree and project descendants of its exact GUI Run.
+    def live_paths(self) -> list[str]:
+        """Read every live leaf's full path, including the active GUI Run's tail.
 
-        Local binding/path reads share the host control sequence. The GUI
-        observes its own tree under its lock. Released handles contribute no
-        tail; transport errors propagate without reconnecting or inventing paths.
+        Each live branch contributes one path in child birth order; an idle
+        script lists only its root. GUI run roots are omitted. Local binding and
+        path reads share the host control sequence, while the GUI observes its
+        own tree under its lock, so this is not a cross-process atomic snapshot.
+        Released handles contribute no tail; transport errors propagate without
+        reconnecting or inventing paths.
         """
 
-        def local() -> tuple[int | None, str | None, ScopeProjection]:
+        def local() -> tuple[int | None, str | None, list[str]]:
             return (
                 self._run_handle,
                 None if self._run_scope is None else self._run_scope.path,
-                ScopeProjection(self.host.active_path, self.host.live_paths),
+                self.host.live_paths,
             )
 
         try:
             handle, prefix, paths = self.host.control(local)
         except RuntimeError:
-            return ScopeProjection(self.host.active_path, self.host.live_paths)
+            return self.host.live_paths
         if handle is None or prefix is None:
             return paths
         reply = _ScopeReply.model_validate(
@@ -319,22 +308,14 @@ class RecipeRuntime:
             )
         )
         leaves: list[str] = []
-        for path in paths.live_paths:
+        for path in paths:
             if path == prefix and reply.live_paths:
                 leaves.extend(
                     self._scope_path(prefix, leaf) for leaf in reply.live_paths
                 )
             else:
                 leaves.append(path)
-        active = paths.active_path
-        if active == prefix:
-            active = self._scope_path(prefix, reply.active_path)
-        return ScopeProjection(active, leaves)
-
-    @property
-    def active_path(self) -> str:
-        """Read the unique composite chain through the first live fork."""
-        return self.scope_status().active_path
+        return leaves
 
     def cancel(
         self,
@@ -347,7 +328,7 @@ class RecipeRuntime:
 
         run keeps Run-only admission. Fine selectors and composite full paths
         bind to the current tab.run handle; an explicit op must match it.
-        Preserve GUI refusal reasons and project paths/candidates, without
+        Preserve GUI refusal reasons and project candidate paths, without
         claiming that either acknowledgement proves cleanup has completed.
         """
         label, _sequence = parse_cancel_scope(scope, expected)
@@ -355,31 +336,29 @@ class RecipeRuntime:
         if label not in {"schedule", "acquire", "run"} and not full_path:
             return self.host.cancel(scope, expected=expected)
 
-        def local() -> CancelResult | tuple[int | None, str, str]:
+        def local() -> CancelResult | tuple[int | None, str]:
             if op is not None and self._run_handle != op:
-                return CancelResult(False, "scope not active", self.host.active_path)
+                return CancelResult(False, "scope not active")
             run = self._run_scope
             if run is None:
                 if full_path:
                     return self.host.cancel(scope, expected=expected)
-                return CancelResult(False, "no run in progress", self.host.active_path)
+                return CancelResult(False, "no run in progress")
             if label == "run":
                 return self.host.cancel(scope, expected=expected)
             if full_path and not scope.startswith(run.path + "/"):
                 return self.host.cancel(scope, expected=expected)
-            return self._run_handle, run.path, self.host.active_path
+            return self._run_handle, run.path
 
         try:
             target = self.host.control(local)
         except RuntimeError:
-            return CancelResult(False, "no run in progress", self.host.active_path)
+            return CancelResult(False, "no run in progress")
         if isinstance(target, CancelResult):
-            if op is not None and target.reason == "scope not active":
-                return replace(target, active_path=self.active_path)
             return target
-        handle, prefix, local_path = target
+        handle, prefix = target
         if handle is None:
-            return CancelResult(False, "no run in progress", local_path)
+            return CancelResult(False, "no run in progress")
         selector = "run/" + scope[len(prefix) + 1 :] if full_path else scope
         reply = self._tools.gui.read_internal(
             "operation.cancel_scope",
@@ -387,14 +366,8 @@ class RecipeRuntime:
             operation_handle=handle,
         )
         result = TypeAdapter(CancelResult).validate_python(reply)
-        active = (
-            self._scope_path(prefix, result.active_path)
-            if local_path == prefix
-            else local_path
-        )
         return replace(
             result,
-            active_path=active,
             candidates=[self._scope_path(prefix, path) for path in result.candidates],
         )
 
@@ -637,7 +610,7 @@ class RecipeRuntime:
             return AnalysisResult(TypeAdapter(result).validate_python(analysis.result))
 
     def save(self, tab: str) -> SaveResult:
-        """Save all fixed Run outputs once and retain the complete owner report."""
+        """Save all fixed Run outputs once and retain the per-file results."""
         with self._failure_phase("image_save"):
             return self._save(self._current_runs[tab])
 

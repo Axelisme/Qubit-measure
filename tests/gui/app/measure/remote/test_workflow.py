@@ -443,13 +443,12 @@ def test_workflow_scoped_cancel_uses_native_host_and_preserves_stop(workflow_rpc
     rejected = result(
         rpc, "workflow.cancel", run_id=RUN_ID, scope="workflow", expected=1
     )
-    assert rejected["cancelled"] is False
+    assert rejected["accepted"] is False
     assert rejected["reason"] == "sequence mismatch"
-    assert rejected["active_path"] == "workflow:asking"
     status = result(rpc, "workflow.status", run_id=RUN_ID)
-    assert status["status"]["active_path"] == "workflow:asking"
+    assert status["status"]["live_paths"] == ["workflow:asking"]
     accepted = result(rpc, "workflow.cancel", run_id=RUN_ID, scope="workflow:asking")
-    assert accepted["cancelled"] is True
+    assert accepted["accepted"] is True
     result(rpc, "workflow.stop", run_id=RUN_ID)
     qt_until(lambda: not facet.tabs()[0].busy, label="script Stop terminal delivery")
     assert (
@@ -470,7 +469,7 @@ def test_cancel_without_scope_stops_the_whole_workflow(workflow_rpc, tmp_path):
             lambda: facet.pending_question(RUN_ID) is not None,
             label="native Ask before root cancel",
         )
-        assert client.call("cancel", {"run_id": RUN_ID})["cancelled"] is True
+        assert client.call("cancel", {"run_id": RUN_ID})["accepted"] is True
         qt_until(lambda: not facet.tabs()[0].busy, label="root cancel delivery")
         status = client.call("workflow_status", {"run_id": RUN_ID})["status"]
         assert status["lifecycle"] == "cancelled"

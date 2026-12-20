@@ -55,7 +55,7 @@ Workflow 的讀回與完整 cfg 提交見 [Workflow〈Operation 與控制〉](wo
 
 Recipe 與 Workflow 各有自己的上層環境，共用 [`ScriptHost`](script_host.py) 的 native async 協作。共用規則及終局時機見 [ADR-0095](../../../docs/adr/0095-workflow-recipe-cooperation.md)。建構 Host 不開 thread 或 loop；caller 在 worker 上 `run(coroutine)` 一次，framework 不 cancel 作者 Task。`call(fn, scope=..., name=...)` 建 operation child，再由 executor 跑 `fn(CallContext)`，回 `CallResult`；只取消 child 時仍交付返回值。根 Stop 先讓 in-flight call 收尾並發布成功 completion，再 raise `ScriptCancelled`；真正的 fn 或 hook 錯誤優先。`ask` 的 answer 以 request ID 配對，不合的答案不消耗 pending question。`control` 只允許短的同步 memory callback，不可阻塞、做 I/O 或重入作者；`cancel` 的 ack 不是 drain。完整的回呼時序、lock 和關閉契約見 [`ScriptHost` 的 docstring](script_host.py)。
 
-[`Scope`](scope.py) 是具名的顯式父子邊界。用 `child(label)` 或 `branch(kind, name=...)` 建子 scope，用 `with` 或 `release()` 收尾；解除只改父子關係。`active_path` 在第一個 fork 停，`live_paths` 回全部葉路徑。Selector 唯一才取消，不任選最新；[`StopSignal`](stop_signal.py) 向下傳遞，不上交錯誤或完整度。Scope 不依賴 WorkflowEnv；共用 operation 型別見 [`operations.py`](operations.py)。Notebook／Workflow 的外部取消與單次 acquire 的分界見 [Runtime〈Stop 與 Retry〉](v2/runtime/README.md#stop-與-retry)。Workflow 的目錄與 commit 見 [Workflow〈Record 與目錄〉](workflows/README.md#record-與目錄)。
+[`Scope`](scope.py) 是具名的顯式父子邊界。用 `child(label)` 或 `branch(kind, name=...)` 建子 scope，用 `with` 或 `release()` 收尾；解除只改父子關係。`live_paths` 回全部存活葉的完整路徑；沒有子 scope 時只有自己。Selector 唯一才取消，不任選最新；[`StopSignal`](stop_signal.py) 向下傳遞，不上交錯誤或完整度。Scope 不依賴 WorkflowEnv；共用 operation 型別見 [`operations.py`](operations.py)。Notebook／Workflow 的外部取消與單次 acquire 的分界見 [Runtime〈Stop 與 Retry〉](v2/runtime/README.md#stop-與-retry)。Workflow 的目錄與 commit 見 [Workflow〈Record 與目錄〉](workflows/README.md#record-與目錄)。
 
 ## Offline experiment probe
 

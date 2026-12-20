@@ -14,24 +14,23 @@ ReplyDetail = Literal["summary", "full"]
 
 def project_control(snapshot: dict[str, Any]) -> dict[str, Any]:
     """Return stop acknowledgement, not proof of operation completion."""
-    result = {
-        key: snapshot[key]
-        for key in (
-            "execution",
-            "status",
-            "phase",
-            "cancel_requested",
-            "op",
-            "gui_cancel",
-            "cancelled",
-            "reason",
-            "active_path",
-            "candidates",
-        )
-        if key in snapshot
-    }
-    result["run_op"] = snapshot.get("run_op")
-    return deepcopy(result)
+    return deepcopy(
+        {
+            key: snapshot[key]
+            for key in (
+                "execution",
+                "status",
+                "phase",
+                "cancel_requested",
+                "op",
+                "gui_cancel",
+                "accepted",
+                "reason",
+                "candidates",
+            )
+            if key in snapshot
+        }
+    )
 
 
 def _pane(execution: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -130,9 +129,11 @@ def _destination(native: dict[str, Any] | None) -> dict[str, Any]:
     return {"entry_name": native["entry_name"], "point": native["point"]}
 
 
-def _writeback(snapshot: dict[str, Any]) -> dict[str, Any]:
-    primary = snapshot.get("writeback") or {}
-    post = snapshot.get("post_writeback") or {}
+def _writeback(
+    primary_execution: dict[str, Any] | None, post_execution: dict[str, Any] | None
+) -> dict[str, Any]:
+    primary = (primary_execution or {}).get("writeback") or {}
+    post = (post_execution or {}).get("writeback") or {}
     return {
         "destination": _destination(
             primary.get("destination_context") or post.get("destination_context")
@@ -142,15 +143,13 @@ def _writeback(snapshot: dict[str, Any]) -> dict[str, Any]:
             "post": [_candidate(item) for item in post.get("items", [])],
         },
         "requires": primary.get("requires", []) + post.get("requires", []),
-        "receipts": snapshot.get("written", ()),
+        "receipts": (),
     }
 
 
-def _analysis_step(
-    execution: dict[str, Any] | None, start: dict[str, Any] | None
-) -> dict[str, Any]:
+def _analysis_step(execution: dict[str, Any] | None) -> dict[str, Any]:
     if execution is None:
-        return _step(start["status"] if start else "not_started", start)
+        return _step("not_started")
     outcome = execution.get("operation_outcome")
     if outcome is not None:
         return _step(outcome["status"], outcome)
@@ -165,31 +164,6 @@ def _analysis_step(
 
 def _analysis_save_step(execution: dict[str, Any] | None) -> dict[str, Any]:
     return _step(execution["save_status"] if execution else "not_started")
-
-
-def _analysis_envelope(snapshot: dict[str, Any]) -> dict[str, Any]:
-    """Locate an analysis-only execution in the shared summary, not a fake recipe."""
-    stage = snapshot["stage"]
-    return {
-        "execution": snapshot["execution"],
-        "recipe": None,
-        "tab": snapshot["tab"],
-        "op": snapshot["op"],
-        "run_op": None,
-        "status": snapshot["status"],
-        "phase": snapshot["phase"],
-        "cancel_requested": snapshot["cancel_requested"],
-        "run_start": {"status": "not_started"},
-        "raw_save": None,
-        "analysis_stage": stage,
-        "analysis": snapshot if stage == "primary" else None,
-        "post_analysis": snapshot if stage == "post" else None,
-        "writeback": snapshot["writeback"] if stage == "primary" else None,
-        "post_writeback": snapshot["writeback"] if stage == "post" else None,
-        "missing": [],
-        "error": snapshot["error"],
-        "recovery": snapshot.get("recovery"),
-    }
 
 
 def _script_execution(
@@ -276,110 +250,43 @@ def project_execution(
 def _analysis_execution(
     snapshot: dict[str, Any], *, detail: ReplyDetail
 ) -> dict[str, Any]:
-    """Project standalone analysis captures without recipe declarations."""
+    """Project one standalone analysis; the stage that did not run stays empty."""
     if detail == "full":
         return deepcopy(snapshot)
-    if "recipe" not in snapshot:
-        snapshot = _analysis_envelope(snapshot)
-    primary_execution = snapshot.get("analysis")
-    post_execution = snapshot.get("post_analysis")
-    current_execution = (
-        post_execution
-        if snapshot.get("analysis_stage") == "post"
-        else primary_execution
-    )
-    interaction = (current_execution or {}).get("interaction")
-    primary = _pane(primary_execution)
-    post = _pane(post_execution)
-    invalid = [
-        *(primary or {}).get("invalid", []),
-        *(post or {}).get("invalid", []),
-    ]
-    raw = snapshot["raw_save"]
-    reports = [
-        raw,
-        (primary_execution or {}).get("save_report"),
-        (post_execution or {}).get("save_report"),
-    ]
-    artifacts: dict[str, Any] = {}
-    run_id = None
-    for report in reports:
-        if report is None:
-            continue
-        run_id = report["run_id"]
-        for section, captures in report["artifacts"].items():
-            artifacts.setdefault(section, {}).update(captures)
-    raw_step = _raw_save_step(raw)
-    outcome = snapshot.get("run_outcome")
-    run = _step(
-        outcome["status"]
-        if outcome
-        else "running"
-        if snapshot["run_op"] is not None
-        else snapshot["run_start"]["status"],
-        outcome or snapshot.get("run_start"),
-    )
+    stage = snapshot["stage"]
+    primary = snapshot if stage == "primary" else None
+    post = snapshot if stage == "post" else None
+    report = snapshot["save_report"]
     return deepcopy(
         {
             "execution": snapshot["execution"],
-            "run_id": run_id,
-            "raw_data": (current_execution or {}).get("raw_data"),
-            "recipe": snapshot["recipe"],
+            "run_id": None if report is None else report["run_id"],
+            "raw_data": snapshot["raw_data"],
             "tab": snapshot["tab"],
             "op": snapshot["op"],
-            "run_op": snapshot["run_op"],
             "status": snapshot["status"],
             "phase": snapshot["phase"],
             "cancel_requested": snapshot["cancel_requested"],
             "steps": {
-                "run": run,
-                "raw_save": raw_step,
                 "analysis": {
-                    "primary": _analysis_step(
-                        primary_execution,
-                        snapshot.get("analysis_starts", {}).get("primary"),
-                    ),
-                    "post": _analysis_step(
-                        post_execution, snapshot.get("analysis_starts", {}).get("post")
-                    ),
+                    "primary": _analysis_step(primary),
+                    "post": _analysis_step(post),
                 },
                 "analysis_save": {
-                    "primary": _analysis_save_step(primary_execution),
-                    "post": _analysis_save_step(post_execution),
+                    "primary": _analysis_save_step(primary),
+                    "post": _analysis_save_step(post),
                 },
             },
-            "actual": {},
             "analysis": {
-                "stage": snapshot.get("analysis_stage"),
-                "primary": primary,
-                "post": post,
+                "stage": stage,
+                "primary": _pane(primary),
+                "post": _pane(post),
             },
-            "artifacts": artifacts,
-            "writeback": _writeback(snapshot),
-            "interaction": interaction,
-            "question_items": snapshot.get("question_items"),
-            "question_preview": snapshot.get("question_preview"),
-            "missing": snapshot["missing"],
-            "invalid": invalid,
+            "artifacts": {} if report is None else report["artifacts"],
+            "writeback": _writeback(primary, post),
+            "interaction": snapshot["interaction"],
+            "invalid": (snapshot["result"] or {}).get("invalid", []),
             "error": snapshot["error"],
-            "recovery": snapshot.get("recovery"),
+            "recovery": snapshot["recovery"],
         }
     )
-
-
-def _raw_save_step(raw: dict[str, Any] | None) -> dict[str, Any] | None:
-    """Describe raw Save evidence without inferring admission from absent reports."""
-    raw_step: dict[str, Any] | None = None
-    if raw is not None:
-        raw_artifacts = [
-            artifact
-            for section in raw["artifacts"].values()
-            for artifact in section.values()
-        ]
-        raw_step = _step(
-            "saved"
-            if raw_artifacts
-            and all(artifact["status"] == "Saved" for artifact in raw_artifacts)
-            else "incomplete"
-        )
-    return raw_step

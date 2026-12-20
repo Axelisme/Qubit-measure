@@ -141,7 +141,6 @@ def test_analysis_summary_retains_owner_raw_save_state_without_saving_raw(
     client = _client(tmp_path, clients, respond)
     reply = client.call("tab_analyze", {"tab": "t"})
     assert reply.data.get("raw_data") == {"run_id": "original-run", "saved": saved}
-    assert reply.data["steps"]["raw_save"] is None
     assert "tab.save_data" not in _methods(client)
     raw_data["saved"] = not saved
     assert client.call("status", {"execution": reply.data["execution"]})[
@@ -307,9 +306,7 @@ def test_analysis_initial_wait_and_status_share_the_same_summary(
     assert initial.data == summary
     assert {k: v for k, v in waited.data.items() if k != "elapsed_s"} == summary
     assert len(client.transport.sent) == before
-    assert summary["recipe"] is None
     assert summary["run_id"] == (None if outcome == "failed" else "run-a")
-    assert summary["run_op"] is None
     assert summary["analysis"]["stage"] == stage
     assert summary["steps"]["analysis"][stage]["status"] == (
         "failed" if outcome == "failed" else "finished"

@@ -35,7 +35,7 @@ from zcu_tools.mcp.measure.recipe_contracts import RecipeNeedsParameters
 from zcu_tools.mcp.measure.recipe_details import RecipeFailure, RecipeRunDetail
 from zcu_tools.mcp.measure.recipe_form import RecipeFormError
 from zcu_tools.mcp.measure.recipe_host import RecipeHost, RecipeHostFactory
-from zcu_tools.mcp.measure.recipe_runtime import PendingAnalysis, ScopeProjection
+from zcu_tools.mcp.measure.recipe_runtime import PendingAnalysis
 from zcu_tools.mcp.measure.recipe_writeback import WritebackQuestion
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 
@@ -77,7 +77,6 @@ class ScriptRecipeSnapshot:
     an empty tuple means no cfg diagnostics were supplied.
     input_schema is the JSON schema the rejected inputs had to match; None unless
     the recipe failed on its inputs.
-    active_path is the detached local host path; status adds the live GUI tail.
     finished_at is the UTC ISO-8601 terminal publication time, or None while live.
     """
 
@@ -95,7 +94,6 @@ class ScriptRecipeSnapshot:
     input_schema: dict[str, Any] | None = None
     preflight_runs: tuple[RecipeRun, ...] = ()
     details: tuple[RecipeRunDetail, ...] = ()
-    active_path: str = "recipe"
     finished_at: str | None = None
 
 
@@ -143,9 +141,6 @@ class ScriptRecipeExecution:
                 pending_question=deepcopy(self._progress.pending_question),
                 input_schema=deepcopy(self._progress.input_schema),
                 details=self._host.runtime.details() if self._host is not None else (),
-                active_path=self._host.scheduler.active_path
-                if self._host is not None
-                else "recipe",
             )
 
     def wait(self, timeout: float) -> ToolReply:
@@ -294,21 +289,17 @@ class ScriptRecipeExecution:
                 return {}
             return self._host.runtime.observed_run_progress()
 
-    def scope_status(self) -> ScopeProjection:
-        """Read composite active_path and structured live_paths without driving code."""
+    def live_paths(self) -> list[str]:
+        """Read local scopes plus the active GUI Run tail, without driving author code.
+
+        Before the recipe binds its GUI and after it ends, only the recipe root
+        is listed. GUI transport errors propagate.
+        """
         with self._condition:
             host = self._host
         if host is None:
-            path = f"recipe:{self._definition.name}"
-            return ScopeProjection(path, [path])
-        return host.runtime.scope_status()
-
-    @property
-    def active_path(self) -> str:
-        """Read local scopes plus the active GUI Run tail, without driving author code."""
-        with self._condition:
-            host = self._host
-        return "recipe" if host is None else host.runtime.active_path
+            return [f"recipe:{self._definition.name}"]
+        return host.runtime.live_paths()
 
     def cancel(
         self,
@@ -342,7 +333,7 @@ class ScriptRecipeExecution:
                     if label in {"run", "schedule", "acquire"}
                     else "scope not active"
                 )
-                result = CancelResult(accepted, reason, "recipe")
+                result = CancelResult(accepted, reason)
                 if accepted:
                     self._cancelled.set()
                     self._progress = replace(self._progress, cancel_requested=True)
@@ -351,7 +342,7 @@ class ScriptRecipeExecution:
         if result is None:
             assert host is not None
             result = host.runtime.cancel(scope, expected=expected, op=op)
-            if result.cancelled and label == "recipe":
+            if result.accepted and label == "recipe":
                 with self._condition:
                     self._cancelled.set()
                     self._progress = replace(self._progress, cancel_requested=True)

@@ -142,18 +142,12 @@ class WorkflowPane(QWidget):
         self._status.setObjectName("workflow.status")
         make_label_selectable(self._status)
         column.addWidget(self._status)
-        self._scope_labels: dict[str, QLabel] = {}
-        for name, tooltip in (
-            ("active_path", "Active chain through the first fork"),
-            ("live_paths", "Live scope leaves, one full path per line"),
-        ):
-            label = QLabel(parent)
-            label.setObjectName(f"workflow.{name}")
-            label.setToolTip(tooltip)
-            label.setWordWrap(True)
-            make_label_selectable(label)
-            column.addWidget(label)
-            self._scope_labels[name] = label
+        self._live_paths = QLabel(parent)
+        self._live_paths.setObjectName("workflow.live_paths")
+        self._live_paths.setToolTip("Where the workflow is now, one path per branch")
+        self._live_paths.setWordWrap(True)
+        make_label_selectable(self._live_paths)
+        column.addWidget(self._live_paths)
 
     def _add_ask_page(self) -> None:
         page = QWidget(self._subtabs)
@@ -270,16 +264,10 @@ class WorkflowPane(QWidget):
         if status is not None:
             lifecycle = status.lifecycle
         self._status.setText(lifecycle)
-        self._scope_labels["active_path"].setText(
-            "" if status is None else status.active_path
-        )
-        self._scope_labels["live_paths"].setText(
+        self._live_paths.setText(
             "" if status is None else "\n".join(status.live_paths)
         )
-        self._scope_labels["active_path"].setVisible(status is not None)
-        self._scope_labels["live_paths"].setVisible(
-            status is not None and status.live_paths != [status.active_path]
-        )
+        self._live_paths.setVisible(status is not None)
         writable = self._writable
         lease_active = self._ctrl.has_active_run_lease()
         idle = writable and not lease_active and not snapshot.busy

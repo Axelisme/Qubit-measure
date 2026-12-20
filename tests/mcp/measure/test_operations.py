@@ -200,7 +200,7 @@ def test_status_indexes_gui_operations_and_session_executions(
         "entry": replies["entry.info"]["entry"],
         "files": replies["entry.info"]["files"],
         "context": {"active": "bias"},
-        "devices": [{"name": "flux", "status": "connected", "connected": True}],
+        "devices": [{"name": "flux", "status": "connected"}],
         "ready": {"can_run": True, "missing": []},
         "tabs": [{"tab": "gui-tab", "experiment": "ramsey", "running": False}],
         "executions": [pending_summary],
