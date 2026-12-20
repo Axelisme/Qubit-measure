@@ -8,7 +8,9 @@ from typing import TYPE_CHECKING, Any
 from qtpy.QtWidgets import QComboBox, QFormLayout, QLabel, QWidget
 
 from zcu_tools.device.sgs100a import (
+    MAX_FREQ_HZ,
     MAX_POWER_DBM,
+    MIN_FREQ_HZ,
     MIN_POWER_DBM,
     RohdeSchwarzSGS100A,
 )
@@ -44,7 +46,10 @@ class _SGS100APanel(QWidget):
         form.addRow("Output:", self._output_combo)
 
         self._freq_field = EvalNumericField(
-            minimum=1e6, maximum=20e9, decimals=3, parameter_provider=parameter_provider
+            minimum=MIN_FREQ_HZ,
+            maximum=MAX_FREQ_HZ,
+            decimals=3,
+            parameter_provider=parameter_provider,
         )
         form.addRow("Freq (Hz):", self._freq_field)
 

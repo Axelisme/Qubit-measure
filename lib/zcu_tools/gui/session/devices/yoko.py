@@ -45,7 +45,7 @@ class _YOKOGS200Panel(QWidget):
         form.addRow("Output:", self._output_combo)
 
         # The driver writes levels with 8 decimals. Output limits depend on the
-        # mode, so Info validation rejects them at Apply instead of this range.
+        # mode, so only Info validation at Apply knows them, not this range.
         self._value_field = EvalNumericField(
             minimum=-1e9, maximum=1e9, decimals=8, parameter_provider=parameter_provider
         )

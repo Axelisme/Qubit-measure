@@ -10,7 +10,12 @@ import pytest
 from qtpy.QtWidgets import QLabel
 from zcu_tools.device import BaseDeviceInfo
 from zcu_tools.device.fake import FakeDeviceInfo
-from zcu_tools.device.sgs100a import RohdeSchwarzSGS100AInfo
+from zcu_tools.device.sgs100a import (
+    MAX_FREQ_HZ,
+    MAX_POWER_DBM,
+    MIN_POWER_DBM,
+    RohdeSchwarzSGS100AInfo,
+)
 from zcu_tools.device.yoko import MAX_CURRENT, MAX_VOLTAGE, YOKOGS200Info
 from zcu_tools.gui.session.device_models import SetupDeviceRequest
 from zcu_tools.gui.session.expression import EvalRef
@@ -329,39 +334,112 @@ def test_yoko_keeps_typed_digits_below_one_microamp(qapp, tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize(
-    ("mode", "limit", "entered"),
-    [("current", MAX_CURRENT, "0.5"), ("voltage", MAX_VOLTAGE, "25")],
+    ("info", "label", "attr", "entered", "reason", "corrected"),
+    [
+        pytest.param(
+            _yoko("current", 0.001),
+            "Value:",
+            "value",
+            "0.5",
+            f"Value error, value exceeds current output limit {MAX_CURRENT}",
+            "0.01",
+            id="yoko-current",
+        ),
+        pytest.param(
+            _yoko("voltage", 0.001),
+            "Value:",
+            "value",
+            "25",
+            f"Value error, value exceeds voltage output limit {MAX_VOLTAGE}",
+            "2",
+            id="yoko-voltage",
+        ),
+        pytest.param(
+            _SGS100A,
+            "Freq (Hz):",
+            "freq_Hz",
+            "25000000000",
+            f"freq_Hz: Input should be less than or equal to {MAX_FREQ_HZ:.0f}",
+            "6000000000",
+            id="sgs100a-frequency",
+        ),
+        pytest.param(
+            _SGS100A,
+            "Power (dBm):",
+            "power_dBm",
+            "28",
+            f"power_dBm: Input should be less than or equal to {MAX_POWER_DBM:.0f}",
+            "20",
+            id="sgs100a-power-28",
+        ),
+        pytest.param(
+            _SGS100A,
+            "Power (dBm):",
+            "power_dBm",
+            "35",
+            f"power_dBm: Input should be less than or equal to {MAX_POWER_DBM:.0f}",
+            "25",
+            id="sgs100a-power-35",
+        ),
+        pytest.param(
+            _SGS100A,
+            "Power (dBm):",
+            "power_dBm",
+            "-130",
+            f"power_dBm: Input should be greater than or equal to {MIN_POWER_DBM:.0f}",
+            "-120",
+            id="sgs100a-power-below",
+        ),
+        pytest.param(
+            FakeDeviceInfo(address="none", rampstep=0.5),
+            "Ramp step:",
+            "rampstep",
+            "0",
+            "rampstep: Input should be greater than 0",
+            "0.25",
+            id="fake-rampstep",
+        ),
+    ],
 )
-def test_yoko_over_output_limit_is_explained_and_not_sent(
+def test_typed_value_outside_device_limits_is_explained_and_not_sent(
     qapp,
     tmp_path: Path,
-    mode: Literal["current", "voltage"],
-    limit: float,
+    info: BaseDeviceInfo,
+    label: str,
+    attr: str,
     entered: str,
+    reason: str,
+    corrected: str,
 ) -> None:
-    ctrl = _single_device_control(_yoko(mode, 0.001))
+    """The field keeps what was typed; only an accepted value reaches the device."""
+    ctrl = _single_device_control(info)
     dialog = make_device_dialog(ctrl)
     try:
         dialog.show()
         window = ComponentDriver(dialog)
-        window.select_list_row("dev (YOKOGS200)")
-        window.screenshot(tmp_path / "01-selected.png")
-        window.enter_text(
-            object_name="qt_spinbox_lineedit", value=entered, commit=False
+        window.select_list_row(f"dev ({info.type})")
+        field = ComponentDriver(
+            labelled_field(device_panel(dialog), label, EvalNumericField)
         )
-        window.screenshot(tmp_path / "02-entered.png")
+        field.enter_text(object_name="qt_spinbox_lineedit", value=entered, commit=False)
+        window.screenshot(tmp_path / "01-entered.png")
+        shown = field.text_input(object_name="qt_spinbox_lineedit").text
+        assert float(shown) == float(entered)
+
         window.click("Apply Changes")
-        window.screenshot(tmp_path / "03-rejected.png")
-        reason = f"dev: Value error, value exceeds {mode} output limit {limit}"
-        window.observe(reason)  # LookupError unless the reason is visible.
+        window.screenshot(tmp_path / "02-rejected.png")
+        window.observe(f"dev: {reason}")  # LookupError unless the reason is visible.
         ctrl.start_setup_device.assert_not_called()
 
-        window.enter_text(object_name="qt_spinbox_lineedit", value="0.01", commit=False)
+        field.enter_text(
+            object_name="qt_spinbox_lineedit", value=corrected, commit=False
+        )
         window.click("Apply Changes")
-        window.screenshot(tmp_path / "04-corrected.png")
-        ctrl.start_setup_device.assert_called_once()
+        window.screenshot(tmp_path / "03-corrected.png")
+        (request,) = ctrl.start_setup_device.call_args.args
+        assert getattr(request.info, attr) == float(corrected)
         with pytest.raises(LookupError):
-            window.observe(reason)
+            window.observe(f"dev: {reason}")
     finally:
         dialog.close()
         dialog.deleteLater()
