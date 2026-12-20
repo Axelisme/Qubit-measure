@@ -92,6 +92,10 @@ class EvalRef:
     minimum: float
     maximum: float
 
+    def in_range(self, value: float) -> bool:
+        """Return whether value, in the field's units, is within the inclusive bounds."""
+        return self.minimum <= value <= self.maximum
+
 
 def resolve_eval_ref(
     ref: EvalRef, parameters: DocumentSetCapture | None
@@ -100,14 +104,17 @@ def resolve_eval_ref(
 
     ref carries the expression, target type and bounds in the field's own units.
     parameters is a fixed capture; None permits pure arithmetic only. Invalid
-    expressions, coercions or out-of-range values raise ExpressionError. Source
-    provider failures propagate. This function changes no state and emits no events.
+    expressions, coercions or out-of-range values raise ExpressionError; the
+    range error names both bounds. Source provider failures propagate. This
+    function changes no state and emits no events.
     """
     resolved = coerce_eval_result(
         evaluate_numeric_expr(ref.expr, parameters), ref.type_
     )
-    if not (ref.minimum <= float(resolved) <= ref.maximum):
-        raise ExpressionError(f"value {resolved} out of range")
+    if not ref.in_range(resolved):
+        raise ExpressionError(
+            f"value {resolved} out of range [{ref.minimum}, {ref.maximum}]"
+        )
     return resolved
 
 

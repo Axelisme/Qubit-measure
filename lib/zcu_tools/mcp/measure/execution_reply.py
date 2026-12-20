@@ -198,6 +198,9 @@ def _script_execution(
     projected = TypeAdapter(dict[str, YamlValue]).validate_python(snapshot)
     status = projected["status"]
     preflight_runs = projected.pop("preflight_runs")
+    source: dict[str, YamlValue] = {
+        key: projected[key] for key in ("execution", "recipe", "path")
+    }
     failure: dict[str, YamlValue] = {}
     if status == "failed":
         error = projected["error"]
@@ -206,6 +209,8 @@ def _script_execution(
         failure["failure"] = {"phase": error["phase"], "reason": error["message"]}
         if error.get("recovery") is not None:
             failure["recovery"] = error["recovery"]
+        if projected["input_schema"] is not None:
+            failure["input_schema"] = projected["input_schema"]
     if detail == "full":
         return {
             **projected,
@@ -215,7 +220,7 @@ def _script_execution(
     if status == "needs_parameters":
         return {
             "status": status,
-            "execution": projected["execution"],
+            **source,
             "runs": preflight_runs,
             "missing": projected["missing"],
             "outcome": None,
@@ -229,13 +234,10 @@ def _script_execution(
     if isinstance(outcome, dict):
         return {
             **{key: outcome[key] for key in ("status", "report", "runs")},
-            "execution": projected["execution"],
+            **source,
             **failure,
         }
-    result: dict[str, YamlValue] = {
-        "status": status,
-        "execution": projected["execution"],
-    }
+    result: dict[str, YamlValue] = {"status": status, **source}
     if projected.get("pending_question") is not None:
         result["pending_question"] = projected["pending_question"]
     if projected.get("pending_analysis") is not None:
@@ -250,6 +252,8 @@ def project_execution(
 ) -> dict[str, Any]:
     """Project a recipe outcome or standalone analysis without external reads.
 
+    Every recipe reply names its recipe and the path of the file it runs. Inputs
+    rejected by the recipe add input_schema to the failed reply.
     Recipe terminal summaries contain status/report/runs/execution; failed
     replies also contain failure with attempted phase and human reason, without
     a formatted traceback. Nonterminal replies retain execution and explicit

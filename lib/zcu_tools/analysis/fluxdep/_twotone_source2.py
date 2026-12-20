@@ -5,19 +5,19 @@ line. Interior median power estimates one noise scale for the whole spectrum,
 so signal-rich traces do not each lower their own scores. Clip after scaling
 to limit the contribution of each cell to the coherent sum.
 
-Cells without a qualifying scan window receive the noise floor f in S.
-When the height threshold h is at or below f, a filled plateau can be picked;
-the strength filter uses the longest window's cell count for these peaks.
-Otherwise, peaks on S need both a high score and sufficient mean strength
-per cell, so long, faint structures do not pass on length alone. Width is
-measured at half prominence on S. A strong local maximum on unclipped
+The noise floor fills cells without a qualifying scan window so their
+scores contribute to width measurements at half prominence. A peak must
+have a winning window at its original position, even when the height
+threshold admits the noise floor. Peaks need both a high score and
+sufficient mean strength per cell, so long, faint structures do not pass
+on length alone. A strong local maximum on unclipped
 Gaussian magnitude in noise units is more accurate than the score peak,
 which can shift under clipping. Weak peaks stay put rather than moving onto a noise spike.
 At merge, a source-1 peak masks its estimated footprint and the same
 frequencies on nearby traces. That prior includes wide peaks and frequency
 edges, even if they cannot be emitted. On each trace, source-2 candidates
 compete by score; surviving source-1 peaks also reserve their neighborhood.
-See docs/discussions/2026-12-10-twotone-candidate-nfa.md for peak criteria.
+See docs/discussions/2026-12-10-twotone-candidate-nfa.md for the history of the peak criteria.
 """
 
 from __future__ import annotations
@@ -161,7 +161,8 @@ def score_peaks(
 ) -> list[list[ScoredPeak]]:
     """Return per-trace (power, frequency bin) candidates in descending strength.
 
-    Exclude the first and last ``edge`` bins after refining peak positions.
+    Require a winning window at the original peak. Exclude the first and
+    last ``edge`` bins after refining peak positions.
     """
     rows, cols = scan.signal.shape
     candidates: list[list[ScoredPeak]] = []
@@ -180,18 +181,19 @@ def score_peaks(
             width=(None, None),
             rel_height=0.5,
         )
+        # Floor fills contribute to peak widths but cannot seed a peak.
         winning = scan.windows[i, peaks]
-        windows = np.where(winning == -1, _SIDES.size**2 - 1, winning)
+        eligible = np.flatnonzero((winning != -1) & (props["widths"] <= max_width))
+        windows = winning[eligible]
         # The strength rule uses window length clipped at the first and last trace.
         cells = (
             1
             + np.minimum(_SIDES[windows // _SIDES.size], i)
             + np.minimum(_SIDES[windows % _SIDES.size], rows - 1 - i)
         )
-        keep = score[peaks] / np.sqrt(cells) >= min_amplitude
-        keep &= props["widths"] <= max_width
+        amplitudes = score[peaks[eligible]] / np.sqrt(cells)
         trace: list[ScoredPeak] = []
-        for k in np.flatnonzero(keep):
+        for k in eligible[amplitudes >= min_amplitude]:
             left = max(0, math.floor(props["left_ips"][k]))
             right = min(cols, math.ceil(props["right_ips"][k]) + 1)
             peak = int(peaks[k])

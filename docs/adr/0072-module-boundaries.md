@@ -31,7 +31,7 @@ status: accepted
 | GUI session、表單、app 核心與視圖組裝 | `gui` | 框架定義它消費的接縫，不攜帶實驗室宣告。 |
 | Notebook 專用接縫 | `notebook` | 通用分析回到 `analysis`，具體實驗在 lab。 |
 | MCP server 框架與應用契約的投影 | `mcp` | 不放具體 recipe，也不從 Qt 視圖派送命令。 |
-| 實驗、元件、workflow、recipe、前端附件 | repo `zcu_lab/` | Lab 注入宣告；框架不直接取得實驗室定義。 |
+| 實驗、元件、workflow、recipe、前端附件 | repo `zcu_lab/` | Lab 注入宣告；框架不直接取得實驗室定義。Recipe 不注入，由呼叫端在執行時給[檔案路徑](0075-agent-interface-layers.md#用路徑執行-recipe)。 |
 | CLI 的 GUI／MCP 啟動與注入 | repo `apps/`、`mcp_servers/` | 可重用的框架與 lab 實作不放在組合根。 |
 | 獨立使用者入口、開發檢查與量表、一次性轉換 | repo `scripts/`、`tools/`、`migrations/`，依序各管一類 | `scripts/` 不供其他模組依賴；runtime 不讀離線遷移。 |
 

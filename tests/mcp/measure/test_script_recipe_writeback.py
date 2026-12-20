@@ -53,7 +53,7 @@ def test_ask_writeback_can_select_either_analyzed_stage(tmp_path: Path) -> None:
 
     client = make_client(tmp_path, TwoStageWritebackGui().respond, recipes=(synthetic,))
     try:
-        reply = client.call("synthetic", {"count": 9})
+        reply = client.run_recipe("synthetic", {"count": 9})
         key = reply.data["execution"]
         for stage in ("post", "primary"):
             assert reply.data["status"] == "waiting", reply.data
@@ -91,7 +91,7 @@ def test_accept_writeback_rejects_candidates_from_an_earlier_question(
 
     client = make_client(tmp_path, TwoStageWritebackGui().respond, recipes=(synthetic,))
     try:
-        pending_post = client.call("synthetic", {"count": 9}).data
+        pending_post = client.run_recipe("synthetic", {"count": 9}).data
         key = pending_post["execution"]
         post = pending_post["pending_question"]
         pending_primary = client.call(
@@ -140,7 +140,7 @@ def test_ask_writeback_fails_before_preview_for_unanalyzed_stage(
 
     client = make_client(tmp_path, SyntheticGui().respond, recipes=(synthetic,))
     try:
-        reply = client.call("synthetic", {"count": 9})
+        reply = client.run_recipe("synthetic", {"count": 9})
         assert reply.data["status"] == "failed"
         detail = client.call(
             "status", {"execution": reply.data["execution"], "detail": "full"}
@@ -176,7 +176,7 @@ def test_invalid_writeback_selection_can_be_corrected_on_same_request(
 
     client = make_client(tmp_path, SyntheticGui().respond, recipes=(synthetic,))
     try:
-        waiting = client.call("synthetic", {"count": 9}).data
+        waiting = client.run_recipe("synthetic", {"count": 9}).data
         pending = waiting["pending_question"]
         (item,) = pending["question"]["proposal"]["items"]
         choice = {"id": item["id"]}
@@ -478,7 +478,7 @@ def test_accept_same_target_across_stages_writes_primary_before_post(
 
     client = make_client(tmp_path, gui.respond, recipes=(synthetic,))
     try:
-        waiting = client.call("synthetic", {"count": 9}).data
+        waiting = client.run_recipe("synthetic", {"count": 9}).data
         pending = waiting["pending_question"]
         items = pending["question"]["proposal"]["items"]
         assert [(item["stage"], item["name"]) for item in items] == [
@@ -610,7 +610,7 @@ def test_writeback_answer_can_keep_override_and_skip(
 
     client = make_client(tmp_path, gui.respond, recipes=(synthetic,))
     try:
-        waiting = client.call("synthetic", {"count": 9}).data
+        waiting = client.run_recipe("synthetic", {"count": 9}).data
         pending = waiting["pending_question"]
         first, second, *others = pending["question"]["proposal"]["items"]
         selections = [{"id": first["id"]}]

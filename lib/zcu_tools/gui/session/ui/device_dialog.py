@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
+from pydantic import ValidationError
 from qtpy.QtCore import Qt, QTimer
 from qtpy.QtWidgets import (
     QComboBox,
@@ -41,6 +42,7 @@ from zcu_tools.gui.session.events import (
     DeviceSetupStartedPayload,
 )
 from zcu_tools.gui.session.state import DeviceStatus
+from zcu_tools.gui.session.ui.component_editing import error_summary
 from zcu_tools.gui.session.ui.progress_stack import ProgressStack
 from zcu_tools.gui.widgets import (
     accent_colour,
@@ -793,7 +795,12 @@ class DeviceDialog(QDialog):
         info = self._dev.get_device_info(name)
         if info is None:
             return
-        new_info = info.with_updates(**resolved_updates)
+        try:
+            new_info = info.with_updates(**resolved_updates)
+        except ValidationError as exc:
+            self._show_error(f"{name}: {error_summary(exc)}")
+            return
+        self._add_status.setText("")  # An earlier rejection no longer applies.
         self._dev.start_setup_device(SetupDeviceRequest(name=name, info=new_info))
 
     def _resolve_panel_updates(
@@ -804,11 +811,7 @@ class DeviceDialog(QDialog):
         # apply-time resolve once, not per-keystroke). Only touch the controller's
         # DocumentSetCapture when at least one field is in eval mode — direct-only applies
         # do not depend on an active context.
-        from zcu_tools.gui.session.expression import (
-            EvalRef,
-            coerce_eval_result,
-            evaluate_numeric_expr,
-        )
+        from zcu_tools.gui.session.expression import EvalRef, resolve_eval_ref
 
         if any(isinstance(v, EvalRef) for v in updates.values()):
             try:
@@ -820,24 +823,14 @@ class DeviceDialog(QDialog):
             resolved_updates: dict[str, object] = {}
             for key, val in updates.items():
                 if isinstance(val, EvalRef):
+                    # The inclusive field bounds also keep values such as rampstep=0,
+                    # which would divide by zero, away from the driver.
                     try:
-                        coerced = coerce_eval_result(
-                            evaluate_numeric_expr(val.expr, parameters), val.type_
-                        )
+                        resolved_updates[key] = resolve_eval_ref(val, parameters)
                     # tolerated: Captured sources can raise arbitrary errors; reject Apply without submitting.
                     except Exception as exc:  # noqa: BLE001
                         self._show_error(f"{name}: field '{key}': {exc}")
                         return None
-                    # Bounds check: eval must respect the same inclusive range as
-                    # the direct spinbox path — prevents e.g. rampstep=0 reaching
-                    # the driver where it would cause ZeroDivisionError.
-                    if not (val.minimum <= float(coerced) <= val.maximum):
-                        self._show_error(
-                            f"{name}: field '{key}': value {coerced} out of range"
-                            f" [{val.minimum}, {val.maximum}]"
-                        )
-                        return None
-                    resolved_updates[key] = coerced
                 else:
                     resolved_updates[key] = val
         else:

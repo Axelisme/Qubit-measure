@@ -60,6 +60,25 @@ assert not Path(os.environ["ZCU_TOOLS_CACHE_DIR"]).exists()
 """
 
 
+def test_numeric_cache_import_and_construction_leave_numba_and_storage_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("ZCU_TOOLS_SIM_CACHE", raising=False)
+    launch_import(
+        _BASIC_IMPORT
+        + """
+from zcu_tools.simulate.numeric_cache import NumericCache
+
+NumericCache("test", version=1)
+assert "numba" not in sys.modules
+assert os.environ["NUMBA_CACHE_DIR"] == parent
+assert os.environ["NUMBA_CACHE_LOCATOR_CLASSES"] == locator
+assert not Path(os.environ["ZCU_TOOLS_CACHE_DIR"]).exists()
+""",
+        tmp_path,
+    )
+
+
 @pytest.mark.parametrize("unavailable", ["numba", "scipy", "pyopencl", "none"])
 def test_basic_conversion_import_needs_no_optional_client_or_cache_policy(
     tmp_path: Path, unavailable: str

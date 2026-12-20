@@ -43,12 +43,14 @@ def test_recipe_wait_budget_keeps_the_same_execution_across_answer(
     client = make_client(tmp_path, gui.respond, recipes=(synthetic,))
     try:
         with pytest.raises(ValueError, match="timeout"):
-            client.call("synthetic", {"count": 9, "timeout": True})
+            client.run_recipe("synthetic", {"count": 9}, timeout=True)
         assert not client.transport.sent
 
-        initial = client.call("synthetic", {"count": 9, "timeout": 0}).data
+        initial = client.run_recipe("synthetic", {"count": 9}, timeout=0).data
         key = initial["execution"]
-        assert initial == {"status": "running", "execution": key}
+        running = {"status": "running", "execution": key}
+        running |= client.recipe_source("synthetic")
+        assert initial == running
         start_release.set()
         question = client.call("wait", {"execution": key, "timeout": 10}).data
         assert question["status"] == "waiting"
@@ -68,7 +70,7 @@ def test_recipe_wait_budget_keeps_the_same_execution_across_answer(
             )
         assert client.call("status", {"execution": key})["status"] == "waiting"
         reply = client.call("answer_and_wait", {**request, "timeout": 0}).data
-        assert reply == {"status": "running", "execution": key}
+        assert reply == running
         duplicate = client.call("answer_and_wait", {**request, "timeout": 0}).data
         assert duplicate["accepted"] is False
         assert duplicate["pending_request_id"] is None
@@ -96,7 +98,7 @@ def test_zero_wait_returns_while_the_recipe_owner_is_busy(tmp_path: Path) -> Non
 
     client = make_client(tmp_path, SyntheticGui().respond, recipes=(synthetic,))
     try:
-        started = client.call("synthetic", {"count": 9, "timeout": 0}).data
+        started = client.run_recipe("synthetic", {"count": 9}, timeout=0).data
         key = started["execution"]
         assert entered.wait(30), "The recipe enters its synchronous step on start"
         with ThreadPoolExecutor(max_workers=1) as callers:
@@ -191,13 +193,13 @@ def test_writeback_handoff_delivers_review_images_before_formal_save(
     client = _review_client(tmp_path, asked, images)
     try:
         if handoff == "status":
-            started = client.call("synthetic", {"count": 9, "timeout": 0}).data
+            started = client.run_recipe("synthetic", {"count": 9}, timeout=0).data
             assert asked.wait(30), (
                 "The recipe publishes a question after saving its figure"
             )
             reply = client.call("status", {"execution": started["execution"]})
         else:
-            reply = client.call("synthetic", {"count": 9})
+            reply = client.run_recipe("synthetic", {"count": 9})
         assert reply.data["status"] == "waiting"
         assert not any(
             method == "tab.save_artifacts" for method, _ in client.transport.sent
@@ -260,7 +262,7 @@ def test_review_file_failure_stops_the_question_and_formally_saves_the_run(
         remove_allocated_directory,
     )
     try:
-        reply = client.call("synthetic", {"count": 9})
+        reply = client.run_recipe("synthetic", {"count": 9})
         assert reply.data["status"] == "failed"
         assert reply.data["failure"]["phase"] == "image_save"
         assert len(directories) == 1
@@ -286,7 +288,7 @@ def test_figure_read_failure_remains_primary_when_formal_save_also_fails(
             "error": {"code": "internal", "message": message},
         }
     try:
-        reply = client.call("synthetic", {"count": 9})
+        reply = client.run_recipe("synthetic", {"count": 9})
         assert reply.data["status"] == "failed"
         assert not asked.is_set()
         assert not reply.data["runs"][0]["saves"]
@@ -325,7 +327,7 @@ def test_save_scope_propagates_the_body_exception_past_a_save_error_handler(
         "error": {"code": "internal", "message": "save refused"},
     }
     try:
-        reply = client.call("synthetic", {"count": 9}).data
+        reply = client.run_recipe("synthetic", {"count": 9}).data
         assert reply["status"] == "failed"
         assert reply["failure"] == {
             "phase": "operation",
@@ -360,7 +362,7 @@ def test_save_scope_retains_save_error_after_author_handles_body_exception(
         "error": {"code": "internal", "message": "save refused"},
     }
     try:
-        reply = client.call("synthetic", {"count": 9}).data
+        reply = client.run_recipe("synthetic", {"count": 9}).data
         assert reply["status"] == "completed"
         assert reply["report"] == {"count": 9}
         [run] = reply["runs"]
@@ -414,7 +416,7 @@ def test_save_failure_has_its_own_phase_after_a_handled_preview_error(
             "error": {"code": "internal", "message": message},
         }
     try:
-        reply = client.call("synthetic", {"count": 9}).data
+        reply = client.run_recipe("synthetic", {"count": 9}).data
         assert reply["status"] == "failed"
         assert reply["failure"] == {
             "phase": "image_save",
@@ -461,7 +463,7 @@ def test_no_candidates_skip_question_and_review_export(tmp_path: Path) -> None:
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))
     try:
-        started = client.call("synthetic", {"count": 9, "timeout": 0}).data
+        started = client.run_recipe("synthetic", {"count": 9}, timeout=0).data
         final = client.call(
             "wait", {"execution": started["execution"], "timeout": 30}
         ).data

@@ -49,6 +49,12 @@ YOKO 的輸出與步長上限在 [`YOKOGS200Info`](yoko.py)，不由 setup 改�
 
 Fake 的 value、步長與讀回用固定單位，不換算。`setup` 在寫入前拒絕不匹配的 `value_unit`。微波訊號源以 Hz／dBm 欄位表示頻率和功率，不另存 `value_unit`。
 
+### 上下限由 Info 檢查
+
+**規則。** 儀器可設定的上下限寫在 `XxxInfo`，固定範圍用欄位 annotation 的 `ge`／`le`，隨 mode 改變的用 validator。`setup` 只收 Info，因此第一次寫入前整份設定已在範圍內。GUI 面板、遠端設定和 Notebook 都先建立 Info，不另寫一份範圍，也不必連線才能檢查。單獨呼叫的 setter 用同一組常數再查一次。讀回也建立 Info，儀器當下的值超出範圍時，讀回或連線會失敗。
+
+**依據。** 使用者 2026-12-20 裁定。原本 SGS100A 面板和 driver 各寫一份且不同，driver 又在寫入輸出與頻率後才拒絕功率。
+
 ### FakeDevice 的 address 身分
 
 [`FakeDevice`](fake.py) 的 docstring 定義 address 重用、匿名裝置、固定單位和現行 1024 個 address 的上限。`close()` 不移除 address。測試需隔離時用 `isolated_instances()`，進入與離開前都要確定沒有仍在建構或操作裝置的 worker。
@@ -59,7 +65,7 @@ Fake 的 value、步長與讀回用固定單位，不換算。`setup` 在寫入�
 
 ## 新增裝置
 
-1. 定義 `XxxInfo(BaseDeviceInfo)`，用 `type: Literal["Xxx"] = "Xxx"` 做序列化辨識。
+1. 定義 `XxxInfo(BaseDeviceInfo)`，用 `type: Literal["Xxx"] = "Xxx"` 做序列化辨識，並寫入[上下限](#上下限由-info-檢查)。
 2. 繼承 `BaseDevice` 並在 class body 設 `info_model = XxxInfo`。Base 在 class 定義時驗證此型別。實作 `_setup(cfg, *, progress, stop_event)` 與 `get_info()`。
 3. 公開 mutator 加 `@device_operation`。Getter 透過 `query()` 取得短 I/O 鎖，不自行再鎖。Ramp 可重用 [_ramp.py](_ramp.py)，但 mode、output、限制仍由 driver 驗證。
 4. 把 Info 加進 [DeviceInfo 與 `__all__`](__init__.py)，讓建立者用 `register_device(name, instance)` 安裝 driver。

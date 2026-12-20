@@ -68,13 +68,12 @@ uv run --directory . --no-sync -- python tools/gate.py --base "$base"
 
 ## Measure MCP text budget
 
-[`check_mcp_text_budget.py`](check_mcp_text_budget.py) 以 stdio 讀真實 server 的 instructions 與 `tools/list`，不連 GUI、不呼叫量測。計解碼後的字元，不計 UTF-8 bytes 或 JSON escape。Recipe 身分使用 lab assembly 的宣告名稱。
+[`check_mcp_text_budget.py`](check_mcp_text_budget.py) 以 stdio 讀真實 server 的 instructions 與 `tools/list`，不連 GUI、不呼叫量測。計解碼後的字元，不計 UTF-8 bytes 或 JSON escape。
 
 | Wire 文字 | 含等號的上限 |
 | --- | ---: |
 | Server instructions | 2,000 |
-| Recipe tool description | 200 |
-| 其他 tool description | 400 |
+| Tool description | 400 |
 | Schema property description | 100 |
 
 走訪巢狀 property 與 `$defs`，不重複展開 `$ref`，不計 schema 的 `default` 或 `examples` 資料。`overage_count` 與各項長度、路徑和上限在 JSON 收據。Gate 比較模式下，超額或收集失敗都擋交付。框架如何分配說明文字見 [Measure MCP](../lib/zcu_tools/mcp/measure/README.md)。

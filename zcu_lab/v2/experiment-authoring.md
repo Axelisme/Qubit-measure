@@ -39,7 +39,7 @@ Analyze 的 fitting 等例外交作者決定是否捕捉，未捕捉就使 recip
 `await tab.run()` 返回後，用 `with tab.save_on_exit():` 包住分析、寫回與報告。離開區塊時同步保存這次 Run。
 根取消使下一個 await raise 普通 `ScriptCancelled`，進行中的 Run 先 drain 並保留 facts。
 若根取消發生在 Run await，已取得的資料留在 tab，交由 agent 決定是否另存。
-Inputs 繼承 RecipeInputs，框架只作 pydantic／MCP JSON schema 驗證，recipe inputs 沒有 Form。
+Inputs 繼承 RecipeInputs，框架只作 pydantic 驗證，recipe inputs 沒有 Form。
 可省略欄位用 KEEP，null 原樣交 owner。讀寫都用 dotted string。
 明填 scalar 前直接 command `to_inline`，保留 waveform family；已 inline 時保留原值。
 宣告、Analyze 例外與取消契約見 [recipe 教學](../tutorial/04-recipe.md)。

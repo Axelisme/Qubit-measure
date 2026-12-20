@@ -85,8 +85,8 @@ def test_eval_ref_resolves_captured_paths_and_inclusive_bounds(
 @pytest.mark.parametrize(
     ("expr", "target_type", "message"),
     [
-        ("-1", float, "value -1.0 out of range"),
-        ("11", int, "value 11 out of range"),
+        ("-1", float, r"value -1\.0 out of range \[0, 10\]"),
+        ("11", int, r"value 11 out of range \[0, 10\]"),
         ("1.5", int, "not an integer"),
         ("Q1.rate", float, "requires a context"),
         ("sqrt(-1)", float, "math domain error"),

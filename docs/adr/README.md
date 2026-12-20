@@ -54,7 +54,7 @@ ADR 的收錄、格式、草稿標記及引用方式見[文件規範](../documen
 ## 分析、演化與模擬
 
 - [0071 — Coherence 的頻率、時間與損耗單位](0071-coherence-units.md)：查頻率、時間、損耗單位與兩種 T1 的使用範圍。
-- [0078 — Evolution 的公開邊界與選路](0078-evolution-module-boundary.md)：查演化的公開介面、選路、guard、時間原點不變的數值決策、合法 density、共用浴與同次 acquire 重用。
+- [0078 — Evolution 的公開邊界與選路](0078-evolution-module-boundary.md)：查演化的公開介面、選路、guard、時間原點不變的數值決策、合法 density、共用浴、同次 acquire 重用與數值持久化的例外。
 - [0084 — 模擬 request 的整數時基](0084-simulation-integer-time-base.md)：查模擬 request 的整數 tick、時間換算與 round 時長。
 - [0085 — 共用擬合數值的 owner](0085-numerical-fitting-owners.md)：查由 fitting 維護的共用數值工具、RB seed 間統計及 lab 的分析責任。
 - [0086 — 模擬器的支援範圍與准入](0086-simulator-charter.md)：查模擬器的用途、各環境的機制支援、變更所需的物理與成本證據。

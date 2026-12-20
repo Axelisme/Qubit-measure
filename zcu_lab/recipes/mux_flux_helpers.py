@@ -18,7 +18,7 @@ from zcu_tools.mcp.measure.recipe_contracts import (
     RecipeNeedsParameters,
 )
 
-from .mux_helpers import ToneRangeInputs
+from zcu_lab.recipes.mux_helpers import ToneRangeInputs
 
 
 class MuxFluxInputs(RecipeInputs):

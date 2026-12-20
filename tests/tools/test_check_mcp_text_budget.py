@@ -52,10 +52,10 @@ def test_collection_rejects_malformed_required_wire_envelopes(
     wire_reply(stdout)
 
     with pytest.raises(ValueError, match="MCP"):
-        collect_text_budget(set())
+        collect_text_budget()
 
 
-def test_collection_measures_decoded_wire_with_exact_recipe_names(
+def test_collection_measures_decoded_wire_text(
     wire_reply: Callable[[str], None],
 ) -> None:
     wire_reply(
@@ -65,17 +65,17 @@ def test_collection_measures_decoded_wire_with_exact_recipe_names(
                 "id": 2,
                 "result": {
                     "tools": [
-                        {"name": "member", "description": "量" * 201, "inputSchema": {}}
+                        {"name": "member", "description": "量" * 401, "inputSchema": {}}
                     ]
                 },
             }
         )
     )
 
-    report = collect_text_budget({"member"})
+    report = collect_text_budget()
 
     assert report.instructions_length == 1
-    assert report.overages == (Overage("tools/member/description", 201, 200),)
+    assert report.overages == (Overage("tools/member/description", 401, 400),)
 
 
 @pytest.mark.parametrize("timeout", [0.0, -1.0, float("inf"), float("nan")])
@@ -88,13 +88,13 @@ def test_collection_rejects_invalid_timeout_before_launch(
     monkeypatch.setattr(subprocess, "run", unexpected_launch)
 
     with pytest.raises(ValueError, match="timeout"):
-        collect_text_budget(set(), timeout=timeout)
+        collect_text_budget(timeout=timeout)
 
 
 @pytest.mark.parametrize("text", ["false", "[]", '["not text"]', "0", "{}"])
 def test_rejects_non_text_instructions(text: str) -> None:
     with pytest.raises(ValueError, match="instructions"):
-        check_text_budget(json.loads(text), [], set())
+        check_text_budget(json.loads(text), [])
 
 
 @pytest.mark.parametrize(
@@ -115,7 +115,7 @@ def test_rejects_non_text_instructions(text: str) -> None:
 )
 def test_rejects_invalid_tool_text_and_required_structure(item: str) -> None:
     with pytest.raises(ValueError, match="tools"):
-        check_text_budget(None, [json.loads(item)], set())
+        check_text_budget(None, [json.loads(item)])
 
 
 @pytest.mark.parametrize(
@@ -143,7 +143,7 @@ def test_rejects_invalid_descriptions_and_visited_schema_structure(schema: str) 
     tool: WireTool = {"name": "tool", "inputSchema": json.loads(schema)}
 
     with pytest.raises(ValueError, match="tools/tool/inputSchema"):
-        check_text_budget(None, [tool], set())
+        check_text_budget(None, [tool])
 
 
 def test_boolean_subschemas_and_instance_data_are_not_rejected_or_measured() -> None:
@@ -163,7 +163,7 @@ def test_boolean_subschemas_and_instance_data_are_not_rejected_or_measured() -> 
         },
     }
 
-    report = check_text_budget(None, [tool], set())
+    report = check_text_budget(None, [tool])
 
     assert report.exit_code == 0
     assert report.overages == ()
@@ -172,57 +172,46 @@ def test_boolean_subschemas_and_instance_data_are_not_rejected_or_measured() -> 
 def test_inclusive_budgets_count_characters_and_allow_absent_descriptions() -> None:
     tools: list[WireTool] = [
         {
-            "name": "catalog_member",
-            "description": "量" * 200,
+            "name": "described",
+            "description": "量" * 400,
             "inputSchema": {"properties": {"field": {"description": "量" * 100}}},
-        },
-        {
-            "name": "recipe_not_in_catalog",
-            "description": "a" * 400,
-            "inputSchema": {},
         },
         {"name": "undocumented", "inputSchema": {}},
         {"name": "nullable", "description": None, "inputSchema": {}},
     ]
 
-    report = check_text_budget("量" * 2000, tools, {"catalog_member"})
+    report = check_text_budget("量" * 2000, tools)
 
     assert report.exit_code == 0
     assert report.overages == ()
     assert report.instructions_length == 2000
-    assert report.tool_count == 4
-    assert check_text_budget(None, [], set()).exit_code == 0
+    assert report.tool_count == 3
+    assert check_text_budget(None, []).exit_code == 0
 
 
-def test_reports_every_excess_with_its_length_and_catalog_specific_limit() -> None:
+def test_reports_every_excess_with_its_length_and_limit() -> None:
     tools: list[WireTool] = [
         {
-            "name": "catalog_member",
-            "description": "量" * 201,
+            "name": "first",
+            "description": "量" * 401,
             "inputSchema": {"properties": {"field": {"description": "量" * 101}}},
         },
         {
-            "name": "recipe_not_in_catalog",
-            "description": "a" * 401,
+            "name": "second",
+            "description": "a" * 402,
             "inputSchema": {"properties": {"other": {"description": "b" * 102}}},
         },
     ]
 
-    report = check_text_budget("量" * 2001, tools, {"catalog_member"})
+    report = check_text_budget("量" * 2001, tools)
 
     assert report.exit_code == 1
     assert report.overages == (
         Overage("instructions", 2001, 2000),
-        Overage("tools/catalog_member/description", 201, 200),
-        Overage(
-            "tools/catalog_member/inputSchema/properties/field/description", 101, 100
-        ),
-        Overage("tools/recipe_not_in_catalog/description", 401, 400),
-        Overage(
-            "tools/recipe_not_in_catalog/inputSchema/properties/other/description",
-            102,
-            100,
-        ),
+        Overage("tools/first/description", 401, 400),
+        Overage("tools/first/inputSchema/properties/field/description", 101, 100),
+        Overage("tools/second/description", 402, 400),
+        Overage("tools/second/inputSchema/properties/other/description", 102, 100),
     )
 
 
@@ -261,7 +250,7 @@ def test_nested_schema_properties_are_measured_without_counting_annotation_data(
         }
     ]
 
-    report = check_text_budget(None, tools, set())
+    report = check_text_budget(None, tools)
 
     assert report.exit_code == 1
     assert set(report.overages) == {

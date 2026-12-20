@@ -18,7 +18,7 @@
 
 新增元件請改 [`zcu_lab.components.register_all`](components/__init__.py)；新增實驗請在 [`zcu_lab.definitions.register_all`](definitions.py) 明列 adapter 或 factory。前者接 `ComponentRegistry`，後者接 Measure `Registry`，不重複註冊元件。初次組裝見 [Measure 的組合根](../lib/zcu_tools/gui/app/measure/README.md#composition-root)。[Catalog loader](../lib/zcu_tools/gui/app/measure/catalog_loader.py) 重載 adapter 時借用範本，不重做元件註冊。查某個 registry key 的宣告位置時，使用 [Registry key 路徑工具](../tools/README.md#registry-key-paths)：`register_all` 的 `record_source` 在登錄成功後交出 key 和直接宣告的模組，Registry 不持有這項來源。
 
-[Workflow attachment](workflows/registry.py)、[recipe 宣告](recipes/__init__.py)和 [Library 範本](templates.py)都在 lab 組成，不在組合根逐欄拼裝。其他注入欄位依 [`LabDefinitions` docstring](assembly.py) 選，包括 catalog reload、logging、Fluxdep 的掃描名稱對照及 Dispersive 的 Skip 過濾。各入口只依賴自己的 Protocol，見 [ADR-0072〈Lab 定義與組合根〉](../docs/adr/0072-module-boundaries.md#lab-定義與組合根)；預設 Measure startup 及 session 恢復屬 [ADR-0064](../docs/adr/0064-process-startup.md)。
+[Workflow attachment](workflows/registry.py)和 [Library 範本](templates.py)都在 lab 組成，不在組合根逐欄拼裝。[Recipe](recipes/README.md) 不註冊，由 `recipe_run` 按路徑執行。其他注入欄位依 [`LabDefinitions` docstring](assembly.py) 選，包括 catalog reload、logging、Fluxdep 的掃描名稱對照及 Dispersive 的 Skip 過濾。各入口只依賴自己的 Protocol，見 [ADR-0072〈Lab 定義與組合根〉](../docs/adr/0072-module-boundaries.md#lab-定義與組合根)；預設 Measure startup 及 session 恢復屬 [ADR-0064](../docs/adr/0064-process-startup.md)。
 
 `LabDefinitions.recorded_flux_device` 注入 Fluxdep 與 Dispersive 的 Load。它只讀 native run 的 `docs.cfg.values.flux_dev`；沒有可用字串時回 `None`，不辨識舊匯入的 `values.dev` 標籤，也不讀元件。
 

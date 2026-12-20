@@ -50,7 +50,7 @@ def orientation(method: str, params: dict[str, Any]) -> dict[str, Any]:
 
 @pytest.fixture
 def identity_client(tmp_path: Path) -> Iterator[MeasureClient]:
-    seed = make_client(tmp_path, recipes=[])
+    seed = make_client(tmp_path)
     config = seed.context.config
     seed.context.session.close()
     transport = seed.transport
@@ -74,7 +74,7 @@ def identity_client(tmp_path: Path) -> Iterator[MeasureClient]:
     bridge = AttachedBridge(config, transport)
     session = MeasureMcpSession(
         config,
-        recipes=[],
+        lab_package="synthetic_lab",
         bridge=bridge,
         resolve_connect_port=lambda config, port: port or config.default_port,
         port_is_open=lambda port: True,
@@ -82,7 +82,7 @@ def identity_client(tmp_path: Path) -> Iterator[MeasureClient]:
     context = MeasureToolContext(
         config, session, resolve_connect_port=lambda c, p: p or c.default_port
     )
-    client = MeasureClient(context, transport, build_measure_tools(context, recipes=[]))
+    client = MeasureClient(context, transport, build_measure_tools(context))
     try:
         yield client
     finally:
