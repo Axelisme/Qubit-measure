@@ -178,7 +178,6 @@ def test_complete_md_values_survive_preview_and_write_socket(
             item = preview["result"]["items"][0]
             assert item["current"] == wire_before
             assert item["proposed"] == wire_after
-            assert item["proposed_value"] == wire_after
             assert call(sock, "tab.snapshot", {"tab_id": tab})["ok"]
             assert call(sock, "context.snapshot", {})["ok"]
             written = call(
@@ -634,7 +633,7 @@ def test_arb_writeback_preview_and_mcp_apply_by_asset_key(
     )
     assert asset["current"] == "absent"
     summary = {"sample_count": 3, "duration_us": 0.75, "peak_abs": 0.5}
-    assert asset["proposed_value"] == asset["proposed"] == summary
+    assert asset["proposed"] == summary
     assert not {"samples", "time", "idata", "qdata"} & asset.keys()
 
     _, invoke = mcp_client(fx.service.port, tmp_path, request=request)

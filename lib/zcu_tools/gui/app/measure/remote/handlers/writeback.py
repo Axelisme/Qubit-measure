@@ -14,7 +14,6 @@ from zcu_tools.gui.app.measure.writeback import (
     ArbAssetWriteback,
     ModuleWriteback,
     ParameterWriteback,
-    RecordWriteback,
     WritebackEdit,
     WritebackItem,
     WritebackValues,
@@ -80,13 +79,8 @@ def _writeback_item_wire(
         base["element"] = item.element.copy()
     if isinstance(item, ParameterWriteback):
         base["create_kind"] = item.create_kind
-        base["proposed_value"] = _writeback_wire_value(item.proposed_value)
-    elif isinstance(item, ArbAssetWriteback):
-        base["proposed_value"] = _writeback_wire_value(values.proposed)
-        if values.warning is not None:
-            base["warning"] = values.warning
-    elif isinstance(item, RecordWriteback):
-        base["proposed_value"] = _writeback_wire_value(item.record)
+    elif isinstance(item, ArbAssetWriteback) and values.warning is not None:
+        base["warning"] = values.warning
     elif isinstance(item, ModuleWriteback) and item.role_id is not None:
         base["role_id"] = item.role_id
     return base

@@ -306,7 +306,6 @@ def test_needs_parameters_retains_previous_run_save_result(
         assert reply["status"] == "needs_parameters"
         assert reply["missing"] == ["count"]
         assert reply["parameter_errors"] == parameter_errors
-        assert reply["outcome"] is None
         first, second = reply["runs"]
         assert (first["status"], first["run_id"]) == ("completed", "native-1")
         assert (second["status"], second["run_id"]) == ("failed", None)

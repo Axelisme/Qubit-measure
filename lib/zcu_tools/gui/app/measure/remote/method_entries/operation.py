@@ -88,8 +88,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             5.0,
             "Read one operation's live progress bars by operation_id (run or device "
             "setup alike). active=false/bars=[] when idle; each bar has token, format "
-            "(human-readable e.g. 'Rounds 23/100 [0:25<1:15]'), maximum/value "
-            "(Qt-scaled), percent (0-100, null when total unknown), eta_s "
+            "(human-readable e.g. 'Rounds 23/100 [0:25<1:15]'), "
+            "percent (0-100, null when total unknown), eta_s "
             "(null when unknown), raw n/total. Top-level elapsed_s is the "
             "operation-wide lifetime from the GUI handle registry, or null for "
             "unknown/evicted ids; it is not derived from individual bars. "

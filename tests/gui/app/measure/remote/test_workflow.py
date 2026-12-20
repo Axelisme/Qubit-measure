@@ -457,7 +457,10 @@ def test_workflow_scoped_cancel_uses_native_host_and_preserves_stop(workflow_rpc
     )
 
 
-def test_cancel_without_scope_stops_the_whole_workflow(workflow_rpc, tmp_path):
+@pytest.mark.parametrize("selector", [{}, {"scope": "workflow:asking"}])
+def test_root_cancel_stops_the_workflow_and_keeps_its_question(
+    workflow_rpc, tmp_path, selector
+):
     controller, rpc = workflow_rpc
     facet = controller.workflow_control()
     facet.configure((AskAuthor().attachment(),))
@@ -469,10 +472,18 @@ def test_cancel_without_scope_stops_the_whole_workflow(workflow_rpc, tmp_path):
             lambda: facet.pending_question(RUN_ID) is not None,
             label="native Ask before root cancel",
         )
-        assert client.call("cancel", {"run_id": RUN_ID})["accepted"] is True
+        question = client.call("workflow_status", {"run_id": RUN_ID})[
+            "pending_question"
+        ]
+        assert client.call("cancel", {"run_id": RUN_ID, **selector})["accepted"] is True
         qt_until(lambda: not facet.tabs()[0].busy, label="root cancel delivery")
-        status = client.call("workflow_status", {"run_id": RUN_ID})["status"]
-        assert status["lifecycle"] == "cancelled"
+        stopped = client.call("workflow_status", {"run_id": RUN_ID})
+        assert stopped["status"]["lifecycle"] == "cancelled"
+        assert stopped["last_exchange"] == {
+            "question": question,
+            "answer": None,
+            "state": "cancelled",
+        }
     finally:
         client.context.session.close()
 
@@ -505,16 +516,18 @@ def test_mcp_status_retains_accepted_exchange_after_answer(workflow_rpc, tmp_pat
     control.configure((AskAuthor().attachment(),))
     client = make_client(tmp_path, lambda method, params: result(rpc, method, **params))
     try:
-        tab = client.call("workflow_open", {"name": "asking"})["tab_id"]
+        opened = client.call("workflow_open", {"name": "asking"})
+        assert client.call("workflow_status", {})["tabs"] == [opened]
+        tab = opened["tab_id"]
         client.call("workflow_start", {"tab_id": tab, "run_id": RUN_ID})
         # The retained invocation must publish its answerable Ask on-owner.
         qt_until(
             lambda: control.pending_question(RUN_ID) is not None,
             label="exchange Ask",
         )
-        question = client.call("workflow_status", {"run_id": RUN_ID})[
-            "pending_question"
-        ]
+        waiting = client.call("workflow_status", {"run_id": RUN_ID})
+        question = waiting["pending_question"]
+        assert waiting["last_exchange"] is None
         client.call(
             "workflow_answer",
             {

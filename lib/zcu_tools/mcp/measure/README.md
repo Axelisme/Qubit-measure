@@ -461,7 +461,7 @@ Analyze 回傳就發布結果。Analyze、record 或 writeback 拋錯時，recip
 成功 result 按作者提供的 T 驗證，缺欄位與型別不合仍 raise。
 
 `RecipeNeedsParameters` 使 execution 終態為 `needs_parameters` 並釋放 admission。
-摘要與完整 `status` 都回 `execution`、具名 `missing` 路徑、`outcome=null` 和當時的 `runs`。
+摘要與完整 `status` 都回 `execution`、具名 `missing` 路徑和當時的 `runs`；完整 `status` 的 `outcome` 為 null。
 如果下一次 Run 缺參，先前 Run 的保存收據和收尾錯誤仍在各自的 Run 下。
 Cfg preflight 額外回 `parameter_errors: [{path, message}]`，保留 owner 的全部 typed paths 與理由，包含未參與的 tone。
 有作者說明的必填空白 errors message 包含欄位與父欄位的 label、unit 及 description。
@@ -507,7 +507,7 @@ answer 符合 pending question 的 Answer schema 與 evidence 規則。
 Answer 後同一作者 coroutine 繼續一次，根 Stop 可中斷等待。
 
 Recipe 的進度與終態回覆都有 `recipe`（`@recipe` 的 name）與 `path`（執行檔的絕對路徑）；取消回條不帶這兩欄，只用 execution ID 指出對象。Terminal recipe summary 另回 execution／status／report／runs。Status 另帶 live_paths。
-Failed 另帶 `failure: {phase, reason}`，full detail 也保留同一 failure 與原 error。
+Failed 摘要另帶 `failure: {phase, reason}`。Full detail 改看 `error`，它有 `phase`、`message` 與例外 `type`。Full detail 的 `outcome` 在完成、取消或失敗後是 `{report, runs}`，其他狀態為 null；狀態只看頂層 `status`。
 Phase 在失敗動作處記錄：作者／Run／開 tab 為 operation，分析結果讀取與解碼為 result_read，
 Save 為 image_save，preview 為 figure_read，writeback 候選讀取為 writeback_read。
 Post 的 `result_read` 失敗另附 `recovery`，保留 owner 的唯讀 RPC、原生參數、stage 與當時 MCP `op`。
@@ -541,8 +541,8 @@ Status 的 live_paths 會讀 GUI 當前 scope，其餘 captured detail 不重讀
 `recent_terminal_executions` 只列最近 10 筆終態 recipe，依 finished_at 新至舊排列。
 每筆含 execution、recipe、status、finished_at；finished_at 是發布終態的 UTC ISO-8601 時間，
 包含 completed、failed、cancelled 與 needs_parameters。索引不含 standalone analysis。
-超出最近 10 筆的 recipe 仍可按 ID 查詢；全域回覆保留 query_hint。
-[Standalone analysis 摘要](execution_reply.py)的 `run_id` 取當次捕捉的 Save report；沒有 report 時為 null，不能用它判斷是否發布分析或保存成功。
+超出最近 10 筆的 recipe 仍可用 `status(execution, detail="full")` 按 ID 查詢。
+[Standalone analysis 摘要](execution_reply.py)的 `steps`、`analysis` 與 `writeback.stages` 只列當次執行的 stage。`run_id` 取當次捕捉的 Save report；沒有 report 時為 null，不能用它判斷是否發布分析或保存成功。
 以 `wait(op=...)` 等待已知的 GUI operation handle。可從 `running` 取得 handle；終局已交付時，只要 GUI 還保留該 handle 就可查結果。`wait(execution=...)` 等本地後續處理與當次 image 交付。活著的 GUI operation 沒有取消 hook 時，`cancel(op=...)` 回 `not_cancellable`。
 Recipe 正在 Run 取數時，`status(execution)` 讀取 GUI 的 `progress` bars，`wait(execution)` 使用同一 Run 最近一次由 status 取得的進度。
 若有 ETA，`eta_s` 取各 bar 的最大秒數。當前 Run 尚無進度快照或取數已結束時，省略兩欄。
@@ -561,7 +561,7 @@ Lab 作者的 await 邊界與檢查入口見 [recipe 作者契約](../../../../z
 
 | 工具 | 輸入與結果 |
 | --- | --- |
-| `workflow_open` | `name`，回 `tab_id/name/tab` snapshot，可同名多開。 |
+| `workflow_open` | `name`，回新 tab，內容和 `workflow_status` 列的 tab 相同，可同名多開。 |
 | `workflow_close` | `tab_id`，回 `tab_id/closed`。Busy 回 false，不替 caller Stop。 |
 | `workflow_status` | 可選 `run_id`。明填回 native status 與 tab 識別，省略/null 回 names 與全部 opened tabs。 |
 | `workflow_start` | `tab_id/run_id`，可選 `plan/tunables` batches。`run_id` 為 32 個小寫十六進位字元。回 pending `handle`，不是 native run 已放行的證明；用 `wait(op=handle)` 觀察終局。 |
@@ -595,7 +595,7 @@ Tunables Apply 的 ops 套用到當前草稿，`[]` 直接提交當前草稿。
 mutation 仍受 holder、busy 與[硬體 gate 的 Run／workflow 互斥](../../../../docs/adr/0062-experiment-workflow.md#一個-run-的-operation)限制。Terminal records/figures 可繼續讀取。
 答題先用 `workflow_status` 取 `pending_question.request_id` 和 `answer_schema`。錯 ID 或無 pending 問題、錯欄位都不消耗問題。錯誤和重答所需的 pending ID 見 [Measure RPC〈Workflow namespace〉](../../gui/app/measure/remote/README.md#workflow-namespace)。
 
-`last_exchange` 的 submitted 不表示已接受；狀態欄位見 [Measure RPC〈Workflow namespace〉](../../gui/app/measure/remote/README.md#workflow-namespace)。Ask／Answer 不另開 worker，工作在終局前保留 workflow lease；根 Stop 不用 None 代替答案，見 [ADR-0095〈Async 協作與控制命令〉](../../../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。
+`last_exchange` 何時有值與各欄意義見 [Measure RPC〈Workflow namespace〉](../../gui/app/measure/remote/README.md#workflow-namespace)。Ask／Answer 不另開 worker，工作在終局前保留 workflow lease；根 Stop 不用 None 代替答案，見 [ADR-0095〈Async 協作與控制命令〉](../../../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。
 
 Figures 與 GUI pane 使用相同投影。Workflow 圖名維持 `<name>`，目前 operation 圖名為 `operation/<name>`。新 attempt 整組替換 operation 圖，terminal 保留最新一組。Workflow 層登記圖名時拒絕 `operation/` 前綴。
 
