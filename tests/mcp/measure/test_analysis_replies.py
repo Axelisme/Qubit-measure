@@ -206,7 +206,6 @@ def test_analysis_captures_all_owner_writeback_without_live_queries(
             "id": "candidate-t1",
             "kind": "parameter",
             "target": "t1",
-            "resolved_target": None,
             "proposed": 27.5,
             "current": 20.0,
         },
@@ -214,16 +213,11 @@ def test_analysis_captures_all_owner_writeback_without_live_queries(
             "id": "candidate-note",
             "kind": "record",
             "target": "record",
-            "resolved_target": None,
             "proposed": {"t1": 27.5, "source": "reanalysis"},
             "current": None,
         },
     ]
-    assert initial.data["writeback"]["stages"][stage] == expected_candidates
-    assert (
-        initial.data["writeback"]["stages"]["post" if stage == "primary" else "primary"]
-        == []
-    )
+    assert initial.data["writeback"]["stages"] == {stage: expected_candidates}
     assert initial.data["writeback"]["destination"] == {
         "entry_name": entry_name,
         "point": point,
@@ -308,6 +302,9 @@ def test_analysis_initial_wait_and_status_share_the_same_summary(
     assert len(client.transport.sent) == before
     assert summary["run_id"] == (None if outcome == "failed" else "run-a")
     assert summary["analysis"]["stage"] == stage
+    assert summary["analysis"].keys() == {"stage", stage}
+    assert summary["steps"]["analysis"].keys() == {stage}
+    assert summary["steps"]["analysis_save"].keys() == {stage}
     assert summary["steps"]["analysis"][stage]["status"] == (
         "failed" if outcome == "failed" else "finished"
     )

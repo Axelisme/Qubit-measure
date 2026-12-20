@@ -345,7 +345,6 @@ class WorkflowPane(QWidget):
         self._answer_status.setText(
             {
                 "waiting": "等待回答",
-                "submitted": "回答已提交",
                 "answered": "已回答",
                 "cancelled": "提問已取消",
             }[exchange.state]

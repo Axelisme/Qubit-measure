@@ -31,8 +31,6 @@ def _progress_bars_wire(bars) -> Mapping[str, object]:
             {
                 "token": token,
                 "format": m.format(),
-                "maximum": m.qt_maximum(),
-                "value": m.qt_value(),
                 "percent": m.percent(),
                 "eta_s": m.remaining(),
                 "n": m.n,

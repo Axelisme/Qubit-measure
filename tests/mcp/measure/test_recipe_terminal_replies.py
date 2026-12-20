@@ -47,9 +47,10 @@ def test_terminal_recipe_reply_keeps_queryable_execution_id(
         full = client.call("status", {"execution": execution_id, "detail": "full"})
         assert full["execution"] == execution_id
         assert full["status"] == terminal
-        assert full["outcome"]["report"] == (
-            {"count": 12} if terminal == "completed" else None
-        )
+        assert full["outcome"] == {
+            "report": {"count": 12} if terminal == "completed" else None,
+            "runs": reply.data["runs"],
+        }
         assert client.call("wait", {"execution": execution_id}).data == reply.data
         assert client.call("status", {"execution": execution_id}) == {
             **reply.data,

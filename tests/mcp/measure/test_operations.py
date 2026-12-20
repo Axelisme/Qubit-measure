@@ -206,7 +206,6 @@ def test_status_indexes_gui_operations_and_session_executions(
         "executions": [pending_summary],
         "terminal_count": analysis_count,
         "recent_terminal_executions": [],
-        "query_hint": 'Use status(execution=<id>, detail="full") for completed executions.',
         "running": [
             {**operation, "op": handle}
             for handle, operation in enumerate(operations, analysis_count + 1)
@@ -601,12 +600,7 @@ def test_cancel_reports_the_gui_request_and_wait_observes_the_outcome(
         },
     }
     receipt = client.call("cancel", {"op": run_op})
-    assert receipt == {
-        "execution": None,
-        "op": run_op,
-        "status": "cancelling",
-        "cancel_requested": True,
-    }
+    assert receipt == {"op": run_op, "status": "cancelling"}
     terminal = client.call("wait", {"op": run_op, "timeout": 2})
     assert terminal["status"] == outcome
     if outcome == "failed":

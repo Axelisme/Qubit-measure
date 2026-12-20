@@ -29,8 +29,6 @@ def _call(
     if method == "workflow.figure":
         return png_rpc_reply(reply)
     result = _operation(ctx, reply)
-    if isinstance(reply.get("tab"), dict):
-        result["tab"] = _operation(ctx, reply["tab"])
     if isinstance(reply.get("tabs"), list):
         result["tabs"] = [_operation(ctx, tab) for tab in reply["tabs"]]
     return result
@@ -76,7 +74,7 @@ def build_workflow_tools(ctx: MeasureToolContext) -> ToolTable:
         "workflow_open": _tool(
             ctx,
             "workflow.open",
-            "Open independent drafts for an explicit workflow name; returns tab_id/name/tab snapshot. No GUI mode or selection prerequisite; a mounted GUI selects the new tab and switches to Workflow mode.",
+            "Open independent drafts for an explicit workflow name; returns the new tab as workflow_status lists it. No GUI mode or selection prerequisite; a mounted GUI selects the new tab and switches to Workflow mode.",
             {"name": _STRING},
             ("name",),
         ),

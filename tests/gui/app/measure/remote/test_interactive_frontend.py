@@ -647,9 +647,7 @@ def test_registered_flux_adapter_mounts_remote_preview_and_original_writeback(
             sock, "tab.writeback_preview", {"tab_id": tab_id, "subtab_id": "analysis"}
         )["result"]
         assert draft["has_draft"] is True
-        assert {
-            item["target_name"]: item["proposed_value"] for item in draft["items"]
-        } == {
+        assert {item["target_name"]: item["proposed"] for item in draft["items"]} == {
             "$qubit.flux_half": pytest.approx(original["flux_half"]),
             "$qubit.flux_int": pytest.approx(original["flux_int"]),
             "$qubit.flux_period": pytest.approx(

@@ -415,7 +415,7 @@ def test_run_start_then_finishes(fx):
         assert snap["ok"] is True
         # tab.snapshot always returns {tabs: [...]} (a single tab_id → a one-element list).
         tab_snapshot = snap["result"]["tabs"][0]
-        assert tab_snapshot["interaction"]["has_run_result"] is True
+        assert tab_snapshot["result_state"]["available"] is True
     finally:
         sock.close()
 

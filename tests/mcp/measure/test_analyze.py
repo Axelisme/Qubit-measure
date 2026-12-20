@@ -247,7 +247,6 @@ def test_finished_analysis_uses_start_facts_without_hidden_pre_reads(
     summary = client.call("status", {"execution": result["execution"]})
     assert summary["analysis"][stage]["summary"] == result["result"]["summary"]
     assert summary["analysis"][stage]["invalid"] == result["result"]["invalid"]
-    assert summary["invalid"] == result["result"]["invalid"]
     assert result["result"]["params"] == {"gain": 2, "model": "fit"}
     assert result["params"] == result["result"]["params"]
     assert result["invalidated"] == ["post.writeback"]

@@ -66,7 +66,6 @@ def test_existing_tab_reads_and_failed_open_share_gui_state(
             "rpc_call", {"method": "tab.snapshot", "params": {"tab_id": tab}}
         )["tabs"][0]
         assert overview["adapter_name"] == "fake"
-        assert overview["interaction"]["has_run_result"] is True
         assert overview["interaction"]["is_running"] is False
         assert overview["tab_id"] == tab
         assert overview["result_state"]["available"] is True

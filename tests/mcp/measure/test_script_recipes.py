@@ -810,7 +810,6 @@ def test_mcp_missing_parameters_does_not_create_failed_outcome(tmp_path: Path) -
             "execution": reply.data["execution"],
             "runs": [],
             "missing": ["frequency"],
-            "outcome": None,
         }
         full = client.call(
             "status", {"execution": reply.data["execution"], "detail": "full"}

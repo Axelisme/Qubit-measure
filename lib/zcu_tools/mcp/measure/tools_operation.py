@@ -162,7 +162,6 @@ def _status_data(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str
         "terminal_count": len(analysis_snapshots)
         + len(recipe_snapshots)
         - len(live_executions),
-        "query_hint": 'Use status(execution=<id>, detail="full") for completed executions.',
         "running": [
             {**operation, "op": session.expose_operation(operation["op"])}
             for operation in session.read_internal("operation.active", {})["operations"]
@@ -305,12 +304,7 @@ def cancel(
     op = _operation_id(arguments)
     ctx = ctx.bound()
     response = ctx.gui.read_internal("operation.cancel", {}, operation_handle=op)
-    return {
-        "execution": None,
-        "op": op,
-        "status": response["status"],
-        "cancel_requested": True,
-    }
+    return {"op": op, "status": response["status"]}
 
 
 def build_operation_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]]:

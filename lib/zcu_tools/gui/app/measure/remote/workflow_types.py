@@ -69,25 +69,21 @@ class ProgressReply(TypedDict):
 class NativeStatusReply(TypedDict):
     """JSON projection of RunStatus, with no inferred acceptance or completion.
 
-    run_id/workflow identify the native run and declaration. lifecycle is running,
+    The enclosing tab names the run, workflow and pending question. lifecycle is running,
     waiting, stopping, done, cancelled or failed. call_seq is the
     current commit scope or null; committed_seq counts successful commits.
     revision is the native numeric tunables version. reason is a native diagnostic
     or null. progress is the list of native display snapshots, not commit proof.
-    pending_request_id names the exact answerable Ask, or null outside Ask.
     live_paths contains every live leaf full path as separate strings, never a
     comma-joined value.
     """
 
-    run_id: str
-    workflow: str
     lifecycle: str
     call_seq: int | None
     committed_seq: int
     revision: int
     reason: str | None
     progress: list[ProgressReply]
-    pending_request_id: str | None
     live_paths: list[str]
 
 
@@ -130,17 +126,12 @@ def project_status(status: RunStatus | None) -> NativeStatusReply | None:
     if status is None:
         return None
     return {
-        "run_id": status.run_id,
-        "workflow": status.workflow,
         "lifecycle": status.lifecycle,
         "call_seq": status.call_seq,
         "committed_seq": status.committed_seq,
         "revision": status.revision,
         "live_paths": list(status.live_paths),
         "reason": status.reason,
-        "pending_request_id": None
-        if status.pending is None
-        else status.pending.request_id,
         "progress": [
             {
                 "name": progress.name,

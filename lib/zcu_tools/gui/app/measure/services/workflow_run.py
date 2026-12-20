@@ -74,13 +74,13 @@ class QuestionExchange:
 
     question is the detached question/type/schema envelope. answer contains only
     an Engine-accepted model's JSON fields, or None before acceptance. state is
-    waiting, submitted, answered or cancelled; submitted is not acceptance.
+    waiting, answered or cancelled.
     Invalid native answers return to waiting without retaining their input.
     """
 
     question: PendingQuestion
     answer: dict[str, JsonValue] | None
-    state: Literal["waiting", "submitted", "answered", "cancelled"]
+    state: Literal["waiting", "answered", "cancelled"]
 
 
 def _answer_model[C](
@@ -427,10 +427,7 @@ class WorkflowController[F: FormModel, C]:
                 raise RuntimeError("Stop requires a current run")
             self.pending_question(run_id)
             run.stop.set()
-            if run.last_exchange is not None and run.last_exchange.state in {
-                "waiting",
-                "submitted",
-            }:
+            if run.last_exchange is not None and run.last_exchange.state == "waiting":
                 run.last_exchange = replace(run.last_exchange, state="cancelled")
             if run.engine is None:
                 return None

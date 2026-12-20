@@ -33,9 +33,7 @@ def project_control(snapshot: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def _pane(execution: dict[str, Any] | None) -> dict[str, Any] | None:
-    if execution is None:
-        return None
+def _pane(execution: dict[str, Any]) -> dict[str, Any]:
     result = execution.get("result") or {}
     return {
         "params": result.get("params", execution.get("params")),
@@ -102,8 +100,7 @@ def _candidate(item: dict[str, Any]) -> dict[str, Any]:
         "id": item["id"],
         "kind": item.get("kind"),
         "target": item.get("target_name"),
-        "resolved_target": item.get("resolved_target"),
-        "proposed": deepcopy(item.get("proposed", item.get("proposed_value"))),
+        "proposed": deepcopy(item["proposed"]),
         "current": deepcopy(item.get("current")),
     }
     if item.get("element") is not None:
@@ -130,18 +127,16 @@ def _destination(native: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def _writeback(stage: str, preview: dict[str, Any] | None) -> dict[str, Any]:
-    """Project the analyzed stage's preview; the other stage has no candidates."""
-    stages: dict[str, list[dict[str, Any]]] = {"primary": [], "post": []}
-    destination: dict[str, Any] = {}
-    if preview is not None:
-        stages[stage] = [_candidate(item) for item in preview["items"]]
-        destination = _destination(preview["destination_context"])
-    return {"destination": destination, "stages": stages}
+    """Project the analyzed stage's preview; no preview means no candidates."""
+    if preview is None:
+        return {"destination": {}, "stages": {stage: []}}
+    return {
+        "destination": _destination(preview["destination_context"]),
+        "stages": {stage: [_candidate(item) for item in preview["items"]]},
+    }
 
 
-def _analysis_step(execution: dict[str, Any] | None) -> dict[str, Any]:
-    if execution is None:
-        return _step("not_started")
+def _analysis_step(execution: dict[str, Any]) -> dict[str, Any]:
     outcome = execution.get("operation_outcome")
     if outcome is not None:
         return _step(outcome["status"], outcome)
@@ -154,10 +149,6 @@ def _analysis_step(execution: dict[str, Any] | None) -> dict[str, Any]:
     )
 
 
-def _analysis_save_step(execution: dict[str, Any] | None) -> dict[str, Any]:
-    return _step(execution["save_status"] if execution else "not_started")
-
-
 def _script_execution(
     snapshot: dict[str, YamlValue], detail: ReplyDetail
 ) -> dict[str, YamlValue]:
@@ -168,19 +159,24 @@ def _script_execution(
         key: projected[key] for key in ("execution", "recipe", "path")
     }
     failure: dict[str, YamlValue] = {}
+    recovery: dict[str, YamlValue] = {}
     if status == "failed":
         error = projected["error"]
         if not isinstance(error, dict):
             raise ValueError("Failed recipe is missing its error diagnostic")
         failure["failure"] = {"phase": error["phase"], "reason": error["message"]}
         if error.get("recovery") is not None:
-            failure["recovery"] = error["recovery"]
+            recovery["recovery"] = error["recovery"]
         if projected["input_schema"] is not None:
             failure["input_schema"] = projected["input_schema"]
+    outcome = projected["outcome"]
     if detail == "full":
+        if isinstance(outcome, dict):
+            # status is already at the top level.
+            projected["outcome"] = {key: outcome[key] for key in ("report", "runs")}
         return {
             **projected,
-            **failure,
+            **recovery,
             **({"runs": preflight_runs} if status == "needs_parameters" else {}),
         }
     if status == "needs_parameters":
@@ -189,19 +185,18 @@ def _script_execution(
             **source,
             "runs": preflight_runs,
             "missing": projected["missing"],
-            "outcome": None,
             **(
                 {"parameter_errors": projected["parameter_errors"]}
                 if projected.get("parameter_errors")
                 else {}
             ),
         }
-    outcome = projected.get("outcome")
     if isinstance(outcome, dict):
         return {
             **{key: outcome[key] for key in ("status", "report", "runs")},
             **source,
             **failure,
+            **recovery,
         }
     result: dict[str, YamlValue] = {"status": status, **source}
     if projected.get("pending_question") is not None:
@@ -223,9 +218,10 @@ def project_execution(
     Recipe terminal summaries contain status/report/runs/execution; failed
     replies also contain failure with attempted phase and human reason, without
     a formatted traceback. Nonterminal replies retain execution and explicit
-    pending question/analysis. Missing parameters retain execution, runs,
-    missing and outcome=None. Full replies retain
-    the complete snapshot, including detached per-Run conditions, native analysis
+    pending question/analysis. Missing parameters retain execution, runs
+    and missing. Full replies retain the complete snapshot with status at the top
+    level only; their error holds the failure's phase and message. They include
+    detached per-Run conditions, native analysis
     estimates/invalid paths, explicit writeback candidates and errors.
     Estimates remain at each stage\'s owner-native summary, with original values,
     stderr, units and element identities only when supplied by that owner.
@@ -242,12 +238,10 @@ def project_execution(
 def _analysis_execution(
     snapshot: dict[str, Any], *, detail: ReplyDetail
 ) -> dict[str, Any]:
-    """Project one standalone analysis; the stage that did not run stays empty."""
+    """Project one standalone analysis, keyed by the only stage it runs."""
     if detail == "full":
         return deepcopy(snapshot)
     stage = snapshot["stage"]
-    primary = snapshot if stage == "primary" else None
-    post = snapshot if stage == "post" else None
     report = snapshot["save_report"]
     return deepcopy(
         {
@@ -260,24 +254,13 @@ def _analysis_execution(
             "phase": snapshot["phase"],
             "cancel_requested": snapshot["cancel_requested"],
             "steps": {
-                "analysis": {
-                    "primary": _analysis_step(primary),
-                    "post": _analysis_step(post),
-                },
-                "analysis_save": {
-                    "primary": _analysis_save_step(primary),
-                    "post": _analysis_save_step(post),
-                },
+                "analysis": {stage: _analysis_step(snapshot)},
+                "analysis_save": {stage: _step(snapshot["save_status"])},
             },
-            "analysis": {
-                "stage": stage,
-                "primary": _pane(primary),
-                "post": _pane(post),
-            },
+            "analysis": {"stage": stage, stage: _pane(snapshot)},
             "artifacts": {} if report is None else report["artifacts"],
             "writeback": _writeback(stage, snapshot["writeback"]),
             "interaction": snapshot["interaction"],
-            "invalid": (snapshot["result"] or {}).get("invalid", []),
             "error": snapshot["error"],
             "recovery": snapshot["recovery"],
         }

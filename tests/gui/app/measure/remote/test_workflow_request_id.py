@@ -88,7 +88,6 @@ def test_missing_stale_and_replayed_ids_preserve_current_question(
     before = client.call("workflow_status", {"run_id": RUN_ID})
     pending = before["pending_question"]
     request = pending["request_id"]
-    assert before["status"]["pending_request_id"] == request
     with pytest.raises(GuiRpcError) as missing:
         client.call("workflow_answer", {"run_id": RUN_ID, "answer": {"value": 4}})
     assert missing.value.code == "invalid_params"
