@@ -90,7 +90,7 @@ def field_tooltip(spec: FieldSpec, path: str) -> str:
 
 
 def error_summary(exc: BaseException) -> str:
-    """Return the short visible text for a failed component write.
+    """Return the short visible text for a failed component write or device setting.
 
     When exc, or an exception it was raised from (__cause__), is a pydantic
     ValidationError, every entry of its errors() becomes one line

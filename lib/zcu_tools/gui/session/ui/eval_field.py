@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from sys import float_info
 from typing import TYPE_CHECKING, Any
 
 from qtpy import QtCore
@@ -57,6 +58,10 @@ class EvalNumericField(QWidget):
     minimum/maximum is not carried back: direct mode shows the latest loaded or
     entered direct value instead of a range limit the user never entered.
 
+    minimum/maximum bound expressions only. Direct mode keeps any number that is
+    typed or loaded, because a bounded spinbox drops the digit that would exceed
+    its limit. The owner of the value validates it when it is used.
+
     R3 compliance: load_direct() in eval mode updates the stored backing value without
     clobbering the user's expression, so 1-second poll repaints do not reset the field.
     raw_changed emits when the direct value, expression text, or input mode changes.
@@ -99,7 +104,7 @@ class EvalNumericField(QWidget):
         self._spin = TrimDoubleSpinBox()
         self._spin.setObjectName("eval.numeric")
         self._spin.setToolTip(hint)
-        self._spin.setRange(minimum, maximum)
+        self._spin.setRange(-float_info.max, float_info.max)
         self._spin.setDecimals(decimals)
         self._spin.setStepType(QDoubleSpinBox.StepType.AdaptiveDecimalStepType)
         layout.addWidget(self._spin, stretch=1)
