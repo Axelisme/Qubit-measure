@@ -7,7 +7,14 @@ words are compared with programs built for one point, never with another sweep.
 from collections.abc import Callable, Sequence
 
 import pytest
-from qick.asm_v2 import QickParam
+from qick.asm_v2 import (
+    Pulse,
+    QickParam,
+    ReadWmem,
+    Waveform,
+    WriteReg,
+    WriteWmem,
+)
 from zcu_tools.program.v2 import (
     SweepCfg,
     TableParam,
@@ -201,6 +208,12 @@ def _length_after_a_delay_within_a_tone(builder, cycles) -> None:
     _tone(builder, 1, "swept", cycles([80, 200, 130]))
 
 
+def _lengths_in_a_row(builder, cycles) -> None:
+    builder.timeline_inc(cycles([249, 263, 99]))
+    _tone(builder, 0, "first", cycles([80, 200, 130]))
+    _tone(builder, 0, "second", cycles([60, 40, 90]))
+
+
 def _length_and_post(builder, cycles) -> None:
     _tone(builder, 0, "swept", cycles([81, 200, 130]), post=cycles([50, 11, 90]))
     _tone(builder, 1, "after")
@@ -212,6 +225,7 @@ def _length_and_post(builder, cycles) -> None:
         _length_then_waits,
         _delays_within_a_tone,
         _length_after_a_delay_within_a_tone,
+        _lengths_in_a_row,
         _length_and_post,
     ],
 )
@@ -244,11 +258,38 @@ class _HandWritten(TimelineProgramV2):
     def _initialize(self, cfg: None) -> None:
         if self._point is None:
             self.add_loop("point", 3)
-        self.declare_gen(ch=1, nqz=1)
+        for ch in (0, 1):
+            self.declare_gen(ch=ch, nqz=1)
         self.declare_readout(ch=0, length=1 / _SOCCFG["readouts"][0]["f_output"])
 
     def _body(self, cfg: None) -> None:
         self._author(self)
+
+
+@pytest.mark.parametrize("second", [None, "auto"])
+@pytest.mark.parametrize("timeline", [None, "default"])
+def test_a_table_start_accepts_a_table_length(
+    timeline: str | None, second: str | None
+) -> None:
+    def body(prog: _HandWritten) -> None:
+        lengths = {"x": [410, 510, 710], "y": [80, 200, 130]}
+        for name, words in lengths.items():
+            length = prog.cycles([round(w * TPROC_MHZ / GEN_MHZ) for w in words])
+            prog.add_pulse(
+                ch=1,
+                name=name,
+                style="const",
+                freq=80,
+                phase=0,
+                gain=0.2,
+                length=length,
+            )
+        prog.pulse(ch=1, name="x", t=prog.cycles([20, 31, 47]), timeline=timeline)
+        if second is not None:
+            prog.pulse(ch=1, name="y", t=second, timeline=timeline)
+
+    scalar = [analyze(_HandWritten(body, point=point)).shots[0] for point in range(3)]
+    assert_scalar_shots(analyze(_HandWritten(body)), scalar)
 
 
 def _window(prog: _HandWritten, words: Sequence[int]) -> None:
@@ -412,6 +453,176 @@ def test_an_aligned_branch_may_advance_by_its_entry_time_again(loaded: bool) -> 
     ]
     latest = [2 * a + b for a, b in zip(*waits.values(), strict=True)]
     assert starts == [cycle for cycle in latest for _arm in range(2)]
+
+
+@pytest.mark.parametrize("gap", [2**23 - 1, 2**23, 2**23 + 1])
+def test_repeat_steps_back_by_about_an_instruction_literal(gap: int) -> None:
+    """Channels interleave, so an event may lie far before the previous one."""
+    starts = [(0, 100), (0, 5_000_000), (1, 5_000_000 - gap), (1, 100), (0, 5_000_100)]
+    origins = [5_000_020, 5_000_031, 5_000_047]
+
+    def body(prog: _HandWritten) -> None:
+        for ch in (0, 1):
+            prog.add_pulse(
+                ch=ch,
+                name=f"p{ch}",
+                style="const",
+                freq=80,
+                phase=0,
+                gain=0.1,
+                length=0.1,
+            )
+        prog.timeline_inc(prog.cycles(origins))
+        with prog.repeat("turn", 2):
+            end = 0
+            for ch, start in starts:
+                prog.pulse(ch=ch, name=f"p{ch}", t=(start - end) / TPROC_MHZ)
+                end = start + 43
+
+    for origin, shot in zip(origins, analyze(_HandWritten(body)).shots, strict=True):
+        assert [
+            e.cycle - shot.start_cycle for e in shot.events if e.kind == "wave"
+        ] == [origin + turn * 5_000_143 + t for turn in range(2) for _ch, t in starts]
+        assert shot.body_end_cycle - shot.start_cycle == origin + 2 * 5_000_143
+
+
+class _EditsWaveAfterPlaying(Pulse):
+    def expand(self, prog):
+        wave = prog.pulses[self.name].get_wavenames()[0]
+        return [
+            *super().expand(prog),
+            ReadWmem(name=wave),
+            WriteReg(dst="w_gain", src=0),
+            WriteWmem(name=wave),
+        ]
+
+
+class _ClearsOneOfTwoRegisters(Pulse):
+    """Play the second of two registers it asked for after clearing the first."""
+
+    def preprocess(self, prog) -> None:
+        super().preprocess(prog)
+        self.cleared, self.kept = (
+            prog.add_reg(init=TableRawParam("point", [100, 200, 350])) for _ in range(2)
+        )
+
+    def expand(self, prog):
+        wave = prog.pulses[self.name].get_wavenames()[0]
+        return [
+            WriteReg(dst=self.cleared, src=0),
+            ReadWmem(name=wave),
+            WriteReg(dst="w_gain", src=self.kept),
+            WriteWmem(name=wave),
+            *super().expand(prog),
+        ]
+
+
+def _gain_words(prog: TimelineProgramV2) -> list[int]:
+    return [
+        e.wave_words[3] for s in analyze(prog).shots for e in s.events if e.wave_words
+    ]
+
+
+@pytest.mark.parametrize(
+    ("macro", "words"),
+    [
+        (_EditsWaveAfterPlaying, [4095, 8191, 12287]),
+        (_ClearsOneOfTwoRegisters, [100, 200, 350]),
+    ],
+)
+def test_a_custom_pulse_may_write_what_it_owns(
+    macro: type[Pulse], words: list[int]
+) -> None:
+    def body(prog: _HandWritten) -> None:
+        prog.add_pulse(
+            ch=1,
+            name="x",
+            style="const",
+            freq=80,
+            phase=0,
+            gain=prog.at_point([0.125, 0.25, 0.375]),
+            length=0.1,
+        )
+        prog.append_macro(macro(ch=1, name="x", t=0))
+
+    assert _gain_words(_HandWritten(body, reps=2)) == words * 2
+
+
+@pytest.mark.parametrize("par", ["", "freq", "gain"])
+@pytest.mark.parametrize("also", [None, "freq", "phase", "register"])
+def test_a_raw_table_steps_the_field_it_is_placed_in(
+    par: str, also: str | None
+) -> None:
+    """par is only the author's label, and one object may serve several places."""
+    words = [100, 200, 300]
+
+    def body(prog: _HandWritten) -> None:
+        raw = TableRawParam("point", words, par=par)
+        if also == "register":
+            prog.add_reg(name="also", init=raw)
+        freq, phase = (raw if also == field else 0 for field in ("freq", "phase"))
+        prog.add_raw_pulse("x", [Waveform(freq, phase, 0, raw, 40, 0)], gen_ch=1)
+        prog.pulse(ch=1, name="x", t=0)
+
+    prog = _HandWritten(body, reps=2)
+    for _ in range(2):
+        played = [e.wave_words for s in analyze(prog).shots for e in s.events]
+        assert played == [
+            (
+                word if also == "freq" else 0,
+                word if also == "phase" else 0,
+                0,
+                word,
+                40,
+                0,
+            )
+            for word in words * 2
+        ]
+        recompile(prog)
+
+
+def test_a_constant_table_costs_no_more_than_any_other_in_a_join() -> None:
+    latest_x = [227, 380, 323]
+
+    def build(latest_y: list[int]) -> TimelineProgramV2:
+        builder = TimelineBuilder(_SOCCFG, reps=1, initial_delay=0, relax_delay=1.0)
+        waits = {"x": latest_x, "y": latest_y}
+        for loop in waits:
+            builder.add_loop(loop, 3)
+        builder.fork("default", into=list(waits))
+        for loop, words in waits.items():
+            times = [word / TPROC_MHZ for word in words]
+            builder.timeline_inc(TableParam(loop, times), timeline=loop)
+        builder.join(*waits, into="default")
+        _tone(builder, 0, "after")
+        return builder.build()
+
+    constant, varying = build([354, 354, 354]), build([354, 353, 350])
+    assert len(constant.reg_dict) <= len(varying.reg_dict)
+    starts = [
+        next(e.cycle for e in shot.events if e.kind == "wave") - shot.start_cycle
+        for shot in analyze(constant).shots
+    ]
+    assert starts == [max(x, 354) for x in latest_x for _y in range(3)]
+
+
+def test_pulses_by_register_share_one_swept_start() -> None:
+    def build(count: int, point: int | None = None) -> _HandWritten:
+        def body(prog: _HandWritten) -> None:
+            prog.add_pulse(
+                ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
+            )
+            prog.add_reg(name="address")
+            prog.write_reg(dst="address", src=0)
+            for _ in range(count):
+                prog.pulse_by_reg(1, "address", t=prog.cycles([20, 31, 47]))
+                prog.delay(1.0)
+
+        return _HandWritten(body, point=point)
+
+    assert len(build(16).reg_dict) == len(build(1).reg_dict)
+    scalar = [analyze(build(16, point)).shots[0] for point in range(3)]
+    assert_scalar_shots(analyze(build(16)), scalar)
 
 
 def test_recompiling_gives_the_same_binary() -> None:

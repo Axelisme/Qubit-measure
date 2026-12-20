@@ -1,6 +1,7 @@
 """Native QICK operations annotated without replacing their control shell."""
 
 from collections.abc import Sequence
+from copy import copy
 
 from qick.asm_v2 import (
     AsmInst,
@@ -67,10 +68,11 @@ def writes_wave_memory(macro: Macro) -> bool:
     A macro class from outside QICK and this package is opaque until it expands,
     so it counts as a possible writer.
     """
+    if type(macro).__module__.partition(".")[0] not in ("qick", "zcu_tools"):
+        return True
     if isinstance(macro, AsmInst):
         return macro.inst["CMD"] == "WMEM_WR" or "WW" in macro.inst
-    package = type(macro).__module__.partition(".")[0]
-    return isinstance(macro, WriteWmem) or package not in ("qick", "zcu_tools")
+    return isinstance(macro, WriteWmem)
 
 
 def _rotated_table(prog, values: Sequence[int]) -> int:
@@ -132,7 +134,12 @@ class MarkedOpenLoop(OpenLoop):
                 if step is None or par in _UNSTEPPED or prog.body_writes_waves:
                     fields[field] = _rotated_table(prog, raw.values)
                 elif step:
-                    raw.steps = {self.name: {"step": step, "span": step * (self.n - 1)}}
+                    # QICK finds the field through par and keeps steps on the
+                    # parameter, which the author may have used elsewhere too.
+                    own = copy(raw)
+                    own.par = par
+                    own.steps = {self.name: {"step": step, "span": step * (self.n - 1)}}
+                    setattr(wave, par, own)
             if fields:
                 self.tables[int(prog.wave2idx[wave.name])] = fields
         prog.loop_wave_tables[self.name] = self.tables

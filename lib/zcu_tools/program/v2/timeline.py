@@ -45,6 +45,7 @@ from ._timeline_macros import (
     TimelineShellWait,
     TimelineSync,
     TimeProducer,
+    executed_source,
 )
 from ._timeline_outputs import (
     TimelineObservedPulse,
@@ -226,7 +227,7 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
             self._observe_time_producers(macro.source)
             return
         self._time_bounds.observe(macro)
-        self.body_writes_waves |= writes_wave_memory(macro)
+        self.body_writes_waves |= writes_wave_memory(executed_source(macro))
         if type(macro) is FixedRepeatLoop:
             self._time_bounds.register_fixed_loop(macro.index, macro, macro.closing)
         if isinstance(macro, TimeProducer):
@@ -559,7 +560,13 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
         Native calls outside declare(module) retain QICK validation.
         Each call returns its own register, even for an equal init.
         """
-        if self._sharing_sweeps and name is None and addr is None and init is not None:
+        if (
+            self._sharing_sweeps
+            and init is not None
+            and name is None
+            and addr is None
+            and not allow_reuse
+        ):
             return self._shared_sweep_register(init)
         if not allow_reuse:
             if name is not None:

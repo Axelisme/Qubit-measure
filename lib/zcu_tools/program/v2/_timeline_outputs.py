@@ -12,6 +12,7 @@ from ._timeline_runtime import (
     NativeLength,
     RuntimeEnd,
     Time,
+    add_static,
     align_end,
     optional_time_bounds,
     placement_time,
@@ -95,13 +96,12 @@ class TimelineObservedPulse(Pulse):
         if isinstance(t, TableParam):
             start = self.book.math.cycles(t)
             self.runtime_start = start
-            self.source.t = self.book.math.preprocess_time(start)
-            self.source.preprocess(prog)
+            self._preprocess_at(prog, start)
             self.source.t_regs["t"] = start.register
             # QICK accumulates the unrounded timestamp across native auto
             # pulses. Keep that table after preprocessing its scalar stand-in;
             # nearest applies to each placement, not to each duration.
-            actual_end = t + prog.pulses[self.name].get_length()
+            actual_end = add_static(t, prog.pulses[self.name].get_length())
             self.book.native_timestamp(prog, actual_end, gen_ch=self.ch)
             finish = self.book.math.capture(actual_end)
             self.book.runtime_gens[self.ch] = finish
@@ -125,6 +125,20 @@ class TimelineObservedPulse(Pulse):
                 prog, self.ch, self.book.runtime_gens[self.ch], generator=True
             )
         self.record(prog, t)
+
+    def _preprocess_at(self, prog, start: RuntimeEnd) -> None:
+        """Let QICK allocate the pulse with a scalar in place of a runtime start.
+
+        QICK may then add this pulse's length to the previous tail. It cannot add
+        two tables, so a table tail becomes its latest point. The caller records
+        the exact tail afterwards.
+        """
+        tail = prog.get_timestamp(gen_ch=self.ch)
+        length = prog.pulses[self.name].get_length()
+        if isinstance(tail, TableParam) and isinstance(length, TableParam):
+            self.book.native_timestamp(prog, tail.maxval(), gen_ch=self.ch)
+        self.source.t = self.book.math.preprocess_time(start)
+        self.source.preprocess(prog)
 
     def translate(self, prog) -> None:
         self.source.translate(prog)
@@ -175,8 +189,7 @@ class TimelinePlacedPulse(TimelineObservedPulse):
                 )
             self.book.check_loop_pulse(prog, self.ch, start)
             self.runtime_start = start
-            self.source.t = self.book.math.preprocess_time(start)
-            self.source.preprocess(prog)
+            self._preprocess_at(prog, start)
             self.source.t_regs["t"] = "s_out_time"
             finish = self.book.math.add(
                 scheduled,
@@ -194,7 +207,7 @@ class TimelinePlacedPulse(TimelineObservedPulse):
                 length = length.start
             self.event_end = EventEnd(
                 end,
-                offset + length,
+                add_static(offset, length),
                 (finish,),
                 _pulse_static_cycles(prog, self.ch, self.name, offset),
                 self.native_length(prog),

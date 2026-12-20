@@ -1,6 +1,7 @@
 """Shot-local Repeat accumulators and explicit reference-debit bookkeeping."""
 
 from dataclasses import dataclass, replace
+from itertools import pairwise
 
 from qick.asm_v2 import AsmInst, Macro, WriteReg
 
@@ -24,6 +25,7 @@ from ._timeline_runtime import (
     EventTime,
     RuntimeEnd,
     Time,
+    fits_literal,
     runtime_expression,
     time_expression,
 )
@@ -222,6 +224,12 @@ class LoopTimelineExit(Macro):
         if any(lo is None or lo != hi for lo, hi in offsets):
             return False
         if not self._constant_channel_offsets(prog, frame, end):
+            return False
+        # s14 is the only base here and slides with every event, so each step
+        # from the previous event must fit one instruction.
+        starts = [int(lo) for lo, _ in offsets if lo is not None]
+        marks = [0, *starts, int(duration[0])]
+        if not all(fits_literal(after - before) for before, after in pairwise(marks)):
             return False
         for math in frame.body_math:
             math.operations = [

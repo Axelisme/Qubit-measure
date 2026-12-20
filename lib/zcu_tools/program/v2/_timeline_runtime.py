@@ -524,8 +524,11 @@ def lookup_expression(
 
 Time = float | QickParam | RuntimeEnd
 LIMIT = 2**31 - 1
-# ALU immediates are signed 24-bit words.
-LITERAL_LIMIT = 2**23
+
+
+def fits_literal(cycles: int) -> bool:
+    """Return whether one ALU instruction can add cycles: a signed 24-bit word."""
+    return -(2**23) <= cycles < 2**23
 
 
 @dataclass(frozen=True)
@@ -664,7 +667,7 @@ class EventTime(Macro):
             delta is not None
             and delta[0] == delta[1]
             and delta[0] is not None
-            and abs(delta[0]) < LITERAL_LIMIT
+            and fits_literal(int(delta[0]))
         ):
             amount = int(delta[0])
             if amount:
@@ -742,7 +745,7 @@ class RuntimeMath(TimedMacro):
                 value,
             )
         known = self._known_cycles(value)
-        if isinstance(known, int) and abs(known) < LITERAL_LIMIT:
+        if isinstance(known, int) and fits_literal(known):
             return RuntimeEnd(
                 _CycleStorage("s0", known), expression=TimeVariable(known)
             )
@@ -764,11 +767,11 @@ class RuntimeMath(TimedMacro):
         )
 
     def _table_storage(self, table: CycleTable) -> _CycleStorage:
-        if len(set(table.words)) == 1 and abs(table.words[0]) < LITERAL_LIMIT:
+        if len(set(table.words)) == 1 and fits_literal(table.words[0]):
             return _CycleStorage("s0", table.words[0])
         for other, register in self.prog._table_registers.items():
             distance = table.distance(other)
-            if distance is not None and abs(distance) < LITERAL_LIMIT:
+            if distance is not None and fits_literal(distance):
                 return _CycleStorage(register, distance)
         raw = TableRawParam(table.loop, table.words)
         raw.to_steps(self.prog.loop_dict)
@@ -940,12 +943,15 @@ class RuntimeMath(TimedMacro):
         )
 
     def multiply(self, value: RuntimeEnd, factor: int) -> RuntimeEnd:
-        """Multiply by a nonnegative integer with checked CSD shifts/adds."""
-        value = self.cycles(value)
+        """Multiply by a nonnegative integer with checked CSD shifts/adds.
+
+        Factor 1 returns value itself, which may still be a table or a literal.
+        """
         if factor < 0:
             raise ValueError("constant multiplication requires a nonnegative factor")
         if factor == 1:
             return value
+        value = self.cycles(value)
         digits = _csd(factor)
         if not digits:
             return self.cycles(0.0)
@@ -1081,14 +1087,14 @@ class RuntimeMath(TimedMacro):
             coefficient = int(coefficient)
             term = self._linear_term(variable, inputs)
             scaled = self.multiply(term, abs(coefficient))
-            read = {result.register, scaled.register}
+            read = held_registers([result, scaled])
             result = (
                 self.add(result, scaled, target=own)
                 if coefficient > 0
                 else self.subtract(result, scaled)
             )
-            if result.register not in read:
-                own = result.register
+            written = held_registers([result]) - read
+            own = written.pop() if written else own
         return result
 
     def _linear_term(
@@ -1107,7 +1113,7 @@ class RuntimeMath(TimedMacro):
             return self._reconstruct_fixed_point(variable, inputs)
         if variable.producer.selection is not None:
             index, words = variable.producer.selection
-            selected = self.reconstruct(index, inputs)
+            selected = self.cycles(self.reconstruct(index, inputs))
             return self.selected_end(
                 selected.register,
                 tuple(word / get_fclk(self.prog) for word in words),
@@ -1478,9 +1484,7 @@ class RuntimeMath(TimedMacro):
             self.operations.append(AsmInst(inst=inst, addr_inc=1))
         # Candidate conversions have been consumed by the selection writes.
         # Their immutable expressions survive; their storage is no longer live.
-        for consumed in held_registers(candidates) - {register}:
-            self.claimed.discard(consumed)
-            self.reserved.discard(consumed)
+        self._release(held_registers(candidates) - {register})
         return RuntimeEnd(
             register,
             lower,
@@ -1712,6 +1716,11 @@ class RuntimeMath(TimedMacro):
         self.reserved.add(register)
         return register
 
+    def _release(self, registers: set[str]) -> None:
+        """Let later operations reuse temporaries whose last reader is emitted."""
+        self.claimed -= registers
+        self.reserved -= registers
+
     def scratch(self, index: int) -> str:
         # Mask intermediates and flat-top addresses are plan-local. Address
         # preparation is last; PulseByReg consumes them before the next plan.
@@ -1731,6 +1740,13 @@ class RuntimeMath(TimedMacro):
         left = self.place(left)
         if isinstance(right, RuntimeEnd):
             right = self.place(right)
+            # s0 holds zero, so an end on it is a literal that needs no load.
+            if operator == "+" and left.register == "s0":
+                left, right = right, left
+            if operator in ("+", "-") and right.register == "s0":
+                literal = right.offset if operator == "+" else -right.offset
+                if fits_literal(left.offset + literal):
+                    right = right.offset
         target = self._writable(target)
         if isinstance(right, int) and operator in ("+", "-"):
             if operator == "+" and target is None and left.register != "s_out_time":
@@ -1742,14 +1758,14 @@ class RuntimeMath(TimedMacro):
             # Offset materializations belong to this operation, not its callers.
             # Their final reader is the WriteRegOp below. Original operands and
             # target aliases remain reserved for their existing consumers.
-            temporaries: list[str] = []
+            temporaries: set[str] = set()
             if left.offset:
                 left = self.cycles(left)
-                temporaries.append(left.register)
+                temporaries.add(left.register)
             if isinstance(right, RuntimeEnd):
                 if right.offset:
                     right = self.cycles(right)
-                    temporaries.append(right.register)
+                    temporaries.add(right.register)
                 rhs = right.register
             else:
                 rhs = right
@@ -1757,10 +1773,7 @@ class RuntimeMath(TimedMacro):
             self.operations.append(
                 WriteRegOp(dst=register, lhs=left.register, op=operator, rhs=rhs)
             )
-            for temporary in temporaries:
-                if temporary != register:
-                    self.claimed.discard(temporary)
-                    self.reserved.discard(temporary)
+            self._release(temporaries - {register})
             return register, 0
         register = self.allocate() if target is None else target
         self.operations.append(
@@ -1896,7 +1909,7 @@ class RuntimeMath(TimedMacro):
             return self._table_result(a, "+", b, table)
         left = a if isinstance(a, RuntimeEnd) else self.cycles(a)
         if left.minimum == left.maximum == 0:
-            return self.capture(b) if isinstance(b, TableParam) else self.cycles(b)
+            return self.capture(b)
         if isinstance(b, (float, int)):
             amount = round(b * get_fclk(self.prog))
             if amount == 0:
@@ -1908,7 +1921,7 @@ class RuntimeMath(TimedMacro):
                 limits=self._sum_limits(left, amount),
                 target=target,
             )
-        right = self.cycles(b)
+        right = self.capture(b)
         if right.minimum == right.maximum == 0:
             return left
         return self.op(
@@ -1927,11 +1940,11 @@ class RuntimeMath(TimedMacro):
         )
         if table is not None:
             return self._table_result(a, "-", b, table)
-        left = self.cycles(a)
+        left = self.capture(a)
         if isinstance(b, (float, int)):
             amount = round(b * get_fclk(self.prog))
             return self.op(left, "-", amount, limits=self._sum_limits(left, -amount))
-        right = self.cycles(b)
+        right = self.capture(b)
         return self.op(
             left,
             "-",
