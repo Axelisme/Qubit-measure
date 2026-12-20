@@ -146,7 +146,7 @@ def test_curve_status_prioritizes_coordinates_but_scalar_prioritizes_energy(
         assert ui.observe(object_name="predictor_input_EJ").tooltip == energy_error
         assert all(axis.visible_curves == 0 for axis in ui.plots().axes)
         with pytest.raises(PredictorInputError, match="^EJ:") as failure:
-            dialog.predict_frequency()
+            dialog.calibrate(4300.0)
         assert str(failure.value) == energy_error
 
         ui.enter_text(object_name="predictor_input_EJ", value="5.0", commit=False)
@@ -365,11 +365,13 @@ def test_dialog_displays_actual_calibration_and_clamping_without_point_writes(
 
     query = PredictorService(component_context)
     before = capture_focus(component_context).document()
-    dialog = PredictorDialog(query, params=TransmonParams(20.0, 0.3, 0.0))
+    params = TransmonParams(20.0, 0.3, 0.0)
+    dialog = PredictorDialog(query, params=params)
     try:
         dialog.set_flux(PredictorFlux(0.2, {"coil": 2.0}, {"coil": "A"}), {"coil": 0.1})
         result = dialog.calibrate(target)
-        actual = dialog.predict_frequency()
+        calibrated_flux = dialog.flux().offset + 0.1 / 2.0
+        actual = params.build_predictor().predict_freq(calibrated_flux, (0, 1))
         text = "\n".join(label.text() for label in dialog.findChildren(QLabel))
         assert f"clamped={str(clamped).lower()}" in text
         assert f"{actual:.6g} MHz" in text
