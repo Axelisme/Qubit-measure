@@ -158,34 +158,38 @@ def test_recipe_save_keeps_each_attempt_in_terminal_and_full_status(
     tmp_path: Path, use_save_scope: bool, fail_second_save: bool
 ) -> None:
     gui = SyntheticGui()
-    exports: dict[str, list[str]] = {}
-    formats = ("data_h5", "labber", "json", "png")
+    attempts: list[list[dict[str, str | None]]] = []
 
     def respond(method, params):
         assert method != "tab.save_data"
         if method != "tab.save_artifacts":
             return gui.respond(method, params)
         assert params == {"tab_id": "tab-1", "artifacts": "all", "run_operation_id": 1}
-        failed_format = "png" if fail_second_save and exports else None
-        members = {}
-        for output_format in formats:
-            paths = exports.setdefault(output_format, [])
-            path = f"/synthetic/{output_format}-{len(paths) + 1}"
-            paths.append(path)
-            members[output_format] = [
-                {
-                    "format": output_format,
-                    "path": path,
-                    "status": "failed" if output_format == failed_format else "saved",
-                    "error": "copy refused" if output_format == failed_format else None,
-                }
-            ]
+        copy_fails = fail_second_save and bool(attempts)
+        attempt = len(attempts) + 1
+
+        def output(output_format: str, name: str, *, failed: bool = False):
+            return {
+                "format": output_format,
+                "path": f"/synthetic/{attempt}/{name}",
+                "status": "failed" if failed else "saved",
+                "error": "copy refused" if failed else None,
+            }
+
+        # A figure has a native PNG and a copy; only the copy can be refused.
+        figure = [
+            output("png", "fit.png"),
+            output("png", "copy/fit.png", failed=copy_fails),
+        ]
+        data = [output("data_h5", "data.h5"), output("labber", "data.hdf5")]
+        attempts.append([*figure, *data])
+        members = {"figure:fit": figure, "data": data}
         return {
             "run_id": "native-1",
             "artifacts": {
                 "run": {
                     "results": {
-                        "status": "Partially saved" if failed_format else "Saved",
+                        "status": "Partially saved" if copy_fails else "Saved",
                         "members": members,
                     }
                 }
@@ -212,35 +216,14 @@ def test_recipe_save_keeps_each_attempt_in_terminal_and_full_status(
             "status", {"execution": reply["execution"], "detail": "full"}
         )
         assert full["outcome"]["runs"] == reply["runs"]
-        assert exports == {
-            output_format: [
-                f"/synthetic/{output_format}-1",
-                f"/synthetic/{output_format}-2",
-            ]
-            for output_format in formats
-        }
         [run] = reply["runs"]
         saves = run["saves"]
-        assert len(saves) == 2
+        assert [saved["outputs"] for saved in saves] == attempts
+        assert len(attempts) == 2
         for index, saved in enumerate(saves):
             failed = fail_second_save and index == 1
             assert saved["status"] == ("failed" if failed else "completed")
             assert saved["run_id"] == run["run_id"] == "native-1"
-            assert len(saved["reports"]) == 1
-            assert len(saved["outputs"]) == len(formats)
-            assert {output["format"]: output for output in saved["outputs"]} == {
-                output_format: {
-                    "format": output_format,
-                    "path": exports[output_format][index],
-                    "status": "failed"
-                    if failed and output_format == "png"
-                    else "saved",
-                    "error": "copy refused"
-                    if failed and output_format == "png"
-                    else None,
-                }
-                for output_format in formats
-            }
     finally:
         client.context.session.close()
 
@@ -342,7 +325,6 @@ def test_needs_parameters_retains_previous_run_save_result(
             assert first["save_errors"] == []
             [receipt] = first["saves"]
             assert (receipt["status"], receipt["run_id"]) == ("completed", "native-1")
-            assert len(receipt["reports"]) == 1
         assert [
             params["run_operation_id"]
             for method, params in client.transport.sent

@@ -312,7 +312,12 @@ Global 的 point 為 null，未開 entry 時兩欄皆為 null。Apply 重新取�
 RPC 在 GUI owner 同步完成，沒有 Save operation 或 handle 要 await。
 個別輸出失敗沿 owner report 回報，不阻止其他輸出。
 Transport 失敗會傳遞錯誤，不宣稱任何未收到的 raw 收據。
-每次 Save 的完整 owner report 記在對應 Run 的 `runs[].saves`。寫回題的暫存圖由 `question.evidence.figures` 回報絕對路徑。
+寫回題的暫存圖由 `question.evidence.figures` 回報絕對路徑。
+
+**規則。** 每次 Save 在對應 Run 的 `runs[].saves` 留一筆收據。收據的 `outputs` 依 owner report 的順序列出每個檔案，不另附依產物分組的 owner report。重複 Save 各留一筆。
+
+**依據。** 使用者 2026-12-20 裁定，同一次 Save 的逐檔結果只用一種表示。Owner report 列的是同一批檔案，只多出分組標籤。收據歸屬見 [2026-12-04 的裁定](../../../../docs/discussions/2026-12-04-recipe-run-save-scope.md)。
+
 `save_on_exit()` 收尾 Save 拋出的例外記入同一 Run 的 `save_errors`，即使作者接住區塊例外後照常回傳，仍可查到保存診斷。
 Save 收據各自保留當次逐檔結果。
 每個 output 的 status／error 才是保存結果，不能只看 run_id。重存與收據見[分析、互動與寫回](#分析互動與寫回)。
@@ -400,16 +405,15 @@ Execution 指本地 recipe 或 standalone analysis，run_id 指 native workflow�
 | operation | 選本地 operation，包括 recipe analysis，不取消父 scope。 |
 
 Recipe 的 run／schedule／acquire 在沒有進行中 tab.run 時回
-`cancelled=False, reason="no run in progress"`。Ask 不會被細層取消回答或關閉。
+`accepted=False, reason="no run in progress"`。Ask 不會被細層取消回答或關閉。
 Iteration.cancelled 只退出目前 point，主 for 用 continue，point helper 用 return。
 Point 在 try/finally 以同步 commit 保存一次 record，不在 finally await；根 ScriptCancelled 繼續向上傳播。
 
-Status 的 active_path 是根到第一個 fork 的單一鏈。
-Live_paths 是所有存活葉的完整路徑 list[str]，例如：
+Status 的 live_paths 是所有存活葉的完整路徑 list[str]，說明目前跑到哪一步。
+平常只有一項；同時有多個分支時，每個分支各一條，例如：
 
 ```json
 {
-  "active_path": "recipe:calibrate/operation#1",
   "live_paths": [
     "recipe:calibrate/operation#1/schedule#1/acquire#1",
     "recipe:calibrate/operation#1/schedule#2/acquire#1"
@@ -418,7 +422,7 @@ Live_paths 是所有存活葉的完整路徑 list[str]，例如：
 ```
 
 Selector 搜整棵存活子樹，支援 kind、kind#N、operation:<name> 與 live_paths 的完整路徑精確比對。
-多筆命中回 cancelled=False、reason="ambiguous"，candidates 列完整候選路徑。
+多筆命中回 accepted=False、reason="ambiguous"，candidates 列完整候選路徑。
 同 parent 的同名 operation 用 operation:<name>#N 解歧。不同 parent 各有 acquire#1 時，
 acquire#1 仍 ambiguous，改用完整路徑。不以最新 child 或 callable 反射選對象。
 Name 由 caller 提供，非 None 時必須非空且不含 #、/、:。
@@ -432,8 +436,8 @@ GUI root 的序號可在下一 Run 重用。跨 Run 精確取消要用
 細層 op target 必須仍是目前 tab.run handle，舊 op 回 scope not active，不改打新 Run。
 Generic cancel(op=17) 維持整個 script Stop 語意。
 
-Ack 保留 execution／workflow snapshot，另帶 cancelled、reason、active_path 與 candidates。
-Cancelled=True 表示 owner 已接受命令，不證明 operation 或 cleanup 已 drain，終局仍讀 wait/status。
+Ack 另帶 accepted、reason 與 candidates，不另報位置；要看位置就查 status。Workflow 的 ack 附整份 native status，所以仍有其中的 live_paths。
+Accepted=True 表示 owner 已接受命令，不證明 operation 或 cleanup 已 drain，終局仍讀 wait/status。
 GUI 單次 Run 的 `wait(op)` 回 [ADR-0066 定義的 Run 終局](../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)，不因 Stop scope 改變。若收尾畫圖、輸出規劃或寫 acquired ledger 失敗但資料已發布，`wait(op)` 回 `failed`，附與 GUI 相同的首因和 Save 提示。用 `tab.snapshot.result_state.available` 查資料，不用 `failed` 或 `stop_requested` 推斷；core 拋錯或真正的發布失敗不產生新結果。停止旗標與存檔的 `completion` 見 [Run 證據](../../gui/app/measure/services/README.md#run-證據)。
 Workflow 與 recipe 根停止仍交付 cancelled，不套用 GUI 單次 Run 的 terminal 規則。
 Workflow 根取消且 expected=None 時，Stop owner lock 先寫 StopRequested／manifest 並 latch，再由 host.cancel 原子設 root，持久化不進 control callback。
@@ -472,7 +476,7 @@ RecipeOutcome 仍只有 completed／failed／cancelled，不把缺參包成失�
 Recipe 的本地樹與 GUI Run 樹分屬兩個 process。Schedule／acquire 經
 `operation.cancel_scope` 以目前 tab.run 的 operation handle 代理，GUI 原子核對自己的樹。
 Status 每次用 `operation.status_scope` 取得尾段，接在本地 path 後，不重列 GUI run root。
-拒絕回覆的 cancelled/reason 保留 GUI 事實，active_path、live_paths 與候選 candidates 使用相同合成規則。
+拒絕回覆的 accepted/reason 保留 GUI 事實。Status 的 live_paths 與拒絕回覆的 candidates 使用相同合成規則。
 這不是跨 process 原子快照，晚到請求靠 handle 與序號拒絕，不取消下一個 Run。
 GUI `result_state.stop_requested` 表示前端在這次 Run 發出過 Stop 或成功的 selector cancel。
 只取消 acquire 子層也記 true，core 自己設 stop 不記。這一欄不判定資料是否完整。
@@ -502,7 +506,7 @@ answer 符合 pending question 的 Answer schema 與 evidence 規則。
 問題沒有自動預設回答或 timeout。等答覆時 status 是 waiting。
 Answer 後同一作者 coroutine 繼續一次，根 Stop 可中斷等待。
 
-Recipe 的進度與終態回覆都有 `recipe`（`@recipe` 的 name）與 `path`（執行檔的絕對路徑）；取消回條只帶 execution ID。Terminal recipe summary 另回 execution／status／report／runs。Status 另帶 active_path 與結構化 live_paths。
+Recipe 的進度與終態回覆都有 `recipe`（`@recipe` 的 name）與 `path`（執行檔的絕對路徑）；取消回條不帶這兩欄，只用 execution ID 指出對象。Terminal recipe summary 另回 execution／status／report／runs。Status 另帶 live_paths。
 Failed 另帶 `failure: {phase, reason}`，full detail 也保留同一 failure 與原 error。
 Phase 在失敗動作處記錄：作者／Run／開 tab 為 operation，分析結果讀取與解碼為 result_read，
 Save 為 image_save，preview 為 figure_read，writeback 候選讀取為 writeback_read。
@@ -521,7 +525,7 @@ stop_requested、Save 收據與收尾錯誤。`stop_requested` 記錄停止請�
 `status(execution, detail="full")` 保留 Run 前的 `conditions`（`draft_describe(target, [])` 的回覆，`input` 無生成包裝層）、
 各 stage 的 owner-native summary／invalid、最後明確捕捉的 writeback proposal、各次 writeback_receipts 與 error。
 Scalar、uncertainty、unit 與元素 identity 都沿 owner summary，不重算或套 reporting 宣告。
-Status 的 active_path 會讀 GUI 當前 scope，其餘 captured detail 不重讀 GUI，也不自動存檔。
+Status 的 live_paths 會讀 GUI 當前 scope，其餘 captured detail 不重讀 GUI，也不自動存檔。
 
 全域 status 的 entry 是 null 或 GUI entry.info 的 name、result_path、database_path，
 只讀 metadata，不建立 context observation。
@@ -562,7 +566,7 @@ Lab 作者的 await 邊界與檢查入口見 [recipe 作者契約](../../../../z
 | `workflow_status` | 可選 `run_id`。明填回 native status 與 tab 識別，省略/null 回 names 與全部 opened tabs。 |
 | `workflow_start` | `tab_id/run_id`，可選 `plan/tunables` batches。`run_id` 為 32 個小寫十六進位字元。回 pending `handle`，不是 native run 已放行的證明；用 `wait(op=handle)` 觀察終局。 |
 | `workflow_stop` | 明填 native `run_id`。Stop 取消整條 workflow，等 terminal delivery。 |
-| `cancel` | 明填 `run_id`，可選 scope 與 expected，經 `workflow.cancel` 核對 native active_path，不另建 workflow execution。 |
+| `cancel` | 明填 `run_id`，可選 scope 與 expected，經 `workflow.cancel` 核對 native scope，不另建 workflow execution。 |
 | `draft_read` | Workflow target 加可選 logical `path`；省略讀根，回 authored input、普通葉值與 Form 錯誤。 |
 | `draft_describe` | Workflow target 加 logical `path`；`[]` 是根。回該欄位與直接子欄位的描述，以及同次讀取的局部值。 |
 | `draft_edit` | Workflow target 加有序 `ops`。回 `changed/errors`；不提交 native tunables。 |
@@ -675,7 +679,7 @@ Recipe 型別與 execution 投影沿用這些欄位，固定來源與 opaque pat
 元素 index／name 由 lab owner 明確提供，framework 不從 row offset 或 participants 猜 identity。
 Full 查詢保留原生候選與目的地，不把 preview 當成授權。
 
-保存收據保留全部 members、路徑、format、status 與 error。
+Standalone 分析的 `artifacts` 保留全部 members、路徑、format、status 與 error。Recipe 的逐檔結果見 [Recipe 與 execution](#recipe-與-execution)。
 Reserved 不代表已保存，run_id 存在也不代表任一輸出成功。
 同 run 重存可覆寫 native 成員，Labber 另產新檔。
 查詢不 stat 檔案、不補存，也不累積跨次成功路徑。

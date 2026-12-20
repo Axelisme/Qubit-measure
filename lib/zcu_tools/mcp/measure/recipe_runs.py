@@ -83,7 +83,7 @@ class RunAttempt:
         )
 
     def record_save(self, report: SaveReport) -> SaveResult:
-        """Retain the GUI's current Save receipt and return an author-owned copy."""
+        """Retain this Save's per-file results and return an author-owned copy."""
         outputs = tuple(
             output
             for section in report.artifacts.values()
@@ -97,7 +97,6 @@ class RunAttempt:
             else "completed",
             report.run_id,
             outputs,
-            (report,),
         )
         self.saves.append(saved)
         return deepcopy(saved)

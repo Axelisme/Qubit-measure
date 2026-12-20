@@ -36,10 +36,9 @@ def _execution_status(
     if key.startswith("recipe-"):
         execution = ctx.session.recipes.get(key)
         snapshot = asdict(execution.snapshot())
-        paths = asdict(execution.scope_status())
         return {
             **project_execution(snapshot, detail=detail),
-            **paths,
+            "live_paths": execution.live_paths(),
             **(execution.run_progress() if snapshot["status"] == "running" else {}),
         }
     return project_execution(
@@ -130,7 +129,7 @@ def _status_data(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str
     ] + [
         {
             **asdict(item),
-            **asdict(ctx.session.recipes.get(item.execution).scope_status()),
+            "live_paths": ctx.session.recipes.get(item.execution).live_paths(),
         }
         for item in recipe_snapshots
         if item.status not in SCRIPT_TERMINAL
@@ -140,23 +139,13 @@ def _status_data(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str
         "files": entry_info["files"],
         "soc": {"connected": has_soc},
         "context": {"active": session.read_internal("context.active", {})["label"]},
-        "devices": [
-            {**device, "connected": device["status"] == "connected"}
-            for device in session.read_internal("device.list", {})["devices"]
-        ],
+        "devices": session.read_internal("device.list", {})["devices"],
         "ready": {"can_run": not missing, "missing": missing},
         "tabs": tabs,
         "executions": [
             {
                 **project_execution(item),
-                **(
-                    {
-                        "active_path": item["active_path"],
-                        "live_paths": item["live_paths"],
-                    }
-                    if "active_path" in item
-                    else {}
-                ),
+                **({"live_paths": item["live_paths"]} if "live_paths" in item else {}),
             }
             for item in live_executions
         ],

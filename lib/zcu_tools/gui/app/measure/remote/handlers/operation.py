@@ -89,10 +89,7 @@ def h_operation_status_scope(
     operation_id = params["operation_id"]
     if not isinstance(operation_id, int) or isinstance(operation_id, bool):
         raise RemoteError(ErrorCode.INVALID_PARAMS, "operation_id must be an integer")
-    return {
-        "active_path": adapter.run_analyze_control.status_scope(operation_id),
-        "live_paths": adapter.run_analyze_control.live_paths_scope(operation_id),
-    }
+    return {"live_paths": adapter.run_analyze_control.live_paths_scope(operation_id)}
 
 
 def h_operation_await(

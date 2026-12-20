@@ -50,7 +50,7 @@ def test_schedule_attaches_only_inside_context_and_releases_on_every_exit(
     try:
         with sched:
             assert sched.stop is not stop, "Schedule must own a child scope"
-            assert root.active_path == "run/schedule#1"
+            assert root.live_paths == ["run/schedule#1"]
             if ending == "stopped":
                 sched.set_stop()
             elif ending == "error":
@@ -61,7 +61,7 @@ def test_schedule_attaches_only_inside_context_and_releases_on_every_exit(
                 fail_render = True
     except ValueError:
         assert ending in {"error", "flush_error"}
-    assert root.active_path == "run"
+    assert root.live_paths == ["run"]
     assert not stop.is_set()
     with Schedule(scope=root) as following:
         assert following.scope.sequence == 2

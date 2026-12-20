@@ -54,7 +54,7 @@ def test_host_labels_calls_under_explicit_iteration_lifetimes() -> None:
 
     def observe(ctx) -> None:
         assert ctx.scope.kind == "operation"
-        observed.append(host.active_path)
+        observed.extend(host.live_paths)
 
     async def script() -> None:
         with host.root.branch("iteration") as iteration:
@@ -69,7 +69,7 @@ def test_host_labels_calls_under_explicit_iteration_lifetimes() -> None:
         "workflow:test/iteration#1/operation#2",
         "workflow:test/iteration#2/operation#1",
     ]
-    assert host.active_path == "workflow:test"
+    assert host.live_paths == ["workflow:test"]
 
 
 def test_call_runs_in_executor_and_author_finally_stays_on_worker() -> None:

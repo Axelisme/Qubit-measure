@@ -105,7 +105,7 @@ def test_release_failure_records_stopped_attempt_at_actual_finish(
         try:
             iteration = next(iterations)
             await iteration.call(present)
-            assert iteration.cancel("iteration").cancelled
+            assert iteration.cancel("iteration").accepted
             with pytest.raises(ExceptionGroup) as raised:
                 await iteration.call(lambda ctx: None, name="blocked")
             assert raised.value.exceptions == (release_error,)

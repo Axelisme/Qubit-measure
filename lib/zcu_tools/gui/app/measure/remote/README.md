@@ -105,7 +105,7 @@ Recipe 作者怎麼用 `read`、`set`、`select`、`command`、override 和 `che
 
 Start 和 Tunables Apply 接 [草稿讀寫](#草稿讀寫) 的 logical ops。Start 的空陣列是對 fresh defaults 套零步，省略或 null 才用 shared draft；Apply 的空陣列提交目前 tunables。Busy 時 Plan 不可編輯，單改 tunables 草稿不發布。Start／Apply 的 invalid Form 回 `form_errors` 與 path/message；拒絕操作指向 `ops[i]`。不預期的 producer 錯誤回 `controller_error`。圖名與 status 不需渲染，`workflow.figure` 才回 `png_b64`；終局後可讀最後圖組和已提交 records。
 
-`pending_question` 是 `{request_id, question_type, question, answer_schema}` 或 null。`pending_request_id`、`active_path` 和陣列 `live_paths` 是 native status 的投影。`workflow.cancel(run_id, scope="workflow", expected=None)` 追加 `cancelled`、`reason`、`active_path`、`candidates`；省略 scope 取消整條 workflow，Stop 也指根。Answer 要附 `run_id`、`request_id` 和答案，成功回原 `operation_id`。先比 ID；已過期或無 pending 回 `precondition_failed/question_mismatch`，附目前 pending ID 或 null；欄位錯回 `invalid_params/answer_validation`，兩種拒絕都不消耗問題。
+`pending_question` 是 `{request_id, question_type, question, answer_schema}` 或 null。`pending_request_id` 和陣列 `live_paths` 是 native status 的投影。`workflow.cancel(run_id, scope="workflow", expected=None)` 在 status 之外追加 `accepted`、`reason`、`candidates`；省略 scope 取消整條 workflow，Stop 也指根。Answer 要附 `run_id`、`request_id` 和答案，成功回原 `operation_id`。先比 ID；已過期或無 pending 回 `precondition_failed/question_mismatch`，附目前 pending ID 或 null；欄位錯回 `invalid_params/answer_validation`，兩種拒絕都不消耗問題。
 
 `last_exchange` 保留最後問題、已接受答案或 null、以及 `waiting`／`submitted`／`answered`／`cancelled`；已答不等於已完成 run。問題／回答和停止邊界見 [ADR-0095〈Async 協作與控制命令〉](../../../../../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。Records 另回保存目錄、UTC commit time、read-order revision、具路徑的 model name、作者 record 及實際 operation 嘗試。
 
@@ -122,7 +122,7 @@ Workflow operation wire 只投影 operation 身分、時間、outcome、reason�
 
 ## Run scope control
 
-`operation.status_scope(operation_id)` 回 `active_path`、`live_paths`；Run 不再作用時兩者為空。`operation.cancel_scope(operation_id, scope, expected=None)` 只作用於所指的 live Run，舊 handle 不命中新 Run。Selector 規則、候選與跨程序分界見 [ADR-0095〈路徑、選擇器與跨 process 投影〉](../../../../../../docs/adr/0095-workflow-recipe-cooperation.md#路徑選擇器與跨-process-投影)。GUI 路徑以 `run` 起頭；recipe 只接 schedule／acquire 的尾段。
+`operation.status_scope(operation_id)` 回 `live_paths`；Run 不再作用時是空陣列。`operation.cancel_scope(operation_id, scope, expected=None)` 只作用於所指的 live Run，舊 handle 不命中新 Run；回 `{accepted, reason, candidates}`，不帶位置，`candidates` 只在多筆命中時列出完整路徑。Selector 規則、候選與跨程序分界見 [ADR-0095〈路徑、選擇器與跨 process 投影〉](../../../../../../docs/adr/0095-workflow-recipe-cooperation.md#路徑選擇器與跨-process-投影)。GUI 路徑以 `run` 起頭；recipe 只接 schedule／acquire 的尾段。
 
 `tab.snapshot` 的 `tabs[i].result_state` 有 `source_operation_id`、`available`、`stop_requested` 和 `revision`。即使路徑和可用性沒變，`revision` 也可分辨結果被替換。`stop_requested` 投影被接受的 GUI Stop 或 selector cancel，不記 core 自行停止，也不因 core 失敗消失。不要從旗標或 `failed` 推斷可用性；查 `available`。保存用 `completion` 和收尾錯誤見 [Run 證據](../services/README.md#run-證據)。Analyze 的 failed outcome 對 recipe 交 `repr(error)`，不重建例外類型，見 [ADR-0095〈Async 協作與控制命令〉](../../../../../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。
 

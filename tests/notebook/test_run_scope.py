@@ -18,8 +18,8 @@ def test_notebook_allocates_fresh_run_scope_and_retains_partial_evidence() -> No
     first = adapter.run(Cfg())
     context = core.contexts[-1]
     assert hasattr(context, "scope"), "Notebook RunContext must carry an explicit scope"
-    assert context.scope.active_path == "run"
-    assert context.scope.cancel("run").cancelled
+    assert context.scope.live_paths == ["run"]
+    assert context.scope.cancel("run").accepted
     second = adapter.run(Cfg())
     assert core.contexts[-1].scope is not context.scope
     assert not core.contexts[-1].scope.cancelled

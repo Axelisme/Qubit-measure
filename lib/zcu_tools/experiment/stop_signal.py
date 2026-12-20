@@ -10,21 +10,19 @@ from dataclasses import dataclass, field
 class CancelResult:
     """Acknowledged scope request, not a promise that work has drained.
 
-    cancelled means the owner accepted the request, not that work drained.
+    accepted means the owner took the request, not that work drained.
     Token owners atomically match/set the target. Workflow bare script Stop
     instead records and latches intent before signaling a still-live host;
     acceptance survives host exit before owner finalization. reason is scope
     cancellation requested, scope not active, sequence mismatch, or the recipe
     admission refusal no run in progress. ambiguous refuses multiple matches.
-    active_path is the unique live path at the check, stopping at the first fork.
-    ScriptHost root acceptance instead keeps the root path in its cached receipt;
-    acceptance does not wait for the loop notification or authored finally.
+    ScriptHost root acceptance does not wait for the loop notification or
+    authored finally. The receipt names no position; read live_paths for that.
     candidates lists full matching paths only for an ambiguous refusal.
     """
 
-    cancelled: bool
+    accepted: bool
     reason: str
-    active_path: str
     candidates: list[str] = field(default_factory=list)
 
 

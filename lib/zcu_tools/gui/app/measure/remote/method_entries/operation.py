@@ -75,7 +75,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "operation:h_operation_status_scope",
         MethodSpec(
             5.0,
-            "Read this active Run scope path; stale/non-Run handles return an empty path.",
+            "Read this active Run's live_paths; stale/non-Run handles return an empty list.",
             (required_integer("operation_id", "Exact GUI Run operation id"),),
             readonly=True,
         ),

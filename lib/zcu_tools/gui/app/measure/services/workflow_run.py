@@ -404,9 +404,9 @@ class WorkflowController[F: FormModel, C]:
         self.require_run_id(run_id)
         engine = self.engine
         if engine is None:
-            return CancelResult(False, "scope not active", "")
+            return CancelResult(False, "scope not active")
         result = engine.cancel(run_id, scope, expected=expected)
-        if result.cancelled and label == "workflow":
+        if result.accepted and label == "workflow":
             self.stop(run_id)
         return result
 

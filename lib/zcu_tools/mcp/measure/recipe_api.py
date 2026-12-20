@@ -42,7 +42,7 @@ from zcu_tools.analysis.fitting.quality import QualityIssue as QualityIssue
 from zcu_tools.cfg_model.template_nodes import Expr as Expr
 from zcu_tools.core.script_protocol import OperationStatus
 from zcu_tools.format_version import YamlValue
-from zcu_tools.mcp.measure.raw_save import SaveOutput, SaveReport
+from zcu_tools.mcp.measure.raw_save import SaveOutput
 from zcu_tools.mcp.measure.recipe_details import RecipeFailure
 from zcu_tools.mcp.measure.recipe_form import dotted_path, field_path
 from zcu_tools.mcp.measure.recipe_writeback import (
@@ -352,17 +352,16 @@ class AnalysisResult[T]:
 class SaveResult:
     """One combined synchronous raw/artifact Save attempt for a captured Run.
 
-    status is completed or failed; run_id is the acquisition identity, including
-    all-output failures. outputs retains every reported path/status/diagnostic,
-    and reports retains the complete owner report from the single Save RPC.
+    status is failed when any output failed, otherwise completed. run_id is the
+    acquisition identity, even when every output failed. outputs lists every file the GUI owner reported for this
+    Save, in report order, each with its own path, status and error.
     A transport failure propagates without claiming an unreceived report. Reserved
     outputs are not saved files. Repeated saves never accumulate success claims.
     """
 
-    status: OperationStatus
+    status: Literal["completed", "failed"]
     run_id: str
     outputs: tuple[SaveOutput, ...]
-    reports: tuple[SaveReport, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -374,8 +373,8 @@ class RecipeRun:
     completed/failed operation delivery. stop_requested is True when the GUI
     frontend sent Stop or an accepted selector cancel during this Run; it does
     not classify the returned data's completeness.
-    saves retains each received GUI Save report, including confirmed prefixes
-    on failure. save_errors retains exceptions from Save on scope exit in
+    saves retains the per-file results of each received GUI Save, including
+    failed files. save_errors retains exceptions from Save on scope exit in
     occurrence order. No identity or completed status implies persistence.
     """
 
@@ -602,8 +601,8 @@ class RecipeTab:
         """Synchronously save raw data and all completed artifacts once.
 
         One RPC finishes on the GUI owner; there is no Save operation to await.
-        Retain its complete report for this attempt in runs, and propagate
-        transport/admission errors. Per-output failures remain in the report.
+        Retain its per-file results for this attempt in runs, and propagate
+        transport/admission errors. Per-output failures remain in the results.
         Repeated saves are independent receipts, not accumulated success claims.
         """
         return self._runtime.save(self.tab)

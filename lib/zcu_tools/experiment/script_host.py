@@ -111,7 +111,7 @@ class ScriptHost:
         self._error: BaseException | None = None
         self._pending: PendingQuestion | None = None
         self._answer: asyncio.Future[Answer | None] | None = None
-        self._root_ack: CancelResult | None = None
+        self._root_stop_accepted = False
 
     @property
     def status(self) -> ScriptStatus:
@@ -140,11 +140,6 @@ class ScriptHost:
     def live_paths(self) -> list[str]:
         """Complete paths of every live leaf under the root."""
         return self._root.live_paths
-
-    @property
-    def active_path(self) -> str:
-        """Read the labeled live scope path, starting at the script root."""
-        return self._root.active_path
 
     def run[T](self, script: Coroutine[object, object, T]) -> T:
         """Drive script to completion on this calling worker and drain executors.
@@ -300,10 +295,10 @@ class ScriptHost:
     ) -> CancelResult:
         """Acknowledge accepted cancellation, independently of author drain.
 
-        Child selectors match on the loop. Root requests latch the bit and the
-        typed root-path acknowledgement under this host's lock, then only post a
-        loop notification. The first caller never waits for that notification;
-        repeated requests return the same acknowledgement without posting again.
+        Child selectors match on the loop. Root requests latch the bit under this
+        host's lock, then only post a loop notification. The first caller never
+        waits for that notification; repeated requests are accepted again without
+        posting again.
         None selects the root; expected optionally guards its birth number.
         run aliases the current operation. Root notification releases Ask;
         the next async boundary raises ScriptCancelled. Other
@@ -320,7 +315,7 @@ class ScriptHost:
 
         def stop() -> CancelResult:
             if self._done.is_set():
-                return CancelResult(False, "scope not active", self.active_path)
+                return CancelResult(False, "scope not active")
             with self._lock:
                 return self._root.cancel(selector, expected=expected)
 
@@ -331,22 +326,20 @@ class ScriptHost:
     ) -> CancelResult:
         with self._lock:
             if self._done.is_set():
-                return CancelResult(False, "scope not active", self.active_path)
+                return CancelResult(False, "scope not active")
             if selector is None:
                 if expected is not None and expected != self._root.sequence:
-                    return CancelResult(False, "sequence mismatch", self.active_path)
+                    return CancelResult(False, "sequence mismatch")
                 self._root.stop.set()
             else:
                 result = self._root.cancel(selector, expected=expected)
-                if not result.cancelled:
+                if not result.accepted:
                     return result
-            if self._root_ack is None:
-                self._root_ack = CancelResult(
-                    True, "scope cancellation requested", self._root.path
-                )
+            if not self._root_stop_accepted:
+                self._root_stop_accepted = True
                 if self._loop is not None:
                     self._loop.call_soon_threadsafe(self._wake_root)
-            return self._root_ack
+            return CancelResult(True, "scope cancellation requested")
 
     def _wake_root(self) -> None:
         """Notify asyncio resources on their owner without reentering the author."""

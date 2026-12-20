@@ -344,7 +344,7 @@ def test_run_cancel_during_ask_is_acknowledged_noop(tmp_path: Path) -> None:
         pending = execution.snapshot().pending_question
         assert pending is not None
         reply = execution.cancel(scope="run")
-        assert reply.data["cancelled"] is False
+        assert reply.data["accepted"] is False
         assert reply.data["reason"] == "no run in progress"
         assert execution.snapshot().pending_question == pending
         answered = execution.answer_and_wait(
@@ -387,7 +387,7 @@ def test_run_cancel_during_analysis_does_not_stop_analysis(tmp_path: Path) -> No
         assert analysis_started.wait(3)
         reply = execution.cancel(scope="run")
         release_analysis.set()
-        assert reply.data["cancelled"] is False
+        assert reply.data["accepted"] is False
         assert reply.data["reason"] == "no run in progress"
         assert wait_for_terminal(execution).status == "completed"
         assert not gui.cancelled.is_set()
@@ -789,7 +789,7 @@ def test_mcp_run_cancel_without_run_returns_noop_ack(tmp_path: Path) -> None:
         reply = client.call(
             "cancel", {"execution": execution.snapshot().execution, "scope": "run"}
         )
-        assert reply.data.get("cancelled") is False
+        assert reply.data.get("accepted") is False
         assert reply.data["reason"] == "no run in progress"
         assert execution.snapshot().pending_question == pending
     finally:
@@ -856,7 +856,6 @@ def test_mcp_interactive_wait_and_status_project_same_pending_owner(
         assert reply.data["status"] == "interactive"
         assert client.call("status", {"execution": key}) == {
             **reply.data,
-            "active_path": "recipe:synthetic/operation#2",
             "live_paths": ["recipe:synthetic/operation#2"],
         }
         assert client.call("wait", {"execution": key, "timeout": 1}).data == reply.data
@@ -866,7 +865,6 @@ def test_mcp_interactive_wait_and_status_project_same_pending_owner(
             **client.recipe_source("synthetic"),
             "execution": key,
             "status": "completed",
-            "active_path": "recipe:synthetic",
             "live_paths": ["recipe:synthetic"],
             "report": {"count": 9},
             "runs": [

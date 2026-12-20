@@ -44,7 +44,7 @@ def test_recipe_projects_fork_leaves_candidates_and_exact_selector(
     def respond(method: str, params: dict[str, object]) -> dict[str, object]:
         if method == "operation.status_scope":
             assert params == {"operation_id": 1}
-            return {"active_path": root.active_path, "live_paths": root.live_paths}
+            return {"live_paths": root.live_paths}
         if method == "operation.cancel_scope":
             assert params["operation_id"] == 1
             scope = params["scope"]
@@ -76,18 +76,16 @@ def test_recipe_projects_fork_leaves_candidates_and_exact_selector(
         assert waiting.wait(30)
         execution_id = execution.snapshot().execution
         status = client.call("status", {"execution": execution_id})
-        assert status["active_path"] == prefix
         assert status["live_paths"] == paths
         rejected = client.call("cancel", {"execution": execution_id, "scope": selector})
-        assert (rejected.data["cancelled"], rejected.data["reason"]) == (
+        assert (rejected.data["accepted"], rejected.data["reason"]) == (
             False,
             "ambiguous",
         )
         assert rejected.data["candidates"] == paths
-        assert rejected.data["active_path"] == prefix
         assert not left.cancelled and not right.cancelled
         accepted = client.call("cancel", {"execution": execution_id, "scope": paths[1]})
-        assert accepted.data["cancelled"] is True
+        assert accepted.data["accepted"] is True
         assert not left.cancelled and right.cancelled
         released.set()
         execution.join()
@@ -110,7 +108,7 @@ def test_execution_projects_only_the_current_run_progress(tmp_path: Path) -> Non
 
     def respond(method: str, params: dict[str, object]) -> dict[str, object]:
         if method == "operation.status_scope":
-            return {"active_path": "run", "live_paths": ["run"]}
+            return {"live_paths": ["run"]}
         if method == "operation.await" and params["operation_id"] == 1:
             run_waiting.set()
             if not release_run.is_set():
