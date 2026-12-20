@@ -35,12 +35,7 @@ from .modules.util import get_fclk
 def _end(
     register: str, expression: TimeExpression, covers: tuple[Time, ...] = ()
 ) -> RuntimeEnd:
-    if unbounded_time(expression):
-        return RuntimeEnd(register, 0, None, covers=covers, expression=expression)
-    limits = projected_expression_bounds(expression)
-    return RuntimeEnd(
-        register, limits.minimum, limits.maximum, covers=covers, expression=expression
-    )
+    return RuntimeEnd(register, covers=covers, expression=expression)
 
 
 def _pointer_offsets(
@@ -94,8 +89,6 @@ class LoopTimelineEnter:
         progress = cycle_axis(storage.register, 0, None)
         origin = RuntimeEnd(
             storage.register,
-            0,
-            None,
             expression=add_time(
                 time_expression(prog, entry), TimeVariable(terms=((progress, 1),))
             ),

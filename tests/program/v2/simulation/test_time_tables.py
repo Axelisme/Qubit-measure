@@ -222,10 +222,18 @@ def test_table_time_getter_returns_exact_affine_qick_parameter(consumer, constan
 
 
 @pytest.mark.parametrize("consumer", ["delay", "timeline_inc", "native_t", "pulse_t"])
-def test_nonaffine_table_time_getter_raises(consumer):
-    prog, _ = time_program([0.0213, 0.0107, 0.0354], table=True, consumer=consumer)
-    with pytest.raises(RuntimeError, match="non-affine"):
-        prog.get_time_param("time", "t")
+def test_nonaffine_table_time_getter_returns_quantized_points(consumer):
+    values = [0.0213, 0.0107, 0.0354]
+    prog, _ = time_program(values, table=True, outer=True, consumer=consumer)
+    expected = [
+        time_program(value, consumer=consumer)[0].get_time_param("time", "t")
+        for value in values
+    ]
+    actual = prog.get_time_param("time", "t")
+    assert isinstance(actual, TableParam)
+    assert actual.loop == "point"
+    assert actual.values == pytest.approx(expected)
+    assert prog.get_time_param("time", "t", as_array=True) == pytest.approx(expected)
 
 
 def adc_pair_program(value, *, table=False):

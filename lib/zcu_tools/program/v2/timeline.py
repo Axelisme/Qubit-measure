@@ -788,21 +788,15 @@ class TimelineProgramV2(MyProgramV2):
         book = self._timeline_book
         if not book.native_only:
             if gen_ch is not None:
-                book.record_native(self, gen_ch, val, generator=True)
+                book.generator_write(self, gen_ch, val)
             if ro_ch is not None:
                 book.runtime_ros.pop(ro_ch, None)
                 book.record_native(self, ro_ch, val, generator=False)
             for loop in book.loop_timelines:
-                if gen_ch is not None:
-                    loop.written_channels.add((True, gen_ch))
                 if ro_ch is not None:
                     loop.written_channels.add((False, ro_ch))
-            if book.repeats:
-                frame = book.repeats[-1]
-                if gen_ch is not None:
-                    frame.written_gens.add(gen_ch)
-                if ro_ch is not None:
-                    frame.written_ros.add(ro_ch)
+            if book.repeats and ro_ch is not None:
+                book.repeats[-1].written_ros.add(ro_ch)
 
     def decrement_timestamps(self, t: float | QickParam | None) -> None:
         """Rebase all relative ends when QICK moves reference by t us.

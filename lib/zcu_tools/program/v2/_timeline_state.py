@@ -29,6 +29,7 @@ from ._timeline_expression import (
 from ._timeline_guard import PulseGuard as _PulseGuard
 from ._timeline_guard import bounds
 from ._timeline_runtime import (
+    NativeTail,
     RuntimeEnd,
     RuntimeMath,
     Time,
@@ -257,9 +258,9 @@ class RepeatFrame:
                 )
                 tail = tails[ch]
                 tails[ch] = (
-                    RuntimeEnd(tail.register, None, None)
+                    RuntimeEnd.bounded(tail.register)
                     if tail.maximum is None or operand.maximum is None
-                    else RuntimeEnd(
+                    else RuntimeEnd.bounded(
                         tail.register, 0, max(tail.maximum, operand.maximum)
                     )
                 )
@@ -270,7 +271,7 @@ class RepeatFrame:
         original = self.entry_math.cycles(end)
         register = prog.add_reg()
         self.entry_math.operations.append(WriteReg(dst=register, src=original.register))
-        return RuntimeEnd(register, 0, original.maximum)
+        return RuntimeEnd.bounded(register, 0, original.maximum)
 
     def _native_stores(
         self,
@@ -433,10 +434,6 @@ class TimelineBook:
     def __init__(self):
         self.ends: dict[str, Time] = {"default": 0.0}
         self.time_bounds = ProducerBounds()
-        # RuntimeEnd compares by value, but provenance belongs to this exact end.
-        # Keep the end alive with its table so its id cannot be reused. A new
-        # non-table end has no entry; saved immutable ends retain their source.
-        self.table_ends: dict[int, tuple[RuntimeEnd, TableParam]] = {}
         self.shell_wait_bound: int | None = None
         self.cycle_axes: dict[str, CycleAxis] = {}
         # Native length sweeps are immutable program parameters. Share their
@@ -642,30 +639,6 @@ class TimelineBook:
             )
         self.source_expressions[macro.dst] = expression
 
-    def remember_table(self, end: RuntimeEnd, table: TableParam | None) -> RuntimeEnd:
-        """Associate this exact end with a TableParam of per-point times in us.
-
-        table is the original cycles() input or an exact table/static result.
-        None leaves the association unchanged. Return the same end object;
-        this does not change registers, expressions or scheduled times.
-        """
-        if table is not None:
-            self.table_ends[id(end)] = (end, table)
-        return end
-
-    def table_source(self, end: Time) -> TableParam | None:
-        """Return the original per-point us table for this exact end, or None.
-
-        A TableParam input returns itself. A RuntimeEnd returns only its
-        recorded identity association, without rounding its source values.
-        A new end with no association returns None, even if its register or
-        expression equals a previously recorded end.
-        """
-        if isinstance(end, TableParam):
-            return end
-        pair = self.table_ends.get(id(end))
-        return None if pair is None else pair[1]
-
     def set_end(self, name: str, end: Time) -> None:
         self.math.check_end(end)
         self.ends[name] = end
@@ -817,7 +790,7 @@ class TimelineBook:
             (self.runtime_ros, False),
         ):
             for ch, end in list(channels.items()):
-                remaining = self.math.floor(end, t)
+                remaining = self.math.debit_channel(end, t)
                 if isinstance(remaining, RuntimeEnd):
                     channels[ch] = remaining
                 else:
@@ -867,6 +840,26 @@ class TimelineBook:
                     # transfer, preserving correlation between start and end.
                     shifts = () if ch in consumed else (-proof_advance,)
                     guard.then(_PulseGuard(ch, shifts=shifts, floors=(0.0,)))
+
+    def generator_write(self, prog, ch: int, end: Time) -> None:
+        """Record one physical pulse end and its write in the current path.
+
+        QICK already owns scalar and linear timestamps. Keep table precision
+        and runtime operands across path snapshots, without reserving storage.
+        """
+        if isinstance(end, TableParam):
+            self.runtime_gens[ch] = replace(
+                self.math.capture(end), native=NativeTail(None, end)
+            )
+        elif isinstance(end, RuntimeEnd):
+            self.runtime_gens[ch] = end
+        else:
+            self.runtime_gens.pop(ch, None)
+        self.record_native(prog, ch, end, generator=True)
+        for loop in self.loop_timelines:
+            loop.written_channels.add((True, ch))
+        if self.repeats:
+            self.repeats[-1].written_gens.add(ch)
 
     def native_timestamp(
         self,

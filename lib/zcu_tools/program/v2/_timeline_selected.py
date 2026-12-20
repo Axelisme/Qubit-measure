@@ -16,6 +16,7 @@ from ._timeline_runtime import (
 )
 from ._timeline_state import TimelineBook
 from .macro.pluse_reg import PulseByReg
+from .macro.structure import bind_output_time, time_occurrence
 from .macro.table import TableSelection
 
 
@@ -131,18 +132,13 @@ class TimelineSelectedPulse(TimedMacro):
             raise ValueError(
                 f"{self.timeline}: channel {self.source.ch} pulse overlap; cannot prove runtime start >= previous end"
             )
-        self.source.t = (
-            self.book.math.preprocess_time(start)
-            if isinstance(start, RuntimeEnd)
-            else start
-        )
-        self.source.preprocess(prog)
+        self.source = time_occurrence(self.source)
+        self.book.math.check_end(start)
         if isinstance(start, RuntimeEnd):
             self.runtime_start = start
-            self.source.t_regs["t"] = "s_out_time"
+            bind_output_time(self.source, start.register)
         else:
-            self.source.t = start
-            self.source.preprocess(prog)
+            self.source.convert_time(prog, start, "t")
         lengths = self._lengths(prog)
         offsets = tuple(offset + length for length in lengths)
         native = tuple(
@@ -162,8 +158,7 @@ class TimelineSelectedPulse(TimedMacro):
             native,
         )
         self.book.set_end(self.timeline, finish)
-        self.book.runtime_gens[self.source.ch] = finish
-        self.book.record_native(prog, self.source.ch, finish, generator=True)
+        self.book.generator_write(prog, self.source.ch, finish)
         self.book.native_timestamp(prog, finish, gen_ch=self.source.ch)
         if self.book.repeats and not self.book.loop_timelines:
             finish_limits = optional_time_bounds(prog, finish)
@@ -193,7 +188,7 @@ class TimelineSelectedPulse(TimedMacro):
         self.source.translate(prog)
 
     def list_time_params(self) -> list[str]:
-        return self.source.list_time_params()
+        return ["t"]
 
     def get_time_param(self, name: str) -> QickParam:
         if name == "t" and self.runtime_start is not None:

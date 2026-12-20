@@ -240,6 +240,34 @@ TIME_READERS = frozenset(
 )
 
 
+def bind_output_time(source: TimedMacro, register: str) -> None:
+    """Give this occurrence's QICK expansion its resolved output register.
+
+    Only for built-in playback whose start the timeline already converted.
+    The timeline owns the matching time query, not a second QICK conversion.
+    """
+    source.t_regs["t"] = register
+
+
+def playback_length(prog: QickProgramV2, source: Pulse) -> float | QickParam:
+    """Resolve a managed pulse in us, enforcing QICK Pulse's declaration checks.
+
+    QICK preprocess combines these checks with timestamp arithmetic that
+    cannot add two sweeps containing a table. Leave waveform decoding to QICK.
+    """
+    if source.name not in prog.pulses:
+        raise RuntimeError(
+            f"trying to play pulse {source.name}, but it hasn't been defined"
+        )
+    pulse = prog.pulses[source.name]
+    if pulse.gen_chs is None or source.ch not in pulse.gen_chs:
+        raise RuntimeError(
+            f"trying to play pulse {source.name} on generator {source.ch}, "
+            f"but the pulse was only defined for gens {pulse.gen_chs}"
+        )
+    return pulse.get_length()
+
+
 def time_occurrence[T: TimedMacro](source: T) -> T:
     """Bind QICK time conversion and subclass preprocessing to one emission."""
     # QICK macros are SimpleNamespaces. copy.copy would call the subclass

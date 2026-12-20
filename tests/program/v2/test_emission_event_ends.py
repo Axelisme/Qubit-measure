@@ -8,6 +8,7 @@ from math import ceil
 import numpy as np
 import pytest
 from qick.asm_v2 import Macro, QickParam, QickSpan, QickSweep1D
+from zcu_tools.program.v2 import TableParam
 from zcu_tools.program.v2.modules import (
     ComputedPulse,
     LoadValue,
@@ -40,6 +41,33 @@ PROFILE = load_soccfg(3, 1)
 RELAX = int(PROFILE.us2cycles(0.02))
 PRE = tproc_ceil(PROFILE, 0.01)
 TAIL = tproc_ceil(PROFILE, generator_duration(PROFILE, 0.101))
+
+
+def test_native_auto_follows_each_named_start_and_length() -> None:
+    def initialize(prog: TimelineProgramV2) -> None:
+        prog.add_loop("point", 3)
+        prog.declare_gen(0, nqz=1)
+        prog.add_pulse(
+            0,
+            "drive",
+            style="const",
+            freq=80,
+            phase=0,
+            gain=0.2,
+            length=TableParam("point", [410, 509, 709]) / TPROC_MHZ,
+        )
+
+    def body(prog: TimelineProgramV2) -> None:
+        start = TableParam("point", [20, 31, 47]) / TPROC_MHZ
+        prog.pulse(0, "drive", t=start, timeline="default")
+        prog.pulse(0, "drive", t="auto")
+
+    prog = _program([], body, initialize, fabric_clock=TPROC_MHZ)
+    assert [waves(shot) for shot in shots(prog)] == [
+        [20, 430],
+        [31, 540],
+        [47, 756],
+    ] * 2
 
 
 def _pulse_cfg(

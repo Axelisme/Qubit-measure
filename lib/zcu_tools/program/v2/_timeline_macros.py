@@ -195,7 +195,6 @@ class TimelineBoundary(Macro):
         super().preprocess(prog)
         if self.section == "reset":
             self.book.ends = {"default": 0.0}
-            self.book.table_ends.clear()
             self.book.cycle_axes.clear()
             self.book.source_expressions.clear()
             self.book.shell_wait_bound = None
@@ -407,9 +406,7 @@ class TimelineAdvance(TimedMacro):
             for previous in event.rounded:
                 if isinstance(previous, RuntimeEnd):
                     covers.extend(previous.covers)
-            result = self.book.remember_table(
-                replace(result, covers=tuple(covers)), self.book.table_source(result)
-            )
+            result = replace(result, covers=tuple(covers))
         return result
 
     def list_time_params(self) -> list[str]:
@@ -626,7 +623,7 @@ class ZeroEntryReferenceExit(Macro):
                     else max(0, round((limits[1] - debit) * get_fclk(prog)))
                 )
                 runtime[name] = (
-                    RuntimeEnd(end.storage, 0, upper)
+                    RuntimeEnd.bounded(end.storage, 0, upper)
                     if variable
                     else self.book.math.floor(end, frame.advance * self.count)
                 )
@@ -686,7 +683,7 @@ class ZeroEntryReferenceExit(Macro):
                             ),
                         )
                     )
-                    current[ch] = RuntimeEnd(end.storage, 0, upper)
+                    current[ch] = RuntimeEnd.bounded(end.storage, 0, upper)
             else:
                 for ch, end in initial.items():
                     if ch not in written:
@@ -1414,8 +1411,6 @@ class TimelineBranch(Macro):
                         self.entry_inputs[variable] = self.entry_math.snapshot(
                             RuntimeEnd(
                                 variable.name,
-                                variable.minimum,
-                                variable.maximum,
                                 expression=expression,
                             )
                         )
@@ -1494,21 +1489,15 @@ class TimelineBranch(Macro):
     def _merge_values(self, prog, values: list[Time], *, force: bool = False) -> Time:
         if not force and _same_times(values):
             return values[0]
-        limits = [optional_time_bounds(prog, value) for value in values]
-        finite = [limit for limit in limits if limit is not None]
-        bounded = len(finite) == len(limits)
         merged = RuntimeEnd(
             self.result_math.allocate(),
-            round(min(lo for lo, _ in finite) * get_fclk(prog)) if bounded else None,
-            round(max(hi for _, hi in finite) * get_fclk(prog)) if bounded else None,
             expression=self.book.selected_expression(prog, self.by, values),
+            table=self.result_math.table_choice(values, selector=self.by),
         )
         for tail, value in zip(self.tails, values, strict=True):
             operand = tail.cycles(value)
             tail.operations.append(WriteReg(dst=merged.register, src=operand.register))
-        return self.book.remember_table(
-            merged, self.result_math.table_choice(values, selector=self.by)
-        )
+        return merged
 
     def _merge_native(
         self,
@@ -1546,10 +1535,7 @@ class TimelineBranch(Macro):
                     self.result_math.covers(result[name], snapshot[ch])
                     for snapshot, result in zip(snapshots, results, strict=True)
                 ):
-                    self.book.ends[name] = self.book.remember_table(
-                        replace(end, covers=(*end.covers, value)),
-                        self.book.table_source(end),
-                    )
+                    self.book.ends[name] = replace(end, covers=(*end.covers, value))
             self.book.native_timestamp(
                 prog,
                 value,
