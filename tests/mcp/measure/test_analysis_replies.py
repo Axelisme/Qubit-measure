@@ -305,6 +305,7 @@ def test_analysis_initial_wait_and_status_share_the_same_summary(
     assert summary["analysis"].keys() == {"stage", stage}
     assert summary["steps"]["analysis"].keys() == {stage}
     assert summary["steps"]["analysis_save"].keys() == {stage}
+    assert summary["writeback"]["stages"] == {stage: []}
     assert summary["steps"]["analysis"][stage]["status"] == (
         "failed" if outcome == "failed" else "finished"
     )

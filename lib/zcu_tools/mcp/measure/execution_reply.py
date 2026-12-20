@@ -128,11 +128,11 @@ def _destination(native: dict[str, Any] | None) -> dict[str, Any]:
 
 def _writeback(stage: str, preview: dict[str, Any] | None) -> dict[str, Any]:
     """Project the analyzed stage's preview; no preview means no candidates."""
-    if preview is None:
-        return {"destination": {}, "stages": {stage: []}}
+    context = None if preview is None else preview["destination_context"]
+    items = [] if preview is None else preview["items"]
     return {
-        "destination": _destination(preview["destination_context"]),
-        "stages": {stage: [_candidate(item) for item in preview["items"]]},
+        "destination": _destination(context),
+        "stages": {stage: [_candidate(item) for item in items]},
     }
 
 

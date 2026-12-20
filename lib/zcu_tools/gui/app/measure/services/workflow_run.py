@@ -352,6 +352,12 @@ class WorkflowController[F: FormModel, C]:
                 return None
             pending = run.engine.pending_question(run_id)
             if pending is None:
+                if (
+                    run.last_exchange is not None
+                    and run.last_exchange.state == "waiting"
+                ):
+                    # answer() marks accepted Asks; any other ending is a cancel.
+                    run.last_exchange = replace(run.last_exchange, state="cancelled")
                 return None
             question = PendingQuestion(
                 request_id=pending.request_id,
@@ -405,6 +411,8 @@ class WorkflowController[F: FormModel, C]:
         engine = self.engine
         if engine is None:
             return CancelResult(False, "scope not active")
+        # Keep the Ask before cancelling: the worker then clears it at any time.
+        self.pending_question(run_id)
         result = engine.cancel(run_id, scope, expected=expected)
         if result.accepted and label == "workflow":
             self.stop(run_id)

@@ -320,6 +320,7 @@ def build_operation_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]]:
                         "type": "string",
                         "enum": ["summary", "full"],
                         "default": "summary",
+                        "description": "full adds captured evidence, also for finished executions.",
                     },
                 },
                 "anyOf": [

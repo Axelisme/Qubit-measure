@@ -457,7 +457,10 @@ def test_workflow_scoped_cancel_uses_native_host_and_preserves_stop(workflow_rpc
     )
 
 
-def test_cancel_without_scope_stops_the_whole_workflow(workflow_rpc, tmp_path):
+@pytest.mark.parametrize("selector", [{}, {"scope": "workflow:asking"}])
+def test_root_cancel_stops_the_workflow_and_keeps_its_question(
+    workflow_rpc, tmp_path, selector
+):
     controller, rpc = workflow_rpc
     facet = controller.workflow_control()
     facet.configure((AskAuthor().attachment(),))
@@ -472,7 +475,7 @@ def test_cancel_without_scope_stops_the_whole_workflow(workflow_rpc, tmp_path):
         question = client.call("workflow_status", {"run_id": RUN_ID})[
             "pending_question"
         ]
-        assert client.call("cancel", {"run_id": RUN_ID})["accepted"] is True
+        assert client.call("cancel", {"run_id": RUN_ID, **selector})["accepted"] is True
         qt_until(lambda: not facet.tabs()[0].busy, label="root cancel delivery")
         stopped = client.call("workflow_status", {"run_id": RUN_ID})
         assert stopped["status"]["lifecycle"] == "cancelled"
