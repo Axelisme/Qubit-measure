@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 
 import numpy as np
-from qick.asm_v2 import AsmInst, Macro, QickParam, TimedMacro, WriteReg
+from qick.asm_v2 import AsmInst, Macro, QickParam, WriteReg
 
 from ._timeline_axis import CycleAxis, CycleProducer, TimeVariable
 from ._timeline_bounds import CycleBounds
@@ -36,6 +36,7 @@ from ._timeline_expression import (
 from ._timeline_guard import bounds
 from .macro.write_reg import WriteRegOp, fits_literal
 from .modules.util import get_fclk
+from .resources import TimeOperand
 from .table_param import CycleTable, TableParam, TableRawParam
 
 
@@ -167,14 +168,6 @@ class DeferredCoverage:
     cycles: int
 
 
-@dataclass(frozen=True)
-class _CycleStorage:
-    """A QICK register name or alias and its signed literal cycle displacement."""
-
-    register: str
-    offset: int = 0
-
-
 @dataclass(frozen=True, init=False)
 class RuntimeEnd:
     """A captured cycle register and its immutable proof expression.
@@ -197,14 +190,14 @@ class RuntimeEnd:
     Final ends must be nonnegative; arithmetic intermediates may be signed32.
     """
 
-    storage: _CycleStorage | CycleTable
+    storage: TimeOperand | CycleTable
     covers: tuple["Time", ...]
     deferred: tuple[DeferredCoverage, ...]
     expression: TimeExpression
 
     def __init__(
         self,
-        storage: str | _CycleStorage | CycleTable,
+        storage: str | TimeOperand | CycleTable,
         minimum: int | None = None,
         maximum: int | None = None,
         covers: tuple["Time", ...] = (),
@@ -213,7 +206,7 @@ class RuntimeEnd:
     ) -> None:
         # Endpoints seed a fresh producer only. Existing algebra is authoritative.
         if isinstance(storage, str):
-            storage = _CycleStorage(storage)
+            storage = TimeOperand(storage)
         if expression is None:
             if minimum is not None and minimum == maximum:
                 expression = TimeVariable(minimum)
@@ -228,7 +221,7 @@ class RuntimeEnd:
         object.__setattr__(self, "deferred", deferred)
         object.__setattr__(self, "expression", expression)
 
-    def _placed(self) -> _CycleStorage:
+    def _placed(self) -> TimeOperand:
         if isinstance(self.storage, CycleTable):
             raise RuntimeError("this time has no register; RuntimeMath.place gives one")
         return self.storage
@@ -261,7 +254,7 @@ def held_registers(values: "Iterable[Time]") -> set[str]:
     return {
         value.register
         for value in values
-        if isinstance(value, RuntimeEnd) and isinstance(value.storage, _CycleStorage)
+        if isinstance(value, RuntimeEnd) and isinstance(value.storage, TimeOperand)
     }
 
 
@@ -659,7 +652,7 @@ class EventTime(Macro):
         book.output_time = self.expression
 
 
-class RuntimeMath(TimedMacro):
+class RuntimeMath(Macro):
     """Prepare integer cycle arithmetic and conditional candidate selection."""
 
     def __repr__(self) -> str:
@@ -705,9 +698,7 @@ class RuntimeMath(TimedMacro):
             )
         known = self._known_cycles(value)
         if isinstance(known, int) and fits_literal(known):
-            return RuntimeEnd(
-                _CycleStorage("s0", known), expression=TimeVariable(known)
-            )
+            return RuntimeEnd(TimeOperand("s0", known), expression=TimeVariable(known))
         return self.cycles(value)
 
     def place(self, value: RuntimeEnd) -> RuntimeEnd:
@@ -718,26 +709,14 @@ class RuntimeMath(TimedMacro):
         already placed reads that register plus the literal.
         """
         table = value.storage
-        if isinstance(table, _CycleStorage):
+        if isinstance(table, TimeOperand):
             return value
-        placed = replace(value, storage=self._table_storage(table))
+        operand = self.prog.table_operand(table)
+        self.prog._time_bounds.sweep_times.add(operand.register)
+        placed = replace(value, storage=operand)
         return self.prog._timeline_book.remember_table(
             placed, self.prog._timeline_book.table_source(value)
         )
-
-    def _table_storage(self, table: CycleTable) -> _CycleStorage:
-        if len(set(table.words)) == 1 and fits_literal(table.words[0]):
-            return _CycleStorage("s0", table.words[0])
-        shared = self.prog.shared_table_register(table)
-        if shared is not None:
-            return _CycleStorage(*shared)
-        raw = TableRawParam(table.loop, table.words)
-        raw.to_steps(self.prog.loop_dict)
-        key = str(len(self.t_regs))
-        with self.prog.shared_sweep_registers():
-            register = self.t_regs[key] = self.prog.add_reg(init=raw)
-        self.prog._time_bounds.time_parameters(self)
-        return _CycleStorage(register)
 
     def _known_cycles(self, value: Time | TimeExpression) -> int | CycleTable | None:
         """Return cycles the compiler knows as one constant or one loop's table."""
@@ -800,7 +779,7 @@ class RuntimeMath(TimedMacro):
             "+",
             operand,
             limits=self._sum_limits(base, operand),
-            storage=_CycleStorage("s_out_time"),
+            storage=TimeOperand("s_out_time"),
         )
         event = self._pointwise(
             (
@@ -1411,9 +1390,8 @@ class RuntimeMath(TimedMacro):
         # The conditional writes below overwrite the first candidate's storage.
         first = candidates[0]
         register = (
-            self._writable(first.register)
-            if isinstance(first, RuntimeEnd)
-            and isinstance(first.storage, _CycleStorage)
+            self.prog.writable_time_target(first.register)
+            if isinstance(first, RuntimeEnd) and isinstance(first.storage, TimeOperand)
             else None
         ) or self.allocate()
         for index, operand in enumerate(operands):
@@ -1573,18 +1551,12 @@ class RuntimeMath(TimedMacro):
             return self.snapshot(value) if value.offset else value
         if isinstance(value, QickParam) and not any(value.spans.values()):
             value = value.start
-        key = str(len(self.t_regs))
-        # A linear sweep never yields a sum to form first.
-        with self.prog.shared_sweep_registers():
-            rounded = self.convert_time(self.prog, value, key)
-        self.prog._time_bounds.time_parameters(self)
-        if rounded is None:
-            raise ValueError("timeline time cannot be None")
+        rounded, operand = self.prog.convert_scalar_or_linear_time(value)
         lo, hi = bounds(rounded)
         lower, upper = round(lo * get_fclk(self.prog)), round(hi * get_fclk(self.prog))
         self.check(lower, upper)
-        operand = self.t_regs[key]
         if isinstance(operand, str):
+            self.prog._time_bounds.sweep_times.add(operand)
             expression = parameter_expression(self.prog, rounded)
             return RuntimeEnd(operand, lower, upper, expression=expression)
         if operand == 0:
@@ -1707,7 +1679,7 @@ class RuntimeMath(TimedMacro):
                 literal = right.offset if operator == "+" else -right.offset
                 if fits_literal(left.offset + literal):
                     right = right.offset
-        target = self._writable(target)
+        target = self.prog.writable_time_target(target)
         if isinstance(right, int) and operator in ("+", "-"):
             if operator == "+" and target is None and left.register != "s_out_time":
                 return left.register, left.offset + right
@@ -1741,11 +1713,6 @@ class RuntimeMath(TimedMacro):
         )
         return register, 0
 
-    def _writable(self, target: str | None) -> str | None:
-        """Return target, or None for a sweep register, which only loop ends may write."""
-        register = None if target is None else self.prog.reg_dict.get(target)
-        return None if register is not None and register.init is not None else target
-
     def op(
         self,
         left: RuntimeEnd,
@@ -1761,7 +1728,7 @@ class RuntimeMath(TimedMacro):
             operator,
             right,
             limits=limits,
-            storage=_CycleStorage(register, offset),
+            storage=TimeOperand(register, offset),
         )
 
     def _operation_result(
@@ -1771,7 +1738,7 @@ class RuntimeMath(TimedMacro):
         right: RuntimeEnd | int,
         *,
         limits: tuple[int | None, int | None],
-        storage: _CycleStorage | CycleTable,
+        storage: TimeOperand | CycleTable,
     ) -> RuntimeEnd:
         """Prove an arithmetic result without emitting or materializing operands."""
         covers: tuple[Time, ...] = ()
@@ -1941,7 +1908,7 @@ class RuntimeMath(TimedMacro):
         self, left: RuntimeEnd, right: RuntimeEnd, *, maximum: bool, target: str | None
     ) -> RuntimeEnd:
         left, right = self.cycles(left), self.cycles(right)
-        target = self._writable(target)
+        target = self.prog.writable_time_target(target)
         if target == right.register:
             left, right = right, left
         lower, upper = difference_limits(
@@ -2055,8 +2022,8 @@ class RuntimeMath(TimedMacro):
         if (
             isinstance(end, RuntimeEnd)
             and isinstance(advance, RuntimeEnd)
-            and isinstance(end.storage, _CycleStorage)
-            and isinstance(advance.storage, _CycleStorage)
+            and isinstance(end.storage, TimeOperand)
+            and isinstance(advance.storage, TimeOperand)
             and end.register == advance.register
         ):
             return max(0, end.offset - advance.offset) / get_fclk(self.prog)

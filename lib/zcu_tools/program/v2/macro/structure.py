@@ -267,8 +267,7 @@ class SharedTimeMacro(TimedMacro):
         return repr(self.source)
 
     def preprocess(self, prog) -> None:
-        with prog.shared_sweep_registers() as self.sums:
-            self.source.preprocess(prog)
+        self.sums = prog.preprocess_time_reader(self.source)
 
     def translate(self, prog) -> None:
         for macro in [*self.sums, self.source]:

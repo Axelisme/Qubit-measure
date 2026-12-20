@@ -4,7 +4,7 @@
 
 import warnings
 from collections.abc import Generator, Mapping, Sequence
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from dataclasses import replace
 from fractions import Fraction
 
@@ -1132,9 +1132,10 @@ class PreparedTimelineMacro(TimedMacro):
         before = {ch: ro["trigs"] for ch, ro in prog.ro_chs.items()}
         kind = type(executed_source(self.source))
         reads_times = kind in TIME_READERS or kind in _TIMELINE_READERS
-        with prog.shared_sweep_registers() if reads_times else nullcontext([]) as sums:
+        if reads_times:
+            self.math.operations.extend(prog.preprocess_time_reader(self.source))
+        else:
             self.source.preprocess(prog)
-        self.math.operations.extend(sums)
         for ch, ro in prog.ro_chs.items():
             self.book.read_counts[ch] += ro["trigs"] - before[ch]
             ro["trigs"] = before[ch]

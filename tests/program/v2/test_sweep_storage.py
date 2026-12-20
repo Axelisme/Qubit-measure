@@ -306,6 +306,29 @@ def test_a_body_that_rewrites_a_wave_still_plays_the_table_next() -> None:
     assert_written_points(body, reps=2)
 
 
+@pytest.mark.parametrize("base", [HandWritten, NativeLow])
+def test_program_hook_owns_its_registers_during_native_timing(base) -> None:
+    owned: list[str] = []
+
+    class WithHook(base):
+        def set_timestamp(self, val, gen_ch=None, ro_ch=None) -> None:
+            super().set_timestamp(val, gen_ch=gen_ch, ro_ch=ro_ch)
+            if gen_ch == 1:
+                owned.extend(
+                    self.add_reg(init=TableRawParam("point", [20, 31, 47]))
+                    for _ in range(2)
+                )
+
+    def body(prog: HandWritten | NativeLow) -> None:
+        prog.add_pulse(
+            ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
+        )
+        prog.pulse(ch=1, name="x", t=0)
+
+    WithHook(body)
+    assert len(set(owned)) == 2
+
+
 def test_author_registers_with_equal_tables_stay_separate() -> None:
     names: list[str] = []
 
@@ -510,14 +533,18 @@ def test_a_constant_table_costs_no_more_than_any_other_in_a_join() -> None:
     assert starts == [max(x, 354) for x in latest_x for _y in range(3)]
 
 
+def _declare_addressed_pulse(prog: HandWritten | NativeLow, address: str) -> None:
+    prog.add_pulse(
+        ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
+    )
+    prog.add_reg(name=address)
+    prog.write_reg(dst=address, src=0)
+
+
 def test_pulses_by_register_share_one_swept_start() -> None:
     def build(count: int, point: int | None = None) -> HandWritten:
         def body(prog: HandWritten) -> None:
-            prog.add_pulse(
-                ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
-            )
-            prog.add_reg(name="address")
-            prog.write_reg(dst="address", src=0)
+            _declare_addressed_pulse(prog, "address")
             for _ in range(count):
                 prog.pulse_by_reg(1, "address", t=prog.cycles([20, 31, 47]))
                 prog.delay(1.0)
@@ -582,17 +609,16 @@ def test_the_low_level_program_stores_wave_tables_once(
 
 
 @pytest.mark.parametrize("program", [HandWritten, NativeLow])
+@pytest.mark.parametrize("address", ["address", "time_sum_0"])
 def test_register_pulses_a_constant_apart_share_one_table(
     program: type[HandWritten | NativeLow],
+    address: str,
 ) -> None:
     def body(prog: HandWritten | NativeLow) -> None:
-        prog.add_pulse(
-            ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
-        )
-        prog.add_reg(name="address")
-        prog.write_reg(dst="address", src=0)
+        _declare_addressed_pulse(prog, address)
+        assert prog.add_reg(name=address, allow_reuse=True) == address
         for start in (0, 5, 300):
-            prog.pulse_by_reg(1, "address", t=prog.cycles([20, 31, 47], start))
+            prog.pulse_by_reg(1, address, t=prog.cycles([20, 31, 47], start))
             prog.delay(1.0)
 
     if program is HandWritten:
@@ -601,6 +627,22 @@ def test_register_pulses_a_constant_apart_share_one_table(
         assert_native_points(body)
     memory = program(body).compile_datamem()
     assert memory is not None and len(memory) == 3
+
+
+@pytest.mark.parametrize("last", [2**31 - 11, 2**31 - 1])
+def test_even_time_table_uses_dmem_only_if_the_extra_step_overflows(last: int) -> None:
+    def body(prog: HandWritten | NativeLow) -> None:
+        _declare_addressed_pulse(prog, "address")
+        prog.pulse_by_reg(1, "address", t=prog.cycles([last - 20, last - 10, last]))
+
+    assert_native_points(body)
+    assert_written_points(body)
+    for prog in (HandWritten(body), NativeLow(body)):
+        memory = prog.compile_datamem()
+        if last + 10 >= 2**31:
+            assert memory is not None and len(memory) == 3
+        else:
+            assert memory is None
 
 
 def _uneven_gain(prog: NativeLow) -> None:
