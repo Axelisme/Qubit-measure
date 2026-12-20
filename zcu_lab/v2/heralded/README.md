@@ -35,7 +35,7 @@ GUI New Tab 與 MCP `open_tab` 用 registry key，不用檔內的 Native tag。�
 
 普通 `two_qubit` 和 `heralded` 不互相 import。各實驗保有 cfg、Result、取數政策、Analyze、圖與 Form。需要共用的計數或擬合工具時，進 `zcu_lab.v2.support`，不要跨家族借完整的分析或表單：
 
-- [分類校準與計數](../support/paired_counts.py)處理 paired 分類，不讀 alias。[Heralded projection](../support/heralded_projection.py)依 target、spectator 分類對齊投影，不代替實驗選要擬合的類別。
+- [分類校準與計數](../support/paired_counts.py)處理 paired 分類，不讀 alias。兩顆 qubit 的 3×3 矩陣由 `qubit_confusions` 取得；修正後的比例用 `joint_populations`，四種 X mask 合併用 `heralded_populations`，誤差用同名的 covariance 函式。擬合單一終端結果的標準誤用 `outcome_fit_errors`。[Heralded projection](../support/heralded_projection.py)依 target、spectator 分類對齊投影，不代替實驗選要擬合的類別。
 - RB 的編排從[序列](../support/paired_rb_sequence.py)和[排程](../support/paired_rb_scheduling.py)查起；[paired RB analysis](../support/paired_rb_analysis.py) 宣告 Notebook 也可 import 的 `RBOptions` 與 `RBEstimate`。
 - [相位迴歸工具](../../../lib/zcu_tools/analysis/fitting/README.md#phase-regressions)提供斜率單位與週期代表值。[Duration fit](../support/rabi_duration.py) 與 [CZ return](../support/cz_return.py) 分別擬合 duration 與首週回返，不決定實驗的目標分類。
 - [Measure support 的 Mux 綁定](../support/measure/README.md#mux-綁定驗證)驗固定表單 capture 和兩個位置。Readout 初值、是否要求 `$coupler` 及 gate 接線由各 leaf `form.py` 選擇，不共用整張 Form 工廠。改固定支援模組前查[重啟與重載邊界](../measure-authoring.md#實驗重載)。

@@ -15,16 +15,18 @@ from zcu_tools.analysis.fitting.shared import FitTrace, ParameterSpec, fit_share
 
 @dataclass(frozen=True)
 class ReturnData:
-    """Count-derived terminal probabilities and fit eligibility.
+    """Return probability of the chosen terminal outcome and its fit eligibility.
 
-    populations is (Nc,Nd,9), flattened Qubit1/Qubit2 g/e/other order, with P00 first.
-    complete marks points with finite, positive counts from completed rounds.
-    acquired_shots is the accepted total (Nc,Nd), NaN for unmeasured points.
+    All arrays are (Nc,Nd): scan coordinate, then duration. values may leave
+    0 to 1 after readout correction. complete marks points with finite, positive
+    counts from completed rounds. errors holds standard errors: positive at
+    complete points, infinite where a measured point kept no shots, and NaN where
+    it was not measured.
     """
 
-    populations: NDArray[np.float64]
+    values: NDArray[np.float64]
     complete: NDArray[np.bool_]
-    acquired_shots: NDArray[np.float64]
+    errors: NDArray[np.float64]
 
 
 @dataclass(frozen=True)
@@ -59,11 +61,9 @@ def fit_duration_rates(
     not a zero rate or optimizer fallback. No incomplete trace is fitted.
     """
     return tuple(
-        _fit_duration_rate(
-            durations, values[:, 0], shots, complete=bool(complete.all())
-        )
-        for values, complete, shots in zip(
-            answer.populations, answer.complete, answer.acquired_shots, strict=True
+        _fit_duration_rate(durations, values, errors, complete=bool(complete.all()))
+        for values, complete, errors in zip(
+            answer.values, answer.complete, answer.errors, strict=True
         )
     )
 
@@ -85,13 +85,13 @@ def _duration_fit_reason(
 def _fit_duration_rate(
     durations: NDArray[np.float64],
     values: NDArray[np.float64],
-    shots: NDArray[np.float64],
+    errors: NDArray[np.float64],
     *,
     complete: bool,
 ) -> RabiRate:
     reason = (
         "No accepted shots at one or more durations"
-        if np.any(shots == 0)
+        if np.isinf(errors).any()
         else _duration_fit_reason(durations, values, complete=complete)
     )
     if reason:
@@ -99,9 +99,6 @@ def _fit_duration_rate(
     try:
         seed = fit_rabi(durations, values, decay=False)
         names = ("offset", "contrast", "frequency", "phase_deg")
-        # Jeffreys-smoothed binomial variance remains finite at P=0 and P=1.
-        probability = (values * shots + 0.5) / (shots + 1.0)
-        errors = np.sqrt(probability * (1.0 - probability) / (shots + 1.0))
         weighted = fit_shared(
             [FitTrace(durations, values, cosine, names, errors)],
             [

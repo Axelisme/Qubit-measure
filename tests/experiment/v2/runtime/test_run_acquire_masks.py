@@ -18,6 +18,7 @@ from zcu_tools.program.v2 import (
     shot_sums,
 )
 from zcu_tools.program.v2.modules import ModuleCfgFactory, PulseCfg
+from zcu_tools.program.v2.modules.herald import MuxHeraldResetCfg
 from zcu_tools.program.v2.modules.readout import PulseReadout, PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import IntegratedRound
@@ -282,6 +283,53 @@ def test_mux_herald_hides_its_reads_after_a_balanced_branch() -> None:
             np.testing.assert_array_equal(
                 counts, [[[0, 0], [0, 1], [0, 0]], [[0, 0], [0, 1], [0, 0]]]
             )
+    finally:
+        env.devices.close_all_devices()
+
+
+def test_selected_mux_tones_keep_herald_and_classes_on_their_own_adc() -> None:
+    env = white_noise(mux_soccfg(), std_adc=0, seed=13, routes=((0, 4), (0, 6)))
+    try:
+        # Each tone has its own ground center, so a swapped ADC changes the counts.
+        full = native_mux((4, 1, 6), post_delay=0.1)
+        for tone, center in ((0, 0), (2, 40)):
+            full.tones[tone].classifier = CircleClassifier(
+                g_center=complex(center), e_center=complex(center + 10), radius=3.0
+            )
+        herald = MuxHeraldResetCfg(readout=full, keep={0: "g", 2: "g"}).select_tones(
+            [2, 0]
+        )
+        terminal = herald.readout.build("terminal")
+        builder = TimelineBuilder(env.soccfg, reps=5)
+        builder.add_loop("point", 1)
+        builder.emit(herald.build("herald", terminal=terminal), tag="filter")
+        builder.emit(terminal, tag="signal")
+        program = builder.build()
+        assert set(program.ro_chs) == {4, 6}
+
+        # Shots 3 and 4 fail the herald on tone 0 (ADC 4) and tone 2 (ADC 6).
+        reads = {
+            4: [[0, 10], [0, 0], [0, 10], [10, 0], [0, 0]],
+            6: [[40, 40], [40, 50], [40, 40], [40, 50], [50, 50]],
+        }
+        raw = {}
+        for ch, values in reads.items():
+            i = np.asarray(values)[None]
+            iq = np.stack((i, np.zeros_like(i)), axis=-1)
+            raw[ch] = iq * program.ro_chs[ch]["length"]
+        deliver_rounds(env, raw)
+        with Schedule(
+            SignalBuffer((1, 3, 3), dtype=np.float64), scope=Scope("run")
+        ) as schedule:
+            counts = schedule.run_acquire_summed(
+                program,
+                env.soc,
+                reducer=shot_sums(
+                    program, [Classify("signal", tone=0), Classify("signal", tone=1)]
+                ),
+            )
+            # Axis 0 is full tone 2, axis 1 is full tone 0: two (g, e), one (e, g).
+            np.testing.assert_array_equal(counts, [[[0, 2, 0], [1, 0, 0], [0, 0, 0]]])
     finally:
         env.devices.close_all_devices()
 

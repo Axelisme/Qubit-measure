@@ -45,6 +45,7 @@ from zcu_tools.program.v2.modules import (
 from zcu_lab.v2.support.paired_counts import (
     POINT_ALIAS_DESCRIPTION,
     joint_probabilities,
+    outcome_fit_errors,
     validate_qubit_tones,
 )
 from zcu_lab.v2.support.rabi_duration import (
@@ -508,20 +509,22 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
             )
         counts = result.sums
         totals = counts.sum(axis=(-2, -1))
+        populations = joint_probabilities(counts)
+        returns = populations[..., 0, 0]
         answer = ReturnData(
-            joint_probabilities(counts).reshape(len(coordinates), len(durations), 9),
+            returns,
             np.isfinite(totals) & (totals > 0),
-            totals,
+            outcome_fit_errors(counts, None, (0, 0)),
         )
         fig, ax = plots.subplots(num="chevron", figsize=(7, 5), layout="constrained")
-        image = _return_map(ax, durations, coordinates, answer.populations[..., 0])
+        image = _return_map(ax, durations, coordinates, returns)
         ax.set_title(_MAP_TITLE)
         fig.colorbar(image, ax=ax, label=_RETURN_LABEL)
-        usable = np.isfinite(answer.populations[..., 0])
+        usable = np.isfinite(returns)
         row = len(coordinates) // 2
         if usable.any():
             row, col = np.unravel_index(
-                np.argmin(np.where(usable, answer.populations[..., 0], np.inf)),
+                np.argmin(np.where(usable, returns, np.inf)),
                 usable.shape,
             )
             ax.plot(
@@ -537,7 +540,9 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
                 facecolor="0.25",
                 labelcolor="white",
             )
-        _plot_population_maps(plots, durations, coordinates, answer.populations)
+        _plot_population_maps(
+            plots, durations, coordinates, populations.reshape(*returns.shape, 9)
+        )
         rates = fit_duration_rates(durations, answer)
         _plot_duration_rates(plots, coordinates, rates)
         indices = sorted({0, int(row), len(coordinates) - 1})
@@ -640,7 +645,7 @@ def _plot_duration_traces(
         covariance = class_probability_covariance(result.sums[i].reshape(-1, 9))
         ax.errorbar(
             durations,
-            data.populations[i, :, 0],
+            data.values[i],
             yerr=np.sqrt(covariance[:, 0, 0]),
             fmt="." if rate.parameters is not None else ".-",
             color="C0",

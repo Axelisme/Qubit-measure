@@ -34,16 +34,16 @@ def seed_standard_deviation(curves: NDArray[np.float64]) -> NDArray[np.float64]:
 
 @dataclass(frozen=True)
 class RBSeedStatistics:
-    """Per-seed survival and binomial variance with their equal-seed aggregate.
+    """Per-seed survival and shot variance with their equal-seed aggregate.
 
     All arrays are float64 and unitless; unavailable seed curves are NaN.
-    Means preserve seed multiplicity and never use inverse-count weights.
+    Means preserve seed multiplicity and never use inverse-variance weights.
     """
 
     seed_means: NDArray[np.float64]
     """Per-cell survival, shape (seed,2,depth), arms reference/interleaved."""
     seed_variances: NDArray[np.float64]
-    """Propagated binomial variance of seed_means, same shape, probability²."""
+    """Square of the supplied standard errors, same shape, probability²."""
     means: NDArray[np.float64]
     """Equal-seed average survival, shape (2,depth), probability units."""
     errors: NDArray[np.float64]
@@ -54,39 +54,36 @@ class RBSeedStatistics:
 
 def seed_statistics(
     survival: NDArray[np.float64],
-    totals: NDArray[np.float64],
+    errors: NDArray[np.float64],
 ) -> RBSeedStatistics:
-    """Aggregate complete seeds equally from their per-cell survival and totals.
+    """Aggregate complete seeds equally from their per-cell survival and errors.
 
     Both arrays have shape (seed,2,depth), arms reference/interleaved. A seed
     contributes only when both arms at every depth are finite. At least two
-    complete seeds are required. Their totals must be finite, positive counts.
-    The finite-shot variance floor 1/(4*N**2) keeps all-success/all-failure
-    points usable. Counts affect errors, never seed weights. The per-depth
-    sample standard deviation describes seed spread, not fit weights. Invalid
-    shape or contributing totals raise ValueError. The returned seed arrays
-    use NaN for all cells of an unavailable seed. Inputs are not modified.
+    complete seeds are required. errors holds each cell's shot standard error
+    in probability units; contributing entries must be finite and positive, so
+    callers floor the error of all-success and all-failure cells. Survival may
+    lie outside 0 to 1 after readout correction. Errors never become seed
+    weights. The per-depth sample standard deviation describes seed spread.
+    Invalid shape or contributing errors raise ValueError. The returned seed
+    arrays use NaN for all cells of an unavailable seed. Inputs are not modified.
     """
-    if survival.ndim != 3 or survival.shape[1] != 2 or totals.shape != survival.shape:
+    if survival.ndim != 3 or survival.shape[1] != 2 or errors.shape != survival.shape:
         raise ValueError(
-            f"Expected survival shape (seed,2,depth) and matching totals; "
-            f"got survival shape {survival.shape}, totals shape {totals.shape}"
+            f"Expected survival shape (seed,2,depth) and matching errors; "
+            f"got survival shape {survival.shape}, errors shape {errors.shape}"
         )
     complete = np.isfinite(survival).all(axis=(1, 2))
-    counts = totals[complete]
-    if not np.all(np.isfinite(counts) & (counts > 0)):
-        raise ValueError("Contributing totals must be finite and strictly positive")
-    probabilities = survival[complete]
+    contributing = errors[complete]
+    if not np.all(np.isfinite(contributing) & (contributing > 0)):
+        raise ValueError("Contributing errors must be finite and strictly positive")
     means = np.full_like(survival, np.nan)
     variances = np.full_like(survival, np.nan)
-    means[complete] = probabilities
-    variances[complete] = (
-        np.maximum(probabilities * (1 - probabilities), 0.25 / np.maximum(counts, 1))
-        / counts
-    )
-    aggregate, errors = _aggregate_seeds(means, variances)
+    means[complete] = survival[complete]
+    variances[complete] = contributing**2
+    aggregate, aggregate_errors = _aggregate_seeds(means, variances)
     return RBSeedStatistics(
-        means, variances, aggregate, errors, seed_standard_deviation(means)
+        means, variances, aggregate, aggregate_errors, seed_standard_deviation(means)
     )
 
 
@@ -94,10 +91,10 @@ def _aggregate_seeds(
     means: NDArray[np.float64],
     variances: NDArray[np.float64],
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Equal-seed mean and propagated binomial standard error, shape (2,depth).
+    """Equal-seed mean and propagated shot standard error, shape (2,depth).
 
     Missing seeds have wholly NaN curves. Repeated bootstrap identities retain
-    their multiplicity. No seed receives an inverse-shot-count weight.
+    their multiplicity. No seed receives an inverse-variance weight.
     """
     kept = np.isfinite(means).all(axis=(1, 2))
     count = int(kept.sum())
@@ -141,6 +138,18 @@ def _decay_model(
     return amplitude * np.power(p, depth) + offset
 
 
+def _start_within(value: float, lower: float, upper: float) -> float:
+    """Keep a start inside the limits; move an outside one 5% of the range inward.
+
+    Readout-corrected survival can put the data-derived start outside, and a
+    start on the limit itself would have no gradient.
+    """
+    if lower <= value <= upper:
+        return value
+    margin = 0.05 * (upper - lower)
+    return float(np.clip(value, lower + margin, upper - margin))
+
+
 def fit_joint_decay(
     depths: NDArray[np.int64],
     means: NDArray[np.float64],
@@ -152,8 +161,9 @@ def fit_joint_decay(
 
     depths is int64 (depth,), in random Clifford counts. means and errors are
     float64 (G,2,depth), with axes group/reference-interleaved/depth.
-    Means are equal-seed probabilities; errors are finite positive probability
-    standard errors (use equal values for unweighted fits). Each group and arm
+    Means are equal-seed probabilities, which readout correction may put outside
+    0 to 1; errors are finite positive probability standard errors (use equal
+    values for unweighted fits). Each group and arm
     has its own amplitude A. With fixed_offset=None, fit each B independently
     and require G >= 2. With fixed_offset in [0, 1], hold the asymptote B at
     that probability in every group and arm and allow G >= 1.
@@ -188,8 +198,12 @@ def fit_joint_decay(
         parameters.append(ParameterSpec(f"p_{arm}", 0.95, limits=(1e-6, 1 - 1e-6)))
         for group in range(means.shape[0]):
             curve = means[group, arm]
-            offset = float(curve[-1]) if fixed_offset is None else fixed_offset
-            amplitude = float(curve[0] - offset)
+            offset = (
+                _start_within(float(curve[-1]), 0.0, 1.0)
+                if fixed_offset is None
+                else fixed_offset
+            )
+            amplitude = _start_within(float(curve[0] - offset), -1.0, 1.0)
             names = (f"p_{arm}", f"A_{group}_{arm}", f"B_{group}_{arm}")
             parameters.extend(
                 (

@@ -8,72 +8,71 @@ import pytest
 owner = import_module("zcu_tools.analysis.fitting")
 
 
-def test_seed_statistics_keep_equal_seed_weights_and_binomial_floor() -> None:
+def test_seed_statistics_keep_equal_seed_weights_and_supplied_errors() -> None:
     survival = np.array(
         [
-            [[0.0, 1.0], [1.0, 0.0]],
+            [[0.0, 1.02], [1.0, 0.0]],
             [[0.25, 0.25], [0.75, 0.75]],
             [[0.99, 0.99], [0.01, np.nan]],
         ]
     )
-    totals = np.broadcast_to(
-        np.array([10.0, 20.0, 40.0])[:, None, None], survival.shape
-    )
-    statistics = owner.seed_statistics(survival, totals)
+    errors = np.broadcast_to(np.array([0.05, 0.1, 0.2])[:, None, None], survival.shape)
+    statistics = owner.seed_statistics(survival, errors)
+    # Readout correction can put a survival above one; keep it as given.
     np.testing.assert_array_equal(statistics.seed_means[:2], survival[:2])
     np.testing.assert_allclose(statistics.seed_variances[0], 0.0025)
-    np.testing.assert_allclose(statistics.seed_variances[1], 0.009375)
+    np.testing.assert_allclose(statistics.seed_variances[1], 0.01)
     assert np.isnan(statistics.seed_means[2]).all()
     assert np.isnan(statistics.seed_variances[2]).all()
-    np.testing.assert_array_equal(statistics.means, [[0.125, 0.625], [0.875, 0.375]])
+    np.testing.assert_allclose(statistics.means, [[0.125, 0.635], [0.875, 0.375]])
     np.testing.assert_allclose(
         statistics.seed_std, np.nanstd(statistics.seed_means, axis=0, ddof=1)
     )
-    np.testing.assert_allclose(statistics.errors, np.sqrt(0.011875) / 2)
+    np.testing.assert_allclose(statistics.errors, np.sqrt(0.0125) / 2)
 
 
-@pytest.mark.parametrize("total", [0.0, -1.0, np.nan, np.inf, -np.inf])
-def test_statistics_reject_invalid_contributing_totals_but_ignore_missing_seeds(
-    total: float,
+@pytest.mark.parametrize("error", [0.0, -1.0, np.nan, np.inf, -np.inf])
+def test_statistics_reject_invalid_contributing_errors_but_ignore_missing_seeds(
+    error: float,
 ) -> None:
     survival = np.full((4, 2, 2), 0.5)
-    totals = np.full_like(survival, 100.0)
-    totals[0, 0, 0] = total
-    with pytest.raises(ValueError, match="totals"):
-        owner.seed_statistics(survival, totals)
+    errors = np.full_like(survival, 0.05)
+    errors[0, 0, 0] = error
+    with pytest.raises(ValueError, match="errors"):
+        owner.seed_statistics(survival, errors)
 
     survival[0, 1, 1] = np.nan
     survival[3] = np.nan
-    totals[3] = total
-    result = owner.seed_statistics(survival, totals)
+    errors[3] = error
+    result = owner.seed_statistics(survival, errors)
     np.testing.assert_array_equal(result.means, np.full((2, 2), 0.5))
     np.testing.assert_allclose(result.errors, np.sqrt(0.005) / 2)
     assert np.isnan(result.seed_means[[0, 3]]).all()
 
 
-@pytest.mark.parametrize("case", ["extra-arm", "broadcast-totals"])
+@pytest.mark.parametrize("case", ["extra-arm", "broadcast-errors"])
 def test_statistics_reject_shapes_that_would_silently_change_statistics(
     case: str,
 ) -> None:
     survival = np.full((2, 3 if case == "extra-arm" else 2, 2), 0.5)
-    totals = np.full_like(survival, 100.0)
-    if case == "broadcast-totals":
-        totals = totals[..., :1]
+    errors = np.full_like(survival, 0.05)
+    if case == "broadcast-errors":
+        errors = errors[..., :1]
     with pytest.raises(ValueError, match="shape"):
-        owner.seed_statistics(survival, totals)
+        owner.seed_statistics(survival, errors)
 
 
 def test_repeated_seed_draws_retain_multiplicity_without_shot_weighting() -> None:
     survival = np.broadcast_to(
         np.array([0.2, 0.4, 0.8])[:, None, None], (3, 2, 2)
     ).copy()
-    totals = np.full_like(survival, 10.0)
+    errors = np.sqrt(survival * (1 - survival) / 10)
     draw = np.array([2, 2, 0])
-    result = owner.seed_statistics(survival[draw], totals[draw])
+    result = owner.seed_statistics(survival[draw], errors[draw])
     np.testing.assert_allclose(result.means, 0.6)
     np.testing.assert_allclose(result.errors, np.sqrt(0.048) / 3)
     with pytest.raises(ValueError, match="at least two seeds"):
-        owner.seed_statistics(survival[:1], totals[:1])
+        owner.seed_statistics(survival[:1], errors[:1])
 
 
 @pytest.mark.parametrize(
@@ -99,6 +98,18 @@ def test_shared_decay_rejects_shapes_that_would_leave_data_unused(case: str) -> 
         depths = depths[:-1]
     with pytest.raises(ValueError, match="shape|leading dimension"):
         owner.fit_joint_decay(depths, means, errors)
+
+
+def test_shared_decay_accepts_corrected_survival_outside_zero_to_one() -> None:
+    # Readout correction scatters the first return above one and the last below zero.
+    depths = np.array([0, 2, 5, 10, 20, 40, 80, 160], dtype=np.int64)
+    curve = np.array([0.97 * p**depths + 0.02 for p in (0.97, 0.95)])
+    means = np.stack([curve, curve])
+    means[:, :, 0] = 1.01
+    means[:, :, -1] = -0.005
+    result = owner.fit_joint_decay(depths, means, np.full_like(means, 0.01))
+    assert result.fit.values["p_0"] == pytest.approx(0.97, abs=3e-3)
+    assert result.fit.values["p_1"] == pytest.approx(0.95, abs=3e-3)
 
 
 @pytest.mark.parametrize("groups", [2, 4])

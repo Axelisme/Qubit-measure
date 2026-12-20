@@ -44,6 +44,7 @@ from zcu_lab.v2.support.cz_return import CZReturnFit, fit_return
 from zcu_lab.v2.support.paired_counts import (
     POINT_ALIAS_DESCRIPTION,
     joint_probabilities,
+    outcome_fit_errors,
     validate_qubit_tones,
 )
 
@@ -242,7 +243,7 @@ class HeraldedCZAmplitudeAnalysis:
 class _Returns:
     probability: NDArray[np.float64]
     sem: NDArray[np.float64]
-    shots: NDArray[np.float64]
+    counts: NDArray[np.float64]
 
 
 class HeraldedCZAmplitudeExp(
@@ -417,12 +418,13 @@ class HeraldedCZAmplitudeExp(
         _validate_result_shape(result)
 
         returns = _conditional_returns(result.sums)
-        gg_shots = returns.shots[:, 0, 0]
+        gg_counts = returns.counts[:, 0, 0]
+        gg_shots = gg_counts.sum(axis=(-2, -1))
         fit = fit_return(
             result.scales,
             returns.probability[:, 0, 0],
             np.isfinite(gg_shots) & (gg_shots > 0),
-            gg_shots,
+            outcome_fit_errors(gg_counts, None, (0, 0)),
         )
         _plot_returns(plots, result.scales, returns, fit)
         return HeraldedCZAmplitudeAnalysis(
@@ -439,7 +441,6 @@ class HeraldedCZAmplitudeExp(
 def _conditional_returns(sums: NDArray[np.float64]) -> _Returns:
     """Pool preparations; calculate P(terminal = herald) and its shot SEM."""
     terminal = sums[:, :, :, :2, :2].sum(axis=(0, 1))
-    shots = terminal.sum(axis=(-2, -1))
     probabilities = joint_probabilities(terminal)
     covariance = class_probability_covariance(terminal.reshape(-1, 2, 2, 9))
     q1, q2 = np.indices((2, 2))
@@ -447,7 +448,7 @@ def _conditional_returns(sums: NDArray[np.float64]) -> _Returns:
     return _Returns(
         probabilities[:, q1, q2, q1, q2],
         np.sqrt(covariance[:, q1, q2, hit, hit]),
-        shots,
+        terminal,
     )
 
 

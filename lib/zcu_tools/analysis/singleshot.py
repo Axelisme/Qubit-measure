@@ -306,6 +306,50 @@ def correct_populations(
     )
 
 
+def _transform_class_axes(
+    values: NDArray[np.float64], matrices: Sequence[NDArray[np.floating]]
+) -> NDArray[np.float64]:
+    """Right-multiply each trailing axis by its matrix, the last axis by the last matrix."""
+    for axis, matrix in enumerate(matrices, start=values.ndim - len(matrices)):
+        values = np.moveaxis(np.tensordot(values, matrix, axes=(axis, 0)), -1, axis)
+    return values
+
+
+def correct_joint_counts(
+    counts: NDArray[np.float64], confusion_matrices: Sequence[NDArray[np.float64]]
+) -> NDArray[np.float64]:
+    """Estimate true joint counts from reads that err independently.
+
+    The last ``len(confusion_matrices)`` axes of counts are the classes of one
+    read each, in the order of confusion_matrices; earlier axes are scan axes.
+    Each matrix is square, with true-state rows and measured-state columns, and
+    matches its axis length. Return float64 with the same shape. Estimates are
+    not clipped: a class can come out negative. Each point keeps its total when
+    the matrix rows sum to one. NaN points stay NaN. A singular matrix raises
+    numpy.linalg.LinAlgError, and other shapes raise ValueError.
+    """
+    return _transform_class_axes(
+        counts, [np.linalg.inv(matrix) for matrix in confusion_matrices]
+    )
+
+
+def measured_count_weights(
+    weights: NDArray[np.float64], confusion_matrices: Sequence[NDArray[np.float64]]
+) -> NDArray[np.float64]:
+    """Turn weights on corrected joint counts into weights on measured counts.
+
+    weights and confusion_matrices use the axes of ``correct_joint_counts``.
+    For every counts array, ``sum(weights * correct_joint_counts(counts, m))``
+    equals ``sum(measured_count_weights(weights, m) * counts)`` over the class
+    axes, so shot errors can be propagated from the counts actually sampled.
+    Return float64 with the same shape; errors are those of
+    ``correct_joint_counts``.
+    """
+    return _transform_class_axes(
+        weights, [np.linalg.inv(matrix).T for matrix in confusion_matrices]
+    )
+
+
 @dataclass(frozen=True)
 class ReferenceIQAnalysis:
     """Three-label nearest-centroid calibration and held-out diagnostics.

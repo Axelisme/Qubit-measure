@@ -357,3 +357,46 @@ def corrected_population_sem(
     if missing:
         logger.warning("Omitting %d shot SEMs: nonfinite sampling variance", missing)
     return np.where(finite, sem, np.nan)
+
+
+def count_ratio_covariance(
+    counts: NDArray[np.float64],
+    numerators: NDArray[np.float64],
+    denominators: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Return the shot covariance of K ratios of weighted class counts.
+
+    ``counts`` has shape ``(..., S, C)``: S groups of shots taken independently,
+    each split into C mutually exclusive classes. ``numerators`` and
+    ``denominators`` are fixed real weights of shape ``(K, S, C)``. Ratio k is
+    ``sum(numerators[k] * counts) / sum(denominators[k] * counts)`` over both
+    axes, for example one class divided by the shots of every group it merges.
+    The result has shape ``(..., K, K)`` and includes the correlation between
+    ratios that share shots.
+
+    Each group is one multinomial sample of its own fixed shot total, with the
+    ddof=1 covariance of ``class_probability_covariance``; the ratios are
+    linearized at the measured counts. Counts need not be integers. A point is
+    NaN when any group has fewer than two shots or a missing count, or when a
+    denominator sum is not positive. Weights that do not match the group and
+    class axes raise ValueError.
+    """
+    if (
+        numerators.shape[1:] != counts.shape[-2:]
+        or denominators.shape != numerators.shape
+    ):
+        raise ValueError("ratio weights must have shape (K, groups, classes)")
+    shots = counts.sum(axis=-1)
+    shots = np.where(shots >= 2, shots, np.nan)
+    totals = np.einsum("...sc,ksc->...k", counts, denominators)
+    totals = np.where(totals > 0, totals, np.nan)
+    ratios = np.einsum("...sc,ksc->...k", counts, numerators) / totals
+    gradients = (numerators - ratios[..., None, None] * denominators) / totals[
+        ..., None, None
+    ]
+    # Center each gradient on its group mean: a fixed group total cannot vary.
+    fractions = counts / shots[..., None]
+    means = np.einsum("...ksc,...sc->...ks", gradients, fractions)
+    spread = np.sqrt(fractions * (shots**2 / (shots - 1))[..., None])
+    deviations = (gradients - means[..., None]) * spread[..., None, :, :]
+    return np.einsum("...ksc,...lsc->...kl", deviations, deviations)

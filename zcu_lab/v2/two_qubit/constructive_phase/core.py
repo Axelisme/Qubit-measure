@@ -50,6 +50,7 @@ from zcu_tools.program.v2.modules import (
 from zcu_lab.v2.support.paired_counts import (
     POINT_ALIAS_DESCRIPTION,
     joint_probabilities,
+    outcome_fit_errors,
     validate_qubit_tones,
 )
 from zcu_lab.v2.support.rabi_duration import (
@@ -239,7 +240,7 @@ def analyze_constructive_phase(
 
     coordinates is the scanned relative phase in degrees; durations is the shared
     pulse-duration axis in us. returns holds probabilities, complete masks and
-    shot totals. Return ConstructivePhaseData with selected rates, phase points
+    standard errors. Return ConstructivePhaseData with selected rates, phase points
     and phase-modulation fit. Leave inputs unchanged; do not acquire or draw.
     """
     rates = fit_duration_rates(durations, returns)
@@ -635,14 +636,14 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
         counts = result.sums
         totals = counts.sum(axis=(-2, -1))
         answer = ReturnData(
-            joint_probabilities(counts).reshape(len(coordinates), len(durations), 9),
+            joint_probabilities(counts)[..., 0, 0],
             np.isfinite(totals) & (totals > 0),
-            totals,
+            outcome_fit_errors(counts, None, (0, 0)),
         )
         fig, ax = plots.subplots(
             num="interference", figsize=(7, 5), layout="constrained"
         )
-        image = _return_map(ax, durations, coordinates, answer.populations[..., 0])
+        image = _return_map(ax, durations, coordinates, answer.values)
         ax.set_title(_MAP_TITLE)
         fig.colorbar(image, ax=ax, label=_RETURN_LABEL)
 
@@ -777,7 +778,7 @@ def _plot_duration_traces(
         covariance = class_probability_covariance(result.sums[i].reshape(-1, 9))
         ax.errorbar(
             durations,
-            data.populations[i, :, 0],
+            data.values[i],
             yerr=np.sqrt(covariance[:, 0, 0]),
             fmt="." if rate.parameters is not None else ".-",
             color="C0",

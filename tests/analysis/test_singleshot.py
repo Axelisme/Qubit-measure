@@ -16,7 +16,9 @@ from zcu_tools.analysis.singleshot import (
     classify_rabi_iq,
     classify_reference_iq,
     classify_result,
+    correct_joint_counts,
     correct_populations,
+    measured_count_weights,
     raw_population_signal,
     summarize_centroid3,
 )
@@ -279,6 +281,39 @@ def test_saved_correction_keeps_finite_solutions_with_missing_points(
     assert corrected is not classified
     np.testing.assert_allclose(corrected, [[0.25, 0.5, 2.5e15], [np.nan] * 3])
     assert not caplog.records
+
+
+def test_joint_correction_undoes_each_axis_and_keeps_out_of_range_counts() -> None:
+    first = np.array([[0.9, 0.1, 0], [0.2, 0.8, 0], [0, 0, 1.0]])
+    second = np.array([[0.7, 0.2, 0.1], [0.1, 0.9, 0], [0, 0, 1.0]])
+    true = np.array([[[50.0, 3, 1], [4, 20, 2], [1, 0, 5]], np.full((3, 3), np.nan)])
+    measured = first.T @ true @ second
+
+    corrected = correct_joint_counts(measured, (first, second))
+
+    np.testing.assert_allclose(corrected, true, atol=1e-12)
+    assert corrected[0].sum() == pytest.approx(measured[0].sum())
+    # Shots can land in fewer wrong cells than the calibration expects.
+    only_gg = np.zeros((3, 3))
+    only_gg[0, 0] = 10
+    estimate = correct_joint_counts(only_gg, (first, second))
+    assert estimate[0, 0] > 10
+    assert estimate[1, 0] < 0
+
+
+def test_measured_weights_read_a_corrected_sum_from_the_measured_counts() -> None:
+    first = np.array([[0.9, 0.1, 0], [0.2, 0.8, 0], [0, 0, 1.0]])
+    second = np.array([[0.7, 0.2, 0.1], [0.1, 0.9, 0], [0, 0, 1.0]])
+    rng = np.random.default_rng(4)
+    counts = rng.uniform(0, 20, (3, 3))
+    weights = rng.uniform(-1, 1, (2, 3, 3))
+
+    measured = measured_count_weights(weights, (first, second))
+
+    np.testing.assert_allclose(
+        (measured * counts).sum(axis=(-2, -1)),
+        (weights * correct_joint_counts(counts, (first, second))).sum(axis=(-2, -1)),
+    )
 
 
 def test_reference_iq_uses_training_only_and_reports_heldout_label_fractions() -> None:

@@ -276,3 +276,90 @@ def test_class_covariance_rejects_invalid_counts_even_with_missing_classes(
     assert np.isnan(missing).all()
     with pytest.raises(ValueError, match="count"):
         shot_uncertainty.class_probability_covariance(np.array([count, np.nan]))
+
+
+def test_ratio_covariance_matches_class_probabilities_for_one_shot_group() -> None:
+    counts = np.array([[7.0, 2, 1], [10, 0, 0], [1, 0, 0], [np.nan] * 3])
+    each_class = np.eye(3)[:, None]
+    totals = np.ones_like(each_class)
+
+    covariance = shot_uncertainty.count_ratio_covariance(
+        counts[:, None], each_class, totals
+    )
+
+    # One retained shot and an unmeasured point both leave the error undefined.
+    np.testing.assert_allclose(
+        covariance, shot_uncertainty.class_probability_covariance(counts), atol=1e-18
+    )
+
+
+def test_ratio_covariance_leaves_nonpositive_totals_undefined() -> None:
+    counts = np.array([[4.0, 4], [2, 6], [6, 2]])[:, None]
+    numerators = np.array([[[1.0, 0]]])
+    # The weighted totals are 0, -4 and 4.
+    covariance = shot_uncertainty.count_ratio_covariance(
+        counts, numerators, np.array([[[1.0, -1]]])
+    )
+    assert np.isnan(covariance[:2]).all()
+    assert np.isfinite(covariance[2]).all()
+
+
+def test_ratio_covariance_rejects_weights_for_other_shot_groups() -> None:
+    weights = np.ones((1, 2, 3))
+    with pytest.raises(ValueError, match="weights"):
+        shot_uncertainty.count_ratio_covariance(np.ones((5, 4, 3)), weights, weights)
+
+
+def test_ratio_covariance_predicts_spread_of_corrected_merged_returns() -> None:
+    # Two shot groups start in swapped states, so true state s of group m is
+    # s ^ m. Each shot is read twice through the same imperfect readout, and
+    # each quantity is the chance that the second read returns to the start.
+    confusion = np.array([[0.94, 0.06, 0], [0.11, 0.89, 0], [0, 0, 1.0]])
+    stay = np.array([0.95, 0.80])
+    shots, draws = 3000, 20000
+    start = np.array([0.85, 0.15])
+    measured = []
+    for group in range(2):
+        joint = np.zeros((3, 3))
+        for first in range(2):
+            kept = stay[first ^ group]
+            joint[first, first] = start[first] * kept
+            joint[first, 1 - first] = start[first] * (1 - kept)
+        measured.append(confusion.T @ joint @ confusion)
+    rng = np.random.default_rng(20261220)
+    counts = np.stack(
+        [rng.multinomial(shots, p.ravel(), size=draws) for p in measured], axis=1
+    ).astype(np.float64)
+
+    returns = np.zeros((2, 2, 3, 3))
+    totals = np.zeros_like(returns)
+    for state in range(2):
+        for group in range(2):
+            first = state ^ group
+            returns[state, group, first, first] = 1
+            totals[state, group, first] = 1
+    inverse = np.linalg.inv(confusion)
+    numerators, denominators = (
+        (inverse @ weights @ inverse.T).reshape(2, 2, 9)
+        for weights in (returns, totals)
+    )
+    sampled = np.einsum("dgc,kgc->dk", counts, numerators) / np.einsum(
+        "dgc,kgc->dk", counts, denominators
+    )
+    predicted = shot_uncertainty.count_ratio_covariance(
+        counts[:200], numerators, denominators
+    ).mean(axis=0)
+
+    np.testing.assert_allclose(sampled.mean(axis=0), stay, atol=2e-3)
+    spread = np.cov(sampled, rowvar=False)
+    # 20000 draws estimate each standard deviation to 0.5 percent.
+    np.testing.assert_allclose(
+        np.sqrt(np.diag(predicted)), np.sqrt(np.diag(spread)), rtol=0.02
+    )
+    correlation = predicted[0, 1] / np.sqrt(predicted[0, 0] * predicted[1, 1])
+    assert correlation == pytest.approx(
+        spread[0, 1] / np.sqrt(spread[0, 0] * spread[1, 1]), abs=0.03
+    )
+    # A binomial error from the corrected ratio misses the readout amplification.
+    naive = np.sqrt(stay * (1 - stay) / shots)
+    assert np.all(np.sqrt(np.diag(predicted)) > 1.2 * naive)

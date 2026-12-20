@@ -52,12 +52,14 @@ def fit_return(
     scales: NDArray[np.float64],
     probabilities: NDArray[np.float64],
     complete: NDArray[np.bool_],
-    shots: NDArray[np.float64],
+    errors: NDArray[np.float64],
 ) -> CZReturnFit:
-    """Fit complete prefix P00 to offset + contrast*cos(2π*scale/period).
+    """Fit the complete prefix to offset + contrast*cos(2π*scale/period).
 
-    Inputs are finite ascending uniform source scales, count-derived P00
-    including incomplete NaNs, its completion mask and accepted shot totals. No source is modified.
+    Inputs are finite ascending uniform source scales, the return probability
+    including incomplete NaNs, its completion mask and its standard errors,
+    which must be positive at complete points. Readout-corrected probabilities
+    outside 0 to 1 are fitted as given. No source is modified.
     Require measured scale=0 and every requested point through the first positive
     return. A cancelled suffix may be absent; a missing interior scale ends the
     prefix. Numeric failure, zero contrast, rank deficiency or nonfinite standard
@@ -81,13 +83,13 @@ def fit_return(
         )
     if np.ptp(ys) <= np.finfo(float).eps * max(1.0, float(np.max(np.abs(ys)))):
         return replace(answer, reason="Zero return contrast; period is degenerate")
-    return _fit_complete_prefix(xs, ys, shots[:count], answer)
+    return _fit_complete_prefix(xs, ys, errors[:count], answer)
 
 
 def _fit_complete_prefix(
     xs: NDArray[np.float64],
     ys: NDArray[np.float64],
-    shots: NDArray[np.float64],
+    errors: NDArray[np.float64],
     answer: CZReturnFit,
 ) -> CZReturnFit:
     """Fit the contiguous valid observations, transform uncertainty and check coverage."""
@@ -101,8 +103,6 @@ def _fit_complete_prefix(
             0.0,
         )
         names = ("offset", "contrast", "frequency", "phase_deg")
-        probability = (ys * shots + 0.5) / (shots + 1.0)
-        errors = np.sqrt(probability * (1.0 - probability) / (shots + 1.0))
         weighted = fit_shared(
             [FitTrace(xs, ys, _cosine, names, errors)],
             [
@@ -156,8 +156,7 @@ def _fit_complete_prefix(
             answer,
             reason="Return fit uncertainty is not finite or covariance is invalid",
         )
-    errors = np.sqrt(np.diag(transformed))
-    answer = replace(answer, error=float(errors[2]))
+    answer = replace(answer, error=float(np.sqrt(transformed[2, 2])))
     derivatives = np.column_stack(
         (
             np.ones_like(xs),

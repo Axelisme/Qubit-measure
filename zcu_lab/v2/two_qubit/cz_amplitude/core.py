@@ -43,6 +43,7 @@ from zcu_lab.v2.support.cz_return import CZReturnFit, fit_return
 from zcu_lab.v2.support.paired_counts import (
     POINT_ALIAS_DESCRIPTION,
     joint_probabilities,
+    outcome_fit_errors,
     validate_qubit_tones,
 )
 from zcu_lab.v2.support.rabi_duration import cosine
@@ -278,7 +279,12 @@ def analyze_return(
         acquired_shots=accepted,
         analyzed_shots=accepted,
     )
-    fit = fit_return(scales, data.probabilities[:, 0, 0], data.complete, accepted)
+    fit = fit_return(
+        scales,
+        data.probabilities[:, 0, 0],
+        data.complete,
+        outcome_fit_errors(counts, None, (0, 0)),
+    )
     return CZAmplitudeData(data, fit)
 
 

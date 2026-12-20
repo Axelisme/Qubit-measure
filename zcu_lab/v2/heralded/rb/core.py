@@ -150,14 +150,14 @@ def restore_result(data: GroupedLoadData[RBHeraldedCfg]) -> RBHeraldedResult:
 def bootstrap_joint_error(
     depths: NDArray[np.int64],
     survival: NDArray[np.float64],
-    totals: NDArray[np.float64],
+    errors: NDArray[np.float64],
     *,
     samples: int,
     seed: int,
 ) -> tuple[float, float, int]:
     """Bootstrap the 95% d=4 ratio CI; raise ValueError below 90% valid fits.
 
-    Inputs are (herald,seed,arm,depth), with totals in shot counts. NaN denotes
+    Inputs are (herald,seed,arm,depth); errors are cell standard errors. NaN denotes
     unavailable survival. Draw from the union of complete seed identities;
     each herald retains only its valid draws, including multiplicity.
     Both arms/depths travel together. Fewer than two retained draws in any
@@ -169,14 +169,14 @@ def bootstrap_joint_error(
     available = np.isfinite(survival).all(axis=(2, 3))
     identities = np.flatnonzero(available.any(axis=0))
     rng = np.random.default_rng(seed)
-    errors = []
+    gate_errors = []
     for _ in range(samples):
         draw = rng.choice(identities, size=len(identities), replace=True)
         try:
             statistics = [
                 seed_statistics(
                     survival[h, draw],
-                    totals[h, draw],
+                    errors[h, draw],
                 )
                 for h in range(survival.shape[0])
             ]
@@ -185,11 +185,11 @@ def bootstrap_joint_error(
             fit = fit_joint_decay(depths, means, uncertainty).fit
         except (ValueError, RuntimeError):
             continue
-        errors.append(0.75 * (1 - fit.values["p_1"] / fit.values["p_0"]))
-    if len(errors) < 0.9 * samples:
-        raise ValueError(f"Unstable bootstrap: {len(errors)}/{samples} valid fits")
-    low, high = np.quantile(errors, [0.025, 0.975])
-    return float(low), float(high), len(errors)
+        gate_errors.append(0.75 * (1 - fit.values["p_1"] / fit.values["p_0"]))
+    if len(gate_errors) < 0.9 * samples:
+        raise ValueError(f"Unstable bootstrap: {len(gate_errors)}/{samples} valid fits")
+    low, high = np.quantile(gate_errors, [0.025, 0.975])
+    return float(low), float(high), len(gate_errors)
 
 
 def _draw_count_bars(
@@ -253,6 +253,18 @@ def _survival(
     """Normalize returns by their own shot counts, leaving empty points missing."""
     return np.divide(
         returns, trials, out=np.full_like(returns, np.nan), where=trials > 0
+    )
+
+
+def _cell_fit_errors(
+    survival: NDArray[np.float64], trials: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Return binomial errors of at least half a shot, so 0 and 1 keep finite weight."""
+    variance = np.maximum(survival * (1 - survival), 0.25 / np.maximum(trials, 1))
+    return np.sqrt(
+        np.divide(
+            variance, trials, out=np.full_like(survival, np.nan), where=trials > 0
+        )
     )
 
 
@@ -550,7 +562,7 @@ def build_program(
 
 def _complete_seed_profiles(
     survival: NDArray[np.float64],
-    totals: NDArray[np.float64],
+    cell_errors: NDArray[np.float64],
     paired: NDArray[np.bool_],
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
     """Return equal-seed means, fit errors and seed SD for each herald.
@@ -564,7 +576,7 @@ def _complete_seed_profiles(
     for h, group_paired in enumerate(paired):
         count = group_paired.sum()
         if count >= 2:
-            statistics = seed_statistics(survival[h], totals[h])
+            statistics = seed_statistics(survival[h], cell_errors[h])
             means[h], errors[h], seed_std[h] = (
                 statistics.means,
                 statistics.errors,
@@ -580,7 +592,7 @@ def _fit_with_seed_interval(
     means: NDArray[np.float64],
     errors: NDArray[np.float64],
     survival: NDArray[np.float64],
-    totals: NDArray[np.float64],
+    cell_errors: NDArray[np.float64],
     options: paired_rb_analysis.RBOptions,
 ) -> tuple[RBHeraldedAnalysis, RBJointDecayFit | None]:
     """Publish the shared fit only when both main fit and seed interval succeed."""
@@ -592,7 +604,7 @@ def _fit_with_seed_interval(
         low, high, successes = bootstrap_joint_error(
             depths,
             survival,
-            totals,
+            cell_errors,
             samples=options.bootstrap_samples,
             seed=options.bootstrap_seed,
         )
@@ -774,8 +786,11 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
             )
             returns, totals = _return_counts(data.sums)
             survival = _survival(returns, totals)
+            cell_errors = _cell_fit_errors(survival, totals)
             paired = np.asarray(np.isfinite(survival).all(axis=(2, 3)))
-            means, errors, seed_std = _complete_seed_profiles(survival, totals, paired)
+            means, errors, seed_std = _complete_seed_profiles(
+                survival, cell_errors, paired
+            )
             # 2. Require all four cohorts, then fit and bootstrap the same model.
             insufficient = [
                 herald
@@ -800,7 +815,7 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
                     means,
                     errors,
                     survival,
-                    totals,
+                    cell_errors,
                     options,
                 )
                 # 3. Compare the asymptote models without changing the free-B result or CI.

@@ -50,6 +50,7 @@ from zcu_tools.program.v2.modules import (
 from zcu_lab.v2.support.paired_counts import (
     POINT_ALIAS_DESCRIPTION,
     joint_probabilities,
+    outcome_fit_errors,
     validate_qubit_tones,
 )
 from zcu_lab.v2.support.rabi_duration import (
@@ -407,9 +408,9 @@ class HeraldedChevronExp(Experiment[HeraldedChevronResult, HeraldedChevronCfg]):
         counts = pooled[..., 1, 1, :, :]
         totals = counts.sum(axis=(-2, -1))
         data = ReturnData(
-            joint_probabilities(counts).reshape(*target.shape, 9),
+            joint_probabilities(counts)[..., 0, 0],
             np.isfinite(totals) & (totals > 0),
-            totals,
+            outcome_fit_errors(counts, None, (0, 0)),
         )
         rates = fit_duration_rates(result.durations, data)
         _plot_duration_rates(plots, result.frequencies, rates)
@@ -665,7 +666,7 @@ def _plot_duration_traces(
         covariance = class_probability_covariance(counts[i].reshape(-1, 9))
         ax.errorbar(
             durations,
-            data.populations[i, :, 0],
+            data.values[i],
             yerr=np.sqrt(covariance[:, 0, 0]),
             fmt="." if rate.parameters is not None else ".-",
             color="C0",
