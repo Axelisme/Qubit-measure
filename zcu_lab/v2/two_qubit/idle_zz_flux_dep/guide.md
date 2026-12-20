@@ -22,11 +22,15 @@ Run sets one bias and then takes the whole delay scan there: **optional Reset �
 
 **Analyze** fits the two traces at each bias separately and plots `ζ = f(spectator in e) − f(spectator in g)` in kHz. Bars are ±1 fit standard error. If both qubits have a 3×3 confusion matrix, **Readout correction** corrects the counts and the figure says so.
 
-The line breaks at a bias without ζ, and a note counts those biases. A bias has no ζ if a delay was not measured, a fit failed, or the [sign of a fringe frequency is unknown](../idle_zz/guide.md#assign-the-frequency-sign).
+The line breaks at a bias without ζ, and a note counts those biases. A bias has no ζ in these cases:
 
-**A frequency shift larger than the ramp can give a ζ with the wrong sign.** The fit sees only the fringe's speed, so the line does not break there. Watch the top panel during the Run: if the fringes slow to a stop and speed up again at later biases, the shift has passed the ramp. Do not use ζ beyond that bias.
+- A delay was not measured or a fit failed.
+- A trace shows no clear fringe: the fit is not clearly better than a flat line (F below 8). Very weak fringes can also fall below this limit.
+- The [sign of a fringe frequency is unknown](../idle_zz/guide.md#assign-the-frequency-sign), or the fringe is faster than twice the ramp. The qubit has then shifted by more than the ramp.
 
-A trace without visible fringes still gets a fit and usually a ζ, which can be off by several MHz. Such points stretch the vertical axis and hide the trend. Check the top panel during the Run, or repeat that bias with [Idle ZZ](../idle_zz/guide.md), which draws the fits.
+**A shift between one and three times the ramp can still give a ζ with the wrong sign.** The fit sees only the fringe's speed, so the line does not break there. Watch the top panel during the Run: if the fringes slow to a stop and speed up again at later biases, the shift has passed the ramp. Do not use ζ beyond that bias.
+
+To see why a bias has no ζ, repeat it with [Idle ZZ](../idle_zz/guide.md), which draws both fits. That experiment reports ζ even without visible fringes, so check its curves.
 
 ## Next step
 

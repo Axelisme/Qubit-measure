@@ -43,7 +43,7 @@ from zcu_lab.v2.support.paired_counts import (
     validate_qubit_tones,
 )
 
-from .._idle_ramsey import fit_branch, target_contrast, zz_shift_khz
+from .._idle_ramsey import BranchFit, fit_branch, target_contrast, zz_shift_khz
 from .._readout import MuxResetCfg, select_pair_tones
 
 
@@ -264,6 +264,9 @@ _BRANCH_MARKERS = ("o", "^")
 _DIFFERENCE_COLOR = "#037c70"
 _ZERO_LINE_COLOR = "#5a7080"
 _CAP_SIZE = 2.2
+# Simulated noise alone gives 2 to 4; a contrast amplitude of 0.02 at 10,000
+# shots per point gives more than 20.
+_MIN_FRINGE_F = 8
 
 
 def _draw_title(fig: Figure) -> None:
@@ -284,6 +287,16 @@ def _spectator(cfg: IdleZZFluxDepCfg) -> str:
 def _bias_label(cfg: IdleZZFluxDepCfg) -> str:
     unit = "device units" if cfg.dc_unit == "native" else cfg.dc_unit
     return f"Coupler bias ({unit})"
+
+
+def _is_usable(fit: BranchFit, detune: float) -> bool:
+    """Tell whether a fringe is clear and not faster than twice the detuning.
+
+    Without this check, biases without fringes report a ζ of up to several MHz
+    and flatten the trend. A faster fringe means that the qubit's shift exceeds
+    the detuning, so the sign is a guess.
+    """
+    return fit.fringe_f >= _MIN_FRINGE_F and fit.frequency_mhz <= 2 * abs(detune)
 
 
 def _show_live(
@@ -496,9 +509,10 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
     ) -> None:
         """Fit both fringes at each bias on their own and plot ζ against bias.
 
-        Bars are ±1 fit standard error. A bias with an incomplete branch, a
-        failed fit or an unknown fringe sign has no ζ: the line breaks there and
-        the figure counts such biases. Other stays in the contrast denominator.
+        Bars are ±1 fit standard error. A bias has no ζ if a branch is
+        incomplete, its fit failed, it shows no clear fringe, or the sign of its
+        fringe is unknown or doubtful because the fringe is faster than twice
+        the detuning. The line breaks there and the figure counts such biases. Other stays in the contrast denominator.
         A missing cfg or mismatched count axes raise ValueError. Nothing is
         written back.
         """
@@ -529,7 +543,10 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
                 for branch in range(2)
             )
             shift = zz_shift_khz(idle, flipped)
-            if shift is not None:
+            if shift is not None and all(
+                isinstance(fit, BranchFit) and _is_usable(fit, cfg.detune)
+                for fit in (idle, flipped)
+            ):
                 shifts[bias], errors[bias] = shift
 
         # 2. Draw ζ against bias; NaN breaks the line.

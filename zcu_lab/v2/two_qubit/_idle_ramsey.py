@@ -46,8 +46,10 @@ class BranchFit:
     the delay span is too short or too coarse to resolve it. Their errors are
     fit standard errors, None when the covariance gives none.
     signed_mhz is the frequency with the sign of the programmed detuning, or
-    None when the sign cannot be told; problem then says why. curve_delays (µs)
-    and curve hold the model on a dense grid.
+    None when the sign cannot be told; problem then says why. fringe_f is the F
+    statistic of the fit against a flat line: about 2 to 4 without a fringe, and
+    larger the clearer the fringe. curve_delays (µs) and curve hold the model on
+    a dense grid.
     """
 
     frequency_mhz: float
@@ -55,6 +57,7 @@ class BranchFit:
     decay_us: float | None
     decay_error_us: float | None
     r2: float | None
+    fringe_f: float
     curve_delays: NDArray[np.float64]
     curve: NDArray[np.float64]
     signed_mhz: float | None
@@ -96,6 +99,11 @@ def fit_branch(
     # A decay time held at its fit bound has a meaningless, near-zero error.
     resolved = all(issue.path != "decay_time" for issue in model.quality.invalid)
     relative_decay_error = model.quality.relative_parameter_errors["decay_time"]
+    flat = np.average(contrast, weights=errors**-2)
+    flat_misfit = np.sum(((contrast - flat) / errors) ** 2)
+    misfit = np.sum(((contrast - model.evaluate(delays)) / errors) ** 2)
+    # The fringe has five parameters, four more than the flat line.
+    fringe_f = ((flat_misfit - misfit) / 4) / (misfit / (len(delays) - 5))
     curve_delays = np.linspace(delays[0], delays[-1], max(1001, len(delays)))
     return BranchFit(
         frequency_mhz=fitted.frequency,
@@ -105,6 +113,7 @@ def fit_branch(
         if relative_decay_error is None or not resolved
         else relative_decay_error * model.decay_time,
         r2=model.quality.r2,
+        fringe_f=float(fringe_f),
         curve_delays=curve_delays,
         curve=model.evaluate(curve_delays),
         signed_mhz=None if problem else float(np.sign(detune) * fitted.frequency),
