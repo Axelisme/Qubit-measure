@@ -1652,16 +1652,6 @@ class RuntimeMath(Macro):
         if lower < 0:
             raise ValueError("timeline end must be nonnegative cycles")
 
-    def preprocess_time(self, value: RuntimeEnd) -> float:
-        """Supply QICK allocation metadata, not a runtime scheduling bound.
-
-        QICK requires a scalar while allocating outputs. Unbounded starts use
-        an inert placeholder; callers replace t_regs before translate and reject
-        runtime-only time getters.
-        """
-        limits = optional_time_bounds(self.prog, value)
-        return 0.0 if limits is None else limits[1]
-
     def time_parameter(self, value: RuntimeEnd | TableParam) -> QickParam:
         """Return a captured end or rounded table as a time parameter in us.
 

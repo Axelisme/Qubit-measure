@@ -219,6 +219,61 @@ def test_a_repeated_pulse_accepts_a_table_start_and_length() -> None:
     assert_written_points(body)
 
 
+@pytest.mark.parametrize("origin", ["zero", "linear", "table"])
+def test_config_and_trigger_keep_each_output_time_and_width(origin: str) -> None:
+    def body(prog: HandWritten) -> None:
+        prog.add_readoutconfig(0, "ro", freq=100)
+        if origin == "linear" and prog.point is None:
+            prog.timeline_inc(QickSweep1D("point", 10 / TPROC_MHZ, 30 / TPROC_MHZ))
+        else:
+            prog.timeline_inc(prog.cycles(starts))
+        prog.send_readoutconfig(
+            0,
+            "ro",
+            timeline="default",
+            tag="config",
+            t=prog.at_point([v / TPROC_MHZ for v in (3.2, 6.3, 1.1)]),
+        )
+        prog.trigger(
+            [0],
+            timeline="default",
+            tag="edge",
+            t=2.2 / TPROC_MHZ,
+            width=prog.at_point([v / TPROC_MHZ for v in (2.1, 1.1, 5.3)]),
+        )
+        prog.send_readoutconfig(
+            0, "ro", timeline="default", tag="next", t=1.2 / TPROC_MHZ
+        )
+
+    starts = {"zero": [0, 0, 0], "linear": [10, 20, 30], "table": [13, 57, 33]}[origin]
+    prog = HandWritten(body, reps=2)
+    config = np.array(starts) + [4, 7, 2]
+    edge = config + 3
+    width = np.array([3, 2, 6])
+    for tag, name, expected in (
+        ("config", "t", config),
+        ("edge", "t", edge),
+        ("edge", "width", width),
+        ("next", "t", edge + width + 2),
+    ):
+        actual = prog.get_time_param(tag, name, as_array=True)
+        assert np.ravel(actual) * TPROC_MHZ == pytest.approx(expected)
+    assert prog.ro_chs[0]["trigs"] == 1
+    assert_written_points(body, reps=2)
+
+
+def test_linear_trigger_start_and_table_width_advance_to_each_falling_edge() -> None:
+    def body(prog: HandWritten) -> None:
+        t = (
+            QickSweep1D("point", 10 / TPROC_MHZ, 30 / TPROC_MHZ)
+            if prog.point is None
+            else (10 + 10 * prog.point) / TPROC_MHZ
+        )
+        prog.trigger([0], t=t, width=prog.cycles([3, 2, 6]), timeline="default")
+
+    assert_written_points(body)
+
+
 def test_a_window_accepts_a_table_start_and_width() -> None:
     def body(prog: HandWritten) -> None:
         prog.add_pulse(

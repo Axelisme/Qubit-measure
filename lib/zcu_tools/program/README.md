@@ -63,6 +63,6 @@
 
 ## Runtime event time
 
-Runtime 事件把輸出 offset 存在 s14。Pulse、ConfigReadout 和 Trigger 的 preprocess 將 `t_regs['t']` 設為 `s_out_time`，不另配事件時間 register。若基準未變，且差值放得進 ALU 立即數（−2²³ 到 2²³−1 cycles），下一事件只加差值；差值放不下、原生指令寫 s14，或 Branch 合流後，就重載基準。一般 Repeat 的各步差值都放得下時，也用 s14 作時間指針。TIME 更新獨立 reference，不讀寫 s14；這對最佳化的限制見 [IR 的 output offsets](v2/ir/README.md#output-offsets-and-scheduling-windows)。
+Runtime 事件把輸出 offset 存在 s14。Pulse 和 ConfigReadout 直接用 `s_out_time`。具名 Trigger 由 timeline 先排定 s14，QICK 再依現有的 s14 發出前緣，按寬度推進到後緣。三者都不另配事件時間 register。若基準未變，且差值放得進 ALU 立即數（−2²³ 到 2²³−1 cycles），下一事件只加差值；差值放不下、原生指令寫 s14，或 Branch 合流後，就重載基準。一般 Repeat 的各步差值都放得下時，也用 s14 作時間指針。TIME 更新獨立 reference，不讀寫 s14；這對最佳化的限制見 [IR 的 output offsets](v2/ir/README.md#output-offsets-and-scheduling-windows)。
 
 板卡摘要用 [`describe_soc`](soc_summary.py) 查 generator／readout 的實體 port、sample rate 和容量。Port label 採 ZCU216 的 RF-DC 編號，其他板卡會拋 `NotImplementedError`。

@@ -847,25 +847,26 @@ class TimelineBook:
                 for ch, guard in frame.pulse_guards.items():
                     guard.debit(advance, consumed=ch in consumed)
 
-    def generator_write(self, prog, ch: int, end: Time) -> None:
-        """Record one physical pulse end and its write in the current path.
+    def channel_write(self, prog, ch: int, end: Time, *, generator: bool) -> None:
+        """Record a generator or ADC end in us and mark the write on this path.
 
-        QICK already owns scalar and linear timestamps. Keep table precision
-        and runtime operands across path snapshots, without reserving storage.
+        QICK owns scalar and linear timestamps. Keep runtime operands for other
+        ends, including the fractional generator tail needed by native auto.
         """
-        if isinstance(end, TableParam):
-            self.runtime_gens[ch] = replace(
-                self.math.capture(end), native=NativeTail(None, end)
-            )
-        elif isinstance(end, RuntimeEnd):
-            self.runtime_gens[ch] = end
+        runtime = self.runtime_gens if generator else self.runtime_ros
+        if isinstance(end, (RuntimeEnd, TableParam)):
+            value = self.math.capture(end)
+            if generator and isinstance(end, TableParam):
+                value = replace(value, native=NativeTail(None, end))
+            runtime[ch] = value
         else:
-            self.runtime_gens.pop(ch, None)
-        self.record_native(prog, ch, end, generator=True)
+            runtime.pop(ch, None)
+        self.record_native(prog, ch, end, generator=generator)
         for loop in self.loop_timelines:
-            loop.written_channels.add((True, ch))
+            loop.written_channels.add((generator, ch))
         if self.repeats:
-            self.repeats[-1].written_gens.add(ch)
+            frame = self.repeats[-1]
+            (frame.written_gens if generator else frame.written_ros).add(ch)
 
     def native_timestamp(
         self,

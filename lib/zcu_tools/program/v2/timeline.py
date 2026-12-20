@@ -49,7 +49,6 @@ from ._timeline_macros import (
 )
 from ._timeline_outputs import (
     TimelineObservedPulse,
-    TimelineObservedTrigger,
     TimelinePlacedConfig,
     TimelinePlacedPulse,
     TimelinePlacedTrigger,
@@ -788,15 +787,9 @@ class TimelineProgramV2(MyProgramV2):
         book = self._timeline_book
         if not book.native_only:
             if gen_ch is not None:
-                book.generator_write(self, gen_ch, val)
+                book.channel_write(self, gen_ch, val, generator=True)
             if ro_ch is not None:
-                book.runtime_ros.pop(ro_ch, None)
-                book.record_native(self, ro_ch, val, generator=False)
-            for loop in book.loop_timelines:
-                if ro_ch is not None:
-                    loop.written_channels.add((False, ro_ch))
-            if book.repeats and ro_ch is not None:
-                book.repeats[-1].written_ros.add(ro_ch)
+                book.channel_write(self, ro_ch, val, generator=False)
 
     def decrement_timestamps(self, t: float | QickParam | None) -> None:
         """Rebase all relative ends when QICK moves reference by t us.
@@ -1114,15 +1107,13 @@ class TimelineProgramV2(MyProgramV2):
         """
         timeline = timeline if timeline is not None else self._timeline_default
         super().trigger(*args, **kwargs)
-        source = self._pop_native(Trigger)
         if timeline is not None:
+            source = self._pop_native(Trigger)
             if source.t is None:
                 raise ValueError("timeline trigger does not support t=None")
             self.append_macro(
                 TimelinePlacedTrigger(self._timeline_book, timeline, source)
             )
-        else:
-            self.append_macro(TimelineObservedTrigger(self._timeline_book, source))
 
     def pulse(
         self, ch: int, name: str, *args, timeline: str | None = None, **kwargs

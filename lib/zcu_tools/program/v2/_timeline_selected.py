@@ -158,7 +158,7 @@ class TimelineSelectedPulse(TimedMacro):
             native,
         )
         self.book.set_end(self.timeline, finish)
-        self.book.generator_write(prog, self.source.ch, finish)
+        self.book.channel_write(prog, self.source.ch, finish, generator=True)
         self.book.native_timestamp(prog, finish, gen_ch=self.source.ch)
         self.book.record_placed_pulse(prog, self.source.ch, start)
 

@@ -483,6 +483,20 @@ def test_native_fractional_trigger_retains_qick_outputs_and_waits_actual_adc():
     assert wait["TIME"] == f"@{ADC_TOUCH}"
 
 
+def test_appended_native_trigger_cannot_prove_a_later_adc_window_safe() -> None:
+    def body(prog: TimelineProgramV2) -> None:
+        prog.write_reg("s_out_time", 200)
+        prog.append_macro(
+            Trigger(
+                ros=[0], tts=None, pins=None, t=None, width=None, ddr4=False, mr=False
+            )
+        )
+        prog.trigger([0], t=200 / TPROC_MHZ, timeline="default")
+
+    with pytest.raises(ValueError, match=UNKNOWN_ADC_TAIL):
+        _program(body)
+
+
 @pytest.mark.parametrize("control", ["flat", "branch", "repeat"])
 def test_unlocatable_native_adc_window_rejects_later_named_trigger(control):
     def initialize(prog):

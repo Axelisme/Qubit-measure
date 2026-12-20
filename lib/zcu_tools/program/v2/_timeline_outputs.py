@@ -14,7 +14,6 @@ from ._timeline_runtime import (
     NativeLength,
     NativeTail,
     RuntimeEnd,
-    Time,
     align_end,
     ceil_table,
     optional_time_bounds,
@@ -160,7 +159,9 @@ class TimelineObservedPulse(Pulse):
 
     def publish(self, prog, finish: RuntimeEnd, tail: NativeTail | None) -> None:
         """Store the channel end and expose its native timestamp when representable."""
-        self.book.generator_write(prog, self.ch, replace(finish, native=tail))
+        self.book.channel_write(
+            prog, self.ch, replace(finish, native=tail), generator=True
+        )
         stamp = tail.elapsed if tail is not None and tail.rounded is None else finish
         self.book.native_timestamp(prog, stamp, gen_ch=self.ch)
 
@@ -277,72 +278,44 @@ class TimelinePlacedConfig(ConfigReadout):
         super().__init__(ch=source.ch, name=source.name, tag=source.tag)
         self.book = book
         self.timeline = timeline
-        self.source = source
         self.relative_t: float | QickParam = source.t
         self.event_end = EventEnd(0.0, 0.0)
         self.runtime_start: RuntimeEnd | None = None
 
     def preprocess(self, prog) -> None:
         origin = self.book.end(self.timeline)
+        offset = placement_time(prog, self.relative_t)
+        if isinstance(offset, TableParam) or isinstance(origin, TableParam):
+            origin = self.book.math.capture(origin)
         if isinstance(origin, RuntimeEnd):
-            start = self.book.math.event_time(
-                origin, placement_time(prog, self.relative_t)
-            )
-            self.event_end = EventEnd(origin, placement_time(prog, self.relative_t))
-            self.runtime_start = start
-            self.source.t = self.book.math.preprocess_time(start)
-            self.source.preprocess(prog)
-            self.source.t_regs["t"] = "s_out_time"
-            finish = self.book.math.add(origin, placement_time(prog, self.relative_t))
-            self.book.set_end(self.timeline, self.book.math.maximum(0.0, finish))
-            return
-        self.source.t = origin + placement_time(prog, self.relative_t)
-        self.source.preprocess(prog)
-        self.event_end = EventEnd(0.0, self.source.get_time_param("t"))
-        self.book.set_end(
-            self.timeline, self.book.math.maximum(0.0, self.source.get_time_param("t"))
-        )
-
-    def translate(self, prog) -> None:
-        self.source.translate(prog)
+            finish = self.book.math.add(origin, offset)
+            self.runtime_start = self.book.math.event_time(finish, 0.0)
+            bind_output_time(self, self.runtime_start.register)
+            self.event_end = EventEnd(origin, offset)
+        else:
+            self.convert_time(prog, origin + offset, "t")
+            finish = self.get_time_param("t")
+            self.event_end = EventEnd(0.0, finish)
+        self.book.set_end(self.timeline, self.book.math.maximum(0.0, finish))
 
     def get_time_param(self, name: str) -> QickParam:
         if name == "t" and self.runtime_start is not None:
             return self.book.math.time_parameter(self.runtime_start)
-        return self.source.get_time_param(name)
+        return super().get_time_param(name)
 
     def list_time_params(self) -> list[str]:
-        return self.source.list_time_params()
+        return ["t"] if self.runtime_start is not None else super().list_time_params()
 
 
-class TimelineObservedTrigger(Trigger):
-    """Retain native Trigger outputs, observing its quantized ADC tail evidence."""
-
-    def __repr__(self) -> str:
-        return f"{type(self).__name__}()"
-
-    def __init__(self, book: TimelineBook, source: Trigger):
-        super().__init__(
-            ros=source.ros,
-            tts=source.tts,
-            pins=source.pins,
-            t=source.t,
-            width=source.width,
-            ddr4=source.ddr4,
-            mr=source.mr,
-            tag=source.tag,
-        )
-        self.book = book
-
-    def preprocess(self, prog) -> None:
-        super().preprocess(prog)
-        if self.t_regs["t"] is None:
-            self.book.unknown_native_adcs.update(self.ros)
-            return
-        actual_t = self.get_time_param("t")
-        for ch in self.ros:
-            length = prog.ro_chs[ch]["length"] / prog.soccfg["readouts"][ch]["f_output"]
-            self.book.record_native(prog, ch, actual_t + length, generator=False)
+def observe_native_trigger(prog, book: TimelineBook, trigger: Trigger) -> None:
+    """Record a built-in Trigger's quantized ADC edges after QICK preprocess."""
+    if trigger.t is None:
+        book.unknown_native_adcs.update(trigger.ros)
+        return
+    start = trigger.get_time_param("t")
+    for ch in trigger.ros:
+        length = prog.ro_chs[ch]["length"] / prog.soccfg["readouts"][ch]["f_output"]
+        book.record_native(prog, ch, start + length, generator=False)
 
 
 class TimelinePlacedTrigger(Trigger):
@@ -374,73 +347,54 @@ class TimelinePlacedTrigger(Trigger):
 
     def preprocess(self, prog) -> None:
         origin = self.book.end(self.timeline)
-        if isinstance(self.relative_t, TableParam):
+        offset = placement_time(prog, self.relative_t)
+        if isinstance(offset, TableParam) or isinstance(origin, TableParam):
             origin = self.book.math.capture(origin)
         if self.relative_width is not None:
             self.width = placement_time(prog, self.relative_width)
         if isinstance(origin, RuntimeEnd):
-            start = self.book.math.event_time(
-                origin, placement_time(prog, self.relative_t)
-            )
-            for ch in self.ros or ():
-                self.book.check_adc(prog, self.timeline, ch, start)
+            start = self.book.math.add(origin, offset)
             self.runtime_start = start
-            self.t = self.book.math.preprocess_time(start)
-            super().preprocess(prog)
-            self.t_regs["t"] = "s_out_time"
-            duration = self.get_time_param("width")
-            if not duration.is_sweep():
-                duration = duration.start
-            scheduled = self.book.math.add(
-                origin, placement_time(prog, self.relative_t)
-            )
-            end = self.book.math.add(scheduled, duration)
+            self.book.math.event_time(start, 0.0)
+            # Native implicit timing consumes the s14 we just scheduled. QICK
+            # still resolves width, routes and counts, but owns no ADC timestamp.
+            self.t = None
+        else:
+            start = self.t = origin + offset
+        for ch in self.ros or ():
+            self.book.check_adc(prog, self.timeline, ch, start)
+        super().preprocess(prog)
+        width = self.get_time_param("width")
+        if isinstance(start, RuntimeEnd):
+            end = self.book.math.add(start, width)
             for ch in self.ros:
-                length = (
-                    prog.ro_chs[ch]["length"] / prog.soccfg["readouts"][ch]["f_output"]
-                )
-                table = scheduled.table
-                if table is None:
-                    ro_end = self.book.math.add(scheduled, align_end(prog, length))
-                    self.book.runtime_ros[ch] = ro_end
-                    self.book.record_native(prog, ch, ro_end, generator=False)
-                else:
-                    # This build-known table follows the scalar ADC timestamp
-                    # rule; register-only origins still owe runtime ceil above.
-                    ro_end = table + length
-                    self.book.native_timestamp(prog, ro_end, ro_ch=ch)
-                    self.book.runtime_ros[ch] = self.book.math.capture(ro_end)
-                    self.book.record_native(prog, ch, ro_end, generator=False)
-            offset = placement_time(prog, self.relative_t)
+                self._publish_window(prog, ch, start)
+        else:
+            start = self.get_time_param("t")
+            origin, offset = 0.0, start
+            end = (
+                align_end(prog, add_unrounded_us(start, width))
+                if adds_unrounded(start, width)
+                else self.book.math.add(start, width)
+            )
+        if adds_unrounded(offset, width):
             self.event_end = EventEnd(
                 origin,
-                add_unrounded_us(offset, duration),
-                static_cycles=_trigger_static_cycles(
-                    prog, offset, self.get_time_param("width")
-                ),
+                add_unrounded_us(offset, width),
+                static_cycles=_trigger_static_cycles(prog, offset, width),
             )
-            self.book.set_end(self.timeline, end)
-            return
-        self.t = origin + placement_time(prog, self.relative_t)
-        for ch in self.ros or ():
-            self.book.check_adc(prog, self.timeline, ch, self.t)
-        super().preprocess(prog)
-        actual_t = self.get_time_param("t")
-        end: Time = actual_t + self.get_time_param("width")
-        for ch in self.ros:
-            length = prog.ro_chs[ch]["length"] / prog.soccfg["readouts"][ch]["f_output"]
-            # QICK's timestamp uses the requested trigger time, not its rounded placement.
-            ro_end = actual_t + length
-            self.book.native_timestamp(prog, ro_end, ro_ch=ch)
-            self.book.record_native(prog, ch, ro_end, generator=False)
-        self.event_end = EventEnd(
-            0.0,
-            end,
-            static_cycles=_trigger_static_cycles(
-                prog, actual_t, self.get_time_param("width")
-            ),
+        else:
+            self.event_end = EventEnd(end, 0.0)
+        self.book.set_end(self.timeline, end)
+
+    def _publish_window(self, prog, ch: int, start: RuntimeEnd) -> None:
+        length = prog.ro_chs[ch]["length"] / prog.soccfg["readouts"][ch]["f_output"]
+        # Source-backed tables follow native nearest conversion. A register
+        # without that source must include the whole window in integer cycles.
+        end = (
+            start.table + length
+            if start.table is not None
+            else self.book.math.add(start, align_end(prog, length))
         )
-        self.book.set_end(
-            self.timeline,
-            end if isinstance(end, RuntimeEnd) else align_end(prog, end),
-        )
+        self.book.native_timestamp(prog, end, ro_ch=ch)
+        self.book.channel_write(prog, ch, end, generator=False)

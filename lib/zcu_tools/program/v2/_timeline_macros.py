@@ -19,6 +19,7 @@ from qick.asm_v2 import (
     QickParam,
     QickProgramV2,
     TimedMacro,
+    Trigger,
     Wait,
     WriteReg,
 )
@@ -30,10 +31,10 @@ from ._timeline_expression import select_time, time_variables
 from ._timeline_guard import PulseGuard as _PulseGuard
 from ._timeline_outputs import (
     TimelineObservedPulse,
-    TimelineObservedTrigger,
     TimelinePlacedConfig,
     TimelinePlacedPulse,
     TimelinePlacedTrigger,
+    observe_native_trigger,
 )
 from ._timeline_repeat import LoopTimelineEnter, LoopTimelineExit
 from ._timeline_runtime import (
@@ -1053,7 +1054,7 @@ class NativeTimelineDelay(TimedMacro):
 
 
 # Timeline macros that, like TIME_READERS, only read their converted times.
-_TIMELINE_READERS = {TimelineSync, TimelineObservedTrigger, TimelinePlacedTrigger}
+_TIMELINE_READERS = {TimelineSync, TimelinePlacedConfig, TimelinePlacedTrigger}
 
 
 def executed_source(macro: Macro) -> Macro:
@@ -1065,7 +1066,6 @@ def executed_source(macro: Macro) -> Macro:
             NativeTimelineDelay,
             TimelineRuntimeAdvance,
             TimelineObservedPulse,
-            TimelinePlacedConfig,
             TimelineSelectedPulse,
         ),
     ):
@@ -1110,7 +1110,6 @@ class PreparedTimelineMacro(TimedMacro):
                         NativeTimelineDelay,
                         TimelineRuntimeAdvance,
                         TimelineObservedPulse,
-                        TimelinePlacedConfig,
                     ),
                 )
                 else self.source
@@ -1138,6 +1137,8 @@ class PreparedTimelineMacro(TimedMacro):
             self.math.operations.extend(prog.preprocess_time_reader(self.source))
         else:
             self.source.preprocess(prog)
+        if type(self.source) is Trigger:
+            observe_native_trigger(prog, self.book, self.source)
         for ch, ro in prog.ro_chs.items():
             self.book.read_counts[ch] += ro["trigs"] - before[ch]
             ro["trigs"] = before[ch]
