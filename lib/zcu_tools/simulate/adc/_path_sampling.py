@@ -65,10 +65,13 @@ class EventPlanMemo:
         self._grid: DrivenGrid | None = {}
 
     def retire(self) -> None:
+        """Disable reuse, including by in-flight builders that borrowed the line."""
         with self._lock:
+            if self._line is not None:
+                self._line.retire()
+                self._line = None
             self._events = None
             self._chain_cdfs = None
-            self._line = None
             self._grid = None
 
     def plans(

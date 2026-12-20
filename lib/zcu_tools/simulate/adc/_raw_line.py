@@ -1,6 +1,5 @@
 """Batch-local, deterministic line data for raw ADC path observers."""
 
-from functools import cached_property
 from struct import pack
 from threading import Lock
 from typing import NamedTuple
@@ -12,6 +11,7 @@ from numpy.typing import NDArray
 from zcu_tools.simulate.compilation import warmup_njit
 
 from ._mode_basis import cavity_mode_basis
+from ._trajectories import line_parameters
 from .model import ReadoutModel, RealArray
 
 type _ComplexArray = NDArray[np.complex128]
@@ -76,22 +76,15 @@ class RawLine:
 
     a and v are the per-state cavity generators and the port coupling.
     scattering includes the per-cavity mismatch phase. real_gain is set only
-    for an unrotated float64 receiver with no offset. Only a flat, single-ADC
-    batch shares this object between observers. General observers own theirs.
+    for an unrotated float64 receiver with no offset. A flat, single-ADC
+    batch shares this line. Its exact-rounding fallback borrows that line;
+    other general observers use their own.
     """
 
     def __init__(self, model: ReadoutModel) -> None:
-        self.v = np.asarray(
-            np.sqrt(model.kappa_external_per_ns / 2), dtype=np.complex128
-        )
+        self.a, coupling = line_parameters(model)
+        self.v = coupling.astype(np.complex128)
         self.scattering = self.v * np.exp(-1j * model.mismatch_phase_rad)
-        self.a = np.array(
-            [
-                np.diag(model.kappa_internal_per_ns / 2 + 2j * np.pi * detuning)
-                + np.outer(self.v, self.v)
-                for detuning in model.frequencies_ghz - model.reference_frequency_ghz
-            ]
-        )
         receiver = model.receiver
         self.real_gain = (
             float(receiver.gain)
@@ -102,9 +95,22 @@ class RawLine:
             else None
         )
         self._lock = Lock()
+        self._active = True
         self._driven: dict[tuple[type, bytes], DrivenCoupling] = {}
         self._prefixes: dict[tuple[bytes, bytes], _ComplexArray] = {}
         self._prefix_bytes = 0
+        self._modes: tuple[FlatModes, float] | None = None
+        self._modes_ready = False
+
+    def retire(self) -> None:
+        """Drop cached values and disable reuse without interrupting in-flight work."""
+        with self._lock:
+            self._active = False
+            self._driven.clear()
+            self._prefixes.clear()
+            self._prefix_bytes = 0
+            self._modes = None
+            self._modes_ready = False
 
     def coupling(self, omega: float) -> DrivenCoupling:
         """Return the guarded solve and safe-state mask for this rad/ns detuning."""
@@ -116,13 +122,26 @@ class RawLine:
                 return cached
         value = _solve_driven_coupling(self.a, self.v, omega)
         with self._lock:
-            if len(self._driven) < 128:
+            if self._active and len(self._driven) < 128:
                 return self._driven.setdefault(key, value)
         return value
 
-    @cached_property
+    @property
     def modes(self) -> tuple[FlatModes, float] | None:
-        """Return the guarded modal basis and its condition, or request general sums."""
+        """Return this line's guarded basis and condition, or None for general sums."""
+        with self._lock:
+            if self._modes_ready:
+                return self._modes
+        result = self._compute_modes()
+        with self._lock:
+            if self._active:
+                if not self._modes_ready:
+                    self._modes = result
+                    self._modes_ready = True
+                return self._modes
+        return result
+
+    def _compute_modes(self) -> tuple[FlatModes, float] | None:
         decomposition = cavity_mode_basis(self.a, max_condition=100)
         if decomposition is None:
             return None
@@ -143,18 +162,25 @@ class RawLine:
 
         Only the elapsed times enter the exponents. The oscillator still uses
         absolute time. Compare both arrays bit for bit, not fitted grid spacing.
-        The table is shared read-only. Stop admitting new rows at the byte cap.
+        Only the live line's own cached basis can share the read-only table.
+        Stop admitting new rows at the byte cap.
         """
         if times.dtype != np.float64 or oscillator.dtype != np.complex128:
             return _memory_prefix(modes, times, oscillator)
         key = (times - times[0]).tobytes(), oscillator.tobytes()
         with self._lock:
-            if (cached := self._prefixes.get(key)) is not None:
+            shared_basis = self._modes is not None and self._modes[0] is modes
+            if shared_basis and (cached := self._prefixes.get(key)) is not None:
                 return cached
         rows = _memory_prefix(modes, times, oscillator)
-        cost = sum(map(len, key)) + rows.nbytes
-        with self._lock:
-            if self._prefix_bytes + cost <= _PREFIX_BYTES and key not in self._prefixes:
-                self._prefixes[key] = rows
-                self._prefix_bytes += cost
+        if shared_basis:
+            cost = sum(map(len, key)) + rows.nbytes
+            with self._lock:
+                if (
+                    self._active
+                    and self._prefix_bytes + cost <= _PREFIX_BYTES
+                    and key not in self._prefixes
+                ):
+                    self._prefixes[key] = rows
+                    self._prefix_bytes += cost
         return rows

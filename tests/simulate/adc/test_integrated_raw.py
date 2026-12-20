@@ -794,7 +794,9 @@ def test_inflight_flat_raw_build_solves_cold_after_retirement(monkeypatch):
     retired_calls = calls
     cold = prepared.bind(identity).materialize(1, 0)[0]
     assert_array_equal(retired, cold)
-    assert retired_calls == calls - retired_calls > 0, "retired line reused a late solve"
+    assert retired_calls == calls - retired_calls > 0, (
+        "retired line reused a late solve"
+    )
 
 
 @pytest.mark.parametrize("stop_at", ["entry", "during-event"])
