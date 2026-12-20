@@ -264,9 +264,7 @@ class WorkflowPane(QWidget):
         if status is not None:
             lifecycle = status.lifecycle
         self._status.setText(lifecycle)
-        self._live_paths.setText(
-            "" if status is None else "\n".join(status.live_paths)
-        )
+        self._live_paths.setText("" if status is None else "\n".join(status.live_paths))
         self._live_paths.setVisible(status is not None)
         writable = self._writable
         lease_active = self._ctrl.has_active_run_lease()

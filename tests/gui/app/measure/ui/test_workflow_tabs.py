@@ -279,7 +279,9 @@ def test_toggle_same_name_tabs_forms_and_idle_close(workflow_window, tmp_path):
     assert driver.observe(object_name="empty_tabs_hint").visible
 
 
-def test_workflow_pane_follows_the_live_path_from_operation_to_root(workflow_window, tmp_path):
+def test_workflow_pane_follows_the_live_path_from_operation_to_root(
+    workflow_window, tmp_path
+):
     _, window = workflow_window
     driver = ComponentDriver(window)
     toggle_tab_family(driver)

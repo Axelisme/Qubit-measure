@@ -362,9 +362,7 @@ class Scope:
                 if not matches:
                     return CancelResult(False, "sequence mismatch")
             if len(matches) > 1:
-                return CancelResult(
-                    False, "ambiguous", [node.path for node in matches]
-                )
+                return CancelResult(False, "ambiguous", [node.path for node in matches])
             matches[0].stop.set(reason=reason)
             return CancelResult(True, "scope cancellation requested")
 
