@@ -33,6 +33,7 @@ from ._timeline_runtime import (
     RuntimeMath,
     Time,
     bounded_source_expression,
+    held_registers,
     lookup_expression,
     native_event_expression,
     optional_time_bounds,
@@ -237,7 +238,7 @@ class RepeatFrame:
                 *self.tail_gens.values(),
                 *self.tail_ros.values(),
             ]
-            if isinstance(end, RuntimeEnd)
+            if isinstance(end, RuntimeEnd) and held_registers([end])
         }
         for math, advance in self.debits:
             for end in stores.values():

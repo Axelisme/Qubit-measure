@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from qick.asm_v2 import QickParam
 
-from .table_param import TableParam
+from .table_param import TableParam, add_unrounded_us
 
 
 def bounds(value: float | QickParam) -> tuple[float, float]:
@@ -28,9 +28,11 @@ def _guard_candidates(values: tuple[float | QickParam, ...]):
     """Keep the pointwise maximum envelope without choosing crossing sweeps."""
     result: list[float | QickParam] = []
     for value in values:
-        if any(bounds(old - value)[0] >= -1e-12 for old in result):
+        if any(bounds(add_unrounded_us(old, -value))[0] >= -1e-12 for old in result):
             continue
-        result = [old for old in result if bounds(value - old)[0] < -1e-12]
+        result = [
+            old for old in result if bounds(add_unrounded_us(value, -old))[0] < -1e-12
+        ]
         result.append(value)
     return tuple(result)
 
@@ -60,7 +62,7 @@ class PulseGuard:
             return
         for end in ends:
             for limit in limits:
-                if bounds(limit - end)[0] < -1e-12:
+                if bounds(add_unrounded_us(limit, -end))[0] < -1e-12:
                     raise ValueError(
                         f"repeat: channel {self.channel} pulse overlap; cannot prove "
                         "start >= previous end at every sweep point; use timeline_inc"
@@ -73,15 +75,21 @@ class PulseGuard:
             return
         self.require(self.floors, other.limits)
         limits = self.limits + tuple(
-            limit - shift for limit in other.limits for shift in self.shifts
+            add_unrounded_us(limit, -shift)
+            for limit in other.limits
+            for shift in self.shifts
         )
         self.limits = tuple(-v for v in _guard_candidates(tuple(-v for v in limits)))
         self.floors = _guard_candidates(
             other.floors
-            + tuple(end + shift for end in self.floors for shift in other.shifts)
+            + tuple(
+                add_unrounded_us(end, shift)
+                for end in self.floors
+                for shift in other.shifts
+            )
         )
         self.shifts = _guard_candidates(
-            tuple(a + b for a in self.shifts for b in other.shifts)
+            tuple(add_unrounded_us(a, b) for a in self.shifts for b in other.shifts)
         )
 
     def repeated(self, minimum: int, maximum: int) -> "PulseGuard":
@@ -101,14 +109,14 @@ class PulseGuard:
             self.require(
                 self.floors
                 + tuple(
-                    end + (maximum - 2) * shift
+                    add_unrounded_us(end, (maximum - 2) * shift)
                     for end in self.floors
                     for shift in self.shifts
                 ),
                 self.limits,
             )
         limits = self.limits + tuple(
-            limit - (maximum - 1) * shift
+            add_unrounded_us(limit, -(maximum - 1) * shift)
             for limit in self.limits
             for shift in self.shifts
         )
@@ -120,7 +128,7 @@ class PulseGuard:
             _guard_candidates(
                 self.floors
                 + tuple(
-                    end + (maximum - 1) * shift
+                    add_unrounded_us(end, (maximum - 1) * shift)
                     for end in self.floors
                     for shift in self.shifts
                 )

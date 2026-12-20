@@ -4,7 +4,7 @@
 
 import warnings
 from collections.abc import Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from fractions import Fraction
 
@@ -30,6 +30,7 @@ from ._timeline_guard import PulseGuard as _PulseGuard
 from ._timeline_guard import bounds as _bounds
 from ._timeline_outputs import (
     TimelineObservedPulse,
+    TimelineObservedTrigger,
     TimelinePlacedConfig,
     TimelinePlacedPulse,
     TimelinePlacedTrigger,
@@ -44,6 +45,7 @@ from ._timeline_runtime import (
     Time,
     align_end,
     ceil_tick,
+    held_registers,
     optional_time_bounds,
     source_expression,
     step_time,
@@ -57,11 +59,11 @@ from ._timeline_state import (
 )
 from .macro.delay import DelayRegAuto
 from .macro.readout import ReadoutEmission
-from .macro.structure import MarkedCloseLoop, MarkedOpenLoop
+from .macro.structure import TIME_READERS, MarkedCloseLoop, MarkedOpenLoop
 from .macro.table import TableSelection
 from .modules.base import Module
 from .modules.util import get_fclk
-from .table_param import TableParam
+from .table_param import TableParam, add_unrounded_us, adds_unrounded
 
 
 class TimelineFork(Macro):
@@ -292,9 +294,10 @@ class TimelineAdvance(TimedMacro):
                     not same_origin
                     or isinstance(event.offset, RuntimeEnd)
                     or isinstance(candidate.offset, RuntimeEnd)
+                    or not adds_unrounded(event.offset, candidate.offset)
                 ):
                     continue
-                lo, hi = _bounds(event.offset - candidate.offset)
+                lo, hi = _bounds(add_unrounded_us(event.offset, -candidate.offset))
                 if lo >= -1e-12 or hi <= 1e-12:
                     larger = event if lo >= -1e-12 else candidate
                     events[index] = replace(
@@ -318,7 +321,7 @@ class TimelineAdvance(TimedMacro):
             )
         ):
             # The physical selection already materialized this exact aggregate.
-            return self.book.math.cycles(event.rounded[0])
+            return self.book.math.capture(event.rounded[0])
         offsets = tuple(
             offset + post + duration
             for offset, post in zip(event.offsets, event.posts, strict=True)
@@ -363,7 +366,7 @@ class TimelineAdvance(TimedMacro):
             else:
                 if isinstance(value, QickParam) and not value.is_sweep():
                     value = value.start
-                fractional += value
+                fractional = add_unrounded_us(fractional, value)
         static_cycles = event.static_cycles
         if static_cycles is None and isinstance(event.offset, (float, int)):
             static_cycles = Fraction(str(event.offset)) * Fraction(str(get_fclk(prog)))
@@ -473,18 +476,22 @@ class TimelineSync(Delay):
         if isinstance(self.t, RuntimeEnd):
             # Split a nonnegative register + literal advance at translation;
             # closure consumes the value without allocating storage or touching s14.
+            placed = self.book.math.place(self.t)
             self.literal_advance = (
-                self.t.offset
-                if self.t.offset > 0
-                and self.t.minimum is not None
-                and self.t.minimum >= self.t.offset
+                placed.offset
+                if placed.offset > 0
+                and placed.minimum is not None
+                and placed.minimum >= placed.offset
                 else 0
             )
             self.t_regs["t"] = (
-                self.t.register
+                placed.register
                 if self.literal_advance
-                else self.book.math.cycles(self.t).register
+                else self.book.math.cycles(placed).register
             )
+            if placed.register == "s0":
+                # An advance equal at every point needs only its literal.
+                self.t_regs["t"], self.literal_advance = placed.offset, 0
             self.book.native_only = True
             try:
                 if self.t.minimum is not None:
@@ -1038,8 +1045,34 @@ class NativeTimelineDelay(TimedMacro):
         return self.source.list_time_params()
 
 
+# Timeline macros that, like TIME_READERS, only read their converted times.
+_TIMELINE_READERS = {TimelineSync, TimelineObservedTrigger, TimelinePlacedTrigger}
+
+
+def executed_source(macro: Macro) -> Macro:
+    """Return the macro whose preprocess and instructions a wrapper runs unchanged."""
+    while isinstance(
+        macro,
+        (
+            PreparedTimelineMacro,
+            NativeTimelineDelay,
+            TimelineRuntimeAdvance,
+            TimelineObservedPulse,
+            TimelinePlacedConfig,
+            TimelineSelectedPulse,
+        ),
+    ):
+        macro = macro.source
+    return macro
+
+
 class PreparedTimelineMacro(TimedMacro):
-    """Keep cycle arithmetic at the native operation's execution position."""
+    """Keep cycle arithmetic at the native operation's execution position.
+
+    An author may append one macro object several times. QICK keeps the time
+    registers on that object, so each occurrence here holds its own records and
+    lends them to the object while QICK uses it.
+    """
 
     def __repr__(self) -> str:
         # QICK eagerly formats macros even when debug logging is disabled.
@@ -1053,8 +1086,16 @@ class PreparedTimelineMacro(TimedMacro):
             if isinstance(source, Delay) and source.auto
             else source
         )
+        self.records: tuple[dict[str, QickParam], dict[str, int | str]] = {}, {}
+
+    def _lend_records(self) -> None:
+        native = executed_source(self.source)
+        if isinstance(native, TimedMacro):
+            native.t_params, native.t_regs = self.records
 
     def preprocess(self, prog) -> None:
+        self.records = {}, {}
+        self._lend_records()
         self.math = RuntimeMath(prog)
         previous = self.book.math if self.book.preparing else None
         previous_origin = prog._time_origin
@@ -1093,7 +1134,11 @@ class PreparedTimelineMacro(TimedMacro):
         # inside native macros. Restore the counter so nested wrappers do not
         # count the same trigger twice.
         before = {ch: ro["trigs"] for ch, ro in prog.ro_chs.items()}
-        self.source.preprocess(prog)
+        kind = type(executed_source(self.source))
+        reads_times = kind in TIME_READERS or kind in _TIMELINE_READERS
+        with prog.shared_sweep_registers() if reads_times else nullcontext([]) as sums:
+            self.source.preprocess(prog)
+        self.math.operations.extend(sums)
         for ch, ro in prog.ro_chs.items():
             self.book.read_counts[ch] += ro["trigs"] - before[ch]
             ro["trigs"] = before[ch]
@@ -1104,11 +1149,13 @@ class PreparedTimelineMacro(TimedMacro):
             prog._time_origin = self.math
             self.math.translate(prog)
             prog._time_origin = self.source
+            self._lend_records()
             self.source.translate(prog)
         finally:
             prog._time_origin = previous
 
     def list_time_params(self) -> list[str]:
+        self._lend_records()
         return (
             self.source.list_time_params()
             if isinstance(self.source, TimedMacro)
@@ -1118,6 +1165,7 @@ class PreparedTimelineMacro(TimedMacro):
     def get_time_param(self, name: str) -> QickParam:
         if not isinstance(self.source, TimedMacro):
             raise RuntimeError("this operation has no time parameters")
+        self._lend_records()
         value = self.source.get_time_param(name)
         return (
             self.math.time_parameter(value) if isinstance(value, TableParam) else value
@@ -1289,8 +1337,7 @@ class TimelineBranch(Macro):
         entry = self._capture_path(prog)
         outer_used = self.book.used
         pins = prog._timeline_live_registers() | {
-            value.register
-            for value in [*self.entry_inputs.values(), *self.captured_ends]
+            *held_registers([*self.entry_inputs.values(), *self.captured_ends])
         }
         states: list[PathState] = []
         self.prepared = []

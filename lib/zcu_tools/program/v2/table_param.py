@@ -1,7 +1,9 @@
 """Pointwise QICK conversion for nonuniform top-level sweeps."""
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from fractions import Fraction
+from itertools import pairwise
 from math import isfinite
 from typing import Never, override
 
@@ -215,7 +217,9 @@ class TableRawParam(QickRawParam):
     point and start. A Fraction denominator must divide every point or raise
     ValueError without changing the table. Modulo is deferred to Waveform.compile.
     scale and offset track manager transforms for to_rounded; steps is None
-    before loop validation and an empty dict afterward, never linear increments.
+    before loop validation and an empty dict afterward. The program's loop
+    opening may then record {loop: {"step", "span"}} for an evenly spaced wave
+    field, so QICK's closing shell adds the increment instead of a table load.
     """
 
     def __init__(
@@ -233,6 +237,17 @@ class TableRawParam(QickRawParam):
     def is_sweep(self) -> bool:
         """Return True so QICK allocates a swept register, never a literal."""
         return True
+
+    @property
+    def even_step(self) -> int | None:
+        """The one increment between successive words, or None if they vary.
+
+        A single point has increment 0.
+        """
+        increments = {b - a for a, b in pairwise(self.values)}
+        if len(increments) > 1:
+            return None
+        return next(iter(increments), 0)
 
     def to_steps(self, loops: dict[str, int]) -> None:
         """Validate the owning loop and point count; produce no linear steps.
@@ -293,3 +308,58 @@ class TableRawParam(QickRawParam):
     def maxval(self) -> int:
         """Return the largest raw word across all points."""
         return max(self.values)
+
+
+def adds_unrounded(a: float | QickParam, b: float | QickParam) -> bool:
+    """Return whether add_unrounded_us accepts this pair.
+
+    A table adds to a constant or to a table on its own loop, not to another sweep.
+    """
+    if isinstance(a, TableParam) and isinstance(b, TableParam):
+        return a.loop == b.loop
+    table = isinstance(a, TableParam) or isinstance(b, TableParam)
+    return not table or not all(
+        isinstance(v, QickParam) and v.is_sweep() for v in (a, b)
+    )
+
+
+def add_unrounded_us(a: float | QickParam, b: float | QickParam) -> float | QickParam:
+    """Add two times in us before any rounding.
+
+    Two tables on one loop add point by point. Where adds_unrounded is False,
+    raise TypeError. Unequal numbers of points on one loop raise ValueError.
+    """
+    if isinstance(a, TableParam) and isinstance(b, TableParam) and a.loop == b.loop:
+        return TableParam(
+            a.loop, [x + y for x, y in zip(a.values, b.values, strict=True)]
+        )
+    return a + b
+
+
+@dataclass(frozen=True)
+class CycleTable:
+    """One integer tProc cycle count per point of a top-level loop, in no register.
+
+    loop names the owning loop and words keeps its point order. A word outside
+    signed 32 bits raises ValueError, as the tProc would wrap it. The compiler
+    combines tables point by point. RuntimeMath.place gives one a register when
+    an instruction reads it, so a time that nothing reads costs nothing. Equal
+    words stay a table: as one plain number, a later swept advance would be
+    debited by its largest point instead of point by point.
+    """
+
+    loop: str
+    words: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        if min(self.words) < -(2**31) or max(self.words) >= 2**31:
+            raise ValueError(
+                f"table loop {self.loop!r} has a time beyond signed 32-bit tProc cycles"
+            )
+
+    def distance(self, other: "CycleTable") -> int | None:
+        """Return the constant self - other, or None if no constant relates them."""
+        if self.loop != other.loop:
+            return None
+        gaps = {a - b for a, b in zip(self.words, other.words, strict=True)}
+        return gaps.pop() if len(gaps) == 1 else None

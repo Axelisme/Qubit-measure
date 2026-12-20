@@ -28,7 +28,7 @@ from ._timeline_runtime import (
     time_expression,
 )
 from ._timeline_state import LoopTimelineFrame, PathState, TimelineBook
-from .macro.write_reg import WriteRegOp
+from .macro.write_reg import WriteRegOp, fits_literal
 from .modules.util import get_fclk
 
 
@@ -41,6 +41,27 @@ def _end(
     return RuntimeEnd(
         register, limits.minimum, limits.maximum, covers=covers, expression=expression
     )
+
+
+def _pointer_offsets(
+    times: list[TimeExpression], origin: TimeExpression
+) -> list[int] | None:
+    """Return each time's constant cycles after origin, or None if s14 cannot step there.
+
+    s14 starts at origin and is the only base. It slides with every event, so each
+    step from the previous time must fit one instruction.
+    """
+    offsets = [0]
+    for time in times:
+        lower, upper = difference_limits(time, origin)
+        if (
+            lower is None
+            or lower != upper
+            or not fits_literal(int(lower) - offsets[-1])
+        ):
+            return None
+        offsets.append(int(lower))
+    return offsets[1:]
 
 
 @dataclass(frozen=True)
@@ -209,35 +230,26 @@ class LoopTimelineExit(Macro):
             return False
         origin = runtime_expression(frame.origin)
         end = time_expression(prog, finish)
-        duration = difference_limits(end, origin)
-        if duration[0] is None or duration[0] != duration[1]:
-            return False
         events = [
             op
             for math in frame.body_math
             for op in math.operations
             if isinstance(op, EventTime)
         ]
-        offsets = [difference_limits(event.expression, origin) for event in events]
-        if any(lo is None or lo != hi for lo, hi in offsets):
-            return False
-        if not self._constant_channel_offsets(prog, frame, end):
+        offsets = _pointer_offsets([*(e.expression for e in events), end], origin)
+        if offsets is None or not self._constant_channel_offsets(prog, frame, end):
             return False
         for math in frame.body_math:
             math.operations = [
                 op for op in math.operations if isinstance(op, EventTime)
             ]
-        for event, (offset, _) in zip(events, offsets, strict=True):
-            if offset is None:
-                raise RuntimeError("pointer event lost its constant offset")
+        *starts, finish_offset = offsets
+        for event, start in zip(events, starts, strict=True):
             event.base = RuntimeEnd("s_out_time", expression=origin)
-            event.offset = int(offset)
-        last = events[-1].expression if events else origin
-        advance, _ = difference_limits(end, last)
-        if advance is None:
-            raise RuntimeError("pointer end lost its constant increment")
+            event.offset = start
+        advance = finish_offset - (starts[-1] if starts else 0)
         self.entry.book.math.operations = [
-            WriteRegOp(dst="s_out_time", lhs="s_out_time", op="+", rhs=int(advance))
+            WriteRegOp(dst="s_out_time", lhs="s_out_time", op="+", rhs=advance)
         ]
         return True
 

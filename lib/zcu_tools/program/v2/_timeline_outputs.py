@@ -18,7 +18,7 @@ from ._timeline_runtime import (
 )
 from ._timeline_state import TimelineBook
 from .modules.util import get_fclk
-from .table_param import TableParam
+from .table_param import TableParam, add_unrounded_us
 
 
 def _static_ticks(prog, value: float | QickParam) -> int | None:
@@ -80,7 +80,10 @@ class TimelineObservedPulse(Pulse):
             length = prog.pulses[self.name].get_length()
             self.book.repeats[-1].pulse_guards[self.ch].then(
                 _PulseGuard(
-                    self.ch, (length,), (t + length,), () if limit is None else (limit,)
+                    self.ch,
+                    (length,),
+                    (add_unrounded_us(t, length),),
+                    () if limit is None else (limit,),
                 )
             )
 
@@ -95,15 +98,14 @@ class TimelineObservedPulse(Pulse):
         if isinstance(t, TableParam):
             start = self.book.math.cycles(t)
             self.runtime_start = start
-            self.source.t = self.book.math.preprocess_time(start)
-            self.source.preprocess(prog)
+            self._preprocess_at(prog, start)
             self.source.t_regs["t"] = start.register
             # QICK accumulates the unrounded timestamp across native auto
             # pulses. Keep that table after preprocessing its scalar stand-in;
             # nearest applies to each placement, not to each duration.
-            actual_end = t + prog.pulses[self.name].get_length()
+            actual_end = add_unrounded_us(t, prog.pulses[self.name].get_length())
             self.book.native_timestamp(prog, actual_end, gen_ch=self.ch)
-            finish = self.book.math.cycles(actual_end)
+            finish = self.book.math.capture(actual_end)
             self.book.runtime_gens[self.ch] = finish
             self.book.record_native(prog, self.ch, finish, generator=True)
             self.record(prog, t)
@@ -125,6 +127,24 @@ class TimelineObservedPulse(Pulse):
                 prog, self.ch, self.book.runtime_gens[self.ch], generator=True
             )
         self.record(prog, t)
+
+    def _preprocess_at(self, prog, start: RuntimeEnd) -> None:
+        """Let QICK allocate the pulse with a scalar in place of a runtime start.
+
+        QICK may then add this pulse's length to the previous tail. It cannot add
+        two tables, so a table tail becomes its latest point. The caller records
+        the exact tail afterwards.
+        """
+        tail = prog.get_timestamp(gen_ch=self.ch)
+        if isinstance(tail, TableParam):
+            self.book.native_timestamp(prog, tail.maxval(), gen_ch=self.ch)
+        # The author may append this pulse object again, in this build or the next.
+        original = self.source.t
+        self.source.t = self.book.math.preprocess_time(start)
+        try:
+            self.source.preprocess(prog)
+        finally:
+            self.source.t = original
 
     def translate(self, prog) -> None:
         self.source.translate(prog)
@@ -152,8 +172,8 @@ class TimelinePlacedPulse(TimelineObservedPulse):
         previous = self.book.channel_end(prog, self.ch, generator=True)
         if self.relative_t == "auto":
             end = self.book.math.maximum(end, previous)
-        if isinstance(self.relative_t, TableParam):
-            end = self.book.math.cycles(end)
+        if isinstance(self.relative_t, TableParam) or isinstance(end, TableParam):
+            end = self.book.math.capture(end)
         if isinstance(end, RuntimeEnd):
             scheduled = self.book.math.add(
                 end,
@@ -175,8 +195,7 @@ class TimelinePlacedPulse(TimelineObservedPulse):
                 )
             self.book.check_loop_pulse(prog, self.ch, start)
             self.runtime_start = start
-            self.source.t = self.book.math.preprocess_time(start)
-            self.source.preprocess(prog)
+            self._preprocess_at(prog, start)
             self.source.t_regs["t"] = "s_out_time"
             finish = self.book.math.add(
                 scheduled,
@@ -194,7 +213,7 @@ class TimelinePlacedPulse(TimelineObservedPulse):
                 length = length.start
             self.event_end = EventEnd(
                 end,
-                offset + length,
+                add_unrounded_us(offset, length),
                 (finish,),
                 _pulse_static_cycles(prog, self.ch, self.name, offset),
                 self.native_length(prog),
@@ -237,7 +256,7 @@ class TimelinePlacedPulse(TimelineObservedPulse):
         if isinstance(actual_end, TableParam):
             # Native auto playback consumes QICK's nearest timestamp, not the
             # ceiled timeline boundary retained in event_end.rounded.
-            self.book.runtime_gens[self.ch] = self.book.math.cycles(actual_end)
+            self.book.runtime_gens[self.ch] = self.book.math.capture(actual_end)
         elif isinstance(finish, RuntimeEnd):
             self.book.runtime_gens[self.ch] = finish
         else:
@@ -352,7 +371,7 @@ class TimelinePlacedTrigger(Trigger):
     def preprocess(self, prog) -> None:
         origin = self.book.end(self.timeline)
         if isinstance(self.relative_t, TableParam):
-            origin = self.book.math.cycles(origin)
+            origin = self.book.math.capture(origin)
         if self.relative_width is not None:
             self.width = placement_time(prog, self.relative_width)
         if isinstance(origin, RuntimeEnd):
@@ -386,12 +405,12 @@ class TimelinePlacedTrigger(Trigger):
                     # rule; register-only origins still owe runtime ceil above.
                     ro_end = table + length
                     self.book.native_timestamp(prog, ro_end, ro_ch=ch)
-                    self.book.runtime_ros[ch] = self.book.math.cycles(ro_end)
+                    self.book.runtime_ros[ch] = self.book.math.capture(ro_end)
                     self.book.record_native(prog, ch, ro_end, generator=False)
             offset = placement_time(prog, self.relative_t)
             self.event_end = EventEnd(
                 origin,
-                offset + duration,
+                add_unrounded_us(offset, duration),
                 static_cycles=_trigger_static_cycles(
                     prog, offset, self.get_time_param("width")
                 ),
