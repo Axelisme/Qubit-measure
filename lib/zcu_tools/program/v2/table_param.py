@@ -310,6 +310,19 @@ class TableRawParam(QickRawParam):
         return max(self.values)
 
 
+def add_unrounded_us(a: float | QickParam, b: float | QickParam) -> float | QickParam:
+    """Add two times in us before any rounding.
+
+    Two tables on one loop add point by point. Tables on different loops, or a
+    table and a linear sweep, raise TypeError.
+    """
+    if isinstance(a, TableParam) and isinstance(b, TableParam) and a.loop == b.loop:
+        return TableParam(
+            a.loop, [x + y for x, y in zip(a.values, b.values, strict=True)]
+        )
+    return a + b
+
+
 @dataclass(frozen=True)
 class CycleTable:
     """One integer tProc cycle count per point of a top-level loop, in no register.

@@ -65,7 +65,7 @@ from .macro.structure import writes_wave_memory
 from .macro.table import TableSelection
 from .modules.base import Module
 from .sweep import SweepCfg
-from .table_param import TableParam, TableRawParam
+from .table_param import CycleTable, TableParam, TableRawParam
 from .utils import sweep2param
 
 
@@ -553,6 +553,15 @@ class TimelineProgramV2(MyProgramV2):
         self._remember_resource_owner("register", result)
         self._remember_resource_owner("register address", self.reg_dict[result].addr)
         return result
+
+    @override
+    def _shared_sweep_register(self, init: QickRawParam) -> str:
+        """Also form a table a constant away from a shared one just before its reader."""
+        if isinstance(init, TableRawParam):
+            near = self.shared_table_register(CycleTable(init.loop, init.values))
+            if near is not None and near[1]:
+                return self._timeline_book.math.offset_register(*near)
+        return super()._shared_sweep_register(init)
 
     @contextmanager
     def timeline(self, name: str) -> Generator[None]:

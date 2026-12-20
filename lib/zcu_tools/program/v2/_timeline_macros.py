@@ -43,7 +43,6 @@ from ._timeline_runtime import (
     RuntimeMath,
     SelectedEventEnd,
     Time,
-    add_static,
     align_end,
     ceil_tick,
     held_registers,
@@ -64,7 +63,7 @@ from .macro.structure import TIME_READERS, MarkedCloseLoop, MarkedOpenLoop
 from .macro.table import TableSelection
 from .modules.base import Module
 from .modules.util import get_fclk
-from .table_param import TableParam
+from .table_param import TableParam, add_unrounded_us
 
 
 class TimelineFork(Macro):
@@ -366,7 +365,7 @@ class TimelineAdvance(TimedMacro):
             else:
                 if isinstance(value, QickParam) and not value.is_sweep():
                     value = value.start
-                fractional = add_static(fractional, value)
+                fractional = add_unrounded_us(fractional, value)
         static_cycles = event.static_cycles
         if static_cycles is None and isinstance(event.offset, (float, int)):
             static_cycles = Fraction(str(event.offset)) * Fraction(str(get_fclk(prog)))

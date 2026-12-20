@@ -57,8 +57,9 @@ class MyProgramV2(  # pyright: ignore[reportIncompatibleMethodOverride]
     """Author a native QICK averager body on QICK's own time bookkeeping.
 
     Sweeps use registers and data memory like every v2 program. QICK compares
-    whole sweeps when it orders times, so a table wait, start or length raises
-    TypeError; TimelineProgramV2 accepts them.
+    whole sweeps when it orders times, so a table raises TypeError where it would
+    move the reference or a channel end: delay, delay_auto, the start or length of
+    pulse, and the start of an ADC trigger. TimelineProgramV2 accepts them.
     """
 
     # Whether this class keeps channel ends that it compares at every point.
@@ -188,7 +189,7 @@ class MyProgramV2(  # pyright: ignore[reportIncompatibleMethodOverride]
         if isinstance(t, TableParam) and not self._orders_table_times:
             raise TypeError(
                 "QICK cannot order table times point by point; "
-                "use TimelineProgramV2 for table waits, starts and lengths"
+                "use TimelineProgramV2 for table delays, starts and lengths"
             )
 
     def _init_declarations(self) -> None:

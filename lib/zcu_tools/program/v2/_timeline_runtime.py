@@ -154,15 +154,6 @@ def step_time(prog, value: float | QickParam) -> float | QickParam:
     )
 
 
-def add_static(a: float | QickParam, b: float | QickParam) -> float | QickParam:
-    """Add unrounded us. Two tables on one loop add point by point."""
-    if isinstance(a, TableParam) and isinstance(b, TableParam) and a.loop == b.loop:
-        return TableParam(
-            a.loop, [x + y for x, y in zip(a.values, b.values, strict=True)]
-        )
-    return a + b
-
-
 @dataclass(frozen=True)
 class DeferredCoverage:
     """Proof that adding cycles to an aggregate covers one physical boundary.
@@ -1848,6 +1839,12 @@ class RuntimeMath(TimedMacro):
         )
         return lower is not None and lower >= 0
 
+    def offset_register(self, register: str, cycles: int) -> str:
+        """Return a temporary register holding register + cycles for this macro."""
+        target = self.allocate()
+        self.operations.append(WriteRegOp(dst=target, lhs=register, op="+", rhs=cycles))
+        return target
+
     def snapshot(self, value: RuntimeEnd) -> RuntimeEnd:
         """Copy a live register so later writes cannot change this end.
 
@@ -1855,12 +1852,11 @@ class RuntimeMath(TimedMacro):
         """
         if isinstance(value.storage, CycleTable):
             return value
-        register = self.allocate()
-        self.operations.append(
-            WriteRegOp(dst=register, lhs=value.register, op="+", rhs=value.offset)
-            if value.offset
-            else WriteReg(dst=register, src=value.register)
-        )
+        if value.offset:
+            register = self.offset_register(value.register, value.offset)
+        else:
+            register = self.allocate()
+            self.operations.append(WriteReg(dst=register, src=value.register))
         return self.prog._timeline_book.remember_table(
             RuntimeEnd(
                 register,
@@ -1929,12 +1925,14 @@ class RuntimeMath(TimedMacro):
     ) -> RuntimeEnd:
         """Wrap a + b or a - b, already combined as table, without instructions."""
         left, right = self.capture(a), self.capture(b)
-        # Adding zero keeps the other end itself: native ADC rounding still
-        # finds the table it came from.
-        if operator == "+" and left.minimum == left.maximum == 0:
-            return right
-        if operator == "+" and right.minimum == right.maximum == 0:
-            return left
+        # Adding zero keeps the other end itself, so native ADC rounding still
+        # finds the table it came from. A plain constant has none to keep.
+        if operator == "+":
+            for zero, kept in ((left, right), (right, left)):
+                if zero.minimum == zero.maximum == 0 and isinstance(
+                    self._known_cycles(kept), CycleTable
+                ):
+                    return kept
         return self._operation_result(
             left,
             operator,

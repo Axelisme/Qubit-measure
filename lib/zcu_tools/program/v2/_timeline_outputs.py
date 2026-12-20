@@ -1,5 +1,6 @@
 """Place timeline-managed outputs while retaining native QICK consumers."""
 
+from copy import copy
 from fractions import Fraction
 from typing import Literal
 
@@ -12,14 +13,13 @@ from ._timeline_runtime import (
     NativeLength,
     RuntimeEnd,
     Time,
-    add_static,
     align_end,
     optional_time_bounds,
     placement_time,
 )
 from ._timeline_state import TimelineBook
 from .modules.util import get_fclk
-from .table_param import TableParam
+from .table_param import TableParam, add_unrounded_us
 
 
 def _static_ticks(prog, value: float | QickParam) -> int | None:
@@ -66,7 +66,10 @@ class TimelineObservedPulse(Pulse):
             ch=source.ch, name=source.name, tag=getattr(source, "tag", None)
         )
         self.book = book
-        self.source = source
+        # Preprocessing replaces the start, and an author may append one pulse
+        # object again, in this build or the next.
+        self.source = copy(source)
+        self.source.t_params, self.source.t_regs = {}, {}
         self.runtime_start: RuntimeEnd | None = None
 
     def native_length(self, prog) -> NativeLength:
@@ -81,7 +84,10 @@ class TimelineObservedPulse(Pulse):
             length = prog.pulses[self.name].get_length()
             self.book.repeats[-1].pulse_guards[self.ch].then(
                 _PulseGuard(
-                    self.ch, (length,), (t + length,), () if limit is None else (limit,)
+                    self.ch,
+                    (length,),
+                    (add_unrounded_us(t, length),),
+                    () if limit is None else (limit,),
                 )
             )
 
@@ -101,7 +107,7 @@ class TimelineObservedPulse(Pulse):
             # QICK accumulates the unrounded timestamp across native auto
             # pulses. Keep that table after preprocessing its scalar stand-in;
             # nearest applies to each placement, not to each duration.
-            actual_end = add_static(t, prog.pulses[self.name].get_length())
+            actual_end = add_unrounded_us(t, prog.pulses[self.name].get_length())
             self.book.native_timestamp(prog, actual_end, gen_ch=self.ch)
             finish = self.book.math.capture(actual_end)
             self.book.runtime_gens[self.ch] = finish
@@ -134,8 +140,7 @@ class TimelineObservedPulse(Pulse):
         the exact tail afterwards.
         """
         tail = prog.get_timestamp(gen_ch=self.ch)
-        length = prog.pulses[self.name].get_length()
-        if isinstance(tail, TableParam) and isinstance(length, TableParam):
+        if isinstance(tail, TableParam):
             self.book.native_timestamp(prog, tail.maxval(), gen_ch=self.ch)
         self.source.t = self.book.math.preprocess_time(start)
         self.source.preprocess(prog)
@@ -207,7 +212,7 @@ class TimelinePlacedPulse(TimelineObservedPulse):
                 length = length.start
             self.event_end = EventEnd(
                 end,
-                add_static(offset, length),
+                add_unrounded_us(offset, length),
                 (finish,),
                 _pulse_static_cycles(prog, self.ch, self.name, offset),
                 self.native_length(prog),
@@ -404,7 +409,7 @@ class TimelinePlacedTrigger(Trigger):
             offset = placement_time(prog, self.relative_t)
             self.event_end = EventEnd(
                 origin,
-                offset + duration,
+                add_unrounded_us(offset, duration),
                 static_cycles=_trigger_static_cycles(
                     prog, offset, self.get_time_param("width")
                 ),

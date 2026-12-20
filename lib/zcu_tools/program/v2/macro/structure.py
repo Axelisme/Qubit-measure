@@ -138,7 +138,8 @@ class MarkedOpenLoop(OpenLoop):
                     continue
                 raw.to_steps(prog.loop_dict)
                 step = raw.even_step
-                if step is None or par in _UNSTEPPED or prog.body_writes_waves:
+                needs_step = step != 0 and par in _UNSTEPPED
+                if step is None or needs_step or prog.body_writes_waves:
                     fields[field] = _rotated_table(prog, raw.values)
                 elif step:
                     # QICK finds the field through par and keeps steps on the

@@ -79,7 +79,7 @@ builder.emit(PulseReadout("readout", readout_cfg, freq=freq, gain=gain))
 | 兩份掃描資料 | DMEM 表 | Register |
 | --- | --- | --- |
 | 同 loop，每點都相同 | 共用 | 共用 |
-| 同 loop 的時間，只差一個指令放得下的常數（−2²³ 到 2²³−1 cycles） | 共用 | 共用，常數寫在指令裡；指令不能加常數時，先算到暫存 register |
+| 同 loop 的時間，只差一個指令放得下的常數（−2²³ 到 2²³−1 cycles）；只適用 `TimelineProgramV2` | 共用 | 共用，常數寫在指令裡；指令不能加常數時，先算到暫存 register |
 | 不同 loop，內容相同 | 共用 | 分開，因為更新時機不同 |
 | 有任何一點不符合以上關係 | 分開 | 分開 |
 
@@ -87,15 +87,17 @@ builder.emit(PulseReadout("readout", readout_cfg, freq=freq, gain=gain))
 
 等距的值在下列情況仍放 DMEM 表：
 
-- 波形的 `env` 和 `conf` 欄位，因為 QICK 的 loop 收尾不會加這兩欄。
+- 波形的 `env` 和 `conf` 欄位，而且各點不全相同。QICK 的 loop 收尾不會加這兩欄。
 - Body 可能寫 WMEM 時的所有波形欄位。讀表會把欄位恢復成該點的值，加固定差不會。QICK 和本 package 以外的 macro class 都當成可能寫 WMEM，包括 `Pulse` 等內建類別的子類。
 - 時間 register 從最後一點再加一次差會超出 signed 32-bit 時。QICK 的收尾會先多加一次，再回到第一點。
 
-作者自己要的資源永遠獨立，因為作者可能改寫它：每次 `add_reg` 都拿到自己的 register，除非用 `allow_reuse=True` 借用既有的；每次 `add_dmem` 和 `LoadValue` 都拿到自己的 DMEM 區段。編譯器只替 QICK 和本 package 裡確定只讀時間的 macro 共用 register。自訂子類在 `preprocess` 取得的 register 一律獨立。
+作者只能改寫自己要來的 register。直接寫 `r3` 這類實體名稱，可能改到編譯器放的掃描值。作者自己要的資源永遠獨立，因為作者可能改寫它：每次 `add_reg` 都拿到自己的 register，除非用 `allow_reuse=True` 借用既有的；每次 `add_dmem` 和 `LoadValue` 都拿到自己的 DMEM 區段。編譯器只替 QICK 和本 package 裡確定只讀時間的 macro 共用 register。自訂子類在 `preprocess` 取得的 register 一律獨立。
 
-同一個 loop 的結果固定存成表，即使原來的值已在 register 裡也不改在板上比較。DMEM 不夠時拋 `TProcMemoryError`。共用 register 由 [`ProgramResourcesMixin`](resources.py) 負責，波形欄位由 [`MarkedOpenLoop`](macro/structure.py) 負責。`TimelineProgramV2` 用 [`RuntimeEnd`](_timeline_runtime.py) 和 [`CycleTable`](table_param.py) 表示編譯期的時間。
+同一個 loop 的查表時間合併後，結果一律在編譯期逐點算好，再照上面的規則決定放哪裡。原來的值已在 register 裡時，也不改在板上比較。DMEM 不夠時拋 `TProcMemoryError`。共用 register 由 [`ProgramResourcesMixin`](resources.py) 負責，波形欄位由 [`MarkedOpenLoop`](macro/structure.py) 負責。`TimelineProgramV2` 用 [`RuntimeEnd`](_timeline_runtime.py) 和 [`CycleTable`](table_param.py) 表示編譯期的時間。
 
-查表的等待、起點和脈衝長度只能用在 `TimelineProgramV2`。直接繼承 `MyProgramV2` 的 Program 沿用 QICK 的時間算法，它比較整段掃描的範圍，不逐點比較，所以遇到這三種查表就拋 `TypeError`；查表的頻率、相位和 gain 可以用。
+直接繼承 `MyProgramV2` 的 Program 沿用 QICK 的時間算法，它比較整段掃描的範圍，不逐點比較。因此會推進 reference 或記錄 channel 結尾的查表時間拋 `TypeError`，要改用 `TimelineProgramV2`：`delay`、`delay_auto`、`pulse` 的起點與長度，以及 ADC `trigger` 的起點。查表的頻率、相位和 gain 可以用。`pulse_by_reg` 和 `send_readoutconfig` 不記錄結尾，起點可以用查表。
+
+`wait` 的指令只能寫一個常數，所以兩種 Program 都沿用 QICK，取查表或線性掃描的最大值，不逐點等待。
 
 **依據。** 使用者 2026-12-20 裁定，包括所有 Program 用同一套規則，見[掃描值存放方式的比較](../../../../docs/discussions/2026-12-20-swept-value-storage.md)。把外來的 macro class 當成可能寫 WMEM，是 designer 代裁，使用者未覆核。
 
