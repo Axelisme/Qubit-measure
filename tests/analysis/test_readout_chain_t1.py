@@ -13,7 +13,10 @@ from zcu_tools.analysis._readout_chain_model import (
     finite_sums,
 )
 from zcu_tools.analysis.failure import AnalysisFailed
-from zcu_tools.analysis.readout_chain import ReadoutChainStatus
+from zcu_tools.analysis.readout_chain import (
+    ReadoutChainStatus,
+    readout_chain_correlation,
+)
 from zcu_tools.analysis.readout_chain_stats import ReadoutChainSums
 from zcu_tools.analysis.readout_chain_t1 import fit_readout_chain_t1
 
@@ -230,6 +233,37 @@ def test_curve_misfit_returns_quantities_and_large_residual() -> None:
     assert 0 < fit.thermal_populations["e"].estimate < 0.5
 
 
+def test_waits_far_beyond_t1_show_the_measured_correlation() -> None:
+    waits = np.linspace(0, 72, 13)
+    population = np.array([0.72, 0.28])
+    # A 1.5% slow part keeps the correlation near 0.01 after 35 fitted lifetimes,
+    # where the fitted curve is far below every error bar.
+    survival = 0.985 * np.exp(-waits / 1.83) + 0.015 * np.exp(-waits / 200)
+    transitions = population + survival[:, None, None] * (np.eye(2) - population)
+    readout = ReadoutParameters(
+        np.array([-1 + 0j, 1 + 0j]),
+        0.02 * (np.ones((2, 2)) - 2 * np.eye(2)),
+        np.eye(2),
+        0.5,
+    )
+    blocks, pairs = np.full(13, 800_000), np.full(13, 720_000)
+    sums = ReadoutChainSums(
+        finite_sums(readout, ReadoutSchedule(transitions, population, blocks, pairs)),
+        blocks,
+        pairs,
+    )
+
+    fit = fit_readout_chain_t1(waits, sums)
+
+    assert waits[-4] > 25 * fit.t1_us.estimate
+    measured = readout_chain_correlation(sums).r
+    np.testing.assert_allclose(fit.plot.dots[-4:], measured[-4:], atol=1e-6)
+    # The standard error of a near-zero correlation is 1 / sqrt(independent pairs).
+    # Consecutive blocks share a state for part of this sweep, hence the 10% margin.
+    assert fit.plot.errors is not None
+    np.testing.assert_allclose(fit.plot.errors[-4:], 1 / np.sqrt(800_000), rtol=0.1)
+
+
 def test_unresolved_lifetime_has_finite_stderr_larger_than_estimate() -> None:
     fit = fit_readout_chain_t1(*_sampled("weak0"))
     assert 0 < fit.t1_us.estimate < fit.t1_us.stderr < np.inf
@@ -241,6 +275,20 @@ def test_nonconvergence_preserves_estimates_and_standard_errors() -> None:
     assert 0 < fit.t1_us.estimate < np.inf
     assert 0 < fit.t1_us.stderr < np.inf
     assert np.isfinite(fit.thermal_populations["e"].estimate)
+
+
+def test_nonconverged_fit_plots_dots_near_the_measured_correlation() -> None:
+    waits, sums = _sampled("nonconverged")
+    plot = fit_readout_chain_t1(waits, sums).plot
+
+    # The fitted correlation stays below 0.02, so the start correction is as small.
+    correction = 2 * np.abs(plot.line).max()
+    assert correction < 0.04
+    measured = readout_chain_correlation(sums).r
+    np.testing.assert_allclose(plot.dots, measured, rtol=0, atol=correction)
+    # 48 blocks per wait and correlations near zero give 1 / sqrt(48).
+    assert plot.errors is not None
+    np.testing.assert_allclose(plot.errors, 1 / np.sqrt(48), rtol=0.1)
 
 
 def test_rank_deficient_three_state_start_fails_without_two_state_fallback() -> None:

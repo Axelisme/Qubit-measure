@@ -63,9 +63,16 @@ class ReadoutChainT1PlotData:
     waits_us: NDArray[np.float64]
     """Shape (points,). Measured waits in µs."""
     dots: NDArray[np.float64]
-    """Dimensionless measured correlations redrawn from the relaxed start, per wait."""
+    """Dimensionless measured correlation per wait, plus the relaxed-start curve minus
+    the fitted finite-segment correlation at that wait. Each dot is thus as far from the
+    curve as the measurement is from its own model. NaN where the measured or fitted
+    finite-segment correlation is undefined.
+    """
     errors: NDArray[np.float64] | None
-    """Standard errors propagated from finite-segment covariance, or None if unavailable."""
+    """Sampling standard errors of the measured correlations, evaluated at the fitted
+    finite-segment moments. NaN where the fitted finite-segment correlation is undefined;
+    None if the covariance is unavailable.
+    """
     line_waits_us: NDArray[np.float64]
     """241 waits in µs across the sweep range."""
     line: NDArray[np.float64]
@@ -354,17 +361,14 @@ def _fit_plot(
     rates = curve.rates[:-1]
     line_waits = np.linspace(waits.min(), waits.max(), 241)
     decays = np.exp(line_waits[:, None] * rates) * amplitudes
-    relaxed = np.exp(waits[:, None] * rates) @ amplitudes
+    relaxed_start_r = np.exp(waits[:, None] * rates) @ amplitudes
     single = (
         None if curve.single is None else (curve.single[0], decays[:, curve.single[1]])
     )
     model = finite_sums(readout, schedule) / counts
     projection = projection_weights(measured.axis_angle)
-    model_r = project_correlation(
+    finite_segment_r = project_correlation(
         model, projection, sums.block_counts, sums.pair_counts > 0
-    )
-    ratio = np.divide(
-        relaxed, model_r, out=np.full_like(relaxed, np.nan), where=model_r != 0
     )
     try:
         covariance = average_covariances(
@@ -372,9 +376,7 @@ def _fit_plot(
             counts,
             schedule.block_counts.astype(np.float64),
         )
-        errors = _correlation_errors(model, projection, model_r, covariance) * np.abs(
-            ratio
-        )
+        errors = _correlation_errors(model, projection, finite_segment_r, covariance)
     except (ArithmeticError, ValueError, np.linalg.LinAlgError):
         errors = None
     fit_to_gef, iq_to_gef = curve.fit_index_for_gef, curve.iq_index_for_gef
@@ -383,7 +385,9 @@ def _fit_plot(
     ]
     return ReadoutChainT1PlotData(
         waits,
-        measured.r * ratio,
+        # Add the difference: both model values decay to rounding noise at long
+        # waits, so their ratio would scale the measurement by an arbitrary factor.
+        measured.r + (relaxed_start_r - finite_segment_r),
         errors,
         line_waits,
         decays.sum(axis=1),
