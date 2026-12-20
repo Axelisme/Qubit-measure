@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import html
-import io
+import math
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from markdown_it import MarkdownIt
-from matplotlib import mathtext, rc_context
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
 from matplotlib.font_manager import FontProperties
+from matplotlib.mathtext import MathTextParser
 from mdit_py_plugins.dollarmath import dollarmath_plugin
+from PIL import Image
 from qtpy.QtCore import QUrl
 from qtpy.QtGui import (
     QDesktopServices,
@@ -137,24 +140,41 @@ class GuideView(QTextBrowser):
 
     def _render_math(self, expression: str) -> QImage | None:
         ratio = self.devicePixelRatioF()
-        buffer = io.BytesIO()
+        dpi = self.logicalDpiY() * ratio
+        font = FontProperties(size=QFontInfo(self.font()).pointSizeF())
+        formula = f"${expression}$"
         try:
-            # math_to_image saves an opaque white figure by default, which
-            # shows as a box on non-white palettes.
-            with rc_context({"savefig.transparent": True}):
-                mathtext.math_to_image(
-                    f"${expression}$",
-                    buffer,
-                    prop=FontProperties(size=QFontInfo(self.font()).pointSizeF()),
-                    dpi=self.logicalDpiY() * ratio,
-                    format="png",
-                    color=self.palette().color(QPalette.ColorRole.Text).name(),
-                )
+            metrics = MathTextParser("path").parse(formula, dpi=72, prop=font)
         except ValueError:
-            # mathtext rejects unsupported or malformed TeX with ValueError;
-            # the caller shows the source text instead.
+            # Unsupported TeX stays visible as source text.
             return None
-        image = QImage.fromData(buffer.getvalue(), "PNG")
+
+        # Vector advances can miss hinted glyphs and italic overhangs. Render
+        # with an extra em on each side, then trim to the actual pixel bounds.
+        scale = dpi / 72
+        margin = math.ceil(font.get_size_in_points() * scale)
+        width = math.ceil(metrics.width * scale) + 2 * margin
+        height = math.ceil(metrics.height * scale) + 2 * margin
+        figure = Figure(figsize=(width / dpi, height / dpi), dpi=dpi, facecolor="none")
+        canvas = FigureCanvasAgg(figure)
+        figure.text(
+            margin / width,
+            (margin + metrics.depth * scale) / height,
+            formula,
+            fontproperties=font,
+            color=self.palette().color(QPalette.ColorRole.Text).name(),
+        )
+        canvas.draw()
+        pixels = Image.frombytes(
+            "RGBA", canvas.get_width_height(), bytes(canvas.buffer_rgba())
+        )
+        bounds = pixels.getbbox()
+        if bounds is not None:
+            left, top, right, bottom = bounds
+            pixels = pixels.crop((left - 1, top - 1, right + 1, bottom + 1))
+        image = QImage(
+            pixels.tobytes(), pixels.width, pixels.height, QImage.Format.Format_RGBA8888
+        ).copy()
         image.setDevicePixelRatio(ratio)
         return image
 

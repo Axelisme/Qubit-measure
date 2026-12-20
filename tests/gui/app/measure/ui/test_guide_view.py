@@ -235,6 +235,28 @@ def test_code_blocks_keep_dollars_as_written(
     assert _image_formats(_document(browser)) == []
 
 
+def test_formula_ink_has_transparent_clearance_on_every_side(open_guide) -> None:
+    guide = AdapterGuide(
+        markdown=r"Ratio $R = r/\lambda$." + "\n\n" + r"$$\frac{x^2}{y_1}$$",
+        resource_dir=None,
+    )
+    browser = open_guide(guide)
+    formats = _image_formats(_document(browser))
+    assert len(formats) == 2
+    for fmt in formats:
+        image = _loaded_image(browser, fmt.name())
+        assert image is not None
+        width, height = image.width(), image.height()
+        ink = [
+            (x, y)
+            for y in range(height)
+            for x in range(width)
+            if image.pixelColor(x, y).alpha()
+        ]
+        assert ink
+        assert all(0 < x < width - 1 and 0 < y < height - 1 for x, y in ink)
+
+
 def test_inline_and_display_math_render_as_images(open_guide) -> None:
     markdown = "Energy $E=\\hbar\\omega$ per photon.\n\n$$\\frac{a}{b}$$\n\nAfter."
     browser = open_guide(AdapterGuide(markdown=markdown, resource_dir=None))
