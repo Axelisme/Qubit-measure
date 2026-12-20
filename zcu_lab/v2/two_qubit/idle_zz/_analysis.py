@@ -1,204 +1,150 @@
-"""Count-weighted fringe analysis for nominal idle Ramsey branches."""
+"""Contrast, fringe fits and the signed ZZ shift of idle Ramsey branches."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.analysis.failure import AnalysisFailed
-from zcu_tools.analysis.fitting import FitQuality, fit_weighted_decay_fringe
+from zcu_tools.analysis.fitting import fit_weighted_decay_fringe
+
+from zcu_lab.v2.support.paired_counts import (
+    Confusions,
+    joint_covariance,
+    joint_populations,
+)
+
+
+def target_contrast(
+    counts: NDArray[np.float64],
+    confusions: Confusions | None,
+    target: Literal["qubit1", "qubit2"],
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return the target's C = P(e) − P(g) and its shot SEM.
+
+    counts is (..., 3, 3) over terminal Qubit1 then Qubit2 g/e/Other; both
+    outputs are (...). Other stays in the denominator. confusions undoes both
+    qubits' readout errors, and the SEM includes the noise this adds. Points
+    without retained shots are NaN; fewer than two shots give a NaN SEM.
+    """
+    by_class = np.array([-1.0, 1.0, 0.0])
+    weights = np.broadcast_to(
+        by_class[:, None] if target == "qubit1" else by_class, (1, 3, 3)
+    )
+    fractions = joint_populations(counts, confusions).probabilities
+    contrast = (fractions * weights[0]).sum(axis=(-2, -1))
+    return contrast, np.sqrt(joint_covariance(counts, confusions, weights)[..., 0, 0])
 
 
 @dataclass(frozen=True)
-class IdleBranchFit:
-    """One spectator state at one DC coordinate.
+class BranchFit:
+    """Decaying cosine fitted to one spectator branch.
 
-    dc_index/branch selects DC and nominal spectator I/Xπ. acquired_shots
-    counts accepted shots across all delays. complete marks branches with
-    acquired counts at every delay. trace is the T-point target (N_e-N_g)/N_total,
-    retaining NaN at unmeasured or zero-acceptance points. fit_curve evaluates
-    the decay-cosine at the measured delays; dense_curve holds the model delay
-    grid in µs and its model values for display. Both are None when unavailable. magnitude_mhz is nonnegative; signed_mhz
-    assumes both branches stay on the side selected by the operator's detune.
-    error_mhz is the fitted frequency's covariance 1σ error. resolution_mhz is
-    max(1/actual delay span in µs, error_mhz). reason explains why signed_mhz is
-    None. fit_quality reports diagnostics even for a sign-ambiguous fitted curve.
-    No automatic lack-of-fit/statistical threshold rejects finite fits. Operators
-    judge single-frequency model applicability from residuals and uncertainty;
-    mixed conditional frequencies can pass. None never means a measured zero.
-    Thermal branches are not pure states.
+    Frequencies are fringe frequencies in MHz and decay_us is T2* in µs, None if
+    the delay span is too short or too coarse to resolve it. Their errors are
+    fit standard errors, None when the covariance gives none.
+    signed_mhz is the frequency with the sign of the programmed detuning, or
+    None when the sign cannot be told; problem then says why. curve_delays (µs)
+    and curve hold the model on a dense grid.
     """
 
-    dc_index: int
-    branch: int
-    acquired_shots: int
-    complete: bool
-    trace: NDArray[np.float64]
-    fit_curve: NDArray[np.float64] | None = None
-    magnitude_mhz: float | None = None
-    signed_mhz: float | None = None
-    error_mhz: float | None = None
-    resolution_mhz: float | None = None
-    reason: str | None = None
-    fit_quality: FitQuality | None = None
-    dense_curve: tuple[NDArray[np.float64], NDArray[np.float64]] | None = None
+    frequency_mhz: float
+    frequency_error_mhz: float | None
+    decay_us: float | None
+    decay_error_us: float | None
+    r2: float | None
+    curve_delays: NDArray[np.float64]
+    curve: NDArray[np.float64]
+    signed_mhz: float | None
+    problem: str | None
 
 
-@dataclass(frozen=True)
-class IdleZZAnalysis:
-    """DC-major state-0/state-1 fits and one conditional difference per DC.
-
-    States mean nominal spectator I/Xπ. zeta_mhz is f_Xπ−f_I using signed
-    frequencies, never a bare magnitude difference. zeta_error_mhz propagates independent branch covariance
-    errors in quadrature. Missing/unidentifiable branches leave both None and a
-    zeta_reasons explanation. This is a nominal-branch single-model estimate,
-    not a purified Hamiltonian ZZ or a writeback/calibration proposal.
-    """
-
-    branches: tuple[IdleBranchFit, ...]
-    zeta_mhz: tuple[float | None, ...]
-    zeta_error_mhz: tuple[float | None, ...]
-    zeta_reasons: tuple[str | None, ...]
-
-
-def complete_points(sums: NDArray[np.float64], expected: int) -> NDArray[np.bool_]:
-    """Validate counts and mark points with at least one completed round.
-
-    sums has DC, spectator, delay and two terminal class axes. All-NaN points
-    are unmeasured. Finite nonnegative counts cannot exceed expected shots.
-    A measured delay with zero accepted shots is complete but has no contrast.
-    """
-    if sums.shape[3:] != (3, 3):
-        raise ValueError("Idle ZZ requires DC × spectator × delay × 9 classes")
-    axes = (-2, -1)
-    finite = np.all(np.isfinite(sums) & (sums >= 0), axis=axes)
-    missing = np.all(np.isnan(sums), axis=axes)
-    total = sums.sum(axis=axes)
-    if not np.all(finite | missing) or np.any(total > expected):
-        raise ValueError(
-            "Idle ZZ counts must be nonnegative, within requested shots, or all NaN"
-        )
-    return finite
-
-
-def fit_trace(
-    fit: IdleBranchFit,
-    errors: NDArray[np.float64],
+def fit_branch(
+    delays: NDArray[np.float64],
+    contrast: NDArray[np.float64],
+    sem: NDArray[np.float64],
+    shots: NDArray[np.float64],
     *,
-    delays: NDArray[np.float64],
     detune: float,
-) -> IdleBranchFit:
-    """Fit one nominal spectator branch; retain observations on failure."""
-    span = float(np.ptp(delays))
-    reason = None
-    if not fit.complete:
-        reason = "No completed acquisition at one or more required delays"
-    elif not np.all(np.isfinite(fit.trace)):
-        reason = "No accepted shots at one or more required delays"
-    elif (
-        len(delays) < 6
-        or span <= 0
-        or not np.allclose(np.diff(delays), np.diff(delays)[0])
-    ):
-        reason = "At least six distinct regularly spaced delays with positive span are needed"
-    elif np.ptp(fit.trace) <= np.finfo(float).eps:
-        reason = "No identifiable Ramsey contrast"
-    if reason:
-        return replace(fit, reason=reason)
+) -> BranchFit | str:
+    """Fit one branch over its full delay axis, or return why it cannot be fitted.
+
+    delays (µs), contrast, its shot SEM and the retained shots are equal-length
+    vectors. NaN shots mean the point was never measured; zero means a herald
+    rejected every shot. detune (MHz) selects the sign of the frequency.
+    """
+    if np.any(np.isnan(shots)):
+        return "Not every delay was measured"
+    if np.any(shots == 0):
+        return "The herald kept no shots at one or more delays"
+    if len(delays) < 6 or not np.allclose(np.diff(delays), delays[1] - delays[0]):
+        return "The fit needs at least six evenly spaced delays"
+    # One shot of error at least, so that a point where every shot agrees
+    # (SEM 0) does not take infinite weight.
+    errors = np.fmax(sem, 1 / shots)
     try:
-        return _fit_complete_trace(fit, errors, delays, detune)
-    except (
-        AnalysisFailed,
-        ValueError,
-        RuntimeError,
-        FloatingPointError,
-        np.linalg.LinAlgError,
-    ) as exc:
-        return replace(fit, reason=f"Fringe fit failed: {exc}")
-
-
-def _fit_complete_trace(
-    fit: IdleBranchFit,
-    errors: NDArray[np.float64],
-    delays: NDArray[np.float64],
-    detune: float,
-) -> IdleBranchFit:
-    weighted = fit_weighted_decay_fringe(delays, (fit.trace,), (errors,))
-    (model,) = weighted.traces
-    frequency = weighted.frequency
-    error = weighted.frequency_se
-    resolution = max(1 / float(np.ptp(delays)), error)
-    reason = None
-    if not weighted.shared.diagnostics.valid:
-        reason = "Shared fringe optimizer did not converge"
-    elif not np.isfinite(error):
-        reason = "Frequency uncertainty is not finite; sign is unidentifiable"
-    elif detune == 0 or min(frequency, abs(frequency - 2 * abs(detune))) <= resolution:
-        reason = "Sign unidentifiable near 0 or 2*abs(detune); possible zero-frequency folding"
-    dense_delays = np.linspace(delays.min(), delays.max(), max(201, len(delays)))
-    return replace(
-        fit,
-        fit_curve=model.curve,
-        dense_curve=(dense_delays, model.evaluate(dense_delays)),
-        magnitude_mhz=frequency,
-        signed_mhz=None if reason else float(np.sign(detune) * frequency),
-        error_mhz=error if np.isfinite(error) else None,
-        resolution_mhz=resolution,
-        reason=reason,
-        fit_quality=model.quality,
+        fitted = fit_weighted_decay_fringe(delays, (contrast,), (errors,))
+    except (AnalysisFailed, RuntimeError) as exc:
+        return f"Fringe fit failed: {exc}"
+    if not fitted.shared.diagnostics.valid:
+        return "The fringe fit did not converge"
+    (model,) = fitted.traces
+    error = fitted.frequency_se if np.isfinite(fitted.frequency_se) else None
+    problem = _sign_problem(fitted.frequency, error, float(np.ptp(delays)), detune)
+    # A decay time held at its fit bound has a meaningless, near-zero error.
+    resolved = all(issue.path != "decay_time" for issue in model.quality.invalid)
+    relative_decay_error = model.quality.relative_parameter_errors["decay_time"]
+    curve_delays = np.linspace(delays[0], delays[-1], max(1001, len(delays)))
+    return BranchFit(
+        frequency_mhz=fitted.frequency,
+        frequency_error_mhz=error,
+        decay_us=model.decay_time if resolved else None,
+        decay_error_us=None
+        if relative_decay_error is None or not resolved
+        else relative_decay_error * model.decay_time,
+        r2=model.quality.r2,
+        curve_delays=curve_delays,
+        curve=model.evaluate(curve_delays),
+        signed_mhz=None if problem else float(np.sign(detune) * fitted.frequency),
+        problem=problem,
     )
 
 
-def summarize(fits: tuple[IdleBranchFit, ...]) -> IdleZZAnalysis:
-    """Return signed e-minus-g frequency differences from DC-major g/e pairs.
+def _sign_problem(
+    frequency: float, error: float | None, span: float, detune: float
+) -> str | None:
+    """Say why a positive fringe frequency cannot take the sign of detune.
 
-    Each pair was fitted separately by actual spectator state, so independent
-    frequency variances add. Unavailable frequencies retain their reasons.
+    The qubit's own offset could fold the fringe through 0, so the frequency
+    must be resolved from both 0 and twice the detuning.
     """
-    zetas: list[float | None] = []
-    errors: list[float | None] = []
-    reasons: list[str | None] = []
-    for a, b in zip(fits[::2], fits[1::2], strict=True):
-        if (
-            a.signed_mhz is None
-            or b.signed_mhz is None
-            or a.error_mhz is None
-            or b.error_mhz is None
-        ):
-            zetas.append(None)
-            errors.append(None)
-            reasons.append("; ".join(f.reason for f in (a, b) if f.reason))
-        else:
-            zetas.append(b.signed_mhz - a.signed_mhz)
-            errors.append(float(np.hypot(a.error_mhz, b.error_mhz)))
-            reasons.append(None)
-    return IdleZZAnalysis(fits, tuple(zetas), tuple(errors), tuple(reasons))
+    if error is None:
+        return "The fringe frequency has no finite error"
+    resolution = max(1 / span, error)
+    if min(frequency, abs(frequency - 2 * abs(detune))) <= resolution:
+        return (
+            f"The fringe is within {resolution:.3g} MHz of 0 or twice the detuning, "
+            "so its sign is unknown"
+        )
+    return None
 
 
-def validate_axes(
-    dc_values: NDArray[np.float64],
-    spectator_states: NDArray[np.int64],
-    delays: NDArray[np.float64],
-    sums: NDArray[np.float64],
-    expected_dc: NDArray[np.float64],
-    delay_class_shape: tuple[int, ...],
-) -> None:
-    """Reject mismatched saved coordinates or class-count dimensions.
+def zz_shift_khz(idle: BranchFit, flipped: BranchFit) -> tuple[float, float] | None:
+    """Return ζ and its standard error in kHz, or None if a sign is unknown.
 
-    Require saved DC coordinates, integer spectator indices [0,1] and finite
-    distinct nonnegative µs delays. delay_class_shape specifies the required
-    delay length followed by terminal or herald/terminal 3-class axes.
+    ζ is the target qubit frequency with the spectator in e minus that in g.
+    The final pulse phase advances at the detuning, so a higher qubit frequency
+    lowers the fringe frequency: ζ = f(I) − f(Xπ). The branches use separate
+    shots, so their errors add in quadrature.
     """
     if (
-        not np.array_equal(dc_values, expected_dc)
-        or not np.array_equal(spectator_states, np.arange(2))
-        or delays.shape != (delay_class_shape[0],)
-        or not np.all(np.isfinite(delays))
-        or np.any(delays < 0)
-        or len(np.unique(delays)) != delay_class_shape[0]
-        or sums.shape != (len(expected_dc), 2, *delay_class_shape)
+        idle.signed_mhz is None
+        or flipped.signed_mhz is None
+        or idle.frequency_error_mhz is None
+        or flipped.frequency_error_mhz is None
     ):
-        raise ValueError(
-            "Idle ZZ requires saved DC × spectator_states [0,1] × distinct delay axes"
-        )
+        return None
+    error = np.hypot(idle.frequency_error_mhz, flipped.frequency_error_mhz)
+    return 1000 * (idle.signed_mhz - flipped.signed_mhz), 1000 * float(error)

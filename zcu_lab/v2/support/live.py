@@ -34,18 +34,26 @@ def live_errorbar(
     connect: bool = True,
     capsize: float = 0.0,
     label: str | None = None,
+    marker: str | None = None,
 ) -> AttachedErrorbar:
     """Attach num_lines series with vertical error bars to axes.
 
     num_lines must be positive. The default connects dots; connect=False uses
     circles without a line. Positive capsize sets cap size in points; zero
     or negative omits caps. Label names each series; None leaves it unnamed.
-    Call axes.legend() separately to show the legend. AttachedErrorbar.set
-    updates point, bar and cap artists in place and returns them. NaN errors
-    omit the bar and caps, not the point. No refresh or dispatch is performed.
+    marker is a Matplotlib marker for every series; None keeps the default.
+    Colors follow the axes color cycle. Call axes.legend() separately to show
+    the legend. AttachedErrorbar.set updates point, bar and cap artists in
+    place and returns them. NaN errors omit the bar and caps, not the point.
+    No refresh or dispatch is performed.
     """
     return AttachedErrorbar(
-        axes, num_lines=num_lines, connect=connect, capsize=capsize, label=label
+        axes,
+        num_lines=num_lines,
+        connect=connect,
+        capsize=capsize,
+        label=label,
+        marker=marker,
     )
 
 

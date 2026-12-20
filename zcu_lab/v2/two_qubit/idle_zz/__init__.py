@@ -1,12 +1,5 @@
-"""Core-only conditional Ramsey exports; GUI attachment is explicit."""
+"""Core-only idle ZZ exports; GUI attachment is explicit."""
 
-from ._analysis import IdleBranchFit, IdleZZAnalysis
-from .core import IdleZZCfg, IdleZZExp, IdleZZResult
+from .core import IdleZZCfg, IdleZZExp, IdleZZOptions, IdleZZResult
 
-__all__ = [
-    "IdleBranchFit",
-    "IdleZZAnalysis",
-    "IdleZZCfg",
-    "IdleZZExp",
-    "IdleZZResult",
-]
+__all__ = ["IdleZZCfg", "IdleZZExp", "IdleZZOptions", "IdleZZResult"]

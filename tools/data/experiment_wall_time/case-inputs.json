@@ -886,7 +886,7 @@
     {
       "scene_id": "two_qubit/idle_zz",
       "adapter": "two_qubit/idle_zz",
-      "metric": {"kind": "scan", "axes": [{"field": "dc_values"}, {"field": "delays"}]},
+      "metric": {"kind": "scan", "axes": [{"field": "delays"}]},
       "basis": "The earlier workload selection retained this adapter to exercise its bounded setup or a named prerequisite. Any GE classifiers or Local Z corrections from this fixture are path-timing inputs, not calibrations.",
       "overrides": [
         {
@@ -895,9 +895,9 @@
           "basis": "Reduce this speed survey scan to about 11 points per axis; preserve the scene window."
         },
         {
-          "path": ["detune"],
+          "path": ["detune_ratio"],
           "value": 0.37,
-          "basis": "FTF recalibration Round 08 used +0.37 MHz on the same bias, run 20261120T122845Z-862d02. It exceeds the observed few-kHz shift and still gives 3.7 fringes in the default 10 us delay window."
+          "basis": "With the 1 us step of this scan, 0.37 fringes/step is the +0.37 MHz that FTF recalibration Round 08 used on the same bias, run 20261120T122845Z-862d02. It exceeds the observed few-kHz shift and still gives 3.7 fringes in the default 10 us delay window."
         }
       ]
     },
