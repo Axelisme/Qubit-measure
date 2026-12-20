@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from qick.asm_v2 import QickParam, TimedMacro
 
-from ._timeline_guard import PulseGuard, bounds
+from ._timeline_bounds import bounds
 from ._timeline_runtime import (
     NativeLength,
     RuntimeEnd,
@@ -160,19 +160,7 @@ class TimelineSelectedPulse(TimedMacro):
         self.book.set_end(self.timeline, finish)
         self.book.generator_write(prog, self.source.ch, finish)
         self.book.native_timestamp(prog, finish, gen_ch=self.source.ch)
-        if self.book.repeats and not self.book.loop_timelines:
-            finish_limits = optional_time_bounds(prog, finish)
-            guard = (
-                PulseGuard(self.source.ch, unbounded=True)
-                if start_limits is None or finish_limits is None
-                else PulseGuard(
-                    self.source.ch,
-                    shifts=(),
-                    floors=(finish_limits[1],),
-                    limits=(start_limits[0],),
-                )
-            )
-            self.book.repeats[-1].pulse_guards[self.source.ch].then(guard)
+        self.book.record_placed_pulse(prog, self.source.ch, start)
 
         # Address preparation is the final part of this pulse's arithmetic
         # plan. No other plan runs before its contiguous WPORT consumption.

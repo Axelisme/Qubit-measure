@@ -25,9 +25,9 @@ from qick.asm_v2 import (
 
 from ._timeline_axis import CycleAxis
 from ._timeline_bounds import CycleBounds, FixedLoopIndex, SelectionProvenance
+from ._timeline_bounds import bounds as _bounds
 from ._timeline_expression import select_time, time_variables
 from ._timeline_guard import PulseGuard as _PulseGuard
-from ._timeline_guard import bounds as _bounds
 from ._timeline_outputs import (
     TimelineObservedPulse,
     TimelineObservedTrigger,
@@ -47,6 +47,7 @@ from ._timeline_runtime import (
     ceil_tick,
     held_registers,
     optional_time_bounds,
+    pulse_expression,
     source_expression,
     step_time,
 )
@@ -577,7 +578,7 @@ class ZeroEntryReferenceExit(Macro):
         frame = self.book.repeats.pop()
         if self.count == 0:
             prog._time_bounds.defined.intersection_update(frame.entry_state.defined)
-        self._check_pulse_guards(frame)
+        self._check_pulse_guards(prog, frame)
         if self.maximum is None or self.maximum >= 2:
             self.book.check_reference_adc_backedge(prog, frame)
         variable = self.variable or frame.variable
@@ -642,14 +643,18 @@ class ZeroEntryReferenceExit(Macro):
             axis=self.axis,
         )
 
-    def _check_pulse_guards(self, frame: RepeatFrame) -> None:
+    def _check_pulse_guards(self, prog, frame: RepeatFrame) -> None:
         """Validate bounded backedges and propagate author-owned unknown segments."""
         for ch, guard in frame.pulse_guards.items():
             if self.maximum is None:
                 repeated = _PulseGuard(ch, unbounded=True)
             else:
-                repeated = guard.repeated(self.count, self.maximum)
-                repeated.require((frame.entry_state.gens[ch],), repeated.limits)
+                repeated = guard.repeated(
+                    self.count, self.maximum, prog.loop_dict.keys() - {self.axis}
+                )
+                entry = frame.entry_state
+                tail = entry.runtime_gens.get(ch, entry.gens[ch])
+                repeated.require((pulse_expression(prog, tail),), repeated.limits)
             if self.book.repeats:
                 self.book.repeats[-1].pulse_guards[ch].then(repeated)
 

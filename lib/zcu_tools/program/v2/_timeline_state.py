@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from qick.asm_v2 import QickParam, QickProgramV2, WriteReg
 
 from ._timeline_axis import CycleAxis, CycleProducer, TimeVariable
-from ._timeline_bounds import ProducerBounds, SelectionProvenance
+from ._timeline_bounds import ProducerBounds, SelectionProvenance, bounds
 from ._timeline_expression import (
     TimeExpression,
     add_time,
@@ -27,7 +27,6 @@ from ._timeline_expression import (
     unbounded_time,
 )
 from ._timeline_guard import PulseGuard as _PulseGuard
-from ._timeline_guard import bounds
 from ._timeline_runtime import (
     NativeTail,
     RuntimeEnd,
@@ -39,6 +38,7 @@ from ._timeline_runtime import (
     native_event_expression,
     optional_time_bounds,
     projected_bounds,
+    pulse_expression,
     runtime_expression,
     source_expression,
     time_bounds,
@@ -654,6 +654,15 @@ class TimelineBook:
             self.used.add(name)
         return self.ends[name]
 
+    def record_placed_pulse(self, prog, channel: int, start: Time) -> None:
+        """Check a reference Repeat's prefix and retain the scheduled physical end."""
+        if self.repeats and not self.loop_timelines:
+            finish = self.channel_end(prog, channel, generator=True)
+            guard = _PulseGuard.placed(
+                channel, time_expression(prog, start), pulse_expression(prog, finish)
+            )
+            self.repeats[-1].pulse_guards[channel].then(guard)
+
     def check_loop_pulse(self, prog, channel: int, start: Time) -> None:
         """Prove managed starts against physical tails, cancelling loop origins."""
         if not self.loop_timelines:
@@ -770,8 +779,8 @@ class TimelineBook:
         self.require_reference_advance()
         if self.native_only:
             return
-        if observe_pulses:
-            advance = time_expression(self.math.prog, t)
+        advance = time_expression(self.math.prog, t) if observe_pulses else None
+        if advance is not None:
             for frame in self.loop_timelines:
                 frame.advance = add_time(frame.advance, advance)
                 frame.debits.append((self.math, t))
@@ -780,7 +789,7 @@ class TimelineBook:
                 for key, end in self.native_expressions.items()
             }
         consumed = self._debit_native(t) if observe_pulses else set()
-        self._debit_repeats(t, observe_pulses=observe_pulses, consumed=consumed)
+        self._debit_repeats(t, advance=advance, consumed=consumed)
         self.ends = {name: self.math.floor(end, t) for name, end in self.ends.items()}
 
     def _debit_native(self, t: Time) -> set[int]:
@@ -811,14 +820,14 @@ class TimelineBook:
         return consumed
 
     def _debit_repeats(
-        self, t: Time, *, observe_pulses: bool, consumed: set[int]
+        self, t: Time, *, advance: TimeExpression | None, consumed: set[int]
     ) -> None:
         if self.repeats:
-            if observe_pulses:
+            if advance is not None:
                 for active in self.repeats:
                     active.debits.append((self.math, t))
                     active.expression_advance = add_time(
-                        active.expression_advance, time_expression(self.math.prog, t)
+                        active.expression_advance, advance
                     )
             frame = self.repeats[-1]
             limits = optional_time_bounds(self.math.prog, t)
@@ -834,12 +843,9 @@ class TimelineBook:
                     guard.unbounded = True
             frame.variable = frame.variable or isinstance(t, RuntimeEnd)
             frame.advance += proof_advance
-            if observe_pulses:
+            if advance is not None:
                 for ch, guard in frame.pulse_guards.items():
-                    # A consumed runtime pulse end proves a constant-zero
-                    # transfer, preserving correlation between start and end.
-                    shifts = () if ch in consumed else (-proof_advance,)
-                    guard.then(_PulseGuard(ch, shifts=shifts, floors=(0.0,)))
+                    guard.debit(advance, consumed=ch in consumed)
 
     def generator_write(self, prog, ch: int, end: Time) -> None:
         """Record one physical pulse end and its write in the current path.

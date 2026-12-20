@@ -6,8 +6,9 @@ from typing import Literal
 
 from qick.asm_v2 import ConfigReadout, Pulse, QickParam, Trigger
 
+from ._timeline_bounds import bounds as _bounds
+from ._timeline_expression import add_time
 from ._timeline_guard import PulseGuard as _PulseGuard
-from ._timeline_guard import bounds as _bounds
 from ._timeline_runtime import (
     EventEnd,
     NativeLength,
@@ -18,6 +19,7 @@ from ._timeline_runtime import (
     ceil_table,
     optional_time_bounds,
     placement_time,
+    pulse_expression,
 )
 from ._timeline_state import TimelineBook
 from .macro.structure import (
@@ -84,17 +86,15 @@ class TimelineObservedPulse(Pulse):
             prog.soccfg["gens"][self.ch]["f_fabric"],
         )
 
-    def record(self, prog, t, limit: float | QickParam | None = None) -> None:
-        if self.book.repeats and not self.book.loop_timelines:
-            length = prog.pulses[self.name].get_length()
-            self.book.repeats[-1].pulse_guards[self.ch].then(
-                _PulseGuard(
-                    self.ch,
-                    (length,),
-                    (add_unrounded_us(t, length),),
-                    () if limit is None else (limit,),
-                )
-            )
+    def record_native(self, prog, start: float | QickParam | RuntimeEnd) -> None:
+        """Compose QICK's native timestamp transfer for a reference Repeat."""
+        if not self.book.repeats or self.book.loop_timelines:
+            return
+        origin = pulse_expression(prog, start)
+        length = pulse_expression(prog, self.native_length(prog).value)
+        self.book.repeats[-1].pulse_guards[self.ch].then(
+            _PulseGuard(self.ch, (length,), (add_time(origin, length),))
+        )
 
     def preprocess(self, prog) -> None:
         start = self.source.t
@@ -107,7 +107,7 @@ class TimelineObservedPulse(Pulse):
             if isinstance(start, RuntimeEnd):
                 start = prog.get_timestamp(gen_ch=self.ch)
             self.source.preprocess(prog)
-            self.record(prog, start)
+            self.record_native(prog, start)
             return
 
         native = self.native_length(prog)
@@ -134,7 +134,7 @@ class TimelineObservedPulse(Pulse):
             if extended is not None:
                 math.check_end(extended.elapsed)
                 prog.set_timestamp(extended.elapsed, gen_ch=self.ch)
-                self.record(prog, tail.elapsed)
+                self.record_native(prog, tail.elapsed)
                 return
         else:
             # The channel end may include a ceil. Native placements round the
@@ -233,8 +233,7 @@ class TimelinePlacedPulse(TimelineObservedPulse):
                 )
             self.book.check_loop_pulse(prog, self.ch, scheduled)
             finish = self.runtime_finish(prog, scheduled, native)
-            if limits is not None:
-                self.record(prog, limits[1], limits[0])
+            self.book.record_placed_pulse(prog, self.ch, scheduled)
             if not adds_unrounded(offset, native.value):
                 # Different axes meet in cycles, never in a Cartesian table.
                 origin, offset = scheduled, 0.0
@@ -251,13 +250,13 @@ class TimelinePlacedPulse(TimelineObservedPulse):
                     f"{self.timeline}: channel {self.ch} pulse overlap; cannot prove "
                     "start >= previous end at every sweep point; use timeline_inc"
                 )
-            self.record(prog, actual, actual)
             raw = add_unrounded_us(actual, native.value)
             finish = align_end(prog, raw, native)
             prog.set_timestamp(raw, gen_ch=self.ch)
             if isinstance(finish, RuntimeEnd) and not isinstance(raw, TableParam):
                 self.book.runtime_gens[self.ch] = finish
                 self.book.record_native(prog, self.ch, finish, generator=True)
+            self.book.record_placed_pulse(prog, self.ch, actual)
             origin, offset = 0.0, actual
         self.event_end = EventEnd(
             origin,

@@ -9,7 +9,7 @@ import numpy as np
 from qick.asm_v2 import AsmInst, Macro, QickParam, WriteReg
 
 from ._timeline_axis import CycleAxis, CycleProducer, TimeVariable
-from ._timeline_bounds import CycleBounds
+from ._timeline_bounds import CycleBounds, bounds
 from ._timeline_expression import (
     TimeAbs,
     TimeChoicePlan,
@@ -33,7 +33,6 @@ from ._timeline_expression import (
     substitute_time,
     unbounded_time,
 )
-from ._timeline_guard import bounds
 from .macro.write_reg import WriteRegOp, fits_literal
 from .modules.util import get_fclk
 from .resources import TimeOperand
@@ -386,6 +385,51 @@ def time_expression(prog, value: "Time") -> TimeExpression:
     )
 
 
+def _affine_ticks(prog, ticks: QickParam) -> TimeVariable:
+    line = TimeVariable(Fraction(str(ticks.start)))
+    for name, span in ticks.spans.items():
+        count = prog.loop_dict[name]
+        if count > 1:
+            contribution = scale_time(
+                source_expression(prog, name), Fraction(str(span)) / (count - 1)
+            )
+            combined = add_time(line, contribution)
+            if not isinstance(combined, TimeVariable):
+                raise RuntimeError("native affine time lost its loop algebra")
+            line = combined
+    return line
+
+
+def pulse_expression(prog, value: "Time") -> TimeExpression:
+    """Capture an unrounded generator timestamp in cycles for overlap proofs.
+
+    Native pulses can extend an earlier tail before any integer boundary.
+    Preserve its fractional part and sweep identity without allocating storage.
+    """
+    if isinstance(value, RuntimeEnd):
+        tail = value.native
+        if tail is None:
+            return runtime_expression(value)
+        if tail.rounded is None:
+            return pulse_expression(prog, tail.elapsed)
+        return add_time(
+            runtime_expression(value),
+            pulse_expression(prog, add_unrounded_us(tail.elapsed, -tail.rounded)),
+        )
+    ticks = value * get_fclk(prog)
+    if isinstance(ticks, TableParam):
+        # These fractional points are proof components, not a register recipe.
+        count = prog.loop_dict[ticks.loop]
+        axis = cycle_axis(
+            ticks.loop, 0, count - 1, CycleProducer(((ticks.loop, count),))
+        )
+        points = np.asarray([Fraction(str(t)) for t in ticks.values], dtype=object)
+        return TimeVariable(components=((axis, points),))
+    if isinstance(ticks, QickParam):
+        return _affine_ticks(prog, ticks)
+    return TimeVariable(Fraction(str(ticks)))
+
+
 def native_event_expression(prog, value: "Time") -> TimeExpression:
     """Capture a physical event end with a safe integer-cycle projection.
 
@@ -410,18 +454,7 @@ def native_event_expression(prog, value: "Time") -> TimeExpression:
         )
     axes = {name: prog.loop_dict[name] for name in ticks.spans}
     if len(axes) > 1:
-        line = TimeVariable(Fraction(str(ticks.start)))
-        for name, span in ticks.spans.items():
-            count = axes[name]
-            if count > 1:
-                contribution = scale_time(
-                    source_expression(prog, name), Fraction(str(span)) / (count - 1)
-                )
-                combined = add_time(line, contribution)
-                if not isinstance(combined, TimeVariable):
-                    raise RuntimeError("native affine time lost its loop algebra")
-                line = combined
-        return ceiled_time(line)
+        return ceiled_time(_affine_ticks(prog, ticks))
     raw = np.asarray(ticks.to_array(axes, all_loops=True), dtype=float)
     points = np.asarray(
         [ceil_tick(float(point)) for point in raw.flat], dtype=np.int64
