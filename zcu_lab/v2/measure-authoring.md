@@ -575,10 +575,13 @@ Mux Ramsey 保留原有的 T2、取樣與頻率相對誤差檢查，將斜坡檢
 
 已分類 counts 的 Analyze 只可使用該次保存的 confusion matrix。Saved-matrix reader 處理奇異矩陣；數值 solver 若發現有效點解成非有限值，整次回到分類比例。兩種情形各警告一次，不因只缺 shot SEM 取消校正。畫圖、摘要和寫回使用同一份分析資料，不各自重新判斷校正。Raman 與 STIRAP 的 Run 仍要求 centroid3，Analyze 只要完整 saved cfg 與合規 counts 即可在缺 classifier 時出圖；錯型仍拒絕。
 
-[Singleshot GE adapter](singleshot/ge/gui.py) 與 [mux GE adapter](mux/singleshot_ge/gui.py) 各以
+[Singleshot GE adapter](singleshot/ge/gui.py) 與 [mux GE adapter](mux/singleshot_ge/gui.py) 以
+[`support.singleshot.ge_review`](support/singleshot/ge_review.py) 的
 `ge_calibration_review_note` 判斷 Analyze 的初選與理由。它讀取 joint `FitQuality`，包括
 `relative_parameter_errors` 裡的寬度 `s` 和中心 `sg`、`se` 的相對誤差。
-`ge_post_review_note` 沿用這項判斷，並檢查 Post 混淆矩陣的 condition number。
+同模組的 `ge_post_review_note` 沿用這項判斷，並檢查 Post 混淆矩陣的 condition number。
+[Two-qubit single-shot GE adapter](two_qubit/singleshot_ge/gui.py) 一步分析完中心和半徑，直接用後者。
+它只在兩顆都有校準時提出一筆寫回。任一顆的中心偏移超過 g–e 距離的 10% 時在 `note` 提醒，不影響初選。
 這些初選判斷與 [GE 模型診斷](../../lib/zcu_tools/experiment/README.md#ge-模型診斷) 的
 `length_ratio_max_relative_error` 分開。
 

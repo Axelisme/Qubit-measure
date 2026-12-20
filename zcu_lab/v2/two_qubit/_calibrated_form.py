@@ -70,11 +70,26 @@ def calibrated_readout(
     module type, a missing classifier or a 3×3 matrix that cannot be inverted
     gives cfg=None with the reason.
     """
+    readout = mux_readout(parameters)
+    if readout.cfg is None:
+        return readout
+    tones = (qubits.qubit1_tone, qubits.qubit2_tone)
+    try:
+        validate_qubit_tones(readout.cfg, *tones)
+        # Rejects a matrix that cannot be inverted.
+        qubit_confusions(readout.cfg, *tones)
+    except ValueError as exc:
+        return CalibratedModule(None, f"{exc}")
+    return readout
+
+
+def mux_readout(parameters: DocumentSetCapture) -> CalibratedModule[MuxReadout.Cfg]:
+    """Read the full $mux.module.readout, whose tones may lack classifiers.
+
+    An unset slot or another module type gives cfg=None with the reason.
+    """
     try:
         key, cfg = _resolve(parameters, "$mux.module.readout", MuxReadout.Cfg)
-        tones = (qubits.qubit1_tone, qubits.qubit2_tone)
-        validate_qubit_tones(cfg, *tones)
-        qubit_confusions(cfg, *tones)  # Rejects a matrix that cannot be inverted.
     except (ModuleSlotError, ValueError) as exc:
         return CalibratedModule(None, f"{exc}")
     return CalibratedModule(

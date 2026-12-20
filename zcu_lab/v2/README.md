@@ -111,10 +111,11 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 
 `qubit1`、`qubit2` 是位置，不是元件名。[Mux 綁定驗證](support/measure/README.md#mux-綁定驗證)說明完整 group 如何驗證、如何在 ref／inline lowering 後核對 tone 數。操作員仍須按 [Two-qubit guide](two_qubit/guide.md#bind-qubit-positions-and-readout-tones) 核對接線及 tone 順序。FTF 控制鏈能執行不表示實機校準或 fidelity 已驗收。
 
-下表是普通入口，保存兩個位置的 9 格終端聯合計數。要篩單一初態或保存多類 herald 計數，從 [Heralded 實驗家族](heralded/README.md) 選對入口。
+下表是普通入口。除了 Two-qubit single-shot GE 保存逐 shot IQ，其餘都保存兩個位置的 9 格終端聯合計數。要篩單一初態或保存多類 herald 計數，從 [Heralded 實驗家族](heralded/README.md) 選對入口。
 
 | 實驗 | Registry key／guide |
 | --- | --- |
+| Two-qubit single-shot GE | [`two_qubit/singleshot_ge`](two_qubit/singleshot_ge/guide.md) |
 | Joint readout | [`two_qubit/joint_readout`](two_qubit/joint_readout/guide.md) |
 | Conditional phase | [`two_qubit/conditional_phase`](two_qubit/conditional_phase/guide.md) |
 | Chevron | [`two_qubit/chevron`](two_qubit/chevron/guide.md) |

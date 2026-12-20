@@ -88,6 +88,7 @@ from zcu_lab.v2.two_qubit.idle_zz import gui as two_qubit_idle_zz_gui
 from zcu_lab.v2.two_qubit.joint_readout import gui as joint_readout_gui
 from zcu_lab.v2.two_qubit.local_z import gui as two_qubit_local_z_gui
 from zcu_lab.v2.two_qubit.rb import gui as two_qubit_rb_gui
+from zcu_lab.v2.two_qubit.singleshot_ge import gui as two_qubit_singleshot_ge_gui
 from zcu_lab.v2.twotone.ac_stark import gui as twotone_ac_stark_gui
 from zcu_lab.v2.twotone.ac_stark_ramsey import gui as ac_stark_ramsey_gui
 from zcu_lab.v2.twotone.allxy import gui as allxy_gui
@@ -331,6 +332,10 @@ def register_all(
         "jpa/auto_optimize": (auto_optimize_gui.DEFINITION, auto_optimize_gui),
         "jpa/check": (jpa_check_gui.DEFINITION, jpa_check_gui),
         "two_qubit/joint_readout": (joint_readout_gui.DEFINITION, joint_readout_gui),
+        "two_qubit/singleshot_ge": (
+            two_qubit_singleshot_ge_gui.DEFINITION,
+            two_qubit_singleshot_ge_gui,
+        ),
         "two_qubit/conditional_spectroscopy": (
             two_qubit_conditional_spectroscopy_gui.DEFINITION,
             two_qubit_conditional_spectroscopy_gui,

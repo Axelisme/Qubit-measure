@@ -18,7 +18,7 @@ Keep the calibrated waveform, routing and mixer settings. **Frequency** and **Mi
 
 ### Wait after herald
 
-Set **Mux readout** post-delay to start at `5/(2π·κ)` µs using the smallest FWHM linewidth κ of the shared readout, in MHz. The wait starts at the end of the waveform and applies to both reads. Check it in [Joint readout](../../two_qubit/joint_readout/guide.md) with gg herald: sum the target terminal-e columns in the row with target Xπ and spectator I. Repeat with only a longer post-delay. If the e fraction still increases, adjust the wait before repeating RB. Residual photons can shift the qubit frequency; the classified e fraction is not gate fidelity.
+Set **Mux readout** post-delay to start at `5/(2π·κ)` µs using the smallest FWHM linewidth κ of the shared readout, in MHz. The wait starts at the end of the waveform and applies to both reads. Check it with gg herald in [Two-qubit single-shot GE](../../two_qubit/singleshot_ge/guide.md#run-it-twice-then-check-the-herald-wait): double only the post-delay and compare the diagonal of the confusion matrix. If it still rises, use the longer wait before repeating RB. Residual photons can shift the qubit frequency; the diagonal is not gate fidelity.
 
 ## Read the figures
 

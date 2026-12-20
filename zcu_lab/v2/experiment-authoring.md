@@ -368,7 +368,7 @@ Host 掃描與逐列取數參考 [PowerExp.run](twotone/power_dep/core.py)。
 Device setup 留在 run，先 set_*_in_dev_cfg，再用 setup_devices 初始化掃描起點。
 傳 context.devices、progress=True、cancel_signal=context.scope.stop，helper 到 driver 邊界才轉 Event。
 Progress=True 已提供通知，直接 acquire 路徑也須傳 cancel flag。
-Raw-shot GE／Check／Len Rabi／Mux GE cfg 以 shots 宣告取數量，builder 用 reps=cfg.shots，取數固定 rounds=1。
+Raw-shot GE／Check／Len Rabi／Mux GE／Two-qubit single-shot GE cfg 以 shots 宣告取數量，builder 用 reps=cfg.shots，取數固定 rounds=1。
 這些固定取數值留在 run。Lookback 固定 `reps=1`，`rounds` 仍由 cfg 編輯。
 
 Onetone freq 的 linear 用 SweepCfg，homophasal 從 fitted resonator circle 產生非均勻頻率表。
@@ -416,7 +416,7 @@ Program.acquire* 只取數回傳。直接呼叫時作者承接以下責任：
 
 ## Signal/Raw 處理慣例
 
-逐 shot 保存限於校準／分布分析：singleshot GE、Mux GE、qutrit_population、Amp／Len Rabi、Check。
+逐 shot 保存限於校準／分布分析：singleshot GE、Mux GE、Two-qubit single-shot GE、qutrit_population、Amp／Len Rabi、Check。
 其他實驗在取數時分類，Result 存計數或總和；校準實驗保留 raw 分布供擬合與驗證。
 QICK raw 通常為 list[ndarray]，首元素 shape 為 `(nro, ..., 2)`，尾軸是實數 I/Q。
 `default_raw2signal_fn` 位於 runtime.acquisition，預設 ADC／read 限制依 [runtime owner](../../lib/zcu_tools/experiment/v2/runtime/README.md#schedule-run-acquisition)。

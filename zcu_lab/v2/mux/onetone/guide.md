@@ -32,8 +32,6 @@ Writeback updates the readout RF for successful tones. It also proposes the read
 
 Before using this readout for heralding, start at `post_delay = 5/(2π·min κ)` µs with κ in MHz. The wait starts at the end of the readout waveform. If it is too short, residual cavity photons can make a nominal Xπ inaccurate.
 
-In [Joint readout](../../two_qubit/joint_readout/guide.md), use the same full readout for a g,g herald. Apply nominal Xπ to the target qubit and I to the other. Sum the columns in that row where the target qubit was classified as e to get the terminal e fraction after passing herald.
-
-Increase only `post_delay` and compare again. If the fraction still rises, adjust the wait before running heralded scans. FIT does not calibrate this wait.
+For two qubits, check the wait with gg herald in [Two-qubit single-shot GE](../../two_qubit/singleshot_ge/guide.md#run-it-twice-then-check-the-herald-wait). Double only `post_delay` and compare the diagonal of the confusion matrix. If it still rises, use the longer wait before running heralded scans. FIT does not calibrate this wait.
 
 For shared controls see [zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).

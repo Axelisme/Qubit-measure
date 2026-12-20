@@ -17,7 +17,7 @@ Set **Ramsey target**, **CZ gates per shot** (at least two unique positive count
 
 ### Wait after herald
 
-Set **Mux readout** post-delay from `5/(2π·κ)` µs with the smallest FWHM linewidth κ of the shared readout, in MHz. The wait starts at the end of the generator waveform, not the ADC window, and both reads share it. Residual photons can detune the next qubit pulse. In [Joint readout](../../two_qubit/joint_readout/guide.md), use gg herald and sum the target terminal-e columns in the row with target Xπ and spectator I. Lengthen only post-delay and repeat; if the e fraction still rises, adjust the wait before trying to resolve a π crossing. This comparison is not a fidelity estimate.
+Set **Mux readout** post-delay from `5/(2π·κ)` µs with the smallest FWHM linewidth κ of the shared readout, in MHz. The wait starts at the end of the generator waveform, not the ADC window, and both reads share it. Residual photons can detune the next qubit pulse. Check it with gg herald in [Two-qubit single-shot GE](../../two_qubit/singleshot_ge/guide.md#run-it-twice-then-check-the-herald-wait): double only the post-delay and compare the diagonal of the confusion matrix. If it still rises, use the longer wait before trying to resolve a π crossing. This comparison is not a fidelity estimate.
 
 ## Read the figures
 
