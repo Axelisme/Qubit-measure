@@ -21,7 +21,7 @@ class FakeDeviceInfo(BaseDeviceInfo):
     Construction requires address. value_unit defaults to native, is stored in
     dumps; V and A are also supported without conversion. value is a
     strict real scalar; output controls enable state and rampstep is the native
-    ramp increment.
+    ramp increment. A rampstep that is not positive raises ValidationError.
     """
 
     type: Literal["FakeDevice"] = "FakeDevice"
@@ -30,7 +30,7 @@ class FakeDeviceInfo(BaseDeviceInfo):
     )
     output: Literal["on", "off"] = "off"
     value: float = 0.0
-    rampstep: float = DEFAULT_RAMPSTEP
+    rampstep: float = Field(default=DEFAULT_RAMPSTEP, gt=0)
 
     @field_validator("value", mode="before")
     @classmethod

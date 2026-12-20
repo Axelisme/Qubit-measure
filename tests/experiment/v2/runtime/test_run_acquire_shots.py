@@ -95,7 +95,7 @@ def test_returns_retained_shots_without_a_slot_and_forwards_native_keywords(
         assert producer.calls == 1
         assert producer.raw_reads == 1
         assert producer.kwargs == dict(soc=soc, rounds=1, progress=True, soft_avgs=3)
-        assert not root.cancel("acquire").cancelled
+        assert not root.cancel("acquire").accepted
     assert sched.outcome.status == "completed"
 
 
@@ -140,11 +140,11 @@ def test_external_cancel_returns_none_after_scope_and_progress_cleanup(
 
     def cancel(flag: CancelFlagProtocol) -> None:
         assert not flag.is_set()
-        assert root.cancel(target).cancelled
+        assert root.cancel(target).accepted
         assert flag.is_set()
 
     def on_stop() -> None:
-        assert root.active_path == sched.scope.path
+        assert root.live_paths == [sched.scope.path]
         assert bars and all(bar.closed for bar in bars)
         observed.append(producer.calls)
 
@@ -159,7 +159,7 @@ def test_external_cancel_returns_none_after_scope_and_progress_cleanup(
     assert observed == [1]
     assert producer.calls == 1
     assert producer.raw_reads == 0
-    assert not root.cancel("acquire").cancelled
+    assert not root.cancel("acquire").accepted
     assert sched.outcome.status == ("stopped" if target == "schedule" else "completed")
     if target == "acquire":
         producer.action = None
@@ -218,8 +218,8 @@ def test_progress_callback_failure_propagates_without_retry_or_failed_outcome(
     assert producer.calls == 1
     assert producer.raw_reads == 0
     assert bar.closed
-    assert not root.cancel("acquire").cancelled
-    assert root.active_path == sched.scope.path
+    assert not root.cancel("acquire").accepted
+    assert root.live_paths == [sched.scope.path]
     assert observed == []
     assert sched.outcome.status == "completed"
     assert not sched.is_stop()
@@ -259,7 +259,7 @@ def test_producer_errors_use_explicit_retry_budget(
         assert producer.calls == 1
         assert sched.outcome.status == "failed"
     assert observed == []
-    assert not root.cancel("acquire").cancelled
+    assert not root.cancel("acquire").accepted
 
 
 @pytest.mark.parametrize("interrupt", [False, True])
@@ -286,7 +286,7 @@ def test_unrequested_partial_error_and_keyboard_interrupt_propagate_unchanged(
     assert caught.value is cause
     assert producer.calls == 1
     assert observed == []
-    assert not root.cancel("acquire").cancelled
+    assert not root.cancel("acquire").accepted
 
 
 def test_concurrent_schedule_stop_does_not_suppress_producer_failure(
@@ -297,7 +297,7 @@ def test_concurrent_schedule_stop_does_not_suppress_producer_failure(
     producer.errors = [cause]
 
     def cancel(flag: CancelFlagProtocol) -> None:
-        assert root.cancel("schedule").cancelled
+        assert root.cancel("schedule").accepted
         assert flag.is_set()
 
     producer.action = cancel

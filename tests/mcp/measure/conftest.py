@@ -10,6 +10,8 @@ from typing import Never
 
 import pytest
 
+from tests._recipe_files import forget_modules_under
+
 from ._support import MeasureClient
 
 
@@ -26,6 +28,13 @@ def forbid_process_launch(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def disable_call_log(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ZCU_MCP_CALL_LOG", "0")
+
+
+@pytest.fixture(autouse=True)
+def forget_test_recipes(tmp_path: Path) -> Iterator[None]:
+    """Drop recipe and lab modules a test loaded from tmp_path, after its own teardown."""
+    yield
+    forget_modules_under(tmp_path)
 
 
 @pytest.fixture

@@ -16,6 +16,7 @@ from math import isfinite
 from typing import (
     TYPE_CHECKING,
     Annotated,
+    Any,
     Literal,
     Protocol,
     Self,
@@ -33,7 +34,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic.json_schema import JsonSchemaValue
+from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue
 from pydantic_core import PydanticOmit, PydanticUndefined, core_schema
 
 from zcu_tools.analysis.fitting.quality import FitQuality as FitQuality
@@ -41,7 +42,7 @@ from zcu_tools.analysis.fitting.quality import QualityIssue as QualityIssue
 from zcu_tools.cfg_model.template_nodes import Expr as Expr
 from zcu_tools.core.script_protocol import OperationStatus
 from zcu_tools.format_version import YamlValue
-from zcu_tools.mcp.measure.raw_save import SaveOutput, SaveReport
+from zcu_tools.mcp.measure.raw_save import SaveOutput
 from zcu_tools.mcp.measure.recipe_details import RecipeFailure
 from zcu_tools.mcp.measure.recipe_form import dotted_path, field_path
 from zcu_tools.mcp.measure.recipe_writeback import (
@@ -351,17 +352,16 @@ class AnalysisResult[T]:
 class SaveResult:
     """One combined synchronous raw/artifact Save attempt for a captured Run.
 
-    status is completed or failed; run_id is the acquisition identity, including
-    all-output failures. outputs retains every reported path/status/diagnostic,
-    and reports retains the complete owner report from the single Save RPC.
+    status is failed when any output failed, otherwise completed. run_id is the
+    acquisition identity, even when every output failed. outputs lists every file the GUI owner reported for this
+    Save, in report order, each with its own path, status and error.
     A transport failure propagates without claiming an unreceived report. Reserved
     outputs are not saved files. Repeated saves never accumulate success claims.
     """
 
-    status: OperationStatus
+    status: Literal["completed", "failed"]
     run_id: str
     outputs: tuple[SaveOutput, ...]
-    reports: tuple[SaveReport, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -373,8 +373,8 @@ class RecipeRun:
     completed/failed operation delivery. stop_requested is True when the GUI
     frontend sent Stop or an accepted selector cancel during this Run; it does
     not classify the returned data's completeness.
-    saves retains each received GUI Save report, including confirmed prefixes
-    on failure. save_errors retains exceptions from Save on scope exit in
+    saves retains the per-file results of each received GUI Save, including
+    failed files. save_errors retains exceptions from Save on scope exit in
     occurrence order. No identity or completed status implies persistence.
     """
 
@@ -601,8 +601,8 @@ class RecipeTab:
         """Synchronously save raw data and all completed artifacts once.
 
         One RPC finishes on the GUI owner; there is no Save operation to await.
-        Retain its complete report for this attempt in runs, and propagate
-        transport/admission errors. Per-output failures remain in the report.
+        Retain its per-file results for this attempt in runs, and propagate
+        transport/admission errors. Per-output failures remain in the results.
         Repeated saves are independent receipts, not accumulated success claims.
         """
         return self._runtime.save(self.tab)
@@ -652,11 +652,21 @@ class RecipeTab:
         return self._runtime.accept_writeback(self.tab, selections)
 
 
+class _RecipeInputSchema(GenerateJsonSchema):
+    """Present recipe properties without generated titles; keep authored titles."""
+
+    def field_title_should_be_set(self, schema: object) -> bool:
+        """Ignore schema; leave property titles to explicit author declarations."""
+        del schema
+        return False
+
+
 @dataclass(frozen=True)
 class RecipeDeclaration:
-    """An explicit catalog declaration, without import-time registration or I/O.
+    """What one recipe file defines, without import-time registration or I/O.
 
-    name is the tool name; description explains its operations/handoffs. inputs
+    name labels executions and cancel paths; it need not match the file name.
+    description explains its operations/handoffs. inputs
     is the authored BaseModel inferred from the function's second parameter.
     _body preserves its input/report pairing at the reflection boundary.
     """
@@ -676,6 +686,14 @@ class RecipeDeclaration:
         """Bind validated inputs without running authored code; host owns execution."""
         return self._body(session, inputs)
 
+    def input_schema(self) -> dict[str, Any]:
+        """Return the JSON schema that execution inputs must match.
+
+        Generated property titles are left out; authored titles remain. An input
+        model that pydantic cannot describe raises its PydanticUserError.
+        """
+        return self.inputs.model_json_schema(schema_generator=_RecipeInputSchema)
+
 
 class RecipeDecorator(Protocol):
     """Infer separate Inputs and Report models from an async authored function."""
@@ -691,9 +709,10 @@ class RecipeDecorator(Protocol):
 def recipe(name: str, description: str) -> RecipeDecorator:
     """Declare async (session, inputs:BaseModel)->Report without running it.
 
-    name/description must be nonblank. Return the declaration in an explicit
-    RECIPES tuple. Inputs and Report must be named BaseModel subclasses. No
-    implicit registry, mandatory overrides or GUI connection is created.
+    name/description must be nonblank. Assign the returned declaration to the
+    file's DEFINITION, which recipe_run executes. Inputs and Report must be named
+    BaseModel subclasses. No registry, mandatory overrides or GUI connection is
+    created.
     """
     if not name.strip() or not description.strip():
         raise ValueError("Recipe name and description must be nonblank")

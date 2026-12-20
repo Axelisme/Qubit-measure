@@ -21,6 +21,7 @@ from zcu_tools.mcp.measure.operation_wait import (
     wait_timeout_schema,
 )
 from zcu_tools.mcp.measure.script_recipe_execution import (
+    SCRIPT_TERMINAL,
     ScriptRecipeExecution,
     ScriptRecipeSnapshot,
 )
@@ -35,10 +36,9 @@ def _execution_status(
     if key.startswith("recipe-"):
         execution = ctx.session.recipes.get(key)
         snapshot = asdict(execution.snapshot())
-        paths = asdict(execution.scope_status())
         return {
             **project_execution(snapshot, detail=detail),
-            **paths,
+            "live_paths": execution.live_paths(),
             **(execution.run_progress() if snapshot["status"] == "running" else {}),
         }
     return project_execution(
@@ -122,55 +122,46 @@ def _status_data(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str
         )
         if not present
     ]
+    analysis_snapshots = ctx.session.executions.snapshots()
     recipe_snapshots = ctx.session.recipes.snapshots()
-    execution_snapshots = [
-        asdict(item) for item in ctx.session.executions.snapshots()
+    live_executions = [
+        asdict(item) for item in analysis_snapshots if item.phase != "terminal"
     ] + [
         {
             **asdict(item),
-            **asdict(ctx.session.recipes.get(item.execution).scope_status()),
+            "live_paths": ctx.session.recipes.get(item.execution).live_paths(),
         }
         for item in recipe_snapshots
+        if item.status not in SCRIPT_TERMINAL
     ]
     return {
         "entry": entry,
         "files": entry_info["files"],
         "soc": {"connected": has_soc},
         "context": {"active": session.read_internal("context.active", {})["label"]},
-        "devices": [
-            {**device, "connected": device["status"] == "connected"}
-            for device in session.read_internal("device.list", {})["devices"]
-        ],
+        "devices": session.read_internal("device.list", {})["devices"],
         "ready": {"can_run": not missing, "missing": missing},
         "tabs": tabs,
         "executions": [
             {
                 **project_execution(item),
-                **(
-                    {
-                        "active_path": item["active_path"],
-                        "live_paths": item["live_paths"],
-                    }
-                    if "active_path" in item
-                    else {}
-                ),
+                **({"live_paths": item["live_paths"]} if "live_paths" in item else {}),
             }
-            for item in execution_snapshots
-            if item["phase"] != "terminal"
+            for item in live_executions
         ],
         "recent_terminal_executions": [
             {
                 "execution": item.execution,
                 "recipe": item.recipe,
+                "path": item.path,
                 "status": item.status,
                 "finished_at": item.finished_at,
             }
             for item in _recent_terminal_recipes(recipe_snapshots)
         ],
-        "terminal_count": sum(
-            item["phase"] == "terminal" for item in execution_snapshots
-        ),
-        "query_hint": 'Use status(execution=<id>, detail="full") for completed executions.',
+        "terminal_count": len(analysis_snapshots)
+        + len(recipe_snapshots)
+        - len(live_executions),
         "running": [
             {**operation, "op": session.expose_operation(operation["op"])}
             for operation in session.read_internal("operation.active", {})["operations"]
@@ -313,12 +304,7 @@ def cancel(
     op = _operation_id(arguments)
     ctx = ctx.bound()
     response = ctx.gui.read_internal("operation.cancel", {}, operation_handle=op)
-    return {
-        "execution": None,
-        "op": op,
-        "status": response["status"],
-        "cancel_requested": True,
-    }
+    return {"op": op, "status": response["status"]}
 
 
 def build_operation_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]]:
@@ -334,6 +320,7 @@ def build_operation_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]]:
                         "type": "string",
                         "enum": ["summary", "full"],
                         "default": "summary",
+                        "description": "full adds captured evidence, also for finished executions.",
                     },
                 },
                 "anyOf": [

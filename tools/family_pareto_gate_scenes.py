@@ -180,6 +180,17 @@ def _gate_order(inventory: str) -> list[str]:
     return [str(gate) for gate in np.random.default_rng(0).permutation(order)]
 
 
+def _track_provenance(track: DriveTrack) -> dict[str, object]:
+    record = asdict(track)
+    reference = track.phase_reference_ns
+    if reference:
+        record["phase_reference_ns"] = [reference.numerator, reference.denominator]
+    else:
+        # In template metadata, an omitted reference has always meant t=0.
+        del record["phase_reference_ns"]
+    return record
+
+
 def make_gate_inputs(scenario: str | None = None) -> list[Input]:
     """Declare fixed-FTF repeated pairs, gate inventories and short prefixes.
 
@@ -255,7 +266,7 @@ def make_gate_inputs(scenario: str | None = None) -> list[Input]:
                         "shape": shape,
                         "gate_order": order,
                         "gate_templates": {
-                            gate: [asdict(track) for track in tracks]
+                            gate: [_track_provenance(track) for track in tracks]
                             for gate, tracks in templates.items()
                         },
                         "inventory_source": "three seeds/two arms simultaneous RB depth500; min=seed42 interleaved, max=seed7 reference; original inventory not committed",

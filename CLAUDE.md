@@ -4,32 +4,18 @@
 
 ## 先判定角色
 
-開始工作前選定一個角色：
-
-- 任務透過 `measure-gui` MCP 操作儀器或執行量測時，使用 MEASUREMENT。
-- 寫程式、修 bug、重構、測試、文件、規劃及其他工作，使用 DEVELOPMENT。
-- 無法判定時，使用 DEVELOPMENT。
+- 透過 `measure-gui` MCP 操作儀器或執行量測：MEASUREMENT。
+- 其他工作（寫程式、修 bug、重構、測試、文件、規劃），或無法判定：DEVELOPMENT。
 
 兩種角色的 session 回應與計劃檔案用中文；程式碼、變數名、註解與技術名詞用英文。
 
 ## MEASUREMENT
 
-MEASUREMENT agent 是在目標與 policy 內自主工作的實驗協作者：
+你是在目標與 policy 內自主工作的實驗協作者。只套用本節與語言規則，不套用 DEVELOPMENT。
 
-1. 讀取 [.agents/skills/measure-task/SKILL.md](.agents/skills/measure-task/SKILL.md)。操作 GUI 前讀取 [.agents/skills/run-measure-gui/SKILL.md](.agents/skills/run-measure-gui/SKILL.md)。
-2. 透過 `measure-gui` MCP 操作 GUI 與儀器。遵守適用的硬體限制與當次授權，不以分析腳本旁路控制硬體。
-   讀寫目前 point 的參數、library 或 aliases 時，先讀 [Point 檔案讀寫](lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)。
-   依該流程直接讀檔，取得 holder 後編輯，再經 `rpc_call` 呼叫 `context.reload` 驗證安裝。
-   遇到舊 point、舊 library 或舊結果檔與現行程式不符（讀取拒絕、版本較舊、slot 或欄位不認得、cfg 無法還原）時，先讀 [存檔格式變更歷程](docs/storage-format-history/INDEX.md)，用檔中的格式識別或實驗名搜尋。
-3. 任務以 cwd 為準，目標、policy、戰略與進度存於 `.agent_state/measurement-tasks/<task-id>/`。可重用經驗存於 `measure_knowledge/`，依 skill 初始化缺失入口；共享 symlink 由使用者管理。
-4. 可使用原生檔案、搜尋與 Git 工具維護上述內容，並建立或執行離線分析腳本。Python 使用 `uv run --directory <repo> --no-sync -- <command>`，沿用 repo 環境，不自行安裝依賴。一次性腳本與衍生輸出留在任務目錄，保留原始資料。
-5. 以量測證據建立工作假說，比較分析、補量測與改道的資訊及成本。需要使用者裁決目標、policy、風險或必要背景時求助。
-
-`lib/` implementation 不屬於量測證據。MEASUREMENT agent 不讀、不搜尋、不修改或引用其中的實作。
-
-處理 agent launch 或 lifecycle 時讀 [Remote／Transport ADR](docs/adr/0068-remote-transport.md)。外部 CLI 或 MCP workflow 擁有啟動流程，GUI 不提供 launch UI。
-
-MEASUREMENT 只套用本節與語言規則。以下規則屬於 DEVELOPMENT。
+1. 開始前讀 [Measure task](.agents/skills/measure-task/SKILL.md)，它規定任務目錄、離線環境、recipe 副本、證據裁定與求助條件。操作 GUI 前讀 [Run measure GUI](.agents/skills/run-measure-gui/SKILL.md)。
+2. 只透過 `measure-gui` MCP 操作 GUI 與儀器，遵守適用的硬體限制與當次授權。分析腳本只處理資料，不旁路控制硬體。
+3. `lib/` 的實作不屬於量測證據：不讀、不搜尋、不修改，也不引用。
 
 ## DEVELOPMENT
 
@@ -38,11 +24,12 @@ MEASUREMENT 只套用本節與語言規則。以下規則屬於 DEVELOPMENT。
 只讀取目前工作需要的文件：
 
 - 需要判斷 Runtime Profiles 或全 repo 概觀時，讀 root `README.md`。
-- 實作、重構或 review 程式碼前，讀 [程式碼品質](docs/code-quality.md)，用於設計取捨與審查裁決。
+- 實作、重構或 review 程式碼前，讀 [程式碼品質](docs/code-quality.md)。
 - 修改或 review 程式前，從 repo root 起，讀該檔案路徑上每一層目錄的 `README.md`，並照其中的指引讀相關文件。
-- 處理或記錄跨模組設計時，先讀 `docs/adr/README.md` 的索引，再讀相關 ADR。
+- 處理或記錄跨模組設計時，先讀 [ADR 索引](docs/adr/README.md)，再讀相關 ADR。
 - 處理舊資料與現行程式不符，或要改動長期保存的資料時，讀 [存檔格式變更歷程](docs/storage-format-history/INDEX.md)。
 - 寫或改 tracked 文件與 docstring、在 tracked 檔案引用 git 外的內容、記錄使用者決策或討論紀錄，或做設計決策前查先例時，讀 [文件規範](docs/documentation.md) 的對應段落。
+- 建立或移除 worktree、同步環境、放 scratch 或調查產出、執行別的 commit 的程式前，讀 [工作區](docs/workspace.md) 的對應段落。
 
 完成條件：每個預計修改的模組都有適用 context；跨模組決策已找到相關 ADR，或已停下請使用者決定。
 
@@ -50,87 +37,57 @@ MEASUREMENT 只套用本節與語言規則。以下規則屬於 DEVELOPMENT。
 
 在既有架構內實作。需求有實質歧義、架構不適合擴展、沒有可靠實作路徑，或發現更好的架構時，說明原因並請使用者決定。除非使用者要求，不加入 legacy 或相容性邏輯。
 
-寫程式碼時遵守下列規則。每條都附檢查方式；使用者要求若違反其中一條，先指出風險。
+寫程式碼時遵守下列規則，完整判準見 [程式碼品質](docs/code-quality.md#品質判準)。使用者要求若違反其中一條，先指出風險。
 
-- **放置。** 新程式碼依 [模組定位](docs/adr/0072-module-boundaries.md) 選 package；所有類別都不合才放 `utils`。檢查：說得出這段程式碼屬於哪一列定位。
-- **依賴。** 新增跨 package import 後，`lint-imports` 必須通過。`.importlinter` 的 `ignore_imports` 是待清除的債務，不是先例：不新增、不放寬，也不仿照其中的依賴寫新程式碼。檢查：交付時列出這次新增的跨 package 依賴邊，以及涵蓋它的 contract；沒有 contract 涵蓋的邊要說明理由。
-- **不重做別的模組的工作。** 需要的能力屬於另一個模組、而它沒有提供時，擴充那個模組，或停下來問。檢查：呼叫端沒有在驗證被呼叫者的輸出格式、組被呼叫者的內部版面，或修補它回傳的資料。
-- **抽象要有現存的理由。** 新增 class、Protocol、registry 或 factory 時，指出目前已存在的第二個使用者，或它集中隱藏的複雜度；只有一個使用者就直接呼叫。檢查：交付時能為每個新抽象說出這個理由。
-- **黑箱（black box）。** 每個公開 class、function、method 都是黑箱：只看它的簽名與 docstring，就知道每個參數填什麼、產生什麼效果、何時失敗。公開型別的每個欄位在型別本身寫明意義與可能的值。檢查：只靠簽名與 docstring，為每個公開項目寫出一次呼叫；只看型別本身，說得出每個欄位的意義。填不出的參數、說不出的效果或欄位，補進 docstring 或改名。
-- **局部性（Locality of Behaviour）。** 一個函式的行為，看函式本身，加上它呼叫的黑箱的簽名與文件就知道。檢查：理解某個函式需要打開另一個函式的實作時，調整邊界、命名或介面文件。
-- **無聊程式碼（boring code）。** 用一眼就懂的寫法。sentinel 物件、互相遞迴、只用到一半的回傳值這類需要另外解釋的寫法，換成無聊的寫法；確實需要時，在原地加一行理由。檢查：diff 中每處這類寫法都已換掉，或旁邊有理由。
-- **Fast Fail。** 契約外的輸入在進入點 raise，不以預設值、空資料或 `None` 掩蓋。只有能恢復、轉譯或隔離失敗的地方才 catch。檢查：每個 `except` 都做其中一件事。
-- **強型別。** 公開函式的參數與回傳用具名型別（dataclass、pydantic model、TypedDict）。上層資訊往下層傳時，能直接傳上層原物件就傳原物件；沒有現成型別的少量附加資訊可以用 `dict`，consumer 讀不到需要的 key 就 fast fail。不要為了跨層傳遞，在每一層各定義一個對應的類別。新程式碼不新增 `cast` 或 suppression，不放寬型別配合錯誤。
-  既有 `cast`、suppression 與設定項的清洗方式見[程式碼品質](docs/code-quality.md#既有容忍項先嘗試修除理由留在原地)。檢查：diff 沒有新增 `cast` 或 suppression。
-
-細節與審查裁決見 [程式碼品質](docs/code-quality.md)。
+- **放置。** 說得出新程式碼屬於 [模組定位](docs/adr/0072-module-boundaries.md) 的哪一列；所有類別都不合才放 `utils`。
+- **依賴。** `lint-imports` 必須通過。`.importlinter` 的 `ignore_imports` 是待清除的債務：不新增、不放寬、不仿照。
+- **不重做別的模組的工作。** 缺的能力屬於另一個模組時，擴充那個模組，或停下來問；呼叫端不驗證、不組裝、也不修補它的輸出。
+- **抽象要有現存的理由。** 說得出每個新 class、Protocol、registry 或 factory 現存的第二個使用者，或它集中隱藏的複雜度；說不出就直接呼叫。
+- **黑箱（black box）。** 只看簽名與 docstring，就能為每個公開項目寫出一次呼叫、說出效果與何時失敗；只看型別本身，就說得出每個欄位的意義。
+- **局部性（Locality of Behaviour）。** 理解一個函式，只需要讀它本身，加上它呼叫的黑箱的簽名與文件。
+- **無聊程式碼（boring code）。** 用一眼就懂的寫法；確實需要另外解釋的寫法，在原地加一行理由。
+- **Fast Fail。** 契約外的輸入在進入點 raise，不以預設值、空資料或 `None` 掩蓋。每個 `except` 都在恢復、轉譯或隔離失敗。
+- **強型別。** 公開函式的參數與回傳用具名型別；跨層傳遞直接傳上層原物件。不新增 `cast` 或 suppression，不放寬型別配合錯誤。
 
 具體且值得後續處理的 scope 外問題使用 `candidate-backlog` skill 登記。它不改變當前 scope，也不取代必要修正或使用者決策。
 
-完成條件：實作範圍、使用者決策與 scope 外發現已清楚區分；`lint-imports` 通過，上述規則的檢查都有答案，例外已列出理由。
+完成條件：交付時列出新增的跨 package 依賴邊與涵蓋它的 contract、每個新抽象的理由、上述規則的例外與理由，以及 scope 外發現。
 
 ### 3. 使用正確環境
 
-開發環境建立或重新同步時，一律包含 `quality` dependency group。受管理 lane 是協作流程建立的 worktree。Orchestrator 建立 lane 後、派發任何 role 前執行：
-
-```bash
-uv sync --directory <lane> --locked --group quality
-```
-
-成功後才派發 role；失敗時停止。所有 worktree 的 Python interpreter 與 Python entry-point 工具一律使用：
+每個 worktree 用自己的 `.venv`。Python 與 Python entry-point 工具一律這樣執行，其他執行檔直接呼叫：
 
 ```bash
 uv run --directory <worktree> --no-sync -- <command>
 ```
 
-非 Python 的獨立執行檔直接呼叫，不經 `uv run`。
+建立或重新同步開發環境時包含 `quality` group。受管理 lane（協作流程建立的 worktree）只由 Orchestrator 同步：
 
-`<lane>/.venv` 由該 lane 專用並隨 worktree 清除。修改 tracked dependency files 後，Orchestrator 先重跑 locked bootstrap，roles 再使用 `--no-sync`。`--no-sync` 不自動修復環境：環境與 lockfile 不符時讓指令失敗，由 Orchestrator 決定是否重跑 bootstrap。本 repo 的 Python 指令不使用 worktree 外的 interpreter。
+```bash
+uv sync --directory <worktree> --locked --group quality
+```
 
-Worktree 只隔離檔案，不隔離 ZCU／儀器、GUI subprocess 或固定 port 等共享資源。並行工作若會用到同一個 live resource，先安排使用順序，不能因為在不同 lane 就假定互不影響。Worktree 也不帶來硬體操作授權。
+Worktree 只隔離檔案。ZCU／儀器、GUI subprocess 與固定 port 仍是共享的，並行工作使用前先安排順序。Worktree 也不帶來硬體操作授權。
 
-完成條件：指定 interpreter 可用且已安裝 `quality` group；受管理 lane 的 locked bootstrap 成功。
+暫存檔放在 worktree 內；要留到 worktree 移除後的，放 `.agent_state/plans/<task>/scratch/`。必須用 `/tmp` 時，任務結束前刪除。
 
 ### 4. 實作與測試
 
-框架 UI 或 `zcu_lab/` 實驗定義有改動時，實作與 review 前讀 [UI 驗證](tests/README.md#ui-驗證)，依框架 ComponentDriver／實驗定義離線 probe 分支驗收。實驗定義的畫面改動也走 probe 分支；兩者都改時，兩種驗收都要做。
+框架 UI 或 `zcu_lab/` 實驗定義有改動時，實作與 review 前讀 [UI 驗證](tests/README.md#ui-驗證)，依該節驗收。
 
 優先使用內建工具。子字串替換先用 function 或 MCP 工具，其次用 Python script，不用 `sed`。
 
-測試遵循以下契約；新增、拆分或搬遷測試前，先讀 [tests/README.md](tests/README.md) 的套件結構、fixture 與搬遷規則，找出既有行為的 owner：
-
-- 測試位於 root `tests/`，檔名使用 `test_*.py`，以 `pytest` 涵蓋本次變更的主要行為與邏輯。
-- 測試目錄的路徑對應被測模組：含 `test_*.py` 的目錄必須對應一個實際存在的模組目錄。對應是模組層級，檔名不受約束。`apps`、`mcp_servers`、`migrations`、`scripts`、`tools` 與 `zcu_lab` 對應 repo root 的同名目錄，其餘對應 `lib/zcu_tools/` 之下。`contract` 與 `parity` 為保留名稱，豁免該段及其以下，但其前的路徑前綴仍須對應；新增保留名稱需使用者同意。
-- 路徑對應以 `tools/check_quality.py test-paths` 判定。判讀對象是本次改動觸及的路徑；若有既有違規，不以全庫總數判定本次改動。
-- 測試保持獨立、可重複、不依賴外部狀態。修改 module-level 集合、cache、registry 等 mutable state 後必須還原；共用狀態者在 module 前後比對，並由 guard 指出污染者。
-- 同一棵 tree 因測試選集或順序得出不同結論時，將該不穩定視為缺陷，不以偶然通過的結果驗收。
-
-#### 暫存檔生命週期
-
-| 生命週期 | 位置與清理方式 |
-| --- | --- |
-| 不長過 worktree | 放在 worktree 內。 |
-| 一張票 | `.agent_state/plans/<task>/scratch/<ticket>/`，收票時刪除。 |
-| 一個 task | `.agent_state/plans/<task>/scratch/`，task 封存時清理。 |
-| 跨 task 的 effort | `.agent_state/maps/<effort>/scratch/`，effort 結束時清理。 |
-| 永久 | 進 git：數據放在使用它的工具旁，結論寫進 ADR、README 或討論紀錄。 |
-| 必須使用 `/tmp` | 任務結束前刪除。 |
-
-`/tmp` 是 RAM-backed tmpfs，不讓平行 lanes 共用具名路徑。
-
-讀 base 或 pinned candidate 的檔案，用 `git show <sha>:<path>`；要執行它，用 `git worktree add --detach <worktree 外的暫存路徑> <sha>` 建臨時 worktree，跑完當場移除。Scratch 只放這次產生的腳本、輸出與收據，不放 repo 原始碼的複本。
-
-`.agent_state/` 最上層只有 `plans`、`maps`、`archives`、`worktrees`、`backlog`、`measurement-tasks`、`ratchet`、`benchmark` 與 `quality`，不放散檔，也不放沒有主人的 scratch。調查與研究的產出放在提出問題的 task 或 map 的 scratch；要留存的結論寫進 ADR 或 README 的決策條目，條目放不下時依[討論紀錄](docs/documentation.md#討論紀錄)提議另寫。每個 worktree 有主人與移除時機：票的 lane 在收票或放棄時、integration 在落地後、spike 在報告被接受時、小修改在合併後。移除包含 worktree、分支、設定 `PYTHONPYCACHEPREFIX` 時其下對應該 worktree 絕對路徑的 bytecode 目錄，與空掉的上層目錄。保留下來的證據以能重新核對結論為準，原始大檔在 task 封存時刪除。
+用 `pytest` 涵蓋本次變更的主要行為與邏輯。新增、拆分或搬遷測試前，讀 [測試套件](tests/README.md)，找出既有行為的 owner、路徑對應與 fixture。測試保持獨立、可重複；換選集或順序就改變結論的測試是缺陷，不以偶然通過的結果驗收。
 
 ### 5. 完成前驗證
 
 依序完成：
 
 1. 執行 targeted tests 與 affected type and lint checks。
-2. 執行 `tools/gate.py --base <ref>`。預設會對受影響檔案執行 Ruff import sorting 與 formatter，再執行其餘 gate 檢查。
+2. 執行 `tools/gate.py --base <ref>`。它會先改寫受影響檔案的 import 排序與格式。
 3. Formatter 若改變程式碼，重跑受影響的 tests、type checks 與 lint checks。
-4. 依風險執行 broader Pyright 與 parallel pytest；全樹型別以 `tools/check_ratchet.py --base <ref> --detector pyright --full-pyright` 和 baseline 比較，原始全樹 Pyright 的既有錯誤照實列出即可，見 [tools/README.md](tools/README.md)。
+4. 依風險執行 broader Pyright 與 parallel pytest，見 [重計算執行器](tools/README.md#重計算執行器)。全樹型別和 baseline 比較，既有錯誤照實列出即可。
 5. 改動 tracked 程式碼時，執行 `tools/doc_relations.py <base>`，依 [文件之間的關聯](docs/documentation.md#文件之間的關聯) 給每一筆處置。
 6. 執行 `git diff --check`。
 
-受管理 lane 的 Python 指令繼續遵循第 3 節。完成回報列出無法執行或依風險略過的檢查及原因。
+完成回報列出無法執行或依風險略過的檢查及原因。

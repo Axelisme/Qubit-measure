@@ -309,7 +309,6 @@ def test_operation_progress_device_setup_bars(fx):
         assert resp["result"]["active"] is True
         bar = resp["result"]["bars"][0]
         assert bar["token"] == 1
-        assert bar["maximum"] == 10 and bar["value"] == 3
         assert bar["n"] == 3 and bar["total"] == 10
         assert bar["eta_s"] is not None and bar["eta_s"] >= 0
         assert "Ramp" in bar["format"]
@@ -386,8 +385,6 @@ def test_operation_progress_serializes_live_bars(fx):
         assert resp["ok"] is True
         assert resp["result"]["active"] is True
         bars = {b["token"]: b for b in resp["result"]["bars"]}
-        assert bars[1]["maximum"] == 100
-        assert bars[1]["value"] == 23
         assert bars[1]["percent"] == 23.0
         assert bars[1]["n"] == 23 and bars[1]["total"] == 100
         assert "Rounds" in bars[1]["format"]

@@ -25,7 +25,7 @@ description: GUI 操作。透過 measure-gui MCP 連線或啟動 GUI、執行量
 
 ## 2. 選擇 MCP 入口與 tab
 
-工具選擇與共用 execution 生命週期依 server instructions。Client 延後載入 tools 時，先搜尋 recipe 或共用分析／控制工具。參數與回覆查工具描述及 [Measure MCP〈固定工具與 RPC〉](../../../lib/zcu_tools/mcp/measure/README.md#固定工具與-rpc)。依其 [〈日常與細部操作〉](../../../lib/zcu_tools/mcp/measure/README.md#日常與細部操作) 選符合目標的 recipe 或細部 RPC。執行 recipe 前，按 server instructions 讀 schema 與 `recipe_guide(adapter)`；分析既有資料與接手互動分析，分別查 [〈分析、互動與寫回〉](../../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回) 的 `tab_analyze` 和 `tab_interact`。按 [Measure task〈開 round ticket〉](../measure-task/SKILL.md#3-開-round-ticket) 決定是否需補量測。
+工具選擇與共用 execution 生命週期依 server instructions。Client 延後載入 tools 時，先搜尋 `recipe_run` 或共用分析／控制工具。參數與回覆查工具描述及 [Measure MCP〈固定工具與 RPC〉](../../../lib/zcu_tools/mcp/measure/README.md#固定工具與-rpc)。依其 [〈日常與細部操作〉](../../../lib/zcu_tools/mcp/measure/README.md#日常與細部操作) 選符合目標的 recipe 或細部 RPC。執行 recipe 前，讀該 recipe 檔與 `recipe_guide(adapter)`；要改流程時依 [Measure task〈執行並留下證據〉](../measure-task/SKILL.md#4-執行並留下證據) 用任務目錄的副本。分析既有資料與接手互動分析，分別查 [〈分析、互動與寫回〉](../../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回) 的 `tab_analyze` 和 `tab_interact`。按 [Measure task〈開 round ticket〉](../measure-task/SKILL.md#3-開-round-ticket) 決定是否需補量測。
 
 需要調整等待或接續同一 execution 時，讀 [Measure MCP〈Runtime 與回覆〉](../../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。裝置 setup 的等待與非同步入口另見 [〈Device setup 的等待〉](../../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)。
 
@@ -35,7 +35,7 @@ Guard 依操作需要讀完整觀察：tab 用 `tab.snapshot`，SoC 用 `soc.inf
 
 讀寫作用中 point 的參數、library 或 aliases 前，依 [Measure MCP〈Point 檔案讀寫〉](../../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫) 取得檔案與已安裝版本。直接編輯前依該節確認 holder，編輯後呼叫 reload，依回覆的 revision 核對安裝；watcher 先安裝時也依該節核對。再把證據交回 round。
 
-完成條件：入口、schema、tab 選擇與必要 guard 已核對，複製來的過時參數已重新校準，或仍暫停使用。
+完成條件：入口、recipe 輸入、tab 選擇與必要 guard 已核對，複製來的過時參數已重新校準，或仍暫停使用。
 
 ## 3. 執行並核對保存
 

@@ -279,7 +279,9 @@ def test_toggle_same_name_tabs_forms_and_idle_close(workflow_window, tmp_path):
     assert driver.observe(object_name="empty_tabs_hint").visible
 
 
-def test_workflow_pane_shows_single_active_leaf_once(workflow_window, tmp_path):
+def test_workflow_pane_follows_the_live_path_from_operation_to_root(
+    workflow_window, tmp_path
+):
     _, window = workflow_window
     driver = ComponentDriver(window)
     toggle_tab_family(driver)
@@ -289,23 +291,18 @@ def test_workflow_pane_shows_single_active_leaf_once(workflow_window, tmp_path):
     # The operation scope is published after the lifecycle turns running.
     qt_until(
         lambda: (
-            driver.observe(object_name="workflow.active_path").text
+            driver.observe(object_name="workflow.live_paths").text
             == "workflow:synthetic/operation#1"
         ),
         label="operation scope published",
     )
     _shot(driver, tmp_path, "scope-02-running")
-    active = driver.observe(object_name="workflow.active_path")
-    leaves = driver.observe(object_name="workflow.live_paths")
-    assert active.visible and active.text == "workflow:synthetic/operation#1"
-    assert not leaves.visible
+    assert driver.observe(object_name="workflow.live_paths").visible
     driver.click("Stop")
     qt_until(lambda: _status(driver, "cancelled"), label="scope root cancelled")
     _shot(driver, tmp_path, "scope-03-cancelled")
-    assert (
-        driver.observe(object_name="workflow.active_path").text == "workflow:synthetic"
-    )
-    assert not driver.observe(object_name="workflow.live_paths").visible
+    paths = driver.observe(object_name="workflow.live_paths")
+    assert paths.visible and paths.text == "workflow:synthetic"
 
 
 def test_failed_run_shows_author_error_until_the_next_run(workflow_window, tmp_path):
@@ -354,9 +351,7 @@ def test_failed_run_shows_author_error_until_the_next_run(workflow_window, tmp_p
     assert run_to("cancelled", stop=True) == ""
 
 
-def test_workflow_pane_keeps_active_chain_and_two_live_leaves(
-    workflow_window, tmp_path
-):
+def test_workflow_pane_lists_each_forked_live_path(workflow_window, tmp_path):
     ctrl, window = workflow_window
 
     @workflow("forked", "Synthetic simultaneous live leaves")
@@ -386,9 +381,7 @@ def test_workflow_pane_keeps_active_chain_and_two_live_leaves(
     # Ask retains both authored children until the scenario sends Stop.
     qt_until(lambda: _status(driver, "waiting"), label="forked Ask accepted")
     _shot(driver, tmp_path, "fork-two-leaves")
-    active = driver.observe(object_name="workflow.active_path")
     leaves = driver.observe(object_name="workflow.live_paths")
-    assert active.visible and active.text == "workflow:forked"
     assert leaves.visible and leaves.text == (
         "workflow:forked/left#1\nworkflow:forked/right#1"
     )

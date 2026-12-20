@@ -117,10 +117,6 @@ def tab_operation_state(
             "has_context": bool(interaction.has_context),
             "has_active_context": bool(interaction.has_active_context),
             "has_soc": adapter.ctrl.has_soc(),
-            "has_run_result": bool(interaction.has_run_result),
-            "has_analyze_result": snap.analysis.has_result,
-            "has_post_analyze_result": snap.post_analysis.has_result,
-            "has_figure": bool(snap.analysis.figures),
         },
         **project_save_snapshot(snap.artifacts, run_id=snap.run.run_id).model_dump(
             mode="json"
@@ -128,7 +124,6 @@ def tab_operation_state(
         "raw_data": project_raw_data_state(
             snap.artifacts, run_id=snap.run.acquisition_run_id
         ).model_dump(mode="json"),
-        "result_source_path": snap.run.source_path,
         # Revisions distinguish replacements even when availability and source
         # path stay unchanged. Payload arrays remain with the application owner.
         "result_state": {

@@ -15,7 +15,6 @@ from zcu_tools.gui.app.measure.lab import CatalogReloadPolicy
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.services.workflow_attachment import Attachment
 from zcu_tools.gui.catalog_loader import SourcePackage
-from zcu_tools.mcp.measure.recipe_api import RecipeDeclaration
 from zcu_tools.resources.entry.registry import ComponentRegistry
 
 import zcu_lab
@@ -51,7 +50,6 @@ class LabDefinitions[C]:
     templates maps persistent template IDs to module/waveform definitions; empty
     is valid. workflow_attachments contains ordered native/form pairs sharing
     opaque context C; empty means no workflows, otherwise first is the default.
-    recipes contains ordered MCP recipe declarations; empty means no recipes.
     catalog_reload_policy declares monitored package paths and reload boundaries.
     logging_namespaces lists extra logger namespace prefixes; empty adds none.
     fluxdep_export_planner maps a derived flux frame to component period writes
@@ -69,7 +67,6 @@ class LabDefinitions[C]:
     register_experiments: ExperimentRegistrar
     templates: Mapping[str, TemplateDef]
     workflow_attachments: tuple[Attachment[C], ...]
-    recipes: tuple[RecipeDeclaration, ...]
     catalog_reload_policy: CatalogReloadPolicy
     logging_namespaces: tuple[str, ...]
     fluxdep_export_planner: ExportPlanner
@@ -98,7 +95,6 @@ def lab_definitions() -> LabDefinitions[Calibrated]:
     from zcu_lab.components import register_all as register_components
     from zcu_lab.definitions import register_all as register_experiments
     from zcu_lab.fluxdep_export import plan_fluxdep_export
-    from zcu_lab.recipes import RECIPES
     from zcu_lab.templates import TEMPLATES
     from zcu_lab.workflows.registry import build_registry
 
@@ -115,7 +111,6 @@ def lab_definitions() -> LabDefinitions[Calibrated]:
         register_experiments=register_experiments,
         templates=MappingProxyType(TEMPLATES),
         workflow_attachments=build_registry(),
-        recipes=RECIPES,
         catalog_reload_policy=CatalogReloadPolicy(
             sources=(
                 SourcePackage("zcu_tools", Path(zcu_tools.__file__).resolve().parent),

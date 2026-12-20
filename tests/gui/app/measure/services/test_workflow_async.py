@@ -102,3 +102,17 @@ def test_pending_request_is_answerable_before_worker_return(retained_ask, tmp_pa
         for event in map(json.loads, journal.read_text().splitlines())
         if event["kind"] == "question_answered"
     ] == [question["request_id"]]
+
+
+@pytest.mark.parametrize("scope", ["workflow", "workflow:asking"])
+def test_root_cancel_keeps_a_question_nobody_read(retained_ask, scope):
+    control, _harness, _author, _tab, _token, worker = retained_ask
+    status = control.status(RUN_ID)
+    assert status is not None and status.pending is not None
+    assert control.cancel(RUN_ID, scope).accepted
+    worker.join(30)  # The accepted cancel releases the author from its Ask.
+    assert not worker.is_alive()
+    exchange = control.tabs()[0].last_exchange
+    assert exchange is not None
+    assert exchange.question["request_id"] == status.pending.request_id
+    assert (exchange.answer, exchange.state) == (None, "cancelled")

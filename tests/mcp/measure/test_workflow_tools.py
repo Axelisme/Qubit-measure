@@ -54,16 +54,15 @@ def test_workflow_tools_forward_explicit_targets_and_preserve_native_reply(
         client.context.session.close()
 
 
-@pytest.mark.parametrize("cancelled", [True, False])
-def test_cancel_workflow_forwards_scope_expected_and_preserves_ack(tmp_path, cancelled):
+@pytest.mark.parametrize("accepted", [True, False])
+def test_cancel_workflow_forwards_scope_expected_and_preserves_ack(tmp_path, accepted):
     seen = []
     acknowledgement = {
         "tab_id": "workflow-1",
         "run_id": "native",
-        "native": {"active_path": "script/iteration#2/operation#1/acquire#3"},
-        "cancelled": cancelled,
-        "reason": "scope cancellation requested" if cancelled else "sequence mismatch",
-        "active_path": "script/iteration#2/operation#1/acquire#3",
+        "native": {"live_paths": ["script/iteration#2/operation#1/acquire#3"]},
+        "accepted": accepted,
+        "reason": "scope cancellation requested" if accepted else "sequence mismatch",
     }
 
     def respond(method, params):

@@ -7,7 +7,13 @@ from typing import TYPE_CHECKING, Any
 
 from qtpy.QtWidgets import QComboBox, QFormLayout, QLabel, QWidget
 
-from zcu_tools.device.sgs100a import RohdeSchwarzSGS100A
+from zcu_tools.device.sgs100a import (
+    MAX_FREQ_HZ,
+    MAX_POWER_DBM,
+    MIN_FREQ_HZ,
+    MIN_POWER_DBM,
+    RohdeSchwarzSGS100A,
+)
 from zcu_tools.gui.session.devices.base import BaseDeviceAdapter, DeviceCapabilities
 from zcu_tools.gui.session.ui.eval_field import EvalNumericField
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
@@ -40,12 +46,18 @@ class _SGS100APanel(QWidget):
         form.addRow("Output:", self._output_combo)
 
         self._freq_field = EvalNumericField(
-            minimum=1e6, maximum=20e9, decimals=3, parameter_provider=parameter_provider
+            minimum=MIN_FREQ_HZ,
+            maximum=MAX_FREQ_HZ,
+            decimals=3,
+            parameter_provider=parameter_provider,
         )
         form.addRow("Freq (Hz):", self._freq_field)
 
         self._power_field = EvalNumericField(
-            minimum=-120, maximum=30, decimals=2, parameter_provider=parameter_provider
+            minimum=MIN_POWER_DBM,
+            maximum=MAX_POWER_DBM,
+            decimals=2,
+            parameter_provider=parameter_provider,
         )
         form.addRow("Power (dBm):", self._power_field)
 

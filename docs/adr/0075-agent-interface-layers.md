@@ -16,7 +16,7 @@ Agent 要能判斷從哪一層開始、何時介入、去哪裡取得前一步�
 | --- | --- | --- |
 | L0 實驗環境與硬體 | SoC、driver、program 由 L1 owner 操作，使用者與 agent 均不直接控制 | 沒有直接入口 |
 | L1 GUI／Notebook | 儀器、實驗、完整 cfg、單次分析與保存。Notebook 供使用者；agent 用 [Measure 固定工具與 RPC](../../lib/zcu_tools/mcp/measure/README.md#固定工具與-rpc) | Agent 決定何時在實驗步驟間介入 |
-| L2 Recipe | [Recipe 工具](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)編排 GUI，可串多個 tab 或實驗 | Agent 選輸入、接受輸出，只在作者交接時介入 |
+| L2 Recipe | [Recipe 工具](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)編排 GUI，可串多個 tab 或實驗 | Agent 選 recipe 檔與輸入、接受輸出，也可執行自己改寫的副本；執行中只在作者交接時介入 |
 | L3 Workflow | [Workflow 工具](../../lib/zcu_tools/mcp/measure/README.md#workflow-tools)啟動 Measure 承載的實驗流程，不經實驗 tab | 作者決定何時提問，agent 可控制 Stop 與 tunables |
 | [L3 跨實驗整合分析](#l3-跨實驗整合分析) | 腳本直接使用 lib 分析工具 | Agent 判讀證據並選下一步 |
 
@@ -36,9 +36,23 @@ Recipe 透過 GUI owner 操作。Workflow 在 Measure 宿主持有的[同一次 
 
 **規則。** L1 由 agent 選擇何時停下或修正。L2 與 L3 workflow 由作者決定交接；等待 Run 或 Analyze 不等於提問。驗證答案後，是否採用寫回仍由作者決定。跨實驗分析則由程式管理前置條件、計算與發布，agent 可判讀、中途改選分析或重做。Recipe 與 workflow 共用 [ADR-0095 的等待、Ask 及取消契約](0095-workflow-recipe-cooperation.md#async-協作與控制命令)；需要向 agent 補問輸入時走 [Ask 的輸入題](0095-workflow-recipe-cooperation.md#通用契約只有-ask-與正常結束)，不同於 [Recipe 因缺參結束](../../lib/zcu_tools/mcp/measure/README.md#取消與缺參)。
 
-Recipe 輸入由作者宣告。Framework 從 pydantic `BaseModel` 產生 MCP schema，不渲染 GUI Form；lab 用 [RecipeInputs 慣例](../../zcu_lab/recipes/README.md)，workflow 表單則由宿主提供。`target`、`reuse_tab_id`、`overrides` 是各 recipe 按需宣告的欄位，不放在基底；避免把開窗、重用或覆寫的選擇變成 framework 政策。各欄位與開 tab、Reset 的用法見 [Measure recipe 輸入](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)。
+Recipe 輸入由作者宣告。Framework 用作者的 pydantic `BaseModel` 驗證輸入，拒絕時才把它的 JSON schema 回給 agent，不渲染 GUI Form；lab 用 [RecipeInputs 慣例](../../zcu_lab/recipes/README.md)，workflow 表單則由宿主提供。`target`、`reuse_tab_id`、`overrides` 是各 recipe 按需宣告的欄位，不放在基底；避免把開窗、重用或覆寫的選擇變成 framework 政策。各欄位與開 tab、Reset 的用法見 [Measure recipe 輸入](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)。
 
 **依據。** 使用者 2026-10-12 裁定[誰選交接點](../discussions/2026-10-12-agent-interface-layers.md#討論中使用者的判斷與修正)，2026-10-21 裁定[作者慣例與實驗無關的驅動分開](../discussions/2026-10-21-recipe-interface-redesign.md)，2026-11-20 確認[自行宣告 overrides](../discussions/2026-11-20-logical-cfg-paths-and-overrides.md)與 [target、reuse_tab_id](../discussions/2026-11-20-two-qubit-recipes.md)。
+
+### 用路徑執行 recipe
+
+**規則。** 一個 recipe 是一個 Python 檔。Agent 先讀檔看流程與輸入，再用 `recipe_run(path, inputs)` 執行。MCP 不替 recipe 註冊工具，也不按檔名發現 recipe。每次執行都丟掉 MCP process 裡整個 lab 套件的舊模組，從磁碟上現在的原始碼載入；執行中的 recipe 一直用啟動時的程式碼。這樣 agent 看得到也改得了流程，改完不必重啟 MCP，工具清單也不隨 recipe 數量變長。載入範圍與錯誤見 [Measure MCP〈執行 recipe 檔〉](../../lib/zcu_tools/mcp/measure/README.md#執行-recipe-檔)。
+
+**邊界。** `recipe_run` 在 MCP process 執行可信的 Python，不是 sandbox。Agent 本來就有 shell，能力沒有變大。Recipe 對 GUI 與硬體的操作仍只經 `RecipeSession`，每個命令由 GUI owner 放行。量測 agent 對共用的 `zcu_lab/recipes/` 只讀，改寫的副本放在自己的任務目錄，以免臨時改動影響別的任務。這是角色規則，`recipe_run` 不按路徑攔截。實驗與 workflow 仍明確註冊。
+
+**否決的選項。**
+- 每個 recipe 註冊一個工具：在 main `b6097998d`，80 個工具的定義共 203,896 字元，52 個 recipe 佔 89%（實測 `tools/list`，把每個工具的 compact JSON 字元數加總，非 ASCII 不跳脫）。Agent 看得到參數，看不到流程，改檔也要重啟 MCP。
+- `recipe_run(name)` 加查詢 schema 的工具，保留註冊表：清單會變短，但改檔仍要重啟，agent 也不能執行自己的 recipe。
+- 用 YAML 描述 recipe：recipe 有分支與寫回問答，要另造一套流程語法。
+- 由 lab 列出要重新載入的模組：重載整個 lab 套件一樣快，不必多維護一份清單。
+
+**依據。** 使用者 2026-12-20 裁定。
 
 ### Async 協作與控制命令
 

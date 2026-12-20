@@ -78,14 +78,13 @@ def folded_origin_batch(
     duration: float,
     *,
     shift: float = 0.0,
-    phase_only: bool = False,
     relative_phase: float = 0.0,
 ) -> TimelineBatch:
     """Describe proportional sampled lines over the same physical interval."""
     count = len(initial)
     frequency = 1.125
     # Keep all tested time coordinates nonnegative after translating the clock.
-    start = 160.0 if phase_only else 160.0 - shift
+    start = 160.0 - shift
     pulse = replace(
         track(count, envelope, start=start, duration=duration),
         port="a",

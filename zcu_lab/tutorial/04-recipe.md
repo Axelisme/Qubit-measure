@@ -78,8 +78,8 @@ async def power_map(
 DEFINITION = power_map
 ```
 
-`RecipeSession` 由 runtime 傳入，不是 MCP input。
-`@recipe` 從第二個參數的 inputs model 推導 MCP JSON schema，並驗證呼叫輸入。
+`RecipeSession` 由 runtime 傳入，不是 `recipe_run` 的 inputs。
+`@recipe` 取第二個參數的 inputs model 驗證呼叫輸入。輸入不合時，回覆附上它的 JSON schema。
 Inputs 不渲染 GUI Form，不另寫 input_schema。
 Recipe 可以開多個 adapter，因此宣告不設 adapter_name。
 Report 是作者選擇的具名 model，不需要 SummaryParameter、SummaryEstimate 或空的 summary 宣告。
@@ -165,24 +165,21 @@ Runtime 回 `cancelled`、`report=null` 與 `runs`。若收尾 Save 拋錯，可
 
 Lab async 函式的 await 與序列執行限制遵循 [ADR-0095](../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。
 
-## 4. 把宣告加入明確清單
+## 4. 執行 recipe 檔
 
-在 `zcu_lab/recipes/__init__.py` 加入 import：
+Recipe 不需註冊。檔案結尾的 `DEFINITION = power_map` 就是執行入口。GUI 已連線、校準與硬體授權都備妥時，用路徑執行：
 
-```python
-from .power_map import DEFINITION as POWER_MAP
+```text
+recipe_run(path="zcu_lab/recipes/power_map.py", inputs={"target": "Q1"})
 ```
 
-再在 `RECIPES` tuple 加入 `POWER_MAP,`。
-只新增檔案不會出現 MCP tool，import 也不自動註冊或開始量測。
-[mcp_servers/measure.py](../../mcp_servers/measure.py) 把清單注入 session 與 tool table。
-要從 MCP 使用新 recipe 時，重啟 MCP server 重新載入清單。
-GUI 的 Reload experiments 只更新 adapter catalog，不更新另一個 process 的 recipe registry。
-若也新增 adapter，先在 GUI 重載 catalog 或重啟 GUI，再連線。
+每次執行都重新讀檔，改完直接再呼叫一次，不必重啟 MCP server。改動的生效範圍與載入錯誤見 [Measure MCP〈執行 recipe 檔〉](../../lib/zcu_tools/mcp/measure/README.md#執行-recipe-檔)。
+只想改一次量測的流程時，把檔案複製到任務目錄再改，用新路徑執行。
+若也新增 adapter，先在 GUI 重載 catalog 或重啟 GUI，再執行。
 
 ## 5. 離線驗證 recipe 流程
 
-從 repo 根目錄執行下面的範例。它直接執行已註冊的 Echo recipe，不啟動 MCP server、GUI 或儀器。
+從 repo 根目錄執行下面的範例。它直接執行 Echo recipe 檔，不啟動 MCP server、GUI 或儀器。
 [`make_client`](../../tests/mcp/measure/_support.py) 建立程序內測試 session，記錄 recipe 送出的請求。
 [`SyntheticGui`](../../tests/mcp/measure/_script_recipe_support.py) 為 Run 與 Save 提供合成回覆。
 本例提供 Analyze 摘要和 T₂ 寫回候選，再回答「拒絕寫回」。兩個 helper 都是本 repo 的內部測試支援，不是安裝後的公開 API。
@@ -194,11 +191,9 @@ from tempfile import TemporaryDirectory
 
 from tests.mcp.measure._script_recipe_support import SyntheticGui
 from tests.mcp.measure._support import make_client
-from zcu_lab.assembly import lab_definitions
 
-name = "t2echo"
+path = "zcu_lab/recipes/t2echo.py"
 inputs = {"max_delay_us": 42.0}
-(recipe,) = (item for item in lab_definitions().recipes if item.name == name)
 owner = SyntheticGui()
 
 
@@ -228,9 +223,11 @@ def respond(method: str, params: dict[str, object]) -> dict[str, object]:
 
 
 with TemporaryDirectory() as directory:
-    client = make_client(Path(directory), respond, recipes=(recipe,))
+    client = make_client(Path(directory), respond)
     try:
-        waiting = client.call(name, {**inputs, "timeout": 10}).data
+        waiting = client.call(
+            "recipe_run", {"path": path, "inputs": inputs, "timeout": 10}
+        ).data
         assert waiting["status"] == "waiting", waiting
         pending = waiting["pending_question"]
         final = client.call(
@@ -258,7 +255,7 @@ PY
 ```
 
 成功時最後一行是 `Echo: writeback skipped; one Save requested for the completed Run.`
-要換測別的 recipe，改 `name`、`inputs`、`respond` 和斷言，保留 session 的建立與關閉。
+要換測別的 recipe，改 `path`、`inputs`、`respond` 和斷言，保留 session 的建立與關閉。
 若案例不提問，直接檢查第一次呼叫的終態，不送 `answer_and_wait`。
 不要用一律回成功的回覆補齊未知的請求。先核對 recipe 為何送出該請求，再為案例提供對應結果。
 
@@ -281,7 +278,6 @@ recipe_guide(adapter="twotone/power_map")
 跨機 client 不一定能存取該目錄。
 工具不讀圖、不執行量測，也不把 Python docstring 當作 guide。
 
-用 MCP tools/list 確認 power_map 工具已註冊，再查 adapter guide 核對操作步驟。
-Unknown tool 時檢查 RECIPES 並重啟 MCP server。
+執行前查 adapter guide 核對操作步驟。
 Adapter 查詢失敗時檢查 GUI catalog 與重載狀態。
 看到 guide 只證明文件能讀取，不代表校準齊全或已允許操作硬體。

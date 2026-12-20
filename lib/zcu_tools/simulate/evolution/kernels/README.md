@@ -8,7 +8,7 @@
 
 ## 選路圖
 
-1. [`_planning`](../_planning.py)按 drive、flux、plateau 和明示邊界切段。[同載波合併](../_carrier_fold.py)在每列先比帶符號 carrier。整群的 pulse 起點、長度與原生 `sample_ns` 網格必須相同，包絡只可差一個複數常數，不重採樣。Sampled 包絡以最大絕對實部或虛部的樣本定比例，對放大後的複數樣本逐項比，relative tolerance 為八倍 float64 epsilon，absolute tolerance 為零。零樣本不能藏真實的 drive。符合才用相對相位和增益折進同一組 I/Q 運算子；任一不符就保留整群。原 tracks 與 capture 不改。
+1. [`_planning`](../_planning.py)按 drive、flux、plateau 和明示邊界切段。[同載波合併](../_carrier_fold.py)在每列先比帶符號 carrier。整群的 pulse 起點、長度與原生 `sample_ns` 網格必須相同，包絡只可差一個複數常數，不重採樣。Sampled 包絡以最大絕對實部或虛部的樣本定比例，對放大後的複數樣本逐項比，relative tolerance 為八倍 float64 epsilon，absolute tolerance 為零。零樣本不能藏真實的 drive。符合才折疊；任一不符就保留整群。折疊用第一條非零縮放量的線為基準。同參考時刻直接減相位，異參考時刻先精確求時間差。相對係數決定虛擬 I/Q 運算子與配方身分，列上的共同相位決定播放；原 tracks 與 capture 仍保留完整輸入。
 2. [`_dispatch`](../_dispatch.py)從切好的幾何、已知輸入與完整 acquire 的準備鍵用量提出候選，不讀實驗名稱。`families` 過濾折疊後的候選。白名單不改 guard 或用量；被成本捷徑擱置的允許 family，仍可在最後一輪嘗試。Prefix 用 CPU。單音平頂與成形報價從同一份 acquire inventory 取得獨立執行列：每個前綴只計代表，後綴排除已採用前綴的副本。各 Schedule 分開計價，worker 借用 caller 分母。
 3. 先判前置條件，再判精度。Kernel 把僅精度遭拒而仍可執行的列另行回報，讓 classifier 暫記首次的可執行退路。用盡候選是否可照跑及哪些失敗不能重選，見 [ADR-0078〈前置條件、guard 與數值失敗〉](../../../../../docs/adr/0078-evolution-module-boundary.md#前置條件guard-與數值失敗)，診斷見 [Evolution 的失敗契約](../README.md#accuracy-failures-and-lifecycle)。
 4. Floquet 若要等 live density，先發 provisional plan。Worker 在該列起點完成檢查。若拒收，density 保持原值，以原 acquire 順序重選剩餘允許候選再推進；不拆鄰列已排出的 chain。[`direct_plans`](../_dop853_dispatch.py)在整份已分類表或 worker 的完整 timeline 上組 chain。同一 timeline、同一 direct family 的相鄰列首尾相接才串鏈。Live 拒收後才選的 DOP853 列不入現有 chain；以自己的末態交還 timeline 的下一列。
@@ -60,10 +60,10 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 - [`ShapedSambeKernel`](shaped_sambe.py)要求非零 peak、`|f| ≥ 0.03 GHz`、`m ≤ 32`，包絡斜率 ≤ `2·peak·|f|·m`、peak drive bound ≤ `0.5·|f|·m`。取能讓實／複數運動指標 ≤ `0.01/0.0025` 且 secular split ≤ `0.01` 的最少子週期。用相鄰 cutoffs 2/3 或 3/4、4 或 8 個幅度 nodes，使累計 spectral 加插值估計 ≤ `B/2`。有轉移且要合併整週期凍結區塊，再以完整區塊長度重查 split。未放行依[選路圖](#選路圖)試剩餘候選。矩陣的 [`test_guard_edge_density` / `KNOWN_EDGE_ERRORS["shaped_sambe"]`](../../../../../tests/simulate/evolution/contract/test_accuracy_matrix.py)記 strict xfail，不把 guard 當精度證明。
 - [`PeriodTableKernel`](period_table.py)用 8 個幅度 Chebyshev nodes、16 個 phase samples；motion ≤ `0.05`、amplitude-band bandwidth ≤ `0.5`、split ≤ `0.01`，不隨 B 變。拒收依[選路圖](#選路圖)試剩餘候選。DC 可直接積分，預設 routing 讓 DOP853 先於它。與 `shaped_sambe` 共用[含轉移的浴估計與尾段規則](#算法-owner)。
 
-折疊後的同載頻線仍有兩處會受時間原點影響：
+折疊後的同載頻線以相對相位建立配方，共同相位留給播放。兩族都不以時間原點分割頻譜。
 
-- [`period_table`](period_table.py) 建表時每個載波週期取 16 個固定相位。[播放](_period_table.py)把混疊到同一頻槽的 `+8` 諧波當作 `−8` 重建。共同相位折進 port 後，混疊誤差隨這個相位變動。放行判定不再隨原點變動。
-- [`shaped_sambe`](shaped_sambe.py) 只在同一折疊 port 有超過九個相近載頻時才嘗試共用插值頻譜，另外須符合[載頻分組條件](../_carrier_plan.py)。換原點時，各載頻的共同相位平移量不同，原本相同的折疊配方可能分開。拆開的組若不再符合條件，就逐載頻建構頻譜，不做載頻插值。選諧波截斷時比較的頻譜也跟著換，可能選到不同的截斷值。[載頻插值](_carrier_reuse.py)對每個區塊的探針使用 `1e−7` 容差。
+- [`period_table`](period_table.py) 以折疊線的第一個非零尺度相位為基準，在每載波週期取 16 個樣本。`+8` 與 `−8` 諧波仍混疊到同一頻槽，但換時間原點時，取樣的物理相位不變。Fourier 係數留在取樣的相位座標，[播放](_period_table.py)用同一座標求值。Guard 和直接積分尾段沿用原契約。
+- [`shaped_sambe`](shaped_sambe.py) 只在同一折疊 port 有超過九個相近載頻時才嘗試共用插值頻譜，另外須符合[載頻分組條件](../_carrier_plan.py)。頻譜分組只讀相對折疊配方；共同相位不分割載頻群。物理上不同的相對配方不併組。不符合分組條件時仍逐載頻建構頻譜。[載頻插值](_carrier_reuse.py)對每個區塊的探針使用 `1e−7` 容差。
 
 單線不折疊，相位留在列上，不受這兩處影響。
 

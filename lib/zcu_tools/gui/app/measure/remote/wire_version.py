@@ -49,8 +49,10 @@ from __future__ import annotations
 # Draft replies omit wrapper tag leaves, report authored list items and preserve JSON boolean changes; writeback submission errors use Spec paths.
 # operation.active reports all live handles with by, doing and elapsed_s.
 # workflow.cancel defaults to the workflow root; workflow.answer requires answer.
-WIRE_VERSION = 155
+# Scope positions are live_paths only; cancel receipts use accepted and carry no position.
+# Replies drop constant and duplicated fields; last_exchange is null while an Ask waits.
+WIRE_VERSION = 157
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 188
+GUI_VERSION = 190

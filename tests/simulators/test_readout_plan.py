@@ -524,8 +524,34 @@ def test_drive_support_preserves_native_gap_and_carrier_phase_relative_to_readou
     expected_phase = np.pi / 6 + 2 * np.pi * 297.7419989 * (
         (np.array([23126, 59171]) + 904 - 7) / 430.08
     )
-    onset_phase = track.phase_rad + 2 * np.pi * track.frequency_ghz * track.start_ns
+    np.testing.assert_allclose(track.phase_rad, [np.pi / 6] * 2, rtol=0, atol=1e-15)
+    assert track.phase_reference_ns == Fraction(700000, 43008)
+    onset_phase = track.phase_at_ns(track.start_ns, np.arange(2, dtype=np.int64))
     np.testing.assert_allclose(onset_phase, expected_phase, rtol=0, atol=1e-9)
+
+
+def test_drive_phase_at_onset_subtracts_ticks_before_rounding() -> None:
+    clock = TimeBase(Fraction(3000))
+    event = replace(
+        pulse(0),
+        start_ticks=np.array([1, 2], dtype=np.int64),
+        duration_ticks=np.full(2, 24, dtype=np.int64),
+        frequency_mhz=np.full(2, 1000.0),
+        phase_deg=np.zeros(2),
+        phase_reference_ticks=0,
+    )
+    points = np.arange(2, dtype=np.int64)
+    expected = 2 * np.pi * np.array([1 / 3, 2 / 3])
+    for translation in (0, 3 * 2**41):
+        shifted = replace(
+            event,
+            start_ticks=event.start_ticks + translation,
+            phase_reference_ticks=translation,
+        )
+        track = readout_plan.drive_track(shifted, "qubit", {}, time_base=clock)
+        np.testing.assert_allclose(
+            track.phase_at_ns(track.start_ns, points), expected, rtol=0, atol=1e-12
+        )
 
 
 @pytest.mark.parametrize("scale", [1, 4])

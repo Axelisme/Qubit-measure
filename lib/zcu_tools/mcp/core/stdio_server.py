@@ -21,6 +21,7 @@ import json
 import sys
 import traceback
 from collections.abc import Callable
+from contextlib import redirect_stdout
 from dataclasses import dataclass
 from typing import Any, TextIO
 
@@ -199,7 +200,9 @@ def run_stdio_loop(
     ``server_version`` is the ``serverInfo.version`` reported on ``initialize``.
     input_stream/output_stream optionally supply caller-owned text streams; the
     loop does not close them. Defaults use process stdin/stdout; absent process
-    streams raise RuntimeError before dispatch.
+    streams raise RuntimeError before dispatch. From on_start until
+    the loop ends, Python prints go to stderr, so they cannot mix with replies; a
+    child process that inherits stdout still writes there.
 
     A ``RuntimeError`` carrying a ``reason`` attribute (set from the GUI wire error
     envelope) has its tag appended to the tool-error text, so an agent can branch
@@ -215,31 +218,33 @@ def run_stdio_loop(
         _use_utf8(incoming)
     if output_stream is None:
         _use_utf8(outgoing)
-    if hooks.on_start is not None:
-        hooks.on_start()
+    # Tools may run user scripts; one stray print would corrupt the JSON stream.
+    with redirect_stdout(sys.stderr):
+        if hooks.on_start is not None:
+            hooks.on_start()
 
-    while True:
-        try:
-            line = incoming.readline()
-            if not line:
-                if hooks.on_cleanup is not None:
-                    hooks.on_cleanup()
-                break
-            line = line.strip()
-            if not line:
-                continue
-            resp = _handle_request(
-                json.loads(line), config, tools, hooks, server_version
-            )
-            if resp is not None:
-                outgoing.write(json.dumps(resp) + "\n")
-                outgoing.flush()
-        # tolerated: Any per-request failure is reported with its traceback so later requests can still run.
-        except Exception as e:  # noqa: BLE001
-            if hooks.on_error is not None:
-                hooks.on_error("MCP loop exception")
-            sys.stderr.write(f"MCP Loop Exception: {e}\n{traceback.format_exc()}\n")
-            sys.stderr.flush()
+        while True:
+            try:
+                line = incoming.readline()
+                if not line:
+                    if hooks.on_cleanup is not None:
+                        hooks.on_cleanup()
+                    break
+                line = line.strip()
+                if not line:
+                    continue
+                resp = _handle_request(
+                    json.loads(line), config, tools, hooks, server_version
+                )
+                if resp is not None:
+                    outgoing.write(json.dumps(resp) + "\n")
+                    outgoing.flush()
+            # tolerated: Any per-request failure is reported with its traceback so later requests can still run.
+            except Exception as e:  # noqa: BLE001
+                if hooks.on_error is not None:
+                    hooks.on_error("MCP loop exception")
+                sys.stderr.write(f"MCP Loop Exception: {e}\n{traceback.format_exc()}\n")
+                sys.stderr.flush()
 
 
 def _use_utf8(stream: TextIO) -> None:

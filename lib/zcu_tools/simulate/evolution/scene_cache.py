@@ -13,6 +13,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .frozen import (
+    FROZEN_PHYSICAL_VERSION,
     FrozenRecord,
     canonical_json,
     digest,
@@ -20,7 +21,7 @@ from .frozen import (
     write_frozen_manifest,
 )
 
-SCENE_CACHE_VERSION = 1
+SCENE_CACHE_VERSION = 2
 """Index JSON and scene-cache directory revision, independent of physical decoding.
 
 Callers derive versioned cache locations from this constant. Bump when the index
@@ -53,7 +54,7 @@ class FrozenIndexEntry:
         )
 
     def cache_path(self, directory: Path) -> Path:
-        """Return the version-1 single-record path in an explicit cache directory."""
+        """Return the single-record path in an explicit cache directory."""
         return directory / (
             f"{self.name}-{self.physical_sha256[:16]}-"
             f"{self.metadata_sha256[:16]}.json.gz"
@@ -106,13 +107,14 @@ def _publish(path: Path, data: bytes) -> None:
 
 
 def write_frozen_index(path: Path, entries: Iterable[FrozenIndexEntry]) -> None:
-    """Atomically replace a version-1 JSON index after validating all entries.
+    """Atomically replace a current-format JSON index after validating all entries.
 
     Create parents; serialize fully before publication. An invalid entry or I/O
     failure before replace leaves the previous index readable. No cache is read.
     """
     payload = {
         "version": SCENE_CACHE_VERSION,
+        "physical_version": FROZEN_PHYSICAL_VERSION,
         "inputs": [asdict(entry) for entry in _entries(entries)],
     }
     _publish(path, (canonical_json(payload) + "\n").encode())
@@ -121,8 +123,11 @@ def write_frozen_index(path: Path, entries: Iterable[FrozenIndexEntry]) -> None:
 def read_frozen_index(path: Path) -> tuple[FrozenIndexEntry, ...]:
     """Read and validate ordered identities; unknown versions fail, never fall back."""
     payload = json.loads(path.read_text())
-    if payload["version"] != SCENE_CACHE_VERSION:
-        raise ValueError("unsupported frozen scene index version")
+    if (
+        payload.get("version") != SCENE_CACHE_VERSION
+        or payload.get("physical_version") != FROZEN_PHYSICAL_VERSION
+    ):
+        raise ValueError("unsupported frozen scene index or physical version")
     return _entries(FrozenIndexEntry(**entry) for entry in payload["inputs"])
 
 

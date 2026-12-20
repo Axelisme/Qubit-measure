@@ -174,8 +174,6 @@ class _Progress(TypedDict):
 class DeviceSetupResult(_Progress):
     """Setup workflow receipt; native operation and cached facts stay separate."""
 
-    tool: Literal["device_setup"]
-    """Fixed tool name."""
     before: DeviceSetupFacts
     """Detached cached facts acquired before submission."""
     after: DeviceSetupFacts
@@ -224,7 +222,6 @@ def device_setup(ctx: MeasureToolContext, arguments: dict[str, Any]) -> ToolRepl
         raise ValueError("device_setup accepts only name and cfg")
     result: DeviceSetupResult = {
         **_initial_progress(),
-        "tool": "device_setup",
         "before": {"device": None},
         "after": {"device": None},
         "requested": {"name": name, "cfg": None},

@@ -34,7 +34,7 @@ def test_recipe_rejects_undeclared_open_controls_before_opening_tab(
 
     client = make_client(tmp_path, SyntheticGui().respond, recipes=(synthetic,))
     try:
-        reply = client.call("synthetic", {field: "not-declared"}).data
+        reply = client.run_recipe("synthetic", {field: "not-declared"}).data
         assert reply["status"] == "failed", reply
         assert field in reply["failure"]["reason"]
         assert "extra_forbidden" in reply["failure"]["reason"]
@@ -77,7 +77,7 @@ def test_recipe_input_admission_rejects_invalid_values_before_measurement(
     client = make_client(tmp_path, gui.respond, recipes=(synthetic,))
     try:
         rejected = client.context.session.recipes.start(
-            client.context, "synthetic", arguments
+            client.context, client.recipe_path("synthetic"), arguments
         )
         rejected.join()
         snapshot = rejected.snapshot()
@@ -92,7 +92,7 @@ def test_recipe_input_admission_rejects_invalid_values_before_measurement(
 
         accepted = client.context.session.recipes.start(
             client.context,
-            "synthetic",
+            client.recipe_path("synthetic"),
             {
                 "gain": value,
                 "target": None,
@@ -151,7 +151,7 @@ def test_owner_analysis_diagnostics_flow_into_recipe_report(tmp_path: Path) -> N
     client = make_client(tmp_path, respond, recipes=(synthetic,))
     try:
         execution = client.context.session.recipes.start(
-            client.context, "synthetic", {}
+            client.context, client.recipe_path("synthetic"), {}
         )
         assert isinstance(execution, ScriptRecipeExecution)
         execution.join()

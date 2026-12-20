@@ -148,7 +148,7 @@ def _controls(track: DriveTrack, point: int) -> ControlPulse:
         start + float(track.duration_ns[point]),
         envelope,
         frequency,
-        float(track.phase_rad[point]) + 2 * np.pi * frequency * start,
+        float(track.phase_at_ns(start, point)),
         breakpoints_ns=tuple(
             start + t for t in spec.sample_ns if 0 < t < track.duration_ns[point]
         ),

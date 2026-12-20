@@ -10,7 +10,7 @@
 | --- | --- |
 | [`EntryDialog`](entry_dialog.py) | New／Open entry，Switch／Create point。Create 的 Label、Mode、Clone from、Description 遵循 [entry seed 規則](../../../resources/entry/README.md#文件與-seed)；Clone from 只列同 entry 的點。Track device 從快取值與單位建議可編輯的 label，不讀硬體、不綁裝置。重開不改 binding；唯讀可選列、查路徑與描述，不提交。 |
 | [`SocDialog`](soc_dialog.py) | 顯示時以快取預填 IP／Port 和 soccfg；SoC 事件更新連線狀態和 soccfg，不改位址輸入。斷線清掉舊 soccfg。唯讀只看資料，不改位址或 Connect。 |
-| [`DeviceDialog`](device_dialog.py) | 專屬 panel 由登錄 adapter 提供。Eval mode 在 Apply 使用獨立 parameter provider，不加到 DeviceControlPort。唯讀停 Add／Drop／Apply／Reconnect 及 panel 編輯；仍可查詢與選取。唯讀時有宿主提供的 `before_stop` 才能 Stop，先執行該 hook。 |
+| [`DeviceDialog`](device_dialog.py) | 專屬 panel 由登錄 adapter 提供。Eval mode 在 Apply 使用獨立 parameter provider，不加到 DeviceControlPort。切回直接輸入時，算不出或超出欄位範圍的結果不帶回，欄位顯示最近的直接值或讀回值，不夾到上下限。直接輸入保留打的數字，不限制範圍。Apply 建立新的裝置 Info 時[檢查上下限](../../../device/README.md#上下限由-info-檢查)，不過就不送出，狀態列顯示裝置名與原因。唯讀停 Add／Drop／Apply／Reconnect 及 panel 編輯；仍可查詢與選取。唯讀時有宿主提供的 `before_stop` 才能 Stop，先執行該 hook。 |
 | [`InspectDialog`](inspect_dialog.py) | Parameters、Modules、Aliases 就地編輯。另可開 Arb Waveforms。見[提交時機](#inspect)。 |
 | [`ArbWaveformDialog`](arb_waveform_dialog.py) | 用 `ArbWaveformPort` 預覽與保存 entry 的資產。唯讀保留草稿，可切資產、Refresh 和預覽，不編輯或 Save。 |
 | [`PredictorDialog`](predictor_dialog.py) | 編輯獨立試算，不改量測元件。見 [Predictor 與生命週期](#predictor-與生命週期)。 |
@@ -42,8 +42,8 @@ Dialog 自持 QtAgg，由 QtAgg 調整 Figure 大小並轉換滑鼠座標。同�
 
 ## Predictor 與生命週期
 
-參數與 flux 控件共用一份 [`PredictorTrial`](../predictor_trial.py)，曲線控件持 canvas、markers 和跨圖視野，不持物理模型。[`PredictorCurveCanvas`](predictor_canvas.py) 在 GUI thread 同步繪製 native 值／flux 雙 x 軸，拖動 marker 不作週期折回，出窗就平移視野。Dialog 協調 Load、校準、live mode 和另存；查詢與 trial 的責任見 [Session〈獨立 predictor〉](../README.md#獨立-predictor)及 [ADR-0067〈獨立 predictor〉](../../../../../docs/adr/0067-gui-application.md#獨立-predictor)。
+參數與 flux 控件共用一份 [`PredictorTrial`](../predictor_trial.py)，曲線控件持 canvas、markers 和跨圖視野，不持物理模型。[`PredictorCurveCanvas`](predictor_canvas.py) 在 GUI thread 同步繪製 native 值／flux 雙 x 軸，拖動 marker 不作週期折回，出窗就平移視野。Dialog 協調 Load、校準和另存；查詢與 trial 的責任見 [Session〈獨立 predictor〉](../README.md#獨立-predictor)及 [ADR-0067〈獨立 predictor〉](../../../../../docs/adr/0067-gui-application.md#獨立-predictor)。
 
-選檔後按 Load 才預填，Refresh files 只更新清單且盡量保留選取；空清單提示開 entry 或加入檔案。載入 frame 時讀裝置快取，缺值留白，預選檔內第一台作軸。重開不覆寫手填值；live 讀值由 host 給，Dialog 不訂閱裝置。能量用 GHz、offset 用 Φ0、裝置用檔內單位。Fluxonium 有頻率及矩陣曲線，SQUID transmon 只顯示頻率。預填完成立即刷新並保存一次；手填先清舊結果、同步狀態和保存，再等 150 ms 重算。校準先呈現新 offset，再更新成功狀態，不修改元件。
+選檔後按 Load 才預填，Refresh files 只更新清單且盡量保留選取；空清單提示開 entry 或加入檔案。載入 frame 時讀裝置快取，缺值留白，預選檔內第一台作軸。重開不覆寫手填值；Dialog 不訂閱裝置。能量用 GHz、offset 用 Φ0、裝置用檔內單位。Fluxonium 有頻率及矩陣曲線，SQUID transmon 只顯示頻率。預填完成立即刷新並保存一次；手填先清舊結果、同步狀態和保存，再等 150 ms 重算。校準先呈現新 offset，再更新成功狀態，不修改元件。
 
-宿主可啟用本機 cache，standalone 用 `enable_parameter_cache(cache_dir=...)` 設隔離目錄並還原。只在可寫且原稿可解析時保存；壞 cache 用空 trial 並報錯。只有 Save as 寫明示的 PredictorFile。唯讀禁本機編輯、模型另存及圖表工具列的 Customize、Subplots、Save；仍可檢視、縮放、平移或切圖，不改 live mode、不在關窗寫 cache。圖表編輯是 Qt modal；儲存 chooser 用非原生 Qt modal，讓宿主能辨識 modal 狀態。圖檔錯誤交宿主的 `DialogPresenter`。控制權規則見 [ADR-0070〈Measure Predictor〉](../../../../../docs/adr/0070-control-identity.md#measure-predictor)。
+宿主可啟用本機 cache，standalone 用 `enable_parameter_cache(cache_dir=...)` 設隔離目錄並還原。只在可寫且原稿可解析時保存；壞 cache 用空 trial 並報錯。只有 Save as 寫明示的 PredictorFile。唯讀禁本機編輯、模型另存及圖表工具列的 Customize、Subplots、Save；仍可檢視、縮放、平移或切圖，不在關窗寫 cache。圖表編輯是 Qt modal；儲存 chooser 用非原生 Qt modal，讓宿主能辨識 modal 狀態。圖檔錯誤交宿主的 `DialogPresenter`。控制權規則見 [ADR-0070〈Measure Predictor〉](../../../../../docs/adr/0070-control-identity.md#measure-predictor)。

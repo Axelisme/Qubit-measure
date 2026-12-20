@@ -16,7 +16,7 @@ Engine 執行作者的 async 腳本，保管控制狀態、manifest、journal �
 
 `WorkflowEnv` 本身就是 workflow 根，`env.host.root is env`。用 `with env.scope("calibration") as scope` 圈定作者 child；逐點用 `env.iterations()`，例如與 points 做 `zip`。Next 釋放上一趟，close 釋放最後一趟。若提早離開仍持有 generator，就由 caller close。Commit 不換 token。已釋放的 scope 不能再生 child。
 
-Child 繼承根提供的 capabilities，可用 `call`、`setup_device`、`wait_until`、`get_device_cfg`、`identity`、`dir` 及 `commit`。缺能力時在使用處拋 `MissingCapability`。`identity` 回 detached startup identity。Helper 需要 workflow 圖時明收 `Plots`，不靠 ambient scope。Operation `name` 是 caller 明給的標籤，不由 callable 反射；路徑例為 `workflow:<catalog名>/iteration#1/operation:T1#1`。Selector 和 active/live path 見 [Experiment〈Shared async script host〉](../README.md#shared-async-script-host)。
+Child 繼承根提供的 capabilities，可用 `call`、`setup_device`、`wait_until`、`get_device_cfg`、`identity`、`dir` 及 `commit`。缺能力時在使用處拋 `MissingCapability`。`identity` 回 detached startup identity。Helper 需要 workflow 圖時明收 `Plots`，不靠 ambient scope。Operation `name` 是 caller 明給的標籤，不由 callable 反射；路徑例為 `workflow:<catalog名>/iteration#1/operation:T1#1`。Selector 和 `live_paths` 見 [Experiment〈Shared async script host〉](../README.md#shared-async-script-host)。
 
 ## Operation 與控制
 

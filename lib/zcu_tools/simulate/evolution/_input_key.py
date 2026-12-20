@@ -7,7 +7,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._validation import shape
-from .engine import TimelineBatch
+from .engine import DriveTrack, TimelineBatch
 from .kernel import SegmentTable
 from .secular import ModelSource
 
@@ -41,6 +41,31 @@ class _InputDigest:
             self.text("point-aligned continuation")
             self.array(batch.start_ns)
             self.array(batch.initial_densities)
+
+
+def _drive_identity(digest: _InputDigest, track: DriveTrack) -> None:
+    digest.text(track.port)
+    digest.text(str(track.phase_reference_ns))
+    if (timing := track.exact_timing) is not None:
+        digest.text("exact drive timing")
+        digest.text(str(timing.time_base.ticks_per_us))
+        digest.array(timing.start_ticks)
+        digest.array(timing.duration_ticks)
+        digest.text(str(timing.sample_period_ticks))
+    for array in (
+        track.start_ns,
+        track.duration_ns,
+        track.frequency_ghz,
+        track.phase_rad,
+        track.amplitude,
+        track.envelope_index,
+        track.active,
+    ):
+        digest.array(array)
+    digest.text(str(len(track.envelopes)))
+    for envelope in track.envelopes:
+        # Immutable envelopes already hash kind, samples and sample times.
+        digest.text(envelope.identity)
 
 
 def _model_identity(
@@ -116,20 +141,5 @@ def input_key(
             digest.array(batch.flux_waveform.flux)
         digest.text(str(len(batch.tracks)))
         for track in batch.tracks:
-            digest.text(track.port)
-            for array in (
-                track.start_ns,
-                track.duration_ns,
-                track.frequency_ghz,
-                track.phase_rad,
-                track.amplitude,
-                track.envelope_index,
-                track.active,
-            ):
-                digest.array(array)
-            digest.text(str(len(track.envelopes)))
-            for envelope in track.envelopes:
-                # The immutable record already hashes kind, complex samples and
-                # their time axis. Reuse it rather than serializing every pulse.
-                digest.text(envelope.identity)
+            _drive_identity(digest, track)
     return digest.value.digest()

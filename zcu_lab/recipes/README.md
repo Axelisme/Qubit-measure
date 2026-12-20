@@ -4,15 +4,15 @@
 
 Recipe 選來源、設定 GUI tab，並決定 Run、Analyze 和寫回問答的順序。Core 擁有 cfg、量測與分析計算；adapter 接上表單、RunRecord 與分析來源。協作、await 與取消的架構規則見 [ADR-0095](../../docs/adr/0095-workflow-recipe-cooperation.md)，草稿操作分工見 [ADR-0075〈Agent 草稿工具〉](../../docs/adr/0075-agent-interface-layers.md#agent-草稿工具) 和 [ADR-0079〈固定具名元素與參與清單〉](../../docs/adr/0079-form-field-transitions.md#固定具名元素與參與清單)。
 
-## 宣告與註冊
+## 宣告
 
-以 [`@recipe(name, description)`](../../lib/zcu_tools/mcp/measure/recipe_api.py) 裝飾 `async def run_recipe(session: RecipeSession, inputs: Inputs) -> Report`。Lab 的 `Inputs` 繼承 `RecipeInputs`，逐欄寫單位、預設和 null 的意思。這是本目錄的慣例；[框架接受 Pydantic model](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)，用它產生及驗證 MCP 輸入，不畫 GUI Form。
+以 [`@recipe(name, description)`](../../lib/zcu_tools/mcp/measure/recipe_api.py) 裝飾 `async def run_recipe(session: RecipeSession, inputs: Inputs) -> Report`。Lab 的 `Inputs` 繼承 `RecipeInputs`，逐欄寫單位、預設和 null 的意思。這是本目錄的慣例；[框架接受 Pydantic model](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)，用它驗證 `recipe_run` 的 inputs，不畫 GUI Form。
 
 要選目標、重用 tab 或最後改欄位時，由 Inputs 明加 `target`、`reuse_tab_id`、`overrides`，型別從 `recipe_api` 匯入。單目標用 `SingleTarget`，多角色可用 [`TwoQubitTarget`](two_qubit_helpers.py) 或宣告自己的 model。可省略的實驗輸入用 `T | None | Keep = KEEP`，省略保留 Form 值、null 交 owner 驗證。KEEP 是 Python 省略標記，不是 JSON 輸入。
 
 `Report` 可繼承 `RecipeReport`。轉出分析 owner 已算的診斷，不新增門檻。GE 的 `fit_quality` 是 joint 擬合，`ground_fit_quality` 與 `excited_fit_quality` 分列兩個直方圖的診斷；[mux GE](mux_singleshot_ge.py) 逐 tone 回報，不合併成頂層值。非有限或不可估計的 scalar 用 `report_number` 轉成 null。沒有 fit 的流程不補 fit，例如 [`onetone_range_find`](onetone_range_find.py) 直接轉出 `RangeFindSummary`。
 
-將模組的 `DEFINITION` 加入 [`RECIPES`](__init__.py)，不掃描目錄。Import 不開 GUI 或執行量測。重啟 MCP server 後查 `tools/list`；GUI Reload 不更新 MCP 註冊。完整骨架及離線驗收見 [Recipe 教學](../tutorial/04-recipe.md)。
+檔案第一行 docstring 寫用途，agent 列目錄時靠它挑選。結尾把宣告指定給 `DEFINITION`。檔名與 `@recipe` 的 name 相同。Lab 模組一律用絕對 import，例如 `from zcu_lab.recipes.mux_helpers import ...`，檔案複製到任務目錄才能執行。Import 不開 GUI 或執行量測。不需註冊；新增或修改後直接執行，改動何時生效見 [Measure MCP〈執行 recipe 檔〉](../../lib/zcu_tools/mcp/measure/README.md#執行-recipe-檔)。完整骨架及離線驗收見 [Recipe 教學](../tutorial/04-recipe.md)。
 
 ## 作者可呼叫的操作
 
@@ -43,7 +43,7 @@ GUI 的 Run／Analyze 操作以失敗結束時，MCP recipe 收到 `GuiRpcError(
 
 ## 查找操作入口
 
-依 adapter 名用 `recipe_guide` 取得操作指南，參數見 [MCP〈Setup 工具〉](../../lib/zcu_tools/mcp/measure/README.md#setup-工具)。一條 recipe 可以串多個 adapter。下表按需求找工具；完整登錄見 [RECIPES](__init__.py)，逐欄輸入見 MCP schema。
+依 adapter 名用 `recipe_guide` 取得操作指南，參數見 [MCP〈Setup 工具〉](../../lib/zcu_tools/mcp/measure/README.md#setup-工具)。一條 recipe 可以串多個 adapter。下表按需求找 recipe，檔名就是表中的名稱。沒列出的看本目錄各檔第一行，逐欄輸入見檔內的 Inputs；`*_helpers.py` 是共用 helper，不能執行。
 
 | 要做的事 | MCP recipe／Adapter |
 | --- | --- |

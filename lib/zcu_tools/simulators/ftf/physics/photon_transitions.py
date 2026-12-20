@@ -8,15 +8,25 @@ from scipy.optimize import linear_sum_assignment
 
 from zcu_tools.simulate.adc import jump_transfer
 from zcu_tools.simulate.baths import H_OVER_K, BathSource, PurcellLoss, bath_spectrum
+from zcu_tools.simulate.numeric_cache import NumericCache
 
+from ._photon_storage import (
+    PhotonArrays,
+    PhotonNumerics,
+    current_photon_runtime,
+    photon_point_key,
+    table_key,
+)
 from .model import JointModel
-from .parameters import JointParameters, Resonator
+from .parameters import Resonator
 
 RealArray = NDArray[np.float64]
 Matrix = NDArray[np.complex128]
 IndexArray = NDArray[np.intp]
 
 PHOTON_LIMIT = 1000.0
+PHOTON_CEILINGS = (4.0, 16.0, 64.0, 256.0, PHOTON_LIMIT)
+_PADDING_SIGMAS = 5.0
 _AMPLITUDE_STEP = 0.5  # sqrt(n) has approximately constant shot-noise spread.
 _PERIOD_STEPS = 12
 _SUZUKI_WEIGHT = 1 / (4 - 4 ** (1 / 3))
@@ -29,22 +39,31 @@ _SUZUKI = (
 )
 
 
+def _current_numerics() -> PhotonNumerics:
+    return PhotonNumerics(
+        (
+            _AMPLITUDE_STEP,
+            _PADDING_SIGMAS,
+            PHOTON_LIMIT,
+            _PERIOD_STEPS,
+            np.dtype(np.float32).itemsize,
+            np.dtype(np.float64).itemsize,
+        ),
+        current_photon_runtime(),
+    )
+
+
 def _amplitude_grid(max_photons: float) -> RealArray:
-    padded = max_photons + 5 * np.sqrt(max_photons)
+    padded = max_photons + _PADDING_SIGMAS * np.sqrt(max_photons)
     steps = int(np.ceil(np.sqrt(min(padded, PHOTON_LIMIT)) / _AMPLITUDE_STEP))
     return np.minimum(np.arange(steps + 1) * _AMPLITUDE_STEP, np.sqrt(PHOTON_LIMIT))
 
 
-def _table_inputs(
-    joint: JointModel, resonators: tuple[Resonator, Resonator], cavity: int
-) -> tuple[JointParameters, bytes, float, tuple[Resonator, Resonator], int]:
-    return (
-        joint.parameters,
-        joint.dc_flux.tobytes(),
-        joint.temperature_k,
-        resonators,
-        cavity,
-    )
+def _photon_grid(amplitudes: RealArray) -> RealArray:
+    grid = amplitudes**2
+    if amplitudes[-1] == np.sqrt(PHOTON_LIMIT):
+        grid[-1] = PHOTON_LIMIT
+    return grid
 
 
 @dataclass(frozen=True)
@@ -340,6 +359,10 @@ def _extra_decay(
     return np.ascontiguousarray(rates.swapaxes(1, 2), dtype=np.float32)
 
 
+class PhotonNumericsMismatch(ValueError):
+    """A lower photon tier was built under different numerical settings."""
+
+
 class PhotonTransitions:
     """Build the extra transition table for one cavity and one retained FTF DC model.
 
@@ -371,12 +394,13 @@ class PhotonTransitions:
         max_photons: float,
         prefix: "PhotonTransitions | None",
     ) -> None:
-        self._inputs = _table_inputs(joint, resonators, cavity)
+        self._inputs = (photon_point_key(joint, resonators), cavity)
+        self._numerics = _current_numerics()
+        if prefix is not None and prefix._numerics != self._numerics:
+            raise PhotonNumericsMismatch("prefix requires identical numerical settings")
         self._max_photons = max_photons
         amplitudes = _amplitude_grid(max_photons)
-        self._photon_grid = amplitudes**2
-        if amplitudes[-1] == np.sqrt(PHOTON_LIMIT):
-            self._photon_grid[-1] = PHOTON_LIMIT
+        self._photon_grid = _photon_grid(amplitudes)
         if prefix is None:
             energy, vectors = joint.eigensystem(joint.dc_flux)
             (coupling,) = joint.readout_couplings_ghz(
@@ -409,6 +433,93 @@ class PhotonTransitions:
             decay if prefix is None else np.concatenate((prefix._decay, decay[1:]))
         )
 
+    @classmethod
+    def cached(
+        cls,
+        joint: JointModel,
+        resonators: tuple[Resonator, Resonator],
+        cavity: int,
+        ceiling: float,
+        *,
+        prefix: "PhotonTransitions | None" = None,
+    ) -> "PhotonTransitions":
+        """Load or build the exact fixed-loss table for one DC point and cavity.
+
+        Use the constructor's physical inputs and a tier of 4, 16, 64, 256 or
+        1000 mean photons. Only that tier is read. On a miss, extend the optional
+        lower tier for these inputs or build directly, then publish the result.
+        A bad cavity, tier or incompatible prefix raises ValueError even on a hit.
+        Invalid cache settings raise ValueError. Unavailable or damaged storage
+        never replaces the numerical result with an error or an approximate hit.
+        """
+        if cavity not in (0, 1) or ceiling not in PHOTON_CEILINGS:
+            raise ValueError("expected cavity 0 or 1 and a supported photon tier")
+        point = photon_point_key(joint, resonators)
+        inputs = (point, cavity)
+        if prefix is not None and (
+            prefix._inputs != inputs
+            or prefix._max_photons not in PHOTON_CEILINGS
+            or prefix._max_photons >= ceiling
+        ):
+            raise ValueError(
+                "prefix must have identical inputs and a lower photon tier"
+            )
+
+        numerics = _current_numerics()
+        if prefix is not None and prefix._numerics != numerics:
+            raise PhotonNumericsMismatch("prefix requires identical numerical settings")
+        # Bump for changes to crossing rules, sideband sources, integrator or NPZ.
+        store = NumericCache("ftf.mist", version=3)
+        key = table_key(joint, point, cavity, ceiling, numerics)
+        payload = store.get(key)
+        if payload is not None:
+            energy, _ = joint.eigensystem(joint.dc_flux)
+            frequency = resonators[cavity].frequency_ghz
+            data = PhotonArrays.decode(
+                payload, _photon_grid(_amplitude_grid(ceiling)), len(energy), frequency
+            )
+            if data is not None:
+                table = cls.__new__(cls)
+                table._inputs = inputs
+                table._numerics = numerics
+                table._max_photons = ceiling
+                table._states = len(energy)
+                table._photon_grid = data.grid
+                table._drive = _FloquetDrive(
+                    energy - energy[0], frequency, data.values, data.modes
+                )
+                table._end = _FloquetEnd(data.quasi, data.vectors)
+                table._crossings = _Crossings(
+                    data.left, data.right, data.centers, data.gaps, data.slopes
+                )
+                table._decay = data.decay
+                return table
+
+        table = (
+            cls(joint, resonators, cavity, ceiling)
+            if prefix is None
+            else prefix.extended(joint, resonators, cavity, ceiling)
+        )
+        if table._numerics == numerics:
+            store.put(key, table._snapshot().encode())
+        return table
+
+    def _snapshot(self) -> PhotonArrays:
+        crossings = self._crossings
+        return PhotonArrays(
+            self._photon_grid,
+            self._decay,
+            crossings.left,
+            crossings.right,
+            crossings.centers,
+            crossings.gaps,
+            crossings.slopes,
+            self._drive.coupling_eigenvalues,
+            self._drive.coupling_eigenvectors,
+            self._end.quasienergies,
+            self._end.vectors,
+        )
+
     def extended(
         self,
         joint: JointModel,
@@ -420,11 +531,12 @@ class PhotonTransitions:
 
         The returned table shares the drive and copies prefix rows; this table
         is unchanged. A different cavity, resonator pair, circuit parameters,
-        DC flux or temperature raises ValueError. A nonfinite requested ceiling,
-        a ceiling above 1000 photons, or one that does not extend the existing
-        padded grid also raises ValueError.
+        DC flux, projected basis or temperature raises ValueError. A nonfinite
+        ceiling, a ceiling above 1000 photons, or one that does not extend the
+        existing padded grid also raises ValueError. Changed numerical
+        settings (such as BLAS threads) raise PhotonNumericsMismatch.
         """
-        if _table_inputs(joint, resonators, cavity) != self._inputs:
+        if (photon_point_key(joint, resonators), cavity) != self._inputs:
             raise ValueError("extension requires identical DC and cavity inputs")
         if (
             not np.isfinite(max_photons)

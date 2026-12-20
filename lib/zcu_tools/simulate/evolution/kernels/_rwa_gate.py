@@ -9,7 +9,6 @@ from numba import njit, types
 from numpy.typing import NDArray
 
 from ...compilation import warmup_njit
-from .._carrier_fold import FoldedDrive
 from .._envelope import sample_value
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..workplan import FactKey
@@ -343,7 +342,6 @@ def _measured_split(
     bath = cached_secular_bath(context.source, model.level)
     duration = float(table.duration_ns[row])
     segments = _initial_split_segments(table, row, context, graph)
-    drive = model.drives[table.tone_port[row, 0]]
     charges = graph.charges[:, 0]
     if segments > _MAX_TRANSFER_SEGMENTS:
         return _GateSplit(0)
@@ -363,10 +361,6 @@ def _measured_split(
             )[:, None]
             * charges
         )
-        if isinstance(drive, FoldedDrive):
-            # The folded operator includes the first line's phase. Subtract its
-            # charge phase to sample relative to that line, not the row clock.
-            angles -= drive.phase_rad * charges
         if (
             split_difference(fine, angles, charges, coarse_bath, fine_bath)
             <= context.budget

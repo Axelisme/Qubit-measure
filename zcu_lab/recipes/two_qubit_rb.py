@@ -4,9 +4,12 @@ from pydantic import Field
 from zcu_tools.analysis.fitting import FitQuality
 from zcu_tools.mcp.measure.recipe_api import RecipeSession, recipe
 
+from zcu_lab.recipes.two_qubit_rb_helpers import (
+    RBEstimateReport,
+    RBRecipeInputs,
+    rb_estimate_fields,
+)
 from zcu_lab.v2.two_qubit.rb.core import RBAnalysis
-
-from .two_qubit_rb_helpers import RBEstimateReport, RBRecipeInputs, rb_estimate_fields
 
 
 class RBReport(RBEstimateReport):

@@ -52,10 +52,9 @@ def test_cancel_scope_preserves_parent_and_next_iteration_starts_clean(
     host.run(script())
     assert acknowledgements[0] is not None, "cancel must return a typed acknowledgement"
     assert asdict(acknowledgements[0]) == {
-        "cancelled": True,
+        "accepted": True,
         "reason": "scope cancellation requested",
         "candidates": [],
-        "active_path": "workflow:test/iteration#1/operation#1/schedule#1/acquire#1",
     }
     assert acquisitions == [True, scope != "acquire"]
     assert [item.stopped for item in completions] == [
@@ -64,7 +63,7 @@ def test_cancel_scope_preserves_parent_and_next_iteration_starts_clean(
         False,
     ]
     assert host.status == ("cancelled" if scope == "workflow" else "completed")
-    assert host.active_path == "workflow:test"
+    assert host.live_paths == ["workflow:test"]
 
 
 def test_stale_segment_and_expected_refuse_current_acquire_without_stopping_parent() -> (
@@ -78,18 +77,15 @@ def test_stale_segment_and_expected_refuse_current_acquire_without_stopping_pare
         old.release()
         current = schedule.branch("acquire")
         try:
-            path = "workflow:test/operation#1/schedule#1/acquire#2"
             for scope, expected in [("acquire#1", None), ("acquire", 1)]:
                 result = host.cancel(scope=scope, expected=expected)
                 assert asdict(result) == {
-                    "cancelled": False,
+                    "accepted": False,
                     "reason": "sequence mismatch",
                     "candidates": [],
-                    "active_path": path,
                 }
                 assert not current.cancelled
-            accepted = host.cancel(scope="acquire#2", expected=2)
-            assert accepted.cancelled
+            assert host.cancel(scope="acquire#2", expected=2).accepted
             assert current.cancelled
             assert not schedule.cancelled
             assert not ctx.scope.cancelled
@@ -111,7 +107,7 @@ def test_idle_parent_cancel_is_inherited_only_by_its_later_operations() -> None:
 
     async def script() -> None:
         with host.root.branch("iteration") as iteration:
-            assert host.cancel("iteration").cancelled
+            assert host.cancel("iteration").accepted
             completions.append(
                 await host.call(lambda ctx: ctx.scope.cancelled, scope=iteration)
             )
@@ -127,24 +123,22 @@ def test_idle_parent_cancel_is_inherited_only_by_its_later_operations() -> None:
     ]
 
 
-def test_root_has_no_sequence_and_inactive_label_returns_current_path() -> None:
+def test_root_sequence_and_inactive_label_are_refused() -> None:
     host = ScriptHost(Scope("workflow", name="test"))
 
     async def script() -> None:
         for scope, expected in [("workflow#1", None), ("workflow", 1)]:
             result = host.cancel(scope=scope, expected=expected)
             assert asdict(result) == {
-                "cancelled": False,
+                "accepted": False,
                 "reason": "sequence mismatch",
                 "candidates": [],
-                "active_path": "workflow:test",
             }
         result = host.cancel(scope="acquire")
         assert asdict(result) == {
-            "cancelled": False,
+            "accepted": False,
             "reason": "scope not active",
             "candidates": [],
-            "active_path": "workflow:test",
         }
 
     host.run(script())
@@ -163,7 +157,7 @@ def test_scope_validation_rejects_bad_labels_sequences_and_expected_values() -> 
 
     async def script() -> None:
         # First establish the new expected ABI; bad inputs must then fail as values.
-        assert not host.cancel(scope="acquire", expected=1).cancelled
+        assert not host.cancel(scope="acquire", expected=1).accepted
         for scope in [
             "",
             "acquire#0",

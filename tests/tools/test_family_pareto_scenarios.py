@@ -173,6 +173,26 @@ def pinned_inventory(tmp_path: Path) -> PinnedInventory:
     return declarations, indexes, tmp_path / "scenes"
 
 
+def test_prepare_bulk_rebuilds_only_the_pinned_catalogue(
+    pinned_inventory: PinnedInventory,
+    monkeypatch: pytest.MonkeyPatch,
+    restore_native_threads: None,
+) -> None:
+    (_, real), indexes, cache = pinned_inventory
+
+    def select_real(scenario: str | None = None) -> list[Input]:
+        assert scenario == real.name, "bulk rebuild must select the pinned scenario"
+        return [real]
+
+    monkeypatch.setattr(scene_producer, "make_real_inputs", select_real)
+    assert (
+        scene_producer.main(
+            ["--index-dir", str(indexes["real"].parent), "--scene-cache", str(cache)]
+        )
+        == 0
+    )
+
+
 def test_prepare_single_scenario_updates_only_its_row(
     pinned_inventory: PinnedInventory,
     tmp_path: Path,

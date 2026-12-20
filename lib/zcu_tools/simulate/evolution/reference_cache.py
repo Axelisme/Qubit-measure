@@ -50,8 +50,9 @@ def reference_key(
 ) -> str:
     """Return the historical version-1 convergence cache key without solving.
 
-    Include identity-free complete physics, both tolerances and convergence
-    limit 2e-6. Exclude routing history and solver identity. Model/expansion
+    Include complete numeric physics, both tolerances and convergence limit
+    2e-6. Omit exact zero phase references, model namespaces, routing history
+    and solver identity. Model/expansion
     construction errors propagate. Caller retains ownership of source.
     """
     return digest(
