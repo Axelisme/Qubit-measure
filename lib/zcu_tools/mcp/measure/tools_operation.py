@@ -162,6 +162,7 @@ def _status_data(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str
             {
                 "execution": item.execution,
                 "recipe": item.recipe,
+                "path": item.path,
                 "status": item.status,
                 "finished_at": item.finished_at,
             }

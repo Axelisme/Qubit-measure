@@ -1,9 +1,7 @@
-"""Bind injected async declarations and request-scoped question answers."""
+"""Run recipe files by path and deliver request-scoped question answers."""
 
-from collections.abc import Sequence
 from functools import partial
-
-from pydantic.json_schema import GenerateJsonSchema
+from pathlib import Path
 
 from zcu_tools.mcp.core.reply import ToolReply
 from zcu_tools.mcp.core.stdio_server import ToolTable
@@ -13,39 +11,37 @@ from zcu_tools.mcp.measure.operation_wait import (
     wait_timeout,
     wait_timeout_schema,
 )
-from zcu_tools.mcp.measure.recipe_api import (
-    InvalidWritebackSelectionError,
-    RecipeDeclaration,
-)
+from zcu_tools.mcp.measure.recipe_api import InvalidWritebackSelectionError
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 
 _TIMEOUT_DESCRIPTION = "Seconds to wait for a question, interactive analysis, or terminal result. Zero returns progress."
+_REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
-class RecipeInputSchema(GenerateJsonSchema):
-    """Present recipe properties without generated titles; keep authored titles."""
+def run_recipe(tools: MeasureToolContext, arguments: dict[str, object]) -> ToolReply:
+    """Load and start one recipe file, then wait for its next handoff.
 
-    def field_title_should_be_set(self, schema: object) -> bool:
-        """Ignore schema; leave property titles to explicit author declarations."""
-        del schema
-        return False
-
-
-def run_recipe(
-    tools: MeasureToolContext,
-    definition: RecipeDeclaration,
-    arguments: dict[str, object],
-) -> ToolReply:
-    """Validate authored inputs and wait at most 300 seconds for the next handoff.
-
-    Terminal replies contain execution/status/report/runs; failed replies also
-    carry failure.phase and the human failure.reason. Nonterminal replies expose
-    execution and pending question/analysis for further control. Timeout leaves
-    work running. Busy/closed admission fails before GUI work.
+    path is absolute or relative to the repository root; inputs defaults to {}.
+    Malformed arguments raise ValueError. Busy or closed sessions and files that
+    are missing or fail to load raise GuiRpcError, before any GUI work.
+    Every reply carries execution, recipe and the absolute path. Terminal replies
+    add status/report/runs; failed ones carry failure.phase and failure.reason,
+    plus input_schema when the inputs were rejected. Timeout leaves work running.
     """
-    inputs = dict(arguments)
-    timeout = wait_timeout(inputs.pop("timeout", MAX_WAIT_SECONDS))
-    execution = tools.session.recipes.start(tools, definition.name, inputs)
+    if "path" not in arguments or set(arguments) - {"path", "inputs", "timeout"}:
+        raise ValueError(
+            "recipe_run accepts path, inputs and timeout; path is required"
+        )
+    path = arguments["path"]
+    if not isinstance(path, str) or not path:
+        raise ValueError("path must be a non-empty string")
+    inputs = arguments.get("inputs", {})
+    if not isinstance(inputs, dict):
+        raise ValueError("inputs must be an object of recipe input fields")
+    timeout = wait_timeout(arguments.get("timeout", MAX_WAIT_SECONDS))
+    execution = tools.session.recipes.start(
+        tools, (_REPO_ROOT / path).resolve(), inputs
+    )
     reply = execution.wait(timeout)
     return ToolReply(
         project_execution(reply.data),
@@ -94,32 +90,34 @@ def answer_and_wait(
     )
 
 
-def _recipe_schema(definition: RecipeDeclaration) -> dict[str, object]:
-    schema = definition.inputs.model_json_schema(schema_generator=RecipeInputSchema)
-    properties = schema.setdefault("properties", {})
-    if "timeout" in properties or "timeout" in definition.inputs.model_fields:
-        raise RuntimeError(
-            f"Recipe {definition.name!r} uses the reserved field 'timeout'"
-        )
-    properties["timeout"] = wait_timeout_schema(
+def build_recipe_tools(context: MeasureToolContext) -> ToolTable:
+    """Bind the two tools that start a recipe file and answer its questions."""
+    timeout_schema = wait_timeout_schema(
         default=MAX_WAIT_SECONDS, description=_TIMEOUT_DESCRIPTION
     )
-    return schema
-
-
-def build_recipe_tools(
-    context: MeasureToolContext,
-    *,
-    recipes: Sequence[RecipeDeclaration],
-) -> ToolTable:
-    """Generate authored input schemas with the shared wait budget.
-
-    recipes must match the session declarations. Assembly rejects tool-name
-    collisions. Authored fields use the same model for schema and validation.
-    """
-    if any(definition.name == "answer_and_wait" for definition in recipes):
-        raise RuntimeError("duplicate MCP tool 'answer_and_wait'")
     return {
+        "recipe_run": {
+            "handler": partial(run_recipe, context),
+            "description": "Run a measurement recipe file, then wait for a question, interactive analysis or terminal result. Read the file first: line 1 states its purpose and its Inputs class lists fields, units and defaults. Each call loads the file from disk; edits during a run apply to the next call. Rejected inputs return input_schema before GUI work. Timeout leaves work running.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Absolute or relative to the repository root, e.g. zcu_lab/recipes/t1.py.",
+                    },
+                    "inputs": {
+                        "type": "object",
+                        "default": {},
+                        "description": "Fields of the recipe's Inputs class.",
+                    },
+                    "timeout": timeout_schema,
+                },
+                "required": ["path"],
+                "additionalProperties": False,
+            },
+        },
         "answer_and_wait": {
             "handler": partial(answer_and_wait, context),
             "description": "Answer using pending_question.request_id and answer_schema, then wait for the next recipe handoff or terminal result. Timeout returns current progress. Stale IDs return accepted=false and pending_request_id. Invalid writeback choices also return a message; correct and retry the same request.",
@@ -129,20 +127,10 @@ def build_recipe_tools(
                     "execution": {"type": "string", "minLength": 1},
                     "request_id": {"type": "string", "minLength": 1},
                     "answer": {"type": "object"},
-                    "timeout": wait_timeout_schema(
-                        default=MAX_WAIT_SECONDS, description=_TIMEOUT_DESCRIPTION
-                    ),
+                    "timeout": timeout_schema,
                 },
                 "required": ["execution", "request_id", "answer"],
                 "additionalProperties": False,
             },
-        },
-        **{
-            definition.name: {
-                "handler": partial(run_recipe, context, definition),
-                "description": definition.description,
-                "inputSchema": _recipe_schema(definition),
-            }
-            for definition in recipes
         },
     }

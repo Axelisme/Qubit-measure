@@ -12,7 +12,7 @@ def main() -> None:
     Tool calls explicitly connect or launch the GUI. On EOF the framework drains
     its session and disconnects, without closing the GUI or hardware.
     """
-    run_measure_mcp(lab_definitions(), gui_module="apps.measure")
+    run_measure_mcp(lab_definitions(), gui_module="apps.measure", lab_package="zcu_lab")
 
 
 if __name__ == "__main__":

@@ -13,7 +13,6 @@ from zcu_tools.gui.app.measure.lab import CatalogReloadPolicy
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.services.workflow_attachment import Attachment
 from zcu_tools.gui.catalog_loader import SourcePackage
-from zcu_tools.mcp.measure.recipe_api import RecipeDeclaration
 from zcu_tools.resources.entry.registry import ComponentRegistry
 
 if TYPE_CHECKING:
@@ -65,7 +64,6 @@ class SyntheticLab[C]:
     register_experiments: Callable[[Registry], None] = empty_experiments
     templates: Mapping[str, TemplateDef] = field(default_factory=dict)
     workflow_attachments: tuple[Attachment[C], ...] = ()
-    recipes: tuple[RecipeDeclaration, ...] = ()
     catalog_reload_policy: CatalogReloadPolicy = field(
         default_factory=synthetic_reload_policy
     )

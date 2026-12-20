@@ -106,7 +106,7 @@ def test_cfg_preflight_lists_all_indexed_errors_without_starting_run(
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))
     try:
-        reply = client.call("synthetic", {"count": 9}).data
+        reply = client.run_recipe("synthetic", {"count": 9}).data
         assert reply["status"] == "needs_parameters"
         assert reply["missing"] == [
             f"tones[{index}].{field}"
@@ -182,7 +182,7 @@ def test_invalid_inputs_fail_before_binding_gui(tmp_path: Path) -> None:
     client = make_client(tmp_path, recipes=(synthetic,))
     try:
         execution = client.context.session.recipes.start(
-            client.context, "synthetic", {"count": "not an integer"}
+            client.context, client.recipe_path("synthetic"), {"count": "not an integer"}
         )
         assert wait_for_terminal(execution).status == "failed"
         assert client.transport.sent == []
@@ -727,6 +727,7 @@ def test_mcp_rejected_answer_preserves_question_and_reports_pending_id(
                 },
             )
             assert answered.data == {
+                **client.recipe_source("synthetic"),
                 "execution": key,
                 "status": "completed",
                 "report": {"count": 9},
@@ -802,8 +803,9 @@ def test_mcp_missing_parameters_does_not_create_failed_outcome(tmp_path: Path) -
 
     client = make_client(tmp_path, recipes=(synthetic,))
     try:
-        reply = client.call("synthetic", {"count": 9})
+        reply = client.run_recipe("synthetic", {"count": 9})
         assert reply.data == {
+            **client.recipe_source("synthetic"),
             "status": "needs_parameters",
             "execution": reply.data["execution"],
             "runs": [],
@@ -844,7 +846,7 @@ def test_mcp_interactive_wait_and_status_project_same_pending_owner(
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))
     try:
-        reply = client.call("synthetic", {"count": 9})
+        reply = client.run_recipe("synthetic", {"count": 9})
         key = reply.data["execution"]
         assert reply.data.get("pending") == {
             "tab": "tab-1",
@@ -861,6 +863,7 @@ def test_mcp_interactive_wait_and_status_project_same_pending_owner(
         finished.set()
         client.context.session.recipes.get(key).join()
         assert client.call("status", {"execution": key}) == {
+            **client.recipe_source("synthetic"),
             "execution": key,
             "status": "completed",
             "active_path": "recipe:synthetic",

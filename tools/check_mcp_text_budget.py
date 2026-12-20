@@ -8,7 +8,7 @@ import json
 import math
 import subprocess
 import sys
-from collections.abc import Iterator, Sequence, Set
+from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
@@ -48,13 +48,11 @@ class BudgetReport:
 def check_text_budget(
     instructions: str | None,
     tools: Sequence[WireTool],
-    recipe_names: Set[str],
 ) -> BudgetReport:
     """Measure decoded wire characters without changing inputs or loading a lab.
 
     instructions is the initialize text (None means absent). tools is the complete
-    tools/list result. recipe_names contains exact catalog declaration names, not
-    prefixes. Limits are inclusive: instructions 2000, recipes 200, other tools
+    tools/list result. Limits are inclusive: instructions 2000, tool descriptions
     400, and schema property descriptions 100. Missing descriptions count as zero.
     Null descriptions also count as zero. Invalid text or required tool structure
     raises ValueError rather than being treated as empty input. Visited schema
@@ -68,10 +66,9 @@ def check_text_budget(
         overages.append(Overage("instructions", instructions_length, 2000))
     for tool in _validated_tools(tools):
         path = f"tools/{tool['name']}"
-        limit = 200 if tool["name"] in recipe_names else 400
         length = _text_length(tool.get("description"), f"{path}/description")
-        if length > limit:
-            overages.append(Overage(f"{path}/description", length, limit))
+        if length > 400:
+            overages.append(Overage(f"{path}/description", length, 400))
         overages.extend(_schema_overages(tool["inputSchema"], f"{path}/inputSchema"))
     return BudgetReport(instructions_length, len(tools), tuple(overages))
 
@@ -213,13 +210,11 @@ def _read_wire(timeout: float) -> tuple[str | None, list[WireTool]]:
     return responses[1].get("instructions"), tools
 
 
-def collect_text_budget(
-    recipe_names: Set[str], *, timeout: float = 60.0
-) -> BudgetReport:
+def collect_text_budget(*, timeout: float = 60.0) -> BudgetReport:
     """Collect and measure the same-repo measure server's decoded stdio text.
 
-    recipe_names contains exact catalog names used for the recipe budget. timeout
-    is a positive, finite number of seconds bounding the whole subprocess exchange.
+    timeout is a positive, finite number of seconds bounding the whole subprocess
+    exchange.
     Start the server with this interpreter, send three read-only messages, and
     close stdin with EOF. A timeout kills and reaps the child. No GUI connection,
     tool call, or hardware operation occurs. Return the measured BudgetReport.
@@ -227,7 +222,7 @@ def collect_text_budget(
     OSError for launch failures; subprocess.SubprocessError for timeout/nonzero exit.
     """
     instructions, tools = _read_wire(_validated_seconds(timeout))
-    return check_text_budget(instructions, tools, recipe_names)
+    return check_text_budget(instructions, tools)
 
 
 def _validated_seconds(seconds: float) -> float:
@@ -250,7 +245,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     Print a JSON BudgetReport plus overage_count to stdout and each excess to
     stderr. Return 0 within budget, 1 for overages, or 2 for collection failure.
     argparse handles --help and invalid arguments with its normal SystemExit.
-    Lab declaration/import failures propagate; no registration or recipe runs here.
+    The server's own start failure counts as a collection failure.
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -261,12 +256,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    # Use the same lab assembly as the server, never a guessed recipe prefix.
-    from zcu_lab.assembly import lab_definitions
-
-    recipe_names = {recipe.name for recipe in lab_definitions().recipes}
     try:
-        report = collect_text_budget(recipe_names, timeout=args.timeout)
+        report = collect_text_budget(timeout=args.timeout)
     except (
         OSError,
         subprocess.SubprocessError,

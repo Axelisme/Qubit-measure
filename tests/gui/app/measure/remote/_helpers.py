@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import socket
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from functools import partial
@@ -48,7 +48,6 @@ from zcu_tools.mcp.core.bridge import McpBridge, MCPBridgeConfig
 from zcu_tools.mcp.core.reply import ToolReply
 from zcu_tools.mcp.core.stdio_server import ToolTable
 from zcu_tools.mcp.measure.assembly import build_measure_tools
-from zcu_tools.mcp.measure.recipe_api import RecipeDeclaration
 from zcu_tools.mcp.measure.session import MeasureMcpSession
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 from zcu_tools.resources.entry import ResultEntry
@@ -472,13 +471,11 @@ def mcp_client(
     tmp_path: Path,
     *,
     request: pytest.FixtureRequest | None = None,
-    recipes: Sequence[RecipeDeclaration] = (),
 ) -> tuple[McpBridge, Callable[[str, dict[str, Any]], dict[str, Any]]]:
     """Build a fixed-session MCP caller for the test-owned loopback GUI.
 
     port is the fixture service port. tmp_path owns unused launch paths; no GUI
     process is launched. request registers session.close for teardown when given.
-    recipes is the exact injected tool set; empty exposes only generic tools.
     Return the bridge and a Qt-pumping caller that propagates tool failures.
     """
     config = MCPBridgeConfig(
@@ -499,7 +496,7 @@ def mcp_client(
 
     session = MeasureMcpSession(
         config,
-        recipes=recipes,
+        lab_package="synthetic_lab",
         resolve_connect_port=resolver,
         port_is_open=lambda _: True,
     )
@@ -509,7 +506,6 @@ def mcp_client(
         request.addfinalizer(session.close)
     tools = build_measure_tools(
         MeasureToolContext(config, session, resolve_connect_port=resolver),
-        recipes=recipes,
     )
     return bridge, partial(call_mcp_with_qt, tools)
 

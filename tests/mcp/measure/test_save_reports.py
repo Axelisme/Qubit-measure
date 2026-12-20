@@ -206,7 +206,7 @@ def test_recipe_save_keeps_each_attempt_in_terminal_and_full_status(
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))
     try:
-        reply = client.call("synthetic", {"count": 9}).data
+        reply = client.run_recipe("synthetic", {"count": 9}).data
         assert reply["status"] == "completed"
         full = client.call(
             "status", {"execution": reply["execution"], "detail": "full"}
@@ -271,7 +271,7 @@ def test_recipe_save_records_receipt_on_previous_run_when_new_start_is_refused(
     client = make_client(tmp_path, gui.respond, recipes=(synthetic,))
     client.transport.replies["tab.run_start"] = start_run
     try:
-        reply = client.call("synthetic", {"count": 9}).data
+        reply = client.run_recipe("synthetic", {"count": 9}).data
         assert reply["status"] == "completed"
         first, second = reply["runs"]
         assert (first["status"], first["run_id"]) == ("completed", "native-1")
@@ -319,7 +319,7 @@ def test_needs_parameters_retains_previous_run_save_result(
             "error": {"code": "internal", "message": "save refused"},
         }
     try:
-        reply = client.call("synthetic", {"count": 9}).data
+        reply = client.run_recipe("synthetic", {"count": 9}).data
         assert reply["status"] == "needs_parameters"
         assert reply["missing"] == ["count"]
         assert reply["parameter_errors"] == parameter_errors
@@ -389,7 +389,7 @@ def test_save_on_exit_asks_gui_to_save_the_run_captured_on_entry(
     client = make_client(tmp_path, gui.respond, recipes=(synthetic,))
     client.transport.replies["tab.save_artifacts"] = save
     try:
-        reply = client.call("synthetic", {"count": 9}).data
+        reply = client.run_recipe("synthetic", {"count": 9}).data
         assert reply["status"] == "failed"
         assert reply["failure"]["phase"] == "image_save"
         assert "Run result was replaced" in reply["failure"]["reason"]
@@ -411,7 +411,7 @@ def test_save_on_exit_requires_a_run_before_entering_the_block(tmp_path: Path) -
 
     client = make_client(tmp_path, gui.respond, recipes=(synthetic,))
     try:
-        reply = client.call("synthetic", {"count": 9}).data
+        reply = client.run_recipe("synthetic", {"count": 9}).data
         assert reply["status"] == "failed"
         assert (
             reply["failure"]["reason"] == "Run the tab before entering save_on_exit()"

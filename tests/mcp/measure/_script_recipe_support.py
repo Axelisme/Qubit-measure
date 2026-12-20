@@ -245,9 +245,9 @@ def answer_writeback(execution: ScriptRecipeExecution) -> None:
 
 
 def start(client: MeasureClient, name: str, count: int = 9) -> ScriptRecipeExecution:
-    """Start through the shared registry, asserting the declaration route."""
+    """Start the named make_client recipe through the session, without a tool call."""
     execution = client.context.session.recipes.start(
-        client.context, name, {"count": count}
+        client.context, client.recipe_path(name), {"count": count}
     )
     assert isinstance(execution, ScriptRecipeExecution)
     return execution

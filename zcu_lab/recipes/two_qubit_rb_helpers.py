@@ -14,9 +14,8 @@ from zcu_tools.mcp.measure.recipe_api import (
     report_number,
 )
 
+from zcu_lab.recipes.two_qubit_helpers import TwoQubitTarget
 from zcu_lab.v2.support.paired_rb_analysis import RBEstimate
-
-from .two_qubit_helpers import TwoQubitTarget
 
 
 class RBRecipeInputs(RecipeInputs):

@@ -92,36 +92,37 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext  # noqa: E402
 # v131: PNG image delivery for named Measure windows alongside recipe previews.
 # v132: Global status returns only soc.connected and does not call soc.info.
 # v133: Fixed draft tools forward logical tab cfg reads, descriptions and edits.
-MCP_VERSION = 133
+# v134: recipe_run executes a recipe file by path and replaces per-recipe tools.
+MCP_VERSION = 134
 
 _SERVER_INSTRUCTIONS = """\
 Attach with connect and inspect connect.status before acting. Launch a GUI only
 with authorization; startup scripts may connect hardware. Keep tokens secret.
 
-Prefer the recipe matching the goal. Read its schema and recipe_guide(adapter).
+Prefer a recipe matching the goal: list zcu_lab/recipes/, read the file (line 1:
+purpose) and recipe_guide(adapter), then recipe_run(path, inputs). To change a
+flow, run an edited copy from the task directory.
 Analyze existing data with tab_analyze and tab_interact. For tab cfg use
 draft_read, draft_describe and draft_edit. For other calls use rpc_list,
 rpc_describe, then rpc_call.
 
-Recipes admit one active execution. Recipe calls, answer_and_wait and recipe
+One recipe runs at a time. recipe_run, answer_and_wait and recipe
 tab_interact(done) wait for the next handoff or terminal result (default 300s).
-Use timeout=0 for progress after acknowledgement. Timeout leaves work running.
-Keep the execution ID.
+Timeout leaves work running; 0 returns progress. Keep the execution ID.
 status(execution, detail="full") adds captured evidence. wait(execution) includes
-reads, saves and image delivery. wait(op) observes the GUI operation.
-Terminal replies retain execution and runs. Failures include failure.phase and
-failure.reason. Run saves holds receipts and save_errors holds cleanup errors.
-needs_parameters includes missing, outcome=null and optional parameter_errors.
-pending_question
-carries request_id, evidence and answer_schema: use answer_and_wait with that ID.
+reads, saves and images. wait(op) observes the GUI operation.
+Terminal replies retain runs. Failures carry failure.phase and failure.reason.
+Run saves holds receipts; save_errors holds cleanup errors. needs_parameters
+includes missing, outcome=null and optional parameter_errors. pending_question
+carries request_id, evidence and answer_schema: use answer_and_wait.
 Writeback answers use selections with candidate IDs and optional value or edits.
-Answering does not write; only explicit recipe accept_writeback writes.
+Answering does not write; only recipe accept_writeback writes.
 Interactive pending={tab,stage,op} continues through tab_interact on that tab.
-cancel requests stop; use wait/status to confirm completion.
+cancel requests stop; confirm with wait/status.
 
 Before GUI work, launch, timeout recovery or user takeover, read
-.agents/skills/run-measure-gui/SKILL.md. It covers authorization, control,
-execution tracking and safe continuation. Never automatically replay a mutation.
+.agents/skills/run-measure-gui/SKILL.md on authorization, control and safe
+continuation. Never automatically replay a mutation.
 For measurement goals, policy, rounds and judgement, read
 .agents/skills/measure-task/SKILL.md.
 
@@ -142,19 +143,19 @@ def _setup_logging() -> None:
     )
 
 
-def main(lab: MeasureMcpLab, *, gui_module: str) -> None:
-    """Register lab components and run stdio tools from the lab's async recipes.
+def main(lab: MeasureMcpLab, *, gui_module: str, lab_package: str) -> None:
+    """Register lab components and run the fixed stdio tools.
 
-    lab supplies a component registrar and recipe declarations; registration and
-    invalid definitions fail before stdio dispatch or GUI operations. gui_module
-    is the caller's Python module launched from the repository root. On EOF/error,
+    lab supplies a component registrar; its failures propagate before stdio
+    dispatch or GUI operations. gui_module is the caller's Python module launched
+    from the repository root. lab_package is the top-level package that recipes
+    import lab code from; every recipe run reloads it. On EOF/error,
     disconnect and drain session workers/PNGs; do not close the GUI or hardware.
     """
     from zcu_tools.mcp.core.stdio_server import StdioLoopHooks, run_stdio_loop
     from zcu_tools.resources.entry.registry import component_registry
 
     lab.register_components(component_registry)
-    recipes = lab.recipes
     config = MCPBridgeConfig(
         app_name="gui",
         app_slug="measure",
@@ -170,7 +171,7 @@ def main(lab: MeasureMcpLab, *, gui_module: str) -> None:
     )
     session = MeasureMcpSession(
         config,
-        recipes=recipes,
+        lab_package=lab_package,
         resolve_connect_port=resolve_connect_port,
         port_is_open=port_is_open,
     )
@@ -185,7 +186,7 @@ def main(lab: MeasureMcpLab, *, gui_module: str) -> None:
     try:
         run_stdio_loop(
             config,
-            build_measure_tools(context, recipes=recipes),
+            build_measure_tools(context),
             hooks=StdioLoopHooks(
                 on_start=_setup_logging,
                 on_error=logger.exception,

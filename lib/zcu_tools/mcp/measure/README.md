@@ -39,18 +39,19 @@ Admission 拒絕、斷線或 timeout 都不自動重送。傳輸失敗不證明 
 
 ## 固定工具與 RPC
 
-工具名與 schema 由 [`assembly.py`](assembly.py) 組裝。共享工具固定；注入的 `RecipeDeclaration` 從作者的 inputs model 產生 recipe schema，重名或不一致的注入拒絕。
+工具名與 schema 由 [`assembly.py`](assembly.py) 組裝。工具清單固定，不隨 recipe 或 GUI catalog 增減；重名時組裝失敗。
 
 | 需求 | 入口 |
 | --- | --- |
 | 連線、查進度或接手 | `connect`、`status`、`wait`、`cancel` |
 | 原生方法、視窗與裝置 | `rpc_list`、`rpc_describe`、`rpc_call`、`dialog_screenshot`、`device_setup`、`recipe_guide` |
+| 執行 recipe 檔 | `recipe_run`，見[執行 recipe 檔](#執行-recipe-檔) |
 | 操作 tab 與草稿 | `tab_close`、`draft_read`、`draft_describe`、`draft_edit` |
 | 分析、交接與寫回 | `tab_analyze`、`tab_interact`、`answer_and_wait`、`apply_writeback` |
 
 原生 RPC 用 `rpc_list` 找方法、`rpc_describe` 查參數與放行條件，再 `rpc_call`。GUI [wire 方法與欄位](../../gui/app/measure/remote/README.md) 由 GUI owner 定義。Workflow 入口見 [Workflow tools](#workflow-tools)。
 
-Server instructions 保留入口索引與共用 execution 生命週期，recipe description 只寫該 recipe 的用途。
+Server instructions 保留入口索引與共用 execution 生命週期。Recipe 的用途寫在它自己的檔案第一行。
 Tool description 與 schema 說明參數、回覆與錯誤，第一句寫用途與搜尋關鍵字。
 一般 tool description 的中位數約 150 字元是寫作目標，不是 gate 的硬上限。
 硬預算與檢查命令見 [Measure MCP text budget](../../../../tools/README.md#measure-mcp-text-budget)。
@@ -195,9 +196,35 @@ Recipe 欄位操作和 overrides 見下節與[共用輸入與自訂步驟](#共�
 
 ## Recipe 與 execution
 
+### 執行 recipe 檔
+
+`recipe_run(path, inputs={}, timeout=300)` 執行一個 recipe 檔。`path` 是絕對路徑，或相對於 MCP server 所在的 repo 根目錄。`inputs` 是該檔 Inputs class 的欄位，不含 `timeout`。共用的 recipe 在 [zcu_lab/recipes](../../../../zcu_lab/recipes/README.md)。選用前先讀檔：第一行是用途，Inputs 列欄位、單位和預設，async 函式是操作順序。
+
+每次執行都從磁碟上的原始碼載入，不用 bytecode cache：
+
+| 改了什麼 | 何時生效 |
+| --- | --- |
+| Recipe 檔，或它 import 的任何 lab 模組 | 下一次 `recipe_run`；執行中的 recipe 不變 |
+| GUI 裡的實驗定義 | 在 GUI 按 Reload；GUI 是另一個 process |
+| `lib/` | 重啟 MCP server |
+
+同時只執行一個 recipe。失敗時都還沒有送出 GUI 請求：
+
+| 情況 | 回覆 |
+| --- | --- |
+| 已有 recipe 在執行 | 工具錯誤 `recipe_busy`，帶它的 execution ID；不讀檔 |
+| 不是既有的 `.py` 檔 | 工具錯誤 `recipe_not_found`，帶解析後的路徑 |
+| 語法錯誤、import 失敗，或 `DEFINITION` 不是 `@recipe` 宣告 | 工具錯誤 `recipe_load_failed`，帶原因、檔案與行號 |
+| `inputs` 不合 Inputs | Execution 以 `failed` 結束，附 `input_schema` |
+
+前三種不建立 execution。檔案以可信的 Python 在 MCP process 執行，不是 sandbox。Recipe 的 `print` 寫到 server 的 stderr，不會出現在回覆；要給 agent 看的內容放進 Report。為何用路徑而不註冊工具，見 [ADR-0075〈用路徑執行 recipe〉](../../../../docs/adr/0075-agent-interface-layers.md#用路徑執行-recipe)。載入由 [`recipe_loader.load_recipe`](recipe_loader.py) 負責。
+
+### 作者 API
+
 `recipe_api.py` 是作者的公開入口。`@recipe(name, description)` 宣告
 `async def (session: RecipeSession, inputs: Inputs) -> Report`，
 Inputs 與 Report 是作者選擇的 `BaseModel`，可分別繼承 `RecipeInputs` 與 `RecipeReport`。
+檔案把裝飾後的宣告指定給 `DEFINITION`。
 框架推導 inputs schema，不另維護手寫 schema、SummaryParameter 或 SummaryEstimate 宣告。
 Recipe inputs 只驗 JSON schema 與 pydantic，不渲染 GUI Form。
 Adapter tab 的 Form 仍由 GUI owner 產生與驗證。
@@ -234,7 +261,7 @@ set／select 收到 KEEP 就跳過 mutation。None 原樣交 Form，表示清空
 無效時拋 `RecipeNeedsParameters`，保留全部 owner path 與 reason。
 先前編輯不回滾，Run admission 仍會再次驗證。
 
-可用 [Lab recipes 入口](../../../../zcu_lab/recipes/README.md)查工具用途和作者契約。操作哪個 adapter 就以該 adapter 名呼叫 `recipe_guide`。
+可用 [Lab recipes 入口](../../../../zcu_lab/recipes/README.md)查 recipe 用途和作者契約。操作哪個 adapter 就以該 adapter 名呼叫 `recipe_guide`。
 
 作者用 `await tab.run()`、`await tab.analyze("primary"|"post", result=T)`、
 `await tab.ask_writeback()` 串接流程。
@@ -454,14 +481,14 @@ GUI 依 [ADR-0066 的 Run 終局](../../../../docs/adr/0066-operation-lifecycle.
 `recipe_runtime.py` 擁有 GUI binding、wire 解碼、合作取消與 operation source；
 Run 失敗時，runtime 補查與當次原生 operation ID 相符的 tab snapshot；補查失敗仍以原取數錯誤為準。
 `recipe_host.py` 組合 scheduler、runtime 與 author session。
-`recipe_execution.py` 管理注入 declarations、單一 recipe admission 與 execution 查詢。
+`recipe_execution.py` 管理 recipe 檔的載入時機、單一 recipe admission 與 execution 查詢。
 Recipe 不建隱式 iteration，路徑直接由 recipe:<name> 掛 operation#N。
 
 Host 控制序列、合作 drain、顯式 Scope 和 `control(fn)` callback 契約見 [experiment〈Shared async script host〉](../../experiment/README.md#shared-async-script-host)和 [ADR-0095〈Async 協作與控制命令〉](../../../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。Acknowledgement 不是 operation drain 的證明。
 GUI Run／Analyze 的終局失敗在 recipe 中是帶原診斷的 `GuiRpcError(reason="operation_failed")`，不重建 GUI 的例外型別，也不把 stop token 當成錯誤通道。
 
-啟動 recipe、`answer_and_wait` 與 recipe 的 `tab_interact` 的 `done` 都接受頂層
-`timeout`，單位為秒，範圍為 0 至 300，預設 300。Recipe 作者宣告的輸入保留 `timeout` 給 MCP。
+`recipe_run`、`answer_and_wait` 與 recipe 的 `tab_interact` 的 `done` 都接受頂層
+`timeout`，單位為秒，範圍為 0 至 300，預設 300。
 工具先確認啟動、答覆送達或 GUI 接受 `done`，再等下個問題、互動分析或終態。
 `timeout=0` 在確認後立即回當前狀態。等待期滿時保留同一 execution，背景流程繼續。
 用 `wait(execution=...)` 接續觀察，下次呼叫的等待時間可另外設定。
@@ -474,7 +501,7 @@ answer 符合 pending question 的 Answer schema 與 evidence 規則。
 問題沒有自動預設回答或 timeout。等答覆時 status 與 phase 都是 waiting。
 Answer 後同一作者 coroutine 繼續一次，根 Stop 可中斷等待。
 
-Terminal recipe summary 回 execution／status／report／runs。Status 另帶 active_path 與結構化 live_paths。
+每個 recipe 回覆都有 `recipe`（`@recipe` 的 name）與 `path`（執行檔的絕對路徑）。Terminal recipe summary 另回 execution／status／report／runs。Status 另帶 active_path 與結構化 live_paths。
 Failed 另帶 `failure: {phase, reason}`，full detail 也保留同一 failure 與原 error。
 Phase 在失敗動作處記錄：作者／Run／開 tab 為 operation，分析結果讀取與解碼為 result_read，
 Save 為 image_save，preview 為 figure_read，writeback 候選讀取為 writeback_read。

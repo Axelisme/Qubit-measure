@@ -8,11 +8,12 @@ from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
+from pathlib import Path
 from threading import Condition, Event, Thread, current_thread
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, JsonValue, TypeAdapter
+from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from zcu_tools.core.script_protocol import Answer, Question
 from zcu_tools.experiment import ScriptCancelled
@@ -60,8 +61,9 @@ class ScriptPendingQuestion:
 class ScriptRecipeSnapshot:
     """Immutable local progress, without driving author code or sending RPCs.
 
-    execution is session-local; recipe is its declaration name. status follows
-    the shared scheduler: waiting means an explicit Ask awaits an answer.
+    execution is session-local; recipe is its declaration name and path the
+    absolute file it was loaded from. status follows the shared scheduler:
+    waiting means an explicit Ask awaits an answer.
     phase is preparing before host binding, waiting while live, or terminal.
     pending_question exists only at explicit ask. pending_analysis identifies
     the GUI-owned interactive operation while status is interactive; no second
@@ -74,12 +76,15 @@ class ScriptRecipeSnapshot:
     preflight_runs retains its Run history, including prior Saves and failures.
     parameter_errors retains owner cfg paths/reasons for preflight rejection;
     an empty tuple means no cfg diagnostics were supplied.
+    input_schema is the JSON schema the rejected inputs had to match; None unless
+    the recipe failed on its inputs.
     active_path is the detached local host path; status adds the live GUI tail.
     finished_at is the UTC ISO-8601 terminal publication time, or None while live.
     """
 
     execution: str
     recipe: str
+    path: str
     status: ScriptStatus | Literal["needs_parameters", "interactive"] = "running"
     phase: Literal["preparing", "waiting", "terminal"] = "preparing"
     pending_question: ScriptPendingQuestion | None = None
@@ -89,6 +94,7 @@ class ScriptRecipeSnapshot:
     cancel_requested: bool = False
     missing: tuple[str, ...] = ()
     parameter_errors: tuple[RecipeFormError, ...] = ()
+    input_schema: dict[str, Any] | None = None
     preflight_runs: tuple[RecipeRun, ...] = ()
     details: tuple[RecipeRunDetail, ...] = ()
     active_path: str = "recipe"
@@ -98,6 +104,7 @@ class ScriptRecipeSnapshot:
 class ScriptRecipeExecution:
     """Own one author worker and the production shared async host.
 
+    path is the absolute file definition came from, retained for replies only.
     Inputs validate before the factory binds a GUI. Controls are acknowledged by
     the scheduler, never by running author code on the caller thread. Teardown
     cooperatively stops and drains operations; finally remains on this worker.
@@ -106,6 +113,7 @@ class ScriptRecipeExecution:
     def __init__(
         self,
         tools: MeasureToolContext,
+        path: Path,
         definition: RecipeDeclaration,
         arguments: Mapping[str, object],
         *,
@@ -118,7 +126,9 @@ class ScriptRecipeExecution:
         self._host: RecipeHost | None = None
         self._condition = Condition()
         self._cancelled = Event()
-        self._progress = ScriptRecipeSnapshot(f"recipe-{uuid4()}", definition.name)
+        self._progress = ScriptRecipeSnapshot(
+            f"recipe-{uuid4()}", definition.name, str(path)
+        )
         self._interaction_done: dict[int, bool] = {}
         self._delivered_writeback_images: str | None = None
         self._worker = Thread(target=self._run, daemon=True)
@@ -395,8 +405,13 @@ class ScriptRecipeExecution:
     def _run(self) -> None:
         report: BaseModel | None = None
         error: Exception | None = None
+        input_schema: dict[str, Any] | None = None
         try:
-            inputs = self._definition.inputs.model_validate(self._arguments)
+            try:
+                inputs = self._definition.inputs.model_validate(self._arguments)
+            except ValidationError:
+                input_schema = self._definition.input_schema()
+                raise
             host = self._host_factory(self._tools, self._changed, self._definition.name)
             with self._condition:
                 self._host = host
@@ -412,9 +427,15 @@ class ScriptRecipeExecution:
         except Exception as failure:
             logger.exception("Script recipe execution failed")
             error = failure
-        self._finish(report, error)
+        self._finish(report, error, input_schema=input_schema)
 
-    def _finish(self, report: BaseModel | None, error: Exception | None) -> None:
+    def _finish(
+        self,
+        report: BaseModel | None,
+        error: Exception | None,
+        *,
+        input_schema: dict[str, Any] | None = None,
+    ) -> None:
         host = self._host
         cancelled = (
             isinstance(error, ScriptCancelled)
@@ -457,5 +478,6 @@ class ScriptRecipeExecution:
                 pending_question=None,
                 outcome=RecipeOutcome(status, None if cancelled else report, runs),
                 error=diagnostic,
+                input_schema=input_schema,
             )
             self._condition.notify_all()

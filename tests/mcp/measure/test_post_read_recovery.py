@@ -64,7 +64,7 @@ def test_post_read_timeout_returns_bound_recovery_without_reanalysis(
         "error": {"code": "timeout", "message": "synthetic result read timeout"},
     }
     reply = (
-        client.call("synthetic", {"count": 1})
+        client.run_recipe("synthetic", {"count": 1})
         if recipe_mode
         else client.call("tab_analyze", {"tab": "tab-1", "stage": "post"})
     )
