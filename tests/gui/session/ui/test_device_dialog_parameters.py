@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from qtpy.QtWidgets import QLabel
+from zcu_tools.device import BaseDeviceInfo
+from zcu_tools.device.fake import FakeDeviceInfo
+from zcu_tools.device.sgs100a import RohdeSchwarzSGS100AInfo
 from zcu_tools.gui.session.device_models import SetupDeviceRequest
 from zcu_tools.gui.session.ui.eval_field import EvalNumericField
 
+from tests.gui._user_input import ComponentDriver
 from tests.gui.session.ui._device_dialog_support import (
     apply_button,
     connected_snapshot,
@@ -171,7 +177,73 @@ def test_eval_apply_out_of_range_fast_fails(qapp):
     apply_button(dialog).click()
 
     ctrl.start_setup_device.assert_not_called()
-    assert any("rampstep" in label.text() for label in dialog.findChildren(QLabel))
+    assert "fd: field 'rampstep': value 0.0 out of range [1e-09, 1000000000.0]" in [
+        label.text() for label in dialog.findChildren(QLabel)
+    ]
+
+
+_SGS100A = RohdeSchwarzSGS100AInfo(
+    address="sim", output="on", freq_Hz=5e9, power_dBm=-20.0
+)
+
+
+@pytest.mark.parametrize(
+    ("info", "label", "attr", "expression"),
+    [
+        pytest.param(_SGS100A, "Freq (Hz):", "freq_Hz", "6.2", id="frequency-below"),
+        pytest.param(_SGS100A, "Freq (Hz):", "freq_Hz", "25e9", id="frequency-above"),
+        pytest.param(
+            _SGS100A, "Power (dBm):", "power_dBm", "15 + 20", id="power-above"
+        ),
+        pytest.param(_SGS100A, "Power (dBm):", "power_dBm", "-200", id="power-below"),
+        pytest.param(
+            FakeDeviceInfo(address="none", rampstep=0.5),
+            "Ramp step:",
+            "rampstep",
+            "0",
+            id="rampstep-zero",
+        ),
+    ],
+)
+def test_leaving_out_of_range_expression_keeps_previous_value(
+    qapp, tmp_path: Path, info: BaseDeviceInfo, label: str, attr: str, expression: str
+) -> None:
+    """The device never receives a range limit that the operator did not enter."""
+    previous = getattr(info, attr)
+    ctrl = make_device_control()
+    ctrl.list_devices.return_value = [device_entry("dev", info.type)]
+    ctrl.get_device_snapshot.return_value = connected_snapshot("dev", info)
+    ctrl.get_device_info.return_value = info
+    dialog = make_device_dialog(ctrl)
+    try:
+        dialog.show()
+        device_list(dialog).setCurrentRow(0)
+        field = ComponentDriver(
+            labelled_field(device_panel(dialog), label, EvalNumericField)
+        )
+        window = ComponentDriver(dialog)
+
+        field.invoke_context_action(object_name="eval.numeric", action="Use expression")
+        field.enter_text(object_name="eval.expression", value=expression, commit=False)
+        assert field.observe(object_name="eval.preview").tooltip.startswith(
+            "out of range"
+        )
+        window.screenshot(tmp_path / "01-expression.png")
+
+        field.invoke_context_action(
+            object_name="eval.expression", action="Use direct value"
+        )
+        window.screenshot(tmp_path / "02-direct.png")
+        shown = field.text_input(object_name="qt_spinbox_lineedit").text
+        assert float(shown) == previous
+
+        window.click("Apply Changes")
+        window.screenshot(tmp_path / "03-applied.png")
+        (request,) = ctrl.start_setup_device.call_args.args
+        assert getattr(request.info, attr) == previous
+    finally:
+        dialog.close()
+        dialog.deleteLater()
 
 
 def test_eval_apply_in_range_sends_setup(qapp):

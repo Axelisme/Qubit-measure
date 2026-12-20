@@ -371,7 +371,7 @@ def test_calibration_frequency_retains_detailed_range_error(
         EvalRef(expr, float, 0, 10)
     )
     assert resolved.frequency_mhz is None
-    assert resolved.error == f"value {float(expr)} out of range"
+    assert resolved.error == f"value {float(expr)} out of range [0, 10]"
     assert not caplog.records
 
 

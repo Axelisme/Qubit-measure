@@ -197,6 +197,23 @@ def test_eval_to_direct_falls_back_to_stored_value_on_unresolved(qapp):
     assert field.read_raw() == pytest.approx(7.0)
 
 
+@pytest.mark.parametrize("limit", [-120.0, 30.0])
+def test_eval_to_direct_accepts_inclusive_bounds(qapp, limit: float) -> None:
+    field = _field(minimum=-120.0, maximum=30.0)
+    field.load_expression(str(limit), direct_fallback=-20.0)
+    _choose_mode(_edit(field), "Use direct value")
+    assert field.read_raw() == limit
+
+
+def test_out_of_range_expression_returns_to_latest_readback(qapp) -> None:
+    field = _field(minimum=-120.0, maximum=30.0)
+    field.load_direct(-20.0)
+    field.load_expression("35")
+    field.load_direct(-10.0)  # Device readback while the expression is being edited.
+    _choose_mode(_edit(field), "Use direct value")
+    assert field.read_raw() == -10.0
+
+
 def test_load_direct_in_eval_mode_preserves_expression(qapp):
     field = _field(make_parameters({"flx_int": 0.5}))
     field.load_expression("general.ext.flx_int")

@@ -10,7 +10,7 @@
 | --- | --- |
 | [`EntryDialog`](entry_dialog.py) | New／Open entry，Switch／Create point。Create 的 Label、Mode、Clone from、Description 遵循 [entry seed 規則](../../../resources/entry/README.md#文件與-seed)；Clone from 只列同 entry 的點。Track device 從快取值與單位建議可編輯的 label，不讀硬體、不綁裝置。重開不改 binding；唯讀可選列、查路徑與描述，不提交。 |
 | [`SocDialog`](soc_dialog.py) | 顯示時以快取預填 IP／Port 和 soccfg；SoC 事件更新連線狀態和 soccfg，不改位址輸入。斷線清掉舊 soccfg。唯讀只看資料，不改位址或 Connect。 |
-| [`DeviceDialog`](device_dialog.py) | 專屬 panel 由登錄 adapter 提供。Eval mode 在 Apply 使用獨立 parameter provider，不加到 DeviceControlPort。唯讀停 Add／Drop／Apply／Reconnect 及 panel 編輯；仍可查詢與選取。唯讀時有宿主提供的 `before_stop` 才能 Stop，先執行該 hook。 |
+| [`DeviceDialog`](device_dialog.py) | 專屬 panel 由登錄 adapter 提供。Eval mode 在 Apply 使用獨立 parameter provider，不加到 DeviceControlPort。切回直接輸入時，算不出或超出欄位範圍的結果不帶回，欄位顯示最近的直接值或讀回值，不夾到上下限。唯讀停 Add／Drop／Apply／Reconnect 及 panel 編輯；仍可查詢與選取。唯讀時有宿主提供的 `before_stop` 才能 Stop，先執行該 hook。 |
 | [`InspectDialog`](inspect_dialog.py) | Parameters、Modules、Aliases 就地編輯。另可開 Arb Waveforms。見[提交時機](#inspect)。 |
 | [`ArbWaveformDialog`](arb_waveform_dialog.py) | 用 `ArbWaveformPort` 預覽與保存 entry 的資產。唯讀保留草稿，可切資產、Refresh 和預覽，不編輯或 Save。 |
 | [`PredictorDialog`](predictor_dialog.py) | 編輯獨立試算，不改量測元件。見 [Predictor 與生命週期](#predictor-與生命週期)。 |
