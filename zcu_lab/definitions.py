@@ -80,6 +80,7 @@ from zcu_lab.v2.two_qubit.conditional_spectroscopy_heralded import (
 from zcu_lab.v2.two_qubit.constructive_phase import gui as constructive_phase_gui
 from zcu_lab.v2.two_qubit.cz_amplitude import gui as two_qubit_cz_amplitude_gui
 from zcu_lab.v2.two_qubit.idle_zz import gui as two_qubit_idle_zz_gui
+from zcu_lab.v2.two_qubit.idle_zz_flux_dep import gui as two_qubit_idle_zz_flux_dep_gui
 from zcu_lab.v2.two_qubit.local_z import gui as two_qubit_local_z_gui
 from zcu_lab.v2.two_qubit.local_z_heralded import gui as two_qubit_local_z_heralded_gui
 from zcu_lab.v2.two_qubit.rb import gui as two_qubit_rb_gui
@@ -358,6 +359,10 @@ def register_all(
             two_qubit_local_z_heralded_gui,
         ),
         "two_qubit/idle_zz": (two_qubit_idle_zz_gui.DEFINITION, two_qubit_idle_zz_gui),
+        "two_qubit/idle_zz_flux_dep": (
+            two_qubit_idle_zz_flux_dep_gui.DEFINITION,
+            two_qubit_idle_zz_flux_dep_gui,
+        ),
         "two_qubit/constructive_phase": (
             constructive_phase_gui.DEFINITION,
             constructive_phase_gui,

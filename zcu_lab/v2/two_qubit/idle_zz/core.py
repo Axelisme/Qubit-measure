@@ -38,8 +38,8 @@ from zcu_tools.program.v2.modules import MuxReadout
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.paired_counts import qubit_confusions, validate_qubit_tones
 
+from .._idle_ramsey import BranchFit, fit_branch, target_contrast, zz_shift_khz
 from .._readout import MuxResetCfg, select_pair_tones
-from ._analysis import BranchFit, fit_branch, target_contrast, zz_shift_khz
 
 
 @dataclass(frozen=True)
@@ -492,11 +492,7 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
 
 def _draw_zeta(fig: Figure, idle: BranchFit | str, flipped: BranchFit | str) -> None:
     """Write ζ ± SE beside the title, or that it is unavailable."""
-    shift = (
-        zz_shift_khz(idle, flipped)
-        if isinstance(idle, BranchFit) and isinstance(flipped, BranchFit)
-        else None
-    )
+    shift = zz_shift_khz(idle, flipped)
     text = (
         "ζ unavailable"
         if shift is None

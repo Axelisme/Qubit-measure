@@ -122,6 +122,7 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 | Constructive phase | [`two_qubit/constructive_phase`](two_qubit/constructive_phase/guide.md) |
 | CZ amplitude | [`two_qubit/cz_amplitude`](two_qubit/cz_amplitude/guide.md) |
 | Idle ZZ | [`two_qubit/idle_zz`](two_qubit/idle_zz/guide.md) |
+| Idle ZZ vs. coupler bias | [`two_qubit/idle_zz_flux_dep`](two_qubit/idle_zz_flux_dep/guide.md) |
 | Local Z | [`two_qubit/local_z`](two_qubit/local_z/guide.md) |
 | Paired RB／IRB | [`two_qubit/rb`](two_qubit/rb/guide.md) |
 

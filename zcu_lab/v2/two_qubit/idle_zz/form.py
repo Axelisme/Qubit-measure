@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, ValidationError
 from zcu_tools.cfg_model import ConfigBase, FieldMeta, Hidden, Range
-from zcu_tools.gui.form import FormEnv, FormErrors, FormModel, FormPath
+from zcu_tools.gui.form import FormEnv, FormErrors, FormModel
 from zcu_tools.gui.form_adapter import FormContext
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.program.v2 import SweepCfg
@@ -13,21 +13,11 @@ from zcu_lab.v2.support.measure.paired_qubits import CapturedQubits, captured_qu
 
 from .._calibrated_form import (
     CalibratedPairForm,
-    ResolvedRow,
-    calibrated_pulse,
+    PairCalibrations,
     calibrated_readout,
-    tone_text,
 )
 from .._readout import MuxResetCfg
 from .core import IdleZZCfg
-
-# IdleZZCfg field: operator label and calibration slot.
-_PULSES = {
-    "x90_qubit1": ("Qubit1 Xπ/2", "$qubit1.module.x90"),
-    "x180_qubit1": ("Qubit1 Xπ", "$qubit1.module.x180"),
-    "x90_qubit2": ("Qubit2 Xπ/2", "$qubit2.module.x90"),
-    "x180_qubit2": ("Qubit2 Xπ", "$qubit2.module.x180"),
-}
 
 
 class IdleZZInput(ConfigBase):
@@ -113,25 +103,12 @@ class IdleZZForm(CalibratedPairForm[IdleZZInput]):
     def __init__(self, parameters: DocumentSetCapture, qubits: CapturedQubits) -> None:
         """Resolve the four pulses and the readout once from this capture."""
         self._qubits = qubits
-        self._readout = calibrated_readout(parameters, qubits)
-        self._pulses = {
-            name: calibrated_pulse(parameters, slot)
-            for name, (_, slot) in _PULSES.items()
-        }
-        readout = self._readout.cfg
-        rows = {
-            "qubit1": ResolvedRow(
-                "Qubit1", tone_text(qubits.qubit1, readout, qubits.qubit1_tone)
-            ),
-            "qubit2": ResolvedRow(
-                "Qubit2", tone_text(qubits.qubit2, readout, qubits.qubit2_tone)
-            ),
-            **{
-                name: ResolvedRow(label, self._pulses[name].text)
-                for name, (label, _) in _PULSES.items()
-            },
-            "readout": ResolvedRow("Mux readout", self._readout.text),
-        }
+        self._calibrations = PairCalibrations(
+            parameters,
+            qubits,
+            ("x90_qubit1", "x180_qubit1", "x90_qubit2", "x180_qubit2"),
+            calibrated_readout(parameters, qubits),
+        )
         super().__init__(
             IdleZZInput,
             {
@@ -142,7 +119,7 @@ class IdleZZForm(CalibratedPairForm[IdleZZInput]):
                 "relax_delay": 1.0,
             },
             parameters=parameters,
-            rows=rows,
+            rows=self._calibrations.rows(),
         )
 
     def to_cfg(self, value: FormModel, env: FormEnv) -> IdleZZInput | FormErrors:
@@ -159,14 +136,7 @@ class IdleZZForm(CalibratedPairForm[IdleZZInput]):
             if inp.target == "qubit1"
             else ("x90_qubit2", "x180_qubit1")
         )
-        pulses = {name: self._pulses[name].cfg for name in played}
-        errors: dict[FormPath, str] = {
-            (name,): f"{_PULSES[name][0]}: {self._pulses[name].text}"
-            for name, pulse in pulses.items()
-            if pulse is None
-        }
-        if self._readout.cfg is None:
-            errors[("readout",)] = f"Mux readout: {self._readout.text}"
+        errors = self._calibrations.missing(played)
         if inp.delay.step == 0:
             errors[("delay",)] = "Delay needs at least two different points"
         if errors:
@@ -174,9 +144,9 @@ class IdleZZForm(CalibratedPairForm[IdleZZInput]):
         try:
             cfg = IdleZZCfg.model_validate(
                 {
-                    **pulses,
+                    **{name: self._calibrations.pulses[name].cfg for name in played},
                     "reset": inp.reset,
-                    "readout": self._readout.cfg,
+                    "readout": self._calibrations.readout.cfg,
                     "qubit1_tone": self._qubits.qubit1_tone,
                     "qubit2_tone": self._qubits.qubit2_tone,
                     "target": inp.target,

@@ -26,10 +26,10 @@ Each bar is one **shot SEM**, not the fit error or the spread between rounds. If
 
 **ζ is the target's frequency with the spectator in e minus its frequency in g.** A positive ζ means that exciting the spectator raises the target's frequency. The phase ramp is the same for both traces and a higher qubit frequency slows a positive-ramp fringe, so `ζ = f(I) − f(Xπ)`, where f is the fringe frequency with the sign of the ramp. The error of ζ combines both frequency standard errors.
 
-A fit gives only |f|. If |f| is within `max(1 / delay span, frequency SE)` of 0 or of twice the ramp, its sign is unknown. The title then shows **ζ unavailable** and the table gives the reason. The same happens when a delay was not measured or the herald kept no shots there.
+A fit gives only |f|. Its sign is known only if the qubit's frequency error is smaller than the ramp, so |f| must lie between 0 and twice the ramp, at least `max(1 / delay span, frequency SE)` from both. Otherwise the title shows **ζ unavailable** and the table gives the reason. A frequency error between one and three times the ramp also puts |f| in that range and gives the wrong sign, so keep the target's frequency calibrated. ζ is also unavailable when a delay was not measured or the herald kept no shots there.
 
 ## Next step
 
-If ζ is unavailable, follow the reason in the table. For an unknown sign, recalibrate the target's frequency or increase the detune ratio while keeping 10 points per fringe. For a ζ error that is too large, add shots or lengthen the window. Nothing is written back.
+If ζ is unavailable, follow the reason in the table. For an unknown sign, recalibrate the target's frequency or increase the detune ratio while keeping 10 points per fringe. For a ζ error that is too large, add shots or lengthen the window. To see how ζ depends on the coupler, scan [Idle ZZ versus coupler bias](../idle_zz_flux_dep/guide.md). Nothing is written back.
 
 For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

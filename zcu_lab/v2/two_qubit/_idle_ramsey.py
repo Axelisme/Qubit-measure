@@ -1,4 +1,4 @@
-"""Contrast, fringe fits and the signed ZZ shift of idle Ramsey branches."""
+"""Contrast, fringe fits and the signed ZZ shift of the idle ZZ Ramsey branches."""
 
 from __future__ import annotations
 
@@ -117,30 +117,36 @@ def _sign_problem(
 ) -> str | None:
     """Say why a positive fringe frequency cannot take the sign of detune.
 
-    The qubit's own offset could fold the fringe through 0, so the frequency
-    must be resolved from both 0 and twice the detuning.
+    The fringe keeps that sign only while the qubit's own offset is smaller
+    than the detuning, so the frequency must be resolved from 0 and lie below
+    twice the detuning by the same margin.
     """
     if error is None:
         return "The fringe frequency has no finite error"
     resolution = max(1 / span, error)
-    if min(frequency, abs(frequency - 2 * abs(detune))) <= resolution:
+    if not resolution < frequency < 2 * abs(detune) - resolution:
         return (
-            f"The fringe is within {resolution:.3g} MHz of 0 or twice the detuning, "
-            "so its sign is unknown"
+            f"Sign unknown: the fringe is not {resolution:.3g} MHz inside the range "
+            "from 0 to twice the detuning"
         )
     return None
 
 
-def zz_shift_khz(idle: BranchFit, flipped: BranchFit) -> tuple[float, float] | None:
-    """Return ζ and its standard error in kHz, or None if a sign is unknown.
+def zz_shift_khz(
+    idle: BranchFit | str, flipped: BranchFit | str
+) -> tuple[float, float] | None:
+    """Return ζ and its standard error in kHz from the I and Xπ results of fit_branch.
 
+    Return None if a branch has no fit or the sign of its frequency is unknown.
     ζ is the target qubit frequency with the spectator in e minus that in g.
     The final pulse phase advances at the detuning, so a higher qubit frequency
     lowers the fringe frequency: ζ = f(I) − f(Xπ). The branches use separate
     shots, so their errors add in quadrature.
     """
     if (
-        idle.signed_mhz is None
+        isinstance(idle, str)
+        or isinstance(flipped, str)
+        or idle.signed_mhz is None
         or flipped.signed_mhz is None
         or idle.frequency_error_mhz is None
         or flipped.frequency_error_mhz is None

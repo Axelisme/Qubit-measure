@@ -4,7 +4,7 @@ A Form factory runs again for every Open, Refresh and Defaults, so modules
 resolved here always come from the sources the operator last loaded.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
@@ -17,7 +17,7 @@ from zcu_tools.cfg_model import (
     ModuleCfgFactory,
     Slot,
 )
-from zcu_tools.gui.form import FormEnv
+from zcu_tools.gui.form import FormEnv, FormPath
 from zcu_tools.gui.form_adapter import Form
 from zcu_tools.gui.session.parameters import DocumentSetCapture, ModuleSlotError
 from zcu_tools.program.v2 import Pulse
@@ -28,6 +28,15 @@ from zcu_lab.v2.support.measure.paired_qubits import CapturedQubits
 from zcu_lab.v2.support.paired_counts import qubit_confusions, validate_qubit_tones
 
 _RESET_SLOT = "$mux.module.reset"
+
+PairPulse = Literal["x90_qubit1", "x180_qubit1", "x90_qubit2", "x180_qubit2"]
+# Experiment cfg field: operator label and calibration slot.
+_PAIR_PULSES: Mapping[PairPulse, tuple[str, str]] = {
+    "x90_qubit1": ("Qubit1 Xπ/2", "$qubit1.module.x90"),
+    "x180_qubit1": ("Qubit1 Xπ", "$qubit1.module.x180"),
+    "x90_qubit2": ("Qubit2 Xπ/2", "$qubit2.module.x90"),
+    "x180_qubit2": ("Qubit2 Xπ", "$qubit2.module.x180"),
+}
 
 
 @dataclass(frozen=True)
@@ -133,6 +142,59 @@ class ResolvedRow:
     text: str
 
 
+class PairCalibrations:
+    """The single-qubit pulses and mux readout that a two-qubit Form plays as saved.
+
+    pulses holds the requested pulses by their cfg field name. readout is the
+    full mux readout. Either may lack a cfg, which missing() reports.
+    """
+
+    def __init__(
+        self,
+        parameters: DocumentSetCapture,
+        qubits: CapturedQubits,
+        pulses: Iterable[PairPulse],
+        readout: CalibratedModule[MuxReadout.Cfg],
+    ) -> None:
+        """Read each requested pulse once from this capture."""
+        self._qubits = qubits
+        self.pulses: Mapping[PairPulse, CalibratedModule[Pulse.Cfg]] = {
+            name: calibrated_pulse(parameters, _PAIR_PULSES[name][1]) for name in pulses
+        }
+        self.readout = readout
+
+    def rows(self) -> dict[str, ResolvedRow]:
+        """Describe both qubits, the pulses and the readout for CalibratedPairForm."""
+        qubits, readout = self._qubits, self.readout.cfg
+        return {
+            "qubit1": ResolvedRow(
+                "Qubit1", tone_text(qubits.qubit1, readout, qubits.qubit1_tone)
+            ),
+            "qubit2": ResolvedRow(
+                "Qubit2", tone_text(qubits.qubit2, readout, qubits.qubit2_tone)
+            ),
+            **{
+                name: ResolvedRow(_PAIR_PULSES[name][0], pulse.text)
+                for name, pulse in self.pulses.items()
+            },
+            "readout": ResolvedRow("Mux readout", self.readout.text),
+        }
+
+    def missing(self, played: Iterable[PairPulse]) -> dict[FormPath, str]:
+        """Say at its row why each played pulse or the readout cannot be used.
+
+        An empty result means that all of them have a cfg.
+        """
+        problems: dict[FormPath, str] = {
+            (name,): f"{_PAIR_PULSES[name][0]}: {self.pulses[name].text}"
+            for name in played
+            if self.pulses[name].cfg is None
+        }
+        if self.readout.cfg is None:
+            problems[("readout",)] = f"Mux readout: {self.readout.text}"
+        return problems
+
+
 class CalibratedPairForm[C: ConfigBase](Form[C]):
     """Short form with a mux Reset and a folded, read-only Resolved configuration.
 
@@ -140,7 +202,8 @@ class CalibratedPairForm[C: ConfigBase](Form[C]):
     $mux.module.reset and stays blank when that slot is unset. A slot naming a
     missing library entry raises ModuleSlotError instead of meaning no reset.
     rows maps new field names to the lines shown under Resolved configuration.
-    Refresh replaces their text and keeps the operator's input.
+    Refresh replaces their text and keeps the operator's input. initial_values
+    works as in Form, but its defaults omit the rows.
     """
 
     def __init__(
@@ -150,6 +213,8 @@ class CalibratedPairForm[C: ConfigBase](Form[C]):
         *,
         parameters: DocumentSetCapture,
         rows: Mapping[str, ResolvedRow],
+        initial_values: Callable[[FormEnv, dict[str, JsonValue]], dict[str, JsonValue]]
+        | None = None,
     ) -> None:
         """Add the rows to core_cfg and the Reset slot to tree, then build the Form."""
         # create_model declares each (annotation, default) pair as Any.
@@ -169,9 +234,9 @@ class CalibratedPairForm[C: ConfigBase](Form[C]):
         def without_rows(
             env: FormEnv, defaults: dict[str, JsonValue]
         ) -> dict[str, JsonValue]:
-            del env
             # Stored text would count as input and reject the text after Refresh.
-            return {name: v for name, v in defaults.items() if name not in rows}
+            inputs = {name: v for name, v in defaults.items() if name not in rows}
+            return inputs if initial_values is None else initial_values(env, inputs)
 
         super().__init__(
             create_model(core_cfg.__name__, __base__=core_cfg, **fields),

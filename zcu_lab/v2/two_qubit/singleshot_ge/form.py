@@ -4,20 +4,14 @@ from typing import Annotated
 
 from pydantic import Field, ValidationError
 from zcu_tools.cfg_model import ConfigBase, FieldMeta, Hidden
-from zcu_tools.gui.form import FormEnv, FormErrors, FormModel, FormPath
+from zcu_tools.gui.form import FormEnv, FormErrors, FormModel
 from zcu_tools.gui.form_adapter import FormContext
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 
 from zcu_lab.v2.support.measure.mux_forms import mux_relax_delay
 from zcu_lab.v2.support.measure.paired_qubits import CapturedQubits, captured_qubits
 
-from .._calibrated_form import (
-    CalibratedPairForm,
-    ResolvedRow,
-    calibrated_pulse,
-    mux_readout,
-    tone_text,
-)
+from .._calibrated_form import CalibratedPairForm, PairCalibrations, mux_readout
 from .._readout import MuxResetCfg
 from .core import SingleshotGECfg
 
@@ -76,10 +70,12 @@ class SingleshotGEForm(CalibratedPairForm[SingleshotGEInput]):
     ) -> None:
         """Resolve both Xπ pulses and the readout once from this capture."""
         self._qubits = qubits
-        self._readout = mux_readout(parameters)
-        self._x180_qubit1 = calibrated_pulse(parameters, "$qubit1.module.x180")
-        self._x180_qubit2 = calibrated_pulse(parameters, "$qubit2.module.x180")
-        readout = self._readout.cfg
+        self._calibrations = PairCalibrations(
+            parameters,
+            qubits,
+            ("x180_qubit1", "x180_qubit2"),
+            mux_readout(parameters),
+        )
         super().__init__(
             SingleshotGEInput,
             {
@@ -89,17 +85,7 @@ class SingleshotGEForm(CalibratedPairForm[SingleshotGEInput]):
                 "relax_delay": mux_relax_delay(ctx, (qubits.qubit1, qubits.qubit2)),
             },
             parameters=parameters,
-            rows={
-                "qubit1": ResolvedRow(
-                    "Qubit1", tone_text(qubits.qubit1, readout, qubits.qubit1_tone)
-                ),
-                "qubit2": ResolvedRow(
-                    "Qubit2", tone_text(qubits.qubit2, readout, qubits.qubit2_tone)
-                ),
-                "x180_qubit1": ResolvedRow("Qubit1 Xπ", self._x180_qubit1.text),
-                "x180_qubit2": ResolvedRow("Qubit2 Xπ", self._x180_qubit2.text),
-                "readout": ResolvedRow("Mux readout", self._readout.text),
-            },
+            rows=self._calibrations.rows(),
         )
 
     def to_cfg(self, value: FormModel, env: FormEnv) -> SingleshotGEInput | FormErrors:
@@ -110,24 +96,16 @@ class SingleshotGEForm(CalibratedPairForm[SingleshotGEInput]):
         inp = super().to_cfg(value, env)
         if isinstance(inp, FormErrors):
             return inp
-        errors: dict[FormPath, str] = {
-            (name,): f"{label}: {module.text}"
-            for name, label, module in (
-                ("x180_qubit1", "Qubit1 Xπ", self._x180_qubit1),
-                ("x180_qubit2", "Qubit2 Xπ", self._x180_qubit2),
-                ("readout", "Mux readout", self._readout),
-            )
-            if module.cfg is None
-        }
+        errors = self._calibrations.missing(("x180_qubit1", "x180_qubit2"))
         if errors:
             return FormErrors(errors)
         try:
             cfg = SingleshotGECfg.model_validate(
                 {
                     "reset": inp.reset,
-                    "x180_qubit1": self._x180_qubit1.cfg,
-                    "x180_qubit2": self._x180_qubit2.cfg,
-                    "readout": self._readout.cfg,
+                    "x180_qubit1": self._calibrations.pulses["x180_qubit1"].cfg,
+                    "x180_qubit2": self._calibrations.pulses["x180_qubit2"].cfg,
+                    "readout": self._calibrations.readout.cfg,
                     "qubit1_tone": self._qubits.qubit1_tone,
                     "qubit2_tone": self._qubits.qubit2_tone,
                     "shots": inp.shots,
