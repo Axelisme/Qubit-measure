@@ -312,7 +312,12 @@ Global 的 point 為 null，未開 entry 時兩欄皆為 null。Apply 重新取�
 RPC 在 GUI owner 同步完成，沒有 Save operation 或 handle 要 await。
 個別輸出失敗沿 owner report 回報，不阻止其他輸出。
 Transport 失敗會傳遞錯誤，不宣稱任何未收到的 raw 收據。
-每次 Save 的逐檔結果記在對應 Run 的 `runs[].saves[].outputs`，依 owner report 的順序列出，不保留產物分組。使用者 2026-12-20 裁定定位相同的收據只留一份。寫回題的暫存圖由 `question.evidence.figures` 回報絕對路徑。
+寫回題的暫存圖由 `question.evidence.figures` 回報絕對路徑。
+
+**規則。** 每次 Save 在對應 Run 的 `runs[].saves` 留一筆收據。收據的 `outputs` 依 owner report 的順序列出每個檔案，不另附依產物分組的 owner report。重複 Save 各留一筆。
+
+**依據。** 使用者 2026-12-20 裁定，同一次 Save 的逐檔結果只用一種表示。Owner report 列的是同一批檔案，只多出分組標籤。收據歸屬見 [2026-12-04 的裁定](../../../../docs/discussions/2026-12-04-recipe-run-save-scope.md)。
+
 `save_on_exit()` 收尾 Save 拋出的例外記入同一 Run 的 `save_errors`，即使作者接住區塊例外後照常回傳，仍可查到保存診斷。
 Save 收據各自保留當次逐檔結果。
 每個 output 的 status／error 才是保存結果，不能只看 run_id。重存與收據見[分析、互動與寫回](#分析互動與寫回)。
@@ -501,7 +506,7 @@ answer 符合 pending question 的 Answer schema 與 evidence 規則。
 問題沒有自動預設回答或 timeout。等答覆時 status 是 waiting。
 Answer 後同一作者 coroutine 繼續一次，根 Stop 可中斷等待。
 
-Recipe 的進度與終態回覆都有 `recipe`（`@recipe` 的 name）與 `path`（執行檔的絕對路徑）；取消回條只帶 execution ID。Terminal recipe summary 另回 execution／status／report／runs。Status 另帶 live_paths。
+Recipe 的進度與終態回覆都有 `recipe`（`@recipe` 的 name）與 `path`（執行檔的絕對路徑）；取消回條不帶這兩欄，只用 execution ID 指出對象。Terminal recipe summary 另回 execution／status／report／runs。Status 另帶 live_paths。
 Failed 另帶 `failure: {phase, reason}`，full detail 也保留同一 failure 與原 error。
 Phase 在失敗動作處記錄：作者／Run／開 tab 為 operation，分析結果讀取與解碼為 result_read，
 Save 為 image_save，preview 為 figure_read，writeback 候選讀取為 writeback_read。

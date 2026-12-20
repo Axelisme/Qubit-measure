@@ -352,14 +352,14 @@ class AnalysisResult[T]:
 class SaveResult:
     """One combined synchronous raw/artifact Save attempt for a captured Run.
 
-    status is completed or failed; run_id is the acquisition identity, including
-    all-output failures. outputs lists every file the GUI owner reported for this
+    status is failed when any output failed, otherwise completed. run_id is the
+    acquisition identity, even when every output failed. outputs lists every file the GUI owner reported for this
     Save, in report order, each with its own path, status and error.
     A transport failure propagates without claiming an unreceived report. Reserved
     outputs are not saved files. Repeated saves never accumulate success claims.
     """
 
-    status: OperationStatus
+    status: Literal["completed", "failed"]
     run_id: str
     outputs: tuple[SaveOutput, ...]
 

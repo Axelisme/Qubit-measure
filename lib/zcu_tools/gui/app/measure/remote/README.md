@@ -122,7 +122,7 @@ Workflow operation wire 只投影 operation 身分、時間、outcome、reason�
 
 ## Run scope control
 
-`operation.status_scope(operation_id)` 回 `live_paths`；Run 不再作用時是空陣列。`operation.cancel_scope(operation_id, scope, expected=None)` 只作用於所指的 live Run，舊 handle 不命中新 Run。Selector 規則、候選與跨程序分界見 [ADR-0095〈路徑、選擇器與跨 process 投影〉](../../../../../../docs/adr/0095-workflow-recipe-cooperation.md#路徑選擇器與跨-process-投影)。GUI 路徑以 `run` 起頭；recipe 只接 schedule／acquire 的尾段。
+`operation.status_scope(operation_id)` 回 `live_paths`；Run 不再作用時是空陣列。`operation.cancel_scope(operation_id, scope, expected=None)` 只作用於所指的 live Run，舊 handle 不命中新 Run；回 `{accepted, reason, candidates}`，不帶位置，`candidates` 只在多筆命中時列出完整路徑。Selector 規則、候選與跨程序分界見 [ADR-0095〈路徑、選擇器與跨 process 投影〉](../../../../../../docs/adr/0095-workflow-recipe-cooperation.md#路徑選擇器與跨-process-投影)。GUI 路徑以 `run` 起頭；recipe 只接 schedule／acquire 的尾段。
 
 `tab.snapshot` 的 `tabs[i].result_state` 有 `source_operation_id`、`available`、`stop_requested` 和 `revision`。即使路徑和可用性沒變，`revision` 也可分辨結果被替換。`stop_requested` 投影被接受的 GUI Stop 或 selector cancel，不記 core 自行停止，也不因 core 失敗消失。不要從旗標或 `failed` 推斷可用性；查 `available`。保存用 `completion` 和收尾錯誤見 [Run 證據](../services/README.md#run-證據)。Analyze 的 failed outcome 對 recipe 交 `repr(error)`，不重建例外類型，見 [ADR-0095〈Async 協作與控制命令〉](../../../../../../docs/adr/0095-workflow-recipe-cooperation.md#async-協作與控制命令)。
 

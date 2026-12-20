@@ -111,7 +111,7 @@ class ScriptHost:
         self._error: BaseException | None = None
         self._pending: PendingQuestion | None = None
         self._answer: asyncio.Future[Answer | None] | None = None
-        self._root_stop_posted = False
+        self._root_stop_accepted = False
 
     @property
     def status(self) -> ScriptStatus:
@@ -335,8 +335,8 @@ class ScriptHost:
                 result = self._root.cancel(selector, expected=expected)
                 if not result.accepted:
                     return result
-            if not self._root_stop_posted:
-                self._root_stop_posted = True
+            if not self._root_stop_accepted:
+                self._root_stop_accepted = True
                 if self._loop is not None:
                     self._loop.call_soon_threadsafe(self._wake_root)
             return CancelResult(True, "scope cancellation requested")
