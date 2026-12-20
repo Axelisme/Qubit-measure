@@ -48,7 +48,7 @@ print(fit.decay_time, fit.decay_time_err, fit.quality.invalid)
 ### 判讀成功與失敗
 
 - [`compute_fit_quality`](quality.py) 使用實際擬合的 float64 觀測值、同座標模型值、具名參數及 covariance。`r2` 不裁切；正規化 RMS 用觀測全距。`invalid` 分別指明缺失 covariance、不可估誤差、近乎平坦預測等問題，不替呼叫端決定接受。僅非對角項非有限時，邊際誤差仍可用；明確固定參數不按自由參數診斷。
-- 用 [`decay_time_bounds`](quality.py) 檢查掃描窗能否辨識自由時間常數。指數衰減、雙指數及指數／Gaussian fringe 會診斷貼界或越界；固定值不裁切。純 Gaussian 與 Rabi 不使用這組界限。
+- 用 [`decay_time_bounds`](quality.py) 檢查掃描窗能否辨識自由時間常數。指數衰減、雙指數及指數／Gaussian fringe 會診斷貼界或越界；固定值不裁切。`fit_weighted_decay_fringe` 的擬合可以越過上限，只標為無法解析；停在上限會迫使曲線衰減，高估頻率誤差。純 Gaussian 與 Rabi 不使用這組界限。
 - [`assess_fringe_sampling`](sampling.py) 用最大 delay gap 檢查解析度。至少十點每週期且掃描含完整週期才標 adequate；已擬合的低頻不保證沒有 alias。Cosine／damped cosine 回傳 0–360° 表示，optimizer 不在週期邊界硬截 phase；下降座標不用由呼叫端翻轉。
 - [`base.fit_func`](base/base.py) 將已知資料不足與 `curve_fit` 不收斂報為 `AnalysisFailed`，不以初猜冒充 fit。Cosine 初值無法從資料建立、或 Rabi 無有限正 π 座標，也不發布估計。非法輸入仍是 `ValueError`，model callback 的錯誤原樣傳出。不把 Minuit 診斷或共振 joint-refinement 的 `ValueError` 當成同一套失敗契約。
 - ALLXY 的模型不含 T1/T2 衰減；回傳的中心和帶符號 contrast 才是擬合量，不能用觀測 extrema 代替。零 contrast 不擬合，數值失敗不回退。
