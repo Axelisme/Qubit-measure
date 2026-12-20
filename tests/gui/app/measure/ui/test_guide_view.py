@@ -7,6 +7,7 @@ read-only text browser; every observation goes through public Qt APIs.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from itertools import pairwise
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -233,6 +234,45 @@ def test_code_blocks_keep_dollars_as_written(
 
     assert code_line in browser.toPlainText()
     assert _image_formats(_document(browser)) == []
+
+
+def test_negative_spacing_keeps_both_separated_glyphs(open_guide) -> None:
+    browser = open_guide(
+        AdapterGuide(markdown=r"$R$ and $R\hspace{-4}X\hspace{4}$", resource_dir=None)
+    )
+    single, pair = _image_formats(_document(browser))
+    reference = _loaded_image(browser, single.name())
+    result = _loaded_image(browser, pair.name())
+    assert reference is not None and result is not None
+    # The X sits well to the left of the R, outside the net advance.
+    columns = [
+        x
+        for x in range(result.width())
+        if any(result.pixelColor(x, y).alpha() for y in range(result.height()))
+    ]
+    assert any(b - a > reference.width() for a, b in pairwise(columns))
+
+
+def test_formula_ink_has_transparent_clearance_on_every_side(open_guide) -> None:
+    guide = AdapterGuide(
+        markdown=r"Ratio $R = r/\lambda$." + "\n\n" + r"$$\frac{x^2}{y_1}$$",
+        resource_dir=None,
+    )
+    browser = open_guide(guide)
+    formats = _image_formats(_document(browser))
+    assert len(formats) == 2
+    for fmt in formats:
+        image = _loaded_image(browser, fmt.name())
+        assert image is not None
+        width, height = image.width(), image.height()
+        ink = [
+            (x, y)
+            for y in range(height)
+            for x in range(width)
+            if image.pixelColor(x, y).alpha()
+        ]
+        assert ink
+        assert all(0 < x < width - 1 and 0 < y < height - 1 for x, y in ink)
 
 
 def test_inline_and_display_math_render_as_images(open_guide) -> None:
