@@ -64,7 +64,6 @@ class ScriptRecipeSnapshot:
     execution is session-local; recipe is its declaration name and path the
     absolute file it was loaded from. status follows the shared scheduler:
     waiting means an explicit Ask awaits an answer.
-    phase is preparing before host binding, waiting while live, or terminal.
     pending_question exists only at explicit ask. pending_analysis identifies
     the GUI-owned interactive operation while status is interactive; no second
     runner is started. outcome exists at terminal except for needs_parameters;
@@ -86,7 +85,6 @@ class ScriptRecipeSnapshot:
     recipe: str
     path: str
     status: ScriptStatus | Literal["needs_parameters", "interactive"] = "running"
-    phase: Literal["preparing", "waiting", "terminal"] = "preparing"
     pending_question: ScriptPendingQuestion | None = None
     pending_analysis: PendingAnalysis | None = None
     outcome: RecipeOutcome[BaseModel] | None = None
@@ -398,7 +396,6 @@ class ScriptRecipeExecution:
                     if analysis
                     else "running",
                     pending_analysis=analysis,
-                    phase="waiting",
                     pending_question=pending,
                 )
                 self._condition.notify_all()
@@ -452,7 +449,6 @@ class ScriptRecipeExecution:
                 self._progress = replace(
                     self._progress,
                     status="needs_parameters",
-                    phase="terminal",
                     finished_at=datetime.now(timezone.utc).isoformat(),
                     pending_question=None,
                     missing=tuple(item.parameter for item in error.missing),
@@ -474,7 +470,6 @@ class ScriptRecipeExecution:
             self._progress = replace(
                 self._progress,
                 status=status,
-                phase="terminal",
                 finished_at=datetime.now(timezone.utc).isoformat(),
                 pending_question=None,
                 outcome=RecipeOutcome(status, None if cancelled else report, runs),

@@ -499,7 +499,7 @@ Client deadline 需涵蓋命令確認、等待及傳輸回覆。Stdio server 同
 answer 符合 pending question 的 Answer schema 與 evidence 規則。
 錯誤、遲到、重複答案回 accepted／reason／pending_request_id，
 不消耗問題、不記 answered。
-問題沒有自動預設回答或 timeout。等答覆時 status 與 phase 都是 waiting。
+問題沒有自動預設回答或 timeout。等答覆時 status 是 waiting。
 Answer 後同一作者 coroutine 繼續一次，根 Stop 可中斷等待。
 
 Recipe 的進度與終態回覆都有 `recipe`（`@recipe` 的 name）與 `path`（執行檔的絕對路徑）；取消回條只帶 execution ID。Terminal recipe summary 另回 execution／status／report／runs。Status 另帶 active_path 與結構化 live_paths。
