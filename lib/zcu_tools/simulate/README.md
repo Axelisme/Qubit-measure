@@ -44,7 +44,7 @@
 [`simulate.numeric_cache.NumericCache`](numeric_cache.py) 只收[逐項核准的數值](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。數值 owner 給固定名稱、正整數版本與完整輸入鍵，負責編解碼、驗證與重建。數值語意或格式改變就升版。儲存層以 SHA-256 核對鍵與內容，不能代替數值驗證。首例見 [FTF 光子躍遷表](../simulators/ftf/physics/README.md#固定損耗的磁碟表)。
 
 - 預設 `ZCU_TOOLS_SIM_CACHE=on`。建構前設為 `off` 可略過這一層，不影響記憶體或 Numba。其他值會拋 `ValueError`。
-- 只用可信的本機個人目錄。SQLite 位於 `<user-cache-root>/simulation/numerics.sqlite3`，根目錄沿用 [Numba 的解析規則](#numba-machine-code-cache)。不要放在網路磁碟。需要手動清理時，先關閉所有使用它的程序，再移除 `simulation/`，不要刪整個快取根目錄。
+- 只用可信的本機個人目錄。SQLite 位於 `<user-cache-root>/simulation/numerics.sqlite3`，根目錄沿用 [Numba 的解析規則](#numba-machine-code-cache)。Windows 只用可保存 ACL 的本機磁碟。除目前使用者、系統和管理員外，其他帳戶不得在快取目錄或既有 SQLite 檔案取得權限。快取不放寬或修補權限，不使用網路磁碟。需要手動清理時，先關閉所有使用它的程序，再移除 `simulation/`，不要刪整個快取根目錄。
 - 每筆最多 16 MiB。寫入或通過完整性檢查的磁碟讀取會更新使用日。UTC 日期相差 30 天即過期，下次存取資料庫時清理。記憶體命中不續期。所有 owner 與版本合計超過 1 GiB 時，按寫入順序淘汰。索引、空頁與交易日誌不計入，刪除資料不代表檔案立即縮小。
 - 多個程序可以同時重算。每次寫入在同一交易內替換舊值及淘汰，讀者只會取得完整內容或未命中。鎖忙超過 20 ms、權限不足或資料庫損壞時會警告並略過失敗的操作，不自動刪庫。
 

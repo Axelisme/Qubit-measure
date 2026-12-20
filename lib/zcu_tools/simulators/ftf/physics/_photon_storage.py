@@ -16,7 +16,40 @@ from numpy.typing import NDArray
 from threadpoolctl import threadpool_info
 
 from .model import JointModel
-from .parameters import Resonator
+from .parameters import JointParameters, Resonator
+
+
+@dataclass(frozen=True)
+class PhotonPointKey:
+    """Exact physical identity shared by memory tables and prefix checks."""
+
+    parameters: JointParameters
+    """Circuit inputs, including the retained dimensions and effective losses."""
+    dc_flux: bytes
+    """Three little-endian float64 DC flux coordinates in circuit order."""
+    dc_projection: bytes
+    """Fingerprint of the actual retained product-basis columns."""
+    temperature_k: float
+    """Bath temperature in kelvin."""
+    resonators: tuple[Resonator, Resonator]
+    """The two physical readout resonators in cavity index order."""
+
+
+def photon_point_key(
+    joint: JointModel, resonators: tuple[Resonator, Resonator]
+) -> PhotonPointKey:
+    """Identify one fixed DC model and its ordered pair of readout resonators.
+
+    This uses the exact model values and the model's cached projection key; it
+    does not build a bath, look up a table or access disk.
+    """
+    return PhotonPointKey(
+        joint.parameters,
+        joint.dc_flux.astype("<f8", copy=False).tobytes(),
+        joint.dc_projection_key,
+        joint.temperature_k,
+        resonators,
+    )
 
 
 def _parameters(values: tuple[object, ...]) -> bytes:
@@ -35,7 +68,18 @@ def _parameters(values: tuple[object, ...]) -> bytes:
     return bytes(result)
 
 
-def _runtime() -> bytes:
+@dataclass(frozen=True)
+class PhotonNumerics:
+    """Settings that must match for two table levels to share numerical data."""
+
+    grid_and_precision: tuple[float, ...]
+    """Grid step, padding, upper limit, integration steps and dtype widths."""
+    runtime: bytes
+    """Canonical library versions, CPU and active BLAS configuration."""
+
+
+def current_photon_runtime() -> bytes:
+    """Encode the current CPU and NumPy, SciPy and BLAS numerical environment."""
     libraries = [
         {name: value for name, value in pool.items() if name != "filepath"}
         for pool in threadpool_info()
@@ -48,37 +92,39 @@ def _runtime() -> bytes:
 
 def table_key(
     joint: JointModel,
-    resonators: tuple[Resonator, Resonator],
+    point: PhotonPointKey,
     cavity: int,
-    settings: tuple[float, ...],
+    tier: float,
+    numerics: PhotonNumerics,
 ) -> bytes:
-    """Fingerprint the physical inputs, actual DC projection and numerical runtime.
+    """Fingerprint a table for its matching DC model, cavity, tier and numerics.
 
-    Pass the two resonators in physical order, the validated cavity index and
-    the ordered grid, integration and precision settings, including the tier.
-    DC projection or bath construction errors propagate as for a direct build.
+    Supply the matching physical key, cavity index 0 or 1, and the fixed
+    photon tier. DC projection or bath errors propagate as for a direct build.
     """
+    resonators = point.resonators
     energy, vectors = joint.eigensystem(joint.dc_flux)
     (coupling,) = joint.readout_couplings_ghz(
         resonators[cavity].charge_coefficients_ghz
     )
     sources = joint.dc_bath_sources(resonators)
-    key = sha256(_runtime())
+    key = sha256(numerics.runtime)
+    key.update(point.dc_flux)
+    key.update(point.dc_projection)
     key.update(
         _parameters(
             (
-                astuple(joint.parameters),
-                joint.temperature_k,
+                astuple(point.parameters),
+                point.temperature_k,
                 astuple(resonators[0]),
                 astuple(resonators[1]),
                 cavity,
-                settings,
+                tier,
+                numerics.grid_and_precision,
             )
         )
     )
     for array in (
-        joint.dc_flux,
-        joint.parent_vectors,
         energy,
         vectors,
         vectors.conj().T @ coupling @ vectors,
@@ -222,6 +268,8 @@ class PhotonArrays:
             and not self.decay.diagonal(axis1=1, axis2=2).any()
             and np.all(np.abs(self.quasi) <= frequency / 2)
             and np.all(np.diff(self.values) >= 0)
-            and np.allclose(np.linalg.norm(self.modes, axis=0), 1, rtol=0, atol=1e-10)
+            and np.allclose(
+                self.modes.conj().T @ self.modes, np.eye(states), rtol=0, atol=1e-10
+            )
             and np.allclose(np.linalg.norm(self.vectors, axis=0), 1, rtol=0, atol=1e-10)
         )

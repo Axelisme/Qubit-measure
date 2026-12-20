@@ -3,6 +3,7 @@
 import os
 import sqlite3
 import stat
+import sys
 import time
 import warnings
 from contextlib import closing
@@ -10,6 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from ._cache_root import user_cache_root
+from ._windows_cache import require_local_acl_volume, require_private_acl
 
 # Shared by all owner namespaces in one database; excludes SQLite overhead.
 CAPACITY_BYTES = 1024**3
@@ -39,34 +41,59 @@ def _utc_day() -> int:
     return time.time_ns() // 86_400_000_000_000
 
 
+def _is_windows_redirect(info: os.stat_result) -> bool:
+    return bool(
+        sys.platform == "win32"
+        and info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
 def _check_directory(directory: Path, *, private: bool) -> None:
     info = directory.lstat()
-    if not stat.S_ISDIR(info.st_mode) or directory.is_junction():
+    if not stat.S_ISDIR(info.st_mode) or _is_windows_redirect(info):
         raise PermissionError("cache directory must not be redirected")
     forbidden = 0o077 if private else 0o022
     if os.name == "posix" and (info.st_uid != os.geteuid() or info.st_mode & forbidden):
         raise PermissionError("cache directory has unsafe ownership or permissions")
+    if sys.platform == "win32":
+        require_private_acl(directory)
+
+
+def _check_existing_file(path: Path) -> None:
+    try:
+        info = path.lstat()
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1
+            or _is_windows_redirect(info)
+        ):
+            raise PermissionError(
+                "cache database files must be regular files without links"
+            )
+        if os.name == "posix" and (info.st_uid != os.geteuid() or info.st_mode & 0o022):
+            raise PermissionError("cache database has unsafe ownership or permissions")
+        if sys.platform == "win32":
+            require_private_acl(path)
+    except FileNotFoundError:
+        pass  # SQLite creates missing files inside the private directory.
 
 
 def _connect(path: Path) -> sqlite3.Connection:
     root = path.parent.parent
     if not root.is_absolute() or root.anchor.startswith(("//", "\\\\")):
         raise PermissionError("cache root must be a local absolute path")
+    if sys.platform == "win32":
+        require_local_acl_volume(root)
+        if root.resolve() != root:
+            raise PermissionError("Windows cache root must not follow redirects")
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     _check_directory(root, private=False)
     path.parent.mkdir(mode=0o700, exist_ok=True)
     _check_directory(path.parent, private=True)
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        pass  # SQLite creates the database inside the private directory.
-    else:
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            raise PermissionError(
-                "cache database must be a regular file without extra links"
-            )
-        if os.name == "posix" and (info.st_uid != os.geteuid() or info.st_mode & 0o022):
-            raise PermissionError("cache database has unsafe ownership or permissions")
+    _check_existing_file(path)
+    if sys.platform == "win32":
+        for suffix in ("-journal", "-wal", "-shm"):
+            _check_existing_file(path.with_name(path.name + suffix))
     return sqlite3.connect(path, timeout=0.020)
 
 

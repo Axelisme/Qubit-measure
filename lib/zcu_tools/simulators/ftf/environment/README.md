@@ -46,7 +46,7 @@
 
 [`FTFSource.photon_transitions`](runtime.py) 向環境的表庫借用[光子躍遷表](../physics/README.md#光子躍遷表)。表庫用完整物理參數、精確的 DC 磁通值和保留基底區分點。每腔選擇涵蓋峰值的最小固定光子上限，按上限保留用過的表，讓查表結果不依掃描方向而變。同一讀出計畫內可共用的單音增益組，用組內最大光子峰值選表。
 
-記憶體沒有指定級別的表時，只有未啟用損耗漂移的環境才查[固定損耗的磁碟表](../physics/README.md#固定損耗的磁碟表)。開啟漂移時，即使本次取數的損耗已凍結，也只用記憶體。關閉環境會清掉記憶體中的表，不刪磁碟副本。跨 acquire 的保留與退役期限見 [ADR-0078 的 MIST 例外](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
+記憶體缺少指定級別的表時，環境依 [ADR-0078 的 MIST 例外](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)選擇是否呼叫物理層的[磁碟表入口](../physics/README.md#固定損耗的磁碟表)。
 
 FTF 使用呼叫端同一份板卡設定建立 SoC，並依 ADC 的多相濾波器組（PFB）選 mux carriers。若要更換板卡能力，建立新環境。板卡要覆蓋模型綁定的 DAC 和 ADC；`SimulationSoc` 診斷超出板卡的通道，未綁定的 generator 或 receiver 不進數值執行。Drive 和 fast-flux generator 只宣告 DAC，只有 pulse 與 mux 讀出路徑綁 ADC。查 [SimulationSoc 的通道路由契約](../../../program/v2/simulation/soc.py)及[板卡通道與模型設定對照](../../../../../zcu_lab/simulation_envs/FTF/field-guide.md#generatoradc-與-entry-接線對照)。
 

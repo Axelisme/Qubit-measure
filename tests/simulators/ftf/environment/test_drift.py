@@ -213,14 +213,21 @@ def test_reopened_source_reuses_only_fixed_loss_photon_tables(
     monkeypatch.setenv("ZCU_TOOLS_SIM_CACHE", "on")
     # The same transfer can come from RAM, a disk read, or a new calculation.
     reads: list[bool] = []
+    writes: list[bytes] = []
     lookup = NumericCache.get
+    publish = NumericCache.put
 
-    def record(cache: NumericCache, key: bytes) -> bytes | None:
+    def record_read(cache: NumericCache, key: bytes) -> bytes | None:
         data = lookup(cache, key)
         reads.append(data is not None)
         return data
 
-    monkeypatch.setattr(NumericCache, "get", record)
+    def record_write(cache: NumericCache, key: bytes, data: bytes) -> None:
+        writes.append(key)
+        publish(cache, key, data)
+
+    monkeypatch.setattr(NumericCache, "get", record_read)
+    monkeypatch.setattr(NumericCache, "put", record_write)
     fixed = settings().model_copy(update={"drift": None})
     now = [100.0]
     truth = tmp_path / "truth.jsonl"
@@ -253,6 +260,28 @@ def test_reopened_source_reuses_only_fixed_loss_photon_tables(
         for peak in (4, 16):
             drifting.photon_transitions(sample.joint, sample.resonators, 0, peak)
     assert reads == [False, False, True, True]
+    assert len(writes) == 2
+
+
+@pytest.mark.parametrize("fixed_losses", [True, False])
+def test_source_can_build_a_new_tier_after_blas_settings_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fixed_losses: bool
+) -> None:
+    monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path))
+    monkeypatch.setenv("ZCU_TOOLS_SIM_CACHE", "on")
+    cfg = (
+        settings().model_copy(update={"drift": None})
+        if fixed_losses
+        else drift_settings(sigma=0)
+    )
+    with source_at(cfg, [100.0], tmp_path / "truth.jsonl") as source:
+        source.begin_acquire(seed=123)
+        facts = source.model_facts(snapshot())
+        args = (facts.joint, facts.resonators, 0)
+        source.photon_transitions(*args, 4)
+        with threadpool_limits(limits=2, user_api="blas"):
+            table = source.photon_transitions(*args, 16)
+            assert source.photon_transitions(*args, 16) is table
 
 
 def test_acquisition_freezes_losses_and_rebuilds_rates_at_fixed_flux(tmp_path: Path):

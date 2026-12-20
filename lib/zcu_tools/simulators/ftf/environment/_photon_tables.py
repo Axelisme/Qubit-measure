@@ -6,9 +6,11 @@ from math import isfinite
 from zcu_tools.simulators.ftf.physics import (
     PHOTON_CEILINGS,
     JointModel,
-    JointParameters,
+    PhotonNumericsMismatch,
+    PhotonPointKey,
     PhotonTransitions,
     Resonator,
+    photon_point_key,
 )
 
 
@@ -22,8 +24,7 @@ class PhotonTableCache:
     def __init__(self, *, fixed_losses: bool) -> None:
         self._fixed_losses = fixed_losses
         self._points: OrderedDict[
-            tuple[JointParameters, bytes, bytes, float, tuple[Resonator, Resonator]],
-            dict[tuple[int, float], PhotonTransitions],
+            PhotonPointKey, dict[tuple[int, float], PhotonTransitions]
         ] = OrderedDict()
 
     def get(
@@ -47,13 +48,7 @@ class PhotonTableCache:
         ceiling = next(
             (n for n in PHOTON_CEILINGS if n >= max_photons), PHOTON_CEILINGS[-1]
         )
-        key = (
-            joint.parameters,
-            joint.dc_flux.tobytes(),
-            joint.dc_projection_key,
-            joint.temperature_k,
-            resonators,
-        )
+        key = photon_point_key(joint, resonators)
         tables = self._points.get(key, {})
         table_key = (cavity, ceiling)
         entry = tables.get(table_key)
@@ -63,20 +58,34 @@ class PhotonTableCache:
                 default=0.0,
             )
             prefix = tables[cavity, lower] if lower else None
-            if self._fixed_losses:
-                entry = PhotonTransitions.cached(
-                    joint, resonators, cavity, ceiling, prefix=prefix
-                )
-            elif prefix is not None:
-                entry = prefix.extended(joint, resonators, cavity, ceiling)
-            else:
-                entry = PhotonTransitions(joint, resonators, cavity, ceiling)
+            entry = self._load_or_build(joint, resonators, cavity, ceiling, prefix)
             tables[table_key] = entry
             self._points[key] = tables
         self._points.move_to_end(key)
         if len(self._points) > 1000:
             self._points.popitem(last=False)
         return entry
+
+    def _load_or_build(
+        self,
+        joint: JointModel,
+        resonators: tuple[Resonator, Resonator],
+        cavity: int,
+        ceiling: float,
+        prefix: PhotonTransitions | None,
+    ) -> PhotonTransitions:
+        try:
+            if self._fixed_losses:
+                return PhotonTransitions.cached(
+                    joint, resonators, cavity, ceiling, prefix=prefix
+                )
+            if prefix is not None:
+                return prefix.extended(joint, resonators, cavity, ceiling)
+        except PhotonNumericsMismatch:
+            # The environment may reuse a lower tier after BLAS limits changed.
+            if self._fixed_losses:
+                return PhotonTransitions.cached(joint, resonators, cavity, ceiling)
+        return PhotonTransitions(joint, resonators, cavity, ceiling)
 
     def clear(self) -> None:
         """Release all environment-owned photon tables."""

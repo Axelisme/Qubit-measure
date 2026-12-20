@@ -11,6 +11,30 @@ pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows DACLs")
 
 
 @pytest.mark.requires_subprocess
+def test_another_process_reads_a_private_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("ZCU_TOOLS_SIM_CACHE", "on")
+    cache = NumericCache("rates", version=1)
+    cache.put(b"key", b"original")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from zcu_tools.simulate.numeric_cache import NumericCache; "
+            "print(NumericCache('rates', version=1).get(b'key'))",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert result.stdout.strip() == "b'original'"
+
+
+@pytest.mark.requires_subprocess
 @pytest.mark.parametrize("target", ["simulation", "numerics.sqlite3"])
 def test_existing_cache_with_broad_read_access_is_not_used(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
