@@ -165,7 +165,7 @@ Wrapped phase 的折線只連掃描順序中相鄰的有效點。圖上角度相
 曲線圖沿用[共用樣式](../../lib/zcu_tools/plotting/experiment.mplstyle)的 `axes.grid: True`，不另外呼叫 `grid()`。影像與熱圖在 liveplot 和 Analyze 都明確呼叫 `grid(False)`。
 
 - 壞例：用折線連接 gg、ge、eg、ee，讓離散分類看起來像連續掃描。
-- 好例（本地示例）：joint readout 用長條圖顯示終端結果分布，四種名目準備各有一格。二維掃描則可參考 Ding 圖 5-8(b)（頁 151）的頻率 × 長度熱圖。
+- 好例（本地示例）：[Two-qubit single-shot GE](two_qubit/singleshot_ge/guide.md#read-the-figures) 用 4×5 矩陣顯示四種名目準備各讀成什麼。二維掃描則可參考 Ding 圖 5-8(b)（頁 151）的頻率 × 長度熱圖。
 
 ### R9：liveplot 與 Analyze 盡量一致
 
@@ -259,7 +259,7 @@ Run 身分與採集摘要是呈現資料，不寫進原生結果的 JSON `summar
 
 在 description 說明 module 或 slot 代表哪個脈衝或讀出。表單能否顯示由 slot 解析出的參數，由框架另行評估。
 
-- 壞例：joint readout 的 `Mux readout` 欄位只列 library 路徑，沒說何時讀出。
+- 壞例：雙比特實驗的 `Mux readout` 欄位只列 library 路徑，沒說何時讀出。
 - 好例：「填入已校準的 mux 讀出模組，用於每個 shot 完成準備後的聯合讀出。」
 
 ## Operator guide

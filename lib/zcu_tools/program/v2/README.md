@@ -71,10 +71,6 @@ builder.emit(PulseReadout("readout", readout_cfg, freq=freq, gain=gain))
 
 `MyProgramV2.add_pulse` 在 QICK 轉換前查 `[-1, 1]`。純量或 `QickParam`／`TableParam` 運算後的範圍超界時，拋 `ValueError` 並列 pulse、generator、實際及允許範圍。Host 逐點傳給 constructor 的純量由 `Gain` 驗證，超界點以 `ValidationError` 拒絕、不進取數。兩條路徑的錯誤不必相同。Mux 的 `declare_gen(mux_gains=...)` 不走 `add_pulse`；`MuxReadoutTone.gain` 在建構與賦值時驗證。
 
-## Pulse 表示的輸出尺度
-
-切換 `const`、`flat_top` 和 `arb` 又要保留理想峰值時，原 gain 乘原表示的 `pulse_output_scale`，再除以新表示的比例。從 `zcu_tools.program.v2` 匯入 [`pulse_output_scale(soccfg, gen_ch, style)`](output_scale.py)，查與 DDS `const` 的比值；flat-top 回傳 ramp 與平台的較大峰值，單獨查平台用 `flat_top_plateau_scale`。不含較低的實際 envelope 峰值、gain word 量化或場積。這是編譯前的表示換算；[Simulation output amplitude scale](simulation/README.md#output-amplitude-scale) 解讀已量化的字，不再套一次此比例。Generator 設定的 owner 見 [ADR-0072〈模組定位〉](../../../../docs/adr/0072-module-boundaries.md#模組定位)。
-
 ## 呼叫端 YAML 編譯設定
 
 離線建構 `soccfg` 用 [YAML compile profiles](../README.md#yaml-compile-profiles)。要知道絕對頻率落在哪個 PFB 輸入 bin，用 [`pfb_channel(soccfg, ro_ch, frequency_mhz)`](mocksoc.py)；不要預先 folding 或轉成 DDS offset。裝置、路由與 SoC 的接線見 [Simulation acquisition](simulation/README.md)。

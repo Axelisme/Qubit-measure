@@ -116,7 +116,6 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 | 實驗 | Registry key／guide |
 | --- | --- |
 | Two-qubit single-shot GE | [`two_qubit/singleshot_ge`](two_qubit/singleshot_ge/guide.md) |
-| Joint readout | [`two_qubit/joint_readout`](two_qubit/joint_readout/guide.md) |
 | Conditional phase | [`two_qubit/conditional_phase`](two_qubit/conditional_phase/guide.md) |
 | Chevron | [`two_qubit/chevron`](two_qubit/chevron/guide.md) |
 | Conditional spectroscopy | [`two_qubit/conditional_spectroscopy`](two_qubit/conditional_spectroscopy/guide.md) |
@@ -125,12 +124,11 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 | Idle ZZ | [`two_qubit/idle_zz`](two_qubit/idle_zz/guide.md) |
 | Local Z | [`two_qubit/local_z`](two_qubit/local_z/guide.md) |
 | Paired RB／IRB | [`two_qubit/rb`](two_qubit/rb/guide.md) |
-| CZ optimize | [`two_qubit/cz_optimize`](two_qubit/cz_optimize/guide.md) |
 
 ### Two-qubit 持久名稱
 
 - **校準來源。** `aliases.yaml` 把 point 的位置綁到實際元件。CZ gate 的 library key 與 slot 由 [Measure 支援的 CZ gate](support/measure/README.md#cz-gate)產生。手動保存與重測 Local Z 見 [Two-qubit guide](two_qubit/guide.md#save-the-coupler-gate-and-remeasure-local-z)。
-- **Native 軸和變數。** 以 [Joint readout 的 `AXES_SPEC`](two_qubit/joint_readout/core.py) 查 `sums` 和終端分類軸。CZ optimize 的 [普通 Result spec](two_qubit/cz_optimize/_result.py) 與 [Heralded Result spec](heralded/cz_optimize/_result.py) 分別宣告 tag、分類軸、起點資料與 `/docs/run_values` 的必填 `duration`（秒）。舊 CZ optimize 節點格式不相容；其他搬移前檔案可查 [Heralded 的載入對照](heralded/README.md#開新-tab-與載入搬移前的結果)。
+- **Native 軸和變數。** 以 [Idle ZZ 的 `AXES_SPEC`](two_qubit/idle_zz/core.py) 查 `sums` 和終端分類軸。搬移前的檔案可查 [Heralded 的載入對照](heralded/README.md#開新-tab-與載入搬移前的結果)。
 
 ## Mux flux maps
 

@@ -10,7 +10,7 @@ Calibrate both qubits at the same operating point. For each single-qubit form, b
 
 - `qubit1` and `qubit2` are positions and must bind to different components. Both must appear in the ordered qubit list of the same `mux`. The resonator and readout tone at each position must belong to the same qubit. If the qubit list is Qubit2, Qubit1, the tone indices for the two positions are 1, 0. The form checks the full tone count and does not infer the order from ADC numbers or frequencies. In a notebook, supply the [tone index for each position](../../recipes/two-qubit-guide.md#shared-inputs) explicitly; notebook code does not read GUI aliases.
 - **Mux readout** references `$mux.module.readout`. If the slot is missing, fill in the blank form. [Two-qubit single-shot GE](singleshot_ge/guide.md) and [Idle ZZ](idle_zz/guide.md) use the saved pulses and readout directly and block **Run** if a slot is missing. Keep the full mux, including the other tones. Both positions need circle classifiers and radii under the same readout settings. Get them from [Two-qubit single-shot GE](singleshot_ge/guide.md), which itself runs without any. Elsewhere, missing classifiers or radii, or a linear classifier, block **Run**. Recalibrate after changing the readout frequency, gain, or integration window. Both tones must come from the same shot. Do not substitute separate averaged IQ values for joint counts.
-- All entries except two-qubit single-shot GE, joint readout, idle ZZ, and the two conditional spectroscopy entries require a `coupler` binding as the CZ gate source or writeback destination. Check each line's generator and bias settings, even if the form is valid.
+- All entries except two-qubit single-shot GE, idle ZZ, and the two conditional spectroscopy entries require a `coupler` binding as the CZ gate source or writeback destination. Check each line's generator and bias settings, even if the form is valid.
 
 ### Rebind an old point
 
@@ -20,13 +20,13 @@ There is no automatic migration. Back up the old point's aliases, parameters, an
 2. In the Library's `gates` section, create `coupler.gates.cz` and select type `gate/cz`. In `qubit1` and `qubit2`, enter the **actual component names** of the first and second qubits. Find the pulses referenced by the old `$coupler.module.cz_qubit1` and `$coupler.module.cz_qubit2` slots. Copy their full contents into `pulse_qubit1` and `pulse_qubit2`, respectively. The earlier slot names were `cz_f1` and `cz_f2`. The child pulses must be inline, not pulse keys. Their waveforms can still reference the original waveform key or arb asset. Check that both lines have the same frequency, envelope length, and pre-delay.
 3. If you have `$coupler.ext.cz_phase`, check that its component names match the aliases in the same order. Copy the angles unchanged to `correction_qubit1_deg` and `correction_qubit2_deg`. Copy the old `correction_f1_deg` and `correction_f2_deg` in their original order as well. Do not swap angles or pulses to bypass validation. If no calibrated angle is available, leave it null, not 0.
 4. Set `$coupler.module.cz` to the new gate's library key, for example `coupler.gates.cz`. Remove the two old slots and the old phase record. Check for other references before removing the old CZ pulse keys.
-5. Reload the updated point, then open a new tab or click **Defaults** on the **Run** page. Check that **Gate** references the new key and that the component names match the pulse order. If either correction is null, calibrate with Local Z before running Paired RB or CZ optimize.
+5. Reload the updated point, then open a new tab or click **Defaults** on the **Run** page. Check that **Gate** references the new key and that the component names match the pulse order. If either correction is null, calibrate with Local Z before running Paired RB.
 
 ## Herald reset and dedicated heralded entries
 
 Leave **Reset** blank for no reset in a standard entry. In entries that support mux herald, select `reset/mux_herald` and use the same full readout as for terminal readout. The `keep` keys are zero-based positions in the full set of tones, not ADC numbers. For example, use `{'0': g, '1': g}` only if the selected positions are 0 and 1. Standard entries count terminal outcomes only for shots that pass the filter. If you select gg, **Pass fraction** is the fraction of acquired shots that pass, not the purity.
 
-To keep multiple measured herald categories, select the separate [heralded family](../heralded/README.md) in **New Tab**. Each of its eight entries performs herald and terminal readout, so do not add another herald reset. Each entry's guide explains how to use the categories it keeps.
+To keep multiple measured herald categories, select the separate [heralded family](../heralded/README.md) in **New Tab**. Each of its four entries performs herald and terminal readout, so do not add another herald reset. Each entry's guide explains how to use the categories it keeps.
 
 Start with `post_delay = 5/(2π·κ)` µs. Use the linewidth κ that [mux Onetone](../mux/onetone/guide.md) measures, expressed as FWHM in MHz. For the shared wait, use the smallest κ among the readout tones. The wait starts at the end of the readout waveform without waiting for the ADC integration window. Herald and terminal readout use the same wait. Check it with gg herald in [Two-qubit single-shot GE](singleshot_ge/guide.md#run-it-twice-then-check-the-herald-wait): double the wait and compare the diagonal of the confusion matrix. If the diagonal still rises, use the longer wait before running a heralded sweep. The diagonal is not gate fidelity.
 
@@ -34,12 +34,12 @@ Start with `post_delay = 5/(2π·κ)` µs. Use the linewidth κ that [mux Oneton
 
 The attempted shots per coordinate per branch are **Reps × Rounds**. For the total, multiply by the number of sweep points, preparation and projection branches, and seeds and arms where applicable. Mux tones are not independent shots. Optional heralding adds a readout and a wait. That does not imply twice the wall-clock time. Analysis uses the retained shots. Check the number of completed rounds. The number of points in the plot does not tell you whether all rounds completed.
 
-## Calibration sequence from joint readout to local Z
+## Calibration sequence from single-shot GE to local Z
 
 | Order | What to do with the result |
 | --- | --- |
 | [Two-qubit single-shot GE](singleshot_ge/guide.md) | Save both qubits' classifiers, then repeat with gg herald and check the herald wait. A large center shift means that the two readouts affect each other. |
-| [Joint readout](joint_readout/guide.md) → [Idle ZZ](idle_zz/guide.md) | Check the joint counts for the four nominal preparations, then compare the Ramsey frequency difference between spectator I and Xπ. |
+| [Idle ZZ](idle_zz/guide.md) | Compare the Ramsey frequency difference between spectator I and Xπ. |
 | [Conditional spectroscopy](conditional_spectroscopy/guide.md) or the [heralded entry](../heralded/conditional_spectroscopy/guide.md) → [Constructive phase](constructive_phase/guide.md) → [Chevron](chevron/guide.md) | Find candidate RF frequencies using nominal preparation or measured herald outcomes. Set the relative phase of the two lines, then use the return valleys to choose a frequency and duration window. |
 | [CZ amplitude](cz_amplitude/guide.md) ↔ [Conditional phase](conditional_phase/guide.md) | Hold the waveform, duration, and signed gain ratio fixed. Measure the complete first return, then find the unique π crossing. Three rounds of manual alternation are recommended. The number of rounds is not an acceptance criterion. |
 | [Local Z](local_z/guide.md) → [Paired RB/IRB](rb/guide.md) | Measure each qubit's phase per gate and correct the logical frame by its negative. Compare the decays using paired sequences with the same seeds. |

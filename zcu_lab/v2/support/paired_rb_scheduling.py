@@ -118,42 +118,6 @@ def emit_depth_sweep(
     builder.label("rb_readout")
 
 
-def emit_sequence(
-    builder: TimelineBuilder,
-    arm: RBArm,
-    depth: int,
-    *,
-    x90: tuple[Pulse.Cfg, Pulse.Cfg],
-    x180: tuple[Pulse.Cfg, Pulse.Cfg],
-    gate: CZGate.Cfg,
-) -> None:
-    """Play the prefix and recovery for one of arm.depths without any jumps.
-
-    Start both qubits at the current default end with zero virtual frames.
-    x90 and x180 each give the calibrated Qubit1/Qubit2 pulses in that order. Their
-    phases are the configured degrees minus the role's frame. gate supplies
-    two calibrated or candidate CZ pulses and both required virtual-Z
-    corrections in degrees. Those corrections
-    and Z90 advance the frames. CZ plays both lines at their configured phases.
-    Clifford and CZ boundaries align both qubits.
-    Leave the recovery's end on default for the next module. Reserve
-    rb_qubit1_time and rb_qubit2_time. An unrequested depth raises KeyError;
-    a null correction raises ValueError; compilation errors propagate at build.
-    """
-    recovery = arm.recoveries[depth]
-    corrections = cz_corrections(gate)
-    builder.fork("default", into=list(_QUBIT_TIMELINES))
-    player = _GatePlayer(
-        builder,
-        x90,
-        x180,
-        gate,
-        corrections,
-    )
-    player.play(arm.cliffords[:depth])
-    player.recover(recovery)
-
-
 def compile_depth_sweep(builder: TimelineBuilder, arm: RBArm) -> TimelineProgramV2:
     """Build a complete depth-sweep program with the caller's readout attached.
 
