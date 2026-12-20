@@ -59,7 +59,12 @@ from ._timeline_state import (
 )
 from .macro.delay import DelayRegAuto
 from .macro.readout import ReadoutEmission
-from .macro.structure import TIME_READERS, MarkedCloseLoop, MarkedOpenLoop
+from .macro.structure import (
+    TIME_READERS,
+    MarkedCloseLoop,
+    MarkedOpenLoop,
+    time_occurrence,
+)
 from .macro.table import TableSelection
 from .modules.base import Module
 from .modules.util import get_fclk
@@ -1067,12 +1072,7 @@ def executed_source(macro: Macro) -> Macro:
 
 
 class PreparedTimelineMacro(TimedMacro):
-    """Keep cycle arithmetic at the native operation's execution position.
-
-    An author may append one macro object several times. QICK keeps the time
-    registers on that object, so each occurrence here holds its own records and
-    lends them to the object while QICK uses it.
-    """
+    """Keep cycle arithmetic and QICK time conversion at one execution position."""
 
     def __repr__(self) -> str:
         # QICK eagerly formats macros even when debug logging is disabled.
@@ -1081,21 +1081,17 @@ class PreparedTimelineMacro(TimedMacro):
     def __init__(self, book: TimelineBook, source: Macro):
         super().__init__(tag=getattr(source, "tag", None))
         self.book = book
-        self.source = (
-            NativeTimelineDelay(book, source)
-            if isinstance(source, Delay) and source.auto
-            else source
-        )
-        self.records: tuple[dict[str, QickParam], dict[str, int | str]] = {}, {}
-
-    def _lend_records(self) -> None:
-        native = executed_source(self.source)
-        if isinstance(native, TimedMacro):
-            native.t_params, native.t_regs = self.records
+        # append_macro observes pulses before the author finishes setting
+        # their name and channel. Bind both the observer and its pulse now.
+        if type(source) is TimelineObservedPulse:
+            source = TimelineObservedPulse(book, time_occurrence(source.source))
+        elif isinstance(source, TimedMacro):
+            source = time_occurrence(source)
+        if isinstance(source, Delay) and source.auto:
+            source = NativeTimelineDelay(book, source)
+        self.source = source
 
     def preprocess(self, prog) -> None:
-        self.records = {}, {}
-        self._lend_records()
         self.math = RuntimeMath(prog)
         previous = self.book.math if self.book.preparing else None
         previous_origin = prog._time_origin
@@ -1149,13 +1145,11 @@ class PreparedTimelineMacro(TimedMacro):
             prog._time_origin = self.math
             self.math.translate(prog)
             prog._time_origin = self.source
-            self._lend_records()
             self.source.translate(prog)
         finally:
             prog._time_origin = previous
 
     def list_time_params(self) -> list[str]:
-        self._lend_records()
         return (
             self.source.list_time_params()
             if isinstance(self.source, TimedMacro)
@@ -1165,7 +1159,6 @@ class PreparedTimelineMacro(TimedMacro):
     def get_time_param(self, name: str) -> QickParam:
         if not isinstance(self.source, TimedMacro):
             raise RuntimeError("this operation has no time parameters")
-        self._lend_records()
         value = self.source.get_time_param(name)
         return (
             self.math.time_parameter(value) if isinstance(value, TableParam) else value

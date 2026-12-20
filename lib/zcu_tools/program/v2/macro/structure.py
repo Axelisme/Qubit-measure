@@ -240,6 +240,22 @@ TIME_READERS = frozenset(
 )
 
 
+def time_occurrence[T: TimedMacro](source: T) -> T:
+    """Bind QICK time conversion and subclass preprocessing to one emission."""
+    # QICK macros are SimpleNamespaces. copy.copy would call the subclass
+    # constructor with no arguments, which author macros need not support.
+    occurrence = TimedMacro.__new__(type(source))
+    vars(occurrence).update(vars(source))
+    # For a subclass with slots, Python returns (namespace, slot values).
+    state = object.__getstate__(source)
+    if isinstance(state, tuple):
+        for name, value in state[1].items():
+            object.__setattr__(occurrence, name, value)
+    occurrence.t_params = {}
+    occurrence.t_regs = {}
+    return occurrence
+
+
 class SharedTimeMacro(TimedMacro):
     """Run one macro of TIME_READERS with its swept times in shared registers."""
 

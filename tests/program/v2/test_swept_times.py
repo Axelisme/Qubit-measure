@@ -5,13 +5,17 @@ Every shot is compared with the program built for its point, never with another 
 
 from collections.abc import Sequence
 
+import numpy as np
 import pytest
 from qick.asm_v2 import (
     Delay,
     Pulse,
     QickParam,
     QickSweep1D,
+    ReadWmem,
     Trigger,
+    WriteReg,
+    WriteWmem,
 )
 from zcu_tools.program.v2 import (
     TableParam,
@@ -30,34 +34,102 @@ from tests.program.v2.wave_observations import (
 )
 
 
+class _TimeAsGain(Pulse):
+    """Encode each resolved start in the waveform, independently of QICK's t_regs."""
+
+    __slots__ = ("offset",)
+
+    def __init__(self, name: str, offset: int):
+        super().__init__(ch=1, name=name, t="auto", tag=None)
+        self.offset = offset
+
+    def preprocess(self, prog) -> None:
+        super().preprocess(prog)
+        self.start = prog.us2cycles(float(self.get_time_param("t")))
+
+    def translate(self, prog) -> None:
+        wave = prog.pulses[self.name].get_wavenames()[0]
+        ReadWmem(name=wave).translate(prog)
+        WriteReg(dst="w_gain", src=self.start + self.offset).translate(prog)
+        WriteWmem(name=wave).translate(prog)
+        super().translate(prog)
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_auto_pulse_occurrences_match_two_separate_pulses(custom: bool) -> None:
+    def pulse() -> Pulse:
+        return (
+            _TimeAsGain("x", 5) if custom else Pulse(ch=1, name="x", t="auto", tag=None)
+        )
+
+    def build(reuse: bool) -> tuple[HandWritten, NativeLow]:
+        def body(prog: HandWritten | NativeLow) -> None:
+            prog.add_pulse(
+                ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
+            )
+            first = pulse()
+            prog.append_macro(first)
+            prog.append_macro(first if reuse else pulse())
+
+        return HandWritten(body), NativeLow(body)
+
+    timeline, low = build(True)
+    separate, low_separate = build(False)
+    assert analyze(timeline).shots == analyze(separate).shots
+    assert low.relative_shots() == low_separate.relative_shots()
+    assert _cost(timeline) == _cost(separate)
+    assert _cost(low) == _cost(low_separate)
+    if custom:
+        for shot in (analyze(timeline).shots[0], low.relative_shots()[0]):
+            for event in shot.events:
+                assert event.wave_words is not None
+                assert event.wave_words[3] == event.cycle - shot.start_cycle + 5
+
+
+def _cost(prog: HandWritten | NativeLow) -> tuple[int, int]:
+    data = prog.compile_datamem()
+    return len(prog.reg_dict), 0 if data is None else len(data)
+
+
 @pytest.mark.parametrize("kind", ["delay", "trigger"])
 def test_one_native_object_appended_twice_keeps_both_times(kind: str) -> None:
     """Each occurrence reads its time from the register its own sum was formed in."""
 
-    def body(prog: HandWritten) -> None:
+    def body(prog: HandWritten, reuse: bool = True) -> None:
         prog.add_pulse(
             ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
         )
         prog.add_reg("wait")
         prog.delay(prog.cycles([20, 31, 47]))
         time = prog.cycles([25, 36, 52])
-        native = (
-            Delay(t=time, auto=False, tag=None)
-            if kind == "delay"
-            else Trigger(
+
+        def operation() -> Delay | Trigger:
+            if kind == "delay":
+                return Delay(t=time, auto=False, tag=None)
+            return Trigger(
                 ros=[0], pins=[], tts=[], t=time, width=0.01, ddr4=False, mr=False
             )
-        )
+
+        native = operation()
         prog.append_macro(native)
         prog.delay(60 / TPROC_MHZ)
         # This end takes over the register that held the first sum.
         prog.write_reg("wait", 900)
         prog.timeline_inc("wait", range_hint=(800, 1000))
-        prog.append_macro(native)
+        prog.append_macro(native if reuse else operation())
         prog.delay_by_timeline()
         prog.pulse(ch=1, name="x", t=0)
 
     assert_written_points(body)
+    reused = HandWritten(body)
+    separate = HandWritten(lambda prog: body(prog, reuse=False))
+    assert analyze(reused).shots == analyze(separate).shots
+    assert (
+        reused.ro_chs[0]["trigs"]
+        == separate.ro_chs[0]["trigs"]
+        == (2 if kind == "trigger" else 0)
+    )
+    assert _cost(reused) == _cost(separate)
 
 
 def _parallel_lengths(
@@ -171,14 +243,37 @@ def test_an_undeclared_pulse_is_named_even_at_a_table_start() -> None:
         HandWritten(body)
 
 
+def test_tag_queries_belong_to_the_compiled_occurrence() -> None:
+    played = Pulse(ch=1, name="x", t=0, tag="start")
+
+    def body(prog: HandWritten | NativeLow) -> None:
+        prog.add_pulse(
+            ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
+        )
+        prog.append_macro(played)
+
+    for program in (HandWritten, NativeLow):
+        played.t = QickSweep1D("point", 20 / TPROC_MHZ, 40 / TPROC_MHZ)
+        first = program(body)
+        played.t = 80 / TPROC_MHZ
+        second = program(body)
+        assert second.get_time_param("start", "t") * TPROC_MHZ == pytest.approx(80)
+        values = first.get_time_param("start", "t", as_array=True)
+        assert np.ravel(values) * TPROC_MHZ == pytest.approx([20, 30, 40])
+        recompile(first)
+        assert first.get_time_param("start", "t") * TPROC_MHZ == pytest.approx(80)
+        assert np.ravel(values) * TPROC_MHZ == pytest.approx([20, 30, 40])
+
+
 def test_one_pulse_object_keeps_its_sweep_in_every_build() -> None:
-    played = Pulse(ch=1, name="x", t=TableParam("point", [0.1, 0.5, 0.3]))
+    played = Pulse(ch=1, name="pending", t=TableParam("point", [0.1, 0.5, 0.3]))
 
     def body(prog: HandWritten) -> None:
         prog.add_pulse(
             ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
         )
         prog.append_macro(played)
+        played.name = "x"
 
     prog = HandWritten(body)
     first = analyze(prog)

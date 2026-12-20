@@ -12,12 +12,13 @@ from qick.asm_v2 import (
     Pulse,
     QickParam,
     QickRawParam,
+    TimedMacro,
     Trigger,
 )
 
 from .ir import IRCompileMixin
 from .macro import ImproveAsmV2
-from .macro.structure import TIME_READERS, SharedTimeMacro
+from .macro.structure import TIME_READERS, SharedTimeMacro, time_occurrence
 from .modules.registry import PulseRegistry
 from .resources import ProgramResourcesMixin
 from .simulation.mixin import FrameworkSimulationAcquireMixin
@@ -170,15 +171,18 @@ class MyProgramV2(  # pyright: ignore[reportIncompatibleMethodOverride]
 
     def make_program(self) -> None:
         super().make_program()
-        for macro in self.macro_list:
+        for index, macro in enumerate(self.macro_list):
             # QICK moves a start that conflicts at any point behind the previous
             # output, so the channel end it records would not show the table.
             if isinstance(macro, Pulse) or (isinstance(macro, Trigger) and macro.ros):
                 self._refuse_table_time(macro.t)
-        self.macro_list = [
-            SharedTimeMacro(macro) if type(macro) in TIME_READERS else macro
-            for macro in self.macro_list
-        ]
+            if isinstance(macro, TimedMacro):
+                occurrence = time_occurrence(macro)
+                self.macro_list[index] = (
+                    SharedTimeMacro(occurrence)
+                    if type(macro) in TIME_READERS
+                    else occurrence
+                )
 
     def set_timestamp(
         self,
