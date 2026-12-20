@@ -11,6 +11,16 @@ import pytest
 from zcu_tools import datafile
 
 
+@pytest.mark.parametrize("field", ["cfg", "snapshot"])
+@pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
+def test_labber_comment_rejects_nonfinite_numbers(field: str, number: float) -> None:
+    payload: datafile.JsonObject = {"nested": [number]}
+    cfg = payload if field == "cfg" else {}
+    snapshot = payload if field == "snapshot" else None
+    with pytest.raises(ValueError, match="JSON|finite"):
+        datafile.encode_labber_comment(cfg, snapshot=snapshot)
+
+
 def _container(*, independent: bool = False) -> datafile.Container:
     first = datafile.Variable(
         np.array([[1 + 2j, 3 + 4j], [5 + 6j, 7 + 8j]]),

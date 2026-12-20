@@ -3,9 +3,11 @@
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
     QFormLayout,
+    QFrame,
     QGroupBox,
     QLabel,
     QPushButton,
+    QScrollArea,
     QWidget,
 )
 from ruamel.yaml.error import YAMLError
@@ -53,6 +55,26 @@ def _component_summary(receipt: FitExportReceipt) -> list[str]:
     return lines
 
 
+class _ReceiptScroll(QScrollArea):
+    """Request the wrapped label's height while letting the form shrink it."""
+
+    def __init__(self, message: QLabel) -> None:
+        super().__init__()
+        self._message = message
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setWidget(message)
+        policy = self.sizePolicy()
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+        self.setMinimumHeight(message.fontMetrics().lineSpacing())
+
+    def heightForWidth(self, a0: int) -> int:
+        """Return the label height at the width available without a scrollbar."""
+        return self._message.heightForWidth(a0)
+
+
 class PredictorExportBox(QGroupBox):
     """Keep predictor and writeback selections, and present export feedback."""
 
@@ -70,7 +92,9 @@ class PredictorExportBox(QGroupBox):
         self._message.setAccessibleName("Export message")
         self._message.setWordWrap(True)
         self._message.setTextFormat(Qt.TextFormat.PlainText)
+        self._message.setAlignment(Qt.AlignmentFlag.AlignTop)
         make_label_selectable(self._message)
+        self._receipt = _ReceiptScroll(self._message)
 
         layout = QFormLayout(self)
         self._path = SavePathField(
@@ -93,7 +117,7 @@ class PredictorExportBox(QGroupBox):
         self._scope.add_cleanup(self._path.dispose)
         self._scope.add_cleanup(self._entry_fields.dispose)
         layout.addRow(self._export)
-        layout.addRow(self._message)
+        layout.addRow(self._receipt)
         self._scope.connect(self._export.clicked, self._on_export)
         self.refresh()
 
@@ -108,7 +132,13 @@ class PredictorExportBox(QGroupBox):
             except FailedPreconditionError as exc:
                 reason = str(exc)
         self._export.setEnabled(not reason)
-        self._message.setText(reason or self._result)
+        text = reason or self._result
+        if self._message.text() != text:
+            self._message.setText(text)
+            self._receipt.updateGeometry()
+            bar = self._receipt.verticalScrollBar()
+            assert bar is not None
+            bar.setValue(0)
 
     def dispose(self) -> None:
         """Retire pending chooser callbacks and control signals before teardown."""
