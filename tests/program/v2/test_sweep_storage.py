@@ -166,6 +166,29 @@ def test_evenly_spaced_tables_use_no_data_memory(words: list[int]) -> None:
     _assert_each_point(author, len(words))
 
 
+@pytest.mark.parametrize("apart", [0, 7, 2**23 - 100])
+def test_times_a_constant_apart_share_one_register_and_table(apart: int) -> None:
+    """An instruction adds at most 2**23 - 1 cycles, including the tone after a wait."""
+    waits = [20, 31, 47]
+
+    def author(both: bool) -> Author:
+        def body(builder, cycles) -> None:
+            builder.fork("default", into=["early", "late"])
+            for line, words in (
+                ("early", waits),
+                ("late", [word + apart for word in waits]),
+            ):
+                if both or line == "early":
+                    builder.timeline_inc(cycles(words), timeline=line)
+                _tone(builder, int(line == "late"), line, timeline=line)
+
+        return body
+
+    one, two = (_build(author(both), 3) for both in (False, True))
+    assert (len(two.reg_dict), _words(two)) == (len(one.reg_dict), _words(one))
+    _assert_each_point(author(True), 3)
+
+
 def test_equal_tables_on_different_loops_share_memory_but_not_registers() -> None:
     def build(second: str) -> TimelineProgramV2:
         builder = TimelineBuilder(_SOCCFG, reps=1, relax_delay=1.0)
@@ -209,9 +232,11 @@ def _length_after_a_delay_within_a_tone(builder, cycles) -> None:
 
 
 def _lengths_in_a_row(builder, cycles) -> None:
-    builder.timeline_inc(cycles([249, 263, 99]))
-    _tone(builder, 0, "first", cycles([80, 200, 130]))
-    _tone(builder, 0, "second", cycles([60, 40, 90]))
+    # The latest start and the longest tone fall on different points, so their
+    # sum, which QICK keeps as the tail, lies after every real end.
+    builder.timeline_inc(cycles([5, 333, 35]))
+    _tone(builder, 0, "first", cycles([249, 248, 248]))
+    _tone(builder, 0, "second", cycles([80, 200, 130]))
 
 
 def _length_and_post(builder, cycles) -> None:

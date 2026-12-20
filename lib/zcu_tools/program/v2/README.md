@@ -71,19 +71,27 @@ builder.emit(PulseReadout("readout", readout_cfg, freq=freq, gain=gain))
 **規則。** 編譯器替掃描配置 register 和 DMEM 時，依序決定三件事，各點送到硬體的值不變：
 
 1. 沒有指令讀的值不配置。查表時間加延遲、扣推進量和取最大值，都先在編譯期逐點算成整數 cycles。
-2. 取整成硬體字後，相鄰點的差固定，就在 loop 收尾加這個差，不放 DMEM 表。頻率、gain 和時間都適用。
+2. 取整成硬體字後，相鄰點的差固定，就在 loop 收尾加這個差，不放 DMEM 表。頻率、gain 和時間都適用，例外見下文。
 3. 相同的資料共用一份，條件見下表。
+
+第 1 條只管編譯期的時間。已宣告的波形可能由執行期算出的位址播放，所以沒有直接播放的波形仍會更新。
 
 | 兩份掃描資料 | DMEM 表 | Register |
 | --- | --- | --- |
 | 同 loop，每點都相同 | 共用 | 共用 |
-| 同 loop 的時間，只差一個常數，且小於 2²³ cycles | 共用 | 共用，常數寫在指令裡 |
+| 同 loop 的時間，只差一個指令放得下的常數（−2²³ 到 2²³−1 cycles） | 共用 | 共用，常數寫在指令裡；指令不能加常數時，先算到暫存 register |
 | 不同 loop，內容相同 | 共用 | 分開，因為更新時機不同 |
 | 有任何一點不符合以上關係 | 分開 | 分開 |
 
 線性掃描的起點和各 loop 步長都相同時，也共用 register。
 
-作者自己要的資源永遠獨立，因為作者可能改寫它：每次 `add_reg` 都拿到自己的 register，每次 `add_dmem` 和 `LoadValue` 都拿到自己的 DMEM 區段。Body 可能寫 WMEM 時，波形欄位一律保留 DMEM 表：讀表會把欄位恢復成該點的值，加固定差不會。QICK 和本 package 以外的 macro class 都當成可能寫 WMEM。
+等距的值在下列情況仍放 DMEM 表：
+
+- 波形的 `env` 和 `conf` 欄位，因為 QICK 的 loop 收尾不會加這兩欄。
+- Body 可能寫 WMEM 時的所有波形欄位。讀表會把欄位恢復成該點的值，加固定差不會。QICK 和本 package 以外的 macro class 都當成可能寫 WMEM，包括 `Pulse` 等內建類別的子類。
+- 時間 register 從最後一點再加一次差會超出 signed 32-bit 時。QICK 的收尾會先多加一次，再回到第一點。
+
+作者自己要的資源永遠獨立，因為作者可能改寫它：每次 `add_reg` 都拿到自己的 register，除非用 `allow_reuse=True` 借用既有的；每次 `add_dmem` 和 `LoadValue` 都拿到自己的 DMEM 區段。編譯器只替 QICK 和本 package 裡確定只讀時間的 macro 共用 register。自訂子類在 `preprocess` 取得的 register 一律獨立。
 
 同一個 loop 的結果固定存成表，即使原來的值已在 register 裡也不改在板上比較。DMEM 不夠時拋 `TProcMemoryError`。時間的表示由 [`RuntimeEnd` 和 `CycleTable`](_timeline_runtime.py) 負責，共用 register 由 [`shared_sweep_registers`](timeline.py) 負責，波形欄位由 [`MarkedOpenLoop`](macro/structure.py) 負責。
 
