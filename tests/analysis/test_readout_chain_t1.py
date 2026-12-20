@@ -258,9 +258,10 @@ def test_waits_far_beyond_t1_show_the_measured_correlation() -> None:
     assert waits[-4] > 25 * fit.t1_us.estimate
     measured = readout_chain_correlation(sums).r
     np.testing.assert_allclose(fit.plot.dots[-4:], measured[-4:], atol=1e-6)
-    # Every correlation from 24 us on is near zero, so the sampling errors agree.
+    # The standard error of a near-zero correlation is 1 / sqrt(independent pairs).
+    # Consecutive blocks share a state for part of this sweep, hence the 10% margin.
     assert fit.plot.errors is not None
-    np.testing.assert_allclose(fit.plot.errors[-4:], fit.plot.errors[4], rtol=0.01)
+    np.testing.assert_allclose(fit.plot.errors[-4:], 1 / np.sqrt(800_000), rtol=0.1)
 
 
 def test_unresolved_lifetime_has_finite_stderr_larger_than_estimate() -> None:
@@ -276,11 +277,18 @@ def test_nonconvergence_preserves_estimates_and_standard_errors() -> None:
     assert np.isfinite(fit.thermal_populations["e"].estimate)
 
 
-def test_nonconverged_fit_keeps_every_plotted_correlation_in_range() -> None:
-    plot = fit_readout_chain_t1(*_sampled("nonconverged")).plot
+def test_nonconverged_fit_plots_dots_near_the_measured_correlation() -> None:
+    waits, sums = _sampled("nonconverged")
+    plot = fit_readout_chain_t1(waits, sums).plot
+
+    # The fitted correlation stays below 0.02, so the start correction is as small.
+    correction = 2 * np.abs(plot.line).max()
+    assert correction < 0.04
+    measured = readout_chain_correlation(sums).r
+    np.testing.assert_allclose(plot.dots, measured, rtol=0, atol=correction)
+    # 48 blocks per wait and correlations near zero give 1 / sqrt(48).
     assert plot.errors is not None
-    assert np.all(np.abs(plot.dots) < 1)
-    assert np.all((plot.errors > 0) & (plot.errors < 1))
+    np.testing.assert_allclose(plot.errors, 1 / np.sqrt(48), rtol=0.1)
 
 
 def test_rank_deficient_three_state_start_fails_without_two_state_fallback() -> None:
