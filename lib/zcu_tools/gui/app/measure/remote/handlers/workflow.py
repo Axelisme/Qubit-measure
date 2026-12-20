@@ -77,6 +77,8 @@ def _run(control: WorkflowControlFacet, run_id: str) -> WorkflowTabSnapshot:
 
 
 def _snapshot(tab: WorkflowTabSnapshot) -> dict[str, object]:
+    """Project one tab; a waiting Ask appears only as pending_question."""
+    exchange = tab.last_exchange
     return {
         "tab_id": tab.tab_id,
         "name": tab.name,
@@ -87,11 +89,11 @@ def _snapshot(tab: WorkflowTabSnapshot) -> dict[str, object]:
         "error": tab.error,
         "pending_question": tab.pending_question,
         "last_exchange": None
-        if tab.last_exchange is None
+        if exchange is None or exchange.state == "waiting"
         else {
-            "question": tab.last_exchange.question,
-            "answer": tab.last_exchange.answer,
-            "state": tab.last_exchange.state,
+            "question": exchange.question,
+            "answer": exchange.answer,
+            "state": exchange.state,
         },
     }
 
@@ -120,13 +122,13 @@ def _valid[T](result: T | FormErrors) -> T:
 def h_workflow_open(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
-    """Open params.name and return tab_id/name/tab; unknown names are invalid_params."""
+    """Open params.name and return its tab snapshot; unknown names are invalid_params."""
     control = adapter.workflow_control
     name = str(params["name"])
     if name not in control.names():
         raise RemoteError(ErrorCode.INVALID_PARAMS, f"Unknown workflow: {name}")
     tab_id = control.open(name)
-    return {"tab_id": tab_id, "name": name, "tab": _snapshot(_tab(control, tab_id))}
+    return _snapshot(_tab(control, tab_id))
 
 
 def h_workflow_close(

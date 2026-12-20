@@ -36,7 +36,7 @@ Local 操作者仍能按量測或裝置的 Stop：先鎖定為 Local，再請求
 
 ### Measure Predictor
 
-**規則。** Predictor 在 Remote 可開啟與檢視，由 Measure 主窗同步設唯讀。本機唯讀限制編輯或寫出模型與圖表，不限制檢視，也不切換 live mode。哪些圖表按鈕仍可用，見 [Measure Qt views 的 Predictor 行為](../../lib/zcu_tools/gui/app/measure/ui/README.md)。
+**規則。** Predictor 在 Remote 可開啟與檢視，由 Measure 主窗同步設唯讀。本機唯讀限制編輯或寫出模型與圖表，不限制檢視。哪些圖表按鈕仍可用，見 [Measure Qt views 的 Predictor 行為](../../lib/zcu_tools/gui/app/measure/ui/README.md)。
 
 **依據。** 使用者 2026-12-03 將 Predictor 的 Remote 開窗與本機唯讀納入具名視窗方案，2026-12-04 另確認停用本機圖表另存。見[具名視窗與 Predictor 的比較](../discussions/2026-12-03-measure-named-dialogs.md)。
 

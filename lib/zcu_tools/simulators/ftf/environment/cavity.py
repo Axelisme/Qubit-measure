@@ -23,8 +23,6 @@ from zcu_tools.simulate.evolution import (
     CaptureBuffer,
     Engine,
     EvolutionResult,
-    FluxSchedule,
-    FluxWaveform,
     ModelSource,
     NoValidKernel,
     PathDiagnostics,
@@ -169,45 +167,6 @@ class ProjectionEvolution:
     outcomes: tuple[int, ...]
     pruned_weight: tuple[float, ...]
     spans: tuple[ProjectiveSpan, ...]
-
-
-def _point_batch(batch: TimelineBatch, point: int) -> TimelineBatch:
-    row = slice(point, point + 1)
-    flux_rows = slice(batch.flux.offsets[point], batch.flux.offsets[point + 1])
-    flux = FluxSchedule(
-        np.array([0, flux_rows.stop - flux_rows.start], dtype=np.int64),
-        batch.flux.start_ns[flux_rows],
-        batch.flux.level[flux_rows],
-    )
-    waveform = batch.flux_waveform
-    if waveform is not None:
-        samples = slice(waveform.offsets[point], waveform.offsets[point + 1])
-        waveform = FluxWaveform(
-            np.array([0, samples.stop - samples.start], dtype=np.int64),
-            waveform.time_ns[samples],
-            waveform.flux[samples],
-        )
-    return replace(
-        batch,
-        points=batch.points[row],
-        end_ns=batch.end_ns[row],
-        tracks=tuple(
-            replace(
-                track,
-                start_ns=track.start_ns[row],
-                duration_ns=track.duration_ns[row],
-                frequency_ghz=track.frequency_ghz[row],
-                phase_rad=track.phase_rad[row],
-                amplitude=track.amplitude[row],
-                envelope_index=track.envelope_index[row],
-                active=track.active[row],
-            )
-            for track in batch.tracks
-        ),
-        flux=flux,
-        flux_waveform=waveform,
-        segment_boundaries=(batch.segment_boundaries[point],),
-    )
 
 
 def _project_outcomes(
@@ -405,7 +364,7 @@ def evolve_projective_plans(
         pair = resonators(settings)
         for plan in plans:
             for point in range(len(plan.batch.points)):
-                batch = _point_batch(plan.batch, point)
+                batch = plan.batch.select_points([point])
                 reads = plan.projective_reads[point]
                 pulses = (
                     *plan.cavity_drives[point],
@@ -792,7 +751,7 @@ def evolve_projection_chain(
         pair = resonators(settings)
         for plan in plans:
             for point, reads in enumerate(plan.projective_reads):
-                batch = _point_batch(plan.batch, point)
+                batch = plan.batch.select_points([point])
                 pulses = (
                     *plan.cavity_drives[point],
                     *(p for read in reads for p in read.pulses),

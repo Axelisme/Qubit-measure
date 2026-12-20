@@ -10,6 +10,7 @@ from scipy.integrate import solve_ivp
 from ..baths import population_generator
 from ._constant import ConstantLine
 from ._time import adc_to_device_time_ns
+from ._trajectories import line_parameters
 from .model import ReadoutModel, RealArray, readonly_array, readout_model_key
 from .readout_batch import ConditionalSums, ReadoutBatch, ReadoutEvent
 from .request import (
@@ -46,17 +47,11 @@ class ConditionalReadout:
         self._sums: dict[
             tuple[object, ...], tuple[tuple[ReadoutPulse, ...], RealArray]
         ] = {}
-        self._v = np.sqrt(model.kappa_external_per_ns / 2)
-        self._scattering = self._v * np.exp(-1j * model.mismatch_phase_rad)
-        self._q = population_generator(model.rates_per_ns)
-        detuning = model.frequencies_ghz - model.reference_frequency_ghz
-        self._a = np.array(
-            [
-                np.diag(model.kappa_internal_per_ns / 2 + 2j * np.pi * f)
-                + np.outer(self._v, self._v)
-                for f in detuning
-            ]
+        self._a, self._v = line_parameters(model)
+        self._scattering = np.asarray(
+            self._v * np.exp(-1j * model.mismatch_phase_rad), dtype=np.complex128
         )
+        self._q = population_generator(model.rates_per_ns)
         self._constant_line = ConstantLine(self._q, self._a, self._v, self._scattering)
 
     def responses(self, batch: ReadoutBatch) -> ConditionalSums:
@@ -151,10 +146,7 @@ class ConditionalReadout:
         )
         self._batch_integrated(solver, batch, model_key)
         events = tuple(content[0] for content in batch.events)
-        times_by_content = [
-            np.unique(np.concatenate([g.times_ns for g in event.grids]))
-            for event in events
-        ]
+        times_by_content = [_sample_times(event) for event in events]
         relative_keys = [
             _relative_grid_key(event, times, batch.model.receiver.time_of_flight_ns)
             for event, times in zip(events, times_by_content, strict=True)
@@ -616,8 +608,16 @@ class ConditionalReadout:
             or np.min(probabilities.real) < -1e-8
         ):
             raise RuntimeError("readout produced invalid probabilities")
-        if not np.allclose(probabilities.sum(axis=0), 1, rtol=0, atol=1e-8):
+        if not np.all(np.abs(probabilities.sum(axis=0) - 1) <= 1e-8):
             raise RuntimeError("readout probabilities do not sum to one")
+
+
+def _sample_times(event: ReadoutEvent) -> RealArray:
+    """Sorted union for an observed event. Borrow it only during the solve."""
+    if len(event.grids) == 1:
+        # SampleGrid already owns strictly increasing, read-only times.
+        return event.grids[0].times_ns
+    return np.unique(np.concatenate([g.times_ns for g in event.grids]))
 
 
 def _relative_grid_key(event: ReadoutEvent, times: RealArray, delay: float) -> bytes:

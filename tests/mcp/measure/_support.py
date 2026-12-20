@@ -24,6 +24,8 @@ from zcu_tools.mcp.measure.session import (
 )
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 
+from tests._recipe_files import write_recipe
+
 if TYPE_CHECKING:
     from zcu_tools.mcp.measure.recipe_api import RecipeDeclaration
     from zcu_tools.mcp.measure.recipe_host import RecipeHostFactory
@@ -111,9 +113,26 @@ class MeasureClient:
     context: MeasureToolContext
     transport: WireTransport
     tools: ToolTable
+    recipes: dict[str, tuple[Path, RecipeDeclaration]] = field(default_factory=dict)
+    """Files written for make_client's recipes by name, keeping each one alive."""
 
     def call(self, name: str, arguments: dict[str, Any]) -> Any:
         return self.tools[name]["handler"](arguments)
+
+    def recipe_path(self, name: str) -> Path:
+        """Return the file that runs the named recipe given to make_client."""
+        return self.recipes[name][0]
+
+    def recipe_source(self, name: str) -> dict[str, str]:
+        """Return the fields by which every reply names that recipe and file."""
+        return {"recipe": name, "path": str(self.recipe_path(name))}
+
+    def run_recipe(self, name: str, inputs: dict[str, Any], **wait: object) -> Any:
+        """Call recipe_run on that file; wait optionally holds its timeout."""
+        return self.call(
+            "recipe_run",
+            {"path": str(self.recipe_path(name)), "inputs": inputs, **wait},
+        )
 
 
 def full_execution_reply(client: MeasureClient, reply: ToolReply) -> ToolReply:
@@ -172,7 +191,7 @@ def make_client(
     )
     session = MeasureMcpSession(
         config,
-        recipes=recipes,
+        lab_package="synthetic_lab",
         recipe_host_factory=recipe_host_factory,
         resolve_connect_port=resolver,
         port_is_open=port_is_open or (lambda port: False),
@@ -191,5 +210,11 @@ def make_client(
         resolve_connect_port=resolver,
     )
     return MeasureClient(
-        context, transport, build_measure_tools(context, recipes=recipes)
+        context,
+        transport,
+        build_measure_tools(context),
+        {
+            recipe.name: (write_recipe(tmp_path / "recipes", recipe), recipe)
+            for recipe in recipes
+        },
     )

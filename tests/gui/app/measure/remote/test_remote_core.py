@@ -307,12 +307,15 @@ def test_measure_connect_authenticates_and_reconnects_to_token_gated_gui(
         return config.default_port if requested is None else requested
 
     session = MeasureMcpSession(
-        config, recipes=(), resolve_connect_port=resolver, port_is_open=lambda _: True
+        config,
+        lab_package="synthetic_lab",
+        resolve_connect_port=resolver,
+        port_is_open=lambda _: True,
     )
     bridge = McpBridge(config)
     session.attach_bridge(bridge)
     tools = build_measure_tools(
-        MeasureToolContext(config, session, resolve_connect_port=resolver), recipes=()
+        MeasureToolContext(config, session, resolve_connect_port=resolver)
     )
     call = partial(_call_mcp_with_qt, tools)
 
@@ -412,7 +415,7 @@ def test_run_start_then_finishes(fx):
         assert snap["ok"] is True
         # tab.snapshot always returns {tabs: [...]} (a single tab_id → a one-element list).
         tab_snapshot = snap["result"]["tabs"][0]
-        assert tab_snapshot["interaction"]["has_run_result"] is True
+        assert tab_snapshot["result_state"]["available"] is True
     finally:
         sock.close()
 

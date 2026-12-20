@@ -14,7 +14,7 @@ Qt、RPC client 與 MCP 都操作同一個 Measure application。遠端是 drivi
 
 **依據。** 使用者 2026-10-12 裁定 [當時將摘要移回 MCP 的取捨](../discussions/2026-10-12-fluxdep-mcp-design.md#回覆等待與過期)，不是採納該記錄中的 Fluxdep server 方案。
 
-**規則。** Measure MCP 在 repo 根目錄組裝 framework 與 lab recipe，由組合根注入 GUI 入口，避免 lib 反向載入組合根。放進 lib 會反向依賴 lab；放進 lab 則把框架啟動責任混進使用者套件。組合根、lib 與 lab 之間哪些匯入被禁止，見 [ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)；實際接線見 [MCP servers〈注入 lab 和 GUI 入口〉](../../mcp_servers/README.md#注入-lab-和-gui-入口)。
+**規則。** Measure MCP 在 repo 根目錄組裝 framework 與 lab 的元件註冊，由組合根注入 GUI 入口與 lab 套件名，避免 lib 反向載入組合根。Recipe 不在組裝時注入，見 [ADR-0075〈用路徑執行 recipe〉](0075-agent-interface-layers.md#用路徑執行-recipe)。放進 lib 會反向依賴 lab；放進 lab 則把框架啟動責任混進使用者套件。組合根、lib 與 lab 之間哪些匯入被禁止，見 [ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)；實際接線見 [MCP servers〈注入 lab 和 GUI 入口〉](../../mcp_servers/README.md#注入-lab-和-gui-入口)。
 
 **依據。** 使用者 2026-10-13 裁定 MCP 入口不放 `scripts/`，2026-10-25 裁定 GUI 組合根放 `apps/`。GUI 如何選腳本與交接資源，見 [ADR-0064〈Measure 啟動腳本〉](0064-process-startup.md#measure-啟動腳本)；三個根各注入哪些啟動輸入，見 [GUI 組合根](../../apps/README.md#從-cli-組裝-app)；Windows 薄殼的工作目錄與參數交接見 [Scripts〈GUI 與板端 server〉](../../scripts/README.md#gui-與板端-server)。
 
@@ -26,7 +26,7 @@ Qt、RPC client 與 MCP 都操作同一個 Measure application。遠端是 drivi
 
 ## Method 與一致性
 
-**規則。** Measure 的 `RemoteMethodEntry` 定義方法與公開方式。MCP 每次連線讀 live catalog；固定工具不從 catalog 產生。兩個入口比單一動態工具表多維護一層，換來常用操作的明確入口，又能即時發現較少用的 RPC。`rpc_call` 可用 catalog 的 `rpc` 和 `tool` method，tool 路由是指引；RPC 不提供任意程式碼執行，每個命令仍經原 owner 放行。方法的公開分類見 [RPC method registry](../../lib/zcu_tools/gui/app/measure/remote/method_entries/_registry.py)，握手版本見 [Measure RPC wire 契約](../../lib/zcu_tools/gui/app/measure/remote/README.md#wire-contract)，frame 與佇列上限見 [GUI Remote〈回覆與連線〉](../../lib/zcu_tools/gui/remote/README.md#回覆與連線)，固定工具見 [Measure MCP 工具表](../../lib/zcu_tools/mcp/measure/README.md#固定工具與-rpc)；agent 的草稿入口見 [ADR-0075〈Agent 草稿工具〉](0075-agent-interface-layers.md#agent-草稿工具)，通用 Form 編輯見 [ADR-0079〈Remote 與 recipe〉](0079-form-field-transitions.md#remote-與-recipe)。`tab.get_cfg` 的 canonical 讀取例外已取消；agent 的 tab 讀取與 diagnostics 都用 logical 路徑。使用者 2026-12-05 裁定只留一套對外路徑，見[草稿工具討論](../discussions/2026-12-15-agent-draft-tools.md)。
+**規則。** Measure 的 `RemoteMethodEntry` 定義方法與公開方式。MCP 每次連線讀 live catalog；固定工具不從 catalog 產生。兩個入口比單一動態工具表多維護一層，換來常用操作的明確入口，又能即時發現較少用的 RPC。`rpc_call` 可用 catalog 的 `rpc` 和 `tool` method，tool 路由是指引；RPC 不提供任意程式碼執行，每個命令仍經原 owner 放行。MCP 的 `recipe_run` 在 MCP process 內執行 recipe 檔，它對 GUI 的操作仍逐一走這些 RPC。方法的公開分類見 [RPC method registry](../../lib/zcu_tools/gui/app/measure/remote/method_entries/_registry.py)，握手版本見 [Measure RPC wire 契約](../../lib/zcu_tools/gui/app/measure/remote/README.md#wire-contract)，frame 與佇列上限見 [GUI Remote〈回覆與連線〉](../../lib/zcu_tools/gui/remote/README.md#回覆與連線)，固定工具見 [Measure MCP 工具表](../../lib/zcu_tools/mcp/measure/README.md#固定工具與-rpc)；agent 的草稿入口見 [ADR-0075〈Agent 草稿工具〉](0075-agent-interface-layers.md#agent-草稿工具)，通用 Form 編輯見 [ADR-0079〈Remote 與 recipe〉](0079-form-field-transitions.md#remote-與-recipe)。`tab.get_cfg` 的 canonical 讀取例外已取消；agent 的 tab 讀取與 diagnostics 都用 logical 路徑。使用者 2026-12-05 裁定只留一套對外路徑，見[草稿工具討論](../discussions/2026-12-15-agent-draft-tools.md)。
 
 讀取只取得目前投影，不為下次寫入建立 per-connection baseline。版本與 capture 的意義見 [ADR-0088〈資源版本表〉](0088-gui-state-owner-and-versions.md#資源版本表)，控制權見 [ADR-0070](0070-control-identity.md#owner-與身份)。MCP 不藏預讀來滿足舊版本門檻。斷線、逾時或回覆編碼失敗不能證明沒有副作用；MCP 不自動重送未確認的 mutation，也不回滾。同步 Save 直接交付 owner 的當次報告，不另發 handle 或補讀 snapshot，見 [Measure RPC 的完成與 provenance](../../lib/zcu_tools/gui/app/measure/remote/README.md#completion-and-provenance)。
 

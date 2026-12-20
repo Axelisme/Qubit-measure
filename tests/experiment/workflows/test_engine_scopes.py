@@ -51,13 +51,12 @@ def test_workflow_scope_ack_status_and_partial_facts(
             try:
                 status = rig.engine.status()
                 assert status is not None
-                assert status.active_path == (
+                assert status.live_paths == [
                     "workflow:example/iteration#1/operation#1/schedule#1/acquire#1"
-                )
+                ]
                 result = rig.engine.cancel("run", scope=scope, expected=None)
-                assert result.cancelled
+                assert result.accepted
                 assert result.reason == "scope cancellation requested"
-                assert result.active_path == status.active_path
                 acquisitions.append(first.cancelled)
             finally:
                 first.release()
@@ -111,7 +110,7 @@ def test_cancel_without_selector_stops_workflow_root(rig: Rig) -> None:
     with running(rig) as future:
         pending(rig)
         result = rig.engine.cancel("run")
-        assert result.cancelled, result.reason
+        assert result.accepted, result.reason
         assert result.reason == "scope cancellation requested"
         assert "stop_requested" in rig.kinds()
         assert future.result(timeout=30).lifecycle == "cancelled"
@@ -150,7 +149,7 @@ def test_script_cancel_persists_stop_off_author_loop(
             patch.setattr(Path, "open", observe_open)
             result = rig.engine.cancel("run", "workflow")
         # Stop was accepted and recorded before the author can finish.
-        assert result.cancelled
+        assert result.accepted
         assert "stop_requested" in rig.kinds()
         assert future.result(timeout=30).lifecycle == "cancelled"
     assert persistence_threads == {"journal": get_ident(), "manifest": get_ident()}
@@ -176,9 +175,8 @@ def test_terminal_cancel_returns_typed_refusal(
         result = rig.engine.cancel("run", scope)
     except RuntimeError as error:
         pytest.fail(f"Terminal cancel must return a typed refusal, not {error!r}")
-    assert not result.cancelled
+    assert not result.accepted
     assert result.reason == "scope not active"
-    assert result.active_path == final.active_path
     assert rig.events() == before
     with pytest.raises(ValueError, match="scope must be a nonempty selector"):
         rig.engine.cancel("run", "")
@@ -223,7 +221,7 @@ def test_script_cancel_accepts_after_host_drain_before_owner_finalization(
                 pytest.fail(
                     f"Stop owner must accept before finalization, not {error!r}"
                 )
-            assert result.cancelled
+            assert result.accepted
             assert result.reason == "scope cancellation requested"
             assert "stop_requested" in rig.kinds()
         finally:
@@ -244,7 +242,7 @@ def test_stale_script_sequence_does_not_record_stop_intent(
         request_id = pending(rig)
         before = rig.events()
         result = rig.engine.cancel("run", scope, expected=expected)
-        assert not result.cancelled
+        assert not result.accepted
         assert result.reason == "sequence mismatch"
         assert rig.events() == before
         assert "stop_requested" not in rig.kinds()

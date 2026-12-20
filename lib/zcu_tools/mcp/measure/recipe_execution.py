@@ -1,10 +1,11 @@
-"""Session-local admission and lookup for injected async recipe declarations."""
+"""Session-local admission and lookup for recipes run from files."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
+from pathlib import Path
 from threading import Event, Lock
 
-from zcu_tools.mcp.measure.recipe_api import RecipeDeclaration
 from zcu_tools.mcp.measure.recipe_host import RecipeHostFactory, create_recipe_host
+from zcu_tools.mcp.measure.recipe_loader import load_recipe
 from zcu_tools.mcp.measure.script_recipe_execution import (
     SCRIPT_TERMINAL,
     ScriptRecipeExecution,
@@ -17,8 +18,8 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 class RecipeExecutions:
     """Admit one active recipe on the owning tools context and retain its history.
 
-    closed belongs to the session. recipes is an explicit declaration sequence;
-    duplicate/blank names and invalid input schemas fail before GUI work.
+    closed belongs to the session. lab_package names the top-level package that
+    every start reloads, so recipe edits need no restart (see load_recipe).
     host_factory optionally replaces the GUI collaborator, not the shared host.
     """
 
@@ -26,40 +27,27 @@ class RecipeExecutions:
         self,
         closed: Event,
         *,
-        recipes: Sequence[RecipeDeclaration],
+        lab_package: str,
         host_factory: RecipeHostFactory | None = None,
     ) -> None:
         self._closed = closed
         self._lock = Lock()
-        self._definitions: dict[str, RecipeDeclaration] = {}
+        self._lab_package = lab_package
         self._host_factory = host_factory or create_recipe_host
         self._executions: dict[str, ScriptRecipeExecution] = {}
         self._tools: MeasureToolContext | None = None
-        for definition in recipes:
-            if not definition.name.strip() or not definition.description.strip():
-                raise ValueError("Recipe requires name and description")
-            if definition.name in self._definitions:
-                raise ValueError(f"Duplicate recipe name: {definition.name!r}")
-            definition.inputs.model_json_schema()
-            self._definitions[definition.name] = definition
-
-    @property
-    def definitions(self) -> tuple[RecipeDeclaration, ...]:
-        """Return declarations in injected order, without registering anything."""
-        return tuple(self._definitions.values())
 
     def start(
-        self, tools: MeasureToolContext, recipe: str, arguments: Mapping[str, object]
+        self, tools: MeasureToolContext, path: Path, arguments: Mapping[str, object]
     ) -> ScriptRecipeExecution:
-        """Start one declaration, or reject unknown/busy/closed/replacement contexts.
+        """Load and start the recipe file at absolute path with its inputs.
 
-        Inputs validate on the worker before binding the GUI. Terminal records,
-        including needs_parameters and invalid inputs, release admission and
-        remain queryable. A nonterminal recipe blocks admission with its ID.
+        Busy, closed and replacement contexts are rejected before the file is
+        read. A missing or broken file raises load_recipe's error and creates no
+        execution. Inputs validate on the worker before binding the GUI. Terminal
+        records, including needs_parameters and invalid inputs, release admission
+        and remain queryable. A nonterminal recipe blocks admission with its ID.
         """
-        definition = self._definitions.get(recipe)
-        if definition is None:
-            raise GuiRpcError(f"Unknown recipe: {recipe!r}", reason="unknown_recipe")
         with self._lock:
             if self._closed.is_set():
                 raise GuiRpcError("MCP session is closed", reason="session_closed")
@@ -75,9 +63,10 @@ class RecipeExecutions:
                         f"Recipe {snapshot.execution} is {snapshot.status}",
                         reason="recipe_busy",
                     )
+            definition = load_recipe(path, self._lab_package)
             self._tools = tools
             execution = ScriptRecipeExecution(
-                tools, definition, arguments, host_factory=self._host_factory
+                tools, path, definition, arguments, host_factory=self._host_factory
             )
             self._executions[execution.snapshot().execution] = execution
             return execution

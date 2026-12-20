@@ -39,9 +39,15 @@ description: 量測或分析任務的推進與裁定。接到新任務、恢復�
 
 ## 4. 執行並留下證據
 
-操作 GUI、核對 live operation 或編輯作用中 point 的參數、library、aliases 前，讀 [Run measure GUI](../run-measure-gui/SKILL.md)，依該頁選入口並取得現況。離線分析依 [Analysis〈Round 與裁定〉](references/analysis.md#round-與裁定)，執行環境依 [CLAUDE.md〈MEASUREMENT〉](../../../CLAUDE.md#measurement)。
+操作 GUI、核對 live operation 或編輯作用中 point 的參數、library、aliases 前，讀 [Run measure GUI](../run-measure-gui/SKILL.md)，依該頁選入口並取得現況。離線分析依 [Analysis〈Round 與裁定〉](references/analysis.md#round-與裁定)。
 
-按 [Round〈持久化〉](references/round.md#持久化) 記錄輸入、操作和產物。Point 檔案編輯須記路徑與 reload 回覆或 watcher 已安裝的 revision 證據；未驗證的磁碟候選列為待確認，不當作生效值。
+可用原生檔案、搜尋與 Git 工具維護任務紀錄，並建立或執行離線分析腳本。Python 用 `uv run --directory <repo> --no-sync -- <command>`，沿用 repo 環境，不自行安裝依賴。一次性腳本與衍生輸出留在 `<task-dir>`，保留原始資料。
+
+要改 recipe 流程時，把 `zcu_lab/recipes/` 的檔案複製到 `<task-dir>/recipes/`，改副本並用它的路徑執行 `recipe_run`。共用檔由使用者或 DEVELOPMENT agent 更新。Recipe 只經 `RecipeSession` 操作 GUI 與儀器。
+
+舊 point、舊 library 或舊結果檔與現行程式不符時（讀取拒絕、版本較舊、slot 或欄位不認得、cfg 無法還原），先讀 [存檔格式變更歷程](../../../docs/storage-format-history/INDEX.md)，用檔中的格式識別或實驗名搜尋。
+
+按 [Round〈持久化〉](references/round.md#持久化) 記錄輸入、操作和產物。執行 recipe 時記下檔案路徑；執行改寫的副本時，另記相對共用檔的改動。Point 檔案編輯須記路徑與 reload 回覆或 watcher 已安裝的 revision 證據；未驗證的磁碟候選列為待確認，不當作生效值。
 
 完成條件：round 可追溯輸入、執行與產物，失敗或未知項目皆有已核對範圍與待確認事項。
 

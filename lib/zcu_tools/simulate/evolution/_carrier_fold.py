@@ -1,14 +1,17 @@
 """Fold proportional drive lines without rewriting the caller's tracks or models."""
 
+from __future__ import annotations
+
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from hashlib import sha256
 from typing import NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
 
-from .engine import EnvelopeSpec, TimelineBatch
+from .engine import DriveTrack, EnvelopeSpec, TimelineBatch
 from .secular import FluxLevel, ModelSource, SecularDrive, SecularModel
 
 
@@ -29,7 +32,8 @@ class CarrierGroup:
 
     channels: original port names, allowing repeats for distinct drive slots.
     slots: indices on the effective tone axis; one slot if folded.
-    folded_identity: stable drive recipe digest, empty if the slots are kept.
+    folded_identity: relative drive recipe digest, empty if the slots are kept.
+    The common carrier phase lives on the effective tone, not in this digest.
     The carrier itself is on the tone axis at any of these slots.
     """
 
@@ -40,13 +44,7 @@ class CarrierGroup:
 
 @dataclass(frozen=True)
 class FoldedDrive(SecularDrive):
-    """A model-local virtual port, not an independently playable physical port.
-
-    phase_rad is the phase of the first nonzero line scale in the fold recipe,
-    or zero if every scale is zero. Gate split probes use it as their phase origin.
-    """
-
-    phase_rad: float
+    """A virtual port with its first nonzero line scale real and positive."""
 
 
 type _DriveTerms = tuple[tuple[int, complex], ...]
@@ -134,8 +132,7 @@ def _combine_drive(model: SecularModel, name: str, terms: _DriveTerms) -> Secula
         drive = model.drives[port]
         x += scale.real * drive.in_phase_ghz + scale.imag * drive.quadrature_ghz
         y += -scale.imag * drive.in_phase_ghz + scale.real * drive.quadrature_ghz
-    reference = next((scale for _, scale in terms if scale != 0), 0j)
-    return FoldedDrive(name, x, y, float(np.angle(reference)))
+    return FoldedDrive(name, x, y)
 
 
 def repeated_carrier_rows(columns: ToneColumns) -> NDArray[np.int64]:
@@ -154,22 +151,20 @@ def repeated_carrier_rows(columns: ToneColumns) -> NDArray[np.int64]:
 @dataclass(frozen=True)
 class _Line:
     port: int
-    channel: str
+    track: DriveTrack
     start: float
     duration: float
     envelope: EnvelopeSpec
-    scale: complex
 
 
 def _line(batch: TimelineBatch, point: int, track_index: int, port: int) -> _Line:
     track = batch.tracks[track_index]
     return _Line(
         port,
-        track.port,
+        track,
         float(track.start_ns[point]),
         float(track.duration_ns[point]),
         track.envelopes[track.envelope_index[point]],
-        complex(track.amplitude[point] * np.exp(1j * track.phase_rad[point])),
     )
 
 
@@ -197,36 +192,61 @@ def _sample_ratio(first: EnvelopeSpec, other: EnvelopeSpec) -> complex | None:
     return None
 
 
-def _terms(
-    lines: tuple[_Line, ...], drives: FoldedDrives, start: float, *, flattened: bool
-) -> _DriveTerms:
-    """Return a fold recipe, or no terms when any line has a different shape."""
+def _recipe(
+    lines: tuple[_Line, ...],
+    drives: FoldedDrives,
+    original: CarrierRow,
+    members: list[int],
+    frequency: float,
+) -> tuple[_DriveTerms, float] | None:
+    """Split compatible lines into relative coefficients and row-start phase."""
     first = lines[0]
-    scale = 1 + 0j
-    if flattened and first.envelope.kind == "sampled":
-        # Use the same absolute clock as plateau event construction. Subtracting
-        # the pulse start can round to just before the knot on that boundary.
-        envelope = first.envelope
-        index = np.searchsorted(first.start + envelope.sample_ns, start, side="right")
-        scale = complex(envelope.samples[max(0, index - 1)])
-    terms = []
+    point = original.point
+    scale = complex(original.flat_scale[members[0]])
+    weights = []
     for line in lines:
         if (line.start, line.duration) != (first.start, first.duration):
-            return ()
+            return None
         ratio = drives.ratio(first.envelope, line.envelope)
         if ratio is None:
-            return ()
-        terms.append((line.port, scale * ratio * line.scale))
-    return tuple(terms)
+            return None
+        weights.append(scale * ratio * float(line.track.amplitude[point]))
+    anchor = next((i for i, weight in enumerate(weights) if weight != 0), None)
+    if anchor is None:
+        return tuple((line.port, 0j) for line in lines), 0.0
+
+    reference = lines[anchor].track
+    reference_ns = reference.phase_reference_ns
+    reference_phase = reference.phase_rad[point]
+    weight = weights[anchor]
+    anchor_phase = float(np.angle(weight))
+    derotate = weight.conjugate() / abs(weight)
+    terms = []
+    for i, (line, coefficient) in enumerate(zip(lines, weights, strict=True)):
+        if i == anchor:
+            relative = complex(abs(weight))
+        elif coefficient == 0:
+            relative = 0j
+        else:
+            other = line.track
+            difference = other.phase_rad[point] - reference_phase
+            if other.phase_reference_ns != reference_ns:
+                cycles = Fraction(frequency) * (reference_ns - other.phase_reference_ns)
+                # Remove whole cycles before rounding, even at a distant reference.
+                difference += 2 * np.pi * float(cycles - round(cycles))
+            relative = complex(coefficient * derotate * np.exp(1j * difference))
+        terms.append((line.port, relative))
+    return tuple(terms), float(original.carrier_phase[members[anchor]]) + anchor_phase
 
 
 class CarrierRow(NamedTuple):
     """Track provenance and clocks for an unmodified geometry row."""
 
     point: int
-    start: float
     level: FluxLevel
     tracks: NDArray[np.int64]
+    carrier_phase: NDArray[np.float64]
+    flat_scale: NDArray[np.complex128]
 
 
 def fold_row(
@@ -255,31 +275,41 @@ def fold_row(
             for slot in members
         )
         slot = members[0]
-        terms = _terms(
-            lines, drives, original.start, flattened=columns.envelope[row, slot] == 0
+        recipe = _recipe(
+            lines,
+            drives,
+            original,
+            members,
+            frequency,
         )
         identity = b""
-        if terms:
+        if recipe is not None:
+            terms, phase = recipe
             port, identity = drives.port(original.level, terms)
             columns.port[row, slot] = port
             columns.amplitude[row, slot] = 1
-            columns.theta[row, slot] = 2 * np.pi * frequency * original.start
+            columns.theta[row, slot] = phase
             removed.update(members[1:])
             members = [slot]
         groups.append(
             CarrierGroup(
-                tuple(line.channel for line in lines), tuple(members), identity
+                tuple(line.track.port for line in lines), tuple(members), identity
             )
         )
     if not removed:
         return len(original.tracks), tuple(groups)
 
-    kept = [slot for slot in range(len(original.tracks)) if slot not in removed]
+    count = len(original.tracks) - len(removed)
+    # Removing only trailing slots leaves every surviving index unchanged.
+    if min(removed) < count:
+        kept = [slot for slot in range(len(original.tracks)) if slot not in removed]
+        for array in columns:
+            array[row, :count] = array[row, kept]
+        slots = {old: new for new, old in enumerate(kept)}
+        groups = [
+            replace(group, slots=tuple(slots[slot] for slot in group.slots))
+            for group in groups
+        ]
     for array in columns:
-        array[row, : len(kept)] = array[row, kept]
-        array[row, len(kept) :] = -1 if array.dtype.kind == "i" else 0
-    slots = {old: new for new, old in enumerate(kept)}
-    return len(kept), tuple(
-        replace(group, slots=tuple(slots[slot] for slot in group.slots))
-        for group in groups
-    )
+        array[row, count:] = -1 if array.dtype.kind == "i" else 0
+    return count, tuple(groups)

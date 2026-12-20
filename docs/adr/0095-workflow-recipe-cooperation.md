@@ -26,11 +26,11 @@ Workflow 與 recipe 共用作者協作介面，不共用業務 owner。Agent 的
 
 ## 路徑、選擇器與跨 process 投影
 
-**規則。** 路徑由活躍 scope 的父子鏈產生。同 parent 的序號只在當前樹有意義。選擇器在存活子樹找唯一匹配，不猜最新；多筆匹配時回候選，不替 caller 選；只有葉節點能用完整路徑精確指定，不能把每個候選路徑直接貼回。路徑語法、`active_path` 的共同前綴與 `live_paths` 的葉路徑見 [Scope 的讀取與選擇器](../../lib/zcu_tools/experiment/README.md#shared-async-script-host)。
+**規則。** 路徑由活躍 scope 的父子鏈產生。同 parent 的序號只在當前樹有意義。選擇器在存活子樹找唯一匹配，不猜最新；多筆匹配時回候選，不替 caller 選；只有葉節點能用完整路徑精確指定，不能把每個候選路徑直接貼回。目前位置只用 `live_paths` 一個欄位表示，每個存活的葉各一條完整路徑。取消回條說明有沒有接受與原因，不帶位置。路徑語法與讀取方式見 [Scope 的讀取與選擇器](../../lib/zcu_tools/experiment/README.md#shared-async-script-host)。
 
 Recipe 和 GUI Run 各擁有自己的樹。MCP 把當前 GUI Run 的尾段接到本地 operation 路徑，選到 GUI 尾段才用當前 Run handle 轉交 GUI owner，recipe 的本地節點由自己的 host 處理。兩邊各自核對，不承諾跨程序原子性。要精確取消先前看到的 Run，用該 op handle；不能用 execution 內的序號跨 Run 識別，舊 handle 不會命中下一個 Run。見 [Measure MCP 的取消選擇器](../../lib/zcu_tools/mcp/measure/README.md#取消與缺參)、[MCP 的 GUI 尾段投影](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)及 [Measure RPC〈Run scope control〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#run-scope-control)。
 
-**依據。** 路徑沿用使用者 2026-10-22 的[顯式 Scope 決策](../discussions/2026-10-22-explicit-scope-contract.md#當時的路徑與目錄)。跨程序各由資源 owner 核對，避免讓 recipe 的局部序號取消另一場 Run。
+**依據。** 路徑沿用使用者 2026-10-22 的[顯式 Scope 決策](../discussions/2026-10-22-explicit-scope-contract.md#當時的路徑與目錄)。跨程序各由資源 owner 核對，避免讓 recipe 的局部序號取消另一場 Run。使用者 2026-12-20 裁定位置只留 `live_paths`。另一個只報到第一個分岔的字串欄位，在沒有並行時內容相同，有並行時又可由 `live_paths` 算出，讀者卻得先分清兩者。
 
 ## 通用契約只有 ask 與正常結束
 

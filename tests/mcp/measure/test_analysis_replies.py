@@ -141,7 +141,6 @@ def test_analysis_summary_retains_owner_raw_save_state_without_saving_raw(
     client = _client(tmp_path, clients, respond)
     reply = client.call("tab_analyze", {"tab": "t"})
     assert reply.data.get("raw_data") == {"run_id": "original-run", "saved": saved}
-    assert reply.data["steps"]["raw_save"] is None
     assert "tab.save_data" not in _methods(client)
     raw_data["saved"] = not saved
     assert client.call("status", {"execution": reply.data["execution"]})[
@@ -207,7 +206,6 @@ def test_analysis_captures_all_owner_writeback_without_live_queries(
             "id": "candidate-t1",
             "kind": "parameter",
             "target": "t1",
-            "resolved_target": None,
             "proposed": 27.5,
             "current": 20.0,
         },
@@ -215,16 +213,11 @@ def test_analysis_captures_all_owner_writeback_without_live_queries(
             "id": "candidate-note",
             "kind": "record",
             "target": "record",
-            "resolved_target": None,
             "proposed": {"t1": 27.5, "source": "reanalysis"},
             "current": None,
         },
     ]
-    assert initial.data["writeback"]["stages"][stage] == expected_candidates
-    assert (
-        initial.data["writeback"]["stages"]["post" if stage == "primary" else "primary"]
-        == []
-    )
+    assert initial.data["writeback"]["stages"] == {stage: expected_candidates}
     assert initial.data["writeback"]["destination"] == {
         "entry_name": entry_name,
         "point": point,
@@ -307,10 +300,12 @@ def test_analysis_initial_wait_and_status_share_the_same_summary(
     assert initial.data == summary
     assert {k: v for k, v in waited.data.items() if k != "elapsed_s"} == summary
     assert len(client.transport.sent) == before
-    assert summary["recipe"] is None
     assert summary["run_id"] == (None if outcome == "failed" else "run-a")
-    assert summary["run_op"] is None
     assert summary["analysis"]["stage"] == stage
+    assert summary["analysis"].keys() == {"stage", stage}
+    assert summary["steps"]["analysis"].keys() == {stage}
+    assert summary["steps"]["analysis_save"].keys() == {stage}
+    assert summary["writeback"]["stages"] == {stage: []}
     assert summary["steps"]["analysis"][stage]["status"] == (
         "failed" if outcome == "failed" else "finished"
     )
@@ -523,9 +518,7 @@ def test_cancelled_analysis_queued_before_dispatch_never_starts(
     client = _client(tmp_path, clients, respond)
     # A captured binding lets a second public tool register while RPC is occupied.
     client.context = client.context.bound()
-    client.tools = build_measure_tools(
-        client.context, recipes=client.context.session.recipes.definitions
-    )
+    client.tools = build_measure_tools(client.context)
     send_rpc = GuiConnection.send_gui_rpc
 
     def observe_dispatch(connection, method, params, *args, **kwargs):

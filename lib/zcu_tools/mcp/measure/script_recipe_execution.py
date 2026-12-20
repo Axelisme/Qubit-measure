@@ -8,11 +8,12 @@ from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
+from pathlib import Path
 from threading import Condition, Event, Thread, current_thread
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, JsonValue, TypeAdapter
+from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from zcu_tools.core.script_protocol import Answer, Question
 from zcu_tools.experiment import ScriptCancelled
@@ -34,7 +35,7 @@ from zcu_tools.mcp.measure.recipe_contracts import RecipeNeedsParameters
 from zcu_tools.mcp.measure.recipe_details import RecipeFailure, RecipeRunDetail
 from zcu_tools.mcp.measure.recipe_form import RecipeFormError
 from zcu_tools.mcp.measure.recipe_host import RecipeHost, RecipeHostFactory
-from zcu_tools.mcp.measure.recipe_runtime import PendingAnalysis, ScopeProjection
+from zcu_tools.mcp.measure.recipe_runtime import PendingAnalysis
 from zcu_tools.mcp.measure.recipe_writeback import WritebackQuestion
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 
@@ -60,9 +61,9 @@ class ScriptPendingQuestion:
 class ScriptRecipeSnapshot:
     """Immutable local progress, without driving author code or sending RPCs.
 
-    execution is session-local; recipe is its declaration name. status follows
-    the shared scheduler: waiting means an explicit Ask awaits an answer.
-    phase is preparing before host binding, waiting while live, or terminal.
+    execution is session-local; recipe is its declaration name and path the
+    absolute file it was loaded from. status follows the shared scheduler:
+    waiting means an explicit Ask awaits an answer.
     pending_question exists only at explicit ask. pending_analysis identifies
     the GUI-owned interactive operation while status is interactive; no second
     runner is started. outcome exists at terminal except for needs_parameters;
@@ -74,14 +75,15 @@ class ScriptRecipeSnapshot:
     preflight_runs retains its Run history, including prior Saves and failures.
     parameter_errors retains owner cfg paths/reasons for preflight rejection;
     an empty tuple means no cfg diagnostics were supplied.
-    active_path is the detached local host path; status adds the live GUI tail.
+    input_schema is the JSON schema the rejected inputs had to match; None unless
+    the recipe failed on its inputs.
     finished_at is the UTC ISO-8601 terminal publication time, or None while live.
     """
 
     execution: str
     recipe: str
+    path: str
     status: ScriptStatus | Literal["needs_parameters", "interactive"] = "running"
-    phase: Literal["preparing", "waiting", "terminal"] = "preparing"
     pending_question: ScriptPendingQuestion | None = None
     pending_analysis: PendingAnalysis | None = None
     outcome: RecipeOutcome[BaseModel] | None = None
@@ -89,15 +91,16 @@ class ScriptRecipeSnapshot:
     cancel_requested: bool = False
     missing: tuple[str, ...] = ()
     parameter_errors: tuple[RecipeFormError, ...] = ()
+    input_schema: dict[str, Any] | None = None
     preflight_runs: tuple[RecipeRun, ...] = ()
     details: tuple[RecipeRunDetail, ...] = ()
-    active_path: str = "recipe"
     finished_at: str | None = None
 
 
 class ScriptRecipeExecution:
     """Own one author worker and the production shared async host.
 
+    path is the absolute file definition came from, retained for replies only.
     Inputs validate before the factory binds a GUI. Controls are acknowledged by
     the scheduler, never by running author code on the caller thread. Teardown
     cooperatively stops and drains operations; finally remains on this worker.
@@ -106,6 +109,7 @@ class ScriptRecipeExecution:
     def __init__(
         self,
         tools: MeasureToolContext,
+        path: Path,
         definition: RecipeDeclaration,
         arguments: Mapping[str, object],
         *,
@@ -118,7 +122,9 @@ class ScriptRecipeExecution:
         self._host: RecipeHost | None = None
         self._condition = Condition()
         self._cancelled = Event()
-        self._progress = ScriptRecipeSnapshot(f"recipe-{uuid4()}", definition.name)
+        self._progress = ScriptRecipeSnapshot(
+            f"recipe-{uuid4()}", definition.name, str(path)
+        )
         self._interaction_done: dict[int, bool] = {}
         self._delivered_writeback_images: str | None = None
         self._worker = Thread(target=self._run, daemon=True)
@@ -128,15 +134,13 @@ class ScriptRecipeExecution:
             self._finish(None, error)
 
     def snapshot(self) -> ScriptRecipeSnapshot:
-        """Read detached progress; report identity is retained, questions are copied."""
+        """Read detached progress; report identity is retained, the rest is copied."""
         with self._condition:
             return replace(
                 self._progress,
                 pending_question=deepcopy(self._progress.pending_question),
+                input_schema=deepcopy(self._progress.input_schema),
                 details=self._host.runtime.details() if self._host is not None else (),
-                active_path=self._host.scheduler.active_path
-                if self._host is not None
-                else "recipe",
             )
 
     def wait(self, timeout: float) -> ToolReply:
@@ -285,21 +289,17 @@ class ScriptRecipeExecution:
                 return {}
             return self._host.runtime.observed_run_progress()
 
-    def scope_status(self) -> ScopeProjection:
-        """Read composite active_path and structured live_paths without driving code."""
+    def live_paths(self) -> list[str]:
+        """Read local scopes plus the active GUI Run tail, without driving author code.
+
+        Before the recipe binds its GUI and after it ends, only the recipe root
+        is listed. GUI transport errors propagate.
+        """
         with self._condition:
             host = self._host
         if host is None:
-            path = f"recipe:{self._definition.name}"
-            return ScopeProjection(path, [path])
-        return host.runtime.scope_status()
-
-    @property
-    def active_path(self) -> str:
-        """Read local scopes plus the active GUI Run tail, without driving author code."""
-        with self._condition:
-            host = self._host
-        return "recipe" if host is None else host.runtime.active_path
+            return [f"recipe:{self._definition.name}"]
+        return host.runtime.live_paths()
 
     def cancel(
         self,
@@ -333,7 +333,7 @@ class ScriptRecipeExecution:
                     if label in {"run", "schedule", "acquire"}
                     else "scope not active"
                 )
-                result = CancelResult(accepted, reason, "recipe")
+                result = CancelResult(accepted, reason)
                 if accepted:
                     self._cancelled.set()
                     self._progress = replace(self._progress, cancel_requested=True)
@@ -342,7 +342,7 @@ class ScriptRecipeExecution:
         if result is None:
             assert host is not None
             result = host.runtime.cancel(scope, expected=expected, op=op)
-            if result.cancelled and label == "recipe":
+            if result.accepted and label == "recipe":
                 with self._condition:
                     self._cancelled.set()
                     self._progress = replace(self._progress, cancel_requested=True)
@@ -387,7 +387,6 @@ class ScriptRecipeExecution:
                     if analysis
                     else "running",
                     pending_analysis=analysis,
-                    phase="waiting",
                     pending_question=pending,
                 )
                 self._condition.notify_all()
@@ -395,8 +394,13 @@ class ScriptRecipeExecution:
     def _run(self) -> None:
         report: BaseModel | None = None
         error: Exception | None = None
+        input_schema: dict[str, Any] | None = None
         try:
-            inputs = self._definition.inputs.model_validate(self._arguments)
+            try:
+                inputs = self._definition.inputs.model_validate(self._arguments)
+            except ValidationError:
+                input_schema = self._definition.input_schema()
+                raise
             host = self._host_factory(self._tools, self._changed, self._definition.name)
             with self._condition:
                 self._host = host
@@ -412,9 +416,15 @@ class ScriptRecipeExecution:
         except Exception as failure:
             logger.exception("Script recipe execution failed")
             error = failure
-        self._finish(report, error)
+        self._finish(report, error, input_schema=input_schema)
 
-    def _finish(self, report: BaseModel | None, error: Exception | None) -> None:
+    def _finish(
+        self,
+        report: BaseModel | None,
+        error: Exception | None,
+        *,
+        input_schema: dict[str, Any] | None = None,
+    ) -> None:
         host = self._host
         cancelled = (
             isinstance(error, ScriptCancelled)
@@ -430,7 +440,6 @@ class ScriptRecipeExecution:
                 self._progress = replace(
                     self._progress,
                     status="needs_parameters",
-                    phase="terminal",
                     finished_at=datetime.now(timezone.utc).isoformat(),
                     pending_question=None,
                     missing=tuple(item.parameter for item in error.missing),
@@ -452,10 +461,10 @@ class ScriptRecipeExecution:
             self._progress = replace(
                 self._progress,
                 status=status,
-                phase="terminal",
                 finished_at=datetime.now(timezone.utc).isoformat(),
                 pending_question=None,
                 outcome=RecipeOutcome(status, None if cancelled else report, runs),
                 error=diagnostic,
+                input_schema=input_schema,
             )
             self._condition.notify_all()

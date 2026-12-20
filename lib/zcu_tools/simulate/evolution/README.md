@@ -20,14 +20,14 @@
 | --- | --- |
 | 執行資源 | [`Engine`](engine.py) 的 `workers`、`chunks_per_worker` 與 `backend`。不使用後呼叫 `close()`。 |
 | 量化 flux 與初態 | [`ModelSource`、`SecularModel`、`FluxSchedule`、`FluxWaveform`](secular.py) 有 DC 初態、逐 level 的 H/h（GHz）、能量基底的驅動矩陣與浴。`NumericModel` 是另一種[固定座標紀錄](model.py)，不是 evolve 輸入。 |
-| 驅動 | [`DriveTrack`、`EnvelopeSpec`](engine.py) 有 port、帶符號 GHz carrier（含零）、增益與 rad 相位。相位以整發的時間零點為準，不隨 pulse 或續算重設。`SecularDrive` 的 I/Q 矩陣各乘以複數 drive 的實部／虛部。取樣包絡用 pulse-local ns 線性插值，末樣本維持到脈衝結束。 |
+| 驅動 | [`DriveTrack`、`EnvelopeSpec`](engine.py) 有 port、帶符號 GHz carrier（含零）、增益、逐點 rad 相位與共用的精確 `phase_reference_ns`。相位在參考時刻成立，不隨 pulse 或續算重設。`SecularDrive` 的 I/Q 矩陣各乘以複數 drive 的實部／虛部。取樣包絡用 pulse-local ns 線性插值，末樣本維持到脈衝結束。 |
 | 分段與位移 | [`segment_spans`、`TimelineBatch`](engine.py) 查完整分段，含使用者的 `segment_boundaries`。`segment_shifts` 必須對上查到的整個 span；缺的 shift 視為零。Shift 不加分段、不轉基底、不改物理 flux level；影響模型、準備及 gate 用量的識別。 |
 | 首控時刻 | [`first_control_ns`](_control_onset.py) 回傳每點在指定區間內第一個微波或偏離 DC 的磁通控制。無控制時回區間終點。 |
 | 續算 | 同時給 `start_ns` 和 `initial_densities`。每點由零或有效分段邊界開始，不重播前綴。查詢 `segment_spans` 仍涵蓋 `[0,end_ns]`，傳入 density 不會先修正。續算輸入納入 acquire digest，但不改 model-only prepare key。 |
 
 [套件匯出](__init__.py)列完整公開名稱。首次匯入會初始化[共用 Numba 快取](../README.md#numba-machine-code-cache)，該節列出觸發匯入、版本隔離和儲存失敗語意。
 
-Drive 使用 `gain·envelope(t_local)·exp(i·(phase_rad+2π·frequency_ghz·t_ns))`，`t_ns` 從整發的時間零點起算。Drive 的整數時基在 [ADR-0084〈時間契約〉](../../../../docs/adr/0084-simulation-integer-time-base.md#時間契約)，轉成 API 的 ns／GHz／rad 由數值輸入的 producer 負責，可查 [FTF 的控制轉換](../../simulators/ftf/environment/README.md#control-conversion)。
+Drive 使用 `gain·envelope(t_local)·exp(i·(phase_rad+2π·frequency_ghz·(t_ns−phase_reference_ns)))`。`t_ns` 是整發座標；換時間原點時，事件與 `Fraction` 參考同移，`phase_rad` 不動。省略參考表示精確的 `Fraction(0)`。有原始 tick 的來源用 [`DriveTiming`](drive_timing.py) 傳入精確的脈衝端點與已知樣本格點。分段在來源事件上取相位時先做精確減法；只提供浮點的事件不反推 tick。兩個不同的精確事件若在同一點投影成同一個浮點分段座標，會拒絕演化而不任選其中一個。Drive 的整數時基在 [ADR-0084〈時間契約〉](../../../../docs/adr/0084-simulation-integer-time-base.md#時間契約)，轉成 API 的 ns／GHz／rad 由數值輸入的 producer 負責，可查 [FTF 的控制轉換](../../simulators/ftf/environment/README.md#control-conversion)。
 
 浴輸入見 [`SecularModel`](secular.py)。`coherence_groups` 的有序 `(target, source, amplitude)` 躍遷線保留同浴相干轉移，方向率已包含其功率。Shift 保留原群組和固定基底。`collapse_operators` 是另外的完整複數跳躍矩陣（ns⁻½）；同一個跳躍的相干分量留在同一矩陣。固定 flux 且不提供 waveform 才支援完整跳躍，只能選 CPU `dop853`，不會退回 secular 近似。哪些 family 套用相干轉移見[算法 owner](kernels/README.md#算法-owner)。`SecularModel.identity` 是 caller 的 namespace，不是完整物理鍵；`content_identity` 在有浴附加項時把有序的相干群組和完整跳躍矩陣計入。虛擬 ports 只在本次 evolve 生效，跨次的路由鍵用 drive recipe。
 
@@ -120,7 +120,7 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 [`write_capture(buffer, metadata=...)`](capture_writer.py) 取一次 snapshot，原子發佈到 `capture_directory()` 下的新 `capture-<uuid4 hex>.json.gz`。空 buffer 也會寫零-record manifest。明示輸出路徑時改用 `write_frozen_manifest(path, buffer.records)`。`metadata` 為整份檔案的 JSON metadata，`read_frozen_manifest` 只回傳 Engine records。
 
-`capture_directory()` 回傳絕對路徑 `<user-cache-root>/simulator-debug/v3/routing-guards-v1`，無副作用。`ZCU_TOOLS_CACHE_DIR` 與 [Numba cache](../README.md#numba-machine-code-cache) 用同一套 root 規則。Writer 不刪、不截斷、不做自動保留上限。累積紀錄要留 RAM，發佈同時配置整份 JSON 與 gzip。需要清理時，由使用者選擇並刪除檔案。讀不在目錄裡的 v3 檔要明示路徑；v1／v2 用相符 checkout 的工具。見[格式歷程](../../../../docs/storage-format-history/2026-12-08-simulator-debug-routing-guards.md)。
+`capture_directory()` 回傳絕對路徑 `<user-cache-root>/simulator-debug/v4/routing-guards-v1`，無副作用。`ZCU_TOOLS_CACHE_DIR` 與 [Numba cache](../README.md#numba-machine-code-cache) 用同一套 root 規則。Writer 不刪、不截斷、不做自動保留上限。累積紀錄要留 RAM，發佈同時配置整份 JSON 與 gzip。需要清理時，由使用者選擇並刪除檔案。讀不在目錄裡的 v4 檔要明示路徑。舊檔用相符 checkout 的工具，見[格式歷程](../../../../docs/storage-format-history/2026-12-19-simulator-physical-v4.md)。
 
 無效的 cache 設定或取 records 時的錯誤向上拋出。發佈的 `OSError` 或編碼的 `ValueError`／`TypeError` 至多發一次 `RuntimeWarning` 後回傳 `None`，即使 warnings-as-errors；其他錯誤向上拋出。發佈理由見[寫檔討論](../../../../docs/discussions/2026-11-17-capture-publication.md)。環境何時發布見[共用 debug capture](../../simulators/README.md#debug-capture)。
 
@@ -135,16 +135,16 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 | 操作 | 核對什麼 |
 | --- | --- |
 | [`physical_input`／`read_physical_input`](frozen.py) | 重建初始 density、排程 flux levels（含 DC）、連續 waveform 用的 expansion、slow subdivisions 和完整 batch。保留分段 shift 和續算輸入，不存 source shift registry。新 source 有自己的空 history；未列 model level 拋 `KeyError`，呼叫端用畢關閉 source。 |
-| [`write_frozen_input`／`read_frozen_input`](frozen.py) | 單筆容器核對 physical version 與 `physical_sha256`。`canonical_json` 排 key 並以 real/imag 編複數；`digest` 為 SHA-256。`oracle_sha256` 只排除 model namespace，不等於 reference key。 |
+| [`write_frozen_input`／`read_frozen_input`](frozen.py) | 單筆容器核對 physical version 與 `physical_sha256`。`canonical_json` 排 key 並以 real/imag 編複數；`digest` 為 SHA-256。`oracle_sha256` 排除 model namespace，並省略恰為零的相位參考，不等於 reference key。 |
 | [`write_frozen_manifest`／`read_frozen_manifest`](frozen.py) | 有序 gzip JSON，以物理版號、完整與 oracle hashes 核對每筆 `FrozenRecord`。拒絕重名、重複 flux level 或畸形的浴；metadata 不交物理 decoder 解釋。 |
 | [`read_scene_records`／`write_scene_record`](scene_cache.py) | 依 `FrozenIndexEntry` 顯式列出的名字、physical／oracle／metadata digest 讀寫單筆 manifest。檔名用 physical／metadata 的 16 字元前綴，核對則用全值。缺件的 `FileNotFoundError` 列出名字及身分；不修補或重算。 |
 | [`reference_key`／`load_reference`／`write_reference`](reference_cache.py) | NPZ cache key 使用 identity-free physics、兩組 solver tolerance 和 convergence limit，不含 history 或 solver identity。只讀指定匹配檔，缺件直接報錯；寫入不會求解。 |
 
-物理 v3 模型列中，**缺欄位**的 `coherence_groups`／`collapse_operators` 解成空 tuple；**顯式空清單**、null 或型別錯誤皆拒絕。JSON 存在時須為非空有序 list，記憶體的 decoder 也接受非空 tuple。群組的每條線是 `[target, source, amplitude]`，振幅 ns⁻½；完整跳躍為模型維度的有限複數矩陣，單位相同。舊容器即使 hash 一致也拒絕。背景見[v3 格式歷程](../../../../docs/storage-format-history/2026-12-03-simulator-debug-physical-v3.md)。場景位置與生成步驟見[凍結場景工具](../../../../tools/README.md#freeze-numeric-scenes)。
+物理 v4 的每個 track 必須寫 `phase_reference_ns`，為 `[numerator, denominator]` 的最簡整數比，分母為正。獨立參考解的數值身分省略 `[0, 1]`，沿用零參考舊 key；任何非零參考都參與 key。可選 `exact_timing` 物件帶 `time_base`（MHz 最簡整數比）、`start_ticks`、`duration_ticks` 和 `sample_period_ticks`（與包絡候選對齊，未知週期為 `null`；全未知可用空清單）。寫入時無精確時間就省略物件，讀取時顯式 `null` 不合法。有精確時間時，完整和參考解身分都保留它。模型列中，**缺欄位**的 `coherence_groups`／`collapse_operators` 解成空 tuple；**顯式空清單**、null 或型別錯誤皆拒絕。JSON 存在時須為非空有序 list，記憶體的 decoder 也接受非空 tuple。群組的每條線是 `[target, source, amplitude]`，振幅 ns⁻½；完整跳躍為模型維度的有限複數矩陣，單位相同。舊容器即使 hash 一致也拒絕。背景見[v4 格式歷程](../../../../docs/storage-format-history/2026-12-19-simulator-physical-v4.md)。場景位置與生成步驟見[凍結場景工具](../../../../tools/README.md#freeze-numeric-scenes)。
 
 ### Reference solver limits
 
-獨立的 [lab-frame `reference_timeline`](../../../../tests/simulate/evolution/contract/reference.py) 和 [interaction-picture `interaction_density`](../../../../tests/simulate/evolution/contract/interaction_reference.py) 都解全 drive、方向率、純退相干和共同浴，不取產品的 bath maps。兩者把群組的功率從 rank-one recycling 扣除，再以完整跳躍矩陣或按線對加總恢復交叉項。兩者皆拒絕 `segment_shifts`、完整 `collapse_operators` 或 full superoperator；產品能執行不代表已有獨立參考解。用[測試側 producer](../../../../tests/simulate/evolution/contract/family_pareto_reference_producer.py)選 solver 的方式在[凍結場景工具](../../../../tools/README.md#freeze-numeric-scenes)。
+獨立的 [lab-frame `reference_timeline`](../../../../tests/simulate/evolution/contract/reference.py) 和 [interaction-picture `interaction_density`](../../../../tests/simulate/evolution/contract/interaction_reference.py) 都解全 drive、方向率、純退相干和共同浴，不取產品的 bath maps。兩者把群組的功率從 rank-one recycling 扣除，再以完整跳躍矩陣或按線對加總恢復交叉項。兩者皆拒絕 `segment_shifts`、完整 `collapse_operators`、full superoperator 或帶 `exact_timing` 的輸入；不以捨入後的時間替精確事件產生參考解。用[測試側 producer](../../../../tests/simulate/evolution/contract/family_pareto_reference_producer.py)選 solver 的方式在[凍結場景工具](../../../../tools/README.md#freeze-numeric-scenes)。
 
 ## Decision graph
 

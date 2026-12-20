@@ -48,7 +48,7 @@ def scene_cache_directory(override: Path | None = None) -> Path:
     """Resolve the versioned checkout library or an absolute explicit override.
 
     Relative overrides raise ValueError. Neither choice queries Git or creates
-    directories. Use an explicit path to select historical local payloads.
+    directories. An override must contain payloads in the current physical format.
     """
     if override is not None:
         if not override.is_absolute():

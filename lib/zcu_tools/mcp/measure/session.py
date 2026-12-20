@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,7 +24,6 @@ from zcu_tools.mcp.core.control import ControlConnection
 from zcu_tools.mcp.core.rpc import GuiInvocationError
 
 if TYPE_CHECKING:
-    from zcu_tools.mcp.measure.recipe_api import RecipeDeclaration
     from zcu_tools.mcp.measure.recipe_host import RecipeHostFactory
 
 
@@ -288,16 +287,16 @@ class MeasureMcpSession:
         self,
         config: MCPBridgeConfig,
         *,
-        recipes: Sequence[RecipeDeclaration],
+        lab_package: str,
         recipe_host_factory: RecipeHostFactory | None = None,
         bridge: McpBridge | None = None,
         resolve_connect_port: ResolveConnectPortFn,
         port_is_open: PortIsOpenFn,
     ) -> None:
-        """Own injected recipes, analysis workers and one GUI connection lifetime.
+        """Own recipe runs, analysis workers and one GUI connection lifetime.
 
-        recipes is an explicit sequence, possibly empty, validated before GUI
-        operations. Invalid/duplicate definitions raise ValueError. bridge may be
+        lab_package names the top-level package recipes import lab code from; its
+        modules are reloaded for every recipe run. bridge may be
         attached now or later; resolver/probe supply the existing connection policy.
         recipe_host_factory optionally binds a script declaration's session and
         operation lifetime after inputs validate; omission uses raise stubs.
@@ -312,7 +311,7 @@ class MeasureMcpSession:
         self._closed = Event()
         self.executions = AnalysisExecutions(self, self._closed)
         self.recipes = RecipeExecutions(
-            self._closed, recipes=recipes, host_factory=recipe_host_factory
+            self._closed, lab_package=lab_package, host_factory=recipe_host_factory
         )
         self._recipe_preview_root: TemporaryDirectory[str] | None = None
         self._generation = 0

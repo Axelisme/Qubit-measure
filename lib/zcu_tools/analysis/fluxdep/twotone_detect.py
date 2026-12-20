@@ -225,9 +225,10 @@ class Source2Scan:
 
     ``smoothing_sigma_points`` is the applied Gaussian σ in frequency bins.
     ``max_slope_points`` is the scan limit in bins per trace. Read-only ``score``
-    is the best-window score S in noise units. Unavailable scores and excluded
-    frequency edges are NaN, unless the interior Gaussian noise power is zero,
-    in which case S is zero everywhere.
+    is the best-window score S in noise units. Interior bins without a winning
+    window contain the estimated noise floor, or NaN if no floor is available.
+    Excluded frequency edges are NaN. If the interior Gaussian noise power is
+    zero, S is zero everywhere instead.
     """
 
     smoothing_sigma_points: float
@@ -751,7 +752,9 @@ def detect_source2(
     Use native device coordinates and evenly spaced GHz bins in ``inputs``.
     Read only ``params.signal`` and ``params.source2``. Reuse compatible
     preprocessing, scan and peak scoring. Invalid settings raise ValueError.
-    Return no points without searchable bins or an estimable scan noise floor.
+    Only a peak with a winning window before position refinement can become
+    a candidate. Return no points without searchable bins or an estimable
+    scan noise floor.
     """
     source = params.source2
     key = _scan_key(inputs, _signal_grid(inputs, params.signal), source)

@@ -408,6 +408,34 @@ def _fixed_chain(initial, batch, transitions=()):
     )
 
 
+def test_jumped_shots_keep_their_own_demodulation_and_elapsed_times():
+    rates = np.array([[0, 0.03, 0.01], [0.03, 0, 0.02], [0.01, 0.02, 0]])
+    line = replace(model(rates), kappa_external_per_ns=np.array([0.04, 0.03]))
+    # The first two windows have equal elapsed times but different absolute
+    # phases. The last two have the same oscillator but different spacing.
+    events = tuple(
+        adc.ReadoutEvent(
+            (adc.ReadoutPulse(start, start + 60, 0.8 + 0.2j, 6.0),),
+            (adc.SampleGrid(start + np.array(ages), demod),),
+        )
+        for start, ages, demod in (
+            (0.0, (8.0, 17.0, 50.0), 6.003),
+            (128.0, (8.0, 17.0, 50.0), 6.003),
+            (256.0, (8.0, 17.0, 50.0), 6.0),
+            (384.0, (8.0, 34.0, 50.0), 6.0),
+        )
+    )
+    content = adc.ReadoutBatch(line, (events,), np.array([0]))
+    chain = _fixed_chain(np.array([0.2, 0.7, 0.1]), content, (np.eye(3),) * 3)
+    identity = SamplingIdentity(931)
+    one = adc.PreparedRawShots(chain, {0: content}, reps=32)
+    # The second ADC observes the same paths through the general sums.
+    two = adc.PreparedRawShots(chain, {0: content, 1: content}, reps=32)
+    expected = two.bind(identity).materialize(32, 0)[0]
+    actual = adc.RawPlanOwner().bind(one, identity).materialize(32, 0)[0]
+    assert_array_equal(actual, expected)
+
+
 def test_flat_raw_preserves_seeded_iq_in_a_late_sample_window():
     # The chain can jump from f to e to g before or within the sample window.
     rates = np.array([[0, 0.003, 0], [0, 0, 0.002], [0, 0, 0]])
@@ -723,6 +751,52 @@ def test_retiring_a_batch_during_raw_setup_does_not_publish_its_late_plan():
     a_setup = a_calls
     assert_array_equal(old.materialize(1, 0)[0], previous)
     assert a_calls > a_setup, "late setup refilled the retired generation"
+
+
+def test_inflight_flat_raw_build_solves_cold_after_retirement(monkeypatch):
+    original = batch(model())
+    (event,) = original.events[0]
+    (pulse,) = event.pulses
+    event = replace(event, grids=(adc.SampleGrid(np.array([8.0, 12.0, 17.0]), 6.003),))
+    other = replace(event, pulses=(replace(pulse, phase_rad=-0.1),))
+    content = replace(original, events=((event,), (other,)), content_index=np.arange(2))
+    chain = _fixed_chain(np.array([[1.0, 0, 0], [0, 1.0, 0]]), content)
+    prepared = adc.PreparedRawShots(chain, {0: content}, reps=1)
+    identity = SamplingIdentity(61)
+    owner = adc.RawPlanOwner()
+    old = owner.bind(prepared, identity)
+    entered_or_done = Event()
+    proceed = Event()
+    real_solve = np.linalg.solve
+    calls = 0
+    watchdog = 30
+
+    def observe_solve(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            entered_or_done.set()
+            # The test retires the batch before allowing the first solve to return.
+            assert proceed.wait(timeout=watchdog), "retirement blocked on the solve"
+        return real_solve(*args, **kwargs)
+
+    # Observe delegated solves because IQ itself cannot distinguish cache reuse.
+    monkeypatch.setattr(np.linalg, "solve", observe_solve)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(old.materialize, 1, 0)
+        pending.add_done_callback(lambda _: entered_or_done.set())
+        try:
+            assert entered_or_done.wait(timeout=watchdog), "raw worker made no progress"
+            owner.retire()
+        finally:
+            proceed.set()
+            retired = pending.result(timeout=watchdog)[0]
+    retired_calls = calls
+    cold = prepared.bind(identity).materialize(1, 0)[0]
+    assert_array_equal(retired, cold)
+    assert retired_calls == calls - retired_calls > 0, (
+        "retired line reused a late solve"
+    )
 
 
 @pytest.mark.parametrize("stop_at", ["entry", "during-event"])

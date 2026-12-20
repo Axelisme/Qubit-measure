@@ -90,7 +90,7 @@ def test_done_returns_next_recipe_handoff(tmp_path: Path, following: str) -> Non
         ),
     )
     try:
-        initial = client.call("synthetic", {"count": 9}).data
+        initial = client.run_recipe("synthetic", {"count": 9}).data
         key = initial["execution"]
         execution = client.context.session.recipes.get(key)
         # The first publication must arrive before done; the callback holds it stable.
@@ -118,7 +118,6 @@ def test_done_returns_next_recipe_handoff(tmp_path: Path, following: str) -> Non
         assert reply["execution"] == key
         if following == "question":
             assert reply["status"] == "waiting"
-            assert execution.snapshot().phase == "waiting"
             assert (
                 reply["pending_question"]["question"]["proposal"]["items"][0]["name"]
                 == "Q1.freq"
@@ -154,7 +153,7 @@ def test_done_with_zero_wait_retires_the_original_handoff(tmp_path: Path) -> Non
         recipe_host_factory=blocking_host_factory(published, release, release),
     )
     try:
-        initial = client.call("synthetic", {"count": 9}).data
+        initial = client.run_recipe("synthetic", {"count": 9}).data
         key = initial["execution"]
         assert initial["status"] == "interactive"
         assert published.wait(10)
@@ -169,7 +168,11 @@ def test_done_with_zero_wait_retires_the_original_handoff(tmp_path: Path) -> Non
 
         reply = client.call("tab_interact", {**command, "timeout": 0}).data
         assert done_accepted.is_set()
-        assert reply == {"status": "running", "execution": key}
+        assert reply == {
+            **client.recipe_source("synthetic"),
+            "status": "running",
+            "execution": key,
+        }
         checked = client.context.session.recipes.get(key).snapshot()
         assert checked.status == "running"
         assert checked.pending_analysis is None

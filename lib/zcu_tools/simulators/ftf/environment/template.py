@@ -309,6 +309,8 @@ def _timeline_batch(
                     track.envelopes,
                     track.envelope_index,
                     track.active,
+                    phase_reference_ns=track.phase_reference_ns,
+                    exact_timing=track.exact_timing,
                 )
             )
         elif event.gen_ch in microwave:

@@ -122,7 +122,7 @@ def test_mcp_tab_open_from_file_loads_the_result_into_a_new_active_tab(
         summary = invoke(
             "rpc_call", {"method": "tab.snapshot", "params": {"tab_id": tab}}
         )["tabs"][0]
-        assert summary["interaction"]["has_run_result"] is True
+        assert summary["result_state"]["available"] is True
         assert state.active_tab_id == tab
     finally:
         bridge.disconnect()

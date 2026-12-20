@@ -561,7 +561,9 @@ def test_prepared_measurement_preserves_output_on_manifest_failure(
     assert "t4" in summary.read_text()
     complete = output.read_text()
     manifest.write_text('{"version": 0}')
-    with pytest.raises(ValueError, match="unsupported frozen scene index version"):
+    with pytest.raises(
+        ValueError, match="unsupported frozen scene index or physical version"
+    ):
         prepare_pareto(argv)
     assert output.read_text() == complete
 

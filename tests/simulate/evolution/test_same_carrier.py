@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import replace
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -17,11 +18,13 @@ from zcu_tools.simulate.evolution import (
     NoValidKernel,
     SecularDrive,
     SecularModel,
+    TimelineBatch,
     canonical_json,
     physical_input,
     read_capture_metadata,
 )
 from zcu_tools.simulate.evolution.kernel import GuardResult, KernelContext, SegmentTable
+from zcu_tools.simulate.evolution.kernels._carrier_reuse import CarrierWorkspace
 from zcu_tools.simulate.evolution.kernels.floquet import FloquetKernel
 from zcu_tools.simulate.evolution.kernels.multitone_rwa import MultitoneRWAKernel
 from zcu_tools.simulate.routing import RoutingHistory
@@ -122,9 +125,18 @@ def _origin_outputs(
                 initial,
                 envelope,
                 64.0,
-                shift=shift,
-                phase_only=phase_only,
+                shift=0.0 if phase_only else shift,
             )
+            if phase_only:
+                # Keep the relative recipe exactly the same. Changing only
+                # the oscillator reference now changes the played Hamiltonian.
+                timeline = replace(
+                    timeline,
+                    tracks=tuple(
+                        replace(line, phase_reference_ns=Fraction(-int(shift)))
+                        for line in timeline.tracks
+                    ),
+                )
             result = routing.evolve(
                 engine, src, (timeline,), families=families, budget=0.02
             )
@@ -185,6 +197,219 @@ def test_folded_shaped_channel_changes_when_only_phase_changes():
     baseline, phase_shifted = _origin_outputs(("t4", "shaped_sambe"), phase_only=True)
     infidelity, probability = _origin_deltas(baseline, phase_shifted)
     assert infidelity > 1e-8 or probability > 1e-6
+
+
+def _sambe_carrier_case() -> tuple[SecularModel, TimelineBatch]:
+    coupling = np.array([[0, 0.02], [0.02, 0]], dtype=complex)
+    model = SecularModel(
+        (0,),
+        "folded-sambe-carrier-scan",
+        np.array([0.0, 1.125]),
+        np.eye(2, dtype=complex),
+        tuple(
+            SecularDrive(port, coupling, np.zeros_like(coupling)) for port in ("a", "b")
+        ),
+        np.zeros((2, 2)),
+        np.zeros((2, 2)),
+    )
+    states = np.array([[1, 0], [0, 1], [1, 1], [1, 1j]], dtype=complex)
+    states[2:] /= np.sqrt(2)
+    initial = states[:, :, None] * states[:, None, :].conj()
+    frequency = np.repeat(np.linspace(1.10, 1.16, 12), len(initial))
+    duration = 400.0
+    size = len(frequency)
+    envelope = EnvelopeSpec("sampled", np.array([0.2, 1.0]), np.array([0.0, duration]))
+    first = replace(
+        track(size, envelope, start=160.0, duration=duration),
+        port="a",
+        frequency_ghz=frequency,
+        phase_rad=np.full(size, 0.05),
+    )
+    second = replace(first, port="b", phase_rad=np.full(size, 0.05 + 5e-8))
+    return model, replace(
+        batch(size),
+        tracks=(first, second),
+        start_ns=first.start_ns,
+        end_ns=first.start_ns + duration,
+        initial_densities=np.tile(initial, (12, 1, 1)),
+    )
+
+
+@pytest.mark.parametrize(
+    "families", [None, ("shaped_sambe",)], ids=["default", "fixed"]
+)
+@pytest.mark.parametrize("shift", [137, 144])
+def test_folded_sambe_carrier_scan_preserves_interpolation_at_translated_origin(
+    families: tuple[str, ...] | None, shift: int, monkeypatch, record_property
+):
+    model, timeline = _sambe_carrier_case()
+    # With t=0 values, the 144 ns translation straddles a binary64 ULP step
+    # across this carrier band. Translate the clock, not either phase value.
+    moved = replace(
+        timeline,
+        start_ns=timeline.tracks[0].start_ns - shift,
+        end_ns=timeline.end_ns - shift,
+        tracks=tuple(
+            replace(
+                line,
+                start_ns=line.start_ns - shift,
+                phase_reference_ns=Fraction(-shift),
+            )
+            for line in timeline.tracks
+        ),
+    )
+    hits = 0
+    evaluate = CarrierWorkspace.evaluate
+
+    def observe(workspace, identity, frequency, build, *, group):
+        nonlocal hits
+        exact_values = []
+
+        def observe_build(at):
+            value = build(at)
+            if at == frequency:
+                exact_values.append(value)
+            return value
+
+        value = evaluate(workspace, identity, frequency, observe_build, group=group)
+        hits += not any(value is exact for exact in exact_values)
+        return value
+
+    # Routing telemetry does not expose applied carrier polynomial hits.
+    monkeypatch.setattr(CarrierWorkspace, "evaluate", observe)
+    outputs, references, carrier_hits = [], [], []
+    initial = timeline.initial_densities
+    assert initial is not None
+    with (
+        closing(ModelSource(initial[0], lambda _: model)) as src,
+        closing(Engine(1, backend="cpu")) as engine,
+    ):
+        for case in (timeline, moved):
+            count = len(case.points)
+            exact = routing.evolve(
+                engine, src, (case,), families=("dop853",), budget=1e-8
+            )
+            assert exact.paths.segments_by_kernel == {"dop853": count}
+            references.append(exact.densities)
+            hits = 0
+            result = routing.evolve(
+                engine, src, (case,), families=families, budget=1e-2
+            )
+            assert result.paths.segments_by_kernel == {"shaped_sambe": count}
+            assert not result.paths.guard_failed_by_family
+            outputs.append(result.densities)
+            carrier_hits.append(hits)
+    delta_f, delta_p = _projected_channel_deltas(*outputs)
+    direct_delta = float(np.max(np.abs(references[0] - references[1])))
+    record_property("projected_deltas", (delta_f, delta_p))
+    record_property("carrier_hits", carrier_hits)
+    record_property("direct_max_delta", direct_delta)
+    assert direct_delta <= 1e-8
+    assert min(carrier_hits) > 0
+    assert delta_f <= 1e-8
+    assert delta_p <= 1e-6
+
+
+@pytest.mark.parametrize(
+    "shift_events", [True, False], ids=["both", "remote-reference"]
+)
+def test_folded_sambe_preserves_damped_signed_drive_with_distinct_references(
+    shift_events: bool,
+    record_property,
+):
+    coupling = np.array([[0, 0.020, 0], [0.020, 0, 0.016], [0, 0.016, 0]], complex)
+    rates = np.zeros((3, 3))
+    rates[0, 1] = 1 / 30000
+    rates[1, 2] = 1 / 15000
+    model = SecularModel(
+        (0,),
+        "folded-sambe-qutrit",
+        np.array([0.0, 1.125, 2.30]),
+        np.eye(3, dtype=complex),
+        tuple(
+            SecularDrive(port, coupling, np.zeros_like(coupling)) for port in ("a", "b")
+        ),
+        rates,
+        np.zeros((3, 3)),
+    )
+    states = np.array([[1, 0, 0], [0, 1, 0], [1, 1, 0], [1, 1j, 0]], dtype=complex)
+    states[2:] /= np.sqrt(2)
+    initial = states[:, :, None] * states[:, None, :].conj()
+    count = len(initial)
+    frequency, duration = -1.125, 64.0
+    phases = (np.pi - 0.15, -np.pi + 0.29)
+    envelope = EnvelopeSpec("sampled", np.array([0.2, 1.0]), np.array([0.0, duration]))
+    seed = replace(
+        track(count, envelope, start=160.0, duration=duration),
+        port="a",
+        frequency_ghz=np.full(count, frequency),
+    )
+    # Build the unfurled reference phasor from the two signed-carrier lines.
+    combined = np.exp(1j * phases[0]) + np.exp(
+        1j * (phases[1] - 2 * np.pi * frequency / 8)
+    )
+    equivalent = replace(
+        batch(count),
+        tracks=(
+            replace(
+                seed,
+                amplitude=np.full(count, abs(combined)),
+                phase_rad=np.full(count, np.angle(combined)),
+            ),
+        ),
+        start_ns=seed.start_ns,
+        end_ns=seed.start_ns + duration,
+        initial_densities=initial,
+    )
+    outputs = []
+    with (
+        closing(ModelSource(initial[0], lambda _: model)) as src,
+        closing(Engine(1, backend="cpu")) as engine,
+    ):
+        direct = routing.evolve(
+            engine, src, (equivalent,), families=("dop853",), budget=1e-8
+        )
+        for clock in (0, 2**53):
+            # Moving only the second reference by this many integral carrier
+            # cycles is also equivalent, and must preserve its fractional cycle.
+            event_shift = clock if shift_events else 0
+            first = replace(
+                seed,
+                start_ns=seed.start_ns + event_shift,
+                phase_rad=np.full(count, phases[0]),
+                phase_reference_ns=Fraction(event_shift),
+            )
+            second = replace(
+                first,
+                port="b",
+                phase_rad=np.full(count, phases[1]),
+                phase_reference_ns=Fraction(clock) + Fraction(1, 8),
+            )
+            timeline = replace(
+                equivalent,
+                tracks=(first, second),
+                start_ns=first.start_ns,
+                end_ns=first.start_ns + duration,
+            )
+            if not clock:
+                folded_direct = routing.evolve(
+                    engine, src, (timeline,), families=("dop853",), budget=1e-8
+                )
+                direct_delta = np.max(
+                    np.abs(folded_direct.densities - direct.densities)
+                )
+                record_property("direct_max_delta", float(direct_delta))
+                assert direct_delta <= 1e-8
+            result = routing.evolve(
+                engine, src, (timeline,), families=("shaped_sambe",), budget=1e-2
+            )
+            assert result.paths.segments_by_kernel == {"shaped_sambe": count}
+            assert not result.paths.guard_failed_by_family
+            outputs.append(result.densities)
+    delta_f, delta_p = _projected_channel_deltas(*outputs)
+    record_property("projected_deltas", (delta_f, delta_p))
+    assert delta_f <= 1e-8
+    assert delta_p <= 1e-6
 
 
 def test_folded_gate_with_bath_transfer_is_invariant_to_time_origin():
@@ -255,6 +480,116 @@ def test_folded_gate_with_bath_transfer_is_invariant_to_time_origin():
             assert not result.paths.guard_failed_by_family
             outputs.append(result.densities)
     np.testing.assert_allclose(outputs[0], outputs[1], rtol=0, atol=1e-6)
+
+
+def _projected_channel_deltas(
+    baseline: NDArray[np.complex128], shifted: NDArray[np.complex128]
+) -> tuple[float, float]:
+    # Project onto the computational subspace without renormalizing leakage.
+    delta = (shifted - baseline).reshape(-1, 4, *baseline.shape[-2:])[..., :2, :2]
+    zero, one, plus, plus_i = np.moveaxis(delta, 1, 0)
+    mixed = (zero + one) / 2
+    coherence = (plus - mixed) + 1j * (plus_i - mixed)
+    survival = np.trace(zero + one, axis1=-2, axis2=-1).real
+    process_overlap = (
+        zero[:, 0, 0].real + one[:, 1, 1].real + 2 * coherence[:, 0, 1].real
+    )
+    fidelity = np.max(np.abs(survival + process_overlap)) / 6
+    witness = np.array([1, 1j]) / np.sqrt(2)
+    witness_delta = witness.conj() @ delta @ witness
+    population = np.max(np.abs(delta.diagonal(axis1=-2, axis2=-1)))
+    return float(fidelity), float(max(population, np.max(np.abs(witness_delta))))
+
+
+@pytest.mark.parametrize("case", ["isolated", "weak_relaxation", "multilevel_default"])
+def test_folded_period_table_is_invariant_to_time_origin(case: str, record_property):
+    multilevel = case == "multilevel_default"
+    energies = [0.0, 1.125, 2.05, 2.75, 3.6] if multilevel else [0.0, 3.0]
+    levels = len(energies)
+    coupling = 0.02 if multilevel else 0.25
+    side = np.sqrt(np.arange(1, levels))
+    drive = (coupling * (np.diag(side, 1) + np.diag(side, -1))).astype(complex)
+    rates = (
+        np.diag(1e-4 * side**2, -1)
+        if case != "isolated"
+        else np.zeros((levels, levels))
+    )
+    model = SecularModel(
+        (0,),
+        "folded-period-origin",
+        np.array(energies),
+        np.eye(levels, dtype=complex),
+        tuple(SecularDrive(port, drive, np.zeros_like(drive)) for port in ("a", "b")),
+        rates,
+        np.zeros_like(rates),
+    )
+    states = np.zeros((4, levels), dtype=complex)
+    states[:, :2] = [[1, 0], [0, 1], [1, 1], [1, 1j]]
+    states[2:] /= np.sqrt(2)
+    initial = states[:, :, None] * states[:, None, :].conj()
+    if multilevel:
+        duration, shift = 400.0, 137.0
+        frequency = np.repeat(np.linspace(1.10, 1.16, 12), 4)
+        samples = [0.2, 1.0]
+        initial = np.tile(initial, (12, 1, 1))
+    else:
+        duration, shift = 64.0, 0.25
+        frequency = np.full(4, 1.125)
+        samples = [0.97, 1.0]
+    envelope = EnvelopeSpec("sampled", np.array(samples), np.array([0.0, duration]))
+    count = len(initial)
+    first = replace(
+        track(count, envelope, start=160.0, duration=duration),
+        port="a",
+        frequency_ghz=frequency,
+        phase_rad=np.full(count, 0.05),
+    )
+
+    def timeline(start: float, phase_shift: float):
+        pulse = replace(
+            first,
+            start_ns=first.start_ns + start,
+            phase_rad=first.phase_rad + 2 * np.pi * frequency * phase_shift,
+        )
+        return replace(
+            batch(count),
+            tracks=(pulse, replace(pulse, port="b")),
+            start_ns=pulse.start_ns,
+            end_ns=pulse.start_ns + duration,
+            initial_densities=initial,
+        )
+
+    baseline, translated = timeline(0.0, 0.0), timeline(-shift, shift)
+    with (
+        closing(ModelSource(initial[0], lambda _: model)) as src,
+        closing(Engine(1, backend="cpu")) as engine,
+    ):
+
+        def evolve(inputs, families, family, budget):
+            result = routing.evolve(
+                engine, src, (inputs,), families=families, budget=budget
+            )
+            assert result.paths.segments_by_kernel == {family: count}
+            assert not result.paths.guard_failed_by_family
+            return result.densities
+
+        direct = ("t4", "dop853")
+        direct_baseline = evolve(baseline, direct, "dop853", 1e-9)
+        direct_shifted = evolve(translated, direct, "dop853", 1e-9)
+        np.testing.assert_allclose(direct_baseline, direct_shifted, rtol=0, atol=1e-9)
+
+        families = None if multilevel else ("t4", "period_table")
+        before = evolve(baseline, families, "period_table", 1e-2)
+        after = evolve(translated, families, "period_table", 1e-2)
+        fidelity, probability = _projected_channel_deltas(before, after)
+        record_property("projected_deltas", (fidelity, probability))
+        record_property("period_segments_per_origin", count)
+        assert fidelity <= 1e-8 and probability <= 1e-6, (fidelity, probability)
+
+        if case == "isolated":
+            rotated = evolve(timeline(0.0, shift), families, "period_table", 1e-2)
+            fidelity, probability = _projected_channel_deltas(before, rotated)
+            assert fidelity > 1e-8 or probability > 1e-6, (fidelity, probability)
 
 
 def test_complex_scaled_samples_on_the_same_clock_admit_a_shaped_family():

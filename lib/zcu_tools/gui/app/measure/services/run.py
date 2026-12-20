@@ -491,22 +491,12 @@ class RunService:
         """The token of the currently running operation, or None."""
         return self._active_token
 
-    def status_scope(self, operation_id: int) -> str:
-        """Read this active Run's labeled tree, or an empty path for a stale handle.
-
-        Call on the owner thread. The handle binds this observation to one Run;
-        it never falls through to the next Run's token.
-        """
-        signal = self._active_stop
-        if operation_id != self._active_token or signal is None:
-            return ""
-        return signal.active_path
-
     def live_paths_scope(self, operation_id: int) -> list[str]:
         """Read all active Run leaf paths; stale/non-Run handles return [].
 
-        Call on the owner thread. Paths come from the same explicit Scope tree
-        as status_scope; no latest-child selection occurs at forks.
+        Call on the owner thread. The handle binds this observation to one Run;
+        it never falls through to the next Run's token. Each live fork
+        contributes its own full path, in child birth order.
         """
         scope = self._active_stop
         if operation_id != self._active_token or scope is None:
@@ -530,7 +520,7 @@ class RunService:
         signal = self._active_stop
         operation = self._active_operation
         if operation_id != self._active_token or signal is None or operation is None:
-            return CancelResult(False, "scope not active", "")
+            return CancelResult(False, "scope not active")
 
         # The worker snapshots metadata under the same lock, so it cannot miss
         # an accepted request even if the core returns as soon as stop is set.
@@ -540,7 +530,7 @@ class RunService:
                 expected=expected,
                 reason="GUI Run scope cancellation requested",
             )
-            if result.cancelled:
+            if result.accepted:
                 operation.stop_requested.set()
             return result
 

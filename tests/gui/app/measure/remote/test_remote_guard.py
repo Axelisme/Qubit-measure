@@ -220,7 +220,7 @@ def test_mcp_run_analyze_writeback_save_close_on_one_connection(
         _await_completed_run(call, started["handle"])
         assert call(
             "rpc_call", {"method": "tab.snapshot", "params": {"tab_id": tab_id}}
-        )["tabs"][0]["interaction"]["has_run_result"]
+        )["tabs"][0]["result_state"]["available"]
         analyzed = call("tab_analyze", {"tab": tab_id})
         if "op" in analyzed:
             # The admitted synthetic operation must publish terminal; 30s only guards a hang.

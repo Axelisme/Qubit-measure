@@ -13,7 +13,7 @@ basis:
 
 ## 結論
 
-2026-11-20，使用者為首版選七個 two-qubit recipe，每個實驗一個工具，每次一輪，下一輪仍由 agent 看結果決定。名字沿用 `two_qubit_` 前綴。使用者也移除共通基底裡的 `target` 和 `reuse_tab_id`，讓作者按需宣告。現行輸入分工及當時移除兩欄的依據見 [ADR-0075〈Agent 介入點〉](../adr/0075-agent-interface-layers.md#agent-介入點)。
+2026-11-20，使用者為首版選七個 two-qubit recipe，每個實驗一個工具，每次一輪，下一輪仍由 agent 看結果決定。名字沿用 `two_qubit_` 前綴。使用者也移除共通基底裡的 `target` 和 `reuse_tab_id`，讓作者按需宣告。現行輸入分工及當時移除兩欄的依據見 [ADR-0075〈Agent 介入點〉](../adr/0075-agent-interface-layers.md#agent-介入點)。其中「每個實驗一個工具」由 [ADR-0075〈用路徑執行 recipe〉](../adr/0075-agent-interface-layers.md#用路徑執行-recipe)取代，改成每個實驗一個 recipe 檔。
 
 ## 為什麼先做七個單輪 recipe
 

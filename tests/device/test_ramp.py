@@ -172,11 +172,9 @@ def test_fake_device_stop_event_prevents_ramp_value_change() -> None:
 
 
 def test_fake_device_rejects_non_positive_rampstep() -> None:
-    dev = FakeDevice(fast_mode=True)
-    cfg = FakeDeviceInfo(address="none", output="on", value=1.0, rampstep=0.0)
-
-    with pytest.raises(ValueError, match="ramp step must be positive"):
-        dev.setup(cfg, progress=False)
+    for rampstep in (0.0, -0.1):
+        with pytest.raises(ValidationError, match="rampstep"):
+            FakeDeviceInfo(address="none", output="on", value=1.0, rampstep=rampstep)
 
 
 def test_yoko_voltage_ramp_preserves_include_start_behavior() -> None:

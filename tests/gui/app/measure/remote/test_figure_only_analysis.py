@@ -148,7 +148,6 @@ def test_figures_only_run_analyze_and_save(figures_rpc, post):
     assert result["params"] is None
     assert result["presentation"]["figure_names"] == ["fit"]
     operation_state = result["operation_state"]
-    assert operation_state["interaction"]["has_analyze_result"] is True
     assert operation_state["analysis_state"]["available"] is True
     assert operation_state["analysis_state"]["has_figure"] is True
     assert invoke("tab.writeback_preview", subtab_id="analysis")["items"] == []
@@ -162,7 +161,6 @@ def test_figures_only_run_analyze_and_save(figures_rpc, post):
         assert post_result["params"] is None
         assert post_result["presentation"]["figure_names"] == ["post"]
         post_state = post_result["operation_state"]
-        assert post_state["interaction"]["has_post_analyze_result"] is True
         assert post_state["post_analysis_state"]["available"] is True
         assert post_state["post_analysis_state"]["has_figure"] is True
         assert invoke("tab.writeback_preview", subtab_id="post_analysis")["items"] == []
@@ -190,11 +188,9 @@ def test_published_empty_collection_is_available_without_figures(figures_rpc, po
     assert invoke("tab.get_analyze_result")["summary"] == {}
     assert invoke("tab.get_post_analyze_result")["summary"] == ({} if post else None)
     snapshot = invoke("tab.snapshot")["tabs"][0]
-    assert snapshot["interaction"]["has_analyze_result"] is True
     assert snapshot["analysis_state"]["available"] is True
     assert snapshot["analysis_state"]["has_figure"] is False
     assert snapshot["analysis_state"]["figure_names"] == []
-    assert snapshot["interaction"]["has_post_analyze_result"] is post
     assert snapshot["post_analysis_state"]["available"] is post
     assert snapshot["post_analysis_state"]["has_figure"] is False
     assert snapshot["post_analysis_state"]["figure_names"] == []

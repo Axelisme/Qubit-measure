@@ -146,7 +146,7 @@ def test_preview_serializes_parameter_and_module():
     assert md["id"] == "param-1"
     assert md["target_name"] == "r_f"
     assert "key" not in md
-    assert md["proposed_value"] == 6012.3
+    assert md["proposed"] == 6012.3
 
     mod = items["ml-1"]
     assert mod["kind"] == "module"
@@ -281,7 +281,6 @@ def test_preview_serializes_complex_as_tag():
     )
     # tolerated: The handler returns a list of wire items; the response annotation erases container types to object.
     item = list(res["items"])[0]  # pyright: ignore[reportArgumentType]
-    assert item["proposed_value"] == {"__complex__": [1.5, -2.25]}
     assert item["proposed"] == {"__complex__": [1.5, -2.25]}
 
 
@@ -318,5 +317,4 @@ def test_preview_serializes_nested_list_verbatim():
     )
     # tolerated: The handler returns a list of wire items; the response annotation erases container types to object.
     item = list(res["items"])[0]  # pyright: ignore[reportArgumentType]
-    assert item["proposed_value"] == _CONFUSION
     assert item["proposed"] == _CONFUSION

@@ -193,15 +193,6 @@ class Scope:
         return f"{self._parent.path}/{segment}" if self._parent is not None else segment
 
     @property
-    def active_path(self) -> str:
-        """Full path down the unique chain, stopping at the first live fork."""
-        with self._lock:
-            node = self
-            while len(node._children) == 1:
-                node = next(iter(node._children))
-            return node.path
-
-    @property
     def live_paths(self) -> list[str]:
         """Full paths of every live leaf, in child birth order (self if empty)."""
         with self._lock:
@@ -350,9 +341,8 @@ class Scope:
         if label == "run" and self.kind != "run":
             label = "operation"
         with self._lock:
-            path = self.active_path
             if self._closed:
-                return CancelResult(False, "scope not active", path)
+                return CancelResult(False, "scope not active")
             nodes = self._walk()
             if "/" in label or (label == self.path and self.name is not None):
                 matches = [
@@ -366,17 +356,15 @@ class Scope:
                     or (node.kind == "operation" and f"operation:{node.name}" == label)
                 ]
             if not matches:
-                return CancelResult(False, "scope not active", path)
+                return CancelResult(False, "scope not active")
             if sequence is not None:
                 matches = [node for node in matches if node.sequence == sequence]
                 if not matches:
-                    return CancelResult(False, "sequence mismatch", path)
+                    return CancelResult(False, "sequence mismatch")
             if len(matches) > 1:
-                return CancelResult(
-                    False, "ambiguous", path, [node.path for node in matches]
-                )
+                return CancelResult(False, "ambiguous", [node.path for node in matches])
             matches[0].stop.set(reason=reason)
-            return CancelResult(True, "scope cancellation requested", path)
+            return CancelResult(True, "scope cancellation requested")
 
     def release(self) -> None:
         """Detach after children drain; repeat is a no-op.

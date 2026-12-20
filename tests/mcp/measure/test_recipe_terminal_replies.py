@@ -27,7 +27,7 @@ def test_terminal_recipe_reply_keeps_queryable_execution_id(
 
     client = make_client(tmp_path, SyntheticGui().respond, recipes=(synthetic,))
     try:
-        reply = client.call("synthetic", {"count": "12"})
+        reply = client.run_recipe("synthetic", {"count": "12"})
         if terminal == "cancelled":
             client.call("cancel", {"execution": reply.data["execution"]})
             client.context.session.recipes.get(reply.data["execution"]).join()
@@ -47,13 +47,13 @@ def test_terminal_recipe_reply_keeps_queryable_execution_id(
         full = client.call("status", {"execution": execution_id, "detail": "full"})
         assert full["execution"] == execution_id
         assert full["status"] == terminal
-        assert full["outcome"]["report"] == (
-            {"count": 12} if terminal == "completed" else None
-        )
+        assert full["outcome"] == {
+            "report": {"count": 12} if terminal == "completed" else None,
+            "runs": reply.data["runs"],
+        }
         assert client.call("wait", {"execution": execution_id}).data == reply.data
         assert client.call("status", {"execution": execution_id}) == {
             **reply.data,
-            "active_path": full["active_path"],
             "live_paths": ["recipe:synthetic"],
         }
     finally:
@@ -87,7 +87,7 @@ def test_global_status_discovers_latest_terminal_recipes_and_retains_older_ids(
         # Discover IDs from global status, independently of recipe summaries.
         completed = []
         for count in range(1, 13):
-            client.call("synthetic", {"count": count})
+            client.run_recipe("synthetic", {"count": count})
             status = client.call("status", {})
             assert "recent_terminal_executions" in status
             latest = status["recent_terminal_executions"][0]
@@ -98,12 +98,12 @@ def test_global_status_discovers_latest_terminal_recipes_and_retains_older_ids(
             assert datetime.fromisoformat(latest["finished_at"]).tzinfo == timezone.utc
             completed.append(latest)
 
-        pending = client.call("synthetic", {"count": 0}).data
+        pending = client.run_recipe("synthetic", {"count": 0}).data
         status = client.call("status", {})
         assert status["recent_terminal_executions"] == list(reversed(completed[-10:]))
         assert all(
-            item.keys() == {"execution", "recipe", "status", "finished_at"}
-            and item["recipe"] == "synthetic"
+            item.keys() == {"execution", "recipe", "path", "status", "finished_at"}
+            and client.recipe_source("synthetic").items() <= item.items()
             and item["status"] == "completed"
             for item in status["recent_terminal_executions"]
         )
@@ -157,7 +157,7 @@ def test_recipe_failure_identifies_the_failed_runtime_action(
         "error": {"code": "internal", "message": "synthetic owner failure"},
     }
     try:
-        reply = client.call("synthetic", {"count": 9})
+        reply = client.run_recipe("synthetic", {"count": 9})
         assert reply.data["status"] == "failed"
         assert "failure" in reply.data
         assert reply.data["failure"] == {
@@ -198,7 +198,7 @@ def test_analysis_decode_failure_survives_cleanup_but_not_author_recovery(
 
     client = make_client(tmp_path, respond, recipes=(synthetic,))
     try:
-        reply = client.call("synthetic", {"count": 9})
+        reply = client.run_recipe("synthetic", {"count": 9})
         assert reply.data["status"] == "failed"
         assert "failure" in reply.data
         failure = reply.data["failure"]

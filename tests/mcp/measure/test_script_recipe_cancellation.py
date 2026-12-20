@@ -31,7 +31,7 @@ async def run_twice(
 
 
 @pytest.mark.parametrize("scope", ["acquire", "schedule"])
-def test_recipe_proxies_fine_scope_by_run_handle_and_projects_active_path(
+def test_recipe_proxies_fine_scope_by_run_handle_and_projects_live_path(
     tmp_path: Path, scope: str
 ) -> None:
     gui = SyntheticGui(partial_first=True)
@@ -45,10 +45,7 @@ def test_recipe_proxies_fine_scope_by_run_handle_and_projects_active_path(
         requests.append((method, params))
         if method == "operation.status_scope":
             assert params == {"operation_id": 1}
-            return {
-                "active_path": "run/schedule#1/acquire#2",
-                "live_paths": ["run/schedule#1/acquire#2"],
-            }
+            return {"live_paths": ["run/schedule#1/acquire#2"]}
         if method == "operation.cancel_scope":
             assert params["operation_id"] == 1
             expected = params.get("expected")
@@ -56,11 +53,10 @@ def test_recipe_proxies_fine_scope_by_run_handle_and_projects_active_path(
             if accepted:
                 released.set()
             return {
-                "cancelled": accepted,
+                "accepted": accepted,
                 "reason": "scope cancellation requested"
                 if accepted
                 else "sequence mismatch",
-                "active_path": "run/schedule#1/acquire#2",
             }
         if method == "operation.await" and params["operation_id"] == 1:
             waiting.set()
@@ -83,16 +79,15 @@ def test_recipe_proxies_fine_scope_by_run_handle_and_projects_active_path(
         execution = start(client, "synthetic")
         assert waiting.wait(30), "The first GUI operation must enter its await"
         execution_id = execution.snapshot().execution
-        assert client.call("status", {"execution": execution_id})["active_path"] == path
+        status = client.call("status", {"execution": execution_id})
+        assert status["live_paths"] == [path]
         rejected = client.call(
             "cancel", {"execution": execution_id, "scope": scope, "expected": 99}
         )
-        assert rejected.data["cancelled"] is False
+        assert rejected.data["accepted"] is False
         assert rejected.data["reason"] == "sequence mismatch"
-        assert rejected.data["active_path"] == path
         accepted = client.call("cancel", {"execution": execution_id, "scope": scope})
-        assert accepted.data["cancelled"] is True
-        assert accepted.data["active_path"] == path
+        assert accepted.data["accepted"] is True
         execution.join()
         assert execution.snapshot().status == "completed"
         assert partials == [True, False]
@@ -118,21 +113,14 @@ def test_fine_scope_old_recipe_op_cannot_cancel_the_next_run(
     partials: list[bool] = []
 
     def respond(method: str, params: dict[str, object]) -> dict[str, object]:
-        if method == "operation.status_scope":
-            assert params == {"operation_id": 2}
-            return {
-                "active_path": "run/schedule#1/acquire#1",
-                "live_paths": ["run/schedule#1/acquire#1"],
-            }
         if method == "operation.cancel_scope":
             assert params["operation_id"] == 2
             scoped_requests.append(2)
             gui.cancelled.set()
             released.set()
             return {
-                "cancelled": True,
+                "accepted": True,
                 "reason": "scope cancellation requested",
-                "active_path": "run/schedule#1/acquire#1",
             }
         if method == "operation.await" and params["operation_id"] == 2:
             waiting.set()
@@ -155,17 +143,15 @@ def test_fine_scope_old_recipe_op_cannot_cancel_the_next_run(
         # Its arrival, not elapsed time, establishes which handle is active.
         assert waiting.wait(30), "The second Run must enter its await responder"
         first, second = execution.snapshot().details
-        path = "recipe:synthetic/operation#2/schedule#1/acquire#1"
         stale = client.call("cancel", {"op": first.op, "scope": scope, "expected": 1})
-        assert stale.data["cancelled"] is False
+        assert stale.data["accepted"] is False
         assert stale.data["reason"] == "scope not active"
-        assert stale.data["active_path"] == path
         assert scoped_requests == []
         assert not released.is_set()
         accepted = client.call(
             "cancel", {"op": second.op, "scope": scope, "expected": 1}
         )
-        assert accepted.data["cancelled"] is True
+        assert accepted.data["accepted"] is True
         execution.join()
         assert execution.snapshot().status == "completed"
         assert partials == [False, True]

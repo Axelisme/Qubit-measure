@@ -139,9 +139,7 @@ def test_common_carrier_origin_survives_off_grid_pulse_start(
 
         # Both observations are whole carrier cycles from their common origin.
         def amplitude(track, time):
-            return track.amplitude[0] * np.exp(
-                1j * (2 * np.pi * track.frequency_ghz[0] * time + track.phase_rad[0])
-            )
+            return track.amplitude[0] * np.exp(1j * track.phase_at_ns(time, 0))
 
         assert first.start_ns[0] == 0.0
         assert second.start_ns[0] == second_start_us * 1000

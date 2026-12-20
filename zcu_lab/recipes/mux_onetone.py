@@ -17,12 +17,11 @@ from zcu_tools.mcp.measure.recipe_api import (
     report_number,
 )
 
+from zcu_lab.recipes.mux_helpers import ToneRangeInputs
 from zcu_lab.v2.mux.onetone.gui import (
     MuxOnetoneFailureSummary,
     MuxOnetoneSummary,
 )
-
-from .mux_helpers import ToneRangeInputs
 
 
 class MuxOnetoneInputs(RecipeInputs):

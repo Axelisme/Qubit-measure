@@ -2,12 +2,13 @@
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from math import copysign
 
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.simulate.boundary import CancellationQuery, Cancelled
+from zcu_tools.simulate.boundary import CancellationQuery, Cancelled, TimeBase
 from zcu_tools.simulate.compilation import warmup_njit
 
 from ._carrier_fold import (
@@ -102,6 +103,7 @@ class _Support:
     active: NDArray[np.bool_]
     start: NDArray[np.float64]
     end: NDArray[np.float64]
+    ticks: tuple[NDArray[np.int64], NDArray[np.int64]] | None = None
 
     def contains(self, point, start, end=None):
         """Select points inside support, optionally requiring a whole interval."""
@@ -121,11 +123,38 @@ class _TrackGeometry:
 
     pulse: _Support
     plateaus: tuple[tuple[_Support, complex], ...]
+    clock: TimeBase | None
+
+
+def _tick_support(
+    clock: TimeBase,
+    active: NDArray[np.bool_],
+    start: NDArray[np.int64],
+    end: NDArray[np.int64],
+    *,
+    start_ns: NDArray[np.float64] | None = None,
+) -> _Support:
+    return _Support(
+        active,
+        start_ns if start_ns is not None else clock.ns(np.where(active, start, 0)),
+        clock.ns(np.where(active, end, 0)),
+        (start, end),
+    )
 
 
 def _track_geometry(track: DriveTrack, plateau_cache: _PlateauCache) -> _TrackGeometry:
     active = track.active & (track.duration_ns > 0) & (track.amplitude != 0)
-    pulse = _Support(active, track.start_ns, track.start_ns + track.duration_ns)
+    timing = track.exact_timing
+    if timing is None:
+        pulse = _Support(active, track.start_ns, track.start_ns + track.duration_ns)
+    else:
+        pulse = _tick_support(
+            timing.time_base,
+            active,
+            timing.start_ticks,
+            timing.start_ticks + timing.duration_ticks,
+            start_ns=track.start_ns,  # Already checked against these ticks by DriveTrack.
+        )
     plateaus = []
     for index, envelope in enumerate(track.envelopes):
         selected = active & (track.envelope_index == index)
@@ -139,13 +168,68 @@ def _track_geometry(track: DriveTrack, plateau_cache: _PlateauCache) -> _TrackGe
         starts, ends, values = plateau_cache[key]
         for a, b, value in zip(starts, ends, values, strict=True):
             clipped_end = np.minimum(b, track.duration_ns)
-            support = _Support(
-                selected & (clipped_end - a >= 10),
-                track.start_ns + a,
-                track.start_ns + clipped_end,
+            playing = selected & (clipped_end - a >= 10)
+            period = (
+                timing.sample_period_ticks[index]
+                if timing and timing.sample_period_ticks
+                else None
             )
+            if timing is None or period is None:
+                support = _Support(
+                    playing, track.start_ns + a, track.start_ns + clipped_end
+                )
+            else:
+                # Plateau offsets are original sample knots, except the held
+                # last sample can reach the true per-point pulse end.
+                left = int(np.searchsorted(envelope.sample_ns, a)) * period
+                right_index = int(np.searchsorted(envelope.sample_ns, b))
+                right = (
+                    timing.duration_ticks
+                    if right_index == len(envelope.sample_ns)
+                    else np.minimum(right_index * period, timing.duration_ticks)
+                )
+                support = _tick_support(
+                    timing.time_base,
+                    playing,
+                    timing.start_ticks + left,
+                    timing.start_ticks + right,
+                )
             plateaus.append((support, complex(value)))
-    return _TrackGeometry(pulse, tuple(plateaus))
+    return _TrackGeometry(pulse, tuple(plateaus), timing.time_base if timing else None)
+
+
+type _ExactBoundaries = dict[tuple[int, float], Fraction]
+
+
+def _exact_boundaries(
+    batch: TimelineBatch, tracks: Sequence[_TrackGeometry]
+) -> _ExactBoundaries:
+    """Attach source times to the merged geometry, rejecting lost event order."""
+    values: _ExactBoundaries = {}
+    # Sweep points often share the same edges. Project each tick once per clock.
+    by_clock: dict[TimeBase, dict[int, Fraction]] = {}
+    for track in tracks:
+        clock = track.clock
+        if clock is None:
+            continue
+        times_by_tick = by_clock.setdefault(clock, {})
+        for support in (track.pulse, *(p for p, _ in track.plateaus)):
+            if support.ticks is None:
+                continue
+            for times, ticks in zip(
+                (support.start, support.end), support.ticks, strict=True
+            ):
+                for point in np.flatnonzero(support.active & (times <= batch.end_ns)):
+                    time = float(times[point])
+                    tick = int(ticks[point])
+                    if tick not in times_by_tick:
+                        times_by_tick[tick] = clock.exact_ns(tick)
+                    exact = times_by_tick[tick]
+                    if values.setdefault((int(point), time), exact) != exact:
+                        raise ValueError(
+                            f"distinct exact drive events share {time} ns at point {batch.points[point]}"
+                        )
+    return values
 
 
 def _boundaries(batch: TimelineBatch, tracks: Sequence[_TrackGeometry]):
@@ -230,7 +314,7 @@ def _support_rows(active, support_start, support_end, row_offsets, start, end):
 
 
 def _flatten_plateaus(
-    columns: ToneColumns, geometry: _TrackGeometry, table, rows, slots
+    columns: ToneColumns, geometry: _TrackGeometry, table, rows, slots, flat_scale
 ):
     """Use a plateau's complex value as gain and phase on constant rows."""
     point, start, end, _ = table
@@ -241,9 +325,58 @@ def _flatten_plateaus(
         columns.amplitude[rr, cc] *= abs(value)
         columns.theta[rr, cc] += np.angle(value)
         columns.offset[rr, cc] = 0
+        if flat_scale is not None:
+            flat_scale[rr, cc] = value
 
 
-def _tone_columns(batch, tracks, table, source, flux_point):
+def _drive_row_coordinates(
+    track: DriveTrack,
+    points: NDArray[np.int64],
+    starts: NDArray[np.float64],
+    exact: _ExactBoundaries,
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    offset = np.maximum(starts - track.start_ns[points], 0)
+    if not exact:
+        return track.phase_at_ns(starts, points), offset
+
+    # Evaluate each row once, using its source time whenever one is known.
+    phase = np.empty_like(starts)
+    floating: list[int] = []
+    reference = track.phase_reference_ns
+    for row, (point, start) in enumerate(zip(points, starts, strict=True)):
+        known = exact.get((int(point), float(start)))
+        if known is None:
+            floating.append(row)
+            continue
+        frequency = track.frequency_ghz[point]
+        elapsed = known - reference if reference else known
+        elapsed_ns = float(elapsed)
+        # On a long elapsed time, keep fractional cycles before forming radians.
+        if abs(elapsed_ns * frequency) > 2**20:
+            cycles = Fraction(float(frequency)) * elapsed
+            phase[row] = track.phase_rad[point] + 2 * np.pi * float(
+                cycles - round(cycles)
+            )
+        else:
+            phase[row] = 2 * np.pi * frequency * elapsed_ns + track.phase_rad[point]
+        if track.exact_timing is not None and start != track.start_ns[point]:
+            onset = exact[int(point), float(track.start_ns[point])]
+            offset[row] = float(known - onset)
+    if floating:
+        phase[floating] = track.phase_at_ns(starts[floating], points[floating])
+    return phase, offset
+
+
+@dataclass(frozen=True)
+class _ToneProvenance:
+    """Original per-row tone data retained only where folding is possible."""
+
+    tracks: NDArray[np.int64]
+    carrier_phase: NDArray[np.float64]
+    flat_scale: NDArray[np.complex128]
+
+
+def _tone_columns(batch, tracks, table, source, flux_point, exact):
     """Write only playing tones, in track order, folding phase and flux flags."""
     point, start, end, level = table
     rows = len(point)
@@ -268,7 +401,15 @@ def _tone_columns(batch, tracks, table, source, flux_point):
     env_index = np.full((rows, width), -1, dtype=np.int64)
     columns = ToneColumns(port, frequency, amplitude, theta, env_index, offset)
     used = np.zeros(rows, dtype=np.int64)
-    original_tracks = np.empty((rows, width), dtype=np.int64) if width > 1 else None
+    provenance = (
+        _ToneProvenance(
+            np.empty((rows, width), dtype=np.int64),
+            np.empty((rows, width)),
+            np.ones((rows, width), dtype=np.complex128),
+        )
+        if width > 1
+        else None
+    )
     envelopes = [EnvelopeSpec("constant")]
     flux_drive = np.zeros(rows, dtype=bool)
     complete = np.ones(rows, dtype=bool)
@@ -289,21 +430,25 @@ def _tone_columns(batch, tracks, table, source, flux_point):
         )
         slot = used[chosen]
         used[chosen] += 1
-        if original_tracks is not None:
-            original_tracks[chosen, slot] = track_index
         frequency[chosen, slot] = track.frequency_ghz[point[chosen]]
         amplitude[chosen, slot] = track.amplitude[point[chosen]]
-        theta[chosen, slot] = (
-            2 * np.pi * frequency[chosen, slot] * start[chosen]
-            + track.phase_rad[point[chosen]]
-        )
-        offset[chosen, slot] = np.maximum(
-            start[chosen] - track.start_ns[point[chosen]], 0
-        )
+        phase, local = _drive_row_coordinates(track, pulse_points, start[chosen], exact)
+        theta[chosen, slot] = phase
+        offset[chosen, slot] = local
+        if provenance is not None:
+            provenance.tracks[chosen, slot] = track_index
+            provenance.carrier_phase[chosen, slot] = phase
         base = len(envelopes)
         envelopes.extend(track.envelopes)
         env_index[chosen, slot] = base + track.envelope_index[point[chosen]]
-        _flatten_plateaus(columns, geometry, table, chosen, slot)
+        _flatten_plateaus(
+            columns,
+            geometry,
+            table,
+            chosen,
+            slot,
+            provenance.flat_scale if provenance else None,
+        )
         for index, lookup in enumerate(ports):
             same = level_index[chosen] == index
             if same.any():
@@ -320,21 +465,31 @@ def _tone_columns(batch, tracks, table, source, flux_point):
         )
         np.logical_or.at(changed_points, flux_point, inside)
         flux_drive[chosen] |= changed_points[point[chosen]]
-    return counts, columns, tuple(envelopes), flux_drive, complete, original_tracks
+    return (
+        counts,
+        columns,
+        tuple(envelopes),
+        flux_drive,
+        complete,
+        provenance,
+    )
 
 
-def _fold_carriers(batch, counts, columns, original_tracks, row_geometry, drives):
+def _fold_carriers(
+    batch, counts, columns, provenance: _ToneProvenance | None, row_geometry, drives
+):
     """Compact rows with repeated carriers and retain their channel provenance."""
-    if original_tracks is None:
+    if provenance is None:
         return {}
-    point, start, _, level = row_geometry
+    point, _, _, level = row_geometry
     groups = {}
     for row in repeated_carrier_rows(columns):
         original = CarrierRow(
             int(point[row]),
-            float(start[row]),
             tuple(int(v) for v in level[row]),
-            original_tracks[row, : counts[row]],
+            provenance.tracks[row, : counts[row]],
+            provenance.carrier_phase[row, : counts[row]],
+            provenance.flat_scale[row, : counts[row]],
         )
         counts[row], groups[int(row)] = fold_row(
             batch, columns, int(row), original, drives
@@ -373,11 +528,12 @@ def _waveform_varies(batch: TimelineBatch, point, start, end):
 def batch_boundaries(batch: TimelineBatch, plateau_cache: _PlateauCache):
     """Single authority for public queries and evolve event geometry."""
     tracks = tuple(_track_geometry(track, plateau_cache) for track in batch.tracks)
+    _exact_boundaries(batch, tracks)
     return _boundaries(batch, tracks)
 
 
-def _retained_boundaries(batch: TimelineBatch, plateau_cache: _PlateauCache):
-    events, end, flux_point = batch_boundaries(batch, plateau_cache)
+def _retained_boundaries(batch: TimelineBatch, tracks: Sequence[_TrackGeometry]):
+    events, end, flux_point = _boundaries(batch, tracks)
     if batch.start_ns is not None:
         selected = events["time"] >= batch.start_ns[events["timeline"]]
         events, end = events[selected], end[selected]
@@ -396,7 +552,11 @@ def validate_route_rows(
             raise ValueError(f"no segment matches {key}")
         if index not in counts:
             batch = batches[index]
-            events, _, _ = _retained_boundaries(batch, plateau_cache)
+            tracks = tuple(
+                _track_geometry(track, plateau_cache) for track in batch.tracks
+            )
+            _exact_boundaries(batch, tracks)
+            events, _, _ = _retained_boundaries(batch, tracks)
             counts[index] = dict(
                 zip(
                     batch.points.tolist(),
@@ -417,19 +577,24 @@ def _batch_geometry(
     drives: FoldedDrives,
 ) -> Geometry:
     tracks = tuple(_track_geometry(track, plateau_cache) for track in batch.tracks)
-    events, end, flux_point = _retained_boundaries(batch, plateau_cache)
+    exact = _exact_boundaries(batch, tracks)
+    events, end, flux_point = _retained_boundaries(batch, tracks)
     point, start = events["timeline"], events["time"]
     duration = end - start
+    if exact:
+        for row, (p, left, right) in enumerate(zip(point, start, end, strict=True)):
+            exact_start = exact.get((int(p), float(left)))
+            exact_end = exact.get((int(p), float(right)))
+            if exact_start is not None and exact_end is not None:
+                duration[row] = float(exact_end - exact_start)
     flux_events = _events(flux_point, batch.flux.start_ns)
     flux_row = np.searchsorted(flux_events, events, side="right") - 1
     level = batch.flux.level[flux_row]
     row_geometry = (point, start, end, level)
-    tones, columns, envelopes, flux_drive, complete, original_tracks = _tone_columns(
-        batch, tracks, row_geometry, source, flux_point
+    tones, columns, envelopes, flux_drive, complete, provenance = _tone_columns(
+        batch, tracks, row_geometry, source, flux_point, exact
     )
-    groups = _fold_carriers(
-        batch, tones, columns, original_tracks, row_geometry, drives
-    )
+    groups = _fold_carriers(batch, tones, columns, provenance, row_geometry, drives)
     flux_drive |= _waveform_varies(batch, point, start, end)
     width = int(tones.max(initial=0))
     shift_content, inversions = _shift_contents(batch, point, start, level, source)

@@ -13,6 +13,7 @@ from qtpy.QtWidgets import (
     QMenu,
     QWidget,
 )
+from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.session.expression import EvalRef
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.session.ui.eval_field import EvalNumericField
@@ -195,6 +196,47 @@ def test_eval_to_direct_falls_back_to_stored_value_on_unresolved(qapp):
     field.load_expression("general.ext.missing_var")
     _choose_mode(_edit(field), "Use direct value")
     assert field.read_raw() == pytest.approx(7.0)
+
+
+@pytest.mark.parametrize("limit", [-120.0, 30.0])
+def test_eval_to_direct_accepts_inclusive_bounds(qapp, limit: float) -> None:
+    field = _field(minimum=-120.0, maximum=30.0)
+    field.load_expression(str(limit), direct_fallback=-20.0)
+    _choose_mode(_edit(field), "Use direct value")
+    assert field.read_raw() == limit
+
+
+def test_out_of_range_expression_returns_to_latest_readback(qapp) -> None:
+    field = _field(minimum=-120.0, maximum=30.0)
+    field.load_direct(-20.0)
+    field.load_expression("35")
+    field.load_direct(-10.0)  # Device readback while the expression is being edited.
+    _choose_mode(_edit(field), "Use direct value")
+    assert field.read_raw() == -10.0
+
+
+@pytest.mark.parametrize(
+    ("failure", "logged"),
+    [
+        (RuntimeError("source fault"), ["parameter source failed"]),
+        (FailedPreconditionError("no active context"), []),
+    ],
+)
+def test_leaving_expression_logs_only_unexpected_source_failures(
+    qapp, caplog, failure: Exception, logged: list[str]
+) -> None:
+    def provider() -> DocumentSetCapture:
+        raise failure
+
+    field = EvalNumericField(
+        minimum=-1e9, maximum=1e9, decimals=6, parameter_provider=provider
+    )
+    field.load_expression("general.ext.flx_int", direct_fallback=7.0)
+    with caplog.at_level("ERROR"):
+        _choose_mode(_edit(field), "Use direct value")
+    assert field.read_raw() == 7.0
+    assert [record.message for record in caplog.records] == logged
+    assert all(record.exc_info is not None for record in caplog.records)
 
 
 def test_load_direct_in_eval_mode_preserves_expression(qapp):

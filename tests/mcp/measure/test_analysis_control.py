@@ -89,14 +89,12 @@ def test_cancel_latches_intent_and_retains_original_terminal(
     assert set(data) == {
         "execution",
         "op",
-        "run_op",
         "status",
         "phase",
         "cancel_requested",
         "gui_cancel",
     }
     assert data["op"] == started["op"]
-    assert data["run_op"] is None
     assert data["status"] == "running"
     assert data["execution"] == started["execution"]
     assert data["cancel_requested"] is True

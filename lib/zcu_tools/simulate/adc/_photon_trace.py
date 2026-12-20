@@ -192,6 +192,18 @@ def _modal_trace(
 ) -> ComplexArray:
     cuts, omegas, incidents = segments
     drive = (modes.inverse @ coupling[:, None])[..., 0]
+    if (
+        len(omegas) == 1
+        and omegas[0] == 0
+        and incidents[0, 0] != 0
+        and not np.any(fields)
+        and (len(incidents) == 1 or (len(incidents) == 2 and incidents[1, 0] == 0))
+    ):
+        # Vacuum, one constant drive in its carrier frame, then optional
+        # ringdown. Evaluate the forced response only through switch-off.
+        values = _vacuum_step(modes.eigenvalues, incidents[0, 0] * drive, cuts, times)
+        return (modes.basis @ values[..., None])[..., 0]
+
     starts = np.empty((len(cuts) - 1, *fields.shape), dtype=np.complex128)
     starts[0] = (modes.inverse @ fields[..., None])[..., 0]
     if len(starts) > 1:
@@ -208,6 +220,24 @@ def _modal_trace(
     )
     values = decay * starts[segment] + forced
     return (modes.basis @ values[..., None])[..., 0]
+
+
+def _vacuum_step(
+    rates: ComplexArray, drive: ComplexArray, cuts: RealArray, times: RealArray
+) -> ComplexArray:
+    start, stop = cuts[:2]
+    active = int(np.searchsorted(times, stop, side="right"))
+    elapsed = (times[:active] - start)[:, None, None]
+    field = drive * _step_response(rates, elapsed)
+    if active == len(times):
+        return field
+    end_field = (
+        field[active - 1]
+        if active and times[active - 1] == stop
+        else drive * _step_response(rates, np.array(stop - start))
+    )
+    decay = np.exp(rates * (times[active:] - stop)[:, None, None])
+    return np.concatenate((field, decay * end_field))
 
 
 def _modal_terms(

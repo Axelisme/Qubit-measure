@@ -25,6 +25,12 @@ def test_board_clocks_share_exact_integer_periods(
     assert tuple(time_base.period_ticks(clock) for clock in clocks_mhz) == periods
 
 
+def test_exact_ns_requires_a_scalar_tick_even_for_zero_dimensional_arrays() -> None:
+    clock = simulation.TimeBase(Fraction(3000))
+    assert clock.exact_ns(np.int64(1)) == Fraction(1, 3)
+    pytest.raises(TypeError, clock.exact_ns, np.array(1, dtype=np.int64))
+
+
 @pytest.mark.parametrize("frequency", [Fraction(43008), Fraction(3, 2)])
 def test_ns_rounds_exact_grid_once_without_changing_array_shape(
     frequency: Fraction,

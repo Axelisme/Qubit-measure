@@ -80,6 +80,27 @@ def test_initialize_and_tools_list_describe_the_server(
     ]
 
 
+def test_printed_text_goes_to_stderr_not_into_the_protocol(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def chatty(args: dict[str, Any]) -> dict[str, Any]:
+        print("progress note")
+        return args
+
+    call = {"name": "demo_chatty", "arguments": {"a": 1}}
+    replies = _run(
+        monkeypatch,
+        [{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": call}],
+        {"demo_chatty": _tool(chatty)},
+        hooks=StdioLoopHooks(on_start=lambda: print("startup note")),
+    )
+
+    assert [reply["id"] for reply in replies] == [3]
+    errors = capsys.readouterr().err
+    assert "startup note" in errors
+    assert "progress note" in errors
+
+
 def test_tool_call_returns_compact_json_text_and_appends_reply_blocks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
