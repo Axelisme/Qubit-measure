@@ -753,6 +753,50 @@ def test_retiring_a_batch_during_raw_setup_does_not_publish_its_late_plan():
     assert a_calls > a_setup, "late setup refilled the retired generation"
 
 
+def test_inflight_flat_raw_build_solves_cold_after_retirement(monkeypatch):
+    original = batch(model())
+    (event,) = original.events[0]
+    (pulse,) = event.pulses
+    event = replace(event, grids=(adc.SampleGrid(np.array([8.0, 12.0, 17.0]), 6.003),))
+    other = replace(event, pulses=(replace(pulse, phase_rad=-0.1),))
+    content = replace(original, events=((event,), (other,)), content_index=np.arange(2))
+    chain = _fixed_chain(np.array([[1.0, 0, 0], [0, 1.0, 0]]), content)
+    prepared = adc.PreparedRawShots(chain, {0: content}, reps=1)
+    identity = SamplingIdentity(61)
+    owner = adc.RawPlanOwner()
+    old = owner.bind(prepared, identity)
+    entered_or_done = Event()
+    proceed = Event()
+    real_solve = np.linalg.solve
+    calls = 0
+    watchdog = 30
+
+    def observe_solve(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            entered_or_done.set()
+            # The test retires the batch before allowing the first solve to return.
+            assert proceed.wait(timeout=watchdog), "retirement blocked on the solve"
+        return real_solve(*args, **kwargs)
+
+    # Observe delegated solves because IQ itself cannot distinguish cache reuse.
+    monkeypatch.setattr(np.linalg, "solve", observe_solve)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(old.materialize, 1, 0)
+        pending.add_done_callback(lambda _: entered_or_done.set())
+        try:
+            assert entered_or_done.wait(timeout=watchdog), "raw worker made no progress"
+            owner.retire()
+        finally:
+            proceed.set()
+            retired = pending.result(timeout=watchdog)[0]
+    retired_calls = calls
+    cold = prepared.bind(identity).materialize(1, 0)[0]
+    assert_array_equal(retired, cold)
+    assert retired_calls == calls - retired_calls > 0, "retired line reused a late solve"
+
+
 @pytest.mark.parametrize("stop_at", ["entry", "during-event"])
 @pytest.mark.parametrize("with_owner", [False, True])
 def test_raw_stop_does_not_observe_later_events(stop_at, with_owner):
