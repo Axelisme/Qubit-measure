@@ -20,6 +20,28 @@ def model() -> adc.ReadoutModel:
     )
 
 
+def test_resonant_photons_build_from_vacuum_then_decay_from_switch_off():
+    model = adc.ReadoutModel(
+        "resonant",
+        ("g",),
+        np.array([[6.0]]),
+        6.03,
+        np.array([0.02]),
+        np.array([0.06]),
+        np.zeros((1, 1)),
+        mismatch_phase_rad=np.zeros(1),
+    )
+    pulse = adc.ReadoutPulse(12, 32, 0.5j, 6.0, 0.3)
+    times = np.array([12.0, 12.1, 29.0, 32.0, 34.0, 87.0])
+    # At resonance the field approaches input * sqrt(kappa_ext / 2) / (kappa / 2).
+    steady = 0.5 * np.sqrt(0.03) / 0.04
+    field = steady * (1 - np.exp(-0.04 * np.minimum(times - 12, 20)))
+    field *= np.exp(-0.04 * np.maximum(times - 32, 0))
+
+    photons = adc.cavity_photons(model, (pulse,), times, initial_time_ns=12)
+    np.testing.assert_allclose(photons[:, 0, 0], field**2, rtol=1e-12, atol=1e-13)
+
+
 @pytest.mark.parametrize("with_memory", [False, True])
 @pytest.mark.parametrize("shaped", [False, True])
 def test_photons_match_overlapping_fields_through_ringdown(model, with_memory, shaped):

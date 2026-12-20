@@ -30,9 +30,17 @@ def _classify_chain_states(cdf, uniforms, previous):
     for point in range(states.shape[0]):
         for shot in range(len(states[point])):
             row = 0 if previous is None else previous[point, shot]
-            states[point, shot] = np.searchsorted(
-                cdf[point, row, :-1], uniforms[point, shot], side="right"
-            )
+            # Probe the carry state's interval first. This is the same
+            # right-sided CDF test even with tied or missing boundaries.
+            value = uniforms[point, shot]
+            if (row == 0 or value >= cdf[point, row, row - 1]) and (
+                row == cdf.shape[2] - 1 or value < cdf[point, row, row]
+            ):
+                states[point, shot] = row
+            else:
+                states[point, shot] = np.searchsorted(
+                    cdf[point, row, :-1], value, side="right"
+                )
     return states
 
 
@@ -65,11 +73,19 @@ class EventDraw(NamedTuple):
         """
         if self.remaining is None or end_ns <= paths.start:
             return
-        duration = self.remaining[points]
-        if not np.any(duration > 0):
-            return
-        cutoff = np.minimum(paths.start + duration, end_ns)
-        self.remaining[points] = np.maximum(duration - (end_ns - paths.start), 0)
+        if len(points) == 1 and type(paths.start) in (float, np.float64):
+            point = points[0]
+            duration = self.remaining[point]
+            if duration <= 0:
+                return
+            cutoff = np.array([min(paths.start + duration, end_ns)])
+            self.remaining[point] = max(duration - (end_ns - paths.start), 0)
+        else:
+            durations = self.remaining[points]
+            if not np.any(durations > 0):
+                return
+            cutoff = np.minimum(paths.start + durations, end_ns)
+            self.remaining[points] = np.maximum(durations - (end_ns - paths.start), 0)
         for step in paths.steps:
             _follow_wave(
                 self.states, points, cutoff, step.shots, step.right, step.targets
