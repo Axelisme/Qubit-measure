@@ -67,6 +67,55 @@ def limited_work(tmp_path: Path) -> Path:
     return path
 
 
+@pytest.mark.parametrize("action", ["Open", "Save"])
+def test_interrupted_session_chooser_preserves_the_error(
+    qapp: QApplication, evidence: Path, action: str
+) -> None:
+    interrupted = RuntimeError("Input interrupted")
+
+    def interrupt() -> None:
+        with _window(qapp) as driver:
+            driver.click(f"{action}…")
+            chooser = driver.dialog(f"{action} Fluxdep session")
+            chooser.screenshot(evidence / f"interrupted-{action}.png")
+            raise interrupted
+
+    with pytest.raises(RuntimeError) as error:
+        interrupt()
+    assert error.value is interrupted
+
+
+def test_session_window_reports_an_unanswered_chooser(
+    qapp: QApplication, evidence: Path
+) -> None:
+    def leave_open() -> None:
+        with _window(qapp) as driver:
+            driver.click("Save…")
+            driver.dialog("Save Fluxdep session").screenshot(
+                evidence / "unanswered.png"
+            )
+
+    with pytest.raises(AssertionError, match="Save Fluxdep session"):
+        leave_open()
+
+
+def test_session_window_leaves_another_windows_save_and_replace_prompt_alone(
+    qapp: QApplication, notebook_work: Path, evidence: Path
+) -> None:
+    images = evidence / "other-owner"
+    with _window(qapp, work_path=notebook_work) as owner:
+        with _window(qapp):
+            owner.click("Save…")
+            owner.dialog("Save Fluxdep session").screenshot(images / "01-save.png")
+        with _window(qapp):
+            owner.dialog("Save Fluxdep session").click("&Save")
+            owner.dialog("Replace session?").screenshot(images / "02-replace.png")
+        owner.dialog("Replace session?").click("Cancel")
+        assert not owner.dialogs()
+        assert owner.observe("Save…").enabled
+        owner.screenshot(images / "03-cancelled.png")
+
+
 def test_save_without_project_and_ask_before_replacing(
     qapp: QApplication,
     tmp_path: Path,
@@ -655,17 +704,18 @@ def test_first_sample_publishes_from_saved_picker_without_points(
 )
 def test_reopened_fit_with_search_inputs_locked(
     qapp: QApplication,
-    notebook_work: Path,
+    aligned_twotone: FluxdepSpectrum,
     limited_work: Path,
     tmp_path: Path,
     evidence: Path,
     blocker: str,
 ) -> None:
     images = evidence / blocker
-    scan = next(iter(load_fluxdep_session(str(notebook_work)).spectrums.values()))
     match blocker:
         case "no-points":
-            spectrums = {"aligned.h5": replace(scan, points=None, region_mask=None)}
+            spectrums = {
+                "aligned.h5": replace(aligned_twotone, points=None, region_mask=None)
+            }
         case "unusable-grid":
             single_row = next(
                 iter(load_fluxdep_session(str(limited_work)).spectrums.values())
@@ -673,17 +723,17 @@ def test_reopened_fit_with_search_inputs_locked(
             spectrums = {
                 "single-row.h5": replace(
                     single_row,
-                    alignment=scan.alignment,
+                    alignment=aligned_twotone.alignment,
                     region_mask=np.ones(single_row.signals.shape, dtype=bool),
                 )
             }
         case "unaligned-points":
             spectrums = {
-                "aligned.h5": scan,
-                "unaligned.h5": replace(scan, alignment=None),
+                "aligned.h5": aligned_twotone,
+                "unaligned.h5": replace(aligned_twotone, alignment=None),
             }
         case "no-alignment":
-            spectrums = {"unaligned.h5": replace(scan, alignment=None)}
+            spectrums = {"unaligned.h5": replace(aligned_twotone, alignment=None)}
         case _:
             raise ValueError(f"Unknown search blocker: {blocker}")
     path = tmp_path / f"{blocker}.h5"
@@ -716,10 +766,9 @@ def test_reopened_fit_with_search_inputs_locked(
         driver.enter_text(value=str(output), object_name="fluxdep.fit.predictor_path")
         assert driver.observe(object_name="fluxdep.fit.export_params").enabled
         driver.click(object_name="fluxdep.fit.export_params")
-        assert (
-            "Predictor written"
-            in driver.observe(object_name="fluxdep.fit.export_message").text
-        )
+        receipt = driver.observe(object_name="fluxdep.fit.export_message")
+        assert "Predictor written" in receipt.text
+        assert receipt.caption_fits and receipt.fully_visible
         assert output.is_file()
         driver.screenshot(images / "04-exported.png")
 

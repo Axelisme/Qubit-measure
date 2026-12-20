@@ -12,7 +12,9 @@
 
 Fit 第一次打開才建立 [`AnalyzePanelWidget`](analyze_panel.py)。切 Spectra／Fit、Align／Sample 或 Filter／Search／Show 時沿用已建立的頁面。隱藏的 Filter 只記點、對齊或光譜有變，返回時讀當下資料更新一次；沒有變更就沿用畫面。Show 只在可見時重畫，返回時若結果、來源與已套用的顯示設定不變，就沿用上一張圖。Filter 何時能開、Search 何時能跑與何時仍可匯出，見 [Fluxdep 分析步驟](../README.md#譜集合與分析步驟)和[匯出條件](../README.md#export)。
 
-[`PredictorExportBox`](_predictor_export.py) 在 Search 表單外呈現輸出路徑、收據與警告，用共用的 [`EntryQubitFields`](../../analysis_project/export_fields.py) 選取寫回目標，可留空。Open 替換工作時重用這些欄位。[`SpectrumLoadLab`](../lab.py) 將 lab 的實驗名對照與儀器讀法傳給載入視窗。`LoadSpectrumDialog` 用 `SpectrumTypeChoices` 接收實驗名對照及上次接受的 Type，供換檔時預選。視窗高度不足時只捲動搜尋參數，Search、Cancel 與 Export 留在可見區。
+[`PredictorExportBox`](_predictor_export.py) 在 Search 表單外呈現輸出路徑、收據與警告，用共用的 [`EntryQubitFields`](../../analysis_project/export_fields.py) 選取寫回目標，可留空。Open 替換工作時重用這些欄位。收據文字可選取。短收據可直接讀完。收據超出可見高度時，用滑鼠捲動收據，或按 Tab 移入收據後用 Page Up／Page Down 翻頁。搜尋參數獨立捲動，Search、Cancel 與 Export 按鈕留在可見區。
+
+[`SpectrumLoadLab`](../lab.py) 將 lab 的實驗名對照與儀器讀法傳給載入視窗。`LoadSpectrumDialog` 用 `SpectrumTypeChoices` 接收實驗名對照及上次接受的 Type，供換檔時預選。
 
 **Align。** 拖曳期間預覽兩條線與 Half／Integer 數字，放開才提交。改數值按 Enter、Swap Lines、Auto Align 完成或 Undo／Redo 也提交；不合法的值留紅框和原因。最小線距只限制拖曳。按 Enter 只提交改過的數值，兩線可接近但不能重合。Alignment source 在控制欄頂部。改選 Alignment source 只有線位改變才記一步 Undo。Conjugate Line 和 Magnitude only 不改跟隨關係。Undo／Redo 保留目前的 Magnitude only。來源規則見 [Fluxdep 的譜集合](../README.md#譜集合與分析步驟)，線位契約見 [SharedFluxPickPlugin](../../../interactive/README.md)。
 

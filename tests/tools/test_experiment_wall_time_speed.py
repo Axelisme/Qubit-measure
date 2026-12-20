@@ -146,6 +146,7 @@ def test_main_judges_scan_core_per_result_grid_point_not_per_round(
     ("peaks", "acquired", "rejected"),
     [
         pytest.param([0.75, 1.1, 1.0], True, 1, id="original-peaks"),
+        pytest.param([np.nan, 1.1, 1.0], True, 1, id="original-pulse-without-peak"),
         pytest.param([1.5, 2.2, 2.0], True, 1, id="different-owner-cutoff"),
         pytest.param([1.1, 1.2, 1.3], False, 3, id="no-acquires"),
     ],
@@ -157,7 +158,7 @@ def test_main_counts_acquired_evaluations_not_seeds_or_unmeasured_candidates(
     records = []
     if acquired:
         counts[0, :] = 1.0  # Two seeds for candidate 0, one seed for candidate 2.
-        counts[2, 0] = 1.0
+        counts[2, 0] = 0.0  # Written zeros still count as an acquisition.
         records = [_acquire(0.0625), _acquire(0.0625), _acquire(0.0625)]
     output = _run_case(
         tmp_path,

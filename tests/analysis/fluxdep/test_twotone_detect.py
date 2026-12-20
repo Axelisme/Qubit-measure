@@ -231,6 +231,31 @@ def test_source2_returns_zero_scores_when_interior_noise_power_is_zero() -> None
     assert result.source2_candidates.trace.size == result.source2.points.trace.size == 0
 
 
+def test_source2_noise_floor_cannot_seed_peaks() -> None:
+    rng = np.random.default_rng(42)
+    shape = (8, 21)
+    signals = rng.normal(size=shape) + 1j * rng.normal(size=shape)
+    spectrum = FluxPickInputs(signals, np.arange(8.0), 4.0 + np.arange(21.0) / 1000)
+    inputs = TwoToneInputs(spectrum)
+    # Clip below one noise unit so no coherent window qualifies, but a
+    # positive noise floor still fills the entire searchable interval.
+    source2 = Source2Params(clip=0.95, min_cell_amplitude=0)
+    params = TwoToneDetectorParams(source2=source2)
+    tests = twotone_detect.detect_source2(inputs, params).tests
+    peaks = PeakSourceParams(nfa=tests, prominence=0)
+
+    result = detect_twotone(
+        inputs, replace(params, source2=replace(source2, peaks=peaks))
+    )
+
+    edge = result.signal.edge_points
+    assert result.source2.noise_level > result.source2.threshold == 0
+    np.testing.assert_allclose(
+        result.scan.score[:, edge:-edge], result.source2.noise_level
+    )
+    assert result.source2_candidates.trace.size == result.source2.points.trace.size == 0
+
+
 def test_overwide_source1_peak_still_masks_source2_on_neighboring_traces() -> None:
     base = _coherent_spectrum(120)
     signals = base.signals.copy()
