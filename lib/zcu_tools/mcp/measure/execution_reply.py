@@ -136,12 +136,7 @@ def _writeback(stage: str, preview: dict[str, Any] | None) -> dict[str, Any]:
     if preview is not None:
         stages[stage] = [_candidate(item) for item in preview["items"]]
         destination = _destination(preview["destination_context"])
-    return {
-        "destination": destination,
-        "stages": stages,
-        "requires": [],
-        "receipts": (),
-    }
+    return {"destination": destination, "stages": stages}
 
 
 def _analysis_step(execution: dict[str, Any] | None) -> dict[str, Any]:
