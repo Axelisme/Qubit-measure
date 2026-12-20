@@ -21,6 +21,7 @@ from zcu_tools.mcp.measure.operation_wait import (
     wait_timeout_schema,
 )
 from zcu_tools.mcp.measure.script_recipe_execution import (
+    SCRIPT_TERMINAL,
     ScriptRecipeExecution,
     ScriptRecipeSnapshot,
 )
@@ -122,15 +123,17 @@ def _status_data(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str
         )
         if not present
     ]
+    analysis_snapshots = ctx.session.executions.snapshots()
     recipe_snapshots = ctx.session.recipes.snapshots()
-    execution_snapshots = [
-        asdict(item) for item in ctx.session.executions.snapshots()
+    live_executions = [
+        asdict(item) for item in analysis_snapshots if item.phase != "terminal"
     ] + [
         {
             **asdict(item),
             **asdict(ctx.session.recipes.get(item.execution).scope_status()),
         }
         for item in recipe_snapshots
+        if item.status not in SCRIPT_TERMINAL
     ]
     return {
         "entry": entry,
@@ -155,8 +158,7 @@ def _status_data(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str
                     else {}
                 ),
             }
-            for item in execution_snapshots
-            if item["phase"] != "terminal"
+            for item in live_executions
         ],
         "recent_terminal_executions": [
             {
@@ -168,9 +170,9 @@ def _status_data(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str
             }
             for item in _recent_terminal_recipes(recipe_snapshots)
         ],
-        "terminal_count": sum(
-            item["phase"] == "terminal" for item in execution_snapshots
-        ),
+        "terminal_count": len(analysis_snapshots)
+        + len(recipe_snapshots)
+        - len(live_executions),
         "query_hint": 'Use status(execution=<id>, detail="full") for completed executions.',
         "running": [
             {**operation, "op": session.expose_operation(operation["op"])}

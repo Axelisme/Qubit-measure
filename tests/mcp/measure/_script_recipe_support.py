@@ -6,6 +6,7 @@ from time import monotonic
 from pydantic import BaseModel, Field
 from zcu_tools.gui.form import FormModel
 from zcu_tools.mcp.measure.script_recipe_execution import (
+    SCRIPT_TERMINAL,
     ScriptRecipeExecution,
     ScriptRecipeSnapshot,
 )
@@ -211,7 +212,7 @@ def wait_for_terminal(execution: ScriptRecipeExecution) -> ScriptRecipeSnapshot:
     while True:
         execution.wait(min(3.0, max(0.0, deadline - monotonic())))
         snapshot = execution.snapshot()
-        if snapshot.phase == "terminal":
+        if snapshot.status in SCRIPT_TERMINAL:
             return snapshot
         assert snapshot.status not in {"waiting", "interactive"}, (
             f"Recipe {snapshot.execution} unexpectedly handed off as {snapshot.status}"
