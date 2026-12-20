@@ -6,19 +6,26 @@ from copy import copy
 from qick.asm_v2 import (
     AsmInst,
     CloseLoop,
+    ConfigReadout,
+    Delay,
     Macro,
     OpenLoop,
     Pulse,
+    QickParam,
     QickProgramV2,
     QickRawParam,
     ReadDmem,
     ReadWmem,
+    TimedMacro,
+    Trigger,
     WriteReg,
     WriteWmem,
 )
 
 from ..ir.compiled_stream import SOURCE_END, SOURCE_START
 from ..table_param import TableRawParam
+from .delay import DelayRegAuto
+from .pluse_reg import PulseByReg
 
 _WAVE_FIELDS = ("freq", "phase", "env", "gain", "length", "conf")
 # QICK's closing shell never increments these fields.
@@ -222,3 +229,34 @@ class MarkedCloseLoop(CloseLoop):
                 WriteWmem(name=wave_name).translate(prog)
         super().translate(prog)
         prog.record_meta(type="LOOP_END", name=name, info={"native": True})
+
+
+# Exact types that read the registers of their converted times and never write
+# them. A subclass may do anything in preprocess, so it keeps its own registers.
+TIME_READERS = frozenset(
+    {Delay, DelayRegAuto, Pulse, SourcePulse, PulseByReg, ConfigReadout, Trigger}
+)
+
+
+class SharedTimeMacro(TimedMacro):
+    """Run one macro of TIME_READERS with its swept times in shared registers."""
+
+    def __init__(self, source: TimedMacro):
+        super().__init__(tag=getattr(source, "tag", None))
+        self.source = source
+
+    def __repr__(self) -> str:
+        return repr(self.source)
+
+    def preprocess(self, prog) -> None:
+        with prog.shared_sweep_registers():
+            self.source.preprocess(prog)
+
+    def translate(self, prog) -> None:
+        self.source.translate(prog)
+
+    def list_time_params(self) -> list[str]:
+        return self.source.list_time_params()
+
+    def get_time_param(self, name: str) -> QickParam:
+        return self.source.get_time_param(name)

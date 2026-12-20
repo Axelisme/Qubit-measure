@@ -11,17 +11,14 @@ from fractions import Fraction
 from qick.asm_v2 import (
     AsmInst,
     CondJump,
-    ConfigReadout,
     Delay,
     Jump,
     Label,
     Macro,
     OpenLoop,
-    Pulse,
     QickParam,
     QickProgramV2,
     TimedMacro,
-    Trigger,
     Wait,
     WriteReg,
 )
@@ -62,9 +59,8 @@ from ._timeline_state import (
     TimelineBook,
 )
 from .macro.delay import DelayRegAuto
-from .macro.pluse_reg import PulseByReg
 from .macro.readout import ReadoutEmission
-from .macro.structure import MarkedCloseLoop, MarkedOpenLoop, SourcePulse
+from .macro.structure import TIME_READERS, MarkedCloseLoop, MarkedOpenLoop
 from .macro.table import TableSelection
 from .modules.base import Module
 from .modules.util import get_fclk
@@ -1049,20 +1045,8 @@ class NativeTimelineDelay(TimedMacro):
         return self.source.list_time_params()
 
 
-# Exact types that read the registers of their converted times and never write
-# them. A subclass may do anything in preprocess, so it keeps its own registers.
-_TIME_READERS = {
-    Delay,
-    DelayRegAuto,
-    TimelineSync,
-    Pulse,
-    SourcePulse,
-    PulseByReg,
-    ConfigReadout,
-    Trigger,
-    TimelineObservedTrigger,
-    TimelinePlacedTrigger,
-}
+# Timeline macros that, like TIME_READERS, only read their converted times.
+_TIMELINE_READERS = {TimelineSync, TimelineObservedTrigger, TimelinePlacedTrigger}
 
 
 def executed_source(macro: Macro) -> Macro:
@@ -1137,7 +1121,8 @@ class PreparedTimelineMacro(TimedMacro):
         # inside native macros. Restore the counter so nested wrappers do not
         # count the same trigger twice.
         before = {ch: ro["trigs"] for ch, ro in prog.ro_chs.items()}
-        reads_times = type(executed_source(self.source)) in _TIME_READERS
+        kind = type(executed_source(self.source))
+        reads_times = kind in TIME_READERS or kind in _TIMELINE_READERS
         with prog.shared_sweep_registers() if reads_times else nullcontext():
             self.source.preprocess(prog)
         for ch, ro in prog.ro_chs.items():

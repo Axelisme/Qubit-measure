@@ -6,21 +6,25 @@ words are compared with programs built for one point, never with another sweep.
 
 from collections.abc import Callable, Sequence
 
+import numpy as np
 import pytest
 from qick.asm_v2 import (
     Pulse,
     QickParam,
+    QickSweep1D,
     ReadWmem,
     Waveform,
     WriteReg,
     WriteWmem,
 )
 from zcu_tools.program.v2 import (
+    MyProgramV2,
     SweepCfg,
     TableParam,
     TableRawParam,
     TimelineBuilder,
     TimelineProgramV2,
+    ir,
 )
 from zcu_tools.program.v2.modules import LoadValue
 from zcu_tools.program.v2.modules.pulse import PulseCfg
@@ -28,7 +32,11 @@ from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 
 from tests.program._profiles import GEN_MHZ, TPROC_MHZ, load_soccfg
 from tests.program.v2.timing_support import recompile
-from tests.program.v2.wave_observations import analyze, assert_scalar_shots
+from tests.program.v2.wave_observations import (
+    analyze,
+    assert_scalar_shots,
+    relative_shot,
+)
 
 _SOCCFG = load_soccfg(7, 1)
 Author = Callable[
@@ -291,6 +299,44 @@ class _HandWritten(TimelineProgramV2):
         self._author(self)
 
 
+class _NativeLow(MyProgramV2):
+    """A swept body on QICK's own time bookkeeping, over three points or at one."""
+
+    def __init__(
+        self, body: Callable[["_NativeLow"], None], *, point: int | None = None
+    ):
+        self._author = body
+        self.point = point
+        super().__init__(_SOCCFG, reps=2, initial_delay=0, relax_delay=1.0)
+
+    def events_per_shot(self) -> list[tuple[ir.TimingEvent, ...]]:
+        """Return each shot's events with cycles counted from that shot's start."""
+        layout = ir.TimingLayout.from_metadata(
+            self.meta_infos, tuple(ir.TimingLoop(name, n) for name, n, *_ in self.loops)
+        )
+        timing = ir.CompiledTimingInput(
+            self.prog_list,
+            self.labels,
+            layout,
+            dmem=self.compile_datamem(),
+            wmem=ir.compiled_wmem(self),
+        )
+        return [relative_shot(shot).events for shot in ir.analyze_timing(timing).shots]
+
+    def at_point(self, values: list[float]) -> float | TableParam:
+        return TableParam("point", values) if self.point is None else values[self.point]
+
+    def _initialize(self, cfg: None) -> None:
+        if self.point is None:
+            self.add_loop("point", 3)
+        self.declare_gen(ch=1, nqz=1)
+
+    def _body(self, cfg: None) -> None:
+        self.meta_macro("TIMING_BOUNDARY", "body_start")
+        self._author(self)
+        self.meta_macro("TIMING_BOUNDARY", "body_end")
+
+
 @pytest.mark.parametrize("second", [None, "auto"])
 @pytest.mark.parametrize("timeline", [None, "default"])
 def test_a_table_start_accepts_a_table_length(
@@ -542,12 +588,6 @@ class _ClearsOneOfTwoRegisters(Pulse):
         ]
 
 
-def _gain_words(prog: TimelineProgramV2) -> list[int]:
-    return [
-        e.wave_words[3] for s in analyze(prog).shots for e in s.events if e.wave_words
-    ]
-
-
 @pytest.mark.parametrize(
     ("macro", "words"),
     [
@@ -558,7 +598,7 @@ def _gain_words(prog: TimelineProgramV2) -> list[int]:
 def test_a_custom_pulse_may_write_what_it_owns(
     macro: type[Pulse], words: list[int]
 ) -> None:
-    def body(prog: _HandWritten) -> None:
+    def body(prog: _HandWritten | _NativeLow) -> None:
         prog.add_pulse(
             ch=1,
             name="x",
@@ -570,7 +610,10 @@ def test_a_custom_pulse_may_write_what_it_owns(
         )
         prog.append_macro(macro(ch=1, name="x", t=0))
 
-    assert _gain_words(_HandWritten(body, reps=2)) == words * 2
+    timeline = [shot.events for shot in analyze(_HandWritten(body, reps=2)).shots]
+    for shots in (timeline, _NativeLow(body).events_per_shot()):
+        played = [e.wave_words for events in shots for e in events if e.wave_words]
+        assert [fields[3] for fields in played] == words * 2
 
 
 @pytest.mark.parametrize("par", ["", "freq", "gain"])
@@ -648,6 +691,82 @@ def test_pulses_by_register_share_one_swept_start() -> None:
     assert len(build(16).reg_dict) == len(build(1).reg_dict)
     scalar = [analyze(build(16, point)).shots[0] for point in range(3)]
     assert_scalar_shots(analyze(build(16)), scalar)
+
+
+def _assert_native_points(body: Callable[[_NativeLow], None]) -> None:
+    # The first shot of a program also carries its start-up, so use the second.
+    scalar = [_NativeLow(body, point=point).events_per_shot()[1] for point in range(3)]
+    assert _NativeLow(body).events_per_shot() == scalar * 2
+
+
+def _native_waits(count: int) -> Callable[[_NativeLow], None]:
+    """Advance by 20, 30 and 40 cycles, count times, before one tone."""
+
+    def body(prog: _NativeLow) -> None:
+        wait = (
+            QickSweep1D("point", 20 / TPROC_MHZ, 40 / TPROC_MHZ)
+            if prog.point is None
+            else (20 + 10 * prog.point) / TPROC_MHZ
+        )
+        for index in range(count):
+            prog.delay(wait, tag=f"wait{index}")
+        prog.add_pulse(
+            ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
+        )
+        prog.pulse(ch=1, name="x", t=0)
+
+    return body
+
+
+def test_the_low_level_program_shares_equal_sweep_registers() -> None:
+    few, many = (_NativeLow(_native_waits(count)) for count in (1, 16))
+    assert len(many.reg_dict) == len(few.reg_dict)
+    for tag in ("wait0", "wait15"):
+        times = many.get_time_param(tag, "t", as_array=True)
+        assert np.ravel(times).tolist() == pytest.approx(
+            [cycles / TPROC_MHZ for cycles in (20, 30, 40)]
+        )
+    _assert_native_points(_native_waits(16))
+
+
+@pytest.mark.parametrize(
+    ("gains", "words"),
+    [([0.125, 0.25, 0.375], 0), ([0.1, 0.5, 0.2], 3)],
+    ids=["even", "uneven"],
+)
+def test_the_low_level_program_stores_wave_tables_once(
+    gains: list[float], words: int
+) -> None:
+    def body(prog: _NativeLow) -> None:
+        gain = prog.at_point(gains)
+        for name in ("x", "y"):
+            prog.add_pulse(
+                ch=1, name=name, style="const", freq=80, phase=0, gain=gain, length=0.1
+            )
+            prog.pulse(ch=1, name=name, t="auto")
+
+    prog = _NativeLow(body)
+    memory = prog.compile_datamem()
+    assert (0 if memory is None else len(memory)) == words
+    _assert_native_points(body)
+
+
+@pytest.mark.parametrize("use", ["wait", "start", "length"])
+def test_the_low_level_program_refuses_table_times(use: str) -> None:
+    """QICK compares whole sweeps, so a table could end early at some points."""
+    times = TableParam("point", [word / TPROC_MHZ for word in (200, 310, 470)])
+
+    def body(prog: _NativeLow) -> None:
+        length = times if use == "length" else 0.1
+        prog.add_pulse(
+            ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=length
+        )
+        prog.pulse(ch=1, name="x", t=times if use == "start" else 0)
+        if use == "wait":
+            prog.delay(times)
+
+    with pytest.raises(TypeError, match="TimelineProgramV2"):
+        _NativeLow(body)
 
 
 def test_recompiling_gives_the_same_binary() -> None:

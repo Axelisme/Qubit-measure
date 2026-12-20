@@ -34,9 +34,9 @@ from ._timeline_expression import (
     unbounded_time,
 )
 from ._timeline_guard import bounds
-from .macro.write_reg import WriteRegOp
+from .macro.write_reg import WriteRegOp, fits_literal
 from .modules.util import get_fclk
-from .table_param import TableParam, TableRawParam
+from .table_param import CycleTable, TableParam, TableRawParam
 
 
 def ceil_tick(ticks: float) -> int:
@@ -182,28 +182,6 @@ class _CycleStorage:
 
     register: str
     offset: int = 0
-
-
-@dataclass(frozen=True)
-class CycleTable:
-    """One integer tProc cycle count per point of a top-level loop, in no register.
-
-    loop names the owning loop and words keeps its point order. The compiler
-    combines tables point by point. RuntimeMath.place gives one a register when
-    an instruction reads it, so a time that nothing reads costs nothing. Equal
-    words stay a table: as one plain number, a later swept advance would be
-    debited by its largest point instead of point by point.
-    """
-
-    loop: str
-    words: tuple[int, ...]
-
-    def distance(self, other: "CycleTable") -> int | None:
-        """Return the constant self - other, or None if no constant relates them."""
-        if self.loop != other.loop:
-            return None
-        gaps = {a - b for a, b in zip(self.words, other.words, strict=True)}
-        return gaps.pop() if len(gaps) == 1 else None
 
 
 @dataclass(frozen=True, init=False)
@@ -526,11 +504,6 @@ Time = float | QickParam | RuntimeEnd
 LIMIT = 2**31 - 1
 
 
-def fits_literal(cycles: int) -> bool:
-    """Return whether one ALU instruction can add cycles: a signed 24-bit word."""
-    return -(2**23) <= cycles < 2**23
-
-
 @dataclass(frozen=True)
 class EventEnd:
     """Unrounded output end as an origin plus a fractional offset in us.
@@ -769,10 +742,9 @@ class RuntimeMath(TimedMacro):
     def _table_storage(self, table: CycleTable) -> _CycleStorage:
         if len(set(table.words)) == 1 and fits_literal(table.words[0]):
             return _CycleStorage("s0", table.words[0])
-        for other, register in self.prog._table_registers.items():
-            distance = table.distance(other)
-            if distance is not None and fits_literal(distance):
-                return _CycleStorage(register, distance)
+        shared = self.prog.shared_table_register(table)
+        if shared is not None:
+            return _CycleStorage(*shared)
         raw = TableRawParam(table.loop, table.words)
         raw.to_steps(self.prog.loop_dict)
         key = str(len(self.t_regs))

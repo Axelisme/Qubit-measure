@@ -11,8 +11,11 @@ from qick.asm_v2 import AveragerProgramV2, QickParam, QickRawParam
 
 from .ir import IRCompileMixin
 from .macro import ImproveAsmV2
+from .macro.structure import TIME_READERS, SharedTimeMacro
 from .modules.registry import PulseRegistry
+from .resources import ProgramResourcesMixin
 from .simulation.mixin import FrameworkSimulationAcquireMixin
+from .table_param import TableParam
 from .utils import is_qick_param
 
 logger = logging.getLogger(__name__)
@@ -45,8 +48,19 @@ def _require_positive_integer(value: object, name: str) -> None:
 # QICK annotates single ndarrays; our existing mixin returns one array per ADC.
 # tolerated: QICK annotates acquisition buffers as ndarray although its implementations return per-channel lists.
 class MyProgramV2(  # pyright: ignore[reportIncompatibleMethodOverride]
-    FrameworkSimulationAcquireMixin, ImproveAsmV2, AveragerProgramV2, IRCompileMixin
+    FrameworkSimulationAcquireMixin,
+    ImproveAsmV2,
+    ProgramResourcesMixin,
+    AveragerProgramV2,
+    IRCompileMixin,
 ):
+    """Author a native QICK averager body on QICK's own time bookkeeping.
+
+    Sweeps use registers and data memory like every v2 program. QICK compares
+    whole sweeps when it orders times, so a table wait, start or length raises
+    TypeError; TimelineProgramV2 accepts them.
+    """
+
     def __init__(
         self,
         soccfg: QickConfig,
@@ -143,6 +157,22 @@ class MyProgramV2(  # pyright: ignore[reportIncompatibleMethodOverride]
                 f"[{f.minval():g}, {f.maxval():g}] MHz is outside DDS range "
                 f"[{-half_range:g}, {half_range:g}] MHz"
             ) from error
+
+    def make_program(self) -> None:
+        super().make_program()
+        self.macro_list = [
+            SharedTimeMacro(macro) if type(macro) in TIME_READERS else macro
+            for macro in self.macro_list
+        ]
+
+    def decrement_timestamps(self, t: float | QickParam | None) -> None:
+        """Move QICK's channel ends back by t us, or raise TypeError for a table."""
+        if isinstance(t, TableParam):
+            raise TypeError(
+                "QICK cannot order table times point by point; "
+                "use TimelineProgramV2 for table waits, starts and lengths"
+            )
+        super().decrement_timestamps(t)
 
     def _init_declarations(self) -> None:
         super()._init_declarations()

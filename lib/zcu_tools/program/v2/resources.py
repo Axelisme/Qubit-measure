@@ -1,20 +1,39 @@
-"""Data-memory allocation and readout-route ownership shared by v2 programs."""
+"""Data memory, compiler sweep registers and readout-route ownership of v2 programs."""
 
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
+from typing import TypedDict, override
 
 import numpy as np
 from numpy.typing import NDArray
-from qick.asm_v2 import QickProgramV2
+from qick.asm_v2 import QickProgramV2, QickRawParam
+
+from .macro.write_reg import fits_literal
+from .table_param import CycleTable, TableRawParam
+
+
+class _RegisterOptions(TypedDict, total=False):
+    """Non-null QICK allocation inputs, omitted to request automatic allocation."""
+
+    name: str
+    addr: int
+    init: QickRawParam
 
 
 class ProgramResourcesMixin(QickProgramV2):
-    """Add ordered int32 dmem allocation and protected logical readout routes.
+    """Add int32 dmem, shared compiler sweep registers and protected readout routes.
 
-    Used by both native timeline and module programs. Other QICK declaration
-    and compilation behavior is unchanged. Arguments pass to QickProgramV2.
+    Base of every v2 program. Other QICK declaration and compilation behavior
+    is unchanged. Arguments pass to QickProgramV2.
     """
 
     def __init__(self, *args, **kwargs):
+        self._sharing_sweeps = False
+        # Registers of the compiler's own sweeps in this compile, one per equal
+        # sweep: tables by their cycles, linear sweeps by start word and
+        # (loop, nonzero step) pairs.
+        self._table_registers: dict[CycleTable, str] = {}
+        self._line_registers: dict[tuple[int, frozenset[tuple[str, int]]], str] = {}
         self._reset_resources()
         super().__init__(*args, **kwargs)
 
@@ -23,6 +42,102 @@ class ProgramResourcesMixin(QickProgramV2):
         self._template_names: set[str] = set()
         self._protected_gen_routes: dict[int, str] = {}
         self._protected_ro_routes: dict[int, str] = {}
+
+    def _make_asm(self) -> None:
+        # QICK forgets every register at the start of a build.
+        self._table_registers.clear()
+        self._line_registers.clear()
+        super()._make_asm()
+
+    @override
+    def add_reg(
+        self,
+        name: str | None = None,
+        addr: int | None = None,
+        init: QickRawParam | None = None,
+        allow_reuse: bool = False,
+    ) -> str:
+        """Allocate a native register under QICK's rules and return its name.
+
+        name/addr request an unused logical name/physical address; None lets QICK
+        choose. init is an optional swept initial value. Each author call returns
+        its own register, even for an equal init; only allow_reuse borrows one.
+        """
+        if (
+            self._sharing_sweeps
+            and init is not None
+            and name is None
+            and addr is None
+            and not allow_reuse
+        ):
+            return self._shared_sweep_register(init)
+        return self._own_register(name, addr, init, allow_reuse=allow_reuse)
+
+    def _own_register(
+        self,
+        name: str | None,
+        addr: int | None,
+        init: QickRawParam | None,
+        *,
+        allow_reuse: bool = False,
+    ) -> str:
+        # QICK's annotations omit None although omission requests automatic allocation.
+        options: _RegisterOptions = {}
+        if name is not None:
+            options["name"] = name
+        if addr is not None:
+            options["addr"] = addr
+        if init is not None:
+            options["init"] = init
+        return super().add_reg(**options, allow_reuse=allow_reuse)
+
+    @contextmanager
+    def shared_sweep_registers(self) -> Generator[None]:
+        """Give equal unnamed sweeps requested in this compiler scope one register.
+
+        Use it only around code that reads these registers: the loop ends own
+        every write. Author calls to add_reg are never made in this scope.
+        """
+        previous, self._sharing_sweeps = self._sharing_sweeps, True
+        try:
+            yield
+        finally:
+            self._sharing_sweeps = previous
+
+    def shared_table_register(self, table: CycleTable) -> tuple[str, int] | None:
+        """Return a shared register and the literal cycles that turn it into table.
+
+        Return None when no register of this loop lies one such constant away.
+        """
+        for other, register in self._table_registers.items():
+            distance = table.distance(other)
+            if distance is not None and fits_literal(distance):
+                return register, distance
+        return None
+
+    def _shared_sweep_register(self, init: QickRawParam) -> str:
+        """Return the register of an equal compiler sweep, allocating the first."""
+        if not isinstance(init, TableRawParam):
+            if init.steps is None:
+                raise RuntimeError("a sweep register needs its steps resolved first")
+            steps = {loop: s["step"] for loop, s in init.steps.items() if s["step"]}
+            line = (init.start, frozenset(steps.items()))
+            if line not in self._line_registers:
+                self._line_registers[line] = self._own_register(None, None, init)
+            return self._line_registers[line]
+        table = CycleTable(init.loop, init.values)
+        if table not in self._table_registers:
+            step = init.even_step
+            # A linear sweep steps once past its last point before it resets.
+            if step is None or abs(init.values[-1] + step) >= 2**31:
+                register = self._own_register(None, None, init)
+            else:
+                spans = {init.loop: step * (len(init.values) - 1)} if step else {}
+                linear = QickRawParam(init.par, init.start, spans)
+                linear.to_steps(self.loop_dict)
+                register = self._shared_sweep_register(linear)
+            self._table_registers[table] = register
+        return self._table_registers[table]
 
     def allocate_template_name(self, base: str) -> str:
         """Reserve a program-local QICK pulse/config template name.

@@ -68,7 +68,7 @@ builder.emit(PulseReadout("readout", readout_cfg, freq=freq, gain=gain))
 
 ### 掃描值的 register 與 DMEM
 
-**規則。** `TimelineProgramV2`（包括 `TimelineBuilder` 建出的 Program）替掃描配置 register 和 DMEM 時，依序決定三件事，各點送到硬體的值不變。直接繼承 `MyProgramV2` 的 Program 沿用 QICK 的配置，每次使用各佔一份。
+**規則。** `MyProgramV2` 和 `TimelineProgramV2` 用同一套規則替掃描配置 register 和 DMEM，依序決定三件事，各點送到硬體的值不變：
 
 1. 沒有指令讀的值不配置。查表時間加延遲、扣推進量和取最大值，都先在編譯期逐點算成整數 cycles。
 2. 取整成硬體字後，相鄰點的差固定，就在 loop 收尾加這個差，不放 DMEM 表。頻率、gain 和時間都適用，例外見下文。
@@ -93,9 +93,11 @@ builder.emit(PulseReadout("readout", readout_cfg, freq=freq, gain=gain))
 
 作者自己要的資源永遠獨立，因為作者可能改寫它：每次 `add_reg` 都拿到自己的 register，除非用 `allow_reuse=True` 借用既有的；每次 `add_dmem` 和 `LoadValue` 都拿到自己的 DMEM 區段。編譯器只替 QICK 和本 package 裡確定只讀時間的 macro 共用 register。自訂子類在 `preprocess` 取得的 register 一律獨立。
 
-同一個 loop 的結果固定存成表，即使原來的值已在 register 裡也不改在板上比較。DMEM 不夠時拋 `TProcMemoryError`。時間的表示由 [`RuntimeEnd` 和 `CycleTable`](_timeline_runtime.py) 負責，共用 register 由 [`shared_sweep_registers`](timeline.py) 負責，波形欄位由 [`MarkedOpenLoop`](macro/structure.py) 負責。
+同一個 loop 的結果固定存成表，即使原來的值已在 register 裡也不改在板上比較。DMEM 不夠時拋 `TProcMemoryError`。共用 register 由 [`ProgramResourcesMixin`](resources.py) 負責，波形欄位由 [`MarkedOpenLoop`](macro/structure.py) 負責。`TimelineProgramV2` 用 [`RuntimeEnd`](_timeline_runtime.py) 和 [`CycleTable`](table_param.py) 表示編譯期的時間。
 
-**依據。** 使用者 2026-12-20 裁定，見[掃描值存放方式的比較](../../../../docs/discussions/2026-12-20-swept-value-storage.md)。把外來的 macro class 當成可能寫 WMEM，是 designer 代裁，使用者未覆核。
+查表的等待、起點和脈衝長度只能用在 `TimelineProgramV2`。直接繼承 `MyProgramV2` 的 Program 沿用 QICK 的時間算法，它比較整段掃描的範圍，不逐點比較，所以遇到這三種查表就拋 `TypeError`；查表的頻率、相位和 gain 可以用。
+
+**依據。** 使用者 2026-12-20 裁定，包括所有 Program 用同一套規則，見[掃描值存放方式的比較](../../../../docs/discussions/2026-12-20-swept-value-storage.md)。把外來的 macro class 當成可能寫 WMEM，是 designer 代裁，使用者未覆核。
 
 ## 型別與 cfg 契約
 

@@ -1,6 +1,7 @@
 """Pointwise QICK conversion for nonuniform top-level sweeps."""
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from fractions import Fraction
 from itertools import pairwise
 from math import isfinite
@@ -307,3 +308,25 @@ class TableRawParam(QickRawParam):
     def maxval(self) -> int:
         """Return the largest raw word across all points."""
         return max(self.values)
+
+
+@dataclass(frozen=True)
+class CycleTable:
+    """One integer tProc cycle count per point of a top-level loop, in no register.
+
+    loop names the owning loop and words keeps its point order. The compiler
+    combines tables point by point. RuntimeMath.place gives one a register when
+    an instruction reads it, so a time that nothing reads costs nothing. Equal
+    words stay a table: as one plain number, a later swept advance would be
+    debited by its largest point instead of point by point.
+    """
+
+    loop: str
+    words: tuple[int, ...]
+
+    def distance(self, other: "CycleTable") -> int | None:
+        """Return the constant self - other, or None if no constant relates them."""
+        if self.loop != other.loop:
+            return None
+        gaps = {a - b for a, b in zip(self.words, other.words, strict=True)}
+        return gaps.pop() if len(gaps) == 1 else None

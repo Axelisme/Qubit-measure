@@ -8,6 +8,11 @@ from qick.asm_v2 import AsmInst, Macro
 logger = logging.getLogger(__name__)
 
 
+def fits_literal(cycles: int) -> bool:
+    """Return whether one ALU instruction can add cycles: a signed 24-bit word."""
+    return -(2**23) <= cycles < 2**23
+
+
 def format_alu_op(prog, lhs_reg: str, op: str, rhs: int | str | None) -> str:
     """Format an ALU `-op()` expression, resolving register names at expand time.
 

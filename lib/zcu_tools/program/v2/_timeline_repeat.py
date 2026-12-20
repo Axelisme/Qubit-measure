@@ -24,12 +24,11 @@ from ._timeline_runtime import (
     EventTime,
     RuntimeEnd,
     Time,
-    fits_literal,
     runtime_expression,
     time_expression,
 )
 from ._timeline_state import LoopTimelineFrame, PathState, TimelineBook
-from .macro.write_reg import WriteRegOp
+from .macro.write_reg import WriteRegOp, fits_literal
 from .modules.util import get_fclk
 
 
