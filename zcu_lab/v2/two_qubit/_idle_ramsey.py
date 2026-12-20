@@ -117,17 +117,16 @@ def _sign_problem(
 ) -> str | None:
     """Say why a positive fringe frequency cannot take the sign of detune.
 
-    The fringe keeps that sign only while the qubit's own offset is smaller
-    than the detuning, so the frequency must be resolved from 0 and lie below
-    twice the detuning by the same margin.
+    The qubit's own offset could fold the fringe through 0, so the frequency
+    must be resolved from both 0 and twice the detuning.
     """
     if error is None:
         return "The fringe frequency has no finite error"
     resolution = max(1 / span, error)
-    if not resolution < frequency < 2 * abs(detune) - resolution:
+    if min(frequency, abs(frequency - 2 * abs(detune))) <= resolution:
         return (
-            f"Sign unknown: the fringe is not {resolution:.3g} MHz inside the range "
-            "from 0 to twice the detuning"
+            f"The fringe is within {resolution:.3g} MHz of 0 or twice the detuning, "
+            "so its sign is unknown"
         )
     return None
 

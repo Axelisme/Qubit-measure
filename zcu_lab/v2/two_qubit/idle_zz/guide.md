@@ -26,7 +26,7 @@ Each bar is one **shot SEM**, not the fit error or the spread between rounds. If
 
 **ζ is the target's frequency with the spectator in e minus its frequency in g.** A positive ζ means that exciting the spectator raises the target's frequency. The phase ramp is the same for both traces and a higher qubit frequency slows a positive-ramp fringe, so `ζ = f(I) − f(Xπ)`, where f is the fringe frequency with the sign of the ramp. The error of ζ combines both frequency standard errors.
 
-A fit gives only |f|. Its sign is known only if the qubit's frequency error is smaller than the ramp, so |f| must lie between 0 and twice the ramp, at least `max(1 / delay span, frequency SE)` from both. Otherwise the title shows **ζ unavailable** and the table gives the reason. A frequency error between one and three times the ramp also puts |f| in that range and gives the wrong sign, so keep the target's frequency calibrated. ζ is also unavailable when a delay was not measured or the herald kept no shots there.
+A fit gives only |f|. If |f| is within `max(1 / delay span, frequency SE)` of 0 or of twice the ramp, its sign is unknown. The title then shows **ζ unavailable** and the table gives the reason. The same happens when a delay was not measured or the herald kept no shots there.
 
 ## Next step
 
