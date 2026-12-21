@@ -310,7 +310,13 @@ def _transform_class_axes(
     values: NDArray[np.float64], matrices: Sequence[NDArray[np.floating]]
 ) -> NDArray[np.float64]:
     """Right-multiply each trailing axis by its matrix, the last axis by the last matrix."""
-    for axis, matrix in enumerate(matrices, start=values.ndim - len(matrices)):
+    first_axis = values.ndim - len(matrices)
+    if first_axis < 0:
+        raise ValueError(
+            f"{len(matrices)} confusion matrices need as many class axes, "
+            f"but the array has {values.ndim}"
+        )
+    for axis, matrix in enumerate(matrices, start=first_axis):
         values = np.moveaxis(np.tensordot(values, matrix, axes=(axis, 0)), -1, axis)
     return values
 

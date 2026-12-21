@@ -175,3 +175,10 @@ def test_mux_herald_tone_selection_rejects_dropping_a_filtered_tone():
     cfg = MuxHeraldResetCfg(readout=native_mux((4, 1, 6)), keep={0: "g", 1: "g"})
     with pytest.raises(ValueError, match="tone 1"):
         cfg.select_tones([2, 0])
+
+
+@pytest.mark.parametrize("positions", [[0, -1], [0, 3], [0, 0]])
+def test_mux_herald_tone_selection_rejects_positions_outside_the_tone_list(positions):
+    cfg = MuxHeraldResetCfg(readout=native_mux((4, 1, 6)), keep={0: "g"})
+    with pytest.raises(ValueError, match="distinct positions"):
+        cfg.select_tones(positions)

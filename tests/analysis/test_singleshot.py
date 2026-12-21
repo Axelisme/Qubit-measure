@@ -301,6 +301,12 @@ def test_joint_correction_undoes_each_axis_and_keeps_out_of_range_counts() -> No
     assert estimate[1, 0] < 0
 
 
+@pytest.mark.parametrize("transform", [correct_joint_counts, measured_count_weights])
+def test_joint_correction_rejects_more_reads_than_class_axes(transform) -> None:
+    with pytest.raises(ValueError, match="class axes"):
+        transform(np.ones((3, 3)), (np.eye(3),) * 3)
+
+
 def test_measured_weights_read_a_corrected_sum_from_the_measured_counts() -> None:
     first = np.array([[0.9, 0.1, 0], [0.2, 0.8, 0], [0, 0, 1.0]])
     second = np.array([[0.7, 0.2, 0.1], [0.1, 0.9, 0], [0, 0, 1.0]])

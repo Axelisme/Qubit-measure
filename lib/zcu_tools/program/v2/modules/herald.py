@@ -93,10 +93,16 @@ class MuxHeraldResetCfg(_HeraldResetCfg):
         """Return a copy that plays only the listed readout tones, in that order.
 
         positions are distinct zero-based indices into this cfg's full tones
-        list. keep is renumbered to the new order, so each condition stays on
-        its own tone. A keep condition on an unlisted tone raises ValueError
-        because that tone would no longer be read. This cfg is unchanged.
+        list; anything else raises ValueError. keep is renumbered to the new
+        order, so each condition stays on its own tone. A keep condition on an
+        unlisted tone raises ValueError because that tone would no longer be
+        read. This cfg is unchanged.
         """
+        tones = range(len(self.readout.tones))
+        if len(set(positions)) != len(positions) or not set(positions) <= set(tones):
+            raise ValueError(
+                f"select distinct positions from 0 to {tones[-1]}, not {list(positions)}"
+            )
         dropped = [index for index in self.keep if index not in positions]
         if dropped:
             raise ValueError(

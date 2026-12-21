@@ -216,11 +216,12 @@ def find_common_mirror_position(
     apart. It is near 1 where nothing is mirrored and does not favour the scan
     edge, where only close rows can be compared. The result has the smallest
     average error over the maps. NaN pixels are skipped, and a constant map counts
-    as 1 everywhere.
+    as 1 everywhere. Two mirrored rows that share no measured pixel in some map are
+    not compared.
 
     Return None in these cases:
 
-    - No position has three measured rows on both sides in every map.
+    - No position has three comparable rows on each side.
     - The error does not rise clearly on both sides of its minimum, by five
       standard errors of the pixel noise. The maps may be more alike beyond the
       search, or show no line at all.
@@ -241,15 +242,16 @@ def find_common_mirror_position(
     if step == 0:
         return None
 
-    measured = np.all(np.isfinite(stack).any(axis=2), axis=0)
-    measured_rows = np.flatnonzero(measured)
+    # Which two rows share a measured pixel in every map.
+    finite = np.isfinite(stack).astype(np.float64)
+    comparable = np.all(finite @ finite.transpose(0, 2, 1) > 0, axis=0)
     # Mean difference of each map between any two rows this far apart.
     typical = {
         distance: np.nanmean(
             np.abs(stack[:, distance:] - stack[:, :-distance]), axis=(1, 2)
         )
-        for distance in np.unique(np.subtract.outer(measured_rows, measured_rows))
-        if distance > 0
+        for distance in range(1, rows)
+        if np.diagonal(comparable, distance).any()
     }
 
     # Row i mirrors row pair_sum - i about row pair_sum / 2.
@@ -260,7 +262,7 @@ def find_common_mirror_position(
     positions, errors, noises = [], [], []
     for pair_sum in range(first, last + 1):
         below = np.arange(max(0, pair_sum - rows + 1), ceil(pair_sum / 2))
-        below = below[measured[below] & measured[pair_sum - below]]
+        below = below[comparable[below, pair_sum - below]]
         above = pair_sum - below
         if below.size < _MIN_MIRRORED_ROWS:
             continue

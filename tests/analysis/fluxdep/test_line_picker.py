@@ -284,6 +284,19 @@ def test_common_mirror_position_ignores_unmeasured_rows() -> None:
     )
 
 
+def test_common_mirror_position_needs_shared_pixels_in_mirrored_rows() -> None:
+    devs = np.linspace(-5.0, 5.0, 101)
+    maps = _dip_maps(devs, 0.0)
+    # Odd and even rows never measured the same pixel, so half the positions compare nothing.
+    for image in maps:
+        image[::2, ::2] = np.nan
+        image[1::2, 1::2] = np.nan
+
+    assert find_common_mirror_position(devs, maps, 0.2, 1.0) == pytest.approx(
+        0.0, abs=0.05
+    )
+
+
 @pytest.mark.parametrize("last_measured", [-1.0, 0.0, 0.1])
 def test_common_mirror_position_needs_rows_on_both_sides(last_measured: float) -> None:
     devs = np.linspace(-5.0, 5.0, 101)
