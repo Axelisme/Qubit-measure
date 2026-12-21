@@ -4,6 +4,8 @@
 
 `Schedule` 呼叫已建好的 program 取數，將結果接到 caller 的 buffer。它不建 program，也不擁有 cfg 或裝置。Program 演算與 host 迴圈分工見 [ADR-0083](../../../../../docs/adr/0083-program-macros-and-timelines.md)，core 與前端的 Stop 分工見 [ADR-0069](../../../../../docs/adr/0069-experiment-core-and-frontends.md#核心與前端)，shot reducer 和遮罩見 [ADR-0093](../../../../../docs/adr/0093-acquisition-reduction-and-masks.md)。
 
+要查保存時用哪份裝置設定或採集時間，見 [Experiment〈擷取 Run 證據〉](../../README.md#擷取-run-證據)。
+
 ## Schedule
 
 從 `zcu_tools.experiment.v2.runtime` 匯入 `Schedule` 和 `SignalBuffer`。用 `with Schedule(buffer, scope=context.scope) as sched` 取得 active scope，交預建的 buffer；也可在區塊內 `sched.buffer(shape)` 建唯一 root buffer。`Schedule` 不複製 cfg。需要改 cfg 時，由作者深拷貝再改。

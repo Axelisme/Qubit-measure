@@ -4,6 +4,8 @@
 
 Engine 執行作者的 async 腳本，保管控制狀態、manifest、journal 和逐 scope record。Lab 決定實驗順序、分析及原始檔的內容與名字。整次 run 的宿主責任見 [ADR-0062](../../../../docs/adr/0062-experiment-workflow.md)；共用 async 與停止契約見 [ADR-0095](../../../../docs/adr/0095-workflow-recipe-cooperation.md)。[Workflow 教學](../../../../zcu_lab/tutorial/05-workflow.md) 示範從宣告到逐點提交。
 
+只讀已提交的資料，直接看[離線讀取 records](#離線讀取-records)。查提交順序與副本失敗，見 [Record 與目錄](#record-與目錄)。
+
 ## 宣告與 live tunables
 
 [`@workflow(name, description)`](declaration.py) 宣告 async 入口。簽名有 `WorkflowEnv[C]`、Plan model、`Live[Tunables]` 和 return annotation；Plan 要 frozen／extra-forbid，Tunables 要 extra-forbid 並符合 decorator 的 schema 條件。Return 必須是 `BaseModel` 或 `None`，完成時才驗回傳值。宿主明建 `WorkflowRegistry`，重載 catalog 換新 instance。
@@ -29,7 +31,7 @@ Child 繼承根提供的 capabilities，可用 `call`、`setup_device`、`wait_u
 | 讀或改裝置 | `scope.get_device_cfg(name)` live-read detached 完整設定；`await scope.setup_device(name, cfg)` 以所選 driver 的 `info_model` 重驗完整設定，交本 operation 的 stop event。Journal 記名稱與 cfg。Driver 的限制、驗證或 I/O 例外照傳，不保證固定查詢或 settling 時間。 |
 | 等明確時間 | `await scope.wait_until(target)` 接帶時區絕對 deadline，呼叫 clock 一次。 |
 
-[`run_core`](../run_core.py) 在跑 core **之前**讀所有 connected drivers 一次；任何讀回失敗都不執行 core，不拿 cache 補。回來的 `record.metadata["device_snapshot"]` 保留的是這批值，不進 operation facts。直接 `scope.call`、setup 或 wait 不強制 capture。前置讀回與宿主的終局讀回分開，見 [ADR-0062〈裝置讀回〉](../../../../docs/adr/0062-experiment-workflow.md#裝置讀回)。
+`run_core` 把[呼叫 core 前擷取的裝置設定](../README.md#擷取-run-證據)放在 `record.metadata["device_snapshot"]`。直接 `scope.call`、setup 或 wait 不強制 capture。前置讀回與宿主的終局讀回分開，見 [ADR-0062〈裝置讀回〉](../../../../docs/adr/0062-experiment-workflow.md#裝置讀回)。
 
 每個 operation 只呼叫一次，不丟棄合作停止的返回值，也不自動重跑外部效果。取消 acquire 只停一次取數，取消 schedule 停該段，取消 iteration 跳過目前點；`run` 是 operation 的別名。只停子 scope 時，core 正常回傳就交 `Completed`，作者可用 `iteration.cancelled` 決定下一步。operation 自己的 stop 才進 `facts.stopped`，不等於資料是否完整。取數內的 retry 與 data stop 見 [Runtime〈Stop 與 Retry〉](../v2/runtime/README.md#stop-與-retry)。
 
@@ -50,6 +52,8 @@ Author return 為非 None 的 BaseModel 且成功時才寫 `summary.json`，不�
 ## Facts 與讀取
 
 每個 executor attempt 追加 `operation_finished`。[`OperationFacts`](../operations.py) 定義 kind、iteration、attempt、時間、outcome、reason、stopped 與 name。現行 kind 是 `call`、`setup_device`、`wait_until`，`run` 只供讀取歷史。Iteration 取最近一層 iteration 的 birth sequence，未在迭代內為 0。Attempt 在同一 iteration 逐 operation 遞增，不因 commit 歸零。Commit 保存該 scope 及 children 當時的 attempts，尚未提交或之後才出現的事實仍在 journal。Facts 不推斷取數 retry、data stop 或裝置讀值；歷史 `acquisitions` 也不轉換或寫回。
+
+### 離線讀取 records
 
 [`saved_run.read_records`](saved_run.py) 從 exact **metadata** run 目錄開啟，走 nested 資料樹，依 `commit_seq` 回傳 `SavedRecord` tuple。傳 `Model` 或 `TypeAdapter(Model)`；異質內容用 `read_records_raw`。錯誤指名來源，不讀 journal 或從 leftover native 檔補 records。若 `record.json` 副本未寫成，離線 reader 看不到那筆，不能區分未提交與副本失敗。`read_summary` 缺檔回 `None`。
 

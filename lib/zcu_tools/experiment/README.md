@@ -2,7 +2,12 @@
 
 # `zcu_tools.experiment`
 
-[`Experiment`](base.py) 宣告 `run`、`analyze`、`post_analyze` 和 `AXES_SPEC`，不持有上次結果。用 [v2 runtime](v2/runtime/README.md) 編排 host 迴圈和取數，用 [Workflow Engine](workflows/README.md) 編排可保存多次 operation 的程序。硬體 program 由 [program/v2](../program/v2/README.md) 建構。核心與 GUI、Notebook、Workflow 的分工見 [ADR-0069](../../../docs/adr/0069-experiment-core-and-frontends.md)，保存與歷史資料的分工見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md)。
+[`Experiment`](base.py) 宣告 `run`、`analyze`、`post_analyze` 和 `AXES_SPEC`，不持有上次結果。核心與 GUI、Notebook、Workflow 的分工見 [ADR-0069](../../../docs/adr/0069-experiment-core-and-frontends.md)，保存與歷史資料的分工見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md)。
+
+- 編排 host 迴圈或選取數入口，從 [v2](v2/README.md) 進入 Runtime。建構硬體 program 才看 [program/v2](../program/v2/README.md)。
+- 查保存時的值從哪裡來，先看[擷取 Run 證據](#擷取-run-證據)和[宣告 Result 的映射](#宣告-result-的映射)。寫檔時按需求選[明確路徑](#讀寫明確路徑)或[一組產物](#保存一組產物)。
+- 編排多次 operation 或讀已提交的 records，查 [Workflow Engine](workflows/README.md)。
+- 離線驗收實驗定義，按階段選 [probe](#offline-experiment-probe)。
 
 ## 實驗介面與資料
 
