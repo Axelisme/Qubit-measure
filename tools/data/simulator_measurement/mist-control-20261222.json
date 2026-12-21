@@ -1,0 +1,73 @@
+{
+  "commit": "98f62fe66f98b75ce48df98162ac601031abccde",
+  "tree": "b0c391a023d965a07e5702c9b62ba986e3771fb4",
+  "setup": "Default YAML, six Q3 or standalone single/integer. Bias in source units, duration ns, carrier GHz. Thermal DC start. Flat bare cavity tone, 1 ns ADC sampling over pulse including both ends after time of flight. One ns after pulse end drive first microwave port at f01 for 4 ns (gain 0.15, absolute zero phase reference). Second read at drive end with zero gain.",
+  "observable": "First and last effective read populations and the full complex DC density just before terminal projection. Recombine post-kick conditional density matrices using control-onset probabilities; pruned rows stay in their source states. Cross-check diagonal against terminal preparation. Coherence is reference |rho_01|.",
+  "reference": "Same effective MIST model. Independent SciPy DOP853 lab-frame matrix propagation for the driven cavity Floquet period (rtol 2e-10, atol 2e-12, 24 samples), with the shared branch assignment, bath and crossing model. Analytic flat field and ringdown, midpoint quadrature with expm of integrated rates. Exact DC population generator; independent full retained Hamiltonian Lindblad solve during the microwave drive without RWA. Coarse/fine amplitude steps 0.025/0.0125, quadrature 2.5/1.25 ns, microwave rtol 1e-8/1e-10, atol rtol/1000. Convergence reports coarse vs fine, not a formal bound.",
+  "criteria": "Maximum entrywise absolute errors against the fine reference. Both populations and trace-one density use unit normalization: <= 0.01 and < 0.10/3. No per-gate phase observable. Three input points, not a uniform parameter-space guarantee.",
+  "results": [
+    {
+      "name": "single",
+      "bias": 0,
+      "gain": 0.15,
+      "duration": 1250,
+      "carrier": 0.5818489964353102,
+      "channel": 1,
+      "coherence": 0.007999859233398892,
+      "first_ground": 0.6239768880535685,
+      "last_ground": 0.6193987769411755,
+      "errors": {
+        "first": 1.0382016926713256e-8,
+        "last": 2.705147391507401e-8,
+        "density": 0.00000557858405642255
+      },
+      "convergence": {
+        "first": 1.5128407415687661e-9,
+        "last": 1.1821266854283863e-8,
+        "density": 1.1821266854283863e-8
+      }
+    },
+    {
+      "name": "integer",
+      "bias": 0.00066,
+      "gain": 0.1,
+      "duration": 650,
+      "carrier": 4.117462266424878,
+      "channel": 1,
+      "coherence": 0.09563051126276512,
+      "first_ground": 0.9998378703345803,
+      "last_ground": 0.987917833390066,
+      "errors": {
+        "first": 9.54857686871447e-8,
+        "last": 1.7801948704043724e-7,
+        "density": 0.000006527221831744015
+      },
+      "convergence": {
+        "first": 1.4043202922519514e-7,
+        "last": 1.6205267423775004e-7,
+        "density": 1.6205267423775004e-7
+      }
+    },
+    {
+      "name": "Q3",
+      "bias": 0,
+      "gain": 0.1,
+      "duration": 1250,
+      "carrier": 1.0090014781710361,
+      "channel": 3,
+      "coherence": 0.0030337125743683992,
+      "first_ground": 0.572001798259871,
+      "last_ground": 0.5216087453345155,
+      "errors": {
+        "first": 0.002205611839628821,
+        "last": 0.0019372400482391416,
+        "density": 0.0019372400482391416
+      },
+      "convergence": {
+        "first": 0.0005467566209452074,
+        "last": 0.0004806057594112234,
+        "density": 0.0004806057594112234
+      }
+    }
+  ]
+}
