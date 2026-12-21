@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from textwrap import fill
@@ -27,6 +28,8 @@ from zcu_lab.v2.support.paired_ramsey import (
 )
 
 from ._phase_plot import wrapped_phase_plot_data
+
+logger = logging.getLogger(__name__)
 
 _FIGURE_SIZE = (12, 9)
 _CAP_SIZE = 2
@@ -179,10 +182,13 @@ def analyze_phases(
     if np.isfinite(phase).any():
         phase, curve, answer = _find_180(frequencies, phase)
     else:
-        reasons = {reason for state in slopes.reasons for reason in state if reason}
+        logger.warning(
+            "No phase per CZ: %s", {r for state in slopes.reasons for r in state}
+        )
         curve = None
         answer = ConditionalPhaseAnalysis(
-            frequency_reason=f"No frequency has a phase per CZ. {'; '.join(sorted(reasons))}"
+            frequency_reason="No frequency has a phase per CZ; measure at least two "
+            "numbers of CZs, including neighbours such as 1 and 2"
         )
 
     # 2. Draw the Run curves above the phase per CZ and its cubic.

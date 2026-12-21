@@ -41,7 +41,7 @@ The title then says why, and the points stay:
 - **The cubic crosses more than once.** Narrow the scan around the crossing you want.
 - **The cubic reaches 180° where the measured points do not cross it,** or where points are missing. Take more shots or scan around that frequency.
 - **The phase jumps by more than 90° between neighbouring points.** The signal is too noisy or the steps are too coarse.
-- **Fewer than five frequencies have a phase per CZ.** This includes a scan stopped before two suitable numbers of CZs were measured.
+- **Fewer than five frequencies have a phase per CZ, or none has.** The scan may have stopped before two numbers of CZs were measured, or the numbers include no neighbours, as in 1, 3, 5.
 
 No limit is set on the standard error. If the phase only just touches 180°, noise can still make it look like a crossing. Before you use the value, check that the lower points pass clearly from one side of 180° to the other and follow the cubic.
 
