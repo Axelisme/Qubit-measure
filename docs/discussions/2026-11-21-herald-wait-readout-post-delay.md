@@ -47,7 +47,7 @@ Round 14 不打 CZ。先用 gg herald，再比較 F2 打 I 或名目 Xπ 的終�
 
 2026-11-19，使用者在[herald reset 的討論](2026-11-20-herald-reset-shot-masks.md)已指出 readout 有 `post_delay`。等多久取決於讀出條件，例如線寬與功率，並非 herald 專屬。當時的 chain power guide（`zcu_lab/v2/twotone/ro_optimize/chain_power/guide.md`，basis commit 的檔案，現已刪除）也用它控制相鄰讀出間的光子衰減。[Readout power 的 wait](../../zcu_lab/v2/twotone/ro_optimize/power/guide.md)則是第一個 readout 到中間 π pulse 的實驗參數，操作者可設定不同的 wait 做比較，不需要因此給 herald 增加一個欄位。
 
-當時的做法是讓 guide 寫出需求、等待不足的症狀與驗證方式，沿用 11-20 對 T2 指南的裁決：說明掃描需要幾點、什麼範圍、為何需要，以及不足時圖上怎麼看。初值仍應由測量者按需要調整。從幾倍場衰減時間試起，用 joint readout 比較 herald 後的名目 Xπ 在這個等待和更長等待下的終端 e 比例。這沿用[延長等待直到 π pulse 失準比例不再下降的想法](2026-10-30-readout-optimization-metrics.md)，沒有新增 mux 版的失準比例校準實驗。[Two-qubit guide](../../zcu_lab/v2/two_qubit/guide.md#herald-reset-and-dedicated-heralded-entries)說明這個操作；[heralded RB](../../zcu_lab/v2/two_qubit/rb_heralded/guide.md#wait-after-herald)、[heralded conditional phase](../../zcu_lab/v2/two_qubit/conditional_phase_heralded/guide.md)和 [mux onetone](../../zcu_lab/v2/mux/onetone/guide.md)分別說明各入口的等待或讀出初值。
+當時的做法是讓 guide 寫出需求、等待不足的症狀與驗證方式，沿用 11-20 對 T2 指南的裁決：說明掃描需要幾點、什麼範圍、為何需要，以及不足時圖上怎麼看。初值仍應由測量者按需要調整。從幾倍場衰減時間試起，用 joint readout 比較 herald 後的名目 Xπ 在這個等待和更長等待下的終端 e 比例。這沿用[延長等待直到 π pulse 失準比例不再下降的想法](2026-10-30-readout-optimization-metrics.md)，沒有新增 mux 版的失準比例校準實驗。[Two-qubit guide](../../zcu_lab/v2/two_qubit/guide.md#herald-reset-and-dedicated-heralded-entries)說明這個操作；[heralded RB](../../zcu_lab/v2/two_qubit/guide.md#herald-reset-and-dedicated-heralded-entries)、[heralded conditional phase](../../zcu_lab/v2/two_qubit/conditional_phase_heralded/guide.md)和 [mux onetone](../../zcu_lab/v2/mux/onetone/guide.md)分別說明各入口的等待或讀出初值。
 
 ## 當時另留的問題
 

@@ -10,26 +10,31 @@ from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.paired_rb_analysis import RBOptions
 
+from .._rb import RBAnalyzeInput
 from .core import (
     RBHeraldedAnalysis,
     RBHeraldedCfg,
     RBHeraldedExp,
     RBHeraldedResult,
 )
-from .form import make_form
+from .form import RBHeraldedInput, make_form
 
 RBHeraldedRun: TypeAlias = RunRecord[RBHeraldedCfg, RBHeraldedResult]
 
 
-def run(cfg: RBHeraldedCfg, *, context: RunContext) -> RBHeraldedRun:
-    """Acquire heralded counts and retain the accepted cfg."""
-    return RunRecord(cfg=cfg, result=RBHeraldedExp().run(cfg, context=context))
+def run(inp: RBHeraldedInput, *, context: RunContext) -> RBHeraldedRun:
+    """Run the settings the Form built and retain them with the counts."""
+    if inp.cfg is None:
+        raise ValueError("Heralded two-qubit RB input must come from its Form")
+    return RunRecord(cfg=inp.cfg, result=RBHeraldedExp().run(inp.cfg, context=context))
 
 
 def _analyze(
-    req: AnalyzeRequest[RBHeraldedRun, None], *, plots: Plots
+    req: AnalyzeRequest[RBHeraldedRun, RBAnalyzeInput], *, plots: Plots
 ) -> RBHeraldedAnalysis:
-    return RBHeraldedExp().analyze(req.run_result, RBOptions(), plots=plots)
+    """Analyze saved source cfg/counts, never the current Form or library."""
+    options = RBOptions(readout_correction=req.analyze_params.readout_correction)
+    return RBHeraldedExp().analyze(req.run_result, options, plots=plots)
 
 
 def _summary_lines(source: RBHeraldedRun) -> tuple[str, ...]:
@@ -44,5 +49,9 @@ DEFINITION = Adapter(
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),
-    analysis=Analysis(fn=_analyze, summary_lines=_summary_lines),
+    analysis=Analysis(
+        fn=_analyze,
+        options=lambda source, env: RBAnalyzeInput(),
+        summary_lines=_summary_lines,
+    ),
 )

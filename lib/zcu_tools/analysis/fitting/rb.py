@@ -48,8 +48,6 @@ class RBSeedStatistics:
     """Equal-seed average survival, shape (2,depth), probability units."""
     errors: NDArray[np.float64]
     """Standard error from summed seed variances / seed_count², shape (2,depth)."""
-    seed_std: NDArray[np.float64]
-    """Sample std across seed_means, shape (2,depth), in probability units."""
 
 
 def seed_statistics(
@@ -64,8 +62,7 @@ def seed_statistics(
     in probability units; contributing entries must be finite and positive, so
     callers floor the error of all-success and all-failure cells. Survival may
     lie outside 0 to 1 after readout correction. Errors never become seed
-    weights. The per-depth sample standard deviation describes seed spread.
-    Invalid shape or contributing errors raise ValueError. The returned seed
+    weights. Invalid shape or contributing errors raise ValueError. The returned seed
     arrays use NaN for all cells of an unavailable seed. Inputs are not modified.
     """
     if survival.ndim != 3 or survival.shape[1] != 2 or errors.shape != survival.shape:
@@ -82,9 +79,7 @@ def seed_statistics(
     means[complete] = survival[complete]
     variances[complete] = contributing**2
     aggregate, aggregate_errors = _aggregate_seeds(means, variances)
-    return RBSeedStatistics(
-        means, variances, aggregate, aggregate_errors, seed_standard_deviation(means)
-    )
+    return RBSeedStatistics(means, variances, aggregate, aggregate_errors)
 
 
 def _aggregate_seeds(
@@ -154,38 +149,30 @@ def fit_joint_decay(
     depths: NDArray[np.int64],
     means: NDArray[np.float64],
     errors: NDArray[np.float64],
-    *,
-    fixed_offset: float | None = None,
 ) -> RBJointDecayFit:
     """Fit G groups sharing one decay per arm in A*p**depth+B.
 
     depths is int64 (depth,), in random Clifford counts. means and errors are
-    float64 (G,2,depth), with axes group/reference-interleaved/depth.
+    float64 (G,2,depth), with axes group/reference-interleaved/depth and G >= 2.
     Means are equal-seed probabilities, which readout correction may put outside
     0 to 1; errors are finite positive probability standard errors (use equal
     values for unweighted fits). Each group and arm
-    has its own amplitude A. With fixed_offset=None, fit each B independently
-    and require G >= 2. With fixed_offset in [0, 1], hold the asymptote B at
-    that probability in every group and arm and allow G >= 1.
-    Return model curves in input group order and the shared fit. Out-of-range
-    or nonfinite offsets raise ValueError at entry. Invalid shapes, no
+    has its own amplitude A and asymptote B.
+    Return model curves in input group order and the shared fit. Invalid shapes, no
     measurable contrast in an arm or no identifiable decay with finite
     covariance also raise ValueError. Shared-fit errors propagate.
     Inputs are not modified.
     """
-    if fixed_offset is not None and not 0.0 <= fixed_offset <= 1.0:
-        raise ValueError("fixed_offset must be a finite probability in [0, 1]")
-    min_groups = 2 if fixed_offset is None else 1
     if (
         depths.ndim != 1
         or not depths.size
         or means.ndim != 3
-        or means.shape[0] < min_groups
+        or means.shape[0] < 2
         or means.shape[1:] != (2, depths.size)
         or errors.shape != means.shape
     ):
         raise ValueError(
-            f"Expected depths shape (depth,), means shape (G>={min_groups},2,depth) "
+            "Expected depths shape (depth,), means shape (G>=2,2,depth) "
             f"and matching errors; got depths {depths.shape}, means {means.shape}, "
             f"errors {errors.shape}"
         )
@@ -198,22 +185,13 @@ def fit_joint_decay(
         parameters.append(ParameterSpec(f"p_{arm}", 0.95, limits=(1e-6, 1 - 1e-6)))
         for group in range(means.shape[0]):
             curve = means[group, arm]
-            offset = (
-                _start_within(float(curve[-1]), 0.0, 1.0)
-                if fixed_offset is None
-                else fixed_offset
-            )
+            offset = _start_within(float(curve[-1]), 0.0, 1.0)
             amplitude = _start_within(float(curve[0] - offset), -1.0, 1.0)
             names = (f"p_{arm}", f"A_{group}_{arm}", f"B_{group}_{arm}")
             parameters.extend(
                 (
                     ParameterSpec(names[1], amplitude, limits=(-1.0, 1.0)),
-                    ParameterSpec(
-                        names[2],
-                        offset,
-                        fixed=fixed_offset is not None,
-                        limits=(0.0, 1.0),
-                    ),
+                    ParameterSpec(names[2], offset, limits=(0.0, 1.0)),
                 )
             )
             traces.append(FitTrace(xs, curve, _decay_model, names, errors[group, arm]))

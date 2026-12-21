@@ -194,7 +194,7 @@
 - 2026-11-30 [Guide 示意圖以宣告指名](2026-11-30-guide-schematic-declaration.md)：宣告或發現。Adapter 以同一個 Guide 值指名正文與選填示意圖，不猜檔名；讀圖失敗警告但仍開 tab。
 - 2026-11-26 [實驗選單 key 路徑警告](2026-11-26-registry-key-path-warning.md)：公開命名。目錄對齊是慣例，成功登錄後的命名或來源問題只警告，載入與登錄本身的錯誤仍失敗。
 - 2026-11-24 [實驗選單 key 跟隨定義目錄](2026-11-24-registry-key-paths.md)：公開命名。當時讓選單 key 跟完整定義目錄對齊，同目錄多入口才加變體；後記保留 11-26 改作慣例的裁定。
-- 2026-11-23 [Heralded RB 與 conditional phase 合併顯示 gg、ee（Conditional phase 的分組診斷已取代）](2026-11-23-heralded-pooled-display.md)：圖形呈現。RB 與 Conditional phase 的 Live 和主圖合併 gg、ee，當時分組留診斷；次日主估計擴為四類。
+- 2026-11-23 [Heralded RB 與 conditional phase 合併顯示 gg、ee（分組診斷已取代）](2026-11-23-heralded-pooled-display.md)：圖形呈現。RB 與 Conditional phase 的 Live 和主圖合併 gg、ee，當時分組留診斷；次日主估計擴為四類。
 - 2026-11-23 [CZ phase 的 contrast 標準誤（圖已取代）](2026-11-23-phase-contrast-sem.md)：圖形呈現。當時三個 phase 入口都顯示 contrast 的 shot SEM；獨立 X/Y 恰為零時，取較大的投影 SEM。
 - 2026-11-23 [Conditional phase 與 Local Z 的圖照推導順序（圖已取代）](2026-11-23-phase-figures-physics-order.md)：圖形呈現。當時主圖照 Bloch 向量、累積相位、斜率差的推導排；診斷另放，Live 不改取數排程。
 - 2026-11-23 [Singleshot T1 以振幅分 T1／T1b](2026-11-23-singleshot-t1-amplitude-naming.md)：讀圖語意。以 e 準備、量 e 布居的絕對振幅區分主副模，兩版都提議寫回主模。
@@ -332,7 +332,7 @@
 - 2026-11-19 [Integer fluxonium 的 MIST 與 erasure check](2026-11-19-integer-fluxonium-mist.md)：物理研究。對照零磁通與半磁通的 MIST；精確零磁通的單頻 drive 禁止 e/f 經零光子避交叉交換；在 gf 編碼中，check 要防 e 轉回計算態、漏到無旗標高態，以及 g/f 腔場分歧。
 - 2026-11-20 [T1 二階矩實驗以 t1_cov 恢復](2026-11-20-t1-cov-restore.md)：恢復實驗。更名區分二階矩自校準與 herald post-selection，先恢復 T1、加可選脈衝 reset，不載入舊 `heralding/t1` 檔。
 - 2026-11-20 [Two-qubit RB 在 Clifford 邊界對齊兩條時間線](2026-11-20-rb-clifford-barrier.md)：排程修正。普通與 heralded RB 的基準組、插入 CZ 組都在 Clifford 結尾 join；原先只有基準組可跨界重疊，加上對齊後也只有基準組變長。
-- 2026-11-20 [RB 每個 depth 的誤差棒](2026-11-20-rb-errorbars.md)：圖上診斷。裁定用 seed 間標準差看序列的分散，不另畫 shot noise 參考線；同次合併 RB 與 IRB 的數值工具。
+- 2026-11-20 [RB 每個 depth 的誤差棒（two-qubit RB 的部分已取代）](2026-11-20-rb-errorbars.md)：圖上診斷。裁定用 seed 間標準差看序列的分散，不另畫 shot noise 參考線；同次合併 RB 與 IRB 的數值工具。
 - 2026-11-21 [Herald 後的等待由 readout 的 post_delay 擁有](2026-11-21-herald-wait-readout-post-delay.md)：欄位歸屬。Herald 和終端讀出共用 `post_delay`，不另加欄位；這次只補指南，用名目 Xπ 查等待不足；[表單給初值](2026-11-21-mux-readout-post-delay-seed.md)是後續裁決。
 - 2026-11-21 [Mux readout 的 post_delay 從五個光子衰減時間起步](2026-11-21-mux-readout-post-delay-seed.md)：表單初值。啟用 ring-up 推導的 Mux 表單在 Open／Reset 以 `5 / (2π · κ)` 給出五個光子衰減時間，κ 取最窄的半高全寬（MHz）。
 - 2026-11-21 [讀出鏈的步間等待與舊長度公式](2026-11-21-chain-readout-spacing.md)：九個 chain 實驗在 pulse 結束後只等 `post_delay`，不另等 ADC 關窗。步間規則未變；後續 [`chain_length` 改用固定長度差](2026-11-21-chain-length-fixed-margin.md)。

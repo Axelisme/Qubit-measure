@@ -135,15 +135,15 @@ Use the same input fields and report. Each shot reads a mux herald and plays an 
 ## two_qubit_rb
 
 `two_qubit_rb` runs `two_qubit/rb` once, measuring the reference and CZ-interleaved arms.
-Follow the [adapter preparation instructions](../v2/two_qubit/rb/guide.md#before-run) to calibrate pulses, mux readout, and local Z.
+Follow the [adapter preparation instructions](../v2/two_qubit/rb/guide.md#prepare-the-form) to check the saved calibrations, the gate and its local Z corrections.
 Use `target` to bind `qubit1`, `qubit2`, `coupler`, and `mux` for this Open/Reset.
 The form reads the gate from `$coupler.module.cz` and checks component names in `qubit1`, `qubit2` order. If either correction is missing, the experiment cannot Run.
 
 `depths` sets **Random Clifford depths (count)**, excluding recovery.
 `seeds` sets **Sequence seeds**. The two arms share sequence IDs in the range 0 to 2147483647.
-`reps` sets **Reps (count)**, the shots per round at each depth. `rounds` sets **Rounds (count)**, the acquisition rounds per seed and arm.
+`reps` sets **Reps (count)**, the shots per round at each depth. `rounds` sets **Rounds (count)**, the acquisition rounds per seed and arm. Run uses the saved Xπ/2, Xπ and mux readout; overrides cannot change them.
 `reuse_tab_id` specifies the tab to reuse. `overrides` applies extra form operations after the named fields.
-Omitting any of the four measurement inputs keeps the form value. An explicit null goes to the form for validation and does not use the default.
+Omitting any of the four measurement inputs keeps the Reset value: depths 0, 2, 5, 10, 20, 40, 80, seeds 0 to 19, 1000 reps and 10 rounds. An explicit null goes to the form for validation and does not use the default.
 The form removes duplicates and sorts both lists. Example:
 
 ```json
@@ -152,7 +152,7 @@ The form removes duplicates and sorts both lists. Example:
 
 ### Use const waveforms for long sequences
 
-If long sequences exhaust the waveform buffer, use `overrides` to switch to const waveforms, which do not use the buffer.
+If long sequences exhaust the waveform buffer, use `overrides` to switch the CZ to const waveforms, which do not use the buffer.
 First use **Convert to inline** on the whole gate. Then select the **Inline: const** waveform for both pulses and set their lengths. This example replaces both CZ waveforms in the tab:
 
 ```json
@@ -168,11 +168,10 @@ First use **Convert to inline** on the whole gate. Then select the **Inline: con
 ```
 
 `length` is in µs. Both CZ pulses must have the same length. After changing the waveform, use recalibrated gains and local-Z corrections.
-To replace an X90 or X180 waveform, make the same edits at the `x90_qubit1`, `x90_qubit2`, `x180_qubit1`, or `x180_qubit2` pulse path and its `.waveform`.
-These overrides do not change the library.
+These overrides do not change the library. To change an Xπ/2 or Xπ waveform, recalibrate and save that pulse first.
 
 `gate_error` reports the CZ error estimate from **Analyze**. `error_ci_low` and `error_ci_high` are the lower and upper bounds of the 95% seed CI, respectively. These values, `p_reference`, `p_interleaved`, and `reference_epc` are all unitless ratios.
-`n_paired_seeds` counts paired seeds and `bootstrap_successes` counts valid bootstrap fits. Both are counts. `warning` describes model limitations.
+`n_paired_seeds` counts the sequences used in the fit and `bootstrap_successes` counts valid bootstrap fits. Both are counts. `warning` describes model limitations.
 Use the [adapter's result interpretation](../v2/two_qubit/rb/guide.md#read-the-figures) to check the error and both arms' decays.
 The two arms' diagnostics are in `reference_fit_quality` and `interleaved_fit_quality`. The base `fit_quality` is null.
 If there is no estimate, the estimate fields are null and `reason` explains why. If analysis raises an error, the recipe reports failure and the original error.
@@ -181,11 +180,11 @@ The recipe saves after a completed Run even if analysis fails. It does not promp
 ## two_qubit_rb_heralded
 
 `two_qubit_rb_heralded` runs `two_qubit/rb_heralded` once.
-Each shot includes [herald readout](../v2/two_qubit/rb_heralded/guide.md#shot-sequence).
+Each shot includes a [herald readout and an X mask](../v2/two_qubit/rb_heralded/guide.md#sequence-and-key-settings), and `reps` counts shots for each of the four masks.
 `reset` only accepts ordinary reset. Do not select `reset/mux_herald`.
 Use the same [RB inputs](#two_qubit_rb). For long sequences, you can also use the [const waveform overrides](#use-const-waveforms-for-long-sequences) above.
 
-The estimate fields and failure reasons are the same as for RB, but the decay comes from a [joint fit of gg, ge, eg, and ee](../v2/two_qubit/rb_heralded/guide.md#read-the-figures).
-`n_paired_seeds` counts the union of valid seeds across the four groups. **Analyze** shows diagnostics for all four groups. The recipe report lists only gg and ee.
+The estimate fields and failure reasons are the same as for RB, but the decay comes from [all four starting states fitted together](../v2/two_qubit/rb_heralded/guide.md#how-the-four-states-become-one-fidelity).
+`n_paired_seeds` counts the sequences in which all four states have shots at every depth. The recipe report lists the fit diagnostics of the starting states gg and ee only.
 The four diagnostic fields, in order, are `gg_reference_fit_quality`, `gg_interleaved_fit_quality`, `ee_reference_fit_quality`, and `ee_interleaved_fit_quality`.
 The base `fit_quality` is null. The recipe saves after a completed Run even if analysis fails. It does not prompt for writeback.

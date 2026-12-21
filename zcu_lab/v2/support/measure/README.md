@@ -13,7 +13,6 @@
 | Resonator bring-up 可以還沒有 qubit 配對 | [`validate_mux_bindings`](mux_bindings.py) 驗證既有 `qubits[i].resonator` 與 `resonators[i]` 是否對應，不把缺配對視為錯誤。Docstring 列出可略過的來源與必須傳出的來源錯誤。 |
 | 需要一個 group 或完整有序的 qubit 綁定 | [`require_mux_group`／`require_mux_qubits`](mux_bindings.py) 要求 scalar `mux` 指向 `group/mux`；後者再驗完整配對，可指定完整 numeric tone 數。 |
 | 需要兩個 qubit 位置 | [`captured_qubits`](paired_qubits.py) 找出兩個不同元件在完整 `$mux.qubits` 的位置，核對已綁 readout 的類別與 tone 數。只有 caller 要求時才解析 coupler，不限制 qubit 或 coupler 子種類。 |
-| Ref／inline readout 經編輯再送 Run | [`TwoQubitForm.to_cfg`](paired_qubits.py) 先做一般 lowering，再以同次 capture 核對實際 cfg 的完整 tone 數。不符便在 `readout` 返回 `FormErrors`，不修改草稿。 |
 
 需要檢查配對的 adapter 在 `make_form(ctx)` 建 Form 前呼叫驗證入口。這些查詢不選擇 active tones。Group 是 lab 定義，見 [ADR-0072〈Mux group 是實驗室的 component 定義〉](../../../../docs/adr/0072-module-boundaries.md#mux-group-是實驗室的-component-定義)；完整清單與參與索引的規則見 [ADR-0079](../../../../docs/adr/0079-form-field-transitions.md#固定具名元素與參與清單)。
 

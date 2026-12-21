@@ -10,20 +10,24 @@ from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.paired_rb_analysis import RBOptions
 
+from .._rb import RBAnalyzeInput
 from .core import RBAnalysis, RBCfg, RBExp, RBResult
-from .form import make_form
+from .form import RBInput, make_form
 
 RBRun: TypeAlias = RunRecord[RBCfg, RBResult]
 
 
-def _analyze(req: AnalyzeRequest[RBRun, None], *, plots: Plots) -> RBAnalysis:
-    """Fit joint00 count ratios from the saved source, never the current Form."""
-    return RBExp().analyze(req.run_result, RBOptions(), plots=plots)
+def _analyze(req: AnalyzeRequest[RBRun, RBAnalyzeInput], *, plots: Plots) -> RBAnalysis:
+    """Analyze saved source cfg/counts, never the current Form or library."""
+    options = RBOptions(readout_correction=req.analyze_params.readout_correction)
+    return RBExp().analyze(req.run_result, options, plots=plots)
 
 
-def run(cfg: RBCfg, *, context: RunContext) -> RunRecord[RBCfg, RBResult]:
-    """Run the experiment and retain its actual configuration."""
-    return RunRecord(cfg=cfg, result=RBExp().run(cfg, context=context))
+def run(inp: RBInput, *, context: RunContext) -> RBRun:
+    """Run the settings the Form built and retain them with the counts."""
+    if inp.cfg is None:
+        raise ValueError("Two-qubit RB input must come from its Form")
+    return RunRecord(cfg=inp.cfg, result=RBExp().run(inp.cfg, context=context))
 
 
 def _summary_lines(source: RBRun) -> tuple[str, ...]:
@@ -38,5 +42,9 @@ DEFINITION = Adapter(
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),
-    analysis=Analysis(fn=_analyze, summary_lines=_summary_lines),
+    analysis=Analysis(
+        fn=_analyze,
+        options=lambda source, env: RBAnalyzeInput(),
+        summary_lines=_summary_lines,
+    ),
 )

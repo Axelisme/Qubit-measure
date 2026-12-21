@@ -1,36 +1,56 @@
-# Two-qubit paired RB and CZ-interleaved RB
+# Two-qubit RB
 
-**Readers:** operator, agent. Compare paired decay curves to estimate the CZ error.
+**Readers:** operator, agent. Estimate the error of the CZ gate from how fast random Clifford sequences stop returning to gg, without and with an added CZ.
 
-The measured return is terminal P(g,g) for each arm and depth. Other counts in the denominator and does not identify a leakage state.
+Each random sequence ends with one Clifford that undoes it, so a perfect sequence returns to gg. Errors make the return fall as the sequence gets longer. **Reference** plays random two-qubit Cliffords. **CZ interleaved** plays the same Cliffords with one CZ added after each. The added CZ makes the second curve fall faster, and the ratio of the two decay rates gives its error. Errors from preparation and readout change the height of a curve, not its decay rate.
+
+**Calibrate the CZ first: [Conditional phase](../conditional_phase/guide.md) at 180°, then both [Local Z](../local_z/guide.md) corrections.**
 
 ## Sequence and key settings
 
-### Before run
+Each shot runs **optional Reset → random Cliffords → one recovery Clifford → terminal mux readout**. A Clifford takes 1.5 CZs on average, so Reference contains CZs too. After every CZ, both local Z corrections of the gate are applied to the pulses that follow. Both qubits finish a Clifford before the next one starts.
 
-- Check the [position and tone bindings](../guide.md#bind-qubit-positions-and-readout-tones). Use Rabi-calibrated **Qubit1 Xπ/2**, **Qubit2 Xπ/2**, **Qubit1 Xπ** and **Qubit2 Xπ** from the qubit slots and **Gate** from `$coupler.module.cz`. Each X pulse uses its qubit's CZ generator. Keep the calibrated shared carrier, envelope time and start, the signed gains and the relative phase.
-- The form checks the gate's ordered component names against the two bound qubits. Either missing correction makes the form Invalid. Use [Local Z](../local_z/guide.md) to fit and write back both corrections. Use full **Mux readout** with both tones' calibrated GE circles and GE Post radii; repeat GE and GE Post when changing readout.
-- **Random Clifford depths** excludes recovery. Use depth 0 as a baseline and sample across the decay; the initial 0, 1, 2, 3 is not a promise of coverage. **Sequence seeds** sorts and deduplicates IDs, as does the depth list. Add independent seeds to sample more sequences; adding Reps or Rounds only reduces counting noise. Check **Relax delay** against qubit relaxation and ringdown.
-- Blank **Reset** leaves the initial ensemble. Use ordinary reset or [mux herald](../guide.md#herald-reset-and-dedicated-heralded-entries) with the same full **Mux readout**. This entry then counts terminal outcomes only for passed shots; [heralded RB](../rb_heralded/guide.md) keeps all herald outcomes.
-- Recipes `two_qubit_rb` and `two_qubit_rb_heralded`: omission of `depths`, `seeds`, `reps` or `rounds` keeps the form value. Null is passed to the form, not replaced by the initial value. If required blanks remain after overrides, `check_ready` fails before Run. See [shared recipe inputs](../../../recipes/two-qubit-guide.md#shared-inputs) for bindings, tab reuse and overrides.
+### Prepare the form
 
-### Sequences and cost
+- **Calibrations come from the library.** Run uses both qubits' `x90` and `x180` and `$mux.module.readout` exactly as saved. Open **Resolved configuration** to check them. If one is missing, the form names the slot and blocks **Run**. After changing a calibration, click **Refresh**. Both qubits need circle classifiers with radii from [Two-qubit single-shot GE](../singleshot_ge/guide.md) under the same readout settings. Check the [qubit positions and tone order](../guide.md#bind-qubit-positions-and-readout-tones).
+- **Reset** starts at `$mux.module.reset` and is blank if that slot is unset. Without a reset, shots that start in e lower the return. To keep only the shots that start in gg, use a [mux herald](../guide.md#herald-reset-and-dedicated-heralded-entries). To use all four starting states, choose [Heralded two-qubit RB](../rb_heralded/guide.md).
+- **Gate** starts at `$coupler.module.cz`. Both local Z corrections must be filled in, and each qubit's pulses must use the same generator as its CZ line. To change a saved gate for this Run only, click **Convert to inline**.
+- **Random Clifford depths** starts at 0, 2, 5, 10, 20, 40, 80 and does not count the recovery Clifford. The fit needs four or more depths. Cover the whole decay, from depth 0 to where the curves flatten.
+- **Sequence seeds** starts at 0 to 19, which is 20 random sequences. Both curves use the same ones, and a seed always gives the same sequence. Both lists are sorted, and duplicates are removed.
+- **Reps** and **Rounds** set the shots per sequence, curve and depth. More shots reduce the scatter from counting only. **More sequences** reduce the difference between sequences, which usually limits the interval.
 
-Each shot runs **optional Reset → random Clifford prefix → inverse recovery → terminal mux readout**. Reference Cliffords can already contain CZs; the interleaved arm adds one CZ after every random Clifford. Both arms share the prefix drawn from 11,520 two-qubit Cliffords, and each arm and depth uses its own recovery. Frames start at zero. After each CZ, RB adds the gate's two local Z corrections to their respective frames before the next X rotation; the two qubits finish each Clifford before the next starts.
+The starting values make 2.8 million shots: 20 sequences, two curves, seven depths, 1000 reps and 10 rounds. Each sequence and curve is one program that covers every depth. All programs are compiled before the first shot. If a depth is too long for the board, Run stops there and names the program and the memory limit.
 
 ## Read the figures
 
-- **Joint ground return**, Live and first Analyze, pools retained shots for that return. Analyze shows the requested **Reps × Rounds** from the saved cfg, even after early Stop. The return uses retained shots from completed rounds, not that requested count. The saved result does not count attempts before herald filtering, so do not use the requested count to calculate a herald acceptance rate after Stop.
-- **Paired decay fit** gives equal weight to each seed, using only those with return data at every depth for both arms. It needs at least four distinct depths and two complete paired seeds. Dots give the means and curves fit `A p^depth + B`.
-- Capped bars on pooled views are shot SEM: the 0/1 success sample SD divided by √N retained shots. Fewer than two shots gives no SEM bar. Pale pooled bars and fit point bars give across-seed sample SD, not shot SEM, fit SE or round variation. The fit view uses complete seed pairs; the pooled view uses available seeds at each point.
-- For each arm, 1/e depth and its ± fit SE are in Cliffords. Relative error is their ratio, SE/depth. R² measures explained variation; normalized RMS divides residual RMS by measured span. These metrics have no numeric acceptance threshold. Check both curves and the named arm's depth-window warning before using a fit.
+**Run** draws the return probability P(g,g) against the number of random Cliffords. Each pale dot is one sequence. Each large marker is the mean of its sequences, with a bar of ±1 shot SEM. Lines connect the means. Nothing is fitted.
 
-CZ error is `3/4 × (1 − p_interleaved/p_reference)`; reference error per Clifford is `3/4 × (1 − p_reference)`. The 95% bootstrap CI resamples whole paired seeds, not individual shots (default 1000 draws, bootstrap seed 42). It omits systematic errors such as readout bias and gate-dependent noise. A negative value diagnoses slower interleaved decay; keep its sign but do not report a physical negative error.
+The pale dots show how much the sequences differ. One dot far from the others is one unusual sequence. A cloud that widens with depth means that errors depend on the sequence. The bar shows only the counting error of the mean, so it can be much smaller than the cloud.
 
-The fit caption reports two CZ fidelity estimates, `F_CZ = 1 − CZ error`. **Free B** uses the displayed fit and is the only estimate with a seed CI. **B = 1/4** refits the same equal-seed means with `A p^depth + 1/4` in each arm and reports a point estimate. Read it when the four computational states plausibly mix to equal populations; compare it with free B to see how much the assumed tail changes the estimate. Large leakage breaks the 1/4 asymptote. In particular, fixing the interleaved tail too low can make its decay look slower and inflate the fidelity estimate. Agreement with channel-derived fidelity in simulation does not validate this fit on hardware.
+**Analyze** draws the same points with one decay curve per color. The title gives the CZ fidelity and its 95% interval.
+
+If both qubits have a 3×3 confusion matrix, the counts are corrected for readout errors, the bars include the error that this adds, and the figure says **Readout corrected**. In **Analyze**, turn off **Readout correction** to use the measured fractions. The correction changes the height of both curves. It hardly changes the fidelity, because readout errors do not grow with depth. Shots read as Other count in the denominator either way.
+
+### How the curves become a fidelity
+
+1. The sequences are averaged with equal weight at each depth.
+2. Each curve is fitted with `A × p^depth + B`. A and B are free in both curves, so readout errors and leakage may move the tail away from 25%.
+3. The CZ error is `3/4 × (1 − p_interleaved / p_reference)`, and the fidelity is one minus this error.
+4. For the interval, whole sequences are drawn again at random 1000 times. A drawn sequence brings both curves and all its depths. The interval contains the middle 95% of the results.
+
+The interval covers which sequences were drawn and how many shots were taken. It does not cover a CZ error that differs between the two curves, such as heating by the added CZs or errors that add up coherently. A fidelity above 100% means that the interleaved curve fell more slowly. It is shown as calculated; read it as an error too small to resolve, not as a real gain.
+
+### When no fidelity is given
+
+The title then gives the reason, and the points stay. The fit needs four or more depths and two or more sequences that were measured at every depth in both curves. After a Stop, the sequences that finished are used. The fidelity is also missing if a curve does not decay or if more than 10% of the repeated draws cannot be fitted.
 
 ## Next step
 
-If the first nonzero depth misses the early decay, add shallower depths or check depth 0/1 and the pulse/readout setup. If a resolved 1/e depth of 20 Cliffords lacks tail coverage, extend toward 60 and compare the uncertainty. A broad CI with small shot SEM calls for more independent seeds. The ratio does not specify which CZ knob to change. There is no writeback.
+- **The return collapses within the first few Cliffords.** Something is not calibrated. Check the conditional phase and Local Z first, then both qubits' Xπ/2 and Xπ.
+- **The curves are still falling steadily at the last depth.** The tail is a guess. Add a deeper point.
+- **Most of the decay happens before the second depth.** Add shallower points.
+- **The interval is too wide, but the bars are small.** Add sequences, not shots.
 
-See the [legacy load note](../guide.md#open-defaults-and-manual-apply) and [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
+The fidelity does not say which CZ setting to change. Nothing is written back.
+
+For older files, see the [family load note](../guide.md#open-defaults-and-manual-apply). For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

@@ -16,18 +16,20 @@ class RBHeraldedReport(RBEstimateReport):
     """Four-class joint estimate with gg and ee fit diagnostics in the report."""
 
     gg_reference_fit_quality: FitQuality | None = Field(
-        default=None, description="gg herald, reference arm fit diagnostics, or null."
+        default=None,
+        description="gg starting state, reference arm fit diagnostics, or null.",
     )
     gg_interleaved_fit_quality: FitQuality | None = Field(
         default=None,
-        description="gg herald, CZ-interleaved arm fit diagnostics, or null.",
+        description="gg starting state, CZ-interleaved arm fit diagnostics, or null.",
     )
     ee_reference_fit_quality: FitQuality | None = Field(
-        default=None, description="ee herald, reference arm fit diagnostics, or null."
+        default=None,
+        description="ee starting state, reference arm fit diagnostics, or null.",
     )
     ee_interleaved_fit_quality: FitQuality | None = Field(
         default=None,
-        description="ee herald, CZ-interleaved arm fit diagnostics, or null.",
+        description="ee starting state, CZ-interleaved arm fit diagnostics, or null.",
     )
 
 
@@ -38,12 +40,12 @@ class RBHeraldedReport(RBEstimateReport):
 async def two_qubit_rb_heralded(
     session: RecipeSession, inputs: RBRecipeInputs
 ) -> RBHeraldedReport:
-    """Fit four herald classes jointly and report the gg and ee diagnostics.
+    """Fit four starting states jointly and report the gg and ee diagnostics.
 
     See [Read the figures](../v2/two_qubit/rb_heralded/guide.md#read-the-figures).
     Set depths (random Cliffords) and seeds (paired sequence identities).
     Omission keeps the Reset value; explicit null goes to the Form.
-    Every shot includes a herald read. Optional reset overrides accept ordinary
+    Every shot includes a herald read and an X mask. Optional reset overrides accept ordinary
     reset only. Save after a completed Run even if analysis fails; no writeback.
     """
     tab = session.open_tab(

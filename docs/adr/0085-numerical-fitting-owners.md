@@ -15,9 +15,11 @@ date: 2026-11-12
 
 ### RB 圖上的 seed 間標準差
 
-Fitting 計算每臂、每個 depth 的 seed 間樣本標準差。IQ seed 先投影到計算均值的同一軸。即時圖用該點已有的 seeds，擬合圖用實際納入擬合的完整 seeds；不足兩個 seed 不畫。這是跨 seed 的散布，不是均值的標準誤，也不取代 heralded 的 binomial 擬合權重。這項診斷不另加 shot-noise 參考線，也不把散布數值加進 Analyze 回傳。它不限制 pooled 圖另外呈現逐點 shot SEM，見[普通 RB 的圖例](../../zcu_lab/v2/two_qubit/rb/guide.md#read-the-figures)與 [heralded RB 的圖例](../../zcu_lab/v2/two_qubit/rb_heralded/guide.md#read-the-figures)。一般圖形政策見 [ADR-0092〈能推導的誤差棒都畫〉](0092-experiment-figure-presentation.md#能推導的誤差棒都畫)。
+單 qubit RB 的誤差棒是每臂、每個 depth 的 seed 間樣本標準差，由 fitting 計算。IQ seed 先投影到計算均值的同一軸。即時圖用該點已有的 seeds，擬合圖用實際納入擬合的完整 seeds；不足兩個 seed 不畫。這是跨 seed 的散布，不是均值的標準誤。這項診斷不另加 shot-noise 參考線，也不把散布數值加進 Analyze 回傳。
 
-**依據。** 使用者 2026-11-20 裁定，見[用 seed 散布回答什麼問題](../discussions/2026-11-20-rb-errorbars.md#要從每個點看出什麼)。
+Two-qubit RB 的普通版和 heralded 版不用這種棒。每組序列畫一個淡色小點，平均點的棒是 shot SEM，有讀出修正時含修正放大的誤差。小點直接顯示散布，還看得出是整體都散，還是只有一組特別差；棒若也畫標準差，就和小點重複。SEM 由實驗從計數算出。讀法見[圖例](../../zcu_lab/v2/two_qubit/rb/guide.md#read-the-figures)，一般圖形政策見 [ADR-0092〈能推導的誤差棒都畫〉](0092-experiment-figure-presentation.md#能推導的誤差棒都畫)。
+
+**依據。** 單 qubit RB 由使用者 2026-11-20 裁定，見[用 seed 散布回答什麼問題](../discussions/2026-11-20-rb-errorbars.md#要從每個點看出什麼)。Two-qubit RB 由使用者 2026-12-20 裁定，取代前者中 two-qubit 的部分。
 
 ## 實驗保留的責任
 

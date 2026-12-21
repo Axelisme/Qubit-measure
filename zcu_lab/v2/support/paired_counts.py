@@ -228,9 +228,3 @@ def outcome_fit_errors(
     # shots. The smoothed binomial variance divides by shots + 1.
     errors = np.sqrt(variance * shots / (shots + 1))
     return np.where(shots == 0, np.inf, errors)
-
-
-def joint_probabilities(counts: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Normalize terminal (..., 3, 3) counts over both qubits, including other."""
-    total = counts.sum(axis=(-2, -1), keepdims=True)
-    return np.divide(counts, total, out=np.full_like(counts, np.nan), where=total != 0)

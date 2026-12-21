@@ -1,41 +1,106 @@
-"""Fixed-capture inputs for paired two-qubit RB."""
+"""Short two-qubit RB Form that uses the calibrated pulses and mux readout as saved."""
 
-from zcu_tools.cfg_model import Hidden, Slot
-from zcu_tools.gui.form_adapter import Form, FormContext
+from pydantic import ValidationError
+from zcu_tools.cfg_model import Hidden
+from zcu_tools.gui.form import FormEnv, FormErrors, FormModel
+from zcu_tools.gui.form_adapter import FormContext
 
 from zcu_lab.v2.support.measure.cz_gate import captured_cz_gate
-from zcu_lab.v2.support.measure.mux_forms import mux_readout_seed_metadata
-from zcu_lab.v2.support.measure.paired_qubits import TwoQubitForm, captured_qubits
+from zcu_lab.v2.support.measure.paired_qubits import captured_qubits
+from zcu_lab.v2.support.paired_rb_inputs import RBScan
 
+from .._calibrated_form import (
+    CalibratedPairForm,
+    PairCalibrations,
+    PairPulse,
+    calibrated_readout,
+)
+from .._readout import MuxResetCfg
 from .core import RBCfg
 
+_PLAYED: tuple[PairPulse, ...] = (
+    "x90_qubit1",
+    "x180_qubit1",
+    "x90_qubit2",
+    "x180_qubit2",
+)
 
-def make_form(ctx: FormContext) -> Form[RBCfg]:
-    """Capture role identities, X90/X180/readout slots and the ordered CZ gate.
 
-    Missing pulse/readout slots or correction fields stay Invalid, never zero
-    or simulator defaults. Circle centers and radii come from the saved role-tone
-    readout classifiers. Reset choices follow this experiment's accepted module types.
-    All pulse and correction initial values remain operator-overridable; Run
-    uses the accepted fixed capture, not current aliases or library.
+class RBInput(RBScan[MuxResetCfg]):
+    """What the operator chooses for two-qubit RB.
+
+    cfg is not an input: the Form adds the complete experiment settings there
+    for Run.
     """
-    qubits = captured_qubits(ctx, require_coupler=True)
-    readout = Slot("$mux.module.readout")
-    return TwoQubitForm(
-        RBCfg,
-        readout_of=lambda cfg: cfg.readout,
-        tree={
-            "reps": 1000,
-            "rounds": 10,
-            "relax_delay": 1.0,
-            "qubit1_tone": Hidden(qubits.qubit1_tone),
-            "qubit2_tone": Hidden(qubits.qubit2_tone),
-            "reset": None,
-            "x90_qubit1": Slot("$qubit1.module.x90"),
-            "x90_qubit2": Slot("$qubit2.module.x90"),
-            "x180_qubit1": Slot("$qubit1.module.x180"),
-            "x180_qubit2": Slot("$qubit2.module.x180"),
-            "readout": readout,
-            "gate": captured_cz_gate(ctx, qubits),
-        },
-    ).with_seed_metadata(mux_readout_seed_metadata(readout))
+
+    cfg: RBCfg | None = None
+
+
+def make_form(ctx: FormContext) -> "RBForm":
+    """Build the short Form from $qubit1, $qubit2, $mux and $coupler of this capture.
+
+    Gate references $coupler.module.cz and stays blank without that slot. Missing or
+    inconsistent bindings raise ValueError. Missing calibrations or local Z corrections
+    leave the Form open, name what is missing and block Run.
+    """
+    return RBForm(ctx)
+
+
+class RBForm(CalibratedPairForm[RBInput]):
+    """Fill RBCfg from the operator's choices and the calibrations."""
+
+    def __init__(self, ctx: FormContext) -> None:
+        """Resolve the played pulses and the readout once from this capture."""
+        if ctx.parameters is None:
+            raise ValueError("Open an entry that binds $qubit1, $qubit2 and $mux")
+        self._qubits = captured_qubits(ctx, require_coupler=True)
+        self._calibrations = PairCalibrations(
+            ctx.parameters,
+            self._qubits,
+            _PLAYED,
+            calibrated_readout(ctx.parameters, self._qubits),
+        )
+        super().__init__(
+            RBInput,
+            {
+                "cfg": Hidden(),
+                "gate": captured_cz_gate(ctx, self._qubits),
+                "reps": 1000,
+                "rounds": 10,
+                "relax_delay": 1.0,
+            },
+            parameters=ctx.parameters,
+            rows=self._calibrations.rows(),
+        )
+
+    def to_cfg(self, value: FormModel, env: FormEnv) -> RBInput | FormErrors:
+        """Validate the input and add the complete RBCfg to it.
+
+        Every calibrated pulse shown is required. A missing calibration is reported
+        at its Resolved configuration row.
+        """
+        inp = super().to_cfg(value, env)
+        if isinstance(inp, FormErrors):
+            return inp
+        errors = self._calibrations.missing(_PLAYED)
+        if errors:
+            return FormErrors(errors)
+        try:
+            cfg = RBCfg.model_validate(
+                {
+                    **{name: self._calibrations.pulses[name].cfg for name in _PLAYED},
+                    "reset": inp.reset,
+                    "gate": inp.gate,
+                    "readout": self._calibrations.readout.cfg,
+                    "qubit1_tone": self._qubits.qubit1_tone,
+                    "qubit2_tone": self._qubits.qubit2_tone,
+                    "depth": inp.depth,
+                    "seed": inp.seed,
+                    "reps": inp.reps,
+                    "rounds": inp.rounds,
+                    "relax_delay": inp.relax_delay,
+                }
+            )
+        except ValidationError as exc:
+            return FormErrors({tuple(e["loc"]): e["msg"] for e in exc.errors()})
+        return inp.model_copy(update={"cfg": cfg})
