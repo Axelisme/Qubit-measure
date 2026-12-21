@@ -6,7 +6,7 @@
 
 在 repo 根執行 `python -m apps.fluxdep`。用 **Add spectrum…** 載入 HDF5，再依[分析步驟](#譜集合與分析步驟)對齊、採點、篩選和搜尋。在 Fit → Search 填 **Predictor:**，按 [**Export**](#export) 寫出 predictor，不需開 entry。
 
-腳本或 Notebook 使用[同一個匯出器](#export_fluxdep_fit)。從 [Fluxdep 分析腳本](../../../analysis/fluxdep/README.md#export-the-accepted-fit)看如何把已存的 fit 與譜集合交給它。控制介面範圍見 [ADR-0075〈L3 跨實驗整合分析〉](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。
+腳本或 Notebook 使用[同一個匯出器](#export_fluxdep_fit)。從 [Fluxdep 分析腳本](../../../analysis/fluxdep/guide.md#export-the-accepted-fit)看如何把已存的 fit 與譜集合交給它。控制介面範圍見 [ADR-0075〈L3 跨實驗整合分析〉](../../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析)。
 
 ## 譜集合與分析步驟
 
@@ -29,11 +29,11 @@
 
 ## TwoTone 採點
 
-[TwoTone 採點工具](ui/README.md#twotone-採點工具)說明各頁背景、門檻、筆刷和快捷鍵；[腳本 J3](../../../analysis/fluxdep/README.md#twotone-自動採點)說明如何直接執行偵測。App 取用已發布的原生點，不把當前畫面當作採點結果。計算中與失敗的操作邊界見 [J3 預覽與發布](ui/README.md#j3-分開計算當前預覽與發布結果)。
+[TwoTone 採點工具](ui/README.md#twotone-採點工具)說明各頁背景、門檻、筆刷和快捷鍵；[腳本 J3](../../../analysis/fluxdep/guide.md#twotone-automatic-point-picking)說明如何直接執行偵測。App 取用已發布的原生點，不把當前畫面當作採點結果。計算中與失敗的操作邊界見 [J3 預覽與發布](ui/README.md#j3-分開計算當前預覽與發布結果)。
 
 ## 領域邊界：不碰 experiment.v2
 
-**Add spectrum…** 用 [共用譜預覽與原始軸選擇](../analysis_project/README.md#選擇原始光譜)。Fluxdep 的 [`LoadSpectrumDialog`](ui/load_dialog.py) 加 Type 與 Alignment source。Native 依 lab 實驗名稱對照預選 Type，其他沿用上次按 OK 的 Type；同一對照也供 Skip 接受新舊 one-tone、two-tone 的掃 flux 名。Preview 與載入都用 [`drop_nan_traces`](../../../analysis/fluxdep/README.md#j1-read-and-project-the-spectrum) 留完整 traces；Labber 的軸切換會依新角色重算。無法載入時顯示原因並停用 OK。
+**Add spectrum…** 用 [共用譜預覽與原始軸選擇](../analysis_project/README.md#選擇原始光譜)。Fluxdep 的 [`LoadSpectrumDialog`](ui/load_dialog.py) 加 Type 與 Alignment source。Native 依 lab 實驗名稱對照預選 Type，其他沿用上次按 OK 的 Type；同一對照也供 Skip 接受新舊 one-tone、two-tone 的掃 flux 名。Preview 與載入都用 [`drop_nan_traces`](../../../analysis/fluxdep/guide.md#j1-read-and-project-the-spectrum) 留完整 traces；Labber 的軸切換會依新角色重算。無法載入時顯示原因並停用 OK。
 
 Device 的[共用開集合選單](../analysis_project/README.md#devicechoices)以目前譜順序提供已使用的儀器名，預選的備用值取最後一譜，空集合用 `unnamed_device`。Alignment source 有選擇就預覽該譜兩條線，載入後立即跟隨；None 則先載入未對齊的譜。載入成功總是打開 Align 檢查兩條線，已對齊者不重發，也不因此採點。
 
@@ -81,7 +81,7 @@ Open 還原 fit 參數與檔內的解釋點數，不還原第二名、過期標�
 
 ## 中性模組的依賴
 
-[ADR-0072〈可執行投影〉](../../../../../docs/adr/0072-module-boundaries.md#可執行投影)規定 `fluxdep-core-no-gui` 的匯入限制。Core 使用 [analysis 的 frame 推導](../../../analysis/fluxdep/README.md#推導-predictor-flux-frame)與 [resources 的 predictor codec](../../../resources/README.md#entry-分析格式檔)，不依賴 MCP、GUI state 或硬體。
+[ADR-0072〈可執行投影〉](../../../../../docs/adr/0072-module-boundaries.md#可執行投影)規定 `fluxdep-core-no-gui` 的匯入限制。Core 使用 [analysis 的 frame 推導](../../../analysis/fluxdep/flux_frame.md#推導-predictor-flux-frame)與 [resources 的 predictor codec](../../../resources/README.md#entry-分析格式檔)，不依賴 MCP、GUI state 或硬體。
 
 ## Reference
 

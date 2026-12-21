@@ -9,7 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
-from zcu_tools.analysis.fluxdep.twotone_detect import (
+from zcu_tools.analysis.fluxdep.twotone.detect import (
     MergeParams,
     PeakSourceParams,
     SignalProcessingParams,

@@ -18,7 +18,7 @@ from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickView,
     make_twotone_state,
 )
-from zcu_tools.analysis.fluxdep.twotone_detect import (
+from zcu_tools.analysis.fluxdep.twotone.detect import (
     Source2Scan,
     SourceDetection,
     SourcePoints,

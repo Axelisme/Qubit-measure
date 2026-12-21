@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 from zcu_tools.analysis.fluxdep.cross_selection import CrossSelectionBackground
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.processing import onetone_background
-from zcu_tools.analysis.fluxdep.twotone_detect import (
+from zcu_tools.analysis.fluxdep.twotone.detect import (
     TwoToneInputs,
     default_twotone_params,
     detect_source1,

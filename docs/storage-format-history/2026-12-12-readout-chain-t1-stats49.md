@@ -7,7 +7,7 @@ Tag 仍是 `readout_chain_t1`，`cfg_schema_version` 從 3.0 升為 4.0。
 
 | 變數 | 內層優先的軸 | 形狀、型別與意義 |
 | --- | --- | --- |
-| `sums` | Statistic（0–48，無單位）、Delay（s） | 點數 × 49，float64；依 [統計量定義](../../lib/zcu_tools/analysis/readout_chain_stats.py) 排列的總和。索引 0 存第 1 維。 |
+| `sums` | Statistic（0–48，無單位）、Delay（s） | 點數 × 49，float64；依 [統計量定義](../../lib/zcu_tools/analysis/readout_chain/stats.py) 排列的總和。索引 0 存第 1 維。 |
 | `block_counts` | Delay（s） | 點數，int64，單位 count；每點的雙發讀出區塊數。 |
 | `pair_counts` | Delay（s） | 點數，int64，單位 count；每點的相鄰區塊配對數。 |
 

@@ -11,14 +11,14 @@ from math import comb, factorial
 import numpy as np
 from numpy.typing import NDArray
 
-from ._readout_chain_sweep import (
+from ._sweep import (
     collect_operators,
     collect_rewards,
     gather_reward_rows,
     power_and_prefix,
     splice_segments,
 )
-from .readout_chain_stats import READOUT_CHAIN_STATISTICS
+from .stats import READOUT_CHAIN_STATISTICS
 
 _PROBABILITY_ATOL = 1e-12
 

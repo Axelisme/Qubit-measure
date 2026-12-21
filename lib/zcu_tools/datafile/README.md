@@ -70,7 +70,7 @@ with TemporaryDirectory() as directory:
 
 ## Labber
 
-只有光譜檔名時用 [`read_spectrum_source`](spectrum_source.py)。依檔頭回 `Container` 或 `LabberData`；native 讀取失敗不回退 Labber。選變數、決定裝置軸與換單位見 [analysis.fluxdep〈Spectrum projection〉](../analysis/fluxdep/README.md#spectrum-projection)。若手上是 Fluxonium 搜尋資料庫，不用光譜 reader，改查 [Database search](../analysis/fluxdep/README.md#database-search) 的資料庫入口。
+只有光譜檔名時用 [`read_spectrum_source`](spectrum_source.py)。依檔頭回 `Container` 或 `LabberData`；native 讀取失敗不回退 Labber。選變數、決定裝置軸與換單位見 [analysis.fluxdep〈Spectrum projection〉](../analysis/fluxdep/README.md#spectrum-projection)。若手上是 Fluxonium 搜尋資料庫，不用光譜 reader，改查 [Database search](../analysis/fluxdep/search.md#database-search) 的資料庫入口。
 
 ### `write_labber` 與 `encode_labber_comment`
 

@@ -13,7 +13,7 @@ from qtpy.QtWidgets import QApplication
 from zcu_tools.analysis.fluxdep.models import NativePoints, TransitionDict
 from zcu_tools.analysis.fluxdep.onetone import OneTonePickState
 from zcu_tools.analysis.fluxdep.search import ParamBounds
-from zcu_tools.analysis.fluxdep.twotone_detect import (
+from zcu_tools.analysis.fluxdep.twotone.detect import (
     SourcePoints,
     TwoToneDetection,
     TwoToneDetectorParams,

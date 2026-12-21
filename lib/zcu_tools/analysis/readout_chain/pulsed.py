@@ -11,21 +11,28 @@ from numpy.typing import NDArray
 from scipy.optimize import least_squares
 from threadpoolctl import threadpool_limits
 
-from ._readout_chain_gmm import Box, Real
-from ._readout_chain_model import ReadoutSchedule, gth_stationary
-from ._readout_chain_reporting import (
+from ..failure import AnalysisFailed
+from . import (
+    FDetection,
+    FittedValue,
+    ReadoutChainReadout,
+    ReadoutChainStatus,
+)
+from ._gmm import Box, Real
+from ._model import ReadoutSchedule, gth_stationary
+from ._reporting import (
     fitted_value,
     permute_readout,
     report_readout,
     visibility,
 )
-from ._readout_chain_stage_one import (
+from ._stage_one import (
     TransitionFit,
     detection_line,
     fit_transitions,
     off_diagonal,
 )
-from ._readout_chain_stage_two import (
+from ._stage_two import (
     CurveFit,
     CurveStart,
     TransitionCurve,
@@ -34,20 +41,13 @@ from ._readout_chain_stage_two import (
     refine_curve,
     start_curve,
 )
-from ._readout_chain_wait import (
+from ._wait import (
     coherence_wait_start,
     decode_coherence_wait,
     decode_wait,
     wait_start,
 )
-from .failure import AnalysisFailed
-from .readout_chain import (
-    FDetection,
-    FittedValue,
-    ReadoutChainReadout,
-    ReadoutChainStatus,
-)
-from .readout_chain_stats import ReadoutChainSums
+from .stats import ReadoutChainSums
 
 
 @dataclass(frozen=True)

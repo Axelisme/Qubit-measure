@@ -3,10 +3,10 @@
 import numpy as np
 from numpy.typing import NDArray
 
-from ._readout_chain_gmm import Real
-from ._readout_chain_model import ReadoutParameters
-from ._readout_chain_stage_one import off_diagonal
-from .readout_chain import FittedValue, ReadoutChainReadout
+from . import FittedValue, ReadoutChainReadout
+from ._gmm import Real
+from ._model import ReadoutParameters
+from ._stage_one import off_diagonal
 
 
 def fitted_value(value: float, gradient: Real, covariance: Real) -> FittedValue:
