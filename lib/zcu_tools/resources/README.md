@@ -7,6 +7,7 @@
 | 要做的事 | 入口 |
 | --- | --- |
 | 開 entry 或 point、取工作文件、定位 Run 輸出 | [Entry README](entry/README.md) |
+| 處理舊檔名、舊版參數或跨格式轉換 | 先按[資料狀態選工具](../../../migrations/README.md#資料狀態--工具--結果)。維護版本鏈時看[明確升級](#明確升級)。 |
 | 讀寫 `library.yaml`，從固定 Spec 組 cfg | [Context README](context/README.md) |
 | 在 Result scope 共用 `params.json` | [QubitParams](qubit_params.md) |
 | 追加元件樣本、匯出 CSV 或解析 flux | [Record table README](record_table/README.md) |

@@ -2,11 +2,19 @@
 
 # `migrations.storage_migration` 離線遷移
 
-操作前先讀 [Storage migration CLI 指南](../../docs/storage-migration.md)的授權、dry-run 與重跑步驟。本文是對照規格，不是步驟。套件公開 [`migrate_storage`](converter.py)、[`load_run_evidence`](evidence.py) 與[輸入及報告型別](__init__.py)。[CLI 組合根](../migrate_storage.py)提供明示 mapping、entry kind 註冊、分配 Run ID 前的 cfg 驗證及發布後的 Native Load 驗證。套件使用 experiment 的 metadata 型別，但不匯入具體 lab 定義。
+本文說明來源與目的的欄位對照。操作前先讀 [Storage migration CLI 指南](../../docs/storage-migration.md)的[路徑與授權](../../docs/storage-migration.md#確認路徑與授權)、[預覽](../../docs/storage-migration.md#先執行-dry-run)和[重跑步驟](../../docs/storage-migration.md#中斷與完成後重跑)。
+
+套件公開 [`migrate_storage`](converter.py)、[`load_run_evidence`](evidence.py) 與[輸入及報告型別](__init__.py)。[CLI 組合根](../migrate_storage.py)提供明示 mapping、entry kind 註冊、分配 Run ID 前的 cfg 驗證及發布後的 Native Load 驗證。套件使用 experiment 的 metadata 型別，但不匯入具體 lab 定義。
 
 - [ADR-0072〈分層〉](../../docs/adr/0072-module-boundaries.md#分層)區分離線工具與 runtime。
 - [ADR-0090〈失敗路徑與遷移邊界〉](../../docs/adr/0090-working-document-validation.md#失敗路徑與遷移邊界)說明整批轉換後才驗現行 schema 的規則。
 - [ADR-0063〈設定快照與 Acquired 事實〉](../../docs/adr/0063-persistence-ownership.md#設定快照與-acquired-事實)說明 Native 快照與歷史事實的邊界。
+
+核對報告時，按來源找對照：
+
+- 工作文件：[Global 與 point](#global-與-point-mapping)、[Module library](#module-library-mapping)。
+- 歷史資料：[樣本](#samples-mapping)、[分析檔](#分析檔-mapping)、[已處理的頻譜](#processed-spectrum-mapping)、[Native 歷史證據](#native-歷史證據)。
+- 發布中斷：[備份與初始化](#備份與初始化)、[重跑與清理](#publication重跑與清理)。
 
 ## 來源檔案與目的
 
