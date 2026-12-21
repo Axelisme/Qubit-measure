@@ -4,6 +4,8 @@
 
 改統計量時先讀[取數分工](../../../../docs/adr/0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)。改任一擬合器時，先確認[兩段擬合](#讀出鏈只用兩段擬合)、[第一段限制](#第一段保留-01-限制)及[跨點相關](#輪首與跨點相關的限制)。
 
+核對模型的 49 維總和時，查[有限段期望和](../../../../tests/analysis/readout_chain_model_data/README.md)。核對 T1 擬合時，按輸入選[精確期望和](../../../../tests/analysis/readout_chain_t1_data/README.md#精確期望和)或[抽樣資料與數值參考](../../../../tests/analysis/readout_chain_t1_data/README.md#抽樣與數值參考)。
+
 ## 49 維讀出鏈統計
 
 [`ReadoutNormalizer`](../readout_normalization.py) 接受 `(掃描點, repetitions, 每次 repetition 的讀數, 2)` IQ，固定首輪首點參考批的 IQ 中心與 RMS 尺度，不旋轉 IQ。[Lab 的參考批規則](../../../../zcu_lab/v2/chain/README.md#讀出鏈的-iq-正規化) 說明 repetition 的取數意義。統計與擬合不另做正規化。

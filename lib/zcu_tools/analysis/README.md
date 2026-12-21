@@ -47,7 +47,7 @@
 
 ## 五發讀出調參
 
-[`readout_tuning`](readout_tuning.py) 累加五發一塊的二階矩。`score_readout_tuning` 估計相鄰相關平方 r²、每發保持率 λ、單發可靠度 R；現有 sums 不足以估計這些分數的抽樣誤差。`analyze_readout_tuning` 沿掃描軸平滑 log r²，無效格不參與平滑或選點。呼叫端決定是否採用建議點。
+[`readout_tuning`](readout_tuning.py) 累加五發一塊的二階矩。`score_readout_tuning` 估計相鄰相關平方 r²、每發保持率 λ、單發可靠度 R；現有 sums 不足以估計這些分數的抽樣誤差。`analyze_readout_tuning` 沿掃描軸平滑 log r²，無效格不參與平滑或選點。呼叫端決定是否採用建議點。核對分數曲線與選點索引時，見[五讀窗掃描的參考資料](../../../tests/analysis/readout_tuning_data/README.md)。
 
 ## 讀出參數搜尋
 
