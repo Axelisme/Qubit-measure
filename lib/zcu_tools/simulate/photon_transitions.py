@@ -113,13 +113,15 @@ def _amplitude_grid(model: PhotonModel, max_photons: float) -> RealArray:
     if not np.isfinite(max_photons) or max_photons < 0:
         raise ValueError("expected a finite nonnegative photon ceiling")
     padded = max_photons + _PADDING_SIGMAS * np.sqrt(max_photons)
-    # Near integer flux, narrow crossings already occur below one photon.
     flux = model.single_flux_phi0
-    step = (
-        0.025
-        if flux is not None and abs(flux - round(flux)) < 0.25
-        else _AMPLITUDE_STEP
-    )
+    if flux is None:
+        step = _AMPLITUDE_STEP
+    elif abs(flux - round(flux)) < 0.25:
+        # Near integer flux, narrow crossings already occur below one photon.
+        step = 0.025
+    else:
+        # Resolve narrow Purcell sidebands as the field rises and rings down.
+        step = 0.125
     steps = int(np.ceil(np.sqrt(min(padded, PHOTON_LIMIT)) / step))
     return np.minimum(np.arange(steps + 1) * step, np.sqrt(PHOTON_LIMIT))
 
