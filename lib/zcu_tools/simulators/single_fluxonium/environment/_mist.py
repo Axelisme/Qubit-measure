@@ -21,6 +21,9 @@ from .template import SingleFluxoniumPlan
 
 Real = NDArray[np.float64]
 
+# Sample narrow Purcell peaks on both the rising field and the ringdown.
+_FIELD_STEP = 0.05
+
 
 @dataclass(frozen=True)
 class ReadEffects:
@@ -81,7 +84,11 @@ class CavityMist:
             return self.identity
         origin = min(start, *(p.start_ns for p in pulses))
         photons, widths, split = photon_bins(
-            self.readout, pulses, (origin, stop), split_ns=start
+            self.readout,
+            pulses,
+            (origin, stop),
+            split_ns=start,
+            max_amplitude_step=_FIELD_STEP,
         )
         return self._transfer(photons[split:], widths[split:])
 
@@ -168,7 +175,11 @@ class CavityMist:
             if end <= start:
                 continue
             photons, widths, split = photon_bins(
-                self.readout, pulses, (start, end), split_ns=min(mid, end)
+                self.readout,
+                pulses,
+                (start, end),
+                split_ns=min(mid, end),
+                max_amplitude_step=_FIELD_STEP,
             )
             before[point] = self._transfer(photons[:split], widths[:split])
             tail = self._transfer(photons[split:], widths[split:])
