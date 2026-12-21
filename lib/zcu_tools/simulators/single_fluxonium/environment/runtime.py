@@ -30,7 +30,6 @@ from zcu_tools.simulate.adc import (
     PreparedRawShots,
     ProjectionChain,
     ProjectionReadout,
-    ReadoutModel,
 )
 from zcu_tools.simulate.boundary import (
     ACQUISITION_RNG_VERSION,
@@ -48,7 +47,6 @@ from zcu_tools.simulate.evolution import (
     CaptureBuffer,
     DriveSource,
     Engine,
-    ModelSource,
     PathDiagnostics,
 )
 from zcu_tools.simulate.fluxonium import (
@@ -74,7 +72,11 @@ from zcu_tools.simulators.single_fluxonium.environment.acquire import (
     SingleFluxoniumPreparation,
 )
 from zcu_tools.simulators.single_fluxonium.environment.drift import CoherenceDrift
-from zcu_tools.simulators.single_fluxonium.environment.numeric import dc_flux
+from zcu_tools.simulators.single_fluxonium.environment.numeric import (
+    SingleFluxoniumFacts,
+    build_structure,
+    dc_flux,
+)
 from zcu_tools.simulators.single_fluxonium.environment.projection import (
     ProjectionRunner,
 )
@@ -99,39 +101,6 @@ from zcu_tools.simulators.single_fluxonium.environment.template import (
 from zcu_tools.simulators.telemetry import RoutingTelemetry, sum_stage_seconds
 
 _BACKEND_VERSION = "single-fluxonium-chain-v2"
-
-
-@dataclass(frozen=True)
-class SingleFluxoniumFacts:
-    """Physical inputs shared by templates at one exact round snapshot.
-
-    model: fixed-DC oscillator projection, retained eigenstates and charge n.
-    source: Gibbs initial density, full-charge microwave quadratures in GHz/gain,
-        quantized baths and continuous FluxExpansion for the evolution engine.
-    readout: one physical cavity with Phi0 dressed frequencies and DC rates.
-    All use settings' retained dimension. No density propagation, calibrated
-    receiver, pulse or random output is retained. Treat arrays as read-only.
-    """
-
-    model: SingleFluxoniumModel
-    source: ModelSource
-    readout: ReadoutModel
-    noise: FluxoniumNoise
-    """Effective intrinsic loss channels used by both secular and driven rates."""
-
-
-def _build_structure(
-    settings: SingleFluxoniumSettings, snapshot: EnvironmentSnapshot
-) -> SingleFluxoniumModel:
-    qubit = settings.chip.qubit
-    truncation = settings.numerics.truncation
-    return SingleFluxoniumModel(
-        (qubit.ej_ghz, qubit.ec_ghz, qubit.el_ghz),
-        dc_flux(settings, snapshot),
-        cutoff=truncation.native_cutoff,
-        retained_levels=truncation.levels,
-        temperature_k=settings.chip.temperature_k,
-    )
 
 
 def _build_facts(
@@ -465,7 +434,7 @@ class SingleFluxoniumSource:
             self._clear()
             self._structure = None
             self._structure_key = None
-            self._structure = _build_structure(self.effective_settings, snapshot)
+            self._structure = build_structure(self.effective_settings, snapshot)
             self._structure_key = structure_key
         if self._facts is None or self._facts_key != key:
             self._clear()
