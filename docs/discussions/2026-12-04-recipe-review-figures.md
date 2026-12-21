@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-2026-12-04，使用者選將給 agent 的審查圖和正式產物分開保存。MCP 保留當次分析的審查 PNG 和暫存路徑直到服務關閉；正式產物仍於 recipe 收尾 Save。現行保存分工見 [ADR-0075〈Recipe 寫回審查圖〉](../adr/0075-agent-interface-layers.md#recipe-寫回審查圖)；首次回覆如何附 PNG、`question.evidence.figures` 如何列出路徑，以及正式 Save 的 `result_superseded` 拒絕條件見 [Measure MCP〈Recipe 與 execution〉](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)。
+2026-12-04，使用者選將給 agent 的審查圖和正式產物分開保存。MCP 保留當次分析的審查 PNG 和暫存路徑直到服務關閉；正式產物仍於 recipe 收尾 Save。現行保存分工見 [ADR-0075〈Recipe 寫回審查圖〉](../adr/0075-agent-interface-layers.md#recipe-寫回審查圖)；首次回覆如何附 PNG、`question.evidence.figures` 如何列出路徑，見 [Measure MCP〈寫回題與審查圖〉](../../lib/zcu_tools/mcp/measure/execution.md#寫回題與審查圖)。正式 Save 的 `result_superseded` 拒絕條件見 [Recipe〈保存 Run〉](../../lib/zcu_tools/mcp/measure/recipe-authoring.md#保存-run)。
 
 ## 為什麼分開保存
 

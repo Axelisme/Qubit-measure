@@ -33,4 +33,4 @@ basis:
 
 使用者選 `two_qubit_` 加實驗 key 末段，例如 `two_qubit_rb_heralded`。前綴避免日後和單 qubit 的 `rb` 撞名。保存靠 tag 辨認實驗，改工具名只改宣告和文件。若先定整批 two-qubit 命名，會把尚未安排的工作拉進首版；若等排程，又會耽誤 CZ 重做。當時留待命名工作一起核對，也未定跨實驗的自動決策。
 
-現行工具名稱與實驗對照見 [Two-qubit recipe guide](../../zcu_lab/recipes/two-qubit-guide.md)；registry 入口見 [Two-qubit 實驗清單](../../zcu_lab/v2/two_qubit/README.md#two-qubit-實驗清單)。兩表都不是首版 recipe 名單。43 個 recipe 的數量依基準版 `zcu_lab/recipes/__init__.py`；overrides 討論的 42 個用的是不同基準。上文角色名稱是當時輸入，現行多角色 JSON 見 [CZ amplitude 的呼叫範例](../../zcu_lab/recipes/two-qubit-guide.md#two_qubit_cz_amplitude)，框架共通的輸入與重用條件見 [Measure MCP〈共用輸入與自訂步驟〉](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)。
+現行工具名稱與實驗對照見 [Two-qubit recipe guide](../../zcu_lab/recipes/two-qubit-guide.md)；registry 入口見 [Two-qubit 實驗清單](../../zcu_lab/v2/two_qubit/README.md#two-qubit-實驗清單)。兩表都不是首版 recipe 名單。43 個 recipe 的數量依基準版 `zcu_lab/recipes/__init__.py`；overrides 討論的 42 個用的是不同基準。上文角色名稱是當時輸入，現行多角色 JSON 見 [CZ amplitude 的呼叫範例](../../zcu_lab/recipes/two-qubit-guide.md#two_qubit_cz_amplitude)，框架共通的輸入與重用條件見 [Measure MCP〈共用輸入與自訂步驟〉](../../lib/zcu_tools/mcp/measure/execution.md#共用輸入與自訂步驟)。

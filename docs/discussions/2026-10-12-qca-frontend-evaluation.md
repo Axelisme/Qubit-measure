@@ -43,8 +43,8 @@ Web backend `server.py` 使用 FastAPI 與基於 LangGraph 的 `deepagents==0.5.
 
 ## 當時未決
 
-當時兩項借鑑都還沒落地：在執行前約定各步的成敗判準，以及用 VLM 小工具提供校準的第二意見。前者還沒決定要寫在 skill 或作者的接受度設定。現行的長等待如何限制客戶端 deadline，分別見 [recipe 的等待預算](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)與 [device setup](../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)。桌面 app 仍須符合若干前提，當時未逐一驗證：呼叫逾時須超過 300 秒、會否載入 server instructions、能否取得 repo 的 skill 和角色規則，以及 GUI 在同機執行的條件。
+當時兩項借鑑都還沒落地：在執行前約定各步的成敗判準，以及用 VLM 小工具提供校準的第二意見。前者還沒決定要寫在 skill 或作者的接受度設定。現行的長等待如何限制客戶端 deadline，分別見 [recipe 的等待預算](../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆)與 [device setup](../../lib/zcu_tools/mcp/measure/operations.md#device-setup-的等待)。桌面 app 仍須符合若干前提，當時未逐一驗證：呼叫逾時須超過 300 秒、會否載入 server instructions、能否取得 repo 的 skill 和角色規則，以及 GUI 在同機執行的條件。
 
 ## 依據
 
-外部依據是上述 QCA 版本的 `core/`、`tools/{lab,vlm,workflow}_tool.py`、`server.py`、`cli.py`、`prompt.py` 和 `data/knowledge/`。本 repo 的比較以當時的 `zcu_lab/v2/twotone/time_domain/t1/` 接線與上列 ADR 為據；連結指現行版本。現行 GUI owner 和 MCP 的分工見 [ADR-0068〈分層與連線〉](../adr/0068-remote-transport.md#分層與連線)，execution ID 的 session 範圍也見 [Measure MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。後續如何從這次評估推導 agent 的介入點，見[介面分層討論](2026-10-12-agent-interface-layers.md)；現行層級見 [ADR-0075〈四層〉](../adr/0075-agent-interface-layers.md#四層)。
+外部依據是上述 QCA 版本的 `core/`、`tools/{lab,vlm,workflow}_tool.py`、`server.py`、`cli.py`、`prompt.py` 和 `data/knowledge/`。本 repo 的比較以當時的 `zcu_lab/v2/twotone/time_domain/t1/` 接線與上列 ADR 為據；連結指現行版本。現行 GUI owner 和 MCP 的分工見 [ADR-0068〈分層與連線〉](../adr/0068-remote-transport.md#分層與連線)，execution ID 的 session 範圍也見 [Measure MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆)。後續如何從這次評估推導 agent 的介入點，見[介面分層討論](2026-10-12-agent-interface-layers.md)；現行層級見 [ADR-0075〈四層〉](../adr/0075-agent-interface-layers.md#四層)。

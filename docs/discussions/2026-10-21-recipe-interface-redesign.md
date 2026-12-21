@@ -31,7 +31,7 @@ basis:
 | 欄位型別 | 作者用 `str`、`int`、`float`、`Literal`，只對 recipe 自有語意加約束；不用 `NonBlank` 等別名重驗 Form 已驗的 ref 或 expts。 |
 | 選填欄位 | 採 `T \| None`，None 保留 GUI 值。清空沒有需求，必要時走 L1；`Given[T]` 的 MISSING／None／有值三態會滲入 helper 型別，保留日後按需相容擴充的做法。`model_fields_set` 加 `set_given` 或 `given()` 也不採用，使用者想要一行明寫一個欄位。 |
 | Overrides | 不放在含 `target`、`reuse_tab_id` 的框架基底；各欄位的意義由作者定。便利層供應 `FieldEdit`、`tab.apply`，輸入不設框架基底，不用者可不宣告。當時 value 用不加 tag 的 `{"expr": ...}`、`{"library": ...}` 或 `{"inline": ...}`；只有要把 recipe inputs 畫成 GUI 時才需要 tagged envelope。 |
-| 註冊 | `@recipe(name, description)` 比照 `@workflow`，不再另寫 `DEFINITION = RecipeDefinition(...)`；沿用顯式註冊（basis commit 當時在 [Recipes](../../zcu_lab/recipes/README.md) 的〈宣告與註冊〉）。去掉只供 `recipe_guide` 用的 adapter 參數，因多 tab 不能用單一 adapter 代表；[指南查詢](../../lib/zcu_tools/mcp/measure/README.md#setup-工具)改以 adapter 為單位。 |
+| 註冊 | `@recipe(name, description)` 比照 `@workflow`，不再另寫 `DEFINITION = RecipeDefinition(...)`；沿用顯式註冊（basis commit 當時在 [Recipes](../../zcu_lab/recipes/README.md) 的〈宣告與註冊〉）。去掉只供 `recipe_guide` 用的 adapter 參數，因多 tab 不能用單一 adapter 代表；[指南查詢](../../lib/zcu_tools/mcp/measure/operations.md#setup-工具)改以 adapter 為單位。 |
 | 回覆 | 作者回傳小型 report model；引擎用 `RecipeOutcome(status, report, runs)` 包裝，依 generator 的結束方式定 status。不再宣告 `summary_parameters`、`summary_estimates`。 |
 
 ## 驅動與便利層
@@ -63,6 +63,6 @@ Agent 看到的是 Ask 的問題及作者回傳的 report。`ask_writeback()` �
 
 ## 當時未決
 
-現行 lab 的輸入基底與報告欄位見 [Recipe〈宣告〉](../../zcu_lab/recipes/README.md#宣告)，helper 和 KEEP／null 見[〈作者可呼叫的操作〉](../../zcu_lab/recipes/README.md#作者可呼叫的操作)；框架入口、override 形狀與完整狀態另見 [Measure MCP〈共用輸入與自訂步驟〉](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)及[〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。
+現行 lab 的輸入基底與報告欄位見 [Recipe〈宣告〉](../../zcu_lab/recipes/README.md#宣告)，helper 和 KEEP／null 見[〈作者可呼叫的操作〉](../../zcu_lab/recipes/README.md#作者可呼叫的操作)；框架入口、override 形狀與完整狀態另見 [Measure MCP〈共用輸入與自訂步驟〉](../../lib/zcu_tools/mcp/measure/execution.md#共用輸入與自訂步驟)及[〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆)。
 
 當時預計多 tab 回覆按序列 tab、adapter、run_id，status 顯示目前在第幾個 tab。預設 status/report/runs 與 `status(execution, detail="full")` 的細節切分，要等 mux 使用測試；同一次測試要整理七個 mux recipe 的具名參數與推導。第一版不提供 `session.context.write(...)` 寫 proposal 外的值。基準行數和草圖來自 frontmatter 所列的未入庫研究檔。作者宣告的後續取捨分見 [11-20 的 overrides](2026-11-20-logical-cfg-paths-and-overrides.md#當時選定的-tab-與-override-契約)與 [two-qubit 開 tab 欄位](2026-11-20-two-qubit-recipes.md#角色由-recipe-宣告)。

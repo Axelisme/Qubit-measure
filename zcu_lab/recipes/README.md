@@ -6,13 +6,13 @@ Recipe 選來源、設定 GUI tab，並決定 Run、Analyze 和寫回問答的�
 
 ## 宣告
 
-以 [`@recipe(name, description)`](../../lib/zcu_tools/mcp/measure/recipe_api.py) 裝飾 `async def run_recipe(session: RecipeSession, inputs: Inputs) -> Report`。Lab 的 `Inputs` 繼承 `RecipeInputs`，逐欄寫單位、預設和 null 的意思。這是本目錄的慣例；[框架接受 Pydantic model](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)，用它驗證 `recipe_run` 的 inputs，不畫 GUI Form。
+以 [`@recipe(name, description)`](../../lib/zcu_tools/mcp/measure/recipe_api.py) 裝飾 `async def run_recipe(session: RecipeSession, inputs: Inputs) -> Report`。Lab 的 `Inputs` 繼承 `RecipeInputs`，逐欄寫單位、預設和 null 的意思。這是本目錄的慣例；[框架接受 Pydantic model](../../lib/zcu_tools/mcp/measure/recipe-authoring.md#作者-api)，用它驗證 `recipe_run` 的 inputs，不畫 GUI Form。
 
 要選目標、重用 tab 或最後改欄位時，由 Inputs 明加 `target`、`reuse_tab_id`、`overrides`，型別從 `recipe_api` 匯入。單目標用 `SingleTarget`，多角色可用 [`TwoQubitTarget`](two_qubit_helpers.py) 或宣告自己的 model。可省略的實驗輸入用 `T | None | Keep = KEEP`，省略保留 Form 值、null 交 owner 驗證。KEEP 是 Python 省略標記，不是 JSON 輸入。
 
 `Report` 可繼承 `RecipeReport`。轉出分析 owner 已算的診斷，不新增門檻。GE 的 `fit_quality` 是 joint 擬合，`ground_fit_quality` 與 `excited_fit_quality` 分列兩個直方圖的診斷；[mux GE](mux_singleshot_ge.py) 逐 tone 回報，不合併成頂層值。非有限或不可估計的 scalar 用 `report_number` 轉成 null。沒有 fit 的流程不補 fit，例如 [`onetone_range_find`](onetone_range_find.py) 直接轉出 `RangeFindSummary`。
 
-檔案第一行 docstring 寫用途，agent 列目錄時靠它挑選。結尾把宣告指定給 `DEFINITION`。檔名與 `@recipe` 的 name 相同。Lab 模組一律用絕對 import，例如 `from zcu_lab.recipes.mux_helpers import ...`，檔案複製到任務目錄才能執行。Import 不開 GUI 或執行量測。不需註冊；新增或修改後直接執行，改動何時生效見 [Measure MCP〈執行 recipe 檔〉](../../lib/zcu_tools/mcp/measure/README.md#執行-recipe-檔)。完整骨架及離線驗收見 [Recipe 教學](../tutorial/04-recipe.md)。
+檔案第一行 docstring 寫用途，agent 列目錄時靠它挑選。結尾把宣告指定給 `DEFINITION`。檔名與 `@recipe` 的 name 相同。Lab 模組一律用絕對 import，例如 `from zcu_lab.recipes.mux_helpers import ...`，檔案複製到任務目錄才能執行。Import 不開 GUI 或執行量測。不需註冊；新增或修改後直接執行，改動何時生效見 [Measure MCP〈執行 recipe 檔〉](../../lib/zcu_tools/mcp/measure/execution.md#執行-recipe-檔)。完整骨架及離線驗收見 [Recipe 教學](../tutorial/04-recipe.md)。
 
 ## 作者可呼叫的操作
 
@@ -29,21 +29,21 @@ Recipe 選來源、設定 GUI tab，並決定 Run、Analyze 和寫回問答的�
 | `await tab.ask_writeback()`、`tab.accept_writeback` | 有候選才問；只接受選定項目。用 `receipt.raise_for_error()` 保留失敗，`writeback_applied` 依收據的成功項目，不依答覆的 accepted。 |
 | `with tab.save_on_exit():`、`tab.save()` | 前者在取得 Run 後包住 Analyze 與問答，離開就保存該 Run 及已登記產物；後者立即保存並回收據。 |
 
-Center／span 成對明填或成對省略。少一項回缺參，不從舊 endpoints 推算；null 不作算術。逐 tone 範圍照完整清單填，見 [Mux guide](mux-guide.md#choose-inputs)。Overrides 的 logical path、具名元素索引與單筆操作見 [Measure MCP〈共用輸入與自訂步驟〉](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)，不是 Set 的 dotted path。Await 的檢查命令見 [Lab-script await guardrail](../../tools/README.md#lab-script-await-guardrail)。
+Center／span 成對明填或成對省略。少一項回缺參，不從舊 endpoints 推算；null 不作算術。逐 tone 範圍照完整清單填，見 [Mux guide](mux-guide.md#choose-inputs)。Overrides 的 logical path、具名元素索引與單筆操作見 [Measure MCP〈共用輸入與自訂步驟〉](../../lib/zcu_tools/mcp/measure/execution.md#共用輸入與自訂步驟)，不是 Set 的 dotted path。Await 的檢查命令見 [Lab-script await guardrail](../../tools/README.md#lab-script-await-guardrail)。
 
 ### Analyze、問答與取消
 
 Figures-only 成功時 summary 是 `{}`，例如 [MIST recipe](mist_drive_frequency.py) 用 `result=dict` 接收空 dict，不是取消。子層分析取消且無結果時，`AnalysisResult.result` 才是 `None`，並帶原因；不詢問或接受寫回，也不跑相依 Post。先檢查結果再取欄位。
 
-GUI 的 Run／Analyze 操作以失敗結束時，MCP recipe 收到 `GuiRpcError(reason="operation_failed")`，帶原診斷，不傳遞 GUI 的例外型別。在 recipe 程序內直接呼叫 fitting，仍可捕捉原例外，例如 `zcu_tools.analysis.failure.AnalysisFailed`。分析、record 或 postprocessing 例外不改成空報告。參見 [`RecipeRuntime`](../../lib/zcu_tools/mcp/measure/recipe_runtime.py) 與 [MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。
+GUI 的 Run／Analyze 操作以失敗結束時，MCP recipe 收到 `GuiRpcError(reason="operation_failed")`，帶原診斷，不傳遞 GUI 的例外型別。在 recipe 程序內直接呼叫 fitting，仍可捕捉原例外，例如 `zcu_tools.analysis.failure.AnalysisFailed`。分析、record 或 postprocessing 例外不改成空報告。參見 [`RecipeRuntime`](../../lib/zcu_tools/mcp/measure/recipe_runtime.py) 與 [MCP〈取消與錯誤〉](../../lib/zcu_tools/mcp/measure/recipe-authoring.md#取消與錯誤)。
 
 問答保留當次候選及分析證據。接受時使用 owner 當下的草稿，不把舊候選當成實際寫入的值或目的地。歷史 Run／Load 來源如何求值、何時用當前作用中的 entry／point 提交，見 [ADR-0008〈Writeback proposal 與提交〉](../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)；retarget 與收據見 [Measure RPC〈Captured writeback〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)。
 
-子層 Run Stop 若正常交付已有資料，recipe 可續做；根取消讓 `ScriptCancelled` 繼續傳播，不用 `None` 表示。若根取消發生在 Run await，尚未進入 `save_on_exit`，保留的資料在 tab，交由 agent 決定是否另存。若已在區塊內，原 worker 仍同步收尾；收尾失敗記在該 Run 的 `save_errors`。根取消仍回 `cancelled`，公開的 `error` 可列 Save 失敗；已有非取消的分析例外時，以該例外為主、附上 Save 診斷。不重跑取數。完整狀態見 [MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。
+子層 Run Stop 若正常交付已有資料，recipe 可續做；根取消讓 `ScriptCancelled` 繼續傳播，不用 `None` 表示。若根取消發生在 Run await，尚未進入 `save_on_exit`，保留的資料在 tab，交由 agent 決定是否另存。若已在區塊內，原 worker 仍同步收尾；收尾失敗記在該 Run 的 `save_errors`。根取消仍回 `cancelled`，公開的 `error` 可列 Save 失敗；已有非取消的分析例外時，以該例外為主、附上 Save 診斷。不重跑取數。完整狀態見 [MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆)。
 
 ## 查找操作入口
 
-依 adapter 名用 `recipe_guide` 取得操作指南，參數見 [MCP〈Setup 工具〉](../../lib/zcu_tools/mcp/measure/README.md#setup-工具)。一條 recipe 可以串多個 adapter。下表按需求找 recipe，檔名就是表中的名稱。沒列出的看本目錄各檔第一行，逐欄輸入見檔內的 Inputs；`*_helpers.py` 是共用 helper，不能執行。
+依 adapter 名用 `recipe_guide` 取得操作指南，參數見 [MCP〈Setup 工具〉](../../lib/zcu_tools/mcp/measure/operations.md#setup-工具)。一條 recipe 可以串多個 adapter。下表按需求找 recipe，檔名就是表中的名稱。沒列出的看本目錄各檔第一行，逐欄輸入見檔內的 Inputs；`*_helpers.py` 是共用 helper，不能執行。
 
 | 要做的事 | MCP recipe／Adapter |
 | --- | --- |
@@ -66,7 +66,7 @@ GUI 的 Run／Analyze 操作以失敗結束時，MCP recipe 收到 `GuiRpcError(
 
 ### 讀出調參
 
-單軸調參回報只帶選點的 gain、length 或 freq、該格未平滑的 `r2` 和 [`selection`](../v2/support/readout_tuning.py)，不帶逐格陣列。無有效格時不選點，選值、`r2`、`index` 與 `position` 都為 null，不問寫回。要查各格，見對應 guide 的分析圖及 [RPC 圖形工具](../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回)。非掃描條件取自所選的 Readout 模組。要改這些值，換模組，或用 `overrides` 修改模組欄位。候選以 Run 捕捉的 pulse readout slot 為目標，只替換選中的掃描欄位；沒有該 slot 或舊檔沒有 cfg 就不提案。掃長度時同時換積分窗與脈衝長度，保留兩者差距。只接受選定候選。
+單軸調參回報只帶選點的 gain、length 或 freq、該格未平滑的 `r2` 和 [`selection`](../v2/support/readout_tuning.py)，不帶逐格陣列。無有效格時不選點，選值、`r2`、`index` 與 `position` 都為 null，不問寫回。要查各格，見對應 guide 的分析圖及 [RPC 圖形工具](../../lib/zcu_tools/mcp/measure/operations.md#分析互動與寫回)。非掃描條件取自所選的 Readout 模組。要改這些值，換模組，或用 `overrides` 修改模組欄位。候選以 Run 捕捉的 pulse readout slot 為目標，只替換選中的掃描欄位；沒有該 slot 或舊檔沒有 cfg 就不提案。掃長度時同時換積分窗與脈衝長度，保留兩者差距。只接受選定候選。
 
 `readout_tune_freq_gain` 回報選到的頻率、gain、該格未平滑的 r²、有效格數與總格數、邊界註記，以及是否寫回。不回傳逐格陣列。無有效格時頻率、gain 和 r² 為 null，不問寫回。確認後只寫頻率與 gain，長度不變。
 

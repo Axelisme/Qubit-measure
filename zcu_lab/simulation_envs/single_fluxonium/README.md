@@ -22,7 +22,7 @@
      --script zcu_lab/simulation_envs/single_fluxonium/startup.py
    ```
 
-   MCP 啟動新 GUI 時可指定同一腳本，見 [Startup scripts](../../../lib/zcu_tools/mcp/measure/README.md#startup-scripts)。
+   MCP 啟動新 GUI 時可指定同一腳本，見 [Startup scripts](../../../lib/zcu_tools/mcp/measure/operations.md#startup-scripts)。
 
 3. 確認選到 `single-fluxonium-demo/initial`，再[查核模擬來源](../README.md#查核目前的模擬來源)。首次從 [entry template](entry-template.yaml) 建 Q1、R1 和 `flux_bias`，不含已校準的 pulse library。Startup 重開時保留修改和 aliases；缺檔、無效設定或 entry 不完整會報錯。舊版元件文件須[明確升級](../../../docs/parameter-upgrades.md)。
 

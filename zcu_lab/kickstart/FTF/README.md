@@ -9,7 +9,7 @@
      --script zcu_lab/kickstart/FTF/startup.py
    ```
 
-   Windows 的參數見 [GUI 啟動腳本](../../../scripts/README.md#量測-gui-啟動腳本)；MCP 開新程序的選項見 [Startup scripts](../../../lib/zcu_tools/mcp/measure/README.md#startup-scripts)。
+   Windows 的參數見 [GUI 啟動腳本](../../../scripts/README.md#量測-gui-啟動腳本)；MCP 開新程序的選項見 [Startup scripts](../../../lib/zcu_tools/mcp/measure/operations.md#startup-scripts)。
 
 2. 確認選到 `FTF/initial`。第一次以 [entry-template.yaml](entry-template.yaml) 建 Q1、Q2、coupler、R1、R2、MG12 與 point aliases；重開不覆寫。缺 initial 或 entry 不完整時報錯。舊版元件須[明確升級](../../../docs/parameter-upgrades.md)，不在 startup 轉檔。
 3. 核對接線並連線所需儀器，補齊有效的頻率、時序及其他必填值。Qubit `freq` 留空，量測後再填。範本不預填快磁通 channel 或 module library；Mux 接線查範本的 `MG12.wiring`，對照 [Components〈Wiring〉](../../components/README.md#wiring)。缺 slot 的通道、gain 與其他初值見 [Mux readout 與表單初值](../../v2/mux/README.md#mux-readout-與表單初值)。

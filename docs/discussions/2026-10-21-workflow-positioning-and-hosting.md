@@ -50,7 +50,7 @@ basis:
 - 共用 RUN lease 如何對接 `global_run_active`，以及合併的 MCP status 如何報 tab operation 和 workflow run，當時未定。
 - Ask 進 paused 的呈現和答覆控件，以及是否將五個 `run_*` 的 provenance／evidence 樣板抽成 workflow 內部 helper，當時未定。
 
-現行 run 的 operation 與 lease 見 [ADR-0062〈一個 Run 的 Operation〉](../adr/0062-experiment-workflow.md#一個-run-的-operation)。宿主和共用 gate 見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)，workflow status 回覆見 [Measure MCP〈Workflow tools〉](../../lib/zcu_tools/mcp/measure/README.md#workflow-tools)。現行文件沒有記舊 `global_run_active` 的去向。多 tab 容器、切換按鈕與 Ask 子頁的取捨見 [ADR-0067〈Workflow 嵌入 Measure〉](../adr/0067-gui-application.md#workflow-嵌入-measure)。保存 owner 見 [ADR-0063〈保存目的與 owner〉](../adr/0063-persistence-ownership.md#保存目的與-owner)；每輪目錄和作者的保存責任見 [ADR-0062〈Iteration 目錄與保存責任〉](../adr/0062-experiment-workflow.md#iteration-目錄與保存責任)。原型的 parity 與搬遷估計來自以基準 commit 為底的未入庫研究檔。當時的安排是按本文更新 ADR-0075 的定位段與 ADR-0062 的 effect 段；實作尚待落檔。
+現行 run 的 operation 與 lease 見 [ADR-0062〈一個 Run 的 Operation〉](../adr/0062-experiment-workflow.md#一個-run-的-operation)。宿主和共用 gate 見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)，workflow status 回覆見 [Measure MCP〈Workflow tools〉](../../lib/zcu_tools/mcp/measure/operations.md#workflow-tools)。現行文件沒有記舊 `global_run_active` 的去向。多 tab 容器、切換按鈕與 Ask 子頁的取捨見 [ADR-0067〈Workflow 嵌入 Measure〉](../adr/0067-gui-application.md#workflow-嵌入-measure)。保存 owner 見 [ADR-0063〈保存目的與 owner〉](../adr/0063-persistence-ownership.md#保存目的與-owner)；每輪目錄和作者的保存責任見 [ADR-0062〈Iteration 目錄與保存責任〉](../adr/0062-experiment-workflow.md#iteration-目錄與保存責任)。原型的 parity 與搬遷估計來自以基準 commit 為底的未入庫研究檔。當時的安排是按本文更新 ADR-0075 的定位段與 ADR-0062 的 effect 段；實作尚待落檔。
 
 ## 後記
 

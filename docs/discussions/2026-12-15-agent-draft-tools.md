@@ -23,7 +23,7 @@ Agent 讀寫 GUI 草稿改用三個工具：`draft_read`、`draft_describe`、`d
 
 這次刪除了 tab 的 7 個讀寫方法、workflow 的 3 個表單 RPC，以及對應的 3 個 MCP 工具。Reset、Refresh、workflow Start、tunables Apply 與寫回 Accept 是動作，各自保留入口，帶的編輯改用同一套格式。
 
-規則見 [ADR-0075〈Agent 草稿工具〉](../adr/0075-agent-interface-layers.md#agent-草稿工具)與[〈Captured writeback acceptance〉](../adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。`tab.get_cfg` 例外的取消見 [ADR-0068〈Method 與一致性〉](../adr/0068-remote-transport.md#method-與一致性)。工具的參數與錯誤見 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)。
+規則見 [ADR-0075〈Agent 草稿工具〉](../adr/0075-agent-interface-layers.md#agent-草稿工具)與[〈Captured writeback acceptance〉](../adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。`tab.get_cfg` 例外的取消見 [ADR-0068〈Method 與一致性〉](../adr/0068-remote-transport.md#method-與一致性)。工具的參數與錯誤見 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/operations.md#tab-cfg-協定)。
 
 ## 問題
 
