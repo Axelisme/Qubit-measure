@@ -1,4 +1,4 @@
-"""Scan common CZ frequency with a mux herald on every shot."""
+"""Find the 180° conditional phase frequency with a mux herald on every shot."""
 
 from zcu_tools.mcp.measure.recipe_api import Keep, RecipeSession, recipe, report_number
 
@@ -7,26 +7,24 @@ from zcu_lab.recipes.two_qubit_conditional_phase import (
     ConditionalPhaseReport,
 )
 from zcu_lab.recipes.two_qubit_helpers import apply_selected_writeback
-from zcu_lab.v2.two_qubit.conditional_phase_heralded.core import (
-    ConditionalPhaseHeraldedAnalysis,
-)
+from zcu_lab.v2.two_qubit.conditional_phase_heralded import ConditionalPhaseAnalysis
 
 
 @recipe(
     "two_qubit_conditional_phase_heralded",
-    description="Scan common CZ frequency after mux heralding, review a four-class joint π crossing for writeback and save.",
+    description="Scan the common CZ frequency after a mux herald and X mask, review the frequency of 180° conditional phase per CZ for writeback and save. Save even if there is none.",
 )
 async def two_qubit_conditional_phase_heralded(
     session: RecipeSession, inputs: ConditionalPhaseInputs
 ) -> ConditionalPhaseReport:
-    """Scan CZ frequency with a mux herald and use the four-class joint crossing.
+    """Scan the CZ frequency with a mux herald and fit all four prepared states.
 
     See [Read the figures](../v2/two_qubit/conditional_phase_heralded/guide.md#read-the-figures).
     Set ramsey_role (Form target), positive gate_count values, frequency_range
     in MHz and frequency_points (frequency.n → Expts). Omission keeps the Reset
     value. Null frequency_range clears both endpoints; other nulls go to the Form.
-    Use overrides for pulses, readout and optional ordinary reset before herald.
-    Ask for selected Primary writeback only when there is a unique joint crossing.
+    Use overrides for the gate and an ordinary reset before the herald.
+    Ask for selected Primary writeback only when there is a 180° frequency.
     Save after a completed Run, even if analysis fails.
     """
     tab = session.open_tab(
@@ -51,7 +49,7 @@ async def two_qubit_conditional_phase_heralded(
 
     await tab.run()
     with tab.save_on_exit():
-        analysis = await tab.analyze("primary", result=ConditionalPhaseHeraldedAnalysis)
+        analysis = await tab.analyze("primary", result=ConditionalPhaseAnalysis)
         if analysis.result is None:
             return ConditionalPhaseReport(analysis_failure=analysis.reason)
 
@@ -63,7 +61,9 @@ async def two_qubit_conditional_phase_heralded(
 
         return ConditionalPhaseReport(
             frequency_mhz=report_number(crossing.frequency_mhz),
+            frequency_error_mhz=report_number(crossing.frequency_error_mhz),
             frequency_reason=crossing.frequency_reason,
+            fit_quality=crossing.fit_quality,
             analysis_failure=crossing.frequency_reason,
             writeback_applied=applied,
         )

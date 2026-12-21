@@ -1,4 +1,4 @@
-"""Two-qubit Bloch, accumulated-phase and conditional-phase plot components."""
+"""Two-qubit Bloch and accumulated-phase plot components."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -8,9 +8,6 @@ from matplotlib.axes import Axes
 from matplotlib.patches import Circle
 from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
-from zcu_tools.analysis.fitting.phase_slopes import PhaseSlopeFit
-
-from zcu_lab.v2.support.paired_ramsey import phase_near
 
 
 def wrapped_phase_plot_data(
@@ -129,31 +126,20 @@ def plot_accumulated_phase(
     ax: Axes,
     n: NDArray[np.int64],
     series: Sequence[AccumulatedPhaseSeries],
-    *,
-    connect_unfitted: bool = False,
 ) -> None:
     """Draw measured angles ± shot SEM and their fitted lines on ax.
 
     N is the common measured count axis. Missing angles have no point; missing
-    SEM has no bar. Plot the supplied model curves without refitting. With
-    connect_unfitted, connect adjacent measured angles only for series without
-    a fit, breaking at missing angles and jumps of at least 180°. By default,
-    all measurements are unconnected. The caller sets labels, title and legend.
+    SEM has no bar. Plot the supplied model curves without refitting. The
+    measurements are unconnected. The caller sets labels, title and legend.
     """
     for i, group in enumerate(series):
         color = f"C{i}"
         marker = ("o", "s")[i % 2]
-        if connect_unfitted and (group.fit_n is None or group.fit_phase_deg is None):
-            counts, phase, sem = wrapped_phase_plot_data(
-                n, group.phase_deg, group.sem_deg
-            )
-            marker += "-"
-        else:
-            counts, phase, sem = n, group.phase_deg, group.sem_deg
         ax.errorbar(
-            counts,
-            phase,
-            yerr=sem,
+            n,
+            group.phase_deg,
+            yerr=group.sem_deg,
             fmt=marker,
             color=color,
             label=f"{group.label} data",
@@ -171,98 +157,3 @@ def plot_accumulated_phase(
 def format_accumulated_phase_axis(ax: Axes) -> None:
     """Use integer ticks on the CZ count axis."""
     ax.xaxis.set_major_locator(MaxNLocator(nbins=5, integer=True))
-
-
-def format_conditional_phase_axis(ax: Axes, frequencies: NDArray[np.float64]) -> None:
-    """Set a 0–360° phase window and draw the π reference on a sweep axis.
-
-    Frequencies is the nonempty planned MHz sweep. The caller sets axis labels.
-    """
-    ax.set(ylim=(0, 360), yticks=np.arange(0, 361, 90))
-    low, high = float(frequencies[0]), float(frequencies[-1])
-    padding = 0.03 * (high - low) if high > low else 0.05
-    ax.set_xlim(low - padding, high + padding)
-    ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
-    ax.ticklabel_format(useOffset=False, style="plain", axis="x")
-    ax.axhline(180, color="0.45", linestyle="--", label="π = 180°")
-
-
-def conditional_phase_plot_data(
-    frequencies: NDArray[np.float64], phase_deg: NDArray[np.float64]
-) -> tuple[NDArray[np.float64], ...]:
-    """Return aligned MHz/degree plot arrays in [0,360), breaking jumps at the cut.
-
-    Supply matching 1D arrays in scan order. A π crossing stays continuous;
-    missing values and half-turn jumps remain breaks. No fit is performed.
-    """
-    return wrapped_phase_plot_data(frequencies, phase_near(phase_deg, 180))
-
-
-def reference_phase_series(
-    n: NDArray[np.int64],
-    fitted: PhaseSlopeFit,
-    xy: NDArray[np.float64],
-    sem: NDArray[np.float64],
-    idx: int,
-    *,
-    herald_index: int = 0,
-) -> list[AccumulatedPhaseSeries]:
-    """Prepare measured angles and fitted lines for the selected frequency.
-
-    Supply the CZ counts and the selected sample's X/Y and phase SEM in
-    spectator g/e order for the chosen fit group. The sample index refers to
-    the fitted frequency axis; herald_index selects the group's offset (group
-    0 by default). Lift measured angles onto that group's fitted branch when
-    available. Do not refit.
-    """
-    series = []
-    grid = np.linspace(n.min(), n.max(), 201)
-    for b, label in enumerate(("Spectator g", "Spectator e")):
-        x, y = xy[b]
-        angles = np.where(np.hypot(x, y) > 0, np.rad2deg(np.arctan2(y, x)), np.nan)
-        measured_fit = fitted.accumulated_phase_deg(
-            n, channel=b, coordinate=idx, group=herald_index
-        )
-        fit_deg = fitted.accumulated_phase_deg(
-            grid, channel=b, coordinate=idx, group=herald_index
-        )
-        fit_label = None
-        if measured_fit is not None:
-            angles = phase_near(angles, measured_fit)
-            fit_label = f"{label} fit: {fitted.slopes_deg[b, idx]:+.1f} °/CZ"
-        series.append(
-            AccumulatedPhaseSeries(label, angles, sem[b], grid, fit_deg, fit_label)
-        )
-    return series
-
-
-def plot_conditional_phase_scan(
-    ax: Axes,
-    frequencies: NDArray[np.float64],
-    phase_deg: NDArray[np.float64],
-    sample: float,
-    roots: tuple[float, ...],
-) -> None:
-    """Draw fitted phase, the reference sample and crossing markers on ax.
-
-    Supply the MHz scan and aligned per-CZ phase in degrees, the reference sample
-    in MHz, and the interpolated π crossing frequencies in MHz (possibly empty).
-    The caller sets labels, title and legend and owns presentation.
-    """
-    format_conditional_phase_axis(ax, frequencies)
-    ax.plot(
-        *conditional_phase_plot_data(frequencies, phase_deg),
-        ".-",
-        color="C0",
-        label="Spectator e minus g",
-    )
-    ax.axvline(sample, color="0.55", linestyle=":", label="Sample in 1–2")
-    if roots:
-        ax.scatter(
-            roots,
-            np.full(len(roots), 180),
-            color="C3",
-            marker="x",
-            zorder=4,
-            label="Interpolated π crossing",
-        )

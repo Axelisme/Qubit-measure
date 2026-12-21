@@ -101,39 +101,36 @@ If the fit identifies a phase, Primary proposes a full gate at `$coupler.gates.c
 ## two_qubit_conditional_phase
 
 `two_qubit_conditional_phase` runs `two_qubit/conditional_phase` once.
-First follow the [adapter preparation instructions](../v2/two_qubit/conditional_phase/guide.md#prepare-the-inputs) to check both qubits' pulses and the mux classifiers.
+First follow the [adapter preparation instructions](../v2/two_qubit/conditional_phase/guide.md#prepare-the-form) to check the saved calibrations and the gate.
 Set `ramsey_role` to `"qubit1"` or `"qubit2"` to select the form's **Ramsey target**. The other qubit is the spectator.
 The recipe's `target` object still binds aliases.
 `gate_count` sets **CZ gates per shot (count)** in the form. Enter at least two distinct positive integers. The greatest common divisor of the differences must be 1.
 `frequency_range: [start, stop]` sets **Start** and **Stop** (MHz) for **Common CZ drive frequency**, from low to high. `frequency_points` sets **Expts (count)** for that sweep.
 `reps` and `rounds` set **Reps (count)** and **Rounds (count)**, respectively.
-Omitting named fields keeps the Reset values. Reset does not prefill the frequency endpoints, so supply them through the named fields or overrides.
+Omitting named fields keeps the Reset values: target Qubit1, 1, 2 and 5 CZs, and 51 frequencies reaching 0.5 ÷ gate length to each side of the saved gate's frequency. Without a saved gate, Reset leaves Gate and the frequency endpoints blank, so supply them. Run uses the saved Xπ, Xπ/2 and mux readout; overrides cannot change them.
 
 ```json
 {
   "target": {"qubit1": "Q1", "qubit2": "Q2", "coupler": "C0", "mux": "MG12"},
   "ramsey_role": "qubit2",
-  "gate_count": [1, 2, 3],
-  "frequency_range": [5799.8, 5800.2],
-  "frequency_points": 21,
+  "gate_count": [1, 2, 5],
+  "frequency_range": [5799.7, 5801.7],
+  "frequency_points": 51,
   "reps": 1000,
   "rounds": 10
 }
 ```
 
-`frequency_mhz` is the unique π crossing in the sweep range. If there is no unique crossing, `frequency_mhz` is null, `frequency_reason` passes through the reason from analysis, and the recipe does not prompt for writeback.
-`fit_quality` is null.
-If there is a crossing, Primary proposes a full gate at `$coupler.gates.cz`, replacing only the frequencies of the two pulses with the fitted common carrier. A second row points `$coupler.module.cz` to it. [Check and select both rows together](../v2/two_qubit/conditional_phase/guide.md#next-step).
+`frequency_mhz` is the frequency at which each CZ adds a conditional phase of 180°, and `frequency_error_mhz` is its fit standard error. If there is [no single supported crossing](../v2/two_qubit/conditional_phase/guide.md#when-no-frequency-is-given), both are null, `frequency_reason` says why, and the recipe does not prompt for writeback.
+`fit_quality` describes the cubic through the phase per CZ, or is null without one.
+If there is a frequency, Primary proposes a full gate at `$coupler.gates.cz`, replacing only the frequencies of the two pulses. A second row points `$coupler.module.cz` to it. [Check and select both rows together](../v2/two_qubit/conditional_phase/guide.md#next-step).
 
 ## two_qubit_conditional_phase_heralded
 
 `two_qubit_conditional_phase_heralded` runs `two_qubit/conditional_phase_heralded` once.
-Use the same input fields. The gate count spacing must meet the [heralded adapter's input requirements](../v2/two_qubit/conditional_phase_heralded/guide.md#sequence-and-key-settings), for example `[1, 2, 3]`.
-Each shot uses mux herald before the phase sequence. Both conditional phase adapters accept only ordinary reset in `reset`, not the mux-herald reset override above.
+Use the same input fields and report. Each shot reads a mux herald and plays an X mask before the phase sequence, so `reset` accepts only an ordinary reset. The standard recipe also accepts the mux-herald reset override above.
 
-`frequency_mhz` comes from the [π crossing of the slope jointly fitted to all four categories](../v2/two_qubit/conditional_phase_heralded/guide.md#read-the-figures), not from the gg-only crossing.
-If there is no unique crossing, the recipe likewise returns null and `frequency_reason` without prompting for writeback.
-If there is a crossing, the proposals are again the gate with the updated common carrier and the slot pointing to that gate. Select both rows together.
+`frequency_mhz` comes from [all four starting states fitted together](../v2/two_qubit/conditional_phase_heralded/guide.md#how-the-four-states-become-one-phase). The writeback rows are the same as in the standard recipe. Select both together.
 
 ## two_qubit_rb
 

@@ -1,5 +1,17 @@
-"""Conditional phase and common CZ frequency calibration core."""
+"""Conditional phase of the CZ gate against its common drive frequency."""
 
-from .core import ConditionalPhaseCfg, ConditionalPhaseExp, ConditionalPhaseResult
+from .core import (
+    ConditionalPhaseAnalysis,
+    ConditionalPhaseCfg,
+    ConditionalPhaseExp,
+    ConditionalPhaseOptions,
+    ConditionalPhaseResult,
+)
 
-__all__ = ["ConditionalPhaseCfg", "ConditionalPhaseExp", "ConditionalPhaseResult"]
+__all__ = [
+    "ConditionalPhaseAnalysis",
+    "ConditionalPhaseCfg",
+    "ConditionalPhaseExp",
+    "ConditionalPhaseOptions",
+    "ConditionalPhaseResult",
+]

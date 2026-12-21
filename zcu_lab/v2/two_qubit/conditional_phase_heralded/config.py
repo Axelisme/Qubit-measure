@@ -1,4 +1,4 @@
-"""Native inputs for heralded conditional phase."""
+"""Settings of heralded conditional phase."""
 
 from typing import Annotated, Literal, Self
 
@@ -7,65 +7,69 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.program.v2 import CZGate, Pulse, Reset, SweepCfg
 from zcu_tools.program.v2.modules import MuxReadout
 
-from zcu_lab.v2.support.paired_counts import POINT_ALIAS_DESCRIPTION
-from zcu_lab.v2.support.paired_phase_inputs import validate_conditional_phase_inputs
+from zcu_lab.v2.support.paired_counts import validate_qubit_tones
+
+from .._conditional_phase import validate_scan
 
 
 class ConditionalPhaseHeraldedCfg(ConfigBase):
-    """Optional reset and mux herald before independent classified X/Y projections.
+    """Optional reset, herald and X mask, then a Ramsey sequence around n CZ gates.
 
-    Frequencies are MHz, phases degrees and delays us. reps is shots per round;
-    rounds accumulate counts at acquisition. Qubit1/Qubit2 require circle classifiers
-    with GE Post radii. reset=None skips reset; otherwise reset starts each shot.
-    target is lowercase qubit1/qubit2; gate_count contains unique positive train lengths.
-    Both reads share the mux classifiers; readout.post_delay is the wait after herald.
+    The herald and the final readout are the same module, whose post_delay is the
+    wait before the mask. The scan replaces the frequency of both CZ pulses with one
+    common value in MHz. The tone indices address the full readout, of which only
+    those two tones are played. Qubit1/Qubit2 require circle classifiers with radii
+    from GE Post. Reset takes ordinary modules, not a herald filter. The spectator's
+    Xπ/2 is not played, so it may be None.
     """
 
     reset: Annotated[
         Reset.Cfg | None,
-        FieldMeta(label="Reset", description="Optional reset before each shot."),
+        FieldMeta(
+            label="Reset",
+            description="Select an ordinary reset before the herald; leave blank to omit it.",
+        ),
     ] = None
     x180_qubit1: Annotated[
         Pulse.Cfg,
         FieldMeta(
             label="Qubit1 Xπ",
-            description="Flip Qubit1 in the excited spectator branch when Qubit2 is the Ramsey target.",
+            description="Rabi-calibrated Qubit1 flip for the X mask.",
         ),
     ]
     x180_qubit2: Annotated[
         Pulse.Cfg,
         FieldMeta(
             label="Qubit2 Xπ",
-            description="Flip Qubit2 in the excited spectator branch when Qubit1 is the Ramsey target.",
+            description="Rabi-calibrated Qubit2 flip for the X mask.",
         ),
     ]
     x90_qubit1: Annotated[
-        Pulse.Cfg,
+        Pulse.Cfg | None,
         FieldMeta(
             label="Qubit1 Xπ/2",
-            description="Prepare and project Ramsey coherence when Qubit1 is the target.",
+            description="Rabi-calibrated Ramsey pulse when Qubit1 is the target.",
         ),
-    ]
+    ] = None
     x90_qubit2: Annotated[
-        Pulse.Cfg,
+        Pulse.Cfg | None,
         FieldMeta(
             label="Qubit2 Xπ/2",
-            description="Prepare and project Ramsey coherence when Qubit2 is the target.",
+            description="Rabi-calibrated Ramsey pulse when Qubit2 is the target.",
         ),
-    ]
+    ] = None
     gate: Annotated[
         CZGate.Cfg,
         FieldMeta(
             label="Gate",
-            description="Use both calibrated CZ drive lines for each gate in the Ramsey train.",
+            description="Play both CZ pulses together for each gate between the Xπ/2 pulses.",
         ),
     ]
     readout: Annotated[
         MuxReadout.Cfg,
         FieldMeta(
             label="Mux readout",
-            description="Full-group mux readout with calibrated frequencies, gains and timing. "
-            + POINT_ALIAS_DESCRIPTION,
+            description="Enter the full mux module used for the herald and the final readout, with GE Post circle radii for both qubits.",
         ),
     ]
     qubit1_tone: Annotated[
@@ -86,7 +90,7 @@ class ConditionalPhaseHeraldedCfg(ConfigBase):
         Literal["qubit1", "qubit2"],
         FieldMeta(
             label="Ramsey target",
-            description="Choose which qubit receives Xπ/2 Ramsey pulses. The other is the spectator.",
+            description="Select the qubit that gets both Xπ/2 pulses; the other one is the spectator.",
         ),
     ] = "qubit1"
     gate_count: Annotated[
@@ -94,15 +98,15 @@ class ConditionalPhaseHeraldedCfg(ConfigBase):
         FieldMeta(
             label="CZ gates per shot",
             unit="count",
-            description="Enter consecutive CZ train lengths to compare phase accumulation.",
+            description="Enter the numbers of CZ gates to play between the Xπ/2 pulses.",
         ),
-    ] = Field(default_factory=lambda: [1, 2, 3], min_length=2)
+    ] = Field(default_factory=lambda: [1, 2, 5], min_length=2)
     frequency: Annotated[
         SweepCfg,
         FieldMeta(
-            unit="MHz",
             label="Common CZ drive frequency",
-            description="Sweep the shared RF carrier of both CZ drives across the expected π crossing.",
+            unit="MHz",
+            description="Enter the RF sweep that both CZ pulses follow.",
         ),
     ]
     reps: Annotated[
@@ -110,7 +114,7 @@ class ConditionalPhaseHeraldedCfg(ConfigBase):
         FieldMeta(
             label="Reps",
             unit="count",
-            description="Attempted shots per sweep point in one round, before herald selection.",
+            description="Enter attempted shots per sweep point and X mask in one round.",
         ),
     ] = Field(gt=0)
     rounds: Annotated[
@@ -118,28 +122,40 @@ class ConditionalPhaseHeraldedCfg(ConfigBase):
         FieldMeta(
             label="Rounds",
             unit="count",
-            description="Number of acquisitions accumulated at each sweep point.",
+            description="Enter how many times to repeat the scan of each number of CZs.",
         ),
-    ] = 1
+    ] = Field(default=1, gt=0)
     relax_delay: Annotated[
         float,
         FieldMeta(
-            label="Relaxation delay",
+            label="Relaxation wait",
             unit="µs",
             decimals=3,
-            description="Relaxation delay after each repetition.",
+            description="Enter the wait after each shot before the next herald.",
         ),
     ]
 
     @model_validator(mode="after")
     def validate_pair(self) -> Self:
-        """Reject mismatched qubit generators, nonfinite frequencies and repeated n."""
-        validate_conditional_phase_inputs(
-            self.readout,
-            (self.qubit1_tone, self.qubit2_tone),
+        """Require both tones, the target's Xπ/2 and a usable scan."""
+        validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        half_pi = self.target_half_pi()
+        validate_scan(
             self.gate,
-            ((self.x180_qubit1, self.x90_qubit1), (self.x180_qubit2, self.x90_qubit2)),
+            (
+                ("qubit1", self.x180_qubit1),
+                ("qubit2", self.x180_qubit2),
+                (self.target, half_pi),
+            ),
+            half_pi,
             self.frequency,
             self.gate_count,
         )
         return self
+
+    def target_half_pi(self) -> Pulse.Cfg:
+        """Return the target's Xπ/2, or raise ValueError if it is missing."""
+        half_pi = self.x90_qubit1 if self.target == "qubit1" else self.x90_qubit2
+        if half_pi is None:
+            raise ValueError(f"{self.target.capitalize()} Xπ/2 is missing")
+        return half_pi

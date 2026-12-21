@@ -137,7 +137,7 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 | --- | --- |
 | [`two_qubit/conditional_spectroscopy_heralded`](two_qubit/conditional_spectroscopy_heralded/guide.md) | Herald 後輪替四種 X mask，按 herald ⊕ mask 分四組，各擬合一個谷。 |
 | [`two_qubit/conditional_spectroscopy_flux_dep_heralded`](two_qubit/conditional_spectroscopy_flux_dep_heralded/guide.md) | 同樣分四組，掃 coupler bias，四張熱圖共同找 integer 與 half flux。 |
-| [`two_qubit/conditional_phase_heralded`](two_qubit/conditional_phase_heralded/guide.md) | 對齊各類的 spectator 與 X/Y 符號，再估斜率差與 π 交點。 |
+| [`two_qubit/conditional_phase_heralded`](two_qubit/conditional_phase_heralded/guide.md) | 同樣分四組，target 從 e 開始的組把 X/Y 反號，共用每個 CZ 的相位，找條件相位 180° 的頻率。 |
 | [`two_qubit/local_z_heralded`](two_qubit/local_z_heralded/guide.md) | 按 herald 調整 X/Y 符號，分 spectator 狀態估斜率。 |
 | [`two_qubit/rb_heralded`](two_qubit/rb_heralded/guide.md) | 四類同類回返，共用每臂衰減；guide 說明自由偏移與固定偏移的估計。 |
 

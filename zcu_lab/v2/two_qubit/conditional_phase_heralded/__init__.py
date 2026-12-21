@@ -1,15 +1,17 @@
-"""Experiment and typed records for this heralded entry."""
+"""Heralded conditional phase of the CZ gate against its common drive frequency."""
 
 from .config import ConditionalPhaseHeraldedCfg
 from .core import (
-    ConditionalPhaseHeraldedAnalysis,
+    ConditionalPhaseAnalysis,
     ConditionalPhaseHeraldedExp,
     ConditionalPhaseHeraldedResult,
+    ConditionalPhaseOptions,
 )
 
 __all__ = [
-    "ConditionalPhaseHeraldedAnalysis",
+    "ConditionalPhaseAnalysis",
     "ConditionalPhaseHeraldedCfg",
     "ConditionalPhaseHeraldedExp",
     "ConditionalPhaseHeraldedResult",
+    "ConditionalPhaseOptions",
 ]

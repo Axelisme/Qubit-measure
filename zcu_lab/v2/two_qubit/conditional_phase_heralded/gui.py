@@ -1,4 +1,4 @@
-"""Measure adapter for conditional phase and common CZ frequency."""
+"""Measure adapter for heralded conditional phase."""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -16,14 +16,12 @@ from zcu_tools.gui.app.measure.adapter import (
 )
 from zcu_tools.plotting.plots import Plots
 
-from ...support.measure.cz_gate import cz_gate_writeback_items
+from zcu_lab.v2.support.measure.cz_gate import cz_gate_writeback_items
+
+from .._conditional_phase import ConditionalPhaseAnalysis, ConditionalPhaseOptions
 from .config import ConditionalPhaseHeraldedCfg
-from .core import (
-    ConditionalPhaseHeraldedAnalysis,
-    ConditionalPhaseHeraldedExp,
-    ConditionalPhaseHeraldedResult,
-)
-from .form import make_form
+from .core import ConditionalPhaseHeraldedExp, ConditionalPhaseHeraldedResult
+from .form import ConditionalPhaseHeraldedInput, make_form
 
 ConditionalPhaseHeraldedRun: TypeAlias = RunRecord[
     ConditionalPhaseHeraldedCfg, ConditionalPhaseHeraldedResult
@@ -31,33 +29,36 @@ ConditionalPhaseHeraldedRun: TypeAlias = RunRecord[
 
 
 def _analyze(
-    req: AnalyzeRequest[ConditionalPhaseHeraldedRun, None], *, plots: Plots
-) -> ConditionalPhaseHeraldedAnalysis:
-    """Use only source cfg/counts; never fill missing quadratures from current inputs."""
-    return ConditionalPhaseHeraldedExp().analyze(req.run_result, None, plots=plots)
+    req: AnalyzeRequest[ConditionalPhaseHeraldedRun, ConditionalPhaseOptions],
+    *,
+    plots: Plots,
+) -> ConditionalPhaseAnalysis:
+    """Analyze saved source cfg/counts, never the current Form or library."""
+    return ConditionalPhaseHeraldedExp().analyze(
+        req.run_result, req.analyze_params, plots=plots
+    )
 
 
 def _get_writeback_items(
-    req: WritebackRequest[
-        ConditionalPhaseHeraldedRun, ConditionalPhaseHeraldedAnalysis
-    ],
+    req: WritebackRequest[ConditionalPhaseHeraldedRun, ConditionalPhaseAnalysis],
 ) -> Sequence[WritebackItem]:
-    """Propose the source gate and slot with both carriers set to the fitted root.
+    """Propose the source gate and slot with both carriers at the 180° frequency.
 
-    The joint per-gate crossing is in MHz. Keep the other gate fields,
-    including local Z corrections. Missing Run/Load capture raises ValueError;
-    missing cfg or an unavailable crossing returns no rows.
+    Gains, lengths, phases and both local Z corrections stay. Missing Run/Load
+    capture raises ValueError; a missing cfg or frequency returns no rows.
     """
-    cfg, parameters = req.run_result.cfg, req.ctx.parameters
-    frequency = req.analyze_result.frequency_mhz
+    parameters = req.ctx.parameters
     if parameters is None:
-        raise ValueError("Conditional phase writeback requires captured parameters")
+        raise ValueError(
+            "Heralded conditional phase writeback requires captured parameters"
+        )
+    cfg, frequency = req.run_result.cfg, req.analyze_result.frequency_mhz
     if cfg is None or frequency is None:
         return []
     return cz_gate_writeback_items(
         cfg.gate,
         parameters,
-        description="CZ gate with joint fitted common carrier",
+        description="CZ gate with both pulses at the 180° frequency",
         field_updates=(
             ("pulse_qubit1.freq", frequency),
             ("pulse_qubit2.freq", frequency),
@@ -66,19 +67,25 @@ def _get_writeback_items(
 
 
 def run(
-    cfg: ConditionalPhaseHeraldedCfg, *, context: RunContext
-) -> RunRecord[ConditionalPhaseHeraldedCfg, ConditionalPhaseHeraldedResult]:
-    """Run the experiment and retain its actual configuration."""
+    inp: ConditionalPhaseHeraldedInput, *, context: RunContext
+) -> ConditionalPhaseHeraldedRun:
+    """Run the settings the Form built and retain them with the counts."""
+    if inp.cfg is None:
+        raise ValueError("Heralded conditional phase input must come from its Form")
     return RunRecord(
-        cfg=cfg, result=ConditionalPhaseHeraldedExp().run(cfg, context=context)
+        cfg=inp.cfg, result=ConditionalPhaseHeraldedExp().run(inp.cfg, context=context)
     )
 
 
 def _summary_lines(source: ConditionalPhaseHeraldedRun) -> tuple[str, ...]:
+    """Display the retained cfg's Ramsey target and shots per point."""
     cfg = source.cfg
     if cfg is None:
         return ()
-    return (f"Reps×Rounds {cfg.reps}×{cfg.rounds}",)
+    return (
+        f"Ramsey target {cfg.target.capitalize()}",
+        f"Reps×Rounds {cfg.reps}×{cfg.rounds}",
+    )
 
 
 DEFINITION = Adapter(
@@ -87,6 +94,9 @@ DEFINITION = Adapter(
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(
-        fn=_analyze, writeback=_get_writeback_items, summary_lines=_summary_lines
+        fn=_analyze,
+        options=lambda source, env: ConditionalPhaseOptions(),
+        writeback=_get_writeback_items,
+        summary_lines=_summary_lines,
     ),
 )

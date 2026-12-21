@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -52,19 +51,6 @@ class CountQuadratures:
         )
 
 
-@dataclass(frozen=True)
-class PhaseCrossings:
-    """All interpolated π modulo 2π frequencies in MHz and an identifiability reason.
-
-    A unique finite crossing has reason=None. No/multiple crossings, incomplete
-    phase or a degenerate π plateau retain a reason; no preferred root is chosen.
-    No uncertainty is inferred from interpolation without an uncertainty model.
-    """
-
-    frequencies_mhz: tuple[float, ...]
-    reason: str | None
-
-
 def count_quadratures(
     counts: NDArray[np.float64], target: Literal["qubit1", "qubit2"]
 ) -> CountQuadratures:
@@ -105,37 +91,6 @@ def complete_projections(
     return np.isclose(shots, expected_shots, rtol=8 * np.finfo(float).eps, atol=0)
 
 
-def update_complete_frequency_phases(
-    sums: NDArray[np.float64],
-    expected_shots: int,
-    processed: NDArray[np.bool_],
-    phase_deg: NDArray[np.float64],
-    fit: Callable[[NDArray[np.float64]], PhaseSlopeFit],
-) -> NDArray[np.bool_]:
-    """Fit newly complete frequencies and return the per-projection completion mask.
-
-    Cumulative sums axes are n × spectator × X/Y × frequency × count classes.
-    Fit receives newly complete frequencies in spectator × X/Y × n × frequency
-    × count classes order. A frequency is complete when all its projections
-    have the expected shots. Update the caller's phase_deg and processed arrays
-    in place, once per frequency. No plot operation runs here.
-    """
-    nominal_shots = sums.sum(axis=tuple(range(4, sums.ndim)))
-    complete = complete_projections(nominal_shots, expected_shots)
-    added = complete.all(axis=(0, 1, 2)) & ~processed
-    if added.any():
-        phase_deg[added] = conditional_phase_deg(
-            fit(np.moveaxis(sums[:, :, :, added], 0, 2))
-        )
-        processed[added] = True
-    return complete
-
-
-def conditional_phase_deg(fit: PhaseSlopeFit) -> NDArray[np.float64]:
-    """Return e minus g slope in degrees per CZ, in [-180,180) for crossing."""
-    return (fit.slopes_deg[1] - fit.slopes_deg[0] + 180) % 360 - 180
-
-
 def phase_near(
     phase_deg: NDArray[np.float64], reference_deg: float | NDArray[np.float64]
 ) -> NDArray[np.float64]:
@@ -145,24 +100,6 @@ def phase_near(
     stay NaN. This representation does not fit, smooth or fill measured data.
     """
     return reference_deg + (phase_deg - reference_deg + 180) % 360 - 180
-
-
-def reference_frequency_index(
-    frequencies: NDArray[np.float64],
-    phase_deg: NDArray[np.float64],
-    crossings: PhaseCrossings,
-) -> int:
-    """Index the sample nearest the selected root or the fitted phase nearest π.
-
-    Supply a nonempty MHz sweep and its aligned conditional phase in degrees.
-    Use the middle sample when no fitted phase is available.
-    """
-    if crossings.reason is None:
-        return int(np.argmin(np.abs(frequencies - crossings.frequencies_mhz[0])))
-    phase = phase_near(phase_deg, 180)
-    if np.isfinite(phase).any():
-        return int(np.nanargmin(np.abs(phase - 180)))
-    return len(frequencies) // 2
 
 
 def wrap_phase(degrees: float) -> float:
@@ -269,15 +206,4 @@ def phase_variance(
             where=radius_squared > 0,
         )
         * (180 / np.pi) ** 2
-    )
-
-
-def started_trains(train_sums: NDArray[np.float64]) -> NDArray[np.intp]:
-    """Return scan-order indices with any finite count, with train axis first.
-
-    Zero counts still mean the train started. NaN-only trains did not start.
-    Use the original count table, before any completeness or herald mask.
-    """
-    return np.flatnonzero(
-        np.isfinite(train_sums).any(axis=tuple(range(1, train_sums.ndim)))
     )
