@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-21 | `36499f960` | [CZ amplitude 新增目標態，gain 逐點換算](2026-12-21-cz-amplitude.md) | Tag `two_qubit/cz_amplitude`；`cfg_schema_version` 8.0 → 8.1；cfg 有 `target_state` | 8.0 檔照讀，缺項還原為 `ee`，不改原檔。舊檔的倍率軸沒有反映硬體取整，gain 小時算出的一圈倍率偏高。 |
 | 2026-12-21 | `0ac4f0548` | [Chevron 新增目標態，長度軸改存實際播放值](2026-12-21-chevron.md) | Tag `two_qubit/chevron`；`cfg_schema_version` 7.0 → 7.1；cfg 有 `target_state` | 7.0 檔照讀，缺項還原為 `ee`，不改原檔。舊檔的長度軸是要求值，算出的一圈長度可能偏長，共振頻率不受影響。 |
 | 2026-12-21 | `b79f64152` | [Constructive phase 新增目標態，長度軸改存實際播放值](2026-12-21-constructive-phase.md) | Tag `two_qubit/constructive_phase`；`cfg_schema_version` 7.0 → 7.1；cfg 有 `target_state` | 7.0 檔照讀，缺項還原為 `ee`，不改原檔。舊檔的長度軸是要求值，速率的刻度可能偏掉，最快相位不受影響。 |
 | 2026-12-21 | `75102f510` | [Conditional spectroscopy vs. coupler bias](2026-12-21-conditional-spectroscopy-flux-dep.md)，一般版與 Heralded 版 | Tag `two_qubit/conditional_spectroscopy_flux_dep`、`two_qubit/conditional_spectroscopy_flux_dep_heralded`；`cfg_schema_version: 1.0`；變數 `sums` 有 `DC source value` 軸；cfg 有 `dc_device`、`dc_unit`、`dc` | 新 tag，沒有同名舊格式要轉換。 |
