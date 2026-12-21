@@ -26,9 +26,11 @@ from zcu_tools.program.v2 import (
     TimelineProgramV2,
     ir,
 )
+from zcu_tools.program.v2.ir.instructions import MetaInst
 from zcu_tools.program.v2.modules import LoadValue
 from zcu_tools.program.v2.modules.pulse import PulseCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
+from zcu_tools.program.v2.table_param import CycleTable
 
 from tests.program._profiles import GEN_MHZ, TPROC_MHZ
 from tests.program.v2.swept_programs import (
@@ -161,6 +163,15 @@ def test_repeating_one_swept_wait_costs_nothing_more(linear: bool) -> None:
     once, unrolled = build(1), build(16)
     assert len(unrolled.reg_dict) == len(once.reg_dict)
     assert _words(unrolled) == _words(once)
+
+
+@pytest.mark.parametrize(
+    "loop, message", [("missing", "not declared"), ("point", "iterations")]
+)
+def test_literal_time_operand_requires_a_matching_loop(loop: str, message: str) -> None:
+    prog = HandWritten(lambda prog: None)
+    with pytest.raises(ValueError, match=message):
+        prog.table_operand(CycleTable(loop, (1, 1)))
 
 
 @pytest.mark.parametrize(
@@ -306,6 +317,29 @@ def test_a_body_that_rewrites_a_wave_still_plays_the_table_next() -> None:
     assert_written_points(body, reps=2)
 
 
+@pytest.mark.parametrize("base", [HandWritten, NativeLow])
+def test_program_hook_owns_its_registers_during_native_timing(base) -> None:
+    owned: list[str] = []
+
+    class WithHook(base):
+        def set_timestamp(self, val, gen_ch=None, ro_ch=None) -> None:
+            super().set_timestamp(val, gen_ch=gen_ch, ro_ch=ro_ch)
+            if gen_ch == 1:
+                owned.extend(
+                    self.add_reg(init=TableRawParam("point", [20, 31, 47]))
+                    for _ in range(2)
+                )
+
+    def body(prog: HandWritten | NativeLow) -> None:
+        prog.add_pulse(
+            ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
+        )
+        prog.pulse(ch=1, name="x", t=0)
+
+    WithHook(body)
+    assert len(set(owned)) == 2
+
+
 def test_author_registers_with_equal_tables_stay_separate() -> None:
     names: list[str] = []
 
@@ -437,6 +471,74 @@ def test_a_custom_pulse_may_write_what_it_owns(macro: type[Pulse]) -> None:
     assert gains(NativeLow(body).relative_shots()) == words * 2
 
 
+@pytest.mark.parametrize("uneven", [False, True])
+def test_all_wave_fields_follow_their_words_on_both_programs(uneven: bool) -> None:
+    rows = [
+        (100, 30, 10, 50, 40, 1),
+        (110, 25, 12, 55, 44, 2),
+        (135, 10, 19, 67, 53, 4) if uneven else (120, 20, 14, 60, 48, 3),
+    ]
+
+    def body(prog: HandWritten | NativeLow) -> None:
+        wave = Waveform(0, 0, 0, 0, 0, 0)
+        fields = ("freq", "phase", "env", "gain", "length", "conf")
+        for field, words in zip(fields, zip(*rows, strict=True), strict=True):
+            setattr(wave, field, TableRawParam("point", words))
+        prog.add_raw_pulse("x", [wave], gen_ch=1)
+        # Register playback does not ask native QICK to order a table length.
+        prog.add_reg(name="address")
+        prog.write_reg(dst="address", src=0)
+        prog.pulse_by_reg(1, "address")
+
+    for prog in (HandWritten(body, reps=2), NativeLow(body)):
+        shots = (
+            analyze(prog).shots
+            if isinstance(prog, HandWritten)
+            else prog.relative_shots()
+        )
+        assert [e.wave_words for shot in shots for e in shot.events] == rows * 2
+        # Only env and conf need loads for even steps.
+        memory = prog.compile_datamem()
+        assert memory is not None and len(memory) == (18 if uneven else 6)
+
+
+def test_wave_and_register_share_words_but_update_on_their_own_loop() -> None:
+    words = (20, 31, 47)
+
+    class Nested(HandWritten):
+        def _initialize(self, cfg: None) -> None:
+            super()._initialize(cfg)
+            self.add_loop("inner", 3)
+
+    def body(prog: HandWritten) -> None:
+        outer = TableRawParam("point", words)
+        inner = TableRawParam("inner", words)
+        prog.add_reg(name="also", init=inner)
+        prog.add_raw_pulse("x", [Waveform(outer, inner, 0, 50, 40, 0)], gen_ch=1)
+        prog.pulse(ch=1, name="x", t=0)
+
+    prog = Nested(body)
+    for rebuild in (False, True):
+        if rebuild:
+            recompile(prog)
+        np.testing.assert_array_equal(prog.compile_datamem(), [31, 47, 20])
+        assert [e.wave_words for s in analyze(prog).shots for e in s.events] == [
+            (freq, phase, 0, 50, 40, 0) for freq in words for phase in words
+        ]
+        loops = {
+            inst.name: inst.info
+            for record in prog.compiled_stream.records
+            if isinstance(inst := record.instruction, MetaInst)
+            and inst.type == "LOOP_START"
+        }
+        assert loops["point"]["tables"] == {0: {0: 0}}
+        assert loops["point"]["register_tables"] == {}
+        assert loops["inner"]["tables"] == {0: {1: 0}}
+        assert loops["inner"]["register_tables"] == {
+            prog.reg_dict["also"].full_addr(): {"offset": 0, "values": words}
+        }
+
+
 def test_a_field_equal_at_every_point_uses_no_data_memory() -> None:
     """QICK's loop end cannot step conf, and a constant field needs no step."""
 
@@ -510,14 +612,18 @@ def test_a_constant_table_costs_no_more_than_any_other_in_a_join() -> None:
     assert starts == [max(x, 354) for x in latest_x for _y in range(3)]
 
 
+def _declare_addressed_pulse(prog: HandWritten | NativeLow, address: str) -> None:
+    prog.add_pulse(
+        ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
+    )
+    prog.add_reg(name=address)
+    prog.write_reg(dst=address, src=0)
+
+
 def test_pulses_by_register_share_one_swept_start() -> None:
     def build(count: int, point: int | None = None) -> HandWritten:
         def body(prog: HandWritten) -> None:
-            prog.add_pulse(
-                ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
-            )
-            prog.add_reg(name="address")
-            prog.write_reg(dst="address", src=0)
+            _declare_addressed_pulse(prog, "address")
             for _ in range(count):
                 prog.pulse_by_reg(1, "address", t=prog.cycles([20, 31, 47]))
                 prog.delay(1.0)
@@ -582,17 +688,16 @@ def test_the_low_level_program_stores_wave_tables_once(
 
 
 @pytest.mark.parametrize("program", [HandWritten, NativeLow])
+@pytest.mark.parametrize("address", ["address", "time_sum_0"])
 def test_register_pulses_a_constant_apart_share_one_table(
     program: type[HandWritten | NativeLow],
+    address: str,
 ) -> None:
     def body(prog: HandWritten | NativeLow) -> None:
-        prog.add_pulse(
-            ch=1, name="x", style="const", freq=80, phase=0, gain=0.2, length=0.1
-        )
-        prog.add_reg(name="address")
-        prog.write_reg(dst="address", src=0)
+        _declare_addressed_pulse(prog, address)
+        assert prog.add_reg(name=address, allow_reuse=True) == address
         for start in (0, 5, 300):
-            prog.pulse_by_reg(1, "address", t=prog.cycles([20, 31, 47], start))
+            prog.pulse_by_reg(1, address, t=prog.cycles([20, 31, 47], start))
             prog.delay(1.0)
 
     if program is HandWritten:
@@ -601,6 +706,22 @@ def test_register_pulses_a_constant_apart_share_one_table(
         assert_native_points(body)
     memory = program(body).compile_datamem()
     assert memory is not None and len(memory) == 3
+
+
+@pytest.mark.parametrize("last", [2**31 - 11, 2**31 - 1])
+def test_even_time_table_uses_dmem_only_if_the_extra_step_overflows(last: int) -> None:
+    def body(prog: HandWritten | NativeLow) -> None:
+        _declare_addressed_pulse(prog, "address")
+        prog.pulse_by_reg(1, "address", t=prog.cycles([last - 20, last - 10, last]))
+
+    assert_native_points(body)
+    assert_written_points(body)
+    for prog in (HandWritten(body), NativeLow(body)):
+        memory = prog.compile_datamem()
+        if last + 10 >= 2**31:
+            assert memory is not None and len(memory) == 3
+        else:
+            assert memory is None
 
 
 def _uneven_gain(prog: NativeLow) -> None:

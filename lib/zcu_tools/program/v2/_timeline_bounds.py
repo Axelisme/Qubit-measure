@@ -6,11 +6,22 @@ from numbers import Integral
 
 from qick.asm_v2 import CloseLoop, Macro, OpenLoop, QickParam, TimedMacro, WriteReg
 
-from ._timeline_guard import bounds
 from .ir.instructions import BaseInst
 from .macro.structure import MarkedCloseLoop, MarkedOpenLoop
 from .macro.table import TableSelection
-from .table_param import TableRawParam
+from .table_param import TableParam, TableRawParam
+
+
+def bounds(value: float | QickParam) -> tuple[float, float]:
+    """Return minimum/maximum us over every combination of linear sweep spans."""
+    if isinstance(value, TableParam):
+        return value.minval(), value.maxval()
+    if isinstance(value, QickParam):
+        return (
+            value.start + sum(min(0.0, s) for s in value.spans.values()),
+            value.start + sum(max(0.0, s) for s in value.spans.values()),
+        )
+    return value, value
 
 
 @dataclass(frozen=True)

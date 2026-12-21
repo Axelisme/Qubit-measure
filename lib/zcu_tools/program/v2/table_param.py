@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from itertools import pairwise
 from math import isfinite
-from typing import Never, override
+from typing import Never, overload, override
 
 import numpy as np
 from numpy.typing import NDArray
@@ -321,6 +321,16 @@ def adds_unrounded(a: float | QickParam, b: float | QickParam) -> bool:
     return not table or not all(
         isinstance(v, QickParam) and v.is_sweep() for v in (a, b)
     )
+
+
+@overload
+def add_unrounded_us(a: TableParam, b: float | QickParam) -> TableParam: ...
+
+
+@overload
+def add_unrounded_us(
+    a: float | QickParam, b: float | QickParam
+) -> float | QickParam: ...
 
 
 def add_unrounded_us(a: float | QickParam, b: float | QickParam) -> float | QickParam:

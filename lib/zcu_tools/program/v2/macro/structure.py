@@ -1,6 +1,5 @@
 """Native QICK operations annotated without replacing their control shell."""
 
-from collections.abc import Sequence
 from copy import copy
 
 from qick.asm_v2 import (
@@ -82,18 +81,6 @@ def writes_wave_memory(macro: Macro) -> bool:
     return isinstance(macro, WriteWmem)
 
 
-def _rotated_table(prog, values: Sequence[int]) -> int:
-    """Return the DMEM offset of values rotated by one row, sharing equal tables.
-
-    Only for tables the compiler reads at loop ends. Author data allocated with
-    add_dmem is never shared because its owner may rewrite it.
-    """
-    rotated = tuple((v + 2**31) % 2**32 - 2**31 for v in (*values[1:], values[0]))
-    if rotated not in prog.loop_table_offsets:
-        prog.loop_table_offsets[rotated] = prog.add_dmem(rotated)
-    return prog.loop_table_offsets[rotated]
-
-
 class SourcePulse(Pulse):
     """Native Pulse with a diagnostic source_name around its full expansion.
 
@@ -137,11 +124,13 @@ class MarkedOpenLoop(OpenLoop):
                 raw = getattr(wave, par)
                 if not isinstance(raw, TableRawParam) or raw.loop != self.name:
                     continue
-                raw.to_steps(prog.loop_dict)
-                step = raw.even_step
-                needs_step = step != 0 and par in _UNSTEPPED
-                if step is None or needs_step or prog.body_writes_waves:
-                    fields[field] = _rotated_table(prog, raw.values)
+                step = prog.table_step(
+                    raw,
+                    can_increment=par not in _UNSTEPPED,
+                    must_reload=prog.body_writes_waves,
+                )
+                if step is None:
+                    fields[field] = prog.loop_table_offset(raw)
                 elif step:
                     # QICK finds the field through par and keeps steps on the
                     # parameter, which the author may have used elsewhere too.
@@ -210,7 +199,7 @@ class MarkedCloseLoop(CloseLoop):
             if address not in tables:
                 raw.to_steps(prog.loop_dict)
                 tables[address] = {
-                    "offset": _rotated_table(prog, raw.values),
+                    "offset": prog.loop_table_offset(raw),
                     "values": raw.values,
                 }
                 prog.add_reg(name="scratch", allow_reuse=True)
@@ -240,6 +229,50 @@ TIME_READERS = frozenset(
 )
 
 
+def bind_output_time(source: TimedMacro, register: str) -> None:
+    """Give this occurrence's QICK expansion its resolved output register.
+
+    Only for built-in playback whose start the timeline already converted.
+    The timeline owns the matching time query, not a second QICK conversion.
+    """
+    source.t_regs["t"] = register
+
+
+def playback_length(prog: QickProgramV2, source: Pulse) -> float | QickParam:
+    """Resolve a managed pulse in us, enforcing QICK Pulse's declaration checks.
+
+    QICK preprocess combines these checks with timestamp arithmetic that
+    cannot add two sweeps containing a table. Leave waveform decoding to QICK.
+    """
+    if source.name not in prog.pulses:
+        raise RuntimeError(
+            f"trying to play pulse {source.name}, but it hasn't been defined"
+        )
+    pulse = prog.pulses[source.name]
+    if pulse.gen_chs is None or source.ch not in pulse.gen_chs:
+        raise RuntimeError(
+            f"trying to play pulse {source.name} on generator {source.ch}, "
+            f"but the pulse was only defined for gens {pulse.gen_chs}"
+        )
+    return pulse.get_length()
+
+
+def time_occurrence[T: TimedMacro](source: T) -> T:
+    """Bind QICK time conversion and subclass preprocessing to one emission."""
+    # QICK macros are SimpleNamespaces. copy.copy would call the subclass
+    # constructor with no arguments, which author macros need not support.
+    occurrence = TimedMacro.__new__(type(source))
+    vars(occurrence).update(vars(source))
+    # For a subclass with slots, Python returns (namespace, slot values).
+    state = object.__getstate__(source)
+    if isinstance(state, tuple):
+        for name, value in state[1].items():
+            object.__setattr__(occurrence, name, value)
+    occurrence.t_params = {}
+    occurrence.t_regs = {}
+    return occurrence
+
+
 class SharedTimeMacro(TimedMacro):
     """Run one macro of TIME_READERS with its swept times in shared registers."""
 
@@ -251,8 +284,7 @@ class SharedTimeMacro(TimedMacro):
         return repr(self.source)
 
     def preprocess(self, prog) -> None:
-        with prog.shared_sweep_registers() as self.sums:
-            self.source.preprocess(prog)
+        self.sums = prog.preprocess_time_reader(self.source)
 
     def translate(self, prog) -> None:
         for macro in [*self.sums, self.source]:

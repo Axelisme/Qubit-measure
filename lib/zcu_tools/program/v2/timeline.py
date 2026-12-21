@@ -49,7 +49,6 @@ from ._timeline_macros import (
 )
 from ._timeline_outputs import (
     TimelineObservedPulse,
-    TimelineObservedTrigger,
     TimelinePlacedConfig,
     TimelinePlacedPulse,
     TimelinePlacedTrigger,
@@ -786,23 +785,10 @@ class TimelineProgramV2(MyProgramV2):
         """
         super().set_timestamp(val, gen_ch=gen_ch, ro_ch=ro_ch)
         book = self._timeline_book
-        if not book.native_only:
-            if gen_ch is not None:
-                book.record_native(self, gen_ch, val, generator=True)
-            if ro_ch is not None:
-                book.runtime_ros.pop(ro_ch, None)
-                book.record_native(self, ro_ch, val, generator=False)
-            for loop in book.loop_timelines:
-                if gen_ch is not None:
-                    loop.written_channels.add((True, gen_ch))
-                if ro_ch is not None:
-                    loop.written_channels.add((False, ro_ch))
-            if book.repeats:
-                frame = book.repeats[-1]
-                if gen_ch is not None:
-                    frame.written_gens.add(gen_ch)
-                if ro_ch is not None:
-                    frame.written_ros.add(ro_ch)
+        if gen_ch is not None:
+            book.channel_write(self, gen_ch, val, generator=True)
+        if ro_ch is not None:
+            book.channel_write(self, ro_ch, val, generator=False)
 
     def decrement_timestamps(self, t: float | QickParam | None) -> None:
         """Rebase all relative ends when QICK moves reference by t us.
@@ -811,24 +797,6 @@ class TimelineProgramV2(MyProgramV2):
         Ends use a pointwise zero floor. A crossing floor promotes only that
         expression to runtime cycles; signed overflow fails during compile.
         """
-        self._timeline_book.require_reference_advance()
-        if isinstance(t, TableParam):
-            book = self._timeline_book
-            if book.native_only:
-                return
-            for channels, runtime, generator in (
-                (self.gen_chs, book.runtime_gens, True),
-                (self.ro_chs, book.runtime_ros, False),
-            ):
-                for ch in channels:
-                    if ch not in runtime:
-                        end = self.get_timestamp(
-                            gen_ch=ch if generator else None,
-                            ro_ch=None if generator else ch,
-                        )
-                        runtime[ch] = book.math.capture(end)
-        else:
-            super().decrement_timestamps(t)
         if t is not None:
             self._timeline_book.decrement(t)
 
@@ -1120,15 +1088,13 @@ class TimelineProgramV2(MyProgramV2):
         """
         timeline = timeline if timeline is not None else self._timeline_default
         super().trigger(*args, **kwargs)
-        source = self._pop_native(Trigger)
         if timeline is not None:
+            source = self._pop_native(Trigger)
             if source.t is None:
                 raise ValueError("timeline trigger does not support t=None")
             self.append_macro(
                 TimelinePlacedTrigger(self._timeline_book, timeline, source)
             )
-        else:
-            self.append_macro(TimelineObservedTrigger(self._timeline_book, source))
 
     def pulse(
         self, ch: int, name: str, *args, timeline: str | None = None, **kwargs

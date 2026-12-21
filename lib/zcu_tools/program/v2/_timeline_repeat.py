@@ -29,18 +29,12 @@ from ._timeline_runtime import (
 )
 from ._timeline_state import LoopTimelineFrame, PathState, TimelineBook
 from .macro.write_reg import WriteRegOp, fits_literal
-from .modules.util import get_fclk
 
 
 def _end(
     register: str, expression: TimeExpression, covers: tuple[Time, ...] = ()
 ) -> RuntimeEnd:
-    if unbounded_time(expression):
-        return RuntimeEnd(register, 0, None, covers=covers, expression=expression)
-    limits = projected_expression_bounds(expression)
-    return RuntimeEnd(
-        register, limits.minimum, limits.maximum, covers=covers, expression=expression
-    )
+    return RuntimeEnd(register, covers=covers, expression=expression)
 
 
 def _pointer_offsets(
@@ -94,8 +88,6 @@ class LoopTimelineEnter:
         progress = cycle_axis(storage.register, 0, None)
         origin = RuntimeEnd(
             storage.register,
-            0,
-            None,
             expression=add_time(
                 time_expression(prog, entry), TimeVariable(terms=((progress, 1),))
             ),
@@ -531,17 +523,7 @@ class LoopTimelineExit(Macro):
                 continue
             first = choose_time(*starts, maximum=False)
             tail = book.native_expression(prog, ch, generator=True)
-            guard = PulseGuard(
-                ch, unbounded=unbounded_time(first) or unbounded_time(tail)
-            )
-            if not guard.unbounded:
-                try:
-                    lower = book.math.time_parameter(_end("s0", first))
-                    upper = book.math.time_parameter(_end("s0", tail))
-                except RuntimeError:
-                    lower = projected_expression_bounds(first).minimum / get_fclk(prog)
-                    upper = projected_expression_bounds(tail).maximum / get_fclk(prog)
-                guard = PulseGuard(ch, shifts=(), floors=(upper,), limits=(lower,))
+            guard = PulseGuard.placed(ch, first, tail)
             book.repeats[-1].pulse_guards[ch].then(guard)
 
     def _check_backedge(

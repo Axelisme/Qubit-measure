@@ -2,11 +2,12 @@
 
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
-from typing import TypedDict, override
+from dataclasses import dataclass
+from typing import NamedTuple, TypedDict, override
 
 import numpy as np
 from numpy.typing import NDArray
-from qick.asm_v2 import QickProgramV2, QickRawParam
+from qick.asm_v2 import Macro, QickParam, QickProgramV2, QickRawParam, TimedMacro
 
 from .macro.write_reg import WriteRegOp, fits_literal
 from .table_param import CycleTable, TableRawParam
@@ -20,16 +21,50 @@ class _RegisterOptions(TypedDict, total=False):
     init: QickRawParam
 
 
+@dataclass(frozen=True)
+class TimeOperand:
+    """Read register (a QICK name or alias) plus offset in signed tProc cycles."""
+
+    register: str
+    offset: int = 0
+
+
+class ConvertedTime(NamedTuple):
+    """QICK's rounded microseconds and the literal cycles or register to read."""
+
+    rounded: QickParam
+    operand: int | str
+
+
+class _TimeReader:
+    """QICK preprocess view for exact macro types that only read converted times.
+
+    TimedMacro.convert_time requests a sweep through add_reg. Program hooks
+    stay bound to the real program, so their own allocations are writable.
+    """
+
+    def __init__(self, program: "ProgramResourcesMixin") -> None:
+        self.program = program
+
+    def __getattr__(self, name: str):
+        return getattr(self.program, name)
+
+    def add_reg(self, *, init: QickRawParam) -> str:
+        return self.program.read_time_register(init)
+
+
 class ProgramResourcesMixin(QickProgramV2):
     """Add int32 dmem, shared compiler sweep registers and protected readout routes.
 
+    loop_table_offsets maps rotated signed int32 words to their shared DMEM
+    offset for compiler-owned loop loads, independent of the updating loop.
     Base of every v2 program. Other QICK declaration and compilation behavior
     is unchanged. Arguments pass to QickProgramV2.
     """
 
     def __init__(self, *args, **kwargs):
-        # Set inside shared_sweep_registers: the sums its code needs formed first.
-        self._time_sums: list[WriteRegOp] | None = None
+        self._time_sums: dict[TimeOperand, str] | None = None
+        self._sum_registers: list[str] = []
         # Registers of the compiler's own sweeps in this compile, one per equal
         # sweep: tables by their cycles, linear sweeps by start word and
         # (loop, nonzero step) pairs.
@@ -40,6 +75,7 @@ class ProgramResourcesMixin(QickProgramV2):
     def _init_declarations(self) -> None:
         # QICK starts every build here, so a rebuild never keeps the last one's data.
         self._dmem_buffer: list[int] = []
+        self.loop_table_offsets: dict[tuple[int, ...], int] = {}
         self._template_names: set[str] = set()
         self._protected_gen_routes: dict[int, str] = {}
         self._protected_ro_routes: dict[int, str] = {}
@@ -47,6 +83,7 @@ class ProgramResourcesMixin(QickProgramV2):
 
     def _make_asm(self) -> None:
         # QICK forgets every register at the start of a build.
+        self._sum_registers.clear()
         self._table_registers.clear()
         self._line_registers.clear()
         super()._make_asm()
@@ -65,24 +102,6 @@ class ProgramResourcesMixin(QickProgramV2):
         choose. init is an optional swept initial value. Each author call returns
         its own register, even for an equal init; only allow_reuse borrows one.
         """
-        if (
-            self._time_sums is not None
-            and init is not None
-            and name is None
-            and addr is None
-            and not allow_reuse
-        ):
-            return self._shared_sweep_register(init, self._time_sums)
-        return self._own_register(name, addr, init, allow_reuse=allow_reuse)
-
-    def _own_register(
-        self,
-        name: str | None,
-        addr: int | None,
-        init: QickRawParam | None,
-        *,
-        allow_reuse: bool = False,
-    ) -> str:
         # QICK's annotations omit None although omission requests automatic allocation.
         options: _RegisterOptions = {}
         if name is not None:
@@ -95,22 +114,53 @@ class ProgramResourcesMixin(QickProgramV2):
 
     @contextmanager
     def shared_sweep_registers(self) -> Generator[list[WriteRegOp]]:
-        """Give equal unnamed sweeps requested in this compiler scope one register.
+        """Collect the temporary loads needed by one native time reader.
 
-        Use it only around the preprocess of one macro that reads these
-        registers: the loop ends own every write. A table a constant away from a
-        stored one gets a temporary register instead. Translate the yielded
-        writes just before that macro to fill the temporaries.
-
-        A Program hook the macro calls, such as an overridden set_timestamp, also
-        runs in this scope. It must name any register it wants to write.
+        Use the yielded instructions immediately before translating that reader.
+        A nested reader must not borrow partially prepared sums from its caller.
         """
         previous = self._time_sums
-        self._time_sums = sums = []
+        self._time_sums = {}
+        sums: list[WriteRegOp] = []
         try:
             yield sums
+            for operand, target in self._time_sums.items():
+                sums.append(
+                    WriteRegOp(
+                        dst=target, lhs=operand.register, op="+", rhs=operand.offset
+                    )
+                )
         finally:
             self._time_sums = previous
+
+    def preprocess_time_reader(self, macro: Macro) -> list[WriteRegOp]:
+        """Preprocess a known read-only macro and return its register setup.
+
+        Never pass an author subclass. Propagate QICK conversion and capacity errors.
+        """
+        with self.shared_sweep_registers() as sums:
+            macro.preprocess(_TimeReader(self))
+        return sums
+
+    def convert_scalar_or_linear_time(self, value: float | QickParam) -> ConvertedTime:
+        """Convert microseconds to a native operand, sharing equal linear sweeps.
+
+        Use table_operand for tables. Raise ValueError for missing time and
+        propagate QICK loop, conversion and register exhaustion errors.
+        """
+        reader = TimedMacro()
+        rounded = reader.convert_time(_TimeReader(self), value, "t")
+        if rounded is None:
+            raise ValueError("timeline time cannot be None")
+        return ConvertedTime(rounded, reader.t_regs["t"])
+
+    def writable_time_target(self, target: str | None) -> str | None:
+        """Use the requested destination unless loop updates own it.
+
+        None tells the instruction planner to allocate a fresh temporary.
+        """
+        register = None if target is None else self.reg_dict.get(target)
+        return None if register is not None and register.init is not None else target
 
     def shared_table_register(self, table: CycleTable) -> tuple[str, int] | None:
         """Return a shared register and the literal cycles that turn it into table.
@@ -125,43 +175,100 @@ class ProgramResourcesMixin(QickProgramV2):
 
     def _time_sum_register(self, index: int) -> str:
         """Return the temporary register for sum number index of one macro."""
-        return self.add_reg(name=f"time_sum_{index}", allow_reuse=True)
+        # Reuse only compiler-owned slots. An author may own any logical name.
+        if index == len(self._sum_registers):
+            self._sum_registers.append(self.add_reg())
+        return self._sum_registers[index]
 
-    def _shared_sweep_register(self, init: QickRawParam, sums: list[WriteRegOp]) -> str:
-        """Return the register of an equal compiler sweep, allocating the first.
+    def read_time_register(self, init: QickRawParam) -> str:
+        """Resolve QICK's stepped time for a register-only instruction.
 
-        For a table a constant away from a stored one, append its sum to sums.
+        A displaced table requires a temporary in the current reader scope.
+        Raise RuntimeError for unresolved steps, missing scope or exhausted registers.
         """
         if not isinstance(init, TableRawParam):
-            if init.steps is None:
-                raise RuntimeError("a sweep register needs its steps resolved first")
-            steps = {loop: s["step"] for loop, s in init.steps.items() if s["step"]}
-            line = (init.start, frozenset(steps.items()))
-            if line not in self._line_registers:
-                self._line_registers[line] = self._own_register(None, None, init)
-            return self._line_registers[line]
-        table = CycleTable(init.loop, init.values)
-        near = self.shared_table_register(table)
-        if near is not None and near[1]:
-            register, cycles = near
-            for made in sums:
-                if (made.lhs, made.rhs) == near:
-                    return made.dst
-            target = self._time_sum_register(len(sums))
-            sums.append(WriteRegOp(dst=target, lhs=register, op="+", rhs=cycles))
-            return target
-        if table not in self._table_registers:
-            step = init.even_step
-            # A linear sweep steps once past its last point before it resets.
-            if step is None or abs(init.values[-1] + step) >= 2**31:
-                register = self._own_register(None, None, init)
-            else:
-                spans = {init.loop: step * (len(init.values) - 1)} if step else {}
-                linear = QickRawParam(init.par, init.start, spans)
-                linear.to_steps(self.loop_dict)
-                register = self._shared_sweep_register(linear, sums)
-            self._table_registers[table] = register
-        return self._table_registers[table]
+            return self._linear_register(init)
+        operand = self.table_operand(
+            CycleTable(init.loop, init.values), allow_literal=False
+        )
+        if not operand.offset:
+            return operand.register
+        if self._time_sums is None:
+            raise RuntimeError("a time sum requires a native reader")
+        if operand not in self._time_sums:
+            self._time_sums[operand] = self._time_sum_register(len(self._time_sums))
+        return self._time_sums[operand]
+
+    def _linear_register(self, init: QickRawParam) -> str:
+        if init.steps is None:
+            raise RuntimeError("a sweep register needs its steps resolved first")
+        steps = {loop: s["step"] for loop, s in init.steps.items() if s["step"]}
+        line = (init.start, frozenset(steps.items()))
+        if line not in self._line_registers:
+            self._line_registers[line] = self.add_reg(init=init)
+        return self._line_registers[line]
+
+    def table_step(
+        self,
+        raw: TableRawParam,
+        *,
+        can_increment: bool = True,
+        must_reload: bool = False,
+    ) -> int | None:
+        """Validate the loop and return a fixed word increment, or None for DMEM.
+
+        Set can_increment=False for fields without an adder. An untouched
+        constant needs no increment even on those fields.
+        Set must_reload when a body write could invalidate the previous word.
+        Raise ValueError for an unknown loop or mismatched point count.
+        """
+        raw.to_steps(self.loop_dict)
+        if must_reload:
+            return None
+        step = raw.even_step
+        if step == 0 or can_increment:
+            return step
+        return None
+
+    def loop_table_offset(self, raw: TableRawParam) -> int:
+        """Store a validated table for loop-end loads and return its DMEM word offset.
+
+        The initial word is already in the register or WMEM. Rotate it to the
+        final row for reset. Only compiler-owned loads share the same bit patterns.
+        The native loop reserves its own load scratch register.
+        """
+        words = raw.values
+        rotated = tuple((v + 2**31) % 2**32 - 2**31 for v in (*words[1:], words[0]))
+        if rotated not in self.loop_table_offsets:
+            self.loop_table_offsets[rotated] = self.add_dmem(rotated)
+        return self.loop_table_offsets[rotated]
+
+    def table_operand(
+        self, table: CycleTable, *, allow_literal: bool = True
+    ) -> TimeOperand:
+        """Place a cycle table at first read, allowing a signed ALU displacement.
+
+        With allow_literal=False, keep constants in registers too. The reader must
+        materialize any displacement before the instruction. Raise ValueError for
+        an invalid loop or RuntimeError on register exhaustion.
+        """
+        raw = TableRawParam(table.loop, table.words)
+        step = self.table_step(raw)
+        if allow_literal and step == 0 and fits_literal(table.words[0]):
+            return TimeOperand("s0", table.words[0])
+        shared = self.shared_table_register(table)
+        if shared is not None:
+            return TimeOperand(*shared)
+        # A linear sweep steps once past its last point before it resets.
+        if step is None or abs(table.words[-1] + step) >= 2**31:
+            register = self.add_reg(init=raw)
+        else:
+            spans = {table.loop: step * (len(table.words) - 1)} if step else {}
+            linear = QickRawParam(raw.par, raw.start, spans)
+            linear.to_steps(self.loop_dict)
+            register = self._linear_register(linear)
+        self._table_registers[table] = register
+        return TimeOperand(register)
 
     def allocate_template_name(self, base: str) -> str:
         """Reserve a program-local QICK pulse/config template name.

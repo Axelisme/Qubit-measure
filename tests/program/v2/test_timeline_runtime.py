@@ -12,7 +12,7 @@ from qick.asm_v2 import (
     QickSweep1D,
     WriteReg,
 )
-from zcu_tools.program.v2 import ir
+from zcu_tools.program.v2 import TableParam, ir
 from zcu_tools.program.v2.modules import LoadValue
 from zcu_tools.program.v2.timeline import TimelineProgramV2
 
@@ -437,8 +437,7 @@ def test_known_affine_register_getter_returns_actual_time_without_rescheduling()
     assert shots(prog) == before
 
 
-@pytest.mark.parametrize("as_array", [False, True])
-def test_nonaffine_author_table_time_getter_rejects_array_and_scalar(as_array):
+def test_nonaffine_author_table_time_getter_tracks_loaded_points():
     loader = LoadValue("time", [5, 10, 6], "scan", "loaded")
 
     def body(prog):
@@ -448,8 +447,11 @@ def test_nonaffine_author_table_time_getter_rejects_array_and_scalar(as_array):
 
     prog = program(body, initialize=lambda p: p.declare(loader))
     for tag in ("end", "pulse"):
-        with pytest.raises(RuntimeError, match="non-affine"):
-            prog.get_time_param(tag, "t", as_array=as_array)
+        value = prog.get_time_param(tag, "t")
+        assert isinstance(value, TableParam)
+        assert value.loop == "scan"
+        points = prog.get_time_param(tag, "t", as_array=True)
+        assert points * TPROC_MHZ == pytest.approx([5, 10, 6])
 
 
 @pytest.mark.parametrize("synchronize", [False, True])

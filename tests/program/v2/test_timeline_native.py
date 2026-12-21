@@ -2,10 +2,10 @@
 
 import pytest
 from qick.asm_v2 import QickSweep1D, Trigger
-from zcu_tools.program.v2 import LoadValue, ir
+from zcu_tools.program.v2 import LoadValue, TableParam, ir
 from zcu_tools.program.v2.timeline import TimelineProgramV2
 
-from tests.program._profiles import RO_MHZ, TPROC_MHZ, load_soccfg
+from tests.program._profiles import GEN_MHZ, RO_MHZ, TPROC_MHZ, load_soccfg
 from tests.program._timing_expectations import (
     generator_duration,
     readout_duration,
@@ -13,6 +13,7 @@ from tests.program._timing_expectations import (
 )
 
 from .timing_support import shots as _shots
+from .timing_support import waves
 
 PROFILE = load_soccfg(2, 1)
 PULSE_END = tproc_ceil(PROFILE, generator_duration(PROFILE, 0.1))
@@ -49,6 +50,226 @@ def _program(body, initialize=None):
             body(self)
 
     return Program(load_soccfg(2, 1), reps=1, initial_delay=0, relax_delay=0)
+
+
+@pytest.mark.parametrize("origin", ["other_loop", "runtime", "zero"])
+def test_native_auto_rounds_the_actual_length_at_each_origin(origin: str) -> None:
+    def initialize(prog: TimelineProgramV2) -> None:
+        if origin == "other_loop":
+            prog.add_loop("start", 2)
+        if origin == "runtime":
+            prog.add_reg("start")
+            prog.add_dmem([31])
+        prog.add_loop("point", 3)
+        prog.add_pulse(
+            0,
+            "drive",
+            style="const",
+            freq=80,
+            phase=0,
+            gain=0.2,
+            length=TableParam("point", [40, 80, 60]) / GEN_MHZ,
+        )
+        prog.add_pulse(
+            0, "probe", style="const", freq=80, phase=0, gain=0.2, length=38 / GEN_MHZ
+        )
+
+    def body(prog: TimelineProgramV2) -> None:
+        if origin == "runtime":
+            prog.read_dmem("start", 0)
+            prog.timeline_inc("start")
+        elif origin == "zero":
+            prog.timeline_inc(TableParam("point", [0, 0, 0]))
+        else:
+            prog.timeline_inc(TableParam("start", [20, 31]) / TPROC_MHZ)
+        prog.pulse(0, "drive", timeline="default")
+        prog.pulse(0, "probe", t="auto", tag="first")
+        prog.pulse(0, "probe", t="auto")
+
+    prog = _program(body, initialize)
+    starts = {"other_loop": [20, 31], "runtime": [31], "zero": [0]}[origin]
+    ratio = TPROC_MHZ / GEN_MHZ
+    assert [waves(shot) for shot in _shots(prog)] == [
+        [start, start + round(n * ratio), start + round((n + 38) * ratio)]
+        for start in starts
+        for n in (40, 80, 60)
+    ]
+    if origin == "runtime":
+        with pytest.raises(RuntimeError, match="runtime-only"):
+            prog.get_time_param("first", "t")
+
+
+def test_scalar_auto_delay_notifies_program_of_reference_advance() -> None:
+    advances: list[int] = []
+
+    class WithHook(TimelineProgramV2):
+        def _initialize(self, cfg):
+            self.declare_gen(0, nqz=1)
+
+        def _body(self, cfg):
+            self.delay_auto(43 / TPROC_MHZ)
+
+        def decrement_timestamps(self, t) -> None:
+            if t is not None:
+                advances.append(self.us2cycles(float(t)))
+            super().decrement_timestamps(t)
+
+    WithHook(PROFILE, reps=1, initial_delay=0, relax_delay=0)
+    assert advances.count(43) == 1
+
+
+def test_native_auto_delay_rounds_the_physical_tail_once() -> None:
+    starts = [20, 31, 47]
+
+    def initialize(prog: TimelineProgramV2) -> None:
+        prog.add_loop("point", len(starts))
+        prog.add_pulse(
+            0, "drive", style="const", freq=80, phase=0, gain=0.2, length=60 / GEN_MHZ
+        )
+
+    def body(prog: TimelineProgramV2) -> None:
+        start = TableParam("point", starts) / TPROC_MHZ
+        prog.pulse(0, "drive", t=start, timeline="default")
+        prog.delay_auto(0)
+        prog.pulse(1, "p1", t=0)
+
+    prog = _program(body, initialize)
+    assert [waves(shot)[1] for shot in _shots(prog)] == [
+        start + round(60 * TPROC_MHZ / GEN_MHZ) for start in starts
+    ]
+
+
+def test_named_auto_keeps_fractional_native_end_after_table_delay() -> None:
+    length = 36 / GEN_MHZ
+
+    def initialize(prog: TimelineProgramV2) -> None:
+        prog.add_loop("point", 3)
+        prog.add_pulse(
+            0, "drive", style="const", freq=80, phase=0, gain=0.2, length=length
+        )
+
+    def body(prog: TimelineProgramV2) -> None:
+        prog.pulse(0, "drive", t=0)
+        prog.delay(TableParam("point", [1, 2, 3]) / TPROC_MHZ)
+        prog.pulse(0, "p0", t="auto", timeline="default")
+
+    prog = _program(body, initialize)
+    end = tproc_ceil(PROFILE, generator_duration(PROFILE, length))
+    assert [waves(shot)[1] for shot in _shots(prog)] == [end] * 3
+
+
+def test_swept_sync_debits_an_independent_native_channel() -> None:
+    def body(prog: TimelineProgramV2) -> None:
+        prog.pulse(1, "p1", t=120 / TPROC_MHZ)
+        prog.timeline_inc(TableParam("point", [20, 100, 180]) / TPROC_MHZ)
+        prog.delay_by_timeline()
+        prog.pulse(1, "p1", t="auto", tag="after")
+
+    prog = _program(body, lambda p: p.add_loop("point", 3))
+    end = 120 + round(generator_duration(PROFILE, 0.1) * TPROC_MHZ)
+    assert prog.get_time_param(
+        "after", "t", as_array=True
+    ) * TPROC_MHZ == pytest.approx([end - 20, end - 100, 0])
+    assert [waves(shot) for shot in _shots(prog)] == [
+        [120, end],
+        [120, end],
+        [120, 180],
+    ]
+
+
+def test_auto_delay_only_selects_adc_but_debits_every_channel() -> None:
+    def body(prog: TimelineProgramV2) -> None:
+        prog.pulse(1, "p1", t=200 / TPROC_MHZ)
+        prog.trigger(
+            [0],
+            t=TableParam("point", [20, 31, 90]) / TPROC_MHZ,
+            width=1 / TPROC_MHZ,
+            timeline="default",
+        )
+        prog.delay_auto(gens=False, ros=True, tag="adc")
+        prog.pulse(1, "p1", t="auto", tag="after")
+
+    prog = _program(body, lambda p: p.add_loop("point", 3))
+    window = round(readout_duration(PROFILE, 0.4) * TPROC_MHZ)
+    end = 200 + round(generator_duration(PROFILE, 0.1) * TPROC_MHZ)
+    assert prog.get_time_param("adc", "t", as_array=True) * TPROC_MHZ == pytest.approx(
+        [20 + window, 31 + window, 90 + window]
+    )
+    assert [waves(shot) for shot in _shots(prog)] == [
+        [200, end],
+        [200, end],
+        [200, 90 + window],
+    ]
+
+
+def test_auto_delay_with_no_selected_channels_ignores_table_offset() -> None:
+    def body(prog: TimelineProgramV2) -> None:
+        prog.delay_auto(
+            TableParam("point", [5, 8, 21]) / TPROC_MHZ, gens=False, ros=False
+        )
+        prog.pulse(1, "p1", t=0)
+
+    prog = _program(body, lambda p: p.add_loop("point", 3))
+    assert [waves(shot) for shot in _shots(prog)] == [[0], [0], [0]]
+
+
+def test_register_delay_debits_unselected_generator_by_register_too() -> None:
+    def body(prog: TimelineProgramV2) -> None:
+        prog.write_reg("advance", 50)
+        prog.pulse(1, "p1", t=120 / TPROC_MHZ)
+        prog.delay_reg_auto("advance", gens=False, ros=True)
+        prog.pulse(1, "p1", t="auto")
+
+    prog = _program(body, lambda p: p.add_reg("advance"))
+    end = 120 + round(generator_duration(PROFILE, 0.1) * TPROC_MHZ)
+    assert waves(_shots(prog)[0]) == [120, end]
+
+
+def test_sync_after_two_independent_table_increments() -> None:
+    def initialize(prog: TimelineProgramV2) -> None:
+        prog.add_loop("x", 2)
+        prog.add_loop("y", 3)
+
+    def body(prog: TimelineProgramV2) -> None:
+        prog.timeline_inc(134 / TPROC_MHZ)
+        prog.delay(TableParam("x", [0, 17]) / TPROC_MHZ)
+        prog.timeline_inc(TableParam("y", [90, 75, 0]) / TPROC_MHZ)
+        prog.delay_by_timeline()
+        prog.pulse(1, "p1", t=0)
+
+    prog = _program(body, initialize)
+    assert [waves(s) for s in _shots(prog)] == [[224], [209], [134]] * 2
+
+
+def test_native_auto_retains_fractional_tail_after_reference_debit() -> None:
+    def initialize(prog: TimelineProgramV2) -> None:
+        prog.add_loop("point", 3)
+        prog.add_pulse(
+            0,
+            "drive",
+            style="const",
+            freq=80,
+            phase=0,
+            gain=0.2,
+            length=TableParam("point", [40, 80, 60]) / GEN_MHZ,
+        )
+
+    def body(prog: TimelineProgramV2) -> None:
+        start = TableParam("point", [20, 31, 47]) / TPROC_MHZ
+        prog.pulse(0, "drive", t=start, timeline="default")
+        prog.delay(TableParam("point", [2, 3, 7]) / TPROC_MHZ)
+        prog.pulse(0, "drive", t="auto", tag="after")
+
+    prog = _program(body, initialize)
+    expected = [
+        start + round(n * TPROC_MHZ / GEN_MHZ)
+        for start, n in zip([20, 31, 47], [40, 80, 60], strict=True)
+    ]
+    assert [waves(shot)[1] for shot in _shots(prog)] == expected
+    times = prog.get_time_param("after", "t", as_array=True)
+    assert times * TPROC_MHZ == pytest.approx(
+        [t - debit for t, debit in zip(expected, [2, 3, 7], strict=True)]
+    )
 
 
 def _shot(prog):
@@ -402,6 +623,20 @@ def test_native_fractional_trigger_retains_qick_outputs_and_waits_actual_adc():
     ]
     (wait,) = [i for i in prog.prog_list if i["CMD"] == "WAIT"]
     assert wait["TIME"] == f"@{ADC_TOUCH}"
+
+
+def test_appended_native_trigger_cannot_prove_a_later_adc_window_safe() -> None:
+    def body(prog: TimelineProgramV2) -> None:
+        prog.write_reg("s_out_time", 200)
+        prog.append_macro(
+            Trigger(
+                ros=[0], tts=None, pins=None, t=None, width=None, ddr4=False, mr=False
+            )
+        )
+        prog.trigger([0], t=200 / TPROC_MHZ, timeline="default")
+
+    with pytest.raises(ValueError, match=UNKNOWN_ADC_TAIL):
+        _program(body)
 
 
 @pytest.mark.parametrize("control", ["flat", "branch", "repeat"])

@@ -6,6 +6,7 @@ from math import ceil
 
 import pytest
 from qick.asm_v2 import Macro, Pulse, QickSweep1D, WriteReg
+from zcu_tools.program.v2 import TableParam
 from zcu_tools.program.v2.timeline import CycleBounds, TimelineProgramV2
 
 from tests.program._profiles import GEN_MHZ, RO_MHZ, TPROC_MHZ, load_soccfg
@@ -28,6 +29,7 @@ def _program(
     initialize: Callable[[TimelineProgramV2], None] | None = None,
     *,
     reps: int = 1,
+    fabric_clock: float | None = None,
 ) -> TimelineProgramV2:
     class Program(TimelineProgramV2):
         def _initialize(self, cfg):
@@ -48,7 +50,10 @@ def _program(
         def _body(self, cfg):
             body(self)
 
-    return Program(load_soccfg(2, 1), reps=reps, initial_delay=0, relax_delay=0)
+    profile = load_soccfg(2, 1)
+    if fabric_clock is not None:
+        profile["gens"][0]["f_fabric"] = fabric_clock
+    return Program(profile, reps=reps, initial_delay=0, relax_delay=0)
 
 
 class _CountRegister(Macro):
@@ -950,6 +955,177 @@ def test_repeat_register_count_cannot_alias_its_counter():
 
     with pytest.raises(ValueError, match="differ.*counter"):
         _program(body)
+
+
+def _repeat_pair(
+    second: TableParam,
+    advance: int = 400,
+    *,
+    register: bool = False,
+) -> TimelineProgramV2:
+    def initialize(prog: TimelineProgramV2) -> None:
+        prog.add_loop("point", 3)
+        if second.loop != "point":
+            prog.add_loop(second.loop, 3)
+        if register:
+            prog.add_reg("count")
+        prog.add_pulse(
+            0, "drive", style="const", freq=80, phase=0, gain=0.2, length=15 / TPROC_MHZ
+        )
+
+    def body(prog: TimelineProgramV2) -> None:
+        if register:
+            prog.write_reg("count", 2)
+        with prog.repeat(
+            "pair", "count" if register else 2, range_hint=(0, 2) if register else None
+        ):
+            prog.fork("default", into=["first", "second"])
+            prog.pulse(
+                0,
+                "drive",
+                t=TableParam("point", [20, 80, 150]) / TPROC_MHZ,
+                timeline="first",
+            )
+            prog.pulse(
+                0,
+                "drive",
+                t=second / TPROC_MHZ,
+                timeline="second",
+            )
+            prog.timeline_inc(advance / TPROC_MHZ)
+            prog.delay_by_timeline()
+
+    return _program(body, initialize, reps=2, fabric_clock=TPROC_MHZ)
+
+
+def test_repeat_checks_native_table_pulse_on_independent_length_axis() -> None:
+    def initialize(prog: TimelineProgramV2) -> None:
+        prog.add_loop("start", 2)
+        prog.add_loop("width", 2)
+        prog.add_pulse(
+            0, "first", style="const", freq=80, phase=0, gain=0.2, length=15 / TPROC_MHZ
+        )
+        prog.add_pulse(
+            0,
+            "last",
+            style="const",
+            freq=80,
+            phase=0,
+            gain=0.2,
+            length=TableParam("width", [15, 22]) / TPROC_MHZ,
+        )
+
+    def body(prog: TimelineProgramV2) -> None:
+        with prog.repeat("pair", 2):
+            prog.pulse(0, "first", t=20 / TPROC_MHZ, timeline="default")
+            start = TableParam("start", [38, 39]) / TPROC_MHZ
+            prog.append_macro(Pulse(ch=0, name="last", t=start))
+            prog.delay_by_timeline()
+
+    # The longest native pulse ends at 60 or 61, past the next start at 55.
+    with pytest.raises(ValueError, match="channel 0.*overlap"):
+        _program(body, initialize, fabric_clock=TPROC_MHZ)
+
+
+def test_repeat_compares_pulse_tables_at_the_same_scan_point() -> None:
+    result = _shots(_repeat_pair(TableParam("point", [40, 100, 170])))
+    assert [_waves(shot) for shot in result] == [
+        [20, 40, 420, 440],
+        [80, 100, 480, 500],
+        [150, 170, 550, 570],
+    ] * 2
+    assert [shot.body_end_cycle - shot.start_cycle for shot in result] == [800] * 6
+
+
+@pytest.mark.parametrize("point", range(3))
+def test_repeat_rejects_one_cycle_overlap_at_any_scan_point(point: int) -> None:
+    starts = [40, 100, 170]
+    starts[point] -= 6
+    with pytest.raises(ValueError, match="channel 0 pulse overlap"):
+        _repeat_pair(TableParam("point", starts))
+
+
+def test_repeat_does_not_pair_independent_scan_axes() -> None:
+    with pytest.raises(ValueError, match="channel 0 pulse overlap"):
+        _repeat_pair(TableParam("other", [40, 100, 170]))
+
+
+def test_register_repeat_allows_touching_within_and_between_iterations() -> None:
+    prog = _repeat_pair(TableParam("point", [35, 95, 165]), 30, register=True)
+    assert [_waves(shot) for shot in _shots(prog)] == [
+        [20, 35, 50, 65],
+        [80, 95, 110, 125],
+        [150, 165, 180, 195],
+    ] * 2
+
+
+@pytest.mark.parametrize("register", [False, True])
+def test_repeat_rejects_overlap_only_on_last_point_backedge(register: bool) -> None:
+    with pytest.raises(ValueError, match="channel 0 pulse overlap"):
+        _repeat_pair(TableParam("point", [40, 100, 171]), 35, register=register)
+
+
+@pytest.mark.parametrize("register", [False, True])
+def test_repeat_does_not_pair_local_counter_values_across_the_backedge(register):
+    from zcu_tools.program.v2.modules import LoadValue
+
+    loader = LoadValue("time", [100, 0], "r", "loaded")
+
+    def initialize(prog):
+        prog.declare(loader)
+        if register:
+            prog.add_reg("count")
+
+    def body(prog):
+        if register:
+            prog.write_reg("count", 2)
+        with prog.repeat(
+            "r", "count" if register else 2, range_hint=(2, 2) if register else None
+        ):
+            prog.fork("default", into="drive")
+            prog.emit(loader)
+            prog.timeline_inc("loaded", timeline="drive")
+            prog.pulse(0, "p0", timeline="drive")
+            prog.timeline_inc(40 / TPROC_MHZ)
+            prog.delay_by_timeline()
+
+    # The second iteration starts its pulse at 40, before the first one at 100.
+    with pytest.raises(ValueError, match="channel 0 pulse overlap"):
+        _program(body, initialize)
+
+
+@pytest.mark.parametrize("first_at_entry", [False, True])
+def test_repeat_compares_managed_start_after_the_whole_native_prefix(first_at_entry):
+    def initialize(prog):
+        prog.add_pulse(
+            0, "drive", style="const", freq=80, phase=0, gain=0.2, length=11 / GEN_MHZ
+        )
+
+    # Ceil the two consecutive physical lengths together, not separately.
+    prefix = tproc_ceil(PROFILE, generator_duration(PROFILE, 22 / GEN_MHZ))
+    step = prefix + PULSE_END
+
+    def body(prog):
+        if first_at_entry:
+            prog.pulse(0, "drive", t=0)
+        with prog.repeat("r", 2):
+            if not first_at_entry:
+                prog.fork("default", into="drive")
+                prog.pulse(0, "drive", t=0, timeline="drive")
+            prog.append_macro(Pulse(ch=0, name="drive", t="auto"))
+            prog.timeline_inc(prefix / TPROC_MHZ)
+            prog.pulse(0, "p0", timeline="default")
+            prog.delay_by_timeline()
+
+    (shot,) = _shots(_program(body, initialize))
+    second = round(11 * TPROC_MHZ / GEN_MHZ)
+    starts = [0, second, prefix]
+    starts.extend(
+        [step + second, step + prefix]
+        if first_at_entry
+        else [step, step + second, step + prefix]
+    )
+    assert _waves(shot) == starts
 
 
 def test_repeat_preserves_trigger_cycles_and_adc_window_closure():

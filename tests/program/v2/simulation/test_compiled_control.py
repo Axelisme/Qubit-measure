@@ -4,18 +4,20 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from qick.asm_v2 import QickRawParam
+from qick.asm_v2 import Macro, QickRawParam, QickSweep1D, WriteReg
+from zcu_tools.program.v2 import TableParam
 from zcu_tools.program.v2.ir import CompiledRecord, CompiledStream
 from zcu_tools.program.v2.ir.instructions import MetaInst, TestInst, WaitInst
 from zcu_tools.program.v2.ir.labels import Label, LabelRef
 from zcu_tools.program.v2.ir.operands import AluExpr, AluOp, Immediate, Register
 from zcu_tools.program.v2.modules import LoadValue
 
-from tests.program._profiles import load_soccfg
+from tests.program._profiles import TPROC_MHZ, load_soccfg
 from tests.program._timing_expectations import generator_duration, tproc_ceil
 from tests.program.v2.simulation._compiled_support import program, request
 from tests.program.v2.simulation.support import request_of
 from tests.program.v2.simulation.time_observations import time_us, times_us
+from tests.program.v2.timing_support import recompile
 from tests.program.v2.wave_observations import analyze
 
 
@@ -458,6 +460,65 @@ def test_simulator_checks_each_shot_for_triggers_emitted_by_raw_assembly():
     with pytest.raises(ValueError, match="ADC 0: static=1, actual=2 reads"):
         request(prog, env)
     assert env.soc.binding.last_request is None
+
+
+def test_recompiled_branch_repeats_keep_author_gap_and_both_wave_sweeps() -> None:
+    class CopyGap(Macro):
+        def translate(self, prog):
+            WriteReg(dst="gap", src="loaded").translate(prog)
+
+    gains = [0.1, 0.3, 0.2]
+
+    def initialize(p):
+        p.add_loop("scan", 3)
+        p.add_dmem([12])
+        p.add_reg("loaded")
+        p.add_reg("gap")
+        p.add_pulse(
+            0,
+            "swept",
+            style="const",
+            freq=100,
+            length=0.1,
+            gain=TableParam("scan", gains),
+            phase=QickSweep1D("scan", 0, 90),
+        )
+
+    def body(p):
+        p.read_dmem("loaded", 0)
+        p.append_macro(CopyGap())
+        p.timeline_inc("gap", range_hint=(12, 12))
+        p.delay_by_timeline()
+        with p.repeat("reads", 2):
+            with p.branch(by="scan", align_timeline=False) as branch:
+                for index in range(3):
+                    with branch.case(index) as case:
+                        p.timeline_inc(index * 5 / TPROC_MHZ)
+                        p.fork(case, into="capture")
+                        p.trigger([0], timeline="capture", width=1 / TPROC_MHZ)
+                        p.pulse(0, "swept", tag=f"case-{index}")
+            p.delay_by_timeline()
+
+    prog, env = program(body, initialize, trigger_time=None, readout_length=0.02)
+    length = tproc_ceil(env.soccfg, generator_duration(env.soccfg, 0.1))
+    first = request(prog, env)
+    recompile(prog)
+    assert prog.ro_chs[0]["trigs"] == 2
+    for result in (first, request(prog, env)):
+        for index, gain in enumerate(gains):
+            point = result.materialize_point(index)
+            events = point.events
+            start = 12 + index * 5
+            expected = (start / TPROC_MHZ, (start + length + index * 5) / TPROC_MHZ)
+            assert [e.source for e in events] == [f"case-{index}"] * 2
+            assert [e.gain for e in events] == pytest.approx([gain] * 2, abs=1e-4)
+            assert [e.phase_deg for e in events] == pytest.approx([45 * index] * 2)
+            assert [
+                time_us(result.time_base, e.start_ticks) for e in events
+            ] == pytest.approx(expected)
+            assert times_us(
+                result.time_base, point.readouts[0].trigger_ticks
+            ) == pytest.approx(expected)
 
 
 def test_balanced_branch_repeats_match_each_adc_static_count_in_every_case():

@@ -2,14 +2,14 @@
 
 import math
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 import numpy as np
-from qick.asm_v2 import AsmInst, Macro, QickParam, TimedMacro, WriteReg
+from qick.asm_v2 import AsmInst, Macro, QickParam, WriteReg
 
 from ._timeline_axis import CycleAxis, CycleProducer, TimeVariable
-from ._timeline_bounds import CycleBounds
+from ._timeline_bounds import CycleBounds, bounds
 from ._timeline_expression import (
     TimeAbs,
     TimeChoicePlan,
@@ -33,10 +33,16 @@ from ._timeline_expression import (
     substitute_time,
     unbounded_time,
 )
-from ._timeline_guard import bounds
 from .macro.write_reg import WriteRegOp, fits_literal
 from .modules.util import get_fclk
-from .table_param import CycleTable, TableParam, TableRawParam
+from .resources import TimeOperand
+from .table_param import (
+    CycleTable,
+    TableParam,
+    TableRawParam,
+    add_unrounded_us,
+    adds_unrounded,
+)
 
 
 def ceil_tick(ticks: float) -> int:
@@ -61,6 +67,12 @@ class NativeLength:
     clock: float
 
 
+def ceil_table(prog, value: TableParam) -> TableParam:
+    """Return a us table aligned up to tProc cycles at each point."""
+    clock = get_fclk(prog)
+    return TableParam(value.loop, [ceil_tick(v * clock) / clock for v in value.values])
+
+
 def align_end(
     prog, value: float | QickParam, native: NativeLength | None = None
 ) -> "Time":
@@ -72,13 +84,9 @@ def align_end(
     native identifies the original integer lattice, not an already rounded end.
     """
 
+    if isinstance(value, TableParam):
+        return prog._timeline_book.math.capture(ceil_table(prog, value))
     cycles = value * get_fclk(prog)
-    if isinstance(cycles, TableParam):
-        return prog._timeline_book.math.capture(
-            TableParam(
-                cycles.loop, [ceil_tick(v) / get_fclk(prog) for v in cycles.values]
-            )
-        )
     if not isinstance(cycles, QickParam) or not cycles.is_sweep():
         scalar = cycles.start if isinstance(cycles, QickParam) else cycles
         return ceil_tick(scalar) / get_fclk(prog)
@@ -168,11 +176,30 @@ class DeferredCoverage:
 
 
 @dataclass(frozen=True)
-class _CycleStorage:
-    """A QICK register name or alias and its signed literal cycle displacement."""
+class NativeTail:
+    """Unrounded generator timestamp for a native follower.
 
-    register: str
-    offset: int = 0
+    elapsed is a table in us. For an independent origin, rounded is the
+    portion already included in the channel end, also in us. Subtracting
+    it avoids keeping the origin register live. None means elapsed already
+    includes the start on the same axis.
+    """
+
+    rounded: TableParam | None
+    elapsed: TableParam
+
+    def nearest(self, prog) -> TableParam:
+        """Return the accumulated duration rounded once to tProc cycles in us."""
+        return prog.us2cycles(self.elapsed) / get_fclk(prog)
+
+    def extend(self, length: float | QickParam) -> "NativeTail | None":
+        """Add the resolved length in us, or return None for another sweep axis.
+
+        Unequal table sizes on one loop raise ValueError.
+        """
+        if not adds_unrounded(self.elapsed, length):
+            return None
+        return NativeTail(self.rounded, add_unrounded_us(self.elapsed, length))
 
 
 @dataclass(frozen=True, init=False)
@@ -190,45 +217,63 @@ class RuntimeEnd:
     nonnegative advance; negative operations and reference debits drop it.
 
     storage accepts a QICK register name for a zero-offset operand, an
-    existing storage/displacement pair, or a table. Constructor endpoints only
-    seed a fresh independent source when expression is omitted. Equal endpoints
-    seed a constant; a table without them requires expression. An explicit one is
-    authoritative; copying a value must retain it rather than a register name.
+    existing storage/displacement pair, or a table. expression is authoritative;
+    copying a value must retain it rather than a register name. table retains
+    the source for table arithmetic. native preserves the physical generator
+    timestamp before rounding; register placement changes neither.
     Final ends must be nonnegative; arithmetic intermediates may be signed32.
     """
 
-    storage: _CycleStorage | CycleTable
+    storage: TimeOperand | CycleTable
+    # Original us at each point, before native rounding. Not part of operand identity.
+    table: TableParam | None = field(compare=False)
+    native: NativeTail | None = field(compare=False)
     covers: tuple["Time", ...]
     deferred: tuple[DeferredCoverage, ...]
     expression: TimeExpression
 
     def __init__(
         self,
-        storage: str | _CycleStorage | CycleTable,
-        minimum: int | None = None,
-        maximum: int | None = None,
+        storage: str | TimeOperand | CycleTable,
+        *,
+        expression: TimeExpression,
         covers: tuple["Time", ...] = (),
         deferred: tuple[DeferredCoverage, ...] = (),
-        expression: TimeExpression | None = None,
+        table: TableParam | None = None,
+        native: NativeTail | None = None,
     ) -> None:
-        # Endpoints seed a fresh producer only. Existing algebra is authoritative.
         if isinstance(storage, str):
-            storage = _CycleStorage(storage)
-        if expression is None:
-            if minimum is not None and minimum == maximum:
-                expression = TimeVariable(minimum)
-            elif isinstance(storage, CycleTable):
-                raise ValueError("a cycle table end requires its proof expression")
-            else:
-                expression = TimeVariable(
-                    terms=((cycle_axis(storage.register, minimum, maximum), 1),)
-                )
+            storage = TimeOperand(storage)
+        object.__setattr__(self, "native", native)
         object.__setattr__(self, "storage", storage)
+        object.__setattr__(self, "table", table)
         object.__setattr__(self, "covers", covers)
         object.__setattr__(self, "deferred", deferred)
         object.__setattr__(self, "expression", expression)
 
-    def _placed(self) -> _CycleStorage:
+    @classmethod
+    def bounded(
+        cls,
+        storage: str | TimeOperand | CycleTable,
+        minimum: int | None = None,
+        maximum: int | None = None,
+    ) -> "RuntimeEnd":
+        """Seed a register source from cycle bounds; None means unknown.
+
+        Equal endpoints give a constant. A nonconstant table requires its
+        point expression, not just bounds, and raises ValueError here.
+        """
+        if minimum is not None and minimum == maximum:
+            return cls(storage, expression=TimeVariable(minimum))
+        if isinstance(storage, CycleTable):
+            raise ValueError("a cycle table end requires its proof expression")
+        name = storage if isinstance(storage, str) else storage.register
+        return cls(
+            storage,
+            expression=TimeVariable(terms=((cycle_axis(name, minimum, maximum), 1),)),
+        )
+
+    def _placed(self) -> TimeOperand:
         if isinstance(self.storage, CycleTable):
             raise RuntimeError("this time has no register; RuntimeMath.place gives one")
         return self.storage
@@ -261,7 +306,7 @@ def held_registers(values: "Iterable[Time]") -> set[str]:
     return {
         value.register
         for value in values
-        if isinstance(value, RuntimeEnd) and isinstance(value.storage, _CycleStorage)
+        if isinstance(value, RuntimeEnd) and isinstance(value.storage, TimeOperand)
     }
 
 
@@ -340,6 +385,51 @@ def time_expression(prog, value: "Time") -> TimeExpression:
     )
 
 
+def _affine_ticks(prog, ticks: QickParam) -> TimeVariable:
+    line = TimeVariable(Fraction(str(ticks.start)))
+    for name, span in ticks.spans.items():
+        count = prog.loop_dict[name]
+        if count > 1:
+            contribution = scale_time(
+                source_expression(prog, name), Fraction(str(span)) / (count - 1)
+            )
+            combined = add_time(line, contribution)
+            if not isinstance(combined, TimeVariable):
+                raise RuntimeError("native affine time lost its loop algebra")
+            line = combined
+    return line
+
+
+def pulse_expression(prog, value: "Time") -> TimeExpression:
+    """Capture an unrounded generator timestamp in cycles for overlap proofs.
+
+    Native pulses can extend an earlier tail before any integer boundary.
+    Preserve its fractional part and sweep identity without allocating storage.
+    """
+    if isinstance(value, RuntimeEnd):
+        tail = value.native
+        if tail is None:
+            return runtime_expression(value)
+        if tail.rounded is None:
+            return pulse_expression(prog, tail.elapsed)
+        return add_time(
+            runtime_expression(value),
+            pulse_expression(prog, add_unrounded_us(tail.elapsed, -tail.rounded)),
+        )
+    ticks = value * get_fclk(prog)
+    if isinstance(ticks, TableParam):
+        # These fractional points are proof components, not a register recipe.
+        count = prog.loop_dict[ticks.loop]
+        axis = cycle_axis(
+            ticks.loop, 0, count - 1, CycleProducer(((ticks.loop, count),))
+        )
+        points = np.asarray([Fraction(str(t)) for t in ticks.values], dtype=object)
+        return TimeVariable(components=((axis, points),))
+    if isinstance(ticks, QickParam):
+        return _affine_ticks(prog, ticks)
+    return TimeVariable(Fraction(str(ticks)))
+
+
 def native_event_expression(prog, value: "Time") -> TimeExpression:
     """Capture a physical event end with a safe integer-cycle projection.
 
@@ -364,18 +454,7 @@ def native_event_expression(prog, value: "Time") -> TimeExpression:
         )
     axes = {name: prog.loop_dict[name] for name in ticks.spans}
     if len(axes) > 1:
-        line = TimeVariable(Fraction(str(ticks.start)))
-        for name, span in ticks.spans.items():
-            count = axes[name]
-            if count > 1:
-                contribution = scale_time(
-                    source_expression(prog, name), Fraction(str(span)) / (count - 1)
-                )
-                combined = add_time(line, contribution)
-                if not isinstance(combined, TimeVariable):
-                    raise RuntimeError("native affine time lost its loop algebra")
-                line = combined
-        return ceiled_time(line)
+        return ceiled_time(_affine_ticks(prog, ticks))
     raw = np.asarray(ticks.to_array(axes, all_loops=True), dtype=float)
     points = np.asarray(
         [ceil_tick(float(point)) for point in raw.flat], dtype=np.int64
@@ -659,7 +738,7 @@ class EventTime(Macro):
         book.output_time = self.expression
 
 
-class RuntimeMath(TimedMacro):
+class RuntimeMath(Macro):
     """Prepare integer cycle arithmetic and conditional candidate selection."""
 
     def __repr__(self) -> str:
@@ -694,20 +773,16 @@ class RuntimeMath(TimedMacro):
             raw = self.prog.us2cycles(value)
             raw.to_steps(self.prog.loop_dict)
             self.check(raw.minval(), raw.maxval())
-            return self.prog._timeline_book.remember_table(
-                RuntimeEnd(
-                    CycleTable(value.loop, raw.values),
-                    expression=lookup_expression(
-                        self.prog, f"table:{value.loop}", raw.values, value.loop
-                    ),
+            return RuntimeEnd(
+                CycleTable(value.loop, raw.values),
+                expression=lookup_expression(
+                    self.prog, f"table:{value.loop}", raw.values, value.loop
                 ),
-                value,
+                table=value,
             )
         known = self._known_cycles(value)
         if isinstance(known, int) and fits_literal(known):
-            return RuntimeEnd(
-                _CycleStorage("s0", known), expression=TimeVariable(known)
-            )
+            return RuntimeEnd(TimeOperand("s0", known), expression=TimeVariable(known))
         return self.cycles(value)
 
     def place(self, value: RuntimeEnd) -> RuntimeEnd:
@@ -718,26 +793,11 @@ class RuntimeMath(TimedMacro):
         already placed reads that register plus the literal.
         """
         table = value.storage
-        if isinstance(table, _CycleStorage):
+        if isinstance(table, TimeOperand):
             return value
-        placed = replace(value, storage=self._table_storage(table))
-        return self.prog._timeline_book.remember_table(
-            placed, self.prog._timeline_book.table_source(value)
-        )
-
-    def _table_storage(self, table: CycleTable) -> _CycleStorage:
-        if len(set(table.words)) == 1 and fits_literal(table.words[0]):
-            return _CycleStorage("s0", table.words[0])
-        shared = self.prog.shared_table_register(table)
-        if shared is not None:
-            return _CycleStorage(*shared)
-        raw = TableRawParam(table.loop, table.words)
-        raw.to_steps(self.prog.loop_dict)
-        key = str(len(self.t_regs))
-        with self.prog.shared_sweep_registers():
-            register = self.t_regs[key] = self.prog.add_reg(init=raw)
-        self.prog._time_bounds.time_parameters(self)
-        return _CycleStorage(register)
+        operand = self.prog.table_operand(table)
+        self.prog._time_bounds.sweep_times.add(operand.register)
+        return replace(value, storage=operand)
 
     def _known_cycles(self, value: Time | TimeExpression) -> int | CycleTable | None:
         """Return cycles the compiler knows as one constant or one loop's table."""
@@ -800,7 +860,7 @@ class RuntimeMath(TimedMacro):
             "+",
             operand,
             limits=self._sum_limits(base, operand),
-            storage=_CycleStorage("s_out_time"),
+            storage=TimeOperand("s_out_time"),
         )
         event = self._pointwise(
             (
@@ -1179,11 +1239,10 @@ class RuntimeMath(TimedMacro):
                     and difference_limits(selected, expression) == (0, 0)
                 ):
                     if isinstance(value, RuntimeEnd):
-                        return self.prog._timeline_book.remember_table(
+                        return (
                             replace(value, covers=covers, deferred=deferred)
                             if maximum
-                            else value,
-                            self.prog._timeline_book.table_source(value),
+                            else value
                         )
                     if not deferred:
                         return value
@@ -1196,14 +1255,12 @@ class RuntimeMath(TimedMacro):
             max if maximum else min,
         )
         if table is not None:
-            return self.prog._timeline_book.remember_table(
-                RuntimeEnd(
-                    table,
-                    covers=covers,
-                    deferred=deferred,
-                    expression=choose_time(*expressions, maximum=maximum),
-                ),
-                self.table_choice(values, maximum=maximum),
+            return RuntimeEnd(
+                table,
+                covers=covers,
+                deferred=deferred,
+                expression=choose_time(*expressions, maximum=maximum),
+                table=self.table_choice(values, maximum=maximum),
             )
         merged = self._join_each_loop(values, maximum=maximum)
         if merged is not None:
@@ -1212,9 +1269,12 @@ class RuntimeMath(TimedMacro):
             )
         result = self._choose_at_runtime(plan, sources, maximum=maximum, target=target)
         proof = choose_time(*expressions, maximum=maximum)
-        return self.prog._timeline_book.remember_table(
-            replace(result, expression=proof, covers=covers, deferred=deferred),
-            self.table_choice(values, maximum=maximum),
+        return replace(
+            result,
+            expression=proof,
+            covers=covers,
+            deferred=deferred,
+            table=self.table_choice(values, maximum=maximum),
         )
 
     def _choose_at_runtime(
@@ -1343,14 +1403,14 @@ class RuntimeMath(TimedMacro):
         if limits is None:
             expression = self.prog._timeline_book.source_expressions.get(name)
             if expression is None:
-                expression = RuntimeEnd(name).expression
+                expression = RuntimeEnd.bounded(name).expression
             return RuntimeEnd(name, expression=author_time_source(name, expression))
         expression = (
             bounded_source_expression(self.prog, name, limits.minimum, limits.maximum)
             if range_hint is not None
             else source_expression(self.prog, name)
         )
-        return RuntimeEnd(name, limits.minimum, limits.maximum, expression=expression)
+        return RuntimeEnd(name, expression=expression)
 
     def coverage_debt(
         self,
@@ -1411,9 +1471,8 @@ class RuntimeMath(TimedMacro):
         # The conditional writes below overwrite the first candidate's storage.
         first = candidates[0]
         register = (
-            self._writable(first.register)
-            if isinstance(first, RuntimeEnd)
-            and isinstance(first.storage, _CycleStorage)
+            self.prog.writable_time_target(first.register)
+            if isinstance(first, RuntimeEnd) and isinstance(first.storage, TimeOperand)
             else None
         ) or self.allocate()
         for index, operand in enumerate(operands):
@@ -1445,8 +1504,6 @@ class RuntimeMath(TimedMacro):
         self._release(held_registers(candidates) - {register})
         return RuntimeEnd(
             register,
-            lower,
-            upper,
             expression=select_time(
                 source_expression(self.prog, selector)
                 if selector_expression is None
@@ -1461,18 +1518,10 @@ class RuntimeMath(TimedMacro):
         """Resolve only source-backed tables and static operands on one loop."""
         known: list[float | TableParam] = []
         for value in values:
-            table = (
-                self.prog._timeline_book.table_source(value)
-                if not isinstance(value, (TimeVariable, TimeAbs))
-                else None
-            )
-            if table is not None:
-                # Runtime operands already hold QICK's nearest integer cycles.
-                known.append(
-                    self.prog.us2cycles(table) / get_fclk(self.prog)
-                    if isinstance(value, RuntimeEnd)
-                    else table
-                )
+            if isinstance(value, TableParam):
+                known.append(value)
+            elif isinstance(value, RuntimeEnd) and value.table is not None:
+                known.append(self.prog.us2cycles(value.table) / get_fclk(self.prog))
             elif isinstance(value, RuntimeEnd):
                 if value.minimum is None or value.minimum != value.maximum:
                     return None
@@ -1573,25 +1622,19 @@ class RuntimeMath(TimedMacro):
             return self.snapshot(value) if value.offset else value
         if isinstance(value, QickParam) and not any(value.spans.values()):
             value = value.start
-        key = str(len(self.t_regs))
-        # A linear sweep never yields a sum to form first.
-        with self.prog.shared_sweep_registers():
-            rounded = self.convert_time(self.prog, value, key)
-        self.prog._time_bounds.time_parameters(self)
-        if rounded is None:
-            raise ValueError("timeline time cannot be None")
+        rounded, operand = self.prog.convert_scalar_or_linear_time(value)
         lo, hi = bounds(rounded)
         lower, upper = round(lo * get_fclk(self.prog)), round(hi * get_fclk(self.prog))
         self.check(lower, upper)
-        operand = self.t_regs[key]
         if isinstance(operand, str):
+            self.prog._time_bounds.sweep_times.add(operand)
             expression = parameter_expression(self.prog, rounded)
-            return RuntimeEnd(operand, lower, upper, expression=expression)
+            return RuntimeEnd(operand, expression=expression)
         if operand == 0:
-            return RuntimeEnd("s0", 0, 0)
+            return RuntimeEnd.bounded("s0", 0, 0)
         register = self.allocate()
         self.operations.append(WriteReg(dst=register, src=operand))
-        return RuntimeEnd(register, lower, upper)
+        return RuntimeEnd.bounded(register, lower, upper)
 
     @staticmethod
     def check(lower: int, upper: int) -> None:
@@ -1609,23 +1652,12 @@ class RuntimeMath(TimedMacro):
         if lower < 0:
             raise ValueError("timeline end must be nonnegative cycles")
 
-    def preprocess_time(self, value: RuntimeEnd) -> float:
-        """Supply QICK allocation metadata, not a runtime scheduling bound.
-
-        QICK requires a scalar while allocating outputs. Unbounded starts use
-        an inert placeholder; callers replace t_regs before translate and reject
-        runtime-only time getters.
-        """
-        limits = optional_time_bounds(self.prog, value)
-        return 0.0 if limits is None else limits[1]
-
     def time_parameter(self, value: RuntimeEnd | TableParam) -> QickParam:
-        """Return an exactly known affine time, never runtime allocation metadata.
+        """Return a captured end or rounded table as a time parameter in us.
 
-        value is a captured runtime end or already-rounded explicit time table.
-        Runtime-only and non-affine values raise RuntimeError. Constant/affine
-        tables return exact QickParam values, not TableParam. This read does not
-        allocate registers or alter the scheduled end.
+        Constant and affine results use QickParam. A known non-affine result
+        on one loop uses TableParam. Runtime-only and other non-affine times
+        raise RuntimeError. Reading a time never allocates hardware storage.
         """
         expression = (
             parameter_expression(self.prog, value)
@@ -1655,11 +1687,16 @@ class RuntimeMath(TimedMacro):
                 )
                 terms.append((variable, Fraction(span, count - 1)))
         candidate = TimeVariable(start, tuple(terms))
-        if difference_limits(expression, candidate) != (0, 0):
-            raise RuntimeError(
-                "non-affine runtime time cannot be represented by QickParam"
-            )
-        return QickParam(start, spans) / get_fclk(self.prog)
+        if difference_limits(expression, candidate) == (0, 0):
+            return QickParam(start, spans) / get_fclk(self.prog)
+        if len(axes) == 1:
+            points = evaluate_time(expression, axes)
+            if points is not None:
+                (loop,) = axes
+                return TableParam(loop, [int(point) for point in points]) / get_fclk(
+                    self.prog
+                )
+        raise RuntimeError("non-affine time cannot be represented on one loop")
 
     def allocate(self) -> str:
         live = self.prog._timeline_live_registers()
@@ -1676,6 +1713,14 @@ class RuntimeMath(TimedMacro):
         self.reserved.add(register)
         return register
 
+    def consume_inputs_in_plan(self) -> None:
+        """Allow reuse after an input leaves the live book during this plan.
+
+        Only for instructions that do not read incoming ends at translation.
+        Call before planning any arithmetic. Enclosing reservations stay live.
+        """
+        self.claimed = self.reserved.copy()
+
     def _release(self, registers: set[str]) -> None:
         """Let later operations reuse temporaries whose last reader is emitted."""
         self.claimed -= registers
@@ -1689,6 +1734,33 @@ class RuntimeMath(TimedMacro):
             self.scratch_registers[index] = self.allocate()
         return self.scratch_registers[index]
 
+    def _operation_operands(
+        self, left: RuntimeEnd, operator: str, right: RuntimeEnd | int
+    ) -> tuple[RuntimeEnd, RuntimeEnd | int]:
+        """Place operands and fold literals for emission, not for time proofs."""
+        left = self.place(left)
+        if isinstance(right, RuntimeEnd):
+            right = self.place(right)
+            # s0 holds zero, so an end on it is a literal that needs no load.
+            if operator == "+" and left.register == "s0":
+                left, right = right, left
+            # Fold C - (reg + k) to (C - k) - reg before allocating operands.
+            if (
+                operator == "-"
+                and left.register == "s0"
+                and right.offset
+                and fits_literal(left.offset - right.offset)
+            ):
+                left = replace(
+                    left, storage=TimeOperand("s0", left.offset - right.offset)
+                )
+                right = replace(right, storage=TimeOperand(right.register))
+            if operator in ("+", "-") and right.register == "s0":
+                literal = right.offset if operator == "+" else -right.offset
+                if fits_literal(left.offset + literal):
+                    right = right.offset
+        return left, right
+
     def _operation_storage(
         self,
         left: RuntimeEnd,
@@ -1697,17 +1769,8 @@ class RuntimeMath(TimedMacro):
         target: str | None,
     ) -> tuple[str, int]:
         """Lower operand storage, retaining stable register-plus-literal aliases."""
-        left = self.place(left)
-        if isinstance(right, RuntimeEnd):
-            right = self.place(right)
-            # s0 holds zero, so an end on it is a literal that needs no load.
-            if operator == "+" and left.register == "s0":
-                left, right = right, left
-            if operator in ("+", "-") and right.register == "s0":
-                literal = right.offset if operator == "+" else -right.offset
-                if fits_literal(left.offset + literal):
-                    right = right.offset
-        target = self._writable(target)
+        left, right = self._operation_operands(left, operator, right)
+        target = self.prog.writable_time_target(target)
         if isinstance(right, int) and operator in ("+", "-"):
             if operator == "+" and target is None and left.register != "s_out_time":
                 return left.register, left.offset + right
@@ -1729,22 +1792,13 @@ class RuntimeMath(TimedMacro):
                 rhs = right.register
             else:
                 rhs = right
-            register = self.allocate() if target is None else target
-            self.operations.append(
-                WriteRegOp(dst=register, lhs=left.register, op=operator, rhs=rhs)
-            )
-            self._release(temporaries - {register})
-            return register, 0
+            # REG_WR reads both inputs before replacing its destination.
+            self._release(temporaries - {target})
         register = self.allocate() if target is None else target
         self.operations.append(
             WriteRegOp(dst=register, lhs=left.register, op=operator, rhs=rhs)
         )
         return register, 0
-
-    def _writable(self, target: str | None) -> str | None:
-        """Return target, or None for a sweep register, which only loop ends may write."""
-        register = None if target is None else self.prog.reg_dict.get(target)
-        return None if register is not None and register.init is not None else target
 
     def op(
         self,
@@ -1761,7 +1815,7 @@ class RuntimeMath(TimedMacro):
             operator,
             right,
             limits=limits,
-            storage=_CycleStorage(register, offset),
+            storage=TimeOperand(register, offset),
         )
 
     def _operation_result(
@@ -1771,13 +1825,19 @@ class RuntimeMath(TimedMacro):
         right: RuntimeEnd | int,
         *,
         limits: tuple[int | None, int | None],
-        storage: _CycleStorage | CycleTable,
+        storage: TimeOperand | CycleTable,
     ) -> RuntimeEnd:
         """Prove an arithmetic result without emitting or materializing operands."""
         covers: tuple[Time, ...] = ()
         deferred: list[DeferredCoverage] = []
         expression = None
+        table = None
         if operator in ("+", "-"):
+            table = self.table_sum(
+                left,
+                right if isinstance(right, RuntimeEnd) else right / get_fclk(self.prog),
+                subtract=operator == "-",
+            )
             rhs = (
                 runtime_expression(right)
                 if isinstance(right, RuntimeEnd)
@@ -1803,26 +1863,18 @@ class RuntimeMath(TimedMacro):
                         deferred.append(DeferredCoverage(proof.boundary, remaining))
                     else:
                         covers += (proof.boundary,)
-        result = RuntimeEnd(
-            storage,
-            *limits,
-            covers,
-            tuple(deferred),
-            expression,
-        )
+        if expression is None:
+            result = RuntimeEnd.bounded(storage, *limits)
+        else:
+            result = RuntimeEnd(
+                storage,
+                expression=expression,
+                covers=covers,
+                deferred=tuple(deferred),
+                table=table,
+            )
         if result.minimum is not None and result.maximum is not None:
             self.check(result.minimum, result.maximum)
-        if operator in ("+", "-"):
-            self.prog._timeline_book.remember_table(
-                result,
-                self.table_sum(
-                    left,
-                    right
-                    if isinstance(right, RuntimeEnd)
-                    else right / get_fclk(self.prog),
-                    subtract=operator == "-",
-                ),
-            )
         return result
 
     def covers(self, end: Time, previous: Time) -> bool:
@@ -1849,17 +1901,7 @@ class RuntimeMath(TimedMacro):
             if value.offset
             else WriteReg(dst=register, src=value.register)
         )
-        return self.prog._timeline_book.remember_table(
-            RuntimeEnd(
-                register,
-                value.minimum,
-                value.maximum,
-                value.covers,
-                value.deferred,
-                runtime_expression(value),
-            ),
-            self.prog._timeline_book.table_source(value),
-        )
+        return replace(value, storage=TimeOperand(register))
 
     def add(self, a: Time, b: Time, *, target: str | None = None) -> RuntimeEnd:
         if isinstance(b, QickParam) and not b.is_sweep():
@@ -1941,7 +1983,7 @@ class RuntimeMath(TimedMacro):
         self, left: RuntimeEnd, right: RuntimeEnd, *, maximum: bool, target: str | None
     ) -> RuntimeEnd:
         left, right = self.cycles(left), self.cycles(right)
-        target = self._writable(target)
+        target = self.prog.writable_time_target(target)
         if target == right.register:
             left, right = right, left
         lower, upper = difference_limits(
@@ -2045,6 +2087,124 @@ class RuntimeMath(TimedMacro):
             ),
         )
 
+    def native_boundary(self, end: Time) -> Time:
+        """Recover the channel end in us for a native auto delay.
+
+        Keep a whole table unrounded until the offset is added. For an
+        independent cycle origin, replace only the table's ceil with nearest.
+        """
+        if not isinstance(end, RuntimeEnd) or end.native is None:
+            return end
+        tail = end.native
+        if tail.rounded is None:
+            return tail.elapsed
+        correction = add_unrounded_us(tail.nearest(self.prog), -tail.rounded)
+        return self.add(end, correction)
+
+    def named_boundary(self, end: Time) -> Time:
+        """Ceil the physical generator end for a named follower in us.
+
+        Keep an independent origin in cycles and adjust only its table portion.
+        A bounded result outside signed32 raises ValueError.
+        """
+        if not isinstance(end, RuntimeEnd) or end.native is None:
+            return end
+        tail = end.native
+        aligned = ceil_table(self.prog, tail.elapsed)
+        if tail.rounded is None:
+            return self.capture(aligned)
+        return self.add(end, add_unrounded_us(aligned, -tail.rounded))
+
+    def _debit_scalar(self, end: float, debit: CycleTable) -> Time:
+        # Round only after subtracting so a named follower can still ceil
+        # the physical end and a native follower can use nearest.
+        clock = get_fclk(self.prog)
+        elapsed = TableParam(
+            debit.loop, [max(0.0, end - n / clock) for n in debit.words]
+        )
+        if elapsed.maxval() <= 0:
+            return 0.0
+        return replace(self.capture(elapsed), native=NativeTail(None, elapsed))
+
+    def debit_channel(self, end: Time, advance: Time, *, generator: bool) -> Time:
+        """Debit whole cycles, retaining a native table's fractional remainder.
+
+        Clamp at the new reference pointwise. An independent runtime origin
+        can absorb the subtraction only when no point crosses the reference.
+        """
+        if (
+            generator
+            and not isinstance(end, RuntimeEnd)
+            and (not isinstance(end, QickParam) or not end.is_sweep())
+        ):
+            debit = self._known_cycles(advance)
+            if isinstance(debit, CycleTable):
+                scalar = end.start if isinstance(end, QickParam) else end
+                return self._debit_scalar(scalar, debit)
+        return self._debit_cycles(end, advance)
+
+    def _debit_cycles(self, end: Time, advance: Time) -> Time:
+        if isinstance(advance, TableParam):
+            end = self.capture(end)
+        remaining = self.floor(end, advance)
+        if (
+            not isinstance(end, RuntimeEnd)
+            or end.native is None
+            or not isinstance(remaining, RuntimeEnd)
+        ):
+            return remaining
+        if end.native.rounded is not None:
+            if remaining.minimum is None or remaining.minimum <= 0:
+                return remaining
+            return replace(remaining, native=end.native)
+        debit = self._known_cycles(advance)
+        if debit is None:
+            return remaining
+        clock = get_fclk(self.prog)
+        offset = (
+            TableParam(debit.loop, debit.words) / clock
+            if isinstance(debit, CycleTable)
+            else debit / clock
+        )
+        tail = end.native.extend(-offset)
+        if tail is None:
+            return remaining
+        values = [max(0.0, value) for value in tail.elapsed.values]
+        return replace(
+            remaining, native=NativeTail(None, TableParam(tail.elapsed.loop, values))
+        )
+
+    def repeat_store(self, end: Time) -> RuntimeEnd:
+        """Initialize a writable loop register directly from the entry time.
+
+        Return a nonnegative tail bounded by that entry. Propagate register
+        exhaustion and time conversion errors before translating the loop.
+        """
+        original = self.place(self.capture(end))
+        register = self.prog.add_reg()
+        if original.register == "s0":
+            self.operations.append(WriteReg(dst=register, src=original.offset))
+        elif original.offset:
+            self.operations.append(
+                WriteRegOp(
+                    dst=register, lhs=original.register, op="+", rhs=original.offset
+                )
+            )
+        else:
+            self.operations.append(WriteReg(dst=register, src=original.register))
+        return RuntimeEnd.bounded(register, 0, original.maximum)
+
+    def debit_store(self, end: RuntimeEnd, advance: Time) -> None:
+        """Subtract advance from a writable Repeat store, clamping at zero.
+
+        The caller owns the placed store. Only the write reads the result, so
+        it must not enter the floor cache or retain plan-local temporaries.
+        """
+        before = self.reserved.copy()
+        remaining = self.cycles(self._floor(end, advance))
+        self.operations.append(WriteReg(dst=end.register, src=remaining.register))
+        self._release(self.reserved - before)
+
     def floor(self, end: Time, advance: Time) -> Time:
         key = (id(end), id(advance))
         if key not in self.floors:
@@ -2055,8 +2215,8 @@ class RuntimeMath(TimedMacro):
         if (
             isinstance(end, RuntimeEnd)
             and isinstance(advance, RuntimeEnd)
-            and isinstance(end.storage, _CycleStorage)
-            and isinstance(advance.storage, _CycleStorage)
+            and isinstance(end.storage, TimeOperand)
+            and isinstance(advance.storage, TimeOperand)
             and end.register == advance.register
         ):
             return max(0, end.offset - advance.offset) / get_fclk(self.prog)

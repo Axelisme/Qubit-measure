@@ -30,10 +30,9 @@ class AdditionalMacroMixin(QickProgramV2):
     and rotated DMEM word offsets. loop_register_tables maps loop names and
     register addresses to offset (rotated DMEM offset) and values (ordered
     integer words). Opening and closing macros populate these maps at compile.
-    loop_table_offsets maps rotated signed int32 words to the one DMEM offset
-    those loop-end loads share. body_writes_waves is True when a macro in
-    macro_list may write WMEM itself; a program that nests macros inside others
-    sets it for those before this class builds the ASM.
+    body_writes_waves is True when a macro in macro_list may write WMEM itself;
+    a program that nests macros inside others sets it for those before this
+    class builds the ASM.
     """
 
     def __init__(self, *args, **kwargs):
@@ -53,7 +52,6 @@ class AdditionalMacroMixin(QickProgramV2):
         self.loop_register_tables: dict[
             str, dict[str, dict[str, int | tuple[int, ...]]]
         ] = {}
-        self.loop_table_offsets: dict[tuple[int, ...], int] = {}
         self.body_writes_waves = False
         super()._init_declarations()
 

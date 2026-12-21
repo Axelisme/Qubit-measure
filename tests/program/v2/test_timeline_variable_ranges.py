@@ -96,8 +96,8 @@ def test_complementary_fabric_pulses_keep_pointwise_ceil_differences():
         for a, b in zip(forward, backward, strict=True)
     ]
     assert [waves(s) for s in shots(prog)] == expected * 2
-    with pytest.raises(RuntimeError, match="non-affine"):
-        prog.get_time_param("after", "t")
+    points = prog.get_time_param("after", "t", as_array=True)
+    assert points * TPROC_MHZ == pytest.approx([row[-1] for row in expected])
     assert any(name.startswith("_timeline_end_") for name in prog.reg_dict)
     assert prog.compile_datamem() is None
 
