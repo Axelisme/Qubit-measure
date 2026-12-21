@@ -21,7 +21,7 @@ If the form still has errors, `check_ready` reports the paths to fix and the rec
 
 ## Optional mux herald
 
-If the adapter's Reset supports `reset/mux_herald`, prepare a module of that type in the library first.
+If the adapter's Reset supports `reset/mux_herald`, first [create one in the library](../v2/two_qubit/guide.md#herald-reset-and-dedicated-heralded-entries).
 Herald and terminal readout use the same full mux readout. The module's `keep` uses the original tone positions, not ADC numbers.
 For example, if the two qubits are at tone positions 0 and 1, `keep: {'0': g, '1': g}` keeps only shots where both were classified as g.
 
@@ -87,7 +87,7 @@ The recipe prompts for writeback only if both fits produce a correction. The fir
 ## two_qubit_constructive_phase
 
 `two_qubit_constructive_phase` runs `two_qubit/constructive_phase` once.
-Follow the [adapter preparation instructions](../v2/two_qubit/constructive_phase/guide.md#prepare-the-form) to check the saved calibrations, the two pulses' shared frequency and the sweep ranges.
+Follow the [adapter preparation instructions](../v2/two_qubit/constructive_phase/guide.md#prepare-the-form) to check the saved calibrations, the CZ drive frequency and the sweep ranges. To drive another transition than the saved gate, override `["drive_frequency"]` (MHz); it replaces the frequency of both pulses.
 `target_state` sets **Target state** to `"gg"`, `"ge"`, `"eg"` or `"ee"`: Qubit1, then Qubit2, before the drives.
 `relative_phase_range: [start, stop]` sets **Start** and **Stop** (deg) for **Qubit2 relative to Qubit1 drive phase**. `duration_range: [start, stop]` sets **Start** and **Stop** (µs) for **Common waveform envelope duration**. Both duration endpoints must be greater than zero.
 `relative_phase_points` and `duration_points` set **Expts (count)** on their respective axes. `reps` and `rounds` set **Reps (count)** and **Rounds (count)**, respectively.

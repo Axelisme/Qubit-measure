@@ -12,18 +12,22 @@ from pydantic import JsonValue, create_model
 from zcu_tools.cfg_model import (
     CircleClassifier,
     ConfigBase,
+    Expr,
     FieldMeta,
     FormNode,
     ModuleCfgFactory,
     Slot,
 )
+from zcu_tools.device.fake import FakeDeviceInfo
+from zcu_tools.device.yoko import YOKOGS200Info
 from zcu_tools.gui.form import FormEnv, FormPath
-from zcu_tools.gui.form_adapter import Form
+from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.gui.session.parameters import DocumentSetCapture, ModuleSlotError
 from zcu_tools.program.v2 import Pulse
 from zcu_tools.program.v2.modules import ModuleCfgFactory as NativeModuleCfgFactory
 from zcu_tools.program.v2.modules import MuxReadout
 
+from zcu_lab.v2.support.measure.mux_forms import mux_relax_delay
 from zcu_lab.v2.support.measure.paired_qubits import CapturedQubits
 from zcu_lab.v2.support.paired_counts import qubit_confusions, validate_qubit_tones
 
@@ -134,12 +138,50 @@ def tone_text(name: str, readout: MuxReadout.Cfg | None, position: int) -> str:
     return text
 
 
+def pair_relax_delay(ctx: FormContext, qubits: CapturedQubits) -> Expr | float | None:
+    """Return the starting Relaxation wait (µs) of an entry without its own herald.
+
+    It is 1 µs if $mux.module.reset holds a reset or mux herald. Otherwise it is
+    five times the longer T₁, with the same fallback and invalid values as
+    mux_relax_delay.
+    """
+    if ctx.has(_RESET_SLOT):
+        return 1.0
+    return mux_relax_delay(ctx, (qubits.qubit1, qubits.qubit2))
+
+
 @dataclass(frozen=True)
 class ResolvedRow:
-    """One read-only line: the operator's label for it and the text shown."""
+    """One read-only line of a CalibratedPairForm.
+
+    label names it for the operator and text is the line shown. folded puts it
+    under Resolved configuration; False shows it below the inputs at all times.
+    """
 
     label: str
     text: str
+    folded: bool = True
+
+
+def coupler_source_row(ctx: FormContext) -> ResolvedRow:
+    """Show the value of the coupler's DC source, which a bias scan does not restore.
+
+    It is the value last read before the Form was opened or refreshed, in the
+    source's own unit. Without $coupler.flux_dev, or if that source is not
+    connected, the text says so. ctx must hold parameters that bind $coupler.
+    """
+    if ctx.parameters is None:
+        raise ValueError("The coupler source needs a parameter capture")
+    name = ctx.parameters.lookup("$coupler.flux_dev").value
+    if name is None:
+        text = "the coupler has no DC source"
+    else:
+        info = ctx.devices.get(str(name))
+        if isinstance(info, (FakeDeviceInfo, YOKOGS200Info)):
+            text = f"{name} at {info.value:.6g} {info.value_unit} when last read"
+        else:
+            text = f"{name} is not connected"
+    return ResolvedRow("DC source value", text, folded=False)
 
 
 class PairCalibrations:
@@ -201,7 +243,7 @@ class CalibratedPairForm[C: ConfigBase](Form[C]):
     core_cfg must declare an optional reset field. It starts from
     $mux.module.reset and stays blank when that slot is unset. A slot naming a
     missing library entry raises ModuleSlotError instead of meaning no reset.
-    rows maps new field names to the lines shown under Resolved configuration.
+    rows maps new field names to the read-only lines, folded or below the inputs.
     Refresh replaces their text and keeps the operator's input. initial_values
     works as in Form, but its defaults omit the rows.
     """
@@ -222,7 +264,10 @@ class CalibratedPairForm[C: ConfigBase](Form[C]):
             name: (
                 Annotated[
                     Literal[row.text],
-                    FieldMeta(label=row.label, group="Resolved configuration"),
+                    FieldMeta(
+                        label=row.label,
+                        group="Resolved configuration" if row.folded else None,
+                    ),
                 ],
                 row.text,
             )

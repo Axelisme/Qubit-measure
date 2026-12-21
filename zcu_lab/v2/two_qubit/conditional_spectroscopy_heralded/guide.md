@@ -10,7 +10,7 @@ Each shot runs **optional ordinary Reset → mux herald → wait → X mask (II,
 
 The four groups get similar numbers of shots even if the thermal population is uneven, because each herald result is spread over all four states. The label assumes a correct herald and mask. Xπ errors and decay after the herald remain in the signal and lower its level.
 
-- **Calibrations, Gate and Common probe RF frequency** work as in [Conditional spectroscopy](../conditional_spectroscopy/guide.md#sequence-and-key-settings). Lower the gate's gains for spectroscopy. The coupler bias is not touched.
+- **Calibrations, Gate, Gain scale and Common probe RF frequency** work as in [Conditional spectroscopy](../conditional_spectroscopy/guide.md#sequence-and-key-settings). The coupler bias is not touched.
 - **Reset** starts at `$mux.module.reset` and accepts only an ordinary reset, because the sequence has its own herald. If the slot holds a `reset/mux_herald`, the entry does not open and names the slot.
 - **The wait after the herald** is `post_delay` of `$mux.module.readout`, shown in **Resolved configuration**. If it is too short, photons left in the resonators shift the qubits during the mask and the probe. See [how to calibrate the wait](../guide.md#herald-reset-and-dedicated-heralded-entries).
 - **Reps** counts attempted shots per RF and mask. Each shot takes one more readout and wait than in the standard entry.

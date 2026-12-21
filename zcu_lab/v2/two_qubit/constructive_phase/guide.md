@@ -13,7 +13,8 @@ Each shot runs **optional Reset → prepare the target state with I/Xπ → both
 - **Calibrations come from the library.** Run uses both qubits' `x180` and `$mux.module.readout` exactly as saved. Open **Resolved configuration** to check them. If one is missing, the form names the slot and blocks **Run**. After changing a calibration, click **Refresh**. Both qubits need circle classifiers with radii from [Two-qubit single-shot GE](../singleshot_ge/guide.md) under the same readout settings. Check the [qubit positions and tone order](../guide.md#bind-qubit-positions-and-readout-tones).
 - **Reset** starts at `$mux.module.reset` and is blank if that slot is unset. Without a reset, only the shots that start in gg prepare the target state, which lowers the contrast. To keep only those shots, use a [mux herald](../guide.md#herald-reset-and-dedicated-heralded-entries).
 - **Target state** starts at ee. Choose the state whose transition you picked in [Conditional spectroscopy](../conditional_spectroscopy/guide.md).
-- **Gate** starts at `$coupler.module.cz`. The scan replaces both pulse lengths and the Qubit2 phase; the other settings stay as they are. Set both RF frequencies to the chosen transition; choose **Convert to inline** to change them for one run. Without a saved gate, the form starts an inline cosine template with each gain at that qubit's Xπ gain ÷ √2. These gains are only a starting point and do not mean that both lines drive equally hard. Fill in each pulse's frequency, NQZ and length.
+- **Gate** starts at `$coupler.module.cz`. The scan replaces both pulse lengths and the Qubit2 phase, and **CZ drive frequency** replaces both frequencies. The other settings stay as they are. Without a saved gate, the form starts an inline cosine template with each gain at that qubit's Xπ gain ÷ √2. These gains are only a starting point and do not mean that both lines drive equally hard. Fill in each pulse's NQZ and length.
+- **CZ drive frequency** is the RF of both pulses. It starts at the saved gate's frequency. Enter the center of the transition you picked in [Conditional spectroscopy](../conditional_spectroscopy/guide.md).
 - **Qubit2 relative to Qubit1 drive phase** covers −180° to 180° with 51 points. Run plays Qubit2 at the Qubit1 phase plus this value.
 - **Common waveform envelope duration** has 101 points from 0.03 µs to three times the saved gate length, about three full returns. With flat-top pulses it starts at least 10 ns above the rise and fall together. Without a saved gate, or with an Arb waveform, the endpoints are blank. Arb pulses cannot be scanned; select another waveform.
 
@@ -44,7 +45,7 @@ If no phase can be found, the title gives the reason, and the map and any fitted
 
 ## Next step
 
-If a phase was found, two rows are proposed. One saves this Run's gate to `$coupler.gates.cz` with a new `pulse_qubit2.phase`, equal to the Qubit1 phase plus the fastest phase. The other points `$coupler.module.cz` to that gate. The pulse lengths and every other setting are those of this Run's gate. Select both rows and click **Apply Selected**.
+If a phase was found, two rows are proposed. One saves this Run's gate to `$coupler.gates.cz` with a new `pulse_qubit2.phase`, equal to the Qubit1 phase plus the fastest phase. Its frequency is the **CZ drive frequency** of this Run. The other points `$coupler.module.cz` to that gate. The pulse lengths and every other setting are those of this Run's gate. Select both rows and click **Apply Selected**.
 
 The gate keeps its two local Z corrections, but they belong to the old phase. **Remeasure [Local Z](../local_z/guide.md) after changing the phase**, once the frequency, duration and amplitude are also set.
 

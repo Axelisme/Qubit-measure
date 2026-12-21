@@ -15,6 +15,7 @@ from .._calibrated_form import (
     CalibratedPairForm,
     PairCalibrations,
     calibrated_readout,
+    pair_relax_delay,
 )
 from .._readout import MuxResetCfg
 from .core import IdleZZCfg
@@ -94,13 +95,15 @@ def make_form(ctx: FormContext) -> "IdleZZForm":
     """
     if ctx.parameters is None:
         raise ValueError("Open an entry that binds $qubit1, $qubit2 and $mux")
-    return IdleZZForm(ctx.parameters, captured_qubits(ctx))
+    return IdleZZForm(ctx, ctx.parameters, captured_qubits(ctx))
 
 
 class IdleZZForm(CalibratedPairForm[IdleZZInput]):
     """Fill IdleZZCfg from the operator's choices and the captured calibrations."""
 
-    def __init__(self, parameters: DocumentSetCapture, qubits: CapturedQubits) -> None:
+    def __init__(
+        self, ctx: FormContext, parameters: DocumentSetCapture, qubits: CapturedQubits
+    ) -> None:
         """Resolve the four pulses and the readout once from this capture."""
         self._qubits = qubits
         self._calibrations = PairCalibrations(
@@ -116,7 +119,7 @@ class IdleZZForm(CalibratedPairForm[IdleZZInput]):
                 "delay": Range(0, 10, expts=101),
                 "reps": 1000,
                 "rounds": 10,
-                "relax_delay": 1.0,
+                "relax_delay": pair_relax_delay(ctx, qubits),
             },
             parameters=parameters,
             rows=self._calibrations.rows(),

@@ -19,6 +19,7 @@ from .._calibrated_form import (
     CalibratedPairForm,
     PairCalibrations,
     calibrated_readout,
+    pair_relax_delay,
 )
 from .._readout import MuxResetCfg
 from .._target_state import TargetState
@@ -140,7 +141,7 @@ class ChevronForm(CalibratedPairForm[ChevronInput]):
                 "duration": cz_duration_range(ctx, expts=101),
                 "reps": 1000,
                 "rounds": 10,
-                "relax_delay": 1.0,
+                "relax_delay": pair_relax_delay(ctx, self._qubits),
             },
             parameters=ctx.parameters,
             rows=self._calibrations.rows(),

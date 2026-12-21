@@ -6,12 +6,12 @@
 
 Run sets one bias and then takes the whole RF scan there: **optional Reset → prepare gg, ge, eg or ee → two-line probe at a common RF → Xπ on both qubits together → terminal mux readout**. Biases follow the order from **Start** to **Stop**.
 
-- **The coupler source stays where the Run leaves it.** It is not returned or set to zero, neither at the end nor after **Stop**. Because of hysteresis, setting the old value again may not restore the old operating point. Recheck the qubit frequencies before the next experiment.
+- **The coupler source stays where the Run leaves it.** It is not returned or set to zero, neither at the end nor after **Stop**. **DC source value** in the form shows where it was when last read, so note it before the Run. Because of hysteresis, setting the old value again may not restore the old operating point. Recheck the qubit frequencies before the next experiment.
 - **Coupler bias** starts at the coupler's calibrated integer flux and goes to half flux with 101 points, plus 10% of that distance at each end. The margins let you compare both sides of each symmetric point. **Coupler DC source** starts at `$coupler.flux_dev`. Without a flux calibration, fill in both endpoints. **DC source unit** must match the source's mode; values are not converted. Before **Run**, check that the range is safe for the coupler line. This experiment needs a `$coupler` binding.
 - **Common probe RF frequency** has 1001 points and blank endpoints. Every bias uses the same RF grid. A line narrower than the step can fall between two points.
-- **Gate** provides the two probe pulses. Choose **Convert to inline** and lower both gains, as in [Conditional spectroscopy](../conditional_spectroscopy/guide.md#sequence-and-key-settings).
+- **Gate** provides the two probe pulses and **Gain scale** weakens them for the scan, as in [Conditional spectroscopy](../conditional_spectroscopy/guide.md#sequence-and-key-settings).
 - **The pulses stay the same at every bias.** Run uses both qubits' `x180` and `$mux.module.readout` exactly as saved; the form names a missing slot. Calibrate them at a bias inside the scan. Farther away, crosstalk shifts both qubits, the Xπ pulses miss them, and the lines fade.
-- **Time.** The defaults (101 biases × 1001 RFs, Reps 100 × Rounds 10) take about **50 minutes** with the 0.4–0.8 µs pulses and 4 µs readout of the simulated FTF. Every extra 1 µs per shot, such as a reset or a longer **Relaxation wait**, adds about 7 minutes. For a first look, use fewer biases and RFs.
+- **Time.** The defaults (101 biases × 1001 RFs, Reps 100 × Rounds 10) take about **50 minutes** with a **Relaxation wait** of 1 µs and the 0.4–0.8 µs pulses and 4 µs readout of the simulated FTF. Every extra 1 µs per shot adds about 7 minutes. Without a reset, the form starts at a much longer wait and the scan takes [days](../guide.md#relaxation-wait). For a first look, use fewer biases and RFs.
 
 ## Read the figures
 

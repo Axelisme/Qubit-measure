@@ -50,8 +50,8 @@ def captured_cz_gate(
     duration are left blank, and both local Z corrections are null.
     gain_from_x180=True starts each template gain at that qubit's
     $qubitN.module.x180 gain / √2; a gain without that pulse stays blank.
-    Set hide_swept_frequency only when Run overwrites both frequencies.
-    It hides the inline carriers without changing a captured reference.
+    Set hide_swept_frequency only when Run or another Form field overwrites both
+    frequencies. It hides the inline carriers without changing a captured reference.
     """
     parameters = ctx.parameters
     if parameters is None or (qubits.coupler is None and not cosine_fallback):
@@ -105,6 +105,52 @@ def cz_frequency_range(ctx: FormContext, *, cycles: float, expts: int) -> Range:
     # Both pulses of a CZ gate have the same frequency and length.
     pulse = f"{_GATE_SLOT}.pulse_qubit1"
     return Range.around(f"{pulse}.freq", f"{cycles} / {pulse}.waveform.length", expts)
+
+
+def cz_drive_frequency(ctx: FormContext) -> Expr | None:
+    """Seed the shared CZ carrier (MHz) from the captured gate, or blank without one.
+
+    Call captured_cz_gate first: it checks that the slot holds a CZ gate.
+    """
+    if not ctx.has(_GATE_SLOT):
+        return None
+    # Both pulses of a CZ gate have the same frequency.
+    return Expr(f"{_GATE_SLOT}.pulse_qubit1.freq")
+
+
+def cz_probe_frequency_range(
+    ctx: FormContext, *, halfwidth: float, expts: int
+) -> Range:
+    """Seed a spectroscopy sweep that reaches halfwidth (MHz) to each side of the gate.
+
+    Both endpoints stay blank without $coupler.module.cz. Call captured_cz_gate
+    first: it checks that the slot holds a CZ gate.
+    """
+    if not ctx.has(_GATE_SLOT):
+        return Range(None, None, expts)
+    return Range.around(f"{_GATE_SLOT}.pulse_qubit1.freq", halfwidth, expts)
+
+
+def cz_probe_gain_scale(ctx: FormContext) -> float:
+    """Seed the factor on both CZ gains for spectroscopy.
+
+    A captured gate returns the population after one full turn, which splits a
+    spectroscopy dip in two, so it starts at half its gains. An inline gate
+    starts at 1, because its gains are entered for the probe itself.
+    """
+    return 0.5 if ctx.has(_GATE_SLOT) else 1.0
+
+
+def scale_cz_gains(gate: CZGate.Cfg, scale: float) -> CZGate.Cfg:
+    """Return a copy of gate with both pulse gains multiplied by scale.
+
+    Raises ValidationError if a gain then exceeds full scale.
+    """
+    first, second = gate.pulse_qubit1, gate.pulse_qubit2
+    return gate.with_updates(
+        pulse_qubit1={"gain": float(first.gain) * scale},
+        pulse_qubit2={"gain": float(second.gain) * scale},
+    )
 
 
 def cz_duration_range(ctx: FormContext, *, expts: int) -> Range:

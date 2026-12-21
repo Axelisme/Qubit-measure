@@ -24,15 +24,37 @@ There is no automatic migration. Back up the old point's aliases, parameters, an
 
 ## Herald reset and dedicated heralded entries
 
-Leave **Reset** blank for no reset in a standard entry. In entries that support mux herald, select `reset/mux_herald` and use the same full readout as for terminal readout. The `keep` keys are zero-based positions in the full set of tones, not ADC numbers. For example, use `{'0': g, '1': g}` only if the selected positions are 0 and 1. Standard entries count terminal outcomes only for shots that pass the filter. If you select gg, **Pass fraction** is the fraction of acquired shots that pass, not the purity.
+Leave **Reset** blank for no reset in a standard entry. To keep only the shots that start in gg, create a mux herald once and select it:
+
+1. Open **Inspect…** and its **Modules** tab, then click **New**. Choose the template **Mux herald (keep gg)**.
+2. Its readout is the one in `$mux.module.readout`, because the herald and the terminal readout must be the same. **Keep** lists the readout tones that must read g, by position in the mux, starting at 0. It starts with positions 0 and 1. If your two qubits are elsewhere, change the positions; **Resolved configuration** in any two-qubit form shows them.
+3. Name the entry after the mux, for example `MG12.reset.herald_gg`, and click **Create**.
+4. In the experiment, click **Refresh** and select the entry under **Reset**. Do this in every new form. Do not bind the entry to `$mux.module.reset`: the heralded entries use that slot, accept only an ordinary reset there, and would not open.
+
+Standard entries count terminal outcomes only for shots that pass the filter. If you select gg, **Pass fraction** is the fraction of acquired shots that pass, not the purity.
 
 To keep multiple measured herald categories, select an entry whose name ends in `_heralded`, such as `two_qubit/rb_heralded`, from the [list of heralded entries](../README.md#保留多類-herald-的實驗). Each of them performs herald and terminal readout, so do not add another herald reset. Each entry's guide explains how to use the categories it keeps.
 
 Start with `post_delay = 5/(2π·κ)` µs. Use the linewidth κ that [mux Onetone](../mux/onetone/guide.md) measures, expressed as FWHM in MHz. For the shared wait, use the smallest κ among the readout tones. The wait starts at the end of the readout waveform without waiting for the ADC integration window. Herald and terminal readout use the same wait. Check it with gg herald in [Two-qubit single-shot GE](singleshot_ge/guide.md#run-it-twice-then-check-the-herald-wait): double the wait and compare the diagonal of the confusion matrix. If the diagonal still rises, use the longer wait before running a heralded sweep. The diagonal is not gate fidelity.
 
+### Relaxation wait
+
+In a standard entry, **Relaxation wait** starts at 1 µs if `$mux.module.reset` is set. Otherwise it starts at five times the longer T₁ of the two qubits, or at 150 µs if no T₁ is saved. Without that wait, excitation from one shot remains in the next and the prepared states mix. The figure does not always show this. The value is set when the form opens and does not follow **Reset**. If you select a herald or a reset by hand, shorten the wait yourself. The heralded entries always start at 1 µs, because they measure the state instead.
+
+**Set up a reset or a gg herald before a two-dimensional scan.** With the default points and shots, the estimated times for T₁ = 100 µs are:
+
+| Scan | Wait 1 µs | Wait 500 µs |
+| --- | --- | --- |
+| [Conditional spectroscopy versus coupler bias](conditional_spectroscopy_flux_dep/guide.md) | 50 minutes | 57 hours |
+| [Idle ZZ versus coupler bias](idle_zz_flux_dep/guide.md) | 45 minutes | 29 hours |
+| [Constructive phase](constructive_phase/guide.md) | 7 minutes | 7 hours |
+| [Chevron](chevron/guide.md) | 4 minutes | 4.5 hours |
+
 ## Shot counts and cost
 
 The attempted shots per coordinate per branch are **Reps × Rounds**. For the total, multiply by the number of sweep points, preparation and projection branches, and seeds and arms where applicable. Mux tones are not independent shots. Optional heralding adds a readout and a wait. That does not imply twice the wall-clock time. Analysis uses the retained shots. Check the number of completed rounds. The number of points in the plot does not tell you whether all rounds completed.
+
+On a simulated chip, set **Rounds** to 1 and raise **Reps** by the same factor. The simulator repeats its calculation in every round, but more reps cost almost nothing. Leave **Reset** blank in scans there: with a gg herald, a CZ amplitude scan that otherwise takes about 1 minute had no data after 9 minutes.
 
 ## Calibration sequence from single-shot GE to RB
 
@@ -40,7 +62,8 @@ Start with both qubits calibrated one at a time at the same coupler bias: freque
 
 ### Do this in every step
 
-- **Open a new tab, or click Defaults in an open one.** Applying a result does not change open forms. **Refresh** is not enough if you converted **Gate** to inline. The inline gate then keeps its old pulses, while the scan ranges follow the newly saved gate.
+- **Click Refresh in an open form after you apply a result.** Applying does not change open forms. **Refresh** reads the saved gate again and keeps your Target state, ranges and points. Ranges you did not edit follow the new gate. To start over, click **Defaults**.
+- **Leave Gate as a library reference.** If you converted it to inline, **Refresh** keeps its old pulses while the scan ranges follow the saved gate. Click **Defaults** instead.
 - **Choose the same Target state in steps 5, 6 and 7.** It goes back to ee in every new tab and after **Defaults**. The other steps do not ask for it.
 - **Apply both gate rows together** with **Apply Selected**. One saves the gate. The other makes the next step use it. See [how the gate is saved](#save-the-coupler-gate-and-remeasure-local-z).
 
@@ -54,15 +77,15 @@ Start with both qubits calibrated one at a time at the same coupler bias: freque
 
 ### Choose the transition and shape the gate
 
-4. **[Conditional spectroscopy](conditional_spectroscopy/guide.md)** or its [heralded entry](conditional_spectroscopy_heralded/guide.md). Convert **Gate** to inline and lower both gains. Choose the state whose transition lies far from the other three. That state is your **Target state**, and the center of its dip is the drive frequency. Nothing is written back, so note both.
-5. **[Constructive phase](constructive_phase/guide.md).** Convert **Gate** to inline and enter the frequency from step 4 in both pulses. Without a saved gate, Gate is already inline; also fill in each pulse's length and NQZ. Applying the result saves this gate with its new phase, and later forms start from it.
+4. **[Conditional spectroscopy](conditional_spectroscopy/guide.md)** or its [heralded entry](conditional_spectroscopy_heralded/guide.md). With a saved gate, the scan starts at its frequency ± 200 MHz and at half its gains. Choose the state whose transition lies far from the other three. That state is your **Target state**, and the center of its dip is the drive frequency. Nothing is written back, so note both.
+5. **[Constructive phase](constructive_phase/guide.md).** Enter the frequency from step 4 in **CZ drive frequency**. Without a saved gate, also fill in each pulse's length and NQZ under **Gate**. Applying the result saves this gate with its new phase, and later forms start from it.
 6. **[Chevron](chevron/guide.md).** Applying the result sets the frequency to the resonance and the length to one full turn. To see whether the drives also move another state, run the same ranges with that state as **Target state**. Do not apply that result.
 
 ### Set the amplitude and the conditional phase
 
 7. **[CZ amplitude](cz_amplitude/guide.md).** Applying the result scales both gains to one full turn. The frequency and length must come from Chevron first.
 8. **[Conditional phase](conditional_phase/guide.md)** or its [heralded entry](conditional_phase_heralded/guide.md). Applying the result sets the frequency at which each CZ adds 180°. The gains must already give one full turn. If no frequency is given, see [below](#if-no-frequency-gives-180).
-9. **Repeat steps 7 and 8 until neither value changes much.** Each one shifts the other. In the thesis, three rounds were enough. End with step 8. If the frequency ends up far from the resonance that Chevron found, the multiplier has [an error that the figure does not show](cz_amplitude/guide.md#find-one-full-turn).
+9. **Repeat steps 7 and 8 until neither value changes much.** Each one shifts the other. Keep both tabs open and click **Refresh** before each Run, so that you do not have to enter a narrowed range again. In the thesis, three rounds were enough. End with step 8. If the frequency ends up far from the resonance that Chevron found, the multiplier has [an error that the figure does not show](cz_amplitude/guide.md#find-one-full-turn).
 
 ### Correct each qubit's phase and measure the fidelity
 

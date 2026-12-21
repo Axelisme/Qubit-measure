@@ -15,6 +15,7 @@ from .._calibrated_form import (
     CalibratedPairForm,
     PairCalibrations,
     calibrated_readout,
+    pair_relax_delay,
 )
 from .._readout import MuxResetCfg
 from .core import ConditionalPhaseCfg
@@ -125,7 +126,7 @@ class ConditionalPhaseForm(CalibratedPairForm[ConditionalPhaseInput]):
                 "frequency": cz_frequency_range(ctx, cycles=0.5, expts=51),
                 "reps": 1000,
                 "rounds": 10,
-                "relax_delay": 1.0,
+                "relax_delay": pair_relax_delay(ctx, self._qubits),
             },
             parameters=ctx.parameters,
             rows=self._calibrations.rows(),

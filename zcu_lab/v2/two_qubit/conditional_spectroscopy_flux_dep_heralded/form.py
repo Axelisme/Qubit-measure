@@ -8,7 +8,11 @@ from zcu_tools.gui.form import FormEnv, FormErrors, FormModel
 from zcu_tools.gui.form_adapter import FormContext
 from zcu_tools.program.v2 import CZGate, Reset, SweepCfg
 
-from zcu_lab.v2.support.measure.cz_gate import captured_cz_gate
+from zcu_lab.v2.support.measure.cz_gate import (
+    captured_cz_gate,
+    cz_probe_gain_scale,
+    scale_cz_gains,
+)
 from zcu_lab.v2.support.measure.flux_defaults import qubit_flux_initial_values
 from zcu_lab.v2.support.measure.paired_qubits import captured_qubits
 
@@ -17,6 +21,7 @@ from .._calibrated_form import (
     PairCalibrations,
     ResolvedRow,
     calibrated_readout,
+    coupler_source_row,
 )
 from .core import HeraldedSpectroscopyFluxDepCfg
 
@@ -39,9 +44,16 @@ class HeraldedSpectroscopyFluxDepInput(ConfigBase):
         CZGate.Cfg,
         FieldMeta(
             label="Gate",
-            description="Play both CZ pulses as the probe. Convert to inline to lower their gains; the scan replaces their RF.",
+            description="Play both CZ pulses as the probe; the scan replaces their RF.",
         ),
     ]
+    gain_scale: Annotated[
+        float,
+        FieldMeta(
+            label="Gain scale",
+            description="Multiply both CZ gains by this factor for the probe; 1 plays the gate as saved.",
+        ),
+    ] = Field(gt=0)
     dc_device: Annotated[
         DeviceName,
         FieldMeta(
@@ -149,6 +161,7 @@ class HeraldedSpectroscopyFluxDepForm(
                 "gate": captured_cz_gate(
                     ctx, self._qubits, cosine_fallback=True, hide_swept_frequency=True
                 ),
+                "gain_scale": cz_probe_gain_scale(ctx),
                 "dc": Range(None, None, expts=101),
                 "frequency": Range(None, None, expts=1001),
                 "reps": 100,
@@ -157,7 +170,10 @@ class HeraldedSpectroscopyFluxDepForm(
             },
             parameters=ctx.parameters,
             rows=self._calibrations.rows()
-            | {"coupler": ResolvedRow("Coupler", f"{self._qubits.coupler}")},
+            | {
+                "coupler": ResolvedRow("Coupler", f"{self._qubits.coupler}"),
+                "dc_value": coupler_source_row(ctx),
+            },
             initial_values=_seed_coupler_bias,
         )
 
@@ -180,7 +196,7 @@ class HeraldedSpectroscopyFluxDepForm(
                     "reset": inp.reset,
                     "x180_qubit1": self._calibrations.pulses["x180_qubit1"].cfg,
                     "x180_qubit2": self._calibrations.pulses["x180_qubit2"].cfg,
-                    "gate": inp.gate,
+                    "gate": scale_cz_gains(inp.gate, inp.gain_scale),
                     "readout": self._calibrations.readout.cfg,
                     "qubit1_tone": self._qubits.qubit1_tone,
                     "qubit2_tone": self._qubits.qubit2_tone,

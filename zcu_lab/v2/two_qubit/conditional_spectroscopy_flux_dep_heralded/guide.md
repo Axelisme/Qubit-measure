@@ -8,8 +8,8 @@
 
 Run sets one bias and then takes the whole RF scan there: **optional ordinary Reset → mux herald → wait → X mask (II, IX, XI or XX) → two-line probe at a common RF → Xπ on both qubits together → terminal mux readout**.
 
-- **The coupler source stays where the Run leaves it**, at the end and after **Stop**. Because of hysteresis, setting the old value again may not restore the old operating point.
-- **Coupler bias, Common probe RF frequency, Gate and the saved pulses** work as in the [standard entry](../conditional_spectroscopy_flux_dep/guide.md#sequence-and-key-settings). Far from the bias where the Xπ pulses were calibrated, the masks also fail and the lines fade.
+- **The coupler source stays where the Run leaves it**, at the end and after **Stop**. **DC source value** in the form shows where it was when last read, so note it before the Run. Because of hysteresis, setting the old value again may not restore the old operating point.
+- **Coupler bias, Common probe RF frequency, Gate, Gain scale and the saved pulses** work as in the [standard entry](../conditional_spectroscopy_flux_dep/guide.md#sequence-and-key-settings). Far from the bias where the Xπ pulses were calibrated, the masks also fail and the lines fade.
 - **Reset** starts at `$mux.module.reset` and accepts only an ordinary reset, because the sequence has its own herald.
 - **The wait after the herald** is `post_delay` of `$mux.module.readout`. See [how to calibrate the wait](../guide.md#herald-reset-and-dedicated-heralded-entries).
 - **Time.** The defaults (101 biases × 1001 RFs, Reps 100 × Rounds 10) take about **90 minutes** with the pulses and readout of the simulated FTF, whose wait is 2 µs. Every extra 1 µs per shot adds about 7 minutes.

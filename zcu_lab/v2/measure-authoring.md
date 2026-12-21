@@ -658,7 +658,7 @@ T1 有效值是非 bool 的有限正實數。Leaf 缺失／null 或沒有 captur
 Alias 未綁、namespace／path 錯誤與來源讀取故障保留 owner 錯誤，不當成缺值。
 不新增單次人工估計框架，也不把 30 µs 寫回為校準 T1。
 
-等待初值的適用範圍如下。Active reset 不自動縮短等待。
+等待初值的適用範圍如下。除了 `two_qubit` 的一般版，active reset 不自動縮短等待。
 
 | adapter 範圍 | relax_delay 初值 |
 | --- | --- |
@@ -666,6 +666,10 @@ Alias 未綁、namespace／path 錯誤與來源讀取故障保留 owner 錯誤�
 | JPA freq、flux、power、auto_optimize，共 4 個 qubit SNR adapter | 1*T1，缺 T1 時為 30 µs |
 | Twotone freq、power_dep、flux_dep，共 3 個頻譜 adapter | 維持 1 µs |
 | Lookback、Onetone freq／power_dep／flux_dep、Mux Onetone、JPA flux_onetone／check，共 7 個 | 維持各自原值 |
+| `two_qubit` 一般版（single-shot GE 除外） | `$mux.module.reset` 有設時 1 µs，否則 5*較長的 T1，缺 T1 時為 150 µs |
+| `two_qubit` heralded 版 | 1 µs，初態由 herald 量出 |
+
+`two_qubit` 兩列由使用者 2026-12-21 裁定：沒有 reset 又固定等 1 µs 時，上一發的激發會留到下一發，準備的態混在一起。二維掃描的時間見 [Two-qubit guide](two_qubit/guide.md#relaxation-wait)。
 
 普通 T1 的掃描終點為上述時間尺度的五倍，缺 T1 時為 150 µs。[Fast-flux T1](fastflux/t1/guide.md#sequence-and-key-settings) 的磁通脈衝時長 Stop 只從有效的校準 T1 推算，缺值時留給操作者填寫，不取 shot 間等待的初值。
 T1 with tone 的掃描終點依序使用歷史 t1_with_tone、普通 T1、30 µs，再乘五。

@@ -14,6 +14,7 @@
 | 編輯一個具體的 module 或 waveform Spec | [`module_form(spec_type)`](form.py)。用同型的 `input_from_spec` 或 `template_input` 建新草稿；`to_cfg` 保留 child key，不讀資產也不展開成 native cfg。 |
 | 手寫 FormModel 內只生成一個 module 欄位 | [`ModuleInputField`](module_input.py)。將 `.annotation` 放在欄位，在同一路徑宣告 `.options(env)` 和 `.converter(env)`，使用同一份 capture。成功值交 `.to_spec` 轉換。 |
 | 建 Form 前查引用是否存在 | [`FormContext.has`](context.py)。區分缺 key、slot 或 alias 和語法／來源故障，不 materialize。 |
+| 在表單顯示裝置最後讀到的設定 | [`FormContext.devices`](context.py)，和 `FormEnv.devices` 是同一次捕捉。 |
 | 查單一 module 欄位的模式與實際值 | [`Form.read_module`](form.py)。用同次 input 和 env，不換來源。 |
 
 需要執行程式算初值時，傳 `Form(Cfg, tree, initial_values=factory)`。Fresh input 時 factory 接收固定 env 和這次新建、未求值的 raw defaults；可修改後傳回，也可傳回另一份完整 JSON。Form 複製結果並整份採用，不回填漏掉的宣告初值。這條入口不改形狀、requiredness 或 `Hidden` 規則，也不在編輯、preview 或 Run 重算。`Form` docstring 列 `field_order` 和初值錯誤。輸入型別原有的 `converters(env)` 和生成的 module converters 使用同一個固定 env；原 hook 在同路徑優先。生成器不自動繼承其他 hooks 或 validators。Whole mapping 不支援作者樹的 `Expr(...)` 或整份 literal seed；可由 core default 或普通草稿寫入供值，mapping 中的 `expr` key 是資料。

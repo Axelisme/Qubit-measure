@@ -20,20 +20,26 @@ _QUBIT_TIMELINES = ("rb_qubit1_time", "rb_qubit2_time")
 def cz_corrections(gate: CZGate.Cfg) -> tuple[float, float]:
     """Return Qubit1 and Qubit2 frame increments in degrees from gate.
 
-    RB requires both measured angles. Raise ValueError naming the correction
-    field when either is null. The gate is not changed.
+    RB requires both measured angles. Raise ValueError naming each qubit whose
+    correction is null. The gate is not changed.
     """
     first = gate.correction_qubit1_deg
     second = gate.correction_qubit2_deg
-    if first is None:
-        raise ValueError("Gate correction_qubit1_deg is required for RB")
-    if second is None:
-        raise ValueError("Gate correction_qubit2_deg is required for RB")
+    if first is None or second is None:
+        missing = [
+            name
+            for name, angle in (("Qubit1", first), ("Qubit2", second))
+            if angle is None
+        ]
+        raise ValueError(
+            "Run Local Z first: the gate has no local Z correction for "
+            + " and ".join(missing)
+        )
     return first, second
 
 
 def require_cz_corrections(gate: CZGate.Cfg) -> CZGate.Cfg:
-    """Return gate unchanged or raise ValueError naming a missing local Z correction."""
+    """Return gate unchanged or raise ValueError naming the qubits without a local Z correction."""
     cz_corrections(gate)
     return gate
 

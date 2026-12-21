@@ -17,6 +17,8 @@ from .._calibrated_form import (
     PairCalibrations,
     ResolvedRow,
     calibrated_readout,
+    coupler_source_row,
+    pair_relax_delay,
 )
 from .._readout import MuxResetCfg
 from .core import IdleZZFluxDepCfg
@@ -119,7 +121,9 @@ def make_form(ctx: FormContext) -> "IdleZZFluxDepForm":
     """
     if ctx.parameters is None:
         raise ValueError("Open an entry that binds $qubit1, $qubit2, $mux and $coupler")
-    return IdleZZFluxDepForm(ctx.parameters, captured_qubits(ctx, require_coupler=True))
+    return IdleZZFluxDepForm(
+        ctx, ctx.parameters, captured_qubits(ctx, require_coupler=True)
+    )
 
 
 def _seed_coupler_bias(
@@ -137,7 +141,9 @@ def _seed_coupler_bias(
 class IdleZZFluxDepForm(CalibratedPairForm[IdleZZFluxDepInput]):
     """Fill IdleZZFluxDepCfg from the operator's choices and the captured calibrations."""
 
-    def __init__(self, parameters: DocumentSetCapture, qubits: CapturedQubits) -> None:
+    def __init__(
+        self, ctx: FormContext, parameters: DocumentSetCapture, qubits: CapturedQubits
+    ) -> None:
         """Resolve the four pulses and the readout once from this capture."""
         self._qubits = qubits
         self._calibrations = PairCalibrations(
@@ -154,11 +160,14 @@ class IdleZZFluxDepForm(CalibratedPairForm[IdleZZFluxDepInput]):
                 "delay": Range(0, 10, expts=101),
                 "reps": 1000,
                 "rounds": 10,
-                "relax_delay": 1.0,
+                "relax_delay": pair_relax_delay(ctx, qubits),
             },
             parameters=parameters,
             rows=self._calibrations.rows()
-            | {"coupler": ResolvedRow("Coupler", f"{qubits.coupler}")},
+            | {
+                "coupler": ResolvedRow("Coupler", f"{qubits.coupler}"),
+                "dc_value": coupler_source_row(ctx),
+            },
             initial_values=_seed_coupler_bias,
         )
 

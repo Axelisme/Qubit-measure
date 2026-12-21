@@ -14,6 +14,7 @@ from .._calibrated_form import (
     PairCalibrations,
     PairPulse,
     calibrated_readout,
+    pair_relax_delay,
 )
 from .._readout import MuxResetCfg
 from .core import RBCfg
@@ -67,7 +68,7 @@ class RBForm(CalibratedPairForm[RBInput]):
                 "gate": captured_cz_gate(ctx, self._qubits),
                 "reps": 1000,
                 "rounds": 10,
-                "relax_delay": 1.0,
+                "relax_delay": pair_relax_delay(ctx, self._qubits),
             },
             parameters=ctx.parameters,
             rows=self._calibrations.rows(),
