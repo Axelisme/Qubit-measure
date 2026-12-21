@@ -61,11 +61,10 @@ print(fit.decay_time, fit.decay_time_err, fit.quality.invalid)
 
 ## Phase regressions
 
-三個入口用 degrees，caller 決定資料如何分組、選 slice，以及校準的符號與圖形。
+兩個入口用 degrees，caller 決定資料如何分組、選 slice，以及校準的符號與圖形。
 
 | 入口 | 估計與限制 |
 | --- | --- |
-| [`fit_phase_slopes`](phase_slopes.py) | 用獨立組的 X/Y、變異與實收 shots 擬合同一 channel/slice 的 slope。每組至少兩個有效整數步，且步數差的最大公因數須為 1；例如只量偶數步，無法區分相差 180°／步的解。`slopes_deg` 是度／步的 ±180° 代表；`accumulated_phase_deg` 加上選中組的 offset，不取模。它不是[單點 wrapped phase](../../../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#how-x-and-y-become-a-phase)。 |
 | [`fit_phase_modulation`](phase_modulation.py) | 擬合 `A + B cos(phase) + C sin(phase)` 對 squared rates 的關係。秩不足或調變小到捨入為零時，沒有可估的最大相位。 |
 | [`fit_phase_line`](phase_line.py) | 按 360° unwrap 後做加權直線擬合；相鄰差半圈有歧義。Covariance 用絕對量測變異，不作 residual scaling。 |
 

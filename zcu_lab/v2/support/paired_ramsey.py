@@ -2,26 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
-from zcu_tools.analysis.fitting.phase_slopes import PhaseSlopeFit, fit_phase_slopes
-
-
-@dataclass(frozen=True)
-class CountQuadratures:
-    """Aligned classified projection reductions on the leading axes of the counts.
-
-    Values are the target's P(e) − P(g); variances are their count-derived variances.
-    Acquired is each projection's retained shot count, 0 where nothing was measured.
-    Empty counts give NaN values and variances.
-    """
-
-    values: NDArray[np.float64]
-    variances: NDArray[np.float64]
-    acquired: NDArray[np.float64]
 
 
 def projection_weights(target: Literal["qubit1", "qubit2"]) -> NDArray[np.float64]:
@@ -32,24 +16,6 @@ def projection_weights(target: Literal["qubit1", "qubit2"]) -> NDArray[np.float6
     weights = np.zeros((3, 3))
     weights[0], weights[1] = -1, 1
     return weights if target == "qubit1" else weights.T
-
-
-def fit_count_phase_slopes(
-    n: NDArray[np.int64], *groups: CountQuadratures
-) -> PhaseSlopeFit:
-    """Fit one shared per-gate slope per spectator/frequency from masked groups.
-
-    Supply the int64 CZ counts and at least one group in observation order.
-    Each group's float64 values, variances and acquired shots must share the
-    shape (2, 2, len(n), Nf): spectator (g/e) × X/Y × n × frequency.
-    NaN acquired shots mark incomplete projections. Preserve fit SE and failure reasons.
-    """
-    return fit_phase_slopes(
-        n,
-        np.stack([group.values for group in groups]),
-        np.stack([group.variances for group in groups]),
-        np.stack([group.acquired for group in groups]),
-    )
 
 
 def phase_near(
