@@ -112,8 +112,9 @@ levels and dressed cavity shifts even when a fast-flux tail remains.
 A nonterminal readout block with an ADC trigger projects the state at the start
 of the readout pulse. Repeated triggers on that block share one projection.
 An earlier pulse on the readout generator without an ADC trigger is a cavity
-drive. The environment raises `ValueError` before evolution rather than modeling
-its Stark shifts or backaction. Each read starts from vacuum. If the
+drive. It contributes [MIST](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#投影近似)
+without adding a projection or an ADC event. The model omits its Stark shift
+and measurement dephasing. Each read starts from vacuum. If the
 [ADC warns about residual photons](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads), increase
 `post_delay` to let the field decay. See the
 [timeline contract](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#complete-timelines).
@@ -124,8 +125,9 @@ at startup. Thermal occupation is required; null uses Bose equilibrium.
 YAML also requires `numerics.slow_envelope_segments_per_period` and
 `numerics.projection_prune_floor`. This floor applies only to intervals with
 control. A state with population below the floor at control onset stays in that
-state during the controlled part. Intervals without control use exact jump
-transfer for every state. Zero disables pruning. Path total variation is at most
+state during the controlled solve. Photon transfers at the segment end still
+apply. Without control, all states use the exact DC jump transfer and the
+additional photon transfers. Zero disables pruning. Path total variation is at most
 the sum of that point's diagnostics `uncontinued_probability` across transitions.
 Acquire sequence and software round select
 independent streams; raw shots use a stream separate from direct means.
