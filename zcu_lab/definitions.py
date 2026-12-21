@@ -74,6 +74,12 @@ from zcu_lab.v2.two_qubit.conditional_phase_heralded import (
 from zcu_lab.v2.two_qubit.conditional_spectroscopy import (
     gui as two_qubit_conditional_spectroscopy_gui,
 )
+from zcu_lab.v2.two_qubit.conditional_spectroscopy_flux_dep import (
+    gui as two_qubit_conditional_spectroscopy_flux_dep_gui,
+)
+from zcu_lab.v2.two_qubit.conditional_spectroscopy_flux_dep_heralded import (
+    gui as two_qubit_conditional_spectroscopy_flux_dep_heralded_gui,
+)
 from zcu_lab.v2.two_qubit.conditional_spectroscopy_heralded import (
     gui as two_qubit_conditional_spectroscopy_heralded_gui,
 )
@@ -335,6 +341,14 @@ def register_all(
         "two_qubit/conditional_spectroscopy": (
             two_qubit_conditional_spectroscopy_gui.DEFINITION,
             two_qubit_conditional_spectroscopy_gui,
+        ),
+        "two_qubit/conditional_spectroscopy_flux_dep": (
+            two_qubit_conditional_spectroscopy_flux_dep_gui.DEFINITION,
+            two_qubit_conditional_spectroscopy_flux_dep_gui,
+        ),
+        "two_qubit/conditional_spectroscopy_flux_dep_heralded": (
+            two_qubit_conditional_spectroscopy_flux_dep_heralded_gui.DEFINITION,
+            two_qubit_conditional_spectroscopy_flux_dep_heralded_gui,
         ),
         "two_qubit/conditional_spectroscopy_heralded": (
             two_qubit_conditional_spectroscopy_heralded_gui.DEFINITION,

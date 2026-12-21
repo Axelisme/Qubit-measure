@@ -6,8 +6,9 @@ this state contains only values that can affect the committed analysis result.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from math import isfinite
+from math import ceil, floor, isfinite
 from typing import Literal, TypeAlias
 
 import numpy as np
@@ -181,6 +182,100 @@ def find_best_mirror_position(
             min_loss = mean_loss
             best_pos = candidate
     return best_pos
+
+
+# With fewer rows per side, spectra next to a symmetric point look alike anywhere.
+_MIN_MIRRORED_ROWS = 3
+# Twenty noise-only errors span some 4 standard errors.
+_MIN_MIRROR_CONTRAST = 5.0
+
+
+def find_common_mirror_position(
+    dev_values: NDArray[np.float64],
+    images: Sequence[NDArray[np.float64]],
+    current_pos: float,
+    search_width: float,
+) -> float | None:
+    """Find the one position about which several maps are all mirrored, or None.
+
+    images are real maps of equal shape with one row per dev_values entry.
+    dev_values must be evenly spaced, in either direction. The search takes every
+    row and every midpoint between rows within current_pos +/- search_width/2.
+
+    At each position, a map's mirror error is the mean absolute difference between
+    mirrored rows, divided by the mean difference between any two rows equally far
+    apart. It is near 1 where nothing is mirrored and does not favour the scan
+    edge, where only close rows can be compared. The result has the smallest
+    average error over the maps. NaN pixels are skipped, and a constant map counts
+    as 1 everywhere.
+
+    Return None in these cases:
+
+    - No position has three measured rows on both sides in every map.
+    - The error does not rise clearly on both sides of its minimum, by five
+      standard errors of the pixel noise. The maps may be more alike beyond the
+      search, or show no line at all.
+
+    Unevenly spaced dev_values, invalid shapes or a negative width raise ValueError.
+    """
+    stack = np.stack(images)
+    if dev_values.ndim != 1 or stack.ndim != 3 or stack.shape[1] != dev_values.size:
+        raise ValueError("each image needs one row per device value")
+    if search_width < 0:
+        raise ValueError("search_width must be non-negative")
+    rows = dev_values.size
+    if rows < 2 * _MIN_MIRRORED_ROWS:
+        return None
+    step = (dev_values[-1] - dev_values[0]) / (rows - 1)
+    if np.any(np.abs(np.diff(dev_values) - step) > 1e-3 * abs(step)):
+        raise ValueError("dev_values must be evenly spaced")
+    if step == 0:
+        return None
+
+    measured = np.all(np.isfinite(stack).any(axis=2), axis=0)
+    measured_rows = np.flatnonzero(measured)
+    # Mean difference of each map between any two rows this far apart.
+    typical = {
+        distance: np.nanmean(
+            np.abs(stack[:, distance:] - stack[:, :-distance]), axis=(1, 2)
+        )
+        for distance in np.unique(np.subtract.outer(measured_rows, measured_rows))
+        if distance > 0
+    }
+
+    # Row i mirrors row pair_sum - i about row pair_sum / 2.
+    center = (current_pos - dev_values[0]) / step
+    half_width = search_width / 2 / abs(step)
+    first = max(1, ceil(2 * (center - half_width)))
+    last = min(2 * rows - 3, floor(2 * (center + half_width)))
+    positions, errors, noises = [], [], []
+    for pair_sum in range(first, last + 1):
+        below = np.arange(max(0, pair_sum - rows + 1), ceil(pair_sum / 2))
+        below = below[measured[below] & measured[pair_sum - below]]
+        above = pair_sum - below
+        if below.size < _MIN_MIRRORED_ROWS:
+            continue
+        scale = np.mean([typical[distance] for distance in above - below], axis=0)
+        scale[scale == 0] = np.inf  # A constant map carries no position.
+        difference = np.abs(stack[:, below] - stack[:, above])
+        error = np.where(
+            np.isinf(scale), 1.0, np.nanmean(difference, axis=(1, 2)) / scale
+        )
+        counts = np.isfinite(difference).sum(axis=(1, 2))
+        variance = np.nanvar(difference, axis=(1, 2)) / counts / scale**2
+        positions.append(dev_values[0] + pair_sum / 2 * step)
+        errors.append(error.mean())
+        noises.append(np.sqrt(variance.sum()) / len(stack))
+    if len(positions) < 3:
+        return None
+
+    best = int(np.argmin(errors))
+    if best in (0, len(errors) - 1):
+        return None
+    rise = min(max(errors[:best]), max(errors[best + 1 :])) - errors[best]
+    if rise <= _MIN_MIRROR_CONTRAST * noises[best]:
+        return None
+    return float(positions[best])
 
 
 def mirror_loss_at(
