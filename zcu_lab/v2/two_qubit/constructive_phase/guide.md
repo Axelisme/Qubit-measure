@@ -44,7 +44,7 @@ If no phase can be found, the title gives the reason, and the map and any fitted
 
 ## Next step
 
-If a phase was found, two rows are proposed. One saves this Run's gate to `$coupler.gates.cz` with a new `pulse_qubit2.phase`, equal to the Qubit1 phase plus the fastest phase. The other points `$coupler.module.cz` to that gate. The pulse lengths and every other setting are those of this Run's gate. Select both rows and click **Apply**.
+If a phase was found, two rows are proposed. One saves this Run's gate to `$coupler.gates.cz` with a new `pulse_qubit2.phase`, equal to the Qubit1 phase plus the fastest phase. The other points `$coupler.module.cz` to that gate. The pulse lengths and every other setting are those of this Run's gate. Select both rows and click **Apply Selected**.
 
 The gate keeps its two local Z corrections, but they belong to the old phase. **Remeasure [Local Z](../local_z/guide.md) after changing the phase**, once the frequency, duration and amplitude are also set.
 

@@ -37,7 +37,7 @@ If both qubits have a 3×3 confusion matrix, the counts are corrected for readou
 
 The title then says why, and the points stay:
 
-- **The phase does not cross 180° in the scan.** Move or widen the scan. Passing from 0° to 360° is not a crossing.
+- **The phase does not cross 180° in the scan.** Move or widen the scan. Passing from 0° to 360° is not a crossing. If a wider scan has no crossing either, [slow the gate or choose another bias](../guide.md#if-no-frequency-gives-180).
 - **The cubic crosses more than once.** Narrow the scan around the crossing you want.
 - **The cubic reaches 180° where the measured points do not cross it,** or where points are missing. Take more shots or scan around that frequency.
 - **The phase jumps by more than 90° between neighbouring points.** The signal is too noisy or the steps are too coarse.
@@ -47,7 +47,7 @@ No limit is set on the standard error. If the phase only just touches 180°, noi
 
 ## Next step
 
-If a frequency was found, two rows are proposed. One saves this Run's gate to `$coupler.gates.cz` with both pulses at the new frequency. The other points `$coupler.module.cz` to that gate. Gains, lengths, phases and every other setting are those of this Run's gate. Otherwise nothing is proposed. Select both rows and click **Apply**.
+If a frequency was found, two rows are proposed. One saves this Run's gate to `$coupler.gates.cz` with both pulses at the new frequency. The other points `$coupler.module.cz` to that gate. Gains, lengths, phases and every other setting are those of this Run's gate. Otherwise nothing is proposed. Select both rows and click **Apply Selected**.
 
 A new frequency changes the gain of one full turn, and new gains change the frequency. **Alternate [CZ amplitude](../cz_amplitude/guide.md) and this experiment until neither value changes much.** In Ding's thesis, three rounds were enough.
 

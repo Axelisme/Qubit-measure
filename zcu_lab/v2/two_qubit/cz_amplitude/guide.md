@@ -36,11 +36,13 @@ A cosine is fitted that starts at multiplier 0, where nothing turns. One full tu
 
 Loss during the pulse makes the multiplier slightly high, with or without the envelope. If the pulse lasts a tenth of T1 or T2, the error is at most 0.3%, about 1° of turn. At half of T1 or T2 it reaches 1.5%, about 5°. The standard error does not include this.
 
+A drive away from the resonance also shifts the multiplier, because the return is then no longer a cosine. Multiply the distance between the gate's frequency and the resonance that Chevron found by the gate length. At 0.2, for example 0.4 MHz for a 0.5 µs gate, the multiplier can be off by about 1% in either direction. At 0.3 it can be off by about 2%, and the conditional phase then ended 1.8° away from 180° in a synthetic calibration. The error depends on where the scan ends, and the standard error does not include it.
+
 Points after the first one without counts are left out. If no full turn can be given, the title says why and the points stay. A turn beyond the scan is not reported; extend the scan, or raise the gate's gains if they allow it. No limit is set on the standard error or R². Even a flat, noisy scan can give a multiplier, usually near 0 with a low R². Before you use the value, check that the points follow the curve through a whole turn and that the swing is much larger than the error bars.
 
 ## Next step
 
-If a full turn was found, two rows are proposed. One saves this Run's gate to `$coupler.gates.cz` with both gains multiplied by the result. For example, gains of 0.212 and 0.141 with a multiplier of 0.9725 become 0.206 and 0.137. The other points `$coupler.module.cz` to that gate. Frequencies, lengths, phases and every other setting are those of this Run's gate. Otherwise nothing is proposed. Select both rows and click **Apply**.
+If a full turn was found, two rows are proposed. One saves this Run's gate to `$coupler.gates.cz` with both gains multiplied by the result. For example, gains of 0.212 and 0.141 with a multiplier of 0.9725 become 0.206 and 0.137. The other points `$coupler.module.cz` to that gate. Frequencies, lengths, phases and every other setting are those of this Run's gate. Otherwise nothing is proposed. Select both rows and click **Apply Selected**.
 
 The gate keeps its two local Z corrections, but they belong to the old gains. **Remeasure [Local Z](../local_z/guide.md) after changing the gate.**
 

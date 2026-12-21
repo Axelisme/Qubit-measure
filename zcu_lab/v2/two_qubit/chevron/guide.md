@@ -50,7 +50,7 @@ If one value cannot be found, the title gives the reason and the map stays. A tu
 
 ## Next step
 
-If both values were found, two rows are proposed. One saves this Run's gate to `$coupler.gates.cz` with both pulses at the resonance frequency and one full turn long. The other points `$coupler.module.cz` to that gate. Gains, phases and every other setting are those of this Run's gate. If either value is missing, nothing is proposed. Select both rows and click **Apply**.
+If both values were found, two rows are proposed. One saves this Run's gate to `$coupler.gates.cz` with both pulses at the resonance frequency and one full turn long. The other points `$coupler.module.cz` to that gate. Gains, phases and every other setting are those of this Run's gate. If either value is missing, nothing is proposed. Select both rows and click **Apply Selected**.
 
 The gate keeps its two local Z corrections, but they belong to the old frequency and length. **Remeasure [Local Z](../local_z/guide.md) after changing the gate**, once the amplitude is also set.
 

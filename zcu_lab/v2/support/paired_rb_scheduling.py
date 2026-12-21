@@ -20,19 +20,15 @@ _QUBIT_TIMELINES = ("rb_qubit1_time", "rb_qubit2_time")
 def cz_corrections(gate: CZGate.Cfg) -> tuple[float, float]:
     """Return Qubit1 and Qubit2 frame increments in degrees from gate.
 
-    RB and CZ optimization require both measured angles. Raise ValueError
-    naming the correction field when either is null. The gate is not changed.
+    RB requires both measured angles. Raise ValueError naming the correction
+    field when either is null. The gate is not changed.
     """
     first = gate.correction_qubit1_deg
     second = gate.correction_qubit2_deg
     if first is None:
-        raise ValueError(
-            "Gate correction_qubit1_deg is required for RB and CZ optimization"
-        )
+        raise ValueError("Gate correction_qubit1_deg is required for RB")
     if second is None:
-        raise ValueError(
-            "Gate correction_qubit2_deg is required for RB and CZ optimization"
-        )
+        raise ValueError("Gate correction_qubit2_deg is required for RB")
     return first, second
 
 

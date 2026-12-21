@@ -45,7 +45,7 @@ No limit is set on the standard error, and noise alone also gives a line. Before
 
 ## Next step
 
-If both qubits have a correction, two rows are proposed. One saves this Run's gate to `$coupler.gates.cz` with both corrections replaced. The other points `$coupler.module.cz` to that gate. The pulses are those of this Run's gate. If either correction is missing, nothing is proposed. Select both rows and click **Apply**.
+If both qubits have a correction, two rows are proposed. One saves this Run's gate to `$coupler.gates.cz` with both corrections replaced. The other points `$coupler.module.cz` to that gate. The pulses are those of this Run's gate. If either correction is missing, nothing is proposed. Select both rows and click **Apply Selected**.
 
 [Paired RB](../rb/guide.md) reads both corrections from the gate and applies them after each CZ. **Remeasure Local Z after changing the gate's frequency, gains, length, waveform or relative phase, or the DC operating point.**
 
