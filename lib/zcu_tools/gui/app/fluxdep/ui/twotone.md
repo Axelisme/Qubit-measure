@@ -6,7 +6,7 @@
 
 ## TwoTone 採點工具
 
-第一次開 J3 時，Display 用 |z| 畫合併點。按 1–4 或按 Detection 分頁；Signal 和 Display 共用背景選擇，按 V 或點背景按鈕可循環 Mag、|z|、S。各頁按需計算。改點的提交另排完整發布；可用的操作見 [J3 的等待限制](#j3-分開計算當前預覽與發布結果)。
+第一次開 J3 時，Display 用 |z| 畫合併點。按 1–4 或按 Detection 分頁；Signal 和 Display 共用背景選擇，按 V 或點背景按鈕可循環 Mag、|z|、S。各頁的計算與發布時機見 [J3 的等待限制](#j3-分開計算當前預覽與發布結果)。
 
 | 頁面 | 預覽 |
 | --- | --- |
@@ -15,6 +15,8 @@
 | Signal / S | 共用訊號和來源 2 的掃描，不找峰。 |
 | Source 1／2 | 分別在 \|z\|／S 上畫該來源合併前的候選，不跑另一個來源或合併。 |
 | Display | 以所選背景畫合併點；來源開關只影響可見的點。 |
+
+Detection dock 可浮動或換邊；切到 Align 或 Fit 時，浮動視窗收回 Sample，回 Sample 才顯示 Detection。換譜或關窗會釋放浮動視窗。具名控制項查 [`FindPointsWidget`](interactive/find_points.py) 和 [`_twotone_display.py`](interactive/_twotone_display.py) 的 `fluxdep.picker.` 前綴。
 
 ### 調參時何時更新
 
@@ -30,7 +32,7 @@ Mag、|z|、S 各自存灰階。Reset source 1／2 還原該來源的參數和[�
 
 ### 修點、檢查與發布
 
-預設整張譜都選，筆刷為 Erase，半徑 14 px。懸停在譜圖上時，Erase 顯示紅色實心，Select 顯示藍色空心圈。按下時把半徑換成當前視野的 device、GHz 單位，整筆沿用；放大後，同樣大小的圓覆蓋更窄的頻率範圍。各譜記自己的大小與模式。改筆刷設定不偵測、不發布、不寫入工作檔，也不受 Undo 或 Redo 影響。
+預設整張譜都選，筆刷為 Erase，半徑 14 px。懸停在譜圖上時，Erase 顯示紅色實心，Select 顯示藍色空心圈。按下時把半徑換成當前視野的 device、GHz 單位，整筆沿用；放大後，同樣大小的圓覆蓋更窄的頻率範圍。各譜記自己的大小與模式。筆刷設定不寫入工作檔，也不受 Undo 或 Redo 影響。
 
 拖曳時立刻擦掉或選回共享遮罩內的點，不重跑偵測、不補回合併淘汰的點。放開才提交一步 Undo。切到 Signal 或導覽工具會丟棄未提交筆畫。Signal 不畫點，停用 Erase、Select、Width。Erase all／Restore all 不受目前模式影響。按住右鍵暫藏點，放開恢復。
 
@@ -38,8 +40,8 @@ Mag、|z|、S 各自存灰階。Reset source 1／2 還原該來源的參數和[�
 
 ## J3 分開計算當前預覽與發布結果
 
-**規則。** 當前頁只補預覽所缺的段；來源頁不等合併。等該來源新的檢定數時停用 NFA 與門檻，避免用舊檢定數換算。首次需要採點、提交改點的參數／選區或 Undo／Redo 時，另送完整偵測；若回到已發布的參數和選區，沿用已發布的結果。完整偵測走背景，避免阻塞編輯。只改筆刷寬度或模式不重算。較新的提交取代尚未交付的偵測，只有最新工作完成才在 owner loop 發布；不用進 Display 或按 Finish。
+**規則。** 當前頁只補預覽所缺的段；來源頁不等合併。等該來源新的檢定數時停用 NFA 與門檻，避免用舊檢定數換算。首次需要採點、提交改點的參數／選區或 Undo／Redo 時，另送完整偵測；若回到已發布的參數和選區，沿用已發布的結果。完整偵測走背景，避免阻塞編輯。只改筆刷寬度或模式不重算也不發布。較新的提交取代尚未交付的偵測，[`FluxDepInteractiveOwner`](../interactive.py) 只在最新工作完成時於 owner loop 發布；不用進 Display 或按 Finish。
 
-待發布時 Sample 顯示 computing，不能切到 Fit、換譜、切階段、開 **Edit…**、開始 Search、Open、Save 或 Export。沒有譜時也不能開 **Edit…**。Detection 內仍可切預覽分頁。成功／失敗後解除。最新工作失敗時 Sample 顯示 unpublished，原因在按鈕 tooltip；上一次的採點、遮罩和 fit 不變。解鎖後 Search 與 Export 仍按各自的 [搜尋條件](../README.md#搜尋版本與繪圖) 和 [匯出條件](../README.md#export) 使用已發布資料，不要求先重試到成功。
+待發布時 Sample 顯示 computing，不能切到 Fit、換譜、切階段、開 **Edit…**、開始 Search、Open、Save 或 Export。Detection 內仍可切預覽分頁。成功／失敗後解除。最新工作失敗時 Sample 顯示 unpublished，原因在按鈕 tooltip；上一次的採點、遮罩和 fit 不變。解鎖後 Search 與 Export 仍按各自的 [搜尋條件](../README.md#搜尋版本與繪圖) 和 [匯出條件](../README.md#export) 使用已發布資料，不要求先重試到成功。
 
 **依據。** 使用者 2026-12-13 裁定按頁補算與來源頁畫法，2026-12-14 裁定提交觸發背景發布與既有等待限制，並覆核換算欄位的停用。見[逐 trace 白化與分段快取：從同步 Finish 改為背景發布](../../../../../../docs/discussions/2026-12-14-twotone-trace-whitening-stage-cache.md#哪些結果該隨頁面計算)。使用者 2026-12-16 裁定待發布時不切分析頁（含 Fit），避免進 Fit 後才發現需新點的操作無法使用。

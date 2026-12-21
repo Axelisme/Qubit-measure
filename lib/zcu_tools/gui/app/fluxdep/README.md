@@ -14,7 +14,7 @@
 | --- | --- |
 | J1 Load | 在 Spectra 載入並預覽 OneTone 或 TwoTone。 |
 | J2 Align | 提交 half／integer 線，或跟隨另一張譜。畫面操作見 [Fluxdep UI〈視窗與分析頁〉](ui/README.md#視窗與分析頁)。 |
-| J3 Sample | OneTone 用門檻找峰；TwoTone [分開算預覽與完整發布](ui/twotone.md#j3-分開計算當前預覽與發布結果)。採點不必先對齊。 |
+| J3 Sample | OneTone 用門檻找峰；TwoTone 見 [UI 採點工具](ui/README.md#twotone-採點工具)。採點不必先對齊。 |
 | J6 Filter | 有點的譜都已對齊才可進入。開頁為有點但缺遮罩的譜發布全選，以[跨譜選區工具](ui/README.md#filter-選區工具)剔點，遮罩內的點全數保留。有點的譜都發布遮罩才解鎖搜尋。 |
 | J4 Search | 用[預先產生的資料庫](../../../notebook/analysis/fluxdep/README.md#資料庫產生scriptsgenerate_fluxonium_samplepy)、bounds 和 transitions 搜 EJ／EC／EL 並自動微調。第一次可用全選的點搜尋。 |
 | J5 Show | 在 Show 看模型疊圖，配合 Search 的診斷圖。工具驗證通過不表示物理校準正確。 |
@@ -29,7 +29,7 @@
 
 ## TwoTone 採點
 
-[TwoTone 採點工具](ui/twotone.md#twotone-採點工具)說明各頁背景、門檻、筆刷和快捷鍵；[腳本 J3](../../../analysis/fluxdep/guide.md#twotone-automatic-point-picking)說明如何直接執行偵測。App 取用已發布的原生點，不把當前畫面當作採點結果。計算中與失敗的操作邊界見 [J3 預覽與發布](ui/twotone.md#j3-分開計算當前預覽與發布結果)。
+[TwoTone 採點工具](ui/README.md#twotone-採點工具)引導讀者查各頁背景、門檻、筆刷和快捷鍵；[腳本 J3](../../../analysis/fluxdep/guide.md#twotone-automatic-point-picking)說明如何直接執行偵測。App 取用已發布的原生點，不把當前畫面當作採點結果。計算中與失敗的操作邊界見 [J3 預覽與發布](ui/twotone.md#j3-分開計算當前預覽與發布結果)。
 
 ## 領域邊界：不碰 experiment.v2
 
@@ -63,7 +63,7 @@ Open 還原 fit 參數與檔內的解釋點數，不還原第二名、過期標�
 
 **Predictor:** 指定輸出檔。欄位空白時用 [Browse…](../analysis_project/README.md#選填的寫回目標)，依目前第一張譜建議檔名（例如 `coil_predictor.json`）。要更新 global，再用[共用 Entry／Qubit 欄位](../analysis_project/README.md#選填的寫回目標)選元件。這些欄位不寫進工作檔，也不因 Open 而清除。Dispersive 可直接開啟輸出的路徑；要在 Measure 的 [Predictor 選單](../../session/README.md#獨立-predictor)選取，將檔案寫到該 entry 的 `predictors/`。
 
-有輸出路徑、目前的 fit 與至少一張已對齊的譜才可匯出。搜尋輸入鎖住或 fit 過期不擋匯出，不要求有效的 Filter 格點或發布遮罩。搜尋中或 [J3 等待發布](ui/twotone.md#j3-分開計算當前預覽與發布結果)時不可匯出。能量取 fit；frame 取目前 J2 的對齊、採集快照及 flux jump，不取 J6 的點或遮罩。按目前的譜順序分段；未對齊的譜仍可標記分段。
+有輸出路徑、目前的 fit 與至少一張已對齊的譜才可匯出。搜尋輸入鎖住或 fit 過期不擋匯出，不要求有效的 Filter 格點或發布遮罩。搜尋中不可匯出。採點尚未發布時另見 [J3 等待限制](ui/twotone.md#j3-分開計算當前預覽與發布結果)。能量取 fit；frame 取目前 J2 的對齊、採集快照及 flux jump，不取 J6 的點或遮罩。按目前的譜順序分段；未對齊的譜仍可標記分段。
 
 成功訊息列 offset、各儀器的 signed period 與單位、對齊譜數及推導警告。有寫回時，另列元件、period 舊值與新值及 planner 警告。如果 global 已提交但 predictor 寫檔失敗，訊息會說明已更新的元件；排除錯誤後可再匯出。寫回不以資料集的 offset 更新元件，見 [ADR-0082〈量測 writeback 與獨立分析匯出〉](../../../../../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)。
 

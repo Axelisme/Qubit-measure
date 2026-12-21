@@ -4,7 +4,7 @@
 
 ## 視窗與分析頁
 
-[`MainWindow`](main_window.py) 持 Spectra 和 Fit。Spectra 頂列的 **Spectrum**（`fluxdep.spectrum.select`）用來切譜，選項列出順序、名稱、Type、階段、點數和 Filter 排除數，flux jump 前顯示分隔線。旁邊的 **Edit…** 開啟編輯視窗，未選譜時隱藏 Align／Sample。
+[`MainWindow`](main_window.py) 持 Spectra 和 Fit。Spectra 頂列的 **Spectrum**（`fluxdep.spectrum.select`）用來切譜，選項列出順序、名稱、Type、階段、點數和 Filter 排除數，flux jump 前顯示分隔線。旁邊的 **Edit…** 開啟編輯視窗，未選譜時隱藏 Align／Sample。沒有譜時不能開 **Edit…**。
 
 [`EditSpectraDialog`](edit_spectra.py) 開著時不能操作主畫面。左側選譜只切右側預覽，不改主畫面的選擇。拖曳或用 ↑／↓ 重排，右側可改 Type、Device 和 flux jump。Device 先列集合已用的名稱，再加這張譜的 snapshot 名稱，不重複。也可手打，按 Enter 或失焦時提交，空白還原原名。Type 和 Device 只在欄位有焦點時接受滾輪。Flux jump 與 Align 共用旗標。
 
@@ -22,7 +22,9 @@ Fit 第一次打開才建立 [`AnalyzePanelWidget`](analyze_panel.py)。切 Spec
 
 **編輯歷史。** Align、OneTone、TwoTone、Filter 都有 Undo 和 Redo 按鈕，沒有可操作的步驟時停用。[Session](../../../interactive/README.md) 定義歷史上限和新提交如何清除 Redo。
 
-**TwoTone。** 修改 Detection 分頁、門檻或選區時，讀 [TwoTone 採點工具](twotone.md#twotone-採點工具)。修改切頁、搜尋或保存的放行條件時，讀 [J3 預覽與發布](twotone.md#j3-分開計算當前預覽與發布結果)。
+### TwoTone 採點工具
+
+修改 Detection 分頁、門檻或選區時，讀 [TwoTone 採點工具](twotone.md#twotone-採點工具)。修改切頁、搜尋或保存的放行條件時，讀 [J3 預覽與發布](twotone.md#j3-分開計算當前預覽與發布結果)。
 
 ## 導覽與控制項
 
@@ -32,7 +34,7 @@ Fit 第一次打開才建立 [`AnalyzePanelWidget`](analyze_panel.py)。切 Spec
 | Zoom／Pan | Z／P；左鍵框選或平移，不畫筆刷圓。亦可直接滾輪縮放、中鍵平移、Ctrl＋中鍵框選。 |
 | Reset view、Undo、Redo、Keys | Home、Ctrl+Z、Ctrl+Shift+Z、F1。Keys 在右上角。導覽不進編輯歷史，重算、切頁和 Undo／Redo 保留視野。 |
 
-輸入格內的單鍵不切工具。移入譜圖且沒有編輯中的輸入格時接手焦點，點譜圖也可取回焦點。工具列可拖動，Detection dock 可浮動或換邊；切到 Align 或 Fit 時，浮動視窗收回 Sample，回 Sample 才顯示 Detection。換譜或關窗會釋放浮動視窗。具名控制項查 [`FindPointsWidget`](interactive/find_points.py) 、[`SpectrumToolbar`](interactive/_spectrum_toolbar.py)、[`_spectrum_keys.py`](interactive/_spectrum_keys.py) 和 [`_twotone_display.py`](interactive/_twotone_display.py) 的 `fluxdep.picker.` 前綴。
+輸入格內的單鍵不切工具。移入譜圖且沒有編輯中的輸入格時接手焦點，點譜圖也可取回焦點。工具列可拖動。具名控制項見 [`SpectrumToolbar`](interactive/_spectrum_toolbar.py) 和 [`_spectrum_keys.py`](interactive/_spectrum_keys.py)。
 
 ## Filter 選區工具
 
