@@ -1,0 +1,583 @@
+{
+  "method": "Full Run wall seconds. A1 and A2 repeat the baseline; A and B compare baseline and candidate on the same machine within each series. Each measurement uses the second Run in its process. Do not compare across series.",
+  "six_mux": {
+    "machine": "local CPU",
+    "input": {
+      "environment": "six_fluxonium",
+      "scene": {
+        "scene_id": "mux/onetone",
+        "adapter": "mux/onetone",
+        "metric": {
+          "kind": "scan",
+          "axes": [
+            {
+              "field": "dfs"
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "path": [
+              "participants"
+            ],
+            "value": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5
+            ],
+            "basis": "MIST migration benchmark on the pinned simulation preset"
+          },
+          {
+            "path": [
+              "df",
+              "n"
+            ],
+            "value": 11,
+            "basis": "MIST migration benchmark on the pinned simulation preset"
+          },
+          {
+            "path": [
+              "rounds"
+            ],
+            "value": 10,
+            "basis": "MIST migration benchmark on the pinned simulation preset"
+          },
+          {
+            "path": [
+              "reps"
+            ],
+            "value": 1000,
+            "basis": "MIST migration benchmark on the pinned simulation preset"
+          }
+        ]
+      }
+    },
+    "phases": {
+      "A1": {
+        "commit": "6f5ed88d5d3b48cdffb21b94b5d2ab99e336a52e",
+        "tree": "bb9860b695d54e3385f20862a0c185d5c4cf5eb5",
+        "cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "point_count": 11,
+        "acquires": 11,
+        "wall_s": 1.28211164700042,
+        "core_s": 0.4040232140396256,
+        "readout_s": 0.2641906570352148,
+        "in_process_prime_wall_s": 1.5240984600022784,
+        "warm_numba_loads": 0,
+        "warm_numba_saves": 0
+      },
+      "A2": {
+        "commit": "6f5ed88d5d3b48cdffb21b94b5d2ab99e336a52e",
+        "tree": "bb9860b695d54e3385f20862a0c185d5c4cf5eb5",
+        "cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "point_count": 11,
+        "acquires": 11,
+        "wall_s": 1.2740559250014485,
+        "core_s": 0.4001139739229984,
+        "readout_s": 0.26214053394141956,
+        "in_process_prime_wall_s": 1.526799122999364,
+        "warm_numba_loads": 0,
+        "warm_numba_saves": 0
+      },
+      "A": {
+        "commit": "6f5ed88d5d3b48cdffb21b94b5d2ab99e336a52e",
+        "tree": "bb9860b695d54e3385f20862a0c185d5c4cf5eb5",
+        "cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "point_count": 11,
+        "acquires": 11,
+        "wall_s": 1.3478973870005575,
+        "core_s": 0.4296084790221357,
+        "readout_s": 0.2801348930079257,
+        "in_process_prime_wall_s": 1.6110650539994822,
+        "warm_numba_loads": 0,
+        "warm_numba_saves": 0,
+        "cold_wall_s": 2.5698582519980846
+      },
+      "B": {
+        "commit": "7bacdaa8173dcc9d399f7cde690ee515305e6565",
+        "tree": "07fbba40301ff8efe91aa4f4d8b0e4ce5aaffa8a",
+        "cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "point_count": 11,
+        "acquires": 11,
+        "wall_s": 4.5492375060021,
+        "core_s": 0.43508445896804915,
+        "readout_s": 0.28138313296221895,
+        "in_process_prime_wall_s": 4.627540167999541,
+        "warm_numba_loads": 0,
+        "warm_numba_saves": 0,
+        "cold_wall_s": 4.7326404840023315
+      }
+    },
+    "input_sha256": {
+      "case-inputs.json": "ec0743f071dea5d6fe0b13592de5800a2e33adbb77901afb3971f738da400f3a",
+      "board-profile.yaml": "5a1067b0558101d18237ab38fcdcbe86ead7dfa30b87bcc863856392be29e0e6",
+      "fixture/entry-template.yaml": "cd688359dd73914db542ccd5168e0251bad8272ae0d167546e4b11157311aaf5",
+      "ftf-settings.yaml": "d265ec182ad5ab888d7d0d2c8bc99b0670b30dca0e29cc322921fef23cb10023"
+    },
+    "source_files": {
+      "model_source": {
+        "path": "zcu_lab/simulation_envs/six_fluxonium/default.yaml",
+        "sha256": "000906e0a10d0d84dd7c711c4ee55aff1ea317755a8c9a7fff734ab9eb6cd365"
+      },
+      "board_source": {
+        "path": "zcu_lab/simulation_envs/profiles/qick_216_v2.yaml",
+        "sha256": "5a1067b0558101d18237ab38fcdcbe86ead7dfa30b87bcc863856392be29e0e6"
+      },
+      "fixture_source": {
+        "path": "zcu_lab/simulation_envs/six_fluxonium/entry-template.yaml",
+        "sha256": "cd688359dd73914db542ccd5168e0251bad8272ae0d167546e4b11157311aaf5"
+      },
+      "time_scale": 0
+    },
+    "separate_profile": {
+      "commit": "7bacdaa8173dcc9d399f7cde690ee515305e6565",
+      "wall_s": 4.61135823800214,
+      "builds": 66,
+      "model_fingerprints": 6,
+      "table_build_s": 2.954186358008883,
+      "by_frequency_ghz": [
+        {
+          "frequency_ghz": 7,
+          "builds": 11,
+          "table_build_s": 0.4591041450003104,
+          "max_photons": 254.71268313845334
+        },
+        {
+          "frequency_ghz": 7.1,
+          "builds": 11,
+          "table_build_s": 0.4687188500065531,
+          "max_photons": 254.71669997152262
+        },
+        {
+          "frequency_ghz": 7.2,
+          "builds": 11,
+          "table_build_s": 0.5025948100010282,
+          "max_photons": 254.65640986096574
+        },
+        {
+          "frequency_ghz": 7.3,
+          "builds": 11,
+          "table_build_s": 0.4609209249902051,
+          "max_photons": 254.70872741823447
+        },
+        {
+          "frequency_ghz": 7.4,
+          "builds": 11,
+          "table_build_s": 0.5830629019983462,
+          "max_photons": 254.6988048461547
+        },
+        {
+          "frequency_ghz": 7.5,
+          "builds": 11,
+          "table_build_s": 0.47978472601243993,
+          "max_photons": 254.71627272613844
+        }
+      ]
+    }
+  },
+  "historical_controls": {
+    "single": {
+      "machine": "Colab CPU High-RAM",
+      "scope": "Intermediate implementation before subsequent grid changes. Not final acceptance.",
+      "input": {
+        "environment": "single_fluxonium",
+        "scene": {
+          "scene_id": "twotone/freq",
+          "adapter": "twotone/freq",
+          "metric": {
+            "kind": "scan",
+            "axes": [
+              {
+                "field": "freqs"
+              }
+            ]
+          },
+          "overrides": [
+            {
+              "path": [
+                "freq",
+                "start"
+              ],
+              "value": 575,
+              "basis": "B2 bounded CPU control: 11-point generic spectroscopy; 575–585 MHz is a timing input, not a fitted resonance."
+            },
+            {
+              "path": [
+                "freq",
+                "stop"
+              ],
+              "value": 585,
+              "basis": "B2 bounded CPU control: 11-point generic spectroscopy; 575–585 MHz is a timing input, not a fitted resonance."
+            },
+            {
+              "path": [
+                "freq",
+                "n"
+              ],
+              "value": 11,
+              "basis": "B2 bounded CPU control: 11-point generic spectroscopy; 575–585 MHz is a timing input, not a fitted resonance."
+            },
+            {
+              "path": [
+                "rounds"
+              ],
+              "value": 1,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md#one-point-twotone-input"
+            },
+            {
+              "path": [
+                "reps"
+              ],
+              "value": 100,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md#one-point-twotone-input"
+            },
+            {
+              "path": [
+                "relax_delay"
+              ],
+              "value": 1,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md#one-point-twotone-input"
+            },
+            {
+              "path": [
+                "qub_pulse",
+                "module",
+                "gain"
+              ],
+              "value": 0.01,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md#one-point-twotone-input"
+            },
+            {
+              "path": [
+                "qub_pulse",
+                "module",
+                "waveform",
+                "module",
+                "length"
+              ],
+              "value": 0.5,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md#one-point-twotone-input"
+            },
+            {
+              "path": [
+                "readout",
+                "module",
+                "gain"
+              ],
+              "value": 0.1,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md#one-point-twotone-input"
+            },
+            {
+              "path": [
+                "readout",
+                "module",
+                "waveform",
+                "module",
+                "length"
+              ],
+              "value": 1,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md: offline timing uses the pinned pulse-readout route and explicit window."
+            },
+            {
+              "path": [
+                "readout",
+                "module",
+                "ro_length"
+              ],
+              "value": 1,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md: offline timing uses the pinned pulse-readout route and explicit window."
+            },
+            {
+              "path": [
+                "readout",
+                "module",
+                "trig_offset"
+              ],
+              "value": 0.4,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md: offline timing uses the pinned pulse-readout route and explicit window."
+            },
+            {
+              "path": [
+                "qub_pulse",
+                "module",
+                "nqz"
+              ],
+              "value": 1,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md#one-point-twotone-input"
+            },
+            {
+              "path": [
+                "readout",
+                "module",
+                "nqz"
+              ],
+              "value": 1,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md#one-point-twotone-input"
+            }
+          ]
+        }
+      },
+      "input_sha256": {
+        "board-profile.yaml": "5a1067b0558101d18237ab38fcdcbe86ead7dfa30b87bcc863856392be29e0e6",
+        "case-inputs.json": "fc58fcc4f4138a720ab0883af9286528572f6f3b2c6d5aaff783b26915573c8e",
+        "fixture/entry-template.yaml": "be926a65d50b0098659ed7394338845cc87bdc4fb079c4708e4fdb9d4c4afd5c",
+        "ftf-settings.yaml": "a294f8a32512f7af0907ba18c53eeb69fbc3347fa24b188afdab25277a370b53"
+      },
+      "phases": {
+        "A1": {
+          "commit": "7dec0264f915cbd071505fdf9a0513beda607123",
+          "acquires": 1,
+          "points": 11,
+          "wall_s": 0.24152209799990487,
+          "prime_wall_s": 15.292605650000041,
+          "in_process_prime_wall_s": 3.059553815999948,
+          "warm_numba_loads": 0,
+          "warm_numba_saves": 0
+        },
+        "A2": {
+          "commit": "7dec0264f915cbd071505fdf9a0513beda607123",
+          "acquires": 1,
+          "points": 11,
+          "wall_s": 0.22524181499989027,
+          "prime_wall_s": 15.292605650000041,
+          "in_process_prime_wall_s": 3.143455486999983,
+          "warm_numba_loads": 0,
+          "warm_numba_saves": 0
+        },
+        "A": {
+          "commit": "7dec0264f915cbd071505fdf9a0513beda607123",
+          "acquires": 1,
+          "points": 11,
+          "wall_s": 0.21592068300003575,
+          "prime_wall_s": 15.292605650000041,
+          "in_process_prime_wall_s": 2.773029312999938,
+          "warm_numba_loads": 0,
+          "warm_numba_saves": 0
+        },
+        "B": {
+          "commit": "746f04b6a12995c3cccc2baa1dd7abafab10e208",
+          "acquires": 1,
+          "points": 11,
+          "wall_s": 0.31437036299996635,
+          "prime_wall_s": 15.097718181000005,
+          "in_process_prime_wall_s": 2.914928975999942,
+          "warm_numba_loads": 0,
+          "warm_numba_saves": 0
+        }
+      }
+    },
+    "integer": {
+      "machine": "Colab CPU High-RAM",
+      "scope": "Intermediate implementation before subsequent grid changes. Not final acceptance.",
+      "input": {
+        "environment": "integer_fluxonium",
+        "scene": {
+          "scene_id": "twotone/freq",
+          "adapter": "twotone/freq",
+          "metric": {
+            "kind": "scan",
+            "axes": [
+              {
+                "field": "freqs"
+              }
+            ]
+          },
+          "overrides": [
+            {
+              "path": [
+                "freq",
+                "start"
+              ],
+              "value": 575,
+              "basis": "B2 bounded CPU control: 11-point generic spectroscopy; 575–585 MHz is a timing input, not a fitted resonance."
+            },
+            {
+              "path": [
+                "freq",
+                "stop"
+              ],
+              "value": 585,
+              "basis": "B2 bounded CPU control: 11-point generic spectroscopy; 575–585 MHz is a timing input, not a fitted resonance."
+            },
+            {
+              "path": [
+                "freq",
+                "n"
+              ],
+              "value": 11,
+              "basis": "B2 bounded CPU control: 11-point generic spectroscopy; 575–585 MHz is a timing input, not a fitted resonance."
+            },
+            {
+              "path": [
+                "rounds"
+              ],
+              "value": 1,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md#one-point-twotone-input"
+            },
+            {
+              "path": [
+                "reps"
+              ],
+              "value": 100,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md#one-point-twotone-input"
+            },
+            {
+              "path": [
+                "relax_delay"
+              ],
+              "value": 1,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md#one-point-twotone-input"
+            },
+            {
+              "path": [
+                "qub_pulse",
+                "module",
+                "gain"
+              ],
+              "value": 0.01,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md#one-point-twotone-input"
+            },
+            {
+              "path": [
+                "qub_pulse",
+                "module",
+                "waveform",
+                "module",
+                "length"
+              ],
+              "value": 0.5,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md#one-point-twotone-input"
+            },
+            {
+              "path": [
+                "readout",
+                "module",
+                "gain"
+              ],
+              "value": 0.1,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md#one-point-twotone-input"
+            },
+            {
+              "path": [
+                "readout",
+                "module",
+                "waveform",
+                "module",
+                "length"
+              ],
+              "value": 0.4,
+              "basis": "zcu_lab/simulation_envs/integer_fluxonium/README.md: offline timing uses the pinned pulse-readout route and explicit window."
+            },
+            {
+              "path": [
+                "readout",
+                "module",
+                "ro_length"
+              ],
+              "value": 0.4,
+              "basis": "zcu_lab/simulation_envs/integer_fluxonium/README.md: offline timing uses the pinned pulse-readout route and explicit window."
+            },
+            {
+              "path": [
+                "readout",
+                "module",
+                "trig_offset"
+              ],
+              "value": 0,
+              "basis": "zcu_lab/simulation_envs/integer_fluxonium/README.md: offline timing uses the pinned pulse-readout route and explicit window."
+            },
+            {
+              "path": [
+                "qub_pulse",
+                "module",
+                "nqz"
+              ],
+              "value": 1,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md#one-point-twotone-input"
+            },
+            {
+              "path": [
+                "readout",
+                "module",
+                "nqz"
+              ],
+              "value": 1,
+              "basis": "zcu_lab/simulation_envs/single_fluxonium/README.md#one-point-twotone-input"
+            }
+          ]
+        }
+      },
+      "input_sha256": {
+        "board-profile.yaml": "5a1067b0558101d18237ab38fcdcbe86ead7dfa30b87bcc863856392be29e0e6",
+        "case-inputs.json": "9de3b8994760fdba514971d3de576ff4001683f3d82d4eb132d89e4fe2999e1f",
+        "fixture/entry-template.yaml": "431e92e2ba2d29fcaf8f39e00e2ba092d4dd36a93372d2ba2b45ed360bb3ec81",
+        "ftf-settings.yaml": "bbdbc1688986161972939e95c6fb226a192ec51090426a3e3a16e07ad691318f"
+      },
+      "phases": {
+        "A1": {
+          "commit": "7dec0264f915cbd071505fdf9a0513beda607123",
+          "acquires": 1,
+          "points": 11,
+          "wall_s": 0.226046733999965,
+          "prime_wall_s": 15.042054100999962,
+          "in_process_prime_wall_s": 2.745903711999972,
+          "warm_numba_loads": 0,
+          "warm_numba_saves": 0
+        },
+        "A2": {
+          "commit": "7dec0264f915cbd071505fdf9a0513beda607123",
+          "acquires": 1,
+          "points": 11,
+          "wall_s": 0.212206153000011,
+          "prime_wall_s": 15.042054100999962,
+          "in_process_prime_wall_s": 2.7935945360000005,
+          "warm_numba_loads": 0,
+          "warm_numba_saves": 0
+        },
+        "A": {
+          "commit": "7dec0264f915cbd071505fdf9a0513beda607123",
+          "acquires": 1,
+          "points": 11,
+          "wall_s": 0.27165436699999645,
+          "prime_wall_s": 15.042054100999962,
+          "in_process_prime_wall_s": 2.7870625250000103,
+          "warm_numba_loads": 0,
+          "warm_numba_saves": 0
+        },
+        "B": {
+          "commit": "746f04b6a12995c3cccc2baa1dd7abafab10e208",
+          "acquires": 1,
+          "points": 11,
+          "wall_s": 0.34152733099995203,
+          "prime_wall_s": 15.946899752000036,
+          "in_process_prime_wall_s": 3.0591321279999875,
+          "warm_numba_loads": 0,
+          "warm_numba_saves": 0
+        }
+      }
+    }
+  }
+}

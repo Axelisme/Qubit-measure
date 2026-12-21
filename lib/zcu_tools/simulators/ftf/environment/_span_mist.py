@@ -4,7 +4,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.adc import ReadoutPulse
-from zcu_tools.simulators.ftf.environment._photon_bins import photon_bins
+from zcu_tools.simulate.photon_bins import photon_bins
 from zcu_tools.simulators.ftf.environment._photon_mist import (
     PhotonMist,
     PhotonTableLookup,
@@ -44,20 +44,3 @@ class SpanMist:
         )
         rates = self._rates.integrated_rates(photons, durations)
         return transfer_from_rates(rates) if np.any(rates) else None
-
-
-def apply_to_density(
-    density: NDArray[np.complex128], transfer: NDArray[np.float64] | None
-) -> NDArray[np.complex128]:
-    """Apply a population kick to one DC density, preserving trace and positivity.
-
-    An identity (None) returns the original density without arithmetic. For a
-    nonidentity kick, the diagonal stay operator preserves surviving coherence;
-    the remaining Kraus operators are incoherent single-state jumps.
-    """
-    if transfer is None:
-        return density
-    stay = np.sqrt(transfer.diagonal())
-    output = stay[:, None] * density * stay[None, :]
-    np.fill_diagonal(output, density.diagonal().real @ transfer)
-    return output

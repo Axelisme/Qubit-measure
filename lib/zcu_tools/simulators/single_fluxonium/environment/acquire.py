@@ -52,6 +52,8 @@ class SingleFluxoniumPreparation:
     channels: tuple[ChannelReadout, ...]
     raw: PreparedRawShots
     paths: PathDiagnostics
+    start_populations: tuple[NDArray[np.float64], ...]
+    """Read-only flat point-by-state marginals before each window kick, for warnings."""
     routing_facts: tuple[RoutingFacts, ...]
     """Ordered evolution records to validate before reusing this preparation."""
 

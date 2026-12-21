@@ -59,13 +59,13 @@ def projection_environment() -> Generator[
         env.close()
 
 
-def repeated_read_program(env, reads=2, reps=4096, *, controlled=False):
+def repeated_read_program(env, reads=2, reps=4096, *, controlled=False, gain=0.1):
     readout = PulseReadoutCfg(
         gen_ch=0,
         ro_ch=0,
         nqz=1,
         freq=7000,
-        gain=0.1,
+        gain=gain,
         waveform=ConstWaveformCfg(length=0.024 if controlled else 0.008),
         ro_length=0.004,
         trig_offset=0.016 if controlled else 0.002,
@@ -104,7 +104,8 @@ def test_source_floor_keeps_low_probability_states_with_identity_rows(
     values = source.settings.model_dump(mode="json")
     values["numerics"]["projection_prune_floor"] = floor
     source.settings = parse_single_fluxonium(values)
-    program = repeated_read_program(env, reps=1, controlled=True)
+    # Isolate the pruning decision from the post-control photon kick.
+    program = repeated_read_program(env, reps=1, controlled=True, gain=0.0)
     program.acquire(env.soc, progress=False)
     request = env.soc.binding.rounds[0].acquire
     prepared = source.prepare(request, source.snapshot())
@@ -193,7 +194,8 @@ def test_two_projections_keep_given_conditional_markov_transitions(
     values = source.settings.model_dump(mode="json")
     values["numerics"]["projection_prune_floor"] = 0
     source.settings = parse_single_fluxonium(values)
-    program = repeated_read_program(env, reads=3, reps=1, controlled=True)
+    # Only the injected evolution should change these conditional rows.
+    program = repeated_read_program(env, reads=3, reps=1, controlled=True, gain=0.0)
     program.acquire(env.soc, progress=False)
     request = env.soc.binding.rounds[0].acquire
     prepared = source.prepare(request, source.snapshot())
@@ -398,7 +400,8 @@ def test_program_herald_terminal_preserves_given_conditional_populations(
     projection_environment: tuple[SimulationEnvironment, SingleFluxoniumSource],
 ):
     env, source = projection_environment
-    program = repeated_read_program(env, controlled=True)
+    # Resolve the two IQ centers with negligible driven transitions.
+    program = repeated_read_program(env, controlled=True, gain=0.01)
     program.acquire(env.soc, progress=False)
     request = env.soc.binding.rounds[0]
     prepared = source.prepare(request.acquire, source.snapshot())

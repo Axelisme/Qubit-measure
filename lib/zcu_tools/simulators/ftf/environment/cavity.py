@@ -32,6 +32,7 @@ from zcu_tools.simulate.evolution import (
     merge_path_diagnostics,
     segment_spans,
 )
+from zcu_tools.simulate.photon_transitions import apply_to_density
 from zcu_tools.simulators.ftf.config import FTFSettings
 from zcu_tools.simulators.ftf.environment._cavity_timeline import (
     CavityTimeline as _CavityTimeline,
@@ -45,7 +46,7 @@ from zcu_tools.simulators.ftf.environment._cavity_timeline import (
 from zcu_tools.simulators.ftf.environment._projective_capture import (
     ProjectiveCapture as ProjectiveCapture,
 )
-from zcu_tools.simulators.ftf.environment._span_mist import SpanMist, apply_to_density
+from zcu_tools.simulators.ftf.environment._span_mist import SpanMist
 from zcu_tools.simulators.ftf.environment._triggered_mist import (
     ReadBoundary,
     TriggeredMist,

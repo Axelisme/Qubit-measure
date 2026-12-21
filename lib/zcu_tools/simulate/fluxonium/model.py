@@ -8,7 +8,15 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import linear_sum_assignment
 
-from zcu_tools.simulate.baths import H_OVER_K, gibbs_weights
+from zcu_tools.simulate.baths import (
+    H_OVER_K,
+    BathSource,
+    CapacitiveLoss,
+    InductiveLoss,
+    PurcellLoss,
+    QuasiparticleLoss,
+    gibbs_weights,
+)
 from zcu_tools.simulate.dephasing import flux_dephasing, photon_dephasing
 from zcu_tools.simulate.evolution import (
     Basis,
@@ -20,6 +28,7 @@ from zcu_tools.simulate.evolution import (
     SecularDrive,
     SecularModel,
 )
+from zcu_tools.simulate.photon_transitions import PhotonModel
 from zcu_tools.simulate.resonator_mode import (
     ResonatorModeInput,
     ResonatorModeResult,
@@ -199,6 +208,68 @@ class SingleFluxoniumModel:
         instantaneous charge matrix use V.conj().T @ n @ V from eigensystem.
         """
         return self._charge
+
+    def photon_model(
+        self,
+        noise: FluxoniumNoise,
+        resonator: DispersiveResonator,
+        vacuum_rates_per_ns: RealArray,
+    ) -> PhotonModel:
+        """Project driven loss channels into the retained DC basis.
+
+        Pass the noise, cavity and total [target, source] rates of the same
+        DC secular model. Flux noise is pure dephasing, not a jump channel.
+        Invalid operators or rates raise ValueError. No photon table is built.
+        """
+        charge = self.charge_operator()
+        coupling = resonator.g_ghz * charge
+        sources: list[BathSource] = []
+        if noise.q_cap is not None:
+            sources.append(
+                BathSource(charge, CapacitiveLoss(self.params[1], noise.q_cap))
+            )
+        if noise.q_ind is not None or noise.xqp:
+            from scqubits.core.fluxonium import Fluxonium
+
+            circuit = Fluxonium(
+                *self.params,
+                flux=self.dc_flux,
+                cutoff=self.cutoff,
+                truncated_dim=self.retained_levels,
+            )
+            esys = (self.energies_ghz, self._projection)
+            if noise.q_ind is not None:
+                phase = circuit.phi_operator(energy_esys=esys)
+                sources.append(
+                    BathSource(
+                        np.asarray(phase, dtype=np.complex128),
+                        InductiveLoss(self.params[2], noise.q_ind),
+                    )
+                )
+            if noise.xqp:
+                sine = circuit.sin_phi_operator(
+                    alpha=0.5, beta=np.pi * self.dc_flux, energy_esys=esys
+                )
+                sources.append(
+                    BathSource(
+                        np.asarray(sine, dtype=np.complex128),
+                        QuasiparticleLoss(self.params[0], noise.xqp),
+                    )
+                )
+        sources.append(
+            BathSource(
+                coupling, PurcellLoss(resonator.frequency_ghz, resonator.kappa_per_ns)
+            )
+        )
+        return PhotonModel(
+            self.energies_ghz,
+            resonator.frequency_ghz,
+            coupling,
+            tuple(sources),
+            self.temperature_k,
+            vacuum_rates_per_ns,
+            single_flux_phi0=self.dc_flux,
+        )
 
     def flux_expansion(self) -> FluxExpansion:
         """Return immutable H/h expansion in fixed DC coordinates, using absolute flux.
