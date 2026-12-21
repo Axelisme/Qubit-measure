@@ -54,7 +54,7 @@
 
 ### Two-qubit 持久名稱
 
-- **校準來源。** `aliases.yaml` 把 point 的位置綁到實際元件。CZ gate 的 library key 與 slot 由 [Measure 支援的 CZ gate](../support/measure/README.md#cz-gate)產生。手動保存與重測 Local Z 見 [Two-qubit guide](guide.md#save-the-coupler-gate-and-remeasure-local-z)。
+- **校準來源。** `aliases.yaml` 把 point 的位置綁到實際元件。CZ gate 的 library key 與 slot 由 [Measure 支援的 CZ gate](../support/measure/cz-gate.md)產生。手動保存與重測 Local Z 見 [Two-qubit guide](guide.md#save-the-coupler-gate-and-remeasure-local-z)。
 - **Native 軸和變數。** 以 [Idle ZZ 的 `AXES_SPEC`](idle_zz/core.py) 查 `sums` 和終端分類軸。Native tag 和 registry key 同名。以 `heralded/local_z` 存的檔案見[改名紀錄](../../../docs/storage-format-history/2026-12-21-heralded-local-z-tag.md)。
 
 ## 表單與讀出修正

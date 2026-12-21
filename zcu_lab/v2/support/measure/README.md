@@ -4,6 +4,9 @@
 
 `zcu_lab.v2.support.measure` 放至少兩個 concrete adapter 共用的表單政策、分析型別和寫回工具，不 import leaf adapter 或 `zcu_lab.definitions`。只屬於一個實驗的政策留在該實驗，也不從本 package 的 facade re-export；同一家族專用的 helper 留在家族內。共用表單初值不決定寫回或量測順序。Core 不依賴本 package。套件分工見 [ADR-0072〈實驗計算與 GUI 接線〉](../../../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線)，重載時的固定依賴見 [Measure authoring](../../measure-authoring.md#實驗重載)。
 
+- 建表單時，按來源查 [Mux 綁定](#mux-綁定驗證)、[Mux 初值](#mux-表單初值)、[Flux 初值](#flux-form-defaults)或[其他初值](#其他表單初值)。
+- 建寫回提案時，按目標查 [Fluxdep](#fluxdep-writeback)、[CZ gate](cz-gate.md#寫回提案)或[讀出](#結果存檔和讀出寫回)。
+
 ## Mux 綁定驗證
 
 接線分成 group 拓撲和實際送出的 cfg。兩者都用固定 `DocumentSetCapture`，不刷新、不讀目前 alias、live 檔案或儀器。結構上的等長與重複名稱規則由 [MuxGroup model](../../../components/mux.py) 持有，不在表單另建 schema。
@@ -35,7 +38,7 @@
 | Rabi pulse 與掃描上限 | [`rabi_initial_values`](rabi_initial_values.py) 的 `len_rabi_length_stop` 和 `amp_rabi_initial_pulse` 分別推導上限或選 pulse，保留 arb 資產，不 materialize 或寫回校準。各 Form 自己宣告掃描端點；[`qub_probe_gain_seed_metadata`](seed_metadata.py) 標記 Template 的 gain 初值，路徑由 caller 指定。 |
 | 讀出掃描範圍 | [`readout_ranges`](readout_ranges.py) 從 Open／Reset 捕捉的讀出模組決定初值。每個掃描軸預設 31 點。gain 掃 0.5–1.41 倍、保留正負號並截在 [−1, 1]，gain 為 0 或缺 slot 時採 caller 的範圍。ADC 窗掃 ¼–4 倍，缺 slot 時採 0.5–5.0 µs。頻率以讀出模組的頻率為中心，缺 slot 時用 `$resonator.freq`，半寬為 κ；缺 κ 時起訖留空。單軸讀出鏈調參的固定設定取自所選模組；[`chain/ro_optimize/freq_gain`](../../chain/ro_optimize/freq_gain/guide.md) 共用頻率與 gain 初值，固定模組長度，gain 缺初值時用 0.01–1.0 a.u.。表單以 `readout_fallback_seed_metadata` 標記實際採用的常數端點為未校準。共用倍數讓不同調參實驗使用一致的初值；依據為使用者 2026-12-07 裁定。`auto_freq_range`、`auto_gain_range`、`auto_length_range` 共用端點規則但不給點數：頻率半寬為 κ；gain 為 0 或缺 slot 時，gain 改用 0.01–1.0、長度改用 0.5–5.0 µs。 |
 | 讀出搜尋起點 | [`auto_initial_values`](readout_ranges.py) 從捕捉的讀出模組填入頻率、gain、ADC 窗三格。gain 為 0 或缺 slot 時三格留空，由粗看選起點。操作者可單獨改起點，不必編輯讀出模組。 |
-| CZ library gate 與掃描範圍 | [CZ gate](#cz-gate) 依兩個位置檢查 capture，並提供明選的 cosine fallback，以及共同頻率、脈衝長度和振幅倍率的掃描範圍。 |
+| CZ library gate 與掃描範圍 | [CZ gate](cz-gate.md) 依兩個位置檢查 capture，並提供明選的 cosine fallback，以及共同頻率、脈衝長度和振幅倍率的掃描範圍。 |
 
 ## Flux form defaults
 
@@ -48,20 +51,6 @@ Analyze 的 picker 改用同次 Run 的來源。[`flux_pick_initial_points`](ctx
 [`fluxdep_writeback_items`](writeback_helpers.py) 接收 Analyze 已選的 qubit、實際被掃的裝置和 Run record，按 [ADR-0082 的量測寫回規則](../../../../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)準備 point 校準與 ordinary record，不執行 Apply。它把擬合 half、period 大小與未掃儀器的 Run-start 值交給 [`analysis.flux.calibrate_device`](../../../../lib/zcu_tools/analysis/README.md#多-device-flux-座標) 定方向與 offset 分支。Period note 在提供方向選擇時列出正負兩個 offset。Offset 預設勾選，note 只列 Run-start 值與貢獻。兩筆提案分開；只在 period note 列出兩個 offset 時，才可在提案中同時更改方向和 offset。操作見 [Mux recipe 的 picker handoff](../../../recipes/mux-guide.md#picker-handoff-and-selected-writeback)。依據為使用者 2026-12-17 裁定。[條件頻譜 vs. coupler bias](../../two_qubit/conditional_spectroscopy_flux_dep/guide.md)以 `with_record=False` 只取 period 與 offset 兩筆，不另存兩個對稱點。
 
 [`captured_qubit_flux`](record_frame.py) 供 record writer 或 workflow Plan 複製固定 capture 的 `{offset, period}`，未校準不等於缺 capture。Ordinary record 保存原始的 fitted half／integer／正 period、被掃裝置及完整 connected-device snapshot，不把新 point 校準寫入 `flux_frame`。[`RecordWriteback`](../../../../lib/zcu_tools/gui/app/measure/writeback/items.py) 說明 run_id 等 provenance 由 append owner 補入，不由 Lab 重建。校準與原始 record 的分工見 [ADR-0082〈Record 與分析〉](../../../../docs/adr/0082-component-flux-frame.md#record-與分析)。
-
-## CZ gate
-
-[`captured_cz_gate`](cz_gate.py) 核對 gate 內的元件名與 `captured_qubits` 的位置，來源為 `$coupler.module.cz`。缺 slot 時預設為必填空白；只有 `cosine_fallback=True` 才用固定 qubit 名稱與接線建立 inline gate。掃描共同載波，或表單另有共同頻率欄時，用 `hide_swept_frequency=True` 隱藏 inline 頻率欄，不改 library 引用值。`gain_from_x180=True` 讓 inline gate 的兩個 gain 各從自己的 Xπ gain ÷ √2 起步，供以 CZ 強度驅動的實驗使用；頻譜類實驗要較弱的 probe，不開。
-
-三個函式從 `$coupler.module.cz` 的 gate 推出掃描範圍，缺 gate 時端點留空。前兩個遇到 Arb waveform 也留空：
-
-- [`cz_duration_range`](cz_gate.py) 給共同脈衝長度：0.03 µs 到 gate 長度的 3 倍，flat-top 的起點至少比上下緣總長多 10 ns。
-- [`cz_frequency_range`](cz_gate.py) 給共同頻率：以 gate 頻率為中心，左右各 `cycles` ÷ gate 長度。
-- [`cz_scale_range`](cz_gate.py) 給兩個 gain 的共同倍率：0 到 1.5。較大的 |gain| 會超過滿刻度時提早停，例如 0.8 停在 1.25。
-
-其餘初值也取自這個 gate：[`cz_drive_frequency`](cz_gate.py) 給共同頻率欄。頻譜類實驗用 [`cz_probe_frequency_range`](cz_gate.py) 給 gate 頻率左右固定寬度的掃描，用 [`cz_probe_gain_scale`](cz_gate.py) 給 gain 倍率的初值，再由 `scale_cz_gains` 把倍率乘進 cfg 的 gate。倍率只在表單，存檔保存乘過的 gain。
-
-[`cz_gate_writeback_items`](cz_gate.py) 以來源 Run 的 gate 提出 `$coupler.gates.cz` 和 `$coupler.module.cz`。查該函式的 docstring 決定要替換的欄位、資產提案、初選和 note。實際提交另依 [ADR-0008〈Writeback proposal 與提交〉](../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
 
 ## 結果、存檔和讀出寫回
 

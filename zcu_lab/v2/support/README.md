@@ -2,6 +2,10 @@
 
 # 實驗共用工具
 
+## 表單與寫回
+
+查 adapter 共用的初值、來源和提案，從 [Measure support](measure/README.md) 選工具。
+
 ## 即時圖工具
 
 [`zcu_lab.v2.support.live`](live.py) 提供 `live_line`、`live_errorbar`、`live_scatter` 和 `live_heatmap`。工具只修改傳入 axes 上的 artists，`set` 回傳變動的 artists，不切執行緒、不 refresh、不持有 `Plots` 生命週期。顯示後用 [`@plots.on_plot_thread` 更新 artist](../../../lib/zcu_tools/plotting/README.md#原生-matplotlib-更新)；實驗內的呼叫順序見[實驗繪圖步驟](../experiment-authoring.md#圖的建立顯示與更新)，分工見 [ADR-0072〈即時圖工具與機制〉](../../../docs/adr/0072-module-boundaries.md#即時圖工具與機制)。
@@ -18,4 +22,4 @@
 
 [`zcu_lab.v2.support.flux`](flux.py) 則用 caller 提供的校準 frame 與讀值做座標投影，不查裝置。表單初值、picker 與寫回各自選來源和讀取時點，見 [Measure support 的 flux 入口](measure/README.md#flux-form-defaults)。
 
-表單與寫回工具見 [Measure support](measure/README.md)。自動搜尋的取數與補量見 [Twotone](../twotone/README.md#讀出自動搜尋) 和 [Chain](../chain/ro_optimize/auto/guide.md)。
+自動搜尋的取數與補量見 [Twotone](../twotone/README.md#讀出自動搜尋) 和 [Chain](../chain/ro_optimize/auto/guide.md)。

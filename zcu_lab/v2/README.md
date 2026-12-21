@@ -8,6 +8,7 @@
 | --- | --- |
 | 新增實驗或改取數 | [擴充教學](../tutorial/README.md)走完新增流程，再從[實驗寫法指南](experiment-style.md)取範本；[Experiment authoring](experiment-authoring.md#寫法慣例)查 cfg、分析與保存寫法。 |
 | 接 Measure 表單、Analyze、寫回 | [Measure authoring](measure-authoring.md) 的預演、固定來源與寫回；[GUI contracts](gui-contracts.md) 的 adapter hooks 與 capability。 |
+| 查共用表單初值或寫回工具 | [Measure support](support/README.md#表單與寫回) 依工作選 helper。 |
 | 設計 live plot 或 Analyze 圖 | [實驗呈現規則](figure-style.md) 的軸、色與誤差棒；[即時圖工具](support/README.md#即時圖工具)提供 artist 更新。 |
 | 選家族或查局部裁定 | [家族索引](#家族索引)列出各家族的開發規則和操作入口。 |
 | 量不依賴 classifier 的 T1 | [T1 covariance](twotone/time_domain/t1_cov/guide.md) 用雙發讀出的矩；[Readout chain T1](chain/t1/guide.md)（New Tab → chain → t1）不需要 qubit drive。 |
