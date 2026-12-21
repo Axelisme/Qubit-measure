@@ -74,16 +74,7 @@ Result 用複數名，如 `delays`、`gains`、`freqs`、`depths`；沒有自然
 只有單一計數 N、由它推導 0 到 N 的軸時，cfg 用 `n_<軸名>`，軸與 loop 用該量的名字。
 此軸包含 0 與 N，共 N+1 點，`add_loop` 與 Result 使用相同軸名。
 
-下表的三個一般入口，以及 conditional phase 和 RB 保留的獨立 heralded 入口，已將 cfg 掃描欄位改為單數並各自提升 schema major。
-Result 欄位、儲存軸名與 label／unit 維持原樣。
-這些入口載入舊 major 的 run 時保留 Result 與 metadata，cfg 為 None 並發出 `CfgUnavailableWarning`。
-舊 cfg 不遷移、不提供 alias，也不支援重新分析，避免忽略舊 key 後靜默套用新預設值。
-已移除的獨立 heralded 入口不載入舊 run。現有入口見 [two-qubit 實驗清單](README.md#two-qubit-實驗清單)。
-
-| 實驗 | 舊 cfg 欄位 | 目前欄位 |
-| --- | --- | --- |
-| `two_qubit/conditional_phase`、`two_qubit/local_z` | `gate_counts` | `gate_count` |
-| `two_qubit/rb` | `depths`、`seeds` | `depth`、`seed` |
+Two-qubit 的例外見 [cfg 欄位改名](two_qubit/README.md#cfg-欄位改名)。
 
 新實驗的軸 label 沿用同一個字，如 `Delay`。既有存檔 label／unit 保持不變以便載入舊檔。
 Module 名稱等於提供設定的 cfg 欄位名，例如 `Pulse("qub_pulse", cfg.qub_pulse)`。
@@ -142,7 +133,7 @@ Z 各維度須匹配軸長，固定軸也計入；load 不將固定值寫進 Res
 Run 時才定出的固定值，例如實際 detune 或起點時長，用 [`run_values` 宣告](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)，不放進 `vars`。
 單變數映射見 [PowerExp.AXES_SPEC](twotone/power_dep/core.py)，二維硬體掃描見 [FreqGainExp.AXES_SPEC](twotone/ro_optimize/freq_gain/core.py)。
 
-Native HDF5 的變數名（`VariableSpec.variable` 或 `AxesSpec.data_variable`）與存檔軸的 `label` 都是結果格式的一部分，不是圖上的標籤。Cfg 改名與舊檔相容性見 [ADR-0063](../../docs/adr/0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉。現行例子見 [Two-qubit 持久名稱](README.md#two-qubit-持久名稱)。
+Native HDF5 的變數名（`VariableSpec.variable` 或 `AxesSpec.data_variable`）與存檔軸的 `label` 都是結果格式的一部分，不是圖上的標籤。Cfg 改名與舊檔相容性見 [ADR-0063](../../docs/adr/0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉。現行例子見 [Two-qubit 持久名稱](two_qubit/README.md#two-qubit-持久名稱)。
 
 [round_zcu.py](../../lib/zcu_tools/experiment/v2/utils/round_zcu.py) 的 `sweep2array` 展開量化座標。
 
@@ -188,7 +179,7 @@ Slot.set 初值只套用到 copy，這項設定本身不把 reference 改成 cop
 ### 圖的建立、顯示與更新
 
 建圖、預設樣式、show、owner-thread 更新與 finish／release 依 [plotting README](../../lib/zcu_tools/plotting/README.md)。
-Live artists 與多面板格式依 [v2 README](README.md#即時圖工具)。
+Live artists 與多面板格式依 [support README](support/README.md#即時圖工具)。
 建立非均勻熱圖（`uniform=False`）時，用 [`live_heatmap`](support/live.py) 的 `cmap` 選色盤，例如 `live_heatmap(ax, uniform=False, cmap="viridis")`。
 `cmap` 接受 Matplotlib 已註冊的色盤名稱，省略時用 `RdBu_r`。熱圖掛載到 axes 後就不能更換色盤。
 實驗自行決定座標、labels 與圖名。show 前可填資料，show 後的修改也經 plot-thread callback。
@@ -202,7 +193,7 @@ Live artists 與多面板格式依 [v2 README](README.md#即時圖工具)。
 
 Leaf 位置與附件見 [套件 README](README.md)。量測核心與 GUI 分離，import 邊界依 [風格指南](experiment-style.md#5-自查)。
 跨實驗 singleshot 數值 helpers 放 `support/singleshot/`，reset fit 與 JPA optimizer 留在各自 leaf。
-通用 runtime 與量化工具放框架。儀器角色 helper 位於 `support/device.py`，見 [device 操作](README.md#實驗角色與-device-操作)。
+通用 runtime 與量化工具放框架。儀器角色 helper 位於 `support/device.py`，見 [device 操作](support/README.md#實驗角色與-device-操作)。
 
 ## 實驗特有的分析與保存
 
@@ -212,66 +203,14 @@ Run 以 explicit RunContext 取得硬體與 devices，回純 Result，由 adapte
 有分析選項時以 `Experiment.Options` 引用既有 options 類別，GE 的 post-analysis 另有 `GE_Exp.PostOptions`。
 類屬性保存型別而非共用 instance，欄位與預設由原 options 擁有。無選項時省略 Options，基底不要求它。
 各 leaf core 定義輸入與結果型別，guide 說明如何用結果、writeback 改哪個值，以及適用的修正式。
-Mux zip acquisition、participants、座標與 partial data 見 [v2 README](README.md#mux-qubit-numeric-cores)。
+Mux zip acquisition、participants、座標與 partial data 見 [mux README](mux/README.md#mux-qubit-numeric-cores)。
 Readout power 的八分支 QND、native tag、指標與 gain 選擇見 [Power guide](twotone/ro_optimize/power/guide.md)。
 
 ### CKP 與 reset 診斷
 
-CKP 從 ground／excited maps 抽 resonance traces，用 `analysis.fitting.shared` 共擬合 Lorentzian baseline、scale、width。
-兩個 resonance frequency 各自 local，兩個 slope 固定零。
-Chi／kappa uncertainty 從具名 global covariance 投影，包含 local frequency cross-covariance，保留完整 covariance。
-Backend minimum 或 covariance 無效時 fast-fail。CKPAnalysis 只含 chi、kappa、res_freq，圖交本次 Plots。
+[CKP 與 Rabi check](twotone/README.md#ckp-與-rabi-check)使用平均 IQ，[Singleshot Reset check](singleshot/README.md#reset-check)使用分類計數。
 
-`twotone/reset/RabiCheckExp` 保存三分支 gain sweep，run 回純 Result。
-Analyze 接 RunRecord 與 None options，接受 cfg=None，回 RabiCheckFit 並發布 fit。
-Reset 前分支決定共同 IQ 投影與基頻，reset-only 用同基頻，reset 後追加 Rabi 分支包含基頻與二次諧波。
-半峰對峰振幅、phase、相對 contrast 與殘差只描述平均 IQ，不代表 reset fidelity。
-數值由同目錄 `fit.py` 擁有，GUI 只投影純量。
-
-`singleshot/ResetCheckExp` 的 `ResetCheckResult.counts` shape 是 `(Ngain, 3, 3)`，依序為 gain、reset branch、G/E/Other。
-三 branch 是 reset 前、reset-only、reset 後追加 Rabi，屬獨立 preparations，不是配對 shot 軌跡。
-Counts 累加已取得 rounds，analyze 先正規化，再選用 `ResetCheckAnalyzeOptions.confusion_matrix` 修正。
-回傳 reset-only 的平均／最差 excited population 與最大 Other population，發布 populations 圖，不提供 IQ 校準 writeback。
-Other 不等於校準後 leakage，population 不等於 reset-channel fidelity。
-Run 回純 Result，analyze 接 RunRecord 與 ResetCheckAnalyzeOptions，回 ResetCheckAnalysis。
-
-### Singleshot raw IQ 與分類
-
-Amp Rabi 保留硬體 gain sweep，每個 host round 取所有 gain 的 Reps 筆 raw IQ，跨 round 串接 shots。
-Canonical complex128 shape 為 `(Ngain, Reps * Rounds)`，shot_indices 是 inner axis，gains 是 outer axis。
-完整 round 立即更新 live populations，取消後未完成 round 保持 NaN。
-Analysis 只移除完全缺失的 shot columns，部分缺失的 sweep 明確拒絕。
-Live preview 用 saved readout circle／radius，缺 classifier 時略過 preview；raw acquisition 與 joint fit 可在未校準時執行。
-
-Len Rabi 用 host `Schedule.scan` 逐 length 取 shots，再寫入 `(Nlength, Nshot)` complex128 row。
-此安排限制 FPGA raw buffer 為單一 length。Stop 保留完整 rows，其餘維持 NaN。
-Amp／Len 共用 `analysis.fitting.singleshot_rabi` raw-IQ joint likelihood，各自在 core 畫 population、histogram、confusion matrix。
-Amp 固定無衰減／零 phase，Initial State 描述 zero-gain 前主要狀態，支援 signed gain。
-Amp 從 joint frequency 與 covariance 推導 pi／pi2 gain 與誤差，回 AmpRabiFit；Len 回 RabiJointFitSummary。
-兩者 readout 診斷只讀 source.cfg，GUI 校準 writeback 共用 backend validity 與有限校準值檢查。
-Analysis 不用外部 confusion matrix。舊 population-only 檔缺 raw IQ，canonical loader 明確拒絕。
-
-Check 在 Analyze 才要求 saved cfg 的 circle／radius，只發布分類 scatter，回 None。
-AC Stark 回 AcStarkAnalysis，另有 explicit source／AcStarkPlotOptions 的 population 圖入口。
-Ground／Excited／Other 即時熱圖與 current trace 放本次 measurement 圖的面板。
-其餘分析沿用各自 nullable cfg 契約。
-分類 consumers 從 RunRecord.cfg.readout.classifier 取得參數，build 後解析 Classify 再交 `run_acquire_summed`。
-Counts 保存各 round 完整計數總和，live 與 analyze 才除以每點總計數，analysis 保留取得的 Other。
-需要 Other 時要求 circle 與 radius，linear／centroid3 無法表達 Other。
-舊比例資料缺 counts 時拒絕，不能由比例推算計數。
-GUI confusion correction 只讀 saved readout matrix，缺 cfg／classifier／matrix 時略過。
-Rabi 與 Check 保留單 ADC raw IQ，Rabi 無 classifier 仍可 Run／fit。
-Classifier 複數持久格式由 cfg_model 與 core complex codec 擁有。
-
-### Singleshot initial state
-
-GE、Len Rabi、Amp Rabi 的 Initial State 只影響分析。
-Radius 自動搜尋上限為 g/e 中心距離，手動分類可用更大 radius。
-Raw-IQ projection likelihood 與 radius 無關，derived confusion／population 用圓內且最近中心的互斥區域。
-GE `consider_other` 只控制 radius 選擇的 midpoint-other 懲罰，校正矩陣保留 isolated-other row。
-數學、零座標外推與 joint likelihood 見 [analysis owner](../../lib/zcu_tools/analysis/README.md#singleshot-初態與-joint-fit)。
-操作、phase offset 與 writeback 見 [GE](singleshot/ge/guide.md)、[Len Rabi](singleshot/len_rabi/guide.md)、[Amp Rabi](singleshot/amp_rabi/guide.md)。
-一般 Len Rabi phase 見 [leaf guide](twotone/rabi/len_rabi/guide.md)，fringe phase 見 [Ramsey](twotone/time_domain/t2ramsey/guide.md) 與 [Echo](twotone/time_domain/t2echo/guide.md)。
+逐 shot 取數和擬合見 [Singleshot raw IQ 與分類](singleshot/README.md#singleshot-raw-iq-與分類)及[初態](singleshot/README.md#singleshot-initial-state)。
 
 ### 版本實驗的資料形狀
 
@@ -302,12 +241,7 @@ CKP 的 prepared state 是 initial_states，GE 是 prepared_states，GE raw IQ s
 `cfg_schema_version` 以各實驗的 persistence spec 為準：[AC Stark](singleshot/ac_stark/core.py)、MIST [Power](singleshot/mist/power/core.py)／[Freq](singleshot/mist/freq/core.py)／[PreFreq](singleshot/mist/pre_freq/core.py)／[FreqPower](singleshot/mist/power_freq/core.py)、[T1](singleshot/t1/core.py)、[固定 Tone T1](singleshot/t1_tone/core.py)、[Gain／Freq Tone sweep 的共用 spec](singleshot/t1_tone_sweep/core.py)。
 Homogeneous Result 保存單一 native data.h5，Labber 另匯出單一 .hdf5；離散狀態是 axis，不拆 sidecar variables。
 Runtime 不載入 legacy artifact，也不重排舊 `(2, Nsweep)` population HDF5 或 multi-sidecar z 方向。
-MIST Freq／Power／PreFreq／FreqPower 回純 Result，分類校準屬 typed cfg。
-其 analyze 接對應 options，允許 cfg=None，只發布 fit。Power 支援 photon 軸與 log scale，FreqPower 只提供已實作的軸選項。
-單 sweep 與二維 Ground／Excited／Other 面板發布為 measurement，Population 表示 counts 正規化的三態比例。
-Singleshot T1、固定 Tone 與 Gain／Freq Tone sweep 用 typed sampling，analyze 允許 cfg=None。
-普通 T1 與固定 tone 用同一型別回傳 `t1`、`t1_b` 和同次 joint fit 的 `fit_quality`。Tone sweep 只發布 fit，保留 host rounds 與完整 outer-row 篩選。
-T1／Tone measurement 含 ground／excited traces，Tone sweep measurement 含六張 population 熱圖與兩張 current traces。
+MIST 和 T1 的結果與圖見 [Singleshot](singleshot/README.md#mist-與-t1)。
 格式細節見 [datafile README](../../lib/zcu_tools/datafile/README.md)。
 
 ## Timeline program 與 Schedule 取數
@@ -441,32 +375,6 @@ RO 與 JPA optimization 用 `run_acquire_summed` 與 `shot_sums(prog, [IQ("reado
 `snr_as_signal` 預設 g/e 是第一軸，只回傳剩餘的掃描軸。`skew_penalty=0` 回傳 pooled-sigma SNR，正值降低投影寬度不等或合計偏態較大的候選分數。
 Comment 與 sweep helpers 見 [父層 utils](../../lib/zcu_tools/experiment/README.md#cfg-與父層支援)。
 
-## Lookback
-
-Lookback Result 是 us time axis 與 complex signals，cfg 由 RunRecord 保存，run 用 decimated Schedule。
-LookbackAnalyzeOptions 預設 ratio=0.3、smooth=None，先對 complex signals 作 Gaussian smoothing，再從 magnitude 峰向前找最後低於門檻的 sample。
-Analyze 可接受 cfg=None，回只有 predict_offset 的 LookbackAnalysis，發布 fit；預設 saver 拒絕缺 cfg。
-Time 盤上仍為 seconds，Notebook 使用共用 NotebookAdapter，以 RunRecord 保存結果。
-
-## Twotone RB 測量策略
-
-`twotone/rb` 同時涵蓋 reference RB 與 IRB。`target_gate=None` 只跑 reference，arm 軸長度為 1；選 X90／X180／Y90／Y180 時另跑 interleaved arm，arm 0=reference、1=interleaved，使用校準 X90／X180。
-兩種模式都保存 `(seed, arm, depth)` IQ。
-
-每個 seed／arm 一個 program，板上以 sweep index 遍歷 depth 與 reps。Host 依 seed 跑 reference，再跑可選的 interleaved，分別呼叫 `run_acquire(..., rounds=cfg.rounds)`。取數回傳已完成 rounds 的平均 IQ；沒有已完成 round 的格子維持 NaN。
-Recovery 是 24-element Clifford group 的完整 inverse，以 6-state permutation 程式化生成 CAYLEY／INVERSE_INDEX。
-`CAYLEY[i][j]` 是先 C_j 再 C_i，累積為 `acc = CAYLEY[next][acc]`，兩處註解同步維護。
-Random prefix 長度與 recovery id 用 LoadValue 從 dmem 查，random 段用 register-driven repeat，固定 n="rand_len"。
-空 random 序列交 LoadValue(values=[]) no-op。
-Recovery 最多兩個 physical pulses，用 recovery_gate_0／1 兩個 ComputedPulse slot，共用完整 gate_pulses candidates。
-不足處用 BasicGate.Id、gain=0 補位，保持 recovery 時長與 depth 無關。
-Interleaved arm 與 reference 共用 random seed，每個 random Clifford 後插 target，相鄰 gates 保持分開，各算完整 inverse 並延續 virtual-Z frame。
-序列表 owner 是 twotone/_rb_sequence.py。
-
-分析只選所有 arm、depth 均為有限值的 seeds，等權平均。所有 arm 共用一條 IQ 投影軸，各擬合 A*p**depth+B。舊檔帶 round 軸，Load 會因軸數不合拒絕。
-Reference 回報 error per Clifford=(1-p_reference)/2；有 interleaved arm 時另報 target error=(1-p_interleaved/p_reference)/2，負值保持原值。
-95% interval 對整條 seed curves bootstrap，不包含 gate-dependent／coherent noise 系統誤差。
-中止保留 raw 與未完成 slot 的 NaN；少於兩個 seed 或四個 distinct depths 時分析失敗。
 
 ## 寫新 Experiment 時的檢查清單
 
@@ -482,3 +390,15 @@ Reference 回報 error per Clifford=(1-p_reference)/2；有 interleaved arm 時�
 10. Run／analyze 接本次 context／Plots，host／program loops 與取數取消責任符合 [Timeline 與 Schedule](#timeline-program-與-schedule-取數)。
 11. 實驗定義改動依 [離線驗收](../README.md#實驗定義的離線驗收) 做 probe，測試邊界依 [程式碼品質](../../docs/code-quality.md#測試驗證可觀察契約) 與 [tests 驗收](../../tests/README.md#實驗定義)。
 12. 新增實驗時，交付前用[離線 FTF 環境](../simulation_envs/FTF/README.md#建立-entry-與啟動)啟動 GUI，為每個新實驗開好 tab，跑一次 Run 與 Analyze，讓提出需求的人在 GUI 看過表單、量測中的圖與分析圖，才交付。
+
+## 取數路徑分流慣例
+
+當 delay 機制或 module 組合不同，讓 `run` 做共同前置與分派。各私有 `_run_*` 方法各自建 buffer、`Schedule` 和 program，即使共用同一種硬體迴圈也不把兩條流程混寫。只差掃描座標時可用一條路徑；若保留已分開的路徑，在原處寫理由。各路徑回傳同一種 Result，軸順序和 shape 不依路徑改變。
+
+例如 [`LenRabiExp.run`](twotone/rabi/len_rabi/core.py) 讓 const／flat_top 走 FPGA sweep，其他可調長度的取樣波形由 host 逐長度取數。兩條路徑都不接受原生 arb 資產。看 Result 與部分取數的處理時，從該 core 的 `LenRabiResult` 和兩條取數路徑讀，不從函式名 `_run_for_arb` 推定可用的波形。
+
+## 序列與量化入口
+
+- 要看普通 T1、固定 tone 或 gain sweep 的量測序列，分別查 [`T1Exp`](twotone/time_domain/t1/core.py)、[固定 tone](twotone/time_domain/t1/t1_with_tone.py)及 [tone gain sweep](twotone/time_domain/t1/scan_t1_with_tone.py)。
+- AC Stark 的 [spectroscopy](twotone/ac_stark/guide.md) 和 [Ramsey](twotone/ac_stark_ramsey/guide.md) 是不同入口；[ZigZag core](twotone/zigzag/core.py) 另有 register loop 序列。
+- [Actual detune](support/detune.py) 說明 Ramsey／Echo 的 MHz 計算、`time_scaler` 與量化失敗。

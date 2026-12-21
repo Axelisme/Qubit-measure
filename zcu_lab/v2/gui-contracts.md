@@ -8,19 +8,18 @@
 
 - [Ownership](#ownership)
 - [共用 lifecycle hooks](#共用-lifecycle-hooks)
-- [Mux OneTone](#mux-onetone)
+- [Mux OneTone](mux/README.md#mux-onetone)
 - [OneTone、TwoTone 與 Lookback](#onetonetwotone-與-lookback)
-- [Reset adapters](#reset-adapters)
+- [Reset adapters](twotone/README.md#reset-adapters)
 - [Singleshot 與 Readout optimize](#singleshot-與-readout-optimize)
-- [JPA adapters](#jpa-adapters)
+- [JPA adapters](jpa/README.md#jpa-adapters)
 - [分析輸出與 Form cfg](#分析輸出與-form-cfg)
 - [Capability 宣告與實作](#capability-宣告與實作)
 - [修改原則](#修改原則)
 
 core.py 的 Experiment 擁有 run 與 analyze 的計算；gui.py 只接線、解析來源、決定 writeback 與 operator guide。
 擬合、逐 tone 迴圈、失敗隔離與結果型別屬於 core。GUI 為 writeback 做的有限值檢查與摘要整理不算分析計算。
-mux/onetone 的逐 tone 數值計算、outcomes 與單 tone 失敗隔離由 core 擁有。
-gui.py 保留來源與 route prior 解析，以及 writeback。
+逐 tone 的分工見 [Mux OneTone](mux/README.md#mux-onetone)。
 修改實驗前讀 core.py、form.py 與 gui.py，分工規則見 ADR-0072。
 
 `gui.py` 以具名參數組裝 Adapter。框架在 Open／Reset 呼叫 adapter 的 `make_form(ctx)`，表單定義留在 `form.py`。
@@ -39,28 +38,13 @@ T1、T2Echo、T2Ramsey、AmpRabi、LenRabi 與 GE 的 summary 包含 core-owned 
 
 - `zcu_tools.gui.app.measure.adapter.value.Adapter` 擁有共用的 framework implementation，不含實驗 policy，也不認得 Experiment。作者傳入 spec，experiment_tag 由 spec.tag 取得。此 package 提供實驗定義與 domain support。
 - `lookback/`、`onetone/`、`mux/`、`twotone/`、`singleshot/`、`jpa/` 擁有 concrete experiment definitions。Leaf 的 `gui.py` 對應 `core.py`。專用 helper 留在 leaf；同群組共用的 helper 留在 family。
-  `jpa/` 的六個 adapter（`freq` / `flux` / `power` / `auto_optimize` /
-  `flux_onetone` / `check`）是單一可發現的 JPA 校準 family，依 bring-up 順序
-  註冊於 `../definitions.py`。Concrete adapters 各自擁有 acquisition 初值政策，
-  並共同暴露 `reps` / `rounds` / `relax_delay`。四個 qubit SNR adapter 的
-  `relax_delay` 採 `1*T1`，透過 `support/measure/ctx_helpers.py` 的
-  `t1_initial_time` 共用固定 capture 的來源分類 mechanics。有效 T1 回傳
-  `Expr("<倍率> * <來源路徑>")` tree seed，保留呼叫端的名稱或 alias；Form
-  以既有機制求值，`seed_sources` 保存 expression 與 available 狀態。
-  缺值用 `倍率 × 30 µs` 字面值，無效值留空必填，來源故障傳遞 owner 的原錯誤。
-  初值可覆寫，不寫回校準。純反射的 `flux_onetone` / `check` 等待維持
-  `0.1 µs` / `0.5 µs`，六個 adapter 的 `reps` / `rounds` 不變。Auto optimizer 的 sweep `expts`
-  是 allocation resolution hint，flux 則使用中性 device-value contract。完整家族
-  契約見 `measure-authoring.md`。
+  [JPA adapters](jpa/README.md#jpa-adapters)列出校準順序與取數初值。
 - `support/measure/` 是公開支援 package，提供至少被兩個 concrete adapters 共用的 mechanics。
   已定案且供多個 Form 共用的初值政策也可集中在具名 domain helper，例如 T1 時間尺度、Rabi 候選與讀出掃描的長度差。
-  Tone 掃描的 Stop 來源與初值政策見 [T1 與等待](measure-authoring.md#t1-與等待)。
-  Mux recovery 在建 Form 時比較各顆的捕捉初值，
-  保留最大者的 seed。缺 T1 以 30 µs 參與比較，缺值勝出時仍為 150 µs 字面值。
-  任一無效 T1 留空。
+  Tone 掃描的 Stop 來源見 [Singleshot](singleshot/README.md#tone-t1-初值)，多 qubit 的等待見 [Mux](mux/README.md#mux-readout-與表單初值)。
   各 Form 仍明確選擇倍率或場景，並組合表單結構。校準政策不進入 generic framework，也不擴及 writeback 或實驗順序。
   本 package 不擁有 registry order，也不 import concrete adapter。
-- `support/resonator.py` 不依賴 GUI，供 `onetone/freq` 的 One pole 與 `mux/onetone` 共用模型擬合。各 core 選擇 renderer 和擬合選項，各 adapter 解析 delay prior 並決定寫回。`onetone/freq` 選用投影擬合時，adapter 讀取回傳的 delay 診斷。Two poles 直接呼叫 [fitting 的雙 pole 入口](../../lib/zcu_tools/analysis/fitting/README.md#two-pole-iq-fitting)，不提出寫回。Core 不經 `support/measure/` 載入 GUI。
+- `support/resonator.py` 不依賴 GUI，供 `onetone/freq` 的 One pole 與 `mux/onetone` 共用模型擬合。各 core 選擇 renderer 和擬合選項，各 adapter 解析 delay prior 並決定寫回。單 resonator 的路徑見 [One-tone 分析與寫回](onetone/README.md#freq-的分析與寫回)。Core 不經 `support/measure/` 載入 GUI。
 - `../definitions.py` 明確列出可重載的 adapter catalog；`../components/` 擁有 startup-only component schema 註冊。
 - Reload experiments 會重建 concrete adapters 及 family helpers，但保留 framework `Adapter` 與 `support/measure/`。
   修改這些共用基礎層需重啟 app；concrete module import 不得有硬體或背景工作副作用。
@@ -105,68 +89,16 @@ Converter 依原生欄位名轉換，非有限數值轉為 null。Live RPC 的 `
 [`ArtifactHandover`](../../lib/zcu_tools/gui/app/measure/artifacts/handover.py) caller 與
 [experiment artifacts owner](../../lib/zcu_tools/experiment/README.md#實驗介面與資料) 負責。
 
-## Mux OneTone
-
-`MuxOnetoneExp.analyze` 擁有逐 tone 數值計算、失敗隔離與 `MuxOnetoneAnalysis.outcomes`。
-GUI 只接線、解析固定 capture 的 route prior／resonator 來源及提出 writeback，不重建 fit。
-Route prior 查詢錯誤使整次分析失敗，只有數值擬合例外按 tone 隔離。
-
-MuxGroup 的必填 resonators 保存有序 resonator 名稱。選填 qubits 由 model 檢查等長與重複 qubit。提供時，Mux OneTone 的 Form 在 Open／Reset 以固定 DocumentSetCapture 逐項檢查 component 存在、qubit／resonator kind 和 qubit.resonator 對應，缺失或 null 同樣拒絕。錯誤指名欄位、index 與實際值，不另加 framework 外部反紅機制。無 qubits 時不套這些跨 component 檢查，也不額外拒絕重複 resonator。
-
-Mux OneTone 的 Readout 初值取 `$mux.module.readout`，沒有來源可手填有效 readout。participants 須非空、唯一且為完整 readout 範圍內的整數，不接受 bool、float 或字串。Open／Reset 依同次 capture 的 `$mux.resonators` 將 `$participants` 名稱轉成 indices，缺列、未綁或空清單選全部。外群名稱保留為可編輯的 invalid draft，整數錯誤標紅並拒絕 cfg。非空清單的未綁元素拒絕 Open／Reset，不 fallback。其他無效 selection 沿宿主 result／Run 診斷定位 participants 並拒絕 Run。Lab 按輸入順序投影 subset 交 program，RunRecord 保存完整 readout、labels 與 selection，不另存 resonators 或 group identity。Live 圖有 K 條線，legend 由 plotting owner callback 設定；原始 tone_indices 與 signals columns 同序，不重新編號。Capability 為 FIT，所有 active tones 共用 onetone/freq 的四欄設定：`model_type`、`fit_bg_amp_slope`、`fit_bg_phase_curvature`、`edelay`，預設依序為 `hm`、`True`、`False`、留空。FIT 核對保存的 cfg、selection、原始座標與資料 shape，每個 column 使用原始 base frequency 加 nominal dfs 並去首尾點。`fit_i` 用原始序號命名，重複 label 不覆蓋圖。每個 active 的 typed outcome 保留成功 scalars 或失敗原因；inactive 不參與分析。缺 cfg 拒絕 FIT，不借目前表單。
-Module proposal 從完整 run readout 建立，只換成功 active 的 freq；失敗和 inactive 保留原值，全失敗不提 module。Target 固定 `$mux.readout.readout_rf`。
-有 Run／Load capture 時，模組列後新增 `$mux.module.readout` ParameterWriteback，值為同份 capture 解析的 module root。
-Apply 模組列與 slot 列後，slot 指向該 library root，下次開表單沿既有 slot 來源讀取。
-Capture 為 None 時只保留 module 提案，不提 slot 或逐 resonator scalar。
-Adapter 從 Run／Load capture 公開 lookup 取得 `$mux.resonators`，長度須等於完整 N，不是 active K。成功 tone i 以 resonators[i] 提 freq、kappa、ext.theta0 和可 persist 的 route-qualified ext.edelay，每個參數獨立一列。Resonators 長度不符時，保留 readout module 與 capture 可解析的 readout slot 提案，省略逐 resonator scalar，summary 顯示原因。Alias／來源故障仍傳播，不以長度不符掩蓋。
-Prior 同樣只查 capture 的 resonator.ext.edelay，按原始 tone 的 generator／ADC route 比對。`edelay` 單位為 µs，留空時每個 active tone 各自使用有限的 route-matched prior 作 branch seed；沒有匹配時，該 tone 使用內部固定 100 µs 上限作 global 搜尋。明填有限數字時，所有 active tones 共用此 branch seed，0 與負數也有效。Seed 是擬合起點，不是固定 delay。非有限或非數字的 `edelay` 輸入會拒絕整次 FIT。Delay 只有 seeded 或非等距 grid 才可 persist，沿單 tone 政策。無 capture 仍可純計算，非空 Apply 沿既有拒絕。Load 用檔內的參數快照，不讀當前 aliases。Duplicate resonators 不去重，由既有 Apply 的重複 destination 驗證處理。
 
 ## OneTone、TwoTone 與 Lookback
 
-OneTone Freq 提供 route-qualified delay calibration 與 readout writeback；GUI 的 `edelay` 是 seed，不是固定值。兩者的入口見 [One-tone〈Electrical delay〉](onetone/README.md#freq-的-hanger-初值與-delay)。
-有效 pulse-readout module 提案後，有 capture 時新增 `$resonator.module.readout` ParameterWriteback，值為同份 capture 將 `$resonator.readout.readout_rf` 解析的具體 root。
-Apply 模組列與 slot 列後，resonator 的 readout slot 指向該 library root，不需要 `$qubit` alias。
-單 qubit 表單透過 `resonator: $qubit.resonator` alias 讀取 `$resonator.module.readout`，缺 slot 時使用 readout 範本，不讀 qubit 上的舊 slot。
-Capture 為 None 時保留原有 scalar 與 module 提案，alias／來源故障沿 owner 契約傳播。
-OneTone PowerDep 把 SNR stop control 放進 typed cfg。
-OneTone FluxDep 的 run 將同次 cfg 與純 Result 配成 RunRecord，interactive plugin 明確取該 source 的資料並捕捉成唯讀 inputs。
-GE 的 FIT／post 分別發布 `fit`／`post` 具名圖，post 使用已採用的 primary FIT；
-OneTone FluxDep 用具名 2D `measurement` liveplot。互動 Done 從 committed state 呼叫 Qt-free kernel 與原生圖 builder，產生 GUI-owned 數值結果與 `pick` 圖。Qt 畫布只負責預覽。TwoTone FluxDep 的 run 也回傳 RunRecord，plugin 從 explicit source 捕捉 inputs，保留 phase 投影並共用這條終止 renderer。TwoTone Freq 的 FIT 回傳頻率與線寬及其誤差，fit 圖另交 Plots；TwoTone PowerDep 的 run 回傳 canonical records。Lookback FIT 只輸出 predict_offset scalar，具名 fit 另由 Plots 發布；GUI ratio0.1／smooth1.0 與 timeFly writeback 不變。其餘 adapters 同樣使用 explicit records，framework 不提供 pyplot 或舊簽名 fallback。
-TwoTone AmpRabi／LenRabi 的 run 回傳 RunRecord，FIT 以 explicit source 與 typed options 分析，結果包含 scalar 與 core fit_quality，`fit` 圖交給 Plots。校準 pulse module writeback 只從該 source.cfg 複製 qub_pulse。缺 cfg 時，AmpRabi 不提案，LenRabi 只提出 `rabi_freq`。AmpRabi 的滿刻度處理見[振幅 Rabi 寫回](README.md#振幅-rabi-寫回)。
-T2Echo／T2Ramsey 的 Form 使用具名 Input；adapter.run 將頂層 detune_ratio 轉成要求的 `cfg.detune`，並回傳同次 cfg／Result 的 RunRecord。Analysis 回傳 scalar 與 core fit_quality，並發布具名 fit。Ramsey 的操作員摘要從該次 cfg 讀 Reps × Rounds，從 Result 讀實際 detune。Ramsey q_f writeback 必須具有來源 cfg、實際 detune 與已提交的 fringe fit；canonical load 缺實際 detune 時省略此摘要行，寫回只提 t2r。
-CKP 的 run 配對 cfg 與純 Result 為 RunRecord，兩張 measurement 熱圖分別呈現 ground／excited。FIT 只提交 chi／kappa／res_freq scalar與具名 fit 圖，保留 chi／rf_w／readout_f writeback。
-
-## Reset adapters
-
-Reset adapters 將同次 cfg／Result 配成 RunRecord，FIT 使用 explicit source 與本次 Plots。
-SingleToneFreq、DualToneFreq、DualTonePower、BathFreqGain 與 BathPhase 將本次分析純量
-依原順序寫到 `$qubit.ext.*`。七個 default readers 從固定 capture 的 ext 建立 tested_reset
-或 sweep，missing/null/invalid 沿既有 lowering 失敗。BathFreqGain 保留 resonator/rabi seed。
-SingleToneFreq 只換本次 tested_reset 的 frequency，DualTonePower 只換兩 gain，BathPhase
-獨立複製兩 variant，只換 max/ground 與 min/excited phase。其他完整 schema 欄位保留，
-不以 ext 或舊 library module 覆蓋實測 cfg，也不加缺 ext gate。
-三個 finisher 提出 `$qubit.reset.reset_10`、`reset_120` 或 `reset_bath`/`reset_bath_e`
-固定 roots，以及可選的 `$qubit.module.reset` row。Slot 值是同份 capture 解析的具體 root，
-bath 預設 ground。Cfg 或 capture 為 None 時只保留純量，source/alias/materialization
-錯誤仍傳播。三個 length adapter 無 fit，返回空 proposal collection，不提 cfg-only module。
-DualToneFreq 與 BathFreqGain 不提 module。逐列 Apply 與 ledger 失敗政策由 framework owner
-維持，不加聯動或跨檔交易。Dual Freq 的 adapter `run` 以 `cfg.with_updates(method="hard")`
-建立實際執行的 cfg，交 core 並存入同次 RunRecord，不由 run kwargs 隱藏。
+[One-tone adapters](onetone/README.md#one-tone-adapters)說明 readout slot、SNR 停止條件與 FluxDep。
+[Lookback](lookback/README.md#表單與寫回)與 [Twotone](twotone/README.md#頻譜與時間掃描)各自定義 FIT 摘要與圖。其餘 adapters 同樣使用 explicit records，framework 不提供 pyplot 或舊簽名 fallback。
 
 ## Singleshot 與 Readout optimize
 
-Singleshot Amp／Len Rabi、Check、ResetCheck、AC Stark 的 run 回傳 RunRecord，FIT 使用 explicit source／typed options／Plots，不在 GUI 數值結果保存 Figure。Rabi 保留完整 numeric fit 供共同 calibration writeback 判斷；ResetCheck 只投影 populations summary，不推導 reset fidelity。[Check 的 `CheckExp.analyze`](singleshot/check/core.py) 從保存的 readout classifier 取 GE centers；[AC Stark 的 Analyze 接線](singleshot/ac_stark/gui.py) 從固定參數來源取 chi／kappa／cutoff，再交 core options。
-Singleshot T1／Tone／Tone sweep adapters 將同次 cfg／Result 配成 RunRecord。Analyze 使用保存的 readout 校準，向本次 Plots 發布 fit 圖。普通 T1 與固定 tone 版回傳同一型別，含 `t1`、`t1_b` 和同次 joint fit 的 `fit_quality`。兩版各自以主模 `t1` 提案寫回 `$qubit.t1` 與 `$qubit.ext.t1_with_tone`。Tone sweep 不回傳數值摘要或 writeback；光子數換算參數讀取分析的固定來源。
-Singleshot MIST Freq／Power／PreFreq／FreqPower adapters 將 cfg 與 Result 配成 RunRecord。FIT 使用 explicit source 與 typed options，只提交空數值結果，fit 圖另交 Plots。只有 Power 使用 ac_stark_coeff／log_scale，FreqPower 不轉交無作用的參數。
-
-上述 MIST adapters、固定 tone T1、Tone sweep、ResetCheck 和 AC Stark 從 Analyze 來源的 `RunRecord.cfg.readout` 呼叫 [`readout_confusion_matrix`](support/singleshot/util.py)，不讀目前 point 的讀出校準。直接呼叫 core 並提供 `options.confusion_matrix` 時，caller 也須從同一來源經該 reader 取得矩陣或 `None`，不可傳未經 reader 的矩陣或使用目前 point 的值。普通 T1 在 core 讀取同一來源。
-[Readout AutoOpt](twotone/ro_optimize/auto/gui.py) 的 cfg 用連續範圍，不指定點數。Run 將 cfg 與 Result 配成 RunRecord，[grouped persistence spec](twotone/ro_optimize/auto/data.py) 保存搜尋點、搜尋紀錄與獨立補量。Analyze 需要同次保存的 cfg，並用紀錄畫 fit 圖、發布搜尋摘要，不重跑搜尋。只有補量得到有效分數時才提出最佳頻率、gain、長度與 readout_dpm 寫回。
-Readout optimize Freq／FreqGain／Length／Power adapters 將 cfg／Result 配成 RunRecord，FIT 將表單 smoothing／duration／penalty 轉為 core options，只提交 best scalar 與獨立具名 fit。Writeback 保留 `$qubit.ext.best_ro_*` scalar；readout_dpm 以 source.cfg 的 pulse readout 配合固定 capture 補足缺少的最佳值，cfg=None 時略過 module，不以目前表單補來源。
-五個 readout optimize adapter 的 module target 是 `$resonator.readout.readout_dpm`。有效 module 提案後，有 capture 時新增 `$resonator.module.readout` ParameterWriteback，指向同份 capture 解析的最佳化 root。Apply module 與 slot 後，後續使用該 resonator 的表單沿 slot 取得最佳化讀出。無 capture 時只提出 module；沒有 module 提案時不提出 slot。
-
-## JPA adapters
-
-JPA Freq／Flux／Power／Check／OneToneFlux 的 run 配對 cfg／Result。前四個 primary 使用 explicit source 與本次 Plots，前三者只回傳最佳 scalar，Check 為空數值結果。Flux／Power 保留 GUI 圖軸重標政策與 best_jpa_* writeback，缺 cfg 也可離線分析。AutoOptimize 也以 RunRecord 傳遞 grouped 結果，num_points 進 typed cfg；FIT 保留 phase 色彩與 neutral flux label，三個 best_jpa_* writeback 只取該來源的最佳 scalar。
+[Singleshot adapters](singleshot/README.md#singleshot-adapters)從量測來源讀分類校準。
+[Twotone 讀出最佳化](twotone/README.md#讀出最佳化)說明補量、分析和寫回。
 
 ## 分析輸出與 Form cfg
 

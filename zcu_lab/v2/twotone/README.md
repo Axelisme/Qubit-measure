@@ -1,0 +1,116 @@
+**讀者：** lab-author。查掃描、取數、分析與 Reset 校準的分工。
+
+# Twotone 實驗
+
+## 讀出自動搜尋
+
+共用繪圖和初始點驗證見 [support](../support/README.md#讀出搜尋的呈現)。
+
+一般讀出的 [`twotone/ro_optimize/auto`](ro_optimize/auto/core.py) 用 g/e IQ 和計算 SNR，每個 ADC 窗用一支程式掃頻率與 gain，最後另量一次終點。分析用 Native 搜尋紀錄，格式見[存檔變更歷程](../../../docs/storage-format-history/2026-12-17-ro-optimize-auto-search.md)。
+
+## Reset 校準實驗群（`twotone/reset/`）
+
+各 leaf 擁有來源、純量累積與 tested-reset proposal，不在作者總覽維護第二份參數表：
+
+| 流程 | 操作與 writeback owner |
+| --- | --- |
+| Single-tone | [Freq](reset/single_tone/freq/guide.md)、[Length](reset/single_tone/length/guide.md) |
+| Dual-tone | [Freq](reset/dual_tone/freq/guide.md)、[Power](reset/dual_tone/power/guide.md)、[Length](reset/dual_tone/length/guide.md) |
+| Bath | [Freq/gain](reset/bath/freq_gain/guide.md)、[Length](reset/bath/length/guide.md)、[Phase](reset/bath/phase/guide.md) |
+| 驗證 | [Rabi check](reset/rabi_check/guide.md)、[Singleshot reset check](../singleshot/reset_check/guide.md) |
+
+Singleshot 的初態、joint fit 與校準條件見 [Singleshot 初態](../singleshot/README.md#singleshot-initial-state)
+及該節連到的 analysis owner／leaf guides。
+
+## Reset adapters
+
+Reset adapters 將同次 cfg／Result 配成 RunRecord，FIT 使用 explicit source 與本次 Plots。
+SingleToneFreq、DualToneFreq、DualTonePower、BathFreqGain 與 BathPhase 將本次分析純量
+依原順序寫到 `$qubit.ext.*`。七個 default readers 從固定 capture 的 ext 建立 tested_reset
+或 sweep，missing/null/invalid 沿既有 lowering 失敗。BathFreqGain 保留 resonator/rabi seed。
+SingleToneFreq 只換本次 tested_reset 的 frequency，DualTonePower 只換兩 gain，BathPhase
+獨立複製兩 variant，只換 max/ground 與 min/excited phase。其他完整 schema 欄位保留，
+不以 ext 或舊 library module 覆蓋實測 cfg，也不加缺 ext gate。
+三個 finisher 提出 `$qubit.reset.reset_10`、`reset_120` 或 `reset_bath`/`reset_bath_e`
+固定 roots，以及可選的 `$qubit.module.reset` row。Slot 值是同份 capture 解析的具體 root，
+bath 預設 ground。Cfg 或 capture 為 None 時只保留純量，source/alias/materialization
+錯誤仍傳播。三個 length adapter 無 fit，返回空 proposal collection，不提 cfg-only module。
+DualToneFreq 與 BathFreqGain 不提 module。逐列 Apply 與 ledger 失敗政策由 framework owner
+維持，不加聯動或跨檔交易。Dual Freq 的 adapter `run` 以 `cfg.with_updates(method="hard")`
+建立實際執行的 cfg，交 core 並存入同次 RunRecord，不由 run kwargs 隱藏。
+
+## Twotone RB 測量策略
+
+`twotone/rb` 同時涵蓋 reference RB 與 IRB。`target_gate=None` 只跑 reference，arm 軸長度為 1；選 X90／X180／Y90／Y180 時另跑 interleaved arm，arm 0=reference、1=interleaved，使用校準 X90／X180。
+兩種模式都保存 `(seed, arm, depth)` IQ。
+
+每個 seed／arm 一個 program，板上以 sweep index 遍歷 depth 與 reps。Host 依 seed 跑 reference，再跑可選的 interleaved，分別呼叫 `run_acquire(..., rounds=cfg.rounds)`。取數回傳已完成 rounds 的平均 IQ；沒有已完成 round 的格子維持 NaN。
+Recovery 是 24-element Clifford group 的完整 inverse，以 6-state permutation 程式化生成 CAYLEY／INVERSE_INDEX。
+`CAYLEY[i][j]` 是先 C_j 再 C_i，累積為 `acc = CAYLEY[next][acc]`，兩處註解同步維護。
+Random prefix 長度與 recovery id 用 LoadValue 從 dmem 查，random 段用 register-driven repeat，固定 n="rand_len"。
+空 random 序列交 LoadValue(values=[]) no-op。
+Recovery 最多兩個 physical pulses，用 recovery_gate_0／1 兩個 ComputedPulse slot，共用完整 gate_pulses candidates。
+不足處用 BasicGate.Id、gain=0 補位，保持 recovery 時長與 depth 無關。
+Interleaved arm 與 reference 共用 random seed，每個 random Clifford 後插 target，相鄰 gates 保持分開，各算完整 inverse 並延續 virtual-Z frame。
+序列表 owner 是 twotone/_rb_sequence.py。
+
+分析只選所有 arm、depth 均為有限值的 seeds，等權平均。所有 arm 共用一條 IQ 投影軸，各擬合 A*p**depth+B。舊檔帶 round 軸，Load 會因軸數不合拒絕。
+Reference 回報 error per Clifford=(1-p_reference)/2；有 interleaved arm 時另報 target error=(1-p_interleaved/p_reference)/2，負值保持原值。
+95% interval 對整條 seed curves bootstrap，不包含 gate-dependent／coherent noise 系統誤差。
+中止保留 raw 與未完成 slot 的 NaN；少於兩個 seed 或四個 distinct depths 時分析失敗。
+
+## CKP 與 Rabi check
+
+CKP 從 ground／excited maps 抽 resonance traces，用 `analysis.fitting.shared` 共擬合 Lorentzian baseline、scale、width。
+兩個 resonance frequency 各自 local，兩個 slope 固定零。
+Chi／kappa uncertainty 從具名 global covariance 投影，包含 local frequency cross-covariance，保留完整 covariance。
+Backend minimum 或 covariance 無效時 fast-fail。CKPAnalysis 只含 chi、kappa、res_freq，圖交本次 Plots。
+
+`twotone/reset/RabiCheckExp` 保存三分支 gain sweep，run 回純 Result。
+Analyze 接 RunRecord 與 None options，接受 cfg=None，回 RabiCheckFit 並發布 fit。
+Reset 前分支決定共同 IQ 投影與基頻，reset-only 用同基頻，reset 後追加 Rabi 分支包含基頻與二次諧波。
+半峰對峰振幅、phase、相對 contrast 與殘差只描述平均 IQ，不代表 reset fidelity。
+數值由同目錄 `fit.py` 擁有，GUI 只投影純量。
+
+## 讀出最佳化
+
+[Readout AutoOpt](ro_optimize/auto/gui.py) 的 cfg 用連續範圍，不指定點數。Run 將 cfg 與 Result 配成 RunRecord，[grouped persistence spec](ro_optimize/auto/data.py) 保存搜尋點、搜尋紀錄與獨立補量。Analyze 需要同次保存的 cfg，並用紀錄畫 fit 圖、發布搜尋摘要，不重跑搜尋。只有補量得到有效分數時才提出最佳頻率、gain、長度與 readout_dpm 寫回。
+Freq、FreqGain、Length、Power 的 adapter 將 cfg 與 Result 配成 RunRecord。FIT 把 smoothing、duration 和 penalty 轉為 core options，只提交最佳值與具名圖。五個 adapter 的提案條件見[讀出寫回](#讀出寫回)。
+
+## 讀出寫回
+
+twotone `ro_optimize/length` 的 GUI analyze param 對外命名為 `duration_t0`，表示
+`SNR/sqrt(length + t0)` 的 duration-normalization term，不是 penalty strength；
+`None` / `0.0` 是純 SNR peak，較小的正值比大正值更偏好短 readout。
+
+twotone `ro_optimize` adapters 的 readout spec 一律只接受 pulse readout；writeback
+產生兩層 readout writeback：`best_ro_freq` / `best_ro_gain` / `best_ro_length`
+仍是 `$qubit.ext.best_ro_*` 的純量，不從目前表單補來源；當來源 RunRecord 的 `source.cfg` 非 None 且三個 best 值可由本次
+analyze result 加上固定 capture 補齊且皆為 finite number 時，adapter 同時提出
+ModuleLibrary `$resonator.readout.readout_dpm`，並以 writeback `role_id="readout_dpm"` 標示這個
+readout role proposal。有 capture 時，module 後新增 `$resonator.module.readout` row，值為該 capture 解析的最佳化 root。Apply module 與 slot 後，後續使用該 resonator 的表單改用最佳化讀出。無 capture 時只提出 module；缺值或 non-finite 值略過 module 與 slot writeback。
+`readout_dpm` 以 `source.cfg.readout` 作為 template，將 readout
+`freq` 設為 `best_ro_freq`、`gain` 設為 `best_ro_gain`、
+ADC window 設為 `best_ro_length`。Waveform length 比 ADC window 長 0.03 µs，
+使用 `zcu_lab.templates.READOUT_LENGTH_MARGIN_US`。Trigger offset 沿用 Run snapshot。
+
+## T1 格點
+
+`twotone/time_domain/t1` 的 uniform 隨 RunRecord 保存。False 保原 start／stop／expts 視窗，
+由 runtime 在硬體量化前配置 delay；格點 collision 提示擴大 span 或減少 points，不靜默減點。
+
+## T1 covariance
+
+[`twotone/time_domain/t1_cov`](time_domain/t1_cov/guide.md) 共用單 tone `PulseReadout.Cfg`，
+以 `shot_sums(prog, [IQ("pre_readout"), IQ("post_readout")])` 加總未分類的 IQ 特徵外積。
+Result 保存 float64 `sums`，形狀為（delay, pre, post）。Grouped spec 從內層軸宣告，
+所以先列 `post_readout_features`，再列 `pre_readout_features` 與時間。
+Live 投影與 Analyze 擬合都用狀態改變機率，只有 Analyze 提出 `$qubit.t1` 寫回。
+
+## 頻譜與時間掃描
+
+TwoTone FluxDep 的 run 回傳 RunRecord，plugin 從 explicit source 捕捉 inputs，保留 phase 投影並與 [OneTone FluxDep](../onetone/README.md#one-tone-adapters) 共用終止 renderer。TwoTone Freq 的 FIT 回傳頻率與線寬及其誤差，fit 圖另交 Plots；TwoTone PowerDep 的 run 回傳 canonical records。
+
+TwoTone AmpRabi／LenRabi 的 run 回傳 RunRecord，FIT 以 explicit source 與 typed options 分析，結果包含 scalar 與 core fit_quality，`fit` 圖交給 Plots。校準 pulse module writeback 只從該 source.cfg 複製 qub_pulse。缺 cfg 時，AmpRabi 不提案，LenRabi 只提出 `rabi_freq`。AmpRabi 的滿刻度處理見[振幅 Rabi 寫回](../measure-authoring.md#振幅-rabi-寫回)。
+T2Echo／T2Ramsey 的 Form 使用具名 Input；adapter.run 將頂層 detune_ratio 轉成要求的 `cfg.detune`，並回傳同次 cfg／Result 的 RunRecord。Analysis 回傳 scalar 與 core fit_quality，並發布具名 fit。Ramsey 的操作員摘要從該次 cfg 讀 Reps × Rounds，從 Result 讀實際 detune。Ramsey q_f writeback 必須具有來源 cfg、實際 detune 與已提交的 fringe fit；canonical load 缺實際 detune 時省略此摘要行，寫回只提 t2r。
+CKP 的 run 配對 cfg 與純 Result 為 RunRecord，兩張 measurement 熱圖分別呈現 ground／excited。FIT 只提交 chi／kappa／res_freq scalar與具名 fit 圖，保留 chi／rf_w／readout_f writeback。

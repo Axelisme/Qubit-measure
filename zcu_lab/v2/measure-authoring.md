@@ -17,8 +17,8 @@
 - [Readout 分析與 writeback](#readout-分析與-writeback)
 - [校準初值政策](#校準初值政策)
 - [Operator workflow guide 約束](#operator-workflow-guide-約束)
-- [JPA 校準 family](#jpa-校準-familyjpa)
-- [Reset 校準實驗群](#reset-校準實驗群twotonereset)
+- [JPA 校準 family](jpa/README.md#jpa-校準-familyjpa)
+- [Reset 校準實驗群](twotone/README.md#reset-校準實驗群twotonereset)
 
 `zcu_lab/v2/<實驗>/gui.py` 以具名參數宣告框架的 `Adapter(spec, make_form, run, guide, analysis=None, post_analysis=None)` 值，接上同資料夾的 core，供 `zcu_tools.gui.app.measure` 驅動。框架不 import 使用者套件，也不含實驗領域知識。
 
@@ -47,8 +47,7 @@ Factory 從接收登錄的 `registry.templates` 取得持久範本。
 每個實驗在 `core.py` 定義 cfg 與 FieldMeta，在 `form.py` 定義 Qt-free Form。框架透過 adapter 的 `make_form(ctx)` 呼叫它。
 core.py 的 Experiment 擁有 run 與 analyze 的計算；gui.py 只接線、解析來源、決定 writeback 與 operator guide。
 分析計算包含擬合、逐 tone 迴圈、失敗隔離與結果型別。GUI 為 writeback 做的有限值檢查與摘要整理不算分析計算。
-mux/onetone 的逐 tone 數值計算、outcomes 與單 tone 失敗隔離由 core 擁有。
-gui.py 保留來源與 route prior 解析，以及 writeback。
+逐 tone 的分工見 [Mux OneTone](mux/README.md#mux-onetone)。
 `gui.py` 宣告具名參數的 `Adapter` 值。Form 從 adapter 輸入型別推導形狀；tree 只宣告初值、Slot／Template、鎖定與隱藏。
 完整作者契約見 [ADR-0073](../../docs/adr/0073-measure-form-derivation.md)。
 
@@ -110,8 +109,7 @@ min_length_us、max_length_us、length_points 都是輸入的頂層欄位。
 `onetone/freq` 的 sampling 是頂層選擇，由 run 轉回 core 的 sampling_mode 與 homophasal。
 Linear 輸出 homophasal=None。Homophasal 的必要參數由固定 capture 提供 fresh 初值，可覆寫；
 缺值或無效值阻止提交，不從 live point 補值。Record 只保存實際實驗 cfg，不保存另一份 Form input。
-`twotone/time_domain/t1` 的 uniform 隨 RunRecord 保存。False 保原 start／stop／expts 視窗，
-由 runtime 在硬體量化前配置 delay；格點 collision 提示擴大 span 或減少 points，不靜默減點。
+T1 非均勻格點見 [Twotone](twotone/README.md#t1-格點)。
 
 Core 用具名裝置欄位，例如 flux_dev、jpa_flux_dev。Form 在 Open／Reset 從
 $qubit.flux_dev、$mux.flux_dev 或 JPA 的 flux_dev／rf_source 取得可覆寫的 direct 名稱。
@@ -137,7 +135,7 @@ SweepCfg 的座標與 step 繼承 unit，點數不繼承掃描量的物理單位
 共用但物理量不同的 range 必須說明單位由哪張實驗決定。
 Form 的 flux 掃描輸入使用 `flux_unit` 指定的裝置輸入單位，不用它推定 Result 或保存軸的單位。
 例如 [JPA bias survey](jpa/flux_onetone/guide.md#read-the-figures) 的圖上 bias 軸與保存的 `fluxes` 軸都使用裝置原生 a.u.，不隨 Form 的 A／V／native 選項改標籤或換算。
-Mux 的 n 是全部 tone 共用點數，不接受每個 tone 各自指定點數。
+
 清單各位置共用元素模型宣告的 `FieldMeta`；起始樹可按位置提供不同初值。兩者的分工見 [Native model lists](../../lib/zcu_tools/gui/form_adapter/README.md#native-model-lists)。
 
 初值依來源處理。來源可推導時，用 Expr 或固定 capture，寫明來源路徑與單位。
@@ -160,7 +158,6 @@ Hidden 只用於 Run 會覆寫或計算的值，不用來藏起 required input�
 Recipe preflight 沿用這些 message 與 typed paths，不從 generic error 猜物理設定。
 Readout slot found 與 form valid 必須分開判讀；slot 存在不代表 drive、GE centers 或掃描範圍齊全。
 Pulse／Mux Readout 的 generator、ADC 與 classifier 契約見 [Program 的 Readout configuration](../../lib/zcu_tools/program/v2/modules/README.md#readout-configuration)。
-Mux participants 只決定執行順序，未參與 tone 仍須通過驗證。
 
 新實驗交付前，以 `QT_QPA_PLATFORM=offscreen` 預演下列情境：
 
@@ -232,7 +229,6 @@ from zcu_tools.mcp.measure.recipe_api import (
 )
 from zcu_lab.v2.twotone.freq.gui import TwotoneSpectrumSummary
 
-
 class Inputs(RecipeInputs):
     """Sweep the RF drive frequency with a custom probe-pulse duration."""
 
@@ -253,12 +249,10 @@ class Inputs(RecipeInputs):
         ),
     )
 
-
 class Report(RecipeReport):
     """Transition estimate and the inherited writeback/analysis facts."""
 
     freq: float | None = Field(default=None, description="Qubit frequency (MHz).")
-
 
 @recipe("custom_spectrum", description="Sweep drive frequency with a custom pulse.")
 async def custom_spectrum(session: RecipeSession, inputs: Inputs) -> Report:
@@ -374,25 +368,12 @@ Converter 將非有限數值轉為 null，Live RPC 的 `invalid` 列出路徑。
 兩個 flux_dep adapters 共用 Qt-free flux_pick_plugin 與 Qt-only flux_pick_frontend，
 service 擁有 session；adapter 不持有分析 operation 或 writeback draft。
 
-`singleshot/ge` 的 Primary 擬合 centers、fidelity、theta、threshold 與 ge_s。
-Post 使用同次 Primary 計算 radius 與 3×3 confusion matrix。
-Primary 提出只有 g/e 中心的 circle，Post 提出完整 circle，各是一個完整 ModuleWriteback。
-兩個提案都把 Primary 的 assignment fidelity 寫入 readout module 的 `metadata.fidelity`。
-`ge_s` 只留在分析結果；兩者都不另寫 point 參數。
-這取代先前「fidelity 只留在分析結果」的規則：2026-12-05，使用者選擇由 single-qubit RB、`singleshot/ge` 與 `mux/singleshot_ge` 寫 fidelity，答「那就先B 吧。」。各實驗寫的 key 見各自的 guide，比較見 [module metadata 討論紀錄](../../docs/discussions/2026-12-05-module-metadata.md)。
-同批 Apply 固定 Primary→Post；分次 Apply 由最後一次完整 replacement 決定。
-Post 後再單獨 Apply Primary 會移除 radius 與 matrix，需要 radius 的 consumer 提示做 Post。
+[Singleshot GE](singleshot/README.md#ge-寫回)區分 Primary 和 Post 的提案。
+使用者 2026-12-05 裁定，由由 single-qubit RB、`singleshot/ge` 與 `mux/singleshot_ge` 寫 fidelity。各實驗寫的 key 見各自的 guide，比較見 [module metadata 討論紀錄](../../docs/discussions/2026-12-05-module-metadata.md)。
 
-`singleshot/amp_rabi` 與 `singleshot/len_rabi` 保存單 ADC raw IQ，支援 Pulse 或單 tone Mux。
-已有 circle 與 radius 時用 saved readout 做 live G/E/Other preview。
-沒有 classifier 時省略 preview，仍可 Run 與聯合 fit，不先要求另一份校準。
-Backend valid 且中心、radius、matrix 全部 finite 時提出一個完整 readout ModuleWriteback。
-目標由 Run capture 的 `$resonator.module.readout` 解析，缺 cfg／capture 明確失敗。
-Pulse 更新 `classifier`，單 tone Mux 更新 `tones.0.classifier`。
-共用中立 builder 比對其餘 materialized 欄位並保留 library 原 Spec 的 waveform key。
-Adapter 不重跑 fit，不直接 Apply。
+[Singleshot Rabi](singleshot/README.md#rabi-校準)說明 raw IQ 預覽、擬合與校準寫回。
 
-其他需要 Other 的 singleshot consumers 先從 readout cfg 要求 circle 與 radius。
+需要 Other 的 singleshot consumers 先從 readout cfg 要求 circle 與 radius。
 作者先 `prog = builder.build()`，再以 `shot_sums(prog, [Classify("readout")])`
 解析讀出 label，交給 `sched.run_acquire_summed(prog, soc, reducer=..., options=RunOptions(converter=...))`。
 Timeline 使用 emit tag，未給 tag 才用 module 名稱。
@@ -403,19 +384,10 @@ Result 保存每點 class counts，不除以 reps 或 rounds；分析與 live pl
 再以 `split_sums` 取得各 herald 類別的 counts 與平均 IQ。
 零計數與未測 NaN 計數的平均 IQ 為 NaN，不發除法 warning。
 Confusion correction 只讀 saved cfg；缺 cfg／classifier／matrix 就略過。
-`singleshot/check` 仍允許 raw Run，分析才要求 saved circle 與 radius。
-Amp Rabi 串接各 round 的 raw IQ，reset-check 累加各 round 的 class counts。
+
 舊比例檔案缺少 counts 變數時拒絕載入，不補造計數。
 
-[`twotone/time_domain/t1_cov`](twotone/time_domain/t1_cov/guide.md) 共用單 tone `PulseReadout.Cfg`，
-以 `shot_sums(prog, [IQ("pre_readout"), IQ("post_readout")])` 加總未分類的 IQ 特徵外積。
-Result 保存 float64 `sums`，形狀為（delay, pre, post）。Grouped spec 從內層軸宣告，
-所以先列 `post_readout_features`，再列 `pre_readout_features` 與時間。
-Live 投影與 Analyze 擬合都用狀態改變機率，只有 Analyze 提出 `$qubit.t1` 寫回。
-
-`singleshot/len_rabi`在analysis pane提供`decay: bool`，預設啟用衰減包絡；
-此選擇不屬於量測cfg，不改變len Rabi的raw-IQ acquisition。
-`singleshot/amp_rabi`共用Len Rabi的raw-IQ joint fit，固定無衰減／零相位，提供Initial State與相同的IQ校準writeback。
+雙發讀出見 [T1 covariance](twotone/README.md#t1-covariance)。
 
 ## Record policy
 
@@ -565,13 +537,13 @@ Core 回傳分析品質，圖依 [R3b](figure-style.md#r3b結果旁寫-fit-品�
 
 兩個 service 都把 proposals 交給 `WritebackService.create_draft`。`analysis_stage` 只呼叫 core，不經 adapter，也不建立 draft。
 
-[振幅 Rabi](README.md#振幅-rabi-寫回)的 adapter 在建立持久脈衝 Spec 前檢查擬合 gain。超過滿刻度只略過該 pulse 與其 slot，不修改分析值，也不放寬 Spec 的驗證。
+[振幅 Rabi](#振幅-rabi-寫回)的 adapter 在建立持久脈衝 Spec 前檢查擬合 gain。超過滿刻度只略過該 pulse 與其 slot，不修改分析值，也不放寬 Spec 的驗證。
 
 Ramsey 的 qubit 頻率候選是同次 Run 的 π/2 載波 + 實際相位斜坡 − 擬合條紋頻率。
 條紋頻率沒有正負號，載波加斜坡後再加或減條紋都符合資料。候選採減號分支，預期使用大於真正失諧的正斜坡。
 [共用檢查 `ramsey_frequency_review_note`](support/measure/ramsey_writeback.py) 在條紋頻率大於實際斜坡時保留候選但不預先勾選，並說明原因。
 一般與讀出鏈 Ramsey 也傳入條紋頻率的標準誤。標準誤不是有限值或大於條紋頻率時同樣不勾選；斜坡和誤差檢查都未通過時列出兩個原因。
-Mux Ramsey 保留原有的 T2、取樣與頻率相對誤差檢查，將斜坡檢查的原因加到同一則 `note`。這項檢查不改 T2 或樣本紀錄。
+Mux 的額外檢查見 [Mux Ramsey](mux/README.md#mux-ramsey)。
 
 [Readout-chain T1](chain/t1/guide.md) 的寫回候選是 `$qubit.t1`（µs）、`$qubit.ext.thermal_e_population` 與三態結果的 `$qubit.ext.thermal_f_population`（分數）。各候選帶估計值與一個標準誤，說明與 `note` 都是 `{標籤} ({單位}) — {Status}`。熱布居預先勾選。T1 的標準誤不大於 T1 才預先勾選。未收斂時仍提出這些候選。
 
@@ -584,56 +556,16 @@ Mux Ramsey 保留原有的 T2、取樣與頻率相對誤差檢查，將斜坡檢
 `ge_calibration_review_note` 判斷 Analyze 的初選與理由。它讀取 joint `FitQuality`，包括
 `relative_parameter_errors` 裡的寬度 `s` 和中心 `sg`、`se` 的相對誤差。
 同模組的 `ge_post_review_note` 沿用這項判斷，並檢查 Post 混淆矩陣的 condition number。
-[Two-qubit single-shot GE adapter](two_qubit/singleshot_ge/gui.py) 一步分析完中心和半徑，直接用後者。
-它只在兩顆都有校準時提出一筆寫回。任一顆的中心偏移超過 g–e 距離的 10% 時在 `note` 提醒，不影響初選。
+Two-qubit 的初選與偏移提醒見 [Single-shot GE 寫回](two_qubit/README.md#single-shot-ge-寫回)。
 這些初選判斷與 [GE 模型診斷](../../lib/zcu_tools/experiment/README.md#ge-模型診斷) 的
 `length_ratio_max_relative_error` 分開。
 
 ro-optimize 與 reset 的 peak-picking adapter 以 `smooth_method` 提供 `wavelet` / `gaussian`
 選擇，預設 `wavelet`；`smooth` 在 GUI 標為 smoothing strength，不再只代表 Gaussian sigma。
-twotone `ro_optimize/length` 的 GUI analyze param 對外命名為 `duration_t0`，表示
-`SNR/sqrt(length + t0)` 的 duration-normalization term，不是 penalty strength；
-`None` / `0.0` 是純 SNR peak，較小的正值比大正值更偏好短 readout。
 
-twotone `ro_optimize` adapters 的 readout spec 一律只接受 pulse readout；writeback
-產生兩層 readout writeback：`best_ro_freq` / `best_ro_gain` / `best_ro_length`
-仍是 parameter context scalar；當來源 RunRecord 的 `source.cfg` 非 None 且三個 best 值可由本次
-analyze result 加上固定 capture 補齊且皆為 finite number 時，adapter 同時提出
-ModuleLibrary `$resonator.readout.readout_dpm`，並以 writeback `role_id="readout_dpm"` 標示這個
-readout role proposal。有 capture 時，module 後新增 `$resonator.module.readout` row，值為該 capture 解析的最佳化 root。Apply module 與 slot 後，後續使用該 resonator 的表單改用最佳化讀出。無 capture 時只提出 module；缺值或 non-finite 值略過 module 與 slot writeback。
-`readout_dpm` 以 `source.cfg.readout` 作為 template，將 readout
-`freq` 設為 `best_ro_freq`、`gain` 設為 `best_ro_gain`、
-ADC window 設為 `best_ro_length`。Waveform length 比 ADC window 長 0.03 µs，
-使用 `zcu_lab.templates.READOUT_LENGTH_MARGIN_US`。Trigger offset 沿用 Run snapshot。
+[Twotone 讀出寫回](twotone/README.md#讀出寫回)列出長度評分與模組提案條件。
 
-`onetone/freq` 的 Two poles Analyze 使用所選響應模型，或在實際擬合的 IQ 窗內由 magnitude 選模型。它發布總擬合，並且只在資料支持拆分時發布有序中心、權重與共同線寬。兩種狀態都不產生 writeback。
-
-`onetone/freq` 的 One pole Analyze 提議 `$resonator.freq`、`$resonator.kappa` 與 `$resonator.ext.theta0`。當來源 RunRecord 的
-`source.cfg` 非 None 且 `source.cfg.readout` 是 pulse readout 時，adapter 也提出
-ModuleLibrary `readout_rf`，並以 writeback `role_id="readout"` 標示它是 Pulse
-readout role 的 proposal；`readout_rf` 是 target name，不是新的 role id。
-`readout_rf` 以該 snapshot readout 作為 template，只用擬合中心覆寫
-平鋪的 `freq`，gain、waveform length/style、channels、ADC
-readout length、trigger timing 等欄位都沿用 snapshot。`source.cfg is None` 或
-readout 不是 pulse readout 時，module writeback graceful skip，只保留 parameter items。
-
-`onetone/freq` 的 `fit_bg_amp_slope` 預設開啟，`fit_bg_phase_curvature` 預設關閉；
-兩者是獨立選項。fake one-tone 的兩個選項預設都關閉。只有啟用的項才進入
-raw-complex refinement；未啟用項固定為零。若 Hanger fit 的 `Qi=None`，consumer 依
-`qi_status` 呈現診斷，不將它當成數字，也不因 derived Qi 不可解釋就否決整個 fit。
-
-`onetone/freq` 建立 Run／Load 的 Analyze options 時，從固定 capture 讀取與掃描的 pulse generator／ADC
-相符的 `$resonator.ext.edelay`，用有效值預填電延遲欄位。One pole 與 Two poles 都使用表單值作為 seed。
-欄位留白或清空時，Analyze 以 100 µs 為上限自動搜尋，不再讀取 capture 找校準。
-One pole 只有明選 hanger、自由 delay、振幅斜率開、二次相位關時選用 [投影擬合](../../lib/zcu_tools/analysis/fitting/README.md#hanger-投影擬合)。
-在這條路徑，adapter 使用 fitting 回傳的 `delay_diagnostics.identifiable`，不重算網格或分支。
-等距 alias、未區分的分支或先驗衝突均省略 delay 列，其餘可用的共振提案保留。其他擬合設定
-仍在有 seed 或實際擬合格非等距時提議 delay。
-
-兩條路徑都要求有可辨識的 saved pulse route，才提出 `$resonator.ext.edelay`。
-這一列的值是 `{edelay, res_ch, ro_ch}`，因此 delay 與 route 一起接受或略過。
-沒有 cfg snapshot 的舊資料仍可分析，但不提出 route calibration。Worker 只產生 proposal，
-`ContextService` 在 preview／Apply 後負責寫入。One pole core 若收到明確固定的 delay，不搜尋分支。
+[One-tone 分析與寫回](onetone/README.md#freq-的分析與寫回)說明 pole 選擇與校準來源。
 
 ---
 
@@ -661,18 +593,15 @@ T1 有效值是非 bool 的有限正實數。Leaf 缺失／null 或沒有 captur
 Alias 未綁、namespace／path 錯誤與來源讀取故障保留 owner 錯誤，不當成缺值。
 不新增單次人工估計框架，也不把 30 µs 寫回為校準 T1。
 
-等待初值的適用範圍如下。除了 `two_qubit` 的一般版，active reset 不自動縮短等待。
+等待初值的適用範圍如下。表中的通則不因 active reset 縮短等待。Two-qubit 的例外見末列。
 
 | adapter 範圍 | relax_delay 初值 |
 | --- | --- |
 | Rabi 4、coherence 7、gate characterization 6、singleshot／MIST／AC Stark 7、readout optimization 5、reset calibration 9、CKP 1，共 39 個 | 5*T1，缺 T1 時為 150 µs |
-| JPA freq、flux、power、auto_optimize，共 4 個 qubit SNR adapter | 1*T1，缺 T1 時為 30 µs |
+| JPA | 見 [SNR 與純反射的等待初值](jpa/README.md#jpa-adapters) |
 | Twotone freq、power_dep、flux_dep，共 3 個頻譜 adapter | 維持 1 µs |
 | Lookback、Onetone freq／power_dep／flux_dep、Mux Onetone、JPA flux_onetone／check，共 7 個 | 維持各自原值 |
-| `two_qubit` 一般版（single-shot GE 除外） | `$mux.module.reset` 有設時 1 µs，否則 5*較長的 T1，缺 T1 時為 150 µs |
-| `two_qubit` heralded 版 | 1 µs，初態由 herald 量出 |
-
-`two_qubit` 兩列由使用者 2026-12-21 裁定：沒有 reset 又固定等 1 µs 時，上一發的激發會留到下一發，準備的態混在一起。二維掃描的時間見 [Two-qubit guide](two_qubit/guide.md#relaxation-wait)。
+| two_qubit | 見[一般版與 Heralded 版的等待初值](two_qubit/README.md#relaxation-wait) |
 
 普通 T1 的掃描終點為上述時間尺度的五倍，缺 T1 時為 150 µs。[Fast-flux T1](fastflux/t1/guide.md#sequence-and-key-settings) 的磁通脈衝時長 Stop 只從有效的校準 T1 推算，缺值時留給操作者填寫，不取 shot 間等待的初值。
 T1 with tone 的掃描終點依序使用歷史 t1_with_tone、普通 T1、30 µs，再乘五。
@@ -680,10 +609,7 @@ T1 with tone 的掃描終點依序使用歷史 t1_with_tone、普通 T1、30 µs
 自然等待仍用普通 T1，不用 tone T1。這些初值不保證熱平衡或指定保真度。
 Reps、rounds、shots、點數與其他特殊時序不因等待政策改動。
 
-固定 tone T1 的[寫回](singleshot/t1_tone/guide.md#next-step)提供 `ext.t1_with_tone`。
-三個表單用這個值作為 Stop 初值來源：[固定 tone 的 Probe exposure time Stop](singleshot/t1_tone/guide.md#sequence-and-key-settings)，
-以及[增益掃描的 Probe length Stop](singleshot/t1_tone_sweep/guide.gain.md#sequence-and-key-settings)與[頻率掃描的 Probe length Stop](singleshot/t1_tone_sweep/guide.freq.md#sequence-and-key-settings)。
-在程式中搜尋 `ext.t1_with_tone` 找寫回與來源選擇，搜尋 `with_tone=True` 找表單呼叫點。
+固定 tone T1 的寫回與 Stop 來源見 [Singleshot](singleshot/README.md#tone-t1-初值)。
 
 ### Probe 與 Rabi
 
@@ -715,7 +641,7 @@ Nested copy 由 Form adapter 擁有，不讀 asset，不改來源或無關 child
 
 ### Lookback 與 Onetone 採樣
 
-Lookback 的 Form 不提供 Reset 與 Init pulse；core 保留兩欄。
+Lookback 的欄位見[表單與寫回](lookback/README.md#表單與寫回)。
 Resonator 與 mux group 各自擁有頂層 time_of_fly，單位 µs；Lookback 初值與 writeback 使用 `$resonator.time_of_fly`。
 Onetone timing 讀 resonator 的頂層值，mux timing 讀 group 的 `$mux.time_of_fly`，不從 ext 或另一條路徑補值。
 缺 time_of_fly 時，trig_offset 初值為 0 µs，ro_length 維持可編輯的 1.5 µs。
@@ -724,12 +650,7 @@ Onetone timing 讀 resonator 的頂層值，mux timing 讀 group 的 `$mux.time_
 已存但無效的 TOF 讓 trig_offset 留空，來源故障保留原錯誤。
 0 µs 不寫回為 TOF 校準。訊號抵達時間加 pulse 長度超過 1.5 µs 時，操作員須加長視窗。
 
-Onetone/freq 只有一個 Linear／Homophasal 選擇，不另設 Enabled。
-Linear 不提供 Homophasal 參數，轉回 core 的 homophasal=None。
-Homophasal 的 r_f、rf_w、theta0 必填，分別以 resonator.freq、resonator.kappa、
-resonator.ext.theta0 作初值。缺來源或無法求值時留空。
-可求值但無效的值保留並顯示驗證錯誤，阻止提交，由 core 驗證，不新增 adapter 驗證。
-Adapter 的 run 將頂層 sampling 輸入轉回 core 的 sampling_mode 與 homophasal，widget 不特判實驗。
+[One-tone 採樣](onetone/README.md#freq-的採樣)說明 Linear 與 Homophasal 的切換。
 
 ## Operator workflow guide 約束
 
@@ -750,27 +671,6 @@ sampling，讓同一個 start/stop/expts 掃描在 resonator circle phase 上等
 flux 的工具；readout/qubit 參數還沒處理好時通常看不到可用 arc。Writeback 責任留給
 agent / human 判讀，guide 不暗示用自動 fidelity gate 代替判斷。
 
----
+## 振幅 Rabi 寫回
 
-## JPA 校準 family（`jpa/`）
-
-各 adapter 的 seed、裝置、單位、分析與 writeback 由 leaf guide 說明：
-
-- [Freq](jpa/freq/guide.md)、[Flux](jpa/flux/guide.md)、[Power](jpa/power/guide.md)。
-- [Auto optimize](jpa/auto_optimize/guide.md) 說明 search bounds、relative resolution 與總點數預算。
-- [Flux onetone](jpa/flux_onetone/guide.md) 是 survey，不提出校準寫回。
-- [Check](jpa/check/guide.md) 是 pump off/on 診斷，run 後 pump 保持 ON。
-
-## Reset 校準實驗群（`twotone/reset/`）
-
-各 leaf 擁有來源、純量累積與 tested-reset proposal，不在作者總覽維護第二份參數表：
-
-| 流程 | 操作與 writeback owner |
-| --- | --- |
-| Single-tone | [Freq](twotone/reset/single_tone/freq/guide.md)、[Length](twotone/reset/single_tone/length/guide.md) |
-| Dual-tone | [Freq](twotone/reset/dual_tone/freq/guide.md)、[Power](twotone/reset/dual_tone/power/guide.md)、[Length](twotone/reset/dual_tone/length/guide.md) |
-| Bath | [Freq/gain](twotone/reset/bath/freq_gain/guide.md)、[Length](twotone/reset/bath/length/guide.md)、[Phase](twotone/reset/bath/phase/guide.md) |
-| 驗證 | [Rabi check](twotone/reset/rabi_check/guide.md)、[Singleshot reset check](singleshot/reset_check/guide.md) |
-
-Singleshot 的初態、joint fit 與校準條件見 [experiment authoring](experiment-authoring.md#singleshot-initial-state)
-及該節連到的 analysis owner／leaf guides。
+[讀出鏈](chain/amp_rabi/guide.md#next-step)、[TwoTone](twotone/rabi/amp_rabi/guide.md)與 [Mux](mux/amp_rabi/guide.md)的振幅 Rabi 都保留完整的擬合圖與數值。擬合 gain 大於滿刻度（1）時，不提出對應的脈衝和 slot。`ext.pi_product` 仍用擬合的 π gain 乘原脈衝長度，π gain 超過滿刻度時會附註。Mux 分別判斷每個 qubit。
