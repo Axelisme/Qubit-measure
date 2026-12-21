@@ -33,7 +33,7 @@
 
 選 `qubit` 切換 scalar 目標，`resonator` 隨之解析；`mux` 綁定 MG12，順序仍是 Q1/R1、Q2/R2。Pulse 與 mux 的實際通道到 [FTF 欄位指南〈Generator／ADC 與 entry 接線對照〉](field-guide.md#generatoradc-與-entry-接線對照) 查，不從另一種路徑複製。Demo 頻率與線寬是模型推導的表單初值，不是量測校準；掃描範圍按[校準初值政策](../../v2/measure-authoring.md#校準初值政策)審閱。切換 qubit 後重新 Open／Defaults，讓 scalar flux 表單從新目標的 `$qubit.flux_dev` 取初值，不另綁裝置 alias。要重綁舊 point 的 CZ module，見 [Two-qubit guide](../../v2/two_qubit/guide.md#rebind-an-old-point)。
 
-GUI startup 和 [single_qubit Notebook 範例](../../../notebook_md/demo/single_qubit.md) 都用 `zcu_tools.simulators.ftf.environment.ftf` 建立環境。要單獨呼叫工廠做效能診斷，見[關閉補等與 telemetry](#關閉補等與-telemetry)。
+要從 Notebook 取數，見 [single_qubit 範例](../../../notebook_md/demo/single_qubit.md)。要單獨呼叫工廠做效能診斷，見[關閉補等與 telemetry](#關閉補等與-telemetry)。
 
 ## 工作副本與調參
 
@@ -56,7 +56,7 @@ GUI startup 和 [single_qubit Notebook 範例](../../../notebook_md/demo/single_
 
 ### 關閉補等與 telemetry
 
-Profiling 可用 `ftf(..., time_scale=0)` 關掉 round 補等，不改工作 YAML。開了漂移時，關閉補等不會凍結模擬時鐘；見 [FTF 漂移契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)。下列範例從 repo root 只建立環境，不取數；正式調參請改用自己的工作副本。按 [FTF telemetry 契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md#routing-telemetry)，也可停用事件計時與寫檔。
+以下從 repo root 建立環境後直接關閉，不取數。正式調參請改用自己的工作副本。查 `time_scale` 與模擬時鐘的關係，見 [FTF 漂移契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)。事件計時與寫檔見 [FTF telemetry 契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md#routing-telemetry)。
 
 ```python
 from pathlib import Path

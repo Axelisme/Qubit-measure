@@ -14,7 +14,11 @@
 | [Six fluxonium](six_fluxonium/README.md) | 六顆無耦合 fluxonium；用局部與共用 DC 線及 mux 讀出。 |
 | [White noise](white_noise/README.md) | 不需要電路或物理響應，只需要離線 IQ 輸入。 |
 
-前四種物理環境用各自的可信 startup 在 GUI 安裝資源。White noise 直接用 Python 工廠建立；[Notebook](../../notebook_md/demo/single_qubit.md) 或 [離線 experiment probe](../../lib/zcu_tools/experiment/README.md#offline-experiment-probe) 可直接建環境。檔案與工作副本的分工見 [ADR-0097〈Python 是環境入口，preset 的 YAML 是參數〉](../../docs/adr/0097-simulation-environment.md#python-是環境入口preset-的-yaml-是參數)，腳本選擇與失敗處置見 [ADR-0064〈Measure 啟動腳本〉](../../docs/adr/0064-process-startup.md#measure-啟動腳本)。數值機制的支援與准入見 [ADR-0086](../../docs/adr/0086-simulator-charter.md)。
+物理模型用可信 startup 在 GUI 安裝資源。白噪音用 [White noise 工廠範例](white_noise/README.md)。
+
+不用 GUI 時，可參考 [FTF Notebook](../../notebook_md/demo/single_qubit.md) 建立環境。[離線 experiment probe](../../lib/zcu_tools/experiment/README.md#offline-experiment-probe) 借用呼叫端備妥的環境。
+
+檔案與工作副本的分工見 [ADR-0097〈Python 是環境入口，preset 的 YAML 是參數〉](../../docs/adr/0097-simulation-environment.md#python-是環境入口preset-的-yaml-是參數)，腳本選擇與失敗處置見 [ADR-0064〈Measure 啟動腳本〉](../../docs/adr/0064-process-startup.md#measure-啟動腳本)。數值機制的支援與准入見 [ADR-0086](../../docs/adr/0086-simulator-charter.md)。
 
 ## 選擇板子設定
 
