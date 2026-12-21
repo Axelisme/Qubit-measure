@@ -14,36 +14,43 @@ Each shot runs **optional Reset → spectator I or Xπ → target Xπ/2 → n CZ
 - **Reset** starts at `$mux.module.reset` and is blank if that slot is unset. Without a reset, shots that start in e lower the contrast. To keep only the shots that start in gg, use a [mux herald](../guide.md#herald-reset-and-dedicated-heralded-entries). To use all four starting states, choose [Heralded conditional phase](../conditional_phase_heralded/guide.md).
 - **Ramsey target** is the qubit whose phase is measured. The other one is the spectator. Either choice gives the same conditional phase.
 - **Gate** starts at `$coupler.module.cz`. Set its gains to one full turn with [CZ amplitude](../cz_amplitude/guide.md) first. Without a saved gate, Gate is blank; select one or fill it in. To change a saved gate for this Run only, click **Convert to inline**. The form hides both pulse frequencies because the scan replaces them.
-- **CZ gates per shot** starts at 1, 2, 5. A longer train shows a phase error more clearly. If T2 is short or the CZ leaks, go back to 1, 2, 3. Include two neighbouring numbers: 1, 3, 5 cannot tell a phase per CZ from one that is 180° larger, so Analyze gives no frequency.
+- **CZ gates per shot** starts at 1, 2, 5. A longer train shows a phase error more clearly. If T2 is short or the CZ leaks, go back to 1, 2, 3. Include 1: after 2, 4 or any other even number of CZs, 0° per CZ looks the same as 180°, so Analyze gives no frequency for even numbers alone.
 - **Common CZ drive frequency** covers 0.5 ÷ gate length to each side of the gate's frequency in 51 points. A 0.5 µs gate at 5800.7 MHz scans 5799.7 to 5801.7 MHz. Without a saved gate, both endpoints are blank.
 
 The frequency scan runs in hardware, so all its points gain shots after each round. The numbers of CZs run one after another.
 
 ## Read the figures
 
-**Run** draws one curve per number of CZs: the measured conditional phase minus 180° × that number, shown within ±180°. A curve appears after its first round and settles as rounds are added. A line breaks where it leaves one edge and returns at the other. Bars are ±1 shot SEM. Look for the frequency where the curves cross each other. There, each CZ adds exactly 180°. The curves can cross slightly off 0 because the first and last pulses add a phase that does not depend on the number of CZs.
+**Run** draws one curve per number of CZs: the measured conditional phase minus 180° × that number, shown within ±180°. A curve appears after its first round and settles as rounds are added. A line breaks where it leaves one edge and returns at the other. Bars are ±1 shot SEM. Look for the frequency where the curves cross each other. There, each CZ adds exactly 180°. The curves can cross slightly off 0 because the [first and last pulses add a phase](#what-the-error-does-not-include) that does not depend on the number of CZs.
 
-If both qubits have a 3×3 confusion matrix, the counts are corrected for readout errors and the figure says **Readout corrected**. In **Analyze**, turn off **Readout correction** to use the measured fractions. If g and e are misread at different rates, X and Y both gain the same offset. Without the correction, this distorts the phase and can shift the frequency by more than its standard error: by 10 kHz in a synthetic scan with a standard error of 2 kHz. Shots read as Other count in the denominator either way.
+If both qubits have a 3×3 confusion matrix, the counts are corrected for readout errors and the figure says **Readout corrected**. In **Analyze**, turn off **Readout correction** to use the measured fractions. If g and e are misread at different rates, X and Y both gain the same offset. Without the correction, this [distorts the phase](#what-the-error-does-not-include) and can shift the frequency by more than its error. Shots read as Other count in the denominator either way.
 
-**Analyze** repeats these curves on top. Below, it shows the conditional phase per CZ at each frequency with its fit standard error, and a cubic through all of those points. The red dashed line marks where the cubic crosses 180°. The title gives that frequency with its fit standard error.
+**Analyze** repeats these curves on top. Below, it shows how far all of them together are from 180° per CZ at each frequency: the root mean square (RMS) of their values in the upper plot. The red dashed line marks where this distance is smallest, and the title gives that frequency with its 1σ error from shot noise. The red diamond is the distance there, interpolated between the scan points, so it can lie well below them. Nothing is fitted to the curves. Away from this frequency the gate leaks into the coupler and the curves bend or fold back, which does not affect the result.
 
 ### How X and Y become a phase
 
 1. Each projection is the target's P(e) − P(g), summed over the spectator's readout. X follows the cosine of the target's phase and Y its sine. The angle of the point (X, Y) is the phase. This holds even if decay shrinks both projections by the same factor.
-2. For each spectator state, the angle grows by the same step with every CZ. One fit to the X and Y of all numbers of CZs gives that step. The starting angle and the contrast are free, so a fixed phase from the Xπ/2 pulses cancels out.
-3. The step with the spectator in e minus the step with it in g is the conditional phase per CZ.
+2. The phase with the spectator in e minus the phase with it in g is the conditional phase after that number of CZs. Subtracting 180° per CZ gives the plotted value.
+3. The distance is smoothed over about one point. A parabola through its lowest point and both neighbours gives the frequency between the scan points.
 
 ### When no frequency is given
 
 The title then says why, and the points stay:
 
-- **The phase does not cross 180° in the scan.** Move or widen the scan. Passing from 0° to 360° is not a crossing. If a wider scan has no crossing either, [slow the gate or choose another bias](../guide.md#if-no-frequency-gives-180).
-- **The cubic crosses more than once.** Narrow the scan around the crossing you want.
-- **The cubic reaches 180° where the measured points do not cross it,** or where points are missing. Take more shots or scan around that frequency.
-- **The phase jumps by more than 90° between neighbouring points.** The signal is too noisy or the steps are too coarse.
-- **Fewer than five frequencies have a phase per CZ, or none has.** The scan may have stopped before two numbers of CZs were measured, or the numbers include no neighbours, as in 1, 3, 5.
+- **The curves come closest at the edge of the scan.** Move or widen the scan. If a wider scan has no frequency either, [slow the gate or choose another bias](../guide.md#if-no-frequency-gives-180).
+- **The curves are still more than 10° away** at that frequency. The dotted line in the lower plot marks this limit. They never meet at 180°, the steps are too coarse, or the signal is too noisy. Take more shots or scan more finely around the lowest point.
+- **A point next to the closest one is missing.** Take more shots or scan around that frequency.
+- **Fewer than two numbers of CZs were measured,** for example after an early Stop.
+- **All numbers of CZs share a divisor,** as in 2, 4. Add 1.
 
-No limit is set on the standard error. If the phase only just touches 180°, noise can still make it look like a crossing. Before you use the value, check that the lower points pass clearly from one side of 180° to the other and follow the cubic.
+Noise alone rarely passes these checks with three numbers of CZs, but more often with two. Before you use the value, check that the curves cross near the red line. A second dip near the dotted line in the lower plot means that another frequency also gives 180°. The title names only the closest one; narrow the scan around the one you want.
+
+### What the error does not include
+
+The error covers shot noise only. Two effects move every scan of the same gate by the same amount:
+
+- **X and Y each have an offset.** Uncorrected readout errors and poor Xπ/2 pulses add one. At 180° per CZ, the offset turns the phases of the two spectator states in opposite directions after an odd number of CZs and in the same direction after an even number. Only odd numbers therefore shift the result.
+- **The first and last pulses add a phase of their own.** The curves then cross slightly off 0. With 1, 2, 5 CZs, a fixed 6° moves the result by 1.6° per CZ.
 
 ## Next step
 

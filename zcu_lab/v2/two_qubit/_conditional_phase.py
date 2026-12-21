@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from math import gcd
 from textwrap import fill
 from typing import Annotated, Literal
 
@@ -14,25 +14,21 @@ from matplotlib.axes import Axes
 from matplotlib.colors import to_hex
 from matplotlib.ticker import MultipleLocator
 from numpy.typing import NDArray
-from zcu_tools.analysis.fitting import FitQuality, compute_fit_quality
 from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import CZGate, Pulse, SweepCfg
 
 from zcu_lab.v2.support import live_errorbar
-from zcu_lab.v2.support.paired_ramsey import (
-    CountQuadratures,
-    fit_count_phase_slopes,
-    phase_near,
-)
-
-logger = logging.getLogger(__name__)
+from zcu_lab.v2.support.paired_ramsey import phase_near
 
 _FIGURE_SIZE = (12, 9)
 _CAP_SIZE = 2
 _MARKER_SIZE = 4.5
-# One color and marker per number of CZs. C0 and C3 are the fitted phase and the result.
+# RMS distance of the curves from 180° per CZ above which no frequency is reported.
+# Usable scans stay below 6° and scans that miss the frequency are near 90°.
+_MAX_DISTANCE_DEG = 10.0
+# One color and marker per number of CZs. C0 and C3 are the distance and the result.
 _TRAIN_STYLES = (
     ("C4", "o"),
     ("C5", "s"),
@@ -57,16 +53,16 @@ class ConditionalPhaseOptions:
 class ConditionalPhaseAnalysis:
     """Common CZ drive frequency at which each CZ adds a conditional phase of 180°.
 
-    frequency_mhz is where a cubic through the phase per CZ crosses 180°, and
-    frequency_error_mhz its fit standard error. Both are None if there is no single
-    supported crossing, and frequency_reason says why. fit_quality describes the
-    cubic, or is None without one.
+    frequency_mhz is where the curves of all numbers of CZs together come closest to
+    180° per CZ, and frequency_error_mhz its 1σ error from shot noise. distance_deg is
+    the RMS distance of the curves from 180° per CZ at that frequency. All three are
+    None if no frequency can be trusted, and frequency_reason says why.
     """
 
     frequency_mhz: float | None = None
     frequency_error_mhz: float | None = None
+    distance_deg: float | None = None
     frequency_reason: str | None = None
-    fit_quality: FitQuality | None = None
 
 
 @dataclass(frozen=True)
@@ -155,33 +151,18 @@ def analyze_phases(
     gate_counts: NDArray[np.int64],
     frequencies: NDArray[np.float64],
     projections: SpectatorProjections,
-    groups: Sequence[CountQuadratures],
 ) -> ConditionalPhaseAnalysis:
-    """Fit the phase per CZ at each frequency, find 180° and draw the Analyze figure.
+    """Find where the Run curves come closest to 180° per CZ and draw the Analyze figure.
 
-    projections give the points of the Run figure. groups are independent sets of
-    projections, each spectator g/e × X/Y × N × F, that share one phase per CZ for
-    each spectator state; zero acquired shots leave a number of CZs out. A
-    frequency without a fit is skipped. Without a single supported crossing the
-    figure keeps the points and gives the reason.
+    No curve is fitted, so their shape away from that frequency does not matter. A
+    number of CZs without any data is left out, and so is a frequency that misses one
+    of the others. Without a frequency to trust, the figure keeps the points and gives
+    the reason.
     """
-    # 1. Take the phase per CZ of each spectator state, then their difference.
-    slopes = fit_count_phase_slopes(gate_counts, *groups)
-    phase = phase_near(slopes.slopes_deg[1] - slopes.slopes_deg[0], 180)
-    phase_error = np.hypot(*slopes.errors_deg)
-    if np.isfinite(phase).any():
-        phase, curve, answer = _find_180(frequencies, phase)
-    else:
-        logger.warning(
-            "No phase per CZ: %s", {r for state in slopes.reasons for r in state}
-        )
-        curve = None
-        answer = ConditionalPhaseAnalysis(
-            frequency_reason="No frequency has a phase per CZ; measure at least two "
-            "numbers of CZs, including neighbours such as 1 and 2"
-        )
+    excess, sem = _phase_excess(gate_counts, projections)
+    answer = _closest_to_180(gate_counts, frequencies, excess, sem)
 
-    # 2. Draw the Run curves above the phase per CZ and its cubic.
+    # Draw the Run curves above their distance from 180° per CZ.
     fig, _ = plots.subplots(
         2,
         1,
@@ -195,7 +176,6 @@ def analyze_phases(
     fig.suptitle(f"{title}\n{_headline(answer)}", fontsize=15)
     _format_excess_axis(top, frequencies)
     top.set_ylabel("Conditional phase\n− 180° × number of CZ (deg)")
-    excess, sem = _phase_excess(gate_counts, projections)
     for index, n in enumerate(gate_counts):
         color, marker = _train_style(index)
         x, value, error = _wrapped_phase_plot_data(
@@ -212,27 +192,29 @@ def analyze_phases(
             capsize=_CAP_SIZE,
             label=f"{n} CZ",
         )
-    bottom.errorbar(
+    bottom.plot(
         frequencies,
-        phase,
-        yerr=phase_error,
-        fmt="o",
+        _rms(excess[_has_data(excess)]),
+        "o-",
         color="C0",
         markersize=_MARKER_SIZE,
-        capsize=_CAP_SIZE,
-        label="Phase per CZ ± fit SE",
+        linewidth=1.1,
+        label="RMS distance of all curves",
     )
-    if curve is not None:
-        bottom.plot(*curve, "k-", label="Cubic fit")
-    bottom.axhline(180, color="0.35", ls="--")
+    bottom.axhline(_MAX_DISTANCE_DEG, color="0.35", ls=":", label="Limit for a result")
+    bottom.set_ylim(bottom=0)
     bottom.set(
         xlabel="Common CZ drive frequency (MHz)",
-        ylabel="Conditional phase per CZ (deg)",
+        ylabel="Distance from\n180° per CZ (deg)",
     )
-    if answer.frequency_mhz is not None:
+    if answer.frequency_mhz is not None and answer.distance_deg is not None:
         top.axvline(answer.frequency_mhz, color="C3", ls="--")
         bottom.axvline(
             answer.frequency_mhz, color="C3", ls="--", label="180° frequency"
+        )
+        # The distance between the scan points can be well below both neighbours.
+        bottom.plot(
+            answer.frequency_mhz, answer.distance_deg, "D", color="C3", clip_on=False
         )
     fig.legend(loc="outside lower center", ncols=4)
     return answer
@@ -296,104 +278,97 @@ def _wrapped_phase_plot_data(
     )
 
 
-type _Curve = tuple[NDArray[np.float64], NDArray[np.float64]]
+def _has_data(excess: NDArray[np.float64]) -> NDArray[np.bool_]:
+    """Tell which numbers of CZs have a phase at any frequency; excess is (N, F)."""
+    return np.asarray(np.isfinite(excess).any(axis=1), dtype=np.bool_)
 
 
-def _find_180(
-    frequencies: NDArray[np.float64], phase_deg: NDArray[np.float64]
-) -> tuple[NDArray[np.float64], _Curve | None, ConditionalPhaseAnalysis]:
-    """Fit one cubic through every finite phase per CZ and find where it is 180°.
+def _rms(excess: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Return the root mean square over the first axis, NaN where any value is."""
+    if len(excess) == 0:
+        return np.full(excess.shape[1:], np.nan)
+    return np.sqrt(np.mean(excess**2, axis=0))
 
-    phase_deg is (F,) in any 360° branch, NaN without a fit. Return it on one
-    continuous branch, the cubic as (MHz, degrees) for plotting or None, and the
-    result. The branch puts the reported crossing at 180°.
-    """
-    measured = np.flatnonzero(np.isfinite(phase_deg))
-    if len(measured) < 5:
-        reason = f"Only {len(measured)} frequencies have a phase per CZ; the cubic needs five"
-        return phase_deg, None, ConditionalPhaseAnalysis(frequency_reason=reason)
-    phase = np.unwrap(phase_deg[measured], period=360)
-    jump = np.max(np.abs(np.diff(phase)))
-    # Random phases step by more than this somewhere in any scan of useful length.
-    if jump > 90:
-        reason = (
-            f"The phase per CZ jumps by {jump:.0f}° between neighbours; "
-            "use more shots or a finer scan"
+
+def _count_problem(gate_counts: NDArray[np.int64]) -> str | None:
+    """Tell why these numbers of CZs cannot single out 180° per CZ, or None if they can."""
+    if len(gate_counts) < 2:
+        return "At least two numbers of CZs must be measured"
+    divisor = gcd(*gate_counts.tolist())
+    if divisor > 1:
+        return (
+            f"All numbers of CZs are multiples of {divisor}, so other phases per CZ "
+            "look like 180°; add 1 CZ"
         )
-        return phase_deg, None, ConditionalPhaseAnalysis(frequency_reason=reason)
-
-    # Equal weights: every frequency has the same shots, and the scatter of so few
-    # numbers of CZs makes each fit SE a poor weight.
-    center = float(np.mean(frequencies[measured]))
-    x = frequencies[measured] - center
-    cubic, covariance = np.polyfit(x, phase, 3, cov=True)
-    quality = compute_fit_quality(
-        phase,
-        np.asarray(np.polyval(cubic, x), dtype=np.float64),
-        dict(zip(("cubic", "quadratic", "linear", "offset"), cubic, strict=True)),
-        covariance,
-    )
-
-    # A phase of 180° looks the same after any number of full turns.
-    turns = np.arange(np.floor(phase.min() / 360) - 1, np.ceil(phase.max() / 360) + 1)
-    crossings = [
-        (float(root.real), 180 + 360 * turn)
-        for turn in turns
-        for root in np.roots(cubic - [0, 0, 0, 180 + 360 * turn])
-        if root.imag == 0 and x[0] <= root.real <= x[-1]
-    ]
-    frequency = error = reason = None
-    level = 180 + 360 * np.round((np.median(phase) - 180) / 360)
-    if not crossings:
-        reason = "The phase per CZ does not cross 180° in this scan"
-    elif len(crossings) > 1:
-        found = ", ".join(f"{center + root:.3f}" for root, _ in sorted(crossings))
-        reason = f"The fitted phase per CZ crosses 180° more than once: {found} MHz"
-    else:
-        ((root, level),) = crossings
-        if _crosses(x, phase - level, measured, root):
-            powers = root ** np.arange(3, -1, -1)
-            steepness = abs(float(np.polyval(np.polyder(cubic), root)))
-            frequency = center + root
-            error = float(np.sqrt(powers @ covariance @ powers)) / steepness
-        else:
-            reason = (
-                f"The cubic reaches 180° at {center + root:.3f} MHz, but no "
-                "neighbouring points cross 180° there"
-            )
-    continuous = np.full_like(phase_deg, np.nan)
-    continuous[measured] = phase - level + 180
-    dense = np.linspace(x[0], x[-1], 401)
-    curve = (center + dense, np.polyval(cubic, dense) - level + 180)
-    return (
-        continuous,
-        curve,
-        ConditionalPhaseAnalysis(frequency, error, reason, quality),
-    )
+    return None
 
 
-def _crosses(
-    x: NDArray[np.float64],
+def _closest_to_180(
+    gate_counts: NDArray[np.int64],
+    frequencies: NDArray[np.float64],
     excess: NDArray[np.float64],
-    measured: NDArray[np.intp],
-    root: float,
-) -> bool:
-    """Tell whether the points around root start and end on opposite sides of 0.
+    sem: NDArray[np.float64],
+) -> ConditionalPhaseAnalysis:
+    """Find the frequency at which all curves together are closest to 0 excess phase.
 
-    x and excess are the measured points and measured their indices in the scan. Only
-    the points up to the nearest gap on each side of root count, so a True means
-    that two neighbouring points really cross.
+    excess and its shot SEM are (N, F) in degrees within ±180, NaN where unmeasured.
+    The mean square distance is smoothed over about one point, and a parabola through
+    its lowest point and both neighbours gives the frequency between the points.
     """
-    gaps = np.flatnonzero(np.diff(measured) > 1) + 1
-    for points in np.split(np.arange(len(x)), gaps):
-        first, last = points[0], points[-1]
-        if x[first] <= root <= x[last]:
-            return bool(excess[first] * excess[last] < 0)
-    return False
+    # 1. Use every number of CZs that has data.
+    used = _has_data(excess)
+    excess, sem = excess[used], sem[used]
+    problem = _count_problem(gate_counts[used])
+    if problem is not None:
+        return _no_frequency(problem)
+
+    # 2. Smooth the mean square distance with a Gaussian of one scan step, so that shot
+    # noise does not choose between neighbours.
+    square = np.mean(excess**2, axis=0)
+    points = np.flatnonzero(np.isfinite(square))
+    if len(points) == 0:
+        return _no_frequency("No frequency has data for every number of CZs")
+    smoothing = np.exp(-0.5 * (points[:, None] - points) ** 2)
+    smoothing /= smoothing.sum(axis=1, keepdims=True)
+    smooth = smoothing @ square[points]
+    lowest = int(np.argmin(smooth))
+    best = int(points[lowest])
+    where = f"The curves come closest to 180° per CZ at {frequencies[best]:.3f} MHz"
+    if lowest in (0, len(points) - 1):
+        return _no_frequency(f"{where}, at the edge of the scan; move or widen it")
+    around = slice(lowest - 1, lowest + 2)
+    if not np.array_equal(points[around], [best - 1, best, best + 1]):
+        return _no_frequency(f"{where}, but a point next to it is missing")
+
+    # 3. The parabola's lowest point, and how it moves with each measured phase.
+    left, middle, right = smooth[around]
+    bend = left - 2 * middle + right
+    shift = 0.5 * (left - right) / bend
+    step = float(frequencies[best + 1] - frequencies[best])
+    frequency = float(frequencies[best] + step * shift)
+    shift_per_smooth = np.array([0.5 - shift, 2 * shift, -0.5 - shift]) / bend
+    smooth_per_phase = smoothing[around][:, None] * 2 * excess[:, points] / len(excess)
+    shift_per_phase = np.einsum("s,snf->nf", shift_per_smooth, smooth_per_phase)
+    error = step * float(np.linalg.norm(shift_per_phase * sem[:, points]))
+
+    # 4. The curves must really meet there. Join each across the shorter arc.
+    before = best if shift >= 0 else best - 1
+    turn = phase_near(excess[:, before + 1] - excess[:, before], 0)
+    distance = float(_rms(phase_near(excess[:, before] + shift % 1 * turn, 0)))
+    if distance > _MAX_DISTANCE_DEG:
+        return _no_frequency(
+            f"{where}, but are still {distance:.0f}° away; the limit is "
+            f"{_MAX_DISTANCE_DEG:.0f}°"
+        )
+    return ConditionalPhaseAnalysis(frequency, error, distance)
+
+
+def _no_frequency(reason: str) -> ConditionalPhaseAnalysis:
+    return ConditionalPhaseAnalysis(frequency_reason=reason)
 
 
 def _headline(answer: ConditionalPhaseAnalysis) -> str:
-    """Give the frequency with its fit standard error, or why it is missing."""
+    """Give the frequency with its shot error, or why it is missing."""
     if answer.frequency_mhz is None:
         return fill(f"No 180° frequency: {answer.frequency_reason}", width=105)
     return (

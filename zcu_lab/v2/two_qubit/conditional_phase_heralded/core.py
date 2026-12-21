@@ -38,7 +38,7 @@ from zcu_lab.v2.support.paired_counts import (
     heralded_populations,
     qubit_confusions,
 )
-from zcu_lab.v2.support.paired_ramsey import CountQuadratures, projection_weights
+from zcu_lab.v2.support.paired_ramsey import projection_weights
 
 from .._conditional_phase import (
     ConditionalPhaseAnalysis,
@@ -87,15 +87,14 @@ def _measured(
     sums: NDArray[np.float64],
     confusions: Confusions | None,
     target: Literal["qubit1", "qubit2"],
-) -> tuple[SpectatorProjections, tuple[CountQuadratures, CountQuadratures]]:
-    """Return the projections of all four states merged, and of each target start.
+) -> SpectatorProjections:
+    """Return the projections of all four states merged, with their shot covariance.
 
     sums is laid out as in ConditionalPhaseHeraldedResult. Each state before the
     first Xπ/2 is herald XOR mask; herald Other is dropped. A target that starts in e
     has both projections reversed, so all states show the phase of a start in g. The
-    merged projections weight the two target starts by their counts. Undo readout
-    errors unless confusions is None. The two groups are the target starts g and e;
-    an unmeasured point has zero shots there, which leaves it out of the slope fit.
+    two target starts are weighted by their counts. Undo readout errors unless
+    confusions is None. A point without counts of any state is NaN.
     """
     populations = heralded_populations(sums, confusions)
     weights = projection_weights(target)
@@ -108,22 +107,11 @@ def _measured(
     for start in range(2):
         for spectator in range(2):
             single[start, spectator, states[start, spectator]] = signs[start] * weights
-
-    # 1. Each target start alone, for the slope fit.
     values = np.einsum("qnfsij,absij->abqnf", populations.probabilities, single)
-    variances = heralded_covariance(sums, confusions, single.reshape(4, 4, 3, 3))
-    variances = np.einsum("...kk->k...", variances).reshape(values.shape)
     totals = np.moveaxis(populations.totals[..., states], (-2, -1), (0, 1))
-
-    # 2. Both target starts together, for the figure.
-    merged = (values * totals).sum(axis=0) / totals.sum(axis=0)
-    covariance = heralded_covariance(sums, confusions, single.sum(axis=0))
-    return (
-        SpectatorProjections(merged, covariance),
-        (
-            CountQuadratures(values[0], variances[0], np.nan_to_num(totals[0])),
-            CountQuadratures(values[1], variances[1], np.nan_to_num(totals[1])),
-        ),
+    return SpectatorProjections(
+        (values * totals).sum(axis=0) / totals.sum(axis=0),
+        heralded_covariance(sums, confusions, single.sum(axis=0)),
     )
 
 
@@ -272,8 +260,7 @@ class ConditionalPhaseHeraldedExp(
         )
 
         def update_view(sums: NDArray[np.float64]) -> None:
-            projections, _ = _measured(_by_mask(sums), confusions, config.target)
-            draw(projections)
+            draw(_measured(_by_mask(sums), confusions, config.target))
 
         # 3. The number of CZs changes the sequence, so only that axis stays on the host.
         buffer = SignalBuffer(
@@ -308,12 +295,11 @@ class ConditionalPhaseHeraldedExp(
         *,
         plots: Plots,
     ) -> ConditionalPhaseAnalysis:
-        """Fit the phase per CZ at each frequency and find where it is 180°.
+        """Find the frequency at which all numbers of CZs are closest to 180° per CZ.
 
-        All four prepared states enter the fit: for each spectator state, the target
-        starts g and e share one phase per CZ. Counts of any completed round are
-        used. If there is no single crossing, the figure keeps the points and gives
-        the reason. A missing cfg or mismatched count axes raise ValueError. Nothing
+        All four prepared states are merged into one curve per number of CZs. Counts
+        of any completed round are used. If no frequency can be trusted, the figure
+        keeps the points and gives the reason. A missing cfg or mismatched count axes raise ValueError. Nothing
         is written back.
         """
         cfg, result = source.cfg, source.result
@@ -332,14 +318,12 @@ class ConditionalPhaseHeraldedExp(
             if options.readout_correction
             else None
         )
-        projections, groups = _measured(result.sums, confusions, cfg.target)
         return analyze_phases(
             plots,
             _title(cfg.target, corrected=confusions is not None),
             result.gate_counts,
             result.frequencies,
-            projections,
-            groups,
+            _measured(result.sums, confusions, cfg.target),
         )
 
 

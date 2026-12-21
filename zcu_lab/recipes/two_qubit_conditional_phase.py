@@ -34,7 +34,7 @@ class ConditionalPhaseInputs(RecipeInputs):
     )
     gate_count: list[Annotated[int, Field(strict=True, ge=1)]] | None | Keep = Field(
         KEEP,
-        description="Form CZ gates per shot (count): different positive numbers of CZ gates. The greatest common divisor of their differences must be 1, as in [1, 2, 5].",
+        description="Form CZ gates per shot (count): different positive numbers of CZ gates. Their greatest common divisor must be 1, as in [1, 2, 5].",
     )
     frequency_range: (
         Annotated[list[float], Field(min_length=2, max_length=2)] | None | Keep
@@ -63,7 +63,11 @@ class ConditionalPhaseReport(RecipeReport):
     )
     frequency_error_mhz: float | None = Field(
         default=None,
-        description="Analyze frequency_error_mhz: fit standard error of frequency_mhz.",
+        description="Analyze frequency_error_mhz: 1σ shot error of frequency_mhz.",
+    )
+    distance_deg: float | None = Field(
+        default=None,
+        description="Analyze distance_deg: RMS distance of the curves from 180° per CZ at frequency_mhz.",
     )
     frequency_reason: str | None = Field(
         default=None, description="Analyze frequency_reason for no frequency proposal."
@@ -123,7 +127,7 @@ async def two_qubit_conditional_phase(
             frequency_mhz=report_number(crossing.frequency_mhz),
             frequency_error_mhz=report_number(crossing.frequency_error_mhz),
             frequency_reason=crossing.frequency_reason,
-            fit_quality=crossing.fit_quality,
+            distance_deg=report_number(crossing.distance_deg),
             analysis_failure=crossing.frequency_reason,
             writeback_applied=applied,
         )

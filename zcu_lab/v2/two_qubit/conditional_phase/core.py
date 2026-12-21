@@ -42,7 +42,7 @@ from zcu_lab.v2.support.paired_counts import (
     qubit_confusions,
     validate_qubit_tones,
 )
-from zcu_lab.v2.support.paired_ramsey import CountQuadratures, projection_weights
+from zcu_lab.v2.support.paired_ramsey import projection_weights
 
 from .._conditional_phase import (
     ConditionalPhaseAnalysis,
@@ -248,12 +248,11 @@ def _measured(
     sums: NDArray[np.float64],
     confusions: Confusions | None,
     target: Literal["qubit1", "qubit2"],
-) -> tuple[SpectatorProjections, CountQuadratures]:
-    """Return the target's projections for the figure and for the slope fit.
+) -> SpectatorProjections:
+    """Return the target's projections with their shot covariance.
 
     sums is laid out as in ConditionalPhaseResult. Undo readout errors unless
-    confusions is None. An unmeasured point has zero shots in the fit, which then
-    leaves it out.
+    confusions is None. Unmeasured points stay NaN.
     """
     weights = projection_weights(target)
     populations = joint_populations(sums, confusions)
@@ -261,10 +260,7 @@ def _measured(
     variances = joint_covariance(sums, confusions, weights[None])[..., 0, 0]
     # The two spectator branches come from different shots, so they are uncorrelated.
     covariance = np.einsum("aqnf,ab->qnfab", variances, np.eye(2))
-    return (
-        SpectatorProjections(values, covariance),
-        CountQuadratures(values, variances, np.nan_to_num(populations.totals)),
-    )
+    return SpectatorProjections(values, covariance)
 
 
 def _title(target: str, *, corrected: bool) -> str:
@@ -397,10 +393,7 @@ class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg
         )
 
         def update_view(sums: NDArray[np.float64]) -> None:
-            projections, _ = _measured(
-                np.moveaxis(sums, 0, 2), confusions, config.target
-            )
-            draw(projections)
+            draw(_measured(np.moveaxis(sums, 0, 2), confusions, config.target))
 
         # 3. The number of CZs changes the sequence, so only that axis stays on the host.
         buffer = SignalBuffer(
@@ -433,10 +426,10 @@ class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg
         *,
         plots: Plots,
     ) -> ConditionalPhaseAnalysis:
-        """Fit the phase per CZ at each frequency and find where it is 180°.
+        """Find the frequency at which all numbers of CZs are closest to 180° per CZ.
 
         Counts of any completed round are used, so a stopped Run and a herald filter
-        need no special handling. If there is no single crossing, the figure keeps
+        need no special handling. If no frequency can be trusted, the figure keeps
         the points and gives the reason. A missing cfg or mismatched count axes raise
         ValueError. Nothing is written back.
         """
@@ -453,12 +446,10 @@ class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg
             if options.readout_correction
             else None
         )
-        projections, group = _measured(result.sums, confusions, cfg.target)
         return analyze_phases(
             plots,
             _title(cfg.target, corrected=confusions is not None),
             result.gate_counts,
             result.frequencies,
-            projections,
-            [group],
+            _measured(result.sums, confusions, cfg.target),
         )

@@ -121,8 +121,7 @@ Omitting named fields keeps the Reset values: target Qubit1, 1, 2 and 5 CZs, and
 }
 ```
 
-`frequency_mhz` is the frequency at which each CZ adds a conditional phase of 180°, and `frequency_error_mhz` is its fit standard error. If there is [no single supported crossing](../v2/two_qubit/conditional_phase/guide.md#when-no-frequency-is-given), both are null, `frequency_reason` says why, and the recipe does not prompt for writeback.
-`fit_quality` describes the cubic through the phase per CZ, or is null without one.
+`frequency_mhz` is the frequency at which each CZ adds a conditional phase of 180°, and `frequency_error_mhz` is its 1σ error from shot noise. `distance_deg` tells how far the curves are from 180° per CZ there. If there is [no frequency to trust](../v2/two_qubit/conditional_phase/guide.md#when-no-frequency-is-given), all three are null, `frequency_reason` says why, and the recipe does not prompt for writeback.
 If there is a frequency, Primary proposes a full gate at `$coupler.gates.cz`, replacing only the frequencies of the two pulses. A second row points `$coupler.module.cz` to it. [Check and select both rows together](../v2/two_qubit/conditional_phase/guide.md#next-step).
 
 ## two_qubit_conditional_phase_heralded
@@ -130,7 +129,7 @@ If there is a frequency, Primary proposes a full gate at `$coupler.gates.cz`, re
 `two_qubit_conditional_phase_heralded` runs `two_qubit/conditional_phase_heralded` once.
 Use the same input fields and report. Each shot reads a mux herald and plays an X mask before the phase sequence, so `reset` accepts only an ordinary reset. The standard recipe also accepts the mux-herald reset override above.
 
-`frequency_mhz` comes from [all four starting states fitted together](../v2/two_qubit/conditional_phase_heralded/guide.md#how-the-four-states-become-one-phase). The writeback rows are the same as in the standard recipe. Select both together.
+`frequency_mhz` comes from [all four starting states merged](../v2/two_qubit/conditional_phase_heralded/guide.md#how-the-four-states-become-one-phase). The writeback rows are the same as in the standard recipe. Select both together.
 
 ## two_qubit_rb
 

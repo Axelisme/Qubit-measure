@@ -17,7 +17,7 @@ from zcu_lab.v2.two_qubit.conditional_phase_heralded import ConditionalPhaseAnal
 async def two_qubit_conditional_phase_heralded(
     session: RecipeSession, inputs: ConditionalPhaseInputs
 ) -> ConditionalPhaseReport:
-    """Scan the CZ frequency with a mux herald and fit all four prepared states.
+    """Scan the CZ frequency with a mux herald and use all four prepared states.
 
     See [Read the figures](../v2/two_qubit/conditional_phase_heralded/guide.md#read-the-figures).
     Set ramsey_role (Form target), positive gate_count values, frequency_range
@@ -63,7 +63,7 @@ async def two_qubit_conditional_phase_heralded(
             frequency_mhz=report_number(crossing.frequency_mhz),
             frequency_error_mhz=report_number(crossing.frequency_error_mhz),
             frequency_reason=crossing.frequency_reason,
-            fit_quality=crossing.fit_quality,
+            distance_deg=report_number(crossing.distance_deg),
             analysis_failure=crossing.frequency_reason,
             writeback_applied=applied,
         )

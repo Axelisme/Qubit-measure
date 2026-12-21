@@ -25,9 +25,9 @@ The mask replaces the spectator's I or Xπ of the standard entry. It also gives 
 [X and Y give the phase](../conditional_phase/guide.md#how-x-and-y-become-a-phase) as in the standard entry, with two more steps:
 
 1. A target that starts in e gives X and Y with the opposite sign. Both are reversed for those shots, so every state shows the phase of a target that starts in g.
-2. For each spectator state, the shots with the target starting in g and in e are fitted together with one shared phase per CZ. Each keeps its own contrast and starting angle. If either lacks the data for a fit, that frequency is skipped.
+2. For each spectator state, the shots with the target starting in g and in e are merged, weighted by their number. This gives one curve per number of CZs. A frequency where any of the four states has no shots is skipped.
 
-The upper curves merge the two target starts, weighted by their shots. If both qubits have a 3×3 confusion matrix, the herald and the terminal readout are both corrected for each mask before the states are formed, and the figure says **Readout corrected**.
+If both qubits have a 3×3 confusion matrix, the herald and the terminal readout are both corrected for each mask before the states are formed, and the figure says **Readout corrected**.
 
 ## Next step
 
