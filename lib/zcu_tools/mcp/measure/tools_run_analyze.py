@@ -6,17 +6,25 @@ import logging
 from functools import partial
 from typing import Any
 
-from zcu_tools.mcp.core.reply import ToolReply
-from zcu_tools.mcp.measure.execution_reply import project_execution
+from zcu_tools.mcp.core.reply import DeferredReply, ToolReply
+from zcu_tools.mcp.measure.execution_reply import execution_reply
 from zcu_tools.mcp.measure.interaction import handoff_interaction, interact
-from zcu_tools.mcp.measure.operation_wait import wait_timeout_schema
+from zcu_tools.mcp.measure.operation_wait import (
+    DEFAULT_WAIT_SECONDS,
+    wait_timeout,
+    wait_timeout_schema,
+)
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 
 logger = logging.getLogger(__name__)
 
 
-def tab_analyze(ctx: MeasureToolContext, arguments: dict[str, Any]) -> ToolReply:
-    """Start once; expose completion only after the GUI operation settles."""
+def tab_analyze(ctx: MeasureToolContext, arguments: dict[str, Any]) -> DeferredReply:
+    """Start once, then wait until the analysis is saved and its images are read.
+
+    An interactive analysis replies as soon as it can take commands. When timeout
+    seconds pass first, the reply carries current progress and work continues.
+    """
     tab = arguments.get("tab")
     stage = arguments.get("stage", "primary")
     params = arguments.get("params", {})
@@ -26,6 +34,7 @@ def tab_analyze(ctx: MeasureToolContext, arguments: dict[str, Any]) -> ToolReply
         raise ValueError("stage must be primary or post")
     if not isinstance(params, dict):
         raise ValueError("params must be an object")
+    timeout = wait_timeout(arguments.get("timeout", DEFAULT_WAIT_SECONDS))
     method = "tab.analyze" if stage == "primary" else "tab.post_analyze"
     ctx = ctx.bound()
     execution = ctx.session.executions.start(ctx.gui, tab, stage)
@@ -42,15 +51,12 @@ def tab_analyze(ctx: MeasureToolContext, arguments: dict[str, Any]) -> ToolReply
     else:
         if started["interactive"]:
             handoff_interaction(ctx, execution)
-    reply = execution.wait(0 if execution.snapshot().status == "interactive" else 2.0)
-    return ToolReply(
-        project_execution(reply.data),
-        reply.images,
-        reply.is_error,
-    )
+    return DeferredReply(lambda: execution_reply(execution.wait(timeout)))
 
 
-def tab_interact(ctx: MeasureToolContext, arguments: dict[str, Any]) -> ToolReply:
+def tab_interact(
+    ctx: MeasureToolContext, arguments: dict[str, Any]
+) -> ToolReply | DeferredReply:
     """Forward one plugin command or read; retain the GUI's committed state."""
     tab = arguments.get("tab")
     if not isinstance(tab, str) or not tab:
@@ -63,14 +69,7 @@ def tab_interact(ctx: MeasureToolContext, arguments: dict[str, Any]) -> ToolRepl
         params["payload"] = payload
     if "timeout" in arguments:
         params["timeout"] = arguments["timeout"]
-    reply = interact(ctx, params)
-    if params.get("payload", {}).get("command") == "done":
-        return ToolReply(
-            project_execution(reply.data),
-            reply.images,
-            reply.is_error,
-        )
-    return reply
+    return interact(ctx, params)
 
 
 def build_run_analyze_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]]:
@@ -87,7 +86,7 @@ def build_run_analyze_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]
                         "description": "One plugin action: {command, args}. Use commands from the committed state.",
                     },
                     "timeout": wait_timeout_schema(
-                        description="Seconds to wait after done. Default 300 for recipes, 2 for standalone. Zero returns progress."
+                        description="Seconds to wait after done. Default 300 for recipes, 60 for standalone. Zero returns progress."
                     ),
                 },
                 "required": ["tab"],
@@ -95,7 +94,7 @@ def build_run_analyze_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]
         },
         "tab_analyze": {
             "handler": partial(tab_analyze, ctx),
-            "description": "Analyze existing tab data, save analysis artifacts and return an execution summary/images. Interactive analysis returns state, commands and tab/op. presentation records source run_id and replaced pane figures, not file overwrites. Post result-read failures retain source-bound recovery; follow the run-measure-gui recovery procedure, not reanalysis.",
+            "description": "Analyze existing tab data; reply when artifacts are saved, with a summary and images. Interactive analysis returns state, commands and tab/op. presentation records source run_id and replaced pane figures, not file overwrites. Post result-read failures retain source-bound recovery; follow the run-measure-gui recovery procedure, not reanalysis.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -109,6 +108,10 @@ def build_run_analyze_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]
                         "type": "object",
                         "description": "Named analysis parameter updates in native units. Omit to retain current values.",
                     },
+                    "timeout": wait_timeout_schema(
+                        default=DEFAULT_WAIT_SECONDS,
+                        description="Seconds to wait for saves and images. Timeout leaves work running.",
+                    ),
                 },
                 "required": ["tab"],
             },

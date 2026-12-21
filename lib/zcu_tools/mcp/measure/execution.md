@@ -62,7 +62,7 @@
 工具先確認啟動、答覆送達或 GUI 接受 `done`，再等下個問題、互動分析或終態。
 `timeout=0` 在確認後立即回當前狀態。等待期滿時保留同一 execution，背景流程繼續。
 用 `wait(execution=...)` 接續觀察，下次呼叫的等待時間可另外設定。
-Client deadline 需涵蓋命令確認、等待及傳輸回覆。Stdio server 同步處理請求。
+Client deadline 需涵蓋命令確認、等待及傳輸回覆。等待期間可送其他呼叫。
 
 `answer_and_wait(execution, request_id, answer, timeout=300)` 必須帶目前問題的 request id，
 answer 符合 pending question 的 Answer schema 與 evidence 規則。
@@ -112,6 +112,13 @@ Status 的 live_paths 會讀 GUI 當前 scope，其餘 captured detail 不重讀
 Recipe 正在 Run 取數時，`status(execution)` 讀取 GUI 的 `progress` bars，`wait(execution)` 使用同一 Run 最近一次由 status 取得的進度。
 若有 ETA，`eta_s` 取各 bar 的最大秒數。當前 Run 尚無進度快照或取數已結束時，省略兩欄。
 `wait.timeout` 單位為秒，範圍 0–300，預設 60。逾時回目前狀態，不取消工作。
+
+會等待的工具是 `wait`、`recipe_run`、`answer_and_wait`、`tab_analyze`、`tab_interact` 的 `done` 和 `device_setup`。
+Server 依收到的順序做完每個呼叫的動作，等待的部分不擋住後面的呼叫，所以回覆可能不照送出順序。
+平行送出的呼叫不等前一個結束，例如和 `wait` 一起送的 `tab_analyze` 會在 Run 結束前送達而被拒絕。後一步需要前一步的結果時，收到回覆後再送。
+Client 關閉 stdin 時，server 先關閉 session，還在等的呼叫隨即回 `session_closed` 或取消結果，不等到期限。
+等待不佔 GUI 連線的理由見 [ADR-0068〈Method 與一致性〉](../../../../docs/adr/0068-remote-transport.md#method-與一致性)。
+
 Execution ID 是 session-local，不是持久恢復機制；query 不建立新的寫回授權。
 
 ## 寫回題與審查圖

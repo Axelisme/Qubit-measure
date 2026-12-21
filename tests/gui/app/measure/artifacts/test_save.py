@@ -709,7 +709,7 @@ def test_invalid_record_reports_failed_data_outputs_and_saved_event(
     assert not (session.entry.database_path / "runs").exists()
 
 
-def test_save_all_writes_all_members_and_resaves_saved_artifacts(
+def test_save_all_writes_every_member_once(
     native_session: NativeSaveSession,
 ) -> None:
     session = native_session
@@ -752,11 +752,61 @@ def test_save_all_writes_all_members_and_resaves_saved_artifacts(
     saved_event = session.entry.ledger.events()[0].payload
     assert isinstance(saved_event, SavedPayload)
     assert len(saved_event.outputs) == 8
+    files = _files(session)
     second = session.save_artifacts()
     assert second.run_id == first.run_id
-    assert second.outputs[0].output.path == first.outputs[0].output.path
-    assert second.outputs[1].output.path != first.outputs[1].output.path
-    assert len(session.entry.ledger.events()) == 2
+    assert second.outputs == ()
+    assert _files(session) == files
+    assert len(session.entry.ledger.events()) == 1
+
+
+def _files(session: NativeSaveSession) -> dict[Path, int]:
+    return {
+        path: path.stat().st_mtime_ns
+        for path in session.entry.database_path.rglob("*")
+        if path.is_file()
+    }
+
+
+@pytest.mark.parametrize("with_save", [True, False])
+def test_save_all_rewrites_only_data_whose_comment_changed(
+    native_session: NativeSaveSession, with_save: bool
+) -> None:
+    session = native_session
+    declare_panes(session)
+    session.save_artifacts()
+    if not with_save:
+        session.control.set_comment("tab", "changed")
+
+    report = session.control.save_artifacts(
+        "tab", comment="changed" if with_save else None, origin=GUI_ORIGIN
+    )
+
+    assert {item.key.section for item in report.outputs} == {"run"}
+    assert [item.status for item in report.outputs] == ["saved", "saved"]
+    assert all(
+        artifact.status is SaveStatus.SAVED
+        for section in session.state.get_artifact_snapshots("tab")
+        for artifact in section.artifacts
+    )
+    assert session.save_artifacts().outputs == ()
+
+
+def test_save_all_retries_only_the_failed_artifact(
+    native_session: NativeSaveSession,
+) -> None:
+    session = native_session
+    declare_panes(session)
+    analysis = session.state.get_artifact_snapshots("tab")[1].artifacts[0]
+    blocked = analysis.members[0].outputs[0].path
+    blocked.mkdir(parents=True)
+    session.save_artifacts()
+    blocked.rmdir()
+
+    retry = session.save_artifacts()
+
+    assert {item.key.section for item in retry.outputs} == {"analysis"}
+    assert all(item.status == "saved" for item in retry.outputs)
 
 
 def test_json_only_save_uses_result_inputs_and_preserves_unselected_dirty_run(

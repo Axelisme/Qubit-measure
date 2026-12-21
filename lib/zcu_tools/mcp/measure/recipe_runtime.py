@@ -12,9 +12,9 @@ from dataclasses import dataclass, replace
 from itertools import count
 from pathlib import Path
 from threading import RLock
-from typing import Literal, Self
+from typing import Literal
 
-from pydantic import BaseModel, TypeAdapter, model_validator
+from pydantic import BaseModel, TypeAdapter
 
 from zcu_tools.experiment import ScriptCancelled
 from zcu_tools.experiment.scope import Scope, parse_cancel_scope
@@ -35,7 +35,9 @@ from zcu_tools.mcp.measure.analysis_execution import (
     InvalidAnalysisValue,
 )
 from zcu_tools.mcp.measure.operation_wait import (
+    OperationCompletion,
     OperationProgress,
+    await_operation,
     read_operation_progress,
     require_operation_failure_message,
 )
@@ -137,19 +139,12 @@ class _OperationError(BaseModel):
     message: str
 
 
-class _Completion(BaseModel):
-    reason: Literal["completed", "timeout"]
-    status: Literal["finished", "cancelled", "failed"] | None = None
+class _Failure(BaseModel):
+    """The diagnostic fields of a failed operation reply."""
+
     error: str | _OperationError | None = None
 
-    @model_validator(mode="after")
-    def require_failure_message(self) -> Self:
-        """Reject failed wire replies that omit a non-empty diagnostic."""
-        if self.status == "failed":
-            self.error_message()
-        return self
-
-    def error_message(self) -> str:
+    def message(self) -> str:
         """Return the native non-empty error text or raise ValueError."""
         message = (
             self.error.message
@@ -610,7 +605,7 @@ class RecipeRuntime:
             return AnalysisResult(TypeAdapter(result).validate_python(analysis.result))
 
     def save(self, tab: str) -> SaveResult:
-        """Save all fixed Run outputs once and retain the per-file results."""
+        """Save this Run's outputs not yet saved and retain the per-file results."""
         with self._failure_phase("image_save"):
             return self._save(self._current_runs[tab])
 
@@ -799,35 +794,30 @@ class RecipeRuntime:
             raise GuiRpcError("Requested tab was not found", reason="unknown_tab")
         return snapshots[0]
 
-    def _await(self, op: int, ctx: CallContext) -> _Completion:
-        stopped = False
-        while True:
-            began = time.monotonic()
-            if ctx.scope.stop.is_set() and not stopped:
+    def _await(self, op: int, ctx: CallContext) -> OperationCompletion:
+        """Wait until op ends; a script stop meanwhile cancels op once.
+
+        A failed operation raises GuiRpcError with the GUI's message.
+        """
+        cancelled = False
+
+        def pause(seconds: float) -> None:
+            nonlocal cancelled
+            if cancelled:
+                time.sleep(seconds)
+            elif ctx.scope.stop.event.wait(seconds):
                 self._tools.gui.read_internal(
                     "operation.cancel", {}, operation_handle=op
                 )
-                stopped = True
-            reply = self._tools.gui.send_gui_rpc(
-                "operation.await", {"timeout": 0.25}, 2.25, operation_handle=op
+                cancelled = True
+
+        completion = await_operation(self._tools.gui, op, pause=pause)
+        if completion.status == "failed":
+            raise GuiRpcError(
+                _Failure.model_validate(completion.native).message(),
+                reason="operation_failed",
             )
-            completion = _Completion.model_validate(reply)
-            if completion.reason == "completed":
-                if completion.status == "failed":
-                    raise GuiRpcError(
-                        completion.error_message(),
-                        reason="operation_failed",
-                    )
-                if completion.status not in ("finished", "cancelled"):
-                    raise GuiRpcError(
-                        "Missing terminal operation status", reason="incompatible_wire"
-                    )
-                return completion
-            delay = max(0.0, 0.25 - (time.monotonic() - began))
-            if stopped:
-                time.sleep(delay)
-            else:
-                ctx.scope.stop.event.wait(delay)
+        return completion
 
     def _describe_draft(self, tab: str, path: RecipeFieldPath) -> DraftDescription:
         reply = self._tools.send_gui_rpc(

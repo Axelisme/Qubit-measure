@@ -598,8 +598,9 @@ class RecipeTab:
         self._runtime.preview(self.tab, pane)
 
     def save(self) -> SaveResult:
-        """Synchronously save raw data and all completed artifacts once.
+        """Synchronously save raw data and completed artifacts not saved yet.
 
+        With everything already saved, write nothing and return no outputs.
         One RPC finishes on the GUI owner; there is no Save operation to await.
         Retain its per-file results for this attempt in runs, and propagate
         transport/admission errors. Per-output failures remain in the results.

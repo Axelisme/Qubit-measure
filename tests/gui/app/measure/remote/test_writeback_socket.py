@@ -62,9 +62,7 @@ def assert_terminal_finished(fx: Fixture, client: socket, operation_id: int) -> 
         lambda: fx.ctrl.active_operation_count() == 0,
         label="writeback socket operation terminal",
     )
-    reply = call(
-        client, "operation.await", {"operation_id": operation_id, "timeout": 0}
-    )
+    reply = call(client, "operation.await", {"operation_id": operation_id})
     assert reply["result"]["status"] == "finished", reply
 
 
@@ -774,9 +772,7 @@ def terminal_result(
         lambda: application.controller.active_operation_count() == 0,
         label="captured writeback fit terminal",
     )
-    return application.result(
-        "operation.await", {"operation_id": operation_id, "timeout": 0}
-    )
+    return application.result("operation.await", {"operation_id": operation_id})
 
 
 def test_native_preview_and_window_keep_captured_path_and_stderr(

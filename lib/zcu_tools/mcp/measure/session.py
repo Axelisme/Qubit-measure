@@ -350,6 +350,13 @@ class MeasureMcpSession:
             if self._recipe_preview_root is not None:
                 self._recipe_preview_root.cleanup()
 
+    def pause(self, seconds: float) -> None:
+        """Block the calling thread for seconds, or until close() begins.
+
+        Holds no lock, so other calls can use the GUI connection meanwhile.
+        """
+        self._closed.wait(seconds)
+
     def new_recipe_preview_directory(self) -> Path:
         """Allocate one execution's private preview directory until MCP shutdown.
 

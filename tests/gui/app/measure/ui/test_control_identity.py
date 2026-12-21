@@ -72,7 +72,7 @@ from tests.gui.app.measure._components import ResonatorSchema
 from tests.gui.app.measure._load_support import write_native_file
 from tests.gui.app.measure._native_save_support import SavingAdapter
 from tests.gui.app.measure._reload_fakes import Loader, OldAdapter
-from tests.gui.app.measure.remote._helpers import recv_response, send
+from tests.gui.app.measure.remote._helpers import await_operation, recv_response, send
 from tests.gui.app.measure.ui._qt_interactions import modal_action
 from tests.program._profiles import load_soccfg
 from tests.resources.entry.fakes import registry_state, restore_registry
@@ -384,10 +384,7 @@ def test_remote_measurement_stop_reclaims_and_finishes(control_ui, qapp):
     denied = ui.rpc("tab.new", adapter_name="stoppable")
     assert denied["error"]["reason"] == "not_holder"
     # Stop requests early completion; the returned record still finishes the Run.
-    assert (
-        ui.rpc("operation.await", timeout=30, operation_id=handle)["result"]["status"]
-        == "finished"
-    )
+    assert await_operation(ui.client, handle)["result"]["status"] == "finished"
     snapshot = ui.controller.tab_control.get_tab_snapshot(ui.tab_id)
     assert snapshot.run.stop_requested is True
     assert snapshot.run.result is not None
@@ -425,9 +422,7 @@ def test_remote_device_stop_reclaims_and_cancels(control_ui, qapp):
     )
     # Stop releases the synthetic ramp and publishes its cancelled terminal.
     assert (
-        ui.rpc(
-            "operation.await", timeout=30, operation_id=setup["result"]["operation_id"]
-        )["result"]["status"]
+        await_operation(ui.client, setup["result"]["operation_id"])["result"]["status"]
         == "cancelled"
     )
 

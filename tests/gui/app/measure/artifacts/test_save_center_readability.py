@@ -427,6 +427,8 @@ def test_save_all_disables_until_analysis_is_run_again(
 
     driver.click("Save All")
     driver.screenshot(images / "06-analysis-saved.png")
+    # The data saved in step 02 is not written again.
+    assert "Saved 1 file" in driver.status().text
     assert not driver.observe("Save All").enabled
     saves = [w for w in driver.visible().widgets if w.text == "Save"]
     assert len(saves) == 2 and all(not w.enabled for w in saves)

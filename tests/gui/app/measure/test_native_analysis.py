@@ -218,8 +218,8 @@ class Host:
         if not isinstance(token, int):
             pytest.fail(f"Expected operation token, got {token!r}")
         control = self.controller.operation_control
-        qt_until(lambda: control.await_operation(token, 0).reason == "completed")
-        outcome = control.await_operation(token, 0).outcome
+        qt_until(lambda: control.operation_result(token).reason == "completed")
+        outcome = control.operation_result(token).outcome
         assert outcome is not None and outcome.status == "finished", outcome
 
 
@@ -464,8 +464,7 @@ def test_interactive_result_is_published_only_after_done_settles(host: Host) -> 
     assert started["interactive"] is True
     assert isinstance(token, int)
     assert (
-        host.controller.operation_control.await_operation(token, 0).reason
-        != "completed"
+        host.controller.operation_control.operation_result(token).reason != "completed"
     )
     assert host.invoke("tab.get_analyze_result")["summary"] is None
 
@@ -497,8 +496,8 @@ def test_failed_reanalysis_keeps_primary_and_post_until_next_success(
     failed = host.invoke("tab.analyze")["operation_id"]
     assert isinstance(failed, int)
     control = host.controller.operation_control
-    qt_until(lambda: control.await_operation(failed, 0).reason == "completed")
-    outcome = control.await_operation(failed, 0).outcome
+    qt_until(lambda: control.operation_result(failed).reason == "completed")
+    outcome = control.operation_result(failed).outcome
     assert outcome is not None and outcome.status == "failed"
     assert "native fit failed" in str(outcome)
     assert host.invoke("tab.get_analyze_result")["summary"] == before_primary
@@ -550,8 +549,8 @@ def test_failed_post_analysis_preserves_both_committed_native_panes(host: Host) 
     token = host.invoke("tab.post_analyze", operation_id=primary)["operation_id"]
     assert isinstance(token, int)
     control = host.controller.operation_control
-    qt_until(lambda: control.await_operation(token, 0).reason == "completed")
-    outcome = control.await_operation(token, 0).outcome
+    qt_until(lambda: control.operation_result(token).reason == "completed")
+    outcome = control.operation_result(token).outcome
     assert outcome is not None and outcome.status == "failed"
     assert host.invoke("tab.get_analyze_result")["summary"] == primary_summary
     assert host.invoke("tab.get_post_analyze_result")["summary"] == post_summary
@@ -571,7 +570,7 @@ def test_interactive_construction_failure_retains_the_previous_native_result(
     assert isinstance(token, int)
     assert host.invoke("tab.get_analyze_result")["summary"] == previous
     host.invoke("tab.interact", payload={"command": "done"}, include_figure=False)
-    terminal = host.controller.operation_control.await_operation(token, 0)
+    terminal = host.controller.operation_control.operation_result(token)
     assert terminal.reason == "completed"
     assert terminal.outcome is not None and terminal.outcome.status == "failed"
     assert host.invoke("tab.get_analyze_result")["summary"] == previous
@@ -648,8 +647,8 @@ def test_unsupported_native_field_fails_analysis_before_publication(
         token = host.invoke("tab.analyze")["operation_id"]
     assert isinstance(token, int)
     control = host.controller.operation_control
-    qt_until(lambda: control.await_operation(token, 0).reason == "completed")
-    outcome = control.await_operation(token, 0).outcome
+    qt_until(lambda: control.operation_result(token).reason == "completed")
+    outcome = control.operation_result(token).outcome
     assert outcome is not None and outcome.status == "failed"
     assert outcome.error is not None
     assert "summary.payload" in outcome.error

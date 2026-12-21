@@ -11,12 +11,13 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from textwrap import dedent
 from typing import Any
 
 import pytest
-from zcu_tools.mcp.core.reply import PngImage, ToolReply
+from zcu_tools.mcp.core.reply import DeferredReply, PngImage, ToolReply
 
 # ---------------------------------------------------------------------------
 # Helpers for resetting the lazy-open module state between tests
@@ -165,6 +166,42 @@ def test_success_entry_written(monkeypatch, tmp_path):
     assert e["output"] == {"value": 42}
     assert isinstance(e["duration_ms"], float | int)
     assert "ts" in e
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_deferred_reply_logs_once_with_the_whole_call_time(
+    monkeypatch, tmp_path, fails
+):
+    mod = _reload_call_log(monkeypatch, tmp_path)
+    log_dir = tmp_path / "logs" / "mcp" / "measure"
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(mod, "datetime", Clock)
+
+    def finish() -> dict[str, Any]:
+        if fails:
+            raise ValueError("operation is gone")
+        return {"done": True}
+
+    reply = mod.wrap_handler("wait", lambda _: DeferredReply(finish))({"op": 1})
+    assert _collect_jsonl_entries(log_dir) == []
+    now += timedelta(seconds=90)
+    if fails:
+        with pytest.raises(ValueError, match="operation is gone"):
+            reply.finish()
+    else:
+        assert reply.finish() == {"done": True}
+
+    (entry,) = _collect_jsonl_entries(log_dir)
+    assert entry["input"] == {"op": 1}
+    assert entry["duration_ms"] == 90_000
+    assert entry["status"] == ("error" if fails else "success")
+    assert entry["output"] == (None if fails else {"done": True})
 
 
 @pytest.mark.parametrize("with_image", [False, True])

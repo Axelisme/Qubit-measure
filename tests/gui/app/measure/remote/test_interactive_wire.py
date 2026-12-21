@@ -8,7 +8,9 @@ from dataclasses import replace
 import pytest
 from zcu_tools.gui.app.measure.flux_pick_frontend import FluxPickFrontend
 
-from ._helpers import make_ctx, open_client
+from tests.gui._png import png_size, reading_png_size
+
+from ._helpers import await_operation, make_ctx, open_client
 from ._interactive_support import (
     DeferredBackground,
     button,
@@ -64,13 +66,12 @@ def test_socket_discovery_commands_done_and_headless_figure(fx) -> None:
             fx.ctrl.tab_control.get_tab_snapshot(tab_id).analysis.source_operation_id
             == token
         )
-        assert base64.b64decode(done["result"]["figure"]["png_b64"]).startswith(
-            b"\x89PNG"
-        )
+        png = base64.b64decode(done["result"]["figure"]["png_b64"])
+        assert png_size(png) == reading_png_size()
         assert fx.ctrl.run_analyze_control.get_tab_analyze_result(
             tab_id
         ).flx_half == pytest.approx(committed["flux_half"])
-        settled = rpc(sock, "operation.await", {"operation_id": token, "timeout": 0.1})
+        settled = await_operation(sock, token)
         assert settled["result"]["status"] == "finished"
         assert interact(sock, tab_id)["error"]["code"] == "precondition_failed"
 
@@ -84,7 +85,7 @@ def test_socket_done_receipt_skips_png_and_settles_original_operation(
         raise RuntimeError("PNG renderer unavailable")
 
     monkeypatch.setattr(
-        "zcu_tools.gui.app.measure.remote.handlers.interactive.render_figure_png",
+        "zcu_tools.gui.app.measure.remote.handlers.interactive.render_figure_reading_png",
         unavailable_renderer,
     )
     with open_client(fx.service.port) as sock:
@@ -103,7 +104,7 @@ def test_socket_done_receipt_skips_png_and_settles_original_operation(
         result = done["result"]
         assert result == {**initial, "figure": None, "preview_active": False}
         assert result["operation_id"] == token
-        settled = rpc(sock, "operation.await", {"operation_id": token, "timeout": 0.1})
+        settled = await_operation(sock, token)
         assert settled["result"]["status"] == "finished"
         summary = rpc(
             sock, "tab.get_analyze_result", {"tab_id": tab_id, "operation_id": token}
@@ -137,7 +138,7 @@ def test_commands_after_gui_and_context_changes_need_no_seen_baseline(
         assert committed["conjugate"] is False
         assert fx.ctrl.run_analyze_control.get_interactive(tab_id) is active
         assert interact(sock, tab_id, {"command": "done"})["ok"] is True
-        settled = rpc(sock, "operation.await", {"operation_id": token, "timeout": 0.1})
+        settled = await_operation(sock, token)
         assert settled["result"]["status"] == "finished"
 
 
@@ -185,12 +186,7 @@ def test_equal_line_command_rejects_without_changing_session_or_operation(fx) ->
         assert fx.ctrl.run_analyze_control.get_interactive(tab_id) is not None
         done = interact(sock, tab_id, {"command": "done"})
         assert done["result"]["state"] == original
-        assert (
-            rpc(sock, "operation.await", {"operation_id": token, "timeout": 0.1})[
-                "result"
-            ]["status"]
-            == "finished"
-        )
+        assert await_operation(sock, token)["result"]["status"] == "finished"
 
 
 def test_auto_align_busy_failure_and_terminal_delivery_use_same_command(
@@ -248,12 +244,7 @@ def test_auto_align_busy_failure_and_terminal_delivery_use_same_command(
             fx.ctrl.run_analyze_control.get_tab_analyze_result(tab_id).flx_half
             == original["flux_half"]
         )
-        assert (
-            rpc(sock, "operation.await", {"operation_id": token, "timeout": 0.1})[
-                "result"
-            ]["status"]
-            == "finished"
-        )
+        assert await_operation(sock, token)["result"]["status"] == "finished"
 
 
 def test_cancel_during_remote_alignment_ignores_late_delivery(fx) -> None:
@@ -268,12 +259,7 @@ def test_cancel_during_remote_alignment_ignores_late_delivery(fx) -> None:
         on_done(compute())
         assert fx.ctrl.run_analyze_control.get_tab_analyze_result(tab_id) is None
         assert interact(sock, tab_id)["error"]["code"] == "precondition_failed"
-        assert (
-            rpc(sock, "operation.await", {"operation_id": token, "timeout": 0.1})[
-                "result"
-            ]["status"]
-            == "cancelled"
-        )
+        assert await_operation(sock, token)["result"]["status"] == "cancelled"
 
 
 def test_two_tabs_keep_independent_remote_sessions(fx) -> None:
@@ -296,15 +282,5 @@ def test_two_tabs_keep_independent_remote_sessions(fx) -> None:
         assert (
             interact(sock, second_id, {"command": "done"})["result"]["state"] == second
         )
-        assert (
-            rpc(sock, "operation.await", {"operation_id": first_token, "timeout": 0.1})[
-                "result"
-            ]["status"]
-            == "cancelled"
-        )
-        assert (
-            rpc(
-                sock, "operation.await", {"operation_id": second_token, "timeout": 0.1}
-            )["result"]["status"]
-            == "finished"
-        )
+        assert await_operation(sock, first_token)["result"]["status"] == "cancelled"
+        assert await_operation(sock, second_token)["result"]["status"] == "finished"

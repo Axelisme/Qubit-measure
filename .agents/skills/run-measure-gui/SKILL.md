@@ -11,11 +11,11 @@ description: GUI 操作。透過 measure-gui MCP 連線或啟動 GUI、執行量
 
 ## 1. 核對 GUI 現況
 
-開始或恢復操作時，先讀 `measure-gui` MCP 初始化回覆的 `instructions`，再依 [Measure MCP〈連線與觀察〉](../../../lib/zcu_tools/mcp/measure/operations.md#連線與觀察) attach 既有 GUI。用 `connect` 回覆的 `status` 核對 entry、context、裝置及執行中操作，另查頂層 `control` 確認控制身份。用實際狀態校正任務文件的上次觀察。
+開始或恢復操作時，先讀 `measure-gui` MCP 初始化回覆的 `instructions`，再依 [Measure MCP〈連線與觀察〉](../../../lib/zcu_tools/mcp/measure/operations.md#連線與觀察) attach 既有 GUI。用 `connect` 回覆的 `status` 核對 entry、context、裝置及執行中操作，另查頂層 `control` 確認控制身份。用實際狀態校正任務文件的上次觀察。每次 `connect` 都明填 `label`，用這次工作的名稱；重新連線時省略 `label` 會沿用上次的身份，GUI 會顯示成另一件工作。
 
 `status().running` 列出所有進行中的 GUI 操作，並寫明誰啟動（`by`）、在做什麼（`doing`）、跑了幾秒（`elapsed_s`）。
 
-只有當次授權涵蓋啟動 GUI 才 launch。Attach 本身不連硬體，startup script 可能會；依 [Measure MCP〈Startup scripts〉](../../../lib/zcu_tools/mcp/measure/operations.md#startup-scripts) 審閱腳本及選資料根。需換 `project_root` 時先關舊 GUI，再依該節啟動新 GUI。離線 FTF 依 [FTF 環境〈建立 entry 與啟動〉](../../../zcu_lab/simulation_envs/FTF/README.md#建立-entry-與啟動) 準備 YAML 與啟動腳本。Token 保密；認證或 wire 不相容時，先修復連線再送動作。
+只有當次授權涵蓋啟動 GUI 才 launch。`launch` 開的是 MCP server 所在 checkout 的 GUI；要用另一個 worktree 的程式時，從那個 worktree 啟動 GUI，再用 `connect` attach。Attach 本身不連硬體，startup script 可能會；依 [Measure MCP〈Startup scripts〉](../../../lib/zcu_tools/mcp/measure/operations.md#startup-scripts) 審閱腳本及選資料根。需換 `project_root` 時先關舊 GUI，再依該節啟動新 GUI。離線 FTF 依 [FTF 環境〈建立 entry 與啟動〉](../../../zcu_lab/simulation_envs/FTF/README.md#建立-entry-與啟動) 準備 YAML 與啟動腳本。Token 保密；認證或 wire 不相容時，先修復連線再送動作。
 
 查核目前 SoC 的模擬來源時，依 [模擬環境〈查核目前的模擬來源〉](../../../zcu_lab/simulation_envs/README.md#查核目前的模擬來源) 讀這次 GUI 的 session log。
 

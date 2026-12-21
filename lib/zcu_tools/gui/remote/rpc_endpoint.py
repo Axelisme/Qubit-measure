@@ -17,7 +17,7 @@ owns only how bytes enter and leave the socket, never what a request *means*:
 Everything past the handshake is the app's: the endpoint hands each parsed,
 authenticated :class:`Request` to the injected :class:`EndpointRouter` and stops
 there. The router decides which methods exist, how/where their handlers run
-(owner-thread marshal, version guard, off-owner blocking), and how events are
+(owner-thread marshal, version guard, off-owner reads), and how events are
 serialized and pushed. The endpoint is zero-knowledge of all of it.
 
 Threading:

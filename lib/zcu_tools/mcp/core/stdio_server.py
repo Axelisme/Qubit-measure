@@ -9,8 +9,9 @@ surface, independent of any GUI connection:
     extend it with launch knobs in :mod:`zcu_tools.mcp.core.bridge`.
   - ``coerce_arg`` / ``make_forwarder`` / ``generate_tools`` build one MCP tool per
     wire method spec; ``assemble_tools`` merges hand-written overrides.
-  - ``build_initialize_result`` / ``run_stdio_loop`` run the MCP stdio protocol on
-    the main thread until stdin closes.
+  - ``build_initialize_result`` / ``run_stdio_loop`` run the MCP stdio protocol
+    until stdin closes. Calls start in arrival order on the main thread; a call
+    that returns ``DeferredReply`` finishes on its own thread.
 """
 
 from __future__ import annotations
@@ -19,14 +20,16 @@ import base64
 import io
 import json
 import sys
+import threading
 import traceback
-from collections.abc import Callable
-from contextlib import redirect_stdout
+from collections.abc import Callable, Generator
+from contextlib import contextmanager, redirect_stdout
 from dataclasses import dataclass
+from functools import partial
 from typing import Any, TextIO
 
 from zcu_tools.gui.remote.param_spec import JsonType, build_input_schema
-from zcu_tools.mcp.core.reply import ToolReply
+from zcu_tools.mcp.core.reply import DeferredReply, ToolReply
 from zcu_tools.mcp.core.rpc import GuiInvocationError
 
 _GENERATED_RPC_TRANSPORT_SLACK_SECONDS = 1.0
@@ -36,6 +39,8 @@ Tool = dict[str, Any]
 ToolTable = dict[str, Tool]
 # Issue one GUI RPC and return the result dict, or raise on error.
 SendFn = Callable[..., dict[str, Any]]
+# Finish one deferred tool call: block until its reply is ready, then encode it.
+type _WaitingCall = Callable[[], dict[str, Any] | _WaitingCall]
 
 
 @dataclass(frozen=True)
@@ -169,7 +174,9 @@ class StdioLoopHooks:
 
     - ``on_start`` runs once after stdin/stdout are reconfigured to UTF-8, before
       the loop (measure-gui attaches its per-session file logging here).
-    - ``on_cleanup`` runs once when stdin closes (e.g. stop a server-launched GUI).
+    - ``on_cleanup`` runs once when stdin closes, before the loop joins the calls
+      still waiting. It should end what they wait for (measure-gui closes its
+      session here); otherwise the loop lasts as long as the longest wait.
     - ``on_each_reply`` lets an app append ready-made content blocks to each
       successful tool reply: a list of ``{"type": "text", "text": ...}`` dicts,
       appended after the tool's own content. The hook owns the wording (returns
@@ -204,6 +211,12 @@ def run_stdio_loop(
     the loop ends, Python prints go to stderr, so they cannot mix with replies; a
     child process that inherits stdout still writes there.
 
+    Handlers run in arrival order, one at a time, on this thread. A handler that
+    returns DeferredReply releases the loop: a separate thread finishes that call
+    and writes its reply when ready, so replies can arrive out of request order,
+    and on_each_reply and on_error may then run on that thread. When stdin closes,
+    on_cleanup runs, then every deferred reply is written before this returns.
+
     A ``RuntimeError`` carrying a ``reason`` attribute (set from the GUI wire error
     envelope) has its tag appended to the tool-error text, so an agent can branch
     on the machine-readable reason without parsing the prose.
@@ -218,33 +231,95 @@ def run_stdio_loop(
         _use_utf8(incoming)
     if output_stream is None:
         _use_utf8(outgoing)
+    replies = _ReplyWriter(outgoing, hooks)
     # Tools may run user scripts; one stray print would corrupt the JSON stream.
     with redirect_stdout(sys.stderr):
         if hooks.on_start is not None:
             hooks.on_start()
 
         while True:
-            try:
+            with _reported_failures(hooks):
                 line = incoming.readline()
                 if not line:
-                    if hooks.on_cleanup is not None:
-                        hooks.on_cleanup()
                     break
                 line = line.strip()
                 if not line:
                     continue
-                resp = _handle_request(
-                    json.loads(line), config, tools, hooks, server_version
+                replies.write(
+                    _handle_request(
+                        json.loads(line), config, tools, hooks, server_version
+                    )
                 )
-                if resp is not None:
-                    outgoing.write(json.dumps(resp) + "\n")
-                    outgoing.flush()
-            # tolerated: Any per-request failure is reported with its traceback so later requests can still run.
-            except Exception as e:  # noqa: BLE001
-                if hooks.on_error is not None:
-                    hooks.on_error("MCP loop exception")
-                sys.stderr.write(f"MCP Loop Exception: {e}\n{traceback.format_exc()}\n")
-                sys.stderr.flush()
+
+        try:
+            if hooks.on_cleanup is not None:
+                hooks.on_cleanup()
+        finally:
+            replies.join()
+
+
+class _ReplyWriter:
+    """Writes one line per reply, holding a waiting call's reply until it is ready.
+
+    Only the loop thread calls write and join.
+    """
+
+    def __init__(self, outgoing: TextIO, hooks: StdioLoopHooks) -> None:
+        self._outgoing = outgoing
+        self._hooks = hooks
+        self._line_lock = threading.Lock()
+        self._waiting: list[threading.Thread] = []
+
+    def write(self, resp: dict[str, Any] | _WaitingCall | None) -> None:
+        """Send a finished reply now, or finish a waiting call on a new thread.
+
+        None sends nothing.
+        """
+        if resp is None:
+            return
+        if not callable(resp):
+            self._send(resp)
+            return
+        self._waiting = [thread for thread in self._waiting if thread.is_alive()]
+        thread = threading.Thread(target=self._finish, args=(resp,))
+        try:
+            thread.start()
+        except RuntimeError:
+            # No thread is available, but the call already acted: answer it here.
+            self._finish(resp)
+            return
+        self._waiting.append(thread)
+
+    def join(self) -> None:
+        """Block until every waiting call has sent its reply."""
+        for thread in self._waiting:
+            thread.join()
+
+    def _finish(self, waiting: _WaitingCall) -> None:
+        with _reported_failures(self._hooks):
+            resp: dict[str, Any] | _WaitingCall = waiting
+            while callable(resp):
+                resp = resp()
+            self._send(resp)
+
+    def _send(self, resp: dict[str, Any]) -> None:
+        line = json.dumps(resp) + "\n"
+        with self._line_lock:
+            self._outgoing.write(line)
+            self._outgoing.flush()
+
+
+@contextmanager
+def _reported_failures(hooks: StdioLoopHooks) -> Generator[None]:
+    """Report an exception raised inside to the hook and stderr, then swallow it."""
+    try:
+        yield
+    # tolerated: Any per-request failure is reported with its traceback so later requests can still run.
+    except Exception as e:  # noqa: BLE001
+        if hooks.on_error is not None:
+            hooks.on_error("MCP loop exception")
+        sys.stderr.write(f"MCP Loop Exception: {e}\n{traceback.format_exc()}\n")
+        sys.stderr.flush()
 
 
 def _use_utf8(stream: TextIO) -> None:
@@ -261,8 +336,11 @@ def _handle_request(
     tools: ToolTable,
     hooks: StdioLoopHooks,
     server_version: str,
-) -> dict[str, Any] | None:
-    """Return the JSON-RPC response for one request, or None for a notification."""
+) -> dict[str, Any] | _WaitingCall | None:
+    """Return one request's JSON-RPC response, or None for a notification.
+
+    A deferred tool call returns a function that blocks, then builds the response.
+    """
     method = req.get("method")
     rid = req.get("id")
     if method == "initialize":
@@ -304,13 +382,25 @@ def _call_tool(
     arguments: dict[str, Any],
     tools: ToolTable,
     hooks: StdioLoopHooks,
-) -> dict[str, Any]:
+) -> dict[str, Any] | _WaitingCall:
     tool = tools.get(name) if name is not None else None
     if not tool:
         return _not_found(rid, name)
+    handler: Callable[[dict[str, Any]], Any] = tool["handler"]
+    return _tool_response(rid, name, partial(handler, arguments), hooks)
+
+
+def _tool_response(
+    rid: object, name: str | None, run: Callable[[], Any], hooks: StdioLoopHooks
+) -> dict[str, Any] | _WaitingCall:
+    """Run one call and encode its reply; any failure becomes an isError reply.
+
+    A DeferredReply instead returns this same step for its finish, not yet run.
+    """
     try:
-        handler: Callable[[dict[str, Any]], Any] = tool["handler"]
-        res = handler(arguments)
+        res = run()
+        if isinstance(res, DeferredReply):
+            return partial(_tool_response, rid, name, res.finish, hooks)
         # Compact separators (no indent, no spaces) keep the tool reply
         # token-light. ensure_ascii stays default (True): the outer JSON-RPC
         # envelope re-escapes non-ASCII anyway, so turning it off buys nothing.
@@ -330,7 +420,7 @@ def _call_tool(
             )
         if hooks.on_each_reply is not None:
             content.extend(hooks.on_each_reply())
-    # tolerated: Arbitrary handler or reply-building failures must become isError replies, not end the loop.
+    # tolerated: Arbitrary handler or wait failures must become isError replies, not end the loop.
     except Exception as e:  # noqa: BLE001
         if hooks.on_error is not None:
             hooks.on_error(f"MCP tool {name!r} dispatch failed")

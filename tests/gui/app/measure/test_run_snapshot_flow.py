@@ -158,7 +158,7 @@ def snapshot_controller(
 
 def finish(controller: Controller, state: State, tab: str, token: int) -> None:
     qt_until(lambda: not state.is_tab_busy(tab), label="snapshot flow terminal")
-    outcome = controller.operation_control.await_operation(token, 0.0)
+    outcome = controller.operation_control.operation_result(token)
     assert outcome.outcome is not None and outcome.outcome.status == "finished", outcome
 
 

@@ -94,24 +94,17 @@ def h_operation_await(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
     # Off-main: only the thread-safe handle channel, never owner-thread state.
+    # The one IO worker serves every connection, so this must not wait.
     # tolerated: The required_integer method parameter validates operation_id before dispatch.
     operation_id = int(params["operation_id"])  # pyright: ignore[reportArgumentType]
-    # tolerated: The default_number method parameter validates timeout before dispatch.
-    timeout = float(params["timeout"])  # pyright: ignore[reportArgumentType]
-    if not 0 <= timeout <= 300:
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS,
-            "timeout must be between 0 and 300 seconds",
-            reason="invalid_timeout",
-        )
     try:
-        result = adapter.operation_control.await_operation(operation_id, timeout)
+        result = adapter.operation_control.operation_result(operation_id)
     except KeyError as exc:
         raise RemoteError(
             ErrorCode.INVALID_PARAMS, str(exc), reason="unknown_op"
         ) from exc
     if result.reason == "timeout":
-        return {"reason": "timeout"}
+        return {"reason": "pending"}
     outcome = result.outcome
     if outcome is None:
         raise RuntimeError("completed operation is missing its outcome")

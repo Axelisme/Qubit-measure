@@ -27,7 +27,7 @@ from tests._lab import synthetic_lab
 from tests.experiment._saving_support import SavingResult
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._native_save_support import SavingAdapter
-from tests.gui.app.measure.remote._helpers import call, open_client
+from tests.gui.app.measure.remote._helpers import await_operation, call, open_client
 from tests.program._profiles import load_soccfg
 from tests.program._timeline import compile_modules
 
@@ -147,18 +147,14 @@ def test_window_rpc_acquisition_saves_iq_and_completion(noise_run, outcome):
         ] in ("cancelling", "cancelled")
         release.set()
     # The started run completes (or fails) after release; this deadline only guards hangs.
-    terminal = call(sock, "operation.await", {"operation_id": started, "timeout": 30})[
-        "result"
-    ]
+    terminal = await_operation(sock, started)["result"]
     if outcome == "failure_then_retry":
         assert terminal["status"] == "failed"
         state = call(sock, "tab.snapshot", {"tab_id": tab})["result"]["tabs"][0]
         assert not state["result_state"]["available"]
         started = call(sock, "tab.run_start", {"tab_id": tab})["result"]["operation_id"]
         # The one-shot failure is consumed; the retry now delivers its terminal outcome.
-        terminal = call(
-            sock, "operation.await", {"operation_id": started, "timeout": 30}
-        )["result"]
+        terminal = await_operation(sock, started)["result"]
     assert terminal["status"] == "finished"
     snapshot = call(sock, "tab.snapshot", {"tab_id": tab})["result"]["tabs"][0]
     assert snapshot["result_state"]["stop_requested"] is (outcome == "stopped")

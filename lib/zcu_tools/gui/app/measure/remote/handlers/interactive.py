@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 from matplotlib.figure import Figure
 
+from zcu_tools.gui.app.measure.figure_export import render_figure_reading_png
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.interactive import PluginDefinition
-from zcu_tools.gui.plotting.figure_export import render_figure_png
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.gui.remote.param_spec import build_input_schema, validate_params
 
@@ -65,7 +65,7 @@ def _project(
 ) -> dict[str, object]:
     image = None
     if include_figure and figure is not None:
-        png = render_figure_png(figure)
+        png = render_figure_reading_png(figure)
         image = {"png_b64": base64.b64encode(png).decode("ascii"), "bytes": len(png)}
     commands = [
         {"name": item.name, "params": build_input_schema(item.params)}

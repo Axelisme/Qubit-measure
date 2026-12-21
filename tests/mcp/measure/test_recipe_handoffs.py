@@ -62,12 +62,6 @@ def test_recipe_wait_budget_keeps_the_same_execution_across_answer(
         }
         with pytest.raises(ValueError, match="timeout"):
             client.call("answer_and_wait", {**request, "timeout": 301})
-        execution = client.context.session.recipes.get(key)
-        with pytest.raises(ValueError, match="timeout"):
-            execution.answer_and_wait(
-                {"request_id": request["request_id"], "answer": request["answer"]},
-                timeout=-1,
-            )
         assert client.call("status", {"execution": key})["status"] == "waiting"
         reply = client.call("answer_and_wait", {**request, "timeout": 0}).data
         assert reply == running

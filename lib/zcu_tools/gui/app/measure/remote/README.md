@@ -31,7 +31,7 @@ NDJSON frame、共用 queue、response delivery 與編碼失敗見 [Shared GUI�
 
 新程序從未鎖定的 Local 開始。Control 方法回 `{holder, locked, online, me}`。`holder` 是 `gui` 或 `rpc:<label>`。Local 永遠 online；Remote 有同 label 的已初始化連線便 online，包括 readonly 連線。`me` 須為與 holder 相符的 owner socket。Control refusal 附 `holder`、`locked`、`online`。明示 acquire 遇鎖定回 `control_locked`、另有 online holder 回 `control_held`。試圖從有 modal 的 unlocked Local 取得權限，無論自動或明示 acquire，都回 `local_busy`（「Local 使用中」）。選擇與規則見 [ADR-0070〈連線與轉移〉](../../../../../../docs/adr/0070-control-identity.md#連線與轉移)。同 label owner acquire 可重複；holder release 回 unlocked Local，其他 owner release 回 `not_holder`。
 
-未標 readonly 的方法在執行時核對 holder，`tab.interact` 的讀也適用；`operation.await` 可唯讀等，之後的 holder 可請求取消。一般 handler 用 `OwnerScheduler.post()` 加有界等待，不能改成無限期 `call()`。`off_main_thread` 預設 `False`，只給 readonly 的有界等待。`operation.await` 用它在 IO worker 等待，不讀取 Controller、State、版本表或 Qt。逾時或回覆失敗不表示 mutation 沒執行，dispatch 不暗中 refresh、重試或 rollback，見 [ADR-0068〈Method 與一致性〉](../../../../../../docs/adr/0068-remote-transport.md#method-與一致性)。
+未標 readonly 的方法在執行時核對 holder，`tab.interact` 的讀也適用；`operation.await` 是唯讀詢問，問的人不必是 holder；之後的 holder 可請求取消。一般 handler 用 `OwnerScheduler.post()` 加有界等待，不能改成無限期 `call()`。`off_main_thread` 預設 `False`，只給 readonly、thread-safe 且立刻返回的讀取。一條 IO worker 服務所有連線，在那裡等待會擋住每個 client。`operation.await` 用它在 owner 忙碌時也能回答，不讀取 Controller、State、版本表或 Qt。逾時或回覆失敗不表示 mutation 沒執行，dispatch 不暗中 refresh、重試或 rollback，見 [ADR-0068〈Method 與一致性〉](../../../../../../docs/adr/0068-remote-transport.md#method-與一致性)。
 
 [Tab admission](../README.md#tab-admission) 先於來源 operation ID 比對。`unknown_tab` 投影 `INVALID_PARAMS`、空 reason；其餘保留 domain reason/message。Run 在 admission 前拒絕非空 `aliases`（`run_aliases_not_supported`）；省略、null 或 `{}` 不換來源。執行 `accept()` 時若遇 `CfgPreconditionError` 走 [`form_errors.py`](form_errors.py)。Diagnostic 由 `RemoteControlAdapter` 獨立推送，不依 EventBus 訂閱；agent 的非同步終局讀 operation reply，與診斷分開。
 
@@ -118,7 +118,7 @@ Workflow operation wire 只投影 operation 身分、時間、outcome、reason�
 內部的 `operation.active` 回 `{operations: [{op, tab, kind, by, doing, elapsed_s}]}`。
 `op` 是 GUI 程序內的整數，傳給 `operation.await`、`operation.cancel` 的 `operation_id`。沒有 tab 時回 null；`kind` 是 `run`、`analyze`、`workflow`、`startup`、`device` 或 `soc`；`by` 是 `user`、`agent` 或 `system`。`doing` 是顯示文字，`elapsed_s` 從 handle 開啟算起。Agent 讀 [MCP `status().running`](../../../../mcp/measure/execution.md#runtime-與回覆)。取消錯誤見 [Measure services〈取消〉](../services/README.md#取消)。
 
-`operation.await` 的 `reason="timeout"` 只表示等待結束，`reason="completed"` 帶終態及失敗診斷。Cancelled 可以在同一回覆帶 Stop 回饋，不另等 event。再等仍保留的 terminal handle 可查終局；並行等待各自可能逾時，不保證各自收到回饋。終局只在 [`OperationHandles`](../../../session/operation_handles.py) 的有界 cache 保留，按項目數淘汰，不承諾可查幾秒，也不跨 GUI 程序。Handle 與 lease 分工見 [ADR-0066〈問題與決策〉](../../../../../../docs/adr/0066-operation-lifecycle.md#問題與決策)。
+`operation.await` 不等待、不收 timeout：還在跑回 `reason="pending"`，結束回 `reason="completed"`，帶終態及失敗診斷。要等到結束的 client 隔一段時間再問，間隔內不佔用連線；MCP 的 [`wait(op)`](../../../../mcp/measure/execution.md#runtime-與回覆) 這樣做。Cancelled 可以在同一回覆帶 Stop 回饋，不另等 event。再問仍保留的 terminal handle 可查終局；多個 client 同時詢問時，不保證各自收到回饋。終局只在 [`OperationHandles`](../../../session/operation_handles.py) 的有界 cache 保留，按項目數淘汰，不承諾可查幾秒，也不跨 GUI 程序。Handle 與 lease 分工見 [ADR-0066〈問題與決策〉](../../../../../../docs/adr/0066-operation-lifecycle.md#問題與決策)。
 
 ## Run scope control
 

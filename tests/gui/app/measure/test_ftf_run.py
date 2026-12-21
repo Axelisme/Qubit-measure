@@ -28,7 +28,7 @@ from tests._lab import synthetic_lab
 from tests.experiment._saving_support import SavingResult
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._native_save_support import SavingAdapter
-from tests.gui.app.measure.remote._helpers import call, open_client
+from tests.gui.app.measure.remote._helpers import await_operation, call, open_client
 from tests.program._profiles import profile_soccfg
 from tests.program._timeline import compile_modules
 from tests.simulators.ftf.config._data import ftf_document
@@ -147,12 +147,7 @@ def test_ftf_yaml_environment_runs_and_saves_only_public_iq(ftf_window):
         label="FTF Run terminal delivery",
         watchdog_ms=60_000,
     )
-    terminal = call(
-        sock,
-        "operation.await",
-        {"operation_id": started, "timeout": 15},
-        timeout_s=20,
-    )["result"]
+    terminal = await_operation(sock, started)["result"]
     assert terminal["reason"] == "completed", terminal
     assert terminal["status"] == "finished", terminal
     saved = call(sock, "tab.save_data", {"tab_id": tab})

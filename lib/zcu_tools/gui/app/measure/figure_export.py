@@ -1,7 +1,7 @@
 """Measure save, Data Preview and reading geometry for GUI-owned Figures.
 
 Calls run on the Figure's owner thread. Size is temporarily pinned and restored
-after rendering; agent screenshots use the shared gui.plotting renderer.
+after rendering. Figures sent to agents use the reading geometry.
 """
 
 from __future__ import annotations

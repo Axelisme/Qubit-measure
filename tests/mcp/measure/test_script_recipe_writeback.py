@@ -25,6 +25,7 @@ from ._script_recipe_support import (
     MappingWritebackGui,
     Report,
     SyntheticGui,
+    answer_and_wait,
     answer_writeback,
     start,
 )
@@ -287,7 +288,8 @@ def test_failed_receipt_raises_with_owner_diagnostic_and_finally_saves(
         execution.wait(3)
         pending = execution.snapshot().pending_question
         assert pending is not None
-        execution.answer_and_wait(
+        answer_and_wait(
+            execution,
             {
                 "request_id": pending.request_id,
                 "answer": {
@@ -299,7 +301,7 @@ def test_failed_receipt_raises_with_owner_diagnostic_and_finally_saves(
                         ]["items"]
                     ],
                 },
-            }
+            },
         )
         snapshot = execution.snapshot()
         assert receipts[0].status == "failed"
@@ -564,14 +566,15 @@ def test_accept_writes_current_post_draft_after_question(
                     else {"proposed_value": 99.0}
                 ),
             ).result()
-        execution.answer_and_wait(
+        answer_and_wait(
+            execution,
             {
                 "request_id": pending.request_id,
                 "answer": {
                     "accepted": True,
                     "selections": [{"id": item["id"]} for item in items],
                 },
-            }
+            },
         )
         assert receipts[0].status == "completed"
         current = gui.read_context()
@@ -772,14 +775,15 @@ def test_captured_owner_writes_in_order_and_retains_confirmed_prefix(
         pending = execution.snapshot().pending_question
         assert pending is not None
         items = pending.question.model_dump(mode="json")["proposal"]["items"]
-        execution.answer_and_wait(
+        answer_and_wait(
+            execution,
             {
                 "request_id": pending.request_id,
                 "answer": {
                     "accepted": True,
                     "selections": [{"id": item["id"]} for item in items],
                 },
-            }
+            },
         )
         current = gui.read_context()
         assert current.value("general.ext.first") == 20.0
@@ -840,18 +844,20 @@ def test_legacy_answer_items_leave_question_pending_without_owner_write(
         assert pending is not None
         items = pending.question.model_dump(mode="json")["proposal"]["items"]
         with pytest.raises(ValidationError, match="selections"):
-            execution.answer_and_wait(
+            answer_and_wait(
+                execution,
                 {
                     "request_id": pending.request_id,
                     "answer": {"accepted": True, "items": items},
-                }
+                },
             )
         assert execution.snapshot().pending_question == pending
-        execution.answer_and_wait(
+        answer_and_wait(
+            execution,
             {
                 "request_id": pending.request_id,
                 "answer": {"accepted": False, "selections": []},
-            }
+            },
         )
         assert gui.writes == 0
         snapshot = execution.snapshot()

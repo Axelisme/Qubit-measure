@@ -19,8 +19,13 @@ if TYPE_CHECKING:
 class OperationControlPort(Protocol):
     """App-facing op-agnostic operation handle/progress surface."""
 
-    def await_operation(self, operation_id: int, timeout: float) -> AwaitResult:
-        """Block on a known async operation handle from an off-main RPC worker."""
+    def operation_result(self, operation_id: int) -> AwaitResult:
+        """Read whether an operation has ended, from any thread, without waiting.
+
+        A running operation returns reason='timeout'. Unknown or evicted handles
+        raise KeyError. Reading takes the operation's queued events, so another
+        thread blocked on the same operation may not be woken by its end.
+        """
         ...
 
     def get_operation_progress(
@@ -60,8 +65,8 @@ class OperationControlFacet:
         self._handles = handles
         self._progress = progress
 
-    def await_operation(self, operation_id: int, timeout: float) -> AwaitResult:
-        return self._handles.await_known_outcome(operation_id, timeout)
+    def operation_result(self, operation_id: int) -> AwaitResult:
+        return self._handles.await_known_outcome(operation_id, 0)
 
     def get_operation_progress(
         self, operation_id: int

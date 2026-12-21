@@ -137,13 +137,10 @@ class ArtifactTracker:
         """Discard all declarations, planned paths, dirty state and report projections."""
         self._sections.clear()
 
-    def select(
-        self, refs: tuple[ArtifactRef, ...] | None = None
-    ) -> tuple[ArtifactDeclaration, ...]:
-        """Return declarations, including Saved artifacts, in requested order.
+    def select(self, refs: tuple[ArtifactRef, ...]) -> tuple[ArtifactDeclaration, ...]:
+        """Return the declarations of refs in the given order, whatever their status.
 
-        None selects all in section/producer order. Empty, repeated or unknown
-        explicit refs (or an empty all-selection) raise ValueError, without mutation.
+        Empty, repeated or unknown refs raise ValueError, without mutation.
         """
         available = {
             artifact.ref: ArtifactDeclaration(
@@ -152,12 +149,11 @@ class ArtifactTracker:
             for artifacts in self._sections.values()
             for artifact in artifacts
         }
-        selected = tuple(available) if refs is None else refs
-        if not selected or len(set(selected)) != len(selected):
+        if not refs or len(set(refs)) != len(refs):
             raise ValueError("Save requires a nonempty unique artifact set")
-        if any(ref not in available for ref in selected):
+        if any(ref not in available for ref in refs):
             raise ValueError("Save requires currently declared artifact refs")
-        return tuple(available[ref] for ref in selected)
+        return tuple(available[ref] for ref in refs)
 
     def apply_report(self, report: SaveReport) -> None:
         """Replace selected artifacts' outputs with the complete latest Save report.

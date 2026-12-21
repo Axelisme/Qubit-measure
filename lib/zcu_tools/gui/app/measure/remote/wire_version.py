@@ -51,8 +51,9 @@ from __future__ import annotations
 # workflow.cancel defaults to the workflow root; workflow.answer requires answer.
 # Scope positions are live_paths only; cancel receipts use accepted and carry no position.
 # Replies drop constant and duplicated fields; last_exchange is null while an Ask waits.
-WIRE_VERSION = 157
+# operation.await answers completed or pending at once and takes no timeout.
+WIRE_VERSION = 158
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 190
+GUI_VERSION = 191

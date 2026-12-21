@@ -7,8 +7,13 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from zcu_tools.mcp.core.images import validated_png
-from zcu_tools.mcp.core.reply import PngImage, ToolReply
-from zcu_tools.mcp.measure.operation_wait import MAX_WAIT_SECONDS, wait_timeout
+from zcu_tools.mcp.core.reply import DeferredReply, PngImage, ToolReply
+from zcu_tools.mcp.measure.execution_reply import execution_reply
+from zcu_tools.mcp.measure.operation_wait import (
+    DEFAULT_WAIT_SECONDS,
+    MAX_WAIT_SECONDS,
+    wait_timeout,
+)
 from zcu_tools.mcp.measure.session import GuiRpcError
 
 if TYPE_CHECKING:
@@ -61,13 +66,16 @@ def interact(
     *,
     expected_op: int | None = None,
     before_send: Callable[[], None] | None = None,
-) -> ToolReply:
+) -> ToolReply | DeferredReply:
     """Deliver one committed interaction on the caller's fixed GUI binding.
 
     Recipes supply their original analysis handle and phase admission. A reply
     for another operation cannot replace that execution's handoff. Done joins
-    the existing completion owner. An optional timeout in params is local to
-    done and budgets the wait after GUI acknowledgement. It is never sent to
+    the existing completion owner and returns a DeferredReply that waits for it
+    and gives its summary; every other command returns at once.
+    An optional timeout in params is local to
+    done and budgets the wait after GUI acknowledgement: 300 seconds by default
+    for a recipe, 60 for a standalone analysis. It is never sent to
     the GUI. Invalid timeouts raise before binding or sending the command.
     PNG failure preserves the accepted receipt.
     Native figure bytes are consumed into ToolReply.images only, without a JSON
@@ -93,9 +101,9 @@ def interact(
     figure = reply.pop("figure", None)
     if done and (recipe := ctx.session.recipes.for_op(reply["handle"])) is not None:
         # The recipe runtime already drains this GUI operation.
-        return recipe.interaction_done_and_wait(
-            reply["handle"], MAX_WAIT_SECONDS if timeout is None else timeout
-        )
+        recipe.interaction_done(reply["handle"])
+        budget = MAX_WAIT_SECONDS if timeout is None else timeout
+        return DeferredReply(lambda: execution_reply(recipe.wait(budget)))
     execution = ctx.session.executions.for_op(reply["handle"])
     if done:
         if execution is None:
@@ -111,7 +119,8 @@ def interact(
                 interaction=reply,
             )
         execution.observe_interaction(ToolReply(reply), done=True)
-        return execution.wait(2.0 if timeout is None else timeout)
+        budget = DEFAULT_WAIT_SECONDS if timeout is None else timeout
+        return DeferredReply(lambda: execution_reply(execution.wait(budget)))
     images: tuple[PngImage, ...] = ()
     delivery_error = False
     try:

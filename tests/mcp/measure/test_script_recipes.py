@@ -18,6 +18,7 @@ from ._script_recipe_support import (
     Inputs,
     Report,
     SyntheticGui,
+    answer_and_wait,
     start,
     wait_for_terminal,
 )
@@ -230,24 +231,26 @@ def test_writeback_question_validates_before_accept_and_save(
         question = pending.question
         items = question.model_dump(mode="json")["proposal"]["items"]
         with pytest.raises((ValueError, ValidationError)):
-            execution.answer_and_wait(
+            answer_and_wait(
+                execution,
                 {
                     "request_id": pending.request_id,
                     "answer": {
                         "accepted": True,
                         "selections": [{"id": "unknown"}],
                     },
-                }
+                },
             )
         assert execution.snapshot().pending_question is not None
-        reply = execution.answer_and_wait(
+        reply = answer_and_wait(
+            execution,
             {
                 "request_id": pending.request_id,
                 "answer": {
                     "accepted": True,
                     "selections": [{"id": item["id"]} for item in items],
                 },
-            }
+            },
         )
         assert reply.data["outcome"]["status"] == "completed"
         methods = [method for method, _ in client.transport.sent]
@@ -347,11 +350,12 @@ def test_run_cancel_during_ask_is_acknowledged_noop(tmp_path: Path) -> None:
         assert reply.data["accepted"] is False
         assert reply.data["reason"] == "no run in progress"
         assert execution.snapshot().pending_question == pending
-        answered = execution.answer_and_wait(
+        answered = answer_and_wait(
+            execution,
             {
                 "request_id": pending.request_id,
                 "answer": {"accepted": True, "selections": []},
-            }
+            },
         )
         assert answered.data["outcome"]["status"] == "completed"
     finally:
@@ -370,7 +374,7 @@ def test_run_cancel_during_analysis_does_not_stop_analysis(tmp_path: Path) -> No
         ):
             analysis_started.set()
             assert release_analysis.wait(3)
-            return {"reason": "timeout"}
+            return {"reason": "pending"}
         return gui.respond(method, params)
 
     @recipe("synthetic", "Keep analysis running when cancelling only Run")
@@ -410,7 +414,7 @@ def test_interactive_analysis_hands_off_then_continues_after_owner_completion(
             and params["operation_id"] == 100
             and not finished.is_set()
         ):
-            return {"reason": "timeout"}
+            return {"reason": "pending"}
         return gui.respond(method, params)
 
     @recipe("synthetic", "Wait for the GUI-owned interactive operation")
@@ -695,11 +699,12 @@ def test_mcp_rejected_answer_preserves_question_and_reports_pending_id(
         assert pending is not None
         key = execution.snapshot().execution
         if answer_state == "none":
-            execution.answer_and_wait(
+            answer_and_wait(
+                execution,
                 {
                     "request_id": pending.request_id,
                     "answer": {"accepted": True, "selections": []},
-                }
+                },
             )
         reply = client.call(
             "answer_and_wait",
@@ -833,7 +838,7 @@ def test_mcp_interactive_wait_and_status_project_same_pending_owner(
             and params["operation_id"] == 100
             and not finished.is_set()
         ):
-            return {"reason": "timeout"}
+            return {"reason": "pending"}
         return gui.respond(method, params)
 
     @recipe("synthetic", "Hand off the same GUI analysis operation")
@@ -925,14 +930,15 @@ def test_mapping_writeback_round_trips_without_guessing_or_mutating_owner_values
         assert pending is not None
         items = pending.question.model_dump(mode="json")["proposal"]["items"]
         assert items[0]["value"] == proposed
-        reply = execution.answer_and_wait(
+        reply = answer_and_wait(
+            execution,
             {
                 "request_id": pending.request_id,
                 "answer": {
                     "accepted": True,
                     "selections": [{"id": item["id"]} for item in items],
                 },
-            }
+            },
         )
         assert reply.data["outcome"]["status"] == "completed"
         assert proposed == {"pulse": {"gain": [0.2, None], "shape": "synthetic"}}

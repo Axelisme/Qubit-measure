@@ -141,7 +141,7 @@ Global 的 point 為 null，未開 entry 時兩欄皆為 null。Apply 重新取�
 ## 保存 Run
 
 `tab.save()` 只同步呼叫一次 `tab.save_artifacts(artifacts="all")`，
-保存 raw data、Labber 與全部已完成階段的 JSON／圖，每種輸出各一次。
+對象是 raw data、Labber 與已完成階段的 JSON／圖。哪些會寫、全部已存時回什麼，見 [Measure artifacts〈保存狀態〉](../../gui/app/measure/artifacts/README.md#保存狀態)。
 RPC 在 GUI owner 同步完成，沒有 Save operation 或 handle 要 await。
 個別輸出失敗沿 owner report 回報，不阻止其他輸出。
 Transport 失敗會傳遞錯誤，不宣稱任何未收到的 raw 收據。
