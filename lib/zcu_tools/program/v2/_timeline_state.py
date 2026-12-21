@@ -222,7 +222,7 @@ class RepeatFrame:
         for name, end in self.external.items():
             limits = optional_time_bounds(prog, end)
             if limits is None or limits[1] > 1e-12:
-                self.external[name] = self._store(prog, end)
+                self.external[name] = self._store(end)
         self.tail_gens = self._native_stores(
             prog,
             self.entry_state.gens,
@@ -243,10 +243,7 @@ class RepeatFrame:
         }
         for math, advance in self.debits:
             for end in stores.values():
-                remaining = math.cycles(math.floor(end, advance))
-                math.operations.append(
-                    WriteReg(dst=end.register, src=remaining.register)
-                )
+                math.debit_store(end, advance)
         for tails, generated, written in (
             (self.tail_gens, generated_gens, self.written_gens),
             (self.tail_ros, generated_ros, self.written_ros),
@@ -265,13 +262,10 @@ class RepeatFrame:
                     )
                 )
 
-    def _store(self, prog, end: Time) -> RuntimeEnd:
+    def _store(self, end: Time) -> RuntimeEnd:
         if self.entry_math is None:
             raise RuntimeError("repeat entry has no arithmetic plan")
-        original = self.entry_math.cycles(end)
-        register = prog.add_reg()
-        self.entry_math.operations.append(WriteReg(dst=register, src=original.register))
-        return RuntimeEnd.bounded(register, 0, original.maximum)
+        return self.entry_math.repeat_store(end)
 
     def _native_stores(
         self,
@@ -308,9 +302,7 @@ class RepeatFrame:
                 else None
             )
             result[ch] = (
-                candidate
-                if isinstance(candidate, RuntimeEnd)
-                else self._store(prog, end)
+                candidate if isinstance(candidate, RuntimeEnd) else self._store(end)
             )
         return result
 
@@ -324,15 +316,15 @@ class RepeatFrame:
         book.restore(
             prog, replace(body, gens=self.entry_state.gens, ros=self.entry_state.ros)
         )
-        prog.decrement_timestamps(self.advance * count)
+        QickProgramV2.decrement_timestamps(prog, self.advance * count)
         for ch, end in generated_gens.items():
             # With a zero minimum the body may not execute. Retain the later
             # native timestamp; QICK owns native timestamp comparison policy.
             value = end if count else max(end, prog.get_timestamp(gen_ch=ch))
-            prog.set_timestamp(value, gen_ch=ch)
+            QickProgramV2.set_timestamp(prog, value, gen_ch=ch)
         for ch, end in generated_ros.items():
             value = end if count else max(end, prog.get_timestamp(ro_ch=ch))
-            prog.set_timestamp(value, ro_ch=ch)
+            QickProgramV2.set_timestamp(prog, value, ro_ch=ch)
 
 
 @dataclass
@@ -457,7 +449,6 @@ class TimelineBook:
         self.repeats: list[RepeatFrame] = []
         self.loop_timelines: list[LoopTimelineFrame] = []
         self.case_path: list[tuple[str, int]] = []
-        self.native_only = False
         self.reference_guards = 0
         self.used: set[str] | None = None
 
@@ -777,8 +768,6 @@ class TimelineBook:
 
     def decrement(self, t: Time, *, observe_pulses: bool = True) -> None:
         self.require_reference_advance()
-        if self.native_only:
-            return
         advance = time_expression(self.math.prog, t) if observe_pulses else None
         if advance is not None:
             for frame in self.loop_timelines:
@@ -793,25 +782,26 @@ class TimelineBook:
         self.ends = {name: self.math.floor(end, t) for name, end in self.ends.items()}
 
     def _debit_native(self, t: Time) -> set[int]:
+        prog = self.math.prog
         consumed: set[int] = set()
-        for channels, generator in (
-            (self.runtime_gens, True),
-            (self.runtime_ros, False),
+        for declared, runtime, generator in (
+            (prog.gen_chs, self.runtime_gens, True),
+            (prog.ro_chs, self.runtime_ros, False),
         ):
-            for ch, end in list(channels.items()):
+            for ch in declared:
+                end = self.channel_end(prog, ch, generator=generator)
                 remaining = self.math.debit_channel(end, t)
                 if isinstance(remaining, RuntimeEnd):
-                    channels[ch] = remaining
-                else:
-                    del channels[ch]
-                    if generator and time_bounds(self.math.prog, remaining)[1] <= 1e-12:
+                    runtime[ch] = remaining
+                elif ch in runtime:
+                    del runtime[ch]
+                    if generator and time_bounds(prog, remaining)[1] <= 1e-12:
                         consumed.add(ch)
-                if not isinstance(remaining, RuntimeEnd):
                     self.native_expressions[generator, ch] = native_event_expression(
-                        self.math.prog, remaining
+                        prog, remaining
                     )
                 self.native_timestamp(
-                    self.math.prog,
+                    prog,
                     remaining,
                     gen_ch=ch if generator else None,
                     ro_ch=None if generator else ch,
@@ -885,12 +875,7 @@ class TimelineBook:
             if value.maximum is None or unbounded_time(runtime_expression(value)):
                 return
             value = projected_bounds(prog, value).maximum
-        previous = self.native_only
-        self.native_only = True
-        try:
-            prog.set_timestamp(value, gen_ch=gen_ch, ro_ch=ro_ch)
-        finally:
-            self.native_only = previous
+        QickProgramV2.set_timestamp(prog, value, gen_ch=gen_ch, ro_ch=ro_ch)
 
     def snapshot_native_expressions(
         self, prog
@@ -929,7 +914,7 @@ class TimelineBook:
     def channel_maximum(self, prog, *, gens: bool, ros: bool) -> Time | None:
         """Return selected native channel ends, retaining any runtime value.
 
-        None means neither selection contains a declared channel, matching QICK
+        None means the selection contains no hardware channel, matching QICK
         auto-delay behavior. Static channels keep their native timestamps.
         """
         values = [
@@ -941,7 +926,15 @@ class TimelineBook:
             if enabled
             for ch in channels
         ]
-        return self.math.join(values) if values else None
+        # QICK includes idle hardware channels, even in a register-only shot.
+        # Keep its fractional maximum unless the choice needs a runtime value.
+        if values:
+            selected = self.math.join(values)
+            if isinstance(selected, RuntimeEnd):
+                return selected
+            if any(isinstance(value, RuntimeEnd) for value in values):
+                return selected
+        return prog.get_max_timestamp(gens=gens, ros=ros)
 
     def check_shell_wait(self, prog) -> None:
         """Project final ADC WAIT and diagnose slack after all body cancellation.

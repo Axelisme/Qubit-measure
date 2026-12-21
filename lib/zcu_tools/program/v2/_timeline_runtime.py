@@ -1713,6 +1713,14 @@ class RuntimeMath(Macro):
         self.reserved.add(register)
         return register
 
+    def consume_inputs_in_plan(self) -> None:
+        """Allow reuse after an input leaves the live book during this plan.
+
+        Only for instructions that do not read incoming ends at translation.
+        Call before planning any arithmetic. Enclosing reservations stay live.
+        """
+        self.claimed = self.reserved.copy()
+
     def _release(self, registers: set[str]) -> None:
         """Let later operations reuse temporaries whose last reader is emitted."""
         self.claimed -= registers
@@ -1726,6 +1734,33 @@ class RuntimeMath(Macro):
             self.scratch_registers[index] = self.allocate()
         return self.scratch_registers[index]
 
+    def _operation_operands(
+        self, left: RuntimeEnd, operator: str, right: RuntimeEnd | int
+    ) -> tuple[RuntimeEnd, RuntimeEnd | int]:
+        """Place operands and fold literals for emission, not for time proofs."""
+        left = self.place(left)
+        if isinstance(right, RuntimeEnd):
+            right = self.place(right)
+            # s0 holds zero, so an end on it is a literal that needs no load.
+            if operator == "+" and left.register == "s0":
+                left, right = right, left
+            # Fold C - (reg + k) to (C - k) - reg before allocating operands.
+            if (
+                operator == "-"
+                and left.register == "s0"
+                and right.offset
+                and fits_literal(left.offset - right.offset)
+            ):
+                left = replace(
+                    left, storage=TimeOperand("s0", left.offset - right.offset)
+                )
+                right = replace(right, storage=TimeOperand(right.register))
+            if operator in ("+", "-") and right.register == "s0":
+                literal = right.offset if operator == "+" else -right.offset
+                if fits_literal(left.offset + literal):
+                    right = right.offset
+        return left, right
+
     def _operation_storage(
         self,
         left: RuntimeEnd,
@@ -1734,16 +1769,7 @@ class RuntimeMath(Macro):
         target: str | None,
     ) -> tuple[str, int]:
         """Lower operand storage, retaining stable register-plus-literal aliases."""
-        left = self.place(left)
-        if isinstance(right, RuntimeEnd):
-            right = self.place(right)
-            # s0 holds zero, so an end on it is a literal that needs no load.
-            if operator == "+" and left.register == "s0":
-                left, right = right, left
-            if operator in ("+", "-") and right.register == "s0":
-                literal = right.offset if operator == "+" else -right.offset
-                if fits_literal(left.offset + literal):
-                    right = right.offset
+        left, right = self._operation_operands(left, operator, right)
         target = self.prog.writable_time_target(target)
         if isinstance(right, int) and operator in ("+", "-"):
             if operator == "+" and target is None and left.register != "s_out_time":
@@ -1768,11 +1794,6 @@ class RuntimeMath(Macro):
                 rhs = right
             # REG_WR reads both inputs before replacing its destination.
             self._release(temporaries - {target})
-            register = self.allocate() if target is None else target
-            self.operations.append(
-                WriteRegOp(dst=register, lhs=left.register, op=operator, rhs=rhs)
-            )
-            return register, 0
         register = self.allocate() if target is None else target
         self.operations.append(
             WriteRegOp(dst=register, lhs=left.register, op=operator, rhs=rhs)
@@ -2080,14 +2101,20 @@ class RuntimeMath(Macro):
             return self.capture(aligned)
         return self.add(end, add_unrounded_us(aligned, -tail.rounded))
 
-    def debit_channel(self, end: RuntimeEnd, advance: Time) -> Time:
+    def debit_channel(self, end: Time, advance: Time) -> Time:
         """Debit whole cycles, retaining a native table's fractional remainder.
 
         Clamp at the new reference pointwise. An independent runtime origin
         can absorb the subtraction only when no point crosses the reference.
         """
+        if isinstance(advance, TableParam):
+            end = self.capture(end)
         remaining = self.floor(end, advance)
-        if not isinstance(remaining, RuntimeEnd) or end.native is None:
+        if (
+            not isinstance(end, RuntimeEnd)
+            or end.native is None
+            or not isinstance(remaining, RuntimeEnd)
+        ):
             return remaining
         if end.native.rounded is not None:
             if remaining.minimum is None or remaining.minimum <= 0:
@@ -2109,6 +2136,37 @@ class RuntimeMath(Macro):
         return replace(
             remaining, native=NativeTail(None, TableParam(tail.elapsed.loop, values))
         )
+
+    def repeat_store(self, end: Time) -> RuntimeEnd:
+        """Initialize a writable loop register directly from the entry time.
+
+        Return a nonnegative tail bounded by that entry. Propagate register
+        exhaustion and time conversion errors before translating the loop.
+        """
+        original = self.place(self.capture(end))
+        register = self.prog.add_reg()
+        if original.register == "s0":
+            self.operations.append(WriteReg(dst=register, src=original.offset))
+        elif original.offset:
+            self.operations.append(
+                WriteRegOp(
+                    dst=register, lhs=original.register, op="+", rhs=original.offset
+                )
+            )
+        else:
+            self.operations.append(WriteReg(dst=register, src=original.register))
+        return RuntimeEnd.bounded(register, 0, original.maximum)
+
+    def debit_store(self, end: RuntimeEnd, advance: Time) -> None:
+        """Subtract advance from a writable Repeat store, clamping at zero.
+
+        The caller owns the placed store. Only the write reads the result, so
+        it must not enter the floor cache or retain plan-local temporaries.
+        """
+        before = self.reserved.copy()
+        remaining = self.cycles(self._floor(end, advance))
+        self.operations.append(WriteReg(dst=end.register, src=remaining.register))
+        self._release(self.reserved - before)
 
     def floor(self, end: Time, advance: Time) -> Time:
         key = (id(end), id(advance))

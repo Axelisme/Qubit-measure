@@ -785,11 +785,10 @@ class TimelineProgramV2(MyProgramV2):
         """
         super().set_timestamp(val, gen_ch=gen_ch, ro_ch=ro_ch)
         book = self._timeline_book
-        if not book.native_only:
-            if gen_ch is not None:
-                book.channel_write(self, gen_ch, val, generator=True)
-            if ro_ch is not None:
-                book.channel_write(self, ro_ch, val, generator=False)
+        if gen_ch is not None:
+            book.channel_write(self, gen_ch, val, generator=True)
+        if ro_ch is not None:
+            book.channel_write(self, ro_ch, val, generator=False)
 
     def decrement_timestamps(self, t: float | QickParam | None) -> None:
         """Rebase all relative ends when QICK moves reference by t us.
@@ -798,24 +797,6 @@ class TimelineProgramV2(MyProgramV2):
         Ends use a pointwise zero floor. A crossing floor promotes only that
         expression to runtime cycles; signed overflow fails during compile.
         """
-        self._timeline_book.require_reference_advance()
-        if isinstance(t, TableParam):
-            book = self._timeline_book
-            if book.native_only:
-                return
-            for channels, runtime, generator in (
-                (self.gen_chs, book.runtime_gens, True),
-                (self.ro_chs, book.runtime_ros, False),
-            ):
-                for ch in channels:
-                    if ch not in runtime:
-                        end = self.get_timestamp(
-                            gen_ch=ch if generator else None,
-                            ro_ch=None if generator else ch,
-                        )
-                        runtime[ch] = book.math.capture(end)
-        else:
-            super().decrement_timestamps(t)
         if t is not None:
             self._timeline_book.decrement(t)
 
