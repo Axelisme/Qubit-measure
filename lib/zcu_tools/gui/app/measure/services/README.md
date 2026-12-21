@@ -15,23 +15,13 @@
 | [`pane_commit`](pane_commit.py) | [Pane 安裝、遞增版本和退役清理](../README.md#owners)。 |
 | [`WorkflowControlFacet`](workflow_control.py) | [Workflow 註冊、草稿與 native run](../README.md#workflow-hosting)。 |
 | [`StartupService`](startup.py)、[`ExperimentReloadService`](experiment_reload.py) | 啟動腳本與 RAM workspace 重建。 |
-| [`ResultsIndex`](results_index.py)、[`ResultsIndexOwner`](results_index_owner.py) | [掃描、背景索引與已存成果比較](#results-index)。 |
+| [`ResultsIndex`](results_index.py)、[`ResultsIndexOwner`](results_index_owner.py) | [掃描、背景索引與已存成果比較](../results.md#results-index)。 |
 
-## Results index
-
-[`scan_results`](results_index.py) 可用明填的單段 entry 名稱限制範圍。掃描只讀 `Database/<entry>/runs/`，不開 `result` 或 ledger。歷史身分、角色和開始時間取 `data.h5` metadata；沒有可讀 metadata 也列出圖與 analysis，缺欄留空，不套用目前的 RunMetadata schema。Cfg JSON 直接讀，不查 catalog 或驗實驗 schema；cfg／analysis 搜尋涵蓋未出現在 roles 的 tone 名稱。
-
-`datafile.read_docs` 同一次開檔讀 metadata 和 cfg，壞一份不遮住另一份。檔案錯誤留在 `ResultRun.issues`；無法列舉的項目記入 `ResultsIndex.issues`，不捏造 run。進度計入空目錄和有診斷的 entry，不計普通檔或不存在的指定名稱。
-
-瀏覽器用 `Controller.watch_results_index` 訂閱逐 Database entry 的背景交付；RPC 用 `Controller.query_results` 取得一次新掃描，不取瀏覽器的部分快照。背景索引不取 handle 或硬體 lease。關閉 Controller 時停止並 drain 掃描；合作取消在每個 run 之間檢查，不中斷已開始的檔案 I/O。
-
-`ResultsIndex` 固定已解析的 Database 實體根。讀文件、圖、縮圖 stat 或取得 Open 路徑前重驗根與 run 邊界。只接受索引的 run key 與確切成員，不跟隨越界 symlink。根改指或不再是目錄時拒用舊索引，不自動改綁。`checked_data_path` 只查精確路徑，不讀檔或做 Load admission。索引不建檔、不加鎖、不改作用中 entry。
-
-[`build_comparison`](results_comparison.py) 將保存的 summary JSON 投影為逐 run 比較。身分四欄後按釘選和 JSON 順序合併葉節點路徑；物件 list 以索引列出，parameters 不進表。讀檔交回 `ResultsIndex`，不重新分析或換算單位。瀏覽和 Load 的接縫見 [Qt Results browser](../ui/README.md#results-browser)，架構理由見 [ADR-0092〈Results browser 唯讀檢視〉](../../../../../../docs/adr/0092-experiment-figure-presentation.md#results-browser-唯讀檢視)。
+分析後要提交提案，轉到 [Writeback](../writeback/README.md)。要保存量測產物，查 [Artifacts 的放行條件](../artifacts/README.md#save-的放行)。
 
 ## Run、Load 與 pane 提交
 
-[`LoadService`](load.py) 核對檔內 experiment tag 符合接收 tab 的 adapter，才交 spec 還原 opaque `RunRecord`。可以從任意位置開檔，不拿目前 entry／point 補值，也不新增 Run token 或採集歷史。[ADR-0063〈歷史 Load 與 cfg 版本〉](../../../../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)管持久資料與 Form 的分界。
+[`LoadService`](load.py) 核對檔內 experiment tag 符合接收 tab 的 adapter，才交 spec 還原 opaque `RunRecord`。可以從任意位置開檔，不拿目前 entry／point 補值，也不新增 Run token 或採集歷史。[ADR-0063〈歷史 Load 與 cfg 版本〉](../../../../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)管持久資料與 Form 的分界。從 [Results browser](../results.md#results-browser) 開啟時，先由索引核對路徑。
 
 Load 以檔內 metadata 和 `parameter_snapshot` 還原分析來源。無快照用不含 general、target 或 storage 的空參數，讓分析可用自己的預設；壞快照回含檔名的 `LoadDataError`，保留舊 pane。Load 不先驗完整 RunMetadata；讀 `run_id`、`experiment` 或 `device_snapshot` 不受不相關欄位缺漏影響。Analyze／Interactive 固定 detached metadata 並交 reader 給 draft；Post 沿用 Primary 的 reader，驗證時機見 [Captured device evidence](../writeback/README.md#captured-device-evidence)。晚開 Analyze、Post 或 Writeback 仍取已提交結果的來源；沒有參數來源也不回退到 live session。
 

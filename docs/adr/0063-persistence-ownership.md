@@ -48,7 +48,7 @@ Native writer 驗後寫 caller 指定的 exact path，不把格式錯誤降成 d
 
 ## 歷史 Load 與 cfg 版本
 
-**規則。** Load Data 將任意選檔與目前 entry 的 run 清單分開；清單只把 native metadata 投影成候選，能列出不等於能 Load。歷史瀏覽的資料來源見 [ADR-0092〈Results browser 唯讀檢視〉](0092-experiment-figure-presentation.md#results-browser-唯讀檢視)，cfg 投影見 [Measure 的檔案索引](../../lib/zcu_tools/gui/app/measure/services/README.md#results-index)。GUI 還原見 [Measure services〈Run／Load 與 pane 提交〉](../../lib/zcu_tools/gui/app/measure/services/README.md#runload-與-pane-提交)，Notebook 還原見 [Notebook〈共用實驗入口〉](../../lib/zcu_tools/notebook/README.md#共用實驗入口)。Load 不回填表單，不從目前環境補 cfg，不回寫 metadata 或補寫 acquired。
+**規則。** Load Data 將任意選檔與目前 entry 的 run 清單分開；清單只把 native metadata 投影成候選，能列出不等於能 Load。歷史瀏覽的資料來源見 [ADR-0092〈Results browser 唯讀檢視〉](0092-experiment-figure-presentation.md#results-browser-唯讀檢視)，cfg 投影見 [Measure 的檔案索引](../../lib/zcu_tools/gui/app/measure/results.md#results-index)。GUI 還原見 [Measure services〈Run／Load 與 pane 提交〉](../../lib/zcu_tools/gui/app/measure/services/README.md#runload-與-pane-提交)，Notebook 還原見 [Notebook〈共用實驗入口〉](../../lib/zcu_tools/notebook/README.md#共用實驗入口)。Load 不回填表單，不從目前環境補 cfg，不回寫 metadata 或補寫 acquired。
 
 結果仍相容但 cfg envelope 內的具體 cfg 不相容時，保留 Result 與 metadata，回報 cfg 不可用；需要 cfg 的操作明確拒絕。缺失或損壞的 cfg envelope 不等於具體 cfg 不相容。實驗自身持久欄位改名或移除升 major，不加別名或遷移。若須保留舊 Run 依原 cfg 重新分析的能力，先不改名，另行裁定相容方案。結構不變但新 writer 可寫出舊 validator 拒絕的值時升 minor。新 writer 對每份 cfg 都用新 minor，不依當筆值選版號。新版仍讀舊合法值，舊版也不只因 minor 不同就拒絕。與執行無關的共用 module 顯示欄位另見 [ADR-0090〈Module metadata〉](0090-working-document-validation.md#module-metadata)。
 

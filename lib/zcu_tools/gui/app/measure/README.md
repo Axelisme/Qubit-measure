@@ -4,6 +4,8 @@
 
 Measure 接收 lab 注入的實驗定義，管理實驗與 workflow tabs。開發時從 [Owners](#owners) 找執行、保存、寫回和呈現的入口。操作量測見 [Measure 共用操作流程](../../../../../zcu_lab/v2/operator-workflow.md)。
 
+從命令追查結果時，先看 [Tab admission](#tab-admission)，再查 [services 的操作分工](services/README.md#操作-owners)。查通用連線和回覆送出，讀 [GUI RPC 傳輸](../../remote/README.md)。
+
 ## Qt-free core
 
 [`gui.app.measure.core`](core.py) 定義 `FluxPickResult`，讓選線 adapter 和不開 GUI 的 recipe 用同一型別交接結果，不依賴 Qt 或 GUI state。`measure-core-no-gui` 檢查 [ADR-0072〈模組定位〉](../../../../../docs/adr/0072-module-boundaries.md#模組定位)所定的依賴方向。
@@ -42,7 +44,7 @@ Primary 可用 `summary_lines(source)` 從保留的 `RunRecord` 產生有序文�
 
 [`State`](state.py) 在 owner thread 安裝已備妥的 pane 與 artifacts，交換時回傳退役資源，不規劃輸出、遞增版本或清理。`preview_pane_transition` 與 Analysis／Post swap 共用退役選擇；唯讀預覽不改版本、artifacts、draft 或 plots。關 tab 時 `State.remove_tab` 清掉 `tab:<id>` 及其 `tab:<id>:` 子鍵，不波及同名前綴的其他 tab。跨執行緒交付見 [ADR-0088〈OwnerScheduler port〉](../../../../../docs/adr/0088-gui-state-owner-and-versions.md#ownerscheduler-port)。
 
-[`pane_commit`](services/pane_commit.py) 先規劃輸出，再交 State 交換、遞增版本，最後關閉退役 draft、釋放 plots。Run 或 Load 換來源時清空兩個分析 pane，Primary 換結果時清空 Post，Post 不動 Primary。移除 tab 也走退役清理。單項清理失敗只記 log，不回滾提交或跳過其餘資源。未發布的 plots 走 `discard_unpublished_plots`，不畫最後一幀。採集、`completion` 與終局見 [Run 證據](services/README.md#run-證據)；背景瀏覽與 RPC 查詢的差異見 [Results index](services/README.md#results-index)。
+[`pane_commit`](services/pane_commit.py) 先規劃輸出，再交 State 交換、遞增版本，最後關閉退役 draft、釋放 plots。Run 或 Load 換來源時清空兩個分析 pane，Primary 換結果時清空 Post，Post 不動 Primary。移除 tab 也走退役清理。單項清理失敗只記 log，不回滾提交或跳過其餘資源。未發布的 plots 走 `discard_unpublished_plots`，不畫最後一幀。採集、`completion` 與終局見 [Run 證據](services/README.md#run-證據)；背景瀏覽與 RPC 查詢的差異見 [Results index](results.md#results-index)。
 
 Artifact 與 Writeback 由 app 組裝，不彼此依賴，但可共用 State、events 和 context；import contracts 見 [ADR-0067〈Adapter capability 與事件〉](../../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)。
 

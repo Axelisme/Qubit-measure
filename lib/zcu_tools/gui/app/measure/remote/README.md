@@ -160,7 +160,7 @@ Run 不自動存資料。`tab.save_data`／`tab.save_artifacts` 同步將完整�
 
 ## Saved results
 
-`results.list` 回 `{runs, issues}`，每次完整新掃描，不取 GUI 瀏覽器索引。無 Database 回兩個空陣列，不必開 entry。掃描範圍、資料來源和壞檔隔離見 [Measure services〈Results index〉](../services/README.md#results-index)。
+`results.list` 回 `{runs, issues}`，每次完整新掃描，不取 GUI 瀏覽器索引。無 Database 回兩個空陣列，不必開 entry。掃描範圍、資料來源和壞檔隔離見 [Measure〈Results index〉](../results.md#results-index)。
 
 每 run 回 opaque `key`，absolute `run_path`、可為 null 的 `data_path`、圖和 analysis 路徑，以及 `entry`、`run_id`、`experiment`、`point`、`roles`、`at`、`figures`、`search_text`、`issues`。`at` 為歷史 `started_at`，未知身分與時間回 null，未知 roles 為空。Top-level issues 含 `entry`、absolute `path`、`reason`，Database 根錯誤的 entry 為 null。不回完整 cfg／analysis 文件或陣列；caller 自行篩選。
 

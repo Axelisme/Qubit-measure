@@ -14,7 +14,7 @@
 | --- | --- |
 | Entry…、SoC…、Devices…、Inspect… | [Session dialogs](../../../session/ui/README.md) 管理 entry／point、連線和工作文件。Run 或 workflow 佔用 lease 時，Entry 與 SoC 禁送變更，仍可開窗檢視。 |
 | Predictor…（Ctrl+P） | 試算和檢視圖表。Remote 不可改 trial、Save as 或用 plot toolbar 的 Customize／Subplots／Save；可平移、縮放和切圖頁。唯讀關窗不寫 cache，還回 Local 保留草稿並重驗編輯條件。 |
-| Results browser…（Ctrl+R） | [瀏覽保存成果](#results-browser)，不改作用中 entry。 |
+| Results browser…（Ctrl+R） | [瀏覽保存成果](../results.md#results-browser)，不改作用中 entry。 |
 | More ▾ → FAST-DRAG designer… | [設計與預覽](#fast-drag-designer)不用 entry；存檔與註冊另驗可寫性。 |
 
 工具列空間不足時 Predictor 和 Results browser 折入 More，快捷鍵仍可用，按鈕 tooltip 與選單項目都標出快捷鍵。Footer 在現有寬度內換行，tooltip 與 view snapshot 留全文。共有的 window lifetime 與 modal 例外見 [GUI〈Dialog presentation and lifetime〉](../../../README.md#dialog-presentation-and-lifetime)。
@@ -50,16 +50,6 @@ Run、Analysis、Post 和 Workflow 的具名圖用兩欄圖磚，每頁最多四
 Busy Stop 在 Remote holder 下仍可按。因 [Start 的 operation ID 不等於 native Run ID](../remote/README.md#workflow-namespace)，尚無 native Run ID 時先回 `Workflow has not started`，不收回控制或取消 pending Start。有 Run ID 才取回 locked Local，再交給同一 facet。回答和 Tunables 仍須 holder。關 tab 被拒則保留畫面；接受後才解除訂閱、editor 和 timer，再刪子元件。關閉是否允許見 [Workflow hosting](../README.md#workflow-hosting)。
 
 [`WorkflowFigures`](workflow_figures.py) 透過 `QtPlotHost` 將 workflow 與目前 operation 圖放入同一分頁。Follow latest 預設勾選，新圖或 live refresh 會跳到該頁和圖磚；點選圖磚則取消勾選並固定選取。終局 flush 不改焦點。圖名與清理的 owner 見 [Workflow hosting](../README.md#workflow-hosting)。
-
-## Results browser
-
-瀏覽器是獨立視窗，先顯示，再用 [Results index](../services/README.md#results-index) 的逐 entry 交付更新搜尋、篩選及狀態列。隱藏再開保留索引和已交付內容。正常 shutdown 先取消並 drain 掃描，再卸下畫面訂閱。不可索引項目在篩選器旁的 Cannot index tooltip 顯示 entry、路徑和原因，不擋健康結果。Identity 的 `entry` 是 Database 資料夾名，不是歷史 entry；原始歷史身分看 Metadata。Identity 的 `point` 留空值；樹與 Comparison 欄首把同一空值顯示為 `Global / unknown`，不假設是 Global。為何先開窗、不從 ledger 補值，以及何時才查 catalog，見 [ADR-0092〈Results browser 唯讀檢視〉](../../../../../../docs/adr/0092-experiment-figure-presentation.md#results-browser-唯讀檢視)。
-
-導覽樹在每個 entry 下可依 experiment → point → run 或 point → experiment → run 分組，兩種順序共用焦點歷史，名稱相同也不跨 entry 合併。群組顯示每 run 一張代表圖；進 run 後可垂直捲動所有 saved PNG，沒有圖的 run 仍可選。點群組圖進該 run 並選圖；在 run 內點圖會改選並開 lightbox。覆蓋層攔住底下的點擊；圖等比置中。Caption 顯示 short Run ID 和檔名；Esc 或點圖外關閉，隱藏瀏覽器也關閉。[`ResultsGallery`](results_gallery.py) 先重驗索引路徑，再比對檔案身分、大小與時間。失敗顯示檔名和錯誤，不能點圖。
-
-圖的快顯選單可複製路徑／影像或釘選 run；樹上的 run 可釘選或開到分析 tab。Comparison 以 run 為欄，分兩區列出已存 summary 葉與 PNG，缺圖用 `—`。點圖格後先重驗該 run 和確切 PNG。成功開同一 lightbox，不需切換 Gallery；失敗回報錯誤，不刷新原 grid。Details 樹縮短深層／長值的預覽，Copy JSON 保留完整選段；日期篩選用 UTC。
-
-Load into analysis tab 才查 catalog。它將索引核對的原生路徑交給標準 Load，成功切到歷史 tab 並帶到前景，失敗留在瀏覽器右側。兩個畫面保留 `analysis_source_issue` 診斷位置，不混入採集摘要；現行 [`LoadService`](../services/load.py) 的成功回覆不填此欄。不觸發新量測或 Analyze。Database 根不再指向原來源時，Open 不送 Load，提示重啟 Measure。
 
 ## 關閉量測視窗
 
