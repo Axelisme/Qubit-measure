@@ -8,6 +8,7 @@
 | 查一段的候選與拒收 | [選路查詢](#dispatch-inspection)、[選路圖](#decision-graph)、[family 適用域](#kernel-summary) |
 | 核對實際執行 | [路由 telemetry](#routing-telemetry)、[Engine capture](#engine-capture)、[存檔](#capture-persistence) |
 | 重建凍結輸入或讀參考解 | [凍結數值與參考解](#frozen-numeric-inputs-and-references) |
+| 查過去的比較或重測 | [歷史工作負載](#recorded-real-workload-evidence)、[重測單一場景](../../../../tools/simulation-benchmark.md#single-scenario-remeasurement)、[成對計時](../../../../tools/simulation-benchmark.md#paired-engine-benchmark) |
 | 新增或修理 family | [Kernel 維護入口](kernels/README.md)，按選路、放行、接縫和準備壽命查找 |
 
 [ADR-0078](../../../../docs/adr/0078-evolution-module-boundary.md) 定義公開邊界、選路、guard 與演化改動准入。[ADR-0096](../../../../docs/adr/0096-simulation-validation.md) 定義驗證、family 去留與場景庫。
@@ -152,7 +153,13 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 ## Kernel summary
 
-[Kernel 的 family 表](kernels/README.md#family-適用域與放行)查每一族的適用域、guard 和備援，含雙音 Floquet 的三種放行及逐列 kick 計價。想看某列實際是否合格，用 [dispatch inspection](#dispatch-inspection)。[精度矩陣](../../../../tests/simulation.md#evolution-精度矩陣)以讀出點的完整複數 density 最大元素差對獨立 Lindblad 解，不是逐段或布居誤差；參考解的收斂條件也列在該節。[固定版本的 kernel 表及 guard-edge 數字](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulate/evolution/README.md#kernel-summary)保留 kappa2、common-frame 合成邊緣以及耗散 DC 冷估價的測量條件。[同版選路圖的低載波校準](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulate/evolution/README.md#decision-graph)量的是布居，不是新 family 或 guard 的 full-density 驗收。
+[Kernel 的 family 表](kernels/README.md#family-適用域與放行)查每一族的適用域、guard 和備援，含雙音 Floquet 的三種放行及逐列 kick 計價。想看某列實際是否合格，用 [dispatch inspection](#dispatch-inspection)。
+
+[精度矩陣](../../../../tests/simulation.md#evolution-精度矩陣)以讀出點的完整複數 density 最大元素差對獨立 Lindblad 解，不是逐段或布居誤差；參考解的收斂條件也列在該節。
+
+### 選路校準的歷史證據
+
+[固定版本的 kernel 表及 guard-edge 數字](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulate/evolution/README.md#kernel-summary)保留 kappa2、common-frame 合成邊緣以及耗散 DC 冷估價的測量條件。[同版選路圖的低載波校準](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulate/evolution/README.md#decision-graph)量的是布居，不是新 family 或 guard 的 full-density 驗收。
 
 ### Constant-pair guard evidence
 
