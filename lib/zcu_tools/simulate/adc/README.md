@@ -9,6 +9,7 @@ ADC 從固定 DC 模型、脈衝、樣點與已排序的古典布居產生 IQ。
 | 需要什麼 | 入口 |
 | --- | --- |
 | 按起始態分開的無雜訊均值 | [`ConditionalReadout.responses(batch)`](response.py)；單格點組的 ODE 參考入口是 `response(pulses, grid)`。 |
+| 判斷逐發跳躍能續接到哪裡 | [投影鏈取樣](#projection-chain-sampling)列出自由段與窗後 MIST 的交界。 |
 | 不配置逐發陣列的讀出統計 | [`PreparedStatistics`／`round_statistics`](readout_batch.py)；見[條件均值如何生成統計](#integrated-chain-statistics)。 |
 | 保留跨讀出配對的逐發積分 IQ | [`PreparedRawShots`／`ADCRawShots`](raw.py)；見 [raw 的材料化、Stop 與 memo](#integrated-raw-shots)。 |
 | 保留每個 ADC 樣點 | [`sample_traces`](sampling.py)；見[逐發 trace](#raw-sampling)。 |

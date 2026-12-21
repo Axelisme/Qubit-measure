@@ -6,7 +6,15 @@
 
 [`frozen-synthetic.index.json`](frozen-synthetic.index.json) 與 [`frozen-real.index.json`](frozen-real.index.json) 是已發布 v4 場景的有序索引。兩份索引都會讀取，但無參數時只載入 [`PARETO_DEFAULT_NAMES`](../../family_pareto.py) 的 payload 與參考解；留在 index 不等於加入預設。用 [`--scenario NAME`](../../simulation-benchmark.md#single-scenario-remeasurement) 可選一列非預設的 v4 場景。[量測入口](../../simulation-benchmark.md#engine-family-pareto-table)只讀凍結物理，計 Engine 演化，不重建 lab 裝置或前端。DOP853 profile 不作 family 去留證據。
 
-找場景先看下表的物理座標；找 family 去留，再看實測中可比較的對手、時計與 A/A。採用什麼場景見 [ADR-0096〈場景庫〉](../../../docs/adr/0096-simulation-validation.md#場景庫)，何時足以留用或刪除 family 見 [ADR-0096〈Family 去留〉](../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時)。機制能否進某環境另由 [ADR-0086 的支援格與准入](../../../docs/adr/0086-simulator-charter.md#變更流程與先例)決定；凍結場景不是環境放行表。
+| 要核對什麼 | 入口 |
+| --- | --- |
+| 已發布的輸入 | 依[場景範圍](#場景範圍)選物理座標，從上方兩份索引查完整 pin。核對方法和重建限制見[數值與容器契約](#數值與容器契約)。 |
+| 重新量一列 | 見[單一場景重測](../../simulation-benchmark.md#single-scenario-remeasurement)。若需重建輸入或補解，先看[凍結流程](../../simulation-benchmark.md#freeze-numeric-scenes)。 |
+| family 去留 | 在[優勢場景](#family-優勢場景)和[未入選的候選](#未入選的候選)核對合格對手、時計與 A/A。 |
+| 同浴改動的覆蓋 | 分開查[固定場景的數值證據](#同浴相干轉移的數值證據)和[完整 Run 成本與覆蓋](#完整-run-成本與覆蓋)。 |
+| 舊版比較 | [歷史場景](#歷史場景)列出舊表與適用範圍。 |
+
+採用什麼場景見 [ADR-0096〈場景庫〉](../../../docs/adr/0096-simulation-validation.md#場景庫)，何時足以留用或刪除 family 見 [ADR-0096〈Family 去留〉](../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時)。機制能否進某環境另由 [ADR-0086 的支援格與准入](../../../docs/adr/0086-simulator-charter.md#變更流程與先例)決定；凍結場景不是環境放行表。
 
 ## 場景範圍
 
@@ -180,4 +188,4 @@ F/L/I/N 是各 24 點、21 能階的完整編譯序列，含對齊 gap、readout
 
 `feature_single_shaped_long`、`feature_single_shaped_phase_order`、`feature_period_table_band_reuse` 保留刪除 `gate_cache` 前的 metadata pin。以現行 builder 在空目錄查這三列會得到相同 physical／oracle hash，但 metadata hash 不符；預設量測直接讀入庫 payload。若重發，`manifest_sha256` 會變，不能直接和[原基線](summaries/library-baseline.md)比較。等物理本身需要新 pin 時一起更新 metadata。
 
-Physical v3 的[重建證據](../../../docs/discussions/2026-12-06-secular-coherence-transfer.md#凍結場景與留下的問題)區分同 pin、改浴須換 pin、以及歷史基準已不能重現三種情況；未命中舊 pin 時停，不用不同 payload 冒充。即使物理宣告未改，改 native thread 或 BLAS 設定也可能改末位、hash 與 key。入庫庫列的 producer 使用單原生執行緒與 `OPENBLAS_CORETYPE=Haswell` 作重建對照。
+Physical v3 的[重建證據](../../../docs/discussions/2026-12-06-secular-coherence-transfer.md#凍結場景與留下的問題)區分同 pin、改浴須換 pin、以及歷史基準已不能重現三種情況；未命中舊 pin 時停，不用不同 payload 冒充。即使物理宣告未改，改 native thread 或 BLAS 設定也可能改末位、hash 與 key。入庫場景的 producer 使用單原生執行緒與 `OPENBLAS_CORETYPE=Haswell` 作重建對照。
