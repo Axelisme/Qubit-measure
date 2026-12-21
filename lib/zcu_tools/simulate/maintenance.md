@@ -42,7 +42,7 @@
 
 ## 6. 落地
 
-更新 owner 文件：[kernel 表](evolution/README.md#kernel-summary)與[機制目錄](../simulators/README.md#mechanism-catalog)；依 repo 規則寫討論紀錄。
+更新 owner 文件：[kernel 表](evolution/kernels/README.md#family-適用域與放行)與[機制目錄](../simulators/README.md#mechanism-catalog)；依 repo 規則寫討論紀錄。
 
 ## 依據
 
