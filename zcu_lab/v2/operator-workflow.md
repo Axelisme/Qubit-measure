@@ -21,7 +21,7 @@ Hover over the top-level experiment tab to see whether the data came from the cu
 
 ## Place flux lines
 
-In the Measure flux picker, click near a line to select it, move the pointer to preview the new position, then click again to place the line. You can also enter a position in **Half:** or **Integer:** in the device's native units and press Enter. **Conjugate Line** moves both lines by the same amount. **Swap Lines** exchanges their roles. **Auto Align** searches for nearby positions with lower mirror loss.
+In the Measure flux picker, click near a line to select it, move the pointer to preview the new position, then click again to place the line. You can also enter a position in **Half:** or **Integer:** in the device's native units and press Enter. **Conjugate Line** moves both lines by the same amount. **Swap Lines** exchanges their roles. **Auto Align** searches for nearby positions with lower mirror loss. Both compare the measured complex IQ at mirrored biases, including the background. If the readout phase drifts during the scan, check the lines by eye.
 
 With Enter, the lines can be arbitrarily close but cannot coincide. The picker leaves invalid text in a red field and shows the reason in the status and tooltip. Enter only moves the lines. Click **Done** to produce the analysis result, or **Cancel** to leave without one.
 

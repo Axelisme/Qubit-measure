@@ -116,6 +116,45 @@ def test_align_lines_returns_pure_candidate_near_symmetric_spectrum_center() -> 
     assert (state.flux_half, state.flux_int) == (0.1, -0.1)
 
 
+def _phase_mirrored_spectrum() -> FluxPickInputs:
+    """A strong phase mirrored about 0.4 with a weak dip mirrored about 0.6.
+
+    The phase is flat along frequency, so the magnitude and the contrast along
+    frequency show only the dip.
+    """
+    devs = np.linspace(-5.0, 5.0, 51)
+    freqs = np.linspace(4.0, 5.0, 41)
+    line = 4.2 + 0.03 * (devs[:, None] - 0.6) ** 2
+    dip = 0.02 / (1 + ((freqs - line) / 0.05) ** 2)
+    return FluxPickInputs(
+        np.asarray(
+            np.exp(0.2j * (devs[:, None] - 0.4) ** 2) * (1 - dip), np.complex128
+        ),
+        devs,
+        freqs,
+    )
+
+
+@pytest.mark.parametrize("magnitude_only", [False, True])
+def test_auto_align_compares_complex_iq_in_either_display(magnitude_only: bool) -> None:
+    inputs = _phase_mirrored_spectrum()
+    figure = Figure()
+    FigureCanvasAgg(figure)
+    picker = TwoLinePicker(
+        figure,
+        inputs.signals,
+        inputs.dev_values,
+        inputs.freqs,
+        flux_half=0.6,
+        flux_int=-4.0,
+        force_magnitude=magnitude_only,
+    )
+
+    picker.auto_align()
+
+    assert picker.flux_half == pytest.approx(0.4, abs=0.06)
+
+
 def test_swap_lines_preserves_settings_and_original_state() -> None:
     committed = FluxPickState(
         flux_half=1.0, flux_int=-2.0, conjugate=True, magnitude_only=True

@@ -71,8 +71,9 @@ class TwoLinePicker:
         onetone marks a OneTone resonator spectrum: the main image then shows
         ``onetone_background`` (dark dip on white,
         like the OneTone sample picker) and keeps it when the projection
-        changes. Otherwise the main image shows the alignment projection.
-        Line positions, mirror loss and auto-align always use the projection.
+        changes. Otherwise the main image shows the projection that
+        magnitude-only mode selects. Mirror loss and auto-align always compare
+        the complex signals.
         """
         self._figure = figure
         self._onetone = onetone
@@ -219,7 +220,7 @@ class TwoLinePicker:
         self._int_line.set_xdata([self.flux_int])
 
     def _update_loss_view(self, x: float, y: float) -> None:
-        loss, mean_loss = mirror_loss_at(self._dev_values, self._real_signals, x)
+        loss, mean_loss = mirror_loss_at(self._dev_values, self._signals, x)
         self._set_background_data(self._loss_im, loss)
         self._loss_im.autoscale()
 
@@ -344,7 +345,7 @@ class TwoLinePicker:
         self._project(magnitude_only=bool(on))
 
     def _project(self, *, magnitude_only: bool) -> None:
-        """Recompute the alignment projection; redraw it unless OneTone."""
+        """Recompute the displayed projection; redraw it unless OneTone."""
         self._real_signals = cast2real_and_norm(
             self._signals, use_phase=not magnitude_only
         )
@@ -360,7 +361,7 @@ class TwoLinePicker:
     def compute_aligned_positions(self) -> tuple[float, float]:
         """Mirror-loss-minimising positions without mutating artists."""
 
-        candidate = align_lines(self._state, self._dev_values, self._real_signals)
+        candidate = align_lines(self._state, self._dev_values, self._signals)
         return candidate.flux_half, candidate.flux_int
 
     def apply_positions(self, flux_half: float, flux_int: float) -> None:

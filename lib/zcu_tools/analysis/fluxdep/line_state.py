@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from math import ceil, floor, isfinite
-from typing import Literal, TypeAlias
+from typing import Any, Literal, TypeAlias
 
 import numpy as np
 from numpy.typing import NDArray
@@ -21,6 +21,12 @@ FluxLineRole: TypeAlias = Literal["half", "integer"]
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FluxPickState:
+    """Finite line positions in device-axis units, and the picker settings.
+
+    conjugate moves both lines together. magnitude_only selects the displayed
+    spectrum and never affects the alignment.
+    """
+
     flux_half: float
     flux_int: float
     conjugate: bool = False
@@ -145,15 +151,18 @@ def fold_initial_lines(
 
 def find_best_mirror_position(
     dev_values: NDArray[np.float64],
-    real_signals: NDArray[np.float64],
+    signals: NDArray[np.inexact[Any]],
     current_pos: float,
     search_width: float,
 ) -> float:
-    """Position with minimal mean mirror loss within ``current_pos +/- width/2``."""
+    """Position with minimal mean mirror loss within ``current_pos +/- width/2``.
+
+    signals is real or complex, compared as given; see mirror_loss_at.
+    """
     if dev_values.ndim != 1:
         raise ValueError("dev_values must be a 1D axis")
-    if real_signals.shape[0] != dev_values.size:
-        raise ValueError("real_signals first dimension must match len(dev_values)")
+    if signals.shape[0] != dev_values.size:
+        raise ValueError("signals first dimension must match len(dev_values)")
     if search_width < 0:
         raise ValueError("search_width must be non-negative")
 
@@ -177,7 +186,7 @@ def find_best_mirror_position(
     best_pos = current_pos
     min_loss = float("inf")
     for candidate in candidates:
-        _image, mean_loss = mirror_loss_at(dev_values, real_signals, candidate)
+        _image, mean_loss = mirror_loss_at(dev_values, signals, candidate)
         if not np.isnan(mean_loss) and mean_loss < min_loss:
             min_loss = mean_loss
             best_pos = candidate
@@ -280,23 +289,24 @@ def find_common_mirror_position(
 
 def mirror_loss_at(
     dev_values: NDArray[np.float64],
-    real_signals: NDArray[np.float64],
+    signals: NDArray[np.inexact[Any]],
     center: float,
 ) -> tuple[NDArray[np.float64], float]:
     """Return physical mirror differences and their mean over paired rows.
 
-    dev_values is a 1D device axis matching the rows of 2D real_signals. Pairing
+    dev_values is a 1D device axis matching the rows of 2D signals. Complex
+    signals give the magnitude of the complex difference. Pairing
     follows processing.mirror_pairing. Unpaired image rows are NaN and excluded
     from the mean; no paired rows gives a NaN mean. Signal NaNs propagate even
     in paired rows. Raise ValueError for invalid shapes, axis, or center.
     """
     if dev_values.ndim != 1 or dev_values.size < 2:
         raise ValueError("dev_values must be a 1D axis")
-    if real_signals.ndim != 2 or real_signals.shape[0] != dev_values.size:
-        raise ValueError("real_signals must match the device axis")
+    if signals.ndim != 2 or signals.shape[0] != dev_values.size:
+        raise ValueError("signals must match the device axis")
     if not isfinite(center) or dev_values[0] == dev_values[-1]:
         raise ValueError("center and device axis span must be finite")
-    image = diff_mirror(dev_values, real_signals, center)
+    image = diff_mirror(dev_values, signals, center)
     inbounds = mirror_pairing(dev_values, center).valid
     mean_loss = float(np.mean(image[inbounds])) if inbounds.any() else float("nan")
     return image, mean_loss
@@ -305,15 +315,17 @@ def mirror_loss_at(
 def align_lines(
     state: FluxPickState,
     dev_values: NDArray[np.float64],
-    real_signals: NDArray[np.float64],
+    signals: NDArray[np.complex128],
 ) -> FluxPickState:
-    """Return independently mirror-aligned line positions without mutating state."""
+    """Return independently mirror-aligned line positions without mutating state.
+
+    signals is the complex spectrum shaped (device, frequency), compared without
+    background subtraction, smoothing or scaling. state.magnitude_only is ignored.
+    """
     search_width = abs(float(dev_values[-1] - dev_values[0])) / 20
-    half = find_best_mirror_position(
-        dev_values, real_signals, state.flux_half, search_width
-    )
+    half = find_best_mirror_position(dev_values, signals, state.flux_half, search_width)
     integer = find_best_mirror_position(
-        dev_values, real_signals, state.flux_int, search_width
+        dev_values, signals, state.flux_int, search_width
     )
     return replace(state, flux_half=half, flux_int=integer)
 
