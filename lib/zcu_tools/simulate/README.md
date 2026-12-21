@@ -8,7 +8,7 @@
 | --- | --- |
 | 由電路參數求頻譜、矩陣元或 T1 | [Fluxonium](fluxonium/README.md)、[SQUID transmon](transmon/README.md)。 |
 | 將具名控制演化到讀出開始 | [Evolution 的公開入口](evolution/README.md#public-entry-points)，包含如何建立模型、引擎與批次。 |
-| 產生條件 IQ、統計或逐發讀出 | [ADC](adc/README.md#readout-model)，包含時基交接、樣點與訊號約定。 |
+| 產生條件 IQ、統計或逐發讀出 | 從 [ADC 入口](adc/README.md)選輸出與取樣方式；時基交接、樣點與訊號約定見[讀出模型](adc/README.md#readout-model)。 |
 | 接收線路的白雜訊模型，不求解量子態 | [`simulate.white_noise`](white_noise.py) 的統計、raw 和 seed 契約。 |
 | 讓正值參數在明示時間上漂移 | [`drift.LogOU`](drift.py) 用呼叫端的秒數與 RNG 做 exact log-OU transition。設定、取樣時刻與 truth I/O 屬環境。 |
 | 將控制脈衝換成迴路磁通 | [Flux source lines](#flux-source-lines)。 |
