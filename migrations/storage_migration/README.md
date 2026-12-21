@@ -2,7 +2,7 @@
 
 # `migrations.storage_migration` 離線遷移
 
-本文說明來源與目的的欄位對照。操作前先讀 [Storage migration CLI 指南](../../docs/storage-migration.md)的[路徑與授權](../../docs/storage-migration.md#確認路徑與授權)、[預覽](../../docs/storage-migration.md#先執行-dry-run)和[重跑步驟](../../docs/storage-migration.md#中斷與完成後重跑)。
+本文說明來源與目的的欄位對照。操作前先讀 [Storage migration CLI 指南](../../docs/storage-migration.md)的[路徑與授權](../../docs/storage-migration.md#確認路徑與授權)與[預覽](../../docs/storage-migration.md#先執行-dry-run)。中斷續跑或完成後重驗時，再讀[重跑步驟](../../docs/storage-migration.md#中斷與完成後重跑)。
 
 套件公開 [`migrate_storage`](converter.py)、[`load_run_evidence`](evidence.py) 與[輸入及報告型別](__init__.py)。[CLI 組合根](../migrate_storage.py)提供明示 mapping、entry kind 註冊、分配 Run ID 前的 cfg 驗證及發布後的 Native Load 驗證。套件使用 experiment 的 metadata 型別，但不匯入具體 lab 定義。
 
