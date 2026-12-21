@@ -4,6 +4,8 @@
 
 從 `zcu_tools.cfg_model` 匯入[公開名稱](__init__.py)。[ADR-0072〈共享核心 core 與 cfg_model〉](../../../docs/adr/0072-module-boundaries.md#共享核心-core-與-cfg_model)規定依賴方向：此處不做檔案 I/O，不建立 program 或 GUI 物件。
 
+要保存引用或展開執行設定，先查[驗證與展開](#驗證與展開)。欄位與單位見 [Module 模型](#module-模型)。只改表單宣告時，查[初值與提示](#初值與提示)。
+
 ## 驗證與展開
 
 | 要處理的資料 | 入口 |
@@ -31,4 +33,6 @@
 
 [`FieldMeta`、`get_field_meta`](field_meta.py) 傳遞顯示及 seed metadata，不更動 cfg 值。單位只供顯示，不換算數值或決定存檔軸；`calibration` 為 `uncalibrated` 或 `None`，未知時不推論。前端用 [Form adapter 的 Display 投影](../gui/form_adapter/README.md#依賴方向)，存檔軸另有 [unit／scale 契約](../../../zcu_lab/v2/experiment-authoring.md#存檔軸用關鍵字固定座標不塞進-result)。
 
-[`DeviceName`、`validate_device_name`](device_name.py) 共用名稱驗證。名稱不能是空白或含 ASCII 點號，點號保留作為資料路徑的分隔。不 trim 有效名稱，也不查儀器；可選名稱用 `DeviceName | None`。裝置註冊與改名共用驗證，見 [Device](../device/README.md) 與 [Session〈Disconnected device rename〉](../gui/session/README.md#disconnected-device-rename)。
+## 裝置名稱
+
+宣告儀器名稱欄位用 `DeviceName`，選填欄位用 `DeviceName | None`。直接驗證字串時用 [`validate_device_name`](device_name.py)，字元限制與錯誤見其 docstring。名稱通過驗證後，登記與改名仍有各自的條件，見 [DeviceManager 單名稱登記](../device/README.md#devicemanager-單名稱登記)與 [Session〈Disconnected device rename〉](../gui/session/README.md#disconnected-device-rename)。

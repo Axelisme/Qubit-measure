@@ -26,7 +26,7 @@ status: accepted
 
 ### 未連線 device 改名
 
-只有未連線、沒有進行中操作的 `MEMORY_ONLY` 列能改名。同名請求也先驗這些條件，通過後不修改。改名與註冊、寫入 flux frame 共用 [`DeviceName` 驗證](../../lib/zcu_tools/cfg_model/README.md#初值與提示)。改名拒絕撞名；底層 [DeviceManager 的登記契約](../../lib/zcu_tools/device/README.md#devicemanager-單名稱登記)不同。這不是 GUI Service 接管 live 同名 driver 的許可，該操作仍由 [DeviceService](../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉) 拒絕。
+只有未連線、沒有進行中操作的 `MEMORY_ONLY` 列能改名。同名請求也先驗這些條件，通過後不修改。改名與註冊、寫入 flux frame 共用 [`DeviceName` 驗證](../../lib/zcu_tools/cfg_model/README.md#裝置名稱)。改名拒絕撞名；底層 [DeviceManager 的登記契約](../../lib/zcu_tools/device/README.md#devicemanager-單名稱登記)不同。這不是 GUI Service 接管 live 同名 driver 的許可，該操作仍由 [DeviceService](../../lib/zcu_tools/gui/session/README.md#device-的註冊讀值與關閉) 拒絕。
 
 改名只改即時列，不改 aliases、已開 tab 的固定輸入或歷史證據。**依據。** 使用者 2026-10-19 裁定只改未連線列，不自動改 alias。使用者 2026-12-15 裁定改名沿用註冊與寫入 flux frame 的名稱限制；flux frame 的物理座標與寫入見 [ADR-0082](0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)。
 

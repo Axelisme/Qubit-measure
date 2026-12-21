@@ -6,13 +6,15 @@
 
 裝置身分、活動與讀回分工見 [ADR-0076](../../../docs/adr/0076-device-activity-and-readback.md)；關機何時可釋放資源見 [ADR-0066](../../../docs/adr/0066-operation-lifecycle.md#shutdown-與-device-資源)。
 
+登記與關閉儀器見 [DeviceManager](#devicemanager)。新增或變更名稱時，核對[裝置名稱](../cfg_model/README.md#裝置名稱)。查目前是否忙碌，見[活動觀察](#活動觀察)；讀取已保存的數值，見[實驗控制與 acquisition snapshot](#實驗控制與-acquisition-snapshot)。要實作 driver，從[新增裝置](#新增裝置)開始。
+
 <a id="devicemanagermanagerpy14"></a>
 
 ## DeviceManager
 
 ### DeviceManager 單名稱登記
 
-共享 driver 的呼叫端也共用一個 manager。[ADR-0076〈單名稱 registry〉](../../../docs/adr/0076-device-activity-and-readback.md#單名稱-registry)說明登記身分與關閉權。[`DeviceManager.register_device`](manager.py) 拒絕非 `BaseDevice`，同名警告並覆寫。名稱沿用 [`cfg_model` 的 DeviceName 規則](../cfg_model/README.md)，不查硬體。`get_device(name)` 借用原 driver；`get_all_devices()` 複製的是名稱表，不是 driver。
+共享 driver 的呼叫端也共用一個 manager。[ADR-0076〈單名稱 registry〉](../../../docs/adr/0076-device-activity-and-readback.md#單名稱-registry)說明登記身分與關閉權。[`DeviceManager.register_device`](manager.py) 拒絕非 `BaseDevice`，同名警告並覆寫。名稱沿用 [`cfg_model` 的 DeviceName 規則](../cfg_model/README.md#裝置名稱)。`get_device(name)` 借用原 driver；`get_all_devices()` 複製的是名稱表，不是 driver。
 
 `setup_devices(dev_cfg, *, progress=True, cancel_signal=None)` 先在 registry 鎖內確認所有設定名稱並固定 driver 對應。缺一個名字就整批不做。放鎖後逐一 setup；即使已收到取消也先檢查名稱，只使用 caller 明傳的取消訊號，在開始下一台前檢查。Busy 或其他 driver 錯誤直接傳出。`get_info` 和 `get_all_info` 也在 registry 鎖外讀硬體。
 
