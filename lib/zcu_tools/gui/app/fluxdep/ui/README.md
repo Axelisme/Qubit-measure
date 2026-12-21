@@ -36,7 +36,7 @@ Fit 第一次打開才建立 [`AnalyzePanelWidget`](analyze_panel.py)。切 Spec
 
 ### 調參時何時更新
 
-`set_settings` 驗過就提交；數值拒絕保留原文和紅框，tooltip 與狀態列顯示原因，不添 Undo。同一格提交成功或 Reset 該組才清紅框。Kernels 的分段重用見 [TwoTone 自動採點](../../../../analysis/fluxdep/README.md#twotone-自動採點)。預覽請求有 80 ms 防抖；比對整組已提交參數才採用預覽結果，不讓晚到的舊請求覆蓋新畫面。
+`set_settings` 驗過就提交；數值拒絕保留原文和紅框，tooltip 與狀態列顯示原因，不添 Undo。同一格提交成功或 Reset 該組才清紅框。Kernels 的分段重用見 [TwoTone 自動採點](../../../../analysis/fluxdep/twotone/README.md#遮罩與重算)。預覽請求有 80 ms 防抖；比對整組已提交參數才採用預覽結果，不讓晚到的舊請求覆蓋新畫面。
 
 SG 和中位數視窗用 MHz，旁邊列偵測器實際採用的視窗寬度（bin 數）。Source 2 斜率上限用 MHz/trace，Gaussian σ 用 MHz；清空 σ 以兩個 bins 換算回 MHz。NFA 欄填 `x` 表示 `10⁻ˣ`。調 NFA 或門檻會用最新檢定數換算另一欄，並將突出度設為門檻減雜訊水準；之後仍可獨立調突出度。等來源檢定數時 NFA 與門檻都停用，畫面可顯示 Calculating。若已有來源結果但檢定數為零，只留空且停用門檻；門檻上限對應最小可表示的正 NFA。錯誤以該欄的 x 或 σ 單位顯示。
 
@@ -114,6 +114,6 @@ Filter 同時疊多張有點的譜。Display 在直方圖下依 Spectra 的順�
 
 ### Filter 不抽稀點，也不標出上一筆改動
 
-**規則。** Filter 沒有 Min distance。Search 自行抽樣並[按 flux 長度計分](../../../../analysis/fluxdep/README.md#搜尋按解釋的-flux-長度計分扣掉碰巧量)，不需要先抽稀；抽掉的點還會讓線看起來沒被蓋到。工作檔不存這項設定，開舊檔時忽略它。Filter 也沒有 Show changes，因為拖曳時點立即變灰，擦掉的點留在圖上，擦錯可以連退多步。
+**規則。** Filter 沒有 Min distance。Search 自行抽樣並[按 flux 長度計分](../../../../analysis/fluxdep/search.md#搜尋按解釋的-flux-長度計分扣掉碰巧量)，不需要先抽稀；抽掉的點還會讓線看起來沒被蓋到。工作檔不存這項設定，開舊檔時忽略它。Filter 也沒有 Show changes，因為拖曳時點立即變灰，擦掉的點留在圖上，擦錯可以連退多步。
 
 **依據。** 使用者 2026-12-17 裁定。

@@ -8,50 +8,50 @@ import numpy as np
 from numpy.typing import NDArray
 from threadpoolctl import threadpool_limits
 
-from ._readout_chain_correlation import project_correlation, projection_weights
-from ._readout_chain_gmm import Real, average_covariances
-from ._readout_chain_model import (
-    ReadoutParameters,
-    ReadoutSchedule,
-    finite_sums,
-    gth_stationary,
-    projected_pair_moments,
-)
-from ._readout_chain_reporting import (
-    fitted_value,
-    labeled_rates,
-    permute_readout,
-    report_readout,
-    visibility,
-)
-from ._readout_chain_stage_one import (
-    TransitionFit,
-    detection_line,
-    fit_transitions,
-    off_diagonal,
-    segment_covariances,
-)
-from ._readout_chain_stage_two import (
-    LinearizedTransitions,
-    TransitionCurve,
-    align_readout,
-    fit_curve,
-)
-from ._readout_chain_wait import (
-    WaitDynamics,
-    decode_wait,
-    population_mode_order,
-    wait_start,
-)
-from .failure import AnalysisFailed
-from .readout_chain import (
+from ..failure import AnalysisFailed
+from . import (
     FDetection,
     FittedValue,
     ReadoutChainReadout,
     ReadoutChainStatus,
     readout_chain_correlation,
 )
-from .readout_chain_stats import ReadoutChainSums
+from ._correlation import project_correlation, projection_weights
+from ._gmm import Real, average_covariances
+from ._model import (
+    ReadoutParameters,
+    ReadoutSchedule,
+    finite_sums,
+    gth_stationary,
+    projected_pair_moments,
+)
+from ._reporting import (
+    fitted_value,
+    labeled_rates,
+    permute_readout,
+    report_readout,
+    visibility,
+)
+from ._stage_one import (
+    TransitionFit,
+    detection_line,
+    fit_transitions,
+    off_diagonal,
+    segment_covariances,
+)
+from ._stage_two import (
+    LinearizedTransitions,
+    TransitionCurve,
+    align_readout,
+    fit_curve,
+)
+from ._wait import (
+    WaitDynamics,
+    decode_wait,
+    population_mode_order,
+    wait_start,
+)
+from .stats import ReadoutChainSums
 
 T1B_DISPLAY_SHARE = 0.05
 

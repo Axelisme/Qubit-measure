@@ -30,8 +30,8 @@ from numpy.typing import NDArray
 from scipy.ndimage import convolve1d
 from scipy.signal import find_peaks
 
-from ._twotone_scan import scan_windows
-from ._twotone_windows import WINDOW_SIDES
+from ._scan import scan_windows
+from ._windows import WINDOW_SIDES
 
 # Kernel support is limited to three standard deviations on either side.
 GAUSSIAN_RADIUS_SIGMAS = 3

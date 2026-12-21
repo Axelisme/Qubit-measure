@@ -4,14 +4,14 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from scipy.linalg import expm
-from zcu_tools.analysis import readout_chain_pulsed
-from zcu_tools.analysis._readout_chain_model import (
+from zcu_tools.analysis.readout_chain import ReadoutChainStatus
+from zcu_tools.analysis.readout_chain import pulsed as readout_chain_pulsed
+from zcu_tools.analysis.readout_chain._model import (
     ReadoutParameters,
     ReadoutSchedule,
     finite_sums,
 )
-from zcu_tools.analysis.readout_chain import ReadoutChainStatus
-from zcu_tools.analysis.readout_chain_stats import ReadoutChainSums
+from zcu_tools.analysis.readout_chain.stats import ReadoutChainSums
 
 
 def _exact_sums(

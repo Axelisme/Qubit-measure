@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel, ConfigDict
 from zcu_tools.analysis.readout_chain import ReadoutChainStatus
-from zcu_tools.analysis.readout_chain_t1 import T1B_DISPLAY_SHARE, ReadoutChainT1Fit
+from zcu_tools.analysis.readout_chain.t1 import T1B_DISPLAY_SHARE, ReadoutChainT1Fit
 
 from zcu_lab.v2.chain.figures import (
     chain_diagnostic_lines,

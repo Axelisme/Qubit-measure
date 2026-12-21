@@ -10,7 +10,7 @@ import pytest
 from ipympl.backend_nbagg import Canvas
 from matplotlib.backend_bases import MouseButton, MouseEvent
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
-from zcu_tools.analysis.fluxdep.twotone_detect import (
+from zcu_tools.analysis.fluxdep.twotone.detect import (
     PeakSourceParams,
     TwoToneDetectorParams,
     TwoToneInputs,

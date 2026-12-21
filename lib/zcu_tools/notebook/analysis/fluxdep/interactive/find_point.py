@@ -29,7 +29,7 @@ from zcu_tools.analysis.fluxdep.twotone import (
     set_twotone_settings,
     stroke_twotone_state,
 )
-from zcu_tools.analysis.fluxdep.twotone_detect import (
+from zcu_tools.analysis.fluxdep.twotone.detect import (
     TwoToneDetectorParams,
     TwoToneInputs,
 )

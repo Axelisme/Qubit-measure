@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 from numpy.typing import NDArray
-from zcu_tools.analysis import readout_chain_stats
+from zcu_tools.analysis.readout_chain import stats as readout_chain_stats
 
 
 def _pair_terms(left: complex, right: complex) -> list[float]:

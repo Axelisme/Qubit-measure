@@ -21,7 +21,7 @@ import numpy as np
 from numba import get_num_threads, njit, prange
 from numpy.typing import NDArray
 
-from ._twotone_windows import MIN_CELLS, WINDOW_SIDES
+from ._windows import MIN_CELLS, WINDOW_SIDES
 
 _IQ = tuple[NDArray[np.float32], NDArray[np.float32]]
 _CELL = tuple[int, int]

@@ -142,7 +142,7 @@ Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 
 
 `device` 解讀 snapshot 標量。Fluxdep 載入保留同次快照裡所有有限數值，不用 component 過濾；Dispersive 只向快照取換算所需的裝置。指名讀取與讀取全部是兩個入口，因為指名的非數值項要報錯，讀取全部時非數值項要略過。載入對話框只向 `device` 取有限數值項的名稱，不在預選時讀單位。App 不解讀 driver settings 或實驗 cfg。見 [Device 的 snapshot 讀取契約](../../lib/zcu_tools/device/README.md#實驗控制與-acquisition-snapshot)。
 
-被掃儀器取掃描軸，不重加該儀器的快照值。Fluxdep 匯出、Dispersive 載入和切換 predictor 都只比對參與換算的單位。比對時，`native`、`a.u.` 與空白的單位標籤（如掃描軸標籤）視為未記錄，可與任何單位相容。兩個已記錄的單位不同就拒絕。這不放寬多儀器聯立求解的精確比對，也不做單位換算。見 [analysis 的單位契約](../../lib/zcu_tools/analysis/README.md#多-device-flux-座標)。Dispersive 把 predictor 中無觀察值的其他儀器當 0，不論整份或個別值缺失，並指名提示。掃描軸的儀器缺定義仍拒絕。若無快照就拒絕，多儀器 predictor 便無法配 Labber 譜；也不在 Load 時補填採集當時的值。Fluxdep 推導 frame 區分整份與單值缺失，見 [Fluxdep 的 frame 推導](../../lib/zcu_tools/analysis/fluxdep/README.md#推導-predictor-flux-frame)。
+被掃儀器取掃描軸，不重加該儀器的快照值。Fluxdep 匯出、Dispersive 載入和切換 predictor 都只比對參與換算的單位。比對時，`native`、`a.u.` 與空白的單位標籤（如掃描軸標籤）視為未記錄，可與任何單位相容。兩個已記錄的單位不同就拒絕。這不放寬多儀器聯立求解的精確比對，也不做單位換算。見 [analysis 的單位契約](../../lib/zcu_tools/analysis/README.md#多-device-flux-座標)。Dispersive 把 predictor 中無觀察值的其他儀器當 0，不論整份或個別值缺失，並指名提示。掃描軸的儀器缺定義仍拒絕。若無快照就拒絕，多儀器 predictor 便無法配 Labber 譜；也不在 Load 時補填採集當時的值。Fluxdep 推導 frame 區分整份與單值缺失，見 [Fluxdep 的 frame 推導](../../lib/zcu_tools/analysis/fluxdep/flux_frame.md#推導-predictor-flux-frame)。
 
 切換 Dispersive predictor 時，沿用已載入譜並用新參數重算 flux 軸。不得把新能量配舊 flux 軸擬合，也不要求使用者重讀原譜。參數相同只換路徑，不清結果。驗證及結果失效範圍見 [Dispersive〈Predictor〉](../../lib/zcu_tools/gui/app/dispersive/README.md#predictor)。
 

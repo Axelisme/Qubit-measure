@@ -7,9 +7,9 @@ from threading import Barrier
 import numpy as np
 import pytest
 from numpy.typing import NDArray
-from zcu_tools.analysis.fluxdep import twotone_detect
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
-from zcu_tools.analysis.fluxdep.twotone_detect import (
+from zcu_tools.analysis.fluxdep.twotone import detect as twotone_detect
+from zcu_tools.analysis.fluxdep.twotone.detect import (
     MergeParams,
     PeakSourceParams,
     SignalProcessingParams,

@@ -3,9 +3,9 @@
 import numpy as np
 import pytest
 from scipy.linalg import expm
-from zcu_tools.analysis import readout_chain_pulsed
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.readout_chain import ReadoutChainStatus
+from zcu_tools.analysis.readout_chain import pulsed as readout_chain_pulsed
 
 from tests.analysis._readout_chain_sums import exact_chain_sums, two_state_chain_sums
 

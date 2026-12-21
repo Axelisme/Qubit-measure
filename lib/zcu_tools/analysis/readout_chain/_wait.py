@@ -7,8 +7,8 @@ from numpy.typing import NDArray
 from scipy.linalg import expm
 from scipy.special import softmax
 
-from ._readout_chain_gmm import Box, Real
-from ._readout_chain_model import ReadoutParameters
+from ._gmm import Box, Real
+from ._model import ReadoutParameters
 
 RATE_CAP = 10.0  # inverse µs
 PROBABILITY_FLOOR = 1e-12

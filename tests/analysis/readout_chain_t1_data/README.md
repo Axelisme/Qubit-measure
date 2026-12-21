@@ -2,7 +2,7 @@
 
 # 讀出鏈 T1 參考資料
 
-[測試](../test_readout_chain_t1.py)以等待時間、49 維總和與兩種計數呼叫 [`fit_readout_chain_t1`](../../../lib/zcu_tools/analysis/readout_chain_t1.py)。檔案不包含單發 IQ。
+[測試](../test_readout_chain_t1.py)以等待時間、49 維總和與兩種計數呼叫 [`fit_readout_chain_t1`](../../../lib/zcu_tools/analysis/readout_chain/t1.py)。檔案不包含單發 IQ。
 
 ## 精確期望和
 
