@@ -10,6 +10,8 @@ from zcu_tools.analysis.fluxdep import find_common_mirror_position
 from zcu_tools.analysis.fluxdep.line_state import FluxPickAnalysis
 from zcu_tools.cfg_model import FieldMeta
 
+from ._coupler_bias import BiasDisplay
+
 # Rows searched on each side of a guess, as a fraction of the scanned bias range.
 _SEARCH_REACH = 0.05
 
@@ -28,7 +30,7 @@ class SpectroscopyFluxDepOptions:
         FieldMeta(
             label="Integer-flux guess",
             unit="DC source unit",
-            description="Bias near integer flux; clear it to draw the maps without alignment.",
+            description="Bias near integer flux in the DC source unit, 0.001 for 1 mA on the figure; clear it to draw the maps without alignment.",
         ),
         Field(allow_inf_nan=False),
     ] = None
@@ -37,7 +39,7 @@ class SpectroscopyFluxDepOptions:
         FieldMeta(
             label="Half-flux guess",
             unit="DC source unit",
-            description="Bias near half flux; clear it to draw the maps without alignment.",
+            description="Bias near half flux in the DC source unit, 0.001 for 1 mA on the figure; clear it to draw the maps without alignment.",
         ),
         Field(allow_inf_nan=False),
     ] = None
@@ -59,27 +61,37 @@ def align_coupler_flux(
     dc_values: NDArray[np.float64],
     maps: NDArray[np.float64],
     options: SpectroscopyFluxDepOptions,
+    display: BiasDisplay,
 ) -> CouplerAlignment:
     """Find the integer and half biases about which all four maps are mirrored.
 
     maps is (4, D, F) return probabilities on the D evenly spaced dc_values;
     unmeasured biases are NaN. Search within 5% of the scanned range on each
     side of each guess, as find_common_mirror_position describes. Nothing is
-    searched when a guess is None. Unevenly spaced dc_values raise ValueError.
+    searched when a guess is None or lies outside the scan. The failure text gives
+    biases as display shows them. Unevenly spaced dc_values raise ValueError.
     """
     if options.integer_guess is None or options.half_guess is None:
         return CouplerAlignment(None, None)
-    reach = _SEARCH_REACH * abs(float(dc_values[-1] - dc_values[0]))
+    low, high = float(dc_values.min()), float(dc_values.max())
+    reach = _SEARCH_REACH * (high - low)
     found = []
     for name, guess in (
-        ("Integer", options.integer_guess),
-        ("Half", options.half_guess),
+        ("integer", options.integer_guess),
+        ("half", options.half_guess),
     ):
+        if not low <= guess <= high:
+            return CouplerAlignment(
+                None,
+                f"the {name}-flux guess {display.text(guess)} is outside the scan, "
+                f"{display.text(low)} to {display.text(high)}",
+            )
         position = find_common_mirror_position(dc_values, list(maps), guess, 2 * reach)
         if position is None:
             return CouplerAlignment(
                 None,
-                f"no clear mirror symmetry for {name} flux within {guess:.6g} ± {reach:.3g}",
+                f"no clear mirror symmetry for {name} flux within "
+                f"{display.text(reach)} of {display.text(guess)}",
             )
         found.append(position)
     integer, half = found

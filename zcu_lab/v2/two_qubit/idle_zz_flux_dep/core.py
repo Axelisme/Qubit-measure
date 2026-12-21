@@ -43,6 +43,7 @@ from zcu_lab.v2.support.paired_counts import (
     validate_qubit_tones,
 )
 
+from .._coupler_bias import bias_before_run, bias_display
 from .._idle_ramsey import BranchFit, fit_branch, target_contrast, zz_shift_khz
 from .._readout import MuxResetCfg, select_pair_tones
 
@@ -284,11 +285,6 @@ def _spectator(cfg: IdleZZFluxDepCfg) -> str:
     return "Qubit2" if cfg.target == "qubit1" else "Qubit1"
 
 
-def _bias_label(cfg: IdleZZFluxDepCfg) -> str:
-    unit = "device units" if cfg.dc_unit == "native" else cfg.dc_unit
-    return f"Coupler bias ({unit})"
-
-
 def _is_usable(fit: BranchFit, detune: float) -> bool:
     """Tell whether a fringe is clear and not faster than twice the detuning.
 
@@ -323,6 +319,7 @@ def _show_live(
         gridspec_kw={"height_ratios": (1.4, 1, 1.5)},
     )
     top, middle, bottom = fig.axes
+    display = bias_display(dc_values, cfg.dc_unit)
     top.set_prop_cycle(color=_BRANCH_COLORS)
     middle.set_prop_cycle(color=[_DIFFERENCE_COLOR])
     _draw_title(fig)
@@ -332,7 +329,7 @@ def _show_live(
     top.set_ylabel(f"{cfg.target.capitalize()} contrast\nC = P(e) − P(g)")
     middle.set_ylabel("ΔC  (Xπ − I)")
     middle.axhline(0, color=_ZERO_LINE_COLOR, linestyle=(0, (4, 4)), linewidth=1.3)
-    bottom.set_ylabel(_bias_label(cfg))
+    bottom.set_ylabel(f"Coupler bias ({display.unit})")
     bottom.set_xlabel("Ramsey delay (µs)", fontsize=15)
     bottom.grid(False)
     # The three panels share the map's range, half a step beyond both ends.
@@ -364,8 +361,8 @@ def _show_live(
         for branch, viewer in enumerate(fringes):
             viewer.set(delays, contrast[latest, branch], sem[latest, branch])
         latest_difference.set(delays, difference[latest], np.hypot(*sem[latest]))
-        top.set_title(f"Latest bias: {dc_values[latest]:.4g} {cfg.dc_unit}")
-        difference_map.set(delays, dc_values, difference.T)
+        top.set_title(f"Latest bias: {display.text(dc_values[latest])}")
+        difference_map.set(delays, dc_values * display.factor, difference.T)
         finite = difference[np.isfinite(difference)]
         if finite.size:
             # Equal limits on both sides keep zero difference white.
@@ -559,10 +556,12 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
         ax.set_ylabel(
             f"ζ = f({spectator} in e) − f({spectator} in g)  (kHz)", fontsize=15
         )
-        ax.set_xlabel(_bias_label(cfg), fontsize=15)
+        display = bias_display(result.dc_values, cfg.dc_unit)
+        biases_shown = result.dc_values * display.factor
+        ax.set_xlabel(f"Coupler bias ({display.unit})", fontsize=15)
         ax.axhline(0, color=_ZERO_LINE_COLOR, linestyle=(0, (4, 4)), linewidth=1.3)
         ax.errorbar(
-            result.dc_values,
+            biases_shown,
             shifts,
             yerr=errors,
             color=_DIFFERENCE_COLOR,
@@ -571,8 +570,14 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
             capsize=_CAP_SIZE,
         )
         # Keep the whole scan in view when the first or last biases have no ζ.
-        ax.update_datalim([(value, 0.0) for value in result.dc_values], updatey=False)
+        ax.update_datalim([(value, 0.0) for value in biases_shown], updatey=False)
         ax.autoscale_view()
+        notes = []
+        before = bias_before_run(source.metadata, cfg.dc_device)
+        if before is not None:
+            notes.append(f"Bias before this Run = {display.text(before)}")
         missing = int(np.isnan(shifts).sum())
         if missing:
-            fig.supxlabel(f"No ζ at {missing} of {biases} biases", fontsize=13)
+            notes.append(f"No ζ at {missing} of {biases} biases")
+        if notes:
+            fig.supxlabel(" · ".join(notes), fontsize=13)

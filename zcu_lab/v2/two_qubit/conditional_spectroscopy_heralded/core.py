@@ -46,7 +46,12 @@ from zcu_lab.v2.support.paired_counts import (
     validate_qubit_tones,
 )
 
-from .._conditional_spectra import SpectroscopyOptions, fit_dips
+from .._conditional_spectra import (
+    SpectroscopyAnalysis,
+    SpectroscopyOptions,
+    dip_centers,
+    fit_dips,
+)
 from .._readout import select_pair_tones
 
 
@@ -393,8 +398,8 @@ class HeraldedSpectroscopyExp(
         options: SpectroscopyOptions,
         *,
         plots: Plots,
-    ) -> None:
-        """Fit one dip per prepared state and tabulate their signed differences.
+    ) -> SpectroscopyAnalysis:
+        """Fit one dip per prepared state, tabulate their differences and return them.
 
         Terminal Other stays in the denominator; herald Other is dropped. A
         state without a fit keeps its points and the table gives the reason;
@@ -450,6 +455,7 @@ class HeraldedSpectroscopyExp(
                 _draw_fit(ax, fit, f"C{state}")
         _draw_legend(ax, fits)
         _draw_tables(table, fits)
+        return dip_centers(fits)
 
 
 def _draw_fit(ax: Axes, fit: SpectrumFit, color: str) -> None:
@@ -492,7 +498,7 @@ def _draw_tables(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
     """List each state's fit on the left and its signed detunings on the right.
 
     A detuning is the column's fitted center minus the row's. A state without a
-    fit shows its reason and leaves its detunings blank.
+    fit shows its reason, and its detunings read "no dip fit".
     """
     ax.set(xlim=(0, 1), ylim=(0, 6))
     ax.set_axis_off()
@@ -532,7 +538,7 @@ def _draw_tables(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
             if column == row:
                 cells.append("—")
             elif isinstance(fit, str) or isinstance(other, str):
-                cells.append("")
+                cells.append("no dip fit")
             else:
                 cells.append(f"{other.freq - fit.freq:+.3f}".replace("-", "−"))
         for x, cell in zip(columns, cells, strict=True):

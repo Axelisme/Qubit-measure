@@ -61,6 +61,7 @@ from zcu_lab.v2.support.rabi_duration import RabiRate, ReturnData, fit_duration_
 from .._rabi_scan import RabiScanResult
 from .._readout import MuxResetCfg, select_pair_tones
 from .._target_state import TargetState, return_outcome
+from .._value_text import with_error
 
 
 @dataclass(frozen=True)
@@ -520,13 +521,13 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
             capsize=2,
             label="Fitted rate ± fit SE",
         )
-        if fastest is None:
+        if fastest is None or fit.phase_error_deg is None:
             answer = fill(f"No fastest phase: {reason}", width=105)
         else:
             _draw_interference(bottom, fit, phases, fastest)
             for ax in (top, bottom):
                 ax.axvline(fastest, color="C3", ls="--", label="Fastest phase")
-            answer = f"Fastest phase = {fastest:.2f} ± {fit.phase_error_deg:.2g} deg"
+            answer = f"Fastest phase = {with_error(fastest, fit.phase_error_deg)} deg"
             if fit.fit_quality is not None and fit.fit_quality.r2 is not None:
                 answer += f" · R² = {fit.fit_quality.r2:.3f}"
         # Autoscaling would keep the empty image that live_heatmap starts at zero.

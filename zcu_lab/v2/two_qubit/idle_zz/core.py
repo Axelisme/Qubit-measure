@@ -63,6 +63,17 @@ class IdleZZOptions:
     readout_correction: Annotated[bool, FieldMeta(label="Readout correction")] = True
 
 
+@dataclass(frozen=True)
+class IdleZZAnalysis:
+    """ζ and its fit standard error in kHz, both None if the figure shows no ζ.
+
+    ζ is the target qubit frequency with the spectator in e minus that in g.
+    """
+
+    zeta_khz: float | None
+    zeta_error_khz: float | None
+
+
 class IdleZZCfg(ConfigBase):
     """Target Ramsey with nominal spectator I/Xπ branches and optional reset.
 
@@ -398,8 +409,8 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
         options: IdleZZOptions,
         *,
         plots: Plots,
-    ) -> None:
-        """Fit both fringes of the saved counts and plot ζ with its standard error.
+    ) -> IdleZZAnalysis:
+        """Fit both fringes of the saved counts, plot ζ and return it with its error.
 
         Each branch is fitted on its own over the full delay axis. Other stays in
         the contrast denominator. The figure says why ζ is unavailable when a
@@ -429,6 +440,7 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
             )
             for branch in range(2)
         )
+        shift = zz_shift_khz(idle, flipped)
 
         # 2. Draw the table, the fringes and their difference.
         fig, _ = plots.subplots(
@@ -442,7 +454,7 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
         table, top, bottom = fig.axes
         top.sharex(bottom)
         _draw_title(fig)
-        _draw_zeta(fig, idle, flipped)
+        _draw_zeta(fig, shift)
         table.set_title(_subtitle(cfg), loc="left")
         table.set_title(
             _data_note(corrected=confusions is not None), loc="right", fontsize=12
@@ -488,11 +500,12 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
                 label="Difference of fits",
             )
         bottom.legend(loc="upper left", fontsize=12)
+        zeta, error = (None, None) if shift is None else shift
+        return IdleZZAnalysis(zeta, error)
 
 
-def _draw_zeta(fig: Figure, idle: BranchFit | str, flipped: BranchFit | str) -> None:
+def _draw_zeta(fig: Figure, shift: tuple[float, float] | None) -> None:
     """Write ζ ± SE beside the title, or that it is unavailable."""
-    shift = zz_shift_khz(idle, flipped)
     text = (
         "ζ unavailable"
         if shift is None

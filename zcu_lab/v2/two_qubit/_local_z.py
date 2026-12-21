@@ -21,6 +21,8 @@ from zcu_tools.program.v2 import CZGate, Pulse
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.paired_ramsey import phase_near, phase_variance
 
+from ._value_text import with_error
+
 _FIGURE_SIZE = (12, 9)
 _CAP_SIZE = 3
 _QUBIT_STYLES = (("Qubit1", "C0", "o"), ("Qubit2", "C1", "s"))
@@ -284,8 +286,8 @@ def _headline(fits: Sequence[LocalZFit]) -> str:
     """Give both corrections with their standard errors, or why one is missing."""
     texts = [
         f"{name}: no correction, {fit.reason}"
-        if fit.correction_deg is None
-        else f"{name} correction = {fit.correction_deg:+.2f} ± {fit.slope_error_deg:.2g} deg"
+        if fit.correction_deg is None or fit.slope_error_deg is None
+        else f"{name} correction = {with_error(fit.correction_deg, fit.slope_error_deg, signed=True)} deg"
         for (name, _, _), fit in zip(_QUBIT_STYLES, fits, strict=True)
     ]
     if any(fit.correction_deg is None for fit in fits):

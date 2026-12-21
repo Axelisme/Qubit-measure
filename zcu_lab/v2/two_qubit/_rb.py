@@ -57,7 +57,8 @@ def start_live_view(
 ) -> Callable[[SequenceReturns], None]:
     """Show the empty Run figure and return the function that redraws both arms.
 
-    Each arm gets a pale dot per sequence and a connected mean with shot SEM.
+    Each arm gets a pale dot per sequence and a connected mean with shot SEM. The line
+    above the plot counts the sequences that each arm has measured so far.
     return_label names the plotted probability. No fit is made. The returned function
     may be called from any thread.
     """
@@ -77,7 +78,13 @@ def start_live_view(
     @plots.on_plot_thread
     def draw(returns: SequenceReturns) -> tuple[Artist, ...]:
         means, sems = _mean_returns(returns)
-        changed: list[Artist] = []
+        measured = np.isfinite(returns.values).any(axis=2).sum(axis=0)
+        counts = " · ".join(
+            f"{arm} {count}"
+            for (arm, _, _), count in zip(_ARM_STYLES, measured, strict=True)
+        )
+        ax.set_title(f"Sequences measured, of {len(returns.values)}: {counts}")
+        changed: list[Artist] = [ax.title]
         for arm, (curve, line) in enumerate(zip(curves, dots, strict=True)):
             line.set_data(*_dot_positions(depths, returns, arm))
             # Setting the curve rescales the axes to every line, dots included.
@@ -130,7 +137,8 @@ def draw_analysis(
         headline = (
             f"CZ fidelity = {100 * (1 - estimate.gate_error):.2f}% · 95% CI "
             f"[{100 * (1 - estimate.error_ci_high):.2f}, "
-            f"{100 * (1 - estimate.error_ci_low):.2f}]%"
+            f"{100 * (1 - estimate.error_ci_low):.2f}]% · "
+            f"{estimate.n_paired_seeds} sequences"
         )
     ax.legend(loc="upper right")
     fig.suptitle(f"{title}\n{headline}", fontsize=15)

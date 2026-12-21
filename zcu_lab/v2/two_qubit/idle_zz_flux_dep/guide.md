@@ -18,9 +18,9 @@ Run sets one bias and then takes the whole delay scan there: **optional Reset �
 
 - The top panel shows the target's contrast `C = P(e) − P(g)` at the latest bias, with spectator I as circles and Xπ as triangles. The title gives that bias.
 - The middle panel is the difference `ΔC = C(Xπ) − C(I)` at the same bias. Bars in both panels are one shot SEM.
-- The map shows ΔC at every bias. White is zero, and biases not yet measured are also blank. The color limits follow the largest |ΔC| so far. A faster beat along the delay axis means a larger |ζ|, but a difference in fringe amplitude also gives a nonzero ΔC.
+- The map shows ΔC at every bias. A current is shown in mA, or in µA if the whole scan stays below 1 mA; the form and the saved data stay in A. White is zero, and biases not yet measured are also blank. The color limits follow the largest |ΔC| so far. A faster beat along the delay axis means a larger |ζ|, but a difference in fringe amplitude also gives a nonzero ΔC.
 
-**Analyze** fits the two traces at each bias separately and plots `ζ = f(spectator in e) − f(spectator in g)` in kHz. Bars are ±1 fit standard error. If both qubits have a 3×3 confusion matrix, **Readout correction** corrects the counts and the figure says so.
+**Analyze** fits the two traces at each bias separately and plots `ζ = f(spectator in e) − f(spectator in g)` in kHz. The text below gives the bias before this Run, so that you can set it back. Bars are ±1 fit standard error. If both qubits have a 3×3 confusion matrix, **Readout correction** corrects the counts and the figure says so.
 
 The line breaks at a bias without ζ, and a note counts those biases. A bias has no ζ in these cases:
 

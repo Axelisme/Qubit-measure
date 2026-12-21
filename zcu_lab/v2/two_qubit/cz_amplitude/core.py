@@ -59,6 +59,7 @@ from zcu_lab.v2.support.rabi_duration import (
 
 from .._readout import MuxResetCfg, select_pair_tones
 from .._target_state import TargetState, return_outcome
+from .._value_text import with_error
 
 
 @dataclass(frozen=True)
@@ -539,9 +540,9 @@ def _full_turn(rate: RabiRate, last_scale: float) -> CZAmplitudeAnalysis:
 
 def _headline(answer: CZAmplitudeAnalysis) -> str:
     """Give the multiplier with its fit standard error, or why it is missing."""
-    if answer.scale is None:
+    if answer.scale is None or answer.error is None:
         return fill(f"No full turn: {answer.reason}", width=105)
-    line = f"Gain multiplier = {answer.scale:.4f} ± {answer.error:.2g}"
+    line = f"Gain multiplier = {with_error(answer.scale, answer.error)}"
     if answer.fit_quality is not None and answer.fit_quality.r2 is not None:
         line += f" · R² = {answer.fit_quality.r2:.3f}"
     return line

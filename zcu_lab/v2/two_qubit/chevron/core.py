@@ -70,6 +70,7 @@ from zcu_lab.v2.support.rabi_duration import (
 from .._rabi_scan import RabiScanResult
 from .._readout import MuxResetCfg, select_pair_tones
 from .._target_state import TargetState, return_outcome
+from .._value_text import with_error
 
 
 @dataclass(frozen=True)
@@ -596,14 +597,12 @@ def _label_frequency_axis(ax: Axes) -> None:
 
 def _headline(answer: ChevronAnalysis) -> str:
     """Give both values with their fit standard errors, or why one is missing."""
-    if answer.resonance_mhz is None:
+    if answer.resonance_mhz is None or answer.resonance_error_mhz is None:
         return fill(f"No resonance: {answer.reason}", width=105)
-    resonance = (
-        f"Resonance = {answer.resonance_mhz:.3f} ± {answer.resonance_error_mhz:.2g} MHz"
-    )
-    if answer.full_turn_us is None:
+    resonance = f"Resonance = {with_error(answer.resonance_mhz, answer.resonance_error_mhz)} MHz"
+    if answer.full_turn_us is None or answer.full_turn_error_us is None:
         return resonance + "\n" + fill(f"No full turn: {answer.reason}", width=105)
-    turn = f"One full turn = {answer.full_turn_us:.5f} ± {answer.full_turn_error_us:.2g} µs"
+    turn = f"One full turn = {with_error(answer.full_turn_us, answer.full_turn_error_us)} µs"
     return f"{resonance} · {turn}"
 
 

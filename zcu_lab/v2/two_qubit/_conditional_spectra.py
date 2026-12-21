@@ -58,6 +58,36 @@ class SpectroscopyOptions:
     ] = 5.0
 
 
+@dataclass(frozen=True)
+class DipCenter:
+    """Fitted center of one dip in MHz, with its fit standard error."""
+
+    center_mhz: float
+    error_mhz: float
+
+
+@dataclass(frozen=True)
+class SpectroscopyAnalysis:
+    """The fitted dip of each prepared state, or None if that state has no fit.
+
+    States name Qubit1 then Qubit2. The figure gives the reason for a missing fit.
+    """
+
+    gg: DipCenter | None
+    ge: DipCenter | None
+    eg: DipCenter | None
+    ee: DipCenter | None
+
+
+def dip_centers(fits: tuple[SpectrumFit | str, ...]) -> SpectroscopyAnalysis:
+    """Keep the centers of the four results of fit_dips."""
+    gg, ge, eg, ee = (
+        None if isinstance(fit, str) else DipCenter(fit.freq, fit.freq_err)
+        for fit in fits
+    )
+    return SpectroscopyAnalysis(gg=gg, ge=ge, eg=eg, ee=ee)
+
+
 def fit_dips(
     frequencies: NDArray[np.float64],
     probabilities: NDArray[np.float64],

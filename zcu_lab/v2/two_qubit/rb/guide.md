@@ -23,11 +23,11 @@ The starting values make 2.8 million shots: 20 sequences, two curves, seven dept
 
 ## Read the figures
 
-**Run** draws the return probability P(g,g) against the number of random Cliffords. Each pale dot is one sequence. Each large marker is the mean of its sequences, with a bar of ±1 shot SEM. Lines connect the means. Nothing is fitted.
+**Run** draws the return probability P(g,g) against the number of random Cliffords. Each pale dot is one sequence. Each large marker is the mean of its sequences, with a bar of ±1 shot SEM. Lines connect the means. Nothing is fitted. The line above the plot counts the sequences measured so far in each curve. Until both counts are equal, the curves average different sequences and are not comparable.
 
 The pale dots show how much the sequences differ. One dot far from the others is one unusual sequence. A cloud that widens with depth means that errors depend on the sequence. The bar shows only the counting error of the mean, so it can be much smaller than the cloud.
 
-**Analyze** draws the same points with one decay curve per color. The title gives the CZ fidelity and its 95% interval.
+**Analyze** draws the same points with one decay curve per color. The title gives the CZ fidelity, its 95% interval and the number of sequences used.
 
 If both qubits have a 3×3 confusion matrix, the counts are corrected for readout errors, the bars include the error that this adds, and the figure says **Readout corrected**. In **Analyze**, turn off **Readout correction** to use the measured fractions. The correction changes the height of both curves. It hardly changes the fidelity, because readout errors do not grow with depth. Shots read as Other count in the denominator either way.
 

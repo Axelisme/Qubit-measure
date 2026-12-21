@@ -8,13 +8,21 @@ from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import Adapter, Analysis, AnalyzeRequest, Guide
 from zcu_tools.plotting.plots import Plots
 
-from .core import IdleZZCfg, IdleZZExp, IdleZZOptions, IdleZZResult
+from .core import (
+    IdleZZAnalysis,
+    IdleZZCfg,
+    IdleZZExp,
+    IdleZZOptions,
+    IdleZZResult,
+)
 from .form import IdleZZInput, make_form
 
 IdleZZRun: TypeAlias = RunRecord[IdleZZCfg, IdleZZResult]
 
 
-def _analyze(req: AnalyzeRequest[IdleZZRun, IdleZZOptions], *, plots: Plots) -> None:
+def _analyze(
+    req: AnalyzeRequest[IdleZZRun, IdleZZOptions], *, plots: Plots
+) -> IdleZZAnalysis:
     """Fit saved cfg/raw only; current aliases, Form and library are ignored."""
     return IdleZZExp().analyze(req.run_result, req.analyze_params, plots=plots)
 

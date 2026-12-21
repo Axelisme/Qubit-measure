@@ -28,7 +28,7 @@ If both qubits have a 3×3 confusion matrix, the counts are corrected for readou
 
 Solid lines are the fits, drawn only over the fitted window. Dotted lines mark the centers, and open triangles mark dips that passed Min SNR but were not fitted. A spectrum without a fit keeps its connected points, and the left table gives the reason.
 
-The left table lists each fit window, center and FWHM with their fit standard errors. The FWHM includes broadening by the probe's power and length. The right table lists signed detunings in MHz: **the column's center minus the row's center**. Read along the row of the transition you want to drive. A positive number means that the other transition lies higher in frequency. Cells without both centers stay blank. The table compares the selected dips and does not prove that they belong to different transitions.
+The left table lists each fit window, center and FWHM with their fit standard errors. The FWHM includes broadening by the probe's power and length. The right table lists signed detunings in MHz: **the column's center minus the row's center**. Read along the row of the transition you want to drive. A positive number means that the other transition lies higher in frequency. If one of the two states has no fitted dip, the cell says **no dip fit**. The table compares the selected dips and does not prove that they belong to different transitions.
 
 ## Next step
 

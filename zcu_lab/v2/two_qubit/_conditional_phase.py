@@ -22,6 +22,8 @@ from zcu_tools.program.v2 import CZGate, Pulse, SweepCfg
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.paired_ramsey import phase_near
 
+from ._value_text import with_error
+
 _FIGURE_SIZE = (12, 9)
 _CAP_SIZE = 2
 _MARKER_SIZE = 4.5
@@ -369,9 +371,6 @@ def _no_frequency(reason: str) -> ConditionalPhaseAnalysis:
 
 def _headline(answer: ConditionalPhaseAnalysis) -> str:
     """Give the frequency with its shot error, or why it is missing."""
-    if answer.frequency_mhz is None:
+    if answer.frequency_mhz is None or answer.frequency_error_mhz is None:
         return fill(f"No 180° frequency: {answer.frequency_reason}", width=105)
-    return (
-        f"180° frequency = {answer.frequency_mhz:.4f} ± "
-        f"{answer.frequency_error_mhz:.2g} MHz"
-    )
+    return f"180° frequency = {with_error(answer.frequency_mhz, answer.frequency_error_mhz)} MHz"

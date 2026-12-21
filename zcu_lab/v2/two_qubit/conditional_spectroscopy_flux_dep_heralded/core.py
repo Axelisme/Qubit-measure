@@ -51,6 +51,7 @@ from .._coupler_alignment import (
     SpectroscopyFluxDepOptions,
     align_coupler_flux,
 )
+from .._coupler_bias import BiasDisplay, bias_before_run, bias_display
 from .._readout import select_pair_tones
 
 
@@ -244,16 +245,12 @@ def _by_mask(counts: NDArray[np.float64]) -> NDArray[np.float64]:
     return counts.reshape(*counts.shape[:-6], 4, 3, 3, 3, 3)
 
 
-def _unit_text(cfg: HeraldedSpectroscopyFluxDepCfg) -> str:
-    return "device units" if cfg.dc_unit == "native" else cfg.dc_unit
-
-
 def _draw_maps(
     plots: Plots,
     dc_values: NDArray[np.float64],
     frequencies: NDArray[np.float64],
     *,
-    unit: str,
+    display: BiasDisplay,
     corrected: bool,
 ) -> tuple[Figure, Callable[[NDArray[np.float64]], None]]:
     """Create the empty 2 × 2 maps and return them with the function that fills them.
@@ -278,8 +275,7 @@ def _draw_maps(
         ax.grid(False)
         viewers.append(live_heatmap(ax, clim=(0, 1), cmap="viridis"))
     for ax in fig.axes[2:]:
-        ax.set_xlabel(f"Coupler bias ({unit})")
-        ax.locator_params(axis="x", nbins=5)  # Labels in A are long.
+        ax.set_xlabel(f"Coupler bias ({display.unit})")
     for ax in fig.axes[::2]:
         ax.set_ylabel("Common probe RF (MHz)")
         ax.ticklabel_format(axis="y", useOffset=False, style="plain")
@@ -298,7 +294,7 @@ def _draw_maps(
         # bright band takes most of the color scale and hides the transitions.
         contrast = minus_background(maps, axis=2)
         for viewer, values in zip(viewers, contrast, strict=True):
-            viewer.set(dc_values, frequencies, values)
+            viewer.set(dc_values * display.factor, frequencies, values)
         measured = contrast[np.isfinite(contrast)]
         if measured.size:
             for image in images:
@@ -307,7 +303,9 @@ def _draw_maps(
     return fig, fill
 
 
-def _draw_alignment(fig: Figure, alignment: CouplerAlignment, *, unit: str) -> None:
+def _draw_alignment(
+    fig: Figure, alignment: CouplerAlignment, display: BiasDisplay
+) -> None:
     """Mark both symmetric biases on every map, or say why there are none."""
     if alignment.failure is not None:
         fig.supxlabel(f"Not aligned: {alignment.failure}", fontsize=13, color="#a02020")
@@ -315,13 +313,17 @@ def _draw_alignment(fig: Figure, alignment: CouplerAlignment, *, unit: str) -> N
         return
     lines = alignment.lines
     for ax in fig.axes[:4]:
-        ax.axvline(lines.flux_int, color="blue", ls="--", label="Integer flux")
-        ax.axvline(lines.flux_half, color="red", ls="--", label="Half flux")
+        ax.axvline(
+            lines.flux_int * display.factor, color="blue", ls="--", label="Integer flux"
+        )
+        ax.axvline(
+            lines.flux_half * display.factor, color="red", ls="--", label="Half flux"
+        )
     fig.legend(handles=fig.axes[0].get_lines(), loc="upper right", ncols=2)
     fig.supxlabel(
-        f"Integer flux = {lines.flux_int:.6g} {unit} · "
-        f"Half flux = {lines.flux_half:.6g} {unit} · "
-        f"Flux period = {lines.flux_period:.6g} {unit}",
+        f"Integer flux = {display.text(lines.flux_int)} · "
+        f"Half flux = {display.text(lines.flux_half)} · "
+        f"Flux period = {display.text(lines.flux_period)}",
         fontsize=13,
     )
 
@@ -403,7 +405,7 @@ class HeraldedSpectroscopyFluxDepExp(
             context.plots,
             dc_values,
             frequencies,
-            unit=_unit_text(config),
+            display=bias_display(dc_values, config.dc_unit),
             corrected=confusions is not None,
         )
         fig.show()
@@ -540,16 +542,22 @@ class HeraldedSpectroscopyFluxDepExp(
         maps = np.stack(
             [_return_spectra(counts, confusions) for counts in result.sums], axis=1
         )
-        alignment = align_coupler_flux(result.dc_values, maps, options)
+        display = bias_display(result.dc_values, cfg.dc_unit)
+        alignment = align_coupler_flux(result.dc_values, maps, options, display)
 
         # 2. Draw the Live maps with both symmetric biases, or the reason for none.
         fig, fill = _draw_maps(
             plots,
             result.dc_values,
             result.frequencies,
-            unit=_unit_text(cfg),
+            display=display,
             corrected=confusions is not None,
         )
         fill(maps)
-        _draw_alignment(fig, alignment, unit=_unit_text(cfg))
+        _draw_alignment(fig, alignment, display)
+        before = bias_before_run(source.metadata, cfg.dc_device)
+        if before is not None:
+            fig.suptitle(
+                f"{fig.get_suptitle()}\nBias before this Run = {display.text(before)}"
+            )
         return alignment

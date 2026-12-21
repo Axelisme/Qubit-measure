@@ -8,6 +8,7 @@ from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import Adapter, Analysis, AnalyzeRequest, Guide
 from zcu_tools.plotting.plots import Plots
 
+from .._conditional_spectra import SpectroscopyAnalysis
 from .core import (
     SpectroscopyCfg,
     SpectroscopyExp,
@@ -21,7 +22,7 @@ SpectroscopyRun: TypeAlias = RunRecord[SpectroscopyCfg, SpectroscopyResult]
 
 def _analyze(
     req: AnalyzeRequest[SpectroscopyRun, SpectroscopyOptions], *, plots: Plots
-) -> None:
+) -> SpectroscopyAnalysis:
     """Fit saved cfg and counts only; current aliases, Form and library are ignored."""
     return SpectroscopyExp().analyze(req.run_result, req.analyze_params, plots=plots)
 
