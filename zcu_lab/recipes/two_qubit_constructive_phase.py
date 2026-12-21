@@ -87,8 +87,9 @@ async def two_qubit_constructive_phase(
     Set target_state, relative_phase_range in deg and duration_range in us.
     Both point counts set Form Expts. Omission keeps the Reset value. Null
     ranges clear both bounds; other nulls pass to the Form. Use overrides for
-    the gate and reset; Xπ and readout come from the library as saved. Ask about Primary writeback only when the fit identifies
-    a relative phase. Save after a completed Run, even if phase is unresolved.
+    the gate and reset; Xπ and readout come from the library as saved. Ask
+    about Primary writeback only when the fit identifies a relative phase.
+    Save after a completed Run, even if phase is unresolved.
     """
     tab = session.open_tab(
         "two_qubit/constructive_phase",

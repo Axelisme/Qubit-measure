@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-21 | `b79f64152` | [Constructive phase 新增目標態，長度軸改存實際播放值](2026-12-21-constructive-phase.md) | Tag `two_qubit/constructive_phase`；`cfg_schema_version` 7.0 → 7.1；cfg 有 `target_state` | 7.0 檔照讀，缺項還原為 `ee`，不改原檔。舊檔的長度軸是要求值，速率的刻度可能偏掉，最快相位不受影響。 |
 | 2026-12-21 | `75102f510` | [Conditional spectroscopy vs. coupler bias](2026-12-21-conditional-spectroscopy-flux-dep.md)，一般版與 Heralded 版 | Tag `two_qubit/conditional_spectroscopy_flux_dep`、`two_qubit/conditional_spectroscopy_flux_dep_heralded`；`cfg_schema_version: 1.0`；變數 `sums` 有 `DC source value` 軸；cfg 有 `dc_device`、`dc_unit`、`dc` | 新 tag，沒有同名舊格式要轉換。 |
 | 2026-12-21 | `afe69f71d` | [條件頻譜移除 DC 掃描與 contrast 開關](2026-12-21-conditional-spectroscopy.md)。Heralded 版改為先 herald 再打 X mask。 | Tag `two_qubit/conditional_spectroscopy`：`cfg_schema_version` 9.0 → 10.0。Tag `two_qubit/conditional_spectroscopy_heralded`：5.0 → 6.0，`sums` 有 `X mask (0=II, 1=IX, 2=XI, 3=XX)` 軸。兩者的 `sums` 都少了 `DC source value (inactive if dc_device=null)` 軸，cfg 沒有 `dc_device`、`dc_unit`、`dc`、`contrast` | 現行 Load 因軸數不同拒絕舊檔，不轉檔。用 `6f32e1ece` 離線讀取。 |
 | 2026-12-21 | `edbd760e8` | [Idle ZZ vs. coupler bias](2026-12-21-idle-zz-flux-dep.md) | Tag `two_qubit/idle_zz_flux_dep`；`cfg_schema_version: 1.0`；變數 `sums` 有 `DC source value` 軸；cfg 有 `dc_device`、`dc_unit`、`dc` | 新 tag，沒有同名舊格式要轉換。 |
