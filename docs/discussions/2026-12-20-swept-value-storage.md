@@ -5,6 +5,7 @@ superseded_by: null
 related:
   - docs/adr/0083-program-macros-and-timelines.md
   - lib/zcu_tools/program/v2/README.md
+  - lib/zcu_tools/program/v2/sweep-storage.md
   - lib/zcu_tools/program/v2/_timeline_runtime.py
   - lib/zcu_tools/program/v2/macro/structure.py
   - docs/discussions/2026-10-31-timeline-variable-model.md

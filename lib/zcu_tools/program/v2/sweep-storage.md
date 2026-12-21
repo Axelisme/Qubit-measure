@@ -6,7 +6,7 @@
 
 **規則。** `MyProgramV2` 和 `TimelineProgramV2` 用同一套規則替掃描配置 register 和 DMEM，依序決定三件事，各點送到硬體的值不變：
 
-1. 沒有指令讀的值不配置。查表時間加延遲、扣推進量和取最大值，都先在編譯期逐點算成整數 cycles。
+1. 沒有指令讀的值不配置。同一個 loop 的查表時間加延遲、扣推進量或取最大值時，只對結果的整數 cycles 判斷是否需要儲存。
 2. 取整成硬體字後，相鄰點的差固定，就在 loop 收尾加這個差，不放 DMEM 表。這只改儲存方式。即使輸入或中間結果等距，`TableParam` 仍逐點取整，不提前套用線性掃描的步長截斷。頻率、gain 和時間都適用，例外見下文。
 3. 相同的資料共用一份，條件見下表。
 
@@ -31,7 +31,7 @@
 
 兩種 Program 都按每次發射隔離編譯器管理的時間、operand 和查詢紀錄。重用同一個自訂 macro 時，作者欄位指向的物件仍然共享。若 `translate` 需要這次發射的資料，在 `preprocess` 用 `self.cache = {"start": start}` 建立新容器。寫入既有的 `self.cache["start"]` 會讓後一次發射覆蓋前一次的值。
 
-同一個 loop 的查表時間合併後，結果一律在編譯期逐點算好，再照上面的規則決定放哪裡。原來的值已在 register 裡時，也不改在板上比較。DMEM 不夠時拋 `TProcMemoryError`。[`ProgramResourcesMixin`](resources.py) 決定時間和波形掃描能否用固定步長，並配置 register 和 DMEM。[`MarkedOpenLoop` 和 `MarkedCloseLoop`](macro/structure.py) 提供波形欄位的硬體限制，記錄各 loop 的更新目標並在收尾執行更新。`TimelineProgramV2` 用 [`RuntimeEnd`](_timeline_runtime.py) 和 [`CycleTable`](table_param.py) 表示編譯期的時間。
+同一個 loop 與跨 loop 的時間在哪裡合併，見 [ADR-0083〈Runtime end 與範圍證明〉](../../../../docs/adr/0083-program-macros-and-timelines.md#runtime-end-與範圍證明)。原值已在 register 裡也不改變這個分工。DMEM 不夠時拋 `TProcMemoryError`。[`ProgramResourcesMixin`](resources.py) 決定時間和波形掃描能否用固定步長，並配置 register 和 DMEM。[`MarkedOpenLoop` 和 `MarkedCloseLoop`](macro/structure.py) 提供波形欄位的硬體限制，記錄各 loop 的更新目標並在收尾執行更新。`TimelineProgramV2` 用 [`RuntimeEnd`](_timeline_runtime.py) 和 [`CycleTable`](table_param.py) 表示編譯期的時間。
 
 直接繼承 `MyProgramV2` 的 Program 沿用 QICK 的時間算法，它比較整段掃描的範圍，不逐點比較。因此會推進 reference 或記錄 channel 結尾的查表時間拋 `TypeError`，要改用 `TimelineProgramV2`：`delay`、`delay_auto`、`pulse` 的起點與長度，以及 ADC `trigger` 的起點。查表的頻率、相位和 gain 可以用。`pulse_by_reg` 和 `send_readoutconfig` 不記錄結尾，起點可以用查表。起點只在直接加進程式的 pulse 和 trigger 上檢查；自訂 macro 在自己內部再執行的 pulse 若起點早於前一個輸出的結尾，檢查不到。
 
