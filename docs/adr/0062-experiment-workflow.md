@@ -44,7 +44,7 @@ Engine 接受顯式 Stop 或未帶序號與 expected 的根取消時，先在 ow
 
 ## 裝置讀回
 
-**規則。** Workflow Start 的表單用 DeviceService 的型別化快取，不逐台讀裝置，也不把快照寫入啟動 journal。每次 `run_core` 在該次 workflow lease 內、呼叫 core 前讀一次全部已連線裝置，不以快取替代。快照交給 `RunRecord.metadata` 與 native saver，不進 operation 或 commit 信封，也不更新 GUI State。讀回失敗的處置見 [Workflow〈Operation 與控制〉](../../lib/zcu_tools/experiment/workflows/README.md#operation-與控制)。
+**規則。** Workflow Start 的表單用 DeviceService 的型別化快取，不逐台讀裝置，也不把快照寫入啟動 journal。每次 `run_core` 在該次 workflow lease 內、呼叫 core 前讀一次全部已連線裝置，不以快取替代。快照交給 `RunRecord.metadata` 與 native saver，不進 operation 或 commit 信封，也不更新 GUI State。讀回失敗的處置見 [Experiment〈擷取 Run 證據〉](../../lib/zcu_tools/experiment/README.md#擷取-run-證據)。
 
 Measure 宿主在 workflow 完成、失敗或取消並交還硬體後，沿用單次 Run 的[背景裝置讀回](0076-device-activity-and-readback.md#活動資訊與數值讀回)。讀回只更新觀察快取，不是 Engine 的終局條件，也不改當次 capture 或保存的 provenance。讀值不承諾跨欄位、跨裝置或跨程序的原子性，也不是硬體復原指令。
 
