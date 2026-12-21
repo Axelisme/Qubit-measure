@@ -5,7 +5,6 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from ._model import pair_moments
 from .stats import ReadoutChainSums, complex_statistic
 
 
@@ -30,6 +29,9 @@ def readout_chain_correlation(
     A zero pooled covariance gives angle zero. No population or fit model is
     used. Points without adjacent pairs or resolved projected variance give NaN.
     """
+    # Statistics-only callers should not load the model and its Numba kernels.
+    from ._model import pair_moments
+
     measured = sums.block_counts > 0
     rows = sums.sums[measured]
     blocks = sums.block_counts[measured]

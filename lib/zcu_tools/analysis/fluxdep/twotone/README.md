@@ -8,7 +8,7 @@
 
 輸入須是有限複數 IQ、device-major，頻率用等距 GHz。[偵測器](detect.py) 的來源 1 在單條 trace 的 |z| 找峰；來源 2 用不同斜率的局部窗沿相鄰 trace 累加複數訊號，取最佳分數 S 找弱線。兩者共用[逐 trace 白化訊號](#twotone-先白化再共用訊號)。固定頻率的 spur 也可能通過，因為[跨 trace 的相關視為訊號](#twotone-把跨-trace-的相關視為訊號)，須看譜和選區。
 
-各來源按自己的檢定數計算峰高門檻。調整 NFA 前先讀 [J3 的誤報預算與空結果](../guide.md#twotone-automatic-point-picking)。要區分原始候選與去重後的點，讀 [`TwoToneDetection`](detect.py) 的 candidate 和 points 欄位。
+各來源按自己的檢定數計算峰高門檻。NFA 預設為 1，代表純雜訊下的名目誤報預算，不保證假點數量。調大會放寬門檻，有檢定格時不能超過檢定數。視窗及斜率單位見 [`TwoToneDetectorParams`](detect.py)。視窗太窄、沒有可搜尋內區或來源 2 缺可估雜訊時，空結果不代表沒有譜線。要區分原始候選與去重後的點，讀 [`TwoToneDetection`](detect.py) 的 candidate 和 points 欄位。
 
 ## 遮罩與重算
 

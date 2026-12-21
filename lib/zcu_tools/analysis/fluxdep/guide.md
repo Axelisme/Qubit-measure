@@ -65,11 +65,10 @@ spectrum_type = "OneTone"
 
 ### TwoTone automatic point picking
 
-Use finite complex IQ in device-major order and evenly spaced frequencies in GHz. Inspect the picks on the spectrum: a fixed-frequency spur can pass. An empty result can mean the signal window is too narrow, no interior bins remain or the second source lacks a noise estimate.
-
-NFA defaults to 1. It sets a nominal false-alarm budget under the noise model, not a guaranteed count of false picks. Increasing it relaxes the threshold. Where tests exist, do not exceed their count. See [detector parameters](twotone/detect.py) for window and slope units.
+Check the [IQ layout, frequency spacing and NFA limits](twotone/README.md#兩個來源與門檻) before running the detector. Inspect both unexpected picks and empty regions against the spectrum before saving.
 
 ```python
+from zcu_tools.analysis.fluxdep.twotone import make_twotone_state, project_twotone_detection
 from zcu_tools.analysis.fluxdep.twotone.detect import (
     TwoToneInputs,
     default_twotone_params,
@@ -77,16 +76,21 @@ from zcu_tools.analysis.fluxdep.twotone.detect import (
 )
 
 two = TwoToneInputs(inputs)
-detected = detect_twotone(two, default_twotone_params(two))
-point_devs, point_freqs_ghz = detected.points
+state = make_twotone_state(two, default_twotone_params(two))
+detected = detect_twotone(two, state.params)
+# To restrict the selection, set state.mask[:] to your reviewed boolean grid here.
+view = project_twotone_detection(detected, state)
+point_devs, point_freqs_ghz = view.result.dev_values, view.result.freqs
 spectrum_type = "TwoTone"
 ```
 
-Use `detected.points` for the merged, deduplicated picks. Review the selected region after merging. To edit the mask without rerunning detection, see [selection and reuse](twotone/README.md#遮罩與重算). Continue with the same checkpoint block as for OneTone.
+The initial mask keeps all cells. To exclude regions, use a device-by-frequency mask on the J2 grid (True keeps a cell). After each edit, rerun the projection and take both arrays from `view.result` before writing the checkpoint. [Reusing a detection](twotone/README.md#遮罩與重算) avoids rerunning the detector.
 
 ### Write the checkpoint
 
 Use the absolute source path as the key and set `device` to the instrument name. Keep the original arrays in the session. Build a separate [SpectrumResult](README.md#per-spectrum-calibration) for search and overlays.
+
+Set `flux_jump` for each scan in acquisition order: True marks a jump from the preceding scan. Supply `device_snapshot` from that acquisition, never from live settings. Keep all numeric devices as a mapping from names to [DeviceSnapshotValue](models.py) records with value and unit. Use `None` for an unrecorded snapshot and `{}` for a recorded but empty one. These inputs determine the [predictor frame](flux_frame.md#推導-predictor-flux-frame) at export.
 
 ```python
 from zcu_tools.analysis.fluxdep.models import NativePoints
@@ -95,6 +99,7 @@ from zcu_tools.simulate import value2flux
 
 session.spectrums[name] = FluxdepSpectrum(
     spec_type=spectrum_type, device=device, unit=native.unit,
+    flux_jump=flux_jump, device_snapshot=device_snapshot,
     dev_values=native.dev_values, freqs_ghz=native.freqs_mhz / 1e3, signals=native.signals,
     alignment=FluxdepAlignment(half=alignment.flux_half, integer=alignment.flux_int, period=alignment.flux_period),
     points=NativePoints(dev_values=point_devs, freqs=point_freqs_ghz),
@@ -147,14 +152,15 @@ result = search_database(spectrum_points(spectrums), database, transitions, boun
 
 ## J5: Inspect the fit
 
-Build a flux grid for the overlay. The result preserves point order and unfolded coordinates in `result.fluxs` and `result.freqs`. Use the [fit overlay](../../plotting/fluxdep/README.md#fit-overlay) and [search diagnostics](../../plotting/fluxdep/README.md#search-diagnostics) to check explained points and coarse scores.
+Cover every aligned spectrum with the overlay grid. The optional device axis below uses the last scan as its reference. The result preserves point order and unfolded coordinates in `result.fluxs` and `result.freqs`. Use the [fit overlay](../../plotting/fluxdep/README.md#fit-overlay) and [search diagnostics](../../plotting/fluxdep/README.md#search-diagnostics) to check explained points and coarse scores.
 
 ```python
 from matplotlib.figure import Figure
 from zcu_tools.analysis.fluxdep.models import fit_model_energies
 from zcu_tools.plotting.fluxdep.fit import render_fit_figure
 
-t_fluxs = np.linspace(float(aligned["spectrum"]["fluxs"].min()), float(aligned["spectrum"]["fluxs"].max()), 301)
+axes = [scan["spectrum"]["fluxs"] for scan in spectrums.values()]
+t_fluxs = np.linspace(min(float(x.min()) for x in axes), max(float(x.max()) for x in axes), 301)
 energies = fit_model_energies(result.params, t_fluxs, [transitions])
 fig = Figure(figsize=(8, 5))
 render_fit_figure(
