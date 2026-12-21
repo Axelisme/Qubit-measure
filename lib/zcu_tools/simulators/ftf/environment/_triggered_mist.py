@@ -8,10 +8,10 @@ from typing import NamedTuple
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.simulate.adc import ReadoutPulse, adc_to_device_time_ns
+from zcu_tools.simulate.adc import ReadoutPulse
 from zcu_tools.simulate.boundary import CancellationQuery
 from zcu_tools.simulate.evolution import Cancelled
-from zcu_tools.simulators.ftf.environment._photon_bins import (
+from zcu_tools.simulate.photon_bins import (
     flat_photon_bins,
     photon_bins,
 )
@@ -22,6 +22,7 @@ from zcu_tools.simulators.ftf.environment._photon_mist import (
 from zcu_tools.simulators.ftf.environment.photon_limits import FTFPhotonMonitor
 from zcu_tools.simulators.ftf.environment.template import FTFModelFacts, FTFTemplatePlan
 from zcu_tools.simulators.ftf.physics import transfer_from_rates
+from zcu_tools.simulators.readout_timing import sample_window
 
 
 @dataclass(frozen=True)
@@ -84,19 +85,12 @@ def _sample_window(
     The midpoint of this extent need not be any individual ADC window's midpoint.
     An event without any observed samples has no window.
     """
-    starts, stops = [], []
+    windows = []
     for readout in plan.readouts:
         batch = readout.batch
         read = batch.events[batch.content_index[point]][event]
-        delay = batch.model.receiver.time_of_flight_ns
-        for grid in read.grids:
-            starts.append(
-                adc_to_device_time_ns(float(grid.times_ns[0]), time_of_flight_ns=delay)
-            )
-            stops.append(
-                adc_to_device_time_ns(float(grid.times_ns[-1]), time_of_flight_ns=delay)
-            )
-    return (min(starts), max(stops)) if starts else None
+        windows.append((read.grids, batch.model.receiver.time_of_flight_ns))
+    return sample_window(windows)
 
 
 def _extra_transfer(rates: NDArray[np.float64]) -> NDArray[np.float64] | None:

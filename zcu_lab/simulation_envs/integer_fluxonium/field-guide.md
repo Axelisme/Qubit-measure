@@ -456,11 +456,12 @@ The zero difference shows tolerance insensitivity for those routes only.
 It does not bound RWA error or establish full-drive integration convergence.
 
 The single-fluxonium backend supports terminal readout and triggered
-mid-sequence projective readout. An untriggered cavity drive raises an error;
-the backend does not model its Stark shifts or backaction. Each read starts from
-vacuum. If the [ADC warns about residual photons](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads), increase
-`post_delay` to let the field decay. Residual fields do not affect simulated IQ
-or qubit evolution.
+mid-sequence projective readout. An untriggered cavity drive contributes
+[MIST](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#投影近似)
+without a projection or an extra ADC event. The backend omits its Stark shift
+and measurement dephasing. Each read starts from vacuum. If the [ADC warns about residual photons](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads), increase
+`post_delay` to let the field decay. Ringdown can change populations through MIST,
+but its field does not carry into the next IQ response.
 The characterization did not scan resonator photon cutoff, nonlinear response,
 MIST, flux away from zero, fast flux, long sequences, receiver background or
 other circuit parameters. Cavity thermal occupation zero does not mean the

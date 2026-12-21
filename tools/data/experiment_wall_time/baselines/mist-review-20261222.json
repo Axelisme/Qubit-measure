@@ -1,0 +1,225 @@
+{
+  "method": "Local nonexclusive CPU diagnostic on 11 points, two independently primed processes per version. Rows report the second Run after in-process priming. Cold disk priming is shared within each pair. Compare mean wall times within this series only. CPU slot and competing load vary; these times do not demonstrate a speedup.",
+  "scope": "Both builds already include MIST. This measures review fixes only, not the full migration, and does not replace the missing historical controls. The separate Six mux exception still applies.",
+  "inputs": "For single and integer use historical_controls.<name>.input; for six-mux use six_mux.input. All four effective input hashes per case match the respective input_sha256 in mist-readout-20261222.json. Both versions used the same Run harness. The later operation_result API change reads the settled result after the terminal event; these timings are not measurements of that later host.",
+  "before": {
+    "single": [
+      {
+        "commit": "3ab3b3fbcf65f17718be700808fea7b812ee2ad3",
+        "tree": "4348062e2575be7cad69818b05024eb8272ea9ae",
+        "cpus": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "started_utc": "2026-12-21T18:28:04.782905+00:00",
+        "cold_s": 10.446574116002012,
+        "prime_s": 0.8363756440012367,
+        "wall_s": 0.4001317160000326,
+        "core_s": 0.04956174999824725,
+        "acquires": 1,
+        "points": 11
+      },
+      {
+        "commit": "3ab3b3fbcf65f17718be700808fea7b812ee2ad3",
+        "tree": "4348062e2575be7cad69818b05024eb8272ea9ae",
+        "cpus": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "started_utc": "2026-12-21T18:28:15.129057+00:00",
+        "cold_s": 10.446574116002012,
+        "prime_s": 0.8183213180018356,
+        "wall_s": 0.34920924000107334,
+        "core_s": 0.03605525199600379,
+        "acquires": 1,
+        "points": 11
+      }
+    ],
+    "integer": [
+      {
+        "commit": "3ab3b3fbcf65f17718be700808fea7b812ee2ad3",
+        "tree": "4348062e2575be7cad69818b05024eb8272ea9ae",
+        "cpus": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "started_utc": "2026-12-21T18:28:43.865771+00:00",
+        "cold_s": 10.147123564998765,
+        "prime_s": 0.6852847970003495,
+        "wall_s": 0.22776833999887458,
+        "core_s": 0.02732801400270546,
+        "acquires": 1,
+        "points": 11
+      },
+      {
+        "commit": "3ab3b3fbcf65f17718be700808fea7b812ee2ad3",
+        "tree": "4348062e2575be7cad69818b05024eb8272ea9ae",
+        "cpus": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "started_utc": "2026-12-21T18:28:53.623389+00:00",
+        "cold_s": 10.147123564998765,
+        "prime_s": 0.6933268390021112,
+        "wall_s": 0.2504977849966963,
+        "core_s": 0.032831002994498704,
+        "acquires": 1,
+        "points": 11
+      }
+    ],
+    "six-mux": [
+      {
+        "commit": "3ab3b3fbcf65f17718be700808fea7b812ee2ad3",
+        "tree": "4348062e2575be7cad69818b05024eb8272ea9ae",
+        "cpus": [
+          4,
+          5,
+          6,
+          7
+        ],
+        "started_utc": "2026-12-21T18:29:21.794498+00:00",
+        "cold_s": 9.729332146998786,
+        "prime_s": 8.216579298001307,
+        "wall_s": 7.872414993002167,
+        "core_s": 0.7622798659576802,
+        "acquires": 11,
+        "points": 11
+      },
+      {
+        "commit": "3ab3b3fbcf65f17718be700808fea7b812ee2ad3",
+        "tree": "4348062e2575be7cad69818b05024eb8272ea9ae",
+        "cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "started_utc": "2026-12-21T18:29:49.137917+00:00",
+        "cold_s": 9.729332146998786,
+        "prime_s": 4.959934160000557,
+        "wall_s": 4.739429958997789,
+        "core_s": 0.468578742002137,
+        "acquires": 11,
+        "points": 11
+      }
+    ]
+  },
+  "after": {
+    "single": [
+      {
+        "commit": "98f62fe66f98b75ce48df98162ac601031abccde",
+        "tree": "b0c391a023d965a07e5702c9b62ba986e3771fb4",
+        "cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "started_utc": "2026-12-21T18:43:22.087183+00:00",
+        "cold_s": 6.319519882003078,
+        "prime_s": 0.5108579999978247,
+        "wall_s": 0.21779726200111327,
+        "core_s": 0.02250389700202504,
+        "acquires": 1,
+        "points": 11
+      },
+      {
+        "commit": "98f62fe66f98b75ce48df98162ac601031abccde",
+        "tree": "b0c391a023d965a07e5702c9b62ba986e3771fb4",
+        "cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "started_utc": "2026-12-21T18:43:28.077525+00:00",
+        "cold_s": 6.319519882003078,
+        "prime_s": 0.48792720200071926,
+        "wall_s": 0.2141930389989284,
+        "core_s": 0.022631848998571513,
+        "acquires": 1,
+        "points": 11
+      }
+    ],
+    "integer": [
+      {
+        "commit": "98f62fe66f98b75ce48df98162ac601031abccde",
+        "tree": "b0c391a023d965a07e5702c9b62ba986e3771fb4",
+        "cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "started_utc": "2026-12-21T18:43:45.260235+00:00",
+        "cold_s": 6.185494502999063,
+        "prime_s": 0.4133484169979056,
+        "wall_s": 0.1413417429976107,
+        "core_s": 0.0185044910031138,
+        "acquires": 1,
+        "points": 11
+      },
+      {
+        "commit": "98f62fe66f98b75ce48df98162ac601031abccde",
+        "tree": "b0c391a023d965a07e5702c9b62ba986e3771fb4",
+        "cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "started_utc": "2026-12-21T18:43:50.948878+00:00",
+        "cold_s": 6.185494502999063,
+        "prime_s": 0.4134535700031847,
+        "wall_s": 0.1463379669985443,
+        "core_s": 0.018703872003243305,
+        "acquires": 1,
+        "points": 11
+      }
+    ],
+    "six-mux": [
+      {
+        "commit": "98f62fe66f98b75ce48df98162ac601031abccde",
+        "tree": "b0c391a023d965a07e5702c9b62ba986e3771fb4",
+        "cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "started_utc": "2026-12-21T18:44:07.179976+00:00",
+        "cold_s": 5.013311601000169,
+        "prime_s": 4.872318835998158,
+        "wall_s": 5.658350346002408,
+        "core_s": 0.5812940960422566,
+        "acquires": 11,
+        "points": 11
+      },
+      {
+        "commit": "98f62fe66f98b75ce48df98162ac601031abccde",
+        "tree": "b0c391a023d965a07e5702c9b62ba986e3771fb4",
+        "cpus": [
+          0,
+          1,
+          2,
+          3
+        ],
+        "started_utc": "2026-12-21T18:44:23.987537+00:00",
+        "cold_s": 5.013311601000169,
+        "prime_s": 5.126917775000038,
+        "wall_s": 4.647710133001965,
+        "core_s": 0.45735777805020916,
+        "acquires": 11,
+        "points": 11
+      }
+    ]
+  }
+}

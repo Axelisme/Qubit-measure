@@ -10,6 +10,7 @@ from zcu_tools.simulate.evolution import SegmentShift, TimelineBatch, first_cont
 from zcu_tools.simulators.ftf.environment._span_mist import SpanMist
 from zcu_tools.simulators.ftf.environment.photon_limits import FTFPhotonMonitor
 from zcu_tools.simulators.ftf.physics import CavityDrive
+from zcu_tools.simulators.readout_timing import probe_boundary
 
 
 def drive_onsets(
@@ -31,18 +32,10 @@ def control_boundaries(
 ) -> tuple[TimelineBatch, tuple[float, ...]]:
     """Cut each read interval at its first control, nonzero probe, or next read."""
     stops = (*reads[1:], float(batch.end_ns[0]))
-    probe_starts = tuple(
-        p.start_ns for p in probes if p.amplitude != 0 and p.end_ns > p.start_ns
-    )
     controls = []
     for start, stop in zip(reads, stops, strict=True):
         control = float(first_control_ns(batch, start, stop, dc_flux=dc_flux)[0])
-        controls.append(
-            min(
-                (onset for onset in probe_starts if start <= onset < control),
-                default=control,
-            )
-        )
+        controls.append(probe_boundary(probes, start, control))
     existing = batch.segment_boundaries[0] if batch.segment_boundaries else ()
     # A filtered ramp can leave DC inside an Evolution span.
     boundaries = tuple(sorted(set(existing).union(controls)))

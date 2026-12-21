@@ -24,6 +24,12 @@ from zcu_tools.simulate.evolution import (
     first_control_ns,
     merge_path_diagnostics,
 )
+from zcu_tools.simulate.photon_transitions import apply_to_density
+from zcu_tools.simulators.single_fluxonium.environment._mist import (
+    CavityMist,
+    ReadEffects,
+    control_onsets,
+)
 from zcu_tools.simulators.single_fluxonium.environment.template import (
     SingleFluxoniumPlan,
 )
@@ -62,9 +68,22 @@ class ProjectionEvolution:
     """
 
     readout: ProjectionChain
+    start_populations: tuple[NDArray[np.float64], ...]
+    """Flat point-by-state marginals before each sampling-window kick."""
     paths: PathDiagnostics
     routing_facts: tuple[RoutingFacts, ...]
     diagnostics: ProjectionDiagnostics
+
+    def terminal_populations(self) -> NDArray[np.float64]:
+        """Propagate the initial marginal to the terminal read in request point order."""
+        probabilities = self.readout.initial
+        for transition in self.readout.transitions:
+            probabilities = np.einsum("...s,...st->...t", probabilities, transition)
+        return probabilities
+
+    def __post_init__(self) -> None:
+        for populations in self.start_populations:
+            populations.setflags(write=False)
 
 
 class ProjectionRunner:
@@ -96,6 +115,7 @@ class ProjectionRunner:
         self.engine, self.source, self.basis = engine, source, basis
         self.floor, self.cancel = floor, cancel
         self.capture = capture
+
         self.paths: list[PathDiagnostics] = []
         self.evolve_wall_s: float | None = None
         self._routing_facts: list[RoutingFacts] = []
@@ -124,12 +144,39 @@ class ProjectionRunner:
         order = [indices[int(point)] for point in batch.points]
         return result.densities[order]
 
+    def _advance_with_kicks(
+        self,
+        batch: TimelineBatch,
+        families: Collection[str] | None,
+        kicks: dict[int, list[tuple[float, NDArray[np.float64]]]],
+    ) -> NDArray[np.complex128]:
+        if not kicks:
+            return self._advance(batch, families)
+        # Preserve absolute carrier time and hand the kicked DC density to
+        # the next control without projecting away its coherence.
+        output = []
+        for index, point in enumerate(batch.points):
+            row = batch.select_points([index])
+            start, density = row.start_ns, row.initial_densities
+            for stop, transfer in kicks.get(int(point), []):
+                end = np.array([stop])
+                evolved = self._advance(_read_span(row, end, start, density), families)
+                density = apply_to_density(evolved[0], transfer)[None]
+                start = end
+            if density is None or start is None or start[0] < row.end_ns[0]:
+                density = self._advance(
+                    _read_span(row, row.end_ns, start, density), families
+                )
+            output.append(density[0])
+        return np.stack(output)
+
     def _departures(
         self,
         batch: TimelineBatch,
         controls: NDArray[np.float64],
         stops: NDArray[np.float64],
         adopted: NDArray[np.bool_],
+        kicks: dict[int, list[tuple[float, NDArray[np.float64]]]],
         families: Collection[str] | None,
     ) -> NDArray[np.float64]:
         points, states = adopted.shape
@@ -144,7 +191,9 @@ class ProjectionRunner:
             projected = np.zeros((len(selected), states, states), dtype=np.complex128)
             projected[:, state, state] = 1
             span = _read_span(subset, stops[selected], controls[selected], projected)
-            rows[selected, state] = self._populations(self._advance(span, families))
+            rows[selected, state] = self._populations(
+                self._advance_with_kicks(span, families, kicks)
+            )
         return rows
 
     def _populations(self, density: NDArray[np.complex128]) -> NDArray[np.float64]:
@@ -156,6 +205,7 @@ class ProjectionRunner:
         point_dims: tuple[int, ...],
         *,
         dc_flux: NDArray[np.float64],
+        mist: CavityMist | None = None,
         families: Collection[str] | None = None,
     ) -> ProjectionEvolution:
         """Evolve plans into one immutable chain in C-order point_dims layout.
@@ -163,9 +213,10 @@ class ProjectionRunner:
         Plans cover every request point once and share a chronological event
         count. dc_flux is the finite (loops,) absolute DC bias in Phi0 used to
         build the plans. families limits every evolution call to the same
-        allowlist; None allows all families. Prefix evolution gives the first
-        event's populations. Each later interval uses jump-only transfer up to
-        control onset or the next read. Only controlled points with population
+        allowlist; None allows all families. Pass mist for driven cavity transfers,
+        or omit it for the bare DC jump chain. Prefix evolution gives the first
+        event's populations. Each Evolution span passes the kicked DC density
+        to the next span before projection. Only controlled points with population
         at least floor for a given source state enter that state's solve. Zero
         floor includes even unpopulated states on controlled points. Invalid
         control inputs, numerical errors and cancellation propagate without a result.
@@ -174,24 +225,35 @@ class ProjectionRunner:
         events = len(plans[0].read_events)
         rates = self.source.model((0,)).rates_per_ns
         initial = np.empty((size, states))
+        starts = tuple(np.empty_like(initial) for _ in range(events))
         free_ns = [np.empty(size) for _ in range(events - 1)]
         departures = [np.empty((size, states, states)) for _ in range(events - 1)]
         continued: list[tuple[int, ...]] = [()] * size
         uncontinued: list[tuple[float, ...]] = [()] * size
-        for plan in plans:
+        for template, plan in enumerate(plans):
             points = plan.batch.points
             reads = tuple(read.end_ns for read in plan.read_events)
             prefix = _read_span(plan.batch, reads[0])
-            marginal = self._populations(self._advance(prefix, families))
+            kicks = {} if mist is None else mist.span_kicks(prefix, template, None)
+            marginal = self._populations(
+                self._advance_with_kicks(prefix, families, kicks)
+            )
+            boundaries = _control_boundaries(plan, reads, dc_flux, mist)
+            effects = (
+                None
+                if mist is None
+                else mist.read(template, 0, boundaries[0] if boundaries else None)
+            )
+            starts[0][points] = marginal
+            if effects is not None:
+                marginal = np.einsum("ps,pst->pt", marginal, effects.before)
             initial[points] = marginal
             counts = np.empty((len(points), events - 1), dtype=np.int64)
             losses = np.empty((len(points), events - 1))
             for event, (start, stop) in enumerate(pairwise(reads)):
-                controls = first_control_ns(plan.batch, start, stop, dc_flux=dc_flux)
-                free = controls - start
-                free_ns[event][points] = free
-                at_control = np.einsum(
-                    "ps,pst->pt", marginal, jump_transfer(rates, free)
+                controls = boundaries[event]
+                free_ns[event][points], at_control = _at_control(
+                    marginal, rates, controls - start, effects
                 )
                 controlled = (controls < stop)[:, None]
                 adopted = controlled & (at_control >= self.floor)
@@ -199,8 +261,27 @@ class ProjectionRunner:
                 losses[:, event] = np.where(controlled & ~adopted, at_control, 0).sum(
                     axis=-1
                 )
-                rows = self._departures(plan.batch, controls, stop, adopted, families)
-                departures[event][points] = rows
+                kicks = (
+                    {}
+                    if mist is None
+                    else mist.span_kicks(
+                        _read_span(plan.batch, stop), template, event, controls
+                    )
+                )
+                rows = self._departures(
+                    plan.batch, controls, stop, adopted, kicks, families
+                )
+                starts[event + 1][points] = np.einsum("ps,pst->pt", at_control, rows)
+                if effects is not None and mist is not None:
+                    onset = (
+                        boundaries[event + 1] if event + 1 < len(boundaries) else None
+                    )
+                    following = mist.read(template, event + 1, onset)
+                    rows = rows @ following.before
+                    departures[event][points] = effects.bridge @ rows
+                    effects = following
+                else:
+                    departures[event][points] = rows
                 marginal = np.einsum("ps,pst->pt", at_control, rows)
             for index, point in enumerate(points):
                 continued[point] = tuple(int(value) for value in counts[index])
@@ -215,6 +296,7 @@ class ProjectionRunner:
                     for values in departures
                 ),
             ),
+            starts,
             merge_path_diagnostics(self.paths),
             tuple(self._routing_facts),
             ProjectionDiagnostics(
@@ -224,6 +306,34 @@ class ProjectionRunner:
                 len(self.paths),
             ),
         )
+
+
+def _at_control(
+    marginal: NDArray[np.float64],
+    rates: NDArray[np.float64],
+    elapsed: NDArray[np.float64],
+    effects: ReadEffects | None,
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    free = elapsed if effects is None else effects.free_ns
+    pending = np.einsum("ps,pst->pt", marginal, jump_transfer(rates, free))
+    if effects is not None:
+        pending = np.einsum("ps,pst->pt", pending, effects.bridge)
+    return free, pending
+
+
+def _control_boundaries(
+    plan: SingleFluxoniumPlan,
+    reads: tuple[NDArray[np.float64], ...],
+    dc_flux: NDArray[np.float64],
+    mist: CavityMist | None,
+) -> list[NDArray[np.float64]]:
+    boundaries = []
+    for event, (start, stop) in enumerate(pairwise(reads)):
+        times = first_control_ns(plan.batch, start, stop, dc_flux=dc_flux)
+        if mist is not None and mist.coupled:
+            times = control_onsets(plan, event, times)
+        boundaries.append(times)
+    return boundaries
 
 
 def _read_span(

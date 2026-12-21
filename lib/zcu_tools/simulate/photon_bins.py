@@ -1,4 +1,4 @@
-"""Time integration bins shared by triggered and untriggered FTF MIST."""
+"""Time integration bins shared by triggered and untriggered MIST."""
 
 from itertools import combinations
 from math import ceil
@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 
 from zcu_tools.simulate.adc import ReadoutModel, ReadoutPulse, cavity_photons
 from zcu_tools.simulate.adc.cavity import cavity_flat_photons
-from zcu_tools.simulators.ftf.physics import PHOTON_LIMIT
+from zcu_tools.simulate.photon_transitions import PHOTON_LIMIT
 
 
 def _integration_edges(
@@ -81,6 +81,7 @@ def photon_bins(
     *,
     initial_field: NDArray[np.complex128] | None = None,
     split_ns: float | None = None,
+    max_amplitude_step: float = 0.5,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], int]:
     """Return midpoint photons (bin, state, cavity), ns widths and split index.
 
@@ -92,8 +93,11 @@ def photon_bins(
     read, well-separated simultaneous flat tones from vacuum add as photons
     only if the sum of the weaker field amplitudes is small on the seed grid.
     A supplied initial field always retains coherent propagation. Invalid
-    fields or pulse data fail in cavity_photons.
+    fields or pulse data fail in cavity_photons. max_amplitude_step sets
+    the positive finite target change in sqrt(photons) per subdivision.
     """
+    if not np.isfinite(max_amplitude_step) or max_amplitude_step <= 0:
+        raise ValueError("expected a positive finite amplitude step")
     start, _ = span
     linewidth = float(np.max(model.kappa_external_per_ns + model.kappa_internal_per_ns))
 
@@ -124,7 +128,11 @@ def photon_bins(
         seed_photons = cavity_photons(model, pulses, edges, initial_field, start)
 
     refined = _refined_edges(
-        edges, np.sqrt(seed_photons), amplitude_step=0.125 if separate else 0.5
+        edges,
+        np.sqrt(seed_photons),
+        amplitude_step=min(0.125, max_amplitude_step)
+        if separate
+        else max_amplitude_step,
     )
     durations = np.diff(refined)
     # Distinct bins may round to the same midpoint at a coincident boundary.
