@@ -214,6 +214,14 @@ def fit_shared(
         fit.limits[parameter.name] = parameter.limits
     fit.migrad(ncall=max_calls)
     fit.hesse()
+    if (
+        fit.fmin is not None
+        and fit.fmin.is_above_max_edm
+        and not fit.fmin.has_reached_call_limit
+    ):
+        # HESSE found that MIGRAD stopped just short of its goal; finish from here.
+        fit.migrad(ncall=max_calls)
+        fit.hesse()
     fval = fit.fval
     fmin = fit.fmin
     if fval is None or fmin is None:
