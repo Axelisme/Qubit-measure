@@ -6,15 +6,20 @@ ZCU-Tools 用於 ZCU216／QICK 的量子量測。工作站執行 GUI、Notebook�
 
 ## 安裝並啟動量測 GUI
 
-在工作站的 checkout 根目錄執行。預設 Python 是 3.13，只需要指定 `gui` extra。要用離線環境時，先安裝，再用下方離線步驟取代第二行的預設啟動命令。
+在工作站的 checkout 根目錄安裝。預設 Python 是 3.13，只需要指定 `gui` extra。
 
 ```bash
 uv sync --directory . --locked --no-dev --extra gui
-uv run --directory . --no-sync -- python -m apps.measure
 ```
 
-- 只做離線練習，從[模擬環境](zcu_lab/simulation_envs/README.md)選模型，依該環境的 startup 步驟啟動，不必連板。自訂腳本的選擇規則見[量測 GUI 啟動腳本](scripts/README.md#量測-gui-啟動腳本)。
-- 做實機量測，連板前先核對[板端 server](scripts/README.md#gui-與板端-server)與 [bitfile 版本](bitfiles/README.md)。查工作站如何連板，見 [QICK proxy](lib/zcu_tools/qick_remote/README.md)。
+安裝後選一種方式啟動：
+
+- **離線 GUI**：從[模擬環境](zcu_lab/simulation_envs/README.md)選有 GUI startup 的物理模型，照該頁的工作副本和 `--script` 步驟啟動，不必連板。自訂腳本見[量測 GUI 啟動腳本](scripts/README.md#量測-gui-啟動腳本)。
+- **實機量測**：預設啟動可能自動重連上次的 SoC。先核對[板端 server](scripts/README.md#gui-與板端-server)與 [bitfile 版本](bitfiles/README.md)，再執行以下命令。開發者查 Python 連線介面，見 [QICK proxy](lib/zcu_tools/qick_remote/README.md)。
+
+```bash
+uv run --directory . --no-sync -- python -m apps.measure
+```
 
 開窗後，依[操作員共用流程](zcu_lab/v2/operator-workflow.md)選實驗、填表單並保存結果。
 
@@ -40,7 +45,7 @@ uv run --directory . --no-sync -- python -m apps.measure
 | 新增 component、experiment 或 recipe | 從 [lab 教學](zcu_lab/tutorial/README.md) 動手；[zcu_lab 入口](zcu_lab/README.md) 列各類定義的位置。 |
 | 派 agent 操作量測 | 先用 [量測任務 skill](.agents/skills/measure-task/SKILL.md) 規劃，再依 [GUI 操作 skill](.agents/skills/run-measure-gui/SKILL.md) 核對連線與授權。 |
 | 設定 Measure MCP 的 stdio 程序 | [MCP 組合根](mcp_servers/README.md) 說明如何啟動與注入 lab。 |
-| 查量測經驗 | 先[核對知識庫入口](.agents/skills/measure-task/references/knowledge.md#核對入口)。[知識庫模板](.agents/skills/measure-task/templates/knowledge/README.md) 示範如何組織判讀方法，不是本次任務紀錄。 |
+| 查量測經驗 | 先[核對知識庫入口](.agents/skills/measure-task/references/knowledge.md#核對入口)，再查[經驗的適用性](.agents/skills/measure-task/references/knowledge.md#查找與適用性)。 |
 | 釐清量測和分析用語 | [量測領域詞彙](docs/CONTEXT.md) 說明參數、量測成果與分析交接。 |
 | 維護框架 | 從 [實驗層](lib/zcu_tools/experiment/README.md) 或 [GUI](lib/zcu_tools/gui/README.md) 找介面。跨模組決策見 [ADR 索引](docs/adr/README.md)。 |
 | 新增或審查程式與文件 | [測試目錄與 fixture](tests/README.md) 指出測試歸屬；[品質工具](tools/README.md) 說明 gate 與報表；[程式碼品質](docs/code-quality.md) 與 [文件規範](docs/documentation.md) 列審查判準。 |
