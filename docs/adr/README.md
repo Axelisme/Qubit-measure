@@ -46,7 +46,7 @@ ADR 的收錄、格式、草稿標記及引用方式見[文件規範](../documen
 - [0062 — Workflow 執行與 iteration 保存](0062-experiment-workflow.md)：查 Workflow Engine 的 operation、Stop 入帳與每輪保存。
 - [0069 — 實驗核心與前端的執行契約](0069-experiment-core-and-frontends.md)：查 Experiment Core 與各前端的執行分工、Notebook 中斷及部分結果。
 - [0074 — Readout 模組的設定與校準](0074-flat-readout-module.md)：查 Readout module 的 tone、校準、classifier 與 QICK 投影。
-- [0083 — Program 發射與 timeline 編譯](0083-program-macros-and-timelines.md)：查 Program 宣告、首發等待、timeline、ADC 讀取計數及模擬輸入。
+- [0083 — Program 發射與 timeline 編譯](0083-program-macros-and-timelines.md)：查 Program 宣告、首發等待、[每次發射的編譯結果與 QICK 接合](0083-program-macros-and-timelines.md#每次發射的編譯結果與-qick-接合)、timeline、ADC 讀取計數及模擬輸入。
 - [0092 — 實驗圖形與結果的前端呈現](0092-experiment-figure-presentation.md)：查前端圖形與摘要、誤差棒、圖形保存及歷史結果瀏覽。
 - [0093 — 逐發取數的歸約與遮罩](0093-acquisition-reduction-and-masks.md)：查逐發 IQ 統計、herald 遮罩與 rounds 歸約。
 - [0095 — Workflow 與 recipe 的協作與取消](0095-workflow-recipe-cooperation.md)：查 Workflow 與 recipe 作者如何 await、發 Ask，以及取消如何跨 scope 交付。

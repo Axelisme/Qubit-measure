@@ -7,12 +7,22 @@ from typing import Literal, overload
 import numpy as np
 from numpy.typing import NDArray
 from qick import QickConfig
-from qick.asm_v2 import AveragerProgramV2, QickParam, QickRawParam
+from qick.asm_v2 import (
+    AveragerProgramV2,
+    Pulse,
+    QickParam,
+    QickRawParam,
+    TimedMacro,
+    Trigger,
+)
 
 from .ir import IRCompileMixin
 from .macro import ImproveAsmV2
+from .macro.structure import TIME_READERS, SharedTimeMacro, time_occurrence
 from .modules.registry import PulseRegistry
+from .resources import ProgramResourcesMixin
 from .simulation.mixin import FrameworkSimulationAcquireMixin
+from .table_param import TableParam
 from .utils import is_qick_param
 
 logger = logging.getLogger(__name__)
@@ -45,8 +55,23 @@ def _require_positive_integer(value: object, name: str) -> None:
 # QICK annotates single ndarrays; our existing mixin returns one array per ADC.
 # tolerated: QICK annotates acquisition buffers as ndarray although its implementations return per-channel lists.
 class MyProgramV2(  # pyright: ignore[reportIncompatibleMethodOverride]
-    FrameworkSimulationAcquireMixin, ImproveAsmV2, AveragerProgramV2, IRCompileMixin
+    FrameworkSimulationAcquireMixin,
+    ImproveAsmV2,
+    ProgramResourcesMixin,
+    AveragerProgramV2,
+    IRCompileMixin,
 ):
+    """Author a native QICK averager body on QICK's own time bookkeeping.
+
+    Sweeps use registers and data memory like every v2 program. QICK compares
+    whole sweeps when it orders times, so a table raises TypeError where it would
+    move the reference or a channel end: delay, delay_auto, the start or length of
+    pulse, and the start of an ADC trigger. TimelineProgramV2 accepts them.
+    """
+
+    # Whether this class keeps channel ends that it compares at every point.
+    _orders_table_times = False
+
     def __init__(
         self,
         soccfg: QickConfig,
@@ -143,6 +168,44 @@ class MyProgramV2(  # pyright: ignore[reportIncompatibleMethodOverride]
                 f"[{f.minval():g}, {f.maxval():g}] MHz is outside DDS range "
                 f"[{-half_range:g}, {half_range:g}] MHz"
             ) from error
+
+    def make_program(self) -> None:
+        super().make_program()
+        for index, macro in enumerate(self.macro_list):
+            # QICK moves a start that conflicts at any point behind the previous
+            # output, so the channel end it records would not show the table.
+            if isinstance(macro, Pulse) or (isinstance(macro, Trigger) and macro.ros):
+                self._refuse_table_time(macro.t)
+            if isinstance(macro, TimedMacro):
+                occurrence = time_occurrence(macro)
+                self.macro_list[index] = (
+                    SharedTimeMacro(occurrence)
+                    if type(macro) in TIME_READERS
+                    else occurrence
+                )
+
+    def set_timestamp(
+        self,
+        val: float | QickParam,
+        gen_ch: int | None = None,
+        ro_ch: int | None = None,
+    ) -> None:
+        """Record when one channel ends in us, or raise TypeError for a table."""
+        self._refuse_table_time(val)
+        super().set_timestamp(val, gen_ch=gen_ch, ro_ch=ro_ch)
+
+    def decrement_timestamps(self, t: float | QickParam | None) -> None:
+        """Move every channel end back by t us, or raise TypeError for a table."""
+        self._refuse_table_time(t)
+        super().decrement_timestamps(t)
+
+    def _refuse_table_time(self, t: float | QickParam | None) -> None:
+        # Checked on every end, since a longer scalar end would hide the table.
+        if isinstance(t, TableParam) and not self._orders_table_times:
+            raise TypeError(
+                "QICK cannot order table times point by point; "
+                "use TimelineProgramV2 for table delays, starts and lengths"
+            )
 
     def _init_declarations(self) -> None:
         super()._init_declarations()

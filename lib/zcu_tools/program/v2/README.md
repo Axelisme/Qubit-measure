@@ -12,6 +12,7 @@
 | Timeline、排 pulse 和 ADC、推 reference | [放置事件與推進 reference](#放置事件與推進-reference) |
 | 分支、固定或 register 次數迴圈、往後跳 | [控制流與守衛](#控制流與守衛) |
 | 每發 trigger 數、QICK 讀取配置 | [每發讀取數](#每發讀取數) |
+| 掃描值佔多少 register 和 DMEM | [掃描值的 register 與 DMEM](#掃描值的-register-與-dmem) |
 | 各種掃描的取整、結尾證明 | [Timeline 取整](#timeline-取整)、[時間證明與 shot 收尾](#時間證明與-shot-收尾) |
 
 ### 建構與資源
@@ -26,7 +27,7 @@ Generator／ADC 的重複宣告沿用 QICK 後宣告覆蓋。需要阻止後續�
 
 具名 timeline 保存相對 QICK reference 的結尾，`default` 也是 timeline，不是 reference。`with timeline(name)` 只改省略名字時的選擇；明確指定的名字優先。`timeline_inc` 只延長所選結尾；傳 register 名稱時，值是非負 tProc cycles，不是 µs。`delay_by_timeline` 才依所選結尾推進 reference；原生 `delay`／`delay_auto` 仍推 reference。`DelayAuto` module 的放置限制見 [Module lowering](modules/README.md#原生寫法)。兩類時間如何相減見 [ADR-0083〈Timeline 只存結尾，與 reference 分開〉](../../../../docs/adr/0083-program-macros-and-timelines.md#timeline-只存結尾與-reference-分開)。
 
-帶 timeline 的 `pulse`、`trigger`、`send_readoutconfig` 以所選結尾加 `t` 排定；`send_readoutconfig` 把 timeline 結尾移到設定落點，不再加設定長度或 ADC window。Readout 如何把播放和 ADC 尾端分開，見 [Readout configuration](modules/README.md#readout-configuration)。沒有選出 timeline 的原生操作沿用 QICK。`pulse_by_reg` 若選到 timeline，須交配對的 [`SelectedPlayback`](modules/README.md#pulse-length-tables-and-selected-playback) 關係。
+帶 timeline 的 `pulse`、`trigger`、`send_readoutconfig` 以所選結尾加 `t` 排定；`send_readoutconfig` 把 timeline 結尾移到設定落點，不再加設定長度或 ADC window。Readout 如何把播放和 ADC 尾端分開，見 [Readout configuration](modules/README.md#readout-configuration)。沒有選出 timeline 的原生操作沿用 QICK。原生 `pulse(t="auto")` 接在具名查表 pulse 之後時，以同一個 generator 在該點的實際結尾排程。`pulse_by_reg` 若選到 timeline，須交配對的 [`SelectedPlayback`](modules/README.md#pulse-length-tables-and-selected-playback) 關係。
 
 普通 pulse 在同 generator 播放重疊會報 `pulse overlap`，換 timeline 也一樣。後一個 trigger 帶 timeline 時，必須證明不碰到同 ADC 前一視窗。前一個原生 `t=None` 或任一 Branch 出口留下未知 ADC 結尾時，後續同 ADC 的具名 trigger 無法通過檢查；未知標記不捏造 shot 收尾的 runtime 結尾。純原生 trigger 不新增具名 timeline 的等待保證。
 
@@ -65,6 +66,43 @@ builder.emit(PulseReadout("readout", readout_cfg, freq=freq, gain=gain))
 
 比較 linear/table parity 時，先以 `get_pulse_param(..., as_array=True)` 或 `get_rounded` 取實際線性點，再在同一 profile 驗證純量回編的字。Gain 等截斷取整欄位可能差一個最小單位；等浮點參數不保證等硬體字。
 
+### 掃描值的 register 與 DMEM
+
+**規則。** `MyProgramV2` 和 `TimelineProgramV2` 用同一套規則替掃描配置 register 和 DMEM，依序決定三件事，各點送到硬體的值不變：
+
+1. 沒有指令讀的值不配置。查表時間加延遲、扣推進量和取最大值，都先在編譯期逐點算成整數 cycles。
+2. 取整成硬體字後，相鄰點的差固定，就在 loop 收尾加這個差，不放 DMEM 表。這只改儲存方式。即使輸入或中間結果等距，`TableParam` 仍逐點取整，不提前套用線性掃描的步長截斷。頻率、gain 和時間都適用，例外見下文。
+3. 相同的資料共用一份，條件見下表。
+
+第 1 條只管編譯期的時間。已宣告的波形可能由執行期算出的位址播放，所以沒有直接播放的波形仍會更新。
+
+| 兩份掃描資料 | DMEM 表 | Register |
+| --- | --- | --- |
+| 同 loop，每點都相同 | 共用 | 共用 |
+| 同 loop 的時間，只差一個指令放得下的常數（−2²³ 到 2²³−1 cycles） | 共用 | 共用，常數寫在指令裡；指令不能加常數時，先算到暫存 register |
+| 不同 loop，內容相同 | 共用 | 分開，因為更新時機不同 |
+| 有任何一點不符合以上關係 | 分開 | 分開 |
+
+線性掃描的起點和各 loop 步長都相同時，也共用 register。
+
+等距的值在下列情況仍放 DMEM 表：
+
+- 波形的 `env` 和 `conf` 欄位，而且各點不全相同。QICK 的 loop 收尾不會加這兩欄。
+- Body 可能寫 WMEM 時的所有波形欄位。讀表會把欄位恢復成該點的值，加固定差不會。QICK 和本 package 以外的 macro class 都當成可能寫 WMEM，包括 `Pulse` 等內建類別的子類。
+- 時間 register 從最後一點再加一次差會超出 signed 32-bit 時。QICK 的收尾會先多加一次，再回到第一點。
+
+作者只能改寫自己要來的 register。直接寫 `r3` 這類實體名稱，可能改到編譯器放的掃描值。作者自己要的資源永遠獨立，因為作者可能改寫它：每次 `add_reg` 都拿到自己的 register，除非用 `allow_reuse=True` 借用既有的；每次 `add_dmem` 和 `LoadValue` 都拿到自己的 DMEM 區段。編譯器只替 QICK 和本 package 裡確定只讀時間的 macro 共用 register。自訂子類在 `preprocess` 取得的 register 一律獨立。
+
+兩種 Program 都按每次發射隔離編譯器管理的時間、operand 和查詢紀錄。重用同一個自訂 macro 時，作者欄位指向的物件仍然共享。若 `translate` 需要這次發射的資料，在 `preprocess` 用 `self.cache = {"start": start}` 建立新容器。寫入既有的 `self.cache["start"]` 會讓後一次發射覆蓋前一次的值。
+
+同一個 loop 的查表時間合併後，結果一律在編譯期逐點算好，再照上面的規則決定放哪裡。原來的值已在 register 裡時，也不改在板上比較。DMEM 不夠時拋 `TProcMemoryError`。[`ProgramResourcesMixin`](resources.py) 決定時間和波形掃描能否用固定步長，並配置 register 和 DMEM。[`MarkedOpenLoop` 和 `MarkedCloseLoop`](macro/structure.py) 提供波形欄位的硬體限制，記錄各 loop 的更新目標並在收尾執行更新。`TimelineProgramV2` 用 [`RuntimeEnd`](_timeline_runtime.py) 和 [`CycleTable`](table_param.py) 表示編譯期的時間。
+
+直接繼承 `MyProgramV2` 的 Program 沿用 QICK 的時間算法，它比較整段掃描的範圍，不逐點比較。因此會推進 reference 或記錄 channel 結尾的查表時間拋 `TypeError`，要改用 `TimelineProgramV2`：`delay`、`delay_auto`、`pulse` 的起點與長度，以及 ADC `trigger` 的起點。查表的頻率、相位和 gain 可以用。`pulse_by_reg` 和 `send_readoutconfig` 不記錄結尾，起點可以用查表。起點只在直接加進程式的 pulse 和 trigger 上檢查；自訂 macro 在自己內部再執行的 pulse 若起點早於前一個輸出的結尾，檢查不到。
+
+`wait` 的指令只能寫一個常數，所以兩種 Program 都沿用 QICK，取查表或線性掃描的最大值，不逐點等待。
+
+**依據。** 使用者 2026-12-20 裁定，包括所有 Program 用同一套規則，見[掃描值存放方式的比較](../../../../docs/discussions/2026-12-20-swept-value-storage.md)。把外來的 macro class 當成可能寫 WMEM，是 designer 代裁，使用者未覆核。
+
 ## 型別與 cfg 契約
 
 [`utils.is_qick_param()`、`QickParamLike`](utils.py) 同時供 runtime guard 與型別收窄，不各自 cast 第三方 stubs。`SweepCfg` 要求有限且與 expts 一致的 start、stop、step。`RangeCfg` 只要求有限的 start、stop，不含點數，端點可遞增、遞減或相等。兩者的物理單位由使用端決定。Cfg 複製、覆寫和型別分工見 [Module constructor overrides](modules/README.md#constructor-overrides)。
@@ -93,7 +131,9 @@ builder.emit(PulseReadout("readout", readout_cfg, freq=freq, gain=gain))
 
 `delay`、`delay_auto`、`timeline_inc`、pulse `t`、`pre_delay`、`post_delay` 與 `trig_offset` 接受查表時間。查表 length 保留 generator cycle 格點。具名 duration 逐點 ceil；原生 delay、可還原成查表時間的 ADC 結尾和 native channel follower 沿用 QICK 轉換。若 trigger 起點已不能還原成查表值，但有 runtime 時間表示，ADC 結尾用 runtime ceil。這不是 `t=None` 的未知標記，不會從未知起點造出結尾。不把上一份表沿用到新寫入的非查表結尾。
 
-Runtime 跨 generator 格點長度以 `ceil(n*W/256)` 作上界換算，`W` 和 shifts 的選擇見 [`_timeline_runtime.py`](_timeline_runtime.py)。500 µs 內合法長度至多晚 1 µs；更長不沿用此誤差界。中間值要符合 signed32，已知時刻與結尾須在 `[0, 2**31)`。同格點不發換算指令。這不新增任意 length register 或 ADC runtime length API。時間 getter 只在量化後為常數或仿射時回傳等值 `QickParam`；非仿射或 runtime-only 時拋 `RuntimeError`。
+Runtime 跨 generator 格點長度以 `ceil(n*W/256)` 作上界換算，`W` 和 shifts 的選擇見 [`_timeline_runtime.py`](_timeline_runtime.py)。500 µs 內合法長度至多晚 1 µs；更長不沿用此誤差界。中間值要符合 signed32，已知時刻與結尾須在 `[0, 2**31)`。同格點不發換算指令。這不新增任意 length register 或 ADC runtime length API。
+
+`TimelineProgramV2.get_time_param(tag, "t")` 回傳量化後的時間（µs）。常數回傳 `float`，線性掃描回傳 `QickParam`。編譯期已知且能用單一 loop 表達的非等距時間回傳 `TableParam`。查表時傳 `as_array=True` 可依點序取得陣列。只有執行期才知道的時間，以及不能用單軸表表示的非仿射時間，仍拋 `RuntimeError`。
 
 ## 時間證明與 shot 收尾
 

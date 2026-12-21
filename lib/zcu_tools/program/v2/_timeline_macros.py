@@ -19,20 +19,22 @@ from qick.asm_v2 import (
     QickParam,
     QickProgramV2,
     TimedMacro,
+    Trigger,
     Wait,
     WriteReg,
 )
 
 from ._timeline_axis import CycleAxis
 from ._timeline_bounds import CycleBounds, FixedLoopIndex, SelectionProvenance
+from ._timeline_bounds import bounds as _bounds
 from ._timeline_expression import select_time, time_variables
 from ._timeline_guard import PulseGuard as _PulseGuard
-from ._timeline_guard import bounds as _bounds
 from ._timeline_outputs import (
     TimelineObservedPulse,
     TimelinePlacedConfig,
     TimelinePlacedPulse,
     TimelinePlacedTrigger,
+    observe_native_trigger,
 )
 from ._timeline_repeat import LoopTimelineEnter, LoopTimelineExit
 from ._timeline_runtime import (
@@ -44,7 +46,9 @@ from ._timeline_runtime import (
     Time,
     align_end,
     ceil_tick,
+    held_registers,
     optional_time_bounds,
+    pulse_expression,
     source_expression,
     step_time,
 )
@@ -57,11 +61,16 @@ from ._timeline_state import (
 )
 from .macro.delay import DelayRegAuto
 from .macro.readout import ReadoutEmission
-from .macro.structure import MarkedCloseLoop, MarkedOpenLoop
+from .macro.structure import (
+    TIME_READERS,
+    MarkedCloseLoop,
+    MarkedOpenLoop,
+    time_occurrence,
+)
 from .macro.table import TableSelection
 from .modules.base import Module
 from .modules.util import get_fclk
-from .table_param import TableParam
+from .table_param import TableParam, add_unrounded_us, adds_unrounded
 
 
 class TimelineFork(Macro):
@@ -121,7 +130,7 @@ class TimelineJoin(Macro):
 
 
 class TimelineRuntimeAdvance(Macro):
-    """Guard all ends against the static part of an unknown nonnegative advance."""
+    """Debit the two TIME increments emitted by DelayRegAuto in order."""
 
     def __repr__(self) -> str:
         # QICK eagerly formats macros even when debug logging is disabled.
@@ -132,42 +141,32 @@ class TimelineRuntimeAdvance(Macro):
         self.source = source
 
     def preprocess(self, prog) -> None:
+        self.source = time_occurrence(self.source)
+        self.source.validate_operands(prog)
         auto = self.book.channel_maximum(
             prog, gens=self.source.gens, ros=self.source.ros
         )
-        self.book.native_only = True
-        try:
-            self.source.preprocess(prog)
-        finally:
-            self.book.native_only = False
-        static = self.source.get_time_param("auto_t")
-        if static is None:
-            static = 0.0
-        advance = auto if isinstance(auto, RuntimeEnd) else static
         if isinstance(auto, RuntimeEnd):
             self.source.t_regs["auto_t"] = self.book.math.cycles(auto).register
-        remaining = [
-            self.book.math.floor(end, advance)
-            for end in [
-                *self.book.ends.values(),
-                *(
-                    end
-                    for frame in [*self.book.repeats, *self.book.loop_timelines]
-                    for end in frame.external.values()
-                ),
-            ]
+        else:
+            auto = self.source.convert_time(prog, auto, "auto_t")
+        if auto is not None:
+            self.book.decrement(auto)
+
+        # Only a surviving named end requires a certified register bound.
+        ends = [
+            *self.book.ends.values(),
+            *(
+                end
+                for frame in [*self.book.repeats, *self.book.loop_timelines]
+                for end in frame.external.values()
+            ),
         ]
-        if all(
-            not isinstance(end, RuntimeEnd) and _bounds(end)[1] <= 1e-12
-            for end in remaining
-        ):
-            # No tracked end needs bounds for an arbitrary author register.
-            # Certified sources, including table init, still require validation.
-            self.book.math.source(self.source.time_reg, author=True)
-            self.book.decrement(advance)
-            return
-        runtime = self.book.math.source(self.source.time_reg)
-        self.book.decrement(self.book.math.add(runtime, advance))
+        consumed = all(
+            not isinstance(end, RuntimeEnd) and _bounds(end)[1] <= 1e-12 for end in ends
+        )
+        runtime = self.book.math.source(self.source.time_reg, author=consumed)
+        self.book.decrement(runtime)
 
     def translate(self, prog) -> None:
         self.source.translate(prog)
@@ -188,14 +187,12 @@ class TimelineBoundary(Macro):
         super().preprocess(prog)
         if self.section == "reset":
             self.book.ends = {"default": 0.0}
-            self.book.table_ends.clear()
             self.book.cycle_axes.clear()
             self.book.source_expressions.clear()
             self.book.shell_wait_bound = None
             self.book.repeats.clear()
             self.book.loop_timelines.clear()
             self.book.case_path.clear()
-            self.book.native_only = False
             self.book.reference_guards = 0
             self.book.runtime_gens.clear()
             self.book.runtime_ros.clear()
@@ -262,6 +259,14 @@ class TimelineAdvance(TimedMacro):
                 else self.duration
             )
         previous = self.book.end(self.timeline)
+        # A prior reference debit can leave a table of whole cycles. Do not
+        # combine that origin with an independent sweep in raw microseconds.
+        if (
+            isinstance(previous, TableParam)
+            and not isinstance(duration, RuntimeEnd)
+            and not adds_unrounded(previous, duration)
+        ):
+            previous = self.book.math.capture(previous)
         events = self._events(previous)
         # max(ceil(Ei+post)) equals ceil(max(Ei)+post).
         end = self.book.math.join(
@@ -292,9 +297,10 @@ class TimelineAdvance(TimedMacro):
                     not same_origin
                     or isinstance(event.offset, RuntimeEnd)
                     or isinstance(candidate.offset, RuntimeEnd)
+                    or not adds_unrounded(event.offset, candidate.offset)
                 ):
                     continue
-                lo, hi = _bounds(event.offset - candidate.offset)
+                lo, hi = _bounds(add_unrounded_us(event.offset, -candidate.offset))
                 if lo >= -1e-12 or hi <= 1e-12:
                     larger = event if lo >= -1e-12 else candidate
                     events[index] = replace(
@@ -318,7 +324,7 @@ class TimelineAdvance(TimedMacro):
             )
         ):
             # The physical selection already materialized this exact aggregate.
-            return self.book.math.cycles(event.rounded[0])
+            return self.book.math.capture(event.rounded[0])
         offsets = tuple(
             offset + post + duration
             for offset, post in zip(event.offsets, event.posts, strict=True)
@@ -363,7 +369,7 @@ class TimelineAdvance(TimedMacro):
             else:
                 if isinstance(value, QickParam) and not value.is_sweep():
                     value = value.start
-                fractional += value
+                fractional = add_unrounded_us(fractional, value)
         static_cycles = event.static_cycles
         if static_cycles is None and isinstance(event.offset, (float, int)):
             static_cycles = Fraction(str(event.offset)) * Fraction(str(get_fclk(prog)))
@@ -399,9 +405,7 @@ class TimelineAdvance(TimedMacro):
             for previous in event.rounded:
                 if isinstance(previous, RuntimeEnd):
                     covers.extend(previous.covers)
-            result = self.book.remember_table(
-                replace(result, covers=tuple(covers)), self.book.table_source(result)
-            )
+            result = replace(result, covers=tuple(covers))
         return result
 
     def list_time_params(self) -> list[str]:
@@ -420,6 +424,31 @@ class TimelineAdvance(TimedMacro):
 
     def translate(self, prog) -> None:
         pass
+
+
+def _bind_reference(delay: Delay, math: RuntimeMath, end: RuntimeEnd) -> int:
+    """Bind the native TIME operand and return any second literal increment."""
+    placed = math.place(end)
+    if placed.register == "s0":
+        delay.t_regs["t"] = placed.offset
+        return 0
+    # Splitting is safe only when both increments are nonnegative.
+    if (
+        placed.offset > 0
+        and placed.minimum is not None
+        and placed.minimum >= placed.offset
+    ):
+        delay.t_regs["t"] = placed.register
+        return placed.offset
+    delay.t_regs["t"] = math.cycles(placed).register
+    return 0
+
+
+def _literal_increment(cycles: int) -> AsmInst:
+    return AsmInst(
+        inst={"CMD": "TIME", "C_OP": "inc_ref", "LIT": f"#{cycles}"},
+        addr_inc=1,
+    )
 
 
 class TimelineSync(Delay):
@@ -471,26 +500,7 @@ class TimelineSync(Delay):
                 [0.0, *(self.book.end(name) for name in self.sources)]
             )
         if isinstance(self.t, RuntimeEnd):
-            # Split a nonnegative register + literal advance at translation;
-            # closure consumes the value without allocating storage or touching s14.
-            self.literal_advance = (
-                self.t.offset
-                if self.t.offset > 0
-                and self.t.minimum is not None
-                and self.t.minimum >= self.t.offset
-                else 0
-            )
-            self.t_regs["t"] = (
-                self.t.register
-                if self.literal_advance
-                else self.book.math.cycles(self.t).register
-            )
-            self.book.native_only = True
-            try:
-                if self.t.minimum is not None:
-                    prog.decrement_timestamps(self.t.minimum / get_fclk(prog))
-            finally:
-                self.book.native_only = False
+            self.literal_advance = _bind_reference(self, self.book.math, self.t)
             self.book.decrement(self.t)
         else:
             super().preprocess(prog)
@@ -499,16 +509,7 @@ class TimelineSync(Delay):
         """Return native reference advances for the preprocessed QICK program."""
         operations = super().expand(prog)
         if isinstance(self.t, RuntimeEnd) and self.literal_advance:
-            operations.append(
-                AsmInst(
-                    inst={
-                        "CMD": "TIME",
-                        "C_OP": "inc_ref",
-                        "LIT": f"#{self.literal_advance}",
-                    },
-                    addr_inc=1,
-                )
-            )
+            operations.append(_literal_increment(self.literal_advance))
         return operations
 
 
@@ -568,7 +569,7 @@ class ZeroEntryReferenceExit(Macro):
         frame = self.book.repeats.pop()
         if self.count == 0:
             prog._time_bounds.defined.intersection_update(frame.entry_state.defined)
-        self._check_pulse_guards(frame)
+        self._check_pulse_guards(prog, frame)
         if self.maximum is None or self.maximum >= 2:
             self.book.check_reference_adc_backedge(prog, frame)
         variable = self.variable or frame.variable
@@ -588,11 +589,7 @@ class ZeroEntryReferenceExit(Macro):
             frame.promote(prog, generated_gens, generated_ros)
         # The static envelope serves native overlap proof only; runtime tails
         # below restore exact relative values for shell and native consumers.
-        self.book.native_only = True
-        try:
-            frame.rebase_native(prog, self.count)
-        finally:
-            self.book.native_only = False
+        frame.rebase_native(prog, self.count)
         if self.book.repeats:
             self.book.repeats[-1].written_gens.update(frame.written_gens)
             self.book.repeats[-1].written_ros.update(frame.written_ros)
@@ -614,7 +611,7 @@ class ZeroEntryReferenceExit(Macro):
                     else max(0, round((limits[1] - debit) * get_fclk(prog)))
                 )
                 runtime[name] = (
-                    RuntimeEnd(end.storage, 0, upper)
+                    RuntimeEnd.bounded(end.storage, 0, upper)
                     if variable
                     else self.book.math.floor(end, frame.advance * self.count)
                 )
@@ -633,14 +630,18 @@ class ZeroEntryReferenceExit(Macro):
             axis=self.axis,
         )
 
-    def _check_pulse_guards(self, frame: RepeatFrame) -> None:
+    def _check_pulse_guards(self, prog, frame: RepeatFrame) -> None:
         """Validate bounded backedges and propagate author-owned unknown segments."""
         for ch, guard in frame.pulse_guards.items():
             if self.maximum is None:
                 repeated = _PulseGuard(ch, unbounded=True)
             else:
-                repeated = guard.repeated(self.count, self.maximum)
-                repeated.require((frame.entry_state.gens[ch],), repeated.limits)
+                repeated = guard.repeated(
+                    self.count, self.maximum, prog.loop_dict.keys() - {self.axis}
+                )
+                entry = frame.entry_state
+                tail = entry.runtime_gens.get(ch, entry.gens[ch])
+                repeated.require((pulse_expression(prog, tail),), repeated.limits)
             if self.book.repeats:
                 self.book.repeats[-1].pulse_guards[ch].then(repeated)
 
@@ -674,7 +675,7 @@ class ZeroEntryReferenceExit(Macro):
                             ),
                         )
                     )
-                    current[ch] = RuntimeEnd(end.storage, 0, upper)
+                    current[ch] = RuntimeEnd.bounded(end.storage, 0, upper)
             else:
                 for ch, end in initial.items():
                     if ch not in written:
@@ -985,49 +986,33 @@ class NativeTimelineDelay(TimedMacro):
         self.book = book
         self.source = source
         self.actual_time: RuntimeEnd | None = None
+        self.literal_advance = 0
 
     def preprocess(self, prog) -> None:
         auto = self.book.channel_maximum(
             prog, gens=self.source.gens, ros=self.source.ros
         )
-        if isinstance(self.source.t, TableParam) and not isinstance(auto, RuntimeEnd):
-            maximum = prog.get_max_timestamp(gens=self.source.gens, ros=self.source.ros)
-            if isinstance(maximum, QickParam) and not maximum.is_sweep():
-                maximum = maximum.start
-            original = self.source.t
-            self.source.t = original + maximum
-            self.source.auto = False
-            try:
-                self.source.preprocess(prog)
-            finally:
-                self.source.t = original
-                self.source.auto = True
+        offset = self.source.t
+        if auto is None:
+            self.book.require_reference_advance()
+            self.source.convert_time(prog, None, "t")
+            prog.decrement_timestamps(None)
             return
-        if not isinstance(auto, RuntimeEnd):
-            self.source.preprocess(prog)
+        if not isinstance(auto, RuntimeEnd) and adds_unrounded(auto, offset):
+            if isinstance(auto, QickParam) and not auto.is_sweep():
+                auto = auto.start
+            total = add_unrounded_us(offset, auto)
+            prog.decrement_timestamps(self.source.convert_time(prog, total, "t"))
             return
-        actual = self.book.math.add(
-            auto,
-            self.source.t
-            if isinstance(self.source.t, TableParam)
-            else step_time(prog, self.source.t),
-        )
+        actual = self.book.math.add(auto, offset)
         self.actual_time = actual
-        original = self.source.t
-        if isinstance(original, TableParam):
-            # QICK only allocates metadata here; the real operand is actual.
-            self.source.t = 0.0
-        self.book.native_only = True
-        try:
-            self.source.preprocess(prog)
-        finally:
-            self.source.t = original
-            self.book.native_only = False
-        self.source.t_regs["t"] = self.book.math.cycles(actual).register
+        self.literal_advance = _bind_reference(self.source, self.book.math, actual)
         self.book.decrement(actual)
 
     def translate(self, prog) -> None:
         self.source.translate(prog)
+        if self.literal_advance:
+            _literal_increment(self.literal_advance).translate(prog)
 
     def get_time_param(self, name: str) -> QickParam:
         if name == "t" and self.actual_time is not None:
@@ -1035,11 +1020,33 @@ class NativeTimelineDelay(TimedMacro):
         return self.source.get_time_param(name)
 
     def list_time_params(self) -> list[str]:
+        if self.actual_time is not None:
+            return ["t"]
         return self.source.list_time_params()
 
 
+# Timeline macros that, like TIME_READERS, only read their converted times.
+_TIMELINE_READERS = {TimelineSync, TimelinePlacedConfig, TimelinePlacedTrigger}
+
+
+def executed_source(macro: Macro) -> Macro:
+    """Return the macro whose preprocess and instructions a wrapper runs unchanged."""
+    while isinstance(
+        macro,
+        (
+            PreparedTimelineMacro,
+            NativeTimelineDelay,
+            TimelineRuntimeAdvance,
+            TimelineObservedPulse,
+            TimelineSelectedPulse,
+        ),
+    ):
+        macro = macro.source
+    return macro
+
+
 class PreparedTimelineMacro(TimedMacro):
-    """Keep cycle arithmetic at the native operation's execution position."""
+    """Keep cycle arithmetic and QICK time conversion at one execution position."""
 
     def __repr__(self) -> str:
         # QICK eagerly formats macros even when debug logging is disabled.
@@ -1048,14 +1055,21 @@ class PreparedTimelineMacro(TimedMacro):
     def __init__(self, book: TimelineBook, source: Macro):
         super().__init__(tag=getattr(source, "tag", None))
         self.book = book
-        self.source = (
-            NativeTimelineDelay(book, source)
-            if isinstance(source, Delay) and source.auto
-            else source
-        )
+        # append_macro observes pulses before the author finishes setting
+        # their name and channel. Bind both the observer and its pulse now.
+        if type(source) is TimelineObservedPulse:
+            source = TimelineObservedPulse(book, time_occurrence(source.source))
+        elif isinstance(source, TimedMacro):
+            source = time_occurrence(source)
+        if type(source) is Delay and source.auto:
+            source = NativeTimelineDelay(book, source)
+        self.source = source
 
     def preprocess(self, prog) -> None:
         self.math = RuntimeMath(prog)
+        # An explicit QICK delay reads only its own converted operand.
+        if type(self.source) is Delay:
+            self.math.consume_inputs_in_plan()
         previous = self.book.math if self.book.preparing else None
         previous_origin = prog._time_origin
         self.book.math = self.math
@@ -1071,7 +1085,6 @@ class PreparedTimelineMacro(TimedMacro):
                         NativeTimelineDelay,
                         TimelineRuntimeAdvance,
                         TimelineObservedPulse,
-                        TimelinePlacedConfig,
                     ),
                 )
                 else self.source
@@ -1093,7 +1106,14 @@ class PreparedTimelineMacro(TimedMacro):
         # inside native macros. Restore the counter so nested wrappers do not
         # count the same trigger twice.
         before = {ch: ro["trigs"] for ch, ro in prog.ro_chs.items()}
-        self.source.preprocess(prog)
+        kind = type(executed_source(self.source))
+        reads_times = kind in TIME_READERS or kind in _TIMELINE_READERS
+        if reads_times:
+            self.math.operations.extend(prog.preprocess_time_reader(self.source))
+        else:
+            self.source.preprocess(prog)
+        if type(self.source) is Trigger:
+            observe_native_trigger(prog, self.book, self.source)
         for ch, ro in prog.ro_chs.items():
             self.book.read_counts[ch] += ro["trigs"] - before[ch]
             ro["trigs"] = before[ch]
@@ -1289,8 +1309,7 @@ class TimelineBranch(Macro):
         entry = self._capture_path(prog)
         outer_used = self.book.used
         pins = prog._timeline_live_registers() | {
-            value.register
-            for value in [*self.entry_inputs.values(), *self.captured_ends]
+            *held_registers([*self.entry_inputs.values(), *self.captured_ends])
         }
         states: list[PathState] = []
         self.prepared = []
@@ -1373,8 +1392,6 @@ class TimelineBranch(Macro):
                         self.entry_inputs[variable] = self.entry_math.snapshot(
                             RuntimeEnd(
                                 variable.name,
-                                variable.minimum,
-                                variable.maximum,
                                 expression=expression,
                             )
                         )
@@ -1453,21 +1470,15 @@ class TimelineBranch(Macro):
     def _merge_values(self, prog, values: list[Time], *, force: bool = False) -> Time:
         if not force and _same_times(values):
             return values[0]
-        limits = [optional_time_bounds(prog, value) for value in values]
-        finite = [limit for limit in limits if limit is not None]
-        bounded = len(finite) == len(limits)
         merged = RuntimeEnd(
             self.result_math.allocate(),
-            round(min(lo for lo, _ in finite) * get_fclk(prog)) if bounded else None,
-            round(max(hi for _, hi in finite) * get_fclk(prog)) if bounded else None,
             expression=self.book.selected_expression(prog, self.by, values),
+            table=self.result_math.table_choice(values, selector=self.by),
         )
         for tail, value in zip(self.tails, values, strict=True):
             operand = tail.cycles(value)
             tail.operations.append(WriteReg(dst=merged.register, src=operand.register))
-        return self.book.remember_table(
-            merged, self.result_math.table_choice(values, selector=self.by)
-        )
+        return merged
 
     def _merge_native(
         self,
@@ -1505,10 +1516,7 @@ class TimelineBranch(Macro):
                     self.result_math.covers(result[name], snapshot[ch])
                     for snapshot, result in zip(snapshots, results, strict=True)
                 ):
-                    self.book.ends[name] = self.book.remember_table(
-                        replace(end, covers=(*end.covers, value)),
-                        self.book.table_source(end),
-                    )
+                    self.book.ends[name] = replace(end, covers=(*end.covers, value))
             self.book.native_timestamp(
                 prog,
                 value,

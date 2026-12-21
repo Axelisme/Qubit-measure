@@ -12,7 +12,12 @@ from .delay import DelayRegAuto
 from .loop import CloseInnerLoop, OpenInnerLoop
 from .meta import MetaMacro
 from .pluse_reg import PulseByReg
-from .structure import MarkedCloseLoop, MarkedOpenLoop, SourcePulse
+from .structure import (
+    MarkedCloseLoop,
+    MarkedOpenLoop,
+    SourcePulse,
+    writes_wave_memory,
+)
 from .write_reg import WriteRegOp
 
 
@@ -25,6 +30,9 @@ class AdditionalMacroMixin(QickProgramV2):
     and rotated DMEM word offsets. loop_register_tables maps loop names and
     register addresses to offset (rotated DMEM offset) and values (ordered
     integer words). Opening and closing macros populate these maps at compile.
+    body_writes_waves is True when a macro in macro_list may write WMEM itself;
+    a program that nests macros inside others sets it for those before this
+    class builds the ASM.
     """
 
     def __init__(self, *args, **kwargs):
@@ -44,6 +52,7 @@ class AdditionalMacroMixin(QickProgramV2):
         self.loop_register_tables: dict[
             str, dict[str, dict[str, int | tuple[int, ...]]]
         ] = {}
+        self.body_writes_waves = False
         super()._init_declarations()
 
     @contextmanager
@@ -71,6 +80,7 @@ class AdditionalMacroMixin(QickProgramV2):
         # forgotten the name, causing _get_reg() lookups to fail.
         self._temp_regs = []
         self._reg_num_stack = []
+        self.body_writes_waves |= any(map(writes_wave_memory, self.macro_list))
         super()._make_asm()
 
     def write_reg_op(

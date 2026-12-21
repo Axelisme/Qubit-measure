@@ -10,7 +10,7 @@ from typing import Literal
 import pytest
 from qick.asm_v2 import QickSweep1D
 from zcu_tools.cfg_model import MuxReadoutTone
-from zcu_tools.program.v2 import SweepCfg
+from zcu_tools.program.v2 import SweepCfg, TableParam
 from zcu_tools.program.v2.modules import (
     ComputedPulse,
     DelayAuto,
@@ -495,6 +495,24 @@ def test_unknown_wait_warns_with_slack_bound_without_rejecting_above_relax():
     ):
         prog = opposing_tail_program((0, 100), relax_cycles=0, feedback=True)
     assert shell_wait(prog) == 100 + ADC50
+
+
+def test_shot_closure_only_adds_the_unconsumed_adc_tail() -> None:
+    class Program(TimelineProgramV2):
+        def _initialize(self, cfg):
+            self.add_loop("point", 3)
+            self.declare_readout(0, length=50 / RO_MHZ)
+
+        def _body(self, cfg):
+            self.trigger([0], t=0, width=1 / TPROC_MHZ)
+            self.timeline_inc(
+                TableParam("point", [ADC50 - 60, ADC50 - 40, ADC50 + 20]) / TPROC_MHZ
+            )
+
+    with pytest.warns(UserWarning, match="slack=60 cycles"):
+        prog = Program(load_soccfg(0, 1), initial_delay=0, relax_delay=100 / TPROC_MHZ)
+    assert shell_wait(prog) == 60
+    assert [s.end_cycle - s.body_end_cycle for s in shots(prog)] == [160, 140, 100]
 
 
 def test_shell_bound_does_not_replace_native_swept_final_reference_advance():

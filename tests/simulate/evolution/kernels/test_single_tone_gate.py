@@ -12,6 +12,7 @@ from zcu_tools.simulate.evolution import (
     DriveTrack,
     Engine,
     EnvelopeSpec,
+    FluxExpansion,
     FluxSchedule,
     FluxWaveform,
     ModelSource,
@@ -109,8 +110,11 @@ def test_inventory_amortizes_once_but_small_inventory_stays_sambe_even_when_warm
 
     monkeypatch.setattr(scipy.integrate, "solve_ivp", observed)
     with closing(Engine(1)) as engine:
-        cold_small = routing.evolve(engine, source(), (batch(2),), cancel=Event())
+        cold_small = routing.evolve(
+            engine, source(), (batch(2),), cancel=Event(), telemetry=True
+        )
         assert cold_small.paths.segments_by_kernel.get("shaped_sambe") == 2
+        assert "single_tone_gate" not in cold_small.paths.routing
         for phase in (0.0, 0.713):
             result = routing.evolve(
                 engine, source(), (batch(1024, phase),), cancel=Event()
@@ -134,6 +138,48 @@ def test_source_history_amortizes_later_small_acquire_and_invalidates_old_memo()
         routing.evolve(engine, src, (batch(160),), cancel=Event())
         later = routing.evolve(engine, src, (small,), cancel=Event())
         assert later.paths.segments_by_kernel.get("single_tone_gate") == 2
+
+
+def test_reuse_rechecks_an_unpriced_gate_even_if_the_route_will_not_change() -> None:
+    # The tight budget rules out the gate, but a cold price bound alone cannot
+    # predict that refusal once a different acquire amortizes the build.
+    budget = 1e-4
+    small = (batch(2),)
+    with closing(source()) as src, closing(Engine(1)) as engine:
+        cold = routing.evolve(engine, src, small, budget=budget)
+        assert routing.reuse(src, cold.routing_facts, budget=budget)
+        routing.evolve(engine, src, (batch(2, phase=0.7),), budget=budget)
+        assert routing.reuse(src, cold.routing_facts, budget=budget)
+
+        routing.evolve(engine, src, (batch(64),), budget=budget)
+        assert not routing.reuse(src, cold.routing_facts, budget=budget)
+        fresh = routing.evolve(engine, src, small, budget=budget)
+        assert fresh.paths.segments_by_kernel == cold.paths.segments_by_kernel
+        assert routing.reuse(src, fresh.routing_facts, budget=budget)
+
+
+def test_mixed_flux_keeps_the_exact_quote_for_a_shared_gate_key() -> None:
+    # The two drives share a key and a quantized level, but only one has flat flux.
+    timeline = batch(2)
+    waveform = FluxWaveform(
+        np.array([0, 2, 4]),
+        np.array([0.0, timeline.end_ns[0], 0.0, timeline.end_ns[1]]),
+        np.array([[0.0], [0.0], [0.0], [0.001]]),
+    )
+    with closing(source()) as fixed, closing(Engine(1, backend="cpu")) as engine:
+        expansion = FluxExpansion(
+            np.diag(fixed.model((0,)).energies_ghz).astype(complex), ()
+        )
+        with closing(ModelSource(fixed.initial_density, fixed.model, expansion)) as src:
+            result = routing.evolve(
+                engine,
+                src,
+                (replace(timeline, flux_waveform=waveform),),
+                telemetry=True,
+            )
+
+    assert result.paths.segments_by_kernel.get("single_tone_gate", 0) == 0
+    assert "single_tone_gate" in result.paths.routing
 
 
 def test_dispatch_query_preserves_later_small_acquire_route_and_density():

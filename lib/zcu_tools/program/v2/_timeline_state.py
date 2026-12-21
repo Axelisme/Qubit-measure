@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from qick.asm_v2 import QickParam, QickProgramV2, WriteReg
 
 from ._timeline_axis import CycleAxis, CycleProducer, TimeVariable
-from ._timeline_bounds import ProducerBounds, SelectionProvenance
+from ._timeline_bounds import ProducerBounds, SelectionProvenance, bounds
 from ._timeline_expression import (
     TimeExpression,
     add_time,
@@ -27,16 +27,18 @@ from ._timeline_expression import (
     unbounded_time,
 )
 from ._timeline_guard import PulseGuard as _PulseGuard
-from ._timeline_guard import bounds
 from ._timeline_runtime import (
+    NativeTail,
     RuntimeEnd,
     RuntimeMath,
     Time,
     bounded_source_expression,
+    held_registers,
     lookup_expression,
     native_event_expression,
     optional_time_bounds,
     projected_bounds,
+    pulse_expression,
     runtime_expression,
     source_expression,
     time_bounds,
@@ -220,7 +222,7 @@ class RepeatFrame:
         for name, end in self.external.items():
             limits = optional_time_bounds(prog, end)
             if limits is None or limits[1] > 1e-12:
-                self.external[name] = self._store(prog, end)
+                self.external[name] = self._store(end)
         self.tail_gens = self._native_stores(
             prog,
             self.entry_state.gens,
@@ -237,14 +239,11 @@ class RepeatFrame:
                 *self.tail_gens.values(),
                 *self.tail_ros.values(),
             ]
-            if isinstance(end, RuntimeEnd)
+            if isinstance(end, RuntimeEnd) and held_registers([end])
         }
         for math, advance in self.debits:
             for end in stores.values():
-                remaining = math.cycles(math.floor(end, advance))
-                math.operations.append(
-                    WriteReg(dst=end.register, src=remaining.register)
-                )
+                math.debit_store(end, advance)
         for tails, generated, written in (
             (self.tail_gens, generated_gens, self.written_gens),
             (self.tail_ros, generated_ros, self.written_ros),
@@ -256,20 +255,17 @@ class RepeatFrame:
                 )
                 tail = tails[ch]
                 tails[ch] = (
-                    RuntimeEnd(tail.register, None, None)
+                    RuntimeEnd.bounded(tail.register)
                     if tail.maximum is None or operand.maximum is None
-                    else RuntimeEnd(
+                    else RuntimeEnd.bounded(
                         tail.register, 0, max(tail.maximum, operand.maximum)
                     )
                 )
 
-    def _store(self, prog, end: Time) -> RuntimeEnd:
+    def _store(self, end: Time) -> RuntimeEnd:
         if self.entry_math is None:
             raise RuntimeError("repeat entry has no arithmetic plan")
-        original = self.entry_math.cycles(end)
-        register = prog.add_reg()
-        self.entry_math.operations.append(WriteReg(dst=register, src=original.register))
-        return RuntimeEnd(register, 0, original.maximum)
+        return self.entry_math.repeat_store(end)
 
     def _native_stores(
         self,
@@ -306,9 +302,7 @@ class RepeatFrame:
                 else None
             )
             result[ch] = (
-                candidate
-                if isinstance(candidate, RuntimeEnd)
-                else self._store(prog, end)
+                candidate if isinstance(candidate, RuntimeEnd) else self._store(end)
             )
         return result
 
@@ -322,15 +316,15 @@ class RepeatFrame:
         book.restore(
             prog, replace(body, gens=self.entry_state.gens, ros=self.entry_state.ros)
         )
-        prog.decrement_timestamps(self.advance * count)
+        QickProgramV2.decrement_timestamps(prog, self.advance * count)
         for ch, end in generated_gens.items():
             # With a zero minimum the body may not execute. Retain the later
             # native timestamp; QICK owns native timestamp comparison policy.
             value = end if count else max(end, prog.get_timestamp(gen_ch=ch))
-            prog.set_timestamp(value, gen_ch=ch)
+            QickProgramV2.set_timestamp(prog, value, gen_ch=ch)
         for ch, end in generated_ros.items():
             value = end if count else max(end, prog.get_timestamp(ro_ch=ch))
-            prog.set_timestamp(value, ro_ch=ch)
+            QickProgramV2.set_timestamp(prog, value, ro_ch=ch)
 
 
 @dataclass
@@ -432,10 +426,6 @@ class TimelineBook:
     def __init__(self):
         self.ends: dict[str, Time] = {"default": 0.0}
         self.time_bounds = ProducerBounds()
-        # RuntimeEnd compares by value, but provenance belongs to this exact end.
-        # Keep the end alive with its table so its id cannot be reused. A new
-        # non-table end has no entry; saved immutable ends retain their source.
-        self.table_ends: dict[int, tuple[RuntimeEnd, TableParam]] = {}
         self.shell_wait_bound: int | None = None
         self.cycle_axes: dict[str, CycleAxis] = {}
         # Native length sweeps are immutable program parameters. Share their
@@ -459,7 +449,6 @@ class TimelineBook:
         self.repeats: list[RepeatFrame] = []
         self.loop_timelines: list[LoopTimelineFrame] = []
         self.case_path: list[tuple[str, int]] = []
-        self.native_only = False
         self.reference_guards = 0
         self.used: set[str] | None = None
 
@@ -641,30 +630,6 @@ class TimelineBook:
             )
         self.source_expressions[macro.dst] = expression
 
-    def remember_table(self, end: RuntimeEnd, table: TableParam | None) -> RuntimeEnd:
-        """Associate this exact end with a TableParam of per-point times in us.
-
-        table is the original cycles() input or an exact table/static result.
-        None leaves the association unchanged. Return the same end object;
-        this does not change registers, expressions or scheduled times.
-        """
-        if table is not None:
-            self.table_ends[id(end)] = (end, table)
-        return end
-
-    def table_source(self, end: Time) -> TableParam | None:
-        """Return the original per-point us table for this exact end, or None.
-
-        A TableParam input returns itself. A RuntimeEnd returns only its
-        recorded identity association, without rounding its source values.
-        A new end with no association returns None, even if its register or
-        expression equals a previously recorded end.
-        """
-        if isinstance(end, TableParam):
-            return end
-        pair = self.table_ends.get(id(end))
-        return None if pair is None else pair[1]
-
     def set_end(self, name: str, end: Time) -> None:
         self.math.check_end(end)
         self.ends[name] = end
@@ -679,6 +644,15 @@ class TimelineBook:
         if self.used is not None:
             self.used.add(name)
         return self.ends[name]
+
+    def record_placed_pulse(self, prog, channel: int, start: Time) -> None:
+        """Check a reference Repeat's prefix and retain the scheduled physical end."""
+        if self.repeats and not self.loop_timelines:
+            finish = self.channel_end(prog, channel, generator=True)
+            guard = _PulseGuard.placed(
+                channel, time_expression(prog, start), pulse_expression(prog, finish)
+            )
+            self.repeats[-1].pulse_guards[channel].then(guard)
 
     def check_loop_pulse(self, prog, channel: int, start: Time) -> None:
         """Prove managed starts against physical tails, cancelling loop origins."""
@@ -794,10 +768,8 @@ class TimelineBook:
 
     def decrement(self, t: Time, *, observe_pulses: bool = True) -> None:
         self.require_reference_advance()
-        if self.native_only:
-            return
-        if observe_pulses:
-            advance = time_expression(self.math.prog, t)
+        advance = time_expression(self.math.prog, t) if observe_pulses else None
+        if advance is not None:
             for frame in self.loop_timelines:
                 frame.advance = add_time(frame.advance, advance)
                 frame.debits.append((self.math, t))
@@ -806,29 +778,30 @@ class TimelineBook:
                 for key, end in self.native_expressions.items()
             }
         consumed = self._debit_native(t) if observe_pulses else set()
-        self._debit_repeats(t, observe_pulses=observe_pulses, consumed=consumed)
+        self._debit_repeats(t, advance=advance, consumed=consumed)
         self.ends = {name: self.math.floor(end, t) for name, end in self.ends.items()}
 
     def _debit_native(self, t: Time) -> set[int]:
+        prog = self.math.prog
         consumed: set[int] = set()
-        for channels, generator in (
-            (self.runtime_gens, True),
-            (self.runtime_ros, False),
+        for declared, runtime, generator in (
+            (prog.gen_chs, self.runtime_gens, True),
+            (prog.ro_chs, self.runtime_ros, False),
         ):
-            for ch, end in list(channels.items()):
-                remaining = self.math.floor(end, t)
+            for ch in declared:
+                end = self.channel_end(prog, ch, generator=generator)
+                remaining = self.math.debit_channel(end, t, generator=generator)
                 if isinstance(remaining, RuntimeEnd):
-                    channels[ch] = remaining
-                else:
-                    del channels[ch]
-                    if generator and time_bounds(self.math.prog, remaining)[1] <= 1e-12:
+                    runtime[ch] = remaining
+                elif ch in runtime:
+                    del runtime[ch]
+                    if generator and time_bounds(prog, remaining)[1] <= 1e-12:
                         consumed.add(ch)
-                if not isinstance(remaining, RuntimeEnd):
                     self.native_expressions[generator, ch] = native_event_expression(
-                        self.math.prog, remaining
+                        prog, remaining
                     )
                 self.native_timestamp(
-                    self.math.prog,
+                    prog,
                     remaining,
                     gen_ch=ch if generator else None,
                     ro_ch=None if generator else ch,
@@ -837,14 +810,14 @@ class TimelineBook:
         return consumed
 
     def _debit_repeats(
-        self, t: Time, *, observe_pulses: bool, consumed: set[int]
+        self, t: Time, *, advance: TimeExpression | None, consumed: set[int]
     ) -> None:
         if self.repeats:
-            if observe_pulses:
+            if advance is not None:
                 for active in self.repeats:
                     active.debits.append((self.math, t))
                     active.expression_advance = add_time(
-                        active.expression_advance, time_expression(self.math.prog, t)
+                        active.expression_advance, advance
                     )
             frame = self.repeats[-1]
             limits = optional_time_bounds(self.math.prog, t)
@@ -860,12 +833,30 @@ class TimelineBook:
                     guard.unbounded = True
             frame.variable = frame.variable or isinstance(t, RuntimeEnd)
             frame.advance += proof_advance
-            if observe_pulses:
+            if advance is not None:
                 for ch, guard in frame.pulse_guards.items():
-                    # A consumed runtime pulse end proves a constant-zero
-                    # transfer, preserving correlation between start and end.
-                    shifts = () if ch in consumed else (-proof_advance,)
-                    guard.then(_PulseGuard(ch, shifts=shifts, floors=(0.0,)))
+                    guard.debit(advance, consumed=ch in consumed)
+
+    def channel_write(self, prog, ch: int, end: Time, *, generator: bool) -> None:
+        """Record a generator or ADC end in us and mark the write on this path.
+
+        QICK owns scalar and linear timestamps. Keep runtime operands for other
+        ends, including the fractional generator tail needed by native auto.
+        """
+        runtime = self.runtime_gens if generator else self.runtime_ros
+        if isinstance(end, (RuntimeEnd, TableParam)):
+            value = self.math.capture(end)
+            if generator and isinstance(end, TableParam):
+                value = replace(value, native=NativeTail(None, end))
+            runtime[ch] = value
+        else:
+            runtime.pop(ch, None)
+        self.record_native(prog, ch, end, generator=generator)
+        for loop in self.loop_timelines:
+            loop.written_channels.add((generator, ch))
+        if self.repeats:
+            frame = self.repeats[-1]
+            (frame.written_gens if generator else frame.written_ros).add(ch)
 
     def native_timestamp(
         self,
@@ -884,12 +875,7 @@ class TimelineBook:
             if value.maximum is None or unbounded_time(runtime_expression(value)):
                 return
             value = projected_bounds(prog, value).maximum
-        previous = self.native_only
-        self.native_only = True
-        try:
-            prog.set_timestamp(value, gen_ch=gen_ch, ro_ch=ro_ch)
-        finally:
-            self.native_only = previous
+        QickProgramV2.set_timestamp(prog, value, gen_ch=gen_ch, ro_ch=ro_ch)
 
     def snapshot_native_expressions(
         self, prog
@@ -928,11 +914,11 @@ class TimelineBook:
     def channel_maximum(self, prog, *, gens: bool, ros: bool) -> Time | None:
         """Return selected native channel ends, retaining any runtime value.
 
-        None means neither selection contains a declared channel, matching QICK
+        None means the selection contains no hardware channel, matching QICK
         auto-delay behavior. Static channels keep their native timestamps.
         """
         values = [
-            self.channel_end(prog, ch, generator=generator)
+            self.math.native_boundary(self.channel_end(prog, ch, generator=generator))
             for enabled, channels, generator in (
                 (gens, prog.gen_chs, True),
                 (ros, prog.ro_chs, False),
@@ -940,7 +926,15 @@ class TimelineBook:
             if enabled
             for ch in channels
         ]
-        return self.math.join(values) if values else None
+        # QICK includes idle hardware channels, even in a register-only shot.
+        # Keep its fractional maximum unless the choice needs a runtime value.
+        if values:
+            selected = self.math.join(values)
+            if isinstance(selected, RuntimeEnd) or any(
+                isinstance(value, (RuntimeEnd, TableParam)) for value in values
+            ):
+                return selected
+        return prog.get_max_timestamp(gens=gens, ros=ros)
 
     def check_shell_wait(self, prog) -> None:
         """Project final ADC WAIT and diagnose slack after all body cancellation.

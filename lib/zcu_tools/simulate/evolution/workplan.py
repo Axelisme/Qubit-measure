@@ -304,6 +304,8 @@ class WorkPlan:
     history_mode selects record for real evolves, project for read-only routing
     queries. Both modes price the complete content's inventory against current
     history. Projection does not mutate usage, content membership or generation.
+    prefilter_single_gate allows bounded single-tone pricing only for default
+    routing on the complete table. Leave it False for other callers or routes.
     unchecked_rows lists complete-table coordinates with explicit guard skips.
     Builders may use it to omit accuracy-only work from acquire-wide pricing.
     Model-only resident cache ownership is separate.
@@ -316,12 +318,14 @@ class WorkPlan:
         complete_table: SegmentTable | None = None,
         history_mode: Literal["record", "project"] = "record",
         unchecked_rows: frozenset[int] = frozenset(),
+        prefilter_single_gate: bool = False,
     ) -> None:
         # Engine supplies the whole numerical input digest, independent of caches.
         self.content_key = content_key
         # Query pricing projects the same totals without counting an acquire.
         self.history_mode = history_mode
         self.unchecked_rows = unchecked_rows
+        self.prefilter_single_gate = prefilter_single_gate
         self.routing = RoutingCollector()
         self._complete_table = complete_table
         self._facts: dict[Hashable, _Resource] = {}

@@ -39,6 +39,16 @@ date: 2026-10-29
 
 **依據。** 使用者 2026-11-02 裁定查表掃描沿用線性掃描的使用方式及 QICK 協定；型別和 native 時間來源的細節為 designer 同日代裁，使用者未覆核。
 
+## 每次發射的編譯結果與 QICK 接合
+
+**規則。** 作者可以重用一個 macro，Program 按每次發射保存排程與查詢結果。排程決定事件在哪一刻發生，資源配置決定指令如何讀到這個值。QICK 接合處負責把結果交給原生編譯流程，也負責保留時間查詢、ADC 計數和共用編譯紀錄。時間運算和配置策略不依賴 QICK 把結果存在哪個欄位、何時初始化該欄位。作者不需為不同的儲存方式改寫 Program 或 Module。
+
+接合處不得先用替代時間執行原生排程，再把結果改回來。後續操作可能已經讀過替代值。例如三個掃描點的起點是 20、31、47 cycles，第一點的脈衝長 410 cycles。若先交給 QICK 最晚起點 47，後續原生 auto 可能在 457 播放，而不是 430。上界可用於證明，不能冒充實際落點或查詢結果。
+
+接合處只接管已知語意的操作。自訂 Pulse 可能在播放後寫入波形記憶體。把它重建成普通 Pulse，即使第一個脈衝完全相同，下一次播放也可能不同。自訂 macro 的效果、作者查到的時間、每發讀取數與模擬所需的結構標記都屬於編譯契約。
+
+**依據。** 使用者 2026-12-21 裁定集中 QICK 接合責任，並將作者與原生擴展可觀察的行為列入驗收。若 QICK 只改變時間紀錄的存放方式，維護者應只需調整接合處，不必改寫排程或 register 共用規則。
+
 ## Timeline 只存結尾，與 reference 分開
 
 **規則。** 具名 timeline 保存相對 QICK `ref_time` 的結尾，與硬體 channel 無關。`default` 是普通 timeline。Emission 用所選結尾安排事件，再用實際 lowering 的結果更新結尾，不用 module 的 nominal duration 重建時序。`timeline_inc` 只加結尾；`delay_by_timeline` 按各點真值推進 reference，所有結尾扣除實際推進量，最小為零。除了 shot 收尾，只有作者明寫推進才改 reference。
@@ -51,9 +61,9 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 **規則。** Program 保存實際排程與證明資料。選事件落點、合流或同步要用各點真值，不能用範圍上界替代。證明資料從 producer 和實際 channel emission 取得，可用於排除重疊、檢查算術範圍和省略不必要的指令，不是第二套排程。作者提供的時間 register 可省略 `range_hint`；沒有可用上界時，未知段的 overlap 和 overflow 由作者負責，但已知來源仍用於證明，producer 仍須合法。已知的 ADC 視窗仍受各自的安全檢查。
 
-編譯器不默認配置 DMEM 存時間，也不把整個 sweep 建成逐點網格。作者顯式使用的表與 IR 的跳轉位址表不受此限。[Timeline 取整](../../lib/zcu_tools/program/v2/README.md#timeline-取整)記 cycle、每次操作的取整與定點誤差。共用的證明模型和 s14 接線由 [Program 的時間證明](../../lib/zcu_tools/program/v2/README.md#時間證明與-shot-收尾)說明。
+同一個 loop 的查表時間在編譯期逐點算完，需要時把結果放在 DMEM。Register 比 DMEM 少得多，這樣做不會讓 register 用量隨中間結果增加。其他時間不自動配 DMEM：線性掃描維持起點加步長，不同 loop 的時間在板上比較，不把整個 sweep 建成逐點網格。作者顯式使用的表與 IR 的跳轉位址表不受此限。哪些掃描值要存、哪些可以共用，見 [Program V2〈掃描值的 register 與 DMEM〉](../../lib/zcu_tools/program/v2/README.md#掃描值的-register-與-dmem)。[Timeline 取整](../../lib/zcu_tools/program/v2/README.md#timeline-取整)記 cycle、每次操作的取整與定點誤差。共用的證明模型和 s14 接線由 [Program 的時間證明](../../lib/zcu_tools/program/v2/README.md#時間證明與-shot-收尾)說明。
 
-**依據。** 使用者 2026-10-31 裁定 hint 可選、每個操作各自量化、DMEM 應由作者明示使用（接受 IR 跳轉位址表），並要求通用的 s14 接線。現行[時間證明](../../lib/zcu_tools/program/v2/README.md#時間證明與-shot-收尾)說明 hint；[Runtime event time](../../lib/zcu_tools/program/README.md#runtime-event-time)說明 s14、事件基準與 author reference 的分工。使用者同日裁定定點換算在 500 µs 內不能早於物理結尾，最多晚 1 µs，並選擇 k=8。2026-11-01 確認相對容差；量化與容差公式見 [Timeline 取整](../../lib/zcu_tools/program/v2/README.md#timeline-取整)。實體 channel 記帳是 designer 2026-10-31 代裁。允許未知上界及保留已知來源，是 designer 2026-11-01 為實作選擇的做法，不是使用者裁定。使用者 2026-11-18 過目後仍定位為建議；可選 hint 則是前面的使用者裁定。`LoadValue` 的同圈定義、signed32 檢查及 lowering 的其他 11-01 代裁細節未經使用者覆核。
+**依據。** 使用者 2026-10-31 裁定 hint 可選、每個操作各自量化、DMEM 應由作者明示使用（接受 IR 跳轉位址表），並要求通用的 s14 接線。使用者 2026-12-20 對查表掃描放寬 DMEM 的限制，並裁定同一個 loop 的結果一律在編譯期算，見[掃描值存放方式的比較](../discussions/2026-12-20-swept-value-storage.md)。現行[時間證明](../../lib/zcu_tools/program/v2/README.md#時間證明與-shot-收尾)說明 hint；[Runtime event time](../../lib/zcu_tools/program/README.md#runtime-event-time)說明 s14、事件基準與 author reference 的分工。使用者 2026-10-31 裁定定點換算在 500 µs 內不能早於物理結尾，最多晚 1 µs，並選擇 k=8。2026-11-01 確認相對容差；量化與容差公式見 [Timeline 取整](../../lib/zcu_tools/program/v2/README.md#timeline-取整)。實體 channel 記帳是 designer 2026-10-31 代裁。允許未知上界及保留已知來源，是 designer 2026-11-01 為實作選擇的做法，不是使用者裁定。使用者 2026-11-18 過目後仍定位為建議；可選 hint 則是前面的使用者裁定。`LoadValue` 的同圈定義、signed32 檢查及 lowering 的其他 11-01 代裁細節未經使用者覆核。
 
 ## 收尾 WAIT 與 slack 護欄
 

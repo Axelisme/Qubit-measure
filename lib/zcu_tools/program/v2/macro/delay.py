@@ -17,12 +17,16 @@ class DelayRegAuto(TimedMacro):
     """
 
     # fields: time_reg (str), gens (bool), ros (bool)
-    def preprocess(self, prog) -> None:
+    def validate_operands(self, prog) -> None:
+        """Reject an empty channel selection or an invalid time register."""
         if not self.gens and not self.ros:
             raise ValueError("DelayRegAuto requires at least one channel: gens or ros")
 
         # Resolve early to fail fast on missing/invalid register names.
         prog._get_reg(self.time_reg)
+
+    def preprocess(self, prog) -> None:
+        self.validate_operands(prog)
         auto_t = prog.get_max_timestamp(gens=self.gens, ros=self.ros)
         auto_rounded = self.convert_time(prog, auto_t, "auto_t")
         prog.decrement_timestamps(auto_rounded)

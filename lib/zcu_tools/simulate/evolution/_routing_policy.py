@@ -32,6 +32,11 @@ class RoutingPolicy:
     families: frozenset[str] | None
     routes: frozenset[tuple[RowKey, Use]] = frozenset()
 
+    @property
+    def is_default(self) -> bool:
+        """Return whether neither a family allowlist nor a segment override applies."""
+        return self.families is None and not self.routes
+
     @classmethod
     def resolve(
         cls,

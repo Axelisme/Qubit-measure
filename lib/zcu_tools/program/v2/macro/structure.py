@@ -1,22 +1,34 @@
 """Native QICK operations annotated without replacing their control shell."""
 
+from copy import copy
+
 from qick.asm_v2 import (
     AsmInst,
     CloseLoop,
+    ConfigReadout,
+    Delay,
+    Macro,
     OpenLoop,
     Pulse,
+    QickParam,
     QickProgramV2,
     QickRawParam,
     ReadDmem,
     ReadWmem,
+    TimedMacro,
+    Trigger,
     WriteReg,
     WriteWmem,
 )
 
 from ..ir.compiled_stream import SOURCE_END, SOURCE_START
 from ..table_param import TableRawParam
+from .delay import DelayRegAuto
+from .pluse_reg import PulseByReg
 
 _WAVE_FIELDS = ("freq", "phase", "env", "gain", "length", "conf")
+# QICK's closing shell never increments these fields.
+_UNSTEPPED = ("env", "conf")
 
 
 def native_loop_sweeps(prog: QickProgramV2, name: str) -> dict[str, object]:
@@ -56,6 +68,19 @@ def native_loop_sweeps(prog: QickProgramV2, name: str) -> dict[str, object]:
     }
 
 
+def writes_wave_memory(macro: Macro) -> bool:
+    """Return whether this macro, apart from macros it contains, may write WMEM.
+
+    A macro class from outside QICK and this package is opaque until it expands,
+    so it counts as a possible writer.
+    """
+    if type(macro).__module__.partition(".")[0] not in ("qick", "zcu_tools"):
+        return True
+    if isinstance(macro, AsmInst):
+        return macro.inst["CMD"] == "WMEM_WR" or "WW" in macro.inst
+    return isinstance(macro, WriteWmem)
+
+
 class SourcePulse(Pulse):
     """Native Pulse with a diagnostic source_name around its full expansion.
 
@@ -81,6 +106,10 @@ class MarkedOpenLoop(OpenLoop):
     words; step is per iteration of this loop. Definitions come from resolved
     QICK sweeps, not their instruction expansions. tables maps WMEM word/field
     indexes to rotated DMEM word offsets discovered from TableRawParam fields.
+    Evenly spaced table fields appear in sweeps instead, except in two cases.
+    QICK never increments env or conf, and where the body may rewrite WMEM only
+    a table load restores the word.
+    Equal tables may share one offset.
     register_tables maps resolved register addresses to rotated DMEM offsets
     and ordered integer values. Those registers are discovered after time
     consumers preprocess. Both kinds advance in the native closing shell.
@@ -93,12 +122,22 @@ class MarkedOpenLoop(OpenLoop):
             fields: dict[int, int] = {}
             for field, par in enumerate(_WAVE_FIELDS):
                 raw = getattr(wave, par)
-                if isinstance(raw, TableRawParam) and raw.loop == self.name:
-                    raw.to_steps(prog.loop_dict)
-                    rotated = raw.values[1:] + raw.values[:1]
-                    fields[field] = prog.add_dmem(
-                        [(word + 2**31) % 2**32 - 2**31 for word in rotated]
-                    )
+                if not isinstance(raw, TableRawParam) or raw.loop != self.name:
+                    continue
+                step = prog.table_step(
+                    raw,
+                    can_increment=par not in _UNSTEPPED,
+                    must_reload=prog.body_writes_waves,
+                )
+                if step is None:
+                    fields[field] = prog.loop_table_offset(raw)
+                elif step:
+                    # QICK finds the field through par and keeps steps on the
+                    # parameter, which the author may have used elsewhere too.
+                    own = copy(raw)
+                    own.par = par
+                    own.steps = {self.name: {"step": step, "span": step * (self.n - 1)}}
+                    setattr(wave, par, own)
             if fields:
                 self.tables[int(prog.wave2idx[wave.name])] = fields
         prog.loop_wave_tables[self.name] = self.tables
@@ -160,7 +199,7 @@ class MarkedCloseLoop(CloseLoop):
             if address not in tables:
                 raw.to_steps(prog.loop_dict)
                 tables[address] = {
-                    "offset": prog.add_dmem(list(raw.values[1:] + raw.values[:1])),
+                    "offset": prog.loop_table_offset(raw),
                     "values": raw.values,
                 }
                 prog.add_reg(name="scratch", allow_reuse=True)
@@ -181,3 +220,78 @@ class MarkedCloseLoop(CloseLoop):
                 WriteWmem(name=wave_name).translate(prog)
         super().translate(prog)
         prog.record_meta(type="LOOP_END", name=name, info={"native": True})
+
+
+# Exact types that read the registers of their converted times and never write
+# them. A subclass may do anything in preprocess, so it keeps its own registers.
+TIME_READERS = frozenset(
+    {Delay, DelayRegAuto, Pulse, SourcePulse, PulseByReg, ConfigReadout, Trigger}
+)
+
+
+def bind_output_time(source: TimedMacro, register: str) -> None:
+    """Give this occurrence's QICK expansion its resolved output register.
+
+    Only for built-in playback whose start the timeline already converted.
+    The timeline owns the matching time query, not a second QICK conversion.
+    """
+    source.t_regs["t"] = register
+
+
+def playback_length(prog: QickProgramV2, source: Pulse) -> float | QickParam:
+    """Resolve a managed pulse in us, enforcing QICK Pulse's declaration checks.
+
+    QICK preprocess combines these checks with timestamp arithmetic that
+    cannot add two sweeps containing a table. Leave waveform decoding to QICK.
+    """
+    if source.name not in prog.pulses:
+        raise RuntimeError(
+            f"trying to play pulse {source.name}, but it hasn't been defined"
+        )
+    pulse = prog.pulses[source.name]
+    if pulse.gen_chs is None or source.ch not in pulse.gen_chs:
+        raise RuntimeError(
+            f"trying to play pulse {source.name} on generator {source.ch}, "
+            f"but the pulse was only defined for gens {pulse.gen_chs}"
+        )
+    return pulse.get_length()
+
+
+def time_occurrence[T: TimedMacro](source: T) -> T:
+    """Bind QICK time conversion and subclass preprocessing to one emission."""
+    # QICK macros are SimpleNamespaces. copy.copy would call the subclass
+    # constructor with no arguments, which author macros need not support.
+    occurrence = TimedMacro.__new__(type(source))
+    vars(occurrence).update(vars(source))
+    # For a subclass with slots, Python returns (namespace, slot values).
+    state = object.__getstate__(source)
+    if isinstance(state, tuple):
+        for name, value in state[1].items():
+            object.__setattr__(occurrence, name, value)
+    occurrence.t_params = {}
+    occurrence.t_regs = {}
+    return occurrence
+
+
+class SharedTimeMacro(TimedMacro):
+    """Run one macro of TIME_READERS with its swept times in shared registers."""
+
+    def __init__(self, source: TimedMacro):
+        super().__init__(tag=getattr(source, "tag", None))
+        self.source = source
+
+    def __repr__(self) -> str:
+        return repr(self.source)
+
+    def preprocess(self, prog) -> None:
+        self.sums = prog.preprocess_time_reader(self.source)
+
+    def translate(self, prog) -> None:
+        for macro in [*self.sums, self.source]:
+            macro.translate(prog)
+
+    def list_time_params(self) -> list[str]:
+        return self.source.list_time_params()
+
+    def get_time_param(self, name: str) -> QickParam:
+        return self.source.get_time_param(name)

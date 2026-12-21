@@ -3,7 +3,7 @@
 
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
-from typing import TypedDict, override
+from typing import override
 
 from qick.asm_v2 import (
     AsmV2,
@@ -45,24 +45,24 @@ from ._timeline_macros import (
     TimelineShellWait,
     TimelineSync,
     TimeProducer,
+    executed_source,
 )
 from ._timeline_outputs import (
     TimelineObservedPulse,
-    TimelineObservedTrigger,
     TimelinePlacedConfig,
     TimelinePlacedPulse,
     TimelinePlacedTrigger,
 )
-from ._timeline_runtime import RuntimeEnd
+from ._timeline_runtime import held_registers
 from ._timeline_selected import SelectedPlayback, TimelineSelectedPulse
 from ._timeline_state import TimelineBook
 from .base import MyProgramV2
 from .ir import TimingLayout, TimingLoop
 from .ir.instructions import BaseInst, RegWriteInst
 from .macro.delay import DelayRegAuto
+from .macro.structure import writes_wave_memory
 from .macro.table import TableSelection
 from .modules.base import Module
-from .resources import ProgramResourcesMixin
 from .sweep import SweepCfg
 from .table_param import TableParam, TableRawParam
 from .utils import sweep2param
@@ -92,14 +92,6 @@ def _repeat_minimum(
     return n
 
 
-class _RegisterOptions(TypedDict, total=False):
-    """Non-null QICK allocation inputs, omitted to request automatic allocation."""
-
-    name: str
-    addr: int
-    init: QickRawParam
-
-
 class _TimelineScope(Macro):
     """Validate a lexical default without marking it used or changing any ends."""
 
@@ -115,7 +107,7 @@ class _TimelineScope(Macro):
         pass
 
 
-class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
+class TimelineProgramV2(MyProgramV2):
     """Author native QICK hooks with optional timeline ends (times in us).
 
     Constructor follows MyProgramV2: reps, initial_delay, relax_delay. Native
@@ -130,6 +122,8 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
     """
 
     macro_list: list[Macro]
+
+    _orders_table_times = True
 
     def __init__(self, *args, **kwargs):
         self._timeline_book = TimelineBook()
@@ -165,6 +159,7 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
         self._timeline_book.output_time = None
         self._timeline_book.time_bounds = ProducerBounds()
         self._timeline_book.read_counts = dict.fromkeys(self.ro_chs, 0)
+        self.body_writes_waves = False
         for macro in self.macro_list:
             self._observe_time_producers(macro)
         super()._make_asm()
@@ -207,7 +202,7 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
         for frame in self._timeline_book.repeats:
             values.extend(frame.external.values())
         return self._timeline_book.pinned.union(
-            (value.register for value in values if isinstance(value, RuntimeEnd)),
+            held_registers(values),
             *self._timeline_jumps.live.values(),
         )
 
@@ -216,6 +211,7 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
             self._observe_time_producers(macro.source)
             return
         self._time_bounds.observe(macro)
+        self.body_writes_waves |= writes_wave_memory(executed_source(macro))
         if type(macro) is FixedRepeatLoop:
             self._time_bounds.register_fixed_loop(macro.index, macro, macro.closing)
         if isinstance(macro, TimeProducer):
@@ -330,7 +326,6 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
         AveragerProgramV2's order.
         """
         # QICK 0.2.436 provides no public shell boundary hooks.
-        self._reset_resources()
         self._timeline_jumps = TimelineJumps(self._timeline_book)
         self._timeline_default = None
         self._emission_serial = 0
@@ -546,24 +541,22 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
         Explicit allow_reuse retains QICK's scratch-register borrowing contract
         (addr/init must be None). Reading an existing register never claims it.
         Native calls outside declare(module) retain QICK validation.
+        Each author call returns its own register, even for an equal init.
         """
         if not allow_reuse:
             if name is not None:
                 self._check_resource_owner("register", name)
             if addr is not None:
                 self._check_resource_owner("register address", addr)
-        # QICK's annotations omit None although omission requests automatic allocation.
-        options: _RegisterOptions = {}
-        if name is not None:
-            options["name"] = name
-        if addr is not None:
-            options["addr"] = addr
-        if init is not None:
-            options["init"] = init
-        result = super().add_reg(**options, allow_reuse=allow_reuse)
+        result = super().add_reg(name, addr, init, allow_reuse)
         self._remember_resource_owner("register", result)
         self._remember_resource_owner("register address", self.reg_dict[result].addr)
         return result
+
+    @override
+    def _time_sum_register(self, index: int) -> str:
+        """Borrow a register that no live timeline end holds."""
+        return self._timeline_book.math.allocate()
 
     @contextmanager
     def timeline(self, name: str) -> Generator[None]:
@@ -792,23 +785,10 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
         """
         super().set_timestamp(val, gen_ch=gen_ch, ro_ch=ro_ch)
         book = self._timeline_book
-        if not book.native_only:
-            if gen_ch is not None:
-                book.record_native(self, gen_ch, val, generator=True)
-            if ro_ch is not None:
-                book.runtime_ros.pop(ro_ch, None)
-                book.record_native(self, ro_ch, val, generator=False)
-            for loop in book.loop_timelines:
-                if gen_ch is not None:
-                    loop.written_channels.add((True, gen_ch))
-                if ro_ch is not None:
-                    loop.written_channels.add((False, ro_ch))
-            if book.repeats:
-                frame = book.repeats[-1]
-                if gen_ch is not None:
-                    frame.written_gens.add(gen_ch)
-                if ro_ch is not None:
-                    frame.written_ros.add(ro_ch)
+        if gen_ch is not None:
+            book.channel_write(self, gen_ch, val, generator=True)
+        if ro_ch is not None:
+            book.channel_write(self, ro_ch, val, generator=False)
 
     def decrement_timestamps(self, t: float | QickParam | None) -> None:
         """Rebase all relative ends when QICK moves reference by t us.
@@ -817,24 +797,6 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
         Ends use a pointwise zero floor. A crossing floor promotes only that
         expression to runtime cycles; signed overflow fails during compile.
         """
-        self._timeline_book.require_reference_advance()
-        if isinstance(t, TableParam):
-            book = self._timeline_book
-            if book.native_only:
-                return
-            for channels, runtime, generator in (
-                (self.gen_chs, book.runtime_gens, True),
-                (self.ro_chs, book.runtime_ros, False),
-            ):
-                for ch in channels:
-                    if ch not in runtime:
-                        end = self.get_timestamp(
-                            gen_ch=ch if generator else None,
-                            ro_ch=None if generator else ch,
-                        )
-                        runtime[ch] = book.math.cycles(end)
-        else:
-            super().decrement_timestamps(t)
         if t is not None:
             self._timeline_book.decrement(t)
 
@@ -1126,15 +1088,13 @@ class TimelineProgramV2(MyProgramV2, ProgramResourcesMixin):
         """
         timeline = timeline if timeline is not None else self._timeline_default
         super().trigger(*args, **kwargs)
-        source = self._pop_native(Trigger)
         if timeline is not None:
+            source = self._pop_native(Trigger)
             if source.t is None:
                 raise ValueError("timeline trigger does not support t=None")
             self.append_macro(
                 TimelinePlacedTrigger(self._timeline_book, timeline, source)
             )
-        else:
-            self.append_macro(TimelineObservedTrigger(self._timeline_book, source))
 
     def pulse(
         self, ch: int, name: str, *args, timeline: str | None = None, **kwargs
