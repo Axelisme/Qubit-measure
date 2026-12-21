@@ -46,7 +46,7 @@
 
 ## 49 維讀出鏈統計
 
-[`ReadoutNormalizer`](readout_normalization.py) 接受 `(掃描點, repetitions, 每次 repetition 的讀數, 2)` IQ，固定首輪首點參考批的 IQ 中心與 RMS 尺度，不旋轉 IQ。[Lab 的參考批規則](../../../zcu_lab/v2/README.md#讀出鏈的-iq-正規化) 說明 repetition 的取數意義。統計與擬合不另做正規化。
+[`ReadoutNormalizer`](readout_normalization.py) 接受 `(掃描點, repetitions, 每次 repetition 的讀數, 2)` IQ，固定首輪首點參考批的 IQ 中心與 RMS 尺度，不旋轉 IQ。[Lab 的參考批規則](../../../zcu_lab/v2/chain/README.md#讀出鏈的-iq-正規化) 說明 repetition 的取數意義。統計與擬合不另做正規化。
 
 [`readout_chain_round_sums`](readout_chain_stats.py) 按等待點加總一輪的統計量。T1 統計區塊是兩發讀出，不是參考批的 16 發 cycle。相鄰配對可以跨 cycle，不跨等待點或輪；區塊與配對的計數各自相加。用 [`readout_chain_correlation`](readout_chain.py) 看無因次相關，可指定同一投影軸比較另一組 sums；相關不是激發態布居。
 

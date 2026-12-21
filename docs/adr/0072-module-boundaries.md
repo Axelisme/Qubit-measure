@@ -112,7 +112,7 @@ Lab 自訂元件由 `zcu_lab.components` 明確註冊。Lab 的 `BuiltinComponen
 
 ### 即時圖工具與機制
 
-共用 module 的 `Plots`、FigureCollection 和 PlotHost 擁有呈現及 owner 更新，已顯示圖的變更經 `@plots.on_plot_thread`。Lab 的即時線圖、熱圖與 scatter helper 只修改指定 axes 的 artists，不承擔 refresh 或 Plots lifetime。**依據。** 使用者 2026-10-24、30 選框架持有更新機制、lab 可自行改格式，執行緒邊界用明確 decorator 避免隱藏。見 [plotting 更新](../../lib/zcu_tools/plotting/README.md#原生-matplotlib-更新)及 [Lab 即時圖工具](../../zcu_lab/v2/README.md#即時圖工具)。
+共用 module 的 `Plots`、FigureCollection 和 PlotHost 擁有呈現及 owner 更新，已顯示圖的變更經 `@plots.on_plot_thread`。Lab 的即時線圖、熱圖與 scatter helper 只修改指定 axes 的 artists，不承擔 refresh 或 Plots lifetime。**依據。** 使用者 2026-10-24、30 選框架持有更新機制、lab 可自行改格式，執行緒邊界用明確 decorator 避免隱藏。見 [plotting 更新](../../lib/zcu_tools/plotting/README.md#原生-matplotlib-更新)及 [Lab 即時圖工具](../../zcu_lab/v2/support/README.md#即時圖工具)。
 
 ### Two-tone 廣掃的選峰與窗口
 
@@ -124,7 +124,7 @@ Library 自管容器與分組，`cfg_model` 定義持久 Spec 的型別與驗證
 
 ## Mux group 是實驗室的 component 定義
 
-Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 或 wire schema。Group 擁有完整 readout 和有序 resonators，完整 tone 按原索引對應。Lab 解析 qubit／resonator 配對，Program 不解讀 group。Run 如何從完整清單選出讀出 tone，見 [ADR-0079〈固定具名元素與參與清單〉](0079-form-field-transitions.md#固定具名元素與參與清單)。寫回由 adapter 用固定的 Run／Load 來源決定，不從目前 alias 猜。**依據。** 使用者 2026-10-16、18 裁定專屬 group、scalar alias 與分開的有序 qubits／resonators；10-20 裁定一般實驗優先用 readout slot，但 onetone 與直接處理讀出的實驗除外。Wiring、時間與初值見 [Lab components](../../zcu_lab/components/README.md#wiring)及 [Mux readout 初值](../../zcu_lab/v2/README.md#mux-readout-與表單初值)；完整 group 如何接到表單見 [Lab〈Mux 綁定驗證〉](../../zcu_lab/v2/support/measure/README.md#mux-綁定驗證)。
+Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 或 wire schema。Group 擁有完整 readout 和有序 resonators，完整 tone 按原索引對應。Lab 解析 qubit／resonator 配對，Program 不解讀 group。Run 如何從完整清單選出讀出 tone，見 [ADR-0079〈固定具名元素與參與清單〉](0079-form-field-transitions.md#固定具名元素與參與清單)。寫回由 adapter 用固定的 Run／Load 來源決定，不從目前 alias 猜。**依據。** 使用者 2026-10-16、18 裁定專屬 group、scalar alias 與分開的有序 qubits／resonators；10-20 裁定一般實驗優先用 readout slot，但 onetone 與直接處理讀出的實驗除外。Wiring、時間與初值見 [Lab components](../../zcu_lab/components/README.md#wiring)及 [Mux readout 初值](../../zcu_lab/v2/mux/README.md#mux-readout-與表單初值)；完整 group 如何接到表單見 [Lab〈Mux 綁定驗證〉](../../zcu_lab/v2/support/measure/README.md#mux-綁定驗證)。
 
 ## 分析 app 的輸出與寫回
 

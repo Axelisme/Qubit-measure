@@ -5,7 +5,7 @@ superseded_by: null
 related:
   - 2026-12-02-native-sweep-identity-and-selective-read.md
   - ../../zcu_lab/v2/experiment-authoring.md#1-在-core-直接寫出-pulse-序列與分析政策
-  - ../../zcu_lab/v2/README.md#t1-tone-sweep-analyze
+  - ../../zcu_lab/v2/singleshot/README.md#t1-tone-sweep-analyze
 basis:
   repo_commit: 48fc5725f41a9e8de6c90385d085f3e1c9c7a913
   external_sources: none
@@ -27,7 +27,7 @@ basis:
 
 正負 gain 平方後可能落在同一座標。使用者同日追加：新 Gain 掃描必須非負，在按 Run 後、取數前[檢查 cfg 的兩個端點](../../zcu_lab/v2/singleshot/t1_tone_sweep/gain.py)，拒絕負值。掃到負值才拒絕，前幾點可能已取數；在 cfg 拒絕，則會使含 signed gain 的已存 cfg 無法還原。為四種輸入模式增加專用表單投影也不合 [ADR-0073 的表單檢查邊界](../adr/0073-measure-form-derivation.md#表單只做現成機制做得到的簡單檢查)，因此保留一般 `SweepCfg`。
 
-分析舊資料時，碰到重合座標就報錯；挑一列、平均或挪座標都會改變資料原意。這次不改原本相容舊資料的 cfg 還原與讀出校正。[現行 Native tag 與 cfg](../../zcu_lab/v2/README.md#套件邊界)另有對照；不用舊共用 tag 猜掃描軸，是[切分掃描身分的決定](2026-12-02-native-sweep-identity-and-selective-read.md)。查[現行座標、取數前檢查與 Notebook 如何略過換算](../../zcu_lab/v2/README.md#t1-tone-sweep-analyze)。
+分析舊資料時，碰到重合座標就報錯；挑一列、平均或挪座標都會改變資料原意。這次不改原本相容舊資料的 cfg 還原與讀出校正。[現行 Native tag 與 cfg](../../zcu_lab/v2/README.md#套件邊界)另有對照；不用舊共用 tag 猜掃描軸，是[切分掃描身分的決定](2026-12-02-native-sweep-identity-and-selective-read.md)。查[現行座標、取數前檢查與 Notebook 如何略過換算](../../zcu_lab/v2/singleshot/README.md#t1-tone-sweep-analyze)。
 
 ## 依據
 

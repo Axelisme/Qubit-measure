@@ -14,7 +14,7 @@ status: accepted
 
 T1 cov 的 Result 和序列歸實驗，[雙讀出矩的自校準](../../lib/zcu_tools/analysis/README.md#雙讀出矩的自校準)歸 analysis。這個實驗不使用 herald reset，以免遮罩改變自校準所需的聯合矩。使用者 2026-11-19 至 20 裁定恢復 cov 而非舊 heralding 入口；見 [T1 cov 的恢復理由](../discussions/2026-11-20-t1-cov-restore.md)和[現行 guide 的操作與偏差限制](../../zcu_lab/v2/twotone/time_domain/t1_cov/guide.md)。
 
-讀出鏈按同一分工處理：lab 選擇讀取與取數順序，`analysis.readout_chain_stats` 定義統計量及可加總的接縫，`zcu_lab.v2.chain.cycle` 的取數端只累加統計量，[T1 與脈衝讀出鏈](../../zcu_lab/v2/README.md#讀出鏈的共用取數與位數)保存總和，不保存逐發 IQ。原 N90 的 90 個數值篩選多項式包含 7,995 個單項式，使用者 2026-12-06 因成本否決。使用者 2026-12-12 核准 49 維方案，共用定義留給 MIST 採用時使用，不表示 MIST 已採用。[存檔格式變更歷程](../storage-format-history/2026-12-12-readout-chain-t1-stats49.md)記兩代欄位，配對與計數規則見 [analysis〈49 維讀出鏈統計〉](../../lib/zcu_tools/analysis/README.md#49-維讀出鏈統計)。
+讀出鏈按同一分工處理：lab 選擇讀取與取數順序，`analysis.readout_chain_stats` 定義統計量及可加總的接縫，`zcu_lab.v2.chain.cycle` 的取數端只累加統計量，[T1 與脈衝讀出鏈](../../zcu_lab/v2/chain/README.md#讀出鏈的共用取數與位數)保存總和，不保存逐發 IQ。原 N90 的 90 個數值篩選多項式包含 7,995 個單項式，使用者 2026-12-06 因成本否決。使用者 2026-12-12 核准 49 維方案，共用定義留給 MIST 採用時使用，不表示 MIST 已採用。[存檔格式變更歷程](../storage-format-history/2026-12-12-readout-chain-t1-stats49.md)記兩代欄位，配對與計數規則見 [analysis〈49 維讀出鏈統計〉](../../lib/zcu_tools/analysis/README.md#49-維讀出鏈統計)。
 
 ### 選用校正後的 IQ 矩
 
@@ -34,7 +34,7 @@ T1 cov 的 Result 和序列歸實驗，[雙讀出矩的自校準](../../lib/zcu_
 
 **規則。** 分析需要保留一類以上的 herald 結果時，另開獨立的 heralded 實驗。實驗保留可見的 herald 和終端讀出，在取數時分類，保存聯合計數。不把需要比較的類交給 reset 遮掉。各實驗決定哪些類參與主估計與何時資料足夠，不規定共用擬合。Heralded 實驗放在它所屬的實驗家族，名稱加 `_heralded`，例如 `two_qubit/rb_heralded` 和 `two_qubit/rb` 相鄰；家族與後綴的通則見 [Measure authoring〈目錄佈局〉](../../zcu_lab/v2/measure-authoring.md#目錄佈局)。
 
-**依據。** 使用者 2026-11-24 裁定單類用 reset、多類另開實驗；不再以是否共用擬合參數決定入口。使用者 2026-11-26 確認路徑對齊是慣例，不因此回改既有 key。使用者 2026-12-20 裁定 heralded 實驗歸入所屬家族，取代 2026-11-24 的獨立 `heralded` 分類。操作時通常先決定量什麼，才選用哪種方法；獨立分類把同一個實驗的兩版拆開，名稱也看不出裡面都是 two-qubit 實驗。見[單類與多類的分工](../discussions/2026-11-24-heralded-family.md)、[選單路徑慣例](../discussions/2026-11-26-registry-key-path-warning.md)和 [two-qubit 的 heralded 入口](../../zcu_lab/v2/README.md#保留多類-herald-的實驗)。
+**依據。** 使用者 2026-11-24 裁定單類用 reset、多類另開實驗；不再以是否共用擬合參數決定入口。使用者 2026-11-26 確認路徑對齊是慣例，不因此回改既有 key。使用者 2026-12-20 裁定 heralded 實驗歸入所屬家族，取代 2026-11-24 的獨立 `heralded` 分類。操作時通常先決定量什麼，才選用哪種方法；獨立分類把同一個實驗的兩版拆開，名稱也看不出裡面都是 two-qubit 實驗。見[單類與多類的分工](../discussions/2026-11-24-heralded-family.md)、[選單路徑慣例](../discussions/2026-11-26-registry-key-path-warning.md)和 [two-qubit 的 heralded 入口](../../zcu_lab/v2/two_qubit/README.md#保留多類-herald-的實驗)。
 
 ## Round 在取數端歸約
 

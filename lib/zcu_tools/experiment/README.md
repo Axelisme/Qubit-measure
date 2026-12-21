@@ -47,7 +47,7 @@
 
 ## Device 操作邊界
 
-`ConfigBase` 不提供 `dev`。需要裝置的 cfg 自行宣告 role 到具名 driver 的 mapping，只有實驗確實可不使用裝置時才選填。不把 Info、patch 或硬體快照塞進 cfg。Core 取 `context.devices[cfg.dev[role]]`；缺名在使用時報錯。若作者做批次 setup helper，先從 Run 的固定綁定查齊該批名稱，才開始設定。用 flux 的 cfg 明填 A、V 或 native，core 不暗補預設。Flux／RF helper 和單位約束見 [Lab〈實驗角色與 Device 操作〉](../../../zcu_lab/v2/README.md#實驗角色與-device-操作)。
+`ConfigBase` 不提供 `dev`。需要裝置的 cfg 自行宣告 role 到具名 driver 的 mapping，只有實驗確實可不使用裝置時才選填。不把 Info、patch 或硬體快照塞進 cfg。Core 取 `context.devices[cfg.dev[role]]`；缺名在使用時報錯。若作者做批次 setup helper，先從 Run 的固定綁定查齊該批名稱，才開始設定。用 flux 的 cfg 明填 A、V 或 native，core 不暗補預設。Flux／RF helper 和單位約束見 [Lab〈實驗角色與 Device 操作〉](../../../zcu_lab/v2/support/README.md#實驗角色與-device-操作)。
 
 Workflow 的讀回與完整 cfg 提交見 [Workflow〈Operation 與控制〉](workflows/README.md#operation-與控制)。要改部分欄位，由作者工具組成完整設定，再交框架；partial `device_setup` 則是 [ADR-0068](../../../docs/adr/0068-remote-transport.md) 的有界 MCP 入口。量測前 capture 見[擷取 Run 證據](#擷取-run-證據)。
 

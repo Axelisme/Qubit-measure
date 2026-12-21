@@ -44,7 +44,7 @@ plots.release()
 
 ## 原生 matplotlib 更新
 
-用 [`@plots.on_plot_thread`](plots.py) 更新已顯示的圖。函式接一個可複製的 payload，回傳這次改動的 artists；上方例子也可在 show 前使用。哪些圖會刷新、payload 何時複製及錯誤是否回滾，見 decorator 的 docstring。Lab 需要線圖、熱圖和 scatter 的格式時，用 [`zcu_lab.v2` 即時圖工具](../../../zcu_lab/v2/README.md#即時圖工具)，分工見 [ADR-0072〈即時圖工具與機制〉](../../../docs/adr/0072-module-boundaries.md#即時圖工具與機制)。
+用 [`@plots.on_plot_thread`](plots.py) 更新已顯示的圖。函式接一個可複製的 payload，回傳這次改動的 artists；上方例子也可在 show 前使用。哪些圖會刷新、payload 何時複製及錯誤是否回滾，見 decorator 的 docstring。Lab 需要線圖、熱圖和 scatter 的格式時，用 [`zcu_lab.v2` 即時圖工具](../../../zcu_lab/v2/support/README.md#即時圖工具)，分工見 [ADR-0072〈即時圖工具與機制〉](../../../docs/adr/0072-module-boundaries.md#即時圖工具與機制)。
 
 ## 完成與保留
 
