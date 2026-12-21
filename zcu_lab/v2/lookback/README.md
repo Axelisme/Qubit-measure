@@ -2,6 +2,8 @@
 
 # Lookback 實驗
 
+要量飛行時間，從 [Lookback 操作指南](guide.md) 查設定與判圖。要改 adapter，見[表單與寫回](#表單與寫回)。
+
 ## Lookback
 
 Lookback Result 是 us time axis 與 complex signals，cfg 由 RunRecord 保存，run 用 decimated Schedule。

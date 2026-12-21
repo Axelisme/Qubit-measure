@@ -35,9 +35,18 @@ Mux drive scan 用 [`RangeCfg`](../../../lib/zcu_tools/program/v2/sweep.py) 表�
 GUI 只接線、解析固定 capture 的 route prior／resonator 來源及提出 writeback，不重建 fit。
 Route prior 查詢錯誤使整次分析失敗，只有數值擬合例外按 tone 隔離。
 
-MuxGroup 的必填 resonators 保存有序 resonator 名稱。選填 qubits 由 model 檢查等長與重複 qubit。提供時，Mux OneTone 的 Form 在 Open／Reset 以固定 DocumentSetCapture 逐項檢查 component 存在、qubit／resonator kind 和 qubit.resonator 對應，缺失或 null 同樣拒絕。錯誤指名欄位、index 與實際值，不另加 framework 外部反紅機制。無 qubits 時不套這些跨 component 檢查，也不額外拒絕重複 resonator。
+### 表單與參與者
 
-Mux OneTone 的 Readout 初值取 `$mux.module.readout`，沒有來源可手填有效 readout。participants 須非空、唯一且為完整 readout 範圍內的整數，不接受 bool、float 或字串。Open／Reset 的 `$participants` 名稱轉換與未綁處理見 [Mux 表單初值](../support/measure/README.md#mux-表單初值)。整數錯誤標紅並拒絕 cfg。其他無效 selection 沿宿主 result／Run 診斷定位 participants 並拒絕 Run。Lab 按輸入順序投影 subset 交 program，RunRecord 保存完整 readout、labels 與 selection，不另存 resonators 或 group identity。Live 圖有 K 條線，legend 由 plotting owner callback 設定；原始 tone_indices 與 signals columns 同序，不重新編號。Capability 為 FIT，所有 active tones 共用 onetone/freq 的四欄設定：`model_type`、`fit_bg_amp_slope`、`fit_bg_phase_curvature`、`edelay`，預設依序為 `hm`、`True`、`False`、留空。FIT 核對保存的 cfg、selection、原始座標與資料 shape，每個 column 使用原始 base frequency 加 nominal dfs 並去首尾點。`fit_i` 用原始序號命名，重複 label 不覆蓋圖。每個 active 的 typed outcome 保留成功 scalars 或失敗原因；inactive 不參與分析。缺 cfg 拒絕 FIT，不借目前表單。
+Mux OneTone 在 Open／Reset 走 [Mux 綁定驗證的 resonator bring-up 路徑](../support/measure/README.md#mux-綁定驗證)。配對錯誤指名欄位、index 與實際值，不另加 framework 外部反紅機制。
+
+Readout 選源、Open／Reset 的 `$participants` 名稱轉換與未綁處理見 [Mux 表單初值](../support/measure/README.md#mux-表單初值)。沒有已存來源時可手填有效 readout。`participants` 須非空、唯一且為完整 readout 範圍內的整數，不接受 bool、float 或字串。整數錯誤標紅並拒絕 cfg。其他無效 selection 沿宿主 result／Run 診斷定位 participants 並拒絕 Run。
+
+### 資料與逐 tone 分析
+
+Lab 按輸入順序投影 subset 交 program，RunRecord 保存完整 readout、labels 與 selection，不另存 resonators 或 group identity。Live 圖有 K 條線，legend 由 plotting owner callback 設定；原始 tone_indices 與 signals columns 同序，不重新編號。Capability 為 FIT，所有 active tones 共用 onetone/freq 的四欄設定：`model_type`、`fit_bg_amp_slope`、`fit_bg_phase_curvature`、`edelay`，預設值見 [`MuxOnetoneAnalyzeParams`](onetone/gui.py)。FIT 核對保存的 cfg、selection、原始座標與資料 shape，每個 column 使用原始 base frequency 加 nominal dfs 並去首尾點。`fit_i` 用原始序號命名，重複 label 不覆蓋圖。每個 active 的 typed outcome 保留成功 scalars 或失敗原因；inactive 不參與分析。缺 cfg 拒絕 FIT，不借目前表單。
+
+### 逐 tone 寫回
+
 Module proposal 從完整 run readout 建立，只換成功 active 的 freq；失敗和 inactive 保留原值，全失敗不提 module。Target 固定 `$mux.readout.readout_rf`。
 有 Run／Load capture 時，模組列後新增 `$mux.module.readout` ParameterWriteback，值為同份 capture 解析的 module root。
 Apply 模組列與 slot 列後，slot 指向該 library root，下次開表單沿既有 slot 來源讀取。
