@@ -11,7 +11,7 @@ from numpy.typing import NDArray
 from zcu_tools.simulate.adc import ReadoutPulse, adc_to_device_time_ns
 from zcu_tools.simulate.boundary import CancellationQuery
 from zcu_tools.simulate.evolution import Cancelled
-from zcu_tools.simulators.ftf.environment._photon_bins import (
+from zcu_tools.simulators._photon_bins import (
     flat_photon_bins,
     photon_bins,
 )

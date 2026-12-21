@@ -1,4 +1,4 @@
-"""Time integration bins shared by triggered and untriggered FTF MIST."""
+"""Time integration bins shared by triggered and untriggered MIST."""
 
 from itertools import combinations
 from math import ceil
@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 
 from zcu_tools.simulate.adc import ReadoutModel, ReadoutPulse, cavity_photons
 from zcu_tools.simulate.adc.cavity import cavity_flat_photons
-from zcu_tools.simulators.ftf.physics import PHOTON_LIMIT
+from zcu_tools.simulate.photon_transitions import PHOTON_LIMIT
 
 
 def _integration_edges(

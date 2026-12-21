@@ -52,11 +52,11 @@ class SingleFluxoniumPlan:
     readout: distinct terminal pulse/grid contents, common-origin phases, without
         a physical ADC model; apply local_readout_pulses before ADC use.
     cavity_drives: earlier readout-generator pulses per point, absolute ns/GHz,
-        pulse-local radians with zero-GHz reference, retained but not solved.
+        pulse-local radians with zero-GHz reference, applied as segment-end photon transfers.
     No model, density or random samples are built. Consumers must not modify
     these values. Triggered earlier blocks project the DC density at their
-    starts. Execution rejects untriggered cavity drives; their Stark/backaction
-    physics is not modeled here.
+    starts. Untriggered tones do not project or add Stark shifts or
+    measurement dephasing.
     """
 
     batch: TimelineBatch

@@ -24,6 +24,10 @@ from zcu_tools.simulate.evolution import (
     first_control_ns,
     merge_path_diagnostics,
 )
+from zcu_tools.simulators.single_fluxonium.environment._mist import (
+    CavityMist,
+    control_onsets,
+)
 from zcu_tools.simulators.single_fluxonium.environment.template import (
     SingleFluxoniumPlan,
 )
@@ -96,6 +100,7 @@ class ProjectionRunner:
         self.engine, self.source, self.basis = engine, source, basis
         self.floor, self.cancel = floor, cancel
         self.capture = capture
+
         self.paths: list[PathDiagnostics] = []
         self.evolve_wall_s: float | None = None
         self._routing_facts: list[RoutingFacts] = []
@@ -156,6 +161,7 @@ class ProjectionRunner:
         point_dims: tuple[int, ...],
         *,
         dc_flux: NDArray[np.float64],
+        mist: CavityMist | None = None,
         families: Collection[str] | None = None,
     ) -> ProjectionEvolution:
         """Evolve plans into one immutable chain in C-order point_dims layout.
@@ -163,7 +169,8 @@ class ProjectionRunner:
         Plans cover every request point once and share a chronological event
         count. dc_flux is the finite (loops,) absolute DC bias in Phi0 used to
         build the plans. families limits every evolution call to the same
-        allowlist; None allows all families. Prefix evolution gives the first
+        allowlist; None allows all families. Pass mist for driven cavity transfers,
+        or omit it for the bare DC jump chain. Prefix evolution gives the first
         event's populations. Each later interval uses jump-only transfer up to
         control onset or the next read. Only controlled points with population
         at least floor for a given source state enter that state's solve. Zero
@@ -178,21 +185,36 @@ class ProjectionRunner:
         departures = [np.empty((size, states, states)) for _ in range(events - 1)]
         continued: list[tuple[int, ...]] = [()] * size
         uncontinued: list[tuple[float, ...]] = [()] * size
-        for plan in plans:
+        for template, plan in enumerate(plans):
             points = plan.batch.points
             reads = tuple(read.end_ns for read in plan.read_events)
             prefix = _read_span(plan.batch, reads[0])
             marginal = self._populations(self._advance(prefix, families))
+            boundaries = [
+                control_onsets(
+                    plan,
+                    event,
+                    first_control_ns(plan.batch, start, stop, dc_flux=dc_flux),
+                )
+                for event, (start, stop) in enumerate(pairwise(reads))
+            ]
+            effects = None
+            if mist is not None:
+                effects = mist.read(template, 0, boundaries[0])
+                incoming = mist.prefix(template) @ effects.before
+                marginal = np.einsum("ps,pst->pt", marginal, incoming)
             initial[points] = marginal
             counts = np.empty((len(points), events - 1), dtype=np.int64)
             losses = np.empty((len(points), events - 1))
             for event, (start, stop) in enumerate(pairwise(reads)):
-                controls = first_control_ns(plan.batch, start, stop, dc_flux=dc_flux)
-                free = controls - start
+                controls = boundaries[event]
+                free = controls - start if effects is None else effects.free_ns
                 free_ns[event][points] = free
                 at_control = np.einsum(
                     "ps,pst->pt", marginal, jump_transfer(rates, free)
                 )
+                if effects is not None:
+                    at_control = np.einsum("ps,pst->pt", at_control, effects.bridge)
                 controlled = (controls < stop)[:, None]
                 adopted = controlled & (at_control >= self.floor)
                 counts[:, event] = np.count_nonzero(adopted, axis=-1)
@@ -200,7 +222,16 @@ class ProjectionRunner:
                     axis=-1
                 )
                 rows = self._departures(plan.batch, controls, stop, adopted, families)
-                departures[event][points] = rows
+                if effects is not None and mist is not None:
+                    onset = (
+                        boundaries[event + 1] if event + 1 < len(boundaries) else None
+                    )
+                    following = mist.read(template, event + 1, onset)
+                    rows = rows @ effects.span @ following.before
+                    departures[event][points] = effects.bridge @ rows
+                    effects = following
+                else:
+                    departures[event][points] = rows
                 marginal = np.einsum("ps,pst->pt", at_control, rows)
             for index, point in enumerate(points):
                 continued[point] = tuple(int(value) for value in counts[index])

@@ -61,7 +61,12 @@ class PhotonModel:
     vacuum_rates_per_ns: RealArray
     """Undriven transition rates [target, source] in 1/ns with zero diagonal."""
 
+    single_flux_phi0: float | None = None
+    """DC bias in flux quanta for one fluxonium; None for a joint model."""
+
     def __post_init__(self) -> None:
+        if self.single_flux_phi0 is not None and not np.isfinite(self.single_flux_phi0):
+            raise ValueError("expected finite single fluxonium bias")
         energies = self.energies_ghz
         if (
             energies.ndim != 1
@@ -104,12 +109,19 @@ class PhotonModel:
             )
 
 
-def _amplitude_grid(max_photons: float) -> RealArray:
+def _amplitude_grid(model: PhotonModel, max_photons: float) -> RealArray:
     if not np.isfinite(max_photons) or max_photons < 0:
         raise ValueError("expected a finite nonnegative photon ceiling")
     padded = max_photons + _PADDING_SIGMAS * np.sqrt(max_photons)
-    steps = int(np.ceil(np.sqrt(min(padded, PHOTON_LIMIT)) / _AMPLITUDE_STEP))
-    return np.minimum(np.arange(steps + 1) * _AMPLITUDE_STEP, np.sqrt(PHOTON_LIMIT))
+    # Near integer flux, narrow crossings already occur below one photon.
+    flux = model.single_flux_phi0
+    step = (
+        0.025
+        if flux is not None and abs(flux - round(flux)) < 0.25
+        else _AMPLITUDE_STEP
+    )
+    steps = int(np.ceil(np.sqrt(min(padded, PHOTON_LIMIT)) / step))
+    return np.minimum(np.arange(steps + 1) * step, np.sqrt(PHOTON_LIMIT))
 
 
 def _photon_grid(amplitudes: RealArray) -> RealArray:
@@ -420,7 +432,7 @@ class PhotonTable:
     """
 
     def __init__(self, model: PhotonModel, max_photons: float) -> None:
-        amplitudes = _amplitude_grid(max_photons)
+        amplitudes = _amplitude_grid(model, max_photons)
         values, modes = np.linalg.eigh(model.coupling_ghz)
         energy = model.energies_ghz
         self._drive = _FloquetDrive(
@@ -460,7 +472,7 @@ class PhotonTable:
         Raise ValueError unless the finite ceiling adds grid points and is
         at most 1000. Continue the same Floquet branches from the last node.
         """
-        amplitudes = _amplitude_grid(max_photons)
+        amplitudes = _amplitude_grid(self._model, max_photons)
         if max_photons > PHOTON_LIMIT or len(amplitudes) <= len(self._photon_grid):
             raise ValueError(
                 "extension must add photon grid points within the table limit"
@@ -498,7 +510,10 @@ class PhotonTable:
         energy = model.energies_ghz
         frequency = model.frequency_ghz
         data = PhotonArrays.decode(
-            payload, _photon_grid(_amplitude_grid(max_photons)), len(energy), frequency
+            payload,
+            _photon_grid(_amplitude_grid(model, max_photons)),
+            len(energy),
+            frequency,
         )
         if data is None:
             return None

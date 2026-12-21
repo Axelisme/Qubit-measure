@@ -4,7 +4,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.adc import ReadoutPulse
-from zcu_tools.simulators.ftf.environment._photon_bins import photon_bins
+from zcu_tools.simulators._photon_bins import photon_bins
 from zcu_tools.simulators.ftf.environment._photon_mist import (
     PhotonMist,
     PhotonTableLookup,

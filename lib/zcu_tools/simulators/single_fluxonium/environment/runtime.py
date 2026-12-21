@@ -68,6 +68,7 @@ from zcu_tools.simulators.single_fluxonium.config import (
     parse_single_fluxonium,
 )
 from zcu_tools.simulators.single_fluxonium.config.schema import SingleFluxoniumSettings
+from zcu_tools.simulators.single_fluxonium.environment._mist import CavityMist
 from zcu_tools.simulators.single_fluxonium.environment.acquire import (
     SingleFluxoniumAcquire,
     SingleFluxoniumPreparation,
@@ -115,6 +116,8 @@ class SingleFluxoniumFacts:
     model: SingleFluxoniumModel
     source: ModelSource
     readout: ReadoutModel
+    noise: FluxoniumNoise
+    """Effective intrinsic loss channels used by both secular and driven rates."""
 
 
 def _build_structure(
@@ -146,16 +149,17 @@ def _build_facts(
         )
         for line in settings.drive_lines.values()
     )
+    noise = FluxoniumNoise(qubit.q_cap, qubit.q_ind, qubit.xqp, qubit.aphi)
     source = model.model_source(
         drives,
-        noise=FluxoniumNoise(qubit.q_cap, qubit.q_ind, qubit.xqp, qubit.aphi),
+        noise=noise,
         resonator=dispersive_resonator(settings),
         slow_envelope_segments_per_period=settings.numerics.slow_envelope_segments_per_period,
         history=history,
     )
     try:
         return SingleFluxoniumFacts(
-            model, source, readout_model(settings, model, source)
+            model, source, readout_model(settings, model, source), noise
         )
     except Exception:
         source.close()
@@ -531,8 +535,8 @@ class SingleFluxoniumSource:
         must contain that same receiver set. Classification uses all triggers;
         each ADC may omit events, including terminal. Its per-event grid counts
         must agree across templates. Layout conflicts name ADC and templates.
-        Empty templates, receiver mismatch, unbound event generators or
-        untriggered cavity drives raise ValueError. No model construction,
+        Empty templates, receiver mismatch or unbound event generators
+        raise ValueError. No model construction,
         density propagation or ADC solve runs.
         Treat returned plans as read-only. Keep request arrays unchanged until
         prepare_readouts returns. Closed sources raise RuntimeError.
@@ -574,10 +578,6 @@ class SingleFluxoniumSource:
                 validate_readout_layout(plans)
             except ValueError as error:
                 raise ValueError(f"ADC {receiver.ro_ch}: {error}") from error
-            if any(any(plan.cavity_drives) for plan in plans):
-                raise ValueError(
-                    "single fluxonium does not support untriggered cavity drives"
-                )
             observations.append(plans)
         return SingleFluxoniumPreflight(
             request, snapshot, self.settings, receivers, tuple(observations)
@@ -686,7 +686,7 @@ class SingleFluxoniumSource:
         Pass unchanged preflight for the admitted request, current settings and
         matching DC snapshot. Receivers share physical paths, not calibration,
         read columns or noise. Preflight raises ValueError for conflicting event/grid
-        layouts or untriggered cavity drives. Changed settings raise ValueError;
+        layouts. Untriggered tones contribute MIST without an ADC event. Changed settings raise ValueError;
         a closed source raises RuntimeError.
 
         Triggered nonterminal reads project onto rank-1 DC states. Intervals
@@ -723,6 +723,17 @@ class SingleFluxoniumSource:
             dc = facts.source.model((0,))
             basis = Basis(dc.identity, facts.readout.state_labels, dc.eigenvectors)
             diagnostics = None
+            mist = CavityMist(
+                facts.model.photon_model(
+                    facts.noise,
+                    dispersive_resonator(self.effective_settings),
+                    dc.rates_per_ns,
+                ),
+                facts.readout,
+                validated.receivers,
+                validated.plans,
+                cancel,
+            )
             if any(any(plan.projective_reads) for plan in plans):
                 runner = ProjectionRunner(
                     self.engine,
@@ -737,6 +748,7 @@ class SingleFluxoniumSource:
                         plans,
                         request.point_dims,
                         dc_flux=np.array([facts.model.dc_flux]),
+                        mist=mist,
                         families=self._families,
                     )
                 finally:
@@ -771,6 +783,7 @@ class SingleFluxoniumSource:
                 self.paths.append(evolved.paths)
                 routing_facts = evolved.routing_facts
                 probabilities = terminal_populations(evolved, basis, request.point_dims)
+                mist.apply_terminal(probabilities)
                 readout, paths = (
                     ProjectionReadout.unprojected(probabilities),
                     evolved.paths,
