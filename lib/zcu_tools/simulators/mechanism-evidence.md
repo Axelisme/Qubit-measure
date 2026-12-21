@@ -2,7 +2,7 @@
 
 # 物理機制的版本證據
 
-現行支援範圍見[機制目錄](README.md#mechanism-catalog)。下列結果只適用於各自的版本與輸入。固定版本的 README 記錄當時的比較，不是獨立量測收據。要重測完整 Run，見[實驗 Run 牆鐘](../../../tools/simulation-run.md#實驗-run-牆鐘)。
+現行支援範圍見[機制目錄](README.md#mechanism-catalog)。下列結果只適用於各自的版本與輸入。固定版本的 README 記錄當時的比較，不是獨立量測收據。要量現行 FTF 場景，見[實驗 Run 牆鐘](../../../tools/simulation-run.md#實驗-run-牆鐘)。該工具使用 FTF fixture，不能用來重跑下表的 Single、Integer 或 Six。
 
 ## 讀出續接
 
@@ -20,7 +20,9 @@
 | Six `readout_chain_t1` | 11 點 × 15 段 | 9.052／8.959／8.870 → 8.255 | 0.931 | 741,056 → 734,212 |
 | FTF `two_qubit/conditional_spectroscopy_heralded` | 2 點 × 1 段 | 262.746／261.825／265.904 → 262.618 | 0.988 | 685,120 → 685,196 |
 
-FTF 使用[入庫場景](../../../tools/data/experiment_wall_time/case-inputs.json)的 `readout_chain_t1`，以及同名 heralded 頻譜縮為一個 DC 值、兩個頻率的輸入。Single、integer、six 用各自 preset 的脈衝讀出，掃 0 至 30 µs 的附加等待。Chain 的讀出間隔沒有控制，不把它的比值外推至有控制的流程。
+兩個版本使用相同的 [FTF 場景清單](https://github.com/Axelisme/Qubit-measure/blob/cd4f70edfda644c043d4c4de662bf17eb5e31806/tools/data/experiment_wall_time/case-inputs.json)。`readout_chain_t1` 用當時的入庫場景。這次量 `two_qubit/conditional_spectroscopy_heralded` 時，將掃描縮為一個 DC 值、兩個頻率。
+
+Single、integer、six 用各自 preset 的脈衝讀出，掃 0 至 30 µs 的附加等待。Chain 的讀出間隔沒有控制，不把它的比值外推至有控制的流程。
 
 ### 合成三讀與轉移表
 

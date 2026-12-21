@@ -82,7 +82,7 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 讀出開始時若磁通尚未回到 DC，就從讀出起點演化，不續接該間隔的逐發跳躍。FTF 的 [`flux_waveform`](ftf/physics/flux.py) 在濾波尾巴上界低於 `5e-4 Φ₀` 時補 DC 終點。Single 的 [`_point_flux`](single_fluxonium/environment/template.py) 不截尾。預設濾波下，single 在脈衝後數 µs 仍可能判為未回 DC，不續接的時間比 FTF 長。
 
-能續接時，逐發跳躍只接到第一個控制或下一讀起點，以較早者為準。哪些環境還要考慮未觸發的腔音，見 [ADR-0094 的續接規則與近似](../../../docs/adr/0094-simulation-readout.md#projective-chain)。
+控制與未觸發的腔音如何決定演化交界，見 [ADR-0094 的續接規則與近似](../../../docs/adr/0094-simulation-readout.md#projective-chain)。逐發抽樣在哪裡停止、窗後有 MIST 時如何續接，見 [ADC 的投影鏈取樣契約](../simulate/adc/README.md#projection-chain-sampling)。
 
 核對效能時，查[完整 Run 的牆鐘與記憶體](mechanism-evidence.md#完整-run-的牆鐘與記憶體)。核對跨讀 I/Q、分類和控制段轉移時，查[合成三讀與轉移表](mechanism-evidence.md#合成三讀與轉移表)。
 
