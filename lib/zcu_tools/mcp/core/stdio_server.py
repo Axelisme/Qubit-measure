@@ -282,7 +282,12 @@ class _ReplyWriter:
             return
         self._waiting = [thread for thread in self._waiting if thread.is_alive()]
         thread = threading.Thread(target=self._finish, args=(resp,))
-        thread.start()
+        try:
+            thread.start()
+        except RuntimeError:
+            # No thread is available, but the call already acted: answer it here.
+            self._finish(resp)
+            return
         self._waiting.append(thread)
 
     def join(self) -> None:

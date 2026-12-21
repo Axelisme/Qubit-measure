@@ -116,9 +116,10 @@ def await_operation(
     before_send runs under the RPC lock before each question; it may raise to end
     the wait but must not block or send RPCs, as in GuiConnection.send_gui_rpc.
 
-    At least one question is sent. After timeout seconds raise
-    OperationStillRunningError without cancelling the operation; the default waits
-    until the end. A closed session, connection failures, admission errors and
+    At least one question is sent, and a last one once timeout seconds have passed,
+    so the wait can outlast timeout by one RPC. If that one still says pending,
+    raise OperationStillRunningError without cancelling the operation; the default
+    waits until the end. A closed session, connection failures, admission errors and
     malformed replies raise at once, without retry or reconnect.
     """
     deadline = time.monotonic() + timeout

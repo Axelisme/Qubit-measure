@@ -27,7 +27,7 @@ from zcu_tools.resources.entry import ResultEntry
 from zcu_tools.simulators.environment import white_noise
 
 from tests.gui._context_reads import capture_focus
-from tests.gui._png import png_size
+from tests.gui._png import png_size, reading_png_size
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._operation_plots import attachment as plot_attachment
 from tests.gui.app.measure._workflow_ask import AskAuthor, Decision
@@ -674,7 +674,7 @@ def test_workflow_start_observes_draft_or_explicit_fresh_defaults_and_keeps_term
     assert result(rpc, "workflow.records", run_id=RUN_ID, since=1)["records"] == []
     assert result(rpc, "workflow.figures", run_id=RUN_ID)["names"] == ["trend"]
     png = result(rpc, "workflow.figure", run_id=RUN_ID, name="trend")
-    assert png_size(base64.b64decode(png["png_b64"])) == (1200, 900)
+    assert png_size(base64.b64decode(png["png_b64"])) == reading_png_size()
 
 
 def test_workflow_busy_plan_is_locked_but_tunables_edit_and_apply_are_separate(

@@ -23,7 +23,8 @@ class OperationControlPort(Protocol):
         """Read whether an operation has ended, from any thread, without waiting.
 
         A running operation returns reason='timeout'. Unknown or evicted handles
-        raise KeyError.
+        raise KeyError. Reading takes the operation's queued events, so another
+        thread blocked on the same operation may not be woken by its end.
         """
         ...
 

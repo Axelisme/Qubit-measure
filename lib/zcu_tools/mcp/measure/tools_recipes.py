@@ -45,6 +45,8 @@ def run_recipe(
     execution = tools.session.recipes.start(
         tools, (_REPO_ROOT / path).resolve(), inputs
     )
+    # The next call may connect another GUI, so fix this recipe's GUI first.
+    execution.wait_until_bound()
     return DeferredReply(lambda: execution_reply(execution.wait(timeout)))
 
 

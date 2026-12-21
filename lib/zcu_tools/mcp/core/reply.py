@@ -28,8 +28,7 @@ class DeferredReply:
     A handler returns this to free the stdio loop for the next request. The loop
     calls finish once on another thread; it may block until the work ends or the
     caller's wait budget is spent, then returns what the handler would have
-    returned, or raises as the handler would. finish must not return another
-    DeferredReply.
+    returned, or raises as the handler would.
     """
 
     finish: Callable[[], ToolReply | dict[str, Any] | str]

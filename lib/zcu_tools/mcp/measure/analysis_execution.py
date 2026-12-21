@@ -478,7 +478,7 @@ class AnalysisExecution:
         """Observe and capture this analysis synchronously on the calling worker.
 
         Use only for a registry execution admitted with start_worker=False and a
-        known operation receipt. This performs the same bounded operation.await,
+        known operation receipt. This performs the same operation wait,
         result/image/writeback capture and failure isolation as background start.
         Return a detached terminal snapshot, including failures and cancellation.
         The caller owns this worker's join before session close returns. Raise

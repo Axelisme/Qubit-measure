@@ -232,7 +232,8 @@ def _flag_only_failed_handoff(waited: ToolReply, reply: ToolReply) -> ToolReply:
 def wait_operation(ctx: MeasureToolContext, op: int, timeout: float) -> dict[str, Any]:
     """Block until a GUI operation ends or timeout seconds pass, then report it.
 
-    ctx must already be bound; other calls can use its GUI connection meanwhile.
+    ctx's GUI is fixed on entry; other calls can use its connection meanwhile.
+    The last question to the GUI can outlast timeout by one RPC.
     Closing the session ends the wait with a session_closed GuiRpcError.
     A running reply adds current progress and leaves the operation running.
     This does not wait for a downstream analysis completion.
@@ -243,16 +244,15 @@ def wait_operation(ctx: MeasureToolContext, op: int, timeout: float) -> dict[str
     reply must contain an error object with a non-empty message;
     malformed failures raise ValueError before returning any outcome data.
     """
+    gui = ctx.gui
     start = time.monotonic()
     try:
-        completion = await_operation(
-            ctx.gui, op, pause=ctx.session.pause, timeout=timeout
-        )
+        completion = await_operation(gui, op, pause=ctx.session.pause, timeout=timeout)
     except OperationStillRunningError:
         return {
             "elapsed_s": max(0.0, time.monotonic() - start),
             "status": "running",
-            **read_operation_progress(ctx.gui, op),
+            **read_operation_progress(gui, op),
         }
     native = completion.native
     if completion.status == "failed":

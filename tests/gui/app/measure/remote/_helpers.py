@@ -465,7 +465,6 @@ def await_operation(sock: socket.socket, operation_id: int) -> dict[str, Any]:
         if not reply["ok"] or reply["result"]["reason"] == "completed":
             return reply
         assert time.monotonic() < deadline, f"operation {operation_id} never ended"
-        time.sleep(0.01)
 
 
 def call_mcp_with_qt(

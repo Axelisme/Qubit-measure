@@ -164,6 +164,19 @@ class ScriptRecipeExecution:
                 is_error=self._progress.status == "failed",
             )
 
+    def wait_until_bound(self) -> None:
+        """Block until the recipe holds its GUI, or ended before it could.
+
+        Lasts as long as input validation and at most one connection attempt.
+        After this, connecting the session elsewhere does not move the recipe.
+        """
+        with self._condition:
+            self._condition.wait_for(
+                lambda: (
+                    self._host is not None or self._progress.status in SCRIPT_TERMINAL
+                )
+            )
+
     def _wait_images(self) -> tuple[PngImage, ...]:
         host = self._host
         images = host.runtime.images() if host is not None else ()
@@ -392,6 +405,7 @@ class ScriptRecipeExecution:
             host = self._host_factory(self._tools, self._changed, self._definition.name)
             with self._condition:
                 self._host = host
+                self._condition.notify_all()
             if self._cancelled.is_set():
                 host.scheduler.cancel()
             report = host.scheduler.run(

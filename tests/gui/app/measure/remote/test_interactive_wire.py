@@ -8,7 +8,7 @@ from dataclasses import replace
 import pytest
 from zcu_tools.gui.app.measure.flux_pick_frontend import FluxPickFrontend
 
-from tests.gui._png import png_size
+from tests.gui._png import png_size, reading_png_size
 
 from ._helpers import await_operation, make_ctx, open_client
 from ._interactive_support import (
@@ -67,7 +67,7 @@ def test_socket_discovery_commands_done_and_headless_figure(fx) -> None:
             == token
         )
         png = base64.b64decode(done["result"]["figure"]["png_b64"])
-        assert png_size(png) == (1200, 900)
+        assert png_size(png) == reading_png_size()
         assert fx.ctrl.run_analyze_control.get_tab_analyze_result(
             tab_id
         ).flx_half == pytest.approx(committed["flux_half"])

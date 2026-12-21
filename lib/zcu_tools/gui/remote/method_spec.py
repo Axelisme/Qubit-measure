@@ -100,8 +100,8 @@ class MethodSpec:
 
     ``off_main_thread`` runs the handler on the IO worker instead of the State
     owner thread, so it answers while the owner is busy (e.g. ``operation.await``
-    during an operation). It must be readonly, read only thread-safe state and
-    return at once: that one worker serves every connection, so a wait here
+    during an operation). It must be readonly, or the service raises
+    ValueError when built. It may read only thread-safe state and must return at once: that one worker serves every connection, so a wait here
     stops every other client's calls. Callers wait by asking again.
     """
 

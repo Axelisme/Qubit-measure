@@ -195,8 +195,10 @@ def _write_entry(entry: dict[str, Any]) -> None:
             fh.flush()
     # tolerated: Serialization or log I/O failures must not replace a tool result or exception.
     except Exception as exc:  # noqa: BLE001
-        if not _internal_error_reported:
+        with _log_lock:
+            first = not _internal_error_reported
             _internal_error_reported = True
+        if first:
             print(f"[call_log] Write failed: {exc}", file=sys.stderr)
 
 
@@ -233,11 +235,14 @@ def wrap_handler(
             else arguments
         )
 
+        def elapsed_ms() -> float:
+            return round((datetime.now().timestamp() - t_start) * 1000, 3)
+
         def logged(run: Callable[[], Any]) -> Any:
             try:
                 result = run()
             except Exception as exc:
-                duration_ms = round((datetime.now().timestamp() - t_start) * 1000, 3)
+                duration_ms = elapsed_ms()
                 error_text = str(exc)
                 reason = getattr(exc, "reason", None)
                 if reason:
@@ -259,7 +264,7 @@ def wrap_handler(
 
             if isinstance(result, DeferredReply):
                 return DeferredReply(partial(logged, result.finish))
-            duration_ms = round((datetime.now().timestamp() - t_start) * 1000, 3)
+            duration_ms = elapsed_ms()
             with suppress(Exception):  # Logging must not replace the handler's result
                 _write_entry(
                     {

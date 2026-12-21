@@ -36,7 +36,7 @@ from zcu_tools.plotting.plots import Plots
 from zcu_tools.simulators.environment import white_noise
 
 from tests.experiment._saving_support import SavingCfg, SavingResult
-from tests.gui._png import png_size
+from tests.gui._png import png_size, reading_png_size
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._app_launch import launched_measure_app
@@ -293,7 +293,7 @@ def test_run_figure_label_stays_inside_after_export_and_data_preview(
 
     (tab,) = presentation_window.findChildren(ExpTabWidget)
     png = presentation_window.take_figure_screenshot_for_subtab(tab.tab_id, "run")
-    assert png_size(png) == (1200, 900)
+    assert png_size(png) == reading_png_size()
     flow.screenshot(shots / "02-run-after-agent-export.png")
     _assert_visible_run_label_fits(flow)
     flow.select_tab("Data")

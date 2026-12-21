@@ -342,10 +342,33 @@ def test_waiting_call_answers_after_the_calls_sent_behind_it(
     )
 
     assert order == ["wait begins", "act"]
-    assert [reply["id"] for reply in replies] == ["act", "wait"]
-    content = replies[1]["result"]["content"]
+    by_call = {reply["id"]: reply["result"] for reply in replies}
+    assert by_call["act"]["content"][0]["text"] == "acted"
+    content = by_call["wait"]["content"]
     assert content[0]["text"] == '{"done":true}'
     assert content[1]["data"] == base64.b64encode(b"png").decode()
+
+
+def test_waiting_call_is_answered_when_no_thread_can_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(_thread: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threading.Thread, "start", refuse)
+    replies = _run(
+        monkeypatch,
+        _calls("wait", "act"),
+        {
+            "wait": _tool(lambda _: DeferredReply(lambda: "ended")),
+            "act": _tool(lambda _: "acted"),
+        },
+    )
+
+    assert [reply["result"]["content"][0]["text"] for reply in replies] == [
+        "ended",
+        "acted",
+    ]
 
 
 def test_failed_wait_answers_with_a_tool_error(

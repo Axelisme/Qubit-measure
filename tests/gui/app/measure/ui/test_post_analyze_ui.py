@@ -29,7 +29,7 @@ from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.control_identity import ControlIdentity
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
 
-from tests.gui._png import png_size
+from tests.gui._png import png_size, reading_png_size
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._form_fakes import configure_form_lookup
 from tests.gui.app.measure.artifacts._snapshots import ready_figures, with_artifacts
@@ -648,7 +648,7 @@ def test_take_figure_screenshot_captures_post_figure(qapp, make_ctrl):
 
         png = window.take_figure_screenshot_for_subtab("tab-1", "post_analysis")
 
-        assert png_size(png) == (1200, 900)
+        assert png_size(png) == reading_png_size()
     finally:
         try:
             window.remove_tab_widget("tab-1")

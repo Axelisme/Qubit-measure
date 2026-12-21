@@ -18,7 +18,7 @@ Save 在命令送出時重新規劃。它在任何輸出前驗證完整 native m
 
 ## 保存狀態
 
-Save All 與 RPC 的 `artifacts="all"` 只寫狀態不是 SAVED 的產物。這次呼叫若換了 comment，也重寫量測資料，因為註解存在資料檔裡。全部已 SAVED 時不寫檔、不追加 ledger，也不發事件，只回 Run ID 與空的 outputs。單列 Save、`save_data` 與明列的 refs 照樣重寫，Labber 因此多一份新檔。
+**規則。** Save All 與 RPC 的 `artifacts="all"` 只寫狀態不是 SAVED 的產物。這次呼叫若換了 comment，也重寫量測資料，因為註解存在資料檔裡。全部已 SAVED 時不寫檔、不追加 ledger，也不發事件，只回 Run ID 與空的 outputs。單列 Save、`save_data` 與明列的 refs 照樣重寫，Labber 因此多一份新檔。
 
 **依據。** 使用者 2026-12-22 裁定 Save All 不重存已存的項目。原本的 `all` 含 SAVED，每按一次 Labber 就多一份 `_1.hdf5`。
 

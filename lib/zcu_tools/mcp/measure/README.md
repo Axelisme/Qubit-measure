@@ -308,8 +308,7 @@ entry_name 與 point 是 preview 當下作用中的位置，不是固定來源�
 Global 的 point 為 null，未開 entry 時兩欄皆為 null。Apply 重新取得作用中的文件組。
 
 `tab.save()` 只同步呼叫一次 `tab.save_artifacts(artifacts="all")`，
-保存 raw data、Labber 與已完成階段的 JSON／圖中還沒存的產物，每種輸出各一次。
-全部已存時不寫檔，收據的 `outputs` 是空的。範圍見 [Measure artifacts〈保存狀態〉](../../gui/app/measure/artifacts/README.md#保存狀態)。
+對象是 raw data、Labber 與已完成階段的 JSON／圖。哪些會寫、全部已存時回什麼，見 [Measure artifacts〈保存狀態〉](../../gui/app/measure/artifacts/README.md#保存狀態)。
 RPC 在 GUI owner 同步完成，沒有 Save operation 或 handle 要 await。
 個別輸出失敗沿 owner report 回報，不阻止其他輸出。
 Transport 失敗會傳遞錯誤，不宣稱任何未收到的 raw 收據。
@@ -690,7 +689,7 @@ Full 查詢保留原生候選與目的地，不把 preview 當成授權。
 
 Standalone 分析的 `artifacts` 保留全部 members、路徑、format、status 與 error。Recipe 的逐檔結果見 [Recipe 與 execution](#recipe-與-execution)。
 Reserved 不代表已保存，run_id 存在也不代表任一輸出成功。
-指名產物重存同一 run 會覆寫 native 成員，Labber 另產新檔。`artifacts="all"` 略過已存的產物。
+指名產物重存同一 run 會覆寫 native 成員，Labber 另產新檔。
 查詢不 stat 檔案、不補存，也不累積跨次成功路徑。
 Standalone 分析的當次回覆可附記憶體中的 MCP image content。Standalone `status` 回傳已捕捉的摘要與收據。
 之後用 `tab.get_figure` 讀 GUI 當下圖。Recipe 寫回題的首次交付（包含由 `status` 首次收到）則附審查圖與暫存路徑，見 [Recipe 與 Execution](#recipe-與-execution)。

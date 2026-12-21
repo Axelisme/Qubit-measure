@@ -605,7 +605,7 @@ class RecipeRuntime:
             return AnalysisResult(TypeAdapter(result).validate_python(analysis.result))
 
     def save(self, tab: str) -> SaveResult:
-        """Save all fixed Run outputs once and retain the per-file results."""
+        """Save this Run's outputs not yet saved and retain the per-file results."""
         with self._failure_phase("image_save"):
             return self._save(self._current_runs[tab])
 

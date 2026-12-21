@@ -12,6 +12,8 @@ from typing import Any
 import pytest
 from zcu_tools.mcp.core.stdio_server import StdioLoopHooks, run_stdio_loop
 from zcu_tools.mcp.measure.recipe_api import RecipeSession, recipe
+from zcu_tools.mcp.measure.recipe_host import RecipeHost, create_recipe_host
+from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 
 from ._analyze_support import PNG, analysis_result_reply, analysis_start_reply
 from ._save_report_support import analysis_report
@@ -25,8 +27,8 @@ _OTHER_CALL: Call = ("rpc_call", {"method": "entry.info", "params": {}})
 
 def _serve(
     client: MeasureClient, *calls: Call, on_cleanup: Callable[[], None] | None = None
-) -> list[tuple[str, dict[str, Any]]]:
-    """Send every call at once, close stdin, and return (tool, result) in reply order."""
+) -> dict[str, dict[str, Any]]:
+    """Send every call at once, close stdin, and return each tool's result by name."""
     requests = [
         {
             "jsonrpc": "2.0",
@@ -45,7 +47,7 @@ def _serve(
         output_stream=output,
     )
     replies = [json.loads(line) for line in output.getvalue().splitlines()]
-    return [(reply["id"], reply["result"]) for reply in replies]
+    return {reply["id"]: reply["result"] for reply in replies}
 
 
 class _OperationGui:
@@ -120,8 +122,8 @@ def test_other_calls_run_while_a_call_waits_for_the_gui(
     replies = _serve(client, waiting, _OTHER_CALL)
 
     # The operation ends only because the later call reached the GUI.
-    assert [name for name, _ in replies] == ["rpc_call", waiting[0]]
-    result = replies[1][1]
+    assert replies.keys() == {"rpc_call", waiting[0]}
+    result = replies[waiting[0]]
     assert "isError" not in result, result
     assert json.loads(result["content"][0]["text"])["status"] == "finished"
 
@@ -174,8 +176,8 @@ def test_other_calls_run_while_a_recipe_call_waits(
 
     replies = _serve(client, waiting, _OTHER_CALL)
 
-    assert [name for name, _ in replies] == ["rpc_call", waiting[0]]
-    result = json.loads(replies[1][1]["content"][0]["text"])
+    assert replies.keys() == {"rpc_call", waiting[0]}
+    result = json.loads(replies[waiting[0]]["content"][0]["text"])
     assert result["status"] == "completed", result
 
 
@@ -189,13 +191,54 @@ def test_closing_stdin_ends_a_wait_with_session_closed(
     clients.append(client)
     name, arguments = begin(client)
 
-    ((_, result),) = _serve(
+    result = _serve(
         client,
         (name, {**arguments, "timeout": 300}),
         on_cleanup=client.context.session.close,
-    )
+    )[name]
 
     assert "MCP session is closed" in result["content"][0]["text"]
+
+
+def test_recipe_run_binds_its_gui_before_the_next_call_starts(
+    tmp_path: Path, clients: list[MeasureClient]
+) -> None:
+    order: list[str] = []
+    next_call = Event()
+    gui = SyntheticGui()
+
+    def respond(method: str, params: dict[str, Any]) -> dict[str, Any]:
+        if method == "entry.info":
+            order.append("next call")
+            next_call.set()
+            return {"project": "test"}
+        return gui.respond(method, params)
+
+    def bind(
+        tools: MeasureToolContext, on_change: Callable[[], None], name: str
+    ) -> RecipeHost:
+        # Gives a next call that is not held back time to arrive first.
+        next_call.wait(0.2)
+        host = create_recipe_host(tools, on_change, name)
+        order.append("bound")
+        return host
+
+    @recipe("synthetic", "Report at once")
+    async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
+        return Report(count=inputs.count)
+
+    client = make_client(
+        tmp_path, respond, recipes=(synthetic,), recipe_host_factory=bind
+    )
+    clients.append(client)
+    path = str(client.recipe_path("synthetic"))
+
+    replies = _serve(
+        client, ("recipe_run", {"path": path, "inputs": {"count": 9}}), _OTHER_CALL
+    )
+
+    assert replies.keys() == {"recipe_run", "rpc_call"}
+    assert order == ["bound", "next call"]
 
 
 def test_closing_stdin_cancels_the_recipe_a_call_waits_for(
@@ -222,7 +265,7 @@ def test_closing_stdin_cancels_the_recipe_a_call_waits_for(
         assert running.wait(30), "the recipe never started its Run"
         client.context.session.close()
 
-    ((_, result),) = _serve(
+    result = _serve(
         client,
         (
             "recipe_run",
@@ -233,7 +276,7 @@ def test_closing_stdin_cancels_the_recipe_a_call_waits_for(
             },
         ),
         on_cleanup=close_during_run,
-    )
+    )["recipe_run"]
 
     data = json.loads(result["content"][0]["text"])
     assert data["status"] in {"cancelled", "failed"}, data
