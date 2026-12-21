@@ -2,9 +2,9 @@
 
 # Twotone 實驗
 
-- 調讀出時，查[自動搜尋](#讀出自動搜尋)與[讀出寫回](#讀出寫回)。
+- 調讀出時，查[自動搜尋](#讀出自動搜尋)、[讀出最佳化](#讀出最佳化)與[讀出寫回](#讀出寫回)。
 - 校準 Reset 時，從[實驗群](#reset-校準實驗群twotonereset)選流程。改提案時，讀 [Reset adapters](#reset-adapters)。
-- 查等待掃描，讀 [T1 格點](#t1-格點)或 [T1 covariance](#t1-covariance)。高能態操作見 [Raman 與 STIRAP](#raman-與-stirap)。
+- 查等待掃描，讀 [T1 格點](#t1-格點)或 [T1 covariance](#t1-covariance)。高能態的分類器要求見 [Raman 與 STIRAP](#raman-與-stirap)。
 
 ## 讀出自動搜尋
 
