@@ -33,7 +33,7 @@
 
 ### 光子躍遷表
 
-環境把同一 DC 能量基底的能階、裸腔頻率、耦合算符、浴、溫度和真空方向率交給 [`PhotonModel`](photon_transitions.py)。真空方向率的索引是 `[終態, 起始態]`，單位是 1/ns。建表後不要改動輸入陣列。
+環境把同一 DC 能量基底的能階、裸腔頻率、耦合算符、浴、溫度和真空方向率交給 [`PhotonModel`](photon_transitions.py)。真空方向率的索引是 `[終態, 起始態]`，單位是 1/ns。單電路用 [`SingleFluxoniumModel.photon_model`](fluxonium/model.py) 傳入同一組損耗和 DC 磁通，聯合模型不填 `single_flux_phi0`。建表後不要改動輸入陣列。
 
 `PhotonTable(model, max_photons)` 不查快取。它在光子網格上算一個裸腔載波週期，同時取準能階交叉和場混態後的額外耗散。交叉附近三個光子數標準差內，同一能態對只用交叉率。表預留五個標準差，最多 1000 顆光子；超過上限只保留端點的額外耗散。呼叫 `table.extended(max_photons)` 得到的新表沿用已有的低級格點和 Floquet 分支終點，只推進新格點。
 

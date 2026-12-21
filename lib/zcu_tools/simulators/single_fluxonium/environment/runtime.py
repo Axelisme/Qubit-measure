@@ -686,11 +686,12 @@ class SingleFluxoniumSource:
         Pass unchanged preflight for the admitted request, current settings and
         matching DC snapshot. Receivers share physical paths, not calibration,
         read columns or noise. Preflight raises ValueError for conflicting event/grid
-        layouts. Untriggered tones contribute MIST without an ADC event. Changed settings raise ValueError;
-        a closed source raises RuntimeError.
+        layouts. Untriggered tones contribute MIST without an ADC event.
+        Changed settings raise ValueError; a closed source raises RuntimeError.
 
         Triggered nonterminal reads project onto rank-1 DC states. Intervals
-        use jump transfer until control onset, then evolve states at or above
+        include both DC jumps and photon transfers before control onset.
+        Evolve states at or above
         numerics.projection_prune_floor. Below that floor the controlled part
         uses identity rows. The chain and diagnostics do not enumerate histories.
 

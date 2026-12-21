@@ -14,11 +14,15 @@
 
 沒有 fast-flux 設定時不綁 flux generator。有設定但沒有活動脈衝時，維持 live DC，不取樣磁通歷程。有活動脈衝時，查 [`plan_template` 的快磁通編譯](template.py)：因果響應與 passive tail 到 terminal，理想常值平臺則可用突然切換的 schedule。讀出使用 DC 模型，即使磁通尚未回到 DC。
 
-每點須有 terminal block。預設 `pulse` 收單 tone；用 `mux` 的組裝可讓同一腔收同起點的相干 tones。中途觸發的 block 在開頭投影；多次 trigger 共享該次投影。未觸發的早期腔驅動保留在 plan 的 `cavity_drives`，但 preflight 拒絕，不以微波或較短 timeline 代替。窗的 owner 與空 grids 見[共用讀出規劃](../../README.md#shared-readout-planning)。
+每點須有 terminal block。預設 `pulse` 收單 tone；用 `mux` 的組裝可讓同一腔收同起點的相干 tones。中途觸發的 block 在開頭投影；多次 trigger 共享該次投影。未觸發的早期腔音保留在 `cavity_drives`，不增加投影或 ADC 事件。窗的 owner 與空 grids 見[共用讀出規劃](../../README.md#shared-readout-planning)。
 
 ### 投影近似
 
-[`ProjectionRunner`](projection.py) 依 [ADR-0094 的 DC 投影規則](../../../../../docs/adr/0094-simulation-readout.md#projective-chain)準備轉移鏈。每點從本讀起點到第一個微波脈衝或磁通離開 DC 之間，只按固定跳躍率推進布居。每個保留來源態從第一個控制續算到下一讀；若整段沒有控制，所有態都用跳躍率閉式解，不呼叫演化。逐發 raw 和 decimated 把 ADC 路徑在讀窗結束時的態接到下一讀；若控制更早開始，只接到控制開始時。若讀出起點仍在快磁通的濾波尾巴上，自由時間為 0，不接續 ADC 跳躍。這項限制持續到取樣波形回到 DC，時長取決於脈衝和濾波響應。
+[`ProjectionRunner`](projection.py) 依 [ADR-0094 的 DC 投影規則](../../../../../docs/adr/0094-simulation-readout.md#projective-chain)準備轉移鏈。交界取下一讀、微波控制、磁通離開 DC 或非零未觸發腔音的最早起點。交界前由固定跳躍率和讀出 MIST 推進布居。每個保留來源態從第一個控制續算到下一讀；若整段沒有控制，固定率部分用閉式解，不呼叫演化。逐發 raw 和 decimated 把 ADC 路徑在讀窗結束時的態接到下一讀；若控制更早開始，只接到控制開始時。有窗尾 MIST 時，自由跳躍最遲接到共同窗尾，再套用額外轉移與餘下的自由等待。若讀出起點仍在快磁通的濾波尾巴上，自由時間為 0，不接續 ADC 跳躍。這項限制持續到取樣波形回到 DC，時長取決於脈衝和濾波響應。
+
+Single 和 integer 使用同一個 [MIST 計算](./_mist.py)。同一腔的接收器共用一組光子數歷程，先扣掉各自的傳輸延遲，再取共同取樣窗。單次與連續讀出都依 [ADR-0094](../../../../../docs/adr/0094-simulation-readout.md#projective-chain) 分配轉移。[光子躍遷表](../../../simulate/README.md#光子躍遷表)只在本次準備期間重用。
+
+未觸發腔音與交界後的殘場在演化段末改變布居。這裡不計腔驅動造成的 Stark 位移或額外量測退相干，不能用此近似預測腔脈衝後的 Ramsey 相移與對比度。使用者 2026-12-21 裁定本次只加入 MIST。
 
 終端仍在鏈上，即使沒有 ADC 觀察。無中途投影時，走 terminal-only 的準備與抽樣路徑。
 

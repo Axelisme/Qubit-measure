@@ -59,12 +59,14 @@ class CavityMist:
         self.plans = plans
         self.cancel = cancel
         self.identity = np.eye(len(model.energies_ghz))
+        self.coupled = bool(np.any(model.coupling_ghz))
         self.table: PhotonTable | None = None
         self.ceiling = 0.0
 
     def _transfer(self, photons: Real, widths: Real) -> Real:
         peak = min(float(photons.max(initial=0)), PHOTON_LIMIT)
-        if not peak:
+        # A disconnected cavity cannot change the DC jump budget, even by roundoff.
+        if not self.coupled or not peak:
             return self.identity
         if self.table is None or peak > self.ceiling:
             self.table = PhotonTable(self.model, peak)

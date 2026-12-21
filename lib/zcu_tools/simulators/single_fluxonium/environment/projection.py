@@ -171,8 +171,9 @@ class ProjectionRunner:
         build the plans. families limits every evolution call to the same
         allowlist; None allows all families. Pass mist for driven cavity transfers,
         or omit it for the bare DC jump chain. Prefix evolution gives the first
-        event's populations. Each later interval uses jump-only transfer up to
-        control onset or the next read. Only controlled points with population
+        event's populations. At a projection only the diagonal survives, so
+        applying the span transfer to populations is equivalent to applying
+        the full density kick immediately before projection. Only controlled points with population
         at least floor for a given source state enter that state's solve. Zero
         floor includes even unpopulated states on controlled points. Invalid
         control inputs, numerical errors and cancellation propagate without a result.
