@@ -2,7 +2,7 @@
 
 # 模擬精度與取數測試
 
-先按[測試選集](README.md#執行測試套件)選 marker。跑精度矩陣或補參考解前，先確認[執行環境與授權](../tools/README.md#重計算執行器)。
+先按[測試選集](README.md#執行測試套件)選 marker。下方矩陣範例用 runner 執行測試，不會補算共用場景的參考解。
 
 ## Evolution 精度矩陣
 
@@ -28,16 +28,7 @@ uv run --directory "$PWD" --no-sync -- \
 
 參考解先在每個 worker 的 session 內共用。仍太慢時用本機 hash cache，key 含完整物理輸入、兩級容差、參考程式碼及 runtime 版本，收斂後才寫；刪 `.pytest_cache` 會重算。首次重算仍無法接受，才請使用者核准入庫並用 hash 驗輸入與版本。`single_tone_sideband` 是唯一具名的 30 s 例外：雙容差 lab-frame 解需涵蓋 18 態 joint dressed 模型的驅動與 ringdown，縮短會改變驗收軸。Worksteal 分到不同 workers 時各算一次。以後的長案例依上述共用、快取、核准的順序處理，不新增具名例外。
 
-共用場景用[凍結 index 與參考交接](../tools/data/family_pareto/README.md#owner-與用途)。測試在 `tmp_path` 由公開 `write_frozen_index`、`write_scene_record` 建最小資料，不填共用快取。[Reference producer](simulate/evolution/contract/family_pareto_reference_producer.py)可從指定 index 重建或補 miss。求解前先取得成本授權，依當次 heavy runner 與鎖規則；換成獲准的 cache 路徑再執行：
-
-```bash
-uv run --directory "$PWD" --no-sync -- python -m tests.simulate.evolution.contract.family_pareto_reference_producer \
-  --converged tools/data/family_pareto/frozen-synthetic.index.json \
-  --interaction tools/data/family_pareto/frozen-real.index.json \
-  --scene-cache /absolute/scene-cache --cache /path/to/approved/reference-cache
-```
-
-`--converged` 與 `--interaction` 明示各 index 使用的 solver，可重複指定。只做一列用 `--scenario NAME`，仍須授權。選列須唯一，缺 payload 不補建；遇不支援的模型也不換 solver。參考容器與交接責任見 [ADR-0096〈凍結數值輸入與參考解交接〉](../docs/adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)。
+共用場景用[凍結 index 與參考交接](../tools/data/family_pareto/README.md#owner-與用途)。測試在 `tmp_path` 由公開 `write_frozen_index`、`write_scene_record` 建最小資料，不填共用快取。若要補共用場景的參考解，先讀[補算參考解](../tools/simulation-benchmark.md#補算參考解)的授權條件與命令。
 
 ## FTF numeric and acquisition tests
 

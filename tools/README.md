@@ -26,10 +26,10 @@
 | 要回答的問題 | 命令 | 判讀 |
 | --- | --- | --- |
 | 實驗表單或離線 probe 的輸出變了嗎？ | `tools/entry_snapshot.py compare "$before" "$after"`、`tools/probe_snapshot.py compare "$before" "$after"` | [Entry 快照](snapshots.md#entry-快照)、[Probe snapshots](snapshots.md#probe-snapshots) |
-| 完整 Run 花多久？有多少時間是模擬核心？ | `-m tools.experiment_wall_time --output "$out"` | [實驗 Run 牆鐘](simulation-run.md#實驗-run-牆鐘) |
+| 完整 Run 花多久？有多少時間是模擬核心？ | [完整 Run 的排他計時範例](simulation-run.md#實驗-run-牆鐘) | 區分牆鐘與模擬核心耗時 |
 | 記錄裡哪些 family 被用到？某次 evolve 怎麼選路？ | `tools/analyze_routing_telemetry.py "$telemetry"`、`tools/inspect_simulator_capture.py "$capture"` | [Routing telemetry analysis](simulation-run.md#routing-telemetry-analysis)、[Simulator capture inspection](simulation-run.md#simulator-capture-inspection) |
-| 固定場景下，哪些 family 準確且快？ | `-m tools.family_pareto --scenario idle_coherence` | [Engine family Pareto table](simulation-benchmark.md#engine-family-pareto-table) |
-| 同一場景，兩版本或 backend 的時間差多大？ | `-m tools.paired_benchmark run` | [Paired Engine benchmark](simulation-benchmark.md#paired-engine-benchmark) 的完整命令 |
+| 固定場景下，哪些 family 準確且快？ | [先預查，再用 runner 計時](simulation-benchmark.md#single-scenario-remeasurement) | [Engine family Pareto table](simulation-benchmark.md#engine-family-pareto-table) |
+| 同一場景，兩版本或 backend 的時間差多大？ | [用 runner 比較兩版本](simulation-benchmark.md#paired-engine-benchmark) | 成對區塊的時間比值 |
 | 如何重建或發布場景、補獨立解？ | `-m tools.family_pareto_scenarios --scenario idle_coherence` | [Freeze numeric scenes](simulation-benchmark.md#freeze-numeric-scenes) |
 | Dispersive 讀出從哪個光子數開始失準？ | `-m tools.readout_fock_limits "$envs" "$env" "$cavity" --cutoff "$cutoff"` | [Fock 讀出校準](readout-fock.md#fock-讀出校準) |
 

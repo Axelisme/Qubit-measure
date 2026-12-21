@@ -1,4 +1,4 @@
-**讀者：** framework-dev、agent。核對框架 UI、離線實驗、Form 快照與 Analyze 接線。
+**讀者：** framework-dev、lab-author、agent。核對框架 UI、離線實驗、Form 快照與 Analyze 接線。
 
 # GUI 與實驗定義驗收
 

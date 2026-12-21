@@ -102,7 +102,11 @@ uv run --directory . --no-sync -- python -m tools.family_pareto_scenarios \
 
 新列先宣告 builder，再用 `--update-index --scenario NAME` 發布該列；更新未選列不在這個命令的範圍。不指定 `--scenario` 時，只建兩份 index 列出的場景。完整重建在 snapshot 前核對每類的 exact name set，不從缺列推導刪除或搬類。指定 `--scene-cache` 為核准的輸出目錄，若是要入庫的共用庫列，指向[資料 README 所列目錄](data/family_pareto/README.md#數值與容器契約)，一起審查 gzip 與 index。預設 producer 的共用 cache 不在 tracked library，也不是 task scratch，不隨任務清除。以同樣 native-thread 和 `OPENBLAS_CORETYPE` 重建；覆核[保留舊 pin 的列](data/family_pareto/README.md#數值與容器契約)，勿以不同物理重寫舊證據。
 
-補 reference 是另一次成本授權。下例用顯式 index 選獨立 solver，`$scenes` 指選中列的數值檔目錄，`$ref` 是 Git 外的 reference cache：
+#### 補算參考解
+
+執行 [Reference producer](../tests/simulate/evolution/contract/family_pareto_reference_producer.py) 前須另取成本授權，遵守[重計算執行器](README.md#重計算執行器)與當次鎖規則。參考容器與交接責任見 [ADR-0096](../docs/adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)。
+
+`--converged` 與 `--interaction` 指定各 index 的獨立 solver，兩個選項都能重複指定。缺 payload 時先停下，不由 solver 補建。下例只補一列，`$scenes` 指選中列的數值檔目錄，`$ref` 是 Git 外的 reference cache：
 
 ```bash
 uv run --directory . --no-sync -- python -m tests.simulate.evolution.contract.family_pareto_reference_producer \
