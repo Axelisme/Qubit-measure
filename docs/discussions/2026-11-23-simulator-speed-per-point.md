@@ -30,4 +30,4 @@ basis:
 
 全量 Run 可直接量到固定成本與逐點成本；線性外推也會把縮減 Run 裡的固定成本按比例放大。使用者仍接受先固定縮減輸入以節省時間。在[維護者手選場景的做法](2026-11-23-curated-wall-time-scenes.md)之上，designer 另要求計畫外推時在 manifest 明列縮減的 Form path 和完整軸長或 rounds；工具不從現行 Form 推導完整輸入。報表分開寫已跑完的縮減實測與按外層軸長或 rounds 比例估出的完整場景值。缺完整核心就不外推。逾時前綴不是事前選定的縮減輸入，仍只提供下限。本文沒有記外推偏差門檻，也沒有記兩欄判定不同時的驗收規則，或 0.1 秒和 31 點的數值校準結果。
 
-當時沒有重跑正式全表，不能把舊 180 秒表換成新門檻的驗收結果。核心仍從完整 Run 的四項計時取得，[時間優先與精度底線](2026-11-22-simulator-speed-first-verification.md)和[成對 kernel 計時](../../tools/README.md#paired-engine-benchmark)沒有改動。如何選景、計點、讀實測與估值，見[牆鐘工具〈實驗 Run 牆鐘〉的分母說明和外推範例](../../tools/README.md#實驗-run-牆鐘)。原始對話未入庫。
+當時沒有重跑正式全表，不能把舊 180 秒表換成新門檻的驗收結果。核心仍從完整 Run 的四項計時取得，[時間優先與精度底線](2026-11-22-simulator-speed-first-verification.md)和[成對 kernel 計時](../../tools/simulation-benchmark.md#paired-engine-benchmark)沒有改動。如何選景、計點、讀實測與估值，見[牆鐘工具〈實驗 Run 牆鐘〉的分母說明和外推範例](../../tools/simulation-run.md#實驗-run-牆鐘)。原始對話未入庫。

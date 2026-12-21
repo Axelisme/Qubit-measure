@@ -20,7 +20,7 @@ basis:
 
 ## 為什麼只取相位序列
 
-N 的 X、Y、−X、−Y 循環會讓部分 RWA 誤差抵消。離線調查在隨機順序看到完整序列誤差超過 `2e-3`，原本 N 表不能代表其他相位順序。該調查未入庫，本文沒有記逐點輸入與量測 commit；正式誤差可查[歷史量表中的兩個隨機相位場景](../../tools/README.md#historical-tables)。Gaussian 也需要觀察相位變換時的 gate 重用，故未只加 constant。
+N 的 X、Y、−X、−Y 循環會讓部分 RWA 誤差抵消。離線調查在隨機順序看到完整序列誤差超過 `2e-3`，原本 N 表不能代表其他相位順序。該調查未入庫，本文沒有記逐點輸入與量測 commit；正式誤差可查[歷史量表中的兩個隨機相位場景](../../tools/simulation-benchmark.md#historical-tables)。Gaussian 也需要觀察相位變換時的 gate 重用，故未只加 constant。
 
 原 RB 程式以 seed 產生 Clifford prefix，接 inverse recovery，用 virtual Z 追蹤相位 frame，並區分 X90 和 X180 等實體 gate。Designer 沿用使用者先前只取核心 pulse 序列、人工選場景的範圍。起先把 20 個 seed 與 9 個 depth 依 seed-major 展開，從含兩端的等距整數索引取 24 點。工具只編譯離線產出的相位，不 import lab、不讀它的 YAML，也不執行原實驗。若把分解、inverse 與 virtual-Z 轉換搬入工具，就能在 runtime 從 seed 重建，但要維護第二份代數，而固定量表不會在每次量測換 seed。場景也沿用掃描型態當名稱，不把實驗名變成 runtime 依賴。
 
@@ -30,4 +30,4 @@ N 的 X、Y、−X、−Y 循環會讓部分 RWA 誤差抵消。離線調查在�
 
 24 點 constant 整批參考解在 1,800 秒逾時，沒有完整 cache。後續同 seed、depth 32 的 44-gate 點，以兩級容差求解，constant 與 Gaussian 的單點牆鐘各為 49.406 和 281.058 秒，後者是 5.688775 倍。這不是 family 計時。七點方案會少 depth 16 和一個 seed，估計只省約 209 秒；九點方案加餘裕估 5,049 秒，超過當時剩餘的 4,749 秒額度。後兩項是規劃外推，不是完成時間上界。這些數字的原始工作檔未入庫；`f9ec2fe2e` 是本篇 repo 基準，本文沒有記兩次求解的量測 commit。
 
-Designer 因而選八點。兩個場景仍共用相位資料，保留母軸兩端、depth 32 的試算點和最大 depth 128。最高 depth 只有一個 seed，約占總 gate 數的 66%，不能代表 RB 的 seed 統計。參考與完整矩陣仍留共用本機儲存，摘要才入庫；求解與正式計時分開授權，新增場景也不自動改寫 kernel 結論，後續彙整才讀新摘要。為何將參考解留本機、只入庫摘要，見[單場景重量與摘要](2026-11-14-family-pareto-remeasurement.md)；N、S 的控制與固定輸入由[場景、伴隨與參考快取](../../tools/README.md#fixed-scenarios-companions-and-reference-cache)說明。
+Designer 因而選八點。兩個場景仍共用相位資料，保留母軸兩端、depth 32 的試算點和最大 depth 128。最高 depth 只有一個 seed，約占總 gate 數的 66%，不能代表 RB 的 seed 統計。參考與完整矩陣仍留共用本機儲存，摘要才入庫；求解與正式計時分開授權，新增場景也不自動改寫 kernel 結論，後續彙整才讀新摘要。為何將參考解留本機、只入庫摘要，見[單場景重量與摘要](2026-11-14-family-pareto-remeasurement.md)；N、S 的控制與固定輸入由[場景、伴隨與參考快取](../../tools/simulation-benchmark.md#fixed-scenarios-companions-and-reference-cache)說明。

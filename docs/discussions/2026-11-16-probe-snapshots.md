@@ -15,7 +15,7 @@ basis:
 
 ## 結論
 
-2026-11-14，使用者選擇只做 snapshot 的保存與比較。呼叫端在兩個 worktree 各用自己的 interpreter 執行同一支 probe，再把兩份 snapshot 交給工具比較。工具不選實驗、不執行 probe，stage 結果也不負責寫 snapshot。現行輸入、比較與結束碼見 [Probe snapshots](../../tools/README.md#probe-snapshots)。
+2026-11-14，使用者選擇只做 snapshot 的保存與比較。呼叫端在兩個 worktree 各用自己的 interpreter 執行同一支 probe，再把兩份 snapshot 交給工具比較。工具不選實驗、不執行 probe，stage 結果也不負責寫 snapshot。現行輸入、比較與結束碼見 [Probe snapshots](../../tools/snapshots.md#probe-snapshots)。
 
 ## 怎麼劃分責任
 

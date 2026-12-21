@@ -28,4 +28,4 @@ basis:
 
 原 reference producer 只有整批模式；單列模式先從清單選，再載入選中的數值。仍由 caller 指定各清單所用 solver，不讀 metadata 選 solver，不在失敗後換 solver，也不替未選列補建 payload。這兩件事都會改變選取的成本和失敗語意。這沿用[較早的凍結數值交接](2026-11-16-frozen-simulator-inputs.md)所定的資料與求解分工，不沿用它最初的數值入庫方案；[ADR-0096〈場景庫〉](../adr/0096-simulation-validation.md#場景庫)記選取；[ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)記計時與 codec 的分工。
 
-本次在 `89d125ae9` 的基礎上只驗選取、發布、cache I/O。`615fe9add` 的 `tests/tools/test_family_pareto_inputs.py` 和 `tests/tools/test_family_pareto_scenarios.py` 留有當時測試。未重建真實 inventory、準備真實 reference 或跑 benchmark；冷重建及數值收益仍需各自授權與證據。現行清單格式、場景來源與選取見[場景資料說明](../../tools/data/family_pareto/README.md)，作者操作見[凍結數值場景用法](../../tools/README.md#freeze-numeric-scenes)。
+本次在 `89d125ae9` 的基礎上只驗選取、發布、cache I/O。`615fe9add` 的 `tests/tools/test_family_pareto_inputs.py` 和 `tests/tools/test_family_pareto_scenarios.py` 留有當時測試。未重建真實 inventory、準備真實 reference 或跑 benchmark；冷重建及數值收益仍需各自授權與證據。現行清單格式、場景來源與選取見[場景資料說明](../../tools/data/family_pareto/README.md)，作者操作見[凍結數值場景用法](../../tools/simulation-benchmark.md#freeze-numeric-scenes)。

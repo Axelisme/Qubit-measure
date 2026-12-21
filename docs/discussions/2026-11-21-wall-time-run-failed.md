@@ -26,6 +26,6 @@ Controller 在發佈終態前先 settle handle，量測工具從已 settle 的 h
 
 ## 報表如何使用失敗列
 
-同 commit、同輸入的 `run_failed` 當時可留用，因為失敗就是上次觀察的終態；不自動重試，想重量就明確選該列。續跑和逐列落盤沿用舊工具；本次新增的是可留用的失敗列。報表完成只表示每個所選列都已判定，逾時也可能已判定，不表示每個 Run 都觀察到成功終態。報表另列 `run_failed` 診斷供維護者分流；有 `incomplete` 或 `not_run` 則是未判定，不等於工具拋例外。各種情況的 exit status 與續跑用法見 [Tools README〈實驗 Run 牆鐘〉](../../tools/README.md#實驗-run-牆鐘)。
+同 commit、同輸入的 `run_failed` 當時可留用，因為失敗就是上次觀察的終態；不自動重試，想重量就明確選該列。續跑和逐列落盤沿用舊工具；本次新增的是可留用的失敗列。報表完成只表示每個所選列都已判定，逾時也可能已判定，不表示每個 Run 都觀察到成功終態。報表另列 `run_failed` 診斷供維護者分流；有 `incomplete` 或 `not_run` 則是未判定，不等於工具拋例外。各種情況的 exit status 與續跑用法見 [工具專題〈實驗 Run 牆鐘〉](../../tools/simulation-run.md#實驗-run-牆鐘)。
 
 [Run service](../../lib/zcu_tools/gui/app/measure/services/run.py) 是終態發布的實作入口；[牆鐘工具的原始討論](2026-11-21-experiment-run-wall-time.md) 記為什麼把完整 Run 留作觀察。

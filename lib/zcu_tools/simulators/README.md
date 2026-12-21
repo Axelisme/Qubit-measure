@@ -142,7 +142,7 @@ FTF heralded 頻譜的加權轉移表總變差最多 `2.289e-5`。編譯雙讀 t
 
 ## Acquire telemetry
 
-`numerics.telemetry` 控制 JSONL，不控制數值診斷。[`TelemetrySettings`](telemetry.py) 定義路徑與預設；`enabled=true`，`directory=null` 使用 project-root `.sim_telemetry`。要分開比較各環境就指定不同目錄，再逐目錄呼叫[路由分析工具](../../../tools/README.md#routing-telemetry-analysis)；一次傳多目錄會合併。主列沒有 simulator ID，不靠路徑或 family 猜。`commit`、`dirty` 由呼叫端在開始量測時提供，writer 不查 Git。
+`numerics.telemetry` 控制 JSONL，不控制數值診斷。[`TelemetrySettings`](telemetry.py) 定義路徑與預設；`enabled=true`，`directory=null` 使用 project-root `.sim_telemetry`。要分開比較各環境就指定不同目錄，再逐目錄呼叫[路由分析工具](../../../tools/simulation-run.md#routing-telemetry-analysis)；一次傳多目錄會合併。主列沒有 simulator ID，不靠路徑或 family 猜。`commit`、`dirty` 由呼叫端在開始量測時提供，writer 不查 Git。
 
 [`RoutingTelemetry`](telemetry.py) 在 acquire 邊界寫一列，包括進入後失敗的取數。`AcquireTelemetry` 是 caller 摘要，`RoutingRecord` 是存檔欄位；[Engine 的欄位合併方式](../simulate/evolution/README.md#routing-telemetry)只涵蓋路由資料。JSONL 只投影明示的 family 欄位，不含逐列 method 或 `dp54_rows`、`dop853_rows`。Family CPU 不含 ADC、採樣或選路記帳，不是 wall time。
 
@@ -156,7 +156,7 @@ Writer 追加至 UTC 日檔 `routing-YYYYMMDD.jsonl`。50 MiB 上限涵蓋兩種
 
 設定 `numerics.debug_capture: true` 後重建環境。預設關閉；可單開 capture 而關 telemetry。一次 admitted acquire 共用一份 Engine buffer。編譯失敗仍可發布沒有 Engine inputs 的 manifest；readiness 或 `on_begin` 失敗未進入完成 callback，不發布。發布早於 telemetry、不算入取數 wall time。Telemetry 的 `capture_file` 是已發布的 basename，未錄製或發布失敗則為 `null`。
 
-用 `zcu_tools.simulate.evolution.capture_directory()` 查 gzip JSON manifest 的目錄。共用路徑、`ZCU_TOOLS_CACHE_DIR` 與保留政策見 [Evolution〈Capture persistence〉](../simulate/evolution/README.md#capture-persistence)。`inputs` 有固定的 Engine 輸入與實際路由；用[錄製檔檢查工具](../../../tools/README.md#simulator-capture-inspection)和 `capture_file` 比對取數列。
+用 `zcu_tools.simulate.evolution.capture_directory()` 查 gzip JSON manifest 的目錄。共用路徑、`ZCU_TOOLS_CACHE_DIR` 與保留政策見 [Evolution〈Capture persistence〉](../simulate/evolution/README.md#capture-persistence)。`inputs` 有固定的 Engine 輸入與實際路由；用[錄製檔檢查工具](../../../tools/simulation-run.md#simulator-capture-inspection)和 `capture_file` 比對取數列。
 
 FTF 與 single 的 [`AcquireCaptureMetadata`](capture.py) 記錄 `rounds` 內的原生 DC 值，並用 `model_identity` 查 `effective_settings`。有快照但未觀察到該 identity 時，仍有 round 記錄，不補造有效設定。完全沒有 round 快照時改看 `admission_settings`，而 `sampling` 為 `null`。有快照時 `sampling` 記實際使用的 root seed 與序號。Acquire 的 `complete` 和個別 evolve 的完成狀態分開。
 

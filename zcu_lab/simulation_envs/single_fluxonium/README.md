@@ -54,7 +54,7 @@
 }
 ```
 
-單點取數只產生一個平均 IQ，不代替[實驗定義的 GUI／MCP 驗收](../../../tests/README.md#實驗定義)。要找躍遷或擬合線形，請依 [Twotone spectroscopy guide](../../v2/twotone/freq/guide.md) 選一段掃描。投影觸發及未配對腔驅動的限制見 [Single-fluxonium〈Complete timelines〉](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#complete-timelines)。遇 [ADC 殘場警告](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads) 時增加 `post_delay`。
+單點取數只產生一個平均 IQ，不代替[實驗定義的 GUI／MCP 驗收](../../../tests/gui-validation.md#實驗定義)。要找躍遷或擬合線形，請依 [Twotone spectroscopy guide](../../v2/twotone/freq/guide.md) 選一段掃描。投影觸發及未配對腔驅動的限制見 [Single-fluxonium〈Complete timelines〉](../../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#complete-timelines)。遇 [ADC 殘場警告](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads) 時增加 `post_delay`。
 
 ## 除錯
 

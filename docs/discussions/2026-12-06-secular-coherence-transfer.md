@@ -71,11 +71,11 @@ basis:
 | 複測 preparation CPU | 0.290254 ms | 5.750375 ms | 19.812× |
 | 複測 apply CPU | 0.022190 ms | 0.073522 ms | 3.313× |
 
-複測仍超過 +10%。不能用這段時間推估完整實驗的速度。因此另用[實驗 wall-time 工具](../../tools/README.md#實驗-run-牆鐘)量 102 列場景，計入建模、preparation 與預設路由。同一台 Colab VM 交錯量兩側，保留 wall-clock、比值及各 family 使用次數。當時先量 `chain/amp_rabi` 估全表耗時，兩側各一個 Run 的 wall-clock 為 489.868 s／530.487 s（1.083×，`5d54864c8` → `49a5666bd`）。原定首測超過 +10% 就複測，仍超過再交使用者判斷。當時全表未出齊，不用這一列判定端到端速度。
+複測仍超過 +10%。不能用這段時間推估完整實驗的速度。因此另用[實驗 wall-time 工具](../../tools/simulation-run.md#實驗-run-牆鐘)量 102 列場景，計入建模、preparation 與預設路由。同一台 Colab VM 交錯量兩側，保留 wall-clock、比值及各 family 使用次數。當時先量 `chain/amp_rabi` 估全表耗時，兩側各一個 Run 的 wall-clock 為 489.868 s／530.487 s（1.083×，`5d54864c8` → `49a5666bd`）。原定首測超過 +10% 就複測，仍超過再交使用者判斷。當時全表未出齊，不用這一列判定端到端速度。
 
 ## 凍結場景與留下的問題
 
-Physical v3 保存非空的有序共同浴躍遷線，v3 reader 不讀舊容器。未變的數值輸入保留物理 pin 與參考解 key。FTF 分組參數也進入 model identity，數值物理變動時，不沿用修正前的參考解。重建採用[凍結場景 producer](../../tools/README.md#freeze-numeric-scenes)。原始分析與遠端工作檔未入庫；[重建結果分類與 hash 定義](../../tools/data/family_pareto/README.md)記結果總數和索引位置，不含本次的逐筆比對。[debug capture v3 的存檔歷程](../storage-format-history/2026-12-03-simulator-debug-physical-v3.md)記升 v3 不留 v2 的裁決。
+Physical v3 保存非空的有序共同浴躍遷線，v3 reader 不讀舊容器。未變的數值輸入保留物理 pin 與參考解 key。FTF 分組參數也進入 model identity，數值物理變動時，不沿用修正前的參考解。重建採用[凍結場景 producer](../../tools/simulation-benchmark.md#freeze-numeric-scenes)。原始分析與遠端工作檔未入庫；[重建結果分類與 hash 定義](../../tools/data/family_pareto/README.md)記結果總數和索引位置，不含本次的逐筆比對。[debug capture v3 的存檔歷程](../storage-format-history/2026-12-03-simulator-debug-physical-v3.md)記升 v3 不留 v2 的裁決。
 
 用 `5d54864c8` 與 `944a67ce2` 在同一 Colab VM，各以單 native thread 和 `OPENBLAS_CORETYPE=Haswell` 重建並讀回 64 筆。17 筆 FTF 場景的物理與 oracle hash 改變，換成新 pin。另有 18 筆符合原 pin，共發布 35 筆 v3 場景。
 

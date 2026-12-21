@@ -529,7 +529,7 @@ Core 回傳分析品質，圖依 [R3b](figure-style.md#r3b結果旁寫-fit-品�
 有既有判準時，由 adapter 決定 proposal 的初選與理由。Draft 複製這兩個欄位，
 [writeback preview](../../lib/zcu_tools/gui/app/measure/writeback/README.md#initial-selection-and-notes) 顯示結果，不重判品質。
 
-改到 Analyze 選項、摘要行或寫回提案時，依[接線核對](../../tests/README.md#analyze-gui-接線的核對)在 scratch 呼叫對應的公開方法：
+改到 Analyze 選項、摘要行或寫回提案時，依[接線核對](../../tests/gui-validation.md#analyze-gui-接線的核對)在 scratch 呼叫對應的公開方法：
 
 - 選項與摘要行：用來源 `RunRecord` 呼叫 `adapter.get_analyze_params` 與 `adapter.get_analysis_summary_lines`。PostAnalyze 的選項用 `adapter.get_post_analyze_params`。
 - Analyze：用來源 `RunRecord`、Analyze 結果與固定 context 組成 `WritebackRequest`，呼叫 `adapter.get_writeback_items`。GUI 的 [`AnalyzeService`](../../lib/zcu_tools/gui/app/measure/services/analyze.py) 使用這個接縫。
@@ -582,7 +582,7 @@ Form 明確選擇倍率或場景並組結構，不把校準政策放進 generic 
 
 實驗可以用專用初值。[Single-tone reset 頻掃的 Form](twotone/reset/single_tone/freq/form.py) 用 `$qubit.ext.reset_f` 和 `$qubit.ext.reset_fwhm` 決定掃描窗。`reset_fwhm` 是 reset 側帶的半高全寬，不是 qubit 躍遷的 `kappa`。
 
-[牆鐘工具](../../tools/README.md#實驗-run-牆鐘)在 Open 建好表單後，依[場景清單](../../tools/data/experiment_wall_time/case-inputs.json)套用該場景明列的覆寫，再驗證表單並決定是否送出 Run。例如 `twotone/freq` 場景用有功率展寬的 Q1 頻譜選擇 `freq.start` 和 `freq.stop`。覆寫只改該場景的表單，不補來源資料，也不把功率展寬當成 `kappa` 校準值。
+[牆鐘工具](../../tools/simulation-run.md#實驗-run-牆鐘)在 Open 建好表單後，依[場景清單](../../tools/data/experiment_wall_time/case-inputs.json)套用該場景明列的覆寫，再驗證表單並決定是否送出 Run。例如 `twotone/freq` 場景用有功率展寬的 Q1 頻譜選擇 `freq.start` 和 `freq.stop`。覆寫只改該場景的表單，不補來源資料，也不把功率展寬當成 `kappa` 校準值。
 
 ### T1 與等待
 

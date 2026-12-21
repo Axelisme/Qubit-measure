@@ -147,7 +147,7 @@ Body 同步具名結尾及無有限上界的實際 ADC 結尾；有限 ADC tail 
 
 ### 打包的 data-memory lookup
 
-tProc v2 ALU 只用 shift count 的低四位，包括 register operand。`LoadValue` 因此把高位 slot 的擷取拆成至多 15-bit shifts。值域及空表契約見 [DMEM tables](modules/README.md#dmem-tables)，回歸案例見 [LoadValue 壓縮閾值](../../../../tests/README.md#loadvalue-壓縮閾值)。
+tProc v2 ALU 只用 shift count 的低四位，包括 register operand。`LoadValue` 因此把高位 slot 的擷取拆成至多 15-bit shifts。值域及空表契約見 [DMEM tables](modules/README.md#dmem-tables)，回歸案例見 [LoadValue 壓縮閾值](../../../../tests/program.md#loadvalue-壓縮閾值)。
 
 ## 頻率 word 解碼
 

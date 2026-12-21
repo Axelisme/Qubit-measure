@@ -26,4 +26,4 @@ basis:
 
 當時否決手寫 cfg 或複製實驗核心 pulse，因為提案把真實表單與 Run 的成本都算在目標內。首版 `ea71ab75c` 從發出 Run 前量到收到終態，Open 與表單預填不在這段時間內。更正指標後，保留整段 Run 等待時間已不再是選擇真實表單和 Run 的理由。後續比較指出凍結或重播會多出資料格式、維護和擴充成本，使用者最後仍選擇[由原 Run 讀核心計時](2026-11-21-simulator-core-time.md)。首版只證明 `onetone/freq` 從 Open 跑到報表，沒有全量覆蓋、覆寫或實驗家族選取。校準輸入取自 11-20 FTF CZ 模擬校準，工作檔未入庫；[固定工作點討論](2026-11-21-wall-time-coverage.md)記後續如何在工具副本設定虛擬電流。
 
-[Tools README〈實驗 Run 牆鐘〉](../../tools/README.md#實驗-run-牆鐘)列現行用法；組裝分工與完整 Run 的限定例外分別見 [ADR-0072〈使用者空間的依賴原則〉](../adr/0072-module-boundaries.md#使用者空間的依賴原則)及 [ADR-0096〈模擬器的測試與量測分層，不做 e2e〉](../adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)。
+[工具專題〈實驗 Run 牆鐘〉](../../tools/simulation-run.md#實驗-run-牆鐘)列現行用法；組裝分工與完整 Run 的限定例外分別見 [ADR-0072〈使用者空間的依賴原則〉](../adr/0072-module-boundaries.md#使用者空間的依賴原則)及 [ADR-0096〈模擬器的測試與量測分層，不做 e2e〉](../adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)。

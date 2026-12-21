@@ -37,4 +37,4 @@ basis:
 
 ## 依據
 
-[現行 manifest](../../tools/data/experiment_wall_time/case-inputs.json)可查場景 ID、輸入和選入理由，不是首批 62 列的快照；[牆鐘工具的使用說明](../../tools/README.md#實驗-run-牆鐘)可查 fixture、部分場景前置、派送驗收及續跑與未量原因。早期場景調查、選集工作檔及原始對話未入庫。缺路由的舊批次和新 fixture 的派送收據不能互代；本文沒有記交付版逐列派送收據，也不據此宣稱十列驗完。
+[現行 manifest](../../tools/data/experiment_wall_time/case-inputs.json)可查場景 ID、輸入和選入理由，不是首批 62 列的快照；[牆鐘工具的使用說明](../../tools/simulation-run.md#實驗-run-牆鐘)可查 fixture、部分場景前置、派送驗收及續跑與未量原因。早期場景調查、選集工作檔及原始對話未入庫。缺路由的舊批次和新 fixture 的派送收據不能互代；本文沒有記交付版逐列派送收據，也不據此宣稱十列驗完。

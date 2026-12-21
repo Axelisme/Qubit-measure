@@ -16,7 +16,7 @@ basis:
 
 ## 結論
 
-2026-11-13，使用者確認用完整 pulse sequence 的最終 density 誤差判定合格。合格的 family 視為一樣準，另一個合格 family 快超過 10% 才算支配。獨占適用域和各適用域最後一道候選不參加比較。若要刪除較準但較慢的 family，仍須先有同型態長序列的最終精度證據，再由使用者看過數據確認。[ADR-0096〈Family 去留：合格只比耗時〉](../adr/0096-simulation-validation.md#family-去留合格只比耗時)可查現行去留門檻；[量表說明](../../tools/README.md#engine-family-pareto-table)可查表內怎麼比較。
+2026-11-13，使用者確認用完整 pulse sequence 的最終 density 誤差判定合格。合格的 family 視為一樣準，另一個合格 family 快超過 10% 才算支配。獨占適用域和各適用域最後一道候選不參加比較。若要刪除較準但較慢的 family，仍須先有同型態長序列的最終精度證據，再由使用者看過數據確認。[ADR-0096〈Family 去留：合格只比耗時〉](../adr/0096-simulation-validation.md#family-去留合格只比耗時)可查現行去留門檻；[量表說明](../../tools/simulation-benchmark.md#engine-family-pareto-table)可查表內怎麼比較。
 
 ## 為什麼不為容許範圍內的精度差保留 family
 
@@ -26,6 +26,6 @@ basis:
 
 ## 後來套用到十三張表
 
-後續十三張表以 `3545520dd`、tree `c9f484253` 量測；每張表內獨立比較，不跨表或跨時段裁定快慢。[歷史表入口](../../tools/README.md#historical-tables)可查場景摘要並辨認 A 列的後來重測；[kernel 證據表](../../lib/zcu_tools/simulate/evolution/README.md#recorded-real-workload-evidence)另列模式、clock 和伴隨算法組合的比較限制。
+後續十三張表以 `3545520dd`、tree `c9f484253` 量測；每張表內獨立比較，不跨表或跨時段裁定快慢。[歷史表入口](../../tools/simulation-benchmark.md#historical-tables)可查場景摘要並辨認 A 列的後來重測；[kernel 證據表](../../lib/zcu_tools/simulate/evolution/README.md#recorded-real-workload-evidence)另列模式、clock 和伴隨算法組合的比較限制。
 
 當時 `gate_cache` 在 A、S、S-long 已量且合格的格子被支配；A 的 clear-history 未量，不算證據。`period_table` 在 O2 不被支配；`shaped_sambe` 在 A、S、S-long 有不被支配的已量合格格子；`floquet_period` 在 F、I、F-bias045、N-bias045 也有。A 型 gain sweep 和 L 型變長 plateau 仍缺對應長序列，C、P、X 當時未量。這批比較沒有刪除 family，仍待使用者看過數據確認；不能以短序列合格代替刪除所需的長序列實測和使用者覆核。[單場景重量的討論](2026-11-14-family-pareto-remeasurement.md)說明當時為什麼保存摘要而不入庫完整矩陣。

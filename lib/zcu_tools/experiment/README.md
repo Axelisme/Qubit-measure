@@ -59,7 +59,7 @@ Recipe 與 Workflow 各有自己的上層環境，共用 [`ScriptHost`](script_h
 
 ## Offline experiment probe
 
-從 [`zcu_tools.experiment.probe`](probe/__init__.py) 取單獨 stage，名稱按需載入。只 import `probe.generators` 不載入 acquisition 或 simulation。沒有全流程 wrapper 或 CLI。驗收方式見 [tests〈實驗定義〉](../../../tests/README.md#實驗定義)，圖形與腳本範例見 [Lab 離線驗收](../../../zcu_lab/README.md#實驗定義的離線驗收)。
+從 [`zcu_tools.experiment.probe`](probe/__init__.py) 取單獨 stage，名稱按需載入。只 import `probe.generators` 不載入 acquisition 或 simulation。沒有全流程 wrapper 或 CLI。驗收方式見 [tests〈實驗定義〉](../../../tests/gui-validation.md#實驗定義)，圖形與腳本範例見 [Lab 離線驗收](../../../zcu_lab/README.md#實驗定義的離線驗收)。
 
 | Stage | 輸入與結果 |
 | --- | --- |
@@ -67,7 +67,7 @@ Recipe 與 Workflow 各有自己的上層環境，共用 [`ScriptHost`](script_h
 | [`save_stage`](probe/run_save.py) | 用明示 record 與 spec 寫 `directory/data.h5` 並還原，回還原 record、路徑、比較結果與 `cfg_issue`。可用 caller 自建 record。 |
 | [`analysis_stage`](probe/analysis.py) | 用明示 record 和 `analyze` options 分析，回原物件及 Analysis PNG，不取得硬體或寫檔。 |
 
-Run 和 analysis 回傳 `dict[str, bytes]`，以 `live-`／`analysis-` 加 URL-escaped 圖名和 `.png`，按 Figure 目前尺寸、100 dpi 編碼。Stage 釋放自己的呈現，不重設環境 seed、不改接線或關閉 caller 的環境；[模擬環境](../simulators/README.md#environment-ownership)定義何時明確 close。Caller 自存 bytes，[probe snapshot 工具](../../../tools/README.md#probe-snapshots)另管 snapshot 格式及比較。
+Run 和 analysis 回傳 `dict[str, bytes]`，以 `live-`／`analysis-` 加 URL-escaped 圖名和 `.png`，按 Figure 目前尺寸、100 dpi 編碼。Stage 釋放自己的呈現，不重設環境 seed、不改接線或關閉 caller 的環境；[模擬環境](../simulators/README.md#environment-ownership)定義何時明確 close。Caller 自存 bytes，[probe snapshot 工具](../../../tools/snapshots.md#probe-snapshots)另管 snapshot 格式及比較。
 
 [`probe.generators`](probe/generators.py) 的 `synthesize` 對公開 model 的輸出加高斯噪聲，`sample_iq_shots` 依 excited population 取 raw complex IQ；兩者各用本地 RNG，shape 與參數見 docstring。由 caller 組 Result，再單獨驗 save 或 analysis。`compare_roundtrip` 可直接比較兩份 Result，規則見 [比較函式的 docstring](probe/_comparison.py)：一般欄位 exact，只有 scale 有限且不為 0 或 1 的浮點欄位容許乘除比例的捨入，分組依 slice 比較。輸出 `False` 不等同 I/O 或 restore 失敗；後兩者會拋例外。固定 Run 值的範例見 [Lab 的 T2Echo 保存驗收](../../../zcu_lab/README.md#準備-python-檔)。
 

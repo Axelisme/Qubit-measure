@@ -41,4 +41,4 @@ ABBA 區塊取兩筆 candidate 的總秒數除以兩筆 baseline 的總秒數，
 
 正式實測還得先讓兩側有同一份入庫工具，再用同版量 noise floor、在獨占執行中跑診斷。這是實驗前置，不是握手另比工具原始碼的條件。CLI、K 與成本需先凍結並取得授權。Synthetic 協定測試不代表完成吞吐量或冷快取重建驗收。
 
-現行[握手、ABBA、clock 校準與 timer 邊界](../../tools/README.md#paired-engine-benchmark)及 [ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接) 分別記操作和責任；[共用計時討論](2026-11-16-shared-simulator-measurement.md) 說明為什麼 session、history 和 clock 不由成對 controller 重做；比值的零總和處理另見[樣本值域與正總和的取捨](2026-11-16-measurement-sample-durations.md)。原設計工作檔未入庫；上列 Numba 原始碼版本取自當時 lockfile，11-17 重讀。
+現行[握手、ABBA、clock 校準與 timer 邊界](../../tools/simulation-benchmark.md#paired-engine-benchmark)及 [ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接) 分別記操作和責任；[共用計時討論](2026-11-16-shared-simulator-measurement.md) 說明為什麼 session、history 和 clock 不由成對 controller 重做；比值的零總和處理另見[樣本值域與正總和的取捨](2026-11-16-measurement-sample-durations.md)。原設計工作檔未入庫；上列 Numba 原始碼版本取自當時 lockfile，11-17 重讀。

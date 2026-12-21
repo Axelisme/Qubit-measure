@@ -8,7 +8,7 @@
 
 ## 1. 定對象
 
-從使用者在等的場景開始。用[牆鐘工具](../../../tools/README.md#實驗-run-牆鐘)跑一次完整 Run，錨定主要成本。
+從使用者在等的場景開始。用[牆鐘工具](../../../tools/simulation-run.md#實驗-run-牆鐘)跑一次完整 Run，錨定主要成本。
 新機制或新算法先定適用範圍與目標；支援範圍由物理與介面決定，不看使用頻率。
 
 見 [ADR-0096〈模擬器速度目標〉](../../../docs/adr/0096-simulation-validation.md#模擬器速度目標)與[〈歷史控制與精度驗收〉](../../../docs/adr/0096-simulation-validation.md#歷史控制與精度驗收)，以及 [ADR-0086〈支援格與模擬器邊界〉](../../../docs/adr/0086-simulator-charter.md#支援格與模擬器邊界)與[〈用途與影響關〉](../../../docs/adr/0086-simulator-charter.md#用途與影響關)。
@@ -18,7 +18,7 @@
 確認特徵場景覆蓋第 1 步的主要成本，沒覆蓋就加。
 場景直接用物理量宣告，具體實驗只對應到座標；比較單一 kernel 時，場景只有一段。
 
-見 [ADR-0096〈場景庫〉](../../../docs/adr/0096-simulation-validation.md#場景庫)、[單段 kernel 與完整 Run 的量測分層](../../../docs/adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)、[Freeze numeric scenes](../../../tools/README.md#freeze-numeric-scenes)。
+見 [ADR-0096〈場景庫〉](../../../docs/adr/0096-simulation-validation.md#場景庫)、[單段 kernel 與完整 Run 的量測分層](../../../docs/adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)、[Freeze numeric scenes](../../../tools/simulation-benchmark.md#freeze-numeric-scenes)。
 
 ## 3. 改
 
@@ -31,7 +31,7 @@
 
 在特徵場景上對獨立參考解比誤差，成對比耗時。測試與比較只依賴模擬器，分層進行。
 
-見 [ADR-0096〈模擬器的測試與量測分層，不做 e2e〉](../../../docs/adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)、[〈歷史控制與精度驗收〉](../../../docs/adr/0096-simulation-validation.md#歷史控制與精度驗收)與[〈Family 去留：合格只比耗時〉](../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時)、[Evolution 精度矩陣](../../../tests/README.md#evolution-精度矩陣)、[Paired Engine benchmark](../../../tools/README.md#paired-engine-benchmark)。
+見 [ADR-0096〈模擬器的測試與量測分層，不做 e2e〉](../../../docs/adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)、[〈歷史控制與精度驗收〉](../../../docs/adr/0096-simulation-validation.md#歷史控制與精度驗收)與[〈Family 去留：合格只比耗時〉](../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時)、[Evolution 精度矩陣](../../../tests/simulation.md#evolution-精度矩陣)、[Paired Engine benchmark](../../../tools/simulation-benchmark.md#paired-engine-benchmark)。
 
 ## 5. 確認
 

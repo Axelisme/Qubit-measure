@@ -35,4 +35,4 @@ basis:
 
 ## 2026-11-22 的接替裁定
 
-`complete=false` 的列若尚未走到某階段，改寫 `null`。正常返回未進入的階段及實測零仍寫 `0.0`。[過時實測數字的討論](2026-11-22-stale-measured-numbers.md)記為何失敗列不能用零代替未量。現行欄位見 [acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)，報表用法見 [routing telemetry analysis](../../tools/README.md#routing-telemetry-analysis)。
+`complete=false` 的列若尚未走到某階段，改寫 `null`。正常返回未進入的階段及實測零仍寫 `0.0`。[過時實測數字的討論](2026-11-22-stale-measured-numbers.md)記為何失敗列不能用零代替未量。現行欄位見 [acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)，報表用法見 [routing telemetry analysis](../../tools/simulation-run.md#routing-telemetry-analysis)。

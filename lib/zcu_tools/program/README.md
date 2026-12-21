@@ -13,7 +13,7 @@
 
 ## YAML compile profiles
 
-用 [`load_soccfg(path)`](profile.py) 讀 UTF-8 YAML，已有 mapping 則用 `build_soccfg(profile)`。兩者都回傳獨立的 `QickConfig`，不建立 SoC、不載入物理模型，也不連板。對照 [普通板卡 `ordinary.yaml`](../../../zcu_lab/simulation_envs/profiles/ordinary.yaml) 或 [mixmux8／PFBv4 `mux.yaml`](../../../zcu_lab/simulation_envs/profiles/mux.yaml) 的輸入。測試另有[獨立 fixture](../../../tests/README.md#qick-編譯-fixture)。
+用 [`load_soccfg(path)`](profile.py) 讀 UTF-8 YAML，已有 mapping 則用 `build_soccfg(profile)`。兩者都回傳獨立的 `QickConfig`，不建立 SoC、不載入物理模型，也不連板。對照 [普通板卡 `ordinary.yaml`](../../../zcu_lab/simulation_envs/profiles/ordinary.yaml) 或 [mixmux8／PFBv4 `mux.yaml`](../../../zcu_lab/simulation_envs/profiles/mux.yaml) 的輸入。測試另有[獨立 fixture](../../../tests/program.md#qick-編譯-fixture)。
 
 根欄位為 `board`、`sw_version`、`fw_timestamp`、`refclk_freq`、`extra_description`、`tprocs`、`generators`、`readouts`、`rf` 和 `mux`。照 QICK channel 順序寫 `generators` 和 `readouts`，不要從索引推導實體接線。`tprocs` 保留板卡的 revision、記憶體、pins 和 clocks，不用本機安裝版本補值。時鐘用 MHz。`rf` 給 `dac_power`、`clk_groups`，builder 由各 channel 設定產生 RF converter entries。
 

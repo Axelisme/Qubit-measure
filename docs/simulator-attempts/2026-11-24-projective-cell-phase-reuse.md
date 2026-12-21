@@ -22,7 +22,7 @@ superseded_by: ../../lib/zcu_tools/simulators/ftf/environment/README.md
 
 ## 實測
 
-[實驗 Run 牆鐘](../../tools/README.md#實驗-run-牆鐘)比較 `f7a88acef6c39f35b00f304ecd6f527f5e8d3a0f` → `c22947414f7c32495f551a5fdfa2cd35846a48ee`。兩側是離線 `chain/len_rabi`，從[入庫清單](../../tools/data/experiment_wall_time/case-inputs.json)只加 `length.n=11`，其餘輸入相同。衍生清單 SHA-256 為 `589a368693c26cdbef2051597674722696a59b22a5ecec416b0ebc2622e09703`。兩側各一次完整冷 cache Run，11 點、100 reps、100 rounds、FTF seed 123、同一排他 CPU 時段、單 worker 與單原生執行緒。觀察器只保留既有 map 與 Result，在 Run 結束後寫檔，未開 Engine capture。原始收據未入庫。
+[實驗 Run 牆鐘](../../tools/simulation-run.md#實驗-run-牆鐘)比較 `f7a88acef6c39f35b00f304ecd6f527f5e8d3a0f` → `c22947414f7c32495f551a5fdfa2cd35846a48ee`。兩側是離線 `chain/len_rabi`，從[入庫清單](../../tools/data/experiment_wall_time/case-inputs.json)只加 `length.n=11`，其餘輸入相同。衍生清單 SHA-256 為 `589a368693c26cdbef2051597674722696a59b22a5ecec416b0ebc2622e09703`。兩側各一次完整冷 cache Run，11 點、100 reps、100 rounds、FTF seed 123、同一排他 CPU 時段、單 worker 與單原生執行緒。觀察器只保留既有 map 與 Result，在 Run 結束後寫檔，未開 Engine capture。原始收據未入庫。
 
 | 這一對 Run 的比較項 | 前 → 後 |
 | --- | ---: |

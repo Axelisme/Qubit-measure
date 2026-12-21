@@ -29,7 +29,7 @@ basis:
 
 摘要以一次 run 為單位，不從多張表挑各 family 拼接。它保存 pinned、default、fixed 同組的狀態、最終 density 誤差、各歷史模式的時間、樣本數與未量原因。Fixed 指固定白名單的對照組；白名單與伴隨歸屬避免把整組耗時當 target 的單獨成本。不保存支配結論，後續才用同表誤差和時間重算。當時把五種結果及 `2e-3` 判斷集中在 `FamilyResult`，先判伴隨被擋，再讀公開拒絕分類。命令等結果型別初始化後才載入摘要 owner，不用搬移判定，也不用讓報表和摘要各算一次狀態。[摘要程式](../../tools/family_pareto_summary.py)是 schema、建置、JSON／Markdown 輸出和比對入口。
 
-摘要由工具記 UTC 起始時間、HEAD、tree、dirty 狀態和輸入指紋。Exclusive 是命令旗標宣告，不驗證獨佔鎖；工具不看 CPU 數或執行器收據推定。非排他、dirty 或只跑部分 family，也能留摘要供 review 辨識。指紋不同就標不可比較；部分量測只比交集，另報缺少的 family。報表列秒數差，不裁定跨時段快慢，因負載會變。比對失敗不阻止保存本次摘要。[量表的單場景與摘要說明](../../tools/README.md#single-scenario-remeasurement)可查現行命令及輸出位置。
+摘要由工具記 UTC 起始時間、HEAD、tree、dirty 狀態和輸入指紋。Exclusive 是命令旗標宣告，不驗證獨佔鎖；工具不看 CPU 數或執行器收據推定。非排他、dirty 或只跑部分 family，也能留摘要供 review 辨識。指紋不同就標不可比較；部分量測只比交集，另報缺少的 family。報表列秒數差，不裁定跨時段快慢，因負載會變。比對失敗不阻止保存本次摘要。[量表的單場景與摘要說明](../../tools/simulation-benchmark.md#single-scenario-remeasurement)可查現行命令及輸出位置。
 
 ## 交付與接替
 

@@ -3,7 +3,7 @@ date: 2026-12-03
 status: active
 superseded_by: null
 related:
-  - ../../tests/README.md#pytest-中的-matplotlib-callback
+  - ../../tests/gui-lifecycle.md#pytest-中的-matplotlib-callback
   - ../../tests/_matplotlib_callbacks.py
   - ../../tests/test_pytest_matplotlib_callbacks.py
   - 2026-11-27-qt-app-owner.md
@@ -17,7 +17,7 @@ basis:
 
 ## 結論
 
-2026-12-03，使用者選擇只在 pytest 改 Matplotlib 的 callback 預設處理器。新建的 registry 若沒明填處理器，就用 `None` 重拋原例外並保留 traceback。明填的處理器不動，產品與 pytest-qt 的例外捕獲也不改。現行安裝與還原時機見 [pytest 中的 Matplotlib callback](../../tests/README.md#pytest-中的-matplotlib-callback)。
+2026-12-03，使用者選擇只在 pytest 改 Matplotlib 的 callback 預設處理器。新建的 registry 若沒明填處理器，就用 `None` 重拋原例外並保留 traceback。明填的處理器不動，產品與 pytest-qt 的例外捕獲也不改。現行安裝與還原時機見 [pytest 中的 Matplotlib callback](../../tests/gui-lifecycle.md#pytest-中的-matplotlib-callback)。
 
 ## 為什麼改預設處理器
 

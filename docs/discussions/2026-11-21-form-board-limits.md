@@ -35,4 +35,4 @@ CPMG 的 Minimum time 原為 1 µs，預設 16 次 refocusing 時每段約 31 ns
 
 設計者代裁，任一脈衝使用取樣點定義的 arbitrary waveform 時也留空必填，即使兩個 pulse 都已校準。保留原公式，但任意波形的持久欄位只有資產 key，沒有可由初值 expression 直接讀取的長度。表單不讀樣本資產；Run 仍檢查實際長度。使用者 2026-11-21 隨同一批代裁追認。
 
-原牆鐘表未入庫。[實驗 Run 牆鐘](../../tools/README.md#實驗-run-牆鐘)有現行場景的量測入口，不是原表配方。[qick_216_v2 profile](../../zcu_lab/simulation_envs/profiles/qick_216_v2.yaml)可核對 generator 2 的 8192 samples 容量。
+原牆鐘表未入庫。[實驗 Run 牆鐘](../../tools/simulation-run.md#實驗-run-牆鐘)有現行場景的量測入口，不是原表配方。[qick_216_v2 profile](../../zcu_lab/simulation_envs/profiles/qick_216_v2.yaml)可核對 generator 2 的 8192 samples 容量。
