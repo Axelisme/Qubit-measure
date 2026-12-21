@@ -32,4 +32,4 @@ basis:
 
 以下由 agent 代裁，未記使用者覆核，不改行為。當時補記 [participants 的選取規則](../../zcu_lab/recipes/mux-guide.md#choose-inputs)與 `wait.timeout` 的用法。Mux amplitude Rabi 的說明也補了如何[按 Rabi 的步驟查欄位再改值](../../zcu_lab/recipes/mux-guide.md#mux_amp_rabi)；後來的工具替換見[cfg 工具替換的後記](2026-11-20-logical-cfg-paths-and-overrides.md#後記)。
 
-調查取自 10-21、11-09、11-19 的 session，原始工作檔未入庫。查現行[擬合報告欄位](../../zcu_lab/recipes/README.md#宣告)與 [〈讀出調參〉末段的 STIRAP 缺校正和並列峰處理](../../zcu_lab/recipes/README.md#讀出調參)。[GE 寫回題的順序](2026-11-19-recipe-ask-helpers.md)另有裁定，與本次轉出哪三份診斷無關。查 execution 進度、`wait` 使用的快照和 timeout 見 [MCP execution 回覆](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。
+調查取自 10-21、11-09、11-19 的 session，原始工作檔未入庫。查現行[擬合報告欄位](../../zcu_lab/recipes/README.md#宣告)與 [〈讀出調參〉末段的 STIRAP 缺校正和並列峰處理](../../zcu_lab/recipes/README.md#讀出調參)。[GE 寫回題的順序](2026-11-19-recipe-ask-helpers.md)另有裁定，與本次轉出哪三份診斷無關。查 execution 進度、`wait` 使用的快照和 timeout 見 [MCP execution 回覆](../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆)。

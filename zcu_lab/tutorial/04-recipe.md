@@ -105,7 +105,7 @@ Overrides 省略是空 list，不接受 null，不去重。某筆失敗時報出
 Center／span 必須成對提供或省略，不從 endpoints 或校準補齊，null 不參與算術。
 具名參數讀取用 `tab.read_parameter`，裝置快取單位用 `session.device_unit`。
 完整逐欄範例見 [Recipe 撰寫](../v2/measure-authoring.md#recipe-撰寫)。
-Author API 與來源語意見 [recipe 與 execution](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)。
+Author API 與來源語意見 [Recipe 作者 API](../../lib/zcu_tools/mcp/measure/recipe-authoring.md#作者-api)。
 
 ## 3. 有分析時明確串接問答與保存
 
@@ -173,7 +173,7 @@ Recipe 不需註冊。檔案結尾的 `DEFINITION = power_map` 就是執行入�
 recipe_run(path="zcu_lab/recipes/power_map.py", inputs={"target": "Q1"})
 ```
 
-每次執行都重新讀檔，改完直接再呼叫一次，不必重啟 MCP server。改動的生效範圍與載入錯誤見 [Measure MCP〈執行 recipe 檔〉](../../lib/zcu_tools/mcp/measure/README.md#執行-recipe-檔)。
+每次執行都重新讀檔，改完直接再呼叫一次，不必重啟 MCP server。改動的生效範圍與載入錯誤見 [Measure MCP〈執行 recipe 檔〉](../../lib/zcu_tools/mcp/measure/execution.md#執行-recipe-檔)。
 只想改一次量測的流程時，把檔案複製到任務目錄再改，用新路徑執行。
 若也新增 adapter，先在 GUI 重載 catalog 或重啟 GUI，再執行。
 

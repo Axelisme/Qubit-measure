@@ -17,7 +17,7 @@ uv run --directory . --no-sync -- python -m apps.measure \
 
 `--project-root` 指向既存的絕對目錄。它只改資料根目錄，不改程式碼與腳本的定位。省略時使用 repo root。
 
-如果改用 Measure MCP，向 [`connect` tool](../../lib/zcu_tools/mcp/measure/README.md#startup-scripts) 傳入這組參數。把兩個絕對路徑換成自己的位置，不要同時用兩個 GUI 操作同一份 entry。
+如果改用 Measure MCP，向 [`connect` tool](../../lib/zcu_tools/mcp/measure/operations.md#startup-scripts) 傳入這組參數。把兩個絕對路徑換成自己的位置，不要同時用兩個 GUI 操作同一份 entry。
 
 ```json
 {

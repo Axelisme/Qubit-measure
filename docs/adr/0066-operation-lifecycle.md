@@ -30,7 +30,7 @@ Save 由 `SaveService` 放行，不經 tab guard。它在 owner thread 同步回
 
 ### Agent 查詢現況
 
-`OperationHandles` 是活躍操作的唯一清單，包含不持硬體租約的工作。Agent 接手或恢復上下文時，用 [Measure MCP 的全域 `status()`](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆) 查看 GUI 現況。`running` 列活躍操作的發起者類別、工作描述和經過時間。GUI 原始清單的欄位見 [Measure RPC〈Operation lifecycle〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#operation-lifecycle)。
+`OperationHandles` 是活躍操作的唯一清單，包含不持硬體租約的工作。Agent 接手或恢復上下文時，用 [Measure MCP 的全域 `status()`](../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆) 查看 GUI 現況。`running` 列活躍操作的發起者類別、工作描述和經過時間。GUI 原始清單的欄位見 [Measure RPC〈Operation lifecycle〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#operation-lifecycle)。
 
 ## 取消與互動
 

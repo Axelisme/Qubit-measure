@@ -18,7 +18,7 @@ Qt、RPC client 與 MCP 都操作同一個 Measure application。遠端是 drivi
 
 **依據。** 使用者 2026-10-13 裁定 MCP 入口不放 `scripts/`，2026-10-25 裁定 GUI 組合根放 `apps/`。GUI 如何選腳本與交接資源，見 [ADR-0064〈Measure 啟動腳本〉](0064-process-startup.md#measure-啟動腳本)；三個根各注入哪些啟動輸入，見 [GUI 組合根](../../apps/README.md#從-cli-組裝-app)；Windows 薄殼的工作目錄與參數交接見 [Scripts〈GUI 與板端 server〉](../../scripts/README.md#gui-與板端-server)。
 
-**規則。** Measure 可不開控制 socket。MCP 在同機透過 socket attach，或依明確選項 launch；attach 不重跑啟動腳本，MCP 關閉只斷線，不等於關閉 GUI。背景腳本的就緒條件見 [Measure RPC〈Startup scripts〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#startup-scripts)。Agent 的啟動與 session 由外部 CLI／MCP workflow 管，GUI 不開 agent terminal、不注入 prompt，也不向 agent 提供主動通知腳本的介面。連現有程序見 [Measure MCP〈連線與觀察〉](../../lib/zcu_tools/mcp/measure/README.md#連線與觀察)，啟動選項見 [〈Startup scripts〉](../../lib/zcu_tools/mcp/measure/README.md#startup-scripts)，本機 discovery 與 cache root 見 [共用傳輸 README](../../lib/zcu_tools/gui/remote/README.md)。
+**規則。** Measure 可不開控制 socket。MCP 在同機透過 socket attach，或依明確選項 launch；attach 不重跑啟動腳本，MCP 關閉只斷線，不等於關閉 GUI。背景腳本的就緒條件見 [Measure RPC〈Startup scripts〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#startup-scripts)。Agent 的啟動與 session 由外部 CLI／MCP workflow 管，GUI 不開 agent terminal、不注入 prompt，也不向 agent 提供主動通知腳本的介面。連現有程序見 [Measure MCP〈連線與觀察〉](../../lib/zcu_tools/mcp/measure/operations.md#連線與觀察)，啟動選項見 [〈Startup scripts〉](../../lib/zcu_tools/mcp/measure/operations.md#startup-scripts)，本機 discovery 與 cache root 見 [共用傳輸 README](../../lib/zcu_tools/gui/remote/README.md)。
 
 有 token 時先認證再 dispatch；沒有 token 的 loopback 信任能連線的本機程序。Method 不公開不等於 access control。本文只承諾同機的 MCP 連線；控制 label 的信任假設不等於其他部署受支援。連線初始化與 holder 轉移是另一道檢查，見 [ADR-0070〈連線與轉移〉](0070-control-identity.md#連線與轉移)。
 
@@ -32,7 +32,7 @@ Qt、RPC client 與 MCP 都操作同一個 Measure application。遠端是 drivi
 
 **規則。** 一般 RPC marshal 到 owner。曾有等待 handler 阻塞 Qt loop，令 owner 無法交付它自己正在等的終局。`operation.await` 在 IO worker 限時等 thread-safe channel，讓 owner 繼續處理；這個例外只給 thread-safe 唯讀等待，不能讀寫 owner State 或版本表。排程時限與 `MethodSpec.off_main_thread` 的限制見 [Measure RPC〈Authority and dispatch〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#authority-and-dispatch)。
 
-`operation.await` 與 MCP `wait(op)` 交付同一 owner 結果。等待逾時與結果發布後仍可能回 `failed` 的條件由 [ADR-0066〈取消與互動〉](0066-operation-lifecycle.md#取消與互動)定義；[Measure RPC〈Run scope control〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#run-scope-control)說明如何查資料與 Stop 回報。`operation.active` 投影 GUI 全部活躍操作，[MCP `status().running`](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)沿用資料，只映射 handle。Recipe 進度另列在啟動它的 MCP session。欄位見 [Measure RPC〈Operation lifecycle〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#operation-lifecycle)，關閉檢查與收據見 [Measure RPC〈Shutdown receipt〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#shutdown-receipt)。
+`operation.await` 與 MCP `wait(op)` 交付同一 owner 結果。等待逾時與結果發布後仍可能回 `failed` 的條件由 [ADR-0066〈取消與互動〉](0066-operation-lifecycle.md#取消與互動)定義；[Measure RPC〈Run scope control〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#run-scope-control)說明如何查資料與 Stop 回報。`operation.active` 投影 GUI 全部活躍操作，[MCP `status().running`](../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆)沿用資料，只映射 handle。Recipe 進度另列在啟動它的 MCP session。欄位見 [Measure RPC〈Operation lifecycle〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#operation-lifecycle)，關閉檢查與收據見 [Measure RPC〈Shutdown receipt〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#shutdown-receipt)。
 
 ### Measure 具名視窗
 
@@ -42,7 +42,7 @@ Qt、RPC client 與 MCP 都操作同一個 Measure application。遠端是 drivi
 
 ### Device setup
 
-**規則。** RPC `device.setup` 要求完整 Info cfg，以既有 model 驗證，`DeviceService` 決定是否放行。MCP `device_setup` 才合併 partial patch，只送一次，不另實作裝置驗證。Before Info 有單位欄位時，改量值要一併明示單位，不從舊設定或裝置名稱猜。當次前後觀察、階段結果與不做的事見 [Setup 工具契約中的 device_setup](../../lib/zcu_tools/mcp/measure/README.md#setup-工具)。等待上限及續等見 [Device setup 的等待](../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)，政策見 [ADR-0075〈長操作看 agent 中途能否影響結果〉](0075-agent-interface-layers.md#長操作看-agent-中途能否影響結果)。
+**規則。** RPC `device.setup` 要求完整 Info cfg，以既有 model 驗證，`DeviceService` 決定是否放行。MCP `device_setup` 才合併 partial patch，只送一次，不另實作裝置驗證。Before Info 有單位欄位時，改量值要一併明示單位，不從舊設定或裝置名稱猜。當次前後觀察、階段結果與不做的事見 [Setup 工具契約中的 device_setup](../../lib/zcu_tools/mcp/measure/operations.md#setup-工具)。等待上限及續等見 [Device setup 的等待](../../lib/zcu_tools/mcp/measure/operations.md#device-setup-的等待)，政策見 [ADR-0075〈長操作看 agent 中途能否影響結果〉](0075-agent-interface-layers.md#長操作看-agent-中途能否影響結果)。
 
 **依據。** Agent 選擇；使用者於 2026-11-18 看過，定性為建議，供參考，不作拘束後續設計的裁定。
 

@@ -26,4 +26,4 @@ Single fluxonium 模擬校準時，寫回題只列候選，agent 要另外查完
 
 使用者要同一題能採用第一筆、改值採用第二筆、略過第三筆；參數值和 module Form 欄位都可覆寫。使用者傾向不相容舊邏輯，以減少維護負擔，因此沒保留完整 `items` 的舊答法。提交沿用既有 GUI owner；等答時草稿可繼續編輯，當下草稿如何驗證與寫入，見 [ADR-0075〈Captured writeback acceptance〉](../adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
 
-之後的[草稿工具裁定〈寫回的 edits〉](2026-12-15-agent-draft-tools.md#寫回的-edits)只換 module 編輯格式，保留在同一題選擇兼覆寫。取圖與存圖的責任見 [ADR-0075〈Recipe 寫回審查圖〉](../adr/0075-agent-interface-layers.md#recipe-寫回審查圖)；查首次交付的證據欄位、單筆答案格式與提交，見 [Measure MCP〈Recipe 與 execution〉](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)。
+之後的[草稿工具裁定〈寫回的 edits〉](2026-12-15-agent-draft-tools.md#寫回的-edits)只換 module 編輯格式，保留在同一題選擇兼覆寫。取圖與存圖的責任見 [ADR-0075〈Recipe 寫回審查圖〉](../adr/0075-agent-interface-layers.md#recipe-寫回審查圖)；查首次交付的證據欄位、單筆答案格式與提交，見 [Measure MCP〈Recipe 與 execution〉](../../lib/zcu_tools/mcp/measure/execution.md#寫回題與審查圖)。

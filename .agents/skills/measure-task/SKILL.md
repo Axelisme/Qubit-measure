@@ -31,7 +31,7 @@ description: 量測或分析任務的推進與裁定。接到新任務、恢復�
 
 ## 3. 開 round ticket
 
-每輪依 [Round〈Round 模板〉](references/round.md#round-模板) 建 ticket。先定義問題，再比較候選的資訊價值與成本。按剩餘預算選擇，用模板記理由、預期觀察及其他結果如何影響選擇。成本估計附依據，未知要列出。按 [Measure MCP〈日常與細部操作〉](../../../lib/zcu_tools/mcp/measure/README.md#日常與細部操作) 選入口。例行量測先選符合目標的 recipe；既有資料足以回答時先分析，不為取得分析入口重做量測。操作仍受有效 policy 與硬體授權約束。
+每輪依 [Round〈Round 模板〉](references/round.md#round-模板) 建 ticket。先定義問題，再比較候選的資訊價值與成本。按剩餘預算選擇，用模板記理由、預期觀察及其他結果如何影響選擇。成本估計附依據，未知要列出。按 [Measure MCP〈日常與細部操作〉](../../../lib/zcu_tools/mcp/measure/operations.md#日常與細部操作) 選入口。例行量測先選符合目標的 recipe；既有資料足以回答時先分析，不為取得分析入口重做量測。操作仍受有效 policy 與硬體授權約束。
 
 模擬任務開始選動作前，先讀 [ADR-0097〈每輪輸入〉](../../../docs/adr/0097-simulation-environment.md#每輪輸入)，依該節區分量測證據與只限使用者明確 debug 授權的模型真值（包括 preset YAML 的模型參數及推導量）。
 

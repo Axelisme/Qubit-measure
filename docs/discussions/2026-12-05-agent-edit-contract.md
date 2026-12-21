@@ -23,7 +23,7 @@ basis:
 
 2026-12-05，使用者選擇讓 agent 只以檔案修改 parameters、library 與 aliases，再以 `context.reload` 驗證載入。三個直接編輯持久文件的 RPC 退場；recipe 的寫回接受流程不在這次移除範圍。由角色建立 library 條目的方法改成唯讀 render。另將 `context.snapshot` 和 recipe overrides 的路徑改用陣列，不改檔案格式。當時只交付這兩件事，GUI 草稿另案，接在這次改動之上，後來改用[三個共用草稿工具](2026-12-15-agent-draft-tools.md)；canonical、logical 與 Spec 路徑的並列範例見該篇[〈問題〉](2026-12-15-agent-draft-tools.md#問題)。
 
-規則見 [ADR-0075〈Agent 編輯規則〉](../adr/0075-agent-interface-layers.md#agent-編輯規則)；使用方式見 [Point 與全域檔案的 holder、revision 及 reload 流程](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)和 [Library template RPC](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
+規則見 [ADR-0075〈Agent 編輯規則〉](../adr/0075-agent-interface-layers.md#agent-編輯規則)；使用方式見 [Point 與全域檔案的 holder、revision 及 reload 流程](../../lib/zcu_tools/mcp/measure/operations.md#point-檔案讀寫)和 [Library template RPC](../../lib/zcu_tools/mcp/measure/operations.md#library-template-rpc)。
 
 ## 為什麼刪掉持久文件的 RPC 寫入
 
@@ -43,13 +43,13 @@ Library 當時有兩條寫入路：走檔案再 reload，或走專用 RPC。`con
 
 當時 tab RPC、寫回、workflow 及回覆的 errors、values、diagnostics 已用陣列，`context.snapshot`、overrides、`context.set_parameter` 卻收點字串。點字串拆不出 `fit.r2` 是包含點的 key 還是兩層路徑，也不能定址清單索引。若規定所有名字不得含點，每個新的自由 mapping 都要實施限制，回覆也得改，不如讓 code mode 直接組合、切片並重用回覆路徑。
 
-使用者先定欄位路徑參數改陣列，持久文件方向改變後仍保留。字串段是欄位或 key，不拆點；整數段是清單索引。`context.reload` 的檔案路徑不是此次所說的欄位路徑。[11-20 為啟動輸入定下的 overrides 操作與作者分工](2026-11-20-logical-cfg-paths-and-overrides.md#當時選定的-tab-與-override-契約)不變，範例的 `"modules.cz"` 改為 `["modules","cz"]`。現行 tab 的 logical 路徑見 [ADR-0068〈Method 與一致性〉](../adr/0068-remote-transport.md#method-與一致性)，snapshot 可貼回的路徑段見 [Measure MCP〈Context snapshot〉](../../lib/zcu_tools/mcp/measure/README.md#context-snapshot)。草稿回覆另有[只用來標錯、不能逐項寫入的 mapping 和純量清單子路徑](2026-12-15-agent-draft-tools.md#路徑與編輯操作)。
+使用者先定欄位路徑參數改陣列，持久文件方向改變後仍保留。字串段是欄位或 key，不拆點；整數段是清單索引。`context.reload` 的檔案路徑不是此次所說的欄位路徑。[11-20 為啟動輸入定下的 overrides 操作與作者分工](2026-11-20-logical-cfg-paths-and-overrides.md#當時選定的-tab-與-override-契約)不變，範例的 `"modules.cz"` 改為 `["modules","cz"]`。現行 tab 的 logical 路徑見 [ADR-0068〈Method 與一致性〉](../adr/0068-remote-transport.md#method-與一致性)，snapshot 可貼回的路徑段見 [Measure MCP〈Context snapshot〉](../../lib/zcu_tools/mcp/measure/operations.md#context-snapshot)。草稿回覆另有[只用來標錯、不能逐項寫入的 mapping 和純量清單子路徑](2026-12-15-agent-draft-tools.md#路徑與編輯操作)。
 
 值中的表達式與 alias 連結、`tab.parameter_read` 和 lab-author 的 Python API 仍用點字串。使用者沒有選將參數查詢改為 `["$qubit","freq"]`，因 `$qubit.freq` 已和表達式引用共用解析方式，改了會讓同一參照有兩種寫法。
 
 ## Render 怎麼回範本
 
-`context.ml_render_role(role_id)` 取代建立並寫入的入口。使用者選讓不完整範本也回已有內容，而不是只允許合法 Spec。若只有錯誤，agent 得從錯誤訊息重建空白範本。當時定錯誤用存檔形狀的陣列路徑，不用 GUI 表單路徑。例如缺欄位時以 `path: ["tones"]` 定位 `Field required`。回覆欄位、補值後寫入 library 與 reload 的做法見 [Library template RPC](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
+`context.ml_render_role(role_id)` 取代建立並寫入的入口。使用者選讓不完整範本也回已有內容，而不是只允許合法 Spec。若只有錯誤，agent 得從錯誤訊息重建空白範本。當時定錯誤用存檔形狀的陣列路徑，不用 GUI 表單路徑。例如缺欄位時以 `path: ["tones"]` 定位 `Field required`。回覆欄位、補值後寫入 library 與 reload 的做法見 [Library template RPC](../../lib/zcu_tools/mcp/measure/operations.md#library-template-rpc)。
 
 `partition` 是後加的。只在文件列 family 對應的話，agent 要從 type tag 推出應放 `pulses`、`readout`、`reset`、`gates` 或 `waveforms`；推錯到 reload 才報 `Wrong module family for partition`。使用者同意先回欄位，也表示日後預計移除分組。落地前審查發現，範本不完整時先驗 model；model 有錯就不再驗 choice，可能漏列無效的 arb asset。該驗證與 GUI New 共用，當時不改；reload 仍會報錯與路徑。
 

@@ -9,7 +9,7 @@
      --script zcu_lab/kickstart/six_fluxonium/startup.py
    ```
 
-   Windows 的參數見 [GUI 啟動腳本](../../../scripts/README.md#量測-gui-啟動腳本)；MCP 開新程序的選項見 [Startup scripts](../../../lib/zcu_tools/mcp/measure/README.md#startup-scripts)。
+   Windows 的參數見 [GUI 啟動腳本](../../../scripts/README.md#量測-gui-啟動腳本)；MCP 開新程序的選項見 [Startup scripts](../../../lib/zcu_tools/mcp/measure/operations.md#startup-scripts)。
 
 2. 確認選到 `six-fluxonium/initial`。首次用 [entry-template.yaml](entry-template.yaml) 建 qubits、resonators、局部和共用 DC 線、MG123456 及 aliases。電源元件只是記錄，並未連線。重開保留元件與 aliases；缺 point 或 entry 不完整時報錯。舊版元件文件須[明確升級](../../../docs/parameter-upgrades.md)。
 3. 核對範本中的 drive、pulse readout 與 mux wiring，再填實測參數。Scalar `qubit` alias 不改 mux 的順序；每顆 qubit 的 `flux_dev` 指向局部線，MG123456 指向共用 coil。範本不含 library 或量測校準，頻率、LO 與時序初值不可當成實測。相同欄位如何對應通道與裝置，見 [Components](../../components/README.md#wiring)。
