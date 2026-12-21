@@ -37,7 +37,6 @@ from zcu_tools.simulators.readout_limits import (
     ReadoutPhotonLimits,
     ReadoutPhotonWarnings,
     critical_photon_numbers,
-    readout_start_populations,
 )
 from zcu_tools.simulators.readout_plan import map_readout_events
 from zcu_tools.simulators.single_fluxonium.config import SingleFluxoniumSettings
@@ -124,15 +123,16 @@ def observe_photon_limits(
     warnings: ReadoutPhotonWarnings,
     limits: ReadoutPhotonLimits,
     plans: tuple[SingleFluxoniumPlan, ...],
-    readout: ProjectionChain | ProjectionReadout,
+    start_populations: tuple[NDArray[np.float64], ...],
 ) -> None:
     """Observe each physical block once, regardless of ADC windows or carry-in.
 
-    Plans describe the same points and logical events as readout, in template
+    Pass flat point-by-state marginals at physical onset, before window kicks.
+    Plans describe the same points and logical events in template
     order. Use the existing deduplicated terminal contents on the simple path.
     When ADC layouts can differ from physical starts, use the physical pulses.
     """
-    for event, populations in enumerate(readout_start_populations(readout)):
+    for event, populations in enumerate(start_populations):
         for plan in plans:
             if len(plan.read_events) == 1 and all(plan.readout.pulses):
                 pulses, inverse = plan.readout.pulses, plan.readout.inverse

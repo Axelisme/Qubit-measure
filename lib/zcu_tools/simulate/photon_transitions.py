@@ -468,6 +468,17 @@ class PhotonTable:
             decay if prefix is None else np.concatenate((prefix._decay, decay[1:]))
         )
 
+    def covering(self, max_photons: float) -> "PhotonTable":
+        """Reuse this grid or continue its branches to cover the requested peak.
+
+        Keep the crossing search padding even for peaks inside the old grid.
+        Negative or nonfinite peaks raise ValueError. Above the model limit
+        only endpoint decay applies.
+        """
+        if len(_amplitude_grid(self._model, max_photons)) <= len(self._photon_grid):
+            return self
+        return self.extended(min(max_photons, PHOTON_LIMIT))
+
     def extended(self, max_photons: float) -> "PhotonTable":
         """Return a longer table for this model without changing the original.
 
@@ -632,3 +643,20 @@ def transfer_from_rates(rates: RealArray) -> RealArray:
     if not np.isfinite(transfer).all():
         raise ValueError("photon-induced generator produced invalid probabilities")
     return transfer
+
+
+def apply_to_density(
+    density: NDArray[np.complex128], transfer: NDArray[np.float64] | None
+) -> NDArray[np.complex128]:
+    """Apply a population kick to one DC density, preserving trace and positivity.
+
+    An identity (None) returns the original density without arithmetic. For a
+    nonidentity kick, the diagonal stay operator preserves surviving coherence;
+    the remaining Kraus operators are incoherent single-state jumps.
+    """
+    if transfer is None:
+        return density
+    stay = np.sqrt(transfer.diagonal())
+    output = stay[:, None] * density * stay[None, :]
+    np.fill_diagonal(output, density.diagonal().real @ transfer)
+    return output

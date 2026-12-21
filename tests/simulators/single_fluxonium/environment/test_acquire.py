@@ -703,44 +703,73 @@ def test_dc_only_single_source_acquires_without_a_fast_flux_route():
         env.close()
 
 
+def cavity_request(source, placement):
+    request = request_for(source, reps=1)
+    original = request.templates[0]
+    probe = slot(0, 0, 240, frequency_mhz=7000.0, gain=0.15)
+    probe.gain[0] = 0
+    terminal = slot(0, 400, 240, frequency_mhz=7000.0, gain=0.0)
+    events = (probe,) if placement == "terminal" else (probe, terminal)
+    if placement == "between":
+        first = slot(0, 0, 40, frequency_mhz=7000.0, gain=0.0)
+        events = (first, slot(0, 100, 100, frequency_mhz=7000.0, gain=0.15), terminal)
+    triggers = {
+        "terminal": (0.2,),
+        "untriggered": (0.6,),
+        "between": (0.002, 0.402),
+        "herald": (0.2, 0.6),
+    }[placement]
+    shape = (2, len(triggers))
+    window = replace(
+        original.readouts[0],
+        trigger_ticks=tick_array(np.tile(triggers, (2, 1))),
+        frequency_mhz=np.full(shape, 7000.0),
+        phase_deg=np.zeros(shape),
+        generator_channels=np.zeros(shape, dtype=np.int64),
+    )
+    timeline = replace(
+        original,
+        events=events,
+        readouts=(window,),
+        duration_ticks=tick_array([0.64, 0.64]),
+    )
+    return replace(
+        request,
+        templates=(timeline,),
+        readouts=(replace(request.readouts[0], trigger_ticks=tick_tuple(triggers)),),
+    )
+
+
+def test_disconnected_probe_keeps_the_entire_dc_wait():
+    config = settings()
+    env = single_fluxonium(config, soccfg=profile_soccfg("single_fluxonium"))
+    source = SingleFluxoniumSource(
+        config,
+        env.devices,
+        runtime=SingleFluxoniumRuntimeOptions(engine=EngineDouble()),
+    )
+    try:
+        prepared = source.prepare(cavity_request(source, "between"), source.snapshot())
+        chain = prepared.raw.readout
+        assert isinstance(chain, ProjectionChain)
+        np.testing.assert_allclose(chain.free_ns[0], 400.0)
+    finally:
+        source.close()
+        env.close()
+
+
 @pytest.mark.parametrize("placement", ["terminal", "untriggered", "herald"])
 def test_cavity_power_transfers_population_without_creating_reads(placement):
     config = physical_settings()
     env = single_fluxonium(config, soccfg=profile_soccfg("single_fluxonium"))
-    source = SingleFluxoniumSource(config, env.devices)
+    source = SingleFluxoniumSource(
+        config,
+        env.devices,
+        runtime=SingleFluxoniumRuntimeOptions(engine=EngineDouble()),
+    )
     try:
-        request = request_for(source, reps=1)
-        original = request.templates[0]
-        probe = slot(0, 0, 240, frequency_mhz=7000.0, gain=0.15)
-        probe.gain[0] = 0
-        terminal = slot(0, 400, 240, frequency_mhz=7000.0, gain=0.0)
-        events = (probe,) if placement == "terminal" else (probe, terminal)
-        triggers = {
-            "terminal": (0.2,),
-            "untriggered": (0.6,),
-            "herald": (0.2, 0.6),
-        }[placement]
-        shape = (2, len(triggers))
-        window = replace(
-            original.readouts[0],
-            trigger_ticks=tick_array(np.tile(triggers, (2, 1))),
-            frequency_mhz=np.full(shape, 7000.0),
-            phase_deg=np.zeros(shape),
-            generator_channels=np.zeros(shape, dtype=np.int64),
-        )
-        timeline = replace(
-            original,
-            events=events,
-            readouts=(window,),
-            duration_ticks=tick_array([0.64, 0.64]),
-        )
-        request = replace(
-            request,
-            templates=(timeline,),
-            readouts=(
-                replace(request.readouts[0], trigger_ticks=tick_tuple(triggers)),
-            ),
-        )
+        request = cavity_request(source, placement)
+        triggers = request.readouts[0].trigger_ticks
         snapshot = source.snapshot()
         prepared = source.prepare(request, snapshot)
         chain = prepared.raw.readout
@@ -756,6 +785,90 @@ def test_cavity_power_transfers_population_without_creating_reads(placement):
             assert chain.transitions[0][1, 0, 0] < chain.transitions[0][0, 0, 0] - 1e-10
         trace = source.prepare(replace(request, mode="decimated"), snapshot)
         np.testing.assert_allclose(trace.populations, prepared.populations)
+    finally:
+        source.close()
+        env.close()
+
+
+def test_photon_warning_uses_occupation_before_the_readout_kick():
+    values = physical_settings().model_dump(mode="json")
+    values["chip"]["qubit"].update(
+        ej_ghz=5.0, ec_ghz=1.1, el_ghz=0.6, q_cap=1e6, q_ind=1e8, xqp=2e-7
+    )
+    values["chip"]["temperature_k"] = 0.05
+    values["dc_bias"]["offset_phi0"] = 0.55
+    values["numerics"]["truncation"].update(native_cutoff=40, levels=21)
+    values["readout"]["resonator"].update(frequency_ghz=7.2, kappa_internal_mhz=0.1)
+    config = parse_single_fluxonium(values)
+    env = single_fluxonium(config, soccfg=profile_soccfg("single_fluxonium"))
+    engine = _photon_limit_engine(np.eye(21)[[0, 0]])
+    source = SingleFluxoniumSource(
+        config, env.devices, runtime=SingleFluxoniumRuntimeOptions(engine=engine)
+    )
+    try:
+        request = request_for(source, reps=1)
+        template = request.templates[0]
+        probe = slot(0, 0, 1250, frequency_mhz=7200.0, gain=0.10)
+        window = replace(
+            template.readouts[0],
+            samples=1251,
+            trigger_ticks=tick_array(np.zeros((2, 1))),
+            frequency_mhz=np.full((2, 1), 7200.0),
+        )
+        timeline = replace(
+            template,
+            events=(probe,),
+            readouts=(window,),
+            duration_ticks=tick_array([1.251, 1.251]),
+        )
+        request = replace(
+            request,
+            templates=(timeline,),
+            readouts=(
+                replace(
+                    request.readouts[0], samples=1251, trigger_ticks=tick_tuple((0.0,))
+                ),
+            ),
+        )
+        for _ in range(2):
+            source.begin_acquire()
+            prepared = source.prepare(request, source.snapshot())
+            # Analytic ring-up and refined 1.25 ns quadrature through the 0→9 resonance.
+            assert prepared.populations[0, 9] == pytest.approx(0.15070, abs=0.01)
+            with pytest.warns(UserWarning, match=r"occupied levels 0 \(100%\);"):
+                source.warn_photon_limits()
+    finally:
+        source.close()
+        env.close()
+
+
+@pytest.mark.parametrize("placement", ["untriggered", "between"])
+def test_cavity_transfer_reaches_the_next_control_span(placement):
+    config = physical_settings()
+    env = single_fluxonium(config, soccfg=profile_soccfg("single_fluxonium"))
+    engine = EngineDouble()
+    source = SingleFluxoniumSource(
+        config, env.devices, runtime=SingleFluxoniumRuntimeOptions(engine=engine)
+    )
+    try:
+        request = cavity_request(source, placement)
+        template = request.templates[0]
+        drive = slot(1, 300, 32, frequency_mhz=500.0, gain=0.1)
+        controlled = replace(
+            template, events=(*template.events[:-1], drive, template.events[-1])
+        )
+        source.prepare(replace(request, templates=(controlled,)), source.snapshot())
+        # The prescribed identity evolution must still pass the earlier
+        # photon transfer to the engine at the microwave onset.
+        inputs = [
+            batch.initial_densities[i]
+            for _, batches in engine.calls
+            for batch in batches
+            if batch.start_ns is not None and batch.initial_densities is not None
+            for i, start in enumerate(batch.start_ns)
+            if start == 300.0 and batch.points[i] == 1
+        ]
+        assert any(0.5 < density[0, 0].real < 1.0 - 1e-10 for density in inputs)
     finally:
         source.close()
         env.close()

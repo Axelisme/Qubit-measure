@@ -90,7 +90,7 @@ Roughness 用 512 個 Gaussian spectral modes 與獨立均勻相位，從 `SeedS
 
 [`ProjectionChain`](projection.py) 收首次布居、方向率、自由時間與續接轉移表；各欄形狀、索引順序與單讀約定見 docstring。ADC 用 [`jump_transfer`](_jump_transfer.py) 算自由時間的閉式轉移，再乘續接轉移表，得到 `chain.transitions`。逐發準備要求各 ADC 模型的方向率與鏈相同。
 
-`free_ns` 從事件的布居起點（擁有該狀態的讀出起點）算到環境提供的續算交界。交界通常是第一個控制，FTF 的非零未觸發腔音也可提前交界。不需續算時算到下一讀起點。
+`free_ns` 從事件的布居起點（擁有該狀態的讀出起點）算到環境提供的續算交界。交界通常是第一個控制，FTF、single 和 integer 的非零未觸發腔音也可提前交界。Single 和 integer 的腔若與電路完全解耦，腔音不提前交界。不需續算時算到下一讀起點。
 
 FTF 或[單腔後端](../../simulators/single_fluxonium/environment/README.md#投影近似)有窗後的量測誘發態轉移（MIST）時，`free_ns` 可以在讀窗最後一個樣本結束，不必延伸到第一個控制。ADC 到此停止套用固定跳躍率，再乘環境提供的 `departures`。窗後殘光、剩餘等待與控制如何組成續接表，見 [FTF 投影續算](../../simulators/ftf/environment/README.md#projective-chain-construction)。
 

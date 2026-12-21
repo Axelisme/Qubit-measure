@@ -78,6 +78,7 @@ from zcu_tools.simulators.single_fluxonium.environment.numeric import (
     dc_flux,
 )
 from zcu_tools.simulators.single_fluxonium.environment.projection import (
+    ProjectionEvolution,
     ProjectionRunner,
 )
 from zcu_tools.simulators.single_fluxonium.environment.readout import (
@@ -571,7 +572,7 @@ class SingleFluxoniumSource:
         self,
         facts: SingleFluxoniumFacts,
         validated: SingleFluxoniumPreflight,
-        readout: ProjectionChain | ProjectionReadout,
+        start_populations: tuple[NDArray[np.float64], ...],
         key: bytes,
     ) -> None:
         limits = photon_limits(
@@ -579,7 +580,7 @@ class SingleFluxoniumSource:
         )
         if limits is not None:
             observe_photon_limits(
-                self._photon_warnings, limits, validated.plans[0], readout
+                self._photon_warnings, limits, validated.plans[0], start_populations
             )
         self._photon_prepared_keys.add(key)
 
@@ -640,8 +641,40 @@ class SingleFluxoniumSource:
         previous.paths.warn_exceeded()
         self.paths.append(previous.paths.for_reuse(telemetry=True))
         if key not in self._photon_prepared_keys:
-            self._observe_photon_limits(facts, validated, previous.raw.readout, key)
+            self._observe_photon_limits(
+                facts, validated, previous.start_populations, key
+            )
         return previous
+
+    def _project(
+        self,
+        validated: SingleFluxoniumPreflight,
+        facts: SingleFluxoniumFacts,
+        basis: Basis,
+        mist: CavityMist,
+        cancel: CancellationQuery | None,
+    ) -> ProjectionEvolution:
+        runner = ProjectionRunner(
+            self.engine,
+            facts.source,
+            basis,
+            self.settings.numerics.projection_prune_floor,
+            cancel,
+            capture=self.capture,
+        )
+        try:
+            return runner.prepare(
+                validated.plans[0],
+                validated.request.point_dims,
+                dc_flux=np.array([facts.model.dc_flux]),
+                mist=mist,
+                families=self._families,
+            )
+        finally:
+            self.evolve_wall_s = sum_stage_seconds(
+                (self.evolve_wall_s, runner.evolve_wall_s)
+            )
+            self.paths.extend(runner.paths)
 
     def prepare_readouts(
         self,
@@ -704,36 +737,14 @@ class SingleFluxoniumSource:
                 validated.plans,
                 cancel,
             )
-            if any(any(plan.projective_reads) for plan in plans):
-                runner = ProjectionRunner(
-                    self.engine,
-                    facts.source,
-                    basis,
-                    self.settings.numerics.projection_prune_floor,
-                    cancel,
-                    capture=self.capture,
-                )
-                try:
-                    projected = runner.prepare(
-                        plans,
-                        request.point_dims,
-                        dc_flux=np.array([facts.model.dc_flux]),
-                        mist=mist,
-                        families=self._families,
-                    )
-                finally:
-                    self.evolve_wall_s = sum_stage_seconds(
-                        (self.evolve_wall_s, runner.evolve_wall_s)
-                    )
-                    self.paths.extend(runner.paths)
-                readout = projected.readout
+            if any(
+                any(plan.projective_reads) or any(plan.cavity_drives) for plan in plans
+            ):
+                projected = self._project(validated, facts, basis, mist, cancel)
+                readout, starts = projected.readout, projected.start_populations
                 paths, routing_facts = projected.paths, projected.routing_facts
-                diagnostics = projected.diagnostics
-                probabilities = readout.initial
-                for transition in readout.transitions:
-                    probabilities = np.einsum(
-                        "...s,...st->...t", probabilities, transition
-                    )
+                diagnostics = projected.diagnostics if readout.transitions else None
+                probabilities = projected.terminal_populations()
             else:
                 started = monotonic()
                 try:
@@ -753,16 +764,18 @@ class SingleFluxoniumSource:
                 self.paths.append(evolved.paths)
                 routing_facts = evolved.routing_facts
                 probabilities = terminal_populations(evolved, basis, request.point_dims)
-                mist.apply_terminal(probabilities)
+                starts = mist.apply_terminal(probabilities)
                 readout, paths = (
                     ProjectionReadout.unprojected(probabilities),
                     evolved.paths,
                 )
+            if isinstance(readout, ProjectionChain) and not readout.transitions:
+                readout = ProjectionReadout.unprojected(probabilities)
             probabilities.setflags(write=False)
             channels, raw = self._prepare_adc(readout, facts, validated, points)
-            self._observe_photon_limits(facts, validated, readout, key)
+            self._observe_photon_limits(facts, validated, starts, key)
             prepared = SingleFluxoniumPreparation(
-                probabilities, channels, raw, paths, routing_facts, diagnostics
+                probabilities, channels, raw, paths, starts, routing_facts, diagnostics
             )
             self.preparation_cache.put(key, prepared)
             return prepared

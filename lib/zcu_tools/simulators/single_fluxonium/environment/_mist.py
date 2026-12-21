@@ -9,13 +9,13 @@ from zcu_tools.resources.simulation_schema import Receiver
 from zcu_tools.simulate.adc import (
     ReadoutModel,
     ReadoutPulse,
-    adc_to_device_time_ns,
     jump_transfer,
 )
 from zcu_tools.simulate.boundary import CancellationQuery
-from zcu_tools.simulate.evolution import Cancelled
+from zcu_tools.simulate.evolution import Cancelled, TimelineBatch, segment_spans
+from zcu_tools.simulate.photon_bins import photon_bins
 from zcu_tools.simulate.photon_transitions import PHOTON_LIMIT, PhotonModel, PhotonTable
-from zcu_tools.simulators._photon_bins import photon_bins
+from zcu_tools.simulators.readout_timing import probe_boundary, sample_window
 
 from .template import SingleFluxoniumPlan
 
@@ -35,14 +35,12 @@ class ReadEffects:
     """ADC jump budget ending at the tail kick or control onset."""
     bridge: Real
     """Tail kick followed by any remaining DC wait up to control."""
-    span: Real
-    """Extra transfer applied after the controlled interval, before the next read."""
 
 
 class CavityMist:
     """Prepare one physical cavity for all receivers of one acquisition request.
 
-    Supply the fixed DC photon and readout models, then call prefix and read
+    Supply the fixed DC photon and readout models, then call span_kicks and read
     with indices into the validated per-receiver plans. Cancellation and
     numerical failures propagate. Tables never outlive this preparation.
     """
@@ -64,16 +62,16 @@ class CavityMist:
         self.identity = np.eye(len(model.energies_ghz))
         self.coupled = bool(np.any(model.coupling_ghz))
         self.table: PhotonTable | None = None
-        self.ceiling = 0.0
 
     def _transfer(self, photons: Real, widths: Real) -> Real:
         peak = min(float(photons.max(initial=0)), PHOTON_LIMIT)
         # A disconnected cavity cannot change the DC jump budget, even by roundoff.
         if not self.coupled or not peak:
             return self.identity
-        if self.table is None or peak > self.ceiling:
+        if self.table is None:
             self.table = PhotonTable(self.model, peak)
-            self.ceiling = peak
+        else:
+            self.table = self.table.covering(peak)
         return self.table.transfer(photons[:, :, 0], widths)
 
     def _span(
@@ -92,51 +90,70 @@ class CavityMist:
         )
         return self._transfer(photons[split:], widths[split:])
 
-    def apply_terminal(self, probabilities: Real) -> None:
-        """Update writable C-order terminal populations before ADC preparation."""
+    def apply_terminal(self, probabilities: Real) -> tuple[Real, ...]:
+        """Update terminal marginals in place; return read-only physical onset rows."""
         flat = probabilities.reshape(-1, len(self.identity))
+        starts = flat.copy()
         for template, plan in enumerate(self.plans[0]):
             indices = plan.batch.points
-            kicks = self.prefix(template) @ self.read(template, 0, None).before
-            flat[indices] = np.einsum("ps,pst->pt", flat[indices], kicks)
-
-    def prefix(self, template: int) -> Real:
-        """Return [point, source, target] kicks before the first projection."""
-        plan = self.plans[0][template]
-        result = np.broadcast_to(
-            self.identity, (len(plan.batch.points), *self.identity.shape)
-        ).copy()
-        for point, stop in enumerate(plan.read_events[0].end_ns):
-            drives = tuple(
-                p
-                for p in plan.cavity_drives[point]
-                if p.start_ns < stop and p.amplitude
+            flat[indices] = np.einsum(
+                "ps,pst->pt", starts[indices], self.read(template, 0, None).before
             )
-            if drives:
-                result[point] = self._span(
-                    drives, min(p.start_ns for p in drives), stop
+        starts.setflags(write=False)
+        return (starts,)
+
+    def span_kicks(
+        self,
+        batch: TimelineBatch,
+        template: int,
+        event: int | None,
+        controls: Real | None = None,
+    ) -> dict[int, list[tuple[float, Real]]]:
+        """Map flat point IDs to nonidentity transfers at Evolution span ends (ns).
+
+        Pass a full template ending at the next projection and the control
+        onset times. Omit controls for the prefix (event None) from vacuum.
+        Replay from the previous read to include ringdown but integrate only
+        after control onset. All source rows share the same kicks.
+        """
+        plan = self.plans[0][template]
+        histories = []
+        for point, stop in enumerate(batch.end_ns):
+            start = 0.0 if event is None else plan.read_events[event].end_ns[point]
+            tones = () if event is None else plan.projective_reads[point][event].pulses
+            histories.append(
+                tuple(
+                    p
+                    for p in (*tones, *plan.cavity_drives[point])
+                    if p.amplitude and start <= p.start_ns < stop
                 )
-        return result
+            )
+        kicks: dict[int, list[tuple[float, Real]]] = {}
+        if not self.coupled or not any(histories):
+            return kicks
+        for i, spans in enumerate(segment_spans(batch)):
+            for left, right in spans:
+                if controls is not None and right <= controls[i]:
+                    continue
+                if self.cancel is not None and self.cancel.is_set():
+                    raise Cancelled()
+                pulses = tuple(p for p in histories[i] if p.start_ns < right)
+                onset = left if controls is None else max(left, controls[i])
+                transfer = self._span(pulses, onset, right)
+                if not np.array_equal(transfer, self.identity):
+                    kicks.setdefault(int(batch.points[i]), []).append((right, transfer))
+        return kicks
 
     def _window(
         self, template: int, point: int, event: int
     ) -> tuple[float, float] | None:
-        starts, ends = [], []
+        windows = []
         for receiver, plans in zip(self.receivers, self.plans, strict=True):
             read = plans[template].read_events[event]
-            delay = receiver.time_of_flight_ns
-            for grid in read.grids[read.inverse[point]]:
-                starts.append(
-                    adc_to_device_time_ns(
-                        float(grid.times_ns[0]), time_of_flight_ns=delay
-                    )
-                )
-                ends.append(
-                    adc_to_device_time_ns(
-                        float(grid.times_ns[-1]), time_of_flight_ns=delay
-                    )
-                )
-        return (min(starts), max(ends)) if starts else None
+            windows.append(
+                (read.grids[read.inverse[point]], receiver.time_of_flight_ns)
+            )
+        return sample_window(windows)
 
     def read(self, template: int, event: int, controls: Real | None) -> ReadEffects:
         """Split a read at the ADC midpoint and first control, in absolute ns.
@@ -149,7 +166,7 @@ class CavityMist:
         starts = plan.read_events[event].end_ns
         free = np.zeros_like(starts) if controls is None else controls - starts
         identities = np.broadcast_to(self.identity, (len(starts), *self.identity.shape))
-        before, bridge, span = identities.copy(), identities.copy(), identities.copy()
+        before, bridge = identities.copy(), identities.copy()
         for point, start in enumerate(starts):
             if self.cancel is not None and self.cancel.is_set():
                 raise Cancelled()
@@ -159,14 +176,6 @@ class CavityMist:
                 else plan.projective_reads[point][event].pulses
             )
             pulses = tuple(p for p in tones if p.amplitude and p.end_ns > start)
-            if controls is not None:
-                stop = plan.read_events[event + 1].end_ns[point]
-                drives = tuple(
-                    p
-                    for p in plan.cavity_drives[point]
-                    if start <= p.start_ns < stop and p.amplitude
-                )
-                span[point] = self._span(pulses + drives, controls[point], stop)
             window = self._window(template, point, event)
             if not pulses or window is None:
                 continue
@@ -189,14 +198,14 @@ class CavityMist:
                 bridge[point] = tail @ jump_transfer(
                     self.readout.rates_per_ns, end - last
                 )
-        return ReadEffects(before, free, bridge, span)
+        return ReadEffects(before, free, bridge)
 
 
 def control_onsets(plan: SingleFluxoniumPlan, event: int, controls: Real) -> Real:
     """Include unobserved cavity tones in first-control times (absolute ns)."""
     result = controls.copy()
     for point, start in enumerate(plan.read_events[event].end_ns):
-        for pulse in plan.cavity_drives[point]:
-            if pulse.amplitude and start <= pulse.start_ns < result[point]:
-                result[point] = pulse.start_ns
+        result[point] = probe_boundary(
+            plan.cavity_drives[point], start, controls[point]
+        )
     return result

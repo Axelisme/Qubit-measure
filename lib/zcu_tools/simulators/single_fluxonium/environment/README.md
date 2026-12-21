@@ -18,11 +18,11 @@
 
 ### 投影近似
 
-[`ProjectionRunner`](projection.py) 依 [ADR-0094 的 DC 投影規則](../../../../../docs/adr/0094-simulation-readout.md#projective-chain)準備轉移鏈。交界取下一讀、微波控制、磁通離開 DC 或非零未觸發腔音的最早起點。交界前由固定跳躍率和讀出 MIST 推進布居。每個保留來源態從第一個控制續算到下一讀；若整段沒有控制，固定率部分用閉式解，不呼叫演化。逐發 raw 和 decimated 把 ADC 路徑在讀窗結束時的態接到下一讀；若控制更早開始，只接到控制開始時。有窗尾 MIST 時，自由跳躍最遲接到共同窗尾，再套用額外轉移與餘下的自由等待。若讀出起點仍在快磁通的濾波尾巴上，自由時間為 0，不接續 ADC 跳躍。這項限制持續到取樣波形回到 DC，時長取決於脈衝和濾波響應。
+[`ProjectionRunner`](projection.py) 依 [ADR-0094 的 DC 投影規則](../../../../../docs/adr/0094-simulation-readout.md#projective-chain)準備轉移鏈。交界取下一讀、微波控制、磁通離開 DC 或有耦合時非零未觸發腔音的最早起點。交界前由固定跳躍率和讀出 MIST 推進布居。每個保留來源態從第一個控制續算到下一讀；若整段沒有控制，固定率部分用閉式解，不呼叫演化。逐發 raw 和 decimated 把 ADC 路徑在讀窗結束時的態接到下一讀；若控制更早開始，只接到控制開始時。有窗尾 MIST 時，自由跳躍最遲接到共同窗尾，再套用額外轉移與餘下的自由等待。若讀出起點仍在快磁通的濾波尾巴上，自由時間為 0，不接續 ADC 跳躍。這項限制持續到取樣波形回到 DC，時長取決於脈衝和濾波響應。
 
 Single 和 integer 使用同一個 [MIST 計算](./_mist.py)。同一腔的接收器共用一組光子數歷程，先扣掉各自的傳輸延遲，再取共同取樣窗。單次與連續讀出都依 [ADR-0094](../../../../../docs/adr/0094-simulation-readout.md#projective-chain) 分配轉移。[光子躍遷表](../../../simulate/README.md#光子躍遷表)只在本次準備期間重用。
 
-未觸發腔音與交界後的殘場在演化段末改變布居。這裡不計腔驅動造成的 Stark 位移或額外量測退相干，不能用此近似預測腔脈衝後的 Ramsey 相移與對比度。使用者 2026-12-21 裁定本次只加入 MIST。
+未觸發腔音與交界後的殘場在每個 Evolution 段末改變布居。下一段接收轉移後的完整 DC density，保留未跳躍分量的相干。這裡不計腔驅動造成的 Stark 位移或額外量測退相干，不能用此近似預測腔脈衝後的 Ramsey 相移與對比度。使用者 2026-12-21 裁定本次只加入 MIST。
 
 終端仍在鏈上，即使沒有 ADC 觀察。無中途投影時，走 terminal-only 的準備與抽樣路徑。
 
@@ -40,7 +40,7 @@ Single 和 integer 使用同一個 [MIST 計算](./_mist.py)。同一腔的接�
 
 ### Readout photon limit
 
-Single 與 integer 共用[逐腔光子數判定與警告](../../README.md#dispersive-readout-photon-limit)，各有自己的 R1 校準。組裝 integer 時傳 `readout_preset="integer_fluxonium"`；這個 factory 選項不是 YAML 欄位。
+Single 與 integer 共用[逐腔光子數判定與警告](../../README.md#dispersive-readout-photon-limit)，各有自己的 R1 校準。警告取每次讀出起點的布居，不計本次取樣窗內的轉移；重用準備結果時沿用同一份起點布居。組裝 integer 時傳 `readout_preset="integer_fluxonium"`；這個 factory 選項不是 YAML 欄位。
 
 ## Coherence drift and simulated time
 
