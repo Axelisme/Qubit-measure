@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-21 | `74d1ca6ff` | [Heralded two-qubit RB 在 herald 後加 X mask](2026-12-21-rb-heralded-x-mask.md) | Tag `two_qubit/rb_heralded`；`cfg_schema_version` 6.0 → 7.0；`sums` 有 `X mask (0=II, 1=IX, 2=XI, 3=XX)` 軸 | 不接受 6.0 檔，不轉檔，用 `844429536` 離線讀取。一般版 `two_qubit/rb` 的格式不變，仍是 9.0。 |
 | 2026-12-21 | `8c894b313` | [Heralded Local Z 在 herald 後加 X mask](2026-12-21-local-z-heralded-x-mask.md) | Tag `two_qubit/local_z_heralded`；`cfg_schema_version` 3.0 → 4.0；`sums` 有 `X mask (0=II, 1=IX, 2=XI, 3=XX)` 軸；cfg 有 `x180_qubit1`、`x180_qubit2` | 不接受 3.0 檔，不轉檔，用 `a393686f6` 離線讀取。一般版 `two_qubit/local_z` 的格式不變。 |
 | 2026-12-21 | `2ad204352` | [Conditional phase 接受 mux herald，Heralded 版改用 X mask](2026-12-21-conditional-phase.md) | Tag `two_qubit/conditional_phase`：`cfg_schema_version` 9.0 → 9.1，沒有播放的 Xπ、Xπ/2 是 null。Tag `two_qubit/conditional_phase_heralded`：6.0 → 7.0，`sums` 有 `X mask (0=II, 1=IX, 2=XI, 3=XX)` 軸，沒有 `Spectator I or Xπ` 軸 | 一般版 9.0 檔照讀，不改原檔。Heralded 6.0 檔不接受，不轉檔，用 `2f51295d7` 離線讀取。 |
 | 2026-12-21 | `36499f960` | [CZ amplitude 新增目標態，gain 逐點換算](2026-12-21-cz-amplitude.md) | Tag `two_qubit/cz_amplitude`；`cfg_schema_version` 8.0 → 8.1；cfg 有 `target_state` | 8.0 檔照讀，缺項還原為 `ee`，不改原檔。舊檔的倍率軸沒有反映硬體取整，gain 小時算出的一圈倍率偏高。 |
