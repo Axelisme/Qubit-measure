@@ -14,7 +14,7 @@ Load 讀 `samples.csv` 的 `t1_us` 和 `t2e_us`。另外明傳[依 CSV 列對齊
 | --- | --- |
 | 1. 選真實樣本 | [`load_t2_curve_context`、`calibrate_t2_flux`、`prepare_t2_dephasing_data`](preparation.py) 按位置（不是 DataFrame label）記錄選擇，對齊整數週期與 window。缺的 observed f01 以對齊後的 model f01 補。Ramsey 資料保留自己的位置、對齊與 window 診斷，不替代 echo 資料。 |
 | 2. 比較單機制 | [`analyze_flux_noise_limit`、`analyze_photon_shot_noise_limit`](workflow.py) 計算 pointwise 上限與初值。容許固定另一項機制。 |
-| 3. 擬合 | [`make_t2_fit_init`、`fit_t2_curve`](workflow.py) 用實際樣本和選定機制綜合擬合，缺誤差按[權重政策](../fit_tools/README.md#按輸入選工具)處理。 |
+| 3. 擬合 | [`make_t2_fit_init`、`fit_t2_curve`](workflow.py) 用實際樣本和選定機制綜合擬合，缺誤差按[權重政策](../fit_tools/README.md#缺測誤差與-flux-權重)處理。 |
 | 4. 比較曲線 | [`build_t2_channel_curves`](workflow.py) 與 [`plot_t2_channel_analysis`](presentation.py) 畫各機制上限和 effective T2。要寫圖才叫用 [`save_t2_curve_figure`](presentation.py)。 |
 
 互動分析用上述逐步 API 檢視各段結果。要用同一組設定一鍵重跑時，用 [`run_t2_curve_analysis(config, display_fn=None)`](workflow.py)；它依 [`T2CurveAnalysisConfig.save_figures`](models.py) 寫圖，預設開啟。

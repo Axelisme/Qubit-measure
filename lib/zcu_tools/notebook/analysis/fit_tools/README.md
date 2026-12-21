@@ -12,7 +12,7 @@
 | 要比較同一 flux 週期的資料 | [`align_flux_to_window`](flux.py) 只加整數週期，挑離 window midpoint 最近的表示；window 須有限、遞增且寬不超過 1。 |
 | 多個 JSONL record 來源 | [`merge_sample_sources`、`write_merged_samples`](sample_merge.py) 按來源串接攤平欄名的資料，可另存 CSV，不覆寫來源 JSONL。 |
 | 已有 normalized-flux 圖，要附裝置單位 | [`add_device_axis`](flux_presentation.py) 加上方原生單位軸，明選 `FluxFrame`、`device_name` 和固定的其他儀器值。不自動轉 milli 單位，支持帶負號的 period。 |
-| 缺測誤差或 flux 分布不均 | [`resolve_measurement_errors`、`build_flux_residual_weights`](weights.py) 決定有效誤差及逐樣本 residual multiplier。 |
+| 缺測誤差或 flux 分布不均 | [`resolve_measurement_errors`、`build_flux_residual_weights`](weights.py) 決定有效誤差及逐樣本 residual multiplier。選項見[缺測誤差與 flux 權重](#缺測誤差與-flux-權重)。 |
 | Optimizer cost、觀測數與自由參數數 | [`least_squares_cost`、`reduced_chi2_from_cost`](loss.py) 計算 cost 與 reduced χ²；flux-bin 平衡時用有資料的 bin 數當有效觀測數。 |
 
 f01 校正選離 raw flux 最近的 periodic／mirror branch。超過最大位移（預設 0.03 Φ0）保留 raw flux，不當成校正成功。整欄 f01 缺少給 None，逐點缺少給 NaN；工具用 model f01 補值。結果的 mask 只描述本次校正。
@@ -23,7 +23,11 @@ f01 校正選離 raw flux 最近的 periodic／mirror branch。超過最大位�
 
 樣本併表不算 flux、不補 legacy aliases。輸出 CSV 是分析輸入，不取代原始 Run 或快照。Record 規則見 [RecordTable 的作者 flux 換算](../../../resources/record_table/README.md#作者-flux-換算)，CSV 組合見 [Sample merge Notebook](../../../../../notebook_md/analysis/Sample_merge.md)。副軸的座標與缺裝置值規則用 [analysis〈多 device flux 座標〉](../../../analysis/README.md#多-device-flux-座標)，不重做投影。
 
-`MeasurementErrorPolicy(nan_policy="bin_median")` 先用同一 flux bin 的有限誤差中位數，沒有才用全域中位數。`FluxResidualWeighting(mode="equal_flux_bin")` 讓每個樣本乘 1/√N_bin，因此每個有資料的 bin 總權重相同，前提是使用線性 least-squares loss；它不改物理模型。
+### 缺測誤差與 flux 權重
+
+用 `equal_flux_bin` 時，`bin_count` 和 `bin_width` 二選一。例如把 `FluxResidualWeighting(mode="equal_flux_bin", bin_count=2)` 和 flux 陣列交給 `build_flux_residual_weights`。每個樣本的 residual 乘 1/√N_bin，使用線性 least-squares loss 時每個有資料的 bin 總權重相同。這不改物理模型。
+
+要補缺測誤差，把回傳值傳給 `resolve_measurement_errors` 的 `flux_weights`，並指定 `MeasurementErrorPolicy(nan_policy="bin_median")`。先用同一 flux bin 的有限誤差中位數，沒有才用全域中位數。
 
 ### Identifiability diagnostics
 
