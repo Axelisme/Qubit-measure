@@ -15,6 +15,7 @@ from zcu_tools.program.v2.modules.pulse import PulseCfg
 from zcu_tools.program.v2.modules.readout import PulseReadout, PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import IntegratedRound
+from zcu_tools.simulate.adc import ProjectionChain
 from zcu_tools.simulate.boundary import (
     ACQUISITION_RNG_VERSION,
     AcquireRequest,
@@ -702,20 +703,59 @@ def test_dc_only_single_source_acquires_without_a_fast_flux_route():
         env.close()
 
 
-def test_source_rejects_nonterminal_cavity_pulses_before_evolution():
-    env = single_fluxonium(
-        physical_settings(), soccfg=profile_soccfg("single_fluxonium")
-    )
-    source = SingleFluxoniumSource(physical_settings(), env.devices)
+@pytest.mark.parametrize("placement", ["terminal", "untriggered", "herald"])
+def test_cavity_power_transfers_population_without_creating_reads(placement):
+    config = physical_settings()
+    env = single_fluxonium(config, soccfg=profile_soccfg("single_fluxonium"))
+    source = SingleFluxoniumSource(config, env.devices)
     try:
         request = request_for(source, reps=1)
         original = request.templates[0]
-        earlier = slot(0, 0, 8, frequency_mhz=7000.0, phase_deg=0.0, gain=0.1)
-        request = replace(
-            request, templates=(replace(original, events=(earlier, *original.events)),)
+        probe = slot(0, 0, 240, frequency_mhz=7000.0, gain=0.15)
+        probe.gain[0] = 0
+        terminal = slot(0, 400, 240, frequency_mhz=7000.0, gain=0.0)
+        events = (probe,) if placement == "terminal" else (probe, terminal)
+        triggers = {
+            "terminal": (0.2,),
+            "untriggered": (0.6,),
+            "herald": (0.2, 0.6),
+        }[placement]
+        shape = (2, len(triggers))
+        window = replace(
+            original.readouts[0],
+            trigger_ticks=tick_array(np.tile(triggers, (2, 1))),
+            frequency_mhz=np.full(shape, 7000.0),
+            phase_deg=np.zeros(shape),
+            generator_channels=np.zeros(shape, dtype=np.int64),
         )
-        with pytest.raises(ValueError, match="untriggered cavity drive"):
-            source.execute(RoundRequest(request, source.snapshot(), 0))
+        timeline = replace(
+            original,
+            events=events,
+            readouts=(window,),
+            duration_ticks=tick_array([0.64, 0.64]),
+        )
+        request = replace(
+            request,
+            templates=(timeline,),
+            readouts=(
+                replace(request.readouts[0], trigger_ticks=tick_tuple(triggers)),
+            ),
+        )
+        snapshot = source.snapshot()
+        prepared = source.prepare(request, snapshot)
+        chain = prepared.raw.readout
+        if isinstance(chain, ProjectionChain):
+            assert len(chain.transitions) == len(triggers) - 1
+        else:
+            assert len(chain.populations) == len(triggers) == 1
+        assert prepared.populations[0, 0] == pytest.approx(1.0)
+        assert prepared.populations[1, 0] < prepared.populations[0, 0] - 1e-10
+        if placement == "herald":
+            assert isinstance(chain, ProjectionChain)
+            assert chain.initial[1, 0] < chain.initial[0, 0] - 1e-10
+            assert chain.transitions[0][1, 0, 0] < chain.transitions[0][0, 0, 0] - 1e-10
+        trace = source.prepare(replace(request, mode="decimated"), snapshot)
+        np.testing.assert_allclose(trace.populations, prepared.populations)
     finally:
         source.close()
         env.close()
