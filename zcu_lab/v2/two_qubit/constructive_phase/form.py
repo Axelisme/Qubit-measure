@@ -17,7 +17,8 @@ from .._calibrated_form import (
     calibrated_readout,
 )
 from .._readout import MuxResetCfg
-from .core import ConstructivePhaseCfg, TargetState
+from .._target_state import TargetState
+from .core import ConstructivePhaseCfg
 
 
 class ConstructivePhaseInput(ConfigBase):

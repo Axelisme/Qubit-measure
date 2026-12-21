@@ -13,6 +13,7 @@ from zcu_tools.cfg_model import (
     Slot,
     Template,
     TemplateSeed,
+    WaveformSpec,
 )
 from zcu_tools.gui.app.measure.adapter import ModuleWriteback, ParameterWriteback
 from zcu_tools.gui.form_adapter import FormContext
@@ -87,6 +88,25 @@ def captured_cz_gate(
     return Slot(_GATE_SLOT, set=seeds)
 
 
+def cz_frequency_range(ctx: FormContext, *, cycles: float, expts: int) -> Range:
+    """Seed a sweep of the shared CZ carrier (MHz) around the captured gate's.
+
+    It reaches cycles / gate length to each side, so a faster gate gets a wider
+    window. Both endpoints stay blank without $coupler.module.cz or with an Arb
+    pulse, whose length the library does not hold. Call captured_cz_gate first:
+    it checks that the slot holds a CZ gate.
+    """
+    parameters = ctx.parameters
+    if parameters is None or not ctx.has(_GATE_SLOT):
+        return Range(None, None, expts)
+    waveforms = _gate_waveforms(parameters)
+    if any(isinstance(waveform, ArbWaveformSpec) for waveform in waveforms):
+        return Range(None, None, expts)
+    # Both pulses of a CZ gate have the same frequency and length.
+    pulse = f"{_GATE_SLOT}.pulse_qubit1"
+    return Range.around(f"{pulse}.freq", f"{cycles} / {pulse}.waveform.length", expts)
+
+
 def cz_duration_range(ctx: FormContext, *, expts: int) -> Range:
     """Seed a sweep of the CZ envelope length (µs), about three return periods long.
 
@@ -99,22 +119,14 @@ def cz_duration_range(ctx: FormContext, *, expts: int) -> Range:
     parameters = ctx.parameters
     if parameters is None or not ctx.has(_GATE_SLOT):
         return Range(None, None, expts)
-    library = parameters.library
-    gate = library.module_spec(parameters.library_key(_GATE_SLOT))
-    if not isinstance(gate, CZGateSpec):
-        raise ValueError(f"{_GATE_SLOT} must provide a gate/cz, got {gate.type!r}")
+    waveforms = _gate_waveforms(parameters)
+    if any(isinstance(waveform, ArbWaveformSpec) for waveform in waveforms):
+        return Range(None, None, expts)
     start: float | None = 0.03
-    for pulse in (gate.pulse_qubit1, gate.pulse_qubit2):
-        waveform = pulse.waveform
-        if isinstance(waveform, str):
-            waveform = library.waveform_spec(waveform)
-        if isinstance(waveform, ArbWaveformSpec):
-            return Range(None, None, expts)
+    for waveform in waveforms:
         if not isinstance(waveform, FlatTopWaveformSpec):
             continue
-        ramp = waveform.raise_waveform
-        if isinstance(ramp, str):
-            ramp = library.waveform_spec(ramp)
+        ramp = _resolved_waveform(parameters, waveform.raise_waveform)
         if isinstance(ramp, ArbWaveformSpec):
             start = None
         elif start is not None:
@@ -122,6 +134,26 @@ def cz_duration_range(ctx: FormContext, *, expts: int) -> Range:
             start = max(start, float(ramp.length) + 0.01)
     # Both pulses of a CZ gate have the same length.
     return Range(start, Expr(f"3 * {_GATE_SLOT}.pulse_qubit1.waveform.length"), expts)
+
+
+def _gate_waveforms(parameters: DocumentSetCapture) -> tuple[WaveformSpec, ...]:
+    """Return the Qubit1 and Qubit2 envelopes of the captured CZ gate."""
+    gate = parameters.library.module_spec(parameters.library_key(_GATE_SLOT))
+    if not isinstance(gate, CZGateSpec):
+        raise ValueError(f"{_GATE_SLOT} must provide a gate/cz, got {gate.type!r}")
+    return tuple(
+        _resolved_waveform(parameters, pulse.waveform)
+        for pulse in (gate.pulse_qubit1, gate.pulse_qubit2)
+    )
+
+
+def _resolved_waveform(
+    parameters: DocumentSetCapture, waveform: WaveformSpec | str
+) -> WaveformSpec:
+    """Follow a waveform's library key, if it is one."""
+    if isinstance(waveform, str):
+        return parameters.library.waveform_spec(waveform)
+    return waveform
 
 
 class _InitialSelection(TypedDict, total=False):

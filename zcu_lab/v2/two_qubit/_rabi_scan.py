@@ -10,7 +10,7 @@ from numpy.typing import NDArray
 
 @dataclass(frozen=True)
 class RabiScanResult:
-    """Coordinates, requested durations in us and unchanged float64 class counts.
+    """Coordinates, played durations in us and unchanged float64 class counts.
 
     coordinates are relative phase degrees or common MHz frequency, as named by
     the leaf AXES_SPEC. sums is (Nc,Nd,3,3) after any herald selection.

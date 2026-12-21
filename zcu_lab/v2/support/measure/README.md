@@ -34,7 +34,7 @@
 | Rabi pulse 與掃描上限 | [`rabi_initial_values`](rabi_initial_values.py) 的 `len_rabi_length_stop` 和 `amp_rabi_initial_pulse` 分別推導上限或選 pulse，保留 arb 資產，不 materialize 或寫回校準。各 Form 自己宣告掃描端點；[`qub_probe_gain_seed_metadata`](seed_metadata.py) 標記 Template 的 gain 初值，路徑由 caller 指定。 |
 | 讀出掃描範圍 | [`readout_ranges`](readout_ranges.py) 從 Open／Reset 捕捉的讀出模組決定初值。每個掃描軸預設 31 點。gain 掃 0.5–1.41 倍、保留正負號並截在 [−1, 1]，gain 為 0 或缺 slot 時採 caller 的範圍。ADC 窗掃 ¼–4 倍，缺 slot 時採 0.5–5.0 µs。頻率以讀出模組的頻率為中心，缺 slot 時用 `$resonator.freq`，半寬為 κ；缺 κ 時起訖留空。單軸讀出鏈調參的固定設定取自所選模組；[`chain/ro_optimize/freq_gain`](../../chain/ro_optimize/freq_gain/guide.md) 共用頻率與 gain 初值，固定模組長度，gain 缺初值時用 0.01–1.0 a.u.。表單以 `readout_fallback_seed_metadata` 標記實際採用的常數端點為未校準。共用倍數讓不同調參實驗使用一致的初值；依據為使用者 2026-12-07 裁定。`auto_freq_range`、`auto_gain_range`、`auto_length_range` 共用端點規則但不給點數：頻率半寬為 κ；gain 為 0 或缺 slot 時，gain 改用 0.01–1.0、長度改用 0.5–5.0 µs。 |
 | 讀出搜尋起點 | [`auto_initial_values`](readout_ranges.py) 從捕捉的讀出模組填入頻率、gain、ADC 窗三格。gain 為 0 或缺 slot 時三格留空，由粗看選起點。操作者可單獨改起點，不必編輯讀出模組。 |
-| CZ library gate 與長度掃描 | [CZ gate](#cz-gate) 依兩個位置檢查 capture，並提供明選的 cosine fallback 和共同脈衝長度的掃描範圍。 |
+| CZ library gate 與掃描範圍 | [CZ gate](#cz-gate) 依兩個位置檢查 capture，並提供明選的 cosine fallback，以及共同頻率和脈衝長度的掃描範圍。 |
 
 ## Flux form defaults
 
@@ -52,7 +52,10 @@ Analyze 的 picker 改用同次 Run 的來源。[`flux_pick_initial_points`](ctx
 
 [`captured_cz_gate`](cz_gate.py) 核對 gate 內的元件名與 `captured_qubits` 的位置，來源為 `$coupler.module.cz`。缺 slot 時預設為必填空白；只有 `cosine_fallback=True` 才用固定 qubit 名稱與接線建立 inline gate。掃描共同載波時可用 `hide_swept_frequency=True` 隱藏 inline 頻率欄，不改 library 引用值。`gain_from_x180=True` 讓 inline gate 的兩個 gain 各從自己的 Xπ gain ÷ √2 起步，供以 CZ 強度驅動的實驗使用；頻譜類實驗要較弱的 probe，不開。
 
-[`cz_duration_range`](cz_gate.py) 給共同脈衝長度的掃描範圍：0.03 µs 到 gate 長度的 3 倍，flat-top 的起點至少比上下緣總長多 10 ns。缺 gate 或用 Arb waveform 時端點留空。
+兩個函式從 `$coupler.module.cz` 的 gate 推出掃描範圍，缺 gate 或用 Arb waveform 時端點留空：
+
+- [`cz_duration_range`](cz_gate.py) 給共同脈衝長度：0.03 µs 到 gate 長度的 3 倍，flat-top 的起點至少比上下緣總長多 10 ns。
+- [`cz_frequency_range`](cz_gate.py) 給共同頻率：以 gate 頻率為中心，左右各 `cycles` ÷ gate 長度。
 
 [`cz_gate_writeback_items`](cz_gate.py) 以來源 Run 的 gate 提出 `$coupler.gates.cz` 和 `$coupler.module.cz`。查該函式的 docstring 決定要替換的欄位、資產提案、初選和 note。實際提交另依 [ADR-0008〈Writeback proposal 與提交〉](../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
 

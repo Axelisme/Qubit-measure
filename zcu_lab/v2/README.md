@@ -149,7 +149,7 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 
 ### Two-qubit 共用規則
 
-各實驗保有 cfg、Result、取數政策、Analyze、圖與 Form，普通版和 heralded 版也不互相 import。Core 與 Measure 接線依 [ADR-0072〈實驗計算與 GUI 接線〉](../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線) 分工。只有 two-qubit 實驗用的工具放在家族的私有模組，例如[相位圖](two_qubit/_phase_plot.py)、[從 81 格計數取 herald 類](two_qubit/_herald_counts.py)和[四張熱圖共同對齊 coupler flux](two_qubit/_coupler_alignment.py)。其他共用工具在 `zcu_lab.v2.support`：
+各實驗保有 cfg、Result、取數政策、Analyze、圖與 Form，普通版和 heralded 版也不互相 import。Core 與 Measure 接線依 [ADR-0072〈實驗計算與 GUI 接線〉](../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線) 分工。只有 two-qubit 實驗用的工具放在家族的私有模組，例如[相位圖](two_qubit/_phase_plot.py)、[目標態與沒被驅動時的終端結果](two_qubit/_target_state.py)、[從 81 格計數取 herald 類](two_qubit/_herald_counts.py)和[四張熱圖共同對齊 coupler flux](two_qubit/_coupler_alignment.py)。其他共用工具在 `zcu_lab.v2.support`：
 
 - [分類校準與計數](support/paired_counts.py)處理 paired 分類，不讀 alias。兩顆 qubit 的 3×3 矩陣由 `qubit_confusions` 取得；修正後的比例用 `joint_populations`，四種 X mask 合併用 `heralded_populations`，誤差用同名的 covariance 函式。擬合單一終端結果的標準誤用 `outcome_fit_errors`。[Heralded projection](support/heralded_projection.py)依 target、spectator 分類對齊投影，不代替實驗選要擬合的類別。
 - RB 的編排從[序列](support/paired_rb_sequence.py)和[排程](support/paired_rb_scheduling.py)查起；[paired RB analysis](support/paired_rb_analysis.py) 宣告 Notebook 也可 import 的 `RBOptions` 與 `RBEstimate`。

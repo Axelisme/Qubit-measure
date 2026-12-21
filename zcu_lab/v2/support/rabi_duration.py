@@ -35,33 +35,49 @@ class RabiRate:
 
     rate is None when unresolved; reason explains why. uncertainty is the finite
     frequency standard error, not an acceptance threshold. parameters holds the
-    cosine's offset, signed contrast, frequency (MHz), and phase (deg), or None
-    on failure. It retains a finite rejected low-rate fit for display. quality
-    reports diagnostics calculated on the actual fit observations.
-    minimum_rate_mhz is the inverse measured duration span in MHz when a finite
-    fitted rate is rejected by that criterion, otherwise None.
+    cosine's offset, signed contrast, positive frequency (MHz), and phase at zero
+    duration (deg), or None on failure. It retains a finite rejected low-rate fit
+    for display. covariance is 4×4 in the order of parameters, with zeros for a
+    fixed phase, and None whenever parameters is None. quality reports diagnostics
+    calculated on the actual fit observations. decay_time (µs) is the 1/e time of
+    the contrast, or None if the fit had no decay or failed.
     """
 
     rate: float | None
     uncertainty: float | None
     reason: str | None
     parameters: tuple[float, float, float, float] | None
+    covariance: NDArray[np.float64] | None
     quality: FitQuality | None
-    minimum_rate_mhz: float | None = None
+    decay_time: float | None = None
 
 
 def fit_duration_rates(
-    durations: NDArray[np.float64], answer: ReturnData
+    durations: NDArray[np.float64],
+    answer: ReturnData,
+    *,
+    fit_phase: bool = True,
+    decay: bool = False,
 ) -> tuple[RabiRate, ...]:
-    """Fit complete regular duration slices with the existing undamped cosine.
+    """Fit complete regular duration slices with a cosine.
 
-    A fitted rate below 1/actual saved duration span is unresolved. No automatic
+    fit_phase=False holds the phase at zero duration at 0 degrees; the contrast
+    then turns negative if the return is lowest at zero duration. decay=True lets
+    the contrast fall exponentially around a constant offset. A fitted rate below
+    1/actual saved duration span is unresolved. No automatic
     Nyquist, contrast/sigma, frequency/sigma, chi-square or fidelity gate is used.
     Numerical failure, zero contrast or nonfinite uncertainty produces a reason,
     not a zero rate or optimizer fallback. No incomplete trace is fitted.
     """
     return tuple(
-        _fit_duration_rate(durations, values, errors, complete=bool(complete.all()))
+        _fit_duration_rate(
+            durations,
+            values,
+            errors,
+            complete=bool(complete.all()),
+            fit_phase=fit_phase,
+            decay=decay,
+        )
         for values, complete, errors in zip(
             answer.values, answer.complete, answer.errors, strict=True
         )
@@ -88,6 +104,8 @@ def _fit_duration_rate(
     errors: NDArray[np.float64],
     *,
     complete: bool,
+    fit_phase: bool,
+    decay: bool,
 ) -> RabiRate:
     reason = (
         "No accepted shots at one or more durations"
@@ -95,16 +113,33 @@ def _fit_duration_rate(
         else _duration_fit_reason(durations, values, complete=complete)
     )
     if reason:
-        return RabiRate(None, None, reason, None, None)
+        return RabiRate(None, None, reason, None, None, None)
+    names = ("offset", "contrast", "frequency", "phase_deg")
+    if decay:
+        names += ("decay_time",)
+    span = float(np.ptp(durations))
     try:
-        seed = fit_rabi(durations, values, decay=False)
-        names = ("offset", "contrast", "frequency", "phase_deg")
+        # fit_rabi guesses the phase at the first sample. Counting time from there
+        # keeps that guess right when the scan starts late in a turn.
+        seed = fit_rabi(durations - durations[0], values, decay=False)
+        offset, contrast, seed_rate, first_phase = map(float, seed.params)
+        phase = first_phase - 360 * seed_rate * float(durations[0])
+        if not fit_phase:
+            # Holding the phase at 0 leaves only this part of the oscillation.
+            contrast *= float(np.cos(np.deg2rad(phase)))
+            phase = 0.0
+        specs = [
+            ParameterSpec("offset", offset),
+            ParameterSpec("contrast", contrast),
+            ParameterSpec("frequency", seed_rate),
+            ParameterSpec("phase_deg", phase, fixed=not fit_phase),
+        ]
+        if decay:
+            # A decay within one sample cannot be seen, nor one far beyond the scan.
+            limits = (span / (len(durations) - 1), 1000 * span)
+            specs.append(ParameterSpec("decay_time", span, limits=limits))
         weighted = fit_shared(
-            [FitTrace(durations, values, cosine, names, errors)],
-            [
-                ParameterSpec(name, float(value))
-                for name, value in zip(names, seed.params, strict=True)
-            ],
+            [FitTrace(durations, values, cosine, names, errors)], specs
         )
         if not weighted.diagnostics.valid:
             raise ValueError("Weighted cosine fit failed")
@@ -121,18 +156,13 @@ def _fit_duration_rate(
         FloatingPointError,
         OverflowError,
     ) as exc:
-        return RabiRate(None, None, f"Cosine fit failed: {exc}", None, None)
+        return RabiRate(None, None, f"Cosine fit failed: {exc}", None, None, None)
     quality = compute_fit_quality(
         values,
         fitted,
-        dict(
-            zip(
-                ("offset", "contrast", "frequency", "phase_deg"),
-                parameters,
-                strict=True,
-            )
-        ),
+        dict(zip(names, parameters, strict=True)),
         covariance,
+        fixed_parameters=() if fit_phase else ("phase_deg",),
     )
     if (
         not np.all(np.isfinite(parameters))
@@ -142,13 +172,14 @@ def _fit_duration_rate(
         or not np.isfinite(error)
     ):
         return RabiRate(
-            None, None, "Nonfinite fit or unavailable uncertainty", None, quality
+            None, None, "Nonfinite fit or unavailable uncertainty", None, None, quality
         )
-    if parameters[1] == 0 or frequency == 0:
+    if parameters[1] == 0 or frequency <= 0:
         return RabiRate(
             None,
             None,
-            "Degenerate cosine: contrast or frequency is zero",
+            "Degenerate cosine: zero contrast or no positive frequency",
+            None,
             None,
             quality,
         )
@@ -158,17 +189,21 @@ def _fit_duration_rate(
         frequency,
         float(parameters[3]),
     )
-    minimum_rate = 1 / np.ptp(durations)
-    if abs(frequency) < minimum_rate:
+    decay_time = float(parameters[4]) if decay else None
+    # The callers use the four cosine parameters; their errors include the decay's.
+    covariance = covariance[:4, :4]
+    minimum_rate = 1 / span
+    if frequency < minimum_rate:
         return RabiRate(
             None,
             None,
-            f"Fitted rate {abs(frequency):.4g} MHz < {minimum_rate:.4g} MHz (inverse duration span)",
+            f"Fitted rate {frequency:.4g} MHz < {minimum_rate:.4g} MHz (inverse duration span)",
             model,
+            covariance,
             quality,
-            minimum_rate_mhz=float(minimum_rate),
+            decay_time,
         )
-    return RabiRate(abs(frequency), error, None, model, quality)
+    return RabiRate(frequency, error, None, model, covariance, quality, decay_time)
 
 
 def cosine(
@@ -177,8 +212,12 @@ def cosine(
     contrast: float,
     frequency: float,
     phase_deg: float,
+    decay_time: float = np.inf,
 ) -> NDArray[np.float64]:
-    """Undamped cosine in inverse-x frequency and degree phase."""
-    return offset + contrast * np.cos(
+    """Cosine in inverse-x frequency and degree phase, undamped by default.
+
+    decay_time is the 1/e time of the contrast in units of xs.
+    """
+    return offset + contrast * np.exp(-xs / decay_time) * np.cos(
         2 * np.pi * frequency * xs + np.deg2rad(phase_deg)
     )

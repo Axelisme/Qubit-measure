@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from textwrap import fill
-from typing import Annotated, ClassVar, Literal, Self
+from typing import Annotated, ClassVar, Self
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -60,9 +60,7 @@ from zcu_lab.v2.support.rabi_duration import RabiRate, ReturnData, fit_duration_
 
 from .._rabi_scan import RabiScanResult
 from .._readout import MuxResetCfg, select_pair_tones
-
-TargetState = Literal["gg", "ge", "eg", "ee"]
-"""State of Qubit1, then Qubit2, before the two-line drive."""
+from .._target_state import TargetState, return_outcome
 
 
 @dataclass(frozen=True)
@@ -236,17 +234,9 @@ def restore_result(
     )
 
 
-def _return_outcome(target: TargetState) -> tuple[int, int]:
-    """Return the terminal Qubit1 and Qubit2 class if the drive leaves target alone.
-
-    The double Xπ exchanges g (0) and e (1) on both qubits.
-    """
-    return int(target[0] == "g"), int(target[1] == "g")
-
-
 def _label_map(fig: Figure, ax: Axes, target: TargetState, *, corrected: bool) -> None:
     """Label the return map that Run and Analyze share; ax already holds its image."""
-    qubit1, qubit2 = ("ge"[state] for state in _return_outcome(target))
+    qubit1, qubit2 = ("ge"[state] for state in return_outcome(target))
     fig.colorbar(ax.images[0], ax=ax, label=f"P({qubit1},{qubit2}) after double Xπ")
     ax.set_ylabel("Common waveform envelope duration (µs)")
     ax.grid(False)
@@ -383,7 +373,7 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
         confusions = qubit_confusions(
             config.readout, config.qubit1_tone, config.qubit2_tone
         )
-        outcome = _return_outcome(config.target_state)
+        outcome = return_outcome(config.target_state)
         hardware_duration = all(
             isinstance(pulse.waveform, (ConstWaveformCfg, FlatTopWaveformCfg))
             for pulse in (config.gate.pulse_qubit1, config.gate.pulse_qubit2)
@@ -478,7 +468,7 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
             if options.readout_correction
             else None
         )
-        outcome = _return_outcome(cfg.target_state)
+        outcome = return_outcome(cfg.target_state)
         returned = joint_populations(result.sums, confusions).probabilities[
             ..., *outcome
         ]

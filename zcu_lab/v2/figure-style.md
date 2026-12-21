@@ -126,7 +126,7 @@ GE Post 分格畫 g／e 準備的 IQ。兩格都按分類結果混色：g 藍、
 免責聲明放 guide，圖上不印 `True`、`None`、enum 名或內部座標名。
 
 - 壞例：標題 `terminal_gg · herald=True`，軸名 `df`。
-- 好例：[CZ Chevron](two_qubit/chevron/guide.md) 的標題寫 `CZ Chevron`。軸標寫「共用驅動頻率 (MHz)」和「共用波形包絡長度 (µs)」，色棒標「雙 Xπ 後的 P(g,g)」。
+- 好例：[CZ Chevron](two_qubit/chevron/guide.md) 的標題寫 `CZ Chevron · Target ee`。軸標寫「共用驅動頻率 (MHz)」和「共用波形包絡長度 (µs)」，色棒標「雙 Xπ 後的 P(g,g)」。
 
 使用者 2026-12-01：「为什么要重复你轴上就可以直接看到的讯息呢？」
 「那应该要修改那个 figure style， 那个 figure style 怪怪的，应该标题就是标明实验的名称的概念，然后如果有一些重要的分析量，可以也写在标题，大概这样就可以了吧。」
