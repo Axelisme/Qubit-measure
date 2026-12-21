@@ -1,37 +1,51 @@
-# CZ common-amplitude calibration
+# CZ amplitude
 
-**Readers:** operator, agent. Find the common CZ gain multiplier for the first joint return.
+**Readers:** operator, agent. Find the factor on both CZ gains at which the drives turn your chosen state through exactly one full turn, and save the new gains in the CZ gate.
 
-Terminal P(g,g) is a return proxy, not gate fidelity, a direct leakage measurement, or evidence of a π conditional phase. Preparation, thermal population and readout errors contribute.
+The frequency, length and relative phase of the two drives stay fixed. A stronger drive turns the state further in the same time. At one full turn, the state is back where it started.
 
 ## Sequence and key settings
 
-Each shot runs **optional Reset → Xπ on both qubits → simultaneous CZ drives → Xπ on both qubits → terminal mux readout**. The two pulse timelines in each Xπ block start together and the block waits for both; individual pre-delays can shift the envelopes.
+Each shot runs **optional Reset → prepare the target state with I/Xπ → both CZ drives together → Xπ on both qubits together → terminal mux readout**. States name Qubit1, then Qubit2. If the drives leave the target alone, gg reads ee, ge reads eg, eg reads ge and ee reads gg. The figure shows the probability of reading that pair in the same shot. It is a return signal, not a gate fidelity, a leakage measurement or evidence of a π conditional phase.
 
-### Preparation and inputs
+### Prepare the form
 
-- Use calibrated **Qubit1 Xπ** and **Qubit2 Xπ** and a complete **Mux readout** with both tones' g/e circles and radii from GE Post under matching readout conditions. Match each qubit's position in the mux group's ordered list to its tone, not to an ADC number. See [position bindings and mux tone order](../guide.md#bind-qubit-positions-and-readout-tones).
-- **Gate** reads `$coupler.module.cz`. The gate must name the bound qubits in Qubit1/Qubit2 order. To edit its pulses for this run, choose **Convert to inline** on Gate. If the slot is missing, fill the two cosine pulses' RF frequency, signed gain, Nyquist zone and envelope length. The template takes each generator from its qubit wiring. Use independent generators and matching frequency, envelope length and pre-delay. Post-delays can differ; the sequence waits for both. Start from a pair chosen with [Chevron](../chevron/guide.md).
-- For an Inline pulse, **Frequency** is the RF carrier and **Mixer freq** is the optional mixer frequency, both in MHz, not offsets. **Gen ch** identifies the drive generator; **NQZ** selects its DAC Nyquist zone. **Gain** is signed normalized amplitude and **Phase** is the carrier angle. **Waveform → Length** (µs) excludes the waits before and after the envelope. In both the Xπ blocks and the CZ pair, the next step waits for the later pulse end including its post-delay.
-- Use **Common CZ gain multiplier → linrange** and fill **Start** and **Stop** from 0 through at least the first positive return. Choose **Expts**, including both endpoints, to resolve the oscillation. The `center` modes use a midpoint and full span instead; the `_step` modes use step size instead of Expts and may stop short of the requested upper endpoint. Check that the realized sweep still covers the return. Each multiplier scales both signed gains and leaves frequency, relative phase and waveform fixed.
-- **Reps × Rounds** is the attempted shot budget per point. The program waits 1.0 µs before the first shot. Set **Relaxation delay**, the wait after each shot, using the source's qubit relaxation and cavity-emptying calibration.
-- Blank **Reset** omits reset. For mux herald, use the same full readout and set `keep` by zero-based tone position, not ADC number; see [herald and post-delay checks](../guide.md#herald-reset-and-dedicated-heralded-entries).
-- Recipe `two_qubit_cz_amplitude`: omitted `scale_range`, `scale_points`, `reps` and `rounds` keep the form values. `scale_range: null` clears Start and Stop; explicit null for `scale_points`, `reps` or `rounds` passes to the form. After ordered `overrides`, unrepaired required blanks fail `check_ready` before Run. An omitted or null `target` leaves the bindings unchanged.
+- **Calibrations come from the library.** Run uses both qubits' `x180` and `$mux.module.readout` exactly as saved. Open **Resolved configuration** to check them. If one is missing, the form names the slot and blocks **Run**. After changing a calibration, click **Refresh**. Both qubits need circle classifiers with radii from [Two-qubit single-shot GE](../singleshot_ge/guide.md) under the same readout settings. Check the [qubit positions and tone order](../guide.md#bind-qubit-positions-and-readout-tones).
+- **Reset** starts at `$mux.module.reset` and is blank if that slot is unset. Without a reset, only the shots that start in gg prepare the target state, which lowers the contrast. To keep only those shots, use a [mux herald](../guide.md#herald-reset-and-dedicated-heralded-entries).
+- **Target state** starts at ee. Use the same state as in [Chevron](../chevron/guide.md).
+- **Gate** starts at `$coupler.module.cz`. Set its frequency and length with [Chevron](../chevron/guide.md) first. Without a saved gate, the form starts an inline cosine template with each gain at that qubit's Xπ gain ÷ √2. These gains are only a starting point and do not mean that both lines drive equally hard. Fill in each pulse's frequency, NQZ and length.
+- **Common CZ gain multiplier** runs from 0 to 1.5 in 101 points. At 0 there is no drive; at 1 the gate plays as entered. Both gains get the same factor, so their ratio stays the same. If a gain would exceed full scale, the scan ends earlier: a gain of 0.8 stops at 1.25. Without a saved gate, both endpoints are blank. Start at 0 and go past one full turn.
+
+The generator plays whole gain steps of about 1/32766 of full scale. Each point is rounded on its own, so the played multiplier is off by at most one step: 0.0013 for a gain of 0.024, and less for larger gains.
+
+The whole scan runs in hardware, so every point gains shots after each round.
 
 ## Read the figures
 
-- **Run** connects measured terminal P(g,g) versus gain multiplier. Points can appear before the final round. Herald can reduce the retained count below the attempted count.
-- **Analyze** shows measured points without a joining line when it draws the first-return fit. Without a fit, the line joins measured points. The dashed vertical line marks a selected return, not a fit. The joint-outcome panels connect measured probabilities on the same gain-multiplier axis as Run. Each panel fixes Qubit1 to g, e or other and shows three Qubit2 series. Use them to see which classes rise as P(g,g) falls. Five series contain `other`: one for each of the g and e panels and all three in the other panel. All nine count in the denominator. `Other` is circle rejection, not a measured higher-level population.
-- In Run and both Analyze figures, measured probability points use ±1 shot SEM, `√[p(1−p)/(N−1)]` for `N ≥ 2` retained shots. In the joint-outcome panels a bar may be smaller than its marker at that probability scale. A near-zero point does not establish zero counts. Shot SEM is not single-shot spread, round-to-round variation or fit uncertainty. Period SE is a separate fit uncertainty.
+**Run** shows the return probability against the multiplier, with neighboring points connected. Bars are ±1 shot SEM. That is not the spread of single shots, the variation between rounds or the fit error.
 
-### Fit the first complete return
+If both qubits have a 3×3 confusion matrix, the counts are corrected for readout errors and the figure says **Readout corrected**. Corrected values can fall outside 0–1. In **Analyze**, turn off **Readout correction** to use the measured fractions. Shots read as Other count in the denominator either way.
 
-The model is `offset + contrast × cos(2π × multiplier / period)`; `period` is the first positive return. Fit starts at 0 and uses the contiguous prefix of measured points with nonzero retained counts from completed rounds. A point does not need all planned rounds to enter the fit. A stopped suffix does not invalidate a full first cycle in that prefix. Missing coverage, zero contrast, a degenerate fit or nonfinite uncertainty blocks a proposal. A load without its source cfg cannot produce a fit; [legacy files](../guide.md#open-defaults-and-manual-apply) may need the version that wrote them.
+**Analyze** adds the fitted curve to the same points. The red dashed line marks one full turn. The title gives its multiplier with the fit standard error and R².
 
-Compare the curve with the sampled points. R² measures explained variation, normalized RMS is residual RMS divided by the observed probability span, and relative fit SE is each parameter's SE divided by its absolute fitted value. There is no separate numeric quality cutoff. Low nonzero contrast can still produce a candidate. Compare the fitted peak-to-trough change, `2 × |contrast|`, with the shot SEM and check that the points follow a full oscillation. If noise hides the return, collect more shots or sample the first cycle more densely before applying a multiplier. If the points show a systematic shape the fit misses, check the model and drive settings rather than relying on a small period SE.
+### Find one full turn
+
+A cosine is fitted that starts at multiplier 0, where nothing turns. One full turn is the multiplier at which its phase reaches 360°.
+
+**Fit decay envelope** starts on and lets the oscillation shrink as the multiplier grows. Use it when the second peak is lower than the first; without it, the curve misses the points. Turn it off only if the scan is too short to show the decay and the fit is unstable. With decay, the return peaks slightly before the turn is full.
+
+Loss during the pulse makes the multiplier slightly high, with or without the envelope. If the pulse lasts a tenth of T1 or T2, the error is at most 0.3%, about 1° of turn. At half of T1 or T2 it reaches 1.5%, about 5°. The standard error does not include this.
+
+Points after the first one without counts are left out. If no full turn can be given, the title says why and the points stay. A turn beyond the scan is not reported; extend the scan, or raise the gate's gains if they allow it. No limit is set on the standard error or R². Even a flat, noisy scan can give a multiplier, usually near 0 with a low R². Before you use the value, check that the points follow the curve through a whole turn and that the swing is much larger than the error bars.
 
 ## Next step
 
-Writeback proposes the Run's gate at `$coupler.gates.cz` and a second row setting `$coupler.module.cz` to that key. Each pulse's signed gain becomes its Run value × the fitted multiplier. Both pulses are saved inline; the proposal preserves their other fields and both local Z corrections. It includes any Inline edits made for that Run, not the current Form or library values. Without the Run or Load capture there is no writeback. After accepting a supported return, check [conditional phase](../conditional_phase/guide.md); recheck amplitude after a frequency change and remeasure local Z after changing the gate or bias.
+If a full turn was found, two rows are proposed. One saves this Run's gate to `$coupler.gates.cz` with both gains multiplied by the result. For example, gains of 0.212 and 0.141 with a multiplier of 0.9725 become 0.206 and 0.137. The other points `$coupler.module.cz` to that gate. Frequencies, lengths, phases and every other setting are those of this Run's gate. Otherwise nothing is proposed. Select both rows and click **Apply**.
 
-For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
+The gate keeps its two local Z corrections, but they belong to the old gains. **Remeasure [Local Z](../local_z/guide.md) after changing the gate.**
+
+To see whether another state is also driven, run the same range with that state as **Target state**. Its curve should stay high around the multiplier you chose.
+
+Then set the frequency with [Conditional phase](../conditional_phase/guide.md). Changing the frequency changes the full turn, so alternate the two until neither value changes much. In Ding's thesis, three rounds were enough.
+
+For older files, see the [family load note](../guide.md#open-defaults-and-manual-apply). Files from before **Target state** existed open as ee. Their multipliers can read too high; see the [file change note](../../../../docs/storage-format-history/2026-12-21-cz-amplitude.md). For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

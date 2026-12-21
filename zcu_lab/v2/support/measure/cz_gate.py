@@ -136,6 +136,21 @@ def cz_duration_range(ctx: FormContext, *, expts: int) -> Range:
     return Range(start, Expr(f"3 * {_GATE_SLOT}.pulse_qubit1.waveform.length"), expts)
 
 
+def cz_scale_range(ctx: FormContext, *, expts: int) -> Range:
+    """Seed a sweep of one multiplier on both CZ gains, from no drive to 1.5.
+
+    It stops earlier where the captured gate's larger |gain| would reach full scale:
+    a gain of 0.8 stops at 1.25. Both endpoints stay blank without
+    $coupler.module.cz. Call captured_cz_gate first: it checks that the slot holds
+    a CZ gate.
+    """
+    if not ctx.has(_GATE_SLOT):
+        return Range(None, None, expts)
+    qubit1, qubit2 = (f"abs({_GATE_SLOT}.pulse_qubit{n}.gain)" for n in (1, 2))
+    # The 0.5 only avoids 1 / 0: gains below it can always reach 1.5.
+    return Range(0.0, Expr(f"min(1.5, 1 / max({qubit1}, {qubit2}, 0.5))"), expts)
+
+
 def _gate_waveforms(parameters: DocumentSetCapture) -> tuple[WaveformSpec, ...]:
     """Return the Qubit1 and Qubit2 envelopes of the captured CZ gate."""
     gate = parameters.library.module_spec(parameters.library_key(_GATE_SLOT))

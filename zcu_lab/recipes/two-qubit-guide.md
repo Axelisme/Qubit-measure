@@ -46,14 +46,16 @@ Use `runs` in the reply to check each Save's output and status.
 ## two_qubit_cz_amplitude
 
 `two_qubit_cz_amplitude` runs `two_qubit/cz_amplitude` once.
-Before measuring, follow the [adapter preparation instructions](../v2/two_qubit/cz_amplitude/guide.md#preparation-and-inputs) to check the Xπ pulses, both CZ pulses, and mux readout.
+Follow the [adapter preparation instructions](../v2/two_qubit/cz_amplitude/guide.md#prepare-the-form) to check the saved calibrations, both CZ pulses and the sweep range.
+`target_state` sets **Target state** to `"gg"`, `"ge"`, `"eg"` or `"ee"`: Qubit1, then Qubit2, before the drives.
 `scale_range: [start, stop]` sets **Start** and **Stop** (a.u.) for **Common CZ gain multiplier** in the form. `scale_points` sets **Expts** for that sweep. `reps` and `rounds` set **Reps** and **Rounds**, respectively.
-To estimate the first positive return, start the sweep at 0 and cover at least one full period.
-Omitting sweep fields keeps the Reset values. Reset does not prefill the endpoints, so supply them through the named fields or overrides.
+Start the sweep at 0 and cover at least one full turn.
+Omitting fields keeps the Reset values: target ee and 0 to 1.5, or less if a gain would exceed full scale. Without a saved gate, Reset leaves the endpoints blank, so supply them through `scale_range` or overrides. Run uses the saved Xπ pulses and mux readout; overrides cannot change them.
 
 ```json
 {
   "target": {"qubit1": "Q1", "qubit2": "Q2", "coupler": "C0", "mux": "MG12"},
+  "target_state": "ge",
   "scale_range": [0, 1.5],
   "scale_points": 31,
   "reps": 1000,
@@ -61,12 +63,12 @@ Omitting sweep fields keeps the Reset values. Reset does not prefill the endpoin
 }
 ```
 
-The report uses the fields from the [first complete return fit](../v2/two_qubit/cz_amplitude/guide.md#fit-the-first-complete-return).
-`scale` is the first return within the measured range. `period` is the fitted period, and `error` is its 1σ uncertainty.
-`offset` and `contrast` describe the return probability curve. `fit_quality` passes through the fit diagnostics.
-If the fit cannot report a return, `scale` is null and `reason` explains why. The report keeps any finite fit diagnostics that are still available.
+The report uses the fields from the [full-turn fit](../v2/two_qubit/cz_amplitude/guide.md#find-one-full-turn).
+`scale` is the multiplier of one full turn, if the scan covers it. `period` is the fitted multiplier per turn, and `error` is its 1σ uncertainty.
+`offset` and `contrast` describe the return probability curve at multiplier 0. `fit_quality` passes through the fit diagnostics.
+If the fit cannot report a full turn, `scale` is null and `reason` explains why. The report keeps any finite fit diagnostics that are still available.
 
-If the fit finds a return, Primary proposes a full gate at `$coupler.gates.cz`, replacing only the two pulses' signed gains. A second row points `$coupler.module.cz` to it. Select both rows to let downstream experiments use the updated gate.
+If the fit finds a full turn, Primary proposes a full gate at `$coupler.gates.cz`, multiplying only the two pulses' gains by `scale`. A second row points `$coupler.module.cz` to it. Select both rows to let downstream experiments use the updated gate.
 Check the [proposal destinations and apply rules](../v2/two_qubit/cz_amplitude/guide.md#next-step) before answering.
 
 ## two_qubit_local_z
