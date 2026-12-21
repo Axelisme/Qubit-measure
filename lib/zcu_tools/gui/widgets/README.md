@@ -2,7 +2,7 @@
 
 # Shared GUI widgets
 
-Widget 接受宿主給的值與 callback，不持有 domain state。編輯 Form 草稿用 [FormEditor](form/README.md)。[`file_dialog.nearest_existing`](file_dialog.py) 為 chooser 找最深的既有目錄（既有檔案取其父目錄），不解讀 project。
+Widget 接受宿主給的值與 callback，不持有 domain state。編輯 Form 草稿用 [FormEditor](form/README.md)。換 row 或關閉 editor 前，讀[錯誤與拆除](form/README.md#錯誤與拆除)。[`file_dialog.nearest_existing`](file_dialog.py) 為 chooser 找最深的既有目錄（既有檔案取其父目錄），不解讀 project。
 
 [`RejectionLineEdit`](input_feedback.py) 用從 palette 計算的紅框和 tooltip 顯示拒絕，不改原文或判定輸入。宿主選擇保留原文、清提示或回填。[`FluxPickFields`](flux_pick_fields.py) 分開拖線預覽、已提交位置和未提交文字；按 Enter 只送改過的數值。線位檢查見 [共用互動 plugin](../interactive/README.md)。
 

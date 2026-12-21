@@ -32,7 +32,7 @@ Workflow 不必用 Schedule。取數觀察留在取數日誌，不是 operation�
 
 ## 一個 run 的 operation
 
-**規則。** Measure 的 `WorkflowController` 擁有一次 Start 到終局的 binding，GUI 和 RPC 都交給同一 owner。宿主用一個 `OperationRunner` handle、worker 和 workflow lease 呼叫一次 `Engine.execute`。Ask 仍占用同一 worker 與本程序的 lease；Answer 不另啟 worker。Workflow 與單次 Run 使用不同 lease，由同一 gate 互斥；前者等答時也不讓出硬體。SoC 與裝置操作是否受阻，見 [Session 的 gate 互斥規則](../../lib/zcu_tools/gui/session/README.md#operation-的-lease-與取消)。等原 worker 的作者清理、executor drain 與 owner delivery 完成，才 settle handle、釋放 lease 並允許下一次 Start。本程序的 lease 不仲裁其他 GUI process。另一程序操作儀器不會替本程序刷新快取，也不保證儀器維持在某個值。
+**規則。** Measure 的 `WorkflowController` 擁有一次 Start 到終局的 binding，GUI 和 RPC 都交給同一 owner。宿主用一個 `OperationRunner` handle、worker 和 workflow lease 呼叫一次 `Engine.execute`。Ask 仍占用同一 worker 與本程序的 lease；Answer 不另啟 worker。Workflow 與單次 Run 使用不同 lease，由同一 gate 互斥；前者等答時也不讓出硬體。SoC 與裝置操作是否受阻，見 [Session 的 gate 互斥規則](../../lib/zcu_tools/gui/session/operations.md#operation-的-lease-與取消)。等原 worker 的作者清理、executor drain 與 owner delivery 完成，才 settle handle、釋放 lease 並允許下一次 Start。本程序的 lease 不仲裁其他 GUI process。另一程序操作儀器不會替本程序刷新快取，也不保證儀器維持在某個值。
 
 子 scope 的 Stop 只要求該 scope 盡快合法結束。作者須停止安排新工作，不能把已設的 token 當成 Engine 拒絕下一次 call 的保證。合作完成的值交給上一層，不重跑。Workflow 根 Stop 是整次 workflow 的緊急停止；已開始的 operation 先完成並記 facts，再由 `ScriptHost` 向作者拋出 `ScriptCancelled`，不交付這次的部分回傳值。真正的執行、清理或提交錯誤仍使 workflow 失敗。這個根 Stop 出口不適用於單次 Measure Run；單次 Run 的終局判準和 Stop 的影響見 [ADR-0066〈取消與互動〉](0066-operation-lifecycle.md#取消與互動)。
 
