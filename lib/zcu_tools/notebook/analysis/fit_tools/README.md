@@ -27,7 +27,9 @@ f01 校正選離 raw flux 最近的 periodic／mirror branch。超過最大位�
 
 用 `equal_flux_bin` 時，`bin_count` 和 `bin_width` 二選一。例如把 `FluxResidualWeighting(mode="equal_flux_bin", bin_count=2)` 和 flux 陣列交給 `build_flux_residual_weights`。每個樣本的 residual 乘 1/√N_bin，使用線性 least-squares loss 時每個有資料的 bin 總權重相同。這不改物理模型。
 
-要補缺測誤差，把回傳值傳給 `resolve_measurement_errors` 的 `flux_weights`，並指定 `MeasurementErrorPolicy(nan_policy="bin_median")`。先用同一 flux bin 的有限誤差中位數，沒有才用全域中位數。
+`resolve_measurement_errors` 接受同列對齊的一維量測值與誤差陣列，缺測誤差用 `NaN`。把分箱結果傳給 `flux_weights`，並指定 `MeasurementErrorPolicy(nan_policy="bin_median")`。先用同一 flux bin 的有限誤差中位數，沒有才用全域中位數。整欄都沒有有限誤差時，依序嘗試 `fallback_error` 和有限正誤差下限的中位數，兩者都不可用就拋 `ValueError`。
+
+各曲線如何使用誤差，見 [T1 綜合擬合](../t1_curve/README.md#綜合擬合的輸入與診斷)和 [T2 分階段分析](../t2_curve/README.md#分階段分析)。
 
 ### Identifiability diagnostics
 
