@@ -177,7 +177,13 @@ def test_registered_opaque_handle_acquires_analyzes_and_hands_over_items(
         projected[(item.key, item.output.path)] == (item.status, item.error)
         for item in report.outputs
     )
-    second = controller.save_control.save_artifacts(tab_id, origin=CommandOrigin("mcp"))
+    second = controller.save_control.save_artifacts(
+        tab_id,
+        artifacts=tuple(
+            artifact.ref for section in committed for artifact in section.artifacts
+        ),
+        origin=CommandOrigin("mcp"),
+    )
     assert second.run_id == report.run_id == metadata.run_id
     assert second.outputs[0].output.path == report.outputs[0].output.path
     assert second.outputs[1].output.path != report.outputs[1].output.path

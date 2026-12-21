@@ -44,9 +44,13 @@ from zcu_tools.resources.entry import (
     bind_run_outputs,
 )
 
+from .tracker import SaveStatus
+
 if TYPE_CHECKING:
     from zcu_tools.gui.app.measure.state import Session, State
     from zcu_tools.gui.event_bus import BaseEventBus as EventBus
+
+_MEASUREMENT_DATA = ArtifactRef("run", "measurement_data")
 
 
 @dataclass(frozen=True)
@@ -169,9 +173,8 @@ class SaveService:
         Output failures appear in the complete report; ledger errors
         propagate without a report. State publication completes before return.
         """
-        plan = self._capture(
-            tab_id, (ArtifactRef("run", "measurement_data"),), comment, origin
-        )
+        record = self._capture_source(tab_id)
+        plan = self._capture(tab_id, record, (_MEASUREMENT_DATA,), comment, origin)
         return self._save(tab_id, plan, data_only=True)
 
     def save_artifacts(
@@ -184,8 +187,11 @@ class SaveService:
     ) -> SaveReport:
         """Synchronously save whole artifacts and publish their complete report.
 
-        tab_id identifies an existing tab. None selects all declarations, including
-        Saved; explicit refs are ordered, unique and nonempty. Unknown refs,
+        tab_id identifies an existing tab. None selects every artifact that is not
+        Saved, plus the measurement data when comment changes its annotation. With
+        nothing to select, return the Run's ID and no outputs, without writing files,
+        appending to the ledger or publishing an event. Explicit refs are ordered,
+        unique and nonempty, and are written again even if Saved. Unknown refs,
         missing metadata or busy raise FailedPreconditionError before
         mapping, I/O or annotation mutation. No live entry, point or storage
         capability is required. All selected outputs and the saved event use the
@@ -198,21 +204,38 @@ class SaveService:
         Output failures retain diagnostics and do not stop independent outputs;
         ledger errors propagate without a report. No Save handle exists.
         """
-        plan = self._capture(tab_id, artifacts, comment, origin)
+        record = self._capture_source(tab_id)
+        if artifacts is None:
+            artifacts = self._unsaved(tab_id, comment)
+            if not artifacts:
+                return SaveReport(RunMetadataContent(record.metadata).run_id, ())
+        plan = self._capture(tab_id, record, artifacts, comment, origin)
         return self._save(tab_id, plan)
 
     def _require_tab_idle(self, tab_id: str) -> None:
         if self._state.is_tab_busy(tab_id):
             raise FailedPreconditionError(f"Tab {tab_id!r} is busy")
 
+    def _unsaved(self, tab_id: str, comment: str | None) -> tuple[ArtifactRef, ...]:
+        tab = self._state.get_tab(tab_id)
+        # Saved data stores the annotation, so replacing it leaves the data unsaved.
+        annotated = comment is not None and comment != tab.save.comment
+        return tuple(
+            artifact.ref
+            for section in tab.artifacts.snapshot()
+            for artifact in section.artifacts
+            if artifact.status is not SaveStatus.SAVED
+            or (annotated and artifact.ref == _MEASUREMENT_DATA)
+        )
+
     def _capture(
         self,
         tab_id: str,
-        refs: tuple[ArtifactRef, ...] | None,
+        record: RunRecord[Any, Any],
+        refs: tuple[ArtifactRef, ...],
         comment: str | None,
         origin: CommandOrigin,
     ) -> _SavePlan:
-        record = self._capture_source(tab_id)
         tab = self._state.get_tab(tab_id)
         try:
             selected = tab.artifacts.select(refs)
