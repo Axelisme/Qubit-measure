@@ -1,5 +1,4 @@
 import numpy as np
-
 from zcu_tools.simulate import photon_transitions
 from zcu_tools.simulate.baths import BathSource, PurcellLoss
 
