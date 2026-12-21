@@ -15,16 +15,16 @@ Run sets one bias and then takes the whole RF scan there: **optional Reset → p
 
 ## Read the figures
 
-**Run** shows one map for each prepared state. The title gives the preparation and the pair it should read, for example `ge → P(eg)`. The horizontal axis is the coupler bias and the vertical axis is the RF. All four maps share one color scale, which follows the smallest and largest value so far. Biases not yet measured are blank.
+**Run** shows one map for each prepared state. The title gives the preparation and the pair it should read, for example `ge → P(eg)`. The horizontal axis is the coupler bias and the vertical axis is the RF. Each bias spectrum is drawn minus its median over the RF, so 0 means no transition. All four maps share one color scale, which follows the smallest and largest value so far. Biases not yet measured are blank.
 
-A transition appears as a dark line inside a bright map. The bright band marks the biases where the saved Xπ pulses work. If the band covers only part of the scan, calibrate the pulses at another bias and scan that part again.
+A transition appears as a dark line. The gg, ge and eg maps show lines only at biases where the saved Xπ pulses work. Elsewhere they stay flat even if a transition is there. The ee map can also show lines where the pulses no longer flip the qubits. Both qubits then stay in g, so those lines belong to **gg**, not ee. If lines fade out partway through the scan, calibrate the pulses at another bias and scan that part again.
 
-If both qubits have a 3×3 confusion matrix, the counts are corrected for readout errors and the color bar says **Readout corrected**. Corrected values can fall outside 0–1. In **Analyze**, turn off **Readout correction** to plot the measured fractions.
+If both qubits have a 3×3 confusion matrix, the counts are corrected for readout errors and the color bar says **Readout corrected**. In **Analyze**, turn off **Readout correction** to plot the measured fractions.
 
 **Analyze** draws the same maps and looks for the integer and half flux:
 
 - **Integer-flux guess** and **Half-flux guess** start from the coupler calibration of that Run. Edit them if the lines are clearly symmetric about another bias. Clear either one to see only the maps; nothing is then proposed.
-- Around each guess, Analyze searches 5% of the scanned range on each side. It takes the bias about which the four maps, compared separately and averaged with equal weight, are most alike when mirrored.
+- Around each guess, Analyze searches 5% of the scanned range on each side. It takes the bias about which the four maps, compared separately and averaged with equal weight, are most alike when mirrored. This compares the probabilities before the median is subtracted, so it also uses how well the Xπ pulses work at each bias, which the maps do not show.
 - On success, every map shows a dashed blue line at integer flux and a dashed red line at half flux. Both biases and the period appear below.
 
 If the text below says **Not aligned**, it names the flux that failed. Each side of it needs at least three measured biases, and the maps must become clearly less alike on both sides of the best bias. Move the guess closer, or scan farther beyond that point with visible lines.
@@ -32,7 +32,7 @@ If the text below says **Not aligned**, it names the flux that failed. Each side
 **Check both lines by eye before you apply them.** A line should meet its mirror image at the same RF on both sides. Two effects shift the result:
 
 - Crosstalk changes the qubits along the scan, so the maps are not exact mirror images. In the simulated FTF, this moved half flux by about three bias steps.
-- The bright band is symmetric about the bias where the Xπ pulses were calibrated. A guess within the search range of that bias can align to the band instead of the coupler.
+- The Xπ pulses work best at the bias where they were calibrated, and about equally less on both sides. A guess within the search range of that bias can align to this symmetry instead of the coupler.
 
 ## Next step
 

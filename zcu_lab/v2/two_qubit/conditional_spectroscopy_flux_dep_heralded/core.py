@@ -35,6 +35,7 @@ from zcu_tools.program.v2 import (
     shot_sums,
 )
 from zcu_tools.program.v2.modules import MuxReadout
+from zcu_tools.utils.process import minus_background
 
 from zcu_lab.v2.support import live_heatmap
 from zcu_lab.v2.support.device import set_flux
@@ -258,7 +259,8 @@ def _draw_maps(
     """Create the empty 2 × 2 maps and return them with the function that fills them.
 
     That function takes the (4, D, F) return probabilities in _STATES order. It
-    leaves NaN blank and sets one color scale for all four maps.
+    subtracts each bias spectrum's median, leaves NaN blank and sets one color
+    scale for all four maps.
     """
     fig, _ = plots.subplots(
         2,
@@ -285,13 +287,19 @@ def _draw_maps(
     images = [ax.images[0] for ax in panels]
     note = "\nReadout corrected" if corrected else ""
     fig.colorbar(
-        images[0], ax=panels, label=f"Joint probability after double Xπ{note}", pad=0.02
+        images[0],
+        ax=panels,
+        label=f"Joint probability after double Xπ − median over RF{note}",
+        pad=0.02,
     )
 
     def fill(maps: NDArray[np.float64]) -> None:
-        for viewer, values in zip(viewers, maps, strict=True):
+        # The saved Xπ pulses work at some biases only. Without the subtraction, that
+        # bright band takes most of the color scale and hides the transitions.
+        contrast = minus_background(maps, axis=2)
+        for viewer, values in zip(viewers, contrast, strict=True):
             viewer.set(dc_values, frequencies, values)
-        measured = maps[np.isfinite(maps)]
+        measured = contrast[np.isfinite(contrast)]
         if measured.size:
             for image in images:
                 image.set_clim(measured.min(), measured.max())
