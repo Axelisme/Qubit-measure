@@ -6,6 +6,8 @@
 
 裝置身分、活動與讀回分工見 [ADR-0076](../../../docs/adr/0076-device-activity-and-readback.md)；關機何時可釋放資源見 [ADR-0066](../../../docs/adr/0066-operation-lifecycle.md#shutdown-與-device-資源)。
 
+登記與關閉儀器見 [DeviceManager](#devicemanager)。新增或變更名稱時，核對[裝置名稱](../cfg_model/README.md#裝置名稱)。查目前是否忙碌，見[活動觀察](#活動觀察)；讀取已保存的數值，見[實驗控制與 acquisition snapshot](#實驗控制與-acquisition-snapshot)。要實作 driver，從[新增裝置](#新增裝置)開始。
+
 <a id="devicemanagermanagerpy14"></a>
 
 ## DeviceManager
