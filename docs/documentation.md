@@ -31,7 +31,7 @@ Tracked 檔案所依賴的腳本、工具、資料與證據要能從 git 或外�
 - 讀者要並排比較才能選路時，由負責選路的共同 owner 維護一張表，各分支連回該表。
 - 父目錄的 README 指向子目錄入口，子目錄的 README 介紹自己的專題。只有跨模組工作需要時，父層才直接連到深層內容。
 
-必讀連結寫明哪種工作要讀哪份文件或哪一節。例如，改讀出搜尋的初始點或門檻時，讀 [讀出參數搜尋參考](../lib/zcu_tools/analysis/readout_search.md)。一般參考連結說明目的即可，不必套用固定格式。推導、歷史驗證與討論紀錄按需查閱。
+必讀連結寫明哪種工作要讀哪份文件或哪一節。例如，修改讀出參數搜尋的門檻時，讀[〈雜訊與門檻〉](../lib/zcu_tools/analysis/readout_search.md#雜訊與門檻)。一般參考連結說明目的即可，不必套用固定格式。推導、歷史驗證與討論紀錄按需查閱。
 
 ## 文件之間的關聯
 
@@ -85,7 +85,7 @@ README 或專題文件的局部規則若沒有另寫成決策條目，不必逐�
 
 整理時重寫一遍，先用一兩句寫結論，再交代問題、選項和比較、否決理由、未決事項與依據。保留使用者的判斷與修正，刪掉重複。原話只有不看對話就讀得懂才引用，否則改述裁定的內容。若依據是未入庫的工作檔，補上必要的事實，並註明來源未入庫。
 
-一次討論寫一篇 `YYYY-MM-DD-slug.md`。在[索引](discussions/INDEX.md)的對應主題加一行：日期、標題連結、問題類型短詞、一句結論。Frontmatter 記 `date`、`status`、`superseded_by`（接替的紀錄或 ADR）、`related`（相關文件）和 `basis`（當時依據的 repo commit 與外部來源版本）。可參照[草稿工具裁定的 frontmatter](discussions/2026-12-15-agent-draft-tools.md)。`active` 只表示討論尚未被取代，不表示它是現行規則。整篇被取代時，把 `status` 改成 `superseded`，填 `superseded_by`，更新索引那一行。只有一部分被取代時，`status` 維持原值，在〈結論〉寫明哪一部分由什麼取代。
+一次討論寫一篇 `YYYY-MM-DD-slug.md`。在[索引](discussions/INDEX.md)的對應主題加一行：日期、標題連結、問題類型短詞、一句結論。Frontmatter 記 `date`、`status`、`superseded_by`（接替的討論紀錄，或 ADR、README、專題文件中的接替決策條目）、`related`（相關文件）和 `basis`（當時依據的 repo commit 與外部來源版本）。可參照[草稿工具裁定的 frontmatter](discussions/2026-12-15-agent-draft-tools.md)。`active` 只表示討論尚未被取代，不表示它是現行規則。整篇被取代時，把 `status` 改成 `superseded`，填 `superseded_by`，更新索引那一行。只有一部分被取代時，`status` 維持原值，在〈結論〉寫明哪一部分由什麼取代。
 
 討論紀錄可以整篇改寫到不靠原對話就讀得懂。結論、裁定和當時的事實不變，也不改成現在式。史實有誤，在文末加後記。
 
