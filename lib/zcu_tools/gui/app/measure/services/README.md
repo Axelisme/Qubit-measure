@@ -21,7 +21,7 @@
 
 ## Run、Load 與 pane 提交
 
-[`LoadService`](load.py) 核對檔內 experiment tag 符合接收 tab 的 adapter，才交 spec 還原 opaque `RunRecord`。可以從任意位置開檔，不拿目前 entry／point 補值，也不新增 Run token 或採集歷史。[ADR-0063〈歷史 Load 與 cfg 版本〉](../../../../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)管持久資料與 Form 的分界。
+[`LoadService`](load.py) 核對檔內 experiment tag 符合接收 tab 的 adapter，才交 spec 還原 opaque `RunRecord`。可以從任意位置開檔，不拿目前 entry／point 補值，也不新增 Run token 或採集歷史。[ADR-0063〈歷史 Load 與 cfg 版本〉](../../../../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)管持久資料與 Form 的分界。從 [Results browser](../results.md#results-browser) 開啟時，先由索引核對路徑。
 
 Load 以檔內 metadata 和 `parameter_snapshot` 還原分析來源。無快照用不含 general、target 或 storage 的空參數，讓分析可用自己的預設；壞快照回含檔名的 `LoadDataError`，保留舊 pane。Load 不先驗完整 RunMetadata；讀 `run_id`、`experiment` 或 `device_snapshot` 不受不相關欄位缺漏影響。Analyze／Interactive 固定 detached metadata 並交 reader 給 draft；Post 沿用 Primary 的 reader，驗證時機見 [Captured device evidence](../writeback/README.md#captured-device-evidence)。晚開 Analyze、Post 或 Writeback 仍取已提交結果的來源；沒有參數來源也不回退到 live session。
 
