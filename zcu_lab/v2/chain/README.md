@@ -2,6 +2,8 @@
 
 # 讀出鏈實驗
 
+查相鄰讀出能否配對，讀 [49 維讀出鏈統計](../../../lib/zcu_tools/analysis/readout_chain/README.md#49-維讀出鏈統計)。判斷擬合是否考慮跨點相關，讀[輪首與跨點相關的限制](../../../lib/zcu_tools/analysis/readout_chain/README.md#輪首與跨點相關的限制)。
+
 ## 按量測目的選實驗
 
 | 要做什麼 | 入口 |
@@ -25,7 +27,7 @@
 
 ## 讀出鏈的 IQ 正規化
 
-T1 與脈衝讀出鏈用第一輪第一個掃描點的第一個 cycle（16 發）當參考。讀出調校用第一輪第一格的前四個五發區塊，不足四個就用該格全部。這裡的 cycle 或區塊是 [`ReadoutNormalizer`](../../../lib/zcu_tools/analysis/readout_normalization.py) 的 repetition，不是轉移統計用的兩發區塊。每發 IQ 在累加前用同一中心、尺度正規化，公式及零尺度的失敗條件見 [ReadoutNormalizer 的契約](../../../lib/zcu_tools/analysis/readout_normalization.py)。正規化後的配對與計數見[讀出鏈統計](../../../lib/zcu_tools/analysis/readout_chain/README.md#49-維讀出鏈統計)。
+T1 與脈衝讀出鏈用第一輪第一個掃描點的第一個 cycle（16 發）當參考。讀出調校用第一輪第一格的前四個五發區塊，不足四個就用該格全部。這裡的 cycle 或區塊是 [`ReadoutNormalizer`](../../../lib/zcu_tools/analysis/readout_normalization.py) 的 repetition，不是[轉移統計用的兩發區塊](../../../lib/zcu_tools/analysis/readout_chain/README.md#49-維讀出鏈統計)。每發 IQ 在累加前用同一中心、尺度正規化，公式及零尺度的失敗條件見 [ReadoutNormalizer 的契約](../../../lib/zcu_tools/analysis/readout_normalization.py)。
 
 Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋各輪與終點補量沿用同一中心和尺度。
 

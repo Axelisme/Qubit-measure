@@ -2,6 +2,10 @@
 
 # Singleshot 實驗
 
+- 校準讀出時，先查 [raw IQ 與分類](#singleshot-raw-iq-與分類)，再查 [GE 寫回](#ge-寫回)。
+- 驗證狀態準備，查[初態](#singleshot-initial-state)與 [Reset check](#reset-check)。
+- 看壽命隨 tone 的變化，分別查 [T1 初值](#tone-t1-初值)和 [Analyze](#t1-tone-sweep-analyze)。
+
 ## T1 tone sweep Analyze
 
 **規則。** Single-shot T1 的 Gain 與 Freq 各自分析。Gain 有 AC-Stark 係數時用 `係數 × gain²` 換成平均光子數；Freq 使用記錄的 MHz，固定 gain 不代表固定光子數。新 Gain Run 在硬體取數前拒絕負的 Start 或 Stop，保留舊 signed gain cfg 的讀取與讀出校正。這項檢查不改[表單的掃描輸入規則](../../../docs/adr/0073-measure-form-derivation.md#表單只做現成機制做得到的簡單檢查)。
