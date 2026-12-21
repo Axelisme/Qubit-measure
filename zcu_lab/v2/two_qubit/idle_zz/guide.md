@@ -1,30 +1,35 @@
-# Conditional Ramsey and idle ZZ
+# Idle ZZ
 
-**Readers:** operator, agent. Estimate the idle ZZ frequency shift from two spectator Ramsey branches.
+**Readers:** operator, agent. Measure how much one qubit's frequency changes when its neighbor goes from g to e, using two Ramsey traces at a fixed operating point.
 
-Without reset, the nominal I and Xπ branches describe thermal ensembles, not pure spectator g and e states.
+Without a reset, the neighbor's I and Xπ preparations start from its thermal mixture. The result then compares two mixtures, not pure g and e. If the neighbor starts in e with probability p, a small ζ reads about `1 − 2p` times its true value: p = 0.11 gives 0.78 times. The fringes also lose contrast.
 
 ## Sequence and key settings
 
-Each shot runs **optional Reset → spectator I or Xπ → target π/2 → free evolution → target π/2 phase projection → terminal mux readout**.
+Each shot runs **optional Reset → spectator I or Xπ → target π/2 → free evolution → target π/2 with a phase ramp → terminal mux readout**. At every delay the spectator gets I and then Xπ in two neighboring shots, so slow drift affects both traces almost equally.
 
-- Check [qubit positions and mux tone order](../guide.md#bind-qubit-positions-and-readout-tones). No coupler binding is required. **Ramsey target** starts at Qubit1. Each qubit's Xπ and Xπ/2 reference its own `x180` and `x90` slots and stay blank if the slots are missing. A qubit's pulses share a drive channel, and the two qubits use different channels. Use calibrated pulses and the full **Mux readout** with GE circles and GE Post radii for both positions under the same readout settings.
-- **Programmed Ramsey detuning** starts blank. The second π/2 phase is the first phase plus `360° × detuning (MHz) × actual delay (µs)`. The RF is unchanged. Choose a nonzero detuning whose magnitude exceeds the sum of the recent Ramsey frequency error and the expected |ζ| so both branches have the same frequency sign.
-- Start **Ramsey free-evolution delay** at 0–10 µs with 101 points. Use at least six distinct, evenly spaced actual delays. Sample the fastest fringe at least 10 times per period. At 2 MHz the step must be no more than 0.05 µs. To see the decay, cover about 3×T2*. A short window captures only part of the oscillation or decay and forces the fit to extrapolate. Sparse sampling can make fast fringes look slow.
-- Leave **Coupler DC source** blank to leave DC unchanged. For a bias sweep, select A, V or native in **DC source unit** and fill **Coupler DC bias sweep** in that unit. The scan does not compensate other loops or restore the bias on completion or Stop. Leave **Reset** blank to omit it. For mux herald, check [readout and wait](../guide.md#herald-reset-and-dedicated-heralded-entries).
+- **Calibrations come from the library.** Run uses the target's `x90`, the spectator's `x180` and `$mux.module.readout` exactly as saved. Open **Resolved configuration** to check the components, generators, frequencies, gains, readout tones and waits. If one is missing, the form names the slot and blocks **Run**; the pulses that this target does not play may be missing. After changing a calibration, click **Refresh**. Both qubits need circle classifiers with radii from [Two-qubit single-shot GE](../singleshot_ge/guide.md) under the same readout settings. Both experiments play only these two readout tones. Check the [qubit positions and tone order](../guide.md#bind-qubit-positions-and-readout-tones). No coupler binding is needed.
+- **Reset** starts at `$mux.module.reset` and is blank if that slot is unset. To keep only shots that start in gg, select a `reset/mux_herald` module from the library. See [readout and wait](../guide.md#herald-reset-and-dedicated-heralded-entries).
+- **Ramsey target** selects the qubit that gets both π/2 pulses. The other one is the spectator. Both choices measure the same ζ, so a second Run with the other target is a consistency check.
+- **Delay** starts at 0–10 µs with 101 points. Use at least six evenly spaced delays and at least 10 points per fringe. Cover about 3×T₂* to see the decay. The frequency error shrinks as the window grows, until the fringes have decayed.
+- **Detune ratio (fringes/step)** sets the phase ramp of the second π/2 pulse: ramp in MHz = ratio ÷ delay step in µs. With the defaults it is 0.5 MHz. Its magnitude must exceed the qubit frequency error plus the expected |ζ|, or the signs of the fringes are ambiguous.
 
 ## Read the figures
 
-- **Ramsey contrast** compares the two spectator I and Xπ series of `(N_e−N_g)/N_total` against actual delay at each bias. Other counts as zero in the numerator and stays in the denominator. Bars are the retained-shot sample SD divided by √N, not fit uncertainty or round-to-round spread. Fewer than two shots gives no bar. No retained shots gives no point. A measured zero contrast appears at zero.
-- **Analyze** overlays two decaying cosines. A branch missing a required delay or retained shots has no frequency estimate. The ± next to a frequency is the fit SE. R² is the fraction of variation explained. Normalized RMS is the residual RMS divided by the measured peak-to-peak span. Relative frequency error is frequency SE divided by |f|. None is an automatic threshold.
-- For multiple bias points, **Conditional fringe shift** connects ζ estimates fitted independently at each bias. Missing values break the line. The bar is the square root of the sum of squared frequency SEs from the two branches, not shot SEM.
+Both figures plot the target's contrast `C = P(e) − P(g)` against the actual delay. Shots classified as Other count in the denominator. Circles are spectator I and triangles are spectator Xπ. The lower panel is the difference `ΔC = C(Xπ) − C(I)`. An oscillating ΔC alone does not prove a frequency shift, because a difference in fringe amplitude also causes it.
+
+Each bar is one **shot SEM**, not the fit error or the spread between rounds. If both qubits have a 3×3 confusion matrix, the counts are corrected for readout errors and the figure says **Readout corrected**. The bars then include the noise added by the correction and treat the matrices as exact. Corrected values can exceed ±1. In **Analyze**, turn off **Readout correction** to plot the measured fractions.
+
+**Analyze** fits a decaying cosine to each trace separately and draws the fits as lines. The lower line is the difference of the two fits, not a third fit. The table lists each fringe frequency, T₂* and their fit standard errors. R² is the fraction of the measured variation that the fit explains. A trace without visible fringes still gets a fit, so check that the line follows the points before using ζ. **not resolved** means the delay window cannot determine T₂*.
 
 ### Assign the frequency sign
 
-When the two branches have the same frequency sign, `f = sign(detuning) × |f|` and `ζ = f(Xπ) − f(I)`. The added phase ramp cancels. If the distance from |f| to either 0 or 2|detuning| is ≤ `max(1 / actual time span, frequency SE)`, Analyze reports neither signed f for that branch nor ζ. Thermal mixing can make a single-frequency model a poor fit. This is a frequency difference between nominal branches, not the pure Hamiltonian ζ.
+**ζ is the target's frequency with the spectator in e minus its frequency in g.** A positive ζ means that exciting the spectator raises the target's frequency. The phase ramp is the same for both traces and a higher qubit frequency slows a positive-ramp fringe, so `ζ = f(I) − f(Xπ)`, where f is the fringe frequency with the sign of the ramp. The error of ζ combines both frequency standard errors.
+
+A fit gives only |f|. If |f| is within `max(1 / delay span, frequency SE)` of 0 or of twice the ramp, its sign is unknown. The title then shows **ζ unavailable** and the table gives the reason. The same happens when a delay was not measured or the herald kept no shots there.
 
 ## Next step
 
-Use the reason shown in the figure to extend the window without reducing sampling density. If the shared frequency sign is in doubt, recalibrate the target RF or adjust the detuning. After a bias sweep, remeasure low-|ζ| candidates whose uncertainties allow you to distinguish them. There is no writeback.
+If ζ is unavailable, follow the reason in the table. For an unknown sign, recalibrate the target's frequency or increase the detune ratio while keeping 10 points per fringe. For a ζ error that is too large, add shots or lengthen the window. To see how ζ depends on the coupler, scan [Idle ZZ versus coupler bias](../idle_zz_flux_dep/guide.md). Nothing is written back.
 
-For older files, see the [family load note](../guide.md#open-defaults-and-manual-apply). For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
+For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

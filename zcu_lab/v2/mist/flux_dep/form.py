@@ -1,7 +1,5 @@
 """Captured starting values for the MIST flux/gain map."""
 
-from functools import partial
-
 from zcu_tools.cfg_model import Hidden, Range, Slot, Template
 from zcu_tools.gui.form_adapter import Form, FormContext
 
@@ -19,7 +17,7 @@ def make_form(ctx: FormContext) -> Form[FluxDepCfg]:
     """
     return Form(
         FluxDepCfg,
-        initial_values=partial(qubit_flux_initial_values, margin=0.0),
+        initial_values=qubit_flux_initial_values,
         tree={
             "reset": Slot("$qubit.module.reset"),
             "init_pulse": Slot("$qubit.module.x180"),

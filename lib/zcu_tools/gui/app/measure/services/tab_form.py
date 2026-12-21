@@ -161,7 +161,9 @@ class TabFormResource:
         self._sources = capture(None)
         self._content: _FormContent | None = None
         self._unavailable_reason: str | None = None
-        form = make_form(FormContext(self._sources.env.parameters))
+        form = make_form(
+            FormContext(self._sources.env.parameters, self._sources.env.devices)
+        )
         if isinstance(form, FormFactoryFailure):
             self._unavailable_reason = str(form.error)
         else:
@@ -582,7 +584,9 @@ class TabFormResource:
         """
         with self._mutation(read_devices=True):
             sources = self._capture(aliases)
-            form = self._make_form(FormContext(sources.env.parameters))
+            form = self._make_form(
+                FormContext(sources.env.parameters, sources.env.devices)
+            )
             if isinstance(form, FormFactoryFailure):
                 raise form.error
             current = self._state.input
@@ -611,7 +615,9 @@ class TabFormResource:
         with self._mutation(read_devices=True):
             try:
                 sources = self._capture(aliases)
-                form = self._make_form(FormContext(sources.env.parameters))
+                form = self._make_form(
+                    FormContext(sources.env.parameters, sources.env.devices)
+                )
                 if isinstance(form, FormFactoryFailure):
                     raise form.error
                 state = FormState(form.default_input(sources.env))

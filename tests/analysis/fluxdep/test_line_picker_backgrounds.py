@@ -138,7 +138,6 @@ def test_loss_refresh_keeps_native_sample_coordinates(scan: FluxPickInputs) -> N
     for magnitude_only, center in ((False, 2.0), (True, 1.0)):
         picker.set_magnitude_only(on=magnitude_only)
         picker.show_loss("half", center, 6.0)
-        projected = cast2real_and_norm(scan.signals, use_phase=not magnitude_only)
-        expected, mean = mirror_loss_at(scan.dev_values, projected, center)
+        expected, mean = mirror_loss_at(scan.dev_values, scan.signals, center)
         assert figure.axes[1].get_title() == f"mirror loss: {mean:.4f}"
         _assert_sample_colours(canvas, figure.axes[1], scan, expected)

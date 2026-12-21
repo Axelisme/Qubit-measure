@@ -80,3 +80,19 @@ def test_weighted_fringe_rejects_invalid_weights_and_unidentifiable_traces() -> 
         fitting.fit_weighted_decay_fringe(
             delays, (obs, np.ones_like(obs)), (sigma, sigma)
         )
+
+
+def test_weighted_fringe_fits_an_envelope_too_slow_for_the_scan() -> None:
+    delays = np.arange(101, dtype=np.float64) * 0.1
+    expected = 0.9 * np.cos(2 * np.pi * 0.5 * delays)
+    sigma = np.full_like(delays, 0.002)
+    obs = expected + np.random.default_rng(31).normal(0.0, sigma)
+
+    result = fitting.fit_weighted_decay_fringe(delays, (obs,), (sigma,))
+
+    assert result.shared.diagnostics.valid
+    assert result.shared.diagnostics.reduced_chi_square < 1.5
+    assert result.frequency == pytest.approx(0.5, abs=4 * result.frequency_se)
+    (trace,) = result.traces
+    np.testing.assert_allclose(trace.curve, expected, rtol=0, atol=0.003)
+    assert "decay_time" in {issue.path for issue in trace.quality.invalid}

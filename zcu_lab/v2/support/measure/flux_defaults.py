@@ -77,7 +77,7 @@ def captured_qubit(env: FormEnv, qubit: str) -> QubitBaseSchema:
 def flux_scan_seed(points: QubitFluxCalibration | None, margin: float) -> JsonValue:
     """Return a 101-point range input from integer to half, expanded by margin.
 
-    margin is a fraction of their separation, normally 0 or 0.1. Missing points
+    margin is a fraction of their separation, such as 0.1. Missing points
     leave both endpoints blank. The scan retains the points' direction and uses
     native device units. No frame conversion or source access occurs here.
     """
@@ -90,8 +90,8 @@ def flux_bounds(
 ) -> tuple[float | None, float | None]:
     """Expand actual integer-to-half coordinates by a separation fraction.
 
-    margin is normally 0 or 0.1. Return native endpoints in the original
-    direction, or two blanks without points. No source or frame is read.
+    margin is that fraction, such as 0.1. Return native endpoints in the
+    original direction, or two blanks without points. No source or frame is read.
     """
     if points is None:
         return None, None
@@ -100,19 +100,24 @@ def flux_bounds(
 
 
 def qubit_flux_initial_values(
-    env: FormEnv, defaults: dict[str, JsonValue], *, margin: float = 0.1
+    env: FormEnv,
+    defaults: dict[str, JsonValue],
+    *,
+    margin: float = 0.1,
+    component: str = "$qubit",
 ) -> dict[str, JsonValue]:
-    """Seed the selected $qubit DC device/unit and 101-point actual flux range.
+    """Seed one component's DC device/unit and 101-point actual flux range.
 
     env supplies the fixed capture. defaults is the fresh declared raw input;
-    update its DC fields in place and return the complete initial input.
-    The default device remains $qubit.flux_dev. margin expands the range by
+    update flux_dev, flux_unit and flux in place and return it. component is
+    the alias or name of a qubit-type component with a flux calibration, such
+    as $coupler; its flux_dev is the default device. margin expands the range by
     the given fraction of half/integer separation. Missing calibration leaves
     required endpoints blank. Invalid names, nonmember devices, source faults
     and invalid frames propagate from captured_flux_seed. No live reads occur.
     """
-    qubit = captured_qubit(env, "$qubit")
-    seed = captured_flux_seed(env, "$qubit", qubit.flux_dev)
+    device = captured_qubit(env, component).flux_dev
+    seed = captured_flux_seed(env, component, device)
     defaults.update(
         {
             "flux_dev": seed.device,

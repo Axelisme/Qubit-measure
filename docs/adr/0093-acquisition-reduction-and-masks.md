@@ -32,9 +32,9 @@ T1 cov 的 Result 和序列歸實驗，[雙讀出矩的自校準](../../lib/zcu_
 
 ### 保留獨立 heralded 實驗的條件
 
-**規則。** 分析需要保留一類以上的 herald 結果時，用獨立的 `heralded/` 實驗。實驗保留可見的 herald 和終端讀出，在取數時分類，保存聯合計數。不把需要比較的類交給 reset 遮掉。各實驗決定哪些類參與主估計與何時資料足夠，不規定共用擬合。New Tab 的 heralded 與 two_qubit 並列，key 沿目錄命名慣例，不等於 Native tag。
+**規則。** 分析需要保留一類以上的 herald 結果時，另開獨立的 heralded 實驗。實驗保留可見的 herald 和終端讀出，在取數時分類，保存聯合計數。不把需要比較的類交給 reset 遮掉。各實驗決定哪些類參與主估計與何時資料足夠，不規定共用擬合。Heralded 實驗放在它所屬的實驗家族，名稱加 `_heralded`，例如 `two_qubit/rb_heralded` 和 `two_qubit/rb` 相鄰；家族與後綴的通則見 [Measure authoring〈目錄佈局〉](../../zcu_lab/v2/measure-authoring.md#目錄佈局)。
 
-**依據。** 使用者 2026-11-24 裁定單類用 reset、多類另開實驗；不再以是否共用擬合參數決定入口。使用者 2026-11-26 確認路徑對齊是慣例，不因此回改既有 key。見[獨立家族的選擇與舊入口](../discussions/2026-11-24-heralded-family.md)、[選單路徑慣例](../discussions/2026-11-26-registry-key-path-warning.md)和[家族 README 的分析與舊檔入口](../../zcu_lab/v2/heralded/README.md)。
+**依據。** 使用者 2026-11-24 裁定單類用 reset、多類另開實驗；不再以是否共用擬合參數決定入口。使用者 2026-11-26 確認路徑對齊是慣例，不因此回改既有 key。使用者 2026-12-20 裁定 heralded 實驗歸入所屬家族，取代 2026-11-24 的獨立 `heralded` 分類。操作時通常先決定量什麼，才選用哪種方法；獨立分類把同一個實驗的兩版拆開，名稱也看不出裡面都是 two-qubit 實驗。見[單類與多類的分工](../discussions/2026-11-24-heralded-family.md)、[選單路徑慣例](../discussions/2026-11-26-registry-key-path-warning.md)和 [two-qubit 的 heralded 入口](../../zcu_lab/v2/README.md#保留多類-herald-的實驗)。
 
 ## Round 在取數端歸約
 

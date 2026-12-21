@@ -16,7 +16,7 @@ superseded_by: null
 
 ## 核心思路
 
-[`CZOptimizeExp.run`](../../zcu_lab/v2/two_qubit/cz_optimize/core.py) 按候選、再按 seed 串行評分。每個候選只跑 interleaved RB arm，每個 seed 各建一個 Program 並執行一次 acquire。候選與 seed 都不在 point axis。CMA 每代先取出整個 population，收齊分數後才更新，因而可考慮把同一代的候選與 seed 放進同一批，或平行派送獨立 acquire。
+`CZOptimizeExp.run`（當時的 `zcu_lab/v2/two_qubit/cz_optimize/core.py`，2026-12-21 [已刪除](../storage-format-history/2026-12-21-two-qubit-experiment-removal.md)）按候選、再按 seed 串行評分。每個候選只跑 interleaved RB arm，每個 seed 各建一個 Program 並執行一次 acquire。候選與 seed 都不在 point axis。CMA 每代先取出整個 population，收齊分數後才更新，因而可考慮把同一代的候選與 seed 放進同一批，或平行派送獨立 acquire。
 
 ## 實測
 

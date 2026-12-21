@@ -126,7 +126,7 @@ GE Post 分格畫 g／e 準備的 IQ。兩格都按分類結果混色：g 藍、
 免責聲明放 guide，圖上不印 `True`、`None`、enum 名或內部座標名。
 
 - 壞例：標題 `terminal_gg · herald=True`，軸名 `df`。
-- 好例：[CZ Chevron](two_qubit/chevron/guide.md) 的標題寫 `CZ Chevron`。軸標寫「共用驅動頻率 (MHz)」和「共用波形包絡長度 (µs)」，色棒標「雙 Xπ 後的 P(g,g)」。
+- 好例：[CZ Chevron](two_qubit/chevron/guide.md) 的標題寫 `CZ Chevron · Target ee`。軸標寫「共用驅動頻率 (MHz)」和「共用波形包絡長度 (µs)」，色棒標「雙 Xπ 後的 P(g,g)」。
 
 使用者 2026-12-01：「为什么要重复你轴上就可以直接看到的讯息呢？」
 「那应该要修改那个 figure style， 那个 figure style 怪怪的，应该标题就是标明实验的名称的概念，然后如果有一些重要的分析量，可以也写在标题，大概这样就可以了吧。」
@@ -160,12 +160,12 @@ Run 和 Analyze 的一維掃描用相同規則：沒有擬合曲線，就用折�
 Wrapped phase 的折線只連掃描順序中相鄰的有效點。圖上角度相差大於 180° 時，線會跨過分支切口；恰為 180° 時，無法判定方向。兩種情況都斷開該線段，保留兩個點和既有誤差棒。缺值也要斷線，不補插值點。
 
 - Rabi 的 live 圖用點、折線和 shot SEM。Analyze 加上擬合曲線後，量測資料只留點和 shot SEM。
-- Local Z 的 live 圖用點和折線顯示累積相位隨 CZ gate 數的變化。缺值或半圈歧義處斷線。Analyze 主圖右格疊上線性擬合，量測相位只畫點與誤差棒。
+- Local Z 的 live 圖用點和折線顯示累積相位隨 CZ gate 數的變化。缺值處斷線。Analyze 疊上線性擬合，量測相位只畫點與誤差棒；沒有擬合的那顆 qubit 用折線連接量測點。
 
 曲線圖沿用[共用樣式](../../lib/zcu_tools/plotting/experiment.mplstyle)的 `axes.grid: True`，不另外呼叫 `grid()`。影像與熱圖在 liveplot 和 Analyze 都明確呼叫 `grid(False)`。
 
 - 壞例：用折線連接 gg、ge、eg、ee，讓離散分類看起來像連續掃描。
-- 好例（本地示例）：joint readout 用長條圖顯示終端結果分布，四種名目準備各有一格。二維掃描則可參考 Ding 圖 5-8(b)（頁 151）的頻率 × 長度熱圖。
+- 好例（本地示例）：[Two-qubit single-shot GE](two_qubit/singleshot_ge/guide.md#read-the-figures) 用 4×5 矩陣顯示四種名目準備各讀成什麼。二維掃描則可參考 Ding 圖 5-8(b)（頁 151）的頻率 × 長度熱圖。
 
 ### R9：liveplot 與 Analyze 盡量一致
 
@@ -186,7 +186,7 @@ Run 身分與採集摘要是呈現資料，不寫進原生結果的 JSON `summar
 
 ### R11：一維資料的逐點誤差棒
 
-一維系列有逐點 shot SEM 時就畫誤差棒，包括用來判讀峰位的 spectrum。棒表示該點平均值的抽樣誤差，不是單發散布、輪間散布、fit 參數誤差或 RB 的跨 seed 標準差。SEM 只計保留的 shots；估計式見 [Analysis〈逐點 shot SEM〉](../../lib/zcu_tools/analysis/README.md#逐點-shot-sem)。
+一維系列有逐點 shot SEM 時就畫誤差棒，包括用來判讀峰位的 spectrum。棒表示該點平均值的抽樣誤差，不是單發散布、輪間散布、fit 參數誤差或單 qubit RB 的跨 seed 標準差。SEM 只計保留的 shots；估計式見 [Analysis〈逐點 shot SEM〉](../../lib/zcu_tools/analysis/README.md#逐點-shot-sem)。
 
 一維反演量若能從原始量的 shot 共變異矩陣以一階誤差傳遞求出有限的逐點標準誤，也畫棒。以反演的 Jacobian `J` 和原始估計量的共變異矩陣 `Σ` 計算 `√diag(J Σ Jᵀ)`。有校正矩陣時視為已知，棒只含本次 shot 的抽樣誤差。讀出校正的一維布居用同一個不截斷的線性估計畫圖和擬合，可低於 0 或高於 1。Wrapped phase 的棒跨 ±180° 時，依圖軸截斷顯示。
 
@@ -259,7 +259,7 @@ Run 身分與採集摘要是呈現資料，不寫進原生結果的 JSON `summar
 
 在 description 說明 module 或 slot 代表哪個脈衝或讀出。表單能否顯示由 slot 解析出的參數，由框架另行評估。
 
-- 壞例：joint readout 的 `Mux readout` 欄位只列 library 路徑，沒說何時讀出。
+- 壞例：雙比特實驗的 `Mux readout` 欄位只列 library 路徑，沒說何時讀出。
 - 好例：「填入已校準的 mux 讀出模組，用於每個 shot 完成準備後的聯合讀出。」
 
 ## Operator guide
@@ -294,7 +294,7 @@ Run 身分與採集摘要是呈現資料，不寫進原生結果的 JSON `summar
 
 ### Gd3：解釋誤差棒與 fit 品質
 
-依 [R11](#r11一維資料的逐點誤差棒) 說明誤差棒的來源和意義。寫清它是逐發平均的 shot SEM、反演傳遞後的標準誤，還是其他統計量，例如 RB 的跨 seed 標準差。反演棒只含本次 shot 的抽樣誤差，若用到校正矩陣則寫明視為已知。若反演量因現有資料不足而不畫棒，寫明缺哪一項。
+依 [R11](#r11一維資料的逐點誤差棒) 說明誤差棒的來源和意義。寫清它是逐發平均的 shot SEM、反演傳遞後的標準誤，還是其他統計量，例如單 qubit RB 的跨 seed 標準差。反演棒只含本次 shot 的抽樣誤差，若用到校正矩陣則寫明視為已知。若反演量因現有資料不足而不畫棒，寫明缺哪一項。
 
 依 [R3b](#r3b結果旁寫-fit-品質) 說明各品質指標在衡量什麼，不寫這些指標的選取或寫回預選門檻。例如正規化殘差 RMS 衡量模型與量測的差異相對於資料的變化幅度有多大。
 

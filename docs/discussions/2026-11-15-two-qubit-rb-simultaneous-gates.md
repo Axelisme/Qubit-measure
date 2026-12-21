@@ -4,10 +4,10 @@ status: active
 superseded_by: null
 related:
   - zcu_lab/v2/two_qubit/rb/core.py
-  - zcu_lab/v2/heralded/rb/core.py
+  - zcu_lab/v2/two_qubit/rb_heralded/core.py
   - zcu_lab/v2/support/paired_rb_scheduling.py
   - zcu_lab/v2/two_qubit/rb/guide.md
-  - zcu_lab/v2/heralded/rb/guide.md
+  - zcu_lab/v2/two_qubit/rb_heralded/guide.md
   - docs/adr/0083-program-macros-and-timelines.md
   - docs/adr/0093-acquisition-reduction-and-masks.md
 basis:
@@ -37,7 +37,7 @@ Interleaved RB 比的是有無插入 CZ。若只讓其中一組並行，CZ 數�
 
 使用者同日同意在 heralding 可達到其 reset 用途時保留入口，也提出可以考慮恢復單 qubit Big Gate。當次保留九個 two-qubit heralded 變體，`rb_heralded` 隨普通 RB 一起改排程。這既沒有驗證 heralding 等同物理 reset，也沒有啟動恢復單 qubit 實驗；是否恢復或另開單 qubit heralding，仍待使用者指定需求。
 
-離線編譯和 probe 能核對排程、取數形狀及繪圖，不能驗硬體串擾、物理 fidelity 或 reset 效果。`a836e1353` 的兩份指南記下排程改動的日期，並提醒改動後的錯誤率不能直接與舊串行資料比較。[現行普通 RB 指南](../../zcu_lab/v2/two_qubit/rb/guide.md)與 [heralded RB 指南](../../zcu_lab/v2/heralded/rb/guide.md)說明各自的序列與讀圖方式。搬移後的[共用序列](../../zcu_lab/v2/support/paired_rb_sequence.py)及[共用排程](../../zcu_lab/v2/support/paired_rb_scheduling.py)提供序列產生和播放入口。原始工作紀錄未入庫。
+離線編譯和 probe 能核對排程、取數形狀及繪圖，不能驗硬體串擾、物理 fidelity 或 reset 效果。`a836e1353` 的兩份指南記下排程改動的日期，並提醒改動後的錯誤率不能直接與舊串行資料比較。[現行普通 RB 指南](../../zcu_lab/v2/two_qubit/rb/guide.md)與 [heralded RB 指南](../../zcu_lab/v2/two_qubit/rb_heralded/guide.md)說明各自的序列與讀圖方式。搬移後的[共用序列](../../zcu_lab/v2/support/paired_rb_sequence.py)及[共用排程](../../zcu_lab/v2/support/paired_rb_scheduling.py)提供序列產生和播放入口。原始工作紀錄未入庫。
 
 ## 後記（2026-11-20）
 

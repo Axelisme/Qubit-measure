@@ -16,7 +16,7 @@
 
 `analysis.fitting` 不會載入 fluxdep 互動 picker，無須 QICK。[`AnalysisFailed`](failure.py) 代表數值工具已辨識的分析失敗；不從任意 `ValueError` 或 `RuntimeError` 的訊息猜分類。各工具說明哪些狀況會給此錯誤。[ADR-0095 的 Analyze 例外邊界](../../../docs/adr/0095-workflow-recipe-cooperation.md)說明 recipe 如何接到原因並決定是否繼續。
 
-**三態分類。** [`analyze_reference_iq`、`classify_reference_iq`](singleshot.py) 分別從參考 IQ 訓練、套用固定的 g/e/f 中心。中心與新資料須用相同 ADC 單位。若已在 Run 保存 `Centroid3Classifier`，用 `analyze_centroid3_iq`（raw IQ）或 `analyze_centroid3_populations`（已正規化 fractions），不重新訓練。反解用 prepared rows／measured columns；未截斷的校正值可為負或大於 1，其座標是準備標籤，不是潛在能階布居。奇異矩陣不能用來校正。
+**三態分類。** [`analyze_reference_iq`、`classify_reference_iq`](singleshot.py) 分別從參考 IQ 訓練、套用固定的 g/e/f 中心。中心與新資料須用相同 ADC 單位。若已在 Run 保存 `Centroid3Classifier`，用 `analyze_centroid3_iq`（raw IQ）或 `analyze_centroid3_populations`（已正規化 fractions），不重新訓練。反解用 prepared rows／measured columns；未截斷的校正值可為負或大於 1，其座標是準備標籤，不是潛在能階布居。奇異矩陣不能用來校正。兩次以上獨立讀出的聯合計數用 `correct_joint_counts`，每個類別軸各用自己的矩陣，不裁切。
 
 `Centroid3Summary` 供摘要保存 training confusion、condition number 與最小 singular value；沒有套用矩陣時三欄都為 null。若用 `correct_populations`，預設裁切，顯式 `clip=False` 才保留線性解。`fallback_on_nonfinite=True` 時，只要任一原本有限的點反解為非有限值，就整批保留原分類；呼叫端應按是否實際套用矩陣選誤差與圖名。[ADR-0074〈Classifier 隨 readout 保存〉](../../../docs/adr/0074-flat-readout-module.md#classifier-隨-readout-保存) 指定 Analyze 讀哪一份校準。
 
@@ -30,7 +30,7 @@
 | IQ 均值共變異或實數函數的誤差 | `iq_mean_covariance` 給均值的 2×2 共變異，即樣本共變異除以 N；`propagated_iq_shot_sem` 用逐點梯度累加獨立 shot 組對變異的貢獻。 |
 | g/e/f 等分類比例 | `class_probability_covariance`；對角線開根號就是比例的抽樣 SEM。比例為 0 或 1 時 SEM 為 0，不代表信賴區間。 |
 | 矩陣校正後的比例 | `corrected_population_sem` 傳遞抽樣誤差，視校正矩陣為已知；算不出有限結果時回傳 NaN 並警告，不另設近奇異門檻。 |
-| X、Y 平均值的向量長度 | `contrast_shot_sem`；呼叫端須確認兩組 shot 平均值獨立，函式不估交叉共變異。長度恰零時用較大的投影 SEM。 |
+| 聯合計數的加權和相除，例如合併數組 shot 後的條件機率 | `count_ratio_covariance`，各組 shot 獨立，同一組 shot 算出的比例含相關。計數經 `correct_joint_counts` 修正時，先用 [`measured_count_weights`](singleshot.py) 把權重換回實測計數，再傳入未修正的計數。 |
 
 少於兩發或缺測時該點誤差未定，無效計數會報錯。IQ 矩估計用實收 shot 數給共同的捨入容差，只將容差內的負中心量歸零；通過原始矩檢查不代表每個投影都可估。中心量超界或估計溢位會拋 `IQCovarianceError`，與不合法輸入分開。誤差不可估不代表原觀測值無效。容差的由來見[加總 IQ 矩的捨入討論](../../../docs/discussions/2026-11-23-shared-iq-rounding.md)。
 
@@ -140,6 +140,6 @@ Reps 1 不在這個範圍，標準誤最多差 1.9%。若讀出引起的躍遷�
 
 ### β 草稿的決策
 
-**規則。** `design` 與 I 權重一起搜尋 β。這個 β 只供上機前起草波形，實際值由 CZ 校準前的 β sweep 決定。這個 sweep 尚未實作。[CZ optimize](../../../zcu_lab/v2/two_qubit/cz_optimize/guide.md) 在已校準的 CZ 上把 β 和另外五個座標一起搜尋，不能代替它。設計器不讀量測，也不啟動校準。固定 β = 0 的替代方案在模擬中漏出較高。
+**規則。** `design` 與 I 權重一起搜尋 β。這個 β 只供上機前起草波形，實際值由 CZ 校準前的 β sweep 決定。這個 sweep 尚未實作。設計器不讀量測，也不啟動校準。固定 β = 0 的替代方案在模擬中漏出較高。
 
 **依據。** 使用者 2026-12-02 裁定。見 [FAST-DRAG 設計的 β 比較與前置校準](../../../docs/discussions/2026-12-02-fast-drag-designer.md)。

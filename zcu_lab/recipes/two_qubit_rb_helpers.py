@@ -37,7 +37,7 @@ class RBRecipeInputs(RecipeInputs):
     )
     reps: int | None | Keep = Field(
         KEEP,
-        description="Set Reps (count), shots per depth per round; omit to keep, or pass null to the form.",
+        description="Set Reps (count), shots per depth per round, and per X mask in the heralded recipe; omit to keep, or pass null to the form.",
     )
     rounds: int | None | Keep = Field(
         KEEP,
@@ -73,7 +73,7 @@ class RBEstimateReport(RecipeReport):
     )
     n_paired_seeds: int | None = Field(
         default=None,
-        description="Seed identities contributing to the paired fit (count).",
+        description="Random sequences used in the fit, each complete in both arms (count).",
     )
     bootstrap_successes: int | None = Field(
         default=None, description="Valid paired-seed bootstrap fits (count)."

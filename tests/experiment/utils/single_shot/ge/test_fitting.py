@@ -362,6 +362,48 @@ def test_ge_analysis_custom_names_coexist_with_default_owned_figures(selection):
 @pytest.mark.parametrize(
     "selection", [{"backend": "pca"}, {"backend": "center"}, {"angle": 0.0}]
 )
+@pytest.mark.parametrize("raw_iq_diagnostic", [False, True])
+def test_ge_analysis_weighs_preparations_equally_when_shot_counts_differ(
+    selection, raw_iq_diagnostic
+):
+    # Both clouds keep 10% of their shots at the other state's center.
+    def cloud(center: float, shots: int) -> NDArray[np.complex128]:
+        flipped = shots // 10
+        centers = np.repeat([center, -center], [shots - flipped, flipped])
+        noise = np.concatenate(
+            [
+                ndtri((np.arange(size) + 0.5) / size)
+                for size in (shots - flipped, flipped)
+            ]
+        )
+        return centers + 0.25 * noise + 0.1j * np.sin(np.arange(shots))
+
+    ground, excited = cloud(-1.0, 6000), cloud(1.0, 1500)
+    plots = Plots(NonPresentingHost())
+    try:
+        fidelity, populations, result = singleshot_ge_analysis(
+            (ground, excited),
+            plots=plots,
+            options=GEFitOptions(
+                numbins=80, length_ratio=0.0, raw_iq_diagnostic=raw_iq_diagnostic
+            ),
+            **selection,
+        )
+        assert len(plots["fit"].axes) == 4
+    finally:
+        plots.finish(present=False)
+        plots.release()
+
+    assert fidelity == pytest.approx(0.9, abs=0.01)
+    np.testing.assert_allclose(populations, [[0.9, 0.1], [0.1, 0.9]], atol=0.02)
+    assert result["g_center"] == pytest.approx(-1.0, abs=0.03)
+    assert result["e_center"] == pytest.approx(1.0, abs=0.03)
+    assert result["s"] == pytest.approx(0.25, abs=0.03)
+
+
+@pytest.mark.parametrize(
+    "selection", [{"backend": "pca"}, {"backend": "center"}, {"angle": 0.0}]
+)
 def test_ge_analysis_degenerate_iq_has_named_numerical_error_with_cause(selection):
     # Finite but indistinguishable preparations cannot supply a GE calibration.
     signals = np.ones((2, 32), dtype=np.complex128)

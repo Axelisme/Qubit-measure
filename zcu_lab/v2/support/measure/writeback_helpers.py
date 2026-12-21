@@ -179,12 +179,14 @@ def fluxdep_writeback_items[C: ConfigBase, R, A: FluxPickResult](
     device_name: str,
     qubit: str = "$qubit",
     element: ElementIdentity | None = None,
+    with_record: bool = True,
 ) -> list[WritebackItem]:
     """Propose a signed device period, qubit offset and raw fitted record.
 
     req carries the Analyze-time Run parameter capture and RunMetadata. qubit
     is a concrete name or captured alias; device_name is the scanned cfg device.
-    element optionally labels the original mux tone/Q.
+    element optionally labels the original mux tone/Q. with_record=False omits
+    the record, so that neither fitted position is stored.
     Return no items without a parameter capture. Missing Run device snapshot,
     a non-qubit target, invalid calibration or present invalid contributor bias
     raises ValueError with target/device context. Missing device values contribute
@@ -256,7 +258,7 @@ def fluxdep_writeback_items[C: ConfigBase, R, A: FluxPickResult](
             else f"Direction chosen from the stored offset {stored_offset:.6g}"
         )
         direction_note = f"{reason}: + gives {positive:.6g}, - gives {negative:.6g}."
-    return [
+    items: list[WritebackItem] = [
         ParameterWriteback(
             target_name=f"{target}.flux.period.{device_name}",
             description="Signed period (native DC units per flux quantum)",
@@ -272,18 +274,22 @@ def fluxdep_writeback_items[C: ConfigBase, R, A: FluxPickResult](
             note="; ".join(contributions) or None,
             element=element,
         ),
-        RecordWriteback(
-            target_name=target,
-            description="Raw flux calibration with Run frame and device snapshot",
-            record={
-                "device": device_name,
-                "half": fitted.half,
-                "integer": fitted.integer,
-                "period": fitted.period,
-                "devices": {name: deepcopy(info) for name, info in devices.items()},
-                "flux_frame": frame,
-                "experiment": metadata.experiment,
-            },
-            element=element,
-        ),
     ]
+    if with_record:
+        items.append(
+            RecordWriteback(
+                target_name=target,
+                description="Raw flux calibration with Run frame and device snapshot",
+                record={
+                    "device": device_name,
+                    "half": fitted.half,
+                    "integer": fitted.integer,
+                    "period": fitted.period,
+                    "devices": {name: deepcopy(info) for name, info in devices.items()},
+                    "flux_frame": frame,
+                    "experiment": metadata.experiment,
+                },
+                element=element,
+            )
+        )
+    return items

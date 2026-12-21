@@ -6,7 +6,7 @@ related:
   - zcu_lab/v2/support/paired_rb_scheduling.py
   - zcu_lab/v2/support/paired_rb_sequence.py
   - zcu_lab/v2/two_qubit/rb/guide.md
-  - zcu_lab/v2/heralded/rb/guide.md
+  - zcu_lab/v2/two_qubit/rb_heralded/guide.md
   - docs/discussions/2026-11-15-two-qubit-rb-simultaneous-gates.md
   - docs/adr/0083-program-macros-and-timelines.md
 basis:
@@ -44,4 +44,4 @@ Reference 組以下用 seed 2。改動前、後欄是單一 shot body 的時長�
 
 ## 依據
 
-驗收工作檔未入庫。舊排程見 `95064aa80`；沿用它的只有共用 `emit_sequence`，本次修改同一處。落地時 `05cfbb255` 的 `RBSequence.body_blocks` 與 `clifford_blocks` 保存 Clifford 邊界；名稱後來移除。攤平的 `body`、`gates`、隨機抽樣與分解結果當時不變。[共用排程](../../zcu_lab/v2/support/paired_rb_scheduling.py)與[序列產生器](../../zcu_lab/v2/support/paired_rb_sequence.py)是查播放與分塊的入口。[普通 RB 指南](../../zcu_lab/v2/two_qubit/rb/guide.md)和 [heralded RB 指南](../../zcu_lab/v2/heralded/rb/guide.md)說明各自的播放順序；這次改動的新舊資料限制見上文。
+驗收工作檔未入庫。舊排程見 `95064aa80`；沿用它的只有共用 `emit_sequence`，本次修改同一處。落地時 `05cfbb255` 的 `RBSequence.body_blocks` 與 `clifford_blocks` 保存 Clifford 邊界；名稱後來移除。攤平的 `body`、`gates`、隨機抽樣與分解結果當時不變。[共用排程](../../zcu_lab/v2/support/paired_rb_scheduling.py)與[序列產生器](../../zcu_lab/v2/support/paired_rb_sequence.py)是查播放與分塊的入口。[普通 RB 指南](../../zcu_lab/v2/two_qubit/rb/guide.md)和 [heralded RB 指南](../../zcu_lab/v2/two_qubit/rb_heralded/guide.md)說明各自的播放順序；這次改動的新舊資料限制見上文。

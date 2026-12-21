@@ -14,6 +14,7 @@ from zcu_tools.cfg_model import (
     CZGateSpec,
     Expr,
     GaussWaveformCfg,
+    MuxHeraldResetSpec,
     MuxReadoutSpec,
     PulseReadoutSpec,
     PulseResetSpec,
@@ -194,6 +195,18 @@ TEMPLATES: dict[str, TemplateDef] = {
             "pi2_cfg": Slot("{qubit}.module.x90"),
         },
         default_name="reset_bath",
+    ),
+    # Two-qubit experiments keep only the shots that start in gg.
+    "mux_herald": TemplateDef(
+        MuxHeraldResetSpec,
+        "Mux herald (keep gg)",
+        {
+            "readout": Slot("{mux}.module.readout"),
+            # Positions in the full mux readout; edit them if the pair is not 0 and 1.
+            "keep.0": "g",
+            "keep.1": "g",
+        },
+        default_name="herald_gg",
     ),
     "cz_gate": TemplateDef(
         CZGateSpec,

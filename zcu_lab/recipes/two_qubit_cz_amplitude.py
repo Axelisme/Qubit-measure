@@ -1,6 +1,6 @@
-"""Scan the common CZ gain multiplier and review the first-return calibration."""
+"""Scan the common CZ gain multiplier and review the gains of one full turn."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field
 from zcu_tools.mcp.measure.recipe_api import (
@@ -20,19 +20,23 @@ from zcu_lab.v2.two_qubit.cz_amplitude.core import CZAmplitudeAnalysis
 
 
 class CZAmplitudeInputs(RecipeInputs):
-    """Four-role target and scan inputs. Overrides apply after named edits."""
+    """Four-role target and multiplier sweep inputs. Overrides apply last."""
 
     target: TwoQubitTarget | None = Field(
         default=None,
-        description="Point bindings for Qubit1, Qubit2, CZ pulse owner and Mux readout. Omit to keep aliases.",
+        description="Position bindings for this Reset. Omitted or null positions keep the current aliases.",
     )
     reuse_tab_id: ReuseTabId
     overrides: Overrides
+    target_state: Literal["gg", "ge", "eg", "ee"] | None | Keep = Field(
+        KEEP,
+        description="Form Target state: Qubit1, then Qubit2, before the two-line drive.",
+    )
     scale_range: (
         Annotated[list[float], Field(min_length=2, max_length=2)] | None | Keep
     ) = Field(
         KEEP,
-        description="Common CZ gain multiplier → Start/Stop (a.u.). Include 0 and one full cycle; null clears bounds.",
+        description="Common CZ gain multiplier → Start/Stop (a.u.). Start at 0 and cover one full turn; null clears bounds.",
     )
     scale_points: int | None | Keep = Field(
         KEEP,
@@ -49,51 +53,55 @@ class CZAmplitudeInputs(RecipeInputs):
 
 
 class CZAmplitudeReport(RecipeReport):
-    """Owner's first-return fit, with null for unavailable or nonfinite values."""
+    """Owner's full-turn fit, with null for unavailable or nonfinite values."""
 
     scale: float | None = Field(
         default=None,
-        description="First positive return (a.u.), within the measured span; null when no proposal.",
+        description="Gain multiplier of one full turn (a.u.), within the measured scan; null when no proposal.",
     )
     period: float | None = Field(
         default=None,
-        description="Fitted period (a.u.), even without a valid first return.",
+        description="Fitted multiplier per turn (a.u.), even beyond the measured scan.",
     )
     error: float | None = Field(
         default=None,
         description="Fitted period standard error (a.u.), not point shot SEM.",
     )
-    offset: float | None = Field(default=None, description="Fitted probability offset.")
+    offset: float | None = Field(
+        default=None, description="Fitted return probability midway through the swing."
+    )
     contrast: float | None = Field(
-        default=None, description="Signed cosine coefficient."
+        default=None, description="Signed swing around offset at multiplier 0."
     )
     reason: str | None = Field(
         default=None,
-        description="Owner reason when the fit cannot propose a return scale.",
+        description="Owner reason when the fit cannot propose a multiplier.",
     )
 
 
 @recipe(
     "two_qubit_cz_amplitude",
-    description="Sweep both signed CZ gains by the Common CZ gain multiplier, fit P(g,g) after double Xπ, review the first positive return and optionally apply pulse writeback. Save even if no return is selected.",
+    description="Sweep both CZ gains by one common multiplier for the selected target state, fit the return after double Xπ, review the multiplier of one full turn and optionally apply gate writeback. Save even if no full turn is found.",
 )
 async def two_qubit_cz_amplitude(
     session: RecipeSession, inputs: CZAmplitudeInputs
 ) -> CZAmplitudeReport:
-    """Sweep both CZ gains by one multiplier and fit the joint return.
+    """Sweep both CZ gains by one multiplier and fit the return of the target state.
 
-    See [Fit the first complete return](../v2/two_qubit/cz_amplitude/guide.md#fit-the-first-complete-return).
-    Set scale_range in a.u. and scale_points (Common CZ gain multiplier → Expts).
+    See [Find one full turn](../v2/two_qubit/cz_amplitude/guide.md#find-one-full-turn).
+    Set target_state, scale_range in a.u. and scale_points (Common CZ gain multiplier
+    → Expts).
     Omission keeps the Reset value. Null endpoints clear the sweep bounds;
-    other nulls pass to the Form. Use overrides for pulses, readout and reset.
-    Ask before writing the selected Primary candidates when a return exists.
-    Save after a completed Run, including when analysis cannot find a return.
+    other nulls pass to the Form. Use overrides for the gate and reset.
+    Ask before writing the selected Primary candidates when a full turn exists.
+    Save after a completed Run, including when analysis cannot find a full turn.
     """
     tab = session.open_tab(
         "two_qubit/cz_amplitude",
         target=inputs.target.aliases() if inputs.target is not None else None,
         reuse=inputs.reuse_tab_id,
     )
+    tab.set("target_state", inputs.target_state)
     if inputs.scale_range is None:
         tab.set("scale.start", None)
         tab.set("scale.stop", None)
@@ -113,7 +121,7 @@ async def two_qubit_cz_amplitude(
         if analysis.result is None:
             return CZAmplitudeReport(analysis_failure=analysis.reason)
 
-        fit = analysis.result.fit
+        fit = analysis.result
         applied = False
         if fit.scale is not None:
             decision = await tab.ask_writeback(stage="primary")

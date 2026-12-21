@@ -23,9 +23,10 @@ from .core import (
     ConstructivePhaseAnalysis,
     ConstructivePhaseCfg,
     ConstructivePhaseExp,
+    ConstructivePhaseOptions,
     ConstructivePhaseResult,
 )
-from .form import make_form
+from .form import ConstructivePhaseInput, make_form
 
 ConstructivePhaseRun: TypeAlias = RunRecord[
     ConstructivePhaseCfg, ConstructivePhaseResult
@@ -33,12 +34,14 @@ ConstructivePhaseRun: TypeAlias = RunRecord[
 
 
 def _analyze(
-    req: AnalyzeRequest[ConstructivePhaseRun, None],
+    req: AnalyzeRequest[ConstructivePhaseRun, ConstructivePhaseOptions],
     *,
     plots: Plots,
 ) -> ConstructivePhaseAnalysis:
     """Analyze saved source cfg/counts, never the current Form or library."""
-    return ConstructivePhaseExp().analyze(req.run_result, None, plots=plots)
+    return ConstructivePhaseExp().analyze(
+        req.run_result, req.analyze_params, plots=plots
+    )
 
 
 def _get_writeback_items(
@@ -67,18 +70,21 @@ def _get_writeback_items(
     )
 
 
-def run(
-    cfg: ConstructivePhaseCfg, *, context: RunContext
-) -> RunRecord[ConstructivePhaseCfg, ConstructivePhaseResult]:
-    """Run the experiment and retain its actual configuration."""
-    return RunRecord(cfg=cfg, result=ConstructivePhaseExp().run(cfg, context=context))
+def run(inp: ConstructivePhaseInput, *, context: RunContext) -> ConstructivePhaseRun:
+    """Run the settings the Form built and retain them with the counts."""
+    if inp.cfg is None:
+        raise ValueError("Constructive phase input must come from its Form")
+    return RunRecord(
+        cfg=inp.cfg, result=ConstructivePhaseExp().run(inp.cfg, context=context)
+    )
 
 
 def _summary_lines(source: ConstructivePhaseRun) -> tuple[str, ...]:
+    """Display the retained cfg's target state and shots per point."""
     cfg = source.cfg
     if cfg is None:
         return ()
-    return (f"Reps×Rounds {cfg.reps}×{cfg.rounds}",)
+    return (f"Target {cfg.target_state}", f"Reps×Rounds {cfg.reps}×{cfg.rounds}")
 
 
 DEFINITION = Adapter(
@@ -87,6 +93,9 @@ DEFINITION = Adapter(
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(
-        fn=_analyze, writeback=_get_writeback_items, summary_lines=_summary_lines
+        fn=_analyze,
+        options=lambda source, env: ConstructivePhaseOptions(),
+        writeback=_get_writeback_items,
+        summary_lines=_summary_lines,
     ),
 )

@@ -73,7 +73,9 @@ def fit_weighted_decay_fringe(
     and sigma have the same units. The first trace supplies the frequency seed.
 
     Return the shared frequency, its covariance SE, optimizer diagnostics, and
-    each trace's independent offset, amplitude, phase and decay model. Invalid
+    each trace's independent offset, amplitude, phase and decay model. A decay
+    time beyond decay_time_bounds is still fitted, so the curve and frequency stay
+    correct, but the trace's quality.invalid lists decay_time. Invalid
     inputs raise ValueError; insufficient data (fewer than six samples), no
     resolved contrast or a failed seed fit raise AnalysisFailed. When the shared
     optimizer returns an invalid solution, retain its models and mark
@@ -82,6 +84,9 @@ def fit_weighted_decay_fringe(
     _validate_inputs(delays, observations, sigmas)
     seeds = [fit_decay_fringe(delays, trace) for trace in observations]
     decay_bounds = decay_time_bounds(delays)
+    # Let the envelope go flat. Stopping at the longest resolvable time would
+    # force a decay that the data lack and inflate the frequency error.
+    decay_limits = (decay_bounds[0], 100 * decay_bounds[1])
     frequencies = np.fft.fftfreq(len(delays), d=abs(delays[1] - delays[0]))
     frequencies = frequencies[frequencies >= 0.125 / float(np.ptp(delays))]
     frequency_bounds = (float(frequencies.min()), float(frequencies.max()))
@@ -95,7 +100,7 @@ def fit_weighted_decay_fringe(
         offset, amplitude, _, phase, decay = seed.params
         # Retain the original singleton names and parameter order.
         time_name = "decay_time" if index == 0 else f"decay_time_{index}"
-        parameters.append(ParameterSpec(time_name, float(decay), limits=decay_bounds))
+        parameters.append(ParameterSpec(time_name, float(decay), limits=decay_limits))
         names = tuple(f"{name}_{index}" for name in ("offset", "amplitude", "phase"))
         parameters.extend(
             ParameterSpec(name, float(value))

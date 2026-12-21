@@ -13,6 +13,10 @@ from .peaks import PeakCandidate, detect_peaks
 from .qubfreq import fit_qubit_freq
 
 
+class NoPeakCandidate(AnalysisFailed):
+    """No peak passes the thresholds, or none lies near the expected center."""
+
+
 @dataclass(frozen=True)
 class SpectrumFitOptions:
     """Numerical peak selection, independent of experiment forms.
@@ -121,10 +125,10 @@ def fit_spectrum(
     Clipped peaks use their observable width. Fewer than six total input samples
     still fails. freqs in the result reports the actual fitted window.
     isolate_peaks=False retains the legacy whole-window fit for single-mode
-    workflows and ignores local_peak. No candidate or fewer than six isolated
-    samples in default mode raises AnalysisFailed. No-candidate reasons
-    distinguish prominence/SNR rejection from observable widths below
-    min_width_samples, listing centers in MHz and
+    workflows and ignores local_peak. No candidate raises NoPeakCandidate, an
+    AnalysisFailed; fewer than six isolated samples in default mode raises
+    AnalysisFailed. No-candidate reasons distinguish prominence/SNR rejection
+    from observable widths below min_width_samples, listing centers in MHz and
     widths in sample intervals. An unknown model_type raises ValueError.
     Invalid numeric inputs and optimizer failures propagate.
     """
@@ -160,7 +164,7 @@ def fit_spectrum(
         freqs, observed = freqs[mask], observed[mask]
     elif isolate_peaks:
         if selected is None:
-            raise AnalysisFailed(_no_candidate_message(freqs, observed, options))
+            raise NoPeakCandidate(_no_candidate_message(freqs, observed, options))
         lower = max(
             (peak.center for peak in peaks if peak.center < selected.center),
             default=-np.inf,
@@ -264,7 +268,7 @@ def _local_peak_window(
         or abs(peak.center - expected) <= max(2 * step, peak.width / 2)
     ]
     if not nearby:
-        raise AnalysisFailed(
+        raise NoPeakCandidate(
             f"Selected candidates=0 (detected={len(peaks)}); "
             f"min_snr={options.min_snr:g}, min_prominence=0, "
             "min_width_samples=0, min_distance_mhz=0; "

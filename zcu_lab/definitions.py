@@ -24,16 +24,6 @@ from zcu_lab.v2.fastflux.distortion.phase import gui as distortion_phase_gui
 from zcu_lab.v2.fastflux.mist import gui as mist_gui
 from zcu_lab.v2.fastflux.t1 import gui as fastflux_t1_gui
 from zcu_lab.v2.fastflux.twotone import gui as twotone_gui
-from zcu_lab.v2.heralded.chevron import gui as heralded_chevron_gui
-from zcu_lab.v2.heralded.conditional_phase import gui as heralded_conditional_phase_gui
-from zcu_lab.v2.heralded.conditional_spectroscopy import (
-    gui as heralded_conditional_spectroscopy_gui,
-)
-from zcu_lab.v2.heralded.cz_amplitude import gui as heralded_cz_amplitude_gui
-from zcu_lab.v2.heralded.cz_optimize import gui as heralded_cz_optimize_gui
-from zcu_lab.v2.heralded.idle_zz import gui as heralded_idle_zz_gui
-from zcu_lab.v2.heralded.local_z import gui as heralded_local_z_gui
-from zcu_lab.v2.heralded.rb import gui as heralded_rb_gui
 from zcu_lab.v2.jpa.auto_optimize import gui as auto_optimize_gui
 from zcu_lab.v2.jpa.check import gui as jpa_check_gui
 from zcu_lab.v2.jpa.flux import gui as flux_gui
@@ -78,16 +68,30 @@ from zcu_lab.v2.two_qubit.chevron import gui as two_qubit_chevron_gui
 from zcu_lab.v2.two_qubit.conditional_phase import (
     gui as two_qubit_conditional_phase_gui,
 )
+from zcu_lab.v2.two_qubit.conditional_phase_heralded import (
+    gui as two_qubit_conditional_phase_heralded_gui,
+)
 from zcu_lab.v2.two_qubit.conditional_spectroscopy import (
     gui as two_qubit_conditional_spectroscopy_gui,
 )
+from zcu_lab.v2.two_qubit.conditional_spectroscopy_flux_dep import (
+    gui as two_qubit_conditional_spectroscopy_flux_dep_gui,
+)
+from zcu_lab.v2.two_qubit.conditional_spectroscopy_flux_dep_heralded import (
+    gui as two_qubit_conditional_spectroscopy_flux_dep_heralded_gui,
+)
+from zcu_lab.v2.two_qubit.conditional_spectroscopy_heralded import (
+    gui as two_qubit_conditional_spectroscopy_heralded_gui,
+)
 from zcu_lab.v2.two_qubit.constructive_phase import gui as constructive_phase_gui
 from zcu_lab.v2.two_qubit.cz_amplitude import gui as two_qubit_cz_amplitude_gui
-from zcu_lab.v2.two_qubit.cz_optimize import gui as two_qubit_cz_optimize_gui
 from zcu_lab.v2.two_qubit.idle_zz import gui as two_qubit_idle_zz_gui
-from zcu_lab.v2.two_qubit.joint_readout import gui as joint_readout_gui
+from zcu_lab.v2.two_qubit.idle_zz_flux_dep import gui as two_qubit_idle_zz_flux_dep_gui
 from zcu_lab.v2.two_qubit.local_z import gui as two_qubit_local_z_gui
+from zcu_lab.v2.two_qubit.local_z_heralded import gui as two_qubit_local_z_heralded_gui
 from zcu_lab.v2.two_qubit.rb import gui as two_qubit_rb_gui
+from zcu_lab.v2.two_qubit.rb_heralded import gui as two_qubit_rb_heralded_gui
+from zcu_lab.v2.two_qubit.singleshot_ge import gui as two_qubit_singleshot_ge_gui
 from zcu_lab.v2.twotone.ac_stark import gui as twotone_ac_stark_gui
 from zcu_lab.v2.twotone.ac_stark_ramsey import gui as ac_stark_ramsey_gui
 from zcu_lab.v2.twotone.allxy import gui as allxy_gui
@@ -330,51 +334,58 @@ def register_all(
         "jpa/power": (jpa_power_gui.DEFINITION, jpa_power_gui),
         "jpa/auto_optimize": (auto_optimize_gui.DEFINITION, auto_optimize_gui),
         "jpa/check": (jpa_check_gui.DEFINITION, jpa_check_gui),
-        "two_qubit/joint_readout": (joint_readout_gui.DEFINITION, joint_readout_gui),
+        "two_qubit/singleshot_ge": (
+            two_qubit_singleshot_ge_gui.DEFINITION,
+            two_qubit_singleshot_ge_gui,
+        ),
         "two_qubit/conditional_spectroscopy": (
             two_qubit_conditional_spectroscopy_gui.DEFINITION,
             two_qubit_conditional_spectroscopy_gui,
+        ),
+        "two_qubit/conditional_spectroscopy_flux_dep": (
+            two_qubit_conditional_spectroscopy_flux_dep_gui.DEFINITION,
+            two_qubit_conditional_spectroscopy_flux_dep_gui,
+        ),
+        "two_qubit/conditional_spectroscopy_flux_dep_heralded": (
+            two_qubit_conditional_spectroscopy_flux_dep_heralded_gui.DEFINITION,
+            two_qubit_conditional_spectroscopy_flux_dep_heralded_gui,
+        ),
+        "two_qubit/conditional_spectroscopy_heralded": (
+            two_qubit_conditional_spectroscopy_heralded_gui.DEFINITION,
+            two_qubit_conditional_spectroscopy_heralded_gui,
         ),
         "two_qubit/chevron": (two_qubit_chevron_gui.DEFINITION, two_qubit_chevron_gui),
         "two_qubit/cz_amplitude": (
             two_qubit_cz_amplitude_gui.DEFINITION,
             two_qubit_cz_amplitude_gui,
         ),
-        "two_qubit/cz_optimize": (
-            two_qubit_cz_optimize_gui.DEFINITION,
-            two_qubit_cz_optimize_gui,
-        ),
         "two_qubit/conditional_phase": (
             two_qubit_conditional_phase_gui.DEFINITION,
             two_qubit_conditional_phase_gui,
         ),
+        "two_qubit/conditional_phase_heralded": (
+            two_qubit_conditional_phase_heralded_gui.DEFINITION,
+            two_qubit_conditional_phase_heralded_gui,
+        ),
         "two_qubit/local_z": (two_qubit_local_z_gui.DEFINITION, two_qubit_local_z_gui),
+        "two_qubit/local_z_heralded": (
+            two_qubit_local_z_heralded_gui.DEFINITION,
+            two_qubit_local_z_heralded_gui,
+        ),
         "two_qubit/idle_zz": (two_qubit_idle_zz_gui.DEFINITION, two_qubit_idle_zz_gui),
-        "heralded/idle_zz": (heralded_idle_zz_gui.DEFINITION, heralded_idle_zz_gui),
+        "two_qubit/idle_zz_flux_dep": (
+            two_qubit_idle_zz_flux_dep_gui.DEFINITION,
+            two_qubit_idle_zz_flux_dep_gui,
+        ),
         "two_qubit/constructive_phase": (
             constructive_phase_gui.DEFINITION,
             constructive_phase_gui,
         ),
         "two_qubit/rb": (two_qubit_rb_gui.DEFINITION, two_qubit_rb_gui),
-        "heralded/conditional_spectroscopy": (
-            heralded_conditional_spectroscopy_gui.DEFINITION,
-            heralded_conditional_spectroscopy_gui,
+        "two_qubit/rb_heralded": (
+            two_qubit_rb_heralded_gui.DEFINITION,
+            two_qubit_rb_heralded_gui,
         ),
-        "heralded/conditional_phase": (
-            heralded_conditional_phase_gui.DEFINITION,
-            heralded_conditional_phase_gui,
-        ),
-        "heralded/cz_amplitude": (
-            heralded_cz_amplitude_gui.DEFINITION,
-            heralded_cz_amplitude_gui,
-        ),
-        "heralded/cz_optimize": (
-            heralded_cz_optimize_gui.DEFINITION,
-            heralded_cz_optimize_gui,
-        ),
-        "heralded/local_z": (heralded_local_z_gui.DEFINITION, heralded_local_z_gui),
-        "heralded/rb": (heralded_rb_gui.DEFINITION, heralded_rb_gui),
-        "heralded/chevron": (heralded_chevron_gui.DEFINITION, heralded_chevron_gui),
         "fastflux/twotone": (twotone_gui.DEFINITION, twotone_gui),
         "fastflux/t1": (fastflux_t1_gui.DEFINITION, fastflux_t1_gui),
         "fastflux/distortion/freq": (

@@ -1,4 +1,4 @@
-"""Common signed-gain scaling of an ordinary simultaneous two-line CZ pulse."""
+"""Find the gain multiplier at which the CZ drive turns the state through one full turn."""
 
 from __future__ import annotations
 
@@ -8,11 +8,12 @@ from typing import Annotated, ClassVar, Self
 
 import numpy as np
 from matplotlib.artist import Artist
-from matplotlib.ticker import MaxNLocator
+from matplotlib.axes import Axes
+from matplotlib.colors import to_hex
 from numpy.typing import NDArray
 from pydantic import Field, model_validator
+from qick import QickConfig
 from zcu_tools.analysis.fitting import FitQuality
-from zcu_tools.analysis.shot_uncertainty import class_probability_covariance
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
     Experiment,
@@ -33,35 +34,40 @@ from zcu_tools.program.v2 import (
     Pulse,
     Reset,
     SweepCfg,
+    TableParam,
     TimelineBuilder,
+    TimelineProgramV2,
     shot_sums,
 )
 from zcu_tools.program.v2.modules import MuxReadout
 
 from zcu_lab.v2.support import live_errorbar
-from zcu_lab.v2.support.cz_return import CZReturnFit, fit_return
 from zcu_lab.v2.support.paired_counts import (
-    POINT_ALIAS_DESCRIPTION,
-    joint_probabilities,
+    Confusions,
+    joint_covariance,
+    joint_populations,
+    outcome_fit_errors,
+    qubit_confusions,
     validate_qubit_tones,
 )
-from zcu_lab.v2.support.rabi_duration import cosine
+from zcu_lab.v2.support.rabi_duration import (
+    RabiRate,
+    ReturnData,
+    cosine,
+    fit_duration_rates,
+)
 
-from .._readout import MuxResetCfg
-
-_X_LABEL = "Common CZ gain multiplier (a.u.)"
-_RETURN_LABEL = "P(g,g) after double Xπ"
-_TITLE = "CZ amplitude · Qubit1 / Qubit2"
-_OUTCOMES = ("g", "e", "other")
-_OUTCOME_COLORS = (("C0", "C1", "C4"), ("C2", "C3", "C5"), ("C6", "C7", "C8"))
+from .._readout import MuxResetCfg, select_pair_tones
+from .._target_state import TargetState, return_outcome
+from .._value_text import with_error
 
 
 @dataclass(frozen=True)
 class CZAmplitudeResult:
-    """scales is the gain multiplier; sums is float64 (Ns,3,3) raw counts.
+    """Common gain multipliers (Ns,) and terminal counts (Ns, 3, 3).
 
-    Class axes are terminal Qubit1/Qubit2, each ordered g/e/other. Rounds add without
-    averaging. Unmeasured scales remain NaN; completed rounds survive stop.
+    The last two sums axes are terminal Qubit1 and Qubit2 g/e/Other. Unmeasured
+    points are NaN. Counts are float64 totals, not normalized probabilities.
     """
 
     scales: NDArray[np.float64]
@@ -69,100 +75,80 @@ class CZAmplitudeResult:
 
 
 @dataclass(frozen=True)
-class CZReturnData:
-    """counts/probabilities are (Ns,3,3), Qubit1/Qubit2 classes ordered g/e/other.
+class CZAmplitudeOptions:
+    """How to undo readout errors and fit the oscillation.
 
-    complete marks scales with finite, positive counts from completed rounds.
-    acquired_shots and analyzed_shots are the saved terminal totals, including
-    other. Zero totals give NaN probabilities.
+    readout_correction acts when both qubits have a 3×3 matrix. decay lets the
+    oscillation shrink exponentially with the multiplier; turn it off for a scan
+    too short or too noisy to show that.
     """
 
-    counts: NDArray[np.float64]
-    probabilities: NDArray[np.float64]
-    complete: NDArray[np.bool_]
-    acquired_shots: NDArray[np.float64]
-    analyzed_shots: NDArray[np.float64]
-
-
-@dataclass(frozen=True)
-class CZAmplitudeData:
-    """Count-derived joint populations and zero-phase first-cycle fit."""
-
-    data: CZReturnData
-    fit: CZReturnFit
-
-
-@dataclass(frozen=True)
-class CZReturnSummary:
-    """First-return scale and fixed-size zero-phase cosine diagnostics.
-
-    scale is the measured first positive period, or None with reason. period
-    retains a finite fit even when coverage prevents a proposal; error is its
-    1σ uncertainty. offset and contrast are joint probabilities. fit_quality
-    describes the actual fit without imposing an acceptance threshold.
-    """
-
-    scale: float | None
-    period: float | None
-    error: float | None
-    offset: float | None
-    contrast: float | None
-    fit_quality: FitQuality | None
-    reason: str | None
+    readout_correction: Annotated[bool, FieldMeta(label="Readout correction")] = True
+    decay: Annotated[bool, FieldMeta(label="Fit decay envelope")] = True
 
 
 @dataclass(frozen=True)
 class CZAmplitudeAnalysis:
-    """Fixed-size first-return fit; measured probabilities remain plot-local."""
+    """Gain multiplier of one full turn, with the cosine it comes from.
 
-    fit: CZReturnSummary
+    scale multiplies both CZ gains so that the drives turn the state through 360°,
+    back to where it started. It is None if the scan does not show that, and reason
+    says why. period is the fitted multiplier per turn; it stays even when it lies
+    beyond the scan. error is its fit standard error. offset and contrast describe the
+    fitted return probability at multiplier 0: offset + contrast.
+    """
+
+    scale: float | None = None
+    period: float | None = None
+    error: float | None = None
+    offset: float | None = None
+    contrast: float | None = None
+    fit_quality: FitQuality | None = None
+    reason: str | None = None
 
 
 class CZAmplitudeCfg(ConfigBase):
-    """Optional reset → B11 → simultaneous CZ → Xπ⊗Xπ → terminal mux.
+    """Optional reset, target state, two-line drive, double Xπ, terminal readout.
 
-    The two tone indices address positions in the full mux readout.
-    The CZ gate uses MHz, µs, degrees and signed gains. scale is a finite, increasing
-    nonnegative common gain multiplier; phase, waveform and gain ratio stay fixed.
-    Qubit1/Qubit2 need circle classifiers with radius from GE Post. reps is shots per
-    round; rounds accumulate counts at acquisition. reset=None emits no reset.
-    No bias device, confusion inversion or pure-state assumption is used.
+    The scan multiplies both CZ gains by one common factor; the gate keeps its
+    frequencies, lengths, phases and gain ratio. The tone indices address the full
+    readout, of which only those two tones are played. Qubit1/Qubit2 require circle
+    classifiers with radii from GE Post.
     """
 
     reset: Annotated[
         MuxResetCfg | None,
         FieldMeta(
             label="Reset",
-            description="Optionally prepare or herald the initial state before the two Xπ pulses. Leave unset to omit reset.",
+            description="Select a preparation reset or herald filter before each shot; leave blank to omit it.",
         ),
     ] = None
     x180_qubit1: Annotated[
         Pulse.Cfg,
         FieldMeta(
             label="Qubit1 Xπ",
-            description="Calibrated Qubit1 Xπ pulse for preparation and contrast. Enter the RF carrier, signed gain and envelope duration.",
+            description="Rabi-calibrated Qubit1 flip for preparation and before readout.",
         ),
     ]
     x180_qubit2: Annotated[
         Pulse.Cfg,
         FieldMeta(
             label="Qubit2 Xπ",
-            description="Calibrated Qubit2 Xπ pulse for preparation and contrast. Enter the RF carrier, signed gain and envelope duration.",
+            description="Rabi-calibrated Qubit2 flip for preparation and before readout.",
         ),
     ]
     gate: Annotated[
         CZGate.Cfg,
         FieldMeta(
             label="Gate",
-            description="Simultaneous CZ pulses on the two qubit charge lines. Multiply their signed source gains by the common sweep multiplier; keep their relative phase fixed.",
+            description="Play both CZ pulses together with their gains times the scanned multiplier.",
         ),
     ]
     readout: Annotated[
         MuxReadout.Cfg,
         FieldMeta(
             label="Mux readout",
-            description="Full-group mux readout with calibrated frequencies, gains and timing. "
-            + POINT_ALIAS_DESCRIPTION,
+            description="Enter the full mux module used after the double Xπ, with GE Post circle radii for both qubits.",
         ),
     ]
     qubit1_tone: Annotated[
@@ -179,12 +165,19 @@ class CZAmplitudeCfg(ConfigBase):
             description="Zero-based Qubit2 position in the full mux readout.",
         ),
     ]
+    target_state: Annotated[
+        TargetState,
+        FieldMeta(
+            label="Target state",
+            description="Select the state of Qubit1, then Qubit2, whose transition the drive should address.",
+        ),
+    ] = "ee"
     scale: Annotated[
         SweepCfg,
         FieldMeta(
             label="Common CZ gain multiplier",
             unit="a.u.",
-            description="Multiply both signed CZ gains by each value; 0 omits drive and 1 uses the source gains. Include 0 and scan through the first positive return.",
+            description="Enter the sweep of the factor on both CZ gains; 0 is no drive and 1 is the gate as entered.",
         ),
     ]
     reps: Annotated[
@@ -192,7 +185,7 @@ class CZAmplitudeCfg(ConfigBase):
         FieldMeta(
             label="Reps",
             unit="count",
-            description="Shots attempted per gain point in each round, before any herald selection.",
+            description="Enter attempted shots per multiplier in one round.",
         ),
     ] = Field(gt=0)
     rounds: Annotated[
@@ -200,102 +193,110 @@ class CZAmplitudeCfg(ConfigBase):
         FieldMeta(
             label="Rounds",
             unit="count",
-            description="Number of complete gain sweeps whose class counts are added.",
+            description="Enter how many times to repeat the whole scan.",
         ),
     ] = Field(default=1, gt=0)
     relax_delay: Annotated[
         float,
         FieldMeta(
-            label="Relaxation delay",
+            label="Relaxation wait",
             unit="µs",
             decimals=3,
-            description="Relaxation delay after each repetition.",
+            description="Enter the wait after each shot before the next preparation.",
         ),
     ]
 
     @model_validator(mode="after")
     def validate_pair(self) -> Self:
-        """Reject tone/line mismatches and invalid or degenerate gain axes before I/O."""
+        """Require both calibrated tones, each drive on its Xπ generator and playable gains."""
         validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        # A herald condition on a third tone cannot be read; report it before Run.
+        select_pair_tones(self.readout, self.reset, self.qubit1_tone, self.qubit2_tone)
         if (
             self.gate.pulse_qubit1.ch != self.x180_qubit1.ch
             or self.gate.pulse_qubit2.ch != self.x180_qubit2.ch
         ):
-            raise ValueError(
-                "Each CZ line must use its qubit's calibrated Xπ generator"
-            )
+            raise ValueError("Each drive must use its qubit's calibrated Xπ generator")
         scales = sweep2array(self.scale)
-        if len(scales) < 2 or np.any(scales < 0) or np.any(np.diff(scales) <= 0):
+        if len(scales) < 2 or scales[0] < 0 or np.any(np.diff(scales) <= 0):
+            raise ValueError("Gain multipliers must be nonnegative and increasing")
+        gain = max(
+            abs(float(pulse.gain))
+            for pulse in (self.gate.pulse_qubit1, self.gate.pulse_qubit2)
+        )
+        # The tolerance admits a stop of exactly 1 / gain after rounding.
+        if gain * scales[-1] > 1 + 1e-9:
             raise ValueError(
-                "Common gain scales must be nonnegative and strictly increasing"
+                f"Gain {gain:.4g} × multiplier {scales[-1]:.4g} exceeds full scale; "
+                f"stop at {1 / gain:.4g} or below"
             )
         return self
 
 
-def summarize_return(fit: CZReturnFit) -> CZAmplitudeAnalysis:
-    """Retain fit values for writeback, not the curve or per-scale counts.
-
-    fit supplies the selected return-oscillation calibration, uncertainty, quality
-    and unavailability reason. Return CZAmplitudeAnalysis with those same scalar
-    values and references; do not mutate fit, acquire or draw.
-    """
-    return CZAmplitudeAnalysis(
-        CZReturnSummary(
-            fit.scale,
-            fit.period,
-            fit.error,
-            fit.offset,
-            fit.contrast,
-            fit.fit_quality,
-            fit.reason,
-        )
-    )
-
-
-def analyze_return(
-    scales: NDArray[np.float64],
-    counts: NDArray[np.float64],
-) -> CZAmplitudeData:
-    """Fit P00 retaining other counts; raise ValueError for wrong count/axis shapes.
-
-    counts is (Ns,3,3), accumulated over completed rounds after any herald
-    selection. An unmeasured scale has NaN counts.
-    Fit only the contiguous prefix of measured scales with accepted shots, preserving
-    first-cycle proposal policy.
-    Wrong count/axis shapes raise ValueError. No cfg/library mutation occurs.
-
-    scales is the dimensionless amplitude multiplier axis. Return CZAmplitudeData
-    containing probabilities, accepted totals, completeness and the return fit;
-    leave all input arrays unchanged and draw nothing.
-    """
-    if counts.shape != (len(scales), 3, 3):
-        raise ValueError("CZ return requires scales (Ns,) and counts (Ns,3,3)")
-    accepted = counts.sum(axis=(-2, -1))
-    data = CZReturnData(
-        counts=counts,
-        probabilities=joint_probabilities(counts),
-        complete=np.isfinite(accepted) & (accepted > 0),
-        acquired_shots=accepted,
-        analyzed_shots=accepted,
-    )
-    fit = fit_return(scales, data.probabilities[:, 0, 0], data.complete, accepted)
-    return CZAmplitudeData(data, fit)
-
-
 def restore_result(data: GroupedLoadData[CZAmplitudeCfg]) -> CZAmplitudeResult:
-    """Restore count sums; old per-shot IQ files without sums raise ValueError.
+    """Restore summed counts with their gain multiplier axis from a native file.
 
-    data supplies the grouped sums variable and its persisted scan axes. Return
-    this experiment's Result with float64 class counts and its original axis
-    ordering. Missing variables and invalid data propagate load errors. Do not
-    mutate the loaded data, acquire or draw; no raw-IQ reconstruction is attempted.
+    Files without the sums variable raise ValueError. The loaded data is not
+    changed and no raw IQ is reconstructed.
     """
     sums = data.variable("sums")
-    return CZAmplitudeResult(sums.axes[2], sums.z.astype(np.float64))
+    return CZAmplitudeResult(
+        scales=sums.axes[2].astype(np.float64), sums=sums.z.astype(np.float64)
+    )
+
+
+def _build_program(
+    cfg: CZAmplitudeCfg,
+    scales: NDArray[np.float64],
+    readout_cfg: MuxReadout.Cfg,
+    reset_cfg: MuxResetCfg | None,
+    soccfg: QickConfig,
+) -> TimelineProgramV2:
+    """Compile reset if set → target state → drive → double Xπ → readout.
+
+    scales are the gain multipliers, scanned in hardware. readout_cfg and reset_cfg
+    must hold only the two qubits' tones.
+    """
+    builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
+    builder.add_loop("scale", len(scales))
+    x180_qubit1 = Pulse("x180_qubit1", cfg.x180_qubit1)
+    x180_qubit2 = Pulse("x180_qubit2", cfg.x180_qubit2)
+    readout = MuxReadout("readout", readout_cfg)
+    if reset_cfg is not None:
+        builder.emit(Reset("reset", reset_cfg, terminal=readout))
+
+    # Flip each qubit that the target state has in e.
+    builder.fork("default", into=["prepare_qubit1", "prepare_qubit2"])
+    if cfg.target_state[0] == "e":
+        builder.emit(x180_qubit1, timeline="prepare_qubit1")
+    if cfg.target_state[1] == "e":
+        builder.emit(x180_qubit2, timeline="prepare_qubit2")
+    builder.join("prepare_qubit1", "prepare_qubit2", into="default")
+
+    # Drive both lines together. A linear gain sweep drops the fraction of its integer
+    # step at every point, by a different share on each line; a table does not.
+    builder.fork("default", into=["drive_qubit1", "drive_qubit2"])
+    for name, pulse in (
+        ("drive_qubit1", cfg.gate.pulse_qubit1),
+        ("drive_qubit2", cfg.gate.pulse_qubit2),
+    ):
+        # A stop of 1 / gain can round to just above full scale.
+        gains = np.clip(float(pulse.gain) * scales, -1.0, 1.0)
+        table = TableParam("scale", gains.tolist())
+        builder.emit(Pulse(name, pulse, gain=table), timeline=name)
+    builder.join("drive_qubit1", "drive_qubit2", into="default")
+
+    # Start both contrast flips together and read after the longer one.
+    builder.fork("default", into=["contrast_qubit1", "contrast_qubit2"])
+    builder.emit(x180_qubit1, timeline="contrast_qubit1")
+    builder.emit(x180_qubit2, timeline="contrast_qubit2")
+    builder.join("contrast_qubit1", "contrast_qubit2", into="default")
+    builder.emit(readout, tag="terminal")
+    return builder.build()
 
 
 class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
-    """Common amplitude scan with count-sum persistence and first-return fit."""
+    """Scan the common gain multiplier of both CZ drives for one target state."""
 
     AXES_SPEC: ClassVar[GroupedAxesSpec[CZAmplitudeResult, CZAmplitudeCfg]] = (
         GroupedAxesSpec(
@@ -323,217 +324,225 @@ class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
             ),
             result_type=CZAmplitudeResult,
             cfg_type=CZAmplitudeCfg,
-            # ADR-0063: Replacing drive with gate requires a new cfg major.
-            cfg_schema_version="8.0",
+            # ADR-0063: Files without target_state restore as ee, which they measured.
+            cfg_schema_version="8.1",
             tag="two_qubit/cz_amplitude",
             result_builder=restore_result,
         )
     )
 
     def run(self, config: CZAmplitudeCfg, *, context: RunContext) -> CZAmplitudeResult:
-        """Acquire raw summed counts, without host round loops or per-shot IQ.
+        """Acquire reset if set → target state → two-line drive → double Xπ → readout.
 
-        The cfg is unchanged. Completed rounds survive cooperative cancellation.
-        Acquisition exceptions propagate unchanged. The stop signal carries only
-        stop requests and reason text.
-
+        Each repetition scans every multiplier in hardware, so all points gain shots
+        together. Return unnormalized counts of the completed rounds.
         """
-        # 1. Use one common scale axis to preserve the two drives' signed gain ratio.
+        # 1. Plan the axis and keep only the two qubits' tones.
         scales = sweep2array(config.scale)
-        # 2. Track joint gg return after the nominal B11 preparation and double-Xpi contrast.
-        fig, ax = context.plots.subplots(num="measurement")
-        ax.set(
-            xlabel=_X_LABEL,
-            ylabel=_RETURN_LABEL,
-            title=_TITLE,
+        readout_cfg, reset_cfg = select_pair_tones(
+            config.readout, config.reset, config.qubit1_tone, config.qubit2_tone
         )
-        viewer = live_errorbar(ax)
-        ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
+        confusions = qubit_confusions(
+            config.readout, config.qubit1_tone, config.qubit2_tone
+        )
+
+        # 2. Show the return probability with its shot error.
+        fig, ax = context.plots.subplots(
+            num="measurement", figsize=(12, 9), layout="constrained"
+        )
+        fig.suptitle(
+            _title(config.target_state, corrected=confusions is not None), fontsize=15
+        )
+        _label_axes(ax, config.target_state)
+        ax.set_prop_cycle(color=[to_hex("C1")])  # The color of the points in Analyze.
+        viewer = live_errorbar(ax, capsize=2, marker="s")
         fig.show()
 
         @context.plots.on_plot_thread
         def update_view(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
-            covariance = class_probability_covariance(sums.reshape(-1, 9))
-            errors = np.sqrt(covariance[:, 0, 0])
-            return viewer.set(scales, joint_probabilities(sums)[:, 0, 0], errors)
+            return viewer.set(
+                scales, *_return_probability(sums, confusions, config.target_state)
+            )
 
-        # 3. Sweep gains in hardware between simultaneous preparation and contrast; sum terminal class counts.
+        # 3. Acquire the whole scan in every round.
         buffer = SignalBuffer(
             (len(scales), 3, 3), dtype=np.float64, on_update=update_view
         )
-        builder = TimelineBuilder(
-            context.soccfg,
-            reps=config.reps,
-            relax_delay=config.relax_delay,
-        )
-        scale = builder.add_sweep("scale", config.scale)
-        drive_qubit1 = Pulse(
-            "cz_qubit1",
-            config.gate.pulse_qubit1,
-            gain=float(config.gate.pulse_qubit1.gain) * scale,
-        )
-        drive_qubit2 = Pulse(
-            "cz_qubit2",
-            config.gate.pulse_qubit2,
-            gain=float(config.gate.pulse_qubit2.gain) * scale,
-        )
-        readout = MuxReadout("readout", config.readout)
-        if config.reset is not None:
-            builder.emit(Reset("reset", config.reset, terminal=readout))
-        builder.fork("default", into=["prepare_qubit1_time", "prepare_qubit2_time"])
-        builder.emit(
-            Pulse("prepare_qubit1", config.x180_qubit1), timeline="prepare_qubit1_time"
-        )
-        builder.emit(
-            Pulse("prepare_qubit2", config.x180_qubit2), timeline="prepare_qubit2_time"
-        )
-        builder.join("prepare_qubit1_time", "prepare_qubit2_time", into="default")
-        builder.fork("default", into=["drive_qubit1_time", "drive_qubit2_time"])
-        builder.emit(drive_qubit1, timeline="drive_qubit1_time")
-        builder.emit(drive_qubit2, timeline="drive_qubit2_time")
-        builder.join("drive_qubit1_time", "drive_qubit2_time", into="default")
-        builder.fork("default", into=["contrast_qubit1_time", "contrast_qubit2_time"])
-        builder.emit(
-            Pulse("contrast_qubit1", config.x180_qubit1),
-            timeline="contrast_qubit1_time",
-        )
-        builder.emit(
-            Pulse("contrast_qubit2", config.x180_qubit2),
-            timeline="contrast_qubit2_time",
-        )
-        builder.join("contrast_qubit1_time", "contrast_qubit2_time", into="default")
-        builder.emit(readout, tag="terminal")
-        prog = builder.build()
-        axes = [
-            Classify("terminal", config.qubit1_tone),
-            Classify("terminal", config.qubit2_tone),
-        ]
+        prog = _build_program(config, scales, readout_cfg, reset_cfg, context.soccfg)
+        # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
+        classes = [Classify("terminal", 0), Classify("terminal", 1)]
         with Schedule(buffer, scope=context.scope) as sched:
             sched.run_acquire_summed(
                 prog,
                 context.soc,
-                reducer=shot_sums(prog, axes),
+                reducer=shot_sums(prog, classes),
                 rounds=config.rounds,
                 options=RunOptions(),
             )
-        buffer.trigger_update(flush=True)
-        # 4. Preserve raw nine-class counts and completed rounds without normalizing partial acquisition.
         return CZAmplitudeResult(scales, buffer.array)
 
     def analyze(
         self,
         source: RunRecord[CZAmplitudeCfg, CZAmplitudeResult],
-        options: None,
+        options: CZAmplitudeOptions,
         *,
         plots: Plots,
     ) -> CZAmplitudeAnalysis:
-        """Fit saved-count P00 on the complete measured prefix, never current cfg.
+        """Fit a cosine that starts at multiplier 0 and find where it completes one turn.
 
-        Coverage or numerical failure retains diagnostics with no proposal scale.
-        Missing saved cfg raises ValueError. No IQ reclassification occurs.
-
+        Points up to the first one without counts are fitted. If no full turn can be
+        reported, the figure keeps the points and gives the reason. A missing cfg or
+        mismatched count axes raise ValueError. Nothing is written back.
         """
-        # 1. Fit saved-count P00 on the complete measured scale prefix, retaining coverage failures.
-        del options
         cfg, result = source.cfg, source.result
         if cfg is None:
-            raise ValueError("CZ return analysis requires saved cfg")
-        if not np.array_equal(result.scales, sweep2array(cfg.scale)):
-            raise ValueError("CZ return scales must match saved cfg")
-        terminal = analyze_return(result.scales, result.sums)
+            raise ValueError("CZ amplitude analysis requires the saved cfg")
+        if result.sums.shape != (cfg.scale.expts, 3, 3):
+            raise ValueError("CZ amplitude counts must be multiplier × 3 × 3")
 
-        _plot_first_return(plots, result.scales, terminal)
-        _plot_joint_outcomes(plots, result.scales, terminal.data)
-        return summarize_return(terminal.fit)
-
-
-def _plot_first_return(
-    plots: Plots, scales: NDArray[np.float64], terminal: CZAmplitudeData
-) -> None:
-    """Overlay the existing cosine fit and selected first return on shot SEM points."""
-    fig, ax = plots.subplots(num="terminal_gg", figsize=(7, 4.8), layout="constrained")
-    fit = terminal.fit
-    finite = np.isfinite(fit.curve)
-    cov = class_probability_covariance(terminal.data.counts.reshape(-1, 9))
-    ax.errorbar(
-        scales,
-        terminal.data.probabilities[:, 0, 0],
-        yerr=np.sqrt(cov[:, 0, 0]),
-        fmt="." if finite.any() else ".-",
-        markersize=5,
-        color="C0",
-        label="Measured ± shot SEM",
-    )
-    if (
-        fit.period is not None
-        and fit.offset is not None
-        and fit.contrast is not None
-        and finite.any()
-    ):
-        xs = np.linspace(scales[finite][0], scales[finite][-1], 401)
-        ax.plot(
-            xs,
-            cosine(xs, fit.offset, fit.contrast, 1 / fit.period, 0),
-            "k-",
-            label="Fixed-phase cosine fit",
+        # 1. Undo readout errors if both matrices exist.
+        confusions = (
+            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
+            if options.readout_correction
+            else None
         )
-    if fit.scale is not None:
-        ax.axvline(fit.scale, color="C3", ls="--", label="Selected first return")
-    if fit.scale is not None and fit.error is not None:
-        diagnostic = f"First positive return = {fit.scale:.5g} ± {fit.error:.2g} a.u."
-    else:
-        diagnostic = fill(f"No return proposal: {fit.reason}", width=52)
-        if fit.period is not None:
-            diagnostic += f"\nFitted period = {fit.period:.5g} a.u."
-    if fit.fit_quality is not None:
-        quality = fit.fit_quality
-        r2, rms = quality.r2, quality.normalized_residual_rms
-        scores = [
-            f"R² = {r2:.3g}" if r2 is not None else "R² unavailable",
-            f"Normalized RMS = {rms:.3g}"
-            if rms is not None
-            else "Normalized RMS unavailable",
-        ]
-        errors = [
-            f"{name} {error:.2%}" if error is not None else f"{name} unavailable"
-            for name, error in quality.relative_parameter_errors.items()
-        ]
-        diagnostic += "\n" + " · ".join(scores)
-        diagnostic += "\nRelative fit SE: " + ", ".join(errors)
-    ax.set(xlabel=_X_LABEL, ylabel=_RETURN_LABEL, title=diagnostic)
-    ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.24), ncols=2)
-    fig.suptitle(_TITLE)
+        returned, sem = _return_probability(result.sums, confusions, cfg.target_state)
+
+        # 2. Fit the measured points from multiplier 0 up to the first gap.
+        errors = outcome_fit_errors(
+            result.sums, confusions, return_outcome(cfg.target_state)
+        )
+        gaps = np.flatnonzero(~np.isfinite(errors))
+        count = int(gaps[0]) if len(gaps) else len(errors)
+        scales = result.scales[:count]
+        rate = _fit_oscillation(
+            scales, returned[:count], errors[:count], decay=options.decay
+        )
+        answer = _full_turn(rate, result.scales[count - 1])
+
+        # 3. Draw the Live curve with the fit and the full turn.
+        fig, ax = plots.subplots(
+            num="cz_amplitude", figsize=(12, 9), layout="constrained"
+        )
+        title = _title(cfg.target_state, corrected=confusions is not None)
+        fig.suptitle(f"{title}\n{_headline(answer)}", fontsize=15)
+        _label_axes(ax, cfg.target_state)
+        ax.errorbar(
+            result.scales,
+            returned,
+            yerr=sem,
+            fmt="s-" if rate.parameters is None else "s",
+            color="C1",
+            markersize=5,
+            linewidth=1,
+            capsize=2,
+            label="Measured ± shot SEM",
+        )
+        if rate.parameters is not None:
+            dense = np.linspace(scales[0], scales[-1], 401)
+            decay = np.inf if rate.decay_time is None else rate.decay_time
+            ax.plot(dense, cosine(dense, *rate.parameters, decay), "k-", label="Fit")
+        if answer.scale is not None:
+            ax.axvline(answer.scale, color="C3", ls="--", label="One full turn")
+        fig.legend(loc="outside lower center", ncols=3)
+        return answer
 
 
-def _plot_joint_outcomes(
-    plots: Plots, scales: NDArray[np.float64], data: CZReturnData
-) -> None:
-    """Compare classified outcomes grouped by the first qubit at a shared scale."""
-    fig, _ = plots.subplots(
-        num="joint_return",
-        nrows=3,
-        figsize=(7, 8),
-        sharex=True,
-        sharey=True,
-        layout="constrained",
+def _title(target: TargetState, *, corrected: bool) -> str:
+    """Name the experiment as Run and Analyze both show it."""
+    note = " · Readout corrected" if corrected else ""
+    return f"CZ amplitude · Target {target}{note}"
+
+
+def _label_axes(ax: Axes, target: TargetState) -> None:
+    qubit1, qubit2 = ("ge"[state] for state in return_outcome(target))
+    ax.set(
+        xlabel="Common CZ gain multiplier",
+        ylabel=f"P({qubit1},{qubit2}) after double Xπ",
     )
-    covariance = class_probability_covariance(data.counts.reshape(-1, 9))
-    errors = np.sqrt(np.diagonal(covariance, axis1=-2, axis2=-1)).reshape(-1, 3, 3)
-    # Shared vertical scale lets the operator compare the same probabilities across panels.
-    for i, ax in enumerate(fig.axes):
-        for j, state in enumerate(_OUTCOMES):
-            ax.errorbar(
-                scales,
-                data.probabilities[:, i, j],
-                yerr=errors[:, i, j],
-                fmt=".-",
-                color=_OUTCOME_COLORS[i][j],
-                label=f"P({_OUTCOMES[i]},{state})",
-            )
-        ax.set(ylabel="Joint probability")
-        ax.set_title(f"Qubit1 classified {_OUTCOMES[i]}", pad=28)
-        ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1), ncols=3)
-        ax.margins(y=0.12)
-    fig.axes[-1].set_xlabel(_X_LABEL)
-    fig.suptitle(f"{_TITLE}\nTerminal outcomes after double Xπ")
+
+
+def _return_probability(
+    sums: NDArray[np.float64], confusions: Confusions | None, target: TargetState
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return the probability of an unchanged target and its shot standard error.
+
+    Both are (Ns,) and NaN where nothing was measured. confusions=None keeps the
+    measured fractions.
+    """
+    outcome = return_outcome(target)
+    selected = np.zeros((1, 3, 3))
+    selected[0][outcome] = 1
+    returned = joint_populations(sums, confusions).probabilities[..., *outcome]
+    variance = joint_covariance(sums, confusions, selected)[..., 0, 0]
+    return returned, np.sqrt(variance)
+
+
+def _fit_oscillation(
+    scales: NDArray[np.float64],
+    returned: NDArray[np.float64],
+    errors: NDArray[np.float64],
+    *,
+    decay: bool,
+) -> RabiRate:
+    """Fit a cosine that starts at multiplier 0; its rate counts turns per multiplier.
+
+    Every point must be measured. Without a usable fit, parameters is None and
+    reason says why.
+    """
+    reason = None
+    if len(scales) < 5:
+        reason = f"Only {len(scales)} multipliers before the first gap have counts; the fit needs five"
+    elif scales[0] != 0:
+        reason = "The scan must start at multiplier 0"
+    if reason is not None:
+        return RabiRate(None, None, reason, None, None, None)
+    # The multiplier takes the place of the duration: at a fixed length, the drive turns
+    # the state by an angle proportional to it. At 0 nothing turns, so the phase is fixed.
+    (rate,) = fit_duration_rates(
+        scales,
+        ReturnData(
+            values=returned[None],
+            complete=np.ones((1, len(scales)), dtype=np.bool_),
+            errors=errors[None],
+        ),
+        fit_phase=False,
+        decay=decay,
+    )
+    return rate
+
+
+def _full_turn(rate: RabiRate, last_scale: float) -> CZAmplitudeAnalysis:
+    """Report the multiplier of one full turn, or why the fit does not give one.
+
+    last_scale ends the fitted points. The turn is full where the phase reaches 360°.
+    With decay, the return peaks slightly before that.
+    """
+    if rate.parameters is None or rate.covariance is None:
+        return CZAmplitudeAnalysis(reason=rate.reason, fit_quality=rate.quality)
+    offset, contrast, turns, _ = rate.parameters
+    period = 1 / turns
+    reason = None
+    if period > last_scale:
+        reason = f"One full turn would take a multiplier of {period:.4g}; the fitted points end at {last_scale:.4g}"
+    elif contrast < 0:
+        reason = "The fitted return is lowest without a drive, not complete"
+    return CZAmplitudeAnalysis(
+        scale=period if reason is None else None,
+        period=period,
+        error=float(np.sqrt(rate.covariance[2, 2])) * period**2,
+        offset=offset,
+        contrast=contrast,
+        fit_quality=rate.quality,
+        reason=reason,
+    )
+
+
+def _headline(answer: CZAmplitudeAnalysis) -> str:
+    """Give the multiplier with its fit standard error, or why it is missing."""
+    if answer.scale is None or answer.error is None:
+        return fill(f"No full turn: {answer.reason}", width=105)
+    line = f"Gain multiplier = {with_error(answer.scale, answer.error)}"
+    if answer.fit_quality is not None and answer.fit_quality.r2 is not None:
+        line += f" · R² = {answer.fit_quality.r2:.3f}"
+    return line

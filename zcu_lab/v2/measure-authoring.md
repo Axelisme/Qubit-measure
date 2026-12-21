@@ -40,6 +40,7 @@
 Factory 從接收登錄的 `registry.templates` 取得持久範本。
 
 依命名慣例，用宣告模組相對 `zcu_lab/v2/` 的完整目錄作 key；同目錄有多個入口時，各加一段非空的 `/變體名`。分組目錄也包含在 key 裡，New Tab 按實際登錄的 key 分組。
+新實驗先按量什麼選家族，怎麼量寫成名稱後綴，例如 `two_qubit/rb_heralded` 放在 `two_qubit/rb` 旁邊；不另開以方法命名的家族。這條規則不要求既有實驗改名。使用者 2026-12-20 裁定，適用整個 repo 的新實驗。
 [路徑檢查](../../tools/README.md#registry-key-paths) 用同次成功登錄的來源比對，不看 Run 放在哪裡。偏離慣例只警告，不阻擋交付。
 2026-11-26，使用者說：「S2報錯就超過了，警告可以，這是慣例而不是規則，是為了方便維護而不是提供阻礙。」選項與理由見[實驗選單 key 路徑警告](../../docs/discussions/2026-11-26-registry-key-path-warning.md)。
 
@@ -101,6 +102,9 @@ Child key 保持 key，expression 在固定 env 求成數字後才存 Library。
 屏蔽欄位由生成器預設補回。提交與 draft 邊界見 ADR-0065、ADR-0008。
 
 Adapter 如需不同於 core 的欄位，Form 直接使用具名輸入型別，轉換由 adapter.run 擁有。
+例外：轉換要用固定 capture 的校準值時，由 Form 的 `to_cfg` 組出完整 cfg，放進輸入型別的 Hidden 欄位，
+adapter.run 直接用它。adapter.run 拿不到 capture，若改從 live point 補值，Run 會與表單顯示的不同。
+例如 [Conditional phase 的 Form](two_qubit/conditional_phase/form.py)。
 Form 沒有 extras／lower 容器。T2Ramsey／T2Echo 的 detune_ratio 與 CPMG 的
 min_length_us、max_length_us、length_points 都是輸入的頂層欄位。
 `onetone/freq` 的 sampling 是頂層選擇，由 run 轉回 core 的 sampling_mode 與 homophasal。
@@ -575,10 +579,13 @@ Mux Ramsey 保留原有的 T2、取樣與頻率相對誤差檢查，將斜坡檢
 
 已分類 counts 的 Analyze 只可使用該次保存的 confusion matrix。Saved-matrix reader 處理奇異矩陣；數值 solver 若發現有效點解成非有限值，整次回到分類比例。兩種情形各警告一次，不因只缺 shot SEM 取消校正。畫圖、摘要和寫回使用同一份分析資料，不各自重新判斷校正。Raman 與 STIRAP 的 Run 仍要求 centroid3，Analyze 只要完整 saved cfg 與合規 counts 即可在缺 classifier 時出圖；錯型仍拒絕。
 
-[Singleshot GE adapter](singleshot/ge/gui.py) 與 [mux GE adapter](mux/singleshot_ge/gui.py) 各以
+[Singleshot GE adapter](singleshot/ge/gui.py) 與 [mux GE adapter](mux/singleshot_ge/gui.py) 以
+[`support.singleshot.ge_review`](support/singleshot/ge_review.py) 的
 `ge_calibration_review_note` 判斷 Analyze 的初選與理由。它讀取 joint `FitQuality`，包括
 `relative_parameter_errors` 裡的寬度 `s` 和中心 `sg`、`se` 的相對誤差。
-`ge_post_review_note` 沿用這項判斷，並檢查 Post 混淆矩陣的 condition number。
+同模組的 `ge_post_review_note` 沿用這項判斷，並檢查 Post 混淆矩陣的 condition number。
+[Two-qubit single-shot GE adapter](two_qubit/singleshot_ge/gui.py) 一步分析完中心和半徑，直接用後者。
+它只在兩顆都有校準時提出一筆寫回。任一顆的中心偏移超過 g–e 距離的 10% 時在 `note` 提醒，不影響初選。
 這些初選判斷與 [GE 模型診斷](../../lib/zcu_tools/experiment/README.md#ge-模型診斷) 的
 `length_ratio_max_relative_error` 分開。
 
@@ -654,7 +661,7 @@ T1 有效值是非 bool 的有限正實數。Leaf 缺失／null 或沒有 captur
 Alias 未綁、namespace／path 錯誤與來源讀取故障保留 owner 錯誤，不當成缺值。
 不新增單次人工估計框架，也不把 30 µs 寫回為校準 T1。
 
-等待初值的適用範圍如下。Active reset 不自動縮短等待。
+等待初值的適用範圍如下。除了 `two_qubit` 的一般版，active reset 不自動縮短等待。
 
 | adapter 範圍 | relax_delay 初值 |
 | --- | --- |
@@ -662,6 +669,10 @@ Alias 未綁、namespace／path 錯誤與來源讀取故障保留 owner 錯誤�
 | JPA freq、flux、power、auto_optimize，共 4 個 qubit SNR adapter | 1*T1，缺 T1 時為 30 µs |
 | Twotone freq、power_dep、flux_dep，共 3 個頻譜 adapter | 維持 1 µs |
 | Lookback、Onetone freq／power_dep／flux_dep、Mux Onetone、JPA flux_onetone／check，共 7 個 | 維持各自原值 |
+| `two_qubit` 一般版（single-shot GE 除外） | `$mux.module.reset` 有設時 1 µs，否則 5*較長的 T1，缺 T1 時為 150 µs |
+| `two_qubit` heralded 版 | 1 µs，初態由 herald 量出 |
+
+`two_qubit` 兩列由使用者 2026-12-21 裁定：沒有 reset 又固定等 1 µs 時，上一發的激發會留到下一發，準備的態混在一起。二維掃描的時間見 [Two-qubit guide](two_qubit/guide.md#relaxation-wait)。
 
 普通 T1 的掃描終點為上述時間尺度的五倍，缺 T1 時為 150 µs。[Fast-flux T1](fastflux/t1/guide.md#sequence-and-key-settings) 的磁通脈衝時長 Stop 只從有效的校準 T1 推算，缺值時留給操作者填寫，不取 shot 間等待的初值。
 T1 with tone 的掃描終點依序使用歷史 t1_with_tone、普通 T1、30 µs，再乘五。

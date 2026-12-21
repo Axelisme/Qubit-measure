@@ -11,7 +11,7 @@
 | 設計 live plot 或 Analyze 圖 | [實驗呈現規則](figure-style.md) 的軸、色與誤差棒；下文的[即時圖工具](#即時圖工具)提供 artist 更新。 |
 | 掃單 resonator | [One-tone 家族](onetone/README.md) 列出 registry 入口與共用表單。 |
 | 配對兩顆 qubit、校準 CZ | [Two-qubit bring-up](two_qubit/guide.md) 的位置綁定和校準路線；從[實驗清單](#two-qubit-實驗清單)選入口。 |
-| 保留多類 herald 的結果 | [Heralded 家族](heralded/README.md) 列入口、分析目標與舊 Native 檔的載入方式。 |
+| 保留多類 herald 的結果 | [名稱帶 `_heralded` 的 two-qubit 實驗](#保留多類-herald-的實驗)列入口、分析目標與共用工具。 |
 | 量不依賴 classifier 的 T1 | [T1 covariance](twotone/time_domain/t1_cov/guide.md) 用雙發讀出的矩；[Readout chain T1](chain/t1/guide.md)（New Tab → chain → t1） 不需要 qubit drive。 |
 | 不等熱平衡就校準 π 與 π/2 gain | [Readout-chain amplitude Rabi](chain/amp_rabi/guide.md)（New Tab → chain → amp_rabi）掃驅動 gain，擬合讀出對之間的轉移機率。 |
 | 不等熱平衡就校準 π 與 π/2 長度 | [Readout-chain length Rabi](chain/len_rabi/guide.md)（New Tab → chain → len_rabi）掃 const 或 flat_top 的總長，擬合讀出對之間的轉移機率。 |
@@ -111,25 +111,56 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 
 `qubit1`、`qubit2` 是位置，不是元件名。[Mux 綁定驗證](support/measure/README.md#mux-綁定驗證)說明完整 group 如何驗證、如何在 ref／inline lowering 後核對 tone 數。操作員仍須按 [Two-qubit guide](two_qubit/guide.md#bind-qubit-positions-and-readout-tones) 核對接線及 tone 順序。FTF 控制鏈能執行不表示實機校準或 fidelity 已驗收。
 
-下表是普通入口，保存兩個位置的 9 格終端聯合計數。要篩單一初態或保存多類 herald 計數，從 [Heralded 實驗家族](heralded/README.md) 選對入口。
+下表是普通入口。除了 Two-qubit single-shot GE 保存逐 shot IQ，其餘都保存兩個位置的 9 格終端聯合計數。要篩單一初態，或保存多類 herald 計數，先看[保留多類 herald 的實驗](#保留多類-herald-的實驗)選對入口。
 
 | 實驗 | Registry key／guide |
 | --- | --- |
-| Joint readout | [`two_qubit/joint_readout`](two_qubit/joint_readout/guide.md) |
+| Two-qubit single-shot GE | [`two_qubit/singleshot_ge`](two_qubit/singleshot_ge/guide.md) |
 | Conditional phase | [`two_qubit/conditional_phase`](two_qubit/conditional_phase/guide.md) |
 | Chevron | [`two_qubit/chevron`](two_qubit/chevron/guide.md) |
 | Conditional spectroscopy | [`two_qubit/conditional_spectroscopy`](two_qubit/conditional_spectroscopy/guide.md) |
+| Conditional spectroscopy vs. coupler bias | [`two_qubit/conditional_spectroscopy_flux_dep`](two_qubit/conditional_spectroscopy_flux_dep/guide.md) |
 | Constructive phase | [`two_qubit/constructive_phase`](two_qubit/constructive_phase/guide.md) |
 | CZ amplitude | [`two_qubit/cz_amplitude`](two_qubit/cz_amplitude/guide.md) |
 | Idle ZZ | [`two_qubit/idle_zz`](two_qubit/idle_zz/guide.md) |
+| Idle ZZ vs. coupler bias | [`two_qubit/idle_zz_flux_dep`](two_qubit/idle_zz_flux_dep/guide.md) |
 | Local Z | [`two_qubit/local_z`](two_qubit/local_z/guide.md) |
 | Paired RB／IRB | [`two_qubit/rb`](two_qubit/rb/guide.md) |
-| CZ optimize | [`two_qubit/cz_optimize`](two_qubit/cz_optimize/guide.md) |
+
+### 保留多類 herald 的實驗
+
+只想篩選單一初態時，用普通實驗的 herald reset。此時 herald 分類只用來篩選，不保存成結果。兩種 `keep` 的格式和 Mux 條件見 [Program 的 Herald resets](../../lib/zcu_tools/program/v2/modules/README.md#herald-resets)，操作見 [Two-qubit guide](two_qubit/guide.md#herald-reset-and-dedicated-heralded-entries)。
+
+要分析多個初態時，選名稱帶 `_heralded` 的入口。它們直接取得 herald 與終端分類，不在 reset 階段丟掉其他初態。Native 保存每個已量座標的 81 格聯合計數：兩次讀出各有兩個 qubit，每個位置各分 g、e、Other。不保存逐 shot IQ。Herald Other 留在資料中，不進主估計；終端 Other 與缺類的處理查各 guide。
+
+| Registry key／guide | 分析入口 |
+| --- | --- |
+| [`two_qubit/conditional_spectroscopy_heralded`](two_qubit/conditional_spectroscopy_heralded/guide.md) | Herald 後輪替四種 X mask，按 herald ⊕ mask 分四組，各擬合一個谷。 |
+| [`two_qubit/conditional_spectroscopy_flux_dep_heralded`](two_qubit/conditional_spectroscopy_flux_dep_heralded/guide.md) | 同樣分四組，掃 coupler bias，四張熱圖共同找 integer 與 half flux。 |
+| [`two_qubit/conditional_phase_heralded`](two_qubit/conditional_phase_heralded/guide.md) | 同樣分四組，target 從 e 開始的組把 X/Y 反號後合併，找每個 CZ 條件相位 180° 的頻率。 |
+| [`two_qubit/local_z_heralded`](two_qubit/local_z_heralded/guide.md) | 同樣分四組，target 從 e 開始的組把 X/Y 反號，另一顆在 e 的組每個 CZ 扣 180°，共用斜率算出兩顆的 local Z 修正。 |
+| [`two_qubit/rb_heralded`](two_qubit/rb_heralded/guide.md) | 同樣分四組，各看是否回到自己的起點，每條曲線共用衰減速率，算出 CZ fidelity。 |
+
+用相同合成終端計數對照普通與 heralded 分析，只能核對計算，不能證明實機採集或準備等效。
+
+要從 MCP 執行 recipe，查 [`two_qubit_rb_heralded`](../recipes/two-qubit-guide.md#two_qubit_rb_heralded) 或 [`two_qubit_conditional_phase_heralded`](../recipes/two-qubit-guide.md#two_qubit_conditional_phase_heralded) 的輸入與報告。Recipe 報告與實驗的主估計不一定列相同的分類欄位。
+
+何時另開 heralded 實驗、何時只用遮罩，見 [ADR-0093〈保留獨立 heralded 實驗的條件〉](../../docs/adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件)。
+
+### Two-qubit 共用規則
+
+各實驗保有 cfg、Result、取數政策、Analyze、圖與 Form，普通版和 heralded 版也不互相 import。Core 與 Measure 接線依 [ADR-0072〈實驗計算與 GUI 接線〉](../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線) 分工。只有 two-qubit 實驗用的工具放在家族的私有模組，例如[Conditional phase](two_qubit/_conditional_phase.py) 與 [Local Z](two_qubit/_local_z.py) 兩版共用的分析、[RB](two_qubit/_rb.py) 兩版共用的序列平均、[目標態與沒被驅動時的終端結果](two_qubit/_target_state.py)、[四張熱圖共同對齊 coupler flux](two_qubit/_coupler_alignment.py)、[掃 bias 的圖用的單位與掃描前的值](two_qubit/_coupler_bias.py)和[標題的值與誤差取相同小數位](two_qubit/_value_text.py)。其他共用工具在 `zcu_lab.v2.support`：
+
+- [分類校準與計數](support/paired_counts.py)處理 paired 分類，不讀 alias。兩顆 qubit 的 3×3 矩陣由 `qubit_confusions` 取得；修正後的比例用 `joint_populations`，四種 X mask 合併用 `heralded_populations`，誤差用同名的 covariance 函式。擬合單一終端結果的標準誤用 `outcome_fit_errors`。
+- [Ramsey 相位](support/paired_ramsey.py)給 target 的 P(e) − P(g) 權重，並由 X、Y 投影算相位的變異。哪些組要反號由各實驗決定。
+- RB 的編排從[序列](support/paired_rb_sequence.py)和[排程](support/paired_rb_scheduling.py)查起；[paired RB analysis](support/paired_rb_analysis.py) 宣告 Notebook 也可 import 的 `RBOptions` 與 `RBEstimate`。
+- [相位迴歸工具](../../lib/zcu_tools/analysis/fitting/README.md#phase-regressions)提供斜率單位與週期代表值。
+- [Measure support 的 Mux 綁定](support/measure/README.md#mux-綁定驗證)驗固定表單 capture 和兩個位置。Readout 初值、是否要求 `$coupler` 及 gate 接線由各 leaf `form.py` 選擇，不共用整張 Form 工廠。改固定支援模組前查[重啟與重載邊界](measure-authoring.md#實驗重載)。
 
 ### Two-qubit 持久名稱
 
 - **校準來源。** `aliases.yaml` 把 point 的位置綁到實際元件。CZ gate 的 library key 與 slot 由 [Measure 支援的 CZ gate](support/measure/README.md#cz-gate)產生。手動保存與重測 Local Z 見 [Two-qubit guide](two_qubit/guide.md#save-the-coupler-gate-and-remeasure-local-z)。
-- **Native 軸和變數。** 以 [Joint readout 的 `AXES_SPEC`](two_qubit/joint_readout/core.py) 查 `sums` 和終端分類軸。CZ optimize 的 [普通 Result spec](two_qubit/cz_optimize/_result.py) 與 [Heralded Result spec](heralded/cz_optimize/_result.py) 分別宣告 tag、分類軸、起點資料與 `/docs/run_values` 的必填 `duration`（秒）。舊 CZ optimize 節點格式不相容；其他搬移前檔案可查 [Heralded 的載入對照](heralded/README.md#開新-tab-與載入搬移前的結果)。
+- **Native 軸和變數。** 以 [Idle ZZ 的 `AXES_SPEC`](two_qubit/idle_zz/core.py) 查 `sums` 和終端分類軸。Native tag 和 registry key 同名。以 `heralded/local_z` 存的檔案見[改名紀錄](../../docs/storage-format-history/2026-12-21-heralded-local-z-tag.md)。
 
 ## Mux flux maps
 

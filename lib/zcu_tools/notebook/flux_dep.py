@@ -32,7 +32,7 @@ class FluxDepPickerOptions:
 
     flux_half and flux_int are finite device-axis positions; None selects the
     line kernel's initial defaults. conjugate couples movement of both lines.
-    magnitude_only projects complex signals to magnitude for display/alignment.
+    magnitude_only displays the signal magnitude; alignment always uses complex IQ.
     These settings seed the preview; Done records its actual terminal state."""
 
     flux_half: float | None = None

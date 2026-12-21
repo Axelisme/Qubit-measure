@@ -118,6 +118,17 @@ def raw_shots_to_signal(
         raise ValueError(
             "singleshot raw conversion requires exactly one readout channel"
         )
-    (channel, raw) = next(iter(result.shots.items()))
-    iq = raw[..., 0, :] / float(program.ro_chs[channel]["length"])
+    return adc_shots_to_signal(result, program, next(iter(result.shots)))
+
+
+def adc_shots_to_signal(
+    result: ShotResult, program: TimelineProgramV2, ro_ch: int
+) -> NDArray[np.complex128]:
+    """Convert one ADC's first visible read to (points, reps) complex IQ.
+
+    ro_ch is an ADC channel number in result. Divide by its integration length
+    from the originating program, without offset subtraction. Shots rejected by
+    a herald are still included; apply result.mask to drop them.
+    """
+    iq = result.shots[ro_ch][..., 0, :] / float(program.ro_chs[ro_ch]["length"])
     return np.asarray(iq[..., 0] + 1j * iq[..., 1], dtype=np.complex128)

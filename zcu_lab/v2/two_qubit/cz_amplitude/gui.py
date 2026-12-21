@@ -1,4 +1,4 @@
-"""Fixed-capture CZ amplitude calibration and gate writeback."""
+"""Measure adapter for CZ amplitude."""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -14,7 +14,6 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackItem,
     WritebackRequest,
 )
-from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.measure.cz_gate import cz_gate_writeback_items
@@ -23,69 +22,60 @@ from .core import (
     CZAmplitudeAnalysis,
     CZAmplitudeCfg,
     CZAmplitudeExp,
+    CZAmplitudeOptions,
     CZAmplitudeResult,
-    CZReturnSummary,
 )
-from .form import make_form
+from .form import CZAmplitudeInput, make_form
 
 CZAmplitudeRun: TypeAlias = RunRecord[CZAmplitudeCfg, CZAmplitudeResult]
 
 
 def _analyze(
-    req: AnalyzeRequest[CZAmplitudeRun, None], *, plots: Plots
+    req: AnalyzeRequest[CZAmplitudeRun, CZAmplitudeOptions], *, plots: Plots
 ) -> CZAmplitudeAnalysis:
-    """Use saved cfg/counts for joint return, fixed-phase fit and named plots."""
-    return CZAmplitudeExp().analyze(req.run_result, None, plots=plots)
+    """Analyze saved source cfg/counts, never the current Form or library."""
+    return CZAmplitudeExp().analyze(req.run_result, req.analyze_params, plots=plots)
 
 
 def _get_writeback_items(
     req: WritebackRequest[CZAmplitudeRun, CZAmplitudeAnalysis],
 ) -> Sequence[WritebackItem]:
-    return amplitude_writeback(
-        req.run_result.cfg, req.analyze_result.fit, req.ctx.parameters
-    )
+    """Propose the source gate and slot with both gains times the fitted multiplier.
 
-
-def amplitude_writeback(
-    cfg: CZAmplitudeCfg | None,
-    fit: CZReturnSummary,
-    parameters: DocumentSetCapture | None,
-) -> Sequence[WritebackItem]:
-    """Propose the source CZ gate and its slot using the first fitted return.
-
-    Multiply each Run pulse's signed gain by the same fitted scale. Keep the
-    other gate fields, including local Z corrections. Missing Run/Load capture
-    raises ValueError. Missing cfg or an unavailable fit returns no rows.
-    The proposal leaves the source cfg and the library unchanged.
+    Frequencies, lengths, phases, the gain ratio and both local Z corrections stay.
+    Missing Run/Load capture raises ValueError; a missing cfg or full turn returns
+    no rows.
     """
+    parameters = req.ctx.parameters
     if parameters is None:
         raise ValueError("CZ amplitude writeback requires captured parameters")
-    if cfg is None or fit.scale is None:
+    cfg, scale = req.run_result.cfg, req.analyze_result.scale
+    if cfg is None or scale is None:
         return []
-    gate = cfg.gate
     return cz_gate_writeback_items(
-        gate,
+        cfg.gate,
         parameters,
-        description="CZ gate with first-return signed gains",
+        description="CZ gate with both gains set for one full turn",
         field_updates=(
-            ("pulse_qubit1.gain", float(gate.pulse_qubit1.gain) * fit.scale),
-            ("pulse_qubit2.gain", float(gate.pulse_qubit2.gain) * fit.scale),
+            ("pulse_qubit1.gain", float(cfg.gate.pulse_qubit1.gain) * scale),
+            ("pulse_qubit2.gain", float(cfg.gate.pulse_qubit2.gain) * scale),
         ),
     )
 
 
-def run(
-    cfg: CZAmplitudeCfg, *, context: RunContext
-) -> RunRecord[CZAmplitudeCfg, CZAmplitudeResult]:
-    """Run the experiment and retain its actual configuration."""
-    return RunRecord(cfg=cfg, result=CZAmplitudeExp().run(cfg, context=context))
+def run(inp: CZAmplitudeInput, *, context: RunContext) -> CZAmplitudeRun:
+    """Run the settings the Form built and retain them with the counts."""
+    if inp.cfg is None:
+        raise ValueError("CZ amplitude input must come from its Form")
+    return RunRecord(cfg=inp.cfg, result=CZAmplitudeExp().run(inp.cfg, context=context))
 
 
 def _summary_lines(source: CZAmplitudeRun) -> tuple[str, ...]:
+    """Display the retained cfg's target state and shots per point."""
     cfg = source.cfg
     if cfg is None:
         return ()
-    return (f"Reps×Rounds {cfg.reps}×{cfg.rounds}",)
+    return (f"Target {cfg.target_state}", f"Reps×Rounds {cfg.reps}×{cfg.rounds}")
 
 
 DEFINITION = Adapter(
@@ -94,6 +84,9 @@ DEFINITION = Adapter(
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(
-        fn=_analyze, writeback=_get_writeback_items, summary_lines=_summary_lines
+        fn=_analyze,
+        options=lambda source, env: CZAmplitudeOptions(),
+        writeback=_get_writeback_items,
+        summary_lines=_summary_lines,
     ),
 )

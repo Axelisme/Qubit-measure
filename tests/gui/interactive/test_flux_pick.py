@@ -80,6 +80,27 @@ def test_set_lines_accepts_close_pair_and_rejects_invalid_pair_without_undo_loss
     assert session.undo() == previous
 
 
+@pytest.mark.parametrize("magnitude_only", [False, True])
+def test_auto_align_compares_complex_iq_in_either_display(magnitude_only: bool) -> None:
+    # A strong phase is mirrored about 0.4, a weak dip in the magnitude about 0.6.
+    devs = np.linspace(-5.0, 5.0, 51)
+    freqs = np.linspace(4.0, 5.0, 41)
+    line = 4.2 + 0.03 * (devs[:, None] - 0.6) ** 2
+    dip = 0.02 / (1 + ((freqs - line) / 0.05) ** 2)
+    phase = 0.2 * (devs[:, None] - 0.4) ** 2
+    signals = np.asarray(np.exp(1j * phase) * (1 - dip), dtype=np.complex128)
+    seed = FluxPickState(flux_half=0.6, flux_int=-4.0, magnitude_only=magnitude_only)
+    picker = SharedFluxPickPlugin(
+        FluxPickInputs(signals, devs, freqs),
+        seed,
+        build_result=lambda state: state,
+    )
+
+    half, _integer = picker.calculate_alignment(seed)
+
+    assert half == pytest.approx(0.4, abs=0.06)
+
+
 @pytest.mark.parametrize("integer", [0.0625, 0.0])
 def test_auto_align_commits_close_candidate_but_rejects_coincidence(plugin, integer):
     class CalculatedAlignment(SharedFluxPickPlugin[FluxPickState]):

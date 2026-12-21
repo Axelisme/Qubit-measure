@@ -17,6 +17,8 @@ basis:
 
 2026-11-23，designer 將三個 phase 入口的 contrast 誤差棒排作獨立改動，依使用者已定的[可推導誤差棒規則](../adr/0092-experiment-figure-presentation.md#能推導的誤差棒都畫)。Local Z、普通及 heralded Conditional phase 的 Analyze 和 Live 都畫 ±1 shot SEM。Live 另加 contrast 圖，原有相位圖保留。
 
+使用者 2026-12-20 裁定兩版 Conditional phase 和兩版 Local Z [只留相位圖](2026-11-23-phase-figures-physics-order.md#結論)，不再畫 contrast，本篇的圖和誤差棒都已移除。訊號變弱時，只看得到相位的誤差棒變長。
+
 ## 為什麼 Live 也要畫
 
 [前次重排把 contrast 的棒留到續作](2026-11-23-phase-figures-physics-order.md#留下的問題)。當時 Analyze 的 X/Y 與相位有棒，向量長度只畫中心，Live 沒有 contrast 診斷。只改 Analyze，操作員採集中仍看不到 contrast 的抽樣誤差。Conditional phase 的 Live contrast 取最新有完整 X/Y 對的 train，不必等整個頻點的相位擬合。
@@ -25,4 +27,4 @@ basis:
 
 ## 依據與限制
 
-一階近似在弱 contrast 可能偏小，不能當作顯著性判準，也不含分類器或擬合參數的不確定度。原始裁決未入庫。[Local Z 的讀圖說明](../../zcu_lab/v2/two_qubit/local_z/guide.md#read-the-figures)列出棒的量義及何時只畫點。
+一階近似在弱 contrast 可能偏小，不能當作顯著性判準，也不含分類器或擬合參數的不確定度。原始裁決未入庫。
