@@ -125,7 +125,7 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### Recipe 寫回審查圖
 
-**規則。** 寫回題的圖是當次分析的證據，不是正式存檔。GUI 提供已提交的分析圖；MCP 保管當次審查 PNG，首次交付問題時附圖，服務關閉才清理。正式存檔仍由 GUI owner 核對 Run，recipe 收尾保存進入區塊時固定的 Run，收據歸到該 Run。暫存圖不影響正式圖的路徑或存檔成敗，見 [Measure MCP〈Recipe 與 execution〉](../../lib/zcu_tools/mcp/measure/execution.md#寫回題與審查圖)的圖、固定 Run 與 Save 診斷。
+**規則。** 寫回題的圖是當次分析的證據，不是正式存檔。GUI 提供已提交的分析圖；MCP 保管當次審查 PNG，首次交付問題時附圖，服務關閉才清理。正式存檔仍由 GUI owner 核對 Run，recipe 收尾保存進入區塊時固定的 Run，收據歸到該 Run。暫存圖不影響正式圖的路徑或存檔成敗，見 [寫回題與審查圖](../../lib/zcu_tools/mcp/measure/execution.md#寫回題與審查圖)、[固定 Run](../../lib/zcu_tools/mcp/measure/recipe-authoring.md#保存-run)與 [Save 診斷](../../lib/zcu_tools/mcp/measure/execution.md#保存收據)。
 
 **依據。** 使用者 2026-12-04 裁定[審查圖與正式存檔分開](../discussions/2026-12-04-recipe-review-figures.md)，同日確認[收尾固定 Run 與收據歸屬](../discussions/2026-12-04-recipe-run-save-scope.md)。
 

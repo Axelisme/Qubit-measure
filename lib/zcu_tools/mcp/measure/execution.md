@@ -2,13 +2,16 @@
 
 # Recipe 與 execution
 
-## 逾時與重連
+## Timeouts and reconnection
 
-- 同一 MCP session 只等到 timeout：按 [Runtime 與回覆](#runtime-與回覆)用原 execution ID 續等，不重送工作。
-- GUI 連線中斷：按[連線與觀察](operations.md#連線與觀察)重新取得控制狀態，從 `status().running` 找新的 operation handle。查 GUI 工作與查本地 execution 用不同的等待目標，見 [Runtime 與回覆](#runtime-與回覆)。
-- 換了 MCP session：舊 execution ID 不能在新 session 續等。以 GUI 現況和已取得的收據核對結果，不能把[斷線](operations.md#傳輸與關閉)當成取消。
+A timeout ends the wait, not the work. Do not resend the original command. Choose the [wait target](#runtime-與回覆) you received:
 
-要停止工作，先查[取消與缺參](#取消與缺參)。要改 Recipe 本身，讀[作者 API](recipe-authoring.md#作者-api)。
+- Local execution: in the same MCP session, call `status(execution=...)` or resume with `wait(execution=...)`. A new MCP session cannot look up the old execution ID.
+- GUI operation: while the connection is intact, resume with `wait(op=...)`. After a disconnect, [reconnect and check the GUI](operations.md#連線與觀察). Find the matching live operation in `status().running` and use its new handle. The old handle is invalid.
+
+If the operation is no longer listed, check the relevant tab, device or SoC snapshot. For Run or Analyze, compare [result provenance](../../gui/app/measure/remote/README.md#completion-and-provenance) in `tab.snapshot` with the original request. An MCP handle is not a native ID. Check [Save receipts](#保存收據) for individual files and [writeback receipts](operations.md#分析互動與寫回) for submitted changes.
+
+Report the outcome as unknown if the evidence cannot be tied to the original operation. Neither absence from `running` nor an accepted [cancellation request](#取消與缺參) proves that cleanup finished.
 
 ## 執行 recipe 檔
 
@@ -108,7 +111,7 @@ Status 的 live_paths 會讀 GUI 當前 scope，其餘 captured detail 不重讀
 包含 completed、failed、cancelled 與 needs_parameters。索引不含 standalone analysis。
 超出最近 10 筆的 recipe 仍可用 `status(execution, detail="full")` 按 ID 查詢。
 [Standalone analysis 摘要](execution_reply.py)的 `steps`、`analysis` 與 `writeback.stages` 只列當次執行的 stage。`run_id` 取當次捕捉的 Save report；沒有 report 時為 null，不能用它判斷是否發布分析或保存成功。
-以 `wait(op=...)` 等待已知的 GUI operation handle。可從 `running` 取得 handle；終局已交付時，只要 GUI 還保留該 handle 就可查結果。`wait(execution=...)` 等本地後續處理與當次 image 交付。活著的 GUI operation 沒有取消 hook 時，`cancel(op=...)` 回 `not_cancellable`。
+以 `wait(op=...)` 等待已知的 GUI operation handle。可從 `running` 取得 handle；操作結束後，只有原連線的 handle 映射仍有效且 GUI 保留終局時，才能用該 handle 查結果。`wait(execution=...)` 等本地後續處理與當次 image 交付。活著的 GUI operation 沒有取消 hook 時，`cancel(op=...)` 回 `not_cancellable`。
 Recipe 正在 Run 取數時，`status(execution)` 讀取 GUI 的 `progress` bars，`wait(execution)` 使用同一 Run 最近一次由 status 取得的進度。
 若有 ETA，`eta_s` 取各 bar 的最大秒數。當前 Run 尚無進度快照或取數已結束時，省略兩欄。
 `wait.timeout` 單位為秒，範圍 0–300，預設 60。逾時回目前狀態，不取消工作。

@@ -119,11 +119,10 @@ Owner 在同一個 tracked Primary／Post operation 驗證並套用更新，不�
 省略 stage 或傳 `None` 會詢問所有已分析階段的候選。
 指定階段尚未完成分析時，helper 在讀取候選前向 recipe 作者拋出 `WritebackStageNotAnalyzedError`。
 Recipe 可按任意順序多次呼叫 `ask_writeback`。空候選直接返回略過決定。
-單 qubit 與 mux GE recipes 都在 Primary 分析後先詢問並處理該階段的寫回，再分析 Post 並詢問 Post 的寫回。
 
 回答格式、拒絕原因和圖片交付見[寫回題與審查圖](execution.md#寫回題與審查圖)。
 
-`tab.accept_writeback(decision.selections)` 把選取與覆寫交給 GUI owner，使用當下 draft 的值與目的地。
+回答本身不授權寫入。呼叫 `tab.accept_writeback(decision.selections)` 才將已捕捉候選的 ID 與覆寫一次交給 GUI owner。
 每次詢問都替換該 tab 的 proposal。作者只可接受最新 proposal 的候選。
 不在最新 proposal 或重複的 ID 會在第一筆寫入前拋出 `InvalidWritebackSelectionError`。
 要接受已不在最新 proposal 的候選，先重新詢問其 stage。

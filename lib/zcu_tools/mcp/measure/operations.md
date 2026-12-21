@@ -2,7 +2,7 @@
 
 # Measure MCP 操作參考
 
-工具選擇與共用術語見 [Measure MCP](README.md)。已送出工作但沒收到結果時，先查[逾時與重連](execution.md#逾時與重連)。
+工具選擇與共用術語見 [Measure MCP](README.md)。已送出工作但沒收到結果時，先查[逾時與重連](execution.md#timeouts-and-reconnection)。
 
 ## 連線與觀察
 
@@ -239,8 +239,7 @@ Post 結果讀取失敗時，execution 回覆保留同一份 `recovery`；依 [R
 
 `tab_interact(tab, payload?, timeout?)` 不帶 payload 時讀 committed state、commands、info、preview_active 與圖，
 不改焦點。帶 `{"command": ..., "args": ...}` 時，從 committed state 的 commands 選動作，GUI 驗證後跟隨 Analysis pane。
-`done` 由原 operation 的 owner 接著處理。它接受頂層 `timeout`，recipe 預設 300 秒，
-standalone analysis 預設 60 秒。GUI 確認後，當前互動從待辦移除，並在等待期限內回傳下一個交接或終態。
+`done` 由原 operation 的 owner 接著處理。頂層 `timeout` 在 standalone analysis 預設 60 秒。Recipe 的等待預算見 [Runtime 與回覆](execution.md#runtime-與回覆)。GUI 確認後，當前互動從待辦移除，並在等待期限內回傳下一個交接或終態。
 純讀與 command 都要求 holder，owner-loop commit 依序生效，沒有自動 retry。
 純讀回傳 PNG 不會發布原生 frame。互動畫布的座標契約見
 [Measure：Figure presentation](../../gui/app/measure/README.md#figure-presentation)。
@@ -276,12 +275,8 @@ not_started 與失敗 stage 的不確定性。
 查詢回完成列的 item ID、實際值、concrete target 與固定 entry_name／point。
 Receipt 只保留在 GUI 生命週期內，查詢不重新讀取當前 draft 或目的地。
 Recipe `accept_writeback` 的 receipt 也保留 submission_id／recovery，逾時回 unknown。
-它的 items 仍是 confirmed IDs 對應的原捕捉候選，不取代 owner 的實際值 receipt。
+Recipe 的提交時機、`items` 和 `WritebackDestination` 見[寫回決定](recipe-authoring.md#寫回決定)。
 
-Recipe 的 captured 問答與這個當前 draft 工具不同。
-Recipe 呼叫 `accept_writeback(selections)` 時，才將已捕捉候選的 IDs 及覆寫一次交給 owner。
-回答本身不授權寫入。
-Destination.path 保留 owner actual_path，entry_name 與 point 只報 preview 當下位置。
 原生 preview 和 receipt 的位置欄位見 [Measure RPC〈Captured writeback〉](../../gui/app/measure/remote/README.md#captured-writeback)。未開 entry 仍可預覽合法 draft，此時 current 為 null。Apply 重新選當下作用中文件組，未開 entry 的非空寫入以 no_context 拒絕。缺歷史來源不擋不依賴該來源的提案，見 [ADR-0008〈Writeback proposal 與提交〉](../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
 Recipe 型別與 execution 投影沿用這些欄位，固定來源與 opaque path 不變。
 元素 index／name 由 lab owner 明確提供，framework 不從 row offset 或 participants 猜 identity。
@@ -292,7 +287,7 @@ Reserved 不代表已保存，run_id 存在也不代表任一輸出成功。
 指名產物重存同一 run 會覆寫 native 成員，Labber 另產新檔。
 查詢不 stat 檔案、不補存，也不累積跨次成功路徑。
 Standalone 分析的當次回覆可附記憶體中的 MCP image content。Standalone `status` 回傳已捕捉的摘要與收據。
-之後用 `tab.get_figure` 讀 GUI 當下圖。Recipe 寫回題的首次交付（包含由 `status` 首次收到）則附審查圖與暫存路徑，見 [寫回題與審查圖](execution.md#寫回題與審查圖)。
+之後用 `tab.get_figure` 讀 GUI 當下圖。Recipe 的圖片交付見 [寫回題與審查圖](execution.md#寫回題與審查圖)。
 
 用 `draft_read`、`draft_describe` 或 `draft_edit` 讀寫尚未提交的候選。指定
 `target={"kind":"writeback","tab_id":"t3","pane":"analysis","id":"ml-1"}`。

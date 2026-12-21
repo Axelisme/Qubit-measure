@@ -5,14 +5,14 @@
 ## 按工作查閱
 
 - 連接 GUI：先讀[連線與觀察](operations.md#連線與觀察)。要啟動新程序時，再查 [Startup scripts](operations.md#startup-scripts)。設定裝置或查 adapter guide 時讀 [Setup 工具](operations.md#setup-工具)。
-- 追蹤工作：逾時或斷線先查[如何接續觀察](execution.md#逾時與重連)。要停止工作或查缺參，讀[取消與缺參](execution.md#取消與缺參)。
+- 追蹤工作：逾時或斷線先查[如何接續觀察](execution.md#timeouts-and-reconnection)。要停止工作或查缺參，讀[取消與缺參](execution.md#取消與缺參)。
 - 執行量測：查[執行 Recipe 檔](execution.md#執行-recipe-檔)、[Workflow tools](operations.md#workflow-tools) 或[分析、互動與寫回](operations.md#分析互動與寫回)。改草稿讀 [Tab cfg 協定](operations.md#tab-cfg-協定)，改持久文件讀 [Point 檔案讀寫](operations.md#point-檔案讀寫)。
 - 編寫 Recipe：從[作者 API](recipe-authoring.md#作者-api)查輸入宣告、分析、保存與[取消時的收尾](recipe-authoring.md#取消與錯誤)。
 - 維護 GUI 程序內的方法：讀[程序內 RPC 與 MCP 的分工](#程序內-rpc-與-mcp-的分工)。
 
 以下文件用 holder 指目前持有 GUI 控制權的身份，用 capture 指 tab 或操作固定使用的來源，用 pane 區分 Primary 與 Post 分析。Admission 是 GUI 接受操作前的檢查。原生回覆指 GUI RPC 本身的回覆，尚未由 MCP 封裝。
 
-其他操作查[具名視窗](operations.md#具名視窗)、[Context snapshot](operations.md#context-snapshot)與[日常和細部操作](operations.md#日常與細部操作)。
+建立 library 範本前，先讀 [Library template RPC](operations.md#library-template-rpc)。其他操作查[具名視窗](operations.md#具名視窗)、[Context snapshot](operations.md#context-snapshot)與[日常和細部操作](operations.md#日常與細部操作)。
 
 ## 固定工具與 RPC
 

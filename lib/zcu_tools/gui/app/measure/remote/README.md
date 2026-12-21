@@ -23,9 +23,13 @@ NDJSON frame、共用 queue、response delivery 與編碼失敗見 [Shared GUI�
 
 ### SoC replies
 
+MCP 全域狀態與 `soc.info` 的分工見 [Runtime 與回覆](../../../../mcp/measure/execution.md#runtime-與回覆)。
+
 `soc.connect(kind="remote", ip, port)` 在 board 安裝後回 `{soc: {description}}`；失敗不卸載原 board。`soc.info` 回 `description`、`address` 和 `port`；直接安裝的 board 後兩者為 null。`include_cfg=true` 另回完整 QICK `cfg`。沒有 SoC 回 `precondition_failed`。裝置與 SoC 的 owner 契約見 [Session〈SoC 配對與釋放〉](../../../session/README.md#soc-配對與釋放)。
 
 ## Authority and dispatch
+
+MCP 如何查控制權與接手連線，見[連線與觀察](../../../../mcp/measure/operations.md#連線與觀察)。
 
 握手及需要的 `auth` 後，用 `control.connect` 設定 socket 的 `label`（預設 `agent`）和 `mode`（預設 `owner`）。未設定前可讀 readonly methods、`rpc.catalog` 和 `control.status`，寫入回 `not_holder`、acquire／release 回 `readonly_connection`。同設定重複 connect 無作用；換 label 或 mode 會回 `invalid_params`，須重連。Label 不是 credential。
 
@@ -96,6 +100,8 @@ Recipe 作者怎麼用 `read`、`set`、`select`、`command`、override 和 `che
 `tab.refresh_sources` 保留原稿；`tab.reset_cfg` 重建 defaults。兩者可帶單次 `aliases` 覆寫，回 unwrapped `input` 及 logical `values`／`errors`，不寫全域 aliases。讀取與來源更新規則見 [ADR-0065〈固定來源與 Form library key〉](../../../../../../docs/adr/0065-cfg-editing.md#固定來源與-form-library-key)。硬體占用和儀器讀取失敗回 `precondition_failed`，`reason` 分別是 `device_busy` 和 `device_read_failed`，`message` 與 GUI 使用同一段訊息。
 
 ## Startup scripts
+
+MCP 的啟動參數與腳本選擇見 [Startup scripts](../../../../mcp/measure/operations.md#startup-scripts)。
 
 `connect(script=...)` 只對新啟動的 GUI 傳腳本，不在 attach 重跑；attach 帶明示腳本選項會被拒。啟動旗標與可信範圍見 [ADR-0064〈Measure 啟動腳本〉](../../../../../../docs/adr/0064-process-startup.md#measure-啟動腳本)。RPC ready 不表示背景 startup 已結束；Run 仍等終局，啟動錯誤和清理見 [Measure〈Composition root〉](../README.md#composition-root)。
 
