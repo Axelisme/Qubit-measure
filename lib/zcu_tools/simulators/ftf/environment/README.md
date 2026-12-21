@@ -10,6 +10,9 @@
 
 ## 執行資源與選路入口
 
+- 從 Program 追到模型，讀[控制轉換](#control-conversion)和 [FTF 固定座標模型](../physics/README.md)。
+- 查 ADC 路由、取樣與近似，從[讀出與取樣](#readout-and-sampling)開始。要追跨次讀出的布居，讀[腔驅動與投影續算](#cavity-drives)。
+
 `ftf` 的 `workers` 是環境內 Evolution 的平行寬度，直接呼叫預設為 1。GUI、Notebook 怎麼留 CPU 給主機，見 [lab 的 workers 設定](../../../../../zcu_lab/simulation_envs/README.md#workers-與-startup-preparation)；平行和 BLAS 限制見 [Evolution 的執行契約](../../../simulate/evolution/README.md#accuracy-failures-and-lifecycle)。
 
 `families` 限制 FTF 交給 Evolution 的 spans，含第一個控制或非零探測音起的投影續算。兩者都沒有的讀出間隔不走選路。未知名稱在建構時拒絕。`history` 可借用同一個 `RoutingHistory` 跨模型重建，FTF 關閉時不清除借來的 history。取數結束後才清它；清除不重設抽樣或時鐘。FTF 不提供每段指定算法的工廠參數。候選、guard 及沒有可用算法時如何處理，見 [ADR-0078 的 Evolution 邊界](../../../../../docs/adr/0078-evolution-module-boundary.md)和 [Evolution〈Decision graph〉](../../../simulate/evolution/README.md#decision-graph)。哪些機制值得加入、哪些條件只保證能算，見 [ADR-0086](../../../../../docs/adr/0086-simulator-charter.md#支援格與模擬器邊界)。
@@ -114,29 +117,15 @@ FTF 用 PFB 篩選前的物理 tones 呼叫 [ADC 殘場診斷](../../../simulate
 
 ### 讀出的 MIST
 
-FTF 用 [`cavity_photons`](../../../simulate/adc/README.md#cavity-span) 取得各 DC 態的兩腔光子數，再查[光子躍遷表](../physics/README.md#光子躍遷表)。單次讀出也算，並按 [ADR-0094〈Projective chain〉](../../../../../docs/adr/0094-simulation-readout.md#projective-chain) 的共同窗分配轉移。成形讀出的 MIST 只用合成脈衝驗過。光子上限、適用 DC 點和格點誤差見[光子躍遷表的適用界線](../physics/README.md#光子躍遷表的適用界線)。
+FTF 用 [`cavity_photons`](../../../simulate/adc/README.md#cavity-span) 取得各 DC 態的兩腔光子數，再查[光子躍遷表](../physics/README.md#光子躍遷表)。單次讀出也算，並按 [ADR-0094〈Projective chain〉](../../../../../docs/adr/0094-simulation-readout.md#projective-chain) 的共同窗分配轉移。成形讀出的 MIST 只用合成脈衝驗過。光子上限和適用 DC 點見[光子躍遷表的適用界線](../physics/README.md#光子躍遷表的適用界線)。
 
 觸發讀出和未觸發的腔音共用按場振幅變化細分的中點積分，取點保留脈衝邊界和觸發讀出窗中點。從真空起算的觸發讀出若全部是同時開關的平頂音，且任兩音間距至少為最寬腔線寬的 100 倍，才考慮拆音。在每個取樣格點、DC 態與腔中，除最強音外的場振幅合計須不超過 0.5；符合時各音的腔場獨立求解，再合計光子數。其餘多音情況保留拍頻網格；帶殘場的段不拆音。一個區間的場在兩端都高於查表上限，且超出的幅度大於或等於場變化時，不因該場再細分；跨過上限的場照常細分。兩腔的額外積分率先相加，再轉成 MIST 的轉移矩陣。觸發讀出窗前半的轉移進入當次起始布居；窗後的轉移和剩餘自由等待合併到續接列。交界之後，Evolution span 內的探測音和讀出殘場一起計入 MIST，即使該段沒有新的腔音。FTF 在段末轉移布居，相干項乘對應兩態留存機率乘積的平方根。
 
 一次 preparation 內，相同頻率、振幅大小、脈衝長度和相對積分邊界的真空起算平頂單音共用 MIST 轉移矩陣。平移時間和旋轉共同相位不改光子數。這份最多 256 筆的快取在 preparation 退出時退役，不包含 ADC 抽樣或噪聲。同一計畫中，脈衝長度與相對讀出窗中點相同的終端平頂單音可分批求解。每點使用自己的取點網格，並獨立判定是否需要查表；結果不受同批其他點或掃描順序影響。批次可保留最多 256 筆轉移矩陣，下個讀出計畫或 preparation 退出時丟棄。
 
-Colab 用 `c3084d3b4` 在 3 個磁通點共 9 個 mux 掃描點驗證拆音近似。這些點的音距也符合現行拆音條件。音距為最寬腔線寬的 100.266 倍。對照解析拍頻，熱初態的讀出起始布居最大差為 0.138 個百分點，四個計算態的續接布居最大差為 0.200 個百分點。這是所測條件的差，不是任意多音脈衝的誤差上界。
-
 完整 Run 的 MIST 成本包含建表、光子數積分和查表，不能用單次查表或抽樣時間代替。比較方式見 [ADR-0086〈成本關與數值精度〉](../../../../../docs/adr/0086-simulator-charter.md#成本關與數值精度)。
 
-下表以 `32f065d8e` 為加入前的基準，在 Colab CPU High-RAM 比同程序第二次 Run。基準是三次平均；前後在同一台 VM。前四列的改後版本是 `efab2c17a`，後三列是 `a34474714`，兩組不在同一台 VM。
-
-| 實驗 | 加入前（秒） | 加入後（秒） | 倍數 |
-| --- | ---: | ---: | ---: |
-| `onetone/freq` | 0.373 | 0.517 | 1.39 |
-| `onetone/flux_dep` | 2.815 | 4.776 | 1.70 |
-| `onetone/power_dep` | 1.491 | 2.333 | 1.56 |
-| `mux/onetone_flux_local`，11 個磁通點 | 56.36 | 78.36 | 1.39 |
-| `singleshot/mist/power` | 2.349 | 2.245 | 0.96 |
-| `mist/flux_dep`，11 個磁通點 | 71.73 | 32.11 | 0.45 |
-| `chain/t1`，31 點 | 8.594 | 8.136 | 0.95 |
-
-`onetone` 三列多出的時間主要是建表。每個新磁通點要重建表，所以磁通掃描最慢。
+歷史實測分別見[弱光預篩與格距誤差](../mist-evidence.md#弱光預篩與格距)、[拆音的布居差](../mist-evidence.md#拆音近似)與[完整 Run 成本](../mist-evidence.md#完整-run-成本)。
 
 ### Stark 反序警告
 

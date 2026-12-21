@@ -6,6 +6,8 @@
 
 填欄位、看單位與範例，讀 [FTF YAML 欄位指南](../../../../../zcu_lab/simulation_envs/FTF/field-guide.md)。建立工作副本與 entry，讀 [FTF 啟動方式](../../../../../zcu_lab/simulation_envs/FTF/README.md#建立-entry-與啟動)。模型接線和獨立板卡的責任見 [ADR-0097〈Python 是環境入口，preset 的 YAML 是參數〉](../../../../../docs/adr/0097-simulation-environment.md#python-是環境入口preset-的-yaml-是參數)。模型設定為何與數值機制分開，見 [ADR-0072 的 simulate 與 simulators 邊界](../../../../../docs/adr/0072-module-boundaries.md)。
 
+設定通過後，從 [FTF 環境](../environment/README.md) 查如何接上板卡、Program 控制與 ADC。模型的基底與截斷限制見 [FTF physics](../physics/README.md)。
+
 ## 欄位與驗證入口
 
 | 要查的設定 | 契約 |
