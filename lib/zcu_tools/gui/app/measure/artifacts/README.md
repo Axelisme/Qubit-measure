@@ -18,6 +18,10 @@ Save 在命令送出時重新規劃。它在任何輸出前驗證完整 native m
 
 ## 保存狀態
 
+**規則。** Save All 與 RPC 的 `artifacts="all"` 只寫狀態不是 SAVED 的產物。這次呼叫若換了 comment，也重寫量測資料，因為註解存在資料檔裡。全部已 SAVED 時不寫檔、不追加 ledger，也不發事件，只回 Run ID 與空的 outputs。單列 Save、`save_data` 與明列的 refs 照樣重寫，Labber 因此多一份新檔。
+
+**依據。** 使用者 2026-12-22 裁定 Save All 不重存已存的項目。原本的 `all` 含 SAVED，每按一次 Labber 就多一份 `_1.hdf5`。
+
 [`ArtifactTracker.apply_report`](tracker.py) 以最新報告取代所選產物的輸出狀態。報告給實際路徑和逐檔成敗，失敗項不保留上次成功的連結，不等於刪除舊檔；未選的產物不受影響。預覽的 reserved outputs 不表示已保存。
 
 [`ArtifactSaveCenter`](save_center.py) 只顯示 tracker 的狀態和轉交保存意圖。全部已 SAVED 時停用 Save All 和各列 Save。顯示未保存產物時，按鈕仍要求 idle、可寫與 active context；後者是 Qt 的額外門檻，並非 `SaveService` 的來源條件。保存與寫回的依賴分界見 [Measure〈Owners〉](../README.md#owners)。

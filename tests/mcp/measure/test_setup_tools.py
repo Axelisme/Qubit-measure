@@ -7,10 +7,25 @@ from typing import Any
 
 import pytest
 from zcu_tools.mcp.core.bridge import GuiTransportTimeoutError
-from zcu_tools.mcp.measure import tools_operation
-from zcu_tools.mcp.measure.session import GuiRpcError
+from zcu_tools.mcp.measure import operation_wait, tools_operation
+from zcu_tools.mcp.measure.session import GuiRpcError, MeasureMcpSession
 
 from ._support import MeasureClient, WireTransport, make_client
+
+
+@pytest.fixture
+def wait_clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Return a one-item [seconds] clock that operation waits advance without sleeping."""
+    now = [100.0]
+    clock = SimpleNamespace(monotonic=lambda: now[0])
+    monkeypatch.setattr(operation_wait, "time", clock)
+    monkeypatch.setattr(tools_operation, "time", clock)
+
+    def pause(_session: MeasureMcpSession, seconds: float) -> None:
+        now[0] += seconds
+
+    monkeypatch.setattr(MeasureMcpSession, "pause", pause)
+    return now
 
 
 class SetupGui:
@@ -140,11 +155,12 @@ def test_setup_requires_existing_connection_without_attaching_replacement_gui(
         ),
     ],
 )
+@pytest.mark.usefixtures("wait_clock")
 def test_internal_progress_timeout_retains_setup_handle_and_before_facts(
     setup_client, tool, arguments, mutation
 ):
     client, gui = setup_client
-    gui.wait_reason = "timeout"
+    gui.wait_reason = "pending"
 
     def progress(params):
         raise GuiTransportTimeoutError("operation.progress", 0.01)
@@ -181,11 +197,12 @@ def test_internal_progress_timeout_retains_setup_handle_and_before_facts(
         ),
     ],
 )
+@pytest.mark.usefixtures("wait_clock")
 def test_running_operation_with_post_read_failure_is_an_error_reply(
     setup_client, tool, arguments, mutation, post_read
 ):
     client, gui = setup_client
-    gui.wait_reason = "timeout"
+    gui.wait_reason = "pending"
     reads = 0
 
     def read(params):
@@ -353,11 +370,12 @@ def test_start_failure_distinguishes_rejection_from_unknown_without_retry(
         ),
     ],
 )
+@pytest.mark.usefixtures("wait_clock")
 def test_wait_timeout_keeps_operation_running_and_reads_partial_facts(
     setup_client, tool, arguments
 ):
     client, gui = setup_client
-    gui.wait_reason = "timeout"
+    gui.wait_reason = "pending"
     result = client.call(
         tool,
         arguments,
@@ -770,16 +788,11 @@ def test_device_setup_reports_native_terminal_outcome_and_snapshots(
     assert result.data["steps"]["wait"]["status"] == "completed"
 
 
-@pytest.mark.parametrize("bound", [300], ids=["bounded-300"])
 def test_device_setup_timeout_retains_handle_without_cancellation(
-    complete_setup_client, bound, monkeypatch
+    complete_setup_client, wait_clock
 ):
     client, gui = complete_setup_client
-    # Control elapsed time without changing the real wait/handle/cancel logic.
-    monkeypatch.setattr(
-        tools_operation, "time", SimpleNamespace(monotonic=lambda: 100.0)
-    )
-    gui.wait_reason = "timeout"
+    gui.wait_reason = "pending"
     result = client.call(
         "device_setup",
         {"name": "fake_flux", "cfg": {"value": 1, "value_unit": "native"}},
@@ -788,18 +801,13 @@ def test_device_setup_timeout_retains_handle_without_cancellation(
     assert result.data["status"] == "running"
     assert result.data["op"] is not None
     assert result.data["steps"]["wait"]["status"] == "running"
-    waits = [
-        params
-        for method, params in client.transport.sent
-        if method == "operation.await"
-    ]
-    assert len(waits) == 1 and waits[0]["timeout"] == bound
-    assert result.data["operation"]["elapsed_s"] == 0
+    assert wait_clock == [400.0]
+    assert result.data["operation"]["elapsed_s"] == 300.0
     gui.wait_reason = "completed"
     assert (
         client.call("wait", {"op": result.data["op"], "timeout": 0})["status"]
         == "finished"
     )
-    assert [
+    assert {
         method for method, _ in client.transport.sent if method.startswith("operation.")
-    ] == ["operation.await", "operation.progress", "operation.await"]
+    } == {"operation.await", "operation.progress"}

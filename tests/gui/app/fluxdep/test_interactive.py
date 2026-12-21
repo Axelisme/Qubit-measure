@@ -653,7 +653,7 @@ def test_twotone_brush_settings_do_not_publish_or_invalidate_fit(
 def test_twotone_reuses_detection_after_alignment_until_spectrum_is_removed(
     twotone_hdf5,
 ):
-    from zcu_tools.analysis.fluxdep.twotone_detect import twotone_signal
+    from zcu_tools.analysis.fluxdep.twotone.detect import twotone_signal
 
     ctrl = Controller(FluxDepState())
     owner = ctrl.interactive

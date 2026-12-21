@@ -111,7 +111,7 @@ ADR 的收錄、格式、草稿標記及引用方式見[文件規範](../documen
 - [0025 — Cross-thread interaction channel](retired/0025-cross-thread-interaction-channel.md)
 - [0026 — OperationRunner and ports](retired/0026-operation-abstraction-runner-scope-ports.md)
 - [0027 — Experiment data persistence](retired/0027-experiment-data-persistence-native-labber-axes-list.md)：現行[量測正本與衍生輸出](0063-persistence-ownership.md#保存目的與-owner)。
-- [0028 — Fluxdep analysis kernel](retired/0028-fluxdep-analysis-kernel.md)：現行 [Fluxdep 頻譜分析流程](../../lib/zcu_tools/analysis/fluxdep/README.md#quick-start-fit-a-fluxonium-spectrum-in-a-script)。
+- [0028 — Fluxdep analysis kernel](retired/0028-fluxdep-analysis-kernel.md)：現行 [Fluxdep 頻譜分析流程](../../lib/zcu_tools/analysis/fluxdep/guide.md#quick-start-fit-a-fluxonium-spectrum-in-a-script)。
 - [0029 — Fluxonium prediction engine](retired/0029-fluxonium-prediction-engine.md)：舊引擎設計；現行[快取與 fallback 契約](../../lib/zcu_tools/simulate/fluxonium/README.md#predictionpy--fluxoniumprediction-engine)。
 - [0030 — Arbitrary waveform optional recipe](retired/0030-arbitrary-waveform-asset-optional-recipe.md)
 - [0031 — Formula recipe segments](retired/0031-formula-recipe-complex-segments.md)

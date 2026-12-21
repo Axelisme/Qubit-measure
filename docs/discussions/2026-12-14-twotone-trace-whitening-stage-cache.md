@@ -39,11 +39,11 @@ TwoTone 譜在每個 flux bias 量一條頻率掃描（trace），每個頻率�
 
 ### 來源 2 累加前需要哪一種尺度
 
-兩個來源共用的前處理用 SG 保留峰形，再以逐 trace 的 IQ 雜訊橢圓把兩軸換成雜訊單位。[偵測器的共用前處理](../../lib/zcu_tools/analysis/fluxdep/README.md#twotone-先白化再共用訊號)列出完整順序，以及調平滑參數會改哪一種結果。
+兩個來源共用的前處理用 SG 保留峰形，再以逐 trace 的 IQ 雜訊橢圓把兩軸換成雜訊單位。[偵測器的共用前處理](../../lib/zcu_tools/analysis/fluxdep/twotone/README.md#twotone-先白化再共用訊號)列出完整順序，以及調平滑參數會改哪一種結果。
 
-來源 2 為了累加弱線，另外做 Gaussian 平滑。它在兩側頻率邊緣以內取平滑後功率的中位數，除以自然對數 `ln 2` 估全譜雜訊功率。平滑後的 IQ 除以其平方根再限幅。修正峰位置時，仍用了相同量尺但未限幅的 Gaussian 幅值，門檻為 3 個雜訊單位。[來源 2 取峰程式](../../lib/zcu_tools/analysis/fluxdep/_twotone_source2.py)也說明何時保留原峰位，避免把弱峰移到雜訊尖點。
+來源 2 為了累加弱線，另外做 Gaussian 平滑。它在兩側頻率邊緣以內取平滑後功率的中位數，除以自然對數 `ln 2` 估全譜雜訊功率。平滑後的 IQ 除以其平方根再限幅。修正峰位置時，仍用了相同量尺但未限幅的 Gaussian 幅值，門檻為 3 個雜訊單位。[來源 2 取峰程式](../../lib/zcu_tools/analysis/fluxdep/twotone/_source2.py)也說明何時保留原峰位，避免把弱峰移到雜訊尖點。
 
-使用者把 TwoTone 偵測器裡的跨 trace 相關算作訊號，即使不是要找的線。因此不再從背景格校準 `κ`，而把它固定為 1；這沒有取消 `S` 本身的雜訊底估計。適用範圍見[偵測器的跨 trace 雜訊假設](../../lib/zcu_tools/analysis/fluxdep/README.md#twotone-把跨-trace-的相關視為訊號)。用舊前處理只把 κ 固定為 1，合併後的來源 2 點數在 R38 由 310 變 377、R22 由 353 變 396、R32 由 147 變 285、R16 由 1181 變 1360。R32 新增的點包括約 4.13 和 5.46 GHz 的水平 spur。這是 κ 的單項對照，不是落地版的點數。
+使用者把 TwoTone 偵測器裡的跨 trace 相關算作訊號，即使不是要找的線。因此不再從背景格校準 `κ`，而把它固定為 1；這沒有取消 `S` 本身的雜訊底估計。適用範圍見[偵測器的跨 trace 雜訊假設](../../lib/zcu_tools/analysis/fluxdep/twotone/README.md#twotone-把跨-trace-的相關視為訊號)。用舊前處理只把 κ 固定為 1，合併後的來源 2 點數在 R38 由 310 變 377、R22 由 353 變 396、R32 由 147 變 285、R16 由 1181 變 1360。R32 新增的點包括約 4.13 和 5.46 GHz 的水平 spur。這是 κ 的單項對照，不是落地版的點數。
 
 ### 哪些結果該隨頁面計算
 
@@ -77,7 +77,7 @@ R38 和 R22 的未編輯擬合與主基準相比，三個參數各差不到 0.00
 
 ### 收緊 NFA 能少刪多少點
 
-NFA（number of false alarms）是按雜訊模型估計的誤報數，用來定候選峰門檻；[早期候選點的 NFA 討論](2026-12-10-twotone-candidate-nfa.md)交代為何以白雜訊定門檻；它的五格式子不適用於[後來的方向加權窗格](2026-12-10-twotone-direction-weighted-coherent-average.md)。落地版的[來源 2 評分入口](../../lib/zcu_tools/analysis/fluxdep/twotone_detect.py)交代頻率內區和峰高換算；[窗格計數](../../lib/zcu_tools/analysis/fluxdep/_twotone_windows.py)與[同調掃描](../../lib/zcu_tools/analysis/fluxdep/_twotone_scan.py)分別定義檢定數與 `S` 的雜訊底。在落地前的靈敏度比較，只將指定來源的 NFA 門檻從 1 降至 0.1，其餘參數與分類模型不變。表內皆依 R38／R22／R32 排列。
+NFA（number of false alarms）是按雜訊模型估計的誤報數，用來定候選峰門檻；[早期候選點的 NFA 討論](2026-12-10-twotone-candidate-nfa.md)交代為何以白雜訊定門檻；它的五格式子不適用於[後來的方向加權窗格](2026-12-10-twotone-direction-weighted-coherent-average.md)。落地版的[來源 2 評分入口](../../lib/zcu_tools/analysis/fluxdep/twotone/detect.py)交代頻率內區和峰高換算；[窗格計數](../../lib/zcu_tools/analysis/fluxdep/twotone/_windows.py)與[同調掃描](../../lib/zcu_tools/analysis/fluxdep/twotone/_scan.py)分別定義檢定數與 `S` 的雜訊底。在落地前的靈敏度比較，只將指定來源的 NFA 門檻從 1 降至 0.1，其餘參數與分類模型不變。表內皆依 R38／R22／R32 排列。
 
 | 調整 | 不要的點 | 主基準 15 MHz 覆蓋 | 同 trace ≤5 MHz 點對 |
 | --- | --- | --- | --- |

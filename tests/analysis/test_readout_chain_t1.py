@@ -7,18 +7,18 @@ from pathlib import Path
 import numpy as np
 import pytest
 from numpy.typing import NDArray
-from zcu_tools.analysis._readout_chain_model import (
-    ReadoutParameters,
-    ReadoutSchedule,
-    finite_sums,
-)
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.readout_chain import (
     ReadoutChainStatus,
     readout_chain_correlation,
 )
-from zcu_tools.analysis.readout_chain_stats import ReadoutChainSums
-from zcu_tools.analysis.readout_chain_t1 import fit_readout_chain_t1
+from zcu_tools.analysis.readout_chain._model import (
+    ReadoutParameters,
+    ReadoutSchedule,
+    finite_sums,
+)
+from zcu_tools.analysis.readout_chain.stats import ReadoutChainSums
+from zcu_tools.analysis.readout_chain.t1 import fit_readout_chain_t1
 
 _DATA = Path(__file__).with_name("readout_chain_t1_data")
 

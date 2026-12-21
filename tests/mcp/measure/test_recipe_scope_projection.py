@@ -57,7 +57,7 @@ def test_recipe_projects_fork_leaves_candidates_and_exact_selector(
             return (
                 {"reason": "completed", "status": "finished"}
                 if released.is_set()
-                else {"reason": "timeout"}
+                else {"reason": "pending"}
             )
         if method == "operation.cancel":
             released.set()
@@ -112,11 +112,11 @@ def test_execution_projects_only_the_current_run_progress(tmp_path: Path) -> Non
         if method == "operation.await" and params["operation_id"] == 1:
             run_waiting.set()
             if not release_run.is_set():
-                return {"reason": "timeout"}
+                return {"reason": "pending"}
         if method == "operation.await" and params["operation_id"] == 100:
             analysis_waiting.set()
             if not release_analysis.is_set():
-                return {"reason": "timeout"}
+                return {"reason": "pending"}
         if method == "operation.progress":
             if params["operation_id"] == 1:
                 return {"active": True, "bars": bars}

@@ -99,8 +99,8 @@ def figures_rpc(tmp_path, qapp, post):
 
         def wait(token):
             control = controller.operation_control
-            qt_until(lambda: control.await_operation(token, 0).reason == "completed")
-            outcome = control.await_operation(token, 0).outcome
+            qt_until(lambda: control.operation_result(token).reason == "completed")
+            outcome = control.operation_result(token).outcome
             assert outcome is not None and outcome.status == "finished", outcome
 
         try:

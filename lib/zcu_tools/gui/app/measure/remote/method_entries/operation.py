@@ -6,7 +6,6 @@ from zcu_tools.gui.remote.method_spec import MethodSpec
 from zcu_tools.gui.remote.param_spec import JsonType, ParamSpec
 
 from ._params import (
-    default_number,
     optional_integer,
     required_integer,
 )
@@ -27,8 +26,10 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "operation.await",
         "operation:h_operation_await",
         MethodSpec(
-            130.0,
-            "Wait for a known operation with the fixed wait(op) tool. MCP translates "
+            5.0,
+            "Read at once whether a known operation has ended: reason is completed "
+            "or pending. Agents wait with the fixed wait(op) tool, which asks again "
+            "until the end. MCP translates "
             "the exposed op handle to a GUI-local operation_id. Unknown or evicted "
             "ids fail; terminal failure and Stop feedback are returned as data. "
             "A failed Run can still retain its data. Read result_state.available "
@@ -37,7 +38,6 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
                 required_integer(
                     "operation_id", "GUI-local operation id mapped from an MCP handle"
                 ),
-                default_number("timeout", 120.0, "Seconds to wait"),
             ),
             off_main_thread=True,
             readonly=True,

@@ -15,7 +15,7 @@ from zcu_tools.analysis.fluxdep.twotone import (
     nfa_exponent_bounds,
     nfa_to_exponent,
 )
-from zcu_tools.analysis.fluxdep.twotone_detect import (
+from zcu_tools.analysis.fluxdep.twotone.detect import (
     DEFAULT_SOURCE2_SIGMA_BINS,
     MergeParams,
     PeakSourceParams,

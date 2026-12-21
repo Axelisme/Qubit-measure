@@ -11,28 +11,14 @@ from PIL import Image
 from zcu_tools.gui.plotting.figure_export import render_figure_png
 
 
-def test_render_png_is_fixed_small_size_regardless_of_figure_size():
-    figure = Figure(figsize=(20, 12), dpi=137)
-    canvas = FigureCanvasAgg(figure)
-    figure.subplots().plot([1, 2, 3])
-
-    png = render_figure_png(figure)
-
-    with Image.open(io.BytesIO(png)) as image:
-        assert image.size == (640, 480)
-        assert image.format == "PNG"
-    assert tuple(figure.get_size_inches()) == (20.0, 12.0)
-    assert figure.dpi == 137
-    assert figure.canvas is canvas
-
-
 def test_render_png_independent_of_window_two_sizes():
     sizes = []
     for width, height in [(6, 4), (18, 11)]:
         figure = Figure(figsize=(width, height))
         FigureCanvasAgg(figure)
         figure.subplots().plot([1, 2])
-        with Image.open(io.BytesIO(render_figure_png(figure))) as image:
+        png = render_figure_png(figure, figsize=(6.4, 4.8), dpi=100)
+        with Image.open(io.BytesIO(png)) as image:
             sizes.append(image.size)
         assert tuple(figure.get_size_inches()) == (width, height)
     assert sizes == [(640, 480), (640, 480)]

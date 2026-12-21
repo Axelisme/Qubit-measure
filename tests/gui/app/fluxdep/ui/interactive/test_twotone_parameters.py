@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
-from zcu_tools.analysis.fluxdep.twotone_detect import (
+from zcu_tools.analysis.fluxdep.twotone.detect import (
     PeakSourceParams,
     Source2Params,
     TwoToneDetectorParams,

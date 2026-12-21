@@ -13,7 +13,7 @@ import numpy as np
 from numpy.typing import NDArray
 from qtpy import QtCore, QtWidgets
 
-from zcu_tools.analysis.fluxdep.twotone_detect import (
+from zcu_tools.analysis.fluxdep.twotone.detect import (
     SourceDetection,
 )
 from zcu_tools.gui.lifetime import LifetimeScope

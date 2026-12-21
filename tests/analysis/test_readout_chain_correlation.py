@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from zcu_tools.analysis.readout_chain import readout_chain_correlation
-from zcu_tools.analysis.readout_chain_stats import (
+from zcu_tools.analysis.readout_chain.stats import (
     ReadoutChainSums,
     readout_chain_round_sums,
 )

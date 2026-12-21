@@ -87,9 +87,9 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         MethodSpec(
             30.0,
             "Synchronously save complete artifacts, including all figures, JSON "
-            "and destinations. artifacts is all (including Saved) or unique "
-            "{section,name} refs. No caller paths. Returns the original Run ID, "
-            "even if all outputs fail, and "
+            "and destinations. artifacts is all (only those not Saved) or unique "
+            "{section,name} refs, which are written again even if Saved. No caller "
+            "paths. Returns the original Run ID, even if all outputs fail, and "
             "this attempt's complete paths/status/error; no Save handle or await. "
             "run_operation_id binds the Run source. operation_id optionally binds "
             "one explicitly selected analysis/post_analysis artifact to its "

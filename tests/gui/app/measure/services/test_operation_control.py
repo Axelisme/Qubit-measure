@@ -49,7 +49,7 @@ class RecordingProgress(ProgressService):
         return self.bars
 
 
-def test_operation_control_routes_await_and_elapsed_to_handles() -> None:
+def test_operation_control_routes_result_and_elapsed_to_handles() -> None:
     log = CallLog()
     handles = RecordingHandles(log)
     facet = OperationControlFacet(
@@ -57,10 +57,10 @@ def test_operation_control_routes_await_and_elapsed_to_handles() -> None:
         progress=RecordingProgress(log),
     )
 
-    assert facet.await_operation(7, 0.5) is handles.result
+    assert facet.operation_result(7) is handles.result
     assert facet.elapsed_seconds(7) == 0.5
     assert log.calls == [
-        call("handles", "await_known_outcome", 7, 0.5),
+        call("handles", "await_known_outcome", 7, 0),
         call("handles", "elapsed_seconds", 7),
     ]
 

@@ -9,7 +9,7 @@ from numpy.typing import NDArray
 from scipy.linalg import expm
 from scipy.stats import chi2
 
-from ._readout_chain_gmm import (
+from ._gmm import (
     FIT_MOMENTS,
     Box,
     MomentCriterion,
@@ -20,7 +20,7 @@ from ._readout_chain_gmm import (
     segment_factor,
     whitening,
 )
-from ._readout_chain_model import (
+from ._model import (
     BlockOperators,
     ReadoutDifferentials,
     ReadoutParameters,
@@ -33,7 +33,7 @@ from ._readout_chain_model import (
     round_lengths,
     sweep_from_blocks,
 )
-from .readout_chain_stats import (
+from .stats import (
     READOUT_CHAIN_STATISTICS,
     ReadoutChainSums,
     complex_statistic,

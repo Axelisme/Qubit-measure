@@ -8,7 +8,7 @@ import pytest
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QDockWidget
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
-from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
+from zcu_tools.analysis.fluxdep.twotone.detect import TwoToneInputs
 from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
 
 from tests.gui._observations import PlotAxesObservation

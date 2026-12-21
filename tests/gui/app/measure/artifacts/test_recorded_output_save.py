@@ -134,7 +134,7 @@ def test_storage_free_save_keeps_declarations_and_publishes_recorded_outputs(
             path.read_bytes() == content for path, content in source_bytes.items()
         )
         assert session.entry.ledger.events() == ()
-        second = session.save_artifacts()
+        second = session.save()
         assert (
             next(
                 item.output.path

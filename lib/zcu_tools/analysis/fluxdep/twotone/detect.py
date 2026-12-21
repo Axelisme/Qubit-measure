@@ -36,14 +36,15 @@ from numpy.typing import NDArray
 from scipy.ndimage import maximum_filter1d
 from scipy.signal import find_peaks
 
-from ._twotone_front import (
+from ..line_state import FluxPickInputs
+from ._front import (
     IQAxes,
     smooth_iq,
     subtract_baseline,
     whiten_frequency,
     whiten_iq,
 )
-from ._twotone_source2 import (
+from ._source2 import (
     GAUSSIAN_RADIUS_SIGMAS,
     GaussianCells,
     ScanResult,
@@ -54,8 +55,7 @@ from ._twotone_source2 import (
     score_peaks,
     source1_extents,
 )
-from ._twotone_windows import count_window_tests
-from .line_state import FluxPickInputs
+from ._windows import count_window_tests
 
 
 @dataclass(frozen=True)

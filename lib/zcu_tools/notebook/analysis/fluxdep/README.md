@@ -19,7 +19,7 @@ Threshold、Brush Width、Min distance 的數字輸入須有限且非負。座�
 
 ### TwoTone 自動起點
 
-Notebook 用和 GUI 相同的[偵測器](../../../analysis/fluxdep/README.md#twotone-自動採點)。輸入等距 GHz 與複數 IQ；`params` 省略即採偵測器預設。要自訂 `source2.smoothing_sigma_mhz` 等數值，傳 [`TwoToneDetectorParams`](../../../analysis/fluxdep/twotone_detect.py)。
+Notebook 用和 GUI 相同的[偵測器](../../../analysis/fluxdep/twotone/README.md#兩個來源與門檻)。輸入等距 GHz 與複數 IQ；`params` 省略即採偵測器預設。要自訂 `source2.smoothing_sigma_mhz` 等數值，傳 [`TwoToneDetectorParams`](../../../analysis/fluxdep/twotone/detect.py)。
 
 ```python fragment
 from zcu_tools.notebook.analysis.fluxdep import InteractiveFindPoints
@@ -33,10 +33,10 @@ point_devs, point_freqs_ghz = picker.get_positions()
 
 ## 能譜搜尋與微調
 
-Notebook 選點工具仍有 Min distance，GUI 的 Filter 沒有；Search [依 trace 間距加權](../../../analysis/fluxdep/README.md#refine-a-starting-estimate)，不需要先抽稀。
+Notebook 選點工具仍有 Min distance，GUI 的 Filter 沒有；Search [依 trace 間距加權](../../../analysis/fluxdep/search.md#refine-a-starting-estimate)，不需要先抽稀。
 
-1. [`search_in_database`](fitting.py) 接收 `spectrum_points(spectrums, selected)` 整理的每譜選點、資料庫路徑、躍遷和 `EJb/ECb/ELb`（GHz）。回傳微調後的 `(params, fig)`；預設將診斷圖以 PNG 顯示，`plot=False` 則不畫圖。`n_jobs=-1` 使用所有 Numba 執行緒。目標函數、候選尺度與中斷條件見[共用搜尋契約](../../../analysis/fluxdep/README.md#database-search)。
-2. 用 `spectrum_points(spectrums, selected)` 保留所選點的譜別與掃描範圍。把結果、初始 `(EJ, EC, EL)`、躍遷和 GHz bounds 交給 [`fit_spectrum`](fitting.py)。這個入口供已有接近預期解的自訂初值時使用；資料庫搜尋已做微調，不必再呼叫一次。`fit_spectrum` 用[分析庫的計分與微調](../../../analysis/fluxdep/README.md#refine-a-starting-estimate)，只回傳參數。檢視擬合線與觀測，再決定是否接受。
+1. [`search_in_database`](fitting.py) 接收 `spectrum_points(spectrums, selected)` 整理的每譜選點、資料庫路徑、躍遷和 `EJb/ECb/ELb`（GHz）。回傳微調後的 `(params, fig)`；預設將診斷圖以 PNG 顯示，`plot=False` 則不畫圖。`n_jobs=-1` 使用所有 Numba 執行緒。目標函數、候選尺度與中斷條件見[共用搜尋契約](../../../analysis/fluxdep/search.md#database-search)。
+2. 用 `spectrum_points(spectrums, selected)` 保留所選點的譜別與掃描範圍。把結果、初始 `(EJ, EC, EL)`、躍遷和 GHz bounds 交給 [`fit_spectrum`](fitting.py)。這個入口供已有接近預期解的自訂初值時使用；資料庫搜尋已做微調，不必再呼叫一次。`fit_spectrum` 用[分析庫的計分與微調](../../../analysis/fluxdep/search.md#refine-a-starting-estimate)，只回傳參數。檢視擬合線與觀測，再決定是否接受。
 
 [共用診斷圖](../../../plotting/fluxdep/README.md#search-diagnostics)可用來判斷初值對哪些點有系統偏差。`processing.py` 是[數值前處理](../../../analysis/fluxdep/processing.py)的 re-export；不另外定義 wavelet 平滑、mirror loss 或稀疏化規則。
 

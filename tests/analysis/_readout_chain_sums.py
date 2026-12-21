@@ -2,12 +2,12 @@
 
 import numpy as np
 from numpy.typing import NDArray
-from zcu_tools.analysis._readout_chain_model import (
+from zcu_tools.analysis.readout_chain._model import (
     ReadoutParameters,
     ReadoutSchedule,
     finite_sums,
 )
-from zcu_tools.analysis.readout_chain_stats import ReadoutChainSums
+from zcu_tools.analysis.readout_chain.stats import ReadoutChainSums
 
 
 def exact_chain_sums(

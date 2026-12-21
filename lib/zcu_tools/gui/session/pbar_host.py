@@ -11,7 +11,7 @@ file holds only the two ends of a single bar:
     ``ProgressEvent``s and computes nothing (no format, no timing). It never sees
     a container; the consumer routes by the ids it carries.
   - ``ProgressBarModel`` (main thread, the SSOT): one mutable object per live
-    bar holding raw state (label / total / n / start_time). Derived values
+    bar holding raw state (label / total / n / their times). Derived values
     (format string, percent, elapsed/remaining) are **methods computed live on
     query** — every reader (widget render, agent ``run.progress``) asks this
     object, so there is a single source of truth and no stale formatted string.
@@ -45,7 +45,8 @@ class ProgressBarModel:
 
     Holds raw state; format / percent / timing are computed live on each query
     (so elapsed/remaining reflect wall-clock at read time, not a frozen string).
-    ``start_time`` is stamped by the main thread when the bar is first created.
+    ``start_time`` is stamped by the main thread when the bar is first created,
+    and the time of the last step whenever ``n`` changes.
     """
 
     def __init__(self, label: str, total: ProgressTotal, start_time: float) -> None:
@@ -53,8 +54,11 @@ class ProgressBarModel:
         self.total = total
         self.n: ProgressValue = 0
         self.start_time = start_time
+        self._stepped_at = start_time
 
     def set_n(self, n: ProgressValue) -> None:
+        if n != self.n:
+            self._stepped_at = time.monotonic()
         self.n = n
 
     def set_total(self, total: ProgressTotal) -> None:
@@ -67,11 +71,18 @@ class ProgressBarModel:
         return max(0.0, time.monotonic() - self.start_time)
 
     def remaining(self) -> float | None:
-        total, n, elapsed = self.total, self.n, self.elapsed()
-        if total is None or total <= 0 or n <= 0 or elapsed <= 0:
+        """Estimate the seconds left from the average pace of the finished steps.
+
+        The pace is measured at the last step, so the estimate counts down
+        between steps and stays at 0 once a step outlasts it. None means no
+        total or no finished step yet.
+        """
+        total, n = self.total, self.n
+        stepped_after = self._stepped_at - self.start_time
+        if total is None or total <= 0 or n <= 0 or stepped_after <= 0:
             return None
-        rate = float(n) / elapsed
-        return (float(total) - float(n)) / rate if rate > 0 else None
+        whole = stepped_after * float(total) / float(n)
+        return max(0.0, whole - self.elapsed())
 
     def qt_maximum(self) -> int:
         if self.total is None or self.total == 0:

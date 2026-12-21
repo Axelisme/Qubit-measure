@@ -4,7 +4,7 @@
 
 [`finite_sums.json`](finite_sums.json) 保存兩態、三態各一組未縮放與一組弱躍遷。弱躍遷是案例名稱：窗內速率與窗後翻轉率一同縮放，兩態乘 10⁻³，三態乘 10⁻⁴。三態有非零 f 熱布居，任兩個態之間的正、反熱躍遷率都非零。各案使用複數 IQ 中心和圓形 Gaussian 雜訊，直接計算期望值，不抽樣。
 
-每組的 `sums` 為 `(3, 49)`：三個依序量測的點，等待時間依序為 0、0.7、9.0 µs。每列沿用 [`readout_chain_round_sums` 的 49 維欄位順序](../../../lib/zcu_tools/analysis/readout_chain_stats.py)。計算包括每輪首點重設及點間布居傳遞。[模型測試](../test_readout_chain_model.py)從 JSON 重建輸入，以相對容差 10⁻¹⁰、絕對容差 0 比對全部 49 維。
+每組的 `sums` 為 `(3, 49)`：三個依序量測的點，等待時間依序為 0、0.7、9.0 µs。每列沿用 [`readout_chain_round_sums` 的 49 維欄位順序](../../../lib/zcu_tools/analysis/readout_chain/stats.py)。計算包括每輪首點重設及點間布居傳遞。[模型測試](../test_readout_chain_model.py)從 JSON 重建輸入，以相對容差 10⁻¹⁰、絕對容差 0 比對全部 49 維。
 
 ## 生成方式
 

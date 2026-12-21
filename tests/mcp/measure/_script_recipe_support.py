@@ -1,10 +1,13 @@
 """Synthetic GUI wire collaborator and declaration startup for recipe contracts."""
 
+from collections.abc import Mapping
 from threading import Event
 from time import monotonic
 
 from pydantic import BaseModel, Field
 from zcu_tools.gui.form import FormModel
+from zcu_tools.mcp.core.reply import ToolReply
+from zcu_tools.mcp.measure.operation_wait import MAX_WAIT_SECONDS
 from zcu_tools.mcp.measure.script_recipe_execution import (
     SCRIPT_TERMINAL,
     ScriptRecipeExecution,
@@ -76,7 +79,7 @@ class SyntheticGui:
                 and params["operation_id"] != 100
                 and not self.cancelled.is_set()
             ):
-                return {"reason": "timeout"}
+                return {"reason": "pending"}
             return {
                 "reason": "completed",
                 "status": "cancelled"
@@ -223,12 +226,20 @@ def wait_for_terminal(execution: ScriptRecipeExecution) -> ScriptRecipeSnapshot:
         )
 
 
+def answer_and_wait(
+    execution: ScriptRecipeExecution, mapping: Mapping[str, object]
+) -> ToolReply:
+    """Deliver an answer, then return its rejection or the next handoff's reply."""
+    return execution.answer(mapping) or execution.wait(MAX_WAIT_SECONDS)
+
+
 def answer_writeback(execution: ScriptRecipeExecution) -> None:
     """Accept the current public writeback question and require a terminal state."""
     execution.wait(3)
     pending = execution.snapshot().pending_question
     assert pending is not None
-    execution.answer_and_wait(
+    answer_and_wait(
+        execution,
         {
             "request_id": pending.request_id,
             "answer": {
@@ -240,7 +251,7 @@ def answer_writeback(execution: ScriptRecipeExecution) -> None:
                     ]
                 ],
             },
-        }
+        },
     )
     wait_for_terminal(execution)
 

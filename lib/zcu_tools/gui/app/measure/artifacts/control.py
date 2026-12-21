@@ -88,8 +88,10 @@ class SaveControlPort(Protocol):
     ) -> SaveReport:
         """Synchronously save complete selected artifacts and every destination.
 
-        None selects all declarations, including Saved. Explicit refs must be
-        ordered, unique and nonempty. Invalid refs/missing evidence raise
+        None selects every artifact that is not Saved, plus the measurement data
+        when comment changes its annotation; with nothing to select, return no
+        outputs and write nothing. Explicit refs are written again even if Saved
+        and must be ordered, unique and nonempty. Invalid refs/missing evidence raise
         FailedPreconditionError before mutation; invalid pane content raises
         TypeError/ValueError. comment=None retains the annotation. Output errors
         stay in the complete report; mapping/ledger errors propagate.

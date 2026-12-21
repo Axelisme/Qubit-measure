@@ -12,12 +12,12 @@ import numpy as np
 import pytest
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from zcu_tools.experiment.metadata import RunMetadataContent
+from zcu_tools.gui.app.measure.figure_export import render_figure_reading_png
 from zcu_tools.gui.app.measure.flux_pick_frontend import FluxPickFrontend
 from zcu_tools.gui.app.measure.flux_pick_plugin import FluxPickParams
 from zcu_tools.gui.app.measure.remote.save_types import SaveSnapshotWire
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
-from zcu_tools.gui.plotting.figure_export import render_figure_png
 from zcu_tools.gui.session.context_types import CommandOrigin, PointCreateRequest
 from zcu_tools.gui.session.operation_handles import OperationOutcome
 from zcu_tools.resources.entry import component_registry
@@ -27,7 +27,7 @@ from tests.gui.app.measure._components import register_all as register_component
 from tests.gui.app.measure._record_support import require_record
 from tests.resources.entry.fakes import registry_state, restore_registry
 
-from ._helpers import mcp_client, open_client
+from ._helpers import await_operation, mcp_client, open_client
 from ._interactive_support import (
     InteractiveFixture,
     button,
@@ -143,12 +143,7 @@ def test_live_frontend_preview_remote_commit_and_done_share_result(fx, qapp) -> 
         result = fx.ctrl.run_analyze_control.get_tab_analyze_result(tab_id)
         assert result.flx_half == pytest.approx(after_gui["flux_half"])
         assert fx.state.get_tab(tab_id).analysis.plots["pick"] is not widget.figure
-        assert (
-            rpc(sock, "operation.await", {"operation_id": token, "timeout": 0.1})[
-                "result"
-            ]["status"]
-            == "finished"
-        )
+        assert await_operation(sock, token)["result"]["status"] == "finished"
 
 
 @pytest.mark.parametrize("pane", ["run", "data"])
@@ -167,9 +162,9 @@ def test_controller_interactive_mount_is_visible_from_run_or_data(
             assert rpc(sock, "operation.cancel", {"operation_id": token})["result"][
                 "status"
             ] in ("cancelling", "cancelled")
-        assert rpc(sock, "operation.await", {"operation_id": token, "timeout": 0.1})[
-            "result"
-        ]["status"] == ("finished" if terminal == "done" else "cancelled")
+        assert await_operation(sock, token)["result"]["status"] == (
+            "finished" if terminal == "done" else "cancelled"
+        )
     assert window.interactive_presentation(tab_id) is None
 
 
@@ -194,8 +189,8 @@ def test_shutdown_cancels_mounted_analysis_and_restores_committed_figure(
     assert drained == [True]
     assert window.interactive_presentation(tab_id) is None
     assert tab.get_current_figure_for_pane("analysis") is committed_figure
-    assert fx.ctrl.operation_control.await_operation(
-        token, 0
+    assert fx.ctrl.operation_control.operation_result(
+        token
     ).outcome == OperationOutcome("cancelled")
 
 
@@ -244,7 +239,7 @@ def test_interactive_cancel_settles_even_when_unmount_raises(
             assert exc.value is setup_error
             (token,) = mounted_tokens
 
-        outcome = rpc(sock, "operation.await", {"operation_id": token, "timeout": 0})
+        outcome = rpc(sock, "operation.await", {"operation_id": token})
         assert outcome["result"].get("status") == "cancelled", outcome
         (snapshot,) = rpc(sock, "tab.snapshot", {"tab_id": tab_id})["result"]["tabs"]
         assert snapshot["interaction"]["is_analyzing"] is False
@@ -375,12 +370,7 @@ def test_mcp_interactive_uses_mounted_plugin_and_original_operation(
         status = "finished" if terminal == "done" else "cancelled"
         assert call("wait", {"op": op, "timeout": 0.1})["status"] == status
         with open_client(fx.service.port) as sock:
-            assert (
-                rpc(sock, "operation.await", {"operation_id": token, "timeout": 0.1})[
-                    "result"
-                ]["status"]
-                == status
-            )
+            assert await_operation(sock, token)["result"]["status"] == status
         assert fx.ctrl.run_analyze_control.get_interactive(tab_id) is None
         assert window.interactive_presentation(tab_id) is None
     finally:
@@ -403,14 +393,7 @@ def test_interactive_submitted_params_replace_previous_pane_only_on_done(
     )
     with open_client(fx.service.port) as sock:
         assert interact(sock, tab_id, {"command": "done"})["ok"] is True
-        assert (
-            rpc(
-                sock,
-                "operation.await",
-                {"operation_id": previous_token, "timeout": 0.1},
-            )["result"]["status"]
-            == "finished"
-        )
+        assert await_operation(sock, previous_token)["result"]["status"] == "finished"
         previous = fx.state.get_tab(tab_id).analysis
         old_params = previous.params
         old_result = previous.result
@@ -452,9 +435,9 @@ def test_interactive_submitted_params_replace_previous_pane_only_on_done(
             assert cancelled.params is old_params
             assert cancelled.result is old_result
             assert cancelled.plots is old_plots
-        assert rpc(sock, "operation.await", {"operation_id": token, "timeout": 0.1})[
-            "result"
-        ]["status"] == ("finished" if terminal == "done" else "cancelled")
+        assert await_operation(sock, token)["result"]["status"] == (
+            "finished" if terminal == "done" else "cancelled"
+        )
 
 
 def test_mcp_done_writeback_save_and_close_share_the_gui_result(
@@ -616,7 +599,7 @@ def test_registered_flux_adapter_mounts_remote_preview_and_original_writeback(
         figure, preview_active = presentation
         assert figure is widget.figure
         assert preview_active is True
-        assert render_figure_png(figure).startswith(b"\x89PNG")
+        assert render_figure_reading_png(figure).startswith(b"\x89PNG")
         assert rpc(sock, "control.acquire", {})["ok"] is True
         preview = interact(sock, tab_id)["result"]
         assert preview["state"] == original
@@ -637,12 +620,7 @@ def test_registered_flux_adapter_mounts_remote_preview_and_original_writeback(
             tab_widget.get_current_figure_for_pane("analysis")
             is fx.state.get_tab(tab_id).analysis.plots["pick"]
         )
-        assert (
-            rpc(sock, "operation.await", {"operation_id": token, "timeout": 0.1})[
-                "result"
-            ]["status"]
-            == "finished"
-        )
+        assert await_operation(sock, token)["result"]["status"] == "finished"
         draft = rpc(
             sock, "tab.writeback_preview", {"tab_id": tab_id, "subtab_id": "analysis"}
         )["result"]
@@ -684,12 +662,7 @@ def test_mounted_equal_seed_done_failure_preserves_editor_then_recovers(
         )
         assert moved["ok"] is True
         assert interact(sock, tab_id, {"command": "done"})["ok"] is True
-        assert (
-            rpc(sock, "operation.await", {"operation_id": token, "timeout": 0.1})[
-                "result"
-            ]["status"]
-            == "finished"
-        )
+        assert await_operation(sock, token)["result"]["status"] == "finished"
 
 
 def test_two_mounted_tabs_unmount_one_without_retiring_other(mounted_fx, qapp) -> None:
@@ -730,12 +703,7 @@ def test_two_mounted_tabs_unmount_one_without_retiring_other(mounted_fx, qapp) -
         ) == pytest.approx(moved["flux_half"])
         assert interact(sock, second_id, {"command": "done"})["ok"] is True
         for token, status in ((first_token, "cancelled"), (second_token, "finished")):
-            assert (
-                rpc(sock, "operation.await", {"operation_id": token, "timeout": 0.1})[
-                    "result"
-                ]["status"]
-                == status
-            )
+            assert await_operation(sock, token)["result"]["status"] == status
     qapp.processEvents()
 
 
@@ -776,9 +744,4 @@ def test_interactive_commands_follow_before_commit_but_reads_do_not(
         assert done["ok"] is True
         assert observed[-1] == (tab_id, "analysis", changed["result"]["state"])
         assert len(observed) == 2
-        assert (
-            rpc(sock, "operation.await", {"operation_id": token, "timeout": 0.1})[
-                "result"
-            ]["status"]
-            == "finished"
-        )
+        assert await_operation(sock, token)["result"]["status"] == "finished"

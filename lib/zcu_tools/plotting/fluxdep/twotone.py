@@ -26,7 +26,7 @@ from zcu_tools.analysis.fluxdep.twotone import (
     filter_twotone_source_points,
     project_twotone_pick,
 )
-from zcu_tools.analysis.fluxdep.twotone_detect import (
+from zcu_tools.analysis.fluxdep.twotone.detect import (
     Source2Scan,
     SourceDetection,
     SourcePoints,

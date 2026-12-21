@@ -24,7 +24,7 @@
 
 ### Fluxdep 的寫回與元件 flux
 
-Lab 的 `fluxdep_export_planner` 注入 Fluxdep 的選填寫回接縫，不參與 predictor 推導。[`plan_fluxdep_export`](fluxdep_export.py) 把 detached fluxonium 元件的 periods 與推導的 `DerivedFluxFrame` 交給 [analysis 方向規則](../lib/zcu_tools/analysis/fluxdep/README.md#規劃-component-period)，把結果映成 `flux.period.<device>`。它不寫檔、不讀 `flux_dev`，也不提出 offset 更新。框架只在選了寫回目標時呼叫它。Standalone 匯出與 Measure 的 point 校準之別見 [ADR-0082〈量測 writeback 與獨立分析匯出〉](../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)。
+Lab 的 `fluxdep_export_planner` 注入 Fluxdep 的選填寫回接縫，不參與 predictor 推導。[`plan_fluxdep_export`](fluxdep_export.py) 把 detached fluxonium 元件的 periods 與推導的 `DerivedFluxFrame` 交給 [analysis 方向規則](../lib/zcu_tools/analysis/fluxdep/flux_frame.md#規劃-component-period)，把結果映成 `flux.period.<device>`。它不寫檔、不讀 `flux_dev`，也不提出 offset 更新。框架只在選了寫回目標時呼叫它。Standalone 匯出與 Measure 的 point 校準之別見 [ADR-0082〈量測 writeback 與獨立分析匯出〉](../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出)。
 
 <a id="component-欄位單位"></a>
 

@@ -3,9 +3,9 @@
 from functools import partial
 from pathlib import Path
 
-from zcu_tools.mcp.core.reply import ToolReply
+from zcu_tools.mcp.core.reply import DeferredReply, ToolReply
 from zcu_tools.mcp.core.stdio_server import ToolTable
-from zcu_tools.mcp.measure.execution_reply import project_execution
+from zcu_tools.mcp.measure.execution_reply import execution_reply
 from zcu_tools.mcp.measure.operation_wait import (
     MAX_WAIT_SECONDS,
     wait_timeout,
@@ -18,7 +18,9 @@ _TIMEOUT_DESCRIPTION = "Seconds to wait for a question, interactive analysis, or
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
-def run_recipe(tools: MeasureToolContext, arguments: dict[str, object]) -> ToolReply:
+def run_recipe(
+    tools: MeasureToolContext, arguments: dict[str, object]
+) -> DeferredReply:
     """Load and start one recipe file, then wait for its next handoff.
 
     path is absolute or relative to the repository root; inputs defaults to {}.
@@ -43,17 +45,14 @@ def run_recipe(tools: MeasureToolContext, arguments: dict[str, object]) -> ToolR
     execution = tools.session.recipes.start(
         tools, (_REPO_ROOT / path).resolve(), inputs
     )
-    reply = execution.wait(timeout)
-    return ToolReply(
-        project_execution(reply.data),
-        reply.images,
-        reply.is_error,
-    )
+    # The next call may connect another GUI, so fix this recipe's GUI first.
+    execution.wait_until_bound()
+    return DeferredReply(lambda: execution_reply(execution.wait(timeout)))
 
 
 def answer_and_wait(
     tools: MeasureToolContext, arguments: dict[str, object]
-) -> ToolReply:
+) -> ToolReply | DeferredReply:
     """Deliver an answer and wait for recipe continuation within the budget.
 
     request_id must identify the current question; stale/absent requests return
@@ -67,10 +66,11 @@ def answer_and_wait(
     key = arguments["execution"]
     if not isinstance(key, str) or not key:
         raise ValueError("execution must be a non-empty execution ID")
+    timeout = wait_timeout(arguments.get("timeout", MAX_WAIT_SECONDS))
+    execution = tools.session.recipes.get(key)
     try:
-        reply = tools.session.recipes.get(key).answer_and_wait(
-            {"request_id": arguments["request_id"], "answer": arguments["answer"]},
-            timeout=arguments.get("timeout", MAX_WAIT_SECONDS),
+        rejected = execution.answer(
+            {"request_id": arguments["request_id"], "answer": arguments["answer"]}
         )
     except InvalidWritebackSelectionError as error:
         return ToolReply(
@@ -82,13 +82,9 @@ def answer_and_wait(
             },
             is_error=True,
         )
-    if reply.data.get("accepted") is False:
-        return reply
-    return ToolReply(
-        project_execution(reply.data),
-        reply.images,
-        reply.is_error,
-    )
+    if rejected is not None:
+        return rejected
+    return DeferredReply(lambda: execution_reply(execution.wait(timeout)))
 
 
 def build_recipe_tools(context: MeasureToolContext) -> ToolTable:

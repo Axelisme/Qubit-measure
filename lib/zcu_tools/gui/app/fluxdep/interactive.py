@@ -31,7 +31,7 @@ from zcu_tools.analysis.fluxdep.twotone import (
     TwoTonePickResult,
     TwoTonePickState,
 )
-from zcu_tools.analysis.fluxdep.twotone_detect import TwoToneInputs
+from zcu_tools.analysis.fluxdep.twotone.detect import TwoToneInputs
 from zcu_tools.gui.app.fluxdep import publication_status
 from zcu_tools.gui.app.fluxdep.cross_selection import CrossSelectionPlugin
 from zcu_tools.gui.app.fluxdep.event_bus import (

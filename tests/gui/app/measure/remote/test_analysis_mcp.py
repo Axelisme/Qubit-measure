@@ -26,7 +26,14 @@ from zcu_tools.plotting.plots import NonPresentingHost, Plots
 from tests.gui.app.measure._load_support import historical_metadata
 from tests.gui.app.measure._synthetic import SampleAdapter
 
-from ._helpers import Fixture, call, mcp_client, observe_run_inputs, open_client
+from ._helpers import (
+    Fixture,
+    await_operation,
+    call,
+    mcp_client,
+    observe_run_inputs,
+    open_client,
+)
 
 
 @dataclass
@@ -401,10 +408,8 @@ def test_named_figure_reads_committed_analysis_without_a_view(
 
         def run_operation(method: str, **sources: int) -> int:
             operation = invoke(method, {"tab_id": tab, **sources})["operation_id"]
-            terminal = invoke(
-                "operation.await", {"operation_id": operation, "timeout": 15}
-            )
-            assert terminal == {"reason": "completed", "status": "finished"}, terminal
+            terminal = await_operation(sock, operation)
+            assert terminal["result"]["status"] == "finished", terminal
             return operation
 
         run = run_operation("tab.run_start")

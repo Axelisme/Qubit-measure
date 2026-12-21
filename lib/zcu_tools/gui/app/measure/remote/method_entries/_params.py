@@ -35,12 +35,6 @@ def required_number(name: str, desc: str = "") -> ParamSpec:
     return ParamSpec(name, JsonType.NUMBER, required=True, description=desc)
 
 
-def default_number(name: str, default: float, desc: str = "") -> ParamSpec:
-    return ParamSpec(
-        name, JsonType.NUMBER, required=False, default=default, description=desc
-    )
-
-
 def default_integer(name: str, default: int, desc: str = "") -> ParamSpec:
     return ParamSpec(
         name, JsonType.INTEGER, required=False, default=default, description=desc

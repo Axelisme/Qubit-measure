@@ -96,8 +96,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             10.0,
             "Get a tab pane's figure as PNG (run|analysis|post_analysis). "
             "With name and an analysis operation_id, render the committed figure "
-            "on the GUI owner thread at reading resolution and return base64 PNG in png_b64. Without name, "
-            "render the current view figure at a small fixed size. "
+            "on the GUI owner thread and return base64 PNG in png_b64. Without name, "
+            "render the figure the pane shows now. Both use reading resolution. "
             "Optional operation_id applies only to analysis panes and rejects replaced results. "
             "Optional run_operation_id binds the run pane to its original Run. "
             "The two operation tokens are mutually exclusive.",

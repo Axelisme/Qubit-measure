@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 from scipy.optimize import lsq_linear
-from zcu_tools.analysis._readout_chain_gmm import Real, gauss_newton, whitening
-from zcu_tools.analysis._readout_chain_model import SegmentJacobian
-from zcu_tools.analysis.readout_chain_stats import READOUT_CHAIN_STATISTICS
+from zcu_tools.analysis.readout_chain._gmm import Real, gauss_newton, whitening
+from zcu_tools.analysis.readout_chain._model import SegmentJacobian
+from zcu_tools.analysis.readout_chain.stats import READOUT_CHAIN_STATISTICS
 
 
 def _identity_jacobian(_: Real) -> SegmentJacobian:

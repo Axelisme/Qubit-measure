@@ -80,3 +80,30 @@ def test_live_model_elapsed_advances_with_wall_clock(monkeypatch):
 
     clock["t"] = 1042.0  # 42s later
     assert live.elapsed() == 42.0  # recomputed live, no update needed
+
+
+def test_remaining_time_counts_down_between_steps(monkeypatch):
+    """Waiting inside one step uses the pace of the finished steps."""
+    import zcu_tools.gui.session.services.progress as prog
+
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(prog.time, "monotonic", lambda: clock["t"])
+
+    svc, factory = _service_and_factory()
+    pbar = factory(desc="Groups", total=5, leave=False)
+    ((_, live),) = svc.bars_for_owner("tab-1")
+    assert live.remaining() is None
+
+    clock["t"] = 1180.0  # the first of five groups took 180 s
+    pbar.update()
+    pbar.refresh()
+    assert live.remaining() == 720.0
+
+    clock["t"] = 1270.0  # halfway through the second group
+    assert live.remaining() == 630.0
+
+    pbar.set_description("Groups (averaging)")  # not a step
+    assert live.remaining() == 630.0
+
+    clock["t"] = 3000.0  # slower than every estimate
+    assert live.remaining() == 0.0

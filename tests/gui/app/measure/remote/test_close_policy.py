@@ -148,7 +148,7 @@ def test_live_operation_status_cancel_and_close(
         prerequisite = ctrl.run_analyze_control.start_run(tab)
         qt_until(
             lambda: (
-                ctrl.operation_control.await_operation(prerequisite, 0).reason
+                ctrl.operation_control.operation_result(prerequisite).reason
                 == "completed"
             ),
             label="synthetic acquisition delivery before analysis",
@@ -200,9 +200,7 @@ def test_live_operation_status_cancel_and_close(
         lambda: ctrl.active_operation_count() == 0, label="owner terminal delivery"
     )
     assert (
-        rpc.call("operation.await", {"operation_id": token, "timeout": 0})["result"][
-            "reason"
-        ]
+        rpc.call("operation.await", {"operation_id": token})["result"]["reason"]
         == "completed"
     )
     assert rpc.call("operation.active", {})["result"] == {"operations": []}
