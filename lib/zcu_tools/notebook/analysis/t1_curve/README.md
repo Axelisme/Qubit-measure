@@ -8,7 +8,7 @@
 
 `load_t1_curve_context` 讀 `samples.csv` 中的 `t1_us`；`freq_mhz` 與 `t1_err_us` 可缺。另外明傳[依 CSV 列對齊的 `fluxs`](../fit_tools/README.md#t1t2-曲線的-flux-輸入)。模型參數是 `(EJ, EC, EL)`，單位 GHz；需裝置副軸時另用 [`add_device_axis`](../fit_tools/flux_presentation.py)。
 
-Load 不會依 T1 的標準誤自動篩點。若要排除 Readout-chain T1 樣本中掃描無法解析的新點，見[存檔格式紀錄的篩點方式](../../../../../docs/storage-format-history/2026-12-17-readout-chain-t1-standard-error.md)，對 flux 陣列也用同一 mask。缺誤差的樣本按[誤差政策](../fit_tools/README.md#按輸入選工具)處理。
+Load 不會依 T1 的標準誤自動篩點。若要排除 Readout-chain T1 樣本中掃描無法解析的新點，見[存檔格式紀錄的篩點方式](../../../../../docs/storage-format-history/2026-12-17-readout-chain-t1-standard-error.md)，對 flux 陣列也用同一 mask。缺誤差的樣本按[誤差政策](../fit_tools/README.md#缺測誤差與-flux-權重)處理。
 
 ## 分階段分析
 
@@ -24,7 +24,7 @@ Load 不會依 T1 的標準誤自動篩點。若要排除 Readout-chain T1 樣�
 
 ## 綜合擬合的輸入與診斷
 
-[`fit_t1_noise_params`、`T1FitParams`](t1_curve_fit.py) 也可直接從腳本呼叫。明填一種或多種正的 `Q_cap`、`Q_ind`、`x_qp` 和 `Temp`（K）；省略的機制不進模型，`fixed` 則保留該通道並固定於初值。Flux 用 normalized flux，T1 與誤差用 ns，外加的 relaxation callback 回傳 ns⁻¹。預設用 log T1 residual；可傳 [`MeasurementErrorPolicy` 和 `FluxResidualWeighting`](../fit_tools/README.md#按輸入選工具)。
+[`fit_t1_noise_params`、`T1FitParams`](t1_curve_fit.py) 也可直接從腳本呼叫。明填一種或多種正的 `Q_cap`、`Q_ind`、`x_qp` 和 `Temp`（K）；省略的機制不進模型，`fixed` 則保留該通道並固定於初值。Flux 用 normalized flux，T1 與誤差用 ns，外加的 relaxation callback 回傳 ns⁻¹。預設用 log T1 residual；可傳 [`MeasurementErrorPolicy` 和 `FluxResidualWeighting`](../fit_tools/README.md#缺測誤差與-flux-權重)。
 
 若提供 `fixed_temperatures`，每個 fit 點須有同序正有限的 K 值。Intrinsic model 用此溫度陣列；fit 仍將 `init.Temp` 留給額外 rate callback，不表示陣列平均。[溫度依賴的 T1 Notebook](../../../../../notebook_md/analysis/T1_curve_dynamicT.md) 示範由 f01 指派溫度與獨立的 Purcell 溫度。
 
