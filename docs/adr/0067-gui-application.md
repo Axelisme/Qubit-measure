@@ -76,7 +76,7 @@ Domain owner 定義事件類型與具名 payload，只報已提交的事實。Ap
 
 ## Results browser 唯讀檢視
 
-索引、資料根與按 Open 時才交給 Load 的分界，見 [ADR-0092〈Results browser 唯讀檢視〉](0092-experiment-figure-presentation.md#results-browser-唯讀檢視)；檔案存取與索引驗證見 [Measure services〈Results index〉](../../lib/zcu_tools/gui/app/measure/services/README.md#results-index)。
+索引、資料根與按 Open 時才交給 Load 的分界，見 [ADR-0092〈Results browser 唯讀檢視〉](0092-experiment-figure-presentation.md#results-browser-唯讀檢視)；檔案存取與索引驗證見 [Measure〈Results index〉](../../lib/zcu_tools/gui/app/measure/results.md#results-index)。
 
 ## 繪圖與限制
 

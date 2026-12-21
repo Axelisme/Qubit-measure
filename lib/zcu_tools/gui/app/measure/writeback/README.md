@@ -4,6 +4,8 @@
 
 Adapter 交 [`items.py`](items.py) 的 parameter、module、record 或 arb 資產提案。[`WritebackService`](service.py) 建立 draft，注入 context 的寫入能力；`WritebackDraft` 持有來源、Form、目前內容及 applied state。[`contracts.py`](contracts.py) 定義 edit、preview 及提交型別。[`WritebackControlFacet`](control.py) 負責 tab／pane 放行和 detached receipt，Qt 與 RPC 走這個入口。命令與保存的權責見 [ADR-0008〈Writeback proposal 與提交〉](../../../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
 
+查目的地與分組順序，讀 [Apply](#apply)。核對預檢與已確認的寫入，讀 [Captured acceptance](#captured-acceptance)。需要追查一次提交的結果，讀 [Submission receipts](#submission-receipts)。
+
 ## Complete module proposals
 
 [`calibrated_module_writeback`](proposal.py) 從 Run／Load 的只讀 capture 建立完整 `ModuleWriteback`。用當次受測 cfg 核對 capture 所指的 module，排除 metadata 和本次精確更新的欄位；例如更新 `tones.1.classifier` 仍核對該 tone 的頻率和 ADC。等值 inline 副本可匹配，也可匹配以不同 child key 表示的等值 cfg；提案保留 capture 的原 child key。

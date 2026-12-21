@@ -18,7 +18,7 @@ status: accepted
 
 **規則。** 瀏覽器首次開窗在背景索引，RPC 不借用瀏覽器的索引。掃描不是 operation，不單獨觸發關窗確認。索引固定 Database 實體根，允許目錄連結，不能隨改指變更讀取來源。固定目錄不代表凍結檔案，也不允許越過索引的讀取範圍。
 
-**依據。** 使用者 2026-11-18 裁定背景索引，避免首次開窗等掃完，又不必維護跨次啟動的快取；2026-11-19 覆核掃描不算 operation 的關窗邊界。使用者 2026-12-02 裁定索引不因連結改指而換來源；可以接受資料不完整。Windows junction 是適用的目錄連結，Windows 實機驗證留給使用者。見[開窗與背景索引](../discussions/2026-11-18-results-browser-open-speed.md)及[當初的雙根方案及仍適用的改指保護](../discussions/2026-12-02-results-browser-linked-data-roots.md)。[Measure services〈Results index〉](../../lib/zcu_tools/gui/app/measure/services/README.md#results-index)說明逐 entry 交付、拒用舊索引和未讀到 metadata 時怎麼呈現；[Results details](../../lib/zcu_tools/gui/app/measure/ui/results_details.py)說明如何分開顯示已存摘要與 parameters。
+**依據。** 使用者 2026-11-18 裁定背景索引，避免首次開窗等掃完，又不必維護跨次啟動的快取；2026-11-19 覆核掃描不算 operation 的關窗邊界。使用者 2026-12-02 裁定索引不因連結改指而換來源；可以接受資料不完整。Windows junction 是適用的目錄連結，Windows 實機驗證留給使用者。見[開窗與背景索引](../discussions/2026-11-18-results-browser-open-speed.md)及[當初的雙根方案及仍適用的改指保護](../discussions/2026-12-02-results-browser-linked-data-roots.md)。[Measure〈Results index〉](../../lib/zcu_tools/gui/app/measure/results.md#results-index)說明逐 entry 交付、拒用舊索引和未讀到 metadata 時怎麼呈現；[Results details](../../lib/zcu_tools/gui/app/measure/ui/results_details.py)說明如何分開顯示已存摘要與 parameters。
 
 ## 繪圖與限制
 
