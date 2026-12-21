@@ -12,7 +12,7 @@ status: accepted
 
 ## Measure 啟動腳本
 
-Measure 組合根在可信 Python 腳本中擇一：不帶選項就執行框架的 [`default_startup.py`](../../lib/zcu_tools/gui/app/measure/default_startup.py)，`--script` 只執行指定腳本，`--clean` 不執行任何腳本。兩個選項互斥。自訂腳本要沿用預設行為，就自行呼叫預設腳本；`zcu_lab/` 只放使用者腳本。遠端 `connect` 只有啟動新程序才選腳本；attach 的腳本選項與拒絕條件見 [Measure MCP〈Startup scripts〉](../../lib/zcu_tools/mcp/measure/README.md#startup-scripts)。
+Measure 組合根在可信 Python 腳本中擇一：不帶選項就執行框架的 [`default_startup.py`](../../lib/zcu_tools/gui/app/measure/default_startup.py)，`--script` 只執行指定腳本，`--clean` 不執行任何腳本。兩個選項互斥。自訂腳本要沿用預設行為，就自行呼叫預設腳本；`zcu_lab/` 只放使用者腳本。遠端 `connect` 只有啟動新程序才選腳本；attach 的腳本選項與拒絕條件見 [Measure MCP〈Startup scripts〉](../../lib/zcu_tools/mcp/measure/operations.md#startup-scripts)。
 
 App 顯示視窗後在背景執行 `startup(ctx)`。Startup 持有與單次 Run、workflow 互斥的 lease。腳本仍透過一般 owner 介面開 entry、建立 tab 或安裝資源，沿用相同的驗證與操作權限。共享 dialog 與 control port 不接收 app 的啟動階段；手動和腳本使用同一套能力。腳本選用實機或模擬，GUI 不探索環境，沒有專用的模擬啟動模式。使用者 2026-10-14 選擇用主機隔離，不新增依模擬身分拒絕實體資源的政策（Git `f81847e65`）。呼叫端仍須審閱並授權可能連硬體的腳本。放行與控制權見 [ADR-0066〈問題與決策〉](0066-operation-lifecycle.md#問題與決策)及 [ADR-0070〈RPC 與 GUI 寫入〉](0070-control-identity.md#rpc-與-gui-寫入)。已完成的命令不因腳本失敗而回滾，也不改跑其他腳本。背景執行、錯誤呈現與同步命令的限制見 [Measure 的組裝流程](../../lib/zcu_tools/gui/app/measure/README.md#composition-root)與 [`StartupContext`](../../lib/zcu_tools/gui/app/measure/startup_context.py)。
 

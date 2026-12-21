@@ -18,7 +18,7 @@ basis:
 
 ## 為什麼用 GUI 的名單
 
-Measure 當時有具名視窗 registry，agent 卻不能請 GUI 顯示它們或把畫面帶回 MCP。最初只提工作清單舉例的 Predictor 和 FAST-DRAG designer。使用者問為什麼其餘視窗不同行為。兩種只是例子，與 Entry、SoC 等沒有不同的開啟或擷取契約；若只公開這兩種，就得維護第二份名單，其他視窗也不能用同一介面檢查。使用者最後選沿用 GUI registry 的 `DialogName`，開啟用既有 `rpc_call`，專用取圖工具附 PNG，不讓 agent 從文字解碼。這沿用 GUI catalog 與 MCP 回覆的分工，也保留 holder 檢查及主視窗的唯讀投影。七種名稱見 [GUI 的 DialogName 定義](../../lib/zcu_tools/gui/app/measure/remote/dialogs.py)；agent 如何查名、開窗和擷取見 [Measure MCP〈具名視窗〉](../../lib/zcu_tools/mcp/measure/README.md#具名視窗)，開窗回覆與取圖限制見 [Measure RPC〈Named dialogs〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#named-dialogs)。
+Measure 當時有具名視窗 registry，agent 卻不能請 GUI 顯示它們或把畫面帶回 MCP。最初只提工作清單舉例的 Predictor 和 FAST-DRAG designer。使用者問為什麼其餘視窗不同行為。兩種只是例子，與 Entry、SoC 等沒有不同的開啟或擷取契約；若只公開這兩種，就得維護第二份名單，其他視窗也不能用同一介面檢查。使用者最後選沿用 GUI registry 的 `DialogName`，開啟用既有 `rpc_call`，專用取圖工具附 PNG，不讓 agent 從文字解碼。這沿用 GUI catalog 與 MCP 回覆的分工，也保留 holder 檢查及主視窗的唯讀投影。七種名稱見 [GUI 的 DialogName 定義](../../lib/zcu_tools/gui/app/measure/remote/dialogs.py)；agent 如何查名、開窗和擷取見 [Measure MCP〈具名視窗〉](../../lib/zcu_tools/mcp/measure/operations.md#具名視窗)，開窗回覆與取圖限制見 [Measure RPC〈Named dialogs〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#named-dialogs)。
 
 選的是有 registry 身分的視窗，不是任意 Qt 視窗。Modal prompt 仍由原互動流程管理。沒有增設遠端編輯 dialog 的方法，也沒改 Predictor 的 live mode 或計算、其他具名視窗的本機寫入條件。明確請求開啟具名視窗走上列 ADR-0068 的介面；一般操作不改 dialog 焦點的規則另見 [ADR-0075〈不遷就 GUI 的操作方式〉](../adr/0075-agent-interface-layers.md#不遷就-gui-的操作方式)。
 

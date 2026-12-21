@@ -63,7 +63,7 @@ DC points and two distinct frequency values.
 `target` overrides `$mux` for this Open or Reset without editing aliases. Omit it or pass null to use the current alias. Set `reuse_tab_id` independently to reset an idle matching tab; omit it or pass null to open a new tab. `participants` is an optional ordered list of unique original
 tone indices. Omission retains the Form selection; null clears it.
 The Form chooses sources. Range/count edits follow, then `overrides` applies last.
-Use [`draft_describe`](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟) to find edit paths and original full-list positions. Omitted inputs keep
+Use [`draft_describe`](../../lib/zcu_tools/mcp/measure/operations.md#tab-cfg-協定) to find edit paths and original full-list positions. Omitted inputs keep
 Form values; null clears them. All readout identities must validate before Run.
 Drive/sweep values validate only for selected tones, and inactive drafts stay
 in the form. A range list with the wrong length returns `needs_parameters` with
@@ -225,7 +225,7 @@ frequency, for example with Rabi or zigzag. Check the recalibrated gain and
 length, save the new numeric pulse module and select it for later experiments.
 Changing only the pulse frequency does not calibrate its gain or length.
 Pulse modules can come from calibration writeback, New with a template, or
-[a library file edit followed by reload](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫).
+[a library file edit followed by reload](../../lib/zcu_tools/mcp/measure/operations.md#point-檔案讀寫).
 Library entries store numbers; creation-time expressions do not stay
 bound to future calibration changes. Choose Defaults in downstream tabs to capture the new
 module selection. Historical Run/Load sources retain their original pulses.
@@ -347,7 +347,7 @@ before setting its length. Already-inline fields accept the copy command without
 The recipe applies overrides with `tab.apply_overrides` before `check_ready`. If an entry fails,
 the error names its zero-based index and path. Earlier edits remain; later entries do not run.
 
-[`draft_describe`](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟) lists logical fields, options, and commands. Describe the tone list
+[`draft_describe`](../../lib/zcu_tools/mcp/measure/operations.md#tab-cfg-協定) lists logical fields, options, and commands. Describe the tone list
 and read `target.elements` for names and original indexes. Pulse-scan ranges use `start` and `stop`, with common count
 `expts`. Delay-scan ranges retain their own common `start`, `stop` and `n`.
 Set individual leaves when changing part of a range. Container replacement does

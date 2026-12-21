@@ -23,9 +23,13 @@ NDJSON frame、共用 queue、response delivery 與編碼失敗見 [Shared GUI�
 
 ### SoC replies
 
+MCP 全域狀態與 `soc.info` 的分工見 [Runtime 與回覆](../../../../mcp/measure/execution.md#runtime-與回覆)。
+
 `soc.connect(kind="remote", ip, port)` 在 board 安裝後回 `{soc: {description}}`；失敗不卸載原 board。`soc.info` 回 `description`、`address` 和 `port`；直接安裝的 board 後兩者為 null。`include_cfg=true` 另回完整 QICK `cfg`。沒有 SoC 回 `precondition_failed`。裝置與 SoC 的 owner 契約見 [Session〈SoC 配對與釋放〉](../../../session/README.md#soc-配對與釋放)。
 
 ## Authority and dispatch
+
+MCP 如何查控制權與接手連線，見[連線與觀察](../../../../mcp/measure/operations.md#連線與觀察)。
 
 握手及需要的 `auth` 後，用 `control.connect` 設定 socket 的 `label`（預設 `agent`）和 `mode`（預設 `owner`）。未設定前可讀 readonly methods、`rpc.catalog` 和 `control.status`，寫入回 `not_holder`、acquire／release 回 `readonly_connection`。同設定重複 connect 無作用；換 label 或 mode 會回 `invalid_params`，須重連。Label 不是 credential。
 
@@ -55,7 +59,7 @@ NDJSON frame、共用 queue、response delivery 與編碼失敗見 [Shared GUI�
 
 `context.ml_list_roles` 列範本，`context.ml_render_role(role_id)` 用作用中文件 capture 回 `{kind, partition, default_name, content, errors}`。`content` 是 library 寫檔形狀，含根和 inline 子項的 `type` 或 `style`，Slot 是 key。不完整也回已有內容；errors 用存檔路徑，如 `['waveform','length']`，不含生成的 Form wrapper。
 
-角色佔位符取同名 resolved aliases，不取 entry 名稱。缺必要 alias、未知 role 或 Slot 模組種類不相容回 `invalid_params`。Render 是 readonly，不建目錄、不寫檔或換焦點。需要補值、落檔和安裝時，見 [MCP〈Library template RPC〉](../../../../mcp/measure/README.md#library-template-rpc)。
+角色佔位符取同名 resolved aliases，不取 entry 名稱。缺必要 alias、未知 role 或 Slot 模組種類不相容回 `invalid_params`。Render 是 readonly，不建目錄、不寫檔或換焦點。需要補值、落檔和安裝時，見 [MCP〈Library template RPC〉](../../../../mcp/measure/operations.md#library-template-rpc)。
 
 ## Installed-file reload
 
@@ -97,6 +101,8 @@ Recipe 作者怎麼用 `read`、`set`、`select`、`command`、override 和 `che
 
 ## Startup scripts
 
+MCP 的啟動參數與腳本選擇見 [Startup scripts](../../../../mcp/measure/operations.md#startup-scripts)。
+
 `connect(script=...)` 只對新啟動的 GUI 傳腳本，不在 attach 重跑；attach 帶明示腳本選項會被拒。啟動旗標與可信範圍見 [ADR-0064〈Measure 啟動腳本〉](../../../../../../docs/adr/0064-process-startup.md#measure-啟動腳本)。RPC ready 不表示背景 startup 已結束；Run 仍等終局，啟動錯誤和清理見 [Measure〈Composition root〉](../README.md#composition-root)。
 
 ## Workflow namespace
@@ -116,9 +122,9 @@ Workflow operation wire 只投影 operation 身分、時間、outcome、reason�
 ## Operation lifecycle
 
 內部的 `operation.active` 回 `{operations: [{op, tab, kind, by, doing, elapsed_s}]}`。
-`op` 是 GUI 程序內的整數，傳給 `operation.await`、`operation.cancel` 的 `operation_id`。沒有 tab 時回 null；`kind` 是 `run`、`analyze`、`workflow`、`startup`、`device` 或 `soc`；`by` 是 `user`、`agent` 或 `system`。`doing` 是顯示文字，`elapsed_s` 從 handle 開啟算起。Agent 讀 [MCP `status().running`](../../../../mcp/measure/README.md#runtime-與回覆)。取消錯誤見 [Measure services〈取消〉](../services/README.md#取消)。
+`op` 是 GUI 程序內的整數，傳給 `operation.await`、`operation.cancel` 的 `operation_id`。沒有 tab 時回 null；`kind` 是 `run`、`analyze`、`workflow`、`startup`、`device` 或 `soc`；`by` 是 `user`、`agent` 或 `system`。`doing` 是顯示文字，`elapsed_s` 從 handle 開啟算起。Agent 讀 [MCP `status().running`](../../../../mcp/measure/execution.md#runtime-與回覆)。取消錯誤見 [Measure services〈取消〉](../services/README.md#取消)。
 
-`operation.await` 不等待、不收 timeout：還在跑回 `reason="pending"`，結束回 `reason="completed"`，帶終態及失敗診斷。要等到結束的 client 隔一段時間再問，間隔內不佔用連線；MCP 的 [`wait(op)`](../../../../mcp/measure/README.md#runtime-與回覆) 這樣做。Cancelled 可以在同一回覆帶 Stop 回饋，不另等 event。再問仍保留的 terminal handle 可查終局；多個 client 同時詢問時，不保證各自收到回饋。終局只在 [`OperationHandles`](../../../session/operation_handles.py) 的有界 cache 保留，按項目數淘汰，不承諾可查幾秒，也不跨 GUI 程序。Handle 與 lease 分工見 [ADR-0066〈問題與決策〉](../../../../../../docs/adr/0066-operation-lifecycle.md#問題與決策)。
+`operation.await` 不等待、不收 timeout：還在跑回 `reason="pending"`，結束回 `reason="completed"`，帶終態及失敗診斷。要等到結束的 client 隔一段時間再問，間隔內不佔用連線；MCP 的 [`wait(op)`](../../../../mcp/measure/execution.md#runtime-與回覆) 這樣做。Cancelled 可以在同一回覆帶 Stop 回饋，不另等 event。再問仍保留的 terminal handle 可查終局；多個 client 同時詢問時，不保證各自收到回饋。終局只在 [`OperationHandles`](../../../session/operation_handles.py) 的有界 cache 保留，按項目數淘汰，不承諾可查幾秒，也不跨 GUI 程序。Handle 與 lease 分工見 [ADR-0066〈問題與決策〉](../../../../../../docs/adr/0066-operation-lifecycle.md#問題與決策)。
 
 ## Run scope control
 

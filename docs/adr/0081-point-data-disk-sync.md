@@ -33,6 +33,6 @@ Holder 是唯一寫入控制權，見 [ADR-0070](0070-control-identity.md#owner-
 
 ## Agent 直接讀寫檔案
 
-**規則。** [ADR-0075〈Agent 編輯規則〉](0075-agent-interface-layers.md#agent-編輯規則)定義持久工作文件的唯一編輯入口。Reload 接受已安裝文件的位置與原已安裝 revision，依 holder、revision 與內容驗證決定是否安裝；修復壞 alias 也用原觀察 hash，不增例外入口。查 [Measure MCP 的作用中文件版本與已安裝文件的重載條件](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)找操作步驟。
+**規則。** [ADR-0075〈Agent 編輯規則〉](0075-agent-interface-layers.md#agent-編輯規則)定義持久工作文件的唯一編輯入口。Reload 接受已安裝文件的位置與原已安裝 revision，依 holder、revision 與內容驗證決定是否安裝；修復壞 alias 也用原觀察 hash，不增例外入口。查 [Measure MCP 的作用中文件版本與已安裝文件的重載條件](../../lib/zcu_tools/mcp/measure/operations.md#point-檔案讀寫)找操作步驟。
 
 **依據。** 使用者 2026-12-05 裁定[持久工作文件只留檔案入口](../discussions/2026-12-05-agent-edit-contract.md)，2026-12-15 解決 ADR 間不同寫法時確認。用同一份 schema 和同一次 owner 准入，不為方便 agent 再維護另一個持久寫入介面。

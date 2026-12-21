@@ -16,8 +16,8 @@ Agent 要能判斷從哪一層開始、何時介入、去哪裡取得前一步�
 | --- | --- | --- |
 | L0 實驗環境與硬體 | SoC、driver、program 由 L1 owner 操作，使用者與 agent 均不直接控制 | 沒有直接入口 |
 | L1 GUI／Notebook | 儀器、實驗、完整 cfg、單次分析與保存。Notebook 供使用者；agent 用 [Measure 固定工具與 RPC](../../lib/zcu_tools/mcp/measure/README.md#固定工具與-rpc) | Agent 決定何時在實驗步驟間介入 |
-| L2 Recipe | [Recipe 工具](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)編排 GUI，可串多個 tab 或實驗 | Agent 選 recipe 檔與輸入、接受輸出，也可執行自己改寫的副本；執行中只在作者交接時介入 |
-| L3 Workflow | [Workflow 工具](../../lib/zcu_tools/mcp/measure/README.md#workflow-tools)啟動 Measure 承載的實驗流程，不經實驗 tab | 作者決定何時提問，agent 可控制 Stop 與 tunables |
+| L2 Recipe | [Recipe 工具](../../lib/zcu_tools/mcp/measure/execution.md#recipe-與-execution)編排 GUI，可串多個 tab 或實驗 | Agent 選 recipe 檔與輸入、接受輸出，也可執行自己改寫的副本；執行中只在作者交接時介入 |
+| L3 Workflow | [Workflow 工具](../../lib/zcu_tools/mcp/measure/operations.md#workflow-tools)啟動 Measure 承載的實驗流程，不經實驗 tab | 作者決定何時提問，agent 可控制 Stop 與 tunables |
 | [L3 跨實驗整合分析](#l3-跨實驗整合分析) | 腳本直接使用 lib 分析工具 | Agent 判讀證據並選下一步 |
 
 Recipe 透過 GUI owner 操作。Workflow 在 Measure 宿主持有的[同一次 workflow lease](0062-experiment-workflow.md#一個-run-的-operation)內執行，不靠 L1 實驗 tab，也不提供直接的 L0 入口。Engine 持有執行事實，作者負責流程的資料保存，見 [ADR-0062〈Iteration 目錄與保存責任〉](0062-experiment-workflow.md#iteration-目錄與保存責任)。共用 session 的位置見 [Measure GUI〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
@@ -34,15 +34,15 @@ Recipe 透過 GUI owner 操作。Workflow 在 Measure 宿主持有的[同一次 
 
 ### Agent 介入點
 
-**規則。** L1 由 agent 選擇何時停下或修正。L2 與 L3 workflow 由作者決定交接；等待 Run 或 Analyze 不等於提問。驗證答案後，是否採用寫回仍由作者決定。跨實驗分析則由程式管理前置條件、計算與發布，agent 可判讀、中途改選分析或重做。Recipe 與 workflow 共用 [ADR-0095 的等待、Ask 及取消契約](0095-workflow-recipe-cooperation.md#async-協作與控制命令)；需要向 agent 補問輸入時走 [Ask 的輸入題](0095-workflow-recipe-cooperation.md#通用契約只有-ask-與正常結束)，不同於 [Recipe 因缺參結束](../../lib/zcu_tools/mcp/measure/README.md#取消與缺參)。
+**規則。** L1 由 agent 選擇何時停下或修正。L2 與 L3 workflow 由作者決定交接；等待 Run 或 Analyze 不等於提問。驗證答案後，是否採用寫回仍由作者決定。跨實驗分析則由程式管理前置條件、計算與發布，agent 可判讀、中途改選分析或重做。Recipe 與 workflow 共用 [ADR-0095 的等待、Ask 及取消契約](0095-workflow-recipe-cooperation.md#async-協作與控制命令)；需要向 agent 補問輸入時走 [Ask 的輸入題](0095-workflow-recipe-cooperation.md#通用契約只有-ask-與正常結束)，不同於 [Recipe 因缺參結束](../../lib/zcu_tools/mcp/measure/execution.md#取消與缺參)。
 
-Recipe 輸入由作者宣告。Framework 用作者的 pydantic `BaseModel` 驗證輸入，拒絕時才把它的 JSON schema 回給 agent，不渲染 GUI Form；lab 用 [RecipeInputs 慣例](../../zcu_lab/recipes/README.md)，workflow 表單則由宿主提供。`target`、`reuse_tab_id`、`overrides` 是各 recipe 按需宣告的欄位，不放在基底；避免把開窗、重用或覆寫的選擇變成 framework 政策。各欄位與開 tab、Reset 的用法見 [Measure recipe 輸入](../../lib/zcu_tools/mcp/measure/README.md#共用輸入與自訂步驟)。
+Recipe 輸入由作者宣告。Framework 用作者的 pydantic `BaseModel` 驗證輸入，拒絕時才把它的 JSON schema 回給 agent，不渲染 GUI Form；lab 用 [RecipeInputs 慣例](../../zcu_lab/recipes/README.md)，workflow 表單則由宿主提供。`target`、`reuse_tab_id`、`overrides` 是各 recipe 按需宣告的欄位，不放在基底；避免把開窗、重用或覆寫的選擇變成 framework 政策。各欄位與開 tab、Reset 的用法見 [Measure recipe 輸入](../../lib/zcu_tools/mcp/measure/execution.md#共用輸入與自訂步驟)。
 
 **依據。** 使用者 2026-10-12 裁定[誰選交接點](../discussions/2026-10-12-agent-interface-layers.md#討論中使用者的判斷與修正)，2026-10-21 裁定[作者慣例與實驗無關的驅動分開](../discussions/2026-10-21-recipe-interface-redesign.md)，2026-11-20 確認[自行宣告 overrides](../discussions/2026-11-20-logical-cfg-paths-and-overrides.md)與 [target、reuse_tab_id](../discussions/2026-11-20-two-qubit-recipes.md)。
 
 ### 用路徑執行 recipe
 
-**規則。** 一個 recipe 是一個 Python 檔。Agent 先讀檔看流程與輸入，再用 `recipe_run(path, inputs)` 執行。MCP 不替 recipe 註冊工具，也不按檔名發現 recipe。每次執行都丟掉 MCP process 裡整個 lab 套件的舊模組，從磁碟上現在的原始碼載入；執行中的 recipe 一直用啟動時的程式碼。這樣 agent 看得到也改得了流程，改完不必重啟 MCP，工具清單也不隨 recipe 數量變長。載入範圍與錯誤見 [Measure MCP〈執行 recipe 檔〉](../../lib/zcu_tools/mcp/measure/README.md#執行-recipe-檔)。
+**規則。** 一個 recipe 是一個 Python 檔。Agent 先讀檔看流程與輸入，再用 `recipe_run(path, inputs)` 執行。MCP 不替 recipe 註冊工具，也不按檔名發現 recipe。每次執行都丟掉 MCP process 裡整個 lab 套件的舊模組，從磁碟上現在的原始碼載入；執行中的 recipe 一直用啟動時的程式碼。這樣 agent 看得到也改得了流程，改完不必重啟 MCP，工具清單也不隨 recipe 數量變長。載入範圍與錯誤見 [Measure MCP〈執行 recipe 檔〉](../../lib/zcu_tools/mcp/measure/execution.md#執行-recipe-檔)。
 
 **邊界。** `recipe_run` 在 MCP process 執行可信的 Python，不是 sandbox。Agent 本來就有 shell，能力沒有變大。Recipe 對 GUI 與硬體的操作仍只經 `RecipeSession`，每個命令由 GUI owner 放行。量測 agent 對共用的 `zcu_lab/recipes/` 只讀，改寫的副本放在自己的任務目錄，以免臨時改動影響別的任務。這是角色規則，`recipe_run` 不按路徑攔截。實驗與 workflow 仍明確註冊。
 
@@ -91,7 +91,7 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 - 本節只管 agent 的入口。使用者在 GUI 裡的操作，即 Inspect 修改 library 條目、New 新建條目與寫回 Apply，以及 recipe 程式內部的寫入，仍經 GUI 內負責該文件的 owner 程式寫入，不經 agent 的檔案編輯。
 - GUI 草稿（tab cfg、workflow plan 與 tunables、寫回項目）不是持久文件，不寫成檔案，改用[〈Agent 草稿工具〉](#agent-草稿工具)的三個工具。
 - `context.ml_render_role` 回覆裡的分組可能改變。使用者 2026-12-05 表示分組機制礙事、預計日後移除，沒有說明具體原因；這是預期，不是裁定，也還沒排定時間。移除時回覆跟著改。
-- Reload 的驗證、revision 與 holder 規則見 [[0081]]；操作步驟見 [Point 檔案讀寫](../../lib/zcu_tools/mcp/measure/README.md#point-檔案讀寫)與 [Library template RPC](../../lib/zcu_tools/mcp/measure/README.md#library-template-rpc)。
+- Reload 的驗證、revision 與 holder 規則見 [[0081]]；操作步驟見 [Point 檔案讀寫](../../lib/zcu_tools/mcp/measure/operations.md#point-檔案讀寫)與 [Library template RPC](../../lib/zcu_tools/mcp/measure/operations.md#library-template-rpc)。
 
 **否決的選項。**
 - 保留各組寫入 RPC，只統一路徑與操作：持久文件仍有檔案與 RPC 兩條寫入路，三個 RPC 也要各自維護 value、select、command。
@@ -109,7 +109,7 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 
 **規則。** 全 repo 的 agent 草稿讀寫採同一長期規則。Agent 讀寫 Measure tab cfg、workflow plan／tunables 與單一寫回項目，用 `draft_read`、`draft_describe`、`draft_edit`。以帶 kind 的物件指定草稿，避免用一組可省略的參數猜是哪一種。草稿由 GUI 持有，不為它另做持久檔、revision 與人機寫入衝突協定。
 
-路徑及回覆的 `input` 用草稿自己的資料形狀，不曝露表單包裝層。採同一組 `value`、`select`、`command` 操作，草稿有對應機制才接受。引用用 key，inline 用 Spec，保留表達式原文供檢查。分支選擇用 select 或 command；可寫選項與格式見 Measure MCP 的 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/README.md#tab-cfg-協定)、[Workflow tools](../../lib/zcu_tools/mcp/measure/README.md#workflow-tools)及[分析、互動與寫回](../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回)。選項仍用 GUI 標籤或 library key，未改成資料 tag。
+路徑及回覆的 `input` 用草稿自己的資料形狀，不曝露表單包裝層。採同一組 `value`、`select`、`command` 操作，草稿有對應機制才接受。引用用 key，inline 用 Spec，保留表達式原文供檢查。分支選擇用 select 或 command；可寫選項與格式見 Measure MCP 的 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/operations.md#tab-cfg-協定)、[Workflow tools](../../lib/zcu_tools/mcp/measure/operations.md#workflow-tools)及[分析、互動與寫回](../../lib/zcu_tools/mcp/measure/operations.md#分析互動與寫回)。選項仍用 GUI 標籤或 library key，未改成資料 tag。
 
 Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，帶的編輯沿用同一套 ops。GUI editor 與 lab-author Python API 不改。持久檔案與點字串例外見[〈Agent 編輯規則〉](#agent-編輯規則)。
 
@@ -125,7 +125,7 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### Recipe 寫回審查圖
 
-**規則。** 寫回題的圖是當次分析的證據，不是正式存檔。GUI 提供已提交的分析圖；MCP 保管當次審查 PNG，首次交付問題時附圖，服務關閉才清理。正式存檔仍由 GUI owner 核對 Run，recipe 收尾保存進入區塊時固定的 Run，收據歸到該 Run。暫存圖不影響正式圖的路徑或存檔成敗，見 [Measure MCP〈Recipe 與 execution〉](../../lib/zcu_tools/mcp/measure/README.md#recipe-與-execution)的圖、固定 Run 與 Save 診斷。
+**規則。** 寫回題的圖是當次分析的證據，不是正式存檔。GUI 提供已提交的分析圖；MCP 保管當次審查 PNG，首次交付問題時附圖，服務關閉才清理。正式存檔仍由 GUI owner 核對 Run，recipe 收尾保存進入區塊時固定的 Run，收據歸到該 Run。暫存圖不影響正式圖的路徑或存檔成敗，見 [寫回題與審查圖](../../lib/zcu_tools/mcp/measure/execution.md#寫回題與審查圖)、[固定 Run](../../lib/zcu_tools/mcp/measure/recipe-authoring.md#保存-run)與 [Save 診斷](../../lib/zcu_tools/mcp/measure/execution.md#保存收據)。
 
 **依據。** 使用者 2026-12-04 裁定[審查圖與正式存檔分開](../discussions/2026-12-04-recipe-review-figures.md)，同日確認[收尾固定 Run 與收據歸屬](../discussions/2026-12-04-recipe-run-save-scope.md)。
 
@@ -161,7 +161,7 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### Recipe 等到下一個交接
 
-**規則。** 啟動、`answer_and_wait` 與 recipe 互動分析的 done 在命令確認後等到下一個交接：問題、互動分析或終態。一次呼叫等多久由 caller 設定；期滿用同一 execution ID 續等，不取消工作也不消耗題目。公開回答走 `answer_and_wait`，不用分別答完再呼叫 wait。預算與回覆見 [Measure MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。
+**規則。** 啟動、`answer_and_wait` 與 recipe 互動分析的 done 在命令確認後等到下一個交接：問題、互動分析或終態。一次呼叫等多久由 caller 設定；期滿用同一 execution ID 續等，不取消工作也不消耗題目。公開回答走 `answer_and_wait`，不用分別答完再呼叫 wait。預算與回覆見 [Measure MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆)。
 
 **依據。** 使用者 2026-12-03 確認[等待與已送出答覆在同一工具表達](../discussions/2026-12-03-recipe-handoff-wait.md)。
 
@@ -173,19 +173,19 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### 不遷就 GUI 的操作方式
 
-**規則。** 能直接交 owner 的操作不經 dialog，也不讓 dialog 焦點或分頁自動跟隨。主視窗 tab 的跟隨保留，例如 [Measure 的分析互動工具](../../lib/zcu_tools/mcp/measure/README.md#分析互動與寫回)區分讀取與會跟隨的 command。遠端工具明確開指定視窗與擷取，見 [ADR-0068〈Measure 具名視窗〉](0068-remote-transport.md#measure-具名視窗)，不是寫入的前置步驟。Agent 對 Inspect 的持久資料改檔再 reload，見[〈Agent 編輯規則〉](#agent-編輯規則)。
+**規則。** 能直接交 owner 的操作不經 dialog，也不讓 dialog 焦點或分頁自動跟隨。主視窗 tab 的跟隨保留，例如 [Measure 的分析互動工具](../../lib/zcu_tools/mcp/measure/operations.md#分析互動與寫回)區分讀取與會跟隨的 command。遠端工具明確開指定視窗與擷取，見 [ADR-0068〈Measure 具名視窗〉](0068-remote-transport.md#measure-具名視窗)，不是寫入的前置步驟。Agent 對 Inspect 的持久資料改檔再 reload，見[〈Agent 編輯規則〉](#agent-編輯規則)。
 
 **依據。** 使用者 2026-10-14 裁定不為能直接做的設定打開 dialog，並保留主窗 tab 跟隨。[Fluxdep 的歷史案例](../discussions/2026-11-20-fluxdep-gui-follows-agent.md)說明跟隨的理由，不定義現行 Measure 視窗契約。當日不經 dialog 的原始討論未入庫。
 
 ### 只回判斷所需的摘要
 
-**規則。** MCP 預設回判斷所需的狀態、計數、範圍或變更；精確值留在 RPC 與匯出檔，schema 留工具描述。Recipe 終態摘要已有作者的 report；需要完整 execution 狀態和收據才用 full。見 [Measure MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)的兩種投影。
+**規則。** MCP 預設回判斷所需的狀態、計數、範圍或變更；精確值留在 RPC 與匯出檔，schema 留工具描述。Recipe 終態摘要已有作者的 report；需要完整 execution 狀態和收據才用 full。見 [Measure MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆)的兩種投影。
 
 **依據。** 使用者 2026-10-12 裁定 [MCP 設計範式](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)，不為只需摘要的判斷傳送逐點資料。
 
 ### 長操作看 agent 中途能否影響結果
 
-**規則。** Agent 能根據進度改變結果時，主動提供 handle 與停止入口，例如 Measure Run。不能介入時，預設等到工作結束，不因耗時就多設一個操作 token。續等與逾時回覆見 [Measure MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/README.md#runtime-與回覆)。例如 [Measure 的 device_setup](../../lib/zcu_tools/mcp/measure/README.md#device-setup-的等待)。
+**規則。** Agent 能根據進度改變結果時，主動提供 handle 與停止入口，例如 Measure Run。不能介入時，預設等到工作結束，不因耗時就多設一個操作 token。續等與逾時回覆見 [Measure MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆)。例如 [Measure 的 device_setup](../../lib/zcu_tools/mcp/measure/operations.md#device-setup-的等待)。
 
 **依據。** 使用者 2026-10-12 修正[長操作一律給 token 的提議](../discussions/2026-10-12-fluxdep-mcp-design.md#mcp-設計範式)。工具等待預算與是否值得主動給 handle 分開決定。
 

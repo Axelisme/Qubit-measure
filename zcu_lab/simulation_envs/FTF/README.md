@@ -27,7 +27,7 @@
      --script zcu_lab/simulation_envs/FTF/startup.py
    ```
 
-   Windows 的參數見 [GUI 啟動腳本](../../../scripts/README.md#量測-gui-啟動腳本)；MCP 請依 [Startup scripts](../../../lib/zcu_tools/mcp/measure/README.md#startup-scripts) 在 launch 時指定同一腳本。指令選擇和資源交接依 [ADR-0064](../../../docs/adr/0064-process-startup.md)。
+   Windows 的參數見 [GUI 啟動腳本](../../../scripts/README.md#量測-gui-啟動腳本)；MCP 請依 [Startup scripts](../../../lib/zcu_tools/mcp/measure/operations.md#startup-scripts) 在 launch 時指定同一腳本。指令選擇和資源交接依 [ADR-0064](../../../docs/adr/0064-process-startup.md)。
 
 3. 確認目前選了 `ftf-demo/initial`，再從 New Tab 開實驗。Startup 安裝離線 SoC 與 DC 裝置；可依[來源查核步驟](../README.md#查核目前的模擬來源)比對 session log。首次啟動以範本建立 global 元件與 library，再保存 initial 的 aliases。既有 entry 只重開、不覆寫；缺 `initial` 或 Result 文件不完整時會報錯，不自動修補。Entry 在 `result/`；`Database/` 供後續 Save，缺該目錄不妨礙開 entry。儲存位置見 [Entry〈Result entry 的身分〉](../../../lib/zcu_tools/resources/entry/README.md#result-entry-的身分)。舊元件文件須[明確升級](../../../docs/parameter-upgrades.md)。
 
@@ -44,7 +44,7 @@
 
 ### 設計初猜與 predictor
 
-用 [design 欄位](field-guide.md#design設計初猜) 填標稱值，不從 `chip` 或現有元件補值。Startup 驗證 qubit 名稱及 DC 裝置單位，只建立缺少的 `predictors/<qubit>.json`。省略 design 或留空不建立檔案，也不刪既有 predictor。MCP 從 [Measure MCP〈日常與細部操作〉](../../../lib/zcu_tools/mcp/measure/README.md#日常與細部操作) 查可用檔案，再以裝置原生單位求初猜；頻率仍須量測確認。
+用 [design 欄位](field-guide.md#design設計初猜) 填標稱值，不從 `chip` 或現有元件補值。Startup 驗證 qubit 名稱及 DC 裝置單位，只建立缺少的 `predictors/<qubit>.json`。省略 design 或留空不建立檔案，也不刪既有 predictor。MCP 從 [Measure MCP〈日常與細部操作〉](../../../lib/zcu_tools/mcp/measure/operations.md#日常與細部操作) 查可用檔案，再以裝置原生單位求初猜；頻率仍須量測確認。
 
 ### 整數 fluxonium 的三態參考驗收
 
