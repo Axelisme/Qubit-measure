@@ -9,7 +9,7 @@ from numpy.typing import NDArray
 from scipy.linalg import get_lapack_funcs, solve_triangular
 from scipy.sparse import csr_array
 
-from ._readout_chain_model import SegmentJacobian
+from ._model import SegmentJacobian
 
 (_TRIANGULAR_RCOND,) = get_lapack_funcs(("trcon",), dtype=np.float64)
 

@@ -7,8 +7,8 @@ from typing import Any
 import numpy as np
 from scipy.optimize import least_squares, lsq_linear
 
-from ._readout_chain_gmm import Box, Real
-from ._readout_chain_stage_one import TransitionFit, off_diagonal
+from ._gmm import Box, Real
+from ._stage_one import TransitionFit, off_diagonal
 
 
 @dataclass(frozen=True)

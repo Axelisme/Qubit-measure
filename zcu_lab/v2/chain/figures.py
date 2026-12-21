@@ -12,7 +12,7 @@ from matplotlib.lines import Line2D
 from matplotlib.offsetbox import AnchoredText
 from numpy.typing import NDArray
 from zcu_tools.analysis.readout_chain import FittedValue, ReadoutChainStatus
-from zcu_tools.analysis.readout_chain_pulsed import PulsedChainFit
+from zcu_tools.analysis.readout_chain.pulsed import PulsedChainFit
 
 
 def _display(value: Decimal) -> str:

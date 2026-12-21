@@ -10,8 +10,8 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 from numpy.typing import NDArray
-from zcu_tools.analysis import _readout_chain_model as model
-from zcu_tools.analysis.readout_chain_stats import (
+from zcu_tools.analysis.readout_chain import _model as model
+from zcu_tools.analysis.readout_chain.stats import (
     READOUT_CHAIN_STATISTICS,
     readout_chain_round_sums,
 )

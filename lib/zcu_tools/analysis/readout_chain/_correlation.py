@@ -5,8 +5,8 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from ._readout_chain_model import pair_moments
-from .readout_chain_stats import ReadoutChainSums, complex_statistic
+from ._model import pair_moments
+from .stats import ReadoutChainSums, complex_statistic
 
 
 @dataclass(frozen=True)

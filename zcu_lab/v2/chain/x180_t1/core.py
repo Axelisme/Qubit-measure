@@ -6,8 +6,8 @@ from typing import Annotated, ClassVar
 import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
-from zcu_tools.analysis.readout_chain_pulsed import fit_readout_chain_x180_t1
-from zcu_tools.analysis.readout_chain_stats import ReadoutChainSums
+from zcu_tools.analysis.readout_chain.pulsed import fit_readout_chain_x180_t1
+from zcu_tools.analysis.readout_chain.stats import ReadoutChainSums
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
     Experiment,

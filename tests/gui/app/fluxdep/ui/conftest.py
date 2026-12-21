@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from zcu_tools.analysis.fluxdep.models import NativePoints
-from zcu_tools.analysis.fluxdep.twotone_detect import MergeParams, TwoToneDetectorParams
+from zcu_tools.analysis.fluxdep.twotone.detect import MergeParams, TwoToneDetectorParams
 from zcu_tools.resources.fluxdep_session_file import (
     FluxdepAlignment,
     FluxdepSession,

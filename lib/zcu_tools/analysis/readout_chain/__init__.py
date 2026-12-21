@@ -4,10 +4,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-from ._readout_chain_correlation import (
+from ._correlation import (
     ReadoutChainCorrelation as ReadoutChainCorrelation,
 )
-from ._readout_chain_correlation import (
+from ._correlation import (
     readout_chain_correlation as readout_chain_correlation,
 )
 

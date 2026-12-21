@@ -11,11 +11,11 @@ from matplotlib.figure import Figure
 from matplotlib.transforms import BboxBase, ScaledTranslation
 from numpy.typing import NDArray
 from pydantic import Field
-from zcu_tools.analysis.readout_chain_stats import (
+from zcu_tools.analysis.readout_chain.stats import (
     READOUT_CHAIN_STATISTICS,
     ReadoutChainSums,
 )
-from zcu_tools.analysis.readout_chain_t1 import (
+from zcu_tools.analysis.readout_chain.t1 import (
     ReadoutChainT1PlotData,
     fit_readout_chain_t1,
 )

@@ -10,8 +10,8 @@ from sys import float_info
 import numpy as np
 from numpy.typing import NDArray
 
-from .stroke import BrushStroke, apply_grid_stroke
-from .twotone_detect import (
+from ..stroke import BrushStroke, apply_grid_stroke
+from .detect import (
     SourcePoints,
     TwoToneDetection,
     TwoToneDetectorParams,

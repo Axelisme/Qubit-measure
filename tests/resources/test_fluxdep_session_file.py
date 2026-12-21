@@ -16,7 +16,7 @@ from zcu_tools.analysis.fluxdep.search import (
     ParamBounds,
     TransitionPoints,
 )
-from zcu_tools.analysis.fluxdep.twotone_detect import (
+from zcu_tools.analysis.fluxdep.twotone.detect import (
     MergeParams,
     PeakSourceParams,
     SignalProcessingParams,

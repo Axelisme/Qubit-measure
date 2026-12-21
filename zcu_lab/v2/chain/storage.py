@@ -2,7 +2,7 @@
 
 import numpy as np
 from numpy.typing import NDArray
-from zcu_tools.analysis.readout_chain_stats import (
+from zcu_tools.analysis.readout_chain.stats import (
     READOUT_CHAIN_STATISTICS,
     ReadoutChainSums,
 )
