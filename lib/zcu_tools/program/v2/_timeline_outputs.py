@@ -14,6 +14,7 @@ from ._timeline_runtime import (
     NativeLength,
     NativeTail,
     RuntimeEnd,
+    Time,
     align_end,
     ceil_table,
     optional_time_bounds,
@@ -109,6 +110,7 @@ class TimelineObservedPulse(Pulse):
             self.record_native(prog, start)
             return
 
+        self.record_native(prog, start)
         native = self.native_length(prog)
         if isinstance(start, TableParam):
             tail = NativeTail(None, start)
@@ -133,7 +135,6 @@ class TimelineObservedPulse(Pulse):
             if extended is not None:
                 math.check_end(extended.elapsed)
                 prog.set_timestamp(extended.elapsed, gen_ch=self.ch)
-                self.record_native(prog, tail.elapsed)
                 return
         else:
             # The channel end may include a ceil. Native placements round the
@@ -269,6 +270,16 @@ class TimelinePlacedPulse(TimelineObservedPulse):
         self.book.set_end(self.timeline, finish)
 
 
+def _placement(
+    prog, book: TimelineBook, timeline: str, relative: float | QickParam
+) -> tuple[Time, float | QickParam]:
+    origin = book.end(timeline)
+    offset = placement_time(prog, relative)
+    if isinstance(offset, TableParam) or isinstance(origin, TableParam):
+        origin = book.math.capture(origin)
+    return origin, offset
+
+
 class TimelinePlacedConfig(ConfigReadout):
     def __repr__(self) -> str:
         # QICK eagerly formats macros even when debug logging is disabled.
@@ -283,10 +294,7 @@ class TimelinePlacedConfig(ConfigReadout):
         self.runtime_start: RuntimeEnd | None = None
 
     def preprocess(self, prog) -> None:
-        origin = self.book.end(self.timeline)
-        offset = placement_time(prog, self.relative_t)
-        if isinstance(offset, TableParam) or isinstance(origin, TableParam):
-            origin = self.book.math.capture(origin)
+        origin, offset = _placement(prog, self.book, self.timeline, self.relative_t)
         if isinstance(origin, RuntimeEnd):
             finish = self.book.math.add(origin, offset)
             self.runtime_start = self.book.math.event_time(finish, 0.0)
@@ -346,10 +354,7 @@ class TimelinePlacedTrigger(Trigger):
         self.runtime_start: RuntimeEnd | None = None
 
     def preprocess(self, prog) -> None:
-        origin = self.book.end(self.timeline)
-        offset = placement_time(prog, self.relative_t)
-        if isinstance(offset, TableParam) or isinstance(origin, TableParam):
-            origin = self.book.math.capture(origin)
+        origin, offset = _placement(prog, self.book, self.timeline, self.relative_t)
         if self.relative_width is not None:
             self.width = placement_time(prog, self.relative_width)
         if isinstance(origin, RuntimeEnd):

@@ -790,7 +790,7 @@ class TimelineBook:
         ):
             for ch in declared:
                 end = self.channel_end(prog, ch, generator=generator)
-                remaining = self.math.debit_channel(end, t)
+                remaining = self.math.debit_channel(end, t, generator=generator)
                 if isinstance(remaining, RuntimeEnd):
                     runtime[ch] = remaining
                 elif ch in runtime:
@@ -918,7 +918,7 @@ class TimelineBook:
         auto-delay behavior. Static channels keep their native timestamps.
         """
         values = [
-            self.channel_end(prog, ch, generator=generator)
+            self.math.native_boundary(self.channel_end(prog, ch, generator=generator))
             for enabled, channels, generator in (
                 (gens, prog.gen_chs, True),
                 (ros, prog.ro_chs, False),
@@ -930,9 +930,9 @@ class TimelineBook:
         # Keep its fractional maximum unless the choice needs a runtime value.
         if values:
             selected = self.math.join(values)
-            if isinstance(selected, RuntimeEnd):
-                return selected
-            if any(isinstance(value, RuntimeEnd) for value in values):
+            if isinstance(selected, RuntimeEnd) or any(
+                isinstance(value, (RuntimeEnd, TableParam)) for value in values
+            ):
                 return selected
         return prog.get_max_timestamp(gens=gens, ros=ros)
 

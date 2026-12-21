@@ -252,17 +252,13 @@ class ProgramResourcesMixin(QickProgramV2):
         materialize any displacement before the instruction. Raise ValueError for
         an invalid loop or RuntimeError on register exhaustion.
         """
-        if (
-            allow_literal
-            and len(set(table.words)) == 1
-            and fits_literal(table.words[0])
-        ):
+        raw = TableRawParam(table.loop, table.words)
+        step = self.table_step(raw)
+        if allow_literal and step == 0 and fits_literal(table.words[0]):
             return TimeOperand("s0", table.words[0])
         shared = self.shared_table_register(table)
         if shared is not None:
             return TimeOperand(*shared)
-        raw = TableRawParam(table.loop, table.words)
-        step = self.table_step(raw)
         # A linear sweep steps once past its last point before it resets.
         if step is None or abs(table.words[-1] + step) >= 2**31:
             register = self.add_reg(init=raw)

@@ -2087,6 +2087,20 @@ class RuntimeMath(Macro):
             ),
         )
 
+    def native_boundary(self, end: Time) -> Time:
+        """Recover the channel end in us for a native auto delay.
+
+        Keep a whole table unrounded until the offset is added. For an
+        independent cycle origin, replace only the table's ceil with nearest.
+        """
+        if not isinstance(end, RuntimeEnd) or end.native is None:
+            return end
+        tail = end.native
+        if tail.rounded is None:
+            return tail.elapsed
+        correction = add_unrounded_us(tail.nearest(self.prog), -tail.rounded)
+        return self.add(end, correction)
+
     def named_boundary(self, end: Time) -> Time:
         """Ceil the physical generator end for a named follower in us.
 
@@ -2101,12 +2115,35 @@ class RuntimeMath(Macro):
             return self.capture(aligned)
         return self.add(end, add_unrounded_us(aligned, -tail.rounded))
 
-    def debit_channel(self, end: Time, advance: Time) -> Time:
+    def _debit_scalar(self, end: float, debit: CycleTable) -> Time:
+        # Round only after subtracting so a named follower can still ceil
+        # the physical end and a native follower can use nearest.
+        clock = get_fclk(self.prog)
+        elapsed = TableParam(
+            debit.loop, [max(0.0, end - n / clock) for n in debit.words]
+        )
+        if elapsed.maxval() <= 0:
+            return 0.0
+        return replace(self.capture(elapsed), native=NativeTail(None, elapsed))
+
+    def debit_channel(self, end: Time, advance: Time, *, generator: bool) -> Time:
         """Debit whole cycles, retaining a native table's fractional remainder.
 
         Clamp at the new reference pointwise. An independent runtime origin
         can absorb the subtraction only when no point crosses the reference.
         """
+        if (
+            generator
+            and not isinstance(end, RuntimeEnd)
+            and (not isinstance(end, QickParam) or not end.is_sweep())
+        ):
+            debit = self._known_cycles(advance)
+            if isinstance(debit, CycleTable):
+                scalar = end.start if isinstance(end, QickParam) else end
+                return self._debit_scalar(scalar, debit)
+        return self._debit_cycles(end, advance)
+
+    def _debit_cycles(self, end: Time, advance: Time) -> Time:
         if isinstance(advance, TableParam):
             end = self.capture(end)
         remaining = self.floor(end, advance)

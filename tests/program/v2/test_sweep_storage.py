@@ -30,6 +30,7 @@ from zcu_tools.program.v2.ir.instructions import MetaInst
 from zcu_tools.program.v2.modules import LoadValue
 from zcu_tools.program.v2.modules.pulse import PulseCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
+from zcu_tools.program.v2.table_param import CycleTable
 
 from tests.program._profiles import GEN_MHZ, TPROC_MHZ
 from tests.program.v2.swept_programs import (
@@ -162,6 +163,15 @@ def test_repeating_one_swept_wait_costs_nothing_more(linear: bool) -> None:
     once, unrolled = build(1), build(16)
     assert len(unrolled.reg_dict) == len(once.reg_dict)
     assert _words(unrolled) == _words(once)
+
+
+@pytest.mark.parametrize(
+    "loop, message", [("missing", "not declared"), ("point", "iterations")]
+)
+def test_literal_time_operand_requires_a_matching_loop(loop: str, message: str) -> None:
+    prog = HandWritten(lambda prog: None)
+    with pytest.raises(ValueError, match=message):
+        prog.table_operand(CycleTable(loop, (1, 1)))
 
 
 @pytest.mark.parametrize(

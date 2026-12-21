@@ -998,6 +998,35 @@ def _repeat_pair(
     return _program(body, initialize, reps=2, fabric_clock=TPROC_MHZ)
 
 
+def test_repeat_checks_native_table_pulse_on_independent_length_axis() -> None:
+    def initialize(prog: TimelineProgramV2) -> None:
+        prog.add_loop("start", 2)
+        prog.add_loop("width", 2)
+        prog.add_pulse(
+            0, "first", style="const", freq=80, phase=0, gain=0.2, length=15 / TPROC_MHZ
+        )
+        prog.add_pulse(
+            0,
+            "last",
+            style="const",
+            freq=80,
+            phase=0,
+            gain=0.2,
+            length=TableParam("width", [15, 22]) / TPROC_MHZ,
+        )
+
+    def body(prog: TimelineProgramV2) -> None:
+        with prog.repeat("pair", 2):
+            prog.pulse(0, "first", t=20 / TPROC_MHZ, timeline="default")
+            start = TableParam("start", [38, 39]) / TPROC_MHZ
+            prog.append_macro(Pulse(ch=0, name="last", t=start))
+            prog.delay_by_timeline()
+
+    # The longest native pulse ends at 60 or 61, past the next start at 55.
+    with pytest.raises(ValueError, match="channel 0.*overlap"):
+        _program(body, initialize, fabric_clock=TPROC_MHZ)
+
+
 def test_repeat_compares_pulse_tables_at_the_same_scan_point() -> None:
     result = _shots(_repeat_pair(TableParam("point", [40, 100, 170])))
     assert [_waves(shot) for shot in result] == [

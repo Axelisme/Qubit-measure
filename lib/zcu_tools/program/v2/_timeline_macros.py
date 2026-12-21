@@ -996,18 +996,18 @@ class NativeTimelineDelay(TimedMacro):
         if auto is None:
             self.book.require_reference_advance()
             self.source.convert_time(prog, None, "t")
+            prog.decrement_timestamps(None)
             return
         if not isinstance(auto, RuntimeEnd) and adds_unrounded(auto, offset):
             if isinstance(auto, QickParam) and not auto.is_sweep():
                 auto = auto.start
             total = add_unrounded_us(offset, auto)
-            actual = self.source.convert_time(prog, total, "t")
-        else:
-            actual = self.book.math.add(auto, offset)
-            self.actual_time = actual
-            self.literal_advance = _bind_reference(self.source, self.book.math, actual)
-        if actual is not None:
-            self.book.decrement(actual)
+            prog.decrement_timestamps(self.source.convert_time(prog, total, "t"))
+            return
+        actual = self.book.math.add(auto, offset)
+        self.actual_time = actual
+        self.literal_advance = _bind_reference(self.source, self.book.math, actual)
+        self.book.decrement(actual)
 
     def translate(self, prog) -> None:
         self.source.translate(prog)

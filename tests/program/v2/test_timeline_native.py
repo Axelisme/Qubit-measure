@@ -99,6 +99,65 @@ def test_native_auto_rounds_the_actual_length_at_each_origin(origin: str) -> Non
             prog.get_time_param("first", "t")
 
 
+def test_scalar_auto_delay_notifies_program_of_reference_advance() -> None:
+    advances: list[int] = []
+
+    class WithHook(TimelineProgramV2):
+        def _initialize(self, cfg):
+            self.declare_gen(0, nqz=1)
+
+        def _body(self, cfg):
+            self.delay_auto(43 / TPROC_MHZ)
+
+        def decrement_timestamps(self, t) -> None:
+            if t is not None:
+                advances.append(self.us2cycles(float(t)))
+            super().decrement_timestamps(t)
+
+    WithHook(PROFILE, reps=1, initial_delay=0, relax_delay=0)
+    assert advances.count(43) == 1
+
+
+def test_native_auto_delay_rounds_the_physical_tail_once() -> None:
+    starts = [20, 31, 47]
+
+    def initialize(prog: TimelineProgramV2) -> None:
+        prog.add_loop("point", len(starts))
+        prog.add_pulse(
+            0, "drive", style="const", freq=80, phase=0, gain=0.2, length=60 / GEN_MHZ
+        )
+
+    def body(prog: TimelineProgramV2) -> None:
+        start = TableParam("point", starts) / TPROC_MHZ
+        prog.pulse(0, "drive", t=start, timeline="default")
+        prog.delay_auto(0)
+        prog.pulse(1, "p1", t=0)
+
+    prog = _program(body, initialize)
+    assert [waves(shot)[1] for shot in _shots(prog)] == [
+        start + round(60 * TPROC_MHZ / GEN_MHZ) for start in starts
+    ]
+
+
+def test_named_auto_keeps_fractional_native_end_after_table_delay() -> None:
+    length = 36 / GEN_MHZ
+
+    def initialize(prog: TimelineProgramV2) -> None:
+        prog.add_loop("point", 3)
+        prog.add_pulse(
+            0, "drive", style="const", freq=80, phase=0, gain=0.2, length=length
+        )
+
+    def body(prog: TimelineProgramV2) -> None:
+        prog.pulse(0, "drive", t=0)
+        prog.delay(TableParam("point", [1, 2, 3]) / TPROC_MHZ)
+        prog.pulse(0, "p0", t="auto", timeline="default")
+
+    prog = _program(body, initialize)
+    end = tproc_ceil(PROFILE, generator_duration(PROFILE, length))
+    assert [waves(shot)[1] for shot in _shots(prog)] == [end] * 3
+
+
 def test_swept_sync_debits_an_independent_native_channel() -> None:
     def body(prog: TimelineProgramV2) -> None:
         prog.pulse(1, "p1", t=120 / TPROC_MHZ)
