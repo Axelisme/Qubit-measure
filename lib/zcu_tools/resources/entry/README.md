@@ -2,6 +2,14 @@
 
 # `zcu_tools.resources.entry`
 
+| 工作 | 從哪裡開始 |
+| --- | --- |
+| 開啟條目或建立 point | [條目身分](#result-entry-的身分)、[文件與 seed](#文件與-seed) |
+| 修改工作文件 | [Notebook 文件組](#notebook-文件組)、[單一 scope 的 library](#resultentrylibrary)、[alias 表](#global-與-point-alias-表) |
+| 查參數為何不能保存 | [視圖與 metadata](#視圖與-metadata)、[保存與版本](#保存與版本)。需要離線轉換時，先[按資料狀態選工具](../../../../migrations/README.md#資料狀態--工具--結果)。 |
+| 追查一次寫回 | 看[寫回流程](#apply_writeback)與[事件紀錄](#records-ledger)。要查元件的歷次數值，改看[樣本歷史](#樣本歷史)。 |
+| 定位 Run 產物 | [輸出位置](#輸出位置) |
+
 ## Result entry 的身分
 
 `ResultEntry` 以 `<result_root>/<name>/` 為條目，不用 UUID。Entry 名和 point label 都是安全單一路徑段。`result_path` 和 `database_path` 是**條目**路徑，兩側的 roots 由 caller 提供。Open、create 和 rename 不檢查或建立 Database；寫入 owner 按需建輸出。[ADR-0063](../../../../docs/adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)說明 Save 為什麼不以作用中 point 選目的地。
@@ -111,7 +119,7 @@ Global、point 與 template 另須使用 caller 提供的目前 `schema_version`
 
 ## 樣本歷史
 
-[`entry.records(component)`](result_entry.py) 綁 Result 的 `records/components/<component>.jsonl`。元件名是安全單段，不是角色；不讀 schema、不建檔。Append 用綁定元件蓋過 producer 的 `component`，另帶 `run_id`、`point`、`at`、`source` 和 producer 欄位。寫回使用 accepted 的時間與事件 ID；global 可為 null point。最新整列的讀取、獨立匯出和信封細節見 [Record table](../record_table/README.md)及 [`JsonlRecordTable.append`](../record_table/jsonl.py)。這不是 ledger。
+[`entry.records(component)`](result_entry.py) 綁 Result 的 `records/components/<component>.jsonl`。元件名是安全單段，不是角色；不讀 schema、不建檔。Append 用綁定元件蓋過 producer 的 `component`，另帶 `run_id`、`point`、`at`、`source` 和 producer 欄位。寫回使用 accepted 的時間與事件 ID；global 可為 null point。最新整列的讀取、獨立匯出和信封細節見 [Record table 的條目樣本](../record_table/README.md#條目樣本)及 [`JsonlRecordTable.append`](../record_table/jsonl.py)。這不是 ledger。
 
 ## Records ledger
 

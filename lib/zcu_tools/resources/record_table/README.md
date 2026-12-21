@@ -18,7 +18,7 @@ Nested 缺少裝置值和 dotted 的 NaN cell 都不計該儀器。只有 nested
 
 ## Flat v2 座標
 
-[`project_device_coordinates`](projection.py) 選一個顯式 device name，把 nested 或 dotted 值投影成 `dev_value`／`dev_unit`，不猜第一個裝置或補舊 flat 欄。名稱用 [DeviceName](../../cfg_model/README.md) 規則。已有 explicit flux 的列可缺裝置值。
+[`project_device_coordinates`](projection.py) 選一個顯式 device name，把 nested 或 dotted 值投影成 `dev_value`／`dev_unit`，不猜第一個裝置或補舊 flat 欄。名稱用 [DeviceName](../../cfg_model/README.md#裝置名稱) 規則。已有 explicit flux 的列可缺裝置值。
 
 [`validate_record_table_v2`](schema.py) 是 opt-in 整表驗證。它要求 `dev_value`、`dev_unit`，選填 `flux`，`flux_int` 和 `flux_period` 要成對且有值時 period 為正。它拒絕重複欄位及舊座標別名。`resolve_record_flux` 只驗每列用到的欄，不先驗全表，並回傳 values 與 `sources`；`explicit_mask` 從 `sources` 推導。這裡的 row frame 是 **flat** `flux_int`／`flux_period`，不是上一節的 `flux_frame`。Fallback 必須恰有一台儀器，即使表為空或全有 explicit flux 也驗這個條件。缺一半的 row frame 不回退。兩個入口的型別及錯誤見 [`schema.py` 的 docstring](schema.py)。
 
@@ -26,4 +26,5 @@ Nested 缺少裝置值和 dotted 的 NaN cell 都不計該儀器。只有 nested
 
 舊 record 的 `dev_value`／`dev_unit` 要換成具名裝置時，依 [record 升級指南](../../../../docs/record-device-upgrades.md)選明確名稱和備份位置，先 dry-run，Apply 前才停 writers。[`upgrade_record_files`](upgrade.py) 逐實體行分類，不去重；dry-run 不寫，apply 持 [同機同使用者鎖](../README.md#檔案鎖) 重讀、備份原 bytes 再原子替換。一般 append 不取這把鎖。任一壞列拒整檔，其餘檔繼續。它不補 frame、component 或其他裝置欄。
 
-舊 CSV 的 flat v2 轉換用 [`migrate_record_table_v2`](schema.py) 或 [migrations CLI](../../../../migrations/README.md)。純函式接受一個明確來源單位並換算到 A 或 V，不原地改 DataFrame；JSONL reader 不以該流程回退讀 CSV。
+- 只需 flat v2 DataFrame：用 [`migrate_record_table_v2`](schema.py) 指定來源單位並換算到 A 或 V，不原地改表。
+- 要把舊 CSV 追加到條目的樣本歷史：依[舊樣本 CSV 轉 JSONL](../../../../migrations/README.md#sample-csv--jsonl)先用 `plan_sample_csv` 預覽，再決定是否追加。JSONL reader 不回退讀 CSV。
