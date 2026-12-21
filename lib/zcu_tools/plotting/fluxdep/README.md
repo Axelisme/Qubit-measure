@@ -56,7 +56,7 @@ Renderer 從現成資料畫 Figure，不提交分析狀態。獨立 builder 回�
 
 ### TwoTone 顯示選項
 
-[`TwoTonePickDisplay`](twotone.py) 用於選背景、灰階和點的可見性，不提交選點或偵測狀態。模式的必要輸入見 `twotone_background`；預設範圍見 `default_background_range` 和 `background_range`。筆刷與頁面更新見 `TwoTonePickPlot`。
+[`TwoTonePickDisplay`](twotone.py) 用於選背景、灰階和點的可見性，不提交選點或偵測狀態。模式的必要輸入見 `twotone_background`；預設範圍見 `default_background_range` 和 `background_range`。筆刷與頁面更新見 `TwoTonePickPlot`。接到 Qt 時，查 [TwoTone 編輯器如何分開調背景和點](../../gui/app/fluxdep/ui/twotone.md#分開調背景和點)。
 
 ## Point and transition colors
 

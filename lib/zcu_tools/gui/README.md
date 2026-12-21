@@ -8,6 +8,8 @@
 | 量測 session 的文件、裝置及 operation | [Session](session/README.md) |
 | 共用輸入、畫布及互動 | [Form](form/README.md)、[Qt plotting](plotting/README.md) 與 [Interactive Session](interactive/README.md) |
 
+只需產生或保存 Figure 時，直接用 [plotting](../plotting/README.md)，不用建立 GUI app。
+
 ## Source catalogs (`catalog_loader.py`)
 
 以 [`SourceCatalogLoader`](catalog_loader.py) 和零參數的 typed builder 準備、載入及保存有界 namespace 的 inventory。Fixed-source integrity 失敗要重啟；import 不能回滾任意 Python 副作用。[ADR-0067〈Source catalog reload〉](../../../docs/adr/0067-gui-application.md#source-catalog-reload)定義 app 的驗證、發布及 draft recovery 分工。
