@@ -33,6 +33,8 @@
 
 選 `qubit` 切換 scalar 目標，`resonator` 隨之解析；`mux` 綁定 MG12，順序仍是 Q1/R1、Q2/R2。Pulse 與 mux 的實際通道到 [FTF 欄位指南〈Generator／ADC 與 entry 接線對照〉](field-guide.md#generatoradc-與-entry-接線對照) 查，不從另一種路徑複製。Demo 頻率與線寬是模型推導的表單初值，不是量測校準；掃描範圍按[校準初值政策](../../v2/measure-authoring.md#校準初值政策)審閱。切換 qubit 後重新 Open／Defaults，讓 scalar flux 表單從新目標的 `$qubit.flux_dev` 取初值，不另綁裝置 alias。要重綁舊 point 的 CZ module，見 [Two-qubit guide](../../v2/two_qubit/guide.md#rebind-an-old-point)。
 
+要從 Notebook 取數，見 [single_qubit 範例](../../../notebook_md/demo/single_qubit.md)。要單獨呼叫工廠做效能診斷，見[關閉補等與 telemetry](#關閉補等與-telemetry)。
+
 ## 工作副本與調參
 
 `ftf.yaml` 不納入 Git；更新樣板不會改工作副本、已保存的模組或元件。改樣本設定後重啟 GUI，Notebook 則重建環境。複製 startup 到別處時，連同相鄰三個設定檔一起複製，並把 `PROFILE_PATH` 改成實際的板子 YAML。變更 entry、point 或 tab 名稱也在自己的腳本處理。Notebook 如何明填路徑見 [single_qubit 範例](../../../notebook_md/demo/single_qubit.md)。
@@ -51,6 +53,28 @@
 按 [Qutrit population guide](../../v2/singleshot/qutrit_population/guide.md) 取得三態參考。這個案例用 [integer-fluxonium 環境](../integer_fluxonium/README.md) 的兩條 charge drive，不是 FTF 標準 preset。讀出設定、準備標記誤差及矩陣驗收值見 [integer field guide〈Readout settings and five checks〉](../integer_fluxonium/field-guide.md#readout-settings-and-five-checks)；以獨立 seed 驗證。歷史 separation 的距離不同，不當作 shared-σ 門檻，也不把參考門檻外推到強 STIRAP／Raman drive。每個 shot 重新準備初態的設計見 [ADR-0097〈每輪輸入〉](../../../docs/adr/0097-simulation-environment.md#每輪輸入)，不驗證硬體 reset。
 
 ## 演化與除錯
+
+### 關閉補等與 telemetry
+
+以下從 repo root 建立環境後直接關閉，不取數。正式調參請改用自己的工作副本。查 `time_scale` 與模擬時鐘的關係，見 [FTF 漂移契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)。事件計時與寫檔見 [FTF telemetry 契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md#routing-telemetry)。
+
+```python
+from pathlib import Path
+
+from zcu_tools.program import load_soccfg
+from zcu_tools.simulators.ftf.config import load_ftf
+from zcu_tools.simulators.ftf.environment import ftf
+
+root = Path("zcu_lab/simulation_envs")
+settings = load_ftf(root / "FTF/default.yaml").with_telemetry(enabled=False)
+soccfg = load_soccfg(root / "profiles/qick_216_v2.yaml")
+env = ftf(settings, soccfg=soccfg, time_scale=0)
+env.close()
+```
+
+參數覆寫與 YAML 等效設定見 [FTF config](../../../lib/zcu_tools/simulators/ftf/config/README.md)，釋放資源與 GUI 接手差異見 [Simulators〈Environment ownership〉](../../../lib/zcu_tools/simulators/README.md#environment-ownership)。
+
+### 查演化與讀出限制
 
 遇 [ADC 殘場警告](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads) 時增加 `post_delay`；模擬會由真空開始下一次讀出，不將殘場納入 IQ。遇[光子數上限警告](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit) 時按警告降低讀出 gain；例如[原單音 R2 案例的讀出條件與量測紀錄](https://github.com/Axelisme/Qubit-measure/blob/941f3113112be6d8c12719ca2917a4802dd1a575/zcu_lab/simulation_envs/FTF/README.md)的同頻率與電路設定下，gain 降至 0.040 以下。這不是其他條件的上限。
 
