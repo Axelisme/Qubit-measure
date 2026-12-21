@@ -27,11 +27,9 @@ class ProjectiveCapture:
         flattened C-order acquisition index. span gives the absolute start and
         end in ns.
 
-        provenance uses decimal-string Engine row IDs. The history route maps
-        them to tuples of DC state indices under histories. The chain route
-        supplies a zero-based event_index and maps them to DC state indices
-        under nodes. Before the first projection, the event and node state
-        are both None.
+        provenance supplies a zero-based event_index. Its nodes map
+        decimal-string Engine row IDs to DC state indices. Before the first
+        projection, the event and node state are both None.
 
         On exit, including failure, use the capture ID from the first row
         appended in this scope. With no new row, write nothing. The explicit
