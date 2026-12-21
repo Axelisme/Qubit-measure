@@ -5,6 +5,7 @@ superseded_by: null
 related:
   - docs/adr/0083-program-macros-and-timelines.md
   - lib/zcu_tools/program/v2/README.md
+  - lib/zcu_tools/program/v2/sweep-storage.md
   - lib/zcu_tools/program/v2/_timeline_runtime.py
   - lib/zcu_tools/program/v2/macro/structure.py
   - docs/discussions/2026-10-31-timeline-variable-model.md
@@ -22,7 +23,7 @@ basis:
 
 「兩張原表都已在 register 時，改在板上比較」沒有採用。它能省一張 DMEM 表，但編譯器要多追蹤每個結果的來源。
 
-現行規則見 [ADR-0083〈Runtime end 與範圍證明〉](../adr/0083-program-macros-and-timelines.md#runtime-end-與範圍證明)和 [Program V2〈掃描值的 register 與 DMEM〉](../../lib/zcu_tools/program/v2/README.md#掃描值的-register-與-dmem)。
+現行規則見 [ADR-0083〈Runtime end 與範圍證明〉](../adr/0083-program-macros-and-timelines.md#runtime-end-與範圍證明)和 [Program V2〈掃描值的 register 與 DMEM〉](../../lib/zcu_tools/program/v2/sweep-storage.md)。
 
 ## 問題
 
