@@ -55,7 +55,7 @@ class ConditionalPhaseHeraldedInput(ConfigBase):
             unit="count",
             description="Enter the numbers of CZ gates to play between the Xπ/2 pulses; include 1, because numbers that share a divisor cannot single out 180°.",
         ),
-    ] = Field(default_factory=lambda: [1, 2, 5], min_length=2)
+    ] = Field(default_factory=lambda: [1, 2, 4], min_length=2)
     frequency: Annotated[
         SweepCfg,
         FieldMeta(

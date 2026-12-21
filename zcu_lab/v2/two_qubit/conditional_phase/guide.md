@@ -14,7 +14,7 @@ Each shot runs **optional Reset → spectator I or Xπ → target Xπ/2 → n CZ
 - **Reset** starts at `$mux.module.reset` and is blank if that slot is unset. Without a reset, shots that start in e lower the contrast. To keep only the shots that start in gg, use a [mux herald](../guide.md#herald-reset-and-dedicated-heralded-entries). To use all four starting states, choose [Heralded conditional phase](../conditional_phase_heralded/guide.md).
 - **Ramsey target** is the qubit whose phase is measured. The other one is the spectator. Either choice gives the same conditional phase.
 - **Gate** starts at `$coupler.module.cz`. Set its gains to one full turn with [CZ amplitude](../cz_amplitude/guide.md) first. Without a saved gate, Gate is blank; select one or fill it in. To change a saved gate for this Run only, click **Convert to inline**. The form hides both pulse frequencies because the scan replaces them.
-- **CZ gates per shot** starts at 1, 2, 5. A longer train shows a phase error more clearly. If T2 is short or the CZ leaks, go back to 1, 2, 3. Include 1: after 2, 4 or any other even number of CZs, 0° per CZ looks the same as 180°, so Analyze gives no frequency for even numbers alone.
+- **CZ gates per shot** starts at 1, 2, 4. A longer train shows a phase error more clearly, and an even number cancels [an offset of X and Y](#what-the-error-does-not-include). If T2 is short or the CZ leaks, use 1, 2, 3. Include 1: after 2, 4 or any other even number of CZs, 0° per CZ looks the same as 180°, so Analyze gives no frequency for even numbers alone.
 - **Common CZ drive frequency** covers 0.5 ÷ gate length to each side of the gate's frequency in 51 points. A 0.5 µs gate at 5800.7 MHz scans 5799.7 to 5801.7 MHz. Without a saved gate, both endpoints are blank.
 
 The frequency scan runs in hardware, so all its points gain shots after each round. The numbers of CZs run one after another.
@@ -49,8 +49,8 @@ Noise alone rarely passes these checks with three numbers of CZs, but more often
 
 The error covers shot noise only. Two effects move every scan of the same gate by the same amount:
 
-- **X and Y each have an offset.** Uncorrected readout errors and poor Xπ/2 pulses add one. At 180° per CZ, the offset turns the phases of the two spectator states in opposite directions after an odd number of CZs and in the same direction after an even number. Only odd numbers therefore shift the result.
-- **The first and last pulses add a phase of their own.** The curves then cross slightly off 0. With 1, 2, 5 CZs, a fixed 6° moves the result by 1.6° per CZ.
+- **X and Y each have an offset.** Uncorrected readout errors and poor Xπ/2 pulses add one. At 180° per CZ, the offset turns the phases of the two spectator states in opposite directions after an odd number of CZs and in the same direction after an even number. Only odd numbers therefore shift the result. In a synthetic scan of a 1.2 µs square gate, an offset of 0.05 moved it by up to 2 kHz with 1, 2, 4 CZs and by up to 7 kHz with 1, 2, 5.
+- **The first and last pulses add a phase of their own.** The curves then cross slightly off 0. With 1, 2, 4 CZs, a fixed 6° moves the result by 2° per CZ.
 
 ## Next step
 

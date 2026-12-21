@@ -113,7 +113,7 @@ Omitting named fields keeps the Reset values: target Qubit1, 1, 2 and 5 CZs, and
 {
   "target": {"qubit1": "Q1", "qubit2": "Q2", "coupler": "C0", "mux": "MG12"},
   "ramsey_role": "qubit2",
-  "gate_count": [1, 2, 5],
+  "gate_count": [1, 2, 4],
   "frequency_range": [5799.7, 5801.7],
   "frequency_points": 51,
   "reps": 1000,

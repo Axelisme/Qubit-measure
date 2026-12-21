@@ -34,7 +34,7 @@ class ConditionalPhaseInputs(RecipeInputs):
     )
     gate_count: list[Annotated[int, Field(strict=True, ge=1)]] | None | Keep = Field(
         KEEP,
-        description="Form CZ gates per shot (count): different positive numbers of CZ gates. Their greatest common divisor must be 1, as in [1, 2, 5].",
+        description="Form CZ gates per shot (count): different positive numbers of CZ gates. Their greatest common divisor must be 1, as in [1, 2, 4].",
     )
     frequency_range: (
         Annotated[list[float], Field(min_length=2, max_length=2)] | None | Keep

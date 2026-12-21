@@ -100,7 +100,7 @@ class ConditionalPhaseHeraldedCfg(ConfigBase):
             unit="count",
             description="Enter the numbers of CZ gates to play between the Xπ/2 pulses.",
         ),
-    ] = Field(default_factory=lambda: [1, 2, 5], min_length=2)
+    ] = Field(default_factory=lambda: [1, 2, 4], min_length=2)
     frequency: Annotated[
         SweepCfg,
         FieldMeta(
