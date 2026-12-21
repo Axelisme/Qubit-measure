@@ -23,7 +23,7 @@ basis:
 
 ## 為什麼刪除來源欄位
 
-預填和手填可能產生相同數值。在 Analyze 時再查一次校準並比對，會把來源查詢帶回擬合入口，仍不能證明種子從哪裡來；讓表單另傳來源則要擴充框架。使用者同日裁定從 `onetone/freq` 摘要刪除 `edelay_source`，因為自己用不到這個欄位，保留又會妨礙實作。Analyze 不再為了摘要判定來源。擬合得到的 delay 和 One pole 的寫回判斷都保留；Two poles 仍不提議寫回。[Mux 的逐 tone 初值與摘要](../../zcu_lab/v2/gui-contracts.md#mux-onetone)沒有改；和單 tone 不同，Mux 的欄位留空時既有 FIT 仍逐 tone 查固定來源。
+預填和手填可能產生相同數值。在 Analyze 時再查一次校準並比對，會把來源查詢帶回擬合入口，仍不能證明種子從哪裡來；讓表單另傳來源則要擴充框架。使用者同日裁定從 `onetone/freq` 摘要刪除 `edelay_source`，因為自己用不到這個欄位，保留又會妨礙實作。Analyze 不再為了摘要判定來源。擬合得到的 delay 和 One pole 的寫回判斷都保留；Two poles 仍不提議寫回。[Mux 的逐 tone 初值與摘要](../../zcu_lab/v2/mux/README.md#mux-onetone)沒有改；和單 tone 不同，Mux 的欄位留空時既有 FIT 仍逐 tone 查固定來源。
 
 ## 依據
 

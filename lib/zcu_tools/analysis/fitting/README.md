@@ -48,7 +48,7 @@ print(fit.decay_time, fit.decay_time_err, fit.quality.invalid)
 ### 判讀成功與失敗
 
 - [`compute_fit_quality`](quality.py) 使用實際擬合的 float64 觀測值、同座標模型值、具名參數及 covariance。`r2` 不裁切；正規化 RMS 用觀測全距。`invalid` 分別指明缺失 covariance、不可估誤差、近乎平坦預測等問題，不替呼叫端決定接受。僅非對角項非有限時，邊際誤差仍可用；明確固定參數不按自由參數診斷。
-- 用 [`decay_time_bounds`](quality.py) 檢查掃描窗能否辨識自由時間常數。指數衰減、雙指數及指數／Gaussian fringe 會診斷貼界或越界；固定值不裁切。純 Gaussian 與 Rabi 不使用這組界限。
+- 用 [`decay_time_bounds`](quality.py) 檢查掃描窗能否辨識自由時間常數。指數衰減、雙指數及指數／Gaussian fringe 會診斷貼界或越界；固定值不裁切。`fit_weighted_decay_fringe` 的擬合可以越過上限，只標為無法解析；停在上限會迫使曲線衰減，高估頻率誤差。純 Gaussian 與 Rabi 不使用這組界限。
 - [`assess_fringe_sampling`](sampling.py) 用最大 delay gap 檢查解析度。至少十點每週期且掃描含完整週期才標 adequate；已擬合的低頻不保證沒有 alias。Cosine／damped cosine 回傳 0–360° 表示，optimizer 不在週期邊界硬截 phase；下降座標不用由呼叫端翻轉。
 - [`base.fit_func`](base/base.py) 將已知資料不足與 `curve_fit` 不收斂報為 `AnalysisFailed`，不以初猜冒充 fit。Cosine 初值無法從資料建立、或 Rabi 無有限正 π 座標，也不發布估計。非法輸入仍是 `ValueError`，model callback 的錯誤原樣傳出。不把 Minuit 診斷或共振 joint-refinement 的 `ValueError` 當成同一套失敗契約。
 - ALLXY 的模型不含 T1/T2 衰減；回傳的中心和帶符號 contrast 才是擬合量，不能用觀測 extrema 代替。零 contrast 不擬合，數值失敗不回退。
@@ -61,11 +61,10 @@ print(fit.decay_time, fit.decay_time_err, fit.quality.invalid)
 
 ## Phase regressions
 
-三個入口用 degrees，caller 決定資料如何分組、選 slice，以及校準的符號與圖形。
+兩個入口用 degrees，caller 決定資料如何分組、選 slice，以及校準的符號與圖形。
 
 | 入口 | 估計與限制 |
 | --- | --- |
-| [`fit_phase_slopes`](phase_slopes.py) | 用獨立組的 X/Y、變異與實收 shots 擬合同一 channel/slice 的 slope。每組至少兩個有效整數步，且步數差的最大公因數須為 1；例如只量偶數步，無法區分相差 180°／步的解。`slopes_deg` 是度／步的 ±180° 代表；`accumulated_phase_deg` 加上選中組的 offset，不取模。它不是[單點 wrapped phase](../../../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#read-phase-and-quadratures)。 |
 | [`fit_phase_modulation`](phase_modulation.py) | 擬合 `A + B cos(phase) + C sin(phase)` 對 squared rates 的關係。秩不足或調變小到捨入為零時，沒有可估的最大相位。 |
 | [`fit_phase_line`](phase_line.py) | 按 360° unwrap 後做加權直線擬合；相鄰差半圈有歧義。Covariance 用絕對量測變異，不作 residual scaling。 |
 
@@ -76,16 +75,16 @@ print(fit.decay_time, fit.decay_time_err, fit.quality.invalid)
 | Reference IQ，`(seed, 1, depth)` | [`analyze_reference_rb`](rb.py) 回傳 decay、error per Clifford 與 95% seed-bootstrap 區間，不填 interleaved 欄位。 |
 | Matched reference／interleaved IQ，`(seed, 2, depth)` | [`analyze_irb`](rb.py) 回傳共用投影、兩條 decay、d=2 ratio 與 95% seed-bootstrap 摘要。須至少四個不同 depth、兩個成對 seed、100 次 bootstrap；成功 draws 少於 90% 會報 `AnalysisFailed`。負 error 或超出 [0,1] 的 fidelity／區間不裁切。 |
 | 尚未收齊的一臂或兩臂 IQ | [`project_arm_means`](rb.py) 用已有資料作圖，不擬合或 bootstrap。 |
-| Survival 與 totals，`(seed, 2, depth)` | [`seed_statistics`](rb.py) 聚合有效 seeds；實收計數決定 binomial variance，不改變 seed 權重。 |
-| 分組的 means／errors，`(group, 2, depth)` | [`fit_joint_decay`](rb.py) 每臂共用 decay，各組各臂有自己的 amplitude。預設各自擬合漸近值，至少兩組；所有漸近值固定為同一有限 [0,1] 機率時可只傳一組。 |
+| Survival 與標準誤，`(seed, 2, depth)` | [`seed_statistics`](rb.py) 聚合有效 seeds；標準誤由呼叫端計算，須為正的有限值，不改變 seed 權重。讀出修正後的 survival 可以超出 [0,1]。 |
+| 分組的 means／errors，`(group, 2, depth)` | [`fit_joint_decay`](rb.py) 每臂共用 decay，各組各臂有自己的 amplitude 和漸近值，至少兩組。 |
 
-最終擬合只使用所有所需臂與 depths 都有限的 seeds，seed 等權；不要用逐格刪除破壞 matching。`seed_std` 是跨 seed 樣本標準差，供作圖，不等同於以實收 totals 算的擬合權重，也不是 shot SEM。Live 可用未完備格子，少於兩個 seed 的標準差為 NaN。[ADR-0085 的 RB 統計分工](../../../../docs/adr/0085-numerical-fitting-owners.md) 說明保留缺格、herald 與 d=4 解讀由呼叫端負責。
+最終擬合只使用所有所需臂與 depths 都有限的 seeds，seed 等權；不要用逐格刪除破壞 matching。單 qubit RB 與 IRB 結果的 `seed_std` 是跨 seed 樣本標準差，供作圖，不是 shot SEM。Live 可用未完備格子，少於兩個 seed 的標準差為 NaN。[ADR-0085 的 RB 統計分工](../../../../docs/adr/0085-numerical-fitting-owners.md) 說明保留缺格、herald 與 d=4 解讀由呼叫端負責。
 
 ## Peak candidates
 
 [`detect_peaks`](peaks.py) 需要有限、同形的一維 float64 座標和正向投影訊號。座標嚴格單調，負向特徵先翻號。Prominence 用訊號全距比例，distance 用座標單位。候選按 prominence 排序，不代表第一個必是主峰。`truncated=True` 表示半高交點超出掃描窗，寬度只描述窗內部分。SNR 與寬度是統計篩選；短序列、相關雜訊或訊號佔滿窗口時，不可由門檻推斷誤報數。
 
-[`spectrum.fit_spectrum`](spectrum.py) 以 MHz 座標擬合 Lorentzian 或 sinc。預設選最顯著候選或靠近指定中心的候選，以鄰峰中點隔離；無合格峰或有效樣本不足六點時報 `AnalysisFailed`。`local_peak=True` 只保留 SNR 門檻，改用附近局部峰和局部窗口。不會因指定中心附近沒峰而改擬合遠處的峰；補足最近六點時可跨鄰峰中點。`SpectrumFit.fwhm` 是擬合主峰的半高全寬，不是候選寬度。`SpectrumFit.evaluate` 只在實際 fit 的範圍求值，不重擬合、不外推。此函式與 [Notebook 能譜精修的同名 `fit_spectrum`](../../notebook/analysis/fluxdep/README.md#能譜搜尋與微調) 不同。
+[`spectrum.fit_spectrum`](spectrum.py) 以 MHz 座標擬合 Lorentzian 或 sinc。預設選最顯著候選或靠近指定中心的候選，以鄰峰中點隔離；無合格峰時報 `NoPeakCandidate`，它是 `AnalysisFailed` 的子類別；有效樣本不足六點時報 `AnalysisFailed`。`local_peak=True` 只保留 SNR 門檻，改用附近局部峰和局部窗口。不會因指定中心附近沒峰而改擬合遠處的峰；補足最近六點時可跨鄰峰中點。`SpectrumFit.fwhm` 是擬合主峰的半高全寬，不是候選寬度。`SpectrumFit.evaluate` 只在實際 fit 的範圍求值，不重擬合、不外推。此函式與 [Notebook 能譜精修的同名 `fit_spectrum`](../../notebook/analysis/fluxdep/README.md#能譜搜尋與微調) 不同。
 
 ## 電延遲與共振背景
 

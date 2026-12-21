@@ -213,11 +213,12 @@ def mirror_pairing(xs: NDArray[np.float64], center: float) -> MirrorPairing:
 
 
 def diff_mirror(
-    xs: NDArray[np.float64], data: NDArray[np.float64], center: float
+    xs: NDArray[np.float64], data: NDArray[np.inexact[Any]], center: float
 ) -> NDArray[np.float64]:
     """Absolute differences from nearest physical reflections about center.
 
-    xs is a 1D device axis matching data's first dimension. Pairing follows
+    xs is a 1D device axis matching data's first dimension. Complex data gives
+    the magnitude of the complex difference. Pairing follows
     mirror_pairing, including first-index ties on ascending or descending axes.
     Unpaired rows are NaN. Data NaNs propagate. Raise ValueError for an invalid
     axis, mismatched first dimension, or non-finite center.

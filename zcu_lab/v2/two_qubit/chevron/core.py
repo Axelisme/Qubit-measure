@@ -1,16 +1,27 @@
-"""Common MHz frequency scan with fixed signed gains and relative phase."""
+"""Find the CZ drive's resonance frequency and the length of one full turn."""
+
+from __future__ import annotations
 
 from dataclasses import dataclass
 from textwrap import fill
-from typing import Annotated, ClassVar, Self
+from typing import Annotated, ClassVar, Literal, Self
 
 import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
-from matplotlib.collections import QuadMesh
+from matplotlib.figure import Figure
 from numpy.typing import NDArray
-from pydantic import model_validator
-from zcu_tools.analysis.shot_uncertainty import class_probability_covariance
+from pydantic import Field, model_validator
+from qick import QickConfig
+from zcu_tools.analysis.failure import AnalysisFailed
+from zcu_tools.analysis.fitting import compute_fit_quality
+from zcu_tools.analysis.fitting.quality import FitQuality
+from zcu_tools.analysis.fitting.spectrum import (
+    NoPeakCandidate,
+    SpectrumFit,
+    SpectrumFitOptions,
+    fit_spectrum,
+)
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
     Experiment,
@@ -29,22 +40,24 @@ from zcu_tools.program.v2 import (
     Classify,
     CZGate,
     Pulse,
-    PulseCfg,
+    Reset,
     SweepCfg,
     TimelineBuilder,
+    TimelineProgramV2,
     shot_sums,
 )
 from zcu_tools.program.v2.modules import (
     ConstWaveformCfg,
     FlatTopWaveformCfg,
     MuxReadout,
-    MuxReadoutCfg,
-    Reset,
 )
 
+from zcu_lab.v2.support import live_heatmap
 from zcu_lab.v2.support.paired_counts import (
-    POINT_ALIAS_DESCRIPTION,
-    joint_probabilities,
+    joint_covariance,
+    joint_populations,
+    outcome_fit_errors,
+    qubit_confusions,
     validate_qubit_tones,
 )
 from zcu_lab.v2.support.rabi_duration import (
@@ -55,67 +68,98 @@ from zcu_lab.v2.support.rabi_duration import (
 )
 
 from .._rabi_scan import RabiScanResult
-from .._readout import MuxResetCfg
+from .._readout import MuxResetCfg, select_pair_tones
+from .._target_state import TargetState, return_outcome
+from .._value_text import with_error
 
 
 @dataclass(frozen=True)
 class ChevronResult(RabiScanResult):
-    """Common drive frequency coordinates, durations in us and (Nc,Nd,3,3) counts.
+    """Common drive frequencies in MHz, played durations in µs and (F, D, 3, 3) counts.
 
-    Terminal class axes are Qubit1/Qubit2, each g/e/other. Unmeasured points are NaN.
-    Counts are float64 totals, not normalized probabilities.
+    The last two sums axes are terminal Qubit1 and Qubit2 g/e/Other. Unmeasured
+    points are NaN. Counts are float64 totals, not normalized probabilities.
     """
 
 
-class ChevronCfg(ConfigBase):
-    """Common MHz frequency scan with fixed signed gains and relative phase.
+@dataclass(frozen=True)
+class ChevronOptions:
+    """How to undo readout errors and fit the oscillation at the resonance.
 
-    Both frequencies change together. Gain ratio, phases and source waveforms remain fixed.
-    Optional reset precedes preparation. Qubit1/Qubit2 classifiers require GE Post radii.
-    duration sets both positive envelope lengths in us; scalar length-settable
-    envelopes are required. gate carries signed gains, phases in degrees and
-    timing; frequency supplies the common MHz carrier. The tone indices address
-    the full readout.
-    Preparation and contrast use x180_qubit1/x180_qubit2 on the drive generators.
-    Acquisition sums repetitions across rounds without storing individual shots.
-    relax_delay is the wait in µs after each repetition.
-    Invalid routes, classifiers, durations or unscalable waveforms raise ValueError.
+    readout_correction acts when both qubits have a 3×3 matrix. decay lets the
+    oscillation shrink exponentially; turn it off for a scan too short to show that.
+    fit_phase frees the oscillation's phase at zero length; False makes the return
+    complete there. Free it for flat-top pulses, whose ramps turn the state less than
+    their length suggests.
+    """
+
+    readout_correction: Annotated[bool, FieldMeta(label="Readout correction")] = True
+    decay: Annotated[bool, FieldMeta(label="Fit decay envelope")] = True
+    fit_phase: Annotated[bool, FieldMeta(label="Fit phase offset")] = False
+
+
+@dataclass(frozen=True)
+class ChevronAnalysis:
+    """Resonance frequency, length of one full turn and their fit standard errors.
+
+    full_turn_us is the total envelope length that turns the state through 360°,
+    back to where it started. A value that could not be found is None with its error, and
+    reason says why. Without a resonance there is no full turn either.
+    resonance_quality describes the dip fit, oscillation_quality the cosine fit.
+    """
+
+    resonance_mhz: float | None = None
+    resonance_error_mhz: float | None = None
+    full_turn_us: float | None = None
+    full_turn_error_us: float | None = None
+    reason: str | None = None
+    resonance_quality: FitQuality | None = None
+    oscillation_quality: FitQuality | None = None
+
+
+class ChevronCfg(ConfigBase):
+    """Optional reset, target state, two-line drive, double Xπ, terminal readout.
+
+    The scan gives both drives the same frequency and duration; the gate keeps its
+    gains, phases and other settings. Both envelopes need an editable length, so an
+    Arb waveform fails in Run. The tone indices address the full readout, of which
+    only those two tones are played. Qubit1/Qubit2 require circle classifiers with
+    radii from GE Post.
     """
 
     reset: Annotated[
         MuxResetCfg | None,
         FieldMeta(
             label="Reset",
-            description="Optional reset before each shot's reads and preparation.",
+            description="Select a preparation reset or herald filter before each shot; leave blank to omit it.",
         ),
     ] = None
     x180_qubit1: Annotated[
-        PulseCfg,
+        Pulse.Cfg,
         FieldMeta(
             label="Qubit1 Xπ",
-            description="Calibrated Qubit1 X180 pulse, frequency MHz, gain [-1, 1] and duration us.",
+            description="Rabi-calibrated Qubit1 flip for preparation and before readout.",
         ),
     ]
     x180_qubit2: Annotated[
-        PulseCfg,
+        Pulse.Cfg,
         FieldMeta(
             label="Qubit2 Xπ",
-            description="Calibrated Qubit2 X180 pulse, frequency MHz, gain [-1, 1] and duration us.",
+            description="Rabi-calibrated Qubit2 flip for preparation and before readout.",
         ),
     ]
     gate: Annotated[
         CZGate.Cfg,
         FieldMeta(
             label="Gate",
-            description="Use both CZ pulses with fixed signed gains and relative phase. The scan replaces their common carrier and duration.",
+            description="Play both CZ pulses together at the scanned frequency and duration.",
         ),
     ]
     readout: Annotated[
-        MuxReadoutCfg,
+        MuxReadout.Cfg,
         FieldMeta(
             label="Mux readout",
-            description="Use the terminal mux pulse and its GE Post classifiers to measure joint return. "
-            + POINT_ALIAS_DESCRIPTION,
+            description="Enter the full mux module used after the double Xπ, with GE Post circle radii for both qubits.",
         ),
     ]
     qubit1_tone: Annotated[
@@ -132,133 +176,143 @@ class ChevronCfg(ConfigBase):
             description="Zero-based Qubit2 position in the full mux readout.",
         ),
     ]
+    target_state: Annotated[
+        TargetState,
+        FieldMeta(
+            label="Target state",
+            description="Select the state of Qubit1, then Qubit2, whose transition the drive should address.",
+        ),
+    ] = "ee"
     frequency: Annotated[
         SweepCfg,
         FieldMeta(
-            unit="MHz",
             label="Common CZ drive frequency",
-            description="Sweep the shared RF carrier of both CZ drives around the expected resonance.",
+            unit="MHz",
+            description="Enter the sweep of the RF frequency that both drives share.",
         ),
     ]
-
     duration: Annotated[
         SweepCfg,
         FieldMeta(
-            unit="µs",
             label="Common waveform envelope duration",
-            description="Sweep the full waveform envelope length of both CZ drives; this is not the flat-top plateau alone.",
+            unit="µs",
+            description="Enter the sweep of both drives' total envelope length, including any rise and fall.",
         ),
     ]
-
     reps: Annotated[
         int,
         FieldMeta(
             label="Reps",
             unit="count",
-            description="Attempted shots per sweep point in one round, before herald selection.",
+            description="Enter attempted shots per frequency and duration in one round.",
         ),
-    ]
+    ] = Field(gt=0)
     rounds: Annotated[
         int,
         FieldMeta(
             label="Rounds",
             unit="count",
-            description="Number of acquisitions accumulated at each sweep point.",
+            description="Enter how many times to repeat the whole scan.",
         ),
-    ] = 1
+    ] = Field(default=1, gt=0)
     relax_delay: Annotated[
         float,
         FieldMeta(
-            label="Relaxation delay",
+            label="Relaxation wait",
             unit="µs",
             decimals=3,
-            description="Relaxation delay after each repetition.",
+            description="Enter the wait after each shot before the next preparation.",
         ),
     ]
 
     @model_validator(mode="after")
-    def validate_duration_scan(self) -> Self:
-        """Reject invalid tones, routes and nonpositive durations."""
+    def validate_pair(self) -> Self:
+        """Require both calibrated tones, each drive on its Xπ generator and positive durations."""
         validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        # A herald condition on a third tone cannot be read; report it before Run.
+        select_pair_tones(self.readout, self.reset, self.qubit1_tone, self.qubit2_tone)
         if (
             self.gate.pulse_qubit1.ch != self.x180_qubit1.ch
             or self.gate.pulse_qubit2.ch != self.x180_qubit2.ch
         ):
             raise ValueError("Each drive must use its qubit's calibrated Xπ generator")
-        durations = sweep2array(self.duration)
-        if np.any(durations <= 0):
+        if np.any(sweep2array(self.duration) <= 0):
             raise ValueError("Drive durations must be positive")
         return self
 
 
 def restore_result(data: GroupedLoadData[ChevronCfg]) -> ChevronResult:
-    """Restore summed counts; old raw-IQ files without sums raise ValueError.
+    """Restore summed counts with their frequency and duration axes from a native file.
 
-    data supplies the grouped sums variable and its persisted scan axes. Return
-    this experiment's Result with float64 class counts and its original axis
-    ordering. Missing variables and invalid data propagate load errors. Do not
-    mutate the loaded data, acquire or draw; no raw-IQ reconstruction is attempted.
+    Files without the sums variable raise ValueError. The loaded data is not
+    changed and no raw IQ is reconstructed.
     """
     sums = data.variable("sums")
     return ChevronResult(
-        coordinates=sums.axes[3], durations=sums.axes[2], sums=sums.z.astype(np.float64)
+        coordinates=sums.axes[3].astype(np.float64),
+        durations=sums.axes[2].astype(np.float64),
+        sums=sums.z.astype(np.float64),
     )
 
 
-_DURATION_LABEL = "Common waveform envelope duration (µs)"
-_COORDINATE_LABEL = "Common CZ drive frequency (MHz)"
-_RETURN_LABEL = "P(g,g) after double Xπ"
-_MAP_TITLE = "CZ chevron · Qubit1 / Qubit2"
+def _return_label(target: TargetState) -> str:
+    """Name the joint probability that reads as an unchanged target state."""
+    qubit1, qubit2 = ("ge"[state] for state in return_outcome(target))
+    return f"P({qubit1},{qubit2})"
 
 
-def _return_map(
-    ax: Axes,
-    durations: NDArray[np.float64],
-    coordinates: NDArray[np.float64],
-    values: NDArray[np.float64],
-) -> QuadMesh:
-    """Draw the duration-by-coordinate probability on the supplied axes."""
-    image = ax.pcolormesh(
-        durations, coordinates, values, shading="nearest", cmap="viridis"
+def _build_program(
+    cfg: ChevronCfg,
+    readout_cfg: MuxReadout.Cfg,
+    reset_cfg: MuxResetCfg | None,
+    duration: float | None,
+    soccfg: QickConfig,
+) -> TimelineProgramV2:
+    """Compile reset if set → target state → drive → double Xπ → readout.
+
+    The frequency is scanned in hardware. duration (µs) fixes the envelope length
+    of both drives; None scans cfg.duration in hardware inside every frequency.
+    readout_cfg and reset_cfg must hold only the two qubits' tones.
+    """
+    builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
+    frequency = builder.add_sweep("frequency", cfg.frequency)
+    length = (
+        builder.add_sweep("duration", cfg.duration) if duration is None else duration
     )
-    ax.set(xlabel=_DURATION_LABEL, ylabel=_COORDINATE_LABEL)
-    ax.grid(False)
-    return image
+    x180_qubit1 = Pulse("x180_qubit1", cfg.x180_qubit1)
+    x180_qubit2 = Pulse("x180_qubit2", cfg.x180_qubit2)
+    readout = MuxReadout("readout", readout_cfg)
+    if reset_cfg is not None:
+        builder.emit(Reset("reset", reset_cfg, terminal=readout))
 
+    # Flip each qubit that the target state has in e.
+    builder.fork("default", into=["prepare_qubit1", "prepare_qubit2"])
+    if cfg.target_state[0] == "e":
+        builder.emit(x180_qubit1, timeline="prepare_qubit1")
+    if cfg.target_state[1] == "e":
+        builder.emit(x180_qubit2, timeline="prepare_qubit2")
+    builder.join("prepare_qubit1", "prepare_qubit2", into="default")
 
-def _live_return_map(
-    plots: Plots,
-    durations: NDArray[np.float64],
-    coordinates: NDArray[np.float64],
-) -> QuadMesh:
-    """Show an empty return heatmap with the same axes and color map as Analyze."""
-    fig, ax = plots.subplots(num="measurement", layout="constrained")
-    image = _return_map(
-        ax, durations, coordinates, np.full((len(coordinates), len(durations)), np.nan)
-    )
-    ax.set_title(_MAP_TITLE)
-    fig.colorbar(image, ax=ax, label=_RETURN_LABEL)
-    fig.show()
-    return image
+    # Drive both lines together at the scanned frequency and length.
+    builder.fork("default", into=["drive_qubit1", "drive_qubit2"])
+    for name, pulse in (
+        ("drive_qubit1", cfg.gate.pulse_qubit1),
+        ("drive_qubit2", cfg.gate.pulse_qubit2),
+    ):
+        builder.emit(Pulse(name, pulse, length=length, freq=frequency), timeline=name)
+    builder.join("drive_qubit1", "drive_qubit2", into="default")
 
-
-def _update_return_map(
-    image: QuadMesh, counts: NDArray[np.float64]
-) -> tuple[Artist, ...]:
-    """Display measured probabilities and scale color to the finite pixels."""
-    probabilities = joint_probabilities(counts)[..., 0, 0]
-    image.set_array(probabilities)
-    valid = np.isfinite(probabilities)
-    if valid.any():
-        lo, hi = float(probabilities[valid].min()), float(probabilities[valid].max())
-        if lo == hi:
-            lo, hi = (max(0, lo - 0.01), min(1, hi + 0.01))
-        image.set_clim(lo, hi)
-    return (image,)
+    # Start both contrast flips together and read after the longer one.
+    builder.fork("default", into=["contrast_qubit1", "contrast_qubit2"])
+    builder.emit(x180_qubit1, timeline="contrast_qubit1")
+    builder.emit(x180_qubit2, timeline="contrast_qubit2")
+    builder.join("contrast_qubit1", "contrast_qubit2", into="default")
+    builder.emit(readout, tag="terminal")
+    return builder.build()
 
 
 class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
-    """Acquire and persist the ordinary chevron count scan."""
+    """Scan the drives' common frequency and duration for one target state."""
 
     AXES_SPEC: ClassVar[GroupedAxesSpec[ChevronResult, ChevronCfg]] = GroupedAxesSpec(
         variables=(
@@ -290,383 +344,378 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
         ),
         result_type=ChevronResult,
         cfg_type=ChevronCfg,
-        # ADR-0063: Removing persisted initial_delay requires a new cfg major.
-        cfg_schema_version="7.0",
+        # ADR-0063: Files without target_state restore as ee, which they measured.
+        cfg_schema_version="7.1",
         tag="two_qubit/chevron",
         result_builder=restore_result,
     )
 
     def run(self, config: ChevronCfg, *, context: RunContext) -> ChevronResult:
-        """Dispatch duration acquisition by the two drive waveform types.
+        """Acquire reset if set → target state → two-line drive → double Xπ → readout.
 
-        Constant and flat-top drives use a hardware duration sweep. Sampled
-        envelopes rebuild at each host duration. Both return coordinate-major
-        float64 counts with the same Result axes and cancellation semantics.
-
+        Each repetition scans the frequency in hardware. Constant and flat-top drives
+        also scan the duration there, inside every frequency. Other envelopes must be
+        resampled for each length, so their durations are acquired one by one.
+        Return unnormalized counts of the completed rounds.
         """
-        # 1. Use hardware duration sweeps only when both drives are constant or flat-top.
-        if all(
+        # 1. Plan both axes and keep only the two qubits' tones.
+        frequencies = sweep2array(config.frequency)
+        durations = sweep2array(
+            config.duration,
+            "time",
+            {"soccfg": context.soccfg, "gen_ch": config.gate.pulse_qubit1.ch},
+        )
+        readout_cfg, reset_cfg = select_pair_tones(
+            config.readout, config.reset, config.qubit1_tone, config.qubit2_tone
+        )
+        confusions = qubit_confusions(
+            config.readout, config.qubit1_tone, config.qubit2_tone
+        )
+        outcome = return_outcome(config.target_state)
+        hardware_duration = all(
             isinstance(pulse.waveform, (ConstWaveformCfg, FlatTopWaveformCfg))
             for pulse in (config.gate.pulse_qubit1, config.gate.pulse_qubit2)
-        ):
-            return self._run_hardware_duration(config, context=context)
-        # 2. Rebuild sampled drive envelopes on the host while keeping the other axis in hardware.
-        return self._run_host_duration(config, context=context)
+        )
 
-    def _run_hardware_duration(
-        self, config: ChevronCfg, *, context: RunContext
-    ) -> ChevronResult:
-        """Acquire all coordinates and durations in hardware, accumulating rounds."""
-        # 1. Pair common-frequency and duration axes for the two-drive return map.
-        coordinates = sweep2array(config.frequency)
-        durations = sweep2array(config.duration)
-        # 2. Show terminal return as a heatmap on the two sweep axes.
-        image = _live_return_map(context.plots, durations, coordinates)
-
-        @context.plots.on_plot_thread
-        def update_view(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
-            return _update_return_map(image, sums)
-
-        class_shape = (3, 3)
-        shape = (len(coordinates), len(durations), *class_shape)
-        # 3. Sweep both axes in hardware through preparation, simultaneous drives and double-Xpi contrast.
-        buffer = SignalBuffer(shape, dtype=np.float64, on_update=update_view)
-        with Schedule(buffer, scope=context.scope) as sched:
-            builder = TimelineBuilder(
-                context.soccfg,
-                reps=config.reps,
-                relax_delay=config.relax_delay,
-            )
-            coordinate = builder.add_sweep("frequency", config.frequency)
-            length = builder.add_sweep("duration", config.duration)
-            drive_qubit1 = Pulse(
-                "drive_qubit1", config.gate.pulse_qubit1, length=length, freq=coordinate
-            )
-            drive_qubit2 = Pulse(
-                "drive_qubit2", config.gate.pulse_qubit2, length=length, freq=coordinate
-            )
-            prepare_qubit1 = Pulse("prepare_qubit1", config.x180_qubit1)
-            prepare_qubit2 = Pulse("prepare_qubit2", config.x180_qubit2)
-            contrast_qubit1 = Pulse("contrast_qubit1", config.x180_qubit1)
-            contrast_qubit2 = Pulse("contrast_qubit2", config.x180_qubit2)
-            readout = MuxReadout("readout", config.readout)
-            if config.reset is not None:
-                builder.emit(Reset("reset", config.reset, terminal=readout))
-            builder.fork("default", into=["prepare_qubit1_time", "prepare_qubit2_time"])
-            builder.emit(prepare_qubit1, timeline="prepare_qubit1_time")
-            builder.emit(prepare_qubit2, timeline="prepare_qubit2_time")
-            builder.join("prepare_qubit1_time", "prepare_qubit2_time", into="default")
-            builder.fork("default", into=["drive_qubit1_time", "drive_qubit2_time"])
-            builder.emit(drive_qubit1, timeline="drive_qubit1_time")
-            builder.emit(drive_qubit2, timeline="drive_qubit2_time")
-            builder.join("drive_qubit1_time", "drive_qubit2_time", into="default")
-            builder.fork(
-                "default", into=["contrast_qubit1_time", "contrast_qubit2_time"]
-            )
-            builder.emit(contrast_qubit1, timeline="contrast_qubit1_time")
-            builder.emit(contrast_qubit2, timeline="contrast_qubit2_time")
-            builder.join("contrast_qubit1_time", "contrast_qubit2_time", into="default")
-            builder.emit(readout, tag="terminal")
-            prog = builder.build()
-            axes = [
-                Classify("terminal", config.qubit1_tone),
-                Classify("terminal", config.qubit2_tone),
-            ]
-            sched.run_acquire_summed(
-                prog,
-                context.soc,
-                reducer=shot_sums(prog, axes),
-                rounds=config.rounds,
-                options=RunOptions(),
-            )
-        buffer.trigger_update(flush=True)
-        sums = buffer.array
-        # 4. Retain raw nine-class counts, including completed rounds and NaN gaps after cancellation.
-        return ChevronResult(coordinates, durations, sums)
-
-    def _run_host_duration(
-        self, config: ChevronCfg, *, context: RunContext
-    ) -> ChevronResult:
-        """Rebuild sampled envelopes per host duration; keep coordinates in hardware."""
-        # 1. Keep the common-frequency grid fixed while sampled-envelope durations advance on the host.
-        coordinates = sweep2array(config.frequency)
-        durations = sweep2array(config.duration)
-        # 2. Show terminal return as a heatmap on the two sweep axes.
-        image = _live_return_map(context.plots, durations, coordinates)
+        # 2. Show the return probability over both axes.
+        fig, ax = context.plots.subplots(
+            num="measurement", figsize=(12, 9), layout="constrained"
+        )
+        fig.suptitle(f"CZ Chevron · Target {config.target_state}", fontsize=15)
+        heatmap = live_heatmap(ax, cmap="viridis")
+        heatmap.set(
+            frequencies, durations, np.full((len(frequencies), len(durations)), np.nan)
+        )
+        _label_map(fig, ax, config.target_state, colorbar="right")
+        _label_frequency_axis(ax)
+        if confusions is not None:
+            ax.set_title("Readout corrected", loc="right", fontsize=12)
+        fig.show()
 
         @context.plots.on_plot_thread
         def update_view(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
-            return _update_return_map(image, sums.swapaxes(0, 1))
+            returned = joint_populations(sums, confusions).probabilities[..., *outcome]
+            heatmap.set(
+                frequencies, durations, returned if hardware_duration else returned.T
+            )
+            return (fig,)
 
-        class_shape = (3, 3)
-        shape = (len(durations), len(coordinates), *class_shape)
-        # 3. Rebuild each duration's prepare/drive/contrast sequence with a hardware common-frequency sweep.
-        buffer = SignalBuffer(shape, dtype=np.float64, on_update=update_view)
-        # Sampled cosine/Gauss/DRAG envelopes reject QickParam lengths. Only their
-        # duration stays on the host; coordinate remains a hardware sweep.
-        with Schedule(buffer, scope=context.scope) as sched:
-            for duration, step in sched.scan("duration", durations.tolist()):
-                builder = TimelineBuilder(
-                    context.soccfg,
-                    reps=config.reps,
-                    relax_delay=config.relax_delay,
+        # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
+        classes = [Classify("terminal", 0), Classify("terminal", 1)]
+
+        # 3. Acquire the whole map at once, or one duration after another.
+        if hardware_duration:
+            buffer = SignalBuffer(
+                (len(frequencies), len(durations), 3, 3),
+                dtype=np.float64,
+                on_update=update_view,
+            )
+            with Schedule(buffer, scope=context.scope) as sched:
+                prog = _build_program(
+                    config, readout_cfg, reset_cfg, None, context.soccfg
                 )
-                coordinate = builder.add_sweep("frequency", config.frequency)
-                length = duration
-                drive_qubit1 = Pulse(
-                    "drive_qubit1",
-                    config.gate.pulse_qubit1,
-                    length=length,
-                    freq=coordinate,
-                )
-                drive_qubit2 = Pulse(
-                    "drive_qubit2",
-                    config.gate.pulse_qubit2,
-                    length=length,
-                    freq=coordinate,
-                )
-                prepare_qubit1 = Pulse("prepare_qubit1", config.x180_qubit1)
-                prepare_qubit2 = Pulse("prepare_qubit2", config.x180_qubit2)
-                contrast_qubit1 = Pulse("contrast_qubit1", config.x180_qubit1)
-                contrast_qubit2 = Pulse("contrast_qubit2", config.x180_qubit2)
-                readout = MuxReadout("readout", config.readout)
-                if config.reset is not None:
-                    builder.emit(Reset("reset", config.reset, terminal=readout))
-                builder.fork(
-                    "default", into=["prepare_qubit1_time", "prepare_qubit2_time"]
-                )
-                builder.emit(prepare_qubit1, timeline="prepare_qubit1_time")
-                builder.emit(prepare_qubit2, timeline="prepare_qubit2_time")
-                builder.join(
-                    "prepare_qubit1_time", "prepare_qubit2_time", into="default"
-                )
-                builder.fork("default", into=["drive_qubit1_time", "drive_qubit2_time"])
-                builder.emit(drive_qubit1, timeline="drive_qubit1_time")
-                builder.emit(drive_qubit2, timeline="drive_qubit2_time")
-                builder.join("drive_qubit1_time", "drive_qubit2_time", into="default")
-                builder.fork(
-                    "default", into=["contrast_qubit1_time", "contrast_qubit2_time"]
-                )
-                builder.emit(contrast_qubit1, timeline="contrast_qubit1_time")
-                builder.emit(contrast_qubit2, timeline="contrast_qubit2_time")
-                builder.join(
-                    "contrast_qubit1_time", "contrast_qubit2_time", into="default"
-                )
-                builder.emit(readout, tag="terminal")
-                prog = builder.build()
-                axes = [
-                    Classify("terminal", config.qubit1_tone),
-                    Classify("terminal", config.qubit2_tone),
-                ]
-                step.run_acquire_summed(
+                sched.run_acquire_summed(
                     prog,
                     context.soc,
-                    reducer=shot_sums(prog, axes),
+                    reducer=shot_sums(prog, classes),
                     rounds=config.rounds,
                     options=RunOptions(),
                 )
-        buffer.trigger_update(flush=True)
-        sums = buffer.array.swapaxes(0, 1)
-        # 4. Restore coordinate-major axes without discarding class counts or partial acquisition counts.
-        return ChevronResult(coordinates, durations, sums)
+            return ChevronResult(frequencies, durations, buffer.array)
+        buffer = SignalBuffer(
+            (len(durations), len(frequencies), 3, 3),
+            dtype=np.float64,
+            on_update=update_view,
+        )
+        with Schedule(buffer, scope=context.scope) as sched:
+            for duration, step in sched.scan("duration", durations.tolist()):
+                prog = _build_program(
+                    config, readout_cfg, reset_cfg, duration, context.soccfg
+                )
+                step.run_acquire_summed(
+                    prog,
+                    context.soc,
+                    reducer=shot_sums(prog, classes),
+                    rounds=config.rounds,
+                    options=RunOptions(),
+                )
+        return ChevronResult(frequencies, durations, buffer.array.swapaxes(0, 1))
 
     def analyze(
         self,
         source: RunRecord[ChevronCfg, ChevronResult],
-        options: None,
+        options: ChevronOptions,
         *,
         plots: Plots,
-    ) -> None:
-        """Use saved count axes and cfg to plot return and fit eligible traces.
+    ) -> ChevronAnalysis:
+        """Fit the resonance frequency, then the oscillation measured nearest to it.
 
-        Missing cfg or mismatched axes raises ValueError. Failed fits report a
-        reason, not zero rates. No IQ classification or automatic write occurs.
-
+        The return averaged over all durations dips at the resonance; a Lorentzian
+        gives its center. A cosine through the nearest frequency's durations gives
+        the length of one full turn. Frequencies that lack a duration are left out.
+        If a fit fails, the figure keeps the map and gives the reason. A missing cfg
+        or mismatched count axes raise ValueError. Nothing is written back.
         """
-        # 1. Use saved axes and the counts accumulated in completed acquisition rounds.
-        del options
-        if source.cfg is None:
-            raise ValueError(
-                "Rabi analysis requires saved cfg; current Form/library is not a substitute"
-            )
         cfg, result = source.cfg, source.result
-        coordinates = sweep2array(cfg.frequency)
-        durations = sweep2array(cfg.duration)
-        if (
-            coordinates.shape != result.coordinates.shape
-            or durations.shape != result.durations.shape
-            or not np.allclose(
-                result.coordinates, coordinates, rtol=2 * np.finfo(float).eps, atol=0
-            )
-            or not np.allclose(
-                result.durations, durations, rtol=2 * np.finfo(float).eps, atol=0
-            )
-            or result.sums.shape != (len(coordinates), len(durations), 3, 3)
-        ):
-            raise ValueError(
-                "Rabi count axes/shape must match saved cfg and class axes"
-            )
-        counts = result.sums
-        totals = counts.sum(axis=(-2, -1))
-        answer = ReturnData(
-            joint_probabilities(counts).reshape(len(coordinates), len(durations), 9),
-            np.isfinite(totals) & (totals > 0),
-            totals,
+        if cfg is None:
+            raise ValueError("Chevron analysis requires the saved cfg")
+        if result.sums.shape != (cfg.frequency.expts, cfg.duration.expts, 3, 3):
+            raise ValueError("Chevron counts must be frequency × duration × 3 × 3")
+        frequencies, durations = result.coordinates, result.durations
+
+        # 1. Undo readout errors if both matrices exist.
+        confusions = (
+            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
+            if options.readout_correction
+            else None
         )
-        fig, ax = plots.subplots(num="chevron", figsize=(7, 5), layout="constrained")
-        image = _return_map(ax, durations, coordinates, answer.populations[..., 0])
-        ax.set_title(_MAP_TITLE)
-        fig.colorbar(image, ax=ax, label=_RETURN_LABEL)
-        usable = np.isfinite(answer.populations[..., 0])
-        row = len(coordinates) // 2
-        if usable.any():
-            row, col = np.unravel_index(
-                np.argmin(np.where(usable, answer.populations[..., 0], np.inf)),
-                usable.shape,
-            )
-            ax.plot(
-                durations[col],
-                coordinates[row],
-                "w+",
-                markersize=10,
-                label="Lowest measured return · selects duration slice",
-            )
-            ax.legend(
-                loc="upper center",
-                bbox_to_anchor=(0.5, -0.2),
-                facecolor="0.25",
-                labelcolor="white",
-            )
-        _plot_population_maps(plots, durations, coordinates, answer.populations)
-        rates = fit_duration_rates(durations, answer)
-        _plot_duration_rates(plots, coordinates, rates)
-        indices = sorted({0, int(row), len(coordinates) - 1})
-        _plot_duration_traces(plots, result, answer, rates, indices)
+        outcome = return_outcome(cfg.target_state)
+        selected = np.zeros((1, 3, 3))
+        selected[0][outcome] = 1
+        returned = joint_populations(result.sums, confusions).probabilities[
+            ..., *outcome
+        ]
+        sem = np.sqrt(joint_covariance(result.sums, confusions, selected)[..., 0, 0])
 
+        # 2. Find the dip of the return averaged over every duration.
+        average = returned.mean(axis=1)
+        average_sem = np.sqrt((sem**2).sum(axis=1)) / len(durations)
+        dip = _fit_resonance(frequencies, average)
 
-def _plot_population_maps(
-    plots: Plots,
-    durations: NDArray[np.float64],
-    coordinates: NDArray[np.float64],
-    populations: NDArray[np.float64],
-) -> None:
-    """Show the remaining outcomes, each scaled to its own probability range."""
-    labels = tuple(
-        f"P({a},{b})" for a in ("g", "e", "other") for b in ("g", "e", "other")
-    )
-    for start in (1, 5):
+        # 3. Fit the oscillation at the complete frequency nearest the resonance.
+        row, rate = None, None
+        if isinstance(dip, str):
+            answer = ChevronAnalysis(reason=dip)
+        else:
+            distance = np.abs(frequencies - dip.freq)
+            # The average is NaN where a duration is missing.
+            row = int(np.argmin(np.where(np.isnan(average), np.inf, distance)))
+            counts = result.sums[row : row + 1]
+            shots = counts.sum(axis=(-2, -1))
+            (rate,) = fit_duration_rates(
+                durations,
+                ReturnData(
+                    values=returned[row : row + 1],
+                    complete=np.isfinite(shots) & (shots > 0),
+                    errors=outcome_fit_errors(counts, confusions, outcome),
+                ),
+                fit_phase=options.fit_phase,
+                decay=options.decay,
+            )
+            turn, turn_error, reason = _full_turn(
+                rate, durations, fit_phase=options.fit_phase
+            )
+            answer = ChevronAnalysis(
+                resonance_mhz=dip.freq,
+                resonance_error_mhz=dip.freq_err,
+                full_turn_us=turn,
+                full_turn_error_us=turn_error,
+                reason=reason,
+                resonance_quality=compute_fit_quality(
+                    dip.observed,
+                    dip.fitted,
+                    {"center_mhz": dip.freq, "fwhm_mhz": dip.fwhm},
+                    np.diag([dip.freq_err**2, dip.fwhm_err**2]),
+                ),
+                oscillation_quality=rate.quality,
+            )
+
+        # 4. Draw the Live map, its average below and the slice beside it.
         fig, _ = plots.subplots(
-            num=f"return_{start}",
-            nrows=2,
-            ncols=2,
-            figsize=(8, 6.5),
-            sharex=True,
-            sharey=True,
+            2,
+            2,
+            num="chevron",
+            sharex="col",
+            sharey="row",
+            figsize=(12, 9),
             layout="constrained",
+            gridspec_kw={"width_ratios": (2.4, 1), "height_ratios": (2.4, 1)},
         )
-        fig.suptitle(f"{_MAP_TITLE}\nTerminal outcomes after double Xπ")
-        for outcome, ax in enumerate(fig.axes, start):
-            image = _return_map(ax, durations, coordinates, populations[..., outcome])
-            ax.set(xlabel="", ylabel="", title=labels[outcome])
-            fig.colorbar(image, ax=ax)
-        fig.supxlabel(_DURATION_LABEL)
-        fig.supylabel(_COORDINATE_LABEL)
+        top, side, low, corner = fig.axes
+        note = " · Readout corrected" if confusions is not None else ""
+        fig.suptitle(
+            f"CZ Chevron · Target {cfg.target_state}{note}\n{_headline(answer)}",
+            fontsize=15,
+        )
+        live_heatmap(top, cmap="viridis").set(frequencies, durations, returned)
+        # Autoscaling would keep the empty image that live_heatmap starts at zero.
+        left, right, bottom, upper = top.images[0].get_extent()
+        top.set(xlim=(left, right), ylim=(bottom, upper))
+        _label_map(fig, top, cfg.target_state, colorbar="top")
+        _label_frequency_axis(low)
+        low.set_ylabel(f"Duration-averaged {_return_label(cfg.target_state)}")
+        side.set_xlabel(f"{_return_label(cfg.target_state)} after double Xπ")
+        side.tick_params(labelbottom=True)
+        _draw_average(low, frequencies, average, average_sem, dip)
+        if row is None or rate is None:
+            side.set_title("No slice without a resonance", fontsize=12)
+        else:
+            side.set_title(f"Slice at {frequencies[row]:.7g} MHz", fontsize=12)
+            _draw_slice(side, durations, returned[row], sem[row], rate)
+        if answer.resonance_mhz is not None:
+            for ax in (top, low):
+                ax.axvline(answer.resonance_mhz, color="C3", ls="--", label="Resonance")
+        if answer.full_turn_us is not None:
+            for ax in (top, side):
+                ax.axhline(
+                    answer.full_turn_us, color="C4", ls="--", label="One full turn"
+                )
+        _draw_legend(corner, (low, side))
+        return answer
 
 
-def _plot_duration_rates(
-    plots: Plots,
-    coordinates: NDArray[np.float64],
-    rates: tuple[RabiRate, ...],
+def _label_map(
+    fig: Figure, ax: Axes, target: TargetState, *, colorbar: Literal["right", "top"]
 ) -> None:
-    """Show identifiable rates and mark finite fits rejected by the duration span."""
-    fig, ax = plots.subplots(num="rabi_rate", figsize=(7, 5.1), layout="constrained")
-    values = [rate.rate if rate.rate is not None else np.nan for rate in rates]
-    errors = [
-        rate.uncertainty if rate.uncertainty is not None else np.nan for rate in rates
-    ]
-    ax.errorbar(
-        coordinates,
-        values,
-        yerr=errors,
-        fmt=".-",
-        color="C0",
-        label="Selected rates ± fit SE",
+    """Label the return map that Run and Analyze share; ax already holds its image."""
+    fig.colorbar(
+        ax.images[0],
+        ax=ax,
+        label=f"{_return_label(target)} after double Xπ",
+        location=colorbar,
+        aspect=40 if colorbar == "top" else 20,
     )
-    rejected = [
-        (x, abs(rate.parameters[2]), rate.minimum_rate_mhz)
-        for x, rate in zip(coordinates, rates, strict=True)
-        if rate.parameters is not None and rate.minimum_rate_mhz is not None
-    ]
-    if rejected:
-        x, y, criteria = zip(*rejected, strict=True)
-        ax.plot(x, y, "x", color="C3", label="Unresolved fitted rates")
-        floor = criteria[0]  # The owner uses the common duration span for every slice.
-        ax.axhline(
-            floor,
-            color="0.45",
-            ls="--",
-            label=f"Inverse duration span: {floor:.4g} MHz",
-        )
-    missing = sum(rate.rate is None and rate.parameters is None for rate in rates)
-    fig.suptitle(f"{_MAP_TITLE}\nDuration-fit rates")
-    ax.set(
-        xlabel=_COORDINATE_LABEL,
-        ylabel="Rabi rate (MHz)",
-        title=f"{missing} scan slices without a usable fit" if missing else "",
-    )
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), ncols=2)
+    ax.set_ylabel("Common waveform envelope duration (µs)")
+    ax.grid(False)
 
 
-def _plot_duration_traces(
-    plots: Plots,
-    result: ChevronResult,
-    data: ReturnData,
-    rates: tuple[RabiRate, ...],
-    indices: list[int],
-) -> None:
-    """Show representative measured duration slices with their fitted cosine and quality."""
-    fig, _ = plots.subplots(
-        num="rabi_traces",
-        nrows=len(indices),
-        sharex=True,
-        figsize=(7, 8),
-        layout="constrained",
-    )
-    fig.suptitle(f"{_MAP_TITLE}\nDuration slices")
-    durations, coordinates = result.durations, result.coordinates
-    xs = np.linspace(durations[0], durations[-1], 401)
-    for ax, i in zip(fig.axes, indices, strict=True):
-        rate = rates[i]
-        covariance = class_probability_covariance(result.sums[i].reshape(-1, 9))
-        ax.errorbar(
-            durations,
-            data.populations[i, :, 0],
-            yerr=np.sqrt(covariance[:, 0, 0]),
-            fmt="." if rate.parameters is not None else ".-",
-            color="C0",
-            label="Measured ± shot SEM",
-        )
-        if rate.parameters is not None:
-            ax.plot(xs, cosine(xs, *rate.parameters), "k-", label="Cosine fit")
-        title = f"{coordinates[i]:g} MHz · "
-        title += (
-            f"Rabi rate = {rate.rate:.4g} ± {rate.uncertainty:.2g} MHz"
-            if rate.rate is not None
-            else "\n" + fill(rate.reason or "Rate unavailable", width=54)
-        )
-        quality = rate.quality
-        if (
-            quality is not None
-            and quality.r2 is not None
-            and quality.normalized_residual_rms is not None
-        ):
-            title += f"\nR² = {quality.r2:.3g} · Normalized RMS = {quality.normalized_residual_rms:.3g}"
-        ax.set_title(title)
+def _draw_legend(corner: Axes, panels: tuple[Axes, ...]) -> None:
+    """List every line of the panels once in the empty corner of the figure."""
     entries = {
         label: handle
-        for ax in fig.axes
+        for ax in panels
         for handle, label in zip(*ax.get_legend_handles_labels(), strict=True)
     }
-    fig.legend(entries.values(), entries.keys(), loc="outside lower center", ncols=2)
-    fig.axes[-1].set_xlabel(_DURATION_LABEL)
-    fig.supylabel(_RETURN_LABEL)
+    corner.axis("off")
+    corner.legend(entries.values(), entries.keys(), loc="center")
+
+
+def _label_frequency_axis(ax: Axes) -> None:
+    ax.set_xlabel("Common CZ drive frequency (MHz)")
+    ax.ticklabel_format(axis="x", useOffset=False, style="plain")
+
+
+def _headline(answer: ChevronAnalysis) -> str:
+    """Give both values with their fit standard errors, or why one is missing."""
+    if answer.resonance_mhz is None or answer.resonance_error_mhz is None:
+        return fill(f"No resonance: {answer.reason}", width=105)
+    resonance = f"Resonance = {with_error(answer.resonance_mhz, answer.resonance_error_mhz)} MHz"
+    if answer.full_turn_us is None or answer.full_turn_error_us is None:
+        return resonance + "\n" + fill(f"No full turn: {answer.reason}", width=105)
+    turn = f"One full turn = {with_error(answer.full_turn_us, answer.full_turn_error_us)} µs"
+    return f"{resonance} · {turn}"
+
+
+def _fit_resonance(
+    frequencies: NDArray[np.float64], average: NDArray[np.float64]
+) -> SpectrumFit | str:
+    """Fit one Lorentzian dip to the duration-averaged return, or say why not.
+
+    NaN marks a frequency that lacks a duration. The fit describes 1 − average.
+    """
+    complete = np.isfinite(average)
+    if np.count_nonzero(complete) < 6:
+        return (
+            f"{np.count_nonzero(complete)} of {len(average)} frequencies "
+            "have counts at every duration; the fit needs six"
+        )
+    measured, values = frequencies[complete], average[complete]
+    try:
+        fit = fit_spectrum(measured, 1 - values, SpectrumFitOptions(), local_peak=True)
+    except NoPeakCandidate:
+        # The threshold is the typical change between neighboring frequencies, so
+        # a coarse scan can fail here with a dip that is clear to the eye.
+        return (
+            "No dip exceeds the scatter between neighboring frequencies; "
+            "try more frequencies or shots"
+        )
+    except AnalysisFailed:
+        # With a candidate and six points, only the optimizer can fail.
+        return "The dip fit did not converge"
+    if not np.all(np.isfinite((fit.freq, fit.freq_err, fit.fwhm, fit.fwhm_err))):
+        return "The dip fit has no finite center or width error"
+    if np.argmin(values) in (0, len(values) - 1):
+        return "The average return is lowest at the edge of the frequency scan"
+    return fit
+
+
+def _full_turn(
+    rate: RabiRate, durations: NDArray[np.float64], *, fit_phase: bool
+) -> tuple[float | None, float | None, str | None]:
+    """Return the length of one full turn, its standard error (µs) and no reason.
+
+    If there is none, return None twice and the reason. The turn starts where the
+    phase is 0° at or near zero length, and ends where it reaches 360°. Ramps delay
+    both, so this is not 1 / rate for a flat-top pulse. With decay, the return peaks
+    slightly before the turn is full.
+    """
+    if rate.rate is None or rate.parameters is None or rate.covariance is None:
+        return None, None, rate.reason
+    _, contrast, frequency, phase = rate.parameters
+    if contrast < 0:
+        if not fit_phase:
+            reason = "The fitted return is lowest at zero length, not complete"
+            return None, None, reason
+        phase += 180
+    # Turns already made at zero length. Ramps make this negative, by less than 3/4;
+    # noise can take a pulse without ramps slightly above zero.
+    start = (phase / 360 + 0.75) % 1 - 0.75
+    length = (1 - start) / frequency
+    if not durations[0] <= length <= durations[-1]:
+        reason = f"One full turn would take {length:.4g} µs, outside the duration scan"
+        return None, None, reason
+    # length depends on the fitted frequency and phase.
+    slope = np.array([-length / frequency, -1 / (360 * frequency)])
+    error = float(np.sqrt(slope @ rate.covariance[2:, 2:] @ slope))
+    return length, error, None
+
+
+def _draw_average(
+    ax: Axes,
+    frequencies: NDArray[np.float64],
+    average: NDArray[np.float64],
+    errors: NDArray[np.float64],
+    dip: SpectrumFit | str,
+) -> None:
+    """Draw the duration-averaged return with its Lorentzian, if there is one."""
+    fitted = isinstance(dip, SpectrumFit)
+    ax.errorbar(
+        frequencies,
+        average,
+        yerr=errors,
+        fmt="s" if fitted else "s-",
+        color="C1",
+        markersize=4,
+        linewidth=0.9,
+        capsize=2,
+        label="Measured ± shot SEM",
+    )
+    if fitted:
+        dense = np.linspace(dip.freqs.min(), dip.freqs.max(), 401)
+        ax.plot(dense, 1 - dip.evaluate(dense), "k-", label="Fit")
+
+
+def _draw_slice(
+    ax: Axes,
+    durations: NDArray[np.float64],
+    returned: NDArray[np.float64],
+    errors: NDArray[np.float64],
+    rate: RabiRate,
+) -> None:
+    """Draw one frequency's return against duration (upward) with its cosine, if any."""
+    ax.errorbar(
+        returned,
+        durations,
+        xerr=errors,
+        fmt="s-" if rate.parameters is None else "s",
+        color="C1",
+        markersize=3,
+        linewidth=0.9,
+        capsize=1.5,
+        label="Measured ± shot SEM",
+    )
+    if rate.parameters is not None:
+        dense = np.linspace(durations[0], durations[-1], 401)
+        decay_time = np.inf if rate.decay_time is None else rate.decay_time
+        fitted = cosine(dense, *rate.parameters, decay_time)
+        ax.plot(fitted, dense, "k-", label="Fit")

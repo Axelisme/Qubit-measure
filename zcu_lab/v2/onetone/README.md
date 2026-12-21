@@ -44,3 +44,53 @@ GUI 的 [`freq.gui._analyze_options`](freq/gui.py) 從 `$resonator.ext.edelay` �
 **規則。** 呼叫 `FreqExp.analyze` 時，用 `FreqExp.Options(model_type="hm", fit_bg_amp_slope=True)` 這類實驗選項，不直接傳 `ResonanceOptions`；`FreqExp.Options` 的模型、背景與 delay 欄位與 `ResonanceOptions` 同名，預設值也相同。Pole 數是實驗自己的選擇，不屬於共用擬合器的設定。[`zcu_lab.v2.onetone.freq.core`](freq/core.py) 的 `FreqExp.Options` 和 `FreqExp.analyze` docstring 說明 `fit_mode`、必要資料和不接受其他選項型別時的錯誤。
 
 **依據。** 使用者 2026-12-04 裁定。見[為何不讓實驗和共用擬合器共享選項型別](../../../docs/discussions/2026-12-04-onetone-freq-analysis-options.md)。
+
+## freq 的分析與寫回
+
+`onetone/freq` 的 Two poles Analyze 直接呼叫 [雙 pole 擬合](../../../lib/zcu_tools/analysis/fitting/README.md#two-pole-iq-fitting)，使用所選響應模型，或在實際擬合的 IQ 窗內由 magnitude 選模型。它發布總擬合，並且只在資料支持拆分時發布有序中心、權重與共同線寬。兩種狀態都不產生 writeback。
+
+`onetone/freq` 的 One pole Analyze 提議 `$resonator.freq`、`$resonator.kappa` 與 `$resonator.ext.theta0`。當來源 RunRecord 的
+`source.cfg` 非 None 且 `source.cfg.readout` 是 pulse readout 時，adapter 也提出
+ModuleLibrary `readout_rf`，並以 writeback `role_id="readout"` 標示它是 Pulse
+readout role 的 proposal；`readout_rf` 是 target name，不是新的 role id。
+`readout_rf` 以該 snapshot readout 作為 template，只用擬合中心覆寫
+平鋪的 `freq`，gain、waveform length/style、channels、ADC
+readout length、trigger timing 等欄位都沿用 snapshot。`source.cfg is None` 或
+readout 不是 pulse readout 時，module writeback graceful skip，只保留 parameter items。
+
+`fit_bg_amp_slope` 與 `fit_bg_phase_curvature` 的 GUI 和 Python 預設值見[分析初值](#freq-的-hanger-初值與-delay)。
+兩者是獨立選項。fake one-tone 的兩個選項預設都關閉。只有啟用的項才進入
+raw-complex refinement；未啟用項固定為零。若 Hanger fit 的 `Qi=None`，consumer 依
+`qi_status` 呈現診斷，不將它當成數字，也不因 derived Qi 不可解釋就否決整個 fit。
+
+兩種模式都把表單的電延遲當 seed。留白時以 100 µs 為上限自動搜尋，不重讀 capture。只有 One pole 會提出 delay 寫回，依[投影路徑與 seed 規則](#freq-的-hanger-初值與-delay)判定 delay 能否寫回。等距 alias、未區分的分支或先驗衝突只移除投影擬合的 delay 提案。
+
+One pole 的投影與非投影擬合都要求有可辨識的 saved pulse route，才提出 `$resonator.ext.edelay`。
+這一列的值是 `{edelay, res_ch, ro_ch}`，因此 delay 與 route 一起接受或略過。
+沒有 cfg snapshot 的舊資料仍可分析，但不提出 route calibration。Worker 只產生 proposal，
+`ContextService` 在 preview／Apply 後負責寫入。One pole core 若收到明確固定的 delay，不搜尋分支。
+
+## freq 的採樣
+
+Onetone/freq 只有一個 Linear／Homophasal 選擇，不另設 Enabled。
+Linear 不提供 Homophasal 參數，轉回 core 的 homophasal=None。
+Homophasal 的 r_f、rf_w、theta0 必填，分別以 resonator.freq、resonator.kappa、
+resonator.ext.theta0 作初值。缺來源或無法求值時留空。
+可求值但無效的值保留並顯示驗證錯誤，阻止提交，由 core 驗證，不新增 adapter 驗證。
+Adapter 的 run 將頂層 sampling 輸入轉回 core 的 sampling_mode 與 homophasal，widget 不特判實驗。
+
+## FluxDep 存檔
+
+`onetone/flux_dep` canonical axes 是 `(freqs, values)`，signals shape 是 `(Nflux, Nfreq)`。
+
+## One-tone adapters
+
+OneTone Freq 提供 route-qualified delay calibration 與 readout writeback；GUI 的 `edelay` 是 seed，不是固定值。兩者的入口見 [One-tone〈Electrical delay〉](README.md#freq-的-hanger-初值與-delay)。
+有效 pulse-readout module 提案後，有 capture 時新增 `$resonator.module.readout` ParameterWriteback，值為同份 capture 將 `$resonator.readout.readout_rf` 解析的具體 root。
+Apply 模組列與 slot 列後，resonator 的 readout slot 指向該 library root，不需要 `$qubit` alias。
+單 qubit 表單透過 `resonator: $qubit.resonator` alias 讀取 `$resonator.module.readout`，缺 slot 時使用 readout 範本，不讀 qubit 上的舊 slot。
+Capture 為 None 時保留原有 scalar 與 module 提案，alias／來源故障沿 owner 契約傳播。
+OneTone PowerDep 把 SNR stop control 放進 typed cfg。
+OneTone FluxDep 的 run 將同次 cfg 與純 Result 配成 RunRecord，interactive plugin 明確取該 source 的資料並捕捉成唯讀 inputs。
+
+OneTone FluxDep 用具名 2D `measurement` liveplot。互動 Done 從 committed state 呼叫 Qt-free kernel 與原生圖 builder，產生 GUI-owned 數值結果與 `pick` 圖。Qt 畫布只負責預覽。

@@ -22,12 +22,12 @@ Orchestrator 建立 lane 後、派發任何 role 前，先執行[同步指令](.
 | 一張票 | `.agent_state/plans/<task>/scratch/<ticket>/`，收票時刪除。 |
 | 一個 task | `.agent_state/plans/<task>/scratch/`，task 封存時清理。 |
 | 跨 task 的 effort | `.agent_state/maps/<effort>/scratch/`，effort 結束時清理。 |
-| 永久 | 進 git：數據放在使用它的工具旁，結論寫進 ADR、README 或討論紀錄。 |
+| 永久 | 進 git：數據放在使用它的工具旁，結論依[決策收錄判準](documentation.md#使用者決策的引用)留存。 |
 | 必須使用 `/tmp` | 任務結束前刪除。 |
 
 `/tmp` 是 RAM-backed tmpfs，不讓平行 lanes 共用具名路徑。
 
-Scratch 只放這次產生的腳本、輸出與收據，不放 repo 原始碼的複本。調查與研究的產出放在提出問題的 task 或 map 的 scratch。要留存的結論寫進 ADR 或 README 的決策條目，條目放不下時依[討論紀錄](documentation.md#討論紀錄)提議另寫。
+Scratch 只放這次產生的腳本、輸出與收據，不放 repo 原始碼的複本。調查與研究的產出放在提出問題的 task 或 map 的 scratch。要留存的結論依上表選定唯一的決策條目。條目放不下時依[討論紀錄](documentation.md#討論紀錄)提議另寫。
 
 `.agent_state/` 最上層只有 `plans`、`maps`、`archives`、`worktrees`、`backlog`、`measurement-tasks`、`ratchet`、`benchmark` 與 `quality`，不放散檔，也不放沒有主人的 scratch。
 

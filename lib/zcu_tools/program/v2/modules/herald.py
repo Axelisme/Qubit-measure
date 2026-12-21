@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from typing import TYPE_CHECKING, Annotated, Literal, TypeAlias
 
@@ -88,6 +88,36 @@ class MuxHeraldResetCfg(_HeraldResetCfg):
     type: Literal["reset/mux_herald"] = "reset/mux_herald"
     readout: Annotated[MuxReadoutCfg, BeforeValidator(resolve_module_ref)]
     keep: MuxHeraldKeep
+
+    def select_tones(self, positions: Sequence[int]) -> MuxHeraldResetCfg:
+        """Return a copy that plays only the listed readout tones, in that order.
+
+        positions are distinct zero-based indices into this cfg's full tones
+        list; anything else raises ValueError. keep is renumbered to the new
+        order, so each condition stays on its own tone. A keep condition on an
+        unlisted tone raises ValueError because that tone would no longer be
+        read. This cfg is unchanged.
+        """
+        tones = range(len(self.readout.tones))
+        if len(set(positions)) != len(positions) or not set(positions) <= set(tones):
+            raise ValueError(
+                f"select distinct positions from 0 to {tones[-1]}, not {list(positions)}"
+            )
+        dropped = [index for index in self.keep if index not in positions]
+        if dropped:
+            raise ValueError(
+                f"herald keeps shots by tone {dropped[0]}, which is not one of "
+                f"the selected readout tones {list(positions)}"
+            )
+        return self.model_copy(
+            deep=True,
+            update={
+                "readout": self.readout.with_updates(
+                    tones=[self.readout.tones[index] for index in positions]
+                ),
+                "keep": {positions.index(i): state for i, state in self.keep.items()},
+            },
+        )
 
     def build(
         self, name: str, *, terminal: PulseReadout | MuxReadout | None = None

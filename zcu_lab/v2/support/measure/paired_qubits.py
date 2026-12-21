@@ -1,51 +1,11 @@
 """Fixed capture binding for two-qubit Forms, never used by core."""
 
-from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from zcu_tools.cfg_model import ConfigBase, FormNode, MuxReadoutCfg, MuxReadoutSpec
-from zcu_tools.gui.form import FormEnv, FormErrors, FormModel
-from zcu_tools.gui.form_adapter import Form, FormContext
+from zcu_tools.cfg_model import MuxReadoutSpec
+from zcu_tools.gui.form_adapter import FormContext
 
-from zcu_lab.v2.support.measure.mux_bindings import (
-    require_mux_group,
-    require_mux_qubits,
-)
-
-
-class TwoQubitForm[C: ConfigBase](Form[C]):
-    """Lower a two-qubit draft against the complete captured mux group."""
-
-    def __init__(
-        self,
-        core_cfg: type[C],
-        *,
-        tree: Mapping[str, FormNode],
-        readout_of: Callable[[C], MuxReadoutCfg],
-    ) -> None:
-        """Use the usual Form tree and a typed accessor for the cfg's terminal readout."""
-        super().__init__(core_cfg, tree)
-        self._readout_of = readout_of
-
-    def to_cfg(self, value: FormModel, env: FormEnv) -> C | FormErrors:
-        """Lower the draft without modifying it.
-
-        First use normal Form lowering for value in env and forward any
-        FormErrors unchanged. Compare the resulting readout tone count with
-        the full group in the same capture. On a count mismatch, return
-        FormErrors at readout with the expected and actual counts.
-        """
-        cfg = super().to_cfg(value, env)
-        if isinstance(cfg, FormErrors):
-            return cfg
-        # Open/Reset (or Refresh) has already checked the same group's ordered links.
-        expected = len(require_mux_group(env.parameters).resonators)
-        actual = len(self._readout_of(cfg).tones)
-        if actual != expected:
-            return FormErrors(
-                {("readout",): f"$mux group: expected {expected} tones, got {actual}"}
-            )
-        return cfg
+from zcu_lab.v2.support.measure.mux_bindings import require_mux_qubits
 
 
 @dataclass(frozen=True)

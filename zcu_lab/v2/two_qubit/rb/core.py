@@ -2,24 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import ClassVar
+from textwrap import fill
+from typing import ClassVar, Self
 
 import numpy as np
+from matplotlib.artist import Artist
 from matplotlib.axes import Axes
-from matplotlib.ticker import MaxNLocator
+from matplotlib.colors import to_hex
+from matplotlib.lines import Line2D
 from numpy.typing import NDArray
+from pydantic import model_validator
 from qick import QickConfig
 from zcu_tools.analysis.failure import AnalysisFailed
-from zcu_tools.analysis.fitting import (
-    FitQuality,
-    IRBAnalysis,
-    IRBFitResult,
-    analyze_irb,
-    expfunc,
-    seed_standard_deviation,
-)
-from zcu_tools.analysis.shot_uncertainty import class_probability_covariance
+from zcu_tools.analysis.fitting import FitQuality, IRBFitResult, analyze_irb
 from zcu_tools.experiment import (
     Experiment,
     GroupedAxesSpec,
@@ -41,8 +38,14 @@ from zcu_tools.program.v2 import (
 )
 from zcu_tools.program.v2.modules import MuxReadout
 
-from zcu_lab.v2.support import paired_rb_analysis
-from zcu_lab.v2.support.paired_counts import joint_probabilities
+from zcu_lab.v2.support import live_errorbar
+from zcu_lab.v2.support.paired_counts import (
+    Confusions,
+    joint_covariance,
+    joint_populations,
+    qubit_confusions,
+)
+from zcu_lab.v2.support.paired_rb_analysis import RBEstimate, RBOptions, rb_estimate
 from zcu_lab.v2.support.paired_rb_inputs import RBInputs
 from zcu_lab.v2.support.paired_rb_scheduling import (
     compile_depth_sweep,
@@ -50,7 +53,13 @@ from zcu_lab.v2.support.paired_rb_scheduling import (
 )
 from zcu_lab.v2.support.paired_rb_sequence import RBArm, make_rb_arms
 
-from .._readout import MuxResetCfg
+from .._rb import ArmDecay, SequenceReturns, mean_returns
+from .._readout import MuxResetCfg, select_pair_tones
+
+_RETURN_LABEL = "Return probability P(g,g)"
+_FIGURE_SIZE = (12, 9)
+_CAP_SIZE = 3
+_ARM_STYLES = (("Reference", "C0", "o"), ("CZ interleaved", "C3", "s"))
 
 
 @dataclass(frozen=True)
@@ -71,47 +80,29 @@ class RBResult:
 
 @dataclass(frozen=True)
 class RBAnalysis:
-    """Fixed-size d=4 paired RB estimate and reference/interleaved fit quality.
+    """CZ error of paired RB, with the fit quality of the reference and interleaved arm.
 
-    estimate is None with reason when no fit is identifiable. fit_quality holds
-    diagnostics including the relative error of decay_time in each arm, or None
-    without a fit. Survival arrays and model curves stay inside analyze.
+    Without a fit, estimate and fit_quality are None and reason says why.
     """
 
-    estimate: paired_rb_analysis.RBEstimate | None
+    estimate: RBEstimate | None
     fit_quality: tuple[FitQuality, FitQuality] | None
     reason: str | None
 
 
 class RBCfg(RBInputs[MuxResetCfg]):
-    """Optional reset → paired random Clifford + own recovery → terminal read.
+    """Optional reset → random Cliffords and their recovery → terminal read.
 
     Use None for no reset, an ordinary reset to prepare every shot, or
     reset/mux_herald with the terminal readout settings to retain matching shots.
     See RBInputs for acquisition and scan fields.
     """
 
-
-def estimate_d4(fit: IRBAnalysis) -> paired_rb_analysis.RBEstimate:
-    """Convert numerical paired-IRB estimates and interval from d=2 to d=4.
-
-    fit supplies reference/interleaved decays, d=2 confidence limits, paired counts
-    and bootstrap diagnostics. Return paired_rb_analysis.RBEstimate with unchanged decay/diagnostic
-    fields and d=4 error quantities. Leave fit unchanged; do not acquire or draw.
-    """
-    # The shared owner fits and resamples paired curves; only d=4 interpretation
-    # belongs here. Its d=2 error is affine in the same decay ratio.
-    return paired_rb_analysis.RBEstimate(
-        p_reference=fit.p_reference,
-        p_interleaved=fit.p_interleaved,
-        reference_epc=0.75 * (1 - fit.p_reference),
-        gate_error=0.75 * (1 - fit.p_interleaved / fit.p_reference),
-        error_ci_low=1.5 * (1 - fit.fidelity_ci_high),
-        error_ci_high=1.5 * (1 - fit.fidelity_ci_low),
-        n_paired_seeds=fit.n_paired_seeds,
-        bootstrap_successes=fit.bootstrap_successes,
-        warning=fit.warning,
-    )
+    @model_validator(mode="after")
+    def validate_herald_tones(self) -> Self:
+        """Report a herald condition on a third tone, which is not read, before Run."""
+        select_pair_tones(self.readout, self.reset, self.qubit1_tone, self.qubit2_tone)
+        return self
 
 
 def restore_result(data: GroupedLoadData[RBCfg]) -> RBResult:
@@ -130,102 +121,199 @@ def restore_result(data: GroupedLoadData[RBCfg]) -> RBResult:
     )
 
 
-def build_program(config: RBCfg, soccfg: QickConfig, arm: RBArm) -> TimelineProgramV2:
-    """Compile one seed and arm: optional reset, every depth on board, then readout.
+def _build_program(
+    cfg: RBCfg,
+    arm: RBArm,
+    readout_cfg: MuxReadout.Cfg,
+    reset_cfg: MuxResetCfg | None,
+    soccfg: QickConfig,
+) -> TimelineProgramV2:
+    """Compile reset if set → one sequence at every depth on board → readout.
 
-    Use config's pulse calibrations and shot settings on soccfg. The arm supplies
-    seed and depths. Raise ValueError with the board limit if the program exceeds
-    PMEM capacity; other compile errors propagate unchanged.
+    readout_cfg and reset_cfg must hold only the two qubits' tones. Raise ValueError
+    with the board limit if the program exceeds PMEM capacity.
     """
-    builder = TimelineBuilder(
-        soccfg,
-        reps=config.reps,
-        relax_delay=config.relax_delay,
-    )
-    readout = MuxReadout("readout", config.readout)
-    if config.reset is not None:
-        builder.emit(Reset("reset", config.reset, terminal=readout))
+    builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
+    readout = MuxReadout("readout", readout_cfg)
+    if reset_cfg is not None:
+        builder.emit(Reset("reset", reset_cfg, terminal=readout))
     emit_depth_sweep(
         builder,
         arm,
-        x90=(config.x90_qubit1, config.x90_qubit2),
-        x180=(config.x180_qubit1, config.x180_qubit2),
-        gate=config.gate,
+        x90=(cfg.x90_qubit1, cfg.x90_qubit2),
+        x180=(cfg.x180_qubit1, cfg.x180_qubit2),
+        gate=cfg.gate,
     )
     builder.emit(readout, tag="terminal")
     return compile_depth_sweep(builder, arm)
 
 
-def _draw_pooled_survival(
-    ax: Axes, depths: NDArray[np.int64], sums: NDArray[np.float64]
-) -> None:
-    """Draw kept-shot P(g,g), shot SEM and seed spread for each arm and depth."""
-    counts = np.nansum(sums, axis=0)
-    successes = counts[..., 0, 0]
-    binary = np.stack((successes, counts.sum(axis=(-2, -1)) - successes), axis=-1)
-    sem = np.sqrt(class_probability_covariance(binary)[..., 0, 0])
-    survival = joint_probabilities(counts)[..., 0, 0]
-    seed_std = seed_standard_deviation(joint_probabilities(sums)[..., 0, 0])
-    for arm, label in enumerate(("Reference", "CZ interleaved")):
-        color = f"C{arm}"
-        ax.errorbar(
-            depths,
-            survival[arm],
-            seed_std[arm],
-            fmt="none",
-            color=color,
-            alpha=0.3,
-            lw=3,
-        )
-        ax.errorbar(
-            depths,
-            survival[arm],
-            sem[arm],
-            fmt=".-",
-            color=color,
-            capsize=3,
-            label=label,
-        )
-    ax.set(xlabel="Random Clifford depth (count)", ylabel="P(terminal g,g)")
-    ax.xaxis.set_major_locator(MaxNLocator(nbins=5, integer=True))
-    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1), ncols=2)
+def _returns(
+    sums: NDArray[np.float64], confusions: Confusions | None
+) -> SequenceReturns:
+    """Return P(g,g) of each sequence from counts laid out as in RBResult.
+
+    Undo readout errors unless confusions is None.
+    """
+    both_g = np.zeros((1, 3, 3))
+    both_g[0, 0, 0] = 1
+    return SequenceReturns(
+        joint_populations(sums, confusions).probabilities[..., 0, 0],
+        joint_covariance(sums, confusions, both_g)[..., 0, 0],
+    )
 
 
-def _draw_seed_fit(
-    ax: Axes,
+def _title(*, corrected: bool) -> str:
+    """Name the experiment as Run and Analyze both show it."""
+    return "Two-qubit RB" + (" · Readout corrected" if corrected else "")
+
+
+def _estimate(fit: IRBFitResult) -> RBEstimate:
+    """Convert the single-qubit (d=2) numbers of analyze_irb to two qubits."""
+    summary = fit.summary
+    # Both errors are linear in the same decay ratio, so the interval only rescales.
+    return rb_estimate(
+        summary.p_reference,
+        summary.p_interleaved,
+        error_ci=(
+            1.5 * (1 - summary.fidelity_ci_high),
+            1.5 * (1 - summary.fidelity_ci_low),
+        ),
+        n_paired_seeds=summary.n_paired_seeds,
+        bootstrap_successes=summary.bootstrap_successes,
+    )
+
+
+def _decays(
+    fit: IRBFitResult, values: NDArray[np.float64]
+) -> tuple[ArmDecay, ArmDecay]:
+    """Return both arms' fitted curves in the units of values, (seed, arm, depth)."""
+    # analyze_irb reverses the signal if the reference return rises with depth.
+    complete = np.isfinite(values).all(axis=(1, 2))
+    sign = float(np.sign(np.sum(fit.mean_signals * values[complete].mean(axis=0))))
+    reference, interleaved = (
+        ArmDecay(
+            amplitude=sign * float(amplitude),
+            p=float(np.exp(-1 / decay_time)),
+            offset=sign * float(offset),
+        )
+        for offset, amplitude, decay_time in (arm.params for arm in fit.arm_fits)
+    )
+    return reference, interleaved
+
+
+def _format_axes(ax: Axes) -> None:
+    ax.set(xlabel="Number of random Cliffords", ylabel=_RETURN_LABEL)
+
+
+def _plot_dots(
+    ax: Axes, xs: NDArray[np.float64], ys: NDArray[np.float64], color: str
+) -> Line2D:
+    """Draw one arm's pale dots behind its mean points."""
+    (line,) = ax.plot(xs, ys, ".", color=color, alpha=0.25, markersize=7, zorder=1)
+    return line
+
+
+def _dot_positions(
+    depths: NDArray[np.int64], returns: SequenceReturns, arm: int
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return x and y of one arm's dots, one per sequence and depth."""
+    values = returns.values[:, arm]
+    return np.tile(depths.astype(float), len(values)), values.ravel()
+
+
+def _start_live_view(
+    plots: Plots, title: str, depths: NDArray[np.int64]
+) -> Callable[[SequenceReturns], None]:
+    """Show the empty Run figure and return the function that redraws both arms.
+
+    Each arm gets a pale dot per sequence and a connected mean with shot SEM. The line
+    above the plot counts the sequences that each arm has measured so far.
+    No fit is made. The returned function may be called from any thread.
+    """
+    fig, ax = plots.subplots(num="return", figsize=_FIGURE_SIZE, layout="constrained")
+    fig.suptitle(title, fontsize=15)
+    _format_axes(ax)
+    ax.set_prop_cycle(color=[to_hex(color) for _, color, _ in _ARM_STYLES])
+    curves = [
+        live_errorbar(ax, label=arm, capsize=_CAP_SIZE, marker=marker)
+        for arm, _, marker in _ARM_STYLES
+    ]
+    empty = np.empty(0)
+    dots = [_plot_dots(ax, empty, empty, color) for _, color, _ in _ARM_STYLES]
+    ax.legend(loc="upper right")
+    fig.show()
+
+    @plots.on_plot_thread
+    def draw(returns: SequenceReturns) -> tuple[Artist, ...]:
+        means, sems = mean_returns(returns)
+        measured = np.isfinite(returns.values).any(axis=2).sum(axis=0)
+        counts = " · ".join(
+            f"{arm} {count}"
+            for (arm, _, _), count in zip(_ARM_STYLES, measured, strict=True)
+        )
+        ax.set_title(f"Sequences measured, of {len(returns.values)}: {counts}")
+        changed: list[Artist] = [ax.title]
+        for arm, (curve, line) in enumerate(zip(curves, dots, strict=True)):
+            line.set_data(*_dot_positions(depths, returns, arm))
+            # Setting the curve rescales the axes to every line, dots included.
+            changed += [line, *curve.set(depths.astype(float), means[arm], sems[arm])]
+        return tuple(changed)
+
+    return draw
+
+
+def _draw_analysis(
+    plots: Plots,
+    title: str,
     depths: NDArray[np.int64],
-    means: NDArray[np.float64],
-    seed_std: NDArray[np.float64],
-    fit: IRBFitResult | None,
+    returns: SequenceReturns,
+    result: tuple[RBEstimate, tuple[ArmDecay, ArmDecay]] | str,
 ) -> None:
-    """Compare the complete-pair mean and seed SD against each fitted decay."""
-    xs = np.linspace(depths.min(), depths.max(), 201)
-    for arm, label in enumerate(("Reference", "CZ interleaved")):
-        color = f"C{arm}"
+    """Draw the points of the Run figure with both fits and the CZ fidelity.
+
+    result is the estimate with the decays of the reference and interleaved arm, or the
+    reason why there is none. Without fits the mean points are connected as in Run.
+    """
+    fig, ax = plots.subplots(num="return", figsize=_FIGURE_SIZE, layout="constrained")
+    _format_axes(ax)
+    means, sems = mean_returns(returns)
+    for arm, (name, color, marker) in enumerate(_ARM_STYLES):
+        _plot_dots(ax, *_dot_positions(depths, returns, arm), color)
         ax.errorbar(
             depths,
             means[arm],
-            seed_std[arm],
-            fmt="." if fit is not None else ".-",
+            yerr=sems[arm],
+            fmt=f"{marker}-" if isinstance(result, str) else marker,
             color=color,
-            capsize=3,
-            label=f"{label} data",
+            capsize=_CAP_SIZE,
+            label=name,
         )
-        if fit is not None:
-            sign = 1.0 if np.sum(fit.mean_signals * means) >= 0 else -1.0
+    if isinstance(result, str):
+        headline = fill(f"No CZ fidelity: {result}", width=105)
+    else:
+        estimate, decays = result
+        dense = np.linspace(depths[0], depths[-1], 401)
+        for decay, (name, color, _) in zip(decays, _ARM_STYLES, strict=True):
             ax.plot(
-                xs,
-                sign * expfunc(xs, *fit.arm_fits[arm].params),
+                dense,
+                decay.amplitude * decay.p**dense + decay.offset,
+                "-",
                 color=color,
-                label=f"{label} fit",
+                label=f"{name} fit",
             )
-    ax.set(xlabel="Random Clifford depth (count)", ylabel="P(terminal g,g)")
-    ax.xaxis.set_major_locator(MaxNLocator(nbins=5, integer=True))
-    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1), ncols=2)
+        headline = (
+            f"CZ fidelity = {100 * (1 - estimate.gate_error):.2f}% · 95% CI "
+            f"[{100 * (1 - estimate.error_ci_high):.2f}, "
+            f"{100 * (1 - estimate.error_ci_low):.2f}]% · "
+            f"{estimate.n_paired_seeds} sequences"
+        )
+    ax.legend(loc="upper right")
+    fig.suptitle(f"{title}\n{headline}", fontsize=15)
 
 
 class RBExp(Experiment[RBResult, RBCfg]):
-    """Paired RB counts, native IO and complete-seed joint00 analysis."""
+    """Compare random Clifford sequences without and with an added CZ."""
 
     AXES_SPEC: ClassVar[GroupedAxesSpec[RBResult, RBCfg]] = GroupedAxesSpec(
         variables=(
@@ -263,168 +351,109 @@ class RBExp(Experiment[RBResult, RBCfg]):
         result_builder=restore_result,
     )
 
-    Options = paired_rb_analysis.RBOptions
+    Options = RBOptions
 
     def run(self, config: RBCfg, *, context: RunContext) -> RBResult:
-        """Acquire optional reset → concurrent per-qubit sequence → terminal counts.
+        """Acquire reset if set → each sequence with both arms → readout.
 
-        Compile one board program per seed and arm before acquiring. Each
-        program acquires reps shots per depth for each acquisition round and the
-        reducer adds finished rounds. A mux herald reset excludes rejected shots.
-        Return counts on (seed, arm, depth, Qubit1, Qubit2), NaN in unacquired cells.
+        Every sequence and arm is one program that scans the depths in hardware. All
+        programs are compiled before the first shot. Return unnormalized counts of the
+        completed rounds.
         """
-        # 1. Compare reference and CZ-interleaved joint00 survival across Clifford depth.
-        fig, ax = context.plots.subplots(num="measurement", layout="constrained")
+        # 1. Plan the axes and keep only the two qubits' tones.
         depths = np.array(config.depth, dtype=np.int64)
-        fig.suptitle("Two-qubit RB · Qubit1/Qubit2 · Joint ground return")
-        fig.supxlabel("Capped: shot SEM · Pale: seed SD", fontsize=10)
-        fig.show()
+        readout_cfg, reset_cfg = select_pair_tones(
+            config.readout, config.reset, config.qubit1_tone, config.qubit2_tone
+        )
+        confusions = qubit_confusions(
+            config.readout, config.qubit1_tone, config.qubit2_tone
+        )
 
-        @context.plots.on_plot_thread
-        def update_view(sums: NDArray[np.float64]):
-            for bars in tuple(ax.containers):
-                bars.remove()
-            ax.relim()
-            _draw_pooled_survival(ax, depths, sums)
-            return (fig,)
+        # 2. Show both arms: each sequence and their mean.
+        draw = _start_live_view(
+            context.plots,
+            _title(corrected=confusions is not None),
+            depths,
+        )
 
-        # 2. Compile all arms before acquiring any shots.
+        def update_view(sums: NDArray[np.float64]) -> None:
+            draw(_returns(sums, confusions))
+
+        # 3. Compile all sequences, so a program that does not fit stops Run early.
         programs = [
             [
-                build_program(config, context.soccfg, arm)
+                _build_program(config, arm, readout_cfg, reset_cfg, context.soccfg)
                 for arm in make_rb_arms(seed, config.depth)
             ]
             for seed in config.seed
         ]
 
-        # 3. ADR-0083: The reducer sums completed rounds in one acquire per seed and arm.
+        # 4. The sequence and the arm change the program, so they stay on the host.
         buffer = SignalBuffer(
-            (len(config.seed), 2, len(config.depth), 3, 3),
+            (len(config.seed), 2, len(depths), 3, 3),
             dtype=np.float64,
             on_update=update_view,
         )
+        # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
+        classes = [Classify("terminal", 0), Classify("terminal", 1)]
         with Schedule(buffer, scope=context.scope) as sched:
             for seed_programs, seed_step in sched.scan("seed", programs):
                 for program, arm_step in seed_step.scan("arm", seed_programs):
-                    reducer = shot_sums(
-                        program,
-                        [
-                            Classify("terminal", config.qubit1_tone),
-                            Classify("terminal", config.qubit2_tone),
-                        ],
-                    )
                     arm_step.run_acquire_summed(
-                        program, context.soc, reducer=reducer, rounds=config.rounds
+                        program,
+                        context.soc,
+                        reducer=shot_sums(program, classes),
+                        rounds=config.rounds,
                     )
         buffer.trigger_update(flush=True)
-        return RBResult(
-            np.array(config.depth, dtype=np.int64),
-            np.array(config.seed, dtype=np.int64),
-            buffer.array,
-        )
+        return RBResult(depths, np.array(config.seed, dtype=np.int64), buffer.array)
 
     def analyze(
         self,
         source: RunRecord[RBCfg, RBResult],
-        options: paired_rb_analysis.RBOptions,
+        options: RBOptions,
         *,
         plots: Plots,
     ) -> RBAnalysis:
-        """Fit saved joint00 count ratios from complete paired seed curves.
+        """Fit both decays and draw them with the CZ fidelity and its interval.
 
-        options controls deterministic paired-seed bootstrap, not acquisition.
-        Cells with zero counts have undefined survival. A fit uses only seeds
-        with finite survival across both arms and every depth.
-        Malformed counts raise ValueError. Missing cfg, AnalysisFailed or existing
-        fit ValueError/RuntimeError failures return a reason with count diagnostics.
-        Other exceptions propagate unchanged.
-
+        The fit weights sequences equally and uses those measured at every depth in both
+        arms. The interval draws whole sequences again, both arms and all depths
+        together. If the fit fails, the points stay and reason says why. A missing cfg
+        or mismatched count axes raise ValueError. Nothing is written back.
         """
-        # 1. Normalize each cell by its own acquired shots.
-        data, cfg = source.result, source.cfg
-        shape = (len(data.seeds), 2, len(data.depths), 3, 3)
-        if cfg is not None:
-            paired_rb_analysis.validate_axes(
-                (data.seeds, data.depths), (cfg.seed, cfg.depth)
-            )
-            if data.sums.shape != shape:
-                raise ValueError("Expected RB sums shape (seed,arm,depth,3,3)")
-            paired_rb_analysis.validate_counts(data.sums, (-2, -1))
-        survival = joint_probabilities(data.sums)[..., 0, 0]
-        means = np.full((2, len(data.depths)), np.nan)
-        seed_std = means.copy()
-        fit = None
-        estimate = None
-        quality = None
-        reason = None
+        cfg, result = source.cfg, source.result
         if cfg is None:
-            reason = "RB analysis requires saved cfg; current Form is not a substitute"
+            raise ValueError("Two-qubit RB analysis requires the saved cfg")
+        if result.sums.shape != (len(cfg.seed), 2, len(cfg.depth), 3, 3):
+            raise ValueError("Two-qubit RB counts must be seed × arm × depth × 3 × 3")
+        confusions = (
+            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
+            if options.readout_correction
+            else None
+        )
+        returns = _returns(result.sums, confusions)
+        try:
+            fit = analyze_irb(
+                result.depths,
+                returns.values.astype(np.complex128),
+                bootstrap_samples=options.bootstrap_samples,
+                bootstrap_seed=options.bootstrap_seed,
+            )
+        except (AnalysisFailed, ValueError, RuntimeError) as exc:
+            # Keep the measured points on the figure when the model cannot be fitted.
+            analysis = RBAnalysis(None, None, str(exc))
+            shown = str(exc)
         else:
-            complete = np.isfinite(survival).all(axis=(1, 2))
-            if np.any(complete):
-                means = survival[complete].mean(axis=0)
-            # 2. Fit paired decay and bootstrap whole seeds before the d=4 error conversion.
-            try:
-                fit = analyze_irb(
-                    data.depths,
-                    survival.astype(np.complex128),
-                    bootstrap_samples=options.bootstrap_samples,
-                    bootstrap_seed=options.bootstrap_seed,
-                )
-            except (AnalysisFailed, ValueError, RuntimeError) as exc:
-                # Isolate model failure while retaining measured count diagnostics.
-                reason = str(exc)
-                seed_std = seed_standard_deviation(survival[complete])
-            else:
-                seed_std = fit.seed_std
-                estimate = estimate_d4(fit.summary)
-                quality = (fit.arm_fits[0].quality, fit.arm_fits[1].quality)
-        # 3. Show the live pooled view first, then the complete-pair fit.
-        fig, ax = plots.subplots(num="pooled_survival", layout="constrained")
-        _draw_pooled_survival(ax, data.depths, data.sums)
-        fig.suptitle("Two-qubit RB · Qubit1/Qubit2 · Joint ground return")
-        fig.supxlabel("Pooled counts · Capped: shot SEM · Pale: seed SD", fontsize=10)
-
-        fig, ax = plots.subplots(num="fit", figsize=(7, 5), layout="constrained")
-        _draw_seed_fit(ax, data.depths, means, seed_std, fit)
-        fig.suptitle("Two-qubit RB · Qubit1/Qubit2 · Paired decay fit")
-        report = ["Equal-seed means · Bars: seed SD"]
-        if estimate is not None and fit is not None:
-            report.append(
-                f"CZ error estimate = {estimate.gate_error:.3g}; 95% seed CI "
-                f"[{estimate.error_ci_low:.3g}, {estimate.error_ci_high:.3g}]"
-            )
-            # Equal errors keep the fit unweighted; a 1 pp scale avoids a small
-            # objective near the minimum when fitting probabilities.
-            report.append(
-                paired_rb_analysis.cz_fidelity_comparison(
-                    estimate, data.depths, means[None], np.full_like(means[None], 0.01)
-                )
-            )
-            for label, arm in zip(
-                ("Reference", "CZ interleaved"), fit.arm_fits, strict=True
-            ):
-                quality_item = arm.quality
-                r2 = (
-                    "unavailable"
-                    if quality_item.r2 is None
-                    else f"{quality_item.r2:.3g}"
-                )
-                rms = quality_item.normalized_residual_rms
-                rms_label = "unavailable" if rms is None else f"{rms:.3g}"
-                report.append(
-                    f"{label}: 1/e depth = {arm.decay_time:.3g} ± {arm.decay_time_err:.2g} count; "
-                    f"R² {r2}; normalized RMS {rms_label}"
-                )
-                # Keep the owner's bound and value; the heading translates its conclusion.
-                report.extend(
-                    f"{label}: decay unresolved in depth window (count)\n"
-                    + issue.reason.removesuffix(": 窗口內無法解析衰減時間")
-                    for issue in quality_item.invalid
-                    if issue.path == "decay_time"
-                )
-        elif reason is not None:
-            report.append(f"No RB estimate: {reason}")
-        fig.supxlabel("\n".join(report), fontsize=10)
-        # 4. Keep the d=4 estimate and statistical seed uncertainty, or a failure without a calibration proposal.
-        return RBAnalysis(estimate, quality, reason)
+            reference, interleaved = (arm.quality for arm in fit.arm_fits)
+            estimate = _estimate(fit)
+            analysis = RBAnalysis(estimate, (reference, interleaved), None)
+            shown = (estimate, _decays(fit, returns.values))
+        _draw_analysis(
+            plots,
+            _title(corrected=confusions is not None),
+            result.depths,
+            returns,
+            shown,
+        )
+        return analysis

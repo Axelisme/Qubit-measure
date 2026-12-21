@@ -32,7 +32,7 @@ Wiring 由各 kind 宣告，不從 [`BuiltinComponent`](base.py) 繼承；未宣
 | `group/mux` | `gen_ch`、`ro_ch` 列表：group 自己的 mux generator 與逐 tone ADC；不從 scalar pulse wiring 推導。 |
 | `amplifier/jpa`、`device/current_source` | 無 wiring。 |
 
-Group 必須有 `wiring`，未知時可填 `wiring: {}`。提供 ADC 列表時，`ro_ch[i]` 對應 `resonators[i]` 且等長。欄位允許的空值見 [`MuxWiringSchema`](mux.py)。若表單要從 wiring 取 ADC 而該欄未知，對應 tone 的 ADC 就留空必填；其餘初值見 [Mux readout 與表單初值](../v2/README.md#mux-readout-與表單初值)。Group、adapter 與 Program 的責任見 [ADR-0072〈Mux group 是實驗室的 component 定義〉](../../docs/adr/0072-module-boundaries.md#mux-group-是實驗室的-component-定義)。
+Group 必須有 `wiring`，未知時可填 `wiring: {}`。提供 ADC 列表時，`ro_ch[i]` 對應 `resonators[i]` 且等長。欄位允許的空值見 [`MuxWiringSchema`](mux.py)。若表單要從 wiring 取 ADC 而該欄未知，對應 tone 的 ADC 就留空必填；其餘初值見 [Mux readout 與表單初值](../v2/mux/README.md#mux-readout-與表單初值)。Group、adapter 與 Program 的責任見 [ADR-0072〈Mux group 是實驗室的 component 定義〉](../../docs/adr/0072-module-boundaries.md#mux-group-是實驗室的-component-定義)。
 
 ## 角色與引用
 

@@ -62,7 +62,7 @@ Constructor 的 keyword-only 覆寫會複製 cfg 再走 `set_param`。`None` 沿
 
 用 `ResetWithHeraldCfg` 接受 `reset/herald`、`reset/mux_herald` 及普通 reset。`Reset.Cfg` 只接普通 reset。`Reset("reset", reset_cfg, terminal=readout)` 建置時，herald 與終端必須重用同一 readout 物件；若讓 cfg 自己 `build("reset")`，在終端發射結果的 `readout`。普通 reset 不使用 `terminal`。
 
-[`HeraldReset`](herald.py) 先執行可選的 prepare，再用該 readout 的 delays 取數。Pulse 留一類；Mux 比對被選 tone 的條件，key 如 `'0'` 是全 cfg 的 tone 位置，不是 ADC。Build 拒絕不同 terminal、swept readout，或**被選 tone** 缺少相容的 classifier。每次發射註冊一個來源，消耗所有被觸發 ADC 的 herald read，包括未選 tone。如何由來源形成全 ADC 的 mask 見 [Registered shot masks](../../README.md#registered-shot-masks)；單類篩選與保留多類的分界見 [ADR-0093](../../../../../docs/adr/0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)。
+[`HeraldReset`](herald.py) 先執行可選的 prepare，再用該 readout 的 delays 取數。Pulse 留一類；Mux 比對被選 tone 的條件，key 如 `'0'` 是全 cfg 的 tone 位置，不是 ADC。Build 拒絕不同 terminal、swept readout，或**被選 tone** 缺少相容的 classifier。每次發射註冊一個來源，消耗所有被觸發 ADC 的 herald read，包括未選 tone。只想發射部分 tone 時用 `MuxHeraldResetCfg.select_tones([2, 0])`：readout 只留列出的 tone 並照這個順序，`keep` 換成新位置；有條件的 tone 被省略就報錯。終端也要用回傳 cfg 的 `readout`。如何由來源形成全 ADC 的 mask 見 [Registered shot masks](../../README.md#registered-shot-masks)；單類篩選與保留多類的分界見 [ADR-0093](../../../../../docs/adr/0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)。
 
 ## Readout table sweeps
 

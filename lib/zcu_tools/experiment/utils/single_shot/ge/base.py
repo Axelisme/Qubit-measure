@@ -33,6 +33,11 @@ from zcu_tools.plotting.plots import Plots
 
 from .density import plot_ge_iq_density
 
+type PreparedIQ = (
+    NDArray[np.complex128] | tuple[NDArray[np.complex128], NDArray[np.complex128]]
+)
+"""Raw shots prepared in g, then in e: a (2, N) array, or two 1-D arrays of any lengths."""
+
 
 class GENumericalError(RuntimeError):
     """GE fitting or classification failed numerically; __cause__ is the original error.
@@ -63,12 +68,13 @@ def scatter_ge_plot(
     g_center = np.median(Ig)
     e_center = np.median(Ie)
 
-    rand_gen = np.random.default_rng(42)
-    downsample_idx = rand_gen.choice(
-        len(Ig), size=min(max_points, len(Ig)), replace=False
-    )
-    Ig, Qg = np.take(Ig, downsample_idx), np.take(Qg, downsample_idx)
-    Ie, Qe = np.take(Ie, downsample_idx), np.take(Qe, downsample_idx)
+    def downsample(shots: int) -> NDArray[np.int64]:
+        rand_gen = np.random.default_rng(42)
+        return rand_gen.choice(shots, size=min(max_points, shots), replace=False)
+
+    g_idx, e_idx = downsample(len(Ig)), downsample(len(Ie))
+    Ig, Qg = np.take(Ig, g_idx), np.take(Qg, g_idx)
+    Ie, Qe = np.take(Ie, e_idx), np.take(Qe, e_idx)
 
     # sort Ig, Qg by Ig from high to low
     sort_g_idx = np.argsort(Ig)
@@ -85,7 +91,9 @@ def scatter_ge_plot(
     Q_all = np.concatenate((Qg, Qe))
     c_all = np.array(["b"] * len(Ig) + ["r"] * len(Ie))
 
-    p = np.arange(len(I_all)).reshape(2, -1).T.flatten()
+    # Spread both clouds evenly over the drawing order, also for unequal lengths.
+    progress = [np.arange(len(cloud)) / len(cloud) for cloud in (Ig, Ie)]
+    p = np.argsort(np.concatenate(progress), kind="stable")
     ax.scatter(
         I_all.take(p),
         Q_all.take(p),
@@ -252,7 +260,7 @@ class GEFitOptions:
 
 
 def fitting_ge_and_plot(
-    signals: NDArray[np.complex128],
+    signals: PreparedIQ,
     classify_func: Callable[
         [
             NDArray[np.float64],
@@ -267,9 +275,11 @@ def fitting_ge_and_plot(
     plots: Plots | None = None,
     figure_name: str = "fit",
 ) -> tuple[float, NDArray[np.float64], GE_FitResult]:
-    """Fit paired raw IQ (2,N) and publish diagnostics under figure_name.
+    """Fit raw IQ of the g and e preparations and publish diagnostics under figure_name.
 
-    IQ uses ADC units per sample. Existing histogram/population and quality
+    The two preparations may hold different numbers of shots; each histogram is
+    normalized by its own count, so both weigh the same in the fit. Shots must
+    be finite. IQ uses ADC units per sample. Existing histogram/population and quality
     policy is unchanged by the name, which defaults to fit. plots owns the
     figure; caller finishes/releases the operation. With plots=None, return the
     same calibration and quality without creating diagnostics. With plots supplied,
@@ -277,7 +287,7 @@ def fitting_ge_and_plot(
     center validation and fidelity calculations translate ValueError,
     RuntimeError, ArithmeticError and numpy.linalg.LinAlgError into
     GENumericalError with the original cause. Plotting is outside that boundary;
-    its errors propagate unchanged. The input must have paired rows (2,N).
+    its errors propagate unchanged.
 
     The returned length_ratio is the dimensionless joint readout length / T1.
     Fixed options.length_ratio is returned unchanged. For a free fit, an
@@ -287,7 +297,7 @@ def fitting_ge_and_plot(
     or the value and standard error shown on the figure.
     """
     options = GEFitOptions() if options is None else options
-    (Ig, Ie), (Qg, Qe) = signals.real, signals.imag
+    (Ig, Qg), (Ie, Qe) = ((shots.real, shots.imag) for shots in signals)
 
     try:
         # Calculate the angle of rotation
@@ -485,7 +495,7 @@ def fitting_ge_and_plot(
 
 
 def _plot_raw_ge_iq(
-    ax: Axes, signals: NDArray[np.complex128], centers: tuple[complex, complex]
+    ax: Axes, signals: PreparedIQ, centers: tuple[complex, complex]
 ) -> None:
     plot_ge_iq_density(ax, signals[0], signals[1])
     ax.scatter([], [], marker="s", color="b", label="g prep")

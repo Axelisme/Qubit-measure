@@ -1,6 +1,6 @@
 """Sweep relative phase and pulse duration, then review the Qubit2 phase update."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field
 from zcu_tools.mcp.measure.recipe_api import (
@@ -28,6 +28,10 @@ class ConstructivePhaseInputs(RecipeInputs):
     )
     reuse_tab_id: ReuseTabId
     overrides: Overrides
+    target_state: Literal["gg", "ge", "eg", "ee"] | None | Keep = Field(
+        KEEP,
+        description="Form Target state: Qubit1, then Qubit2, before the two-line drive.",
+    )
     relative_phase_range: (
         Annotated[list[float], Field(min_length=2, max_length=2)] | None | Keep
     ) = Field(
@@ -80,17 +84,19 @@ async def two_qubit_constructive_phase(
     """Find the Qubit2 minus Qubit1 phase of maximum fitted rate.
 
     See [Read the figures](../v2/two_qubit/constructive_phase/guide.md#read-the-figures).
-    Set relative_phase_range in deg and duration_range in us. Both point
-    counts set Form Expts. Omission keeps the Reset value. Null ranges clear
-    both bounds; other nulls pass to the Form. Use overrides for pulses,
-    readout and reset. Ask about Primary writeback only when the fit identifies
-    a relative phase. Save after a completed Run, even if phase is unresolved.
+    Set target_state, relative_phase_range in deg and duration_range in us.
+    Both point counts set Form Expts. Omission keeps the Reset value. Null
+    ranges clear both bounds; other nulls pass to the Form. Use overrides for
+    the gate and reset; Xπ and readout come from the library as saved. Ask
+    about Primary writeback only when the fit identifies a relative phase.
+    Save after a completed Run, even if phase is unresolved.
     """
     tab = session.open_tab(
         "two_qubit/constructive_phase",
         target=inputs.target.aliases() if inputs.target is not None else None,
         reuse=inputs.reuse_tab_id,
     )
+    tab.set("target_state", inputs.target_state)
     if inputs.relative_phase_range is None:
         tab.set("relative_phase.start", None)
         tab.set("relative_phase.stop", None)

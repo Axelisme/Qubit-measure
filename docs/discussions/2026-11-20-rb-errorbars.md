@@ -17,6 +17,8 @@ basis:
 
 2026-11-20，使用者選擇用同一 depth 的 seed 間分散程度做圖上診斷，不加 shot noise 參考線，也不改 Analyze 回傳。同次裁定合併 RB 與 IRB 的數值工具，合併後的[模組位置和匯出承諾](../adr/0085-numerical-fitting-owners.md#決策)由 ADR-0085 承載。
 
+使用者 2026-12-20 裁定兩版 two-qubit RB 改畫逐序列小點，平均點的棒改為 shot SEM，取代本篇對 two-qubit RB 的裁定。單 qubit RB 仍畫 seed 間標準差。現行規則見 [ADR-0085〈RB 圖上的 seed 間標準差〉](../adr/0085-numerical-fitting-owners.md#rb-圖上的-seed-間標準差)。
+
 ## 要從每個點看出什麼
 
 使用者希望從 RB 的即時圖和分析圖，看同一 depth 的不同序列表現是否分散。使用者舉 Ding 的博論為例：存在 coherence error 時，RB 的標準差會隨 gate 數增加。本文沒有記論文題名或章節，無法核對這裡的 `coherence error` 是否指末段的 `coherent error`。使用者也問：「為什麼有irb.py?我以為都合併了」。當時問的是數值工具，和[前次合併的實驗入口（當時尚有 `round` 軸）](2026-11-19-single-qubit-rb-irb-merge.md#結論)是兩件事。
@@ -41,4 +43,4 @@ basis:
 
 ## 後記
 
-2026-11-22 入庫的 `8c3dbfa5f` 在 two-qubit RB 的 pooled 圖另加逐點 shot SEM 棒，和原有的 seed 間標準差分開。現行圖例見[普通 RB](../../zcu_lab/v2/two_qubit/rb/guide.md#read-the-figures)與 [heralded RB](../../zcu_lab/v2/heralded/rb/guide.md#read-the-figures)。
+2026-11-22 入庫的 `8c3dbfa5f` 在 two-qubit RB 的 pooled 圖另加逐點 shot SEM 棒，和原有的 seed 間標準差分開。現行圖例見[普通 RB](../../zcu_lab/v2/two_qubit/rb/guide.md#read-the-figures)與 [heralded RB](../../zcu_lab/v2/two_qubit/rb_heralded/guide.md#read-the-figures)。

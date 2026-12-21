@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-2026-11-24，使用者選擇先只做一個等長 arb 搜尋家族。評估 0 仍照原樣播放校準脈衝和原 local Z，起點可以是 flat-top。後續候選固定在起點總長，I 對稱且中心可變，Q 反對稱。搜尋包含兩線共同的場倍率 g 和抵消 CZ 相位遞增的兩個 local Z 角，不包含兩線間的載波相位差。翌日[改用 FAST-DRAG 傅立葉權重](2026-11-25-cz-optimize-fourier-basis.md)表示候選形狀，保留等長與原樣播放的取捨。
+2026-11-24，使用者選擇先只做一個等長 arb 搜尋家族。評估 0 仍照原樣播放校準脈衝和原 local Z，起點可以是 flat-top。後續候選固定在起點總長，I 對稱且中心可變，Q 反對稱。搜尋包含兩線共同的場倍率 g 和抵消 CZ 相位遞增的兩個 local Z 角，不包含兩線間的載波相位差。翌日[改用 FAST-DRAG 傅立葉權重](2026-11-25-cz-optimize-fourier-basis.md)表示候選形狀，保留等長與原樣播放的取捨。2026-12-21，使用者裁定[移除 CZ optimize 的普通與 heralded 入口](../storage-format-history/2026-12-21-two-qubit-experiment-removal.md)，本篇不再對應現行程式。
 
 ## 為什麼不另做 flat-top 家族
 
@@ -32,4 +32,4 @@ basis:
 
 ## 依據
 
-原始比較和裁決工作檔未入庫。[Program 的 pulse 輸出尺度](../../lib/zcu_tools/program/v2/README.md#pulse-表示的輸出尺度)說明表示轉換的增益。[CZ optimize 指南](../../zcu_lab/v2/two_qubit/cz_optimize/guide.md)說明總長的範圍、播放與寫回，[共用波形模組](../../zcu_lab/v2/support/cz_optimize_waveform.py)定義候選樣本、P0 及參考增益的尺度比。[具名結果欄位](2026-11-24-cz-optimize-native-labber-format.md)記評估 0 為何不用擬合波形，[arb 資產寫回](2026-11-20-arb-asset-writeback.md)說明勝出候選如何發布。
+原始比較和裁決工作檔未入庫。Program 的 pulse 輸出尺度（當時 `lib/zcu_tools/program/v2/README.md` 的一節，已刪除）說明表示轉換的增益。CZ optimize 指南（當時的 `zcu_lab/v2/two_qubit/cz_optimize/guide.md`，已刪除）說明總長的範圍、播放與寫回，共用波形模組（當時的 `zcu_lab/v2/support/cz_optimize_waveform.py`，已刪除）定義候選樣本、P0 及參考增益的尺度比。[具名結果欄位](2026-11-24-cz-optimize-native-labber-format.md)記評估 0 為何不用擬合波形，[arb 資產寫回](2026-11-20-arb-asset-writeback.md)說明勝出候選如何發布。

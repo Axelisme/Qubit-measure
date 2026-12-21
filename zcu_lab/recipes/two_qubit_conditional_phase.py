@@ -1,4 +1,4 @@
-"""Scan common CZ frequency and review the conditional-phase crossing."""
+"""Find the common CZ frequency at which each CZ adds a 180° conditional phase."""
 
 from typing import Annotated, Literal
 
@@ -16,7 +16,7 @@ from zcu_tools.mcp.measure.recipe_api import (
 )
 
 from zcu_lab.recipes.two_qubit_helpers import TwoQubitTarget, apply_selected_writeback
-from zcu_lab.v2.two_qubit.conditional_phase.core import ConditionalPhaseAnalysis
+from zcu_lab.v2.two_qubit.conditional_phase import ConditionalPhaseAnalysis
 
 
 class ConditionalPhaseInputs(RecipeInputs):
@@ -34,7 +34,7 @@ class ConditionalPhaseInputs(RecipeInputs):
     )
     gate_count: list[Annotated[int, Field(strict=True, ge=1)]] | None | Keep = Field(
         KEEP,
-        description="Form CZ gates per shot (count): consecutive positive CZ train lengths.",
+        description="Form CZ gates per shot (count): different positive numbers of CZ gates. Their greatest common divisor must be 1, as in [1, 2, 4].",
     )
     frequency_range: (
         Annotated[list[float], Field(min_length=2, max_length=2)] | None | Keep
@@ -55,11 +55,19 @@ class ConditionalPhaseInputs(RecipeInputs):
 
 
 class ConditionalPhaseReport(RecipeReport):
-    """Owner's unique π crossing and reason when there is none."""
+    """Owner's 180° frequency, or the reason when there is none."""
 
     frequency_mhz: float | None = Field(
         default=None,
-        description="Analyze frequency_mhz: common CZ drive frequency at the unique π crossing.",
+        description="Analyze frequency_mhz: common CZ drive frequency at 180° per CZ.",
+    )
+    frequency_error_mhz: float | None = Field(
+        default=None,
+        description="Analyze frequency_error_mhz: 1σ shot error of frequency_mhz.",
+    )
+    distance_deg: float | None = Field(
+        default=None,
+        description="Analyze distance_deg: RMS distance of the curves from 180° per CZ at frequency_mhz.",
     )
     frequency_reason: str | None = Field(
         default=None, description="Analyze frequency_reason for no frequency proposal."
@@ -68,19 +76,19 @@ class ConditionalPhaseReport(RecipeReport):
 
 @recipe(
     "two_qubit_conditional_phase",
-    description="Scan common CZ frequency, review a unique conditional π crossing for writeback and save.",
+    description="Scan the common CZ frequency, review the frequency of 180° conditional phase per CZ for writeback and save. Save even if there is none.",
 )
 async def two_qubit_conditional_phase(
     session: RecipeSession, inputs: ConditionalPhaseInputs
 ) -> ConditionalPhaseReport:
-    """Scan CZ frequency for the Ramsey role and review a unique π crossing.
+    """Scan the CZ frequency for the Ramsey role and review where each CZ adds 180°.
 
     See [Apply the selected frequency](../v2/two_qubit/conditional_phase/guide.md#next-step).
     Set ramsey_role (Form target), positive gate_count values, frequency_range
     in MHz and frequency_points (frequency.n → Expts). Omission keeps the Reset
     value. Null frequency_range clears both endpoints; other nulls go to the Form.
-    Use overrides for pulses, readout and optional ordinary reset.
-    Ask for selected Primary writeback only when there is a unique crossing.
+    Use overrides for the gate and reset.
+    Ask for selected Primary writeback only when there is a 180° frequency.
     Save after a completed Run, even if analysis fails.
     """
     tab = session.open_tab(
@@ -117,7 +125,9 @@ async def two_qubit_conditional_phase(
 
         return ConditionalPhaseReport(
             frequency_mhz=report_number(crossing.frequency_mhz),
+            frequency_error_mhz=report_number(crossing.frequency_error_mhz),
             frequency_reason=crossing.frequency_reason,
+            distance_deg=report_number(crossing.distance_deg),
             analysis_failure=crossing.frequency_reason,
             writeback_applied=applied,
         )

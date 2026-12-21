@@ -240,43 +240,6 @@ def propagated_iq_shot_sem(
     return np.where(unavailable, np.nan, sem)
 
 
-def contrast_shot_sem(
-    xy: NDArray[np.float64],
-    *,
-    variances: NDArray[np.float64],
-    shots: NDArray[np.float64],
-) -> NDArray[np.float64]:
-    """Estimate the shot SEM of hypot(X, Y) for independent projections.
-
-    Supply aligned float64 arrays of shape (..., 2) in X/Y order:
-    dimensionless means, plug-in variances of those means (population
-    variances divided by retained shot count), and retained shot counts.
-    Correct the variances for sample degrees of freedom, then propagate them
-    along the radial direction. At exactly zero contrast use the larger
-    projection SEM (the direction of maximum variance).
-
-    Return one SEM per point, NaN if either projection has fewer than two
-    shots or a nonfinite mean or variance. Mismatched shapes, invalid counts
-    (other than NaN for missing), or negative variances raise ValueError.
-    """
-    if xy.shape[-1:] != (2,) or xy.shape != variances.shape or xy.shape != shots.shape:
-        raise ValueError("X/Y means, variances and shot counts must match (..., 2)")
-    _validate_counts(shots)
-    if np.any(variances < 0):
-        raise ValueError("X/Y mean variances must be nonnegative")
-
-    defined = (shots >= 2) & np.isfinite(xy) & np.isfinite(variances)
-    n = np.where(defined, shots, np.nan)
-    projection_sem = np.sqrt(variances) * np.sqrt(n / (n - 1))
-    contrast = np.hypot(xy[..., 0], xy[..., 1])
-    direction = np.divide(
-        xy, contrast[..., None], out=np.zeros_like(xy), where=contrast[..., None] > 0
-    )
-    radial_sem = np.hypot.reduce(direction * projection_sem, axis=-1)
-    sem = np.where(contrast == 0, projection_sem.max(axis=-1), radial_sem)
-    return np.where(defined.all(axis=-1), sem, np.nan)
-
-
 def class_probability_covariance(
     counts: NDArray[np.float64] | NDArray[np.int64],
 ) -> NDArray[np.float64]:
@@ -357,3 +320,46 @@ def corrected_population_sem(
     if missing:
         logger.warning("Omitting %d shot SEMs: nonfinite sampling variance", missing)
     return np.where(finite, sem, np.nan)
+
+
+def count_ratio_covariance(
+    counts: NDArray[np.float64],
+    numerators: NDArray[np.float64],
+    denominators: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Return the shot covariance of K ratios of weighted class counts.
+
+    ``counts`` has shape ``(..., S, C)``: S groups of shots taken independently,
+    each split into C mutually exclusive classes. ``numerators`` and
+    ``denominators`` are fixed real weights of shape ``(K, S, C)``. Ratio k is
+    ``sum(numerators[k] * counts) / sum(denominators[k] * counts)`` over both
+    axes, for example one class divided by the shots of every group it merges.
+    The result has shape ``(..., K, K)`` and includes the correlation between
+    ratios that share shots.
+
+    Each group is one multinomial sample of its own fixed shot total, with the
+    ddof=1 covariance of ``class_probability_covariance``; the ratios are
+    linearized at the measured counts. Counts need not be integers. A point is
+    NaN when any group has fewer than two shots or a missing count, or when a
+    denominator sum is not positive. Weights that do not match the group and
+    class axes raise ValueError.
+    """
+    if (
+        numerators.shape[1:] != counts.shape[-2:]
+        or denominators.shape != numerators.shape
+    ):
+        raise ValueError("ratio weights must have shape (K, groups, classes)")
+    shots = counts.sum(axis=-1)
+    shots = np.where(shots >= 2, shots, np.nan)
+    totals = np.einsum("...sc,ksc->...k", counts, denominators)
+    totals = np.where(totals > 0, totals, np.nan)
+    ratios = np.einsum("...sc,ksc->...k", counts, numerators) / totals
+    gradients = (numerators - ratios[..., None, None] * denominators) / totals[
+        ..., None, None
+    ]
+    # Center each gradient on its group mean: a fixed group total cannot vary.
+    fractions = counts / shots[..., None]
+    means = np.einsum("...ksc,...sc->...ks", gradients, fractions)
+    spread = np.sqrt(fractions * (shots**2 / (shots - 1))[..., None])
+    deviations = (gradients - means[..., None]) * spread[..., None, :, :]
+    return np.einsum("...ksc,...lsc->...kl", deviations, deviations)

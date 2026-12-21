@@ -6,9 +6,10 @@ this state contains only values that can affect the committed analysis result.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from math import isfinite
-from typing import Literal, TypeAlias
+from math import ceil, floor, isfinite
+from typing import Any, Literal, TypeAlias
 
 import numpy as np
 from numpy.typing import NDArray
@@ -20,6 +21,12 @@ FluxLineRole: TypeAlias = Literal["half", "integer"]
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class FluxPickState:
+    """Finite line positions in device-axis units, and the picker settings.
+
+    conjugate moves both lines together. magnitude_only selects the displayed
+    spectrum and never affects the alignment.
+    """
+
     flux_half: float
     flux_int: float
     conjugate: bool = False
@@ -144,15 +151,18 @@ def fold_initial_lines(
 
 def find_best_mirror_position(
     dev_values: NDArray[np.float64],
-    real_signals: NDArray[np.float64],
+    signals: NDArray[np.inexact[Any]],
     current_pos: float,
     search_width: float,
 ) -> float:
-    """Position with minimal mean mirror loss within ``current_pos +/- width/2``."""
+    """Position with minimal mean mirror loss within ``current_pos +/- width/2``.
+
+    signals is real or complex, compared as given; see mirror_loss_at.
+    """
     if dev_values.ndim != 1:
         raise ValueError("dev_values must be a 1D axis")
-    if real_signals.shape[0] != dev_values.size:
-        raise ValueError("real_signals first dimension must match len(dev_values)")
+    if signals.shape[0] != dev_values.size:
+        raise ValueError("signals first dimension must match len(dev_values)")
     if search_width < 0:
         raise ValueError("search_width must be non-negative")
 
@@ -176,32 +186,129 @@ def find_best_mirror_position(
     best_pos = current_pos
     min_loss = float("inf")
     for candidate in candidates:
-        _image, mean_loss = mirror_loss_at(dev_values, real_signals, candidate)
+        _image, mean_loss = mirror_loss_at(dev_values, signals, candidate)
         if not np.isnan(mean_loss) and mean_loss < min_loss:
             min_loss = mean_loss
             best_pos = candidate
     return best_pos
 
 
+# With fewer rows per side, spectra next to a symmetric point look alike anywhere.
+_MIN_MIRRORED_ROWS = 3
+# Twenty noise-only errors span some 4 standard errors.
+_MIN_MIRROR_CONTRAST = 5.0
+
+
+def find_common_mirror_position(
+    dev_values: NDArray[np.float64],
+    images: Sequence[NDArray[np.float64]],
+    current_pos: float,
+    search_width: float,
+) -> float | None:
+    """Find the one position about which several maps are all mirrored, or None.
+
+    images are real maps of equal shape with one row per dev_values entry.
+    dev_values must be evenly spaced, in either direction. The search takes every
+    row and every midpoint between rows within current_pos +/- search_width/2.
+
+    At each position, a map's mirror error is the mean absolute difference between
+    mirrored rows, divided by the mean difference between any two rows equally far
+    apart. It is near 1 where nothing is mirrored and does not favour the scan
+    edge, where only close rows can be compared. The result has the smallest
+    average error over the maps. NaN pixels are skipped, and a constant map counts
+    as 1 everywhere. Two mirrored rows that share no measured pixel in some map are
+    not compared.
+
+    Return None in these cases:
+
+    - No position has three comparable rows on each side.
+    - The error does not rise clearly on both sides of its minimum, by five
+      standard errors of the pixel noise. The maps may be more alike beyond the
+      search, or show no line at all.
+
+    Unevenly spaced dev_values, invalid shapes or a negative width raise ValueError.
+    """
+    stack = np.stack(images)
+    if dev_values.ndim != 1 or stack.ndim != 3 or stack.shape[1] != dev_values.size:
+        raise ValueError("each image needs one row per device value")
+    if search_width < 0:
+        raise ValueError("search_width must be non-negative")
+    rows = dev_values.size
+    if rows < 2 * _MIN_MIRRORED_ROWS:
+        return None
+    step = (dev_values[-1] - dev_values[0]) / (rows - 1)
+    if np.any(np.abs(np.diff(dev_values) - step) > 1e-3 * abs(step)):
+        raise ValueError("dev_values must be evenly spaced")
+    if step == 0:
+        return None
+
+    # Which two rows share a measured pixel in every map.
+    finite = np.isfinite(stack).astype(np.float64)
+    comparable = np.all(finite @ finite.transpose(0, 2, 1) > 0, axis=0)
+    # Mean difference of each map between any two rows this far apart.
+    typical = {
+        distance: np.nanmean(
+            np.abs(stack[:, distance:] - stack[:, :-distance]), axis=(1, 2)
+        )
+        for distance in range(1, rows)
+        if np.diagonal(comparable, distance).any()
+    }
+
+    # Row i mirrors row pair_sum - i about row pair_sum / 2.
+    center = (current_pos - dev_values[0]) / step
+    half_width = search_width / 2 / abs(step)
+    first = max(1, ceil(2 * (center - half_width)))
+    last = min(2 * rows - 3, floor(2 * (center + half_width)))
+    positions, errors, noises = [], [], []
+    for pair_sum in range(first, last + 1):
+        below = np.arange(max(0, pair_sum - rows + 1), ceil(pair_sum / 2))
+        below = below[comparable[below, pair_sum - below]]
+        above = pair_sum - below
+        if below.size < _MIN_MIRRORED_ROWS:
+            continue
+        scale = np.mean([typical[distance] for distance in above - below], axis=0)
+        scale[scale == 0] = np.inf  # A constant map carries no position.
+        difference = np.abs(stack[:, below] - stack[:, above])
+        error = np.where(
+            np.isinf(scale), 1.0, np.nanmean(difference, axis=(1, 2)) / scale
+        )
+        counts = np.isfinite(difference).sum(axis=(1, 2))
+        variance = np.nanvar(difference, axis=(1, 2)) / counts / scale**2
+        positions.append(dev_values[0] + pair_sum / 2 * step)
+        errors.append(error.mean())
+        noises.append(np.sqrt(variance.sum()) / len(stack))
+    if len(positions) < 3:
+        return None
+
+    best = int(np.argmin(errors))
+    if best in (0, len(errors) - 1):
+        return None
+    rise = min(max(errors[:best]), max(errors[best + 1 :])) - errors[best]
+    if rise <= _MIN_MIRROR_CONTRAST * noises[best]:
+        return None
+    return float(positions[best])
+
+
 def mirror_loss_at(
     dev_values: NDArray[np.float64],
-    real_signals: NDArray[np.float64],
+    signals: NDArray[np.inexact[Any]],
     center: float,
 ) -> tuple[NDArray[np.float64], float]:
     """Return physical mirror differences and their mean over paired rows.
 
-    dev_values is a 1D device axis matching the rows of 2D real_signals. Pairing
+    dev_values is a 1D device axis matching the rows of 2D signals. Complex
+    signals give the magnitude of the complex difference. Pairing
     follows processing.mirror_pairing. Unpaired image rows are NaN and excluded
     from the mean; no paired rows gives a NaN mean. Signal NaNs propagate even
     in paired rows. Raise ValueError for invalid shapes, axis, or center.
     """
     if dev_values.ndim != 1 or dev_values.size < 2:
         raise ValueError("dev_values must be a 1D axis")
-    if real_signals.ndim != 2 or real_signals.shape[0] != dev_values.size:
-        raise ValueError("real_signals must match the device axis")
+    if signals.ndim != 2 or signals.shape[0] != dev_values.size:
+        raise ValueError("signals must match the device axis")
     if not isfinite(center) or dev_values[0] == dev_values[-1]:
         raise ValueError("center and device axis span must be finite")
-    image = diff_mirror(dev_values, real_signals, center)
+    image = diff_mirror(dev_values, signals, center)
     inbounds = mirror_pairing(dev_values, center).valid
     mean_loss = float(np.mean(image[inbounds])) if inbounds.any() else float("nan")
     return image, mean_loss
@@ -210,15 +317,17 @@ def mirror_loss_at(
 def align_lines(
     state: FluxPickState,
     dev_values: NDArray[np.float64],
-    real_signals: NDArray[np.float64],
+    signals: NDArray[np.complex128],
 ) -> FluxPickState:
-    """Return independently mirror-aligned line positions without mutating state."""
+    """Return independently mirror-aligned line positions without mutating state.
+
+    signals is the complex spectrum shaped (device, frequency), compared without
+    background subtraction, smoothing or scaling. state.magnitude_only is ignored.
+    """
     search_width = abs(float(dev_values[-1] - dev_values[0])) / 20
-    half = find_best_mirror_position(
-        dev_values, real_signals, state.flux_half, search_width
-    )
+    half = find_best_mirror_position(dev_values, signals, state.flux_half, search_width)
     integer = find_best_mirror_position(
-        dev_values, real_signals, state.flux_int, search_width
+        dev_values, signals, state.flux_int, search_width
     )
     return replace(state, flux_half=half, flux_int=integer)
 

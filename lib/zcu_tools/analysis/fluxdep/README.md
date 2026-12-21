@@ -238,6 +238,7 @@ receipt = export_fluxdep_fit(Path("Q1.json"), result.params, reopened.spectrums)
 | 工作 | 入口與界線 |
 | --- | --- |
 | 對齊 half／integer | [`line_state.analyze_flux_pick`](line_state.py) 給兩線距離兩倍的正週期，拒絕非有限或重合線；拖曳的最小距離不限制結果。Notebook 用 [`TwoLinePicker`](line_picker.py) 管手勢和圖。 |
+| 多張圖共用一個對稱點 | [`line_state.find_common_mirror_position`](line_state.py) 對每個位置分別算各圖的鏡射差再等權平均。缺任一側的資料、最小值不明顯或落在搜尋邊緣時回傳 None。單張圖用 `find_best_mirror_position`，比較方式見[Auto Align 一律用複數 IQ](#auto-align-一律用複數-iq)；沒有有效比較時回傳原位置。 |
 | OneTone 拾點 | [`onetone`](onetone.py) 沿最大 dispersion 的取樣頻率找點；接受空選區，不代做 flux 校準。`processing.onetone_background` 只改底圖 dip depth，不改 mirror loss。 |
 | TwoTone 選區 | [`twotone`](twotone.py) 初始保留全譜；改 detector settings 不重設遮罩。`BrushStroke` 以兩軸原生半徑編輯遮罩，大小與模式由前端保管。`project_twotone_detection` 可用同一譜和設定下已算好的 detection 重新篩選，不必再偵測。 |
 | 跨譜篩選 | [`cross_selection`](cross_selection.py) 遮罩跟著原始 grid，不因校準或點更新而移動。筆刷用校準後的 flux/GHz 半徑，筆刷和填滿操作只改傳入名稱的譜。相同座標不合併點的身分。 |
@@ -297,6 +298,12 @@ assert derived.relative_direction("coil", "local") == -1
 [Fluxdep GUI](../../gui/app/fluxdep/README.md) 管理 picker、確認與下游結果失效時機。[Notebook fluxdep](../../notebook/analysis/fluxdep/README.md) 提供獨立的互動入口與 least-squares 微調。[ADR-0072〈分析 app 的輸出與寫回〉](../../../../docs/adr/0072-module-boundaries.md#分析-app-的輸出與寫回) 劃分 core 匯出、前端與數值模組；[ADR-0075〈L3 跨實驗整合分析〉](../../../../docs/adr/0075-agent-interface-layers.md#l3-跨實驗整合分析) 說明腳本為何直接呼叫分析庫。數值結果不代表操作者已接受 fit。
 
 ## 決策
+
+### Auto Align 一律用複數 IQ
+
+**規則。** 單張圖的 Auto Align 與 mirror loss 直接比較對稱點兩側的複數 IQ，取差的絕對值平均，不扣背景、不平滑、不正規化。Magnitude only 只換上方的圖。所有使用這個 picker 的 One-tone、Two-tone 與 Mux 入口、Fluxdep GUI 和 Notebook 都照這條，否則同一個開關在不同實驗會有不同意義。背景隨 bias 漂移時，結果可能偏向掃描邊緣。多張圖共用一個對稱點的 `find_common_mirror_position` 不在此限。
+
+**依據。** 使用者 2026-12-21 裁定，長期有效。
 
 ### TwoTone 偵測不迭代
 

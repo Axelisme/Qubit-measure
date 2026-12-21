@@ -30,4 +30,4 @@ Spectrum 沿用[共用 SEM 分工](2026-11-22-shared-presentation-facts.md)，�
 
 −175° 和 +175° 都是真實估計值，直連卻會畫出假的穿零，讀者單看圖會以為跨過零點，違反 R0 的判讀要求。設計者代裁，相鄰代表值相差至少 180° 就不連；恰半圈兩個方向等長，不猜。缺值也斷開，原點與誤差棒保留。不靠 guide 解釋假線，不把整圖改成散點而丟掉其餘趨勢，也不延伸到 ±180° 製造可能被誤作 π crossing 的邊界點。改用 unwrapped 軸則會改變圖要回答的問題。
 
-使用者同日覆核。例外用在 Conditional Phase、Heralded Conditional Phase 和 Local Z，不改 unwrap、π crossing 紅叉、擬合或寫回，不能用來從稀疏點判定真實相位路徑。原問答與離線圖未入庫；[Conditional Phase guide](../../zcu_lab/v2/two_qubit/conditional_phase/guide.md)提供操作員的判讀方法。
+使用者同日覆核。例外用在 Conditional Phase、Heralded Conditional Phase 和 Local Z，不改 unwrap、π crossing 紅叉、擬合或寫回，不能用來從稀疏點判定真實相位路徑。原問答與離線圖未入庫；[Conditional Phase guide](../../zcu_lab/v2/two_qubit/conditional_phase/guide.md)提供操作員的判讀方法。Local Z 後來改畫累積相位，點放在最靠近直線的整圈上，只有缺值處斷線。

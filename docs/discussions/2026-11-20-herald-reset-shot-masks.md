@@ -91,6 +91,6 @@ basis:
 
 普通 RB probe 使用未入庫的本機 FTF 環境檔，驗收前後 SHA256 相同；model seed 123、RB seed 5、256 reps × 2 rounds。無 herald 的普通 RB 和 `rb_heralded` 的計數都與改動前逐值相同。使用 `reset/mux_herald` 留 F1、F2 都是 g 時，Result 仍是 float64 `(2, 1, 2, 2, 3, 3)`，依序是 depth、seed、arm、round 和兩個 qubit 各自的終端類別。每格等於舊 `rb_heralded` 同批 shots 的 gg 切片。兩個 depth、兩個 arm 的接受率為 58.40% 至 63.09%，joint00 存活率為 75.85% 至 78.60%。兩套 circle 來自獨立 idle read 的合成分類區域，不是 GE 校準。這次沒有實機或 gate fidelity 驗證，也沒有開始逐 shot 存檔；RB 仍只存計數。
 
-2026-11-20 落地審查除了更動 `start(points)`，也讓 module 在 body 組好後以通用 hook 註冊來源，Program 不辨識 herald 型別。普通 RB 用 mux 終端讀出，cfg 驗證只接受 `reset/mux_herald`，拒絕 `reset/herald`。[普通 RB 指南](../../zcu_lab/v2/two_qubit/rb/guide.md#before-run)說明入口要用的讀出與 reset。
+2026-11-20 落地審查除了更動 `start(points)`，也讓 module 在 body 組好後以通用 hook 註冊來源，Program 不辨識 herald 型別。普通 RB 用 mux 終端讀出，cfg 驗證只接受 `reset/mux_herald`，拒絕 `reset/herald`。[普通 RB 指南](../../zcu_lab/v2/two_qubit/rb/guide.md#prepare-the-form)說明入口要用的讀出與 reset。
 
 使用者同日[先收窄到能共同估同一參數的獨立入口](2026-11-20-heralded-experiment-pruning.md)，只留 RB 與 conditional phase，其餘七個用普通入口的 mux reset。分析只看已完成 rounds 的計數，不要求跑完所有指定 rounds。當時普通 RB 在 Result 的 round 軸保留已完成的格，未完成的格為 NaN。在分析改按已完成 rounds 之前，原方案還有一項待辦：其他普通 two-qubit 分析與 CZ optimize 若接上 herald，需採條件機率，並用每輪都跑完來判斷點是否完整，而非用計數總和。11-24 又[設立多類 heralded 家族](2026-11-24-heralded-family.md)，兩種 reset 都繼續只留 `keep` 指定的一類。裁決以 `95064aa80` 的取數層和實驗為起點；問答與驗收紀錄未入庫。

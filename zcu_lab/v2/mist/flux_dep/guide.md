@@ -10,7 +10,7 @@ For opening, refreshing and saving, see [`zcu_lab/v2/operator-workflow.md`](../.
 
 At each fixed DC bias, a shot applies `optional reset → optional preparation → gain-swept resonator probe → readout → relaxation wait`.
 
-- Bind the qubit and resonator. Verify **Flux device** and its native unit. The sweep applies values in A, V or native device units without conversion. The initial bias range is the captured integer-to-half flux interval. Supply both endpoints if calibration is missing.
+- Bind the qubit and resonator. Verify **Flux device** and its native unit. The sweep applies values in A, V or native device units without conversion. The initial bias range runs from the captured integer to half flux, plus 10% of that distance at each end. Supply both endpoints if calibration is missing.
 - Select reset and preparation for the state you want to probe. They start from assigned reset and x180 modules, if present. Disable either to skip it.
 - Verify the readout pulse and integration timing. Check the resonator probe frequency and duration; set the gain sweep to begin in the weak-drive region, which supplies the IQ reference.
 - **Relax delay** starts at 5 × captured T1, or 150 µs if T1 is missing. Invalid T1 leaves the required wait blank. Choose a wait that limits history from earlier shots.

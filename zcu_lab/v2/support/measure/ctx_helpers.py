@@ -59,10 +59,13 @@ def flux_pick_initial_points(
     parameters: DocumentSetCapture | None,
     device_name: str,
     snapshot: Mapping[str, JsonObject] | None,
+    *,
+    component: str = "$qubit",
 ) -> QubitFluxCalibration | None:
     """Return scalar picker's half/integer lines from the fixed Run capture.
 
     device_name is the acquired cfg's scanned device, not flux_dev.
+    component is a direct component name or captured alias, such as "$coupler".
     snapshot is the Run's native device settings; only other contributors'
     numeric values are used; absent contributors count as zero. No capture,
     null offset or no selected period returns
@@ -74,14 +77,14 @@ def flux_pick_initial_points(
     validate_device_name(device_name)
     if parameters is None:
         return None
-    target = parameters.resolve_path("$qubit")
-    component = parameters.document().components.get(target)
-    if not isinstance(component, QubitBaseSchema):
+    target = parameters.resolve_path(component)
+    calibrated = parameters.document().components.get(target)
+    if not isinstance(calibrated, QubitBaseSchema):
         raise ValueError(f"{target!r}: flux picking requires a qubit component")
-    if component.flux.offset is None or device_name not in component.flux.period:
+    if calibrated.flux.offset is None or device_name not in calibrated.flux.period:
         return None
-    values = snapshot_numeric_values(snapshot, component.flux.period)
-    return device_flux_points(component.flux, device_name, values)
+    values = snapshot_numeric_values(snapshot, calibrated.flux.period)
+    return device_flux_points(calibrated.flux, device_name, values)
 
 
 def t1_initial_time(

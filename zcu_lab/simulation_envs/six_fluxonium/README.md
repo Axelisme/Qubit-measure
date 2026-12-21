@@ -43,7 +43,7 @@
 ## 開始量測
 
 1. 先用 [OneTone Range Find](../../v2/onetone/range_find/guide.md) 找腔共振。填絕對頻率範圍、讀出波形長度與 trigger offset；避開兩顆腔的精確頻率中點，因為無法判定最近的腔。可從[走查設定](field-guide.md#acceptance-timings)找離線起點，不把示例時間或 reps 當成要求。
-2. 用量得的中心準備 [Mux OneTone](../../v2/mux/onetone/guide.md)。`mux` alias 指向 MG123456，`qubit` 只改 scalar 目標。缺 readout slot 時檢查 group wiring 與表單 timing；通道或校準初值缺失時先補齊。設定來源見 [Mux readout 與表單初值](../../v2/README.md#mux-readout-與表單初值)。
+2. 用量得的中心準備 [Mux OneTone](../../v2/mux/onetone/guide.md)。`mux` alias 指向 MG123456，`qubit` 只改 scalar 目標。缺 readout slot 時檢查 group wiring 與表單 timing；通道或校準初值缺失時先補齊。設定來源見 [Mux readout 與表單初值](../../v2/mux/README.md#mux-readout-與表單初值)。
 3. 先量 qubit 躍遷，再填 `mux/twotone_spectrum` 或校準 `mux/t1` 的激發。選 Participants 不會免除完整 tone 的表單驗證；查 [Mux recipe guide](../../recipes/mux-guide.md#choose-inputs) 的原始索引與參與清單。依實際對比與散布選平均數，不用非零曲線跨度證明已校準。
 
 出現[光子數上限警告](../../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit) 時降低警告 tone 的 gain。[原 mux 案例的頻率、讀出條件與量測紀錄](https://github.com/Axelisme/Qubit-measure/blob/941f3113112be6d8c12719ca2917a4802dd1a575/zcu_lab/simulation_envs/six_fluxonium/README.md) 的同頻率和模型設定下，Q3 與 Q6 分別降到 0.051 與 0.0449 或更低；這不是其他設定的上限。中途讀出與終端 tone 的要求見 [Six-fluxonium〈Routing and acquisition〉](../../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#routing-and-acquisition)；有[殘場警告](../../../lib/zcu_tools/simulate/adc/README.md#residual-field-between-reads) 時延長 `post_delay`。

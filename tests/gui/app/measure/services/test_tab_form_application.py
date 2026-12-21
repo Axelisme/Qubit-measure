@@ -254,3 +254,42 @@ def test_open_edit_run_and_reset_use_public_form_authority(
         application.stop()
         for tab_id in tuple(application.ctrl.tab_control.list_tab_ids()):
             application.ctrl.tab_control.close_tab(tab_id)
+
+
+def test_factory_reads_the_devices_of_its_own_capture(
+    tmp_path, qapp: QApplication
+) -> None:
+    seen: list[float] = []
+
+    def make_form(ctx: FormContext) -> Form[TraceCfg]:
+        seen.append(ctx.devices["bias"].model_dump()["value"])
+        return Form(TraceCfg, {})
+
+    app = Fixture(headless=True, project_root=str(tmp_path), empty_project=True)
+    app.registry.register(
+        "bias-text",
+        Adapter(
+            spec=TraceAdapter.spec,
+            make_form=make_form,
+            run=TraceAdapter_run,
+            guide=None,
+            analysis=None,
+            post_analysis=None,
+        ),
+    )
+    ctrl = app.ctrl
+    bias = SnapshotDevice()
+    bias.value = 0.25
+    ctrl.session_services.device.register_device("bias", bias)
+    try:
+        tab = ctrl.tab_control.new_tab("bias-text")
+        cfg = ctrl.cfg_resources.lookup(tab)
+        bias.value = 0.5
+        cfg.refresh_sources()
+        bias.value = 0.75
+        cfg.reset()
+        assert seen == [0.25, 0.5, 0.75]
+    finally:
+        app.stop()
+        for tab in ctrl.tab_control.list_tab_ids():
+            ctrl.tab_control.close_tab(tab)

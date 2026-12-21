@@ -44,7 +44,7 @@ status: accepted
 
 ### 捕捉來源與使用時驗證
 
-Registry 註冊時只查 adapter 契約，不執行 `make_form`、不預檢範本。Tab resource 捕捉來源、建 Form 並綁定 Registry 注入的範本，才可檢查該次所需的來源。Factory 借用 `FormContext.parameters` 的固定唯讀文件投影，或用 `ctx.has(ref)` 查引用是否存在，不查 live session。Open、Refresh 與 Reset 的責任分界見 [ADR-0065](0065-cfg-editing.md#固定來源與-form-library-key)。
+Registry 註冊時只查 adapter 契約，不執行 `make_form`、不預檢範本。Tab resource 捕捉來源、建 Form 並綁定 Registry 注入的範本，才可檢查該次所需的來源。Factory 借用 `FormContext.parameters` 的固定唯讀文件投影，或用 `ctx.has(ref)` 查引用是否存在，不查 live session。要在表單顯示裝置讀值時，讀同一次捕捉的 `FormContext.devices`。Open、Refresh 與 Reset 的責任分界見 [ADR-0065](0065-cfg-editing.md#固定來源與-form-library-key)。
 
 只有從檔案開歷史 tab 時隔離 `make_form` 失敗，讓結果仍可 Load，不造一份替代表單。一般新建 tab、Reset、範本綁定或 defaults 的錯誤照常傳出。Reset 無 Form 的 tab 失敗時也更新顯示原因，不吞掉例外；成功才安裝 Form。具體顯示與重新建立見 [Measure README〈Sources and workflow〉](../../lib/zcu_tools/gui/app/measure/README.md#sources-and-workflow)。
 

@@ -20,24 +20,26 @@ _QUBIT_TIMELINES = ("rb_qubit1_time", "rb_qubit2_time")
 def cz_corrections(gate: CZGate.Cfg) -> tuple[float, float]:
     """Return Qubit1 and Qubit2 frame increments in degrees from gate.
 
-    RB and CZ optimization require both measured angles. Raise ValueError
-    naming the correction field when either is null. The gate is not changed.
+    RB requires both measured angles. Raise ValueError naming each qubit whose
+    correction is null. The gate is not changed.
     """
     first = gate.correction_qubit1_deg
     second = gate.correction_qubit2_deg
-    if first is None:
+    if first is None or second is None:
+        missing = [
+            name
+            for name, angle in (("Qubit1", first), ("Qubit2", second))
+            if angle is None
+        ]
         raise ValueError(
-            "Gate correction_qubit1_deg is required for RB and CZ optimization"
-        )
-    if second is None:
-        raise ValueError(
-            "Gate correction_qubit2_deg is required for RB and CZ optimization"
+            "Run Local Z first: the gate has no local Z correction for "
+            + " and ".join(missing)
         )
     return first, second
 
 
 def require_cz_corrections(gate: CZGate.Cfg) -> CZGate.Cfg:
-    """Return gate unchanged or raise ValueError naming a missing local Z correction."""
+    """Return gate unchanged or raise ValueError naming the qubits without a local Z correction."""
     cz_corrections(gate)
     return gate
 
@@ -116,42 +118,6 @@ def emit_depth_sweep(
     player.recover(arm.recoveries[deepest])
     builder.delay_by_timeline(timeline="default")
     builder.label("rb_readout")
-
-
-def emit_sequence(
-    builder: TimelineBuilder,
-    arm: RBArm,
-    depth: int,
-    *,
-    x90: tuple[Pulse.Cfg, Pulse.Cfg],
-    x180: tuple[Pulse.Cfg, Pulse.Cfg],
-    gate: CZGate.Cfg,
-) -> None:
-    """Play the prefix and recovery for one of arm.depths without any jumps.
-
-    Start both qubits at the current default end with zero virtual frames.
-    x90 and x180 each give the calibrated Qubit1/Qubit2 pulses in that order. Their
-    phases are the configured degrees minus the role's frame. gate supplies
-    two calibrated or candidate CZ pulses and both required virtual-Z
-    corrections in degrees. Those corrections
-    and Z90 advance the frames. CZ plays both lines at their configured phases.
-    Clifford and CZ boundaries align both qubits.
-    Leave the recovery's end on default for the next module. Reserve
-    rb_qubit1_time and rb_qubit2_time. An unrequested depth raises KeyError;
-    a null correction raises ValueError; compilation errors propagate at build.
-    """
-    recovery = arm.recoveries[depth]
-    corrections = cz_corrections(gate)
-    builder.fork("default", into=list(_QUBIT_TIMELINES))
-    player = _GatePlayer(
-        builder,
-        x90,
-        x180,
-        gate,
-        corrections,
-    )
-    player.play(arm.cliffords[:depth])
-    player.recover(recovery)
 
 
 def compile_depth_sweep(builder: TimelineBuilder, arm: RBArm) -> TimelineProgramV2:

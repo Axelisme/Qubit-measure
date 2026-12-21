@@ -10,6 +10,7 @@ from zcu_tools.analysis.fluxdep import (
     TwoLinePicker,
     align_lines,
     find_best_mirror_position,
+    find_common_mirror_position,
     fold_initial_lines,
     mirror_loss_at,
     move_line,
@@ -115,6 +116,45 @@ def test_align_lines_returns_pure_candidate_near_symmetric_spectrum_center() -> 
     assert (state.flux_half, state.flux_int) == (0.1, -0.1)
 
 
+def _phase_mirrored_spectrum() -> FluxPickInputs:
+    """A strong phase mirrored about 0.4 with a weak dip mirrored about 0.6.
+
+    The phase is flat along frequency, so the magnitude and the contrast along
+    frequency show only the dip.
+    """
+    devs = np.linspace(-5.0, 5.0, 51)
+    freqs = np.linspace(4.0, 5.0, 41)
+    line = 4.2 + 0.03 * (devs[:, None] - 0.6) ** 2
+    dip = 0.02 / (1 + ((freqs - line) / 0.05) ** 2)
+    return FluxPickInputs(
+        np.asarray(
+            np.exp(0.2j * (devs[:, None] - 0.4) ** 2) * (1 - dip), np.complex128
+        ),
+        devs,
+        freqs,
+    )
+
+
+@pytest.mark.parametrize("magnitude_only", [False, True])
+def test_auto_align_compares_complex_iq_in_either_display(magnitude_only: bool) -> None:
+    inputs = _phase_mirrored_spectrum()
+    figure = Figure()
+    FigureCanvasAgg(figure)
+    picker = TwoLinePicker(
+        figure,
+        inputs.signals,
+        inputs.dev_values,
+        inputs.freqs,
+        flux_half=0.6,
+        flux_int=-4.0,
+        force_magnitude=magnitude_only,
+    )
+
+    picker.auto_align()
+
+    assert picker.flux_half == pytest.approx(0.4, abs=0.06)
+
+
 def test_swap_lines_preserves_settings_and_original_state() -> None:
     committed = FluxPickState(
         flux_half=1.0, flux_int=-2.0, conjugate=True, magnitude_only=True
@@ -176,6 +216,141 @@ def test_find_best_mirror_position_prefers_symmetric_center() -> None:
     col = np.abs(devs).reshape(n, 1).astype(np.float64)
     pos = find_best_mirror_position(devs, col, center, search_width=1.0)
     assert pos == pytest.approx(center, abs=0.5 * (devs[1] - devs[0]))
+
+
+_MAP_NOISE = 0.02
+
+
+def _dip_maps(
+    devs: np.ndarray, center: float, *, seed: int = 0, depth: float = 0.5
+) -> list[np.ndarray]:
+    """Two noisy maps whose dips lie at different frequencies, mirrored at center."""
+    rng = np.random.default_rng(seed)
+    freqs = np.linspace(0.0, 100.0, 201)
+    maps = []
+    for offset, curvature in ((20.0, 3.0), (80.0, -2.0)):
+        line = offset + curvature * (devs - center) ** 2
+        dip = depth / (1 + ((freqs - line[:, None]) / 2.0) ** 2)
+        maps.append(0.9 - dip + rng.normal(0, _MAP_NOISE, dip.shape))
+    return maps
+
+
+@pytest.mark.parametrize("descending", [False, True])
+def test_common_mirror_position_finds_the_center_shared_by_every_map(
+    descending: bool,
+) -> None:
+    devs = np.linspace(-5.0, 5.0, 101)
+    if descending:
+        devs = devs[::-1]
+
+    pos = find_common_mirror_position(devs, _dip_maps(devs, 0.7), 0.5, 1.0)
+
+    assert pos == pytest.approx(0.7, abs=0.05)
+
+
+def test_common_mirror_position_compares_each_map_before_averaging() -> None:
+    devs = np.linspace(-5.0, 5.0, 101)
+    image, _ = _dip_maps(devs, 0.7)
+
+    # The two maps add up to a constant, so averaging them first shows nothing.
+    pos = find_common_mirror_position(devs, [image, 1 - image], 0.5, 1.0)
+
+    assert pos == pytest.approx(0.7, abs=0.05)
+
+
+@pytest.mark.parametrize("edge", [-1, 1])
+def test_common_mirror_position_is_not_pulled_to_the_scan_edge(edge: int) -> None:
+    # A sloped line and a drifting level differ less between closer rows.
+    devs = np.linspace(-8.0, 100.0, 109) * edge
+    freqs = np.linspace(0.0, 100.0, 201)
+    maps = []
+    for image in _dip_maps(devs / 10, 0.0):
+        sloped = 0.5 / (1 + ((freqs - 50 - 0.3 * devs[:, None]) / 2.0) ** 2)
+        maps.append(image - sloped + 0.002 * devs[:, None])
+
+    assert find_common_mirror_position(devs, maps, 0.0, 10.0) == pytest.approx(
+        0.0, abs=0.5
+    )
+
+
+def test_common_mirror_position_ignores_unmeasured_rows() -> None:
+    devs = np.linspace(-5.0, 5.0, 101)
+    maps = _dip_maps(devs, 0.0)
+    for image in maps:
+        image[devs > 1.05] = np.nan
+
+    assert find_common_mirror_position(devs, maps, 0.2, 1.0) == pytest.approx(
+        0.0, abs=0.05
+    )
+
+
+def test_common_mirror_position_needs_shared_pixels_in_mirrored_rows() -> None:
+    devs = np.linspace(-5.0, 5.0, 101)
+    maps = _dip_maps(devs, 0.0)
+    # Odd and even rows never measured the same pixel, so half the positions compare nothing.
+    for image in maps:
+        image[::2, ::2] = np.nan
+        image[1::2, 1::2] = np.nan
+
+    assert find_common_mirror_position(devs, maps, 0.2, 1.0) == pytest.approx(
+        0.0, abs=0.05
+    )
+
+
+@pytest.mark.parametrize("last_measured", [-1.0, 0.0, 0.1])
+def test_common_mirror_position_needs_rows_on_both_sides(last_measured: float) -> None:
+    devs = np.linspace(-5.0, 5.0, 101)
+    maps = _dip_maps(devs, 0.0)
+    for image in maps:
+        image[devs > last_measured + 0.05] = np.nan
+
+    assert find_common_mirror_position(devs, maps, 0.0, 1.0) is None
+
+
+def test_common_mirror_position_does_not_match_the_scan_edge_with_itself() -> None:
+    devs = np.linspace(0.0, 10.0, 101)
+
+    assert find_common_mirror_position(devs, _dip_maps(devs, 0.0), 0.0, 1.0) is None
+
+
+def test_common_mirror_position_rejects_a_center_outside_the_search() -> None:
+    devs = np.linspace(-5.0, 5.0, 101)
+
+    assert find_common_mirror_position(devs, _dip_maps(devs, 2.0), 0.5, 1.0) is None
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_common_mirror_position_rejects_maps_without_lines(seed: int) -> None:
+    devs = np.linspace(-5.0, 5.0, 101)
+    noise = _dip_maps(devs, 0.0, seed=seed, depth=0.0)
+    constant = [np.full_like(image, 0.9) for image in noise]
+
+    assert find_common_mirror_position(devs, noise, 0.0, 1.0) is None
+    assert find_common_mirror_position(devs, constant, 0.0, 1.0) is None
+
+
+def test_common_mirror_position_ignores_a_constant_map() -> None:
+    devs = np.linspace(-5.0, 5.0, 101)
+    maps = [*_dip_maps(devs, 0.7), np.ones((101, 201))]
+
+    assert find_common_mirror_position(devs, maps, 0.5, 1.0) == pytest.approx(
+        0.7, abs=0.05
+    )
+
+
+def test_common_mirror_position_rejects_uneven_device_values() -> None:
+    devs = np.linspace(-5.0, 5.0, 101)
+    maps = _dip_maps(devs, 0.0)
+
+    with pytest.raises(ValueError, match="evenly spaced"):
+        find_common_mirror_position(devs**3, maps, 0.0, 1.0)
+
+
+@pytest.mark.parametrize("biases", [1, 20])
+def test_common_mirror_position_needs_a_scan(biases: int) -> None:
+    fixed = np.ones(biases)
+
+    assert find_common_mirror_position(fixed, [np.ones((biases, 5))], 1.0, 1.0) is None
 
 
 def test_picker_drag_swap_and_compute_apply() -> None:

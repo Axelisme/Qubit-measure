@@ -159,13 +159,15 @@ class AttachedErrorbar:
         connect: bool = True,
         capsize: float = 0.0,
         label: str | None = None,
+        marker: str | None = None,
     ) -> None:
         """Attach num_lines empty series; reject counts below one with ValueError.
 
         Connect dots by default; connect=False draws circles without a line.
         Positive capsize sets the error bar cap size in points; otherwise there
         are no caps. Label names each series for a caller-created legend; None
-        leaves the series unnamed.
+        leaves the series unnamed. marker is a Matplotlib marker for every
+        series; None keeps the default dot or circle.
         """
         if num_lines < 1:
             raise ValueError("Line count must be positive")
@@ -174,6 +176,8 @@ class AttachedErrorbar:
         for _ in range(num_lines):
             fmt = ".-" if connect else "o"
             (line,) = axes.plot([], [], fmt, markersize=5 if connect else 6)
+            if marker is not None:
+                line.set(marker=marker, markersize=6)
             color = line.get_color()
             bars = LineCollection([], colors=color)
             axes.add_collection(bars)

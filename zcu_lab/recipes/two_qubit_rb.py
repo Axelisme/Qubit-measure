@@ -35,7 +35,7 @@ async def two_qubit_rb(session: RecipeSession, inputs: RBRecipeInputs) -> RBRepo
     See [Read the figures](../v2/two_qubit/rb/guide.md#read-the-figures).
     Set depths (random Cliffords) and seeds (paired sequence identities).
     Omission keeps the Reset value; explicit null goes to the Form.
-    Use overrides for pulse, readout and optional reset edits.
+    Use overrides for gate and optional reset edits.
     Save after a completed Run even if analysis fails. Do not ask or write back.
     """
     tab = session.open_tab(

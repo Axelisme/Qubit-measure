@@ -6,6 +6,7 @@ from qick.asm_v2 import QickParam, QickSweep1D
 from zcu_tools.cfg_model import CircleClassifier, LinearClassifier, ReadoutClassifier
 from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules import ModuleCfgFactory, Reset
+from zcu_tools.program.v2.modules.herald import MuxHeraldResetCfg
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 
@@ -155,3 +156,29 @@ def test_build_names_mux_herald_tone_error(
     builder.emit(terminal)
     with pytest.raises(ValueError, match=message):
         builder.build()
+
+
+def test_mux_herald_tone_selection_moves_the_keep_positions():
+    readout = native_mux((4, 1, 6))
+    cfg = MuxHeraldResetCfg(readout=readout, keep={0: "g", 2: "e"})
+
+    selected = cfg.select_tones([2, 0])
+
+    assert [tone.ro_ch for tone in selected.readout.tones] == [6, 4]
+    assert selected.keep == {0: "e", 1: "g"}
+    # The source keeps its full tone list and positions.
+    assert [tone.ro_ch for tone in cfg.readout.tones] == [4, 1, 6]
+    assert cfg.keep == {0: "g", 2: "e"}
+
+
+def test_mux_herald_tone_selection_rejects_dropping_a_filtered_tone():
+    cfg = MuxHeraldResetCfg(readout=native_mux((4, 1, 6)), keep={0: "g", 1: "g"})
+    with pytest.raises(ValueError, match="tone 1"):
+        cfg.select_tones([2, 0])
+
+
+@pytest.mark.parametrize("positions", [[0, -1], [0, 3], [0, 0]])
+def test_mux_herald_tone_selection_rejects_positions_outside_the_tone_list(positions):
+    cfg = MuxHeraldResetCfg(readout=native_mux((4, 1, 6)), keep={0: "g"})
+    with pytest.raises(ValueError, match="distinct positions"):
+        cfg.select_tones(positions)

@@ -1,4 +1,4 @@
-"""Measure adapter for fitting and updating a Run's CZ gate corrections."""
+"""Measure adapter for Local Z."""
 
 from collections.abc import Sequence
 from pathlib import Path
@@ -14,68 +14,59 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackItem,
     WritebackRequest,
 )
-from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.resources.entry import RoleResolutionError
 
 from zcu_lab.v2.support.measure.cz_gate import cz_gate_writeback_items
 
-from .core import LocalZAnalysis, LocalZCfg, LocalZExp, LocalZOptions, LocalZResult
-from .form import make_form
+from .._local_z import LocalZAnalysis, LocalZOptions
+from .core import LocalZCfg, LocalZExp, LocalZResult
+from .form import LocalZInput, make_form
 
 LocalZRun: TypeAlias = RunRecord[LocalZCfg, LocalZResult]
 
 
-def _captured_names(parameters: DocumentSetCapture | None) -> tuple[str, str] | None:
-    if parameters is None:
-        return None
-    try:
-        return parameters.resolve_path("$qubit1"), parameters.resolve_path("$qubit2")
-    except RoleResolutionError as exc:
-        if exc.reason not in (
-            "Unknown alias",
-            "Alias is not bound",
-            "Role is not bound",
-        ):
-            raise
-        return None
-
-
-def _analyze(req: AnalyzeRequest[LocalZRun, None], *, plots: Plots) -> LocalZAnalysis:
-    """Fit saved counts; use position labels when the source has no qubit pair."""
-    names = _captured_names(req.parameters)
-    options = LocalZOptions(*names) if names is not None else None
-    return LocalZExp().analyze(req.run_result, options, plots=plots)
+def _analyze(
+    req: AnalyzeRequest[LocalZRun, LocalZOptions], *, plots: Plots
+) -> LocalZAnalysis:
+    """Analyze saved source cfg/counts, never the current Form or library."""
+    return LocalZExp().analyze(req.run_result, req.analyze_params, plots=plots)
 
 
 def _get_writeback_items(
     req: WritebackRequest[LocalZRun, LocalZAnalysis],
 ) -> Sequence[WritebackItem]:
-    """Propose the Run's gate and slot only when both target fits are valid."""
-    cfg = req.run_result.cfg
-    first, second = req.analyze_result.fits
-    if cfg is None or first.correction_deg is None or second.correction_deg is None:
-        return []
+    """Propose the source gate and slot with both measured local Z corrections.
+
+    The pulses stay. Missing Run/Load capture raises ValueError; a missing cfg or
+    either missing correction returns no rows.
+    """
     parameters = req.ctx.parameters
     if parameters is None:
-        raise ValueError("Local-Z writeback requires a Run/Load parameter capture")
+        raise ValueError("Local Z writeback requires captured parameters")
+    cfg = req.run_result.cfg
+    qubit1, qubit2 = (fit.correction_deg for fit in req.analyze_result.fits)
+    if cfg is None or qubit1 is None or qubit2 is None:
+        return []
     return cz_gate_writeback_items(
         cfg.gate,
         parameters,
-        description="CZ gate with fitted local Z corrections (deg, correction = −slope)",
+        description="CZ gate with both measured local Z corrections",
         field_updates=(
-            ("correction_qubit1_deg", first.correction_deg),
-            ("correction_qubit2_deg", second.correction_deg),
+            ("correction_qubit1_deg", qubit1),
+            ("correction_qubit2_deg", qubit2),
         ),
     )
 
 
-def run(cfg: LocalZCfg, *, context: RunContext) -> RunRecord[LocalZCfg, LocalZResult]:
-    """Run the experiment and retain its actual configuration."""
-    return RunRecord(cfg=cfg, result=LocalZExp().run(cfg, context=context))
+def run(inp: LocalZInput, *, context: RunContext) -> LocalZRun:
+    """Run the settings the Form built and retain them with the counts."""
+    if inp.cfg is None:
+        raise ValueError("Local Z input must come from its Form")
+    return RunRecord(cfg=inp.cfg, result=LocalZExp().run(inp.cfg, context=context))
 
 
 def _summary_lines(source: LocalZRun) -> tuple[str, ...]:
+    """Display the retained cfg's shots per point."""
     cfg = source.cfg
     if cfg is None:
         return ()
@@ -88,6 +79,9 @@ DEFINITION = Adapter(
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(
-        fn=_analyze, writeback=_get_writeback_items, summary_lines=_summary_lines
+        fn=_analyze,
+        options=lambda source, env: LocalZOptions(),
+        writeback=_get_writeback_items,
+        summary_lines=_summary_lines,
     ),
 )

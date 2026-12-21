@@ -62,7 +62,6 @@ from zcu_lab.v2.two_qubit.conditional_spectroscopy import (
 from zcu_lab.v2.two_qubit.constructive_phase import core as ftf_constructive_phase
 from zcu_lab.v2.two_qubit.cz_amplitude import core as ftf_cz_amplitude
 from zcu_lab.v2.two_qubit.idle_zz import core as ftf_idle_zz
-from zcu_lab.v2.two_qubit.joint_readout import core as ftf_joint_readout
 from zcu_lab.v2.two_qubit.local_z import core as ftf_local_z
 from zcu_lab.v2.two_qubit.rb import core as ftf_rb
 from zcu_lab.v2.twotone.ac_stark import core as twotone_ac_stark
@@ -152,7 +151,6 @@ MIGRATION_EXPERIMENTS = (
     _declaration(ftf_constructive_phase.ConstructivePhaseExp.AXES_SPEC),
     _declaration(ftf_cz_amplitude.CZAmplitudeExp.AXES_SPEC),
     _declaration(ftf_idle_zz.IdleZZExp.AXES_SPEC),
-    _declaration(ftf_joint_readout.JointReadoutExp.AXES_SPEC),
     _declaration(ftf_local_z.LocalZExp.AXES_SPEC),
     _declaration(ftf_rb.RBExp.AXES_SPEC),
     _declaration(jpa_auto_optimize.AutoOptimizeExp.AXES_SPEC),

@@ -3,7 +3,7 @@
   "point": "initial",
   "unpinned": {
     "form": "The live adapter supplies unpinned Form defaults at Open. It can derive fields from the opened point, library and aliases, and leave fields that require operator input blank.",
-    "point": "The tool-owned fixture/result/ftf-demo documents supply unpinned point values and global context. The synthetic R1 GE classifier, the low-shot simulated mux classifiers, the 0-degree Local Z pair and the shared CZ arb are path-timing inputs, not physical calibrations. The J1 JPA component, its jpa_bias and jpa_pump device names and the jpa alias exist only so tools/entry_snapshot.py can open the JPA Forms; FTF has no JPA model and no scene measures JPA. Simulator and board inputs are the adjacent ftf-settings.yaml and board-profile.yaml."
+    "point": "The tool-owned fixture/result/ftf-demo documents supply unpinned point values and global context. The synthetic R1 GE classifier, the low-shot simulated mux classifiers and the 0-degree Local Z pair are path-timing inputs, not physical calibrations. The J1 JPA component, its jpa_bias and jpa_pump device names and the jpa alias exist only so tools/entry_snapshot.py can open the JPA Forms; FTF has no JPA model and no scene measures JPA. Simulator and board inputs are the adjacent ftf-settings.yaml and board-profile.yaml."
   },
   "scenes": [
     {
@@ -586,7 +586,7 @@
     },
     {
       "scene_id": "two_qubit/conditional_phase_heralded",
-      "adapter": "heralded/conditional_phase",
+      "adapter": "two_qubit/conditional_phase_heralded",
       "metric": {"kind": "scan", "axes": [{"field": "gate_counts"}, {"field": "frequencies"}]},
       "basis": "The earlier workload selection retained this adapter to exercise its bounded setup or a named prerequisite. Any GE classifiers or Local Z corrections from this fixture are path-timing inputs, not calibrations.",
       "overrides": [
@@ -610,7 +610,7 @@
     {
       "scene_id": "two_qubit/conditional_spectroscopy",
       "adapter": "two_qubit/conditional_spectroscopy",
-      "metric": {"kind": "scan", "axes": [{"field": "dc_values"}, {"field": "frequencies"}]},
+      "metric": {"kind": "scan", "axes": [{"field": "frequencies"}]},
       "basis": "The earlier workload selection retained this adapter to exercise its bounded setup or a named prerequisite. Any GE classifiers or Local Z corrections from this fixture are path-timing inputs, not calibrations.",
       "overrides": [
         {
@@ -632,8 +632,8 @@
     },
     {
       "scene_id": "two_qubit/conditional_spectroscopy_heralded",
-      "adapter": "heralded/conditional_spectroscopy",
-      "metric": {"kind": "scan", "axes": [{"field": "dc_values"}, {"field": "frequencies"}]},
+      "adapter": "two_qubit/conditional_spectroscopy_heralded",
+      "metric": {"kind": "scan", "axes": [{"field": "frequencies"}]},
       "basis": "Adapter inventory from lab_definitions; simulator path-timing workload. Any GE classifiers or Local Z corrections from this fixture are path-timing inputs, not calibrations.",
       "overrides": [
         {
@@ -705,188 +705,9 @@
       ]
     },
     {
-      "scene_id": "two_qubit/cz_optimize",
-      "adapter": "two_qubit/cz_optimize",
-      "metric": {"kind": "evaluation", "peak_field": "peak", "counts_field": "sums"},
-      "basis": "Bounded optimizer path-time workload; timing fixture has a synthetic 0-degree Local Z pair. No physical CZ interpretation.",
-      "overrides": [
-        {
-          "path": ["cma_seed"],
-          "value": 0,
-          "basis": "Deterministic scratch optimizer seed."
-        },
-        {
-          "path": ["depth"],
-          "value": 2,
-          "basis": "Short fixed Clifford depth for scratch path timing."
-        },
-        {
-          "path": ["generations"],
-          "value": 1,
-          "basis": "One optimizer generation for bounded path timing."
-        },
-        {
-          "path": ["popsize"],
-          "value": 2,
-          "basis": "Minimum legal candidate population for bounded path timing."
-        },
-        {
-          "path": ["seed"],
-          "value": [
-            0,
-            1,
-            2
-          ],
-          "basis": "Three mandatory optimizer sequence seeds, minimal legal set."
-        },
-        {
-          "path": ["sigma_i_ratio"],
-          "value": 0.1,
-          "basis": "Finite scratch optimizer initial spread for the two free I harmonic ratios."
-        },
-        {
-          "path": ["sigma_z_deg"],
-          "value": 5,
-          "basis": "Finite scratch optimizer local-Z spread."
-        },
-        {
-          "path": ["x90_qubit1"],
-          "value": {
-            "kind": "inline",
-            "module": {
-              "type": "pulse",
-              "waveform": {
-                "kind": "inline",
-                "module": {"style": "cosine", "length": 0.1}
-              },
-              "ch": 2,
-              "freq": 297.74211811095904,
-              "gain": 0.30849510952551445,
-              "nqz": 2,
-              "phase": 0,
-              "pre_delay": 0,
-              "post_delay": 0,
-              "mixer_freq": null
-            }
-          },
-          "basis": "Shorten the fixture pulse to 0.1 µs so it fits generator 2 beside the CZ candidate. Its gain is unchanged, so it is not a calibrated rotation."
-        },
-        {
-          "path": ["x180_qubit1"],
-          "value": {
-            "kind": "inline",
-            "module": {
-              "type": "pulse",
-              "waveform": {
-                "kind": "inline",
-                "module": {"style": "cosine", "length": 0.1}
-              },
-              "ch": 2,
-              "freq": 297.74211811095904,
-              "gain": 0.6169902190510289,
-              "nqz": 2,
-              "phase": 0,
-              "pre_delay": 0,
-              "post_delay": 0,
-              "mixer_freq": null
-            }
-          },
-          "basis": "Shorten the fixture pulse to 0.1 µs so it fits generator 2 beside the CZ candidate. Its gain is unchanged, so it is not a calibrated rotation."
-        },
-        {
-          "path": ["x90_qubit2"],
-          "value": {
-            "kind": "inline",
-            "module": {
-              "type": "pulse",
-              "waveform": {
-                "kind": "inline",
-                "module": {"style": "cosine", "length": 0.1}
-              },
-              "ch": 3,
-              "freq": 221.7199297947328,
-              "gain": 0.4251873148801333,
-              "nqz": 2,
-              "phase": 0,
-              "pre_delay": 0,
-              "post_delay": 0,
-              "mixer_freq": null
-            }
-          },
-          "basis": "Shorten the fixture pulse to 0.1 µs so it fits generator 3 beside the CZ candidate. Its gain is unchanged, so it is not a calibrated rotation."
-        },
-        {
-          "path": ["x180_qubit2"],
-          "value": {
-            "kind": "inline",
-            "module": {
-              "type": "pulse",
-              "waveform": {
-                "kind": "inline",
-                "module": {"style": "cosine", "length": 0.1}
-              },
-              "ch": 3,
-              "freq": 221.7199297947328,
-              "gain": 0.8503746297602666,
-              "nqz": 2,
-              "phase": 0,
-              "pre_delay": 0,
-              "post_delay": 0,
-              "mixer_freq": null
-            }
-          },
-          "basis": "Shorten the fixture pulse to 0.1 µs so it fits generator 3 beside the CZ candidate. Its gain is unchanged, so it is not a calibrated rotation."
-        },
-        {
-          "path": ["gate"],
-          "value": {
-            "kind": "inline",
-            "module": {
-              "type": "gate/cz",
-              "qubit1": "Q1",
-              "qubit2": "Q2",
-              "correction_qubit1_deg": 0.0,
-              "correction_qubit2_deg": 0.0,
-              "pulse_qubit1": {
-                "type": "pulse",
-                "waveform": {
-                  "kind": "inline",
-                  "module": {"style": "cosine", "length": 0.3}
-                },
-                "ch": 2,
-                "freq": 5799.976979080261,
-                "gain": 0.024144059109456696,
-                "nqz": 2,
-                "phase": 0,
-                "pre_delay": 0,
-                "post_delay": 0,
-                "mixer_freq": null
-              },
-              "pulse_qubit2": {
-                "type": "pulse",
-                "waveform": {
-                  "kind": "inline",
-                  "module": {"style": "cosine", "length": 0.3}
-                },
-                "ch": 3,
-                "freq": 5799.976979080261,
-                "gain": 0.024144059109456696,
-                "nqz": 2,
-                "phase": -0.21495102875174946,
-                "pre_delay": 0,
-                "post_delay": 0,
-                "mixer_freq": null
-              }
-            }
-          },
-          "basis": "Use the fixture CZ carrier, gain and phases with a 0.3 µs cosine on both lines. Each candidate stores 2880 samples, so it and the 0.1 µs X pulses fit generator 3's 4096-sample envelope memory. The synthetic Local Z corrections and pulses are for path timing only, not calibration."
-        }
-      ]
-    },
-    {
       "scene_id": "two_qubit/idle_zz",
       "adapter": "two_qubit/idle_zz",
-      "metric": {"kind": "scan", "axes": [{"field": "dc_values"}, {"field": "delays"}]},
+      "metric": {"kind": "scan", "axes": [{"field": "delays"}]},
       "basis": "The earlier workload selection retained this adapter to exercise its bounded setup or a named prerequisite. Any GE classifiers or Local Z corrections from this fixture are path-timing inputs, not calibrations.",
       "overrides": [
         {
@@ -895,18 +716,11 @@
           "basis": "Reduce this speed survey scan to about 11 points per axis; preserve the scene window."
         },
         {
-          "path": ["detune"],
+          "path": ["detune_ratio"],
           "value": 0.37,
-          "basis": "FTF recalibration Round 08 used +0.37 MHz on the same bias, run 20261120T122845Z-862d02. It exceeds the observed few-kHz shift and still gives 3.7 fringes in the default 10 us delay window."
+          "basis": "With the 1 us step of this scan, 0.37 fringes/step is the +0.37 MHz that FTF recalibration Round 08 used on the same bias, run 20261120T122845Z-862d02. It exceeds the observed few-kHz shift and still gives 3.7 fringes in the default 10 us delay window."
         }
       ]
-    },
-    {
-      "scene_id": "two_qubit/joint_readout",
-      "adapter": "two_qubit/joint_readout",
-      "metric": {"kind": "shots"},
-      "basis": "Adapter inventory from lab_definitions; simulator path-timing workload. Any GE classifiers or Local Z corrections from this fixture are path-timing inputs, not calibrations.",
-      "overrides": []
     },
     {
       "scene_id": "two_qubit/local_z",
@@ -942,7 +756,7 @@
     },
     {
       "scene_id": "two_qubit/rb_heralded",
-      "adapter": "heralded/rb",
+      "adapter": "two_qubit/rb_heralded",
       "metric": {"kind": "scan", "axes": [{"field": "seeds"}, {"field": "depths"}]},
       "basis": "Bounded RB path-time workload; timing fixture has synthetic 0-degree Local Z pair. No physical RB interpretation.",
       "overrides": [

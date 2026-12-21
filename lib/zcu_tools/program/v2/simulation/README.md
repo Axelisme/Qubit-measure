@@ -53,7 +53,7 @@ Mux 從編譯後的 mixmux tone words 產生同 generator 的同時事件，對�
 
 ### Output amplitude scale
 
-`EventSlot.gain` 與 `PulseEvent.gain` 都是 signed compiled gain word 除以該 generator 的 `maxv`，已包含 QICK 的 style-specific 量化。DDS 用 `envelope=None` 表示 unity。DDS × envelope 則用 signed I/Q samples 除以 **65536**，不做 peak normalization。乘上 event gain，所得是相對於 direct DDS 滿量程的複數振幅，尚未乘 carrier phase。不再套 [編譯前的 pulse 表示比例](../README.md#pulse-表示的輸出尺度)。
+`EventSlot.gain` 與 `PulseEvent.gain` 都是 signed compiled gain word 除以該 generator 的 `maxv`，已包含 QICK 的 style-specific 量化。DDS 用 `envelope=None` 表示 unity。DDS × envelope 則用 signed I/Q samples 除以 **65536**，不做 peak normalization。乘上 event gain，所得是相對於 direct DDS 滿量程的複數振幅，尚未乘 carrier phase。
 
 普通 v4/v5/v6 的 `maxv=32766`、`maxv_scale=1`；同 gain word、滿幅 envelope 下，product 峰值相對於 DDS 峰值是 `32766/65536`。QICK 0.2.436 的 `asm_v2.py` 對 flat-top 平台先取一半 gain，再乘 `maxv_scale`；int4 的 `maxv_scale=0.9`，`get_maxv=floor(maxv*maxv_scale)` 的預設值是 29489，前端不再扣一次 headroom。這是連續振幅模型，不逐次模擬硬體截斷；ramp 和 plateau 的峰值只在 gain-word 量化範圍內相符。Int4 的 FIR-flush dummy command 仍受 held-sample 限制。
 

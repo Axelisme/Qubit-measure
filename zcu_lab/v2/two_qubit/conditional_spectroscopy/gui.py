@@ -1,4 +1,4 @@
-"""Measure adapter for four thermal branches of two-line spectroscopy."""
+"""Measure attachment for conditional spectroscopy; it proposes no writeback."""
 
 from pathlib import Path
 from typing import TypeAlias
@@ -8,26 +8,36 @@ from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import Adapter, Analysis, AnalyzeRequest, Guide
 from zcu_tools.plotting.plots import Plots
 
-from .core import SpectroscopyCfg, SpectroscopyExp, SpectroscopyResult
-from .form import make_form
+from .._conditional_spectra import SpectroscopyAnalysis
+from .core import (
+    SpectroscopyCfg,
+    SpectroscopyExp,
+    SpectroscopyOptions,
+    SpectroscopyResult,
+)
+from .form import SpectroscopyInput, make_form
 
 SpectroscopyRun: TypeAlias = RunRecord[SpectroscopyCfg, SpectroscopyResult]
 
 
-def _analyze(req: AnalyzeRequest[SpectroscopyRun, None], *, plots: Plots) -> None:
-    """Use saved cfg/counts; never read current parameters or propose peaks."""
-    return SpectroscopyExp().analyze(req.run_result, None, plots=plots)
+def _analyze(
+    req: AnalyzeRequest[SpectroscopyRun, SpectroscopyOptions], *, plots: Plots
+) -> SpectroscopyAnalysis:
+    """Fit saved cfg and counts only; current aliases, Form and library are ignored."""
+    return SpectroscopyExp().analyze(req.run_result, req.analyze_params, plots=plots)
 
 
-def run(
-    cfg: SpectroscopyCfg, *, context: RunContext
-) -> RunRecord[SpectroscopyCfg, SpectroscopyResult]:
-    """Run the experiment and retain its actual configuration."""
-    return RunRecord(cfg=cfg, result=SpectroscopyExp().run(cfg, context=context))
+def run(inp: SpectroscopyInput, *, context: RunContext) -> SpectroscopyRun:
+    """Run the settings the Form built and retain them with the counts."""
+    if inp.cfg is None:
+        raise ValueError("Conditional spectroscopy input must come from its Form")
+    return RunRecord(
+        cfg=inp.cfg, result=SpectroscopyExp().run(inp.cfg, context=context)
+    )
 
 
 def _summary_lines(source: SpectroscopyRun) -> tuple[str, ...]:
-    """Display the retained cfg's requested shots per point and acquisition rounds."""
+    """Display the retained cfg's shots per point."""
     cfg = source.cfg
     return () if cfg is None else (f"Reps×Rounds {cfg.reps}×{cfg.rounds}",)
 
@@ -37,5 +47,9 @@ DEFINITION = Adapter(
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),
-    analysis=Analysis(fn=_analyze, summary_lines=_summary_lines),
+    analysis=Analysis(
+        fn=_analyze,
+        options=lambda source, env: SpectroscopyOptions(),
+        summary_lines=_summary_lines,
+    ),
 )

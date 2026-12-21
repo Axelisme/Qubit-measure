@@ -14,7 +14,6 @@ from zcu_tools.analysis.fluxdep.line_state import (
     move_line,
     require_distinct_lines,
 )
-from zcu_tools.analysis.fluxdep.processing import cast2real_and_norm
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.interactive.plugin import Action, Command, PluginDefinition
 from zcu_tools.gui.interactive.session import Session
@@ -237,11 +236,8 @@ class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
         return captured
 
     def calculate_alignment(self, state: FluxPickState) -> tuple[float, float]:
-        """Compute half/integer device positions from captured inputs, without writes."""
-        projection = cast2real_and_norm(
-            self.inputs.signals, use_phase=not state.magnitude_only
-        )
-        aligned = align_lines(state, self.inputs.dev_values, projection)
+        """Compute half/integer device positions from the complex inputs, without writes."""
+        aligned = align_lines(state, self.inputs.dev_values, self.inputs.signals)
         return aligned.flux_half, aligned.flux_int
 
 
