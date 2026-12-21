@@ -61,7 +61,7 @@
 
 下列取捨限於[普通入口](#two-qubit-實驗清單)和[多類 herald 入口](#保留多類-herald-的實驗)中的 Idle ZZ、Conditional spectroscopy（兩者都含 coupler bias 掃描）、Constructive phase、Chevron、CZ amplitude、Conditional phase、Local Z、Paired RB／IRB 及其表列 Heralded 版。Single-shot GE 共用精簡表單，但只產生校準，不修正自己的讀出。
 
-**校準來源。** Xπ 和 Xπ/2 取各 qubit 的校準，readout 取指定 mux 的校準。表單唯讀顯示這些值，臨時換脈衝須先改校準。CZ 脈衝本身是待調參數，沒有 CZ gate 也能填。掃描範圍、Reps 和 Rounds 仍可改。使用者 2026-12-20 裁定。
+**校準來源。** 各實驗只要求實際使用的 Xπ 或 Xπ/2 有對應 qubit 的校準，readout 取指定 mux 的校準。[CZ amplitude](cz_amplitude/guide.md) 用兩顆的 Xπ，[Conditional phase](conditional_phase/guide.md) 用 target 的 Xπ/2 和 spectator 的 Xπ。表單唯讀顯示這些值，臨時換脈衝須先改校準。CZ 脈衝本身是待調參數，沒有 CZ gate 也能填。掃描範圍、Reps 和 Rounds 仍可改。使用者 2026-12-20 裁定。
 
 **修正條件。** 兩顆都有各自的 3×3 混淆矩陣才修正，否則 Live 和 Analyze 顯示實測比例。串擾弱時聯合 5×5 未必更準，還要新增校準欄位，實際需要時才重議。普通版只修正終端讀出，因為 reset 篩掉的分類沒有留下。Heralded 版同時修正 herald 和終端讀出，有 X mask 時先按 mask 分開修正，再換成準備態。保存原始計數，Analyze 可關閉修正，比例不截到 0–100%。使用者 2026-12-20 裁定。
 
@@ -74,22 +74,10 @@
 
 ## Relaxation wait
 
-| adapter 範圍 | relax_delay 初值 |
-| --- | --- |
-| `two_qubit` 一般版（single-shot GE 除外） | `$mux.module.reset` 有設時 1 µs，否則 5*較長的 T1，缺 T1 時為 150 µs |
-| `two_qubit` heralded 版 | 1 µs，初態由 herald 量出 |
+使用者 2026-12-21 裁定，一般版（single-shot GE 除外）依 `$mux.module.reset` 是否已設定選擇等待初值，以免上一發的激發影響下一發的準備態。Heralded 版直接量出初態。兩版的數值、缺 T1 時的處理與二維掃描時間見 [Relaxation wait](guide.md#relaxation-wait)。
 
-`two_qubit` 兩列由使用者 2026-12-21 裁定：沒有 reset 又固定等 1 µs 時，上一發的激發會留到下一發，準備的態混在一起。二維掃描的時間見 [Two-qubit guide](guide.md#relaxation-wait)。
+## cfg 掃描欄位
 
-## cfg 欄位改名
+Conditional phase 和 Local Z 用 `gate_count`，RB 用 `depth` 和 `seed`。保留的 Heralded 版也用單數。這項命名規則不改 Result、存檔軸名、label 或 unit。
 
-下表的三個一般入口，以及 conditional phase 和 RB 保留的獨立 heralded 入口，已將 cfg 掃描欄位改為單數並各自提升 schema major。
-Result 欄位、儲存軸名與 label／unit 維持原樣。
-這些入口載入舊 major 的 run 時保留 Result 與 metadata，cfg 為 None 並發出 `CfgUnavailableWarning`。
-舊 cfg 不遷移、不提供 alias，也不支援重新分析，避免忽略舊 key 後靜默套用新預設值。
-已移除的獨立 heralded 入口不載入舊 run。現有入口見 [two-qubit 實驗清單](#two-qubit-實驗清單)。
-
-| 實驗 | 舊 cfg 欄位 | 目前欄位 |
-| --- | --- | --- |
-| `two_qubit/conditional_phase`、`two_qubit/local_z` | `gate_counts` | `gate_count` |
-| `two_qubit/rb` | `depths`、`seeds` | `depth`、`seed` |
+舊 cfg 與現行 major 不相容時，依 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)處理。結果相容時回報 `CfgUnavailableWarning`，cfg 為 `None`，不能用它重新分析。理由見[改名與舊 Run](../../../docs/discussions/2026-11-20-experiment-naming-and-display.md#改實驗-cfg-名稱時怎麼處理舊-run)。已移除的獨立 Heralded 入口不載入舊 run。

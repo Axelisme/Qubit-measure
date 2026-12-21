@@ -11,9 +11,13 @@
 - [Flux onetone](flux_onetone/guide.md) 是 survey，不提出校準寫回。
 - [Check](check/guide.md) 是 pump off/on 診斷，run 後 pump 保持 ON。
 
+## Auto optimize 存檔
+
+`jpa/auto_optimize` 保存 `jpa_flux`、`jpa_freq`、`jpa_power`、`jpa_phase` 和 `snr`。`jpa_phase` 是整數索引。`jpa_flux` 保存裝置原生值，單位為 a.u.，不縮放。嚴格載入時拒絕單位為 A 的舊 grouped 變數。
+
 ## JPA adapters
 
-[實驗登錄](../../definitions.py)依校準順序列出這六個入口。各 adapter 設定 `reps`、`rounds` 和 `relax_delay`，等待初值可改，不寫回校準。Freq、Flux、Power 和 Auto optimize 用一倍 T1。它們透過 [`t1_initial_time`](../support/measure/ctx_helpers.py) 讀固定 capture，保留來源名稱或 alias。Form 對 `Expr("<倍率> * <來源路徑>")` 求值，`seed_sources` 記下 expression 和 available 狀態。缺 T1 用 30 µs，值無效時留空，讀取失敗則傳回原錯誤。
+[實驗登錄](../../definitions.py)依校準順序排列。各 adapter 設定 `reps`、`rounds` 和 `relax_delay`，等待初值可改，不寫回校準。Freq、Flux、Power 和 Auto optimize 用一倍 T1。固定 capture 的選源和缺值處理見 [T1 時間尺度](../support/measure/README.md#其他表單初值)與 [`t1_initial_time`](../support/measure/ctx_helpers.py)。
 
 純反射的 Flux onetone 等待 0.1 µs，Check 等待 0.5 µs。Auto optimize 的 sweep `expts` 提示如何分配解析度，flux 使用裝置原生值。
 

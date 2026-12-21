@@ -537,7 +537,7 @@ Core 回傳分析品質，圖依 [R3b](figure-style.md#r3b結果旁寫-fit-品�
 
 兩個 service 都把 proposals 交給 `WritebackService.create_draft`。`analysis_stage` 只呼叫 core，不經 adapter，也不建立 draft。
 
-[振幅 Rabi](#振幅-rabi-寫回)的 adapter 在建立持久脈衝 Spec 前檢查擬合 gain。超過滿刻度只略過該 pulse 與其 slot，不修改分析值，也不放寬 Spec 的驗證。
+建立持久脈衝 Spec 前的 gain 檢查見[振幅 Rabi 寫回](#振幅-rabi-寫回)。
 
 Ramsey 的 qubit 頻率候選是同次 Run 的 π/2 載波 + 實際相位斜坡 − 擬合條紋頻率。
 條紋頻率沒有正負號，載波加斜坡後再加或減條紋都符合資料。候選採減號分支，預期使用大於真正失諧的正斜坡。
@@ -545,11 +545,9 @@ Ramsey 的 qubit 頻率候選是同次 Run 的 π/2 載波 + 實際相位斜坡 
 一般與讀出鏈 Ramsey 也傳入條紋頻率的標準誤。標準誤不是有限值或大於條紋頻率時同樣不勾選；斜坡和誤差檢查都未通過時列出兩個原因。
 Mux 的額外檢查見 [Mux Ramsey](mux/README.md#mux-ramsey)。
 
-[Readout-chain T1](chain/t1/guide.md) 的寫回候選是 `$qubit.t1`（µs）、`$qubit.ext.thermal_e_population` 與三態結果的 `$qubit.ext.thermal_f_population`（分數）。各候選帶估計值與一個標準誤，說明與 `note` 都是 `{標籤} ({單位}) — {Status}`。熱布居預先勾選。T1 的標準誤不大於 T1 才預先勾選。未收斂時仍提出這些候選。
+[讀出鏈 T1 寫回](chain/README.md#t1-寫回)列出熱布居、T1 與樣本紀錄的提案和預選條件。
 
-有裝置快照且已綁定 `$qubit` 時，另提出 T1 樣本紀錄。`t1_us` 是估計值，`t1_err_us` 是標準誤，兩者都以 µs 保存。樣本紀錄的預選狀態跟 T1 相同。
-
-已分類 counts 的 Analyze 只可使用該次保存的 confusion matrix。Saved-matrix reader 處理奇異矩陣；數值 solver 若發現有效點解成非有限值，整次回到分類比例。兩種情形各警告一次，不因只缺 shot SEM 取消校正。畫圖、摘要和寫回使用同一份分析資料，不各自重新判斷校正。Raman 與 STIRAP 的 Run 仍要求 centroid3，Analyze 只要完整 saved cfg 與合規 counts 即可在缺 classifier 時出圖；錯型仍拒絕。
+已分類 counts 的 Analyze 只可使用該次保存的 confusion matrix。Saved-matrix reader 處理奇異矩陣；數值 solver 若發現有效點解成非有限值，整次回到分類比例。兩種情形各警告一次，不因只缺 shot SEM 取消校正。畫圖、摘要和寫回使用同一份分析資料，不各自重新判斷校正。缺 classifier 時的分析條件見 [Raman 與 STIRAP](twotone/README.md#raman-與-stirap)。
 
 [Singleshot GE adapter](singleshot/ge/gui.py) 與 [mux GE adapter](mux/singleshot_ge/gui.py) 以
 [`support.singleshot.ge_review`](support/singleshot/ge_review.py) 的
@@ -673,4 +671,4 @@ agent / human 判讀，guide 不暗示用自動 fidelity gate 代替判斷。
 
 ## 振幅 Rabi 寫回
 
-[讀出鏈](chain/amp_rabi/guide.md#next-step)、[TwoTone](twotone/rabi/amp_rabi/guide.md)與 [Mux](mux/amp_rabi/guide.md)的振幅 Rabi 都保留完整的擬合圖與數值。擬合 gain 大於滿刻度（1）時，不提出對應的脈衝和 slot。`ext.pi_product` 仍用擬合的 π gain 乘原脈衝長度，π gain 超過滿刻度時會附註。Mux 分別判斷每個 qubit。
+[讀出鏈](chain/amp_rabi/guide.md#next-step)、[TwoTone](twotone/rabi/amp_rabi/guide.md)與 [Mux](mux/amp_rabi/guide.md)的振幅 Rabi 都保留完整的擬合圖與數值。Adapter 在建立持久脈衝 Spec 前檢查擬合 gain。大於滿刻度（1）時，不提出對應的脈衝和 slot，也不放寬 Spec 驗證。`ext.pi_product` 仍用擬合的 π gain 乘原脈衝長度，π gain 超過滿刻度時會附註。Mux 分別判斷每個 qubit。

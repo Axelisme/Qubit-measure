@@ -58,14 +58,14 @@ readout role 的 proposal；`readout_rf` 是 target name，不是新的 role id�
 readout length、trigger timing 等欄位都沿用 snapshot。`source.cfg is None` 或
 readout 不是 pulse readout 時，module writeback graceful skip，只保留 parameter items。
 
-`onetone/freq` 的 `fit_bg_amp_slope` 預設開啟，`fit_bg_phase_curvature` 預設關閉；
+`fit_bg_amp_slope` 與 `fit_bg_phase_curvature` 的 GUI 和 Python 預設值見[分析初值](#freq-的-hanger-初值與-delay)。
 兩者是獨立選項。fake one-tone 的兩個選項預設都關閉。只有啟用的項才進入
 raw-complex refinement；未啟用項固定為零。若 Hanger fit 的 `Qi=None`，consumer 依
 `qi_status` 呈現診斷，不將它當成數字，也不因 derived Qi 不可解釋就否決整個 fit。
 
-兩種模式都把表單的電延遲當 seed。留白時以 100 µs 為上限自動搜尋，不重讀 capture。依[投影路徑與 seed 規則](#freq-的-hanger-初值與-delay)判定 delay 能否寫回。等距 alias、未區分的分支或先驗衝突只移除投影擬合的 delay 提案。
+兩種模式都把表單的電延遲當 seed。留白時以 100 µs 為上限自動搜尋，不重讀 capture。只有 One pole 會提出 delay 寫回，依[投影路徑與 seed 規則](#freq-的-hanger-初值與-delay)判定 delay 能否寫回。等距 alias、未區分的分支或先驗衝突只移除投影擬合的 delay 提案。
 
-兩條路徑都要求有可辨識的 saved pulse route，才提出 `$resonator.ext.edelay`。
+One pole 的投影與非投影擬合都要求有可辨識的 saved pulse route，才提出 `$resonator.ext.edelay`。
 這一列的值是 `{edelay, res_ch, ro_ch}`，因此 delay 與 route 一起接受或略過。
 沒有 cfg snapshot 的舊資料仍可分析，但不提出 route calibration。Worker 只產生 proposal，
 `ContextService` 在 preview／Apply 後負責寫入。One pole core 若收到明確固定的 delay，不搜尋分支。
@@ -78,6 +78,10 @@ Homophasal 的 r_f、rf_w、theta0 必填，分別以 resonator.freq、resonator
 resonator.ext.theta0 作初值。缺來源或無法求值時留空。
 可求值但無效的值保留並顯示驗證錯誤，阻止提交，由 core 驗證，不新增 adapter 驗證。
 Adapter 的 run 將頂層 sampling 輸入轉回 core 的 sampling_mode 與 homophasal，widget 不特判實驗。
+
+## FluxDep 存檔
+
+`onetone/flux_dep` canonical axes 是 `(freqs, values)`，signals shape 是 `(Nflux, Nfreq)`。
 
 ## One-tone adapters
 

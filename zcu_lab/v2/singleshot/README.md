@@ -31,10 +31,7 @@ AC Stark 回 AcStarkAnalysis，另有 explicit source／AcStarkPlotOptions 的 p
 Ground／Excited／Other 即時熱圖與 current trace 放本次 measurement 圖的面板。
 其餘分析沿用各自 nullable cfg 契約。
 分類 consumers 從 RunRecord.cfg.readout.classifier 取得參數，build 後解析 Classify 再交 `run_acquire_summed`。
-Counts 保存各 round 完整計數總和，live 與 analyze 才除以每點總計數，analysis 保留取得的 Other。
-需要 Other 時要求 circle 與 radius，linear／centroid3 無法表達 Other。
-舊比例資料缺 counts 時拒絕，不能由比例推算計數。
-GUI confusion correction 只讀 saved readout matrix，缺 cfg／classifier／matrix 時略過。
+計數累加、正規化、缺 counts 時拒載和讀出修正見 [Measure 分類契約](../measure-authoring.md#執行與分析契約)。分析保留取得的 Other。linear 與 centroid3 不能表示 Other。
 Rabi 與 Check 保留單 ADC raw IQ，Rabi 無 classifier 仍可 Run／fit。
 Classifier 複數持久格式由 cfg_model 與 core complex codec 擁有。
 
@@ -72,7 +69,7 @@ Run 回純 Result，analyze 接 RunRecord 與 ResetCheckAnalyzeOptions，回 Res
 Amp Rabi 串接各 round 的 raw IQ，reset-check 累加各 round 的 class counts。
 
 Singleshot Amp／Len Rabi、Check、ResetCheck、AC Stark 的 run 回傳 RunRecord，FIT 使用 explicit source／typed options／Plots，不在 GUI 數值結果保存 Figure。Rabi 保留完整 numeric fit 供共同 calibration writeback 判斷；ResetCheck 只投影 populations summary，不推導 reset fidelity。[Check 的 `CheckExp.analyze`](check/core.py) 從保存的 readout classifier 取 GE centers；[AC Stark 的 Analyze 接線](ac_stark/gui.py) 從固定參數來源取 chi／kappa／cutoff，再交 core options。
-Singleshot T1／Tone／Tone sweep adapters 將同次 cfg／Result 配成 RunRecord。Analyze 使用保存的 readout 校準，向本次 Plots 發布 fit 圖。普通 T1 與固定 tone 版回傳同一型別，含 `t1`、`t1_b` 和同次 joint fit 的 `fit_quality`。兩版各自以主模 `t1` 提案寫回 `$qubit.t1` 與 `$qubit.ext.t1_with_tone`。Tone sweep 不回傳數值摘要或 writeback；光子數換算參數讀取分析的固定來源。
+Singleshot T1／Tone／Tone sweep adapters 將同次 cfg／Result 配成 RunRecord。Analyze 使用保存的 readout 校準，向本次 Plots 發布 fit 圖。[普通 T1 與固定 tone](#mist-與-t1)各自以主模 `t1` 提案寫回 `$qubit.t1` 與 `$qubit.ext.t1_with_tone`。Tone sweep 不回傳數值摘要或 writeback；光子數換算參數讀取分析的固定來源。
 Singleshot MIST Freq／Power／PreFreq／FreqPower adapters 將 cfg 與 Result 配成 RunRecord。FIT 使用 explicit source 與 typed options，只提交空數值結果，fit 圖另交 Plots。只有 Power 使用 ac_stark_coeff／log_scale，FreqPower 不轉交無作用的參數。
 
 上述 MIST adapters、固定 tone T1、Tone sweep、ResetCheck 和 AC Stark 從 Analyze 來源的 `RunRecord.cfg.readout` 呼叫 [`readout_confusion_matrix`](../support/singleshot/util.py)，不讀目前 point 的讀出校準。直接呼叫 core 並提供 `options.confusion_matrix` 時，caller 也須從同一來源經該 reader 取得矩陣或 `None`，不可傳未經 reader 的矩陣或使用目前 point 的值。普通 T1 在 core 讀取同一來源。

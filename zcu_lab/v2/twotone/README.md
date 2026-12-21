@@ -26,12 +26,12 @@ Singleshot 的初態、joint fit 與校準條件見 [Singleshot 初態](../singl
 
 Reset adapters 將同次 cfg／Result 配成 RunRecord，FIT 使用 explicit source 與本次 Plots。
 SingleToneFreq、DualToneFreq、DualTonePower、BathFreqGain 與 BathPhase 將本次分析純量
-依原順序寫到 `$qubit.ext.*`。七個 default readers 從固定 capture 的 ext 建立 tested_reset
+依原順序寫到 `$qubit.ext.*`。各 default reader 從固定 capture 的 ext 建立 tested_reset
 或 sweep，missing/null/invalid 沿既有 lowering 失敗。BathFreqGain 保留 resonator/rabi seed。
 SingleToneFreq 只換本次 tested_reset 的 frequency，DualTonePower 只換兩 gain，BathPhase
 獨立複製兩 variant，只換 max/ground 與 min/excited phase。其他完整 schema 欄位保留，
 不以 ext 或舊 library module 覆蓋實測 cfg，也不加缺 ext gate。
-三個 finisher 提出 `$qubit.reset.reset_10`、`reset_120` 或 `reset_bath`/`reset_bath_e`
+SingleToneFreq、DualTonePower 與 BathPhase 提出 `$qubit.reset.reset_10`、`reset_120` 或 `reset_bath`/`reset_bath_e`
 固定 roots，以及可選的 `$qubit.module.reset` row。Slot 值是同份 capture 解析的具體 root，
 bath 預設 ground。Cfg 或 capture 為 None 時只保留純量，source/alias/materialization
 錯誤仍傳播。三個 length adapter 無 fit，返回空 proposal collection，不提 cfg-only module。
@@ -94,10 +94,17 @@ readout role proposal。有 capture 時，module 後新增 `$resonator.module.re
 ADC window 設為 `best_ro_length`。Waveform length 比 ADC window 長 0.03 µs，
 使用 `zcu_lab.templates.READOUT_LENGTH_MARGIN_US`。Trigger offset 沿用 Run snapshot。
 
+## 掃描軸與存檔變數
+
+Grouped CPMG variables 是 lengths／signals，axes 是 Time Index、Number of Pi，lengths 在盤上為 s、記憶體為 us。
+RO auto-optimize variables 是 readout_freq／readout_gain／readout_length／snr。
+
+Bath reset freq-gain 的四點 pi/2 tomography phase 是第三 sweep axis，shape 為 `(4, Ngain, Nfreq)`。
+Length 的 phase 是第二 axis，shape 為 `(Nlength, 4)`。
+
 ## T1 格點
 
-`twotone/time_domain/t1` 的 uniform 隨 RunRecord 保存。False 保原 start／stop／expts 視窗，
-由 runtime 在硬體量化前配置 delay；格點 collision 提示擴大 span 或減少 points，不靜默減點。
+[T1 的 `sampling`](time_domain/t1/core.py) 隨 RunRecord 保存。`linear` 用等距掃描，`decay` 在 start／stop 視窗內配置非等距的 expts 個延遲。硬體量化後格點重合時，擴大範圍或減少點數，不靜默減點。
 
 ## T1 covariance
 
@@ -106,6 +113,10 @@ ADC window 設為 `best_ro_length`。Waveform length 比 ADC window 長 0.03 µs
 Result 保存 float64 `sums`，形狀為（delay, pre, post）。Grouped spec 從內層軸宣告，
 所以先列 `post_readout_features`，再列 `pre_readout_features` 與時間。
 Live 投影與 Analyze 擬合都用狀態改變機率，只有 Analyze 提出 `$qubit.t1` 寫回。
+
+## Raman 與 STIRAP
+
+Run 要求 centroid3。Analyze 有完整 saved cfg 與合規 counts 時，即使缺 classifier 也可出圖，型別錯誤仍拒絕。
 
 ## 頻譜與時間掃描
 

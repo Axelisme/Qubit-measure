@@ -74,12 +74,12 @@ Result 用複數名，如 `delays`、`gains`、`freqs`、`depths`；沒有自然
 只有單一計數 N、由它推導 0 到 N 的軸時，cfg 用 `n_<軸名>`，軸與 loop 用該量的名字。
 此軸包含 0 與 N，共 N+1 點，`add_loop` 與 Result 使用相同軸名。
 
-Two-qubit 的例外見 [cfg 欄位改名](two_qubit/README.md#cfg-欄位改名)。
+單數命名的例子見 [Two-qubit cfg 掃描欄位](two_qubit/README.md#cfg-掃描欄位)。
 
 新實驗的軸 label 沿用同一個字，如 `Delay`。既有存檔 label／unit 保持不變以便載入舊檔。
 Module 名稱等於提供設定的 cfg 欄位名，例如 `Pulse("qub_pulse", cfg.qub_pulse)`。
 欄位名寫角色，如 `stark_tone`、`probe`，角色對稱時才用 `gain1`／`gain2`。
-持久 cfg 改名或移除欄位時，依 [ADR-0063](../../docs/adr/0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉 提升 `cfg_schema_version` 的 major，並記錄舊檔的讀取方式。
+持久 cfg 改名或移除欄位時，依 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本) 提升 `cfg_schema_version` 的 major，並記錄舊檔的讀取方式。
 
 Cfg 依序放播放順序的 modules、外到內的掃描量、取樣方式、取數欄位。
 Form 預設按 cfg 宣告順序顯示，adapter 有獨立輸入型別時按該型別排序。
@@ -129,11 +129,11 @@ Scale 定義為 `disk = memory * scale`，MHz→Hz 用 1e6，us→s 用 1e-6，�
 Z 各維度須匹配軸長，固定軸也計入；load 不將固定值寫進 Result。
 `GroupedAxesSpec` 的 `VariableAxisSpec` 全用 keyword，`VariableZSpec` 只有 field_name 可用位置參數。
 `VariableAxisSpec.generated_arange(label=..., unit=...)` 也用 keyword。
-可選 native 變數與 Labber 選集各自宣告，見 [ADR-0063](../../docs/adr/0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉。
+可選 native 變數與 Labber 選集各自宣告，見 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 Run 時才定出的固定值，例如實際 detune 或起點時長，用 [`run_values` 宣告](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)，不放進 `vars`。
 單變數映射見 [PowerExp.AXES_SPEC](twotone/power_dep/core.py)，二維硬體掃描見 [FreqGainExp.AXES_SPEC](twotone/ro_optimize/freq_gain/core.py)。
 
-Native HDF5 的變數名（`VariableSpec.variable` 或 `AxesSpec.data_variable`）與存檔軸的 `label` 都是結果格式的一部分，不是圖上的標籤。Cfg 改名與舊檔相容性見 [ADR-0063](../../docs/adr/0063-persistence-ownership.md)〈歷史 Load 與 cfg 版本〉。現行例子見 [Two-qubit 持久名稱](two_qubit/README.md#two-qubit-持久名稱)。
+Native HDF5 的變數名（`VariableSpec.variable` 或 `AxesSpec.data_variable`）與存檔軸的 `label` 都是結果格式的一部分，不是圖上的標籤。Cfg 改名與舊檔相容性見 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。現行例子見 [Two-qubit 持久名稱](two_qubit/README.md#two-qubit-持久名稱)。
 
 [round_zcu.py](../../lib/zcu_tools/experiment/v2/utils/round_zcu.py) 的 `sweep2array` 展開量化座標。
 
@@ -215,17 +215,13 @@ Readout power 的八分支 QND、native tag、指標與 gain 選擇見 [Power gu
 ### 版本實驗的資料形狀
 
 以下軸序指 Result-native shape，spec axes 仍是 inner-first。
-Grouped CPMG variables 是 lengths／signals，axes 是 Time Index、Number of Pi，lengths 在盤上為 s、記憶體為 us。
-RO auto-optimize variables 是 readout_freq／readout_gain／readout_length／snr。
-JPA auto-optimize variables 是 jpa_flux／jpa_freq／jpa_power／jpa_phase／snr，phase 為 integer index。
-Jpa_flux 是 device-native value，unit a.u.、identity scale；strict loader 拒絕舊 grouped variable 的 unit A。
+Grouped 變數見 [Twotone 的 CPMG 與讀出搜尋](twotone/README.md#掃描軸與存檔變數)、[JPA Auto optimize](jpa/README.md#auto-optimize-存檔)。
 Grouped 頻率與時間在盤上為 Hz／s，typed loader 回復 MHz／us。
-`onetone/flux_dep` canonical axes 是 `(freqs, values)`，signals shape 是 `(Nflux, Nfreq)`。
+單音偏壓掃描的軸序見 [One-tone FluxDep](onetone/README.md#fluxdep-存檔)。
 舊 Labber Frequency MHz/Hz、Yoko flux 軸、ADC unit channel 由 [離線 migrations](../../migrations/README.md#legacy-resultdatabase--native-storage) 轉換。
 Runtime／GUI 僅載入符合 spec 的 native 資料，legacy npz、sidecar 與 Labber 匯出不屬 native 格式。
 
-Bath reset freq-gain 的四點 pi/2 tomography phase 是第三 sweep axis，shape 為 `(4, Ngain, Nfreq)`。
-Length 的 phase 是第二 axis，shape 為 `(Nlength, 4)`。
+Bath reset 的 tomography phase 位置見 [Twotone 掃描軸](twotone/README.md#掃描軸與存檔變數)。
 CKP 的 prepared state 是 initial_states，GE 是 prepared_states，GE raw IQ shape 為 `(2, Nshot)`。
 分類 counts 的 population_states=[0, 1, 2] 是最內層軸，保存完整 g/e/other：
 
