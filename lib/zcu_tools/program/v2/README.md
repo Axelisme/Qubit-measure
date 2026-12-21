@@ -93,7 +93,7 @@ builder.emit(PulseReadout("readout", readout_cfg, freq=freq, gain=gain))
 
 作者只能改寫自己要來的 register。直接寫 `r3` 這類實體名稱，可能改到編譯器放的掃描值。作者自己要的資源永遠獨立，因為作者可能改寫它：每次 `add_reg` 都拿到自己的 register，除非用 `allow_reuse=True` 借用既有的；每次 `add_dmem` 和 `LoadValue` 都拿到自己的 DMEM 區段。編譯器只替 QICK 和本 package 裡確定只讀時間的 macro 共用 register。自訂子類在 `preprocess` 取得的 register 一律獨立。
 
-同一個 loop 的查表時間合併後，結果一律在編譯期逐點算好，再照上面的規則決定放哪裡。原來的值已在 register 裡時，也不改在板上比較。DMEM 不夠時拋 `TProcMemoryError`。共用 register 由 [`ProgramResourcesMixin`](resources.py) 負責，波形欄位由 [`MarkedOpenLoop`](macro/structure.py) 負責。`TimelineProgramV2` 用 [`RuntimeEnd`](_timeline_runtime.py) 和 [`CycleTable`](table_param.py) 表示編譯期的時間。
+同一個 loop 的查表時間合併後，結果一律在編譯期逐點算好，再照上面的規則決定放哪裡。原來的值已在 register 裡時，也不改在板上比較。DMEM 不夠時拋 `TProcMemoryError`。[`ProgramResourcesMixin`](resources.py) 決定時間和波形掃描能否用固定步長，並配置 register 和 DMEM。[`MarkedOpenLoop` 和 `MarkedCloseLoop`](macro/structure.py) 提供波形欄位的硬體限制，記錄各 loop 的更新目標並在收尾執行更新。`TimelineProgramV2` 用 [`RuntimeEnd`](_timeline_runtime.py) 和 [`CycleTable`](table_param.py) 表示編譯期的時間。
 
 直接繼承 `MyProgramV2` 的 Program 沿用 QICK 的時間算法，它比較整段掃描的範圍，不逐點比較。因此會推進 reference 或記錄 channel 結尾的查表時間拋 `TypeError`，要改用 `TimelineProgramV2`：`delay`、`delay_auto`、`pulse` 的起點與長度，以及 ADC `trigger` 的起點。查表的頻率、相位和 gain 可以用。`pulse_by_reg` 和 `send_readoutconfig` 不記錄結尾，起點可以用查表。起點只在直接加進程式的 pulse 和 trigger 上檢查；自訂 macro 在自己內部再執行的 pulse 若起點早於前一個輸出的結尾，檢查不到。
 

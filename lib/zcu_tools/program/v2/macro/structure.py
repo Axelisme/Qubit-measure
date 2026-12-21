@@ -1,6 +1,5 @@
 """Native QICK operations annotated without replacing their control shell."""
 
-from collections.abc import Sequence
 from copy import copy
 
 from qick.asm_v2 import (
@@ -82,18 +81,6 @@ def writes_wave_memory(macro: Macro) -> bool:
     return isinstance(macro, WriteWmem)
 
 
-def _rotated_table(prog, values: Sequence[int]) -> int:
-    """Return the DMEM offset of values rotated by one row, sharing equal tables.
-
-    Only for tables the compiler reads at loop ends. Author data allocated with
-    add_dmem is never shared because its owner may rewrite it.
-    """
-    rotated = tuple((v + 2**31) % 2**32 - 2**31 for v in (*values[1:], values[0]))
-    if rotated not in prog.loop_table_offsets:
-        prog.loop_table_offsets[rotated] = prog.add_dmem(rotated)
-    return prog.loop_table_offsets[rotated]
-
-
 class SourcePulse(Pulse):
     """Native Pulse with a diagnostic source_name around its full expansion.
 
@@ -137,11 +124,13 @@ class MarkedOpenLoop(OpenLoop):
                 raw = getattr(wave, par)
                 if not isinstance(raw, TableRawParam) or raw.loop != self.name:
                     continue
-                raw.to_steps(prog.loop_dict)
-                step = raw.even_step
-                needs_step = step != 0 and par in _UNSTEPPED
-                if step is None or needs_step or prog.body_writes_waves:
-                    fields[field] = _rotated_table(prog, raw.values)
+                step = prog.table_step(
+                    raw,
+                    can_increment=par not in _UNSTEPPED,
+                    must_reload=prog.body_writes_waves,
+                )
+                if step is None:
+                    fields[field] = prog.loop_table_offset(raw)
                 elif step:
                     # QICK finds the field through par and keeps steps on the
                     # parameter, which the author may have used elsewhere too.
@@ -210,7 +199,7 @@ class MarkedCloseLoop(CloseLoop):
             if address not in tables:
                 raw.to_steps(prog.loop_dict)
                 tables[address] = {
-                    "offset": _rotated_table(prog, raw.values),
+                    "offset": prog.loop_table_offset(raw),
                     "values": raw.values,
                 }
                 prog.add_reg(name="scratch", allow_reuse=True)

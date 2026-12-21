@@ -26,6 +26,7 @@ from zcu_tools.program.v2 import (
     TimelineProgramV2,
     ir,
 )
+from zcu_tools.program.v2.ir.instructions import MetaInst
 from zcu_tools.program.v2.modules import LoadValue
 from zcu_tools.program.v2.modules.pulse import PulseCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
@@ -458,6 +459,74 @@ def test_a_custom_pulse_may_write_what_it_owns(macro: type[Pulse]) -> None:
     )
     assert gains(analyze(HandWritten(body, reps=2)).shots) == words * 2
     assert gains(NativeLow(body).relative_shots()) == words * 2
+
+
+@pytest.mark.parametrize("uneven", [False, True])
+def test_all_wave_fields_follow_their_words_on_both_programs(uneven: bool) -> None:
+    rows = [
+        (100, 30, 10, 50, 40, 1),
+        (110, 25, 12, 55, 44, 2),
+        (135, 10, 19, 67, 53, 4) if uneven else (120, 20, 14, 60, 48, 3),
+    ]
+
+    def body(prog: HandWritten | NativeLow) -> None:
+        wave = Waveform(0, 0, 0, 0, 0, 0)
+        fields = ("freq", "phase", "env", "gain", "length", "conf")
+        for field, words in zip(fields, zip(*rows, strict=True), strict=True):
+            setattr(wave, field, TableRawParam("point", words))
+        prog.add_raw_pulse("x", [wave], gen_ch=1)
+        # Register playback does not ask native QICK to order a table length.
+        prog.add_reg(name="address")
+        prog.write_reg(dst="address", src=0)
+        prog.pulse_by_reg(1, "address")
+
+    for prog in (HandWritten(body, reps=2), NativeLow(body)):
+        shots = (
+            analyze(prog).shots
+            if isinstance(prog, HandWritten)
+            else prog.relative_shots()
+        )
+        assert [e.wave_words for shot in shots for e in shot.events] == rows * 2
+        # Only env and conf need loads for even steps.
+        memory = prog.compile_datamem()
+        assert memory is not None and len(memory) == (18 if uneven else 6)
+
+
+def test_wave_and_register_share_words_but_update_on_their_own_loop() -> None:
+    words = (20, 31, 47)
+
+    class Nested(HandWritten):
+        def _initialize(self, cfg: None) -> None:
+            super()._initialize(cfg)
+            self.add_loop("inner", 3)
+
+    def body(prog: HandWritten) -> None:
+        outer = TableRawParam("point", words)
+        inner = TableRawParam("inner", words)
+        prog.add_reg(name="also", init=inner)
+        prog.add_raw_pulse("x", [Waveform(outer, inner, 0, 50, 40, 0)], gen_ch=1)
+        prog.pulse(ch=1, name="x", t=0)
+
+    prog = Nested(body)
+    for rebuild in (False, True):
+        if rebuild:
+            recompile(prog)
+        np.testing.assert_array_equal(prog.compile_datamem(), [31, 47, 20])
+        assert [e.wave_words for s in analyze(prog).shots for e in s.events] == [
+            (freq, phase, 0, 50, 40, 0) for freq in words for phase in words
+        ]
+        loops = {
+            inst.name: inst.info
+            for record in prog.compiled_stream.records
+            if isinstance(inst := record.instruction, MetaInst)
+            and inst.type == "LOOP_START"
+        }
+        assert loops["point"]["tables"] == {0: {0: 0}}
+        assert loops["point"]["register_tables"] == {}
+        assert loops["inner"]["tables"] == {0: {1: 0}}
+        assert loops["inner"]["register_tables"] == {
+            prog.reg_dict["also"].full_addr(): {"offset": 0, "values": words}
+        }
 
 
 def test_a_field_equal_at_every_point_uses_no_data_memory() -> None:

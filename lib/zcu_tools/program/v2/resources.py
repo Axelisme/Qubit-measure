@@ -56,6 +56,8 @@ class _TimeReader:
 class ProgramResourcesMixin(QickProgramV2):
     """Add int32 dmem, shared compiler sweep registers and protected readout routes.
 
+    loop_table_offsets maps rotated signed int32 words to their shared DMEM
+    offset for compiler-owned loop loads, independent of the updating loop.
     Base of every v2 program. Other QICK declaration and compilation behavior
     is unchanged. Arguments pass to QickProgramV2.
     """
@@ -73,6 +75,7 @@ class ProgramResourcesMixin(QickProgramV2):
     def _init_declarations(self) -> None:
         # QICK starts every build here, so a rebuild never keeps the last one's data.
         self._dmem_buffer: list[int] = []
+        self.loop_table_offsets: dict[tuple[int, ...], int] = {}
         self._template_names: set[str] = set()
         self._protected_gen_routes: dict[int, str] = {}
         self._protected_ro_routes: dict[int, str] = {}
@@ -205,6 +208,41 @@ class ProgramResourcesMixin(QickProgramV2):
             self._line_registers[line] = self.add_reg(init=init)
         return self._line_registers[line]
 
+    def table_step(
+        self,
+        raw: TableRawParam,
+        *,
+        can_increment: bool = True,
+        must_reload: bool = False,
+    ) -> int | None:
+        """Validate the loop and return a fixed word increment, or None for DMEM.
+
+        Set can_increment=False for fields without an adder. An untouched
+        constant needs no increment even on those fields.
+        Set must_reload when a body write could invalidate the previous word.
+        Raise ValueError for an unknown loop or mismatched point count.
+        """
+        raw.to_steps(self.loop_dict)
+        if must_reload:
+            return None
+        step = raw.even_step
+        if step == 0 or can_increment:
+            return step
+        return None
+
+    def loop_table_offset(self, raw: TableRawParam) -> int:
+        """Store a validated table for loop-end loads and return its DMEM word offset.
+
+        The initial word is already in the register or WMEM. Rotate it to the
+        final row for reset. Only compiler-owned loads share the same bit patterns.
+        The native loop reserves its own load scratch register.
+        """
+        words = raw.values
+        rotated = tuple((v + 2**31) % 2**32 - 2**31 for v in (*words[1:], words[0]))
+        if rotated not in self.loop_table_offsets:
+            self.loop_table_offsets[rotated] = self.add_dmem(rotated)
+        return self.loop_table_offsets[rotated]
+
     def table_operand(
         self, table: CycleTable, *, allow_literal: bool = True
     ) -> TimeOperand:
@@ -224,8 +262,7 @@ class ProgramResourcesMixin(QickProgramV2):
         if shared is not None:
             return TimeOperand(*shared)
         raw = TableRawParam(table.loop, table.words)
-        raw.to_steps(self.loop_dict)
-        step = raw.even_step
+        step = self.table_step(raw)
         # A linear sweep steps once past its last point before it resets.
         if step is None or abs(table.words[-1] + step) >= 2**31:
             register = self.add_reg(init=raw)
