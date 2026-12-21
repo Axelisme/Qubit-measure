@@ -1,4 +1,4 @@
-"""Fit each role's local Z phase and review the correction pair."""
+"""Fit the phase each CZ adds to either qubit and review the correction pair."""
 
 from dataclasses import replace
 from typing import Annotated
@@ -17,7 +17,7 @@ from zcu_tools.mcp.measure.recipe_api import (
 )
 
 from zcu_lab.recipes.two_qubit_helpers import TwoQubitTarget, apply_selected_writeback
-from zcu_lab.v2.two_qubit.local_z.core import LocalZAnalysis, LocalZFit
+from zcu_lab.v2.two_qubit.local_z import LocalZAnalysis, LocalZFit
 
 
 class LocalZInputs(RecipeInputs):
@@ -31,7 +31,7 @@ class LocalZInputs(RecipeInputs):
     overrides: Overrides
     gate_count: list[Annotated[int, Field(strict=True, ge=0)]] | None | Keep = Field(
         KEEP,
-        description="Form CZ gates per shot (count): consecutive nonnegative train lengths, including zero.",
+        description="Form CZ gates per shot (count): three or more nonnegative numbers of CZ gates in steps of one, as in [0, 1, 2, 3, 4].",
     )
     reps: int | None | Keep = Field(
         KEEP,
@@ -44,15 +44,15 @@ class LocalZInputs(RecipeInputs):
 
 
 class LocalZReport(RecipeReport):
-    """Owner's phase-line fits by role, with no shared fit quality."""
+    """Owner's fits by role, with no shared fit quality."""
 
     qubit1: LocalZFit | None = Field(
         default=None,
-        description="Analyze fits[0]: Qubit1 phase slope, opposite-sign correction, fit quality or failure reason.",
+        description="Analyze fits[0]: Qubit1 phase per CZ, opposite-sign correction, fit quality or failure reason.",
     )
     qubit2: LocalZFit | None = Field(
         default=None,
-        description="Analyze fits[1]: Qubit2 phase slope, opposite-sign correction, fit quality or failure reason.",
+        description="Analyze fits[1]: Qubit2 phase per CZ, opposite-sign correction, fit quality or failure reason.",
     )
 
 
@@ -76,10 +76,10 @@ async def two_qubit_local_z(
     """Sweep CZ gate counts and fit one phase line in degrees for each role.
 
     See [Read the figures](../v2/two_qubit/local_z/guide.md#read-the-figures).
-    Set gate_count as a list of consecutive nonnegative integers. Omission
-    keeps the Reset value; explicit null passes to the Form. Use overrides for
-    pulses, readout and reset. Ask about the Primary correction pair only if
-    both fits give corrections. Save after a completed Run, even without a pair.
+    Set gate_count as three or more nonnegative integers in steps of one. Omission
+    keeps the Reset value; explicit null passes to the Form. Use overrides for the
+    gate and reset. Ask about the Primary correction pair only if both fits give
+    corrections. Save after a completed Run, even without a pair.
     """
     tab = session.open_tab(
         "two_qubit/local_z",

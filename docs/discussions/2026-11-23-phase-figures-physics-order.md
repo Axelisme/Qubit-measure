@@ -21,6 +21,8 @@ basis:
 
 使用者 2026-12-20 裁定取代兩版 Conditional phase 的圖，不再畫 Bloch 向量和診斷圖。現在上半畫各 CZ 次數的條件相位減 180° × 次數，下半畫每個 CZ 的條件相位和三次曲線。相位怎麼由 X、Y 算出改寫在[指南](../../zcu_lab/v2/two_qubit/conditional_phase/guide.md#how-x-and-y-become-a-phase)。
 
+同一裁定也取代兩版 Local Z 的圖。現在 Run 和 Analyze 各一張累積相位圖，不畫向量、contrast 或殘差。推導改寫在 [Local Z 指南](../../zcu_lab/v2/two_qubit/local_z/guide.md#how-x-and-y-become-a-correction)。
+
 ## 從觀測量推到 π 交點
 
 使用者看不懂 heralded Conditional phase 的 Analyze 與 Live，也看不懂 Local Z，選重排時要求先解釋實驗原理。舊 Analyze 把 π 交點放在 ±180° 的接縫，另圖分列的兩條斜率還得自行相減。Herald 熱圖固定 0–1，Live 只畫 X/Y。只修視窗、改畫斜率差和縮色階，可以看交點，但向量、累積相位與斜率仍分在不同圖，看不出條件相位如何從投影算來。

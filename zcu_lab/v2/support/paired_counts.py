@@ -11,7 +11,6 @@ errors. The matrices are taken as exact.
 """
 
 from dataclasses import dataclass
-from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -235,38 +234,3 @@ def joint_probabilities(counts: NDArray[np.float64]) -> NDArray[np.float64]:
     """Normalize terminal (..., 3, 3) counts over both qubits, including other."""
     total = counts.sum(axis=(-2, -1), keepdims=True)
     return np.divide(counts, total, out=np.full_like(counts, np.nan), where=total != 0)
-
-
-def qubit_marginal_axis(target: Literal["qubit1", "qubit2"]) -> int:
-    """Return the other qubit's terminal axis to sum out for the named target.
-
-    Terminal axes are Qubit1 then Qubit2. An invalid target raises ValueError.
-    """
-    if target not in ("qubit1", "qubit2"):
-        raise ValueError("target must be qubit1 or qubit2")
-    return -1 if target == "qubit1" else -2
-
-
-def qubit_marginal_probabilities(
-    counts: NDArray[np.float64], target: Literal["qubit1", "qubit2"]
-) -> NDArray[np.float64]:
-    """Return (..., 3) P_g/P_e/P_other for the named qubit position.
-
-    counts ends in terminal Qubit1 then Qubit2. Other contributes to the
-    denominator. Empty or unmeasured points yield NaN; invalid targets raise
-    ValueError.
-    """
-    axis = qubit_marginal_axis(target)
-    return joint_probabilities(counts).sum(axis=axis)
-
-
-def qubit_sigma(
-    counts: NDArray[np.float64], target: Literal["qubit1", "qubit2"]
-) -> NDArray[np.float64]:
-    """Return target's (N_e - N_g)/N_total from terminal Qubit1 × Qubit2 counts.
-
-    Include other in N_total. Empty or unmeasured points yield NaN; invalid
-    targets raise ValueError.
-    """
-    marginal = qubit_marginal_probabilities(counts, target)
-    return marginal[..., 1] - marginal[..., 0]

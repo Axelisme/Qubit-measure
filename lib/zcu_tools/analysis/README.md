@@ -31,7 +31,6 @@
 | g/e/f 等分類比例 | `class_probability_covariance`；對角線開根號就是比例的抽樣 SEM。比例為 0 或 1 時 SEM 為 0，不代表信賴區間。 |
 | 矩陣校正後的比例 | `corrected_population_sem` 傳遞抽樣誤差，視校正矩陣為已知；算不出有限結果時回傳 NaN 並警告，不另設近奇異門檻。 |
 | 聯合計數的加權和相除，例如合併數組 shot 後的條件機率 | `count_ratio_covariance`，各組 shot 獨立，同一組 shot 算出的比例含相關。計數經 `correct_joint_counts` 修正時，先用 [`measured_count_weights`](singleshot.py) 把權重換回實測計數，再傳入未修正的計數。 |
-| X、Y 平均值的向量長度 | `contrast_shot_sem`；呼叫端須確認兩組 shot 平均值獨立，函式不估交叉共變異。長度恰零時用較大的投影 SEM。 |
 
 少於兩發或缺測時該點誤差未定，無效計數會報錯。IQ 矩估計用實收 shot 數給共同的捨入容差，只將容差內的負中心量歸零；通過原始矩檢查不代表每個投影都可估。中心量超界或估計溢位會拋 `IQCovarianceError`，與不合法輸入分開。誤差不可估不代表原觀測值無效。容差的由來見[加總 IQ 矩的捨入討論](../../../docs/discussions/2026-11-23-shared-iq-rounding.md)。
 

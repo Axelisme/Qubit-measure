@@ -1,15 +1,13 @@
-"""Experiment and typed records for heralded Local Z."""
+"""Heralded phase each CZ adds to either qubit on its own."""
 
-from .core import (
-    LocalZHeraldedAnalysis,
-    LocalZHeraldedCfg,
-    LocalZHeraldedExp,
-    LocalZHeraldedResult,
-)
+from .._local_z import LocalZAnalysis, LocalZFit, LocalZOptions
+from .core import LocalZHeraldedCfg, LocalZHeraldedExp, LocalZHeraldedResult
 
 __all__ = [
-    "LocalZHeraldedAnalysis",
+    "LocalZAnalysis",
+    "LocalZFit",
     "LocalZHeraldedCfg",
     "LocalZHeraldedExp",
     "LocalZHeraldedResult",
+    "LocalZOptions",
 ]

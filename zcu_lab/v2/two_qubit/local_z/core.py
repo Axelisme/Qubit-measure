@@ -1,21 +1,14 @@
-"""Two-target local-Z phase from classified X/Y projections."""
+"""Measure the phase each CZ adds to either qubit on its own."""
 
 from __future__ import annotations
 
-import logging
-from collections.abc import Callable
 from dataclasses import dataclass
-from itertools import pairwise
 from typing import Annotated, ClassVar, Self
 
 import numpy as np
-from matplotlib.artist import Artist
-from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic import Field, model_validator
-from zcu_tools.analysis.fitting import FitQuality
-from zcu_tools.analysis.fitting.phase_line import PhaseLineFit, fit_phase_line
-from zcu_tools.analysis.shot_uncertainty import class_probability_covariance
+from qick import QickConfig
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
     Experiment,
@@ -36,37 +29,29 @@ from zcu_tools.program.v2 import (
     Reset,
     SweepCfg,
     TimelineBuilder,
+    TimelineProgramV2,
     shot_sums,
 )
 from zcu_tools.program.v2.modules import MuxReadout
 
-from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.paired_counts import (
-    POINT_ALIAS_DESCRIPTION,
+    Confusions,
+    joint_covariance,
+    joint_populations,
+    qubit_confusions,
     validate_qubit_tones,
 )
-from zcu_lab.v2.support.paired_ramsey import (
-    CountQuadratures,
-    QuadraturePhase,
-    count_phase,
-    count_quadratures,
-    phase_display_sem,
-    phase_variance,
-    quadrature_contrast_sem,
-    quadrature_phase_sem,
-)
+from zcu_lab.v2.support.paired_ramsey import projection_weights
 
-from .._phase_plot import (
-    AccumulatedPhaseSeries,
-    BlochSeries,
-    format_accumulated_phase_axis,
-    plot_accumulated_phase,
-    plot_bloch_vectors,
-    wrapped_phase_plot_data,
+from .._local_z import (
+    LocalZAnalysis,
+    LocalZOptions,
+    QubitProjections,
+    analyze_phases,
+    start_live_view,
+    validate_sequence,
 )
-from .._readout import MuxResetCfg
-
-logger = logging.getLogger(__name__)
+from .._readout import MuxResetCfg, select_pair_tones
 
 
 @dataclass(frozen=True)
@@ -82,93 +67,63 @@ class LocalZResult:
     sums: NDArray[np.float64]
 
 
-@dataclass(frozen=True)
-class LocalZFit:
-    """One target's phase-line summary, in degrees and degrees per gate.
-
-    correction_deg is minus slope_deg without wrapping. intercept_deg is the
-    preparation/projection offset, slope_error_deg is its count-derived 1σ
-    uncertainty. Unavailable fits keep None and reason. fit_quality contains
-    fixed-size residual and parameter-error diagnostics, not a quality gate.
-    """
-
-    intercept_deg: float | None
-    slope_deg: float | None
-    correction_deg: float | None
-    slope_error_deg: float | None
-    fit_quality: FitQuality | None
-    reason: str | None
-
-
-@dataclass(frozen=True)
-class LocalZOptions:
-    """Display labels for the first and second targets in the analysis figures."""
-
-    qubit1_label: str = "Qubit1"
-    qubit2_label: str = "Qubit2"
-
-
-@dataclass(frozen=True)
-class LocalZAnalysis:
-    """Fixed Qubit1/Qubit2 phase-line summaries in target order; no scan arrays."""
-
-    fits: tuple[LocalZFit, ...]
-
-
 class LocalZCfg(ConfigBase):
-    """Independent X/Y projections with acquisition-side Qubit1/Qubit2 classification.
+    """Optional reset, then a Ramsey sequence around n CZ gates on each qubit in turn.
 
-    Frequencies are MHz, phases degrees and delays us. reps is shots per round;
-    rounds accumulate counts at acquisition. Qubit1/Qubit2 require circle classifiers
-    with GE Post radii. reset=None skips reset; otherwise reset starts each shot.
-    Both targets use consecutive nonnegative gate_count values, including n=0.
+    The qubit that is not the target gets no pulse of its own. The tone indices
+    address the full readout, of which only those two tones are played.
+    Qubit1/Qubit2 require circle classifiers with radii from GE Post. The numbers of
+    CZs increase in steps of one and may start at 0. The gate's local Z corrections
+    are not applied.
     """
 
     reset: Annotated[
         MuxResetCfg | None,
-        FieldMeta(label="Reset", description="Optional reset before each shot."),
+        FieldMeta(
+            label="Reset",
+            description="Select a preparation reset or herald filter before each shot; leave blank to omit it.",
+        ),
     ] = None
     x90_qubit1: Annotated[
         Pulse.Cfg,
         FieldMeta(
             label="Qubit1 Xπ/2",
-            description="Prepare and project Qubit1 coherence to measure its logical phase.",
+            description="Rabi-calibrated Ramsey pulse when Qubit1 is the target.",
         ),
     ]
     x90_qubit2: Annotated[
         Pulse.Cfg,
         FieldMeta(
             label="Qubit2 Xπ/2",
-            description="Prepare and project Qubit2 coherence to measure its logical phase.",
+            description="Rabi-calibrated Ramsey pulse when Qubit2 is the target.",
         ),
     ]
     gate: Annotated[
         CZGate.Cfg,
         FieldMeta(
             label="Gate",
-            description="Use the aligned CZ gate for the Ramsey train; stored corrections are not applied.",
+            description="Play both CZ pulses together for each gate between the Xπ/2 pulses.",
         ),
     ]
     readout: Annotated[
         MuxReadout.Cfg,
         FieldMeta(
             label="Mux readout",
-            description="Full-group mux readout with calibrated frequencies, gains and timing. "
-            + POINT_ALIAS_DESCRIPTION,
+            description="Enter the full mux module used for the final readout, with GE Post circle radii for both qubits.",
         ),
     ]
     qubit1_tone: Annotated[
         int,
         FieldMeta(
             label="Qubit1 tone index",
-            description="Zero-based position in the full mux readout.",
+            description="Zero-based Qubit1 position in the full mux readout.",
         ),
     ]
     qubit2_tone: Annotated[
         int,
         FieldMeta(
             label="Qubit2 tone index",
-            description="Zero-based position in the full mux readout.",
+            description="Zero-based Qubit2 position in the full mux readout.",
         ),
     ]
     gate_count: Annotated[
@@ -176,7 +131,7 @@ class LocalZCfg(ConfigBase):
         FieldMeta(
             label="CZ gates per shot",
             unit="count",
-            description="Include zero and enter consecutive train lengths to measure phase per CZ.",
+            description="Enter three or more numbers of CZ gates in steps of one.",
         ),
     ] = Field(default_factory=lambda: [0, 1, 2, 3, 4], min_length=3)
     reps: Annotated[
@@ -184,7 +139,7 @@ class LocalZCfg(ConfigBase):
         FieldMeta(
             label="Reps",
             unit="count",
-            description="Attempted shots per sweep point in one round, before herald selection.",
+            description="Enter attempted shots per target, projection and number of CZs in one round.",
         ),
     ] = Field(gt=0)
     rounds: Annotated[
@@ -192,60 +147,36 @@ class LocalZCfg(ConfigBase):
         FieldMeta(
             label="Rounds",
             unit="count",
-            description="Number of acquisitions accumulated at each sweep point.",
+            description="Enter how many times to repeat each number of CZs.",
         ),
     ] = 1
     relax_delay: Annotated[
         float,
         FieldMeta(
-            label="Relaxation delay",
+            label="Relaxation wait",
             unit="µs",
             decimals=3,
-            description="Relaxation delay after each repetition.",
+            description="Enter the wait after each shot before the next preparation.",
         ),
     ]
 
     @model_validator(mode="after")
     def validate_pair(self) -> Self:
-        """Require full readout, correct role generators and consecutive train lengths."""
+        """Require both tones, the qubits' own generators and a usable CZ train."""
         validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
-        for drive, x90 in (
-            (self.gate.pulse_qubit1, self.x90_qubit1),
-            (self.gate.pulse_qubit2, self.x90_qubit2),
-        ):
-            if drive.ch != x90.ch:
-                raise ValueError("CZ and X90 must use the same target generator")
-            if not isinstance(x90.phase, (int, float)) or not np.isfinite(x90.phase):
-                raise ValueError("X90 phase must be a finite scalar")
-        if any(b - a != 1 for a, b in pairwise(self.gate_count)):
-            raise ValueError("Gate counts must be consecutive and strictly increasing")
+        # A herald condition on a third tone cannot be read; report it before Run.
+        select_pair_tones(self.readout, self.reset, self.qubit1_tone, self.qubit2_tone)
+        validate_sequence(
+            self.gate, [self.x90_qubit1], [self.x90_qubit2], self.gate_count
+        )
         return self
 
 
-def summarize_fit(fit: PhaseLineFit) -> LocalZFit:
-    """Keep calibration values and fit diagnostics; leave curves for plotting.
-
-    fit supplies unwrapped phase-line values, uncertainties, quality and reason.
-    Return LocalZFit with the negative slope as the correction, retaining absent
-    values. Leave fit unchanged; do not acquire or draw.
-    """
-    return LocalZFit(
-        fit.intercept_deg,
-        fit.slope_deg,
-        None if fit.slope_deg is None else -fit.slope_deg,
-        fit.slope_error_deg,
-        fit.fit_quality,
-        fit.reason,
-    )
-
-
 def restore_result(data: GroupedLoadData[LocalZCfg]) -> LocalZResult:
-    """Restore classified sums; old per-shot IQ files without sums are rejected.
+    """Restore summed counts and their numbers of CZs from a native file.
 
-    data supplies the grouped sums variable and its persisted scan axes. Return
-    this experiment's Result with float64 class counts and its original axis
-    ordering. Missing variables and invalid data propagate load errors. Do not
-    mutate the loaded data, acquire or draw; no raw-IQ reconstruction is attempted.
+    Files without the sums variable raise ValueError. The loaded data is not
+    changed and no raw IQ is reconstructed.
     """
     sums = data.variable("sums")
     return LocalZResult(
@@ -253,73 +184,71 @@ def restore_result(data: GroupedLoadData[LocalZCfg]) -> LocalZResult:
     )
 
 
-def _start_live_view(
-    plots: Plots, config: LocalZCfg
-) -> Callable[[NDArray[np.float64]], None]:
-    """Create the live chart and return its owner-thread refresh callback."""
-    fig, ax = plots.subplots(num="local_z", figsize=(12, 9), layout="constrained")
-    n = np.asarray(config.gate_count, dtype=np.int64)
-    fig.suptitle("Local Z · Accumulated phase")
-    ax.set(xlabel="CZ gates, n (count)", ylabel="Accumulated phase (deg)")
-    format_accumulated_phase_axis(ax)
-    ax.set_xlim(n[0] - 0.25, n[-1] + 0.25)
-    viewers = [live_errorbar(ax), live_errorbar(ax)]
-    for line, label, marker in zip(
-        ax.lines, ("Qubit1", "Qubit2"), ("o", "s"), strict=True
-    ):
-        line.set(label=f"{label} data", marker=marker, markersize=6)
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncols=2)
-    fig.show()
+def _measured(
+    sums: NDArray[np.float64], confusions: Confusions | None
+) -> QubitProjections:
+    """Return each target's projections from counts laid out as in LocalZResult.
 
-    contrast_fig, contrast_ax = plots.subplots(
-        num="local_z_contrast", layout="constrained"
+    Undo readout errors unless confusions is None.
+    """
+    weights = np.stack([projection_weights("qubit1"), projection_weights("qubit2")])
+    populations = joint_populations(sums, confusions)
+    # Quantity k is qubit k's projection, so target t needs its own diagonal entry.
+    covariance = joint_covariance(sums, confusions, weights)
+    return QubitProjections(
+        np.einsum("tqnij,tij->tqn", populations.probabilities, weights),
+        np.einsum("tqntt->tqn", covariance),
     )
-    contrast_fig.suptitle("Local Z · X/Y contrast")
-    contrast_ax.set(xlabel="CZ gates, n (count)", ylabel="Bloch vector length")
-    contrast_ax.xaxis.set_major_locator(MaxNLocator(integer=True))
-    contrast_ax.set_xlim(n[0] - 0.25, n[-1] + 0.25)
-    contrast = live_errorbar(contrast_ax, num_lines=2)
-    for line, label, marker in zip(
-        contrast_ax.lines, ("Qubit1", "Qubit2"), ("o", "s"), strict=True
-    ):
-        line.set(label=label, marker=marker)
-    contrast_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncols=2)
-    contrast_fig.show()
 
-    @plots.on_plot_thread
-    def render_contrast(observed: CountQuadratures) -> tuple[Artist, ...]:
-        return contrast.set(
-            n.astype(np.float64),
-            np.hypot(observed.values[:, 0], observed.values[:, 1]),
-            quadrature_contrast_sem(observed),
-        )
 
-    @plots.on_plot_thread
-    def render(
-        payload: tuple[NDArray[np.float64], NDArray[np.float64]],
-    ) -> tuple[Artist, ...]:
-        phases, sem = payload
-        return tuple(
-            artist
-            for t, viewer in enumerate(viewers)
-            for artist in viewer.set(*wrapped_phase_plot_data(n, phases[t], sem[t]))
-        )
+def _title(*, corrected: bool) -> str:
+    """Name the experiment as Run and Analyze both show it."""
+    return "Local Z · Readout corrected" if corrected else "Local Z"
 
-    def update_view(sums: NDArray[np.float64]) -> None:
-        observed = _target_quadratures(np.moveaxis(sums, 0, 2))
-        phases = np.stack(
-            [_unwrap_segments(_angles_deg(_phase_points(xy))) for xy in observed.values]
-        )
-        render((phases, quadrature_phase_sem(observed)))
-        render_contrast(observed)
 
-    return update_view
+def _build_program(
+    cfg: LocalZCfg,
+    gates: int,
+    readout_cfg: MuxReadout.Cfg,
+    reset_cfg: MuxResetCfg | None,
+    soccfg: QickConfig,
+) -> TimelineProgramV2:
+    """Compile reset if set → target Xπ/2 → CZ gates → target Xπ/2 → readout.
+
+    The second Xπ/2 has the first one's phase for X and 90° more for Y. Target and
+    projection are scanned in hardware. readout_cfg and reset_cfg must hold only the
+    two qubits' tones.
+    """
+    builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
+    builder.add_loop("target", 2)  # 0 = Qubit1, 1 = Qubit2
+    quadrature = builder.add_sweep(
+        "quadrature", SweepCfg(start=0, stop=90, expts=2, step=90)
+    )
+    readout = MuxReadout("readout", readout_cfg)
+    if reset_cfg is not None:
+        builder.emit(Reset("reset", reset_cfg, terminal=readout))
+    with builder.branch(by="target", align_timeline=True) as cases:
+        with cases.case(0):
+            builder.emit(Pulse("prepare_qubit1", cfg.x90_qubit1))
+        with cases.case(1):
+            builder.emit(Pulse("prepare_qubit2", cfg.x90_qubit2))
+    gate = CZGate("cz", cfg.gate)
+    for _ in range(gates):
+        builder.emit(gate)
+    builder.delay_by_timeline()  # Both CZ pulses end before the target's projection.
+    with builder.branch(by="target", align_timeline=True) as cases:
+        with cases.case(0):
+            phase = cfg.x90_qubit1.phase + quadrature
+            builder.emit(Pulse("projection_qubit1", cfg.x90_qubit1, phase=phase))
+        with cases.case(1):
+            phase = cfg.x90_qubit2.phase + quadrature
+            builder.emit(Pulse("projection_qubit2", cfg.x90_qubit2, phase=phase))
+    builder.emit(readout, tag="terminal")
+    return builder.build()
 
 
 class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
-    """Independent classified local-Z experiment."""
-
-    Options: ClassVar[type[LocalZOptions]] = LocalZOptions
+    """Measure each qubit's phase per CZ and the pair of corrections that undo it."""
 
     AXES_SPEC: ClassVar[GroupedAxesSpec[LocalZResult, LocalZCfg]] = GroupedAxesSpec(
         variables=(
@@ -364,356 +293,77 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
     )
 
     def run(self, config: LocalZCfg, *, context: RunContext) -> LocalZResult:
-        """Acquire target/quadrature hardware loops for each host gate count.
+        """Acquire reset if set → target Xπ/2 → n CZ → X/Y → readout.
 
-        Counts retain target × quadrature × gate_count axes. No IQ is stored.
-        cfg stays unchanged; completed rounds survive cancellation.
-
+        Each number of CZs is one program that scans the target and the projection in
+        hardware. Return unnormalized counts of the completed rounds.
         """
-        # 1. Track the accumulated phase of each target versus CZ gate count.
-        update_view = _start_live_view(context.plots, config)
-
-        # 2. Rebuild each host CZ train; select target and projection quadrature in hardware.
-        buffer = SignalBuffer(
-            (len(config.gate_count), 2, 2, 3, 3),
-            dtype=np.float64,
-            on_update=update_view,
+        # 1. Plan the axis and keep only the two qubits' tones.
+        gate_counts = np.array(config.gate_count, dtype=np.int64)
+        readout_cfg, reset_cfg = select_pair_tones(
+            config.readout, config.reset, config.qubit1_tone, config.qubit2_tone
         )
+        confusions = qubit_confusions(
+            config.readout, config.qubit1_tone, config.qubit2_tone
+        )
+
+        # 2. Show one curve per qubit.
+        draw = start_live_view(
+            context.plots, _title(corrected=confusions is not None), gate_counts
+        )
+
+        def update_view(sums: NDArray[np.float64]) -> None:
+            draw(_measured(np.moveaxis(sums, 0, 2), confusions))
+
+        # 3. The number of CZs changes the sequence, so only that axis stays on the host.
+        buffer = SignalBuffer(
+            (len(gate_counts), 2, 2, 3, 3), dtype=np.float64, on_update=update_view
+        )
+        # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
+        classes = [Classify("terminal", 0), Classify("terminal", 1)]
         with Schedule(buffer, scope=context.scope) as sched:
-            # gate_count changes sequence structure, so only this axis stays on host.
-            for n, step in sched.scan("gate_count", config.gate_count):
-                builder = TimelineBuilder(
-                    context.soccfg,
-                    reps=config.reps,
-                    relax_delay=config.relax_delay,
+            for gates, step in sched.scan("gate_count", config.gate_count):
+                prog = _build_program(
+                    config, gates, readout_cfg, reset_cfg, context.soccfg
                 )
-                builder.add_loop("target", 2)  # 0 = Qubit1, 1 = Qubit2
-                quadrature = builder.add_sweep(
-                    "quadrature", SweepCfg(start=0, stop=90, expts=2, step=90)
-                )
-                prepare_qubit1 = Pulse("prepare_qubit1", config.x90_qubit1)
-                prepare_qubit2 = Pulse("prepare_qubit2", config.x90_qubit2)
-                projection_qubit1 = Pulse(
-                    "projection_qubit1",
-                    config.x90_qubit1,
-                    phase=config.x90_qubit1.phase + quadrature,
-                )
-                projection_qubit2 = Pulse(
-                    "projection_qubit2",
-                    config.x90_qubit2,
-                    phase=config.x90_qubit2.phase + quadrature,
-                )
-                readout = MuxReadout("readout", config.readout)
-                if config.reset is not None:
-                    builder.emit(Reset("reset", config.reset, terminal=readout))
-                with builder.branch(by="target", align_timeline=True) as cases:
-                    with cases.case(0):
-                        builder.emit(prepare_qubit1)
-                    with cases.case(1):
-                        builder.emit(prepare_qubit2)
-                gate = CZGate("cz", config.gate)
-                for _ in range(n):
-                    builder.emit(gate)
-                builder.delay_by_timeline()  # finish the common train before target projection
-                with builder.branch(by="target", align_timeline=True) as cases:
-                    with cases.case(0):
-                        builder.emit(projection_qubit1)
-                    with cases.case(1):
-                        builder.emit(projection_qubit2)
-                builder.emit(readout, tag="terminal")
-                prog = builder.build()
                 step.run_acquire_summed(
                     prog,
                     context.soc,
-                    reducer=shot_sums(
-                        prog,
-                        [
-                            Classify("terminal", config.qubit1_tone),
-                            Classify("terminal", config.qubit2_tone),
-                        ],
-                    ),
+                    reducer=shot_sums(prog, classes),
                     rounds=config.rounds,
                     options=RunOptions(),
                 )
-        buffer.trigger_update(flush=True)
-        # 3. Keep target/quadrature/train class counts and completed rounds without filling unmeasured trains.
-        return LocalZResult(
-            np.array(config.gate_count, dtype=np.int64),
-            np.moveaxis(buffer.array, 0, 2),
-        )
+        return LocalZResult(gate_counts, np.moveaxis(buffer.array, 0, 2))
 
     def analyze(
         self,
         source: RunRecord[LocalZCfg, LocalZResult],
-        options: LocalZOptions | None = None,
+        options: LocalZOptions,
         *,
         plots: Plots,
     ) -> LocalZAnalysis:
-        """Fit classified phase rows with count-propagated WLS weights.
+        """Fit each qubit's phase per CZ and draw it with the measured phases.
 
-        Use the two positional labels when options is None. Raise ValueError
-        if the saved cfg is absent or the counts do not match its axes.
+        Counts of any completed round are used, so a stopped Run and a herald filter
+        need no special handling. A qubit without a fit keeps its points and gives the
+        reason. A missing cfg or mismatched count axes raise ValueError. Nothing is
+        written back.
         """
-        labels = options if options is not None else LocalZOptions()
-        qubit1, qubit2 = (
-            position if name == position else f"{position} · {name}"
-            for position, name in (
-                ("Qubit1", labels.qubit1_label),
-                ("Qubit2", labels.qubit2_label),
-            )
-        )
-        target_labels = (qubit1, qubit2)
-        # 1. Require saved gate-count axes before deriving complete X/Y quadratures for both targets.
-        cfg, data = source.cfg, source.result
+        cfg, result = source.cfg, source.result
         if cfg is None:
-            raise ValueError("Phase analysis requires saved source cfg")
-        if not np.array_equal(data.gate_counts, np.array(cfg.gate_count)):
-            raise ValueError("LocalZ count axes must match saved cfg")
-        if data.sums.shape != (2, 2, len(cfg.gate_count), 3, 3):
-            raise ValueError("Expected target × quadrature × gate_count × 3 × 3 counts")
-        counts = data.sums
-        observed = _target_quadratures(counts)
-        quadratures, variances, totals = (
-            observed.values,
-            observed.variances,
-            observed.acquired,
+            raise ValueError("Local Z analysis requires the saved cfg")
+        if result.sums.shape != (2, 2, len(cfg.gate_count), 3, 3):
+            raise ValueError("Local Z counts must be target × X/Y × n × 3 × 3")
+        confusions = (
+            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
+            if options.readout_correction
+            else None
         )
-        phase_var = phase_variance(
-            quadratures[:, 0], quadratures[:, 1], variances[:, 0], variances[:, 1]
-        )
-        phase_sem = phase_display_sem(phase_var, totals[:, 0], totals[:, 1])
-        targets: list[tuple[QuadraturePhase, ...]] = []
-        fits: list[PhaseLineFit] = []
-        # 2. Require complete phase rows before unwrapping and count-weighted slope fitting.
-        for t in range(2):
-            points = _phase_points(quadratures[t])
-            values = [p.logical_phase_deg for p in points]
-            targets.append(points)
-            reason = (
-                "No accepted shots at one or more quadratures"
-                if np.any(totals[t] == 0)
-                else "Incomplete phase row"
-            )
-            fits.append(
-                PhaseLineFit(reason=reason)
-                if None in values
-                else fit_phase_line(
-                    np.array(cfg.gate_count, dtype=np.float64),
-                    np.array(values, dtype=np.float64),
-                    phase_var[t],
-                )
-            )
-        summaries = tuple(map(summarize_fit, fits))
-
-        # 3. Show the Bloch vectors and accumulated-phase fits; put residuals and contrast in diagnostics.
-        ns = data.gate_counts
-        grid = np.linspace(ns[0], ns[-1], 401)
-        phase_series = []
-        for label, fit, summary, points, sem in zip(
-            target_labels, fits, summaries, targets, phase_sem, strict=True
-        ):
-            intercept, slope = fit.intercept_deg, fit.slope_deg
-            curve = (
-                None if intercept is None or slope is None else intercept + slope * grid
-            )
-            angles = fit.unwrapped_deg
-            if angles is None:
-                angles = _unwrap_segments(_angles_deg(points))
-            _log_missing_phase_sem(label, sem)
-            phase_series.append(
-                AccumulatedPhaseSeries(
-                    label if fit.reason is None else f"{label} ({fit.reason})",
-                    angles,
-                    sem,
-                    grid if curve is not None else None,
-                    curve,
-                    _fit_legend(label, summary),
-                )
-            )
-        _plot_local_z(plots, ns, quadratures, target_labels, phase_series)
-        _plot_diagnostics(
+        points = _measured(result.sums, confusions)
+        return analyze_phases(
             plots,
-            ns,
-            observed,
-            _projection_sem(counts),
-            list(zip(target_labels, fits, strict=True)),
+            _title(corrected=confusions is not None),
+            result.gate_counts,
+            points,
+            [points],
         )
-
-        # 4. Keep each target's negative-slope correction and uncertainty, or its unresolved-fit reason.
-        return LocalZAnalysis(summaries)
-
-
-def _target_quadratures(counts: NDArray[np.float64]) -> CountQuadratures:
-    """Reduce to X/Y values, variances and shot totals in target order."""
-    q1 = count_quadratures(counts[0], "qubit1")
-    q2 = count_quadratures(counts[1], "qubit2")
-    totals = np.stack((q1.acquired, q2.acquired))
-    return CountQuadratures(
-        np.where(
-            np.isfinite(totals) & (totals > 0), np.stack((q1.values, q2.values)), np.nan
-        ),
-        np.stack((q1.variances, q2.variances)),
-        totals,
-    )
-
-
-def _phase_points(xy: NDArray[np.float64]) -> tuple[QuadraturePhase, ...]:
-    return tuple(
-        count_phase(float(x), float(y)) for x, y in zip(xy[0], xy[1], strict=True)
-    )
-
-
-def _angles_deg(points: tuple[QuadraturePhase, ...]) -> NDArray[np.float64]:
-    return np.array(
-        [
-            np.nan if point.logical_phase_deg is None else point.logical_phase_deg
-            for point in points
-        ]
-    )
-
-
-def _unwrap_segments(angles_deg: NDArray[np.float64]) -> NDArray[np.float64]:
-    """For display only, start a new branch after gaps and ambiguous half turns."""
-    steps = np.diff(angles_deg)
-    cuts = np.flatnonzero(~np.isfinite(steps) | (np.abs(steps) == 180)) + 1
-    return np.concatenate(
-        [np.unwrap(part, period=360) for part in np.split(angles_deg, cuts)]
-    )
-
-
-def _log_missing_phase_sem(label: str, sem: NDArray[np.float64]) -> None:
-    missing = np.count_nonzero(~np.isfinite(sem))
-    if missing:
-        logger.warning(
-            "Omitting %d phase error bars for %s: "
-            "zero contrast, fewer than two retained shots, or unavailable X/Y phase variance",
-            missing,
-            label,
-        )
-
-
-def _projection_sem(counts: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Use the target's retained g/e/other counts for e-minus-g sample SEM."""
-    marginal = np.stack((counts[0].sum(axis=-1), counts[1].sum(axis=-2)))
-    cov = class_probability_covariance(marginal)
-    return np.sqrt(np.maximum(0, cov[..., 0, 0] + cov[..., 1, 1] - 2 * cov[..., 0, 1]))
-
-
-def _fit_legend(label: str, summary: LocalZFit) -> str | None:
-    slope, error, correction = (
-        summary.slope_deg,
-        summary.slope_error_deg,
-        summary.correction_deg,
-    )
-    if slope is None or correction is None:
-        return None
-    uncertainty = f" ± {error:.3f}" if error is not None else " (SE unavailable)"
-    return (
-        f"{label} fit: {slope:+.3f}{uncertainty} °/CZ\nCorrection: {correction:+.3f}°"
-    )
-
-
-def _plot_local_z(
-    plots: Plots,
-    ns: NDArray[np.int64],
-    xy: NDArray[np.float64],
-    labels: tuple[str, str],
-    phase_series: list[AccumulatedPhaseSeries],
-) -> None:
-    """Show measured Bloch vectors and accumulated phase for both labeled targets."""
-    fig, _ = plots.subplots(
-        num="local_z",
-        ncols=2,
-        figsize=(12, 9),
-        layout="constrained",
-        gridspec_kw={"width_ratios": (1, 1.2)},
-    )
-    bloch_ax, phase_ax = fig.axes
-    fig.suptitle("Local Z · Bloch rotation and phase per CZ")
-    bloch_ax.set(
-        title="1 · Bloch vectors", xlabel="Target Bloch X", ylabel="Target Bloch Y"
-    )
-    plot_bloch_vectors(
-        bloch_ax,
-        ns,
-        [BlochSeries(label, *pair) for label, pair in zip(labels, xy, strict=True)],
-    )
-    phase_ax.set(
-        title="2 · Accumulated phase",
-        xlabel="CZ gates, n (count)",
-        ylabel="Accumulated phase (deg)",
-    )
-    plot_accumulated_phase(phase_ax, ns, phase_series)
-    bloch_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.13), ncols=2)
-    phase_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.13))
-
-
-def _plot_diagnostics(
-    plots: Plots,
-    ns: NDArray[np.int64],
-    observed: CountQuadratures,
-    sem: NDArray[np.float64],
-    fitted: list[tuple[str, PhaseLineFit]],
-) -> None:
-    """Draw per-target X/Y with shot SEM, contrast, and signed phase residuals.
-
-    Label available residual curves with each fit's R² and normalized RMS.
-    """
-    fig, _ = plots.subplots(
-        num="local_z_diagnostics",
-        nrows=2,
-        ncols=2,
-        figsize=(12, 9),
-        layout="constrained",
-    )
-    *projection_axes, contrast_ax, residual_ax = fig.axes
-    fig.suptitle("Local Z · Diagnostics")
-    contrast_sem = quadrature_contrast_sem(observed)
-    for t, (projection_ax, (label, fit)) in enumerate(
-        zip(projection_axes, fitted, strict=True)
-    ):
-        projection_ax.set(title=label, ylabel="Target P(e) − P(g)")
-        for q, projection in enumerate(("X", "Y")):
-            projection_ax.errorbar(
-                ns,
-                observed.values[t, q],
-                yerr=sem[t, q],
-                fmt=".-",
-                color=f"C{q}",
-                label=f"{projection} ± shot SEM",
-            )
-        contrast_ax.errorbar(
-            ns,
-            np.hypot(*observed.values[t]),
-            yerr=contrast_sem[t],
-            fmt=".-",
-            color=f"C{t}",
-            label=label,
-        )
-        if fit.unwrapped_deg is not None and fit.fit_curve is not None:
-            quality = fit.fit_quality
-            detail = label
-            if (
-                quality is not None
-                and quality.r2 is not None
-                and quality.normalized_residual_rms is not None
-            ):
-                detail += f"\nR² = {quality.r2:.3g} · Normalized RMS = {quality.normalized_residual_rms:.3g}"
-            residual_ax.plot(
-                ns, fit.unwrapped_deg - fit.fit_curve, ".-", color=f"C{t}", label=detail
-            )
-    contrast_ax.set(title="X/Y contrast", ylabel="Bloch vector length")
-    residual_ax.set(title="Phase residuals", ylabel="Measured − fit (deg)")
-    residual_ax.axhline(0, color="0.55", linestyle=":")
-    for ax in fig.axes:
-        ax.set_xlabel("CZ gates, n (count)")
-        ax.xaxis.set_major_locator(MaxNLocator(nbins=5, integer=True))
-        handles, labels = ax.get_legend_handles_labels()
-        if handles:
-            ax.legend(
-                handles,
-                labels,
-                loc="upper center",
-                bbox_to_anchor=(0.5, -0.20),
-                ncols=1 if ax is residual_ax else 2,
-            )

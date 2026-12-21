@@ -42,14 +42,13 @@ from zcu_lab.v2.support.paired_counts import (
     qubit_confusions,
     validate_qubit_tones,
 )
-from zcu_lab.v2.support.paired_ramsey import CountQuadratures
+from zcu_lab.v2.support.paired_ramsey import CountQuadratures, projection_weights
 
 from .._conditional_phase import (
     ConditionalPhaseAnalysis,
     ConditionalPhaseOptions,
     SpectatorProjections,
     analyze_phases,
-    projection_weights,
     start_live_view,
     validate_scan,
 )

@@ -74,9 +74,9 @@ Check the [proposal destinations and apply rules](../v2/two_qubit/cz_amplitude/g
 ## two_qubit_local_z
 
 `two_qubit_local_z` runs `two_qubit/local_z` once. Use `target` to bind `qubit1`, `qubit2`, `coupler`, and `mux` for this Open/Reset.
-Before measuring, follow the [adapter preparation instructions](../v2/two_qubit/local_z/guide.md#sequence-and-key-settings) to check both qubits' Xπ/2 pulses and the gate referenced by `$coupler.module.cz`.
-`gate_count` sets **CZ gates per shot (count)** in the form. Enter at least three consecutive nonnegative integers, such as `[0, 1, 2, 3, 4]`. Omit it to keep the Reset value. An explicit null passes through to the form for validation.
-`reps` and `rounds` set **Reps (count)** and **Rounds (count)**, respectively.
+First set the conditional phase to 180°, then follow the [adapter preparation instructions](../v2/two_qubit/local_z/guide.md#prepare-the-form) to check the saved calibrations and the gate.
+`gate_count` sets **CZ gates per shot (count)** in the form. Enter three or more nonnegative integers in steps of one. Omit it to keep the Reset value, `[0, 1, 2, 3, 4]`. An explicit null passes through to the form for validation.
+`reps` and `rounds` set **Reps (count)** and **Rounds (count)**, respectively. Run uses the saved Xπ/2 and mux readout; overrides cannot change them.
 
 The report's `qubit1` and `qubit2` each have `intercept_deg`, `slope_deg`, `correction_deg`, `slope_error_deg`, `reason`, and `fit_quality`.
 `slope_deg` and its 1σ uncertainty `slope_error_deg` are both per CZ gate. `correction_deg` is the negative slope without rewrapping.

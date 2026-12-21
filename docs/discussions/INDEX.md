@@ -195,8 +195,8 @@
 - 2026-11-26 [實驗選單 key 路徑警告](2026-11-26-registry-key-path-warning.md)：公開命名。目錄對齊是慣例，成功登錄後的命名或來源問題只警告，載入與登錄本身的錯誤仍失敗。
 - 2026-11-24 [實驗選單 key 跟隨定義目錄](2026-11-24-registry-key-paths.md)：公開命名。當時讓選單 key 跟完整定義目錄對齊，同目錄多入口才加變體；後記保留 11-26 改作慣例的裁定。
 - 2026-11-23 [Heralded RB 與 conditional phase 合併顯示 gg、ee（Conditional phase 的分組診斷已取代）](2026-11-23-heralded-pooled-display.md)：圖形呈現。RB 與 Conditional phase 的 Live 和主圖合併 gg、ee，當時分組留診斷；次日主估計擴為四類。
-- 2026-11-23 [CZ phase 的 contrast 標準誤](2026-11-23-phase-contrast-sem.md)：圖形呈現。三個 phase 入口都顯示 contrast 的 shot SEM；獨立 X/Y 恰為零時，取較大的投影 SEM。
-- 2026-11-23 [Conditional phase 與 Local Z 的圖照推導順序（Conditional phase 的圖已取代）](2026-11-23-phase-figures-physics-order.md)：圖形呈現。當時主圖照 Bloch 向量、累積相位、斜率差的推導排；診斷另放，Live 不改取數排程。
+- 2026-11-23 [CZ phase 的 contrast 標準誤（圖已取代）](2026-11-23-phase-contrast-sem.md)：圖形呈現。當時三個 phase 入口都顯示 contrast 的 shot SEM；獨立 X/Y 恰為零時，取較大的投影 SEM。
+- 2026-11-23 [Conditional phase 與 Local Z 的圖照推導順序（圖已取代）](2026-11-23-phase-figures-physics-order.md)：圖形呈現。當時主圖照 Bloch 向量、累積相位、斜率差的推導排；診斷另放，Live 不改取數排程。
 - 2026-11-23 [Singleshot T1 以振幅分 T1／T1b](2026-11-23-singleshot-t1-amplitude-naming.md)：讀圖語意。以 e 準備、量 e 布居的絕對振幅區分主副模，兩版都提議寫回主模。
 - 2026-11-23 [Single-shot T1 的兩個衰減時間與 tone Stop 初值](2026-11-23-singleshot-t1-relaxation-times.md)：讀圖語意。已由[振幅命名](2026-11-23-singleshot-t1-amplitude-naming.md)取代短到長的代裁；tone Stop 的五倍初值保留。
 - 2026-11-23 [一維反演量的誤差棒與圖上事實](2026-11-23-inverted-error-bars-and-figure-facts.md)：圖形呈現。可傳遞 shot 共變異的一維反演量也畫棒；圖報品質與計算結果，寫回建議留在 Writeback。

@@ -38,7 +38,7 @@ basis:
 - **CZ amplitude。** 另外比較旁觀回返，旁觀類不進首週擬合。只在 CZ 前補碼再於讀出後反標籤，會將 herald gg 改成看 terminal ee，和普通實驗的終端定義不同。兩葉各做一份擬合會重複權重、完整前綴與拒絕條件；搬進 lib 又會將這個 Lab 校準條件變成沒有其他 caller 的通用介面。Designer 代裁放在 `support/cz_return.py`，使用者未覆核。該檔已移除，擬合現在在 [`two_qubit/cz_amplitude/core.py`](../../zcu_lab/v2/two_qubit/cz_amplitude/core.py)。
 - **CZ optimize。** 四類計固定深度的回返分數，不從單一深度估衰減。Designer 代裁不將缺類當零、不只平均可用類，也不按可用 seed 改類別權重，否則候選分數不能公平比較。每個候選不跑多深度 RB，以免改 CMA 損失、增加取數並與獨立 RB 驗收重疊。使用者未覆核。
 - **Chevron。** 目標與三條旁觀回返分開畫，只擬合 herald ee 的目標。Designer 代裁不仿 CZ amplitude 在 drive 前後都加雙 Xπ，以免增加脈衝與等待；也不省末端 contrast，否則目標會改看 terminal ee。使用者未覆核。
-- **Local Z、Idle ZZ。** 主估計增加 target herald e、spectator herald g 的資料。Spectator herald e 留作對照；之前已發現它會拉動 Idle ZZ 的 ζ。對 Idle ZZ，designer 代裁不引用舊私有 multi-trace helper，這會跨家族，搬其行為還會要求各 trace 共用衰減時間。也不在兩葉各寫 weighted fit，以免重複初值、界限和 covariance；舊 unweighted 入口無法用同一估計器和普通版對照。二段擬合會改目標函式，另寫 profile-frequency solver 則要重新驗搜尋及 covariance。使用者未覆核。
+- **Local Z、Idle ZZ。** 主估計增加 target herald e、spectator herald g 的資料。Spectator herald e 留作對照；之前已發現它會拉動 Idle ZZ 的 ζ。對 Idle ZZ，designer 代裁不引用舊私有 multi-trace helper，這會跨家族，搬其行為還會要求各 trace 共用衰減時間。也不在兩葉各寫 weighted fit，以免重複初值、界限和 covariance；舊 unweighted 入口無法用同一估計器和普通版對照。二段擬合會改目標函式，另寫 profile-frequency solver 則要重新驗搜尋及 covariance。使用者未覆核。使用者 2026-12-20 裁定 Local Z 改用全部四組，另一顆在 e 的組每個 CZ 扣掉 180°，見[指南](../../zcu_lab/v2/two_qubit/local_z_heralded/guide.md#how-the-four-states-become-one-line)。
 
 沒有新增 heralded joint readout 或 constructive phase。前者會改分析量，後者的模型比較沒找到多類能提供的新相位選擇，也沒有實機判據支持新增。
 

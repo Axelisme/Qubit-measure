@@ -27,8 +27,6 @@ from zcu_lab.v2.support.paired_ramsey import (
     phase_near,
 )
 
-from ._phase_plot import wrapped_phase_plot_data
-
 logger = logging.getLogger(__name__)
 
 _FIGURE_SIZE = (12, 9)
@@ -82,16 +80,6 @@ class SpectatorProjections:
 
     values: NDArray[np.float64]
     covariance: NDArray[np.float64]
-
-
-def projection_weights(target: Literal["qubit1", "qubit2"]) -> NDArray[np.float64]:
-    """Return the (3, 3) terminal weights whose sum is the target's P(e) − P(g).
-
-    Terminal axes are Qubit1 then Qubit2, each g/e/Other.
-    """
-    weights = np.zeros((3, 3))
-    weights[0], weights[1] = -1, 1
-    return weights if target == "qubit1" else weights.T
 
 
 def validate_scan(
@@ -153,7 +141,9 @@ def start_live_view(
         return tuple(
             artist
             for curve, value, error in zip(curves, excess, sem, strict=True)
-            for artist in curve.set(*wrapped_phase_plot_data(frequencies, value, error))
+            for artist in curve.set(
+                *_wrapped_phase_plot_data(frequencies, value, error)
+            )
         )
 
     return draw
@@ -208,7 +198,7 @@ def analyze_phases(
     excess, sem = _phase_excess(gate_counts, projections)
     for index, n in enumerate(gate_counts):
         color, marker = _train_style(index)
-        x, value, error = wrapped_phase_plot_data(
+        x, value, error = _wrapped_phase_plot_data(
             frequencies, excess[index], sem[index]
         )
         top.errorbar(
@@ -285,6 +275,24 @@ def _phase_excess(
     return (
         phase_near(np.asarray(excess, dtype=np.float64), 0),
         np.degrees(np.sqrt(variance)),
+    )
+
+
+def _wrapped_phase_plot_data(
+    x: NDArray[np.float64],
+    phase_deg: NDArray[np.float64],
+    sem_deg: NDArray[np.float64],
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Insert NaN between neighbouring phases 180° or more apart to break the line.
+
+    The three inputs share one axis in scan order, with NaN for a missing phase. Every
+    measured point and error bar stays.
+    """
+    breaks = np.flatnonzero(np.abs(np.diff(phase_deg)) >= 180) + 1
+    return (
+        np.insert(x, breaks, np.nan),
+        np.insert(phase_deg, breaks, np.nan),
+        np.insert(sem_deg, breaks, np.nan),
     )
 
 
