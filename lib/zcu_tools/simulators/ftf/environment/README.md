@@ -117,7 +117,7 @@ FTF 用 PFB 篩選前的物理 tones 呼叫 [ADC 殘場診斷](../../../simulate
 
 ### 讀出的 MIST
 
-FTF 用 [`cavity_photons`](../../../simulate/adc/README.md#cavity-span) 取得各 DC 態的兩腔光子數，再查[光子躍遷表](../physics/README.md#光子躍遷表)。單次讀出也算，並按 [ADR-0094〈Projective chain〉](../../../../../docs/adr/0094-simulation-readout.md#projective-chain) 的共同窗分配轉移。成形讀出的 MIST 只用合成脈衝驗過。光子上限、適用 DC 點和格點誤差見[光子躍遷表的適用界線](../physics/README.md#光子躍遷表的適用界線)。
+FTF 用 [`cavity_photons`](../../../simulate/adc/README.md#cavity-span) 取得各 DC 態的兩腔光子數，再查[光子躍遷表](../physics/README.md#光子躍遷表)。單次讀出也算，並按 [ADR-0094〈Projective chain〉](../../../../../docs/adr/0094-simulation-readout.md#projective-chain) 的共同窗分配轉移。成形讀出的 MIST 只用合成脈衝驗過。光子上限和適用 DC 點見[光子躍遷表的適用界線](../physics/README.md#光子躍遷表的適用界線)。
 
 觸發讀出和未觸發的腔音共用按場振幅變化細分的中點積分，取點保留脈衝邊界和觸發讀出窗中點。從真空起算的觸發讀出若全部是同時開關的平頂音，且任兩音間距至少為最寬腔線寬的 100 倍，才考慮拆音。在每個取樣格點、DC 態與腔中，除最強音外的場振幅合計須不超過 0.5；符合時各音的腔場獨立求解，再合計光子數。其餘多音情況保留拍頻網格；帶殘場的段不拆音。一個區間的場在兩端都高於查表上限，且超出的幅度大於或等於場變化時，不因該場再細分；跨過上限的場照常細分。兩腔的額外積分率先相加，再轉成 MIST 的轉移矩陣。觸發讀出窗前半的轉移進入當次起始布居；窗後的轉移和剩餘自由等待合併到續接列。交界之後，Evolution span 內的探測音和讀出殘場一起計入 MIST，即使該段沒有新的腔音。FTF 在段末轉移布居，相干項乘對應兩態留存機率乘積的平方根。
 
@@ -125,7 +125,7 @@ FTF 用 [`cavity_photons`](../../../simulate/adc/README.md#cavity-span) 取得�
 
 完整 Run 的 MIST 成本包含建表、光子數積分和查表，不能用單次查表或抽樣時間代替。比較方式見 [ADR-0086〈成本關與數值精度〉](../../../../../docs/adr/0086-simulator-charter.md#成本關與數值精度)。
 
-拆音的布居差與各實驗的完整 Run 時間見 [MIST 版本證據](../mist-evidence.md#拆音近似)。
+歷史實測分別見[弱光預篩與格距誤差](../mist-evidence.md#弱光預篩與格距)、[拆音的布居差](../mist-evidence.md#拆音近似)與[完整 Run 成本](../mist-evidence.md#完整-run-成本)。
 
 ### Stark 反序警告
 
