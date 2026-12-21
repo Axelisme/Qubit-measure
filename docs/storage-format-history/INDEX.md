@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-21 | `2ad204352` | [Conditional phase 接受 mux herald，Heralded 版改用 X mask](2026-12-21-conditional-phase.md) | Tag `two_qubit/conditional_phase`：`cfg_schema_version` 9.0 → 9.1，沒有播放的 Xπ、Xπ/2 是 null。Tag `two_qubit/conditional_phase_heralded`：6.0 → 7.0，`sums` 有 `X mask (0=II, 1=IX, 2=XI, 3=XX)` 軸，沒有 `Spectator I or Xπ` 軸 | 一般版 9.0 檔照讀，不改原檔。Heralded 6.0 檔不接受，不轉檔，用 `2f51295d7` 離線讀取。 |
 | 2026-12-21 | `36499f960` | [CZ amplitude 新增目標態，gain 逐點換算](2026-12-21-cz-amplitude.md) | Tag `two_qubit/cz_amplitude`；`cfg_schema_version` 8.0 → 8.1；cfg 有 `target_state` | 8.0 檔照讀，缺項還原為 `ee`，不改原檔。舊檔的倍率軸沒有反映硬體取整，gain 小時算出的一圈倍率偏高。 |
 | 2026-12-21 | `0ac4f0548` | [Chevron 新增目標態，長度軸改存實際播放值](2026-12-21-chevron.md) | Tag `two_qubit/chevron`；`cfg_schema_version` 7.0 → 7.1；cfg 有 `target_state` | 7.0 檔照讀，缺項還原為 `ee`，不改原檔。舊檔的長度軸是要求值，算出的一圈長度可能偏長，共振頻率不受影響。 |
 | 2026-12-21 | `b79f64152` | [Constructive phase 新增目標態，長度軸改存實際播放值](2026-12-21-constructive-phase.md) | Tag `two_qubit/constructive_phase`；`cfg_schema_version` 7.0 → 7.1；cfg 有 `target_state` | 7.0 檔照讀，缺項還原為 `ee`，不改原檔。舊檔的長度軸是要求值，速率的刻度可能偏掉，最快相位不受影響。 |
