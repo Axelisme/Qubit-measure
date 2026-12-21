@@ -98,13 +98,11 @@ class MethodSpec:
     False, including mixed read/command methods. Control management and catalog
     are always callable, with their own command-specific admission rules.
 
-    ``off_main_thread`` marks a blocking handler that must NOT be marshalled
-    onto the State owner thread — it runs on the IO worker thread instead. Required
-    for handlers that block waiting on a worker-thread completion (e.g.
-    ``operation.await``): marshalling them onto the main thread would deadlock
-    (the handler occupies the event loop that must dispatch the very signal it
-    awaits). Off-main handlers must only do thread-safe waiting and must not
-    touch main-thread-owned state or the origin scope.
+    ``off_main_thread`` runs the handler on the IO worker instead of the State
+    owner thread, so it answers while the owner is busy (e.g. ``operation.await``
+    during an operation). It must be readonly, read only thread-safe state and
+    return at once: that one worker serves every connection, so a wait here
+    stops every other client's calls. Callers wait by asking again.
     """
 
     timeout_seconds: float

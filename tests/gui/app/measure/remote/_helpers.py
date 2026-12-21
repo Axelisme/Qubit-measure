@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import socket
+import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -57,6 +58,7 @@ from tests._recipe_files import forget_modules_under
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._form_fakes import form_sources
 from tests.gui.app.measure._synthetic import SampleAdapter, register_all
+from tests.mcp.measure._support import call_tool
 from tests.program._profiles import load_soccfg
 
 logger = logging.getLogger(__name__)
@@ -451,13 +453,28 @@ def call(
     return recv_response(sock, rid, timeout_s)
 
 
+def await_operation(sock: socket.socket, operation_id: int) -> dict[str, Any]:
+    """Ask until the operation ends and return that reply, or the first error reply.
+
+    Each call pumps Qt, so owner-thread completion can arrive between questions.
+    An operation still pending after 30 seconds fails the test.
+    """
+    deadline = time.monotonic() + 30.0
+    while True:
+        reply = call(sock, "operation.await", {"operation_id": operation_id})
+        if not reply["ok"] or reply["result"]["reason"] == "completed":
+            return reply
+        assert time.monotonic() < deadline, f"operation {operation_id} never ended"
+        time.sleep(0.01)
+
+
 def call_mcp_with_qt(
     tools: ToolTable, name: str, arguments: dict[str, Any]
 ) -> dict[str, Any]:
     # A Future propagates the worker's exception when the Qt-pumping owner reads it.
     pool = ThreadPoolExecutor(max_workers=1)
     try:
-        worker = pool.submit(tools[name]["handler"], arguments)
+        worker = pool.submit(call_tool, tools, name, arguments)
         # The submitted tool completes after its GUI reply; pump its real owner delivery.
         qt_until(worker.done, label="MCP GUI reply")
         reply = worker.result()

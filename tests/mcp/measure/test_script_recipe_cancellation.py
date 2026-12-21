@@ -63,7 +63,7 @@ def test_recipe_proxies_fine_scope_by_run_handle_and_projects_live_path(
             return (
                 {"reason": "completed", "status": "finished"}
                 if released.is_set()
-                else {"reason": "timeout"}
+                else {"reason": "pending"}
             )
         if method == "operation.cancel":
             released.set()
@@ -127,7 +127,7 @@ def test_fine_scope_old_recipe_op_cannot_cancel_the_next_run(
             return (
                 {"reason": "completed", "status": "finished"}
                 if released.is_set()
-                else {"reason": "timeout"}
+                else {"reason": "pending"}
             )
         return gui.respond(method, params)
 
@@ -260,7 +260,7 @@ def test_cancel_pending_value_await_unwinds_through_save_scope(
             return (
                 {"reason": "completed", "status": "cancelled"}
                 if gui.cancelled.is_set()
-                else {"reason": "timeout"}
+                else {"reason": "pending"}
             )
         return gui.respond(method, params)
 

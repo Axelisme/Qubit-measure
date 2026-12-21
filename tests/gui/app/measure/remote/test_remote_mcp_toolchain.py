@@ -27,7 +27,7 @@ from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._synthetic import SampleAdapter, SampleParams
 from tests.program._profiles import load_soccfg
 
-from ._helpers import Fixture, call, open_client
+from ._helpers import Fixture, await_operation, call, open_client
 
 
 @pytest.fixture()
@@ -62,7 +62,7 @@ def test_gui_started_analyze_handle_is_indexed_and_awaited_over_remote(
         run_id = fx.ctrl.run_analyze_control.start_run(
             tab_id
         )  # GUI path, not an MCP start.
-        run_result = await_terminal(sock, run_id)
+        run_result = await_operation(sock, run_id)
         assert run_result["ok"] is True
         assert run_result["result"]["status"] == "finished"
         fx.state.get_tab(tab_id).adapter = Adapter(
@@ -84,12 +84,10 @@ def test_gui_started_analyze_handle_is_indexed_and_awaited_over_remote(
         assert operation["tab"] == tab_id
         assert operation["kind"] == "analyze"
         assert operation["by"] == "user"
-        pending = call(
-            sock, "operation.await", {"operation_id": analysis_id, "timeout": 0}
-        )
-        assert pending["result"] == {"reason": "timeout"}
+        pending = call(sock, "operation.await", {"operation_id": analysis_id})
+        assert pending["result"] == {"reason": "pending"}
         release.set()
-        completed = await_terminal(sock, analysis_id)
+        completed = await_operation(sock, analysis_id)
         assert completed["result"] == {"reason": "completed", "status": "finished"}
         assert call(sock, "operation.active")["result"]["operations"] == []
     finally:
@@ -97,15 +95,9 @@ def test_gui_started_analyze_handle_is_indexed_and_awaited_over_remote(
         sock.close()
 
 
-def await_terminal(sock, operation_id):
-    """Wait for an admitted synthetic operation's real remote terminal reply."""
-    # Start/release already arranged completion; 30s only diagnoses a stuck producer.
-    return call(sock, "operation.await", {"operation_id": operation_id, "timeout": 30})
-
-
 def _completed_run(fx, sock, tab_id):
     operation_id = fx.ctrl.run_analyze_control.start_run(tab_id)
-    terminal = await_terminal(sock, operation_id)["result"]
+    terminal = await_operation(sock, operation_id)["result"]
     assert terminal["status"] == "finished"
     return operation_id
 
@@ -170,7 +162,7 @@ def test_analyze_rejects_a_superseded_run_without_changing_the_pane(
             else:
                 original += 1000
             prior = call(sock, "tab.analyze", {"tab_id": tab})["result"]["operation_id"]
-            assert await_terminal(sock, prior)["result"]["status"] == "finished"
+            assert await_operation(sock, prior)["result"]["status"] == "finished"
         before = call(sock, "tab.snapshot", {"tab_id": tab})["result"]
         result_before = call(sock, "tab.get_analyze_result", {"tab_id": tab})["result"]
         fx.view.select_tab_pane.reset_mock()
@@ -184,7 +176,7 @@ def test_analyze_rejects_a_superseded_run_without_changing_the_pane(
             },
         )
         if reply["ok"]:
-            await_terminal(sock, reply["result"]["operation_id"])
+            await_operation(sock, reply["result"]["operation_id"])
         assert reply["ok"] is False
         assert reply["error"]["code"] == "precondition_failed"
         expected_reason = (
@@ -220,7 +212,7 @@ def test_original_run_can_be_analyzed_without_bypassing_seen_guards(fx, monkeypa
         analyzed = call(sock, "tab.analyze", {"tab_id": tab, "run_operation_id": run})[
             "result"
         ]["operation_id"]
-        assert await_terminal(sock, analyzed)["result"]["status"] == "finished"
+        assert await_operation(sock, analyzed)["result"]["status"] == "finished"
         assert (
             call(sock, "tab.get_analyze_result", {"tab_id": tab})["result"]["summary"][
                 "peak"
@@ -266,7 +258,7 @@ def test_gui_cancel_run_survives_eventless_remote_wait(
         assert running["result_state"]["source_operation_id"] is None
         assert fx.ctrl.run_analyze_control.cancel_run()
         release.set()
-        reply = await_terminal(sock, run_id)
+        reply = await_operation(sock, run_id)
         if returns_record:
             assert reply["result"] == {
                 "reason": "completed",
@@ -358,7 +350,7 @@ def test_operation_progress_elapsed_uses_operation_clock_not_bar_age(
             assert resp["result"]["elapsed_s"] == 7.0
             assert bar.elapsed() == 3607.0
         # Do not leave the fake run's worker/diagnostic queued for the next test.
-        settled = await_terminal(sock, operation_id)
+        settled = await_operation(sock, operation_id)
         assert settled["ok"] and settled["result"]["reason"] == "completed"
     finally:
         sock.close()
@@ -516,7 +508,7 @@ def test_post_control_rejects_replaced_source_without_starting(fx, source):
     with open_client(fx.service.port) as sock:
         run = _completed_run(fx, sock, tab)
         primary = call(sock, "tab.analyze", {"tab_id": tab})["result"]["operation_id"]
-        assert await_terminal(sock, primary)["result"]["status"] == "finished"
+        assert await_operation(sock, primary)["result"]["status"] == "finished"
         before = call(sock, "tab.snapshot", {"tab_id": tab})["result"]
         with pytest.raises(FailedPreconditionError) as rejected:
             fx.ctrl.run_analyze_control.start_post_analyze(
@@ -537,7 +529,7 @@ def test_post_analysis_uses_requested_sources_before_following_the_pane(
     with open_client(fx.service.port) as sock:
         run = _completed_run(fx, sock, tab)
         primary = call(sock, "tab.analyze", {"tab_id": tab})["result"]["operation_id"]
-        assert await_terminal(sock, primary)["result"]["status"] == "finished"
+        assert await_operation(sock, primary)["result"]["status"] == "finished"
         fx.state.get_tab(tab).adapter = Adapter(
             spec=SampleAdapter.spec,
             make_form=SampleAdapter.make_form,
@@ -558,7 +550,7 @@ def test_post_analysis_uses_requested_sources_before_following_the_pane(
         reply = call(sock, "tab.post_analyze", params)
         terminal = {}
         if reply["ok"]:
-            terminal = await_terminal(sock, reply["result"]["operation_id"])
+            terminal = await_operation(sock, reply["result"]["operation_id"])
         if source in ("primary", "run"):
             assert reply["ok"] is False, reply
             assert reply["error"]["reason"] == "result_superseded"

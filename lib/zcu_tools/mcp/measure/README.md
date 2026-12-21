@@ -141,7 +141,7 @@ Device setup 保留 pre_read、start、wait、post_read、requested、before/aft
 
 ### Device setup 的等待
 
-`device_setup` 沒有 timeout 參數，最多等待 300 秒。逾時回 running 與已知 handle，不取消；caller 用 `wait(op)` 續等。需要短等時使用 raw RPC 與 caller 的 wait。Client deadline 必須大於 300 秒並預留 transport/reply overhead。
+`device_setup` 沒有 timeout 參數，最多等待 300 秒。逾時回 running 與已知 handle，不取消；caller 用 `wait(op)` 續等。需要短等時使用 raw RPC 與 caller 的 wait。等待期間可送其他呼叫，見 [Runtime 與回覆](#runtime-與回覆)。Client deadline 必須大於 300 秒並預留 transport/reply overhead。
 
 ## Context snapshot
 
@@ -498,7 +498,7 @@ GUI Run／Analyze 的終局失敗在 recipe 中是帶原診斷的 `GuiRpcError(r
 工具先確認啟動、答覆送達或 GUI 接受 `done`，再等下個問題、互動分析或終態。
 `timeout=0` 在確認後立即回當前狀態。等待期滿時保留同一 execution，背景流程繼續。
 用 `wait(execution=...)` 接續觀察，下次呼叫的等待時間可另外設定。
-Client deadline 需涵蓋命令確認、等待及傳輸回覆。Stdio server 同步處理請求。
+Client deadline 需涵蓋命令確認、等待及傳輸回覆。等待期間可送其他呼叫，見 [Runtime 與回覆](#runtime-與回覆)。
 
 `answer_and_wait(execution, request_id, answer, timeout=300)` 必須帶目前問題的 request id，
 answer 符合 pending question 的 Answer schema 與 evidence 規則。
@@ -548,6 +548,13 @@ Status 的 live_paths 會讀 GUI 當前 scope，其餘 captured detail 不重讀
 Recipe 正在 Run 取數時，`status(execution)` 讀取 GUI 的 `progress` bars，`wait(execution)` 使用同一 Run 最近一次由 status 取得的進度。
 若有 ETA，`eta_s` 取各 bar 的最大秒數。當前 Run 尚無進度快照或取數已結束時，省略兩欄。
 `wait.timeout` 單位為秒，範圍 0–300，預設 60。逾時回目前狀態，不取消工作。
+
+會等待的工具是 `wait`、`recipe_run`、`answer_and_wait`、`tab_analyze`、`tab_interact` 的 `done` 和 `device_setup`。
+Server 依收到的順序做完每個呼叫的動作，等待的部分不擋住後面的呼叫，所以回覆可能不照送出順序。
+平行送出的呼叫不等前一個結束，例如和 `wait` 一起送的 `tab_analyze` 會在 Run 結束前送達而被拒絕。後一步需要前一步的結果時，收到回覆後再送。
+Client 關閉 stdin 時，server 先關閉 session，還在等的呼叫隨即回 `session_closed` 或取消結果，不等到期限。
+等待不佔 GUI 連線的理由見 [ADR-0068〈Method 與一致性〉](../../../../docs/adr/0068-remote-transport.md#method-與一致性)。
+
 Execution ID 是 session-local，不是持久恢復機制；query 不建立新的寫回授權。
 
 ### 作者 await 邊界
@@ -607,13 +614,14 @@ Status 仍用公開讀取／polling，不新增 lifecycle subscribe。
 
 ## 分析、互動與寫回
 
-[`tab_analyze(tab, stage="primary", params={})`](tools_run_analyze.py) 在既有 Run／Load 上起一次分析，無 recipe 身分。`stage` 可選 `"post"`；`params` 是具名分析參數，省略則保留當前值。它不補存 raw。當次捕捉的 `raw_data` 不隨後續 status 重查；ID 與 saved 的意義見 [Measure RPC〈Completion and provenance〉](../../gui/app/measure/remote/README.md#completion-and-provenance)。
+[`tab_analyze(tab, stage="primary", params={}, timeout=60)`](tools_run_analyze.py) 在既有 Run／Load 上起一次分析，無 recipe 身分。`stage` 可選 `"post"`；`params` 是具名分析參數，省略則保留當前值。它不補存 raw。當次捕捉的 `raw_data` 不隨後續 status 重查；ID 與 saved 的意義見 [Measure RPC〈Completion and provenance〉](../../gui/app/measure/remote/README.md#completion-and-provenance)。
 
 `presentation` 的來源、圖名、pane 替換與 Primary 摘要文字見 [Measure RPC〈Analysis presentation〉](../../gui/app/measure/remote/README.md#analysis-presentation)。Standalone summary 放在 `analysis.<stage>.presentation`，full 放在 `result.presentation`；recipe full 放在 `details[].analyses[].presentation`。
 需要比較模型時，先另存舊圖或保留當次 MCP image，再提交新分析。Mux qubit summary 保留完整原始位置與 Q 名，例如 Q3／Q5 專掃仍為 `position=2,name=Q3` 與 `position=4,name=Q5`，不把參與順序重編成 0／1。圖名由實驗定義，framework 不從名字推測元素。
 
 Standalone analysis execution 等原 GUI operation 完成，讀結果、保存 analysis artifacts，
 再以原 opaque operation 讀一次 writeback preview。
+`tab_analyze` 等這些步驟都完成才回，結果、圖與寫回清單在同一個回覆。`timeout` 範圍 0–300 秒，預設 60；逾時回目前狀態，工作繼續，用 `wait(execution=...)` 接續。Interactive 分析一可操作就回，不等 `done`。
 沒有圖也讀候選，Read 失敗保留已有 result、當次 Save report 與 image，回 writeback_read error。
 來源 superseded 不改讀新 pane，不 retry。
 Standalone 與 recipe 都採 Post start receipt 的 `result_read_timeout_seconds`，缺欄才用 5 秒。GUI receipt 和 handler 的 60 秒上限見 [Measure RPC〈Completion and provenance〉](../../gui/app/measure/remote/README.md#completion-and-provenance)。
@@ -633,7 +641,7 @@ Owner 在同一個 tracked Primary／Post operation 驗證並套用更新，不�
 `tab_interact(tab, payload?, timeout?)` 不帶 payload 時讀 committed state、commands、info、preview_active 與圖，
 不改焦點。帶 `{"command": ..., "args": ...}` 時，從 committed state 的 commands 選動作，GUI 驗證後跟隨 Analysis pane。
 `done` 由原 operation 的 owner 接著處理。它接受頂層 `timeout`，recipe 預設 300 秒，
-standalone analysis 預設 2 秒。GUI 確認後，當前互動從待辦移除，並在等待期限內回傳下一個交接或終態。
+standalone analysis 預設 60 秒。GUI 確認後，當前互動從待辦移除，並在等待期限內回傳下一個交接或終態。
 純讀與 command 都要求 holder，owner-loop commit 依序生效，沒有自動 retry。
 純讀回傳 PNG 不會發布原生 frame。互動畫布的座標契約見
 [Measure：Figure presentation](../../gui/app/measure/README.md#figure-presentation)。

@@ -40,9 +40,9 @@ status: accepted
 
 #### 圖以固定存檔幾何排版
 
-**規則。** Measure 的 Run、Analysis、Post-analysis、Workflow 和 Data 沿用存檔 Figure 的排版。前端等比縮放整張圖並留白，不依圖磚形狀重排。Data 閱讀面也一樣。圖作者按[呈現指南 R7](../../zcu_lab/v2/figure-style.md#r7在固定存檔幾何檢查版面)在存檔 PNG 驗版面；前端驗完整嵌入，互動畫布另驗資料座標。
+**規則。** Measure 的 Run、Analysis、Post-analysis、Workflow 和 Data 沿用存檔 Figure 的排版。前端等比縮放整張圖並留白，不依圖磚形狀重排。Data 閱讀面和傳給 agent 的圖也一樣，agent 看到的版面就是存檔的版面，只是像素較少。圖作者按[呈現指南 R7](../../zcu_lab/v2/figure-style.md#r7在固定存檔幾何檢查版面)在存檔 PNG 驗版面；前端驗完整嵌入，互動畫布另驗資料座標。
 
-**依據。** 使用者 2026-11-23 裁定。接受字隨整張圖縮放，換取同一 Figure 不因畫面形狀而換版面。見[圖磚沿用存檔幾何](../discussions/2026-11-23-figure-fixed-geometry.md)。
+**依據。** 使用者 2026-11-23 裁定。接受字隨整張圖縮放，換取同一 Figure 不因畫面形狀而換版面。見[圖磚沿用存檔幾何](../discussions/2026-11-23-figure-fixed-geometry.md)。使用者 2026-12-22 裁定傳給 agent 的圖沿用同一排版；先前另用較小的畫布，字會互相遮住，agent 讀到的版面與存檔不同。
 
 #### 平均 IQ 的投影慣例
 

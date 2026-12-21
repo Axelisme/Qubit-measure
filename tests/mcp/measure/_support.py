@@ -14,7 +14,7 @@ from zcu_tools.gui.app.measure.remote.method_entries._registry import (
 from zcu_tools.gui.app.measure.remote.wire_version import WIRE_VERSION
 from zcu_tools.gui.remote.errors import RemoteError
 from zcu_tools.mcp.core.bridge import McpBridge, MCPBridgeConfig
-from zcu_tools.mcp.core.reply import ToolReply
+from zcu_tools.mcp.core.reply import DeferredReply, ToolReply
 from zcu_tools.mcp.core.stdio_server import ToolTable
 from zcu_tools.mcp.measure.assembly import build_measure_tools
 from zcu_tools.mcp.measure.session import (
@@ -108,6 +108,12 @@ class WireTransport:
         self.is_open = False
 
 
+def call_tool(tools: ToolTable, name: str, arguments: dict[str, Any]) -> Any:
+    """Run one tool handler and finish its wait, if any, on the calling thread."""
+    reply = tools[name]["handler"](arguments)
+    return reply.finish() if isinstance(reply, DeferredReply) else reply
+
+
 @dataclass
 class MeasureClient:
     context: MeasureToolContext
@@ -117,7 +123,8 @@ class MeasureClient:
     """Files written for make_client's recipes by name, keeping each one alive."""
 
     def call(self, name: str, arguments: dict[str, Any]) -> Any:
-        return self.tools[name]["handler"](arguments)
+        """Return the tool's final reply, waiting for it as the stdio loop would."""
+        return call_tool(self.tools, name, arguments)
 
     def recipe_path(self, name: str) -> Path:
         """Return the file that runs the named recipe given to make_client."""

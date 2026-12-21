@@ -268,7 +268,7 @@ def test_live_workflow_blocks_shutdown_and_cancels_by_generic_handle(workflow_rp
     }
     # Stop releases the pending Ask; wait for the corresponding owner delivery.
     qt_until(lambda: controller.active_operation_count() == 0, label="workflow stop")
-    assert result(rpc, "operation.await", operation_id=token, timeout=0) == {
+    assert result(rpc, "operation.await", operation_id=token) == {
         "reason": "completed",
         "status": "cancelled",
     }

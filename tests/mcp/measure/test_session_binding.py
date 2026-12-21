@@ -15,7 +15,13 @@ from zcu_tools.mcp.measure.assembly import build_measure_tools
 from zcu_tools.mcp.measure.session import GuiConnection, GuiRpcError
 
 from ._save_report_support import analysis_report
-from ._support import MeasureClient, WireTransport, full_execution_reply, make_client
+from ._support import (
+    MeasureClient,
+    WireTransport,
+    call_tool,
+    full_execution_reply,
+    make_client,
+)
 
 
 def make_restartable_client(
@@ -534,7 +540,7 @@ def test_assembled_tools_keep_an_inherited_binding(
     client.context.session.connect_to_gui(port=9912, launch="never", clean=False)
     sent = list(second.sent)
     with pytest.raises(GuiRpcError) as error:
-        tools[tool]["handler"](arguments)
+        call_tool(tools, tool, arguments)
     assert error.value.reason == "connection_lost"
     assert second.sent == sent
 
@@ -571,7 +577,7 @@ def test_wait_keeps_its_binding_between_await_and_progress(
     handle = client.context.session.bind().expose_operation(1)
     client.transport.replies["operation.await"] = {
         "ok": True,
-        "result": {"reason": "timeout"},
+        "result": {"reason": "pending"},
     }
     ticks = iter((0.0, 1.0))
 

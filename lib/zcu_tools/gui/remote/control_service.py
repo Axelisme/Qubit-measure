@@ -1,7 +1,7 @@
 """Shared GUI-side dispatch and control authority.
 
 RemoteControlServiceBase routes parsed NDJSON requests to app-provided handlers.
-OwnerScheduler serializes State work; bounded readonly waits may run off-main.
+OwnerScheduler serializes State work; short thread-safe reads may run off-main.
 Apps inject method registries, wire metadata and their control identity owner. Authority checks and commands share one owner turn.
 
 NdjsonRpcEndpoint owns socket lifecycle, framing, authentication, per-client
@@ -380,7 +380,7 @@ class RemoteControlServiceBase:
         request_origin = EventOrigin(kind="agent", client_id=ctx.client_id)
 
         if spec.off_main_thread:
-            # Blocking handlers wait on this IO worker, never on the State owner.
+            # Short thread-safe reads answer here even while the State owner is busy.
             # Registry validation requires readonly off-main methods.
             self._run_off_main(spec, params, bus, request_origin, holder)
         else:

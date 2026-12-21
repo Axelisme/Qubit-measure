@@ -15,6 +15,7 @@ Design decisions:
   tests and CI can opt out with zero overhead.
 - Never raises: every write is guarded by try/except so a log failure never
   breaks a tool call. Internal errors are written to stderr at most once.
+- Calls may finish on different threads, so opening and writing share one lock.
 - Flush per line: each JSON line is flushed immediately so a crash never
   loses the last entry. The process owns the sink and closes it at normal exit.
 - Field truncation at 8 KiB: large inputs/outputs (e.g. screenshots as
@@ -30,10 +31,12 @@ import sys
 from collections.abc import Callable, Collection
 from contextlib import ExitStack, suppress
 from datetime import datetime
+from functools import partial
 from pathlib import Path
+from threading import Lock
 from typing import Any, TextIO
 
-from zcu_tools.mcp.core.reply import ToolReply
+from zcu_tools.mcp.core.reply import DeferredReply, ToolReply
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -61,6 +64,7 @@ def _logging_enabled() -> bool:
 # Lazy file handle (module-level singleton for the lifetime of the process)
 # ---------------------------------------------------------------------------
 
+_log_lock = Lock()
 _log_file: TextIO | None = None
 _open_attempted: bool = False
 _internal_error_reported: bool = False
@@ -182,12 +186,13 @@ def _write_entry(entry: dict[str, Any]) -> None:
     """Write one JSON line to the call log.  Never raises."""
     global _internal_error_reported
     try:
-        fh = _get_log_file()
-        if fh is None:
-            return
-        line = json.dumps(entry, default=str) + "\n"
-        fh.write(line)
-        fh.flush()
+        with _log_lock:
+            fh = _get_log_file()
+            if fh is None:
+                return
+            line = json.dumps(entry, default=str) + "\n"
+            fh.write(line)
+            fh.flush()
     # tolerated: Serialization or log I/O failures must not replace a tool result or exception.
     except Exception as exc:  # noqa: BLE001
         if not _internal_error_reported:
@@ -209,7 +214,8 @@ def wrap_handler(
 
     The wrapper is transparent: it accepts the same arguments and returns (or
     re-raises) exactly what the original handler would.  The only side effect
-    is writing one JSONL line per call.
+    is writing one JSONL line per call.  A DeferredReply is logged once, when it
+    finishes, with the time since the call began.
 
     ``name`` is the MCP tool name used as the ``tool`` field in the log entry.
     ``redact_inputs`` hides secret top-level fields only in the log, not from the handler.
@@ -227,44 +233,49 @@ def wrap_handler(
             else arguments
         )
 
-        try:
-            result = handler(arguments)
-        except Exception as exc:
+        def logged(run: Callable[[], Any]) -> Any:
+            try:
+                result = run()
+            except Exception as exc:
+                duration_ms = round((datetime.now().timestamp() - t_start) * 1000, 3)
+                error_text = str(exc)
+                reason = getattr(exc, "reason", None)
+                if reason:
+                    error_text = f"{error_text} [reason={reason}]"
+                # Logging must not replace the handler's exception.
+                with suppress(Exception):
+                    _write_entry(
+                        {
+                            "ts": ts,
+                            "tool": name,
+                            "input": _serialize_field(logged_input),
+                            "output": None,
+                            "status": "error",
+                            "error": _truncate_if_needed(error_text),
+                            "duration_ms": duration_ms,
+                        }
+                    )
+                raise  # re-raise original exception unchanged
+
+            if isinstance(result, DeferredReply):
+                return DeferredReply(partial(logged, result.finish))
             duration_ms = round((datetime.now().timestamp() - t_start) * 1000, 3)
-            error_text = str(exc)
-            reason = getattr(exc, "reason", None)
-            if reason:
-                error_text = f"{error_text} [reason={reason}]"
-            # Logging must not replace the handler's exception.
-            with suppress(Exception):
+            with suppress(Exception):  # Logging must not replace the handler's result
                 _write_entry(
                     {
                         "ts": ts,
                         "tool": name,
                         "input": _serialize_field(logged_input),
-                        "output": None,
-                        "status": "error",
-                        "error": _truncate_if_needed(error_text),
+                        "output": _serialize_field(
+                            result.data if isinstance(result, ToolReply) else result
+                        ),
+                        "status": "success",
                         "duration_ms": duration_ms,
                     }
                 )
-            raise  # re-raise original exception unchanged
+            return result
 
-        duration_ms = round((datetime.now().timestamp() - t_start) * 1000, 3)
-        with suppress(Exception):  # Logging must not replace the handler's result
-            _write_entry(
-                {
-                    "ts": ts,
-                    "tool": name,
-                    "input": _serialize_field(logged_input),
-                    "output": _serialize_field(
-                        result.data if isinstance(result, ToolReply) else result
-                    ),
-                    "status": "success",
-                    "duration_ms": duration_ms,
-                }
-            )
-        return result
+        return logged(partial(handler, arguments))
 
     return _wrapped
 

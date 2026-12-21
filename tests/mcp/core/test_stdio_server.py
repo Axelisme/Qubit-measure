@@ -6,13 +6,14 @@ import base64
 import io
 import json
 import sys
+import threading
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 from zcu_tools.gui.remote.method_spec import MethodSpec
 from zcu_tools.gui.remote.param_spec import JsonType
-from zcu_tools.mcp.core.reply import PngImage, ToolReply
+from zcu_tools.mcp.core.reply import DeferredReply, PngImage, ToolReply
 from zcu_tools.mcp.core.stdio_server import (
     McpServerConfig,
     StdioLoopHooks,
@@ -306,6 +307,79 @@ def test_unknown_tool_and_method_reply_not_found_but_notifications_do_not(
             "error": {"code": -32601, "message": "Method not found: resources/list"},
         },
     ]
+
+
+def _calls(*names: str) -> list[dict[str, Any]]:
+    return [
+        {"jsonrpc": "2.0", "id": name, "method": "tools/call", "params": {"name": name}}
+        for name in names
+    ]
+
+
+def test_waiting_call_answers_after_the_calls_sent_behind_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    order: list[str] = []
+    released = threading.Event()
+
+    def begin(_args: dict[str, Any]) -> DeferredReply:
+        order.append("wait begins")
+        return DeferredReply(finish)
+
+    def finish() -> ToolReply:
+        assert released.wait(30), "the next call never ran"
+        return ToolReply({"done": True}, (PngImage(b"png"),))
+
+    def act(_args: dict[str, Any]) -> str:
+        order.append("act")
+        released.set()
+        return "acted"
+
+    replies = _run(
+        monkeypatch,
+        _calls("wait", "act"),
+        {"wait": _tool(begin), "act": _tool(act)},
+    )
+
+    assert order == ["wait begins", "act"]
+    assert [reply["id"] for reply in replies] == ["act", "wait"]
+    content = replies[1]["result"]["content"]
+    assert content[0]["text"] == '{"done":true}'
+    assert content[1]["data"] == base64.b64encode(b"png").decode()
+
+
+def test_failed_wait_answers_with_a_tool_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def finish() -> Any:
+        raise _ReasonError("operation is gone", "unknown_op")
+
+    (reply,) = _run(
+        monkeypatch, _calls("wait"), {"wait": _tool(lambda _: DeferredReply(finish))}
+    )
+
+    assert reply["id"] == "wait"
+    assert reply["result"]["isError"] is True
+    assert "reason: unknown_op" in reply["result"]["content"][0]["text"]
+
+
+def test_stdin_close_cleans_up_then_answers_calls_still_waiting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closing = threading.Event()
+
+    def finish() -> str:
+        assert closing.wait(30), "cleanup never ran"
+        return "stopped"
+
+    replies = _run(
+        monkeypatch,
+        _calls("wait"),
+        {"wait": _tool(lambda _: DeferredReply(finish))},
+        hooks=StdioLoopHooks(on_cleanup=closing.set),
+    )
+
+    assert replies[0]["result"]["content"][0]["text"] == "stopped"
 
 
 def test_hooks_run_at_start_and_on_stdin_close(

@@ -177,7 +177,6 @@ def test_finished_analysis_uses_start_facts_without_hidden_pre_reads(
             return _start_reply({"gain": 2, "model": "fit"}, ["post.writeback"])
         if name == "operation.await":
             assert params["operation_id"] == 71
-            assert 0 < params["timeout"] <= 0.25
             return {"reason": "completed", "status": "finished"}
         if name == result_method:
             assert params == {"tab_id": "t", "operation_id": 71}
@@ -278,7 +277,7 @@ def test_unfinished_analysis_never_reads_success_payload(
             return _start_reply({}, [])
         if method == "operation.await":
             if status == "running":
-                return {"reason": "timeout"}
+                return {"reason": "pending"}
             return {
                 "reason": "completed",
                 "status": status,
@@ -289,7 +288,8 @@ def test_unfinished_analysis_never_reads_success_payload(
         raise AssertionError(method)
 
     client = _client(tmp_path, clients, respond)
-    reply = _call_full_execution_stdio(monkeypatch, client, "tab_analyze", {"tab": "t"})
+    arguments = {"tab": "t", **({"timeout": 0} if status == "running" else {})}
+    reply = _call_full_execution_stdio(monkeypatch, client, "tab_analyze", arguments)
     result = json.loads(reply["content"][0]["text"])
     assert bool(reply.get("isError")) == (status == "failed")
     assert result["status"] == status
@@ -325,7 +325,7 @@ def test_interactive_start_hands_off_current_state_without_waiting(
         if method == "tab.analyze":
             return _start_reply({"gain": 2}, [], interactive=True)
         if method == "operation.await":
-            return {"reason": "timeout", "status": "running"}
+            return {"reason": "pending"}
         assert method == "tab.interact"
         assert params == {"tab_id": "t"}
         return {**interaction, "operation_id": 71}
@@ -365,6 +365,14 @@ def test_interactive_start_hands_off_current_state_without_waiting(
     ]
 
 
+@pytest.mark.parametrize("timeout", [-1, 301, "soon"])
+def test_analyze_rejects_a_bad_timeout_before_starting(tmp_path, clients, timeout):
+    client = _client(tmp_path, clients)
+    with pytest.raises(ValueError, match="timeout"):
+        client.call("tab_analyze", {"tab": "t", "timeout": timeout})
+    assert _methods(client) == []
+
+
 def test_interactive_analysis_completes_after_gui_done(tmp_path, clients, monkeypatch):
     done = Event()
     saving = Event()
@@ -383,7 +391,7 @@ def test_interactive_analysis_completes_after_gui_done(tmp_path, clients, monkey
             return (
                 {"reason": "completed", "status": "finished"}
                 if done.is_set()
-                else {"reason": "timeout", "status": "running"}
+                else {"reason": "pending"}
             )
         if method == "tab.get_analyze_result":
             return _result_reply("analysis", ["fit"], {"gain": 2})
@@ -440,7 +448,7 @@ def test_rejected_done_keeps_registered_interaction_editable(
         if method == "tab.analyze":
             return _start_reply({}, [], interactive=True)
         if method == "operation.await":
-            return {"reason": "timeout", "status": "running"}
+            return {"reason": "pending"}
         if method == "tab.interact":
             if "payload" in params:
                 assert params["payload"] == {"command": "set", "value": 2}
@@ -501,7 +509,7 @@ def test_malformed_interactive_image_is_a_tool_error_not_a_success(
         if method == "tab.analyze":
             return _start_reply({}, [], interactive=True)
         if method == "operation.await":
-            return {"reason": "timeout", "status": "running"}
+            return {"reason": "pending"}
         assert method == "tab.interact"
         return {
             "operation_id": 71,
@@ -533,7 +541,7 @@ def test_invalid_interactive_png_is_a_tool_error_without_retry(
         if method == "tab.analyze":
             return _start_reply({}, [], interactive=True)
         if method == "operation.await":
-            return {"reason": "timeout", "status": "running"}
+            return {"reason": "pending"}
         assert method == "tab.interact"
         return {
             "operation_id": 71,

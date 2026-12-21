@@ -96,7 +96,8 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext  # noqa: E402
 # v135: Recipe executions drop phase; status already tells live from finished.
 # v136: Replies report live_paths only, cancel receipts use accepted, saves keep outputs only.
 # v137: Replies drop constant and duplicated fields; analysis lists only its own stage.
-MCP_VERSION = 137
+# v138: Waiting tools answer other calls meanwhile; tab_analyze waits for saved results.
+MCP_VERSION = 138
 
 _SERVER_INSTRUCTIONS = """\
 Attach with connect and inspect connect.status before acting. Launch a GUI only
@@ -193,6 +194,8 @@ def main(lab: MeasureMcpLab, *, gui_module: str, lab_package: str) -> None:
             build_measure_tools(context),
             hooks=StdioLoopHooks(
                 on_start=_setup_logging,
+                # Ends the calls still waiting, which the loop joins before returning.
+                on_cleanup=session.close,
                 on_error=logger.exception,
             ),
             server_version="1.1.1",

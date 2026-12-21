@@ -604,6 +604,12 @@ class AnalysisExecution:
             )
             self._condition.notify_all()
 
+    def _pause(self, seconds: float) -> None:
+        # Cancel and close notify, so the next question's admission sees them at once.
+        with self._condition:
+            if not self._closed.is_set():
+                self._condition.wait(seconds)
+
     def _await_operation(self) -> bool:
         op = self.snapshot().op
         if op is None:
@@ -612,8 +618,7 @@ class AnalysisExecution:
             completion = await_operation(
                 self._connection,
                 op,
-                closed=self._closed,
-                condition=self._condition,
+                pause=self._pause,
                 before_send=lambda: self._admit("operation"),
             )
         except Exception as exc:  # Translate native wait failures at this owner.

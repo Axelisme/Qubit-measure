@@ -62,7 +62,7 @@ def test_cancel_latches_intent_and_retains_original_terminal(
             return (
                 {"reason": "completed", "status": outcome, "error": "real failure"}
                 if terminal.is_set()
-                else {"reason": "timeout", "status": "running"}
+                else {"reason": "pending"}
             )
         if method == "operation.cancel":
             assert params["operation_id"] == 71
@@ -206,7 +206,7 @@ def test_cancel_during_admitted_save_retains_the_real_reply(
         try:
             started = _data(
                 _call_full_execution_stdio(
-                    monkeypatch, client, "tab_analyze", {"tab": "t"}
+                    monkeypatch, client, "tab_analyze", {"tab": "t", "timeout": 0}
                 )
             )
             # The completion worker reaches Save after the GUI completion is released. The 30s limit only guards deadlock.
@@ -314,7 +314,7 @@ def test_cancel_rejects_save_queued_behind_another_rpc(tmp_path, clients, monkey
         try:
             started = _data(
                 _call_full_execution_stdio(
-                    monkeypatch, client, "tab_analyze", {"tab": "t"}
+                    monkeypatch, client, "tab_analyze", {"tab": "t", "timeout": 0}
                 )
             )
             # The completion worker captured the result and next attempts Save. The 30s limit only guards deadlock.

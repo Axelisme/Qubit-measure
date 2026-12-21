@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
-from threading import Condition, Event
 from typing import Any, Literal, TypedDict
 
 from zcu_tools.mcp.measure.session import GuiConnection, GuiRpcError
 
 MAX_WAIT_SECONDS = 300.0
+DEFAULT_WAIT_SECONDS = 60.0
+_ASK_INTERVAL_SECONDS = 0.25
 
 
 def wait_timeout(value: object) -> float:
@@ -94,60 +96,58 @@ def require_operation_failure_message(message: object) -> str:
     return message
 
 
+class OperationStillRunningError(Exception):
+    """The wait budget ended first; the operation keeps running."""
+
+
 def await_operation(
     connection: GuiConnection,
     handle: int,
     *,
-    closed: Event,
-    condition: Condition,
+    pause: Callable[[float], object],
+    timeout: float = math.inf,
     before_send: Callable[[], None] | None = None,
 ) -> OperationCompletion:
-    """Await handle on its fixed connection in the current worker; never replay.
+    """Ask the GUI every 0.25 s whether handle has ended, and return how it ended.
 
-    handle is an opaque session operation handle. closed belongs to the owning
-    MCP session. Its owner sets it and notifies condition when closing. The
-    condition also lets control requests wake the paced wait between GUI calls.
-    before_send is a nonblocking admission callback under the RPC lock; it may
-    raise but must not send RPCs, as in GuiConnection.send_gui_rpc.
+    Each question holds the connection only until the GUI answers, so other calls
+    run in between. pause(seconds) spends the time between questions: it blocks up
+    to seconds, may return early to ask again at once, and may send RPCs.
+    before_send runs under the RPC lock before each question; it may raise to end
+    the wait but must not block or send RPCs, as in GuiConnection.send_gui_rpc.
 
-    Use native operation.await with a 0.25-second GUI wait and 2.25-second
-    transport deadline. Timeout continues observation; only a
-    completed reply with a terminal status returns. Close, connection failures,
-    admission errors and malformed replies raise without retry or reconnect.
+    At least one question is sent. After timeout seconds raise
+    OperationStillRunningError without cancelling the operation; the default waits
+    until the end. A closed session, connection failures, admission errors and
+    malformed replies raise at once, without retry or reconnect.
     """
-
-    def admit() -> None:
-        if closed.is_set():
-            raise GuiRpcError("MCP session is closed", reason="session_closed")
-        if before_send is not None:
-            before_send()
-
+    deadline = time.monotonic() + timeout
     while True:
-        began = time.monotonic()
-        reply: Mapping[str, object] = connection.send_gui_rpc(
-            "operation.await",
-            {"timeout": 0.25},
-            2.25,
-            operation_handle=handle,
-            before_send=admit,
+        reply = connection.send_gui_rpc(
+            "operation.await", {}, operation_handle=handle, before_send=before_send
         )
-        reason = reply.get("reason")
-        if reason == "completed":
-            status = reply.get("status")
-            native = deepcopy(dict(reply))
-            if status == "finished":
-                return OperationCompletion("finished", native)
-            if status == "failed":
-                return OperationCompletion("failed", native)
-            if status == "cancelled":
-                return OperationCompletion("cancelled", native)
-            raise GuiRpcError("Invalid operation outcome", reason="incompatible_wire")
-        if reason != "timeout":
-            raise GuiRpcError(
-                "Invalid operation await reply", reason="incompatible_wire"
-            )
-        # Pace immediate timeouts without holding the RPC lock. Owner control
-        # notifications interrupt this wait; close is checked before next send.
-        with condition:
-            if not closed.is_set():
-                condition.wait(max(0.0, 0.25 - (time.monotonic() - began)))
+        completion = _completion(reply)
+        if completion is not None:
+            return completion
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise OperationStillRunningError(f"operation {handle} is still running")
+        pause(min(_ASK_INTERVAL_SECONDS, remaining))
+
+
+def _completion(reply: Mapping[str, object]) -> OperationCompletion | None:
+    """Read one operation.await reply; None means the operation is still running."""
+    reason = reply.get("reason")
+    if reason == "pending":
+        return None
+    if reason != "completed":
+        raise GuiRpcError("Invalid operation await reply", reason="incompatible_wire")
+    status = reply.get("status")
+    native = deepcopy(dict(reply))
+    if status == "finished":
+        return OperationCompletion("finished", native)
+    if status == "failed":
+        return OperationCompletion("failed", native)
+    if status == "cancelled":
+        return OperationCompletion("cancelled", native)
+    raise GuiRpcError("Invalid operation outcome", reason="incompatible_wire")

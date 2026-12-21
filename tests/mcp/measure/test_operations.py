@@ -381,7 +381,7 @@ def test_wait_does_not_read_reused_id_progress_after_gui_restart(
 
     def timeout_then_disconnect(params: dict[str, Any]) -> dict[str, Any]:
         first.close()
-        return {"ok": True, "result": {"reason": "timeout"}}
+        return {"ok": True, "result": {"reason": "pending"}}
 
     first.replies["operation.await"] = timeout_then_disconnect
     second.replies["operation.progress"] = {
@@ -421,10 +421,7 @@ def test_started_operation_and_gui_status_share_one_agent_handle(
         "result": {"reason": "completed", "status": "finished"},
     }
     assert client.call("wait", {"op": from_status})["status"] == "finished"
-    assert (
-        "operation.await",
-        {"operation_id": 31, "timeout": 60},
-    ) in client.transport.sent
+    assert ("operation.await", {"operation_id": 31}) in client.transport.sent
 
 
 def test_wait_timeout_is_running_with_progress(tmp_path: Path) -> None:
@@ -432,7 +429,7 @@ def test_wait_timeout_is_running_with_progress(tmp_path: Path) -> None:
     op = discover_operation(client, 31)
     client.transport.replies["operation.await"] = {
         "ok": True,
-        "result": {"reason": "timeout"},
+        "result": {"reason": "pending"},
     }
     client.transport.replies["operation.progress"] = {
         "ok": True,

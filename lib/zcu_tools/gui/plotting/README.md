@@ -8,7 +8,7 @@
 
 容器可保留多張 Figure。再次呈現已掛載的圖會選中原 canvas，不再建立一張。`QtPlotHost.present()` 拒絕另一容器仍持有的圖；要換 host，先從原 host `release()` 再呈現。只有底層 attach 可以移接仍掛載的相容 Qt canvas；型別不相容時在 Qt thread 釋放舊 canvas。[`host.py`](host.py) 經容器介面維護以 Figure 為弱鍵的登記，不讀 layout。App 決定是否接受圖、如何保存及視窗 geometry。有 `QtPlotHost` 的圖先由 host `release()`，它會取消待重畫並改接 Agg。直接 Clear 清掉容器的動態 canvas 和登記，必要時換回 Agg，但不取消 host 的重畫計時器。
 
-要從原生 Figure 輸出 PNG 而非擷取 widget 像素，呼叫 [`figure_export.render_figure_png`](figure_export.py)。Caller 保證沒有並行的渲染或圖形修改；live Figure 在 owner thread 渲染。預設使用固定 geometry，也可傳英寸座標的 `bbox_inches`。成功或失敗都恢復原 Figure 尺寸，不轉移 canvas 或登記 pyplot Figure。
+要從原生 Figure 輸出 PNG 而非擷取 widget 像素，呼叫 [`figure_export.render_figure_png`](figure_export.py)。Caller 保證沒有並行的渲染或圖形修改；live Figure 在 owner thread 渲染。Caller 指定 `figsize`（英寸）與 `dpi`，也可傳英寸座標的 `bbox_inches`。成功或失敗都恢復原 Figure 尺寸，不轉移 canvas 或登記 pyplot Figure。
 
 ## Thread 與 rendering 邊界
 

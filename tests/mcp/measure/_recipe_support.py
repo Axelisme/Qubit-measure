@@ -347,7 +347,6 @@ class LookbackGui:
                 },
             }
         if method == "operation.await":
-            assert 0 < params["timeout"] <= 0.25
             assert params["operation_id"] in (71, 82, 93)
             if params["operation_id"] == 82:
                 self.raw_saved = True

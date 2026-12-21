@@ -1,17 +1,19 @@
 """operation.await dispatch handler.
 
-The handler is off_main_thread (blocks the IO worker). It calls
-operation_control.await_operation(operation_id, timeout) and shapes the AwaitResult into
+The handler answers at once from the IO worker, so it never waits there. It reads
+operation_control.operation_result(operation_id) and shapes the AwaitResult into
 a wire result (ADR-0066):
   - completed/cancelled → structured {reason:'completed', status:'cancelled',
     feedback?} (NOT a raise; feedback present only when a Stop reason was latched).
   - completed/failed → structured failed/error, not a failed tool call.
-  - timeout → structured timeout/running signal.
+  - still running → {reason:'pending'}.
   - completed/finished → {reason:'completed', status:'finished'}.
 """
 
 from __future__ import annotations
 
+import json
+import socket
 import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -34,7 +36,7 @@ from tests.gui._progress_fakes import DirectProgressTransport
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._synthetic import SampleAdapter, SampleCfg
 
-from ._helpers import Fixture, call, open_client, recv_response, send
+from ._helpers import Fixture, await_operation, call, open_client, send
 
 
 def _HANDLER(ctrl, params):
@@ -45,18 +47,19 @@ def _HANDLER(ctrl, params):
 
 def _ctrl(result: AwaitResult | None) -> MagicMock:
     ctrl = MagicMock()
-    ctrl.await_operation.return_value = result
+    ctrl.operation_result.return_value = result
     return ctrl
 
 
-def test_transport_await_leaves_gui_owner_responsive(tmp_path, qapp, monkeypatch):
+def test_pending_question_occupies_neither_the_connection_nor_the_owner(
+    tmp_path, qapp
+) -> None:
     entered = threading.Event()
     release = threading.Event()
-    awaiting = threading.Event()
 
     def run(inp: SampleCfg, *, context: RunContext):
         entered.set()
-        # The owner query (or finally cleanup) releases this admitted adapter call.
+        # The finally cleanup also releases this admitted adapter call.
         assert release.wait(30), "Run collaborator was not released"
         return SampleAdapter.run(inp, context=context)
 
@@ -72,56 +75,55 @@ def test_transport_await_leaves_gui_owner_responsive(tmp_path, qapp, monkeypatch
     )
     fixture.start()
     try:
-        with open_client(fixture.service.port) as client:
+        with (
+            open_client(fixture.service.port) as client,
+            open_client(fixture.service.port) as other,
+        ):
             tab_id = call(client, "tab.new", {"adapter_name": "held"})["result"][
                 "tab_id"
             ]
-            started = call(client, "tab.run_start", {"tab_id": tab_id})
-            assert started["ok"] is True
-            token = started["result"]["operation_id"]
+            token = call(client, "tab.run_start", {"tab_id": tab_id})["result"][
+                "operation_id"
+            ]
             qt_until(entered.is_set, label="admitted adapter Run")
-            original = fixture.ctrl.operation_control.await_operation
 
-            def observe_await(operation_id: int, timeout: float) -> AwaitResult:
-                # This announces the delegate call, not arrival inside blocking await.
-                awaiting.set()
-                return original(operation_id, timeout)
+            # Plain socket reads leave the owner thread stuck here, so only the
+            # IO worker can answer, on both connections.
+            for sock in (client, other):
+                send(
+                    sock,
+                    {
+                        "id": "ask",
+                        "method": "operation.await",
+                        "params": {"operation_id": token},
+                    },
+                )
+            for sock in (client, other):
+                assert _read_reply(sock, "ask") == {"reason": "pending"}
 
-            monkeypatch.setattr(
-                fixture.ctrl.operation_control, "await_operation", observe_await
-            )
-            send(
-                client,
-                {
-                    "id": "await",
-                    "method": "operation.await",
-                    "params": {"operation_id": token, "timeout": 30},
-                },
-            )
-            qt_until(awaiting.is_set, label="transport await delegation")
-            owner_results: list[bool] = []
-
-            def query_owner() -> None:
-                interaction = fixture.ctrl.tab_control.get_tab_snapshot(
-                    tab_id
-                ).interaction
-                assert interaction is not None
-                owner_results.append(interaction.is_running)
-
-            fixture.ctrl.owner_scheduler.post(query_owner)
-            qt_until(lambda: bool(owner_results), label="submitted owner query")
-            assert owner_results == [True]
-            pending = original(token, 0)
-            assert pending is not None
-            assert pending.reason == "timeout"
             release.set()
-            reply = recv_response(client, "await")
-            assert reply["ok"] is True
-            assert reply["result"] == {"reason": "completed", "status": "finished"}
+            assert await_operation(other, token)["result"] == {
+                "reason": "completed",
+                "status": "finished",
+            }
     finally:
         release.set()
         # These public lifecycles join the endpoint and Run worker/owner deliveries.
         fixture.stop()
+
+
+def _read_reply(sock: socket.socket, rid: str) -> object:
+    """Read frames without running the Qt loop until the reply to rid arrives."""
+    sock.setblocking(True)
+    sock.settimeout(30)
+    pending = b""
+    while True:
+        chunk = sock.recv(65536)
+        assert chunk, "connection closed before the reply"
+        *lines, pending = (pending + chunk).split(b"\n")
+        for message in map(json.loads, lines):
+            if message.get("id") == rid:
+                return message["result"]
 
 
 # ---------------------------------------------------------------------------
@@ -137,7 +139,7 @@ def test_unknown_and_evicted_handle_do_not_become_finished():
     )
     for op in (777,):
         with pytest.raises(RemoteError) as exc_info:
-            _HANDLER(control, {"operation_id": op, "timeout": 0})
+            _HANDLER(control, {"operation_id": op})
         assert exc_info.value.code == ErrorCode.INVALID_PARAMS
         assert exc_info.value.reason == "unknown_op"
 
@@ -151,23 +153,15 @@ def test_unknown_and_evicted_handle_do_not_become_finished():
         )
         handles.settle(op, OperationOutcome("finished"))
     with pytest.raises(RemoteError) as exc_info:
-        _HANDLER(control, {"operation_id": first, "timeout": 0})
+        _HANDLER(control, {"operation_id": first})
     assert exc_info.value.reason == "unknown_op"
-
-
-def test_invalid_timeout_fails_before_await():
-    with pytest.raises(RemoteError) as exc_info:
-        _HANDLER(
-            _ctrl(AwaitResult(reason="timeout")), {"operation_id": 1, "timeout": 301}
-        )
-    assert exc_info.value.reason == "invalid_timeout"
 
 
 def test_finished_returns_reason_and_status():
     ctrl = _ctrl(AwaitResult(reason="completed", outcome=OperationOutcome("finished")))
-    out = _HANDLER(ctrl, {"operation_id": 7, "timeout": 5.0})
+    out = _HANDLER(ctrl, {"operation_id": 7})
     assert out == {"reason": "completed", "status": "finished"}
-    ctrl.await_operation.assert_called_once_with(7, 5.0)
+    ctrl.operation_result.assert_called_once_with(7)
 
 
 def test_failed_returns_status_and_original_error():
@@ -177,7 +171,7 @@ def test_failed_returns_status_and_original_error():
             outcome=OperationOutcome("failed", "hardware boom"),
         )
     )
-    assert _HANDLER(ctrl, {"operation_id": 7, "timeout": 5.0}) == {
+    assert _HANDLER(ctrl, {"operation_id": 7}) == {
         "reason": "completed",
         "status": "failed",
         "error": {"reason": "failed", "message": "hardware boom"},
@@ -208,9 +202,9 @@ def test_cancelled_stop_reason_reaches_wire(
         progress=ProgressService(DirectProgressTransport()),
     )
     handles.stop(token, reason)
-    params = {"operation_id": token, "timeout": 0}
+    params = {"operation_id": token}
     if not settle_in_hook:
-        assert _HANDLER(control, params) == {"reason": "timeout"}
+        assert _HANDLER(control, params) == {"reason": "pending"}
         handles.settle(token, OperationOutcome("cancelled"))
 
     expected = {"reason": "completed", "status": "cancelled"}
@@ -229,7 +223,7 @@ def test_cancelled_without_feedback_no_raise():
             feedback=None,
         )
     )
-    out = _HANDLER(ctrl, {"operation_id": 7, "timeout": 5.0})
+    out = _HANDLER(ctrl, {"operation_id": 7})
     assert out["reason"] == "completed"
     assert out["status"] == "cancelled"
     assert "feedback" not in out
@@ -244,23 +238,8 @@ def test_cancelled_does_not_raise():
             feedback=None,
         )
     )
-    out = _HANDLER(ctrl, {"operation_id": 7, "timeout": 5.0})  # must not raise
+    out = _HANDLER(ctrl, {"operation_id": 7})  # must not raise
     assert out["status"] == "cancelled"
-
-
-# ---------------------------------------------------------------------------
-# timeout path
-# ---------------------------------------------------------------------------
-
-
-def test_timeout_returns_running_signal():
-    ctrl = _ctrl(AwaitResult(reason="timeout"))
-    assert _HANDLER(ctrl, {"operation_id": 7, "timeout": 0.1}) == {"reason": "timeout"}
-
-
-# ---------------------------------------------------------------------------
-# terminal result rereads
-# ---------------------------------------------------------------------------
 
 
 # ---------------------------------------------------------------------------
@@ -270,7 +249,7 @@ def test_timeout_returns_running_signal():
 
 def test_finished_not_affected_by_cancelled_change():
     ctrl = _ctrl(AwaitResult(reason="completed", outcome=OperationOutcome("finished")))
-    out = _HANDLER(ctrl, {"operation_id": 42, "timeout": 1.0})
+    out = _HANDLER(ctrl, {"operation_id": 42})
     assert out["status"] == "finished"
     assert "feedback" not in out
 
@@ -279,4 +258,4 @@ def test_failed_after_another_completed_read_stays_structured():
     ctrl = _ctrl(
         AwaitResult(reason="completed", outcome=OperationOutcome("failed", "boom"))
     )
-    assert _HANDLER(ctrl, {"operation_id": 42, "timeout": 1.0})["status"] == "failed"
+    assert _HANDLER(ctrl, {"operation_id": 42})["status"] == "failed"

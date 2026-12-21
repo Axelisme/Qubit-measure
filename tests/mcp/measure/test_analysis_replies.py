@@ -638,7 +638,9 @@ def test_execution_query_observes_background_completion_without_reconnect(
     client = _client(tmp_path, clients, respond)
     try:
         started = _data(
-            _call_full_execution_stdio(monkeypatch, client, "tab_analyze", {"tab": "t"})
+            _call_full_execution_stdio(
+                monkeypatch, client, "tab_analyze", {"tab": "t", "timeout": 0}
+            )
         )
         # The analysis worker enters operation.await after the start receipt. The 30s limit only guards deadlock.
         assert awaiting.wait(30)
@@ -745,7 +747,7 @@ def test_done_joins_original_completion_without_duplicate_saves(
                     "error": "fit failed" if outcome == "failed" else None,
                 }
                 if done.is_set()
-                else {"reason": "timeout"}
+                else {"reason": "pending"}
             )
         if method == "tab.get_analyze_result":
             return _result_reply("analysis", ["fit"], {"gain": 2})
