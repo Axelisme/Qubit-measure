@@ -12,16 +12,16 @@ from matplotlib.transforms import BboxBase
 def render_figure_png(
     figure: Figure,
     *,
-    figsize: tuple[float, float] = (6.4, 4.8),
-    dpi: float = 100.0,
+    figsize: tuple[float, float],
+    dpi: float,
     bbox_inches: BboxBase | None = None,
 ) -> bytes:
     """Render PNG bytes at fixed geometry without changing Figure ownership.
 
     figsize is a pair of positive finite sizes in inches; dpi is positive finite
-    dots per inch. Defaults produce 640 x 480 pixels with Matplotlib's default
-    savefig settings, independent of window size. Pass an explicit inch-space
-    bbox to override the ambient savefig crop. Invalid geometry raises ValueError
+    dots per inch. The pixel size is their product, independent of window size,
+    unless the ambient savefig settings crop it. Pass an explicit inch-space
+    bbox to override that crop. Invalid geometry raises ValueError
     before changing the Figure. Native rendering failures propagate unchanged.
 
     The caller must exclusively own rendering; use the owner thread for a live

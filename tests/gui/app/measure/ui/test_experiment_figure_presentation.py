@@ -25,7 +25,7 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.interactive_frontend import InteractiveFrontend
-from zcu_tools.gui.plotting.figure_export import render_figure_png
+from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
     EntryRequest,
@@ -36,6 +36,7 @@ from zcu_tools.plotting.plots import Plots
 from zcu_tools.simulators.environment import white_noise
 
 from tests.experiment._saving_support import SavingCfg, SavingResult
+from tests.gui._png import png_size
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._app_launch import launched_measure_app
@@ -138,26 +139,11 @@ def PresentationAdapter_post_analyze(
 
 
 @pytest.fixture
-def presentation_run_figures() -> list[Figure]:
-    """Retain the synthetic Run's native figure for the export stimulus only."""
-    return []
-
-
-@pytest.fixture
-def presentation_window(
-    qapp, tmp_path: Path, presentation_run_figures: list[Figure]
-) -> Iterator[QWidget]:
-    def run(
-        cfg: SavingCfg, *, context: RunContext
-    ) -> RunRecord[SavingCfg, SavingResult]:
-        record = PresentationAdapter_run(cfg, context=context)
-        presentation_run_figures.append(context.plots["signal"])
-        return record
-
+def presentation_window(qapp, tmp_path: Path) -> Iterator[MainWindow]:
     adapter = Adapter(
         spec=AnalysisSavingAdapter.spec,
         make_form=AnalysisSavingAdapter.make_form,
-        run=run,
+        run=PresentationAdapter_run,
         guide=None,
         analysis=Analysis(
             fn=PresentationAdapter_analyze,
@@ -289,9 +275,7 @@ def test_run_keeps_the_same_complete_figure_in_three_tile_shapes(
 
 
 def test_run_figure_label_stays_inside_after_export_and_data_preview(
-    presentation_window: QWidget,
-    presentation_run_figures: list[Figure],
-    tmp_path: Path,
+    presentation_window: MainWindow, tmp_path: Path
 ) -> None:
     flow = ComponentDriver(presentation_window)
     shots = tmp_path / "export-layout"
@@ -307,10 +291,10 @@ def test_run_figure_label_stays_inside_after_export_and_data_preview(
     flow.screenshot(shots / "01-run-before-export.png")
     _assert_visible_run_label_fits(flow)
 
-    # This direct export stands in for the MCP figure request.
-    (figure,) = presentation_run_figures
-    render_figure_png(figure)
-    flow.screenshot(shots / "02-run-after-small-export.png")
+    (tab,) = presentation_window.findChildren(ExpTabWidget)
+    png = presentation_window.take_figure_screenshot_for_subtab(tab.tab_id, "run")
+    assert png_size(png) == (1200, 900)
+    flow.screenshot(shots / "02-run-after-agent-export.png")
     _assert_visible_run_label_fits(flow)
     flow.select_tab("Data")
     flow.screenshot(shots / "03-data-preview.png")

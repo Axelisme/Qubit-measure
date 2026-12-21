@@ -8,6 +8,8 @@ from dataclasses import replace
 import pytest
 from zcu_tools.gui.app.measure.flux_pick_frontend import FluxPickFrontend
 
+from tests.gui._png import png_size
+
 from ._helpers import make_ctx, open_client
 from ._interactive_support import (
     DeferredBackground,
@@ -64,9 +66,8 @@ def test_socket_discovery_commands_done_and_headless_figure(fx) -> None:
             fx.ctrl.tab_control.get_tab_snapshot(tab_id).analysis.source_operation_id
             == token
         )
-        assert base64.b64decode(done["result"]["figure"]["png_b64"]).startswith(
-            b"\x89PNG"
-        )
+        png = base64.b64decode(done["result"]["figure"]["png_b64"])
+        assert png_size(png) == (1200, 900)
         assert fx.ctrl.run_analyze_control.get_tab_analyze_result(
             tab_id
         ).flx_half == pytest.approx(committed["flux_half"])
@@ -84,7 +85,7 @@ def test_socket_done_receipt_skips_png_and_settles_original_operation(
         raise RuntimeError("PNG renderer unavailable")
 
     monkeypatch.setattr(
-        "zcu_tools.gui.app.measure.remote.handlers.interactive.render_figure_png",
+        "zcu_tools.gui.app.measure.remote.handlers.interactive.render_figure_reading_png",
         unavailable_renderer,
     )
     with open_client(fx.service.port) as sock:

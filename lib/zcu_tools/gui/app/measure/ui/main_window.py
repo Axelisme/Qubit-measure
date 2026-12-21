@@ -1327,9 +1327,9 @@ class MainWindow(QMainWindow):
         }
 
     def take_figure_screenshot_for_subtab(self, tab_id: str, subtab_id: str) -> bytes:
-        """Pane-qualified figure PNG (run|analysis|post_analysis)."""
+        """Render the pane's selected figure (run|analysis|post_analysis) for reading."""
         from zcu_tools.gui.app.measure.adapter import AnalysisMode
-        from zcu_tools.gui.plotting.figure_export import render_figure_png
+        from zcu_tools.gui.app.measure.figure_export import render_figure_reading_png
 
         tab_w = self._tab_widgets.get(tab_id)
         if tab_w is None:
@@ -1342,7 +1342,7 @@ class MainWindow(QMainWindow):
                 raise FailedPreconditionError(
                     f"tab {tab_id!r} run pane has no figure yet"
                 )
-            return render_figure_png(fig)
+            return render_figure_reading_png(fig)
         snap = self._ctrl.tab_control.get_tab_snapshot(tab_id)
         if snap.capabilities is None:
             raise FailedPreconditionError("snapshot has no capabilities")
@@ -1356,7 +1356,7 @@ class MainWindow(QMainWindow):
                 raise FailedPreconditionError(
                     f"tab {tab_id!r} analysis has no selected figure yet"
                 )
-            return render_figure_png(fig)
+            return render_figure_reading_png(fig)
         # post_analysis
         if not snap.capabilities.post_analysis:
             raise FailedPreconditionError(
@@ -1367,7 +1367,7 @@ class MainWindow(QMainWindow):
             raise FailedPreconditionError(
                 f"tab {tab_id!r} post_analysis has no selected figure yet"
             )
-        return render_figure_png(fig)
+        return render_figure_reading_png(fig)
 
     def take_dialog_screenshot(self, dialog_name: DialogName) -> bytes:
         """Grab a currently-open dialog and return raw PNG bytes."""

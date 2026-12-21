@@ -18,6 +18,7 @@ from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.resources.entry import Output
 
+from tests.gui._png import png_size
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._native_save_support import (
     GUI_ORIGIN,
@@ -58,7 +59,7 @@ def test_named_selection_drives_screenshot_and_survives_same_collection_refresh(
     fit_png = window.take_figure_screenshot_for_subtab(tab_id, "analysis")
     flow.click(object_name="figures.tile.analysis.1")
     diagnostic_png = window.take_figure_screenshot_for_subtab(tab_id, "analysis")
-    assert fit_png.startswith(b"\x89PNG") and diagnostic_png.startswith(b"\x89PNG")
+    assert png_size(fit_png) == png_size(diagnostic_png) == (1200, 900)
     assert fit_png != diagnostic_png
     flow.screenshot(tmp_path / "diagnostic.png")
     window.refresh_tab_figure(tab_id, snap)

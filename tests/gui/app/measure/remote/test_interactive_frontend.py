@@ -12,12 +12,12 @@ import numpy as np
 import pytest
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from zcu_tools.experiment.metadata import RunMetadataContent
+from zcu_tools.gui.app.measure.figure_export import render_figure_reading_png
 from zcu_tools.gui.app.measure.flux_pick_frontend import FluxPickFrontend
 from zcu_tools.gui.app.measure.flux_pick_plugin import FluxPickParams
 from zcu_tools.gui.app.measure.remote.save_types import SaveSnapshotWire
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
-from zcu_tools.gui.plotting.figure_export import render_figure_png
 from zcu_tools.gui.session.context_types import CommandOrigin, PointCreateRequest
 from zcu_tools.gui.session.operation_handles import OperationOutcome
 from zcu_tools.resources.entry import component_registry
@@ -616,7 +616,7 @@ def test_registered_flux_adapter_mounts_remote_preview_and_original_writeback(
         figure, preview_active = presentation
         assert figure is widget.figure
         assert preview_active is True
-        assert render_figure_png(figure).startswith(b"\x89PNG")
+        assert render_figure_reading_png(figure).startswith(b"\x89PNG")
         assert rpc(sock, "control.acquire", {})["ok"] is True
         preview = interact(sock, tab_id)["result"]
         assert preview["state"] == original
