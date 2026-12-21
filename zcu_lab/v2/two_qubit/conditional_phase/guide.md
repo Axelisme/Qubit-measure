@@ -15,7 +15,7 @@ Each shot runs **optional Reset → spectator I or Xπ → target Xπ/2 → n CZ
 - **Ramsey target** is the qubit whose phase is measured. The other one is the spectator. Either choice gives the same conditional phase.
 - **Gate** starts at `$coupler.module.cz`. Set its gains to one full turn with [CZ amplitude](../cz_amplitude/guide.md) first. Without a saved gate, Gate is blank; select one or fill it in. To change a saved gate for this Run only, click **Convert to inline**. The form hides both pulse frequencies because the scan replaces them.
 - **CZ gates per shot** starts at 1, 2, 4. A longer train shows a phase error more clearly, and an even number cancels [an offset of X and Y](#what-the-error-does-not-include). If T2 is short or the CZ leaks, use 1, 2, 3. Include 1: after 2, 4 or any other even number of CZs, 0° per CZ looks the same as 180°, so Analyze gives no frequency for even numbers alone.
-- **Common CZ drive frequency** covers 0.5 ÷ gate length to each side of the gate's frequency in 51 points. A 0.5 µs gate at 5800.7 MHz scans 5799.7 to 5801.7 MHz. Without a saved gate, both endpoints are blank.
+- **Common CZ drive frequency** covers 0.5 ÷ gate length to each side of the gate's frequency in 51 points. A 0.5 µs gate at 5800.7 MHz scans 5799.7 to 5801.7 MHz. Both endpoints are blank without a saved gate, or if a pulse has an Arb waveform, whose length the library does not store.
 
 The frequency scan runs in hardware, so all its points gain shots after each round. The numbers of CZs run one after another.
 

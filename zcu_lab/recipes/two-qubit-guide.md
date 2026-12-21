@@ -104,10 +104,10 @@ If the fit identifies a phase, Primary proposes a full gate at `$coupler.gates.c
 First follow the [adapter preparation instructions](../v2/two_qubit/conditional_phase/guide.md#prepare-the-form) to check the saved calibrations and the gate.
 Set `ramsey_role` to `"qubit1"` or `"qubit2"` to select the form's **Ramsey target**. The other qubit is the spectator.
 The recipe's `target` object still binds aliases.
-`gate_count` sets **CZ gates per shot (count)** in the form. Enter at least two distinct positive integers. The greatest common divisor of the differences must be 1.
+`gate_count` sets **CZ gates per shot (count)** in the form. Enter at least two distinct positive integers whose greatest common divisor is 1. Including 1 is always enough.
 `frequency_range: [start, stop]` sets **Start** and **Stop** (MHz) for **Common CZ drive frequency**, from low to high. `frequency_points` sets **Expts (count)** for that sweep.
 `reps` and `rounds` set **Reps (count)** and **Rounds (count)**, respectively.
-Omitting named fields keeps the Reset values: target Qubit1, 1, 2 and 5 CZs, and 51 frequencies reaching 0.5 ÷ gate length to each side of the saved gate's frequency. Without a saved gate, Reset leaves Gate and the frequency endpoints blank, so supply them. Run uses the saved Xπ, Xπ/2 and mux readout; overrides cannot change them.
+Omitting named fields keeps the Reset values: target Qubit1, 1, 2 and 4 CZs, and 51 frequencies reaching 0.5 ÷ gate length to each side of the saved gate's frequency. Without a saved gate, Reset leaves Gate and the frequency endpoints blank, so supply them. With an Arb waveform, it leaves only the endpoints blank. Run uses the saved Xπ, Xπ/2 and mux readout; overrides cannot change them.
 
 ```json
 {

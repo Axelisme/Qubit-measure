@@ -31,7 +31,7 @@ If the text below says **Not aligned**, it names the flux that failed. A guess o
 
 **Check both lines by eye before you apply them.** A line should meet its mirror image at the same RF on both sides. Two effects shift the result:
 
-- Crosstalk changes the qubits along the scan, so the maps are not exact mirror images. In the simulated FTF, this moved half flux by about three bias steps.
+- Crosstalk changes the qubits along the scan, so the maps are not exact mirror images. In the simulated FTF, this moves half flux by more than one bias step.
 - The Xπ pulses work best at the bias where they were calibrated, and about equally less on both sides. A guess within the search range of that bias can align to this symmetry instead of the coupler.
 
 ## Next step

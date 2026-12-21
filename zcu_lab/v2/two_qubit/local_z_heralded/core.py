@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, ClassVar, Self
 
 import numpy as np
+from matplotlib.artist import Artist
+from matplotlib.axes import Axes
 from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from qick import QickConfig
@@ -34,6 +37,7 @@ from zcu_tools.program.v2 import (
 )
 from zcu_tools.program.v2.modules import MuxReadout
 
+from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.paired_counts import (
     Confusions,
     heralded_covariance,
@@ -47,11 +51,16 @@ from .._local_z import (
     LocalZAnalysis,
     LocalZOptions,
     QubitProjections,
-    analyze_phases,
-    start_live_view,
+    accumulated_phase,
+    corrections_text,
+    fit_corrections,
     validate_sequence,
 )
 from .._readout import select_pair_tones
+
+_FIGURE_SIZE = (12, 9)
+_CAP_SIZE = 3
+_QUBIT_STYLES = (("Qubit1", "C0", "o"), ("Qubit2", "C1", "s"))
 
 
 @dataclass(frozen=True)
@@ -321,6 +330,88 @@ def _build_program(
     return builder.build()
 
 
+def _format_axes(ax: Axes, gate_counts: NDArray[np.int64]) -> None:
+    ax.set(
+        xlabel="Number of CZ gates",
+        ylabel="Accumulated phase (deg)",
+        xticks=gate_counts,
+        xlim=(gate_counts[0] - 0.2, gate_counts[-1] + 0.2),
+    )
+
+
+def _start_live_view(
+    plots: Plots, title: str, gate_counts: NDArray[np.int64]
+) -> Callable[[QubitProjections], None]:
+    """Show the empty Run figure and return the function that redraws its two curves.
+
+    Each qubit gets one curve of accumulated phase with shot SEM. No fit is made. The
+    returned function may be called from any thread.
+    """
+    fig, ax = plots.subplots(num="local_z", figsize=_FIGURE_SIZE, layout="constrained")
+    fig.suptitle(title, fontsize=15)
+    _format_axes(ax, gate_counts)
+    curves = [
+        live_errorbar(ax, label=qubit, capsize=_CAP_SIZE, marker=marker)
+        for qubit, _, marker in _QUBIT_STYLES
+    ]
+    ax.legend(loc="upper left")
+    fig.show()
+
+    @plots.on_plot_thread
+    def draw(points: QubitProjections) -> tuple[Artist, ...]:
+        return tuple(
+            artist
+            for curve, values, variances in zip(
+                curves, points.values, points.variances, strict=True
+            )
+            for artist in curve.set(
+                gate_counts.astype(np.float64),
+                *accumulated_phase(gate_counts, values, variances),
+            )
+        )
+
+    return draw
+
+
+def _draw_analysis(
+    plots: Plots,
+    title: str,
+    gate_counts: NDArray[np.int64],
+    points: QubitProjections,
+    analysis: LocalZAnalysis,
+) -> None:
+    """Draw the points of the Run figure with each qubit's line and correction.
+
+    Without a line, that qubit's points are connected as in Run.
+    """
+    fig, ax = plots.subplots(num="local_z", figsize=_FIGURE_SIZE, layout="constrained")
+    _format_axes(ax, gate_counts)
+    dense = np.linspace(gate_counts[0], gate_counts[-1], 201)
+    for (name, color, marker), values, variances, fit in zip(
+        _QUBIT_STYLES, points.values, points.variances, analysis.fits, strict=True
+    ):
+        phase, sem = accumulated_phase(gate_counts, values, variances)
+        ax.errorbar(
+            gate_counts,
+            phase,
+            yerr=sem,
+            fmt=f"{marker}-" if fit.slope_deg is None else marker,
+            color=color,
+            capsize=_CAP_SIZE,
+            label=f"{name} ± shot SEM",
+        )
+        if fit.slope_deg is not None and fit.intercept_deg is not None:
+            ax.plot(
+                dense,
+                fit.intercept_deg + fit.slope_deg * dense,
+                "-",
+                color=color,
+                label=f"{name} linear fit",
+            )
+    fig.suptitle(f"{title}\n{corrections_text(analysis)}", fontsize=15)
+    fig.legend(loc="outside lower center", ncols=4)
+
+
 class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
     """Measure each qubit's phase per CZ, naming each state by herald XOR X mask."""
 
@@ -404,7 +495,7 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
         )
 
         # 2. Show one curve per qubit, with the four states merged.
-        draw = start_live_view(
+        draw = _start_live_view(
             context.plots, _title(corrected=confusions is not None), gate_counts
         )
 
@@ -464,13 +555,15 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
             else None
         )
         points, groups = _measured(result.gate_counts, result.sums, confusions)
-        return analyze_phases(
+        analysis = fit_corrections(result.gate_counts, points, groups)
+        _draw_analysis(
             plots,
             _title(corrected=confusions is not None),
             result.gate_counts,
             points,
-            groups,
+            analysis,
         )
+        return analysis
 
 
 def _by_mask(counts: NDArray[np.float64]) -> NDArray[np.float64]:

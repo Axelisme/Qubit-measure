@@ -1,44 +1,26 @@
-"""Phase analysis and figures shared by both conditional phase experiments."""
+"""Phase analysis shared by both conditional phase experiments."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from math import gcd
 from textwrap import fill
 from typing import Annotated, Literal
 
 import numpy as np
-from matplotlib.artist import Artist
-from matplotlib.axes import Axes
-from matplotlib.colors import to_hex
-from matplotlib.ticker import MultipleLocator
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
-from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import CZGate, Pulse, SweepCfg
 
-from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.paired_ramsey import phase_near
 
 from ._value_text import with_error
 
-_FIGURE_SIZE = (12, 9)
-_CAP_SIZE = 2
-_MARKER_SIZE = 4.5
 # RMS distance of the curves from 180° per CZ above which no frequency is reported.
 # Usable scans stay below 6° and scans that miss the frequency are near 90°.
-_MAX_DISTANCE_DEG = 10.0
-# One color and marker per number of CZs. C0 and C3 are the distance and the result.
-_TRAIN_STYLES = (
-    ("C4", "o"),
-    ("C5", "s"),
-    ("C9", "^"),
-    ("C1", "D"),
-    ("C2", "v"),
-    ("C6", "P"),
-)
+MAX_DISTANCE_DEG = 10.0
 
 
 @dataclass(frozen=True)
@@ -105,138 +87,7 @@ def validate_scan(
         raise ValueError("Gate counts must be unique")
 
 
-def start_live_view(
-    plots: Plots,
-    title: str,
-    gate_counts: NDArray[np.int64],
-    frequencies: NDArray[np.float64],
-) -> Callable[[SpectatorProjections], None]:
-    """Show the empty Run figure and return the function that redraws its curves.
-
-    Each number of CZs gets one curve of conditional phase minus 180° per CZ, with
-    shot SEM. A curve stays empty until its first round. No fit is made. The
-    returned function may be called from any thread.
-    """
-    fig, ax = plots.subplots(num="phase", figsize=_FIGURE_SIZE, layout="constrained")
-    fig.suptitle(title, fontsize=15)
-    _format_excess_axis(ax, frequencies)
-    ax.set(
-        xlabel="Common CZ drive frequency (MHz)",
-        ylabel="Conditional phase − 180° × number of CZ (deg)",
-    )
-    styles = [_train_style(index) for index in range(len(gate_counts))]
-    ax.set_prop_cycle(color=[to_hex(color) for color, _ in styles])
-    curves = [
-        live_errorbar(ax, label=f"{n} CZ", capsize=_CAP_SIZE, marker=marker)
-        for n, (_, marker) in zip(gate_counts, styles, strict=True)
-    ]
-    ax.legend(loc="lower left")
-    fig.show()
-
-    @plots.on_plot_thread
-    def draw(projections: SpectatorProjections) -> tuple[Artist, ...]:
-        excess, sem = _phase_excess(gate_counts, projections)
-        return tuple(
-            artist
-            for curve, value, error in zip(curves, excess, sem, strict=True)
-            for artist in curve.set(
-                *_wrapped_phase_plot_data(frequencies, value, error)
-            )
-        )
-
-    return draw
-
-
-def analyze_phases(
-    plots: Plots,
-    title: str,
-    gate_counts: NDArray[np.int64],
-    frequencies: NDArray[np.float64],
-    projections: SpectatorProjections,
-) -> ConditionalPhaseAnalysis:
-    """Find where the Run curves come closest to 180° per CZ and draw the Analyze figure.
-
-    No curve is fitted, so their shape away from that frequency does not matter. A
-    number of CZs without any data is left out, and so is a frequency that misses one
-    of the others. Without a frequency to trust, the figure keeps the points and gives
-    the reason.
-    """
-    excess, sem = _phase_excess(gate_counts, projections)
-    answer = _closest_to_180(gate_counts, frequencies, excess, sem)
-
-    # Draw the Run curves above their distance from 180° per CZ.
-    fig, _ = plots.subplots(
-        2,
-        1,
-        num="conditional_phase",
-        sharex=True,
-        figsize=_FIGURE_SIZE,
-        layout="constrained",
-        gridspec_kw={"height_ratios": (1.5, 1)},
-    )
-    top, bottom = fig.axes
-    fig.suptitle(f"{title}\n{_headline(answer)}", fontsize=15)
-    _format_excess_axis(top, frequencies)
-    top.set_ylabel("Conditional phase\n− 180° × number of CZ (deg)")
-    for index, n in enumerate(gate_counts):
-        color, marker = _train_style(index)
-        x, value, error = _wrapped_phase_plot_data(
-            frequencies, excess[index], sem[index]
-        )
-        top.errorbar(
-            x,
-            value,
-            yerr=error,
-            fmt=f"{marker}-",
-            color=color,
-            markersize=_MARKER_SIZE,
-            linewidth=1.1,
-            capsize=_CAP_SIZE,
-            label=f"{n} CZ",
-        )
-    bottom.plot(
-        frequencies,
-        _rms(excess[_has_data(excess)]),
-        "o-",
-        color="C0",
-        markersize=_MARKER_SIZE,
-        linewidth=1.1,
-        label="RMS distance of all curves",
-    )
-    bottom.axhline(_MAX_DISTANCE_DEG, color="0.35", ls=":", label="Limit for a result")
-    bottom.set_ylim(bottom=0)
-    bottom.set(
-        xlabel="Common CZ drive frequency (MHz)",
-        ylabel="Distance from\n180° per CZ (deg)",
-    )
-    if answer.frequency_mhz is not None and answer.distance_deg is not None:
-        top.axvline(answer.frequency_mhz, color="C3", ls="--")
-        bottom.axvline(
-            answer.frequency_mhz, color="C3", ls="--", label="180° frequency"
-        )
-        # The distance between the scan points can be well below both neighbours.
-        bottom.plot(
-            answer.frequency_mhz, answer.distance_deg, "D", color="C3", clip_on=False
-        )
-    fig.legend(loc="outside lower center", ncols=4)
-    return answer
-
-
-def _train_style(index: int) -> tuple[str, str]:
-    return _TRAIN_STYLES[index % len(_TRAIN_STYLES)]
-
-
-def _format_excess_axis(ax: Axes, frequencies: NDArray[np.float64]) -> None:
-    """Fix both ranges and mark 0, where every CZ adds exactly 180°."""
-    margin = 0.01 * (frequencies[-1] - frequencies[0])
-    ax.set_xlim(frequencies[0] - margin, frequencies[-1] + margin)
-    ax.set_ylim(-190, 190)
-    ax.yaxis.set_major_locator(MultipleLocator(45))
-    ax.ticklabel_format(axis="x", useOffset=False)
-    ax.axhline(0, color="0.35", ls="--", label="180° per CZ")
-
-
-def _phase_excess(
+def phase_excess(
     gate_counts: NDArray[np.int64], projections: SpectatorProjections
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Return the conditional phase beyond 180° per CZ and its shot SEM, both (N, F).
@@ -262,7 +113,7 @@ def _phase_excess(
     )
 
 
-def _wrapped_phase_plot_data(
+def wrapped_phase_plot_data(
     x: NDArray[np.float64],
     phase_deg: NDArray[np.float64],
     sem_deg: NDArray[np.float64],
@@ -278,6 +129,15 @@ def _wrapped_phase_plot_data(
         np.insert(phase_deg, breaks, np.nan),
         np.insert(sem_deg, breaks, np.nan),
     )
+
+
+def distance_from_180(excess: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Return the RMS excess phase of all curves at each frequency, in degrees.
+
+    excess is (N, F). A number of CZs without any data is left out, and a frequency
+    that misses one of the others is NaN.
+    """
+    return _rms(excess[_has_data(excess)])
 
 
 def _has_data(excess: NDArray[np.float64]) -> NDArray[np.bool_]:
@@ -305,7 +165,7 @@ def _count_problem(gate_counts: NDArray[np.int64]) -> str | None:
     return None
 
 
-def _closest_to_180(
+def closest_to_180(
     gate_counts: NDArray[np.int64],
     frequencies: NDArray[np.float64],
     excess: NDArray[np.float64],
@@ -315,7 +175,10 @@ def _closest_to_180(
 
     excess and its shot SEM are (N, F) in degrees within ±180, NaN where unmeasured.
     The mean square distance is smoothed over about one point, and a parabola through
-    its lowest point and both neighbours gives the frequency between the points.
+    its lowest point and both neighbours gives the frequency between the points. No
+    curve is fitted, so their shape away from that frequency does not matter. A number
+    of CZs without any data is left out. If no frequency can be trusted, the result
+    gives the reason.
     """
     # 1. Use every number of CZs that has data.
     used = _has_data(excess)
@@ -357,10 +220,10 @@ def _closest_to_180(
     before = best if shift >= 0 else best - 1
     turn = phase_near(excess[:, before + 1] - excess[:, before], 0)
     distance = float(_rms(phase_near(excess[:, before] + shift % 1 * turn, 0)))
-    if distance > _MAX_DISTANCE_DEG:
+    if distance > MAX_DISTANCE_DEG:
         return _no_frequency(
             f"{where}, but are still {distance:.0f}° away; the limit is "
-            f"{_MAX_DISTANCE_DEG:.0f}°"
+            f"{MAX_DISTANCE_DEG:.0f}°"
         )
     return ConditionalPhaseAnalysis(frequency, error, distance)
 
@@ -369,7 +232,7 @@ def _no_frequency(reason: str) -> ConditionalPhaseAnalysis:
     return ConditionalPhaseAnalysis(frequency_reason=reason)
 
 
-def _headline(answer: ConditionalPhaseAnalysis) -> str:
+def frequency_text(answer: ConditionalPhaseAnalysis) -> str:
     """Give the frequency with its shot error, or why it is missing."""
     if answer.frequency_mhz is None or answer.frequency_error_mhz is None:
         return fill(f"No 180° frequency: {answer.frequency_reason}", width=105)

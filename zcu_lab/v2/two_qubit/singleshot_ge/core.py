@@ -71,8 +71,9 @@ class QubitReadout:
     by the best threshold, so it includes preparation errors. confusion_matrix
     is the 3×3 fraction of true g/e/Other (rows) read as g/e/Other, after
     removing the fitted preparation errors, and condition_number is its
-    condition number. center_shift is how far the g and e clouds move when the
-    other qubit is prepared in e, divided by the g–e center distance.
+    condition number. center_shift is how far the g and e clouds each move when
+    the other qubit is prepared in e, averaged over the two clouds and divided by
+    the g–e center distance. Moves in opposite directions do not cancel.
     fit_quality describes the histogram fits.
     """
 
@@ -229,7 +230,9 @@ def _fit_qubit(signals: NDArray[np.complex128], qubit: int) -> QubitReadout | st
         return f"radius search failed: {exc}"
     # Compare the preparations that differ only in the other qubit's state.
     pairs = (("gg", "ge"), ("eg", "ee")) if qubit == 0 else (("gg", "eg"), ("ge", "ee"))
-    shift = np.mean([means[other_e] - means[other_g] for other_g, other_e in pairs])
+    shift = np.mean(
+        [abs(means[other_e] - means[other_g]) for other_g, other_e in pairs]
+    )
     return QubitReadout(
         fidelity=fidelity,
         g_center=g_center,
@@ -237,7 +240,7 @@ def _fit_qubit(signals: NDArray[np.complex128], qubit: int) -> QubitReadout | st
         radius=confusion.radius,
         confusion_matrix=confusion.matrix,
         condition_number=confusion.condition_number,
-        center_shift=float(abs(shift) / abs(e_center - g_center)),
+        center_shift=float(shift / abs(e_center - g_center)),
         fit_quality=fit["fit_quality"],
     )
 

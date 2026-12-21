@@ -67,19 +67,21 @@ def qubit_confusions(
     classifier (see validate_qubit_tones); another classifier raises ValueError.
     A matrix that cannot be inverted raises ValueError naming the qubit.
     """
-    matrices = []
-    for label, tone in (("Qubit1", qubit1_tone), ("Qubit2", qubit2_tone)):
-        classifier = circle_classifier(readout, ro_ch=readout.tones[tone].ro_ch)
-        if classifier.confusion_matrix is None:
-            return None
-        matrix = np.array(classifier.confusion_matrix, dtype=np.float64)
+    saved1, saved2 = (
+        circle_classifier(readout, ro_ch=readout.tones[tone].ro_ch).confusion_matrix
+        for tone in (qubit1_tone, qubit2_tone)
+    )
+    if saved1 is None or saved2 is None:
+        return None
+    qubit1 = np.array(saved1, dtype=np.float64)
+    qubit2 = np.array(saved2, dtype=np.float64)
+    for label, matrix in (("Qubit1", qubit1), ("Qubit2", qubit2)):
         if np.linalg.matrix_rank(matrix) < 3:
             raise ValueError(
                 f"{label}: the 3×3 confusion matrix cannot be inverted; "
                 "rerun single-shot GE or turn off readout correction"
             )
-        matrices.append(matrix)
-    return matrices[0], matrices[1]
+    return qubit1, qubit2
 
 
 @dataclass(frozen=True)

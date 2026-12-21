@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, ClassVar, Literal, Self
 
 import numpy as np
+from matplotlib.artist import Artist
+from matplotlib.axes import Axes
+from matplotlib.colors import to_hex
+from matplotlib.ticker import MultipleLocator
 from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from qick import QickConfig
@@ -35,6 +40,7 @@ from zcu_tools.program.v2 import (
 )
 from zcu_tools.program.v2.modules import MuxReadout
 
+from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.paired_counts import (
     Confusions,
     joint_covariance,
@@ -45,14 +51,31 @@ from zcu_lab.v2.support.paired_counts import (
 from zcu_lab.v2.support.paired_ramsey import projection_weights
 
 from .._conditional_phase import (
+    MAX_DISTANCE_DEG,
     ConditionalPhaseAnalysis,
     ConditionalPhaseOptions,
     SpectatorProjections,
-    analyze_phases,
-    start_live_view,
+    closest_to_180,
+    distance_from_180,
+    frequency_text,
+    phase_excess,
     validate_scan,
+    wrapped_phase_plot_data,
 )
 from .._readout import MuxResetCfg, select_pair_tones
+
+_FIGURE_SIZE = (12, 9)
+_CAP_SIZE = 2
+_MARKER_SIZE = 4.5
+# One color and marker per number of CZs. C0 and C3 are the distance and the result.
+_TRAIN_STYLES = (
+    ("C4", "o"),
+    ("C5", "s"),
+    ("C9", "^"),
+    ("C1", "D"),
+    ("C2", "v"),
+    ("C6", "P"),
+)
 
 
 @dataclass(frozen=True)
@@ -311,6 +334,129 @@ def _build_program(
     return builder.build()
 
 
+def _train_style(index: int) -> tuple[str, str]:
+    return _TRAIN_STYLES[index % len(_TRAIN_STYLES)]
+
+
+def _format_excess_axis(ax: Axes, frequencies: NDArray[np.float64]) -> None:
+    """Fix both ranges and mark 0, where every CZ adds exactly 180°."""
+    margin = 0.01 * (frequencies[-1] - frequencies[0])
+    ax.set_xlim(frequencies[0] - margin, frequencies[-1] + margin)
+    ax.set_ylim(-190, 190)
+    ax.yaxis.set_major_locator(MultipleLocator(45))
+    ax.ticklabel_format(axis="x", useOffset=False)
+    ax.axhline(0, color="0.35", ls="--", label="180° per CZ")
+
+
+def _start_live_view(
+    plots: Plots,
+    title: str,
+    gate_counts: NDArray[np.int64],
+    frequencies: NDArray[np.float64],
+) -> Callable[[SpectatorProjections], None]:
+    """Show the empty Run figure and return the function that redraws its curves.
+
+    Each number of CZs gets one curve of conditional phase minus 180° per CZ, with
+    shot SEM. A curve stays empty until its first round. No fit is made. The
+    returned function may be called from any thread.
+    """
+    fig, ax = plots.subplots(num="phase", figsize=_FIGURE_SIZE, layout="constrained")
+    fig.suptitle(title, fontsize=15)
+    _format_excess_axis(ax, frequencies)
+    ax.set(
+        xlabel="Common CZ drive frequency (MHz)",
+        ylabel="Conditional phase − 180° × number of CZ (deg)",
+    )
+    styles = [_train_style(index) for index in range(len(gate_counts))]
+    ax.set_prop_cycle(color=[to_hex(color) for color, _ in styles])
+    curves = [
+        live_errorbar(ax, label=f"{n} CZ", capsize=_CAP_SIZE, marker=marker)
+        for n, (_, marker) in zip(gate_counts, styles, strict=True)
+    ]
+    ax.legend(loc="lower left")
+    fig.show()
+
+    @plots.on_plot_thread
+    def draw(projections: SpectatorProjections) -> tuple[Artist, ...]:
+        excess, sem = phase_excess(gate_counts, projections)
+        return tuple(
+            artist
+            for curve, value, error in zip(curves, excess, sem, strict=True)
+            for artist in curve.set(*wrapped_phase_plot_data(frequencies, value, error))
+        )
+
+    return draw
+
+
+def _draw_analysis(
+    plots: Plots,
+    title: str,
+    result: ConditionalPhaseResult,
+    excess: NDArray[np.float64],
+    sem: NDArray[np.float64],
+    answer: ConditionalPhaseAnalysis,
+) -> None:
+    """Draw the Run curves above their distance from 180° per CZ, and mark the result.
+
+    excess and its shot SEM are (N, F) in degrees, as in the Run figure.
+    """
+    gate_counts, frequencies = result.gate_counts, result.frequencies
+    fig, _ = plots.subplots(
+        2,
+        1,
+        num="conditional_phase",
+        sharex=True,
+        figsize=_FIGURE_SIZE,
+        layout="constrained",
+        gridspec_kw={"height_ratios": (1.5, 1)},
+    )
+    top, bottom = fig.axes
+    fig.suptitle(f"{title}\n{frequency_text(answer)}", fontsize=15)
+    _format_excess_axis(top, frequencies)
+    top.set_ylabel("Conditional phase\n− 180° × number of CZ (deg)")
+    for index, n in enumerate(gate_counts):
+        color, marker = _train_style(index)
+        x, value, error = wrapped_phase_plot_data(
+            frequencies, excess[index], sem[index]
+        )
+        top.errorbar(
+            x,
+            value,
+            yerr=error,
+            fmt=f"{marker}-",
+            color=color,
+            markersize=_MARKER_SIZE,
+            linewidth=1.1,
+            capsize=_CAP_SIZE,
+            label=f"{n} CZ",
+        )
+    bottom.plot(
+        frequencies,
+        distance_from_180(excess),
+        "o-",
+        color="C0",
+        markersize=_MARKER_SIZE,
+        linewidth=1.1,
+        label="RMS distance of all curves",
+    )
+    bottom.axhline(MAX_DISTANCE_DEG, color="0.35", ls=":", label="Limit for a result")
+    bottom.set_ylim(bottom=0)
+    bottom.set(
+        xlabel="Common CZ drive frequency (MHz)",
+        ylabel="Distance from\n180° per CZ (deg)",
+    )
+    if answer.frequency_mhz is not None and answer.distance_deg is not None:
+        top.axvline(answer.frequency_mhz, color="C3", ls="--")
+        bottom.axvline(
+            answer.frequency_mhz, color="C3", ls="--", label="180° frequency"
+        )
+        # The distance between the scan points can be well below both neighbours.
+        bottom.plot(
+            answer.frequency_mhz, answer.distance_deg, "D", color="C3", clip_on=False
+        )
+    fig.legend(loc="outside lower center", ncols=4)
+
+
 class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg]):
     """Scan the common CZ frequency and compare the target's phase per CZ."""
 
@@ -385,7 +531,7 @@ class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg
         )
 
         # 2. Show one curve per number of CZs.
-        draw = start_live_view(
+        draw = _start_live_view(
             context.plots,
             _title(config.target, corrected=confusions is not None),
             gate_counts,
@@ -446,10 +592,16 @@ class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg
             if options.readout_correction
             else None
         )
-        return analyze_phases(
+        excess, sem = phase_excess(
+            result.gate_counts, _measured(result.sums, confusions, cfg.target)
+        )
+        answer = closest_to_180(result.gate_counts, result.frequencies, excess, sem)
+        _draw_analysis(
             plots,
             _title(cfg.target, corrected=confusions is not None),
-            result.gate_counts,
-            result.frequencies,
-            _measured(result.sums, confusions, cfg.target),
+            result,
+            excess,
+            sem,
+            answer,
         )
+        return answer

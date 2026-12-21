@@ -1,12 +1,13 @@
 """How the bias-swept figures show the coupler bias; cfg and files keep the source unit."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.datafile import JsonObject
+from zcu_tools.device.snapshot import snapshot_scalar_values
+from zcu_tools.experiment.metadata import RunMetadataContent
 
 
 @dataclass(frozen=True)
@@ -43,10 +44,9 @@ def bias_before_run(metadata: JsonObject, dc_device: str) -> float | None:
     """Return where the source was before the Run moved it, in its own unit.
 
     metadata is RunRecord.metadata, whose device_snapshot is read before the first
-    shot. Return None if it has no value for dc_device, as in records made
-    without a snapshot.
+    shot. Return None for records made without a snapshot or without dc_device in
+    it. A recorded value that is not a finite number raises ValueError.
     """
-    snapshot = metadata.get("device_snapshot")
-    info = snapshot.get(dc_device) if isinstance(snapshot, Mapping) else None
-    value = info.get("value") if isinstance(info, Mapping) else None
-    return float(value) if isinstance(value, int | float) else None
+    snapshot = RunMetadataContent(metadata).device_snapshot or {}
+    before = snapshot_scalar_values(snapshot, [dc_device]).get(dc_device)
+    return None if before is None else before.value

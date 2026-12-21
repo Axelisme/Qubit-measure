@@ -102,6 +102,9 @@ Child key 保持 key，expression 在固定 env 求成數字後才存 Library。
 屏蔽欄位由生成器預設補回。提交與 draft 邊界見 ADR-0065、ADR-0008。
 
 Adapter 如需不同於 core 的欄位，Form 直接使用具名輸入型別，轉換由 adapter.run 擁有。
+例外：轉換要用固定 capture 的校準值時，由 Form 的 `to_cfg` 組出完整 cfg，放進輸入型別的 Hidden 欄位，
+adapter.run 直接用它。adapter.run 拿不到 capture，若改從 live point 補值，Run 會與表單顯示的不同。
+例如 [Conditional phase 的 Form](two_qubit/conditional_phase/form.py)。
 Form 沒有 extras／lower 容器。T2Ramsey／T2Echo 的 detune_ratio 與 CPMG 的
 min_length_us、max_length_us、length_points 都是輸入的頂層欄位。
 `onetone/freq` 的 sampling 是頂層選擇，由 run 轉回 core 的 sampling_mode 與 homophasal。

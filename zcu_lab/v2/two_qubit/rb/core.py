@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from textwrap import fill
 from typing import ClassVar, Self
 
 import numpy as np
+from matplotlib.artist import Artist
+from matplotlib.axes import Axes
+from matplotlib.colors import to_hex
+from matplotlib.lines import Line2D
 from numpy.typing import NDArray
 from pydantic import model_validator
 from qick import QickConfig
@@ -32,6 +38,7 @@ from zcu_tools.program.v2 import (
 )
 from zcu_tools.program.v2.modules import MuxReadout
 
+from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.paired_counts import (
     Confusions,
     joint_covariance,
@@ -46,10 +53,13 @@ from zcu_lab.v2.support.paired_rb_scheduling import (
 )
 from zcu_lab.v2.support.paired_rb_sequence import RBArm, make_rb_arms
 
-from .._rb import ArmDecay, SequenceReturns, draw_analysis, start_live_view
+from .._rb import ArmDecay, SequenceReturns, mean_returns
 from .._readout import MuxResetCfg, select_pair_tones
 
 _RETURN_LABEL = "Return probability P(g,g)"
+_FIGURE_SIZE = (12, 9)
+_CAP_SIZE = 3
+_ARM_STYLES = (("Reference", "C0", "o"), ("CZ interleaved", "C3", "s"))
 
 
 @dataclass(frozen=True)
@@ -192,6 +202,116 @@ def _decays(
     return reference, interleaved
 
 
+def _format_axes(ax: Axes) -> None:
+    ax.set(xlabel="Number of random Cliffords", ylabel=_RETURN_LABEL)
+
+
+def _plot_dots(
+    ax: Axes, xs: NDArray[np.float64], ys: NDArray[np.float64], color: str
+) -> Line2D:
+    """Draw one arm's pale dots behind its mean points."""
+    (line,) = ax.plot(xs, ys, ".", color=color, alpha=0.25, markersize=7, zorder=1)
+    return line
+
+
+def _dot_positions(
+    depths: NDArray[np.int64], returns: SequenceReturns, arm: int
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return x and y of one arm's dots, one per sequence and depth."""
+    values = returns.values[:, arm]
+    return np.tile(depths.astype(float), len(values)), values.ravel()
+
+
+def _start_live_view(
+    plots: Plots, title: str, depths: NDArray[np.int64]
+) -> Callable[[SequenceReturns], None]:
+    """Show the empty Run figure and return the function that redraws both arms.
+
+    Each arm gets a pale dot per sequence and a connected mean with shot SEM. The line
+    above the plot counts the sequences that each arm has measured so far.
+    No fit is made. The returned function may be called from any thread.
+    """
+    fig, ax = plots.subplots(num="return", figsize=_FIGURE_SIZE, layout="constrained")
+    fig.suptitle(title, fontsize=15)
+    _format_axes(ax)
+    ax.set_prop_cycle(color=[to_hex(color) for _, color, _ in _ARM_STYLES])
+    curves = [
+        live_errorbar(ax, label=arm, capsize=_CAP_SIZE, marker=marker)
+        for arm, _, marker in _ARM_STYLES
+    ]
+    empty = np.empty(0)
+    dots = [_plot_dots(ax, empty, empty, color) for _, color, _ in _ARM_STYLES]
+    ax.legend(loc="upper right")
+    fig.show()
+
+    @plots.on_plot_thread
+    def draw(returns: SequenceReturns) -> tuple[Artist, ...]:
+        means, sems = mean_returns(returns)
+        measured = np.isfinite(returns.values).any(axis=2).sum(axis=0)
+        counts = " · ".join(
+            f"{arm} {count}"
+            for (arm, _, _), count in zip(_ARM_STYLES, measured, strict=True)
+        )
+        ax.set_title(f"Sequences measured, of {len(returns.values)}: {counts}")
+        changed: list[Artist] = [ax.title]
+        for arm, (curve, line) in enumerate(zip(curves, dots, strict=True)):
+            line.set_data(*_dot_positions(depths, returns, arm))
+            # Setting the curve rescales the axes to every line, dots included.
+            changed += [line, *curve.set(depths.astype(float), means[arm], sems[arm])]
+        return tuple(changed)
+
+    return draw
+
+
+def _draw_analysis(
+    plots: Plots,
+    title: str,
+    depths: NDArray[np.int64],
+    returns: SequenceReturns,
+    result: tuple[RBEstimate, tuple[ArmDecay, ArmDecay]] | str,
+) -> None:
+    """Draw the points of the Run figure with both fits and the CZ fidelity.
+
+    result is the estimate with the decays of the reference and interleaved arm, or the
+    reason why there is none. Without fits the mean points are connected as in Run.
+    """
+    fig, ax = plots.subplots(num="return", figsize=_FIGURE_SIZE, layout="constrained")
+    _format_axes(ax)
+    means, sems = mean_returns(returns)
+    for arm, (name, color, marker) in enumerate(_ARM_STYLES):
+        _plot_dots(ax, *_dot_positions(depths, returns, arm), color)
+        ax.errorbar(
+            depths,
+            means[arm],
+            yerr=sems[arm],
+            fmt=f"{marker}-" if isinstance(result, str) else marker,
+            color=color,
+            capsize=_CAP_SIZE,
+            label=name,
+        )
+    if isinstance(result, str):
+        headline = fill(f"No CZ fidelity: {result}", width=105)
+    else:
+        estimate, decays = result
+        dense = np.linspace(depths[0], depths[-1], 401)
+        for decay, (name, color, _) in zip(decays, _ARM_STYLES, strict=True):
+            ax.plot(
+                dense,
+                decay.amplitude * decay.p**dense + decay.offset,
+                "-",
+                color=color,
+                label=f"{name} fit",
+            )
+        headline = (
+            f"CZ fidelity = {100 * (1 - estimate.gate_error):.2f}% · 95% CI "
+            f"[{100 * (1 - estimate.error_ci_high):.2f}, "
+            f"{100 * (1 - estimate.error_ci_low):.2f}]% · "
+            f"{estimate.n_paired_seeds} sequences"
+        )
+    ax.legend(loc="upper right")
+    fig.suptitle(f"{title}\n{headline}", fontsize=15)
+
+
 class RBExp(Experiment[RBResult, RBCfg]):
     """Compare random Clifford sequences without and with an added CZ."""
 
@@ -250,10 +370,9 @@ class RBExp(Experiment[RBResult, RBCfg]):
         )
 
         # 2. Show both arms: each sequence and their mean.
-        draw = start_live_view(
+        draw = _start_live_view(
             context.plots,
             _title(corrected=confusions is not None),
-            _RETURN_LABEL,
             depths,
         )
 
@@ -330,10 +449,9 @@ class RBExp(Experiment[RBResult, RBCfg]):
             estimate = _estimate(fit)
             analysis = RBAnalysis(estimate, (reference, interleaved), None)
             shown = (estimate, _decays(fit, returns.values))
-        draw_analysis(
+        _draw_analysis(
             plots,
             _title(corrected=confusions is not None),
-            _RETURN_LABEL,
             result.depths,
             returns,
             shown,

@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import Field, JsonValue, ValidationError
+from pydantic import Field, ValidationError
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta, Hidden, Range
 from zcu_tools.gui.form import FormEnv, FormErrors, FormModel
 from zcu_tools.gui.form_adapter import FormContext
@@ -13,7 +13,6 @@ from zcu_lab.v2.support.measure.cz_gate import (
     cz_probe_gain_scale,
     scale_cz_gains,
 )
-from zcu_lab.v2.support.measure.flux_defaults import qubit_flux_initial_values
 from zcu_lab.v2.support.measure.paired_qubits import captured_qubits
 
 from .._calibrated_form import (
@@ -22,6 +21,7 @@ from .._calibrated_form import (
     ResolvedRow,
     calibrated_readout,
     coupler_source_row,
+    seed_coupler_bias,
 )
 from .core import HeraldedSpectroscopyFluxDepCfg
 
@@ -124,18 +124,6 @@ def make_form(ctx: FormContext) -> "HeraldedSpectroscopyFluxDepForm":
     return HeraldedSpectroscopyFluxDepForm(ctx)
 
 
-def _seed_coupler_bias(
-    env: FormEnv, defaults: dict[str, JsonValue]
-) -> dict[str, JsonValue]:
-    """Start at the coupler's DC source, from integer to half flux with 10% margins."""
-    seed = qubit_flux_initial_values(env, {}, component="$coupler")
-    return defaults | {
-        "dc_device": seed["flux_dev"],
-        "dc_unit": seed["flux_unit"],
-        "dc": seed["flux"],
-    }
-
-
 class HeraldedSpectroscopyFluxDepForm(
     CalibratedPairForm[HeraldedSpectroscopyFluxDepInput]
 ):
@@ -174,7 +162,7 @@ class HeraldedSpectroscopyFluxDepForm(
                 "coupler": ResolvedRow("Coupler", f"{self._qubits.coupler}"),
                 "dc_value": coupler_source_row(ctx),
             },
-            initial_values=_seed_coupler_bias,
+            initial_values=seed_coupler_bias,
         )
 
     def to_cfg(

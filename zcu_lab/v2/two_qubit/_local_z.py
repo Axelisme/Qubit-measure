@@ -1,31 +1,23 @@
-"""Phase analysis and figures shared by both Local Z experiments."""
+"""Phase analysis shared by both Local Z experiments."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from textwrap import fill
 from typing import Annotated
 
 import numpy as np
-from matplotlib.artist import Artist
-from matplotlib.axes import Axes
 from numpy.typing import NDArray
 from zcu_tools.analysis.fitting import FitQuality, compute_fit_quality
 from zcu_tools.analysis.fitting.phase_line import fit_phase_line
 from zcu_tools.cfg_model import FieldMeta
-from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import CZGate, Pulse
 
-from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.paired_ramsey import phase_near, phase_variance
 
 from ._value_text import with_error
-
-_FIGURE_SIZE = (12, 9)
-_CAP_SIZE = 3
-_QUBIT_STYLES = (("Qubit1", "C0", "o"), ("Qubit2", "C1", "s"))
 
 
 @dataclass(frozen=True)
@@ -101,98 +93,28 @@ def validate_sequence(
         raise ValueError("Gate counts must increase in steps of one")
 
 
-def start_live_view(
-    plots: Plots, title: str, gate_counts: NDArray[np.int64]
-) -> Callable[[QubitProjections], None]:
-    """Show the empty Run figure and return the function that redraws its two curves.
-
-    Each qubit gets one curve of accumulated phase with shot SEM. No fit is made. The
-    returned function may be called from any thread.
-    """
-    fig, ax = plots.subplots(num="local_z", figsize=_FIGURE_SIZE, layout="constrained")
-    fig.suptitle(title, fontsize=15)
-    _format_axes(ax, gate_counts)
-    curves = [
-        live_errorbar(ax, label=qubit, capsize=_CAP_SIZE, marker=marker)
-        for qubit, _, marker in _QUBIT_STYLES
-    ]
-    ax.legend(loc="upper left")
-    fig.show()
-
-    @plots.on_plot_thread
-    def draw(points: QubitProjections) -> tuple[Artist, ...]:
-        return tuple(
-            artist
-            for curve, values, variances in zip(
-                curves, points.values, points.variances, strict=True
-            )
-            for artist in curve.set(
-                gate_counts.astype(np.float64),
-                *_accumulated_phase(gate_counts, values, variances),
-            )
-        )
-
-    return draw
-
-
-def analyze_phases(
-    plots: Plots,
-    title: str,
+def fit_corrections(
     gate_counts: NDArray[np.int64],
     points: QubitProjections,
     groups: Sequence[QubitProjections],
 ) -> LocalZAnalysis:
-    """Fit each qubit's phase per CZ and draw the Analyze figure.
+    """Fit each qubit's phase per CZ.
 
     points are what the Run figure shows. groups are independent sets of shots, each
     with its own contrast and starting phase, that share one phase per CZ for each
-    qubit. A qubit without a fit keeps its points and gives the reason; the other one
-    is not affected.
+    qubit. A qubit that cannot be fitted gives the reason; the other one is not
+    affected.
     """
-    fig, ax = plots.subplots(num="local_z", figsize=_FIGURE_SIZE, layout="constrained")
-    _format_axes(ax, gate_counts)
-    dense = np.linspace(gate_counts[0], gate_counts[-1], 201)
-    fits: list[LocalZFit] = []
-    for qubit, (name, color, marker) in enumerate(_QUBIT_STYLES):
-        phase, sem = _accumulated_phase(
-            gate_counts, points.values[qubit], points.variances[qubit]
-        )
-        fit = _fit_qubit(
+    qubit1, qubit2 = (
+        _fit_qubit(
             gate_counts,
             points.values[qubit],
             points.variances[qubit],
             [(group.values[qubit], group.variances[qubit]) for group in groups],
         )
-        fits.append(fit)
-        ax.errorbar(
-            gate_counts,
-            phase,
-            yerr=sem,
-            fmt=f"{marker}-" if fit.slope_deg is None else marker,
-            color=color,
-            capsize=_CAP_SIZE,
-            label=f"{name} ± shot SEM",
-        )
-        if fit.slope_deg is not None and fit.intercept_deg is not None:
-            ax.plot(
-                dense,
-                fit.intercept_deg + fit.slope_deg * dense,
-                "-",
-                color=color,
-                label=f"{name} linear fit",
-            )
-    fig.suptitle(f"{title}\n{_headline(fits)}", fontsize=15)
-    fig.legend(loc="outside lower center", ncols=4)
-    return LocalZAnalysis((fits[0], fits[1]))
-
-
-def _format_axes(ax: Axes, gate_counts: NDArray[np.int64]) -> None:
-    ax.set(
-        xlabel="Number of CZ gates",
-        ylabel="Accumulated phase (deg)",
-        xticks=gate_counts,
-        xlim=(gate_counts[0] - 0.2, gate_counts[-1] + 0.2),
+        for qubit in range(2)
     )
+    return LocalZAnalysis((qubit1, qubit2))
 
 
 def _trial_slope(gate_counts: NDArray[np.int64], values: NDArray[np.float64]) -> float:
@@ -212,7 +134,7 @@ def _trial_slope(gate_counts: NDArray[np.int64], values: NDArray[np.float64]) ->
     return float(slopes[np.argmax(np.abs(turned @ vectors))])
 
 
-def _accumulated_phase(
+def accumulated_phase(
     gate_counts: NDArray[np.int64],
     values: NDArray[np.float64],
     variances: NDArray[np.float64],
@@ -271,7 +193,7 @@ def _fit_qubit(
     error = float(weights.sum() ** -0.5)
 
     # 3. Put the line with that slope through the plotted points.
-    phase, sem = _accumulated_phase(gate_counts, values, variances)
+    phase, sem = accumulated_phase(gate_counts, values, variances)
     shown = np.isfinite(sem) & (sem > 0)
     n = gate_counts[shown].astype(np.float64)
     phase, sem = phase[shown], sem[shown]
@@ -282,14 +204,14 @@ def _fit_qubit(
     return LocalZFit(intercept, slope, -slope, error, quality)
 
 
-def _headline(fits: Sequence[LocalZFit]) -> str:
+def corrections_text(analysis: LocalZAnalysis) -> str:
     """Give both corrections with their standard errors, or why one is missing."""
     texts = [
         f"{name}: no correction, {fit.reason}"
         if fit.correction_deg is None or fit.slope_error_deg is None
         else f"{name} correction = {with_error(fit.correction_deg, fit.slope_error_deg, signed=True)} deg"
-        for (name, _, _), fit in zip(_QUBIT_STYLES, fits, strict=True)
+        for name, fit in zip(("Qubit1", "Qubit2"), analysis.fits, strict=True)
     ]
-    if any(fit.correction_deg is None for fit in fits):
+    if any(fit.correction_deg is None for fit in analysis.fits):
         return "\n".join(fill(text, width=105) for text in texts)
     return " · ".join(texts)

@@ -27,6 +27,7 @@ from zcu_tools.program.v2 import Pulse
 from zcu_tools.program.v2.modules import ModuleCfgFactory as NativeModuleCfgFactory
 from zcu_tools.program.v2.modules import MuxReadout
 
+from zcu_lab.v2.support.measure.flux_defaults import qubit_flux_initial_values
 from zcu_lab.v2.support.measure.mux_forms import mux_relax_delay
 from zcu_lab.v2.support.measure.paired_qubits import CapturedQubits
 from zcu_lab.v2.support.paired_counts import qubit_confusions, validate_qubit_tones
@@ -184,6 +185,24 @@ def coupler_source_row(ctx: FormContext) -> ResolvedRow:
     return ResolvedRow("DC source value", text, folded=False)
 
 
+def seed_coupler_bias(
+    env: FormEnv, defaults: dict[str, JsonValue]
+) -> dict[str, JsonValue]:
+    """Return defaults with a coupler bias scan from integer to half flux.
+
+    Pass it as initial_values to a CalibratedPairForm whose cfg has the fields
+    dc_device, dc_unit and dc. They start at the coupler's DC source and its unit,
+    with 10% margins around the two fluxes. Without a flux calibration the
+    endpoints stay blank.
+    """
+    seed = qubit_flux_initial_values(env, {}, component="$coupler")
+    return defaults | {
+        "dc_device": seed["flux_dev"],
+        "dc_unit": seed["flux_unit"],
+        "dc": seed["flux"],
+    }
+
+
 class PairCalibrations:
     """The single-qubit pulses and mux readout that a two-qubit Form plays as saved.
 
@@ -263,10 +282,11 @@ class CalibratedPairForm[C: ConfigBase](Form[C]):
         fields: dict[str, Any] = {
             name: (
                 Annotated[
-                    Literal[row.text],
+                    str,
                     FieldMeta(
                         label=row.label,
                         group="Resolved configuration" if row.folded else None,
+                        readonly=True,
                     ),
                 ],
                 row.text,
