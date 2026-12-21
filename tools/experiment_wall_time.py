@@ -395,9 +395,9 @@ class _ControllerRun:
             raise RuntimeError(f"Unexpected Run outcome: {terminal.outcome!r}")
         # ADR-0066: the Run settles its handle before publishing the event. The
         # off-owner read cannot wait for an owner callback or for a live Run.
-        await_operation = self.ctrl.operation_control.await_operation
+        operation_result = self.ctrl.operation_control.operation_result
         with ThreadPoolExecutor(max_workers=1) as executor:
-            result = executor.submit(await_operation, self.token, 0).result()
+            result = executor.submit(operation_result, self.token).result()
         outcome = result.outcome
         if (
             result.reason != "completed"

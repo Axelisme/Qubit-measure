@@ -34,15 +34,16 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 
 from tests.gui._qt_waits import qt_until
 
-from ._helpers import call as _raw_call
-from ._helpers import call_mcp_with_qt as _call_mcp_with_qt
 from ._helpers import (
+    await_operation,
     observe_run_inputs,
     recv_push,
     recv_response,
     recv_until,
     reset_inbox,
 )
+from ._helpers import call as _raw_call
+from ._helpers import call_mcp_with_qt as _call_mcp_with_qt
 from ._remote_core_support import (
     RemoteCoreFixture as _Fixture,
 )
@@ -403,11 +404,7 @@ def test_run_start_then_finishes(fx):
         assert started["ok"] is True
 
         # The submitted fake Run must complete; await the real remote operation terminal.
-        terminal = _raw_call(
-            sock,
-            "operation.await",
-            {"operation_id": started["result"]["operation_id"], "timeout": 30},
-        )
+        terminal = await_operation(sock, started["result"]["operation_id"])
         assert terminal["result"] == {"reason": "completed", "status": "finished"}
 
         _send(sock, {"id": "3", "method": "tab.snapshot", "params": {"tab_id": tab_id}})

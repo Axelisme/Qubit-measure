@@ -11,11 +11,11 @@ from functools import partial
 from typing import Any, Literal, NotRequired, Required, TypedDict
 
 from zcu_tools.gui.app.measure.remote.guide_types import AdapterGuideView
-from zcu_tools.mcp.core.reply import ToolReply
+from zcu_tools.mcp.core.reply import DeferredReply, ToolReply
 from zcu_tools.mcp.core.stdio_server import ToolTable
 from zcu_tools.mcp.measure.session import GuiRpcError
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
-from zcu_tools.mcp.measure.tools_operation import wait
+from zcu_tools.mcp.measure.tools_operation import wait_operation
 
 type _JsonValue = (
     None | bool | int | float | str | list[_JsonValue] | dict[str, _JsonValue]
@@ -194,7 +194,9 @@ class _RecipeGuideResult(TypedDict):
     """Complete Markdown and absolute resource directory string or null."""
 
 
-def device_setup(ctx: MeasureToolContext, arguments: dict[str, Any]) -> ToolReply:
+def device_setup(
+    ctx: MeasureToolContext, arguments: dict[str, Any]
+) -> ToolReply | DeferredReply:
     """Apply a partial Info cfg once to name on ctx's already connected GUI.
 
     arguments requires a nonempty name and cfg object, with no timeout argument.
@@ -204,7 +206,8 @@ def device_setup(ctx: MeasureToolContext, arguments: dict[str, Any]) -> ToolRepl
     All model-required, extra, mode/unit and limit validation belongs to the RPC
     Info model. Connected admission belongs to the GUI device service.
 
-    Returns DeviceSetupResult in ToolReply.data: four stages, requested full
+    Submits before returning; the wait and after-read run in a DeferredReply.
+    The final ToolReply.data is a DeviceSetupResult: four stages, requested full
     candidate (null before merge), known MCP op, native operation and detached
     before/after cached snapshots. Wait is bounded to 300 seconds. Timeout
     returns running with the handle, never cancels; use wait(op) to continue.
@@ -291,7 +294,8 @@ def _run_setup[ResultT: SetupResult](
     timeout: float,
     read_facts: Callable[[MeasureToolContext, ResultT, _Phase], None],
     verify: Callable[[ResultT], None] | None = None,
-) -> ToolReply:
+) -> ToolReply | DeferredReply:
+    """Submit once, then wait and read again outside the server loop."""
     try:
         ctx = ctx.bound(require_connected=True)
         read_facts(ctx, result, "before")
@@ -302,9 +306,23 @@ def _run_setup[ResultT: SetupResult](
 
     if not _start_setup(ctx, result):
         return ToolReply(data=dict(result), is_error=True)
-    if result["op"] is not None:
-        _wait_setup(ctx, result, timeout)
+    op = result["op"]
+    if op is None:
+        return _finish_setup(ctx, result, read_facts, verify)
 
+    def finish() -> ToolReply:
+        _wait_setup(ctx, result, op, timeout)
+        return _finish_setup(ctx, result, read_facts, verify)
+
+    return DeferredReply(finish)
+
+
+def _finish_setup[ResultT: SetupResult](
+    ctx: MeasureToolContext,
+    result: ResultT,
+    read_facts: Callable[[MeasureToolContext, ResultT, _Phase], None],
+    verify: Callable[[ResultT], None] | None,
+) -> ToolReply:
     try:
         read_facts(ctx, result, "after")
     except GuiRpcError as exc:
@@ -345,11 +363,11 @@ def _start_setup(ctx: MeasureToolContext, result: SetupResult) -> bool:
     return True
 
 
-def _wait_setup(ctx: MeasureToolContext, result: SetupResult, timeout: float) -> None:
+def _wait_setup(
+    ctx: MeasureToolContext, result: SetupResult, op: int, timeout: float
+) -> None:
     try:
-        operation = NativeSetupOperation(
-            **wait(ctx, {"op": result["op"], "timeout": timeout})
-        )
+        operation = NativeSetupOperation(**wait_operation(ctx, op, timeout))
     except GuiRpcError as exc:
         result["status"] = "unknown"
         _record_error(result, "wait", exc, "unknown")

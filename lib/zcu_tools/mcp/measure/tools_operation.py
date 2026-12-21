@@ -3,18 +3,23 @@
 from __future__ import annotations
 
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from functools import partial
 from typing import Any
 
 from zcu_tools.experiment.scope import parse_cancel_scope
-from zcu_tools.mcp.core.reply import ToolReply
+from zcu_tools.mcp.core.reply import DeferredReply, ToolReply
+from zcu_tools.mcp.measure.analysis_execution import AnalysisExecution
 from zcu_tools.mcp.measure.execution_reply import (
     ReplyDetail,
+    execution_reply,
     project_control,
     project_execution,
 )
 from zcu_tools.mcp.measure.operation_wait import (
+    DEFAULT_WAIT_SECONDS,
+    OperationStillRunningError,
+    await_operation,
     read_operation_progress,
     require_operation_failure_message,
     wait_timeout,
@@ -183,40 +188,55 @@ def _execution_id(arguments: dict[str, Any]) -> str:
     return execution
 
 
-def _wait_tool(
-    ctx: MeasureToolContext, arguments: dict[str, Any]
-) -> dict[str, Any] | ToolReply:
+def _wait_tool(ctx: MeasureToolContext, arguments: dict[str, Any]) -> DeferredReply:
     """Wait on exactly one operation or execution; timeout does not cancel it."""
     if ("op" in arguments) == ("execution" in arguments):
         raise ValueError("provide exactly one of op or execution")
-    if "execution" in arguments:
-        timeout = wait_timeout(arguments.get("timeout", 60))
-        start = time.monotonic()
-        key = _execution_id(arguments)
-        execution = (
-            ctx.session.recipes.get(key)
-            if key.startswith("recipe-")
-            else ctx.session.executions.get(key)
-        )
-        reply = execution.wait(timeout)
-        data = project_execution(reply.data)
-        if isinstance(execution, ScriptRecipeExecution):
-            if reply.data["status"] == "running":
-                data.update(execution.observed_run_progress())
-        else:
-            data["elapsed_s"] = max(0.0, time.monotonic() - start)
-        return ToolReply(
-            data,
-            reply.images,
-            # Accepted failures remain outcome data; interactive delivery errors
-            # still flag the failed handoff without rewriting the native outcome.
-            is_error=reply.is_error and reply.data["status"] == "interactive",
-        )
-    return wait(ctx, arguments)
+    timeout = wait_timeout(arguments.get("timeout", DEFAULT_WAIT_SECONDS))
+    if "op" in arguments:
+        op = _operation_id(arguments)
+        bound = ctx.bound()
+        return DeferredReply(lambda: wait_operation(bound, op, timeout))
+    key = _execution_id(arguments)
+    if key.startswith("recipe-"):
+        recipe = ctx.session.recipes.get(key)
+        return DeferredReply(lambda: _wait_recipe(recipe, timeout))
+    analysis = ctx.session.executions.get(key)
+    return DeferredReply(lambda: _wait_analysis(analysis, timeout))
 
 
-def wait(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
-    """Wait on a GUI operation, not its downstream analysis completion.
+def _wait_recipe(recipe: ScriptRecipeExecution, timeout: float) -> ToolReply:
+    waited = recipe.wait(timeout)
+    reply = execution_reply(waited)
+    if waited.data["status"] == "running":
+        reply.data.update(recipe.observed_run_progress())
+    return _flag_only_failed_handoff(waited, reply)
+
+
+def _wait_analysis(analysis: AnalysisExecution, timeout: float) -> ToolReply:
+    start = time.monotonic()
+    waited = analysis.wait(timeout)
+    reply = execution_reply(waited)
+    reply.data["elapsed_s"] = max(0.0, time.monotonic() - start)
+    return _flag_only_failed_handoff(waited, reply)
+
+
+def _flag_only_failed_handoff(waited: ToolReply, reply: ToolReply) -> ToolReply:
+    # Accepted failures remain outcome data; interactive delivery errors
+    # still flag the failed handoff without rewriting the native outcome.
+    return replace(
+        reply, is_error=waited.is_error and waited.data["status"] == "interactive"
+    )
+
+
+def wait_operation(ctx: MeasureToolContext, op: int, timeout: float) -> dict[str, Any]:
+    """Block until a GUI operation ends or timeout seconds pass, then report it.
+
+    ctx's GUI is fixed on entry; other calls can use its connection meanwhile.
+    The last question to the GUI can outlast timeout by one RPC.
+    Closing the session ends the wait with a session_closed GuiRpcError.
+    A running reply adds current progress and leaves the operation running.
+    This does not wait for a downstream analysis completion.
 
     A Run's stop request does not determine its terminal status. A completed
     measurement can remain available in the tab after a failed outcome. Read
@@ -224,33 +244,26 @@ def wait(ctx: MeasureToolContext, arguments: dict[str, Any]) -> dict[str, Any]:
     reply must contain an error object with a non-empty message;
     malformed failures raise ValueError before returning any outcome data.
     """
-    op = _operation_id(arguments)
-    timeout = wait_timeout(arguments.get("timeout", 60))
-    ctx = ctx.bound()
+    gui = ctx.gui
     start = time.monotonic()
-    reply = ctx.send_gui_rpc(
-        "operation.await",
-        {"timeout": timeout},
-        timeout_seconds=float(timeout) + 2.0,
-        operation_handle=op,
-    )
-    result: dict[str, Any] = {"elapsed_s": max(0.0, time.monotonic() - start)}
-    if reply["reason"] == "completed":
-        if reply["status"] == "failed":
-            error = reply.get("error")
-            message = error.get("message") if isinstance(error, dict) else None
-            require_operation_failure_message(message)
-        result["status"] = reply["status"]
-        if "error" in reply:
-            result["error"] = reply["error"]
-        if "feedback" in reply:
-            result["feedback"] = reply["feedback"]
-        return result
-    if reply["reason"] != "timeout":
-        raise ValueError(f"unexpected operation await reason: {reply['reason']!r}")
-    result["status"] = "running"
-    result.update(read_operation_progress(ctx.gui, op))
-    return result
+    try:
+        completion = await_operation(gui, op, pause=ctx.session.pause, timeout=timeout)
+    except OperationStillRunningError:
+        return {
+            "elapsed_s": max(0.0, time.monotonic() - start),
+            "status": "running",
+            **read_operation_progress(gui, op),
+        }
+    native = completion.native
+    if completion.status == "failed":
+        error = native.get("error")
+        message = error.get("message") if isinstance(error, dict) else None
+        require_operation_failure_message(message)
+    return {
+        "elapsed_s": max(0.0, time.monotonic() - start),
+        "status": completion.status,
+        **{key: native[key] for key in ("error", "feedback") if key in native},
+    }
 
 
 def cancel(
@@ -331,14 +344,14 @@ def build_operation_tools(ctx: MeasureToolContext) -> dict[str, dict[str, Any]]:
         },
         "wait": {
             "handler": partial(_wait_tool, ctx),
-            "description": "Wait for a GUI operation or full execution continuation. A failed Run may retain measurement data; read the tab snapshot for availability. Timeout stops waiting, not work. Execution replies may attach images; artifacts retains native Save reports.",
+            "description": "Wait for a GUI operation or full execution continuation. A failed Run may retain measurement data; read the tab snapshot for availability. Timeout stops waiting, not work. Calls sent in parallel do not wait for this one. Execution replies may attach images; artifacts retains native Save reports.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "op": {"type": "integer"},
                     "execution": {"type": "string", "minLength": 1},
                     "timeout": wait_timeout_schema(
-                        default=60,
+                        default=DEFAULT_WAIT_SECONDS,
                         description="Seconds to wait before returning current status. Timeout leaves work running.",
                     ),
                 },

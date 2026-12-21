@@ -33,6 +33,6 @@ Deselect any proposals you do not want and click **Apply Selected**. Proposals a
 
 ## Save results
 
-On the **Data** page, check the Run, analysis outputs, and preview paths. Click **Save** for an item, or **Save All** to save all items that can be saved. Check each item's status and actual path afterward. If a save fails, check that item's error. An item is saved only when its status shows **Saved**.
+On the **Data** page, check the Run, analysis outputs, and preview paths. Click **Save** for an item, or **Save All** to save every item that is not already **Saved**. Check each item's status and actual path afterward. If a save fails, check that item's error. An item is saved only when its status shows **Saved**.
 
 **Apply Selected** writes the selected calibration proposals. It does not save Runs or analysis outputs. **Save** saves the data and outputs. It does not apply calibration proposals.

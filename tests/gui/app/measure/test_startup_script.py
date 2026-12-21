@@ -104,10 +104,10 @@ def run_script(ctrl: Controller, path: Path) -> None:
     """Run a synthetic script and surface its public assertions at the runner seam."""
     token = ctrl.start_startup(path)
     qt_until(
-        lambda: ctrl.operation_control.await_operation(token, 0).reason == "completed",
+        lambda: ctrl.operation_control.operation_result(token).reason == "completed",
         label="synthetic facet script",
     )
-    outcome = ctrl.operation_control.await_operation(token, 0).outcome
+    outcome = ctrl.operation_control.operation_result(token).outcome
     assert outcome is not None and outcome.status == "finished", outcome
 
 
@@ -179,7 +179,7 @@ def test_background_facets_lock_run_and_keep_completed_work(startup_app, tmp_pat
     finally:
         probe.release.set()
     qt_until(
-        lambda: ctrl.operation_control.await_operation(token, 0).reason == "completed",
+        lambda: ctrl.operation_control.operation_result(token).reason == "completed",
         label="startup terminal",
     )
     assert not ctrl.tab_control.get_tab_snapshot(probe.tab).interaction.startup_active
@@ -197,10 +197,10 @@ def test_partial_failure_reports_script_line_and_retains_callbacks(
     )
     token = ctrl.start_startup(path)
     qt_until(
-        lambda: ctrl.operation_control.await_operation(token, 0).reason == "completed",
+        lambda: ctrl.operation_control.operation_result(token).reason == "completed",
         label="failed startup",
     )
-    outcome = ctrl.operation_control.await_operation(token, 0).outcome
+    outcome = ctrl.operation_control.operation_result(token).outcome
     assert outcome is not None and outcome.status == "failed"
     assert outcome.error == "ValueError('script failure')"
     assert str(path) in caplog.text and "line 13" in caplog.text
@@ -292,10 +292,10 @@ def test_startup_selects_global_and_creates_points_in_all_modes(startup_app, tmp
     )
     token = ctrl.start_startup(path)
     qt_until(
-        lambda: ctrl.operation_control.await_operation(token, 0).reason == "completed",
+        lambda: ctrl.operation_control.operation_result(token).reason == "completed",
         label="startup modes",
     )
-    outcome = ctrl.operation_control.await_operation(token, 0).outcome
+    outcome = ctrl.operation_control.operation_result(token).outcome
     assert outcome is not None and outcome.status == "finished"
     assert ctrl.context_control.current_point_label() is None
     assert ctrl.context_control.get_session_env().readiness.value == "global"
@@ -326,11 +326,11 @@ def test_startup_persists_aliases_in_the_active_document_set(
         token = ctrl.start_startup(path)
         qt_until(
             lambda: (
-                ctrl.operation_control.await_operation(token, 0).reason == "completed"
+                ctrl.operation_control.operation_result(token).reason == "completed"
             ),
             label="entry creation startup",
         )
-        outcome = ctrl.operation_control.await_operation(token, 0).outcome
+        outcome = ctrl.operation_control.operation_result(token).outcome
         assert outcome is not None and outcome.status == "finished"
         assert ctrl.context_control.current_point_label() == point
         assert capture_focus(ctrl.context_control).value("$qubit.freq") == 5.25
@@ -365,11 +365,11 @@ def test_component_and_alias_facets_commit_through_context_owner(startup_app, tm
         token = ctrl.start_startup(path)
         qt_until(
             lambda: (
-                ctrl.operation_control.await_operation(token, 0).reason == "completed"
+                ctrl.operation_control.operation_result(token).reason == "completed"
             ),
             label="component startup",
         )
-        outcome = ctrl.operation_control.await_operation(token, 0).outcome
+        outcome = ctrl.operation_control.operation_result(token).outcome
         assert outcome is not None and outcome.status == "finished"
         assert capture_focus(ctrl.context_control).value("$qubit.freq") == 5.25
         assert "Q1" in inspect_focus(ctrl.context_control).components
@@ -526,7 +526,7 @@ def test_manual_device_failure_still_shows_dialog(startup_app):
         ConnectDeviceRequest("NoSuchDriver", "manual", "none")
     )
     qt_until(
-        lambda: ctrl.operation_control.await_operation(token, 0).reason == "completed",
+        lambda: ctrl.operation_control.operation_result(token).reason == "completed",
         label="manual device failure",
     )
     ui = ComponentDriver(window)
@@ -691,7 +691,7 @@ def test_programmatic_shutdown_runs_callbacks_before_driver_close(
     )
     token = ctrl.start_startup(path)
     qt_until(
-        lambda: ctrl.operation_control.await_operation(token, 0).reason == "completed",
+        lambda: ctrl.operation_control.operation_result(token).reason == "completed",
         label="shutdown startup",
     )
     window.show()

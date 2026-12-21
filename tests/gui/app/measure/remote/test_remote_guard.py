@@ -36,8 +36,8 @@ from tests.gui.app.measure._record_support import require_target
 from tests.gui.app.measure._synthetic import SampleAdapter
 from tests.program._profiles import load_soccfg
 
+from ._helpers import await_operation, make_png, observe_run_inputs
 from ._helpers import call as _raw_call
-from ._helpers import make_png, observe_run_inputs
 from ._helpers import mcp_client as _mcp_client
 from ._remote_core_support import (
     RemoteCoreFixture as _Fixture,
@@ -520,11 +520,7 @@ def test_current_cfg_runs_from_another_holder_connection(fx) -> None:
         started = _raw_call(runner, "tab.run_start", args)
         assert started["ok"]
         # The admitted synthetic operation must publish terminal; 30s only guards a hang.
-        result = _raw_call(
-            runner,
-            "operation.await",
-            {"operation_id": started["result"]["operation_id"], "timeout": 30},
-        )
+        result = await_operation(runner, started["result"]["operation_id"])
         assert result["result"]["status"] == "finished"
     finally:
         source.close()

@@ -44,7 +44,7 @@ from tests.gui.app.measure._native_save_support import (
 from tests.gui.app.measure._record_support import require_metadata, require_record
 from tests.program._profiles import load_soccfg
 
-from ._helpers import call, open_client, reset_inbox
+from ._helpers import await_operation, call, open_client, reset_inbox
 
 pytestmark = pytest.mark.uses_wall_clock
 
@@ -153,9 +153,7 @@ def test_analysis_reports_raw_identity_without_saving_measurement_data(
         assert started["result"]["raw_data"] == unsaved
         operation = started["result"]["operation_id"]
         # The accepted synthetic analysis always completes; timeout only guards deadlock.
-        finished = call(
-            sock, "operation.await", {"operation_id": operation, "timeout": 30}
-        )
+        finished = await_operation(sock, operation)
         assert finished["result"]["status"] == "finished", finished
         result = call(
             sock, "tab.get_analyze_result", {"tab_id": "tab", "operation_id": operation}
@@ -421,11 +419,7 @@ def test_native_run_rpc_records_mcp_acquired_without_save(
             },
         )
         assert started["ok"] is True, started
-        completed = call(
-            sock,
-            "operation.await",
-            {"operation_id": started["result"]["operation_id"], "timeout": 2},
-        )
+        completed = await_operation(sock, started["result"]["operation_id"])
         assert completed["result"]["status"] == "finished"
         events = session.entry.ledger.events()
         assert len(events) == 1 and events[0].kind == "acquired"

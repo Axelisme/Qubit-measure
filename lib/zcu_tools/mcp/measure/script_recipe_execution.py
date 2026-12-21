@@ -22,7 +22,6 @@ from zcu_tools.experiment.script_host import ScriptStatus
 from zcu_tools.experiment.stop_signal import CancelResult
 from zcu_tools.mcp.core.reply import PngImage, ToolReply
 from zcu_tools.mcp.measure.operation_wait import (
-    MAX_WAIT_SECONDS,
     OperationProgress,
     wait_timeout,
 )
@@ -165,6 +164,19 @@ class ScriptRecipeExecution:
                 is_error=self._progress.status == "failed",
             )
 
+    def wait_until_bound(self) -> None:
+        """Block until the recipe holds its GUI, or ended before it could.
+
+        Lasts as long as input validation and at most one connection attempt.
+        After this, connecting the session elsewhere does not move the recipe.
+        """
+        with self._condition:
+            self._condition.wait_for(
+                lambda: (
+                    self._host is not None or self._progress.status in SCRIPT_TERMINAL
+                )
+            )
+
     def _wait_images(self) -> tuple[PngImage, ...]:
         host = self._host
         images = host.runtime.images() if host is not None else ()
@@ -189,18 +201,15 @@ class ScriptRecipeExecution:
             self._delivered_writeback_images = request_id
             return pending.question.images
 
-    def answer_and_wait(
-        self, mapping: Mapping[str, object], *, timeout: object = MAX_WAIT_SECONDS
-    ) -> ToolReply:
+    def answer(self, mapping: Mapping[str, object]) -> ToolReply | None:
         """Deliver {request_id, answer} after validating the exact pending question.
 
-        Late/duplicate IDs and absent questions return accepted=False, reason
+        Return None once delivered; call wait for what follows. Late/duplicate
+        IDs and absent questions return a reply with accepted=False, reason
         and pending_request_id, without consuming a question. Invalid fields or
         writeback choices raise and preserve the request. The shared host owns
-        validation and delivery. timeout is 0 to 300 seconds after acknowledgement.
-        An invalid budget raises before delivery.
+        validation and delivery.
         """
-        budget = wait_timeout(timeout)
         if set(mapping) != {"request_id", "answer"}:
             raise ValueError("Answers require exactly request_id and answer")
         request_id = TypeAdapter(str).validate_python(mapping["request_id"])
@@ -229,26 +238,19 @@ class ScriptRecipeExecution:
             return None
 
         try:
-            rejected = host.scheduler.control(deliver)
+            return host.scheduler.control(deliver)
         except RuntimeError:
             if host.scheduler.status in SCRIPT_TERMINAL:
                 return self._rejected_answer(None)
             raise
-        if rejected is not None:
-            return rejected
-        return self.wait(budget)
 
     def owns_interaction(self, op: int) -> bool:
         """Retain the owner through done, including analysis failures."""
         with self._condition:
             return op in self._interaction_done
 
-    def interaction_done_and_wait(self, op: int, timeout: float) -> ToolReply:
-        """Retire the acknowledged GUI handle and wait 0 to 300 seconds.
-
-        Reject an invalid budget before retiring the handoff.
-        """
-        timeout = wait_timeout(timeout)
+    def interaction_done(self, op: int) -> None:
+        """Retire the interactive handoff whose done the GUI has acknowledged."""
         with self._condition:
             self._interaction_done[op] = True
             analysis = self._progress.pending_analysis
@@ -262,7 +264,6 @@ class ScriptRecipeExecution:
                     self._progress, status=status, pending_analysis=None
                 )
                 self._condition.notify_all()
-        return self.wait(timeout)
 
     @staticmethod
     def _rejected_answer(pending_request_id: str | None) -> ToolReply:
@@ -404,6 +405,7 @@ class ScriptRecipeExecution:
             host = self._host_factory(self._tools, self._changed, self._definition.name)
             with self._condition:
                 self._host = host
+                self._condition.notify_all()
             if self._cancelled.is_set():
                 host.scheduler.cancel()
             report = host.scheduler.run(

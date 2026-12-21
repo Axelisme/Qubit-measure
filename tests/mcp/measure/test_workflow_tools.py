@@ -103,7 +103,7 @@ def test_cancel_requires_exactly_one_of_operation_execution_or_run(tmp_path):
 def test_workflow_start_uses_existing_session_operation_mapping(tmp_path):
     def respond(method, params):
         if method == "operation.await":
-            return {"reason": "completed", "status": "completed"}
+            return {"reason": "completed", "status": "finished"}
         return {"tab_id": "workflow-1", "run_id": "native", "operation_id": 47}
 
     client = make_client(tmp_path, respond)
@@ -119,12 +119,9 @@ def test_workflow_start_uses_existing_session_operation_mapping(tmp_path):
         assert "operation_id" not in started
         assert (
             client.call("wait", {"op": started["handle"], "timeout": 0})["status"]
-            == "completed"
+            == "finished"
         )
-        assert (
-            "operation.await",
-            {"operation_id": 47, "timeout": 0.0},
-        ) in client.transport.sent
+        assert ("operation.await", {"operation_id": 47}) in client.transport.sent
     finally:
         client.context.session.close()
 

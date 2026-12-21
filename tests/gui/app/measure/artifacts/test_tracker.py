@@ -95,11 +95,6 @@ def test_latest_report_replaces_success_and_actual_paths(
     saved = tracker.snapshot()[0].artifacts[0]
     assert saved.status is SaveStatus.SAVED
     assert saved.members[0].outputs[1].path == actual_labber
-    assert tuple(declaration.ref for declaration in tracker.select()) == (
-        RUN,
-        PRIMARY,
-        POST,
-    )
     tracker.apply_report(
         SaveReport(
             "captured-run",

@@ -23,8 +23,8 @@ from tests.gui.app.measure._synthetic import (
     SampleResult,
 )
 
+from ._helpers import await_operation, mcp_client, open_client
 from ._helpers import call as rpc_call
-from ._helpers import mcp_client, open_client
 from ._recipe_analysis_adapter import RecipePicker
 
 
@@ -99,19 +99,11 @@ def test_operation_errors_reach_wire_and_recipe_author(
             )
             tab_id = opened["result"]["tab_id"]
             started = rpc_call(sock, "tab.run_start", {"tab_id": tab_id})
-            terminal = rpc_call(
-                sock,
-                "operation.await",
-                {"operation_id": started["result"]["operation_id"], "timeout": 5},
-            )
+            terminal = await_operation(sock, started["result"]["operation_id"])
             if stage == "analyze":
                 assert terminal["result"]["status"] == "finished", terminal
                 started = rpc_call(sock, "tab.analyze", {"tab_id": tab_id})
-                terminal = rpc_call(
-                    sock,
-                    "operation.await",
-                    {"operation_id": started["result"]["operation_id"], "timeout": 5},
-                )
+                terminal = await_operation(sock, started["result"]["operation_id"])
             assert terminal["result"] == {
                 "reason": "completed",
                 "status": "failed",

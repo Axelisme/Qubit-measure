@@ -608,7 +608,7 @@ def test_start_run_while_device_setup_active_raises(cf, monkeypatch):
         release.set()
         # Release guarantees worker completion; this public close joins owner delivery.
         cf.ctrl.close(timeout_ms=30_000)
-    terminal = cf.ctrl.operation_control.await_operation(token, 0)
+    terminal = cf.ctrl.operation_control.operation_result(token)
     assert terminal.outcome is not None
     assert terminal.outcome.status == "finished"
 
@@ -706,7 +706,7 @@ def test_run_rejected_while_soc_connect_lease_active(cf, monkeypatch):
     finally:
         release.set()
         cf.ctrl.close(timeout_ms=30_000)
-    terminal = cf.ctrl.operation_control.await_operation(token, 0)
+    terminal = cf.ctrl.operation_control.operation_result(token)
     assert terminal.outcome is not None
     assert terminal.outcome.status == "finished"
 
@@ -719,9 +719,7 @@ def test_device_connect_updates_state_and_presents_ui_feedback(
         ConnectDeviceRequest(type_name="YOKOGS200", name="flux", address="addr")
     )
     _wait_for(
-        lambda: (
-            cf.ctrl.operation_control.await_operation(token, 0).reason == "completed"
-        )
+        lambda: cf.ctrl.operation_control.operation_result(token).reason == "completed"
     )
 
     dev = cf.state.get_device("flux")

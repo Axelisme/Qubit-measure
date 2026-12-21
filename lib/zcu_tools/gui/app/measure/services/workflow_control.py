@@ -16,6 +16,7 @@ from zcu_tools.experiment.workflows import (
     TunablesSnapshot,
     WorkflowPlots,
 )
+from zcu_tools.gui.app.measure.figure_export import render_figure_reading_png
 from zcu_tools.gui.form import (
     FormEnv,
     FormErrors,
@@ -23,7 +24,6 @@ from zcu_tools.gui.form import (
     FormState,
 )
 from zcu_tools.gui.form_adapter import DraftOp, logical_errors, prepare_ops
-from zcu_tools.gui.plotting.figure_export import render_figure_png
 from zcu_tools.gui.session.services.build import SessionServices
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.plotting.plots import PlotHost
@@ -359,7 +359,7 @@ class WorkflowControlFacet:
         tab.tunables(run_id)
         if tab.plots is None:
             raise RuntimeError("Run plots have been released")
-        return render_figure_png(tab.plots.figures()[name])
+        return render_figure_reading_png(tab.plots.figures()[name])
 
     def pending_question(self, run_id: str) -> PendingQuestion | None:
         """Read a detached question/type/schema envelope, or None outside Ask.

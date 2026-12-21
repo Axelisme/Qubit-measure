@@ -15,7 +15,14 @@ from zcu_tools.gui.form_adapter import Form, FormContext
 
 from tests.gui.app.measure._synthetic import SampleAdapter, SampleCfg
 
-from ._helpers import Fixture, call, mcp_client, observe_run_inputs, open_client
+from ._helpers import (
+    Fixture,
+    await_operation,
+    call,
+    mcp_client,
+    observe_run_inputs,
+    open_client,
+)
 
 
 @pytest.fixture()
@@ -325,13 +332,6 @@ def test_holder_edits_resets_and_runs_current_cfg_without_ref(live_tab):
         assert started["ok"], started
         assert started["result"]["operation_id"]
         # The admitted synthetic operation must publish terminal; 30s only guards a hang.
-        call(
-            sock,
-            "operation.await",
-            {
-                "operation_id": started["result"]["operation_id"],
-                "timeout": 30,
-            },
-        )
+        await_operation(sock, started["result"]["operation_id"])
     finally:
         sock.close()

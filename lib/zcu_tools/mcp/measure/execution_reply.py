@@ -8,6 +8,7 @@ from pydantic_core import to_jsonable_python
 
 from zcu_tools.core.element import ElementIdentity
 from zcu_tools.format_version import YamlValue
+from zcu_tools.mcp.core.reply import ToolReply
 
 ReplyDetail = Literal["summary", "full"]
 
@@ -233,6 +234,11 @@ def project_execution(
         )
         return _script_execution(encoded, detail)
     return _analysis_execution(snapshot, detail=detail)
+
+
+def execution_reply(waited: ToolReply) -> ToolReply:
+    """Project an execution.wait result's data to its summary; keep images and is_error."""
+    return ToolReply(project_execution(waited.data), waited.images, waited.is_error)
 
 
 def _analysis_execution(

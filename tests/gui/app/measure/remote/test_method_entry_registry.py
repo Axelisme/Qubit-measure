@@ -11,7 +11,7 @@ from zcu_tools.gui.app.measure.remote.method_entries._registry import (
 )
 from zcu_tools.gui.remote.method_spec import MethodSpec
 
-from ._helpers import Fixture, call, open_client
+from ._helpers import Fixture, await_operation, call, open_client
 
 
 @pytest.fixture
@@ -83,10 +83,6 @@ def test_dispatch_operation_await_returns_terminal_reply(remote) -> None:
         tab_id = created["result"]["tab_id"]
         started = call(client, "tab.run_start", {"tab_id": tab_id})
         assert started["ok"] is True
-        reply = call(
-            client,
-            "operation.await",
-            {"operation_id": started["result"]["operation_id"], "timeout": 30},
-        )
+        reply = await_operation(client, started["result"]["operation_id"])
         assert reply["ok"] is True
         assert reply["result"] == {"reason": "completed", "status": "finished"}
