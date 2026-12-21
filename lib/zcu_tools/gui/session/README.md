@@ -6,7 +6,7 @@
 
 宿主開 entry 後，從 [`ContextControlPort`](context_control.py) 呼叫 `read_context()` 取得 global capture。若要作用中的 point，傳目前的 label。兩種查詢都不讀硬體、不重讀檔、不改焦點。要組裝新的宿主，從[關鍵設計](#關鍵設計)選 ports，再按[結構](#結構)找實作。
 
-- 從工作文件編輯 Library 條目：先查[固定 capture](#固定-capture)和 [Inspect 的編輯與範本](#inspect-的編輯與範本)。用 [Form adapter](../form_adapter/README.md#選擇入口) 選 Spec 入口，查 [Form 草稿](../form/README.md#從宣告到草稿)如何建初值。何時提交由 [Inspect](ui/README.md#inspect) 決定。
+- 從工作文件編輯 Library 條目：先查[固定 capture](#固定-capture)和 [Inspect 的編輯與範本](#inspect-的編輯與範本)。從 [Form adapter 的 `module_form`](../form_adapter/README.md#選擇入口) 查如何用既有 Spec 或範本建稿，再看 [Form 如何編輯草稿](../form/README.md#寫值選項與指令)。何時提交由 [Inspect](ui/README.md#inspect) 決定。
 - 處理 operation 的互斥、取消或關閉，讀 [Session operation 生命週期](operations.md)。
 - 管理硬體連線，按資源查 [SoC 配對與釋放](#soc-配對與釋放)或 [Device 的註冊、讀值與關閉](#device-的註冊讀值與關閉)。
 

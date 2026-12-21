@@ -48,7 +48,7 @@ Measure 單次 Run 要在 core 正常回傳、結果發布且必要的收尾步�
 
 **規則。** 本機關窗確認與遠端關閉都讀同一份 live handles。遠端 `app.shutdown` 遇到任何活躍操作就拒絕，不能以丟棄未保存資料繞過；關 tab 的忙碌檢查只看該 tab。使用者 2026-12-15 裁定以活躍操作作為通則，不逐種列舉，以免關閉中斷工作。拒絕、收據與啟動時序見 [Measure RPC](../../lib/zcu_tools/gui/app/measure/remote/README.md#shutdown-receipt)。
 
-Measure 真正開始 shutdown 時先關閉 [`ExperimentAccess`](../../lib/zcu_tools/gui/app/measure/catalog.py)，拒絕新的 Run、Save 等須經它放行的命令。接著執行共用的 shutdown drain。這不涵蓋沒有 handle 的工作；例子見 [Measure 的關閉接縫](../../lib/zcu_tools/gui/app/measure/ui/README.md#關閉量測視窗)。共用 Qt driver 到期仍交付關閉回呼，不把逾時當作清理完成；具體回報條件見 [session 的 shutdown 接縫](../../lib/zcu_tools/gui/session/operations.md#shutdown)。
+Measure 真正開始 shutdown 時先關閉 [`ExperimentAccess`](../../lib/zcu_tools/gui/app/measure/catalog.py)，拒絕新的 Run、Save 等須經它放行的命令。接著執行共用的 shutdown drain。這不涵蓋沒有 handle 的工作；例子見 [Measure 的關閉接縫](../../lib/zcu_tools/gui/app/measure/ui/README.md#關閉量測視窗)。宿主不能把逾時當作清理完成；共用 Qt driver 交付關閉回呼的條件見 [session 的 shutdown 接縫](../../lib/zcu_tools/gui/session/operations.md#shutdown)。
 
 Measure 另外在釋放 View 前等背景 worker 與 owner delivery 結束。逾時保留 View 與 remote，讓使用者再等或明示強制關閉；強制關閉可能讓晚到的 callback 碰到已釋放的 View。這是 Measure 的保護，不是共用 driver 的保證。共用機制缺的條件見 [shutdown quiescence 草稿](draft/shutdown-quiescence.md#待實作邊界)。
 

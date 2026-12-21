@@ -6,7 +6,7 @@
 
 ## Operation 的 lease 與取消
 
-[`RunBlocksHardwareGate`](hardware_gate.py) 的 app run kinds 互斥，且擋 SoC 與 device 操作。SoC 互斥但不擋 device；device 按 resource ID 互斥，請求未帶 ID 時任何 device lease 都會擋下。Gate snapshot 只列有效 leases 和 `active_for_seconds`，不按經過時間放行，也不是 handle 清單。登記或釋放發布 `GateChangedPayload`。跨 owner 規則見 [ADR-0066〈Hardware gate presence〉](../../../../docs/adr/0066-operation-lifecycle.md#hardware-gate-presence)。
+[`RunBlocksHardwareGate`](hardware_gate.py) 的 app run kinds 互斥，且擋 SoC 與 device 操作。SoC 互斥但不擋 device；device 按 resource ID 互斥，請求未帶 ID 時任何 device lease 都會擋下。Gate snapshot 只列有效 leases 和 `active_for_seconds`。登記或釋放發布 `GateChangedPayload`。顯示時間與互斥的關係見 [ADR-0066〈Hardware gate presence〉](../../../../docs/adr/0066-operation-lifecycle.md#hardware-gate-presence)。
 
 [`OperationRunner`](operation_runner.py) 依 `OperationSpec` 先做 admission，再建 handle、登記所需 lease、建 progress、submit。跨 callback 用 `open_lease`，同步 body 用 `inline`；執行 callback 時才進 captured origin。Terminal policy 拋出則記錄並 settle failed。Cleanup 按 progress、handle、exclusion 順序嘗試，任一步失敗仍做後續；二次 settle 記錯並跳過。
 
