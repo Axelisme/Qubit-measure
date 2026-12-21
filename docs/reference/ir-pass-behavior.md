@@ -3,7 +3,7 @@
 **Readers:** framework-dev, agent. Reference for IR pass conditions, compiler output and optimization guards.
 
 Pipeline ownership and ordering remain in the [IR README](../../lib/zcu_tools/program/v2/ir/README.md#pipeline).
-Test construction and acceptance rules remain in [tests](../../tests/README.md#dispatch-與最佳化-guard-驗收).
+Test construction and acceptance rules remain in [tests](../../tests/program.md#dispatch-與最佳化-guard-驗收).
 
 - `UnrollLoopPass` builds a jump table for a register-driven loop only when
   `available_regs` is nonempty, `body_size > 0` and the budget/timing factor

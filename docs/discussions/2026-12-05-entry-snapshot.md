@@ -3,9 +3,9 @@ date: 2026-12-05
 status: active
 superseded_by: null
 related:
-  - ../../tests/README.md#實驗定義的快照比較
-  - ../../tests/README.md#實驗定義
-  - ../../tools/README.md#entry-快照
+  - ../../tests/gui-validation.md#實驗定義的快照比較
+  - ../../tests/gui-validation.md#實驗定義
+  - ../../tools/snapshots.md#entry-快照
   - ../../tools/entry_snapshot.py
   - 2026-11-16-probe-snapshots.md
   - 2026-11-23-curated-wall-time-scenes.md
@@ -18,7 +18,7 @@ basis:
 
 ## 結論
 
-2026-12-05，使用者選擇只比較 base 和 candidate 的表單快照，不在 pytest 寫死實驗的預期值，也不把快照當成標準答案入庫。第一期看各入口的 Form 欄位樹、preview 和 cfg，不進 gate。實作者逐條判斷差異是否預期，land review 對目標分支再比一次。現行驗收範圍見 [實驗定義的快照比較](../../tests/README.md#實驗定義的快照比較)，操作見 [Entry 快照](../../tools/README.md#entry-快照)。
+2026-12-05，使用者選擇只比較 base 和 candidate 的表單快照，不在 pytest 寫死實驗的預期值，也不把快照當成標準答案入庫。第一期看各入口的 Form 欄位樹、preview 和 cfg，不進 gate。實作者逐條判斷差異是否預期，land review 對目標分支再比一次。現行驗收範圍見 [實驗定義的快照比較](../../tests/gui-validation.md#實驗定義的快照比較)，操作見 [Entry 快照](../../tools/snapshots.md#entry-快照)。
 
 使用者當時只同意先做第一期。第二期的編譯程式與包絡可以再議，未排程；第三期的模擬 Run、寫回提案與分析摘要也未排。
 
@@ -30,9 +30,9 @@ basis:
 
 ## 怎麼拍到引用欄位和 JPA
 
-帶 library 引用的 module 欄位沒有可由 `describe()` 直接取得的子欄位。若只拍預設表單，就會漏掉載波欄位這類回歸。實作者增加引用展開的快照，見 [Entry 快照](../../tools/README.md#entry-快照)的 `[inline]` 標記。
+帶 library 引用的 module 欄位沒有可由 `describe()` 直接取得的子欄位。若只拍預設表單，就會漏掉載波欄位這類回歸。實作者增加引用展開的快照，見 [Entry 快照](../../tools/snapshots.md#entry-快照)的 `[inline]` 標記。
 
-快照沿用牆鐘工具自持的 FTF fixture、工作點和開表流程。第一次全量擷取有六個 JPA 入口因缺 `$jpa` 開不了表。[實驗 Run 牆鐘](../../tools/README.md#實驗-run-牆鐘)只為手選的計時場景備料，不量 JPA；FTF 也沒有 JPA 模型。使用者選擇在共用 fixture 補合成 JPA 元件和 `$jpa`，只為了能開表，不改牆鐘場景。另持一套 fixture 得維護兩份資料，也破壞共用開表流程；不補則只能人工查 JPA 表單。能開表不代表日後可以拍編譯或 Run 快照。
+快照沿用牆鐘工具自持的 FTF fixture、工作點和開表流程。第一次全量擷取有六個 JPA 入口因缺 `$jpa` 開不了表。[實驗 Run 牆鐘](../../tools/simulation-run.md#實驗-run-牆鐘)只為手選的計時場景備料，不量 JPA；FTF 也沒有 JPA 模型。使用者選擇在共用 fixture 補合成 JPA 元件和 `$jpa`，只為了能開表，不改牆鐘場景。另持一套 fixture 得維護兩份資料，也破壞共用開表流程；不補則只能人工查 JPA 表單。能開表不代表日後可以拍編譯或 Run 快照。
 
 ## 當時怎麼驗證
 

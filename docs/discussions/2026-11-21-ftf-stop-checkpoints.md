@@ -21,7 +21,7 @@ Designer 另外決定讓模擬 SoC 在 request 生命週期借用同一取消查
 
 ## 為什麼不訂硬上限
 
-舊 GUI 的 `chain/amp_rabi` 從 Stop 到 Controller 終態或 idle 觀察到 24.9–34.2 秒。Projective 組裝區段曾耗 11.8–95.3 秒，逐 history 推進沒查取消。原收據未入庫，本文沒有記這組舊量測的執行 commit，不可用來估目前 GUI。30 秒原是[牆鐘工具的取消寬限](../../tools/README.md#實驗-run-牆鐘)，不是操作員 Stop 的目標。把 5 秒或 30 秒訂成硬上限會變成延遲保證；這與 [ADR-0066〈取消與互動〉的請求與終態區別](../adr/0066-operation-lifecycle.md#取消與互動)不同。
+舊 GUI 的 `chain/amp_rabi` 從 Stop 到 Controller 終態或 idle 觀察到 24.9–34.2 秒。Projective 組裝區段曾耗 11.8–95.3 秒，逐 history 推進沒查取消。原收據未入庫，本文沒有記這組舊量測的執行 commit，不可用來估目前 GUI。30 秒原是[牆鐘工具的取消寬限](../../tools/simulation-run.md#實驗-run-牆鐘)，不是操作員 Stop 的目標。把 5 秒或 30 秒訂成硬上限會變成延遲保證；這與 [ADR-0066〈取消與互動〉的請求與終態區別](../adr/0066-operation-lifecycle.md#取消與互動)不同。
 
 ## 怎麼把查詢送進求解
 

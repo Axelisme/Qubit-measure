@@ -3,7 +3,7 @@ date: 2026-11-17
 status: active
 superseded_by: null
 related:
-  - ../../tests/README.md#gui-可見視窗的-teardown-guard
+  - ../../tests/gui-lifecycle.md#gui-可見視窗的-teardown-guard
   - ../../tests/gui/conftest.py
   - ../../tests/test_gui_window_guard.py
   - ../../lib/zcu_tools/gui/widgets/form/README.md
@@ -18,7 +18,7 @@ basis:
 
 ## 結論
 
-2026-11-17，使用者選擇一次清查同類 fixture，並加 guard，讓 teardown 後留下可見 top-level 視窗的測試失敗。Guard 在 fixture finalizer 結束後立即取樣，不先送出 `DeferredDelete`、做 GC 或 drain，也不代關視窗。Fixture 只退休自己建立或明確登記的視窗。[GUI 可見視窗的 teardown guard](../../tests/README.md#gui-可見視窗的-teardown-guard)寫現行的報告和清理分工。
+2026-11-17，使用者選擇一次清查同類 fixture，並加 guard，讓 teardown 後留下可見 top-level 視窗的測試失敗。Guard 在 fixture finalizer 結束後立即取樣，不先送出 `DeferredDelete`、做 GC 或 drain，也不代關視窗。Fixture 只退休自己建立或明確登記的視窗。[GUI 可見視窗的 teardown guard](../../tests/gui-lifecycle.md#gui-可見視窗的-teardown-guard)寫現行的報告和清理分工。
 
 原授權只含測試與測試基礎設施；若 guard 揭露產品殘留，另行裁定。本次唯一核可的產品修正是 [FormEditor](../../lib/zcu_tools/gui/widgets/form/editor.py)解除退休 row 的 parent 後明確隱藏。有焦點時，隱藏仍在原 signal blocker 內，這沿用 [Form 草稿契約](../../lib/zcu_tools/gui/widgets/form/README.md)中 `InputSuggestions` 段所述「退休後不再提交文字」的語意，不讓退休文字因失焦送出。
 

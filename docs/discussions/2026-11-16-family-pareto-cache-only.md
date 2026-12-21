@@ -18,7 +18,7 @@ basis:
 
 ## 結論
 
-當時量表先讀齊整批參考解才量測，缺任何一筆就列出全部缺失名稱和 key；`--check-references` 只檢查快取，不啟動 Engine。整批 preflight 的決定沒有被後續存放遷移撤回；過渡用的 `--manifest` 和舊 archive 則退場，改讀 Git 小清單，當時數值則移到[共用快取](2026-11-16-frozen-scene-storage.md)。[11-17 選集裁定](2026-11-17-pareto-selection-and-scene-append.md)記那次保留原選集的規則；現行庫與參考預查分見 [Tools README〈Freeze numeric scenes〉](../../tools/README.md#freeze-numeric-scenes)和[〈Single scenario remeasurement〉](../../tools/README.md#single-scenario-remeasurement)。
+當時量表先讀齊整批參考解才量測，缺任何一筆就列出全部缺失名稱和 key；`--check-references` 只檢查快取，不啟動 Engine。整批 preflight 的決定沒有被後續存放遷移撤回；過渡用的 `--manifest` 和舊 archive 則退場，改讀 Git 小清單，當時數值則移到[共用快取](2026-11-16-frozen-scene-storage.md)。[11-17 選集裁定](2026-11-17-pareto-selection-and-scene-append.md)記那次保留原選集的規則；現行庫與參考預查分見 [工具專題〈Freeze numeric scenes〉](../../tools/simulation-benchmark.md#freeze-numeric-scenes)和[〈Single scenario remeasurement〉](../../tools/simulation-benchmark.md#single-scenario-remeasurement)。
 
 ## 為何先查完整批
 

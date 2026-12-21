@@ -20,7 +20,7 @@ superseded_by: null
 
 先在 `4a1d3228d` 用 `py-spy record` 取樣 `chain/len_rabi` 的一次完整 11 格 Run，從既有 telemetry 讀 core 分項。使用下述同一場景清單及離線設定。取樣在 readout 看到 `field_product_integral`，整體最大分項是 evolve。`t1`、`t2echo`、`t2ramsey` 沒有完整函式取樣。舊普查 `593426c2f` 的同設定三列各 Run 一次，180 s 到期堆疊都落在這個積分函式。這只說明到期瞬間，不能判定三列各自最大的 readout 函式。
 
-正式配對比較 `addd6c8fb57a55bf36742ec01a5a87e51ca55d1a` 與 `2a571d68297db69c9419099c478e60fc5aa5d362`。使用[實驗 Run 牆鐘](../../tools/README.md#實驗-run-牆鐘)的離線 fixture，從 `ftf-demo/initial` 開表。FTF seed 為 123，`time_scale=0`，每對使用同 CPU slot、單 worker、冷 cache，沒有 profiler。Scan 一律覆寫為 11 格。Echo 的等待終點設為 465 µs，Ramsey 為 180 µs、detune 為 0.027777777777777776 MHz。其餘欄位沿用 Form 與 fixture。當時的場景清單與原始收據未入庫，清單 SHA-256 為 `931fa4f599f4db8dc82ac9363cb1068ac6f94ce9286e6e1baec34545bce57a1f`。
+正式配對比較 `addd6c8fb57a55bf36742ec01a5a87e51ca55d1a` 與 `2a571d68297db69c9419099c478e60fc5aa5d362`。使用[實驗 Run 牆鐘](../../tools/simulation-run.md#實驗-run-牆鐘)的離線 fixture，從 `ftf-demo/initial` 開表。FTF seed 為 123，`time_scale=0`，每對使用同 CPU slot、單 worker、冷 cache，沒有 profiler。Scan 一律覆寫為 11 格。Echo 的等待終點設為 465 µs，Ramsey 為 180 µs、detune 為 0.027777777777777776 MHz。其餘欄位沿用 Form 與 fixture。當時的場景清單與原始收據未入庫，清單 SHA-256 為 `931fa4f599f4db8dc82ac9363cb1068ac6f94ce9286e6e1baec34545bce57a1f`。
 
 下表每個版本各一次完整 11 格 Run。Core 秒數加總 compile、evolve、readout、materialize。
 

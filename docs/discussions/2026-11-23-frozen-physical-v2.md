@@ -29,4 +29,4 @@ v2 當時只在有 jump 時以 `collapse_operators` 保存有序複數矩陣，�
 
 搬運 gzip 不能證明重建；當時須待另行授權才在新根重建並核舊 pin。參考 producer 只在 miss 時請已選定的 solver 求解。原 secular solver 不支援完整 L，在這種 miss 必須拒絕，不能發布漏掉矩陣的解。
 
-[完整 jump 討論](2026-11-23-evolution-full-collapse-operators.md) 記為什麼固定 H 要保留 L；[共用快取討論](2026-11-16-frozen-scene-storage.md) 記 codec 與位置的分工。獨立參考解由 tests 提供；現行格式見 [ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)，現行 v3 的重建命令見 [Tools README〈Freeze numeric scenes〉](../../tools/README.md#freeze-numeric-scenes)。原調查未入庫。
+[完整 jump 討論](2026-11-23-evolution-full-collapse-operators.md) 記為什麼固定 H 要保留 L；[共用快取討論](2026-11-16-frozen-scene-storage.md) 記 codec 與位置的分工。獨立參考解由 tests 提供；現行格式見 [ADR-0096〈凍結數值輸入與參考解交接〉](../adr/0096-simulation-validation.md#凍結數值輸入與參考解交接)。重建 v3 須依[格式歷程](../storage-format-history/2026-12-19-simulator-physical-v4.md)選舊 checkout。v4 的重建命令見 [工具專題〈Freeze numeric scenes〉](../../tools/simulation-benchmark.md#freeze-numeric-scenes)。原調查未入庫。

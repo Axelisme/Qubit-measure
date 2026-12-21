@@ -29,6 +29,6 @@ basis:
 
 派工前沒有比對量測後的程式改動，舊數字才被當成現況。只訂引用規則，仍不能從失敗列辨認某一個零的含義。[Acquire wall 討論末尾 2026-11-22 的後記](2026-11-16-acquire-wall-analysis.md)記錄如何區分未到階段與正常返回的不需階段；[family 量表的共用計時討論](2026-11-16-shared-simulator-measurement.md)是保留實測零的先例，不是 acquire writer 的契約。裁決也沿用 [ADR-0096〈模擬器的測試與量測分層，不做 e2e〉](../adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e) 的量測範圍，不拿小型 profile 代替整列重測。
 
-本次不回填歷史資料、不訂通用戳記，也不新增 freshness gate。若再把過時數字當現況用來派工、裁決或驗收，就加固定戳記及檢查腳本，列出量測後碰過受測路徑的提交。各讀取端拒讀舊值的比對成本最高，因為每端要先定義比對範圍：[Run 續跑](../../tools/README.md#實驗-run-牆鐘)比 commit 與 fixture，[family 摘要比較](../../tools/README.md#engine-family-pareto-table)比場景 fingerprint。
+本次不回填歷史資料、不訂通用戳記，也不新增 freshness gate。若再把過時數字當現況用來派工、裁決或驗收，就加固定戳記及檢查腳本，列出量測後碰過受測路徑的提交。各讀取端拒讀舊值的比對成本最高，因為每端要先定義比對範圍：[Run 續跑](../../tools/simulation-run.md#實驗-run-牆鐘)比 commit 與 fixture，[family 摘要比較](../../tools/simulation-benchmark.md#single-scenario-remeasurement)比場景 fingerprint。
 
-原始收據、調查及問答未入庫，也沒有把缺收據的人工成本換成耗時。寫入端的欄位契約見[共用 acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)；讀取這些欄位及續跑時比對版本與輸入的方式見 [Run 牆鐘工具](../../tools/README.md#實驗-run-牆鐘)。
+原始收據、調查及問答未入庫，也沒有把缺收據的人工成本換成耗時。寫入端的欄位契約見[共用 acquire telemetry](../../lib/zcu_tools/simulators/README.md#acquire-telemetry)；讀取這些欄位及續跑時比對版本與輸入的方式見 [Run 牆鐘工具](../../tools/simulation-run.md#實驗-run-牆鐘)。

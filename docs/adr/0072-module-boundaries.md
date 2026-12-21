@@ -46,7 +46,7 @@ status: accepted
 
 依賴由高往低：組合根在使用者空間之上；lab 依賴框架；框架的 `gui`、`notebook`、`mcp` 位於 `experiment` 之上，`experiment` 使用能力模組。`apps` 和 `mcp_servers` 同層，不互相 import。具體的 `simulators` 使用 Program、Device 等框架接縫，不依賴 Experiment 或 GUI；框架不 import `simulators`。不要將執行入口變成共用函式庫；例如 `scripts/sync_data.py` 注入 checkout，傳輸實作歸 `utils.data_sync`。已用完就能刪除的離線轉換及舊格式對照一起放 `migrations/`，runtime 不留 shim 或 fallback。
 
-框架測試不依賴實際 `zcu_lab`、`scripts`、實驗流程或預設值。用合成的 adapter 或 workflow 驗框架，用 ComponentDriver 驗框架 UI。Lab 定義以離線 probe 分別驗 run、save 和 analysis，不串 GUI e2e，也不把作者探查變成 durable 測試。見[框架測試的放置與依賴](../../tests/README.md#放置新增測試)、[UI 驗證](../../tests/README.md#ui-驗證)與 [experiment probe](../../lib/zcu_tools/experiment/README.md#offline-experiment-probe)。
+框架測試不依賴實際 `zcu_lab`、`scripts`、實驗流程或預設值。用合成的 adapter 或 workflow 驗框架，用 ComponentDriver 驗框架 UI。Lab 定義以離線 probe 分別驗 run、save 和 analysis，不串 GUI e2e，也不把作者探查變成 durable 測試。見[框架測試的放置與依賴](../../tests/README.md#放置新增測試)、[UI 驗證](../../tests/gui-validation.md#ui-驗證)與 [experiment probe](../../lib/zcu_tools/experiment/README.md#offline-experiment-probe)。
 
 **依據。** 使用者 2026-10-12 裁定框架測試可在沒有 lab 時成立，10-16 改用審閱 import 檢查，不搬目錄跑測試。10-14、10-19 分別裁定 migrations 可刪除、scripts 為獨立入口；10-25 採兩個同層組合根。10-30、11-01 裁定用離線 probe，分開驗 Run 與 analysis；12-06 將 Fluxdep spectrum 的離線轉換與入口一起歸 [migrations](../discussions/2026-12-06-fluxdep-spectrum-upgrade-owner.md)。
 

@@ -3,7 +3,7 @@ date: 2026-11-27
 status: active
 superseded_by: null
 related:
-  - ../../tests/README.md#測試進程的-qapplication-所有權
+  - ../../tests/gui-lifecycle.md#測試進程的-qapplication-所有權
   - ../../tests/_qt_process.py
   - ../../tests/test_pytest_qt.py
   - 2026-11-17-gui-teardown-visible-window-guard.md
@@ -24,7 +24,7 @@ basis:
 
 ## 結論
 
-2026-11-27，使用者選擇每個測試進程由 pytest-qt 的 `qapp` 按需提供唯一的 `QApplication`，持有到進程結束，巢狀 pytest 也沿用它。要測 app 建立、退出或析構時用子進程。使用者同日選擇保留 pytest-qt 的預設例外捕獲，不設定 `qt_log_level_fail`，把裁定記在 [tests README〈測試進程的 QApplication 所有權〉](../../tests/README.md#測試進程的-qapplication-所有權)，不另寫 ADR 或改產品 runtime。
+2026-11-27，使用者選擇每個測試進程由 pytest-qt 的 `qapp` 按需提供唯一的 `QApplication`，持有到進程結束，巢狀 pytest 也沿用它。要測 app 建立、退出或析構時用子進程。使用者同日選擇保留 pytest-qt 的預設例外捕獲，不設定 `qt_log_level_fail`，把裁定記在 [GUI 測試專題〈測試進程的 QApplication 所有權〉](../../tests/gui-lifecycle.md#測試進程的-qapplication-所有權)，不另寫 ADR 或改產品 runtime。
 
 使用者也核准強制 headless、接管已存在的產品 app、在肇事測試的 teardown 回報並阻擋同進程後續宣告 `qapp` 的測試。守衛檢查 app 是否被換掉、是否出現非 `QApplication` 的 app，以及 C++ child 刪除後 Python wrapper 是否仍會失效。現行檢查、fixture setup 與報告規則見上面的測試契約。
 
@@ -47,7 +47,7 @@ PyQt6 6.11.0 的 `QApplication`、`QGuiApplication` 析構會呼叫 `pyqt6_clean
 - 不以建立者判外部 app 違規，那會依賴 pytest-qt 的私有狀態；接管並持有即可。也不讓 headless 用 `setdefault` 或設 opt-out，因為調查腳本曾沿用 `QT_QPA_PLATFORM=wayland` 在桌面閃出視窗。Plugin 載入時強制 `offscreen` 和 `generic`。
 - 只讓肇事測試失敗，後面的 Qt 測試還會用到已破壞的進程。退出 worker 或讓所有後續測試失敗，又會遮住非 Qt 的結果。故按宣告的 `qapp` 依賴阻擋 setup 並列原肇事者；遇到非 `QApplication` 的 app，`qapp` 在 fixture setup 就失敗。落地審查時，使用者接受只攔直接或間接宣告依賴，不讀 pytest 私有狀態攔動態查找。守衛把違規加到 teardown report，不從 report hook 拋例外，也保留原有 teardown 錯誤。
 
-報告方式沿用[可見視窗 guard](2026-11-17-gui-teardown-visible-window-guard.md)，與 [napari 0.6.6 的 strict_qt](https://napari.org/0.6.6/_modules/napari/utils/_testsupport.html)同樣把清理問題算給當前測試。守衛不取代視窗檢查，也沒改用 pytest-qt 的等待或輸入介面；繼續用 [Qt owner-loop 等待](../../tests/README.md#qt-owner-loop-等待)的 `qt_until` 和 `ComponentDriver`。[較早的元件驅動討論](2026-10-16-agent-ui-e2e.md)說沒有 pytest-qt，只是記當時的現況。
+報告方式沿用[可見視窗 guard](2026-11-17-gui-teardown-visible-window-guard.md)，與 [napari 0.6.6 的 strict_qt](https://napari.org/0.6.6/_modules/napari/utils/_testsupport.html)同樣把清理問題算給當前測試。守衛不取代視窗檢查，也沒改用 pytest-qt 的等待或輸入介面；繼續用 [Qt owner-loop 等待](../../tests/gui-lifecycle.md#qt-owner-loop-等待)的 `qt_until` 和 `ComponentDriver`。[較早的元件驅動討論](2026-10-16-agent-ui-e2e.md)說沒有 pytest-qt，只是記當時的現況。
 
 ## 為什麼保留例外捕獲
 

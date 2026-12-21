@@ -23,7 +23,7 @@ O1 在 20 能階模型讓兩個 constant tone 完全重疊。外側六點的完�
 
 ## 當時驗到的範圍
 
-[固定場景表](../../tools/README.md#fixed-scenarios-companions-and-reference-cache)可辨認 O1／O2 的原型輸入，不是以下補測的快照。以 `f9ec2fe2` 為基準，沿用 O1 的 gain 的 50、72、94、116、138、160 MHz 六列都放行；正式 O1 的 24 點在不含 `multitone_rwa` 的白名單下全由 `common_frame` 跑。O2 約 4.13 GHz 的兩個檢查點仍被數值 guard 拒絕。比較以獨立 full-Lindblad interaction-picture 解為準，兩級容差 `2e-10/2e-12` 和 `2e-12/2e-14` 的解，最大 density 差約 `1.03e-10`。正式 O1、O2 的 24 點參考先以 cache-only 核對，新增間距只求解未入快取的五點。原始精度工作檔未入庫；本文沒有記實際跑驗收的工作樹 commit。
+[固定場景表](../../tools/simulation-benchmark.md#fixed-scenarios-companions-and-reference-cache)可辨認 O1／O2 的原型輸入，不是以下補測的快照。以 `f9ec2fe2` 為基準，沿用 O1 的 gain 的 50、72、94、116、138、160 MHz 六列都放行；正式 O1 的 24 點在不含 `multitone_rwa` 的白名單下全由 `common_frame` 跑。O2 約 4.13 GHz 的兩個檢查點仍被數值 guard 拒絕。比較以獨立 full-Lindblad interaction-picture 解為準，兩級容差 `2e-10/2e-12` 和 `2e-12/2e-14` 的解，最大 density 差約 `1.03e-10`。正式 O1、O2 的 24 點參考先以 cache-only 核對，新增間距只求解未入快取的五點。原始精度工作檔未入庫；本文沒有記實際跑驗收的工作樹 commit。
 
 <a id="後記"></a>
 

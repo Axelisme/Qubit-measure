@@ -184,7 +184,7 @@ FTF 在建各投影轉移層及推進一個 span 的各 node 前查 Stop。收�
 
 ### Routing telemetry
 
-`numerics.telemetry.enabled` 預設開啟；`directory` 未設定時寫 project root 的 `.sim_telemetry/`，指定的相對路徑在建環境時解析。[Simulators〈Acquire telemetry〉](../../README.md#acquire-telemetry) 定義 JSONL 欄位、保留上限、失敗行與延後 raw 的附加列。FTF 的 numeric template 沒有 experiment 名稱，摘要不從控制事件或 caller 推測。彙整數次 acquire 的耗時、family 使用與估計誤差，見 [routing telemetry 分析工具](../../../../../tools/README.md#routing-telemetry-analysis)。FTF 的 `evolve_wall_s` 含 pilot、腔場分段與投影續算的 Evolution 呼叫；`readout_wall_s` 含腔場傳播、布居轉換、ADC preparation 與取樣。不重算的重用不增加演化 wall；匯總仍記新抽樣和重用的邏輯列，不把邏輯列當新 kernel 計算。
+`numerics.telemetry.enabled` 預設開啟；`directory` 未設定時寫 project root 的 `.sim_telemetry/`，指定的相對路徑在建環境時解析。[Simulators〈Acquire telemetry〉](../../README.md#acquire-telemetry) 定義 JSONL 欄位、保留上限、失敗行與延後 raw 的附加列。FTF 的 numeric template 沒有 experiment 名稱，摘要不從控制事件或 caller 推測。彙整數次 acquire 的耗時、family 使用與估計誤差，見 [routing telemetry 分析工具](../../../../../tools/simulation-run.md#routing-telemetry-analysis)。FTF 的 `evolve_wall_s` 含 pilot、腔場分段與投影續算的 Evolution 呼叫；`readout_wall_s` 含腔場傳播、布居轉換、ADC preparation 與取樣。不重算的重用不增加演化 wall；匯總仍記新抽樣和重用的邏輯列，不把邏輯列當新 kernel 計算。
 
 `extras` 記整次的維度決定，不逐輪改寫。`ftf.selected_dimension` 可在選擇未完成時為 `null`。`ftf.dimension_reused` 表示沿用之前同內容選出的維度，不代表這次沒有演化。`ftf.pilot_point` 是整個 C-order acquire 的索引；`ftf.pilot_drop` 看被捨去的最大 entry；`ftf.pilot_error` 看補零的驗算和上限解。未驗算時 error 是 `null`，價格不足和誤差過大可用 `ftf.pilot_verify_price_skipped` 區分。價格欄位對應[維度選擇](#dimension-selection)的候選、實測上限耗時、工作波數、估計驗算成本與可省時間；`ftf.pilot_wall_s` 含在 pilot 上花的時間，與 `evolve_wall_s` 有交集，不另加到總 wall。其餘欄位鍵見 [runtime 的維度 telemetry](runtime.py)。
 
@@ -194,4 +194,4 @@ FTF 在建各投影轉移層及推進一個 span 的各 node 前查 Stop。收�
 
 ### 驗證範圍
 
-[FTF 投影鏈遷移對照](../../../../../docs/discussions/2026-11-22-ftf-projective-markov.md#量到什麼還缺什麼)區分縮樣的密度／讀出布居對照、獨立解覆蓋及尚未驗證的跨版本逐發分類與歸約前 compact 統計。Floor 0 是無 floor 近似的對照，不是獨立解。開發時用 [FTF 測試接縫](../../../../../tests/README.md#ftf-numeric-and-acquisition-tests)定對照層級；精度和完整 Run 的驗收另見 [ADR-0096](../../../../../docs/adr/0096-simulation-validation.md)。
+[FTF 投影鏈遷移對照](../../../../../docs/discussions/2026-11-22-ftf-projective-markov.md#量到什麼還缺什麼)區分縮樣的密度／讀出布居對照、獨立解覆蓋及尚未驗證的跨版本逐發分類與歸約前 compact 統計。Floor 0 是無 floor 近似的對照，不是獨立解。開發時用 [FTF 測試接縫](../../../../../tests/simulation.md#ftf-numeric-and-acquisition-tests)定對照層級；精度和完整 Run 的驗收另見 [ADR-0096](../../../../../docs/adr/0096-simulation-validation.md)。

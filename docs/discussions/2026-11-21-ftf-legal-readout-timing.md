@@ -42,6 +42,6 @@ basis:
 
 原樹僅跑一次 chain_length，250 秒期限發出取消時在 projective evolution，每步 24 態、14／15／15 次投影。沒看到 Run 終態，程序以 exit 134 結束，沒有三點端到端結果。本文沒有記這次 Run 的執行 commit。
 
-最終樹的 0.2／1.2／2.2 µs 三點都通過離線編譯；0.2 µs 被當時守門拒絕；若略過守門，會靜默漏掉一個與窗重疊的 pulse。其餘兩點通過規劃。兩個 heralded 實驗的 14 份離線 timeline 也通過，幾何與原輸出相同。這不證明最短窗正確或 Run 完成。Projective 成本也不能由輸入尺寸直接推出，所以 E2E 改排落地後的排他重測，沿用[牆鐘工具的單列期限與 stack dump](../../tools/README.md#實驗-run-牆鐘)。當時預期 0.2 µs 為 `run_failed`，其餘點的耗時待定位，均不是實測結果。
+最終樹的 0.2／1.2／2.2 µs 三點都通過離線編譯；0.2 µs 被當時守門拒絕；若略過守門，會靜默漏掉一個與窗重疊的 pulse。其餘兩點通過規劃。兩個 heralded 實驗的 14 份離線 timeline 也通過，幾何與原輸出相同。這不證明最短窗正確或 Run 完成。Projective 成本也不能由輸入尺寸直接推出，所以 E2E 改排落地後的排他重測，沿用[牆鐘工具的單列期限與 stack dump](../../tools/simulation-run.md#實驗-run-牆鐘)。當時預期 0.2 µs 為 `run_failed`，其餘點的耗時待定位，均不是實測結果。
 
 以下是模組分工的依據，不是本次驗收或排他重測的收據。見 [ADR-0072 的封閉 simulate 邊界](../adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)、[ADR-0094〈ADC plan〉的 receiver-only 與裝置時間配對](../adr/0094-simulation-readout.md#adc-plan)與 [ADR-0083〈Timeline 只存結尾，與 reference 分開〉的 ADC 時序](../adr/0083-program-macros-and-timelines.md#timeline-只存結尾與-reference-分開)。

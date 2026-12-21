@@ -27,7 +27,7 @@
 優先取同一次 run 的 liveplot、Analyze 圖與摘要。記錄來源、run、擷取階段與條件供歸類時核對，別用這份擷取紀錄替產品補答案。若表單是 point 初值、liveplot 是低 reps probe、Analyze 圖又來自另一個保存 run，點數與訊號不同可能只是包組錯了。先核對來源；必要時重做同源讀者包再判 A 或 F。若產品沒有足夠的身分或設定讓操作員區分來源，仍記為 A。
 
 若家族驗收指定同一次 FTF Run，liveplot 的中途畫面與末格、Analyze 圖與摘要都取自該次 Run。
-[離線 stage probe](../../tests/README.md#實驗定義) 可以獨立驗各階段，通過不等於完成 R0 讀者包。
+[離線 stage probe](../../tests/gui-validation.md#實驗定義) 可以獨立驗各階段，通過不等於完成 R0 讀者包。
 
 若需轉寫 Primary Analyze 控制項，記產生包內 Primary 圖與摘要的那次分析所用的欄值，不用目前的可編輯欄值或表單初值替代。
 如何核對結果綁定的 options 與摘要，見 [共用 lifecycle hooks](gui-contracts.md#共用-lifecycle-hooks)。
@@ -140,7 +140,7 @@ Run、Analysis、Post-analysis、Workflow 和 Data 都以 12×9 in 排版 Figure
 
 Data 縮圖用來選圖。`View figure` 在 Data 頁把同一張圖等比放入較大的閱讀面，不寫檔。見 [Measure〈Figure presentation〉](../../lib/zcu_tools/gui/app/measure/README.md#figure-presentation)。
 
-[Analyze-only 離線 probe](../../tests/README.md#實驗定義) 的 Agg PNG 可核對 legend 等個別改動。只有按 12×9 in、150 dpi 輸出的 PNG 可用於 R7 版面驗收；PNG 不代表 GUI 嵌入已通過。
+[Analyze-only 離線 probe](../../tests/gui-validation.md#實驗定義) 的 Agg PNG 可核對 legend 等個別改動。只有按 12×9 in、150 dpi 輸出的 PNG 可用於 R7 版面驗收；PNG 不代表 GUI 嵌入已通過。
 
 **圖例規則。** 作者寫圖時選資料通常不到的框內角落放圖例。沒有這種角落才放框外。蓋到少數資料點可以接受。位置在寫圖時固定，不在執行期判斷，不用 `loc="best"`。
 

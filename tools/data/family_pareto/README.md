@@ -4,7 +4,7 @@
 
 ## Owner 與用途
 
-[`frozen-synthetic.index.json`](frozen-synthetic.index.json) 與 [`frozen-real.index.json`](frozen-real.index.json) 是已發布 v4 場景的有序索引。兩份索引都會讀取，但無參數時只載入 [`PARETO_DEFAULT_NAMES`](../../family_pareto.py) 的 payload 與參考解；留在 index 不等於加入預設。用 [`--scenario NAME`](../../README.md#single-scenario-remeasurement) 可選一列非預設的 v4 場景。[量測入口](../../README.md#engine-family-pareto-table)只讀凍結物理，計 Engine 演化，不重建 lab 裝置或前端。DOP853 profile 不作 family 去留證據。
+[`frozen-synthetic.index.json`](frozen-synthetic.index.json) 與 [`frozen-real.index.json`](frozen-real.index.json) 是已發布 v4 場景的有序索引。兩份索引都會讀取，但無參數時只載入 [`PARETO_DEFAULT_NAMES`](../../family_pareto.py) 的 payload 與參考解；留在 index 不等於加入預設。用 [`--scenario NAME`](../../simulation-benchmark.md#single-scenario-remeasurement) 可選一列非預設的 v4 場景。[量測入口](../../simulation-benchmark.md#engine-family-pareto-table)只讀凍結物理，計 Engine 演化，不重建 lab 裝置或前端。DOP853 profile 不作 family 去留證據。
 
 找場景先看下表的物理座標；找 family 去留，再看實測中可比較的對手、時計與 A/A。採用什麼場景見 [ADR-0096〈場景庫〉](../../../docs/adr/0096-simulation-validation.md#場景庫)，何時足以留用或刪除 family 見 [ADR-0096〈Family 去留〉](../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時)。機制能否進某環境另由 [ADR-0086 的支援格與准入](../../../docs/adr/0086-simulator-charter.md#變更流程與先例)決定；凍結場景不是環境放行表。
 
@@ -36,7 +36,7 @@ B2 的共同跳躍 4→1 和 6→3 可將 4–6 相干轉到 1–3。B3 用 smoo
 
 ## Family 優勢場景
 
-下表每列對比同一場景下最快的合格對手，CPU／wall 分開。除非另註，數字是整列 [`first_evolve`](../../README.md#engine-family-pareto-table) 的中位耗時之比；每筆用新 Engine 與空 history。補量的 A/A 是同版、同 VM 各五次的最大配對差，不串接不同 VM 的秒數。表中的 A/A 不是用中位秒數算出。下表記錄量測支持哪些優勢，不是逐族的裁定收據；去留按 [ADR-0096](../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時) 的規則。末態差指完整 density 對獨立參考解的最大元素差。B4 的無群組 Integer 比價不是 B4 的 FTF 同浴驗證。
+下表每列對比同一場景下最快的合格對手，CPU／wall 分開。除非另註，數字是整列 [`first_evolve`](../../simulation-benchmark.md#engine-family-pareto-table) 的中位耗時之比；每筆用新 Engine 與空 history。補量的 A/A 是同版、同 VM 各五次的最大配對差，不串接不同 VM 的秒數。表中的 A/A 不是用中位秒數算出。下表記錄量測支持哪些優勢，不是逐族的裁定收據；去留按 [ADR-0096](../../../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時) 的規則。末態差指完整 density 對獨立參考解的最大元素差。B4 的無群組 Integer 比價不是 B4 的 FTF 同浴驗證。
 
 | Family | 預設場景與量測版本 | 最快合格對手；快幾倍 CPU／wall | 末態差；A/A CPU／wall |
 | --- | --- | --- | --- |
@@ -174,7 +174,7 @@ F/L/I/N 是各 24 點、21 能階的完整編譯序列，含對齊 gap、readout
 
 ## 數值與容器契約
 
-共用庫的 v4 gzip 存在 [`scenes/v2-physical-v4`](scenes/v2-physical-v4/)。原 v3 pin 留在 [`indexes/v1-physical-v3`](indexes/v1-physical-v3/)；原 payload 留在 [`scenes/v1-physical-v3`](scenes/v1-physical-v3/) 或同名的共用快取。現行工具拒讀 v3 index 與場景，不自動回退。用[格式歷程](../../../docs/storage-format-history/2026-12-19-simulator-physical-v4.md)選舊 checkout。參考解在共用 benchmark 的 `references/`，不入庫。[Freeze numeric scenes](../../README.md#freeze-numeric-scenes) 說明如何先重建數值再備解，以及何時能用 `--update-index`，兩項計算各自授權。
+共用庫的 v4 gzip 存在 [`scenes/v2-physical-v4`](scenes/v2-physical-v4/)。原 v3 pin 留在 [`indexes/v1-physical-v3`](indexes/v1-physical-v3/)；原 payload 留在 [`scenes/v1-physical-v3`](scenes/v1-physical-v3/) 或同名的共用快取。現行工具拒讀 v3 index 與場景，不自動回退。用[格式歷程](../../../docs/storage-format-history/2026-12-19-simulator-physical-v4.md)選舊 checkout。參考解在共用 benchmark 的 `references/`，不入庫。[Freeze numeric scenes](../../simulation-benchmark.md#freeze-numeric-scenes) 說明如何先重建數值再備解，以及何時能用 `--update-index`，兩項計算各自授權。
 
 清單釘 `name` 與 physical、oracle、metadata 三個 SHA-256。`physical_sha256` 含 model identity，`oracle_sha256` 依下述 codec 的數值身分計算；metadata 由 tools 解讀，含候選、route、companion 與來源，不能由檔名或容器 bytes 推論。檔名由名稱和 physical／metadata hash 的前 16 碼組成，讀取仍比完整 pin。[Evolution codec 與 reference key](../../../lib/zcu_tools/simulate/evolution/README.md#frozen-numeric-inputs-and-references)定義版本、單位、solver 容差交接與 source 關閉責任。
 

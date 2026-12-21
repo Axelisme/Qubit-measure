@@ -30,4 +30,4 @@ basis:
 
 五個可省略的 CLI 選項比較 budget、families、source identity 與兩個版本，未明示的條件沿用實錄。差異雖標成「新條件下重新評估」，工具只標出條件改變，沒有在新條件下執行；下方仍是舊路由，不新增跨 evolve 或跨檔的對應。[逐輪事件的設計](2026-11-17-engine-capture-events.md)說明 caller 延後、worker 解決與 prefix 採用者為何分開；工具只引用代表 batch 的 prefix run，不算第二次執行。重跑會得到另一輪決定，故工具不載入 simulator、program、tests 或 reference solver，也不讀數值 cache。原檔沒有 guard 數值證書，報告不能推測數值拒絕原因。若後來要補資料，當時記錄的方向是由欄位 owner 先定契約，不由報告端推測。
 
-基準是 `880785b3e`。現行參數與輸出見[體檢工具](../../tools/README.md#simulator-capture-inspection)；舊檔如何處理缺少的計數，見 [12-08 guard 計數格式](../storage-format-history/2026-12-08-simulator-debug-routing-guards.md)。
+基準是 `880785b3e`。現行參數與輸出見[體檢工具](../../tools/simulation-run.md#simulator-capture-inspection)；舊檔如何處理缺少的計數，見 [12-08 guard 計數格式](../storage-format-history/2026-12-08-simulator-debug-routing-guards.md)。

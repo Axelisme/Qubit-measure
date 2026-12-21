@@ -73,7 +73,7 @@ Worktree 只隔離檔案。ZCU／儀器、GUI subprocess 與固定 port 仍是�
 
 ### 4. 實作與測試
 
-框架 UI 或 `zcu_lab/` 實驗定義有改動時，實作與 review 前讀 [UI 驗證](tests/README.md#ui-驗證)，依該節驗收。
+框架 UI 或 `zcu_lab/` 實驗定義有改動時，實作與 review 前讀 [UI 驗證](tests/gui-validation.md#ui-驗證)，依該節驗收。
 
 優先使用內建工具。子字串替換先用 function 或 MCP 工具，其次用 Python script，不用 `sed`。
 

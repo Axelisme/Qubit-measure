@@ -45,7 +45,7 @@ Writeback 只用 [`document_unit`](../lib/zcu_tools/resources/entry/views.py) �
 
 ## 實驗定義的離線驗收
 
-依 [Tests〈實驗定義〉](../tests/README.md#實驗定義)選驗收階段，查何時要比對表單快照、核對 Analyze 接線或另驗框架 UI。離線 probe 不驗證實機校準。
+依 [Tests〈實驗定義〉](../tests/gui-validation.md#實驗定義)選驗收階段，查何時要比對表單快照、核對 Analyze 接線或另驗框架 UI。離線 probe 不驗證實機校準。
 
 ### 準備 Python 檔
 

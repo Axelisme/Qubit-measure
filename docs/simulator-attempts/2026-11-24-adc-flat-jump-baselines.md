@@ -20,7 +20,7 @@ superseded_by: null
 
 先在 `4a1d3228d` 用 `py-spy record` 分別取樣 `chain_freq`、`chain_power` 的一次完整 11 格 Run。使用下述同一場景清單及離線設定。既有 telemetry 顯示 materialize 是兩場最大分項；取樣在該階段看到 `_baseline`、`evaluate` 與 `_event_states`。這輪只定位，不作正式速度比較。[腔場乘積積分的時域三列](./2026-11-24-adc-cavity-product-integrals.md#實測)另有到期堆疊及正式前後配對，但沒有完整函式取樣。
 
-正式配對比較 `addd6c8fb57a55bf36742ec01a5a87e51ca55d1a` 與 `5e43af2c76bf40e6b2c314ee79af7362f07cd590`。從[實驗 Run 牆鐘](../../tools/README.md#實驗-run-牆鐘)的 `ftf-demo/initial` 離線 fixture 開表，`chain_freq` 只覆寫頻率點數，`chain_power` 只覆寫增益點數，均設 11 格。四次 Run 串行完成，FTF seed 123、`time_scale=0`、同 CPU slot、單 worker、每次冷 cache，無 profiler。場景清單與原始收據未入庫，清單 SHA-256 為 `931fa4f599f4db8dc82ac9363cb1068ac6f94ce9286e6e1baec34545bce57a1f`。
+正式配對比較 `addd6c8fb57a55bf36742ec01a5a87e51ca55d1a` 與 `5e43af2c76bf40e6b2c314ee79af7362f07cd590`。從[實驗 Run 牆鐘](../../tools/simulation-run.md#實驗-run-牆鐘)的 `ftf-demo/initial` 離線 fixture 開表，`chain_freq` 只覆寫頻率點數，`chain_power` 只覆寫增益點數，均設 11 格。四次 Run 串行完成，FTF seed 123、`time_scale=0`、同 CPU slot、單 worker、每次冷 cache，無 profiler。場景清單與原始收據未入庫，清單 SHA-256 為 `931fa4f599f4db8dc82ac9363cb1068ac6f94ce9286e6e1baec34545bce57a1f`。
 
 | `twotone/ro_optimize` 場景 | Materialize 秒，前 → 後 | Core 秒，前 → 後 | Core 下降 |
 | --- | ---: | ---: | ---: |

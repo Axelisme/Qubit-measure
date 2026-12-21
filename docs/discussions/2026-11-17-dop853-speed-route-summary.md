@@ -90,4 +90,4 @@ A 是單 worker、固定 `dop853` 的 Engine，telemetry on；B 是原型。每�
 
 GPU 的全 14 組沒有速度或密度誤差結果，FP64 與批次成本也未驗。合成 CPU 準備不等於 GPU backend，也沒有完成非 Engine 的共同 Session 量法。後續[OpenCL 配對驗收](2026-11-18-ftf-gpu-dop853-backend.md)是另一個工作負載，不補成原 14 組測量。
 
-[Profile 接線](2026-11-17-dop853-profile-scenario-routing.md)記名稱與 producer 責任；[專用單段用法](../../tools/README.md#dedicated-dop853-segments)的輸入宣告不證明已測。[ADR-0096〈模擬器的測試與量測分層，不做 e2e〉](../adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)分開單段、inspect 與完整序列證據；若研究序列效果，須比多段 `TimelineBatch` 的最終 density 和總時間，不加 program→acquire E2E。共享、任意取樣的多 worker 收益、取樣准入與達標的載波算法都留待下次研究。報告 repo 基準為 `f2df2414f`。
+[Profile 接線](2026-11-17-dop853-profile-scenario-routing.md)記名稱與 producer 責任；[專用單段用法](../../tools/simulation-benchmark.md#dedicated-dop853-segments)的輸入宣告不證明已測。[ADR-0096〈模擬器的測試與量測分層，不做 e2e〉](../adr/0096-simulation-validation.md#模擬器的測試與量測分層不做-e2e)分開單段、inspect 與完整序列證據；若研究序列效果，須比多段 `TimelineBatch` 的最終 density 和總時間，不加 program→acquire E2E。共享、任意取樣的多 worker 收益、取樣准入與達標的載波算法都留待下次研究。報告 repo 基準為 `f2df2414f`。
