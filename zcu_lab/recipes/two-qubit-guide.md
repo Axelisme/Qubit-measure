@@ -85,12 +85,13 @@ The recipe prompts for writeback only if both fits produce a correction. The fir
 ## two_qubit_constructive_phase
 
 `two_qubit_constructive_phase` runs `two_qubit/constructive_phase` once.
-Follow the [adapter preparation instructions](../v2/two_qubit/constructive_phase/guide.md#prepare-the-form) to check the two pulses' shared frequency and sweep ranges.
+Follow the [adapter preparation instructions](../v2/two_qubit/constructive_phase/guide.md#prepare-the-form) to check the saved calibrations, the two pulses' shared frequency and the sweep ranges.
+`target_state` sets **Target state** to `"gg"`, `"ge"`, `"eg"` or `"ee"`: Qubit1, then Qubit2, before the drives.
 `relative_phase_range: [start, stop]` sets **Start** and **Stop** (deg) for **Qubit2 relative to Qubit1 drive phase**. `duration_range: [start, stop]` sets **Start** and **Stop** (µs) for **Common waveform envelope duration**. Both duration endpoints must be greater than zero.
 `relative_phase_points` and `duration_points` set **Expts (count)** on their respective axes. `reps` and `rounds` set **Reps (count)** and **Rounds (count)**, respectively.
-Omitting fields keeps the Reset values. Reset does not prefill either axis's endpoints, so supply them through the named fields or overrides.
+Omitting fields keeps the Reset values: target ee, −180° to 180°, and 0.03 µs to three times the saved gate's length. Without a saved gate or with an Arb waveform, Reset leaves the duration endpoints blank, so supply them through `duration_range` or overrides. Run uses the saved Xπ pulses and mux readout; overrides cannot change them.
 
-`relative_phase_deg` reports the relative phase at the maximum fitted rate. If the fit cannot identify a phase, this field is null and `reason` explains why.
+`relative_phase_deg` reports the relative phase at the maximum fitted rate, in the turn nearest the middle of the scan. If the fit cannot identify a phase, this field is null and `reason` explains why.
 The top-level `fit_quality` passes through diagnostics for the interference fit to the squared rates. It does not report fit quality for individual pulse-length curves.
 
 If the fit identifies a phase, Primary proposes a full gate at `$coupler.gates.cz`, replacing only `pulse_qubit2.phase`. The new phase is the source Qubit1 phase plus the fitted relative phase. A second row points `$coupler.module.cz` to it. Select both rows together. See the [proposal destinations and apply rules](../v2/two_qubit/constructive_phase/guide.md#next-step).

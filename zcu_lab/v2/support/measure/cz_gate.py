@@ -4,7 +4,16 @@ from collections.abc import Sequence
 from typing import TypedDict, Unpack
 
 from zcu_tools.cfg_model import ArbWaveformCfg as ArbWaveformSpec
-from zcu_tools.cfg_model import CZGateSpec, Hidden, Slot, Template, TemplateSeed
+from zcu_tools.cfg_model import (
+    CZGateSpec,
+    Expr,
+    FlatTopWaveformSpec,
+    Hidden,
+    Range,
+    Slot,
+    Template,
+    TemplateSeed,
+)
 from zcu_tools.gui.app.measure.adapter import ModuleWriteback, ParameterWriteback
 from zcu_tools.gui.form_adapter import FormContext
 from zcu_tools.gui.session.parameters import DocumentSetCapture
@@ -22,6 +31,7 @@ def captured_cz_gate(
     *,
     cosine_fallback: bool = False,
     hide_swept_frequency: bool = False,
+    gain_from_x180: bool = False,
 ) -> Slot | Template:
     """Seed the CZ gate from the fixed Open/Defaults capture.
 
@@ -37,6 +47,8 @@ def captured_cz_gate(
     instead, including when the coupler is unbound. It supplies the qubit
     names, generator wiring and cosine shape; carrier, gain, NQZ, and
     duration are left blank, and both local Z corrections are null.
+    gain_from_x180=True starts each template gain at that qubit's
+    $qubitN.module.x180 gain / √2; a gain without that pulse stays blank.
     Set hide_swept_frequency only when Run overwrites both frequencies.
     It hides the inline carriers without changing a captured reference.
     """
@@ -61,12 +73,55 @@ def captured_cz_gate(
                     f"expected ${position}={expected!r}"
                 )
     elif cosine_fallback:
+        if gain_from_x180:
+            for qubit in ("qubit1", "qubit2"):
+                if ctx.has(f"${qubit}.module.x180"):
+                    seeds[f"pulse_{qubit}.gain"] = Expr(
+                        f"${qubit}.module.x180.gain / sqrt(2)"
+                    )
         return Template(
             "cz_gate",
             set=seeds,
             bindings={"qubit1": qubits.qubit1, "qubit2": qubits.qubit2},
         )
     return Slot(_GATE_SLOT, set=seeds)
+
+
+def cz_duration_range(ctx: FormContext, *, expts: int) -> Range:
+    """Seed a sweep of the CZ envelope length (µs), about three return periods long.
+
+    It runs from 0.03 µs to three times the captured gate's length. With flat-top
+    pulses it starts at least 10 ns above their rise and fall together. Both endpoints
+    stay blank without $coupler.module.cz or with an Arb pulse, whose length
+    cannot change; an Arb rise and fall leaves only the start blank. Call
+    captured_cz_gate first: it checks that the slot holds a CZ gate.
+    """
+    parameters = ctx.parameters
+    if parameters is None or not ctx.has(_GATE_SLOT):
+        return Range(None, None, expts)
+    library = parameters.library
+    gate = library.module_spec(parameters.library_key(_GATE_SLOT))
+    if not isinstance(gate, CZGateSpec):
+        raise ValueError(f"{_GATE_SLOT} must provide a gate/cz, got {gate.type!r}")
+    start: float | None = 0.03
+    for pulse in (gate.pulse_qubit1, gate.pulse_qubit2):
+        waveform = pulse.waveform
+        if isinstance(waveform, str):
+            waveform = library.waveform_spec(waveform)
+        if isinstance(waveform, ArbWaveformSpec):
+            return Range(None, None, expts)
+        if not isinstance(waveform, FlatTopWaveformSpec):
+            continue
+        ramp = waveform.raise_waveform
+        if isinstance(ramp, str):
+            ramp = library.waveform_spec(ramp)
+        if isinstance(ramp, ArbWaveformSpec):
+            start = None
+        elif start is not None:
+            # QICK rejects a flat part shorter than three generator clock cycles.
+            start = max(start, float(ramp.length) + 0.01)
+    # Both pulses of a CZ gate have the same length.
+    return Range(start, Expr(f"3 * {_GATE_SLOT}.pulse_qubit1.waveform.length"), expts)
 
 
 class _InitialSelection(TypedDict, total=False):
