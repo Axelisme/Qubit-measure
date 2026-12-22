@@ -93,30 +93,18 @@ def h_operation_status_scope(
 def h_operation_await(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
-    # Off-main: only the thread-safe handle channel, never owner-thread state.
+    # Off-main: only the thread-safe operation outcome, never owner-thread state.
     # The one IO worker serves every connection, so this must not wait.
     # tolerated: The required_integer method parameter validates operation_id before dispatch.
     operation_id = int(params["operation_id"])  # pyright: ignore[reportArgumentType]
     try:
-        result = adapter.operation_control.operation_result(operation_id)
+        outcome = adapter.operation_control.operation_outcome(operation_id)
     except KeyError as exc:
         raise RemoteError(
             ErrorCode.INVALID_PARAMS, str(exc), reason="unknown_op"
         ) from exc
-    if result.reason == "timeout":
-        return {"reason": "pending"}
-    outcome = result.outcome
     if outcome is None:
-        raise RuntimeError("completed operation is missing its outcome")
-    if outcome.status == "cancelled":
-        # Structured cancellation: return status + optional Stop reason so the
-        # agent gets the full picture in one reply (ADR-0066).
-        # The feedback field is only present when a Stop reason was latched
-        # (i.e. stop(reason) was used); a plain cancel has no feedback.
-        payload: dict[str, object] = {"reason": "completed", "status": "cancelled"}
-        if result.feedback:
-            payload["feedback"] = result.feedback
-        return payload
+        return {"reason": "pending"}
     if outcome.status == "failed":
         return {
             "reason": "completed",

@@ -371,11 +371,10 @@ def test_accepted_operation_survives_transfer_and_disconnect_new_holder_cancels(
         return {}
 
     def wait(_adapter: object, _params: Mapping[str, object]) -> dict[str, object]:
-        outcome = handles.await_known_outcome(token, 0)
-        return {
-            "reason": outcome.reason,
-            "status": outcome.outcome.status if outcome.outcome else None,
-        }
+        outcome = handles.outcome(token)
+        if outcome is None:
+            return {"reason": "pending", "status": None}
+        return {"reason": "completed", "status": outcome.status}
 
     service = RemoteControlServiceBase(
         SimpleNamespace(bus=BaseEventBus()),
@@ -413,9 +412,9 @@ def test_accepted_operation_survives_transfer_and_disconnect_new_holder_cancels(
     assert rpc(a, "control.connect", label="A")["ok"]
     assert rpc(a, "operation.start")["ok"]
     assert rpc(a, "control.release")["ok"]
-    assert rpc(reader, "operation.await")["result"]["reason"] == "timeout"
+    assert rpc(reader, "operation.await")["result"]["reason"] == "pending"
     service.on_client_close(a, on_owner_thread=True)
-    assert rpc(reader, "operation.await")["result"]["reason"] == "timeout"
+    assert rpc(reader, "operation.await")["result"]["reason"] == "pending"
     assert rpc(b, "control.connect", label="B")["ok"]
     assert rpc(b, "operation.cancel")["ok"]
     assert rpc(reader, "operation.await")["result"] == {

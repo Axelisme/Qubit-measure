@@ -262,7 +262,7 @@ def wait_operation(ctx: MeasureToolContext, op: int, timeout: float) -> dict[str
     return {
         "elapsed_s": max(0.0, time.monotonic() - start),
         "status": completion.status,
-        **{key: native[key] for key in ("error", "feedback") if key in native},
+        **({"error": native["error"]} if "error" in native else {}),
     }
 
 

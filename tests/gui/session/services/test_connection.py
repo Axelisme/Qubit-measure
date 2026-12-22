@@ -157,7 +157,7 @@ def test_start_connect_mock_emits_finished_and_updates_context(qapp, real_bg):
 
     token = svc.start_connect(ConnectRemoteRequest(ip="192.0.2.1", port=8888))
     # The finite offline proxy returns, then the owner publishes this handle's outcome.
-    qt_until(lambda: handles.poll(token) is not None, label="SoC connection outcome")
+    qt_until(lambda: handles.outcome(token) is not None, label="SoC connection outcome")
 
     assert svc.has_soc()
     assert state.session_env.soccfg is not None
@@ -178,7 +178,7 @@ def test_connect_bumps_soc_not_context_version(qapp, real_bg):
 
     token = svc.start_connect(ConnectRemoteRequest(ip="192.0.2.1", port=8888))
     # The finite offline proxy returns, then the owner publishes this handle's outcome.
-    qt_until(lambda: handles.poll(token) is not None, label="SoC connection outcome")
+    qt_until(lambda: handles.outcome(token) is not None, label="SoC connection outcome")
 
     assert state.version.get("soc") == soc_before + 1
     assert state.version.get("context") == ctx_before
@@ -622,11 +622,11 @@ def test_start_connect_remote_failure_emits_failed(qapp, monkeypatch, real_bg):
 
     token = svc.start_connect(ConnectRemoteRequest(ip="127.0.0.1", port=7000))
     # The failing proxy raises immediately; the owner settles the accepted operation.
-    qt_until(lambda: handles.poll(token) is not None, label="SoC connection failure")
+    qt_until(lambda: handles.outcome(token) is not None, label="SoC connection failure")
 
     assert errors
     assert "nope" in errors[0]
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None
     assert outcome.error == "ConnectionRefusedError('nope')"
 

@@ -61,9 +61,10 @@ def test_core_keyboard_interrupt_fails_run_without_record_and_releases_ownership
             assert service.cancel_run()
         release.set()
         qt_until(
-            lambda: handles.poll(token) is not None, label="failed Run owner delivery"
+            lambda: handles.outcome(token) is not None,
+            label="failed Run owner delivery",
         )
-        outcome = handles.poll(token)
+        outcome = handles.outcome(token)
         assert outcome is not None
         assert outcome.status == "failed"
         assert outcome.error == "KeyboardInterrupt('synthetic core interrupted')"

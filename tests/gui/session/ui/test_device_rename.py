@@ -58,7 +58,7 @@ def rename_ui(qapp, request: pytest.FixtureRequest) -> Iterator[ComponentDriver]
     for name in ("old", "occupied"):
         token = device.start_disconnect_device(DisconnectDeviceRequest(name))
         qt_until(
-            lambda token=token: handles.known_outcome(token) is not None,
+            lambda token=token: handles.outcome(token) is not None,
             label="published device disconnected",
         )
     facet = DeviceControlFacet(bus=bus, device=device, progress=progress)

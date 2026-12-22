@@ -22,30 +22,34 @@ _MANAGED_ATTR = "_zcu_tools_session_logging_managed"
 _MANAGED_KIND_ATTR = "_zcu_tools_session_logging_kind"
 
 
-def session_log_path(log_root: Path, group: str, app_name: str) -> Path:
-    """Build the per-session log path ``<log_root>/logs/<group>/<app_name>/<stamp>.log``.
+def session_log_path(
+    log_root: Path, group: str, app_name: str, *, suffix: str = ".log"
+) -> Path:
+    """Build ``<log_root>/logs/<group>/<app_name>/<stamp><suffix>`` for this session.
 
     ``group`` and ``app_name`` are directory names supplied by the caller.
+    ``suffix`` follows the timestamp, e.g. ``"-calls.jsonl"``.
     Create the directory eagerly and propagate creation errors.
     """
     log_dir = log_root / "logs" / group / app_name
     log_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime(_SESSION_STAMP)
-    return log_dir / f"{stamp}.log"
+    return log_dir / f"{stamp}{suffix}"
 
 
-def purge_old_logs(log_dir: Path, retain: int) -> None:
-    """Try to delete all but the newest ``retain`` ``*.log`` files in ``log_dir``.
+def purge_old_logs(log_dir: Path, retain: int, *, pattern: str = "*.log") -> None:
+    """Try to delete all but the newest ``retain`` files in ``log_dir``.
 
-    Recency follows filename order (newest sorts last). Raise ValueError if
-    ``retain`` is less than 1. Skip files whose deletion raises OSError, such as
-    files held open on Windows, so retention is best effort.
+    Only names matching the glob ``pattern`` count, including a directory, which
+    is never deleted. Recency follows name order (newest sorts last). Raise
+    ValueError if ``retain`` is less than 1. Skip files whose deletion raises
+    OSError, such as files held open on Windows, so retention is best effort.
     """
     if retain < 1:
         raise ValueError(f"retain must be >= 1, got {retain}")
     if not log_dir.is_dir():
         return
-    log_files = sorted(log_dir.glob("*.log"))
+    log_files = sorted(log_dir.glob(pattern))
     for stale in log_files[:-retain]:
         # Best-effort purge: on Windows a stale log still held open by another
         # running process cannot be deleted (PermissionError, WinError 32).

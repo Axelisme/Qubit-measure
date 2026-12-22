@@ -380,13 +380,17 @@ class RBExp(Experiment[RBResult, RBCfg]):
             draw(_returns(sums, confusions))
 
         # 3. Compile all sequences, so a program that does not fit stops Run early.
-        programs = [
-            [
-                _build_program(config, arm, readout_cfg, reset_cfg, context.soccfg)
-                for arm in make_rb_arms(seed, config.depth)
-            ]
-            for seed in config.seed
-        ]
+        programs = []
+        for seed in config.seed:
+            # Compiling takes tens of seconds; after a Stop the scan below runs nothing.
+            if context.scope.stop.is_set():
+                break
+            programs.append(
+                [
+                    _build_program(config, arm, readout_cfg, reset_cfg, context.soccfg)
+                    for arm in make_rb_arms(seed, config.depth)
+                ]
+            )
 
         # 4. The sequence and the arm change the program, so they stay on the host.
         buffer = SignalBuffer(

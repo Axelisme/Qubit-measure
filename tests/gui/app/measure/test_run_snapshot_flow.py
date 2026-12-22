@@ -158,8 +158,8 @@ def snapshot_controller(
 
 def finish(controller: Controller, state: State, tab: str, token: int) -> None:
     qt_until(lambda: not state.is_tab_busy(tab), label="snapshot flow terminal")
-    outcome = controller.operation_control.operation_result(token)
-    assert outcome.outcome is not None and outcome.outcome.status == "finished", outcome
+    outcome = controller.operation_control.operation_outcome(token)
+    assert outcome is not None and outcome.status == "finished", outcome
 
 
 @pytest.mark.parametrize("snapshot_controller", ["global"], indirect=True)

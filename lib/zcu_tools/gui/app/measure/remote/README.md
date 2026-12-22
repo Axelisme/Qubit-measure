@@ -124,7 +124,7 @@ Workflow operation wire 只投影 operation 身分、時間、outcome、reason�
 內部的 `operation.active` 回 `{operations: [{op, tab, kind, by, doing, elapsed_s}]}`。
 `op` 是 GUI 程序內的整數，傳給 `operation.await`、`operation.cancel` 的 `operation_id`。沒有 tab 時回 null；`kind` 是 `run`、`analyze`、`workflow`、`startup`、`device` 或 `soc`；`by` 是 `user`、`agent` 或 `system`。`doing` 是顯示文字，`elapsed_s` 從 handle 開啟算起。Agent 讀 [MCP `status().running`](../../../../mcp/measure/execution.md#runtime-與回覆)。取消錯誤見 [Measure services〈取消〉](../services/README.md#取消)。
 
-`operation.await` 不等待、不收 timeout：還在跑回 `reason="pending"`，結束回 `reason="completed"`，帶終態及失敗診斷。要等到結束的 client 隔一段時間再問，間隔內不佔用連線；MCP 的 [`wait(op)`](../../../../mcp/measure/execution.md#runtime-與回覆) 這樣做。Cancelled 可以在同一回覆帶 Stop 回饋，不另等 event。再問仍保留的 terminal handle 可查終局；多個 client 同時詢問時，不保證各自收到回饋。終局只在 [`OperationHandles`](../../../session/operation_handles.py) 的有界 cache 保留，按項目數淘汰，不承諾可查幾秒，也不跨 GUI 程序。Handle 與 lease 分工見 [ADR-0066〈問題與決策〉](../../../../../../docs/adr/0066-operation-lifecycle.md#問題與決策)。
+`operation.await` 不等待、不收 timeout：還在跑回 `reason="pending"`，結束回 `reason="completed"`，帶終態及失敗診斷。要等到結束的 client 隔一段時間再問，間隔內不佔用連線；MCP 的 [`wait(op)`](../../../../mcp/measure/execution.md#runtime-與回覆) 這樣做。再問仍保留的 terminal handle 會得到同一個終局，多個 client 同時問也一樣。終局只在 [`OperationHandles`](../../../session/operation_handles.py) 的有界 cache 保留，按項目數淘汰，不承諾可查幾秒，也不跨 GUI 程序。Handle 與 lease 分工見 [ADR-0066〈問題與決策〉](../../../../../../docs/adr/0066-operation-lifecycle.md#問題與決策)。
 
 ## Run scope control
 

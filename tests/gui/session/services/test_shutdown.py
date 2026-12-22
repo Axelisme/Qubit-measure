@@ -1,7 +1,7 @@
 """Qt-free ShutdownCoordinator: begin (cancel-all) + tick (poll) state machine.
 
 No Qt loop and a fake clock — the coordinator only decides *when* to close. It
-drives OperationHandles (cancel_all / poll), not the exclusion gate (ADR-0066)."""
+drives OperationHandles (cancel_all / active_operations), not the exclusion gate (ADR-0066)."""
 
 from __future__ import annotations
 
@@ -54,6 +54,27 @@ def test_waits_until_a_cancellable_operation_self_settles() -> None:
 
     # Worker self-judged cancelled and settled the handle.
     handles.settle(token, OperationOutcome("cancelled"))
+    assert coord.tick() is ShutdownState.SETTLED
+
+
+def test_settles_when_more_operations_end_than_the_history_keeps() -> None:
+    handles = OperationHandles()
+    tokens = [
+        handles.create(
+            cancel_hook=lambda: None,
+            origin=EventOrigin(kind="user"),
+            kind="test",
+            note="test operation",
+        )
+        for _ in range(40)
+    ]
+    coord = _coordinator(handles, _FakeClock())
+
+    coord.begin()
+    for token in tokens[:-1]:
+        handles.settle(token, OperationOutcome("cancelled"))
+    assert coord.tick() is ShutdownState.WAITING
+    handles.settle(tokens[-1], OperationOutcome("cancelled"))
     assert coord.tick() is ShutdownState.SETTLED
 
 

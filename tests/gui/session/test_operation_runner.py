@@ -326,7 +326,7 @@ def test_submit_fail_calls_settle_failed_and_unwinds():
     assert len(progress.discard_calls) == 1
     assert len(gate.release_calls) == 1
     # The handle was settled failed
-    settled = handles.poll(gate.register_calls[0][0])
+    settled = handles.outcome(gate.register_calls[0][0])
     assert settled is not None and settled.status == "failed"
 
 
@@ -417,7 +417,7 @@ def test_terminal_callback_exception_settles_failed_and_releases(caplog):
     with caplog.at_level("ERROR"):
         bg.deliver_result()
 
-    settled = handles.poll(token)
+    settled = handles.outcome(token)
     assert settled is not None
     assert settled.status == "failed"
     assert settled.error == "RuntimeError('terminal boom')"
@@ -449,7 +449,7 @@ def test_progress_discard_exception_still_settles_and_releases(caplog):
     with caplog.at_level("ERROR"):
         bg.deliver_result()
 
-    settled = handles.poll(token)
+    settled = handles.outcome(token)
     assert settled is not None and settled.status == "finished"
     assert progress.discard_calls == [token]
     assert gate.release_calls == [token]
@@ -492,7 +492,7 @@ def test_settle_call_once_second_call_is_logged_noop(caplog):
     assert progress.discard_calls.count(token) == 1
     # handle settled exactly once (OperationHandles.settle is idempotent, but
     # the call-once guard prevents the second attempt reaching the handles layer)
-    settled = handles.poll(token)
+    settled = handles.outcome(token)
     assert settled is not None and settled.status == "finished"
     assert "operation settle called more than once" in caplog.text
     assert f"token={token}" in caplog.text
@@ -556,9 +556,9 @@ def test_no_facets_needed_can_run_without_injected_gate_or_progress():
     )
     token = runner.begin(spec)
     assert opened == [token]
-    assert handles.known_outcome(token) is None
+    assert handles.outcome(token) is None
     bg.deliver_result()
-    assert handles.known_outcome(token) == OperationOutcome("finished")
+    assert handles.outcome(token) == OperationOutcome("finished")
 
 
 @pytest.mark.parametrize("facet", ["gate", "progress"])
@@ -626,7 +626,7 @@ def test_opened_commits_token_before_exclusion_notification(monkeypatch) -> None
     )
     bg.deliver_result()
     assert notified == [(token, (token,))]
-    assert handles.known_outcome(token) == OperationOutcome("finished")
+    assert handles.outcome(token) == OperationOutcome("finished")
 
 
 def test_continuation_retains_handle_lease_progress_and_origin() -> None:
@@ -660,7 +660,7 @@ def test_continuation_retains_handle_lease_progress_and_origin() -> None:
         )
     bg.deliver_result()
     factory = progress.factories[token]
-    assert handles.known_outcome(token) is None
+    assert handles.outcome(token) is None
     assert (
         runner.continue_operation(
             token,
@@ -683,7 +683,7 @@ def test_continuation_retains_handle_lease_progress_and_origin() -> None:
             operation_id=str(token),
         )
     ]
-    assert handles.known_outcome(token) == OperationOutcome("finished")
+    assert handles.outcome(token) == OperationOutcome("finished")
     assert gate.release_calls == progress.discard_calls == [token]
 
 
@@ -725,11 +725,11 @@ def test_continuation_submit_failure_retains_ownership(monkeypatch) -> None:
             settle=retained[0],
         )
     assert caught.value is failure
-    assert handles.known_outcome(token) is None
+    assert handles.outcome(token) is None
     assert handles.live_count() == 1
     assert gate.release_calls == progress.discard_calls == []
     retained[0](OperationOutcome("failed", str(failure)))
-    assert handles.known_outcome(token) == OperationOutcome("failed", str(failure))
+    assert handles.outcome(token) == OperationOutcome("failed", str(failure))
     assert gate.release_calls == progress.discard_calls == [token]
 
 
@@ -762,7 +762,7 @@ def test_continuation_terminal_callback_failure_settles_once() -> None:
         settle=retained[0],
     )
     bg.deliver_result()
-    assert handles.known_outcome(token) == OperationOutcome(
+    assert handles.outcome(token) == OperationOutcome(
         "failed",
         "ValueError('continuation callback failed')",
     )
@@ -839,7 +839,7 @@ def test_terminal_admission_rejection_fails_and_unwinds_begin_without_producer()
         with pytest.raises(RuntimeError, match="background") as caught:
             runner.begin(spec)
         token = opened[0]
-        outcome = handles.known_outcome(token)
+        outcome = handles.outcome(token)
         assert outcome is not None and outcome.status == "failed", (
             "rejection left a pending handle"
         )

@@ -51,7 +51,7 @@ def test_explicit_lease_retains_resources_without_retaining_ambient_origin() -> 
         assert bus.current_origin == captured
     assert bus.current_origin == EventOrigin(kind="user")
     assert handles.live_count() == 1
-    assert handles.known_outcome(lease.token) is None
+    assert handles.outcome(lease.token) is None
     assert opened == [lease.token]
     assert gate.ensure_calls == [("device", "device-a")]
     assert gate.register_calls == [
@@ -64,7 +64,7 @@ def test_explicit_lease_retains_resources_without_retaining_ambient_origin() -> 
             kind="agent", client_id="lease-client", operation_id=str(lease.token)
         )
     lease.settle(OperationOutcome("finished"))
-    assert handles.known_outcome(lease.token) == OperationOutcome("finished")
+    assert handles.outcome(lease.token) == OperationOutcome("finished")
     assert handles.live_count() == 0
     assert gate.release_calls == [lease.token]
     assert bus.current_origin == EventOrigin(kind="user")
@@ -84,7 +84,7 @@ def test_inline_finishes_and_restores_origin_without_background_submission() -> 
     )
     with bus.origin(EventOrigin(kind="agent", client_id="inline-client")):
         with runner.inline(spec) as lease:
-            assert handles.known_outcome(lease.token) is None
+            assert handles.outcome(lease.token) is None
             assert bus.current_origin == EventOrigin(
                 kind="agent", client_id="inline-client", operation_id=str(lease.token)
             )
@@ -92,7 +92,7 @@ def test_inline_finishes_and_restores_origin_without_background_submission() -> 
         assert bus.current_origin == EventOrigin(
             kind="agent", client_id="inline-client"
         )
-    assert handles.known_outcome(lease.token) == OperationOutcome("finished")
+    assert handles.outcome(lease.token) == OperationOutcome("finished")
     assert handles.live_count() == 0
     assert gate.release_calls == [lease.token]
     assert bus.current_origin == EventOrigin(kind="user")
@@ -115,9 +115,7 @@ def test_inline_body_failure_settles_and_propagates_original(
     ):
         raise failure
     assert caught.value is failure
-    assert handles.known_outcome(lease.token) == OperationOutcome(
-        "failed", repr(failure)
-    )
+    assert handles.outcome(lease.token) == OperationOutcome("failed", repr(failure))
     assert handles.live_count() == 0
     assert gate.release_calls == [lease.token]
     assert bus.current_origin == EventOrigin(kind="user")
@@ -183,7 +181,7 @@ def test_explicit_lease_startup_failure_unwinds_opened_resources(
         runner.open_lease(spec)
     assert caught.value is failure
     token = opened[0]
-    assert handles.known_outcome(token) == OperationOutcome("failed", repr(failure))
+    assert handles.outcome(token) == OperationOutcome("failed", repr(failure))
     assert handles.live_count() == 0
     assert progress.discard_calls == gate.release_calls == [token]
     assert bus.current_origin == EventOrigin(kind="user")
@@ -275,12 +273,11 @@ def test_explicit_lease_without_facets_is_not_cancellable() -> None:
         None, handles, None, FakeBg(fail_submit=True), BaseEventBus()
     )
     lease = runner.open_lease(_lease_spec())
-    assert not handles.has_cancel_hook(lease.token)
     assert lease.progress_factory is None
-    handles.cancel(lease.token)
-    assert handles.known_outcome(lease.token) is None
+    assert handles.cancel(lease.token) is False
+    assert handles.outcome(lease.token) is None
     lease.settle(OperationOutcome("finished"))
-    assert handles.known_outcome(lease.token) == OperationOutcome("finished")
+    assert handles.outcome(lease.token) == OperationOutcome("finished")
 
 
 def test_explicit_lease_allocates_progress_until_settlement() -> None:
@@ -288,10 +285,10 @@ def test_explicit_lease_allocates_progress_until_settlement() -> None:
     lease = runner.open_lease(replace(_lease_spec(), wants_progress=True))
     assert progress.factories[lease.token] is lease.progress_factory
     assert progress.discard_calls == []
-    assert handles.known_outcome(lease.token) is None
+    assert handles.outcome(lease.token) is None
     lease.settle(OperationOutcome("finished"))
     assert progress.discard_calls == [lease.token]
-    assert handles.known_outcome(lease.token) == OperationOutcome("finished")
+    assert handles.outcome(lease.token) == OperationOutcome("finished")
 
 
 @pytest.mark.parametrize("cancelled", [False, True])
@@ -310,11 +307,11 @@ def test_inline_cancel_request_leaves_outcome_to_domain(
     with runner.inline(spec) as lease:
         handles.cancel(lease.token)
         assert stops == ["stop"]
-        assert handles.known_outcome(lease.token) is None
+        assert handles.outcome(lease.token) is None
         assert gate.release_calls == []
         if cancelled:
             lease.settle(OperationOutcome("cancelled"))
-    assert handles.known_outcome(lease.token) == OperationOutcome(
+    assert handles.outcome(lease.token) == OperationOutcome(
         "cancelled" if cancelled else "finished"
     )
     assert gate.release_calls == [lease.token]

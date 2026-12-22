@@ -56,7 +56,8 @@ class ShutdownCoordinator:
         """Poll the cancelled operations once and report the wait state."""
         if not self._active or self._deadline is None:
             raise RuntimeError("ShutdownCoordinator.tick called before begin")
-        pending = [t for t in self._tokens if self._handles.poll(t) is None]
+        running = {operation.op for operation in self._handles.active_operations()}
+        pending = [token for token in self._tokens if token in running]
         if not pending:
             logger.info("ShutdownCoordinator: all operations settled")
             self._active = False

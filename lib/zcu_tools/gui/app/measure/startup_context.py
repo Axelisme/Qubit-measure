@@ -81,17 +81,10 @@ class OwnerCalls:
 
 
 def _wait_for_connection(handles: OperationHandles, token: int) -> None:
-    # Only workers wait; owner remains free to commit the existing async terminal.
-    while True:
-        result = handles.await_known_outcome(token, 60)
-        if result.reason == "timeout":
-            continue
-        outcome = result.outcome
-        if outcome is None or outcome.status != "finished":
-            raise RuntimeError(
-                outcome.error if outcome is not None else "Missing connection outcome"
-            )
-        return
+    # Only workers wait; the owner stays free to end the connection.
+    outcome = handles.wait(token)
+    if outcome.status != "finished":
+        raise RuntimeError(outcome.error)
 
 
 @dataclass(frozen=True)

@@ -30,7 +30,7 @@ Qt、RPC client 與 MCP 都操作同一個 Measure application。遠端是 drivi
 
 讀取只取得目前投影，不為下次寫入建立 per-connection baseline。版本與 capture 的意義見 [ADR-0088〈資源版本表〉](0088-gui-state-owner-and-versions.md#資源版本表)，控制權見 [ADR-0070](0070-control-identity.md#owner-與身份)。MCP 不藏預讀來滿足舊版本門檻。斷線、逾時或回覆編碼失敗不能證明沒有副作用；MCP 不自動重送未確認的 mutation，也不回滾。同步 Save 直接交付 owner 的當次報告，不另發 handle 或補讀 snapshot，見 [Measure RPC 的完成與 provenance](../../lib/zcu_tools/gui/app/measure/remote/README.md#completion-and-provenance)。
 
-**規則。** 一般 RPC marshal 到 owner。一次 MCP 呼叫可以活很久，但它每次交給接手端的工作只佔用處理那一下。接手端包括 MCP 的 stdio 迴圈、RPC lock、GUI 的 IO worker 與 owner。等待由呼叫端在兩次詢問之間進行，不佔住任何一段，所以同一個 agent 的其他呼叫與別的連線都能先處理。`operation.await` 因此只讀 thread-safe channel，立刻回終局或 `pending`，由呼叫端再問。它在 IO worker 執行，owner 忙碌時也能回答；這個例外只給 thread-safe 唯讀的短讀取，不能等待，也不能讀寫 owner State 或版本表。同時送出的呼叫不保證依序完成；後一步需要前一步的結果時，agent 等前一個回覆後再送。排程時限與 `MethodSpec.off_main_thread` 的限制見 [Measure RPC〈Authority and dispatch〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#authority-and-dispatch)。
+**規則。** 一般 RPC marshal 到 owner。一次 MCP 呼叫可以活很久，但它每次交給接手端的工作只佔用處理那一下。接手端包括 MCP 的 stdio 迴圈、RPC lock、GUI 的 IO worker 與 owner。等待由呼叫端在兩次詢問之間進行，不佔住任何一段，所以同一個 agent 的其他呼叫與別的連線都能先處理。`operation.await` 因此只讀 thread-safe 的操作結局，立刻回終局或 `pending`，由呼叫端再問。它在 IO worker 執行，owner 忙碌時也能回答；這個例外只給 thread-safe 唯讀的短讀取，不能等待，也不能讀寫 owner State 或版本表。同時送出的呼叫不保證依序完成；後一步需要前一步的結果時，agent 等前一個回覆後再送。排程時限與 `MethodSpec.off_main_thread` 的限制見 [Measure RPC〈Authority and dispatch〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#authority-and-dispatch)。
 
 **依據。** 使用者 2026-12-22 裁定，把 MCP 呼叫的生命週期與接手端處理一次的佔用分開；平行送出的順序由 agent 負責。先前 `operation.await` 在 IO worker 上限時等待，GUI 只有一條 IO worker，一個 agent 等待時其他連線的短讀取會超過回覆期限。
 

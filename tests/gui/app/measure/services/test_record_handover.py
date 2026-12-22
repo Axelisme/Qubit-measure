@@ -28,7 +28,7 @@ def test_run_publishes_acquisition_metadata_inside_the_record() -> None:
     service, _gate, background, handles = make_run_service(state)
     token = service.start_run(inputs, plots=make_plots())
     background.run_work()
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "finished", outcome
     record = require_record(state.get_tab(tab_id).run)
     assert record is not None

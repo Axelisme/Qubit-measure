@@ -180,8 +180,7 @@ class StdioLoopHooks:
     - ``on_each_reply`` lets an app append ready-made content blocks to each
       successful tool reply: a list of ``{"type": "text", "text": ...}`` dicts,
       appended after the tool's own content. The hook owns the wording (returns
-      ``[]`` for nothing). Measure-gui does not register this hook; it reads
-      Stop feedback through operation request/reply instead.
+      ``[]`` for nothing). Measure-gui does not register this hook.
     - ``on_error`` is called from within each ``except`` block with a
       preformatted context message (measure-gui passes ``logger.exception``) so
       the active exception is logged with its traceback.

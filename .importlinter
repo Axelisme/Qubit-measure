@@ -435,15 +435,20 @@ ignore_imports =
     zcu_tools.program.v2.modules.waveform -> zcu_tools.resources.context
 
 [importlinter:contract:cfg-kernel-external-only]
-name = C11: the cfg_model kernel depends only on utils and core.waveform_format
+name = C11: the cfg_model kernel depends only on utils, core.waveform_format and core.complex_codec
 type = forbidden
 source_modules =
     zcu_tools.cfg_model
 forbidden_modules =
     zcu_tools.analysis
+    zcu_tools.core.element
+    zcu_tools.core.json_values
+    zcu_tools.core.numeric_scalar
+    zcu_tools.core.script_protocol
     zcu_tools.datafile
     zcu_tools.device
     zcu_tools.experiment
+    zcu_tools.format_version
     zcu_tools.gui
     zcu_tools.mcp
     zcu_tools.notebook
@@ -453,6 +458,7 @@ forbidden_modules =
     zcu_tools.qick_remote
     zcu_tools.resources
     zcu_tools.simulate
+    zcu_tools.simulators
 
 [importlinter:contract:tools-no-stateful]
 name = C12: stable tools do not depend on stateful capability modules
@@ -483,6 +489,7 @@ forbidden_modules =
     zcu_tools.datafile
     zcu_tools.device
     zcu_tools.experiment
+    zcu_tools.format_version
     zcu_tools.gui
     zcu_tools.mcp
     zcu_tools.notebook
@@ -492,6 +499,7 @@ forbidden_modules =
     zcu_tools.qick_remote
     zcu_tools.resources
     zcu_tools.simulate
+    zcu_tools.simulators
 
 [importlinter:contract:mcp-remote-only]
 name = C13: mcp uses only the GUI remote contract

@@ -1,37 +1,28 @@
-"""Tests for OperationHandles and OperationChannel (ADR-0066).
+"""OperationHandles: an operation is a state that ends once (ADR-0066).
 
-Token minting + the three async verbs (await_outcome / poll / cancel) +
-cancel_all + live_count, independent of exclusion. A handle-only op (analyze /
-interactive) uses exactly this with no OperationGate involvement.
-
-ADR-0066: cross-thread interaction uses per-op OperationChannel (ordered FIFO).
-Tests cover the two return reasons (completed / timeout),
-the non-terminal guarantee (timeout leaves the handle unsettled),
-and the folding rules (Stop+Settled, Stop reason retained across timeout,
-idempotent settle, interactive direct-settle cancel_hook ordering).
+Covers token minting, the one-time end every reader shares, cancel as a request,
+and the bounded history of ended operations.
 """
 
 from __future__ import annotations
 
+import threading
+
 import pytest
 from zcu_tools.gui.event_bus import EventOrigin
-from zcu_tools.gui.session.operation_handles import (
-    AwaitResult,
-    CancelHook,
-    OperationChannel,
-    OperationOutcome,
-)
+from zcu_tools.gui.session.operation_handles import CancelHook, OperationOutcome
 from zcu_tools.gui.session.operation_handles import (
     OperationHandles as _OperationHandles,
 )
 
-from tests.gui._lifecycle_waits import waiting_call
+from tests.gui._lifecycle_waits import running, waiting_call
 
 _USER_ORIGIN = EventOrigin(kind="user")
+_FINISHED = OperationOutcome("finished")
 
 
 class OperationHandles(_OperationHandles):
-    """Existing lifecycle tests use a fixed explicit origin fixture."""
+    """Lifecycle tests use a fixed explicit origin fixture."""
 
     def create(
         self,
@@ -45,11 +36,6 @@ class OperationHandles(_OperationHandles):
         return super().create(cancel_hook, origin=origin, kind=kind, note=note, tab=tab)
 
 
-# ---------------------------------------------------------------------------
-# OperationHandles basics (ADR-0066)
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("message", [None, ""])
 def test_failed_outcome_requires_message(message: str | None) -> None:
     """Reject a missing diagnostic when constructing a failed operation result."""
@@ -61,482 +47,210 @@ def test_failed_outcome_requires_message(message: str | None) -> None:
 
 def test_create_mints_unique_increasing_tokens() -> None:
     handles = OperationHandles()
-    assert handles.create() == 1
-    assert handles.create() == 2
-    assert handles.create() == 3
+    assert [handles.create() for _ in range(3)] == [1, 2, 3]
 
 
-def test_event_origin_is_retained_for_live_and_done_operation() -> None:
+def test_event_origin_is_retained_after_the_end() -> None:
     handles = OperationHandles()
-    captured = EventOrigin(kind="agent", client_id="client-a")
-    token = handles.create(origin=captured)
+    token = handles.create(origin=EventOrigin(kind="agent", client_id="client-a"))
     expected = EventOrigin(kind="agent", client_id="client-a", operation_id=str(token))
 
     assert handles.event_origin(token) == expected
-    handles.settle(token, OperationOutcome("finished"))
+    handles.settle(token, _FINISHED)
     assert handles.event_origin(token) == expected
 
 
-def test_event_origin_rejects_unknown_operation() -> None:
+# ---------------------------------------------------------------------------
+# The end: set once, the same for every reader
+# ---------------------------------------------------------------------------
+
+
+def test_outcome_is_none_until_the_operation_ends() -> None:
     handles = OperationHandles()
+    token = handles.create()
+    assert handles.outcome(token) is None
+    handles.settle(token, _FINISHED)
+    assert handles.outcome(token) == _FINISHED
+    assert handles.outcome(token) == _FINISHED
+
+
+def test_first_end_wins() -> None:
+    handles = OperationHandles()
+    token = handles.create()
+    handles.settle(token, OperationOutcome("cancelled"))
+    handles.settle(token, _FINISHED)
+    assert handles.outcome(token) == OperationOutcome("cancelled")
+
+
+def test_wait_wakes_when_the_operation_ends(monkeypatch) -> None:
+    handles = OperationHandles()
+    token = handles.create()
+    ended = OperationOutcome("failed", "boom")
+
+    with waiting_call(monkeypatch, lambda: handles.wait(token)) as (arrived, result):
+        try:
+            assert arrived.wait(30)
+            assert handles.outcome(token) is None
+        finally:
+            handles.settle(token, ended)
+    assert result.result() == ended
+
+
+def test_wait_returns_at_once_after_the_end() -> None:
+    handles = OperationHandles()
+    token = handles.create()
+    handles.settle(token, _FINISHED)
+    assert handles.wait(token) == _FINISHED
+
+
+def test_a_constant_reader_does_not_keep_the_end_from_waiters(monkeypatch) -> None:
+    """The startup script waits while an agent keeps asking about the same connection."""
+    handles = OperationHandles()
+    token = handles.create()
+    ended = OperationOutcome("failed", "no route")
+    reading = threading.Event()
+    stop_reading = threading.Event()
+
+    def wait() -> OperationOutcome:
+        return handles.wait(token)
+
+    def read() -> OperationOutcome | None:
+        while not stop_reading.is_set():
+            handles.outcome(token)
+            reading.set()
+        return handles.outcome(token)
+
+    with (
+        waiting_call(monkeypatch, wait) as (first_arrived, first),
+        waiting_call(monkeypatch, wait) as (second_arrived, second),
+        waiting_call(monkeypatch, wait) as (third_arrived, third),
+        waiting_call(monkeypatch, wait) as (fourth_arrived, fourth),
+        running(read) as reader,
+    ):
+        try:
+            for arrived in (
+                first_arrived,
+                second_arrived,
+                third_arrived,
+                fourth_arrived,
+                reading,
+            ):
+                assert arrived.wait(30)
+            handles.settle(token, ended)
+            # The end reaches every waiter; 30 s only guards against a hang.
+            ends = [w.result(30) for w in (first, second, third, fourth)]
+            assert ends == [ended] * 4
+        finally:
+            handles.settle(token, ended)
+            stop_reading.set()
+    assert reader.result() == ended
+
+
+def test_unknown_operation_is_an_error_for_every_reader() -> None:
+    handles = OperationHandles()
+    for read in (handles.outcome, handles.wait, handles.cancel, handles.event_origin):
+        with pytest.raises(KeyError, match="unknown or evicted"):
+            read(999)
+
+
+def test_old_ended_operations_are_dropped_but_running_ones_are_kept() -> None:
+    handles = OperationHandles()
+    running_token = handles.create()
+    ended = [handles.create() for _ in range(40)]
+    for token in ended:
+        handles.settle(token, _FINISHED)
 
     with pytest.raises(KeyError, match="unknown or evicted"):
-        handles.event_origin(999)
+        handles.outcome(ended[0])
+    assert handles.outcome(ended[-1]) == _FINISHED
+    assert handles.outcome(running_token) is None
 
 
 # ---------------------------------------------------------------------------
-# AwaitResult shape
+# cancel: a request, not an end
 # ---------------------------------------------------------------------------
 
 
-def test_await_result_completed_requires_outcome() -> None:
-    with pytest.raises(ValueError, match="must have outcome"):
-        AwaitResult(reason="completed")
-
-
-def test_await_result_timeout_ok() -> None:
-    r = AwaitResult(reason="timeout")
-    assert r.reason == "timeout"
-    assert r.outcome is None
-    assert r.feedback is None
-
-
-# ---------------------------------------------------------------------------
-# await_outcome — completed path (ADR-0066)
-# ---------------------------------------------------------------------------
-
-
-def test_await_outcome_unblocks_on_settle(monkeypatch) -> None:
-    handles = OperationHandles()
-    token = handles.create()
-    outcome = OperationOutcome("failed", "boom")
-
-    # Settle follows actual entry into the queue's external blocking wait.
-    with waiting_call(
-        monkeypatch, lambda: handles.await_outcome(token, timeout=30)
-    ) as (arrived, result):
-        try:
-            # The scheduled await worker enters Condition.wait on the empty FIFO.
-            assert arrived.wait(30)
-            assert handles.poll(token) is None
-        finally:
-            handles.settle(token, outcome)
-    r = result.result()
-    assert r is not None
-    assert r.reason == "completed"
-    assert r.outcome == outcome
-
-
-def test_await_outcome_immediate_for_already_settled() -> None:
-    handles = OperationHandles()
-    token = handles.create()
-    handles.settle(token, OperationOutcome("finished"))
-
-    r = handles.await_outcome(token, timeout=0.0)
-
-    assert r is not None
-    assert r.reason == "completed"
-    assert r.outcome == OperationOutcome("finished")
-
-
-def test_await_outcome_immediate_for_unknown_token() -> None:
-    handles = OperationHandles()
-    r = handles.await_outcome(99999, timeout=0.0)
-
-    assert r is not None
-    assert r.reason == "completed"
-    assert r.outcome == OperationOutcome("finished")
-
-
-def test_await_outcome_times_out_while_pending() -> None:
-    handles = OperationHandles()
-    token = handles.create()
-    r = handles.await_outcome(token, timeout=0.0)
-    assert r is not None
-    assert r.reason == "timeout"
-    # timeout is non-terminal: handle is still pending
-    assert handles.poll(token) is None
-
-
-def test_await_outcome_handle_still_awitable_after_timeout() -> None:
-    """Timeout does not settle the handle — a re-await still blocks until settle."""
-    handles = OperationHandles()
-    token = handles.create()
-
-    # First await — times out
-    r1 = handles.await_outcome(token, timeout=0.0)
-    assert r1 is not None
-    assert r1.reason == "timeout"
-
-    # Settle and re-await — must succeed
-    handles.settle(token, OperationOutcome("finished"))
-    r2 = handles.await_outcome(token, timeout=0.0)
-    assert r2 is not None
-    assert r2.reason == "completed"
-    assert r2.outcome is not None
-    assert r2.outcome.status == "finished"
-
-
-# ---------------------------------------------------------------------------
-# await_outcome — terminal and timeout paths
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# poll — non-blocking status
-# ---------------------------------------------------------------------------
-
-
-def test_poll_pending_then_settled() -> None:
-    handles = OperationHandles()
-    token = handles.create()
-    assert handles.poll(token) is None  # still pending
-    handles.settle(token, OperationOutcome("finished"))
-    assert handles.poll(token) == OperationOutcome("finished")
-
-
-def test_poll_unknown_token_is_finished() -> None:
-    handles = OperationHandles()
-    assert handles.poll(99999) == OperationOutcome("finished")
-
-
-# ---------------------------------------------------------------------------
-# cancel — async stop notification (invokes cancel_hook)
-# ---------------------------------------------------------------------------
-
-
-def test_cancel_invokes_registered_cancel_hook() -> None:
+def test_cancel_calls_the_hook_and_leaves_the_operation_running() -> None:
     called: list[bool] = []
-
-    def hook() -> None:
-        called.append(True)
-
     handles = OperationHandles()
-    token = handles.create(cancel_hook=hook)
+    token = handles.create(lambda: called.append(True))
 
-    handles.cancel(token)
+    assert handles.cancel(token) is True
     assert called == [True]
-    # cancel is a request, not a settle: the operation stays pending.
-    assert handles.poll(token) is None
+    assert handles.outcome(token) is None
 
 
-def test_cancel_is_noop_for_operation_without_hook() -> None:
+def test_cancel_reports_an_operation_that_cannot_be_cancelled() -> None:
     handles = OperationHandles()
     token = handles.create()
-    handles.cancel(token)  # must not raise
-    assert handles.poll(token) is None
+    assert handles.cancel(token) is False
+    assert handles.outcome(token) is None
 
 
-def test_cancel_unknown_token_is_noop() -> None:
+def test_cancel_after_the_end_does_not_call_the_hook() -> None:
+    called: list[bool] = []
     handles = OperationHandles()
-    handles.cancel(99999)  # must not raise
+    token = handles.create(lambda: called.append(True))
+    handles.settle(token, _FINISHED)
+    assert handles.cancel(token) is False
+    assert called == []
 
 
-def test_cancel_all_invokes_every_live_hook_and_returns_tokens() -> None:
-    setup_called: list[bool] = []
-    setup_token_box: list[int] = []
-    connect_token_box: list[int] = []
-
-    def setup_hook() -> None:
-        setup_called.append(True)
-
+def test_cancel_hook_may_end_the_operation_itself() -> None:
+    """Interactive analysis ends inside its own cancel hook."""
     handles = OperationHandles()
-    setup_token_box.append(handles.create(cancel_hook=setup_hook))
-    connect_token_box.append(handles.create())  # no hook
-
-    tokens = handles.cancel_all()
-
-    assert set(tokens) == {setup_token_box[0], connect_token_box[0]}
-    assert setup_called == [True]
+    token = handles.create(
+        lambda: handles.settle(token, OperationOutcome("cancelled")),
+    )
+    assert handles.cancel(token) is True
+    assert handles.outcome(token) == OperationOutcome("cancelled")
 
 
-def test_cancel_hook_exception_is_logged_and_stop_event_stays_queued(caplog) -> None:
-    def bad_hook() -> None:
-        raise RuntimeError("hook boom")
-
-    ch = OperationChannel(cancel_hook=bad_hook)
-
-    with caplog.at_level("ERROR"):
-        ch.stop("abort anyway")
-
-    ch.settle(OperationOutcome("cancelled"))
-    result = ch.consume(timeout=0.0)
-
-    assert result.reason == "completed"
-    assert result.outcome is not None
-    assert result.outcome.status == "cancelled"
-    assert result.feedback == "abort anyway"
-    assert "operation cancel hook failed" in caplog.text
-
-
-def test_cancel_all_continues_after_cancel_hook_exception(caplog) -> None:
+def test_cancel_all_asks_every_running_operation_despite_a_failing_hook(caplog) -> None:
     calls: list[str] = []
 
     def bad_hook() -> None:
         calls.append("bad")
         raise RuntimeError("hook boom")
 
-    def good_hook() -> None:
-        calls.append("good")
-
     handles = OperationHandles()
-    bad_token = handles.create(cancel_hook=bad_hook)
-    good_token = handles.create(cancel_hook=good_hook)
+    ended = handles.create(lambda: calls.append("ended"))
+    handles.settle(ended, _FINISHED)
+    bad = handles.create(bad_hook)
+    good = handles.create(lambda: calls.append("good"))
+    connect = handles.create()
 
     with caplog.at_level("ERROR"):
-        tokens = handles.cancel_all()
+        assert handles.cancel_all() == [bad, good, connect]
 
-    assert tokens == [bad_token, good_token]
     assert calls == ["bad", "good"]
     assert "operation cancel hook failed" in caplog.text
 
 
-def test_cancel_all_ignores_already_settled_operations() -> None:
+def test_cancel_all_goes_on_when_a_hook_ends_many_other_operations() -> None:
+    """A dropped token must not keep later operations from being asked to stop."""
     handles = OperationHandles()
-    token = handles.create(cancel_hook=lambda: None)
-    handles.settle(token, OperationOutcome("finished"))
+    others: list[int] = []
+    asked: list[str] = []
 
-    assert handles.cancel_all() == []
+    def end_others() -> None:
+        for token in others:
+            handles.settle(token, OperationOutcome("cancelled"))
+
+    first = handles.create(end_others)
+    others.extend(handles.create() for _ in range(40))
+    last = handles.create(lambda: asked.append("last"))
+
+    assert handles.cancel_all() == [first, *others, last]
+    assert asked == ["last"]
 
 
-# ---------------------------------------------------------------------------
-# live_count — how many operations are in progress (shutdown confirm)
-# ---------------------------------------------------------------------------
-
-
-def test_live_count_tracks_pending_operations() -> None:
+def test_live_count_tracks_running_operations() -> None:
     handles = OperationHandles()
-    assert handles.live_count() == 0
-    t1 = handles.create()
-    t2 = handles.create()
+    first, second = handles.create(), handles.create()
     assert handles.live_count() == 2
-    handles.settle(t1, OperationOutcome("finished"))
+    handles.settle(first, _FINISHED)
     assert handles.live_count() == 1
-    handles.settle(t2, OperationOutcome("finished"))
+    handles.settle(second, _FINISHED)
     assert handles.live_count() == 0
-
-
-# ---------------------------------------------------------------------------
-# OperationChannel folding semantics (ADR-0066)
-# ---------------------------------------------------------------------------
-
-
-def test_channel_stop_folded_into_reason() -> None:
-    """Stop(reason) enqueued before Settled(cancelled) — reason folds into feedback."""
-    ch = OperationChannel()
-    # Simulate: stop enqueued first, then worker settles cancelled.
-    ch.stop("stop - wrong resonator")
-    ch.settle(OperationOutcome("cancelled"))
-
-    r = ch.consume(timeout=0.0)
-    assert r.reason == "completed"
-    assert r.outcome == OperationOutcome("cancelled")
-    assert r.feedback == "stop - wrong resonator"
-
-
-def test_channel_stop_then_settled_folds_reason_across_consume_calls() -> None:
-    """Stop seen in one consume, Settled seen in the next: reason must fold."""
-    ch = OperationChannel()
-    ch.stop("abort reason")
-
-    # First consume: sees Stop, returns timeout (no Settled yet).
-    r1 = ch.consume(timeout=0.0)
-    assert r1.reason == "timeout"
-
-    # Settle after the first consume.
-    ch.settle(OperationOutcome("cancelled"))
-
-    # Second consume: sees Settled; _pending_stop_reason is still latched.
-    r2 = ch.consume(timeout=0.0)
-    assert r2.reason == "completed"
-    assert r2.outcome is not None
-    assert r2.outcome.status == "cancelled"
-    assert r2.feedback == "abort reason"
-
-
-def test_channel_multiple_stop_reasons_survive_timeout_and_terminal_reread() -> None:
-    """Stop reasons retain arrival order across timeout and terminal reads."""
-    channel = OperationChannel()
-    channel.stop("first")
-    assert channel.consume(timeout=0).reason == "timeout"
-
-    channel.stop("second")
-    channel.settle(OperationOutcome("cancelled"))
-
-    result = channel.consume(timeout=0)
-    assert result.reason == "completed"
-    assert result.outcome is not None
-    assert result.outcome.status == "cancelled"
-    assert result.feedback == "first\nsecond"
-
-    reread = channel.consume(timeout=0)
-    assert reread.reason == "completed"
-    assert reread.outcome == result.outcome
-    assert reread.feedback == "first\nsecond"
-
-
-def test_channel_terminal_idempotent_reconsume() -> None:
-    """Already-settled channel: re-consuming always returns completed immediately."""
-    ch = OperationChannel()
-    ch.settle(OperationOutcome("finished"))
-
-    r1 = ch.consume(timeout=0.0)
-    assert r1.reason == "completed"
-
-    # Re-consume: must return immediately (not block).
-    r2 = ch.consume(timeout=0.0)
-    assert r2.reason == "completed"
-
-
-def test_channel_timeout() -> None:
-    """consume on an empty channel returns timeout after the deadline."""
-    ch = OperationChannel()
-    r = ch.consume(timeout=0.0)
-    assert r.reason == "timeout"
-
-
-def test_channel_cancel_hook_triggers_direct_settle() -> None:
-    """Interactive cancel: Stop enqueued → hook runs → hook settles channel.
-
-    Ordering: Stop arrives before Settled in the queue, so the consumer
-    latches the reason and folds it into the subsequent Settled(cancelled).
-    """
-    channel_holder: dict[str, OperationChannel] = {}
-    reason_text = "user said stop"
-
-    def direct_settle_hook() -> None:
-        # Simulates cancel_interactive: settles the channel as cancelled.
-        channel_holder["ch"].settle(OperationOutcome("cancelled"))
-
-    ch = OperationChannel(cancel_hook=direct_settle_hook)
-    channel_holder["ch"] = ch
-    ch.stop(reason_text)
-    # stop() enqueued Stop BEFORE calling hook; hook settled the channel.
-
-    r = ch.consume(timeout=0.0)
-    assert r.reason == "completed"
-    assert r.outcome is not None
-    assert r.outcome.status == "cancelled"
-    # reason folded: Stop arrived before Settled in the queue.
-    assert r.feedback == reason_text
-
-
-def test_channel_settled_no_stop_has_no_feedback() -> None:
-    """A cancelled outcome without any Stop event has no feedback."""
-    ch = OperationChannel()
-    ch.settle(OperationOutcome("cancelled"))
-
-    r = ch.consume(timeout=0.0)
-    assert r.reason == "completed"
-    assert r.feedback is None
-
-
-def test_channel_finished_outcome_no_feedback_even_with_stop() -> None:
-    """feedback is ONLY attached for cancelled outcomes, not for finished."""
-    ch = OperationChannel()
-    ch.stop("some reason")
-    ch.settle(OperationOutcome("finished"))
-
-    r = ch.consume(timeout=0.0)
-    assert r.reason == "completed"
-    assert r.outcome is not None
-    assert r.outcome.status == "finished"
-    # feedback is not populated for non-cancelled outcomes.
-    assert r.feedback is None
-
-
-def test_handles_stop_with_reason_folds_into_cancelled() -> None:
-    """handles.stop(token, reason) + settle cancelled → feedback=reason."""
-    handles = OperationHandles()
-    token = handles.create()
-    handles.stop(token, reason="agent aborted")
-    handles.settle(token, OperationOutcome("cancelled"))
-
-    r = handles.await_outcome(token, timeout=0.0)
-    assert r is not None
-    assert r.reason == "completed"
-    assert r.outcome is not None
-    assert r.outcome.status == "cancelled"
-    assert r.feedback == "agent aborted"
-
-
-def test_handles_cancel_invokes_hook() -> None:
-    """handles.cancel(token) calls the registered cancel_hook via channel.stop."""
-    called: list[bool] = []
-    handles = OperationHandles()
-    token = handles.create(cancel_hook=lambda: called.append(True))
-    handles.cancel(token)
-    assert called == [True]
-
-
-# ---------------------------------------------------------------------------
-# OperationChannel.can_cancel (ADR-0066)
-# ---------------------------------------------------------------------------
-
-
-def test_channel_can_cancel_true_when_hook_registered() -> None:
-    """A channel with a cancel hook reports can_cancel=True."""
-    ch = OperationChannel(cancel_hook=lambda: None)
-    assert ch.can_cancel is True
-
-
-def test_channel_can_cancel_false_when_no_hook() -> None:
-    """A channel with no cancel hook (e.g. connect) reports can_cancel=False."""
-    ch = OperationChannel(cancel_hook=None)
-    assert ch.can_cancel is False
-
-
-# ---------------------------------------------------------------------------
-# OperationHandles.has_cancel_hook (ADR-0066)
-# ---------------------------------------------------------------------------
-
-
-def test_has_cancel_hook_live_token_with_hook() -> None:
-    """A live token with a cancel hook returns True."""
-    handles = OperationHandles()
-    token = handles.create(cancel_hook=lambda: None)
-    assert handles.has_cancel_hook(token) is True
-
-
-def test_has_cancel_hook_live_token_without_hook() -> None:
-    """A live token without a cancel hook (e.g. connect) returns False."""
-    handles = OperationHandles()
-    token = handles.create(cancel_hook=None)
-    assert handles.has_cancel_hook(token) is False
-
-
-def test_has_cancel_hook_settled_token_with_hook() -> None:
-    """A settled (done) token with a hook is still reachable via _done."""
-    handles = OperationHandles()
-    token = handles.create(cancel_hook=lambda: None)
-    handles.settle(token, OperationOutcome("finished"))
-    # Token moved to _done but must still be queryable.
-    assert handles.has_cancel_hook(token) is True
-
-
-def test_has_cancel_hook_settled_token_without_hook() -> None:
-    """A settled token without a hook returns False."""
-    handles = OperationHandles()
-    token = handles.create(cancel_hook=None)
-    handles.settle(token, OperationOutcome("finished"))
-    assert handles.has_cancel_hook(token) is False
-
-
-def test_has_cancel_hook_unknown_token_returns_false() -> None:
-    """Unknown token (never created) returns False — no hook by definition."""
-    handles = OperationHandles()
-    assert handles.has_cancel_hook(99999) is False
-
-
-def test_has_cancel_hook_is_pure_read_does_not_trigger_hook() -> None:
-    """has_cancel_hook must never call the cancel hook."""
-    fired: list[bool] = []
-
-    def hook() -> None:
-        fired.append(True)
-
-    handles = OperationHandles()
-    token = handles.create(cancel_hook=hook)
-    result = handles.has_cancel_hook(token)
-    assert result is True
-    assert fired == []  # hook must NOT have been called

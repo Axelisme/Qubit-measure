@@ -20,7 +20,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             "Reset with aliases first. None and {} use displayed Form values and "
             "the fixed Open/Reset parameter capture. Invalid Form errors reject "
             "admission. Use wait(op=handle) for terminal "
-            "status, failure/cancellation and Send & Stop feedback. The GUI "
+            "status and failure or cancellation. The GUI "
             "returns an operation_id, which MCP exposes as {handle}; starting "
             "is not completion. Run completion does not save raw data; call "
             "tab.save_data explicitly to save it. tab.snapshot.raw_data reports "

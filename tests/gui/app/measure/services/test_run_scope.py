@@ -37,7 +37,7 @@ def test_selector_stop_keeps_core_return_or_failure(selector: str, fails: bool) 
     adapter.run.side_effect = run
     token = service.start_run(make_inputs(state, tab_id, adapter), plots=make_plots())
     background.run_work()
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None
     assert outcome.status == ("failed" if fails else "finished")
     assert outcome.error == ("RuntimeError('selector core error')" if fails else None)
@@ -97,7 +97,7 @@ def test_gui_run_scope_matches_status_and_operation_stop_intent() -> None:
     assert context.scope.live_paths == ["run"]
     assert not context.scope.cancelled
     assert service.live_paths_scope(token) == []
-    assert handles.poll(token) is not None
+    assert handles.outcome(token) is not None
 
     token = service.start_run(make_inputs(state, tab_id, adapter), plots=make_plots())
     assert service.live_paths_scope(token) == ["run"]
@@ -106,5 +106,5 @@ def test_gui_run_scope_matches_status_and_operation_stop_intent() -> None:
     context = adapter.run.call_args.kwargs["context"]
     assert context.scope.cancelled
     assert context.scope.live_paths == ["run"]
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "finished"
