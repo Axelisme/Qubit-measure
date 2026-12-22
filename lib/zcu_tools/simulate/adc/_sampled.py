@@ -1,9 +1,9 @@
 """Vacuum-start affine-input propagation without dense knot histories."""
 
 import numpy as np
-import scipy.linalg
 from numpy.typing import NDArray
 
+from .._expm import stable_expm
 from .model import RealArray
 from .request import PiecewiseLinearEnvelope, ReadoutPulse
 
@@ -48,9 +48,7 @@ class SampledLine:
         if not dt:
             return populations, moments
         if dt not in self._blocks:
-            step = np.asarray(
-                scipy.linalg.expm(self._generator * dt), dtype=np.complex128
-            )
+            step = np.asarray(stable_expm(self._generator * dt), dtype=np.complex128)
             if not np.isfinite(step).all():
                 return None
             # Bound temporary storage even on fully irregular knot/sample grids.

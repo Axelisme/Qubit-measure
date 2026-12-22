@@ -9,6 +9,7 @@ from numba import types
 from numpy.typing import NDArray
 from scipy.linalg import expm
 
+from ..._expm import stable_expm
 from ...compilation import warmup_njit
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import SecularModel
@@ -462,7 +463,7 @@ def _play_elementwise(
         theta,
         duration,
     )
-    out = expm(entry.generator * duration) @ state
+    out = stable_expm(entry.generator * duration) @ state
     _finish_coordinates(result, out, entry.a, entry.b, entry.kind)
     for index, ca in enumerate(entry.components):
         for other in range(index + 1, len(entry.components)):

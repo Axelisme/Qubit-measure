@@ -6,8 +6,8 @@ from warnings import warn
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.linalg import expm
 
+from .._expm import stable_expm
 from ._constant import ConstantLine
 from ._trajectories import ComplexArray, line_parameters
 from .cavity import fixed_state_line, free_field_propagators
@@ -111,7 +111,7 @@ class _FixedLine:
             left = envelope(float(start))
             right = envelope(float(end))
             state[:, cavities:, 0] = (left, (right - left) / dt)
-            state = expm(generator * dt) @ state
+            state = stable_expm(generator * dt) @ state
         return state[:, :cavities, 0] * np.exp(-1j * omega * duration)
 
 

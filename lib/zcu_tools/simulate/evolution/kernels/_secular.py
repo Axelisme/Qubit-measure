@@ -15,10 +15,10 @@ from weakref import WeakKeyDictionary
 import numpy as np
 from numba import types
 from numpy.typing import NDArray
-from scipy.linalg import expm
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
 
+from ..._expm import block_exponentials, stable_expm
 from ...baths import population_generator
 from ...compilation import warmup_njit
 from ..secular import FluxLevel, ModelSource, SecularModel
@@ -330,7 +330,7 @@ def _constant_blocks(
         generator = transfer.copy()
         axis = np.arange(positions.shape[1])
         generator[:, axis, axis] += diagonal[positions]
-        batches.append((positions, _block_exponentials(duration_ns * generator)))
+        batches.append((positions, block_exponentials(duration_ns * generator)))
     return tuple(batches)
 
 
@@ -406,56 +406,6 @@ def _ordered_blocks(
             for (positions, matrix), (_, previous) in zip(current, result, strict=True)
         )
     return result
-
-
-def _block_exponentials(blocks: NDArray[np.complex128]) -> NDArray[np.complex128]:
-    """Exponentiate a writable (batch, width, width) stack of coherence blocks.
-
-    Factor out exp(trace(A)/width) before scaling so a shared phase does not
-    drive extra squarings. Evaluate the [13/13] Padé approximant with a 1-norm
-    bound of 4.25 (Al-Mohy and Higham, SIAM J. Matrix Anal. Appl. 31, 2009).
-    This avoids cancellation in SciPy's triangular expm path when diagonal
-    entries are nearly degenerate.
-    Restore the mean decay at the scaled step to avoid overflow in squaring
-    a centered block with very unequal losses. Restore the common phase last
-    to avoid squaring its phase error. The loop is over squaring depths, not
-    blocks. The input stack is used as scratch.
-    """
-    eye = np.eye(blocks.shape[-1])
-    axis = np.arange(len(eye))
-    diagonal = blocks[:, axis, axis]
-    shift = diagonal.mean(axis=1)
-    blocks[:, axis, axis] = diagonal - shift[:, None]
-    norm = np.abs(blocks).sum(axis=1).max(axis=1)
-    squarings = np.ceil(np.log2(np.maximum(norm / 4.25, 1))).astype(np.int64)
-    scale = np.exp2(-squarings)
-    blocks *= scale[:, None, None]
-
-    # U and V are the odd and even parts of the Padé numerator.
-    a2 = blocks @ blocks
-    a4 = a2 @ a2
-    a6 = a2 @ a4
-    u = blocks @ (
-        a6 @ (a6 + 16380 * a4 + 40840800 * a2)
-        + 33522128640 * a6
-        + 10559470521600 * a4
-        + 1187353796428800 * a2
-        + 32382376266240000 * eye
-    )
-    v = (
-        a6 @ (182 * a6 + 960960 * a4 + 1323241920 * a2)
-        + 670442572800 * a6
-        + 129060195264000 * a4
-        + 7771770303897600 * a2
-        + 64764752532480000 * eye
-    )
-    result = eye + np.linalg.solve(v - u, 2 * u)
-    result *= np.exp(shift.real * scale)[:, None, None]
-    for depth in range(int(squarings.max())):
-        active = squarings > depth
-        scaled = result[active]
-        result[active] = scaled @ scaled
-    return result * np.exp(1j * shift.imag[:, None, None])
 
 
 # Baths outlive one preparation but never retain their source.
@@ -837,7 +787,7 @@ _LAB_FRAMES = types.UniTuple(types.complex128[::1], 2)
 
 
 def _population_step(generator: NDArray[np.float64], ns: float) -> NDArray[np.float64]:
-    return np.asarray(expm(ns * generator), dtype=np.float64)
+    return stable_expm(ns * generator)
 
 
 @dataclass(frozen=True)
