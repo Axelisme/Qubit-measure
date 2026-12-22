@@ -13,6 +13,7 @@ from zcu_tools.simulate.boundary import CancellationQuery, Cancelled, SamplingId
 from zcu_tools.simulate.compilation import warmup_njit
 
 from ._chain_paths import EventDraw, event_states
+from ._event_cache import EventPlanCache, FlatTables, event_key
 from ._integrated_paths import DrivenGrid, FlatRawPaths, IntegratedPaths
 from ._jump_paths import JumpPaths, PathRates, can_precompute_wait_scales
 from ._noise import noise_root
@@ -57,7 +58,8 @@ class _Observation(NamedTuple):
 class EventPlanMemo:
     """Publish deterministic event plans, driven coupling and CDFs for one live batch."""
 
-    def __init__(self) -> None:
+    def __init__(self, cache: EventPlanCache | None) -> None:
+        self._cache = cache
         self._lock = Lock()
         self._events: dict[int, _EventPlans] | None = {}
         self._chain_cdfs: dict[int, RealArray] | None = {}
@@ -70,6 +72,7 @@ class EventPlanMemo:
             if self._line is not None:
                 self._line.retire()
                 self._line = None
+            self._cache = None
             self._events = None
             self._chain_cdfs = None
             self._grid = None
@@ -84,6 +87,8 @@ class EventPlanMemo:
             if flat and self._events is not None and self._line is None:
                 self._line = RawLine(prepared.batches[0][1].model)
             line = self._line
+            cache = self._cache
+        build = EventPlanCache.EventBuild(cache) if cache is not None else None
         working_grid = None if not flat or grid is None else grid.copy()
         plans = _build_event_plans(
             prepared,
@@ -91,11 +96,14 @@ class EventPlanMemo:
             flat=flat,
             line=line,
             driven_grid=working_grid,
+            reuse=build if build is not None and build.enabled else None,
         )
         with self._lock:
             # A late solve uses its own result without refilling a retired memo
             # or overwriting another builder's sample table.
             if self._events is not None:
+                if build is not None:
+                    build.publish()
                 if working_grid is not None and self._grid is grid:
                     self._grid = working_grid
                 return self._events.setdefault(event_index, plans)
@@ -349,6 +357,7 @@ def _build_event_plans(
     flat: bool,
     line: RawLine | None = None,
     driven_grid: DrivenGrid | None = None,
+    reuse: EventPlanCache.EventBuild | None = None,
 ) -> _EventPlans:
     """Prepare noiseless observers for one logical event, keyed by ADC and content."""
     plans: _EventPlans = {}
@@ -364,12 +373,36 @@ def _build_event_plans(
                 prepared.rtol,
                 prepared.atol,
             )
+            key = None
+            cached = None
+            if reuse is not None:
+                key = event_key(
+                    batch.model,
+                    event.pulses,
+                    event.grids,
+                    (prepared.rtol, prepared.atol),
+                    flat=flat,
+                    modes=line.modes[0]
+                    if line is not None and line.modes is not None
+                    else None,
+                )
+                if key is not None:
+                    cached = reuse.lookup(key)
             if flat:
                 candidate = FlatRawPaths(*inputs, line=line)
-                if candidate.prepare_prefixes(driven_grid):
+                prefixes = cached if isinstance(cached, FlatTables) else None
+                if candidate.prepare_prefixes(driven_grid, cached=prefixes):
                     plans[channel, content] = candidate
+                    if reuse is not None and key is not None and cached is None:
+                        reuse.pending.append(
+                            (key, FlatTables(candidate.tables, candidate.means))
+                        )
                     continue
-            plans[channel, content] = IntegratedPaths(*inputs)
+            sums = None if isinstance(cached, FlatTables) else cached
+            general = IntegratedPaths(*inputs, reuse=sums)
+            if reuse is not None and key is not None and cached is None:
+                reuse.pending.append((key, general.plans))
+            plans[channel, content] = general
     return plans
 
 
@@ -424,7 +457,7 @@ def _resolve_flat_rounding(
             event.grids,
             prepared.rtol,
             prepared.atol,
-            line=group.plan.line,
+            reuse=group.plan.line,
         )
         original = np.stack(observer.evaluate(group.paths), axis=1)
         shots[point, rep, columns] = original[group.jumped]

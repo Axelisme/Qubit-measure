@@ -8,7 +8,9 @@ from typing import Generic, TypeVar
 
 import numpy as np
 
-PREPARATION_CACHE_BYTES = 4 * 1024**3
+from zcu_tools.simulate.adc import EventPlanCache
+
+PREPARATION_CACHE_BYTES = 12 * 1024**3
 
 T = TypeVar("T")
 
@@ -21,31 +23,50 @@ class PreparationCache(Generic[T]):
     dataclasses, mappings, tuples, frozensets and scalar data, not models or sampling
     identities. Shared objects across entries are charged again.
 
-    max_bytes is a nonnegative integer byte budget (4 GiB by default). Invalid
+    max_bytes is a nonnegative integer byte budget (12 GiB by default). Invalid
     values raise ValueError at construction. Adjust it between calls; the next
     get or put applies it. Zero disables residency. A positive budget retains
     the most recently used entry, even if it alone exceeds the budget. Insertion
     counts as use. Active caller references are outside the budget.
     builds and hits count misses and hits cumulatively, even across clear().
     resident_bytes includes retained records, keys, metadata and LRU storage,
-    and is zero when empty.
+    and is zero when empty. event_plans holds noiseless ADC tables in the
+    remaining budget without a separate limit.
     """
 
     def __init__(self, max_bytes: int = PREPARATION_CACHE_BYTES) -> None:
         if type(max_bytes) is not int or max_bytes < 0:
             raise ValueError("preparation max_bytes must be a nonnegative integer")
-        self.max_bytes = max_bytes
+        self._max_bytes = max_bytes
+        self.event_plans = EventPlanCache(max_bytes=max_bytes)
         self.builds = 0
         self.hits = 0
         self.resident_bytes = 0
         self._entries: OrderedDict[bytes, tuple[T, int]] = OrderedDict()
         self._entry_bytes = 0
 
+    @property
+    def max_bytes(self) -> int:
+        """Total byte budget. Reducing it immediately limits residual ADC space."""
+        return self._max_bytes
+
+    @max_bytes.setter
+    def max_bytes(self, value: int) -> None:
+        if type(value) is not int or value < 0:
+            raise ValueError("preparation max_bytes must be a nonnegative integer")
+        self._max_bytes = value
+        self._resize_events()
+
+    def _resize_events(self) -> None:
+        remaining = max(0, self.max_bytes - self.resident_bytes)
+        self.event_plans.resize(remaining)
+
     def clear(self) -> None:
-        """Release every entry without resetting cumulative diagnostics."""
+        """Release preparations, preserving ADC tables and cumulative counters."""
         self._entries.clear()
         self._entry_bytes = 0
         self.resident_bytes = 0
+        self._resize_events()
 
     def get(self, key: bytes) -> T | None:
         """Look up the exact byte key and refresh its LRU order on a hit.
@@ -91,6 +112,7 @@ class PreparationCache(Generic[T]):
             _, (_, size) = self._entries.popitem(last=False)
             self._entry_bytes -= size
             self.resident_bytes = getsizeof(self._entries) + self._entry_bytes
+        self._resize_events()
 
 
 def owned_bytes(root: object) -> int:

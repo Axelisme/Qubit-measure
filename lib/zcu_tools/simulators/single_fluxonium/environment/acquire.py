@@ -83,7 +83,7 @@ class SingleFluxoniumAcquire:
         self._source = source
         self.request = request
         self._active = True
-        self._raw_plans = RawPlanOwner()
+        self._raw_plans = RawPlanOwner(cache=source.preparation_cache.event_plans)
 
     def invalidate(self) -> None:
         """Reject later rounds; idempotent, without invalidating delivered raw."""

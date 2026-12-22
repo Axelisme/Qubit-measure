@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled, SamplingIdentity
 from zcu_tools.simulate.rounding import shot_layout
 
+from ._event_cache import EventPlanCache
 from ._path_sampling import EventPlanMemo, physical_shots
 from .projection import ProjectionChain, ProjectionReadout
 from .readout_batch import ReadoutBatch
@@ -134,10 +135,12 @@ class RawPlanOwner:
 
     An acquire session creates one owner and serves integrated rounds through
     bind. It calls retire when the current batch is discarded or the acquire
-    ends, independently of any source preparation cache.
+    ends, independently of any source preparation cache. Optional cache shares
+    only noiseless tables with other live owners in the same environment.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, cache: EventPlanCache | None = None) -> None:
+        self._cache = cache
         self._lock = Lock()
         self._active: tuple[PreparedRawShots, EventPlanMemo] | None = None
 
@@ -154,7 +157,7 @@ class RawPlanOwner:
             if active is None or active[0] is not prepared:
                 if active is not None:
                     active[1].retire()
-                active = self._active = (prepared, EventPlanMemo())
+                active = self._active = (prepared, EventPlanMemo(self._cache))
         source = ADCRawShots(prepared, identity)
         # Keep the memo tied to this binding, not copied by dataclasses.replace.
         object.__setattr__(source, "_memo", active[1])

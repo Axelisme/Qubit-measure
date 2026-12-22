@@ -848,6 +848,7 @@ class SingleFluxoniumSource:
         if self._session is not None:
             self._session.invalidate()
         self._clear()
+        self.preparation_cache.event_plans.resize(0)
         self._structure = None
         self._structure_key = None
         self.engine.close()

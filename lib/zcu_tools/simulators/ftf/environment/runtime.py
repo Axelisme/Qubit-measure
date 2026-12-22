@@ -358,7 +358,7 @@ class FTFAcquire:
         self.request = request
         self._snapshot: EnvironmentSnapshot | None = None
         self._prepared: _Prepared | None = None
-        self._raw_plans = RawPlanOwner()
+        self._raw_plans = RawPlanOwner(cache=source.preparation_cache.event_plans)
         self.routing: list[PathDiagnostics] = []
         self._stark_limits: dict[
             tuple[int, int], dict[tuple[int, float, float], float]
@@ -822,7 +822,7 @@ class FTFSource:
     opens a session only when its request object changes, preserving preparation
     across equal-snapshot full-batch rounds. The engine survives acquires.
     preparation_cache is a zcu_tools.simulators.preparation_cache.PreparationCache
-    with a default 4 GiB budget. It holds read-only probabilities, conditionals,
+    with a default 12 GiB budget. It holds read-only probabilities, conditionals,
     content mappings, path
     diagnostics, deterministic integrated samplers and their routing facts.
     Exact current C1 content, layout, mode, reps and readout values select entries.
@@ -1164,6 +1164,7 @@ class FTFSource:
             self._facts.close()
         self._facts = None
         self._clear_preparations()
+        self.preparation_cache.event_plans.resize(0)
         self._photon_tables.clear()
         self.envelope_encoder.clear()
         self._closed = True
