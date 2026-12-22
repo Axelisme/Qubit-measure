@@ -476,9 +476,10 @@ def _planned_changes(
             parser.error(f"--plan: no tracked file at or below {target}")
         changed |= below
     paths = tuple(sorted(changed))
-    return _Changes(
-        paths, _read(root, [path for path in paths if path.endswith(".py")]), {}
-    )
+    # Other files define no names; empty text still makes their paths search terms.
+    before = dict.fromkeys(paths, "")
+    before.update(_read(root, [path for path in paths if path.endswith(".py")]))
+    return _Changes(paths, before, {})
 
 
 def _comparison_base(parser: argparse.ArgumentParser, root: Path, ref: str) -> str:
@@ -504,8 +505,8 @@ def main(argv: list[str] | None = None) -> int:
     `doc_relations.py --plan <path>...` prints the same report before any diff
     exists. Paths are repo-relative tracked files or directories; every tracked
     file at or below them counts as about to be moved or removed, so all their
-    public names are searched as removed names. Exits with code 2 when a path
-    has no tracked file.
+    paths are searched, and all public names of the Python files as removed
+    names. Exits with code 2 when a path has no tracked file.
 
     `doc_relations.py --check` runs check_references over every tracked
     Markdown document, prints `<path>:<line>: <reason>` per violation and

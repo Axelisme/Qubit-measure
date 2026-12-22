@@ -28,6 +28,14 @@ from tests._session_logging import isolated_session_logging
 
 
 @pytest.fixture(autouse=True)
+def restore_thread_switch_interval():
+    """Restore the interpreter setting that launching a GUI changes for its process."""
+    before = sys.getswitchinterval()
+    yield
+    sys.setswitchinterval(before)
+
+
+@pytest.fixture(autouse=True)
 def restore_plotting_shutdown_state():
     """Restore the shared qapp after exercising standalone process shutdown."""
     # Production must keep shutdown=True through interpreter finalization.

@@ -117,7 +117,8 @@ class RBStateDecayFit:
     decay_time_variance: float
     """First-order variance of decay_time, Cliffords².
 
-    It scales the supplied errors by the reduced chi-square of this fit.
+    The reduced chi-square of this fit multiplies it, so only the ratios between
+    the supplied errors matter, not their absolute size.
     """
 
 
@@ -201,7 +202,12 @@ def fit_state_decay(
         p=p,
         amplitudes=amplitudes,
         offsets=offsets,
-        curves=amplitudes[:, None] * p**xs + offsets[:, None],
+        curves=np.array(
+            [
+                _decay_model(xs, p, a, b)
+                for a, b in zip(amplitudes, offsets, strict=True)
+            ]
+        ),
         decay_time=decay_time,
         decay_time_variance=(decay_time**2 / p) ** 2 * fit.variance("p"),
     )

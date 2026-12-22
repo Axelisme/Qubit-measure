@@ -29,9 +29,9 @@ if TYPE_CHECKING:
     from zcu_tools.gui.lifetime import LifetimeScope
 
 
-# Every status request hands work between threads several times. While a worker runs pure
-# Python, such as compiling an RB program, each handoff waits this long for its turn;
-# CPython's default of 5 ms adds up to about 0.3 s per request.
+# A status request hands work between threads many times. While a worker runs pure Python,
+# such as compiling an RB program, each handoff waits this long for its turn. With
+# CPython's default of 5 ms, one request took about 0.3 s.
 _THREAD_SWITCH_INTERVAL_S = 0.0005
 
 

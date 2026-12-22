@@ -1047,7 +1047,7 @@ class Controller:
         return self._services.results_index.watch(listener)
 
     def query_results(self, entry: str | None = None) -> ResultsIndex:
-        """Synchronously return a fresh, complete, detached RPC query snapshot.
+        """Synchronously scan the disk and return a detached RPC query snapshot.
 
         entry limits the scan to that Database entry; None scans all of them. An
         absent entry gives an empty snapshot, and a name that is not a single

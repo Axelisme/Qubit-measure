@@ -54,7 +54,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
                     JsonType.INTEGER,
                     required=False,
                     default=DEFAULT_LISTED_RUNS,
-                    description="Most runs to return; other values are invalid_params.",
+                    description=f"Most runs to return, {DEFAULT_LISTED_RUNS} if omitted; "
+                    "values outside the range are invalid_params.",
                     minimum=1,
                     maximum=MAX_LISTED_RUNS,
                 ),

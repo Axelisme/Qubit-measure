@@ -47,11 +47,11 @@ def h_results_list(
         index = adapter.ctrl.query_results(entry)
     except ValueError as exc:
         raise RemoteError(ErrorCode.INVALID_PARAMS, str(exc)) from exc
+    name = experiment.casefold().strip()
     matching = [
         run
         for run in index.runs
-        if experiment.casefold() in (run.experiment or "").casefold()
-        and run.matches_search(search)
+        if name in (run.experiment or "").casefold() and run.matches_search(search)
     ]
     # A run_id starts with its UTC start time, so its order is the time order.
     matching.sort(key=lambda run: run.run_id or "", reverse=True)

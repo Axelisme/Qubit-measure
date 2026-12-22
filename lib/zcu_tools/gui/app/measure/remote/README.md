@@ -162,14 +162,14 @@ Run 不自動存資料。`tab.save_data`／`tab.save_artifacts` 同步將完整�
 
 `results.list` 回 `{total, runs, issues}`，每次重新掃描，不取 GUI 瀏覽器索引。無 Database 時 `total` 為 0，兩個陣列為空，不必開 entry。掃描範圍、資料來源和壞檔隔離見 [Measure〈Results index〉](../results.md#results-index)。
 
-四個參數都可省略，同時給就全部要符合：
+四個參數都可省略。省略篩選就不限制，同時給就全部要符合：
 
-| 參數 | 預設 | 意義 |
-| --- | --- | --- |
-| `entry` | 全部 | Database entry 的完整名稱，只掃這個 entry；不存在時回 0 筆，不是單段名稱回 `invalid_params` |
-| `experiment` | 全部 | 實驗名稱包含這段文字，不分大小寫 |
-| `search` | 全部 | 身分、角色、cfg 與 analysis 的文字包含這段文字，規則與瀏覽器的搜尋框相同 |
-| `limit` | 20 | 最多回幾筆，1–50；超出範圍回 `invalid_params` |
+| 參數 | 意義 |
+| --- | --- |
+| `entry` | Database entry 的完整名稱，只掃這個 entry；不存在時回 0 筆，不是單段名稱回 `invalid_params` |
+| `experiment` | 實驗名稱包含這段文字，不分大小寫 |
+| `search` | 身分、角色、cfg 與 analysis 的文字包含這段文字，規則與瀏覽器的搜尋框相同 |
+| `limit` | 最多回幾筆，預設與上限見 [`results_types.py`](results_types.py)；超出範圍回 `invalid_params` |
 
 `total` 是符合條件的總筆數，大於 `runs` 的長度表示清單被截斷；沒有翻頁，要再加條件。`runs` 依 `run_id` 新的在前，沒有 `run_id` 的排最後。
 

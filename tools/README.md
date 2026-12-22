@@ -94,7 +94,7 @@ uv run --directory . --no-sync -- python tools/gate.py --base "$base"
 
 比較模式取 `$base` 和 `HEAD` 的 merge-base，包含候選尚未提交的改動。`related:` 來自 README chain 和 ADR 關係，`hit:` 來自 Python 名稱、路徑或補給的 `--term`。遇到 `too many:` 就換精確的詞。舊討論與退役 ADR 不進這份影響報表；討論索引仍列。每筆怎麼處置見[文件之間的關聯](../docs/documentation.md#文件之間的關聯)。
 
-`--plan <路徑>...` 不需要 diff，供規劃時使用。它把指定的檔案，或目錄下所有已追蹤的檔案，當成即將搬走，用同一格式列出 README chain、引用的 ADR，以及提到這些路徑和公開名稱的文件。路徑相對於 repo root；底下沒有已追蹤檔案時回傳 2。
+`--plan <路徑>...` 不需要 diff，供規劃時使用。它把指定的檔案，或目錄下所有已追蹤的檔案，當成即將搬走，用同一格式列出 README chain、引用的 ADR，以及提到這些路徑和公開名稱的文件。常被連結的 README 容易變成一行 `too many:`，要看是哪些文件就調高 `--max-hits`。路徑相對於 repo root；底下沒有已追蹤檔案時回傳 2。
 
 `--check` 是全樹連結檢查，不比 base。它也檢查舊討論與退役 ADR 的連結，但不查這兩類文件內的 `ADR-NNNN` 引用。其他文件的 `ADR-NNNN` 在程式碼圍欄內也照查；圍欄內的示例連結不查。相對連結要指向已追蹤的檔案或含已追蹤檔案的目錄，Markdown fragment 要有對應標題或顯式錨點，不釘 Python 行號。出錯列 `path:line: reason`。語法與掃描範圍見 [`doc_relations.py`](doc_relations.py)。
 

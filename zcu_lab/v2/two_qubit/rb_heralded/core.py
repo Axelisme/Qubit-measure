@@ -230,6 +230,7 @@ def _fit_states(
 
     # 1. The decays, and their scatter if other sequences had been drawn.
     fits = fit_seeds(np.arange(count))
+    reference_fit, interleaved_fit = fits
     rng = np.random.default_rng(options.bootstrap_seed)
     resampled = []
     for _ in range(options.bootstrap_samples):
@@ -244,8 +245,8 @@ def _fit_states(
         )
     low, high = np.quantile(resampled, [0.025, 0.975])
     estimate = rb_estimate(
-        fits[0].p,
-        fits[1].p,
+        reference_fit.p,
+        interleaved_fit.p,
         error_ci=(float(low), float(high)),
         n_paired_seeds=count,
         bootstrap_successes=len(resampled),

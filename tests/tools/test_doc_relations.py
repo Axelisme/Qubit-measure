@@ -474,12 +474,32 @@ def test_main_lists_what_moving_a_tracked_path_would_touch_without_a_diff(
 
     assert main(["--plan", planned, "--root", str(tmp_path), "--term", "differ"]) == 0
 
-    readme = "pkg/README.md" if planned != "pkg/plan.py" else "pkg/plan.py"
+    first_moved = "pkg/plan.py" if planned == "pkg/plan.py" else "pkg/README.md"
     assert capsys.readouterr().out.splitlines() == [
         "related: docs/adr/0063-owner.md  (ADR-0063 cited by pkg/README.md)",
-        f"related: pkg/README.md  (README chain of {readme})",
+        f"related: pkg/README.md  (README chain of {first_moved})",
         "hit: docs/guide.md:1: Plan (removed name): `Plan` and `Other` differ.",
         "hit: docs/guide.md:1: differ (given): `Plan` and `Other` differ.",
+    ]
+
+
+def test_main_plan_finds_links_to_documents_and_images_that_would_move(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg/README.md").write_text("Notes.\n", encoding="utf-8")
+    (tmp_path / "pkg/plot.png").write_bytes(b"\x89PNG\xff")
+    (tmp_path / "guide.md").write_text(
+        "[Notes](pkg/README.md)\n![Plot](pkg/plot.png)\n", encoding="utf-8"
+    )
+    _commit_base(tmp_path)
+
+    assert main(["--plan", "pkg", "--root", str(tmp_path)]) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if line.startswith("hit:")] == [
+        "hit: guide.md:1: pkg/README.md (changed path): [Notes](pkg/README.md)",
+        "hit: guide.md:2: pkg/plot.png (changed path): ![Plot](pkg/plot.png)",
     ]
 
 

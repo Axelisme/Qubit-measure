@@ -196,7 +196,7 @@ def test_results_list_projects_native_runs_and_saved_artifact_selectors(
         ({"entry": "absent"}, []),
         # Substring of the name, ignoring case. A run without metadata has no name.
         (
-            {"experiment": "UX/sc"},
+            {"experiment": " UX/sc "},
             ["20261008T000000Z-bbbbbb", "20261008T000000Z-aaaaaa"],
         ),
         ({"experiment": "scan_"}, []),

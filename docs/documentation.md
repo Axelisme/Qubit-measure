@@ -37,7 +37,7 @@ Tracked 檔案所依賴的腳本、工具、資料與證據要能從 git 或外�
 
 改設計時直接改 home，並更新同批受影響的引用。ADR、README 和專題文件用現在式寫現行設計。行為與限制隨實作更新，設計理由隨裁定更新。版本證據保留當時的環境與條件，不當作現行保證。舊設計從討論紀錄或 git 查。合併或拆分 ADR 時，將不用的舊編號移到 `docs/adr/retired/`，同一個改動更新所有引用，包括註解裡的 `ADR-NNNN`。
 
-規劃搬移或刪除模組時，先用 `tools/doc_relations.py --plan <路徑>...` 找出管轄它的 ADR 與提到它的文件，再定案。交付 tracked 程式改動前，以目標分支或指定參照為 `<base>`，用 `tools/doc_relations.py <base>` 找可能過時的文件。用 `--term` 補搜慣用名稱。交付紀錄對每筆 `related:` 或 `hit:` 寫處置：無關、已一致或已更新。見[報表的比較基準與排除範圍](../tools/README.md#document-relations)。
+交付 tracked 程式改動前，以目標分支或指定參照為 `<base>`，用 `tools/doc_relations.py <base>` 找可能過時的文件。用 `--term` 補搜慣用名稱。交付紀錄對每筆 `related:` 或 `hit:` 寫處置：無關、已一致或已更新。見[報表的比較基準與排除範圍](../tools/README.md#document-relations)。
 
 - 模組的 README 用 `ADR-NNNN` 列管轄它的 ADR。程式碼註解與記憶檔也用 `ADR-NNNN` 引用。
 - 引用另一篇 ADR 的特定規則時，直接連到該節。節名保持穩定；必須更名時，同批更新入鏈。
