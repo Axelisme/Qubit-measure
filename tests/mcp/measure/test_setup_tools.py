@@ -769,7 +769,7 @@ def test_device_setup_reports_native_terminal_outcome_and_snapshots(
 ):
     client, gui = complete_setup_client
     before = deepcopy(gui.device)
-    native = {"reason": "completed", "status": outcome, "feedback": {"native": [1, 2]}}
+    native = {"reason": "completed", "status": outcome}
     if outcome != "finished":
         native["error"] = {"reason": "driver_outcome", "message": "partial ramp"}
     client.transport.replies["operation.await"] = {"ok": True, "result": native}
@@ -780,7 +780,6 @@ def test_device_setup_reports_native_terminal_outcome_and_snapshots(
     assert result.data["status"] == outcome
     assert result.is_error == (outcome != "finished")
     assert result.data["operation"]["status"] == outcome
-    assert result.data["operation"]["feedback"] == native["feedback"]
     if outcome != "finished":
         assert result.data["operation"]["error"] == native["error"]
     assert result.data["before"]["device"] == before

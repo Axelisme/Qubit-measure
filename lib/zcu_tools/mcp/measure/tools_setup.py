@@ -148,8 +148,6 @@ class NativeSetupOperation(TypedDict):
     """Nonnegative time measured by wait, not guaranteed hardware duration."""
     error: NotRequired[NativeSetupOperationError | None]
     """Optional native error or null; missing is not filled in."""
-    feedback: NotRequired[_JsonValue]
-    """Opaque native feedback, not a physical-success interpretation."""
     progress: NotRequired[list[_JsonObject]]
     """Optional native progress objects, retained without conversion."""
     eta_s: NotRequired[float]

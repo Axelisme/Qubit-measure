@@ -150,7 +150,7 @@ def test_host_retains_adapter_record_and_native_load_never_refills_input(
         plots=Plots(NonPresentingHost()),
     )
     assert host.background.quiesce()
-    outcome = host.handles.poll(token)
+    outcome = host.handles.outcome(token)
     assert outcome is not None and outcome.status == "finished", outcome
     acquired = require_record(state.get_tab("tab").run)
     assert acquired.cfg == returned[0].cfg

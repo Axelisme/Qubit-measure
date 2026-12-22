@@ -31,7 +31,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             "or pending. Agents wait with the fixed wait(op) tool, which asks again "
             "until the end. MCP translates "
             "the exposed op handle to a GUI-local operation_id. Unknown or evicted "
-            "ids fail; terminal failure and Stop feedback are returned as data. "
+            "ids fail; a failed or cancelled end is returned as data. "
             "A failed Run can still retain its data. Read result_state.available "
             "for availability and result_state.stop_requested for accepted stops.",
             (

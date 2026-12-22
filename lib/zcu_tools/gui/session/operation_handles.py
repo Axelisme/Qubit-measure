@@ -1,37 +1,19 @@
-"""OperationHandles — the async-operation Handle/Cancel facet (ADR-0066).
+"""OperationHandles — every operation the session started, addressed by token.
 
-Owns the operation *lifecycle*, independent of how the work executes
-(BackgroundRunner) and of hardware *exclusion* (OperationGate). It mints the
-operation token (= ``operation_id``) and exposes the three async verbs over it:
-``await_outcome`` (off-main blocking wait), ``poll`` (non-blocking), ``cancel``
-(async stop request). Settled tokens are retained briefly (LRU) so a late
-waiter still returns.
-
-Cross-thread interaction uses a per-operation ``OperationChannel`` (ADR-0066):
-a single ordered FIFO carrying typed events (Settled / Stop).
-This replaces the ADR-0023 FeedbackInbox + poll-loop await-combine: signal
-ordering is guaranteed by the single queue (ordered within this channel), and
-``Queue.get(timeout)`` wakes immediately on enqueue (no 2s poll delay).
-
-Composition (ADR-0066): a hardware op (run / device / connect) takes a handle
-here AND registers an ``OperationGate`` exclusion under the *same* token; an
-analyze / interactive op takes only a handle (no exclusion). The terminal path
-settles the handle here, then frees the exclusion (if any).
-
-Session-core (``gui/session``): the handle lifecycle carries zero
-operation-kind knowledge, so it is shared verbatim by every session-driving
-app; each app keeps its own ``OperationGate`` exclusion policy.
+An operation is a state that ends once: it runs until ``settle`` records how it
+ended, and that end never changes. Any number of threads may read or wait for it.
+How the work runs (OperationRunner) and which hardware it holds (OperationGate)
+are decided elsewhere under the same token; see ADR-0066.
 """
 
 from __future__ import annotations
 
 import logging
-import queue
-import threading
 import time
-from collections import OrderedDict
+from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from concurrent.futures import Future
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from zcu_tools.gui.event_bus import EventOrigin, OriginKind
@@ -44,36 +26,26 @@ logger = logging.getLogger(__name__)
 # runtime-specific executor adapter.
 NO_RESULT: Any = object()
 
-# Upper bound on how many settled operations are retained so that
-# ``await_outcome`` can return immediately for an operation that finished before
-# the caller began waiting. LRU-evicted past this — eviction only degrades a
-# late waiter to "treat as already-done" (still correct, just non-blocking and
-# losing the recorded outcome, which then reads as a default 'finished').
-_DONE_EVENT_LIMIT = 32
+# Ended operations stay readable for late readers; past this the oldest is dropped.
+_ENDED_LIMIT = 32
 
-OperationStatus = Literal["pending", "finished", "failed", "cancelled"]
-
-# Reason tag for AwaitResult: what caused await_outcome to return.
-AwaitReason = Literal["completed", "timeout"]
+# Asks the work to stop, without waiting for it (e.g. ``stop_event.set``).
+CancelHook = Callable[[], None]
 
 
 @dataclass(frozen=True)
 class OperationOutcome:
-    """The terminal result of an async operation, as a neutral value.
+    """How an operation ended, without its result.
 
-    Carries only success/failure/cancellation + an error message — never a
-    result payload (run results / soc handles are read via their own snapshot /
-    query paths, not through the operation handle). ``OperationHandles`` never
-    interprets ``status``; it is carried verbatim to the awaiter.
-
-    status is pending, finished, failed or cancelled. error is an optional
-    failure message; from_exception sets it to repr(error), including the
-    exception type when its message is empty. Other callers supply their own
-    reason string. Failed outcomes require a non-empty error message and raise
-    ValueError otherwise. None is allowed for other statuses.
+    status is finished, failed or cancelled. error is the failure message;
+    from_exception sets it to repr(error), including the exception type when its
+    message is empty. Other callers supply their own reason string. Failed
+    outcomes require a non-empty error message and raise ValueError otherwise.
+    None is allowed for other statuses. Run results and SoC handles are read from
+    their own owners, not from here.
     """
 
-    status: OperationStatus
+    status: Literal["finished", "failed", "cancelled"]
     error: str | None = None
 
     def __post_init__(self) -> None:
@@ -89,207 +61,6 @@ class OperationOutcome:
         This conversion does not classify the exception or change its traceback.
         """
         return cls("failed", repr(error))
-
-
-@dataclass(frozen=True)
-class AwaitResult:
-    """The result of one ``await_outcome`` call (ADR-0066).
-
-    ``reason`` distinguishes two return paths:
-    - ``'completed'``: the operation settled. ``outcome`` is set; a cancelled
-      outcome may carry ``feedback``, the accumulated Stop reason.
-    - ``'timeout'``: the bounded wait elapsed without settling. The operation
-      remains running, ``outcome`` and ``feedback`` are None.
-    A completed result without an outcome raises ValueError.
-    """
-
-    reason: AwaitReason
-    outcome: OperationOutcome | None = None
-    feedback: str | None = None
-
-    def __post_init__(self) -> None:
-        if self.reason == "completed" and self.outcome is None:
-            raise ValueError("AwaitResult with reason='completed' must have outcome")
-
-
-# ---------------------------------------------------------------------------
-# OperationChannel — per-operation single ordered event queue (ADR-0066)
-# ---------------------------------------------------------------------------
-
-# Cancel hook: called by stop() after enqueueing Stop; encapsulates how
-# cancellation actually interrupts the work (run/device = stop_event.set;
-# interactive = cancel_interactive; uncancellable = None).
-CancelHook = Callable[[], None]
-
-
-@dataclass(frozen=True)
-class Settled:
-    """The operation reached its terminal state (set by the worker)."""
-
-    outcome: OperationOutcome
-
-
-@dataclass(frozen=True)
-class Stop:
-    """A cancel request with an optional reason string."""
-
-    reason: str | None
-
-
-ChannelEvent = Settled | Stop
-
-
-def _join_reasons(a: str | None, b: str | None) -> str | None:
-    """None-safe newline join; returns None when both are None."""
-    if a is None and b is None:
-        return None
-    if a is None:
-        return b
-    if b is None:
-        return a
-    return f"{a}\n{b}"
-
-
-class OperationChannel:
-    """Per-operation ordered event FIFO (ADR-0066).
-
-    Producer interface (non-blocking, any thread):
-    - ``settle(outcome)`` — set-once terminal; idempotent.
-    - ``stop(reason)`` — enqueue Stop FIRST, then invoke cancel_hook.
-      Order is critical: the Settled event from the hook lands after Stop,
-      so the consumer folds reason correctly (see ADR-0066 ordering).
-
-    Consumer interface (single consumer, blocking with timeout):
-    - ``consume(timeout)`` — fold events into an AwaitResult.
-    - ``settled_outcome()`` — non-blocking poll (returns _settled or None).
-    """
-
-    def __init__(self, cancel_hook: CancelHook | None = None) -> None:
-        self._q: queue.Queue[ChannelEvent] = queue.Queue()
-        self._cancel_hook = cancel_hook
-        # Set-once terminal outcome; guarded by _lock for producer idempotency.
-        self._settled: OperationOutcome | None = None
-        self._lock: threading.Lock = threading.Lock()
-        # Consumer-private latch: accumulated Stop reasons from past Stop events.
-        self._pending_stop_reason: str | None = None
-
-    @property
-    def can_cancel(self) -> bool:
-        """True when a cancel hook is registered (this op is cancellable).
-
-        Pure read — never triggers the hook; used by
-        OperationHandles.has_cancel_hook() for operation cancellation checks
-        without any op-kind knowledge in this layer (ADR-0066).
-        """
-        return self._cancel_hook is not None
-
-    # ------------------------------------------------------------------
-    # Producer interface (non-blocking)
-    # ------------------------------------------------------------------
-
-    def settle(self, outcome: OperationOutcome) -> None:
-        """Mark the channel terminal (set-once, idempotent).
-
-        Lock is held only for the set-once guard; the enqueue happens outside
-        so the lock is never held while blocking.
-        """
-        with self._lock:
-            if self._settled is not None:
-                return  # idempotent: already settled
-            self._settled = outcome
-        self._q.put(Settled(outcome))
-
-    def stop(self, reason: str | None) -> None:
-        """Request cancellation: enqueue Stop BEFORE invoking cancel_hook.
-
-        The ordering guarantee ensures that if the cancel_hook causes the
-        worker to settle immediately (interactive direct-settle), the Settled
-        event arrives *after* Stop in the queue, so consume() sees Stop first
-        and latches the reason before folding the Settled.
-        """
-        self._q.put(Stop(reason))
-        if self._cancel_hook is not None:
-            try:
-                self._cancel_hook()
-            except Exception:
-                logger.exception("operation cancel hook failed")
-
-    # ------------------------------------------------------------------
-    # Consumer interface (single consumer assumed)
-    # ------------------------------------------------------------------
-
-    def settled_outcome(self) -> OperationOutcome | None:
-        """Non-blocking poll: return the settled outcome if known, else None."""
-        return self._settled
-
-    def consume(self, timeout: float) -> AwaitResult:
-        """Block until a returnable event arrives or ``timeout`` elapses.
-
-        Events are consumed in strict arrival order — the queue's total order IS
-        the resolution of every race (ADR-0066). One call returns at the first
-        returnable event:
-        - ``Settled`` → completed (feedback only when status=='cancelled' and a
-          Stop reason was latched).
-        - ``Stop(reason)`` → latch reason into _pending_stop_reason, keep going.
-        - timeout → return timeout.
-
-        Queued events are processed non-blockingly first so pending Stop
-        reasons are folded before the terminal fast-path. A terminal channel
-        can be consumed again without blocking.
-        """
-        deadline = time.monotonic() + timeout
-
-        while True:
-            # 1) Drain queued Stop reasons before the terminal fast-path.
-            try:
-                event = self._q.get_nowait()
-            except queue.Empty:
-                event = None
-            if event is not None:
-                result = self._process_event(event)
-                if result is not None:
-                    return result
-                continue
-
-            # 2) Queue momentarily empty. If terminally settled, return now —
-            #    idempotent re-consume of a finished op never blocks.
-            if self._settled is not None:
-                return self._make_completed(self._settled)
-
-            # 3) Not settled and nothing queued: block for the next event.
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                return AwaitResult(reason="timeout")
-            try:
-                event = self._q.get(timeout=remaining)
-            except queue.Empty:
-                return AwaitResult(reason="timeout")
-            result = self._process_event(event)
-            if result is not None:
-                return result
-            # else: latched a Stop — loop.
-
-    def _process_event(self, event: ChannelEvent) -> AwaitResult | None:
-        """Fold a terminal event or latch a Stop reason and keep consuming."""
-        if isinstance(event, Settled):
-            return self._make_completed(event.outcome)
-        self._pending_stop_reason = _join_reasons(
-            self._pending_stop_reason, event.reason
-        )
-        return None
-
-    def _make_completed(self, outcome: OperationOutcome) -> AwaitResult:
-        """Build a completed AwaitResult; attach pending_stop_reason only for
-        cancelled outcomes (Stop surfaces as {cancelled, feedback})."""
-        feedback: str | None = None
-        if outcome.status == "cancelled" and self._pending_stop_reason is not None:
-            feedback = self._pending_stop_reason
-        return AwaitResult(reason="completed", outcome=outcome, feedback=feedback)
-
-
-# ---------------------------------------------------------------------------
-# OperationHandles — channel registry (ADR-0066)
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -310,33 +81,32 @@ class ActiveOperation:
     elapsed_s: float
 
 
-@dataclass(frozen=True)
-class _OperationRecord:
-    channel: OperationChannel
+@dataclass
+class _Operation:
     origin: EventOrigin
     kind: str
     note: str
     tab: str | None
+    cancel_hook: CancelHook | None
     started_at: float
-    finished_at: float | None = None
-
-    def elapsed_at(self, now: float) -> float:
-        end = self.finished_at if self.finished_at is not None else now
-        return max(0.0, end - self.started_at)
+    ended_at: float | None = None
+    end: Future[OperationOutcome] = field(default_factory=Future)
 
 
 class OperationHandles:
-    """Async-operation handles keyed by token: create / settle / await / poll /
-    cancel (ADR-0066). Each operation gets its own ``OperationChannel`` (ADR-0066)
-    for cross-thread interaction; no shared FeedbackInbox or poll-loop."""
+    """Start, end, cancel and watch operations by token.
+
+    create, settle, cancel, cancel_all, active_operations and live_count run on
+    the owner thread. outcome, wait, event_origin and elapsed_seconds work from
+    any thread. The last 32 ended operations stay readable; a token that is older
+    or was never created raises KeyError, except in elapsed_seconds.
+    """
 
     def __init__(self) -> None:
         self._next_token = 1
-        # Live (pending) operations: token -> operation record.
-        self._live: dict[int, _OperationRecord] = {}
-        # Settled operations, retained briefly (LRU) so a caller awaiting after
-        # settle still returns the outcome immediately.
-        self._done: OrderedDict[int, _OperationRecord] = OrderedDict()
+        self._operations: dict[int, _Operation] = {}
+        # Tokens of ended operations, oldest first.
+        self._ended: deque[int] = deque()
 
     def create(
         self,
@@ -347,68 +117,32 @@ class OperationHandles:
         note: str,
         tab: str | None = None,
     ) -> int:
-        """Mint an operation token and open its channel (pending).
+        """Start tracking one operation and return its token.
 
         Record the initiating origin, category, nonblank display note and
-        owning tab ID (or None). A blank note raises ValueError before opening.
-
-        ``cancel_hook`` is the callable invoked by ``stop()`` after enqueueing
-        the Stop event; it encapsulates how cancellation interrupts the work:
-        - run / device setup: ``stop_event.set``
-        - interactive analyze: ``cancel_interactive`` direct-settle callable
-        - uncancellable (connect, FIT-analyze): ``None``
-
-        Returns the token (operation_id).
+        owning tab ID (or None). A blank note raises ValueError.
+        cancel_hook asks the work to stop; it may settle the operation itself.
+        None means the operation cannot be cancelled.
         """
         if not note.strip():
             raise ValueError("operation note must not be blank")
         token = self._next_token
         self._next_token += 1
-        self._live[token] = _OperationRecord(
-            channel=OperationChannel(cancel_hook),
+        self._operations[token] = _Operation(
             origin=origin,
             kind=kind,
             note=note,
             tab=tab,
+            cancel_hook=cancel_hook,
             started_at=time.monotonic(),
         )
         logger.debug("operation create: token=%d", token)
         return token
 
-    def event_origin(self, token: int) -> EventOrigin:
-        """Return the captured origin projected onto this operation token.
-
-        Both live and retained-done records preserve attribution. Unknown or
-        evicted tokens fail fast instead of inventing a default origin.
-        """
-        record = self._record(token)
-        if record is None:
-            raise KeyError(f"unknown or evicted operation token: {token}")
-        return replace(record.origin, operation_id=str(token))
-
-    def elapsed_seconds(self, token: int) -> float | None:
-        """Elapsed lifetime of one known operation, independent of its bars."""
-        record = self._record(token)
-        if record is None:
-            return None
-        return record.elapsed_at(time.monotonic())
-
     def settle(self, token: int, outcome: OperationOutcome) -> None:
-        """Mark the operation terminal: settle its channel and retain (LRU).
-
-        The channel is published to ``_done`` BEFORE being retracted from
-        ``_live`` so the token is always reachable in at least one dict — there
-        is no window where a concurrent ``await_outcome`` / ``poll`` sees it in
-        neither and falls through to the default 'finished' (which would
-        misreport a cancelled/failed terminal). See ADR-0066.
-        """
-        record = self._live.get(token)
-        if record is None:
-            # Already settled (idempotent) or never created — still delegate
-            # to the retained channel if present (idempotent settle on channel).
-            record = self._done.get(token)
-            if record is not None:
-                record.channel.settle(outcome)
+        """End the operation and wake every waiter. A second call changes nothing."""
+        operation = self._operation(token)
+        if operation.end.done():
             return
         if outcome.status == "finished":
             logger.info("operation settle: token=%d status=%s", token, outcome.status)
@@ -419,133 +153,87 @@ class OperationHandles:
                 outcome.status,
                 outcome.error,
             )
-        record.channel.settle(outcome)
-        # Publish to _done first, then retract from _live (never "neither").
-        self._done[token] = replace(record, finished_at=time.monotonic())
-        self._live.pop(token, None)
-        # The just-settled token is most-recent, so LRU eviction never drops it.
-        while len(self._done) > _DONE_EVENT_LIMIT:
-            self._done.popitem(last=False)
+        operation.ended_at = time.monotonic()
+        operation.end.set_result(outcome)
+        self._ended.append(token)
+        if len(self._ended) > _ENDED_LIMIT:
+            del self._operations[self._ended.popleft()]
 
-    def cancel(self, token: int) -> None:
-        """Request the operation stop (via its cancel hook); returns immediately.
+    def cancel(self, token: int) -> bool:
+        """Ask a running operation to stop, without waiting for it.
 
-        Async notification, not a wait: the caller polls/awaits for the actual
-        terminal outcome. A no-op for an unknown/settled token or one with no
-        cancel_hook (e.g. connect has no cancellation point).
+        Return False when it already ended or cannot be cancelled. True means the
+        request was made; the work still decides how it ends. A failing hook is
+        logged, not raised.
         """
-        record = self._live.get(token)
-        if record is not None:
-            logger.info("operation cancel: token=%d", token)
-            record.channel.stop(None)
-
-    def stop(self, token: int, reason: str | None = None) -> None:
-        """Request cancel with an optional reason string.
-
-        The reason string surfaces in the AwaitResult.feedback of the
-        subsequent completed(cancelled) result.
-        A no-op for an unknown/settled token.
-        """
-        record = self._live.get(token)
-        if record is not None:
-            logger.info("operation stop: token=%d reason=%r", token, reason)
-            record.channel.stop(reason)
+        operation = self._operation(token)
+        if operation.end.done() or operation.cancel_hook is None:
+            return False
+        logger.info("operation cancel: token=%d", token)
+        try:
+            operation.cancel_hook()
+        except Exception:
+            logger.exception("operation cancel hook failed")
+        return True
 
     def cancel_all(self) -> list[int]:
-        """Cancel every live operation; return their tokens (for poll/await)."""
-        tokens = list(self._live.keys())
+        """Ask every running operation to stop; return the tokens that were running.
+
+        The list includes operations that cannot be cancelled.
+        """
+        tokens = [operation.op for operation in self.active_operations()]
         logger.info("operation cancel_all: %d live ops", len(tokens))
         for token in tokens:
             self.cancel(token)
         return tokens
 
-    def await_outcome(self, token: int, timeout: float) -> AwaitResult | None:
-        """Block until the token settles or the timeout in seconds elapses.
+    def outcome(self, token: int) -> OperationOutcome | None:
+        """Return how the operation ended, or None while it runs. Never blocks."""
+        end = self._operation(token).end
+        return end.result() if end.done() else None
 
-        Thread-safe; for off-main blocking handlers. Returns:
-        - ``AwaitResult(reason='completed', outcome=<outcome>)`` when the
-          operation settles (terminal). Never None on this path.
-        - ``AwaitResult(reason='timeout', ...)`` when the bounded ``timeout``
-          elapses without completion (non-terminal).
-        - ``None`` is never returned (kept as a contract break note; all callers
-          must handle AwaitResult).
+    def wait(self, token: int) -> OperationOutcome:
+        """Block until the operation ends and return how.
 
-        ADR-0066: the channel's consume() method handles all folding logic.
-        A token with no live or retained channel is treated as already-done.
+        For worker threads only: the owner thread ends operations, so waiting
+        there never returns.
         """
-        # Check live first, then retained.
-        record = self._record(token)
-        if record is None:
-            # Unknown token: treat as already-done (finished).
-            return AwaitResult(reason="completed", outcome=OperationOutcome("finished"))
-        return record.channel.consume(timeout)
+        return self._operation(token).end.result()
 
-    def await_known_outcome(self, token: int, timeout: float) -> AwaitResult:
-        """Await one known handle. Unknown/evicted tokens are errors, not success.
+    def event_origin(self, token: int) -> EventOrigin:
+        """Return who started the operation, labelled with its token."""
+        return replace(self._operation(token).origin, operation_id=str(token))
 
-        Resolve the record once before blocking so LRU eviction of other done
-        handles cannot turn a valid in-flight wait into an invented outcome.
-        The older await_outcome/poll contract remains available to other apps.
-        """
-        record = self._record(token)
-        if record is None:
-            raise KeyError(f"unknown or evicted operation token: {token}")
-        return record.channel.consume(timeout)
-
-    def known_outcome(self, token: int) -> OperationOutcome | None:
-        """Non-blocking pending/terminal read that rejects unknown handles."""
-        record = self._record(token)
-        if record is None:
-            raise KeyError(f"unknown or evicted operation token: {token}")
-        return record.channel.settled_outcome()
-
-    def poll(self, token: int) -> OperationOutcome | None:
-        """Non-blocking: outcome if settled, None if still pending, default
-        'finished' if unknown. Reads the channel's set-once ``_settled`` (the
-        source of truth) rather than dict membership, so the brief settle window
-        where the token is in both ``_live`` and ``_done`` still reports the
-        true outcome instead of a stale 'pending'."""
-        record = self._record(token)
-        if record is None:
-            return OperationOutcome("finished")
-        return record.channel.settled_outcome()
-
-    def has_cancel_hook(self, token: int) -> bool:
-        """Return True when the token's channel has a cancel hook registered.
-
-        Checks _live first, then _done (a token settling between the caller
-        reading the active token and this call is still reachable). Returns
-        False for unknown tokens — they have no hook by definition.
-
-        Used by OperationControlFacet to check cancellation capability without
-        op-kind knowledge in this layer (ADR-0066). Never triggers the hook.
-        """
-        record = self._record(token)
-        if record is None:
-            return False
-        return record.channel.can_cancel
-
-    def _record(self, token: int) -> _OperationRecord | None:
-        record = self._live.get(token)
-        if record is None:
-            record = self._done.get(token)
-        return record
+    def elapsed_seconds(self, token: int) -> float | None:
+        """Seconds since the start, fixed once it ends. None for an unknown token."""
+        operation = self._operations.get(token)
+        if operation is None:
+            return None
+        end = time.monotonic() if operation.ended_at is None else operation.ended_at
+        return end - operation.started_at
 
     def active_operations(self) -> tuple[ActiveOperation, ...]:
-        """Snapshot every pending handle on the owner thread, in opening order."""
+        """List every running operation in opening order."""
         now = time.monotonic()
         return tuple(
             ActiveOperation(
                 token,
-                record.tab,
-                record.kind,
-                record.origin.kind,
-                record.note,
-                round(record.elapsed_at(now), 2),
+                operation.tab,
+                operation.kind,
+                operation.origin.kind,
+                operation.note,
+                round(now - operation.started_at, 2),
             )
-            for token, record in self._live.items()
+            for token, operation in self._operations.items()
+            if not operation.end.done()
         )
 
     def live_count(self) -> int:
-        """Count all pending handles on the owner thread for window close."""
-        return len(self._live)
+        """Count the running operations."""
+        return len(self.active_operations())
+
+    def _operation(self, token: int) -> _Operation:
+        operation = self._operations.get(token)
+        if operation is None:
+            raise KeyError(f"unknown or evicted operation token: {token}")
+        return operation

@@ -162,7 +162,7 @@ def test_oversized_post_analysis_fails_before_replacing_previous_result(qapp):
     assert bg.last_work is not None and bg.last_on_done is not None
     bg.last_on_done(bg.last_work())
 
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "failed"
     assert outcome.error is not None and "summary.gg.excitation" in outcome.error
     assert len(failed) == 1 and "summary.gg.excitation" in failed[0][1]
@@ -345,7 +345,7 @@ def test_on_post_analyze_finished_updates_state(qapp):
     assert tab.post_analysis.plots["fit"] is figure
     assert tab.is_analyzing is False
     assert finished == [("tab1", post_result)]
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "finished"
     assert received == [
         TabInteractionFact.POST_ANALYZE_STARTED,
@@ -387,7 +387,7 @@ def test_on_post_analyze_failed_resets_state(qapp):
     assert state.get_tab("tab1").post_analysis.result is previous
     assert state.get_tab("tab1").post_analysis.source_operation_id == 900
     assert len(failed) == 1
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "failed"
     assert received == [
         TabInteractionFact.POST_ANALYZE_STARTED,
@@ -416,17 +416,17 @@ def test_two_tabs_settle_their_own_tokens(qapp):
     on_done_2 = bg.last_on_done
 
     assert token1 != token2
-    assert handles.poll(token1) is None
-    assert handles.poll(token2) is None
+    assert handles.outcome(token1) is None
+    assert handles.outcome(token2) is None
     assert handles.live_count() == 2
 
     r1 = {}
     assert on_done_1 is not None
     on_done_1(r1)
 
-    outcome1 = handles.poll(token1)
+    outcome1 = handles.outcome(token1)
     assert outcome1 is not None and outcome1.status == "finished"
-    assert handles.poll(token2) is None  # tab2 untouched
+    assert handles.outcome(token2) is None  # tab2 untouched
     assert state.get_tab("tab1").is_analyzing is False
     assert state.get_tab("tab2").is_analyzing is True
     assert handles.live_count() == 1
@@ -435,7 +435,7 @@ def test_two_tabs_settle_their_own_tokens(qapp):
     assert on_done_2 is not None
     on_done_2(r2)
 
-    outcome2 = handles.poll(token2)
+    outcome2 = handles.outcome(token2)
     assert outcome2 is not None and outcome2.status == "finished"
     assert handles.live_count() == 0
 
@@ -469,7 +469,7 @@ def test_on_post_analyze_finished_post_processing_raise_settles_failed(qapp):
     bg.last_on_done(post_result)
 
     assert state.get_tab("tab1").is_analyzing is False
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None
     assert outcome.status == "failed"
     assert outcome.error == repr(boom)

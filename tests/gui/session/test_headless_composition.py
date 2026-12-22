@@ -200,11 +200,11 @@ def test_session_core_connects_and_cancels_on_owner_thread(  # noqa: PLR0915
         ConnectRemoteRequest(ip="192.0.2.1", port=8888)
     )
     assert handles.live_count() == 1
-    assert handles.poll(success_token) is None
+    assert handles.outcome(success_token) is None
     assert len(gate.snapshot()) == 1
     assert gate.snapshot()[0].note == "connect SoC at 192.0.2.1:8888"
-    pump_until(lambda: handles.poll(success_token) is not None)
-    success_outcome = handles.poll(success_token)
+    pump_until(lambda: handles.outcome(success_token) is not None)
+    success_outcome = handles.outcome(success_token)
     assert success_outcome is not None and success_outcome.status == "finished"
     assert session.soc_connection.has_soc()
     assert state.session_env.soc is not None
@@ -223,7 +223,7 @@ def test_session_core_connects_and_cancels_on_owner_thread(  # noqa: PLR0915
         bar = factory(desc="headless-cancel", total=1)
         bar.update()
         cancel_started.set()
-        # stop() or the finalizer invokes the cancellation hook.
+        # cancel() or the finalizer invokes the cancellation hook.
         if not cancel_requested.wait(timeout=30):
             raise TimeoutError("cancel hook was not called")
         return "cancelled"
@@ -255,13 +255,11 @@ def test_session_core_connects_and_cancels_on_owner_thread(  # noqa: PLR0915
     # The accepted cancellation worker signals after posting progress.
     assert cancel_started.wait(timeout=30)
     pump_until(lambda: bool(session.progress.bars_for_operation(cancel_token)))
-    handles.stop(cancel_token, "headless stop")
-    pump_until(lambda: handles.poll(cancel_token) is not None)
+    assert handles.cancel(cancel_token)
+    pump_until(lambda: handles.outcome(cancel_token) is not None)
 
-    cancel_outcome = handles.poll(cancel_token)
+    cancel_outcome = handles.outcome(cancel_token)
     assert cancel_outcome is not None and cancel_outcome.status == "cancelled"
-    awaited = handles.await_outcome(cancel_token, timeout=0.0)
-    assert awaited is not None and awaited.feedback == "headless stop"
     assert state.preferences.entry_name == "cancelled"
     assert session.progress.bars_for_operation(cancel_token) == ()
     assert gate.snapshot() == ()

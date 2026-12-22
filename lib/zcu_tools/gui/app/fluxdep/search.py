@@ -200,7 +200,7 @@ class FluxDepSearchOwner:
             self._busy = False
             activity = self._current
             if activity is not None and activity.status == "pending":
-                outcome = self._handles.known_outcome(activity.token)
+                outcome = self._handles.outcome(activity.token)
                 if outcome is not None:
                     with self._bus.origin(self._handles.event_origin(activity.token)):
                         self._finish_activity(
@@ -226,7 +226,7 @@ class FluxDepSearchOwner:
         Unknown/evicted tokens raise InvalidInputError (unknown_operation).
         """
         try:
-            return self._handles.known_outcome(token)
+            return self._handles.outcome(token)
         except KeyError as exc:
             raise InvalidInputError(
                 f"unknown search operation {token}", reason_code="unknown_operation"

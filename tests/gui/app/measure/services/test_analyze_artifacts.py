@@ -178,7 +178,7 @@ def test_typed_gui_analysis_publishes_typed_result_and_saveable_named_fit(
     assert bg.last_work is not None and bg.last_on_done is not None
     bg.last_on_done(bg.last_work())
 
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "finished"
     pane = state.get_tab("tab").analysis
     assert isinstance(pane.result, PaneSummary)
@@ -261,7 +261,7 @@ def test_onetone_gui_done_uses_frontend_result_and_retains_named_pick(
     committed = active.session.snapshot()
     assert service.finish_plugin("tab") is True
     assert service.get_interactive("tab") is None
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "finished"
     pane = state.get_tab("tab").analysis
     assert isinstance(pane.result, FluxPickResult)
@@ -334,7 +334,7 @@ def test_onetone_gui_cancel_retains_prior_analysis_and_no_new_pick(qapp) -> None
     handles = OperationHandles()
     service, _plugin, token = _start_onetone_plugin(state, source, plots, handles)
     assert service.cancel_interactive("tab1") is True
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "cancelled"
     assert service.get_interactive("tab1") is None
     assert state.get_tab("tab1").analysis.result is previous
@@ -410,7 +410,7 @@ def test_onetone_gui_failed_frontend_analysis_settles_without_replacing_old_pane
     handles = OperationHandles()
     service, _plugin, token = _start_onetone_plugin(state, source, plots, handles)
     assert service.finish_plugin("tab1") is True
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "failed"
     assert service.get_interactive("tab1") is None
     assert state.get_tab("tab1").analysis.result is previous

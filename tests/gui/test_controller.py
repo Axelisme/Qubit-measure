@@ -303,8 +303,8 @@ def test_cancel_analyze_without_interactive_is_graceful(cf):
 
 # ---------------------------------------------------------------------------
 # operation cancellation
-# (ADR-0066): routes to the active op's OperationChannel; on stop, also
-# runs op-taxonomy cancel teardown (op-taxonomy lives here, not in the View).
+# (ADR-0066): asks the active op to stop; on stop, also runs op-taxonomy
+# cancel teardown (op-taxonomy lives here, not in the View).
 # ---------------------------------------------------------------------------
 
 
@@ -608,9 +608,8 @@ def test_start_run_while_device_setup_active_raises(cf, monkeypatch):
         release.set()
         # Release guarantees worker completion; this public close joins owner delivery.
         cf.ctrl.close(timeout_ms=30_000)
-    terminal = cf.ctrl.operation_control.operation_result(token)
-    assert terminal.outcome is not None
-    assert terminal.outcome.status == "finished"
+    terminal = cf.ctrl.operation_control.operation_outcome(token)
+    assert terminal is not None and terminal.status == "finished"
 
 
 def test_unselected_context_rejects_real_run(cf):
@@ -706,9 +705,8 @@ def test_run_rejected_while_soc_connect_lease_active(cf, monkeypatch):
     finally:
         release.set()
         cf.ctrl.close(timeout_ms=30_000)
-    terminal = cf.ctrl.operation_control.operation_result(token)
-    assert terminal.outcome is not None
-    assert terminal.outcome.status == "finished"
+    terminal = cf.ctrl.operation_control.operation_outcome(token)
+    assert terminal is not None and terminal.status == "finished"
 
 
 def test_device_connect_updates_state_and_presents_ui_feedback(
@@ -718,9 +716,7 @@ def test_device_connect_updates_state_and_presents_ui_feedback(
     token = cf.ctrl.device_control.start_connect_device(
         ConnectDeviceRequest(type_name="YOKOGS200", name="flux", address="addr")
     )
-    _wait_for(
-        lambda: cf.ctrl.operation_control.operation_result(token).reason == "completed"
-    )
+    _wait_for(lambda: cf.ctrl.operation_control.operation_outcome(token) is not None)
 
     dev = cf.state.get_device("flux")
     assert dev is not None and dev.status is DeviceStatus.CONNECTED

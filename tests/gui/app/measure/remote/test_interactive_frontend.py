@@ -189,9 +189,9 @@ def test_shutdown_cancels_mounted_analysis_and_restores_committed_figure(
     assert drained == [True]
     assert window.interactive_presentation(tab_id) is None
     assert tab.get_current_figure_for_pane("analysis") is committed_figure
-    assert fx.ctrl.operation_control.operation_result(
-        token
-    ).outcome == OperationOutcome("cancelled")
+    assert fx.ctrl.operation_control.operation_outcome(token) == OperationOutcome(
+        "cancelled"
+    )
 
 
 @pytest.mark.parametrize("entrypoint", ["operation_cancel", "mount_failure"])

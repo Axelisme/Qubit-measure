@@ -40,9 +40,9 @@ Measure 單次 Run 要在 core 正常回傳、結果發布且必要的收尾步�
 
 **依據。** 使用者 2026-10-31 裁定保留 core 原錯的診斷，不因 Stop 改成取消；2026-11-01 裁定單次 Run 不因 Stop 的 scope 改寫正常完成的終局。使用者 2026-12-15 確認發布或 ledger 失敗仍算失敗，以免 operation 顯示成功卻缺少結果或量測紀錄。同日裁定收尾畫圖、規劃輸出或寫 ledger 報錯時保留已量到的資料。Log 已留下追加失敗的原因，ledger 不另補寫。
 
-**規則。** Handle 回終局，不帶完整實驗結果；結果與進度各有 owner。等待逾時只結束等待，不取消 operation。[State owner loop](0088-gui-state-owner-and-versions.md#ownerscheduler-port) 不阻塞等自己要交付的終局。Stop 理由與終局由同一互動通道傳遞，避免取消 hook 立即 settle 時漏掉先到的理由。理由如何折疊與交付見 [session 的 operation 契約](../../lib/zcu_tools/gui/session/operations.md#operation-的-lease-與取消)，RPC 在哪裡等待見 [Measure remote 的派送規則](../../lib/zcu_tools/gui/app/measure/remote/README.md#authority-and-dispatch)。斷線與 holder 交接見 [ADR-0070〈連線與轉移〉](0070-control-identity.md#連線與轉移)；接手後能否取消或等待見[〈Cfg 與 operation〉](0070-control-identity.md#cfg-與-operation)。
+**規則。** Operation 是一個只會結束一次的狀態。終局設定後不再改變，任意多個執行緒可以讀它或等它，得到的答案相同。查不到或已淘汰的 handle 一律報錯，不當作成功。Handle 回終局，不帶完整實驗結果；結果與進度各有 owner。讀終局或停止等待都不取消 operation。[State owner loop](0088-gui-state-owner-and-versions.md#ownerscheduler-port) 不阻塞等自己要交付的終局。Cancel 不帶理由，終局也不回報理由。讀取與等待的入口見 [session 的 operation 契約](../../lib/zcu_tools/gui/session/operations.md#operation-的-lease-與取消)，RPC 由哪條執行緒讀取見 [Measure remote 的派送規則](../../lib/zcu_tools/gui/app/measure/remote/README.md#authority-and-dispatch)。斷線與 holder 交接見 [ADR-0070〈連線與轉移〉](0070-control-identity.md#連線與轉移)；接手後能否取消或等待見[〈Cfg 與 operation〉](0070-control-identity.md#cfg-與-operation)。
 
-**依據。** 單一通道取代分開回報停止與終局的背景，見[退役 ADR-0025 的通道合併理由（非現行事件表）](retired/0025-cross-thread-interaction-channel.md#決策)。
+**依據。** 使用者 2026-12-22 裁定改用狀態，取代依序傳遞停止與終局的事件佇列。佇列把終局只交給一個讀者：啟動腳本等連線時，agent 的查詢可能先取走終局，腳本就要多等一輪。佇列原本用來保住 Stop 理由的順序，但已沒有入口會給理由。原設計的背景見[退役 ADR-0025 的通道合併理由](retired/0025-cross-thread-interaction-channel.md#決策)。
 
 ## Shutdown 與 device 資源
 

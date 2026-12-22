@@ -403,8 +403,6 @@ class Controller:
         self._operation_gate = services.operation_gate
         self._operation_control = services.operation_control
         self._operation_handles = services.handles
-        # ADR-0066: cross-thread interaction now uses per-op OperationChannel;
-        # FeedbackInbox and set_feedback_inbox are removed.
         self._background_svc = services.background
         self._progress_svc = services.session.progress
         self._guard_svc = services.guard

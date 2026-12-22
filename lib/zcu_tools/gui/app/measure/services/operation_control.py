@@ -9,8 +9,8 @@ from zcu_tools.gui.expected_error import FailedPreconditionError
 if TYPE_CHECKING:
     from zcu_tools.gui.session.operation_handles import (
         ActiveOperation,
-        AwaitResult,
         OperationHandles,
+        OperationOutcome,
     )
     from zcu_tools.gui.session.pbar_host import ProgressBarModel
     from zcu_tools.gui.session.services.progress import ProgressService
@@ -19,12 +19,10 @@ if TYPE_CHECKING:
 class OperationControlPort(Protocol):
     """App-facing op-agnostic operation handle/progress surface."""
 
-    def operation_result(self, operation_id: int) -> AwaitResult:
-        """Read whether an operation has ended, from any thread, without waiting.
+    def operation_outcome(self, operation_id: int) -> OperationOutcome | None:
+        """Read how an operation ended, from any thread, without waiting.
 
-        A running operation returns reason='timeout'. Unknown or evicted handles
-        raise KeyError. Reading takes the operation's queued events, so another
-        thread blocked on the same operation may not be woken by its end.
+        None means it still runs. Unknown or evicted handles raise KeyError.
         """
         ...
 
@@ -65,8 +63,8 @@ class OperationControlFacet:
         self._handles = handles
         self._progress = progress
 
-    def operation_result(self, operation_id: int) -> AwaitResult:
-        return self._handles.await_known_outcome(operation_id, 0)
+    def operation_outcome(self, operation_id: int) -> OperationOutcome | None:
+        return self._handles.outcome(operation_id)
 
     def get_operation_progress(
         self, operation_id: int
@@ -80,7 +78,7 @@ class OperationControlFacet:
         self, operation_id: int
     ) -> Literal["cancelling", "cancelled", "finished"]:
         """Address the existing domain hook by its live handle on the owner thread."""
-        outcome = self._handles.known_outcome(operation_id)
+        outcome = self._handles.outcome(operation_id)
         if outcome is not None:
             if outcome.status == "failed":
                 raise FailedPreconditionError(
@@ -88,12 +86,11 @@ class OperationControlFacet:
                     reason_code="operation_failed",
                 )
             return "cancelled" if outcome.status == "cancelled" else "finished"
-        if not self._handles.has_cancel_hook(operation_id):
+        if not self._handles.cancel(operation_id):
             raise FailedPreconditionError(
                 f"operation {operation_id} has no cancellation point",
                 reason_code="not_cancellable",
             )
-        self._handles.cancel(operation_id)
         return "cancelling"
 
     def active_operations(self) -> tuple[ActiveOperation, ...]:

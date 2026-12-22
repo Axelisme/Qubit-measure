@@ -94,7 +94,7 @@ def test_framework_session_drives_committed_result_and_one_terminal_operation(qa
     assert result["position"] == 3
     assert state.get_tab("tab1").is_analyzing is False
     assert svc.get_interactive("tab1") is None
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "finished"
     svc.finish_plugin("tab1")
     assert state.get_tab("tab1").analysis.result is result
@@ -127,7 +127,7 @@ def test_unavailable_finish_keeps_session_active_and_cancel_discards_late_done(q
     assert svc.cancel_interactive("tab1") is True
     svc.finish_plugin("tab1")
     assert state.get_tab("tab1").analysis.result is None
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "cancelled"
     with pytest.raises(FailedPreconditionError):
         active.session.snapshot()
@@ -155,7 +155,7 @@ def test_result_build_failure_settles_failed_without_reopening_input(qapp):
     assert state.get_tab("tab1").is_analyzing is False
     assert state.get_tab("tab1").analysis.result is None
     assert svc.get_interactive("tab1") is None
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "failed"
     with pytest.raises(FailedPreconditionError):
         active.session.commit(lambda current: 2)
@@ -209,7 +209,7 @@ def test_plugin_record_failure_settles_failed_and_keeps_previous_result(qapp, fa
 
     assert svc.finish_plugin("tab1") is True
 
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "failed"
     assert state.get_tab("tab1").analysis.result is previous
     assert len(failed) == 1
@@ -255,16 +255,16 @@ def test_concurrent_plugin_tabs_keep_independent_sessions_and_handles(qapp):
     Action[int, int](lambda _current, position: position).execute(tab1.session, 5)
     assert tab2.session.snapshot() == 0
     assert svc.cancel_interactive("tab1") is True
-    first_outcome = handles.poll(first)
+    first_outcome = handles.outcome(first)
     assert first_outcome is not None and first_outcome.status == "cancelled"
-    assert handles.poll(second) is None
+    assert handles.outcome(second) is None
     assert svc.get_interactive("tab2") is tab2
     Action[int, int](lambda _current, position: position).execute(tab2.session, 8)
     assert svc.finish_plugin("tab2") is True
     result = state.get_tab("tab2").analysis.result
     assert result is not None and result["position"] == 8
     assert state.get_tab("tab1").analysis.result is None
-    second_outcome = handles.poll(second)
+    second_outcome = handles.outcome(second)
     assert second_outcome is not None and second_outcome.status == "finished"
 
 
@@ -350,7 +350,7 @@ def test_cancel_interactive_clears_analyzing_and_settles_cancelled(qapp):
     assert state.get_tab("tab1").is_analyzing is False
     assert state.is_tab_busy("tab1") is False
     # The handle settles cancelled (the agent's analyze-poll resolves), exactly once.
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "cancelled"
     assert handles.live_count() == 0
     # Interaction event fired; no failure signal.
@@ -396,7 +396,7 @@ def test_cancelled_interaction_retains_previous_pane_operation_sources(qapp):
     )
     assert svc.get_interactive_operation("tab1") == token
     assert svc.cancel_interactive("tab1") is True
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "cancelled"
     assert state.get_tab("tab1").analysis.source_operation_id == 900
     assert state.get_tab("tab1").post_analysis.source_operation_id == 901
@@ -429,7 +429,7 @@ def test_cancel_interactive_does_not_touch_fit_analyze(qapp):
     # while the worker callback is still pending would double-settle on finish).
     assert svc.cancel_interactive("tab1") is False
     assert state.get_tab("tab1").is_analyzing is True  # FIT analyze untouched
-    assert handles.poll(token) is None  # still live, settles via its own callback
+    assert handles.outcome(token) is None  # still live, settles via its own callback
 
 
 def test_cancel_interactive_is_idempotent(qapp):

@@ -19,8 +19,7 @@ own the app's methods, version guard, operations or diagnostics.
     :mod:`zcu_tools.mcp.core.stdio_server`.
 
 The Measure MCP session wraps ``send_rpc_raw`` to handle errors and track
-operations. It does not subscribe to push events; operation request/reply
-supplies Stop feedback.
+operations. It does not subscribe to push events.
 
 Threading:
   - Main (stdio) thread: reads MCP request lines, dispatches into tool handlers,

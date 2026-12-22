@@ -107,14 +107,16 @@ def test_measure_terminal_reads_back_on_worker_and_commits_on_owner(
         )
         token = services.run.start_run(inputs, plots=make_plots())
         # This submitted, unblocked synthetic acquisition must deliver its terminal.
-        qt_until(lambda: services.handles.poll(token) is not None, label="run terminal")
+        qt_until(
+            lambda: services.handles.outcome(token) is not None, label="run terminal"
+        )
         assert services.background.quiesce(timeout_ms=30_000)
         assert services.session.device_control.get_cached_device_value("flux") == 0.75
         assert services.session.device_control.get_cached_device_value("unused") == 0.6
         assert flux.events == unused.events == ["read", "write", "read"]
         assert read_threads and all(thread != owner for thread in read_threads)
         assert commits == [owner]
-        outcome = services.handles.poll(token)
+        outcome = services.handles.outcome(token)
         assert outcome is not None and outcome.status == (
             "failed" if fail_run else "finished"
         )
