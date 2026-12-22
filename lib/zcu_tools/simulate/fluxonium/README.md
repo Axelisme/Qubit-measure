@@ -39,8 +39,6 @@
 
 `FluxoniumNoise` 提供 intrinsic loss 與 echo flux noise；用方向率做 jump，不把平衡 T1 當成單向率。`DispersiveResonator` 不加光子態到 Hamiltonian。`readout_frequencies_ghz` 回 DC 能態順序的絕對 dressed 腔頻。Purcell 的 0↔1 總率採 native cutoff 40、10 個 qubit 態和 10 個 Fock 態；其他 retained 躍遷用 6 個 Fock 態（0–5）。模型以 qubit 能隙與溫度分配每對總率以維持 Gibbs 細緻平衡。殘餘熱光子另給 pure dephasing。Native cutoff 與 retained-level 數控制不同誤差，須分別驗證；[固定 DC 的 Fock 與投影測例](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulate/fluxonium/README.md#modelpy--單-fluxonium-演化與讀出模型)不是其他磁通或耦合的收斂證明。
 
-需要顯式光子態時改用 `joint_resonator_model`，把具名 Hermitian drive 矩陣放在完整 native oscillator 座標，不用 `charge_operator()` 的 retained 矩陣。它保留 `q < retained_levels`、`k < photon_cutoff` 的 dressed 態；用[共用 resonator builder 的標籤查法](../README.md#quantum-resonator-mode)定位，不重做標籤或損耗投影。此路徑保留 intrinsic T1，不另加 qubit-only Purcell 或熱光子 dephasing；`thermal_occupation`、`noise.aphi` 不進模型。與 `readout_frequencies_ghz` 比腔頻時，須比同一 Fock cutoff 的 dressed 能量差。
-
 <a id="coherence--t1-與-purcell"></a>
 
 ## T1 與 Purcell

@@ -1,8 +1,8 @@
 """Closed-form population evolution under the ADC's directional jump rates."""
 
 import numpy as np
-from scipy.linalg import expm
 
+from .._expm import stable_expm
 from ..baths import population_generator
 from .model import RealArray, checked_rates
 
@@ -30,7 +30,7 @@ def jump_transfer(rates_per_ns: RealArray, duration_ns: float | RealArray) -> Re
             arguments = times[active, None, None] * generator
         if not np.isfinite(arguments).all():
             raise ValueError("accumulated directional rates must be finite")
-        transfer = np.maximum(expm(arguments), 0)
+        transfer = np.maximum(stable_expm(arguments), 0)
         rows[active] = transfer / transfer.sum(axis=-1, keepdims=True)
     return rows[inverse].reshape((*duration.shape, *rates.shape))
 
