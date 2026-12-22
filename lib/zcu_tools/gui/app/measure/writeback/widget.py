@@ -107,14 +107,14 @@ def _make_matrix_table(matrix: Sequence[Sequence[Any]]) -> QTableWidget:
     table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     vertical_header = table.verticalHeader()
-    if vertical_header is not None:
-        vertical_header.setVisible(False)
-        vertical_header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
-        vertical_header.setDefaultSectionSize(22)
+    assert vertical_header is not None
+    vertical_header.setVisible(False)
+    vertical_header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
+    vertical_header.setDefaultSectionSize(22)
     horizontal_header = table.horizontalHeader()
-    if horizontal_header is not None:
-        horizontal_header.setVisible(False)
-        horizontal_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+    assert horizontal_header is not None
+    horizontal_header.setVisible(False)
+    horizontal_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
     for row in range(rows):
         for column in range(cols):
             value = matrix[row][column]

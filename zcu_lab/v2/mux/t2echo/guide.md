@@ -30,7 +30,7 @@ The ± on T2 echo or fringe rate is the fitted parameter's standard error. R² m
 
 ## Next step
 
-Writeback proposes `t2e` and a T2E sample at captured bias, not frequency. Read the Writeback review note for why a candidate was or was not preselected. Check the decay and reject a contaminated estimate even if the fit converges. For shared controls see [zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).
+Writeback proposes `t2e` and a T2E sample at captured bias, not frequency. The longest T2 the fit reports is ten scan spans. A T2 at that limit stays unchecked; scan longer to measure it. Read the Writeback review note for why a candidate was or was not preselected. Check the decay and reject a contaminated estimate even if the fit converges. For shared controls see [zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).
 
 ### Multi-tone readout control
 

@@ -150,7 +150,7 @@ def test_run_publishes_record_and_historical_metadata_together(
         datetime.fromisoformat(metadata.started_at).strftime("%Y%m%dT%H%M%SZ-")
     )
     capture.assert_called_once()
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None
     assert outcome.status == "finished"
 
@@ -197,7 +197,7 @@ def test_scoped_acquire_cancel_keeps_run_live_and_publishes_partial_metadata(
     assert require_record(pane).result is record.result
     metadata = RunMetadataContent(require_record(pane).metadata)
     assert metadata.completion == "stopped"
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "finished"
     assert acquisitions == [True, False]
     assert not service.cancel_scope(token, scope="acquire").accepted
@@ -216,7 +216,7 @@ def test_scoped_acquire_cancel_keeps_run_live_and_publishes_partial_metadata(
     metadata = RunMetadataContent(require_record(state.get_tab(tab_id).run).metadata)
     assert metadata.completion == "complete"
     assert (
-        next_outcome := handles.poll(next_token)
+        next_outcome := handles.outcome(next_token)
     ) is not None and next_outcome.status == "finished"
 
 
@@ -244,7 +244,9 @@ def test_stop_request_without_native_metadata_resets_before_next_run(
     pane = state.get_tab(tab_id).run
     assert require_record(pane).metadata == {}
     assert pane.stop_requested is frontend_request
-    assert (outcome := handles.poll(token)) is not None and outcome.status == "finished"
+    assert (
+        outcome := handles.outcome(token)
+    ) is not None and outcome.status == "finished"
     adapter.run.side_effect = None
     adapter.run.return_value = record
     service.start_run(inputs, plots=make_plots())
@@ -281,7 +283,7 @@ def test_new_run_clears_old_evidence_and_failure_never_publishes_success(
     assert state.get_tab(tab_id).run.result is None
     background.run_work()
     assert state.get_tab(tab_id).run.result is None
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "failed"
 
 
@@ -356,7 +358,7 @@ def test_gui_run_publishes_the_typed_record_and_declared_metadata(
     assert record.result is result
     assert metadata.experiment == SavingCore.AXES_SPEC.tag
     assert metadata.completion == "complete"
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "finished"
 
 
@@ -385,7 +387,7 @@ def test_cancel_after_acquisition_does_not_relabel_completed_measurement_evidenc
     background.last_on_done(acquired)
     metadata = RunMetadataContent(require_record(state.get_tab(tab_id).run).metadata)
     assert metadata.completion == "complete"
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "finished"
 
 
@@ -425,7 +427,7 @@ def test_run_reads_all_connected_devices_after_lease_before_core() -> None:
     assert metadata.device_snapshot["unused"]["value"] == 0.6
     flux.set_value(0.9)
     assert metadata.device_snapshot["flux"]["value"] == 0.25
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "finished"
 
 
@@ -442,7 +444,7 @@ def test_device_read_failure_rejects_run_before_core() -> None:
     assert state.get_tab(tab_id).run.result is None
     assert flux.events == unused.events == ["read"]
     assert flux.get_value() == 0.0
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "failed"
     assert outcome.error == "OSError('snapshot read failed')"
     assert not gate.has_active(OperationKind.RUN)
@@ -485,7 +487,7 @@ def test_run_and_native_save_keep_admitted_device_alias_after_rebinding(
             point=session.context.current_point_label(),
         )
         background.run_work()
-        outcome = handles.poll(token)
+        outcome = handles.outcome(token)
         assert outcome is not None and outcome.status == "finished"
         result = state.get_tab("tab").run.result
         assert isinstance(result, RunRecord)
@@ -527,7 +529,7 @@ def test_gui_save_uses_fixed_run_device_snapshot(
         )
         token = service.start_run(inputs, plots=make_plots())
         background.run_work()
-        outcome = handles.poll(token)
+        outcome = handles.outcome(token)
         assert outcome is not None and outcome.status == "finished"
         assert flux.events == ["read", "write"]
         flux.read_failure = OSError("Save must not read hardware")

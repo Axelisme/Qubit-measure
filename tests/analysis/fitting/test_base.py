@@ -114,6 +114,28 @@ def test_cosine_auto_initialization_accepts_descending_coordinates(
     assert np.all(np.isfinite(covariance))
 
 
+@pytest.mark.parametrize(
+    ("decay", "fixed", "start", "freq"),
+    [(False, False, 0.5, 2.4), (True, False, 2.5, 5.4), (True, True, 2.5, 5.4)],
+    ids=["cosine guess", "damped guess", "damped fixed"],
+)
+def test_cosine_with_a_given_frequency_finds_the_phase_of_a_late_scan(
+    *, decay: bool, fixed: bool, start: float, freq: float
+) -> None:
+    fitter = fitdecaycos if decay else fitcos
+    x = np.linspace(start, start + 1.0, 81)
+    given = [None, None, freq, None] + [None] * decay
+    for phase in range(0, 360, 30):
+        y = cosfunc(x, 0.5, 0.45, freq, phase)
+        if fixed:
+            params, _ = fitter(x, y, fixedparams=given)
+        else:
+            params, _ = fitter(x, y, fitparams=given)
+        assert params[2] == pytest.approx(freq, rel=1e-3)
+        phase_error = (params[3] - phase + 180) % 360 - 180
+        assert phase_error == pytest.approx(0.0, abs=2.0)
+
+
 def test_fitlor_recovers_parameters():
     x = np.linspace(-5, 5, 400)
     true = (0.1, 0.0, 1.0, 1.0, 0.5)

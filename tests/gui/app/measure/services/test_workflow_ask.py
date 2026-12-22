@@ -108,7 +108,7 @@ def test_answer_keeps_invocation_operation_and_lease_until_owner_delivery(asking
         assert workflow_lease_presence(harness) == ()
         assert control.records(RUN_ID)[0].revision == 0
         assert control.records(RUN_ID)[0].encoded_record.value == {"value": 23}
-        assert harness.handles.known_outcome(token).status == "finished"
+        assert harness.handles.outcome(token).status == "finished"
         replacement = control.start(other, OTHER_RUN_ID)
         assert isinstance(replacement, int)
         harness.background.start()
@@ -138,12 +138,12 @@ def test_wrong_typed_answer_delivery_stays_waiting_and_can_retry(asking, tmp_pat
     assert control.pending_question(RUN_ID) == question
     assert workflow_lease_presence(harness) == lease
     assert not control.close(tab)
-    assert harness.handles.known_outcome(token) is None
+    assert harness.handles.outcome(token) is None
     assert author.deliveries == []
     assert control.answer(RUN_ID, Decision(value=8), request_id=request_id) == token
     harness.finish_worker()
     assert control.status(RUN_ID).lifecycle == "done"
-    assert harness.handles.known_outcome(token).status == "finished"
+    assert harness.handles.outcome(token).status == "finished"
     assert workflow_lease_presence(harness) == ()
 
 
@@ -211,7 +211,7 @@ def test_waiting_ask_stop_drains_on_worker_before_terminal_owner_delivery(
         assert control.tabs()[0].operation_id == token
         assert workflow_lease_presence(harness) == lease
         assert not control.close(tab)
-        assert harness.handles.known_outcome(token) is None
+        assert harness.handles.outcome(token) is None
     finally:
         release_cleanup.set()
         # A broken baseline may reject Stop before releasing the Ask. Restore the
@@ -226,6 +226,6 @@ def test_waiting_ask_stop_drains_on_worker_before_terminal_owner_delivery(
     assert control.tabs()[0].operation_id is None
     assert workflow_lease_presence(harness) == ()
     assert control.status(RUN_ID).lifecycle == ("failed" if io_failure else "cancelled")
-    assert harness.handles.known_outcome(token).status == (
+    assert harness.handles.outcome(token).status == (
         "failed" if io_failure else "cancelled"
     )

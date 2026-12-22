@@ -5,18 +5,21 @@ from collections.abc import Sequence
 import numpy as np
 from numpy.typing import NDArray
 
+from ..failure import AnalysisFailed
 from .base import (
     FitParameters,
+    cosfunc,
     decaycos,
     dual_expfunc,
     expfunc,
     fit_dualexp,
     fit_gauss,
+    fitcos,
     fitdecaycos,
     fitexp,
     gauss_func,
 )
-from .quality import compute_fit_quality, decay_time_bounds
+from .quality import compute_fit_quality, decay_time_bounds, is_at_upper_limit
 from .results import DecayFit, DecayFringeFit, DualDecayFit, GaussDecayFit
 from .shared import FitTrace, ParameterSpec, fit_shared
 
@@ -249,17 +252,25 @@ def fit_decay_fringe(
     frequency uses inverse delay units, and time uses delay units. Non-None
     fixedparams fixes values. Return time/error, frequency/error in 1/x units,
     curve and (parameters, covariance). Initial free time is clipped; fixed
-    values are unchanged. Invalid inputs raise ValueError. Insufficient
+    values are unchanged. A free time stays inside decay_time_bounds;
+    quality.invalid lists decay_time when it stops at either end. Stopping at
+    the upper end forces a decay on a longer-lived fringe and inflates the
+    frequency error. If time and frequency are both free, a cosine without
+    decay is then fitted too, starting from the damped fit. When it converges
+    with smaller residuals, the returned frequency and its error come from it.
+    Time, curve, parameters, covariance and quality always describe the damped
+    fit. Invalid inputs raise ValueError. Insufficient
     observations, no usable FFT seed and numeric fitting failures raise
     AnalysisFailed. For automatic initialization, a valid short trace is
     classified before imposing the FFT's positive first-step requirement.
     """
+    decay_bounds = decay_time_bounds(xs)
     pOpt, pCov = fitdecaycos(
         xs,
         real_signals,
         fitparams=fit_params,
         fixedparams=fixedparams,
-        decay_bounds=decay_time_bounds(xs),
+        decay_bounds=decay_bounds,
         check_short_before_fft=True,
     )
 
@@ -270,6 +281,22 @@ def fit_decay_fringe(
     detune: float = pOpt[2]
     detune_err: float = np.sqrt(pCov[2, 2])
 
+    fixed = [None] * 5 if fixedparams is None else list(fixedparams)
+    at_limit = fixed[4] is None and is_at_upper_limit(t2f, decay_bounds[1])
+    if at_limit and fixed[2] is None:
+        try:
+            undamped, undamped_cov = fitcos(
+                xs, real_signals, fitparams=list(pOpt[:4]), fixedparams=fixed[:4]
+            )
+        except AnalysisFailed:
+            # The refit only refines the frequency; the damped fit stays valid.
+            pass
+        else:
+            undamped_rss = np.sum((real_signals - cosfunc(xs, *undamped)) ** 2)
+            if undamped_rss < np.sum((real_signals - fit_signals) ** 2):
+                detune = undamped[2]
+                detune_err = np.sqrt(undamped_cov[2, 2])
+
     pOpt = (pOpt[0], pOpt[1], pOpt[2], pOpt[3], pOpt[4])
 
     names = ("y0", "yscale", "freq", "phase", "decay_time")
@@ -278,7 +305,7 @@ def fit_decay_fringe(
         fit_signals,
         dict(zip(names, pOpt, strict=True)),
         pCov,
-        decay_bounds=decay_time_bounds(xs),
+        decay_bounds=decay_bounds,
         fixed_parameters=(
             tuple(
                 name

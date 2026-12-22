@@ -47,7 +47,7 @@ class OperationCompletion:
     """One confirmed native terminal outcome, not a cancellation intention.
 
     status is finished, failed or cancelled from the GUI's completed await reply.
-    native retains that detached reply, including diagnostic and feedback fields.
+    native retains that detached reply, including the failure diagnostic.
     The caller decides how failure/cancellation affects its continuation.
     """
 

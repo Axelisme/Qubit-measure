@@ -30,5 +30,5 @@ def test_run_scope_reports_fork_candidates_and_exact_leaf_selection() -> None:
     adapter.run.side_effect = run
     token = service.start_run(make_inputs(state, tab_id, adapter), plots=make_plots())
     background.run_work()
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "finished", outcome

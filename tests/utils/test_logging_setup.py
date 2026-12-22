@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import warnings
 from collections.abc import Iterator
 from pathlib import Path
@@ -81,6 +82,12 @@ def test_session_log_path_is_under_logs_group_app(tmp_path: Path) -> None:
     assert path.parent == tmp_path / "logs" / "gui" / "measure"
     assert path.parent.is_dir()  # created eagerly (Fast Fail)
     assert path.suffix == ".log"
+
+
+def test_session_log_path_uses_the_requested_file_suffix(tmp_path: Path) -> None:
+    path = session_log_path(tmp_path, "mcp", "measure", suffix="-calls.jsonl")
+    assert path.parent == tmp_path / "logs" / "mcp" / "measure"
+    assert re.fullmatch(r"\d{4}-\d\d-\d\d_\d{6}-calls\.jsonl", path.name)
 
 
 def test_setup_creates_per_session_file(tmp_path: Path) -> None:
@@ -313,6 +320,20 @@ def test_purge_keeps_newest_n(tmp_path: Path) -> None:
     purge_old_logs(log_dir, retain=10)
     remaining = sorted(p.name for p in log_dir.glob("*.log"))
     assert remaining == names[-10:]
+
+
+def test_purge_touches_only_files_matching_the_pattern(tmp_path: Path) -> None:
+    stamps = [f"2026-06-12_1500{i:02d}" for i in range(12)]
+    for stamp in stamps:
+        (tmp_path / f"{stamp}.log").touch()
+        (tmp_path / f"{stamp}-calls.jsonl").touch()
+
+    purge_old_logs(tmp_path, 10, pattern="*-calls.jsonl")
+
+    assert len(list(tmp_path.glob("*.log"))) == 12
+    assert sorted(p.name for p in tmp_path.glob("*.jsonl")) == [
+        f"{stamp}-calls.jsonl" for stamp in stamps[2:]
+    ]
 
 
 def test_purge_tolerates_unlink_oserror(

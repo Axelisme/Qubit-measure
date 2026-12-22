@@ -150,8 +150,7 @@ def test_same_name_tabs_keep_independent_drafts_and_close_without_session_shutdo
     token = control.start(third, RUN_ID)
     harness.complete_segment()
     assert not isinstance(token, FormErrors)
-    outcome = harness.handles.await_outcome(token, timeout=0)
-    assert outcome is not None and outcome.reason == "completed"
+    assert harness.handles.outcome(token) is not None
 
 
 def test_start_records_tunables_and_stale_run_targets_use_same_headless_owner(tmp_path):

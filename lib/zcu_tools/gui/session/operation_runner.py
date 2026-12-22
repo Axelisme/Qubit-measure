@@ -402,7 +402,7 @@ class OperationRunner:
         The domain owns producer exclusivity and verifies that settle belongs
         to token; this mechanism does not add a producer registry or policy.
         """
-        if self._handles.known_outcome(token) is not None:
+        if self._handles.outcome(token) is not None:
             raise RuntimeError(f"operation token is already settled: {token}")
 
         # Submission failure leaves the retained resources for the domain owner.

@@ -153,7 +153,7 @@ def test_run_without_cfg_records_acquired_evidence(
     )
     token, terminal = _acquire_to_terminal(session, monkeypatch)
     assert terminal.outcome == "finished"
-    outcome = session.handles.known_outcome(token)
+    outcome = session.handles.outcome(token)
     assert outcome is not None and outcome.status == "finished"
     record = require_record(session.state.get_tab("tab").run)
     assert record.cfg is None
@@ -186,7 +186,7 @@ def test_native_run_without_save_records_acquired_at_its_historical_entry(
     origin = GUI_ORIGIN if frontend == "gui" else CommandOrigin("mcp")
     token, terminal = _acquire_to_terminal(session, monkeypatch, origin=origin)
     assert terminal.outcome == "finished"
-    outcome = session.handles.known_outcome(token)
+    outcome = session.handles.outcome(token)
     assert outcome is not None and outcome.status == "finished"
     tab = session.state.get_tab("tab")
     metadata = RunMetadataContent(require_record(tab.run).metadata)
@@ -406,7 +406,7 @@ def test_native_run_core_stop_returns_record_but_exception_does_not(
         guide=None,
     )
     token, terminal = _acquire_to_terminal(session, monkeypatch)
-    outcome = session.handles.known_outcome(token)
+    outcome = session.handles.outcome(token)
     assert outcome is not None
     events = session.entry.ledger.events()
     if failure:
@@ -426,10 +426,10 @@ def test_native_run_core_stop_returns_record_but_exception_does_not(
 
 def _await_outcome(services: AppServices, token: int) -> OperationOutcome:
     qt_until(
-        lambda: services.handles.known_outcome(token) is not None,
+        lambda: services.handles.outcome(token) is not None,
         label="terminal outcome",
     )
-    outcome = services.handles.known_outcome(token)
+    outcome = services.handles.outcome(token)
     assert outcome is not None
     return outcome
 
@@ -501,7 +501,7 @@ def test_non_planning_publication_failure_is_not_retried(
     token, terminal = _acquire_to_terminal(session, monkeypatch)
     assert terminal.outcome == "failed"
     assert terminal.error_message == "publication failed"
-    assert session.handles.known_outcome(token) == OperationOutcome(
+    assert session.handles.outcome(token) == OperationOutcome(
         "failed", "OSError('publication failed')"
     )
     assert attempts == ["tab"]
@@ -546,7 +546,7 @@ def _retained_failed_acquisition(
     assert pane.source_operation_id == token
     run_id = RunMetadataContent(require_record(pane).metadata).run_id
     assert run_id != session.metadata.run_id
-    outcome = session.handles.known_outcome(token)
+    outcome = session.handles.outcome(token)
     assert outcome is not None and outcome.status == "failed"
     assert terminal.error_message == outcome.error
     assert outcome.error is not None and outcome.error.startswith(
@@ -639,7 +639,7 @@ def test_native_run_ledger_failure_is_visible_and_retains_result_for_save(
     token, terminal = _acquire_to_terminal(session, monkeypatch)
     assert terminal.outcome == "failed" and terminal.error_message
     assert str(blocked) in terminal.error_message
-    outcome = session.handles.known_outcome(token)
+    outcome = session.handles.outcome(token)
     assert outcome is not None and outcome.status == "failed"
     logged_error = next(
         record.exc_info[1]
@@ -687,7 +687,7 @@ def test_native_run_without_storage_reports_missing_acquired_destination(
     )
     token, terminal = _acquire_to_terminal(session, monkeypatch)
     assert terminal.outcome == "finished"
-    outcome = session.handles.known_outcome(token)
+    outcome = session.handles.outcome(token)
     assert outcome is not None and outcome.status == "finished"
     assert session.state.get_tab("tab").run.result is not None
     assert require_record(session.state.get_tab("tab").run).metadata == {}

@@ -266,9 +266,6 @@ class Schedule(RunAcquisitionMixin, Generic[T_Env]):
     def set_stop(self) -> None:
         self._mark_stopped("stop requested")
 
-    def clear_stop(self) -> None:
-        self.stop.clear_stop()
-
     def scan(
         self, name: str, values: Iterable[T_Value]
     ) -> Iterator[tuple[T_Value, ScheduleStep[T_Value, T_Env]]]:
@@ -331,10 +328,6 @@ class Schedule(RunAcquisitionMixin, Generic[T_Env]):
             return True
         return False
 
-    def _reset_outcome_for_retry(self) -> None:
-        self._outcome = ScheduleOutcome()
-        self.stop.clear_stop()
-
     def check_stop_requested(self, *, exception: Exception | None = None) -> bool:
         """Return whether the shared stop signal is set and record a stopped run.
 
@@ -345,19 +338,6 @@ class Schedule(RunAcquisitionMixin, Generic[T_Env]):
             self._mark_stopped("stop requested", exception=exception)
             return True
         return False
-
-    def prepare_retry_after_failed_attempt(self, attempt: int, retry: int) -> bool:
-        """Reset a failed outcome and stop bit if another attempt remains.
-
-        attempt is the zero-based failed attempt and retry is the allowed retry
-        count. Return False without resetting stopped outcomes or an
-        exhausted budget. The builder checks external stop before marking failed.
-        Partial buffer data is retained for the next attempt.
-        """
-        if self._outcome.status != "failed" or attempt >= retry:
-            return False
-        self._reset_outcome_for_retry()
-        return True
 
     @staticmethod
     def _ensure_single_root_buffer_count(buffer_count: int) -> None:

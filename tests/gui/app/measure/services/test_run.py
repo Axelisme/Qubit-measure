@@ -409,7 +409,7 @@ def test_output_planning_failure_remains_failed_even_after_stop(
     )
     bg.last_on_done(result)
 
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "failed"
     assert outcome.error is not None and "output planning refused" in outcome.error
     assert svc.active_token is None
@@ -441,7 +441,7 @@ def test_cancel_run_sets_operation_stop_event():
     svc, gate, _bg, handles = make_run_service(state)
     token = svc.start_run(make_inputs(state, tab_id, adapter), plots=make_plots())
 
-    assert handles.poll(token) is None  # still pending before cancel
+    assert handles.outcome(token) is None  # still pending before cancel
     svc.cancel_run()
     # The stop_event is set, but the operation only settles when the worker
     # self-judges and the terminal handler releases the lease.
@@ -469,7 +469,7 @@ def test_cancel_run_stops_selected_flux_before_first_write():
 
     assert dev.get_output() == "off"
     assert dev.get_value() == 0.0
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None
     assert outcome.status == "finished"
 
@@ -502,7 +502,7 @@ def test_each_run_freezes_driver_mapping_and_owns_fresh_cancellation() -> None:
     devices["flux"] = second_device
     background.run_work()
 
-    first_outcome = handles.poll(first_token)
+    first_outcome = handles.outcome(first_token)
     assert first_outcome is not None and first_outcome.status == "failed"
     assert first_device.get_value() == 0.5
     assert second_device.get_value() == 0.0
@@ -511,7 +511,7 @@ def test_each_run_freezes_driver_mapping_and_owns_fresh_cancellation() -> None:
     second_token = service.start_run(inputs, plots=make_plots())
     background.run_work()
 
-    second_outcome = handles.poll(second_token)
+    second_outcome = handles.outcome(second_token)
     assert second_outcome is not None and second_outcome.status == "finished"
     assert second_device.get_value() == 0.5
     assert contexts[0].scope.stop is not contexts[1].scope.stop
@@ -588,7 +588,7 @@ def test_core_stop_reset_preserves_frontend_stop_request():
     assert payload.outcome == "finished"
     assert state.get_tab(tab_id).run.result is partial
     assert state.get_tab(tab_id).run.stop_requested
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None
     assert outcome.status == "finished"
 
@@ -623,7 +623,7 @@ def test_frontend_stop_preserves_core_return_or_failure(requested: bool, fails: 
     adapter.run.side_effect = acquire
     token = service.start_run(make_inputs(state, tab_id, adapter), plots=make_plots())
     background.run_work()
-    outcome = handles.poll(token)
+    outcome = handles.outcome(token)
     assert outcome is not None
     assert outcome.status == ("failed" if fails else "finished")
     pane = state.get_tab(tab_id).run

@@ -87,11 +87,11 @@ def test_pending_request_is_answerable_before_worker_return(retained_ask, tmp_pa
     assert not worker.is_alive()
     assert control.tabs()[0].operation_id == token, "Only owner delivery releases RUN"
     assert control.tabs()[0].last_exchange.state == "answered"
-    assert harness.handles.known_outcome(token) is None
+    assert harness.handles.outcome(token) is None
     harness.owner.pump_all()
     harness.background.deliver()
     assert control.tabs()[0].operation_id is None
-    assert harness.handles.known_outcome(token).status == "finished"
+    assert harness.handles.outcome(token).status == "finished"
     assert control.records(RUN_ID)[0].encoded_record.value == {"value": 23}
     with pytest.raises(QuestionMismatch) as terminal:
         control.answer(RUN_ID, {"value": 24}, request_id=question["request_id"])

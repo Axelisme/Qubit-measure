@@ -97,7 +97,8 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext  # noqa: E402
 # v136: Replies report live_paths only, cancel receipts use accepted, saves keep outputs only.
 # v137: Replies drop constant and duplicated fields; analysis lists only its own stage.
 # v138: Waiting tools answer other calls meanwhile; tab_analyze waits for saved results.
-MCP_VERSION = 138
+# v139: wait(op) replies no longer carry Stop feedback for a cancelled operation.
+MCP_VERSION = 139
 
 _SERVER_INSTRUCTIONS = """\
 Attach with connect and inspect connect.status before acting. Launch a GUI only

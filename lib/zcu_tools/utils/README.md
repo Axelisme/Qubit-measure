@@ -8,7 +8,7 @@
 
 [`logging_setup.setup_session_logging`](logging_setup.py) 把 stderr 留給 WARNING 以上；不寫 stdout。Session log 用單一 root file handler：選定的 `debug_namespaces` 及其後代收 DEBUG 以上，其餘到 root 的訊息只收 WARNING 以上。Python warnings 經 `py.warnings` 進入 logging。空的 namespaces 只收 WARNING 以上，重疊 namespaces 不重複寫。
 
-同檔的 `session_log_path` 以 caller 的 group、app name 和時間戳組成 log path。預設會清理舊 log；顯式給 `log_file` 則跳過清理。開檔會清空同名檔，再次設定只替換此 helper 安裝的 handlers。預設保留份數和刪除失敗的處理見 `setup_session_logging`、`purge_old_logs` 的 docstring。
+同檔的 `session_log_path` 以 caller 的 group、app name 和時間戳組成 log path，`purge_old_logs` 清理同類的舊檔。[MCP call log](../mcp/core/call_log.py) 也用這兩個函式，以自己的檔名結尾區分，不清 session log。`setup_session_logging` 預設會清理舊 log；顯式給 `log_file` 則跳過清理。開檔會清空同名檔，再次設定只替換此 helper 安裝的 handlers。預設保留份數和刪除失敗的處理見 `setup_session_logging`、`purge_old_logs` 的 docstring。
 
 ## User cache root
 

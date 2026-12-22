@@ -168,7 +168,7 @@ def test_workflow_terminal_reads_back_without_holding_hardware(
     try:
         _deliver_terminal(services, terminal)
         assert not services.operation_gate.has_active("workflow")
-        outcome = services.handles.known_outcome(token)
+        outcome = services.handles.outcome(token)
         expected = "cancelled" if terminal == "closing" else terminal
         status = control.status(RUN_ID)
         assert status is not None and status.lifecycle == expected
@@ -188,7 +188,7 @@ def test_workflow_terminal_reads_back_without_holding_hardware(
             control.stop(RUN_ID)
         assert services.background.quiesce(timeout_ms=30_000)
 
-    assert services.handles.known_outcome(token) == outcome
+    assert services.handles.outcome(token) == outcome
     assert control.status(RUN_ID) == status
     assert control.tabs()[0].error == tab_error
     assert control.records(RUN_ID)[0].encoded_record.value == {"value": 17}

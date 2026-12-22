@@ -10,7 +10,7 @@
 
 [`OperationRunner`](operation_runner.py) 依 `OperationSpec` 先做 admission，再建 handle、登記所需 lease、建 progress、submit。跨 callback 用 `open_lease`，同步 body 用 `inline`；執行 callback 時才進 captured origin。Terminal policy 拋出則記錄並 settle failed。Cleanup 按 progress、handle、exclusion 順序嘗試，任一步失敗仍做後續；二次 settle 記錯並跳過。
 
-[`OperationHandles`](operation_handles.py) 的 `active_operations()` 和 `live_count()` 讀同一 live registry；`event_origin` 可從 live 或保留的 done record 投影 operation ID。`OperationChannel` 在呼叫 cancel hook 前先排 Stop，與 Settled 共用一個 FIFO。Cancel hook 拋錯只記 log；單一 consumer 按到達順序以換行合併理由，只有 cancelled 終局帶 `AwaitResult.feedback`。同一 channel 由一個 consumer 等待，不保證多個 awaiter 取得相同 feedback，也不消除 cancel hook 的競爭或規定 MCP 回覆形狀；[ADR-0066〈取消與互動〉](../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)區分等待與操作終局。
+[`OperationHandles`](operation_handles.py) 為每個 operation 保存一個狀態，`settle` 讓它結束一次，之後不變。`outcome(token)` 不等待，還在跑回 `None`；`wait(token)` 等到結束，只給 worker 用，因為終局由 owner thread 設定。`cancel(token)` 只呼叫 cancel hook 請工作停下，已結束或不能取消時回 `False`；hook 拋錯只記 log。`active_operations()`、`live_count()` 和 `cancel_all()` 只看還在跑的 operation。結束的 operation 保留最近 32 筆，更早的 token 和不存在的 token 都拋 `KeyError`，只有 `elapsed_seconds(token)` 回 `None`。[ADR-0066〈取消與互動〉](../../../../docs/adr/0066-operation-lifecycle.md#取消與互動)說明取消與終局的分別。
 
 [`ProgressService`](services/progress.py) 提供 operation 範圍的 progress factory 與訂閱。Worker 以 [`pbar_host.ProgressBar`](pbar_host.py) 更新，owner 由同模組的 `ProgressBarModel` 保管狀態。個別 listener 失敗則退訂，不影響其他 listener 或 cleanup。[`QtProgressTransport`](adapters/qt_progress_transport.py) 將 worker 進度交到 GUI thread，Figure 另由 [Plots](../../plotting/README.md#操作與呈現)持有。
 
@@ -24,4 +24,4 @@ Producer 交付後可用 `continue_operation` 繼續原 operation。重用 token
 
 ## Shutdown
 
-[`ShutdownCoordinator`](services/shutdown.py) 只輪詢開始關閉時的 handles，回 `WAITING`、`SETTLED` 或 `TIMED_OUT`。 [`QtShutdownDriver`](adapters/qt_shutdown_driver.py) 在 settled、逾時或輪詢拋錯時走 close callback。[ADR-0066〈Shutdown 與 device 資源〉](../../../../docs/adr/0066-operation-lifecycle.md#shutdown-與-device-資源)說明宿主還須確認哪些工作，以及何時才可關硬體。
+[`ShutdownCoordinator`](services/shutdown.py) 只看開始關閉時在跑的 operations 是否都已結束，回 `WAITING`、`SETTLED` 或 `TIMED_OUT`。 [`QtShutdownDriver`](adapters/qt_shutdown_driver.py) 在 settled、逾時或輪詢拋錯時走 close callback。[ADR-0066〈Shutdown 與 device 資源〉](../../../../docs/adr/0066-operation-lifecycle.md#shutdown-與-device-資源)說明宿主還須確認哪些工作，以及何時才可關硬體。

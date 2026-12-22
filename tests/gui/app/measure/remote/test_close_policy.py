@@ -147,10 +147,7 @@ def test_live_operation_status_cancel_and_close(
     elif kind == "analyze":
         prerequisite = ctrl.run_analyze_control.start_run(tab)
         qt_until(
-            lambda: (
-                ctrl.operation_control.operation_result(prerequisite).reason
-                == "completed"
-            ),
+            lambda: ctrl.operation_control.operation_outcome(prerequisite) is not None,
             label="synthetic acquisition delivery before analysis",
         )
         token = ctrl.run_analyze_control.analyze(tab, SampleParams())

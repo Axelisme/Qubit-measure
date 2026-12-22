@@ -24,7 +24,7 @@ from zcu_tools.gui.session.events import (
     DeviceSetupFinishedPayload,
     DeviceSetupStartedPayload,
 )
-from zcu_tools.gui.session.operation_handles import OperationHandles
+from zcu_tools.gui.session.operation_handles import OperationHandles, OperationOutcome
 from zcu_tools.gui.session.operation_runner import OperationInfrastructure
 from zcu_tools.gui.session.ports import OperationConflictError, OperationKind
 from zcu_tools.gui.session.services.device import DeviceService
@@ -223,9 +223,8 @@ def test_device_connect_failure_is_reported_without_live_registration(
     assert failed.status is DeviceStatus.MEMORY_ONLY
     assert failed.address == "addr"
     assert failed.error is not None and "cannot query" in failed.error
-    outcome = handles.await_outcome(token, timeout=0)
-    assert outcome is not None and outcome.outcome is not None
-    assert outcome.outcome.status == "failed"
+    outcome = handles.outcome(token)
+    assert outcome is not None and outcome.status == "failed"
 
     device.get_info.side_effect = None
     device.get_info.return_value = FakeDeviceInfo(address="corrected", value=0.0)
@@ -264,8 +263,6 @@ def test_wait_setup_done_wakes_from_worker_thread_without_deadlock(
     """A pending off-main waiter wakes from a real Qt owner terminal delivery."""
     from concurrent.futures import Future
 
-    from zcu_tools.gui.session.operation_handles import AwaitResult
-
     handles = OperationHandles()
     svc, device = make_device_service(device_workers, handles=handles)
     connect_device(svc, device_connect_request())
@@ -275,15 +272,15 @@ def test_wait_setup_done_wakes_from_worker_thread_without_deadlock(
         SetupDeviceRequest(name="dev1", info=FakeDeviceInfo(address="addr", value=2.0))
     )
     qt_until(block.entered.is_set, label="setup worker entered")
-    pending: Future[AwaitResult | None] = Future()
-    result: Future[AwaitResult | None] = Future()
+    pending: Future[OperationOutcome | None] = Future()
+    result: Future[OperationOutcome] = Future()
     done = threading.Event()
 
     def waiter() -> None:
         try:
-            pending.set_result(handles.await_outcome(token, timeout=0))
+            pending.set_result(handles.outcome(token))
             # Releasing the driver and pumping Qt will settle this known token.
-            result.set_result(handles.await_outcome(token, timeout=30))
+            result.set_result(handles.wait(token))
         except BaseException as exc:
             logging.exception("Device waiter failed")
             result.set_exception(exc)
@@ -295,21 +292,18 @@ def test_wait_setup_done_wakes_from_worker_thread_without_deadlock(
     wt = threading.Thread(target=waiter)
     wt.start()
     try:
-        # The started waiter publishes its zero-timeout observation before blocking.
-        observed = pending.result(timeout=30)
-        assert observed is not None and observed.reason == "timeout"
-        assert handles.live_count() == 1  # timeout must not cancel the operation
+        # The started waiter publishes its non-blocking read before blocking.
+        assert pending.result(timeout=30) is None
+        assert handles.live_count() == 1  # reading must not cancel the operation
         # No public blocking-arrival hook: this window only adds regression sensitivity,
         # never proves arrival; load cannot fail a correct still-pending waiter.
         assert not done.wait(0.02)
         block.release.set()
         qt_until(done.is_set, label="off-main waiter terminal")
         outcome = result.result()  # rethrow worker errors on the caller
-        assert outcome is not None and outcome.reason == "completed"
-        assert outcome.outcome is not None
-        assert outcome.outcome.status == ("failed" if failure else "finished")
+        assert outcome.status == ("failed" if failure else "finished")
         if failure:
-            assert outcome.outcome.error == "RuntimeError('hardware boom')"
+            assert outcome.error == "RuntimeError('hardware boom')"
     finally:
         block.release.set()
         try:

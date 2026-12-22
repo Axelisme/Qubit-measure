@@ -442,26 +442,18 @@ def test_wait_timeout_is_running_with_progress(tmp_path: Path) -> None:
     assert result["eta_s"] == 12.5
 
 
-@pytest.mark.parametrize(
-    "reason", [None, "Stop requested", "Autofluxdep run stop requested"]
-)
-def test_wait_delivers_cancelled_stop_reason(
-    tmp_path: Path, reason: str | None
-) -> None:
+def test_wait_reports_a_cancelled_operation(tmp_path: Path) -> None:
     client = make_client(tmp_path)
     op = discover_operation(client, 31)
-    wire = {"reason": "completed", "status": "cancelled"}
-    if reason is not None:
-        wire["feedback"] = reason
-    client.transport.replies["operation.await"] = {"ok": True, "result": wire}
+    client.transport.replies["operation.await"] = {
+        "ok": True,
+        "result": {"reason": "completed", "status": "cancelled"},
+    }
 
     result = client.call("wait", {"op": op, "timeout": 0})
     elapsed = result.pop("elapsed_s")
     assert elapsed >= 0
-    expected = {"status": "cancelled"}
-    if reason is not None:
-        expected["feedback"] = reason
-    assert result == expected
+    assert result == {"status": "cancelled"}
 
 
 @pytest.mark.parametrize(
@@ -592,7 +584,6 @@ def test_cancel_reports_the_gui_request_and_wait_observes_the_outcome(
         "result": {
             "reason": "completed",
             "status": outcome,
-            "feedback": "Stop requested",
             "error": {"reason": "failed", "message": "ramp failed"},
         },
     }

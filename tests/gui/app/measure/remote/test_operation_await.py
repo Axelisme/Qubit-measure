@@ -1,13 +1,11 @@
 """operation.await dispatch handler.
 
 The handler answers at once from the IO worker, so it never waits there. It reads
-operation_control.operation_result(operation_id) and shapes the AwaitResult into
-a wire result (ADR-0066):
-  - completed/cancelled → structured {reason:'completed', status:'cancelled',
-    feedback?} (NOT a raise; feedback present only when a Stop reason was latched).
-  - completed/failed → structured failed/error, not a failed tool call.
+operation_control.operation_outcome(operation_id) and shapes it into a wire reply
+(ADR-0066):
   - still running → {reason:'pending'}.
-  - completed/finished → {reason:'completed', status:'finished'}.
+  - finished or cancelled → {reason:'completed', status}.
+  - failed → the same plus a structured error, not a failed tool call.
 """
 
 from __future__ import annotations
@@ -16,7 +14,6 @@ import json
 import socket
 import threading
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 import pytest
 from zcu_tools.experiment.context import RunContext
@@ -26,7 +23,6 @@ from zcu_tools.gui.app.measure.services.operation_control import OperationContro
 from zcu_tools.gui.event_bus import EventOrigin
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.gui.session.operation_handles import (
-    AwaitResult,
     OperationHandles,
     OperationOutcome,
 )
@@ -43,12 +39,6 @@ def _HANDLER(ctrl, params):
     # Generic operation handlers must not require the giant ctrl surface.
     adapter = SimpleNamespace(operation_control=ctrl)
     return METHOD_REGISTRY["operation.await"].handler(adapter, params)
-
-
-def _ctrl(result: AwaitResult | None) -> MagicMock:
-    ctrl = MagicMock()
-    ctrl.operation_result.return_value = result
-    return ctrl
 
 
 def test_pending_question_occupies_neither_the_connection_nor_the_owner(
@@ -126,136 +116,58 @@ def _read_reply(sock: socket.socket, rid: str) -> object:
                 return message["result"]
 
 
-# ---------------------------------------------------------------------------
-# completed path
-# ---------------------------------------------------------------------------
+def _control(handles: OperationHandles) -> OperationControlFacet:
+    return OperationControlFacet(
+        handles=handles, progress=ProgressService(DirectProgressTransport())
+    )
+
+
+def _create(handles: OperationHandles) -> int:
+    return handles.create(
+        origin=EventOrigin(kind="user"), kind="test", note="test operation"
+    )
 
 
 def test_unknown_and_evicted_handle_do_not_become_finished():
     handles = OperationHandles()
-    control = OperationControlFacet(
-        handles=handles,
-        progress=ProgressService(DirectProgressTransport()),
-    )
-    for op in (777,):
+    control = _control(handles)
+    first = _create(handles)
+    handles.settle(first, OperationOutcome("failed", "original failure"))
+    for _ in range(40):
+        handles.settle(_create(handles), OperationOutcome("finished"))
+
+    for op in (777, first):
         with pytest.raises(RemoteError) as exc_info:
             _HANDLER(control, {"operation_id": op})
         assert exc_info.value.code == ErrorCode.INVALID_PARAMS
         assert exc_info.value.reason == "unknown_op"
 
-    first = handles.create(
-        origin=EventOrigin(kind="user"), kind="test", note="test operation"
-    )
-    handles.settle(first, OperationOutcome("failed", "original failure"))
-    for _ in range(40):
-        op = handles.create(
-            origin=EventOrigin(kind="user"), kind="test", note="test operation"
-        )
-        handles.settle(op, OperationOutcome("finished"))
-    with pytest.raises(RemoteError) as exc_info:
-        _HANDLER(control, {"operation_id": first})
-    assert exc_info.value.reason == "unknown_op"
 
-
-def test_finished_returns_reason_and_status():
-    ctrl = _ctrl(AwaitResult(reason="completed", outcome=OperationOutcome("finished")))
-    out = _HANDLER(ctrl, {"operation_id": 7})
-    assert out == {"reason": "completed", "status": "finished"}
-    ctrl.operation_result.assert_called_once_with(7)
-
-
-def test_failed_returns_status_and_original_error():
-    ctrl = _ctrl(
-        AwaitResult(
-            reason="completed",
-            outcome=OperationOutcome("failed", "hardware boom"),
-        )
-    )
-    assert _HANDLER(ctrl, {"operation_id": 7}) == {
-        "reason": "completed",
-        "status": "failed",
-        "error": {"reason": "failed", "message": "hardware boom"},
-    }
-
-
-# ---------------------------------------------------------------------------
-# cancelled path (ADR-0066) — structured result, NOT a raise
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("reason", [None, "", "stop reason from user"])
-@pytest.mark.parametrize("settle_in_hook", [False, True])
-def test_cancelled_stop_reason_reaches_wire(
-    reason: str | None, settle_in_hook: bool
-) -> None:
+@pytest.mark.parametrize(
+    ("outcome", "reply"),
+    [
+        (OperationOutcome("finished"), {"status": "finished"}),
+        (OperationOutcome("cancelled"), {"status": "cancelled"}),
+        (
+            OperationOutcome("failed", "hardware boom"),
+            {
+                "status": "failed",
+                "error": {"reason": "failed", "message": "hardware boom"},
+            },
+        ),
+    ],
+    ids=["finished", "cancelled", "failed"],
+)
+def test_every_read_after_the_end_gets_the_same_reply(outcome, reply) -> None:
+    """A failed or cancelled operation is data for the client, not a failed call."""
     handles = OperationHandles()
+    control = _control(handles)
+    token = _create(handles)
+    assert _HANDLER(control, {"operation_id": token}) == {"reason": "pending"}
 
-    def cancel_hook() -> None:
-        if settle_in_hook:
-            handles.settle(token, OperationOutcome("cancelled"))
-
-    token = handles.create(
-        cancel_hook, origin=EventOrigin(kind="user"), kind="test", note="test operation"
-    )
-    control = OperationControlFacet(
-        handles=handles,
-        progress=ProgressService(DirectProgressTransport()),
-    )
-    handles.stop(token, reason)
-    params = {"operation_id": token}
-    if not settle_in_hook:
-        assert _HANDLER(control, params) == {"reason": "pending"}
-        handles.settle(token, OperationOutcome("cancelled"))
-
-    expected = {"reason": "completed", "status": "cancelled"}
-    if reason:
-        expected["feedback"] = reason
-    assert _HANDLER(control, params) == expected
-    assert _HANDLER(control, params) == expected
-
-
-def test_cancelled_without_feedback_no_raise():
-    # Plain cancel (no Stop reason): status='cancelled', no feedback key.
-    ctrl = _ctrl(
-        AwaitResult(
-            reason="completed",
-            outcome=OperationOutcome("cancelled"),
-            feedback=None,
-        )
-    )
-    out = _HANDLER(ctrl, {"operation_id": 7})
-    assert out["reason"] == "completed"
-    assert out["status"] == "cancelled"
-    assert "feedback" not in out
-
-
-def test_cancelled_does_not_raise():
-    # Regression guard: a cancelled outcome must never raise (pre-fix behavior).
-    ctrl = _ctrl(
-        AwaitResult(
-            reason="completed",
-            outcome=OperationOutcome("cancelled"),
-            feedback=None,
-        )
-    )
-    out = _HANDLER(ctrl, {"operation_id": 7})  # must not raise
-    assert out["status"] == "cancelled"
-
-
-# ---------------------------------------------------------------------------
-# non-regression: finished / failed still work as before
-# ---------------------------------------------------------------------------
-
-
-def test_finished_not_affected_by_cancelled_change():
-    ctrl = _ctrl(AwaitResult(reason="completed", outcome=OperationOutcome("finished")))
-    out = _HANDLER(ctrl, {"operation_id": 42})
-    assert out["status"] == "finished"
-    assert "feedback" not in out
-
-
-def test_failed_after_another_completed_read_stays_structured():
-    ctrl = _ctrl(
-        AwaitResult(reason="completed", outcome=OperationOutcome("failed", "boom"))
-    )
-    assert _HANDLER(ctrl, {"operation_id": 42})["status"] == "failed"
+    handles.settle(token, outcome)
+    for _ in range(2):
+        assert _HANDLER(control, {"operation_id": token}) == {
+            "reason": "completed",
+            **reply,
+        }
