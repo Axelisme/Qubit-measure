@@ -72,7 +72,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **跨程序重用。** 高成本的純數值須逐項核准，才能跨 acquire、環境與程序留存。數值 owner 要定義完整精確的輸入、版本、容量與重建契約，並以重建耗時與完整 Run 證明收益。各層各自管理容量，不互借記憶體額度。[共用磁碟快取](../../lib/zcu_tools/simulate/README.md#確定性數值的磁碟快取)負責內容完整性、原子發佈、閒置清理與淘汰，不判斷兩組物理輸入是否等價。
 
-**ADC 例外。** [Integrated raw](0094-simulation-readout.md#integrated-raw) 的不可變事件表可在同一環境的記憶體內跨 acquire 留存。這不延長 Engine 或當批工作區的壽命。
+**ADC 例外。** [Integrated raw](0094-simulation-readout.md#integrated-raw) 的不可變事件表可在同一環境的記憶體內跨 acquire 留存。環境將[準備快取的剩餘額度](../../lib/zcu_tools/simulators/README.md#preparation-cache)分配給事件表，準備增長時先淘汰事件表。這不延長 Engine 或當批工作區的壽命。
 
 **MIST 例外。** FTF 環境在記憶體保留最近約 1000 個 DC 點的光子躍遷表，跨 acquire 與實驗共用，關閉環境就清掉記憶體副本。鍵含完整物理輸入，磁通值完全相同才命中。只有固定損耗的表獲准在關閉環境後保留磁碟副本；損耗漂移時不讀寫。這項例外不延長 density、抽樣結果、RNG 或 noise 的共用期限。
 

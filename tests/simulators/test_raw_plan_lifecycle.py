@@ -25,9 +25,10 @@ from tests.simulators.single_fluxonium.environment._inputs import (
 pytestmark = pytest.mark.sim
 
 
-@pytest.fixture(params=["ftf", "single_fluxonium"])
+@pytest.fixture(params=["ftf", "single_fluxonium", "integer_fluxonium"])
 def raw_environment(request, monkeypatch):
-    name = request.param
+    preset = request.param
+    name = "ftf" if preset == "ftf" else "single_fluxonium"
     runtime = import_module(f"zcu_tools.simulators.{name}.environment.runtime")
     config = ftf_settings() if name == "ftf" else single_settings()
     config = config.model_copy(
@@ -54,7 +55,8 @@ def raw_environment(request, monkeypatch):
     monkeypatch.setattr(runtime, source_name, build_source)
     # Neither builder accepts an Engine; constructing a source directly bypasses on_end wiring.
     monkeypatch.setattr(runtime, "Engine", EngineDouble)
-    env = getattr(runtime, name)(config, soccfg=profile_soccfg(name))
+    options = {} if name == "ftf" else {"readout_preset": preset}
+    env = getattr(runtime, name)(config, soccfg=profile_soccfg(name), **options)
     try:
         builder = TimelineBuilder(
             env.soccfg, reps=3, initial_delay=0.016, relax_delay=0
@@ -142,6 +144,74 @@ def test_direct_acquire_retires_the_plan_without_losing_delivered_raw(
     before = incident_work.calls
     assert shot_bytes(previous, first) == expected
     assert incident_work.calls > before, f"{ending} left the previous plan live"
+
+
+def test_warm_acquire_publishes_only_the_completed_round_after_input_change(
+    raw_environment, incident_work
+):
+    env, _, program = raw_environment
+    options = dict(threshold=0.0, remove_offset=False, progress=False)
+    program.acquire(env.soc, **options)
+    builder = TimelineBuilder(env.soccfg, reps=3, initial_delay=0.016, relax_delay=0)
+    builder.emit(
+        PulseReadoutCfg(
+            gen_ch=0,
+            ro_ch=0,
+            nqz=1,
+            freq=6500,
+            gain=0.2,
+            waveform=ConstWaveformCfg(length=0.016),
+            ro_length=0.004,
+        ).build("changed")
+    )
+    before = incident_work.calls
+    builder.build().acquire(env.soc, **options)
+    assert incident_work.calls > before
+    stop = Event()
+    published = []
+
+    def observe(_count, *_args):
+        data = program.get_raw()
+        assert data is not None
+        published.append(data[0].tobytes())
+        stop.set()
+
+    before = incident_work.calls
+    program.acquire(env.soc, rounds=3, cancel_flag=stop, round_hook=observe, **options)
+    assert len(published) == 1
+    assert incident_work.calls == before
+    data = program.get_raw()
+    assert data is not None
+    assert data[0].tobytes() == published[0]
+
+
+def test_new_preparation_reclaims_space_from_warm_adc_tables(
+    raw_environment, incident_work
+):
+    env, source, program = raw_environment
+    cache = source.preparation_cache
+    acquire = build_compiled_request(
+        program, "integrated", env.soc.binding, 0, routes=((0, 0),)
+    )
+
+    def draw():
+        request = RoundRequest(replace(acquire), source.snapshot(), 0)
+        result = source.execute(request)
+        before = incident_work.calls
+        shots = shot_bytes(result, request)
+        return shots, incident_work.calls > before
+
+    expected, built = draw()
+    assert built
+    assert draw() == (expected, False)
+    preparation_bytes = cache.resident_bytes
+    assert preparation_bytes > 0
+    cache.clear()
+    cache.max_bytes = preparation_bytes
+    assert draw() == (expected, True)
+    cache.max_bytes = 2**24
+    assert draw() == (expected, True)
+    assert draw() == (expected, False)
 
 
 def shot_bytes(result, request: RoundRequest) -> dict[int, bytes]:

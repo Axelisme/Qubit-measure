@@ -333,7 +333,7 @@ class SixFluxoniumSource:
         self._pending_acquire = True
 
     def finish_acquire(self, outcome: AcquireOutcome) -> None:
-        """Write one aggregate for all routed sources from binding's outcome.
+        """Retire the raw memo for a matching acquire and report routed diagnostics.
 
         Captured attempts supply points/rounds. Engine and ADC totals include
         failed spans; binding alone supplies compile time and complete. Writer

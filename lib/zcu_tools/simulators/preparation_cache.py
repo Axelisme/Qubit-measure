@@ -62,7 +62,7 @@ class PreparationCache(Generic[T]):
         self.event_plans.resize(remaining)
 
     def clear(self) -> None:
-        """Release every entry without resetting cumulative diagnostics."""
+        """Release preparations, preserving ADC tables and cumulative counters."""
         self._entries.clear()
         self._entry_bytes = 0
         self.resident_bytes = 0

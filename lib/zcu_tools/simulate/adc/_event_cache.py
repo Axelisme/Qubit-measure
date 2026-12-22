@@ -11,7 +11,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._raw_line import FlatModes
-from .model import ReadoutModel, RealArray
+from .model import BackgroundRoughness, ReadoutModel, RealArray, Receiver
 from .request import ReadoutPulse, SampleGrid
 
 
@@ -85,7 +85,15 @@ def event_key(
     flat: bool,
     modes: FlatModes | None,
 ) -> bytes | None:
-    """Identify this version's exact table inputs; bypass callbacks and custom pulses."""
+    """Identify exact table inputs or bypass custom numerical behaviour."""
+    # Field values cannot describe overridden demodulation or line response.
+    if type(model) is not ReadoutModel or type(model.receiver) is not Receiver:
+        return None
+    roughness = model.receiver.roughness
+    if roughness is not None and type(roughness) is not BackgroundRoughness:
+        return None
+    if any(type(grid) is not SampleGrid for grid in grids):
+        return None
     if any(type(p) is not ReadoutPulse or p.envelope is not None for p in pulses):
         return None
     # Format 2 encodes values without recording aliasing. Keys are never decoded.

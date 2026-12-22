@@ -628,6 +628,35 @@ def test_flat_raw_does_not_invert_rates_of_unvisited_states():
     assert_array_equal(actual, expected)
 
 
+def test_custom_grid_keeps_its_demodulation_after_standard_grid_warms_cache():
+    class ShiftedGrid(adc.SampleGrid):
+        def detuning_ghz(self, reference_frequency_ghz: float) -> float:
+            return super().detuning_ghz(reference_frequency_ghz) + 0.02
+
+    content = batch(model())
+    (event,) = content.events[0]
+    grid = event.grids[0]
+    shifted = ShiftedGrid(
+        grid.times_ns, grid.demodulation_frequency_ghz, grid.phase_rad
+    )
+    readout = adc.ProjectionReadout(np.ones(1), (np.array([[1.0, 0.0, 0.0]]),))
+    identity = SamplingIdentity(17)
+    cache = adc.EventPlanCache(max_bytes=2**20)
+
+    def shots(receiver, shared):
+        changed = replace(event, grids=(receiver,))
+        prepared = adc.PreparedRawShots(
+            readout, {0: replace(content, events=((changed,),))}, reps=4
+        )
+        owner = adc.RawPlanOwner(cache=shared)
+        return owner.bind(prepared, identity).materialize(4, 0)[0]
+
+    standard = shots(grid, cache)
+    expected = shots(shifted, None)
+    assert not np.array_equal(standard, expected)
+    assert_array_equal(shots(shifted, cache), expected)
+
+
 def test_shared_event_tables_follow_inputs_not_sampling_identity(monkeypatch):
     calls = 0
     incident = adc.ReadoutPulse.incident
@@ -637,6 +666,7 @@ def test_shared_event_tables_follow_inputs_not_sampling_identity(monkeypatch):
         calls += 1
         return incident(pulse, time_ns, reference_frequency_ghz)
 
+    # Identical raw output cannot distinguish table reuse from a rebuild.
     monkeypatch.setattr(adc.ReadoutPulse, "incident", observed)
     cache = adc.EventPlanCache(max_bytes=2**20)
     content = batch(model())
