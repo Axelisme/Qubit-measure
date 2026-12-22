@@ -23,7 +23,7 @@ superseded_by: null
 
 ## 為何採用或否決
 
-研究採保守 RK4 加額外 cutoff 餘裕。後續只落地供選用的 prototype 與診斷，未取代 production 半古典路徑。
+研究採保守 RK4 加額外 cutoff 餘裕。後續只落地供選用的 prototype 與診斷，未取代 production 半古典路徑。這個 prototype 沒有接到取數，已在 2026-12-22 刪除。
 
 ## 留下的線索
 

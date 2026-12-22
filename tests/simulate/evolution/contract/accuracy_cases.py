@@ -18,11 +18,12 @@ from zcu_tools.simulate.evolution import (
     TimelineBatch,
 )
 from zcu_tools.simulate.fluxonium import (
-    DispersiveResonator,
     FluxoniumNoise,
-    SingleFluxoniumModel,
+    calculate_directional_loss_rates,
+    calculate_eigensystem,
     calculate_oscillator_operators,
 )
+from zcu_tools.simulate.resonator_mode import diagonalize_resonator
 from zcu_tools.simulate.routing import RoutingHistory
 
 from .synthetic_models import synthetic_model
@@ -591,6 +592,64 @@ def common_frame_case(name: str) -> AccuracyCase:
     return AccuracyCase(name, coherent_source(model), batch, families)
 
 
+def _sideband_model(kappa: float) -> tuple[SecularModel, dict[tuple[int, int], int]]:
+    """Dress six parent levels with three photons and index states by (parent, photon).
+
+    kappa is the bare cavity decay rate in 1/ns.
+
+    Each pairwise loss line is an independent jump, so coherence shared between
+    photon numbers is lost with every photon. The reference solver uses this same
+    model, which makes the matrix a kernel comparison, not a cavity prediction.
+    """
+    params, flux, cutoff, photons = (4.0, 1.0, 1.0), 0.40, 30, 3
+    native = calculate_oscillator_operators(params, cutoff=cutoff)
+    angle = 2 * np.pi * flux
+    parent = (
+        native.static_ghz
+        + np.cos(angle) * native.cosine_ghz
+        + np.sin(angle) * native.sine_ghz
+    )
+    _, parent_vectors = np.linalg.eigh(parent)
+    dressed = diagonalize_resonator(parent, 0.08 * native.charge, 6.0, photons)
+    cavity = np.eye(photons)
+    overlaps = np.abs(np.kron(parent_vectors, cavity).conj().T @ dressed.vectors) ** 2
+    dominant = {
+        int(np.argmax(overlaps[q * photons + k])): (q, k)
+        for q in range(6)
+        for k in range(photons)
+    }
+    assert len(dominant) == 6 * photons, "two labels share one dressed state"
+    indices = sorted(dominant)
+    retained = dressed.vectors[:, indices]
+    energies = dressed.energies_ghz[indices]
+    rates = kappa * np.abs(dressed.project_lowering(indices)) ** 2
+    rates *= energies[:, None] < energies[None, :]
+    parent_rates = calculate_directional_loss_rates(
+        params,
+        flux,
+        calculate_eigensystem(params, flux, cutoff=cutoff, evals_count=cutoff),
+        FluxoniumNoise(q_cap=1e6),
+        cutoff=cutoff,
+        temperature_k=0,
+    )
+    for target, source in zip(*np.nonzero(parent_rates), strict=True):
+        jump = np.outer(parent_vectors[:, target], parent_vectors[:, source].conj())
+        projected = retained.conj().T @ np.kron(jump, cavity) @ retained
+        rates += parent_rates[target, source] * np.abs(projected) ** 2
+    np.fill_diagonal(rates, 0)
+    drive = retained.conj().T @ np.kron(native.charge, cavity) @ retained
+    model = SecularModel(
+        (0,),
+        "single-tone-sideband",
+        energies,
+        np.eye(len(indices), dtype=complex),
+        (SecularDrive("drive", drive, np.zeros_like(drive)),),
+        rates,
+        np.zeros_like(rates),
+    )
+    return model, {dominant[index]: i for i, index in enumerate(indices)}
+
+
 def single_tone_sideband_case() -> AccuracyCase:
     """Build the synthetic 600 ns single-tone reset with five cavity lifetimes idle.
 
@@ -600,20 +659,10 @@ def single_tone_sideband_case() -> AccuracyCase:
     state is |e,0>. Intrinsic capacitive Q=1e6 loss remains active at zero K.
     Plateau targets are floquet_period and t6, each with the t4 idle companion.
     """
-    circuit = SingleFluxoniumModel(
-        (4.0, 1.0, 1.0), 0.40, cutoff=30, retained_levels=6, temperature_k=0
-    )
     kappa = 2 * np.pi * 0.005
-    native = calculate_oscillator_operators(circuit.params, cutoff=circuit.cutoff)
-    joint = circuit.joint_resonator_model(
-        (0,),
-        DispersiveResonator(6.0, 0.08, kappa),
-        drive_operators_ghz={"drive": native.charge},
-        noise=FluxoniumNoise(q_cap=1e6),
-    )
-    model = joint.model
-    excited = joint.label_to_index[(1, 0)]
-    photon = joint.label_to_index[(0, 1)]
+    model, label_to_index = _sideband_model(kappa)
+    excited = label_to_index[(1, 0)]
+    photon = label_to_index[(0, 1)]
     initial = np.zeros_like(model.eigenvectors)
     initial[excited, excited] = 1
     source = ModelSource(initial, lambda level: replace(model, level=level))

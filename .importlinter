@@ -25,9 +25,9 @@ contract_types =
 name = Experiment directories do not import other experiments or foreign family helpers
 type = experiment-imports
 
-# Numeric composition consumes the evolution contract without reverse imports.
-[importlinter:contract:resonator-builder-above-evolution]
-name = Fluxonium adapters consume the resonator builder and evolution, never the reverse
+# Fluxonium composes the resonator eigensystem and evolution without reverse imports.
+[importlinter:contract:resonator-mode-above-evolution]
+name = Fluxonium adapters consume the resonator eigensystem and evolution, never the reverse
 type = layers
 layers =
     zcu_tools.simulate.fluxonium

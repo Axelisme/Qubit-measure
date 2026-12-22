@@ -4,8 +4,8 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.linalg import expm
 
+from ..._expm import stable_expm
 from ...compilation import warmup_njit
 from ..kernel import ApplyContext, GuardResult, KernelContext, Prepared, SegmentTable
 from ..secular import FluxLevel
@@ -135,7 +135,7 @@ class T4:
                 baths[level, shift] = bath, phase_rate, decay
             bath, phase_rate, decay = baths[level, shift]
             duration = float(key["duration"])
-            populations.append(expm(duration * bath.population_generator))
+            populations.append(stable_expm(duration * bath.population_generator))
             factors, blocks = bath.coherence_step(duration, phase_rate, decay)
             coherences.append(factors)
             coupled.append(blocks)

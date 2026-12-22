@@ -4,8 +4,8 @@ import math
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.linalg import expm
 
+from .._expm import stable_expm
 from .model import RealArray
 
 ComplexArray = NDArray[np.complex128]
@@ -100,7 +100,7 @@ def _augmented_product_integral(
             augmented = np.zeros((d * d + 1, d * d + 1), dtype=np.complex128)
             augmented[:-1, :-1] = generator
             augmented[:-1, -1] = np.outer(initial[s], initial[u].conj()).ravel()
-            integral = expm(augmented * duration)[:-1, -1].reshape(d, d)
+            integral = stable_expm(augmented * duration)[:-1, -1].reshape(d, d)
             products[s, :, u, :] = integral[:c, :c]
             if s != u:
                 products[u, :, s, :] = integral[:c, :c].conj().T

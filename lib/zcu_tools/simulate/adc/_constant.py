@@ -4,6 +4,7 @@ import numpy as np
 import scipy.linalg
 from numpy.typing import NDArray
 
+from .._expm import stable_expm
 from ._integrated import IntegratedLine
 from ._quadratic import field_product_integral
 from ._sampled import SampledLine
@@ -193,8 +194,8 @@ class ConstantLine:
     def _homogeneous_step(self, dt: float):
         if dt not in self._homogeneous:
             self._homogeneous[dt] = (
-                np.asarray(scipy.linalg.expm(self._q * dt), dtype=np.complex128),
-                np.asarray(scipy.linalg.expm(self._m * dt), dtype=np.complex128),
+                np.asarray(stable_expm(self._q * dt), dtype=np.complex128),
+                stable_expm(self._m * dt),
             )
         return self._homogeneous[dt]
 
@@ -205,11 +206,11 @@ class ConstantLine:
         if key not in self._projections:
             unique, inverse = np.unique(durations, return_inverse=True)
             populations = np.asarray(
-                [scipy.linalg.expm(self._q * dt) for dt in unique],
+                [stable_expm(self._q * dt) for dt in unique],
                 dtype=np.complex128,
             )
             rows = np.asarray(
-                [self._output @ scipy.linalg.expm(self._m * dt) for dt in unique]
+                [self._output @ stable_expm(self._m * dt) for dt in unique]
             )
             self._projections[key] = (populations[inverse], rows[inverse])
         return self._projections[key]
@@ -284,5 +285,5 @@ class ConstantLine:
         generator[:n, :n] = self._q
         generator[n:, n:] = shifted
         generator[n:, :n] = self._b * incident
-        step = np.asarray(scipy.linalg.expm(generator * dt), dtype=np.complex128)
+        step = stable_expm(generator * dt)
         return step[:n, :n], step[n:, n:], step[n:, :n]

@@ -4,8 +4,6 @@
 
 ADC 從固定 DC 模型、脈衝、樣點與已排序的古典布居產生 IQ。跨模組的[訊號與重現](../../../../docs/adr/0094-simulation-readout.md#固定訊號契約與重現)、[配窗](../../../../docs/adr/0094-simulation-readout.md#adc-plan)、[投影鏈](../../../../docs/adr/0094-simulation-readout.md#projective-chain)和 [raw 所有權](../../../../docs/adr/0094-simulation-readout.md#integrated-raw)由 ADR-0094 界定。單位與依賴方向見 [ADR-0071](../../../../docs/adr/0071-coherence-units.md#共用單位契約)及 [ADR-0072](../../../../docs/adr/0072-module-boundaries.md#模擬器是封閉的子模塊模型由使用方聲明)。匯入 ADC 會在建立 dispatcher 前啟用[共用 Numba 快取](../README.md#numba-machine-code-cache)，該節說明跨啟動重用的條件及儲存失敗。
 
-[Joint-Fock prototype](../evolution/README.md#joint-fock-prototype)是獨立的 opt-in 診斷，不接 ADC 或量產取數。早期兩態／四態的[對照輸入、統計 gate 與 RK4 限制](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulate/adc/README.md#joint-fock-validation-limits)不是現行 readout 的誤差界。
-
 | 需要什麼 | 入口 |
 | --- | --- |
 | 按起始態分開的無雜訊均值 | [`ConditionalReadout.responses(batch)`](response.py)；單格點組的 ODE 參考入口是 `response(pulses, grid)`。 |
