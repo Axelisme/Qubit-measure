@@ -53,8 +53,9 @@ from __future__ import annotations
 # Replies drop constant and duplicated fields; last_exchange is null while an Ask waits.
 # operation.await answers completed or pending at once and takes no timeout.
 # operation.await no longer carries feedback for a cancelled operation.
-WIRE_VERSION = 159
+# results.list takes entry, experiment, search and limit; replies add total and drop search_text and figure_paths.
+WIRE_VERSION = 160
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 192
+GUI_VERSION = 193

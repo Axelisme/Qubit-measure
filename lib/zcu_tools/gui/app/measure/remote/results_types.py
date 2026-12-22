@@ -5,19 +5,21 @@ from typing import Literal, TypedDict
 from zcu_tools.gui.app.measure.services.results_index import ResultRun
 from zcu_tools.resources.entry.aliases import AliasValue
 
+DEFAULT_LISTED_RUNS = 20
+MAX_LISTED_RUNS = 50
+
 
 class ResultRunReply(TypedDict):
-    """One saved run, with identity/search/diagnostic semantics from ResultRun.
+    """One saved run, with identity/diagnostic semantics from ResultRun.
 
     key is an opaque project-local selector. entry names the Database entry.
     run_id, experiment, point, roles and at come from data.h5 metadata. at is
     the recorded start time. Unknown fields are null (roles is empty), and a
     null point can also mean a global run. Role values are component names or
     ordered name lists.
-    run_path, data_path, figure_paths and analysis_paths
-    are exact absolute paths; data_path is null without data.h5. figures lists
-    exact filenames accepted by results.figure. search_text is casefolded
-    identity/cfg/analysis text including tone names. issues lists read failures.
+    run_path, data_path and analysis_paths are exact absolute paths; data_path is
+    null without data.h5. figures lists exact filenames accepted by
+    results.figure; the files are in run_path/figures. issues lists read failures.
     No full documents or arrays are included.
     """
 
@@ -30,10 +32,8 @@ class ResultRunReply(TypedDict):
     at: str | None
     run_path: str
     data_path: str | None
-    figure_paths: list[str]
     figures: list[str]
     analysis_paths: list[str]
-    search_text: str
     issues: list[str]
 
 
@@ -50,8 +50,14 @@ class ResultItemIssueReply(TypedDict):
 
 
 class ResultsListReply(TypedDict):
-    """runs lists saved runs in index order; issues lists unenumerable items."""
+    """Newest matching runs and how many match.
 
+    total counts all matching runs, so it exceeds len(runs) when the limit cut the
+    list. runs is ordered by run_id, newest first, then runs without a run_id.
+    issues lists unenumerable items of the scanned entries, whatever the limit.
+    """
+
+    total: int
     runs: list[ResultRunReply]
     issues: list[ResultItemIssueReply]
 
@@ -75,9 +81,7 @@ def project_result_run(run: ResultRun) -> ResultRunReply:
         "at": run.at,
         "run_path": str(run.run_path),
         "data_path": str(run.data_path) if run.data_path is not None else None,
-        "figure_paths": [str(path) for path in run.figure_paths],
         "figures": [path.name for path in run.figure_paths],
         "analysis_paths": [str(path) for path in run.analysis_paths],
-        "search_text": run.search_text,
         "issues": list(run.issues),
     }

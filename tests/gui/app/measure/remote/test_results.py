@@ -49,9 +49,9 @@ class ResultsRpc:
         assert reply["ok"] is True, reply
         return _JSON.validate_python(reply["result"], strict=True)
 
-    def runs(self) -> list[dict[str, object]]:
+    def runs(self, **params: object) -> list[dict[str, object]]:
         return _ROWS.validate_python(
-            self.result("results.list", {})["runs"], strict=True
+            self.result("results.list", params)["runs"], strict=True
         )
 
     def error(self, method: str, params: dict[str, object]) -> JsonObject:
@@ -137,7 +137,11 @@ def test_empty_project_results_are_readable_without_entry_or_control(
     results_rpc: ResultsRpc,
 ) -> None:
     assert results_rpc.result("entry.info", {})["entry"] is None
-    assert results_rpc.result("results.list", {}) == {"runs": [], "issues": []}
+    assert results_rpc.result("results.list", {}) == {
+        "total": 0,
+        "runs": [],
+        "issues": [],
+    }
     assert results_rpc.result("control.status", {})["me"] is False
 
 
@@ -157,10 +161,8 @@ def test_results_list_projects_native_runs_and_saved_artifact_selectors(
         "at",
         "run_path",
         "data_path",
-        "figure_paths",
         "figures",
         "analysis_paths",
-        "search_text",
         "issues",
     }
     for row in rows:
@@ -174,10 +176,8 @@ def test_results_list_projects_native_runs_and_saved_artifact_selectors(
     assert native["roles"] == {"qubit": "Q1"}
     assert native["at"] == "2026-10-08T00:00:00+00:00"
     assert native["data_path"] == str(first / "data.h5")
-    assert native["figure_paths"] == [str(first / "figures" / "tone%2FQ2.png")]
     assert native["figures"] == ["tone%2FQ2.png"]
     assert native["analysis_paths"] == [str(first / "analysis" / "primary.json")]
-    assert "q2" in str(native["search_text"])
     assert native["issues"] == []
     assert by_path[str(second)]["entry"] == "B"
     assert by_path[str(second)]["point"] == "p2"
@@ -187,6 +187,77 @@ def test_results_list_projects_native_runs_and_saved_artifact_selectors(
     assert unknown["at"] is None
     assert unknown["data_path"] is None
     assert unknown["figures"] == ["overview.png"]
+
+
+@pytest.mark.parametrize(
+    ("params", "run_ids"),
+    [
+        ({"entry": "A"}, ["20261008T000000Z-aaaaaa"]),
+        ({"entry": "absent"}, []),
+        # Substring of the name, ignoring case. A run without metadata has no name.
+        (
+            {"experiment": "UX/sc"},
+            ["20261008T000000Z-bbbbbb", "20261008T000000Z-aaaaaa"],
+        ),
+        ({"experiment": "scan_"}, []),
+        # Q2 is only a tone in cfg and analysis, never a role.
+        ({"search": " Q2 "}, ["20261008T000000Z-bbbbbb", "20261008T000000Z-aaaaaa"]),
+        ({"search": "q2", "entry": "B"}, ["20261008T000000Z-bbbbbb"]),
+        ({"search": "nowhere"}, []),
+    ],
+)
+def test_results_list_returns_only_runs_that_match_every_filter(
+    results_rpc: ResultsRpc,
+    saved_runs: tuple[Path, Path, Path],
+    params: dict[str, object],
+    run_ids: list[str],
+) -> None:
+    reply = results_rpc.result("results.list", params)
+    rows = _ROWS.validate_python(reply["runs"], strict=True)
+    assert [row["run_id"] for row in rows] == run_ids
+    assert reply["total"] == len(run_ids)
+
+
+def test_results_list_limits_to_the_newest_runs_and_counts_all(
+    results_rpc: ResultsRpc, saved_runs: tuple[Path, Path, Path], tmp_path: Path
+) -> None:
+    newest = "20261009T000000Z-000000"
+    _native_run(tmp_path, "A", "p1", newest)
+
+    # Newest first across entries; the run without a run_id comes last.
+    assert [row["run_id"] for row in results_rpc.runs()] == [
+        newest,
+        "20261008T000000Z-bbbbbb",
+        "20261008T000000Z-aaaaaa",
+        None,
+    ]
+    reply = results_rpc.result("results.list", {"limit": 1})
+    rows = _ROWS.validate_python(reply["runs"], strict=True)
+    assert [row["run_id"] for row in rows] == [newest]
+    assert reply["total"] == 4
+
+
+def test_results_list_returns_twenty_runs_unless_asked_for_up_to_fifty(
+    results_rpc: ResultsRpc, tmp_path: Path
+) -> None:
+    for number in range(51):
+        figures = tmp_path / "Database" / "A" / "runs" / f"run-{number}" / "figures"
+        figures.mkdir(parents=True)
+    assert len(results_rpc.runs()) == 20
+    reply = results_rpc.result("results.list", {"limit": 50})
+    assert len(_ROWS.validate_python(reply["runs"], strict=True)) == 50
+    assert reply["total"] == 51
+
+
+@pytest.mark.parametrize(
+    "params", [{"limit": 0}, {"limit": 51}, {"entry": "../A"}, {"entry": ""}]
+)
+def test_results_list_rejects_limits_and_entries_outside_the_contract(
+    results_rpc: ResultsRpc,
+    saved_runs: tuple[Path, Path, Path],
+    params: dict[str, object],
+) -> None:
+    assert results_rpc.error("results.list", params)["code"] == "invalid_params"
 
 
 def test_results_list_reports_unenumerable_entries_with_healthy_runs(
