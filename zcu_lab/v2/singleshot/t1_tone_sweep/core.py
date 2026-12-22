@@ -460,7 +460,7 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
         meshes, (g_trace, e_trace), title = self._make_viewers(
             context.plots, xs[map_x], lengths[map_t], descending=descending
         )
-        unit = "MHz" if sweep_name == "freq" else "a.u."
+        row_format = "{:.6f} MHz" if sweep_name == "freq" else "{:.4g} a.u."
         current_index = 0
 
         @context.plots.on_plot_thread
@@ -470,7 +470,7 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
                 start, state = divmod(j, 3)
                 mesh.set_array(populations[map_x, start, map_t, state].T)
             i = current_index
-            title.set_text(f"{self._title} · Latest row {xs[i]:.12g} {unit}")
+            title.set_text(f"{self._title} · Latest row {row_format.format(xs[i])}")
             return (
                 *meshes,
                 *g_trace.set(lengths, populations[i, 0].T),
