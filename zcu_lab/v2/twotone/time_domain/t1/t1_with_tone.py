@@ -108,7 +108,7 @@ class T1WithToneExp(Experiment[T1Result, T1WithToneCfg]):
         # 2. Show the mean relaxation contrast during acquisition.
         fig, ax = context.plots.subplots(num="measurement")
         ax.set(xlabel="Time (µs)", ylabel="Amplitude (a.u.)")
-        ax.set_title("T1 relaxation")
+        ax.set_title("T1 with tone")
         ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
         ax.grid()
         viewer = live_line(ax)
@@ -195,12 +195,12 @@ class T1WithToneExp(Experiment[T1Result, T1WithToneCfg]):
         ax.plot(xs, y_fit, label="fit")
         if dual_exp:
             ax.plot(xs, ft.expfunc(xs, *pOpt[:3]), linestyle="--", label="t1b fit")
-            ax.set_title(f"T1 = {t1_str}, T1b = {t1b_str}", fontsize=15)
+            ax.set_title(f"T1 with tone · T1 = {t1_str}, T1b = {t1b_str}", fontsize=15)
         else:
-            ax.set_title(f"T1 = {t1_str}", fontsize=15)
+            ax.set_title(f"T1 with tone · T1 = {t1_str}", fontsize=15)
         ax.set_xlabel("Time (µs)")
         ax.set_ylabel("Signal Real (a.u.)")
-        ax.legend()
+        ax.legend(loc="upper right")
         ax.grid(True)
 
         fig.tight_layout()
