@@ -40,10 +40,10 @@ def session_log_path(
 def purge_old_logs(log_dir: Path, retain: int, *, pattern: str = "*.log") -> None:
     """Try to delete all but the newest ``retain`` files in ``log_dir``.
 
-    Only files matching the glob ``pattern`` count and are deleted. Recency
-    follows filename order (newest sorts last). Raise ValueError if ``retain`` is
-    less than 1. Skip files whose deletion raises OSError, such as files held
-    open on Windows, so retention is best effort.
+    Only names matching the glob ``pattern`` count, including a directory, which
+    is never deleted. Recency follows name order (newest sorts last). Raise
+    ValueError if ``retain`` is less than 1. Skip files whose deletion raises
+    OSError, such as files held open on Windows, so retention is best effort.
     """
     if retain < 1:
         raise ValueError(f"retain must be >= 1, got {retain}")

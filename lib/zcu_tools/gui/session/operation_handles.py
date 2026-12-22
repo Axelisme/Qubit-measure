@@ -166,26 +166,24 @@ class OperationHandles:
         request was made; the work still decides how it ends. A failing hook is
         logged, not raised.
         """
-        operation = self._operation(token)
-        if operation.end.done() or operation.cancel_hook is None:
-            return False
-        logger.info("operation cancel: token=%d", token)
-        try:
-            operation.cancel_hook()
-        except Exception:
-            logger.exception("operation cancel hook failed")
-        return True
+        return self._ask_to_stop(token, self._operation(token))
 
     def cancel_all(self) -> list[int]:
         """Ask every running operation to stop; return the tokens that were running.
 
         The list includes operations that cannot be cancelled.
         """
-        tokens = [operation.op for operation in self.active_operations()]
-        logger.info("operation cancel_all: %d live ops", len(tokens))
-        for token in tokens:
-            self.cancel(token)
-        return tokens
+        # Keep the operations, not only tokens: a hook may end so many others that
+        # a later token is already dropped.
+        running = [
+            (token, operation)
+            for token, operation in self._operations.items()
+            if not operation.end.done()
+        ]
+        logger.info("operation cancel_all: %d live ops", len(running))
+        for token, operation in running:
+            self._ask_to_stop(token, operation)
+        return [token for token, _ in running]
 
     def outcome(self, token: int) -> OperationOutcome | None:
         """Return how the operation ended, or None while it runs. Never blocks."""
@@ -196,7 +194,7 @@ class OperationHandles:
         """Block until the operation ends and return how.
 
         For worker threads only: the owner thread ends operations, so waiting
-        there never returns.
+        there for a running one never returns.
         """
         return self._operation(token).end.result()
 
@@ -231,6 +229,16 @@ class OperationHandles:
     def live_count(self) -> int:
         """Count the running operations."""
         return len(self.active_operations())
+
+    def _ask_to_stop(self, token: int, operation: _Operation) -> bool:
+        if operation.end.done() or operation.cancel_hook is None:
+            return False
+        logger.info("operation cancel: token=%d", token)
+        try:
+            operation.cancel_hook()
+        except Exception:
+            logger.exception("operation cancel hook failed")
+        return True
 
     def _operation(self, token: int) -> _Operation:
         operation = self._operations.get(token)

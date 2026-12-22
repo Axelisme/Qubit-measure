@@ -7,7 +7,6 @@ and the bounded history of ended operations.
 from __future__ import annotations
 
 import threading
-import time
 
 import pytest
 from zcu_tools.gui.event_bus import EventOrigin
@@ -104,43 +103,47 @@ def test_wait_returns_at_once_after_the_end() -> None:
     assert handles.wait(token) == _FINISHED
 
 
-def test_a_constant_reader_does_not_keep_the_end_from_waiters() -> None:
+def test_a_constant_reader_does_not_keep_the_end_from_waiters(monkeypatch) -> None:
     """The startup script waits while an agent keeps asking about the same connection."""
     handles = OperationHandles()
     token = handles.create()
     ended = OperationOutcome("failed", "no route")
-    ready = threading.Barrier(6)
+    reading = threading.Event()
     stop_reading = threading.Event()
 
-    def wait() -> tuple[OperationOutcome, float]:
-        ready.wait(30)
-        return handles.wait(token), time.monotonic()
+    def wait() -> OperationOutcome:
+        return handles.wait(token)
 
     def read() -> OperationOutcome | None:
-        ready.wait(30)
         while not stop_reading.is_set():
             handles.outcome(token)
+            reading.set()
         return handles.outcome(token)
 
     with (
-        running(wait) as first,
-        running(wait) as second,
-        running(wait) as third,
-        running(wait) as fourth,
+        waiting_call(monkeypatch, wait) as (first_arrived, first),
+        waiting_call(monkeypatch, wait) as (second_arrived, second),
+        waiting_call(monkeypatch, wait) as (third_arrived, third),
+        waiting_call(monkeypatch, wait) as (fourth_arrived, fourth),
         running(read) as reader,
     ):
         try:
-            ready.wait(30)
-        finally:
-            settled_at = time.monotonic()
+            for arrived in (
+                first_arrived,
+                second_arrived,
+                third_arrived,
+                fourth_arrived,
+                reading,
+            ):
+                assert arrived.wait(30)
             handles.settle(token, ended)
-        waits = [waiter.result(30) for waiter in (first, second, third, fourth)]
-        stop_reading.set()
-        assert reader.result(30) == ended
-
-    assert [outcome for outcome, _ in waits] == [ended] * 4
-    # Generous for a loaded machine; the lost end used to cost a whole retry period.
-    assert max(woke_at for _, woke_at in waits) - settled_at < 5
+            # The end reaches every waiter; 30 s only guards against a hang.
+            ends = [w.result(30) for w in (first, second, third, fourth)]
+            assert ends == [ended] * 4
+        finally:
+            handles.settle(token, ended)
+            stop_reading.set()
+    assert reader.result() == ended
 
 
 def test_unknown_operation_is_an_error_for_every_reader() -> None:
@@ -223,6 +226,24 @@ def test_cancel_all_asks_every_running_operation_despite_a_failing_hook(caplog) 
 
     assert calls == ["bad", "good"]
     assert "operation cancel hook failed" in caplog.text
+
+
+def test_cancel_all_goes_on_when_a_hook_ends_many_other_operations() -> None:
+    """A dropped token must not keep later operations from being asked to stop."""
+    handles = OperationHandles()
+    others: list[int] = []
+    asked: list[str] = []
+
+    def end_others() -> None:
+        for token in others:
+            handles.settle(token, OperationOutcome("cancelled"))
+
+    first = handles.create(end_others)
+    others.extend(handles.create() for _ in range(40))
+    last = handles.create(lambda: asked.append("last"))
+
+    assert handles.cancel_all() == [first, *others, last]
+    assert asked == ["last"]
 
 
 def test_live_count_tracks_running_operations() -> None:

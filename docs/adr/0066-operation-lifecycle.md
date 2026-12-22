@@ -18,7 +18,7 @@ Save 由 `SaveService` 放行，不經 tab guard。它在 owner thread 同步回
 
 **規則。** `OperationRunner` 管 handle、選用的硬體互斥與 progress，以及終局清理。Domain owner 組裝 figure 和 stop scope，決定工作結果、State 提交與終局，並在 settle 前完成必要的提交。Runner 不讀寫 State，也不判斷停止、rollback 或 partial result 的領域語意。
 
-分析可用 handle 而不佔用硬體，也不一定要有 worker。同步與跨 callback 的互動工作共用 runner 的清理機制；settle 不是跨 State、channel 與硬體的原子交易。工作入口、origin scope 與清理順序見 [session 的 operation 契約](../../lib/zcu_tools/gui/session/operations.md#operation-的-lease-與取消)；不持硬體 lease 的掛接方式見 [Analysis-only operations](../../lib/zcu_tools/gui/session/operations.md#analysis-only-operations)。
+分析可用 handle 而不佔用硬體，也不一定要有 worker。同步與跨 callback 的互動工作共用 runner 的清理機制；settle 不是跨 State、操作狀態與硬體的原子交易。工作入口、origin scope 與清理順序見 [session 的 operation 契約](../../lib/zcu_tools/gui/session/operations.md#operation-的-lease-與取消)；不持硬體 lease 的掛接方式見 [Analysis-only operations](../../lib/zcu_tools/gui/session/operations.md#analysis-only-operations)。
 
 **依據。** 使用者 2026-10-28 裁定同步與互動 lease 共用 runner 的資源清理順序。
 
