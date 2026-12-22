@@ -160,7 +160,7 @@ Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 
 | --- | --- |
 | C8 `layers`、C9 `top-level-acyclic` | 低層指向高層、頂層 package 循環。 |
 | C10 `stateful-independent`、C12 `tools-no-stateful` | 有狀態能力彼此匯入；穩定工具反向匯入有狀態能力。 |
-| C11 `cfg-kernel-external-only`、C19 `core-utils-only` | 阻擋 `cfg_model` 和 `core` 匯入各自禁止清單上的 package。`core` 子模組和頂層檔案的放置仍依[文字規則](#共享核心-core-與-cfg_model)審閱。 |
+| C11 `cfg-kernel-external-only`、C19 `core-utils-only` | 阻擋 `cfg_model` 和 `core` 匯入各自禁止清單上的模組，包含 `format_version`。C11 逐一列出 `cfg_model` 不可用的 `core` 子模組，新的 `core` 子模組不會自動納入。放置仍依[文字規則](#共享核心-core-與-cfg_model)審閱。 |
 | C13 `mcp-remote-only` | MCP 依賴共用 transport 與各 app `remote` package 以外的 GUI 模組。`remote` 內只取 wire spec 的分工由審閱核對，見 [ADR-0068〈分層與連線〉](0068-remote-transport.md#分層與連線)。 |
 | C14 `entry-definitions-composition-only`、C16 `framework-no-user` | Lib 匯入 lab 元件（C14）；C16 涵蓋整個 `zcu_lab`，含元件。 |
 | C15 `user-core-no-gui`、`experiment-directories-independent` | Lab core 依賴 GUI；實驗匯入其他實驗或外家族 helper。 |

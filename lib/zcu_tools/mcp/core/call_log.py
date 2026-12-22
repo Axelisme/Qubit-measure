@@ -8,7 +8,7 @@ Design decisions:
 - Lazy file open: the log file is only created on the first write, so
   importing this module (and even calling wrap_handler) has zero I/O side
   effects during testing or in processes that never invoke a wrapped tool.
-- Path convention mirrors logging_setup.session_log_path:
+- Path and retention come from utils.logging_setup:
   <repo_root>/logs/mcp/measure/<timestamp>-calls.jsonl
   Keeps all measure MCP logs co-located for easy inspection.
 - Env kill-switch: ZCU_MCP_CALL_LOG=0|false|no disables all writes so unit
@@ -37,6 +37,7 @@ from threading import Lock
 from typing import Any, TextIO
 
 from zcu_tools.mcp.core.reply import DeferredReply, ToolReply
+from zcu_tools.utils.logging_setup import purge_old_logs, session_log_path
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -44,7 +45,6 @@ from zcu_tools.mcp.core.reply import DeferredReply, ToolReply
 
 _TRUNCATE_BYTES = 8192
 _DEFAULT_RETAIN = 10
-_SESSION_STAMP = "%Y-%m-%d_%H%M%S"
 
 # Resolved once at import time — same parent-chain logic as server.py comments:
 # call_log.py -> core -> mcp -> zcu_tools -> lib -> repo root (parents[4]).
@@ -70,29 +70,6 @@ _open_attempted: bool = False
 _internal_error_reported: bool = False
 
 
-def _log_path() -> Path:
-    """Build the per-session call-log path under <repo>/logs/mcp/measure/."""
-    log_dir = _REPO_ROOT / "logs" / "mcp" / "measure"
-    log_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime(_SESSION_STAMP)
-    return log_dir / f"{stamp}-calls.jsonl"
-
-
-def _purge_old_call_logs(log_dir: Path, retain: int) -> None:
-    """Delete all but the newest ``retain`` ``*-calls.jsonl`` files in log_dir.
-
-    Uses the same sortable-timestamp convention as purge_old_logs in
-    logging_setup.py, but targets ``*-calls.jsonl`` instead of ``*.log``
-    so the two purge functions remain independent.
-    """
-    if not log_dir.is_dir():
-        return
-    files = sorted(log_dir.glob("*-calls.jsonl"))
-    for stale in files[:-retain]:
-        with suppress(OSError):  # Best-effort; skip locked files on Windows
-            stale.unlink(missing_ok=True)
-
-
 def _get_log_file() -> TextIO | None:
     """Return the open log file, opening it lazily on first call.
 
@@ -108,8 +85,8 @@ def _get_log_file() -> TextIO | None:
         return None
 
     try:
-        path = _log_path()
-        _purge_old_call_logs(path.parent, _DEFAULT_RETAIN)
+        path = session_log_path(_REPO_ROOT, "mcp", "measure", suffix="-calls.jsonl")
+        purge_old_logs(path.parent, _DEFAULT_RETAIN, pattern="*-calls.jsonl")
         with ExitStack() as resources:
             _log_file = resources.enter_context(open(path, "w", encoding="utf-8"))
             # Transfer this sink to process exit, independent of module reloads.
