@@ -127,7 +127,7 @@ def _live_plot(
     viewer = live_errorbar(ax, num_lines=len(labels))
     for line, label in zip(ax.lines, labels, strict=True):
         line.set_label(f"{label} ± seed SD")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncols=len(labels))
+    ax.legend(loc="upper right", ncols=len(labels))
 
     xs = depths.astype(np.float64)
 
@@ -381,6 +381,6 @@ class RB_Exp(Experiment[RB_Result, RBCfg]):
             ylabel="IQ projection (a.u.)",
             title=title,
         )
-        ax.legend()
+        ax.legend(loc="upper right")
         fig.tight_layout()
         return analysis
