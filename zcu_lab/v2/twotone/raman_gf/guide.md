@@ -21,7 +21,7 @@ A large confusion-matrix condition number or small minimum singular value means 
 
 ## Next step
 
-Look for consistently high f and low e. Check the plot title to see whether the fractions are corrected or classified. If the peak is at +0.8 MHz two-photon detuning, shift the carrier by +0.4 MHz to place it at zero detuning, then check with a finer scan. No writeback is proposed.
+Look for consistently high f and low e. Look for `Readout corrected` in the Analyze title. Without it, the plot shows classified fractions only. If the peak is at +0.8 MHz two-photon detuning, shift the carrier by +0.4 MHz to place it at zero detuning, then check with a finer scan. No writeback is proposed.
 
 Older raw-shot files cannot load. Older 3.x count files can expose counts but cannot restore a typed cfg for Analyze; the current calibration does not fill the gap.
 

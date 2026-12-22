@@ -182,7 +182,7 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
 
         # 2. Retain one separation score per frequency/gain pair.
         fig, ax = context.plots.subplots(num="measurement")
-        fig.suptitle("Frequency and gain sweep · Resonator · IQ separation")
+        fig.suptitle("Readout frequency and gain sweep")
         ax.set(xlabel="Readout frequency (MHz)", ylabel="Readout gain (a.u.)")
         ax.grid(False)
         heatmap = live_heatmap(ax)
@@ -284,7 +284,7 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
 
         # 2. Mark the selected setting on the measured SNR map.
         fig, ax = plots.subplots(num="fit", figsize=config.figsize)
-        fig.suptitle("Frequency and gain sweep · Resonator · IQ separation")
+        fig.suptitle("Readout frequency and gain sweep")
         ax.set(xlabel="Readout frequency (MHz)", ylabel="Readout gain (a.u.)")
         ax.grid(False)
         (image,) = live_heatmap(ax).set(freqs, gains, np.abs(signals))

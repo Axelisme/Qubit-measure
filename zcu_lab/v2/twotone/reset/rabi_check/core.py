@@ -38,7 +38,7 @@ from zcu_tools.utils.process import find_rotate_angle
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.twotone.reset.rabi_check.fit import RabiCheckFit, fit_reset_rabi
 
-_TITLE = "Reset Rabi check · qubit · IQ projection"
+_TITLE = "Reset Rabi check"
 _XLABEL = "Rabi pulse gain (a.u.)"
 _YLABEL = "Mean IQ on before-reset axis (a.u.)"
 _BRANCH_LABELS = ("Rabi only (before reset)", "Rabi + reset", "Rabi + reset + Rabi")
@@ -213,7 +213,7 @@ class RabiCheckExp(Experiment[RabiCheckResult, RabiCheckCfg]):
         viewer = live_errorbar(ax, num_lines=3)
         for line, label in zip(ax.lines, _BRANCH_LABELS, strict=True):
             line.set_label(label)
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncols=2)
+        ax.legend(loc="upper right", ncols=2)
         fig.set_layout_engine("constrained")
 
         @plots.on_plot_thread

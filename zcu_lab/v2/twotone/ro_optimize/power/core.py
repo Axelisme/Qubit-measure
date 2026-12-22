@@ -197,7 +197,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         )
         # 2. Monitor first-read preparation contrast across readout gain.
         fig, ax = context.plots.subplots(num="measurement")
-        fig.suptitle("Paired-read gain sweep · Resonator · First-read contrast")
+        fig.suptitle("Paired-read gain sweep")
         ax.set(xlabel="Readout gain (a.u.)", ylabel="R1 mean IQ difference (a.u.)")
         viewer = live_errorbar(ax)
         ax.lines[0].set_marker("o")
@@ -299,7 +299,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
 
         # 2. Compare the live first-read contrast with the manual selection.
         fig, ax = plots.subplots(num="contrast")
-        fig.suptitle("Paired-read gain sweep · Resonator · First-read contrast")
+        fig.suptitle("Paired-read gain sweep · First-read contrast")
         contrast = first_read_contrast(result.sums)
         ax.plot(result.gains, contrast.values, "o-", color="C0")
         ax.errorbar(
@@ -318,7 +318,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         gain_groups = np.array_split(np.flatnonzero(valid), 3)
         table_height = max(2.0, 0.26 * len(gain_groups[0]) + 0.8)
         fig, ax = plots.subplots(num="pareto", figsize=(13, 5 + table_height))
-        fig.suptitle("Paired-read gain sweep · Resonator · Separation versus QND")
+        fig.suptitle("Paired-read gain sweep · Separation versus QND")
         grid = fig.add_gridspec(2, 3, height_ratios=(5, table_height))
         ax.set_subplotspec(grid[0, :])
         points = ax.scatter(
@@ -327,7 +327,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         ax.figure.colorbar(points, ax=ax, label="Gain (a.u.)")
         ax.plot(f_sep[indices], qnd[indices], "r.-", label="Pareto frontier")
         ax.set(xlabel="Gaussian separation Fsep", ylabel="Estimated QND Q (R1 on)")
-        ax.legend(loc="best")
+        ax.legend(loc="upper right")
         for column, group in enumerate(gain_groups):
             table_ax = fig.add_subplot(grid[1, column])
             table_ax.axis("off")
@@ -361,7 +361,7 @@ def _draw_gain_diagnostics(
 ) -> None:
     """Plot R1-on calibration, on/off disturbance and covariance retention vs gain."""
     fig, _ = plots.subplots(3, 1, num="separation", sharex=True, figsize=(8, 7))
-    fig.suptitle("Paired-read gain sweep · Resonator · R1-on calibration")
+    fig.suptitle("Paired-read gain sweep · R1-on calibration")
     for ax, name, ylabel in zip(
         fig.axes,
         ("snr", "f_sep", "thermal_population"),
@@ -378,7 +378,7 @@ def _draw_gain_diagnostics(
     fig.tight_layout()
 
     fig, _ = plots.subplots(3, 2, num="disturbance", sharex=True, figsize=(10, 8))
-    fig.suptitle("Paired-read gain sweep · Resonator · State disturbance")
+    fig.suptitle("Paired-read gain sweep · State disturbance")
     for ax, name, ylabel in zip(
         fig.axes,
         (
@@ -407,5 +407,5 @@ def _draw_gain_diagnostics(
         ax.set_ylabel(ylabel)
     for ax in fig.axes[-2:]:
         ax.set_xlabel("Readout gain (a.u.)")
-    fig.axes[0].legend(loc="best")
+    fig.axes[0].legend(loc="lower left")
     fig.tight_layout()

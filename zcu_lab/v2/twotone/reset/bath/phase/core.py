@@ -131,7 +131,7 @@ _SCAN_AXIS = VariableAxisSpec(field_name="phases", label="Phase", unit="deg")
 _MOMENT_COLUMNS = (0, 1, 2, 3, 4, 5)
 _XLABEL = "Tomography π/2 phase (deg)"
 _YLABEL = "Mean IQ on principal axis (a.u.)"
-_TITLE = "Bath reset phase · qubit · IQ projection"
+_TITLE = "Bath reset phase"
 
 
 def _restore(data: GroupedLoadData[PhaseCfg]) -> PhaseResult:
@@ -315,7 +315,7 @@ class PhaseExp(Experiment[PhaseResult, PhaseCfg]):
             label=f"Minimum = {min_phase:.2f} ± {phase_error:.2g} deg",
         )
         ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=2)
+        ax.legend(loc="lower left", ncols=2)
 
         fig.tight_layout()
 
