@@ -19,6 +19,7 @@ from zcu_tools.program.v2.simulation import (
 from zcu_tools.program.v2.simulation.compiled import build_compiled_request
 from zcu_tools.simulate.boundary import (
     AcquireRequest,
+    ChannelSignals,
     EnvironmentSnapshot,
     RoundRequest,
     RoundSignals,
@@ -28,6 +29,7 @@ from zcu_tools.simulate.boundary import (
     TimelineTemplate,
 )
 from zcu_tools.simulate.evolution import Cancelled
+from zcu_tools.simulate.white_noise import WhiteNoiseRawShots
 from zcu_tools.simulators.environment import white_noise
 from zcu_tools.utils.clock import ExperimentClock
 
@@ -80,6 +82,70 @@ def request_for(binding: SimulationBinding, sequence: int) -> AcquireRequest:
             TimelineTemplate(np.array([1]), (), (), np.array([3000], dtype=np.int64)),
         ),
     )
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_invalid_transport_preserves_balance(clock: Clock, compact: bool) -> None:
+    sim_clock = ExperimentClock(monotonic=clock.monotonic)
+    sim_clock.advance(1.0)
+
+    def execute(rr: RoundRequest) -> IntegratedRound | RoundSignals:
+        clock.now += 0.5
+        if not compact:
+            return RoundSignals((ChannelSignals(1, np.zeros((1, 1, 1, 2))),))
+        stats = RoundStatistics(
+            np.zeros((3, 1), dtype=np.int64), (), SamplingIdentity(1)
+        )
+        return IntegratedRound(
+            stats, WhiteNoiseRawShots(0, rr.acquire, stats.raw_identity)
+        )
+
+    binding = SimulationBinding(
+        lambda: EnvironmentSnapshot("synthetic", "test", ()),
+        execute,
+        backend_version="test",
+        timing=SimulationTiming(clock=sim_clock),
+    )
+    soc = SimulationSoc(load_soccfg(), binding, routes=())
+    with binding.acquire() as sequence:
+        request = request_for(binding, sequence)
+        if compact:
+            request = replace(request, mode="integrated")
+        soc.install_request(request)
+        with pytest.raises(ValueError, match="ADC|count"):
+            soc.run_round()
+        assert sim_clock.now() == 1.5
+        soc.release_request()
+
+
+def test_compact_stop_vetoes_transport_and_settlement(clock: Clock) -> None:
+    sim_clock = ExperimentClock(monotonic=clock.monotonic)
+    stop = Event()
+
+    def execute(rr: RoundRequest) -> IntegratedRound:
+        clock.now += 0.02
+        stop.set()
+        stats = RoundStatistics(
+            np.full((3, 1), rr.acquire.reps, dtype=np.int64), (), SamplingIdentity(1)
+        )
+        return IntegratedRound(
+            stats, WhiteNoiseRawShots(0, rr.acquire, stats.raw_identity)
+        )
+
+    binding = SimulationBinding(
+        lambda: EnvironmentSnapshot("synthetic", "test", ()),
+        execute,
+        backend_version="test",
+        timing=SimulationTiming(clock=sim_clock),
+    )
+    soc = SimulationSoc(load_soccfg(), binding, routes=())
+    with binding.acquire() as sequence:
+        request = replace(request_for(binding, sequence), mode="integrated")
+        soc.install_request(request, cancel=stop)
+        with pytest.raises(Cancelled):
+            soc.run_round()
+        assert sim_clock.now() == 0.02
+        soc.release_request()
 
 
 def test_slow_round_spends_credit_from_fast_round(clock: Clock) -> None:

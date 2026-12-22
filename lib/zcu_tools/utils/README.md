@@ -6,9 +6,9 @@
 
 ## 實驗時鐘
 
-[`ExperimentClock`](clock.py) 在單調時間上加一筆非負餘額。`now()` 讀實驗秒數，`advance(seconds)` 只接受非負有限秒數。`with clock.interval(physical_s)` 成功結束時，餘額變為 `max(0, 原餘額 + (物理秒數 − 實際耗時))`。例如第一段 100 秒只花 1 秒，第二段 10 秒花了 30 秒，餘額先增至 99 秒再降至 79 秒，合計經過 110 秒。
+[`ExperimentClock`](clock.py) 在單調時間上加一筆非負餘額。`now()` 讀實驗秒數，`advance(seconds)` 只接受非負有限秒數。`with clock.interval(physical_s) as interval` 成功結束時，餘額變為 `max(0, 原餘額 + (物理秒數 − 實際耗時))`。例如第一段 100 秒只花 1 秒，第二段 10 秒花了 30 秒，餘額先增至 99 秒再降至 79 秒，合計經過 110 秒。
 
-區間內用 `interval.elapsed_s()` 讀基礎耗時。`finish_timing()` 固定計時終點，後續驗證仍可取消。例外離開或呼叫 `cancel()` 都保留原餘額。為免結算前公布的時間在扣款後倒退，時鐘忙碌時讀時、推進或再開區間都拋出 `RuntimeError`。[模擬取數](../program/v2/simulation/README.md#completed-round-credit)定義哪些工作計入一輪。
+區間內用 `interval.elapsed_s()` 讀基礎耗時。`finish_timing()` 固定計時終點，後續驗證仍可取消。例外離開或呼叫 `cancel()` 都保留原餘額。推進與開區間先驗證秒數，負值或非有限值拋出 `ValueError`。為免結算後時間倒退，區間內讀實驗時間、推進或再開區間都拋出 `RuntimeError`。[模擬取數](../program/v2/simulation/README.md#completed-round-credit)定義哪些工作計入一輪。
 
 ## Session logging
 

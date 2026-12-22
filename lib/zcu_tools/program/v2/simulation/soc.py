@@ -122,13 +122,14 @@ class SimulationSoc(QickConfig):
         """Execute the next installed round and detach/validate its numeric result.
 
         Integrated results stay compact by default. Set require_raw for an
-        integrated consumer that needs full shots this round. Required raw is
-        validated and checked for Stop before clock credit, publication or index
+        integrated consumer that needs full shots this round. Both integrated
+        paths validate and check Stop before settlement, publication or index
         advance. Copy those cached arrays with copy_integrated_raw. Decimated
         signals always populate their transport buffers, including when Stop
         interrupts pacing after a successful solve.
         Absent request raises RuntimeError; invalid mode or backend data raises
-        ValueError. Cancelled from numeric work propagates without replacing
+        ValueError. A busy clock raises RuntimeError. Cancelled from numeric
+        work or an integrated Stop propagates without replacing
         completed buffers or advancing the index.
         """
         request = self._request
@@ -137,16 +138,18 @@ class SimulationSoc(QickConfig):
         if require_raw:
             result = self._run_required_raw(request)
         else:
-            result = self.binding.sample_round(
+            with self.binding.sampling_transport(
                 request, self._round_index, cancel=self._cancel
-            )
+            ) as borrowed:
+                if isinstance(borrowed, IntegratedRound):
+                    result = self._detach_statistics(request, borrowed)
+                else:
+                    result = borrowed
+                    self._accumulated, self._decimated = pack_signals(request, result)
+                    self._statistics = None
+                    self._raw_request = None
             if isinstance(result, IntegratedRound):
-                result = self._detach_statistics(request, result)
                 self._publish_integrated(request, result, raw=None)
-            else:
-                self._accumulated, self._decimated = pack_signals(request, result)
-                self._statistics = None
-                self._raw_request = None
         self._poll_pending = False
         self._round_index += 1
         return result

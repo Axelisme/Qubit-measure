@@ -59,3 +59,13 @@ def test_cancel_and_failure_preserve_balance_and_restore_access() -> None:
     with pytest.raises(OSError, match="failed"), clock.interval(20.0):
         fail()
     assert clock.now() == 104.0
+
+
+def test_settlement_does_not_round_backwards() -> None:
+    wall = 0.75
+    clock = ExperimentClock(monotonic=lambda: wall)
+    clock.advance(3.0 + 2**-51)
+    before = clock.now()
+    with clock.interval(0.0):
+        wall += 2**-52
+    assert clock.now() >= before

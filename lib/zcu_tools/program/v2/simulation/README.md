@@ -84,7 +84,7 @@ Request 的 `TimeBase` 由 tProc 和已宣告的 generator fabric／envelope 及
 
 ### Raw materialization
 
-有 native threshold、mask 或 reducer 時，Program 使用 `SimulationSoc.run_round(require_raw=True)`。它驗證統計及 raw，完成最後一次 Stop 檢查才計 clock credit、發布並前移 round index。Raw 只生成一次，SoC 和 Program 各持自己的可寫 buffers；使用 reducer 或遮罩見 [Program acquisition](../../README.md#summed-acquisition)。
+有 native threshold、mask 或 reducer 時，Program 使用 `SimulationSoc.run_round(require_raw=True)`。它驗證統計及 raw，完成最後一次 Stop 檢查才結算時鐘、發布並前移 round index。Raw 只生成一次，SoC 和 Program 各持自己的可寫 buffers；使用 reducer 或遮罩見 [Program acquisition](../../README.md#summed-acquisition)。
 
 [`RawShots.materialize(reps, avg_level)`](result.py) 提供每 ADC 的 `(*loop_dims, reads, 2)` int64，含每發未正規化的積分 IQ。來源保留已完成輪的數值輸入與取樣身分，不重新執行 backend，也不把 raw 平移成 compact totals。可選 `materialize_cancellable(..., cancel=...)` 只在當輪必要 raw 借用 Stop query，來源不得保留它。兩參數來源仍可用但不能在同步呼叫中查 Stop。`get_raw()` 和 `get_shot_result()` 可延遲取得已完成輪的 shots；從快取複用或用原來源產生，不帶當輪的 Stop query，即使在 round hook 中也一樣。實際 ADC 取樣的重現條件與 plan lifetime 見 [ADC〈Integrated raw shots〉](../../../simulate/adc/README.md#integrated-raw-shots)。
 
@@ -108,7 +108,7 @@ Backend 用 `RoundSignals` 交各 ADC 的 float64 `(execution, read, sample, 2)`
 
 ### Completed round credit
 
-Binding 使用環境提供的 [`ExperimentClock`](../../../utils/README.md#實驗時鐘)，每輪依未縮放物理秒數結算。計時從 snapshot 開始，包含 execute 與 pacing。輪內只讀基礎耗時，不能查實驗時間。必要 raw 的驗證與物化在計時結束後進行，通過最後 Stop 檢查才結算。取消或失敗保留原餘額。未配置 clock 時不追蹤物理時間。見 [FTF acquisition clock](../../../simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)。
+Binding 使用環境提供的 [`ExperimentClock`](../../../utils/README.md#實驗時鐘)，每輪依未縮放物理秒數結算。計時從 snapshot 開始，包含 execute 與 pacing。SoC 完成 compact 統計或 decimated 訊號的驗證後才結算。整合取數在發布前檢查 Stop，取消時不發布該輪。輪內只讀基礎耗時，不能查實驗時間。必要 raw 的驗證與物化在計時結束後進行，通過最後 Stop 檢查才結算。取消或失敗保留原餘額。未配置 clock 時不追蹤物理時間。見 [FTF acquisition clock](../../../simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)。
 
 ### Raw materialization timing
 
