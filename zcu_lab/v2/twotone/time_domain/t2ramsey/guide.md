@@ -27,6 +27,6 @@ Analyze overlays the fitted model and reports T₂* and (for a fringe fit) fring
 
 Writeback proposes `qubit.t2r` and, when source carrier and applied detune are available for a fringe fit, `qubit.freq`; it does not retune a saved pulse.
 
-The longest T₂* the fit reports is ten scan spans. If T₂* stops there, scan longer to measure it; the fringe frequency stays usable. `qubit.t2r` and its sample then stay unchecked, as they do if the T₂* error exceeds half its value, R² is below 0.9 or the residuals exceed a tenth of the signal span. The note gives the reason.
+The longest T₂* the fit reports is ten scan spans. If T₂* stops there, `qubit.t2r` and its sample stay unchecked; scan longer to measure it. This limit alone does not make the fringe frequency wrong. Read the Writeback review note for any failed or unavailable check before applying T₂*.
 
 For a resolved positive-branch fringe, use the π/2 **Frequency** from the same Run: `qubit.freq = source carrier + Applied detune − fringe frequency` (MHz). Writeback leaves the candidate unchecked if the fringe is faster than the applied ramp or its standard error exceeds the fringe rate. The note lists each reason. An unsigned fringe alone cannot resolve the sign. If the branch is unclear, repeat with a different known positive ramp and verify that the fringe increases by the same amount as the ramp. Recalibrate the pulse at the new carrier. A reopened file without the recorded ramp does not offer a frequency correction; do not substitute the current form's detune.

@@ -117,6 +117,15 @@ def decay_time_bounds(delays: NDArray[np.float64]) -> tuple[float, float]:
     return lower, upper
 
 
+def is_at_upper_limit(value: float, upper: float) -> bool:
+    """Return whether a fitted value stopped at, or lies beyond, its upper limit.
+
+    value and upper share one unit. The relative tolerance of 1e-6 covers
+    optimizer roundoff at the limit.
+    """
+    return value >= upper * (1 - 1e-6)
+
+
 def compute_fit_quality(
     y: NDArray[np.float64],
     y_fit: NDArray[np.float64],
@@ -239,7 +248,7 @@ def _parameter_metrics(
             # Include optimizer roundoff at active bounds, relative to each endpoint.
             if value <= lower * (1 + 1e-6):
                 issues.append(_decay_bound_issue(name, value, "lower", lower))
-            elif value >= upper * (1 - 1e-6):
+            elif is_at_upper_limit(value, upper):
                 issues.append(_decay_bound_issue(name, value, "upper", upper))
         variance = None if covariance is None else float(covariance[index, index])
         error, reason = _relative_error(value, variance)

@@ -14,19 +14,19 @@ def coherence_review_note(
     Preselection requires a positive finite T2 inside the range the scan can
     resolve, a nonnegative finite error/T2 <= 0.5, r2 >= 0.9 and normalized
     residual RMS <= 0.1. Missing or nonfinite metrics need review too. The note
-    lists every failed check. allow_limit=True skips the check of the resolvable
-    range, for a frequency from the same fit: it stays usable when T2 is longer
-    than the scan can resolve. None means these checks passed, not that a
+    lists every failed check and names the limit that T2 stopped at.
+    allow_limit=True skips only the check of the resolvable range, for reviewing
+    a frequency from the same trace: a T2 longer than the scan can resolve does
+    not by itself spoil it. None means these checks passed, not that a
     calibration is physically established.
     """
     reasons = _fit_reasons(quality)
-    if (
-        not allow_limit
-        and quality is not None
-        and any(issue.path == "decay_time" for issue in quality.invalid)
-    ):
-        reasons.append(
-            "T2 is at or outside the range this scan can resolve; change the delay range"
+    if not allow_limit and quality is not None:
+        reasons.extend(
+            f"T2 is not resolved by this scan ({issue.reason}); scan longer at the "
+            "upper bound, sample early delays more finely at the lower bound"
+            for issue in quality.invalid
+            if issue.path == "decay_time"
         )
     if not isfinite(t2) or t2 <= 0:
         reasons.append("T2 must be finite and positive")

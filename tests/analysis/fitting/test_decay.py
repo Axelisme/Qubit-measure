@@ -306,6 +306,33 @@ def test_fringe_frequency_error_matches_the_scatter_beyond_the_decay_limit(
     )
 
 
+def test_fringe_frequency_error_does_not_depend_on_the_amplitude_guess() -> None:
+    xs = np.linspace(0.0, 10.0, 101)
+    noise = np.random.default_rng(11).normal(0.0, 0.01, xs.size)
+    signal = decaycos(xs, 0.5, 0.49, 0.5, 20.0, 1e6) + noise
+    automatic = fit_decay_fringe(xs, signal)
+    guessed = fit_decay_fringe(xs, signal, fit_params=(0.5, 0.2, 0.5, 20.0, 50.0))
+    assert guessed.freq == pytest.approx(automatic.freq, rel=1e-6)
+    assert guessed.freq_err == pytest.approx(automatic.freq_err, rel=1e-3)
+
+
+@pytest.mark.parametrize(
+    "signal",
+    [
+        [0.503, 0.387, 0.702, 0.262, 0.828, 0.122],
+        [0.465, 0.395, 0.8, 0.114, 0.968, 0.089],
+        [0.487, 0.398, 0.744, 0.149, 0.922, 0.042],
+    ],
+)
+def test_sparse_fringe_at_the_decay_limit_still_reports_its_time(
+    signal: list[float],
+) -> None:
+    # A cosine without decay does not converge from the FFT guess on these traces.
+    fit = fit_decay_fringe(np.linspace(0.0, 10.0, 6), np.array(signal))
+    assert fit.decay_time == pytest.approx(100.0, rel=1e-5)
+    assert np.isfinite(fit.freq)
+
+
 @pytest.mark.parametrize("fixed_slow_time", [None, 12.0])
 def test_dual_decay_named_result_keeps_longer_time_and_fixed_quality(
     fixed_slow_time: float | None,

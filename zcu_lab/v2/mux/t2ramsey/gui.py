@@ -83,11 +83,6 @@ def _frequency_review_note(
         reasons.append(
             f"frequency relative error={outcome.detune_err / abs(outcome.detune):.4g} >0.5"
         )
-    reasons.extend(
-        f"frequency {issue.path}: {issue.reason}"
-        for issue in outcome.quality.invalid
-        if issue.path == "relative_parameter_errors.freq"
-    )
     ramp_note = ramsey_frequency_review_note(
         applied_detune=applied_detune, fringe_frequency=outcome.detune
     )
