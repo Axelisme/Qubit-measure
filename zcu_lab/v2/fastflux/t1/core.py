@@ -148,7 +148,7 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
 
         # 2. Keep the relaxation traces grouped by flux gain.
         fig, ax = context.plots.subplots(num="measurement", layout="constrained")
-        fig.suptitle("Fast-flux relaxation · Qubit · Decay map")
+        fig.suptitle("Fast-flux T1")
         ax.set(xlabel="Flux pulse gain (a.u.)", ylabel="Flux pulse duration (µs)")
         ax.grid(False)
         viewer = live_heatmap(ax)
@@ -269,7 +269,7 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
 
         # 4. Show the measured map before the fitted lifetimes and diagnostics.
         fig, ax = plots.subplots(num="fit", layout="constrained")
-        fig.suptitle("Fast-flux relaxation · Qubit · Decay map")
+        fig.suptitle("Fast-flux T1")
         ax.set(xlabel="Flux pulse gain (a.u.)", ylabel="Flux pulse duration (µs)")
         ax.grid(False)
         (image,) = live_heatmap(ax).set(gains, lengths, real_signals)
@@ -278,7 +278,7 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
         fig, _ = plots.subplots(
             num="lifetime", nrows=3, sharex=True, layout="constrained"
         )
-        fig.suptitle("Fast-flux relaxation · Qubit · Fitted T1")
+        fig.suptitle("Fast-flux T1 · Fitted T1")
         ax_t1, ax_r2, ax_residual = fig.axes
         ax_t1.errorbar(gains, t1s, yerr=t1errs, fmt="k.-", label="T1 ± fit SE")
         ax_t1.set(
@@ -306,7 +306,7 @@ def _plot_rejected_decays(
         return
 
     fig, ax = plots.subplots(num="rejected_decay_fits", layout="constrained")
-    fig.suptitle("Fast-flux relaxation · Qubit · Rejected fits")
+    fig.suptitle("Fast-flux T1 · Rejected fits")
     spans, half_spans, residual_bounds = zip(*rejected_contrasts, strict=True)
     ax.plot(rejected_gains, spans, "k.-", label="Fitted span")
     ax.plot(rejected_gains, half_spans, "C0x-", label="Half of measured span")

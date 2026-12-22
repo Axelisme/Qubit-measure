@@ -25,7 +25,7 @@ from zcu_tools.program.v2 import (
 
 from zcu_lab.v2.support import live_heatmap
 
-_TITLE = "MIST frequency map · Resonator probe"
+_TITLE = "MIST frequency map"
 _FREQ_LABEL = "Probe carrier frequency (MHz)"
 _GAIN_LABEL = "Probe gain (a.u.)"
 _SHIFT_LABEL = "Magnitude of mean IQ shift (a.u.)"

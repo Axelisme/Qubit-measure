@@ -157,7 +157,7 @@ def _plot_fit_spectra(
             figsize=(11, 2.4 + 1.8 * panel_rows),
             layout="constrained",
         )
-        fig.suptitle("One-tone power dependence · Resonator · Per-gain fits")
+        fig.suptitle("One-tone power dependence · Per-gain fits")
         fig.supylabel("Magnitude of mean IQ (a.u.)")
         axes = fig.axes
         for ax, index in zip(axes[: len(rows)], rows, strict=True):
@@ -214,7 +214,7 @@ class _PowerMap:
             figsize=None if live else (11, 6.4),
             layout="constrained",
         )
-        self.figure.suptitle("One-tone power dependence · Resonator · IQ magnitude")
+        self.figure.suptitle("One-tone power dependence")
         heat_ax, line_ax = self.figure.axes[::columns]
         self.map_ax = heat_ax
         self.profile_axes = self.figure.axes[1::2] if not live else []

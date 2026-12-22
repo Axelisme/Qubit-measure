@@ -409,5 +409,5 @@ def _plot_dips(
                     "pad": 1,
                 },
             )
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.1), ncols=3, fontsize=12)
+    ax.legend(loc="lower left", ncols=3, fontsize=12)
     fig.show()

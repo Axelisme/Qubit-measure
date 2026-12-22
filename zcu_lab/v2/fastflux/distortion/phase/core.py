@@ -158,7 +158,7 @@ class PhaseExp(Experiment[PhaseResult, PhaseCfg]):
         # 2. Keep one mean IQ value for each pair-start/projection-phase setting.
         centers = lengths + float(pi2_pulse.waveform.length)
         fig, ax = context.plots.subplots(num="measurement", layout="constrained")
-        fig.suptitle("Fast-flux transient · Qubit · Local phase")
+        fig.suptitle("Fast-flux local phase")
         ax.set(xlabel="π/2 pair midpoint (µs)", ylabel="Projection phase (deg)")
         ax.grid(False)
         viewer = live_heatmap(ax)
@@ -259,14 +259,14 @@ class PhaseExp(Experiment[PhaseResult, PhaseCfg]):
 
         # 4. Compare the phase map and recovered phase with flux-edge timing windows.
         fig, ax = plots.subplots(num="fit", layout="constrained")
-        fig.suptitle("Fast-flux transient · Qubit · Local phase")
+        fig.suptitle("Fast-flux local phase")
         ax.set(xlabel="π/2 pair midpoint (µs)", ylabel="Projection phase (deg)")
         ax.grid(False)
         (image,) = live_heatmap(ax).set(lengths, phases, real_signals)
         fig.colorbar(image, ax=ax, label="Mean IQ real projection (a.u.)")
 
         fig, ax = plots.subplots(num="phase_response", layout="constrained")
-        fig.suptitle("Fast-flux transient · Qubit · Phase response")
+        fig.suptitle("Fast-flux local phase · Phase response")
         ax.set(xlabel="π/2 pair midpoint (µs)", ylabel="Local phase (deg)")
         ax.plot(lengths, init_phases, "k.-", label="Phase from IQ fringe")
         ax.plot(

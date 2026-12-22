@@ -130,7 +130,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         # Draw in coordinate order while keeping acquisition randomized.
         plot_order = np.argsort(jpa_powers)
         fig, ax = context.plots.subplots(num="measurement")
-        ax.set(xlabel="Power (dBm)", ylabel="g/e SNR (a.u.)")
+        ax.set(title="JPA pump power", xlabel="Power (dBm)", ylabel="g/e SNR (a.u.)")
         line = live_line(ax)
         ax.lines[0].set_marker("o")
 
@@ -227,9 +227,10 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
             ls="--",
             label=f"best JPA power = {best_jpa_power:.1f} dBm",
         )
+        ax.set_title("JPA pump power")
         ax.set_xlabel("Power (dBm)")
         ax.set_ylabel("g/e SNR (a.u.)")
-        ax.legend()
+        ax.legend(loc="upper right")
         ax.grid(True)
         fig.tight_layout()
 

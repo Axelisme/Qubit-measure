@@ -28,7 +28,7 @@ from zcu_tools.simulate import value2flux
 from zcu_lab.v2.support import live_heatmap, live_line
 from zcu_lab.v2.support.device import set_flux
 
-_TITLE = "MIST flux map · Resonator probe"
+_TITLE = "MIST flux map"
 _GAIN_LABEL = "Probe gain (a.u.)"
 _SHIFT_LABEL = "Magnitude of mean IQ shift (a.u.)"
 _CMAP = "viridis"

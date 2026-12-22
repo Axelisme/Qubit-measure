@@ -120,7 +120,11 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
 
         # 2. Keep the delayed spectroscopy map in wait-major order.
         fig, ax = context.plots.subplots(num="measurement")
-        ax.set(xlabel="Time (µs)", ylabel="Frequency (MHz)")
+        ax.set(
+            title="Fast-flux transient spectroscopy",
+            xlabel="Time (µs)",
+            ylabel="Frequency (MHz)",
+        )
         formatter = ScalarFormatter(useMathText=True)
         formatter.set_powerlimits((-2, 2))
         ax.xaxis.set_major_formatter(formatter)
@@ -236,9 +240,10 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         # 5. Draw the reference only when the rounded-down baseline decile has a point.
         n_fits = len(s_freqs)
         min_reference_points = 10
+        title = "Fast-flux transient spectroscopy"
         if n_fits < min_reference_points:
-            ax.set_title(
-                f"Ideal reference not shown: {n_fits} fitted (at least "
+            title += (
+                f"\nIdeal reference not shown: {n_fits} fitted (at least "
                 f"{min_reference_points} time points needed)"
             )
         else:
@@ -251,8 +256,9 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
                 mean_topdetune
             )
             ax.plot(ideal_lengths, ideal_curve, "g-", label="Ideal")
-            ax.legend(fontsize="x-large")
+            ax.legend(loc="upper right", fontsize="x-large")
 
+        ax.set_title(title)
         ax.set_ylabel("Qubit Frequency (MHz)", fontsize=14)
         ax.set_xlabel("Time (µs)", fontsize=14)
         fig.tight_layout()

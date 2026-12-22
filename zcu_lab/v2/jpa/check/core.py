@@ -133,7 +133,7 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
         )
 
         fig, ax = context.plots.subplots(num="measurement")
-        title = "JPA pump check · readout resonator · reflection"
+        title = "JPA pump check"
         ax.set(
             title=title,
             xlabel="Readout RF frequency (MHz)",
@@ -204,7 +204,7 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
         self._style_pump_states(outputs, ax.lines)
 
         ax.set(
-            title="JPA pump check · readout resonator · reflection",
+            title="JPA pump check",
             xlabel="Readout RF frequency (MHz)",
             ylabel="Magnitude of mean IQ (a.u.)",
         )

@@ -150,7 +150,7 @@ class TwoToneExp(Experiment[TwoToneResult, TwotoneCfg]):
 
         # 2. Keep one averaged spectrum per flux gain.
         fig, ax = context.plots.subplots(num="measurement", layout="constrained")
-        fig.suptitle("Fast-flux spectroscopy · Qubit · Resonance map")
+        fig.suptitle("Fast-flux spectroscopy")
         ax.set(xlabel="Flux pulse gain (a.u.)", ylabel="Qubit probe frequency (MHz)")
         ax.grid(False)
         viewer = live_heatmap(ax)
@@ -207,7 +207,7 @@ class TwoToneExp(Experiment[TwoToneResult, TwotoneCfg]):
 
         # 2. Locate spectral features in the flux-gain/frequency contrast map.
         fig, ax = plots.subplots(num="fit", layout="constrained")
-        fig.suptitle("Fast-flux spectroscopy · Qubit · Resonance map")
+        fig.suptitle("Fast-flux spectroscopy")
         ax.set(xlabel="Flux pulse gain (a.u.)", ylabel="Qubit probe frequency (MHz)")
         ax.grid(False)
         (image,) = live_heatmap(ax).set(gains, freqs, real_signals)

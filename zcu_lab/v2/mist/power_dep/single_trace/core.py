@@ -43,7 +43,7 @@ from zcu_lab.v2.support import live_errorbar
 
 logger = logging.getLogger(__name__)
 
-_TITLE = "MIST · Resonator probe · IQ displacement"
+_TITLE = "MIST probe-gain trace"
 _GAIN_LABEL = "Probe gain (a.u.)"
 _IQ_LABEL = "Mean IQ displacement (a.u.)"
 _GAIN_AXIS = VariableAxisSpec(field_name="gains", label="Drive Power", unit="a.u.")
@@ -405,6 +405,6 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
                     ecolor="C0",
                     label="Propagated shot SEM",
                 )
-                ax.legend()
+                ax.legend(loc="upper left")
         if e0 is not None:
             ax.set_ylim(0, 1.1 * np.abs(reference - e0))
