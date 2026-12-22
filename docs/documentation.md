@@ -97,6 +97,8 @@ Guide 的讀者只要包括 operator 或 agent，就用英文。這包括 adapte
 
 面向使用者的 README、guide、教學和 docstring 寫明輸入、操作與結果，不用形容詞替代這些資訊。
 
+Guide 寫方法的原理與適用前提，原理說得清楚就不放例子。模擬得到的數字只出現在例子裡，同句寫明模擬環境與設定。新寫或重寫才套用。使用者 2026-12-22 裁定。
+
 ## 讀者宣告
 
 Tracked Markdown 在第一段第一行寫 `**讀者：** <讀者>。<一句用途>`；英文用 `**Readers:** <readers>. <purpose>`。可選一個或多個讀者：operator 用 GUI 或 MCP 量測，lab-author 擴充 `zcu_lab/`，framework-dev 維護 `lib/`、`tests/`、`tools/`，agent 執行開發或量測。ADR 和討論紀錄由各自索引宣告，不逐篇重複。
