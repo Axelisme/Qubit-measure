@@ -381,11 +381,11 @@ def _show_live_t1(plots: Plots, cfg: MuxT1Cfg, times: NDArray[np.float64]):
     viewers = []
     for index in cfg.participants:
         fig, ax = plots.subplots(num=f"measurement_{index}")
-        fig.suptitle(f"Mux T1 · {cfg.tones[index].name} · IQ contrast")
+        fig.suptitle(f"Mux T1 · {cfg.tones[index].name}")
         ax.set(xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
         viewer = live_errorbar(ax)
         ax.lines[0].set(marker="o", markersize=3, label="Measured IQ ± shot SEM")
-        ax.legend()
+        ax.legend(loc="upper right")
         viewers.append(viewer)
         fig.show()
 
@@ -471,7 +471,7 @@ def fit_and_plot_t1(
             num=f"fit_{index}", figsize=(7, 5), layout="constrained"
         )
         ax.set(xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
-        fig.suptitle(f"Mux T1 · {tone} · IQ contrast")
+        fig.suptitle(f"Mux T1 · {tone}")
         real, sem = project_iq(
             signal, None if moments is None else moments[row, options.skip :][finite]
         )
@@ -533,7 +533,7 @@ def fit_and_plot_t1(
         else:
             _plot_t1_fit(ax, xs, tuple(params), outcome)
             outcomes.append(outcome)
-        fig.legend(loc="outside lower center", ncols=2)
+        ax.legend(loc="upper right", ncols=2)
     return tuple(outcomes)
 
 

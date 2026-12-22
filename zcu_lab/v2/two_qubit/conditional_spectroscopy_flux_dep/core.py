@@ -263,7 +263,7 @@ def _draw_maps(
         figsize=(12, 9),
         layout="constrained",
     )
-    fig.suptitle("Conditional spectroscopy · Coupler bias", fontsize=15)
+    fig.suptitle("Conditional spectroscopy versus coupler bias", fontsize=15)
     viewers = []
     for ax, state, back in zip(fig.axes, _STATES, _RETURNS, strict=True):
         ax.set_title(f"{state} → P({back})")

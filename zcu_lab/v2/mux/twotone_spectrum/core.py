@@ -375,13 +375,11 @@ class MuxFreqExp(Experiment[MuxSweepResult, MuxFreqCfg]):
         viewers = []
         for index in scan.indices:
             fig, ax = context.plots.subplots(num=f"measurement_{index}")
-            fig.suptitle(
-                f"Mux two-tone spectrum · {cfg.tones[index].name} · IQ contrast"
-            )
+            fig.suptitle(f"Mux two-tone spectrum · {cfg.tones[index].name}")
             ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
             viewer = live_line(ax)
             ax.lines[0].set(marker="o", markersize=3, label="Measured IQ")
-            ax.legend()
+            ax.legend(loc="upper right")
             viewers.append(viewer)
             fig.show()
 
@@ -479,7 +477,7 @@ class MuxFreqExp(Experiment[MuxSweepResult, MuxFreqCfg]):
             tone = f"Tone {index}" if cfg is None else cfg.tones[index].name
             fig, ax = plots.subplots(num=f"fit_{index}", figsize=(7, 5))
             ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
-            fig.suptitle(f"Mux two-tone spectrum · {tone} · IQ contrast")
+            fig.suptitle(f"Mux two-tone spectrum · {tone}")
 
             # Fit only acquired points; six points are needed for the five-parameter model.
             try:
@@ -549,7 +547,7 @@ class MuxFreqExp(Experiment[MuxSweepResult, MuxFreqCfg]):
                 outcomes.append(outcome)
             if options.model_type == "sinc":
                 ax.set_ylabel("Background-subtracted IQ projection (a.u.)")
-            ax.legend()
+            ax.legend(loc="upper right")
             fig.tight_layout()
         # 2. Keep transition frequency, linewidth and quality, or a failure under the original tone identity.
         return tuple(outcomes)
