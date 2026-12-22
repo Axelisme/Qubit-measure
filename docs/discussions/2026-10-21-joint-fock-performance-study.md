@@ -6,7 +6,6 @@ related:
   - docs/discussions/2026-10-21-ckp-reduced-closure-study.md
   - zcu_lab/simulation_envs/FTF/field-guide.md
   - lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives
-  - lib/zcu_tools/simulate/evolution/README.md#joint-fock-prototype
 basis:
   - "repo@14c13fbea：半古典 finite-drive 腔模型 partial land；joint qubit-cavity Fock Lindblad reference 為研究基準"
   - "研究腳本、計時原始資料與 reference 未入庫；結論與必要數字寫在本文"
@@ -51,4 +50,4 @@ basis:
 
 保存的參考、六點 `Pe` 與逐行 fit 的 SE 定義來自前一輪研究的未入庫工作檔。成本是在同台機器單核、固定 commit 的 detached worktree 量的，單次配對、未取中位數；外推以三個完整 `rf` 行加權。本文沒有記研究的確切量測 commit；只能確認 `14c13fbea` 是半古典部分落地，不能把它當候選計時的收據。
 
-[FTF field guide 的 CKP 對照](../../zcu_lab/simulation_envs/FTF/field-guide.md#cavity)有半古典基線的物理輸入，[環境的腔驅動入口](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)有後續半古典演化契約；[Evolution 的 joint Fock prototype 章節](../../lib/zcu_tools/simulate/evolution/README.md#joint-fock-prototype)供查後續原型契約，不是本次全圖驗收的證據。
+[FTF field guide 的 CKP 對照](../../zcu_lab/simulation_envs/FTF/field-guide.md#cavity)有半古典基線的物理輸入，[環境的腔驅動入口](../../lib/zcu_tools/simulators/ftf/environment/README.md#cavity-drives)有後續半古典演化契約；[刪除前的 joint Fock prototype 章節](https://github.com/Axelisme/Qubit-measure/blob/94d3d97d7c2053da7088d8843a678901b9ed8982/lib/zcu_tools/simulate/evolution/README.md#joint-fock-prototype)供查後續原型契約，不是本次全圖驗收的證據。原型沒有接到取數，使用者 2026-12-22 裁定刪除。

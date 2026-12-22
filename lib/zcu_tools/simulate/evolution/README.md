@@ -208,9 +208,3 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 ## Algorithm ownership and reuse
 
 [Kernel 算法 owner](kernels/README.md#算法-owner)列共用浴的相干轉移、各 family 的對接方式和共用數值模組；[ADR-0078〈算法內聚，共用數值有單一 owner〉](../../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)定義跨模組責任。
-
-## Joint-Fock prototype
-
-[`joint_fock_spectrum`、`JointFockRequest`、`JointFockDiagnostic`](joint_fock.py) 是獨立入口，不接 Engine、acquire 或 ADC。主路徑用 `[0,2]`、兩個量子腔，在探測前先照射以建立腔場，這段稱 prefill；主路徑從其結束後掃 cutoff。[`analytic_prefill`](_joint_fock_two_level.py)用解析腔場與指數躍遷權重積分一次向下跳躍的貢獻，不把 prefill 切成數值時間步；若向上率乘 prefill 時長大於 `1e-12` 即拒絕。診斷則從物理 vacuum 起數值推進，可保留 `[0,2]` 或 `[0,1,2,3]`。診斷使用完整模型算 RWA 係數及虛態再投影，故兩路的差不只來自截斷。
-
-時間步長上限為 1 ns；診斷可指定更小的 `step_ns`，每段等分，零時長不演化。不剪布居、不修 density、不自動縮步重試；非有限值引發 `FloatingPointError`。Cutoff 選取取樣無跳與單跳路徑對應的位移 coherent 腔態（pointers），不證明含所有多階躍遷的截斷誤差。原實驗見 [joint Fock 效能研究](../../../../docs/discussions/2026-10-21-joint-fock-performance-study.md)；原型的時間量測不可當成現行步長下的速度。

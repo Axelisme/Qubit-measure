@@ -43,7 +43,7 @@
 
 ## Quantum resonator mode
 
-需要把光子納入演化空間時，用 [`ResonatorModeInput` 與 `build_resonator_mode`](resonator_mode.py)；半古典色散腔則用 [Fluxonium 模型](fluxonium/README.md#modelpy--單-fluxonium-演化與讀出模型)。Builder 在完整 native qubit × Fock 空間對角化，再依 `retained_labels` 保留 bare `(q,k)` 標記；標記重複、找不到或 overlap 不大於 0.5 時拒絕。具名 Hermitian drive 與已加權的 charge coupling 用同一固定座標和 GHz；drive 只取實 envelope。Result 的 `label_to_index`／`index_to_label` 對應昇能序的 dressed 基底。Builder 投影腔與 qubit 損耗為方向率，不編碼集體相干轉移，pure dephasing 為零。`diagonalize_resonator` 的本徵分解與降算符投影也供 [Fluxonium 的 dressed Purcell](fluxonium/model.py) 使用。Builder 不替呼叫端選模型 adapter、去除重複損耗或接取數環境和讀出。
+[`diagonalize_resonator`](resonator_mode.py) 在完整 native qubit × Fock 空間對角化，輸出能量與降算符投影，供 [Fluxonium 的 dressed Purcell](fluxonium/model.py) 使用。它不建立演化模型。模擬器不支援顯式腔 Fock 態，見[機制目錄](../simulators/README.md#mechanism-catalog)；讀出腔用 [Fluxonium 的色散模型](fluxonium/README.md#modelpy--單-fluxonium-演化與讀出模型)。
 
 ## Flux source lines
 
