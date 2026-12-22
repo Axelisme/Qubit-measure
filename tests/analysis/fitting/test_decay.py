@@ -279,6 +279,33 @@ def test_decay_time_is_bounded_by_the_observation_window(*, fringe: bool) -> Non
     assert time <= 10 * (xs[-1] - xs[0])
 
 
+@pytest.mark.parametrize("phase", [None, 0.0])
+@pytest.mark.parametrize("decay_time", [110.0, 1e6], ids=["just beyond", "far beyond"])
+def test_fringe_frequency_error_matches_the_scatter_beyond_the_decay_limit(
+    phase: float | None, decay_time: float
+) -> None:
+    xs = np.linspace(0.0, 10.0, 101)
+    signal = decaycos(xs, 0.5, 0.49, 0.5, 20.0 if phase is None else phase, decay_time)
+    noises = np.random.default_rng(11).normal(0.0, 0.01, (100, xs.size))
+    fits = [
+        fit_decay_fringe(
+            xs, signal + noise, fixedparams=(None, None, None, phase, None)
+        )
+        for noise in noises
+    ]
+    scatter = np.std([fit.freq for fit in fits], ddof=1)
+    # The scatter of 100 fits is itself known to 7%.
+    assert np.mean([fit.freq_err for fit in fits]) == pytest.approx(scatter, rel=0.2)
+    assert np.mean([fit.freq for fit in fits]) == pytest.approx(0.5, abs=1e-4)
+    # The time stays at the limit and is still reported as unresolved.
+    at_limit = [fit for fit in fits if fit.decay_time >= 100.0 * (1 - 1e-6)]
+    assert len(at_limit) > 50
+    assert all(
+        any(issue.path == "decay_time" for issue in fit.quality.invalid)
+        for fit in at_limit
+    )
+
+
 @pytest.mark.parametrize("fixed_slow_time", [None, 12.0])
 def test_dual_decay_named_result_keeps_longer_time_and_fixed_quality(
     fixed_slow_time: float | None,

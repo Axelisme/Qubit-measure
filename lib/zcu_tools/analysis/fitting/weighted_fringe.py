@@ -91,7 +91,7 @@ def fit_weighted_decay_fringe(
     frequencies = frequencies[frequencies >= 0.125 / float(np.ptp(delays))]
     frequency_bounds = (float(frequencies.min()), float(frequencies.max()))
     parameters = [
-        ParameterSpec("frequency", float(seeds[0].freq), limits=frequency_bounds)
+        ParameterSpec("frequency", float(seeds[0].params[2]), limits=frequency_bounds)
     ]
     traces = []
     for index, (obs, sigma, seed) in enumerate(

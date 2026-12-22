@@ -259,6 +259,9 @@ class DecayFringeFit(_FrozenQuality, _DecayFringeFitTuple):
         decay_time: Envelope 1/e time, in input coordinate units.
         decay_time_err: Standard error of decay_time, in coordinate units.
         freq: Oscillation frequency, in inverse coordinate units.
+            If decay_time is at its limit, it can come from a fit without decay
+            and then differs slightly from the frequency in params; see
+            fit_decay_fringe.
         freq_err: Standard error of freq, in inverse coordinate units.
         curve: Model values at input coordinates, in observation units.
         fit: Legacy (parameters, covariance) pair, ordered as

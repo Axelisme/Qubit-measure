@@ -119,11 +119,8 @@ def _fit_duration_rate(
         names += ("decay_time",)
     span = float(np.ptp(durations))
     try:
-        # fit_rabi guesses the phase at the first sample. Counting time from there
-        # keeps that guess right when the scan starts late in a turn.
-        seed = fit_rabi(durations - durations[0], values, decay=False)
-        offset, contrast, seed_rate, first_phase = map(float, seed.params)
-        phase = first_phase - 360 * seed_rate * float(durations[0])
+        seed = fit_rabi(durations, values, decay=False)
+        offset, contrast, seed_rate, phase = map(float, seed.params)
         if not fit_phase:
             # Holding the phase at 0 leaves only this part of the oscillation.
             contrast *= float(np.cos(np.deg2rad(phase)))

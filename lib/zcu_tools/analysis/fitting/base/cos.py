@@ -90,11 +90,13 @@ def _fft_seed(
         raise AnalysisFailed("Oscillation trace has no free frequency interval")
     fft = np.fft.fft(y)[mask]
     peak = int(np.argmax(np.abs(fft)))
+    # The FFT gives the phase at the first sample; the models count it from x = 0.
+    phase = np.angle(fft[peak], deg=True) - 360 * positive[peak] * x[0]
     initial: list[float] = [
         (high + low) / 2,
         (high - low) / 2,
         positive[peak],
-        np.angle(fft[peak], deg=True) % 360,
+        phase % 360,
     ]
     return initial, (positive[0], positive[-1])
 

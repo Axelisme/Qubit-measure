@@ -137,6 +137,23 @@ def test_fit_rabi_no_decay():
     assert pi2_x_err >= 0
 
 
+@pytest.mark.parametrize("decay", [False, True])
+@pytest.mark.parametrize(
+    ("start", "stop", "period"),
+    [(0.03, 0.35, 0.05), (-0.3, 1.0, 0.2)],
+    ids=["late start", "negative start"],
+)
+def test_free_phase_rabi_finds_the_rate_when_the_scan_does_not_start_at_zero(
+    *, start: float, stop: float, period: float, decay: bool
+) -> None:
+    xs = np.linspace(start, stop, 101)
+    signals = cosfunc(xs, 0.5, 0.45, 1 / period, 0.0)
+    for seed in range(10):
+        noise = np.random.default_rng(seed).normal(0.0, 0.02, xs.size)
+        fit = fit_rabi(xs, signals + noise, decay=decay)
+        assert fit.freq * period == pytest.approx(1.0, abs=0.02)
+
+
 def test_fit_rabi_with_decay():
     xs = np.linspace(0, 6, 400)
     y0, yscale, freq, phase, tau = 0.0, 1.0, 0.4, 0.0, 10.0
