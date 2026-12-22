@@ -542,7 +542,7 @@ class MuxAmpRabiExp(Experiment[MuxRabiResult, MuxAmpRabiCfg]):
             else:
                 _plot_amp_fit(ax, xs, params, outcome)
                 outcomes.append(outcome)
-            ax.legend(loc="upper right")
+            ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncols=4)
             fig.tight_layout()
         # 6. Keep pi/pi2 gains or a failure reason under each original tone identity.
         return tuple(outcomes)
