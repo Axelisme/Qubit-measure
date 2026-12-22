@@ -1,4 +1,8 @@
-"""Matrix exponentials that stay accurate when a triangular input has close rates."""
+"""Matrix exponentials that stay accurate when a triangular input has close rates.
+
+Use stable_expm for generators that can become triangular, such as one-way decay.
+scipy.linalg.expm is enough for Hermitian phases and other full matrices.
+"""
 
 import numpy as np
 import scipy.linalg
@@ -6,7 +10,7 @@ from numpy.typing import NDArray
 
 
 def block_exponentials(blocks: NDArray[np.complex128]) -> NDArray[np.complex128]:
-    """Exponentiate a writable (batch, width, width) stack.
+    """Exponentiate a writable (batch, width, width) stack with batch >= 1.
 
     Factor out exp(trace(A)/width) before scaling so a shared phase does not
     drive extra squarings. Evaluate the [13/13] Padé approximant with a 1-norm
@@ -16,7 +20,7 @@ def block_exponentials(blocks: NDArray[np.complex128]) -> NDArray[np.complex128]
     Restore the mean decay at the scaled step to avoid overflow in squaring
     a centered block with very unequal losses. Restore the common phase last
     to avoid squaring its phase error. The loop is over squaring depths, not
-    blocks. The input stack is used as scratch.
+    blocks. The input stack is used as scratch. An empty batch raises ValueError.
     """
     eye = np.eye(blocks.shape[-1])
     axis = np.arange(len(eye))
@@ -66,17 +70,23 @@ def stable_expm[T: (np.float64, np.complex128)](matrix: NDArray[T]) -> NDArray[T
     The input is not changed. SciPy's shape errors propagate.
     """
     result = np.asarray(scipy.linalg.expm(matrix), dtype=matrix.dtype)
-    diagonal = np.diagonal(matrix, axis1=-2, axis2=-1)
+    stack, output = matrix, result
+    if matrix.ndim == 2:
+        # Views with a leading batch axis; writing output changes result.
+        stack, output = matrix[None], result[None]
+    diagonal = np.diagonal(stack, axis1=-2, axis2=-1)
     left, right = diagonal[..., :-1], diagonal[..., 1:]
     gap = np.abs(right - left)
     tied = (gap > 0) & (gap < 1e-6 * np.maximum(np.abs(left), np.abs(right)))
     selected = tied.any(axis=-1)
     if not selected.any():
         return result
-    has_lower = np.tril(matrix, -1).any(axis=(-2, -1))
-    has_upper = np.triu(matrix, 1).any(axis=(-2, -1))
-    selected &= has_lower != has_upper
+    lower = np.asarray(np.any(np.tril(stack, -1), axis=(-2, -1)))
+    upper = np.asarray(np.any(np.triu(stack, 1), axis=(-2, -1)))
+    selected &= lower != upper
     if selected.any():
-        fixed = block_exponentials(matrix[selected].astype(np.complex128))
-        result[selected] = fixed if np.iscomplexobj(result) else fixed.real
+        fixed = block_exponentials(stack[selected].astype(np.complex128))
+        # Row pivoting in the solve leaves rounding noise above a lower triangle.
+        fixed[lower[selected]] = np.tril(fixed[lower[selected]])
+        output[selected] = fixed if np.iscomplexobj(result) else fixed.real
     return result

@@ -142,7 +142,7 @@ class SecularBathMap:
 
     def population_step(self, duration_ns: float) -> NDArray[np.float64]:
         """Return a new column-convention population map exp(Q * duration_ns)."""
-        return _population_step(self.population_generator, duration_ns)
+        return stable_expm(duration_ns * self.population_generator)
 
     def split_rates(self, model: SecularModel) -> "SecularSplitRates":
         """Return guard rates for the bath and this model's (possibly shifted) energies.
@@ -786,10 +786,6 @@ _READONLY_UNITARY = types.Array(types.complex128, 2, "C", readonly=True)
 _LAB_FRAMES = types.UniTuple(types.complex128[::1], 2)
 
 
-def _population_step(generator: NDArray[np.float64], ns: float) -> NDArray[np.float64]:
-    return stable_expm(ns * generator)
-
-
 @dataclass(frozen=True)
 class LabBathGenerator:
     """Phase-free bath for variable step lengths, with segment shifts resolved.
@@ -815,7 +811,7 @@ class LabBathGenerator:
         Use it only without transfer or after the caller has justified omission;
         otherwise use step().
         """
-        return _population_step(self.population_generator, ns), np.exp(-ns * self.loss)
+        return stable_expm(ns * self.population_generator), np.exp(-ns * self.loss)
 
     def step(self, ns: float) -> LabBathStep:
         """Build a read-only map; coupled blocks replace decay on their entries."""
@@ -830,7 +826,7 @@ def _lab_step(
     layout: _TransferLayout | None,
     ns: float,
 ) -> LabBathStep:
-    population = _population_step(generator, ns)
+    population = stable_expm(ns * generator)
     decay = np.exp(-ns * loss)
     blocks, rate = _lab_coherence_blocks(layout, loss, ns)
     for array in (population, decay, *blocks):

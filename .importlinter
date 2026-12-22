@@ -26,7 +26,7 @@ name = Experiment directories do not import other experiments or foreign family 
 type = experiment-imports
 
 # Fluxonium composes the resonator eigensystem and evolution without reverse imports.
-[importlinter:contract:resonator-builder-above-evolution]
+[importlinter:contract:resonator-mode-above-evolution]
 name = Fluxonium adapters consume the resonator eigensystem and evolution, never the reverse
 type = layers
 layers =

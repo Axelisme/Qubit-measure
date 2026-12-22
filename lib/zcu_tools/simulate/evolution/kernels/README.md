@@ -140,6 +140,7 @@ Anchor 資源在完整 inventory 排位置，再由實際已放行的 key 消費
 | 共用的其他算法 | Owner |
 | --- | --- |
 | Density 換基底 | [`state.transform_density`](../state.py)，使用者仍決定基底。 |
+| 近簡併三角生成元的矩陣指數 | [`stable_expm`](../../_expm.py)。相鄰對角元素幾乎相等時，scipy 的三角捷徑會相消。 |
 | Flux waveform 與 model keys | [_flux_expansion](_flux_expansion.py)插值並累加 Hamiltonian；[_workload_facts.model_keys](_workload_facts.py)供 Dyson、flux direct 共用 level／shift-content 鍵。 |
 | Dyson path | [_dyson_paths](_dyson_paths.py)管共用 path 與剪枝；`DysonKernel.bind_input` 剪固定輸入，普通列的路徑組裝由 [dyson](dyson.py)管。 |
 | Tableau、density packing 與 chain | [_dop853](_dop853.py)擁有兩套 tableau 和控制；[_dop853_data](_dop853_data.py)打包；[_dop853_chain](_dop853_chain.py)串列播放。 |

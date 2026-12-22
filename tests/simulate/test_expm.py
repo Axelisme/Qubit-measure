@@ -30,6 +30,17 @@ def test_nearly_equal_decay_rates_keep_the_exact_transfer(gap: float, time: floa
     assert_allclose(stable_expm(generator.T), exact.T, rtol=0, atol=1e-13)
 
 
+def test_forbidden_transitions_stay_exactly_zero():
+    # A fast middle level makes the linear solve reorder rows.
+    rates = np.triu(np.random.default_rng(3).uniform(0, 0.02, (20, 4, 4)), 1)
+    rates[:, 0, 1] *= 20
+    rates[:, :, 2:] *= 0.02 / rates[:, :, 2:].sum(axis=1, keepdims=True)
+    rates[:, :, 3] *= 1 + 1e-9
+    generators = 2000.0 * (rates - rates.sum(axis=1)[:, None, :] * np.eye(4))
+    assert not np.tril(stable_expm(generators), -1).any()
+    assert not np.triu(stable_expm(generators.transpose(0, 2, 1)), 1).any()
+
+
 def test_nearly_equal_complex_poles_keep_the_exact_coupling():
     first = -6.0 + 9.0j
     second = first * (1 + 1e-13)

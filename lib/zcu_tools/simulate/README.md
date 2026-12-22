@@ -43,7 +43,7 @@
 
 ## Quantum resonator mode
 
-[`diagonalize_resonator`](resonator_mode.py) 在完整 native qubit × Fock 空間對角化，輸出能量與降算符投影，供 [Fluxonium 的 dressed Purcell](fluxonium/model.py) 使用。它不建立演化模型。模擬器不支援顯式腔 Fock 態，見[機制目錄](../simulators/README.md#mechanism-catalog)；讀出腔用 [Fluxonium 的色散模型](fluxonium/README.md#modelpy--單-fluxonium-演化與讀出模型)。
+[`diagonalize_resonator`](resonator_mode.py) 在完整 native qubit × Fock 空間對角化，輸出能量與降算符投影，用來算 dressed Purcell 損耗。它不建立演化模型。模擬器不支援顯式腔 Fock 態，見[機制目錄](../simulators/README.md#mechanism-catalog)；讀出腔用 [Fluxonium 的色散模型](fluxonium/README.md#modelpy--單-fluxonium-演化與讀出模型)。
 
 ## Flux source lines
 

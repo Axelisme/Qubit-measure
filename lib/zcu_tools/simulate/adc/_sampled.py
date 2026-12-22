@@ -48,7 +48,7 @@ class SampledLine:
         if not dt:
             return populations, moments
         if dt not in self._blocks:
-            step = np.asarray(stable_expm(self._generator * dt), dtype=np.complex128)
+            step = stable_expm(self._generator * dt)
             if not np.isfinite(step).all():
                 return None
             # Bound temporary storage even on fully irregular knot/sample grids.

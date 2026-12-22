@@ -195,7 +195,7 @@ class ConstantLine:
         if dt not in self._homogeneous:
             self._homogeneous[dt] = (
                 np.asarray(stable_expm(self._q * dt), dtype=np.complex128),
-                np.asarray(stable_expm(self._m * dt), dtype=np.complex128),
+                stable_expm(self._m * dt),
             )
         return self._homogeneous[dt]
 
@@ -285,5 +285,5 @@ class ConstantLine:
         generator[:n, :n] = self._q
         generator[n:, n:] = shifted
         generator[n:, :n] = self._b * incident
-        step = np.asarray(stable_expm(generator * dt), dtype=np.complex128)
+        step = stable_expm(generator * dt)
         return step[:n, :n], step[n:, n:], step[n:, :n]

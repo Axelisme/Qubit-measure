@@ -592,15 +592,16 @@ def common_frame_case(name: str) -> AccuracyCase:
     return AccuracyCase(name, coherent_source(model), batch, families)
 
 
-def _sideband_model() -> tuple[SecularModel, dict[tuple[int, int], int]]:
+def _sideband_model(kappa: float) -> tuple[SecularModel, dict[tuple[int, int], int]]:
     """Dress six parent levels with three photons and index states by (parent, photon).
+
+    kappa is the bare cavity decay rate in 1/ns.
 
     Each pairwise loss line is an independent jump, so coherence shared between
     photon numbers is lost with every photon. The reference solver uses this same
     model, which makes the matrix a kernel comparison, not a cavity prediction.
     """
     params, flux, cutoff, photons = (4.0, 1.0, 1.0), 0.40, 30, 3
-    kappa = 2 * np.pi * 0.005
     native = calculate_oscillator_operators(params, cutoff=cutoff)
     angle = 2 * np.pi * flux
     parent = (
@@ -617,6 +618,7 @@ def _sideband_model() -> tuple[SecularModel, dict[tuple[int, int], int]]:
         for q in range(6)
         for k in range(photons)
     }
+    assert len(dominant) == 6 * photons, "two labels share one dressed state"
     indices = sorted(dominant)
     retained = dressed.vectors[:, indices]
     energies = dressed.energies_ghz[indices]
@@ -658,7 +660,7 @@ def single_tone_sideband_case() -> AccuracyCase:
     Plateau targets are floquet_period and t6, each with the t4 idle companion.
     """
     kappa = 2 * np.pi * 0.005
-    model, label_to_index = _sideband_model()
+    model, label_to_index = _sideband_model(kappa)
     excited = label_to_index[(1, 0)]
     photon = label_to_index[(0, 1)]
     initial = np.zeros_like(model.eigenvectors)
