@@ -37,15 +37,15 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 **規則。** FTF、單比特（含 integer）與六比特的每個腔都使用 [`PreparationCache`](preparation_cache.py)。每筆保存無噪音準備和它的選路紀錄。重用前重新比價，無法確認原選路仍適用就重算該筆。選路紀錄和準備一起保存與淘汰，避免準備還在卻已無法驗證重用。每輪仍抽新樣本。
 
-預設容量是 4 GiB。六比特的六腔合計使用這個預算，各腔獨立分配六分之一。超過容量時先淘汰最久沒用的一筆。容量為正時保留最近用過的一筆，即使該筆單獨超出預算。剛放入也算用過，命中會更新使用順序。設為 0 不保留準備；建構時給非整數或負值拋 `ValueError`。
+每個環境的預設總預算是 12 GiB，按需使用，不預先配置。六比特的六腔合計使用這個預算，各腔獨立分配六分之一。超過容量時先淘汰最久沒用的一筆。容量為正時保留最近用過的一筆，即使該筆單獨超出預算。剛放入也算用過，命中會更新使用順序。設為 0 不保留準備；建構時給非整數或負值拋 `ValueError`。
 
 各 source 的 `preparation_cache` 可讀取 `builds`（查無準備的次數）、`hits`（找到準備的次數，含重新比價未通過的命中）、`resident_bytes`（目前占用位元組），並可在呼叫之間調整 `max_bytes`。快取容量不限制程序總記憶體。
 
-依 [ADC 的數值留存規則](../../../docs/adr/0094-simulation-readout.md#integrated-raw)，準備優先占用額度，剩餘空間最多撥 64 MiB 給 [ADC 事件表](../simulate/adc/README.md#integrated-raw-shots)。Six 每腔分得六分之一。事件表按 LRU 淘汰，單筆放不下就略過。準備增長或調低預算時縮減事件表，關閉環境時清空。事件表不計入準備本身的 `resident_bytes`。
+依 [ADC 的數值留存規則](../../../docs/adr/0094-simulation-readout.md#integrated-raw)，準備優先占用額度，剩餘空間全部可供 [ADC 事件表](../simulate/adc/README.md#integrated-raw-shots)使用，不另設上限。事件表按 LRU 淘汰，單筆放不下就略過。準備增長或調低預算時縮減事件表，關閉環境時清空。事件表不計入準備本身的 `resident_bytes`。
 
 選路紀錄怎麼產生和重驗，見 [Evolution〈Evolve-local preparations and caller reuse〉](../simulate/evolution/README.md#evolve-local-preparations-and-caller-reuse)；呼叫端與 Engine 的所有權分界見 [ADR-0078〈損耗漂移下的結構與 preparation lifetime〉](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
 
-**依據。** 使用者 2026-12-17 裁定三個環境共用同一套快取，預設容量都是 4 GiB，六比特以六腔合計。這項裁定長期有效。
+**依據。** 使用者 2026-12-17 裁定各環境沿用同一套快取機制，六比特以六腔合計。使用者 2026-12-22 裁定提高預設總預算，取消 ADC 事件表的獨立上限，避免總預算仍有餘裕時反覆淘汰同一批表。
 
 ## Shared readout planning
 

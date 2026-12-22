@@ -822,7 +822,7 @@ class FTFSource:
     opens a session only when its request object changes, preserving preparation
     across equal-snapshot full-batch rounds. The engine survives acquires.
     preparation_cache is a zcu_tools.simulators.preparation_cache.PreparationCache
-    with a default 4 GiB budget. It holds read-only probabilities, conditionals,
+    with a default 12 GiB budget. It holds read-only probabilities, conditionals,
     content mappings, path
     diagnostics, deterministic integrated samplers and their routing facts.
     Exact current C1 content, layout, mode, reps and readout values select entries.

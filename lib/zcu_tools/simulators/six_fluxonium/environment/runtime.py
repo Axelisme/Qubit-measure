@@ -45,10 +45,7 @@ from zcu_tools.simulate.evolution import (
 )
 from zcu_tools.simulators import _warmup_process
 from zcu_tools.simulators.environment import SimulationEnvironment
-from zcu_tools.simulators.preparation_cache import (
-    EVENT_PLAN_BYTES,
-    PREPARATION_CACHE_BYTES,
-)
+from zcu_tools.simulators.preparation_cache import PREPARATION_CACHE_BYTES
 from zcu_tools.simulators.single_fluxonium.config.schema import (
     DCBias,
     DCSource,
@@ -268,10 +265,6 @@ class SixFluxoniumSource:
                 zip(cavity_names, qubits, strict=True)
             )
         )
-        for source in self.sources:
-            cache = source.preparation_cache
-            cache.event_plan_bytes = EVENT_PLAN_BYTES // len(self.sources)
-            cache.event_plans.resize(cache.event_plan_bytes)
         self._raw_plans: list[RawPlanOwner] = []
         self.capture: CaptureBuffer | None = None
         self._closed = False

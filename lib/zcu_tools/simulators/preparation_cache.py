@@ -10,8 +10,7 @@ import numpy as np
 
 from zcu_tools.simulate.adc import EventPlanCache
 
-PREPARATION_CACHE_BYTES = 4 * 1024**3
-EVENT_PLAN_BYTES = 64 * 1024**2
+PREPARATION_CACHE_BYTES = 12 * 1024**3
 
 T = TypeVar("T")
 
@@ -24,7 +23,7 @@ class PreparationCache(Generic[T]):
     dataclasses, mappings, tuples, frozensets and scalar data, not models or sampling
     identities. Shared objects across entries are charged again.
 
-    max_bytes is a nonnegative integer byte budget (4 GiB by default). Invalid
+    max_bytes is a nonnegative integer byte budget (12 GiB by default). Invalid
     values raise ValueError at construction. Adjust it between calls; the next
     get or put applies it. Zero disables residency. A positive budget retains
     the most recently used entry, even if it alone exceeds the budget. Insertion
@@ -32,17 +31,14 @@ class PreparationCache(Generic[T]):
     builds and hits count misses and hits cumulatively, even across clear().
     resident_bytes includes retained records, keys, metadata and LRU storage,
     and is zero when empty. event_plans holds noiseless ADC tables in the
-    remaining budget, capped by event_plan_bytes (64 MiB per environment).
+    remaining budget without a separate limit.
     """
 
     def __init__(self, max_bytes: int = PREPARATION_CACHE_BYTES) -> None:
         if type(max_bytes) is not int or max_bytes < 0:
             raise ValueError("preparation max_bytes must be a nonnegative integer")
         self._max_bytes = max_bytes
-        self.event_plan_bytes = EVENT_PLAN_BYTES
-        self.event_plans = EventPlanCache(
-            max_bytes=min(max_bytes, self.event_plan_bytes)
-        )
+        self.event_plans = EventPlanCache(max_bytes=max_bytes)
         self.builds = 0
         self.hits = 0
         self.resident_bytes = 0
@@ -63,7 +59,7 @@ class PreparationCache(Generic[T]):
 
     def _resize_events(self) -> None:
         remaining = max(0, self.max_bytes - self.resident_bytes)
-        self.event_plans.resize(min(remaining, self.event_plan_bytes))
+        self.event_plans.resize(remaining)
 
     def clear(self) -> None:
         """Release every entry without resetting cumulative diagnostics."""
