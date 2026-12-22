@@ -371,9 +371,10 @@ def _live_plot(
     It updates the map, two recent traces and latest-trace title without changing inputs.
     """
     fig, _ = plots.subplots(1, 2, num="measurement", layout="constrained")
+    fig.suptitle("CPMG")
     heat_ax, line_ax = fig.axes
     heat_ax.set(
-        title="CPMG acquisition",
+        title="Acquisition",
         xlabel="π pulses (count)",
         ylabel="Total evolution delay (µs)",
     )
@@ -389,7 +390,7 @@ def _live_plot(
     (latest,) = line_ax.plot(
         [], [], ".-", markersize=5, color="C0", label="Latest count"
     )
-    line_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18))
+    line_ax.legend(loc="lower left")
 
     @plots.on_plot_thread
     def update(data: tuple[NDArray[np.float64], float]):
@@ -434,17 +435,18 @@ def _plot_coherence(
     counts, delays = result.ns, result.delays
     contrast = cpmg_signal2real(result.signals)
     fig, _ = plots.subplots(num="fit", nrows=1, ncols=2, figsize=(9, 4))
+    fig.suptitle("CPMG")
     ax1, ax2 = fig.axes
 
     image = _count_map(ax1, counts, delays, contrast)
     fig.colorbar(image, ax=ax1, label="Normalized IQ (a.u.)")
     ax1.set(
-        title="CPMG contrast",
+        title="Contrast",
         xlabel="π pulses (count)",
         ylabel="Total evolution delay (µs)",
     )
 
-    ax2.set_title(f"CPMG coherence · {summary.fit_rows}/{counts.size} fits")
+    ax2.set_title(f"Coherence · {summary.fit_rows}/{counts.size} fits")
     t2_1, gamma = summary.t2_1_us, summary.gamma
     has_fit = t2_1 is not None and gamma is not None
     ax2.errorbar(
@@ -463,7 +465,7 @@ def _plot_coherence(
             label=r"$T_{2,1} n^{\gamma}$",
             color="black",
         )
-        ax2.set_title(f"CPMG coherence · γ = {gamma:.3g}")
+        ax2.set_title(f"Coherence · γ = {gamma:.3g}")
     if options.t1 is not None:
         ax2.axhline(2 * options.t1, color="blue", linestyle="--", label=r"$2T_1$")
     if options.t2r is not None:
@@ -473,7 +475,7 @@ def _plot_coherence(
         ax2.set_xticks(counts, labels=[str(n) for n in counts])
     ax2.tick_params(axis="x", which="minor", bottom=False, labelbottom=False)
     ax2.set_yscale("log")
-    ax2.legend()
+    ax2.legend(loc="lower right", bbox_to_anchor=(1.0, 0.12))
     ax2.set_xlabel("π pulses (count)")
     ax2.set_ylabel("CPMG coherence time T₂ (µs)")
 

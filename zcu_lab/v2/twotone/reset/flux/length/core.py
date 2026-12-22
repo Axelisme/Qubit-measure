@@ -169,7 +169,7 @@ _BRANCH_1 = VariableAxisSpec(
 )
 _MEAN_AXES = (_SCAN_AXIS, _BRANCH_0, _BRANCH_1)
 _MOMENT_COLUMNS = (0, 1, 2, 3, 4, 5)
-_TITLE = "Flux reset duration sweep · qubit"
+_TITLE = "Flux reset duration sweep"
 _XLABEL = "Flux reset duration (µs)"
 _BRANCH_LABELS = ("No π pulses", "π after", "π before", "π before and after")
 _I_LABEL = "Mean IQ real (a.u.)"
@@ -245,7 +245,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         ax.set(
             xlabel=_XLABEL,
             ylabel="Mean IQ on no-π principal axis (a.u.)",
-            title=f"{_TITLE} · IQ projection",
+            title=_TITLE,
         )
         viewer = live_errorbar(ax, num_lines=4)
         for line, label in zip(ax.lines, _BRANCH_LABELS, strict=True):
@@ -388,7 +388,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
             layout="constrained",
         )
         i_ax, q_ax, ratio_ax, residual_ax = fig.axes
-        fig.suptitle(f"{_TITLE} · IQ and residual estimate")
+        fig.suptitle(_TITLE)
         # Keep both readout quadratures to diagnose branch motion hidden by a single axis.
         for ax, values, direction in (
             (i_ax, signals.real, (1.0, 0.0)),
@@ -428,7 +428,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
             linestyle=":",
             label=f"Residual limit = {epsilon:.3g} a.u.",
         )
-        residual_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.20))
+        residual_ax.legend(loc="upper right")
         if selected_index is None:
             residual_ax.set_title("No qualifying duration")
         else:

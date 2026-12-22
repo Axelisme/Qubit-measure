@@ -277,7 +277,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
 
         # 2. Inspect the chosen integration window on the smoothed SNR curve.
         fig, ax = plots.subplots(num="fit", figsize=(12, 9))
-        fig.suptitle("ADC window sweep · Resonator · IQ separation")
+        fig.suptitle("ADC window sweep")
         raw = np.abs(signals)
         ax.plot(lengths, raw, "o-", color="C0", label="Measured SNR")
         ax.axvline(max_length, color="C3", ls="--", label="Selected setting")
@@ -302,7 +302,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
 def _show_live_snr(plots: Plots, lengths: NDArray[np.float64]):
     """Show an empty log-spaced sweep and return its score-update callback."""
     fig, ax = plots.subplots(num="measurement", figsize=(12, 9))
-    fig.suptitle("ADC window sweep · Resonator · IQ separation")
+    fig.suptitle("ADC window sweep")
     ax.set(xlabel="ADC window (µs)", ylabel="g/e IQ separation SNR")
     ax.set_xscale("log")
     ax.xaxis.set_minor_locator(LogLocator(subs=(2, 5)))

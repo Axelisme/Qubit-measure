@@ -241,7 +241,7 @@ class AcStarkRamseyExp(Experiment[AcStarkRamseyResult, AcStarkRamseyCfg]):
         fig, _ = plots.subplots(
             1, 2, num="measurement", figsize=(10, 4.8), layout="constrained"
         )
-        fig.suptitle("AC Stark Ramsey · qubit · Ramsey fringes")
+        fig.suptitle("AC Stark Ramsey")
         heat_ax, line_ax = fig.axes
         heat_ax.set(xlabel="Stark tone gain (a.u.)", ylabel="Free evolution time (µs)")
         contrast = "Signed IQ principal-axis projection (a.u.)"
@@ -258,7 +258,7 @@ class AcStarkRamseyExp(Experiment[AcStarkRamseyResult, AcStarkRamseyCfg]):
             label="Previous gain", marker="o", markersize=3, color="0.55"
         )
         line_ax.lines[1].set(label="Latest gain", marker="o", markersize=3, color="C0")
-        line_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncols=2)
+        line_ax.legend(loc="upper right", ncols=2)
 
         @plots.on_plot_thread
         def update(data: NDArray[np.complex128]) -> tuple[Artist, ...]:
@@ -335,7 +335,7 @@ class AcStarkRamseyExp(Experiment[AcStarkRamseyResult, AcStarkRamseyCfg]):
             num="fit", nrows=2, ncols=1, figsize=(8, 7), layout="constrained"
         )
         fringes, spectrum = fig.axes
-        fig.suptitle("AC Stark Ramsey · qubit · fringes and spectrum")
+        fig.suptitle("AC Stark Ramsey")
         fringes.set(
             xlabel="Stark tone gain (a.u.)",
             ylabel="Free evolution time (µs)",

@@ -261,7 +261,7 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
         fig, _ = plots.subplots(
             1, 2, num="measurement", figsize=(10, 4.8), layout="constrained"
         )
-        fig.suptitle("AC Stark spectroscopy · qubit probe · IQ contrast")
+        fig.suptitle("AC Stark spectroscopy")
         heat_ax, line_ax = fig.axes
         heat_ax.set(xlabel="Stark tone gain (a.u.)", ylabel="Probe RF frequency (MHz)")
         contrast_label = "Row-normalized IQ projection (a.u.)"
@@ -276,7 +276,7 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
             label="Previous gain", marker="o", markersize=3, color="0.55"
         )
         line_ax.lines[1].set(label="Latest gain", marker="o", markersize=3, color="C0")
-        line_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncols=2)
+        line_ax.legend(loc="upper right", ncols=2)
 
         @plots.on_plot_thread
         def update(data: NDArray[np.complex128]) -> tuple[Artist, ...]:
@@ -365,7 +365,7 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
             xlabel="Stark tone gain (a.u.)",
             ylabel="Probe RF frequency (MHz)",
             title=(
-                "AC Stark spectroscopy · qubit probe · photon calibration\n"
+                "AC Stark spectroscopy\n"
                 f"Photons per squared gain = {ac_coeff:.3g} a.u.⁻²\n"
                 f"Centers used: {len(s_freqs)}/{len(gains)}"
             ),
