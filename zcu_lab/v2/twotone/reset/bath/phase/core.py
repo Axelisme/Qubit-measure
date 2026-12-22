@@ -315,7 +315,7 @@ class PhaseExp(Experiment[PhaseResult, PhaseCfg]):
             label=f"Minimum = {min_phase:.2f} ± {phase_error:.2g} deg",
         )
         ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
-        ax.legend(loc="lower left", ncols=2)
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=2)
 
         fig.tight_layout()
 
