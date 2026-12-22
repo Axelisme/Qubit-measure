@@ -28,7 +28,7 @@ from zcu_tools.utils.process import SmoothingOptions, SmoothMethod, smooth_signa
 
 from zcu_lab.v2.support import live_heatmap
 
-_TITLE = "Bath reset cavity sweep · qubit · tomography contrast"
+_TITLE = "Bath reset cavity sweep"
 _XLABEL = "Cavity drive RF frequency (MHz)"
 _YLABEL = "Cavity drive gain (a.u.)"
 _COLOR_LABEL = "Opposite-phase IQ contrast (a.u.²)"

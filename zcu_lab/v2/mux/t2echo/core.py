@@ -211,13 +211,13 @@ def _show_live(plots: Plots, cfg: MuxT2EchoCfg, times: NDArray[np.float64]):
     empty = times[:0]
     for index in cfg.participants:
         fig, ax = plots.subplots(num=f"measurement_{index}", layout="constrained")
-        fig.suptitle(f"Mux Echo · {cfg.tones[index].name} · IQ contrast")
+        fig.suptitle(f"Mux Echo · {cfg.tones[index].name}")
         ax.set(xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
         viewer = live_errorbar(ax)
         for artist in viewer.set(empty, empty, empty):
             if isinstance(artist, Line2D):
                 artist.set(marker="o", markersize=4, label="Measured IQ ± shot SEM")
-        fig.legend(loc="outside lower center")
+        ax.legend(loc="upper right")
         viewers.append(viewer)
         fig.show()
 
@@ -429,7 +429,7 @@ class MuxT2EchoExp(Experiment[MuxCoherenceResult, MuxT2EchoCfg]):
                 num=f"fit_{trace.index}", figsize=(8, 5), layout="constrained"
             )
             ax.set(xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
-            fig.suptitle(f"Mux Echo · {name} · IQ contrast")
+            fig.suptitle(f"Mux Echo · {name}")
             projected = None
             try:
                 projected = project_iq(trace.signal, moments)
@@ -497,5 +497,5 @@ class MuxT2EchoExp(Experiment[MuxCoherenceResult, MuxT2EchoCfg]):
                 )
             if fit_curve is not None:
                 _plot_fit(ax, *fit_curve)
-            fig.legend(loc="outside lower center", ncols=2)
+            ax.legend(loc="upper right", ncols=2)
         return tuple(outcomes)

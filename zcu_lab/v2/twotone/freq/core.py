@@ -221,7 +221,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             """
             return viewer.set(freqs, qubfreq_signal2real(data, model_type="lor"))
 
-        ax.set_title("Two-tone spectrum · qubit probe · IQ contrast")
+        ax.set_title("Two-tone spectrum")
         fig.show()
         signals_buffer = SignalBuffer(
             (len(freqs),),
@@ -367,7 +367,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         if fit.selected_peak is not None:
             quality = f"\nCandidate SNR {fit.selected_peak.snr:.3g}"
         fig.suptitle(
-            "Two-tone spectrum · qubit resonance\n"
+            "Two-tone spectrum\n"
             f"Qubit frequency = {freq:.7g} ± {freq_err:.2g} MHz\n"
             f"FWHM = {fwhm:.4g} ± {fwhm_err:.2g} MHz{quality}",
             fontsize=10,
@@ -384,6 +384,6 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             handles, labels = zoom.get_legend_handles_labels()
             legend_handles.extend(handles)
             legend_labels.extend(labels)
-        fig.legend(legend_handles, legend_labels, loc="outside lower center", ncols=2)
+        ax.legend(legend_handles, legend_labels, loc="upper right", ncols=2)
 
         return FreqAnalysis(freq, freq_err, fwhm, fwhm_err, fit.peaks)

@@ -59,7 +59,7 @@ def _plot_phase_diagnostics(
     iq_ax.plot(fitted.real, fitted.imag, label="Model")
     iq_ax.set(xlabel="Mean I (a.u.)", ylabel="Mean Q (a.u.)")
     iq_ax.set_aspect("equal", adjustable="datalim")
-    iq_ax.legend()
+    iq_ax.legend(loc="upper left")
     phase = np.rad2deg(np.unwrap(np.angle(signals)))
     model_phase = np.rad2deg(np.unwrap(np.angle(fitted)))
     model_phase += 360 * np.round((phase[0] - model_phase[0]) / 360)
@@ -67,7 +67,7 @@ def _plot_phase_diagnostics(
     phase_ax.plot(grid, model_phase, label="Model")
     phase_ax.set(xlabel=_RF_LABEL, ylabel="Unwrapped IQ phase (deg)")
     phase_ax.set_title(f"Electrical delay = {fit.edelay:.4g} µs")
-    phase_ax.legend()
+    phase_ax.legend(loc="upper left")
 
 
 @dataclass(frozen=True)
@@ -345,11 +345,11 @@ class MuxOnetoneExp(Experiment[MuxOnetoneResult, MuxOnetoneCfg]):
             tone = base_readout.tones[index]
             name = tone.label or f"Tone {index}"
             fig, ax = context.plots.subplots(num=f"measurement_{index}")
-            fig.suptitle(f"Mux one-tone spectrum · {name} · Readout amplitude")
+            fig.suptitle(f"Mux one-tone spectrum · {name}")
             ax.set(xlabel=_RF_LABEL, ylabel=_IQ_LABEL)
             viewer = live_line(ax)
             ax.lines[0].set(marker="o", markersize=3, label="Measured IQ")
-            ax.legend()
+            ax.legend(loc="lower right")
             viewers.append((tone.freq + dfs, viewer))
             fig.show()
 
@@ -434,7 +434,7 @@ class MuxOnetoneExp(Experiment[MuxOnetoneResult, MuxOnetoneCfg]):
             name = tone.label or f"Tone {index}"
             fig, ax = plots.subplots(num=f"fit_{index}", figsize=(7, 5))
             ax.set(xlabel=_RF_LABEL, ylabel=_IQ_LABEL)
-            fig.suptitle(f"Mux one-tone spectrum · {name} · Readout amplitude")
+            fig.suptitle(f"Mux one-tone spectrum · {name}")
             (measured,) = ax.plot(
                 freqs, np.abs(signals), "o", ms=3, label="Measured IQ"
             )
@@ -500,7 +500,7 @@ class MuxOnetoneExp(Experiment[MuxOnetoneResult, MuxOnetoneCfg]):
                     plots, index, name, freqs[1:-1], signals[1:-1], fit
                 )
                 outcomes.append(ToneFitSuccess(index, tone.label, fit))
-            ax.legend()
+            ax.legend(loc="lower right")
             fig.tight_layout()
         # 4. Keep resonance calibration or a fit failure attached to the original readout tone.
         return MuxOnetoneAnalysis(tuple(outcomes))

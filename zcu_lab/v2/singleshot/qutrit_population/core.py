@@ -122,7 +122,7 @@ class QutritPopulationExp(Experiment[QutritPopulationResult, QutritPopulationCfg
             """Display each preparation's IQ cloud."""
             ax.clear()
             _plot_reference_clouds(ax, signals)
-            ax.set_title("Qutrit population · qubit · IQ references")
+            ax.set_title("Qutrit population")
             return (figure,)
 
         figure.show()
@@ -183,14 +183,14 @@ class QutritPopulationExp(Experiment[QutritPopulationResult, QutritPopulationCfg
             marker="x",
             label="Training centroids",
         )
-        cloud_ax.legend(loc="best")
-        cloud_ax.set_title("Qutrit population · qubit · trained IQ references")
+        cloud_ax.legend(loc="upper right")
+        cloud_ax.set_title("Qutrit population · Trained IQ references")
         # 3. Compare raw and corrected evaluation with training confusion.
         figure, _ = plots.subplots(
             nrows=2, ncols=2, num="fit", figsize=(10, 7), layout="constrained"
         )
 
-        figure.suptitle("Qutrit population · qubit · held-out classification")
+        figure.suptitle("Qutrit population · Held-out classification")
         for ax, matrix, title in zip(
             figure.axes[:3],
             (
@@ -260,4 +260,4 @@ def _plot_reference_clouds(ax: Axes, signals: NDArray[np.complex128]) -> None:
         ax.scatter(row.real, row.imag, s=4, alpha=0.3, label=label, color=color)
     ax.set(xlabel="IQ in-phase I (a.u.)", ylabel="IQ quadrature Q (a.u.)")
     ax.set_aspect("equal", adjustable="datalim")
-    ax.legend(loc="best")
+    ax.legend(loc="upper right")

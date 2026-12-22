@@ -234,7 +234,7 @@ class T2RamseyExp(Experiment[T2RamseyResult, T2RamseyCfg]):
 
         # 2. Display the IQ projection while averaging the delay sweep.
         fig, ax = context.plots.subplots(num="measurement")
-        ax.set(title="Ramsey fringes", xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
+        ax.set(title="Ramsey", xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
         ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
         viewer = live_errorbar(ax)
 
@@ -364,11 +364,11 @@ class T2RamseyExp(Experiment[T2RamseyResult, T2RamseyCfg]):
         if quality.r2 is not None:
             label += f" (R² = {quality.r2:.3f})"
         ax.plot(fit_delays, y_fit, label=label)
-        title = f"Ramsey: T₂* = {t2r:.2f} ± {t2rerr:.2f} µs"
+        title = f"Ramsey · T₂* = {t2r:.2f} ± {t2rerr:.2f} µs"
         if fit_fringe:
             title += f"\nFringe frequency = {detune:.4f} ± {detune_err:.4f} MHz"
         ax.set(title=title, xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
-        ax.legend()
+        ax.legend(loc="upper right")
 
         fig.tight_layout()
 

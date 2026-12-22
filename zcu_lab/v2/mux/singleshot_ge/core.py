@@ -332,22 +332,23 @@ class MuxGECfg(ConfigBase):
         return self
 
 
-def _failure_plot(plots: Plots, name: str, reason: str) -> None:
+def _failure_plot(plots: Plots, name: str, title: str, reason: str) -> None:
     """Publish a failure reason in the named plot, creating it when absent.
 
-    plots owns the figures; name selects the pane and reason supplies visible text.
+    name selects the pane, title names the experiment and tone, and reason explains the failure.
     Return None after adding text to a new pane or scheduling a title update on an
     existing pane. Do not mutate measurement inputs; plotting errors propagate.
     """
     if name not in plots:
-        _, ax = plots.subplots(num=name)
+        figure, ax = plots.subplots(num=name)
+        figure.suptitle(title)
         ax.text(0.02, 0.98, reason, transform=ax.transAxes, va="top", wrap=True)
     else:
         figure = plots[name]
 
         @plots.on_plot_thread
         def update(message: str):
-            return (figure.suptitle(message, wrap=True),)
+            return (figure.suptitle(f"{title}\n{message}", wrap=True),)
 
         update(reason)
 
@@ -358,7 +359,8 @@ def _probe_iq_legend(ax: Axes) -> None:
         handles=[
             Patch(color="blue", label="Probe off"),
             Patch(color="red", label="Probe on"),
-        ]
+        ],
+        loc="upper right",
     )
 
 
@@ -615,7 +617,7 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
         live_frames = []
         for index in indices:
             fig, ax = context.plots.subplots(num=f"measurement_{index}")
-            fig.suptitle(f"Mux single-shot GE · {cfg.tones[index].name} · Readout IQ")
+            fig.suptitle(f"Mux single-shot GE · {cfg.tones[index].name}")
             ax.set(
                 xlabel="I per shot (a.u.)",
                 ylabel="Q per shot (a.u.)",
@@ -720,13 +722,14 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
             figure, axes = plots.subplots(
                 num=name, figsize=(7, 5), layout="constrained"
             )
-            figure.suptitle(f"Mux single-shot GE · {tone} · Readout IQ")
+            title = f"Mux single-shot GE · {tone}"
+            figure.suptitle(title)
             plot_ge_iq_density(axes, signals[0], signals[1])
             axes.set(xlabel="I per shot (a.u.)", ylabel="Q per shot (a.u.)")
             axes.grid(False)
             if not np.isfinite(signals).all():
                 reason = "GE fit requires both complete probe-off/on preparations"
-                _failure_plot(plots, name, reason)
+                _failure_plot(plots, name, title, reason)
                 outcomes.append(MuxFitFailure(index, reason))
             else:
                 try:
@@ -767,7 +770,7 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
                     _mark_ge_fit(axes, primary)
                     outcomes.append(MuxGEAnalysis(index, primary))
                 except (GENumericalError, AnalysisFailed) as exc:
-                    _failure_plot(plots, name, str(exc))
+                    _failure_plot(plots, name, title, str(exc))
                     outcomes.append(MuxFitFailure(index, str(exc)))
 
             # Name the same two rows used by the fit without conflating prep with classification.
@@ -821,13 +824,16 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
         # 2. Propagate primary failures and require complete clouds before radius diagnostics.
         for row, (item, option) in enumerate(zip(primary, selected, strict=True)):
             name = f"post_{item.index}"
+            cfg = source.cfg
+            tone = f"Tone {item.index}" if cfg is None else cfg.tones[item.index].name
+            title = f"Mux single-shot GE · {tone}"
             if isinstance(item, MuxFitFailure):
-                _failure_plot(plots, name, item.reason)
+                _failure_plot(plots, name, title, item.reason)
                 outcomes.append(item)
                 continue
             if not np.isfinite(source.result.signals[row]).all():
                 reason = "GE post requires both complete probe-off/on preparations"
-                _failure_plot(plots, name, reason)
+                _failure_plot(plots, name, title, reason)
                 outcomes.append(MuxFitFailure(item.index, reason))
                 continue
             item.primary.validate_calibration()
@@ -854,16 +860,14 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
                 ArithmeticError,
                 np.linalg.LinAlgError,
             ) as exc:
-                _failure_plot(plots, name, str(exc))
+                _failure_plot(plots, name, title, str(exc))
                 outcomes.append(MuxFitFailure(item.index, str(exc)))
                 continue
             # 4. Show per-tone acceptance and confusion without implying a joint assignment matrix.
             _plot_confusion_matrix(
                 confusion, g_signals, e_signals, item.primary, plots, name
             )
-            cfg = source.cfg
-            tone = f"Tone {item.index}" if cfg is None else cfg.tones[item.index].name
-            plots[name].suptitle(f"Mux GE · {tone}", fontsize=12)
+            plots[name].suptitle(title, fontsize=12)
             outcomes.append(MuxGEPostAnalysis(item.index, GEPostAnalysis(confusion)))
         # 5. Keep radius-based per-tone confusion diagnostics without refitting or a joint assignment model.
         return tuple(outcomes)
