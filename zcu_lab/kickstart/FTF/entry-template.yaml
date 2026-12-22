@@ -1,5 +1,6 @@
 # Entry values in working units, matching the illustrative default.yaml model.
 # No module library or calibrated measurement defaults are supplied.
+# Wiring is illustrative only; README.md says what to check against the board before measuring.
 # wiring.ch 2/3 below are charge drives; flux_dev names live DC devices.
 # Fast-flux channels are not prefilled. For simulation pulses, declare separate
 # flux_lines.f1/coupler/f2 generators and Phi0/gain in your FTF settings YAML.

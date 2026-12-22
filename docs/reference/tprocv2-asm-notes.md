@@ -2,7 +2,7 @@
 
 **讀者：** framework-dev、agent。查閱 QICK tProc v2 指令、暫存器與編譯時的硬體限制。
 
-> 來源：`qick/tprocv2_assembler.py` + `qick/asm_v2.py`
+> 來源：釘定的 `qick==0.2.436` 的 `qick/tprocv2_assembler.py` 與 `qick/asm_v2.py`，這個版本支援 tProc revision 21–27，查詢方式見[版本相容性](#版本相容性)。標明 RTL 的說法對照 QICK repo commit `d0e4567` 的 `firmware/ip/qick_processor`；這個目錄與 0.2.436 發行時的 commit `bea61c1` 內容相同。兩者都只讀原始碼，未在板上實測。
 > tProc v2 指令寬度為 72 bits。每條硬體指令佔一個 program memory word；[`WAIT` 是會展開的偽指令](#20-wait-c_op-timet)。
 
 ---
@@ -36,9 +36,9 @@
 
 - **用處**：對暫存器/立即數做 ALU 運算並更新 ALU flags，但**不寫入任何暫存器**（等同強制 `-uf` 的 `REG_WR`）。
 - **屬性**：
-  - `-op(A op B)`：ALU 運算式（支援完整 ALU 列表，見下方）。
+  - `-op(A op B)`：ALU 運算式，只能用[精簡 ALU](#精簡-alureg_wr--op-以外的--op)。
   - `-if(COND)`：條件執行（通常不用於 TEST，但語法允許）。
-  - `-wr(reg op/imm)`：可選，同時寫入一個附加暫存器。
+  - 不接受 `-wr`、`-wp`、`-ww` 與 `@T`，assembler 會報錯。
 
 ---
 
@@ -80,7 +80,7 @@
 
 - **用處**：將 wave registers（w0~w5）的當前值寫入 wave memory。
 - **屬性**：
-  - `[addr]`：目標地址（`&literal` 或 `rN`）。
+  - `[addr]`：目標地址（`&literal` 或 `rN`），`&literal` 的上限見[指令修飾符](#六指令修飾符modifier彙整)的 `[addr]` 列。
   - `@T`：assembler 可編碼，但不接受同時加 `-wr` 或 `-op`。在[下文引用的 RTL](#九時序系統重點)中，`WMEM_WR` 的 `-wp` 輸出仍取 `s14`。只寫 wave memory 時不排程 port 輸出。
   - `-op(...)`：ALU 運算（無 `@T` 時可選）。
   - `-uf`：更新 flags。
@@ -105,7 +105,7 @@
 - **用處**：寫入資料到 data port（如觸發 readout），最多 4 個 port（p0–p3）。
 - **屬性**：
   - `pN`：目標 data port（N ≤ 3）。
-  - `src`：`imm`（立即 11-bit，`data` 欄填值 ≤ 2047）或 `reg`（`data` 欄填 `rN` 暫存器）。
+  - `src`：`imm`（`data` 欄填 0–1023；1024 以上報錯，負號會被丟掉，`-1` 編成 1）或 `reg`（`data` 欄填 `rN` 暫存器）。
   - `@T`：指定輸出時間。
 
 ---
@@ -134,7 +134,7 @@
 - **屬性**：
   - 目標：直接地址（可用 label）或 `s15` 間接地址。
   - `-if(COND)`：條件跳轉（見條件列表）。
-  - `-wr(reg op/imm)` + `-op(...)`：跳轉同時執行 side-data injection（用於 loop counter 遞增 + 比較 + 跳轉合併在一條指令）。
+  - `-wr(reg op/imm)` + `-op(...)`：跳轉同時執行 side-data injection，例如遞增 loop counter。條件看的是先前指令留下的 flag，這條 `JUMP` 自己的 `-op` 來不及影響它，見[軟體迴圈](#八硬體迴圈加速hardware-loop)。
   - `-uf`：更新 flags。
   - 特殊 label：`PREV`（當前 -1）、`HERE`（當前）、`NEXT`（當前 +1）、`SKIP`（當前 +2）。
 - **地址範圍限制**：
@@ -213,25 +213,33 @@
 
 ### 17. `NET C_OP [R1 [R2 [R3]]]`
 
-- **用處**：QNET 網路外設控制（多 FPGA 同步）。
-- **屬性**（C_OP）：`set_net`、`sync_net`、`updt_offset`、`set_dt`、`get_dt`、`set_flag`、`get_flag`。
+- **用處**：把操作碼送給 QNET 網路外設（多 FPGA 同步），共通行為見[外設指令](#外設指令的共通行為)。
+- **屬性**（C_OP）：`set_net`、`sync_net`、`updt_offset`、`set_dt`、`get_dt`、`set_flag`、`get_flag`。`set_dt` 與 `set_flag` 編成同一個操作碼，`get_dt` 與 `get_flag` 也是。
+- Assembler 接受 R1–R3，但不把它們編進指令，暫存器欄位都是 0。RTL 因此把 `s0`（恆為 0）當成運算元送出。
 
 ---
 
 ### 18. `COM C_OP [R1]`
 
-- **用處**：QCOM 通訊外設控制。
+- **用處**：把操作碼送給 QCOM 通訊外設，共通行為見[外設指令](#外設指令的共通行為)。
 - **屬性**（C_OP）：`set_flag [0/1]`、`sync`、`reset`、`set_byte_1/2`、`set_hw_1/2`、`set_word_1/2`。
+- `set_byte_*`、`set_hw_*`、`set_word_*` 帶一個 32-bit 運算元，可用立即數 `#N` 或暫存器。`set_flag` 只接受 0 或 1。`sync` 與 `reset` 不帶運算元。
 
 ---
 
 ### 19. `PA C_OP [R1 R2 R3 R4]` / `PB C_OP [R1 R2 R3 R4]`
 
-- **用處**：自定義外設 A / B。
+- **用處**：把操作碼送給自定義外設 A / B，共通行為見[外設指令](#外設指令的共通行為)。
 - **屬性**：
   - `C_OP`：0–31 的操作碼（整數）。
   - `R1`~`R4`：最多 4 個暫存器運算元（R1/R2 為 data regs，R3/R4 為 addr regs）。
   - **不支援立即數** `#N`。
+
+#### 外設指令的共通行為
+
+`NET`、`COM`、`PA`、`PB` 在 tProc 內只做轉送：拉起對應外設的 enable，送出 5-bit 操作碼和 32-bit 運算元（QNET 三個、QCOM 一個、PA 與 PB 各四個）。核心不等外設 ready 就執行下一條指令。外設回傳兩個 32-bit 字，valid 時 tProc 存起來並設 new flag。程式用 [`s_status`](#s10-s_status-各-bit) 查 ready 與 new，把 [`s_cfg`](#s2-s_cfg-設定值寫入觸發操作) 的來源選到該外設後，從 `s6`、`s7` 讀回。見 [RTL 的 `ext_net_pen` 等 enable 與 `periph_*_dt_o`](https://github.com/openquantumhardware/qick/blob/d0e456793b77b8ffb741545f9c1a0078921e017a/firmware/ip/qick_processor/src/qick_processor.sv)。
+
+每個操作碼在外設裡做什麼，定義在 tProc 以外的 IP，這份筆記未對照。
 
 ---
 
@@ -258,7 +266,7 @@
 
 ## 二、ALU 運算列表
 
-### 完整 ALU（REG_WR `-op()` 專用）
+### 完整 ALU（`REG_WR … op` 的 `-op()`）
 
 | 符號 | 說明 |
 |------|------|
@@ -280,9 +288,11 @@
 
 > `ASR`／`SR`／`SL` 可用立即數或暫存器指定移位量，但 ALU 只讀低四位。例如暫存器值 16 的有效移位量是 0，而不是 16。程式如何拆較大的移位，見 [Program v2〈打包的 data-memory lookup〉](../../lib/zcu_tools/program/v2/README.md#打包的-data-memory-lookup)。
 
-### 精簡 ALU（`-wr()` side-data injection 專用）
+### 精簡 ALU（`REG_WR … op` 以外的 `-op()`）
 
 `+`、`-`、`AND`、`ASR`
+
+`TEST`、`JUMP`、`DMEM_WR` 等指令的 `-op()` 用這份列表，寫 `OR`、`XOR` 等其他運算時 assembler 報錯。
 
 ---
 
@@ -311,12 +321,12 @@ tProc v2 有三類暫存器：
 |---|---|---|
 | `s0` / `zero` / `s_zero` | 恆為 0 | 硬體固定，寫入無效 |
 | `s1` / `s_rand` | LFSR 隨機數（32-bit PRNG） | 每次讀值會自動步進 |
-| `s2` / `s_cfg` / `s_ctrl` | 設定暫存器（控制外設 clear / CSF）| 寫入指定 bit 觸發外設操作 |
+| `s2` / `s_cfg` / `s_ctrl` | 設定與控制：低 8 bit 選 `s6`／`s7` 和 flag 的來源，bit 16–22 清除外設的 new flag | 清除位元寫入後自動歸零；讀回只有低 8 bit |
 | `s3` / `s_arith_l` | ARITH 結果低 32-bit | 只有 ARITH 指令完成後有效 |
 | `s4` / `s_div_q` | DIV 商 | 只有 DIV 完成後有效 |
 | `s5` / `s_div_r` | DIV 餘數 | 只有 DIV 完成後有效 |
-| `s6` / `s_core_r1` | 核心讀取暫存器 1 | 一般 read-only（from external） |
-| `s7` / `s_core_r2` | 核心讀取暫存器 2 | |
+| `s6` / `s_core_r1` | `s_cfg` 所選來源的第 1 個 32-bit 字 | 程式不能寫入 |
+| `s7` / `s_core_r2` | `s_cfg` 所選來源的第 2 個 32-bit 字 | 程式不能寫入 |
 | `s8` / `s_port_l` | DPORT_RD 結果 I（低字）| DPORT_RD 後有效 |
 | `s9` / `s_port_h` | DPORT_RD 結果 Q（高字）| DPORT_RD 後有效 |
 | `s10` / `s_status` | 外設狀態旗標 | 各 bit 含義見下方 |
@@ -358,7 +368,21 @@ tProc v2 有三類暫存器：
 | `cfg_src_port`   `#h07`  | 資料來源設為 port |
 | `ctrl_clr_arith` `#h1_0000` | 清除 ARITH new flag |
 | `ctrl_clr_div`   `#h2_0000` | 清除 DIV new flag |
+| `ctrl_clr_qnet`  `#h4_0000` | 清除 QNET new flag |
+| `ctrl_clr_qcom`  `#h8_0000` | 清除 QCOM new flag |
+| `ctrl_clr_qpa`   `#h10_0000` | 清除 PA 與 PB 的 new flag |
+| `ctrl_clr_qpb`   `#h20_0000` | 不清除任何 new flag |
+| `ctrl_clr_port`  `#h40_0000` | 清除 data port 的 new flag，已讀到的資料保留 |
 | `clr_all`        `#h7F_0000` | 清除所有 new flags |
+| `cfg_flg_int`、`cfg_flg_axi`、`cfg_flg_ext`、`cfg_flg_arith`（同 `cfg_flg_div`）、`cfg_flg_port`、`cfg_flg_qnet`、`cfg_flg_qcom`、`cfg_flg_qpa` `#h00`–`#h70` | 選[條件 `F`／`NF`](#三條件跳轉列表-ifcond) 看的 flag：內部 flag、AXI、外部輸入、DIV 或 ARITH 有新結果、任一 data port 有新資料、QNET、QCOM、PA |
+| `cfg_src_flg_arith` `#h31`、`cfg_src_flg_qnet` `#h52`、`cfg_src_flg_qcom` `#h63`、`cfg_src_flg_qpa` `#h76` | 同時設 flag 來源與資料來源 |
+| `ctrl_csf_arith`、`ctrl_csf_div`、`ctrl_csf_qnet`、`ctrl_csf_qcom`、`ctrl_csf_qpa` | 一次寫入清除位元、flag 來源與資料來源 |
+
+每次寫 `s2` 都同時寫入低 8 bit 與清除位元。只帶清除位元的寫法，包括 `CLEAR` 指令，會把資料來源設回 AXI、flag 來源設回內部 flag；要保留來源就用 `ctrl_csf_*`，或把兩種值相加後寫入。見 [RTL 的 `sreg_cfg_dt` 與 `sreg_ctrl_dt`](https://github.com/openquantumhardware/qick/blob/d0e456793b77b8ffb741545f9c1a0078921e017a/firmware/ip/qick_processor/src/qcore_reg_bank.sv)。
+
+「資料來源」是 `s6`、`s7` 讀到的內容，由 `s_cfg` 的低 4 bit 選。來源為 ARITH 時 `s6` 是結果的低 32-bit、`s7` 是高 32-bit；來源為 port 時固定讀 port 0，`s6` 是低字、`s7` 是高字；來源為 AXI 時是 host 寫入的兩個字。Flag 來源由 `s_cfg` 的 bit 4–7 選。見 [RTL 的 `core0_r_dt` 與 `flag_c0`](https://github.com/openquantumhardware/qick/blob/d0e456793b77b8ffb741545f9c1a0078921e017a/firmware/ip/qick_processor/src/qick_processor.sv)。
+
+PA 與 PB 的清除行為來自 [RTL 的 `qp2_dt_new`](https://github.com/openquantumhardware/qick/blob/d0e456793b77b8ffb741545f9c1a0078921e017a/firmware/ip/qick_processor/src/qick_processor.sv)：它的清除分支判斷的是 PA 的清除位元 `qp1_clr`。
 
 ---
 
@@ -392,7 +416,7 @@ Wave registers 是一個 6-field buffer，對應 wave memory 的一個 entry：
 | 記憶體 | 指令 | 說明 |
 |--------|------|------|
 | Program Memory (pmem) | `JUMP`/`CALL` | 存放 ASM 指令；地址從 0 開始（address 0 固定為 NOP） |
-| Wave Memory (wmem) | `REG_WR r_wave wmem`, `WMEM_WR`, `WPORT_WR` | 儲存波形參數（freq/phase/env/gain/length/conf）；每個 entry 168 bits（21 bytes） |
+| Wave Memory (wmem) | `REG_WR r_wave wmem`, `WMEM_WR`, `WPORT_WR` | 儲存波形參數（freq/phase/env/gain/length/conf）；每個 entry 168 bits（21 bytes）。板卡的 entry 數查 `tproccfg['wmem_size']`。[RTL](https://github.com/openquantumhardware/qick/blob/d0e456793b77b8ffb741545f9c1a0078921e017a/firmware/ip/qick_processor/src/qcore_cpu.sv) 只取地址的低 `WMEM_AW` bit（預設 8，即 256 個 entry），超出的高位被截掉、不報錯 |
 | Data Memory (dmem) | `REG_WR dst dmem`, `DMEM_WR` | 通用資料儲存，地址以 `&N` 格式存取 |
 
 ---
@@ -403,12 +427,12 @@ Wave registers 是一個 6-field buffer，對應 wave memory 的一個 entry：
 |--------|------|----------|
 | `-if(COND)` | 條件執行 | JUMP, REG_WR（非 wmem）, DMEM_WR |
 | `-uf` | 更新 ALU flags | REG_WR, DMEM_WR, TEST, JUMP |
-| `-op(A op B)` | ALU 運算式 | REG_WR, DMEM_WR, TEST, JUMP |
+| `-op(A op B)` | ALU 運算式；只有 `REG_WR … op` 能用完整 ALU | REG_WR, DMEM_WR, TEST, JUMP |
 | `-wr(reg op/imm)` | 同時寫入附加暫存器 | REG_WR, DMEM_WR, JUMP, CALL |
 | `-ww` | 同時寫回 wave memory | REG_WR (wmem src), WPORT_WR |
 | `-wp(src) pN` | 同時送到 wave port | REG_WR (wmem src), WMEM_WR |
 | `@T` | 指定 port 輸出時間（立即數）| WPORT_WR, DPORT_WR, TRIG |
-| `[addr]` | 記憶體地址（`&N`, `sN`, `rN`, `base + &offset`）| REG_WR, DMEM_WR, WMEM_WR |
+| `[addr]` | 記憶體地址（`&N`, `sN`, `rN`, `base + &offset`）。`&N` 以有號 11-bit 編碼，N 最大 1023；更高的地址先放進暫存器。Wave memory 的地址只接受 `&N` 或單一暫存器，`base + &offset` 只能用在 data memory | REG_WR, DMEM_WR, WMEM_WR |
 
 ---
 
@@ -438,6 +462,20 @@ Wave registers 是一個 6-field buffer，對應 wave memory 的一個 entry：
 
 `PREV`（當前 - 1）、`HERE`（當前）、`NEXT`（當前 + 1）、`SKIP`（當前 + 2）
 
+### Port 編號與板卡設定
+
+指令裡的 `pN` 是 tProc 的 port 編號，不是 `soccfg['gens']` 或 `soccfg['readouts']` 的列表位置。QICK `qick/asm_v2.py` 的 macro 從板卡設定取編號：
+
+| 指令 | `pN` 的來源 |
+|------|-------------|
+| `WPORT_WR`（送 pulse，`Pulse`） | `soccfg['gens'][ch]['tproc_ch']` |
+| `WPORT_WR`（設定 readout，`ConfigReadout`） | `soccfg['readouts'][ch]['tproc_ctrl']` |
+| `DPORT_RD`（`ReadInput`） | `soccfg['readouts'][ch]['tproc_ch']` |
+| Readout trigger（`Trigger`） | `soccfg['readouts'][ch]` 的 `trigger_type` 為 `dport` 時用 `DPORT_WR`，port 取 `trigger_port`，資料的 bit 取 `trigger_bit`；否則用 `TRIG`，port 取 `trigger_port` |
+| 輸出腳位（`Trigger`） | `tproccfg['output_pins']` 每列依序是 port 類型、port 編號、腳位：類型為 `dport` 時用 `DPORT_WR` 並把腳位當資料的 bit，否則用 `TRIG` |
+
+手寫 ASM 時先從目標板卡的 `soccfg` 查這些欄位，再填 `pN`。
+
 ---
 
 ## 八、硬體迴圈加速（Hardware Loop）
@@ -449,25 +487,29 @@ Wave registers 是一個 6-field buffer，對應 wave memory 的一個 entry：
 1. 用 `REG_WR` 初始化計數器（如 `r0 = 0`）。
 2. 設定 label（迴圈起點）。
 3. 迴圈體。
-4. 最後一條 `JUMP` 搭配 `-wr(r0 op) -op(r0 + #1) -if(NZ)` —— **遞增計數器 + 比較 + 跳轉可在同一條指令完成**（這是唯一的硬體加速點：side-data injection `-wr` 讓 inc + cmp + branch 合併為 1 word）。
+4. 用 `TEST` 比較計數器，設定 flag。
+5. 用 `JUMP -if(NZ) -wr(r0 op) -op(r0 + #1)` 跳回，同一條指令順便遞增計數器。
+
+比較與跳轉不能合成一條指令。[RTL 的 `id_cond_ok`](https://github.com/openquantumhardware/qick/blob/d0e456793b77b8ffb741545f9c1a0078921e017a/firmware/ip/qick_processor/src/qcore_cpu.sv) 在 decode 階段用已存的 flag `alu_fZ_r`、`alu_fS_r` 判斷條件，這時 `JUMP` 自己的 `-op` 還沒算出來。`JUMP` 沒帶 `-uf` 時也不改 flag，所以 `TEST` 設的 flag 不受遞增影響。
 
 ```asm
 // 範例：執行 100 次的迴圈
      REG_WR r0 imm #0          // 初始化計數器
 LOOP:
      // ... 迴圈體 ...
-     TEST   r0 - #99           // 比較 r0 == 99？（或用下面的合併寫法）
-     JUMP   LOOP -if(NZ) -wr(r0 op) -op(r0 + #1)  // 遞增並跳回（合併）
+     TEST -op(r0 - #99)        // r0 == 99 時 Z=1
+     JUMP LOOP -if(NZ) -wr(r0 op) -op(r0 + #1)  // 還沒到 99 就遞增並跳回
 ```
 
-Python 框架（`open_loop` / `close_loop`）就是這樣展開的，`CloseLoop` 展開結果：
+Python 框架的 `open_loop`／`close_loop` 就是這樣展開。計數器的控制在 `pmem_size` 不超過 2048 時佔 2 條指令；超過 2048 時跳轉改走 `s15`，先多一條載入地址，共 3 條：
 
 ```asm
-TEST   reg - #(n-1)         # 設定 flag
-JUMP   label -if(NZ) -wr(reg op) -op(reg + #1)  # 跳回並遞增
+REG_WR s15 label LOOP
+TEST -op(r0 - #99)
+JUMP [s15] -if(NZ) -wr(r0 op) -op(r0 + #1)
 ```
 
-> `-wr` + `-op` + `-if` 合併到 `JUMP` 是目前最緊湊的迴圈控制，比「先 TEST 再 JUMP」少一條指令，但每個迴圈底部仍需 1 條機器指令。這是 tProc v2 的設計上限。
+這個迴圈有掃描的 register 或 wave 參數時，`CloseLoop` 另在前面加遞增指令、在後面加還原指令。
 
 ---
 
@@ -487,7 +529,9 @@ JUMP   label -if(NZ) -wr(reg op) -op(reg + #1)  # 跳回並遞增
 
 ## 十、Wave Memory 參數限制
 
-### Pulse length 硬體範圍
+### Pulse length 的檢查範圍
+
+下表是 Python 套件在編譯時檢查的範圍，超出就報錯。
 
 | Generator 類型 | length 最小值 | length 最大值 |
 |----------------|--------------|--------------|
@@ -495,7 +539,7 @@ JUMP   label -if(NZ) -wr(reg op) -op(reg + #1)  # 跳回並遞增
 | MultiplexedGen（mux）  | 3 cycles | 2^32 - 1 cycles |
 | Readout config         | 3 cycles | 2^16 - 1 cycles |
 
-> 低於 3 cycles 的 length 在某些 generator 上會導致輸出錯誤，建議 envelope 末端補零以確保長度 ≥ 3。
+長度不足 3 cycles 時套件報錯，並建議在 envelope 末端補零。tProc 的 [RTL](https://github.com/openquantumhardware/qick/blob/d0e456793b77b8ffb741545f9c1a0078921e017a/firmware/ip/qick_processor/src/qproc_dispatcher.sv) 把整個 wave word 原樣送到 wave port（`m_axis_tdata`），不檢查 length 的範圍。Generator 與 readout IP 本身能接受的長度未對照 RTL。
 
 ### `w_conf`（w5）bit encoding
 
@@ -507,7 +551,7 @@ JUMP   label -if(NZ) -wr(reg op) -op(reg + #1)  # 跳回並遞增
 | [2] `mode` | 單次/週期 | `oneshot`=0，`periodic`=1 |
 | [3] `stdysel` | 波形結束後輸出 | `last`=0（維持最後一個樣本），`zero`=1 |
 | [4] `phrst` | 相位重置 | 1 = 重置 DDS 相位累加器（僅部分 gen 支援：v6, int4_v1, int4_v2）|
-| [15:8] `tmux_ch` | tProc mux channel | 有 mux 時自動填入 |
+| [15:8] `tmux_ch` | tProc 與多個 generator 或 readout 之間的 mux 通道 | 取自該通道 `soccfg` 的 `tmux_ch`，沒有這個欄位就不填 |
 
 ### `flat_top` 三段展開
 
@@ -520,7 +564,7 @@ JUMP   label -if(NZ) -wr(reg op) -op(reg + #1)  # 跳回並遞增
 | ramp down | `product` | full gain | 後半段 envelope | 下降沿 |
 
 - **envelope 必須是偶數長度**（否則中間一個 cycle 會被跳過並警告）。
-- flat 段的 gain 會乘以 `1/2 × maxv_scale`（Fraction 運算），確保與 ramp 段幅度匹配。
+- flat 段的 gain 會乘以 `1/2 × maxv_scale`（Fraction 運算），確保與 ramp 段幅度匹配。`maxv_scale` 是該 generator 在 `soccfg` 的欄位，表示 envelope 可用的最大振幅占 `maxv` 的比例；`const` pulse 的 gain 也以 `maxv × maxv_scale` 為滿刻度。
 - `phrst` 只套用在第一段（ramp up）。
 - **`flat_top` 不支援 `mode` 和 `outsel` 參數**（固定為 `oneshot` + `product`/`dds`）。
 
@@ -558,7 +602,7 @@ tProc v2 程式與 v1 不同，採用**兩階段編譯**：
 ### 版本相容性
 
 此 Python 版本支援的 tProc v2 韌體 revision：**21–27**（`ASM_REVISIONS`）。
-韌體版本可由 `soc.tproccfg['revision']` 查詢。
+韌體版本可由 `soc.tproccfg['revision']` 查詢。引用的 RTL 在[檔頭](https://github.com/openquantumhardware/qick/blob/d0e456793b77b8ffb741545f9c1a0078921e017a/firmware/ip/qick_processor/src/axis_qick_processor.sv)標示 revision 22；板卡上的 bitstream 是否同一版，以 `tproccfg['revision']` 為準。
 
 ---
 
