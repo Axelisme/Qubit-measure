@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 
 from ..results_types import (
+    MAX_LISTED_RUNS,
     ResultsFigureReply,
     ResultsListReply,
     project_result_run,
@@ -19,17 +20,44 @@ if TYPE_CHECKING:
 
 
 def h_results_list(
-    adapter: RemoteControlAdapter, _params: Mapping[str, object]
+    adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> ResultsListReply:
-    """Read all project runs with no parameters or entry/point prerequisite.
+    """List the newest saved runs that match every given filter.
 
-    Each call scans Database for native saved runs; no filters or session changes
-    apply. Top-level issues name unenumerable Database paths; each run's issues
-    report failures reading its own files.
+    Each call scans Database for native saved runs, only below entry if given; no
+    opened entry or point is needed and the session does not change. A limit outside
+    1 to MAX_LISTED_RUNS or an unsafe entry name returns invalid_params. Top-level
+    issues name unenumerable Database paths; each run's issues report failures
+    reading its own files.
     """
-    index = adapter.ctrl.query_results()
+    entry, limit = params["entry"], params["limit"]
+    experiment, search = params["experiment"], params["search"]
+    if (
+        not isinstance(entry, str | None)
+        or not isinstance(experiment, str)
+        or not isinstance(search, str)
+        or not isinstance(limit, int)
+    ):
+        raise TypeError("Invalid validated results.list request")
+    if not 1 <= limit <= MAX_LISTED_RUNS:
+        raise RemoteError(
+            ErrorCode.INVALID_PARAMS, f"limit must be 1 to {MAX_LISTED_RUNS}: {limit}"
+        )
+    try:
+        index = adapter.ctrl.query_results(entry)
+    except ValueError as exc:
+        raise RemoteError(ErrorCode.INVALID_PARAMS, str(exc)) from exc
+    name = experiment.casefold().strip()
+    matching = [
+        run
+        for run in index.runs
+        if name in (run.experiment or "").casefold() and run.matches_search(search)
+    ]
+    # A run_id starts with its UTC start time, so its order is the time order.
+    matching.sort(key=lambda run: run.run_id or "", reverse=True)
     return {
-        "runs": [project_result_run(run) for run in index.runs],
+        "total": len(matching),
+        "runs": [project_result_run(run) for run in matching[:limit]],
         "issues": [
             {"entry": issue.entry, "path": str(issue.path), "reason": issue.reason}
             for issue in index.issues

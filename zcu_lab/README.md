@@ -59,10 +59,14 @@ Writeback 只用 [`document_unit`](../lib/zcu_tools/resources/entry/views.py) �
 
 在 lane 根目錄執行。令 `scratch` 指向該 task 的 scratch 絕對路徑，並先將 `probe.py` 放入其中。三項檢查都成功才開始判讀輸出；日誌與圖一起留在 scratch。
 
+Pyright 預設略過隱藏目錄。Lane 就是主 checkout 時，`.agent_state/` 裡的 probe 會被略過，仍回報 0 errors。下面在 scratch 寫的設定繼承專案規則，只把檢查範圍換成 `probe.py`。確認 `pyright.log` 的 `Total files checked` 是 1，不是 0。
+
 ```bash
 repo="$(git rev-parse --show-toplevel)"
 export PYTHONPATH="$repo:$repo/lib${PYTHONPATH:+:$PYTHONPATH}"
-uv run --directory "$repo" --no-sync -- pyright -p "$repo/pyproject.toml" "$scratch/probe.py" \
+printf '{"extends": "%s/pyproject.toml", "include": ["probe.py"], "exclude": []}\n' "$repo" \
+  > "$scratch/pyrightconfig.json" &&
+uv run --directory "$repo" --no-sync -- pyright --stats -p "$scratch/pyrightconfig.json" \
   > "$scratch/pyright.log" 2>&1 &&
 uv run --directory "$repo" --no-sync -- ruff check "$scratch/probe.py" \
   > "$scratch/ruff.log" 2>&1 &&

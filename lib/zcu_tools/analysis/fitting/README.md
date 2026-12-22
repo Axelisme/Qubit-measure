@@ -76,7 +76,7 @@ print(fit.decay_time, fit.decay_time_err, fit.quality.invalid)
 | Matched reference／interleaved IQ，`(seed, 2, depth)` | [`analyze_irb`](rb.py) 回傳共用投影、兩條 decay、d=2 ratio 與 95% seed-bootstrap 摘要。須至少四個不同 depth、兩個成對 seed、100 次 bootstrap；成功 draws 少於 90% 會報 `AnalysisFailed`。負 error 或超出 [0,1] 的 fidelity／區間不裁切。 |
 | 尚未收齊的一臂或兩臂 IQ | [`project_arm_means`](rb.py) 用已有資料作圖，不擬合或 bootstrap。 |
 | Survival 與標準誤，`(seed, 2, depth)` | [`seed_statistics`](rb.py) 聚合有效 seeds；標準誤由呼叫端計算，須為正的有限值，不改變 seed 權重。讀出修正後的 survival 可以超出 [0,1]。 |
-| 分組的 means／errors，`(group, 2, depth)` | [`fit_joint_decay`](rb.py) 每臂共用 decay，各組各臂有自己的 amplitude 和漸近值，至少兩組。 |
+| 一臂多個起始態的 means／errors，`(state, depth)` | [`fit_state_decay`](rb.py) 各態共用 decay，各有自己的 amplitude 和漸近值。Reference 與 interleaved 沒有共用參數，各呼叫一次。 |
 
 最終擬合只使用所有所需臂與 depths 都有限的 seeds，seed 等權；不要用逐格刪除破壞 matching。單 qubit RB 與 IRB 結果的 `seed_std` 是跨 seed 樣本標準差，供作圖，不是 shot SEM。Live 可用未完備格子，少於兩個 seed 的標準差為 NaN。[ADR-0085 的 RB 統計分工](../../../../docs/adr/0085-numerical-fitting-owners.md) 說明保留缺格、herald 與 d=4 解讀由呼叫端負責。
 

@@ -457,6 +457,77 @@ def test_main_lists_candidate_changes_and_reads_before_text_at_the_fork(
     ]
 
 
+@pytest.mark.parametrize("planned", ["pkg/plan.py", "pkg", "./pkg/"])
+def test_main_lists_what_moving_a_tracked_path_would_touch_without_a_diff(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], planned: str
+) -> None:
+    for folder in ("pkg", "pkg_other", "docs/adr"):
+        (tmp_path / folder).mkdir(parents=True)
+    (tmp_path / "pkg/README.md").write_text("Owned by ADR-0063.\n", encoding="utf-8")
+    (tmp_path / "pkg/plan.py").write_text("class Plan:\n    pass\n", encoding="utf-8")
+    (tmp_path / "pkg_other/plan.py").write_text("class Other: ...\n", encoding="utf-8")
+    (tmp_path / "docs/adr/0063-owner.md").write_text("# Owner\n", encoding="utf-8")
+    (tmp_path / "docs/guide.md").write_text(
+        "`Plan` and `Other` differ.\n", encoding="utf-8"
+    )
+    _commit_base(tmp_path)
+
+    assert main(["--plan", planned, "--root", str(tmp_path), "--term", "differ"]) == 0
+
+    first_moved = "pkg/plan.py" if planned == "pkg/plan.py" else "pkg/README.md"
+    assert capsys.readouterr().out.splitlines() == [
+        "related: docs/adr/0063-owner.md  (ADR-0063 cited by pkg/README.md)",
+        f"related: pkg/README.md  (README chain of {first_moved})",
+        "hit: docs/guide.md:1: Plan (removed name): `Plan` and `Other` differ.",
+        "hit: docs/guide.md:1: differ (given): `Plan` and `Other` differ.",
+    ]
+
+
+def test_main_plan_finds_links_to_documents_and_images_that_would_move(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg/README.md").write_text("Notes.\n", encoding="utf-8")
+    (tmp_path / "pkg/plot.png").write_bytes(b"\x89PNG\xff")
+    (tmp_path / "guide.md").write_text(
+        "[Notes](pkg/README.md)\n![Plot](pkg/plot.png)\n", encoding="utf-8"
+    )
+    _commit_base(tmp_path)
+
+    assert main(["--plan", "pkg", "--root", str(tmp_path)]) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if line.startswith("hit:")] == [
+        "hit: guide.md:1: pkg/README.md (changed path): [Notes](pkg/README.md)",
+        "hit: guide.md:2: pkg/plot.png (changed path): ![Plot](pkg/plot.png)",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (["--plan", "pkg/plan.py", "pkg/typo.py"], "pkg/typo.py"),
+        (["HEAD", "--plan", "pkg/plan.py"], "--plan"),
+        (["--check", "--plan", "pkg/plan.py"], "--plan"),
+    ],
+)
+def test_main_rejects_untracked_plan_paths_and_mixed_modes(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    arguments: list[str],
+    message: str,
+) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg/plan.py").write_text("SIZE = 1\n", encoding="utf-8")
+    _commit_base(tmp_path)
+
+    with pytest.raises(SystemExit) as error:
+        main([*arguments, "--root", str(tmp_path)])
+
+    assert error.value.code == 2
+    assert message in capsys.readouterr().err
+
+
 def test_main_rejects_a_base_without_a_common_ancestor(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

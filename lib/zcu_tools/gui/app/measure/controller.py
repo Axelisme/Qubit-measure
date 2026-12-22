@@ -1046,15 +1046,21 @@ class Controller:
         """
         return self._services.results_index.watch(listener)
 
-    def query_results(self) -> ResultsIndex:
-        """Synchronously return a fresh, complete, detached RPC query snapshot.
+    def query_results(self, entry: str | None = None) -> ResultsIndex:
+        """Synchronously scan the disk and return a detached RPC query snapshot.
 
+        entry limits the scan to that Database entry; None scans all of them. An
+        absent entry gives an empty snapshot, and a name that is not a single
+        path segment raises ValueError.
         The browser's background scan does not supply or cache this query.
         Read Database and result without changing the opened entry/point or
         creating files/locks. A missing Database returns an empty snapshot;
         unreadable items and documents retain scanner diagnostics.
         """
-        return scan_results(Path(self.get_project_root()))
+        return scan_results(
+            Path(self.get_project_root()),
+            entries=None if entry is None else (entry,),
+        )
 
     def get_left_panel_width(self) -> int:
         """Return the remembered left-panel width in logical pixels for new tabs."""

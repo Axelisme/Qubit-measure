@@ -433,11 +433,56 @@ def _read_changed(root: Path, paths: Sequence[str]) -> dict[str, str]:
     return sources
 
 
-def _comparison_base(
-    parser: argparse.ArgumentParser, root: Path, ref: str | None
-) -> str:
-    if ref is None:
-        parser.error("give a base ref, or --check")
+@dataclass(frozen=True)
+class _Changes:
+    """Changed repo-relative POSIX paths, and Python sources before and after."""
+
+    paths: tuple[str, ...]
+    before: Mapping[str, str]
+    after: Mapping[str, str]
+
+
+def _diff_changes(root: Path, base: str) -> _Changes:
+    """Read what differs between the base commit and the working tree."""
+    changed: list[str] = []
+    before: dict[str, str] = {}
+    for line in _git(root, "diff", "--name-status", "-M", base).splitlines():
+        status, old, *renamed = line.split("\t")
+        changed.extend([old, *renamed])
+        if old.endswith(".py") and not status.startswith("A"):
+            before[old] = _git(root, "show", f"{base}:{old}")
+    changed.extend(
+        path
+        for path in _git(
+            root, "ls-files", "--others", "--exclude-standard", "-z"
+        ).split("\0")
+        if path
+    )
+    after = _read(root, [path for path in changed if path.endswith(".py")])
+    return _Changes(tuple(changed), before, after)
+
+
+def _planned_changes(
+    parser: argparse.ArgumentParser,
+    root: Path,
+    tracked: Sequence[str],
+    planned: Sequence[str],
+) -> _Changes:
+    """Treat every tracked file at or below the planned paths as about to go away."""
+    changed: set[str] = set()
+    for target in planned:
+        below = {path for path in tracked if PurePosixPath(path).is_relative_to(target)}
+        if not below:
+            parser.error(f"--plan: no tracked file at or below {target}")
+        changed |= below
+    paths = tuple(sorted(changed))
+    # Other files define no names; empty text still makes their paths search terms.
+    before = dict.fromkeys(paths, "")
+    before.update(_read(root, [path for path in paths if path.endswith(".py")]))
+    return _Changes(paths, before, {})
+
+
+def _comparison_base(parser: argparse.ArgumentParser, root: Path, ref: str) -> str:
     try:
         return _support.merge_base(root, ref)
     except _support.MergeBaseError as error:
@@ -457,6 +502,12 @@ def main(argv: list[str] | None = None) -> int:
     --max-hits hits prints one `too many:` line instead. Returns 0 after a
     comparison, or exits with code 2 if the base cannot be resolved.
 
+    `doc_relations.py --plan <path>...` prints the same report before any diff
+    exists. Paths are repo-relative tracked files or directories; every tracked
+    file at or below them counts as about to be moved or removed, so all their
+    paths are searched, and all public names of the Python files as removed
+    names. Exits with code 2 when a path has no tracked file.
+
     `doc_relations.py --check` runs check_references over every tracked
     Markdown document, prints `<path>:<line>: <reason>` per violation and
     returns 1 when there is any, else 0.
@@ -467,15 +518,22 @@ def main(argv: list[str] | None = None) -> int:
     argv=None reads sys.argv. Other Git and I/O errors propagate.
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
         "base",
         nargs="?",
         help="compare with this ref's merge-base with HEAD, not a moving branch's tip",
     )
-    parser.add_argument(
+    mode.add_argument(
         "--check",
         action="store_true",
         help="check tracked Markdown references instead of a diff",
+    )
+    mode.add_argument(
+        "--plan",
+        nargs="+",
+        metavar="PATH",
+        help="report as if these tracked files or directories were about to move",
     )
     parser.add_argument(
         "--term",
@@ -497,36 +555,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     options = parser.parse_args(argv)
     root: Path = options.root
-    base = None if options.check else _comparison_base(parser, root, options.base)
     tracked = _tracked(root)
     documents = _read(root, [path for path in tracked if path.endswith(".md")])
-    if base is None:
+    if options.check:
         violations = check_references(documents, frozenset(tracked))
         for item in violations:
             print(f"{item.path}:{item.line}: {item.reason}")
         return 1 if violations else 0
 
-    changed: list[str] = []
-    before: dict[str, str] = {}
-    for line in _git(root, "diff", "--name-status", "-M", base).splitlines():
-        status, old, *renamed = line.split("\t")
-        changed.extend([old, *renamed])
-        if old.endswith(".py") and not status.startswith("A"):
-            before[old] = _git(root, "show", f"{base}:{old}")
-    changed.extend(
-        path
-        for path in _git(
-            root, "ls-files", "--others", "--exclude-standard", "-z"
-        ).split("\0")
-        if path
-    )
-    after = _read(root, [path for path in changed if path.endswith(".py")])
+    if options.plan:
+        changes = _planned_changes(parser, root, tracked, options.plan)
+    else:
+        changes = _diff_changes(root, _comparison_base(parser, root, options.base))
     for item in related_documents(
-        changed, {**documents, **_read_changed(root, changed)}
+        changes.paths, {**documents, **_read_changed(root, changes.paths)}
     ):
         print(f"related: {item.path}  ({item.reason})")
     terms = (
-        *search_terms(before, after),
+        *search_terms(changes.before, changes.after),
         *(Term(text, "given") for text in options.term),
     )
     sources = {term.text: term.source for term in terms}

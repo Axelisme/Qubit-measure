@@ -473,7 +473,7 @@ class ResultsBrowser(QWidget):
             )
         if invalid_dates:
             return ()
-        search = self._search.text().casefold().strip()
+        search = self._search.text()
         experiment = (
             self._experiment.currentText() if self._experiment.currentIndex() else None
         )
@@ -481,7 +481,7 @@ class ResultsBrowser(QWidget):
             run
             for run in self._index.runs
             if (experiment is None or self._experiment_name(run) == experiment)
-            and search in run.search_text
+            and run.matches_search(search)
             and (not lower or (run.at is not None and run.at[:10] >= lower))
             and (not upper or (run.at is not None and run.at[:10] <= upper))
         )

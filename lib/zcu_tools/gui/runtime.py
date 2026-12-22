@@ -29,6 +29,12 @@ if TYPE_CHECKING:
     from zcu_tools.gui.lifetime import LifetimeScope
 
 
+# A status request hands work between threads many times. While a worker runs pure Python,
+# such as compiling an RB program, each handoff waits this long for its turn. With
+# CPython's default of 5 ms, one request took about 0.3 s.
+_THREAD_SWITCH_INTERVAL_S = 0.0005
+
+
 @dataclass(frozen=True)
 class GuiRuntimeSpec:
     """Fixed startup settings for a GUI app.
@@ -220,7 +226,10 @@ def launch_gui_runtime(
     parameters with functools.partial at the composition root. Logging is set up
     before invoking it so catalog registration and construction failures reach
     the session log. Logging, construction and runtime failures propagate.
+    Shortens the interpreter's thread switch interval for the whole process, so
+    the window and remote clients stay responsive while a worker computes.
     """
+    sys.setswitchinterval(_THREAD_SWITCH_INTERVAL_S)
     log_file = setup_session_logging(
         app_name=spec.app_name,
         log_root=options.log_root,

@@ -10,7 +10,7 @@ from zcu_tools.analysis.failure import AnalysisFailed
 
 from .decay import fit_decay
 from .results import DecayFit
-from .shared import FitTrace, ParameterSpec, SharedFitResult, fit_shared
+from .shared import FitTrace, ParameterSpec, fit_shared
 
 
 def seed_standard_deviation(curves: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -101,29 +101,25 @@ def _aggregate_seeds(
 
 
 @dataclass(frozen=True)
-class RBJointDecayFit:
-    """Shared arm decays with group-local amplitudes/offsets and model curves."""
+class RBStateDecayFit:
+    """One decay A*p**depth+B shared by several starting states, all unitless."""
 
-    fit: SharedFitResult
-    """Global p_0/p_1 and A_<group>_<arm>/B_<group>_<arm>, all unitless.
-
-    covariance follows fit.parameter_names, including cross-group correlations.
-    Its least-squares scale is reduced chi-square, not absolute supplied errors.
-    """
+    p: float
+    """Decay per random Clifford, the same for every state."""
+    amplitudes: NDArray[np.float64]
+    """A of each state, shape (state,)."""
+    offsets: NDArray[np.float64]
+    """B of each state, shape (state,)."""
     curves: NDArray[np.float64]
-    """A*p**depth+B, float64 (G,2,depth), group/arm/depth probability axes."""
+    """A*p**depth+B at the fitted depths, shape (state,depth)."""
+    decay_time: float
+    """1/e length -1/log(p), in random Cliffords."""
+    decay_time_variance: float
+    """First-order variance of decay_time, Cliffords².
 
-    def decay_time_and_variance(self, arm: int) -> tuple[float, float]:
-        """Return the shared arm's 1/e length (Cliffords) and variance (Cliffords²).
-
-        arm is 0 for reference or 1 for interleaved. Propagate the fitted p
-        covariance through tau = -1/log(p) to first order. An unknown arm
-        raises KeyError.
-        """
-        name = f"p_{arm}"
-        p = self.fit.values[name]
-        tau = float(-1 / np.log(p))
-        return tau, (tau**2 / p) ** 2 * self.fit.variance(name)
+    The reduced chi-square of this fit multiplies it, so only the ratios between
+    the supplied errors matter, not their absolute size.
+    """
 
 
 def _decay_model(
@@ -145,73 +141,76 @@ def _start_within(value: float, lower: float, upper: float) -> float:
     return float(np.clip(value, lower + margin, upper - margin))
 
 
-def fit_joint_decay(
+def fit_state_decay(
     depths: NDArray[np.int64],
     means: NDArray[np.float64],
     errors: NDArray[np.float64],
-) -> RBJointDecayFit:
-    """Fit G groups sharing one decay per arm in A*p**depth+B.
+) -> RBStateDecayFit:
+    """Fit one arm's starting states with one shared p in A*p**depth+B.
 
     depths is int64 (depth,), in random Clifford counts. means and errors are
-    float64 (G,2,depth), with axes group/reference-interleaved/depth and G >= 2.
-    Means are equal-seed probabilities, which readout correction may put outside
-    0 to 1; errors are finite positive probability standard errors (use equal
-    values for unweighted fits). Each group and arm
-    has its own amplitude A and asymptote B.
-    Return model curves in input group order and the shared fit. Invalid shapes, no
-    measurable contrast in an arm or no identifiable decay with finite
-    covariance also raise ValueError. Shared-fit errors propagate.
+    float64 (state,depth). Means are equal-seed probabilities, which readout
+    correction may put outside 0 to 1; errors are finite positive probability
+    standard errors (use equal values for unweighted fits). Each state has its own
+    amplitude A and asymptote B. Results keep the input state order. Fit each arm
+    on its own, because reference and interleaved arms share no parameter.
+    Invalid shapes, no measurable contrast in any state or no identifiable decay
+    with finite covariance raise ValueError. Shared-fit errors propagate.
     Inputs are not modified.
     """
     if (
         depths.ndim != 1
         or not depths.size
-        or means.ndim != 3
-        or means.shape[0] < 2
-        or means.shape[1:] != (2, depths.size)
+        or means.ndim != 2
+        or not len(means)
+        or means.shape[1] != depths.size
         or errors.shape != means.shape
     ):
         raise ValueError(
-            "Expected depths shape (depth,), means shape (G>=2,2,depth) "
+            "Expected depths shape (depth,), means shape (state,depth) "
             f"and matching errors; got depths {depths.shape}, means {means.shape}, "
             f"errors {errors.shape}"
         )
-    parameters = []
+    if np.max(np.ptp(means, axis=-1)) <= 1e-12:
+        raise ValueError("RB decay has no measurable contrast")
+    parameters = [ParameterSpec("p", 0.95, limits=(1e-6, 1 - 1e-6))]
     traces = []
     xs = depths.astype(np.float64)
-    for arm in range(2):
-        if np.max(np.ptp(means[:, arm], axis=-1)) <= 1e-12:
-            raise ValueError("IRB decay has no measurable contrast")
-        parameters.append(ParameterSpec(f"p_{arm}", 0.95, limits=(1e-6, 1 - 1e-6)))
-        for group in range(means.shape[0]):
-            curve = means[group, arm]
-            offset = _start_within(float(curve[-1]), 0.0, 1.0)
-            amplitude = _start_within(float(curve[0] - offset), -1.0, 1.0)
-            names = (f"p_{arm}", f"A_{group}_{arm}", f"B_{group}_{arm}")
-            parameters.extend(
-                (
-                    ParameterSpec(names[1], amplitude, limits=(-1.0, 1.0)),
-                    ParameterSpec(names[2], offset, limits=(0.0, 1.0)),
-                )
+    for state, (curve, error) in enumerate(zip(means, errors, strict=True)):
+        offset = _start_within(float(curve[-1]), 0.0, 1.0)
+        amplitude = _start_within(float(curve[0] - offset), -1.0, 1.0)
+        names = ("p", f"A_{state}", f"B_{state}")
+        parameters.extend(
+            (
+                ParameterSpec(names[1], amplitude, limits=(-1.0, 1.0)),
+                ParameterSpec(names[2], offset, limits=(0.0, 1.0)),
             )
-            traces.append(FitTrace(xs, curve, _decay_model, names, errors[group, arm]))
+        )
+        traces.append(FitTrace(xs, curve, _decay_model, names, error))
     fit = fit_shared(traces, parameters)
     if (
         not fit.diagnostics.valid
         or not np.isfinite(fit.covariance).all()
         or fit.diagnostics.hesse_failed
     ):
-        raise ValueError("IRB joint decay fit is unidentifiable or non-decaying")
-    curves = np.empty_like(means)
-    for group in range(means.shape[0]):
-        for arm in range(2):
-            curves[group, arm] = _decay_model(
-                xs,
-                fit.values[f"p_{arm}"],
-                fit.values[f"A_{group}_{arm}"],
-                fit.values[f"B_{group}_{arm}"],
-            )
-    return RBJointDecayFit(fit, curves)
+        raise ValueError("RB decay fit is unidentifiable or non-decaying")
+    p = fit.values["p"]
+    amplitudes = np.array([fit.values[f"A_{state}"] for state in range(len(means))])
+    offsets = np.array([fit.values[f"B_{state}"] for state in range(len(means))])
+    decay_time = float(-1 / np.log(p))
+    return RBStateDecayFit(
+        p=p,
+        amplitudes=amplitudes,
+        offsets=offsets,
+        curves=np.array(
+            [
+                _decay_model(xs, p, a, b)
+                for a, b in zip(amplitudes, offsets, strict=True)
+            ]
+        ),
+        decay_time=decay_time,
+        decay_time_variance=(decay_time**2 / p) ** 2 * fit.variance("p"),
+    )
 
 
 @dataclass(frozen=True)

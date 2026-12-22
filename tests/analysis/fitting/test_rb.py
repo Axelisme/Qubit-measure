@@ -72,104 +72,87 @@ def test_repeated_seed_draws_retain_multiplicity_without_shot_weighting() -> Non
         owner.seed_statistics(survival[:1], errors[:1])
 
 
-@pytest.mark.parametrize(
-    "case", ["single-group", "extra-arm", "extra-error-group", "wrong-depth"]
-)
-def test_shared_decay_rejects_shapes_that_would_leave_data_unused(case: str) -> None:
+_STATE_AMPLITUDES = np.array([0.40, 0.25, 0.50, 0.45])
+_STATE_OFFSETS = np.array([0.30, 0.20, 0.38, 0.21])
+
+
+def _state_curves(depths: np.ndarray, p: float) -> np.ndarray:
+    return _STATE_AMPLITUDES[:, None] * p**depths + _STATE_OFFSETS[:, None]
+
+
+@pytest.mark.parametrize("case", ["both-arms", "extra-error-state", "wrong-depth"])
+def test_state_decay_rejects_shapes_that_would_leave_data_unused(case: str) -> None:
     depths = np.array([1, 4, 9, 16, 25, 40, 60, 80], dtype=np.int64)
-    means = np.array(
-        [
-            [0.4 * 0.98**depths + 0.3, 0.35 * 0.96**depths + 0.2],
-            [0.25 * 0.98**depths + 0.2, 0.3 * 0.96**depths + 0.35],
-        ]
-    )
+    means = _state_curves(depths, 0.98)
     errors = np.full_like(means, 0.01)
-    if case == "single-group":
-        means, errors = means[:1], errors[:1]
-    elif case == "extra-arm":
-        means = np.concatenate([means, means[:, :1]], axis=1)
-        errors = np.concatenate([errors, errors[:, :1]], axis=1)
-    elif case == "extra-error-group":
+    if case == "both-arms":
+        means, errors = np.stack([means, means], 1), np.stack([errors, errors], 1)
+    elif case == "extra-error-state":
         errors = np.concatenate([errors, errors[:1]])
     else:
         depths = depths[:-1]
-    with pytest.raises(ValueError, match="shape|leading dimension"):
-        owner.fit_joint_decay(depths, means, errors)
+    with pytest.raises(ValueError, match="shape"):
+        owner.fit_state_decay(depths, means, errors)
 
 
-def test_shared_decay_accepts_corrected_survival_outside_zero_to_one() -> None:
+def test_state_decay_rejects_curves_without_contrast() -> None:
+    depths = np.array([0, 5, 20, 80], dtype=np.int64)
+    flat = np.full((2, 4), 0.5)
+    with pytest.raises(ValueError, match="contrast"):
+        owner.fit_state_decay(depths, flat, np.full_like(flat, 0.01))
+
+
+@pytest.mark.parametrize("p", [0.97, 0.95])
+def test_state_decay_accepts_corrected_survival_outside_zero_to_one(p: float) -> None:
     # Readout correction scatters the first return above one and the last below zero.
     depths = np.array([0, 2, 5, 10, 20, 40, 80, 160], dtype=np.int64)
-    curve = np.array([0.97 * p**depths + 0.02 for p in (0.97, 0.95)])
+    curve = 0.97 * p**depths + 0.02
+    curve[0], curve[-1] = 1.01, -0.005
     means = np.stack([curve, curve])
-    means[:, :, 0] = 1.01
-    means[:, :, -1] = -0.005
-    result = owner.fit_joint_decay(depths, means, np.full_like(means, 0.01))
-    assert result.fit.values["p_0"] == pytest.approx(0.97, abs=3e-3)
-    assert result.fit.values["p_1"] == pytest.approx(0.95, abs=3e-3)
+    result = owner.fit_state_decay(depths, means, np.full_like(means, 0.01))
+    assert result.p == pytest.approx(p, abs=3e-3)
 
 
-@pytest.mark.parametrize("groups", [2, 4])
-def test_shared_decay_recovers_local_parameters_and_full_covariance(
-    groups: int,
-) -> None:
+def test_state_decay_recovers_each_state_and_the_decay_time_variance() -> None:
     depths = np.array([1, 4, 9, 16, 25, 40, 60, 80], dtype=np.int64)
-    ps = (0.98, 0.96)
-    amplitudes = ((0.4, 0.35), (0.25, 0.3), (0.5, 0.2), (0.45, 0.52))
-    offsets = ((0.3, 0.2), (0.2, 0.35), (0.38, 0.44), (0.21, 0.32))
-    exact = np.array(
-        [
-            [amplitudes[g][a] * ps[a] ** depths + offsets[g][a] for a in range(2)]
-            for g in range(groups)
-        ]
-    )
-    noise = 0.0001 * np.sin(np.arange(exact.size).reshape(exact.shape))
-    means = exact + noise
-    errors = np.full_like(means, 0.01)
-    result = owner.fit_joint_decay(depths, means, errors)
-    fit = result.fit
-    assert fit.values["p_0"] == pytest.approx(0.98, abs=3e-5)
-    assert fit.values["p_1"] == pytest.approx(0.96, abs=3e-5)
+    p = 0.98
+    exact = _state_curves(depths, p)
+    means = exact + 0.0001 * np.sin(np.arange(exact.size).reshape(exact.shape))
+    result = owner.fit_state_decay(depths, means, np.full_like(means, 0.01))
+    assert result.p == pytest.approx(p, abs=3e-5)
+    np.testing.assert_allclose(result.amplitudes, _STATE_AMPLITUDES, atol=0.0002)
+    np.testing.assert_allclose(result.offsets, _STATE_OFFSETS, atol=0.0002)
     np.testing.assert_allclose(result.curves, exact, atol=0.00015)
-    assert fit.diagnostics.valid
-    # Independent local linear error propagation for A*p**depth+B, with the
-    # documented reduced-chi-square covariance scaling of shared fitting.
-    names = fit.parameter_names
-    assert len(names) == 2 + 4 * groups
-    jacobian = np.zeros((exact.size, len(names)))
-    for g in range(groups):
-        for a in range(2):
-            assert fit.values[f"A_{g}_{a}"] == pytest.approx(
-                amplitudes[g][a], abs=0.0002
-            )
-            assert fit.values[f"B_{g}_{a}"] == pytest.approx(offsets[g][a], abs=0.0002)
-            rows = slice((g * 2 + a) * 8, (g * 2 + a + 1) * 8)
-            jacobian[rows, names.index(f"p_{a}")] = (
-                amplitudes[g][a] * depths * ps[a] ** (depths - 1)
-            )
-            jacobian[rows, names.index(f"A_{g}_{a}")] = ps[a] ** depths
-            jacobian[rows, names.index(f"B_{g}_{a}")] = 1
-    expected_cov = np.linalg.inv(jacobian.T @ jacobian / 0.01**2)
-    expected_cov *= fit.diagnostics.reduced_chi_square
-    np.testing.assert_allclose(fit.covariance, expected_cov, rtol=0.02, atol=1e-13)
-    first, second = names.index("A_0_0"), names.index(f"A_{groups - 1}_0")
-    assert abs(fit.covariance[first, second]) > 1e-11
+    assert result.decay_time == pytest.approx(-1 / np.log(p), rel=2e-3)
+    # Independent linear error propagation for A*p**depth+B, scaled by the reduced
+    # chi-square of these residuals: 32 points, 9 parameters.
+    states = len(exact)
+    jacobian = np.zeros((exact.size, 1 + 2 * states))
+    for state in range(states):
+        rows = slice(state * depths.size, (state + 1) * depths.size)
+        jacobian[rows, 0] = _STATE_AMPLITUDES[state] * depths * p ** (depths - 1)
+        jacobian[rows, 1 + 2 * state] = p**depths
+        jacobian[rows, 2 + 2 * state] = 1
+    scale = np.sum((means - result.curves) ** 2) / (exact.size - 1 - 2 * states)
+    p_variance = np.linalg.inv(jacobian.T @ jacobian)[0, 0] * scale
+    tau = result.decay_time
+    assert result.decay_time_variance == pytest.approx(
+        (tau**2 / p) ** 2 * p_variance, rel=0.02
+    )
 
 
-def test_shared_decay_accepts_every_well_sampled_draw() -> None:
+@pytest.mark.parametrize("p", [0.984, 0.9774])
+def test_state_decay_accepts_every_well_sampled_draw(p: float) -> None:
     # A bootstrap repeats this fit; a rejected good draw would bias its interval.
     depths = np.array([0, 2, 5, 10, 20, 40, 80], dtype=np.int64)
-    amplitudes = np.array([0.70, 0.62, 0.58, 0.50])[:, None, None]
-    offsets = np.array([0.27, 0.24, 0.30, 0.22])[:, None, None]
-    ps = np.array([0.984, 0.9774])[:, None]
-    exact = amplitudes * ps**depths + offsets
+    exact = _state_curves(depths, p)
     errors = 0.004 * np.sqrt(exact * (1 - exact))
     rng = np.random.default_rng(1)
     for _ in range(25):
         means = exact + errors * rng.standard_normal(exact.shape)
-        fit = owner.fit_joint_decay(depths, means, errors).fit
-        assert fit.values["p_0"] == pytest.approx(0.984, abs=0.002)
-        assert fit.values["p_1"] == pytest.approx(0.9774, abs=0.002)
+        assert owner.fit_state_decay(depths, means, errors).p == pytest.approx(
+            p, abs=0.002
+        )
 
 
 def test_recovers_two_decays_on_one_iq_axis_and_discards_incomplete_pairs() -> None:

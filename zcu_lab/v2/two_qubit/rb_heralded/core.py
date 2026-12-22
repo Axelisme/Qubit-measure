@@ -17,10 +17,10 @@ from pydantic import Field
 from qick import QickConfig
 from zcu_tools.analysis.fitting import (
     FitQuality,
-    RBJointDecayFit,
+    RBStateDecayFit,
     compute_fit_quality,
     decay_time_bounds,
-    fit_joint_decay,
+    fit_state_decay,
     seed_statistics,
 )
 from zcu_tools.cfg_model import FieldMeta
@@ -216,36 +216,37 @@ def _fit_states(
             " in both arms"
         )
 
-    def fit_seeds(seeds: NDArray[np.int64]) -> RBJointDecayFit:
+    def fit_seeds(seeds: NDArray[np.int64]) -> tuple[RBStateDecayFit, RBStateDecayFit]:
         statistics = [
             seed_statistics(value[seeds], error[seeds])
             for value, error in zip(values, errors, strict=True)
         ]
-        return fit_joint_decay(
-            depths,
-            np.array([item.means for item in statistics]),
-            np.array([item.errors for item in statistics]),
+        means = np.array([item.means for item in statistics])  # State, arm, depth.
+        shot_errors = np.array([item.errors for item in statistics])
+        return (
+            fit_state_decay(depths, means[:, 0], shot_errors[:, 0]),
+            fit_state_decay(depths, means[:, 1], shot_errors[:, 1]),
         )
 
     # 1. The decays, and their scatter if other sequences had been drawn.
-    fit = fit_seeds(np.arange(count))
-    p_reference, p_interleaved = fit.fit.values["p_0"], fit.fit.values["p_1"]
+    fits = fit_seeds(np.arange(count))
+    reference_fit, interleaved_fit = fits
     rng = np.random.default_rng(options.bootstrap_seed)
     resampled = []
     for _ in range(options.bootstrap_samples):
         try:
-            draw = fit_seeds(rng.integers(0, count, count)).fit.values
+            reference_draw, interleaved_draw = fit_seeds(rng.integers(0, count, count))
         except (ValueError, RuntimeError):
             continue  # The success count reports a failed resample.
-        resampled.append(cz_error(draw["p_0"], draw["p_1"]))
+        resampled.append(cz_error(reference_draw.p, interleaved_draw.p))
     if len(resampled) < 0.9 * options.bootstrap_samples:
         raise ValueError(
             f"Unstable bootstrap: {len(resampled)}/{options.bootstrap_samples} valid fits"
         )
     low, high = np.quantile(resampled, [0.025, 0.975])
     estimate = rb_estimate(
-        p_reference,
-        p_interleaved,
+        reference_fit.p,
+        interleaved_fit.p,
         error_ci=(float(low), float(high)),
         n_paired_seeds=count,
         bootstrap_successes=len(resampled),
@@ -253,17 +254,16 @@ def _fit_states(
 
     # 2. How well each state follows its curve.
     means = values.mean(axis=1)
-    times = [fit.decay_time_and_variance(arm) for arm in range(2)]
     quality = tuple(
         compute_fit_quality(
             means[state, arm],
-            fit.curves[state, arm],
-            {"decay_time": time},
-            np.array([[variance]]),
+            fit.curves[state],
+            {"decay_time": fit.decay_time},
+            np.array([[fit.decay_time_variance]]),
             decay_bounds=decay_time_bounds(depths.astype(np.float64)),
         )
         for state in range(4)
-        for arm, (time, variance) in enumerate(times)
+        for arm, fit in enumerate(fits)
     )
 
     # 3. The merged curve: the states' curves weighted by their shots, with the same p.
@@ -271,17 +271,11 @@ def _fit_states(
     fractions = shots / shots.sum(axis=0)
     reference, interleaved = (
         ArmDecay(
-            amplitude=sum(
-                fractions[state, arm] * fit.fit.values[f"A_{state}_{arm}"]
-                for state in range(4)
-            ),
-            p=p,
-            offset=sum(
-                fractions[state, arm] * fit.fit.values[f"B_{state}_{arm}"]
-                for state in range(4)
-            ),
+            amplitude=float(fractions[:, arm] @ fit.amplitudes),
+            p=fit.p,
+            offset=float(fractions[:, arm] @ fit.offsets),
         )
-        for arm, p in enumerate((p_reference, p_interleaved))
+        for arm, fit in enumerate(fits)
     )
     return estimate, quality, (reference, interleaved)
 

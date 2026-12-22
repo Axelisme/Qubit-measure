@@ -64,6 +64,13 @@ class ResultRun:
     search_text: str
     issues: tuple[str, ...]
 
+    def matches_search(self, text: str) -> bool:
+        """Tell whether text occurs in search_text.
+
+        Ignore case and spaces around text; empty text matches every run.
+        """
+        return text.casefold().strip() in self.search_text
+
 
 @dataclass(frozen=True)
 class ResultItemIssue:
