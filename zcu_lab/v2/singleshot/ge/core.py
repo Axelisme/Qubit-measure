@@ -137,7 +137,7 @@ def _plot_post(
         gridspec_kw={"width_ratios": (1, 1.32)},
         layout="constrained",
     )
-    fig.suptitle("Single-shot GE readout calibration")
+    fig.suptitle("Single-shot GE")
     g_iq, populations, e_iq, classifier = fig.axes
     for ax, shots, preparation, (g, e, other) in (
         (g_iq, signals[0], "g preparation", confusion.g_classification),
@@ -372,7 +372,7 @@ class GE_Exp(Experiment[GE_Result, GE_Cfg]):
         )
         diagnostic = plots["diagnostic"]
         diagnostic.suptitle(
-            f"Single-shot GE readout calibration · {diagnostic.get_suptitle()}",
+            f"Single-shot GE\n{diagnostic.get_suptitle()}",
             fontsize=10,
         )
         # 3. Validate the calibration; label the fit independently of the reporting limit.
