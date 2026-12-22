@@ -137,7 +137,7 @@ def test_direct_acquire_retires_the_plan_without_losing_delivered_raw(
         assert len(engine.calls) == evolutions, "expected a preparation hit"
         before = incident_work.calls
         assert shot_bytes(current, replacement) == expected
-        assert incident_work.calls > before, "a new acquire borrowed the old plan"
+        assert incident_work.calls == before, "a new acquire rebuilt identical tables"
 
     before = incident_work.calls
     assert shot_bytes(previous, first) == expected

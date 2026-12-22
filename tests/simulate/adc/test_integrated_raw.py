@@ -628,7 +628,47 @@ def test_flat_raw_does_not_invert_rates_of_unvisited_states():
     assert_array_equal(actual, expected)
 
 
-def test_owned_chain_raw_matches_direct_rounds_after_batch_changes():
+def test_shared_event_tables_follow_inputs_not_sampling_identity(monkeypatch):
+    calls = 0
+    incident = adc.ReadoutPulse.incident
+
+    def observed(pulse, time_ns, reference_frequency_ghz):
+        nonlocal calls
+        calls += 1
+        return incident(pulse, time_ns, reference_frequency_ghz)
+
+    monkeypatch.setattr(adc.ReadoutPulse, "incident", observed)
+    cache = adc.EventPlanCache(max_bytes=2**20)
+    content = batch(model())
+    (event,) = content.events[0]
+    (pulse,) = event.pulses
+    readout = adc.ProjectionReadout(np.ones(1), (np.array([[1.0, 0.0, 0.0]]),))
+
+    def draw(phase, seed):
+        nonlocal calls
+        changed = replace(event, pulses=(replace(pulse, phase_rad=phase),))
+        prepared = adc.PreparedRawShots(
+            readout, {0: replace(content, events=((changed,),))}, reps=4
+        )
+        identity = SamplingIdentity(seed)
+        expected = prepared.bind(identity).materialize(4, 0)[0]
+        calls = 0
+        owner = adc.RawPlanOwner(cache=cache)
+        source = owner.bind(prepared, identity)
+        assert_array_equal(source.materialize(4, 0)[0], expected)
+        owner.retire()
+        return calls
+
+    assert draw(0.1, 1) > 0
+    assert draw(0.1, 2) == 0
+    assert draw(0.9, 2) > 0
+    cache.resize(1)
+    assert draw(0.1, 2) > 0
+    assert draw(0.1, 2) > 0
+
+
+@pytest.mark.parametrize("capacity", [0, 1, 2**20])
+def test_owned_chain_raw_matches_direct_rounds_after_batch_changes(capacity):
     receiver = adc.Receiver(gain=200, noise_covariance=np.diag([4.0, 9.0]))
     rates = np.array([[0, 0.04, 0.02], [0.02, 0, 0.03], [0, 0.01, 0]])
     content = batch(model(rates, receiver=receiver))
@@ -670,7 +710,8 @@ def test_owned_chain_raw_matches_direct_rounds_after_batch_changes():
     assert not np.array_equal(expected_first, expected_next)
     assert not np.array_equal(expected_next, expected_second)
 
-    owner = adc.RawPlanOwner()
+    cache = adc.EventPlanCache(max_bytes=capacity)
+    owner = adc.RawPlanOwner(cache=cache)
     old = owner.bind(first, round_one)
     assert_array_equal(old.materialize(reps, 1)[0], expected_first)
     next_source = owner.bind(first, round_two)

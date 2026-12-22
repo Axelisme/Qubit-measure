@@ -10,6 +10,7 @@ from numpy.typing import NDArray
 
 from zcu_tools.simulate.compilation import warmup_njit
 
+from ._event_cache import FlatGrid, FlatTables, GridSums
 from ._jump_paths import PATH_RATES_TYPE, JumpPaths, PathRates, PathStep, draw_waves
 from ._raw_line import FLAT_MODES, RawLine
 from ._time import adc_to_device_time_ns
@@ -34,28 +35,6 @@ class _Wave(NamedTuple):
     memory: NDArray[np.complex128]
 
 
-class _GridSums(NamedTuple):
-    """Noiseless one-grid inputs, owned by the per-content path workspace.
-
-    times: float64 (sample,) increasing emitted ns. oscillator: complex128
-    (sample,) ADC demodulation including the reference-frame delay phase.
-    prefix: complex128 (sample+1,state) cumulative weighted vacuum output.
-    samples: complex128 (sample,state) weighted vacuum output at each actual
-    sample, retained separately so overlapping trace windows agree bitwise.
-    powers/sums: complex128 (state,bit,cavity,cavity) binary homogeneous step powers and
-    discrete sums. uniform: True only for an exactly uniform stored grid.
-    These arrays contain no sampled paths, noisy IQ or jump-time lookup tables.
-    """
-
-    times: RealArray
-    oscillator: NDArray[np.complex128]
-    prefix: NDArray[np.complex128]
-    samples: NDArray[np.complex128]
-    powers: NDArray[np.complex128]
-    sums: NDArray[np.complex128]
-    uniform: bool
-
-
 class _ProjectedPrefix(NamedTuple):
     """Eligible states map to packed cumulative rows; -1 uses direct sums."""
 
@@ -75,7 +54,7 @@ _SCATTERING = complex128[::1]
 _GRID_SUMS = types.NamedTuple(
     (float64[::1], complex128[::1], complex128[:, ::1], complex128[:, ::1])
     + (complex128[:, :, :, ::1], complex128[:, :, :, ::1], types.boolean),
-    _GridSums,
+    GridSums,
 )
 _GRID_OBSERVATION = (_CAVITY_GENERATORS, _SCATTERING, _GRID_SUMS, *_PATH_STATE)
 _FLAT_PULSE = types.Tuple((float64, float64, complex128, float64))
@@ -480,13 +459,19 @@ class IntegratedPaths(VacuumFields):
         rtol: float,
         atol: float,
         *,
-        line: RawLine | None = None,
+        reuse: RawLine | tuple[GridSums, ...] | None = None,
     ) -> None:
+        line = reuse if isinstance(reuse, RawLine) else None
+        sums = reuse if isinstance(reuse, tuple) else None
         super().__init__(model, pulses, grids, rtol, atol, line=line)
         self._projected_rows: dict[tuple[int, int], NDArray[np.complex128]] = {}
-        self.plans = [self._grid_sums(read) for read in range(len(grids))]
+        self.plans = (
+            sums
+            if sums is not None
+            else tuple(self._grid_sums(read) for read in range(len(grids)))
+        )
 
-    def _grid_sums(self, read: int) -> _GridSums:
+    def _grid_sums(self, read: int) -> GridSums:
         times = self.times[read]
         oscillator, samples = self.grid(read)
         omega = (
@@ -512,7 +497,7 @@ class IntegratedPaths(VacuumFields):
                     sums[state, bit - 1] + previous @ sums[state, bit - 1]
                 )
                 powers[state, bit] = previous @ previous
-        return _GridSums(
+        return GridSums(
             times,
             oscillator,
             vacuum_prefix(samples),
@@ -621,21 +606,8 @@ class IntegratedPaths(VacuumFields):
         )
 
 
-class _FlatGrid(NamedTuple):
-    """Deterministic prefixes at the emitted sample times of one read.
-
-    vacuum: complex128 (sample+1, state) demodulated vacuum sums; memory:
-    complex128 (state, sample+1, mode) projected homogeneous sums referenced
-    to the first sample.
-    """
-
-    times: RealArray
-    vacuum: NDArray[np.complex128]
-    memory: NDArray[np.complex128]
-
-
 _FLAT_GRID = types.NamedTuple(
-    (float64[::1], complex128[:, ::1], complex128[:, :, ::1]), _FlatGrid
+    (float64[::1], complex128[:, ::1], complex128[:, :, ::1]), FlatGrid
 )
 _FLAT_MODES = FLAT_MODES
 _DRAW_INPUTS = (int64[::1], types.UniTuple(float64, 2), PATH_RATES_TYPE, types.npy_rng)
@@ -801,7 +773,9 @@ class FlatRawPaths(VacuumFields):
     use exactly the same arithmetic as general raw evaluation.
     """
 
-    def prepare_prefixes(self, driven_grid: DrivenGrid | None = None) -> bool:
+    def prepare_prefixes(
+        self, driven_grid: DrivenGrid | None = None, *, cached: FlatTables | None = None
+    ) -> bool:
         """Build read tables if the two-mode factorization is well conditioned."""
         first_sample = min(float(times[0]) for times in self.times)
         span = self.end - min(first_sample, self.start)
@@ -829,17 +803,17 @@ class FlatRawPaths(VacuumFields):
         ]
         if not all(0 <= margin < 0.5 for margin in margins):
             return False
-        tables, means = [], []
-        for read in range(len(margins)):
-            built = self._make_table(read, driven_grid)
-            if built is None:
-                return False
-            table, mean = built
-            tables.append(table)
-            means.append(mean)
-        self.tables = tuple(tables)
-        # Calibrated vacuum sums stay in NumPy at the receiver's precision.
-        self.means = tuple(means)
+        if cached is None:
+            tables, means = [], []
+            for read in range(len(margins)):
+                built = self._make_table(read, driven_grid)
+                if built is None:
+                    return False
+                table, mean = built
+                tables.append(table)
+                means.append(mean)
+            cached = FlatTables(tuple(tables), tuple(means))
+        self.tables, self.means = cached
         self.margins = np.array(margins)
         (pulse,) = self.pulses
         self.drive = (
@@ -943,7 +917,7 @@ class FlatRawPaths(VacuumFields):
 
     def _make_table(
         self, read: int, driven_grid: DrivenGrid | None
-    ) -> tuple[_FlatGrid, RealArray] | None:
+    ) -> tuple[FlatGrid, RealArray] | None:
         times = self.times[read]
         baseline = self._driven_grid_fields(times, driven_grid)
         oscillator, samples = self._grid_scattering(read, baseline, flat=True)
@@ -955,7 +929,7 @@ class FlatRawPaths(VacuumFields):
             return None
         mean = self.iq(outgoing, len(times))
         memory = self.line.memory_prefix(self.modes, times, oscillator)
-        return _FlatGrid(times, vacuum, memory), mean
+        return FlatGrid(times, vacuum, memory), mean
 
     def draw_flat(
         self,

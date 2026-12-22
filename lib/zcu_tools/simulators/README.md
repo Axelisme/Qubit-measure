@@ -41,6 +41,8 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 各 source 的 `preparation_cache` 可讀取 `builds`（查無準備的次數）、`hits`（找到準備的次數，含重新比價未通過的命中）、`resident_bytes`（目前占用位元組），並可在呼叫之間調整 `max_bytes`。快取容量不限制程序總記憶體。
 
+依 [ADC 的數值留存規則](../../../docs/adr/0094-simulation-readout.md#integrated-raw)，準備優先占用額度，剩餘空間最多撥 64 MiB 給 [ADC 事件表](../simulate/adc/README.md#integrated-raw-shots)。Six 每腔分得六分之一。事件表按 LRU 淘汰，單筆放不下就略過。準備增長或調低預算時縮減事件表，關閉環境時清空。事件表不計入準備本身的 `resident_bytes`。
+
 選路紀錄怎麼產生和重驗，見 [Evolution〈Evolve-local preparations and caller reuse〉](../simulate/evolution/README.md#evolve-local-preparations-and-caller-reuse)；呼叫端與 Engine 的所有權分界見 [ADR-0078〈損耗漂移下的結構與 preparation lifetime〉](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
 
 **依據。** 使用者 2026-12-17 裁定三個環境共用同一套快取，預設容量都是 4 GiB，六比特以六腔合計。這項裁定長期有效。

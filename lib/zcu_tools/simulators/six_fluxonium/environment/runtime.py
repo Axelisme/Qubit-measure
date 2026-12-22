@@ -25,6 +25,7 @@ from zcu_tools.program.v2.simulation import (
 )
 from zcu_tools.simulate import routing
 from zcu_tools.simulate.adc import (
+    RawPlanOwner,
     round_statistics,
     sample_traces,
 )
@@ -44,7 +45,10 @@ from zcu_tools.simulate.evolution import (
 )
 from zcu_tools.simulators import _warmup_process
 from zcu_tools.simulators.environment import SimulationEnvironment
-from zcu_tools.simulators.preparation_cache import PREPARATION_CACHE_BYTES
+from zcu_tools.simulators.preparation_cache import (
+    EVENT_PLAN_BYTES,
+    PREPARATION_CACHE_BYTES,
+)
 from zcu_tools.simulators.single_fluxonium.config.schema import (
     DCBias,
     DCSource,
@@ -264,9 +268,19 @@ class SixFluxoniumSource:
                 zip(cavity_names, qubits, strict=True)
             )
         )
+        for source in self.sources:
+            cache = source.preparation_cache
+            cache.event_plan_bytes = EVENT_PLAN_BYTES // len(self.sources)
+            cache.event_plans.resize(cache.event_plan_bytes)
+        self._raw_plans: list[RawPlanOwner] = []
         self.capture: CaptureBuffer | None = None
         self._closed = False
         self._identity = sha256(settings.model_dump_json().encode()).hexdigest()
+
+    def _retire_raw_plans(self) -> None:
+        for owner in self._raw_plans:
+            owner.retire()
+        self._raw_plans.clear()
 
     def begin_acquire(self, *, seed: int | None = None) -> None:
         """Freeze each circuit's losses at one shared simulated time in seconds.
@@ -279,6 +293,7 @@ class SixFluxoniumSource:
         """
         if self._closed:
             raise RuntimeError("six-fluxonium source is closed")
+        self._retire_raw_plans()
         if self._drifts is None:
             root = self.settings.qubits.Q1.numerics.seed if seed is None else seed
             if root is None and any(
@@ -333,6 +348,8 @@ class SixFluxoniumSource:
         no row. Enabled debug_capture publishes first regardless of telemetry.
         The summary's capture_file is the successful basename, otherwise None.
         """
+        if outcome.rounds and outcome.rounds[0].acquire is self._request:
+            self._retire_raw_plans()
         capture_file = write_capture(self.capture) if self.capture is not None else None
         if self.telemetry is not None:
             self.telemetry.write(
@@ -471,6 +488,7 @@ class SixFluxoniumSource:
                 self.begin_acquire(seed=request.root_seed)
             self._request = request
             self._pending_acquire = False
+        self._retire_raw_plans()
         currents = self._currents(snapshot)
         groups = route_request(self.settings, request)
         validated = tuple(
@@ -507,11 +525,14 @@ class SixFluxoniumSource:
                         acquire_sequence=sequence,
                         round_index=index,
                     )
+                    # One cavity can serve several groups in the same deferred round.
+                    owner = RawPlanOwner(cache=source.preparation_cache.event_plans)
+                    self._raw_plans.append(owner)
                     rounds.append(
                         CavityRound(
                             group,
                             IntegratedRound(
-                                statistics, raw.bind(statistics.raw_identity)
+                                statistics, owner.bind(raw, statistics.raw_identity)
                             ),
                         )
                     )
@@ -584,6 +605,7 @@ class SixFluxoniumSource:
         Idempotent. Call after acquisitions drain. Delivered raw sources retain
         their detached physical inputs and remain usable after close.
         """
+        self._retire_raw_plans()
         for source in self.sources:
             source.close()
         self._closed = True
@@ -678,13 +700,7 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
             callbacks=SimulationCallbacks(
                 wait_ready=_warmup_process.wait,
                 on_begin=lambda: source.begin_acquire(seed=binding.root_seed),
-                on_end=source.finish_acquire
-                if (
-                    source.telemetry is not None
-                    or settings.numerics.debug_capture
-                    or SIX_READOUT_LIMIT_FRACTIONS is not None
-                )
-                else None,
+                on_end=source.finish_acquire,
                 on_materialize=source.telemetry.write_materialize
                 if source.telemetry is not None
                 else None,

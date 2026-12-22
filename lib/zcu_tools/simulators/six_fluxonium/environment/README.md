@@ -25,7 +25,7 @@
 
 Integrated 結果保留各腔的邊際類別 counts，各腔各點總數都是 reps。[`combine_integrated`](results.py) 用合併的累計 count 邊界接合各軸。每點至多 `1 + sum(axis_sizes - 1)` 個 bins；`axis_sizes` 取各腔最大類別軸寬，至少是保留能階數。沒有投影時，六個 21 階模型用 121 bins，不展開成 `21**6`。這是邊際統計的表示，不是聯合量子態，也不是聯合 raw shot 樣本。
 
-Raw 由 [`IndependentRawShots`](results.py) 保留各腔獨立的 ADC 輸入與原點映射，之後物化成原 request layout；環境關閉後仍可讀。Raw 與 decimated 都用 ADC 的物理抽樣，逐腔依 [Single 的投影鏈](../../single_fluxonium/environment/README.md#投影近似)接續讀窗內的跳躍，不從上述邊際 histogram 重建。Six 不使用 single standalone 的 raw plan memo。
+Raw 由 [`IndependentRawShots`](results.py) 保留各腔獨立的 ADC 輸入與原點映射，之後物化成原 request layout；環境關閉後仍可讀。Raw 與 decimated 都用 ADC 的物理抽樣，逐腔依 [Single 的投影鏈](../../single_fluxonium/environment/README.md#投影近似)接續讀窗內的跳躍，不從上述邊際 histogram 重建。Six 為當輪每個路由群組獨立管理 [ADC raw plan memo](../../../simulate/adc/README.md#integrated-raw-shots)，換輪或結束就退役。同一腔的不可變事件表可跨 acquire 使用。
 
 <a id="cache-budgets"></a>
 

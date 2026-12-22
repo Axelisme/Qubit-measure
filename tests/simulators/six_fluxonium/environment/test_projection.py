@@ -14,6 +14,7 @@ from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules.readout import MuxReadoutCfg
 from zcu_tools.program.v2.simulation import IntegratedRound
 from zcu_tools.simulate import adc
+from zcu_tools.simulate.adc import ReadoutPulse
 from zcu_tools.simulate.boundary import (
     AcquireRequest,
     PointTimeline,
@@ -346,6 +347,42 @@ def test_observed_cavity_requires_terminal_tone_even_with_a_herald(
     request = replace(request, templates=(replace(original, events=events),))
     with pytest.raises(ValueError, match="incident terminal tone"):
         route_request(source.settings, request)
+
+
+def test_identical_mux_acquires_reuse_only_live_raw_tables(
+    projection_environment, monkeypatch
+):
+    env, source = projection_environment
+    program = repeated_mux_program(env, reads=1, reps=3)
+    program.acquire(env.soc, progress=False)
+    request = env.soc.binding.rounds[0].acquire
+    calls = 0
+    incident = ReadoutPulse.incident
+
+    def observe(pulse, time_ns, reference_frequency_ghz):
+        nonlocal calls
+        calls += 1
+        return incident(pulse, time_ns, reference_frequency_ghz)
+
+    monkeypatch.setattr(ReadoutPulse, "incident", observe)
+
+    def acquire():
+        result = source.execute(RoundRequest(replace(request), source.snapshot(), 0))
+        assert isinstance(result, IntegratedRound)
+        return result.raw
+
+    first = acquire()
+    before = calls
+    expected = first.materialize(3, 0)
+    assert calls > before
+    second = acquire()
+    before = calls
+    actual = second.materialize(3, 0)
+    assert calls == before
+    for channel, shots in expected.items():
+        np.testing.assert_array_equal(actual[channel], shots)
+    first.materialize(3, 0)
+    assert calls > before
 
 
 def test_terminal_only_native_outputs_preserve_same_seed_given_densities(
