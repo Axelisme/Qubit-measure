@@ -264,9 +264,8 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
                 plot.transition_curve[:, start, :],
             )
             ax.set(title=f"Starting in {states[start]}", xlabel="Wait τ (µs)")
-            # relim includes the dots and curves, but not the error-bar collections.
-            ax.relim()
-        left.margins(y=0.1)
+        # A point without information can estimate far outside 0 to 1.
+        left.set_ylim(0.0, 1.0)
         left.set_ylabel("Population after the wait")
         handles, labels = left.get_legend_handles_labels()
         lower.legend(handles, labels, loc="outside upper center", ncols=len(states))

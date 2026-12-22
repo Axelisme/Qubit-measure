@@ -30,6 +30,7 @@ Run shows read-pair correlation, not e population. Analyze shows correlation
 for a relaxed start on top. Its bars are model-based sampling errors. Below,
 compare the fitted curves with the measured transitions starting in g and e.
 The lower bars are one sampling standard error per point with readout held fixed.
+The lower axes run from 0 to 1. A noisy estimate can fall outside and is then not drawn.
 
 The box gives T1 for the dominant decay mode and the populations the qubit
 relaxes to, with standard errors that include readout uncertainty. A second mode
