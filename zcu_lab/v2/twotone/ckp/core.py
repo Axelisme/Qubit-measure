@@ -175,7 +175,7 @@ def _plot_resonance_maps(
         num="fit", nrows=2, figsize=(8, 7), sharex=True, layout="constrained"
     )
     fig.suptitle(
-        "CKP spectroscopy · resonator and qubit · shared ridge fit\n"
+        "CKP spectroscopy\n"
         f"χ/2π = {chi:.4g} ± {chi_err:.2g} MHz · κ/2π = {kappa:.4g} ± {kappa_err:.2g} MHz\n"
         f"Resonator drive estimate = {res_freq:.6g} MHz · Fit EDM = {fit_result.diagnostics.edm:.3g}"
     )
@@ -351,7 +351,7 @@ class CKP_Exp(Experiment[CKP_Result, CKP_Cfg]):
             sharex=True,
             layout="constrained",
         )
-        figure.suptitle("CKP spectroscopy · resonator and qubit · IQ contrast")
+        figure.suptitle("CKP spectroscopy")
         ax_ground, ax_excited = figure.axes
         ground = live_heatmap(ax_ground, uniform=False, clim=(0, 1), cmap="viridis")
         excited = live_heatmap(ax_excited, uniform=False, clim=(0, 1), cmap="viridis")

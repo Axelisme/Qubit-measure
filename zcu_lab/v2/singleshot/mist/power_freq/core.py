@@ -201,7 +201,7 @@ class FreqPowerExp(Experiment[FreqPowerResult, FreqPowerCfg]):
             figsize=(11, 4),
             layout="constrained",
         )
-        figure.suptitle("MIST gain–frequency map · qubit · classified populations")
+        figure.suptitle("MIST gain–frequency map")
         viewers = []
         for state, ax in zip(("g", "e", "other"), figure.axes, strict=True):
             ax.set(
@@ -290,12 +290,8 @@ class FreqPowerExp(Experiment[FreqPowerResult, FreqPowerCfg]):
         fig, _ = plots.subplots(
             num="fit", ncols=3, figsize=(11, 4), layout="constrained"
         )
-        quantity = (
-            "classified populations"
-            if corrected is populations
-            else "readout-corrected populations"
-        )
-        fig.suptitle(f"MIST gain–frequency map · qubit · {quantity}")
+        correction = "" if corrected is populations else " · Readout corrected"
+        fig.suptitle(f"MIST gain–frequency map{correction}")
         for index, (state, ax) in enumerate(
             zip(("g", "e", "other"), fig.axes, strict=True)
         ):

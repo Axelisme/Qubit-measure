@@ -32,7 +32,7 @@ from zcu_tools.utils.process import (
 
 from zcu_lab.v2.support import live_heatmap, live_line
 
-_TITLE = "Dual-tone reset carriers · qubit · IQ contrast"
+_TITLE = "Dual-tone reset carriers"
 _XLABEL = "Tone 1 RF frequency (MHz)"
 _YLABEL = "Tone 2 RF frequency (MHz)"
 _COLOR_LABEL = "|Mean IQ − median IQ| (a.u.)"
@@ -204,9 +204,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         # 1. Track the dual-tone contrast map and the current tone-1 frequency trace.
         fig, _ = plots.subplots(nrows=1, ncols=2, num="measurement")
         map_ax, line_ax = fig.axes
-        map_ax.set(
-            xlabel=_XLABEL, ylabel=_YLABEL, title="Dual-tone reset · IQ contrast map"
-        )
+        map_ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
         line_ax.set(xlabel=_XLABEL, ylabel=_COLOR_LABEL, title="Current tone 2 row")
         viewer = live_heatmap(map_ax)
         fig.colorbar(map_ax.images[0], ax=map_ax, label=_COLOR_LABEL)

@@ -226,7 +226,7 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
             figsize=(11, 4),
             layout="constrained",
         )
-        figure.suptitle("AC Stark scan · qubit · classified populations")
+        figure.suptitle("Single-shot AC Stark scan")
         heatmaps = []
         for state, ax in zip(("g", "e", "other"), figure.axes, strict=True):
             ax.set(
@@ -374,14 +374,14 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
             label="Linear Stark fit",
         )
         ax.set(
-            title=f"AC Stark scan · qubit · resonance shift\n"
+            title=f"Single-shot AC Stark scan · Resonance shift\n"
             f"Photon calibration = {ac_coeff:.3g} photons / gain² · R² = {r2}",
             xlabel="Squared cavity Stark gain (a.u.²)",
             ylabel="Qubit probe RF frequency (MHz)",
             xlim=(float(gains2.min()), float(gains2.max())),
             ylim=(float(freqs.min()), float(freqs.max())),
         )
-        ax.legend(loc="best")
+        ax.legend(loc="upper left")
 
         # 4. Return the photon-number calibration for later analysis.
         return AcStarkAnalysis(ac_stark_coeff=float(ac_coeff))
@@ -446,10 +446,8 @@ def _plot_populations(
         figsize=(11, 4),
         layout="constrained",
     )
-    quantity = (
-        "readout-corrected populations" if corrected else "classified populations"
-    )
-    fig.suptitle(f"AC Stark scan · qubit · {quantity}")
+    correction = " · Readout corrected" if corrected else ""
+    fig.suptitle(f"Single-shot AC Stark scan · Populations{correction}")
     for index, (ax, state) in enumerate(
         zip(fig.axes, ("g", "e", "other"), strict=True)
     ):

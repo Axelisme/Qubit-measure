@@ -128,7 +128,7 @@ _SCAN_AXIS = VariableAxisSpec(
 _MOMENT_COLUMNS = (0, 1, 2, 3, 4, 5)
 _XLABEL = "Tone 1 pulse duration (µs)"
 _YLABEL = "Mean IQ on principal axis (a.u.)"
-_TITLE = "Dual-tone reset · qubit · IQ projection"
+_TITLE = "Dual-tone reset"
 
 
 def _restore(data: GroupedLoadData[LengthCfg]) -> LengthResult:
