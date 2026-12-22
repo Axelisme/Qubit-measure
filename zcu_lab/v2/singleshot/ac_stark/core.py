@@ -373,8 +373,9 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
             color="tab:orange",
             label="Linear Stark fit",
         )
+        correction = "" if corrected is populations else " · Readout corrected"
         ax.set(
-            title=f"Single-shot AC Stark scan · Resonance shift\n"
+            title=f"Single-shot AC Stark scan · Resonance shift{correction}\n"
             f"Photon calibration = {ac_coeff:.3g} photons / gain² · R² = {r2}",
             xlabel="Squared cavity Stark gain (a.u.²)",
             ylabel="Qubit probe RF frequency (MHz)",

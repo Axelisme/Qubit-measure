@@ -12,6 +12,7 @@ from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.fitting.multi_decay import fit_dual_transition_rates
+from zcu_tools.analysis.shot_uncertainty import class_probability_covariance
 from zcu_tools.analysis.singleshot import correct_populations
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import DataVariable
@@ -38,7 +39,7 @@ from zcu_tools.program.v2 import (
 from zcu_tools.program.v2.modules.readout import require_circle_classifiers
 from zcu_tools.progress_bar import make_pbar
 
-from zcu_lab.v2.support import live_line
+from zcu_lab.v2.support import live_errorbar
 
 
 @dataclass(frozen=True)
@@ -56,20 +57,15 @@ class T1WithToneSweepResult:
 
 
 def complete_sweep_populations(
-    result: T1WithToneSweepResult, confusion_matrix: NDArray[np.float64] | None
+    result: T1WithToneSweepResult,
 ) -> tuple[NDArray[np.bool_], NDArray[np.float64]]:
-    """Return a complete-row mask and the corresponding g/e/Other fractions.
+    """Return a complete-row mask and those rows' classified g/e/Other fractions.
 
-    Normalize counts and exclude outer rows with any missing fraction. Correct
-    complete rows with the optional 3×3 readout matrix in g/e/Other order.
-    Invalid matrices raise; a nonfinite solve falls back to classified fractions.
+    Normalize counts and exclude outer rows with any missing fraction.
     """
     populations = result.counts / result.counts.sum(axis=-1, keepdims=True)
     complete = np.all(np.isfinite(populations), axis=(1, 2, 3))
-    corrected = correct_populations(
-        populations[complete], confusion_matrix, fallback_on_nonfinite=True
-    )
-    return complete, corrected
+    return complete, populations[complete]
 
 
 def population_map_grid(
@@ -124,7 +120,13 @@ def _draw_population_maps(
     populations: NDArray[np.float64],
     xlabel: str,
 ) -> list[QuadMesh]:
-    """Draw six maps in preparation/state order, leaving NaN cells blank."""
+    """Draw six population maps on figure's 2×3 shared axes and add one colorbar.
+
+    populations has shape (x, 2, length, 3) for start g/e and final g/e/Other;
+    centers and lengths are ascending. Label the panels and x axis, set the
+    limits, and leave NaN cells blank. Return the maps in row order: start g
+    with final g, e, Other, then start e.
+    """
     x_edges, length_edges = mesh_edges(centers), mesh_edges(lengths)
     axes = figure.axes
     meshes = []
@@ -310,7 +312,10 @@ def tone_sweep_axes[CfgT: T1WithToneSweepCommonCfg](
 class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
     Experiment[T1WithToneSweepResult, CfgT]
 ):
-    """Share acquisition and the live view; subclasses own Analyze."""
+    """Share acquisition, the live view and the Analyze fit and figures.
+
+    Subclasses choose the swept field, its display coordinate and the options.
+    """
 
     _scan_field: ClassVar[Literal["gain", "freq"]]
     _scan_label: ClassVar[str]
@@ -326,8 +331,17 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
         *,
         plots: Plots,
     ) -> None:
-        """Fit complete rows and publish maps and rates at the same display coordinates."""
-        complete, populations = complete_sweep_populations(result, confusion_matrix)
+        """Fit complete rows and publish maps and rates at the same display coordinates.
+
+        Correct the fractions with the optional 3×3 readout matrix in g/e/Other
+        order; both titles say when it was applied. Invalid matrices raise. A
+        nonfinite solve keeps the classified fractions.
+        """
+        complete, classified = complete_sweep_populations(result)
+        populations = correct_populations(
+            classified, confusion_matrix, fallback_on_nonfinite=True
+        )
+        correction = "" if populations is classified else " · Readout corrected"
         centers, maps = population_map_grid(xs, complete, populations, xlabel)
         rates, covariances = fit_transition_rates(result.lengths, populations)
         x_edges = mesh_edges(centers)
@@ -341,11 +355,11 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
             sharex=True,
             sharey=True,
         )
-        figure.suptitle(f"{self._title} · Populations")
+        figure.suptitle(f"{self._title} · Populations{correction}")
         _draw_population_maps(figure, centers, result.lengths, maps, xlabel)
 
         fit, ax = plots.subplots(num="fit", figsize=(12, 9), layout="constrained")
-        fit.suptitle(f"{self._title} · Transition rates")
+        fit.suptitle(f"{self._title} · Transition rates{correction}")
         plot_rate_panel(ax, xs[complete], rates, covariances, ("ge", "eg", "eo", "go"))
         max_rate = np.nanmax(rates[:, [0, 1, 2, 4]]).item()
         ax.set(
@@ -401,7 +415,7 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
         lines = []
         for ax, start in ((ax_g, "g"), (ax_e, "e")):
             ax.set(title=f"Start {start}", ylabel="Population", ylim=(0.0, 1.0))
-            lines.append(live_line(ax, num_lines=3))
+            lines.append(live_errorbar(ax, num_lines=3))
             for line, label in zip(ax.lines, ("P(g)", "P(e)", "P(other)"), strict=True):
                 line.set_label(label)
             ax.legend(loc="upper right")
@@ -470,11 +484,13 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
                 start, state = divmod(j, 3)
                 mesh.set_array(populations[map_x, start, map_t, state].T)
             i = current_index
+            covariance = class_probability_covariance(counts[i])
+            sem = np.sqrt(np.diagonal(covariance, axis1=-2, axis2=-1))
             title.set_text(f"{self._title} · Latest row {row_format.format(xs[i])}")
             return (
                 *meshes,
-                *g_trace.set(lengths, populations[i, 0].T),
-                *e_trace.set(lengths, populations[i, 1].T),
+                *g_trace.set(lengths, populations[i, 0].T, sem[0].T),
+                *e_trace.set(lengths, populations[i, 1].T, sem[1].T),
                 title,
             )
 

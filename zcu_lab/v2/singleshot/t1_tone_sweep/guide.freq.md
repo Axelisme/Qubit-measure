@@ -17,9 +17,9 @@ For each frequency and exposure time: optional **Reset** → no pulse for g prep
 
 The joint fit evolves g/e/Other populations and yields transition rates in µs⁻¹. In the rate plot, Γ₀₁ and Γ₁₀ are g→e and e→g; Γ₀L and Γ₁L are rates into the Other class, not rates into a resolved energy level.
 
-During Run, `measurement` shows six population maps versus probe frequency and duration. `latest` shows two panels, one per preparation, for the frequency named in the title. Each panel shows the measured g, e and Other fractions versus duration.
+During Run, `measurement` shows six population maps versus probe frequency and duration. `latest` shows two panels, one per preparation, for the frequency named in the title. Each panel shows the classified g, e and Other fractions versus duration, with shot SEM bars.
 
-Analyze reads the saved cfg for readout correction, not the parameter capture or the current form. If the cfg is missing, Analyze fits the classified fractions without correction. A singular saved matrix or a solve that returns a nonfinite value at a measured point logs a warning and also leaves the fractions uncorrected.
+Analyze reads the saved cfg for readout correction, not the parameter capture or the current form. If the cfg is missing, Analyze fits the classified fractions without correction. A singular saved matrix or a solve that returns a nonfinite value at a measured point logs a warning and also leaves the fractions uncorrected. Both Analyze titles end with `Readout corrected` only when the correction was applied.
 
 Analyze publishes the maps as `populations`. Like `measurement`, the upper row starts from g and the lower row from e. The columns show final g, e and Other. Probe length (µs) increases upward. Read the population from the shared 0–1 colorbar, not as shot SEM. Cells meet halfway between adjacent coordinates in the recorded grid, so unequal steps produce unequal cell widths or heights. The color between measurements does not add a data point. When there is only one sweep coordinate, the column width is for display only. Incomplete sweep rows leave blank columns and have no rate marker.
 
