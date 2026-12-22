@@ -286,7 +286,7 @@ def fit_decay_fringe(
     if at_limit and fixed[2] is None:
         try:
             undamped, undamped_cov = fitcos(
-                xs, real_signals, fitparams=pOpt[:4], fixedparams=fixed[:4]
+                xs, real_signals, fitparams=list(pOpt[:4]), fixedparams=fixed[:4]
             )
         except AnalysisFailed:
             # The refit only refines the frequency; the damped fit stays valid.
