@@ -25,7 +25,6 @@ from zcu_tools.program.v2.simulation import (
     IntegratedRound,
     SimulationBinding,
     SimulationCallbacks,
-    SimulationClock,
     SimulationSoc,
     SimulationTiming,
 )
@@ -111,6 +110,7 @@ from zcu_tools.simulators.preparation_cache import PreparationCache
 from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
 from zcu_tools.simulators.readout_limits import ReadoutPhotonWarnings
 from zcu_tools.simulators.telemetry import RoutingTelemetry
+from zcu_tools.utils.clock import ExperimentClock
 
 # Fixed-size digests and state counts outlive the larger byte-bounded preparations.
 _MAX_DIMENSION_RECORDS = 256
@@ -893,7 +893,7 @@ class FTFSource:
         # The physical source survives session disconnects and registry renames.
         self._source_devices = devices.get_all_devices()
         self._effective_settings = settings
-        self._clock = SimulationClock() if options.clock is None else options.clock
+        self._clock = ExperimentClock() if options.clock is None else options.clock
         self._truth_log = options.truth_log
         self._drift: FTFCoherenceDrift | None = None
         self._pending_acquire = False
@@ -1285,9 +1285,9 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
     Each admitted acquire writes one bounded JSONL summary;
     persistence errors warn once without changing acquisition or RNG results.
     acquisition supplies FTFAcquisitionOptions; None uses its defaults.
-    acquisition.clock optionally injects one SimulationClock shared by admission
+    acquisition.clock optionally injects one ExperimentClock shared by admission
     and round duration accounting; None creates an environment clock. Successful rounds
-    credit unscaled physical seconds not spent on the wall clock, even with
+    settle unscaled physical duration against elapsed time, even with
     time_scale=0. acquisition.truth_log optionally selects the private drift JSONL file;
     None uses ~/.local/state/zcu-tools/simulation/ftf/<session>/truth.jsonl.
     history is borrowed across model generations; None keeps source-owned history.
@@ -1321,7 +1321,7 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
             )
         telemetry = _routing_telemetry(settings)
         options = FTFAcquisitionOptions() if acquisition is None else acquisition
-        sim_clock = SimulationClock() if options.clock is None else options.clock
+        sim_clock = ExperimentClock() if options.clock is None else options.clock
         coordinator = FTFSource(
             settings,
             devices,

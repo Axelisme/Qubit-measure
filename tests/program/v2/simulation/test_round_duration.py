@@ -13,7 +13,6 @@ from zcu_tools.program.v2.simulation import (
     IntegratedRound,
     SimulationBinding,
     SimulationCallbacks,
-    SimulationClock,
     SimulationSoc,
     SimulationTiming,
 )
@@ -21,6 +20,7 @@ from zcu_tools.program.v2.simulation.compiled import build_compiled_request
 from zcu_tools.simulate.boundary import (
     AcquireRequest,
     EnvironmentSnapshot,
+    RoundRequest,
     RoundSignals,
     RoundStatistics,
     SamplingIdentity,
@@ -29,6 +29,7 @@ from zcu_tools.simulate.boundary import (
 )
 from zcu_tools.simulate.evolution import Cancelled
 from zcu_tools.simulators.environment import white_noise
+from zcu_tools.utils.clock import ExperimentClock
 
 from tests.program._profiles import load_soccfg
 from tests.program._timeline import compile_modules
@@ -81,39 +82,32 @@ def request_for(binding: SimulationBinding, sequence: int) -> AcquireRequest:
     )
 
 
-@pytest.mark.parametrize(
-    "physical_s, elapsed_s",
-    [
-        (-1.0, 1.0),
-        (float("nan"), 1.0),
-        (float("inf"), 1.0),
-        (float("-inf"), 1.0),
-        (3.0, -1.0),
-        (3.0, float("nan")),
-        (3.0, float("inf")),
-        (3.0, float("-inf")),
-    ],
-)
-def test_simulation_clock_rejects_invalid_durations_without_advancing(
-    physical_s: float, elapsed_s: float
-) -> None:
-    wall_clock = Clock()
-    sim_clock = SimulationClock(monotonic=wall_clock.monotonic)
-    sim_clock.complete_round(3.0, 1.0)
-    wall_clock.now = 10.0
-    before = sim_clock.now()
+def test_slow_round_spends_credit_from_fast_round(clock: Clock) -> None:
+    sim_clock = ExperimentClock(monotonic=clock.monotonic)
+    work = iter((0.01, 0.3, 0.5))
 
-    with pytest.raises(ValueError, match="finite and nonnegative"):
-        sim_clock.complete_round(physical_s, elapsed_s)
+    def execute(_request: RoundRequest) -> RoundSignals:
+        clock.now += next(work)
+        return RoundSignals(())
 
-    assert sim_clock.now() == before
+    binding = SimulationBinding(
+        lambda: EnvironmentSnapshot("synthetic", "test", ()),
+        execute,
+        backend_version="test",
+        timing=SimulationTiming(clock=sim_clock),
+    )
+    with binding.acquire() as sequence:
+        request = request_for(binding, sequence)
+        for index, expected in enumerate((0.2, 0.4, 0.81)):
+            binding.sample_round(request, index)
+            assert sim_clock.now() == pytest.approx(expected)
 
 
 @pytest.mark.parametrize(
     "scale, work", [(1.0, 0.02), (0.1, 0.002), (0.0, 0.02), (0.0, 0.3)]
 )
-def test_simulation_clock_preserves_physical_rounds_and_idle(clock: Clock, scale, work):
-    sim_clock = SimulationClock(monotonic=clock.monotonic)
+def test_round_clock_preserves_physical_rounds_and_idle(clock: Clock, scale, work):
+    sim_clock = ExperimentClock(monotonic=clock.monotonic)
 
     def execute(_request):
         clock.now += work
@@ -136,9 +130,7 @@ def test_simulation_clock_preserves_physical_rounds_and_idle(clock: Clock, scale
 
 
 def test_simulation_clock_does_not_credit_cancelled_or_failed_rounds(clock: Clock):
-    from zcu_tools.program.v2.simulation import SimulationClock
-
-    sim_clock = SimulationClock(monotonic=clock.monotonic)
+    sim_clock = ExperimentClock(monotonic=clock.monotonic)
     cancel = Event()
 
     def execute(_request):
@@ -182,7 +174,7 @@ def test_required_raw_rejects_decimated_request_before_sampling(clock: Clock):
         calls.append("execute")
         return RoundSignals(())
 
-    sim_clock = SimulationClock(monotonic=monotonic)
+    sim_clock = ExperimentClock(monotonic=monotonic)
     binding = SimulationBinding(
         capture,
         execute,
@@ -207,13 +199,15 @@ def test_required_raw_gets_credit_only_after_acceptance(
     clock: Clock, stop_before_publish
 ):
     stop = Event()
-    sim_clock = SimulationClock(monotonic=clock.monotonic)
+    sim_clock = ExperimentClock(monotonic=clock.monotonic)
     outcomes = []
     raw_clock = []
 
     class LegacyRaw:
         def materialize(self, reps, avg_level):
-            raw_clock.append(sim_clock.now())
+            with pytest.raises(RuntimeError):
+                sim_clock.now()
+            raw_clock.append(clock.monotonic())
             clock.now += 0.04
             if stop_before_publish:
                 stop.set()

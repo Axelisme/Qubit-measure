@@ -19,7 +19,6 @@ from zcu_tools.program.v2.simulation import (
     IntegratedRound,
     SimulationBinding,
     SimulationCallbacks,
-    SimulationClock,
     SimulationSoc,
     SimulationTiming,
 )
@@ -100,6 +99,7 @@ from zcu_tools.simulators.single_fluxonium.environment.template import (
     validate_readout_layout,
 )
 from zcu_tools.simulators.telemetry import RoutingTelemetry, sum_stage_seconds
+from zcu_tools.utils.clock import ExperimentClock
 
 _BACKEND_VERSION = "single-fluxonium-chain-v2"
 
@@ -166,7 +166,7 @@ class SingleFluxoniumRuntimeOptions:
         unknown names raise when the source is constructed.
     history: borrowed routing history for every rebuilt ModelSource. None lets
         each ModelSource own its history. Clearing it invalidates preparation reuse.
-    clock: shared environment SimulationClock; source never closes/resets it.
+    clock: shared environment ExperimentClock; source never closes/resets it.
         None creates a standalone clock. All qubits in an environment can share it.
     truth_log: private JSONL file path, or None for a fresh session directory
         under ~/.local/state/zcu-tools/simulation/single-fluxonium. Only enabled
@@ -177,7 +177,7 @@ class SingleFluxoniumRuntimeOptions:
     """
 
     engine: Engine | None = None
-    clock: SimulationClock | None = None
+    clock: ExperimentClock | None = None
     truth_log: Path | None = None
     history: routing.RoutingHistory | None = None
     families: Collection[str] | None = None
@@ -250,7 +250,7 @@ class SingleFluxoniumSource:
         )
         self._photon_warnings = ReadoutPhotonWarnings()
         self._photon_prepared_keys: set[bytes] = set()
-        self._clock = SimulationClock() if runtime.clock is None else runtime.clock
+        self._clock = ExperimentClock() if runtime.clock is None else runtime.clock
         self._truth_log = runtime.truth_log
         self._drift: CoherenceDrift | None = None
         self._effective_settings = settings
@@ -860,7 +860,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
     *,
     soccfg: QickConfig,
     workers: int = 1,
-    clock: SimulationClock | None = None,
+    clock: ExperimentClock | None = None,
     truth_log: Path | None = None,
     history: routing.RoutingHistory | None = None,
     families: Collection[str] | None = None,
@@ -921,7 +921,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
             ),
             progress=False,
         )
-        sim_clock = SimulationClock() if clock is None else clock
+        sim_clock = ExperimentClock() if clock is None else clock
         readout_limit = readout_limit_policy(readout_preset)
         source = SingleFluxoniumSource(
             settings,

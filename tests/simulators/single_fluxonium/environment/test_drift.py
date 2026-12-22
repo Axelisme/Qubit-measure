@@ -12,7 +12,6 @@ from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import (
     SimulationBinding,
-    SimulationClock,
 )
 from zcu_tools.simulate.boundary import AcquireRequest, ReadoutWindow
 from zcu_tools.simulate.evolution import capture_directory
@@ -22,6 +21,7 @@ from zcu_tools.simulators.single_fluxonium.environment import (
     SingleFluxoniumSource,
     single_fluxonium,
 )
+from zcu_tools.utils.clock import ExperimentClock
 
 from tests.core._simulation import TIME_BASE, tick_tuple
 from tests.program._profiles import profile_soccfg
@@ -76,7 +76,7 @@ def request_for(binding: SimulationBinding, sequence: int):
 
 
 @contextmanager
-def environment(config, root: Path, clock: SimulationClock):
+def environment(config, root: Path, clock: ExperimentClock):
     env = single_fluxonium(
         config,
         soccfg=profile_soccfg("single_fluxonium"),
@@ -95,7 +95,7 @@ def test_acquisition_freezes_loss_at_admission_and_dumps_effective_values(
 ):
     monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path / "capture-cache"))
     now = [100.0]
-    clock = SimulationClock(monotonic=lambda: now[0])
+    clock = ExperimentClock(monotonic=lambda: now[0])
     document = drift_settings().model_dump(mode="json")
     document["numerics"]["debug_capture"] = True
     with environment(parse_single_fluxonium(document), tmp_path, clock) as env:
@@ -146,7 +146,7 @@ def test_direct_source_samples_once_per_acquisition_and_changes_physical_rates(
     tmp_path: Path,
 ):
     now = [0.0]
-    clock = SimulationClock(monotonic=lambda: now[0])
+    clock = ExperimentClock(monotonic=lambda: now[0])
     config = drift_settings()
     with environment(config, tmp_path / "env", clock) as env:
         source = SingleFluxoniumSource(
@@ -191,7 +191,7 @@ def test_drift_stream_does_not_change_sampling_and_disabled_drift_writes_nothing
     tmp_path: Path,
 ):
     now = [0.0]
-    clock = SimulationClock(monotonic=lambda: now[0])
+    clock = ExperimentClock(monotonic=lambda: now[0])
     raw = []
     for name, sigma in (("static", None), ("drifting", 0.3)):
         config = drift_settings(sigma)
@@ -238,7 +238,7 @@ def test_drift_stream_does_not_change_sampling_and_disabled_drift_writes_nothing
 def test_truth_io_failure_releases_binding_admission(tmp_path: Path):
     blocked = tmp_path / "not-a-directory"
     blocked.write_text("occupied")
-    clock = SimulationClock(monotonic=lambda: 0.0)
+    clock = ExperimentClock(monotonic=lambda: 0.0)
     with environment(drift_settings(), blocked, clock) as env:
         for _ in range(2):
             with pytest.raises(FileExistsError), env.soc.binding.acquire():

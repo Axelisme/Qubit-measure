@@ -22,6 +22,7 @@ from zcu_tools.simulate.boundary import (
     RoundRequest,
     RoundSignals,
 )
+from zcu_tools.utils.clock import ClockInterval
 
 from ._envelope_pool import EnvelopePool
 from .clock import SimulationTiming
@@ -169,9 +170,10 @@ class SimulationBinding:
         synchronous waits check is_set at intervals of at most 10 ms and return
         early so the acquisition adapter applies its existing Stop policy.
 
-        timing.clock optionally shares an environment-owned SimulationClock. Successful
-        rounds credit the unscaled physical duration minus actual elapsed seconds,
-        including pacing. Cancelled/failed rounds add no offset. None leaves
+        timing.clock optionally shares an environment-owned ExperimentClock. Successful
+        rounds settle unscaled duration minus elapsed seconds including pacing,
+        spending at most the available balance. Cancellation and failure
+        preserve the balance. None leaves
         simulated time untracked. callbacks.on_begin optionally freezes environment
         inputs after readiness and before request construction. Errors propagate
         and release admission. It does not consume an acquire sequence on failure.
@@ -388,12 +390,10 @@ class SimulationBinding:
         within one 10 ms sleep interval and returns the borrowed result; the
         adapter applies its existing completed-round policy.
         """
-        result, started = self._sample_and_pace(request, index, cancel)
-        if self._clock is not None and (cancel is None or not cancel.is_set()):
-            self._clock.complete_round(
-                request_round_time_s(request), self._clock.now() - started
-            )
-        return result
+        with self._sampling(request, index, cancel) as (result, interval):
+            if interval is not None and cancel is not None and cancel.is_set():
+                interval.cancel()
+            return result
 
     @contextmanager
     def sampling_required_raw(
@@ -411,22 +411,39 @@ class SimulationBinding:
         """
         if request.mode != "integrated":
             raise ValueError("required raw shots need an integrated request")
-        result, started = self._sample_and_pace(request, index, cancel)
-        if not isinstance(result, IntegratedRound):
-            raise ValueError("required raw shots need an integrated round")
-        elapsed = 0.0 if self._clock is None else self._clock.now() - started
-        yield result
-        if cancel is not None and cancel.is_set():
-            raise Cancelled()
-        if self._clock is not None:
-            self._clock.complete_round(request_round_time_s(request), elapsed)
+        with self._sampling(request, index, cancel) as (result, _):
+            if not isinstance(result, IntegratedRound):
+                raise ValueError("required raw shots need an integrated round")
+            yield result
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()
+
+    @contextmanager
+    def _sampling(
+        self,
+        request: AcquireRequest,
+        index: int,
+        cancel: CancellationQuery | None,
+    ) -> Generator[tuple[IntegratedRound | RoundSignals, ClockInterval | None]]:
+        if self._clock is None:
+            yield self._sample_and_pace(request, index, cancel, None), None
+            return
+
+        with self._clock.interval(request_round_time_s(request)) as interval:
+            result = self._sample_and_pace(request, index, cancel, interval)
+            # Required raw validation can still veto settlement, but is not paced work.
+            interval.finish_timing()
+            yield result, interval
 
     def _sample_and_pace(
-        self, request: AcquireRequest, index: int, cancel: CancellationQuery | None
-    ) -> tuple[IntegratedRound | RoundSignals, float]:
-        timed = self._time_scale > 0 or self._clock is not None
-        now = time.monotonic if self._clock is None else self._clock.now
-        started = now() if timed else 0.0
+        self,
+        request: AcquireRequest,
+        index: int,
+        cancel: CancellationQuery | None,
+        interval: ClockInterval | None,
+    ) -> IntegratedRound | RoundSignals:
+        if interval is None and self._time_scale > 0:
+            interval = ClockInterval(time.monotonic)
         round_request = RoundRequest(
             request, self.capture_snapshot(), index, cancel=cancel
         )
@@ -437,14 +454,14 @@ class SimulationBinding:
             or (request.mode == "decimated" and isinstance(result, RoundSignals))
         ):
             raise ValueError(f"backend result does not match {request.mode} mode")
-        if self._time_scale > 0:
+        if self._time_scale > 0 and interval is not None:
             target = self._time_scale * request_round_time_s(request)
-            remaining = target - (now() - started)
+            remaining = target - interval.elapsed_s()
             if cancel is None:
                 if remaining > 0:
                     time.sleep(remaining)
             else:
                 while remaining > 0 and not cancel.is_set():
                     time.sleep(min(remaining, 0.01))
-                    remaining = target - (now() - started)
-        return result, started
+                    remaining = target - interval.elapsed_s()
+        return result

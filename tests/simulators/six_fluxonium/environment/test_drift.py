@@ -9,11 +9,11 @@ import numpy as np
 import pytest
 from zcu_tools.cfg_model import MuxReadoutTone
 from zcu_tools.program.v2.modules.readout import MuxReadoutCfg
-from zcu_tools.program.v2.simulation import SimulationClock
 from zcu_tools.simulate.boundary import AcquireRequest, ReadoutWindow, RoundRequest
 from zcu_tools.simulators.six_fluxonium.config import parse_six_fluxonium
 from zcu_tools.simulators.six_fluxonium.environment import six_fluxonium
 from zcu_tools.simulators.six_fluxonium.environment.runtime import SixFluxoniumSource
+from zcu_tools.utils.clock import ExperimentClock
 
 from tests.core._simulation import TIME_BASE, tick_tuple
 from tests.program._profiles import profile_soccfg
@@ -69,7 +69,7 @@ def test_independent_streams_rebuild_from_root_seed_and_time_sequence(tmp_path):
     sequences = []
     for run in range(2):
         now = [0.0]
-        clock = SimulationClock(monotonic=lambda now=now: now[0])
+        clock = ExperimentClock(monotonic=lambda now=now: now[0])
         truth = tmp_path / f"run-{run}.jsonl"
         document = config.model_dump(mode="json")
         if run:
@@ -137,7 +137,7 @@ def routed_request(binding, sequence):
 @pytest.mark.sim
 def test_execute_routes_frozen_losses_across_points_and_rounds(tmp_path):
     now = [100.0]
-    clock = SimulationClock(monotonic=lambda: now[0])
+    clock = ExperimentClock(monotonic=lambda: now[0])
     config = drift_configuration()
     truth = tmp_path / "truth.jsonl"
     with environment(config, clock=clock, truth_log=tmp_path / "unused") as env:
@@ -168,7 +168,7 @@ def test_execute_routes_frozen_losses_across_points_and_rounds(tmp_path):
 
 @pytest.mark.sim
 def test_outer_round_credits_physical_duration_once_for_all_qubits(tmp_path):
-    clock = SimulationClock(monotonic=lambda: 100.0)
+    clock = ExperimentClock(monotonic=lambda: 100.0)
     truth = tmp_path / "truth.jsonl"
     with environment(drift_configuration(), clock=clock, truth_log=truth) as env:
         binding = env.soc.binding
@@ -205,7 +205,7 @@ def test_zero_amplitude_drift_preserves_sampling_and_drift_off_writes_nothing(
                 for parameter in qubit["drift"].values():
                     parameter["sigma"] = 0
         truth = tmp_path / f"{drift}.jsonl"
-        clock = SimulationClock(monotonic=lambda: 10.0)
+        clock = ExperimentClock(monotonic=lambda: 10.0)
         with environment(
             parse_six_fluxonium(document), clock=clock, truth_log=truth
         ) as env:

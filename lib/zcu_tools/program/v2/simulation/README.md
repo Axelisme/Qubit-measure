@@ -98,17 +98,17 @@ Backend 用 `RoundSignals` 交各 ADC 的 float64 `(execution, read, sample, 2)`
 
 當輪 numeric backend 或必要 raw 可拋 `Cancelled`，不用先改 caller flag。原生 mixin 傳遞錯誤；框架 mixin 對當輪中斷通知 `EarlyStopMixin`，不把中斷當完成輪，也不設定 caller flag。Readiness 等待若遇 Stop，框架在耗用 RNG 序號前以零輪報 `StoppedPartialAcquireError`。一般的[框架零輪判定](../../README.md#完成輪與停止)在 finalize；其中斷發布邊界見 [ADR-0083](../../../../../docs/adr/0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)。
 
-必要 raw 失敗或發布前取消時保留前一完成輪和 index。Compact totals 在最後 Stop 檢查後才入平均並更新 deferred raw。必要 raw 成功且通過同一檢查後才發布，兩路都在完成輪時加 clock credit。發布後才看見 Stop 不回滾結果；框架仍交這輪給 hook，不再開始新一輪。若只有 pacing 被打斷，積分不把這輪入帳，decimated 保留已成功計算的 trace。原生 decimated 遇 backend `Cancelled` 則向 caller 拋出；框架 decimated 仍以已完成的 traces 平均，零輪報錯。其他 backend／驗證、reducer 或 hook 的錯誤照常傳出。
+必要 raw 失敗或發布前取消時保留前一完成輪和 index。Compact totals 在最後 Stop 檢查後才入平均並更新 deferred raw。必要 raw 成功且通過同一檢查後才發布，兩路都在完成輪時結算時鐘。發布後才看見 Stop 不回滾結果；框架仍交這輪給 hook，不再開始新一輪。若只有 pacing 被打斷，積分不把這輪入帳，decimated 保留已成功計算的 trace。原生 decimated 遇 backend `Cancelled` 則向 caller 拋出；框架 decimated 仍以已完成的 traces 平均，零輪報錯。其他 backend／驗證、reducer 或 hook 的錯誤照常傳出。
 
 ### Round pacing
 
-[`SimulationTiming(time_scale=...)`](clock.py) 用 `time_scale * request_round_time_s(request)` 當一輪目標秒數。Binding 扣掉 snapshot 與 numeric execute 所用時間，只等正的剩餘量；啟動、編譯 request、raw 物化和 round hook 不計。失敗不等；有 Stop query 時 pacing 的每次 sleep 至多 10 ms，這不是整個取數的 Stop 延遲保證。`1.0` 跟物理時長；`0.0`（通用預設）關閉 pacing。正倍率即使沒注入 `SimulationClock` 仍用 `time.monotonic` 量經過時間；倍率為零且沒注入 clock 才不讀輪次時間。實際處理可超過目標。各模型設定不由 Program 決定。
+[`SimulationTiming(time_scale=...)`](clock.py) 用 `time_scale * request_round_time_s(request)` 當一輪目標秒數。Binding 扣掉 snapshot 與 numeric execute 所用時間，只等正的剩餘量；啟動、編譯 request、raw 物化和 round hook 不計。失敗不等；有 Stop query 時 pacing 的每次 sleep 至多 10 ms，這不是整個取數的 Stop 延遲保證。`1.0` 跟物理時長；`0.0`（通用預設）關閉 pacing。正倍率即使沒注入 `ExperimentClock` 仍用 `time.monotonic` 量經過時間；倍率為零且沒注入 clock 才不讀輪次時間。實際處理可超過目標。各模型設定不由 Program 決定。
 
 [`request_round_time_s`](round_time.py) 以 Python int 加總掃描各點的 ticks 與每點一次 relax，再乘 reps。總和可超過 int64，最後才用 `TimeBase.seconds`。原生路徑要同時涵蓋已執行的 shot tail 與物理 ADC／pulse 結尾；QICK 沒發 shot tail delay 時不另補 relax。界線與理由見 [ADR-0084〈模擬 round 時長〉及〈原生 QICK shot 時長下界〉](../../../../../docs/adr/0084-simulation-integer-time-base.md#模擬-round-時長)。
 
 ### Completed round credit
 
-Binding 可用環境提供的 `SimulationClock`。Credit 為 `max(0, 未縮放的物理秒數 - snapshot、execute 與 pacing 的經過秒數)`。Clock 可用自訂 `monotonic`，兩輪之間時間自然前進。必要 raw 的驗證與物化不算經過秒數，且要成功通過最後 Stop 檢查才加 credit。未配置 clock 時不追蹤物理時間；實例見 [FTF acquisition clock](../../../simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)。
+Binding 使用環境提供的 [`ExperimentClock`](../../../utils/README.md#實驗時鐘)，每輪依未縮放物理秒數結算。計時從 snapshot 開始，包含 execute 與 pacing。輪內只讀基礎耗時，不能查實驗時間。必要 raw 的驗證與物化在計時結束後進行，通過最後 Stop 檢查才結算。取消或失敗保留原餘額。未配置 clock 時不追蹤物理時間。見 [FTF acquisition clock](../../../simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)。
 
 ### Raw materialization timing
 
