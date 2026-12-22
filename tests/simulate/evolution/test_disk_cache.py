@@ -240,6 +240,10 @@ def test_unreadable_source_directory_stops_import_instead_of_omitting_sources(
     (directory / "callee.py").write_text("CONSTANT = 1\n")
     directory.chmod(0o100)
     try:
+        if os.access(directory, os.R_OK):
+            pytest.skip(
+                "this user, such as root, can read directories without permission"
+            )
         process = launch(copied_package, tmp_path / "cache")
         assert process.returncode != 0
         assert "PermissionError" in process.stderr
