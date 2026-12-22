@@ -192,7 +192,7 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
             figsize=(10, 4.5),
             layout="constrained",
         )
-        figure.suptitle("Reset check · qubit · classified populations")
+        figure.suptitle("Single-shot reset check")
         viewers = [live_errorbar(ax, num_lines=POPULATION_COUNT) for ax in figure.axes]
         for ax, branch in zip(figure.axes, BRANCH_LABELS, strict=True):
             ax.set(
@@ -205,7 +205,7 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
             ):
                 line.set(label=f"P({state})", color=color, marker="o", markersize=3)
                 bars.set_color(color)
-            ax.legend(loc="best")
+            ax.legend(loc="upper right")
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]):
@@ -312,12 +312,8 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
             figsize=(10, 4.5),
             layout="constrained",
         )
-        quantity = (
-            "classified populations"
-            if confusion_matrix is None
-            else "readout-corrected populations"
-        )
-        fig.suptitle(f"Reset check · qubit · {quantity}")
+        correction = "" if confusion_matrix is None else " · Readout corrected"
+        fig.suptitle(f"Single-shot reset check{correction}")
         order = np.argsort(result.gains)
         for branch, ax in enumerate(fig.axes):
             for outcome, (state, color) in enumerate(_STATES):
@@ -336,7 +332,14 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
                 ylabel="Outcome probability",
                 title=BRANCH_LABELS[branch],
             )
-            ax.legend(loc="best", title="Data ± shot SEM")
+            if branch == 1:  # Reset only has no Rabi oscillations.
+                ax.legend(loc="center left", title="Data ± shot SEM")
+            else:
+                ax.legend(
+                    loc="upper center",
+                    bbox_to_anchor=(0.5, -0.11),
+                    title="Data ± shot SEM",
+                )
 
         ax_reset = fig.axes[1]
         ax_reset.axvline(analysis.worst_sample_gain, color="0.35", linestyle=":")
