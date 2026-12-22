@@ -639,17 +639,14 @@ def test_custom_grid_keeps_its_demodulation_after_standard_grid_warms_cache():
     shifted = ShiftedGrid(
         grid.times_ns, grid.demodulation_frequency_ghz, grid.phase_rad
     )
-    readout = adc.ProjectionReadout(np.ones(1), (np.array([[1.0, 0.0, 0.0]]),))
-    identity = SamplingIdentity(17)
     cache = adc.EventPlanCache(max_bytes=2**20)
 
     def shots(receiver, shared):
         changed = replace(event, grids=(receiver,))
-        prepared = adc.PreparedRawShots(
-            readout, {0: replace(content, events=((changed,),))}, reps=4
-        )
+        data = replace(content, events=((changed,),))
+        prepared = prepare(np.array([1.0, 0, 0]), {0: data}, reps=4)
         owner = adc.RawPlanOwner(cache=shared)
-        return owner.bind(prepared, identity).materialize(4, 0)[0]
+        return owner.bind(prepared, SamplingIdentity(17)).materialize(4, 0)[0]
 
     standard = shots(grid, cache)
     expected = shots(shifted, None)
@@ -672,14 +669,12 @@ def test_shared_event_tables_follow_inputs_not_sampling_identity(monkeypatch):
     content = batch(model())
     (event,) = content.events[0]
     (pulse,) = event.pulses
-    readout = adc.ProjectionReadout(np.ones(1), (np.array([[1.0, 0.0, 0.0]]),))
 
     def draw(phase, seed):
         nonlocal calls
         changed = replace(event, pulses=(replace(pulse, phase_rad=phase),))
-        prepared = adc.PreparedRawShots(
-            readout, {0: replace(content, events=((changed,),))}, reps=4
-        )
+        data = replace(content, events=((changed,),))
+        prepared = prepare(np.array([1.0, 0, 0]), {0: data}, reps=4)
         identity = SamplingIdentity(seed)
         expected = prepared.bind(identity).materialize(4, 0)[0]
         calls = 0

@@ -165,7 +165,7 @@ def test_warm_acquire_publishes_only_the_completed_round_after_input_change(
         ).build("changed")
     )
     before = incident_work.calls
-    builder.build().acquire(env.soc, **options)
+    builder.build().acquire(env.soc, threshold=0.0, remove_offset=False, progress=False)
     assert incident_work.calls > before
     stop = Event()
     published = []
