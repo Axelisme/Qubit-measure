@@ -128,13 +128,13 @@ class StirapDelayCfg(ConfigBase):
 
 def _population_title(confusion: Centroid3Summary) -> str:
     if confusion.confusion_matrix is None:
-        return "STIRAP delay · g → f · classified populations"
+        return "STIRAP delay"
     condition = confusion.condition_number
     minimum = confusion.minimum_singular_value
     condition_text = "unavailable" if condition is None else f"{condition:.3g}"
     minimum_text = "unavailable" if minimum is None else f"{minimum:.3g}"
     return (
-        "STIRAP delay · g → f · preparation-label fractions\n"
+        "STIRAP delay · Readout corrected\n"
         f"Readout condition number: {condition_text} · Minimum singular value: {minimum_text}"
     )
 
@@ -183,12 +183,12 @@ class StirapDelayExp(Experiment[StirapDelayResult, StirapDelayCfg]):
         ax.set(
             xlabel="Stokes lead (µs)",
             ylabel="Measured label fraction",
-            title="STIRAP delay · g → f · measured fractions",
+            title="STIRAP delay",
         )
         viewer = live_errorbar(ax, num_lines=len(STATE_LABELS))
         for line, state in zip(ax.lines, STATE_LABELS, strict=True):
             line.set(marker="o", markersize=3, label=f"{state} label")
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=3)
+        ax.legend(loc="upper right", ncols=3)
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]):
@@ -291,7 +291,7 @@ class StirapDelayExp(Experiment[StirapDelayResult, StirapDelayCfg]):
                     label=f"{state} label",
                 )
             ax.set_ylabel(f"{label} label fraction")
-        fig.axes[0].legend(loc="upper center", bbox_to_anchor=(0.5, 1.16), ncols=3)
+        fig.axes[0].legend(loc="upper right", ncols=3)
         peak_ax = fig.axes[-1]
         peak_ax.set_xlabel("Stokes lead (µs)")
         if peak is not None and peak_value is not None and peak_lead is not None:

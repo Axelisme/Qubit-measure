@@ -131,7 +131,11 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         # Draw in coordinate order while keeping acquisition randomized.
         plot_order = np.argsort(jpa_freqs)
         fig, ax = context.plots.subplots(num="measurement")
-        ax.set(xlabel="JPA Frequency (MHz)", ylabel="g/e SNR (a.u.)")
+        ax.set(
+            title="JPA pump frequency",
+            xlabel="JPA Frequency (MHz)",
+            ylabel="g/e SNR (a.u.)",
+        )
         line = live_line(ax)
         ax.lines[0].set_marker("o")
 
@@ -230,10 +234,11 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             ls="--",
             label=f"best JPA frequency = {best_jpa_freq:.2f} MHz",
         )
+        ax.set_title("JPA pump frequency")
         ax.set_xlabel("JPA Frequency (MHz)")
         ax.ticklabel_format(axis="x", useOffset=False)
         ax.set_ylabel("g/e SNR (a.u.)")
-        ax.legend()
+        ax.legend(loc="upper right")
         ax.grid(True)
         fig.tight_layout()
 

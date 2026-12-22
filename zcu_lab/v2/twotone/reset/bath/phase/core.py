@@ -131,7 +131,7 @@ _SCAN_AXIS = VariableAxisSpec(field_name="phases", label="Phase", unit="deg")
 _MOMENT_COLUMNS = (0, 1, 2, 3, 4, 5)
 _XLABEL = "Tomography π/2 phase (deg)"
 _YLABEL = "Mean IQ on principal axis (a.u.)"
-_TITLE = "Bath reset phase · qubit · IQ projection"
+_TITLE = "Bath reset phase"
 
 
 def _restore(data: GroupedLoadData[PhaseCfg]) -> PhaseResult:

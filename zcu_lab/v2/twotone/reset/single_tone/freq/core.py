@@ -28,7 +28,7 @@ from zcu_tools.utils.process import rotate2real
 
 from zcu_lab.v2.support import live_line
 
-_TITLE = "Single-tone reset resonance · qubit · IQ projection"
+_TITLE = "Single-tone reset resonance"
 _XLABEL = "Reset drive RF frequency (MHz)"
 _YLABEL = "Mean IQ on principal axis (a.u.)"
 
@@ -222,7 +222,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             label=f"Reset RF = {freq:.3f} ± {freq_err:.2g} MHz\nFWHM = {fwhm:.3g} ± {fwhm_err:.2g} MHz",
         )
         ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=2)
+        ax.legend(loc="upper right", ncols=2)
 
         fig.tight_layout()
 

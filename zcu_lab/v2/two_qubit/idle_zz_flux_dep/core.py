@@ -273,7 +273,7 @@ _MIN_FRINGE_F = 8
 def _draw_title(fig: Figure) -> None:
     # An explicit y would stop the layout from reserving room for the title.
     fig.suptitle(
-        "Idle ZZ · Coupler bias", x=0.08, ha="left", fontsize=22, fontweight="bold"
+        "Idle ZZ versus coupler bias", x=0.08, ha="left", fontsize=22, fontweight="bold"
     )
 
 

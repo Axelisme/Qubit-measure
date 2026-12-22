@@ -174,7 +174,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         # 3. Show the measured G/E/Other fractions in classifier order.
 
         figure, ax = context.plots.subplots(num="measurement", layout="constrained")
-        figure.suptitle("MIST gain scan · qubit · classified populations")
+        figure.suptitle("MIST gain scan")
         ax.set(xlabel="MIST drive gain (a.u.)", ylabel="Outcome probability")
         viewer = live_errorbar(ax, num_lines=POPULATION_COUNT)
         for line, bars, label, color in zip(
@@ -186,7 +186,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         ):
             line.set(label=label, color=color, marker="o", markersize=3)
             bars.set_color(color)
-        figure.legend(loc="outside lower center", ncols=3)
+        ax.legend(loc="upper right", ncols=3)
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]):
@@ -292,16 +292,12 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
                 label=label,
                 color=color,
             )
-        quantity = (
-            "classified populations"
-            if confusion_matrix is None
-            else "readout-corrected populations"
-        )
+        correction = "" if confusion_matrix is None else " · Readout corrected"
         ax.set(
-            title=f"MIST gain scan · qubit · {quantity}",
+            title=f"MIST gain scan{correction}",
             xlabel=xlabel,
             ylabel="Outcome probability",
         )
-        ax.legend(loc="best", title="Data ± shot SEM")
+        ax.legend(loc="upper right", title="Data ± shot SEM")
         if options.log_scale:
             ax.set_xscale("log")

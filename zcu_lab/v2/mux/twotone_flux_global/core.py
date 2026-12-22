@@ -179,9 +179,7 @@ def _plot_flux_maps_and_make_updater(
             1, 2, num=f"flux_{index}", figsize=(8, 4.5), layout="constrained"
         )
         heat_ax, line_ax = fig.axes
-        fig.suptitle(
-            f"Mux two-tone · Global DC scan · {tone_names[index]} · IQ contrast"
-        )
+        fig.suptitle(f"Mux two-tone · Global DC scan · {tone_names[index]}")
         heat_ax.set(xlabel=f"DC bias ({unit})", ylabel=rf_label)
         heat_ax.grid(False)
         line_ax.set(xlabel=rf_label, ylabel=iq_label)
@@ -193,7 +191,7 @@ def _plot_flux_maps_and_make_updater(
             marker="None", alpha=0.5, color="0.5", label="Previous bias"
         )
         line_ax.lines[1].set(label="Latest bias", marker="o", markersize=3, color="C0")
-        line_ax.legend(fontsize=10)
+        line_ax.legend(loc="upper right", fontsize=10)
         panels.append((fig, heatmap, line, line_ax.title))
 
     @plots.on_plot_thread

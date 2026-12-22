@@ -436,11 +436,11 @@ class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
         viewers = []
         for index in scan.indices:
             fig, ax = context.plots.subplots(num=f"measurement_{index}")
-            fig.suptitle(f"Mux length Rabi · {cfg.tones[index].name} · IQ contrast")
+            fig.suptitle(f"Mux length Rabi · {cfg.tones[index].name}")
             ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
             viewer = live_errorbar(ax)
             ax.lines[0].set(marker="o", markersize=3, label="Measured IQ ± shot SEM")
-            ax.legend()
+            ax.legend(loc="upper right")
             viewers.append(viewer)
             fig.show()
 
@@ -520,11 +520,11 @@ class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
         viewers = []
         for index in scan.indices:
             fig, ax = context.plots.subplots(num=f"measurement_{index}")
-            fig.suptitle(f"Mux length Rabi · {cfg.tones[index].name} · IQ contrast")
+            fig.suptitle(f"Mux length Rabi · {cfg.tones[index].name}")
             ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
             viewer = live_errorbar(ax)
             ax.lines[0].set(marker="o", markersize=3, label="Measured IQ ± shot SEM")
-            ax.legend()
+            ax.legend(loc="upper right")
             viewers.append(viewer)
             fig.show()
 
@@ -638,7 +638,7 @@ class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
                 num=f"fit_{index}", figsize=(7, 5), layout="constrained"
             )
             ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
-            fig.suptitle(f"Mux length Rabi · {tone} · IQ contrast")
+            fig.suptitle(f"Mux length Rabi · {tone}")
             real, sem = project_iq(
                 signal, None if moments is None else moments[row, finite]
             )
@@ -701,6 +701,6 @@ class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
             else:
                 _plot_len_fit(ax, xs, params, outcome, decay=options.decay)
                 outcomes.append(outcome)
-            fig.legend(loc="outside lower center", ncols=3)
+            ax.legend(loc="upper right", ncols=3)
         # 6. Preserve each tone's pi/pi2 lengths, frequency and quality, or its failure reason.
         return tuple(outcomes)

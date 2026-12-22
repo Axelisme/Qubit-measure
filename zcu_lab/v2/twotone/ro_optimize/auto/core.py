@@ -113,7 +113,7 @@ def _figure(plots: Plots, name: str) -> Callable[[AutoSearchView], None]:
     bottom_right.set(xlabel="Readout gain (a.u.)", ylabel="Readout length (µs)")
     top_right.set(xlabel="Iteration (0 = coarse look)", ylabel=score)
     axes.colorbar.set_ylabel(score)
-    fig.suptitle("Readout search · Resonator · IQ separation", y=0.98)
+    fig.suptitle("Readout search", y=0.98)
     note = fig.text(0.5, 0.935, "", ha="center", fontsize=10)
 
     @plots.on_plot_thread

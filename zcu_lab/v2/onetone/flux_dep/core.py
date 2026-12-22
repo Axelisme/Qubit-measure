@@ -161,7 +161,7 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
 
         # 3. Display magnitude, but retain complex IQ for each flux/frequency point.
         fig, _ = context.plots.subplots(2, 1, num="measurement", layout="constrained")
-        fig.suptitle("One-tone flux dependence · Resonator · IQ magnitude")
+        fig.suptitle("One-tone flux dependence")
         heat_ax, line_ax = fig.axes
         unit = "device units" if cfg.flux_unit == "native" else cfg.flux_unit
         heat_ax.set(xlabel=f"Flux bias ({unit})", ylabel="Readout RF frequency (MHz)")
@@ -248,7 +248,7 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
             else cfg.flux_unit
         )
         fig, ax = plots.subplots(num="pick", layout="constrained")
-        fig.suptitle("One-tone flux dependence · Resonator · IQ magnitude")
+        fig.suptitle("One-tone flux dependence")
         ax.set(
             xlabel=f"Flux bias ({unit})",
             ylabel="Readout RF frequency (MHz)",

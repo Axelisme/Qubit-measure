@@ -84,7 +84,7 @@ class LineFormat:
         self.lines = lines
 
         if any("label" in (kwargs or {}) for kwargs in self.line_kwargs):
-            ax.legend()
+            ax.legend(loc="upper right")
 
     def update(
         self,

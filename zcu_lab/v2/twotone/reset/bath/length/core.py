@@ -159,7 +159,7 @@ _MEAN_AXES = (
 )
 _XLABEL = "Qubit-tone duration (µs)"
 _CONTRAST_LABEL = "Opposite-phase IQ contrast (a.u.²)"
-_TITLE = "Bath reset duration · qubit · tomography"
+_TITLE = "Bath reset duration"
 
 
 def _restore(data: GroupedLoadData[LengthCfg]) -> LengthResult:
@@ -280,7 +280,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         viewer = live_errorbar(projection_ax, num_lines=4)
         for line, phase in zip(projection_ax.lines, _PHASES, strict=True):
             line.set_label(f"π/2 at {phase:g}°")
-        projection_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.25), ncols=4)
+        projection_ax.legend(loc="upper right", ncols=4)
 
         @plots.on_plot_thread
         def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
@@ -399,4 +399,4 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                 )
         i_ax.set_ylabel("Mean IQ real (a.u.)")
         q_ax.set(xlabel=_XLABEL, ylabel="Mean IQ imaginary (a.u.)")
-        q_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.25), ncols=4)
+        q_ax.legend(loc="upper right", ncols=4)

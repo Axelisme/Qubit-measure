@@ -126,6 +126,7 @@ class ScanT1WithToneExp(Experiment[ScanT1WithToneResult, ScanT1WithToneCfg]):
 
         # 2. Show the gain/time map and the five most recent gain rows.
         fig, _ = context.plots.subplots(1, 2, num="measurement")
+        fig.suptitle("T1 with tone sweep")
         heat_ax, line_ax = fig.axes
         heat_ax.set(xlabel="Test tone gain (a.u.)", ylabel="Time (µs)")
         line_ax.set(xlabel="Time (µs)", ylabel="Rotated IQ real (a.u.)")
@@ -141,7 +142,7 @@ class ScanT1WithToneExp(Experiment[ScanT1WithToneResult, ScanT1WithToneCfg]):
         for artist in line_ax.lines[:-1]:
             artist.set(marker="None", alpha=0.3, color="red")
         line_ax.lines[-1].set(label="current line", marker=".", color="C0")
-        line_ax.legend()
+        line_ax.legend(loc="upper right")
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.complex128]):
@@ -248,7 +249,7 @@ class ScanT1WithToneExp(Experiment[ScanT1WithToneResult, ScanT1WithToneCfg]):
         fig, _ = plots.subplots(num="fit", nrows=2, ncols=1, sharex=True)
         ax1, ax2 = fig.axes
 
-        fig.suptitle("T1 while readout")
+        fig.suptitle("T1 with tone sweep")
 
         ax1.set_ylabel("T1 (µs)")
         ax1.imshow(

@@ -234,7 +234,7 @@ class RamanGFExp(Experiment[RamanGFResult, RamanGFCfg]):
             figsize=(11, 4.8) if grid else (7, 5),
             layout="constrained",
         )
-        figure.suptitle("Raman spectroscopy · g → f · measured fractions")
+        figure.suptitle("Raman spectroscopy")
         shape = (len(detunings), len(gains))
         if grid:
             maps = [
@@ -278,7 +278,7 @@ class RamanGFExp(Experiment[RamanGFResult, RamanGFCfg]):
             lines = live_errorbar(ax, num_lines=len(STATE_LABELS))
             for line, state in zip(ax.lines, STATE_LABELS, strict=True):
                 line.set(marker="o", markersize=3, label=f"{state} label")
-            ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncols=3)
+            ax.legend(loc="upper right", ncols=3)
 
             @plots.on_plot_thread
             def update_trace(data: NDArray[np.float64]) -> tuple[Artist, ...]:
@@ -348,14 +348,14 @@ class RamanGFExp(Experiment[RamanGFResult, RamanGFCfg]):
                 centroid3_trace_sems(counts, confusion),
             )
         if corrected is None:
-            headline = "Raman spectroscopy · g → f · classified populations"
+            headline = "Raman spectroscopy"
         else:
             condition = confusion.condition_number
             minimum = confusion.minimum_singular_value
             condition_text = "unavailable" if condition is None else f"{condition:.3g}"
             minimum_text = "unavailable" if minimum is None else f"{minimum:.3g}"
             headline = (
-                "Raman spectroscopy · g → f · preparation-label fractions\n"
+                "Raman spectroscopy · Readout corrected\n"
                 f"Readout condition number: {condition_text} · Minimum singular value: {minimum_text}"
             )
         figure.suptitle(headline)
@@ -416,4 +416,4 @@ class RamanGFExp(Experiment[RamanGFResult, RamanGFCfg]):
                     label=f"{state} label",
                 )
             ax.set(xlabel=xlabel, ylabel=f"{label} label fraction")
-            ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=3)
+            ax.legend(loc="upper right", ncols=3)

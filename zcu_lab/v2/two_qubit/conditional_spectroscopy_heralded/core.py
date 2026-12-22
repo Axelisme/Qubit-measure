@@ -301,7 +301,7 @@ class HeraldedSpectroscopyExp(
         fig, ax = context.plots.subplots(
             num="spectra", figsize=(12, 9), layout="constrained"
         )
-        fig.suptitle("Heralded conditional spectroscopy · Qubit1, Qubit2", fontsize=15)
+        fig.suptitle("Heralded conditional spectroscopy", fontsize=15)
         _label_axes(ax, corrected=confusions is not None)
         traces = [
             live_errorbar(
@@ -435,7 +435,7 @@ class HeraldedSpectroscopyExp(
             gridspec_kw={"height_ratios": (2.5, 1)},
         )
         ax, table = fig.axes
-        fig.suptitle("Heralded conditional spectroscopy · Qubit1, Qubit2", fontsize=15)
+        fig.suptitle("Heralded conditional spectroscopy", fontsize=15)
         _label_axes(ax, corrected=confusions is not None)
         for state, fit in enumerate(fits):
             fitted = not isinstance(fit, str)

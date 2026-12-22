@@ -140,8 +140,8 @@ def show_mixture_fit(
             transform=iq_ax.transAxes,
         )
     iq_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.19), ncols=3)
-    phase_ax.legend(loc="best")
-    mag_ax.legend(loc="best", ncols=2)
+    phase_ax.legend(loc="upper right")
+    mag_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncols=2)
     for axis in (phase_ax, mag_ax):
         axis.ticklabel_format(axis="x", style="plain", useOffset=False)
     return summary

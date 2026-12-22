@@ -215,7 +215,7 @@ class FreqFluxExp(Experiment[FreqFluxResult, FreqFluxCfg]):
             1, 2, num="measurement", figsize=(10, 4.8), layout="constrained"
         )
         heat_ax, line_ax = fig.axes
-        fig.suptitle(f"Two-tone flux map · {cfg.flux_dev} · qubit spectrum")
+        fig.suptitle(f"Two-tone flux map · {cfg.flux_dev}")
         unit = cfg.flux_unit if cfg.flux_unit != "native" else "device units"
         heat_ax.set(xlabel=f"DC bias ({unit})", ylabel="Probe RF frequency (MHz)")
         contrast_label = "Background-subtracted IQ magnitude (a.u.)"
@@ -235,7 +235,7 @@ class FreqFluxExp(Experiment[FreqFluxResult, FreqFluxCfg]):
             label="Previous bias", marker="o", markersize=3, color="0.55"
         )
         line_ax.lines[1].set(label="Latest bias", marker="o", markersize=3, color="C0")
-        line_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncols=2)
+        line_ax.legend(loc="upper right", ncols=2)
 
         @plots.on_plot_thread
         def update(data: NDArray[np.complex128]) -> tuple[Artist, ...]:
@@ -289,7 +289,7 @@ class FreqFluxExp(Experiment[FreqFluxResult, FreqFluxCfg]):
         target = "qubit" if cfg is None else cfg.flux_dev
         fig, ax = plots.subplots(num="pick", figsize=(8, 5), layout="constrained")
         ax.set(
-            title=f"Two-tone flux map · {target} · flux-line picks",
+            title=f"Two-tone flux map · {target}",
             xlabel=f"DC bias ({unit})",
             ylabel="Probe RF frequency (MHz)",
         )
@@ -304,7 +304,7 @@ class FreqFluxExp(Experiment[FreqFluxResult, FreqFluxCfg]):
         )
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.13), ncols=2)
         ax.set_title(
-            f"Two-tone flux map · {target} · flux-line picks\n"
+            f"Two-tone flux map · {target}\n"
             f"Half flux = {selection.flux_half:.6g} {unit} · "
             f"Integer flux = {selection.flux_int:.6g} {unit}\n"
             f"Flux period = {selection.flux_period:.6g} {unit}"

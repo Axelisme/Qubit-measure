@@ -189,7 +189,7 @@ class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
             figsize=(10, 6),
             layout="constrained",
         )
-        figure.suptitle("T1 with tone · qubit · classified populations")
+        figure.suptitle("Single-shot T1 with tone")
         viewers = [live_errorbar(ax) for ax in figure.axes]
         for ax, (branch, state, color) in zip(figure.axes, _PANELS, strict=True):
             ax.set(
@@ -382,11 +382,9 @@ class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
             figsize=(10, 6),
             layout="constrained",
         )
-        title = "T1 with tone · qubit · classified populations"
+        title = "Single-shot T1 with tone"
         if confusion_matrix is not None:
-            title = title.replace(
-                "classified populations", "readout-corrected populations"
-            )
+            title += " · Readout corrected"
         diagnostics = fit_result.diagnostics
         fig.suptitle(
             f"{title}\n"
@@ -415,6 +413,6 @@ class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
             ax.set(
                 xlabel="Probe exposure time (µs)", ylabel=f"P({state})", title=branch
             )
-        fig.axes[2].legend(loc="best", fontsize=10)
+        fig.axes[2].legend(loc="lower right", fontsize=10)
 
         return summary

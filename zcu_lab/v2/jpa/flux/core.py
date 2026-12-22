@@ -154,7 +154,7 @@ class FluxExp(Experiment[FluxResult, FluxCfg]):
 
         unit = "a.u." if cfg.flux_unit == "native" else cfg.flux_unit
         fig, ax = context.plots.subplots(num="measurement")
-        title = "JPA sweep · flux bias · g/e separation score"
+        title = "JPA flux-bias sweep"
         ax.set(
             title=title,
             xlabel=f"JPA flux-bias value ({unit})",
@@ -260,7 +260,7 @@ class FluxExp(Experiment[FluxResult, FluxCfg]):
         unit = "a.u." if unit == "native" else unit
         _, ax = plots.subplots(num="fit", figsize=config.figsize)
         ax.set(
-            title="JPA sweep · flux bias · g/e separation score",
+            title="JPA flux-bias sweep",
             xlabel=f"JPA flux-bias value ({unit})",
             ylabel="g/e separation score (a.u.)",
         )

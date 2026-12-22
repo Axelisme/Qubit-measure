@@ -137,6 +137,7 @@ def _plot_post(
         gridspec_kw={"width_ratios": (1, 1.32)},
         layout="constrained",
     )
+    fig.suptitle("Single-shot GE")
     g_iq, populations, e_iq, classifier = fig.axes
     for ax, shots, preparation, (g, e, other) in (
         (g_iq, signals[0], "g preparation", confusion.g_classification),
@@ -257,13 +258,14 @@ class GE_Exp(Experiment[GE_Result, GE_Cfg]):
 
         figure, axes = context.plots.subplots(num="measurement")
         probe_labels = ("Probe off", "Probe on")
-        axes.set(xlabel="I (a.u.)", ylabel="Q (a.u.)", title="GE IQ")
+        axes.set(xlabel="I (a.u.)", ylabel="Q (a.u.)", title="Single-shot GE")
         axes.grid(False)
         axes.legend(
             handles=[
                 Patch(color=color, label=label)
                 for color, label in zip(("blue", "red"), probe_labels, strict=True)
-            ]
+            ],
+            loc="upper right",
         )
         empty = np.empty(0, dtype=np.complex128)
         image = plot_ge_iq_density(axes, empty, empty)
@@ -343,17 +345,14 @@ class GE_Exp(Experiment[GE_Result, GE_Cfg]):
         _, axes = plots.subplots(num="fit", layout="constrained")
         plot_ge_iq_density(axes, signals[0], signals[1])
         axes.set(xlabel="I (a.u.)", ylabel="Q (a.u.)")
-        # Reserve space between the IQ box and its title even for narrow I ranges.
-        axes.set_title("GE IQ", pad=36)
+        axes.set_title("Single-shot GE")
         axes.grid(False)
         axes.legend(
             handles=[
                 Patch(color="blue", label="g preparation"),
                 Patch(color="red", label="e preparation"),
             ],
-            loc="lower center",
-            bbox_to_anchor=(0.5, 1),
-            borderaxespad=1,
+            loc="upper right",
             ncols=2,
             fontsize=10,
         )
@@ -370,6 +369,11 @@ class GE_Exp(Experiment[GE_Result, GE_Cfg]):
             ),
             plots=plots,
             figure_name="diagnostic",
+        )
+        diagnostic = plots["diagnostic"]
+        diagnostic.suptitle(
+            f"Single-shot GE\n{diagnostic.get_suptitle()}",
+            fontsize=10,
         )
         # 3. Validate the calibration; label the fit independently of the reporting limit.
         analysis = GEAnalysis(
@@ -392,7 +396,7 @@ class GE_Exp(Experiment[GE_Result, GE_Cfg]):
             label = f"length ratio = {fit['ge_params'][-1]:.3g} ± {error:.3g}"
         else:
             label = "length ratio: unavailable"
-        axes.title.set_text(f"GE IQ ({label})")
+        axes.title.set_text(f"Single-shot GE ({label})")
         return analysis
 
     def post_analyze(
