@@ -185,7 +185,7 @@ class PreFreqExp(Experiment[PreFreqResult, PreFreqCfg]):
         # 3. Show the measured G/E/Other fractions in classifier order.
 
         figure, ax = context.plots.subplots(num="measurement", layout="constrained")
-        figure.suptitle("MIST preparation spectrum · qubit · classified populations")
+        figure.suptitle("MIST preparation spectrum")
         ax.set(xlabel="Preparation RF frequency (MHz)", ylabel="Outcome probability")
         viewer = live_errorbar(ax, num_lines=POPULATION_COUNT)
         for line, bars, label, color in zip(
@@ -197,7 +197,7 @@ class PreFreqExp(Experiment[PreFreqResult, PreFreqCfg]):
         ):
             line.set(label=label, color=color, marker="o", markersize=3)
             bars.set_color(color)
-        ax.legend(loc="best")
+        ax.legend(loc="upper right")
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]):
@@ -295,14 +295,10 @@ class PreFreqExp(Experiment[PreFreqResult, PreFreqCfg]):
                 label=label,
                 color=color,
             )
-        quantity = (
-            "classified populations"
-            if confusion_matrix is None
-            else "readout-corrected populations"
-        )
+        correction = "" if confusion_matrix is None else " · Readout corrected"
         ax.set(
-            title=f"MIST preparation spectrum · qubit · {quantity}",
+            title=f"MIST preparation spectrum{correction}",
             xlabel="Preparation RF frequency (MHz)",
             ylabel="Outcome probability",
         )
-        ax.legend(loc="best")
+        ax.legend(loc="upper right")

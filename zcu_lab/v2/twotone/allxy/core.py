@@ -246,7 +246,7 @@ class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
         # 2. Track the staircase with gate-pair labels in acquisition order.
         fig, ax = context.plots.subplots(num="measurement")
         ax.set(
-            title="AllXY gate-pair response",
+            title="AllXY",
             xlabel="Ordered gate pair",
             ylabel="IQ projection (a.u.)",
         )
@@ -381,7 +381,7 @@ class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
         ax.set_xticks(
             np.arange(len(sequence)), _GATE_PAIR_LABELS, rotation=90, fontsize=10
         )
-        ax.legend()
+        ax.legend(loc="upper right")
 
         ax.set_title(
             f"AllXY · Relative drive error {fit.amplitude_error:+.2%}\n"

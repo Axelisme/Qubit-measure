@@ -373,7 +373,7 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
             xlabel=_PULSE_GAIN_LABEL,
             ylabel=_IQ_PROJECTION_LABEL,
         )
-        fig.suptitle("Amplitude Rabi calibration")
+        fig.suptitle("Amplitude Rabi")
         ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncols=2)
 
         # Include the gain uncertainties in the GUI summary as well as the figure.

@@ -365,9 +365,7 @@ class T2EchoExp(Experiment[T2EchoResult, T2EchoCfg]):
             if result.iq_moments is None
             else iq_shot_sem(result.iq_moments[1:][valid], direction=(i, q))
         )
-        fig, ax = plots.subplots(
-            num="fit", figsize=config.figsize, layout="constrained"
-        )
+        _, ax = plots.subplots(num="fit", figsize=config.figsize, layout="constrained")
         ax.set(title="Spin echo", xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
         if sem is not None and np.isfinite(sem).any():
             measured, _, _ = ax.errorbar(
@@ -375,7 +373,7 @@ class T2EchoExp(Experiment[T2EchoResult, T2EchoCfg]):
             ).lines
         else:
             (measured,) = ax.plot(xs, real_signals, ".-", label="Measured")
-        measured_legend = fig.legend(loc="outside lower center", ncols=2)
+        measured_legend = ax.legend(loc="upper left", ncols=2)
 
         # 3. Fit the same unweighted observations and overlay the model on a dense grid.
         if fit_method == "fringe":
@@ -395,7 +393,7 @@ class T2EchoExp(Experiment[T2EchoResult, T2EchoCfg]):
             fit_delays, model(fit_delays, *fit.params), color="tab:orange", label=label
         )
         measured_legend.remove()
-        fig.legend(loc="outside lower center", ncols=2)
+        ax.legend(loc="upper left", ncols=2)
 
         # 4. Annotate the fitted lifetimes, frequency and quality without selection gates.
         t2e, t2eerr = fit.decay_time, fit.decay_time_err

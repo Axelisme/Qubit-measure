@@ -259,11 +259,11 @@ class T1CovExp(Experiment[T1CovResult, T1CovCfg]):
         if t1b is not None and t1b_err is not None:
             title += "\n" + rf"$T_{{1b}}$ = {t1b:.2f} ± {t1b_err:.2f} µs"
         ax.set(
-            title=f"Paired-readout {title}",
+            title=f"Paired-readout T1 · {title}",
             xlabel="Relaxation delay (µs)",
             ylabel="State-change probability C",
         )
-        ax.legend()
+        ax.legend(loc="upper right")
         fig.tight_layout()
 
         return T1CovAnalysis(

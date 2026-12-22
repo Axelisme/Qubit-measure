@@ -205,7 +205,7 @@ class DispersiveExp(Experiment[DispersiveResult, DispersiveCfg]):
 
         # 2. Monitor the readout resonance contrast of both preparations.
         fig, ax = context.plots.subplots(num="measurement", layout="constrained")
-        title = "Dispersive shift · resonator · mean IQ magnitude"
+        title = "Dispersive shift"
         ax.set(
             xlabel="Readout RF frequency (MHz)",
             ylabel="Mean IQ magnitude (a.u.)",
@@ -217,7 +217,7 @@ class DispersiveExp(Experiment[DispersiveResult, DispersiveCfg]):
             ax.lines, ("C0", "C3"), ("No π pulse", "With π pulse"), strict=True
         ):
             line.set(color=color, marker="o", markersize=3, label=label)
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=2)
+        ax.legend(loc="lower right", ncols=2)
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.complex128]) -> tuple[Artist, ...]:
@@ -325,7 +325,7 @@ class DispersiveExp(Experiment[DispersiveResult, DispersiveCfg]):
 
         fig, ax = plots.subplots(num="fit", figsize=(8, 5.3), layout="constrained")
         fig.suptitle(
-            "Dispersive shift · resonator · mean IQ magnitude\n"
+            "Dispersive shift\n"
             f"Half splitting χ/2π = {chi:.4g} MHz · Mean FWHM κ/2π = {avg_fwhm:.4g} MHz"
         )
         ax.scatter(
@@ -344,12 +344,12 @@ class DispersiveExp(Experiment[DispersiveResult, DispersiveCfg]):
             title=f"No π: {g_freq:.6g} MHz (FWHM {g_fwhm:.4g} MHz)\n"
             f"With π: {e_freq:.6g} MHz (FWHM {e_fwhm:.4g} MHz)",
         )
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=2)
+        ax.legend(loc="lower right", ncols=2)
 
         circles, _ = plots.subplots(
             num="iq-circles", ncols=2, figsize=(8, 4.8), layout="constrained"
         )
-        circles.suptitle("Dispersive shift · resonator · IQ fit diagnostics")
+        circles.suptitle("Dispersive shift · IQ fit diagnostics")
         ax_g, ax_e = circles.axes
         _plot_circle_fit(ax_g, freqs, g_signals, dict(g_params), "C0", "No π pulse")
         _plot_circle_fit(ax_e, freqs, e_signals, dict(e_params), "C3", "With π pulse")

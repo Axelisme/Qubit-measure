@@ -344,7 +344,7 @@ class ZigZagScanBase[CfgT: ZigZagScanCommonCfg](Experiment[ZigZagScanResult, Cfg
             linestyle="--",
             label=f"Minimum = {min_value:.5g} {self._scan_unit}",
         )
-        ax2.legend()
+        ax2.legend(loc="upper left")
         ax2.set(xlabel=self._scan_label, ylabel="IQ variation (a.u.)")
         ax2.xaxis.set_major_locator(MaxNLocator(nbins=5))
         ax2.xaxis.set_major_formatter(ScalarFormatter(useOffset=False))
