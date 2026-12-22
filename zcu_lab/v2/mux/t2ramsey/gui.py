@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import TypeAlias
 
 import numpy as np
-from zcu_tools.analysis.fitting import FitQuality
 from zcu_tools.core.element import ElementIdentity
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import RunMetadataContent
@@ -30,6 +29,7 @@ from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.flux import record_flux_frame
+from zcu_lab.v2.support.measure.coherence_writeback import coherence_review_note
 from zcu_lab.v2.support.measure.mux_results import captured_qubits
 from zcu_lab.v2.support.measure.mux_save_names import mux_save_stem
 from zcu_lab.v2.support.measure.ramsey_writeback import ramsey_frequency_review_note
@@ -53,16 +53,20 @@ class MuxT2RamseyAnalyzeResult:
 
 
 def _frequency_review_note(
-    outcome: MuxCoherenceFit, t2_note: str | None, applied_detune: float
+    outcome: MuxCoherenceFit, applied_detune: float
 ) -> str | None:
     """Add fringe, sampling and frequency-uncertainty review to the T2 gate.
 
+    A T2 longer than the scan can resolve does not count against the frequency.
     Require adequate delay sampling and finite nonnegative frequency error / |MHz
     fringe rate| <=0.5. Zero frequency has no relative error and needs review.
     Adequate sampling still cannot exclude unknown aliases. Mux Ramsey mainly
     estimates the decay trend, not precision detuning; users may inspect/override.
     """
-    reasons = [] if t2_note is None else [t2_note]
+    fit_note = coherence_review_note(
+        outcome.t2, outcome.t2_err, outcome.quality, allow_limit=True
+    )
+    reasons = [] if fit_note is None else [fit_note]
     sampling = outcome.sampling_quality
     if sampling is None:
         reasons.append("fringe sampling unavailable")
@@ -79,59 +83,12 @@ def _frequency_review_note(
         reasons.append(
             f"frequency relative error={outcome.detune_err / abs(outcome.detune):.4g} >0.5"
         )
-    reasons.extend(
-        f"frequency {issue.path}: {issue.reason}"
-        for issue in outcome.quality.invalid
-        if issue.path == "relative_parameter_errors.freq"
-    )
     ramp_note = ramsey_frequency_review_note(
         applied_detune=applied_detune, fringe_frequency=outcome.detune
     )
     if ramp_note is not None:
         reasons.append(ramp_note)
     return "; ".join(reasons) if reasons else None
-
-
-def coherence_review_note(
-    t2: float, t2_err: float, quality: FitQuality | None
-) -> str | None:
-    """Explain why this tone's T2 fit needs manual selection.
-
-    Times/errors are in us. Initial selection requires positive finite T2,
-    nonnegative finite error/T2 <=0.5, r2 >=0.9 and normalized residual RMS <=0.1.
-    Missing/nonfinite required metrics or their invalid issues require review.
-    Unrelated fixed-zero parameter issues do not reject the result. None means
-    these review gates passed, not that a calibration is physically established.
-    """
-    reasons = _coherence_fit_review_reasons(quality)
-    if not math.isfinite(t2) or t2 <= 0:
-        reasons.append("T2 must be finite and positive")
-    elif not math.isfinite(t2_err) or t2_err < 0:
-        reasons.append("T2 error must be finite and nonnegative")
-    elif t2_err / t2 > 0.5:
-        reasons.append(f"T2 relative error={t2_err / t2:.4g} >0.5")
-    return "Review required: " + "; ".join(reasons) if reasons else None
-
-
-def _coherence_fit_review_reasons(quality: FitQuality | None) -> list[str]:
-    if quality is None:
-        return ["fit quality unavailable"]
-    reasons = [
-        f"{issue.path}: {issue.reason}"
-        for issue in quality.invalid
-        if issue.path
-        in {"r2", "normalized_residual_rms", "relative_parameter_errors.decay_time"}
-    ]
-    if quality.r2 is None or not math.isfinite(quality.r2):
-        reasons.append("r² unavailable")
-    elif quality.r2 < 0.9:
-        reasons.append(f"r²={quality.r2:.4g} <0.9")
-    rms = quality.normalized_residual_rms
-    if rms is None or not math.isfinite(rms):
-        reasons.append("normalized RMS unavailable")
-    elif rms > 0.1:
-        reasons.append(f"normalized RMS={rms:.4g} >0.1")
-    return reasons
 
 
 def _MuxT2Ramsey_options(
@@ -180,8 +137,8 @@ def _get_writeback_items(
     cfg names/count; errors propagate. Partial/nonfinite rows and failed fits
     produce no calibration items. Pulse proposals copy source cfg only, never
     current library values. T2/record require the coherence review gate;
-    frequency additionally requires adequate sampling, relative error <=0.5
-    and a fringe rate no greater than the actual ramp.
+    frequency accepts a T2 at the fit limit, but additionally requires adequate
+    sampling, relative error <=0.5 and a fringe rate no greater than the actual ramp.
     Failed gates retain unselected candidates with notes for manual review.
     This method neither writes nor applies proposals.
     """
@@ -249,9 +206,7 @@ def _get_writeback_items(
             and np.isfinite(outcome.detune)
         ):
             frequency = carrier + applied_detune - outcome.detune
-            frequency_note = _frequency_review_note(
-                outcome, t2_note, float(applied_detune)
-            )
+            frequency_note = _frequency_review_note(outcome, float(applied_detune))
             row_items.append(
                 ParameterWriteback(
                     target_name=f"{qubit}.freq",

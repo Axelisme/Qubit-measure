@@ -23,4 +23,4 @@ The uncertainty beside T₂ Echo is the fit standard error, not shot SEM. R² co
 
 ## Next step
 
-Writeback proposes `qubit.t2e` and, when available, an independent sample at the captured bias. Neither changes RF frequency or module slots. Read the Writeback review note for any failed or unavailable preselection check, and inspect the decay and fit before applying the estimate.
+Writeback proposes `qubit.t2e` and, when available, an independent sample at the captured bias. Neither changes RF frequency or module slots. The longest T2 the fit reports is ten scan spans. A T2 at that limit stays unchecked; scan longer to measure it. Read the Writeback review note for any failed or unavailable preselection check, and inspect the decay and fit before applying the estimate.

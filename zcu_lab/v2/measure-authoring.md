@@ -545,6 +545,8 @@ Ramsey 的 qubit 頻率候選是同次 Run 的 π/2 載波 + 實際相位斜坡 
 一般與讀出鏈 Ramsey 也傳入條紋頻率的標準誤。標準誤不是有限值或大於條紋頻率時同樣不勾選；斜坡和誤差檢查都未通過時列出兩個原因。
 Mux 的額外檢查見 [Mux Ramsey](mux/README.md#mux-ramsey)。
 
+一般與 mux 的 Ramsey、Echo 用[共用檢查 `coherence_review_note`](support/measure/coherence_writeback.py) 決定 T2 與樣本紀錄是否預先勾選。T2 停在擬合界限、誤差超過一半或擬合不貼資料時不勾選，並說明原因。
+
 [讀出鏈 T1 寫回](chain/README.md#t1-寫回)列出熱布居、T1 與樣本紀錄的提案和預選條件。
 
 已分類 counts 的 Analyze 只可使用該次保存的 confusion matrix。Saved-matrix reader 處理奇異矩陣；數值 solver 若發現有效點解成非有限值，整次回到分類比例。兩種情形各警告一次，不因只缺 shot SEM 取消校正。畫圖、摘要和寫回使用同一份分析資料，不各自重新判斷校正。缺 classifier 時的分析條件見 [Raman 與 STIRAP](twotone/README.md#raman-與-stirap)。

@@ -60,7 +60,7 @@ Prior 同樣只查 capture 的 resonator.ext.edelay，按原始 tone 的 generat
 
 ## Mux Ramsey
 
-斜坡判準見[共用寫回檢查](../measure-authoring.md#readout-分析與-writeback)。Mux Ramsey 保留原有的 T2、取樣與頻率相對誤差檢查，將斜坡檢查的原因加到同一則 `note`。這項檢查不改 T2 或樣本紀錄。
+斜坡判準見[共用寫回檢查](../measure-authoring.md#readout-分析與-writeback)。Mux Ramsey 保留原有的 T2、取樣與頻率相對誤差檢查，將斜坡檢查的原因加到同一則 `note`。斜坡檢查不改 T2 或樣本紀錄。T2 停在擬合界限這一項只擋 T2 與樣本紀錄；T2 誤差或殘差過大時，頻率仍不勾選。
 
 ## 振幅 Rabi
 

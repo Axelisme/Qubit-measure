@@ -70,11 +70,20 @@ def _prepare_oscillation_trace(
     return x, y
 
 
+def _given_frequency(
+    fitparams: Sequence[float | None], fixedparams: Sequence[float | None] | None
+) -> float | None:
+    if fixedparams is not None and fixedparams[2] is not None:
+        return fixedparams[2]
+    return fitparams[2]
+
+
 def _fft_seed(
     x: NDArray[np.float64],
     y: NDArray[np.float64],
     *,
     free_amplitude_guess: bool,
+    given_frequency: float | None,
     require_frequency_interval: bool,
 ) -> tuple[list[float], tuple[float, float]]:
     high, low = np.max(y), np.min(y)
@@ -90,11 +99,16 @@ def _fft_seed(
         raise AnalysisFailed("Oscillation trace has no free frequency interval")
     fft = np.fft.fft(y)[mask]
     peak = int(np.argmax(np.abs(fft)))
+    # The FFT gives the phase at the first sample; the models count it from x = 0.
+    phase = np.angle(fft[peak], deg=True) - 360 * positive[peak] * x[0]
+    if given_frequency is not None:
+        # Keep the phase at the scan centre, where it does not depend on the FFT bin.
+        phase -= 360 * (given_frequency - positive[peak]) * (x[0] + x[-1]) / 2
     initial: list[float] = [
         (high + low) / 2,
         (high - low) / 2,
         positive[peak],
-        np.angle(fft[peak], deg=True) % 360,
+        phase % 360,
     ]
     return initial, (positive[0], positive[-1])
 
@@ -137,6 +151,7 @@ def fitcos(
             ydata,
             free_amplitude_guess=fitparams[1] is None
             and (fixedparams is None or fixedparams[1] is None),
+            given_frequency=_given_frequency(fitparams, fixedparams),
             require_frequency_interval=False,
         )
         assign_init_p(fitparams, initial)
@@ -217,6 +232,7 @@ def fitdecaycos(
             ydata,
             free_amplitude_guess=fitparams[1] is None
             and (fixedparams is None or fixedparams[1] is None),
+            given_frequency=_given_frequency(fitparams, fixedparams),
             require_frequency_interval=fixedparams is None or fixedparams[2] is None,
         )
         assign_init_p(fitparams, [*initial, xdata[-1] - xdata[0]])

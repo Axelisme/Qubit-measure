@@ -26,6 +26,7 @@ from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.flux import record_flux_frame
+from zcu_lab.v2.support.measure.coherence_writeback import coherence_review_note
 from zcu_lab.v2.support.measure.ramsey_writeback import ramsey_frequency_review_note
 from zcu_lab.v2.support.measure.record_frame import captured_qubit_flux
 from zcu_lab.v2.twotone.time_domain.t2ramsey.core import (
@@ -116,6 +117,7 @@ def _T2Ramsey_get_writeback_items(
     """Propose captured qubit.t2r, plus qubit.freq for a sourced fringe fit.
 
     req supplies the committed fit, source record and captured context.
+    qubit.t2r and the record need review together; see coherence_review_note.
     Frequency is source pi/2 frequency + realized detune - fitted detune;
     it is omitted for decay fits, cfg=None or unknown realized detune. The
     candidate needs review if its fringe exceeds the ramp or its fringe error
@@ -138,11 +140,15 @@ def _T2Ramsey_get_writeback_items(
     if devices is None:
         logging.warning("no device snapshot")
     result = req.analyze_result
+    quality = None if result.fit_quality is None else result.fit_quality.get("fit")
+    t2_note = coherence_review_note(result.t2r, result.t2r_err, quality)
     items: list[WritebackItem] = [
         ParameterWriteback(
             target_name="$qubit.t2r",
             description="T2 Ramsey time (µs)",
             proposed_value=result.t2r,
+            selected=t2_note is None,
+            note=t2_note,
         ),
     ]
 
@@ -185,6 +191,8 @@ def _T2Ramsey_get_writeback_items(
                     "t2r_us": result.t2r,
                     "t2r_err_us": result.t2r_err,
                 },
+                selected=t2_note is None,
+                note=t2_note,
             )
         )
     return items
