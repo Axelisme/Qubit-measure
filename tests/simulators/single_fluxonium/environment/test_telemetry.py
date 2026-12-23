@@ -58,6 +58,15 @@ def work_clock(monkeypatch):
         monkeypatch.setattr(
             acquisition, name, clock.observe(getattr(acquisition, name), 5.0)
         )
+    # Charge both parts of a physical model where the environment obtains them.
+    monkeypatch.setattr(
+        runtime, "build_structure", clock.observe(runtime.build_structure, 13.0)
+    )
+    monkeypatch.setattr(
+        SingleFluxoniumModel,
+        "model_source",
+        clock.observe(SingleFluxoniumModel.model_source, 17.0),
+    )
     # Charge MIST at its numeric owners, however the environment obtains a table.
     monkeypatch.setattr(
         SingleFluxoniumModel,
@@ -130,7 +139,8 @@ def test_finish_projects_original_binding_outcome(
         assert record["compile_wall_s"] == 2.0
         assert record["complete"] is complete
         assert (
-            record["evolve_wall_s"]
+            record["model_wall_s"]
+            == record["evolve_wall_s"]
             == record["readout_wall_s"]
             == (0.0 if complete else None)
         )
@@ -204,8 +214,12 @@ def test_acquire_writes_one_layered_record(
     if projective:
         assert evolve.call_count > 1
     # Every charged second belongs to one stage, however many calls spent it.
+    assert record["model_wall_s"] == 30.0
     assert record["evolve_wall_s"] == 2.0 * evolve.call_count
-    assert record["readout_wall_s"] == work_clock.now - record["evolve_wall_s"]
+    assert (
+        record["readout_wall_s"]
+        == work_clock.now - record["model_wall_s"] - record["evolve_wall_s"]
+    )
     assert record["families"]["fixture"]["rows"] == evolve.call_count
 
 
@@ -223,6 +237,43 @@ def telemetry_program(telemetry_environment: SimulationEnvironment):
     return compile_modules(
         telemetry_environment.soccfg, modules=[readout.build("ro")], reps=2
     )
+
+
+def test_model_seconds_count_builds_and_not_reuse(
+    tmp_path: Path,
+    telemetry_environment: SimulationEnvironment,
+    telemetry_program,
+    telemetry_settings,
+    work_clock,
+):
+    env = telemetry_environment
+    for _ in range(2):
+        telemetry_program.acquire(env.soc, progress=False)
+    bias = env.devices.get_device(telemetry_settings.dc_bias.source.name)
+    bias.set_value(telemetry_settings.dc_bias.source.initial + 1e-6)
+    telemetry_program.acquire(env.soc, progress=False)
+    seconds = [record["model_wall_s"] for record in _routing_records(tmp_path)]
+    assert seconds == [30.0, 0.0, 30.0]
+
+
+@pytest.mark.parametrize(
+    ("failure", "seconds"), [("build_structure", 13.0), ("model_source", 30.0)]
+)
+def test_failed_model_build_keeps_its_elapsed_seconds(
+    tmp_path: Path,
+    telemetry_environment: SimulationEnvironment,
+    telemetry_program,
+    work_clock,
+    failure: str,
+    seconds: float,
+):
+    work_clock.fail = failure
+    with pytest.raises(RuntimeError, match="synthetic numeric failure"):
+        telemetry_program.acquire(telemetry_environment.soc, progress=False)
+    (record,) = _routing_records(tmp_path)
+    assert record["complete"] is False
+    assert record["model_wall_s"] == seconds
+    assert record["evolve_wall_s"] is record["readout_wall_s"] is None
 
 
 @pytest.mark.parametrize("raw_path", ["projection", "round_hook"])
@@ -379,7 +430,12 @@ def test_numeric_failure_still_writes_incomplete_record(
     assert record["rounds"] == 1
     assert record["evolve_wall_s"] == (4.0 if seam == "continuation" else 2.0)
     # Readout work done before the failure stays charged, even when evolution fails.
-    assert record["readout_wall_s"] == work_clock.now - record["evolve_wall_s"] > 0.0
+    assert record["model_wall_s"] == 30.0
+    assert (
+        record["readout_wall_s"]
+        == work_clock.now - record["model_wall_s"] - record["evolve_wall_s"]
+        > 0.0
+    )
     assert record["materialize_wall_s"] is None
     assert record["families"].get("fixture", {}).get("rows", 0) == (
         0 if seam == "evolve" else 1

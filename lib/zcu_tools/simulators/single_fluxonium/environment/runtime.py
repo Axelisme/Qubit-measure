@@ -203,12 +203,14 @@ class SingleFluxoniumSource:
     defaults in SingleFluxoniumRuntimeOptions. Serialize all calls; close releases
     model, plan and Engine resources, not caller devices.
     paths holds this acquire's Engine diagnostics, including spans completed
-    before failures and zero-CPU reuse reports. evolve_wall_s counts Engine wall
-    seconds, including projection prefixes and continuations. readout_wall_s
-    counts sampling and, for each new preparation, the seconds outside the Engine
-    from the cavity photon model through growing and reading MIST tables to ADC
-    preparation. Both start at None, reset on begin_acquire and keep the seconds
-    spent before a failure. Only finish_acquire writes optional telemetry, using
+    before failures and zero-CPU reuse reports. model_wall_s counts the seconds
+    spent building fixed-DC structure and loss-dependent models, not reusing them.
+    evolve_wall_s counts Engine wall seconds, including projection prefixes and
+    continuations. readout_wall_s counts sampling and, for each new preparation,
+    the seconds outside the Engine from the cavity photon model through growing
+    and reading MIST tables to ADC preparation. All three start at None, reset on
+    begin_acquire and keep the seconds spent before a failure. Only
+    finish_acquire writes optional telemetry, using
     the binding's AcquireOutcome. All evolves borrow the acquire's capture buffer
     (None when debug_capture is off). finish_acquire publishes capture before
     telemetry, even with telemetry disabled.
@@ -239,6 +241,7 @@ class SingleFluxoniumSource:
             else None
         )
         self.paths: list[PathDiagnostics] = []
+        self.model_wall_s: float | None = None
         self.evolve_wall_s: float | None = None
         self.readout_wall_s: float | None = None
         self.capture: CaptureBuffer | None = None
@@ -316,7 +319,7 @@ class SingleFluxoniumSource:
         self.paths.clear()
         self._photon_warnings.reset()
         self._photon_prepared_keys.clear()
-        self.evolve_wall_s = self.readout_wall_s = None
+        self.model_wall_s = self.evolve_wall_s = self.readout_wall_s = None
         self.capture = CaptureBuffer() if self.settings.numerics.debug_capture else None
         self._capture_settings = (
             None
@@ -359,6 +362,7 @@ class SingleFluxoniumSource:
                     "wall_s": outcome.wall_s,
                     "compile_wall_s": outcome.compile_wall_s,
                     "materialize_wall_s": outcome.materialize_wall_s,
+                    "model_wall_s": self.model_wall_s,
                     "evolve_wall_s": self.evolve_wall_s,
                     "readout_wall_s": self.readout_wall_s,
                     "complete": outcome.complete,
@@ -436,15 +440,17 @@ class SingleFluxoniumSource:
             self._clear()
             self._structure = None
             self._structure_key = None
-            self._structure = build_structure(self.effective_settings, snapshot)
+            with self._modeling():
+                self._structure = build_structure(self.effective_settings, snapshot)
             self._structure_key = structure_key
         if self._facts is None or self._facts_key != key:
             self._clear()
             if self._structure is None:
                 raise RuntimeError("single-fluxonium structure is unavailable")
-            self._facts = _build_facts(
-                self.effective_settings, self._structure, self._history
-            )
+            with self._modeling():
+                self._facts = _build_facts(
+                    self.effective_settings, self._structure, self._history
+                )
             self._facts_key = key
         return self._facts
 
@@ -584,6 +590,15 @@ class SingleFluxoniumSource:
                 self._photon_warnings, limits, validated.plans[0], start_populations
             )
         self._photon_prepared_keys.add(key)
+
+    @contextmanager
+    def _modeling(self) -> Generator[None]:
+        """Charge this scope to model_wall_s, even if the build fails."""
+        started = monotonic()
+        try:
+            yield
+        finally:
+            self.model_wall_s = (self.model_wall_s or 0.0) + (monotonic() - started)
 
     @contextmanager
     def _reading(self) -> Generator[None]:

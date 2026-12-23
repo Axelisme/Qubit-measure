@@ -96,6 +96,7 @@ def _acquire(core_s: float) -> dict[str, object]:
         "rounds": 8,
         "wall_s": max(3.0, core_s + 1.0),
         "compile_wall_s": 0.0,
+        "model_wall_s": 0.0,
         "evolve_wall_s": core_s,
         "readout_wall_s": 0.0,
         "materialize_wall_s": 0.0,
@@ -117,6 +118,18 @@ def test_main_judges_shots_by_unrounded_total_core_not_per_point(
     assert row["core_judgement"] == verdict
     assert row["point_count"] is None
     assert row["core_s_per_point"] is None
+
+
+def test_main_withholds_core_from_records_without_model_seconds(
+    tmp_path: Path,
+) -> None:
+    record = _acquire(1.0)
+    del record["model_wall_s"]
+    output = _run_case(tmp_path, {"metric": {"kind": "shots"}}, None, [record])
+    [row] = json.loads((output / "report.json").read_text())["rows"]
+    assert row["breakdown"] == "missing"
+    assert row["core_s"] is row["core_s_lower_bound"] is None
+    assert row["core_judgement"] == "undetermined"
 
 
 def test_main_judges_scan_core_per_result_grid_point_not_per_round(

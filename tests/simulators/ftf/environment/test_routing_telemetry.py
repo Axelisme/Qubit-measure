@@ -50,7 +50,7 @@ def non_evolving_builder(monkeypatch):
 @pytest.fixture
 def work_clock(monkeypatch):
     clock = SimpleNamespace(
-        now=0.0, evolve=0.0, readout=0.0, fail=None, fail_on=1, calls={}
+        now=0.0, model=0.0, evolve=0.0, readout=0.0, fail=None, fail_on=1, calls={}
     )
     # No public telemetry clock injection exists. Only public numeric collaborators
     # advance synthetic time; ADC work and the environment stay unchanged.
@@ -73,6 +73,11 @@ def work_clock(monkeypatch):
 
         return run
 
+    monkeypatch.setattr(
+        environment_template,
+        "model_source",
+        observe(environment_template.model_source, "model", 17.0),
+    )
     monkeypatch.setattr(
         TelemetryEngine,
         "route",
@@ -191,6 +196,8 @@ def test_layer_walls_sum_public_work_across_rounds_and_continuations(
     assert record["complete"] is True
     assert record["compile_wall_s"] == 0.0
     assert record["materialize_wall_s"] == 0.0
+    # Rounds one and two have different DC values; round three reuses the second model.
+    assert record["model_wall_s"] == work_clock.model == 34.0
     assert record["evolve_wall_s"] == work_clock.evolve
     assert record["readout_wall_s"] == work_clock.readout
     assert record["wall_s"] == work_clock.now
@@ -200,6 +207,7 @@ def test_layer_walls_sum_public_work_across_rounds_and_continuations(
         pass
     _, empty = routing_rows(tmp_path)
     assert empty["complete"] is True
+    assert empty["model_wall_s"] == 0.0
     assert empty["evolve_wall_s"] == 0.0
     assert empty["readout_wall_s"] == 0.0
 
@@ -233,6 +241,20 @@ def test_failed_numeric_stage_keeps_elapsed_work_and_writes_one_false_row(
         assert record["readout_wall_s"] is None
     else:
         assert record["readout_wall_s"] == work_clock.readout
+
+
+@pytest.mark.sim
+def test_failed_model_build_keeps_its_elapsed_seconds(
+    tmp_path, bound_source, work_clock
+):
+    _, binding = bound_source()
+    work_clock.fail = "model_source"
+    with pytest.raises(RuntimeError, match="synthetic numeric failure"):
+        acquire_rounds(binding, request(), 1)
+    (record,) = routing_rows(tmp_path)
+    assert record["complete"] is False
+    assert record["model_wall_s"] == 17.0
+    assert record["evolve_wall_s"] is record["readout_wall_s"] is None
 
 
 def test_failed_acquire_retains_measured_zero(tmp_path, bound_source, work_clock):
@@ -290,6 +312,7 @@ def test_finish_acquire_projects_binding_outcome_without_numeric_work(
         assert rows[0]["points"] == 0
         assert rows[0]["rounds"] == 0
         assert rows[0]["families"] == {}
+        assert rows[0]["model_wall_s"] == (0.0 if complete else None)
         assert rows[0]["evolve_wall_s"] == (0.0 if complete else None)
         assert rows[0]["readout_wall_s"] == (0.0 if complete else None)
     finally:

@@ -42,6 +42,7 @@ class AcquireInput(BaseModel):
     families maps family names to CPU/counter entries, even for unmeasured rows.
     complete is normal return (True), escaping error (False), or unknown (None).
     wall_s is total acquire wall seconds. compile_wall_s measures compilation;
+    model_wall_s sums physical model builds and is absent in older summaries;
     evolve_wall_s and readout_wall_s sum evolution and readout wall seconds.
     materialize_wall_s measures in-acquire raw materialization. acquire_id links
     the summary to deferred events. Both may be absent in older summaries.
@@ -65,6 +66,7 @@ class AcquireInput(BaseModel):
     complete: StrictBool | None = None
     wall_s: StrictFloat | None = None
     compile_wall_s: StrictFloat | None = None
+    model_wall_s: StrictFloat | None = None
     evolve_wall_s: StrictFloat | None = None
     readout_wall_s: StrictFloat | None = None
 
@@ -120,8 +122,9 @@ class AcquireWallTotals:
     def add(self, record: AcquireInput) -> None:
         """Sum rows with measured wall, compile, evolution and readout times.
 
-        Exclude rows with any of those fields missing or null. Materialization
-        is not part of this three-stage breakdown; it remains in the remainder.
+        Exclude rows with any of those fields missing or null. Model builds and
+        materialization are not part of this three-stage breakdown; they remain
+        in the remainder.
         """
         if (
             record.wall_s is None

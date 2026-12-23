@@ -173,7 +173,7 @@ class SixFluxoniumSource:
     readout_wall_s sums six-owner ADC sampling and result assembly seconds
     (None until the first timed call). finish_acquire writes one row: its
     readout_wall_s adds every source's readout_wall_s to this total, and its
-    evolve_wall_s sums every source's evolve_wall_s.
+    model_wall_s and evolve_wall_s sum those of every source.
     capture is the current acquire's shared CaptureBuffer, or None when the
     top-level debug_capture is disabled. begin_acquire gives every source this
     same buffer. finish_acquire publishes it before telemetry, even if telemetry
@@ -356,6 +356,9 @@ class SixFluxoniumSource:
                     "wall_s": outcome.wall_s,
                     "compile_wall_s": outcome.compile_wall_s,
                     "materialize_wall_s": outcome.materialize_wall_s,
+                    "model_wall_s": sum_stage_seconds(
+                        source.model_wall_s for source in self.sources
+                    ),
                     "evolve_wall_s": sum_stage_seconds(
                         source.evolve_wall_s for source in self.sources
                     ),

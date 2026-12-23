@@ -12,6 +12,7 @@ from zcu_tools.simulate.evolution import (
     Engine,
     EvolutionResult,
     ModelSource,
+    SecularModel,
     TimelineBatch,
     merge_path_diagnostics,
 )
@@ -88,12 +89,11 @@ def can_pilot(plans: tuple[FTFTemplatePlan, ...]) -> bool:
 
 
 def _pilot_location(
-    batches: Sequence[TimelineBatch], source: ModelSource
+    batches: Sequence[TimelineBatch], dc: SecularModel
 ) -> tuple[int, int]:
     # Measure pulse area in play, scaling by the calibrated port's largest
     # matrix element. Ties prefer the largest detuning from the strongest
     # ground transition of an active port, then the lowest C-order point.
-    dc = source.model((0,) * batches[0].flux.level.shape[1])
     ports = {}
     for drive in dc.drives:
         magnitude = np.hypot(np.abs(drive.in_phase_ghz), np.abs(drive.quadrature_ghz))
@@ -175,7 +175,9 @@ def pilot_dimension(
     cost. The verification is never used as production output.
     """
     batches = tuple(plan.batch for plan in plans)
-    index, row = _pilot_location(batches, facts.source)
+    with options.modeling():
+        dc = facts.source.model((0,) * batches[0].flux.level.shape[1])
+    index, row = _pilot_location(batches, dc)
     batch = batches[index].select_points((row,))
     point = int(batch.points[0])
     start = time.monotonic()
@@ -208,7 +210,7 @@ def pilot_dimension(
     if price.skipped:
         return full, facts.source, reference
 
-    reduced = facts.evolution_source(k)
+    reduced = facts.evolution_source(k, modeling=options.modeling)
     estimate = _isolated_evolve(engine, reduced, batch, options).densities[0]
     padded = np.zeros_like(upper)
     padded[:k, :k] = estimate

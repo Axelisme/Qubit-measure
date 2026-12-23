@@ -43,6 +43,11 @@ def work_clock(monkeypatch):
     for module in (runtime, single_runtime, projection):
         monkeypatch.setattr(module, "monotonic", lambda: clock.now)
     monkeypatch.setattr(
+        single_runtime,
+        "build_structure",
+        clock.observe(single_runtime.build_structure, 7.0),
+    )
+    monkeypatch.setattr(
         readout,
         "prepare_readout",
         clock.observe(readout.prepare_readout, 3.0),
@@ -107,7 +112,8 @@ def test_finish_projects_original_binding_outcome(
         assert record["compile_wall_s"] == 2.0
         assert record["complete"] is complete
         assert (
-            record["evolve_wall_s"]
+            record["model_wall_s"]
+            == record["evolve_wall_s"]
             == record["readout_wall_s"]
             == (0.0 if complete else None)
         )
@@ -189,6 +195,8 @@ def test_six_sources_write_one_acquire_record(
     assert record["rounds"] == (1 if failed else 3)
     assert record["points"] == (1 if projective else 12)
     assert record["extras"] == {}
+    # Each of the six circuits builds its model once, not once per round.
+    assert record["model_wall_s"] == (28.0 if failed else 42.0)
     # Six sources x three rounds; projective spans are prefix + two states.
     assert record["evolve_wall_s"] == (8.0 if failed else 108.0 if projective else 36.0)
     assert record["readout_wall_s"] == (24.0 if failed else 144.0)
@@ -204,6 +212,7 @@ def test_six_sources_write_one_acquire_record(
         ]
         assert len(repeated) == 2
         assert repeated[1]["rounds"] == 3
+        assert repeated[1]["model_wall_s"] == 0.0
         assert repeated[1]["evolve_wall_s"] == record["evolve_wall_s"]
         assert repeated[1]["readout_wall_s"] == 144.0
         assert (

@@ -43,6 +43,8 @@ class AcquireTelemetry(TypedDict):
     rounds: number of captured attempts, including failed attempts.
     wall_s: admitted acquire wall seconds including pacing, excluding writer I/O.
     compile_wall_s: compilation wall seconds, through failure if it raises.
+    model_wall_s: summed wall seconds building physical models, including failed
+    builds; reusing a model adds nothing.
     evolve_wall_s: sum of routing.evolve wall seconds, including failed calls.
     readout_wall_s: summed ADC/readout wall seconds, including failed calls.
     materialize_wall_s: summed raw-shot materialization wall seconds during the
@@ -60,6 +62,7 @@ class AcquireTelemetry(TypedDict):
     rounds: int
     wall_s: float
     compile_wall_s: float | None
+    model_wall_s: float | None
     evolve_wall_s: float | None
     readout_wall_s: float | None
     materialize_wall_s: float | None
@@ -225,6 +228,9 @@ class RoutingTelemetry:
                 "guard_unchecked_by_family": dict(merged.guard_unchecked_by_family),
                 "compile_wall_s": _stage_seconds(
                     summary["compile_wall_s"], complete=complete
+                ),
+                "model_wall_s": _stage_seconds(
+                    summary["model_wall_s"], complete=complete
                 ),
                 "evolve_wall_s": _stage_seconds(
                     summary["evolve_wall_s"], complete=complete

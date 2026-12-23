@@ -28,7 +28,7 @@ class PlannedScene(TypedDict):
 class BatchPlan(TypedDict):
     """Revision, input identities and planned scene journals."""
 
-    format_version: Literal[3]
+    format_version: Literal[4]
     commit: str
     inputs: dict[str, str]
     manifest_scenes: int
@@ -76,7 +76,7 @@ class Row(TypedDict):
     attempted. Acquires counts observed main records. The stage fields are
     measured seconds or None. Materialize includes matched deferred work;
     remainder is acquire wall minus the stages inside it. core_s is the
-    sum of the four stages for a complete Run breakdown. For an incomplete
+    sum of the five stages for a complete Run breakdown. For an incomplete
     breakdown, core_s_lower_bound sums only acquires with all stages measured
     and their matched deferred work, or is None if none qualify. point_count
     holds the number of acquired evaluations or Result grid points, or None
@@ -104,6 +104,7 @@ class Row(TypedDict):
     breakdown: Literal["complete", "partial", "missing"] | None
     acquires: int | None
     compile_s: float | None
+    model_s: float | None
     evolve_s: float | None
     readout_s: float | None
     materialize_s: StrictFloat | None
@@ -162,6 +163,7 @@ def new_row(
         "breakdown": None,
         "acquires": None,
         "compile_s": None,
+        "model_s": None,
         "evolve_s": None,
         "readout_s": None,
         "materialize_s": None,
@@ -193,6 +195,7 @@ def _summary_row(row: ReportRow) -> str:
         _seconds(seconds)
         for seconds in (
             row["compile_s"],
+            row["model_s"],
             row["evolve_s"],
             row["readout_s"],
             row["materialize_s"],
@@ -315,8 +318,8 @@ def _write_report(
         f"Coverage: {resolved}/{len(rows)} selected scenes resolved; "
         f"{plan['manifest_scenes']} manifest scenes.\n\n"
         + _run_summary(rows)
-        + "| Scene | Adapter | Run (s) | Compile (s) | Evolve (s) | Readout (s) | Materialize (s) | Measured core (s) | Remainder (s) | Acquires | Status | Source | Metric | Points | Measured core (s/point) | Measured judgement | Rejected evaluations | Unreached evaluations | Extrapolated points | Extrapolated core (s) | Extrapolated core (s/point) | Extrapolated judgement | Workload issue |\n"
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |\n"
+        + "| Scene | Adapter | Run (s) | Compile (s) | Model (s) | Evolve (s) | Readout (s) | Materialize (s) | Measured core (s) | Remainder (s) | Acquires | Status | Source | Metric | Points | Measured core (s/point) | Measured judgement | Rejected evaluations | Unreached evaluations | Extrapolated points | Extrapolated core (s) | Extrapolated core (s/point) | Extrapolated judgement | Workload issue |\n"
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |\n"
         + "".join(map(_summary_row, reported))
         + _core_summary(reported)
         + _failure_list(rows),
@@ -389,7 +392,7 @@ def read_plan(output: Path) -> BatchPlan:
     document = json.loads(raw)
     if isinstance(document, dict) and (
         ("format_version" not in document and "cases" in document)
-        or document.get("format_version") == 2
+        or document.get("format_version") in (2, 3)
     ):
         commit = document.get("commit")
         original = f" ({commit})" if isinstance(commit, str) else ""
