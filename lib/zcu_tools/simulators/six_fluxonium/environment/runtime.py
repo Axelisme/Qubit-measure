@@ -172,7 +172,8 @@ class SixFluxoniumSource:
     Values below 1 raise ValueError. Sources are still prepared serially.
     readout_wall_s sums six-owner ADC sampling and result assembly seconds
     (None until the first timed call);
-    source-owned ADC preparation and Engine counters are added at finish_acquire.
+    each source's MIST, ADC preparation and Engine seconds are added at
+    finish_acquire.
     capture is the current acquire's shared CaptureBuffer, or None when the
     top-level debug_capture is disabled. begin_acquire gives every source this
     same buffer. finish_acquire publishes it before telemetry, even if telemetry

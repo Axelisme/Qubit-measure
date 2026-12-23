@@ -20,6 +20,8 @@ from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import AcquireOutcome, IntegratedRound
 from zcu_tools.simulate.boundary import RoundRequest
+from zcu_tools.simulate.fluxonium import SingleFluxoniumModel
+from zcu_tools.simulate.photon_transitions import PhotonTable
 from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.single_fluxonium.config import parse_single_fluxonium
 from zcu_tools.simulators.single_fluxonium.environment import (
@@ -55,6 +57,17 @@ def work_clock(monkeypatch):
         monkeypatch.setattr(
             acquisition, name, clock.observe(getattr(acquisition, name), 5.0)
         )
+    # Charge MIST at its numeric owners, however the environment obtains a table.
+    monkeypatch.setattr(
+        SingleFluxoniumModel,
+        "photon_model",
+        clock.observe(SingleFluxoniumModel.photon_model, 1.0),
+    )
+    monkeypatch.setattr(
+        PhotonTable,
+        "__init__",
+        clock.observe(PhotonTable.__init__, 7.0, label="photon_table"),
+    )
     monkeypatch.setattr(
         TelemetryEngine,
         "route",
@@ -75,6 +88,8 @@ def telemetry_settings(tmp_path: Path):
         projection_prune_floor=0,
         telemetry={"directory": str(tmp_path)},
     )
+    # Without coupling no cavity photon table is built.
+    values["readout"]["resonator"]["charge_coefficient_ghz"] = 0.05
     return parse_single_fluxonium(values)
 
 
@@ -135,7 +150,7 @@ def test_acquire_writes_one_layered_record(
         freq=7000,
         gain=0.1,
         waveform=ConstWaveformCfg(length=0.008),
-        ro_length=0.004,
+        ro_length=0.008,
     )
     drive = PulseCfg(
         ch=1,
@@ -161,7 +176,7 @@ def test_acquire_writes_one_layered_record(
     ) as evolve:
         acquire = program.acquire_decimated if mode == "decimated" else program.acquire
         assert acquire(env.soc, progress=False) is not None
-        assert evolve.call_count == (3 if projective else 1)
+        assert evolve.call_count == (5 if projective else 1)
         assert all(call.kwargs["telemetry"] is True for call in evolve.call_args_list)
     records = [
         json.loads(line)
@@ -173,11 +188,14 @@ def test_acquire_writes_one_layered_record(
     assert record["complete"] is True
     assert record["points"] == record["rounds"] == 1
     assert record["extras"] == {}
-    # One prefix, plus both retained states for a projective continuation.
-    assert record["evolve_wall_s"] == (6.0 if projective else 2.0)
-    assert record["readout_wall_s"] == 8.0  # one preparation + one ADC sample
+    # One prefix, then both retained states through the drive and the wait: the
+    # first read's ringdown transfers populations at the end of each span.
+    assert record["evolve_wall_s"] == (10.0 if projective else 2.0)
+    assert work_clock.calls["photon_table"] == 1
     assert work_clock.calls["prepare_readout"] == 1
-    assert record["families"]["fixture"]["rows"] == (3 if projective else 1)
+    # Photon model 1 + photon table 7 + ADC preparation 3 + ADC sample 5.
+    assert record["readout_wall_s"] == 16.0
+    assert record["families"]["fixture"]["rows"] == (5 if projective else 1)
 
 
 @pytest.fixture
@@ -327,7 +345,7 @@ def test_numeric_failure_still_writes_incomplete_record(
         freq=7000,
         gain=0.1,
         waveform=ConstWaveformCfg(length=0.008),
-        ro_length=0.004,
+        ro_length=0.008,
     )
     modules: list[Module] = [readout.build("ro")]
     if seam == "continuation":
@@ -349,7 +367,12 @@ def test_numeric_failure_still_writes_incomplete_record(
     assert record["complete"] is False
     assert record["rounds"] == 1
     assert record["evolve_wall_s"] == (4.0 if seam == "continuation" else 2.0)
-    assert record["readout_wall_s"] == (8.0 if seam == "adc" else None)
+    # Evolution starts after the photon model. A continuation also starts after
+    # the first read has built its photon table.
+    assert (
+        record["readout_wall_s"]
+        == {"evolve": 1.0, "continuation": 8.0, "adc": 16.0}[seam]
+    )
     assert record["materialize_wall_s"] is None
     assert record["families"].get("fixture", {}).get("rows", 0) == (
         0 if seam == "evolve" else 1
