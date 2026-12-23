@@ -134,7 +134,7 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 [`RoutingTelemetry`](telemetry.py) 在 acquire 邊界寫一列，包括進入後失敗的取數。`AcquireTelemetry` 是 caller 摘要，`RoutingRecord` 是存檔欄位；[Engine 的欄位合併方式](../simulate/evolution/README.md#routing-telemetry)只涵蓋路由資料。JSONL 只投影明示的 family 欄位，不含逐列 method。`dp54_rows`、`dop853_rows` 記 `dop853` family 各用哪種積分法解了多少端點，其他 family 為 0。Family CPU 不含 ADC、採樣或選路記帳，不是 wall time。
 
-`wall_s` 含 pacing，不含 writer I/O。四項階段秒數 `compile_wall_s`、`evolve_wall_s`、`readout_wall_s`、`materialize_wall_s` 保留到出錯前的實測秒數。沒進到的階段，失敗列用 `null`，正常返回用 `0.0`；實測零仍是零。`complete` 表示正常返回及 cleanup，Stop 的部分結果也可為 true。Guard 欄位缺失是未知；空 mapping 表示已取得的 evolve reports 中為零。
+`wall_s` 含 pacing，不含 writer I/O。五項階段秒數 `compile_wall_s`、`model_wall_s`、`evolve_wall_s`、`readout_wall_s`、`materialize_wall_s` 保留到出錯前的實測秒數。沒進到的階段，失敗列用 `null`，正常返回用 `0.0`；實測零仍是零。`model_wall_s` 只計新建的物理模型，沿用現有模型不計；演化途中才算的模型細節算演化，光子模型算讀出。`complete` 表示正常返回及 cleanup，Stop 的部分結果也可為 true。Guard 欄位缺失是未知；空 mapping 表示已取得的 evolve reports 中為零。
 
 延後的 raw getter 成功物化後，`MaterializeRecord` 以 `event="materialize"` 和 `acquire_id` 另記 `materialize_wall_s`。它不算另一個 acquire，不回寫原列，也不扣原 `wall_s`；失敗或命中已物化結果不記。原列可能已被輪替。[Program 的計時邊界](../program/v2/simulation/README.md#raw-materialization-timing)說明物化和後處理的分界。
 

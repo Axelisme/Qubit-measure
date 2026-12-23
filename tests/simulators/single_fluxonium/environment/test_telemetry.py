@@ -9,7 +9,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 from numpy.typing import NDArray
-from zcu_tools.device import DeviceManager
+from zcu_tools.device import DeviceManager, FakeDevice
 from zcu_tools.experiment.scope import Scope
 from zcu_tools.experiment.v2.runtime import Schedule
 from zcu_tools.program import acquisition as program_acquisition
@@ -250,6 +250,7 @@ def test_model_seconds_count_builds_and_not_reuse(
     for _ in range(2):
         telemetry_program.acquire(env.soc, progress=False)
     bias = env.devices.get_device(telemetry_settings.dc_bias.source.name)
+    assert isinstance(bias, FakeDevice)
     bias.set_value(telemetry_settings.dc_bias.source.initial + 1e-6)
     telemetry_program.acquire(env.soc, progress=False)
     seconds = [record["model_wall_s"] for record in _routing_records(tmp_path)]

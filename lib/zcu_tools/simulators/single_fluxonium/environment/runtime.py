@@ -40,14 +40,10 @@ from zcu_tools.simulate.evolution import (
     SEGMENT_NUMERIC_VERSION,
     Basis,
     CaptureBuffer,
-    DriveSource,
     Engine,
     PathDiagnostics,
 )
-from zcu_tools.simulate.fluxonium import (
-    FluxoniumNoise,
-    SingleFluxoniumModel,
-)
+from zcu_tools.simulate.fluxonium import SingleFluxoniumModel
 from zcu_tools.simulators import _warmup_process
 from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
@@ -61,6 +57,7 @@ from zcu_tools.simulators.single_fluxonium.config import (
     parse_single_fluxonium,
 )
 from zcu_tools.simulators.single_fluxonium.config.schema import SingleFluxoniumSettings
+from zcu_tools.simulators.single_fluxonium.environment._facts import build_facts
 from zcu_tools.simulators.single_fluxonium.environment._mist import CavityMist
 from zcu_tools.simulators.single_fluxonium.environment.acquire import (
     SingleFluxoniumAcquire,
@@ -79,12 +76,10 @@ from zcu_tools.simulators.single_fluxonium.environment.projection import (
 from zcu_tools.simulators.single_fluxonium.environment.readout import (
     ReadoutLimitPolicy,
     ReadoutPreset,
-    dispersive_resonator,
     observe_photon_limits,
     photon_limits,
     prepare_receivers,
     readout_limit_policy,
-    readout_model,
     terminal_populations,
 )
 from zcu_tools.simulators.single_fluxonium.environment.template import (
@@ -98,39 +93,6 @@ from zcu_tools.simulators.telemetry import RoutingTelemetry, sum_stage_seconds
 from zcu_tools.utils.clock import ExperimentClock
 
 _BACKEND_VERSION = "single-fluxonium-chain-v2"
-
-
-def _build_facts(
-    settings: SingleFluxoniumSettings,
-    model: SingleFluxoniumModel,
-    history: routing.RoutingHistory | None,
-) -> SingleFluxoniumFacts:
-    qubit = settings.chip.qubit
-    charge = model.charge_operator()
-    drives = tuple(
-        DriveSource(
-            line.name,
-            line.charge_drive_ghz_per_gain.real * charge,
-            -line.charge_drive_ghz_per_gain.imag * charge,
-        )
-        for line in settings.drive_lines.values()
-    )
-    noise = FluxoniumNoise(qubit.q_cap, qubit.q_ind, qubit.xqp, qubit.aphi)
-    resonator = dispersive_resonator(settings)
-    source = model.model_source(
-        drives,
-        noise=noise,
-        resonator=resonator,
-        slow_envelope_segments_per_period=settings.numerics.slow_envelope_segments_per_period,
-        history=history,
-    )
-    try:
-        return SingleFluxoniumFacts(
-            model, source, readout_model(settings, model, source), noise, resonator
-        )
-    except Exception:
-        source.close()
-        raise
 
 
 @dataclass(frozen=True)
@@ -209,11 +171,10 @@ class SingleFluxoniumSource:
     continuations. readout_wall_s counts sampling and, for each new preparation,
     the seconds outside the Engine from the cavity photon model through growing
     and reading MIST tables to ADC preparation. All three start at None, reset on
-    begin_acquire and keep the seconds spent before a failure. Only
-    finish_acquire writes optional telemetry, using
-    the binding's AcquireOutcome. All evolves borrow the acquire's capture buffer
-    (None when debug_capture is off). finish_acquire publishes capture before
-    telemetry, even with telemetry disabled.
+    begin_acquire and keep the seconds spent before a failure. Only finish_acquire
+    writes optional telemetry, using the binding's AcquireOutcome. All evolves
+    borrow the acquire's capture buffer (None when debug_capture is off).
+    finish_acquire publishes capture before telemetry, even with telemetry disabled.
     """
 
     def __init__(
@@ -448,7 +409,7 @@ class SingleFluxoniumSource:
             if self._structure is None:
                 raise RuntimeError("single-fluxonium structure is unavailable")
             with self._modeling():
-                self._facts = _build_facts(
+                self._facts = build_facts(
                     self.effective_settings, self._structure, self._history
                 )
             self._facts_key = key

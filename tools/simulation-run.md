@@ -18,7 +18,7 @@ uv run --directory . --no-sync -- python tools/run_heavy.py --exclusive \
   python -m tools.experiment_wall_time --select twotone/freq --output "$out" > "$out.receipt.json"
 ```
 
-`wall_s` 從 Run dispatch 到 Controller 終態。`core_s` 是 `compile_s + evolve_s + readout_s + materialize_s`，含用 `acquire_id` 接回的延後 materialize，不含 `ShotReducer` 等 host 工作。此報表的 `remainder_s` 只扣 acquire 牆鐘**內**的核心分項，不扣延後 materialize。不要拿 Run 牆鐘當 [ADR-0096 的核心速度判定](../docs/adr/0096-simulation-validation.md#模擬器速度目標)。欄位來源見 [acquire telemetry](../lib/zcu_tools/simulators/README.md#acquire-telemetry)與 [Program 的 raw 計時](../lib/zcu_tools/program/v2/simulation/README.md#raw-materialization-timing)。若有 telemetry 寫入或保留上限警告，即使現有分項齊全也不能斷言達標。
+`wall_s` 從 Run dispatch 到 Controller 終態。`core_s` 是 `compile_s + model_s + evolve_s + readout_s + materialize_s`，含用 `acquire_id` 接回的延後 materialize，不含 `ShotReducer` 等 host 工作。此報表的 `remainder_s` 只扣 acquire 牆鐘**內**的核心分項，不扣延後 materialize。不要拿 Run 牆鐘當 [ADR-0096 的核心速度判定](../docs/adr/0096-simulation-validation.md#模擬器速度目標)。欄位來源見 [acquire telemetry](../lib/zcu_tools/simulators/README.md#acquire-telemetry)與 [Program 的 raw 計時](../lib/zcu_tools/program/v2/simulation/README.md#raw-materialization-timing)。若有 telemetry 寫入或保留上限警告，即使現有分項齊全也不能斷言達標。
 
 - `scan` 從 Result 指定陣列的軸長取乘積。`shots` 不算每點。`evaluation` 以候選的 counts 或主 acquire 列計；同候選的多 seed 不重計，拒絕及未走到的分列。單 acquire 模式若 Result 的候選數對不上主紀錄，列 `workload_issue`，不猜分母。
 - `report.json` 的 `core_judgement` 依未四捨五入數字判定。`core_s` 不完整時，只在有足夠下限及分母時證明超標，不判達標。`extrapolated_*` 與實測欄分開。例如外層 11 點、2 rounds 的完整實測換算成 31 點、8 rounds，總核心時間乘 `(31/11) × (8/2)`，每點只乘 `8/2`。覆寫與完整工作量要在同一場景記清，不從未跑完的前綴外推。
@@ -31,7 +31,7 @@ uv run --directory . --no-sync -- python tools/run_heavy.py --exclusive \
 uv run --directory . --no-sync -- python -m tools.experiment_wall_time --report-only --output "$out"
 ```
 
-讀取或續跑時，舊 adapter-key 或 v2 journal 不相容，使用原 commit 的工具讀它。要補量，用 `--resume-from "$out"` 搭配新 `--output`。工具比對 commit、manifest 原始 bytes 與 fixture 等輸入，不比對 worker 數；按來源收據沿用 worker 和執行設定。只留用同 scene ID、同已註冊 adapter 的已判定列，標 `reused`。`missing_adapter` 會再查登錄，新程序首個 Run 仍是 `cold start`。要重跑已判定的 `timeout` 或 `run_failed`，選精確 ID 開新批次，不帶入包含該列的舊 journal。
+讀取或續跑時，`format_version` 3 或更早的 journal 不相容，使用原 commit 的工具讀它。那些核心秒不含建物理模型，不能和現在的數字比較。要補量，用 `--resume-from "$out"` 搭配新 `--output`。工具比對 commit、manifest 原始 bytes 與 fixture 等輸入，不比對 worker 數；按來源收據沿用 worker 和執行設定。只留用同 scene ID、同已註冊 adapter 的已判定列，標 `reused`。`missing_adapter` 會再查登錄，新程序首個 Run 仍是 `cold start`。要重跑已判定的 `timeout` 或 `run_failed`，選精確 ID 開新批次，不帶入包含該列的舊 journal。
 
 ## 火焰圖
 
@@ -56,7 +56,7 @@ uv run --directory . --no-sync -- python tools/run_heavy.py --log "$out.log" "$b
 
 給 [`analyze_routing_telemetry.py`](analyze_routing_telemetry.py) 一個或多個 JSONL 檔案或目錄。工具合併所有輸入，不按 commit、dirty、或路徑推定的 simulator 篩選。要分環境統計，從錄製時就用不同 `numerics.telemetry.directory`，再逐目錄執行。
 
-報表列 family、邏輯 rows、cache hits、prepare/apply thread CPU 與估計偏差。`dp54_rows`、`dop853_rows` 是用 DP5(4) 與 DOP853 積分的端點數；舊紀錄沒有這兩欄，不計入總和，全部沒有時是 null。`guard_failed_by_family` 與 `guard_unchecked_by_family` 分開彙整；null 不算已檢查，沒有任何可用列時總數也是 null。`wall_by_complete` 分正常返回、拋錯與未知。正常返回可含 Stop 的部分結果。只有總牆鐘、compile、evolve、readout 四欄都存在且為數字，才計入該組牆鐘。`remainder_s` 是總牆鐘扣這三段，不使用 materialize；附加的 materialize 列不算 acquire。壞列印檔名與行號後略過。
+報表列 family、邏輯 rows、cache hits、prepare/apply thread CPU 與估計偏差。`dp54_rows`、`dop853_rows` 是用 DP5(4) 與 DOP853 積分的端點數；舊紀錄沒有這兩欄，不計入總和，全部沒有時是 null。`guard_failed_by_family` 與 `guard_unchecked_by_family` 分開彙整；null 不算已檢查，沒有任何可用列時總數也是 null。`wall_by_complete` 分正常返回、拋錯與未知。正常返回可含 Stop 的部分結果。只有總牆鐘、compile、evolve、readout 四欄都存在且為數字，才計入該組牆鐘。`remainder_s` 是總牆鐘扣這三段，所以含建物理模型與 materialize；附加的 materialize 列不算 acquire。壞列印檔名與行號後略過。
 
 ## Simulator capture inspection
 
