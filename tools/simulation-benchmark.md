@@ -16,6 +16,8 @@
 
 用相同場景、模式、worker 數及預算比較兩個已提交的 worktree，或同 worktree 的兩個 backend。手握兩側各自的環境與共用參考快取。Handshake 比協定、容器版本和有順序的場景身分；Git 與數值實作版本只是 provenance。缺場景或獨立解、握手不符、child 失敗都停止，不補算、不發布新報表。
 
+Controller 和兩側 child 都要用協定 3。協定 2 的 child 不接受 `warm`，可能在握手前就拒絕啟動。比較跨越改名的版本時，先將兩側的量測工具對齊到相同協定。
+
 ```bash
 uv run --directory "$a" --no-sync -- python tools/run_heavy.py --exclusive \
   --log "$out/controller.log" "$budget_s" -- \
@@ -45,6 +47,8 @@ uv run --directory "$a" --no-sync -- python tools/run_heavy.py --exclusive \
 **依據。** 使用者 2026-12-12 裁定此為 Pareto 量表的記錄與補檢查規則，不是其他 runtime guard 的變更規則。[B2c 的原誤差與遷移後核對](data/family_pareto/README.md#單音-b2c-的機制診斷)是保留超限數值供後續定位的例子。
 
 表只列 `first_evolve` 和 `warm`。各模式分開報 wall、process CPU 的中位數及樣本數。一般各量五筆。`first_evolve` 每筆換 source 和 Engine，不換 process 或清磁碟快取。`warm` 另開一個 session，暖機兩次後在同一 session 取樣。首筆 wall 超過 60 秒時，保留首筆，直接在原 session 量一筆 `warm`，不另暖機。拒收或逾時的 policy 沒有有效樣本，摘要對兩種模式都記零筆和原因。Pareto 用 telemetry；policy callback 回讀 guard 計數的工夫也算入時間，density 比對在停鐘後。`prepare_cpu_s`／`apply_cpu_s` 是各 family 的 calling-thread CPU，包含 guard 準備，不是 process CPU 或 wall。帶 companion 的整段時間是 group 時間；不同 companion 的格不能直接比較單一 target。
+
+完整矩陣用 `schema_version: 2`。舊矩陣須用原版工具重建報表，單場景摘要仍用版本 1，見[暖跑模式變更](../docs/storage-format-history/2026-12-24-benchmark-warm.md)。
 
 逐 clock、逐模式的[支配比較](family_pareto_results.py)只用合格且有量的格，跳過直接保留的族。恰好快 10% 仍屬等效，不把 clocks 混成總分。不把單格、部分量測、跨次摘要差值或 profile 當成去留證據。Family 去留另按 [ADR-0096 的雙時計、同 VM A/A、長序列與使用者審核](../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時)。
 

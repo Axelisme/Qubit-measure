@@ -86,8 +86,7 @@ full density or covers other gains, durations or basis truncations.
 
 Remove `numerics.routing_cache_bytes` from the top-level `six_fluxonium.yaml`
 before restarting. The loader rejects that field, as well as the older
-`prepare_cache_bytes`, `result_memo_bytes` and `adc_cache_bytes` fields. Each
-source keeps its routing facts with the corresponding complete preparation.
+`prepare_cache_bytes`, `result_memo_bytes` and `adc_cache_bytes` fields.
 See the [six-cavity preparation lifetime](../../../lib/zcu_tools/simulators/six_fluxonium/environment/README.md#preparation-lifetime).
 
 The historical measurements below describe the earlier prepare/result/ADC
