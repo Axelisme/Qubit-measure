@@ -53,7 +53,7 @@ class OnetoneRangeFindInputs(RecipeInputs):
     )
     min_snr: RangeFindGateValue | Keep = Field(
         KEEP,
-        description="Set Analyze › Min SNR (prominence/noise); omit to keep (initially 8).",
+        description="Set Analyze › Min SNR (a.u.), prominence / noise; omit to keep (initially 8).",
     )
     max_fwhm: RangeFindGateValue | Keep = Field(
         KEEP, description="Set Analyze › Max FWHM (MHz); omit to keep (initially 25)."

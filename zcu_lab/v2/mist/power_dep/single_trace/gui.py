@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, TypeAlias
 
+from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -11,7 +12,6 @@ from zcu_tools.gui.app.measure.adapter import (
     Analysis,
     AnalyzeRequest,
     Guide,
-    ParamMeta,
 )
 from zcu_tools.plotting.plots import Plots
 
@@ -37,11 +37,29 @@ class MistTraceAnalyzeParams:
     """
 
     g0: Annotated[
-        str | None, ParamMeta(label="Ground IQ reference (blank = scan start mean)")
+        str | None,
+        FieldMeta(
+            label="Ground IQ reference",
+            unit="a.u.",
+            description="Enter complex IQ such as 1+2j, or leave blank to use the mean of the first 5% of the scan.",
+        ),
     ] = None
-    e0: Annotated[str | None, ParamMeta(label="Excited IQ (optional y-limit)")] = None
+    e0: Annotated[
+        str | None,
+        FieldMeta(
+            label="Excited IQ",
+            unit="a.u.",
+            description="Enter complex IQ such as 1+2j to set the upper y limit, or leave blank for automatic limits.",
+        ),
+    ] = None
     ac_coeff: Annotated[
-        float | None, ParamMeta(label="Photon number / gain squared", decimals=6)
+        float | None,
+        FieldMeta(
+            label="Photon number / gain squared",
+            unit="photons / (a.u.)²",
+            decimals=6,
+            description="Enter a separately calibrated coefficient to plot photon number, or leave blank to plot gain.",
+        ),
     ] = None
 
 

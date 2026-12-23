@@ -10,7 +10,7 @@ from typing import Annotated, Literal, TypeAlias
 import numpy as np
 from pydantic import BaseModel, Field
 from zcu_tools.analysis.fitting import FitQuality
-from zcu_tools.cfg_model import CircleClassifier
+from zcu_tools.cfg_model import CircleClassifier, FieldMeta
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -18,7 +18,6 @@ from zcu_tools.gui.app.measure.adapter import (
     Analysis,
     AnalyzeRequest,
     Guide,
-    ParamMeta,
     PostAnalysis,
     PostAnalyzeRequest,
     PostWritebackRequest,
@@ -67,15 +66,21 @@ class GEAnalyzeParams:
     """
 
     initial_state: Annotated[
-        Literal["ground", "excited"], ParamMeta(label="Initial State")
+        Literal["ground", "excited"], FieldMeta(label="Initial State")
     ] = "ground"
     # ``backend`` selects the primary rotation/threshold fit. Post-analysis uses
     # the resulting centres and does not choose or run another fit backend.
-    backend: Annotated[Literal["pca", "center"], ParamMeta(label="Backend")] = "pca"
-    logscale: Annotated[bool, ParamMeta(label="Log Scale")] = False
-    align_t1: Annotated[bool, ParamMeta(label="Align T1")] = True
+    backend: Annotated[Literal["pca", "center"], FieldMeta(label="Backend")] = "pca"
+    logscale: Annotated[bool, FieldMeta(label="Log Scale")] = False
+    align_t1: Annotated[bool, FieldMeta(label="Align T1")] = True
     length_ratio: Annotated[
-        float | None, ParamMeta(label="Length ratio (a.u.)", decimals=4)
+        float | None,
+        FieldMeta(
+            label="Length ratio",
+            unit="a.u.",
+            decimals=4,
+            description="Enter readout length / T1, or leave blank to estimate it from the data.",
+        ),
     ] = None
 
 

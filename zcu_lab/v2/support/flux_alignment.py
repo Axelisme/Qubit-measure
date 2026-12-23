@@ -81,6 +81,7 @@ class MuxFluxOptions:
         int,
         FieldMeta(
             label="Tone",
+            unit="index",
             description="Enter the original zero-based index of the tone to analyze.",
         ),
     ] = 0

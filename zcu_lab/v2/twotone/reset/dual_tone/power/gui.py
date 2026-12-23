@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal, TypeAlias
 
+from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -13,7 +14,6 @@ from zcu_tools.gui.app.measure.adapter import (
     AnalyzeRequest,
     Guide,
     ParameterWriteback,
-    ParamMeta,
     WritebackItem,
     WritebackRequest,
 )
@@ -36,10 +36,16 @@ DualTonePowerRunResult: TypeAlias = RunRecord[PowerCfg, PowerResult]
 @dataclass
 class DualTonePowerAnalyzeParams:
     smooth_method: Annotated[
-        Literal["wavelet", "gaussian"], ParamMeta(label="Peak selection filter")
+        Literal["wavelet", "gaussian"], FieldMeta(label="Peak selection filter")
     ] = "wavelet"
     smooth: Annotated[
-        float, ParamMeta(label="Filter strength (sample steps or a.u.)", decimals=2)
+        float,
+        FieldMeta(
+            label="Filter strength",
+            unit="a.u. or steps",
+            decimals=2,
+            description="Wavelet: multiplies the noise threshold. Gaussian: width in sample steps.",
+        ),
     ] = 1.0
 
 

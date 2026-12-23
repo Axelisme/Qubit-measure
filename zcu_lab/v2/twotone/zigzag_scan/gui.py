@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
+from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -13,14 +14,12 @@ from zcu_tools.gui.app.measure.adapter import (
     Analysis,
     AnalyzeRequest,
     Guide,
-    ParamMeta,
 )
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.twotone.zigzag_scan.core import (
     ZigZagScanAnalysis,
     ZigZagScanAnalyzeOptions,
-    ZigZagScanBase,
     ZigZagScanCommonCfg,
     ZigZagScanResult,
 )
@@ -35,39 +34,73 @@ type ZigZagScanRunResult[CfgT: ZigZagScanCommonCfg] = RunRecord[CfgT, ZigZagScan
 
 
 @dataclass
-class ZigZagScanAnalyzeParams:
-    find_min: Annotated[float | None, ParamMeta(label="Search from")] = None
-    find_max: Annotated[float | None, ParamMeta(label="Search to")] = None
+class GainAnalyzeParams:
+    """Where to look for the minimum, in repeated-gate gain."""
+
+    find_min: Annotated[
+        float | None,
+        FieldMeta(
+            label="Search from",
+            unit="a.u.",
+            description="Lower end of the search for the minimum; blank starts at the scan edge.",
+        ),
+    ] = None
+    find_max: Annotated[
+        float | None,
+        FieldMeta(
+            label="Search to",
+            unit="a.u.",
+            description="Upper end of the search for the minimum; blank ends at the scan edge.",
+        ),
+    ] = None
 
 
-def _analyze[CfgT: ZigZagScanCommonCfg](
-    experiment: ZigZagScanBase[CfgT],
-    req: AnalyzeRequest[ZigZagScanRunResult[CfgT], ZigZagScanAnalyzeParams],
+@dataclass
+class FreqAnalyzeParams:
+    """Where to look for the minimum, in repeated-gate RF frequency."""
+
+    find_min: Annotated[
+        float | None,
+        FieldMeta(
+            label="Search from",
+            unit="MHz",
+            description="Lower end of the search for the minimum; blank starts at the scan edge.",
+        ),
+    ] = None
+    find_max: Annotated[
+        float | None,
+        FieldMeta(
+            label="Search to",
+            unit="MHz",
+            description="Upper end of the search for the minimum; blank ends at the scan edge.",
+        ),
+    ] = None
+
+
+def _analyze_gain(
+    req: AnalyzeRequest[ZigZagScanRunResult[GainCfg], GainAnalyzeParams],
     *,
     plots: Plots,
 ) -> ZigZagScanAnalysis:
     params = req.analyze_params
-    return experiment.analyze(
+    return ZigZagScanGainExp().analyze(
         req.run_result,
         ZigZagScanAnalyzeOptions(find_range=(params.find_min, params.find_max)),
         plots=plots,
     )
 
 
-def _analyze_gain(
-    req: AnalyzeRequest[ZigZagScanRunResult[GainCfg], ZigZagScanAnalyzeParams],
-    *,
-    plots: Plots,
-) -> ZigZagScanAnalysis:
-    return _analyze(ZigZagScanGainExp(), req, plots=plots)
-
-
 def _analyze_freq(
-    req: AnalyzeRequest[ZigZagScanRunResult[FreqCfg], ZigZagScanAnalyzeParams],
+    req: AnalyzeRequest[ZigZagScanRunResult[FreqCfg], FreqAnalyzeParams],
     *,
     plots: Plots,
 ) -> ZigZagScanAnalysis:
-    return _analyze(ZigZagScanFreqExp(), req, plots=plots)
+    params = req.analyze_params
+    return ZigZagScanFreqExp().analyze(
+        req.run_result,
+        ZigZagScanAnalyzeOptions(find_range=(params.find_min, params.find_max)),
+        plots=plots,
+    )
 
 
 def _run_gain(cfg: GainCfg, *, context: RunContext) -> ZigZagScanRunResult[GainCfg]:
@@ -93,7 +126,7 @@ GAIN_DEFINITION = Adapter(
     analysis=Analysis(
         fn=_analyze_gain,
         summary_lines=_summary_lines,
-        options=lambda source, env: ZigZagScanAnalyzeParams(),
+        options=lambda source, env: GainAnalyzeParams(),
     ),
 )
 
@@ -106,6 +139,6 @@ FREQ_DEFINITION = Adapter(
     analysis=Analysis(
         fn=_analyze_freq,
         summary_lines=_summary_lines,
-        options=lambda source, env: ZigZagScanAnalyzeParams(),
+        options=lambda source, env: FreqAnalyzeParams(),
     ),
 )

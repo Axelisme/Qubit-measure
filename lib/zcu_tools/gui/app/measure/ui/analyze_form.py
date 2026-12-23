@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import dataclasses
-from dataclasses import dataclass
 from typing import Any, get_type_hints
 
 # tolerated: QtPy exports the selected binding Signal dynamically.
@@ -9,8 +8,10 @@ from qtpy.QtCore import Signal  # pyright: ignore[reportPrivateImportUsage]
 from qtpy.QtWidgets import (
     QComboBox,
     QFormLayout,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -24,24 +25,18 @@ from zcu_tools.gui.widgets.form.value_widgets import (
 )
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
-from ..adapter.analyze_params import reconstruct_params, resolve_field_info
+from ..adapter.analyze_params import (
+    AnalyzeField,
+    reconstruct_params,
+    resolve_field_info,
+)
 
 
-@dataclass(frozen=True)
-class _FieldBinding:
-    name: str
-    bare_type: type
-    choices: list[Any] | None
-    label: str
-    decimals: int | None
-    optional: bool
-    choice_labels: tuple[str, ...] | None
-
-    def shown(self, value: object) -> object:
-        """Return the name shown for a choice, or any other value unchanged."""
-        if self.choices is None or self.choice_labels is None:
-            return value
-        return self.choice_labels[self.choices.index(value)]
+def _shown(field: AnalyzeField, value: object) -> object:
+    """Return the name shown for a choice, or any other value unchanged."""
+    if field.choices is None or field.choice_labels is None:
+        return value
+    return field.choice_labels[field.choices.index(value)]
 
 
 class AnalyzeFormWidget(QWidget):
@@ -50,8 +45,9 @@ class AnalyzeFormWidget(QWidget):
     ``params_changed`` carries a valid dataclass instance on committed edits.
     ``validity_changed`` carries a bool on every committed edit, including invalid
     input, so hosts can refresh action gates without reusing the last valid params.
-    Hydration does not emit either signal. Invalid text stays editable and its
-    reason appears below the fields and in the affected control's tooltip.
+    Hydration does not emit either signal. A declared unit follows its input, and
+    the name and input carry the declared description as their tooltip. Invalid
+    text stays editable; its reason appears below the fields and leads that tooltip.
     """
 
     params_changed: Signal = Signal(object)
@@ -60,7 +56,8 @@ class AnalyzeFormWidget(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._params_cls: type[Any] | None = None
-        self._bindings: tuple[_FieldBinding, ...] = ()
+        self._fields: tuple[AnalyzeField, ...] = ()
+        self._labels: dict[str, QLabel] = {}
         self._widgets: dict[str, QWidget] = {}
         self._hydrating = False
 
@@ -114,52 +111,58 @@ class AnalyzeFormWidget(QWidget):
         self.clear()
         self._params_cls = type(params_instance)
         hints = get_type_hints(self._params_cls, include_extras=True)
-        bindings: list[_FieldBinding] = []
-        for field in dataclasses.fields(params_instance):
-            bare_type, choices, label, decimals, optional, choice_labels = (
-                resolve_field_info(field, hints)
-            )
-            bindings.append(
-                _FieldBinding(
-                    name=field.name,
-                    bare_type=bare_type,
-                    choices=choices,
-                    label=label,
-                    decimals=decimals,
-                    optional=optional,
-                    choice_labels=choice_labels,
-                )
-            )
-        self._bindings = tuple(bindings)
-        self._empty_hint.setVisible(not self._bindings)
+        self._fields = tuple(
+            resolve_field_info(field, hints)
+            for field in dataclasses.fields(params_instance)
+        )
+        self._empty_hint.setVisible(not self._fields)
 
-        for binding in self._bindings:
-            initial = getattr(params_instance, binding.name)
+        for field in self._fields:
             widget = make_value_widget(
-                binding.bare_type,
-                binding.shown(initial),
-                binding.choice_labels or binding.choices,
+                field.bare_type,
+                _shown(field, getattr(params_instance, field.name)),
+                field.choice_labels or field.choices,
                 editable=True,
-                decimals=binding.decimals,
-                optional=binding.optional,
+                decimals=field.decimals,
+                optional=field.optional,
             )
-            if binding.optional and isinstance(widget, QLineEdit):
+            if field.optional and isinstance(widget, QLineEdit):
                 # Qt validators suppress editingFinished for partial text such as
                 # '-'. The form parser must receive it to show errors on commit.
                 widget.setValidator(None)
-            self._form.addRow(binding.label + ":", widget)
-            self._widgets[binding.name] = widget
+            self._add_row(field, widget)
             self._connect_widget(widget)
 
         # Refresh the parent's cached form size even while its pane is hidden.
         self.updateGeometry()
 
+    def _add_row(self, field: AnalyzeField, widget: QWidget) -> None:
+        """Lay out the name, the input, and the unit if one is declared."""
+        label = QLabel(field.label + ":")
+        label.setBuddy(widget)
+        for part in (label, widget):
+            part.setToolTip(field.description or "")
+        self._labels[field.name] = label
+        self._widgets[field.name] = widget
+        if field.unit is None:
+            self._form.addRow(label, widget)
+            return
+        unit = QLabel(field.unit)
+        # Spare width belongs to the input.
+        unit.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        row.addWidget(widget)
+        row.addWidget(unit)
+        self._form.addRow(label, row)
+
     def clear(self) -> None:
         """Remove every field and reset the form's dataclass contract."""
         while self._form.rowCount():
             self._form.removeRow(0)
+        self._labels.clear()
         self._widgets.clear()
-        self._bindings = ()
+        self._fields = ()
         self._params_cls = None
         self._error_hint.clear()
         self._error_hint.hide()
@@ -179,15 +182,19 @@ class AnalyzeFormWidget(QWidget):
 
         raw: dict[str, Any] = {}
         errors: list[str] = []
-        for binding in self._bindings:
-            widget = self._widgets[binding.name]
+        for field in self._fields:
+            widget = self._widgets[field.name]
             error = ""
             try:
-                raw[binding.name] = self._read_widget_value(widget, binding)
+                raw[field.name] = self._read_widget_value(widget, field)
             except (ValueError, TypeError):
-                error = f"{binding.label}: Enter a valid {binding.bare_type.__name__} number."
+                error = (
+                    f"{field.label}: Enter a valid {field.bare_type.__name__} number."
+                )
                 errors.append(error)
-            widget.setToolTip(error)
+            tooltip = "\n\n".join(filter(None, (error, field.description)))
+            for part in (self._labels[field.name], widget):
+                part.setToolTip(tooltip)
         message = "\n".join(errors)
         self._error_hint.setText(message)
         set_foreground(self._error_hint, error_colour(self))
@@ -211,12 +218,11 @@ class AnalyzeFormWidget(QWidget):
 
         self._hydrating = True
         try:
-            for binding in self._bindings:
-                widget = self._widgets.get(binding.name)
-                if widget is None:
-                    continue
-                value = getattr(instance, binding.name)
-                write_value_widget(widget, binding.shown(value))
+            for field in self._fields:
+                write_value_widget(
+                    self._widgets[field.name],
+                    _shown(field, getattr(instance, field.name)),
+                )
         finally:
             self._hydrating = False
         self.read_params()
@@ -254,16 +260,16 @@ class AnalyzeFormWidget(QWidget):
         self.params_changed.emit(params)
         self.validity_changed.emit(True)
 
-    def _read_widget_value(self, widget: QWidget, binding: _FieldBinding) -> Any:
-        if binding.choices is not None and isinstance(widget, QComboBox):
+    def _read_widget_value(self, widget: QWidget, field: AnalyzeField) -> Any:
+        if field.choices is not None and isinstance(widget, QComboBox):
             current = widget.currentText()
-            for choice in binding.choices:
-                if str(binding.shown(choice)) == current:
+            for choice in field.choices:
+                if str(_shown(field, choice)) == current:
                     return choice
             raise RuntimeError(f"Unknown analyze param choice: {current!r}")
-        if binding.optional and isinstance(widget, QLineEdit):
+        if field.optional and isinstance(widget, QLineEdit):
             txt = widget.text().strip()
             if txt == "":
                 return None
-            return binding.bare_type(txt)
-        return read_value_widget(widget, binding.bare_type, fallback=None)
+            return field.bare_type(txt)
+        return read_value_widget(widget, field.bare_type, fallback=None)

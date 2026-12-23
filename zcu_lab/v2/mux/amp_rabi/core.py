@@ -136,7 +136,7 @@ _IQ_LABEL = "IQ projection (a.u.)"
 class AmpRabiAnalyzeOptions:
     """Skip leading gain points before the undamped per-tone Rabi fit."""
 
-    skip: Annotated[int, FieldMeta(label="Skip points"), Field(ge=0)] = 0
+    skip: Annotated[int, FieldMeta(label="Skip points", unit="count"), Field(ge=0)] = 0
 
 
 @dataclass(frozen=True)
