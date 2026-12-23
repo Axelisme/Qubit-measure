@@ -4,6 +4,7 @@ import json
 import time
 from collections.abc import Collection, Sequence
 from dataclasses import replace
+from itertools import pairwise
 from pathlib import Path
 from typing import Literal, override
 
@@ -429,28 +430,58 @@ def test_price_not_amortized_skips_verification_and_keeps_upper_result(
         assert savings_s == verify_s
 
 
-def test_equal_dc_replaces_the_split_preparation_before_reusing_full_batch() -> None:
+def _sample_equal_rounds(
+    source: FTFSource, acquire: AcquireRequest
+) -> list[RoundStatistics]:
+    state = snapshot()
+    session = source.open_acquire(acquire)
+    return [expect_statistics(session.sample_round(state, i)) for i in range(3)]
+
+
+def test_equal_dc_rounds_keep_the_pilot_result_and_draw_new_shots() -> None:
     engine = PilotEngine(extent=15)
     acquire = _request()
     source = FTFSource(
         _settings(16), DeviceManager(), soccfg=profile_soccfg("ftf"), engine=engine
     )
     try:
-        state = snapshot()
-        session = source.open_acquire(acquire)
-        first = expect_statistics(session.sample_round(state, 0))
-        second = expect_statistics(session.sample_round(state, 1))
-        third = expect_statistics(session.sample_round(state, 2))
+        rounds = _sample_equal_rounds(source, acquire)
+        repeat = replace(acquire, sequence=acquire.sequence + 1)
+        rounds += _sample_equal_rounds(source, repeat)
     finally:
         source.close()
 
-    assert first.state_counts[7, 12] == 0
-    assert second.state_counts[7, 12] == third.state_counts[7, 12] == acquire.reps
-    assert engine.solve_shapes == [
-        (16, (7,)),
-        (16, tuple(range(7))),
-        (16, tuple(range(8))),
-    ]
+    # The repeated acquire takes the retained preparation, pilot result included.
+    assert engine.solve_shapes == [(16, (7,)), (16, tuple(range(7)))]
+    for result in rounds:
+        # Only the isolated pilot solve leaves state 12 empty.
+        assert result.state_counts[7, 12] == 0
+        np.testing.assert_array_equal(result.state_counts[:7, 12], acquire.reps)
+    sums = [result.channels[0].sums for result in rounds]
+    for earlier, later in pairwise(sums):
+        assert not np.array_equal(earlier, later)
+
+
+def test_zero_cache_capacity_leaves_the_rounds_of_an_acquire_unchanged() -> None:
+    results = []
+    for capacity in (None, 0):
+        engine = PilotEngine(extent=15)
+        source = FTFSource(
+            _settings(16), DeviceManager(), soccfg=profile_soccfg("ftf"), engine=engine
+        )
+        if capacity is not None:
+            source.preparation_cache.max_bytes = capacity
+        try:
+            results.append(_sample_equal_rounds(source, _request()))
+        finally:
+            source.close()
+        assert engine.solve_shapes == [(16, (7,)), (16, tuple(range(7)))]
+
+    for retained, uncached in zip(*results, strict=True):
+        np.testing.assert_array_equal(retained.state_counts, uncached.state_counts)
+        np.testing.assert_array_equal(
+            retained.channels[0].sums, uncached.channels[0].sums
+        )
 
 
 @pytest.mark.parametrize(("upper", "points"), [(16, 7), (12, 8)])
@@ -545,8 +576,8 @@ def test_round_keeps_the_selected_dimension_but_uses_live_dc(tmp_path: Path) -> 
         third = expect_statistics(session.sample_round(before, 2))
         changed = expect_statistics(session.sample_round(after, 3))
         reused = expect_statistics(session.sample_round(after, 4))
-        assert first.state_counts[7, 12] == 0
-        assert second.state_counts[7, 12] == third.state_counts[7, 12] == acquire.reps
+        for unchanged in (first, second, third):
+            assert unchanged.state_counts[7, 12] == 0
         np.testing.assert_array_equal(changed.state_counts[:, 12], acquire.reps)
         np.testing.assert_array_equal(reused.state_counts, changed.state_counts)
         upper = source.model_facts(after).source
@@ -564,9 +595,9 @@ def test_round_keeps_the_selected_dimension_but_uses_live_dc(tmp_path: Path) -> 
         source.close()
 
     first_round = [(16, (7,)), (13, (7,)), (13, tuple(range(7)))]
-    full_round = (13, tuple(range(8)))
-    assert engine.solve_shapes == [*first_round, full_round, full_round, *first_round]
-    reduced_model, reduced_initial = engine.round_models[4]
+    changed_round = (13, tuple(range(8)))
+    assert engine.solve_shapes == [*first_round, changed_round, *first_round]
+    reduced_model, reduced_initial = engine.round_models[3]
     np.testing.assert_array_equal(
         reduced_model.energies_ghz, upper_model.energies_ghz[:13]
     )

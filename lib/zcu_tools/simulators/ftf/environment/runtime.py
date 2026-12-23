@@ -161,7 +161,6 @@ class _Prepared:
     projection_continued_states: tuple[tuple[int, ...], ...]
     projection_identity_weight: tuple[tuple[float, ...], ...]
     projective_spans: tuple[ProjectiveNodeSpan, ...]
-    split_pilot: bool
     pilot_dimension: int | None
     photon_warnings: ReadoutPhotonWarnings | None
     occupied_inversions: tuple[OccupiedInversion, ...]
@@ -322,9 +321,9 @@ class FTFAcquire:
     """One fixed request with at most the immediately preceding round's preparation.
 
     Construct through FTFSource.open_acquire. Each round draws a fresh stream.
-    After a round uses split pilot preparation, the next round solves the full
-    batch at the selected dimension without a pilot, even for an equal snapshot.
-    Later rounds reuse that full preparation while the snapshot stays equal.
+    Later rounds reuse the preparation while the snapshot stays equal, including
+    the upper-basis result of a pilot point. A changed snapshot solves the full
+    batch at the selected dimension without a pilot.
     Opening the next acquire invalidates this session and releases its references;
     source-owned preparations and selected-dimension records can survive. Using
     an invalidated session raises RuntimeError. Calls are synchronous and
@@ -502,11 +501,12 @@ class FTFAcquire:
         """Sample integrated totals or decimated shots for a detached live snapshot.
 
         index is the zero-based software round index for the fresh RNG stream.
-        After split pilot preparation, solve the full batch at the selected
-        dimension on the next round even if snapshot is unchanged. Reuse full
-        density and conditional responses on later rounds with equal snapshots.
-        Numeric/ADC errors propagate without partial results or changing the
-        cached snapshot. Debug capture is published at acquire completion.
+        Rounds with an equal snapshot reuse the density and conditional responses
+        of the preceding round. A changed snapshot solves the full batch at the
+        dimension selected by the first round.
+        Numeric/ADC errors propagate without partial results. After a failed
+        preparation the next round solves again. Debug capture is published at
+        acquire completion.
         Decimated shots are rearranged from point-major C6 order to QICK loop
         order (including the reps axis). Neither mode averages or rounds data.
         cancel is checked between evolution chunks; None disables cancellation.
@@ -515,12 +515,8 @@ class FTFAcquire:
         owner = self._source
         if not self._active:
             raise RuntimeError("FTF acquire session is no longer active")
-        if (
-            self._prepared is None
-            or snapshot != self._snapshot
-            or self._prepared.split_pilot
-        ):
-            # A changed snapshot or a split solve invalidates the round batch.
+        if self._prepared is None or snapshot != self._snapshot:
+            # A changed snapshot invalidates the round batch.
             self.retire_raw_plans()
             try:
                 prepared = self._reuse_or_prepare(snapshot, index, cancel=cancel)
@@ -593,8 +589,8 @@ class FTFAcquire:
             self.request, owner.readout, encoder=owner.envelope_encoder
         )
         previous = None
-        # Only another acquire can consume a retained split preparation. Within
-        # this acquire, the next round after a split always solves the full batch.
+        # Once this acquire has run a pilot or taken over a remembered selection, only
+        # a changed snapshot or a failed round gets here. Both emptied the cache.
         if self._pilot_facts is None:
             previous = owner.preparation_cache.get(key)
             dimension = (
@@ -836,7 +832,6 @@ class FTFAcquire:
             continued,
             identity_weight,
             report.projective_spans,
-            reference is not None,
             len(model.initial_density) if self._pilot_facts is not None else None,
             None if photon_monitor is None else photon_monitor.warnings,
             tuple(options.occupied_inversions),
@@ -858,7 +853,7 @@ class FTFSource:
 
     open_acquire drops the previous session's preparation references. execute
     opens a session only when its request object changes, preserving preparation
-    across equal-snapshot full-batch rounds. The engine survives acquires.
+    across equal-snapshot rounds. The engine survives acquires.
     preparation_cache is a zcu_tools.simulators.preparation_cache.PreparationCache
     with a default 12 GiB budget, shared with the photon and ADC tables. It holds
     read-only probabilities, conditionals, content mappings, path diagnostics,
