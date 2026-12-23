@@ -5,6 +5,7 @@
 Start the two drives with **Fixed Stokes lead** → wait until both finish → calibrated **Readout** → **Relax delay**. Positive lead delays Pump; negative delays Stokes. Run steps Pump detuning within each Stokes detuning in one round.
 
 - Measure **Pump carrier 0–3** and **Stokes carrier 3–2** separately; enter both in MHz. On hardware, check that Pump and Stokes are wired to separate charge-drive lines. Use signed gains in [−1, 1] and independent envelopes. Arbitrary envelopes take their duration from the asset.
+- **Pump generator** and **Stokes generator** start blank. Enter two different lines, each as a channel number or a wiring key such as `$qubit.wiring.ch_4_5`.
 - In simulation, set **Pump generator** and **Stokes generator** to the `gen_ch`
   values of two drive lines for the qubit under test. The [Integer-fluxonium preset](../../../../simulation_envs/integer_fluxonium/field-guide.md#circuit-bath-and-routing)
   assigns Pump to 1 and Stokes to 2. In FTF, look up the generators in

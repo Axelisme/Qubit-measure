@@ -82,6 +82,25 @@ class ProfiledRouting(BaseModel):
     bias: ProfiledChannel | None = Field(default=None, description="Bias line.")
 
 
+class OpenLines(BaseModel):
+    """Nested model that keeps undeclared keys, each one a non-negative int."""
+
+    model_config = ConfigDict(extra="allow")
+    __pydantic_extra__: dict[str, Annotated[int, Field(ge=0, strict=True)]] = Field(
+        init=False
+    )
+
+    ch: int | None = Field(default=None, ge=0, strict=True)
+
+
+class Lined(ComponentSchema):
+    """Fake whose groups accept added keys; tests register it themselves."""
+
+    model_config = ConfigDict(extra="forbid")
+    lines: OpenLines = Field(default_factory=OpenLines)
+    spare: OpenLines | None = None
+
+
 class Profiled(ComponentSchema):
     """Schema-projection fake: nested groups, required, unit, description, choices.
 
