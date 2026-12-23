@@ -324,8 +324,6 @@ def test_frozen_full_loss_evolves_identically_and_distinguishes_keys(
             assert restored_model.content_identity == original_model.content_identity
             digest = reference_key(source, timeline)
             actual = routing.evolve(engine, source, (timeline,))
-            assert routing.reuse(source, actual.routing_facts)
-            assert not routing.reuse(changed, actual.routing_facts)
             assert reference_key(changed, timeline) != digest
             assert reference_key(replay.source, replay.batch) == digest
             rebuilt = routing.evolve(engine, replay.source, (replay.batch,))

@@ -146,7 +146,6 @@ def test_shifts_follow_exact_query_spans_with_zero_gaps_and_repeat_density():
             cancel=Event(),
             telemetry=True,
         )
-        assert routing.reuse(source, again.routing_facts)
     np.testing.assert_allclose(
         first.densities[:, 0, 1],
         0.5 * np.exp(2j * np.pi * np.array([1.28, 1.32])),

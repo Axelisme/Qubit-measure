@@ -21,7 +21,6 @@ from .evolution import (
     EvolutionResult,
     ModelSource,
     PathDiagnostics,
-    RoutingFacts,
     RowKey,
     SampledRWAProbeMemo,
     TimelineBatch,
@@ -30,28 +29,23 @@ from .evolution._capture import CaptureRun, record_guard_counts
 from .evolution._deferred_dispatch import TimelineSelector
 from .evolution._dispatch import classify, populate_work_plan
 from .evolution._dop853_dispatch import with_opencl
-from .evolution._input_key import input_key
 from .evolution._inspection import report
 from .evolution._parallel import execution_pool, native_limit
 from .evolution._planning import Geometry, plan, validate_route_rows
 from .evolution._prefix import PrefixResolver
-from .evolution._routing_facts import build_routing_facts, reuse_routing_facts
 from .evolution._routing_policy import RoutingPolicy, Use
 from .evolution._schedule import Schedule
 from .evolution._validation import project_readout_densities
 from .evolution.kernel import KernelContext
-from .evolution.routing_history import RoutingHistory
 from .evolution.telemetry import warn_stark_order
 from .evolution.workplan import WorkPlan
 
 __all__ = [
-    "RoutingHistory",
     "RowKey",
     "Use",
     "evolve",
     "inspect_dispatch",
     "resolve_families",
-    "reuse",
 ]
 
 
@@ -127,15 +121,12 @@ def evolve(
     family that only failed accuracy, or raises NoValidKernel if none can run.
     A successful evolve warns once for all checked accuracy failures. The
     guard counts cover logical segments even when telemetry is disabled.
-    A successful evolve with points returns one routing record. Save it with
-    any retained result and pass it to reuse() to validate current routing.
-    Calls with no points return no routing records.
     budget: finite positive absolute population and low-four error allowance;
     otherwise raises ValueError. It also bounds the maximum absolute entry
     change when repairing a readout density. A closed engine raises RuntimeError.
     cancel: read-only is_set query, or None to disable. Raises Cancelled
     without partial results when set at a check, including between batches
-    and after geometry before building the WorkPlan or recording routing usage.
+    and after geometry before building the WorkPlan.
     capture: caller-owned CaptureBuffer, or None. Records frozen batch inputs,
     actual routes and sampled RWA spot decisions/errors, not probe states.
     Success marks records complete; exceptions leave them incomplete. Concurrent
@@ -193,7 +184,6 @@ def evolve(
         geometry, planned = plan(source, batches, cancel=cancel, routes=policy.routes)
         if cancel.is_set():
             raise Cancelled()
-        content_key = input_key(source, batches, budget, geometry.table)
         inversions = geometry.stark_order_inversions
         capture_run = (
             None if captured is None else CaptureRun(geometry, batches, captured)
@@ -203,7 +193,6 @@ def evolve(
         with closing(
             WorkPlan(
                 complete_table=geometry.table,
-                content_key=content_key,
                 prefilter_single_gate=policy.can_prefilter_single_gate(
                     execution.kernels
                 ),
@@ -227,7 +216,6 @@ def evolve(
                 probe_memo=options.get("probe_memo"),
                 checked_floquet_pins=_checked_floquet_pins(geometry.routes),
             )
-            facts = build_routing_facts(geometry.table, context, source, policy)
             kernels = execution.kernels
             context = with_opencl(context, execution.opencl)
             with execution_pool(workers) as pool:
@@ -260,7 +248,7 @@ def evolve(
             paths = replace(
                 paths, frontend_cpu_s=frontend_cpu_s, stark_order_inversions=inversions
             )
-        result = EvolutionResult(geometry.points, output, paths, (facts,))
+        result = EvolutionResult(geometry.points, output, paths)
         if cancel.is_set():
             raise Cancelled()
         _warn_guard_failures(paths.guard_failed_by_family)
@@ -311,11 +299,9 @@ def inspect_dispatch(
     check a device. Numerical preparation and model errors propagate as
     in evolve. A closed Engine or invalid budget raises before planning;
     cancellation raises Cancelled without a result.
-    Callers serialize operations sharing a source/history, as for evolve.
-    Does not modify routing history: usage, content membership and
-    generation stay unchanged. Pricing uses the same complete inventory as
-    evolve, independently of earlier calls. Does not register or
-    change routing-reuse facts. Guard preparations expire on return, not retained
+    Callers serialize operations sharing a source, as for evolve.
+    Pricing uses the same complete inventory as evolve, independently of
+    earlier calls. Guard preparations expire on return, not retained
     in Engine caches. Subsequent evolve routing and densities are unchanged.
     Source model caches and shift registrations may be populated.
     """
@@ -332,8 +318,6 @@ def inspect_dispatch(
         with closing(
             WorkPlan(
                 complete_table=geometry.table,
-                content_key=input_key(source, batches, budget, geometry.table),
-                history_mode="inspect",
                 prefilter_single_gate=policy.can_prefilter_single_gate(
                     execution.kernels
                 ),
@@ -356,42 +340,3 @@ def inspect_dispatch(
             if cancel.is_set():
                 raise Cancelled()
             return report(geometry, batches, dispatch, trace)
-
-
-def reuse(
-    source: ModelSource,
-    facts: Sequence[RoutingFacts],
-    *,
-    families: Collection[str] | None = None,
-    budget: float = 1e-3,
-    cancel: CancellationQuery | None = None,
-    **options: Unpack[_RouteOptions],
-) -> bool:
-    """Validate routing before reusing a caller-owned exact-content result.
-
-    Pass the saved facts in evolve order, with the original source instance,
-    budget and effective families. Supply the same routes by value, including
-    each Use.check_guard; None and an empty mapping are equivalent. The caller
-    must discard saved results on physical input or Engine changes.
-
-    True means every record matches and its usage has been recorded.
-    A different source, budget or policy, or cleared history returns False
-    at the first mismatch. Earlier successful checks still count; identical
-    content is not counted twice. Later usage cannot change a saved route.
-    Serialize checks and evolves sharing a source or RoutingHistory.
-
-    Empty facts, unknown families or a route specifying a family outside the
-    allowlist raise ValueError. Unknown keyword options raise TypeError. A set
-    cancel query raises Cancelled before the next record; None disables it.
-    """
-    if unexpected := options.keys() - _RouteOptions.__annotations__.keys():
-        raise TypeError(f"unknown reuse keyword arguments: {sorted(unexpected)}")
-    if not facts:
-        raise ValueError("reuse requires routing facts")
-    policy = RoutingPolicy.resolve(families, routes=options.get("routes"))
-    for record in facts:
-        if cancel is not None and cancel.is_set():
-            raise Cancelled()
-        if not reuse_routing_facts(record, source, budget, policy):
-            return False
-    return True

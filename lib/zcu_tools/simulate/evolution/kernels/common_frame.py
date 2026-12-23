@@ -217,7 +217,7 @@ def common_frame_diagnostic(
     Explicit collapse operators, unknown ports, invalid lengths, nonfinite
     values or negative duration raise ValueError. Numerical construction failures propagate. The query builds one
     temporary coefficient product, evaluates admission once, and does not evolve
-    a density, select a family, modify inputs/history or retain preparations.
+    a density, select a family, modify inputs or retain preparations.
     """
     if model.collapse_operators:
         raise ValueError("common_frame does not support explicit collapse operators")

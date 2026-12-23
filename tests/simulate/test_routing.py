@@ -2,7 +2,6 @@
 
 from contextlib import closing
 from dataclasses import replace
-from weakref import ref
 
 import numpy as np
 import pytest
@@ -44,21 +43,7 @@ def test_resolve_families_snapshots_allowlist_and_rejects_unknown_names():
         routing.resolve_families(["not_a_family"])
 
 
-def test_returned_facts_are_reusable_after_engine_close_with_same_inputs():
-    src = source()
-    with closing(Engine(1, backend="cpu")) as engine:
-        result = routing.evolve(engine, src, (batch(1),), families=("t4",))
-        assert len(result.routing_facts) == 1
-
-    assert not routing.reuse(source(), result.routing_facts, families=("t4",))
-    assert not routing.reuse(src, result.routing_facts, families=("t4", "dop853"))
-    assert not routing.reuse(src, result.routing_facts, families=("t4",), budget=1e-2)
-    assert routing.reuse(src, result.routing_facts, families=["t4", "t4"])
-    src.history.clear()
-    assert not routing.reuse(src, result.routing_facts, families=("t4",))
-
-
-def test_long_shaped_gain_sweep_returns_reusable_routing_facts():
+def test_long_shaped_gain_sweep_preserves_point_order():
     size = 1001
     src = source()
     envelope = EnvelopeSpec(
@@ -72,28 +57,6 @@ def test_long_shaped_gain_sweep_returns_reusable_routing_facts():
         result = routing.evolve(engine, src, (timeline,))
 
     np.testing.assert_array_equal(result.points, timeline.points)
-    assert routing.reuse(src, result.routing_facts)
-
-
-def test_empty_evolve_has_no_facts_and_cannot_be_reused():
-    src = source()
-    with closing(Engine(1, backend="cpu")) as engine:
-        result = routing.evolve(engine, src, (batch(0),))
-
-    assert result.routing_facts == ()
-    with pytest.raises(ValueError, match="routing facts"):
-        routing.reuse(src, result.routing_facts)
-
-
-def test_saved_facts_do_not_keep_the_model_source_alive():
-    src = source()
-    reference = ref(src)
-    with closing(Engine(1, backend="cpu")) as engine:
-        facts = routing.evolve(engine, src, (batch(1),)).routing_facts
-    del src
-
-    assert reference() is None
-    assert not routing.reuse(source(), facts)
 
 
 @pytest.mark.parametrize(
@@ -218,26 +181,3 @@ def test_prefix_is_shared_only_by_points_with_the_same_prefix_instructions(diffe
     }
     assert first_rows == {9: "t4", 7: other.family}
     assert result.paths.segments_by_kernel["t4"] == (2 if different == "family" else 3)
-
-
-def test_reuse_requires_the_same_segment_policy_even_for_identical_physics():
-    src, timeline = source(), replace(batch(2), points=np.array([9, 4]))
-    first, second = RowKey(0, 9, 0), RowKey(0, 4, 0)
-    routes = {first: routing.Use("t4"), second: routing.Use("t4", check_guard=False)}
-    with closing(Engine(1, backend="cpu")) as engine:
-        pinned = routing.evolve(engine, src, (timeline,), routes=routes)
-        default = routing.evolve(engine, src, (timeline,))
-
-    assert not routing.reuse(src, pinned.routing_facts)
-    assert not routing.reuse(
-        src, pinned.routing_facts, routes={**routes, first: routing.Use("dop853")}
-    )
-    assert not routing.reuse(
-        src, pinned.routing_facts, routes={**routes, second: routing.Use("t4")}
-    )
-    assert routing.reuse(
-        src, pinned.routing_facts, routes=dict(reversed(tuple(routes.items())))
-    )
-    assert routing.reuse(src, default.routing_facts, routes={})
-    assert routing.reuse(src, default.routing_facts + default.routing_facts)
-    assert not routing.reuse(src, default.routing_facts + pinned.routing_facts)

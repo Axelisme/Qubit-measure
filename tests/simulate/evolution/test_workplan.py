@@ -1,6 +1,5 @@
 """Evolve-local publication and ownership through injected kernel collaborators."""
 
-from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import dataclass, replace
 from threading import Barrier, Event, Lock
@@ -11,7 +10,6 @@ from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Cancelled, Engine, EnvelopeSpec
 from zcu_tools.simulate.evolution.kernel import KernelContext
 from zcu_tools.simulate.evolution.workplan import WorkPlan
-from zcu_tools.simulate.routing import RoutingHistory
 
 from ._engine import RecordingKernel, batch, source, track
 
@@ -110,7 +108,7 @@ def test_evolve_releases_open_resources_on_every_exit(outcome):
         kernel.handles[0].get(lambda: Bounds(np.zeros(1)))
 
 
-def test_stop_during_work_plan_releases_geometry_without_counting_gate_usage(
+def test_stop_during_work_plan_releases_geometry(
     monkeypatch,
 ):
     from zcu_tools.simulate.evolution import _dispatch
@@ -127,16 +125,7 @@ def test_stop_during_work_plan_releases_geometry_without_counting_gate_usage(
 
     # The Engine exposes neither a Stop trigger nor the owned plan in this phase.
     monkeypatch.setattr(_dispatch, "populate_gate_inventory", request_stop)
-    recorded: list[bytes] = []
-
-    class RecordingHistory(RoutingHistory):
-        def record_gate_usage(
-            self, inventory: Mapping[bytes, int], *, content: bytes
-        ) -> dict[bytes, int]:
-            recorded.append(content)
-            return super().record_gate_usage(inventory, content=content)
-
-    dc = source(history=RecordingHistory())
+    dc = source()
     shaped = EnvelopeSpec("sampled", np.array([0, 0.3, 0.6]), np.array([0, 1, 3]))
     timeline = replace(batch(1), tracks=(track(1, shaped),))
     with (
@@ -146,7 +135,6 @@ def test_stop_during_work_plan_releases_geometry_without_counting_gate_usage(
     ):
         routing.evolve(engine, dc, (timeline,), cancel=stop)
 
-    assert not recorded
     assert len(plans) == 1
     assert plans[0].complete_table is None
 

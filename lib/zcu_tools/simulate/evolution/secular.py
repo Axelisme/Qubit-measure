@@ -16,7 +16,6 @@ from numpy.typing import NDArray
 from ..baths import CoherenceGroup as CoherenceGroup
 from ..baths import CoherenceLine as CoherenceLine
 from ._validation import density, hermitian, integers, owned, ragged, shape
-from .routing_history import RoutingHistory
 
 FluxLevel = tuple[int, ...]
 """One integer per loop: flux = round DC + level * 1e-3 Phi0.
@@ -493,9 +492,6 @@ class ModelSource:
         kernel may take shorter steps to resolve drive curvature or grouped
         bath transfer. This setting is immutable; invalid values raise
         ValueError at construction.
-    history: optional caller-owned RoutingHistory borrowed without clearing on
-        close. None creates a source-owned history, cleared by close. Acquires
-        sharing a history must serialize, even across sources and Engines.
     Construction rejects invalid density with ValueError. No density is passed
     to build; preparing a kernel must not inspect initial_density.
     """
@@ -507,7 +503,6 @@ class ModelSource:
         expansion: FluxExpansion | None = None,
         *,
         slow_envelope_segments_per_period: int = 20,
-        history: RoutingHistory | None = None,
     ) -> None:
         if (
             type(slow_envelope_segments_per_period) is not int
@@ -519,22 +514,11 @@ class ModelSource:
         self._slow_envelope_segments_per_period = slow_envelope_segments_per_period
         self._initial_density = density(initial_density)
         self._build = build
-        self._history = RoutingHistory() if history is None else history
-        self._owns_history = history is None
         self._expansion = expansion
         self._models: dict[FluxLevel, SecularModel] = {}
         self._shift_models: dict[ModelIdentity, SecularModel] = {}
         self._shifts: dict[bytes, SegmentShift] = {}
         self._lock = Lock()
-
-    @property
-    def history(self) -> RoutingHistory:
-        """Return the routing owner used by dispatch and routing.reuse.
-
-        The reference cannot be replaced. A supplied history is borrowed;
-        otherwise close() clears the source-owned history. This query cannot fail.
-        """
-        return self._history
 
     @property
     def initial_density(self) -> NDArray[np.complex128]:
@@ -623,13 +607,10 @@ class ModelSource:
             return self._shift_models[identity]
 
     def close(self) -> None:
-        """Release model and bath caches and owned history; reusable after closing.
+        """Release model and bath caches; reusable after closing.
 
-        A borrowed history is unchanged. An owned history is cleared and its
-        old preparations become ineligible for reuse until evolved again.
         Immutable builder/initial inputs remain valid. Call only after all work
-        sharing this source drains. Repeated close leaves caches and owned
-        history empty.
+        sharing this source drains. Repeated close leaves caches empty.
         """
         # Kernels import the model records from this module.
         from .kernels._secular import release_source_baths
@@ -639,8 +620,6 @@ class ModelSource:
             release_source_baths(self)
             self._shift_models.clear()
             self._shifts.clear()
-            if self._owns_history:
-                self.history.clear()
 
     def flux_expansion(self) -> FluxExpansion:
         """Return the exact supplied expansion, or raise ValueError if absent."""

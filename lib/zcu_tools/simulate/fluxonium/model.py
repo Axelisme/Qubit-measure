@@ -30,7 +30,6 @@ from zcu_tools.simulate.evolution import (
 )
 from zcu_tools.simulate.photon_transitions import PhotonModel
 from zcu_tools.simulate.resonator_mode import diagonalize_resonator
-from zcu_tools.simulate.routing import RoutingHistory
 
 from .coherence.purcell import calculate_purcell_t1_vs_flux, dressed_purcell_rates
 from .coherence.rates import FluxoniumNoise, calculate_directional_loss_rates
@@ -494,7 +493,6 @@ class SingleFluxoniumModel:
         noise: FluxoniumNoise = _DISABLED_NOISE,
         resonator: DispersiveResonator | None = None,
         slow_envelope_segments_per_period: int = 20,
-        history: RoutingHistory | None = None,
     ) -> ModelSource:
         """Return a round-local engine source with DC Gibbs initial density.
 
@@ -506,8 +504,7 @@ class SingleFluxoniumModel:
         Invalid source/bath inputs raise on the first requested level, as in
         secular_model. slow_envelope_segments_per_period is a strict positive
         integer, default 20, forwarded to ModelSource's midpoint policy.
-        Construction validates the initial density and policy. history is borrowed
-        by ModelSource; None gives it an owned history cleared on source close.
+        Construction validates the initial density and policy.
         """
         return ModelSource(
             np.diag(
@@ -518,5 +515,4 @@ class SingleFluxoniumModel:
             ),
             self.flux_expansion(),
             slow_envelope_segments_per_period=slow_envelope_segments_per_period,
-            history=history,
         )

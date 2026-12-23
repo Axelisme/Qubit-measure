@@ -18,14 +18,13 @@ from zcu_tools.simulate.evolution import (
     read_frozen_input,
     write_frozen_input,
 )
-from zcu_tools.simulate.routing import RoutingHistory
 
 from . import interaction_reference as solver
 from .accuracy_cases import (
     AccuracyCase,
     accuracy_case,
     drive_track,
-    history_case,
+    inventory_case,
     multisegment_case,
     multitone_phase_case,
     timeline,
@@ -55,16 +54,16 @@ _MATRIX_NAMES = (
     "adiabatic_ramp",
     *("guard_edge/" + family for family in EDGE_FAMILIES),
     "multisegment/final",
-    "history/2",
-    "history/8",
+    "gate_usage/2",
+    "gate_usage/8",
 )
 
 
 def _matrix_case(name: str) -> AccuracyCase:
     if name.startswith("guard_edge/"):
         return guard_edge_case(name.split("/")[1])
-    if name.startswith("history/"):
-        return history_case(int(name.split("/")[1]), RoutingHistory())
+    if name.startswith("gate_usage/"):
+        return inventory_case(int(name.split("/")[1]))
     if name == "multisegment/final":
         return multisegment_case()
     return accuracy_case(name)

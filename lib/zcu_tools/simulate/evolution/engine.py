@@ -15,7 +15,6 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, overload
 
 if TYPE_CHECKING:
-    from ._routing_facts import RoutingFacts
     from .kernel import Kernel
     from .kernels._dop853_opencl import OpenCLBackend
 
@@ -635,8 +634,6 @@ class EvolutionResult:
         for timelines ending at another flux level. Engine outputs meet the
         density invariants required by TimelineBatch.initial_densities.
     paths: author-only PathDiagnostics of segments and point classes.
-    routing_facts: immutable records in evolve order, one per evolve with points.
-        Save them with a retained result and pass them to routing.reuse.
     Arrays own read-only copies.
 
     Raises:
@@ -646,7 +643,6 @@ class EvolutionResult:
     points: NDArray[np.int64]
     densities: NDArray[np.complex128]
     paths: PathDiagnostics
-    routing_facts: tuple[RoutingFacts, ...] = ()
 
     def __post_init__(self) -> None:
         points = integers(self.points, "result point indices")

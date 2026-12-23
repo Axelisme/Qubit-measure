@@ -30,7 +30,7 @@
 
 Drive 使用 `gain·envelope(t_local)·exp(i·(phase_rad+2π·frequency_ghz·(t_ns−phase_reference_ns)))`。`t_ns` 是整發座標；換時間原點時，事件與 `Fraction` 參考同移，`phase_rad` 不動。省略參考表示精確的 `Fraction(0)`。有原始 tick 的來源用 [`DriveTiming`](drive_timing.py) 傳入精確的脈衝端點與已知樣本格點。分段在來源事件上取相位時先做精確減法；只提供浮點的事件不反推 tick。兩個不同的精確事件若在同一點投影成同一個浮點分段座標，會拒絕演化而不任選其中一個。Drive 的整數時基在 [ADR-0084〈時間契約〉](../../../../docs/adr/0084-simulation-integer-time-base.md#時間契約)，轉成 API 的 ns／GHz／rad 由數值輸入的 producer 負責，可查 [FTF 的控制轉換](../../simulators/ftf/environment/README.md#control-conversion)。
 
-浴輸入見 [`SecularModel`](secular.py)。`coherence_groups` 的有序 `(target, source, amplitude)` 躍遷線保留同浴相干轉移，方向率已包含其功率。Shift 保留原群組和固定基底。`collapse_operators` 是另外的完整複數跳躍矩陣（ns⁻½）；同一個跳躍的相干分量留在同一矩陣。固定 flux 且不提供 waveform 才支援完整跳躍，只能選 CPU `dop853`，不會退回 secular 近似。哪些 family 套用相干轉移見[算法 owner](kernels/README.md#算法-owner)。`SecularModel.identity` 是 caller 的 namespace，不是完整物理鍵；`content_identity` 在有浴附加項時把有序的相干群組和完整跳躍矩陣計入。虛擬 ports 只在本次 evolve 生效，跨次的路由鍵用 drive recipe。
+浴輸入見 [`SecularModel`](secular.py)。`coherence_groups` 的有序 `(target, source, amplitude)` 躍遷線保留同浴相干轉移，方向率已包含其功率。Shift 保留原群組和固定基底。`collapse_operators` 是另外的完整複數跳躍矩陣（ns⁻½）；同一個跳躍的相干分量留在同一矩陣。固定 flux 且不提供 waveform 才支援完整跳躍，只能選 CPU `dop853`，不會退回 secular 近似。哪些 family 套用相干轉移見[算法 owner](kernels/README.md#算法-owner)。`SecularModel.identity` 是 caller 的 namespace，不是完整物理鍵；`content_identity` 在有浴附加項時把有序的相干群組和完整跳躍矩陣計入。虛擬 ports 只在本次 evolve 生效，同批估價以 drive recipe 識別折疊後的輸入。
 
 `families` 是全呼叫的白名單，不是偏好順序，含前綴和延後選路的列。`None` 不限制，空集合只允許空工作。用 `routing.resolve_families` 可在建 Engine 前檢查名稱。`routes={RowKey(0, 17, 2): Use("dop853")}` 只指定這一段。從 `routing` 取 `RowKey`、`Use`，按[查詢的列座標](#dispatch-inspection)填鍵，不用裁切前的序號。未知 family、列不存在或指令超出白名單都引發 `ValueError`。不同 timeline 的前段物理輸入相同時可共用演化後的輸入 density，稱為共享前綴。前綴上的指令也必須相同才能合併。`Use(family, check_guard=False)` 只略過精度檢查。
 
@@ -54,8 +54,6 @@ Drive 使用 `gain·envelope(t_local)·exp(i·(phase_rad+2π·frequency_ghz·(t_
 
 取消檢查在入口、geometry 批次間及合併後、WorkPlan 填入期間、準備與執行 chunk 邊界及回傳前。檢查不搶占單次計算，不能由此推出[整次取數的 Stop 目標](../../../../docs/adr/0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)。
 
-`routing.RoutingHistory` 只記帳，不參與估價。它計同一 model namespace 下**相異的完整輸入**用量。每個內容 digest 只納入一次；該輸入在 canonical gate／multitone 鍵的列數照完整 inventory 記錄，含拒收、未駐留和借用的前綴。不為一樣的輸入再灌冷準備用量，不因快取清除而失憶。樣本序列與快取狀態不在 digest。歷史不是 LRU；相異內容和用量一直留到 `history.clear()` 或釋放。跨 Engine 或 source 借用同一份 history 時也須序列化。`ModelSource.close()` 清自有歷史，不清借來的歷史。`history.clear()` 使先前的 routing reuse 失效，即使路由選擇不變；不清模型、不重設 RNG 或時鐘。呼叫端保留結果時見[精確重用](#evolve-local-preparations-and-caller-reuse)。
-
 ## GPU backend
 
 OpenCL 只替 `dop853` 執行合格列，不增加 family。Windows／Linux 用支援 `cl_khr_fp64` 的 driver；套件 extra 的安裝方式在 [ZCU-Tools 安裝入口](../../../../README.md#其他執行環境)。`gpu` extra 安裝 `pyopencl`，不安裝 driver，且不包含在 `all` extra。
@@ -74,7 +72,7 @@ GPU 執行中錯誤直接拋出。用 [`opencl_rows`](_dop853_dispatch.py) 查�
 
 ## Dispatch inspection
 
-[`routing.inspect_dispatch`](../routing.py) 接受與 evolve 相同的模型、整批輸入、`families`、`budget` 與 `cancel`，不接受 `routes`。它不演化使用者的 timeline、不記歷史用量，也不建立 reuse 事實。但 guard 可積分自己的 Floquet 週期及 sampled RWA 探針，必要時做 OpenCL 自檢，並可寫裝置偵測及自檢 program 快取，不編譯 workload point variant。CPU-only Engine 不偵測裝置。模型快取和 shift 登記仍可更新。
+[`routing.inspect_dispatch`](../routing.py) 接受與 evolve 相同的模型、整批輸入、`families`、`budget` 與 `cancel`，不接受 `routes`。它不演化使用者的 timeline。 guard 可積分自己的 Floquet 週期及 sampled RWA 探針，必要時做 OpenCL 自檢，並可寫裝置偵測及自檢 program 快取，不編譯 workload point variant。CPU-only Engine 不偵測裝置。模型快取和 shift 登記仍可更新。
 
 `rows` 依 batch、點、chronological split-span 排列。`RowKey(batch_index, point_id, segment_index)` 的 batch 和段從零數起，空 batch 仍佔 index，續算只數保留的段。每列另有絕對 `start_ns` 和 `duration_ns`。只有 `selected` 有最終 `family`。`deferred` 要等 timeline worker，`needs_prefix_input` 要等驅動前綴的輸入，`needs_state` 要等 Floquet 段起點的實際 density。
 
@@ -92,7 +90,7 @@ GPU 執行中錯誤直接拋出。用 [`opencl_rows`](_dop853_dispatch.py) 查�
 
 [`common_frame_diagnostic` 與 `CommonFrameDiagnostic`](kernels/common_frame.py) 查兩個 tone 的 denominator、coherent 與 bath 比較及第一個拒收的 `reason`。可重複 port；給完整 `EnvelopeSpec`，即使目前的段只用其中一部分。預算不改這些比較，不由起相、切片偏移或傳播初態決定。
 
-RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標後估算省略誤差。三個查詢都從套件根目錄取用，同 guard 共用數值判斷；不改歷史、不選 family。`RWAGuardMetric` 有值、門檻和通過狀態；`RWAUncomputed` 沒有值，不當作零。看到某個值只代表算過，不代表它是停止比較的原因。實際錄製的候選狀態不包含這些數值或拒收原因。
+RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標後估算省略誤差。三個查詢都從套件根目錄取用，同 guard 共用數值判斷；不選 family。`RWAGuardMetric` 有值、門檻和通過狀態；`RWAUncomputed` 沒有值，不當作零。看到某個值只代表算過，不代表它是停止比較的原因。實際錄製的候選狀態不包含這些數值或拒收原因。
 
 ## Routing telemetry
 
@@ -101,7 +99,7 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 | 核對什麼 | 讀哪些欄位 |
 | --- | --- |
 | 邏輯用量和實際執行 | `rows`／`duration_ns` 包含共享前綴的每個 adopter；`dp54_rows`、`dop853_rows`、`opencl_rows` 計實際端點，前綴只執行一次。`opencl_detection_error` 記自動偵測或該維度／tableau build 失敗原因，無失敗為 `None`。`execution_device` 無 GPU 時是 `cpu`，有 GPU 時含裝置、driver、kernel 與 pyopencl 版本。 |
-| 工作與時間 | `estimated_cost` 是相對排程單位；雙音計畫才另外給部分 `estimated_cpu_s`。`actual_cpu_s` 為 `prepare_cpu_s + apply_cpu_s`，含 guard 與 input binding，不含選路記帳、ADC 或 I/O。`frontend_cpu_s` 另記 caller 的 geometry 與 WorkPlan CPU；兩者不是 wall time。 |
+| 工作與時間 | `estimated_cost` 是相對排程單位；雙音計畫才另外給部分 `estimated_cpu_s`。`actual_cpu_s` 為 `prepare_cpu_s + apply_cpu_s`，含 guard 與 input binding，不含ADC 或 I/O。`frontend_cpu_s` 另記 caller 的 geometry 與 WorkPlan CPU；兩者不是 wall time。 |
 | 重建或重拒了多少 | `prepare_key_builds` 計交給排程的 key slots 和 guard handoff（含丟棄的產品），相同 key 重建會再計；不是獨立光譜建構數。`multitone_gate` 計完成的 key build。`prepare_builds` 在 common frame 和 Floquet 計產品／frame 嘗試，含全拒收。`rejected_rows` 不含成本跳過。 |
 | Sampled RWA 試算 | `admission_rows` 計實際跑完的 spot 檢查；在 common frame 則計指標評估。`probe_memo_hits` 另計借來的 spot 結果。`probe_integration_cpu_s` 是 `prepare_cpu_s` 內的兩路 probe 積分，不可再加一次。 |
 
@@ -135,11 +133,11 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 | 操作 | 核對什麼 |
 | --- | --- |
-| [`physical_input`／`read_physical_input`](frozen.py) | 重建初始 density、排程 flux levels（含 DC）、連續 waveform 用的 expansion、slow subdivisions 和完整 batch。保留分段 shift 和續算輸入，不存 source shift registry。新 source 有自己的空 history；未列 model level 拋 `KeyError`，呼叫端用畢關閉 source。 |
+| [`physical_input`／`read_physical_input`](frozen.py) | 重建初始 density、排程 flux levels（含 DC）、連續 waveform 用的 expansion、slow subdivisions 和完整 batch。保留分段 shift 和續算輸入，不存 source shift registry。未列 model level 拋 `KeyError`，呼叫端用畢關閉 source。 |
 | [`write_frozen_input`／`read_frozen_input`](frozen.py) | 單筆容器核對 physical version 與 `physical_sha256`。`canonical_json` 排 key 並以 real/imag 編複數；`digest` 為 SHA-256。`oracle_sha256` 排除 model namespace，並省略恰為零的相位參考，不等於 reference key。 |
 | [`write_frozen_manifest`／`read_frozen_manifest`](frozen.py) | 有序 gzip JSON，以物理版號、完整與 oracle hashes 核對每筆 `FrozenRecord`。拒絕重名、重複 flux level 或畸形的浴；metadata 不交物理 decoder 解釋。 |
 | [`read_scene_records`／`write_scene_record`](scene_cache.py) | 依 `FrozenIndexEntry` 顯式列出的名字、physical／oracle／metadata digest 讀寫單筆 manifest。檔名用 physical／metadata 的 16 字元前綴，核對則用全值。缺件的 `FileNotFoundError` 列出名字及身分；不修補或重算。 |
-| [`reference_key`／`load_reference`／`write_reference`](reference_cache.py) | NPZ cache key 使用 identity-free physics、兩組 solver tolerance 和 convergence limit，不含 history 或 solver identity。只讀指定匹配檔，缺件直接報錯；寫入不會求解。 |
+| [`reference_key`／`load_reference`／`write_reference`](reference_cache.py) | NPZ cache key 使用 identity-free physics、兩組 solver tolerance 和 convergence limit，不含 solver identity。只讀指定匹配檔，缺件直接報錯；寫入不會求解。 |
 
 物理 v4 的每個 track 必須寫 `phase_reference_ns`，為 `[numerator, denominator]` 的最簡整數比，分母為正。獨立參考解的數值身分省略 `[0, 1]`，沿用零參考舊 key；任何非零參考都參與 key。可選 `exact_timing` 物件帶 `time_base`（MHz 最簡整數比）、`start_ticks`、`duration_ticks` 和 `sample_period_ticks`（與包絡候選對齊，未知週期為 `null`；全未知可用空清單）。寫入時無精確時間就省略物件，讀取時顯式 `null` 不合法。有精確時間時，完整和參考解身分都保留它。模型列中，**缺欄位**的 `coherence_groups`／`collapse_operators` 解成空 tuple；**顯式空清單**、null 或型別錯誤皆拒絕。JSON 存在時須為非空有序 list，記憶體的 decoder 也接受非空 tuple。群組的每條線是 `[target, source, amplitude]`，振幅 ns⁻½；完整跳躍為模型維度的有限複數矩陣，單位相同。舊容器即使 hash 一致也拒絕。背景見[v4 格式歷程](../../../../docs/storage-format-history/2026-12-19-simulator-physical-v4.md)。場景位置與生成步驟見[凍結場景工具](../../../../tools/simulation-benchmark.md#freeze-numeric-scenes)。
 
@@ -199,11 +197,9 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 ### Evolve-local preparations and caller reuse
 
-有點的 `routing.evolve` 隨結果回傳一份不可變的 `RoutingFacts`。紀錄不含密度，也不延長 `ModelSource` 的壽命。若要呼叫 `routing.reuse`，須保存該結果的 `EvolutionResult.routing_facts`；合成多次結果時依演化順序接起來。不使用這個檢查的呼叫端無須保存紀錄。換 Engine 或物理輸入改變時，由呼叫端丟掉保存的結果和紀錄。
+呼叫端重用完整結果前，須核對模型來源、物理輸入、`budget`、有效 `families` 和 `routes`。這些條件改變時要重算。後續演化不會改變先前的[單音報價](kernels/README.md#成形單音)。
 
-以原 `ModelSource`、保存的紀錄、相同的 `budget`、有效 `families` 和 `routes` 呼叫 [`routing.reuse`](../routing.py)。它核對來源、預算、選路條件和 history 世代，不建 geometry，也不演化。全部相符才回 `True`。條件不同或 history 已清除時回 `False`，呼叫端要重算。後續演化不會改變先前的[單音報價](kernels/README.md#成形單音)。第一份不通過就停止，已通過的用量會記入；相同內容不重複計數。沒有點的演化不帶紀錄，拿空紀錄要求重用會拋 `ValueError`。
-
-模擬環境如何保存和淘汰結果與紀錄，見 [Simulators〈Preparation cache〉](../../simulators/README.md#preparation-cache)。
+模擬環境如何保存和淘汰結果，見 [Simulators〈Preparation cache〉](../../simulators/README.md#preparation-cache)。
 
 ## Algorithm ownership and reuse
 

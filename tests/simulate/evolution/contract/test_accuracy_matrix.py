@@ -26,7 +26,6 @@ from zcu_tools.simulate.evolution import (
     segment_spans,
     write_reference,
 )
-from zcu_tools.simulate.routing import RoutingHistory
 
 from .accuracy import AccuracyMeasurement, measurement_property, require_families
 from .accuracy_cases import (
@@ -38,7 +37,7 @@ from .accuracy_cases import (
     accuracy_case,
     cpu_dp54_case,
     drive_track,
-    history_case,
+    inventory_case,
     multisegment_case,
     multitone_phase_case,
     single_gate_diagonal_case,
@@ -92,7 +91,7 @@ def matrix_reference(
 ) -> Callable[[AccuracyCase], ReferenceResult]:
     """Solve each named matrix input once per session in this pytest worker.
 
-    Sources/history remain fresh per test; cached arrays contain only oracle
+    Sources remain fresh per test; cached arrays contain only oracle
     results for these deterministic physical inputs, never routing products.
     Long DC and cheap sampled references also persist in pytest's local cache,
     keyed by complete physics, oracle source, tolerances and dependency versions.
@@ -622,14 +621,14 @@ def test_sampled_multitone_spot_edge_density(request: pytest.FixtureRequest) -> 
 
 
 @pytest.mark.parametrize("name", CASE_NAMES)
-def test_default_empty_and_warm_history_density(
+def test_default_first_and_warm_density(
     name: str,
     request: pytest.FixtureRequest,
     matrix_reference: Callable[[AccuracyCase], ReferenceResult],
 ) -> None:
     case = accuracy_case(name)
     with closing(Engine(1, backend="cpu")) as engine:
-        for state in ("empty", "warm"):
+        for state in ("first", "warm"):
             result = segment_routing.evolve(engine, case.source, (case.batch,))
             assert result.paths.segments_by_kernel
             reference = matrix_reference(case)
@@ -747,9 +746,8 @@ def test_only_current_inventory_changes_route_with_both_densities_validated(
     request: pytest.FixtureRequest,
     matrix_reference: Callable[[AccuracyCase], ReferenceResult],
 ) -> None:
-    history = RoutingHistory()
-    small = history_case(2, history)
-    inventory = history_case(8, history)
+    small = inventory_case(2)
+    inventory = inventory_case(8)
     with closing(Engine(1)) as engine:
         results = [
             segment_routing.evolve(engine, small.source, (small.batch,)),
@@ -760,7 +758,7 @@ def test_only_current_inventory_changes_route_with_both_densities_validated(
     require_families(results[1].paths, ("single_tone_gate",))
     require_families(results[2].paths, ("shaped_sambe",))
     for state, case, result in zip(
-        ("empty", "inventory", "warm"), (small, inventory, small), results, strict=True
+        ("first", "inventory", "warm"), (small, inventory, small), results, strict=True
     ):
         reference = matrix_reference(case)
         error = density_error(result.densities, reference.density)
@@ -768,8 +766,11 @@ def test_only_current_inventory_changes_route_with_both_densities_validated(
             request.node.user_properties.append(
                 measurement_property(
                     AccuracyMeasurement(
-                        "history/" + state, family, error, reference.convergence_error
+                        "gate_usage/" + state,
+                        family,
+                        error,
+                        reference.convergence_error,
                     )
                 )
             )
-        assert error <= 2e-3, f"history/{state}: density error {error:.9g} > 2e-3"
+        assert error <= 2e-3, f"gate_usage/{state}: density error {error:.9g} > 2e-3"

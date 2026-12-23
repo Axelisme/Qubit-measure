@@ -51,7 +51,7 @@ def reference_key(
     """Return the historical version-1 convergence cache key without solving.
 
     Include complete numeric physics, both tolerances and convergence limit
-    2e-6. Omit exact zero phase references, model namespaces, routing history
+    2e-6. Omit exact zero phase references, model namespaces
     and solver identity. Model/expansion
     construction errors propagate. Caller retains ownership of source.
     """

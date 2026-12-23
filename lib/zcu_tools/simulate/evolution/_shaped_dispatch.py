@@ -320,32 +320,10 @@ def populate_single_gate_plan(
     """
 
     def build() -> tuple[SingleGateChoice, ...]:
-        inventory, families = single_gate_costs(table, source, plan, budget)
-        if not inventory:
-            return ()
-        usage = dict(inventory)
-        if plan.history_mode == "record":
-            source.history.record_gate_usage(usage, content=plan.content_key)
-        return tuple(family.choose(usage) for family in families)
-
-    return plan.fact(FactKey(("single-tone-gate-mixed-cold-v3", budget), tuple), build)
-
-
-def single_gate_costs(
-    table: SegmentTable, source: ModelSource, plan: WorkPlan, budget: float
-) -> tuple[tuple[tuple[bytes, int], ...], tuple[GateFamilyCost, ...]]:
-    """Publish complete-table key counts and quotes once, without recording usage.
-
-    For default routing, current usage may justify retaining a lower-bound
-    quote instead of running a guard for price alone. Numerical failures from
-    guards that do run propagate.
-    """
-
-    def build() -> tuple[tuple[tuple[bytes, int], ...], tuple[GateFamilyCost, ...]]:
         context = KernelContext(source, budget, plan)
         families = plan.ramp_families or plan_ramp_families(table, source, plan)
         if not families:
-            return (), ()
+            return ()
         canonical = canonical_keys(table, context)
         # A key can appear in more than one spectral family.
         inventory = Counter(
@@ -376,9 +354,9 @@ def single_gate_costs(
                 else:
                     costs.append(_measure_key_cost(table, row, context, minimum))
             quotes.append(GateFamilyCost(shared, tuple(costs)))
-        return tuple(inventory.items()), tuple(quotes)
+        return tuple(quote.choose(inventory) for quote in quotes)
 
-    return plan.fact(FactKey(("single-tone-gate-costs", budget), tuple), build)
+    return plan.fact(FactKey(("single-tone-gate-mixed-cold-v3", budget), tuple), build)
 
 
 def single_gate_preferred(
