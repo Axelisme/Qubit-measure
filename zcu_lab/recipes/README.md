@@ -61,7 +61,7 @@ GUI 的 Run／Analyze 操作以失敗結束時，MCP recipe 收到 `GuiRpcError(
 | 同時搜尋讀出頻率、gain 與窗長 | [`readout_tune_auto`](readout_tune_auto.py)／[Readout auto tuning](../v2/chain/ro_optimize/auto/guide.md) |
 | 掃固定長度下的頻率 × gain 全圖 | [`readout_tune_freq_gain`](readout_tune_freq_gain.py)／[Readout frequency and gain tuning](../v2/chain/ro_optimize/freq_gain/guide.md) |
 | 量 CPMG coherence | [`cpmg`](cpmg.py)；報告列可加權的 fit rows，沒有 fit 仍保存 Run。 |
-| 量 scalar flux map 並用 picker 擬合 | [`twotone_flux_dep`](twotone_flux_dep.py)／`twotone/flux_dep` |
+| 量單 qubit 的 flux map 並校準 half／integer | [`onetone_spectrum_over_flux`](onetone_spectrum_over_flux.py)／[`onetone/flux_dep`](../v2/onetone/flux_dep/guide.md)；[`twotone_flux_dep`](twotone_flux_dep.py)／[`twotone/flux_dep`](../v2/twotone/flux_dep/guide.md) |
 | 校準 CZ、local Z 或量 paired RB | [Two-qubit guide](two-qubit-guide.md)，含 heralded conditional phase 與 RB |
 
 ### 讀出調參

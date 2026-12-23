@@ -19,9 +19,9 @@ For tab setup, refreshing sources, applying and saving, see [`zcu_lab/v2/operato
 
 Live shows `|mean(I + iQ)|` (a.u.) versus bias and absolute RF (MHz), with a cut at the latest bias. Blank columns are unmeasured, not zero. Neither panel shows population or shot SEM.
 
-In the picker, track the notch. Drag the red line to half flux and blue to integer flux. Frequency is shown in GHz there and in MHz on the final map. Lower mirror loss means better local reflection symmetry; it does not identify half versus integer. The initial lines use the analyzed Run or Load capture and other devices' Run-start values, or picker defaults if the selected calibration is absent.
+**Analyze** draws the same magnitude map and marks half flux in red and integer flux in blue. How the guesses, **Auto align** and **Align on** work is in [`zcu_lab/v2/operator-workflow.md` › Place flux lines](../../operator-workflow.md#place-flux-lines). The notch should turn at each line and look the same on both sides of it. Symmetry does not tell half flux from integer flux, so check that against the expected spectrum.
 
-**Done** plots the accepted lines. **Bias period** is twice their separation in source units, not a fitted parameter with a standard error. If a pick falls at the scan edge, extend the bias range. If the notch is clipped, extend the RF window before picking. Without restorable cfg the final plot uses device units and omits Reps × Rounds.
+**Bias period** is twice the distance between the lines in source units, not a fitted parameter with a standard error. If a symmetric point lies near the scan edge, extend the bias range. If the notch is clipped there, extend the RF window. A loaded file without its settings shows device units, starts with blank guesses, proposes nothing and omits Reps × Rounds.
 
 ## Next step
 
@@ -34,3 +34,5 @@ Recompute the integer bias from the accepted calibration at the other devices' c
 `onetone_spectrum_over_flux`: the schema requires non-null `flux_device`, `flux_unit`, `flux_range` and `flux_points`. Before Run, the recipe rejects identical bias endpoints or a unit that does not match the usable cached device unit, including explicit `native` where applicable.
 
 Supply `center_mhz` and `span_mhz` together or omit both. Only one supplied returns `needs_parameters` before Run; if either is null with both supplied, both endpoints clear. Null `gain`, `freq_points`, `reps` or `rounds` passes to the Run Form; any unresolved required input fails readiness after overrides. Null `readout_ref` is rejected selecting the required Readout, before Run.
+
+`integer_guess`, `half_guess`, `auto_align` and `align_signal` set the four Analyze settings. An omitted guess uses this Run's calibration; null draws only the map. If Auto align fails, the recipe asks nothing, saves the data and gives the reason in `alignment_failure`. Look at the figure, then repeat only the analysis, for example `tab_analyze(tab, params={"integer_guess": …, "half_guess": …, "auto_align": false})`.

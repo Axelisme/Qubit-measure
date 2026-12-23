@@ -7,8 +7,9 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.fluxdep import align_flux
-from zcu_tools.analysis.fluxdep.line_state import FluxPickAnalysis
 from zcu_tools.cfg_model import FieldMeta
+
+from zcu_lab.v2.support.flux_alignment import FluxLines
 
 from ._coupler_bias import BiasDisplay
 
@@ -42,24 +43,12 @@ class SpectroscopyFluxDepOptions:
     ] = None
 
 
-@dataclass(frozen=True)
-class CouplerAlignment:
-    """Integer and half biases with their period in the DC source unit, if found.
-
-    lines is None when a guess was cleared or the alignment failed. failure says
-    why it failed and is None otherwise.
-    """
-
-    lines: FluxPickAnalysis | None
-    failure: str | None
-
-
 def align_coupler_flux(
     dc_values: NDArray[np.float64],
     maps: NDArray[np.float64],
     options: SpectroscopyFluxDepOptions,
     display: BiasDisplay,
-) -> CouplerAlignment:
+) -> FluxLines:
     """Find the integer and half biases about which all four maps are mirrored.
 
     maps is (4, D, F) return probabilities on the D dc_values; unmeasured biases
@@ -68,7 +57,7 @@ def align_coupler_flux(
     align, with biases as display shows them.
     """
     if options.integer_guess is None or options.half_guess is None:
-        return CouplerAlignment(None, None)
+        return FluxLines(None, None)
     found = align_flux(
         dc_values,
         list(maps),
@@ -77,5 +66,5 @@ def align_coupler_flux(
         text=display.text,
     )
     if found.lines is None:
-        return CouplerAlignment(None, found.failures[0])
-    return CouplerAlignment(found.lines, None)
+        return FluxLines(None, found.failures[0])
+    return FluxLines(found.lines, None)

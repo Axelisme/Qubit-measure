@@ -19,10 +19,11 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.gui.app.measure.core import FluxPickResult
 from zcu_tools.plotting.plots import Plots
 
+from zcu_lab.v2.support.flux_alignment import FluxLines
 from zcu_lab.v2.support.measure.ctx_helpers import flux_pick_initial_points
 from zcu_lab.v2.support.measure.writeback_helpers import fluxdep_writeback_items
 
-from .._coupler_alignment import CouplerAlignment, SpectroscopyFluxDepOptions
+from .._coupler_alignment import SpectroscopyFluxDepOptions
 from .core import (
     SpectroscopyFluxDepCfg,
     SpectroscopyFluxDepExp,
@@ -60,7 +61,7 @@ def _analyze(
     req: AnalyzeRequest[SpectroscopyFluxDepRun, SpectroscopyFluxDepOptions],
     *,
     plots: Plots,
-) -> CouplerAlignment:
+) -> FluxLines:
     """Draw and align the saved counts; the current Form and library are ignored."""
     return SpectroscopyFluxDepExp().analyze(
         req.run_result, req.analyze_params, plots=plots
@@ -68,7 +69,7 @@ def _analyze(
 
 
 def _writeback(
-    req: WritebackRequest[SpectroscopyFluxDepRun, CouplerAlignment],
+    req: WritebackRequest[SpectroscopyFluxDepRun, FluxLines],
 ) -> Sequence[WritebackItem]:
     """Propose the coupler's flux offset and this source's period if aligned."""
     cfg, lines = req.run_result.cfg, req.analyze_result.lines

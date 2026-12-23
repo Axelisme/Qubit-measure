@@ -71,6 +71,41 @@ def test_core_options_and_param_meta_share_visible_form(qapp, tmp_path: Path):
         form.deleteLater()
 
 
+@dataclass
+class _LabelledChoice:
+    signal: Annotated[
+        Literal["iq", "magnitude"],
+        FieldMeta(label="Align on", choice_labels=("Complex IQ", "Magnitude")),
+    ] = "iq"
+
+
+def test_choice_labels_name_the_options_without_changing_their_values(
+    qapp, tmp_path: Path
+):
+    form = AnalyzeFormWidget()
+    form.populate(_LabelledChoice())
+    form.resize(420, 80)
+    form.show()
+    qapp.processEvents()
+    driver = ComponentDriver(form)
+
+    def shown() -> list[str | None]:
+        return [w.text for w in driver.visible().widgets if w.kind == "QComboBox"]
+
+    try:
+        assert shown() == ["Complex IQ"]
+        driver.choose_option("Align on:", "Magnitude")
+        driver.screenshot(tmp_path / "choice-labels.png")
+        assert form.read_params() == _LabelledChoice(signal="magnitude")
+
+        form.populate_values(_LabelledChoice(signal="iq"))
+        assert shown() == ["Complex IQ"]
+        assert form.read_params() == _LabelledChoice(signal="iq")
+    finally:
+        form.close()
+        form.deleteLater()
+
+
 @validated_dataclass(frozen=True)
 class _ConstrainedOptions:
     skip: Annotated[int, FieldMeta(label="Skip points"), Field(ge=0)] = 0

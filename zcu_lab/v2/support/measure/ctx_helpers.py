@@ -6,6 +6,9 @@ from collections.abc import Mapping
 from math import isfinite
 from typing import TYPE_CHECKING
 
+import numpy as np
+from numpy.typing import NDArray
+from zcu_tools.analysis.fluxdep import fold_initial_lines
 from zcu_tools.cfg_model import Expr, Slot, Template, validate_device_name
 from zcu_tools.datafile import JsonObject
 
@@ -14,6 +17,7 @@ from zcu_lab.v2.support.flux import (
     device_flux_points,
     snapshot_numeric_values,
 )
+from zcu_lab.v2.support.flux_alignment import FluxAlignOptions
 
 if TYPE_CHECKING:
     from zcu_tools.gui.form_adapter import FormContext
@@ -85,6 +89,25 @@ def flux_pick_initial_points(
         return None
     values = snapshot_numeric_values(snapshot, calibrated.flux.period)
     return device_flux_points(calibrated.flux, device_name, values)
+
+
+def flux_align_options(
+    parameters: DocumentSetCapture | None,
+    device_name: str,
+    snapshot: Mapping[str, JsonObject] | None,
+    dev_values: NDArray[np.float64],
+) -> FluxAlignOptions:
+    """Prefill a $qubit flux map's analysis with the calibration its Run captured.
+
+    The arguments and errors of flux_pick_initial_points apply. dev_values is the
+    scanned device axis of at least two values. The pair moves by whole periods
+    to lie near its center. Without a calibration both guesses stay blank.
+    """
+    points = flux_pick_initial_points(parameters, device_name, snapshot)
+    if points is None:
+        return FluxAlignOptions()
+    half, integer = fold_initial_lines(dev_values, points.half, points.integer)
+    return FluxAlignOptions(integer_guess=integer, half_guess=half)
 
 
 def t1_initial_time(

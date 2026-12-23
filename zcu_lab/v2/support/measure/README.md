@@ -44,7 +44,7 @@
 
 [`qubit_flux_initial_values`](flux_defaults.py) 讀固定 FormEnv，使用選定裝置及 detached device info 回推 half／integer，不讀 driver。缺 selected device 或校準時留空。預設取 `$qubit`，掃 coupler 的表單以 `component` 指定 `$coupler`。兩端預設各延伸 half／integer 間距的 10%。Global Mux 用 `$mux.flux_dev`，由 [`global_flux_interval`](mux_flux_forms.py) 合併個別 qubit 的範圍。Local Mux 各 qubit 用自己的 DC 線，須用同一原生單位，不換算。
 
-Analyze 的 picker 改用同次 Run 的來源。[`flux_pick_initial_points`](ctx_helpers.py) 用實際 `cfg.flux_dev`、捕捉的 frame 和 Run snapshot 求初線，不用目前控制值。預設取 `$qubit`，掃 coupler 的實驗以 `component` 指定 `$coupler`。Mux 以原始 `tone` index 選 participant。以 [`MuxFluxPickParams`](../../mux/onetone_flux_local/gui.py) 查 `flux_half`／`flux_int` 的單位和各自的 fallback；在同次 Analyze 用 typed updates，只覆寫指名的初線，不改 capture 或其他 tone。Picker 完成只產生該 qubit 的提案，不執行 Apply。操作見 [Flux picker](../../operator-workflow.md#place-flux-lines)，MCP 交接見 [Mux recipe 的 picker handoff](../../../recipes/mux-guide.md#picker-handoff-and-selected-writeback)。
+Analyze 的初值用同次 Run 的來源。One-tone 與 Two-tone 用 [`flux_align_options`](ctx_helpers.py) 預填面板，把那對初值以整數個週期移到掃描範圍中央附近；沒有校準就留空。[`flux_pick_initial_points`](ctx_helpers.py) 用實際 `cfg.flux_dev`、捕捉的 frame 和 Run snapshot 求初線，不用目前控制值。預設取 `$qubit`，掃 coupler 的實驗以 `component` 指定 `$coupler`。Mux 以原始 `tone` index 選 participant。以 [`MuxFluxPickParams`](../../mux/onetone_flux_local/gui.py) 查 `flux_half`／`flux_int` 的單位和各自的 fallback；在同次 Analyze 用 typed updates，只覆寫指名的初線，不改 capture 或其他 tone。Picker 完成只產生該 qubit 的提案，不執行 Apply。操作見 [Flux picker](../../operator-workflow.md#place-flux-lines)，MCP 交接見 [Mux recipe 的 picker handoff](../../../recipes/mux-guide.md#picker-handoff-and-selected-writeback)。
 
 ## Fluxdep writeback
 
