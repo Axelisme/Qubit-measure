@@ -105,7 +105,9 @@ class ComponentTreeWidget(QWidget):
     on each field row, including group
     and unset rows, blank when absent or empty; no key is interpreted. Each component row shows its kind; its children follow
     component_field_specs(kind), so unset fields stay visible as an italic
-    gray "(unset)" and nested models expand into child rows. Document data
+    gray "(unset)" and nested models expand into child rows. A nested model that
+    accepts undeclared keys also shows its whole mapping as one-line YAML in its own
+    Value cell; submitting an edited mapping there adds or removes keys. Document data
     the schema does not declare follows the declared rows. A separate general/ext
     branch shows the selected document's extension fields, including nested
     mappings; it is not a registered component. Roots start collapsed. The Filter
@@ -428,14 +430,12 @@ class ComponentTreeWidget(QWidget):
             path = ".".join(key)
             item.setToolTip(_FIELD, field_tooltip(spec, path))
             self._show_metadata(item, document_meta(document, path))
-            if spec.value_kind == "group":
-                if not present:
-                    self._mark_unset(item)
+            if not present:
+                self._mark_unset(item)
+            if spec.value_kind == "group" and not spec.open_keys:
                 continue
             if present:
                 item.setText(_VALUE, _display(value))
-            else:
-                self._mark_unset(item)
             if _addressable(key):
                 self._add_target(
                     item,

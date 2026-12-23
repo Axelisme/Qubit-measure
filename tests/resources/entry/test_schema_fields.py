@@ -15,7 +15,7 @@ from zcu_tools.resources.entry import (
     snapshot,
 )
 
-from .fakes import Profiled
+from .fakes import Lined, Profiled
 from .view_support import registered_model
 
 
@@ -76,6 +76,19 @@ def test_value_kinds_and_choices_strip_optional_none() -> None:
     assert all(
         spec.choices == () for spec in specs.values() if spec.value_kind != "choice"
     )
+
+
+def test_open_keys_marks_only_groups_that_keep_undeclared_keys() -> None:
+    with registered_model("test/lined", Lined) as kind:
+        lined = _by_segments(kind)
+    with registered_model("test/profiled", Profiled) as kind:
+        profiled = _by_segments(kind)
+
+    assert lined[("lines",)].open_keys
+    assert not lined[("lines", "ch")].open_keys
+    # A closed group and a plain mapping both report False.
+    assert not profiled[("routing",)].open_keys
+    assert not profiled[("ext",)].open_keys
 
 
 class MixedChoice(ComponentSchema):

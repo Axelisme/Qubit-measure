@@ -23,7 +23,12 @@ Runtime 的 `flux` 是 [`QubitFluxSchema`](qubit.py)，未校準可留 `{offset:
 
 ## Wiring
 
-Wiring 由各 kind 宣告，不從 [`BuiltinComponent`](base.py) 繼承；未宣告的輸入保留在 `ext.migrated`，不成為有效通道。
+Wiring 由各 kind 宣告，不從 [`BuiltinComponent`](base.py) 繼承。下表是各 kind 宣告的欄位，表單只用這些欄位當初值。
+
+一個元件接多條線時，在 `wiring` 自己加 key，例如 `wiring: {ch: 14, ch_4_5: 2}`，再於表單填 `$qubit.wiring.ch_4_5`。名稱自取，每個 key 存一個非負整數，其他值會報驗證錯誤。加過的 key 不會自動用到任何表單。拼錯宣告欄位的名稱會變成新的 key，沒有 warning。在 Inspect 增刪 key 見 [Parameters](../../lib/zcu_tools/gui/session/ui/README.md#inspect)。
+
+**依據。** 使用者 2026-12-23 裁定。通道沿用一個 key 一個整數的慣例，不改成列表。頻段欄位不預先宣告，新 entry 只有使用者需要的 key。
+
 
 | Kind | 填哪裡 |
 | --- | --- |

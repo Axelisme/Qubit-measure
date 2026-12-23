@@ -51,8 +51,9 @@ def pulse(
 ) -> dict[str, TemplateSeed]:
     """Return partial pulse seeds relative to a persistent module root.
 
-    ``freq`` is MHz, ``ch`` is a generator channel, ``gain`` is normalized
-    amplitude, and ``length`` is waveform duration in us. ``at`` is an optional
+    ``freq`` is MHz, ``ch`` is a generator channel or None to leave it blank and
+    required, ``gain`` is normalized amplitude, and ``length`` is waveform
+    duration in us. ``at`` is an optional
     dotted path to the pulse section; an empty path seeds a root PulseSpec.
     The Nyquist zone is 2 and the waveform style is explicitly const, preserving
     the legacy creation value without adding a persistent Spec default.
@@ -175,8 +176,9 @@ TEMPLATES: dict[str, TemplateDef] = {
         TwoPulseResetSpec,
         "Two-pulse reset",
         {
-            **pulse(gain=0.2, length=1.0, at="pulse1_cfg"),
-            **pulse(gain=0.2, length=1.0, at="pulse2_cfg"),
+            # The tones overlap, so they need two different lines; the user picks both.
+            **pulse(ch=None, gain=0.2, length=1.0, at="pulse1_cfg"),
+            **pulse(ch=None, gain=0.2, length=1.0, at="pulse2_cfg"),
         },
         default_name="reset_120",
     ),

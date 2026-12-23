@@ -6,13 +6,20 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from zcu_tools.cfg_model import DeviceName
 
-from .base import BuiltinComponent, Duration, Frequency, reject_null_channel
+from .base import (
+    BuiltinComponent,
+    Duration,
+    Frequency,
+    OpenWiringSchema,
+    reject_null_channel,
+)
 
 
-class QubitWiringSchema(BaseModel):
-    """Optional drive and local flux channel indices; supplied values cannot be null."""
+class QubitWiringSchema(OpenWiringSchema):
+    """Optional drive and local flux channel indices, plus any keys the user adds.
 
-    model_config = ConfigDict(extra="forbid")
+    ch is the drive line that forms start with. Supplied values cannot be null.
+    """
 
     ch: int | None = Field(
         default=None, ge=0, strict=True, description="Drive generator channel index."

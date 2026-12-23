@@ -51,11 +51,11 @@ class StirapDelayInputs(RecipeInputs):
     stokes_gain: float = Field(ge=-1, le=1, description="Set Stokes gain (a.u.).")
     pump_ch: int | None | Keep = Field(
         default=KEEP,
-        description="Set Pump generator (channel).",
+        description="Set Pump generator (channel); a new tab starts blank.",
     )
     stokes_ch: int | None | Keep = Field(
         default=KEEP,
-        description="Set Stokes generator (channel).",
+        description="Set Stokes generator (channel); a new tab starts blank.",
     )
     pump_waveform_ref: str | None | Keep = Field(
         default=KEEP,

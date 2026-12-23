@@ -14,13 +14,19 @@ from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.gui.session.ui.component_tree import ComponentTreeWidget
 from zcu_tools.gui.session.ui.inspect_dialog import InspectDialog
-from zcu_tools.resources.entry import ResultEntry
+from zcu_tools.resources.entry import ResultEntry, component_registry
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.gui._context_reads import capture_focus, inspect_focus
 from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._user_input import ComponentDriver
-from tests.resources.entry.fakes import register_fakes, registry_state, restore_registry
+from tests.resources.entry.fakes import (
+    Lined,
+    Profiled,
+    register_fakes,
+    registry_state,
+    restore_registry,
+)
 
 
 class _NoArbNames:
@@ -36,6 +42,8 @@ def inspector(
     dialog = None
     try:
         register_fakes()
+        component_registry.register("test/lined", Lined)
+        component_registry.register("test/profiled", Profiled)
         installed = registry_state()
         entry = ResultEntry.create(
             "entry",
@@ -123,6 +131,84 @@ def test_parameters_filter_restores_user_expansion_after_refresh(
     assert not rows()
     ui.enter_text(object_name="inspect.parameters.filter", value="RATE", commit=False)
     assert ("Q1", "rate") in rows() and ("Q2", "rate") in rows()
+
+
+def test_open_group_keys_are_added_changed_and_removed_in_the_tree(
+    inspector, tmp_path: Path
+) -> None:
+    dialog, control = inspector
+    control.add_component(
+        "L1", "test/lined", {"lines": {}}, point=control.current_point_label()
+    )
+    dialog.refresh()
+    dialog.resize(1000, 760)
+    dialog.show()
+    ui = ComponentDriver(dialog)
+    evidence = Path(os.environ.get("INSPECT_OPEN_GROUP_EVIDENCE", str(tmp_path)))
+
+    def shown() -> dict[tuple[str, ...], str]:
+        return {
+            row.path[1:]: row.columns[1]
+            for row in ui.visible().tree_rows
+            if row.tree_name == "component_tree" and row.path[0] == "L1"
+        }
+
+    def submit(path: tuple[str, ...], value: str, image: str) -> None:
+        ui.edit_tree_value(path, object_name="component_tree", value=value)
+        ui.screenshot(evidence / image)
+
+    ui.expand_tree(("L1",), object_name="component_tree")
+    ui.expand_tree(("L1", "lines"), object_name="component_tree")
+    ui.screenshot(evidence / "01-empty.png")
+    assert shown() == {
+        (): "test/lined",
+        ("lines",): "{}",
+        ("lines", "ch"): "(unset)",
+        ("spare",): "(unset)",
+    }
+
+    submit(("L1", "lines"), "{ch: 14, ch_4_5: 2}", "02-added.png")
+    assert shown()[("lines", "ch")] == "14"
+    assert shown()[("lines", "ch_4_5")] == "2"
+
+    submit(("L1", "lines", "ch_4_5"), "3", "03-changed.png")
+    assert shown()[("lines",)] == "{ch: 14, ch_4_5: 3}"
+
+    submit(("L1", "lines"), "{ch: 14, ch_4_5: two}", "04-rejected.png")
+    assert capture_focus(control).value("L1.lines") == {"ch": 14, "ch_4_5": 3}
+
+    submit(("L1", "lines"), "{ch: 14}", "05-removed.png")
+    assert ("lines", "ch_4_5") not in shown()
+    assert capture_focus(control).value("L1.lines") == {"ch": 14}
+
+
+def test_unset_open_group_takes_keys_while_a_closed_group_is_not_editable(
+    inspector, tmp_path: Path
+) -> None:
+    dialog, control = inspector
+    point = control.current_point_label()
+    control.add_component("L1", "test/lined", {}, point=point)
+    control.add_component("P1", "test/profiled", {"label": "probe"}, point=point)
+    dialog.refresh()
+    dialog.resize(1000, 760)
+    dialog.show()
+    ui = ComponentDriver(dialog)
+    evidence = Path(os.environ.get("INSPECT_OPEN_GROUP_EVIDENCE", str(tmp_path)))
+    for name in ("L1", "P1"):
+        ui.expand_tree((name,), object_name="component_tree")
+
+    ui.edit_tree_value(
+        ("L1", "spare"), object_name="component_tree", value="{ch_4_5: 2}"
+    )
+    ui.edit_tree_value(
+        ("P1", "routing"), object_name="component_tree", value="{main: {ch: 2}}"
+    )
+    ui.screenshot(evidence / "06-unset-and-closed.png")
+
+    shown = {row.path: row.columns[1] for row in ui.visible().tree_rows}
+    assert shown[("L1", "spare")] == "{ch_4_5: 2}"
+    assert shown[("P1", "routing")] == ""
+    assert capture_focus(control).value("P1.routing.main") is None
 
 
 def test_shipped_inspect_refresh_keeps_component_frontend_and_modules_tab(

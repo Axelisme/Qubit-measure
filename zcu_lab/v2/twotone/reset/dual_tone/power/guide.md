@@ -5,6 +5,7 @@
 Optional **Reset** → optional **Preparation pulse** → both reset tones → **Readout** after the longer tone.
 
 - Calibrate readout and verify preparation if enabled. Check both carriers in **Tested reset**, seeded from `$qubit.ext.reset_f1` and `$qubit.ext.reset_f2`.
+- Both tones play together, so they need two different generators. Both generator fields in **Tested reset** start blank; enter a channel number or a wiring key such as `$qubit.wiring.ch_4_5` for each.
 - Set **Tone 1 gain** and **Tone 2 gain** over their usable calibrated ranges. **Relax delay** starts at 5 × T1 (150 µs if absent); enter the wait if T1 is invalid.
 
 ## Read the figures
