@@ -68,7 +68,7 @@ def test_hist_normalizes_each_preparation_by_its_own_shot_count() -> None:
 
 
 @pytest.mark.parametrize(
-    ("length_ratio", "align_t1"), [(0.0, True), (0.4, True), (0.4, False)]
+    ("length_ratio", "align_t1"), [(0.0, True), (0.0, False), (0.4, True), (0.4, False)]
 )
 def test_histogram_calibration_recovers_centers_populations_and_model(
     length_ratio, align_t1
@@ -107,7 +107,8 @@ def test_histogram_calibration_recovers_centers_populations_and_model(
     else:
         assert fit.preparation_length_ratios is not None
         for ratio in fit.preparation_length_ratios:
-            assert not ratio.fixed
+            # Zero decay leaves nothing to refine, so it stays fixed here as well.
+            assert ratio.fixed == (length_ratio == 0.0)
             assert ratio.value == pytest.approx(length_ratio, abs=0.05)
     assert set(fit.fit_quality) == {"joint", "ground", "excited"}
 

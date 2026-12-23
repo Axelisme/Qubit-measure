@@ -1,9 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal, Optional
-
-import numpy as np
-from numpy.typing import NDArray
+from typing import Literal
 
 from .base import (
     GEFit,

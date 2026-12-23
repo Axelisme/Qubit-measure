@@ -401,7 +401,14 @@ class TransmissionModel:
         )
         ax2.axvline(freq, color="k", linestyle="--")
         ax2.grid()
-        ax2.legend(loc="upper right", fontsize=10)
+        # The phase step fills any corner when the resonance is off centre.
+        ax2.legend(
+            loc="lower center",
+            bbox_to_anchor=(0.5, 1),
+            ncols=2,
+            frameon=False,
+            fontsize=10,
+        )
         ax2.set(xlabel="Frequency (MHz)", ylabel="Phase (rad)")
 
         ax3.plot(freqs, np.abs(signals), ".", label="raw data")

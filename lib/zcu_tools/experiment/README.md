@@ -78,4 +78,4 @@ Run 和 analysis 回傳 `dict[str, bytes]`，以 `live-`／`analysis-` 加 URL-e
 
 ## GE 模型診斷
 
-[`singleshot_ge_analysis`](utils/single_shot/ge/__init__.py) 只擬合，不畫圖。它回傳 [`GEFit`](utils/single_shot/ge/base.py)，包含校準值、SNR、標準誤、擬合品質和投影後的 histogram。實驗用它畫診斷圖，單格工具見 [Lab〈GE 診斷圖〉](../../../zcu_lab/v2/support/README.md#ge-診斷圖)。`GEFitOptions.length_ratio_max_relative_error` 只決定自由擬合的 joint readout length／T1 能否報成 `length_ratio`，不影響 `joint_length_ratio` 的估值與標準誤，也不拿來濾 writeback 候選。品質欄位見 [FitQuality](../analysis/fitting/README.md#fitting-helpers)，初選規則見 [Lab〈Readout 分析與 writeback〉](../../../zcu_lab/v2/measure-authoring.md#readout-分析與-writeback)。
+[`singleshot_ge_analysis`](utils/single_shot/ge/__init__.py) 只擬合，不畫圖。它回傳 [`GEFit`](utils/single_shot/ge/base.py)，包含校準值、SNR、標準誤、擬合品質和投影後的 histogram。實驗用它畫診斷圖，畫圖工具見 [Lab〈GE 診斷圖〉](../../../zcu_lab/v2/support/README.md#ge-診斷圖)。`GEFitOptions.length_ratio_max_relative_error` 只決定自由擬合的 joint readout length／T1 能否報成 `length_ratio`，不影響 `joint_length_ratio` 的估值與標準誤，也不拿來濾 writeback 候選。品質欄位見 [FitQuality](../analysis/fitting/README.md#fitting-helpers)，初選規則見 [Lab〈Readout 分析與 writeback〉](../../../zcu_lab/v2/measure-authoring.md#readout-分析與-writeback)。

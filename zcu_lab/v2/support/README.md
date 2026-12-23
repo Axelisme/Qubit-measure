@@ -14,7 +14,7 @@
 
 ## GE 診斷圖
 
-[`zcu_lab.v2.support.singleshot.ge_diagnostic`](singleshot/ge_diagnostic.py) 從 [`GEFit`](../../../lib/zcu_tools/experiment/README.md#ge-模型診斷) 畫診斷圖的單格：`plot_ge_fit_centers` 畫原始 IQ 與擬合中心，`plot_ge_fit_histograms` 畫三格投影 histogram，`ge_fit_summary` 產生標題裡的 readout length、SNR 與擬合品質。建圖、排版、圖名和標題由各實驗的 core 負責，見 [Single-shot GE](../singleshot/ge/core.py) 與 [Mux GE](../mux/singleshot_ge/core.py)。分工依 [ADR-0072〈實驗計算與 GUI 接線〉](../../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線)。
+[`zcu_lab.v2.support.singleshot.ge_diagnostic`](singleshot/ge_diagnostic.py) 從 [`GEFit`](../../../lib/zcu_tools/experiment/README.md#ge-模型診斷) 在 core 提供的 axes 上畫診斷圖：`plot_ge_fit_centers` 畫原始 IQ 與擬合中心，`plot_ge_fit_histograms` 畫三格投影 histogram，`ge_fit_summary` 產生標題裡的 readout length、SNR 與擬合品質。建圖、排版、圖名和標題由各實驗的 core 負責，見 [Single-shot GE](../singleshot/ge/core.py) 與 [Mux GE](../mux/singleshot_ge/core.py)。分工依 [ADR-0072〈實驗計算與 GUI 接線〉](../../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線)。
 
 ## 讀出搜尋的呈現
 

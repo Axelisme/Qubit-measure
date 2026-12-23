@@ -306,7 +306,7 @@ def fit_ge(
         fit_g_pdfs = calc_population_pdf(xs, sg, se, s, p0_gg, p0_ge, p_avg, l_ratio_g)
         fit_e_pdfs = calc_population_pdf(xs, sg, se, s, p0_eg, p0_ee, p_avg, l_ratio_e)
         # Joint parameters describe the original paired histogram model, not the
-        # independently refined populations used for the final plotted PDFs.
+        # independently refined populations used for the final PDFs.
         joint_g_pdfs = calc_population_pdf(xs, *ge_params)
         joint_e_pdfs = calc_population_pdf(
             xs, sg, se, s, joint_p0_ge, joint_p0_gg, p_avg, length_ratio
