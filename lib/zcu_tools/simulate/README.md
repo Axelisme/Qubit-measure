@@ -35,15 +35,15 @@
 
 環境把同一 DC 能量基底的能階、裸腔頻率、耦合算符、浴、溫度和真空方向率交給 [`PhotonModel`](photon_transitions.py)。真空方向率的索引是 `[終態, 起始態]`，單位是 1/ns。單電路用 [`SingleFluxoniumModel.photon_model`](fluxonium/model.py) 傳入同一組損耗和 DC 磁通，聯合模型不填 `single_flux_phi0`。建表後不要改動輸入陣列。
 
-[`PhotonTable(model)`](photon_transitions.py) 在光子網格上算一個裸腔載波週期，同時取準能階交叉和場混態後的額外耗散。交叉附近三個光子數標準差內，同一能態對只用交叉率。建構時不算任何格點，查詢需要更多光子時才沿同一組 Floquet 分支往上延長。每筆歷程只用到自己的峰值加五個標準差，最多 1000 顆光子；超過上限只保留端點的額外耗散。結果只由模型和這筆歷程決定，與先前的查詢和同批的其他歷程無關。若延長前 BLAS 設定變了，整張表重建，避免混用兩種捨入。
+[`PhotonTable`](photon_transitions.py) 在光子網格上算一個裸腔載波週期，同時取準能階交叉和場混態後的額外耗散。交叉附近三個光子數標準差內，同一能態對只用交叉率。表按讀出需要往上延長，最多到 1000 顆光子；超過上限只保留端點的額外耗散。何時延長、每筆歷程用到哪些格點，見它的 docstring。
 
 側帶耗散以每一格點、每個浴的最大矩陣元平方為基準。低於或等於該最大值的 10⁻⁶ 的項不求浴譜；頻率差小於 20 MHz 的項和 Purcell 浴保留原本 10⁻¹² 的門檻。零頻率項由交叉模型處理，不算側帶耗散。所有浴都略過 Boltzmann 因子低於 exp(−30) 的吸收項。這些門檻是數值近似，不是任意磁通、損耗或脈衝的誤差界。
 
 `integrated_rates` 接受各時間段、各 DC 態的平均光子數，回傳 `[起始態, 終態]` 的額外躍遷率時間積分。兩顆腔同時有光子時，先相加兩張表的積分率，再由 `transfer_from_rates` 以單一 Markov 矩陣指數求轉移機率。單腔的 `transfer` 依序做這兩步。這項近似不重算逐段量子演化、不建腔的 Fock 空間，也不含零光子時已存在的躍遷率。
 
-[`PhotonTableCache`](photon_tables.py) 讓一個環境的多次準備共用這些表。`PhotonModel` 的全部輸入逐位元相同才共用一張，所以換脈衝或接收器校準仍用原表，改 DC、溫度、腔參數或會造成躍遷的損耗則得到新表。`table` 借出一張表，準備期間一直持有它；準備結束時呼叫 `resize`，計入表長大的位元組，再淘汰最久沒用的表。容量由[環境的準備快取](../simulators/README.md#preparation-cache)分配。
+[`PhotonTableCache`](photon_tables.py) 讓一個環境的多次準備共用這些表。`PhotonModel` 的全部輸入逐位元相同才共用一張，所以換脈衝或接收器校準仍用原表，改 DC、溫度、腔參數或會造成躍遷的損耗則得到新表。借用、存檔與淘汰的呼叫順序見它的 docstring，容量由[環境的準備快取](../simulators/README.md#preparation-cache)分配。
 
-借表時可另給[磁碟快取](#確定性數值的磁碟快取)，再由 `save` 把長大過的表各寫一次。每個模型只存目前最長的一張。磁碟鍵除了模型內容，還含格點設定、CPU 架構、NumPy 與 SciPy 版本及 BLAS 設定。檔案只存數值陣列，含延長所需的驅動分解與 Floquet 終點。讀回時檢查欄位、形狀、型別、格點、物理範圍與驅動基底的正交歸一性，不合格就重建。更改交叉判準、分步公式、浴譜、側帶截斷或檔案格式時，須提升 `PHOTON_TABLE_VERSION`。哪些環境可以存檔，見 [ADR-0078 的 MIST 例外](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
+表可另存到[磁碟快取](#確定性數值的磁碟快取)，每個模型只留目前最長的一張。磁碟鍵除了模型內容，還含格點設定、CPU 架構、NumPy 與 SciPy 版本及 BLAS 設定。檔案只存數值陣列，含延長所需的驅動分解與 Floquet 終點。讀回時檢查欄位、形狀、型別、格點、物理範圍與驅動基底的正交歸一性，不合格就重建。改動建表的數值或檔案格式前，看 `PHOTON_TABLE_VERSION` 列出哪些情況要升版。哪些環境可以存檔，見 [ADR-0078 的 MIST 例外](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
 
 ## Quantum resonator mode
 

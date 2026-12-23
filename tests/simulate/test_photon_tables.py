@@ -95,6 +95,7 @@ def test_save_publishes_each_grown_table_once(
         writes.append(key)
         publish(store, key, payload)
 
+    # A repeated write leaves the same stored bytes, so count the calls.
     monkeypatch.setattr(NumericCache, "put", record)
     disk = NumericCache("test.photon-tables", version=1)
     cache = PhotonTableCache(max_bytes=_AMPLE)

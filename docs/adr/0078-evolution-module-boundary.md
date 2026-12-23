@@ -74,7 +74,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **ADC 例外。** [Integrated raw](0094-simulation-readout.md#integrated-raw) 的不可變事件表可在同一環境的記憶體內跨 acquire 留存。環境用[準備和光子躍遷表剩下的額度](../../lib/zcu_tools/simulators/README.md#preparation-cache)存放事件表，前兩者增長時先淘汰事件表。這不延長 Engine 或當批工作區的壽命。
 
-**MIST 例外。** FTF、Single（含 Integer）和 Six 可在同一環境的記憶體內跨 acquire 保留[光子躍遷表](../../lib/zcu_tools/simulate/README.md#光子躍遷表)，關閉環境就清空。`zcu_tools.simulate` 擁有表與鍵，並判定兩個光子模型是否等價；環境只在準備之後分配[剩餘額度](../../lib/zcu_tools/simulators/README.md#preparation-cache)。鍵含光子模型的全部輸入，逐位元相同才命中，因此 DC 或損耗改變時不必清表。表按讀出需要延長，不設固定分級；結果不得隨先前查過的內容或延長次序改變。只有固定損耗的 FTF 獲准保留磁碟副本。損耗漂移的表不會再用到，存檔只會擠掉其他資料，所以不讀寫。這項例外不延長 density、抽樣結果、RNG 或 noise 的共用期限。
+**MIST 例外。** FTF、Single（含 Integer）和 Six 可在同一環境的記憶體內跨 acquire 保留[光子躍遷表](../../lib/zcu_tools/simulate/README.md#光子躍遷表)，關閉環境就清空。`zcu_tools.simulate` 擁有表與鍵，並判定兩個光子模型是否等價；環境只在準備之後分配[剩餘額度](../../lib/zcu_tools/simulators/README.md#preparation-cache)。鍵含光子模型的全部輸入，逐位元相同才命中，因此 DC 或損耗改變時不必清表。表按讀出需要延長，不設固定分級；結果不得隨先前查過的內容或延長次序改變。只有固定損耗的 FTF 獲准保留磁碟副本。漂移中的損耗幾乎不會重複，存檔只會擠掉其他資料，所以不讀寫。這項例外不延長 density、抽樣結果、RNG 或 noise 的共用期限。
 
 **依據。** 使用者 2026-10-27 裁定支援損耗漂移並移除用不到的快取；FTF 的重建策略為同日 advisor 代裁，使用者未覆核（Git `257e8cc3a`）。使用者 2026-11-23 裁定暫存單次 preparation 的探針證明，2026-12-15 裁定確定性共用不限 ADC。使用者 2026-12-17 裁定由呼叫端把選路紀錄與準備一起保存，避免紀錄先淘汰而讓仍在的準備失去重用資格。使用者 2026-12-18 核准 FTF 光子躍遷表的環境級保留例外，2026-12-19 裁定磁碟重用逐項核准，首例只限固定損耗的 FTF MIST 表。使用者 2026-12-23 裁定四個環境共用光子表快取、按位元組計入環境額度，並以按需延長取代固定分級。
 

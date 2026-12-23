@@ -24,7 +24,11 @@ IndexArray = NDArray[np.intp]
 
 PHOTON_LIMIT = 1000.0
 PHOTON_TABLE_VERSION = 4
-"""Version for disk tables. Bump it with crossing rules, sidebands, propagation or NPZ."""
+"""Version of rows on disk. Older rows are never read again after it changes.
+
+Raise it with any change to the crossing rules, bath spectra, sideband cutoffs,
+propagation steps or NPZ format. The key already covers grid and library settings.
+"""
 _PADDING_SIGMAS = 5.0
 _AMPLITUDE_STEP = 0.5  # sqrt(n) has approximately constant shot-noise spread.
 _PERIOD_STEPS = 12

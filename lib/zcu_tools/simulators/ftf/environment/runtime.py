@@ -1009,7 +1009,7 @@ class FTFSource:
         """
         if self._closed:
             raise RuntimeError("FTF source is closed")
-        # Drifting losses never repeat, so storing them would only evict others.
+        # Drifting losses hardly ever repeat, so their rows would only evict others.
         disk = (
             NumericCache("ftf.mist", version=PHOTON_TABLE_VERSION)
             if self.settings.drift is None

@@ -37,7 +37,10 @@ def sidebands(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
 @pytest.fixture
 def writes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
-    """Use an empty private disk cache and record the key of every publication."""
+    """Use an empty private disk cache and record the key of every write.
+
+    A repeated write leaves the same stored bytes, so only the calls show it.
+    """
     monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path))
     monkeypatch.setenv("ZCU_TOOLS_SIM_CACHE", "on")
     keys: list[bytes] = []

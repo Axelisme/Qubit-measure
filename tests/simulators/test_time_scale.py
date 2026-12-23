@@ -81,7 +81,7 @@ def test_builder_time_scale_replaces_the_settings_and_keeps_results(
         waits.append(duration)
         now[0] += duration
 
-    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    # The clock is injected below, but the binding offers no way to replace its sleep.
     monkeypatch.setattr(time, "sleep", sleep)
     gen_ch, ro_ch = (13, 6) if build is _six else (0, 0)
     readout = PulseReadoutCfg(
