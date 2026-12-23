@@ -106,9 +106,11 @@ class _Restore:
         return True
 
     def finish(self) -> None:
-        self.ctx.summary(
-            f"Startup: {self.restored} restored, {self.failed} failed, {self.skipped} skipped"
-        )
+        message = f"Startup: {self.restored} restored, {self.failed} failed, {self.skipped} skipped"
+        reset = sum(bool(tab.dropped_paths) for tab in self.ctx.tabs.current())
+        if reset:
+            message += f"; tabs with fields reset to defaults: {reset} (see log)"
+        self.ctx.summary(message)
 
 
 def _restore_devices(ctx: StartupContext, saved: _Session, restore: _Restore) -> None:

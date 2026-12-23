@@ -280,6 +280,53 @@ def test_default_startup_restores_tabs_only_when_saved_selection_is_ready(
         assert tabs == []
 
 
+@pytest.mark.parametrize(
+    ("extra", "suffix"),
+    [
+        ({}, ""),
+        ({"removed": 1}, "; tabs with fields reset to defaults: 1 (see log)"),
+    ],
+)
+def test_default_startup_summary_counts_tabs_whose_fields_were_reset(
+    startup_app, tmp_path, caplog, extra, suffix
+):
+    _behavior, _assembly, ctrl, window, _probe = startup_app
+    window.show()
+    cache = tmp_path / "startup-cache"
+    cache.mkdir()
+    (cache / "measure-session.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "entry": "synthetic",
+                "point": "first",
+                "tabs": [
+                    {
+                        "adapter": "sample",
+                        "input": json.dumps({"data": data, "selections": []}),
+                    }
+                    for data in ({"gain": 0.35}, {"gain": 0.4, **extra})
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    run_script(
+        ctrl,
+        write_script(
+            tmp_path,
+            "    from dataclasses import replace\n"
+            "    from pathlib import Path\n"
+            "    from zcu_tools.gui.app.measure.default_startup import startup\n"
+            f"    startup(replace(ctx, cache_root=Path({str(cache)!r})))\n",
+        ),
+    )
+    assert ComponentDriver(window).status().text == (
+        f"Startup: 4 restored, 0 failed, 0 skipped{suffix}"
+    )
+    assert ("removed" in caplog.text) == bool(extra)
+
+
 def test_startup_selects_global_and_creates_points_in_all_modes(startup_app, tmp_path):
     _behavior, _assembly, ctrl, _window, _probe = startup_app
     path = write_script(

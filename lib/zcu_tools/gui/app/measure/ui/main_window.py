@@ -934,13 +934,19 @@ class MainWindow(QMainWindow):
             self.show_error_dialog(
                 "Experiment reload failed", f"{report.catalog_error}\n\n{action}"
             )
-        elif report.rejected_tabs:
+            return
+        if report.rejected_tabs:
             issues = "\n".join(
                 f"{item.subject}: {item.message}" for item in report.rejected_tabs
             )
             self.show_error_dialog("Some tabs were not restored", issues)
-        else:
-            self.show_status_message(f"Restored {report.restored_tabs} experiment tabs")
+        message = f"Restored {report.restored_tabs} experiment tabs"
+        if report.dropped_inputs:
+            message += (
+                "; tabs with fields reset to defaults: "
+                f"{len(report.dropped_inputs)} (see log)"
+            )
+        self.show_status_message(message)
 
     def _on_tab_close_requested(self, index: int) -> None:
         if self._ctrl.control_identity.status().holder != "gui":

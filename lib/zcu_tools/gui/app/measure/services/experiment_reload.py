@@ -18,7 +18,7 @@ from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.expected_error import FailedPreconditionError
 
-from .ports import RestoreIssue, RestoreReport
+from .ports import RestoreDroppedInputs, RestoreIssue, RestoreReport
 from .workspace_types import WorkspaceSnapshot, WorkspaceTab
 
 
@@ -40,6 +40,8 @@ class ReloadPreview:
 class ReloadReport:
     restored_tabs: int = 0
     rejected_tabs: tuple[RestoreIssue, ...] = ()
+    # One item per restored tab that lost saved fields and now shows their defaults.
+    dropped_inputs: tuple[RestoreDroppedInputs, ...] = ()
     catalog_error: str | None = None
     restart_required: bool = False
 
@@ -199,6 +201,7 @@ class ExperimentReloadService:
     def _restore(self, snapshot: WorkspaceSnapshot) -> ReloadReport:
         restored = 0
         issues: list[RestoreIssue] = []
+        dropped: list[RestoreDroppedInputs] = []
         skipped: list[WorkspaceTab] = []
         active: str | None = None
         for index, entry in enumerate(snapshot.tabs):
@@ -208,6 +211,7 @@ class ExperimentReloadService:
                 WorkspaceSnapshot(tabs=(entry.model_copy(deep=True),))
             )
             issues.extend(report.rejected_tabs)
+            dropped.extend(report.dropped_inputs)
             if report.rejected_tabs:
                 skipped.append(entry)
             else:
@@ -222,7 +226,11 @@ class ExperimentReloadService:
         if active is not None:
             self._state.set_active_tab(active)
         self._skipped = tuple(skipped)
-        return ReloadReport(restored_tabs=restored, rejected_tabs=tuple(issues))
+        return ReloadReport(
+            restored_tabs=restored,
+            rejected_tabs=tuple(issues),
+            dropped_inputs=tuple(dropped),
+        )
 
     def retry_skipped_tabs(self) -> ReloadReport:
         self._require_idle()
