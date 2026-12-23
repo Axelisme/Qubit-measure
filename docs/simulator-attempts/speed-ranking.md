@@ -74,7 +74,7 @@ The tables use SHA-256 prefixes. All three blocks used FTF settings `127360cb65e
 | `mux/twotone_flux_global` | 0.0119 | evolve | `multitone_rwa`, `t4` | 1 · `593426c2` / `931fa4f599f4` | 121 cells, 1 Run, warm | `ok` | — |
 | `twotone/freq` | 0.0089 | evolve | `t4`, `single_tone_rwa`, `floquet_period` | 1 · `593426c2` / `931fa4f599f4` | 11 cells, 1 Run, warm | `ok` | — |
 | `onetone/freq` | 0.0060 | evolve | — | 1b · `381ce160` / `195f8ec5b12b` | 11 cells, 1 Run, cold/JIT | `ok` | — |
-| `onetone/flux_dep` | 0.0037 | readout | — | 1b · `381ce160` / `195f8ec5b12b` | 121 cells, 1 Run, cold/JIT | `ok` | — |
+| `onetone/flux_dep` | 0.0037 | readout | — | 1b · `381ce160` / `195f8ec5b12b` | 121 cells, 1 Run, cold/JIT | `ok` | [Shared photon tables](2026-12-23-shared-mist-photon-tables.md#實測) 0.916 → 0.860 core s, first Run |
 | `onetone/range_find` | 0.0037 | readout | — | 1 · `593426c2` / `931fa4f599f4` | 11 cells, 1 Run, warm | `ok` | — |
 | `onetone/power_dep` | 0.0032 | readout | — | 1b · `381ce160` / `195f8ec5b12b` | 121 cells, 1 Run, cold/JIT | `ok` | — |
 
