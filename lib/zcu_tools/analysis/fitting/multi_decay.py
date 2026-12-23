@@ -401,17 +401,6 @@ def calc_lambdas(
     return lambdas, vectors
 
 
-def clac_amplitude(
-    vectors: NDArray[np.complex128], p0g: float, p0e: float
-) -> tuple[float, float, float]:
-    P0 = np.array([p0g, p0e, 1.0 - p0g - p0e])  # (3,)
-    try:
-        amplitudes = np.abs(np.linalg.solve(vectors, P0))  # (3,)
-    except np.linalg.LinAlgError:
-        amplitudes = np.array([0.0, 0.0, 0.0])
-    return tuple(amplitudes)
-
-
 @dataclass(frozen=True)
 class ExcitedPopulationDecayTimes:
     """Decay times in µs for the two modes of e-prepared e population.
