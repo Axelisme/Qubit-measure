@@ -13,6 +13,7 @@ For opening, refreshing, applying and saving, see [`zcu_lab/v2/operator-workflow
 - Bind the qubit and verify its resonator and generator/ADC wiring. Check Readout frequency and gain before Run, especially the uncalibrated Inline gain of 1.0. Inline starts at resonator frequency plus linewidth, or plus 1 MHz if the linewidth is missing.
 - **Trig offset** starts at stored flight time − 0.100 µs, or 0 µs when unknown. An invalid stored time leaves it blank. Open the ADC early enough to see a quiet baseline and extend **RO length** through the falling edge.
 - Keep Readout **Pre-delay** at zero when calibrating flight time. Time is measured from the block start, so a programmed Pre-delay shifts the observed edge.
+- Leave Readout **Weights** blank when calibrating flight time. Weights multiply the recorded trace, so a weight that starts near zero delays the estimated arrival.
 - Increase **Averaging rounds** if noise obscures the edge. If repeat traces carry field from the previous pulse, increase the inter-shot wait. When setting Readout `post_delay` for cavity ring-down, start at `5/(2π·κ)` µs for linewidth κ in MHz and compare the trace with a longer wait.
 
 ## Read the figures

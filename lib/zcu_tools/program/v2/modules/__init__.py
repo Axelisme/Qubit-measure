@@ -126,12 +126,17 @@ class ModuleCfgFactory:
         if isinstance(core_cfg, core_cfgs.PulseCfg):
             return _pulse_from_core(core_cfg, context=context)
         if isinstance(core_cfg, core_cfgs.PulseReadoutCfg):
-            fields = core_cfg.model_dump(mode="python", exclude={"waveform"})
+            fields = core_cfg.model_dump(mode="python", exclude={"waveform", "weights"})
             return PulseReadoutCfg.model_validate(
                 {
                     **fields,
                     "waveform": WaveformCfgFactory.from_core(
                         core_cfg.waveform, context=context
+                    ),
+                    "weights": None
+                    if core_cfg.weights is None
+                    else WaveformCfgFactory.from_core(
+                        core_cfg.weights, context=context
                     ),
                 }
             )

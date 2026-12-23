@@ -76,6 +76,7 @@ Formula 寫入方法 `create_from_formula`／`update_formula` 完成寫入後返
 - `rename` 永不覆蓋新 key；`update_formula` 覆寫既有 playback arrays 與 recipe。`save` 是固定覆寫的 raw asset 便利入口。
 - `rename`／`delete` 後，舊 key 的 ModuleLibrary 引用可能失效；repository 不修改引用，使用端在載入缺失 asset 時報錯。
 - `ArbWaveform`（`program/v2/modules/waveform.py`）在建立波形時 lazy load asset，以完整 asset 時間軸（`time[-1]`）作為播放長度，依 generator 的 sample rate 用 `np.interp` 重採樣 I/Q；不截斷、不重設時間軸。
+- Readout 的積分權重也引用 arb 資產，改依 ADC 的取樣率重採樣，見 [Program readout〈Integration weights〉](../program/v2/modules/README.md#integration-weights)。
 
 **Preview helper**：`prepare_preview_series(data, normalize: bool) -> ArbWaveformPreview` 是純 numpy domain 函式，統一計算 peak-normalize（可選）+ I/Q/Abs 三條 series。GUI dialog 與 agent PNG service 共用此 helper，而非各自重寫 normalization 算式。
 

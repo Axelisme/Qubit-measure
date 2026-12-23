@@ -180,6 +180,16 @@ def test_wiring_fields_must_be_explicit_even_when_nullable(profile, section, fie
 
 
 @pytest.mark.parametrize("profile", ["wiring"], indirect=True)
+def test_weight_memory_reaches_qick_only_when_the_profile_gives_it(profile):
+    assert "wgt_maxlen" not in program.build_soccfg(profile)["readouts"][0]
+
+    profile["readouts"][0].update(has_weights=True, wgt_maxlen=4096)
+    soccfg = program.build_soccfg(profile)
+    assert soccfg["readouts"][0]["wgt_maxlen"] == 4096
+    assert "4096 weights" in str(soccfg)
+
+
+@pytest.mark.parametrize("profile", ["wiring"], indirect=True)
 def test_unknown_trigger_type_reports_the_readout_field(profile):
     profile["readouts"][0]["trigger_type"] = "unknown"
     with pytest.raises(ValueError, match=r"readouts\.0\.trigger_type"):

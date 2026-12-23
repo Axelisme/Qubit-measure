@@ -164,7 +164,11 @@ class ArbWaveformCfg(AbsWaveformCfg):
     @property
     def length(self) -> float:
         """Read path-derived time[-1] in µs; propagate I/O/format failures."""
-        return float(decode_npz(Path(self.path).read_bytes()).samples.time[-1])
+        return float(self.asset_samples().time[-1])
+
+    def asset_samples(self) -> WaveformSamples:
+        """Read the current I/Q samples at path; propagate I/O/format failures."""
+        return decode_npz(Path(self.path).read_bytes()).samples
 
     def build(self, name: str) -> ArbWaveform:
         return ArbWaveform(name, self)
@@ -256,6 +260,22 @@ class InMemoryArbWaveformCfg(AbsWaveformCfg):
 
     def set_param(self, name: str, value: float | QickParam) -> None:
         raise ValueError(f"arb_memory has no sweepable parameters: {name}={value}")
+
+
+def resample_iq(
+    samples: WaveformSamples, count: int
+) -> tuple[NDArray[np.float64], NDArray[np.float64] | None]:
+    """Interpolate normalized I/Q onto count evenly spaced times.
+
+    The times start at 0 and split the full reference duration, excluding its
+    end, so the reference is never truncated or padded. Return float I and Q
+    arrays of length count; Q is None when samples has no Q.
+    """
+    time = np.linspace(0, float(samples.time[-1]), count, endpoint=False)
+    idata = np.interp(time, samples.time, samples.idata)
+    if samples.qdata is None:
+        return idata, None
+    return idata, np.interp(time, samples.time, samples.qdata)
 
 
 def resolve_waveform_ref(value: Any, info: ValidationInfo) -> Any:
@@ -529,27 +549,18 @@ class ArbWaveform(AbsWaveform):
             samples = cfg.samples
         else:
             assert isinstance(cfg, ArbWaveformCfg)
-            samples = decode_npz(Path(cfg.path).read_bytes()).samples
-        idata_raw, qdata_raw, time_raw = samples.idata, samples.qdata, samples.time
+            samples = cfg.asset_samples()
 
         maxv = prog.soccfg.get_maxv(ch)
         samps_per_clk = prog.soccfg["gens"][ch]["samps_per_clk"]
-        length = float(time_raw[-1])
+        length = float(samples.time[-1])
 
         if even_length:
             n_clks = 2 * prog.us2cycles(gen_ch=ch, us=length / 2)
         else:
             n_clks = prog.us2cycles(gen_ch=ch, us=length)
-        n_samples = int(n_clks * samps_per_clk)
-
-        target_time = np.linspace(0, length, n_samples, endpoint=False)
-        idata = np.interp(target_time, time_raw, idata_raw, left=0, right=0) * maxv
-
-        qdata = None
-        if qdata_raw is not None:
-            qdata = np.interp(target_time, time_raw, qdata_raw, left=0, right=0) * maxv
-
-        return idata, qdata
+        idata, qdata = resample_iq(samples, int(n_clks * samps_per_clk))
+        return idata * maxv, None if qdata is None else qdata * maxv
 
     def to_wav_kwargs(self) -> QickWaveformKwargs:
         return {"style": "arb", "envelope": self.name}

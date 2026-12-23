@@ -159,8 +159,8 @@ class ProgramTrace:
     def add_envelope(self, ch: int, name: str, **kwargs: Any) -> None:
         self._record("asm", op="add_envelope", ch=ch, name=name, **kwargs)
 
-    def declare_readout(self, *, ch: int, length: Any) -> None:
-        self._record("declare_readout", ch=ch, length=length)
+    def declare_readout(self, *, ch: int, length: Any, weights: Any = None) -> None:
+        self._record("declare_readout", ch=ch, length=length, weights=weights)
 
     def add_readoutconfig(
         self, *, ch: int, name: str, freq: Any, **kwargs: Any

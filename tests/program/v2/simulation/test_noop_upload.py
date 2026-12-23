@@ -1,9 +1,11 @@
 """Simulation validates compiled uploads without serializing unused transport data."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
-from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
+from zcu_tools.program.v2.modules.waveform import ArbWaveformCfg, ConstWaveformCfg
 from zcu_tools.simulators.environment import white_noise
 
 from tests.program._profiles import load_soccfg
@@ -53,35 +55,34 @@ def test_integrated_upload_skips_lists_and_still_rejects_invalid_dtype():
         env.devices.close_all_devices()
 
 
-def test_integrated_weight_upload_validates_without_serializing():
-    env = white_noise(load_soccfg(), std_adc=0, seed=1, routes=((0, 0),))
+@pytest.mark.parametrize("mode", ["integrated", "decimated"])
+def test_simulation_runs_uniform_integration_but_rejects_weights(
+    tmp_path: Path, mode: str
+) -> None:
+    soccfg = load_soccfg()
+    soccfg["readouts"][0].update(has_weights=True, wgt_maxlen=1024)
+    env = white_noise(soccfg, std_adc=0, seed=1, routes=((0, 0),))
+    path = tmp_path / "weights.npz"
+    np.savez(path, time=[0.0, 0.1], idata=[1.0, 1.0], qdata=[0.0, 0.0])
+    cfg = PulseReadoutCfg(
+        gen_ch=0,
+        ro_ch=0,
+        nqz=1,
+        freq=100,
+        gain=0.1,
+        waveform=ConstWaveformCfg(length=0.1),
+        ro_length=0.1,
+    )
+
+    def acquire(cfg: PulseReadoutCfg) -> object:
+        program = compile_modules(env.soccfg, modules=[cfg.build("readout")])
+        run = program.acquire if mode == "integrated" else program.acquire_decimated
+        return run(env.soc, progress=False)
+
     try:
-        program = compile_modules(
-            env.soccfg,
-            modules=[
-                PulseReadoutCfg(
-                    gen_ch=0,
-                    ro_ch=0,
-                    nqz=1,
-                    freq=100,
-                    gain=0.1,
-                    waveform=ConstWaveformCfg(length=0.1),
-                    ro_length=0.1,
-                ).build("readout")
-            ],
-            reps=2,
-        )
-        program.soccfg["readouts"][0]["has_weights"] = True
-        program.ro_chs[0]["weights"] = np.zeros((8, 2), dtype=np.int16).view(
-            ObservedData
-        )
-        result = program.acquire(env.soc, progress=False)
-        assert result is not None
-        assert np.all(result[0] == 0)
-        program.ro_chs[0]["weights"] = np.zeros((8, 2), dtype=np.float64)
-        with pytest.raises(AssertionError):
-            program.acquire(env.soc, progress=False)
-        # QICK's opt-out keeps the original contract: no upload validation.
-        program.acquire(env.soc, progress=False, load_envelopes=False)
+        assert acquire(cfg) is not None
+        cfg.weights = ArbWaveformCfg(data="weights", path=path.as_posix())
+        with pytest.raises(ValueError, match="ADC 0: simulation does not support"):
+            acquire(cfg)
     finally:
         env.devices.close_all_devices()

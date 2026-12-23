@@ -26,6 +26,12 @@ status: accepted
 
 **依據。** 使用者 2026-11-23 裁定，見[奇異矩陣視同沒有](../discussions/2026-11-23-singular-matrix-as-absent.md)與[Raman／STIRAP 的 Run 和 Analyze 分界](../discussions/2026-11-23-classified-raman-stirap-analysis.md)。GE 的數值 owner 見 [Analysis 子模組](../../lib/zcu_tools/analysis/README.md#子模組)，lab 的校準提案見[〈執行與分析契約〉](../../zcu_lab/v2/measure-authoring.md#執行與分析契約)，品質判準見[〈Readout 分析與 writeback〉](../../zcu_lab/v2/measure-authoring.md#readout-分析與-writeback)。取數時分類及遮罩見 [ADR-0093〈Shot sums 與 heralding〉](0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)。
 
+## 積分權重隨 readout 保存
+
+**規則。** 積分權重是 `readout/pulse` 的選填欄位 `weights`，引用 arb 資產；留空就均勻積分整個 ADC 窗。權重時長與 `ro_length` 相差超過一個 decimated 取樣就拒絕，不補零也不裁切。模擬不支援自訂權重，遇到就拒絕，不忽略。Mux readout 沒有這個欄位。同一 ADC 重複宣告時，後一次的權重取代前一次，沿用 [ADR-0083〈Program 基底與 module owner〉](0083-program-macros-and-timelines.md#program-基底與-module-owner)，不另做檢查。加入這個欄位時不逐一提高實驗 cfg 的 minor，這項例外只限此欄位，見[格式變更紀錄](../storage-format-history/2026-12-23-readout-weights.md)。
+
+**依據。** 使用者 2026-12-23 裁定。權重和 ADC 窗一起決定同一次讀出的 IQ，跟 readout 保存後，各實驗不必各自傳入。只當程式參數的做法無法隨 library 保存，所以否決。較短時補零會讓窗尾不計入積分，操作者卻看不出來，所以否決。取樣方式與對 IQ 的影響見 [Program readout〈Integration weights〉](../../lib/zcu_tools/program/v2/modules/README.md#integration-weights)。
+
 ## 原生 QICK projection 的 readout 與 caller 分工
 
 **規則。** 普通 `acquire` 保留原生 IQ 和 QICK projection；呼叫端明填原生 `threshold`／`angle`，並對 ADC 順序、覆蓋範圍與校準是否適用負責。Readout 不翻譯 classifier、不補缺參數，也不在校準不足時自行退回普通 IQ。原生 projection 的 IQ 表示見 [Native acquisition](../../lib/zcu_tools/program/README.md#native-acquisition)；普通 `acquire` 不接 host 分類或 herald 選項；原生 threshold 不與 [逐 shot 遮罩](0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)並用。

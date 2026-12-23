@@ -20,6 +20,7 @@ from zcu_tools.cfg_model import (
     PulseSpec,
     ResetCfg,
     TwoPulseResetCfg,
+    module_spec_from_raw,
 )
 
 from ._support import Resolver, mux_raw
@@ -541,3 +542,22 @@ def test_mux_labels_default_and_round_trip_through_spec_and_materialization() ->
         authored["tones"][0]["label"] = invalid
         with pytest.raises(ValidationError, match="label"):
             MuxReadoutSpec.model_validate(authored)
+
+
+def test_readout_weights_are_written_only_when_set() -> None:
+    raw: CfgInputMap = {
+        "type": "readout/pulse",
+        "waveform": {"style": "const", "length": 1.0},
+        "gen_ch": 0,
+        "nqz": 1,
+        "freq": 700.0,
+        "gain": 0.1,
+        "ro_ch": 0,
+        "ro_length": 1.0,
+    }
+    weights = {"style": "arb", "data": "ro_weight"}
+
+    # An omitted field keeps files readable by versions without weights.
+    assert "weights" not in module_spec_from_raw(raw).model_dump(mode="python")
+    weighted = module_spec_from_raw({**raw, "weights": weights})
+    assert weighted.model_dump(mode="python")["weights"] == weights

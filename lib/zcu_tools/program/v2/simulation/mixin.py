@@ -208,11 +208,6 @@ class SimulationAcquireMixin(AveragerProgramV2):
                 if pulse["data"].dtype != np.int16:
                     raise AssertionError("envelope data must have dtype int16")
                 soc.load_envelope(channel, pulse["data"], pulse["addr"])
-        for channel, config in self.ro_chs.items():
-            if self.soccfg["readouts"][channel]["has_weights"]:
-                weights = config["weights"]
-                if weights is not None and weights.dtype != np.int16:
-                    raise AssertionError("readout weights must have dtype int16")
 
     def prepare_round(self) -> None:
         """Prepare simulated integrated rounds without QICK's raw-buffer clearing.

@@ -17,7 +17,7 @@
 
 根欄位為 `board`、`sw_version`、`fw_timestamp`、`refclk_freq`、`extra_description`、`tprocs`、`generators`、`readouts`、`rf` 和 `mux`。照 QICK channel 順序寫 `generators` 和 `readouts`，不要從索引推導實體接線。`tprocs` 保留板卡的 revision、記憶體、pins 和 clocks，不用本機安裝版本補值。時鐘用 MHz。`rf` 給 `dac_power`、`clk_groups`，builder 由各 channel 設定產生 RF converter entries。
 
-[`build_soccfg`](profile.py) 的 docstring 列各接線欄位（包括必填的 null 與 readback sentinel）、時脈比、PFB DDS 時鐘來源、實體 converter 和 wave port 的共用條件。`mux` 不使用時填 `[]`。每個 block 選一個 `gen_ch` 和有序的 `ro_chs`，`pfb_port` 依這個次序配置。Mux 不改 RF converter 設定。不要另外填推導後的 `f_dds` 等欄位。缺值、未知欄位和接線衝突會以 dotted path 報 `ValueError`。Wave port 共用檢查由 [`wave_port_conflicts`](wave_ports.py) 負責；profile 檢查整張板，compiled frontend 只檢查已宣告通道。
+[`build_soccfg`](profile.py) 的 docstring 列各接線欄位（包括必填的 null 與 readback sentinel）、時脈比、PFB DDS 時鐘來源、實體 converter 和 wave port 的共用條件。Readout 的 `has_weights` 為 true 時，用 `wgt_maxlen` 填權重記憶體的取樣數；其他 readout 省略它。`mux` 不使用時填 `[]`。每個 block 選一個 `gen_ch` 和有序的 `ro_chs`，`pfb_port` 依這個次序配置。Mux 不改 RF converter 設定。不要另外填推導後的 `f_dds` 等欄位。缺值、未知欄位和接線衝突會以 dotted path 報 `ValueError`。Wave port 共用檢查由 [`wave_port_conflicts`](wave_ports.py) 負責；profile 檢查整張板，compiled frontend 只檢查已宣告通道。
 
 ## Native acquisition
 

@@ -23,7 +23,7 @@ from .classifier import ReadoutClassifier
 from .field_meta import FieldMeta
 from .gain import Gain
 from .module_metadata import ModuleMetadata
-from .waveform import WaveformCfg, WaveformSpec
+from .waveform import ArbWaveformCfg, WaveformCfg, WaveformSpec
 
 
 class _ModuleFields(ConfigBase):
@@ -113,6 +113,9 @@ class _PulseReadoutFields[WaveformT](_ModuleFields):
     phase and timing accept QICK sweeps in materialized cfgs, not persistent Specs.
     classifier stores offset-free normalized ADC calibration; None means no
     calibration is available. The readout module does not apply classification.
+    weights is an optional arb asset of complex I/Q weights applied to each ADC
+    sample before integration, starting at the ADC window; None integrates the
+    window uniformly. A None value is not written to files.
     """
 
     type: Literal["readout/pulse"] = "readout/pulse"
@@ -132,6 +135,9 @@ class _PulseReadoutFields[WaveformT](_ModuleFields):
     classifier: Annotated[
         ReadoutClassifier | None, FieldMeta(label="Classifier", group="Advanced")
     ] = None
+    weights: Annotated[
+        ArbWaveformCfg | None, FieldMeta(label="Weights", group="Advanced")
+    ] = Field(default=None, exclude_if=lambda value: value is None)
     nqz: Annotated[Literal[1, 2], FieldMeta(label="NQZ", group="Advanced")]
     phase: Annotated[
         float | QickParam,

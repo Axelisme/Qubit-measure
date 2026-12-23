@@ -76,6 +76,7 @@ class _Readout(_ClockGroup):
     avgbuf_version: str
     has_edge_counter: bool
     has_weights: bool
+    wgt_maxlen: _PositiveInt | None = None
     has_outsel: bool
     iq_offset: Annotated[float, Field(allow_inf_nan=False)]
     trigger_type: Literal["dport", "tport"]
@@ -283,7 +284,8 @@ def build_soccfg(profile: Mapping[str, object]) -> QickConfig:
     tmux_ch (selector or None), trigger_type ('dport' or 'tport'), trigger_port,
     trigger_bit, tproc_ch (readback input, -1 if absent) and b_phase (positive
     bits or None). Ports/selectors/bits are nonnegative integers. None keys
-    are omitted from QICK channel entries; all input fields remain required.
+    are omitted from QICK channel entries. All input fields are required except
+    a readout's wgt_maxlen, the weight memory in samples of a has_weights channel.
 
     Channels supply capability fields and positive integer clock ratios.
     Sample rate is refclk_freq * fs_mult / fs_div. Generator DDS divides by
