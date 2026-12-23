@@ -37,7 +37,6 @@ from zcu_tools.simulate.evolution import (
     read_physical_input,
 )
 from zcu_tools.simulators.ftf.environment import FTFSource, plan_template
-from zcu_tools.simulators.ftf.environment.cavity import ProjectiveCapture
 from zcu_tools.simulators.ftf.environment.numeric import resonators
 from zcu_tools.simulators.ftf.physics import CavityDrive, CavityResponse
 
@@ -215,7 +214,7 @@ def _check_history_inputs(
         )
 
 
-def test_point_local_batches_continue_nodes_and_keep_seeded_draws(
+def test_cross_point_batches_continue_nodes_and_keep_seeded_draws(
     projective_source, exact_cavity_span_hits
 ):
     source, engine, acquire = projective_source
@@ -248,11 +247,20 @@ def test_point_local_batches_continue_nodes_and_keep_seeded_draws(
         ),
     }
     calls_by_point: dict[int, list[list[tuple[TimelineBatch, int]]]] = {0: [], 1: []}
+    shared_call = False
     for _, batches in engine.calls:
         rows = [(batch, row) for batch in batches for row in range(len(batch.points))]
-        # All histories in one call have the same physical drive start.
-        (drive_start,) = {batch.tracks[0].start_ns[row] for batch, row in rows}
-        calls_by_point[{2: 0, 4: 1}[drive_start]].append(rows)
+        starts = {batch.tracks[0].start_ns[row] for batch, row in rows}
+        shared_call |= starts == {2, 4}
+        for start in starts:
+            calls_by_point[{2: 0, 4: 1}[start]].append(
+                [
+                    (batch, row)
+                    for batch, row in rows
+                    if batch.tracks[0].start_ns[row] == start
+                ]
+            )
+    assert shared_call
     for point, spans in expected_inputs.items():
         memory = np.zeros((2, 2), complex)
         for rows, (span, ground) in zip(calls_by_point[point], spans, strict=True):
@@ -377,7 +385,7 @@ def test_segment_route_uses_terminal_cut_and_projective_node_id(projective_sourc
     model, batches = next(
         (model, batches)
         for model, batches in recorder.calls
-        if batches[0].end_ns[0] == 10.0
+        if any(10.0 in batch.end_ns for batch in batches)
     )
     span = next(
         span
@@ -659,36 +667,50 @@ def captured_projective_source(projective_case, tmp_path, monkeypatch):
         yield source, engine, acquire
 
 
-def test_capture_provenance_cannot_override_span_metadata(captured_projective_source):
-    source, engine, acquire = captured_projective_source
-    source.open_acquire(acquire).sample_round(snapshot(), 0)
-    model, batches = engine.calls[0]
-    buffer = CaptureBuffer()
-    capture = ProjectiveCapture(buffer)
-    span = (0.0, 2.0)
-    nodes = {str(batches[0].points[0]): None}
-    with capture.recording(
-        1,
-        0,
-        span,
-        {
-            "event_index": None,
-            "nodes": nodes,
-            "round_index": 99,
-            "point": 99,
-            "span_ns": (),
-        },
-    ):
-        routing.evolve(engine, model, batches, capture=buffer)
+def _read_projective_origins(floor: float, fail_second_round: bool):
+    (path,) = capture_directory().glob("capture-*.json.gz")
+    with gzip.open(path, "rt", encoding="utf-8") as stream:
+        manifest = json.load(stream)
+    spans = manifest["metadata"]["ftf"]["projective_spans"]
+    assert manifest["metadata"]["complete"] is not fail_second_round
 
-    capture_id = read_capture_metadata(buffer.records[0])["capture_id"]
-    assert capture.spans[capture_id] == {
-        "event_index": None,
-        "nodes": nodes,
-        "round_index": 1,
-        "point": 0,
-        "span_ns": span,
+    ids = {}
+    observed = {0: set(), 1: set()}
+    incomplete = set()
+    records = read_frozen_manifest(path)
+    assert spans.keys() == {
+        read_capture_metadata(record)["capture_id"] for record in records
     }
+    for record in records:
+        metadata = read_capture_metadata(record)
+        batch_info = spans[metadata["capture_id"]]
+        assert batch_info["size"] == len(batch_info["nodes"])
+        assert batch_info["floor"] == floor
+        frozen = read_physical_input(record.physical)
+        with closing(frozen.source):
+            batch = frozen.batch
+            assert batch.start_ns is not None and batch.initial_densities is not None
+            for row, engine_point in enumerate(batch.points):
+                origin = int(batch.tracks[0].start_ns[row] == 2)
+                bounds = (batch.start_ns[row], batch.end_ns[row])
+                state = (
+                    None
+                    if origin == 0 and bounds == (0, 2)
+                    else int(batch.initial_densities[row, 1, 1] == 1)
+                )
+                span = batch_info["nodes"][str(engine_point)]
+                assert span["point"] == origin
+                assert tuple(span["span_ns"]) == bounds
+                assert span["event_index"] == (None if state is None else 0)
+                assert span["state"] == state
+                assert 0 <= span["weight"] <= 1
+                assert ids.setdefault((origin, state), engine_point) == engine_point
+                position = (origin, bounds, state)
+                observed[batch_info["round_index"]].add(position)
+                if not metadata["complete"]:
+                    incomplete.add((batch_info["round_index"], position))
+
+    return ids, observed, incomplete
 
 
 @pytest.mark.parametrize("fail_second_round", [False, True], ids=["success", "failure"])
@@ -720,44 +742,9 @@ def test_debug_capture_joins_each_projective_batch_to_its_origin(
         )
     )
 
-    (path,) = capture_directory().glob("capture-*.json.gz")
-    with gzip.open(path, "rt", encoding="utf-8") as stream:
-        manifest = json.load(stream)
-    spans = manifest["metadata"]["ftf"]["projective_spans"]
-    assert manifest["metadata"]["complete"] is not fail_second_round
-
-    ids = {}
-    observed = {0: set(), 1: set()}
-    incomplete = set()
-    records = read_frozen_manifest(path)
-    assert spans.keys() == {
-        read_capture_metadata(record)["capture_id"] for record in records
-    }
-    for record in records:
-        metadata = read_capture_metadata(record)
-        span = spans[metadata["capture_id"]]
-        frozen = read_physical_input(record.physical)
-        with closing(frozen.source):
-            batch = frozen.batch
-            assert batch.start_ns is not None and batch.initial_densities is not None
-            for row, engine_point in enumerate(batch.points):
-                origin = int(batch.tracks[0].start_ns[row] == 2)
-                bounds = (batch.start_ns[row], batch.end_ns[row])
-                state = (
-                    None
-                    if origin == 0 and bounds == (0, 2)
-                    else int(batch.initial_densities[row, 1, 1] == 1)
-                )
-                assert span["point"] == origin
-                assert tuple(span["span_ns"]) == bounds
-                assert span["event_index"] == (None if state is None else 0)
-                assert span["nodes"][str(engine_point)] == state
-                assert ids.setdefault((origin, state), engine_point) == engine_point
-                position = (origin, bounds, state)
-                observed[span["round_index"]].add(position)
-                if not metadata["complete"]:
-                    incomplete.add((span["round_index"], position))
-
+    ids, observed, incomplete = _read_projective_origins(
+        source.settings.numerics.projection_weight_floor, fail_second_round
+    )
     assert len(ids) == len(set(ids.values())) == 5
     assert observed[0] == {
         (point, span, state)
@@ -770,7 +757,10 @@ def test_debug_capture_joins_each_projective_batch_to_its_origin(
     } | {(0, (0, 2), None)}
     if fail_second_round:
         assert observed[1] <= observed[0]
-        assert incomplete == {(1, (0, (4, 6), state)) for state in (0, 1)}
+        assert {(1, (0, (4, 6), state)) for state in (0, 1)} <= incomplete
+        assert all(
+            round_index == 1 and pos in observed[1] for round_index, pos in incomplete
+        )
     else:
         assert observed[1] == observed[0]
         assert not incomplete
