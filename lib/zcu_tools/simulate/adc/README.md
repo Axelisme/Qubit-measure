@@ -95,7 +95,7 @@ FTF 或[單腔後端](../../simulators/single_fluxonium/environment/README.md#�
 
 逐發 raw 和 trace 從路徑起點耗用這段自由時間，最多到讀窗終點。讀窗橫跨兩個 block 時，路徑可能從較早的脈衝起算，因此窗內末段的跳躍可能不續接；自由時間的總長不變。ADC 用閉式轉移補完剩餘自由時間，再抽下一讀的起始態。該次 IQ 仍用不含控制的路徑。不觀測就不抽事件內跳躍，改用整段轉移表。在相同取樣身分下，續接不改第一讀的起始態、跳躍路徑或含雜訊 IQ。最後一讀不計算續接。改換逐發表示法時，必須保留各讀配對後的 joint I/Q 分佈，不能只保留各讀的邊際。
 
-同事件有入射場且有觀測的 ADC 共用 CTMC 路徑，讀窗內的跳躍保留腔場記憶。ADC 以 `SamplingIdentity` 的 seed 與完整 stream 作為 entropy，用用途及讀出座標派生本地 PCG64。起始態和跳躍按事件各用一串；同一事件內的所有發與點組仍共用一串跳躍亂數。接收雜訊按 ADC 編號和實體讀出各用一串。新增 ADC 若延長同事件的取樣時間範圍，即使 seed 相同，原 ADC 的逐發 IQ 也可能改變，其分佈不變。後一讀改變抽樣量，不改前面讀出的亂數或任何讀出的接收雜訊。跨讀的實體狀態仍可因續接而變。相同輸入、取樣身分與數值／RNG 版本可逐位元重現，不用全域 RNG，也不保證跨版本逐發相同。
+同事件有入射場且有觀測的 ADC 共用 CTMC 路徑，讀窗內的跳躍保留腔場記憶。ADC 以 `SamplingIdentity` 的 seed 與完整 stream 作為 entropy，用用途及讀出座標派生本地 PCG64。起始態和跳躍按事件各用一串；同一事件內的所有發與點組仍共用一串跳躍亂數。接收雜訊按 ADC 編號和實體讀出各用一串。新增 ADC 若延長同事件的取樣時間範圍，即使 seed 相同，原 ADC 的逐發 IQ 也可能改變，其分佈不變。範圍不變時路徑和雜訊都不變，但原本走[專用 flat chain](#integrated-raw-shots) 的積分 raw 會改走一般 observer。兩者的加總次序不同，取整前幾乎正好在 half-integer 的讀值可能差 1。後一讀改變抽樣量，不改前面讀出的亂數或任何讀出的接收雜訊。跨讀的實體狀態仍可因續接而變。相同輸入、取樣身分與數值／RNG 版本可逐位元重現，不用全域 RNG，也不保證跨版本逐發相同。
 
 ### Integrated chain statistics
 
@@ -113,16 +113,18 @@ FTF 或[單腔後端](../../simulators/single_fluxonium/environment/README.md#�
 
 要重用 deterministic raw plan，用 `RawPlanOwner.bind(prepared, identity)`。Owner 以 prepared **物件身分**只保留當批 memo。換批（即使 A→B→A）先退役舊 generation；明示 `retire()` 清除當批，下一次 bind 才建新的。每個事件的條件轉移 CDF 在同一 active generation 只算一次。已交付來源保留原輸入，退役後可重算但不回填任一 memo。直接 bind 與 trace 不用 owner。[ADR-0094〈Integrated raw〉](../../../../docs/adr/0094-simulation-readout.md#integrated-raw)說明環境退役責任。
 
-跨 acquire 重用時，環境將 `EventPlanCache(max_bytes=...)` 傳給 `RawPlanOwner(cache=...)`。未傳入或容量為零時只用當批 memo。ADC 按模型、脈衝、取樣網格、容差、路徑與模態基底的精確內容查表。只收無 envelope 的標準脈衝。Flat 路徑仍檢查條件數、成長量與取整誤差。命中只取無噪音的前綴與均值或一般積分表，不帶入舊的 RawLine、跳躍、取樣流或取消查詢。已退役來源只會冷算。
+跨 acquire 重用時，環境將 `EventPlanCache(max_bytes=...)` 傳給 `RawPlanOwner(cache=...)`。未傳入或容量為零時只用當批 memo。ADC 按模型、脈衝、取樣網格、容差、路徑與模態基底的精確內容查表。只收無 envelope 的標準脈衝。Flat 路徑仍檢查模態基底。命中只取無噪音的離散和與均值或一般積分表，不帶入舊的 RawLine、跳躍、取樣流或取消查詢。已退役來源只會冷算。
 
-同批的單 ADC flat chain 共用同一模型的[腔場矩陣與模態分解](_raw_line.py)，精確取整的回退也借用同一條線。Detuning 的型別與位元相同才重用 driven solve，最多保留 128 組。Memory prefix 只在使用這條線的共用模態基底時重用。以首樣點為原點的各段時間差、按原絕對時間計算的各點解調因子都須逐位相同。重用索引的鍵與表合計上限 16 MiB，滿額後新格點各自建表。
+同批的單 ADC flat chain 共用同一模型的[腔場矩陣與模態分解](_raw_line.py)。Detuning 的型別與位元相同才重用 driven solve，最多保留 128 組。
+
+跳躍後殘留的腔場查 memory table。每格是從該樣點到讀窗結尾的和，以該樣點的時刻為準。求一段跳躍時，兩端都只向後衰減，所以殘留腔場這一項的誤差不隨讀窗變長而放大。准入因此不看讀窗長度，加噪後接近 half-integer 也不重算。這張表只在使用這條線的共用模態基底時重用。各樣點距首樣點的時間、按原絕對時間計算的各點解調因子都須逐位相同。重用索引的鍵與表合計上限 16 MiB，滿額後新格點各自建表。
 
 一個 waveform 的 incident／detuning bits 相同時，two-mode vacuum table 可共用關閉前完全相等的 float64 pulse age，限 4 MiB。鄰近時刻不合併，ringdown 或不匹配照原求解。Cache 不存 RNG、抽到的態、跳躍、雜訊、IQ 或 Stop query。重用不改 seeded 輸出。
 
 | Raw 路徑 | 適用條件與 fallback |
 | --- | --- |
-| 專用 flat chain | Integrated `ProjectionChain`、一 ADC、每事件一個 flat tone、觀測格點存在、waiting scales 可安全預算，且一／兩個非退化 cavity modes 通過求和 guards。無跳躍取 vacuum sums；有跳躍在原始樣點做精確離散和。每事件各自抽 projection states，再按 content 順序以同一串抽 CTMC waves。各 wave 先抽等待時間再抽目的態；receiver noise 另用獨立的串。 |
-| 一般 observer | Trace、outcome mixture、多 ADC／tone、shaped、未觀察、receiver-only 或專用路徑數值不安全時使用。均勻格點用 binary geometric sums，非均勻保留原座標。跳躍 wave 夠大才用 projected prefixes；guard 以衰減率與 basis condition 限制向後傳播，首樣點前的跳只需向前傳播。加噪後太接近 half-integer 時重新求和，不重抽路徑或 noise。 |
+| 專用 flat chain | Integrated `ProjectionChain`、一 ADC、每事件一個 flat tone、觀測格點存在、waiting scales 可安全預算，且一／兩個 cavity modes 不退化、不增長，基底條件數不超過 100。無跳躍取 vacuum sums；有跳躍在原始樣點做精確離散和。每事件各自抽 projection states，再按 content 順序以同一串抽 CTMC waves。各 wave 先抽等待時間再抽目的態；receiver noise 另用獨立的串。 |
+| 一般 observer | Trace、outcome mixture、多 ADC／tone、shaped、未觀察、receiver-only 或專用路徑數值不安全時使用。均勻格點用 binary geometric sums，非均勻保留原座標。跳躍 wave 夠大才用 projected prefixes；guard 以衰減率和讀窗長度限制往回推的放大倍率，超過就逐樣點求和。首樣點前的跳只需向前傳播。 |
 
 [`_integrated_paths`](_integrated_paths.py) 的 cavity 傳播用精確 scalar 或 2×2 exponential；flat vacuum baseline 用 singular-safe phi1；超過兩態且只做 flat integrated raw 時，可[按跳躍只評估來源及目的態](../../../../docs/simulator-attempts/2026-11-24-adc-flat-jump-baselines.md)。Trace 與 sample-grid baseline 仍求所有態，shaped／opaque 的 vacuum baseline 保留 DOP853 容差。不做逐發 ODE、jump-time LUT、path-count conditioning 或截尾。
 
