@@ -15,6 +15,21 @@ def sincfunc(x: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
     return y0 + slope * (x - x0) + yscale * np.sinc((x - x0) / gamma)
 
 
+def sincfunc_jacobian(x: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
+    """Derivatives of sincfunc for p = [y0, slope, yscale, x0, gamma], one column each."""
+    _, slope, yscale, x0, gamma = p
+    t = (x - x0) / gamma
+    sinc = np.sinc(t)
+    # Both terms of (cos(pi t) - sinc(t)) / t tend to 1 at the centre, so rounding
+    # swamps their difference there. Use the leading series term instead.
+    near = np.abs(t) < 1e-4
+    by_t = np.where(near, -(np.pi**2) * t / 3, 0.0)
+    np.divide(np.cos(np.pi * t) - sinc, t, out=by_t, where=~near)
+    by_center = -slope - yscale * by_t / gamma
+    by_width = -yscale * by_t * t / gamma
+    return np.column_stack([np.ones_like(x), x - x0, sinc, by_center, by_width])
+
+
 # 擬合sinc函數
 def fitsinc(
     xdata: NDArray[np.float64],
@@ -49,4 +64,4 @@ def fitsinc(
         [np.max(ydata), np.inf, 2 * np.abs(yscale), np.inf, np.inf],
     )
 
-    return fit_func(xdata, ydata, sincfunc, fitparams, bounds)
+    return fit_func(xdata, ydata, sincfunc, fitparams, bounds, jac=sincfunc_jacobian)

@@ -66,7 +66,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 ## 損耗漂移下的結構與 preparation lifetime
 
-**規則。** 有損耗漂移時，每次 acquire 只取一份有效損耗，該次的點和輪共用。損耗無關的結構、可重用的完整 preparation 由呼叫端管理。Rates、傳播結果和完整 preparation 不跨不同損耗重用。演化將選路紀錄隨結果交給呼叫端。呼叫端把紀錄與 preparation 一起保存及淘汰，讓準備仍在時就能重新檢查選路。`Engine` 不持有跨 evolve 的選路紀錄、數值 preparation 或 exact result。只在 acquire 之間可能命中，不足以證明值得保留快取。
+**規則。** 有損耗漂移時，每次 acquire 只取一份有效損耗，該次的點和輪共用。損耗無關的結構、可重用的完整 preparation 由呼叫端管理。Rates、傳播結果和完整 preparation 不跨不同損耗重用。四個環境的單音 gate 與常數雙音 RWA 都只按本次 evolve 的同鍵用量攤提建構成本。準備不跨 evolve 保留，計入過去的用量會低估重建成本。演化仍隨結果交付選路紀錄，供呼叫端[核對重用條件](../../lib/zcu_tools/simulate/evolution/README.md#evolve-local-preparations-and-caller-reuse)，不用歷史用量重新比價。`Engine` 不持有跨 evolve 的選路紀錄、數值 preparation 或 exact result。只在 acquire 之間可能命中，不足以證明值得保留快取。
 
 同次 acquire 可跨點、讀出與事件借用確定性資料。輸入不相同時，須由該數值的 owner 依本身的精度契約證明等價；沒有一套通用的近似鍵。確定性數值預設由 owner 設容量上限，最遲在該次 acquire 結束時退役。抽樣結果、RNG 和 noise 不共用。這個退役期限不適用於呼叫端持有的完整 preparation。FTF 可在一次完整 preparation 內借給 Evolution 探針證明 memo；不因此借用 density 或免除每次選路與記帳。見 [探針 memo 的取捨](../discussions/2026-11-23-ftf-rwa-probe-memo.md)、[Evolution 的 preparation 所有權](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。環境的 loss snapshot 見 [ADR-0097〈每輪輸入〉](0097-simulation-environment.md#每輪輸入)；模組的重建與退役方式見 [FTF 漂移時整份 preparation 重建](../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)及 [single 保留損耗無關結構](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime)。
 
@@ -76,7 +76,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **MIST 例外。** FTF、Single（含 Integer）和 Six 可在同一環境的記憶體內跨 acquire 保留[光子躍遷表](../../lib/zcu_tools/simulate/README.md#光子躍遷表)，關閉環境就清空。`zcu_tools.simulate` 擁有表與鍵，並判定兩個光子模型是否等價；環境只在準備之後分配[剩餘額度](../../lib/zcu_tools/simulators/README.md#preparation-cache)。鍵含光子模型的全部輸入，逐位元相同才命中，因此 DC 或損耗改變時不必清表。表按讀出需要延長，不設固定分級。建表與延長固定用一個 BLAS 執行緒，結果不得隨先前查過的內容、延長次序或執行緒設定改變。只有固定損耗的 FTF 獲准保留磁碟副本。漂移中的損耗幾乎不會重複，存檔只會擠掉其他資料，所以不讀寫。這項例外不延長 density、抽樣結果、RNG 或 noise 的共用期限。
 
-**依據。** 使用者 2026-10-27 裁定支援損耗漂移並移除用不到的快取；FTF 的重建策略為同日 advisor 代裁，使用者未覆核（Git `257e8cc3a`）。使用者 2026-11-23 裁定暫存單次 preparation 的探針證明，2026-12-15 裁定確定性共用不限 ADC。使用者 2026-12-17 裁定由呼叫端把選路紀錄與準備一起保存，避免紀錄先淘汰而讓仍在的準備失去重用資格。使用者 2026-12-18 核准 FTF 光子躍遷表的環境級保留例外，2026-12-19 裁定磁碟重用逐項核准，首例只限固定損耗的 FTF MIST 表。使用者 2026-12-23 裁定四個環境共用光子表快取、按位元組計入環境額度，以按需延長取代固定分級，並固定用一個 BLAS 執行緒建表。
+**依據。** 使用者 2026-10-27 裁定支援損耗漂移並移除用不到的快取；FTF 的重建策略為同日 advisor 代裁，使用者未覆核（Git `257e8cc3a`）。使用者 2026-11-23 裁定暫存單次 preparation 的探針證明，2026-12-15 裁定確定性共用不限 ADC。使用者 2026-12-23 裁定估價只計本次 evolve，取消 2026-12-17 要求選路紀錄與準備一起保存的規定。使用者 2026-12-18 核准 FTF 光子躍遷表的環境級保留例外，2026-12-19 裁定磁碟重用逐項核准，首例只限固定損耗的 FTF MIST 表。使用者 2026-12-23 裁定四個環境共用光子表快取、按位元組計入環境額度，以按需延長取代固定分級，並固定用一個 BLAS 執行緒建表。
 
 ## 執行裝置與取消
 

@@ -21,11 +21,11 @@ slow drift is spread across the sweep.
 The readout module must use `const` or `flat_top`. If either the readout
 module or the X pulse is missing, the form uses its shared template.
 
-- **Readout length.** Start and Stop are positive values in µs for the ADC window.
+- **Readout length (log).** Start and Stop are positive values in µs for the ADC window.
   The sweep replaces the module's ADC window. The module's original window
   only sets how much longer the pulse is than the window. Trigger offset and post-delay stay fixed, too.
   With `flat_top`, only the plateau length changes, not the ramps. Set
-  **Readout length › Start** so the RF pulse is longer than its ramps.
+  **Readout length (log) › Start** so the RF pulse is longer than its ramps.
 - **Expts.** The default is 31 points, spaced at equal ratios between Start
   and Stop. The default range is ¼ to 4 times the saved readout window, or
   0.5 to 5.0 µs if there is no readout module.

@@ -831,15 +831,19 @@ def test_expanded_pair_history_follows_fold_recipe_not_encounter_order() -> None
         assert first_key in history.usage, "the warm recipe lost its history key"
         (other_key,) = history.usage.keys() - {first_key}
         assert history.usage == {first_key: 2, other_key: 1}
-        assert warming.paths.segments_by_kernel == {"dop853": 1, "multitone_rwa": 1}
-        assert not routing.reuse(src, cold.routing_facts)
+        assert warming.paths.segments_by_kernel == {"dop853": 2}
+        assert routing.reuse(src, cold.routing_facts)
 
         warm = routing.evolve(engine, src, (first, other))
         assert history.usage == {first_key: 3, other_key: 2}
-        assert warm.paths.segments_by_kernel == {"multitone_rwa": 2}
+        assert warm.paths.segments_by_kernel == {"dop853": 2}
         repeated = routing.evolve(engine, src, (first, other))
         assert history.usage == {first_key: 3, other_key: 2}
         assert repeated.paths.segments_by_kernel == warm.paths.segments_by_kernel
+
+        duplicate = replace(first, points=np.array([2]))
+        together = routing.evolve(engine, src, (first, other, duplicate))
+        assert together.paths.segments_by_kernel == {"multitone_rwa": 2, "dop853": 1}
 
 
 @pytest.fixture

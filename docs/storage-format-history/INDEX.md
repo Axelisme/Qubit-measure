@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-24 | `a7476f4af` | [四個讀出調參實驗的等比掃描不再存 `step`](2026-12-24-log-sweep.md) | Tag `readout_tune_power`、`readout_tune_length`：`cfg_schema_version` 4.0 → 4.1；`readout_tune_freq_gain`、`twotone/ge/ro_optimize/length`：3.0 → 3.1；cfg 的 `gain` 或 `length` 只有 `start`、`stop`、`expts` | 舊檔照讀，略過 `step`，不轉檔。舊程式讀新檔時資料可用、cfg 不可用。 |
 | 2026-12-23 | `96365e89e` | [Pulse readout 新增積分權重](2026-12-23-readout-weights.md) | `readout/pulse` 的 `weights: {style: arb, data: ...}`；Run 的 `docs/cfg` 沒設時是 `null`；各實驗 `cfg_schema_version` 不變 | 舊 library 與舊 Run 照讀，缺項視為留空。舊程式讀新 Run 會忽略 `weights`；改動 library 並存檔時，會刪掉有設權重的 readout。 |
 | 2026-12-21 | `74d1ca6ff` | [Heralded two-qubit RB 在 herald 後加 X mask](2026-12-21-rb-heralded-x-mask.md) | Tag `two_qubit/rb_heralded`；`cfg_schema_version` 6.0 → 7.0；`sums` 有 `X mask (0=II, 1=IX, 2=XI, 3=XX)` 軸 | 不接受 6.0 檔，不轉檔，用 `844429536` 離線讀取。一般版 `two_qubit/rb` 的格式不變，仍是 9.0。 |
 | 2026-12-21 | `8c894b313` | [Heralded Local Z 在 herald 後加 X mask](2026-12-21-local-z-heralded-x-mask.md) | Tag `two_qubit/local_z_heralded`；`cfg_schema_version` 3.0 → 4.0；`sums` 有 `X mask (0=II, 1=IX, 2=XI, 3=XX)` 軸；cfg 有 `x180_qubit1`、`x180_qubit2` | 不接受 3.0 檔，不轉檔，用 `a393686f6` 離線讀取。一般版 `two_qubit/local_z` 的格式不變。 |

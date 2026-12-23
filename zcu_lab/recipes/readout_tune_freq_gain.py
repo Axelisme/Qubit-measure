@@ -44,15 +44,15 @@ class ReadoutTuneFreqGainInputs(RecipeInputs):
     )
     gain_start: float | None | Keep = Field(
         KEEP,
-        description="Set Readout gain › Start (a.u.). Same sign as Stop, nonzero, magnitude ≤ 1. Null is invalid.",
+        description="Set Readout gain (log) › Start (a.u.). Same sign as Stop, nonzero, magnitude ≤ 1. Null is invalid.",
     )
     gain_stop: float | None | Keep = Field(
         KEEP,
-        description="Set Readout gain › Stop (a.u.). Same sign as Start, nonzero, magnitude ≤ 1. Null is invalid.",
+        description="Set Readout gain (log) › Stop (a.u.). Same sign as Start, nonzero, magnitude ≤ 1. Null is invalid.",
     )
     gain_points: int | None | Keep = Field(
         KEEP,
-        description="Set Readout gain › Expts (count), the number of sweep cells. Null is invalid.",
+        description="Set Readout gain (log) › Expts (count), the number of sweep cells. Null is invalid.",
     )
     reps: int | None | Keep = Field(
         KEEP,
@@ -100,7 +100,7 @@ async def readout_tune_freq_gain(
     tab.set("freq.n", inputs.freq_points)
     tab.set("gain.start", inputs.gain_start)
     tab.set("gain.stop", inputs.gain_stop)
-    tab.set("gain.n", inputs.gain_points)
+    tab.set("gain.expts", inputs.gain_points)
     tab.set("reps", inputs.reps)
     tab.set("rounds", inputs.rounds)
     tab.apply_overrides(inputs.overrides)

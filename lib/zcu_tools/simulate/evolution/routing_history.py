@@ -8,7 +8,7 @@ class RoutingHistory:
     """Retain usage of distinct acquire contents across sources and acquires.
 
     Evolution namespaces each usage key by physical model identity. Sharing this
-    object shares amortization only for matching physics. Storage grows with
+    object shares counts, not preparation costs. Storage grows with
     distinct content/key pairs, independently of engine residency. Serialize all
     acquires sharing a history, including across sources and Engines. The caller
     controls its lifetime with clear(); dispatch owns usage-key construction.
@@ -47,7 +47,7 @@ class RoutingHistory:
     def projected_gate_usage(
         self, inventory: Mapping[bytes, int], *, content: bytes
     ) -> dict[bytes, int]:
-        """Predict usage totals for evolution routing snapshots without mutation.
+        """Return the totals that recording this inventory would produce, without mutation.
 
         inventory maps namespaced physics-key bytes to nonnegative row counts;
         content is evolution's complete numerical-input digest. Each key adds

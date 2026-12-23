@@ -932,8 +932,8 @@ def multisegment_case() -> AccuracyCase:
 def history_case(count: int, history: RoutingHistory) -> AccuracyCase:
     """Build count shaped 24 ns gates sharing caller-owned routing history.
 
-    Two points are cold Sambe; an eight-point inventory makes later two-point
-    inputs choose single_tone_gate. families is empty because this case checks
+    Two points select Sambe; eight select single_tone_gate regardless of prior
+    calls. families is empty because this case checks
     default dispatch rather than independent pinned routes.
     """
     x = np.array([[0, 0.002], [0.002, 0]], complex)

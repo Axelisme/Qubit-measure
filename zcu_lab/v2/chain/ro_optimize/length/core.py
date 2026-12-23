@@ -21,9 +21,9 @@ from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
+    LogSweepCfg,
     Pulse,
     PulseReadout,
-    SweepCfg,
     TimelineBuilder,
     TimelineProgramV2,
 )
@@ -86,9 +86,9 @@ class ReadoutTuneLengthCfg(ConfigBase):
         ),
     ]
     length: Annotated[
-        SweepCfg,
+        LogSweepCfg,
         FieldMeta(
-            label="Readout length",
+            label="Readout length (log)",
             unit="µs",
             description=(
                 "Set positive endpoints for the logarithmic sweep. "
@@ -118,8 +118,9 @@ class ReadoutTuneLengthCfg(ConfigBase):
 
     @field_validator("length")
     @classmethod
-    def _validate_length_sweep(cls, sweep: SweepCfg) -> SweepCfg:
-        if sweep.start <= 0 or sweep.stop <= 0:
+    def _validate_length_sweep(cls, sweep: LogSweepCfg) -> LogSweepCfg:
+        # LogSweepCfg guarantees nonzero endpoints of the same sign.
+        if sweep.start < 0:
             raise ValueError("Length sweep endpoints must be positive.")
         return sweep
 
@@ -140,7 +141,7 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
             cfg_type=ReadoutTuneLengthCfg,
             tag="readout_tune_length",
             data_variable=DataVariable("sums"),
-            cfg_schema_version="4.0",
+            cfg_schema_version="4.1",
         )
     )
 
@@ -158,7 +159,7 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
         complete sweep all rows are NaN.
         """
         # 1. Show an empty sweep before starting acquisition.
-        lengths = np.geomspace(cfg.length.start, cfg.length.stop, cfg.length.expts)
+        lengths = cfg.length.values()
         pooled_sums = np.full((len(lengths), SUM_COUNT), np.nan, dtype=np.float64)
         fig, _ = context.plots.subplots(
             2, 1, num="measurement", sharex=True, figsize=(12, 9)

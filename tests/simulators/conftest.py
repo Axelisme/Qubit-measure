@@ -25,8 +25,8 @@ def routing_collaborators(monkeypatch: pytest.MonkeyPatch) -> None:
         return evolve(engine, source, batches, **kwargs)
 
     def route_reuse(source, facts, **kwargs):
-        # Prescribed densities come without pricing records; the same test
-        # collaborator answers their reuse check. Real facts always reprice.
+        # Prescribed densities come without routing records; the same test
+        # collaborator answers their reuse check. Real facts use the production check.
         if (
             not facts
             and (reference := doubles.get(source)) is not None

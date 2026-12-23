@@ -58,7 +58,7 @@ def gate_preferred(
 
     Only complete current-acquire canonical inventory counts amortize gate
     construction; the gate price never reads RoutingHistory.
-    Eligible RWA retains its source-history cold price. An absent competitor
+    Eligible RWA uses the same amortization window. An absent competitor
     cannot veto a pinned gate; the structural guard still checks eligibility.
     """
     plan = context.work_plan
@@ -162,19 +162,19 @@ def _price_gate(table: SegmentTable, row: int, context: KernelContext) -> GateCo
 
 @dataclass(frozen=True)
 class MultitoneInventory:
-    """Complete admitted rows and expanded-row source usage, fixed before workers.
+    """Complete admitted rows and expanded-row usage, fixed before workers.
 
     admitted lists row indices of the complete Engine geometry, not a prefix
     slice. cheap lists admitted unexpanded small graphs. uses pairs an expanded
-    row with its source-cumulative distinct-content row count. keys aligns with
-    uses and names each row's source-history physics digest.
+    row with its row count in this evolve. counts stores that same inventory
+    once per physics digest for the caller's routing record.
     Prices are evaluated lazily only when dispatch needs the legacy fallback.
     """
 
     admitted: tuple[int, ...]
     cheap: tuple[int, ...]
     uses: tuple[tuple[int, int], ...]
-    keys: tuple[bytes, ...] = ()
+    counts: tuple[tuple[bytes, int], ...] = ()
 
 
 def populate_multitone_inventory(
@@ -182,9 +182,8 @@ def populate_multitone_inventory(
 ) -> MultitoneInventory:
     """Record complete admission/usage once, independently of common selection.
 
-    This preserves cumulative constant-pair fallback decisions for zero-cache
-    and cached Engines. Sampled admission stays in the family guard and does
-    not enter the source-cumulative history.
+    Count all matching constant pairs before dispatch splits the work.
+    Sampled admission stays in the family guard.
     """
 
     def build() -> MultitoneInventory:
@@ -219,19 +218,15 @@ def populate_multitone_inventory(
             ).digest()
             keys.append(identity)
             inventory[identity] = inventory.get(identity, 0) + 1
-        history = source.history
-        usage: dict[bytes, int] = {}
-        if inventory:
-            usage = (
-                history.record_gate_usage(inventory, content=plan.content_key)
-                if plan.history_mode == "record"
-                else history.projected_gate_usage(inventory, content=plan.content_key)
-            )
+        if inventory and plan.history_mode == "record":
+            source.history.record_gate_usage(inventory, content=plan.content_key)
         return MultitoneInventory(
             tuple(int(row) for row in admitted),
             tuple(cheap),
-            tuple((int(row), usage[key]) for row, key in zip(rows, keys, strict=True)),
-            tuple(keys),
+            tuple(
+                (int(row), inventory[key]) for row, key in zip(rows, keys, strict=True)
+            ),
+            tuple(inventory.items()),
         )
 
     return plan.fact(
@@ -262,8 +257,8 @@ def populate_multitone_plan(
     Uses the complete acquire once, before prefix and worker subsets. Numerical
     admission remains the kernel's responsibility. Only admitted rows that
     restore omitted edges need a comparison; unexpanded RWA retains its order.
-    Prepare work is amortized over source-cumulative exact physics-key usage,
-    including this inventory. No resident-cache state or timing probes enter
+    Prepare work is amortized over exact physics-key usage in this evolve.
+    No resident-cache state or timing probes enter
     the decision. The frozen row selection is shared by all dispatch stages.
 
     Calibration uses the 16-level half-flux close-carrier mux model, 256--512 ns

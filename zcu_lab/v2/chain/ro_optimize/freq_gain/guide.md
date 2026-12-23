@@ -27,7 +27,7 @@ one read do not correlate it with the next.
   the module's frequency, in MHz. Without a readout module, center on the
   resonator frequency. Without κ, enter both endpoints. The generator and ADC
   move together.
-- **Readout gain.** By default, scan 31 geometrically spaced points between
+- **Readout gain (log).** By default, scan 31 geometrically spaced points between
   0.5 and 1.41 times the module's gain, clipped to the allowed range. If the
   gain is zero or the module is missing, the form suggests 0.01–1.0 a.u.
   Use nonzero endpoints of the same sign, each with magnitude at most 1.

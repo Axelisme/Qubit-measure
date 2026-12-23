@@ -54,7 +54,7 @@ Drive 使用 `gain·envelope(t_local)·exp(i·(phase_rad+2π·frequency_ghz·(t_
 
 取消檢查在入口、geometry 批次間及合併後、WorkPlan 填入期間、準備與執行 chunk 邊界及回傳前。檢查不搶占單次計算，不能由此推出[整次取數的 Stop 目標](../../../../docs/adr/0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)。
 
-`routing.RoutingHistory` 計同一 model namespace 下**相異的完整輸入**用量。每個內容 digest 只納入一次；該輸入在 canonical gate／multitone 鍵的列數照完整 inventory 記錄，含拒收、未駐留和借用的前綴。不為一樣的輸入再灌冷準備用量，不因快取清除而失憶。樣本序列與快取狀態不在 digest。歷史不是 LRU；相異內容和用量一直留到 `history.clear()` 或釋放。跨 Engine 或 source 借用同一份 history 時也須序列化。`ModelSource.close()` 清自有歷史，不清借來的歷史。`history.clear()` 使先前的 routing reuse 失效，即使路由選擇不變；不清模型、不重設 RNG 或時鐘。呼叫端保留結果時見[精確重用](#evolve-local-preparations-and-caller-reuse)。
+`routing.RoutingHistory` 只記帳，不參與估價。它計同一 model namespace 下**相異的完整輸入**用量。每個內容 digest 只納入一次；該輸入在 canonical gate／multitone 鍵的列數照完整 inventory 記錄，含拒收、未駐留和借用的前綴。不為一樣的輸入再灌冷準備用量，不因快取清除而失憶。樣本序列與快取狀態不在 digest。歷史不是 LRU；相異內容和用量一直留到 `history.clear()` 或釋放。跨 Engine 或 source 借用同一份 history 時也須序列化。`ModelSource.close()` 清自有歷史，不清借來的歷史。`history.clear()` 使先前的 routing reuse 失效，即使路由選擇不變；不清模型、不重設 RNG 或時鐘。呼叫端保留結果時見[精確重用](#evolve-local-preparations-and-caller-reuse)。
 
 ## GPU backend
 
@@ -199,9 +199,9 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 ### Evolve-local preparations and caller reuse
 
-有點的 `routing.evolve` 隨結果回傳一份不可變的 `RoutingFacts`。紀錄不含密度，也不延長 `ModelSource` 的壽命。保留結果時一起保存 `EvolutionResult.routing_facts`；合成多次結果時依演化順序接起來。換 Engine 或物理輸入改變時，由呼叫端丟掉保存的結果和紀錄。
+有點的 `routing.evolve` 隨結果回傳一份不可變的 `RoutingFacts`。紀錄不含密度，也不延長 `ModelSource` 的壽命。若要呼叫 `routing.reuse`，須保存該結果的 `EvolutionResult.routing_facts`；合成多次結果時依演化順序接起來。不使用這個檢查的呼叫端無須保存紀錄。換 Engine 或物理輸入改變時，由呼叫端丟掉保存的結果和紀錄。
 
-以原 `ModelSource`、保存的紀錄、相同的 `budget`、有效 `families` 和 `routes` 呼叫 [`routing.reuse`](../routing.py)。它以目前 history 的用量逐段比價，不建 geometry，也不演化。全部通過才回 `True`。路由改變、history 清除，或用量增加到[單音成本下界](kernels/README.md#成形單音)不足以確認原選擇時，回 `False`，呼叫端要重算。重算仍可能選到原路由。第一份不通過就停止，已通過的用量會記入；相同內容不重複計數。沒有點的演化不帶紀錄，拿空紀錄要求重用會拋 `ValueError`。
+以原 `ModelSource`、保存的紀錄、相同的 `budget`、有效 `families` 和 `routes` 呼叫 [`routing.reuse`](../routing.py)。它核對來源、預算、選路條件和 history 世代，不建 geometry，也不演化。全部相符才回 `True`。條件不同或 history 已清除時回 `False`，呼叫端要重算。後續演化不會改變先前的[單音報價](kernels/README.md#成形單音)。第一份不通過就停止，已通過的用量會記入；相同內容不重複計數。沒有點的演化不帶紀錄，拿空紀錄要求重用會拋 `ValueError`。
 
 模擬環境如何保存和淘汰結果與紀錄，見 [Simulators〈Preparation cache〉](../../simulators/README.md#preparation-cache)。
 

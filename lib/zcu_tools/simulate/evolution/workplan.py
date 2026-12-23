@@ -301,9 +301,9 @@ class WorkPlan:
     drain on success, cancellation or failure. Acquiring after close raises
     RuntimeError. complete_table retains the full immutable evolve geometry for
     lazy inventories until close; None lets standalone callers supply geometry.
-    history_mode selects record for real evolves, project for read-only routing
-    queries. Both modes price the complete content's inventory against current
-    history. Projection does not mutate usage, content membership or generation.
+    history_mode selects record for real evolves, inspect for read-only routing
+    queries. Both modes price only this evolve's complete inventory.
+    Inspection does not mutate usage, content membership or generation.
     prefilter_single_gate allows bounded single-tone pricing only for default
     routing on the complete table. Leave it False for other callers or routes.
     unchecked_rows lists complete-table coordinates with explicit guard skips.
@@ -316,13 +316,13 @@ class WorkPlan:
         *,
         content_key: bytes = b"",
         complete_table: SegmentTable | None = None,
-        history_mode: Literal["record", "project"] = "record",
+        history_mode: Literal["record", "inspect"] = "record",
         unchecked_rows: frozenset[int] = frozenset(),
         prefilter_single_gate: bool = False,
     ) -> None:
         # Engine supplies the whole numerical input digest, independent of caches.
         self.content_key = content_key
-        # Query pricing projects the same totals without counting an acquire.
+        # Queries price the same inventory without recording an acquire.
         self.history_mode = history_mode
         self.unchecked_rows = unchecked_rows
         self.prefilter_single_gate = prefilter_single_gate

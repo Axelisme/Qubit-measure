@@ -95,6 +95,7 @@ class Form[C: ConfigBase]:
     Readout ro_ch remains required input; Pulse has no persistent ro_ch. FieldMeta label, unit,
     decimals, description, group and readonly become Display metadata.
     RangeCfg decimals apply to start and stop, not to the enclosing section.
+    LogSweepCfg decimals and unit apply to start and stop, not to expts.
     Readonly fixes the current subtree, not an ancestor's source selection.
     Generated options(env) declares nullable None, family-limited captured keys
     and every editable Inline kind. Key values use kind=ref/name; inline uses
