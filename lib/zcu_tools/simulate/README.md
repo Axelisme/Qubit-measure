@@ -43,7 +43,7 @@
 
 [`PhotonTableCache`](photon_tables.py) 讓一個環境的多次準備共用這些表。`PhotonModel` 的全部輸入逐位元相同才共用一張，所以換脈衝或接收器校準仍用原表，改 DC、溫度、腔參數或會造成躍遷的損耗則得到新表。借用、存檔與淘汰的呼叫順序見它的 docstring，容量由[環境的準備快取](../simulators/README.md#preparation-cache)分配。
 
-表可另存到[磁碟快取](#確定性數值的磁碟快取)，每個模型只留目前最長的一張。磁碟鍵除了模型內容，還含格點設定、CPU 架構、NumPy 與 SciPy 版本及 BLAS 設定。檔案只存數值陣列，含延長所需的驅動分解與 Floquet 終點。讀回時檢查欄位、形狀、型別、格點、物理範圍與驅動基底的正交歸一性，不合格就重建。改動建表的數值或檔案格式前，看 `PHOTON_TABLE_VERSION` 列出哪些情況要升版。哪些環境可以存檔，見 [ADR-0078 的 MIST 例外](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
+表可另存到[磁碟快取](#確定性數值的磁碟快取)，每個模型只留一份，後寫的取代先寫的。磁碟鍵除了模型內容，還含格點設定、CPU 架構、NumPy 與 SciPy 版本及 BLAS 設定。檔案只存數值陣列，含延長所需的驅動分解與 Floquet 終點。讀回時檢查欄位、形狀、型別、格點、物理範圍與驅動基底的正交歸一性，不合格就重建。改動建表的數值或檔案格式前，看 `PHOTON_TABLE_VERSION` 列出哪些情況要升版。哪些環境可以存檔，見 [ADR-0078 的 MIST 例外](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
 
 ## Quantum resonator mode
 

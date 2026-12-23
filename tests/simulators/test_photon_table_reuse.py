@@ -8,16 +8,13 @@ from contextlib import closing
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-import numpy as np
 import pytest
-from numpy.typing import NDArray
 from zcu_tools.cfg_model import MuxReadoutTone
 from zcu_tools.program.v2.modules import Module
 from zcu_tools.program.v2.modules.readout import MuxReadoutCfg, PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import IntegratedRound
 from zcu_tools.program.v2.simulation.compiled import build_compiled_request
-from zcu_tools.simulate import photon_transitions
 from zcu_tools.simulate.adc import ReadoutPulse
 from zcu_tools.simulate.boundary import RoundRequest
 from zcu_tools.simulate.numeric_cache import NumericCache
@@ -36,6 +33,8 @@ from zcu_tools.simulators.six_fluxonium.environment.runtime import SixFluxoniumS
 
 from tests.program._profiles import profile_soccfg
 from tests.program._timeline import compile_modules
+from tests.simulate._photon import sidebands as sidebands
+from tests.simulate._photon import writes as writes
 from tests.simulators._engine import EngineDouble
 from tests.simulators._sources import six_engines as six_engines
 from tests.simulators.ftf.config._data import ftf_document
@@ -184,20 +183,6 @@ def reader(
         yield built
 
 
-@pytest.fixture
-def sidebands(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """Count the sideband rates of each growth; equal shots cannot show reuse."""
-    evaluated: list[int] = []
-    spectrum = photon_transitions.bath_spectrum
-
-    def record(gaps: NDArray[np.float64], temperature: float, channel):
-        evaluated.append(gaps.size)
-        return spectrum(gaps, temperature, channel)
-
-    monkeypatch.setattr(photon_transitions, "bath_spectrum", record)
-    return evaluated
-
-
 def test_later_acquires_build_rows_only_for_new_dc_points(
     reader: Reader, sidebands: list[int]
 ) -> None:
@@ -269,13 +254,20 @@ def test_close_releases_every_table(reader: Reader) -> None:
 
 
 def test_only_ftf_with_fixed_losses_uses_the_disk(
-    reader: Reader, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+    reader: Reader,
+    request: pytest.FixtureRequest,
+    writes: list[bytes],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     reads: list[bytes] = []
-    writes: list[bytes] = []
+    lookup = NumericCache.get
+
+    def record(cache: NumericCache, key: bytes) -> bytes | None:
+        reads.append(key)
+        return lookup(cache, key)
+
     # Shots are the same with and without a disk, so watch the storage itself.
-    monkeypatch.setattr(NumericCache, "get", lambda _, key: reads.append(key))
-    monkeypatch.setattr(NumericCache, "put", lambda _, key, payload: writes.append(key))
+    monkeypatch.setattr(NumericCache, "get", record)
     reader.draw()
     if request.node.callspec.params["reader"] == "ftf":
         # Each lit table looks once, then publishes once at the end.

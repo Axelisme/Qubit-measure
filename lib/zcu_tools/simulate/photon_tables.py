@@ -29,13 +29,14 @@ class PhotonTableCache:
     ) -> PhotonTable:
         """Borrow the table for this exact model without building any rows.
 
-        disk applies only if the model has no table in memory. Its rows are read
-        when a trace first needs them.
+        disk is where this preparation reads and saves rows. None uses no disk,
+        even if an earlier preparation gave the same table one.
         """
         key = model.content_key
         table = self._tables.get(key)
         if table is None:
-            table = self._tables[key] = PhotonTable(model, disk=disk)
+            table = self._tables[key] = PhotonTable(model)
+        table.disk = disk
         self._tables.move_to_end(key)
         self._borrowed.add(key)
         return table
