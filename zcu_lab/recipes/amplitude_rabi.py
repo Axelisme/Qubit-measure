@@ -70,7 +70,7 @@ class AmplitudeRabiInputs(RecipeInputs):
 
     skip: int | None | Keep = Field(
         KEEP,
-        description="Skip points. Analysis only; omitted keeps value, null passes to owner.",
+        description="Skip points (count). Analysis only; omitted keeps value, null passes to owner.",
     )
 
 

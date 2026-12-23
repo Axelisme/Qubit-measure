@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Annotated, TypeAlias
 
+from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -16,7 +17,6 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackItem,
     WritebackRequest,
 )
-from zcu_tools.gui.app.measure.adapter.analyze_params import ParamMeta
 from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.gui.session.types import DocumentSetCapture, SessionEnv
 from zcu_tools.plotting.plots import Plots
@@ -46,10 +46,23 @@ class RangeFindParams:
     (default 25), and min_separation is the minimum gap in MHz (default 1).
     """
 
-    resonators: Annotated[str, ParamMeta(label="Resonators")] = "R1"
-    min_snr: Annotated[float, ParamMeta(label="Min SNR")] = DEFAULT_MIN_SNR
-    max_fwhm: Annotated[float, ParamMeta(label="Max FWHM (MHz)")] = DEFAULT_MAX_FWHM_MHZ
-    min_separation: Annotated[float, ParamMeta(label="Min separation (MHz)")] = (
+    resonators: Annotated[
+        str,
+        FieldMeta(
+            label="Resonators",
+            description="Names in frequency order, separated by commas; blank assigns no names.",
+        ),
+    ] = "R1"
+    min_snr: Annotated[
+        float,
+        FieldMeta(
+            label="Min SNR", unit="a.u.", description="Minimum dip prominence / noise."
+        ),
+    ] = DEFAULT_MIN_SNR
+    max_fwhm: Annotated[float, FieldMeta(label="Max FWHM", unit="MHz")] = (
+        DEFAULT_MAX_FWHM_MHZ
+    )
+    min_separation: Annotated[float, FieldMeta(label="Min separation", unit="MHz")] = (
         DEFAULT_MIN_SEPARATION_MHZ
     )
 

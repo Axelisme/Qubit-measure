@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
 
+from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -12,7 +13,6 @@ from zcu_tools.gui.app.measure.adapter import (
     Analysis,
     AnalyzeRequest,
     Guide,
-    ParamMeta,
     WritebackItem,
     WritebackRequest,
 )
@@ -34,7 +34,7 @@ SsAmpRabiRunResult = RunRecord[AmpRabiCfg, AmpRabiResult]
 @dataclass
 class SsAmpRabiAnalyzeParams:
     initial_state: Annotated[
-        Literal["ground", "excited"], ParamMeta(label="Initial State")
+        Literal["ground", "excited"], FieldMeta(label="Initial State")
     ] = "ground"
 
 

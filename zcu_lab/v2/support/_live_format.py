@@ -210,6 +210,9 @@ class HeatmapFormat:
         else:
             im.set_extent((xs[0] - dx, xs[-1] + dx, ys[0] - dy, ys[-1] + dy))
             im.set_data(signals.T)
+        # Matplotlib keeps the placeholder extent in the data limits, so later
+        # overlays would autoscale to it.
+        ax.relim()
 
         if self.vmin is not None or self.vmax is not None:
             im.set_clim(vmin=self.vmin, vmax=self.vmax)
@@ -300,12 +303,12 @@ class NonUniformHeatmapFormat:
         dx = 0.5 * (xs[-1] - xs[0]) / max(1, len(xs) - 1)
         dy = 0.5 * (ys[-1] - ys[0]) / max(1, len(ys) - 1)
         if self.flip:
-            im.set_extent((ys[0] - dy, ys[-1] + dy, xs[0] - dx, xs[-1] + dx))
+            extent = (ys[0] - dy, ys[-1] + dy, xs[0] - dx, xs[-1] + dx)
         else:
-            im.set_extent((xs[0] - dx, xs[-1] + dx, ys[0] - dy, ys[-1] + dy))
+            extent = (xs[0] - dx, xs[-1] + dx, ys[0] - dy, ys[-1] + dy)
 
-        # NonUniformImage searches ascending centers. Keep the scan-order axis
-        # limits set above, but reverse centers and their data together.
+        # NonUniformImage searches ascending centers. Reverse centers and their
+        # data together; the extent below keeps the scan-order axis limits.
         if xs[-1] < xs[0]:
             xs, signals = xs[::-1], signals[::-1, :]
         if ys[-1] < ys[0]:
@@ -314,6 +317,11 @@ class NonUniformHeatmapFormat:
             im.set_data(ys, xs, signals)
         else:
             im.set_data(xs, ys, signals.T)
+        # Matplotlib keeps the placeholder extent in the data limits, so later
+        # overlays would autoscale to it. relim counts only the sample centers of
+        # this image type; set_extent afterwards adds the outer half cells.
+        ax.relim()
+        im.set_extent(extent)
 
         if self.vmin is not None or self.vmax is not None:
             im.set_clim(vmin=self.vmin, vmax=self.vmax)

@@ -32,13 +32,14 @@ from pathlib import Path
 from zcu_tools.device.fake import FakeDevice
 from zcu_tools.simulators.ftf.environment import ftf
 from zcu_tools.experiment.stop_signal import StopSignal
-from zcu_tools.experiment.utils.device import set_flux
 from zcu_tools.notebook import NotebookAdapter
 from zcu_tools.program import load_soccfg
 from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules.pulse import PulseCfg
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
+
+from zcu_lab.v2.support.device import set_flux
 
 settings_path = Path("zcu_lab/simulation_envs/FTF/ftf.yaml").resolve()
 env = ftf(

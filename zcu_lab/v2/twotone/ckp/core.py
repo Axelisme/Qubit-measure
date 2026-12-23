@@ -208,9 +208,6 @@ def _plot_resonance_maps(
         ax.plot(dense, model, color=color, label="Shared fit")
         ax.axvline(center, color=color, linestyle=":")
         ax.axvline(res_freq, color="0.25", linestyle="--", label="Resonator estimate")
-        # Drop the live image's placeholder bounds from the fitted map.
-        ax.relim()
-        ax.autoscale_view()
         # Leave room for the shared x label above the lower legend.
         legend_y = -0.23 if branch == 1 else -0.13
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, legend_y), ncols=3)

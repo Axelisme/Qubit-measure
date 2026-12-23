@@ -309,7 +309,8 @@ class AttachedHeatmap:
         xs and ys must be nonempty real 1D arrays. NaN marks unmeasured samples.
         Invalid dimensions, shape or complex input raises ValueError before
         mutation. Update spatial extent and color limits without changing
-        labels or title, refreshing or dispatching.
+        labels or title, refreshing or dispatching. The axes data limits then
+        cover the current artists, so overlays drawn later autoscale from them.
         """
         data = heatmap_data(xs, ys, signals)
         return self._format.update(self._axes, data.xs, data.ys, data.signals)

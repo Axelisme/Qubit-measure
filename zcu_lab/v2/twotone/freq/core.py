@@ -50,13 +50,18 @@ class FreqAnalyzeOptions:
     model_type: Annotated[Literal["lor", "sinc"], FieldMeta(label="Model type")] = "lor"
     expected_center_mhz: Annotated[
         float | None,
-        FieldMeta(label="Expected center", unit="MHz"),
+        FieldMeta(
+            label="Expected center",
+            unit="MHz",
+            description="Take the highest peak near this frequency; blank takes the most prominent peak.",
+        ),
         Field(allow_inf_nan=False),
     ] = None
     min_snr: Annotated[
         float,
         FieldMeta(
             label="Min SNR",
+            unit="a.u.",
             description="Minimum prominence and height above median / noise sigma.",
         ),
         Field(ge=0, allow_inf_nan=False),

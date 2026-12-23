@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Annotated, Literal, TypeAlias
 
 from zcu_tools.analysis.fitting.singleshot_rabi import RabiJointFitSummary
+from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -13,7 +14,6 @@ from zcu_tools.gui.app.measure.adapter import (
     Analysis,
     AnalyzeRequest,
     Guide,
-    ParamMeta,
     WritebackItem,
     WritebackRequest,
 )
@@ -37,10 +37,10 @@ SsLenRabiRunResult: TypeAlias = RunRecord[LenRabiCfg, LenRabiResult]
 @dataclass
 class SsLenRabiAnalyzeParams:
     initial_state: Annotated[
-        Literal["ground", "excited"], ParamMeta(label="Initial State")
+        Literal["ground", "excited"], FieldMeta(label="Initial State")
     ] = "ground"
-    decay: Annotated[bool, ParamMeta(label="Fit decay envelope")] = True
-    fit_phase: Annotated[bool, ParamMeta(label="Fit phase offset")] = False
+    decay: Annotated[bool, FieldMeta(label="Fit decay envelope")] = True
+    fit_phase: Annotated[bool, FieldMeta(label="Fit phase offset")] = False
 
 
 def _analyze(

@@ -66,8 +66,22 @@ class CPMGAnalyzeOptions:
     """Fringe fitting and optional reference coherence times in us."""
 
     fit_fringe: Annotated[bool, FieldMeta(label="Fit fringes")] = True
-    t2r: Annotated[float | None, FieldMeta(label="Ramsey T2 reference (µs)")] = None
-    t1: Annotated[float | None, FieldMeta(label="T1 reference (µs)")] = None
+    t2r: Annotated[
+        float | None,
+        FieldMeta(
+            label="Ramsey T2 reference",
+            unit="µs",
+            description="Draw this time as a line for comparison; blank omits the line.",
+        ),
+    ] = None
+    t1: Annotated[
+        float | None,
+        FieldMeta(
+            label="T1 reference",
+            unit="µs",
+            description="Draw 2 × this time as the T2 limit; blank omits the line.",
+        ),
+    ] = None
 
 
 @dataclass(frozen=True)

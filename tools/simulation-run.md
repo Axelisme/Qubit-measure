@@ -43,7 +43,7 @@ uv run --directory . --no-sync -- python -m tools.experiment_wall_time --report-
 
 給 [`inspect_simulator_capture.py`](inspect_simulator_capture.py) 一份 capture 或目錄，搭配 `--telemetry-directory "$telemetry"` 指出對應的紀錄目錄。省略 capture 時用 [Evolution 的 capture 目錄](../lib/zcu_tools/simulate/evolution/README.md#capture-persistence)；若是舊容器，看[格式相容範圍](../docs/storage-format-history/2026-12-19-simulator-physical-v4.md)。
 
-JSON 分列 caller 和 worker 選路。`unchecked` 是略過檢查，不是通過；`停在deferred` 是已延後但沒有 worker 結果；prefix adopter 顯示沿用的 representative，不算另一次演化。Guard 計數是整次 evolve 的，會在該次各 batch 重複，不能加總 batch。以 `capture_file` basename 配對唯一 telemetry 列；沒有才報未配對，多列或配到缺少三段數值的 partial 列會失敗。這裡的 `remainder_s` 與 routing analyzer 一樣只扣三段。
+JSON 分列 caller 和 worker 選路。`unchecked` 是略過檢查，不是通過；`停在deferred` 是已延後但沒有 worker 結果；prefix adopter 顯示沿用的 representative，不算另一次演化。Guard 計數是整次 evolve 的，會在該次各 batch 重複，不能加總 batch。以 `capture_file` basename 配對唯一 telemetry 列；沒有才報未配對，多列會失敗。Acquire 中途拋錯時，沒跑到的階段沒有時間：報表照列量到的時間，缺的與 `remainder_s` 都是 null。`remainder_s` 與 routing analyzer 一樣只扣三段。
 
 下例只比指定條件和錄製條件。`condition_differences` 列出差異，`新條件下重新評估` 不是重跑。顯示的 guard 與實際路徑仍來自錄製；沒有獨立參考解，不提供精度誤差。
 

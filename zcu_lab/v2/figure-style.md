@@ -231,6 +231,8 @@ Run 身分與採集摘要是呈現資料，不寫進原生結果的 JSON `summar
 
 ## 表單文字
 
+Analysis 與 Post-analysis 面板的參數也照 F1–F3：單位宣告在 `FieldMeta.unit`，不寫進名稱；可以留空的參數，說明留空的效果。使用者 2026-12-23 裁定兩種面板比照 Run 表單顯示單位與說明。
+
 ### F1：label 用操作員的物理用語
 
 用量或脈衝的名稱，不用 cfg key 或內部名稱。只改顯示 label，保留 cfg key 及 `qubit1`、`qubit2` 等位置名。用不同的文字區分物理欄位和 GUI 操作。

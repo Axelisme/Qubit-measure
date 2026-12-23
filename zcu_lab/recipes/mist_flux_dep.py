@@ -49,15 +49,15 @@ class MistFluxDepInputs(RecipeInputs):
 
     flux_half: float | None | Keep = Field(
         KEEP,
-        description="Set Analyze › Half-flux bias (device units). Null keeps native bias coordinates.",
+        description="Set Analyze › Half-flux bias (flux device unit). Null keeps native bias coordinates.",
     )
     flux_period: float | None | Keep = Field(
         KEEP,
-        description="Set Analyze › Flux period (device units / Φ₀). Null keeps native bias coordinates.",
+        description="Set Analyze › Flux period (flux device unit / Φ₀). Null keeps native bias coordinates.",
     )
     ac_coeff: float | None | Keep = Field(
         KEEP,
-        description="Set Analyze › Photon number / gain squared. Omit to retain it; null keeps the gain axis in a.u.",
+        description="Set Analyze › Photon number / gain squared (photons / (a.u.)²). Omit to retain it; null keeps the gain axis in a.u.",
     )
     auto_range: bool | None | Keep = Field(
         KEEP,

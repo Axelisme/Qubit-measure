@@ -8,7 +8,7 @@ from typing import Annotated, Literal, TypeAlias
 import numpy as np
 from pydantic import BaseModel, JsonValue
 from zcu_tools.analysis.fitting import FitQuality
-from zcu_tools.cfg_model import MuxReadoutSpec
+from zcu_tools.cfg_model import FieldMeta, MuxReadoutSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -18,7 +18,6 @@ from zcu_tools.gui.app.measure.adapter import (
     Guide,
     ModuleWriteback,
     ParameterWriteback,
-    ParamMeta,
     WritebackItem,
     WritebackRequest,
 )
@@ -45,7 +44,7 @@ MuxOnetoneRunResult: TypeAlias = RunRecord[MuxOnetoneCfg, MuxOnetoneResult]
 class MuxOnetoneAnalyzeParams:
     """Resonance model, background switches and delay seed for each mux tone."""
 
-    model_type: Annotated[Literal["hm", "t", "auto"], ParamMeta(label="Model type")] = (
+    model_type: Annotated[Literal["hm", "t", "auto"], FieldMeta(label="Model type")] = (
         "hm"
     )
     """Resonance model: "hm" for hanger, "t" for transmission, or "auto".
@@ -54,16 +53,16 @@ class MuxOnetoneAnalyzeParams:
     The default is "hm".
     """
 
-    fit_bg_amp_slope: Annotated[bool, ParamMeta(label="Fit amplitude background")] = (
-        True
-    )
+    fit_bg_amp_slope: Annotated[
+        bool, FieldMeta(label="Fit amplitude background slope")
+    ] = True
     """Fit the background's log-amplitude slope when True, the default.
 
     True fits a frequency-dependent exponential amplitude envelope.
     False keeps the log-amplitude slope at zero, giving a constant envelope.
     """
 
-    fit_bg_phase_curvature: Annotated[bool, ParamMeta(label="Fit phase curvature")] = (
+    fit_bg_phase_curvature: Annotated[bool, FieldMeta(label="Fit phase curvature")] = (
         False
     )
     """Fit quadratic background phase curvature when True.
@@ -73,7 +72,12 @@ class MuxOnetoneAnalyzeParams:
     """
 
     edelay: Annotated[
-        float | None, ParamMeta(label="Electrical delay seed (µs; blank = auto)")
+        float | None,
+        FieldMeta(
+            label="Electrical delay seed",
+            unit="µs",
+            description="Leave blank to start from each tone's matching calibration, or to search automatically if it has none.",
+        ),
     ] = None
     """Electrical-delay branch seed in µs, default None, shown as blank.
 

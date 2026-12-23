@@ -9,6 +9,7 @@ from typing import Annotated, Any, Literal, TypeAlias
 import numpy as np
 from pydantic import BaseModel, Field, JsonValue
 from zcu_tools.analysis.fitting import FitQuality
+from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -17,7 +18,6 @@ from zcu_tools.gui.app.measure.adapter import (
     AnalyzeRequest,
     Guide,
     ParameterWriteback,
-    ParamMeta,
     SessionEnv,
     WritebackItem,
     WritebackRequest,
@@ -50,13 +50,13 @@ _DEFAULT_MAX_EDELAY_SEARCH_RADIUS = 100.0
 class OneToneFreqAnalyzeParams:
     """Pole count, response model and background controls for this Analyze."""
 
-    fit_mode: Annotated[FitMode, ParamMeta(label="Fit mode")] = field(
+    fit_mode: Annotated[FitMode, FieldMeta(label="Fit mode")] = field(
         default="One pole", kw_only=True
     )
     """Select One pole (default) or Two poles; auto never changes this choice."""
 
     model_type: Annotated[
-        Literal["hm", "t", "auto"], ParamMeta(label="Resonance model")
+        Literal["hm", "t", "auto"], FieldMeta(label="Resonance model")
     ] = "hm"
     """Resonance model: "hm" for hanger, "t" for transmission, or "auto".
 
@@ -65,7 +65,7 @@ class OneToneFreqAnalyzeParams:
     """
 
     fit_bg_amp_slope: Annotated[
-        bool, ParamMeta(label="Fit amplitude background slope")
+        bool, FieldMeta(label="Fit amplitude background slope")
     ] = True
     """Fit the background's log-amplitude slope when True, the default.
 
@@ -74,7 +74,7 @@ class OneToneFreqAnalyzeParams:
     """
 
     fit_bg_phase_curvature: Annotated[
-        bool, ParamMeta(label="Fit phase background curvature")
+        bool, FieldMeta(label="Fit phase background curvature")
     ] = False
     """Fit quadratic background phase curvature when True.
 
@@ -83,7 +83,12 @@ class OneToneFreqAnalyzeParams:
     """
 
     edelay: Annotated[
-        float | None, ParamMeta(label="Electrical delay seed (µs; blank = auto)")
+        float | None,
+        FieldMeta(
+            label="Electrical delay seed",
+            unit="µs",
+            description="Enter where the delay fit starts, or leave blank to search automatically.",
+        ),
     ] = None
     """Electrical-delay branch seed in µs, not a fixed delay.
 
