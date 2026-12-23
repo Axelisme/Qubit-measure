@@ -5,6 +5,7 @@
 Start Pump and Stokes with the chosen lead → wait for both pulse ends → one calibrated **Readout** → **Relax delay**. Run sweeps Pump gain outside Stokes gain in one round.
 
 - Measure **Pump carrier 0–3** and **Stokes carrier 3–2** independently in MHz. On hardware, check that Pump and Stokes are wired to separate charge-drive lines so their pulses can overlap. Set signed **Pump gain** and **Stokes gain** ranges within [−1, 1] a.u.; neither is a calibrated rotation angle.
+- **Pump generator** and **Stokes generator** start blank. Enter two different lines, each as a channel number or a wiring key such as `$qubit.wiring.ch_4_5`.
 - In simulation, set **Pump generator** and **Stokes generator** to the `gen_ch`
   values of two drive lines for the qubit under test. The [Integer-fluxonium preset](../../../../simulation_envs/integer_fluxonium/field-guide.md#circuit-bath-and-routing)
   assigns Pump to 1 and Stokes to 2. In FTF, look up the generators in

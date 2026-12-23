@@ -93,10 +93,8 @@ class StirapAmplitudeCfg(ConfigBase):
     follows every shot. readout requires a saved centroid3 calibration.
     """
 
-    pump_ch: Annotated[int, FieldMeta(label="Pump generator")] = Field(default=1, ge=0)
-    stokes_ch: Annotated[int, FieldMeta(label="Stokes generator")] = Field(
-        default=2, ge=0
-    )
+    pump_ch: Annotated[int, FieldMeta(label="Pump generator")] = Field(ge=0)
+    stokes_ch: Annotated[int, FieldMeta(label="Stokes generator")] = Field(ge=0)
     pump_freq: Annotated[float, FieldMeta(label="Pump carrier 0–3", unit="MHz")] = (
         Field(gt=0)
     )

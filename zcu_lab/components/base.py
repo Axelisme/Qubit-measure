@@ -37,8 +37,25 @@ def reject_null_channel(value: object) -> object:
     return value
 
 
-class WiringSchema(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+Channel = Annotated[int, Field(ge=0, strict=True)]
+
+
+class OpenWiringSchema(BaseModel):
+    """Channel wiring that also keeps keys the user adds, such as ch_4_5.
+
+    Each added key holds one non-negative channel index and reads like a declared
+    field, for example $qubit.wiring.ch_4_5. Null, negative or non-integer values
+    raise ValidationError. A misspelled declared field is kept as an added key.
+    """
+
+    model_config = ConfigDict(extra="allow")
+    # Pydantic validates added keys with this annotation; init=False only keeps it
+    # out of the constructor signature that type checkers see.
+    __pydantic_extra__: dict[str, Channel] = Field(init=False)
+
+
+class WiringSchema(OpenWiringSchema):
+    """Single-tone generator and ADC indices, plus any keys the user adds."""
 
     ch: int | None = Field(
         default=None, ge=0, strict=True, description="Generator (output) channel index."
@@ -56,7 +73,8 @@ class BuiltinComponent(ComponentSchema):
     """Lab fields with unsupported input preserved under ext.migrated.
 
     Each validation moves undeclared fields, including fields in nested models,
-    to their component-relative paths in ext.migrated. Incoming values overwrite
+    to their component-relative paths in ext.migrated. Nested models that allow
+    extra keys, such as wiring, keep theirs. Incoming values overwrite
     the same migrated paths; other ext content is kept. A single warning lists
     moved paths. Declared fields retain their normal validation errors.
     """
@@ -118,14 +136,17 @@ def _collect_unsupported_fields(
 ) -> None:
     """Remove unknown fields and collect their paths from directly nested models.
 
-    Builtin schemas nest model fields directly; dictionaries such as ext and
-    module are open-key containers and are not traversed.
+    Models that allow extra keys keep them for their own validation. Builtin
+    schemas nest model fields directly; dictionaries such as ext and module are
+    open-key containers and are not traversed.
     """
+    keeps_unknown = model.model_config.get("extra") == "allow"
     for name in list(data):
         path = (*prefix, name)
         field = model.model_fields.get(name)
         if field is None:
-            moved.append((path, data.pop(name)))
+            if not keeps_unknown:
+                moved.append((path, data.pop(name)))
             continue
         nested_model = field.annotation
         nested_data = data[name]

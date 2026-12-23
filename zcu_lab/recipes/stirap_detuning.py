@@ -60,11 +60,11 @@ class StirapDetuningInputs(RecipeInputs):
     )
     pump_ch: int | None | Keep = Field(
         default=KEEP,
-        description="Set Pump generator (channel).",
+        description="Set Pump generator (channel); a new tab starts blank.",
     )
     stokes_ch: int | None | Keep = Field(
         default=KEEP,
-        description="Set Stokes generator (channel).",
+        description="Set Stokes generator (channel); a new tab starts blank.",
     )
     pump_gain: float | None | Keep = Field(
         default=KEEP,
