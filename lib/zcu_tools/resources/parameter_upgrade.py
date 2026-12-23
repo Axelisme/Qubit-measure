@@ -32,8 +32,8 @@ class ParameterUpgradeDocument:
     data includes container headers, schema_version and every authored section.
     Callbacks must preserve unrelated values and must not perform I/O. A runner
     detaches input/output so callbacks cannot mutate the caller's document.
-    source_path is optional diagnostic/container-kind context, never permission
-    for callbacks to perform I/O. The file runner supplies an absolute path and
+    source_path is optional diagnostic context, never permission for callbacks to
+    perform I/O. The file runner supplies an absolute path and
     preserves it even when a step returns a fresh record without this field.
     """
 

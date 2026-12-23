@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 from ._plotting import MagnitudePlotLayout, draw_magnitude_parameters, model_plot_grid
 from .base import (
     align_phase_to_data,
+    best_refinement,
     calc_background,
     calc_phase,
     fit_circle_params,
@@ -18,6 +19,7 @@ from .base import (
     fit_resonant_params,
     normalize_signal,
     phase_func,
+    read_magnitude_extremum,
     remove_background,
     remove_edelay,
     run_complex_refinement,
@@ -34,12 +36,17 @@ def calc_peak_signals(
     return center + r0 * np.exp(1j * theta0)
 
 
-class TransmissionParams(TypedDict):
+class TransmissionStart(TypedDict):
+    """Starting point of the joint fit; fields mean the same as in TransmissionParams."""
+
     freq: float
-    fwhm: float
     Ql: float
     a0: complex
     edelay: float
+
+
+class TransmissionParams(TransmissionStart):
+    fwhm: float
     theta0: float
     bg_amp_slope: float
     bg_phase_curvature: float
@@ -127,12 +134,32 @@ class TransmissionModel:
         )
         return cls._fit_sequential(freqs, denoised_raw, edelay)
 
+    @staticmethod
+    def _magnitude_start(
+        freqs: NDArray[np.float64],
+        signals: NDArray[np.complex128],
+        edelay: float,
+    ) -> TransmissionStart:
+        """Seed joint refinement from the magnitude peak, without a circle fit.
+
+        A background slope or curvature can bend the circle until its phase fit
+        lands far from the resonance; the peak stays in place.
+        """
+        index, linewidth, _ = read_magnitude_extremum(freqs, signals, dip=False)
+        corrected = remove_edelay(freqs, signals, edelay)
+        return TransmissionStart(
+            freq=float(freqs[index]),
+            Ql=float(freqs[index]) / linewidth,
+            a0=complex(corrected[index]),
+            edelay=edelay,
+        )
+
     @classmethod
     def _refine_complex(
         cls,
         freqs: NDArray[np.float64],
         signals: NDArray[np.complex128],
-        initializer: TransmissionParams,
+        initializer: TransmissionStart,
         *,
         refine_edelay: bool,
         fit_bg_amp_slope: bool,
@@ -142,6 +169,10 @@ class TransmissionModel:
         center = 0.5 * float(np.min(freqs) + np.max(freqs))
         amp_scale = max(float(np.sqrt(np.mean(np.abs(signals) ** 2))), 1e-12)
         init_edelay = initializer["edelay"]
+        # Fit only what remains of the delay, with its phase counted from the scan
+        # centre. Counted from 0 MHz, a small delay step turns a0 by many radians
+        # and the optimizer stalls.
+        aligned = remove_edelay(freqs, signals, init_edelay)
 
         def encode_frequency(value: float) -> float:
             return (value - center) / span
@@ -160,15 +191,11 @@ class TransmissionModel:
                 bg_amp_slope = 0.0
             if fit_bg_phase_curvature:
                 bg_phase_curvature = float(values[index] / span**2)
-                index += 1
             else:
                 bg_phase_curvature = 0.0
-            edelay = (
-                init_edelay + float(values[index] / span)
-                if refine_edelay
-                else init_edelay
-            )
-            return freq, Ql, a0, edelay, bg_amp_slope, bg_phase_curvature
+            # The delay is always the last coordinate.
+            delay_offset = float(values[-1] / span) if refine_edelay else 0.0
+            return freq, Ql, a0, delay_offset, bg_amp_slope, bg_phase_curvature
 
         freq_lower = encode_frequency(float(np.min(freqs)))
         freq_upper = encode_frequency(float(np.max(freqs)))
@@ -215,17 +242,21 @@ class TransmissionModel:
             upper.append(1.0)
 
         def residual(values: NDArray[np.float64]) -> NDArray[np.float64]:
-            freq, Ql, a0, edelay, bg_amp_slope, bg_phase_curvature = decode(values)
+            freq, Ql, a0, delay_offset, bg_amp_slope, bg_phase_curvature = decode(
+                values
+            )
             fitted = cls.calc_signals(
                 freqs,
                 freq,
                 Ql,
                 a0,
-                edelay,
+                0.0,
                 bg_amp_slope,
                 bg_phase_curvature,
             )
-            delta = (fitted - signals) / amp_scale
+            delta = (
+                fitted * np.exp(-2j * np.pi * (freqs - center) * delay_offset) - aligned
+            ) / amp_scale
             return np.concatenate((delta.real, delta.imag))
 
         result = run_complex_refinement(
@@ -235,7 +266,16 @@ class TransmissionModel:
             model_name="transmission",
             parameter_names=parameter_names,
         )
-        return decode(result)
+        freq, Ql, a0, delay_offset, bg_amp_slope, bg_phase_curvature = decode(result)
+        a0 *= complex(np.exp(2j * np.pi * center * delay_offset))
+        return (
+            freq,
+            Ql,
+            a0,
+            init_edelay + delay_offset,
+            bg_amp_slope,
+            bg_phase_curvature,
+        )
 
     @classmethod
     # tolerated: Dispersive callers fix delay; public branch/radius and background keywords remain independent.
@@ -262,9 +302,10 @@ class TransmissionModel:
         the sequential circle/phase fit.
 
         Return TransmissionParams. Invalid inputs raise ValueError. Background
-        refinement raises ValueError on optimizer failure, non-finite results or
-        active parameter bounds, identifying the model and cause; it never
-        substitutes the sequential initializer for a failed refinement.
+        refinement runs from a circle fit and from the magnitude peak, and keeps
+        the smaller residual. When both end in optimizer failure, non-finite
+        results or active parameter bounds, it raises ValueError with the model
+        and cause; it never substitutes an unrefined starting point.
         """
         validate_complex_fit_inputs(freqs, signals)
         refine_edelay = edelay is None
@@ -280,15 +321,21 @@ class TransmissionModel:
         if not fit_bg_amp_slope and not fit_bg_phase_curvature:
             return cls._fit_sequential(freqs, signals, edelay)
 
-        initializer = cls._initializer_for_refinement(freqs, signals, edelay)
-
-        refined = cls._refine_complex(
-            freqs,
-            signals,
-            initializer,
-            refine_edelay=refine_edelay,
-            fit_bg_amp_slope=fit_bg_amp_slope,
-            fit_bg_phase_curvature=fit_bg_phase_curvature,
+        starts: list[TransmissionStart] = [
+            cls._initializer_for_refinement(freqs, signals, edelay),
+            cls._magnitude_start(freqs, signals, edelay),
+        ]
+        refined = best_refinement(
+            lambda start: cls._refine_complex(
+                freqs,
+                signals,
+                start,
+                refine_edelay=refine_edelay,
+                fit_bg_amp_slope=fit_bg_amp_slope,
+                fit_bg_phase_curvature=fit_bg_phase_curvature,
+            ),
+            starts,
+            lambda fit: cls.calc_signals(freqs, *fit) - signals,
         )
         freq, Ql, a0, edelay, bg_amp_slope, bg_phase_curvature = refined
 

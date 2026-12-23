@@ -71,6 +71,24 @@ def add_fixed_params_back(
     return list(pOpt_full), pCov_full
 
 
+def _over_free_params(
+    jac: Callable[..., NDArray[np.float64]],
+    fixedparams: Sequence[float | None] | None,
+) -> Callable[..., NDArray[np.float64]]:
+    """Turn a full-parameter Jacobian into one over the free parameters."""
+    if fixedparams is None:
+        return jac
+    fixed = np.asarray(fixedparams, dtype=np.float64)  # convert None to nan
+    free = np.isnan(fixed)
+
+    def free_jacobian(xs: NDArray[np.generic], *args: float) -> NDArray[np.float64]:
+        params = fixed.copy()
+        params[free] = args
+        return jac(xs, *params)[:, free]
+
+    return free_jacobian
+
+
 def fit_func(
     xdata: NDArray[np.generic],
     ydata: NDArray[Y_DataType],
@@ -84,10 +102,13 @@ def fit_func(
 
     init_p gives one initial value per model parameter; fixedparams marks fixed
     values with numbers and free values with None. kwargs goes to curve_fit,
-    including its evaluation budget. Return parameters and covariance, never a
-    fallback seed. Known insufficient observations and optimizer nonconvergence
-    raise AnalysisFailed. Model and callable Jacobian errors, as well as invalid
-    configuration errors, keep their original exception and identity.
+    including its evaluation budget. A callable jac(xdata, *params) in kwargs
+    takes every model parameter, fixed ones included, and returns one derivative
+    column per parameter; without it SciPy uses finite differences.
+    Return parameters and covariance, never a fallback seed. Known insufficient
+    observations and optimizer nonconvergence raise AnalysisFailed. Model and
+    callable Jacobian errors, as well as invalid configuration errors, keep their
+    original exception and identity.
     """
     has_fixedparams = fixedparams is not None and any(
         p is not None for p in fixedparams
@@ -121,7 +142,7 @@ def fit_func(
     # In that case signature preservation keeps its public initialization contract.
     model = wraps(fitfunc)(model)
     if callable(kwargs.get("jac")):
-        jac: Callable[..., NDArray[np.float64]] = kwargs["jac"]
+        jac = _over_free_params(kwargs["jac"], fixedparams)
 
         def jacobian(xs: NDArray[np.generic], *params: float) -> NDArray[np.float64]:
             nonlocal callback_error
