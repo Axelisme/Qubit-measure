@@ -17,6 +17,15 @@ def gauss_func(
     return y0 + yscale * np.exp(-0.5 * ((x - x_c) / sigma) ** 2)
 
 
+def gauss_func_jacobian(x: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
+    """Derivatives of gauss_func, one column per parameter in its order."""
+    _, yscale, x_c, sigma = p
+    z = (x - x_c) / sigma
+    bell = np.exp(-0.5 * z**2)
+    by_center = yscale * bell * z / sigma
+    return np.column_stack([np.ones_like(x), bell, by_center, by_center * z])
+
+
 def fit_gauss(
     xdata: NDArray[np.float64],
     ydata: NDArray[np.float64],
@@ -71,4 +80,12 @@ def fit_gauss(
         ],
     )
 
-    return fit_func(xdata, ydata, gauss_func, fitparams, bounds, fixedparams)
+    return fit_func(
+        xdata,
+        ydata,
+        gauss_func,
+        fitparams,
+        bounds,
+        fixedparams,
+        jac=gauss_func_jacobian,
+    )

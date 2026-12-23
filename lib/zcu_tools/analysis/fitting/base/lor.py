@@ -16,6 +16,16 @@ def lorfunc(x: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
     return y0 + slope * (x - x0) + yscale / (1 + ((x - x0) / gamma) ** 2)
 
 
+def lorfunc_jacobian(x: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
+    """Derivatives of lorfunc, one column per parameter in its order."""
+    _, slope, yscale, x0, gamma = p
+    u = (x - x0) / gamma
+    peak = 1 / (1 + u**2)
+    by_center = 2 * yscale * u * peak**2 / gamma - slope
+    by_width = 2 * yscale * peak * (1 - peak) / gamma
+    return np.column_stack([np.ones_like(x), x - x0, peak, by_center, by_width])
+
+
 def _guess_lorentzian_params(
     xdata: NDArray[np.float64], ydata: NDArray[np.float64]
 ) -> tuple[float, float, float, float, float]:
@@ -31,8 +41,11 @@ def _guess_lorentzian_params(
     else:
         yscale = -min_prominence
         x0 = float(xdata[np.argmin(ydata)])
-    gamma = np.abs(yscale) / 10
-    return y0, slope, yscale, x0, gamma
+    past_half = (ydata - y0) * np.sign(yscale) > 0.5 * np.abs(yscale)
+    # The sampled share of the scan past half height is the full width; at least
+    # one sample, so a peak lost between samples still starts with a width.
+    width = np.ptp(xdata) * max(np.count_nonzero(past_half), 1) / len(xdata)
+    return y0, slope, yscale, x0, float(width / 2)
 
 
 def fitlor(
@@ -59,7 +72,9 @@ def fitlor(
         [np.max(ydata), max_slope, 2 * np.abs(yscale), xdata.max(), np.inf],
     )
 
-    return fit_func(xdata, ydata, lorfunc, fitparams, bounds, fixedparams=fixedparams)
+    return fit_func(
+        xdata, ydata, lorfunc, fitparams, bounds, fixedparams, jac=lorfunc_jacobian
+    )
 
 
 # asymmtric lorentzian function

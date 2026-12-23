@@ -18,6 +18,58 @@ from ._delay import (
 _DEFAULT_EDELAY_SEARCH_PERIODS = 2.0
 
 
+def best_refinement[Start, Fit](
+    refine: Callable[[Start], Fit],
+    starts: Sequence[Start],
+    residual: Callable[[Fit], NDArray[np.complex128]],
+) -> Fit:
+    """Refine every start and return the fit with the smallest squared residual.
+
+    ``refine`` raises ValueError when a start fails; that start is skipped. When
+    every start fails, the first start's error is raised.
+    """
+    fits: list[Fit] = []
+    errors: list[ValueError] = []
+    for start in starts:
+        try:
+            fits.append(refine(start))
+        except ValueError as exc:
+            errors.append(exc)
+    if not fits:
+        raise errors[0]
+    return min(fits, key=lambda fit: float(np.sum(np.abs(residual(fit)) ** 2)))
+
+
+def read_magnitude_extremum(
+    freqs: NDArray[np.float64], signals: NDArray[np.complex128], *, dip: bool
+) -> tuple[int, float, float]:
+    """Return the resonance sample index, linewidth and depth ratio read off |IQ|.
+
+    ``dip`` looks for the deepest sample instead of the highest. The linewidth is
+    the frequency span of the samples past half power, in the unit of ``freqs``.
+    The ratio is the extremum's magnitude over the median magnitude. A dip is read
+    after removing the straight-line tilt of |IQ|, because a steep background can
+    fall below it at one end of the scan; a peak stands above its background.
+    """
+    raw = np.abs(signals)
+    magnitude = np.convolve(raw, np.ones(3) / 3, "same")
+    magnitude[[0, -1]] = raw[[0, -1]]
+    if dip:
+        offsets = freqs - np.mean(freqs)
+        tilt, _ = np.polyfit(offsets, magnitude, 1)
+        magnitude = np.maximum(magnitude - tilt * offsets, 0.0)
+    level = float(np.median(magnitude))
+    index = int(np.argmin(magnitude) if dip else np.argmax(magnitude))
+    extremum = float(magnitude[index])
+    power = magnitude**2
+    if dip:
+        past_half = power <= (extremum**2 + level**2) / 2
+    else:
+        past_half = power >= extremum**2 / 2
+    linewidth = float(np.sum(np.abs(np.gradient(freqs))[past_half]))
+    return index, linewidth, extremum / level
+
+
 def run_complex_refinement(
     residual: Callable[[NDArray[np.float64]], NDArray[np.float64]],
     initial: Sequence[float],
@@ -355,6 +407,15 @@ def phase_func(
     return theta0 + 2 * np.arctan(2 * Ql * (1 - freqs / resonant_f))
 
 
+def phase_func_jacobian(freqs: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
+    """Derivatives of phase_func, one column per parameter in its order."""
+    resonant_f, Ql, _ = p
+    detuning = 1 - freqs / resonant_f
+    slope = 4 / (1 + (2 * Ql * detuning) ** 2)
+    by_freq = slope * Ql * freqs / resonant_f**2
+    return np.column_stack([by_freq, slope * detuning, np.ones_like(freqs)])
+
+
 def fit_resonant_params(
     freqs: NDArray[np.float64],
     signals: NDArray[np.complex128],
@@ -390,6 +451,7 @@ def fit_resonant_params(
             [np.max(freqs), 5 * init_Ql, init_theta0 + np.pi],
         ),
         fixedparams=fixedparams,
+        jac=phase_func_jacobian,
     )
 
     return (pOpt[0], pOpt[1], pOpt[2])
