@@ -145,6 +145,12 @@ The `readout_chain_t1` pair compares `6a3cae3d6` → `0408bf013` on the unmodifi
 
 Core fell from 29.386 to 12.987 s, or 0.9479 to 0.4189 s/point. The core B/A ratio was 0.4420 against an A/A spread of 1.0133. Wall time fell from 31.733 to 15.219 s. The largest remaining core stage was readout at 6.287 s. See the [planning](2026-12-15-chain-dc-planning.md), [cavity](2026-12-15-chain-flat-cavity-span.md), [ADC draw](2026-12-15-chain-adc-flat-draw.md) and [JIT cache](2026-12-15-chain-adc-numba-cache.md) records for stage measurements and output checks.
 
+### FTF readout chain T1 after the ADC jump sums
+
+The [ADC jump sums](2026-12-23-adc-jump-tail-sums.md#實測) compare `8116cbcd2` → `7cdecc043` on the unmodified [FTF manifest](../../tools/data/experiment_wall_time/case-inputs.json), SHA-256 `d840632d3bea8bd04b2fde5146b6bef6ff47e76ef2cb4a6619f22526f47bafd5`. Both sides ran `readout_chain_t1` with 31 points, 1,000 reps × 10 rounds × 16 reads, seed 123 and one worker, exclusively on CPUs 0–3 of an Intel Core Ultra 7 258V. Each side ran three fresh processes in alternating order. The timed Run was the first in its process, with the machine-code cache already on disk.
+
+Median core fell from 1.749 to 1.497 s, or 0.0564 to 0.0483 s/point. The three paired changes were −10.4%, −14.4% and −24.8%. Other programs used at most 0.3 CPU during the first pair and up to 2.9 CPUs during the other two. Median materialize fell from 0.810 to 0.588 s. The largest remaining core stage was readout at 0.800 s. The pair above used another machine and older code, so do not compare its seconds with these. Other surveyed scenes with a flat single-ADC readout chain take the same path and were not rerun.
+
 ### FTF timeline budget
 
 The [rejected timeline budget candidate](2026-11-24-ftf-timeline-budget.md#正式速度配對) compares `2ec6814af` → `0002badf5` on block 1 manifest `931fa4f599f4` for `twotone/rabi/len_rabi` and block 2 manifest `c2b6b9e0522e` for the four two-qubit scenes. Each row note gives mean core seconds per complete Run, two Runs per side, with FTF seed 123, one CPU worker and fresh private caches for each round. The pair completed `two_qubit/constructive_phase`; its historical survey timeout still stands.
