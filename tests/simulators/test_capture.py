@@ -41,7 +41,6 @@ def capture_environment(request, tmp_path, monkeypatch):
 
     def engine_factory(*args, **kwargs):
         engine = EngineDouble(*args, **kwargs)
-        engine.reuse_allowed = False
         engines.append(engine)
         return engine
 
@@ -236,8 +235,10 @@ def test_acquire_capture_is_shared_and_published_before_telemetry(
     with build() as (env, engines):
         program = capture_program(name, env)
         kwargs = {}
-        if name == "ftf":
-            bias = env.create_device("FakeDevice", "bias")
+        if name != "six_fluxonium":
+            # Force a second solve through the live model inputs, not cache internals.
+            source_name = "bias" if name == "ftf" else "single_test_bias"
+            bias = env.create_device("FakeDevice", source_name)
             kwargs["round_hook"] = lambda *_args, **_kwargs: bias.set_value(0.3)
         assert program.acquire(env.soc, rounds=2, progress=False, **kwargs) is not None
         files = list(capture_directory().glob("capture-*.json.gz"))

@@ -169,35 +169,22 @@ def test_equal_acquire_reuses_pilot_preparation_with_fresh_sampling(
         assert not engine.solve_shapes
         expected = _execute_acquire(reference, repeat)
 
-        # A cache hit is not permission to bypass the Engine's reprice decision.
-        engine.reuse_allowed = False
-        refreshed = replace(repeat, sequence=repeat.sequence + 1)
-        _execute_acquire(source, refreshed)
-        assert engine.solve_shapes == [(13, tuple(range(8)))]
-        engine.reuse_allowed = True
-        engine.solve_shapes.clear()
-        _execute_acquire(source, replace(refreshed, sequence=refreshed.sequence + 1))
-        assert not engine.solve_shapes
-        assert source.preparation_cache.hits == hits + 3
     finally:
         source.close()
         reference.close()
-    original, reused, repriced, reused_full = _acquire_rows(tmp_path)
+    original, reused = _acquire_rows(tmp_path)
     original_extras = original["extras"]
     pilot_wall = original_extras["ftf.pilot_wall_s"]
     assert isinstance(pilot_wall, float) and pilot_wall > 0.0
     dimension = original_extras["ftf.selected_dimension"]
     assert isinstance(dimension, int) and dimension < 16
     assert original_extras["ftf.dimension_reused"] is False
-    for row in (reused, repriced, reused_full):
-        extras = row["extras"]
-        assert extras["ftf.selected_dimension"] == dimension
-        assert extras["ftf.dimension_reused"] is True
-        assert extras["ftf.pilot_point"] is None
-        assert extras["ftf.pilot_wall_s"] == 0.0
-    assert reused["evolve_wall_s"] == reused_full["evolve_wall_s"] == 0.0
-    evolve_s = repriced["evolve_wall_s"]
-    assert evolve_s is not None and evolve_s > 0.0
+    extras = reused["extras"]
+    assert extras["ftf.selected_dimension"] == dimension
+    assert extras["ftf.dimension_reused"] is True
+    assert extras["ftf.pilot_point"] is None
+    assert extras["ftf.pilot_wall_s"] == 0.0
+    assert reused["evolve_wall_s"] == 0.0
     np.testing.assert_array_equal(second.state_counts, expected.state_counts)
     np.testing.assert_array_equal(second.channels[0].sums, expected.channels[0].sums)
     assert not np.array_equal(first.channels[0].sums, second.channels[0].sums)

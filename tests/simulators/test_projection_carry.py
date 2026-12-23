@@ -40,9 +40,7 @@ def absorbing_readout(monkeypatch):
                 collapse_operators=(),
                 coherence_groups=(),
             )
-            return ModelSource(
-                source.initial_density, lambda level: dc, history=kwargs["history"]
-            )
+            return ModelSource(source.initial_density, lambda level: dc)
 
     def resolved_cavity_tags(config, model, source):
         readout = build_readout(config, model, source)

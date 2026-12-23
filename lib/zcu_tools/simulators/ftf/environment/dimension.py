@@ -251,8 +251,7 @@ def evolve_terminal(
     """Evolve terminal timelines, embedding in the upper basis.
 
     reference is the isolated upper result for one point, or None to solve the
-    whole batch. If supplied, only the other points contribute routing facts
-    to the preparation. Points keep their original C-order IDs.
+    whole batch. Points keep their original C-order IDs.
     """
     batches = tuple(plan.batch for plan in plans)
     if reference is not None:
@@ -265,7 +264,6 @@ def evolve_terminal(
             np.concatenate([result.points, reference.points]),
             np.concatenate([result.densities, reference.densities]),
             merge_path_diagnostics((result.paths, reference.paths)),
-            result.routing_facts,
         )
     return result
 

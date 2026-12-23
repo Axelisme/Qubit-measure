@@ -20,7 +20,6 @@ from zcu_tools.simulate.evolution import (
 )
 from zcu_tools.simulate.evolution.kernels import REGISTRY
 from zcu_tools.simulate.evolution.kernels.t4 import T4
-from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.single_fluxonium.config import parse_single_fluxonium
 from zcu_tools.simulators.single_fluxonium.environment import runtime
 
@@ -83,16 +82,15 @@ def read_program(env, *, post_herald_drive=False):
     )
 
 
-def test_source_passes_projective_spans_and_honors_engine_reuse_answer():
+def test_source_passes_projective_spans_and_reuses_preparation():
     config = routing_settings()
-    history = RoutingHistory()
     env = single_environment(config, soccfg=profile_soccfg("single_fluxonium"))
     try:
         source = runtime.SingleFluxoniumSource(
             config,
             env.devices,
             runtime=runtime.SingleFluxoniumRuntimeOptions(
-                engine=EngineDouble(workers=1), families={"t4"}, history=history
+                engine=EngineDouble(workers=1), families={"t4"}
             ),
         )
         try:
@@ -101,19 +99,15 @@ def test_source_passes_projective_spans_and_honors_engine_reuse_answer():
             request = env.soc.binding.rounds[0].acquire
             snapshot = source.snapshot()
             first = source.prepare(request, snapshot)
-            assert len(controlled_engine(source.engine).calls) >= 2
-            assert all(
-                model.history is history
-                for model, _ in controlled_engine(source.engine).calls
-            )
+            engine = controlled_engine(source.engine)
+            assert engine.requested_families == {"t4"}
+            calls = len(engine.calls)
+            assert calls >= 2
             diagnostics = first.projection_diagnostics
             assert diagnostics is not None
             assert diagnostics.evolution_calls >= 2
             assert source.prepare(request, snapshot) is first
-            controlled_engine(source.engine).reuse_allowed = False
-            resolved = source.prepare(request, snapshot)
-            assert resolved is not first
-            assert resolved.paths.segments_by_kernel == first.paths.segments_by_kernel
+            assert len(engine.calls) == calls
         finally:
             source.close()
     finally:
@@ -154,10 +148,6 @@ def test_alternating_programs_reuse_both_preparations(alternating_requests):
         assert source.preparation_cache.builds == 2
         assert source.preparation_cache.hits == 2
 
-        engine.reuse_allowed = False
-        assert source.prepare(a, snapshot) is not first
-        engine.reuse_allowed = True
-        assert source.prepare(b, snapshot) is second
         assert source.preparation_cache.resident_bytes > 0
 
         # Change a model setting, then restore it. Neither generation may
@@ -321,21 +311,6 @@ def test_segment_route_targets_first_retained_single_continuation_span():
     assert actual["duration_ns"] == pytest.approx(duration)
 
 
-def test_builder_close_preserves_borrowed_history():
-    history = RoutingHistory()
-    env = single_environment(
-        routing_settings(),
-        soccfg=profile_soccfg("single_fluxonium"),
-        history=history,
-    )
-    try:
-        read_program(env).acquire(env.soc, progress=False)
-        generation = history.generation
-    finally:
-        env.close()
-    assert history.generation == generation
-
-
 def test_builder_rejects_unknown_family_before_acquire():
     with pytest.raises(ValueError, match="unknown kernel families"):
         runtime.single_fluxonium(
@@ -375,50 +350,6 @@ def test_acquire_propagates_engine_failure(
         assert caught.value is error
     finally:
         env.close()
-
-
-@pytest.mark.parametrize("mode", ["integrated", "decimated"])
-def test_history_clear_preserves_complete_same_seed_acquire_iq_sequence(mode):
-    cleared_history, retained_history = RoutingHistory(), RoutingHistory()
-    config = routing_settings()
-    cleared = single_environment(
-        config,
-        soccfg=profile_soccfg("single_fluxonium"),
-        history=cleared_history,
-    )
-    retained = single_environment(
-        config,
-        soccfg=profile_soccfg("single_fluxonium"),
-        history=retained_history,
-    )
-    try:
-        cleared_program, retained_program = (
-            read_program(cleared),
-            read_program(retained),
-        )
-        for index in range(4):
-            if index == 2:
-                cleared_history.clear()
-            if mode == "integrated":
-                actual = cleared_program.acquire(cleared.soc, progress=False)
-                expected = retained_program.acquire(retained.soc, progress=False)
-            else:
-                actual = cleared_program.acquire_decimated(cleared.soc, progress=False)
-                expected = retained_program.acquire_decimated(
-                    retained.soc, progress=False
-                )
-            for actual_iq, expected_iq in zip(actual, expected, strict=True):
-                np.testing.assert_array_equal(actual_iq, expected_iq)
-            actual_raw, expected_raw = (
-                cleared_program.get_raw(),
-                retained_program.get_raw(),
-            )
-            assert actual_raw is not None and expected_raw is not None
-            for actual_iq, expected_iq in zip(actual_raw, expected_raw, strict=True):
-                np.testing.assert_array_equal(actual_iq, expected_iq)
-    finally:
-        for env in (cleared, retained):
-            env.close()
 
 
 def test_unreferenced_environment_releases_its_engines_without_close(monkeypatch):

@@ -2,8 +2,7 @@
 
 import gzip
 import json
-from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Sequence
 from contextlib import closing
 from dataclasses import replace
 from threading import Event
@@ -37,7 +36,6 @@ from zcu_tools.simulate.evolution import (
     read_frozen_manifest,
     read_physical_input,
 )
-from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.ftf.environment import FTFSource, plan_template
 from zcu_tools.simulators.ftf.environment.cavity import ProjectiveCapture
 from zcu_tools.simulators.ftf.environment.numeric import resonators
@@ -66,7 +64,6 @@ class HistoryEngine(EngineDouble):
         self.interrupt: Exception | None = None
         self.attempted: list[tuple[tuple[int, float], ...]] = []
         self.completed: set[tuple[tuple[int, float], ...]] = set()
-        self.reuse_checks = 0
         self.probe_memos: list[SampledRWAProbeMemo | None] = []
 
     @override
@@ -133,20 +130,6 @@ class HistoryEngine(EngineDouble):
         )
         return EvolutionResult(
             result.points[::-1], np.array(densities, complex)[::-1], paths
-        )
-
-    @override
-    def route_reuse(
-        self,
-        source: ModelSource,
-        *,
-        families: Collection[str] | None = None,
-        cancel: CancellationQuery | None = None,
-        budget: float = 1e-3,
-    ) -> bool:
-        self.reuse_checks += 1
-        return super().route_reuse(
-            source, families=families, cancel=cancel, budget=budget
         )
 
 
@@ -530,7 +513,6 @@ def test_interrupted_batch_has_no_reusable_preparation(projective_source, error)
     later = replace(acquire, sequence=old_seq + 1)
     source.open_acquire(later).sample_round(snapshot(), 0)
     assert {*earlier, incomplete} <= set(engine.attempted[interrupted_calls:])
-    assert engine.reuse_checks == 0
     assert source.evaluations[0].projection_continued_states == ((2,), (2,))
     retry_memo = engine.probe_memos[interrupted_calls]
     assert retry_memo is not None and retry_memo is not memo
@@ -544,28 +526,9 @@ def test_interrupted_batch_has_no_reusable_preparation(projective_source, error)
         snapshot(), 0
     )
     assert len(engine.calls) == calls
-    assert engine.reuse_checks == 1
 
 
-class UsageHistory(RoutingHistory):
-    """Observe the public accounting seam while leaving Engine to price its rows."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.inventories: list[dict[bytes, int]] = []
-        self.usage: dict[bytes, int] = {}
-
-    @override
-    def record_gate_usage(
-        self, inventory: Mapping[bytes, int], *, content: bytes
-    ) -> dict[bytes, int]:
-        totals = super().record_gate_usage(inventory, content=content)
-        self.inventories.append(dict(inventory))
-        self.usage.update(totals)
-        return totals
-
-
-def test_equivalent_projective_points_contribute_distinct_routing_usage():
+def test_equivalent_projective_points_keep_distinct_node_ids_on_reuse():
     base, readout = herald_template()
     drive = replace(
         template(tones=1).events[0],
@@ -587,7 +550,6 @@ def test_equivalent_projective_points_contribute_distinct_routing_usage():
             for window in base.readouts
         ),
     )
-    history = UsageHistory()
     numeric = settings().with_telemetry(enabled=False)
     numeric = numeric.model_copy(
         update={
@@ -602,31 +564,18 @@ def test_equivalent_projective_points_contribute_distinct_routing_usage():
         soccfg=profile_soccfg("ftf"),
         readout=readout,
         engine=Engine(1, backend="cpu"),
-        history=history,
     )
     try:
         acquire = request(templates=(equivalent,))
         session = source.open_acquire(acquire)
         session.sample_round(snapshot(), 0)
-        expected: Counter[bytes] = Counter()
-        for inventory in history.inventories:
-            expected.update(inventory)
-        assert (
-            sum(expected.values()) == 4
-        )  # Two herald histories at each of two points.
-        assert history.usage == expected
-
         original = source.evaluations[0]
-        first_inventories = len(history.inventories)
         session.sample_round(snapshot(), 1)
-        assert len(history.inventories) == first_inventories
         assert source.evaluations[0] is original
 
         source.open_acquire(replace(acquire, sequence=8)).sample_round(snapshot(), 0)
         assert source.preparation_cache.builds == 1
         assert source.preparation_cache.hits == 1
-        assert len(history.inventories) > first_inventories
-        assert history.usage == expected  # Replayed content must not grow usage.
         identities = {
             (span.point, span.span_ns, state): row_id
             for span in original.projective_spans

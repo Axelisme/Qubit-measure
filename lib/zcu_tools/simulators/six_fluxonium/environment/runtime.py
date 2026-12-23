@@ -165,7 +165,6 @@ class SixFluxoniumSource:
     begin_acquire freezes losses once for every point/round; execute also admits
     new standalone requests. Truth I/O failures propagate. The caller retains
     device and injected clock ownership.
-    history is borrowed by all six sources; None gives each ModelSource its own.
     families restricts every source's evolution, including projection continuations;
     unknown names raise on construction, unavailable domains raise on acquire.
     workers selects each source Engine's parallel width across timelines (default 1).
@@ -182,7 +181,7 @@ class SixFluxoniumSource:
     only by finish_acquire, never by an individual source or routed group.
     """
 
-    def __init__(  # noqa: PLR0913  # tolerated: independent optional controls retain caller-selected workers, clock, truth log and routing
+    def __init__(
         self,
         settings: SixFluxoniumSettings,
         devices: DeviceManager,
@@ -190,7 +189,6 @@ class SixFluxoniumSource:
         workers: int = 1,
         clock: ExperimentClock | None = None,
         truth_log: Path | None = None,
-        history: routing.RoutingHistory | None = None,
         families: Collection[str] | None = None,
     ) -> None:
         qubits = settings.qubits.ordered()
@@ -255,7 +253,6 @@ class SixFluxoniumSource:
                     engine=Engine(workers=workers),
                     families=families,
                     clock=self._clock,
-                    history=history,
                     preparation_cache_bytes=PREPARATION_CACHE_BYTES // 6,
                     readout_limit=ReadoutLimitPolicy(
                         name, None if fractions is None else fractions[name]
@@ -616,7 +613,6 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
     time_scale: float | None = None,
     clock: ExperimentClock | None = None,
     truth_log: Path | None = None,
-    history: routing.RoutingHistory | None = None,
     families: Collection[str] | None = None,
 ) -> SimulationEnvironment:
     """Build seven DC FakeDevices, six independent models and a bound SoC.
@@ -640,9 +636,7 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
     truth_log selects private JSONL output for enabled drift, defaulting to
     ~/.local/state/zcu-tools/simulation/six-fluxonium/<session>/truth.jsonl.
     Drift-off writes nothing. No truth enters public metadata.
-    history is borrowed by all six model sources; None gives each its own history.
-    clear() forces fresh solves without resetting sampling or clocks. families is
-    the whitelist for every span, including projective continuations; None permits
+    families is the allowlist for every span, including projective continuations; None permits
     all families. Unknown names raise at build, unavailable domains at acquire.
     workers selects each cavity Engine's parallel width across timelines (default 1).
     Values below 1 raise ValueError; construction starts no worker pool.
@@ -686,7 +680,6 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
             workers=workers,
             clock=sim_clock,
             truth_log=truth_log,
-            history=history,
             families=families,
         )
         binding = SimulationBinding(

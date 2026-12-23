@@ -35,15 +35,15 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 ## Preparation cache
 
-**規則。** FTF、單比特（含 integer）與六比特的每個腔都使用 [`PreparationCache`](preparation_cache.py)。這些環境用 `routing.reuse` 核對重用條件，因此每筆無噪音準備附上該呼叫所需的選路紀錄。條件不符就重算該筆。每輪仍抽新樣本。
+**規則。** FTF、單比特（含 integer）與六比特的每個腔都使用 [`PreparationCache`](preparation_cache.py)。環境在同一模型世代，依完整輸入找已完成的無噪音準備。allowlist 與演化誤差預算在各 source 的壽命內固定。不符合快取身分就重算。每輪仍抽新樣本。
 
 每個環境的預設總預算是 12 GiB，按需使用，不預先配置。六比特的六腔合計使用這個預算，各腔獨立分配六分之一。超過容量時先淘汰最久沒用的一筆。容量為正時保留最近用過的一筆，即使該筆單獨超出預算。剛放入也算用過，命中會更新使用順序。設為 0 不保留準備；建構時給非整數或負值拋 `ValueError`。
 
-各 source 的 `preparation_cache` 可讀取 `builds`（查無準備的次數）、`hits`（找到準備的次數，含重用檢查未通過的命中）、`resident_bytes`（目前占用位元組），並可在呼叫之間調整 `max_bytes`。快取容量不限制程序總記憶體。
+各 source 的 `preparation_cache` 可讀取 `builds`（查無準備的次數）、`hits`（找到準備的次數）、`resident_bytes`（目前占用位元組），並可在呼叫之間調整 `max_bytes`。快取容量不限制程序總記憶體。
 
 額度依序給準備、[光子躍遷表](../simulate/README.md#光子躍遷表)和 [ADC 事件表](../simulate/adc/README.md#integrated-raw-shots)。兩種表只用前面剩下的空間，不另設上限，各自按 LRU 淘汰；單筆事件表放不下就略過。光子表排在前面，因為它占用小、重建慢。準備增長、光子表延長或調低預算時，依同一順序縮減。一次準備持有自己用的光子表，額度不足也不在途中重建。DC 或損耗改變會清空準備，但不清這兩種表，由它們的鍵區分內容。關閉環境時全部清空。兩種表都不計入準備本身的 `resident_bytes`。留存期限的裁定見 [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)和 [ADR-0094](../../../docs/adr/0094-simulation-readout.md#integrated-raw)。
 
-選路紀錄怎麼產生和重驗，見 [Evolution〈Evolve-local preparations and caller reuse〉](../simulate/evolution/README.md#evolve-local-preparations-and-caller-reuse)；呼叫端與 Engine 的所有權分界見 [ADR-0078〈損耗漂移下的結構與 preparation lifetime〉](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
+呼叫端與 Engine 的所有權分界見 [ADR-0078〈損耗漂移下的結構與 preparation lifetime〉](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
 
 **依據。** 使用者 2026-12-17 裁定各環境沿用同一套快取機制，六比特以六腔合計。使用者 2026-12-22 裁定提高預設總預算，取消 ADC 事件表的獨立上限，避免總預算仍有餘裕時反覆淘汰同一批表。使用者 2026-12-23 裁定各環境共用光子表快取，並排在 ADC 事件表之前。
 
@@ -132,7 +132,7 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 `numerics.telemetry` 控制 JSONL，不控制數值診斷。[`TelemetrySettings`](telemetry.py) 定義路徑與預設；`enabled=true`，`directory=null` 使用 project-root `.sim_telemetry`。要分開比較各環境就指定不同目錄，再逐目錄呼叫[路由分析工具](../../../tools/simulation-run.md#routing-telemetry-analysis)；一次傳多目錄會合併。主列沒有 simulator ID，不靠路徑或 family 猜。`commit`、`dirty` 由呼叫端在開始量測時提供，writer 不查 Git。
 
-[`RoutingTelemetry`](telemetry.py) 在 acquire 邊界寫一列，包括進入後失敗的取數。`AcquireTelemetry` 是 caller 摘要，`RoutingRecord` 是存檔欄位；[Engine 的欄位合併方式](../simulate/evolution/README.md#routing-telemetry)只涵蓋路由資料。JSONL 只投影明示的 family 欄位，不含逐列 method。`dp54_rows`、`dop853_rows` 記 `dop853` family 各用哪種積分法解了多少端點，其他 family 為 0。Family CPU 不含 ADC、採樣或選路記帳，不是 wall time。
+[`RoutingTelemetry`](telemetry.py) 在 acquire 邊界寫一列，包括進入後失敗的取數。`AcquireTelemetry` 是 caller 摘要，`RoutingRecord` 是存檔欄位；[Engine 的欄位合併方式](../simulate/evolution/README.md#routing-telemetry)只涵蓋路由資料。JSONL 只投影明示的 family 欄位，不含逐列 method。`dp54_rows`、`dop853_rows` 記 `dop853` family 各用哪種積分法解了多少端點，其他 family 為 0。Family CPU 不含 ADC 或採樣，不是 wall time。
 
 `wall_s` 含 pacing，不含 writer I/O。五項階段秒數 `compile_wall_s`、`model_wall_s`、`evolve_wall_s`、`readout_wall_s`、`materialize_wall_s` 保留到出錯前的實測秒數。沒進到的階段，失敗列用 `null`，正常返回用 `0.0`；實測零仍是零。`model_wall_s` 只計新建的物理模型，沿用現有模型不計；演化途中才建的各磁通點 [`SecularModel`](../simulate/evolution/secular.py) 算演化，光子模型算讀出。`complete` 表示正常返回及 cleanup，Stop 的部分結果也可為 true。Guard 欄位缺失是未知；空 mapping 表示已取得的 evolve reports 中為零。
 

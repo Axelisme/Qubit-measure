@@ -39,6 +39,7 @@ from zcu_tools.simulate.boundary import (
 from zcu_tools.simulate.evolution import (
     SEGMENT_NUMERIC_VERSION,
     Basis,
+    Cancelled,
     CaptureBuffer,
     Engine,
     PathDiagnostics,
@@ -121,10 +122,8 @@ class SingleFluxoniumRuntimeOptions:
 
     engine: fresh exclusive Engine transferred to the source, closed by close().
         None creates an Engine(1).
-    families: allowlist for evolution and reuse. None permits all families;
+    families: fixed allowlist for evolution. None permits all families;
         unknown names raise when the source is constructed.
-    history: borrowed routing history for every rebuilt ModelSource. None lets
-        each ModelSource own its history. Clearing it invalidates preparation reuse.
     clock: shared environment ExperimentClock; source never closes/resets it.
         None creates a standalone clock. All qubits in an environment can share it.
     truth_log: private JSONL file path, or None for a fresh session directory
@@ -138,7 +137,6 @@ class SingleFluxoniumRuntimeOptions:
     engine: Engine | None = None
     clock: ExperimentClock | None = None
     truth_log: Path | None = None
-    history: routing.RoutingHistory | None = None
     families: Collection[str] | None = None
     readout_limit: ReadoutLimitPolicy | None = None
     preparation_cache_bytes: int = PREPARATION_CACHE_BYTES
@@ -156,7 +154,7 @@ class SingleFluxoniumSource:
     waveform samples/times, never array or template identity. Treat cached plans
     and preparations as read-only. No sampled result, RNG or identity is cached.
     preparation_cache is a zcu_tools.simulators.preparation_cache.PreparationCache
-    holding noiseless preparations with routing facts across acquires. Changes
+    holding noiseless preparations across acquires. Changes
     to snapshot, settings, losses or numeric version, failed or cancelled builds,
     and close invalidate them. Its photon and ADC tables have content keys, so
     they stay until evicted or closed. Cache budgets do not bound process RSS.
@@ -225,7 +223,6 @@ class SingleFluxoniumSource:
             runtime.preparation_cache_bytes
         )
         self.engine = Engine(workers=1) if runtime.engine is None else runtime.engine
-        self._history = runtime.history
         self._session: SingleFluxoniumAcquire | None = None
         self._source_device = devices.get_all_devices().get(
             settings.dc_bias.source.name
@@ -409,9 +406,7 @@ class SingleFluxoniumSource:
             if self._structure is None:
                 raise RuntimeError("single-fluxonium structure is unavailable")
             with self._modeling():
-                self._facts = build_facts(
-                    self.effective_settings, self._structure, self._history
-                )
+                self._facts = build_facts(self.effective_settings, self._structure)
             self._facts_key = key
         return self._facts
 
@@ -603,10 +598,10 @@ class SingleFluxoniumSource:
         cancel: CancellationQuery | None,
     ) -> SingleFluxoniumPreparation | None:
         previous = self.preparation_cache.get(key)
-        if previous is None or not routing.reuse(
-            facts.source, previous.routing_facts, families=self._families, cancel=cancel
-        ):
+        if previous is None:
             return None
+        if cancel is not None and cancel.is_set():
+            raise Cancelled()
         previous.paths.warn_exceeded()
         self.paths.append(previous.paths.for_reuse(telemetry=True))
         if key not in self._photon_prepared_keys:
@@ -671,7 +666,7 @@ class SingleFluxoniumSource:
         once for each new preparation, not repeated on hits. points is an int64
         array mapping request rows to acquire indices, or None for request indices.
         Invalid shape or dtype raises ValueError without clearing the cache. cancel
-        is a read-only query, or None; when observed during route validation or
+        is a read-only query, or None; when observed on a cache hit or during
         evolution it raises Cancelled. Preparation failures clear the cache and
         propagate without partial results.
         """
@@ -709,7 +704,7 @@ class SingleFluxoniumSource:
                 ):
                     projected = self._project(validated, facts, basis, mist, cancel)
                     readout, starts = projected.readout, projected.start_populations
-                    paths, routing_facts = projected.paths, projected.routing_facts
+                    paths = projected.paths
                     diagnostics = projected.diagnostics if readout.transitions else None
                     probabilities = projected.terminal_populations()
                 else:
@@ -729,7 +724,6 @@ class SingleFluxoniumSource:
                             monotonic() - started
                         )
                     self.paths.append(evolved.paths)
-                    routing_facts = evolved.routing_facts
                     probabilities = terminal_populations(
                         evolved, basis, request.point_dims
                     )
@@ -751,7 +745,7 @@ class SingleFluxoniumSource:
                 )
             self._observe_photon_limits(facts, validated, starts, key)
             prepared = SingleFluxoniumPreparation(
-                probabilities, channels, raw, paths, starts, routing_facts, diagnostics
+                probabilities, channels, raw, paths, starts, diagnostics
             )
             self.preparation_cache.put(key, prepared)
             return prepared
@@ -839,7 +833,6 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
     time_scale: float | None = None,
     clock: ExperimentClock | None = None,
     truth_log: Path | None = None,
-    history: routing.RoutingHistory | None = None,
     families: Collection[str] | None = None,
     readout_preset: ReadoutPreset = "single_fluxonium",
 ) -> SimulationEnvironment:
@@ -865,8 +858,6 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
     clock is owned by this environment. truth_log selects a private JSONL file
     for enabled drift, defaulting to a new session under ~/.local/state/
     zcu-tools/simulation/single-fluxonium. No truth I/O occurs with drift off.
-    history is borrowed by all model generations; clear() forces a fresh solve
-    without resetting sampling or clocks. None keeps source-owned histories.
     families restricts every evolution span, including projective continuations;
     None uses all families. Unknown names raise at build; no applicable candidate
     raises at acquire without fallback or bypassing guards.
@@ -910,7 +901,6 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
             runtime=SingleFluxoniumRuntimeOptions(
                 engine=Engine(workers=workers),
                 families=families,
-                history=history,
                 clock=sim_clock,
                 truth_log=truth_log,
                 readout_limit=readout_limit,
