@@ -6,6 +6,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
 from ._inspection import RowKey
+from .kernel import Kernel
 from .kernels import REGISTRY
 
 _FAMILIES = frozenset(kernel.name for kernel in REGISTRY)
@@ -32,10 +33,15 @@ class RoutingPolicy:
     families: frozenset[str] | None
     routes: frozenset[tuple[RowKey, Use]] = frozenset()
 
-    @property
-    def is_default(self) -> bool:
-        """Return whether neither a family allowlist nor a segment override applies."""
-        return self.families is None and not self.routes
+    def can_prefilter_single_gate(self, kernels: Mapping[str, Kernel]) -> bool:
+        """Use price bounds only with the default order and production fallbacks."""
+        # Sambe can refuse a row. The production chain still has DOP853,
+        # which accepts every valid row; replacement kernels need not.
+        return (
+            self.families is None
+            and not self.routes
+            and all(kernels.get(kernel.name) is kernel for kernel in REGISTRY)
+        )
 
     @classmethod
     def resolve(

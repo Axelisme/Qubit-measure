@@ -2,6 +2,7 @@
 
 from contextlib import ExitStack, closing
 from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
 from zcu_tools.device import DeviceManager
@@ -130,8 +131,8 @@ def test_preparation_hits_preserve_routes_for_later_acquires(
 
 
 @pytest.mark.parametrize("rebuild", [False, True])
-def test_cached_small_acquire_reselects_route_after_source_usage_grows(
-    rebuild, delayed_readout_template
+def test_cached_and_rebuilt_small_acquires_keep_their_route_after_a_large_one(
+    rebuild, delayed_readout_template, monkeypatch
 ):
     import numpy as np
     from zcu_tools.simulate.boundary import PulseEnvelope
@@ -166,6 +167,8 @@ def test_cached_small_acquire_reselects_route_after_source_usage_grows(
             replace(shaped, points=shaped.points + 2 * i) for i in range(80)
         ),
     )
+    evolve = Mock(wraps=routing.evolve)
+    monkeypatch.setattr(routing, "evolve", evolve)
     routes = []
     for clear in (False, True):
         source = FTFSource(settings(), DeviceManager(), soccfg=profile_soccfg("ftf"))
@@ -180,12 +183,14 @@ def test_cached_small_acquire_reselects_route_after_source_usage_grows(
             draw(source, large)
             if clear:
                 source.preparation_cache.clear()
+            evolve.reset_mock()
             draw(source, replace(small, sequence=9))
+            assert evolve.called == clear
             routes.append(source.evaluations[0].paths.segments_by_kernel)
         finally:
             source.close()
     assert routes[0] == routes[1]
-    assert routes[0].get("single_tone_gate") == 2
+    assert routes[0].get("shaped_sambe") == 2
 
 
 def test_history_sensitive_hit_reuses_policy_facts_without_prepare_or_put(
@@ -317,7 +322,7 @@ def test_mixed_cavity_drive_preparation_is_reused_across_acquires(monkeypatch):
         calls += 1
         return evolve(engine, model, batches, **kwargs)
 
-    # Acquire output cannot distinguish repricing that accepts from a hit that
+    # Acquire output cannot distinguish a successful reuse check from a hit that
     # falls back to evolution. Observe the public evolution handoff.
     monkeypatch.setattr(routing, "evolve", observe_evolve)
     with closing(

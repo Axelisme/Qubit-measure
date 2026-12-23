@@ -158,7 +158,7 @@ class SingleGateChoice:
     """Lowest estimated cold plan for one physical Sambe spectral family.
 
     keys: canonical keys selected for covariant gates; other rows retain Sambe.
-    uses: source-cumulative row count for this family's current keys.
+    uses: evolve-local row count for this family's current keys.
     gate_seconds: total mixed-plan build, playback and guard/key CPU estimate.
     sambe_seconds: all-Sambe cold CPU estimate for the same complete inventory.
     preferred: at least one canonical key uses a gate in the cheaper plan.
@@ -177,7 +177,7 @@ class GateCost:
 
     key: canonical playback key. scale: model dimension scaling for all costs.
     build: gate preparation at the minimum legal segment count, before scaling.
-    segments: quoted playback count, or zero if the guard refused the gate.
+    segments: playback count, or zero when refused or ruled out on price.
     sambe: variable Sambe playback per row, before scaling.
     """
 
@@ -188,7 +188,7 @@ class GateCost:
     sambe: float
 
     def price(self, count: int) -> tuple[float, float]:
-        """Return gate (infinite if refused) and variable Sambe prices for count rows."""
+        """Price count rows; a refused or cost-excluded gate costs infinity."""
         if not self.segments:
             return np.inf, self.scale * count * self.sambe
         build = self.build + 0.001 * (self.segments - MIN_GATE_SEGMENTS)
@@ -198,7 +198,7 @@ class GateCost:
 
 @dataclass(frozen=True)
 class GateFamilyCost:
-    """Exact cold quote for a complete spectral family.
+    """Cold quote for a complete spectral family.
 
     shared: Sambe construction price, charged once when any row uses Sambe.
     costs: priced key representatives, excluding rows waiving accuracy checks.
@@ -231,49 +231,18 @@ class GateFamilyCost:
         )
 
 
-@dataclass(frozen=True)
-class SingleGateLowerBound:
-    """Quote retained when even the minimum legal gate price loses to Sambe.
-
-    shared: the one-time Sambe build price.
-    minimum: the price of one key at the minimum legal gate segment count,
-        not an admission result or a measured price.
-    """
-
-    shared: float
-    minimum: GateCost
-
-    def choose(self, usage: Mapping[bytes, int]) -> SingleGateChoice | None:
-        """Return the all-Sambe choice if still provable at usage, else None."""
-        count = usage[self.minimum.key]
-        gate, variable = self.minimum.price(count)
-        sambe = self.shared + variable
-        # The exact quote uses the same arithmetic at a count of at least four
-        # segments. Still leave near-equal prices to the exact comparison.
-        if (
-            isfinite(gate)
-            and isfinite(sambe)
-            and gate > sambe
-            and not isclose(gate, sambe, rel_tol=8 * ulp(1.0))
-        ):
-            return SingleGateChoice((), count, sambe, sambe, False)
-        return None
-
-
-type SingleGateQuote = GateFamilyCost | SingleGateLowerBound
-
-
-def choose_single_gate_plans(
-    quotes: tuple[SingleGateQuote, ...], usage: Mapping[bytes, int]
-) -> tuple[SingleGateChoice, ...] | None:
-    """Resolve each complete-family quote, or return None if a bound expired."""
-    choices = []
-    for quote in quotes:
-        choice = quote.choose(usage)
-        if choice is None:
-            return None
-        choices.append(choice)
-    return tuple(choices)
+def _gate_cannot_win(minimum: GateCost, count: int, shared: float) -> bool:
+    """Prove that replacing this gate with Sambe beats even an all-gate plan."""
+    gate, variable = minimum.price(count)
+    # Even if no other key pays for Sambe, switching this key costs at most
+    # one shared build. Leave near ties to the exact family comparison.
+    sambe = shared + variable
+    return (
+        isfinite(gate)
+        and isfinite(sambe)
+        and gate > sambe
+        and not isclose(gate, sambe, rel_tol=8 * ulp(1.0))
+    )
 
 
 def _minimum_key_cost(
@@ -329,7 +298,7 @@ def _measure_key_cost(
 def populate_single_gate_plan(
     table: SegmentTable, source: ModelSource, plan: WorkPlan, budget: float = 1e-3
 ) -> tuple[SingleGateChoice, ...]:
-    """Choose cold plans using source-cumulative complete-acquire key usage.
+    """Choose cold plans using the complete key inventory of this evolve.
 
     Each canonical gate key pays its own numerically admitted build plus n-step
     playback, unless its lower bound already rules out an early offer. The
@@ -346,87 +315,67 @@ def populate_single_gate_plan(
     spectral build and fractional tail. Both alternatives scale cubically with
     dimension. The coefficients estimate relative CPU work, not numerical
     accuracy or resident-cache prices.
-    Source usage includes each distinct acquire content's complete row inventory
-    once. Identical content repeats have zero numerical playback and contribute
-    no extra amortization. Counts survive eviction; no future acquire or cache
-    warmth is consulted. Prefix/worker subsets borrow the fixed decision.
+    Gate builds expire after each evolve. Prefix and worker subsets borrow the
+    full decision; earlier evolves cannot amortize a new build.
     """
 
     def build() -> tuple[SingleGateChoice, ...]:
         inventory, families = single_gate_costs(table, source, plan, budget)
         if not inventory:
             return ()
-        history = source.history
-        usage = (
-            history.record_gate_usage(dict(inventory), content=plan.content_key)
-            if plan.history_mode == "record"
-            else history.projected_gate_usage(dict(inventory), content=plan.content_key)
-        )
-        choices = choose_single_gate_plans(families, usage)
-        if choices is None:
-            raise RuntimeError("single-tone gate quote expired during WorkPlan setup")
-        return choices
+        usage = dict(inventory)
+        if plan.history_mode == "record":
+            source.history.record_gate_usage(usage, content=plan.content_key)
+        return tuple(family.choose(usage) for family in families)
 
     return plan.fact(FactKey(("single-tone-gate-mixed-cold-v3", budget), tuple), build)
 
 
 def single_gate_costs(
     table: SegmentTable, source: ModelSource, plan: WorkPlan, budget: float
-) -> tuple[tuple[tuple[bytes, int], ...], tuple[SingleGateQuote, ...]]:
+) -> tuple[tuple[tuple[bytes, int], ...], tuple[GateFamilyCost, ...]]:
     """Publish complete-table key counts and quotes once, without recording usage.
 
-    For default routing, projected usage may justify retaining a lower-bound
+    For default routing, current usage may justify retaining a lower-bound
     quote instead of running a guard for price alone. Numerical failures from
     guards that do run propagate.
     """
 
-    def build() -> tuple[tuple[tuple[bytes, int], ...], tuple[SingleGateQuote, ...]]:
+    def build() -> tuple[tuple[tuple[bytes, int], ...], tuple[GateFamilyCost, ...]]:
         context = KernelContext(source, budget, plan)
         families = plan.ramp_families or plan_ramp_families(table, source, plan)
         if not families:
             return (), ()
         canonical = canonical_keys(table, context)
-        inventory: dict[bytes, int] = {}
-        quotes: list[SingleGateQuote] = []
+        # A key can appear in more than one spectral family.
+        inventory = Counter(
+            canonical[row] for family in families for row in family.rows
+        )
+        quotes: list[GateFamilyCost] = []
         for family in families:
             group: dict[tuple[bytes, bool], int] = {}
             for row in family.rows:
                 key = canonical[row]
-                inventory[key] = inventory.get(key, 0) + 1
                 if row not in plan.unchecked_rows:
                     group.setdefault((key, fixed_flux(table, row)), row)
             scale = (len(source.model(family.level).energies_ghz) / 16) ** 3
             shared = scale * 0.008
-            if (
-                plan.prefilter_single_gate
-                and not plan.unchecked_rows
-                and len(families) == len(inventory) == len(group) == 1
-            ):
-                (((key, _fixed), row),) = group.items()
+            costs = []
+            for (key, fixed), row in group.items():
                 minimum = _minimum_key_cost(
                     table, row, key, context, family.subdivisions
                 )
-                bound = SingleGateLowerBound(shared, minimum)
-                usage = source.history.projected_gate_usage(
-                    inventory, content=plan.content_key
-                )
-                if bound.choose(usage) is not None:
-                    quotes.append(bound)
-                    continue
-                costs = (_measure_key_cost(table, row, context, minimum),)
-            else:
-                costs = tuple(
-                    _measure_key_cost(
-                        table,
-                        row,
-                        context,
-                        _minimum_key_cost(
-                            table, row, key, context, family.subdivisions
-                        ),
-                    )
-                    for (key, _fixed), row in group.items()
-                )
-            quotes.append(GateFamilyCost(shared, costs))
+                if (
+                    plan.prefilter_single_gate
+                    and not plan.unchecked_rows
+                    and (key, not fixed) not in group
+                    and _gate_cannot_win(minimum, inventory[key], shared)
+                ):
+                    # Keep the Sambe row cost and its share of the family build.
+                    costs.append(replace(minimum, segments=0))
+                else:
+                    costs.append(_measure_key_cost(table, row, context, minimum))
+            quotes.append(GateFamilyCost(shared, tuple(costs)))
         return tuple(inventory.items()), tuple(quotes)
 
     return plan.fact(FactKey(("single-tone-gate-costs", budget), tuple), build)

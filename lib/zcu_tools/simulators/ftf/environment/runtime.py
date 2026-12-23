@@ -607,7 +607,7 @@ class FTFAcquire:
                     if dimension is None
                     else facts.evolution_source(dimension, modeling=self._modeling)
                 )
-                # Reprice the original solve shape before reusing its populations.
+                # Validate reuse against the model at the original solve dimension.
                 if routing.reuse(
                     model,
                     previous.routing_facts,
@@ -866,7 +866,7 @@ class FTFSource:
     Physical/numeric generation and engine replacement clear both caches before
     lookup. Adjust max_bytes between calls; zero disables preparation residency
     but not remembered dimensions. Cumulative builds counts cache misses; hits
-    counts lookups that find an entry, even if repricing requires a fresh evolve.
+    counts lookups that find an entry, even if the reuse check requires a fresh evolve.
     resident_bytes counts bytes retained by the cache, not by active sessions or
     callers. The cache retains no noisy results or request sampling identities.
     Successful reuse updates this acquire's numeric use and reemits report-only
