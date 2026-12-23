@@ -113,7 +113,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 **規則。** IR compiler 在成功編譯後發布不可變的 `compiled_stream`，包含優化前的 logical instructions、labels 及有限的結構標記。編譯器擁有快照，不借用可變的 module graph 或 observer callback；模擬 frontend 消費快照，不管理編譯或重跑 `_body()`。`SimulationAcquireMixin` 只對 `SimulationSoc` 走唯一的 compiled request builder，由它把編譯紀錄和 SoC routes 轉成 detached numeric request。物理 backend 不解讀 Program。Backend 的支援判準見 [ADR-0086〈支援格與模擬器邊界〉](0086-simulator-charter.md#支援格與模擬器邊界)。實機取數與 mixin 的依賴界線見 [ADR-0072〈真實 acquire 與模擬邊界〉](0072-module-boundaries.md#真實-acquire-與模擬邊界)。
 
-同一個 Program 重複取數時，只要有效輸入都沒變，就共用一份不可變的解譯結果，只換取樣身分。有一項不同，或不能證明相同，就重新解譯。每個 Program 自持最近一份，只對當次編譯有效，重新編譯與編譯失敗都讓它失效。Program 身分不足以證明有效，因為作者能在兩次取數之間直接改波形、envelope 或宣告。環境不持有它，也不計入環境的共享預算：不跨 Program 共用時，由環境持有不會多出重用機會。比對哪些輸入、何時丟棄，見[同一 Program 的重複取數](../../lib/zcu_tools/program/v2/simulation/README.md#同一-program-的重複取數)。
+同一個 Program 重複取數時，只要有效輸入都沒變，就共用一份不可變的解譯結果，只換取樣身分。有一項不同，或不能證明相同，就重新解譯。每個 Program 自持最近一份，只對當次編譯有效，重新編譯與編譯失敗都讓它失效。Program 身分不足以證明有效，因為作者能在兩次取數之間直接改波形、envelope 或宣告。環境不持有它，也不計入[環境的共享預算](../../lib/zcu_tools/simulators/README.md#preparation-cache)：不跨 Program 共用時，由環境持有不會多出重用機會。比對哪些輸入、何時丟棄，見[同一 Program 的重複取數](../../lib/zcu_tools/program/v2/simulation/README.md#同一-program-的重複取數)。
 
 支援按指令效果而定，不按 macro 名稱或來源。Frontend 核對結構標記與指令，不從無標記跳轉猜控制流，也不提供舊 frontend fallback。Sweep 點各自執行；shot 內的非 sweep 迴圈維持指令順序，不把它展成 sweep 點。[IR 快照](../../lib/zcu_tools/program/v2/ir/README.md#pre-optimization-compile-snapshot)記標記、位址與重編譯；[compiled request builder](../../lib/zcu_tools/program/v2/simulation/README.md#compiled-request-builder)記 admission、lane、FIFO 和獨立 shot 的限制；request 的整數時基見 [ADR-0084〈時間契約〉](0084-simulation-integer-time-base.md#時間契約)。
 

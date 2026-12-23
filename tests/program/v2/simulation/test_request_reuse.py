@@ -116,7 +116,28 @@ def memory_delay() -> Setup:
     return program(body, initialize, reps=1)
 
 
-def table_branches() -> Setup:
+def branched_sweep() -> Setup:
+    """Play a second generator at one of three sweep points only."""
+
+    def initialize(prog):
+        prog.add_loop("scan", 3)
+        prog.declare_gen(1, nqz=1)
+        prog.add_pulse(
+            1, "drive", style="const", freq=80, phase=0, gain=0.2, length=0.1
+        )
+
+    def body(prog):
+        with prog.branch(by="scan", align_timeline=False) as branch, branch.case(1):
+            prog.pulse(1, "drive")
+        prog.pulse(0, "p", t=0)
+        prog.trigger([0], t=0)
+
+    return program(
+        body, initialize, trigger_time=None, n_readouts=2, routes=((0, 0), (1, 1))
+    )
+
+
+def table_selected_pulses() -> Setup:
     """Sweep a table that selects a pulse in every pass of an inner loop."""
     env = white_noise(load_soccfg(n_gens=2), std_adc=0, seed=4, routes=((0, 0), (1, 0)))
     waveform = ConstWaveformCfg(length=0.1)
@@ -182,7 +203,14 @@ def native_readout() -> Setup:
 @pytest.mark.parametrize("traces", [False, True])
 @pytest.mark.parametrize(
     "setup",
-    [swept_envelope, memory_delay, table_branches, mux_tones, native_readout],
+    [
+        swept_envelope,
+        memory_delay,
+        branched_sweep,
+        table_selected_pulses,
+        mux_tones,
+        native_readout,
+    ],
 )
 def test_repeated_acquire_shares_read_only_controls_equal_to_a_fresh_decode(
     setup: Callable[[], Setup], traces: bool
@@ -197,53 +225,58 @@ def test_repeated_acquire_shares_read_only_controls_equal_to_a_fresh_decode(
         second.templates[0].readouts[0].trigger_ticks[0] = 0
 
 
-def halve_envelope(prog, _env) -> None:
+def halve_envelope(prog) -> None:
     table = prog.envelopes[0]["envs"]
     next(iter(table.values()))["data"][:, 0] //= 2
 
 
-def halve_wave_gain(prog, _env) -> None:
+def halve_wave_gain(prog) -> None:
     prog.waves[prog.wave2idx[prog.list_pulse_waveforms("p")[0]]].gain.start //= 2
 
 
-def shorten_readout(prog, _env) -> None:
+def shorten_readout(prog) -> None:
     prog.ro_chs[0]["length"] -= 8
 
 
-def lengthen_relax(prog, _env) -> None:
+def lengthen_relax(prog) -> None:
     prog.relax_delay += 1
 
 
-def lengthen_final_delay(prog, _env) -> None:
+def lengthen_final_delay(prog) -> None:
     prog.final_delay += 1
 
 
-def add_repetition(prog, _env) -> None:
+def add_repetition(prog) -> None:
     prog.loop_dict["reps"] += 1
     prog.loop_dims[0] += 1
 
 
-def move_average_axis(prog, _env) -> None:
+def move_average_axis(prog) -> None:
     prog.avg_level = 1
 
 
-def halve_board_full_scale(prog, _env) -> None:
+def halve_board_full_scale(prog) -> None:
     prog.soccfg["gens"][0]["maxv"] //= 2
 
 
-def double_readout_clock(prog, _env) -> None:
+def double_readout_clock(prog) -> None:
     prog.soccfg["readouts"][0]["f_output"] *= 2
 
 
-def lengthen_memory_delay(prog, _env) -> None:
+def rebind_doubled_core_clock(prog) -> None:
+    prog.tproccfg = {**prog.tproccfg, "f_time": prog.tproccfg["f_time"] * 2}
+
+
+def lengthen_memory_delay(prog) -> None:
+    # QICK builds the DMEM image through this method, so programs may replace it.
     prog.compile_datamem = lambda: np.array([80], dtype=np.int32)
 
 
-def halve_tone_gain(prog, _env) -> None:
+def halve_tone_gain(prog) -> None:
     prog.gen_chs[0]["mux_tones"][1]["gain_rounded"] /= 2
 
 
-def select_next_readout_image(prog, _env) -> None:
+def select_next_readout_image(prog) -> None:
     # Moving the reference by one ADC DDS period keeps every register word.
     parameter = prog.pulses["swept"].params["freq"]
     while parameter.raw_param is None:
@@ -251,23 +284,23 @@ def select_next_readout_image(prog, _env) -> None:
     parameter.raw_param.offset += 2**32
 
 
-def turn_static_readout_phase(prog, _env) -> None:
+def turn_static_readout_phase(prog) -> None:
     prog.ro_chs[4]["ro_config"]["phase_rounded"] += 90
 
 
-def move_static_readout_frequency(prog, _env) -> None:
+def move_static_readout_frequency(prog) -> None:
     prog.ro_chs[4]["freq"] += 10
 
 
-def use_opposite_downconversion(prog, _env) -> None:
+def use_opposite_downconversion(prog) -> None:
     prog.FLIP_DOWNCONVERSION = not prog.FLIP_DOWNCONVERSION
 
 
-def use_relative_frequencies(prog, _env) -> None:
+def use_relative_frequencies(prog) -> None:
     prog.ABSOLUTE_FREQS = not prog.ABSOLUTE_FREQS
 
 
-def delay_native_trigger(prog, _env) -> None:
+def delay_native_trigger(prog) -> None:
     trigger = next(i for i in prog.prog_list if i["CMD"] == "DPORT_WR")
     trigger["TIME"] = "@8"
 
@@ -286,6 +319,7 @@ def delay_native_trigger(prog, _env) -> None:
         (swept_envelope, select_next_readout_image),
         (swept_envelope, use_opposite_downconversion),
         (memory_delay, lengthen_memory_delay),
+        (memory_delay, rebind_doubled_core_clock),
         (mux_tones, halve_tone_gain),
         (mux_tones, turn_static_readout_phase),
         (mux_tones, move_static_readout_frequency),
@@ -295,12 +329,12 @@ def delay_native_trigger(prog, _env) -> None:
     ],
 )
 def test_input_changed_without_recompiling_is_decoded_again(
-    setup: Callable[[], Setup], change: Callable[[object, SimulationEnvironment], None]
+    setup: Callable[[], Setup], change: Callable[[object], None]
 ):
     prog, env = setup()
     first = acquired(prog, env)
     before = played(first)
-    change(prog, env)
+    change(prog)
     later = acquired(prog, env)
 
     assert content(later) == content(decoded(prog, env, later))
@@ -371,6 +405,24 @@ def test_failed_decode_leaves_nothing_to_reuse():
     with pytest.raises(ValueError, match="zero-read declaration"):
         acquired(prog, env)
     prog.ro_chs[0]["trigs"] = triggers
+    later = acquired(prog, env)
+
+    assert not shares_controls(first, later)
+    assert played(first) == played(later)
+
+
+def test_unreadable_inputs_leave_nothing_to_reuse():
+    prog, env = memory_delay()
+    first = acquired(prog, env)
+    read_memory = prog.compile_datamem
+
+    def fail():
+        raise RuntimeError("no memory image")
+
+    prog.compile_datamem = fail
+    with pytest.raises(RuntimeError, match="no memory image"):
+        acquired(prog, env)
+    prog.compile_datamem = read_memory
     later = acquired(prog, env)
 
     assert not shares_controls(first, later)

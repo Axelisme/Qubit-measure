@@ -53,13 +53,13 @@ Mux 從編譯後的 mixmux tone words 產生同 generator 的同時事件，對�
 
 ### 同一 Program 的重複取數
 
-解譯結果只看編譯後的輸入，和取樣身分無關。因此 [`SimulationAcquireMixin`](mixin.py) 在 Program 上留一份[模板](_request_template.py)：解譯好的 request，加上當時輸入的副本。下次取數先比對輸入，全部相同就沿用模板，只換 `root_seed`、`sequence` 和 `rng_version`；有一項不同就丟掉模板重新解譯。
+解譯結果只看編譯後的輸入，和取樣身分無關。因此 [`SimulationAcquireMixin`](mixin.py) 在 Program 上留著最近一次解譯好的 request，加上當時輸入的副本。下次取數先比對輸入，全部相同就沿用，只換 `root_seed`、`sequence` 和 `rng_version`；有一項不同就丟掉舊結果重新解譯。
 
-- **比對的輸入。** 編譯紀錄、waveform words、DMEM、envelope 樣本、generator 與 ADC 宣告、loops 與資料 layout、板子設定、具名讀出 config 的頻率、每發等待、頻率慣例、SoC routes 和取數模式。無法辨認的型別視為不同。Builder 若新讀 Program 的一個值，就要同時加進 `compiled_inputs`，否則改了那個值仍會播放舊內容。
-- **丟棄的時機。** 每次實際編譯一開始就清除，解譯失敗也不留。模板隨 Program 釋放，不引用 Program、結果、取消查詢或環境狀態，也不跨 Program 共用。
-- **唯讀陣列。** 前後幾次 request 共用同一份 `TimelineTemplate`，其陣列為唯讀，改寫會拋 `ValueError`。
+- **比對的輸入。** Builder 從 Program、板子和 SoC routes 讀的每個值，都要列在 [`compiled_inputs`](_request_inputs.py)。Builder 新讀一個值，就同時加進去，否則改了那個值仍會播放舊內容。無法辨認的型別視為不同。
+- **丟棄的時機。** 每次實際編譯一開始就清除。比對或解譯失敗也不留。解譯結果隨 Program 釋放，不引用 Program、結果、取消查詢或環境狀態。
+- **唯讀陣列。** 前後幾次 request 共用同一批點模板的陣列。Builder 交出時已設為唯讀，改寫會拋 `ValueError`。
 
-直接呼叫 `build_compiled_request` 一律重新解譯。模板歸 Program 的理由見 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](../../../../../docs/adr/0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)。
+直接呼叫 `build_compiled_request` 一律重新解譯。由 Program 而不是環境持有的理由，見 [ADR-0083〈Compiled snapshot 與 simulation 入口〉](../../../../../docs/adr/0083-program-macros-and-timelines.md#compiled-snapshot-與-simulation-入口)。
 
 ### Output amplitude scale
 
@@ -122,6 +122,6 @@ Binding 使用環境提供的 [`ExperimentClock`](../../../utils/README.md#實�
 
 ### Raw materialization timing
 
-[`SimulationCallbacks.on_end`](binding.py) 收一次已入序號的 `AcquireOutcome`，在清理後、釋放 admission 前。`rounds` 是曾捕捉的輸入，包含後來執行失敗的輪。`complete=True` 代表 acquire body 正常返回，包括有結果的提前停止，不表示完成所有預定輪。整體 `wall_s` 不含 readiness、`on_begin` 和 observer。`compile_wall_s` 算取得這次 request 的時間：重新解譯，或[比對輸入後沿用模板](#同一-program-的重複取數)；`materialize_wall_s` 只算 acquire 內 raw 生成及 detach，兩者都計失敗呼叫，沒有嘗試則是 `None`，實測零仍是零。
+[`SimulationCallbacks.on_end`](binding.py) 收一次已入序號的 `AcquireOutcome`，在清理後、釋放 admission 前。`rounds` 是曾捕捉的輸入，包含後來執行失敗的輪。`complete=True` 代表 acquire body 正常返回，包括有結果的提前停止，不表示完成所有預定輪。整體 `wall_s` 不含 readiness、`on_begin` 和 observer。`compile_wall_s` 算取得這次 request 的時間：重新解譯，或[比對輸入後沿用上次的結果](#同一-program-的重複取數)；`materialize_wall_s` 只算 acquire 內 raw 生成及 detach，兩者都計失敗呼叫，沒有嘗試則是 `None`，實測零仍是零。
 
 稍後 `get_raw()` 物化成功可由 `on_materialize` 另報原 `acquire_id` 和耗時；`get_shot_result()` 等結果組裝成功才發通知，組裝時間不算物化。普通 observer `Exception` 最多警告一次，不蓋過取數錯誤；`BaseException` 傳出但仍釋放 admission。省略 observers 可略過對應計時。Binding 的 seed、backend/RNG 版本和每輪輸入用於診斷，不寫入一般 Run、GUI 或 MCP metadata；另存工件見 [Simulators〈Debug capture〉](../../../simulators/README.md#debug-capture)。

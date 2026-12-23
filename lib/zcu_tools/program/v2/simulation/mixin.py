@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager
+from dataclasses import replace
 from inspect import Signature, signature
 from threading import Event
 from typing import Literal, overload
@@ -28,7 +29,6 @@ from zcu_tools.simulate.boundary import (
 
 from ..ir import CompiledStream, IRCompileMixin
 from ._native_compile import NativeCompileObserver
-from ._request_template import RequestTemplate, compiled_inputs
 from .binding import SimulationBinding
 from .result import IntegratedRound, RawShots
 from .soc import SimulationSoc
@@ -66,11 +66,12 @@ class SimulationAcquireMixin(AveragerProgramV2):
     _deferred_raw_notifications: list[Callable[[], None]] | None = None
 
     _native_observer: NativeCompileObserver | None = None
-    _request_template: RequestTemplate | None = None
+    # The compiled inputs of the latest acquire and the request decoded from them.
+    _last_decode: tuple[tuple[object, ...], AcquireRequest] | None = None
 
     def _init_declarations(self) -> None:
         # QICK starts every actual compile here, including one that later fails.
-        self._request_template = None
+        self._last_decode = None
         super()._init_declarations()
 
     def make_program(self) -> None:
@@ -426,25 +427,30 @@ class SimulationAcquireMixin(AveragerProgramV2):
         self, soc: SimulationSoc, mode: AcquisitionMode, sequence: int
     ) -> AcquireRequest:
         """Decode this Program, or reuse its last decode when no input changed."""
+        from ._request_inputs import compiled_inputs
         from .compiled import build_compiled_request
 
         binding = soc.binding
         self.compile()
+        # Take the last decode out first, so any failure below leaves none to reuse.
+        last, self._last_decode = self._last_decode, None
         inputs = compiled_inputs(
             self, self.simulation_compiled_stream(), mode, soc.routes
         )
-        template = self._request_template
-        if template is None or template.inputs != inputs:
-            # Drop the old one first, so a failed decode leaves nothing to reuse.
-            self._request_template = None
-            template = RequestTemplate(
-                inputs,
-                build_compiled_request(
-                    self, mode, binding, sequence, routes=soc.routes
-                ),
+        if last is not None and last[0] == inputs:
+            request = replace(
+                last[1],
+                root_seed=binding.root_seed,
+                sequence=sequence,
+                rng_version=binding.rng_version,
             )
-            self._request_template = template
-        return template.bind(binding.root_seed, sequence, binding.rng_version)
+        else:
+            last = None  # Release the old controls before decoding new ones.
+            request = build_compiled_request(
+                self, mode, binding, sequence, routes=soc.routes
+            )
+        self._last_decode = (inputs, request)
+        return request
 
     @contextmanager
     def _simulation_call(
