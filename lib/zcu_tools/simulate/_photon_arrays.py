@@ -14,7 +14,7 @@ def _array[T: np.generic](
     archive: ZipFile, name: str, dtype: type[T], shape: tuple[int, ...] | None
 ) -> NDArray[T]:
     # Do not let an untrusted NPY shape allocate memory before checking the
-    # actual byte count. Only the one-dimensional crossing count can vary.
+    # actual byte count. Only the grid length and crossing count can vary.
     raw = archive.read(f"{name}.npy")
     stream = BytesIO(raw)
     if read_magic(stream) != (1, 0):
@@ -24,7 +24,7 @@ def _array[T: np.generic](
         raise ValueError("unexpected photon column format")
     if shape is None:
         if len(dimensions) != 1:
-            raise ValueError("expected a vector of crossing indices")
+            raise ValueError("expected a vector of nodes or crossings")
     elif dimensions != shape:
         raise ValueError("unexpected photon column dimensions")
     if prod(dimensions) * kind.itemsize != len(raw) - stream.tell():
@@ -40,16 +40,18 @@ def _array[T: np.generic](
 class PhotonArrays:
     """Numeric-only snapshot for one cavity, in increasing photon grid order.
 
-    grid: padded mean photons, starting at zero. decay: nonnegative extra
-    rates per ns [node, source, target]. left/right: ordered DC state pairs,
-    one per crossing. centers, gaps, slopes: positive crossing photons, GHz,
-    and GHz per photon. values/modes: drive eigenvalues in GHz and unitary
+    grid: mean photons per node, starting at zero. decay: nonnegative extra
+    rates per ns [node, source, target]. Each crossing has one entry in node
+    (the node ending its grid interval, nondecreasing), left/right (its ordered
+    DC state pair), centers, gaps and slopes (positive photons, GHz and GHz per
+    photon). values/modes: drive eigenvalues in GHz and unitary
     eigenvectors in columns. quasi/vectors: final Floquet branch GHz and
     corresponding normalized columns for resuming the sweep.
     """
 
     grid: NDArray[np.float64]
     decay: NDArray[np.float32]
+    node: NDArray[np.intp]
     left: NDArray[np.intp]
     right: NDArray[np.intp]
     centers: NDArray[np.float64]
@@ -59,6 +61,11 @@ class PhotonArrays:
     modes: NDArray[np.complex128]
     quasi: NDArray[np.float64]
     vectors: NDArray[np.complex128]
+
+    @property
+    def nbytes(self) -> int:
+        """Total bytes of the arrays."""
+        return sum(array.nbytes for array in vars(self).values())
 
     def encode(self) -> bytes:
         """Return an uncompressed NPZ of these numeric columns in little endian."""
@@ -78,8 +85,9 @@ class PhotonArrays:
     ) -> "PhotonArrays | None":
         """Restore read-only arrays or return None for a malformed snapshot.
 
-        The store bounds payload bytes. Supply the exact expected photon grid,
-        retained state count and bare frequency in GHz for the current key.
+        The store bounds payload bytes. Supply the model's complete photon grid,
+        retained state count and bare frequency in GHz for the current key. The
+        snapshot may stop at any node of that grid.
         """
         try:
             with ZipFile(BytesIO(payload)) as archive:
@@ -94,7 +102,7 @@ class PhotonArrays:
                     return None
                 if sum(item.file_size for item in members) > len(payload):
                     return None
-                data = cls._read(archive, len(grid), states)
+                data = cls._read(archive, states)
         except (
             BadZipFile,
             EOFError,
@@ -104,16 +112,23 @@ class PhotonArrays:
             OverflowError,
         ):
             return None
-        if not np.array_equal(data.grid, grid) or not data._valid(states, frequency):
+        nodes = len(data.grid)
+        if (
+            nodes == 0
+            or not np.array_equal(data.grid, grid[:nodes])
+            or not data._valid(states, frequency)
+        ):
             return None
         return data
 
     @classmethod
-    def _read(cls, archive: ZipFile, nodes: int, states: int) -> "PhotonArrays":
+    def _read(cls, archive: ZipFile, states: int) -> "PhotonArrays":
+        grid = _array(archive, "grid", np.float64, None)
         left = _array(archive, "left", np.intp, None)
         return cls(
-            _array(archive, "grid", np.float64, (nodes,)),
-            _array(archive, "decay", np.float32, (nodes, states, states)),
+            grid,
+            _array(archive, "decay", np.float32, (len(grid), states, states)),
+            _array(archive, "node", np.intp, left.shape),
             left,
             _array(archive, "right", np.intp, left.shape),
             _array(archive, "centers", np.float64, left.shape),
@@ -127,14 +142,18 @@ class PhotonArrays:
 
     def _valid(self, states: int, frequency: float) -> bool:
         pairs = (self.left >= 0) & (self.left < self.right) & (self.right < states)
+        if np.any((self.node <= 0) | (self.node >= len(self.grid))):
+            return False
         crossings = (
             (self.centers > 0)
-            & (self.centers <= self.grid[-1])
+            & (self.centers >= self.grid[self.node - 1])
+            & (self.centers <= self.grid[self.node])
             & (self.gaps > 0)
             & (self.slopes > 0)
         )
         return bool(
             pairs.all()
+            and np.all(np.diff(self.node) >= 0)
             and crossings.all()
             and np.all(self.decay >= 0)
             and not self.decay[0].any()

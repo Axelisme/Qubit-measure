@@ -80,12 +80,12 @@ def timeline_layout(
 
 
 class _NativeLimit:
-    """First evolve sets BLAS=1; the last restores the caller's native state.
+    """The first user sets BLAS=1; the last restores the caller's native state.
 
     Threadpoolctl modifies process-global state. Keep entry/exit transitions under
-    one lock, but release it while evolves work so independent engines can overlap.
-    This coordinates evolution calls, not external threadpoolctl users: callers
-    must not independently change native limits while evolution is active.
+    one lock, but release it while the users work so that they can overlap. Users
+    are evolves and photon table growth, not external threadpoolctl calls: callers
+    must not independently change native limits while either is active.
     """
 
     def __init__(self) -> None:
