@@ -7,6 +7,8 @@ from zcu_tools.simulate import adc
 from zcu_tools.simulate.boundary import SamplingIdentity
 
 _IDENTITY = SamplingIdentity(52)
+# Measured from this sample, every later time in these windows rounds to one value.
+_DISTANT_NS = -(2.0**70)
 
 
 def _line(frequencies, rates, receiver):
@@ -40,7 +42,7 @@ def _sample_sums(chain, batches, reps):
 
 @pytest.mark.parametrize(
     ("lookback", "samples"),
-    [((), 40), ((), 3000), ((-(2.0**60),), 40)],
+    [((), 40), ((), 3000), ((_DISTANT_NS,), 40)],
     ids=["short-window", "long-window", "distant-lookback"],
 )
 @pytest.mark.parametrize("cavities", ["scalar", "coupled", "coalescent"])
@@ -56,7 +58,6 @@ def test_jumped_sums_match_every_sample(cavities, lookback, samples):
     rates = np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]]) * 3 / window
     # The large gain keeps the sums' relative error visible in the integers.
     line = _line(frequencies, rates, adc.Receiver(gain=2.0**40, phase_rad=0.3))
-    # Measured from the distant sample, all later times round to the same value.
     times = np.append(lookback, 10 + 2.0 * np.arange(samples))
     event = adc.ReadoutEvent(
         (adc.ReadoutPulse(0.0, window, 0.8 + 0.2j, 6.001),),
@@ -93,25 +94,25 @@ def test_jumped_sums_use_each_samples_own_demodulation_phase():
     assert_array_equal(prepared.bind(_IDENTITY).materialize(reps, 0)[0], expected)
 
 
-@pytest.mark.parametrize(
-    "first_age", [0.0, 0.1], ids=["same-gaps", "gaps-differ-in-last-bit"]
-)
-def test_table_reuse_keeps_every_bit_of_the_sums(first_age):
+@pytest.mark.parametrize("step", [3.0, 2.0], ids=["same-gaps", "different-gaps"])
+def test_table_reuse_keeps_every_bit_of_the_sums(step):
     line = _line(
         np.array([[6.0, 6.01], [6.004, 6.01], [5.996, 6.01]]),
         np.array([[0, 1, 0], [0, 0, 1], [1, 0, 0]]) * 1e-3,
         # The integers carry every bit of sums beyond 2**53.
         adc.Receiver(gain=2.0**48),
     )
-    # Both windows hold the same sample ages. From 0.1 ns, rounding at the later
-    # start changes some gaps between samples, so the windows need separate tables.
-    ages = first_age + np.arange(0.0, 3000.0, 3.0)
+    # With equal gaps the two windows can share a table. With different gaps they
+    # still agree on every time measured from their first sample, yet must not.
     events = tuple(
         adc.ReadoutEvent(
             (adc.ReadoutPulse(start, start + 3010.0, 0.8 + 0.2j, 6.0),),
-            (adc.SampleGrid(start + ages, 6.0),),
+            (adc.SampleGrid(np.append(_DISTANT_NS, start + ages), 6.0),),
         )
-        for start in (0.0, 8192.0)
+        for start, ages in (
+            (0.0, 3.0 * np.arange(1000)),
+            (8192.0, step * np.arange(1000)),
+        )
     )
     chain, batches = _inputs(line, events, np.array([0.2, 0.5, 0.3]))
     reps = 32
