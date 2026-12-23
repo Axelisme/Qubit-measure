@@ -35,9 +35,9 @@ FLAT_MODES = types.NamedTuple(
 
 
 @warmup_njit("(FLAT_MODES, float64[::1], complex128[::1])", nogil=True)
-def _memory_tails(modes, elapsed, oscillator):
+def _memory_tails(modes, gaps, oscillator):
     states, count = modes.decay.shape
-    samples = len(elapsed)
+    samples = len(oscillator)
     rows = np.zeros((states, samples + 1, count), np.complex128)
     for state in range(states):
         for mode in range(count):
@@ -45,7 +45,7 @@ def _memory_tails(modes, elapsed, oscillator):
             tail = 0j
             for i in range(samples - 1, -1, -1):
                 if i + 1 < samples:
-                    tail *= np.exp(-decay * (elapsed[i + 1] - elapsed[i]))
+                    tail *= np.exp(-decay * gaps[i])
                 tail += oscillator[i] * modes.scattering[state, mode]
                 rows[state, i, mode] = tail
     return rows
@@ -162,20 +162,19 @@ class RawLine:
 
         Return (state, sample+1, mode) rows. Row i takes sample i as time zero,
         so every term decays, however long the grid is. The last row is zero.
-        The oscillator still uses absolute time. Windows with the same elapsed
-        times and oscillator bits share one read-only table, so build it from
-        those elapsed times alone. Only the live line's own cached basis can
-        share. Stop admitting new rows at the byte cap.
+        The oscillator still uses absolute time. Windows with the same bits in
+        their sample gaps and oscillator share one read-only table. Only the live
+        line's own cached basis can share. Stop admitting new rows at the byte cap.
         """
-        elapsed = times - times[0]
+        gaps = np.diff(times)
         if times.dtype != np.float64 or oscillator.dtype != np.complex128:
-            return _memory_tails(modes, elapsed, oscillator)
-        key = elapsed.tobytes(), oscillator.tobytes()
+            return _memory_tails(modes, gaps, oscillator)
+        key = gaps.tobytes(), oscillator.tobytes()
         with self._lock:
             shared_basis = self._modes is modes
             if shared_basis and (cached := self._tails.get(key)) is not None:
                 return cached
-        rows = _memory_tails(modes, elapsed, oscillator)
+        rows = _memory_tails(modes, gaps, oscillator)
         if shared_basis:
             cost = sum(map(len, key)) + rows.nbytes
             with self._lock:
