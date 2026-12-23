@@ -43,7 +43,7 @@ from zcu_tools.resources.record_table import (
     resolve_record_flux,
     validate_record_table_v2,
 )
-from zcu_tools.simulate.fluxonium import calculate_energy_vs_flx
+from zcu_tools.simulate.fluxonium import calculate_energy_vs_flux
 ```
 
 ```python
@@ -159,7 +159,7 @@ fig.show()
 # Flux dependence
 
 ```python
-_, energies = calculate_energy_vs_flx(
+_, energies = calculate_energy_vs_flux(
     params, flxs, spectrum_data=spectrum_data, evals_count=30, cutoff=60
 )
 ```

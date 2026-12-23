@@ -259,7 +259,6 @@ class AnalysisExecution:
         self._snapshot = snapshot
         self._connection = connection
         self._session = session
-        self._session_closed = closed
         self._closed = closed
         self._invalidated = invalidated
         self._condition = Condition()
@@ -269,29 +268,6 @@ class AnalysisExecution:
         self._gui_cancel: GuiCancel | None = None
         self._cancel_in_flight = False
         self._read_policy = AnalysisReadPolicy()
-
-    def bind_continuation(
-        self, closed: Event, *, condition: Condition | None = None
-    ) -> None:
-        """Bind a recipe-local close event before native start admission.
-
-        closed is owned by the recipe driver, which sets it and calls wake before
-        joining its worker. condition optionally shares the driver's local wake
-        condition for progress and completion; None keeps this owner's condition.
-        The session close event remains effective too. Raise ValueError after
-        admission, receipt or completion start; no GUI request or background worker
-        is created. Standalone callers need not bind one.
-        """
-        with self._condition:
-            if (
-                self._completion_started
-                or self._snapshot.op is not None
-                or self._snapshot.start.status != "not_started"
-            ):
-                raise ValueError("Cannot rebind an admitted analysis lifetime")
-            self._closed = closed
-            if condition is not None:
-                self._condition = condition
 
     def snapshot(self) -> ExecutionSnapshot:
         with self._condition:
@@ -374,7 +350,7 @@ class AnalysisExecution:
     def admit_start(self) -> None:
         """Mark ambiguity at dispatch, not when the execution is registered."""
         with self._condition:
-            if self._closed.is_set() or self._session_closed.is_set():
+            if self._closed.is_set():
                 raise GuiRpcError("MCP session is closed", reason="session_closed")
             if self._snapshot.cancel_requested:
                 raise _ContinuationCancelled
@@ -433,8 +409,13 @@ class AnalysisExecution:
         if completion already started or no receipt exists; worker start failure
         is retained as a failed snapshot rather than losing the admitted operation.
         """
-        self._claim_completion()
-        if self._closed.is_set() or self._session_closed.is_set():
+        with self._condition:
+            if self._completion_started:
+                raise ValueError("analysis completion already started")
+            if self._snapshot.op is None:
+                raise ValueError("analysis completion needs an operation receipt")
+            self._completion_started = True
+        if self._closed.is_set():
             self._fail(GuiRpcError("MCP session is closed", reason="session_closed"))
             return
         thread = Thread(target=self._run, name=self._snapshot.execution)
@@ -444,30 +425,6 @@ class AnalysisExecution:
             self._fail(GuiRpcError(str(exc), reason="worker_start_failed"))
         else:
             self._thread = thread
-
-    def complete_in_current_worker(self) -> ExecutionSnapshot:
-        """Observe and capture this analysis synchronously on the calling worker.
-
-        Use only for a registry execution admitted with start_worker=False and a
-        known operation receipt. This performs the same operation wait,
-        result/image/writeback capture and failure isolation as background start.
-        Return a detached terminal snapshot, including failures and cancellation.
-        The caller owns this worker's join before session close returns. Raise
-        ValueError if completion already started or no operation receipt exists.
-        Recipe drivers use this to avoid a second waiting worker; standalone
-        analyses keep their ordinary background start.
-        """
-        self._claim_completion()
-        self._run()
-        return self.snapshot()
-
-    def _claim_completion(self) -> None:
-        with self._condition:
-            if self._completion_started:
-                raise ValueError("analysis completion already started")
-            if self._snapshot.op is None:
-                raise ValueError("analysis completion needs an operation receipt")
-            self._completion_started = True
 
     def wake(self) -> None:
         """Wake local native-wait pacing after cancellation or lifetime close."""
@@ -485,7 +442,7 @@ class AnalysisExecution:
 
     def _admit(self, phase: ExecutionPhase) -> None:
         with self._condition:
-            if self._closed.is_set() or self._session_closed.is_set():
+            if self._closed.is_set():
                 raise GuiRpcError("MCP session is closed", reason="session_closed")
             if phase != "operation" and self._snapshot.cancel_requested:
                 raise _ContinuationCancelled
@@ -699,19 +656,13 @@ class AnalysisExecutions:
         tab: str,
         stage: AnalysisStage,
         started: dict[str, Any] | None = None,
-        *,
-        start_worker: bool = True,
     ) -> AnalysisExecution:
         """Register one analysis completion on the fixed connection/tab/stage.
 
         started is the native start receipt, or None before admission. Retain
-        receipts even when close wins.
-        start_worker=True starts background observation when a receipt is known.
-        False only registers it; its recipe worker must call the returned owner's
-        complete_in_current_worker and join before session PNG cleanup. Existing
-        operation IDs return their existing owner without starting another worker.
-        For recipe-local close, bind_continuation before native admission; session
-        close remains effective regardless of that additional lifetime.
+        receipts even when close wins. A known receipt starts background
+        observation; without one, accept_start does. Existing operation IDs return
+        their existing owner without starting another worker.
         """
         with self._lock:
             op = started["handle"] if started is not None else None
@@ -737,22 +688,16 @@ class AnalysisExecutions:
             self._by_id[execution.snapshot().execution] = execution
             if op is not None:
                 self._by_op[op] = execution
-                if start_worker:
-                    execution.start()
+                execution.start()
             return execution
 
     def accept_start(
-        self,
-        execution: AnalysisExecution,
-        started: dict[str, Any],
-        *,
-        start_worker: bool = True,
+        self, execution: AnalysisExecution, started: dict[str, Any]
     ) -> None:
-        """Bind a late native receipt to its registered completion owner.
+        """Bind a late native receipt to its registered owner and start observing.
 
-        start_worker=False leaves observation to complete_in_current_worker;
-        otherwise start the ordinary background worker. Conflicting operation
-        ownership raises GuiRpcError. This never creates a second owner.
+        Conflicting operation ownership raises GuiRpcError. This never creates a
+        second owner.
         """
         with self._lock:
             op = started["handle"]
@@ -763,8 +708,7 @@ class AnalysisExecutions:
                     reason="incompatible_wire",
                 )
             self._by_op[op] = execution
-            if start_worker:
-                execution.start()
+            execution.start()
 
     def for_op(self, op: int) -> AnalysisExecution | None:
         """Find an existing completion owner without creating a new job."""

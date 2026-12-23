@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, TypeAlias
 
+from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.experiment.records import RunRecord
@@ -12,7 +13,6 @@ from zcu_tools.gui.app.measure.adapter import (
     Analysis,
     AnalyzeRequest,
     Guide,
-    ParamMeta,
 )
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.plotting.plots import Plots
@@ -36,15 +36,30 @@ class MistFluxDepParams:
     """
 
     flux_half: Annotated[
-        float | None, ParamMeta(label="Half-flux bias (device units)")
+        float | None,
+        FieldMeta(
+            label="Half-flux bias",
+            unit="flux device unit",
+            description="Set it with Flux period to label the axis in Φ₀; leave either blank to keep device values.",
+        ),
     ] = None
     flux_period: Annotated[
-        float | None, ParamMeta(label="Flux period (device units / Φ₀)")
+        float | None,
+        FieldMeta(
+            label="Flux period",
+            unit="flux device unit / Φ₀",
+            description="Set it with Half-flux bias to label the axis in Φ₀; leave either blank to keep device values.",
+        ),
     ] = None
     ac_coeff: Annotated[
-        float | None, ParamMeta(label="Photon number / gain squared")
+        float | None,
+        FieldMeta(
+            label="Photon number / gain squared",
+            unit="photons / (a.u.)²",
+            description="Enter a separately calibrated coefficient to plot photon number, or leave blank to plot gain.",
+        ),
     ] = None
-    auto_range: Annotated[bool, ParamMeta(label="Full acquired range")] = True
+    auto_range: Annotated[bool, FieldMeta(label="Full acquired range")] = True
 
 
 @dataclass

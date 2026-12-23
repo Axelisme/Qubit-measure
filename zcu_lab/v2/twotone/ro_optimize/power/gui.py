@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, TypeAlias
 
+from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -13,7 +14,6 @@ from zcu_tools.gui.app.measure.adapter import (
     AnalyzeRequest,
     Guide,
     ParameterWriteback,
-    ParamMeta,
     WritebackItem,
     WritebackRequest,
 )
@@ -38,7 +38,13 @@ class RoOptPowerAnalyzeParams:
     """Leave gain empty to inspect curves without proposing any writeback."""
 
     gain: Annotated[
-        float | None, ParamMeta(label="Selected gain (a.u.)", decimals=4)
+        float | None,
+        FieldMeta(
+            label="Selected gain",
+            unit="a.u.",
+            decimals=4,
+            description="Enter the gain to propose for readout, or leave blank to propose nothing.",
+        ),
     ] = None
 
 

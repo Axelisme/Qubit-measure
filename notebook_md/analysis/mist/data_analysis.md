@@ -39,7 +39,7 @@ import zcu_lab.v2 as ze
 from zcu_tools.notebook import NotebookAdapter
 from zcu_lab.v2.mist.flux_dep.core import mist_signal2real
 from zcu_tools.resources.qubit_params import QubitParams
-from zcu_tools.simulate import mA2flx, flx2mA
+from zcu_tools.simulate import flux2value, value2flux
 
 nb_adapter = NotebookAdapter()
 ```
@@ -179,7 +179,7 @@ for row, paths in enumerate((filepaths, e_filepaths), start=1):
         mist = mist_run.result
         fig.add_trace(
             go.Heatmap(
-                x=mA2flx(mist.values, mA_c, period),
+                x=value2flux(mist.values, mA_c, period),
                 y=ac_coeff * mist.gains**2,
                 z=mist_signal2real(mist.signals).T,
                 colorscale="Greys",
@@ -211,7 +211,7 @@ if e_filepaths:
         col=1,
     )
 
-add_secondary_xaxis(fig, map_flxs, flx2mA(map_flxs, mA_c, period), row=2, col=1)
+add_secondary_xaxis(fig, map_flxs, flux2value(map_flxs, mA_c, period), row=2, col=1)
 
 fig.update_layout(height=800)
 fig.write_image(

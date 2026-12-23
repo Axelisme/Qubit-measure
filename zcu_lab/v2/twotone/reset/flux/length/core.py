@@ -67,7 +67,8 @@ class LengthAnalyzeOptions:
     epsilon: Annotated[
         float,
         FieldMeta(
-            label="Residual limit (a.u.)",
+            label="Residual limit",
+            unit="a.u.",
             description="Maximum p0≈0 residual at the candidate and all longer finite points.",
         ),
         Field(allow_inf_nan=False),

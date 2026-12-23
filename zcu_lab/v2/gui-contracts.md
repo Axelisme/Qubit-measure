@@ -63,7 +63,7 @@ T1、T2Echo、T2Ramsey、AmpRabi、LenRabi 與 GE 的 summary 包含 core-owned 
 | `Guide(markdown, schematic=None)` | 指名 operator guide 的 Markdown 與選填的 Guide 頁右側示意圖；之後的說明類宣告加在這裡，不加 Adapter 參數。寫法見 [Operator guide 格式](measure-authoring.md#operator-guide-格式)。 |
 | `make_form(ctx)` | 回傳 Form[T_Input]，型別可不同於實驗 cfg。Open／Reset 用固定來源建 fresh input；Refresh 保留輸入與已解析初值。 |
 | `run(inp, *, context)` | 接收 Form 輸出，自行轉成實驗 cfg、呼叫 core 並回傳 RunRecord。沒有轉換也宣告本地 run。Host 保留 record 與實際 cfg，不另外包 record。額外驗證在 run 開頭進行。 |
-| `Analysis(fn, options=None, writeback=None, summary_lines=None)` | 接 typed request。options(source, env) 生成初值物件；其型別提供欄位。 |
+| `Analysis(fn, options=None, writeback=None, summary_lines=None)` | 接 typed request。options(source, env) 生成初值物件；其型別提供欄位，用 `FieldMeta` 宣告名稱、單位與說明，寫法見[表單文字](figure-style.md#表單文字)。 |
 | `PostAnalysis(fn, options=None, writeback=None)` | 接已採用 primary 結果；options 另收該結果，writeback 使用獨立 draft。 |
 | `restore`、`data_item`、`analysis_item` | Framework 依 spec 提供，作者不覆寫。不做 I/O、不讀目前表單或重捕歷史。 |
 

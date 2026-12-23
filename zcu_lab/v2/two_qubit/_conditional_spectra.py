@@ -30,28 +30,45 @@ class SpectroscopyOptions:
     readout_correction: Annotated[bool, FieldMeta(label="Readout correction")] = True
     expected_center_gg: Annotated[
         float | None,
-        FieldMeta(label="Expected center · gg", unit="MHz"),
+        FieldMeta(
+            label="Expected center · gg",
+            unit="MHz",
+            description="Take the deepest dip near this frequency; blank takes the most prominent dip.",
+        ),
         Field(allow_inf_nan=False),
     ] = None
     expected_center_ge: Annotated[
         float | None,
-        FieldMeta(label="Expected center · ge", unit="MHz"),
+        FieldMeta(
+            label="Expected center · ge",
+            unit="MHz",
+            description="Take the deepest dip near this frequency; blank takes the most prominent dip.",
+        ),
         Field(allow_inf_nan=False),
     ] = None
     expected_center_eg: Annotated[
         float | None,
-        FieldMeta(label="Expected center · eg", unit="MHz"),
+        FieldMeta(
+            label="Expected center · eg",
+            unit="MHz",
+            description="Take the deepest dip near this frequency; blank takes the most prominent dip.",
+        ),
         Field(allow_inf_nan=False),
     ] = None
     expected_center_ee: Annotated[
         float | None,
-        FieldMeta(label="Expected center · ee", unit="MHz"),
+        FieldMeta(
+            label="Expected center · ee",
+            unit="MHz",
+            description="Take the deepest dip near this frequency; blank takes the most prominent dip.",
+        ),
         Field(allow_inf_nan=False),
     ] = None
     min_snr: Annotated[
         float,
         FieldMeta(
             label="Min SNR",
+            unit="a.u.",
             description="Minimum dip prominence and depth below the median / noise sigma.",
         ),
         Field(ge=0, allow_inf_nan=False),

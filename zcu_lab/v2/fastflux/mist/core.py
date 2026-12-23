@@ -42,7 +42,7 @@ class MistAnalyzeOptions:
         FieldMeta(
             label="Photon calibration coefficient",
             unit="photons / (a.u.)²",
-            description="Enter a separately calibrated coefficient to convert squared MIST gain to photon number, or leave blank.",
+            description="Enter a separately calibrated coefficient to plot photon number, or leave blank to plot squared MIST gain.",
         ),
     ] = None
 

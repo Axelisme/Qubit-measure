@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal, TypeAlias
 
+from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -15,7 +16,6 @@ from zcu_tools.gui.app.measure.adapter import (
     AnalyzeRequest,
     Guide,
     ParameterWriteback,
-    ParamMeta,
     WritebackItem,
     WritebackRequest,
 )
@@ -40,8 +40,21 @@ AcStarkRunResult: TypeAlias = RunRecord[AcStarkCfg, AcStarkResult]
 class AcStarkAnalyzeParams:
     """Polynomial degree in gain squared and optional exclusive gain cutoff."""
 
-    deg: Annotated[Literal[1, 2], ParamMeta(label="Polynomial degree")] = 1
-    cutoff: Annotated[float | None, ParamMeta(label="Gain cutoff (a.u.)")] = None
+    deg: Annotated[
+        Literal[1, 2],
+        FieldMeta(
+            label="Polynomial degree",
+            description="Degree of the fitted frequency shift in squared gain.",
+        ),
+    ] = 1
+    cutoff: Annotated[
+        float | None,
+        FieldMeta(
+            label="Gain cutoff",
+            unit="a.u.",
+            description="Exclude gains at or above this value; blank keeps every row.",
+        ),
+    ] = None
 
 
 def _AcStark_analyze(

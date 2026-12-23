@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Annotated, TypeAlias
 
 from pydantic import BaseModel, Field
+from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -14,7 +15,6 @@ from zcu_tools.gui.app.measure.adapter import (
     AnalyzeRequest,
     Guide,
     ParameterWriteback,
-    ParamMeta,
     WritebackItem,
     WritebackRequest,
 )
@@ -35,12 +35,18 @@ LookbackRunResult: TypeAlias = RunRecord[LookbackCfg, LookbackResult]
 @dataclass
 class LookbackAnalyzeParams:
     ratio: Annotated[
-        float, ParamMeta(label="Arrival threshold / peak (a.u.)", decimals=3)
+        float, FieldMeta(label="Arrival threshold / peak", unit="a.u.", decimals=3)
     ] = 0.1
     smooth: Annotated[
-        float, ParamMeta(label="Gaussian smoothing width (samples)", decimals=3)
+        float,
+        FieldMeta(
+            label="Gaussian smoothing width",
+            unit="samples",
+            decimals=3,
+            description="σ of the Gaussian filter.",
+        ),
     ] = 1.0
-    plot_fit: Annotated[bool, ParamMeta(label="Show arrival markers")] = True
+    plot_fit: Annotated[bool, FieldMeta(label="Show arrival markers")] = True
 
 
 class LookbackSummary(BaseModel):
