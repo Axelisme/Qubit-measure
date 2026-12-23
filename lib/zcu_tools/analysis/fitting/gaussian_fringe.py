@@ -6,17 +6,29 @@ import numpy as np
 from numpy.typing import NDArray
 
 from .base import fit_func, fitdecaycos
+from .base.cos import cosfunc_jacobian
 from .quality import compute_fit_quality, decay_time_bounds
 from .results import GaussDecayFringeFit
 
 
-def _gaussian_fringe(
-    xs: NDArray[np.float64], *parameters: float
-) -> NDArray[np.float64]:
+def gaussian_fringe(xs: NDArray[np.float64], *parameters: float) -> NDArray[np.float64]:
+    """parameters = [offset, amplitude, frequency (1/x), phase (deg), lifetime]"""
     offset, amplitude, frequency, phase, lifetime = parameters
     return offset + amplitude * np.exp(-((xs / lifetime) ** 2)) * np.cos(
         2 * np.pi * (frequency * xs + phase / 360)
     )
+
+
+def gaussian_fringe_jacobian(
+    xs: NDArray[np.float64], *parameters: float
+) -> NDArray[np.float64]:
+    """Derivatives of gaussian_fringe, one column per parameter in its order."""
+    _, amplitude, _, _, lifetime = parameters
+    envelope = np.exp(-((xs / lifetime) ** 2))
+    undamped = cosfunc_jacobian(xs, *parameters[:4])
+    damped = undamped[:, 1:] * envelope[:, None]
+    by_lifetime = amplitude * damped[:, 0] * 2 * xs**2 / lifetime**3
+    return np.column_stack([undamped[:, 0], damped, by_lifetime])
 
 
 def fit_gauss_decay_fringe(
@@ -59,16 +71,17 @@ def fit_gauss_decay_fringe(
     parameters, covariance = fit_func(
         xs,
         real_signals,
-        _gaussian_fringe,
+        gaussian_fringe,
         initial,
         (
             [-np.inf, -np.inf, 0.0, -np.inf, lower],
             [np.inf, np.inf, np.inf, np.inf, upper],
         ),
         fixedparams,
+        jac=gaussian_fringe_jacobian,
     )
     parameters[3] %= 360
-    curve = _gaussian_fringe(xs, *parameters)
+    curve = gaussian_fringe(xs, *parameters)
     names = ("y0", "yscale", "freq", "phase", "decay_time")
     quality = compute_fit_quality(
         real_signals,

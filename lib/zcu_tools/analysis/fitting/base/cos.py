@@ -120,6 +120,16 @@ def cosfunc(x: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
     return y0 + yscale * np.cos(2 * np.pi * (freq * x + phase / 360))
 
 
+def cosfunc_jacobian(x: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
+    """Derivatives of cosfunc, one column per parameter in its order."""
+    _, yscale, freq, phase = p
+    angle = 2 * np.pi * (freq * x + phase / 360)
+    slope = -yscale * np.sin(angle)
+    return np.column_stack(
+        [np.ones_like(x), np.cos(angle), slope * 2 * np.pi * x, slope * np.pi / 180]
+    )
+
+
 def fitcos(
     xdata: NDArray[np.float64],
     ydata: NDArray[np.float64],
@@ -166,7 +176,9 @@ def fitcos(
         [np.inf, 1.1 * np.abs(yscale), 5 * freq, np.inf],
     )
 
-    pOpt, pCov = fit_func(xdata, ydata, cosfunc, fitparams, bounds, fixedparams)
+    pOpt, pCov = fit_func(
+        xdata, ydata, cosfunc, fitparams, bounds, fixedparams, jac=cosfunc_jacobian
+    )
     if pOpt[1] < 0:
         pOpt[1] = -pOpt[1]
         pOpt[3] = pOpt[3] + 180
@@ -181,6 +193,16 @@ def decaycos(x: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
     return y0 + yscale * np.cos(2 * np.pi * (freq * x + phase / 360)) * np.exp(
         -x / decay_time
     )
+
+
+def decaycos_jacobian(x: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
+    """Derivatives of decaycos, one column per parameter in its order."""
+    _, yscale, _, _, decay_time = p
+    envelope = np.exp(-x / decay_time)
+    undamped = cosfunc_jacobian(x, *p[:4])
+    damped = undamped[:, 1:] * envelope[:, None]
+    by_decay_time = yscale * damped[:, 0] * x / decay_time**2
+    return np.column_stack([undamped[:, 0], damped, by_decay_time])
 
 
 def fitdecaycos(
@@ -257,7 +279,9 @@ def fitdecaycos(
         [np.inf, 5 * np.abs(yscale), freq_bound[1], np.inf, upper],
     )
 
-    pOpt, pCov = fit_func(xdata, ydata, decaycos, fitparams, bounds, fixedparams)
+    pOpt, pCov = fit_func(
+        xdata, ydata, decaycos, fitparams, bounds, fixedparams, jac=decaycos_jacobian
+    )
     if pOpt[1] < 0:
         pOpt[1] = -pOpt[1]
         pOpt[3] = pOpt[3] + 180

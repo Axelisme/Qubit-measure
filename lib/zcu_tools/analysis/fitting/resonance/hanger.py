@@ -13,6 +13,7 @@ from numpy.typing import NDArray
 from ._plotting import MagnitudePlotLayout, draw_magnitude_parameters, model_plot_grid
 from .base import (
     align_phase_to_data,
+    best_refinement,
     calc_background,
     calc_phase,
     fit_circle_params,
@@ -20,6 +21,7 @@ from .base import (
     fit_resonant_params,
     normalize_signal,
     phase_func,
+    read_magnitude_extremum,
     remove_background,
     remove_edelay,
     run_complex_refinement,
@@ -49,16 +51,21 @@ def calc_Qi(Ql: float, Qc: complex) -> float:
     return 1 / (1 / Ql - np.real(1 / Qc))
 
 
-class HangerParams(TypedDict):
+class HangerStart(TypedDict):
+    """Starting point of the joint fit; fields mean the same as in HangerParams."""
+
     freq: float
-    fwhm: float
     Ql: float
     Qc: complex
-    Qi: float | None
-    qi_status: str
     phi: float
     a0: complex
     edelay: float
+
+
+class HangerParams(HangerStart):
+    fwhm: float
+    Qi: float | None
+    qi_status: str
     theta0: float
     bg_amp_slope: float
     bg_phase_curvature: float
@@ -290,12 +297,39 @@ class HangerModel:
             initializer["Qi"], initializer["qi_status"] = cls._resolve_qi(Ql, Qc)
         return initializer
 
+    @staticmethod
+    def _magnitude_start(
+        freqs: NDArray[np.float64],
+        signals: NDArray[np.complex128],
+        edelay: float,
+    ) -> HangerStart:
+        """Seed joint refinement from the magnitude dip, without a circle fit.
+
+        A background slope or curvature can bend the circle until its phase fit
+        lands far from the resonance; the dip stays in place.
+        """
+        index, linewidth, ratio = read_magnitude_extremum(freqs, signals, dip=True)
+        Ql = float(freqs[index]) / linewidth
+        corrected = remove_edelay(freqs, signals, edelay)
+        n_edge = max(1, len(freqs) // 20)
+        edges = np.concatenate((corrected[:n_edge], corrected[-n_edge:]))
+        return HangerStart(
+            freq=float(freqs[index]),
+            Ql=Ql,
+            # On resonance |S21| = 1 - Ql / Qc. The floor keeps Qc finite for a
+            # dip lost in noise.
+            Qc=complex(Ql / max(1.0 - ratio, 0.05)),
+            phi=0.0,
+            a0=complex(np.median(edges.real), np.median(edges.imag)),
+            edelay=edelay,
+        )
+
     @classmethod
     def _refine_complex(
         cls,
         freqs: NDArray[np.float64],
         signals: NDArray[np.complex128],
-        initializer: HangerParams,
+        initializer: HangerStart,
         *,
         refine_edelay: bool,
         fit_bg_amp_slope: bool,
@@ -305,6 +339,10 @@ class HangerModel:
         center = 0.5 * float(np.min(freqs) + np.max(freqs))
         amp_scale = max(float(np.sqrt(np.mean(np.abs(signals) ** 2))), 1e-12)
         init_edelay = initializer["edelay"]
+        # Fit only what remains of the delay, with its phase counted from the scan
+        # centre. Counted from 0 MHz, a small delay step turns a0 by many radians
+        # and the optimizer stalls.
+        aligned = remove_edelay(freqs, signals, init_edelay)
 
         def encode_frequency(value: float) -> float:
             return (value - center) / span
@@ -325,15 +363,20 @@ class HangerModel:
                 bg_amp_slope = 0.0
             if fit_bg_phase_curvature:
                 bg_phase_curvature = float(values[index] / span**2)
-                index += 1
             else:
                 bg_phase_curvature = 0.0
-            edelay = (
-                init_edelay + float(values[index] / span)
-                if refine_edelay
-                else init_edelay
+            # The delay is always the last coordinate.
+            delay_offset = float(values[-1] / span) if refine_edelay else 0.0
+            return (
+                freq,
+                Ql,
+                Qc_abs,
+                phi,
+                a0,
+                delay_offset,
+                bg_amp_slope,
+                bg_phase_curvature,
             )
-            return freq, Ql, Qc_abs, phi, a0, edelay, bg_amp_slope, bg_phase_curvature
 
         freq_lower = encode_frequency(float(np.min(freqs)))
         freq_upper = encode_frequency(float(np.max(freqs)))
@@ -405,7 +448,7 @@ class HangerModel:
                 Qc_abs,
                 phi,
                 a0,
-                edelay,
+                delay_offset,
                 bg_amp_slope,
                 bg_phase_curvature,
             ) = decode(values)
@@ -416,11 +459,13 @@ class HangerModel:
                 Qc_abs,
                 phi,
                 a0,
-                edelay,
+                0.0,
                 bg_amp_slope,
                 bg_phase_curvature,
             )
-            delta = (fitted - signals) / amp_scale
+            delta = (
+                fitted * np.exp(-2j * np.pi * (freqs - center) * delay_offset) - aligned
+            ) / amp_scale
             return np.concatenate((delta.real, delta.imag))
 
         result = run_complex_refinement(
@@ -430,7 +475,20 @@ class HangerModel:
             model_name="hanger",
             parameter_names=parameter_names,
         )
-        return decode(result)
+        freq, Ql, Qc_abs, phi, a0, delay_offset, bg_amp_slope, bg_phase_curvature = (
+            decode(result)
+        )
+        a0 *= complex(np.exp(2j * np.pi * center * delay_offset))
+        return (
+            freq,
+            Ql,
+            Qc_abs,
+            phi,
+            a0,
+            init_edelay + delay_offset,
+            bg_amp_slope,
+            bg_phase_curvature,
+        )
 
     @classmethod
     # tolerated: fit_resonance selects delay/seed separately; public radius/background keywords stay independent.
@@ -459,9 +517,10 @@ class HangerModel:
         The optional search radii bound automatic delay branch selection and
         cannot be combined with edelay_branch_seed. With both background options
         off, the sequential circle/phase fit is unchanged. Returns HangerParams;
-        invalid inputs raise ValueError. Background refinement also raises
-        ValueError on optimizer failure, non-finite results or active parameter
-        bounds, identifying the model and cause; it never returns an unrefined fit.
+        invalid inputs raise ValueError. Background refinement runs from a circle
+        fit and from the magnitude dip, and keeps the smaller residual. When both
+        end in optimizer failure, non-finite results or active parameter bounds,
+        it raises ValueError with the model and cause, never an unrefined fit.
         """
         validate_complex_fit_inputs(freqs, signals)
         refine_edelay = edelay is None
@@ -484,15 +543,21 @@ class HangerModel:
             if refine_edelay and edelay_branch_seed is not None
             else edelay
         )
-        initializer = cls._initializer_for_refinement(freqs, signals, initializer_delay)
-
-        refined = cls._refine_complex(
-            freqs,
-            signals,
-            initializer,
-            refine_edelay=refine_edelay,
-            fit_bg_amp_slope=fit_bg_amp_slope,
-            fit_bg_phase_curvature=fit_bg_phase_curvature,
+        starts: list[HangerStart] = [
+            cls._initializer_for_refinement(freqs, signals, initializer_delay),
+            cls._magnitude_start(freqs, signals, initializer_delay),
+        ]
+        refined = best_refinement(
+            lambda start: cls._refine_complex(
+                freqs,
+                signals,
+                start,
+                refine_edelay=refine_edelay,
+                fit_bg_amp_slope=fit_bg_amp_slope,
+                fit_bg_phase_curvature=fit_bg_phase_curvature,
+            ),
+            starts,
+            lambda fit: cls.calc_signals(freqs, *fit) - signals,
         )
         freq, Ql, Qc_abs, phi, a0, edelay, bg_amp_slope, bg_phase_curvature = refined
 

@@ -18,6 +18,13 @@ def expfunc(x: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
     return y0 + yscale * np.exp(-x / decay_time)
 
 
+def expfunc_jacobian(x: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
+    """Derivatives of expfunc, one column per parameter in its order."""
+    _, yscale, decay_time = p
+    decay = np.exp(-x / decay_time)
+    return np.column_stack([np.ones_like(x), decay, yscale * decay * x / decay_time**2])
+
+
 def _validate_exp_inputs(
     xdata: NDArray[np.float64],
     ydata: NDArray[np.float64],
@@ -100,13 +107,23 @@ def fitexp(
         [np.inf, amplitude_bound, upper],
     )
 
-    return fit_func(xdata, ydata, expfunc, fitparams, bounds, fixedparams=fixedparams)
+    return fit_func(
+        xdata, ydata, expfunc, fitparams, bounds, fixedparams, jac=expfunc_jacobian
+    )
 
 
 def dual_expfunc(x: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
     """p = [y0, yscale1, decay_time1, yscale2, decay_time2]"""
     y0, yscale1, decay_time1, yscale2, decay_time2 = p
     return y0 + yscale1 * np.exp(-x / decay_time1) + yscale2 * np.exp(-x / decay_time2)
+
+
+def dual_expfunc_jacobian(x: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
+    """Derivatives of dual_expfunc, one column per parameter in its order."""
+    y0, yscale1, decay_time1, yscale2, decay_time2 = p
+    first = expfunc_jacobian(x, y0, yscale1, decay_time1)
+    second = expfunc_jacobian(x, y0, yscale2, decay_time2)
+    return np.column_stack([first, second[:, 1:]])
 
 
 def fit_dualexp(
@@ -172,5 +189,11 @@ def fit_dualexp(
     )
 
     return fit_func(
-        xdata, ydata, dual_expfunc, fitparams, bounds, fixedparams=fixedparams
+        xdata,
+        ydata,
+        dual_expfunc,
+        fitparams,
+        bounds,
+        fixedparams,
+        jac=dual_expfunc_jacobian,
     )
