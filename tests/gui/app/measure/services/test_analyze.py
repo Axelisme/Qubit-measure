@@ -24,6 +24,7 @@ from zcu_tools.gui.app.measure.state import (
     RunPaneState,
 )
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
+from zcu_tools.gui.event_bus import EventMeta, EventOrigin
 from zcu_tools.gui.expected_error import ExpectedErrorCategory, FailedPreconditionError
 from zcu_tools.gui.session.operation_handles import OperationHandles
 from zcu_tools.gui.session.parameters import DocumentSetCapture
@@ -320,6 +321,32 @@ def test_on_analyze_finished_emits_interaction_event(qapp):
     assert received == [
         TabInteractionFact.PRIMARY_ANALYZE_STARTED,
         TabInteractionFact.PRIMARY_ANALYZE_SUCCEEDED,
+    ]
+
+
+def test_analysis_events_keep_the_origin_captured_at_start(qapp) -> None:
+    state = make_state()
+    bus = EventBus()
+    svc, bg = make_service(state, bus)
+    observed: list[tuple[TabInteractionFact, EventMeta]] = []
+    bus.subscribe_with_meta(
+        TabInteractionChangedPayload,
+        lambda payload, meta: observed.append((payload.fact, meta)),
+    )
+    with bus.origin(EventOrigin(kind="agent", client_id="client-a")):
+        token = svc.start_analyze("tab1", object(), plots=make_plots())
+    # The running operation must not tag unrelated owner-loop work.
+    assert bus.current_origin == EventOrigin(kind="user")
+    assert bg.last_on_done is not None
+    bg.last_on_done({})
+    assert bus.current_origin == EventOrigin(kind="user")
+
+    started_by = EventOrigin(
+        kind="agent", client_id="client-a", operation_id=str(token)
+    )
+    assert [(fact, meta.origin) for fact, meta in observed] == [
+        (TabInteractionFact.PRIMARY_ANALYZE_STARTED, started_by),
+        (TabInteractionFact.PRIMARY_ANALYZE_SUCCEEDED, started_by),
     ]
 
 

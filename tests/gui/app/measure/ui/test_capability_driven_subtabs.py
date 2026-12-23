@@ -476,7 +476,6 @@ def test_primary_analysis_lifecycle_clears_only_its_pane_and_restores_on_failure
     "fact_name",
     [
         "PRIMARY_ANALYZE_FAILED",
-        "PRIMARY_ANALYZE_CANCELLED",
         "PRIMARY_ANALYZE_START_REJECTED",
         "POST_ANALYZE_FAILED",
         "POST_ANALYZE_START_REJECTED",
@@ -771,12 +770,6 @@ def test_render_host_routes_to_correct_pane_container(qapp):
             # This test only observes container routing, not figure presentation.
             pass
 
-        def interactive_presentation(self, tab_id: str) -> None:
-            return None
-
-        def discard_interactive_preview(self, tab_id: str) -> None:
-            pass
-
         def make_run_container(self, tab_id: str) -> Any:
             log.append("run")
             return "run_c"
@@ -788,12 +781,6 @@ def test_render_host_routes_to_correct_pane_container(qapp):
         def make_post_analysis_container(self, tab_id: str) -> Any:
             log.append("post")
             return "post_c"
-
-        def mount_interactive_analysis(self, *a, **kw):
-            pass
-
-        def unmount_interactive_analysis(self, *a, **kw):
-            pass
 
     host = FakeHost()
     state = MagicMock()

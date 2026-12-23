@@ -1,4 +1,4 @@
-"""Analysis results, interaction, and image delivery through the recording GUI seam."""
+"""Analysis results and image delivery through the recording GUI seam."""
 
 import base64
 import json
@@ -24,9 +24,6 @@ from ._analyze_support import (
 )
 from ._analyze_support import (
     call_full_execution_stdio as _call_full_execution_stdio,
-)
-from ._analyze_support import (
-    call_stdio as _call_stdio,
 )
 from ._analyze_support import (
     sent_methods as _methods,
@@ -79,76 +76,6 @@ _INVALID_PNGS = [
     pytest.param(_PNG[:-1], id="truncated-iend-crc"),
     pytest.param(_PNG[:55] + bytes([_PNG[55] ^ 1]) + _PNG[56:], id="bad-idat-crc"),
 ]
-
-
-@pytest.mark.parametrize("payload", [None, {"command": "set_value", "args": {"x": 2}}])
-def test_interact_forwards_once_and_delivers_inline_image(
-    tmp_path, clients, monkeypatch, payload
-):
-    state = {"value": 2}
-
-    def respond(method, params):
-        assert method == "tab.interact"
-        expected = {"tab_id": "t"}
-        if payload is not None:
-            expected["payload"] = payload
-        assert params == expected
-        return {
-            "operation_id": 71,
-            "plugin": "generic-test",
-            "state": state,
-            "info": {"label": "picker"},
-            "commands": [{"name": "set_value"}, {"name": "done"}],
-            "preview_active": True,
-            "figure": {"png_b64": base64.b64encode(_PNG).decode(), "bytes": len(_PNG)},
-        }
-
-    client = _client(tmp_path, clients, respond)
-    arguments = {"tab": "t"}
-    if payload is not None:
-        arguments["payload"] = payload
-    reply = _call_stdio(monkeypatch, client, "tab_interact", arguments)
-    result = _data(reply)
-    assert result["state"] == state
-    assert result["info"] == {"label": "picker"}
-    assert result["commands"] == [{"name": "set_value"}, {"name": "done"}]
-    assert result["plugin"] == "generic-test"
-    assert result["preview_active"] is True
-    _assert_figure(reply, present=True)
-    assert _methods(client) == ["tab.interact"]
-
-
-def test_interact_headless_and_wire_failure_do_not_retry(
-    tmp_path, clients, monkeypatch
-):
-    client = _client(
-        tmp_path,
-        clients,
-        lambda method, params: {"operation_id": 71, "state": {}, "figure": None},
-    )
-    reply = _call_stdio(monkeypatch, client, "tab_interact", {"tab": "t"})
-    assert _data(reply) == {"handle": 1, "state": {}}
-    _assert_figure(reply, present=False)
-    client.transport.sent.clear()
-    client.transport.replies["tab.interact"] = {
-        "ok": False,
-        "error": {"code": "precondition_failed", "message": "no active session"},
-    }
-    reply = _call_stdio(
-        monkeypatch,
-        client,
-        "tab_interact",
-        {"tab": "t", "payload": {"command": "done"}},
-    )
-    assert reply["isError"] is True
-    assert len(reply["content"]) == 1
-    assert "no active session" in reply["content"][0]["text"]
-    assert client.transport.sent == [
-        (
-            "tab.interact",
-            {"tab_id": "t", "payload": {"command": "done"}, "include_figure": False},
-        )
-    ]
 
 
 @pytest.mark.parametrize(
@@ -306,65 +233,6 @@ def test_unfinished_analysis_never_reads_success_payload(
     assert methods[1:] and set(methods[1:]) == {"operation.await"}
 
 
-@pytest.mark.parametrize("has_figure", [True, False])
-def test_interactive_start_hands_off_current_state_without_waiting(
-    tmp_path, clients, monkeypatch, has_figure
-):
-    interaction = {
-        "plugin": "picker",
-        "state": {"value": 3},
-        "commands": [{"name": "done"}],
-        "info": {"label": "fit"},
-        "preview_active": False,
-        "figure": (
-            {"png_b64": base64.b64encode(_PNG).decode()} if has_figure else None
-        ),
-    }
-
-    def respond(method, params):
-        if method == "tab.analyze":
-            return _start_reply({"gain": 2}, [], interactive=True)
-        if method == "operation.await":
-            return {"reason": "pending"}
-        assert method == "tab.interact"
-        assert params == {"tab_id": "t"}
-        return {**interaction, "operation_id": 71}
-
-    client = _client(tmp_path, clients, respond)
-    reply = _call_full_execution_stdio(monkeypatch, client, "tab_analyze", {"tab": "t"})
-    data = _data(reply)
-    assert data["status"] == "interactive"
-    assert data["tab"] == "t"
-    assert isinstance(data["op"], int)
-    assert data["params"] == {"gain": 2}
-    assert data["execution"]
-    for key in ("state", "commands", "plugin", "info", "preview_active"):
-        assert data["interaction"][key] == interaction[key]
-    summary = client.call("status", {"execution": data["execution"]})
-    assert summary["interaction"] == {
-        "plugin": "picker",
-        "state": {"value": 3},
-        "commands": [{"name": "done"}],
-        "info": {"label": "fit"},
-        "preview_active": False,
-        "handle": data["op"],
-        "execution": data["execution"],
-    }
-    assert (
-        len(
-            _call_stdio(
-                monkeypatch, client, "status", {"execution": data["execution"]}
-            )["content"]
-        )
-        == 1
-    )
-    _assert_figure(reply, present=has_figure)
-    assert [m for m in _methods(client) if m != "operation.await"] == [
-        "tab.analyze",
-        "tab.interact",
-    ]
-
-
 @pytest.mark.parametrize("timeout", [-1, 301, "soon"])
 def test_analyze_rejects_a_bad_timeout_before_starting(tmp_path, clients, timeout):
     client = _client(tmp_path, clients)
@@ -373,20 +241,15 @@ def test_analyze_rejects_a_bad_timeout_before_starting(tmp_path, clients, timeou
     assert _methods(client) == []
 
 
-def test_interactive_analysis_completes_after_gui_done(tmp_path, clients, monkeypatch):
+def test_analysis_completes_after_the_starting_call_returned(
+    tmp_path, clients, monkeypatch
+):
     done = Event()
     saving = Event()
 
     def respond(method, params):
         if method == "tab.analyze":
-            return _start_reply({"gain": 2}, ["post_analysis"], interactive=True)
-        if method == "tab.interact":
-            return {
-                "operation_id": 71,
-                "state": {"value": 3},
-                "commands": [{"name": "done"}],
-                "figure": None,
-            }
+            return _start_reply({"gain": 2}, ["post_analysis"])
         if method == "operation.await":
             return (
                 {"reason": "completed", "status": "finished"}
@@ -404,12 +267,14 @@ def test_interactive_analysis_completes_after_gui_done(tmp_path, clients, monkey
 
     client = _client(tmp_path, clients, respond)
     started = _data(
-        _call_full_execution_stdio(monkeypatch, client, "tab_analyze", {"tab": "t"})
+        _call_full_execution_stdio(
+            monkeypatch, client, "tab_analyze", {"tab": "t", "timeout": 0}
+        )
     )
-    assert started["status"] == "interactive"
+    assert started["status"] == "running"
     execution = started["execution"]
     assert not saving.is_set()
-    done.set()  # The GUI user, not an MCP command, completes the original operation.
+    done.set()  # The GUI ends the operation while no MCP call waits for it.
     # The completion worker reaches Save after the GUI completion is released. The 30s limit only guards deadlock.
     assert saving.wait(30), "completion stopped when the first tool call returned"
     reply = _call_full_execution_stdio(
@@ -429,140 +294,11 @@ def test_interactive_analysis_completes_after_gui_done(tmp_path, clients, monkey
     effects = [m for m in _methods(client) if m != "operation.await"]
     assert effects == [
         "tab.analyze",
-        "tab.interact",
         "tab.get_analyze_result",
         "tab.save_artifacts",
         "tab.get_figure",
         "tab.writeback_preview",
     ]
-
-
-@pytest.mark.parametrize("bad_image", [False, True])
-def test_rejected_done_keeps_registered_interaction_editable(
-    tmp_path, clients, monkeypatch, bad_image
-):
-    value = 1
-
-    def respond(method, params):
-        nonlocal value
-        if method == "tab.analyze":
-            return _start_reply({}, [], interactive=True)
-        if method == "operation.await":
-            return {"reason": "pending"}
-        if method == "tab.interact":
-            if "payload" in params:
-                assert params["payload"] == {"command": "set", "value": 2}
-                value = 2
-            return {
-                "operation_id": 71,
-                "state": {"value": value},
-                "commands": [{"name": "set"}, {"name": "done"}],
-                "figure": {"png_b64": "invalid"} if value == 2 and bad_image else None,
-            }
-        raise AssertionError(method)
-
-    client = _client(tmp_path, clients, respond)
-    started = _data(
-        _call_full_execution_stdio(monkeypatch, client, "tab_analyze", {"tab": "t"})
-    )
-    execution = started["execution"]
-    client.transport.replies["tab.interact"] = {
-        "ok": False,
-        "error": {"code": "invalid_params", "message": "selection required"},
-    }
-    rejected = _call_stdio(
-        monkeypatch,
-        client,
-        "tab_interact",
-        {"tab": "t", "payload": {"command": "done"}},
-    )
-    assert rejected["isError"] is True
-    assert "selection required" in rejected["content"][0]["text"]
-    snapshot = client.call("status", {"execution": execution, "detail": "full"})
-    assert snapshot["status"] == "interactive"
-    assert snapshot["error"] is None
-    assert snapshot["interaction"]["state"] == {"value": 1}
-    del client.transport.replies["tab.interact"]
-    updated = _call_stdio(
-        monkeypatch,
-        client,
-        "tab_interact",
-        {"tab": "t", "payload": {"command": "set", "value": 2}},
-    )
-    assert bool(updated.get("isError")) is bad_image
-    data = json.loads(updated["content"][0]["text"])
-    assert data["execution"] == execution
-    snapshot = client.call("status", {"execution": execution, "detail": "full"})
-    assert snapshot["status"] == "interactive"
-    assert snapshot["interaction"]["state"] == {"value": 2}
-    assert bool(snapshot["interaction"].get("delivery_error")) is bad_image
-    assert snapshot["save_status"] == "not_started"
-    assert set(_methods(client)) == {"tab.analyze", "tab.interact", "operation.await"}
-    assert _methods(client).count("tab.interact") == 3
-
-
-@pytest.mark.parametrize("tool", ["tab_analyze", "tab_interact"])
-def test_malformed_interactive_image_is_a_tool_error_not_a_success(
-    tmp_path, clients, monkeypatch, tool
-):
-    def respond(method, params):
-        if method == "tab.analyze":
-            return _start_reply({}, [], interactive=True)
-        if method == "operation.await":
-            return {"reason": "pending"}
-        assert method == "tab.interact"
-        return {
-            "operation_id": 71,
-            "figure": {"png_b64": "not valid base64!"},
-            "state": {},
-        }
-
-    client = _client(tmp_path, clients, respond)
-    reply = _call_stdio(monkeypatch, client, tool, {"tab": "t"})
-    assert reply["isError"] is True
-    assert len(reply["content"]) == 1
-    assert "base64" in reply["content"][0]["text"]
-    if tool == "tab_analyze":
-        partial = json.loads(reply["content"][0]["text"])
-        assert partial["status"] == "interactive"
-        assert partial["execution"]
-    expected = (
-        ["tab.analyze", "tab.interact"] if tool == "tab_analyze" else ["tab.interact"]
-    )
-    assert [m for m in _methods(client) if m != "operation.await"] == expected
-
-
-@pytest.mark.parametrize("tool", ["tab_analyze", "tab_interact"])
-@pytest.mark.parametrize("png", _INVALID_PNGS)
-def test_invalid_interactive_png_is_a_tool_error_without_retry(
-    tmp_path, clients, monkeypatch, tool, png
-):
-    def respond(method, params):
-        if method == "tab.analyze":
-            return _start_reply({}, [], interactive=True)
-        if method == "operation.await":
-            return {"reason": "pending"}
-        assert method == "tab.interact"
-        return {
-            "operation_id": 71,
-            "figure": {"png_b64": base64.b64encode(png).decode()},
-            "state": {},
-        }
-
-    client = _client(tmp_path, clients, respond)
-    reply = _call_stdio(monkeypatch, client, tool, {"tab": "t"})
-    assert reply["isError"] is True
-    assert len(reply["content"]) == 1
-    assert reply["content"][0]["type"] == "text"
-    assert "Invalid PNG image" in reply["content"][0]["text"]
-    if tool == "tab_analyze":
-        partial = json.loads(reply["content"][0]["text"])
-        assert partial["status"] == "interactive"
-        assert partial["execution"]
-    expected = (
-        ["tab.analyze", "tab.interact"] if tool == "tab_analyze" else ["tab.interact"]
-    )
-    assert [m for m in _methods(client) if m != "operation.await"] == expected
 
 
 @pytest.mark.parametrize(

@@ -140,11 +140,10 @@ def sent_methods(client: MeasureClient) -> list[str]:
 
 
 def analysis_start_reply(
-    params: dict[str, Any], invalidated: list[str], *, interactive: bool = False
+    params: dict[str, Any], invalidated: list[str]
 ) -> dict[str, Any]:
     return {
         "operation_id": 71,
-        "interactive": interactive,
         "params": params,
         "invalidated_on_success": invalidated,
     }

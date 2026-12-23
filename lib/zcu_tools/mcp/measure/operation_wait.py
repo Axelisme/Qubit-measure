@@ -27,19 +27,15 @@ def wait_timeout(value: object) -> float:
     return float(value)
 
 
-def wait_timeout_schema(
-    *, default: float | None = None, description: str
-) -> dict[str, Any]:
+def wait_timeout_schema(*, default: float, description: str) -> dict[str, Any]:
     """Describe the same wait budget for tools with different defaults."""
-    schema = {
+    return {
         "type": "number",
         "minimum": 0,
         "maximum": MAX_WAIT_SECONDS,
         "description": description,
+        "default": default,
     }
-    if default is not None:
-        schema["default"] = default
-    return schema
 
 
 @dataclass(frozen=True)

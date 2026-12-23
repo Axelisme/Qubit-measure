@@ -12,7 +12,7 @@
 
 ## 證據保存與補救
 
-終態不等於已保存。依 [Measure MCP〈分析、互動與寫回〉](../../../../lib/zcu_tools/mcp/measure/operations.md#分析互動與寫回) 解讀逐項收據、路徑與錯誤。有缺的 raw 或必要分析證據先補存；核對完成前維持 tab 現況。無法補齊就保留 tab，記缺口並求助。
+終態不等於已保存。依 [Measure MCP〈分析與寫回〉](../../../../lib/zcu_tools/mcp/measure/operations.md#分析與寫回) 解讀逐項收據、路徑與錯誤。有缺的 raw 或必要分析證據先補存；核對完成前維持 tab 現況。無法補齊就保留 tab，記缺口並求助。
 
 重分析同一 Run 會替換同 pane 的圖，之後保存也可能覆寫同名 canonical 圖檔。需要比較時，先依上方 MCP 的分析契約保留舊圖，並保留對照所需的分析設定。保存逾時先按 [Run measure GUI〈處理逾時、斷線與 stale〉](../SKILL.md#4-處理逾時斷線與-stale) 查狀態。
 

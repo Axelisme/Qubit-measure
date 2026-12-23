@@ -34,7 +34,6 @@ from zcu_tools.mcp.measure.recipe_contracts import RecipeNeedsParameters
 from zcu_tools.mcp.measure.recipe_details import RecipeFailure, RecipeRunDetail
 from zcu_tools.mcp.measure.recipe_form import RecipeFormError
 from zcu_tools.mcp.measure.recipe_host import RecipeHost, RecipeHostFactory
-from zcu_tools.mcp.measure.recipe_runtime import PendingAnalysis
 from zcu_tools.mcp.measure.recipe_writeback import WritebackQuestion
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 
@@ -63,9 +62,7 @@ class ScriptRecipeSnapshot:
     execution is session-local; recipe is its declaration name and path the
     absolute file it was loaded from. status follows the shared scheduler:
     waiting means an explicit Ask awaits an answer.
-    pending_question exists only at explicit ask. pending_analysis identifies
-    the GUI-owned interactive operation while status is interactive; no second
-    runner is started. outcome exists at terminal except for needs_parameters;
+    pending_question exists only at explicit ask. outcome exists at terminal except for needs_parameters;
     cancelled outcomes suppress report, retaining all runs and any error.
     cancel_requested records script-stop intent, not completion of GUI cleanup.
     details retains detached per-Run conditions, analyses and explicit proposals.
@@ -82,9 +79,8 @@ class ScriptRecipeSnapshot:
     execution: str
     recipe: str
     path: str
-    status: ScriptStatus | Literal["needs_parameters", "interactive"] = "running"
+    status: ScriptStatus | Literal["needs_parameters"] = "running"
     pending_question: ScriptPendingQuestion | None = None
-    pending_analysis: PendingAnalysis | None = None
     outcome: RecipeOutcome[BaseModel] | None = None
     error: RecipeFailure | None = None
     cancel_requested: bool = False
@@ -124,7 +120,6 @@ class ScriptRecipeExecution:
         self._progress = ScriptRecipeSnapshot(
             f"recipe-{uuid4()}", definition.name, str(path)
         )
-        self._interaction_done: dict[int, bool] = {}
         self._delivered_writeback_images: str | None = None
         self._worker = Thread(target=self._run, daemon=True)
         try:
@@ -154,7 +149,7 @@ class ScriptRecipeExecution:
             self._condition.wait_for(
                 lambda: (
                     self._progress.status in SCRIPT_TERMINAL
-                    or self._progress.status in {"waiting", "interactive"}
+                    or self._progress.status == "waiting"
                 ),
                 timeout,
             )
@@ -230,9 +225,8 @@ class ScriptRecipeExecution:
             host.scheduler.answer(request_id, answer)
             with self._condition:
                 # Retire the acknowledged request before the author coroutine resumes.
-                status = "interactive" if self._progress.pending_analysis else "running"
                 self._progress = replace(
-                    self._progress, status=status, pending_question=None
+                    self._progress, status="running", pending_question=None
                 )
                 self._condition.notify_all()
             return None
@@ -243,27 +237,6 @@ class ScriptRecipeExecution:
             if host.scheduler.status in SCRIPT_TERMINAL:
                 return self._rejected_answer(None)
             raise
-
-    def owns_interaction(self, op: int) -> bool:
-        """Retain the owner through done, including analysis failures."""
-        with self._condition:
-            return op in self._interaction_done
-
-    def interaction_done(self, op: int) -> None:
-        """Retire the interactive handoff whose done the GUI has acknowledged."""
-        with self._condition:
-            self._interaction_done[op] = True
-            analysis = self._progress.pending_analysis
-            if analysis is not None and analysis.op == op:
-                status = (
-                    "running"
-                    if self._progress.status == "interactive"
-                    else self._progress.status
-                )
-                self._progress = replace(
-                    self._progress, status=status, pending_analysis=None
-                )
-                self._condition.notify_all()
 
     @staticmethod
     def _rejected_answer(pending_request_id: str | None) -> ToolReply:
@@ -373,21 +346,11 @@ class ScriptRecipeExecution:
             if request is not None
             else None
         )
-        analysis = host.runtime.pending_analysis
         with self._condition:
-            if analysis is not None and self._interaction_done.setdefault(
-                analysis.op, False
-            ):
-                analysis = None
             if self._progress.status not in SCRIPT_TERMINAL:
                 self._progress = replace(
                     self._progress,
-                    status="waiting"
-                    if pending
-                    else "interactive"
-                    if analysis
-                    else "running",
-                    pending_analysis=analysis,
+                    status="waiting" if pending else "running",
                     pending_question=pending,
                 )
                 self._condition.notify_all()

@@ -54,8 +54,9 @@ from __future__ import annotations
 # operation.await answers completed or pending at once and takes no timeout.
 # operation.await no longer carries feedback for a cancelled operation.
 # results.list takes entry, experiment, search and limit; replies add total and drop search_text and figure_paths.
-WIRE_VERSION = 160
+# tab.interact is gone and analysis start replies carry no interactive flag.
+WIRE_VERSION = 161
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 193
+GUI_VERSION = 194

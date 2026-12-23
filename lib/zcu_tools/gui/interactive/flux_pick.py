@@ -1,4 +1,4 @@
-"""Shared device-axis line picking for measure and fluxdep owners."""
+"""Device-axis line picking for the Fluxdep GUI."""
 
 from __future__ import annotations
 
@@ -131,12 +131,11 @@ class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
             plugin_id="flux_pick",
             seed=seed,
             commands=(
-                Command("move_line", move_params, move_command),
-                Command("set_conjugate", conjugate_params, conjugate_command),
-                Command("swap_lines", (), swap_command),
+                Command("move_line", move_command),
+                Command("set_conjugate", conjugate_command),
+                Command("swap_lines", swap_command),
                 Command[FluxPickState](
                     "auto_align",
-                    (),
                     lambda session, _params: self.start_alignment(session),
                 ),
             ),

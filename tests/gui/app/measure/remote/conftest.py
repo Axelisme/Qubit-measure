@@ -16,7 +16,6 @@ from tests.resources.entry.fakes import register_fakes, registry_state, restore_
 
 from ._form_rpc import FormRpc, ImmediateScheduler
 from ._helpers import Fixture, open_client
-from ._interactive_support import InteractiveFixture
 from ._point_application import PointAdapter, PointApplication
 
 
@@ -71,14 +70,9 @@ def application(
 
 @pytest.fixture
 def fx(qapp, tmp_path):
-    fixture = InteractiveFixture(project_root=str(tmp_path))
+    fixture = Fixture(active_label="recipe-test", project_root=str(tmp_path))
     fixture.start()
     yield fixture
-    fixture.ctrl.close()
-    for widget in fixture.widgets:
-        widget.teardown()
-        widget.close()
-        widget.deleteLater()
     fixture.stop()
     qapp.processEvents()
 

@@ -77,7 +77,6 @@ def test_start_with_primary_result_starts_op():
             "params": {"tab_id": "t", "operation_id": 77},
             "stage": "post",
         },
-        "interactive": False,
         "params": {},
         "invalidated_on_success": [],
     }

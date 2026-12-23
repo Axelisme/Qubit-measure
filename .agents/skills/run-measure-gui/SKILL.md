@@ -25,7 +25,7 @@ description: GUI 操作。透過 measure-gui MCP 連線或啟動 GUI、執行量
 
 ## 2. 選擇 MCP 入口與 tab
 
-工具選擇與共用 execution 生命週期依 server instructions。Client 延後載入 tools 時，先搜尋 `recipe_run` 或共用分析／控制工具。參數與回覆查工具描述及 [Measure MCP〈固定工具與 RPC〉](../../../lib/zcu_tools/mcp/measure/README.md#固定工具與-rpc)。依其 [〈日常與細部操作〉](../../../lib/zcu_tools/mcp/measure/operations.md#日常與細部操作) 選符合目標的 recipe 或細部 RPC。執行 recipe 前，讀該 recipe 檔與 `recipe_guide(adapter)`；要改流程時依 [Measure task〈執行並留下證據〉](../measure-task/SKILL.md#4-執行並留下證據) 用任務目錄的副本。分析既有資料與接手互動分析，分別查 [〈分析、互動與寫回〉](../../../lib/zcu_tools/mcp/measure/operations.md#分析互動與寫回) 的 `tab_analyze` 和 `tab_interact`。按 [Measure task〈開 round ticket〉](../measure-task/SKILL.md#3-開-round-ticket) 決定是否需補量測。
+工具選擇與共用 execution 生命週期依 server instructions。Client 延後載入 tools 時，先搜尋 `recipe_run` 或共用分析／控制工具。參數與回覆查工具描述及 [Measure MCP〈固定工具與 RPC〉](../../../lib/zcu_tools/mcp/measure/README.md#固定工具與-rpc)。依其 [〈日常與細部操作〉](../../../lib/zcu_tools/mcp/measure/operations.md#日常與細部操作) 選符合目標的 recipe 或細部 RPC。執行 recipe 前，讀該 recipe 檔與 `recipe_guide(adapter)`；要改流程時依 [Measure task〈執行並留下證據〉](../measure-task/SKILL.md#4-執行並留下證據) 用任務目錄的副本。分析既有資料時，查 [〈分析與寫回〉](../../../lib/zcu_tools/mcp/measure/operations.md#分析與寫回) 的 `tab_analyze`。按 [Measure task〈開 round ticket〉](../measure-task/SKILL.md#3-開-round-ticket) 決定是否需補量測。
 
 需要調整等待或接續同一 execution 時，讀 [Measure MCP〈Runtime 與回覆〉](../../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆)。裝置 setup 的等待與非同步入口另見 [〈Device setup 的等待〉](../../../lib/zcu_tools/mcp/measure/operations.md#device-setup-的等待)。
 
@@ -41,7 +41,7 @@ Guard 依操作需要讀完整觀察：tab 用 `tab.snapshot`，SoC 用 `soc.inf
 
 步驟已確定且無需中途判讀時批次操作；下一步依賴新證據時停在判斷點。共用同一 live resource 時先安排執行順序。
 
-保存或 writeback 前核對目標；只批准部分寫回時，逐項核對授權並明確傳入所選 items。回覆後依 [Measure MCP〈分析、互動與寫回〉](../../../lib/zcu_tools/mcp/measure/operations.md#分析互動與寫回) 核對逐項寫回及保存收據。要比較同 pane 的新舊分析，或保存不完整時，讀 [Tab 生命週期〈證據保存與補救〉](references/tab-strategy.md#證據保存與補救)，查舊證據留存及缺項的處理步驟。
+保存或 writeback 前核對目標；只批准部分寫回時，逐項核對授權並明確傳入所選 items。回覆後依 [Measure MCP〈分析與寫回〉](../../../lib/zcu_tools/mcp/measure/operations.md#分析與寫回) 核對逐項寫回及保存收據。要比較同 pane 的新舊分析，或保存不完整時，讀 [Tab 生命週期〈證據保存與補救〉](references/tab-strategy.md#證據保存與補救)，查舊證據留存及缺項的處理步驟。
 
 保留 execution ID；全域 status 不是完整歷史。需要完整的原生證據或要區分等 execution 和等 GUI operation 時，按 [Measure MCP〈Runtime 與回覆〉](../../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆) 查詢。把可追溯的操作、結果、實際產物位置及失敗／未知項目交給 [Round〈Round 模板〉](../measure-task/references/round.md#round-模板)。
 
@@ -56,7 +56,7 @@ Run 回 `failed` 但訊息說資料已保留時，先 Save，不重新量測。
 - Client timeout：工作不因等待逾時取消；按 [Measure MCP〈Runtime 與回覆〉](../../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆) 查當次狀態，不自動重跑 recipe 或 mutation。
 - GUI 重連：依 [Measure MCP〈連線與觀察〉](../../../lib/zcu_tools/mcp/measure/operations.md#連線與觀察) 從 status 重新找 handle，不沿用舊 op。舊 execution ID 在新 MCP session 只作觀察線索，不能接續。
 - Post `result_read` 失敗：依 [Measure MCP〈Runtime 與回覆〉](../../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆) 以 snapshot 核對結果來源後讀回。來源已被取代時回報 superseded，不重跑或拿新結果代替。
-- 寫回狀態 unknown：依 [Measure MCP〈分析、互動與寫回〉](../../../lib/zcu_tools/mcp/measure/operations.md#分析互動與寫回) 用回覆的 recovery 查收據，核對 submission、已確認項目及固定目的地，再決定後續處理。
+- 寫回狀態 unknown：依 [Measure MCP〈分析與寫回〉](../../../lib/zcu_tools/mcp/measure/operations.md#分析與寫回) 用回覆的 recovery 查收據，核對 submission、已確認項目及固定目的地，再決定後續處理。
 - Reload 驗證失敗、revision mismatch 或 watcher 已安裝候選：依 [Measure MCP〈Point 檔案讀寫〉](../../../lib/zcu_tools/mcp/measure/operations.md#point-檔案讀寫) 判斷；非 holder 不重送。
 - Cancel 只請求停止，用 wait/status 確認 cleanup 終局。結束 MCP session 前先確認 [Measure MCP〈傳輸與關閉〉](../../../lib/zcu_tools/mcp/measure/operations.md#傳輸與關閉) 的斷線界線，不能把斷線當停止。
 

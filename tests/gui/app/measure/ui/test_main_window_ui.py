@@ -54,6 +54,7 @@ from tests.gui.app.measure.ui._main_window_fakes import (
     experiment_tabs,
     make_tab_snapshot,
     mock_ctrl,
+    new_tab_button,
 )
 from tests.program._profiles import load_soccfg
 
@@ -74,17 +75,6 @@ def test_main_window_role_failure_is_presented_without_registering_tab(
     assert "qubit" in dialogs.calls[0].message
     tabs = window.findChild(QTabWidget, "experiment.tabs")
     assert tabs is not None and tabs.count() == 0
-
-
-def _new_tab_button(window: MainWindow) -> QPushButton:
-    """Return the New Tab button by its label, failing unless it is unique."""
-    buttons = [
-        button
-        for button in window.findChildren(QPushButton)
-        if button.text() == "New Tab ▾"
-    ]
-    assert len(buttons) == 1
-    return buttons[0]
 
 
 @pytest.mark.parametrize("analysis_error", [None, "analysis defaults unavailable"])
@@ -575,7 +565,7 @@ def test_main_window_run_lock_keeps_new_tab_available(
 
         window.refresh_run_lock("tab-1")
 
-        assert _new_tab_button(window).isEnabled() is True
+        assert new_tab_button(window).isEnabled() is True
         tab_one_update.assert_called_once()
         tab_two_update.assert_called_once()
     finally:
@@ -722,6 +712,6 @@ def test_new_tab_menu_supports_nested_paths(
 
     monkeypatch.setattr(QMenu, "exec", _fake_exec)
 
-    _new_tab_button(window).click()
+    new_tab_button(window).click()
 
     ctrl.tab_control.new_tab.assert_called_once_with("twotone/rabi/length")

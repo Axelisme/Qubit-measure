@@ -5,10 +5,10 @@ from __future__ import annotations
 import base64
 import logging
 import time
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from itertools import count
 from pathlib import Path
 from threading import RLock
@@ -131,7 +131,6 @@ class _Snapshots(BaseModel):
 
 class _Started(AnalysisReadPolicy):
     handle: int
-    interactive: bool = False
 
 
 class _OperationError(BaseModel):
@@ -172,19 +171,6 @@ class _Preview(BaseModel):
     destination_context: _DestinationContext
 
 
-@dataclass(frozen=True)
-class PendingAnalysis:
-    """A GUI-owned interactive handoff, not another runner or a question.
-
-    tab is its GUI locator. stage is primary/post. op is the opaque MCP session
-    operation handle. The same owner operation completes the pending analyze.
-    """
-
-    tab: str
-    stage: Literal["primary", "post"]
-    op: int
-
-
 class RecipeRuntime:
     """Own one recipe's RPC binding, operation sources and detached run history.
 
@@ -197,8 +183,6 @@ class RecipeRuntime:
         self,
         tools: MeasureToolContext,
         host: ScriptHost,
-        *,
-        on_change: Callable[[], None] | None = None,
     ) -> None:
         self._tools = tools.bound()
         self.host = host
@@ -208,8 +192,6 @@ class RecipeRuntime:
         self._writeback_ids = count(1)
         self._preview_directory: Path | None = None
         self._preview_ids = count(1)
-        self._pending_analysis: PendingAnalysis | None = None
-        self._on_change = on_change
         self._images: list[PngImage] = []
         self._run_scope: Scope | None = None
         self._run_handle: int | None = None
@@ -437,18 +419,6 @@ class RecipeRuntime:
             self._tools.send_gui_rpc("device.snapshot", {"name": name})
         ).snapshot.unit
 
-    @property
-    def pending_analysis(self) -> PendingAnalysis | None:
-        """Read the explicit interactive owner handoff, or None without one."""
-        with self._lock:
-            return self._pending_analysis
-
-    def _publish_analysis(self, pending: PendingAnalysis | None) -> None:
-        with self._lock:
-            self._pending_analysis = pending
-        if self._on_change is not None:
-            self._on_change()
-
     def read_field(self, tab: str, path: str) -> FormField:
         """Decode one dotted-path observation without guessing owner layout."""
         logical = dotted_path(path)
@@ -578,26 +548,20 @@ class RecipeRuntime:
         stage: Literal["primary", "post"],
         result: type[T],
         *,
-        interactive: bool,
         updates: Mapping[str, YamlValue] | None = None,
     ) -> AnalysisResult[T]:
         """Await one owner analysis with named native-unit parameter overrides.
 
         Omitted updates retain owner parameters. The owner validates names and
         values before starting; admission/validation/transport errors propagate.
-        Interactive completion uses the same tracked operation. Validate its
-        exact public summary as T without saving or answering questions.
+        Validate its exact public summary as T without saving or answering
+        questions.
         """
         if stage not in ("primary", "post"):
             raise ValueError("stage must be primary or post")
-        try:
-            completion = await self.host.call(
-                lambda ctx: self._analyze(
-                    tab, stage, ctx, interactive=interactive, updates=updates
-                )
-            )
-        finally:
-            self._publish_analysis(None)
+        completion = await self.host.call(
+            lambda ctx: self._analyze(tab, stage, ctx, updates=updates)
+        )
         with self._failure_phase("result_read"):
             analysis = completion.result
             if analysis.status == "failed":
@@ -890,7 +854,6 @@ class RecipeRuntime:
         stage: Literal["primary", "post"],
         ctx: CallContext,
         *,
-        interactive: bool,
         updates: Mapping[str, YamlValue] | None,
     ) -> AnalysisResult[object]:
         if ctx.scope.cancelled:
@@ -908,18 +871,6 @@ class RecipeRuntime:
                 operation_handle=primary,
             )
         )
-        if started.interactive and not interactive:
-            self._tools.gui.read_internal(
-                "operation.cancel", {}, operation_handle=started.handle
-            )
-            self._await(started.handle, ctx)
-            raise GuiRpcError(
-                "Interactive analysis requires interactive=True",
-                reason="interaction_required",
-            )
-        if started.interactive:
-            pending = PendingAnalysis(tab, stage, started.handle)
-            self.host.control(lambda: self._publish_analysis(pending))
         completion = self._await(started.handle, ctx)
         if completion.status == "cancelled":
             return AnalysisResult(None, status="failed", reason="Analysis cancelled")

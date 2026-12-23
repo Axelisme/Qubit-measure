@@ -1,6 +1,5 @@
-"""Immutable value, generated-options and typed interactive declaration seams."""
+"""Immutable value and generated-options declaration seams."""
 
-from collections.abc import Callable
 from dataclasses import FrozenInstanceError, dataclass
 
 import pytest
@@ -9,8 +8,6 @@ from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure import adapter
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.form_adapter import Form, FormContext
-from zcu_tools.gui.interactive import PluginDefinition, Session
-from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 
 from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
@@ -126,79 +123,3 @@ def test_generated_options_and_post_options_use_the_declared_source_and_primary(
     finally:
         plots.finish()
         plots.release()
-
-
-def test_interactive_uses_the_same_primary_slot_and_a_host_owned_typed_session() -> (
-    None
-):
-    def plugin(
-        req: adapter.AnalyzeRequest[RunRecord[SavingCfg, SavingResult], Options],
-        *,
-        plots: Plots,
-    ) -> PluginDefinition[float, Numeric]:
-        return PluginDefinition(
-            plugin_id="synthetic",
-            seed=req.analyze_params.scale,
-            commands=(),
-            can_finish=lambda state: None,
-            build_result=Numeric,
-        )
-
-    def frontend(
-        plugin: PluginDefinition[float, Numeric],
-        session: Session[float],
-        env: adapter.InteractiveFrontendEnv,
-        finish: Callable[[], bool],
-        cancel: Callable[[], bool],
-        *,
-        plots: Plots,
-    ) -> object:
-        return session.snapshot()
-
-    definition = adapter.Adapter(
-        spec=SavingCore.AXES_SPEC,
-        make_form=saving_form,
-        run=saving_run,
-        guide=None,
-        analysis=adapter.Interactive(
-            plugin=plugin,
-            frontend=frontend,
-            options=lambda source, env: Options(3.0),
-        ),
-    )
-    cleanup: list[Callable[[], None]] = []
-    owner = ManualOwnerScheduler()
-
-    def create_session[S, A](plugin: PluginDefinition[S, A]) -> Session[S]:
-        session = plugin.open(owner)
-        cleanup.append(session.dispose)
-        return session
-
-    cfg = SavingCfg()
-    source = RunRecord(cfg, SavingCore().run(cfg, context=None))
-    env = adapter.SessionEnv(parameters=None, soc=None, soccfg=None)
-    plots = Plots(NonPresentingHost())
-    try:
-        mount = definition.make_interactive_frontend(
-            adapter.AnalyzeRequest(source, Options(3.0), None),
-            create_session,
-            plots=plots,
-        )
-        assert definition.capabilities.analysis is adapter.AnalysisMode.INTERACTIVE
-        assert mount(_FrontendEnv(), lambda: True, lambda: True) == 3.0
-        assert definition.get_analyze_params(source, env) == Options(3.0)
-    finally:
-        for dispose in cleanup:
-            dispose()
-        plots.finish()
-        plots.release()
-
-
-class _FrontendEnv:
-    def run_background(
-        self,
-        compute: Callable[[], object],
-        on_done: Callable[[object], None],
-        on_error: Callable[[Exception], None],
-    ) -> None:
-        raise AssertionError("Contract construction must not submit background work")

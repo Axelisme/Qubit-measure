@@ -359,7 +359,6 @@ class LookbackGui:
             assert params == {"tab_id": "t", "updates": {}, "run_operation_id": 71}
             return {
                 "operation_id": 93,
-                "interactive": False,
                 "params": {"threshold": 0.5},
                 "invalidated_on_success": [],
             }

@@ -109,7 +109,7 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 
 **規則。** 全 repo 的 agent 草稿讀寫採同一長期規則。Agent 讀寫 Measure tab cfg、workflow plan／tunables 與單一寫回項目，用 `draft_read`、`draft_describe`、`draft_edit`。以帶 kind 的物件指定草稿，避免用一組可省略的參數猜是哪一種。草稿由 GUI 持有，不為它另做持久檔、revision 與人機寫入衝突協定。
 
-路徑及回覆的 `input` 用草稿自己的資料形狀，不曝露表單包裝層。採同一組 `value`、`select`、`command` 操作，草稿有對應機制才接受。引用用 key，inline 用 Spec，保留表達式原文供檢查。分支選擇用 select 或 command；可寫選項與格式見 Measure MCP 的 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/operations.md#tab-cfg-協定)、[Workflow tools](../../lib/zcu_tools/mcp/measure/operations.md#workflow-tools)及[分析、互動與寫回](../../lib/zcu_tools/mcp/measure/operations.md#分析互動與寫回)。選項仍用 GUI 標籤或 library key，未改成資料 tag。
+路徑及回覆的 `input` 用草稿自己的資料形狀，不曝露表單包裝層。採同一組 `value`、`select`、`command` 操作，草稿有對應機制才接受。引用用 key，inline 用 Spec，保留表達式原文供檢查。分支選擇用 select 或 command；可寫選項與格式見 Measure MCP 的 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/operations.md#tab-cfg-協定)、[Workflow tools](../../lib/zcu_tools/mcp/measure/operations.md#workflow-tools)及[分析與寫回](../../lib/zcu_tools/mcp/measure/operations.md#分析與寫回)。選項仍用 GUI 標籤或 library key，未改成資料 tag。
 
 Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，帶的編輯沿用同一套 ops。GUI editor 與 lab-author Python API 不改。持久檔案與點字串例外見[〈Agent 編輯規則〉](#agent-編輯規則)。
 
@@ -161,7 +161,7 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### Recipe 等到下一個交接
 
-**規則。** 啟動、`answer_and_wait` 與 recipe 互動分析的 done 在命令確認後等到下一個交接：問題、互動分析或終態。一次呼叫等多久由 caller 設定；期滿用同一 execution ID 續等，不取消工作也不消耗題目。公開回答走 `answer_and_wait`，不用分別答完再呼叫 wait。預算與回覆見 [Measure MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆)。
+**規則。** 啟動與 `answer_and_wait` 在命令確認後等到下一個交接：問題或終態。一次呼叫等多久由 caller 設定；期滿用同一 execution ID 續等，不取消工作也不消耗題目。公開回答走 `answer_and_wait`，不用分別答完再呼叫 wait。預算與回覆見 [Measure MCP〈Runtime 與回覆〉](../../lib/zcu_tools/mcp/measure/execution.md#runtime-與回覆)。
 
 **依據。** 使用者 2026-12-03 確認[等待與已送出答覆在同一工具表達](../discussions/2026-12-03-recipe-handoff-wait.md)。
 
@@ -173,7 +173,7 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，�
 
 ### 不遷就 GUI 的操作方式
 
-**規則。** 能直接交 owner 的操作不經 dialog，也不讓 dialog 焦點或分頁自動跟隨。主視窗 tab 的跟隨保留，例如 [Measure 的分析互動工具](../../lib/zcu_tools/mcp/measure/operations.md#分析互動與寫回)區分讀取與會跟隨的 command。遠端工具明確開指定視窗與擷取，見 [ADR-0068〈Measure 具名視窗〉](0068-remote-transport.md#measure-具名視窗)，不是寫入的前置步驟。Agent 對 Inspect 的持久資料改檔再 reload，見[〈Agent 編輯規則〉](#agent-編輯規則)。
+**規則。** 能直接交 owner 的操作不經 dialog，也不讓 dialog 焦點或分頁自動跟隨。主視窗 tab 的跟隨保留，例如 [Measure 的 `tab_analyze`](../../lib/zcu_tools/mcp/measure/operations.md#分析與寫回)會跟隨，讀取不會。遠端工具明確開指定視窗與擷取，見 [ADR-0068〈Measure 具名視窗〉](0068-remote-transport.md#measure-具名視窗)，不是寫入的前置步驟。Agent 對 Inspect 的持久資料改檔再 reload，見[〈Agent 編輯規則〉](#agent-編輯規則)。
 
 **依據。** 使用者 2026-10-14 裁定不為能直接做的設定打開 dialog，並保留主窗 tab 跟隨。[Fluxdep 的歷史案例](../discussions/2026-11-20-fluxdep-gui-follows-agent.md)說明跟隨的理由，不定義現行 Measure 視窗契約。當日不經 dialog 的原始討論未入庫。
 

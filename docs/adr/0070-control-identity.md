@@ -26,7 +26,7 @@ Dispatcher 只認 socket 身份，不信任業務參數自稱的身份。信任�
 
 ## RPC 與 GUI 寫入
 
-**規則。** RPC 預設要 holder，明標 readonly 才允許 observer。管理方法依自己的放行規則；讀寫混合的 `tab.interact` 即使只讀也要 holder。通過控制權仍須通過 domain、busy、capability 與輸入檢查。控制身份保持在 application，不把 policy 推進共用 dialog；[C2 `session-no-app` 與 C17 `interactive-below-apps`](../../.importlinter) 禁止 `gui.session` 與 `gui.interactive` 反向依賴 app。
+**規則。** RPC 預設要 holder，明標 readonly 才允許 observer。管理方法依自己的放行規則；讀寫混合的方法即使只讀也要 holder。通過控制權仍須通過 domain、busy、capability 與輸入檢查。控制身份保持在 application，不把 policy 推進共用 dialog；[C2 `session-no-app` 與 C17 `interactive-below-apps`](../../.importlinter) 禁止 `gui.session` 與 `gui.interactive` 反向依賴 app。
 
 主視窗是唯一的 Qt 控制狀態訂閱者，把唯讀同步給新開與已開的 tab／view；共用 dialog 只提供唯讀 setter，不讀控制權或 run 狀態。Remote 時可開非 modal 觀察窗，純檢視仍可做；交回 Local 時恢復寫入但不放寬原有忙碌或有效性限制。Confirmation、chooser 與寫回編輯保留 modal 保護。各視窗實際禁用的動作由[宿主的視窗投影](../../lib/zcu_tools/gui/app/measure/ui/README.md)決定，不能從[可遠端開窗或取圖](0068-remote-transport.md#measure-具名視窗)推論本機編輯權。
 

@@ -125,33 +125,6 @@ def test_analysis_saves_whole_artifact_and_queries_only_local_capture(
     assert client.transport.sent == before
 
 
-def test_interaction_delivers_committed_state_and_inline_png(tmp_path, clients):
-    state = {"chosen": 2}
-
-    def respond(method, params):
-        assert method == "tab.interact"
-        assert params == {"tab_id": "t"}
-        return {
-            "operation_id": 71,
-            "plugin": "picker",
-            "state": state,
-            "info": {"label": "active"},
-            "commands": [{"name": "done"}],
-            "preview_active": True,
-            "figure": {"png_b64": base64.b64encode(PNG).decode()},
-        }
-
-    client = analysis_client(tmp_path, clients, respond)
-    client.context.session.bind()
-    before = len(client.transport.sent)
-    reply = client.call("tab_interact", {"tab": "t"})
-    assert reply.data["state"] == state
-    assert reply.data["commands"] == [{"name": "done"}]
-    assert reply.data["preview_active"] is True
-    assert reply.images == (PngImage(PNG),)
-    assert client.transport.sent[before:] == [("tab.interact", {"tab_id": "t"})]
-
-
 @pytest.mark.parametrize("use_save_scope", [False, True])
 @pytest.mark.parametrize("fail_second_save", [False, True])
 def test_recipe_save_keeps_each_attempt_in_terminal_and_full_status(

@@ -13,12 +13,12 @@ MAX_TILED_FIGURES = 4
 
 
 class FigurePaneLayout(QStackedWidget):
-    """Tile named canvases in pages of four, or show one interactive widget.
+    """Tile named canvases in pages of four.
 
     Page zero is the placeholder. Canvases remain direct stack members so the
     existing FigureContainer retains attachment, cleanup and current-page rules.
     Call set_tiled after changing membership on the Qt owner thread. _arrange
-    owns member geometry in both tiled and single-widget modes. No Figures are
+    owns member geometry in both tiled and single-page modes. No Figures are
     owned here.
     presentationChanged fires after selection, membership removal or mode changes
     so the shared pager can refresh its count and button availability.
@@ -46,7 +46,7 @@ class FigurePaneLayout(QStackedWidget):
         return FigureContainer(self, placeholder, canvas_type=FigureTileCanvas)
 
     def set_tiled(self, *, tiled: bool) -> None:
-        """Enable paged tiling, or disable it for an interactive presentation."""
+        """Enable paged tiling, or show only the current page when tiled is False."""
         self._tiled = tiled
         for index in range(1, self.count()):
             widget = self.widget(index)
@@ -55,7 +55,7 @@ class FigurePaneLayout(QStackedWidget):
         self._presentation_changed()
 
     def page_count(self) -> int:
-        """Return the number of tiled pages, or zero in single-widget mode."""
+        """Return the number of tiled pages, or zero when tiling is off."""
         return (
             (self.count() - 1 + MAX_TILED_FIGURES - 1) // MAX_TILED_FIGURES
             if self._tiled

@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import cast
 
 import pytest
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
-from zcu_tools.gui.interactive import Action, Command, PluginDefinition
-from zcu_tools.gui.remote.param_spec import JsonType, ParamSpec, validate_params
+from zcu_tools.gui.interactive import Action, Command, PluginDefinition, Session
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 
 
@@ -27,13 +26,13 @@ def _plugin() -> tuple[
         return Pick(position, state.integer)
 
     action = Action[Pick, float](move)
-    command = Command[Pick](
-        "move_half",
-        (ParamSpec("position", JsonType.NUMBER),),
-        # tolerated(cast): reportArgumentType: Command erases validated NUMBER values to object;
-        # retain the exact value passed to the shared float action.
-        lambda session, args: action.execute(session, cast(float, args["position"])),
-    )
+
+    def move_half(session: Session[Pick], params: Mapping[str, object]) -> Pick:
+        position = params["position"]
+        assert isinstance(position, float)
+        return action.execute(session, position)
+
+    command = Command[Pick]("move_half", move_half)
 
     def can_finish(state: Pick) -> None:
         if state.half == 0:
@@ -58,8 +57,7 @@ def test_gui_typed_action_and_command_use_one_state_transition() -> None:
     session.subscribe(lambda: notifications.append(session.snapshot()))
 
     action.execute(session, 2.0)
-    params = validate_params(plugin.commands[0].params, {"position": 3.0})
-    plugin.execute_command(session, "move_half", params)
+    plugin.execute_command(session, "move_half", {"position": 3.0})
     assert notifications == [Pick(2.0, 10), Pick(3.0, 10)]
     assert plugin.finish(session) == (3.0, 10)
     with pytest.raises(FailedPreconditionError):
@@ -101,21 +99,13 @@ def test_result_failure_leaves_terminal_gate_closed() -> None:
         plugin.execute_command(session, "move_half", {"position": 3.0})
 
 
-def test_duplicate_and_reserved_commands_rejected_before_open() -> None:
+def test_duplicate_commands_rejected_before_open() -> None:
     plugin, _ = _plugin()
     with pytest.raises(ValueError, match="duplicate"):
         PluginDefinition(
             "flux-pick",
             Pick(1, 10),
             plugin.commands * 2,
-            plugin.can_finish,
-            plugin.build_result,
-        )
-    with pytest.raises(ValueError, match="reserved"):
-        PluginDefinition(
-            "flux-pick",
-            Pick(1, 10),
-            (Command("done", (), lambda session, args: None),),
             plugin.can_finish,
             plugin.build_result,
         )

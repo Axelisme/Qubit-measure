@@ -31,7 +31,7 @@ Run、Analyze、Post 與 Writeback 透過 `Controller.admit` 投影 [Tab admissi
 
 ## 圖面與 Data
 
-Run、Analysis、Post 和 Workflow 的具名圖用兩欄圖磚，每頁最多四張。超過四張時顯示上一頁／下一頁及 `i / N`。換頁選該頁第一張，點圖磚改選；重送同一 collection 保留頁次及目前圖，Workflow 的 Follow latest 另見下節。[`named_figure_presentation`](named_figure_presentation.py)同步圖名與目前圖磚，不另設可見的圖名選單。Screenshot、實驗 `get_current_figure_for_pane` 和 Workflow `get_current_figure()` 只讀所選原生圖。圖磚將完整 12×9 in Figure 等比置中，不因磚形重排。指標位置轉回 renderer 座標。`tab_interact` 純讀回圖不改軸位置，Qt 尚未重畫時點擊仍對得上。
+Run、Analysis、Post 和 Workflow 的具名圖用兩欄圖磚，每頁最多四張。超過四張時顯示上一頁／下一頁及 `i / N`。換頁選該頁第一張，點圖磚改選；重送同一 collection 保留頁次及目前圖，Workflow 的 Follow latest 另見下節。[`named_figure_presentation`](named_figure_presentation.py)同步圖名與目前圖磚，不另設可見的圖名選單。Screenshot、實驗 `get_current_figure_for_pane` 和 Workflow `get_current_figure()` 只讀所選原生圖。圖磚將完整 12×9 in Figure 等比置中，不因磚形重排。指標位置轉回 renderer 座標。匯出閱讀用 PNG 不改軸位置，Qt 尚未重畫時指標仍對得上。
 
 進 Data 時先讀目前各 pane 的圖，再切頁並排版；讀圖失敗只清該預覽。Stage 用 [`render_figure_preview_png`](../figure_export.py) 的 640×480 縮圖和同一分頁規則，不裁圖。寬畫面兩欄，有三張 stage 卡時 Run 在左、兩個分析在右；窄畫面單欄，一張卡則全寬。長圖名換行。
 
@@ -53,7 +53,7 @@ Busy Stop 在 Remote holder 下仍可按。因 [Start 的 operation ID 不等於
 
 ## 關閉量測視窗
 
-本機依全部 live handle 和未保存的量測資料決定風險提示；持權者是 Remote 時，本機關窗另須 [確認](../../../../../../docs/adr/0070-control-identity.md#rpc-與-gui-寫入)，即使 Remote 已離線。`MainWindow._perform_close` 交 `Controller.finish_close()`；逾時可重試，或直接拆訂閱、拒絕 Load 對話框、保存偏好、停 remote 後關窗。強制路徑不再等 drain，也不代表裝置已斷線；晚到 callback 的風險見 [ADR-0066〈Shutdown 與 device 資源〉](../../../../../../docs/adr/0066-operation-lifecycle.md#shutdown-與-device-資源)。程式關窗與本機共用清理；RPC 接受及送回收據的邊界見 [Shutdown receipt](../remote/README.md#shutdown-receipt)。[Auto-align](../../../interactive/flux_pick.py) 用背景 worker，但沒有獨立 operation handle。
+本機依全部 live handle 和未保存的量測資料決定風險提示；持權者是 Remote 時，本機關窗另須 [確認](../../../../../../docs/adr/0070-control-identity.md#rpc-與-gui-寫入)，即使 Remote 已離線。`MainWindow._perform_close` 交 `Controller.finish_close()`；逾時可重試，或直接拆訂閱、拒絕 Load 對話框、保存偏好、停 remote 後關窗。強制路徑不再等 drain，也不代表裝置已斷線；晚到 callback 的風險見 [ADR-0066〈Shutdown 與 device 資源〉](../../../../../../docs/adr/0066-operation-lifecycle.md#shutdown-與-device-資源)。程式關窗與本機共用清理；RPC 接受及送回收據的邊界見 [Shutdown receipt](../remote/README.md#shutdown-receipt)。
 
 ## Experiment tab tooltip
 

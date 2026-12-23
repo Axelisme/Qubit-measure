@@ -2,19 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from zcu_tools.gui.app.measure.adapter import AnalysisMode, AnalyzeRequest
 from zcu_tools.gui.app.measure.events.tab import (
     TabContentChangedPayload,
     TabContentFact,
-)
-from zcu_tools.gui.app.measure.services.analyze import (
-    ActiveInteractive,
-    InteractiveMount,
 )
 from zcu_tools.gui.app.measure.services.guard import (
     AdmissionDecision,
@@ -25,13 +19,8 @@ from zcu_tools.gui.app.measure.services.load import LoadTabResultOutcome
 from zcu_tools.gui.app.measure.services.run_analyze_control import (
     RunAnalyzeControlFacet,
 )
-from zcu_tools.gui.app.measure.ui.interactive_frontend import (
-    InteractiveFrontendEnv,
-)
-from zcu_tools.gui.interactive import PluginDefinition
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 from zcu_tools.gui.session.context_types import CommandOrigin
-from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.plotting.figures import FigureCollection
 from zcu_tools.plotting.plots import Plots
 
@@ -43,7 +32,6 @@ class RecordingState:
         self,
         log: CallLog,
         *,
-        analysis: AnalysisMode = AnalysisMode.FIT,
         busy: bool = False,
     ) -> None:
         self._log = log
@@ -51,7 +39,6 @@ class RecordingState:
         self.running_tab_id: str | None = "running-tab"
         self.session_env = SimpleNamespace(predictor="predictor")
         self.tab = SimpleNamespace(
-            adapter=RecordingAdapter(log, analysis=analysis),
             parameters=None,
             run=SimpleNamespace(result="run-result", parameters=None),
         )
@@ -67,30 +54,6 @@ class RecordingState:
     def is_tab_busy(self, tab_id: str) -> bool:
         self._log.add("state", "is_tab_busy", tab_id)
         return self._busy
-
-
-class RecordingAdapter:
-    def __init__(self, log: CallLog, *, analysis: AnalysisMode) -> None:
-        self._log = log
-        self.capabilities = SimpleNamespace(analysis=analysis)
-
-    def make_interactive_plugin(
-        self, req: object, *, plots: Plots
-    ) -> PluginDefinition[int, object]:
-        self._log.add("adapter", "make_interactive_plugin", req, plots)
-        return PluginDefinition("test", 0, (), lambda _state: None, lambda state: state)
-
-    def make_interactive_frontend(self, req, create_session, *, plots: Plots):
-        plugin = self.make_interactive_plugin(req, plots=plots)
-        session = create_session(plugin)
-
-        def mount(env, request_finish, request_cancel):
-            self._log.add(
-                "adapter", "make_interactive_frontend", plugin, session, env, plots
-            )
-            return object()
-
-        return mount
 
 
 class RecordingGuard:
@@ -168,47 +131,6 @@ class RecordingAnalyze:
         )
         return 22
 
-    def start_plugin(
-        self,
-        tab_id: str,
-        plugin: PluginDefinition[Any, Any],
-        owner: ManualOwnerScheduler,
-        *,
-        analyze_params_instance: object,
-        plots: Plots,
-        mount: InteractiveMount[int] | None = None,
-    ) -> int:
-        self._log.add(
-            "analyze",
-            "start_plugin",
-            tab_id,
-            plugin,
-            owner,
-            analyze_params_instance,
-            plots,
-        )
-        self.active = ActiveInteractive(
-            plugin,
-            plugin.open(owner) if mount is None else mount.session,
-            plots,
-            mount.unmount_on_cancel if mount is not None else None,
-        )
-        return 23
-
-    def get_interactive(self, tab_id: str) -> ActiveInteractive:
-        self._log.add("analyze", "get_interactive", tab_id)
-        return self.active
-
-    def finish_plugin(self, tab_id: str) -> bool:
-        self._log.add("analyze", "finish_plugin", tab_id)
-        return True
-
-    def cancel_interactive(self, tab_id: str) -> bool:
-        if self.active.unmount_on_cancel is not None:
-            self.active.unmount_on_cancel()
-        self._log.add("analyze", "cancel_interactive", tab_id)
-        return True
-
 
 class RecordingPostAnalyze:
     def __init__(self, log: CallLog) -> None:
@@ -276,15 +198,8 @@ class RecordingRenderHost:
     ) -> None:
         self._log.add("host", "present_figures", tab_id, pane, figures)
 
-    def interactive_presentation(self, tab_id: str) -> None:
-        return None
-
-    def discard_interactive_preview(self, tab_id: str) -> None:
-        self._log.add("host", "discard_interactive_preview", tab_id)
-
-    def __init__(self, log: CallLog, *, mount_error: Exception | None = None) -> None:
+    def __init__(self, log: CallLog) -> None:
         self._log = log
-        self._mount_error = mount_error
 
     def make_run_container(self, tab_id: str) -> Any:
         self._log.add("host", "make_run_container", tab_id)
@@ -298,34 +213,16 @@ class RecordingRenderHost:
         self._log.add("host", "make_post_analysis_container", tab_id)
         return "figure-container"
 
-    def mount_interactive_analysis(
-        self,
-        tab_id: str,
-        frontend_factory: Callable[[InteractiveFrontendEnv], object],
-    ) -> None:
-        self._log.add("host", "mount_interactive_analysis", tab_id, frontend_factory)
-        if self._mount_error is not None:
-            raise self._mount_error
-        # tolerated(cast): This token lacks run_background; RecordingAdapter only logs it.
-        self.frontend = frontend_factory(cast(InteractiveFrontendEnv, object()))
-
-    def unmount_interactive_analysis(
-        self, tab_id: str, *, restore_result: bool = False
-    ) -> None:
-        self._log.add("host", "unmount_interactive_analysis", tab_id, restore_result)
-
 
 def _facet(
     *,
-    analysis: AnalysisMode = AnalysisMode.FIT,
     busy: bool = False,
-    mount_error: Exception | None = None,
     decision: AdmissionDecision | None = None,
 ) -> tuple[RunAnalyzeControlFacet, CallLog, RecordingState, RecordingBus]:
     log = CallLog()
-    state = RecordingState(log, analysis=analysis, busy=busy)
+    state = RecordingState(log, busy=busy)
     bus = RecordingBus(log)
-    host = RecordingRenderHost(log, mount_error=mount_error)
+    host = RecordingRenderHost(log)
     return (
         RunAnalyzeControlFacet(
             # tolerated(cast): RecordingState logs tab access; State is concrete.
@@ -424,73 +321,13 @@ def test_fit_analyze_uses_worker_service_and_live_container() -> None:
 
     assert facet.analyze("tab-1", params) == 22
 
-    assert log.calls[:3] == [
+    assert log.calls[:2] == [
         call("guard", "admit", "tab-1", TabAction.ANALYZE),
-        call("state", "get_tab", "tab-1"),
         call("host", "make_analysis_container", "tab-1"),
     ]
-    assert log.calls[3].method == "start_analyze"
-    assert log.calls[3].args[:2] == ("tab-1", params)
-    assert isinstance(log.calls[3].args[2], Plots)
-
-
-@pytest.mark.parametrize("context_free", [False, True])
-def test_interactive_factory_receives_run_source_after_tab_rebinding(
-    result_sources: tuple[DocumentSetCapture, DocumentSetCapture],
-    context_free: bool,
-) -> None:
-    facet, log, state, _bus = _facet(analysis=AnalysisMode.INTERACTIVE)
-    q1, q2 = result_sources
-    captured = None if context_free else q1
-    state.tab.run.parameters = captured
-    state.tab.parameters = q2
-    state.session_env.parameters = q2
-
-    assert facet.analyze("tab-1", "params") == 23
-    factory = next(
-        entry for entry in log.calls if entry.method == "make_interactive_plugin"
-    )
-    request = factory.args[0]
-    assert isinstance(request, AnalyzeRequest)
-    assert request.parameters is captured
-    if request.parameters is not None:
-        assert request.parameters.resolve_path("$source_qubit.rate") == "Q1.rate"
-        assert request.parameters.value("$source_qubit.rate") == 1.0
-
-
-def test_interactive_analyze_mounts_render_host_session() -> None:
-    facet, log, _state, _bus = _facet(analysis=AnalysisMode.INTERACTIVE)
-
-    assert facet.analyze("tab-1", "params") == 23
-
-    assert [entry.target for entry in log.calls] == [
-        "guard",
-        "state",
-        "state",
-        "adapter",
-        "analyze",
-        "host",
-        "adapter",
-    ]
-    assert log.calls[4].method == "start_plugin"
-    assert log.calls[4].args[3] == "params"
-
-
-def test_interactive_mount_failure_unmounts_and_cancels_operation() -> None:
-    error = RuntimeError("mount failed")
-    facet, log, _state, _bus = _facet(
-        analysis=AnalysisMode.INTERACTIVE, mount_error=error
-    )
-
-    with pytest.raises(RuntimeError) as exc_info:
-        facet.analyze("tab-1", "params")
-
-    assert exc_info.value is error
-    assert [entry.method for entry in log.calls[-3:]] == [
-        "mount_interactive_analysis",
-        "unmount_interactive_analysis",
-        "cancel_interactive",
-    ]
+    assert log.calls[2].method == "start_analyze"
+    assert log.calls[2].args[:2] == ("tab-1", params)
+    assert isinstance(log.calls[2].args[2], Plots)
 
 
 def test_post_analyze_uses_shared_live_container() -> None:

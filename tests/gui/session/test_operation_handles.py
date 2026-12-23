@@ -198,7 +198,6 @@ def test_cancel_after_the_end_does_not_call_the_hook() -> None:
 
 
 def test_cancel_hook_may_end_the_operation_itself() -> None:
-    """Interactive analysis ends inside its own cancel hook."""
     handles = OperationHandles()
     token = handles.create(
         lambda: handles.settle(token, OperationOutcome("cancelled")),

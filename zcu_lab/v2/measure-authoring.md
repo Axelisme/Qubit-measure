@@ -337,8 +337,7 @@ history 的固定來源。從檔內 `ParameterSnapshot` 還原分析與提案來
 分析與 writeback 只讀 record，不讀 current Form input。
 
 作者宣告 `Adapter(spec, make_form, run, guide, analysis=None, post_analysis=None)`。
-Primary 只可為 `Analysis(fn, options=None, writeback=None, summary_lines=None)`、
-`Interactive(plugin, frontend, options=None, writeback=None, summary_lines=None)` 或 None，互斥由型別表達。
+Primary 只可為 `Analysis(fn, options=None, writeback=None, summary_lines=None)` 或 None。
 第二層使用 `PostAnalysis(fn, options=None, writeback=None)`。
 Capabilities 由值推導，不手填。一般 gui.py 只需 import Adapter 與 Analysis。
 
@@ -365,7 +364,7 @@ Converter 將非有限數值轉為 null，Live RPC 的 `invalid` 列出路徑。
 框架不解析內容或補座標。格式由 adapter 間的 policy 決定，見 [Record policy](#record-policy)。
 
 完整 callback 簽名見 [adapter hooks](../../lib/zcu_tools/gui/app/measure/adapter/hooks.py)。
-Service 擁有分析 session；adapter 不持有分析 operation 或 writeback draft。
+Adapter 不持有分析 operation 或 writeback draft。
 
 [Singleshot GE](singleshot/README.md#ge-寫回)區分 Primary 和 Post 的提案。
 使用者 2026-12-05 裁定，由由 single-qubit RB、`singleshot/ge` 與 `mux/singleshot_ge` 寫 fidelity。各實驗寫的 key 見各自的 guide，比較見 [module metadata 討論紀錄](../../docs/discussions/2026-12-05-module-metadata.md)。
