@@ -743,7 +743,7 @@ def test_multisegment_final_density(
     assert error <= 2e-3
 
 
-def test_history_changes_route_with_both_densities_validated(
+def test_only_current_inventory_changes_route_with_both_densities_validated(
     request: pytest.FixtureRequest,
     matrix_reference: Callable[[AccuracyCase], ReferenceResult],
 ) -> None:
@@ -757,7 +757,8 @@ def test_history_changes_route_with_both_densities_validated(
             segment_routing.evolve(engine, small.source, (small.batch,)),
         ]
     require_families(results[0].paths, ("shaped_sambe",))
-    require_families(results[2].paths, ("single_tone_gate",))
+    require_families(results[1].paths, ("single_tone_gate",))
+    require_families(results[2].paths, ("shaped_sambe",))
     for state, case, result in zip(
         ("empty", "inventory", "warm"), (small, inventory, small), results, strict=True
     ):
