@@ -38,11 +38,11 @@ class GridSums(NamedTuple):
 
 
 class FlatGrid(NamedTuple):
-    """Deterministic prefixes at the emitted sample times of one read.
+    """Deterministic sums at the emitted sample times of one read.
 
-    vacuum: complex128 (sample+1, state) demodulated vacuum sums; memory:
-    complex128 (state, sample+1, mode) projected homogeneous sums referenced
-    to the first sample.
+    vacuum: complex128 (sample+1, state) demodulated vacuum sums before each
+    sample. memory: complex128 (state, sample+1, mode) projected homogeneous
+    sums from each sample to the last, with that sample as time zero.
     """
 
     times: RealArray
@@ -51,7 +51,7 @@ class FlatGrid(NamedTuple):
 
 
 class FlatTables(NamedTuple):
-    """Read-only vacuum and memory prefixes plus calibrated IQ by read."""
+    """Read-only vacuum and memory sums plus calibrated IQ by read."""
 
     tables: tuple[FlatGrid, ...]
     means: tuple[RealArray, ...]

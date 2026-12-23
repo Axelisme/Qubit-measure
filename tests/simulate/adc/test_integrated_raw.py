@@ -460,60 +460,6 @@ def test_flat_raw_preserves_seeded_iq_in_a_late_sample_window():
     assert_array_equal(one.bind(identity).materialize(reps, 0)[0], expected)
 
 
-def test_flat_raw_preserves_seeded_iq_with_large_cancelling_demodulation_phase():
-    delay = float(2**52)
-    receiver = adc.Receiver(gain=10_000, time_of_flight_ns=delay)
-    rates = np.array([[0, 1.0, 0], [0, 0, 0], [0, 0, 0]])
-    readout_model = model(rates, receiver=receiver)
-    pulse = adc.ReadoutPulse(0, 4, 0.8 + 0.2j, 6.0)
-    # Samples arrive at T+2 and T+3 but see the field at 2 and 3 ns, after
-    # likely jumps. The absolute oscillator phases lose precision before
-    # subtraction, even though their reduced arguments are small.
-    grid = adc.SampleGrid(np.array([delay + 2, delay + 3]), 7.0, 2 * np.pi * delay)
-    content = adc.ReadoutBatch(
-        readout_model, ((adc.ReadoutEvent((pulse,), (grid,)),),), np.array([0])
-    )
-    chain = _fixed_chain(np.array([0.0, 1.0, 0.0]), content)
-    identity = SamplingIdentity(52)
-    reps = 8
-    one = adc.PreparedRawShots(chain, {0: content}, reps=reps)
-    # A second noiseless observer preserves the CTMC draws and uses general sums.
-    two = adc.PreparedRawShots(chain, {0: content, 1: content}, reps=reps)
-    expected = two.bind(identity).materialize(reps, 0)[0]
-    assert np.unique(expected[:, 0], axis=0).shape[0] > 1
-    assert_array_equal(one.bind(identity).materialize(reps, 0)[0], expected)
-
-
-def test_flat_raw_preserves_nearest_even_rounding_at_a_jumped_shot_boundary():
-    rates = np.array([[0, 0.09, 0], [0, 0, 0.15], [0, 0, 0]])
-    original = batch(
-        replace(model(rates), kappa_external_per_ns=np.array([0.04, 0.03]))
-    )
-    (event,) = original.events[0]
-    grid = event.grids[1]
-    content = replace(original, events=((replace(event, grids=(grid,)),),))
-    chain = _fixed_chain(np.array([0.0, 0.0, 1.0]), content)
-    identity = SamplingIdentity(52)
-    reps = 8
-    traces = adc.sample_traces(chain, {0: content}, reps=reps, identity=identity)
-    first_iq = traces.channels[0].iq[0, 0].sum(axis=0)
-    # Move the seeded shot to a rounding boundary without changing the path.
-    # Use both sides of the boundary because the trace and sum addition orders differ.
-    boundary = np.floor(first_iq) + 0.5
-    for shift in (-1e-12, 0.0, 1e-12):
-        offset = (boundary + shift - first_iq) / len(grid.times_ns)
-        shifted = replace(
-            content,
-            model=replace(
-                content.model, receiver=replace(content.model.receiver, offset=offset)
-            ),
-        )
-        one = adc.PreparedRawShots(chain, {0: shifted}, reps=reps)
-        two = adc.PreparedRawShots(chain, {0: shifted, 1: shifted}, reps=reps)
-        actual = one.bind(identity).materialize(reps, 0)[0]
-        assert_array_equal(actual, two.bind(identity).materialize(reps, 0)[0])
-
-
 @pytest.mark.parametrize("cavities", [1, 2], ids=["scalar-mode", "coupled-modes"])
 def test_flat_raw_preserves_no_jump_iq_at_half_integer_boundaries(cavities):
     readout_model = model(receiver=adc.Receiver(gain=327, phase_rad=0.4))

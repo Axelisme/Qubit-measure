@@ -17,7 +17,7 @@ from .model import ReadoutModel, RealArray
 type _ComplexArray = NDArray[np.complex128]
 type DrivenCoupling = tuple[_ComplexArray, NDArray[np.bool_]]
 
-_PREFIX_BYTES = 16 * 1024**2
+_TAIL_BYTES = 16 * 1024**2
 
 
 class FlatModes(NamedTuple):
@@ -35,18 +35,19 @@ FLAT_MODES = types.NamedTuple(
 
 
 @warmup_njit("(FLAT_MODES, float64[::1], complex128[::1])", nogil=True)
-def _memory_prefix(modes, times, oscillator):
+def _memory_tails(modes, elapsed, oscillator):
     states, count = modes.decay.shape
-    rows = np.zeros((states, len(times) + 1, count), np.complex128)
+    samples = len(elapsed)
+    rows = np.zeros((states, samples + 1, count), np.complex128)
     for state in range(states):
-        for i, time in enumerate(times):
-            for mode in range(count):
-                decay = modes.decay[state, mode]
-                rows[state, i + 1, mode] = rows[state, i, mode] + (
-                    oscillator[i]
-                    * modes.scattering[state, mode]
-                    * np.exp(-decay * (time - times[0]))
-                )
+        for mode in range(count):
+            decay = modes.decay[state, mode]
+            tail = 0j
+            for i in range(samples - 1, -1, -1):
+                if i + 1 < samples:
+                    tail *= np.exp(-decay * (elapsed[i + 1] - elapsed[i]))
+                tail += oscillator[i] * modes.scattering[state, mode]
+                rows[state, i, mode] = tail
     return rows
 
 
@@ -77,8 +78,7 @@ class RawLine:
     a and v are the per-state cavity generators and the port coupling.
     scattering includes the per-cavity mismatch phase. real_gain is set only
     for an unrotated float64 receiver with no offset. A flat, single-ADC
-    batch shares this line. Its exact-rounding fallback borrows that line;
-    other general observers use their own.
+    batch shares this line; general observers use their own.
     """
 
     def __init__(self, model: ReadoutModel) -> None:
@@ -97,9 +97,9 @@ class RawLine:
         self._lock = Lock()
         self._active = True
         self._driven: dict[tuple[type, bytes], DrivenCoupling] = {}
-        self._prefixes: dict[tuple[bytes, bytes], _ComplexArray] = {}
-        self._prefix_bytes = 0
-        self._modes: tuple[FlatModes, float] | None = None
+        self._tails: dict[tuple[bytes, bytes], _ComplexArray] = {}
+        self._tail_bytes = 0
+        self._modes: FlatModes | None = None
         self._modes_ready = False
 
     def retire(self) -> None:
@@ -107,8 +107,8 @@ class RawLine:
         with self._lock:
             self._active = False
             self._driven.clear()
-            self._prefixes.clear()
-            self._prefix_bytes = 0
+            self._tails.clear()
+            self._tail_bytes = 0
             self._modes = None
             self._modes_ready = False
 
@@ -127,8 +127,8 @@ class RawLine:
         return value
 
     @property
-    def modes(self) -> tuple[FlatModes, float] | None:
-        """Return this line's guarded basis and condition, or None for general sums."""
+    def modes(self) -> FlatModes | None:
+        """Return this line's guarded mode basis, or None for general sums."""
         with self._lock:
             if self._modes_ready:
                 return self._modes
@@ -141,46 +141,49 @@ class RawLine:
                 return self._modes
         return result
 
-    def _compute_modes(self) -> tuple[FlatModes, float] | None:
+    def _compute_modes(self) -> FlatModes | None:
         decomposition = cavity_mode_basis(self.a, max_condition=100)
         if decomposition is None:
             return None
-        decay, basis, inverse, condition = decomposition
+        decay, basis, inverse, _ = decomposition
         coalescent = decay.shape[1] == 2 and np.any(
             np.abs(decay[:, 0] - decay[:, 1])
             <= 64 * np.finfo(float).eps * np.max(np.abs(decay), axis=-1)
         )
-        # A negative decay would invalidate the forward-decay bound.
+        # A growing mode would amplify errors along the window.
         if coalescent or np.any(decay.real < 0):
             return None
-        return FlatModes(decay, inverse, self.scattering @ basis), condition
+        return FlatModes(decay, inverse, self.scattering @ basis)
 
-    def memory_prefix(
+    def memory_tails(
         self, modes: FlatModes, times: RealArray, oscillator: _ComplexArray
     ) -> _ComplexArray:
-        """Integrate modal memory on one exact grid, referenced to its first sample.
+        """Sum unit modal memory from each sample to the end of one exact grid.
 
-        Only the elapsed times enter the exponents. The oscillator still uses
-        absolute time. Compare both arrays bit for bit, not fitted grid spacing.
-        Only the live line's own cached basis can share the read-only table.
-        Stop admitting new rows at the byte cap.
+        Return (state, sample+1, mode) rows. Row i takes sample i as time zero,
+        so every term decays, however long the grid is. The last row is zero.
+        The oscillator still uses absolute time. Windows with the same elapsed
+        times and oscillator bits share one read-only table, so build it from
+        those elapsed times alone. Only the live line's own cached basis can
+        share. Stop admitting new rows at the byte cap.
         """
+        elapsed = times - times[0]
         if times.dtype != np.float64 or oscillator.dtype != np.complex128:
-            return _memory_prefix(modes, times, oscillator)
-        key = (times - times[0]).tobytes(), oscillator.tobytes()
+            return _memory_tails(modes, elapsed, oscillator)
+        key = elapsed.tobytes(), oscillator.tobytes()
         with self._lock:
-            shared_basis = self._modes is not None and self._modes[0] is modes
-            if shared_basis and (cached := self._prefixes.get(key)) is not None:
+            shared_basis = self._modes is modes
+            if shared_basis and (cached := self._tails.get(key)) is not None:
                 return cached
-        rows = _memory_prefix(modes, times, oscillator)
+        rows = _memory_tails(modes, elapsed, oscillator)
         if shared_basis:
             cost = sum(map(len, key)) + rows.nbytes
             with self._lock:
                 if (
                     self._active
-                    and self._prefix_bytes + cost <= _PREFIX_BYTES
-                    and key not in self._prefixes
+                    and self._tail_bytes + cost <= _TAIL_BYTES
+                    and key not in self._tails
                 ):
-                    self._prefixes[key] = rows
-                    self._prefix_bytes += cost
+                    self._tails[key] = rows
+                    self._tail_bytes += cost
         return rows
