@@ -1,4 +1,4 @@
-**讀者：** framework-dev、agent。判讀實驗牆鐘、選路紀錄與 capture。
+**讀者：** framework-dev、agent。判讀實驗牆鐘、火焰圖、選路紀錄與 capture。
 
 # 完整 Run 與模擬診斷
 
@@ -32,6 +32,25 @@ uv run --directory . --no-sync -- python -m tools.experiment_wall_time --report-
 ```
 
 讀取或續跑時，舊 adapter-key 或 v2 journal 不相容，使用原 commit 的工具讀它。要補量，用 `--resume-from "$out"` 搭配新 `--output`。工具比對 commit、manifest 原始 bytes 與 fixture 等輸入，不比對 worker 數；按來源收據沿用 worker 和執行設定。只留用同 scene ID、同已註冊 adapter 的已判定列，標 `reused`。`missing_adapter` 會再查登錄，新程序首個 Run 仍是 `cold start`。要重跑已判定的 `timeout` 或 `run_failed`，選精確 ID 開新批次，不帶入包含該列的舊 journal。
+
+## 火焰圖
+
+想看一次 Run 的時間花在哪些函式，用 `py-spy` 包住上面的計時工具。沒裝就執行 `uv tool install py-spy`。`$out` 與 `$budget_s` 的規則同上；`$row_timeout_s` 設得比 `$budget_s` 短，留時間寫圖。
+
+```bash
+uv run --directory . --no-sync -- python tools/run_heavy.py --log "$out.log" "$budget_s" -- \
+  py-spy record --function --rate 100 --output "$out.svg" -- \
+  python -m tools.experiment_wall_time --select twotone/freq \
+  --row-timeout "$row_timeout_s" --output "$out" > "$out.receipt.json"
+```
+
+用瀏覽器打開 `$out.svg`。上層呼叫下層，色塊越寬，被取樣到的次數越多。點色塊放大，按 Ctrl+F 搜函式名。
+
+- 圖包含整個程序。匯入和開表單在 `tools/experiment_wall_time.py` 底下，Run 在 `qt_background.py` 的 `run` 底下，點它就只看 Run。
+- Numba 編譯後的函式沒有名稱，時間算在呼叫它的 Python 函式上。
+- 改過 `lib/zcu_tools/simulate/` 後，第一次 Run 可能要編譯，圖上會有很寬的 `numba/core/`。要看編譯以外的成本，用同一版程式再跑一次。
+- 圖只用來找該查的函式。取樣會影響速度，比較秒數要用沒包 `py-spy` 的 Run。
+- `py-spy` 寫完圖後可能印 `No child process` 並回 1。這時看 `$out/summary.md` 的 `Status` 判斷 Run 有沒有完成。
 
 ## Routing telemetry analysis
 
