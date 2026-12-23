@@ -12,6 +12,7 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeTab,
     ReuseTabId,
     SingleTarget,
+    report_number,
 )
 from zcu_tools.mcp.measure.recipe_contracts import (
     MissingParameter,
@@ -24,6 +25,7 @@ from zcu_lab.recipes.flux_align_helpers import (
     AutoAlign,
 )
 from zcu_lab.recipes.mux_helpers import ToneRangeInputs
+from zcu_lab.v2.support.flux_alignment import MuxFluxLines
 
 
 class MuxFluxInputs(RecipeInputs):
@@ -125,6 +127,22 @@ class MuxFluxReport(RecipeReport):
 
     tones: list[MuxFluxToneReport] = Field(
         description="Analyzed participants in acquisition order, retaining original indices."
+    )
+
+
+def mux_flux_tone_report(
+    found: MuxFluxLines, *, writeback_applied: bool = False
+) -> MuxFluxToneReport:
+    """Report one analyzed Q's lines, or its failure when there are none."""
+    lines = found.lines
+    return MuxFluxToneReport(
+        index=found.tone,
+        name=found.qubit,
+        flux_half=None if lines is None else report_number(lines.flux_half),
+        flux_integer=None if lines is None else report_number(lines.flux_int),
+        flux_period=None if lines is None else report_number(lines.flux_period),
+        alignment_failure=found.failure,
+        writeback_applied=writeback_applied,
     )
 
 

@@ -194,7 +194,7 @@ def test_align_on_is_separate_from_display_and_undo(widget, context, tmp_path) -
     ui.select_combo("Magnitude", object_name=align_on)
 
     assert ui.observe(object_name=align_on).text == "Magnitude"
-    assert context.session.snapshot().magnitude_only
+    assert ui.observe("Magnitude only").checked is True
     np.testing.assert_array_equal(main.get_images()[0].get_array(), spectrum)
     assert not np.array_equal(loss.get_images()[0].get_array(), iq_loss)
     ui.screenshot(evidence / "align-on-magnitude.png")
@@ -204,7 +204,7 @@ def test_align_on_is_separate_from_display_and_undo(widget, context, tmp_path) -
     ui.click("Undo")
     assert ui.text_input(object_name="fluxdep.picker.half").text == "0"
     assert ui.observe(object_name=align_on).text == "Magnitude"
-    assert not context.session.snapshot().magnitude_only
+    assert ui.observe("Magnitude only").checked is False
     assert not ui.observe("Undo").enabled
 
 

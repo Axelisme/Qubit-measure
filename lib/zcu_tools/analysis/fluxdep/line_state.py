@@ -167,9 +167,25 @@ _MIN_MIRROR_CONTRAST = 5.0
 
 
 def evenly_spaced(dev_values: NDArray[np.float64]) -> bool:
-    """Whether every step of a 1D device axis equals the mean step within 0.1%."""
+    """Whether every step equals the mean step within 0.1%.
+
+    dev_values is a 1D device axis of at least two values.
+    """
     step = (dev_values[-1] - dev_values[0]) / (dev_values.size - 1)
     return bool(np.all(np.abs(np.diff(dev_values) - step) <= 1e-3 * abs(step)))
+
+
+def stack_maps(
+    dev_values: NDArray[np.float64], maps: Sequence[NDArray[np.inexact[Any]]]
+) -> NDArray[np.inexact[Any]]:
+    """Stack 2D maps of equal shape along a new first axis.
+
+    Raise ValueError unless each map has one row per entry of the 1D dev_values.
+    """
+    stack = np.stack(maps)
+    if dev_values.ndim != 1 or stack.ndim != 3 or stack.shape[1] != dev_values.size:
+        raise ValueError("each image needs one row per device value")
+    return stack
 
 
 def find_common_mirror_position(
@@ -202,9 +218,7 @@ def find_common_mirror_position(
 
     Unevenly spaced dev_values, invalid shapes or a negative width raise ValueError.
     """
-    stack = np.stack(images)
-    if dev_values.ndim != 1 or stack.ndim != 3 or stack.shape[1] != dev_values.size:
-        raise ValueError("each image needs one row per device value")
+    stack = stack_maps(dev_values, images)
     if search_width < 0:
         raise ValueError("search_width must be non-negative")
     rows = dev_values.size

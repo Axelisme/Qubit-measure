@@ -70,15 +70,13 @@ class PluginDefinition(Generic[S, R]):
 
     plugin_id is a nonempty stable domain identifier. seed is the deepcopy-able
     initial state S. commands is a tuple of uniquely named command declarations.
-    can_finish validates committed state, raising to keep input open on failure.
-    build_result returns the terminal result R after input closes; failure leaves
-    it closed. Invalid names/callbacks raise ValueError or TypeError at construction.
+    build_result computes the domain result R of one committed state and raises if
+    that state has none. Invalid names/callbacks raise ValueError or TypeError at construction.
     """
 
     plugin_id: str
     seed: S
     commands: tuple[Command[S], ...]
-    can_finish: Callable[[S], None]
     build_result: Callable[[S], R]
     _background: BackgroundSubmitter | None = field(
         init=False, default=None, repr=False, compare=False
@@ -90,8 +88,8 @@ class PluginDefinition(Generic[S, R]):
         names = [command.name for command in self.commands]
         if len(names) != len(set(names)):
             raise ValueError(f"duplicate interactive commands for {self.plugin_id!r}")
-        if not callable(self.can_finish) or not callable(self.build_result):
-            raise TypeError("interactive plugin terminal callbacks must be callable")
+        if not callable(self.build_result):
+            raise TypeError("interactive plugin build_result must be callable")
 
     def bind_background(self, submit: BackgroundSubmitter) -> None:
         """Bind the operation's owner-loop delivery runner before accepting commands."""
@@ -135,11 +133,3 @@ class PluginDefinition(Generic[S, R]):
             if command.name == name:
                 return command.execute(session, params)
         raise InvalidInputError(f"unknown interactive command {name!r}")
-
-    def finish(self, session: Session[S]) -> R:
-        """Validate before closing input; result failure leaves the gate terminal."""
-        session.ensure_input_open()
-        committed = session.snapshot()
-        self.can_finish(committed)
-        session.close_input()
-        return self.build_result(committed)

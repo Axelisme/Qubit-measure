@@ -12,7 +12,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     ReuseTabId,
     SingleTarget,
     recipe,
-    report_number,
 )
 from zcu_tools.mcp.measure.recipe_contracts import (
     MissingParameter,
@@ -24,6 +23,7 @@ from zcu_lab.recipes.mux_flux_helpers import (
     MuxFluxToneReport,
     MuxTwotoneFluxInputs,
     mux_flux_analysis_updates,
+    mux_flux_tone_report,
 )
 from zcu_lab.recipes.mux_helpers import ToneRangeInputs
 from zcu_lab.v2.support.flux_alignment import MuxFluxLines
@@ -113,16 +113,7 @@ async def mux_twotone_flux_global(
             if found is None:
                 return MuxFluxReport(tones=tones, analysis_failure=analysis.reason)
             if found.lines is None:
-                tones.append(
-                    MuxFluxToneReport(
-                        index=found.tone,
-                        name=found.qubit,
-                        flux_half=None,
-                        flux_integer=None,
-                        flux_period=None,
-                        alignment_failure=found.failure,
-                    )
-                )
+                tones.append(mux_flux_tone_report(found))
                 continue
 
             decision = await tab.ask_writeback()
@@ -132,16 +123,7 @@ async def mux_twotone_flux_global(
                 receipt.raise_for_error()
                 applied = bool(receipt.items)
 
-            tones.append(
-                MuxFluxToneReport(
-                    index=found.tone,
-                    name=found.qubit,
-                    flux_half=report_number(found.lines.flux_half),
-                    flux_integer=report_number(found.lines.flux_int),
-                    flux_period=report_number(found.lines.flux_period),
-                    writeback_applied=applied,
-                )
-            )
+            tones.append(mux_flux_tone_report(found, writeback_applied=applied))
         return MuxFluxReport(tones=tones)
 
 

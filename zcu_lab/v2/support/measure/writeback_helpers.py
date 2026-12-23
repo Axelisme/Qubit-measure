@@ -33,7 +33,10 @@ from zcu_lab.v2.support.flux import (
     snapshot_numeric_values,
 )
 from zcu_lab.v2.support.flux_alignment import FluxLines
-from zcu_lab.v2.support.measure.ctx_helpers import optional_parameter_float
+from zcu_lab.v2.support.measure.ctx_helpers import (
+    optional_parameter_float,
+    recorded_parameters,
+)
 
 if TYPE_CHECKING:
     from zcu_tools.gui.app.measure.adapter import SessionEnv
@@ -187,7 +190,7 @@ def fluxdep_writeback_items[C: ConfigBase, R, A: FluxLines](
     is a concrete name or captured alias; device_name is the scanned cfg device.
     element optionally labels the original mux tone/Q. with_record=False omits
     the record, so that neither fitted position is stored.
-    Return no items without lines or a parameter capture. Missing Run device snapshot,
+    Return no items without lines or recorded parameters. Missing Run device snapshot,
     a non-qubit target, invalid calibration or present invalid contributor bias
     raises ValueError with target/device context. Missing device values contribute
     zero. Simultaneous scans do not prevent independent period calibration.
@@ -206,7 +209,8 @@ def fluxdep_writeback_items[C: ConfigBase, R, A: FluxLines](
     and the original captured flux_frame, never the new calibration. Neither
     inputs nor live parameters/devices are read or changed at acceptance.
     """
-    parameters, picked = req.ctx.parameters, req.analyze_result.lines
+    parameters = recorded_parameters(req.ctx.parameters)
+    picked = req.analyze_result.lines
     if parameters is None or picked is None:
         return []
     target = parameters.resolve_path(qubit)

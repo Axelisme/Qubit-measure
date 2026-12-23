@@ -383,8 +383,8 @@ class TwoLinePicker:
     def auto_align(self) -> tuple[str, ...]:
         """Move each line to its symmetric position; return why any line stayed.
 
-        Both lines align as align_spectrum describes. Raise ValueError, moving
-        neither, if the moved line would coincide with the one that stays.
+        Both lines align as align_spectrum describes. Neither moves if they would
+        meet; see FluxAlignment.apply_to.
         """
         found = align_spectrum(
             self._signals,
@@ -393,7 +393,7 @@ class TwoLinePicker:
             onetone=self._onetone,
             text=self._inputs.position_text,
         )
-        moved = found.apply_to(self._state)
+        moved, reasons = found.apply_to(self._state)
         if moved != self._state:
             self.apply_positions(moved.flux_half, moved.flux_int)
-        return found.failures
+        return reasons

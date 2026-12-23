@@ -46,8 +46,9 @@ def test_actions_commands_and_undo_share_one_state(plugin):
     plugin.execute_command(session, "move_line", {"role": "half", "position": 1.0})
     assert session.snapshot().flux_int == 2.5
     plugin.execute_command(session, "swap_lines", {})
-    result = plugin.finish(session)
+    result = plugin.build_result(session.snapshot())
     assert (result.flux_half, result.flux_int, result.flux_period) == (2.5, 1.0, 3.0)
+    session.close_input()
     with pytest.raises(FailedPreconditionError):
         plugin.execute_command(session, "swap_lines", {})
 
@@ -59,7 +60,7 @@ def test_move_command_does_not_push_apart_and_swap_keeps_close_lines(plugin):
     plugin.execute_command(session, "set_conjugate", {"enabled": True})
     plugin.execute_command(session, "move_line", {"role": "half", "position": 1.96875})
     plugin.execute_command(session, "swap_lines", {})
-    result = plugin.finish(session)
+    result = plugin.build_result(session.snapshot())
     assert (result.flux_half, result.flux_int, result.flux_period) == (
         2.03125,
         1.96875,
@@ -159,11 +160,18 @@ def test_auto_align_compares_the_signal_selected_by_align_on() -> None:
     assert magnitude.half == pytest.approx(0.0, abs=0.1)
 
 
-@pytest.mark.parametrize("integer", [0.0625, 0.0])
-def test_auto_align_commits_close_candidate_but_rejects_coincidence(plugin, integer):
+@pytest.mark.parametrize("meets", [False, True])
+def test_auto_align_commits_close_lines_but_keeps_lines_that_would_meet(plugin, meets):
+    # The integer line stays at 2.0 when it does not align.
+    found = (
+        FluxAlignment(2.0, None, ("integer stayed",))
+        if meets
+        else FluxAlignment(0.0, 0.0625, ())
+    )
+
     class CalculatedAlignment(SharedFluxPickPlugin[FluxPickState]):
         def calculate_alignment(self, state: FluxPickState) -> FluxAlignment:
-            return FluxAlignment(0.0, integer, ())
+            return found
 
     picker = CalculatedAlignment(plugin.inputs, plugin.seed, build_result=lambda s: s)
     session = picker.open(ManualOwnerScheduler())
@@ -171,15 +179,17 @@ def test_auto_align_commits_close_candidate_but_rejects_coincidence(plugin, inte
     picker.bind_background(_run_now)
     picker.execute_command(session, "auto_align", {})
     assert not picker.alignment_busy
-    if integer:
+    if not meets:
         assert picker.info()["alignment_error"] is None
         assert (session.snapshot().flux_half, session.snapshot().flux_int) == (
             0.0,
-            integer,
+            0.0625,
         )
         assert session.undo() == picker.seed
     else:
-        assert picker.info()["alignment_error"] == "flux lines must remain separated"
+        assert picker.info()["alignment_error"] == (
+            "integer stayed\naligning would put both lines on the same bias"
+        )
         assert session.snapshot() == picker.seed
         assert not session.can_undo()
 
@@ -255,7 +265,7 @@ def test_single_flight_owner_delivery_and_terminal_late_result(plugin):
     assert not plugin.alignment_busy
     assert session.undo() == latest
     plugin.start_alignment(session)
-    plugin.finish(session)
+    session.close_input()
     committed = session.snapshot()
     owner.post(deliveries.pop())
     owner.pump_all()

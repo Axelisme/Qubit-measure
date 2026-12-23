@@ -149,8 +149,10 @@ Q's value.
 If both lines are placed, the recipe asks about that Q's proposals. Otherwise it
 asks nothing, puts the reason in that Q's `alignment_failure` and goes on with
 the next Q. The reason is null when a guess was missing and the Run captured no
-calibration, so only the map was drawn. The data is saved in either case. Look
-at the figure, then repeat only that Q's analysis with
+calibration, so only the map was drawn. The data is saved in either case. The
+tab keeps only the figure of the Q analyzed last. To see the map of another Q,
+use `tab_analyze(tab, params={"tone": 1, "integer_guess": null, "half_guess": null})`.
+Then place its lines with
 `tab_analyze(tab, params={"tone": 1, "integer_guess": …, "half_guess": …, "auto_align": false})`.
 A writeback question includes a request ID and proposals for the qubit that
 just completed. Call `answer_and_wait` with that request ID to continue.

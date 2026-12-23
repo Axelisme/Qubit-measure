@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, make_dataclass
 from typing import Annotated, Literal
 
 import pytest
@@ -74,12 +74,10 @@ def test_choice_labels_leave_the_described_and_accepted_values_unchanged():
         reconstruct_params(P, {"signal": "Magnitude"})
 
 
-def test_choice_labels_must_name_every_choice():
-    @dataclass
-    class P:
-        signal: Annotated[
-            Literal["iq", "magnitude"], FieldMeta(choice_labels=("Complex IQ",))
-        ] = "iq"
+@pytest.mark.parametrize("labels", [("Complex IQ",), ("Signal", "Signal")])
+def test_choice_labels_must_name_every_choice_differently(labels):
+    signal = Annotated[Literal["iq", "magnitude"], FieldMeta(choice_labels=labels)]
+    P = make_dataclass("P", [("signal", signal, "iq")])
 
     with pytest.raises(TypeError, match="signal"):
         describe_analyze_params(P)

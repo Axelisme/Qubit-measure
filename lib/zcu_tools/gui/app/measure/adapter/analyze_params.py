@@ -80,7 +80,7 @@ def resolve_field_info(
     function does not validate precision or values.
 
     Raise KeyError for a missing hint. Raise TypeError for unsupported annotations,
-    empty or mixed-type Literals, choice_labels that do not match the choices, or
+    empty or mixed-type Literals, choice_labels without one distinct name per choice, or
     unions other than a single Optional[T].
     """
     hint = hints[field.name]
@@ -114,9 +114,12 @@ def resolve_field_info(
     label = meta.label if meta is not None and meta.label else field.name
     decimals = meta.decimals if meta is not None else None
     choice_labels = meta.choice_labels if isinstance(meta, FieldMeta) else None
-    if choice_labels is not None and len(choice_labels) != len(choices or ()):
+    if choice_labels is not None and (
+        len(choice_labels) != len(choices or ())
+        or len(set(choice_labels)) != len(choice_labels)
+    ):
         raise TypeError(
-            f"Analyze parameter choice_labels must name every choice: {field.name}"
+            f"Analyze parameter choice_labels must name every choice differently: {field.name}"
         )
     return bare_type, choices, label, decimals, optional, choice_labels
 

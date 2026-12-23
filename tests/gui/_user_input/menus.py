@@ -1,6 +1,7 @@
 """Deliver real input inside blocking Qt menus and external file choosers."""
 
 import logging
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -152,7 +153,7 @@ def require_listable(dialog: QFileDialog, path: Path) -> None:
     Qt may never list that folder, and then Open stays disabled.
     """
     shown = Path(dialog.directory().absolutePath())
-    for folder in path.absolute().parents:
+    for folder in Path(os.path.abspath(path)).parents:
         if folder.name.startswith(".") and not shown.is_relative_to(folder):
             raise ValueError(
                 f"{path} is inside hidden directory {folder}, but the chooser "

@@ -59,6 +59,19 @@ def optional_parameter_float(parameters: DocumentSetCapture, path: str) -> float
     return float(value)
 
 
+def recorded_parameters(
+    parameters: DocumentSetCapture | None,
+) -> DocumentSetCapture | None:
+    """Return the capture, or None if its source recorded no components.
+
+    A data file without a parameter snapshot loads as an empty capture. No alias
+    can be read from it.
+    """
+    if parameters is None or not parameters.document().components:
+        return None
+    return parameters
+
+
 def flux_pick_initial_points(
     parameters: DocumentSetCapture | None,
     device_name: str,
@@ -71,17 +84,18 @@ def flux_pick_initial_points(
     device_name is the acquired cfg's scanned device, not flux_dev.
     component is a direct component name or captured alias, such as "$coupler".
     snapshot is the Run's native device settings; only other contributors'
-    numeric values are used; absent contributors count as zero. No capture, null
-    offset or no selected period returns None. Invalid names, a non-qubit target
+    numeric values are used; absent contributors count as zero. No recorded
+    parameters, null offset or no selected period returns None. Invalid names, a non-qubit target
     and invalid present contributor values raise ValueError naming the device or
     target. Alias/source errors propagate.
     No live state or files are read and no inputs are changed.
     """
     validate_device_name(device_name)
-    if parameters is None:
+    recorded = recorded_parameters(parameters)
+    if recorded is None:
         return None
-    target = parameters.resolve_path(component)
-    calibrated = parameters.document().components.get(target)
+    target = recorded.resolve_path(component)
+    calibrated = recorded.document().components.get(target)
     if not isinstance(calibrated, QubitBaseSchema):
         raise ValueError(f"{target!r}: flux analysis requires a qubit component")
     if calibrated.flux.offset is None or device_name not in calibrated.flux.period:
@@ -99,12 +113,15 @@ def flux_align_options(
     """Prefill a $qubit flux map's analysis with the calibration its Run captured.
 
     The arguments and errors of flux_pick_initial_points apply. dev_values is the
-    scanned device axis of at least two values. The pair moves by whole periods
-    to lie near its center. Without a calibration both guesses stay blank.
+    scanned device axis. The pair moves by whole periods to lie near its center,
+    or stays as calibrated for a single value. Without a calibration both guesses
+    stay blank.
     """
     points = flux_pick_initial_points(parameters, device_name, snapshot)
     if points is None:
         return FluxAlignOptions()
+    if dev_values.size < 2:
+        return FluxAlignOptions(integer_guess=points.integer, half_guess=points.half)
     half, integer = fold_initial_lines(dev_values, points.half, points.integer)
     return FluxAlignOptions(integer_guess=integer, half_guess=half)
 

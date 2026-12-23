@@ -10,6 +10,7 @@ from typing import Annotated, TypeAlias
 import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
+from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.analysis.fluxdep import (
     ALIGN_SIGNAL_LABELS,
     AlignSignal,
@@ -36,13 +37,13 @@ _AlignOn: TypeAlias = Annotated[
 ]
 
 
-@dataclass(frozen=True)
+@validated_dataclass(frozen=True)
 class FluxAlignOptions:
     """Where to look for both symmetric biases, in the flux device's unit.
 
     Clearing either guess only draws the map. auto_align=False uses the guesses
-    as they are. align_signal is what the alignment compares; the figure is the
-    same for both.
+    as they are. align_signal is what the alignment compares; the map itself is
+    the same for both. A nonfinite guess raises ValidationError.
     """
 
     integer_guess: Annotated[
@@ -67,7 +68,7 @@ class FluxAlignOptions:
     align_signal: _AlignOn = "iq"
 
 
-@dataclass(frozen=True)
+@validated_dataclass(frozen=True)
 class MuxFluxOptions:
     """Which tone of a mux flux map to align, and where to look.
 

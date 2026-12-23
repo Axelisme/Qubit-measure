@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from zcu_tools.analysis.fluxdep import (
+    FluxAlignment,
     FluxPickState,
     align_flux,
     align_spectrum,
@@ -79,13 +80,51 @@ def test_align_flux_reports_uneven_bias_steps() -> None:
     assert found.failures == ("alignment needs evenly spaced bias values",)
 
 
+@pytest.mark.parametrize("guesses", [(0.1, 2.9), (8.0, 9.0)], ids=["inside", "outside"])
+def test_align_flux_rejects_maps_that_do_not_match_the_bias_axis(
+    guesses: tuple[float, float],
+) -> None:
+    half, integer = guesses
+
+    with pytest.raises(ValueError, match="one row per device value"):
+        align_flux(
+            DEVS, [np.zeros((5, 4))], half_guess=half, integer_guess=integer, text=_text
+        )
+
+
+def test_align_flux_reports_a_scan_with_one_bias() -> None:
+    found = align_flux(
+        np.array([1.0]),
+        [np.ones((1, 4))],
+        half_guess=1.0,
+        integer_guess=2.0,
+        text=_text,
+    )
+
+    assert found.failures == ("alignment needs more than one bias value",)
+
+
+def test_applying_an_alignment_keeps_both_lines_that_would_meet() -> None:
+    state = FluxPickState(flux_half=0.1, flux_int=-0.3)
+    found = FluxAlignment(half=-0.3, integer=None, failures=("integer stayed",))
+
+    kept, reasons = found.apply_to(state)
+
+    assert kept == state
+    assert reasons == (
+        "integer stayed",
+        "aligning would put both lines on the same bias",
+    )
+
+
 def test_applying_an_alignment_moves_only_the_line_that_aligned() -> None:
     state = FluxPickState(flux_half=0.1, flux_int=1.5, align_signal="magnitude")
     found = align_spectrum(_spectrum(), DEVS, state, onetone=True, text=_text)
 
-    moved = found.apply_to(state)
+    moved, reasons = found.apply_to(state)
 
     assert found.integer is None
+    assert reasons == found.failures
     assert moved.flux_half == pytest.approx(0.0, abs=0.05)
     assert moved.flux_half == found.half
     assert (moved.flux_int, moved.align_signal) == (1.5, "magnitude")

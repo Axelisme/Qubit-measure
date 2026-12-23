@@ -20,7 +20,10 @@ from zcu_tools.gui.app.measure.adapter import (
 )
 
 from zcu_lab.v2.support.flux_alignment import MuxFluxLines, MuxFluxOptions
-from zcu_lab.v2.support.measure.ctx_helpers import flux_pick_initial_points
+from zcu_lab.v2.support.measure.ctx_helpers import (
+    flux_pick_initial_points,
+    recorded_parameters,
+)
 from zcu_lab.v2.support.measure.mux_results import captured_qubits
 from zcu_lab.v2.support.measure.writeback_helpers import fluxdep_writeback_items
 from zcu_lab.v2.support.mux_flux import (
@@ -59,15 +62,15 @@ def fill_mux_flux_guesses[C: ConfigBase](
 
     tones lists every cfg tone in original order, or None without cfg. The
     calibrated pair moves by whole periods to lie near the center of the tone's
-    completed biases; typed guesses stay as they are. Without cfg, capture or
-    calibration a blank guess stays blank. Raise ValueError for a tone that was
+    completed biases; typed guesses stay as they are. Without cfg, recorded
+    parameters or calibration a blank guess stays blank. Raise ValueError for a tone that was
     not acquired, or if tones do not match the captured qubits.
     """
     options = req.analyze_params
     biases = completed_tone_map(req.run_result.result, options.tone).biases
     if tones is None:
         return options
-    captured_qubits(req.parameters, [tone.qubit for tone in tones])
+    captured_qubits(recorded_parameters(req.parameters), [tone.qubit for tone in tones])
     tone = tones[options.tone]
     points = flux_pick_initial_points(
         req.parameters,
@@ -95,13 +98,15 @@ def mux_flux_writeback_items[C: ConfigBase](
 
     tones lists every cfg tone in original order, or None without cfg. The three
     proposals and their errors are those of fluxdep_writeback_items. Without cfg,
-    lines or capture there are none. Raise ValueError if the tone no longer names
+    lines or recorded parameters there are none. Raise ValueError if the tone no longer names
     the analyzed qubit.
     """
     if tones is None:
         return []
     found = req.analyze_result
-    qubits = captured_qubits(req.ctx.parameters, [tone.qubit for tone in tones])
+    qubits = captured_qubits(
+        recorded_parameters(req.ctx.parameters), [tone.qubit for tone in tones]
+    )
     if qubits is None:
         return []
     qubit = qubits[found.tone]

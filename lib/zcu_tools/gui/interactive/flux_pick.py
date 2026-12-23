@@ -69,12 +69,11 @@ class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
         onetone: bool = False,
         build_result: Callable[[FluxPickState], R],
     ) -> None:
-        """Capture inputs and seed; validate line separation before terminal build.
+        """Capture inputs and seed.
 
         onetone marks a OneTone resonator spectrum, which decides how alignment
         takes the magnitude (see alignment_map).
-        build_result converts accepted state to the app result after input closes.
-        Its failure leaves input closed. Commands are move_line(role, position)
+        build_result converts a committed state to the app result. Commands are move_line(role, position)
         without pointer clamping, set_conjugate(enabled), swap_lines() and
         auto_align().
         """
@@ -139,7 +138,6 @@ class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
                     lambda session, _params: self.start_alignment(session),
                 ),
             ),
-            can_finish=_require_finishable,
             build_result=build_result,
         )
         object.__setattr__(self, "inputs", inputs)
@@ -233,7 +231,7 @@ class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
                 if not isinstance(value, FluxAlignment):
                     raise TypeError("alignment worker must return FluxAlignment")
                 latest = session.snapshot()
-                moved = value.apply_to(latest)
+                moved, reasons = value.apply_to(latest)
                 if moved != latest:
                     self.actions.set_lines.execute(
                         session, (moved.flux_half, moved.flux_int)
@@ -242,7 +240,7 @@ class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
                 logger.exception("interactive alignment delivery failed")
                 fail(exc)
             else:
-                settle("\n".join(value.failures) or None)
+                settle("\n".join(reasons) or None)
 
         try:
             self.run_background(
@@ -271,13 +269,6 @@ def _validate_command(
         return validate_params(specs, params)
     except RemoteError as exc:
         raise InvalidInputError(str(exc)) from exc
-
-
-def _require_finishable(state: FluxPickState) -> None:
-    try:
-        require_distinct_lines(state.flux_half, state.flux_int)
-    except ValueError as exc:
-        raise FailedPreconditionError(str(exc)) from exc
 
 
 def _set_conjugate(state: FluxPickState, enabled: object) -> FluxPickState:

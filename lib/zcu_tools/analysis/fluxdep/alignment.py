@@ -20,6 +20,7 @@ from zcu_tools.analysis.fluxdep.line_state import (
     FluxPickState,
     evenly_spaced,
     find_common_mirror_position,
+    stack_maps,
 )
 from zcu_tools.utils.process import minus_background
 
@@ -57,13 +58,21 @@ class FluxAlignment:
             flux_period=2 * abs(self.half - self.integer),
         )
 
-    def apply_to(self, state: FluxPickState) -> FluxPickState:
-        """Return state with each aligned line moved and the other one kept."""
-        return replace(
+    def apply_to(self, state: FluxPickState) -> tuple[FluxPickState, tuple[str, ...]]:
+        """Return state with each aligned line moved, and why any line stayed.
+
+        If the move would put both lines on one bias, state is returned unchanged
+        and the reasons say so after failures.
+        """
+        moved = replace(
             state,
             flux_half=state.flux_half if self.half is None else self.half,
             flux_int=state.flux_int if self.integer is None else self.integer,
         )
+        if moved.flux_half == moved.flux_int:
+            collision = "aligning would put both lines on the same bias"
+            return state, (*self.failures, collision)
+        return moved, self.failures
 
 
 def align_flux(
@@ -81,9 +90,9 @@ def align_flux(
     guess, as find_common_mirror_position describes. text writes a device value
     with its unit for the failure phrases.
 
-    A guess outside the scan, unevenly spaced dev_values, no clear symmetry and
-    two guesses that lead to one position are failures in the result, not
-    exceptions. Maps that do not match dev_values raise ValueError.
+    A guess outside the scan, a single or unevenly spaced dev_values, no clear
+    symmetry and two guesses that lead to one position are failures in the result,
+    not exceptions. Maps that do not match dev_values raise ValueError.
     """
     return _align(dev_values, maps, half_guess, integer_guess, text, advice="")
 
@@ -138,6 +147,9 @@ def _align(
     advice: str,
 ) -> FluxAlignment:
     """Search both lines; advice ends the phrase of a line without clear symmetry."""
+    stack_maps(dev_values, maps)
+    if dev_values.size < 2:
+        return FluxAlignment(None, None, ("alignment needs more than one bias value",))
     if not evenly_spaced(dev_values):
         return FluxAlignment(None, None, ("alignment needs evenly spaced bias values",))
     low, high = float(dev_values.min()), float(dev_values.max())
