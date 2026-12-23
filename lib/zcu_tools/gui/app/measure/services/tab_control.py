@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from zcu_tools.gui.app.measure.catalog import ExperimentAccess
 from zcu_tools.gui.expected_error import FailedPreconditionError
+from zcu_tools.gui.form import FormPath
 
 from .tab_input import StartupTab, TabInput
 
@@ -58,6 +59,10 @@ class TabControlPort(Protocol):
     def has_tab(self, tab_id: str) -> bool: ...
     def list_tab_ids(self) -> list[str]: ...
     def get_tab_adapter_name(self, tab_id: str) -> str: ...
+    def dropped_input_paths(self, tab_id: str) -> tuple[FormPath, ...]:
+        """Return paths discarded when creating this tab from saved Form input."""
+        ...
+
     def analyze_param_definitions(
         self, tab_id: str, *, stage: Literal["primary", "post"]
     ) -> list[dict[str, Any]]: ...
@@ -143,6 +148,10 @@ class TabControlFacet:
 
     def get_tab_adapter_name(self, tab_id: str) -> str:
         return self._tab.get_tab_adapter_name(tab_id)
+
+    def dropped_input_paths(self, tab_id: str) -> tuple[FormPath, ...]:
+        """Read creation-time discards; see TabControlPort.dropped_input_paths."""
+        return self._tab.dropped_input_paths(tab_id)
 
     def analyze_param_definitions(
         self, tab_id: str, *, stage: Literal["primary", "post"]

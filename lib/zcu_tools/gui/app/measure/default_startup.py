@@ -92,6 +92,7 @@ class _Restore:
         self.restored = 0
         self.failed = 0
         self.skipped = 0
+        self.reset = 0
 
     def attempt(self, label: str, action: Callable[[], object]) -> bool:
         self.ctx.progress(f"Restoring {label}")
@@ -105,11 +106,15 @@ class _Restore:
         self.restored += 1
         return True
 
+    def tab(self, saved: _Tab) -> None:
+        tab_id = self.ctx.tabs.new_tab(saved.adapter, input=TabInput(saved.input))
+        if self.ctx.tabs.dropped_input_paths(tab_id):
+            self.reset += 1
+
     def finish(self) -> None:
         message = f"Startup: {self.restored} restored, {self.failed} failed, {self.skipped} skipped"
-        reset = sum(bool(tab.dropped_paths) for tab in self.ctx.tabs.current())
-        if reset:
-            message += f"; tabs with fields reset to defaults: {reset} (see log)"
+        if self.reset:
+            message += f"; tabs with fields reset to defaults: {self.reset} (see log)"
         self.ctx.summary(message)
 
 
@@ -145,10 +150,7 @@ def _restore_tabs(ctx: StartupContext, saved: _Session, restore: _Restore) -> No
             )
         return
     for tab in saved.tabs:
-        restore.attempt(
-            f"tab {tab.adapter}",
-            partial(ctx.tabs.new_tab, tab.adapter, input=TabInput(tab.input)),
-        )
+        restore.attempt(f"tab {tab.adapter}", partial(restore.tab, tab))
 
 
 def startup(ctx: StartupContext) -> None:

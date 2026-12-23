@@ -31,6 +31,8 @@ from tests.gui._context_reads import capture_focus, inspect_focus
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._components import QubitSchema
+from tests.gui.app.measure._history_form_support import history_controller
+from tests.gui.app.measure._load_support import write_native_file
 from tests.gui.app.measure._synthetic import SampleAdapter
 from tests.program._profiles import load_soccfg
 from tests.resources.entry.fakes import registry_state, restore_registry
@@ -325,6 +327,44 @@ def test_default_startup_summary_counts_tabs_whose_fields_were_reset(
         f"Startup: 4 restored, 0 failed, 0 skipped{suffix}"
     )
     assert ("removed" in caplog.text) == bool(extra)
+
+
+def test_default_startup_summary_ignores_tabs_it_did_not_restore(startup_app, tmp_path):
+    _behavior, _assembly, ctrl, window, _probe = startup_app
+    window.show()
+    run_script(
+        ctrl,
+        write_script(
+            tmp_path,
+            "    from dataclasses import replace\n"
+            "    from pathlib import Path\n"
+            "    from zcu_tools.gui.app.measure.default_startup import startup\n"
+            "    from zcu_tools.gui.app.measure.services.tab_input import TabInput\n"
+            '    ctx.tabs.new_tab(\'sample\', input=TabInput(\'{"data":{"removed":1},"selections":[]}\'))\n'
+            f"    startup(replace(ctx, cache_root=Path({str(tmp_path / 'empty')!r})))\n",
+        ),
+    )
+    assert ComponentDriver(window).status().text == (
+        "Startup: 0 restored, 0 failed, 0 skipped"
+    )
+
+
+def test_default_startup_finishes_beside_a_history_tab_without_a_form(qapp, tmp_path):
+    path = tmp_path / "history.h5"
+    write_native_file(path, tag="test/saving")
+    with history_controller(tmp_path) as ctrl:
+        ctrl.tab_control.open_tab_from_file("history", str(path))
+        script = tmp_path / "startup.py"
+        script.write_text(
+            "from dataclasses import replace\n"
+            "from pathlib import Path\n"
+            "from zcu_tools.gui.app.measure import default_startup\n\n"
+            "def startup(ctx):\n"
+            f"    ctx = replace(ctx, cache_root=Path({str(tmp_path / 'empty')!r}))\n"
+            "    default_startup.startup(ctx)\n",
+            encoding="utf-8",
+        )
+        run_script(ctrl, script)
 
 
 def test_startup_selects_global_and_creates_points_in_all_modes(startup_app, tmp_path):

@@ -174,20 +174,21 @@ def test_reload_status_counts_tabs_whose_fields_were_reset(
     app.dialogs.assert_no_unexpected_messages()
 
 
-def test_reload_status_survives_another_tab_failing_to_restore(
+def test_reload_and_retry_status_each_count_their_own_restored_tabs(
     window_app: WindowApp,
 ) -> None:
     app = window_app
     app.ctrl.tab_control.new_tab("demo")
     app.ctrl.tab_control.new_tab("demo")
-    built: list[Form[ConfigBase]] = []
+    calls = 0
 
     def make_form(ctx: FormContext) -> Form[ConfigBase]:
+        nonlocal calls
         del ctx
-        if built:
+        calls += 1
+        if calls == 2:
             raise ValueError("missing calibration")
-        built.append(Form(RenamedCfg, {}))
-        return built[0]
+        return Form(RenamedCfg, {})
 
     install_renamed_experiment(app.loader, make_form)
     driver = ComponentDriver(app.window)
@@ -195,9 +196,14 @@ def test_reload_status_survives_another_tab_failing_to_restore(
     driver.select_menu("More ▾", ("Reload experiments",))
 
     app.dialogs.consume_message_containing("critical", "missing calibration")
-    assert driver.status().text == (
+    expected = (
         "Restored 1 experiment tabs; tabs with fields reset to defaults: 1 (see log)"
     )
+    assert driver.status().text == expected
+    app.window.show_status_message("another message")
+    driver.select_menu("More ▾", ("Retry skipped tabs (1)",))
+    assert driver.status().text == expected
+    assert len(app.ctrl.tab_control.list_tab_ids()) == 2
     app.dialogs.assert_no_unexpected_messages()
 
 

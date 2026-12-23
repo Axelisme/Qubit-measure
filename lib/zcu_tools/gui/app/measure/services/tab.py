@@ -259,11 +259,7 @@ class TabService:
         these copies; callers own their destination and lifetime.
         """
         return tuple(
-            StartupTab(
-                tab.adapter_name,
-                TabInput(tab.cfg.input.to_json()),
-                tab.cfg.dropped_paths,
-            )
+            StartupTab(tab.adapter_name, TabInput(tab.cfg.input.to_json()))
             for tab in self._state.tabs.values()
         )
 

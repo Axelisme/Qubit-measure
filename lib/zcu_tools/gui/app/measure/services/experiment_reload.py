@@ -40,7 +40,7 @@ class ReloadPreview:
 class ReloadReport:
     restored_tabs: int = 0
     rejected_tabs: tuple[RestoreIssue, ...] = ()
-    # One item per restored tab that lost saved fields and now shows their defaults.
+    # One item per restored tab whose saved input had paths the current form rejected.
     dropped_inputs: tuple[RestoreDroppedInputs, ...] = ()
     catalog_error: str | None = None
     restart_required: bool = False
