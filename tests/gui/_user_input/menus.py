@@ -146,6 +146,20 @@ def deliver_file_choice(
     _FileChoiceDelivery(chooser_title, fill_chooser).run(app, open_chooser)
 
 
+def require_listable(dialog: QFileDialog, path: Path) -> None:
+    """Raise ValueError if path is in a dot directory that dialog is not in.
+
+    Qt may never list that folder, and then Open stays disabled.
+    """
+    shown = Path(dialog.directory().absolutePath())
+    for folder in path.absolute().parents:
+        if folder.name.startswith(".") and not shown.is_relative_to(folder):
+            raise ValueError(
+                f"{path} is inside hidden directory {folder}, but the chooser "
+                f"shows {shown}; open it inside {folder} or use a visible path"
+            )
+
+
 class _FileChoiceDelivery:
     """Own the observer, timers and input outcome for one chooser invocation."""
 
