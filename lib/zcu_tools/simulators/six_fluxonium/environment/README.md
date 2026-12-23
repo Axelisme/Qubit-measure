@@ -35,7 +35,7 @@ Raw 由 [`IndependentRawShots`](results.py) 保留各腔獨立的 ADC 輸入與�
 
 ## Independent coherence drift
 
-從[各顆的 `drift` 設定](../config/README.md#共用與逐電路設定)啟用獨立 log-OU。Seed 派自 Q1 的 root 和穩定的 Q1–Q6 身分，不依賴 YAML 順序、其他 qubit 的 seed 或 ADC 路由。關掉 drift 不改原取樣流；要重現各顆的漂移，須用相同 root seed 及相同的取數時刻序列。六個來源共用同一 `SimulationClock`，只有外層 binding 補一次完成輪的時間。有效損耗的更新次序依 [ADR-0097〈每輪輸入〉](../../../../../docs/adr/0097-simulation-environment.md#每輪輸入)。可從 [`SixFluxoniumSource.sources`](runtime.py) 的 Q1–Q6 順序查各來源收到的設定。
+從[各顆的 `drift` 設定](../config/README.md#共用與逐電路設定)啟用獨立 log-OU。Seed 派自 Q1 的 root 和穩定的 Q1–Q6 身分，不依賴 YAML 順序、其他 qubit 的 seed 或 ADC 路由。關掉 drift 不改原取樣流；要重現各顆的漂移，須用相同 root seed 及相同的取數時刻序列。六個來源共用同一 `ExperimentClock`，只有外層 binding 結算一次完成輪的時間。有效損耗的更新次序依 [ADR-0097〈每輪輸入〉](../../../../../docs/adr/0097-simulation-environment.md#每輪輸入)。可從 [`SixFluxoniumSource.sources`](runtime.py) 的 Q1–Q6 順序查各來源收到的設定。
 
 啟用者各寫一筆至同一 session 的 `~/.local/state/zcu-tools/simulation/six-fluxonium/<session>/truth.jsonl`；`truth_log` 可指定其他路徑。逐筆用 `qubit` 區別，停用者不寫。[共用 truth writer](../../single_fluxonium/environment/drift.py)定義欄位與失敗條件；I/O 錯誤會在 admission 傳出。
 

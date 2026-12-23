@@ -8,7 +8,6 @@ from qick.asm_v2 import AveragerProgramV2
 from zcu_tools.program.v2.simulation import (
     SimulationAcquireMixin,
     SimulationBinding,
-    SimulationClock,
     SimulationSoc,
     SimulationTiming,
 )
@@ -18,6 +17,7 @@ from zcu_tools.simulate.boundary import (
     RoundRequest,
     RoundSignals,
 )
+from zcu_tools.utils.clock import ExperimentClock
 
 from tests.program._profiles import load_soccfg
 
@@ -126,7 +126,7 @@ def test_native_forward_jumps_select_pulses_and_adc_timing(pmem_size):
 @pytest.mark.parametrize("final_delay", [0, 0.253])
 def test_native_round_keeps_compiled_tail_for_skipped_late_pulse(final_delay):
     soccfg = load_soccfg()
-    clock = SimulationClock(monotonic=lambda: 0.0)
+    clock = ExperimentClock(monotonic=lambda: 0.0)
     binding = SimulationBinding(
         lambda: EnvironmentSnapshot("synthetic", "test", ()),
         zeros,

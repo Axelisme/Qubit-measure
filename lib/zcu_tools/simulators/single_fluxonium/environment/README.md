@@ -46,7 +46,7 @@ Single 與 integer 共用[逐腔光子數判定與警告](../../README.md#disper
 
 可啟用的損耗及欄位驗證見 [Single YAML 的漂移設定](../config/README.md#驗證入口)。數值 log-OU 由 [`zcu_tools.simulate.drift.LogOU`](../../../simulate/drift.py) 負責；[`zcu_tools.simulators.single_fluxonium.environment.drift.CoherenceDrift`](drift.py) 從 root seed 派生獨立流，不耗 ADC RNG。第一次取數用 YAML 損耗，之後按時鐘推進。要重現損耗路徑，須使用相同 root seed 及相同的取數時刻序列，只有相同順序不夠。有效損耗與逐輪 DC 的凍結範圍見 [ADR-0097〈每輪輸入〉](../../../../../docs/adr/0097-simulation-environment.md#每輪輸入)。
 
-工廠可注入 `clock=SimulationClock(...)`；時計採用 wall 秒加完成輪補時，見 [Program〈Completed round credit〉](../../../program/v2/simulation/README.md#completed-round-credit)。Standalone source 可用 [`SingleFluxoniumRuntimeOptions`](runtime.py) 傳 clock 與 truth 路徑；無 binding 時由 `open_acquire` 開始一次漂移抽樣。
+工廠可注入 `clock=ExperimentClock(...)`；完成輪結算時間餘額，見 [Program〈Completed round credit〉](../../../program/v2/simulation/README.md#completed-round-credit)。Standalone source 可用 [`SingleFluxoniumRuntimeOptions`](runtime.py) 傳 clock 與 truth 路徑；無 binding 時由 `open_acquire` 開始一次漂移抽樣。
 
 啟用漂移時，每個 acquire 寫一筆 `~/.local/state/zcu-tools/simulation/single-fluxonium/<session>/truth.jsonl`；`truth_log` 可另給路徑。[`LossRow` 與 `write_truth`](drift.py) 維護共用 JSONL 結構與錯誤契約，standalone 沒有 `qubit` 欄。I/O 錯誤在 admission 傳出。真值不是 Run 或 GUI 資料，存取規則見上引 ADR。
 

@@ -19,7 +19,6 @@ from zcu_tools.program.v2.simulation import (
     IntegratedRound,
     SimulationBinding,
     SimulationCallbacks,
-    SimulationClock,
     SimulationSoc,
     SimulationTiming,
 )
@@ -74,6 +73,7 @@ from zcu_tools.simulators.six_fluxonium.environment.routing import (
     route_request,
 )
 from zcu_tools.simulators.telemetry import RoutingTelemetry, sum_stage_seconds
+from zcu_tools.utils.clock import ExperimentClock
 
 # Fock toy ratios at the first 0.05-linewidth pull error, in level order.
 # Q5 level 2 reached its critical photon number without crossing. All other
@@ -187,7 +187,7 @@ class SixFluxoniumSource:
         devices: DeviceManager,
         *,
         workers: int = 1,
-        clock: SimulationClock | None = None,
+        clock: ExperimentClock | None = None,
         truth_log: Path | None = None,
         history: routing.RoutingHistory | None = None,
         families: Collection[str] | None = None,
@@ -214,7 +214,7 @@ class SixFluxoniumSource:
             else None
         )
         self.readout_wall_s: float | None = None
-        self._clock = SimulationClock() if clock is None else clock
+        self._clock = ExperimentClock() if clock is None else clock
         self._session = uuid4().hex
         self._truth_log = (
             truth_log
@@ -609,7 +609,7 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
     *,
     soccfg: QickConfig,
     workers: int = 1,
-    clock: SimulationClock | None = None,
+    clock: ExperimentClock | None = None,
     truth_log: Path | None = None,
     history: routing.RoutingHistory | None = None,
     families: Collection[str] | None = None,
@@ -669,7 +669,7 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
                 ),
                 progress=False,
             )
-        sim_clock = SimulationClock() if clock is None else clock
+        sim_clock = ExperimentClock() if clock is None else clock
         source = SixFluxoniumSource(
             settings,
             devices,

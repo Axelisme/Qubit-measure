@@ -4,6 +4,12 @@
 
 `utils` 放共用 helper，不反向依賴上層領域模組。接縫與放置條件見 [ADR-0072〈能力模組的兩類〉](../../../docs/adr/0072-module-boundaries.md#能力模組的兩類)和[〈模組定位〉](../../../docs/adr/0072-module-boundaries.md#模組定位)。資料檔讀寫用 [datafile](../datafile/README.md)；同步資料目錄與 checkout 連結用 [data_sync](data_sync/README.md)。
 
+## 實驗時鐘
+
+[`ExperimentClock`](clock.py) 在單調時間上加一筆非負餘額。`now()` 讀實驗秒數，`advance(seconds)` 只接受非負有限秒數。`with clock.interval(physical_s) as interval` 成功結束時，餘額變為 `max(0, 原餘額 + (物理秒數 − 實際耗時))`。例如第一段 100 秒只花 1 秒，第二段 10 秒花了 30 秒，餘額先增至 99 秒再降至 79 秒，合計經過 110 秒。
+
+區間內用 `interval.elapsed_s()` 讀基礎耗時。`finish_timing()` 固定計時終點，後續驗證仍可取消。例外離開或呼叫 `cancel()` 都保留原餘額。推進與開區間先驗證秒數，負值或非有限值拋出 `ValueError`。為免結算後時間倒退，區間內讀實驗時間、推進或再開區間都拋出 `RuntimeError`。[模擬取數](../program/v2/simulation/README.md#completed-round-credit)定義哪些工作計入一輪。
+
 ## Session logging
 
 [`logging_setup.setup_session_logging`](logging_setup.py) 把 stderr 留給 WARNING 以上；不寫 stdout。Session log 用單一 root file handler：選定的 `debug_namespaces` 及其後代收 DEBUG 以上，其餘到 root 的訊息只收 WARNING 以上。Python warnings 經 `py.warnings` 進入 logging。空的 namespaces 只收 WARNING 以上，重疊 namespaces 不重複寫。

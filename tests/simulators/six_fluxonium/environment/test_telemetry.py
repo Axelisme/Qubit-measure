@@ -38,7 +38,7 @@ pytestmark = pytest.mark.sim
 @pytest.fixture
 def work_clock(monkeypatch):
     clock = WorkClock()
-    # Physical SimulationClock does not control the telemetry timers. There is
+    # Physical ExperimentClock does not control the telemetry timers. There is
     # no public timer injection; observers delegate all real readout computation.
     for module in (runtime, single_runtime, projection):
         monkeypatch.setattr(module, "monotonic", lambda: clock.now)

@@ -35,7 +35,7 @@
 
 [`FTFSource.snapshot`](runtime.py) 在每輪讀取 DC bias 電源的當下值，驗證固定單位與限值，不重新套 startup 初值。Source 綁定的是建構時的 driver 身分，裝置在 session registry 改名或斷開後不因此換成另一台。每輪快照何時擷取、哪些真值可以讀，見 [ADR-0097〈每輪輸入〉](../../../../../docs/adr/0097-simulation-environment.md#每輪輸入)。Shot 初態及 DC 基底見 [FTF 固定座標模型](../physics/README.md)。
 
-[`FTFAcquisitionOptions`](acquisition.py) 經 `ftf` 或 `FTFSource` 的 `acquisition=` 傳入。`clock=None` 由環境建立一個時鐘；不要在獨立環境間共用注入的時鐘。補等為零時，[完成輪次仍補入的物理時間](../../../program/v2/simulation/README.md#completed-round-credit)會計入損耗更新的時間。固定 seed 並不固定兩次取數間的牆鐘間隔。
+[`FTFAcquisitionOptions`](acquisition.py) 經 `ftf` 或 `FTFSource` 的 `acquisition=` 傳入。`clock=None` 由環境建立一個時鐘；不要在獨立環境間共用注入的時鐘。補等為零時，[完成輪次結算的時間餘額](../../../program/v2/simulation/README.md#completed-round-credit)會計入損耗更新的時間。固定 seed 並不固定兩次取數間的牆鐘間隔。
 
 [`FTFCoherenceDrift`](drift.py) 第一次採用 chip 初值，後續在 begin 按模擬經過時間更新各迴路的獨立 log-OU streams。FTF 將該次固定損耗寫入有效設定，重建物理資料並清除舊 preparation；所有點和輪使用同一份損耗。直接用 `open_acquire` 而未先 begin 時，FTF 也只抽一次。可漂移哪些欄位由 [FTF config](../config/README.md#欄位與驗證入口) 定義。
 

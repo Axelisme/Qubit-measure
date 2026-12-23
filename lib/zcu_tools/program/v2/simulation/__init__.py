@@ -6,7 +6,7 @@ from .binding import (
     SimulationCallbacks,
     SimulationProvenance,
 )
-from .clock import SimulationClock, SimulationTiming
+from .clock import SimulationTiming
 from .mixin import SimulationAcquireMixin
 from .result import CancellableRawShots, IntegratedRound, RawShots
 from .soc import SimulationSoc
@@ -19,7 +19,6 @@ __all__ = [
     "SimulationAcquireMixin",
     "SimulationBinding",
     "SimulationCallbacks",
-    "SimulationClock",
     "SimulationProvenance",
     "SimulationSoc",
     "SimulationTiming",

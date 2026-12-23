@@ -153,9 +153,7 @@ F1、coupler、F2 各自使用由 root seed 與迴路鍵派生的獨立 log-OU s
 整次 acquisition 的所有 points 與 rounds 共用同一組有效值，藉此改變模型的 T1／T2。
 同一 seed 還需要相同的 simulated time 序列，才能重建同一漂移序列。
 
-每個環境共用一個 `SimulationClock`。它使用 monotonic wall seconds 加不遞減 offset。
-每個成功 round 補入 `max(0, unscaled physical seconds - elapsed wall seconds)`。
-Elapsed wall seconds 包含 snapshot、計算與補等耗時，失敗或取消的 round 不補入差額。
+每個環境共用一個 [`ExperimentClock`](../../../lib/zcu_tools/utils/README.md#實驗時鐘)。輪次的計時範圍與取消規則見[模擬取數](../../../lib/zcu_tools/program/v2/simulation/README.md#completed-round-credit)。
 `numerics.time_scale: 0` 只關閉補等，不停止 simulated physical time；acquisition 之間閒置也會推進時間。
 重啟環境會建立新 session，從 chip 初值開始，不接續舊漂移。
 

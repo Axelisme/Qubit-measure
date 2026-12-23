@@ -3,16 +3,16 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from zcu_tools.program.v2.simulation import SimulationClock
+from zcu_tools.utils.clock import ExperimentClock
 
 
 @dataclass(frozen=True)
 class FTFAcquisitionOptions:
     """Select an environment clock and author-only drift truth log.
 
-    clock is a caller-owned SimulationClock using monotonic seconds, or None to
+    clock is a caller-owned ExperimentClock using monotonic seconds, or None to
     create one per builder/source. Source and binding share it; completed rounds
-    add unscaled physical-duration credit. The clock must not be shared between
+    settle their unscaled physical duration. The clock must not be shared between
     independent environments. No hardware clock is read or modified.
     truth_log selects the private drift JSONL file; relative paths use the cwd.
     None uses ~/.local/state/zcu-tools/simulation/ftf/<session>/truth.jsonl.
@@ -22,5 +22,5 @@ class FTFAcquisitionOptions:
     This immutable value creates no clock, directories, files or other resources.
     """
 
-    clock: SimulationClock | None = None
+    clock: ExperimentClock | None = None
     truth_log: Path | None = None

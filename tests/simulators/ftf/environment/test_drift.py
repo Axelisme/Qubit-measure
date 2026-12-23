@@ -9,12 +9,12 @@ import numpy as np
 import pytest
 from threadpoolctl import threadpool_limits
 from zcu_tools.device import DeviceManager
-from zcu_tools.program.v2.simulation import SimulationClock
 from zcu_tools.simulate.boundary import RoundSignals
 from zcu_tools.simulate.numeric_cache import NumericCache
 from zcu_tools.simulators.ftf.config import parse_ftf
 from zcu_tools.simulators.ftf.environment import FTFAcquisitionOptions, FTFSource, ftf
 from zcu_tools.simulators.ftf.environment.drift import FTFCoherenceDrift
+from zcu_tools.utils.clock import ExperimentClock
 
 from tests.core._simulation import TIME_BASE
 from tests.program._profiles import profile_soccfg
@@ -50,7 +50,7 @@ def test_projective_rounds_keep_acquisition_effective_losses_and_facts(tmp_path)
         soccfg=profile_soccfg("ftf"),
         readout=readout,
         acquisition=FTFAcquisitionOptions(
-            clock=SimulationClock(monotonic=lambda: now[0]),
+            clock=ExperimentClock(monotonic=lambda: now[0]),
             truth_log=tmp_path / "truth.jsonl",
         ),
     )
@@ -98,7 +98,7 @@ def source_at(configuration, now, truth):
         DeviceManager(),
         soccfg=profile_soccfg("ftf"),
         acquisition=FTFAcquisitionOptions(
-            clock=SimulationClock(monotonic=lambda: now[0]), truth_log=truth
+            clock=ExperimentClock(monotonic=lambda: now[0]), truth_log=truth
         ),
     )
     try:
@@ -355,7 +355,7 @@ def test_disabled_and_zero_amplitude_drift_preserve_every_sample(tmp_path: Path,
 
 def test_builder_admission_and_rounds_share_one_physical_clock(tmp_path: Path):
     now = [100.0]
-    clock = SimulationClock(monotonic=lambda: now[0])
+    clock = ExperimentClock(monotonic=lambda: now[0])
     truth = tmp_path / "truth.jsonl"
     env = ftf(
         drift_settings(),

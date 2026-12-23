@@ -237,19 +237,14 @@ class SimulationAcquireMixin(AveragerProgramV2):
             return self._finish_simulated_round(params["soc"])
         return super().finish_round()
 
-    def _finish_simulated_round(
-        self, soc: SimulationSoc, cancel: CancellationQuery | None = None
-    ) -> bool:
+    def _finish_simulated_round(self, soc: SimulationSoc) -> bool:
         params = self.acquire_params
         needs_raw = self._simulation_needs_raw
         try:
             result = soc.run_round(require_raw=needs_raw)
         except Cancelled as error:
             return self._simulated_round_cancelled(error)
-        # Required raw has already passed Stop before publication; a later
-        # Stop does not undo that transport or skip successful processing.
-        if not needs_raw and cancel is not None and cancel.is_set():
-            return self._simulated_round_cancelled(Cancelled())
+        # Both integrated paths have passed the installed Stop query before publication.
         if not isinstance(result, IntegratedRound):
             raise ValueError("integrated acquisition requires IntegratedRound")
         self._consume_integrated_result(soc, result)
@@ -514,7 +509,7 @@ class FrameworkSimulationAcquireMixin(SimulationAcquireMixin, ImproveAcquireMixi
         soc = self.acquire_params["soc"]
         if not isinstance(soc, SimulationSoc):
             return super()._finish_accumulated_round(cancel_flag)
-        return self._finish_simulated_round(soc, cancel_flag)
+        return self._finish_simulated_round(soc)
 
     def _simulated_round_cancelled(self, _error: Cancelled, /) -> bool:
         return self._stop_interrupted_round()

@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
-from zcu_tools.program.v2.simulation import SimulationClock
 from zcu_tools.simulators.ftf.config import parse_ftf
 from zcu_tools.simulators.ftf.environment import FTFAcquisitionOptions, ftf
+from zcu_tools.utils.clock import ExperimentClock
 
 from tests.program._profiles import profile_soccfg
 from tests.program._timeline import compile_modules
@@ -37,7 +37,7 @@ def test_default_paces_every_round_and_builder_zero_preserves_bitwise_results(
         settings,
         soccfg=profile_soccfg("ftf"),
         acquisition=FTFAcquisitionOptions(
-            clock=SimulationClock(monotonic=lambda: now[0])
+            clock=ExperimentClock(monotonic=lambda: now[0])
         ),
     )
     try:
@@ -64,7 +64,7 @@ def test_default_paces_every_round_and_builder_zero_preserves_bitwise_results(
             soccfg=profile_soccfg("ftf"),
             time_scale=0,
             acquisition=FTFAcquisitionOptions(
-                clock=SimulationClock(monotonic=lambda: now[0])
+                clock=ExperimentClock(monotonic=lambda: now[0])
             ),
         )
         try:
