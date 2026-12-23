@@ -169,7 +169,7 @@ def _draw_fit(
                 + ("\nRejected fit" if reason is not None else "")
             ),
         )
-        ax.legend()
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.4))
 
         return (figure,)
 

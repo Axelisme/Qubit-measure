@@ -281,7 +281,7 @@ def show_lifetime_comparison(
         ax.plot(times, observed, ".", label="observed")
         draw_lifetime_comparison(ax, times, comparison)
         ax.set(xlabel="Delay (us)", ylabel="Projected signal")
-        ax.legend()
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15))
 
         return (figure,)
 

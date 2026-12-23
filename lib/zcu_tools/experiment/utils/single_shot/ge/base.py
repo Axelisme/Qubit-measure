@@ -884,14 +884,15 @@ def _plot_population_histogram(
 def _legend_ge_histogram(ax: Axes, handles: list[BarContainer | Line2D]) -> None:
     ax.legend(
         handles=handles,
-        loc="best",
-        ncols=1,
+        loc="upper center",
+        ncols=2 if len(handles) <= 4 else 3,
         fontsize=10,
-        handlelength=1.5,
+        handlelength=1.2,
+        columnspacing=0.9,
         labelspacing=0.2,
         borderpad=0.3,
         borderaxespad=0.35,
-        handletextpad=0.55,
+        handletextpad=0.4,
     )
 
 
@@ -909,11 +910,13 @@ def _format_ge_fit_axes(
 
     if options.logscale:
         y_max, y_min = 1.5 * np.max([g_pdfs, e_pdfs]), np.min([g_pdfs, e_pdfs]) + 1e-4
-        population_y_max = y_max
         if options.raw_iq_diagnostic:
-            # Reserve 15% of the original log span for the two in-axes legends.
-            population_y_max *= (y_max / y_min) ** 0.15
-        upper_limits = (y_max, population_y_max, population_y_max)
-        for ax, upper in zip(axes, upper_limits, strict=True):
+            # Reserve headroom for the legends: either state can be on the left,
+            # so no corner stays empty.
+            y_max *= (y_max / y_min) ** 0.28
+        for ax in axes:
             ax.set_yscale("log")
-            ax.set_ylim(y_min, upper)
+            ax.set_ylim(y_min, y_max)
+    elif options.raw_iq_diagnostic:
+        for ax in axes:
+            ax.set_ylim(0, 1.28 * ax.get_ylim()[1])

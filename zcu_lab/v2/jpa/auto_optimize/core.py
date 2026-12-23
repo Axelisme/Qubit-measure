@@ -6,13 +6,11 @@ from dataclasses import dataclass
 from typing import Annotated, Any, ClassVar, Literal
 
 import numpy as np
-from matplotlib import colormaps
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.colors import Normalize
 from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
-from mpl_toolkits.mplot3d import Axes3D
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
@@ -572,43 +570,3 @@ class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
         return JPAOptimizeAnalysis(
             float(best_params[0]), float(best_params[1]), float(best_params[2])
         )
-
-    def plot_sample_params(
-        self, source: RunRecord[JPAOptCfg, JPAOptimizeResult], *, plots: Plots
-    ) -> None:
-        """Plot ``source`` candidates in flux/MHz/dBm space for search diagnosis.
-
-        Color marks the optimizer phase; opacity scales with measured SNR.
-        This view does not select or apply a pump setting.
-        """
-        result = source.result
-
-        params = result.params
-        phases = result.phases
-        signals = result.signals
-        snrs = np.abs(signals)
-
-        max_snr = np.nanmax(snrs)
-        alphas = snrs / max(max_snr, 1e-12)
-
-        _, ax = plots.subplots(num="sample_params", subplot_kw={"projection": "3d"})
-        assert isinstance(ax, Axes3D)
-
-        ax.set_title("JPA joint search · Candidate settings")
-        cmap = colormaps["viridis"]
-        norm = Normalize(vmin=float(np.nanmin(phases)), vmax=float(np.nanmax(phases)))
-        colors = cmap(norm(phases))
-        colors[:, 3] = alphas
-
-        # Convert NumPy coordinates/size at the Matplotlib boundary; its scalar defaults are typed as int.
-        ax.scatter(
-            params[:, 0],
-            params[:, 1],
-            params[:, 2].tolist(),
-            c=colors,
-            s=np.asarray(0.1).item(),
-        )
-
-        ax.set_xlabel("Flux value")
-        ax.set_ylabel("Freq (MHz)")
-        ax.set_zlabel("Power (dBm)")

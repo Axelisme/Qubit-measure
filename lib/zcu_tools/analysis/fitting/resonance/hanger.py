@@ -622,7 +622,7 @@ class HangerModel:
         )
         ax2.axvline(freq, color="k", linestyle="--")
         ax2.grid()
-        ax2.legend(fontsize=10)
+        ax2.legend(loc="upper right", fontsize=10)
         ax2.set(xlabel="Frequency (MHz)", ylabel="Phase (rad)")
 
         ax3.plot(freqs, np.abs(signals), ".", label="raw data")

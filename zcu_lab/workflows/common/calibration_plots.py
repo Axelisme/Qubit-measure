@@ -147,7 +147,10 @@ def draw_frequency(
             ylabel="Signal (a.u.)",
             title=f"Recent flux slices, SNR={estimate_snr(current.observed):.1f}",
         )
-        trace.legend()
+        # The peak can sit anywhere, so keep the legend in headroom above it.
+        low, high = trace.get_ylim()
+        trace.set_ylim(low, high + 0.25 * (high - low))
+        trace.legend(loc="upper center", ncols=2)
 
         return (figure,)
 
@@ -193,7 +196,7 @@ def draw_rabi(
             label="Accepted pi",
         )
         heatmap.set(xlabel=xlabel, ylabel=f"Flux ({flux_unit})")
-        heatmap.legend()
+        heatmap.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15))
         trace.plot(current.x, current.observed, ".", label="observed")
         if current.fitted is not None:
             trace.plot(current.x, current.fitted, label="fit")
@@ -204,7 +207,7 @@ def draw_rabi(
             ylabel="Signal (a.u.)",
             title=f"Current flux\n{current.flux:.6g} {flux_unit}",
         )
-        trace.legend()
+        trace.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncols=3)
 
         return (figure,)
 
@@ -253,7 +256,7 @@ def draw_readout(
                 np.argmax(np.where(np.isfinite(snr), snr, -np.inf)), snr.shape
             )
             axis.plot(freqs[row], gains[column], "rx", markersize=10, label="Best SNR")
-            axis.legend()
+            axis.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15))
         flux, unit = inputs_flux
         axis.set(
             xlabel="Readout frequency (MHz)",
