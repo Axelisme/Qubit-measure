@@ -1,6 +1,13 @@
 """Sequential FTF density and dominant-branch cavity memory composition."""
 
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
@@ -18,10 +25,12 @@ from zcu_tools.simulate.adc import (
 )
 from zcu_tools.simulate.boundary import CancellationQuery
 from zcu_tools.simulate.evolution import (
+    Basis,
     Cancelled,
     CaptureBuffer,
     Engine,
     EvolutionResult,
+    FluxLevel,
     ModelSource,
     NoValidKernel,
     PathDiagnostics,
@@ -29,6 +38,7 @@ from zcu_tools.simulate.evolution import (
     SampledRWAProbeMemo,
     StarkOrderInversion,
     TimelineBatch,
+    batch_populations,
     merge_path_diagnostics,
     segment_spans,
 )
@@ -76,8 +86,8 @@ class OccupiedInversion:
 
     entry is the Engine's inversion, with point an acquisition point index.
     populations: the larger of the span's start and end populations for each of
-    entry.states, summed over all projective histories. At least one reaches
-    OCCUPIED_POPULATION.
+    entry.states at the span's flux, summed over all projective histories. At
+    least one reaches OCCUPIED_POPULATION.
     """
 
     entry: StarkOrderInversion
@@ -114,25 +124,6 @@ class CavityEvolutionOptions:
     occupied_inversions: list[OccupiedInversion] = field(default_factory=list)
     """Preparation-owned output: the inversions to warn about, in solve order."""
 
-    def record_inversions(
-        self,
-        inversions: Iterable[StarkOrderInversion],
-        starts: Mapping[int, NDArray[np.float64]],
-        ends: Mapping[int, NDArray[np.float64]],
-    ) -> None:
-        """Keep one span's inversions with an occupied level at its start or end.
-
-        inversions locate acquisition points, not projective row IDs. starts and
-        ends map each point to the DC populations of all its states.
-        """
-        for entry in inversions:
-            start, end = starts[entry.point], ends[entry.point]
-            lower, upper = (float(max(start[s], end[s])) for s in entry.states)
-            if max(lower, upper) >= OCCUPIED_POPULATION:
-                self.occupied_inversions.append(
-                    OccupiedInversion(entry, (lower, upper))
-                )
-
     def evolve_span(
         self,
         engine: Engine,
@@ -154,6 +145,43 @@ class CavityEvolutionOptions:
             capture=self.capture,
             probe_memo=self.probe_memo,
         )
+
+
+def _span_populations(
+    source: ModelSource,
+    level: FluxLevel,
+    start: NDArray[np.complex128],
+    end: NDArray[np.complex128],
+) -> NDArray[np.float64]:
+    """Return each state's larger start or end population in one span.
+
+    start and end are DC-basis densities (M, M). The states are those of the
+    model at level, the span's flux, which also numbers Stark inversions. A flux
+    pulse can swap them with respect to the DC states.
+    """
+
+    def basis(at: FluxLevel) -> Basis:
+        labels = tuple(str(state) for state in range(len(start)))
+        return Basis(str(at), labels, source.model(at).eigenvectors)
+
+    dc = (0,) * len(level)
+    populations = batch_populations(np.stack((start, end)), basis(dc), basis(level))
+    return populations.max(axis=0)
+
+
+def _occupied_inversions(
+    inversions: Iterable[StarkOrderInversion],
+    populations: Mapping[int, NDArray[np.float64]],
+) -> Iterator[OccupiedInversion]:
+    """Select one span's inversions with an occupied state.
+
+    inversions locate acquisition points, not projective row IDs. populations
+    maps each of those points to its _span_populations.
+    """
+    for entry in inversions:
+        lower, upper = (float(populations[entry.point][s]) for s in entry.states)
+        if max(lower, upper) >= OCCUPIED_POPULATION:
+            yield OccupiedInversion(entry, (lower, upper))
 
 
 def _point_paths(
@@ -220,20 +248,24 @@ class _NodeLayer:
     nodes: Mapping[int, tuple[int | None, _CavityTimeline]]
     marginal: NDArray[np.float64] | None = None
 
-    def onset_populations(self, *, at_start: bool) -> NDArray[np.float64]:
+    def density(self) -> NDArray[np.complex128]:
+        """Return the DC density summed over this layer's weighted histories."""
         if self.marginal is None:
             ((_, prefix),) = self.nodes.values()
-            return prefix.density[0].diagonal().real
-        if at_start:
-            return self.marginal
+            return prefix.density[0]
         # Continued mass evolves; the identity-floor mass stays in its source.
-        populations = self.marginal.copy()
+        total = np.diag(self.marginal).astype(np.complex128)
         for state, node in self.nodes.values():
             assert state is not None
             weight = self.marginal[state]
-            populations[state] -= weight
-            populations += weight * node.density[0].diagonal().real
-        return populations
+            total[state, state] -= weight
+            total += weight * node.density[0]
+        return total
+
+    def onset_populations(self, *, at_start: bool) -> NDArray[np.float64]:
+        if at_start and self.marginal is not None:
+            return self.marginal
+        return self.density().diagonal().real
 
 
 @dataclass
@@ -283,12 +315,19 @@ class _ChainSolves:
                     pulses, layer.onset_populations(at_start=step == steps.start)
                 )
             if layer.nodes:
-                starts = layer.onset_populations(at_start=step == steps.start)
+                before = layer.density()
                 if inversions := self._advance_span(layer, step, span):
-                    self.options.record_inversions(
-                        [replace(entry, point=layer.point) for entry in inversions],
-                        {layer.point: starts},
-                        {layer.point: layer.onset_populations(at_start=False)},
+                    populations = _span_populations(
+                        self.facts.source,
+                        timeline.flux_level(0, step),
+                        before,
+                        layer.density(),
+                    )
+                    self.options.occupied_inversions.extend(
+                        _occupied_inversions(
+                            [replace(entry, point=layer.point) for entry in inversions],
+                            {layer.point: populations},
+                        )
                     )
 
     def continue_sources(
@@ -499,6 +538,7 @@ def evolve_projection_chain(
     rows stay in the source state through the continuation. Terminal density
     retains the evolved coherences. No sampled ADC state feeds back into ensemble solves. Errors
     retain span and node context. Stop raises Cancelled without a partial result.
+    Appends Stark inversions of occupied levels to options.occupied_inversions.
     """
     points = np.concatenate([plan.batch.points for plan in plans])
     cache = CavityAverageCache(max_bytes=_CAVITY_SPAN_CACHE_BYTES)
@@ -599,6 +639,7 @@ def evolve_plans(
     No engine model source, drive phase, envelope origin or flux is rebuilt.
     options.cancel is forwarded to every evolution span's chunk checkpoints; None
     disables cancellation. Cancelled propagates without a partial result.
+    Appends Stark inversions of occupied levels to options.occupied_inversions.
     One byte-bounded ADC memo for moments and all-state end fields serves all
     g/e points in this composition serially. Return and exception paths release
     its contents. The engine and long-lived acquisition source retain no owner.
@@ -641,13 +682,26 @@ def evolve_plans(
         cache.clear()
 
 
-def _point_populations(
-    timelines: list[_CavityTimeline], densities: list[NDArray[np.complex128]]
+def _inverted_populations(
+    source: ModelSource,
+    timelines: list[_CavityTimeline],
+    starts: list[NDArray[np.complex128]],
+    step: int,
+    inversions: Iterable[StarkOrderInversion],
 ) -> dict[int, NDArray[np.float64]]:
+    """Map each inverted acquisition point to its _span_populations at this step.
+
+    starts holds each timeline's densities before the step; the timelines hold
+    those after it.
+    """
+    inverted = {entry.point for entry in inversions}
     return {
-        int(point): density.diagonal().real
-        for timeline, rows in zip(timelines, densities, strict=True)
-        for point, density in zip(timeline.batch.points, rows, strict=True)
+        int(point): _span_populations(
+            source, timeline.flux_level(row, step), before[row], timeline.density[row]
+        )
+        for timeline, before in zip(timelines, starts, strict=True)
+        for row, point in enumerate(timeline.batch.points)
+        if point in inverted
     }
 
 
@@ -700,11 +754,11 @@ def _evolve_cavities(
                 timeline.density = densities
                 offset += count
         if inversions := result.paths.stark_order_inversions:
-            ends = [timeline.density for timeline in timelines]
-            options.record_inversions(
-                inversions,
-                _point_populations(timelines, starts),
-                _point_populations(timelines, ends),
+            populations = _inverted_populations(
+                facts.source, timelines, starts, step, inversions
+            )
+            options.occupied_inversions.extend(
+                _occupied_inversions(inversions, populations)
             )
     output_points.extend(timeline.batch.points for timeline in timelines)
     output_densities.extend(timeline.density for timeline in timelines)

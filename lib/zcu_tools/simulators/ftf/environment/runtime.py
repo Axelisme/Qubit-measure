@@ -875,9 +875,10 @@ class FTFSource:
     is disabled. begin_acquire creates it; all spans borrow it. finish_acquire
     publishes once per observer call, before any telemetry summary.
     telemetry optionally supplies an already configured local routing writer.
-    Enabled sources collect stage wall and calling-thread routing CPU, and expose
-    finish_acquire for the binding completion callback. None (default) creates no
-    directory, reads no telemetry clocks, and retains no routing reports.
+    Enabled sources collect stage wall and calling-thread routing CPU. None
+    (default) creates no directory, reads no telemetry clocks, and retains no
+    routing reports. Bind finish_acquire as the completion callback either way:
+    it also emits the photon and Stark warnings.
     acquisition supplies FTFAcquisitionOptions for the environment clock and
     private drift truth log; None uses its defaults. acquisition.clock=None
     creates a clock. begin_acquire freezes losses once per acquisition.

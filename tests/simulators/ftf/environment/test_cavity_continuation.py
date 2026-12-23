@@ -13,7 +13,7 @@ from zcu_tools.simulate.adc import (
     cavity_field_average,
     cavity_fields,
 )
-from zcu_tools.simulate.boundary import PulseEnvelope
+from zcu_tools.simulate.boundary import AcquireRequest, EventSlot, PulseEnvelope
 from zcu_tools.simulate.evolution import (
     Engine,
     EvolutionResult,
@@ -23,7 +23,11 @@ from zcu_tools.simulate.evolution import (
     segment_spans,
 )
 from zcu_tools.simulators.ftf.config import parse_ftf
-from zcu_tools.simulators.ftf.environment import FTFSource, plan_template
+from zcu_tools.simulators.ftf.environment import (
+    FTFReadoutConfig,
+    FTFSource,
+    plan_template,
+)
 from zcu_tools.simulators.ftf.environment.numeric import resonators
 from zcu_tools.simulators.ftf.physics import CavityDrive
 from zcu_tools.simulators.ftf.physics.model import readout_model
@@ -198,6 +202,28 @@ def test_acquire_continues_each_point_span_density_field_and_common_origin(
         source.close()
 
 
+def stark_binding(source: FTFSource) -> SimulationBinding:
+    return SimulationBinding(
+        snapshot,
+        source.execute,
+        backend_version="ftf-stark-test",
+        callbacks=SimulationCallbacks(
+            on_begin=source.begin_acquire, on_end=source.finish_acquire
+        ),
+    )
+
+
+def early_cavity_drive(gain: list[float], duration_us: float = 0.002) -> EventSlot:
+    """Drive the readout cavity from time zero, before the read of template()."""
+    return replace(
+        template().events[0],
+        start_ticks=tick_array(np.zeros(2)),
+        duration_ticks=tick_array(np.full(2, duration_us)),
+        gain=np.array(gain),
+        envelopes=(None,),
+    )
+
+
 def test_acquire_warns_once_for_reversed_stark_order_and_reports_gain_limit(recwarn):
     config = settings().with_telemetry(enabled=False)
     # Keep nominal gains in range while driving this synthetic cavity hard.
@@ -214,22 +240,9 @@ def test_acquire_warns_once_for_reversed_stark_order_and_reports_gain_limit(recw
         soccfg=profile_soccfg("ftf"),
         engine=Engine(1),
     )
-    binding = SimulationBinding(
-        snapshot,
-        source.execute,
-        backend_version="ftf-stark-test",
-        callbacks=SimulationCallbacks(
-            on_begin=source.begin_acquire, on_end=source.finish_acquire
-        ),
-    )
+    binding = stark_binding(source)
     base = template()
-    drive = replace(
-        base.events[0],
-        start_ticks=tick_array(np.zeros(2)),
-        duration_ticks=tick_array(np.full(2, 0.002)),
-        gain=np.array([0.5, 1.0]),
-        envelopes=(None,),
-    )
+    drive = early_cavity_drive([0.5, 1.0])
     warnings.simplefilter("always", UserWarning)
     # The high-gain fixture can also exceed the independent photon limit.
     warnings.filterwarnings(
@@ -289,23 +302,9 @@ def test_reversed_stark_order_of_empty_levels_stays_silent(recwarn):
         soccfg=profile_soccfg("ftf"),
         engine=Engine(1),
     )
-    binding = SimulationBinding(
-        snapshot,
-        source.execute,
-        backend_version="ftf-stark-test",
-        callbacks=SimulationCallbacks(
-            on_begin=source.begin_acquire, on_end=source.finish_acquire
-        ),
-    )
+    binding = stark_binding(source)
     base = template()
-    drive = replace(
-        base.events[0],
-        start_ticks=tick_array(np.zeros(2)),
-        duration_ticks=tick_array(np.full(2, 0.002)),
-        gain=np.full(2, 0.05),
-        envelopes=(None,),
-    )
-    driven = replace(base, events=(drive, *base.events))
+    driven = replace(base, events=(early_cavity_drive([0.05, 0.05]), *base.events))
     try:
         with binding.acquire() as sequence:
             inputs = replace(request(templates=(driven,)), sequence=sequence)
@@ -321,6 +320,82 @@ def test_reversed_stark_order_of_empty_levels_stays_silent(recwarn):
     assert not [
         item for item in recwarn if "reverses energy ordering" in str(item.message)
     ]
+
+
+FLUX_STEP_PHI0 = 0.24
+"""Takes f1 from 0.3 to 0.54, past the half-flux point where its levels cross."""
+
+
+def flux_step_source(readout: FTFReadoutConfig | None = None) -> FTFSource:
+    """Eight levels, a strongly driven cavity and a flux line on f1."""
+    document = settings().model_dump(mode="json")
+    document["numerics"]["truncation"]["retained_levels"] = 8
+    document["readout"]["drive"]["input_per_gain"] = 40_000.0
+    document["flux_lines"] = {
+        "f1": {"name": "flux", "gen_ch": 4, "flux_phi0_per_gain": 1.0}
+    }
+    return FTFSource(
+        parse_ftf(document).with_telemetry(enabled=False),
+        DeviceManager(),
+        soccfg=profile_soccfg("ftf"),
+        engine=Engine(1),
+        readout=readout,
+    )
+
+
+def flux_step(start_us: float, duration_us: float) -> EventSlot:
+    return replace(
+        early_cavity_drive([FLUX_STEP_PHI0] * 2, duration_us),
+        gen_ch=4,
+        start_ticks=tick_array(np.full(2, start_us)),
+        frequency_mhz=np.zeros(2),
+        phase_deg=np.zeros(2),
+    )
+
+
+def stark_messages(source: FTFSource, acquire: AcquireRequest) -> list[str]:
+    binding = stark_binding(source)
+    with (
+        warnings.catch_warnings(record=True) as caught,
+        binding.acquire() as sequence,
+    ):
+        warnings.simplefilter("always", UserWarning)
+        binding.sample_round(replace(acquire, sequence=sequence), 0)
+    messages = [str(item.message) for item in caught]
+    return [text for text in messages if "reverses energy ordering" in text]
+
+
+@pytest.mark.parametrize("projective", [False, True])
+def test_reversed_stark_order_uses_populations_at_the_pulsed_flux(projective):
+    if projective:
+        base, readout = herald_template()
+        assert readout.mux is not None
+        loud = replace(readout, mux=replace(readout.mux, input_per_gain=40_000.0))
+        # Step the flux while the first read's strong field rings down.
+        events = (flux_step(0.004, 0.003), *base.events)
+        source = flux_step_source(loud)
+    else:
+        base = template()
+        cavity = early_cavity_drive([0.05, 0.05], 0.006)
+        events = (cavity, flux_step(0.0, 0.006), *base.events)
+        source = flux_step_source()
+    try:
+        model = source.model_facts(snapshot()).source
+        dc, pulsed = (
+            model.model(level).eigenvectors for level in ((0, 0, 0), (240, 0, 0))
+        )
+        # A sudden step keeps the DC ground state, which is state 1 at the new flux.
+        kept = abs(np.vdot(pulsed[:, 1], dc[:, 0])) ** 2
+        assert kept > 0.99
+        messages = stark_messages(
+            source, request(templates=(replace(base, events=events),))
+        )
+        assert any(
+            f"states 1 (population {kept:.3g}) and 2 (population " in message
+            for message in messages
+        ), messages
+    finally:
+        source.close()
 
 
 @pytest.mark.parametrize("delay_ns", [0.0, 2.0])
