@@ -46,8 +46,10 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment, RunRecord
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.utils.single_shot.ge import (
+    GEFit,
     GEFitOptions,
     GENumericalError,
+    PreparedIQ,
     plot_ge_iq_density,
     singleshot_ge_analysis,
 )
@@ -70,6 +72,11 @@ from zcu_lab.v2.support.mux_sweep_cfg import (
 from zcu_lab.v2.support.singleshot.classification_plot import (
     plot_ge_classified_iq,
     share_ge_preparation_limits,
+)
+from zcu_lab.v2.support.singleshot.ge_diagnostic import (
+    ge_fit_summary,
+    plot_ge_fit_centers,
+    plot_ge_fit_histograms,
 )
 from zcu_lab.v2.support.singleshot.util import ge_signals_by_state
 
@@ -400,6 +407,24 @@ def _mark_ge_fit(ax: Axes, fit: GEAnalysis) -> None:
         if parts:
             title += "\n" + "\n".join(parts)
     ax.set_title(title, fontsize=10, pad=46)
+
+
+def _plot_diagnostic(
+    signals: PreparedIQ,
+    fit: GEFit,
+    plots: Plots,
+    figure_name: str,
+    *,
+    title: str,
+    logscale: bool,
+) -> None:
+    """Draw one tone's raw IQ with fitted centers and the projected histograms."""
+    fig, _ = plots.subplots(num=figure_name, nrows=2, ncols=2, figsize=(8, 8))
+    fig.set_layout_engine("constrained", hspace=0.08)
+    iq, ground, combined, excited = fig.axes
+    plot_ge_fit_centers(iq, signals, fit)
+    plot_ge_fit_histograms(combined, ground, excited, fit, logscale=logscale)
+    fig.suptitle(f"{title}\n{ge_fit_summary(fit)}", fontsize=10)
 
 
 def _plot_confusion_matrix(
@@ -736,35 +761,33 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
                     # 3. Calibrate each complete GE pair with its selected backend and alignment policy.
                     # Configured tones: diagnostic_0, diagnostic_1, diagnostic_2, diagnostic_3,
                     # diagnostic_4, diagnostic_5, diagnostic_6, diagnostic_7.
-                    fidelity, init_pops, fit = singleshot_ge_analysis(
+                    fit = singleshot_ge_analysis(
                         signals,
                         angle=option.angle,
                         backend=option.backend,
                         options=GEFitOptions(
-                            logscale=option.logscale,
-                            align_t1=option.align_t1,
-                            length_ratio=option.length_ratio,
-                            raw_iq_diagnostic=True,
+                            align_t1=option.align_t1, length_ratio=option.length_ratio
                         ),
-                        plots=plots,
-                        figure_name=f"diagnostic_{index}",
                     )
-                    diagnostic = plots[f"diagnostic_{index}"]
-                    diagnostic.suptitle(
-                        f"Mux single-shot GE · {tone}\n{diagnostic.get_suptitle()}",
-                        fontsize=10,
+                    _plot_diagnostic(
+                        signals,
+                        fit,
+                        plots,
+                        f"diagnostic_{index}",
+                        title=title,
+                        logscale=option.logscale,
                     )
                     primary = GEAnalysis(
                         initial_state=option.initial_state,
-                        fidelity=fidelity,
-                        theta=fit["theta"],
-                        threshold=fit["threshold"],
-                        ge_s=fit["s"],
-                        g_center=fit["g_center"],
-                        e_center=fit["e_center"],
-                        init_pops=init_pops,
-                        length_ratio=fit["length_ratio"],
-                        fit_quality=fit["fit_quality"],
+                        fidelity=fit.fidelity,
+                        theta=fit.theta,
+                        threshold=fit.threshold,
+                        ge_s=fit.width,
+                        g_center=fit.g_center,
+                        e_center=fit.e_center,
+                        init_pops=fit.populations,
+                        length_ratio=fit.length_ratio,
+                        fit_quality=fit.fit_quality,
                     )
                     primary.validate_calibration()
                     _mark_ge_fit(axes, primary)

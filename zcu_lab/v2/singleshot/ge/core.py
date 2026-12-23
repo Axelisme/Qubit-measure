@@ -21,8 +21,10 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment, RunRecord
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.utils.single_shot.ge import (
+    GEFit,
     GEFitOptions,
     GENumericalError,
+    PreparedIQ,
     plot_ge_iq_density,
     singleshot_ge_analysis,
 )
@@ -34,6 +36,11 @@ from zcu_tools.program.v2 import Pulse, PulseReadout, Reset, TimelineBuilder
 from zcu_lab.v2.support.singleshot.classification_plot import (
     plot_ge_classified_iq,
     share_ge_preparation_limits,
+)
+from zcu_lab.v2.support.singleshot.ge_diagnostic import (
+    ge_fit_summary,
+    plot_ge_fit_centers,
+    plot_ge_fit_histograms,
 )
 from zcu_lab.v2.support.singleshot.util import ge_signals_by_state, raw_shots_to_signal
 
@@ -120,6 +127,18 @@ class GEAnalysis:
 @dataclass(frozen=True)
 class GEPostAnalysis:
     confusion: GEConfusionResult
+
+
+def _plot_diagnostic(
+    signals: PreparedIQ, fit: GEFit, plots: Plots, *, logscale: bool
+) -> None:
+    """Draw the raw IQ with fitted centers and the projected histograms."""
+    fig, _ = plots.subplots(num="diagnostic", nrows=2, ncols=2, figsize=(8, 8))
+    fig.set_layout_engine("constrained", hspace=0.08)
+    iq, ground, combined, excited = fig.axes
+    plot_ge_fit_centers(iq, signals, fit)
+    plot_ge_fit_histograms(combined, ground, excited, fit, logscale=logscale)
+    fig.suptitle(f"Single-shot GE\n{ge_fit_summary(fit)}", fontsize=10)
 
 
 def _plot_post(
@@ -357,43 +376,34 @@ class GE_Exp(Experiment[GE_Result, GE_Cfg]):
             fontsize=10,
         )
         # 2. Fit readout separation and preparation mixing in physical g/e order.
-        fidelity, init_pops, fit = singleshot_ge_analysis(
+        fit = singleshot_ge_analysis(
             signals,
             angle=options.angle,
             backend=options.backend,
             options=GEFitOptions(
-                logscale=options.logscale,
-                align_t1=options.align_t1,
-                length_ratio=options.length_ratio,
-                raw_iq_diagnostic=True,
+                align_t1=options.align_t1, length_ratio=options.length_ratio
             ),
-            plots=plots,
-            figure_name="diagnostic",
         )
-        diagnostic = plots["diagnostic"]
-        diagnostic.suptitle(
-            f"Single-shot GE\n{diagnostic.get_suptitle()}",
-            fontsize=10,
-        )
+        _plot_diagnostic(signals, fit, plots, logscale=options.logscale)
         # 3. Validate the calibration; label the fit independently of the reporting limit.
         analysis = GEAnalysis(
             initial_state=options.initial_state,
-            fidelity=fidelity,
-            theta=fit["theta"],
-            threshold=fit["threshold"],
-            ge_s=fit["s"],
-            g_center=fit["g_center"],
-            e_center=fit["e_center"],
-            init_pops=init_pops,
-            length_ratio=fit["length_ratio"],
-            fit_quality=fit["fit_quality"],
+            fidelity=fit.fidelity,
+            theta=fit.theta,
+            threshold=fit.threshold,
+            ge_s=fit.width,
+            g_center=fit.g_center,
+            e_center=fit.e_center,
+            init_pops=fit.populations,
+            length_ratio=fit.length_ratio,
+            fit_quality=fit.fit_quality,
         )
         analysis.validate_calibration()
-        error = fit["length_ratio_standard_error"]
-        if options.length_ratio is not None:
-            label = f"length ratio = {options.length_ratio:.3g}"
-        elif error is not None:
-            label = f"length ratio = {fit['ge_params'][-1]:.3g} ± {error:.3g}"
+        ratio = fit.joint_length_ratio
+        if ratio.fixed:
+            label = f"length ratio = {ratio.value:.3g}"
+        elif ratio.standard_error is not None:
+            label = f"length ratio = {ratio.value:.3g} ± {ratio.standard_error:.3g}"
         else:
             label = "length ratio: unavailable"
         axes.title.set_text(f"Single-shot GE ({label})")

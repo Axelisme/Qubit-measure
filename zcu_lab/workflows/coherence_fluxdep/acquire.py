@@ -136,7 +136,7 @@ def run_ge(cfg: GE_Cfg, *, context: RunContext) -> GE_Result:
         axes.set(xlabel="I (a.u.)", ylabel="Q (a.u.)", title="GE IQ")
         axes.set_aspect("equal", adjustable="datalim")
         axes.grid()
-        axes.legend()
+        axes.legend(loc="upper right")
         return (figure,)
 
     figure.show()

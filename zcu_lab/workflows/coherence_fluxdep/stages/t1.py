@@ -169,7 +169,9 @@ def _draw_fit(
                 + ("\nRejected fit" if reason is not None else "")
             ),
         )
-        ax.legend()
+        # The projected decay can rise or fall, so no corner stays empty. The offset
+        # clears the x label of this half-height panel.
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.4))
 
         return (figure,)
 

@@ -124,7 +124,7 @@ def draw_decay_fit(
                 + ("\nRejected fit" if reason is not None else "")
             ),
         )
-        ax.legend()
+        ax.legend(loc="upper right")
 
         return (figure,)
 

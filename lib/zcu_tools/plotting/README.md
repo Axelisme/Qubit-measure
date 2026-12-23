@@ -55,4 +55,4 @@ plots.release()
 ## 專用圖
 
 - 頻譜、選點、搜尋和 fit overlay 用 [plotting.fluxdep](fluxdep/README.md)。
-- 專用分類圖歸 `zcu_lab.v2.singleshot`。GE 模型診斷用 [experiment〈GE 模型診斷〉](../experiment/README.md#ge-模型診斷)；專用的 joint-fit 圖在 [Amp Rabi](../../../zcu_lab/v2/singleshot/amp_rabi/core.py) 與 [Len Rabi](../../../zcu_lab/v2/singleshot/len_rabi/core.py)。
+- 專用分類圖歸 `zcu_lab.v2.singleshot`。GE 診斷圖用 [Lab support 的畫圖工具](../../../zcu_lab/v2/support/README.md#ge-診斷圖)；專用的 joint-fit 圖在 [Amp Rabi](../../../zcu_lab/v2/singleshot/amp_rabi/core.py) 與 [Len Rabi](../../../zcu_lab/v2/singleshot/len_rabi/core.py)。

@@ -1,26 +1,17 @@
+"""Fit paired g/e single-shot histograms and return the calibration as numbers."""
+
 from __future__ import annotations
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
-from matplotlib.axes import Axes
-from matplotlib.backend_bases import RendererBase
-from matplotlib.container import BarContainer
-from matplotlib.figure import Figure
-from matplotlib.legend import Legend
-from matplotlib.lines import Line2D
-from matplotlib.ticker import MaxNLocator
-from matplotlib.transforms import Bbox
 from numpy.typing import NDArray
 from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from scipy.special import erfc
-from typing_extensions import (
-    TypedDict,  # closed/extra_items (PEP 728) not in stdlib 3.13
-)
 
 from zcu_tools.analysis.fitting import FitQuality, compute_fit_quality
 from zcu_tools.analysis.fitting.singleshot import (
@@ -29,9 +20,6 @@ from zcu_tools.analysis.fitting.singleshot import (
     fit_singleshot_p0,
     gauss_func,
 )
-from zcu_tools.plotting.plots import Plots
-
-from .density import plot_ge_iq_density
 
 type PreparedIQ = (
     NDArray[np.complex128] | tuple[NDArray[np.complex128], NDArray[np.complex128]]
@@ -42,8 +30,7 @@ type PreparedIQ = (
 class GENumericalError(RuntimeError):
     """GE fitting or classification failed numerically; __cause__ is the original error.
 
-    Callers may isolate this failure per dataset. Plotting errors are not
-    represented by this type.
+    Callers may isolate this failure per dataset.
     """
 
 
@@ -55,96 +42,19 @@ def rotate(
     return I_new, Q_new
 
 
-def scatter_ge_plot(
-    ax: Axes,
-    Ige: tuple[NDArray[np.float64], NDArray[np.float64]],
-    Qge: tuple[NDArray[np.float64], NDArray[np.float64]],
-    title: str | None = None,
-    max_points: int = 10000,
-) -> None:
-    Ig, Ie = Ige
-    Qg, Qe = Qge
-
-    g_center = np.median(Ig)
-    e_center = np.median(Ie)
-
-    def downsample(shots: int) -> NDArray[np.int64]:
-        rand_gen = np.random.default_rng(42)
-        return rand_gen.choice(shots, size=min(max_points, shots), replace=False)
-
-    g_idx, e_idx = downsample(len(Ig)), downsample(len(Ie))
-    Ig, Qg = np.take(Ig, g_idx), np.take(Qg, g_idx)
-    Ie, Qe = np.take(Ie, e_idx), np.take(Qe, e_idx)
-
-    # sort Ig, Qg by Ig from high to low
-    sort_g_idx = np.argsort(Ig)
-    sort_e_idx = np.argsort(Ie)
-    if g_center < e_center:
-        sort_g_idx = sort_g_idx[::-1]
-    else:
-        sort_e_idx = sort_e_idx[::-1]
-    Ig, Qg = Ig.take(sort_g_idx), Qg.take(sort_g_idx)
-    Ie, Qe = Ie.take(sort_e_idx), Qe.take(sort_e_idx)
-
-    # Mix the data to avoid one color covering the other
-    I_all = np.concatenate((Ig, Ie))
-    Q_all = np.concatenate((Qg, Qe))
-    c_all = np.array(["b"] * len(Ig) + ["r"] * len(Ie))
-
-    # Spread both clouds evenly over the drawing order, also for unequal lengths.
-    progress = [np.arange(len(cloud)) / len(cloud) for cloud in (Ig, Ie)]
-    p = np.argsort(np.concatenate(progress), kind="stable")
-    ax.scatter(
-        I_all.take(p),
-        Q_all.take(p),
-        c=c_all.take(p),
-        marker=".",
-        edgecolor="None",
-        alpha=0.25,
-    )
-    # Plot empty data for legend
-    ax.scatter([], [], label="g", color="b")
-    ax.scatter([], [], label="e", color="r")
-    ax.set_xlabel("I [ADC levels]")
-    ax.set_ylabel("Q [ADC levels]")
-    ax.legend(loc="upper right")
-    if title is not None:
-        ax.set_title(title, fontsize=14)
-    ax.axis("equal")
-
-
 def hist(
-    Ig: NDArray[np.float64],
-    Ie: NDArray[np.float64],
-    numbins: int | str = "auto",
-    ax: Axes | None = None,
-    title: str | None = None,
+    Ig: NDArray[np.float64], Ie: NDArray[np.float64], numbins: int | str = "auto"
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Return the g and e fractions per bin and their N+1 common edges.
+
+    Each preparation is normalized by its own shot count, so both weigh the same.
+    """
     I_tot = np.concatenate((Ie, Ig))
     xlims = (np.min(I_tot).item(), np.max(I_tot).item())
     bins = np.histogram_bin_edges(I_tot, bins=numbins)
     ng, *_ = np.histogram(Ig, bins=bins, range=xlims)
     ne, *_ = np.histogram(Ie, bins=bins, range=xlims)
-    ng = ng / np.sum(ng)
-    ne = ne / np.sum(ne)
-    if ax is not None:
-        xs = 0.5 * (bins[1:] + bins[:-1])
-        for weights, color, label in ((ng, "b", "g"), (ne, "r", "e")):
-            ax.hist(
-                xs,
-                bins=bins.tolist(),
-                range=xlims,
-                alpha=0.5,
-                color=color,
-                weights=weights,
-                label=label,
-            )
-        ax.set_ylabel("Counts", fontsize=14)
-        ax.set_xlabel("I [ADC levels]", fontsize=14)
-        ax.legend(loc="upper right")
-        if title is not None:
-            ax.set_title(title, fontsize=14)
-    return ng, ne, bins
+    return ng / np.sum(ng), ne / np.sum(ne), bins
 
 
 def fidelity_func(tp: float, tn: float, fp: float, fn: float) -> float:
@@ -197,53 +107,108 @@ def calc_ideal_fidelity(sg: float, se: float, s: float) -> float:
     return fidelity_func(tp=tp, tn=tn, fp=fp, fn=fn)
 
 
-class GE_FitResult(TypedDict, closed=True):
-    """GE calibration and diagnostics.
+@dataclass(frozen=True)
+class RatioEstimate:
+    """A readout length / T1 ratio, dimensionless.
 
-    length_ratio is the dimensionless joint readout length / T1. It is None
-    when the joint covariance cannot estimate its relative standard error or
-    that error exceeds GEFitOptions.length_ratio_max_relative_error. A user-fixed
-    length_ratio is returned unchanged. ge_params and length_ratio_g/e retain
-    their fitted values regardless of identifiability. length_ratio_standard_error
-    is the joint fit's absolute standard error, or None for a fixed ratio or
-    when the covariance does not give a positive finite error.
+    fixed is True when the fit held value instead of estimating it.
+    standard_error is the absolute one-sigma error, or None for a fixed value or
+    when the covariance gives no positive finite error.
     """
 
-    length_ratio: float | None
-    length_ratio_standard_error: float | None
-    ge_params: tuple[float, float, float, float, float, float, float]
-    p0_gg: float
-    p0_ge: float
-    p0_eg: float
-    p0_ee: float
-    s: float
-    length_ratio_g: float
-    length_ratio_e: float
+    value: float
+    standard_error: float | None
+    fixed: bool
+
+
+@dataclass(frozen=True)
+class PreparationHistogram:
+    """One preparation's histogram and model, as fraction of shots per bin.
+
+    Every array has one entry per bin. fitted is the full model, including decay
+    during readout. ground_component and excited_component are the g and e
+    Gaussians weighted by this preparation's populations, without that decay.
+    """
+
+    observed: NDArray[np.float64]
+    fitted: NDArray[np.float64]
+    ground_component: NDArray[np.float64]
+    excited_component: NDArray[np.float64]
+
+
+@dataclass(frozen=True)
+class GEHistogram:
+    """Both preparations on shared bins along the projected I axis.
+
+    bins holds the N+1 increasing edges in rotated IQ units.
+    """
+
+    bins: NDArray[np.float64]
+    ground: PreparationHistogram
+    excited: PreparationHistogram
+
+
+@dataclass(frozen=True)
+class GEFit:
+    """GE calibration and diagnostics from paired prepared-state histograms.
+
+    IQ quantities use the units of the input shots.
+
+    Attributes:
+        fidelity: Prepared-label assignment at the best histogram edge. It
+            includes preparation mixing and is not pure-state readout fidelity.
+        ideal_fidelity: Assignment expected from the two fitted Gaussians alone.
+        populations: (2, 2) fitted g/e populations; rows are the g and e
+            preparations. Unreliable when the histogram quality is poor.
+        theta: Rotation in radians; multiply IQ by exp(1j * theta) to project.
+        threshold: Selected histogram edge on the projected I axis.
+        width: Fitted Gaussian standard deviation shared by g and e.
+        g_center, e_center: Fitted centers in the original IQ frame.
+        length_ratio: Joint readout length / T1 when identifiable, else None.
+            None means a free fit whose relative standard error is missing or
+            exceeds GEFitOptions.length_ratio_max_relative_error.
+        joint_length_ratio: The same joint ratio regardless of identifiability.
+        preparation_length_ratios: Ratios refined separately for the g and e
+            preparations, or None when align_t1 made both share the joint ratio.
+        snr: Fitted center separation divided by width.
+        snr_standard_error: First-order absolute error from the full joint
+            covariance, or None when it gives no positive finite error.
+        fit_quality: Diagnostics of the "joint", "ground" and "excited" fits.
+        histogram: The fitted histograms, enough to draw the diagnostic.
+    """
+
+    fidelity: float
+    ideal_fidelity: float
+    populations: NDArray[np.float64]
     theta: float
     threshold: float
+    width: float
     g_center: complex
     e_center: complex
-    fit_quality: dict[str, FitQuality]
+    length_ratio: float | None
+    joint_length_ratio: RatioEstimate
+    preparation_length_ratios: tuple[RatioEstimate, RatioEstimate] | None
+    snr: float
+    snr_standard_error: float | None
+    fit_quality: Mapping[str, FitQuality]
+    histogram: GEHistogram
 
 
 @pydantic_dataclass(frozen=True)
 class GEFitOptions:
-    """Shared paired-histogram fit and display controls.
+    """Controls of the shared paired-histogram fit.
 
     numbins defaults to NumPy's automatic histogram bins. length_ratio,
     init_p0_g, init_p0_e and avg_p optionally fix the joint model's readout/T1
     ratio, preparation populations and average population; None fits each value.
-    logscale defaults to linear PDF axes. align_t1 defaults to sharing the joint
-    readout/T1 ratio in the two population refinements.
+    align_t1 defaults to sharing the joint readout/T1 ratio in the two
+    population refinements.
     length_ratio_max_relative_error is a dimensionless, finite, positive
     threshold on the joint relative standard error sigma/|p|. A missing error
     estimate or sigma/|p| above the threshold makes the reported length_ratio
     None; a fixed length_ratio bypasses this check. The default 1.0 corresponds
     to fit_tools' sigma(ln p) > 1 weak-parameter rule. Nonpositive or nonfinite
     thresholds raise ValidationError at construction.
-    raw_iq_diagnostic shows raw IQ, fitted SNR with first-order standard error,
-    and joint fit quality. False retains the default rotated IQ figure. This
-    option affects only plotted fits.
     """
 
     numbins: int | str = "auto"
@@ -251,15 +216,13 @@ class GEFitOptions:
     init_p0_g: float | None = None
     init_p0_e: float | None = None
     avg_p: float | None = None
-    logscale: bool = False
     align_t1: bool = True
     length_ratio_max_relative_error: float = Field(
         default=1.0, gt=0.0, allow_inf_nan=False
     )
-    raw_iq_diagnostic: bool = False
 
 
-def fitting_ge_and_plot(
+def fit_ge(
     signals: PreparedIQ,
     classify_func: Callable[
         [
@@ -272,29 +235,17 @@ def fitting_ge_and_plot(
     ],
     *,
     options: GEFitOptions | None = None,
-    plots: Plots | None = None,
-    figure_name: str = "fit",
-) -> tuple[float, NDArray[np.float64], GE_FitResult]:
-    """Fit raw IQ of the g and e preparations and publish diagnostics under figure_name.
+) -> GEFit:
+    """Fit raw IQ of the g and e preparations along the axis classify_func selects.
 
+    classify_func takes Ig, Qg, Ie, Qe and returns the rotation as {"theta": radians}.
     The two preparations may hold different numbers of shots; each histogram is
     normalized by its own count, so both weigh the same in the fit. Shots must
-    be finite. IQ uses ADC units per sample. Existing histogram/population and quality
-    policy is unchanged by the name, which defaults to fit. plots owns the
-    figure; caller finishes/releases the operation. With plots=None, return the
-    same calibration and quality without creating diagnostics. With plots supplied,
-    empty or conflicting names raise from Plots. Rotation/classification, histogram fitting, population /
-    center validation and fidelity calculations translate ValueError,
-    RuntimeError, ArithmeticError and numpy.linalg.LinAlgError into
-    GENumericalError with the original cause. Plotting is outside that boundary;
-    its errors propagate unchanged.
+    be finite.
 
-    The returned length_ratio is the dimensionless joint readout length / T1.
-    Fixed options.length_ratio is returned unchanged. For a free fit, an
-    unavailable joint relative standard error or sigma/|p| greater than
-    options.length_ratio_max_relative_error returns None. This reporting
-    threshold does not affect other fitted parameters, quality diagnostics,
-    or the value and standard error shown on the figure.
+    Rotation, histogram fitting, population/center validation and fidelity
+    calculations translate ValueError, RuntimeError, ArithmeticError and
+    numpy.linalg.LinAlgError into GENumericalError with the original cause.
     """
     options = GEFitOptions() if options is None else options
     (Ig, Qg), (Ie, Qe) = ((shots.real, shots.imag) for shots in signals)
@@ -355,7 +306,7 @@ def fitting_ge_and_plot(
         fit_g_pdfs = calc_population_pdf(xs, sg, se, s, p0_gg, p0_ge, p_avg, l_ratio_g)
         fit_e_pdfs = calc_population_pdf(xs, sg, se, s, p0_eg, p0_ee, p_avg, l_ratio_e)
         # Joint parameters describe the original paired histogram model, not the
-        # independently refined populations used for the final plotted PDFs.
+        # independently refined populations used for the final PDFs.
         joint_g_pdfs = calc_population_pdf(xs, *ge_params)
         joint_e_pdfs = calc_population_pdf(
             xs, sg, se, s, joint_p0_ge, joint_p0_gg, p_avg, length_ratio
@@ -410,300 +361,58 @@ def fitting_ge_and_plot(
         rotated_g_center * np.exp(-1j * theta),
         rotated_e_center * np.exp(-1j * theta),
     )
-    joint_length_error = (
-        _length_ratio_standard_error(joint_covariance)
-        if options.length_ratio is None
-        else None
+    joint_ratio = RatioEstimate(
+        length_ratio,
+        None
+        if options.length_ratio is not None
+        else _length_ratio_standard_error(joint_covariance),
+        fixed=options.length_ratio is not None,
     )
-    if plots is not None:
-        fig, raw_axes = plots.subplots(
-            num=figure_name, nrows=2, ncols=2, figsize=(8, 8)
+    # With zero decay the per-preparation fits also hold the ratio fixed.
+    held = options.length_ratio == 0.0
+    preparation_ratios = (
+        None
+        if options.align_t1
+        else (
+            RatioEstimate(
+                l_ratio_g,
+                None if held else _length_ratio_standard_error(ground_covariance),
+                fixed=held,
+            ),
+            RatioEstimate(
+                l_ratio_e,
+                None if held else _length_ratio_standard_error(excited_covariance),
+                fixed=held,
+            ),
         )
-        # tolerated(cast): Plots keeps a native 2x2 object array, not typed Axes rows.
-        axs = cast("tuple[tuple[Axes, Axes], tuple[Axes, Axes]]", raw_axes)
-        annotated = options.raw_iq_diagnostic
-        iq, ground = axs[0]
-        combined, excited = axs[1]
-        if annotated:
-            _plot_raw_ge_iq(iq, signals, centers)
-        else:
-            scatter_ge_plot(iq, (Ig, Ie), (Qg, Qe), "Rotated")
-            _mark_rotated_centers(iq, (rotated_g_center, rotated_e_center))
-            iq.set_xlim(np.min(bins), np.max(bins))
-            iq.axvline(threshold, color="0.2", linestyle="--")
-
-        _plot_ge_histograms(
-            (combined, ground, excited),
+    )
+    snr, snr_error = _fitted_snr(sg, se, s, joint_covariance[:3, :3])
+    ground_gauss, excited_gauss = gauss_func(xs, sg, s), gauss_func(xs, se, s)
+    return GEFit(
+        fidelity=fid,
+        ideal_fidelity=ideal_fid,
+        populations=populations,
+        theta=theta,
+        threshold=threshold,
+        width=s,
+        g_center=centers[0],
+        e_center=centers[1],
+        length_ratio=identifiable_length_ratio,
+        joint_length_ratio=joint_ratio,
+        preparation_length_ratios=preparation_ratios,
+        snr=snr,
+        snr_standard_error=snr_error,
+        fit_quality=fit_quality,
+        histogram=GEHistogram(
             bins,
-            ge_params,
-            (
-                _PopulationHistogram(g_pdfs, fit_g_pdfs, p0_gg, p0_ge, True),
-                _PopulationHistogram(e_pdfs, fit_e_pdfs, p0_eg, p0_ee, False),
+            PreparationHistogram(
+                g_pdfs, fit_g_pdfs, p0_gg * ground_gauss, p0_ge * excited_gauss
             ),
-            annotated=annotated,
-        )
-
-        _format_ge_fit_axes(
-            (combined, ground, excited),
-            threshold,
-            g_pdfs,
-            e_pdfs,
-            options=options,
-        )
-
-        title = _diagnostic_title(
-            _diagnostic_length_labels(
-                options,
-                length_ratio,
-                joint_length_error,
-                (l_ratio_g, l_ratio_e),
-                (ground_covariance, excited_covariance),
+            PreparationHistogram(
+                e_pdfs, fit_e_pdfs, p0_eg * ground_gauss, p0_ee * excited_gauss
             ),
-            fit_quality["joint"] if annotated else None,
-            (sg, se, s),
-            joint_covariance,
-        )
-        _layout_ge_diagnostic(
-            fig,
-            (iq, combined, ground, excited),
-            title,
-            (fid, ideal_fid),
-            annotated=annotated,
-        )
-
-    return (
-        fid,
-        populations,
-        GE_FitResult(
-            length_ratio=identifiable_length_ratio,
-            length_ratio_standard_error=joint_length_error,
-            ge_params=ge_params,
-            p0_gg=p0_gg,
-            p0_ge=p0_ge,
-            p0_eg=p0_eg,
-            p0_ee=p0_ee,
-            s=s,
-            length_ratio_g=l_ratio_g,
-            length_ratio_e=l_ratio_e,
-            theta=theta,
-            threshold=threshold,
-            g_center=centers[0],
-            e_center=centers[1],
-            fit_quality=fit_quality,
         ),
     )
-
-
-def _plot_raw_ge_iq(
-    ax: Axes, signals: PreparedIQ, centers: tuple[complex, complex]
-) -> None:
-    plot_ge_iq_density(ax, signals[0], signals[1])
-    ax.scatter([], [], marker="s", color="b", label="g prep")
-    ax.scatter([], [], marker="s", color="r", label="e prep")
-    center_size, center_stroke = 26, 1.5
-    ax.scatter(
-        [z.real for z in centers],
-        [z.imag for z in centers],
-        color=["navy", "darkred"],
-        marker="x",
-        s=center_size,
-        linewidths=center_stroke,
-        label="Fitted centers",
-    )
-    ax.set(xlabel="I (a.u.)", ylabel="Q (a.u.)")
-    ax.set_title("Raw IQ with fitted g/e centers", fontsize=10)
-    legend = ax.legend(
-        loc="upper center",
-        ncols=3,
-        fontsize=10,
-        handlelength=1,
-        handletextpad=0.35,
-        columnspacing=0.8,
-        borderpad=0.25,
-        frameon=False,
-    )
-    ax.grid(False)
-    _reserve_raw_iq_legend_space(
-        ax,
-        legend,
-        max(z.imag for z in centers),
-        (math.sqrt(center_size) + center_stroke) / 2,
-    )
-
-
-def _reserve_raw_iq_legend_space(
-    ax: Axes, legend: Legend, center_top: float, center_radius_pt: float
-) -> None:
-    i_min, i_max = ax.get_xlim()
-    q_min, data_top = ax.get_ylim()
-    i_span = i_max - i_min
-    q_max = data_top + 0.14 * (data_top - q_min)
-    ax.set_ylim(q_min, q_max)
-    legend.set_in_layout(
-        False
-    )  # This artist belongs inside the axes, not in its margins.
-    fig = ax.get_figure(root=False)
-    assert fig is not None
-    i_view, q_view = (i_min, i_max), (q_min, q_max)
-
-    def reserve_space(_: object, renderer: RendererBase) -> Bbox:
-        nonlocal i_view, q_view
-        # A caller's explicit view (including zoom) takes precedence.
-        position = ax.get_position(original=True)
-        if ax.get_xlim() != i_view or ax.get_ylim() != q_view:
-            return position
-        # Measure the subplot slot before Matplotlib applies equal aspect.
-        slot = position.transformed(fig.transSubfigure)
-        box = legend.get_window_extent(renderer)
-        px_per_pt = float(np.asarray(renderer.points_to_pixels(1.0)).item())
-        pad = legend.borderaxespad * legend.prop.get_size_in_points() * px_per_pt
-        above_data = box.height + pad + px_per_pt
-        above_center = above_data + center_radius_pt * px_per_pt
-        if slot.width < box.width or slot.height <= above_center:
-            return position  # A physically smaller slot cannot fit the legend at this font size.
-
-        # Adding Q headroom to a height-limited box changes pixels per unit in
-        # both directions. Solve for the scale before expanding either limit.
-        scale = min(
-            slot.width / i_span,
-            slot.height / (q_max - q_min),
-            (slot.height - above_data) / (data_top - q_min),
-        )
-        if center_top > q_min:
-            scale = min(scale, (slot.height - above_center) / (center_top - q_min))
-        i_extra = 0.0
-        if i_span * scale < box.width:
-            padded_width = min(box.width + 2 * pad, slot.width)
-            i_extra = (padded_width / scale - i_span) / 2
-        upper_q = max(
-            q_max, data_top + above_data / scale, center_top + above_center / scale
-        )
-        if i_view != (i_min - i_extra, i_max + i_extra):
-            i_view = ax.set_xlim(i_min - i_extra, i_max + i_extra, emit=False)
-        if q_view != (q_min, upper_q):
-            q_view = ax.set_ylim(q_min, upper_q, emit=False)
-        return position
-
-    ax.set_axes_locator(reserve_space)
-
-
-def _mark_rotated_centers(ax: Axes, centers: tuple[complex, complex]) -> None:
-    for center, face, color in zip(centers, ("b", "r"), ("r", "b"), strict=True):
-        ax.plot(
-            center.real,
-            center.imag,
-            markerfacecolor=face,
-            color=color,
-            linestyle=":",
-            marker="o",
-            markersize=5,
-        )
-
-
-def _plot_ge_histograms(
-    axes: tuple[Axes, Axes, Axes],
-    bins: NDArray[np.float64],
-    ge_params: tuple[float, float, float, float, float, float, float],
-    histograms: tuple[_PopulationHistogram, _PopulationHistogram],
-    *,
-    annotated: bool,
-) -> None:
-    combined, ground, excited = axes
-    xs = 0.5 * (bins[:-1] + bins[1:])
-    preparations = (
-        ("g", "b", ground, histograms[0]),
-        ("e", "r", excited, histograms[1]),
-    )
-
-    def draw_bars(
-        ax: Axes, histogram: _PopulationHistogram, color: str, label: str | None
-    ) -> BarContainer:
-        _, _, bars = ax.hist(
-            xs,
-            bins=bins.tolist(),
-            weights=histogram.observed,
-            color=color,
-            label=label if not annotated else None,
-            alpha=0.5,
-            edgecolor="none" if annotated else None,
-            linewidth=0 if annotated else None,
-        )
-        assert isinstance(bars, BarContainer)
-        if annotated:
-            # Name the container so the legend key represents all its bars.
-            bars.set_label(label)
-        return bars
-
-    combined_bars = []
-    for prep, color, panel, histogram in preparations:
-        combined_bars.append(
-            draw_bars(
-                combined,
-                histogram,
-                color,
-                f"{prep} prep measured" if annotated else prep,
-            )
-        )
-        measured = draw_bars(panel, histogram, color, "Measured" if annotated else None)
-        _plot_population_histogram(
-            panel, xs, ge_params, histogram, measured=measured if annotated else None
-        )
-    if not annotated:
-        combined.legend(loc="upper right", ncols=1)
-
-    handles: list[BarContainer | Line2D] = []
-    for (prep, color, _, histogram), bars in zip(
-        preparations, combined_bars, strict=True
-    ):
-        (fit,) = combined.plot(
-            xs,
-            histogram.fitted,
-            f"{color}-",
-            label=f"{prep} prep total fit" if annotated else prep,
-        )
-        handles.extend((bars, fit))
-    if annotated:
-        _legend_ge_histogram(combined, handles)
-    combined.set_ylabel(
-        "Fraction per bin" if annotated else "Counts", fontsize=10 if annotated else 14
-    )
-
-
-def _layout_ge_diagnostic(
-    fig: Figure,
-    axes: tuple[Axes, Axes, Axes, Axes],
-    title: str,
-    scores: tuple[float, float],
-    *,
-    annotated: bool,
-) -> None:
-    iq, combined, ground, excited = axes
-    prepared, ideal = scores
-    if annotated:
-        fig.suptitle(title, fontsize=10)
-        combined.set_title(
-            f"Prepared assignment: {prepared:.1%}\nIdeal model: {ideal:.1%}",
-            fontsize=10,
-        )
-        for ax in axes:
-            ax.tick_params(labelsize=10)
-        iq.xaxis.label.set_fontsize(10)
-        iq.yaxis.label.set_fontsize(10)
-        for histogram in (combined, ground, excited):
-            histogram.xaxis.set_major_locator(MaxNLocator(nbins=5, min_n_ticks=2))
-            histogram.set_xlabel("Projected I (a.u.)", fontsize=10)
-        for panel, prep in ((ground, "g"), (excited, "e")):
-            panel.set_title(f"{prep} prep · {panel.get_title()}", fontsize=10)
-        fig.set_layout_engine("constrained", hspace=0.08)
-    else:
-        combined.set_xlabel("I [ADC levels]", fontsize=14)
-        combined.set_title(
-            f"Prepared assignment: {prepared:.1%}; ideal model: {ideal:.1%}",
-            fontsize=12,
-        )
-        fig.suptitle(title)
-        fig.tight_layout()
-        fig.subplots_adjust(hspace=0.25, wspace=0.15)
 
 
 def _length_ratio_standard_error(covariance: NDArray[np.float64]) -> float | None:
@@ -712,80 +421,26 @@ def _length_ratio_standard_error(covariance: NDArray[np.float64]) -> float | Non
     return math.sqrt(variance) if math.isfinite(variance) and variance > 0.0 else None
 
 
-def _length_ratio_label(ratio: float, standard_error: float | None) -> str | None:
-    return None if standard_error is None else f"{ratio:.3g} ± {standard_error:.3g}"
-
-
-def _diagnostic_length_labels(
-    options: GEFitOptions,
-    joint_ratio: float,
-    joint_error: float | None,
-    preparation_ratios: tuple[float, float],
-    preparation_covariances: tuple[NDArray[np.float64], NDArray[np.float64]],
-) -> tuple[str | None, ...]:
-    if options.align_t1:
-        if options.length_ratio is not None:
-            return (f"{options.length_ratio:.3g}",)
-        return (_length_ratio_label(joint_ratio, joint_error),)
-    if options.length_ratio == 0.0:
-        # With zero decay the per-preparation fits also hold the ratio fixed.
-        return ("0", "0")
-    return tuple(
-        _length_ratio_label(ratio, _length_ratio_standard_error(covariance))
-        for ratio, covariance in zip(
-            preparation_ratios, preparation_covariances, strict=True
-        )
-    )
-
-
-def _diagnostic_title(
-    length_labels: tuple[str | None, ...],
-    joint_quality: FitQuality | None,
-    centers_and_width: tuple[float, float, float],
-    joint_covariance: NDArray[np.float64],
-) -> str:
-    if any(length_labels):
-        values = " / ".join(label or "unavailable" for label in length_labels)
-        title = rf"Readout length = {values} $T_1$"
-    else:
-        title = "Readout length: unavailable"
-    if joint_quality is None:
-        return title
-
-    snr = _fitted_snr_title(*centers_and_width, joint_covariance[:3, :3])
-    if joint_quality.r2 is not None:
-        quality = f"R² {joint_quality.r2:.3g}"
-    elif joint_quality.normalized_residual_rms is not None:
-        quality = f"normalized RMS {joint_quality.normalized_residual_rms:.3g}"
-    else:
-        quality = "R² unavailable"
-    return f"{title}\n{snr} · Joint {quality}"
-
-
-def _fitted_snr_title(
+def _fitted_snr(
     sg: float, se: float, width: float, covariance: NDArray[np.float64]
-) -> str:
+) -> tuple[float, float | None]:
+    """Return |se - sg| / width and its first-order error from (sg, se, width) covariance."""
     separation = se - sg
     ratio = abs(separation) / width
-    if not math.isfinite(ratio):
-        return "Fitted SNR = unavailable"
-
-    title = f"Fitted SNR = {ratio:.3g} ± "
     if (
         separation == 0.0
         or not np.isfinite(covariance).all()
         or np.any(covariance.diagonal() < 0.0)
     ):
-        return title + "unavailable"
+        return ratio, None
 
-    # Propagate the full joint covariance in physical (sg, se, width) order.
     slope = math.copysign(1.0, separation) / width
     gradient = np.array([-slope, slope, -ratio / width])
     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
         variance = float(gradient @ covariance @ gradient)
     if not math.isfinite(variance) or variance <= 0.0:
-        return title + "unavailable"
-    return title + f"{math.sqrt(variance):.3g}"
+        return ratio, None
+    return ratio, math.sqrt(variance)
 
 
 def _identifiable_length_ratio(
@@ -814,106 +469,3 @@ def _estimate_rotated_center(
     if not mask.any():
         raise ValueError("GE fit centers have no supporting IQ samples")
     return complex(center + 1j * np.median(quadratures[mask]))
-
-
-@dataclass(frozen=True)
-class _PopulationHistogram:
-    """One prepared-state histogram and its independently refined populations."""
-
-    observed: NDArray[np.float64]
-    fitted: NDArray[np.float64]
-    ground_population: float
-    excited_population: float
-    prepared_ground: bool
-
-
-def _plot_population_histogram(
-    ax: Axes,
-    xs: NDArray[np.float64],
-    ge_params: tuple[float, float, float, float, float, float, float],
-    histogram: _PopulationHistogram,
-    *,
-    measured: BarContainer | None,
-) -> None:
-    """Plot one preparation's model and residual, with measured bars in the diagnostic legend."""
-    annotated = measured is not None
-    sg, se, width, *_, length_ratio = ge_params
-    pg, pe = histogram.ground_population, histogram.excited_population
-    ground = pg * gauss_func(xs, sg, width)
-    excited = pe * gauss_func(xs, se, width)
-    residual = np.clip(histogram.observed - histogram.fitted, 0.0, None)
-    lines = ax.plot(
-        xs, histogram.fitted, "k-", label="Total fit" if annotated else "total"
-    )
-    if length_ratio != 0.0:
-        lines.extend(
-            ax.plot(
-                xs,
-                ground + excited,
-                "k--",
-                alpha=0.5,
-                label="Ideal total" if annotated else "ideal total",
-            )
-        )
-    ground_label = "g component" if annotated else "ground"
-    excited_label = "e component" if annotated else "excited"
-    if histogram.prepared_ground:
-        lines.extend(ax.plot(xs, ground, "b-", alpha=0.4, label=ground_label))
-        lines.extend(ax.plot(xs, excited, "r--", alpha=0.4, label=excited_label))
-    else:
-        lines.extend(ax.plot(xs, excited, "r-", alpha=0.4, label=excited_label))
-        lines.extend(ax.plot(xs, ground, "b--", alpha=0.4, label=ground_label))
-    lines.extend(
-        ax.plot(
-            xs,
-            residual,
-            "g--",
-            alpha=0.5,
-            label="Positive residual" if annotated else "other",
-        )
-    )
-    remainder = max(0.0, 1 - pg - pe)
-    if measured is not None:
-        ax.set_title(f"g {pg:.1%} · e {pe:.1%} · remainder {remainder:.1%}")
-        _legend_ge_histogram(ax, [measured, *lines])
-    else:
-        ax.set_title(f"{pg:.1%} / {pe:.1%} / {remainder:.1%}", fontsize=14)
-        ax.legend()
-
-
-def _legend_ge_histogram(ax: Axes, handles: list[BarContainer | Line2D]) -> None:
-    ax.legend(
-        handles=handles,
-        loc="best",
-        ncols=1,
-        fontsize=10,
-        handlelength=1.5,
-        labelspacing=0.2,
-        borderpad=0.3,
-        borderaxespad=0.35,
-        handletextpad=0.55,
-    )
-
-
-def _format_ge_fit_axes(
-    axes: tuple[Axes, Axes, Axes],
-    threshold: float,
-    g_pdfs: NDArray[np.float64],
-    e_pdfs: NDArray[np.float64],
-    *,
-    options: GEFitOptions,
-) -> None:
-    """Format the combined, ground-preparation and excited-preparation axes in order."""
-    for ax in axes:
-        ax.axvline(threshold, color="0.2", linestyle="--")
-
-    if options.logscale:
-        y_max, y_min = 1.5 * np.max([g_pdfs, e_pdfs]), np.min([g_pdfs, e_pdfs]) + 1e-4
-        population_y_max = y_max
-        if options.raw_iq_diagnostic:
-            # Reserve 15% of the original log span for the two in-axes legends.
-            population_y_max *= (y_max / y_min) ** 0.15
-        upper_limits = (y_max, population_y_max, population_y_max)
-        for ax, upper in zip(axes, upper_limits, strict=True):
-            ax.set_yscale("log")
-            ax.set_ylim(y_min, upper)

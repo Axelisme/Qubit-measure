@@ -54,7 +54,7 @@ def calc_noise_f(
     return noise_f / np.sum(noise_f)
 
 
-# tolerated: GE optimizer vectors and fitting_ge_and_plot unpack this public seven-scalar order.
+# tolerated: GE optimizer vectors and fit_ge unpack this public seven-scalar order.
 def calc_population_pdf(  # noqa: PLR0913
     xs: NDArray[np.float64],
     sg: float,

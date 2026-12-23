@@ -91,7 +91,7 @@ def draw_overnight_mux_trend(
                         )
             axis.set_ylabel("T1 (µs)" if member == "t1" else "T2 Echo (µs)")
             if points:
-                axis.legend()
+                axis.legend(loc="upper left", bbox_to_anchor=(1, 1))
         if times:
             # All-rejected traces contain only NaN, so Matplotlib otherwise
             # discards their dates and falls back to the epoch instead.

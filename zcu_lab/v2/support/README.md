@@ -12,6 +12,10 @@
 
 誤差棒缺值時可傳 NaN，點仍保留。`live_heatmap` 各欄必須共用 `ys`；若逐欄使用不同 delay grid，參考 [CPMG 的 `_count_map`](../twotone/time_domain/cpmg/core.py)。作者自行設定軸、標記和歷史線。圖形呈現邊界由 [ADR-0092](../../../docs/adr/0092-experiment-figure-presentation.md#繪圖與限制) 管轄。
 
+## GE 診斷圖
+
+[`zcu_lab.v2.support.singleshot.ge_diagnostic`](singleshot/ge_diagnostic.py) 從 [`GEFit`](../../../lib/zcu_tools/experiment/README.md#ge-模型診斷) 在 core 提供的 axes 上畫診斷圖：`plot_ge_fit_centers` 畫原始 IQ 與擬合中心，`plot_ge_fit_histograms` 畫三格投影 histogram，`ge_fit_summary` 產生標題裡的 readout length、SNR 與擬合品質。建圖、排版、圖名和標題由各實驗的 core 負責，見 [Single-shot GE](../singleshot/ge/core.py) 與 [Mux GE](../mux/singleshot_ge/core.py)。分工依 [ADR-0072〈實驗計算與 GUI 接線〉](../../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線)。
+
 ## 讀出搜尋的呈現
 
 [`zcu_lab.v2.support.auto_search`](auto_search.py) 用同一個搜尋時刻畫分數切面、路徑和每輪分數，並從該狀態產生摘要及短標籤。`draw_auto_search` 重畫 caller 提供的 axes，建圖、軸名與圖例位置仍由各實驗負責。`initial_point` 檢查三個起點欄位是否全填且在範圍內；全空時由粗看選起點。表單的範圍與起點預設值見 [Measure domain support](measure/README.md#其他表單初值)。
