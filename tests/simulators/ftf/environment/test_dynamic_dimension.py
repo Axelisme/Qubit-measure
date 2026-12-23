@@ -429,28 +429,34 @@ def test_price_not_amortized_skips_verification_and_keeps_upper_result(
         assert savings_s == verify_s
 
 
-def test_equal_dc_replaces_the_split_preparation_before_reusing_full_batch() -> None:
+@pytest.mark.parametrize("cache_bytes", [None, 0], ids=["cached", "no-residency"])
+def test_equal_dc_rounds_keep_the_pilot_result_and_draw_new_shots(
+    cache_bytes: int | None,
+) -> None:
     engine = PilotEngine(extent=15)
     acquire = _request()
     source = FTFSource(
         _settings(16), DeviceManager(), soccfg=profile_soccfg("ftf"), engine=engine
     )
+    if cache_bytes is not None:
+        source.preparation_cache.max_bytes = cache_bytes
     try:
         state = snapshot()
         session = source.open_acquire(acquire)
-        first = expect_statistics(session.sample_round(state, 0))
-        second = expect_statistics(session.sample_round(state, 1))
-        third = expect_statistics(session.sample_round(state, 2))
+        rounds = [
+            expect_statistics(session.sample_round(state, index)) for index in range(3)
+        ]
     finally:
         source.close()
 
-    assert first.state_counts[7, 12] == 0
-    assert second.state_counts[7, 12] == third.state_counts[7, 12] == acquire.reps
-    assert engine.solve_shapes == [
-        (16, (7,)),
-        (16, tuple(range(7))),
-        (16, tuple(range(8))),
-    ]
+    assert engine.solve_shapes == [(16, (7,)), (16, tuple(range(7)))]
+    for result in rounds:
+        # Only the isolated pilot solve leaves state 12 empty.
+        assert result.state_counts[7, 12] == 0
+        np.testing.assert_array_equal(result.state_counts[:7, 12], acquire.reps)
+    sums = [result.channels[0].sums for result in rounds]
+    assert not np.array_equal(sums[0], sums[1])
+    assert not np.array_equal(sums[1], sums[2])
 
 
 @pytest.mark.parametrize(("upper", "points"), [(16, 7), (12, 8)])
@@ -545,8 +551,8 @@ def test_round_keeps_the_selected_dimension_but_uses_live_dc(tmp_path: Path) -> 
         third = expect_statistics(session.sample_round(before, 2))
         changed = expect_statistics(session.sample_round(after, 3))
         reused = expect_statistics(session.sample_round(after, 4))
-        assert first.state_counts[7, 12] == 0
-        assert second.state_counts[7, 12] == third.state_counts[7, 12] == acquire.reps
+        for unchanged in (first, second, third):
+            assert unchanged.state_counts[7, 12] == 0
         np.testing.assert_array_equal(changed.state_counts[:, 12], acquire.reps)
         np.testing.assert_array_equal(reused.state_counts, changed.state_counts)
         upper = source.model_facts(after).source
@@ -564,9 +570,9 @@ def test_round_keeps_the_selected_dimension_but_uses_live_dc(tmp_path: Path) -> 
         source.close()
 
     first_round = [(16, (7,)), (13, (7,)), (13, tuple(range(7)))]
-    full_round = (13, tuple(range(8)))
-    assert engine.solve_shapes == [*first_round, full_round, full_round, *first_round]
-    reduced_model, reduced_initial = engine.round_models[4]
+    changed_round = (13, tuple(range(8)))
+    assert engine.solve_shapes == [*first_round, changed_round, *first_round]
+    reduced_model, reduced_initial = engine.round_models[3]
     np.testing.assert_array_equal(
         reduced_model.energies_ghz, upper_model.energies_ghz[:13]
     )
