@@ -15,11 +15,12 @@ def startup(ctx: StartupContext) -> None:
     Use its project roots, not the shell cwd. A new entry gets the adjacent
     entry-template.yaml components in global documents, then an initial point with those
     components and persisted aliases. Existing six-fluxonium/initial is opened unchanged.
-    The template seeds Q1-Q6, R1-R6, Q1_bias-Q6_bias, coil_bias and MG123456.
+    The template seeds Q1-Q6, R1-R6 and MG123456 and leaves channels, frequencies,
+    energies and flux_dev blank.
     The template binds mux, qubit and resonator. Scalar forms read the local
-    DC device from $qubit.flux_dev, not a separate alias.
+    DC device from $qubit.flux_dev, not a separate alias; fill it after connecting
+    that device.
     Existing entries keep their aliases; add missing roles in Aliases.
-    MG123456 uses mux gen0 and ADCs [0, 1, 2, 3, 4, 5] in resonator order.
     No SoC or device commands run, no simulation is loaded, and no close
     callback is registered.
 

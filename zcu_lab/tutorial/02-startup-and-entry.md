@@ -57,8 +57,8 @@ cp zcu_lab/kickstart/FTF/startup.py \
 | --- | --- |
 | 外層 header | `format: zcu.entry-template`、`format_version: "1.0"`。 |
 | `components` | 以 `Q1`、`Q2`、`coupler`、`R1`、`R2`、`MG12` 等名字整理元件。每項的 `kind` 選擇已註冊 model，由該 model 驗證其他欄位。 |
-| `MG12.wiring` | `gen_ch: 1`、`ro_ch: [1, 2]`，ADC 清單逐項對應 `MG12.resonators: [R1, R2]`。列表不等長會在載入時報錯。 |
-| 單 tone 接線與頻率 | R1、R2 自己的 `wiring.ch: 0`、`wiring.ro_ch: 0` 是單 tone 接線，不是 mux ADC。Qubit 的 `freq` 保留 null，接線不代表已知量測頻率。 |
+| `MG12.wiring` | 未知時保留 `{}`。已知時填 `gen_ch` 與 `ro_ch`，例如 `{gen_ch: 1, ro_ch: [1, 2]}`；ADC 清單逐項對應 `MG12.resonators: [R1, R2]`，列表不等長會在載入時報錯。 |
+| 單 tone 接線與頻率 | R1、R2 自己的 `wiring` 是單 tone 接線，不是 mux ADC；填法如 `{ch: 0, ro_ch: 0}`，未知的通道省略，不填 null。未知的 `freq` 保留 null。 |
 | `aliases` | 填完整的內層文件，含 `format: zcu.aliases`、`format_version: "1.0"` 和另一層 `aliases` mapping。Mapping 保留列順序及原始字串，不先解析軟連結。 |
 
 格式與載入限制見 [可攜 entry 範本](../../lib/zcu_tools/resources/entry/README.md#可攜-entry-範本)。需要新 kind 時，先依 [component 教學](01-components.md) 註冊。
@@ -98,9 +98,11 @@ def startup(ctx: StartupContext) -> None:
 
 ## 在表單確認新的初值
 
-先在 FTF 開啟 flux 表單，確認 Open 或 Defaults 從 `$qubit.flux_dev` 得到 `f1_bias`，不需要裝置 alias。再到 Inspect 的 Aliases 頁，選 Destination `initial`。把 `qubit` 的 Value 改成 `Q2` 並按 Enter。有效編輯立即保存，沒有另一個 Apply 按鈕。
+範本的通道是空的。先到 Inspect 的 Parameters 頁，選 Destination `initial`，把 `Q1.wiring.ch` 填 2、`Q2.wiring.ch` 填 3；要連板子時改填實際接線。開啟 `twotone/freq`，確認 Open 或 Defaults 從 `$qubit.wiring.ch` 得到 2。再到 Inspect 的 Aliases 頁，選 Destination `initial`。把 `qubit` 的 Value 改成 `Q2` 並按 Enter。有效編輯立即保存，沒有另一個 Apply 按鈕。
 
-此時 `resonator` 解析成 `R2`，`mux: MG12` 不受影響。已有的 tab 不會更新 input。重新開啟 tab 或按 Defaults，表單才從 Q2 的 `flux_dev` 取得 `f2_bias`。元件的 source 欄位和表單的裝置名稱都不會連線或建立 device。Alias 表也不替 [`Template.bindings`](../v2/measure-authoring.md#目錄佈局) 填入模板佔位符。
+此時 `resonator` 解析成 `R2`，`mux: MG12` 不受影響。已有的 tab 不會更新 input。重新開啟 tab 或按 Defaults，表單才取得 Q2 的 3。Alias 表不替 [`Template.bindings`](../v2/measure-authoring.md#目錄佈局) 填入模板佔位符。
+
+Flux 表單同樣從 `$qubit.flux_dev` 取得裝置名稱，不需要裝置 alias。範本的 `flux_dev` 是 null，表單可以開，裝置欄位留空。先連上 DC 電源，再把它的裝置名稱填進元件，重新開啟的表單才會帶入。填了 GUI 沒有的裝置，flux 表單會打不開；填名稱也不會連線或建立 device。
 
 Inspect 的 Destination 選 Global 時只編輯 global 表，即使目前已選取 point。切到另一個 point 會載入那個 point 的表，缺檔即空表，不回退 global。
 

@@ -3,15 +3,13 @@
 # simulated-truth: default.yaml DC offset_phi0=0.5, flux_per_unit=100 Phi0/A;
 # offset=offset_phi0, period=1/flux_per_unit in A/Phi0.
 # Resonator kappa and route TOF come from readout settings, not measurements.
+# Energies are absent: they are the model's truth, left for a fit to find.
 format: zcu.entry-template
 format_version: "1.0"
 schema_version: 3
 components:
   Q1:
     kind: qubit/fluxonium
-    EJ: 4.0 # GHz
-    EC: 1.0
-    EL: 1.0
     freq: null # Bias-dependent; this is not a frequency calibration.
     resonator: R1
     flux_dev: flux_bias
@@ -30,8 +28,6 @@ components:
     wiring:
       ch: 0
       ro_ch: 0
-  flux_bias:
-    kind: device/current_source
 aliases:
   format: zcu.aliases
   format_version: "1.0"

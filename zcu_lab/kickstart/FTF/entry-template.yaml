@@ -1,68 +1,56 @@
-# Entry values in working units, matching the illustrative default.yaml model.
-# No module library or calibrated measurement defaults are supplied.
-# Wiring is illustrative only; README.md says what to check against the board before measuring.
-# wiring.ch 2/3 below are charge drives; flux_dev names live DC devices.
-# Fast-flux channels are not prefilled. For simulation pulses, declare separate
-# flux_lines.f1/coupler/f2 generators and Phi0/gain in your FTF settings YAML.
-# Program flux pulses must use those channels, not the small-signal drive operator.
-# See ../../simulation_envs/FTF/field-guide.md for routing and reset limitations.
+# Entry components, their relations and aliases; no simulation or hardware is loaded.
+# Unknown values stay blank, including channels. Fill them in the GUI once they are known.
+# flux_dev takes the name of a connected DC device; a name without a device stops flux
+# forms from opening.
 format: zcu.entry-template
 format_version: "1.0"
 schema_version: 3
 components:
   Q1:
     kind: qubit/fluxonium
-    EJ: 6.27 # GHz
-    EC: 1.41
-    EL: 0.80
+    EJ: null # GHz
+    EC: null
+    EL: null
     freq: null # Bias-dependent; not given by the physical settings.
     resonator: R1
-    flux_dev: f1_bias
+    flux_dev: null
     flux: {offset: null, period: {}}
-    wiring:
-      ch: 2
+    wiring: {}
   Q2:
     kind: qubit/fluxonium
-    EJ: 5.71 # GHz
-    EC: 1.30
-    EL: 0.59
+    EJ: null # GHz
+    EC: null
+    EL: null
     freq: null
     resonator: R2
-    flux_dev: f2_bias
+    flux_dev: null
     flux: {offset: null, period: {}}
-    wiring:
-      ch: 3 # F2 charge line; coupler crosstalk is real 0.01 GHz/gain.
+    wiring: {}
   coupler:
     kind: qubit/transmon
-    EJmax: 16.4 # GHz
-    EC: 0.32
-    d: 0.58536585
+    EJmax: null # GHz
+    EC: null
+    d: null
     freq: null
-    flux_dev: coupler_bias
+    flux_dev: null
     flux: {offset: null, period: {}}
   R1:
     kind: resonator
     time_of_fly: null # us; measure the single-tone readout route.
-    freq: 7190.0 # MHz; model resonator r1 is 7.19 GHz.
-    wiring:
-      ch: 0
-      ro_ch: 0
+    freq: null # MHz; measure the resonance.
+    wiring: {}
   R2:
     kind: resonator
     time_of_fly: null # us; measure the single-tone readout route.
-    freq: 7080.0 # MHz; model resonator r2 is 7.08 GHz.
-    wiring:
-      ch: 0
-      ro_ch: 0
+    freq: null # MHz; measure the resonance.
+    wiring: {}
   MG12:
     kind: group/mux
-    mixer_freq: 7135 # MHz; mux generator LO setting.
+    mixer_freq: null # MHz; mux generator LO setting, chosen from the resonances.
     time_of_fly: null # us; mux route, separate from resonator pulse routes.
     resonators: [R1, R2]
     qubits: [Q1, Q2]
-    wiring:
-      gen_ch: 1
-      ro_ch: [1, 2] # R1/R2 mux ADCs; pulse wiring remains gen0/ADC0.
+    wiring: {}
     # No module slot is supplied because this template carries no library assets.
 aliases:
   format: zcu.aliases
@@ -73,6 +61,4 @@ aliases:
     resonator: $qubit.resonator
     qubit1: Q1
     qubit2: Q2
-    f1: Q1
-    f2: Q2
     coupler: coupler

@@ -3,11 +3,9 @@
 import logging
 import os
 from pathlib import Path
+from shlex import quote
 
 from pydantic import TypeAdapter
-from zcu_tools.analysis.flux import DevicePeriod, offset_for_flux
-from zcu_tools.device import DeviceManager
-from zcu_tools.device.fake import FakeDeviceInfo
 from zcu_tools.format_version import YamlMap
 from zcu_tools.gui.app.measure.startup_context import (
     StartupContext,
@@ -23,19 +21,9 @@ from zcu_tools.resources.entry import (
     EntryTemplate,
     load_entry_template,
 )
-from zcu_tools.resources.predictor_file import (
-    PredictorFile,
-    PredictorFlux,
-    PredictorSource,
-    save_predictor_file,
-)
-from zcu_tools.simulate.fluxonium.predict import FluxoniumParams
 from zcu_tools.simulators.ftf.config import load_ftf
-from zcu_tools.simulators.ftf.config.schema import FTFSettings
 from zcu_tools.simulators.ftf.environment import ftf
 from zcu_tools.simulators.startup import install_simulation_soc
-
-from zcu_lab.components.fluxonium import QubitSchema
 
 PROFILE_PATH = Path(__file__).resolve().parents[1] / "profiles" / "qick_216_v2.yaml"
 
@@ -54,8 +42,8 @@ def startup(ctx: StartupContext) -> None:
     after lab components/adapters are registered. Use the GUI's data project
     roots, not the shell cwd. An existing ftf-demo is reopened unchanged at its
     initial point, so later edits survive restarts; the template only seeds a
-    new entry. Independent design guesses seed only missing predictor files.
-    Unknown design qubits or mismatched device units raise ValueError.
+    new entry. No predictor file is created. A missing ftf.yaml raises
+    FileNotFoundError with a copy command before entry creation.
     Template, entry, environment and binding failures propagate to
     the startup runner, which retains completed work and registered cleanup.
 
@@ -65,7 +53,14 @@ def startup(ctx: StartupContext) -> None:
     GUI-owned (ADR-0064). Registered drivers leave the environment; the GUI
     releases the backend through environment.close when it uninstalls the SoC.
     """
-    settings_path = Path(__file__).with_name("ftf.yaml").resolve()
+    settings_path = Path(__file__).resolve().with_name("ftf.yaml")
+    if not settings_path.exists():
+        template_path = settings_path.with_name("default.yaml")
+        raise FileNotFoundError(
+            f"Missing simulation working copy: {settings_path}. Create it with: "
+            f"cp {quote(str(template_path))} {quote(str(settings_path))}"
+        )
+    settings_path = settings_path.resolve()
     settings = load_ftf(settings_path)
     template = load_entry_template(Path(__file__).with_name("entry-template.yaml"))
     try:
@@ -100,7 +95,6 @@ def startup(ctx: StartupContext) -> None:
         workers=simulation_workers(os.cpu_count()),
         soccfg=soccfg,
     )
-    _seed_predictors(ctx, settings, template, environment.devices)
     environment.start_warmup()
     install_simulation_soc(
         ctx.calls.call,
@@ -116,62 +110,6 @@ def startup(ctx: StartupContext) -> None:
         ctx.devices.register(name, driver)
         # The GUI owns this driver now; the environment keeps only what it owns.
         environment.devices.drop_device(name)
-
-    if not settings.design:
-        ctx.summary("FTF ready; design 未提供，未建立 predictor")
-
-
-def _seed_predictors(
-    ctx: StartupContext,
-    settings: FTFSettings,
-    template: EntryTemplate,
-    devices: DeviceManager,
-) -> None:
-    """Validate authored guesses against template wiring, then save missing files."""
-    if not settings.design:
-        return
-    predictors: dict[str, PredictorFile] = {}
-    for name, design in settings.design.items():
-        component = template.components.get(name)
-        if not isinstance(component, QubitSchema):
-            raise ValueError(f"design.{name}: no fluxonium qubit in entry-template")
-        if component.flux_dev is None:
-            raise ValueError(f"design.{name}: entry-template qubit has no flux_dev")
-        info = devices.get_info(component.flux_dev)
-        if not isinstance(info, FakeDeviceInfo) or info.value_unit != design.flux_unit:
-            raise ValueError(
-                f"design.{name}.flux_unit: must match device {component.flux_dev}"
-            )
-        predictors[name] = PredictorFile(
-            model="fluxonium",
-            params=FluxoniumParams(
-                EJ=design.ej_ghz,
-                EC=design.ec_ghz,
-                EL=design.el_ghz,
-            ),
-            flux=PredictorFlux(
-                offset=offset_for_flux(
-                    {
-                        component.flux_dev: DevicePeriod(
-                            design.flux_period, design.flux_unit
-                        )
-                    },
-                    {component.flux_dev: design.flux_half - design.flux_bias},
-                    flux=0.5,
-                ),
-                period={component.flux_dev: design.flux_period},
-                unit={component.flux_dev: design.flux_unit},
-            ),
-            source=PredictorSource(run_id=None, created_at=None),
-        )
-    directory = ctx.context.calls.call(ctx.context.control.get_predictors_path)
-    if directory is None:
-        raise RuntimeError("FTF predictor seeding requires an opened entry")
-    directory.mkdir(parents=True, exist_ok=True)
-    for name, predictor in predictors.items():
-        path = directory / f"{name}.json"
-        if not path.exists():
-            save_predictor_file(path, predictor)
 
 
 def seed_demo_point(

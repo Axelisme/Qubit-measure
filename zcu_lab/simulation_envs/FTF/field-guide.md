@@ -12,7 +12,6 @@
 - [文件結構與共通規則](#文件結構與共通規則)
 - [Chip：物理電路與耦合](#chip物理電路與耦合)
 - [Drift：跨 acquisition 損耗漂移](#drift跨-acquisition-損耗漂移)
-- [Design：設計初猜](#design設計初猜)
 - [DC bias：live 電源與靜態磁通掃描](#dc-biaslive-電源與靜態磁通掃描)
 - [Drive lines：charge 與小訊號 flux 校準](#drive-linescharge-與小訊號-flux-校準)
 - [Flux lines：序列內磁通校準與濾波](#flux-lines序列內磁通校準與濾波)
@@ -26,7 +25,6 @@
 - `chip` 描述 F1、coupler、F2 的物理參數。Flux noise 與耗散也是物理模型的一部分。
 - `dc_bias` 設定 live DC 電源與靜態磁通工作點。`drive_lines` 透過 charge 或小訊號 flux 算符驅動迴路。`flux_lines` 另宣告序列內的磁通校準與濾波，`readout` 描述讀出訊號路徑。
 - 可選的 `drift` 讓 `chip` 損耗在不同 acquisition 之間漂移，同一次 acquisition 內固定。它不放在 entry 內。
-- 可選的 `design` 保存環境作者填的設計初猜，與物理真值分開，不參與模擬演化。
 - `numerics` 決定基底維度、系統保留維度、solver 精度與亂數種子。它不描述晶片性質。
 
 `DriveLine.operator: flux` 使用固定 DC 工作點的一階線性算符，限於小訊號。序列內改變磁通的 pulse 使用獨立的 `flux_lines`，不沿用這個線性算符。省略 `flux_lines` 時，DC bias、靜態磁通掃描、charge drive、小訊號 flux drive 與 readout 設定不變。使用未綁定的 generator 仍會失敗。
@@ -41,8 +39,6 @@ version: 2
 chip: # Physical circuits and couplings.
   # ...
 drift: null # Optional acquisition-frozen loss drift; omitted/null disables it.
-design: # Optional independent predictor guesses, keyed by entry qubit name.
-  # ...
 dc_bias: # Static offsets and live DC devices.
   # ...
 drive_lines: # Named charge/small-signal flux drive lines; may be omitted or empty.
@@ -62,7 +58,6 @@ numerics: # Basis sizes, solver accuracy and root RNG seed.
 | `version` | 格式版本，只接受整數 `2`，無單位 | 必填；v1 不相容，字串 `"2"` 也不接受 |
 | `chip` | 物理電路 record，見下一節 | 必填 |
 | `drift` | 選填的 `f1`、`coupler`、`f2` 損耗漂移 record，見 [Drift](#drift跨-acquisition-損耗漂移) | 省略或 `null` 關閉 |
-| `design` | entry qubit 名稱到完整標稱值的 map | 可省略或填 `{}`，不建立 predictor；不可填 `null` |
 | `dc_bias` | 靜態磁通 offset 與具名電源 record | 必填 |
 | `drive_lines` | 名稱到 charge/flux drive line 的 map | 可省略或填 `{}`，都停用 drive 控制；不可填 `null` |
 | `flux_lines` | 選填的 `f1`、`coupler`、`f2` fast-flux routes | 省略或 `{}` 不宣告 pulsed flux；各迴路可省略或 `null`；頂層不可填 `null` |
@@ -167,33 +162,6 @@ Coupler 的 `q_ind`、`xqp` 為 JSON `null`。關閉漂移不寫真值 log；寫
 見 [acquisition 契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)
 及 [Debug capture](../../../lib/zcu_tools/simulators/ftf/environment/README.md#debug-capture)。
 
-## Design：設計初猜
-
-`design` 是作者填的設計初猜，不是真值或量測校準結果。不要從 `chip` 或
-`dc_bias` 複製或推算初猜。每個 key 使用 entry-template 的 fluxonium qubit 名稱，
-樣板為 `Q1`、`Q2`，不是 `f1`、`f2`。每筆須填齊以下欄位，載入不補值。
-
-| 欄位 | 意義與單位 | 合法內容 |
-| --- | --- | --- |
-| `ej_ghz`、`ec_ghz`、`el_ghz` | 標稱 Josephson、charging、inductive energies，GHz | 有限正值 |
-| `flux_unit` | 該 qubit 的 `flux_dev` device 原生單位 | `A` 或 `V`，須與 device 一致 |
-| `flux_half` | 零 bias 時半磁通量子對應的 device value，單位同 `flux_unit` | 有限數 |
-| `flux_period` | 每個磁通量子的 signed device-value 差，單位同 `flux_unit` | 有限非零數，可為負 |
-| `flux_bias` | 加到 device value 的標稱偏移修正，單位同 `flux_unit` | 有限數，無修正也須明填 `0` |
-
-Predictor 使用既有換算
-`Phi/Phi0 = (device_value + flux_bias - flux_half) / flux_period + 0.5`。
-Design schema 保留以上欄位。Startup 將能量交給 `FluxoniumParams`，其餘換成 predictor v2 的獨立 `flux`。
-`offset = 0.5 + (flux_bias - flux_half) / flux_period`，不做 mod 1。
-`period` 與 `unit` 以 entry-template 的實際 `flux_dev` 為鍵，不使用佔位名稱。
-它以 resources writer 建立 entry 的 `predictors/<qubit>.json`，不覆寫已有檔案。
-未知 qubit 或 device 單位不符在 startup 報錯，缺欄位在 `ftf()` 載入時報完整 field path。
-
-省略 `design` 或填空 map 不影響環境組裝。Startup 顯示
-「design 未提供，未建立 predictor」，不從真值建立 fallback，也不刪除舊檔。
-MCP 透過 `predictor.list_files` 找檔，再用 `predictor.predict` 查初猜。
-樣板的 `device_values={"f1_bias": 1.2e-3}` 表示 f1_bias 輸出 1.2 mA，不是 reduced flux。
-
 ## DC bias：live 電源與靜態磁通掃描
 
 `dc_bias.offset_phi0` 與 `dc_bias.sources` 都必填。`sources` 是具名電源 map，schema 允許空 map，此時磁通只剩 offset。樣板建立三個 local 電源與共用的 `coil`。每個電源都能影響三個迴路。`coil` 供 MG12 的 global flux 表單掃描。
@@ -236,7 +204,7 @@ Flux operator 在每 round 的 live DC 工作點用解析導數求值，經固�
 
 這是 DC 附近的小訊號線性近似，drive 期間不隨振幅重算 H(Phi(t)) 或 basis。大振幅 fast-flux 不屬於 `DriveLine` 的契約，另以 `flux_lines` 宣告。DC 校準仍由 `dc_bias.sources` 提供。
 
-樣板的兩條 charge line 各對主迴路填 real 0.1、對 coupler 填 real 0.01、對另一 fluxonium 填 0，imag 全為 0，單位 GHz/gain。這些是模擬假設，不是實測校準。把某迴路兩個分量都填 0 才表示不驅動該迴路。Frequency、phase、signed gain 與 waveform 由 program 提供。
+樣板的兩條 charge line 各對主迴路填 real 0.1，對 coupler 與另一 fluxonium 填 0，imag 全為 0，單位 GHz/gain。這些是模擬假設，不是實測校準。把某迴路兩個分量都填 0 才表示不驅動該迴路。Frequency、phase、signed gain 與 waveform 由 program 提供。
 
 ## Flux lines：序列內磁通校準與濾波
 
@@ -496,7 +464,7 @@ FTF 預設走分段引擎的快速算法，不是所有演化都逐步執行 DOP
 | F1 live DC | `dc_bias.sources.f1_bias`，`unit: A` | `Q1.flux_dev: f1_bias`，`Q1.flux.period.f1_bias` |
 | Coupler live DC | `dc_bias.sources.coupler_bias`，`unit: A` | `coupler.flux_dev: coupler_bias`，`coupler.flux.period.coupler_bias` |
 | F2 live DC | `dc_bias.sources.f2_bias`，`unit: A` | `Q2.flux_dev: f2_bias`，`Q2.flux.period.f2_bias` |
-| 共用 live DC | `dc_bias.sources.coil`，`unit: A` | `MG12.flux_dev: coil`，`Q1.flux.period.coil`、`Q2.flux.period.coil` |
+| 共用 live DC | `dc_bias.sources.coil`，`unit: A` | `MG12.flux_dev: coil`，`Q1`、`Q2`、`coupler` 的 `flux.period.coil` |
 | F1 fast flux | `flux_lines.f1.gen_ch: 1` | `Q1.wiring.lo_flux_ch: 1` |
 | F2 fast flux | `flux_lines.f2.gen_ch: 4` | `Q2.wiring.lo_flux_ch: 4` |
 | F1 charge line | `drive_lines.f1_charge.gen_ch: 2` | `Q1.wiring.ch: 2` |
@@ -515,7 +483,7 @@ FTF 預設走分段引擎的快速算法，不是所有演化都逐步執行 DOP
 
 `MG12.time_of_fly` 是 mux 飛行時間。R1／R2 的 `time_of_fly` 只供 pulse ADC 路徑使用。Kickstart 的 TOF 保留 null。表單手動修改不會更新 library。Module 的時間欄位使用 µs，receiver 的 YAML 延遲使用 ns。
 
-Entry 範本的 coupler 只有靜態 DC source，沒有預填 `lo_flux_ch`。需要 coupler flux pulse 時，另在 `flux_lines.coupler` 宣告 generator，不從 `coupler.flux_dev` 推導。兩條 charge line 的 coupler 串擾係數仍會作用於模型中的 coupler，與是否宣告獨立 flux pulse channel 分開。
+Entry 範本的 coupler 只有靜態 DC source，沒有預填 `lo_flux_ch`。需要 coupler flux pulse 時，另在 `flux_lines.coupler` 宣告 generator，不從 `coupler.flux_dev` 推導。Charge line 若填了 coupler 的串擾係數，會作用於模型中的 coupler，與是否宣告獨立 flux pulse channel 分開。改這些係數或 coupler 工作點後，library 的 CZ 要重校。
 
 FTF YAML 和 entry 是兩份獨立文件，loader 不自動互改或互相比對。修改 source 名稱、unit、gen_ch 或 ro_ch 時，必須同步修改使用中的 entry 引用與 wiring。
 

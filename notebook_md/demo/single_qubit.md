@@ -74,13 +74,13 @@ builder.emit(readout.build("readout"))
 program = builder.build()
 ```
 
-These channels match `default.yaml`: gen2 drives F1 charge, and gen0 with ADC0 reads the shared resonator line. Gen1 is unbound. The illustrative frequencies target the default initial bias and R1; changing the model or working point requires a new spectroscopy calibration.
+These channels match `default.yaml`: gen2 drives F1 charge, and gen0 with ADC0 reads the shared resonator line. Gen1 drives the F1 fast-flux line, which this example leaves idle. The illustrative frequencies target the default initial bias and R1; changing the model or working point requires a new spectroscopy calibration.
 
 The charge pulse evolves the joint state until readout starts. Readout uses the round's fixed DC model and energy-basis populations. Both conditional resonator fields include relaxation and thermal transitions. The receiver samples one joint initial state and adds I/Q noise for each shot. These are not quantum jump trajectories. Controls during or after readout do not contribute to this acquisition.
 
 ## Change the live DC value between rounds
 
-The initial device value is applied only at startup. The next round reads the current value from the same manager. It does not restore YAML's initial value. The default coupler source uses A and allows -0.01 to 0.01 A. The example changes it to 0.0001 A, or 0.1 mA. The final average mixes the two conditions; this is not automatically a bias sweep.
+The initial device value is applied only at startup. The next round reads the current value from the same manager. It does not restore YAML's initial value. The default coupler source uses A and allows -0.02 to 0.02 A. The example changes it to 0.0001 A, or 0.1 mA. The final average mixes the two conditions; this is not automatically a bias sweep.
 
 ```python
 bias = env.devices.get_device("coupler_bias")
