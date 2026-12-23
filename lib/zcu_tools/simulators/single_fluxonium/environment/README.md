@@ -64,4 +64,4 @@ Single 與 integer 共用[逐腔光子數判定與警告](../../README.md#disper
 
 ## Acquire telemetry
 
-單腔的演化秒數含前綴及投影續接，ADC 準備和採樣記為 readout 秒數。開關、失敗列、延後 raw 與檔案保留見[共用 acquire telemetry](../../README.md#acquire-telemetry)。
+`evolve_wall_s` 與 `readout_wall_s` 各涵蓋哪些工作，見 [`SingleFluxoniumSource`](runtime.py)。開關、失敗列、延後 raw 與檔案保留見[共用 acquire telemetry](../../README.md#acquire-telemetry)。
