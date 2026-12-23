@@ -143,7 +143,7 @@ Stark 位移若反轉相鄰能態，FTF 繼續原色散計算並保留態的順�
 
 [`pilot_dimension`](dimension.py) 從第一輪找 drive 面積經算符矩陣元素加權後最大的點；平手取對最強基態躍遷的 detuning 較大者，再取 C-order 首點，即最後一軸變化最快時最早的點。上限解給出最小候選 `k ≥ 12`，其捨去的任一 density entry 不超過 `5e-4`。
 
-令上限維度為 `M`，上限 pilot 秒數為 `c`，剩餘 `T−1` 條 timeline 由 `W` 個 workers 做 `R = ceil((T−1)/W)` 波。若 `R × (1−k/M) × c` 未嚴格大於驗算成本 `(k/M) × c`，保留上限。若值得驗算，只在補零後的最大逐元素差不超過 `1e-3` 時採用 `k`。這只驗 pilot，不認證其他掃描點。縮減模型用 [`prefix_model_source`](../physics/model.py) 將原初態投影至能量前綴後正規化。驗算結果不進輸出；首輪保留 pilot 的上限解，其他點用所選維度。快照不變的後續輪沿用首輪結果；DC 改變後，全部點用已選的維度和新的 DC 重解，不重跑 pilot。ADC 一律看上限基底，小矩陣先補零。
+令上限維度為 `M`，上限 pilot 秒數為 `c`，剩餘 `T−1` 條 timeline 由 `W` 個 workers 做 `R = ceil((T−1)/W)` 波。若 `R × (1−k/M) × c` 未嚴格大於驗算成本 `(k/M) × c`，保留上限。若值得驗算，只在補零後的最大逐元素差不超過 `1e-3` 時採用 `k`。這只驗 pilot，不認證其他掃描點。縮減模型用 [`prefix_model_source`](../physics/model.py) 將原初態投影至能量前綴後正規化。驗算結果不進輸出；首輪保留 pilot 的上限解，其他點用所選維度。後續輪若 DC 改變，全部點用已選的維度和新的 DC 重解，不重跑 pilot；DC 不變則[沿用首輪](#preparation-reuse)。ADC 一律看上限基底，小矩陣先補零。
 
 <a id="preparation-reuse"></a>
 

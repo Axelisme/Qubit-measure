@@ -504,8 +504,9 @@ class FTFAcquire:
         Rounds with an equal snapshot reuse the density and conditional responses
         of the preceding round. A changed snapshot solves the full batch at the
         dimension selected by the first round.
-        Numeric/ADC errors propagate without partial results or changing the
-        cached snapshot. Debug capture is published at acquire completion.
+        Numeric/ADC errors propagate without partial results. After a failed
+        preparation the next round solves again. Debug capture is published at
+        acquire completion.
         Decimated shots are rearranged from point-major C6 order to QICK loop
         order (including the reps axis). Neither mode averages or rounds data.
         cancel is checked between evolution chunks; None disables cancellation.
@@ -588,8 +589,8 @@ class FTFAcquire:
             self.request, owner.readout, encoder=owner.envelope_encoder
         )
         previous = None
-        # Once this acquire has a selected dimension, only a changed snapshot or a
-        # failed round gets here, and either one has already emptied the cache.
+        # Once this acquire has run a pilot or taken over a remembered selection, only
+        # a changed snapshot or a failed round gets here. Both emptied the cache.
         if self._pilot_facts is None:
             previous = owner.preparation_cache.get(key)
             dimension = (
