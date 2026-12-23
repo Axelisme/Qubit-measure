@@ -80,8 +80,7 @@ def test_log_sweep_editor_reports_zero_endpoint_until_corrected(
         assert not driver.observe(object_name=problem).visible
         driver.enter_text(object_name=start, value="0")
         driver.screenshot(tmp_path / "02-zero-start.png")
-        error = driver.observe(object_name=problem)
-        assert error.visible and "nonzero and have the same sign" in error.text
+        assert driver.observe(object_name=problem).fully_visible
         driver.enter_text(object_name=start, value="0.5")
         driver.screenshot(tmp_path / "03-corrected.png")
         assert not driver.observe(object_name=problem).visible

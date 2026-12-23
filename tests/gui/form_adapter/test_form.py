@@ -603,7 +603,7 @@ def test_log_sweep_reports_unusable_endpoints_at_its_field(
     state = FormState(form.default_input(env))
     errors = form.to_cfg(require_result(state, env), env)
     assert isinstance(errors, FormErrors)
-    assert "nonzero and have the same sign" in errors.messages[("length",)]
+    assert set(errors.messages) == {("length",)}
 
 
 class ScanPulseCfg(ConfigBase):

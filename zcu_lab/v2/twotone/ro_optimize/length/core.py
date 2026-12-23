@@ -156,6 +156,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         """
         # 1. Quantize the log-spaced windows independently on the ADC clock.
         soc, soccfg = context.soc, context.soccfg
+        # LogSweepCfg guarantees nonzero endpoints of the same sign.
         if cfg.length.start < 0:
             raise ValueError("ADC window sweep endpoints must be positive.")
         lengths = round_zcu_time(

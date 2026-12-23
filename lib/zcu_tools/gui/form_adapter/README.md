@@ -61,6 +61,8 @@ Module 選項可含 None、符合 family 的 captured keys 與可編輯的 Inlin
 
 Step 的 model 固定 `start` 和 `step`，用 floor count 計算實際 stop／center／span，整數附近採相對容差 `1e-9`。零跨度配零步長才是單點。非零跨度拒絕零步長、方向錯誤或步長大於跨度，不縮成單點。`preview`／`result` 給有效端點，`to_cfg` 使用此值與原 step，原稿不改。Native `SweepCfg` 仍驗單點與點數一致性。
 
+等比掃描 `LogSweepCfg` 不用 `SweepInput`，是只有 `start`、`stop`、`expts` 的一般子表單，沒有 Center 與 Step。精度與單位只傳給兩個端點。初值可寫 `Range`，端點為 None 時留空必填。
+
 ## Log／List 整數清單
 
 以 `Form(Cfg, {"depths": LogPoints(max=128, points=9)})` 為 `list[int]` 欄位選用 Log／List。`LogPoints` 從 `cfg_model` 匯入。[`LogIntegerPoints` 與 `PositiveLogIntegerPoints`](log_points.py) 定義起點、端點、最少點數與四捨五入後去重規則。`include_zero=False` 套用正整數模式。Preview 的 points 是實際點數，原稿保留請求值。
@@ -89,6 +91,6 @@ Fresh `default_input` 保存 Expression、Slot 或 Template 的原始 seed、[`S
 
 ## 依賴方向
 
-[`FieldMeta`](../../cfg_model/README.md#cfg_model--共享配置核心) 由生成器投影成 [`Display`](../form/README.md#描述一層欄位)，顯示單位不等於儲存軸單位。`SweepCfg` 的單位與精度傳給座標和 `step`，不傳給 `n`；外層保留軸標示。`RangeCfg`（含 nullable）的精度只傳給 `start` 和 `stop`，不改變原始數值或其他顯示屬性。`LogSweepCfg` 是只有 `start`、`stop`、`expts` 的一般子表單，精度與單位只傳給兩個端點；初值可寫 `Range`，端點為 None 時留空必填。生成器依 [Core 的 `Display.overlay` 規則](../form/README.md#描述一層欄位)疊加 hidden／sweep 顯示政策。Nullable sweep 的分支 validator 驗投影後的實際座標；None 不跑分支驗證。
+[`FieldMeta`](../../cfg_model/README.md#cfg_model--共享配置核心) 由生成器投影成 [`Display`](../form/README.md#描述一層欄位)，顯示單位不等於儲存軸單位。`SweepCfg` 的單位與精度傳給座標和 `step`，不傳給 `n`；外層保留軸標示。`RangeCfg`（含 nullable）的精度只傳給 `start` 和 `stop`，不改變原始數值或其他顯示屬性。生成器依 [Core 的 `Display.overlay` 規則](../form/README.md#描述一層欄位)疊加 hidden／sweep 顯示政策。Nullable sweep 的分支 validator 驗投影後的實際座標；None 不跑分支驗證。
 
 `form-adapter-no-host` 禁止生成器匯入 host，C16 禁止 framework 匯入 lab。核心、生成器和前端的分工見 [ADR-0079〈模組分工與可執行依賴規則〉](../../../../docs/adr/0079-form-field-transitions.md#模組分工與可執行依賴規則)。

@@ -119,6 +119,7 @@ class ReadoutTuneLengthCfg(ConfigBase):
     @field_validator("length")
     @classmethod
     def _validate_length_sweep(cls, sweep: LogSweepCfg) -> LogSweepCfg:
+        # LogSweepCfg guarantees nonzero endpoints of the same sign.
         if sweep.start < 0:
             raise ValueError("Length sweep endpoints must be positive.")
         return sweep

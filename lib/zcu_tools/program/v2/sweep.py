@@ -36,8 +36,9 @@ class LogSweepCfg(ConfigBase):
     """Points at equal ratios between two endpoints, in the unit of the field that holds it.
 
     start and stop are finite, nonzero and have the same sign; either order is allowed. expts counts
-    the points including both endpoints. One point needs equal endpoints. Raises ValueError
-    otherwise. Limits on magnitude or sign belong to the experiment that holds the field.
+    the points including both endpoints. One point needs equal endpoints, within SweepCfg's
+    tolerance; more points need different ones. Raises ValueError otherwise. Limits on magnitude or
+    sign belong to the experiment that holds the field.
 
     The points are not evenly spaced, so this is not a SweepCfg: pass values() to a table sweep or a
     host loop instead of add_sweep.
@@ -45,11 +46,17 @@ class LogSweepCfg(ConfigBase):
 
     start: Annotated[
         float,
-        Field(allow_inf_nan=False, description="First point, in experiment units."),
+        Field(
+            allow_inf_nan=False,
+            description="First point. Nonzero, with the same sign as Stop.",
+        ),
     ]
     stop: Annotated[
         float,
-        Field(allow_inf_nan=False, description="Last point, in experiment units."),
+        Field(
+            allow_inf_nan=False,
+            description="Last point. Nonzero, with the same sign as Start.",
+        ),
     ]
     expts: Annotated[
         int, Field(ge=1, description="Number of points, including both endpoints.")
@@ -62,10 +69,15 @@ class LogSweepCfg(ConfigBase):
                 "log sweep endpoints must be nonzero and have the same sign "
                 f"(got start={self.start}, stop={self.stop})"
             )
-        if self.expts == 1 and self.start != self.stop:
+        if self.expts == 1:
+            if not math.isclose(self.start, self.stop, rel_tol=1e-9, abs_tol=1e-12):
+                raise ValueError(
+                    "one point needs equal start and stop "
+                    f"(got start={self.start}, stop={self.stop})"
+                )
+        elif self.start == self.stop:
             raise ValueError(
-                "one point needs equal start and stop "
-                f"(got start={self.start}, stop={self.stop})"
+                f"{self.expts} points need different start and stop (got {self.start})"
             )
         return self
 

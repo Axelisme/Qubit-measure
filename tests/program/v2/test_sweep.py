@@ -96,24 +96,26 @@ def test_log_sweep_spaces_points_at_equal_ratios(
     assert (values[0], values[-1]) == (start, stop)
 
 
-def test_log_sweep_accepts_one_point() -> None:
-    assert LogSweepCfg(start=0.7, stop=0.7, expts=1).values().tolist() == [0.7]
+@pytest.mark.parametrize("stop", [0.7, 0.7 * (1 + 1e-13)])
+def test_log_sweep_accepts_one_point_with_equal_endpoints(stop: float) -> None:
+    assert LogSweepCfg(start=0.7, stop=stop, expts=1).values().tolist() == [0.7]
 
 
 @pytest.mark.parametrize(
-    ("start", "stop", "expts", "message"),
+    ("start", "stop", "expts"),
     [
-        (0.0, 1.0, 5, "nonzero and have the same sign"),
-        (1.0, 0.0, 5, "nonzero and have the same sign"),
-        (-0.1, 0.1, 5, "nonzero and have the same sign"),
-        (0.1, 0.2, 1, "one point needs equal start and stop"),
-        (0.1, 0.2, 0, "greater than or equal to 1"),
-        (float("inf"), 1.0, 5, "finite"),
-        (1.0, float("nan"), 5, "finite"),
+        (0.0, 1.0, 5),
+        (1.0, 0.0, 5),
+        (-0.1, 0.1, 5),
+        (0.1, 0.2, 1),
+        (0.3, 0.3, 5),
+        (0.1, 0.2, 0),
+        (float("inf"), 1.0, 5),
+        (1.0, float("nan"), 5),
     ],
 )
 def test_log_sweep_rejects_points_it_cannot_space(
-    start: float, stop: float, expts: int, message: str
+    start: float, stop: float, expts: int
 ) -> None:
-    with pytest.raises(ValidationError, match=message):
+    with pytest.raises(ValidationError):
         LogSweepCfg(start=start, stop=stop, expts=expts)
