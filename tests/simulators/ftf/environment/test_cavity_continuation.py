@@ -22,6 +22,7 @@ from zcu_tools.simulate.evolution import (
     TimelineBatch,
     segment_spans,
 )
+from zcu_tools.simulators.ftf.config import parse_ftf
 from zcu_tools.simulators.ftf.environment import FTFSource, plan_template
 from zcu_tools.simulators.ftf.environment.numeric import resonators
 from zcu_tools.simulators.ftf.physics import CavityDrive
@@ -252,7 +253,7 @@ def test_acquire_warns_once_for_reversed_stark_order_and_reports_gain_limit(recw
         acquire(1.0)
         message = str(recwarn.pop(UserWarning).message)
         assert not recwarn.list
-        assert "states 0 and 1" in message
+        assert "states 0 (population 1) and 1 (population " in message
         assert "affected points: 2, affected segments: 4" in message
         assert "first at point 0 segment [0, 2] ns" in message
         assert "outside the dispersive model's validity" in message
@@ -275,6 +276,51 @@ def test_acquire_warns_once_for_reversed_stark_order_and_reports_gain_limit(recw
         assert not recwarn.list
     finally:
         source.close()
+
+
+def test_reversed_stark_order_of_empty_levels_stays_silent(recwarn):
+    document = settings().model_dump(mode="json")
+    # Eight levels reverse several excited pairs while the ground state holds the shots.
+    document["numerics"]["truncation"]["retained_levels"] = 8
+    document["readout"]["drive"]["input_per_gain"] = 40_000.0
+    source = FTFSource(
+        parse_ftf(document).with_telemetry(enabled=False),
+        DeviceManager(),
+        soccfg=profile_soccfg("ftf"),
+        engine=Engine(1),
+    )
+    binding = SimulationBinding(
+        snapshot,
+        source.execute,
+        backend_version="ftf-stark-test",
+        callbacks=SimulationCallbacks(
+            on_begin=source.begin_acquire, on_end=source.finish_acquire
+        ),
+    )
+    base = template()
+    drive = replace(
+        base.events[0],
+        start_ticks=tick_array(np.zeros(2)),
+        duration_ticks=tick_array(np.full(2, 0.002)),
+        gain=np.full(2, 0.05),
+        envelopes=(None,),
+    )
+    driven = replace(base, events=(drive, *base.events))
+    try:
+        with binding.acquire() as sequence:
+            inputs = replace(request(templates=(driven,)), sequence=sequence)
+            binding.sample_round(inputs, 0)
+        (solve,) = source.evaluations
+        assert {
+            state
+            for entry in solve.paths.stark_order_inversions
+            for state in entry.states
+        } == {1, 2, 3, 4, 5, 6}
+    finally:
+        source.close()
+    assert not [
+        item for item in recwarn if "reverses energy ordering" in str(item.message)
+    ]
 
 
 @pytest.mark.parametrize("delay_ns", [0.0, 2.0])

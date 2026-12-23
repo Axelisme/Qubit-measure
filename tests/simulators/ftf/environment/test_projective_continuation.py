@@ -13,7 +13,12 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from zcu_tools.device import DeviceManager
-from zcu_tools.program.v2.simulation import AcquireOutcome, IntegratedRound
+from zcu_tools.program.v2.simulation import (
+    AcquireOutcome,
+    IntegratedRound,
+    SimulationBinding,
+    SimulationCallbacks,
+)
 from zcu_tools.simulate import adc, routing
 from zcu_tools.simulate.boundary import CancellationQuery, PulseEnvelope, RoundRequest
 from zcu_tools.simulate.evolution import (
@@ -349,6 +354,38 @@ def test_point_local_batches_continue_nodes_and_keep_seeded_draws(
     # Each herald begins with two distinct density rows and the same vacuum
     # field. Only the cavity solve is shared; the rows and their weights are not.
     assert {(0, 2), (2, 4)} <= exact_cavity_span_hits
+
+
+def test_reversed_stark_order_reports_populations_over_all_nodes(projective_source):
+    source, _, acquire = projective_source
+    ground = source.model_facts(snapshot()).source.initial_density[0, 0].real
+    binding = SimulationBinding(
+        snapshot,
+        source.execute,
+        backend_version="ftf-projective-stark-test",
+        callbacks=SimulationCallbacks(
+            on_begin=source.begin_acquire, on_end=source.finish_acquire
+        ),
+    )
+    with (
+        pytest.warns(UserWarning, match="reverses energy ordering") as caught,
+        binding.acquire() as sequence,
+    ):
+        binding.sample_round(replace(acquire, sequence=sequence), 0)
+    (message,) = [
+        str(item.message)
+        for item in caught
+        if "reverses energy ordering" in str(item.message)
+    ]
+    # The ground state peaks in the thermal state. The excited state peaks at the
+    # second point's terminal read: 3/8 and 5/8 of the shots end in histories whose
+    # ground populations are 11/32 and 7/32.
+    excited = 1 - (3 / 8 * 11 / 32 + 5 / 8 * 7 / 32)
+    assert (
+        f"states 0 (population {ground:.3g}) and 1 (population {excited:.3g})"
+        in message
+    )
+    assert "affected points: 2, affected segments: 7" in message
 
 
 def test_segment_route_uses_terminal_cut_and_projective_node_id(projective_source):

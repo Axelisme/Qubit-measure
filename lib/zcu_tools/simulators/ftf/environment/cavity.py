@@ -1,6 +1,6 @@
 """Sequential FTF density and dominant-branch cavity memory composition."""
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 from hashlib import sha256
@@ -55,6 +55,7 @@ from zcu_tools.simulators.ftf.environment.numeric import EVOLUTION_BUDGET, reson
 from zcu_tools.simulators.ftf.environment.photon_limits import FTFPhotonMonitor
 from zcu_tools.simulators.ftf.environment.template import FTFModelFacts, FTFTemplatePlan
 from zcu_tools.simulators.ftf.physics import CavityDrive
+from zcu_tools.simulators.readout_limits import OCCUPIED_POPULATION
 
 _CAVITY_SPAN_CACHE_BYTES = 512 * 1024**2
 
@@ -67,6 +68,20 @@ class CavityMist:
     """Transfer before the handoff, using each triggered read's vacuum origin."""
     span: SpanMist
     """Transfer through an evolution span, including any incoming cavity field."""
+
+
+@dataclass(frozen=True)
+class OccupiedInversion:
+    """A Stark order inversion that affects a level holding population.
+
+    entry is the Engine's inversion, with point an acquisition point index.
+    populations: the larger of the span's start and end populations for each of
+    entry.states, summed over all projective histories. At least one reaches
+    OCCUPIED_POPULATION.
+    """
+
+    entry: StarkOrderInversion
+    populations: tuple[float, float]
 
 
 @dataclass(frozen=True)
@@ -96,6 +111,27 @@ class CavityEvolutionOptions:
     """Preparation-owned sampled guard memo, or None to use only evolve-local facts."""
     photon_monitor: FTFPhotonMonitor | None = None
     """Preparation-owned photon diagnostic, or None to skip early onset work."""
+    occupied_inversions: list[OccupiedInversion] = field(default_factory=list)
+    """Preparation-owned output: the inversions to warn about, in solve order."""
+
+    def record_inversions(
+        self,
+        inversions: Iterable[StarkOrderInversion],
+        starts: Mapping[int, NDArray[np.float64]],
+        ends: Mapping[int, NDArray[np.float64]],
+    ) -> None:
+        """Keep one span's inversions with an occupied level at its start or end.
+
+        inversions locate acquisition points, not projective row IDs. starts and
+        ends map each point to the DC populations of all its states.
+        """
+        for entry in inversions:
+            start, end = starts[entry.point], ends[entry.point]
+            lower, upper = (float(max(start[s], end[s])) for s in entry.states)
+            if max(lower, upper) >= OCCUPIED_POPULATION:
+                self.occupied_inversions.append(
+                    OccupiedInversion(entry, (lower, upper))
+                )
 
     def evolve_span(
         self,
@@ -247,7 +283,13 @@ class _ChainSolves:
                     pulses, layer.onset_populations(at_start=step == steps.start)
                 )
             if layer.nodes:
-                self._advance_span(layer, step, span)
+                starts = layer.onset_populations(at_start=step == steps.start)
+                if inversions := self._advance_span(layer, step, span):
+                    self.options.record_inversions(
+                        [replace(entry, point=layer.point) for entry in inversions],
+                        {layer.point: starts},
+                        {layer.point: layer.onset_populations(at_start=False)},
+                    )
 
     def continue_sources(
         self,
@@ -275,7 +317,7 @@ class _ChainSolves:
 
     def _advance_span(
         self, layer: _NodeLayer, step: int, span: tuple[float, float]
-    ) -> None:
+    ) -> tuple[StarkOrderInversion, ...]:
         options = self.options
         point = layer.point
         nodes = tuple((row_id, state) for row_id, (state, _) in layer.nodes.items())
@@ -341,6 +383,7 @@ class _ChainSolves:
                 result.paths.stark_order_inversions,
             )
         )
+        return result.paths.stark_order_inversions
 
 
 @dataclass(frozen=True)
@@ -598,6 +641,16 @@ def evolve_plans(
         cache.clear()
 
 
+def _point_populations(
+    timelines: list[_CavityTimeline], densities: list[NDArray[np.complex128]]
+) -> dict[int, NDArray[np.float64]]:
+    return {
+        int(point): density.diagonal().real
+        for timeline, rows in zip(timelines, densities, strict=True)
+        for point, density in zip(timeline.batch.points, rows, strict=True)
+    }
+
+
 def _evolve_cavities(
     engine: Engine,
     plans: tuple[FTFTemplatePlan, ...],
@@ -624,6 +677,7 @@ def _evolve_cavities(
         (len(spans) for timeline in timelines for spans in timeline.spans), default=0
     )
     for step in range(steps):
+        starts = [timeline.density for timeline in timelines]
         with options.reading():
             transfers = [timeline.transfers(step, mist) for timeline in timelines]
             batches = tuple(
@@ -645,6 +699,13 @@ def _evolve_cavities(
                         densities[point] = apply_to_density(densities[point], transfer)
                 timeline.density = densities
                 offset += count
+        if inversions := result.paths.stark_order_inversions:
+            ends = [timeline.density for timeline in timelines]
+            options.record_inversions(
+                inversions,
+                _point_populations(timelines, starts),
+                _point_populations(timelines, ends),
+            )
     output_points.extend(timeline.batch.points for timeline in timelines)
     output_densities.extend(timeline.density for timeline in timelines)
     played_points = np.concatenate(output_points)

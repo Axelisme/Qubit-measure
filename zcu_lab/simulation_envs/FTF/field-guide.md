@@ -310,7 +310,7 @@ CKP 兩個 preparation 分支的腔中心分裂由 χ/κ 決定。κ ≫ χ 時�
 
 若腔驅動的 Stark 頻移讓相鄰能階的能量順序反轉，FTF 保留原有能階順序，不中止 acquire。
 兩次讀出之間，首個微波脈衝、磁通離開 DC、首個非零未觸發腔音、下一讀起點，取最早者為續算交界。交界前用固定跳躍率與 MIST 推進布居，不檢查 Stark 反序。交界後只在交給 Evolution 的段檢查。見 [FTF 投影鏈的續算交界](../../../lib/zcu_tools/simulators/ftf/environment/README.md#projective-chain-construction)。
-Acquire 結束時，FTF 對每對反轉的能階彙整發出一則 `UserWarning`。警告內容見 [FTF Stark 反序警告](../../../lib/zcu_tools/simulators/ftf/environment/README.md#stark-反序警告)。
+Acquire 結束時，FTF 對每對反轉、且至少一階有佔據的能階彙整發出一則 `UserWarning`。警告內容見 [FTF Stark 反序警告](../../../lib/zcu_tools/simulators/ftf/environment/README.md#stark-反序警告)。
 沒有出現這項警告，不代表模型在強驅動下仍適用，也不代表截斷或色散近似已通過驗證。
 
 ### Pulse drive
