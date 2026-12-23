@@ -38,7 +38,13 @@ class LookbackAnalyzeParams:
         float, FieldMeta(label="Arrival threshold / peak", unit="a.u.", decimals=3)
     ] = 0.1
     smooth: Annotated[
-        float, FieldMeta(label="Gaussian smoothing width", unit="samples", decimals=3)
+        float,
+        FieldMeta(
+            label="Gaussian smoothing width",
+            unit="samples",
+            decimals=3,
+            description="σ of the Gaussian filter.",
+        ),
     ] = 1.0
     plot_fit: Annotated[bool, FieldMeta(label="Show arrival markers")] = True
 

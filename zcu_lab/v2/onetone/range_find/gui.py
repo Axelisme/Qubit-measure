@@ -46,7 +46,13 @@ class RangeFindParams:
     (default 25), and min_separation is the minimum gap in MHz (default 1).
     """
 
-    resonators: Annotated[str, FieldMeta(label="Resonators")] = "R1"
+    resonators: Annotated[
+        str,
+        FieldMeta(
+            label="Resonators",
+            description="Names in frequency order, separated by commas; blank assigns no names.",
+        ),
+    ] = "R1"
     min_snr: Annotated[
         float,
         FieldMeta(

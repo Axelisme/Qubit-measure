@@ -45,7 +45,7 @@ class RoOptLengthAnalyzeParams:
             label="Smooth strength",
             unit="a.u. or steps",
             decimals=2,
-            description="Wavelet: multiplies the noise threshold. Gaussian: width in sample steps.",
+            description="Wavelet: multiplies the noise threshold. Gaussian: σ in sample steps.",
         ),
     ] = 1.0
     # GUI-facing name for LengthAnalyzeOptions.t0: this is a duration
@@ -56,7 +56,7 @@ class RoOptLengthAnalyzeParams:
         FieldMeta(
             label="Duration t0",
             unit="µs",
-            description="Enter a fixed time overhead to rank SNR / √(ADC window + t0), or leave blank to rank SNR alone.",
+            description="Enter a fixed time overhead to rank SNR / √(ADC window + t0), or leave blank or 0 to rank SNR alone.",
         ),
     ] = None
 

@@ -49,9 +49,21 @@ class GEAnalyzeParams:
     ] = "ground"
     # ``backend`` selects the primary rotation/threshold fit. Post-analysis uses
     # the resulting centres and does not choose or run another fit backend.
-    backend: Annotated[Literal["pca", "center"], FieldMeta(label="Backend")] = "pca"
+    backend: Annotated[
+        Literal["pca", "center"],
+        FieldMeta(
+            label="Backend",
+            description="Rotate IQ along the pooled PCA axis (pca) or the line between the two clouds' medians (center).",
+        ),
+    ] = "pca"
     logscale: Annotated[bool, FieldMeta(label="Log Scale")] = False
-    align_t1: Annotated[bool, FieldMeta(label="Align T1")] = True
+    align_t1: Annotated[
+        bool,
+        FieldMeta(
+            label="Align T1",
+            description="Share one readout length / T1 ratio between the two preparations.",
+        ),
+    ] = True
     length_ratio: Annotated[
         float | None,
         FieldMeta(

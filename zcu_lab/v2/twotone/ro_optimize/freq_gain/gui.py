@@ -45,7 +45,7 @@ class RoOptFreqGainAnalyzeParams:
             label="Smooth strength",
             unit="a.u. or steps",
             decimals=2,
-            description="Wavelet: multiplies the noise threshold. Gaussian: width in sample steps.",
+            description="Wavelet: multiplies the noise threshold. Gaussian: σ in sample steps.",
         ),
     ] = 1.0
 

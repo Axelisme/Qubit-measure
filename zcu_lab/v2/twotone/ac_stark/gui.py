@@ -40,7 +40,13 @@ AcStarkRunResult: TypeAlias = RunRecord[AcStarkCfg, AcStarkResult]
 class AcStarkAnalyzeParams:
     """Polynomial degree in gain squared and optional exclusive gain cutoff."""
 
-    deg: Annotated[Literal[1, 2], FieldMeta(label="Polynomial degree")] = 1
+    deg: Annotated[
+        Literal[1, 2],
+        FieldMeta(
+            label="Polynomial degree",
+            description="Degree of the fitted frequency shift in squared gain.",
+        ),
+    ] = 1
     cutoff: Annotated[
         float | None,
         FieldMeta(

@@ -289,7 +289,7 @@ fig.show()
 ```
 
 ```python
-save_name = f"T1_purcell_rf{r_f:.2f}"
+save_name = f"T1_percell_rf{r_f:.2f}"
 fig.write_html(
     f"../../result/{qub_name}/web/design/{save_name}.html", include_plotlyjs="cdn"
 )

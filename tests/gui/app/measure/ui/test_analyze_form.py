@@ -146,7 +146,11 @@ def test_unit_follows_the_input_and_description_stays_in_its_tooltip(
 
 @validated_dataclass(frozen=True)
 class _ConstrainedOptions:
-    skip: Annotated[int, FieldMeta(label="Skip points"), Field(ge=0)] = 0
+    skip: Annotated[
+        int,
+        FieldMeta(label="Skip points", description="Leading points left out."),
+        Field(ge=0),
+    ] = 0
 
 
 def test_constrained_options_show_error_and_recover(qapp, tmp_path: Path):
@@ -178,6 +182,10 @@ def test_constrained_options_show_error_and_recover(qapp, tmp_path: Path):
         assert "skip" in visible["analysisParameterError"].text
         assert "greater than or equal to 0" in visible["analysisParameterError"].text
         assert visible["publishedParams"].text == "No parameters published"
+        assert driver.hover("Skip points:") == (
+            "Skip points: Input should be greater than or equal to 0"
+            "\n\nLeading points left out."
+        )
         assert not next(
             item for item in driver.visible().widgets if item.text == "Analyze"
         ).enabled
@@ -187,6 +195,7 @@ def test_constrained_options_show_error_and_recover(qapp, tmp_path: Path):
         visible = {item.object_name: item for item in driver.visible().widgets}
         assert "analysisParameterError" not in visible
         assert visible["publishedParams"].text == "Published skip: 2"
+        assert driver.hover("Skip points:") == "Leading points left out."
         assert next(
             item for item in driver.visible().widgets if item.text == "Analyze"
         ).enabled

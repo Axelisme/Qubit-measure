@@ -3,6 +3,8 @@ from __future__ import annotations
 import dataclasses
 from typing import Any, get_type_hints
 
+from pydantic import ValidationError
+
 # tolerated: QtPy exports the selected binding Signal dynamically.
 from qtpy.QtCore import Signal  # pyright: ignore[reportPrivateImportUsage]
 from qtpy.QtWidgets import (
@@ -140,10 +142,9 @@ class AnalyzeFormWidget(QWidget):
         """Lay out the name, the input, and the unit if one is declared."""
         label = QLabel(field.label + ":")
         label.setBuddy(widget)
-        for part in (label, widget):
-            part.setToolTip(field.description or "")
         self._labels[field.name] = label
         self._widgets[field.name] = widget
+        self._set_tooltip(field)
         if field.unit is None:
             self._form.addRow(label, widget)
             return
@@ -155,6 +156,12 @@ class AnalyzeFormWidget(QWidget):
         row.addWidget(widget)
         row.addWidget(unit)
         self._form.addRow(label, row)
+
+    def _set_tooltip(self, field: AnalyzeField, error: str = "") -> None:
+        """Show the error, then the description, on the field's name and input."""
+        tooltip = "\n\n".join(filter(None, (error, field.description)))
+        for part in (self._labels[field.name], self._widgets[field.name]):
+            part.setToolTip(tooltip)
 
     def clear(self) -> None:
         """Remove every field and reset the form's dataclass contract."""
@@ -174,7 +181,8 @@ class AnalyzeFormWidget(QWidget):
 
         Only blank optional text means None. Nonblank unparseable text is retained
         and raises ValueError with a field-labelled reason; no params are returned.
-        Constructor constraints also raise ValueError and appear below the fields.
+        Constructor constraints also raise ValueError and appear below the fields;
+        a constraint on one field also leads that field's tooltip.
         An unpopulated form raises RuntimeError. Reading emits neither signal.
         """
         if self._params_cls is None:
@@ -192,9 +200,7 @@ class AnalyzeFormWidget(QWidget):
                     f"{field.label}: Enter a valid {field.bare_type.__name__} number."
                 )
                 errors.append(error)
-            tooltip = "\n\n".join(filter(None, (error, field.description)))
-            for part in (self._labels[field.name], widget):
-                part.setToolTip(tooltip)
+            self._set_tooltip(field, error)
         message = "\n".join(errors)
         self._error_hint.setText(message)
         set_foreground(self._error_hint, error_colour(self))
@@ -207,6 +213,16 @@ class AnalyzeFormWidget(QWidget):
             self._error_hint.setText(str(exc))
             set_foreground(self._error_hint, error_colour(self))
             self._error_hint.show()
+            if isinstance(exc, ValidationError):
+                # A constraint across fields has no location and stays below them.
+                reasons = {
+                    item["loc"][0]: item["msg"] for item in exc.errors() if item["loc"]
+                }
+                for field in self._fields:
+                    if field.name in reasons:
+                        self._set_tooltip(
+                            field, f"{field.label}: {reasons[field.name]}"
+                        )
             raise
 
     def populate_values(self, instance: object) -> None:

@@ -53,9 +53,9 @@ class MuxOnetoneAnalyzeParams:
     The default is "hm".
     """
 
-    fit_bg_amp_slope: Annotated[bool, FieldMeta(label="Fit amplitude background")] = (
-        True
-    )
+    fit_bg_amp_slope: Annotated[
+        bool, FieldMeta(label="Fit amplitude background slope")
+    ] = True
     """Fit the background's log-amplitude slope when True, the default.
 
     True fits a frequency-dependent exponential amplitude envelope.

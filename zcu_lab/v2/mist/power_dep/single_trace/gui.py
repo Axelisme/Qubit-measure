@@ -41,7 +41,7 @@ class MistTraceAnalyzeParams:
         FieldMeta(
             label="Ground IQ reference",
             unit="a.u.",
-            description="Enter complex IQ such as 1+2j, or leave blank to use the mean of the first 5% of the scan.",
+            description="Enter complex IQ such as 1+2j, or leave blank to use the mean of the first 5% of the scan (at least one point).",
         ),
     ] = None
     e0: Annotated[
