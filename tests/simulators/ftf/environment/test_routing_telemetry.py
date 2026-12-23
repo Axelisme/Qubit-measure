@@ -243,7 +243,6 @@ def test_failed_numeric_stage_keeps_elapsed_work_and_writes_one_false_row(
         assert record["readout_wall_s"] == work_clock.readout
 
 
-@pytest.mark.sim
 def test_failed_model_build_keeps_its_elapsed_seconds(
     tmp_path, bound_source, work_clock
 ):

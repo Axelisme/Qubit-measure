@@ -18,9 +18,9 @@ status: accepted
 
 **規則。** Kernel 與序列的後端測試不帶前端、編譯器或 ADC。單 kernel 用 `routing.evolve` 固定候選，只量同一段；量重複就原樣接數次。一次改一個約化軸，在同一組座標量誤差與耗時。Dispatch 用 `routing.inspect_dispatch` 查 family、guard 和排程，不推進呼叫端的 density。用小模型，因為 guard 自身仍可能要求解 ODE。序列用手寫多段 `TimelineBatch` 驗完整序列銜接與最終 density。Kernel／family 的計時只包 `routing.evolve`。前端驗 Program 編譯出的輸入，不演化；環境以給定的 density 驗讀出。[Evolution 精度矩陣](../../tests/simulation.md#evolution-精度矩陣)列後端入口與誤差指標，[FTF 測試接縫](../../tests/simulation.md#ftf-numeric-and-acquisition-tests)列環境與取數測試。
 
-各層都無法重現使用者回報的錯誤時，可跑一次 e2e 定位，不把腳本入庫或當 gate。唯一入庫的整實驗量測是 `tools.experiment_wall_time`，只跑維護者選的完整 Run，不逐一跑 registry。模擬核心計入各次 acquire 的編譯、建物理模型、演化、讀出和 raw materialize，不計 Controller、表單、Qt、繪圖、Analyze、Save 及 `ShotReducer` 等 host 工作。Binding 計 raw materialize，工具只加總 telemetry。不另複製凍結的完整核心場景；前後比較跑同版實驗。建物理模型獨立一欄，因為換 DC 點或損耗漂移都要重建，不計就會低估這類掃描。[完整 Run 的五項核心計時](../../tools/simulation-run.md#實驗-run-牆鐘)說明場景來源、耗時欄與報表，不用這支工具作精度證據。
+各層都無法重現使用者回報的錯誤時，可跑一次 e2e 定位，不把腳本入庫或當 gate。唯一入庫的整實驗量測是 `tools.experiment_wall_time`，只跑維護者選的完整 Run，不逐一跑 registry。模擬核心計入各次 acquire 的編譯、建物理模型、演化、讀出和 raw materialize，不計 Controller、表單、Qt、繪圖、Analyze、Save 及 `ShotReducer` 等 host 工作。Binding 計 raw materialize，工具只加總 telemetry。不另複製凍結的完整核心場景；前後比較跑同版實驗。[完整 Run 的五項核心計時](../../tools/simulation-run.md#實驗-run-牆鐘)說明場景來源、耗時欄與報表，不用這支工具作精度證據。
 
-**依據。** 使用者 2026-11-15 裁定[分層與單次定位例外](../discussions/2026-11-15-simulator-test-measurement-layering.md)。使用者 2026-11-21 核准[整 Run 工具入庫與全程牆鐘指標的更正](../discussions/2026-11-21-experiment-run-wall-time.md#結論)與[從完整 Run 量核心而不養第二套場景](../discussions/2026-11-21-simulator-core-time.md)，2026-11-23 裁定[只量手選場景](../discussions/2026-11-23-curated-wall-time-scenes.md)，2026-12-23 裁定建物理模型計入核心耗時，含 FTF 縮小維度的模型，長期適用整個 repo。
+**依據。** 使用者 2026-11-15 裁定[分層與單次定位例外](../discussions/2026-11-15-simulator-test-measurement-layering.md)。使用者 2026-11-21 核准[整 Run 工具入庫與全程牆鐘指標的更正](../discussions/2026-11-21-experiment-run-wall-time.md#結論)與[從完整 Run 量核心而不養第二套場景](../discussions/2026-11-21-simulator-core-time.md)，2026-11-23 裁定[只量手選場景](../discussions/2026-11-23-curated-wall-time-scenes.md)。
 
 ## 場景庫
 
@@ -36,9 +36,11 @@ Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物
 
 **規則。** 正常參數下，[核心耗時](#模擬器的測試與量測分層不做-e2e)平均每個 Result 掃描格點或每次實際 acquire 的候選評估不超過 **0.1 秒**。格點數是各掃描軸長度的乘積，不乘 reps 或 software rounds。候選評估即使量多個 seed 也只計一次。未取數就拒絕的候選與還沒走到的候選各報數量，不進分母。無掃描軸、只取 shots 的場景仍以整次 Run 核心耗時 **180 秒** 為目標。
 
+核心耗時是編譯、建物理模型、演化、讀出和 raw materialize 五段的和。建物理模型獨立一欄，才看得出一次 Run 花多少時間重建模型。它包含 FTF 縮小維度的模型，不含沿用現有模型的時間。
+
 正常場景用現行 reps 和 rounds 的 Form 預設；等距掃描[以每軸至少 31 點作為 Form 初值](../discussions/2026-11-23-scan-defaults-min-31-odd.md#結論)，不是輸入限制；離散掃描按實際軸長。為降低量測成本，可明示縮減外層掃描軸或 rounds，按完整值與實測值的比例線性外推，但只從量完的核心耗時推，不從逾時前綴推。分開報實測與外推；已知分母的耗時下限只可證明超標，不能證明達標。[逐點速度的分母與外推報表](../../tools/simulation-run.md#實驗-run-牆鐘)說明 manifest 與判定欄。
 
-**依據。** 使用者 2026-11-23 裁定[按掃描格點或評估計而非整次計](../discussions/2026-11-23-simulator-speed-per-point.md)，因為逐次評估及掃描的工作量取決於點數。同意從完成的縮減場景外推，保留只取 shots 的 180 秒例外。
+**依據。** 使用者 2026-11-23 裁定[按掃描格點或評估計而非整次計](../discussions/2026-11-23-simulator-speed-per-point.md)，因為逐次評估及掃描的工作量取決於點數。同意從完成的縮減場景外推，保留只取 shots 的 180 秒例外。2026-12-23 裁定建物理模型計入核心耗時並獨立一欄，因為換 DC 點或損耗漂移都要重建，不計會低估這類掃描；同日裁定 FTF 縮小維度的模型一起計入。兩項都長期適用整個 repo。
 
 ## 歷史控制與精度驗收
 

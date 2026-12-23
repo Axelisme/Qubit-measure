@@ -12,7 +12,7 @@ from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.simulate.evolution import ModelSource
 from zcu_tools.simulate.fluxonium import SingleFluxoniumModel
 from zcu_tools.simulators.single_fluxonium.config import parse_single_fluxonium
-from zcu_tools.simulators.single_fluxonium.environment import runtime
+from zcu_tools.simulators.single_fluxonium.environment import _facts
 from zcu_tools.simulators.six_fluxonium.config import parse_six_fluxonium
 from zcu_tools.simulators.six_fluxonium.environment import six_fluxonium
 
@@ -29,7 +29,7 @@ pytestmark = pytest.mark.sim
 @pytest.fixture
 def absorbing_readout(monkeypatch):
     build_source = SingleFluxoniumModel.model_source
-    build_readout = runtime.readout_model
+    build_readout = _facts.readout_model
 
     def one_way_bath(model, *args, **kwargs):
         rates = np.array([[0.0, 0.0], [0.012, 0.0]])
@@ -51,7 +51,7 @@ def absorbing_readout(monkeypatch):
 
     # Settings cannot prescribe a one-way bath and known noiseless cavity tags.
     monkeypatch.setattr(SingleFluxoniumModel, "model_source", one_way_bath)
-    monkeypatch.setattr(runtime, "readout_model", resolved_cavity_tags)
+    monkeypatch.setattr(_facts, "readout_model", resolved_cavity_tags)
 
 
 def readout_environment(

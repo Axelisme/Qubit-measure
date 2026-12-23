@@ -202,9 +202,8 @@ def test_equal_acquire_reuses_pilot_preparation_with_fresh_sampling(
     assert not np.array_equal(first.channels[0].sums, second.channels[0].sums)
 
 
-def test_model_seconds_include_the_pilot_choice_and_the_reduced_basis(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def work_clock(monkeypatch: pytest.MonkeyPatch) -> WorkClock:
     clock = WorkClock()
     # No public telemetry clock injection exists. Charge each numeric builder.
     monkeypatch.setattr(time, "monotonic", lambda: clock.now)
@@ -215,6 +214,13 @@ def test_model_seconds_include_the_pilot_choice_and_the_reduced_basis(
         (PilotEngine, "route", 2.0),
     ):
         monkeypatch.setattr(owner, name, clock.observe(getattr(owner, name), seconds))
+    return clock
+
+
+@pytest.mark.usefixtures("work_clock")
+def test_model_seconds_include_the_pilot_choice_and_the_reduced_basis(
+    tmp_path: Path,
+) -> None:
     source = _dimension_source(PilotEngine(), tmp_path)
     first = _request()
     # A second DC point inside one acquire keeps the dimension but not the models.
@@ -235,6 +241,28 @@ def test_model_seconds_include_the_pilot_choice_and_the_reduced_basis(
     # Each DC point: upper model 17, its DC detail 11, reduced model 19.
     assert moved["model_wall_s"] == 2 * (17.0 + 11.0 + 19.0)
     assert reused["model_wall_s"] == 0.0
+
+
+def test_new_pilot_on_known_models_builds_none(
+    tmp_path: Path, work_clock: WorkClock
+) -> None:
+    source = _dimension_source(PilotEngine(), tmp_path)
+    # More points are new pulse content, so the same DC point needs a new pilot.
+    other = replace(_request(points=10), sequence=1)
+    try:
+        _execute_acquire(source, _request())
+        work_clock.fail = "route"
+        work_clock.fail_on = work_clock.calls["route"] + 1
+        failed = RoundRequest(other, snapshot(), 0)
+        with pytest.raises(RuntimeError, match="synthetic numeric failure"):
+            source.execute(failed)
+        source.finish_acquire(AcquireOutcome((failed,), 1.0, 0.0, False, "failed"))
+    finally:
+        source.close()
+    _, record = _acquire_rows(tmp_path)
+    assert record["extras"]["ftf.pilot_wall_s"] == record["evolve_wall_s"] == 2.0
+    # A stage that a failed acquire never entered is null, not zero.
+    assert record["model_wall_s"] is None
 
 
 def test_evicted_pilot_preparation_evolves_the_full_selected_batch(

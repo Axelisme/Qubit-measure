@@ -110,10 +110,13 @@ def telemetry_settings(tmp_path: Path):
 
 @pytest.fixture
 def telemetry_environment(
-    telemetry_settings, work_clock
+    request: pytest.FixtureRequest, telemetry_settings, work_clock
 ) -> Generator[SimulationEnvironment]:
+    """Single by default; parametrize indirectly with a readout preset."""
     env = single_fluxonium(
-        telemetry_settings, soccfg=profile_soccfg("single_fluxonium")
+        telemetry_settings,
+        soccfg=profile_soccfg("single_fluxonium"),
+        readout_preset=getattr(request, "param", "single_fluxonium"),
     )
     try:
         yield env
@@ -239,6 +242,9 @@ def telemetry_program(telemetry_environment: SimulationEnvironment):
     )
 
 
+@pytest.mark.parametrize(
+    "telemetry_environment", ["single_fluxonium", "integer_fluxonium"], indirect=True
+)
 def test_model_seconds_count_builds_and_not_reuse(
     tmp_path: Path,
     telemetry_environment: SimulationEnvironment,

@@ -31,7 +31,7 @@ uv run --directory . --no-sync -- python tools/run_heavy.py --exclusive \
 uv run --directory . --no-sync -- python -m tools.experiment_wall_time --report-only --output "$out"
 ```
 
-讀取或續跑時，`format_version` 3 或更早的 journal 不相容，使用原 commit 的工具讀它。那些核心秒不含建物理模型，不能和現在的數字比較。要補量，用 `--resume-from "$out"` 搭配新 `--output`。工具比對 commit、manifest 原始 bytes 與 fixture 等輸入，不比對 worker 數；按來源收據沿用 worker 和執行設定。只留用同 scene ID、同已註冊 adapter 的已判定列，標 `reused`。`missing_adapter` 會再查登錄，新程序首個 Run 仍是 `cold start`。要重跑已判定的 `timeout` 或 `run_failed`，選精確 ID 開新批次，不帶入包含該列的舊 journal。
+讀取或續跑時，沒有 `format_version`，或版本在 3 以前（含 3）的 journal 不相容，使用原 commit 的工具讀它。那些核心秒不含建物理模型，不能和現在的數字比較。要補量，用 `--resume-from "$out"` 搭配新 `--output`。工具比對 commit、manifest 原始 bytes 與 fixture 等輸入，不比對 worker 數；按來源收據沿用 worker 和執行設定。只留用同 scene ID、同已註冊 adapter 的已判定列，標 `reused`。`missing_adapter` 會再查登錄，新程序首個 Run 仍是 `cold start`。要重跑已判定的 `timeout` 或 `run_failed`，選精確 ID 開新批次，不帶入包含該列的舊 journal。
 
 ## 火焰圖
 

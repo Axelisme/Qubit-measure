@@ -175,8 +175,9 @@ def pilot_dimension(
     cost. The verification is never used as production output.
     """
     batches = tuple(plan.batch for plan in plans)
-    with options.modeling():
-        dc = facts.source.model((0,) * batches[0].flux.level.shape[1])
+    dc = facts.source.model(
+        (0,) * batches[0].flux.level.shape[1], building=options.modeling
+    )
     index, row = _pilot_location(batches, dc)
     batch = batches[index].select_points((row,))
     point = int(batch.points[0])

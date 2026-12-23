@@ -20,9 +20,10 @@ def build_facts(
 ) -> SingleFluxoniumFacts:
     """Attach settings' drives, losses and cavity to one fixed-DC structure.
 
-    model must come from build_structure for the same settings. history is borrowed
-    by the ModelSource; None gives it its own. Numeric failures propagate after
-    closing the partial source. The caller closes the returned facts' source.
+    model must come from build_structure for the same settings, but its losses
+    (q_cap, q_ind, xqp, aphi) may differ. history is borrowed by the ModelSource;
+    None gives it its own. Numeric failures propagate after closing the partial
+    source. The caller closes the returned facts' source.
     """
     qubit = settings.chip.qubit
     charge = model.charge_operator()
