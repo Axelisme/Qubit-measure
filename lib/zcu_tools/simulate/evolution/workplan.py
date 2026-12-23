@@ -302,8 +302,8 @@ class WorkPlan:
     RuntimeError. complete_table retains the full immutable evolve geometry for
     lazy inventories until close; None lets standalone callers supply geometry.
     history_mode selects record for real evolves, project for read-only routing
-    queries. Both modes price the complete content's inventory against current
-    history. Projection does not mutate usage, content membership or generation.
+    queries. Both modes price only this evolve's complete inventory.
+    Projection does not mutate usage, content membership or generation.
     prefilter_single_gate allows bounded single-tone pricing only for default
     routing on the complete table. Leave it False for other callers or routes.
     unchecked_rows lists complete-table coordinates with explicit guard skips.
@@ -322,7 +322,7 @@ class WorkPlan:
     ) -> None:
         # Engine supplies the whole numerical input digest, independent of caches.
         self.content_key = content_key
-        # Query pricing projects the same totals without counting an acquire.
+        # Queries price the same inventory without recording an acquire.
         self.history_mode = history_mode
         self.unchecked_rows = unchecked_rows
         self.prefilter_single_gate = prefilter_single_gate

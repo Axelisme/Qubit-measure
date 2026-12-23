@@ -8,7 +8,7 @@ class RoutingHistory:
     """Retain usage of distinct acquire contents across sources and acquires.
 
     Evolution namespaces each usage key by physical model identity. Sharing this
-    object shares amortization only for matching physics. Storage grows with
+    object shares counts, not preparation costs. Storage grows with
     distinct content/key pairs, independently of engine residency. Serialize all
     acquires sharing a history, including across sources and Engines. The caller
     controls its lifetime with clear(); dispatch owns usage-key construction.

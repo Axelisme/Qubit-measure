@@ -35,11 +35,11 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 ## Preparation cache
 
-**規則。** FTF、單比特（含 integer）與六比特的每個腔都使用 [`PreparationCache`](preparation_cache.py)。每筆保存無噪音準備和它的選路紀錄。重用前重新比價，無法確認原選路仍適用就重算該筆。選路紀錄和準備一起保存與淘汰，避免準備還在卻已無法驗證重用。每輪仍抽新樣本。
+**規則。** FTF、單比特（含 integer）與六比特的每個腔都使用 [`PreparationCache`](preparation_cache.py)。每筆保存無噪音準備和它的選路紀錄。重用前核對選路條件，不符就重算該筆。每輪仍抽新樣本。
 
 每個環境的預設總預算是 12 GiB，按需使用，不預先配置。六比特的六腔合計使用這個預算，各腔獨立分配六分之一。超過容量時先淘汰最久沒用的一筆。容量為正時保留最近用過的一筆，即使該筆單獨超出預算。剛放入也算用過，命中會更新使用順序。設為 0 不保留準備；建構時給非整數或負值拋 `ValueError`。
 
-各 source 的 `preparation_cache` 可讀取 `builds`（查無準備的次數）、`hits`（找到準備的次數，含重新比價未通過的命中）、`resident_bytes`（目前占用位元組），並可在呼叫之間調整 `max_bytes`。快取容量不限制程序總記憶體。
+各 source 的 `preparation_cache` 可讀取 `builds`（查無準備的次數）、`hits`（找到準備的次數，含重用檢查未通過的命中）、`resident_bytes`（目前占用位元組），並可在呼叫之間調整 `max_bytes`。快取容量不限制程序總記憶體。
 
 額度依序給準備、[光子躍遷表](../simulate/README.md#光子躍遷表)和 [ADC 事件表](../simulate/adc/README.md#integrated-raw-shots)。兩種表只用前面剩下的空間，不另設上限，各自按 LRU 淘汰；單筆事件表放不下就略過。光子表排在前面，因為它占用小、重建慢。準備增長、光子表延長或調低預算時，依同一順序縮減。一次準備持有自己用的光子表，額度不足也不在途中重建。DC 或損耗改變會清空準備，但不清這兩種表，由它們的鍵區分內容。關閉環境時全部清空。兩種表都不計入準備本身的 `resident_bytes`。留存期限的裁定見 [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)和 [ADR-0094](../../../docs/adr/0094-simulation-readout.md#integrated-raw)。
 

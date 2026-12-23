@@ -19,7 +19,7 @@
 | 單音 plateau | [`_plateau_dispatch`](../_plateau_dispatch.py)只在 `families is None` 且落在校準範圍時，按準備和播放工作量排 `dyson`、`single_tone_rwa`、`floquet_period`。各 Schedule 的同鍵列攤準備費；起相不分 Floquet 週期鍵。Dyson 收縮按模型鍵、port 和共用輸入分組；非零段首須有已解析的前綴，不能只憑先前沒有 drive。白名單與校準範圍外沿用原順序和 guard，`t6` 放最後。逐段 pin 保持原指令。 |
 | 成形單音 | [`_shaped_dispatch`](../_shaped_dispatch.py)先在 caller 比 [`single_tone_gate` 的冷價](#成形單音)，可能略過報價試算。只有 gate 報價搶先時才先試 gate，再排其餘候選，worker 借用此順序。通常先試 `shaped_sambe`，再按成本排 `period_table`／`dop853`。預設選路中，同一 band 內能搶先試表的短、平滑實包絡列，只有省下的 Sambe 準備費能付清整張表及額外播放成本時，才先試 `period_table`；拒收仍試 Sambe。已選 gate 和明示非 Sambe 的列不算 Sambe 用戶；只要同頻譜仍有可能用 Sambe 的列，就不拿它的準備費補貼建表。若先試 Sambe 且下一步的 table 可跨 timeline 共用，先解 Sambe guard；只為共用頻譜而同批的拒收鍵仍可由 worker 處理。 |
 | 雙音 Floquet | [`quote_two_tone` 與 `price_state_bound` 的報價公式](../_two_tone_dispatch.py)。放行不是成本函式的責任，見[雙音 Floquet guard](#雙音-floquet)。[ADR-0078 的建 frame 前比較](../../../../../docs/adr/0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)用完整 acquire 的同鍵用量攤 frame／probe-bin 冷成本；只有初報價的準備項加安全邊際，不能拿來計 CPU 秒。此預篩只用於沒白名單、沒逐段指令的預設候選；冷報價不保證建完 frame 仍能放行。 |
-| 常數雙音、gate 或 sampled RWA 單獨出價 | [`_multitone_dispatch`](../_multitone_dispatch.py)按 gate key 攤 30 個 endpoint nodes 和 Fourier fit，另計各列工作及播放，無固定次數門檻。常數 pair RWA 的冷價用 history；gate 和 [`_sampled_rwa_dispatch`](../_sampled_rwa_dispatch.py)的 spot 價不用 history。探針積分用固定 DOP853；直接播放的替代路徑按生產 tableau 估價。 |
+| 常數雙音、gate 或 sampled RWA 單獨出價 | [`_multitone_dispatch`](../_multitone_dispatch.py)按 gate key 攤 30 個 endpoint nodes 和 Fourier fit，另計各列工作及播放，無固定次數門檻。常數 pair RWA 的冷價、gate 和 [`_sampled_rwa_dispatch`](../_sampled_rwa_dispatch.py)的 spot 價都只用本次 evolve 的用量。探針積分用固定 DOP853；直接播放的替代路徑按生產 tableau 估價。 |
 | 成形雙音 gate 和 RWA 同時可用 | [`_shared_multitone_dispatch` 的群價、gate 重核及 `_prefix_gpu_groups`](../_shared_multitone_dispatch.py)按群比總 CPU 秒，不除以 worker 數。原路由可用 common frame 時取其價格，否則取允許的 direct 路徑，均排除 gate／sampled RWA。RWA 計抽查及整群播放；gate 對各鍵與原路由取低價並攤建構，分母可含群外使用者。抽查完成後用剩餘用量重核 gate：付得起的 key 才建；其餘走原路由，若無 key 付得起且 RWA 仍有價格優勢可試 RWA。原 GPU wave 能勝出時，不以 gate 的 CPU 秒比 GPU 牆鐘，走原本 RWA／common frame／GPU 比較。CPU prefix 報價只略過和 prefix 共用候選 gate key、所有成員在 suffix 且能在未定鄰列視同 direct 時仍獨立勝出的 GPU 群；其餘維持原用量。查具體報價需用完整幾何與同鍵用量，不能由單列估。 |
 | Full-drive gate 與 CPU direct 比價 | [`_multitone_dispatch`](../_multitone_dispatch.py)只對 direct 競品用 25 ns 以內 0.0891、100 ns 起 0.412 的係數，中間線性；不改 gate、RWA spot 或 solver。[定價討論](../../../../../docs/discussions/2026-11-18-gate-direct-duration-price.md)記校準口徑。 |
 
@@ -54,7 +54,7 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 
 ### 成形單音
 
-預設選路下，完整 acquire 只有一個 Sambe 頻譜群、群內所有列共用 canonical gate key 且固定 flux 判定相同時，可先比冷成本下界。用歷史加上本次完整用量，若四段 gate 的報價仍嚴格高於 Sambe 的共享建構加播放費，且不在浮點邊界，就略過只為報價的 gate 試算。這不算 guard 拒收。若仍需試 gate，照常執行 guard、切分和準備，實際數值失敗照常傳出。
+預設選路先統計本次 evolve 各 canonical gate key 的完整用量，再逐個 Sambe 頻譜群比價。群內同鍵的固定 flux 判定一致時，若四段 gate 的最低成本仍嚴格高於該鍵的 Sambe 播放費加上整群建構費，就略過只為報價的 gate 試算。即使其餘鍵全用 gate，這個鍵單獨負擔建構費也划算。浮點邊界仍做完整比價。這不算 guard 拒收。若仍需試 gate，照常執行 guard、切分和準備，實際數值失敗照常傳出。
 
 `shaped_sambe` 與 `period_table` 共用 [drive bound](_workload_facts.py)：強度是 `X − iY` 的譜範數，單位是 GHz／gain。換時間原點只讓複驅動算符乘上單位相位，譜範數不變。
 

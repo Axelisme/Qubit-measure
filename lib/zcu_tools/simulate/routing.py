@@ -311,8 +311,8 @@ def inspect_dispatch(
     cancellation raises Cancelled without a result.
     Callers serialize operations sharing a source/history, as for evolve.
     Does not modify routing history: usage, content membership and
-    generation stay unchanged. Pricing projects the totals that evolve
-    would record from the same starting history. Does not register or
+    generation stay unchanged. Pricing uses the same complete inventory as
+    evolve, independently of earlier calls. Does not register or
     change routing-reuse facts. Guard preparations expire on return, not retained
     in Engine caches. Subsequent evolve routing and densities are unchanged.
     Source model caches and shift registrations may be populated.
@@ -363,18 +363,17 @@ def reuse(
     cancel: CancellationQuery | None = None,
     **options: Unpack[_RouteOptions],
 ) -> bool:
-    """Reprice routing before reusing a caller-owned exact-content result.
+    """Validate routing before reusing a caller-owned exact-content result.
 
     Pass the saved facts in evolve order, with the original source instance,
     budget and effective families. Supply the same routes by value, including
     each Use.check_guard; None and an empty mapping are equivalent. The caller
     must discard saved results on physical input or Engine changes.
 
-    True means every record still selects the same route and its usage has been
-    recorded. A different source, budget or policy, cleared history or changed
-    route returns False at the first mismatch. False also means that increased
-    usage made a saved price bound insufficient to confirm the route. Prior
-    successful checks still count; identical content is not counted twice.
+    True means every record matches and its usage has been recorded.
+    A different source, budget or policy, or cleared history returns False
+    at the first mismatch. Earlier successful checks still count; identical
+    content is not counted twice. Later usage cannot change a saved route.
     Serialize checks and evolves sharing a source or RoutingHistory.
 
     Empty facts, unknown families or a route specifying a family outside the
