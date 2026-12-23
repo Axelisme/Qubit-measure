@@ -167,7 +167,7 @@ class AccPhaseExp(Experiment[AccPhaseResult, AccPhaseCfg]):
         # Keep one mean IQ value for each wait/projection-phase pair.
         centers = lengths + float(pi2_pulse.waveform.length) / 2
         fig, ax = context.plots.subplots(num="measurement", layout="constrained")
-        fig.suptitle("Fast-flux transient · Qubit · Accumulated phase")
+        fig.suptitle("Fast-flux accumulated phase")
         ax.set(xlabel="First π/2 pulse center (µs)", ylabel="Projection phase (deg)")
         ax.grid(False)
         viewer = live_heatmap(ax)
@@ -264,14 +264,14 @@ class AccPhaseExp(Experiment[AccPhaseResult, AccPhaseCfg]):
 
         # 3. Compare the measured response with the ideal flux timing.
         fig, ax = plots.subplots(num="fit", layout="constrained")
-        fig.suptitle("Fast-flux transient · Qubit · Accumulated phase")
+        fig.suptitle("Fast-flux accumulated phase")
         ax.set(xlabel="First π/2 pulse center (µs)", ylabel="Projection phase (deg)")
         ax.grid(False)
         (image,) = live_heatmap(ax).set(lengths, phases, real_signals)
         fig.colorbar(image, ax=ax, label="Mean IQ real projection (a.u.)")
 
         fig, ax = plots.subplots(num="detuning", layout="constrained")
-        fig.suptitle("Fast-flux transient · Qubit · Detuning response")
+        fig.suptitle("Fast-flux accumulated phase · Detuning response")
         ax.set(xlabel="First π/2 pulse center (µs)", ylabel="Detuning (MHz)")
         ax.plot(lengths, detunes, "k.-", label="Phase-derived detuning")
         ax.plot(

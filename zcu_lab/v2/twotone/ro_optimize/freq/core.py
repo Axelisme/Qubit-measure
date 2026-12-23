@@ -172,7 +172,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
 
         # 2. Show the separation score rather than either preparation's mean IQ.
         fig, ax = context.plots.subplots(num="measurement")
-        fig.suptitle("Readout frequency sweep · Resonator · IQ separation")
+        fig.suptitle("Readout frequency sweep")
         ax.set(
             xlabel="Readout frequency (MHz)",
             ylabel="g/e IQ separation SNR",
@@ -270,7 +270,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
 
         # 2. Inspect the SNR maximum on the smoothed frequency response.
         fig, ax = plots.subplots(num="fit", figsize=config.figsize)
-        fig.suptitle("Readout frequency sweep · Resonator · IQ separation")
+        fig.suptitle("Readout frequency sweep")
         raw = np.abs(signals)
         ax.plot(freqs, raw, "o-", color="C0", label="Measured SNR")
         ax.axvline(max_freq, color="C3", ls="--", label="Selected setting")
@@ -280,6 +280,6 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             f"Selected readout frequency = {max_freq:.6g} MHz\n"
             f"Selection SNR = {max_snr:.2f}"
         )
-        ax.legend(loc="best")
+        ax.legend(loc="upper right")
 
         return FreqAnalysis(max_freq)

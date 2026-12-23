@@ -270,7 +270,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
 
         # 2. Preview resonance magnitude while preserving complex IQ for fitting.
         fig, ax = context.plots.subplots(num="measurement", layout="constrained")
-        fig.suptitle("One-tone spectrum · Resonator · IQ magnitude")
+        fig.suptitle("One-tone spectrum")
         ax.set(
             xlabel="Readout RF frequency (MHz)", ylabel="Magnitude of mean IQ (a.u.)"
         )
@@ -387,8 +387,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         r2_text = "unavailable" if r2 is None else f"{r2:.4g}"
         rms_text = "unavailable" if rms is None else f"{rms:.3g}"
         fig.suptitle(
-            "One-tone spectrum · Resonator IQ · "
-            f"R² = {r2_text} · Normalized residual RMS = {rms_text}"
+            f"One-tone spectrum · R² = {r2_text} · Normalized residual RMS = {rms_text}"
         )
         return FreqAnalysis(
             answer.freq,

@@ -372,11 +372,11 @@ class MuxAmpRabiExp(Experiment[MuxRabiResult, MuxAmpRabiCfg]):
             fig, ax = context.plots.subplots(
                 num=f"measurement_{index}", layout="constrained"
             )
-            fig.suptitle(f"Mux amplitude Rabi · {cfg.tones[index].name} · IQ contrast")
+            fig.suptitle(f"Mux amplitude Rabi · {cfg.tones[index].name}")
             ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
             viewer = live_errorbar(ax)
             ax.lines[0].set(marker="o", markersize=3, label="Measured IQ ± shot SEM")
-            fig.legend(loc="outside lower center")
+            ax.legend(loc="upper right")
             viewers.append(viewer)
             fig.show()
 
@@ -486,7 +486,7 @@ class MuxAmpRabiExp(Experiment[MuxRabiResult, MuxAmpRabiCfg]):
             tone = f"Tone {index}" if cfg is None else cfg.tones[index].name
             fig, ax = plots.subplots(num=f"fit_{index}", figsize=(7, 5))
             ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
-            fig.suptitle(f"Mux amplitude Rabi · {tone} · IQ contrast")
+            fig.suptitle(f"Mux amplitude Rabi · {tone}")
             real, sem = project_iq(
                 signal,
                 None if moments is None else moments[row, options.skip :][finite],
@@ -542,7 +542,7 @@ class MuxAmpRabiExp(Experiment[MuxRabiResult, MuxAmpRabiCfg]):
             else:
                 _plot_amp_fit(ax, xs, params, outcome)
                 outcomes.append(outcome)
-            ax.legend()
+            ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncols=4)
             fig.tight_layout()
         # 6. Keep pi/pi2 gains or a failure reason under each original tone identity.
         return tuple(outcomes)

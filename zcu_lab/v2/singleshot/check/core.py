@@ -121,7 +121,7 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
             ax.set(
                 xlabel="IQ in-phase I (a.u.)",
                 ylabel="IQ quadrature Q (a.u.)",
-                title="Single-shot check · qubit · IQ cloud",
+                title="Single-shot check",
             )
             ax.set_aspect("equal", adjustable="datalim")
             return (figure,)
@@ -251,10 +251,10 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
             )
 
         ax.set_aspect("equal")
-        ax.legend(title="Saved decision circle centers", loc="best")
+        ax.legend(title="Saved decision circle centers", loc="upper right")
         ax.set_xlabel("IQ in-phase I (a.u.)")
         ax.set_ylabel("IQ quadrature Q (a.u.)")
         ax.set_title(
-            "Single-shot check · qubit · classified IQ\n"
+            "Single-shot check\n"
             f"P(g) = {ng:.1%} · P(e) = {ne:.1%} · P(other) = {no:.1%}"
         )

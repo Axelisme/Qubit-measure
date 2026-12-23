@@ -450,9 +450,7 @@ class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
         """Lay out search progression and three views of the same measured candidates."""
         figure, _ = plots.subplots(2, 2, num=name, figsize=(9, 6), layout="constrained")
         panels = tuple(figure.axes)
-        figure.suptitle(
-            "JPA joint search · pump and bias settings · g/e separation score"
-        )
+        figure.suptitle("JPA joint search")
         for ax, label in zip(
             panels,
             (
@@ -596,6 +594,7 @@ class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
         _, ax = plots.subplots(num="sample_params", subplot_kw={"projection": "3d"})
         assert isinstance(ax, Axes3D)
 
+        ax.set_title("JPA joint search · Candidate settings")
         cmap = colormaps["viridis"]
         norm = Normalize(vmin=float(np.nanmin(phases)), vmax=float(np.nanmax(phases)))
         colors = cmap(norm(phases))

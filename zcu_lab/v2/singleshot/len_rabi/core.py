@@ -138,7 +138,7 @@ def _plot_initial_histogram(
         )
     ax.set_xlabel("Pooled PCA projection (a.u.)")
     ax.set_ylabel("Shots (count)")
-    ax.legend(fontsize=10, loc="best")
+    ax.legend(fontsize=10, loc="upper center")
 
 
 def _plot_confusion_matrix(ax: Axes, fit: RabiJointFitResult) -> None:
@@ -189,7 +189,7 @@ def _plot_rabi_populations(
     panels: list[Axes] = list(axes)
     fig = panels[0].get_figure()
     if fig is not None:
-        title = f"Single-shot length Rabi · qubit · classified outcomes ({initial_state} start)"
+        title = f"Single-shot length Rabi · {initial_state} start"
         if fit.backend.valid:
             pi = np.pi / fit.omega
             index = fit.backend.parameter_names.index("log_omega")
@@ -252,7 +252,7 @@ def _plot_rabi_populations(
     pi = np.pi / fit.omega
     if coordinates.min() <= pi <= coordinates.max():
         panels[1].axvline(pi, linestyle=":", color="0.35", label="π length")
-    panels[1].legend(loc="best", fontsize=10)
+    panels[1].legend(loc="upper right", fontsize=10)
 
 
 class LenRabiCfg(ConfigBase):
@@ -366,11 +366,11 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
         if classifier is not None:
             figure, ax = context.plots.subplots(num="measurement")
             ax.set(xlabel="Drive envelope length (µs)", ylabel="Outcome probability")
-            figure.suptitle("Single-shot length Rabi · qubit · classified populations")
+            figure.suptitle("Single-shot length Rabi")
             viewer = live_errorbar(ax, num_lines=3)
             for line, label in zip(ax.lines, ("P(g)", "P(e)", "P(other)"), strict=True):
                 line.set_label(label)
-            ax.legend()
+            ax.legend(loc="upper right")
             figure.show()
 
         @context.plots.on_plot_thread
@@ -471,7 +471,7 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
         diagnostics = Figure(figsize=(9, 4.5), layout="constrained")
         plots.adopt("readout", diagnostics)
         histogram_ax, confusion_ax = diagnostics.subplots(ncols=2)
-        diagnostics.suptitle("Single-shot length Rabi · qubit · readout diagnostics")
+        diagnostics.suptitle("Single-shot length Rabi · Readout diagnostics")
         # 3. Show readout diagnostics, deriving T1 and initial fractions only if valid.
         effective_t1_us = None
         if (

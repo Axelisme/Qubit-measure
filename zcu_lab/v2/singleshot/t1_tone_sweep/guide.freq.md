@@ -15,17 +15,17 @@ For each frequency and exposure time: optional **Reset** → no pulse for g prep
 
 ## Read the figures
 
-The joint fit evolves g/e/Other populations and yields transition rates in µs⁻¹. In the rate panels, Γ₀₁ and Γ₁₀ are g→e and e→g; Γ₀L and Γ₁L are rates into the Other class, not rates into a resolved energy level.
+The joint fit evolves g/e/Other populations and yields transition rates in µs⁻¹. In the rate plot, Γ₀₁ and Γ₁₀ are g→e and e→g; Γ₀L and Γ₁L are rates into the Other class, not rates into a resolved energy level.
 
-Run shows six population maps (preparation by column, final class by row) versus probe frequency and duration. The bottom two panels connect the measured fractions versus probe duration at the current frequency, one per preparation.
+During Run, `measurement` shows six population maps versus probe frequency and duration. `latest` shows two panels, one per preparation, for the frequency named in the title. Each panel shows the classified g, e and Other fractions versus duration, with shot SEM bars.
 
-Analyze reads the saved cfg for readout correction, not the parameter capture or the current form. If the cfg is missing, Analyze fits the classified fractions without correction. A singular saved matrix or a solve that returns a nonfinite value at a measured point logs a warning and also leaves the fractions uncorrected.
+Analyze reads the saved cfg for readout correction, not the parameter capture or the current form. If the cfg is missing, Analyze fits the classified fractions without correction. A singular saved matrix or a solve that returns a nonfinite value at a measured point logs a warning and also leaves the fractions uncorrected. Both Analyze titles end with `Readout corrected` only when the correction was applied.
 
-The six population maps show g and e preparations in separate rows, and final g, e, and Other in columns. Read probe length in µs on the vertical axis. At a measured length and sweep value, the color gives the population, not shot SEM. Cells meet halfway between adjacent coordinates in the recorded grid, so unequal steps produce unequal cell widths or heights. The color between measurements does not add a data point. When there is only one sweep coordinate, the column width is for display only. Incomplete sweep rows leave blank columns and have no rate marker.
+Analyze publishes the maps as `populations`. Like `measurement`, the upper row starts from g and the lower row from e. The columns show final g, e and Other. Probe length (µs) increases upward. Read the population from the shared 0–1 colorbar, not as shot SEM. Cells meet halfway between adjacent coordinates in the recorded grid, so unequal steps produce unequal cell widths or heights. The color between measurements does not add a data point. When there is only one sweep coordinate, the column width is for display only. Incomplete sweep rows leave blank columns and have no rate marker.
 
-Match a map column to the rate markers at the same horizontal coordinate. The bottom panels compare Γ₀L with Γ₀₁, Γ₁L with Γ₁₀, then Γ₁L with Γ₀L, using log-scale rate axes. Lines join rates fitted separately at each complete sweep point. Bars at the first and every fifth fitted point after it show fit standard error from the rate covariance, not shot SEM or run-to-run variation.
+Analyze publishes `fit` separately. It shows all four rates in one panel on a log scale. Match a map column to the rate markers at the same horizontal coordinate; both figures use the same horizontal range. Lines join rates fitted separately at each complete sweep point. Bars at the first and every fifth fitted point after it show fit standard error from the rate covariance, not shot SEM or run-to-run variation.
 
-Both the maps and the rate panels show **Probe frequency (MHz)** using the recorded RF frequencies. Analyze does not use the gain-to-photon calibration or require a Run or Load parameter capture. A fixed probe gain does not fix the mean cavity photon number across the frequency sweep.
+Both the maps and the rate plot show **Probe frequency (MHz)** using the recorded RF frequencies. Analyze does not use the gain-to-photon calibration or require a Run or Load parameter capture. A fixed probe gain does not fix the mean cavity photon number across the frequency sweep.
 
 ## Next step
 

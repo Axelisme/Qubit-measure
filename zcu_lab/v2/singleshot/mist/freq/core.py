@@ -173,7 +173,7 @@ class FreqDepExp(Experiment[FreqResult, FreqCfg]):
         # 3. Show the measured G/E/Other fractions in classifier order.
 
         figure, ax = context.plots.subplots(num="measurement", layout="constrained")
-        figure.suptitle("MIST probe spectrum · qubit · classified populations")
+        figure.suptitle("MIST probe spectrum")
         ax.set(xlabel="MIST drive RF frequency (MHz)", ylabel="Outcome probability")
         viewer = live_errorbar(ax, num_lines=POPULATION_COUNT)
         for line, bars, label, color in zip(
@@ -185,7 +185,7 @@ class FreqDepExp(Experiment[FreqResult, FreqCfg]):
         ):
             line.set(label=label, color=color, marker="o", markersize=3)
             bars.set_color(color)
-        ax.legend(loc="best")
+        ax.legend(loc="upper right")
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]):
@@ -282,14 +282,10 @@ class FreqDepExp(Experiment[FreqResult, FreqCfg]):
                 label=label,
                 color=color,
             )
-        quantity = (
-            "classified populations"
-            if confusion_matrix is None
-            else "readout-corrected populations"
-        )
+        correction = "" if confusion_matrix is None else " · Readout corrected"
         ax.set(
-            title=f"MIST probe spectrum · qubit · {quantity}",
+            title=f"MIST probe spectrum{correction}",
             xlabel="MIST drive RF frequency (MHz)",
             ylabel="Outcome probability",
         )
-        ax.legend(loc="best")
+        ax.legend(loc="upper right")

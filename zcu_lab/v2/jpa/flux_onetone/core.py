@@ -110,7 +110,7 @@ def _survey_plot(
     """Set up the bias map and five adjacent spectra for Run and Analyze."""
     fig, _ = plots.subplots(2, 1, num="measurement", figsize=(7, 7))
     heat_ax, line_ax = fig.axes
-    title = "JPA bias survey · readout resonator · reflection"
+    title = "JPA bias survey"
     fig.suptitle(title)
     heat_ax.set(
         xlabel="JPA flux-bias value (a.u.)", ylabel="Readout RF frequency (MHz)"
@@ -130,7 +130,7 @@ def _survey_plot(
         artist.set(marker="None", alpha=0.3, color="red")
     line_ax.lines[0].set_label("Previous biases")
     line_ax.lines[-1].set(label="Latest bias", marker=".", color="C0")
-    line_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.20), ncols=2)
+    line_ax.legend(loc="lower right", ncols=2)
 
     def draw(data: NDArray[np.complex128]) -> Iterable[Artist]:
         real = np.abs(data)

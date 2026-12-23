@@ -219,7 +219,7 @@ class StirapAmplitudeExp(Experiment[StirapAmplitudeResult, StirapAmplitudeCfg]):
             figsize=(12, 4),
             layout="constrained",
         )
-        figure.suptitle("STIRAP amplitude · g → f · measured fractions")
+        figure.suptitle("STIRAP amplitude")
         maps = []
         for ax, state in zip(tuple(figure.axes), STATE_LABELS, strict=True):
             ax.grid(False)
@@ -366,14 +366,14 @@ class StirapAmplitudeExp(Experiment[StirapAmplitudeResult, StirapAmplitudeCfg]):
                     title=f"{label} {state} label",
                 )
         if corrected is None:
-            headline = "STIRAP amplitude · g → f · classified populations"
+            headline = "STIRAP amplitude"
         else:
             condition = confusion.condition_number
             minimum = confusion.minimum_singular_value
             condition_text = "unavailable" if condition is None else f"{condition:.3g}"
             minimum_text = "unavailable" if minimum is None else f"{minimum:.3g}"
             headline = (
-                "STIRAP amplitude · g → f · preparation-label fractions\n"
+                "STIRAP amplitude · Readout corrected\n"
                 f"Readout condition number: {condition_text} · Minimum singular value: {minimum_text}"
             )
         classified_peak = None

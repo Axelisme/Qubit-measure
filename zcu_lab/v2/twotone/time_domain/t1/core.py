@@ -381,13 +381,13 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
         if fit.quality.r2 is not None:
             label += f" (R² = {fit.quality.r2:.3f})"
         ax.plot(dense, y_fit, label=label)
-        title = f"Energy relaxation: T₁ = {t1:.2f} ± {t1err:.2f} µs"
+        title = f"T1 relaxation · T₁ = {t1:.2f} ± {t1err:.2f} µs"
         if options.dual_exp:
             title += f"\nSecondary decay = {t1b:.2f} ± {t1berr:.2f} µs"
         ax.set(
             title=title, xlabel="Relaxation delay (µs)", ylabel="IQ projection (a.u.)"
         )
-        ax.legend()
+        ax.legend(loc="upper right")
 
         fig.tight_layout()
 

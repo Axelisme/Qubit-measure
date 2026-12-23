@@ -6,9 +6,13 @@ from typing import Annotated, ClassVar, Literal
 
 import numpy as np
 from matplotlib.axes import Axes
+from matplotlib.collections import QuadMesh
+from matplotlib.figure import Figure
+from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.fitting.multi_decay import fit_dual_transition_rates
+from zcu_tools.analysis.shot_uncertainty import class_probability_covariance
 from zcu_tools.analysis.singleshot import correct_populations
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import DataVariable
@@ -35,7 +39,7 @@ from zcu_tools.program.v2 import (
 from zcu_tools.program.v2.modules.readout import require_circle_classifiers
 from zcu_tools.progress_bar import make_pbar
 
-from zcu_lab.v2.support import live_heatmap, live_line
+from zcu_lab.v2.support import live_errorbar
 
 
 @dataclass(frozen=True)
@@ -53,20 +57,15 @@ class T1WithToneSweepResult:
 
 
 def complete_sweep_populations(
-    result: T1WithToneSweepResult, confusion_matrix: NDArray[np.float64] | None
+    result: T1WithToneSweepResult,
 ) -> tuple[NDArray[np.bool_], NDArray[np.float64]]:
-    """Return a complete-row mask and the corresponding g/e/Other fractions.
+    """Return a complete-row mask and those rows' classified g/e/Other fractions.
 
-    Normalize counts and exclude outer rows with any missing fraction. Correct
-    complete rows with the optional 3×3 readout matrix in g/e/Other order.
-    Invalid matrices raise; a nonfinite solve falls back to classified fractions.
+    Normalize counts and exclude outer rows with any missing fraction.
     """
     populations = result.counts / result.counts.sum(axis=-1, keepdims=True)
     complete = np.all(np.isfinite(populations), axis=(1, 2, 3))
-    corrected = correct_populations(
-        populations[complete], confusion_matrix, fallback_on_nonfinite=True
-    )
-    return complete, corrected
+    return complete, populations[complete]
 
 
 def population_map_grid(
@@ -114,23 +113,56 @@ def mesh_edges(centers: NDArray[np.float64]) -> NDArray[np.float64]:
     )
 
 
-def plot_population_panel(
-    ax: Axes,
-    x_edges: NDArray[np.float64],
-    length_edges: NDArray[np.float64],
+def _draw_population_maps(
+    figure: Figure,
+    centers: NDArray[np.float64],
+    lengths: NDArray[np.float64],
     populations: NDArray[np.float64],
-    label: str,
-) -> None:
-    """Draw one population map and its legend on the supplied axes.
+    xlabel: str,
+) -> list[QuadMesh]:
+    """Draw six population maps on figure's 2×3 shared axes and add one colorbar.
 
-    Edges bound one cell per sample. Populations has shape (x, time); NaNs
-    leave cells blank. Probe length increases down the panel.
+    populations has shape (x, 2, length, 3) for start g/e and final g/e/Other;
+    centers and lengths are ascending. Label the panels and x axis, set the
+    limits, and leave NaN cells blank. Return the maps in row order: start g
+    with final g, e, Other, then start e.
     """
-    ax.grid(False)
-    ax.scatter([], [], s=0, label=label)
-    ax.pcolormesh(x_edges, length_edges, populations.T, shading="flat", cmap="RdBu_r")
-    ax.set_ylim(length_edges[-1], length_edges[0])
-    ax.legend()
+    x_edges, length_edges = mesh_edges(centers), mesh_edges(lengths)
+    axes = figure.axes
+    meshes = []
+    for i, ax in enumerate(axes):
+        row, col = divmod(i, 3)
+        start = ("g", "e")[row]
+        state = ("g", "e", "Other")[col]
+        ax.grid(False)
+        mesh = ax.pcolormesh(
+            x_edges,
+            length_edges,
+            populations[:, row, :, col].T,
+            shading="flat",
+            cmap="RdBu_r",
+            vmin=0,
+            vmax=1,
+        )
+        meshes.append(mesh)
+        ax.set_title(f"Start {start} → P({state})", fontsize=12)
+        if row == 1:
+            ax.set_xlabel(xlabel)
+        if col == 0:
+            ax.set_ylabel("Time (µs)")
+    ax = axes[0]
+    ax.set_xlim(x_edges[0], x_edges[-1])
+    bottom, top = sorted((length_edges[0], length_edges[-1]))
+    ax.set_ylim(bottom, top)
+    if centers.size == 1:
+        ax.set_xticks(
+            centers, labels=[np.format_float_positional(centers[0], trim="-")]
+        )
+    else:
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=3))
+        ax.ticklabel_format(axis="x", style="plain", useOffset=False)
+    figure.colorbar(meshes[0], ax=axes, label="Population")
+    return meshes
 
 
 _RATE_SERIES = {
@@ -159,7 +191,7 @@ def plot_rate_panel(
         error = np.sqrt(covariances[:, i, i])
         error[np.arange(error.size) % 5 != 0] = np.nan
         ax.errorbar(xs, rates[:, i], yerr=error, fmt=".-", label=label, color=color)
-    ax.legend()
+    ax.legend(loc="upper left")
     ax.grid(True)
     ax.set_yscale("log")
 
@@ -280,48 +312,116 @@ def tone_sweep_axes[CfgT: T1WithToneSweepCommonCfg](
 class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
     Experiment[T1WithToneSweepResult, CfgT]
 ):
-    """Share acquisition and the live view; subclasses own Analyze."""
+    """Share acquisition, the live view and the Analyze fit and figures.
+
+    Subclasses choose the swept field, its display coordinate and the options.
+    """
 
     _scan_field: ClassVar[Literal["gain", "freq"]]
     _scan_label: ClassVar[str]
+    _title: ClassVar[str]
+
+    def _analyze_sweep(
+        self,
+        result: T1WithToneSweepResult,
+        xs: NDArray[np.float64],
+        xlabel: str,
+        confusion_matrix: NDArray[np.float64] | None,
+        rate_xlabel: str,
+        *,
+        plots: Plots,
+    ) -> None:
+        """Fit complete rows and publish maps and rates at the same display coordinates.
+
+        Correct the fractions with the optional 3×3 readout matrix in g/e/Other
+        order; both titles say when it was applied. Invalid matrices raise. A
+        nonfinite solve keeps the classified fractions.
+        """
+        complete, classified = complete_sweep_populations(result)
+        populations = correct_populations(
+            classified, confusion_matrix, fallback_on_nonfinite=True
+        )
+        correction = "" if populations is classified else " · Readout corrected"
+        centers, maps = population_map_grid(xs, complete, populations, xlabel)
+        rates, covariances = fit_transition_rates(result.lengths, populations)
+        x_edges = mesh_edges(centers)
+
+        figure, _ = plots.subplots(
+            2,
+            3,
+            num="populations",
+            figsize=(12, 9),
+            layout="constrained",
+            sharex=True,
+            sharey=True,
+        )
+        figure.suptitle(f"{self._title} · Populations{correction}")
+        _draw_population_maps(figure, centers, result.lengths, maps, xlabel)
+
+        fit, ax = plots.subplots(num="fit", figsize=(12, 9), layout="constrained")
+        fit.suptitle(f"{self._title} · Transition rates{correction}")
+        plot_rate_panel(ax, xs[complete], rates, covariances, ("ge", "eg", "eo", "go"))
+        max_rate = np.nanmax(rates[:, [0, 1, 2, 4]]).item()
+        ax.set(
+            xlabel=rate_xlabel or xlabel,
+            ylabel="Rate (µs⁻¹)",
+            ylim=(1e-3, 2 * max_rate),
+        )
+        ax.set_xlim(x_edges[0], x_edges[-1])
+        if centers.size == 1:
+            ax.set_xticks(
+                centers, labels=[np.format_float_positional(centers[0], trim="-")]
+            )
+        else:
+            ax.ticklabel_format(axis="x", style="plain", useOffset=False)
 
     def _outer_sweep(self, cfg: CfgT) -> SweepCfg:
         """Return the concrete variant's required sweep."""
         raise NotImplementedError
 
-    def _make_viewers(self, plots: Plots):
-        """Return six population heatmap and two current-trace viewers."""
-
+    def _make_viewers(
+        self,
+        plots: Plots,
+        xs: NDArray[np.float64],
+        lengths: NDArray[np.float64],
+        *,
+        descending: bool,
+    ):
+        """Show empty maps and latest traces, returning the artists to update."""
         figure, _ = plots.subplots(
-            nrows=4, ncols=2, num="measurement", figsize=(12, 10), layout="constrained"
+            2,
+            3,
+            num="measurement",
+            figsize=(12, 9),
+            layout="constrained",
+            sharex=True,
+            sharey=True,
         )
-        # Row-major grid: columns are initial g/e; rows are g/e/other and current.
-        cells = figure.axes
-        heatmaps = []
-        for column in (0, 1):
-            for row, state in enumerate(("g", "e", "other")):
-                ax = cells[2 * row + column]
-                ax.set(
-                    xlabel=self._scan_label,
-                    ylabel="Time (µs)" if column == 0 else "",
-                )
-                ax.grid(False)
-                ax.set_facecolor("0.9")
-                heatmaps.append(live_heatmap(ax, uniform=False))
-                figure.colorbar(ax.images[0], ax=ax, label=f"P({state})")
+        figure.suptitle(self._title)
+        blank = np.full((len(xs), 2, len(lengths), 3), np.nan)
+        meshes = _draw_population_maps(figure, xs, lengths, blank, self._scan_label)
+        figure.axes[0].xaxis.set_inverted(descending)
+        figure.show()
+
+        latest, _ = plots.subplots(
+            2,
+            num="latest",
+            figsize=(12, 9),
+            layout="constrained",
+            sharex=True,
+        )
+        ax_g, ax_e = latest.axes
+        title = latest.suptitle(f"{self._title} · Latest row")
         lines = []
-        for column, ax in enumerate(cells[6:]):
-            ax.set(
-                xlabel="Time (µs)",
-                ylabel="P(g), P(e), P(other)" if column == 0 else "",
-                ylim=(0.0, 1.0),
-            )
-            lines.append(live_line(ax, num_lines=3))
+        for ax, start in ((ax_g, "g"), (ax_e, "e")):
+            ax.set(title=f"Start {start}", ylabel="Population", ylim=(0.0, 1.0))
+            lines.append(live_errorbar(ax, num_lines=3))
             for line, label in zip(ax.lines, ("P(g)", "P(e)", "P(other)"), strict=True):
                 line.set_label(label)
-            ax.legend()
-        figure.show()
-        return (*heatmaps, *lines)
+            ax.legend(loc="upper right")
+        ax_e.set_xlabel("Time (µs)")
+        latest.show()
+        return meshes, lines, title
 
     def run(self, cfg: CfgT, *, context: RunContext) -> T1WithToneSweepResult:
         """Measure tone-driven relaxation versus probe gain or frequency.
@@ -368,24 +468,30 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
         _require_positive_lengths(lengths)
 
         # 2. Display populations for both preparations and the current scan row.
-        gg_2d, ge_2d, go_2d, eg_2d, ee_2d, eo_2d, g_1d, e_1d = self._make_viewers(
-            context.plots
+        descending = bool(xs[-1] < xs[0])
+        map_x = slice(None, None, -1 if descending else 1)
+        map_t = slice(None, None, -1 if lengths[-1] < lengths[0] else 1)
+        meshes, (g_trace, e_trace), title = self._make_viewers(
+            context.plots, xs[map_x], lengths[map_t], descending=descending
         )
+        row_format = "{:.6f} MHz" if sweep_name == "freq" else "{:.4g} a.u."
         current_index = 0
 
         @context.plots.on_plot_thread
         def plot_fn(counts: NDArray[np.float64]):
             populations = counts / counts.sum(axis=-1, keepdims=True)
+            for j, mesh in enumerate(meshes):
+                start, state = divmod(j, 3)
+                mesh.set_array(populations[map_x, start, map_t, state].T)
             i = current_index
+            covariance = class_probability_covariance(counts[i])
+            sem = np.sqrt(np.diagonal(covariance, axis1=-2, axis2=-1))
+            title.set_text(f"{self._title} · Latest row {row_format.format(xs[i])}")
             return (
-                *gg_2d.set(xs, lengths, populations[:, 0, :, 0]),
-                *ge_2d.set(xs, lengths, populations[:, 0, :, 1]),
-                *go_2d.set(xs, lengths, populations[:, 0, :, 2]),
-                *g_1d.set(lengths, populations[i, 0].T),
-                *eg_2d.set(xs, lengths, populations[:, 1, :, 0]),
-                *ee_2d.set(xs, lengths, populations[:, 1, :, 1]),
-                *eo_2d.set(xs, lengths, populations[:, 1, :, 2]),
-                *e_1d.set(lengths, populations[i, 1].T),
+                *meshes,
+                *g_trace.set(lengths, populations[i, 0].T, sem[0].T),
+                *e_trace.set(lengths, populations[i, 1].T, sem[1].T),
+                title,
             )
 
         buffer = SignalBuffer(

@@ -174,7 +174,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         fig, _ = context.plots.subplots(
             1, 2, num="measurement", figsize=(10, 4.8), layout="constrained"
         )
-        fig.suptitle("Two-tone power dependence · qubit probe · IQ contrast")
+        fig.suptitle("Two-tone power dependence")
         heat_ax, line_ax = fig.axes
         heat_ax.set(xlabel="Probe gain (a.u.)", ylabel="Probe RF frequency (MHz)")
         contrast_label = "Background-subtracted IQ magnitude (a.u.)"
@@ -194,7 +194,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
             label="Previous gain", marker="o", markersize=3, color="0.55"
         )
         line_ax.lines[1].set(label="Latest gain", marker="o", markersize=3, color="C0")
-        line_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncols=2)
+        line_ax.legend(loc="upper right", ncols=2)
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.complex128]) -> tuple[Artist, ...]:
@@ -275,7 +275,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         fig, _ = plots.subplots(
             1, 2, num="measurement", figsize=(10, 4.8), layout="constrained"
         )
-        fig.suptitle("Two-tone power dependence · qubit probe · IQ contrast")
+        fig.suptitle("Two-tone power dependence")
         heat_ax, line_ax = fig.axes
         heat_ax.set(xlabel="Probe gain (a.u.)", ylabel="Probe RF frequency (MHz)")
         contrast_label = "Background-subtracted IQ magnitude (a.u.)"
@@ -294,7 +294,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
             label="Previous gain", marker="o", markersize=3, color="0.55"
         )
         line_ax.lines[1].set(label="Latest gain", marker="o", markersize=3, color="C0")
-        line_ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncols=2)
+        line_ax.legend(loc="upper right", ncols=2)
         if current >= 0:
             line_ax.set_title(f"Latest gain: {gains[current]:.4g} a.u.")
         lines.set(freqs, history)

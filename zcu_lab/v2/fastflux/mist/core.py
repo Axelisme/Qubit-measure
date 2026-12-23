@@ -177,7 +177,7 @@ class MistExp(Experiment[MistResult, MistCfg]):
 
         # 2. Display the averaged response without classifying individual shots.
         fig, ax = context.plots.subplots(num="measurement", layout="constrained")
-        fig.suptitle("Fast-flux MIST · Qubit · Readout contrast")
+        fig.suptitle("Fast-flux MIST")
         ax.set(xlabel="Flux pulse gain (a.u.)", ylabel="MIST pulse gain (a.u.)")
         ax.grid(False)
         viewer = live_heatmap(ax)
@@ -246,14 +246,14 @@ class MistExp(Experiment[MistResult, MistCfg]):
 
         # 2. Preserve the Run view before showing the transformed scan axis.
         fig, ax = plots.subplots(num="fit", layout="constrained")
-        fig.suptitle("Fast-flux MIST · Qubit · Readout contrast")
+        fig.suptitle("Fast-flux MIST")
         ax.set(xlabel="Flux pulse gain (a.u.)", ylabel="MIST pulse gain (a.u.)")
         ax.grid(False)
         (image,) = live_heatmap(ax).set(flux_gains, mist_gains, real_signals)
         fig.colorbar(image, ax=ax, label="Mean IQ real projection (a.u.)")
 
         fig, ax = plots.subplots(num="probe_power", layout="constrained")
-        fig.suptitle("Fast-flux MIST · Qubit · Probe power")
+        fig.suptitle("Fast-flux MIST · Probe power")
         if options.ac_coeff is not None:
             mist_photons = options.ac_coeff * mist_gains**2
             ylabel = "Estimated photon number (count)"

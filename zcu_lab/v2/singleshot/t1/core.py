@@ -166,7 +166,7 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
             figsize=(10, 6),
             layout="constrained",
         )
-        figure.suptitle("Single-shot T1 · qubit · classified populations")
+        figure.suptitle("Single-shot T1")
         viewers = [live_errorbar(ax) for ax in figure.axes]
         for ax, (branch, state, color) in zip(figure.axes, _PANELS, strict=True):
             ax.set(
@@ -340,11 +340,9 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
             figsize=(10, 6),
             layout="constrained",
         )
-        title = "Single-shot T1 · qubit · classified populations"
+        title = "Single-shot T1"
         if confusion_matrix is not None:
-            title = title.replace(
-                "classified populations", "readout-corrected populations"
-            )
+            title += " · Readout corrected"
         diagnostics = fit_result.diagnostics
         fig.suptitle(
             f"{title}\n"
@@ -373,6 +371,6 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
             ax.set(
                 xlabel="Free evolution time (µs)", ylabel=f"P({state})", title=branch
             )
-        fig.axes[2].legend(loc="best", fontsize=10)
+        fig.axes[2].legend(loc="lower right", fontsize=10)
 
         return summary

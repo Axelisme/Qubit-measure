@@ -146,12 +146,13 @@ def make_interactive_plugin(
         )
         figure = plots["pick"]
         figure.suptitle(
-            f"Mux two-tone · Local DC scan · {names[tone]} · {observable}\n"
+            f"Mux two-tone · Local DC scan · {names[tone]}\n"
             f"Half flux = {picked.flx_half:.5g} {unit} · "
             f"Integer flux = {picked.flx_int:.5g} {unit} · "
             f"Flux period = {picked.flx_period:.5g} {unit}",
             fontsize=10,
         )
+        figure.axes[0].set_title(observable)
         figure.tight_layout()
         return MuxFluxPickResult(
             picked.flx_half, picked.flx_int, picked.flx_period, tone, names[tone]
