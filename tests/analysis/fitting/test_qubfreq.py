@@ -12,6 +12,19 @@ def test_fit_qubit_freq_lor():
     assert abs(kappa - 2 * 0.3) < 1e-2
 
 
+def test_fit_qubit_freq_lor_recovers_narrow_peak_in_adc_units():
+    freqs = np.linspace(4990, 5010, 201)
+    true = (60.0, 0.0, 200.0, 5001.0, 0.15)
+    noise = 2.0 * np.random.default_rng(0).normal(size=freqs.size)
+
+    freq, _, kappa, _, _, _ = fit_qubit_freq(
+        freqs, lorfunc(freqs, *true) + noise, type="lor"
+    )
+
+    assert abs(freq - 5001.0) < 0.01
+    assert abs(kappa - 2 * 0.15) < 0.03
+
+
 def test_fit_qubit_freq_lor_left_edge_peak_with_tilted_background():
     freqs = np.linspace(-20, 50, 141)
     true = (0.2, 0.005, 1.0, -19.0, 3.0)

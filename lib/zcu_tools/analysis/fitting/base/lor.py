@@ -31,8 +31,11 @@ def _guess_lorentzian_params(
     else:
         yscale = -min_prominence
         x0 = float(xdata[np.argmin(ydata)])
-    gamma = np.abs(yscale) / 10
-    return y0, slope, yscale, x0, gamma
+    past_half = (ydata - y0) * np.sign(yscale) > 0.5 * np.abs(yscale)
+    # The sampled share of the scan past half height is the full width; at least
+    # one sample, so a peak lost between samples still starts with a width.
+    width = np.ptp(xdata) * max(np.count_nonzero(past_half), 1) / len(xdata)
+    return y0, slope, yscale, x0, float(width / 2)
 
 
 def fitlor(
