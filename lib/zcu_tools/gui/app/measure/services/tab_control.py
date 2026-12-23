@@ -35,7 +35,10 @@ class TabControlPort(Protocol):
         ...
 
     def read_inputs(self) -> tuple[StartupTab, ...]:
-        """Read detached authored inputs in tab order on-owner, without capture/I/O."""
+        """Read detached authored inputs in tab order on-owner, without capture/I/O.
+
+        A history tab without a Form has no input and is left out.
+        """
         ...
 
     def open_tab_from_file(

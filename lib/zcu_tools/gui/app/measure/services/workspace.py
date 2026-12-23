@@ -89,6 +89,7 @@ class WorkspaceService:
 
         Call on the owner thread. The returned RAM copy belongs to the caller.
         Sources, alias overrides, result models and figures are not included.
+        A history tab without a Form is captured with form_input None.
         """
         tabs = list(self._state.tabs.items())
         tab_ids = [tab_id for tab_id, _ in tabs]
@@ -102,7 +103,9 @@ class WorkspaceService:
                 adapter_name=tab.adapter_name,
                 form_input=TypeAdapter(dict[str, JsonValue]).validate_json(
                     tab.cfg.input.to_json()
-                ),
+                )
+                if tab.cfg.unavailable_reason is None
+                else None,
             )
             for _, tab in tabs
         )

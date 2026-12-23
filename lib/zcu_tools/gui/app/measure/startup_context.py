@@ -336,6 +336,7 @@ class StartupTabs:
     def current(self) -> tuple[StartupTab, ...]:
         """Read detached ordered adapter/input projections without recapture or I/O.
 
+        A history tab without a Form has no input and is left out.
         Worker/owner safe. Inputs are the Form owner's opaque authored encoding,
         not results; later GUI edits do not change these copies. Caller owns them.
         """

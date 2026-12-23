@@ -293,6 +293,33 @@ def test_invalid_defaults_are_reported_without_discarding_other_tabs(app: App) -
     assert app.reload.skipped_count == 1
 
 
+@pytest.mark.parametrize("fixed", [True, False])
+def test_reload_rebuilds_a_tab_without_a_form_from_defaults(
+    app: App, fixed: bool
+) -> None:
+    def fail(ctx: FormContext) -> Form[ReloadCfg]:
+        del ctx
+        raise ValueError("source is missing")
+
+    formless = Adapter(
+        spec=OldAdapter.spec, make_form=fail, run=OldAdapter.run, guide=None
+    )
+    app.registry.register("history", formless)
+    app.loader.candidate.register("history", NewAdapter if fixed else formless)
+    normal = app.controls.new_tab("demo")
+    app.state.get_tab(normal).cfg.write({("knob",): 99})
+    app.controls.open_tab_from_file("history", "old.h5")
+
+    report = app.reload.reload_confirmed(app.reload.prepare_reload())
+
+    knobs = [tab.cfg.input.data["knob"] for tab in app.state.tabs.values()]
+    assert knobs == ([99, 7] if fixed else [99])
+    assert [issue.subject for issue in report.rejected_tabs] == (
+        [] if fixed else ["history"]
+    )
+    assert app.reload.skipped_count == (0 if fixed else 1)
+
+
 def test_driving_gate_and_nested_reload_are_blocked_during_import(app: App) -> None:
     app.controls.new_tab("demo")
 

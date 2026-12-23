@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import threading
+from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
@@ -111,6 +112,44 @@ def run_script(ctrl: Controller, path: Path) -> None:
     )
     outcome = ctrl.operation_control.operation_outcome(token)
     assert outcome is not None and outcome.status == "finished", outcome
+
+
+def run_default_startup(
+    ctrl: Controller, tmp_path: Path, saved: Mapping[str, object], *, then: str = ""
+) -> Path:
+    """Run the default script on saved session content and return its session file.
+
+    then is an optional script body run after it, indented by four spaces.
+    """
+    cache = tmp_path / "startup-cache"
+    cache.mkdir()
+    path = cache / "measure-session.json"
+    path.write_text(json.dumps({"version": 1, **saved}), encoding="utf-8")
+    script = tmp_path / "default_startup.py"
+    script.write_text(
+        "from dataclasses import replace\n"
+        "from pathlib import Path\n"
+        "from zcu_tools.gui.app.measure import default_startup\n\n"
+        "def startup(ctx):\n"
+        f"    cache_root = Path({str(cache)!r})\n"
+        f"    default_startup.startup(replace(ctx, cache_root=cache_root))\n{then}",
+        encoding="utf-8",
+    )
+    run_script(ctrl, script)
+    return path
+
+
+def sample_tab(gain: float) -> dict[str, str]:
+    """One saved sample tab whose only authored value is gain."""
+    data = {"data": {"gain": gain}, "selections": []}
+    return {"adapter": "sample", "input": json.dumps(data)}
+
+
+def saved_gains(session: Mapping[str, object]) -> list[object]:
+    """Read the gain of each tab in a saved session, in order."""
+    tabs = session["tabs"]
+    assert isinstance(tabs, list)
+    return [json.loads(tab["input"])["data"]["gain"] for tab in tabs]
 
 
 def test_script_selection_uses_only_default_custom_or_clean(tmp_path):
@@ -250,28 +289,14 @@ def test_default_startup_restores_tabs_only_when_saved_selection_is_ready(
     resource.write({("gain",): 0.35})
     authored = resource.input.to_json()
     ctrl.tab_control.close_tab(tab)
-    cache = tmp_path / "startup-cache"
-    cache.mkdir()
-    (cache / "measure-session.json").write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "entry": entry,
-                "point": point,
-                "tabs": [{"adapter": "sample", "input": authored}],
-            }
-        ),
-        encoding="utf-8",
-    )
-    run_script(
+    run_default_startup(
         ctrl,
-        write_script(
-            tmp_path,
-            "    from dataclasses import replace\n"
-            "    from pathlib import Path\n"
-            "    from zcu_tools.gui.app.measure.default_startup import startup\n"
-            f"    startup(replace(ctx, cache_root=Path({str(cache)!r})))\n",
-        ),
+        tmp_path,
+        {
+            "entry": entry,
+            "point": point,
+            "tabs": [{"adapter": "sample", "input": authored}],
+        },
     )
     tabs = ctrl.tab_control.list_tab_ids()
     if restored:
@@ -294,34 +319,20 @@ def test_default_startup_summary_counts_tabs_whose_fields_were_reset(
 ):
     _behavior, _assembly, ctrl, window, _probe = startup_app
     window.show()
-    cache = tmp_path / "startup-cache"
-    cache.mkdir()
-    (cache / "measure-session.json").write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "entry": "synthetic",
-                "point": "first",
-                "tabs": [
-                    {
-                        "adapter": "sample",
-                        "input": json.dumps({"data": data, "selections": []}),
-                    }
-                    for data in ({"gain": 0.35}, {"gain": 0.4, **extra})
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
-    run_script(
+    run_default_startup(
         ctrl,
-        write_script(
-            tmp_path,
-            "    from dataclasses import replace\n"
-            "    from pathlib import Path\n"
-            "    from zcu_tools.gui.app.measure.default_startup import startup\n"
-            f"    startup(replace(ctx, cache_root=Path({str(cache)!r})))\n",
-        ),
+        tmp_path,
+        {
+            "entry": "synthetic",
+            "point": "first",
+            "tabs": [
+                {
+                    "adapter": "sample",
+                    "input": json.dumps({"data": data, "selections": []}),
+                }
+                for data in ({"gain": 0.35}, {"gain": 0.4, **extra})
+            ],
+        },
     )
     assert ComponentDriver(window).status().text == (
         f"Startup: 4 restored, 0 failed, 0 skipped{suffix}"
@@ -349,22 +360,122 @@ def test_default_startup_summary_ignores_tabs_it_did_not_restore(startup_app, tm
     )
 
 
-def test_default_startup_finishes_beside_a_history_tab_without_a_form(qapp, tmp_path):
-    path = tmp_path / "history.h5"
-    write_native_file(path, tag="test/saving")
-    with history_controller(tmp_path) as ctrl:
-        ctrl.tab_control.open_tab_from_file("history", str(path))
-        script = tmp_path / "startup.py"
-        script.write_text(
-            "from dataclasses import replace\n"
-            "from pathlib import Path\n"
-            "from zcu_tools.gui.app.measure import default_startup\n\n"
-            "def startup(ctx):\n"
-            f"    ctx = replace(ctx, cache_root=Path({str(tmp_path / 'empty')!r}))\n"
-            "    default_startup.startup(ctx)\n",
-            encoding="utf-8",
-        )
-        run_script(ctrl, script)
+@pytest.fixture
+def unopened_ctrl(qapp, tmp_path):
+    """A controller with the sample and history adapters and no opened entry."""
+    registry = Registry()
+    registry.register("sample", SampleAdapter)
+    with history_controller(tmp_path, registry=registry) as ctrl:
+        yield ctrl
+
+
+def test_close_saves_other_tabs_beside_a_history_tab_without_a_form(
+    unopened_ctrl, tmp_path
+):
+    history = tmp_path / "history.h5"
+    write_native_file(history, tag="test/saving")
+    unopened_ctrl.tab_control.open_tab_from_file("history", str(history))
+    path = run_default_startup(unopened_ctrl, tmp_path, {})
+    tab = unopened_ctrl.tab_control.new_tab("sample")
+    unopened_ctrl.cfg_resources.lookup(tab).write({("gain",): 0.35})
+
+    unopened_ctrl.finish_close()
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert [tab["adapter"] for tab in saved["tabs"]] == ["sample"]
+    assert saved_gains(saved) == [0.35]
+
+
+def test_close_keeps_the_soc_entry_and_tabs_that_startup_could_not_restore(
+    unopened_ctrl, tmp_path, monkeypatch
+):
+    from zcu_tools import qick_remote
+
+    def refuse(ip: str, port: int):
+        raise OSError("offline connection refused")
+
+    monkeypatch.setattr(qick_remote, "make_soc_proxy", refuse)
+    session = {
+        "soc": {"address": "offline-board", "port": 1234},
+        "entry": "missing",
+        "point": "p1",
+        "tabs": [sample_tab(0.35)],
+    }
+    path = run_default_startup(unopened_ctrl, tmp_path, session)
+
+    unopened_ctrl.finish_close()
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert {key: saved[key] for key in session} == session
+
+
+def test_close_keeps_tabs_skipped_for_a_missing_point_before_new_tabs(
+    startup_app, tmp_path
+):
+    behavior, assembly, ctrl, _window, _probe = startup_app
+    path = run_default_startup(
+        ctrl,
+        tmp_path,
+        {"entry": "synthetic", "point": "missing", "tabs": [sample_tab(0.35)]},
+    )
+    ctrl.cfg_resources.lookup(ctrl.tab_control.new_tab("sample")).write(
+        {("gain",): 0.4}
+    )
+
+    behavior.close(assembly)
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert (saved["entry"], saved["point"]) == ("synthetic", "missing")
+    assert saved_gains(saved) == [0.35, 0.4]
+
+
+def test_close_saves_what_was_selected_after_a_failed_restore(
+    startup_app, tmp_path, monkeypatch
+):
+    from zcu_tools import qick_remote
+
+    behavior, assembly, ctrl, _window, probe = startup_app
+
+    def connect(ip: str, port: int):
+        if ip == "offline-board":
+            raise OSError("offline connection refused")
+        return probe.soccfg, probe.soccfg
+
+    monkeypatch.setattr(qick_remote, "make_soc_proxy", connect)
+    path = run_default_startup(
+        ctrl,
+        tmp_path,
+        {
+            "soc": {"address": "offline-board", "port": 1234},
+            "entry": "synthetic",
+            "point": "missing",
+            "tabs": [sample_tab(0.35)],
+        },
+        then="    ctx.soc.connect('new-board', 4321)\n    ctx.setup.use_point('first')\n",
+    )
+
+    behavior.close(assembly)
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["soc"] == {"address": "new-board", "port": 4321}
+    assert (saved["entry"], saved["point"], saved["tabs"]) == ("synthetic", "first", [])
+
+
+def test_close_drops_a_tab_whose_experiment_no_longer_exists(startup_app, tmp_path):
+    behavior, assembly, ctrl, _window, _probe = startup_app
+    path = run_default_startup(
+        ctrl,
+        tmp_path,
+        {
+            "entry": "synthetic",
+            "point": "first",
+            "tabs": [{**sample_tab(0.2), "adapter": "removed"}, sample_tab(0.35)],
+        },
+    )
+
+    behavior.close(assembly)
+
+    assert saved_gains(json.loads(path.read_text(encoding="utf-8"))) == [0.35]
 
 
 def test_startup_selects_global_and_creates_points_in_all_modes(startup_app, tmp_path):

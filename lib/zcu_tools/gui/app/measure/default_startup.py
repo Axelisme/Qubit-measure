@@ -53,22 +53,35 @@ class _Session(BaseModel):
     tabs: tuple[_Tab, ...] = ()
 
 
-def _save(ctx: StartupContext, path: Path) -> None:
+def _save(ctx: StartupContext, path: Path, restore: _Restore) -> None:
     # on_close runs on-owner after drain, before managed drivers/SoC are removed.
-    soc = ctx.soc.current()
+    current_soc = ctx.soc.current()
+    soc = (
+        _Soc(address=current_soc.ip, port=current_soc.port)
+        if current_soc is not None
+        else restore.failed_soc
+    )
     selection = ctx.setup.current()
+    entry = selection.entry.name if selection.entry is not None else None
+    point = selection.point_label
+    tabs = tuple(
+        _Tab(adapter=tab.adapter_name, input=tab.input.form_json)
+        for tab in ctx.tabs.current()
+    )
+    failed = restore.failed_selection
+    if failed is not None and (entry, point) == (restore.entry_after_failure, None):
+        # Nothing was selected since the failure, so the next startup retries it.
+        entry, point = failed.entry, failed.point
+        tabs = (*failed.tabs, *tabs)
     snapshot = _Session(
-        soc=_Soc(address=soc.ip, port=soc.port) if soc is not None else None,
+        soc=soc,
         devices=tuple(
             _Device(name=row.name, type_name=row.type_name, address=row.address)
             for row in ctx.devices.current()
         ),
-        entry=selection.entry.name if selection.entry is not None else None,
-        point=selection.point_label,
-        tabs=tuple(
-            _Tab(adapter=tab.adapter_name, input=tab.input.form_json)
-            for tab in ctx.tabs.current()
-        ),
+        entry=entry,
+        point=point,
+        tabs=tabs,
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary: Path | None = None
@@ -85,7 +98,13 @@ def _save(ctx: StartupContext, path: Path) -> None:
 
 
 class _Restore:
-    """Count and isolate the script's repeated resource restore attempts."""
+    """Isolate the script's restore attempts and keep what _save must not lose.
+
+    failed_soc is the saved endpoint this startup could not connect.
+    failed_selection is the saved session whose entry or point could not be
+    selected; its tabs were skipped. entry_after_failure is the entry that was
+    left open then, with no point: None when the entry itself failed.
+    """
 
     def __init__(self, ctx: StartupContext) -> None:
         self.ctx = ctx
@@ -93,6 +112,9 @@ class _Restore:
         self.failed = 0
         self.skipped = 0
         self.reset = 0
+        self.failed_soc: _Soc | None = None
+        self.failed_selection: _Session | None = None
+        self.entry_after_failure: str | None = None
 
     def attempt(self, label: str, action: Callable[[], object]) -> bool:
         self.ctx.progress(f"Restoring {label}")
@@ -143,6 +165,9 @@ def _restore_tabs(ctx: StartupContext, saved: _Session, restore: _Restore) -> No
         or restore.attempt(f"point {point}", partial(ctx.setup.use_point, point))
     )
     if not selection_ready:
+        if entry is not None:
+            restore.failed_selection = saved
+            restore.entry_after_failure = entry if entry_ready else None
         restore.skipped += len(saved.tabs)
         if saved.tabs:
             logger.warning(
@@ -160,12 +185,15 @@ def startup(ctx: StartupContext) -> None:
     is logged without dialogs; failed devices remain remembered for Reconnect.
     Tabs open after this run opens the saved entry and, when non-null, its point.
     A null point uses Global. A failed explicit point never falls back to Global.
-    No later source selection retries skipped tabs. On-close reads the then-live
-    state, not this startup input. Force kill cannot guarantee a save.
+    No later source selection retries skipped tabs. On-close saves the then-live
+    state. A SoC endpoint that failed here stays saved while no endpoint is
+    connected; an entry or point that failed stays saved with its skipped tabs
+    until another one is selected. A tab that failed on its own is not kept.
+    Tabs without a Form are not saved. Force kill cannot guarantee a save.
     """
     path = ctx.cache_root / "measure-session.json"
-    ctx.on_close(lambda: _save(ctx, path))
     restore = _Restore(ctx)
+    ctx.on_close(lambda: _save(ctx, path, restore))
     try:
         saved = _Session.model_validate_json(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -177,8 +205,10 @@ def startup(ctx: StartupContext) -> None:
         restore.finish()
         return
     soc = saved.soc
-    if soc is not None:
-        restore.attempt("SoC", partial(ctx.soc.connect, soc.address, soc.port))
+    if soc is not None and not restore.attempt(
+        "SoC", partial(ctx.soc.connect, soc.address, soc.port)
+    ):
+        restore.failed_soc = soc
     _restore_devices(ctx, saved, restore)
     _restore_tabs(ctx, saved, restore)
     restore.finish()
