@@ -316,6 +316,8 @@ class FreqFluxExp(Experiment[FreqFluxResult, FreqFluxCfg]):
             fig.supxlabel(f"Not aligned: {found.failure}", color="#a02020", fontsize=10)
         if found.lines is not None:
             lines = found.lines
+            # A line outside the scan must not rescale the map.
+            ax.set_autoscalex_on(False)
             ax.axvline(lines.flux_half, color="red", linestyle="--", label="Half flux")
             ax.axvline(
                 lines.flux_int, color="blue", linestyle="--", label="Integer flux"

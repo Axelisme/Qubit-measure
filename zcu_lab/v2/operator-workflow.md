@@ -27,7 +27,7 @@ A flux map gives a calibration once you know its half- and integer-flux biases. 
 - **Auto align** searches 5% of the scanned range on each side of each guess for the bias about which the map is mirrored. Turn it off to use the guesses as they are.
 - **Align on** chooses what the search compares. **Complex IQ** suits most data. Choose **Magnitude** if the readout phase drifts during the scan. The figure is the same for both.
 
-If both biases are found or entered, the map marks them and gives the period, and Analyze proposes the calibration. Otherwise the text below the map starts with **Not aligned**. It names the flux, where the search looked and what it compared, and nothing is proposed. Move the guess, change **Align on**, or turn off **Auto align** and enter both positions. Then click **Analyze** again; you do not need a new Run. Auto align needs evenly spaced biases, with at least three measured on each side of the bias.
+If both biases are found or entered, the map marks them and gives the period, and Analyze proposes the calibration. The map keeps the scanned range, so a position entered outside it has no line; its value is in the figure text. Otherwise the text below the map starts with **Not aligned**. It names the flux, where the search looked and what it compared, and nothing is proposed. Move the guess, change **Align on**, or turn off **Auto align** and enter both positions. Then click **Analyze** again; you do not need a new Run. Auto align needs evenly spaced biases, with at least three measured on each side of the bias.
 
 Check both lines by eye before you apply the calibration. Mirror symmetry does not tell half flux from integer flux. If the two are exchanged, exchange the two guesses.
 

@@ -435,6 +435,8 @@ class OnetoneFluxLocalExp(Experiment[MuxFluxResult, OnetoneFluxLocalCfg]):
             fig.supxlabel(f"Not aligned: {found.failure}", color="#a02020", fontsize=10)
         if found.lines is not None:
             lines = found.lines
+            # A line outside the scan must not rescale the map.
+            ax.set_autoscalex_on(False)
             ax.set_title(f"Bias period = {lines.flux_period:.6g} {unit}")
             # The map itself is red and blue, so both lines need a white edge.
             edge = [withStroke(linewidth=5, foreground="white")]
