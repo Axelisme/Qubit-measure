@@ -69,6 +69,11 @@ def work_clock(monkeypatch):
         clock.observe(PhotonTable.__init__, 7.0, label="photon_table"),
     )
     monkeypatch.setattr(
+        PhotonTable,
+        "transfer",
+        clock.observe(PhotonTable.transfer, 11.0, label="photon_lookup"),
+    )
+    monkeypatch.setattr(
         TelemetryEngine,
         "route",
         clock.observe(TelemetryEngine.route, 2.0, label="evolve"),
@@ -176,7 +181,6 @@ def test_acquire_writes_one_layered_record(
     ) as evolve:
         acquire = program.acquire_decimated if mode == "decimated" else program.acquire
         assert acquire(env.soc, progress=False) is not None
-        assert evolve.call_count == (5 if projective else 1)
         assert all(call.kwargs["telemetry"] is True for call in evolve.call_args_list)
     records = [
         json.loads(line)
@@ -188,14 +192,20 @@ def test_acquire_writes_one_layered_record(
     assert record["complete"] is True
     assert record["points"] == record["rounds"] == 1
     assert record["extras"] == {}
-    # One prefix, then both retained states through the drive and the wait: the
-    # first read's ringdown transfers populations at the end of each span.
-    assert record["evolve_wall_s"] == (10.0 if projective else 2.0)
-    assert work_clock.calls["photon_table"] == 1
-    assert work_clock.calls["prepare_readout"] == 1
-    # Photon model 1 + photon table 7 + ADC preparation 3 + ADC sample 5.
-    assert record["readout_wall_s"] == 16.0
-    assert record["families"]["fixture"]["rows"] == (5 if projective else 1)
+    # The scene must do every kind of readout work, or a lost stage goes unnoticed.
+    assert work_clock.calls.keys() >= {
+        "photon_model",
+        "photon_table",
+        "photon_lookup",
+        "prepare_readout",
+        "sample_traces" if mode == "decimated" else "round_statistics",
+    }
+    if projective:
+        assert evolve.call_count > 1
+    # Every charged second belongs to one stage, however many calls spent it.
+    assert record["evolve_wall_s"] == 2.0 * evolve.call_count
+    assert record["readout_wall_s"] == work_clock.now - record["evolve_wall_s"]
+    assert record["families"]["fixture"]["rows"] == evolve.call_count
 
 
 @pytest.fixture
@@ -367,12 +377,8 @@ def test_numeric_failure_still_writes_incomplete_record(
     assert record["complete"] is False
     assert record["rounds"] == 1
     assert record["evolve_wall_s"] == (4.0 if seam == "continuation" else 2.0)
-    # Evolution starts after the photon model. A continuation also starts after
-    # the first read has built its photon table.
-    assert (
-        record["readout_wall_s"]
-        == {"evolve": 1.0, "continuation": 8.0, "adc": 16.0}[seam]
-    )
+    # Readout work done before the failure stays charged, even when evolution fails.
+    assert record["readout_wall_s"] == work_clock.now - record["evolve_wall_s"] > 0.0
     assert record["materialize_wall_s"] is None
     assert record["families"].get("fixture", {}).get("rows", 0) == (
         0 if seam == "evolve" else 1

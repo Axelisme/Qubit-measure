@@ -202,13 +202,14 @@ class SingleFluxoniumSource:
     model, plan and Engine resources, not caller devices.
     paths holds this acquire's Engine diagnostics, including spans completed
     before failures and zero-CPU reuse reports. evolve_wall_s counts Engine wall
-    seconds. readout_wall_s counts sampling and, for each new preparation, the
-    seconds outside the Engine from the cavity photon model and MIST tables to
-    ADC preparation. Both start at None, reset on begin_acquire and keep the
-    seconds spent before a failure. Only finish_acquire writes optional telemetry,
-    using the binding's AcquireOutcome. All evolves borrow the acquire's capture
-    buffer (None when debug_capture is off). finish_acquire publishes capture
-    before telemetry, even with telemetry disabled.
+    seconds, including projection prefixes and continuations. readout_wall_s
+    counts sampling and, for each new preparation, the seconds outside the Engine
+    from the cavity photon model through building and reading MIST tables to ADC
+    preparation. Both start at None, reset on begin_acquire and keep the seconds
+    spent before a failure. Only finish_acquire writes optional telemetry, using
+    the binding's AcquireOutcome. All evolves borrow the acquire's capture buffer
+    (None when debug_capture is off). finish_acquire publishes capture before
+    telemetry, even with telemetry disabled.
     """
 
     def __init__(

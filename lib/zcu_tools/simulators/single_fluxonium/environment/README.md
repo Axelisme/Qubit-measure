@@ -64,4 +64,4 @@ Single 與 integer 共用[逐腔光子數判定與警告](../../README.md#disper
 
 ## Acquire telemetry
 
-`evolve_wall_s` 含前綴及投影續接。`readout_wall_s` 含採樣，以及建立新準備時從腔的光子模型到 ADC 準備、扣掉演化後的時間，其中包括 MIST 光子表的建表與查表。開關、失敗列、延後 raw 與檔案保留見[共用 acquire telemetry](../../README.md#acquire-telemetry)。
+`evolve_wall_s` 與 `readout_wall_s` 各涵蓋哪些工作，見 [`SingleFluxoniumSource`](runtime.py)。開關、失敗列、延後 raw 與檔案保留見[共用 acquire telemetry](../../README.md#acquire-telemetry)。

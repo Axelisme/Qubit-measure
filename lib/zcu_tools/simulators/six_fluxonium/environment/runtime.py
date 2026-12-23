@@ -171,9 +171,9 @@ class SixFluxoniumSource:
     workers selects each source Engine's parallel width across timelines (default 1).
     Values below 1 raise ValueError. Sources are still prepared serially.
     readout_wall_s sums six-owner ADC sampling and result assembly seconds
-    (None until the first timed call);
-    each source's MIST, ADC preparation and Engine seconds are added at
-    finish_acquire.
+    (None until the first timed call). finish_acquire writes one row: its
+    readout_wall_s adds every source's readout_wall_s to this total, and its
+    evolve_wall_s sums every source's evolve_wall_s.
     capture is the current acquire's shared CaptureBuffer, or None when the
     top-level debug_capture is disabled. begin_acquire gives every source this
     same buffer. finish_acquire publishes it before telemetry, even if telemetry
