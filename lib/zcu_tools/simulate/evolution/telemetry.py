@@ -208,15 +208,20 @@ class RoutingCollector:
         self.enabled = enabled
         self._lock = Lock()
         self._totals: dict[str, _Totals] = {}
+        self.gate_build_cpu_s: dict[str, float] | None = None
+        """Capture-only subset of preparation CPU, summed over numerical gate builds."""
         self._expected: dict[tuple[str, int, int], float] = {}
         self._tables: dict[int, object] = {}
 
     @contextmanager
     def measure(
-        self, name: str, phase: Literal["prepare", "apply", "probe_integration"]
+        self,
+        name: str,
+        phase: Literal["prepare", "apply", "probe_integration", "gate_build"],
     ) -> Generator[None]:
         """Account a kernel call, including work completed before an exception."""
-        if not self.enabled:
+        builds = self.gate_build_cpu_s
+        if not self.enabled or (phase == "gate_build" and builds is None):
             yield
             return
         started = time.thread_time()
@@ -226,7 +231,10 @@ class RoutingCollector:
             elapsed = time.thread_time() - started
             with self._lock:
                 total = self._totals.setdefault(name, _Totals())
-                if phase == "prepare":
+                if phase == "gate_build":
+                    assert builds is not None
+                    builds[name] = builds.get(name, 0.0) + elapsed
+                elif phase == "prepare":
                     total.prepare_cpu_s += elapsed
                 elif phase == "apply":
                     total.apply_cpu_s += elapsed

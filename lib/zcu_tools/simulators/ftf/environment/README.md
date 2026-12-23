@@ -167,7 +167,7 @@ FTF 在建各投影轉移層及推進一個 span 的各 node 前查 Stop。收�
 
 由 `numerics.debug_capture` 開啟，不需要同時開 telemetry。[Simulators〈Debug capture〉](../../README.md#debug-capture) 定義 manifest 的格式、有效設定與失敗時的記錄。FTF 在 `metadata.ftf.projective_spans` 用 Engine `capture_id` 查一次合批的 `round_index`、總列數 `size` 和設定的 `floor`。`nodes` 用十進位字串的 Engine row ID 查 C-order `point`、絕對 `span_ns`、來源 `event_index`、DC 能態 `state` 和交界權重 `weight`。首次投影前，event 與態都是 `null`，權重為 1。
 
-求解成功時，`planning_cpu_s` 記 caller 建 geometry 和 WorkPlan 的 CPU 秒。`families` 按算法列 `prepare_cpu_s` 和 `apply_cpu_s`，前者含 guard、建 gate 與輸入綁定，後者是播放時間。診斷時即使未開 JSONL 也收集這些數字。用 [Engine capture](../../../simulate/evolution/README.md#engine-capture) 的 `routes` 和 `gate_plays` 查實際選路與 gate 用量。自由時間沒有 Engine capture。Row ID 可能在不同 span 或輪次重現，先查 capture ID；重用 preparation 不新增 evolve 的記錄。
+求解成功時，`planning_cpu_s` 對應 [Routing telemetry](../../../simulate/evolution/README.md#routing-telemetry) 的 `frontend_cpu_s`。`families` 按算法列同名的 `prepare_cpu_s` 和 `apply_cpu_s`。診斷時即使未開 JSONL 也收集這些數字。用 [Engine capture](../../../simulate/evolution/README.md#engine-capture) 的 `routes`、`gate_plays` 和 `gate_build_cpu_s` 查實際選路、gate 用量和建 gate 時間。自由時間沒有 Engine capture。Row ID 可能在不同 span 或輪次重現，先查 capture ID；重用 preparation 不新增 evolve 的記錄。
 
 <a id="routing-telemetry"></a>
 

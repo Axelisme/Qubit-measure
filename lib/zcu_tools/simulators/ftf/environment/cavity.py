@@ -276,18 +276,31 @@ class _LayerWork:
     steps: range
 
 
+@dataclass(frozen=True)
+class _ReadySpan:
+    """One point's next step, shared by scheduling and diagnostics."""
+
+    layer: _NodeLayer
+    timeline: _CavityTimeline
+    step: int
+
+    @property
+    def bounds(self) -> tuple[float, float]:
+        return self.timeline.spans[0][self.step]
+
+
 def _projective_failure(
-    active: Sequence[tuple[_LayerWork, int]], error: NoValidKernel
+    active: Sequence[_ReadySpan], error: NoValidKernel
 ) -> NoValidKernel:
     """Translate only failing Engine rows to their acquisition points and states."""
     locations = {}
-    for item, step in active:
+    for item in active:
         layer = item.layer
         states = [
             state for row, (state, _) in layer.nodes.items() if row in error.points
         ]
         if states:
-            start, end = item.timeline.spans[0][step]
+            start, end = item.bounds
             locations[layer.point] = (
                 f"FTF projective point {layer.point} span [{start:g}, {end:g}] ns "
                 f"event {layer.event} states {states}"
@@ -350,7 +363,7 @@ class _ChainSolves:
                         pulses, layer.onset_populations(at_start=offset == 0)
                     )
                 if layer.nodes:
-                    active.append((item, step))
+                    active.append(_ReadySpan(layer, timeline, step))
             if active:
                 self._advance_span(active)
 
@@ -376,24 +389,24 @@ class _ChainSolves:
             )
         return _NodeLayer(point, event, nodes, marginal)
 
-    def _advance_span(self, active: list[tuple[_LayerWork, int]]) -> None:
+    def _advance_span(self, active: list[_ReadySpan]) -> None:
         options = self.options
         batches = []
         transfers = {}
         targets = {}
         before = {}
         with options.reading():
-            for item, step in active:
+            for item in active:
                 layer = item.layer
                 before[layer.point] = layer.density()
                 for row_id, (_, timeline) in layer.nodes.items():
                     if options.cancel is not None and options.cancel.is_set():
                         raise Cancelled()
                     targets[row_id] = timeline
-                    transfers[row_id] = timeline.transfers(step, self.mist).get(0)
+                    transfers[row_id] = timeline.transfers(item.step, self.mist).get(0)
                     batches.append(
                         timeline.advance(
-                            step, points=np.array([row_id], dtype=np.int64)
+                            item.step, points=np.array([row_id], dtype=np.int64)
                         )
                     )
         recording = (
@@ -405,14 +418,14 @@ class _ChainSolves:
                 {
                     str(row): {
                         "point": item.layer.point,
-                        "span_ns": item.timeline.spans[0][step],
+                        "span_ns": item.bounds,
                         "event_index": item.layer.event,
                         "state": state,
                         "weight": 1.0
                         if state is None or item.layer.marginal is None
                         else float(item.layer.marginal[state]),
                     }
-                    for item, step in active
+                    for item in active
                     for row, (state, _) in item.layer.nodes.items()
                 },
             )
@@ -423,26 +436,26 @@ class _ChainSolves:
             options.evolving(),
             engine.defer_stark_order_warnings(),
         ):
+            measured = (
+                options if record_cost is None else replace(options, telemetry=True)
+            )
             try:
-                measured = (
-                    options if record_cost is None else replace(options, telemetry=True)
-                )
                 result = measured.evolve_span(engine, self.facts.source, batches)
-                if record_cost is not None:
-                    record_cost(result.paths)
             except Cancelled:
                 raise
             except NoValidKernel as error:
                 raise _projective_failure(active, error) from error
             except Exception as error:
-                for item, step in active:
+                for item in active:
                     layer = item.layer
-                    states = [state for state, _ in layer.nodes.values()]
+                    origins = {row: state for row, (state, _) in layer.nodes.items()}
                     error.add_note(
-                        f"FTF projective point {layer.point} span {item.timeline.spans[0][step]} "
-                        f"event {layer.event} batch states {states}"
+                        f"FTF projective point {layer.point} span {item.bounds} "
+                        f"event {layer.event} row to state {origins}"
                     )
                 raise
+            if record_cost is not None:
+                record_cost(result.paths)
         with options.reading():
             for row_id, density in zip(result.points, result.densities, strict=True):
                 targets[row_id].density = apply_to_density(density, transfers[row_id])[
@@ -452,7 +465,7 @@ class _ChainSolves:
 
     def _record_paths(
         self,
-        active: list[tuple[_LayerWork, int]],
+        active: list[_ReadySpan],
         before: Mapping[int, NDArray[np.complex128]],
         paths: PathDiagnostics,
     ) -> None:
@@ -466,14 +479,14 @@ class _ChainSolves:
         warnings: dict[int, list[StarkOrderInversion]] = {}
         for entry in paths.stark_order_inversions:
             warnings.setdefault(self.identities[entry.point][0], []).append(entry)
-        for item, step in active:
+        for item in active:
             layer = item.layer
             point = layer.point
             inversions = tuple(warnings.get(point, ()))
             self.spans.append(
                 ProjectiveNodeSpan(
                     point,
-                    item.timeline.spans[0][step],
+                    item.bounds,
                     layer.event,
                     tuple((row, state) for row, (state, _) in layer.nodes.items()),
                     {name: tuple(ids) for name, ids in members.get(point, {}).items()},
@@ -483,7 +496,7 @@ class _ChainSolves:
             if inversions:
                 populations = _span_populations(
                     self.facts.source,
-                    item.timeline.flux_level(0, step),
+                    item.timeline.flux_level(0, item.step),
                     before[point],
                     layer.density(),
                 )

@@ -202,6 +202,10 @@ def evolve(
             )
         ) as work_plan:
             work_plan.routing.enabled = telemetry
+            if captured and telemetry:
+                builds: dict[str, float] = {}
+                captured[0]["gate_build_cpu_s"] = builds
+                work_plan.routing.gate_build_cpu_s = builds
             populate_work_plan(
                 geometry.table, planned, work_plan, budget, cancel=cancel
             )

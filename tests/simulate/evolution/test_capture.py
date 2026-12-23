@@ -14,6 +14,34 @@ from .contract.accuracy_cases import accuracy_case
 from .contract.synthetic_models import synthetic_model
 
 
+@pytest.mark.parametrize(
+    ("name", "family"),
+    [
+        ("single_gate_drag", "single_tone_gate"),
+        ("joint_gate_inventory", "multitone_gate"),
+    ],
+)
+def test_capture_separates_gate_build_cpu_from_preparation(name, family):
+    case = accuracy_case(name)
+    capture = evolution.CaptureBuffer()
+    with closing(case.source), closing(evolution.Engine(1, backend="cpu")) as engine:
+        result = routing.evolve(
+            engine,
+            case.source,
+            (case.batch,),
+            families=(family,),
+            capture=capture,
+            telemetry=True,
+        )
+    record = evolution.read_capture_metadata(capture.records[0])
+    assert "gate_build_cpu_s" in record
+    assert (
+        0
+        < record["gate_build_cpu_s"][family]
+        <= result.paths.routing[family].prepare_cpu_s
+    )
+
+
 def test_capture_counts_actual_gate_plays_across_batches():
     case = accuracy_case("joint_gate_inventory")
     capture = evolution.CaptureBuffer()

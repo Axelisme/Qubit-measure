@@ -150,6 +150,8 @@ class CaptureMetadata(_CaptureMetadataFields):
     capture_metadata_version: Literal["routing-guards-v1"] | None
     guard_failed_by_family: dict[str, int] | None
     guard_unchecked_by_family: dict[str, int] | None
+    gate_build_cpu_s: NotRequired[dict[str, float]]
+    """Evolve-wide numerical gate build CPU by family, batch zero with telemetry only."""
     gate_plays: NotRequired[dict[str, dict[str, list[int]]]]
     """Actual playback points by gate family and hex preparation key.
 

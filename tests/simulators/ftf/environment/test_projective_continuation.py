@@ -25,6 +25,7 @@ from zcu_tools.simulate.evolution import (
     CaptureBuffer,
     Engine,
     EvolutionResult,
+    FamilyRouting,
     ModelSource,
     NoValidKernel,
     PathDiagnostics,
@@ -424,6 +425,25 @@ def test_segment_route_uses_terminal_cut_and_projective_node_id(projective_sourc
     )
 
 
+def test_failed_continuation_identifies_engine_row_without_capture(projective_source):
+    source, engine, acquire = projective_source
+    engine.interrupt = RuntimeError("invalid density")
+    with pytest.raises(RuntimeError, match="invalid density") as caught:
+        source.open_acquire(acquire).sample_round(snapshot(), 0)
+    _, batches = engine.calls[-1]
+    failing = next(
+        int(batch.points[0])
+        for batch in batches
+        if batch.tracks[0].start_ns[0] == 4
+        and batch.initial_densities is not None
+        and batch.initial_densities[0, 0, 0] == 0.125
+    )
+    assert any(
+        "point 0 " in note and "event 0 " in note and f"{failing}: 1" in note
+        for note in caught.value.__notes__
+    )
+
+
 def test_floor_uses_each_points_own_marginal_for_the_same_source_state(projective_case):
     numeric, readout, acquire = projective_case
     engine = HistoryEngine()
@@ -635,7 +655,7 @@ class CaptureFailureEngine(EngineDouble):
                         segments=(0,),
                         attempted=("dop853",),
                     )
-        return super().route(
+        result = super().route(
             source,
             batches,
             families=families,
@@ -644,6 +664,20 @@ class CaptureFailureEngine(EngineDouble):
             telemetry=telemetry,
             capture=capture,
             probe_memo=probe_memo,
+        )
+        if not telemetry:
+            return result
+        return replace(
+            result,
+            densities=(
+                np.diag([0.25, 0.75]).astype(complex)[None]
+                if len(result.points) == 1 and batches[0].end_ns[0] == 2
+                else result.densities
+            ),
+            paths=PathDiagnostics(
+                frontend_cpu_s=0.125,
+                routing={"fixture": FamilyRouting(prepare_cpu_s=1.5, apply_cpu_s=0.25)},
+            ),
         )
 
 
@@ -687,10 +721,11 @@ def _read_projective_origins(floor: float, fail_second_round: bool):
         assert batch_info["size"] == len(batch_info["nodes"])
         assert batch_info["floor"] == floor
         if metadata["complete"]:
-            assert batch_info["planning_cpu_s"] >= 0
-            for timing in batch_info["families"].values():
-                assert timing["prepare_cpu_s"] >= 0
-                assert timing["apply_cpu_s"] >= 0
+            assert batch_info["planning_cpu_s"] == 0.125
+            assert batch_info["families"]["fixture"] == {
+                "prepare_cpu_s": 1.5,
+                "apply_cpu_s": 0.25,
+            }
         frozen = read_physical_input(record.physical)
         with closing(frozen.source):
             batch = frozen.batch
@@ -708,7 +743,10 @@ def _read_projective_origins(floor: float, fail_second_round: bool):
                 assert tuple(span["span_ns"]) == bounds
                 assert span["event_index"] == (None if state is None else 0)
                 assert span["state"] == state
-                assert 0 <= span["weight"] <= 1
+                if origin == 0:
+                    assert span["weight"] == (
+                        1.0 if state is None else (0.25, 0.75)[state]
+                    )
                 assert ids.setdefault((origin, state), engine_point) == engine_point
                 position = (origin, bounds, state)
                 observed[batch_info["round_index"]].add(position)

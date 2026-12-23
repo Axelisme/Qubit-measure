@@ -111,6 +111,7 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 - `CaptureMetadata.complete` 標記這次是否成功完成。失敗時已凍結的批次留事件及 null guard 計數，沒成功凍結的批次沒有項目。成功時 guard 計數按 `capture_id` 計一次，勿按 batch 重複加總；空 mapping 是已知零。
 - `routes` 留 caller／worker 各次分類與候選；provisional Floquet 先記 `deferred`，worker 另記實際狀態判定。`unchecked` 是使用者略過 guard，不是通過。`prefix_runs` 按共同前綴指定代表與 `{batch, point, segment}` adopters；不能將代表事件當成每個 adopter 各執行一次。
+- 同時啟用 capture 和 telemetry 時，非空 evolve 的第一筆 record 用 `gate_build_cpu_s` 按 family 記建 gate 的執行緒 CPU 秒。單音計算 unitary（含試算），多音計算完整 gate 係數與浴半步。它與[準備和規劃時間](#routing-telemetry)有交集，不另加總。FTF 的[投影診斷](../../simulators/ftf/environment/README.md#debug-capture)會啟用這項計時。
 - `gate_plays` 記 `single_tone_gate` 和 `multitone_gate` 實際播放的點號。依 family 和十六進位 preparation key 查清單。按同一 `capture_id`、family 和 key 加總各 batch 的清單長度就是用量。重複點號逐次計，順序不代表排程。共用前綴只記代表列。沒有記錄到播放時省略欄位。
 - `sampled_rwa_admissions` 留首個成員的 record，成員和 spot 可指向別的 batch。`max_density_error` 是 spot 兩路的最大複數元素差。`accepted`／`rejected` 是數值檢查，不是最後 route；`cost_skipped`／`not_probed` 留 null 差值。不補跑 guard，也不記探針 density 或成本。
 

@@ -183,7 +183,8 @@ class MultitoneGateKernel:
         self, table: SegmentTable, row: int, context: KernelContext, key: np.void
     ) -> _GateKey:
         def build() -> _GateKey:
-            payload = _build(table, row, context)
+            with context.work_plan.routing.measure(self.name, "gate_build"):
+                payload = _build(table, row, context)
             context.work_plan.routing.prepared_keys(self.name, 1)
             return payload
 
