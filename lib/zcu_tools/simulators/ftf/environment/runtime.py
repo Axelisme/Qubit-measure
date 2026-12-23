@@ -611,7 +611,7 @@ class FTFAcquire:
                     if dimension is None
                     else facts.evolution_source(dimension, modeling=self._modeling)
                 )
-                # Reprice the original solve shape before reusing its populations.
+                # Validate reuse against the model at the original solve dimension.
                 if routing.reuse(
                     model,
                     previous.routing_facts,

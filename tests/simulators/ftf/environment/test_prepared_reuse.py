@@ -2,6 +2,7 @@
 
 from contextlib import ExitStack, closing
 from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
 from zcu_tools.device import DeviceManager
@@ -131,7 +132,7 @@ def test_preparation_hits_preserve_routes_for_later_acquires(
 
 @pytest.mark.parametrize("rebuild", [False, True])
 def test_cached_and_rebuilt_small_acquires_keep_their_route_after_a_large_one(
-    rebuild, delayed_readout_template
+    rebuild, delayed_readout_template, monkeypatch
 ):
     import numpy as np
     from zcu_tools.simulate.boundary import PulseEnvelope
@@ -166,6 +167,8 @@ def test_cached_and_rebuilt_small_acquires_keep_their_route_after_a_large_one(
             replace(shaped, points=shaped.points + 2 * i) for i in range(80)
         ),
     )
+    evolve = Mock(wraps=routing.evolve)
+    monkeypatch.setattr(routing, "evolve", evolve)
     routes = []
     for clear in (False, True):
         source = FTFSource(settings(), DeviceManager(), soccfg=profile_soccfg("ftf"))
@@ -180,7 +183,9 @@ def test_cached_and_rebuilt_small_acquires_keep_their_route_after_a_large_one(
             draw(source, large)
             if clear:
                 source.preparation_cache.clear()
+            evolve.reset_mock()
             draw(source, replace(small, sequence=9))
+            assert evolve.called == clear
             routes.append(source.evaluations[0].paths.segments_by_kernel)
         finally:
             source.close()

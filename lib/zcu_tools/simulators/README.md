@@ -35,7 +35,7 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 ## Preparation cache
 
-**規則。** FTF、單比特（含 integer）與六比特的每個腔都使用 [`PreparationCache`](preparation_cache.py)。每筆保存無噪音準備和它的選路紀錄。重用前核對選路條件，不符就重算該筆。每輪仍抽新樣本。
+**規則。** FTF、單比特（含 integer）與六比特的每個腔都使用 [`PreparationCache`](preparation_cache.py)。這些環境用 `routing.reuse` 核對重用條件，因此每筆無噪音準備附上該呼叫所需的選路紀錄。條件不符就重算該筆。每輪仍抽新樣本。
 
 每個環境的預設總預算是 12 GiB，按需使用，不預先配置。六比特的六腔合計使用這個預算，各腔獨立分配六分之一。超過容量時先淘汰最久沒用的一筆。容量為正時保留最近用過的一筆，即使該筆單獨超出預算。剛放入也算用過，命中會更新使用順序。設為 0 不保留準備；建構時給非整數或負值拋 `ValueError`。
 

@@ -54,7 +54,7 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 
 ### 成形單音
 
-預設選路先統計本次 evolve 各 canonical gate key 的完整用量，再逐個 Sambe 頻譜群比價。群內同鍵的固定 flux 判定一致時，若四段 gate 的最低成本仍嚴格高於該鍵的 Sambe 播放費加上整群建構費，就略過只為報價的 gate 試算。即使其餘鍵全用 gate，這個鍵單獨負擔建構費也划算。浮點邊界仍做完整比價。這不算 guard 拒收。若仍需試 gate，照常執行 guard、切分和準備，實際數值失敗照常傳出。
+只在預設選路且內建 kernel 齊全時用下限預篩。Sambe 拒收後仍有接受所有合法列的 DOP853。先統計本次 evolve 各 canonical gate key 的完整用量，再逐個 Sambe 頻譜群比價。群內同鍵的固定 flux 判定一致時，若四段 gate 的最低成本仍嚴格高於該鍵的 Sambe 播放費加上整群建構費，就略過只為報價的 gate 試算。即使其餘鍵全用 gate，這個鍵單獨負擔建構費也划算。浮點邊界仍做完整比價。這不算 guard 拒收。若仍需試 gate，照常執行 guard、切分和準備，實際數值失敗照常傳出。
 
 `shaped_sambe` 與 `period_table` 共用 [drive bound](_workload_facts.py)：強度是 `X − iY` 的譜範數，單位是 GHz／gain。換時間原點只讓複驅動算符乘上單位相位，譜範數不變。
 

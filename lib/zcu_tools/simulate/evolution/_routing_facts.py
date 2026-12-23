@@ -3,9 +3,9 @@
 from dataclasses import dataclass
 from weakref import ReferenceType, ref
 
-from ._multitone_dispatch import populate_multitone_inventory, populate_multitone_plan
+from ._multitone_dispatch import populate_multitone_inventory
 from ._routing_policy import RoutingPolicy
-from ._shaped_dispatch import populate_single_gate_plan, single_gate_costs
+from ._shaped_dispatch import single_gate_costs
 from .kernel import KernelContext, SegmentTable
 from .secular import ModelSource
 
@@ -33,25 +33,20 @@ def build_routing_facts(
     caller_source: ModelSource,
     policy: RoutingPolicy,
 ) -> RoutingFacts:
-    """Capture pre-dispatch pricing from the complete table and call context.
+    """Capture the inventory and policy from the complete table and call context.
 
     Track the caller source, not the temporary numerical view in context.
     """
     source, plan, budget = context.source, context.work_plan, context.budget
     inventory, _ = single_gate_costs(table, source, plan, budget)
     multiple = populate_multitone_inventory(table, source, plan, budget)
-    counts = dict(inventory)
-    for key in multiple.keys:
-        counts[key] = counts.get(key, 0) + 1
-    populate_single_gate_plan(table, source, plan, budget)
-    populate_multitone_plan(table, source, plan, budget)
     return RoutingFacts(
         ref(caller_source),
         source.history.generation,
         budget,
         policy,
         plan.content_key,
-        tuple(counts.items()),
+        inventory + multiple.counts,
     )
 
 

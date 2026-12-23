@@ -9,6 +9,7 @@ import pytest
 import scipy.integrate
 from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
+    CaptureBuffer,
     DriveTrack,
     Engine,
     EnvelopeSpec,
@@ -20,6 +21,7 @@ from zcu_tools.simulate.evolution import (
     SecularModel,
     SegmentShift,
     TimelineBatch,
+    read_capture_metadata,
     segment_spans,
 )
 from zcu_tools.simulate.evolution.kernel import (
@@ -142,16 +144,42 @@ def test_large_evolve_does_not_change_later_small_route_or_reuse():
         np.testing.assert_array_equal(later.densities, cold.densities)
 
 
+@pytest.mark.parametrize("missing", ["shaped_sambe", "dop853"])
+def test_incomplete_shaped_candidates_keep_full_gate_pricing(missing: str) -> None:
+    kernels = tuple(kernel for kernel in REGISTRY if kernel.name != missing)
+    with closing(source()) as src, closing(Engine(1, kernels=kernels)) as engine:
+        result = routing.evolve(engine, src, (batch(2),), telemetry=True)
+
+    assert "single_tone_gate" in result.paths.routing
+
+
+def selected_routes(capture: CaptureBuffer) -> list[tuple[int | None, int, int, str]]:
+    """Return actual per-segment decisions for a nonempty single-batch capture."""
+    (record,) = capture.records
+    routes = [
+        (row["prefix_run"], row["point"], row["segment"], row["family"])
+        for row in read_capture_metadata(record)["routes"]
+        if row["family"] is not None
+    ]
+    assert routes
+    return routes
+
+
 def test_multiple_unprofitable_keys_skip_quotes_without_changing_dispatch() -> None:
     timeline = batch(3)
     track = replace(timeline.tracks[0], amplitude=np.array([0.08, 0.07, 0.06]))
     sweep = (replace(timeline, tracks=(track,)),)
+    full_capture, filtered_capture = CaptureBuffer(), CaptureBuffer()
     with closing(source()) as src, closing(Engine(1, backend="cpu")) as engine:
         # An explicit allowlist keeps full pricing, even with all families enabled.
         families = {k.name for k in REGISTRY}
-        exact = routing.evolve(engine, src, sweep, families=families, telemetry=True)
+        exact = routing.evolve(
+            engine, src, sweep, families=families, telemetry=True, capture=full_capture
+        )
         full_query = routing.inspect_dispatch(engine, src, sweep, families=families)
-        result = routing.evolve(engine, src, sweep, telemetry=True)
+        result = routing.evolve(
+            engine, src, sweep, telemetry=True, capture=filtered_capture
+        )
         query = routing.inspect_dispatch(engine, src, sweep)
 
     assert "single_tone_gate" in exact.paths.routing
@@ -159,7 +187,8 @@ def test_multiple_unprofitable_keys_skip_quotes_without_changing_dispatch() -> N
     assert result.paths.segments_by_kernel == exact.paths.segments_by_kernel
     assert result.paths.segments_by_kernel["shaped_sambe"] == 3
     assert [row.family for row in query.rows] == [row.family for row in full_query.rows]
-    np.testing.assert_array_equal(result.densities, exact.densities)
+    assert selected_routes(filtered_capture) == selected_routes(full_capture)
+    assert result.densities.tobytes() == exact.densities.tobytes()
 
 
 @pytest.mark.parametrize("uses", [2, 32, 64, 160])
@@ -168,12 +197,20 @@ def test_mixed_key_pricing_matches_full_quotes_across_break_even(uses: int) -> N
     gains = timeline.tracks[0].amplitude.copy()
     gains[-1] = 0.07
     sweep = (replace(timeline, tracks=(replace(timeline.tracks[0], amplitude=gains),)),)
+    full_capture, filtered_capture = CaptureBuffer(), CaptureBuffer()
     with closing(source()) as src, closing(Engine(1, backend="cpu")) as engine:
-        exact = routing.evolve(engine, src, sweep, families={k.name for k in REGISTRY})
-        result = routing.evolve(engine, src, sweep)
+        exact = routing.evolve(
+            engine,
+            src,
+            sweep,
+            families={k.name for k in REGISTRY},
+            capture=full_capture,
+        )
+        result = routing.evolve(engine, src, sweep, capture=filtered_capture)
 
     assert result.paths.segments_by_kernel == exact.paths.segments_by_kernel
-    np.testing.assert_array_equal(result.densities, exact.densities)
+    assert selected_routes(filtered_capture) == selected_routes(full_capture)
+    assert result.densities.tobytes() == exact.densities.tobytes()
     if uses == 160:
         assert result.paths.segments_by_kernel["single_tone_gate"] == uses
         assert result.paths.segments_by_kernel["shaped_sambe"] == 1

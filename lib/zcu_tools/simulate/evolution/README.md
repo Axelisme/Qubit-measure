@@ -199,7 +199,7 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 ### Evolve-local preparations and caller reuse
 
-有點的 `routing.evolve` 隨結果回傳一份不可變的 `RoutingFacts`。紀錄不含密度，也不延長 `ModelSource` 的壽命。保留結果時一起保存 `EvolutionResult.routing_facts`；合成多次結果時依演化順序接起來。換 Engine 或物理輸入改變時，由呼叫端丟掉保存的結果和紀錄。
+有點的 `routing.evolve` 隨結果回傳一份不可變的 `RoutingFacts`。紀錄不含密度，也不延長 `ModelSource` 的壽命。若要呼叫 `routing.reuse`，須保存該結果的 `EvolutionResult.routing_facts`；合成多次結果時依演化順序接起來。不使用這個檢查的呼叫端無須保存紀錄。換 Engine 或物理輸入改變時，由呼叫端丟掉保存的結果和紀錄。
 
 以原 `ModelSource`、保存的紀錄、相同的 `budget`、有效 `families` 和 `routes` 呼叫 [`routing.reuse`](../routing.py)。它核對來源、預算、選路條件和 history 世代，不建 geometry，也不演化。全部相符才回 `True`。條件不同或 history 已清除時回 `False`，呼叫端要重算。後續演化不會改變先前的[單音報價](kernels/README.md#成形單音)。第一份不通過就停止，已通過的用量會記入；相同內容不重複計數。沒有點的演化不帶紀錄，拿空紀錄要求重用會拋 `ValueError`。
 

@@ -47,7 +47,7 @@ class RoutingHistory:
     def projected_gate_usage(
         self, inventory: Mapping[bytes, int], *, content: bytes
     ) -> dict[bytes, int]:
-        """Predict usage totals for evolution routing snapshots without mutation.
+        """Return the totals that recording this inventory would produce, without mutation.
 
         inventory maps namespaced physics-key bytes to nonnegative row counts;
         content is evolution's complete numerical-input digest. Each key adds

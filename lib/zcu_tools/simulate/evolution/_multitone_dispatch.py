@@ -166,15 +166,15 @@ class MultitoneInventory:
 
     admitted lists row indices of the complete Engine geometry, not a prefix
     slice. cheap lists admitted unexpanded small graphs. uses pairs an expanded
-    row with its row count in this evolve. keys aligns with
-    uses and names each row's source-history physics digest.
+    row with its row count in this evolve. counts stores that same inventory
+    once per physics digest for the caller's routing record.
     Prices are evaluated lazily only when dispatch needs the legacy fallback.
     """
 
     admitted: tuple[int, ...]
     cheap: tuple[int, ...]
     uses: tuple[tuple[int, int], ...]
-    keys: tuple[bytes, ...] = ()
+    counts: tuple[tuple[bytes, int], ...] = ()
 
 
 def populate_multitone_inventory(
@@ -226,7 +226,7 @@ def populate_multitone_inventory(
             tuple(
                 (int(row), inventory[key]) for row, key in zip(rows, keys, strict=True)
             ),
-            tuple(keys),
+            tuple(inventory.items()),
         )
 
     return plan.fact(

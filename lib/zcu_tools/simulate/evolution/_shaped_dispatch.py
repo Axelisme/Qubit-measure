@@ -188,7 +188,7 @@ class GateCost:
     sambe: float
 
     def price(self, count: int) -> tuple[float, float]:
-        """Return gate (infinite if refused) and variable Sambe prices for count rows."""
+        """Price count rows; a refused or cost-excluded gate costs infinity."""
         if not self.segments:
             return np.inf, self.scale * count * self.sambe
         build = self.build + 0.001 * (self.segments - MIN_GATE_SEGMENTS)
