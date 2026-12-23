@@ -2,7 +2,7 @@
 
 import json
 from dataclasses import astuple, dataclass
-from functools import cached_property
+from functools import cache, cached_property
 from hashlib import sha256
 from platform import machine
 
@@ -16,6 +16,7 @@ from zcu_tools.simulate.adc import jump_transfer
 from zcu_tools.simulate.baths import H_OVER_K, BathSource, PurcellLoss, bath_spectrum
 
 from ._photon_arrays import PhotonArrays
+from .evolution._parallel import native_limit
 from .numeric_cache import NumericCache
 
 RealArray = NDArray[np.float64]
@@ -40,10 +41,6 @@ _SUZUKI = (
     _SUZUKI_WEIGHT,
     _SUZUKI_WEIGHT,
 )
-
-# Keep the library handles: scanning for them costs 100 times one query. Only
-# NumPy and SciPy take part here, and this module has already loaded both.
-_BLAS = ThreadpoolController().select(user_api="blas")
 
 _GRID_AND_PRECISION = (
     _AMPLITUDE_STEP,
@@ -459,11 +456,14 @@ def _extra_decay(
     return np.ascontiguousarray(rates.swapaxes(1, 2), dtype=np.float32)
 
 
+@cache
 def _numerical_runtime() -> bytes:
-    """Encode the CPU, library versions and BLAS settings that fix the last bits."""
+    """Encode the CPU and library builds that fix the last bits of a row."""
+    # Rows always grow on one BLAS thread, whatever the current setting is.
+    ignored = ("filepath", "num_threads")
     libraries = [
-        {name: value for name, value in library.items() if name != "filepath"}
-        for library in _BLAS.info()
+        {name: value for name, value in library.items() if name not in ignored}
+        for library in ThreadpoolController().select(user_api="blas").info()
     ]
     return json.dumps(
         (machine(), np.__version__, scipy.__version__, libraries), sort_keys=True
@@ -556,11 +556,10 @@ class PhotonTable:
 
     Construction builds nothing. Each trace needs the grid up to its own peak
     plus five photon-count standard deviations, at most 1000 photons. The table
-    grows to that node on demand, and the trace uses no longer rows. While the
-    BLAS settings stay the same, its result therefore depends only on the model
-    and that trace, not on earlier reads. Growth continues the same Floquet
-    branches, but starts again from vacuum if those settings have changed.
-    Serialize all calls.
+    grows to that node on demand, and the trace uses no longer rows. Its result
+    therefore depends only on the model and that trace, not on earlier reads.
+    Growth continues the same Floquet branches and limits BLAS to one thread
+    until it ends. Serialize all calls.
 
     disk optionally keeps rows for later processes. The first trace that needs
     rows reads it, and only save() writes to it. Results never depend on it.
@@ -571,7 +570,6 @@ class PhotonTable:
         self.disk = disk
         """Store for later growth and save(), replaceable between calls."""
         self._rows: PhotonArrays | None = None
-        self._runtime = b""
         self._saved_nodes = 0
 
     @property
@@ -589,28 +587,27 @@ class PhotonTable:
 
     def _covering(self, nodes: int) -> PhotonArrays:
         rows = self._rows
-        if rows is not None and nodes <= len(rows.grid):
-            return rows
-        runtime = _numerical_runtime()
-        if rows is None or runtime != self._runtime:
-            # Mixed rows would make results depend on when the table grew.
-            rows = self._load(runtime)
+        if rows is None:
+            rows = self._load()
             self._saved_nodes = 0 if rows is None else len(rows.grid)
-            if rows is None:
-                rows = _vacuum_rows(self._model)
-        if nodes > len(rows.grid):
-            rows = _extended(self._model, rows, nodes)
-        self._rows, self._runtime = rows, runtime
+        if rows is None or nodes > len(rows.grid):
+            # More threads are no faster on these small matrices, and rounding
+            # must not depend on the thread count at the time of each growth.
+            with native_limit.acquire():
+                if rows is None:
+                    rows = _vacuum_rows(self._model)
+                rows = _extended(self._model, rows, nodes)
+        self._rows = rows
         return rows
 
-    def _disk_key(self, runtime: bytes) -> bytes:
+    def _disk_key(self) -> bytes:
         settings = repr(_GRID_AND_PRECISION).encode()
-        return self._model.content_key + runtime + settings
+        return self._model.content_key + _numerical_runtime() + settings
 
-    def _load(self, runtime: bytes) -> PhotonArrays | None:
+    def _load(self) -> PhotonArrays | None:
         if self.disk is None:
             return None
-        payload = self.disk.get(self._disk_key(runtime))
+        payload = self.disk.get(self._disk_key())
         if payload is None:
             return None
         model = self._model
@@ -624,15 +621,12 @@ class PhotonTable:
     def save(self) -> None:
         """Write the whole table to its disk if it has grown since the last save.
 
-        Do nothing without a disk, or if the BLAS settings changed after the
-        growth, because its rows may mix both settings. Storage errors only warn.
+        Do nothing without a disk. Storage errors only warn.
         """
         rows = self._rows
         if self.disk is None or rows is None or len(rows.grid) <= self._saved_nodes:
             return
-        if _numerical_runtime() != self._runtime:
-            return
-        self.disk.put(self._disk_key(self._runtime), rows.encode())
+        self.disk.put(self._disk_key(), rows.encode())
         self._saved_nodes = len(rows.grid)
 
     def transfer(self, photons: RealArray, durations_ns: RealArray) -> RealArray:

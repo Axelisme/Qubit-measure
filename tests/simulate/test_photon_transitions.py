@@ -4,7 +4,8 @@ from io import BytesIO
 import numpy as np
 import pytest
 from numpy.typing import NDArray
-from threadpoolctl import threadpool_limits
+from threadpoolctl import threadpool_info, threadpool_limits
+from zcu_tools.simulate import photon_transitions
 from zcu_tools.simulate.baths import (
     BathSource,
     CapacitiveLoss,
@@ -152,23 +153,30 @@ def test_table_grows_only_for_a_higher_peak() -> None:
     assert empty == vacuum < first == lower == again < higher
 
 
-def test_growth_after_a_blas_change_rebuilds_every_row(sidebands: list[int]) -> None:
-    model = _fluxonium_model()
+def _blas_threads() -> set[int]:
+    return {
+        pool["num_threads"] for pool in threadpool_info() if pool["user_api"] == "blas"
+    }
 
-    def growth(table: PhotonTable) -> int:
-        sidebands.clear()
-        table.transfer(_rising_field(14.0), _WIDTHS)
-        return sum(sidebands)
 
-    kept, changed = PhotonTable(model), PhotonTable(model)
-    with threadpool_limits(limits=1, user_api="blas"):
-        for table in (kept, changed):
-            table.transfer(_rising_field(1.7), _WIDTHS)
-        added = growth(kept)
+def test_growth_uses_one_blas_thread_and_restores_the_callers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    during: list[set[int]] = []
+    spectrum = photon_transitions.bath_spectrum
+
+    def observe(gaps: NDArray[np.float64], temperature: float, channel):
+        during.append(_blas_threads())
+        return spectrum(gaps, temperature, channel)
+
+    monkeypatch.setattr(photon_transitions, "bath_spectrum", observe)
+    table = PhotonTable(_fluxonium_model())
     with threadpool_limits(limits=2, user_api="blas"):
-        rebuilt = growth(changed)
-        complete = growth(PhotonTable(model))
-    assert 0 < added < rebuilt == complete
+        for peak in (1.7, 14.0):
+            during.clear()
+            table.transfer(_rising_field(peak), _WIDTHS)
+            assert during and all(threads == {1} for threads in during)
+            assert _blas_threads() == {2}
 
 
 def test_invalid_traces_are_rejected() -> None:
@@ -271,7 +279,7 @@ def test_reopened_table_reuses_saved_rows_and_extends_them_exactly(
     assert rebuilt(PhotonTable(_fluxonium_model()), 1.7)
 
 
-def test_saved_rows_belong_to_one_model_and_blas_setting(
+def test_saved_rows_belong_to_one_model_and_serve_any_blas_thread_count(
     sidebands: list[int], writes: list[bytes]
 ) -> None:
     def rebuilt(model: PhotonModel) -> bool:
@@ -285,14 +293,9 @@ def test_saved_rows_belong_to_one_model_and_blas_setting(
         assert rebuilt(_fluxonium_model())
         assert rebuilt(_changed_models()["loss value"])
         assert not rebuilt(_fluxonium_model())
-        stale = PhotonTable(_fluxonium_model(0.3), disk=_disk())
-        stale.transfer(_rising_field(1.7), _WIDTHS)
     with threadpool_limits(limits=2, user_api="blas"):
-        # These rows may straddle the change, so they stay in memory.
-        stale.save()
-        assert len(writes) == 2
-        assert rebuilt(_fluxonium_model())
-    assert len(set(writes)) == len(writes) == 3
+        assert not rebuilt(_fluxonium_model())
+    assert len(set(writes)) == len(writes) == 2
 
 
 @pytest.mark.parametrize("damage", ["format", "drive", "node", "interval", "length"])
