@@ -52,7 +52,7 @@ Core 正常回傳且呈現成功，才一起發布新 RunRecord 與 evidence。`
 | 要做什麼 | 入口 |
 | --- | --- |
 | 分階段分析 GE IQ | 同一 adapter 包裝 `GE_Exp()`；`post_analyze(primary, GE_Exp.PostOptions(...))` 採用明傳的 primary record 和同一 Run。Post 成功才更新 Post 引用；成功的 Run／Load／主要分析清除目前 Post。 |
-| 對來源獨立做 flux 對齊 | [`FluxDepAnalyzer.start`](flux_dep.py) 要明傳 RunRecord 與 `FluxPickInputs`；Done 捕捉終態與具名 `pick` 圖。Cancel 或失敗保留舊結果。呼叫端獨立管理此工具，adapter 的 Run／Load 不會清除它。 |
+| 對來源獨立做 flux 對齊 | [`FluxDepAnalyzer.start`](flux_dep.py) 要明傳 RunRecord 與 `FluxPickInputs`；One-tone 譜在 `FluxDepPickerOptions` 設 `onetone=True`。Done 捕捉終態與具名 `pick` 圖。Cancel 或失敗保留舊結果。呼叫端獨立管理此工具，adapter 的 Run／Load 不會清除它。 |
 | 擬合已有資料、做光譜微調或 HFSS 分析 | [Notebook 分析工具](analysis/README.md)按工作選入口。 |
 | 做版圖、輸出設計檔 | [電路設計工具](circuit_design/README.md) |
 | 建立掃描軸 | [`experiment.utils.make_sweep` 的掃描接縫](../experiment/README.md#cfg-與父層支援)，不用 Notebook 自訂 lowering。 |

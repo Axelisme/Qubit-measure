@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from math import ceil, floor, isfinite
+from math import ceil, floor, isfinite, log10
 from typing import Any, Literal, TypeAlias
 
 import numpy as np
@@ -17,6 +17,8 @@ from numpy.typing import NDArray
 from zcu_tools.analysis.fluxdep.processing import diff_mirror, mirror_pairing
 
 FluxLineRole: TypeAlias = Literal["half", "integer"]
+# What alignment and mirror loss compare: complex IQ, or a magnitude that ignores phase.
+AlignSignal: TypeAlias = Literal["iq", "magnitude"]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -24,13 +26,15 @@ class FluxPickState:
     """Finite line positions in device-axis units, and the picker settings.
 
     conjugate moves both lines together. magnitude_only selects the displayed
-    spectrum and never affects the alignment.
+    spectrum. align_signal selects what alignment and mirror loss compare. The
+    last two never affect each other.
     """
 
     flux_half: float
     flux_int: float
     conjugate: bool = False
     magnitude_only: bool = False
+    align_signal: AlignSignal = "iq"
 
     def __post_init__(self) -> None:
         if not isfinite(self.flux_half):
@@ -81,6 +85,13 @@ class FluxPickInputs:
     def min_distance(self) -> float:
         """Pointer drag separation in device-axis units (1% of axis span)."""
         return 0.01 * abs(float(self.dev_values[-1] - self.dev_values[0]))
+
+    def position_text(self, position: float) -> str:
+        """Write a device value in fixed point, one decimal finer than a scan step."""
+        span = abs(float(self.dev_values[-1] - self.dev_values[0]))
+        step = span / (self.dev_values.size - 1)
+        decimals = max(0, -floor(log10(step))) + 1
+        return f"{position:.{decimals}f}"
 
 
 @dataclass(frozen=True)
@@ -149,65 +160,28 @@ def fold_initial_lines(
     return float(half), float(intg)
 
 
-def find_best_mirror_position(
-    dev_values: NDArray[np.float64],
-    signals: NDArray[np.inexact[Any]],
-    current_pos: float,
-    search_width: float,
-) -> float:
-    """Position with minimal mean mirror loss within ``current_pos +/- width/2``.
-
-    signals is real or complex, compared as given; see mirror_loss_at.
-    """
-    if dev_values.ndim != 1:
-        raise ValueError("dev_values must be a 1D axis")
-    if signals.shape[0] != dev_values.size:
-        raise ValueError("signals first dimension must match len(dev_values)")
-    if search_width < 0:
-        raise ValueError("search_width must be non-negative")
-
-    lo = float(dev_values.min())
-    hi = float(dev_values.max())
-    precision = 0.25 * (hi - lo) / len(dev_values)
-    if precision <= 0.0:
-        return current_pos
-    left_bound = max(lo, current_pos - search_width / 2)
-    right_bound = min(hi, current_pos + search_width / 2)
-    left_steps = int(np.floor((left_bound - lo) / precision))
-    right_steps = int(np.ceil((right_bound - lo) / precision))
-    candidates = [
-        lo + i * precision
-        for i in range(left_steps, right_steps + 1)
-        if lo <= lo + i * precision <= hi
-    ]
-    if not candidates:
-        return current_pos
-
-    best_pos = current_pos
-    min_loss = float("inf")
-    for candidate in candidates:
-        _image, mean_loss = mirror_loss_at(dev_values, signals, candidate)
-        if not np.isnan(mean_loss) and mean_loss < min_loss:
-            min_loss = mean_loss
-            best_pos = candidate
-    return best_pos
-
-
 # With fewer rows per side, spectra next to a symmetric point look alike anywhere.
 _MIN_MIRRORED_ROWS = 3
 # Twenty noise-only errors span some 4 standard errors.
 _MIN_MIRROR_CONTRAST = 5.0
 
 
+def evenly_spaced(dev_values: NDArray[np.float64]) -> bool:
+    """Whether every step of a 1D device axis equals the mean step within 0.1%."""
+    step = (dev_values[-1] - dev_values[0]) / (dev_values.size - 1)
+    return bool(np.all(np.abs(np.diff(dev_values) - step) <= 1e-3 * abs(step)))
+
+
 def find_common_mirror_position(
     dev_values: NDArray[np.float64],
-    images: Sequence[NDArray[np.float64]],
+    images: Sequence[NDArray[np.inexact[Any]]],
     current_pos: float,
     search_width: float,
 ) -> float | None:
     """Find the one position about which several maps are all mirrored, or None.
 
-    images are real maps of equal shape with one row per dev_values entry.
+    images are real or complex maps of equal shape with one row per dev_values
+    entry. Complex maps are compared by the magnitude of the complex difference.
     dev_values must be evenly spaced, in either direction. The search takes every
     row and every midpoint between rows within current_pos +/- search_width/2.
 
@@ -236,9 +210,9 @@ def find_common_mirror_position(
     rows = dev_values.size
     if rows < 2 * _MIN_MIRRORED_ROWS:
         return None
-    step = (dev_values[-1] - dev_values[0]) / (rows - 1)
-    if np.any(np.abs(np.diff(dev_values) - step) > 1e-3 * abs(step)):
+    if not evenly_spaced(dev_values):
         raise ValueError("dev_values must be evenly spaced")
+    step = (dev_values[-1] - dev_values[0]) / (rows - 1)
     if step == 0:
         return None
 
@@ -312,24 +286,6 @@ def mirror_loss_at(
     inbounds = mirror_pairing(dev_values, center).valid
     mean_loss = float(np.mean(image[inbounds])) if inbounds.any() else float("nan")
     return image, mean_loss
-
-
-def align_lines(
-    state: FluxPickState,
-    dev_values: NDArray[np.float64],
-    signals: NDArray[np.complex128],
-) -> FluxPickState:
-    """Return independently mirror-aligned line positions without mutating state.
-
-    signals is the complex spectrum shaped (device, frequency), compared without
-    background subtraction, smoothing or scaling. state.magnitude_only is ignored.
-    """
-    search_width = abs(float(dev_values[-1] - dev_values[0])) / 20
-    half = find_best_mirror_position(dev_values, signals, state.flux_half, search_width)
-    integer = find_best_mirror_position(
-        dev_values, signals, state.flux_int, search_width
-    )
-    return replace(state, flux_half=half, flux_int=integer)
 
 
 def swap_lines(state: FluxPickState) -> FluxPickState:

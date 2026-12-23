@@ -443,7 +443,8 @@ def test_auto_align_replaces_visible_line_values_and_clears_rejection(qapp) -> N
         on_done(compute())
         # The synthetic map is symmetric about zero; Auto Align finds the half line there.
         assert float(ui.text_input(object_name=half).text) == pytest.approx(0, abs=0.05)
-        assert float(ui.text_input(object_name=integer).text) < 1.75
+        # Nothing is mirrored near the integer line, so it stays.
+        assert ui.text_input(object_name=integer).text == "1.75"
         assert "Press Enter" in ui.observe(object_name=half).tooltip
         assert ui.observe("Auto Align").enabled
     finally:

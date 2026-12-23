@@ -9,11 +9,7 @@ from dataclasses import replace
 from matplotlib.backend_bases import MouseButton, MouseEvent
 from qtpy import QtCore, QtGui, QtWidgets
 
-from zcu_tools.analysis.fluxdep import (
-    TwoLinePicker,
-    find_best_mirror_position,
-    fold_initial_lines,
-)
+from zcu_tools.analysis.fluxdep import ALIGN_SIGNAL_LABELS, TwoLinePicker
 from zcu_tools.analysis.fluxdep.line_state import FluxLineRole, move_line
 from zcu_tools.gui.app.fluxdep.interactive import LinePickContext
 from zcu_tools.gui.app.fluxdep.ui.interactive.base import (
@@ -25,7 +21,7 @@ from zcu_tools.gui.widgets.flux_pick_fields import FluxPickFields
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 from zcu_tools.plotting.fluxdep.pick import configure_flux_pick_axes
 
-__all__ = ["LinePickerWidget", "find_best_mirror_position", "fold_initial_lines"]
+__all__ = ["LinePickerWidget"]
 logger = logging.getLogger(__name__)
 
 
@@ -66,6 +62,7 @@ class LinePickerWidget(InteractiveMplWidget):
             flux_half=state.flux_half,
             flux_int=state.flux_int,
             force_magnitude=state.magnitude_only,
+            align_signal=state.align_signal,
             onetone=onetone,
         )
         configure_flux_pick_axes(self.figure)
@@ -100,6 +97,15 @@ class LinePickerWidget(InteractiveMplWidget):
         self.controls_layout.addWidget(self._magnitude)
         self._magnitude.setVisible(not onetone)
         self._swap = self._add_button("Swap Lines", "swap", self._swap_lines)
+        self._align_signal = QtWidgets.QComboBox()
+        for signal, label in ALIGN_SIGNAL_LABELS.items():
+            self._align_signal.addItem(label, userData=signal)
+        self._align_signal.setToolTip(
+            "What Auto Align and the mirror loss compare. Magnitude ignores phase "
+            "drift during the scan. The spectrum above does not change."
+        )
+        self.add_labelled("Align on:", "align_signal", self._align_signal)
+        self._scope.connect(self._align_signal.activated, self._set_align_signal)
         self._align = self._add_button(
             "Auto Align",
             "auto_align",
@@ -197,6 +203,7 @@ class LinePickerWidget(InteractiveMplWidget):
                 self._line_values,
                 self._conjugate,
                 self._swap,
+                self._align_signal,
                 self._align,
                 self._undo,
                 self._redo,
@@ -228,16 +235,27 @@ class LinePickerWidget(InteractiveMplWidget):
             )
         )
 
+    def _set_align_signal(self, index: int) -> None:
+        signal = self._align_signal.itemData(index)
+        self._execute(
+            lambda: self._context.session.commit(
+                lambda state: replace(state, align_signal=signal), record_undo=False
+            )
+        )
+
     def _restore_lines(self, restore: Callable[[], object]) -> None:
         session = self._context.session
-        magnitude = session.snapshot().magnitude_only
+        before = session.snapshot()
         restore()
-        if session.snapshot().magnitude_only != magnitude:
-            # Replaying a line edit must not change the current display preference.
-            session.commit(
-                lambda state: replace(state, magnitude_only=magnitude),
-                record_undo=False,
-            )
+        restored = session.snapshot()
+        # Replaying a line edit must not change the current display or alignment choice.
+        kept = replace(
+            restored,
+            magnitude_only=before.magnitude_only,
+            align_signal=before.align_signal,
+        )
+        if kept != restored:
+            session.commit(lambda _state: kept, record_undo=False)
 
     def _refresh_controls(self) -> None:
         if not self._input_open():
@@ -272,6 +290,9 @@ class LinePickerWidget(InteractiveMplWidget):
         self._conjugate.blockSignals(False)
         with QtCore.QSignalBlocker(self._magnitude):
             self._magnitude.setChecked(state.magnitude_only)
+        self._align_signal.setCurrentIndex(
+            self._align_signal.findData(state.align_signal)
+        )
         self._refresh_controls()
         self.redraw()
 
@@ -366,6 +387,7 @@ class LinePickerWidget(InteractiveMplWidget):
             self._line_values,
             self._conjugate,
             self._swap,
+            self._align_signal,
             self._align,
             self._undo,
             self._redo,

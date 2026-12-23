@@ -7,6 +7,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from zcu_tools.analysis.fluxdep.alignment import FluxAlignment
 from zcu_tools.analysis.fluxdep.line_state import (
     FluxPickInputs,
     FluxPickState,
@@ -96,24 +97,78 @@ def test_auto_align_compares_complex_iq_in_either_display(magnitude_only: bool) 
         build_result=lambda state: state,
     )
 
-    half, _integer = picker.calculate_alignment(seed)
+    found = picker.calculate_alignment(seed)
 
-    assert half == pytest.approx(0.4, abs=0.06)
+    assert found.half == pytest.approx(0.4, abs=0.06)
+
+
+def _run_now(compute, on_done, on_error):
+    on_done(compute())
+
+
+def test_auto_align_moves_one_line_and_explains_the_other_until_the_next_edit(plugin):
+    session = plugin.open(ManualOwnerScheduler())
+    plugin.bind_background(_run_now)
+    plugin.actions.set_lines.execute(session, (0.2, 3.0))
+
+    plugin.start_alignment(session)
+
+    aligned = session.snapshot()
+    assert aligned.flux_half == pytest.approx(0.0, abs=0.1)
+    assert aligned.flux_int == 3.0
+    reason = plugin.info()["alignment_error"]
+    assert reason is not None
+    assert reason.startswith("no clear mirror symmetry for integer flux")
+    plugin.actions.set_lines.execute(session, (0.0, 2.0))
+    assert plugin.info()["alignment_error"] is None
+
+
+def test_auto_align_without_any_symmetry_adds_no_undo_step(plugin):
+    session = plugin.open(ManualOwnerScheduler())
+    plugin.bind_background(_run_now)
+    session.commit(
+        lambda state: replace(state, flux_half=-3.0, flux_int=3.0), record_undo=False
+    )
+
+    plugin.start_alignment(session)
+
+    assert len(plugin.info()["alignment_error"].splitlines()) == 2
+    assert (session.snapshot().flux_half, session.snapshot().flux_int) == (-3.0, 3.0)
+    assert not session.can_undo()
+
+
+def test_auto_align_compares_the_signal_selected_by_align_on() -> None:
+    # The phase drifts across the scan; the magnitude is mirrored about 0.
+    devs = np.linspace(-5.0, 5.0, 61)
+    freqs = np.linspace(4.0, 5.0, 30)
+    dip = np.exp(-(devs[:, None] ** 2)) * np.ones((1, 30))
+    signals = np.asarray((1 - 0.5 * dip) * np.exp(1j * devs[:, None]), np.complex128)
+    picker = SharedFluxPickPlugin(
+        FluxPickInputs(signals, devs, freqs),
+        FluxPickState(flux_half=0.2, flux_int=3.0),
+        onetone=True,
+        build_result=lambda state: state,
+    )
+
+    iq = picker.calculate_alignment(picker.seed)
+    magnitude = picker.calculate_alignment(
+        replace(picker.seed, align_signal="magnitude")
+    )
+
+    assert iq.half is None
+    assert magnitude.half == pytest.approx(0.0, abs=0.1)
 
 
 @pytest.mark.parametrize("integer", [0.0625, 0.0])
 def test_auto_align_commits_close_candidate_but_rejects_coincidence(plugin, integer):
     class CalculatedAlignment(SharedFluxPickPlugin[FluxPickState]):
-        def calculate_alignment(self, state: FluxPickState) -> tuple[float, float]:
-            return 0.0, integer
+        def calculate_alignment(self, state: FluxPickState) -> FluxAlignment:
+            return FluxAlignment(0.0, integer, ())
 
     picker = CalculatedAlignment(plugin.inputs, plugin.seed, build_result=lambda s: s)
     session = picker.open(ManualOwnerScheduler())
 
-    def submit(compute, on_done, on_error):
-        on_done(compute())
-
-    picker.bind_background(submit)
+    picker.bind_background(_run_now)
     picker.execute_command(session, "auto_align", {})
     assert not picker.alignment_busy
     if integer:
@@ -160,6 +215,7 @@ def test_unbound_alignment_fails_without_leaving_busy(plugin):
 def test_single_flight_owner_delivery_and_terminal_late_result(plugin):
     owner = ManualOwnerScheduler()
     session = plugin.open(owner)
+    session.commit(lambda state: replace(state, flux_half=0.2), record_undo=False)
     deliveries: list[Callable[[], None]] = []
     computed_values: list[object] = []
 
@@ -174,11 +230,11 @@ def test_single_flight_owner_delivery_and_terminal_late_result(plugin):
     with pytest.raises(FailedPreconditionError, match="already"):
         plugin.start_alignment(session)
     start = session.snapshot()
-    assert start == plugin.seed
+    assert start == replace(plugin.seed, flux_half=0.2)
     calculated = computed_values.pop()
-    assert isinstance(calculated, FluxPickState)
-    calculated_positions = (calculated.flux_half, calculated.flux_int)
-    assert calculated_positions != (start.flux_half, start.flux_int)
+    assert isinstance(calculated, FluxAlignment)
+    assert calculated.half is not None
+    assert calculated.integer is None
 
     plugin.actions.set_lines.execute(session, (1.0, 2.0))
     plugin.execute_command(session, "set_conjugate", {"enabled": True})
@@ -192,7 +248,8 @@ def test_single_flight_owner_delivery_and_terminal_late_result(plugin):
     assert session.snapshot() == latest
     owner.pump_all()
     aligned = session.snapshot()
-    assert (aligned.flux_half, aligned.flux_int) == calculated_positions
+    # The line that did not align keeps its latest position, not the captured one.
+    assert (aligned.flux_half, aligned.flux_int) == (calculated.half, 2.0)
     assert aligned.conjugate is latest.conjugate
     assert aligned.magnitude_only is latest.magnitude_only
     assert not plugin.alignment_busy

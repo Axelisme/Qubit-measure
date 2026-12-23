@@ -529,6 +529,7 @@ class FluxDepInteractiveOwner:
                 flux_int=integer,
                 magnitude_only=entry.spec_type == "OneTone",
             ),
+            onetone=entry.spec_type == "OneTone",
             build_result=lambda state: analyze_flux_pick(inputs, state),
         )
         if self._background is not None:

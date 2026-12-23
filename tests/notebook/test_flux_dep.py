@@ -125,6 +125,41 @@ def test_done_publishes_source_options_numeric_result_and_named_figure(
             analyzer.analysis_plots.release()
 
 
+def test_align_on_magnitude_moves_one_line_and_is_recorded() -> None:
+    values = np.linspace(-0.5, 0.5, 61)
+    freqs = np.linspace(4.8, 5.4, 30)
+    dip = np.exp(-((values[:, None] / 0.1) ** 2)) * np.ones((1, 30))
+    signals = np.asarray((1 - 0.5 * dip) * np.exp(10j * values[:, None]), np.complex128)
+    analyzer = FluxDepAnalyzer[ConfigBase, Spectrum](NonPresentingHost())
+    control = analyzer.start(
+        RunRecord(cfg=None, result=Spectrum(values, freqs, signals)),
+        FluxPickInputs(signals, values, freqs),
+        FluxDepPickerOptions(-0.02, 0.2, onetone=True),
+    )
+    try:
+        assert control.align_signal_dropdown.value == "iq"
+        control.align_button.click()
+        assert control.positions() == (-0.02, 0.2)
+        assert "half flux" in control.status.value
+
+        control.align_signal_dropdown.value = "magnitude"
+        control.align_button.click()
+
+        half, integer = control.positions()
+        assert half == pytest.approx(0.0, abs=0.01)
+        assert integer == 0.2
+        assert "no clear mirror symmetry for integer flux" in control.status.value
+        record = control.done()
+        assert record.options == FluxPickState(
+            flux_half=half, flux_int=0.2, align_signal="magnitude"
+        )
+    finally:
+        if not control.is_finished:
+            control.cancel()
+        if analyzer.analysis_plots is not None:
+            analyzer.analysis_plots.release()
+
+
 def test_twotone_pick_keeps_captured_source_and_retains_figure(tmp_path: Path) -> None:
     data = make_result()
     source: RunRecord[ConfigBase, Spectrum] = RunRecord(
