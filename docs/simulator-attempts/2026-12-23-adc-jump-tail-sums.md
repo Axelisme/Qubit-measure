@@ -36,7 +36,7 @@ superseded_by: null
 
 最短 25 格的減少主要來自不再重算，最長 6 格的減少來自不再逐樣點求和。
 
-讀窗固定為 0.99 µs 的 `readout_chain_t1` 也變快，見[速度榜單的配對](speed-ranking.md#ftf-readout-chain-t1-after-the-adc-jump-sums)。
+讀窗固定為 0.99 µs 的 `readout_chain_t1` 也變快。清單裡另有兩個場景會用到這段，但 materialize 占不到它們總核心秒的 0.3%。兩者見[速度榜單](speed-ranking.md#ftf-readout-chain-t1-after-the-adc-jump-sums)。
 
 計時後，`dc870937b` 把建表用的時間差改成相鄰樣點直接相減。原本先各自減去首樣點，首樣點離讀窗極遠時會把間隔捨掉。每格的運算不變，`readout_chain_t1` 一次 Run 的 496 次查詢仍只建 37 張表，所以沒有重新計時。以下的精度檢查用 `dc870937b`。
 
