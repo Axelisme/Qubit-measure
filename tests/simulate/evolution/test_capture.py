@@ -10,7 +10,56 @@ import pytest
 from zcu_tools.simulate import evolution, routing
 
 from ._engine import RecordingKernel, batch, source, track
+from .contract.accuracy_cases import accuracy_case
 from .contract.synthetic_models import synthetic_model
+
+
+@pytest.mark.parametrize(
+    ("name", "family"),
+    [
+        ("single_gate_drag", "single_tone_gate"),
+        ("joint_gate_inventory", "multitone_gate"),
+    ],
+)
+def test_capture_separates_gate_build_cpu_from_preparation(name, family):
+    case = accuracy_case(name)
+    capture = evolution.CaptureBuffer()
+    with closing(case.source), closing(evolution.Engine(1, backend="cpu")) as engine:
+        result = routing.evolve(
+            engine,
+            case.source,
+            (case.batch,),
+            families=(family,),
+            capture=capture,
+            telemetry=True,
+        )
+    record = evolution.read_capture_metadata(capture.records[0])
+    assert "gate_build_cpu_s" in record
+    assert (
+        0
+        < record["gate_build_cpu_s"][family]
+        <= result.paths.routing[family].prepare_cpu_s
+    )
+
+
+def test_capture_counts_actual_gate_plays_across_batches():
+    case = accuracy_case("joint_gate_inventory")
+    capture = evolution.CaptureBuffer()
+    batches = (case.batch.select_points([0, 1]), case.batch.select_points([2, 3]))
+    with closing(case.source), closing(evolution.Engine(2, backend="cpu")) as engine:
+        routing.evolve(
+            engine, case.source, batches, families=("multitone_gate",), capture=capture
+        )
+    keys = set()
+    for batch_input, record in zip(batches, capture.records, strict=True):
+        metadata = evolution.read_capture_metadata(record)
+        assert "gate_plays" in metadata
+        plays = metadata["gate_plays"]["multitone_gate"]
+        keys.update(plays)
+        assert sorted(point for points in plays.values() for point in points) == sorted(
+            batch_input.points
+        )
+    assert len(keys) == 1
 
 
 def test_capture_freezes_all_batches_and_appends_per_evolve():

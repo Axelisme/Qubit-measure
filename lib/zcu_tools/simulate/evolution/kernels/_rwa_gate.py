@@ -350,7 +350,8 @@ def _measured_split(
     while segments <= _MAX_TRANSFER_SEGMENTS:
         fine_count = 2 * segments
         fine_bath = bath.lab_step(model, duration / (2 * fine_count))
-        fine = _build_unitaries(table, row, context, graph, fine_count)
+        with context.work_plan.routing.measure("single_tone_gate", "gate_build"):
+            fine = _build_unitaries(table, row, context, graph, fine_count)
         # Into-lab phases at the fine grid boundaries. The trial never uses a
         # row's actual start/theta: all representatives of the key share it.
         angles = (
@@ -877,7 +878,10 @@ class CovariantGateKernel:
             graph = _row_graph(table, int(row), context)
             u, half = split.unitaries, split.half_step
             if u is None:
-                u = _build_unitaries(table, int(row), context, graph, count)
+                with context.work_plan.routing.measure(
+                    "single_tone_gate", "gate_build"
+                ):
+                    u = _build_unitaries(table, int(row), context, graph, count)
             padding = int(max_segments - count)
             unitaries.append(
                 np.pad(u, ((0, padding), (0, 0), (0, 0))) if padding else u

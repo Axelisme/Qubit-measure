@@ -840,6 +840,11 @@ class _Chunk:
         except RuntimeError as error:
             point = schedule.geometry.points[self.table.timeline[rows[0]]]
             raise RuntimeError(f"point {point} segment {rows[0]}: {error}") from error
+        capture = schedule.selector.capture
+        if capture is not None:
+            capture.gate_plays(
+                binding.kernel.name, rows, binding.payload.keys, self.key[rows]
+            )
         finite = np.isfinite(states).all(axis=(1, 2))
         if not finite.all():
             bad = rows[np.flatnonzero(~finite)[0]]
