@@ -33,11 +33,11 @@ import plotly.graph_objects as go
 
 %autoreload 2
 from zcu_tools.resources.qubit_params import QubitParams
-from zcu_tools.simulate import mA2flx
+from zcu_tools.simulate import value2flux
 from zcu_tools.simulate.fluxonium import (
-    calculate_system_n_oper_vs_flx,
-    calculate_n_oper_vs_flx,
-    calculate_energy_vs_flx,
+    calculate_system_n_oper_vs_flux,
+    calculate_n_oper_vs_flux,
+    calculate_energy_vs_flux,
 )
 ```
 
@@ -71,23 +71,23 @@ spectrum_data = None
 
 return_dim = 7
 mAs = np.linspace(-1.0, 3.0, 200, dtype=np.float64)
-flxs = mA2flx(1e-3 * mAs, A_c, period)
+flxs = value2flux(1e-3 * mAs, A_c, period)
 ```
 
 ```python
-spectrum_data, elements = calculate_n_oper_vs_flx(
+spectrum_data, elements = calculate_n_oper_vs_flux(
     params, flxs, return_dim=return_dim, spectrum_data=spectrum_data
 )
 ```
 
 ```python
-spectrum_data, energies = calculate_energy_vs_flx(
+spectrum_data, energies = calculate_energy_vs_flux(
     params, flxs, spectrum_data=spectrum_data
 )
 ```
 
 ```python
-sweep, side_elements = calculate_system_n_oper_vs_flx(
+sweep, side_elements = calculate_system_n_oper_vs_flux(
     params, flxs, r_f, g=g, return_dim=return_dim, sweep=sweep
 )
 ```

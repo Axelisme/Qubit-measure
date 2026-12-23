@@ -18,7 +18,7 @@ from zcu_tools.gui.session.types import (
     SocProtocol,
 )
 
-from .analyze_params import ParamMeta, describe_analyze_params, reconstruct_params
+from .analyze_params import describe_analyze_params, reconstruct_params
 from .types import (
     AdapterCapabilities,
     AdapterGuide,

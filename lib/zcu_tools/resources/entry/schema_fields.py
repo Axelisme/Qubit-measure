@@ -45,6 +45,9 @@ class FieldSpec:
     unit: the working-unit label from json_schema_extra["unit"], or None when
         the field declares none. A missing unit does not mean dimensionless.
     description: the pydantic Field description, or None when undeclared.
+    open_keys: True for a "group" whose model keeps keys it does not declare
+        (pydantic extra="allow"), so an editor may add keys there; False for
+        every other field.
     reference_role: the registered role name when this is a top-level "text"
         field whose key equals a role registered without a via path; such a
         field names another component of that role's kind (see
@@ -57,6 +60,7 @@ class FieldSpec:
     choices: tuple[str, ...]
     unit: str | None
     description: str | None
+    open_keys: bool
     reference_role: str | None
 
     @property
@@ -120,6 +124,8 @@ def _project(
             choices=_choices(annotation) if value_kind == "choice" else (),
             unit=declared_unit(field, ".".join(segments)),
             description=field.description,
+            open_keys=nested is not None
+            and nested.model_config.get("extra") == "allow",
             reference_role=_reference_role(prefix, segments[-1], value_kind),
         )
         if nested is not None:

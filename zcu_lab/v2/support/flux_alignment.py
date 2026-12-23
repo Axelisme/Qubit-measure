@@ -81,6 +81,7 @@ class MuxFluxOptions:
         int,
         FieldMeta(
             label="Tone",
+            unit="index",
             description="Enter the original zero-based index of the tone to analyze.",
         ),
     ] = 0
@@ -89,7 +90,7 @@ class MuxFluxOptions:
         FieldMeta(
             label="Integer-flux guess",
             unit="flux device unit",
-            description="Bias near integer flux in the flux device's unit; leave it blank to use this Run's calibration.",
+            description="Bias near integer flux in the flux device's unit; blank uses this Run's calibration, or draws only the map if there is none.",
         ),
         Field(allow_inf_nan=False),
     ] = None
@@ -98,7 +99,7 @@ class MuxFluxOptions:
         FieldMeta(
             label="Half-flux guess",
             unit="flux device unit",
-            description="Bias near half flux in the flux device's unit; leave it blank to use this Run's calibration.",
+            description="Bias near half flux in the flux device's unit; blank uses this Run's calibration, or draws only the map if there is none.",
         ),
         Field(allow_inf_nan=False),
     ] = None

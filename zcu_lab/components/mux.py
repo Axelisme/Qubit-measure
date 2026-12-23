@@ -1,10 +1,8 @@
 """Ordered resonator and optional qubit bindings for a mux module owner."""
 
-from typing import Annotated, Self
+from typing import Self
 
 from pydantic import (
-    BaseModel,
-    ConfigDict,
     Field,
     ValidationInfo,
     field_validator,
@@ -13,21 +11,20 @@ from pydantic import (
 from zcu_tools.cfg_model import DeviceName
 from zcu_tools.resources.entry.schema import validate_component_name
 
-from .base import BuiltinComponent
+from .base import BuiltinComponent, Channel, OpenWiringSchema
 
 
-class MuxWiringSchema(BaseModel):
+class MuxWiringSchema(OpenWiringSchema):
     """Mux generator and ordered tone ADCs, separate from pulse wiring.
 
-    None means wiring is not yet known; Forms require it before Run.
+    None means wiring is not yet known; Forms require it before Run. Keys the
+    user adds are kept, but the mux readout does not use them.
     """
-
-    model_config = ConfigDict(extra="forbid")
 
     gen_ch: int | None = Field(
         default=None, ge=0, strict=True, description="Mux generator channel, if known."
     )
-    ro_ch: list[Annotated[int, Field(ge=0, strict=True)]] | None = Field(
+    ro_ch: list[Channel] | None = Field(
         default=None,
         description="ADC channels aligned with group resonators; None means not yet wired.",
     )

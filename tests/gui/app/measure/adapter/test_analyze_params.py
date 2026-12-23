@@ -7,7 +7,6 @@ import pytest
 from pydantic import Field, TypeAdapter
 from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.cfg_model import FieldMeta
-from zcu_tools.gui.app.measure.adapter import ParamMeta
 from zcu_tools.gui.app.measure.adapter.analyze_params import (
     describe_analyze_params,
     reconstruct_params,
@@ -104,6 +103,29 @@ def test_describe_core_options_uses_field_metadata():
     ]
 
 
+def test_describe_reports_declared_unit_and_description():
+    @dataclass
+    class P:
+        cutoff: Annotated[
+            float | None,
+            FieldMeta(
+                label="Gain cutoff", unit="a.u.", description="Blank keeps every gain."
+            ),
+        ] = None
+
+    assert describe_analyze_params(P) == [
+        {
+            "name": "cutoff",
+            "type": "float",
+            "label": "Gain cutoff",
+            "optional": True,
+            "unit": "a.u.",
+            "description": "Blank keeps every gain.",
+            "default": None,
+        }
+    ]
+
+
 def test_describe_bool_field():
     @dataclass
     class P:
@@ -117,7 +139,7 @@ def test_describe_bool_field():
 def test_describe_literal_field():
     @dataclass
     class P:
-        mode: Annotated[Literal["a", "b"], ParamMeta(label="Mode")]
+        mode: Annotated[Literal["a", "b"], FieldMeta(label="Mode")]
 
     assert describe_analyze_params(P) == [
         {
@@ -198,7 +220,7 @@ def test_describe_optional_field():
 def test_describe_optional_annotated_keeps_meta_and_default():
     @dataclass
     class P:
-        t0: Annotated[float | None, ParamMeta(label="T0")] = None
+        t0: Annotated[float | None, FieldMeta(label="T0")] = None
 
     assert describe_analyze_params(P) == [
         {

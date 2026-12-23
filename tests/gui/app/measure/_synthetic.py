@@ -6,7 +6,13 @@ from typing import Annotated, Literal
 
 import numpy as np
 from numpy.typing import NDArray
-from zcu_tools.cfg_model import ArbWaveformCfg, ConfigBase, PulseSpec, Range
+from zcu_tools.cfg_model import (
+    ArbWaveformCfg,
+    ConfigBase,
+    FieldMeta,
+    PulseSpec,
+    Range,
+)
 from zcu_tools.core.waveform_format import validate_samples
 from zcu_tools.experiment import AxesSpec, ZSpec
 from zcu_tools.experiment.context import RunContext
@@ -18,7 +24,6 @@ from zcu_tools.gui.app.measure.adapter import (
     ArbAssetWriteback,
     ModuleWriteback,
     ParameterWriteback,
-    ParamMeta,
     WritebackItem,
     WritebackRequest,
 )
@@ -47,7 +52,7 @@ SampleRun = RunRecord[SampleCfg, SampleResult]
 
 @dataclass
 class SampleParams:
-    threshold: Annotated[float, ParamMeta(label="Threshold", decimals=2)] = 0.5
+    threshold: Annotated[float, FieldMeta(label="Threshold", decimals=2)] = 0.5
 
 
 @dataclass
@@ -184,7 +189,7 @@ ArbProposalAdapter = Adapter(
 
 @dataclass
 class ChoiceParams:
-    model_type: Annotated[Literal["hm", "t", "auto"], ParamMeta(label="Model")] = "hm"
+    model_type: Annotated[Literal["hm", "t", "auto"], FieldMeta(label="Model")] = "hm"
     fit_bg_amp_slope: bool = True
     fit_bg_phase_curvature: bool = False
     edelay_mode: Literal["auto", "manual"] = "auto"

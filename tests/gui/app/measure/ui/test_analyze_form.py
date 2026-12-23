@@ -11,7 +11,6 @@ from qtpy import QtWidgets
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QLineEdit
 from zcu_tools.cfg_model import FieldMeta
-from zcu_tools.gui.app.measure.adapter import ParamMeta
 from zcu_tools.gui.app.measure.ui.analyze_form import AnalyzeFormWidget
 from zcu_tools.gui.widgets.spinbox import TrimDoubleSpinBox
 
@@ -20,28 +19,28 @@ from tests.gui._user_input import ComponentDriver
 
 @dataclass
 class _TestParams:
-    threshold: Annotated[float, ParamMeta(label="Threshold", decimals=2)]
-    model: Annotated[Literal["a", "b"], ParamMeta(label="Model")]
+    threshold: Annotated[float, FieldMeta(label="Threshold", decimals=2)]
+    model: Annotated[Literal["a", "b"], FieldMeta(label="Model")]
 
 
 @dataclass
 class _OptionalParams:
-    t0: Annotated[float | None, ParamMeta(label="T0")] = None
+    t0: Annotated[float | None, FieldMeta(label="T0")] = None
 
 
 @dataclass
 class _OptionalIntParams:
-    t0: Annotated[int | None, ParamMeta(label="T0")] = None
+    t0: Annotated[int | None, FieldMeta(label="T0")] = None
 
 
 @dataclass
 class _CoreOptions:
     model: Annotated[Literal["lor", "sinc"], FieldMeta(label="Model type")] = "lor"
     cutoff: Annotated[float | None, FieldMeta(label="Gain cutoff")] = None
-    skip: Annotated[int, ParamMeta(label="Skip points")] = 2
+    skip: Annotated[int, FieldMeta(label="Skip points")] = 2
 
 
-def test_core_options_and_param_meta_share_visible_form(qapp, tmp_path: Path):
+def test_core_options_build_the_visible_form(qapp, tmp_path: Path):
     form = AnalyzeFormWidget()
     form.populate(_CoreOptions())
     form.resize(420, 160)
@@ -106,9 +105,52 @@ def test_choice_labels_name_the_options_without_changing_their_values(
         form.deleteLater()
 
 
+@dataclass
+class _DescribedOptions:
+    cutoff: Annotated[
+        float | None,
+        FieldMeta(
+            label="Gain cutoff", unit="a.u.", description="Blank keeps every gain."
+        ),
+    ] = None
+
+
+def test_unit_follows_the_input_and_description_stays_in_its_tooltip(
+    qapp, tmp_path: Path
+):
+    form = AnalyzeFormWidget()
+    form.populate(_DescribedOptions())
+    form.resize(420, 80)
+    form.show()
+    qapp.processEvents()
+    driver = ComponentDriver(form)
+
+    try:
+        labels = [w.text for w in driver.visible().widgets if w.kind == "QLabel"]
+        assert labels == ["Gain cutoff:", "a.u."]
+        assert driver.hover("Gain cutoff:") == "Blank keeps every gain."
+
+        driver.enter_text("Gain cutoff:", "-")
+        driver.screenshot(tmp_path / "described-invalid.png")
+        invalid = "Gain cutoff: Enter a valid float number.\n\nBlank keeps every gain."
+        assert driver.hover("-") == invalid
+        assert driver.hover("Gain cutoff:") == invalid
+
+        driver.enter_text("Gain cutoff:", "0.25")
+        assert driver.hover("0.25") == "Blank keeps every gain."
+        assert form.read_params() == _DescribedOptions(cutoff=0.25)
+    finally:
+        form.close()
+        form.deleteLater()
+
+
 @validated_dataclass(frozen=True)
 class _ConstrainedOptions:
-    skip: Annotated[int, FieldMeta(label="Skip points"), Field(ge=0)] = 0
+    skip: Annotated[
+        int,
+        FieldMeta(label="Skip points", description="Leading points left out."),
+        Field(ge=0),
+    ] = 0
 
 
 def test_constrained_options_show_error_and_recover(qapp, tmp_path: Path):
@@ -140,6 +182,10 @@ def test_constrained_options_show_error_and_recover(qapp, tmp_path: Path):
         assert "skip" in visible["analysisParameterError"].text
         assert "greater than or equal to 0" in visible["analysisParameterError"].text
         assert visible["publishedParams"].text == "No parameters published"
+        assert driver.hover("Skip points:") == (
+            "Skip points: Input should be greater than or equal to 0"
+            "\n\nLeading points left out."
+        )
         assert not next(
             item for item in driver.visible().widgets if item.text == "Analyze"
         ).enabled
@@ -149,6 +195,7 @@ def test_constrained_options_show_error_and_recover(qapp, tmp_path: Path):
         visible = {item.object_name: item for item in driver.visible().widgets}
         assert "analysisParameterError" not in visible
         assert visible["publishedParams"].text == "Published skip: 2"
+        assert driver.hover("Skip points:") == "Leading points left out."
         assert next(
             item for item in driver.visible().widgets if item.text == "Analyze"
         ).enabled

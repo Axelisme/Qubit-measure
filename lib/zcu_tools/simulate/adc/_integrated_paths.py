@@ -459,11 +459,9 @@ class IntegratedPaths(VacuumFields):
         rtol: float,
         atol: float,
         *,
-        reuse: RawLine | tuple[GridSums, ...] | None = None,
+        sums: tuple[GridSums, ...] | None = None,
     ) -> None:
-        line = reuse if isinstance(reuse, RawLine) else None
-        sums = reuse if isinstance(reuse, tuple) else None
-        super().__init__(model, pulses, grids, rtol, atol, line=line)
+        super().__init__(model, pulses, grids, rtol, atol)
         self._projected_rows: dict[tuple[int, int], NDArray[np.complex128]] = {}
         self.plans = (
             sums
@@ -615,27 +613,32 @@ _DRAW_INPUTS = (int64[::1], types.UniTuple(float64, 2), PATH_RATES_TYPE, types.n
 
 @warmup_njit("(_FLAT_MODES, _FLAT_GRID, *_PATH_STATE, complex128[::1])", nogil=True)
 def _jumped_sums(modes, grid, wave, step, output):
-    """Accumulate a wave's vacuum and two-mode memory prefix differences."""
+    """Accumulate a wave's vacuum sums less the memory its jumps left behind."""
     count = modes.decay.shape[1]
-    at_reference = np.empty(count, np.complex128)
-    weights = np.empty(count, np.complex128)
+    amplitudes = np.empty(count, np.complex128)
     for i, shot in enumerate(step.shots):
         state = wave.states[shot]
         left = wave.left[shot]
         first = np.searchsorted(grid.times, left)
         last = np.searchsorted(grid.times, step.right[i])
         if first != last:
-            # E(t-left) = E(t-reference) E(reference-left), at actual times.
-            np.dot(modes.inverse[state], wave.memory[shot], at_reference)
+            np.dot(modes.inverse[state], wave.memory[shot], amplitudes)
             rows = grid.memory[state]
+            memory = 0j
             for mode in range(count):
-                at_reference[mode] *= np.exp(
-                    -modes.decay[state, mode] * (grid.times[0] - left)
+                # Both tails start at or after the jump, so their factors only decay.
+                decay = modes.decay[state, mode]
+                segment = (
+                    np.exp(-decay * (grid.times[first] - left)) * rows[first, mode]
                 )
-                weights[mode] = rows[last, mode] - rows[first, mode]
-            output[shot] += (grid.vacuum[last, state] - grid.vacuum[first, state]) - (
-                weights @ at_reference
-            )
+                if last < len(grid.times):
+                    segment -= (
+                        np.exp(-decay * (grid.times[last] - left)) * rows[last, mode]
+                    )
+                memory += amplitudes[mode] * segment
+            output[shot] += (
+                grid.vacuum[last, state] - grid.vacuum[first, state]
+            ) - memory
 
 
 @warmup_njit("(*_FLAT_DRIVE, *_PATH_STATE)", nogil=True)
@@ -693,10 +696,10 @@ def _first_jump_memory(drive, wave, times, targets):
     "(Tuple(_FLAT_DRIVE), Tuple((_FLAT_MODES, UniTuple(_FLAT_GRID, 2))), *_DRAW_INPUTS)",
     nogil=True,
 )
-def _draw_flat_integrals(drive, prefixes, initial, window, rates, rng):
+def _draw_flat_integrals(drive, plan, initial, window, rates, rng):
     """Draw the original waves and integrate only the shots that jump."""
     a, v, pulse, coupling = drive
-    modes, tables = prefixes
+    modes, tables = plan
     start, end = window
     # Draw all waves and integrate jumped segments in one compiled call.
     steps = draw_waves(initial, start, end, rates, rng)
@@ -761,7 +764,7 @@ def _draw_unrotated(drive, read, initial, window, rates, rng):
             raise RuntimeError("readout paths produced nonfinite fields")
         values[shot, 0, 0] = value.real * gain
         values[shot, 0, 1] = -value.imag * gain
-    return steps, jumped, values
+    return steps, values
 
 
 class FlatRawPaths(VacuumFields):
@@ -773,39 +776,17 @@ class FlatRawPaths(VacuumFields):
     use exactly the same arithmetic as general raw evaluation.
     """
 
-    def prepare_prefixes(
+    def prepare_tables(
         self, driven_grid: DrivenGrid | None = None, *, cached: FlatTables | None = None
     ) -> bool:
-        """Build read tables if the two-mode factorization is well conditioned."""
-        first_sample = min(float(times[0]) for times in self.times)
-        span = self.end - min(first_sample, self.start)
-        decomposition = self.line.modes
-        if decomposition is None:
+        """Build or adopt read tables. Return False if they need general sums."""
+        modes = self.line.modes
+        if modes is None:
             return False
-        self.modes, condition = decomposition
-        # A contributing segment starts no later than its last sample. A jump
-        # before the first sample only decays on the way to that reference;
-        # even if the reference precedes the pulse, backtracking stays in the grid.
-        decay_max = float(np.max(self.modes.decay.real))
-        growth_logs = [decay_max * float(t[-1] - t[0]) for t in self.times]
-        # In the cavity basis, V exp(decay * dt) V^-1 can amplify by condition
-        # times the modal growth. Keep the exp(8) cap in that basis as well.
-        basis_growth = float(np.log(condition))
-        if not all(
-            np.isfinite(growth) and basis_growth + growth <= 8 for growth in growth_logs
-        ):
-            return False
-        # A memory term uses V and V^-1 once, with diagonal factors in between,
-        # so the change of basis costs one condition factor in the margin.
-        margins = [
-            condition * self._roundoff(read, span, growth)
-            for read, growth in enumerate(growth_logs)
-        ]
-        if not all(0 <= margin < 0.5 for margin in margins):
-            return False
+        self.modes = modes
         if cached is None:
             tables, means = [], []
-            for read in range(len(margins)):
+            for read in range(len(self.grids)):
                 built = self._make_table(read, driven_grid)
                 if built is None:
                     return False
@@ -814,7 +795,6 @@ class FlatRawPaths(VacuumFields):
                 means.append(mean)
             cached = FlatTables(tuple(tables), tuple(means))
         self.tables, self.means = cached
-        self.margins = np.array(margins)
         (pulse,) = self.pulses
         self.drive = (
             pulse.start_ns,
@@ -823,41 +803,6 @@ class FlatRawPaths(VacuumFields):
             2 * np.pi * (pulse.frequency_ghz - self.model.reference_frequency_ghz),
         )
         return True
-
-    def _roundoff(self, read: int, span: float, growth_log: float) -> float:
-        """Conservative roundoff budget for changing the memory-sum factorization."""
-        (pulse,) = self.pulses
-        grid = self.grids[read]
-        driven = max(0.0, min(self.end, pulse.end_ns) - self.start)
-        # Contractivity gives ||field|| <= |drive| * driven * ||v||. Also,
-        # completing the square in the port term gives E' <= -loss*E + |drive|²/2
-        # for E = ||field||², in every state, with the field continuous at jumps.
-        loss = float(np.min(self.model.kappa_internal_per_ns))
-        energy_time = min(driven, 1 / loss) if loss > 0 else driven
-        field = abs(pulse.amplitude) * min(
-            driven * np.linalg.norm(self.v), np.sqrt(energy_time / 2)
-        )
-        # The vacuum and path fields each obey this bound; their difference
-        # can have twice the amplitude. After the drive both are contractive.
-        envelope = abs(pulse.amplitude) + 2 * field * np.linalg.norm(self.scattering)
-        count = len(grid.times_ns)
-        omega = 2 * np.pi * grid.detuning_ghz(self.model.reference_frequency_ghz)
-        # Uniform sums advance from the first sample's oscillator, while the
-        # prefix uses absolute phases. Bound rounding before subtraction:
-        # omega*t and phase can be large even when their difference is small.
-        phase_work = abs(omega) * np.max(np.abs(grid.times_ns)) + abs(grid.phase_rad)
-        # At most one nonempty segment contributes per sample. Keep the full
-        # propagation span for the exponential arguments, not just the window.
-        work = count + span * np.max(np.abs(self.a)) + phase_work
-        return float(
-            32
-            * np.finfo(float).eps
-            * work
-            * np.exp(growth_log)
-            * count
-            * envelope
-            * abs(self.model.receiver.gain)
-        )
 
     def _driven_grid_fields(
         self, times: RealArray, memo: DrivenGrid | None
@@ -928,7 +873,7 @@ class FlatRawPaths(VacuumFields):
             # The general observer reports nonfinite fields only for drawn states.
             return None
         mean = self.iq(outgoing, len(times))
-        memory = self.line.memory_prefix(self.modes, times, oscillator)
+        memory = self.line.memory_tails(self.modes, times, oscillator)
         return FlatGrid(times, vacuum, memory), mean
 
     def draw_flat(
@@ -937,16 +882,14 @@ class FlatRawPaths(VacuumFields):
         end: float,
         rates: PathRates,
         rng: np.random.Generator,
-    ) -> tuple[RealArray, JumpPaths, NDArray[np.int64]]:
-        """Draw paths and return noiseless (shot, read, IQ) and jumped shot indices."""
+    ) -> tuple[RealArray, JumpPaths]:
+        """Draw paths and return them after the noiseless (shot, read, IQ) sums."""
         drive = self.a, self.v, self.drive, self.couplings[0]
         window = float(self.start), end
         if len(self.tables) == 1 and self.line.real_gain is not None:
             read = self.modes, self.tables, self.means[0], self.line.real_gain
-            steps, jumped, values = _draw_unrotated(
-                drive, read, initial, window, rates, rng
-            )
-            return values, JumpPaths(initial, self.start, tuple(steps)), jumped
+            steps, values = _draw_unrotated(drive, read, initial, window, rates, rng)
+            return values, JumpPaths(initial, self.start, tuple(steps))
         steps, jumped, outgoing = _draw_flat_integrals(
             drive, (self.modes, self.tables), initial, window, rates, rng
         )
@@ -961,4 +904,4 @@ class FlatRawPaths(VacuumFields):
                 zip(self.tables, outgoing, strict=True)
             ):
                 values[jumped, read] = self.iq(sums, len(grid.times))
-        return values, paths, jumped
+        return values, paths

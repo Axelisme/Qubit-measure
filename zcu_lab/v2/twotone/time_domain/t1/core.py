@@ -65,7 +65,9 @@ class T1AnalyzeOptions:
     """Fit one or two decays after skipping a nonnegative number of leading points."""
 
     dual_exp: Annotated[bool, FieldMeta(label="Dual exponential")] = False
-    skip: Annotated[int, FieldMeta(label="Skip leading points"), Field(ge=0)] = 0
+    skip: Annotated[
+        int, FieldMeta(label="Skip leading points", unit="count"), Field(ge=0)
+    ] = 0
 
 
 @dataclass(frozen=True)

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, TypeAlias
 
+from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -11,7 +12,6 @@ from zcu_tools.gui.app.measure.adapter import (
     Analysis,
     AnalyzeRequest,
     Guide,
-    ParamMeta,
 )
 from zcu_tools.plotting.plots import Plots
 
@@ -34,7 +34,7 @@ MistPowerRunResult: TypeAlias = RunRecord[PowerCfg, PowerResult]
 class MistPowerAnalyzeParams:
     """MIST plot settings; log_scale uses a logarithmic gain/photon-number axis."""
 
-    log_scale: Annotated[bool, ParamMeta(label="Logarithmic x-axis")] = False
+    log_scale: Annotated[bool, FieldMeta(label="Logarithmic x-axis")] = False
 
 
 def _analyze(

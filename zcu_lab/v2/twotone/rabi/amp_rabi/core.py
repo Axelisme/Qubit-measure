@@ -65,7 +65,15 @@ class AmpRabiResult:
 
 @validated_dataclass(frozen=True)
 class AmpRabiAnalyzeOptions:
-    skip: Annotated[int, FieldMeta(label="Skip points"), Field(ge=0)] = 0
+    skip: Annotated[
+        int,
+        FieldMeta(
+            label="Skip points",
+            unit="count",
+            description="Leave this many leading points out of the fit.",
+        ),
+        Field(ge=0),
+    ] = 0
 
 
 @dataclass(frozen=True)

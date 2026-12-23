@@ -45,11 +45,11 @@ class StirapAmplitudeInputs(RecipeInputs):
     stokes_stop: float = Field(description="Set Stokes gain › Stop (a.u.).")
     stokes_n: int = Field(ge=2, description="Set Stokes gain › Expts (count).")
     pump_ch: int | None | Keep = Field(
-        KEEP, description="Set Pump generator (channel)."
+        KEEP, description="Set Pump generator (channel); a new tab starts blank."
     )
     stokes_ch: int | None | Keep = Field(
         KEEP,
-        description="Set Stokes generator (channel).",
+        description="Set Stokes generator (channel); a new tab starts blank.",
     )
     pump_waveform_ref: str | None | Keep = Field(
         KEEP,

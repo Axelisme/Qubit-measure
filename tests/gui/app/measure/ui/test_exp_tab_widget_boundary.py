@@ -17,12 +17,12 @@ from qtpy.QtWidgets import (
     QPushButton,
     QTabWidget,
 )
+from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment.artifacts import ArtifactRef
 from zcu_tools.gui.app.measure.adapter import (
     AdapterCapabilities,
     AnalysisMode,
     ParameterWriteback,
-    ParamMeta,
 )
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.services import (
@@ -613,7 +613,7 @@ def _tab(window: MainWindow, tab_id: str) -> ExpTabWidget:
 
 @dataclass
 class _OptionalFitParams:
-    delay: Annotated[float | None, ParamMeta(label="Delay")] = None
+    delay: Annotated[float | None, FieldMeta(label="Delay")] = None
 
 
 def test_optional_invalid_input_disables_fit_and_shows_recoverable_error(

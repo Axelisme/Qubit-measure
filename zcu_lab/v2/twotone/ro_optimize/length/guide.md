@@ -19,7 +19,7 @@ SNR is the distance between the nominal g/e IQ centroids divided by their pooled
 
 Both plots show measured SNR versus ADC window (µs) on a logarithmic axis with decimal ticks. Analyze marks the chosen window with a red dashed line. No shot SEM or pointwise SNR uncertainty is shown. Repeat nearby windows if small score differences would change the choice.
 
-**Smooth method** and **Smooth strength** affect selection, not the raw measured values. Strength scales the wavelet threshold or sets Gaussian width in sample steps. If you stop before the first full round, Analyze reports that there is no complete sweep and makes no writeback proposal. Otherwise, any missing scores enter smoothing as zeros.
+**Smooth method** and **Smooth strength** affect selection, not the raw measured values. Strength scales the wavelet threshold or sets the Gaussian σ in sample steps. If you stop before the first full round, Analyze reports that there is no complete sweep and makes no writeback proposal. Otherwise, any missing scores enter smoothing as zeros.
 
 Leave **Duration t0 (µs)** blank or zero to maximize selection SNR. Enter a positive fixed time overhead to maximize SNR / √(ADC window + t0) instead. A smaller positive t0 favors shorter windows more strongly. The title reports the objective and the SNR at the chosen window.
 

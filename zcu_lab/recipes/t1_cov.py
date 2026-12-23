@@ -61,7 +61,7 @@ class T1CovInputs(RecipeInputs):
     )
     skip: int | None | Keep = Field(
         KEEP,
-        description="Skip leading points. Analysis only; omitted keeps value, null passes to owner.",
+        description="Skip leading points (count). Analysis only; omitted keeps value, null passes to owner.",
     )
 
 
