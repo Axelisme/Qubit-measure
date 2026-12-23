@@ -214,26 +214,6 @@ FTF_MODEL: dict[str, JsonValue] = {
         "g_f1_f2_ghz": 0.055,
         "temperature_k": 0.05,
     },
-    "design": {
-        "Q1": {
-            "ej_ghz": 6.1,
-            "ec_ghz": 1.45,
-            "el_ghz": 0.78,
-            "flux_unit": "A",
-            "flux_half": 0.0002,
-            "flux_period": 0.008,
-            "flux_bias": 0.0,
-        },
-        "Q2": {
-            "ej_ghz": 5.6,
-            "ec_ghz": 1.35,
-            "el_ghz": 0.6,
-            "flux_unit": "A",
-            "flux_half": 0.0001,
-            "flux_period": 0.0084,
-            "flux_bias": 0.0,
-        },
-    },
     "dc_bias": {
         "offset_phi0": {"f1": 0.48, "coupler": 0.2, "f2": 0.49},
         "sources": {

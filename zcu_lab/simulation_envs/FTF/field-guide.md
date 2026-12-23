@@ -58,7 +58,6 @@ numerics: # Basis sizes, solver accuracy and root RNG seed.
 | `version` | 格式版本，只接受整數 `2`，無單位 | 必填；v1 不相容，字串 `"2"` 也不接受 |
 | `chip` | 物理電路 record，見下一節 | 必填 |
 | `drift` | 選填的 `f1`、`coupler`、`f2` 損耗漂移 record，見 [Drift](#drift跨-acquisition-損耗漂移) | 省略或 `null` 關閉 |
-| `design` | 舊檔的標稱初猜；現在沒有程式讀取 | 省略即可。舊檔留著仍可載入，內容照舊驗證 |
 | `dc_bias` | 靜態磁通 offset 與具名電源 record | 必填 |
 | `drive_lines` | 名稱到 charge/flux drive line 的 map | 可省略或填 `{}`，都停用 drive 控制；不可填 `null` |
 | `flux_lines` | 選填的 `f1`、`coupler`、`f2` fast-flux routes | 省略或 `{}` 不宣告 pulsed flux；各迴路可省略或 `null`；頂層不可填 `null` |

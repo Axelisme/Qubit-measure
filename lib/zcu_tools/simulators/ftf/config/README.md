@@ -13,7 +13,6 @@
 | 要查的設定 | 契約 |
 | --- | --- |
 | `chip`、`dc_bias` | [`Chip`、`DCBias`、`DCSource`、`LoopMap`](schema.py) 定義電路、具名 A/V 電源、限值與三迴路的校準。 |
-| `design` | [`FluxoniumDesign`](schema.py) 舊檔的標稱初猜，只驗證，沒有程式讀取；保留是為了讓舊檔仍可載入。 |
 | `drift` | [`FTFDrift`、`SquidDrift`、`FTFSettings.drift_losses`](schema.py) 定義可漂移的損耗和正初值前提；時鐘與 truth 檔在[環境的損耗漂移](../environment/README.md#acquisition-clock-and-loss-drift)。 |
 | `drive_lines`、`flux_lines` | [`DriveLine`、`FTFFluxLines`](schema.py) 分開固定 DC 的微波校準與序列內的時變磁通校準。 |
 | `readout` | [`Readout`、`MuxReadoutSource`、`Resonator`](schema.py) 分開 pulse、選填 mux、接收校準與物理共用線路。`Readout.receivers` 的順序是 pulse 接著 mux 設定順序，不是取數輸出順序。 |
