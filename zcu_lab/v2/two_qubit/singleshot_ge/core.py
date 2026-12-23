@@ -210,18 +210,18 @@ def _fit_qubit(signals: NDArray[np.complex128], qubit: int) -> QubitReadout | st
     if missing := [name for name in PREPARATIONS if name not in means]:
         return f"no kept shots after preparing {', '.join(missing)}"
     try:
-        fidelity, populations, fit = singleshot_ge_analysis((g_shots, e_shots))
+        fit = singleshot_ge_analysis((g_shots, e_shots))
     except GENumericalError as exc:
         return f"GE fit failed: {exc}"
-    g_center, e_center = fit["g_center"], fit["e_center"]
+    g_center, e_center = fit.g_center, fit.e_center
     try:
         confusion = calc_confusion_matrix(
             (g_shots, e_shots),
             GECalibration(
                 g_center=g_center,
                 e_center=e_center,
-                init_pops=populations,
-                sigma=fit["s"],
+                init_pops=fit.populations,
+                sigma=fit.width,
             ),
             radius=None,
             consider_other=False,
@@ -234,14 +234,14 @@ def _fit_qubit(signals: NDArray[np.complex128], qubit: int) -> QubitReadout | st
         [abs(means[other_e] - means[other_g]) for other_g, other_e in pairs]
     )
     return QubitReadout(
-        fidelity=fidelity,
+        fidelity=fit.fidelity,
         g_center=g_center,
         e_center=e_center,
         radius=confusion.radius,
         confusion_matrix=confusion.matrix,
         condition_number=confusion.condition_number,
         center_shift=float(shift / abs(e_center - g_center)),
-        fit_quality=fit["fit_quality"],
+        fit_quality=fit.fit_quality,
     )
 
 

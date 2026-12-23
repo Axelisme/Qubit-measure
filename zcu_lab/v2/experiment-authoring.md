@@ -192,7 +192,7 @@ Live artists 與多面板格式依 [support README](support/README.md#即時圖�
 ## 目錄佈局
 
 Leaf 位置與附件見 [套件 README](README.md)。量測核心與 GUI 分離，import 邊界依 [風格指南](experiment-style.md#5-自查)。
-跨實驗 singleshot 數值 helpers 放 `support/singleshot/`，reset fit 與 JPA optimizer 留在各自 leaf。
+跨實驗 singleshot 的數值 helpers 與單格畫圖工具放 `support/singleshot/`，reset fit 與 JPA optimizer 留在各自 leaf。
 通用 runtime 與量化工具放框架。儀器角色 helper 位於 `support/device.py`，見 [device 操作](support/README.md#實驗角色與-device-操作)。
 
 ## 實驗特有的分析與保存
