@@ -190,6 +190,17 @@ def read_capture_metadata(record: FrozenRecord) -> CaptureMetadata:
     }
 
 
+def record_gate_builds(
+    items: Sequence[CaptureMetadata] | None, *, telemetry: bool
+) -> dict[str, float] | None:
+    """Return the shared gate timer sink for one captured, measured evolve."""
+    if not items or not telemetry:
+        return None
+    builds: dict[str, float] = {}
+    items[0]["gate_build_cpu_s"] = builds
+    return builds
+
+
 def record_guard_counts(
     items: Sequence[CaptureMetadata] | None, paths: PathDiagnostics
 ) -> None:

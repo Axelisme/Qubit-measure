@@ -25,7 +25,7 @@ from .evolution import (
     SampledRWAProbeMemo,
     TimelineBatch,
 )
-from .evolution._capture import CaptureRun, record_guard_counts
+from .evolution._capture import CaptureRun, record_gate_builds, record_guard_counts
 from .evolution._deferred_dispatch import TimelineSelector
 from .evolution._dispatch import classify, populate_work_plan
 from .evolution._dop853_dispatch import with_opencl
@@ -202,10 +202,9 @@ def evolve(
             )
         ) as work_plan:
             work_plan.routing.enabled = telemetry
-            if captured and telemetry:
-                builds: dict[str, float] = {}
-                captured[0]["gate_build_cpu_s"] = builds
-                work_plan.routing.gate_build_cpu_s = builds
+            work_plan.routing.gate_build_cpu_s = record_gate_builds(
+                captured, telemetry=telemetry
+            )
             populate_work_plan(
                 geometry.table, planned, work_plan, budget, cancel=cancel
             )
