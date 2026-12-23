@@ -103,7 +103,7 @@ FTF 用 PFB 篩選前的物理 tones 呼叫 [ADC 殘場診斷](../../../simulate
 
 [`evolve_projection_chain`](cavity.py) 將首次讀出起點的 DC 布居交給 ADC。兩次讀出之間，FTF 取[第一個控制時刻](../../../simulate/evolution/README.md#public-entry-points)與第一個非零未觸發腔音起點中較早的一個作交界。兩者都沒有時，交界就是下一讀起點。在交界前，FTF 用 ADC 的跳躍率閉式解與觸發讀出的 MIST 推進布居，不送選路。若磁通在讀出起點尚未回 DC，續算從該起點開始，自由時間為零。
 
-交界早於下一讀時，FTF 用交界布居套 `projection_weight_floor`。保留的 DC 能態各從 rank-1 density 續算到下一讀。略過的列使用單位矩陣，設零門檻則保留全部態。不需續算的間隔不套門檻。FTF 將自由時間與交界後的轉移列交給 [ADC 投影鏈](../../../simulate/adc/README.md#projection-chain-sampling)，由 ADC 計算整段的表並在逐發路徑接續跳躍。FTF 不用 IQ 分類來定態。終端單讀若遇非法布居，記 `FTFNumericUse.rejected_rows` 並拋 `PopulationValidationError`。
+交界早於下一讀時，FTF 用交界布居套 `projection_weight_floor`。保留的 DC 能態各從 rank-1 density 續算到下一讀。略過的列使用單位矩陣，設零門檻則保留全部態。不需續算的間隔不套門檻。每個點獨立選態，同一投影層的各點每次各送一個待算 span 給同一次 `routing.evolve`，不要求起訖相同。下一段沿用各自的 density 與末場。只在這次 evolve 內共用 gate。FTF 將自由時間與交界後的轉移列交給 [ADC 投影鏈](../../../simulate/adc/README.md#projection-chain-sampling)，由 ADC 計算整段的表並在逐發路徑接續跳躍。FTF 不用 IQ 分類來定態。終端單讀若遇非法布居，記 `FTFNumericUse.rejected_rows` 並拋 `PopulationValidationError`。
 
 固定初態和未剪枝的轉移列時，各層 `ftf.projection_identity_weight` 的和是剪枝所致路徑總變差的上界。不需續算的間隔貢獻為零；此界不含求解或 I/Q 模型誤差。見[投影 floor 的總變差界](../../../../../docs/discussions/2026-11-17-projection-markov-chain-readout.md)及 [FTF 同模型 floor 對照](../../../../../docs/discussions/2026-11-22-ftf-projection-weight-floor.md#markov-接替後驗的是什麼)。
 
@@ -165,7 +165,9 @@ FTF 在建各投影轉移層及推進一個 span 的各 node 前查 Stop。收�
 
 ### Debug capture
 
-由 `numerics.debug_capture` 開啟，不需要同時開 telemetry。[Simulators〈Debug capture〉](../../README.md#debug-capture) 定義 manifest 的格式、有效設定與失敗時的記錄。FTF 在 `metadata.ftf.projective_spans` 用 Engine `capture_id` 對回 C-order `point`、絕對 `span_ns`、`round_index` 和來源 `event_index`。`nodes` 將十進位字串的 Engine row ID 對到 DC 能態索引。首次投影前，event 與態都是 `null`。自由時間沒有 Engine capture。Row ID 可能在不同 span 或輪次重現，先查 capture ID；重用 preparation 不新增 evolve 的記錄。
+由 `numerics.debug_capture` 開啟，不需要同時開 telemetry。[Simulators〈Debug capture〉](../../README.md#debug-capture) 定義 manifest 的格式、有效設定與失敗時的記錄。FTF 在 `metadata.ftf.projective_spans` 用 Engine `capture_id` 查一次合批的 `round_index`、總列數 `size` 和設定的 `floor`。`nodes` 用十進位字串的 Engine row ID 查 C-order `point`、絕對 `span_ns`、來源 `event_index`、DC 能態 `state` 和交界權重 `weight`。首次投影前，event 與態都是 `null`，權重為 1。
+
+求解成功時，`planning_cpu_s` 記 caller 建 geometry 和 WorkPlan 的 CPU 秒。`families` 按算法列 `prepare_cpu_s` 和 `apply_cpu_s`，前者含 guard、建 gate 與輸入綁定，後者是播放時間。診斷時即使未開 JSONL 也收集這些數字。用 [Engine capture](../../../simulate/evolution/README.md#engine-capture) 的 `routes` 和 `gate_plays` 查實際選路與 gate 用量。自由時間沒有 Engine capture。Row ID 可能在不同 span 或輪次重現，先查 capture ID；重用 preparation 不新增 evolve 的記錄。
 
 <a id="routing-telemetry"></a>
 

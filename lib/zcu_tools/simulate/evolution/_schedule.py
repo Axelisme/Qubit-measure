@@ -841,10 +841,7 @@ class _Chunk:
             point = schedule.geometry.points[self.table.timeline[rows[0]]]
             raise RuntimeError(f"point {point} segment {rows[0]}: {error}") from error
         capture = schedule.selector.capture
-        if capture is not None and binding.kernel.name in (
-            "single_tone_gate",
-            "multitone_gate",
-        ):
+        if capture is not None:
             capture.gate_plays(
                 binding.kernel.name, rows, binding.payload.keys, self.key[rows]
             )

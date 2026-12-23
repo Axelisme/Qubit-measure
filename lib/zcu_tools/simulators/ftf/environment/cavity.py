@@ -276,6 +276,31 @@ class _LayerWork:
     steps: range
 
 
+def _projective_failure(
+    active: Sequence[tuple[_LayerWork, int]], error: NoValidKernel
+) -> NoValidKernel:
+    """Translate only failing Engine rows to their acquisition points and states."""
+    locations = {}
+    for item, step in active:
+        layer = item.layer
+        states = [
+            state for row, (state, _) in layer.nodes.items() if row in error.points
+        ]
+        if states:
+            start, end = item.timeline.spans[0][step]
+            locations[layer.point] = (
+                f"FTF projective point {layer.point} span [{start:g}, {end:g}] ns "
+                f"event {layer.event} states {states}"
+            )
+    return NoValidKernel(
+        f"{'; '.join(locations.values())}: {error}",
+        domain=error.domain,
+        points=tuple(locations),
+        segments=error.segments,
+        attempted=error.attempted,
+    )
+
+
 @dataclass
 class _ChainSolves:
     engine: Engine
@@ -408,27 +433,7 @@ class _ChainSolves:
             except Cancelled:
                 raise
             except NoValidKernel as error:
-                locations = {}
-                for item, step in active:
-                    layer = item.layer
-                    states = [
-                        state
-                        for row, (state, _) in layer.nodes.items()
-                        if row in error.points
-                    ]
-                    if states:
-                        start, end = item.timeline.spans[0][step]
-                        locations[layer.point] = (
-                            f"FTF projective point {layer.point} span [{start:g}, {end:g}] ns "
-                            f"event {layer.event} states {states}"
-                        )
-                raise NoValidKernel(
-                    f"{'; '.join(locations.values())}: {error}",
-                    domain=error.domain,
-                    points=tuple(locations),
-                    segments=error.segments,
-                    attempted=error.attempted,
-                ) from error
+                raise _projective_failure(active, error) from error
             except Exception as error:
                 for item, step in active:
                     layer = item.layer
@@ -583,6 +588,24 @@ def _project_chain_point(
     )
 
 
+def _solve_layers(
+    solves: _ChainSolves, chains: Sequence[Iterator[_LayerWork | _PointChain]]
+) -> list[_PointChain]:
+    """Finish each layer across all points before resuming the point chains."""
+    rows = []
+    # Plan topology guarantees the same number of reads, not equal span counts.
+    for wave in zip(*chains, strict=True):
+        work = []
+        for part in wave:
+            if isinstance(part, _PointChain):
+                rows.append(part)
+            else:
+                work.append(part)
+        if work:
+            solves.advance(work)
+    return rows
+
+
 def evolve_projection_chain(
     engine: Engine,
     plans: tuple[FTFTemplatePlan, ...],
@@ -649,17 +672,7 @@ def evolve_projection_chain(
                         boundaries,
                     )
                 )
-        rows = []
-        # Plan topology guarantees the same number of reads, not equal span counts.
-        for wave in zip(*chains, strict=True):
-            work = []
-            for part in wave:
-                if isinstance(part, _PointChain):
-                    rows.append(part)
-                else:
-                    work.append(part)
-            if work:
-                solves.advance(work)
+        rows = _solve_layers(solves, chains)
     finally:
         cache.clear()
     paths = _point_paths(

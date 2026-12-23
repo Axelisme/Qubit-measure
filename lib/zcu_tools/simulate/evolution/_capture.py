@@ -353,6 +353,8 @@ class CaptureRun:
         indices: NDArray[np.int64],
     ) -> None:
         """Count executed gate rows against their original input batches."""
+        if family not in ("single_tone_gate", "multitone_gate"):
+            return
         with self._play_lock:
             for row, index in zip(rows, indices, strict=True):
                 origin = self.keys[row]
