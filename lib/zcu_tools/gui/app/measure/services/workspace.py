@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -19,6 +20,8 @@ from .workspace_types import WorkspaceSnapshot, WorkspaceTab
 
 if TYPE_CHECKING:
     from .ports import TabLifecyclePort
+
+logger = logging.getLogger(__name__)
 
 
 class WorkspaceService:
@@ -114,7 +117,8 @@ class WorkspaceService:
     def apply_session(self, session: WorkspaceSnapshot) -> RestoreReport:
         """Create fresh resources and recursively restore shared FormInput JSON.
 
-        Per-tab preparation failures are rejected_tabs; other tabs still restore.
+        Any failure to prepare one tab is logged and listed in rejected_tabs;
+        other tabs still restore.
         Successfully restored tabs report discarded raw/selection paths through dropped_inputs.
         Call on the owner thread for live reload, not process startup. Ordinary
         unfinished/invalid input remains editable. The caller owns the detached
@@ -128,7 +132,9 @@ class WorkspaceService:
                 tab_id = self._tabs.new_tab(
                     persisted_tab.adapter_name, from_dict=persisted_tab
                 )
-            except (KeyError, ValueError, TypeError) as exc:
+            except Exception as exc:
+                # Experiment code may raise anything; one tab must not lose the others.
+                logger.exception("Cannot restore tab %s", persisted_tab.adapter_name)
                 rejected.append(
                     RestoreIssue(
                         persisted_tab.adapter_name, f"Cannot restore form ({exc})"

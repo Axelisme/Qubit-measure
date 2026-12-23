@@ -13,7 +13,7 @@ from zcu_tools.gui.app.measure.adapter import (
 )
 from zcu_tools.gui.app.measure.catalog import CatalogReloadError, ExperimentAccess
 from zcu_tools.gui.app.measure.events.tab import TabClosedPayload
-from zcu_tools.gui.app.measure.registry import Registry
+from zcu_tools.gui.app.measure.registry import RegisteredAdapter, Registry
 from zcu_tools.gui.app.measure.services.experiment_reload import ExperimentReloadService
 from zcu_tools.gui.app.measure.services.tab import TabService
 from zcu_tools.gui.app.measure.services.tab_control import TabControlFacet
@@ -293,31 +293,49 @@ def test_invalid_defaults_are_reported_without_discarding_other_tabs(app: App) -
     assert app.reload.skipped_count == 1
 
 
-@pytest.mark.parametrize("fixed", [True, False])
-def test_reload_rebuilds_a_tab_without_a_form_from_defaults(
-    app: App, fixed: bool
-) -> None:
+def open_tab_beside_one_without_a_form(app: App) -> RegisteredAdapter:
+    """Open an edited demo tab and a history tab whose experiment has a bug."""
+
     def fail(ctx: FormContext) -> Form[ReloadCfg]:
         del ctx
-        raise ValueError("source is missing")
+        raise AttributeError("experiment bug")
 
-    formless = Adapter(
+    broken = Adapter(
         spec=OldAdapter.spec, make_form=fail, run=OldAdapter.run, guide=None
     )
-    app.registry.register("history", formless)
-    app.loader.candidate.register("history", NewAdapter if fixed else formless)
+    app.registry.register("history", broken)
     normal = app.controls.new_tab("demo")
     app.state.get_tab(normal).cfg.write({("knob",): 99})
     app.controls.open_tab_from_file("history", "old.h5")
+    return broken
+
+
+def open_knobs(app: App) -> list[object]:
+    return [tab.cfg.input.data["knob"] for tab in app.state.tabs.values()]
+
+
+def test_reload_rebuilds_a_tab_without_a_form_from_defaults(app: App) -> None:
+    open_tab_beside_one_without_a_form(app)
+    app.loader.candidate.register("history", NewAdapter)
 
     report = app.reload.reload_confirmed(app.reload.prepare_reload())
 
-    knobs = [tab.cfg.input.data["knob"] for tab in app.state.tabs.values()]
-    assert knobs == ([99, 7] if fixed else [99])
-    assert [issue.subject for issue in report.rejected_tabs] == (
-        [] if fixed else ["history"]
-    )
-    assert app.reload.skipped_count == (0 if fixed else 1)
+    assert report.rejected_tabs == ()
+    assert open_knobs(app) == [99, 7]
+
+
+def test_reload_keeps_other_tabs_when_an_experiment_still_cannot_build_its_form(
+    app: App,
+) -> None:
+    broken = open_tab_beside_one_without_a_form(app)
+    app.loader.candidate.register("history", broken)
+
+    report = app.reload.reload_confirmed(app.reload.prepare_reload())
+
+    assert [issue.subject for issue in report.rejected_tabs] == ["history"]
+    assert "experiment bug" in report.rejected_tabs[0].message
+    assert open_knobs(app) == [99]
+    assert app.reload.skipped_count == 1
 
 
 def test_driving_gate_and_nested_reload_are_blocked_during_import(app: App) -> None:
