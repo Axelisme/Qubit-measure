@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 from collections.abc import Generator
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -18,6 +19,7 @@ from zcu_tools.simulate.boundary import (
     ReadoutWindow,
     RoundRequest,
 )
+from zcu_tools.simulators.single_fluxonium.config import parse_single_fluxonium
 
 from tests.core._simulation import TIME_BASE, tick_tuple, ticks
 from tests.program._profiles import profile_soccfg
@@ -105,6 +107,48 @@ def test_source_refreshes_model_and_plan_for_live_dc_and_waveform_content() -> N
             source.snapshot()
     with pytest.raises(RuntimeError, match="closed"):
         source.model_facts(first)
+
+
+def test_photon_model_identifies_every_input_that_moves_population() -> None:
+    with source_environment() as (source, bias, config):
+        document = config.model_dump(mode="json")
+        document["chip"]["temperature_k"] = 0.02
+        document["chip"]["qubit"].update(q_cap=1e6, q_ind=1e8, xqp=1e-7, aphi=1e-6)
+        document["readout"]["resonator"]["charge_coefficient_ghz"] = 0.05
+
+        def key(path: str = "chip.temperature_k", value: float = 0.02) -> bytes:
+            *parents, name = path.split(".")
+            section = changed = deepcopy(document)
+            for parent in parents:
+                section = section[parent]
+            section[name] = value
+            source.settings = parse_single_fluxonium(changed)
+            return source.model_facts(source.snapshot()).photon_model.content_key
+
+        original = key()
+        moved = [
+            key("chip.temperature_k", 0.021),
+            key("chip.qubit.q_cap", 2e6),
+            key("chip.qubit.q_ind", 2e8),
+            key("chip.qubit.xqp", 2e-7),
+            key("readout.resonator.frequency_ghz", 7.01),
+            key("readout.resonator.charge_coefficient_ghz", 0.051),
+            key("readout.resonator.kappa_internal_mhz", 0.1),
+            key("numerics.truncation.levels", 3),
+        ]
+        bias.set_value(0.01)
+        moved.append(key())
+        assert len({original, *moved}) == 1 + len(moved)
+
+        bias.set_value(0)
+        # Calibration, controls and pure dephasing leave populations alone.
+        assert {
+            key("chip.qubit.aphi", 2e-6),
+            key("readout.resonator.thermal_occupation", 0.01),
+            key("readout.drive.input_per_gain", 20),
+            key("readout.adc.gain", 2),
+            key("drive_lines.mw.charge_drive_ghz_per_gain.real", 0.2),
+        } == {original}
 
 
 def test_builder_binds_control_generators_and_live_dc_with_single_cavity_readout() -> (

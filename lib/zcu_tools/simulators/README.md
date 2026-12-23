@@ -41,11 +41,11 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 各 source 的 `preparation_cache` 可讀取 `builds`（查無準備的次數）、`hits`（找到準備的次數，含重新比價未通過的命中）、`resident_bytes`（目前占用位元組），並可在呼叫之間調整 `max_bytes`。快取容量不限制程序總記憶體。
 
-依 [ADC 的數值留存規則](../../../docs/adr/0094-simulation-readout.md#integrated-raw)，準備優先占用額度，剩餘空間全部可供 [ADC 事件表](../simulate/adc/README.md#integrated-raw-shots)使用，不另設上限。事件表按 LRU 淘汰，單筆放不下就略過。準備增長或調低預算時縮減事件表，關閉環境時清空。事件表不計入準備本身的 `resident_bytes`。
+額度依序給準備、[光子躍遷表](../simulate/README.md#光子躍遷表)和 [ADC 事件表](../simulate/adc/README.md#integrated-raw-shots)。兩種表只用前面剩下的空間，不另設上限，各自按 LRU 淘汰；單筆事件表放不下就略過。光子表排在前面，因為它占用小、重建慢。準備增長、光子表延長或調低預算時，依同一順序縮減。一次準備持有自己用的光子表，額度不足也不在途中重建。DC 或損耗改變會清空準備，但不清這兩種表，由它們的鍵區分內容。關閉環境時全部清空。兩種表都不計入準備本身的 `resident_bytes`。留存期限的裁定見 [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)和 [ADR-0094](../../../docs/adr/0094-simulation-readout.md#integrated-raw)。
 
 選路紀錄怎麼產生和重驗，見 [Evolution〈Evolve-local preparations and caller reuse〉](../simulate/evolution/README.md#evolve-local-preparations-and-caller-reuse)；呼叫端與 Engine 的所有權分界見 [ADR-0078〈損耗漂移下的結構與 preparation lifetime〉](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
 
-**依據。** 使用者 2026-12-17 裁定各環境沿用同一套快取機制，六比特以六腔合計。使用者 2026-12-22 裁定提高預設總預算，取消 ADC 事件表的獨立上限，避免總預算仍有餘裕時反覆淘汰同一批表。
+**依據。** 使用者 2026-12-17 裁定各環境沿用同一套快取機制，六比特以六腔合計。使用者 2026-12-22 裁定提高預設總預算，取消 ADC 事件表的獨立上限，避免總預算仍有餘裕時反覆淘汰同一批表。使用者 2026-12-23 裁定各環境共用光子表快取，並排在 ADC 事件表之前。
 
 ## Shared readout planning
 

@@ -19,6 +19,7 @@ from zcu_tools.simulate.adc import (
 )
 from zcu_tools.simulate.boundary import TimelineTemplate
 from zcu_tools.simulate.numeric_cache import NumericCache
+from zcu_tools.simulate.photon_transitions import PhotonTable
 from zcu_tools.simulators.ftf.config import parse_ftf
 from zcu_tools.simulators.ftf.environment import (
     FTFModelFacts,
@@ -26,7 +27,7 @@ from zcu_tools.simulators.ftf.environment import (
     FTFSource,
     plan_template,
 )
-from zcu_tools.simulators.ftf.physics import PhotonTransitions, transfer_from_rates
+from zcu_tools.simulators.ftf.physics import photon_model, transfer_from_rates
 
 from tests.core._simulation import TIME_BASE, tick_array
 from tests.program._profiles import profile_soccfg
@@ -120,7 +121,7 @@ def _read_populations(source: FTFSource, plan: TimelineTemplate) -> NDArray[np.f
 
 def _reference_transfer(
     facts: FTFModelFacts,
-    tables: tuple[PhotonTransitions, PhotonTransitions],
+    tables: tuple[PhotonTable, PhotonTable],
     tones: tuple[ReadoutPulse, ...],
     interval: tuple[float, float],
 ) -> NDArray[np.float64]:
@@ -136,12 +137,10 @@ def _reference_transfer(
     return transfer_from_rates(rates)
 
 
-def _reference_tables(
-    facts: FTFModelFacts,
-) -> tuple[PhotonTransitions, PhotonTransitions]:
+def _reference_tables(facts: FTFModelFacts) -> tuple[PhotonTable, PhotonTable]:
     return (
-        PhotonTransitions(facts.joint, facts.resonators, 0, 1000.0),
-        PhotonTransitions(facts.joint, facts.resonators, 1, 1000.0),
+        PhotonTable(photon_model(facts.joint, facts.resonators, 0)),
+        PhotonTable(photon_model(facts.joint, facts.resonators, 1)),
     )
 
 

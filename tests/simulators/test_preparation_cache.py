@@ -3,11 +3,13 @@
 from contextlib import closing
 from dataclasses import replace
 
+import numpy as np
 import pytest
 from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import Engine, EvolutionResult
 from zcu_tools.simulators.preparation_cache import PreparationCache
 
+from tests.simulate._photon_models import two_level_model
 from tests.simulate.evolution._engine import batch, source
 
 
@@ -75,3 +77,37 @@ def test_zero_budget_disables_residency():
 
     assert cache.resident_bytes == 0
     assert cache.get(b"second") is None
+
+
+@pytest.mark.sim
+def test_photon_tables_fill_only_the_space_left_by_preparations():
+    cache: PreparationCache[bytes] = PreparationCache()
+    table = cache.photon_tables.table(two_level_model())
+    table.transfer(np.full((1, 2), 100.0), np.ones(1))
+    preparation = bytes(4096)
+    cache.put(b"first", preparation)
+    photon_bytes = cache.photon_tables.resident_bytes
+    assert photon_bytes >= table.nbytes
+
+    cache.max_bytes = cache.resident_bytes + photon_bytes
+    assert cache.photon_tables.resident_bytes == photon_bytes
+    cache.max_bytes -= 1
+    assert cache.photon_tables.resident_bytes == 0
+    assert cache.get(b"first") is preparation
+
+
+@pytest.mark.sim
+@pytest.mark.parametrize("ending", ["put", "clear", "rebalance"])
+def test_every_preparation_ending_counts_photon_table_growth(ending: str):
+    cache: PreparationCache[bytes] = PreparationCache()
+    table = cache.photon_tables.table(two_level_model())
+    table.transfer(np.full((1, 2), 100.0), np.ones(1))
+    if ending == "put":
+        cache.put(b"first", b"record")
+    elif ending == "clear":
+        cache.clear()
+    else:
+        cache.rebalance()
+
+    assert cache.photon_tables.resident_bytes >= table.nbytes
+    assert cache.photon_tables.table(two_level_model()) is table

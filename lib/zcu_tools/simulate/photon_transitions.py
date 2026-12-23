@@ -1,21 +1,30 @@
 """Photon-induced transitions in a fixed DC energy basis."""
 
-from dataclasses import dataclass
+import json
+from dataclasses import astuple, dataclass
+from functools import cached_property
+from hashlib import sha256
+from platform import machine
 
 import numpy as np
+import scipy
 from numpy.typing import NDArray
 from scipy.optimize import linear_sum_assignment
+from threadpoolctl import ThreadpoolController
 
 from zcu_tools.simulate.adc import jump_transfer
 from zcu_tools.simulate.baths import H_OVER_K, BathSource, PurcellLoss, bath_spectrum
 
 from ._photon_arrays import PhotonArrays
+from .numeric_cache import NumericCache
 
 RealArray = NDArray[np.float64]
 Matrix = NDArray[np.complex128]
 IndexArray = NDArray[np.intp]
 
 PHOTON_LIMIT = 1000.0
+PHOTON_TABLE_VERSION = 4
+"""Version for disk tables. Bump it with crossing rules, sidebands, propagation or NPZ."""
 _PADDING_SIGMAS = 5.0
 _AMPLITUDE_STEP = 0.5  # sqrt(n) has approximately constant shot-noise spread.
 _PERIOD_STEPS = 12
@@ -28,7 +37,11 @@ _SUZUKI = (
     _SUZUKI_WEIGHT,
 )
 
-GRID_AND_PRECISION = (
+# Keep the library handles: scanning for them costs 100 times one query. Only
+# NumPy and SciPy take part here, and this module has already loaded both.
+_BLAS = ThreadpoolController().select(user_api="blas")
+
+_GRID_AND_PRECISION = (
     _AMPLITUDE_STEP,
     _PADDING_SIGMAS,
     PHOTON_LIMIT,
@@ -108,11 +121,33 @@ class PhotonModel:
                 "expected nonnegative DC transition rates with zero diagonal"
             )
 
+    @cached_property
+    def content_key(self) -> bytes:
+        """SHA-256 of every exact input. Models with equal keys share one table."""
+        flux = self.single_flux_phi0
+        scalars = (
+            float(self.frequency_ghz),
+            float(self.temperature_k),
+            None if flux is None else float(flux),
+            [
+                (type(source.channel).__name__, *map(float, astuple(source.channel)))
+                for source in self.sources
+            ],
+        )
+        digest = sha256(repr(scalars).encode())
+        for array in (
+            self.energies_ghz,
+            self.coupling_ghz,
+            self.vacuum_rates_per_ns,
+            *(source.matrix_elements for source in self.sources),
+        ):
+            digest.update(f"{array.dtype.str}{array.shape}".encode())
+            digest.update(array.tobytes())
+        return digest.digest()
 
-def _amplitude_grid(model: PhotonModel, max_photons: float) -> RealArray:
-    if not np.isfinite(max_photons) or max_photons < 0:
-        raise ValueError("expected a finite nonnegative photon ceiling")
-    padded = max_photons + _PADDING_SIGMAS * np.sqrt(max_photons)
+
+def _amplitudes(model: PhotonModel) -> RealArray:
+    """Return every grid node of this model in sqrt(photons), from vacuum up."""
     flux = model.single_flux_phi0
     if flux is None:
         step = _AMPLITUDE_STEP
@@ -122,8 +157,14 @@ def _amplitude_grid(model: PhotonModel, max_photons: float) -> RealArray:
     else:
         # Resolve narrow Purcell sidebands as the field rises and rings down.
         step = 0.125
-    steps = int(np.ceil(np.sqrt(min(padded, PHOTON_LIMIT)) / step))
-    return np.minimum(np.arange(steps + 1) * step, np.sqrt(PHOTON_LIMIT))
+    limit = np.sqrt(PHOTON_LIMIT)
+    return np.minimum(np.arange(int(np.ceil(limit / step)) + 1) * step, limit)
+
+
+def _node_count(amplitudes: RealArray, peak: float) -> int:
+    """Count the nodes from vacuum past a peak mean and its padding."""
+    padded = min(peak + _PADDING_SIGMAS * np.sqrt(peak), PHOTON_LIMIT)
+    return int(np.searchsorted(amplitudes, np.sqrt(padded))) + 1
 
 
 def _photon_grid(amplitudes: RealArray) -> RealArray:
@@ -185,14 +226,8 @@ class _FloquetDrive:
 
 
 @dataclass(frozen=True)
-class _FloquetEnd:
-    quasienergies: RealArray
-    vectors: Matrix
-
-
-@dataclass(frozen=True)
 class _FloquetSweep:
-    """Quasienergy branches followed from vacuum, and a path for their micromotion."""
+    """Quasienergy branches followed from a known node, and a path for their micromotion."""
 
     drive: _FloquetDrive
     amplitudes: RealArray
@@ -202,10 +237,14 @@ class _FloquetSweep:
 
     @classmethod
     def build(
-        cls, drive: _FloquetDrive, amplitudes: RealArray, anchor: _FloquetEnd | None
+        cls,
+        drive: _FloquetDrive,
+        amplitudes: RealArray,
+        start_quasienergies: RealArray,
+        start_vectors: Matrix,
     ) -> "_FloquetSweep":
-        # The first node is either vacuum or the endpoint of the retained
-        # prefix. Its path is unused; only new nodes need propagation.
+        # The branches at the first node are given. Its path is unused; only
+        # new nodes need propagation.
         path = drive.propagate(amplitudes[1:], keep_path=True)
         eigenvalues, suffix = np.linalg.eig(path[-1])
         shape = (len(amplitudes), len(drive.energies))
@@ -213,12 +252,7 @@ class _FloquetSweep:
         vectors = np.empty((*shape, shape[-1]), dtype=np.complex128)
         quasi[1:] = -np.angle(eigenvalues) * drive.frequency / (2 * np.pi)
         vectors[1:] = suffix
-        if anchor is None:
-            # At zero drive use the DC labels even if Floquet replicas coincide.
-            vectors[0] = np.eye(shape[-1])
-            quasi[0] = drive.wrap(drive.energies)
-        else:
-            quasi[0], vectors[0] = anchor.quasienergies, anchor.vectors
+        quasi[0], vectors[0] = start_quasienergies, start_vectors
         for i in range(1, len(amplitudes)):
             previous = vectors[i - 1]
             _, permutation = linear_sum_assignment(
@@ -251,7 +285,12 @@ class _FloquetSweep:
             crossing_x > 0
         )
         return _Crossings(
-            left[keep], right[keep], crossing_x[keep] ** 2, gaps[keep], slopes[keep]
+            brackets[keep] + 1,
+            left[keep],
+            right[keep],
+            crossing_x[keep] ** 2,
+            gaps[keep],
+            slopes[keep],
         )
 
     def _avoided_gaps(
@@ -291,21 +330,13 @@ class _FloquetSweep:
 class _Crossings:
     """Narrow avoided crossings between pairs of continued states, one row per crossing."""
 
+    node: IndexArray
+    """Grid node that ends the interval holding each crossing, in increasing order."""
     left: IndexArray
     right: IndexArray
     centers: RealArray
     gaps: RealArray
     slopes: RealArray
-
-    def merged(self, suffix: "_Crossings") -> "_Crossings":
-        """Append crossings in photon order, including the first new interval."""
-        return _Crossings(
-            np.concatenate((self.left, suffix.left)),
-            np.concatenate((self.right, suffix.right)),
-            np.concatenate((self.centers, suffix.centers)),
-            np.concatenate((self.gaps, suffix.gaps)),
-            np.concatenate((self.slopes, suffix.slopes)),
-        )
 
     def add_integrated(
         self,
@@ -350,7 +381,7 @@ class _Crossings:
 
 @dataclass(frozen=True)
 class _RateTrace:
-    """Conditioned photon trajectory and its linear interpolation coordinates."""
+    """One conditioned photon trajectory and its linear interpolation coordinates."""
 
     photons: RealArray
     durations_ns: RealArray
@@ -360,22 +391,20 @@ class _RateTrace:
     def integrated_decay(self, table: NDArray[np.float32]) -> RealArray:
         """Accumulate dwell time per [node, source] before applying decay rows."""
         nodes, states, _ = table.shape
-        points = len(self.photons)
-        point_offset = (np.arange(points) * nodes * states)[:, None, None]
-        key = point_offset + self.low * states + np.arange(states)
-        upper_dwell = self.durations_ns[..., None] * self.fraction
+        key = self.low * states + np.arange(states)
+        upper_dwell = self.durations_ns[:, None] * self.fraction
         lower = np.bincount(
             key.ravel(),
-            weights=(self.durations_ns[..., None] - upper_dwell).ravel(),
-            minlength=points * nodes * states,
+            weights=(self.durations_ns[:, None] - upper_dwell).ravel(),
+            minlength=nodes * states,
         )
         upper = np.bincount(
             (key + states).ravel(),
             weights=upper_dwell.ravel(),
-            minlength=points * nodes * states,
+            minlength=nodes * states,
         )
-        dwell = (lower + upper).reshape(points, nodes, states)
-        return np.einsum("pgs,gst->pst", dwell, table)
+        dwell = (lower + upper).reshape(nodes, states)
+        return np.einsum("gs,gst->st", dwell, table)
 
 
 def _extra_decay(
@@ -426,132 +455,189 @@ def _extra_decay(
     return np.ascontiguousarray(rates.swapaxes(1, 2), dtype=np.float32)
 
 
-class PhotonTable:
-    """Tabulate extra rates for one model up to a mean photon ceiling.
+def _numerical_runtime() -> bytes:
+    """Encode the CPU, library versions and BLAS settings that fix the last bits."""
+    libraries = [
+        {name: value for name, value in library.items() if name != "filepath"}
+        for library in _BLAS.info()
+    ]
+    return json.dumps(
+        (machine(), np.__version__, scipy.__version__, libraries), sort_keys=True
+    ).encode()
 
-    The grid adds five photon-count standard deviations and stops at 1000.
-    A negative or nonfinite ceiling raises ValueError. No cache is consulted.
+
+def _vacuum_rows(model: PhotonModel) -> PhotonArrays:
+    """Start the Floquet branches at zero drive, with no rates or crossings yet."""
+    states = len(model.energies_ghz)
+    values, modes = np.linalg.eigh(model.coupling_ghz)
+    # At zero drive use the DC labels even if Floquet replicas coincide.
+    drive = _FloquetDrive(
+        model.energies_ghz - model.energies_ghz[0], model.frequency_ghz, values, modes
+    )
+    no_index, no_value = np.empty(0, dtype=np.intp), np.empty(0)
+    return PhotonArrays(
+        grid=np.zeros(1),
+        decay=np.zeros((1, states, states), dtype=np.float32),
+        node=no_index,
+        left=no_index,
+        right=no_index,
+        centers=no_value,
+        gaps=no_value,
+        slopes=no_value,
+        values=values,
+        modes=modes,
+        quasi=drive.wrap(drive.energies),
+        vectors=np.eye(states, dtype=np.complex128),
+    )
+
+
+def _extended(model: PhotonModel, rows: PhotonArrays, nodes: int) -> PhotonArrays:
+    """Continue the same Floquet branches from the last row to a longer grid."""
+    start = len(rows.grid) - 1
+    amplitudes = _amplitudes(model)[start:nodes]
+    drive = _FloquetDrive(
+        model.energies_ghz - model.energies_ghz[0],
+        model.frequency_ghz,
+        rows.values,
+        rows.modes,
+    )
+    sweep = _FloquetSweep.build(drive, amplitudes, rows.quasi, rows.vectors)
+    found = sweep.crossings()
+    decay = _extra_decay(
+        sweep, model.sources, model.temperature_k, model.vacuum_rates_per_ns
+    )
+    return PhotonArrays(
+        grid=np.concatenate((rows.grid, _photon_grid(amplitudes[1:]))),
+        decay=np.concatenate((rows.decay, decay[1:])),
+        node=np.concatenate((rows.node, start + found.node)),
+        left=np.concatenate((rows.left, found.left)),
+        right=np.concatenate((rows.right, found.right)),
+        centers=np.concatenate((rows.centers, found.centers)),
+        gaps=np.concatenate((rows.gaps, found.gaps)),
+        slopes=np.concatenate((rows.slopes, found.slopes)),
+        values=rows.values,
+        modes=rows.modes,
+        quasi=sweep.quasienergies[-1].copy(),
+        vectors=sweep.vectors[-1].copy(),
+    )
+
+
+def _integrated_rates(
+    rows: PhotonArrays, nodes: int, photons: RealArray, durations_ns: RealArray
+) -> RealArray:
+    """Integrate one trace on the first nodes of the table, ignoring longer rows."""
+    grid, decay = rows.grid[:nodes], rows.decay[:nodes]
+    # The tabulated decay is even in drive amplitude. Interpolate in
+    # photons so that the first interval has the quadratic weak-drive limit.
+    positions = np.minimum(photons, PHOTON_LIMIT)
+    high = np.clip(np.searchsorted(grid, positions), 1, nodes - 1)
+    low = high - 1
+    fraction = (positions - grid[low]) / (grid[high] - grid[low])
+    trace = _RateTrace(photons, durations_ns, low, fraction)
+    integrated = trace.integrated_decay(decay)
+    found = slice(int(np.searchsorted(rows.node, nodes)))
+    _Crossings(
+        rows.node[found],
+        rows.left[found],
+        rows.right[found],
+        rows.centers[found],
+        rows.gaps[found],
+        rows.slopes[found],
+    ).add_integrated(trace, decay, integrated)
+    return integrated
+
+
+class PhotonTable:
+    """Extra rates of one model, tabulated only as far as its reads have needed.
+
+    Construction builds nothing. Each trace needs the grid up to its own peak
+    plus five photon-count standard deviations, at most 1000 photons. The table
+    grows to that node on demand, and the trace uses no longer rows. Its result
+    therefore depends only on the model and that trace, not on earlier reads.
+    Growth continues the same Floquet branches, but starts again from vacuum if
+    the BLAS settings have changed. Serialize all calls.
+
+    disk optionally keeps rows for later processes. The first trace that needs
+    rows reads it, and only save() writes to it. Results never depend on it.
     """
 
-    def __init__(self, model: PhotonModel, max_photons: float) -> None:
-        amplitudes = _amplitude_grid(model, max_photons)
-        values, modes = np.linalg.eigh(model.coupling_ghz)
-        energy = model.energies_ghz
-        self._drive = _FloquetDrive(
-            energy - energy[0], model.frequency_ghz, values, modes
-        )
-        self._build(model, amplitudes, None)
-
-    def _build(
-        self, model: PhotonModel, amplitudes: RealArray, prefix: "PhotonTable | None"
-    ) -> None:
+    def __init__(self, model: PhotonModel, *, disk: NumericCache | None = None) -> None:
         self._model = model
-        self._photon_grid = _photon_grid(amplitudes)
-        if prefix is None:
-            start, anchor = 0, None
-        else:
-            self._drive = prefix._drive
-            start, anchor = len(prefix._photon_grid) - 1, prefix._end
-        self._states = len(self._drive.energies)
-        sweep = _FloquetSweep.build(self._drive, amplitudes[start:], anchor)
-        self._end = _FloquetEnd(
-            sweep.quasienergies[-1].copy(), sweep.vectors[-1].copy()
-        )
-        crossings = sweep.crossings()
-        decay = _extra_decay(
-            sweep, model.sources, model.temperature_k, model.vacuum_rates_per_ns
-        )
-        self._crossings = (
-            crossings if prefix is None else prefix._crossings.merged(crossings)
-        )
-        self._decay = (
-            decay if prefix is None else np.concatenate((prefix._decay, decay[1:]))
-        )
+        self._disk = disk
+        self._rows: PhotonArrays | None = None
+        self._runtime = b""
+        self._saved_nodes = 0
 
-    def covering(self, max_photons: float) -> "PhotonTable":
-        """Reuse this grid or continue its branches to cover the requested peak.
+    @property
+    def nbytes(self) -> int:
+        """Bytes in the model and table arrays, without Python object overhead."""
+        model = self._model
+        arrays = [
+            model.energies_ghz,
+            model.coupling_ghz,
+            model.vacuum_rates_per_ns,
+            *(source.matrix_elements for source in model.sources),
+        ]
+        if self._rows is not None:
+            arrays.extend(vars(self._rows).values())
+        return sum(array.nbytes for array in arrays)
 
-        Keep the crossing search padding even for peaks inside the old grid.
-        Negative or nonfinite peaks raise ValueError. Above the model limit
-        only endpoint decay applies.
-        """
-        if len(_amplitude_grid(self._model, max_photons)) <= len(self._photon_grid):
-            return self
-        return self.extended(min(max_photons, PHOTON_LIMIT))
+    def _covering(self, nodes: int) -> PhotonArrays:
+        rows = self._rows
+        if rows is not None and nodes <= len(rows.grid):
+            return rows
+        runtime = _numerical_runtime()
+        if rows is None or runtime != self._runtime:
+            # Mixed rows would make results depend on when the table grew.
+            rows = self._load(runtime)
+            self._saved_nodes = 0 if rows is None else len(rows.grid)
+            if rows is None:
+                rows = _vacuum_rows(self._model)
+        if nodes > len(rows.grid):
+            rows = _extended(self._model, rows, nodes)
+        self._rows, self._runtime = rows, runtime
+        return rows
 
-    def extended(self, max_photons: float) -> "PhotonTable":
-        """Return a longer table for this model without changing the original.
+    def _disk_key(self, runtime: bytes) -> bytes:
+        settings = repr(_GRID_AND_PRECISION).encode()
+        return self._model.content_key + runtime + settings
 
-        Raise ValueError unless the finite ceiling adds grid points and is
-        at most 1000. Continue the same Floquet branches from the last node.
-        """
-        amplitudes = _amplitude_grid(self._model, max_photons)
-        if max_photons > PHOTON_LIMIT or len(amplitudes) <= len(self._photon_grid):
-            raise ValueError(
-                "extension must add photon grid points within the table limit"
-            )
-        table = PhotonTable.__new__(PhotonTable)
-        table._build(self._model, amplitudes, self)
-        return table
-
-    def encode(self) -> bytes:
-        """Encode numerical columns only. The caller must key the model and grid."""
-        crossings = self._crossings
-        return PhotonArrays(
-            self._photon_grid,
-            self._decay,
-            crossings.left,
-            crossings.right,
-            crossings.centers,
-            crossings.gaps,
-            crossings.slopes,
-            self._drive.coupling_eigenvalues,
-            self._drive.coupling_eigenvectors,
-            self._end.quasienergies,
-            self._end.vectors,
-        ).encode()
-
-    @classmethod
-    def decode(
-        cls, payload: bytes, model: PhotonModel, max_photons: float
-    ) -> "PhotonTable | None":
-        """Restore a bounded snapshot keyed by the caller for this exact model.
-
-        Return None for malformed columns or grid mismatch. Ceiling validation
-        is identical to construction. Payloads do not identify the model.
-        """
-        energy = model.energies_ghz
-        frequency = model.frequency_ghz
-        data = PhotonArrays.decode(
-            payload,
-            _photon_grid(_amplitude_grid(model, max_photons)),
-            len(energy),
-            frequency,
-        )
-        if data is None:
+    def _load(self, runtime: bytes) -> PhotonArrays | None:
+        if self._disk is None:
             return None
-        table = cls.__new__(cls)
-        table._model = model
-        table._states = len(energy)
-        table._photon_grid = data.grid
-        table._drive = _FloquetDrive(
-            energy - energy[0], frequency, data.values, data.modes
+        payload = self._disk.get(self._disk_key(runtime))
+        if payload is None:
+            return None
+        model = self._model
+        return PhotonArrays.decode(
+            payload,
+            _photon_grid(_amplitudes(model)),
+            len(model.energies_ghz),
+            model.frequency_ghz,
         )
-        table._end = _FloquetEnd(data.quasi, data.vectors)
-        table._crossings = _Crossings(
-            data.left, data.right, data.centers, data.gaps, data.slopes
-        )
-        table._decay = data.decay
-        return table
+
+    def save(self) -> None:
+        """Write the whole table to its disk if it has grown since the last save.
+
+        Do nothing without a disk, or if the BLAS settings changed after the
+        growth, because its rows may mix both settings. Storage errors only warn.
+        """
+        rows = self._rows
+        if self._disk is None or rows is None or len(rows.grid) <= self._saved_nodes:
+            return
+        if _numerical_runtime() != self._runtime:
+            return
+        self._disk.put(self._disk_key(self._runtime), rows.encode())
+        self._saved_nodes = len(rows.grid)
 
     def transfer(self, photons: RealArray, durations_ns: RealArray) -> RealArray:
         """Return additional transition probabilities [initial state, final state].
 
         `photons` is (segments, DC states), the mean driven photon count for
         each possible state's field. `durations_ns` is (segments,) in ns. Both
-        must be finite and nonnegative. A count beyond the padded grid raises
-        ValueError unless the grid reaches 1000, above which only the endpoint
-        decay applies. Zero accumulated rates give an exact identity matrix.
+        must be finite and nonnegative, or ValueError is raised. Above 1000
+        photons only the decay at 1000 applies. Zero accumulated rates give an
+        exact identity matrix.
         The result exponentiates the integrated generator, approximating segment
         ordering; it does not include any bare relaxation or dephasing.
         """
@@ -568,9 +654,8 @@ class PhotonTable:
         with zero diagonal. Add matrices for the same states and time span to
         superpose simultaneous cavities before calling `transfer_from_rates`.
 
-        Invalid shapes or values, counts outside a short table's padded range,
-        and nonfinite integrated rates raise ValueError. If the table reaches
-        1000 photons, above that number only its endpoint decay applies.
+        Invalid shapes or values and nonfinite integrated rates raise ValueError.
+        Above 1000 photons only the decay at 1000 applies.
         """
         return self.integrated_rates_batch(
             np.asarray(photons)[None], np.asarray(durations_ns)[None]
@@ -583,12 +668,14 @@ class PhotonTable:
 
         Supply one nonnegative ns width per point and segment. The per-point
         inputs, result and errors have the same contract as integrated_rates.
+        Trailing zero-width padding and the other points do not change a result.
         """
         photons = np.asarray(photons, dtype=np.float64)
         durations_ns = np.asarray(durations_ns, dtype=np.float64)
+        states = len(self._model.energies_ghz)
         if (
             durations_ns.ndim != 2
-            or photons.shape != (*durations_ns.shape, self._states)
+            or photons.shape != (*durations_ns.shape, states)
             or not np.isfinite(photons).all()
             or not np.isfinite(durations_ns).all()
             or np.any(photons < 0)
@@ -597,31 +684,23 @@ class PhotonTable:
             raise ValueError(
                 "expected nonnegative finite photons (segments, states) and durations (segments,)"
             )
-        peak = float(photons.max(initial=0))
-        grid = self._photon_grid
-        if min(peak, PHOTON_LIMIT) > grid[-1]:
-            raise ValueError("photon count exceeds the padded transition table")
-        if peak == 0 or not np.any(durations_ns):
-            return np.zeros((len(photons), self._states, self._states))
-        # The tabulated decay is even in drive amplitude. Interpolate in
-        # photons so that the first interval has the quadratic weak-drive limit.
-        positions = np.minimum(photons, PHOTON_LIMIT)
-        high = np.clip(np.searchsorted(grid, positions), 1, len(grid) - 1)
-        low = high - 1
-        fraction = (positions - grid[low]) / (grid[high] - grid[low])
-        trace = _RateTrace(photons, durations_ns, low, fraction)
-        integrated = trace.integrated_decay(self._decay)
-        if len(self._crossings.left):
-            for p, row in enumerate(integrated):
-                # Trailing padding must not change the quadrature reduction.
-                widths = np.trim_zeros(durations_ns[p], trim="b")
-                end = len(widths)
-                self._crossings.add_integrated(
-                    _RateTrace(
-                        photons[p, :end], widths, low[p, :end], fraction[p, :end]
-                    ),
-                    self._decay,
-                    row,
+        lengths = [len(np.trim_zeros(row, trim="b")) for row in durations_ns]
+        peaks = [
+            float(trace[:length].max(initial=0))
+            for trace, length in zip(photons, lengths, strict=True)
+        ]
+        integrated = np.zeros((len(photons), states, states))
+        if not any(peaks):
+            return integrated
+        amplitudes = _amplitudes(self._model)
+        rows = self._covering(_node_count(amplitudes, max(peaks)))
+        for point, (length, peak) in enumerate(zip(lengths, peaks, strict=True)):
+            if peak:
+                integrated[point] = _integrated_rates(
+                    rows,
+                    _node_count(amplitudes, peak),
+                    photons[point, :length],
+                    durations_ns[point, :length],
                 )
         if not np.isfinite(integrated).all():
             raise ValueError("photon-induced rates overflowed during integration")

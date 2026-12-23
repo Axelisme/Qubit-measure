@@ -19,6 +19,7 @@ from zcu_tools.program.v2.modules.pulse import PulseCfg
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import AcquireOutcome, IntegratedRound
+from zcu_tools.simulate import photon_transitions
 from zcu_tools.simulate.boundary import RoundRequest
 from zcu_tools.simulate.fluxonium import SingleFluxoniumModel
 from zcu_tools.simulate.photon_transitions import PhotonTable
@@ -64,9 +65,9 @@ def work_clock(monkeypatch):
         clock.observe(SingleFluxoniumModel.photon_model, 1.0),
     )
     monkeypatch.setattr(
-        PhotonTable,
-        "__init__",
-        clock.observe(PhotonTable.__init__, 7.0, label="photon_table"),
+        photon_transitions,
+        "bath_spectrum",
+        clock.observe(photon_transitions.bath_spectrum, 7.0, label="photon_table"),
     )
     monkeypatch.setattr(
         PhotonTable,
@@ -93,7 +94,7 @@ def telemetry_settings(tmp_path: Path):
         projection_prune_floor=0,
         telemetry={"directory": str(tmp_path)},
     )
-    # Without coupling no cavity photon table is built.
+    # Without coupling no read builds photon table rows.
     values["readout"]["resonator"]["charge_coefficient_ghz"] = 0.05
     return parse_single_fluxonium(values)
 

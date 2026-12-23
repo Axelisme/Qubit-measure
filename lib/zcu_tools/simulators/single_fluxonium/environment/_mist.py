@@ -6,17 +6,14 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.resources.simulation_schema import Receiver
-from zcu_tools.simulate.adc import (
-    ReadoutModel,
-    ReadoutPulse,
-    jump_transfer,
-)
+from zcu_tools.simulate.adc import ReadoutPulse, jump_transfer
 from zcu_tools.simulate.boundary import CancellationQuery
 from zcu_tools.simulate.evolution import Cancelled, TimelineBatch, segment_spans
 from zcu_tools.simulate.photon_bins import photon_bins
-from zcu_tools.simulate.photon_transitions import PHOTON_LIMIT, PhotonModel, PhotonTable
+from zcu_tools.simulate.photon_transitions import PhotonTable
 from zcu_tools.simulators.readout_timing import probe_boundary, sample_window
 
+from .numeric import SingleFluxoniumFacts
 from .template import SingleFluxoniumPlan
 
 Real = NDArray[np.float64]
@@ -40,38 +37,33 @@ class ReadEffects:
 class CavityMist:
     """Prepare one physical cavity for all receivers of one acquisition request.
 
-    Supply the fixed DC photon and readout models, then call span_kicks and read
-    with indices into the validated per-receiver plans. Cancellation and
-    numerical failures propagate. Tables never outlive this preparation.
+    Supply the facts of one DC point and the photon table of their photon_model,
+    then call span_kicks and read with indices into the validated per-receiver
+    plans. Reads grow the table as needed. Cancellation and numerical failures
+    propagate.
     """
 
     def __init__(
         self,
-        model: PhotonModel,
-        readout: ReadoutModel,
+        facts: SingleFluxoniumFacts,
+        table: PhotonTable,
         receivers: tuple[Receiver, ...],
         plans: tuple[tuple[SingleFluxoniumPlan, ...], ...],
         cancel: CancellationQuery | None,
     ) -> None:
-        self.model = model
         # Physical plan pulses use pulse-local phases at zero reference.
-        self.readout = replace(readout, reference_frequency_ghz=0.0)
+        self.readout = replace(facts.readout, reference_frequency_ghz=0.0)
+        self.table = table
         self.receivers = receivers
         self.plans = plans
         self.cancel = cancel
-        self.identity = np.eye(len(model.energies_ghz))
-        self.coupled = bool(np.any(model.coupling_ghz))
-        self.table: PhotonTable | None = None
+        self.identity = np.eye(len(facts.photon_model.energies_ghz))
+        self.coupled = bool(np.any(facts.photon_model.coupling_ghz))
 
     def _transfer(self, photons: Real, widths: Real) -> Real:
-        peak = min(float(photons.max(initial=0)), PHOTON_LIMIT)
         # A disconnected cavity cannot change the DC jump budget, even by roundoff.
-        if not self.coupled or not peak:
+        if not self.coupled or not photons.any():
             return self.identity
-        if self.table is None:
-            self.table = PhotonTable(self.model, peak)
-        else:
-            self.table = self.table.covering(peak)
         return self.table.transfer(photons[:, :, 0], widths)
 
     def _span(

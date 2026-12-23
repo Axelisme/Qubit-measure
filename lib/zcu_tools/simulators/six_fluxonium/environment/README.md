@@ -15,7 +15,7 @@
 3. 只切 request 實際出現的路由組合。每個腔收到分派給它的控制、tones 及完整 ADC 觀察集合。缺 terminal、未觸發的早期腔驅動或未綁控制在演化前拒絕。Six 先完成所有來源的 [Single preflight](../../single_fluxonium/environment/README.md#同一腔的-adc-組裝)，再各自準備。各腔可有不同的 readout layout；同腔多 ADC 依 [共用 planner 的配窗與事件軸](../../README.md#shared-readout-planning)準備同一物理事件鏈，不共用 receiver noise。
 4. 各腔的結果回填原點與 ADC 次序。Pulse ADC 固定使用 Q1 的 receiver 校準；腔體與 incident-field 校準隨 tone 路由。`prepare_readouts` 的殘場警告使用 acquire 原點號，不用分組中的 row 編號。要調各腔的續算門檻，見 [Single 的 pruning 近似與診斷](../../single_fluxonium/environment/README.md#投影近似)。
 
-組裝使用 Q1 的 seed 作環境 root。Round pacing 取六個 `numerics.time_scale` 的最大值；各顆預設為 1，要略過等待則全設為 0。Program 維護 [round 時長與 pacing 的 Stop 檢查](../../../program/v2/simulation/README.md#round-pacing)。整數 tick 契約見 [ADR-0084](../../../../../docs/adr/0084-simulation-integer-time-base.md#時間契約)，raw 與 integrated 的交付邊界見 [ADR-0094](../../../../../docs/adr/0094-simulation-readout.md#integrated-raw)。
+組裝使用 Q1 的 seed 作環境 root。Round pacing 取六個 `numerics.time_scale` 的最大值；各顆預設為 1。要略過等待，把六顆都設為 0，或建立環境時傳 `time_scale=0` 覆寫。Program 維護 [round 時長與 pacing 的 Stop 檢查](../../../program/v2/simulation/README.md#round-pacing)。整數 tick 契約見 [ADR-0084](../../../../../docs/adr/0084-simulation-integer-time-base.md#時間契約)，raw 與 integrated 的交付邊界見 [ADR-0094](../../../../../docs/adr/0094-simulation-readout.md#integrated-raw)。
 
 ### Readout photon limit
 
@@ -25,7 +25,7 @@
 
 Integrated 結果保留各腔的邊際類別 counts，各腔各點總數都是 reps。[`combine_integrated`](results.py) 用合併的累計 count 邊界接合各軸。每點至多 `1 + sum(axis_sizes - 1)` 個 bins；`axis_sizes` 取各腔最大類別軸寬，至少是保留能階數。沒有投影時，六個 21 階模型用 121 bins，不展開成 `21**6`。這是邊際統計的表示，不是聯合量子態，也不是聯合 raw shot 樣本。
 
-Raw 由 [`IndependentRawShots`](results.py) 保留各腔獨立的 ADC 輸入與原點映射，之後物化成原 request layout；環境關閉後仍可讀。Raw 與 decimated 都用 ADC 的物理抽樣，逐腔依 [Single 的投影鏈](../../single_fluxonium/environment/README.md#投影近似)接續讀窗內的跳躍，不從上述邊際 histogram 重建。Six 為當輪每個路由群組獨立管理 [ADC raw plan memo](../../../simulate/adc/README.md#integrated-raw-shots)，換輪或結束就退役。同一腔的不可變事件表可跨 acquire 使用。
+Raw 由 [`IndependentRawShots`](results.py) 保留各腔獨立的 ADC 輸入與原點映射，之後物化成原 request layout；環境關閉後仍可讀。Raw 與 decimated 都用 ADC 的物理抽樣，逐腔依 [Single 的投影鏈](../../single_fluxonium/environment/README.md#投影近似)接續讀窗內的跳躍，不從上述邊際 histogram 重建。Six 為當輪每個路由群組獨立管理 [ADC raw plan memo](../../../simulate/adc/README.md#integrated-raw-shots)，換輪或結束就退役。同一腔的不可變事件表和光子躍遷表可跨 acquire 使用。
 
 <a id="cache-budgets"></a>
 

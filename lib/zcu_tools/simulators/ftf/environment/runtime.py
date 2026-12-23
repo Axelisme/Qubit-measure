@@ -64,11 +64,12 @@ from zcu_tools.simulate.evolution import (
     SampledRWAProbeMemo,
     batch_populations,
 )
+from zcu_tools.simulate.numeric_cache import NumericCache
+from zcu_tools.simulate.photon_transitions import PHOTON_TABLE_VERSION, PhotonTable
 from zcu_tools.simulators import _warmup_process
 from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.ftf.config import FTFSettings, load_ftf, parse_ftf
-from zcu_tools.simulators.ftf.environment._photon_tables import PhotonTableCache
 from zcu_tools.simulators.ftf.environment._span_mist import SpanMist
 from zcu_tools.simulators.ftf.environment._triggered_mist import TriggeredMist
 from zcu_tools.simulators.ftf.environment.acquisition import FTFAcquisitionOptions
@@ -105,7 +106,6 @@ from zcu_tools.simulators.ftf.environment.template import (
     FTFTemplatePlan,
     plan_template,
 )
-from zcu_tools.simulators.ftf.physics import JointModel, PhotonTransitions, Resonator
 from zcu_tools.simulators.preparation_cache import PreparationCache
 from zcu_tools.simulators.readout_diagnostics import warn_acquire_residual_photons
 from zcu_tools.simulators.readout_limits import ReadoutPhotonWarnings
@@ -328,7 +328,8 @@ class FTFAcquire:
     an invalidated session raises RuntimeError. Calls are synchronous and
     must be serialized by the caller (the binding provides acquire admission).
     evolve_wall_s sums routing.evolve wall seconds across this session's rounds.
-    readout_wall_s sums cavity propagation, ADC preparation and round sampling.
+    readout_wall_s sums cavity propagation, photon models and tables including
+    their disk use, ADC preparation and round sampling.
     Each total is None until its first timed call.
     Both include elapsed work in failed calls and stay zero with telemetry off.
     """
@@ -608,6 +609,8 @@ class FTFAcquire:
         if self._pilot_facts is None or self._pilot_facts() is facts:
             owner.preparation_cache.put(key, prepared)
             self._remember_dimension(key, prepared.pilot_dimension)
+        else:
+            owner.preparation_cache.rebalance()
         return prepared
 
     def _remember_dimension(self, key: bytes, dimension: int | None) -> None:
@@ -718,8 +721,8 @@ class FTFAcquire:
             options = replace(options, photon_monitor=photon_monitor)
         model, reference = self._round_model(plans, facts, options)
         mist = CavityMist(
-            TriggeredMist(facts, owner.photon_transitions, cancel=options.cancel),
-            SpanMist(facts, owner.photon_transitions),
+            TriggeredMist(facts, owner.photon_tables, cancel=options.cancel),
+            SpanMist(facts, owner.photon_tables),
         )
         evolved, projection = self._evolve(
             plans, facts, options, model, reference, mist
@@ -789,6 +792,7 @@ class FTFAcquire:
                     rtol=owner.settings.numerics.solver.rtol,
                     atol=owner.settings.numerics.solver.atol,
                 )
+            owner.preparation_cache.photon_tables.save()
         return _Prepared(
             distribution,
             tuple(channels),
@@ -822,9 +826,9 @@ class FTFSource:
     opens a session only when its request object changes, preserving preparation
     across equal-snapshot full-batch rounds. The engine survives acquires.
     preparation_cache is a zcu_tools.simulators.preparation_cache.PreparationCache
-    with a default 12 GiB budget. It holds read-only probabilities, conditionals,
-    content mappings, path
-    diagnostics, deterministic integrated samplers and their routing facts.
+    with a default 12 GiB budget, shared with the photon and ADC tables. It holds
+    read-only probabilities, conditionals, content mappings, path diagnostics,
+    deterministic integrated samplers and their routing facts.
     Exact current C1 content, layout, mode, reps and readout values select entries.
     A retained entry is reused only if routing.reuse validates every saved span;
     otherwise the source evolves again to refresh its populations and facts.
@@ -842,8 +846,8 @@ class FTFSource:
     At most one complete snapshot's physical model survives across acquires;
     full settings and numeric revisions also participate in its exact key.
     Conditional ADC solvers live only during preparation; the complete preparation
-    retains their deterministic sums. close releases physical facts and complete
-    preparations, invalidates the session and
+    retains their deterministic sums. close releases physical facts, complete
+    preparations and both kinds of tables, invalidates the session and
     closes the engine. envelope_encoder owns at most 32 MiB of immutable
     PulseEnvelope content fingerprints, including full retained envelopes and
     Python containers. Its cumulative builds/hits and resident_bytes report
@@ -904,7 +908,6 @@ class FTFSource:
         self.evaluations: tuple[FTFNumericUse, ...] = ()
         self._session: FTFAcquire | None = None
         self._facts: FTFModelFacts | None = None
-        self._photon_tables = PhotonTableCache(fixed_losses=settings.drift is None)
         self.preparation_cache: PreparationCache[_Prepared] = PreparationCache()
         self._dimensions: OrderedDict[bytes, int] = OrderedDict()
         self.envelope_encoder = EnvelopeEncoder()
@@ -996,25 +999,25 @@ class FTFSource:
             )
         return self._facts
 
-    def photon_transitions(
-        self,
-        joint: JointModel,
-        resonators: tuple[Resonator, Resonator],
-        cavity: int,
-        max_photons: float,
-    ) -> PhotonTransitions:
-        """Borrow or build a fixed-DC photon table in this environment's cache.
+    def photon_tables(self, facts: FTFModelFacts) -> tuple[PhotonTable, PhotonTable]:
+        """Borrow the R1 and R2 photon tables of these facts for one preparation.
 
-        Inputs follow PhotonTransitions: a DC joint model, its two resonators,
-        zero-based cavity index, and maximum mean photon count. The caller
-        decides whether a read needs a table. Memory entries survive acquires
-        until eviction or close. Only fixed-loss sources read or publish disk
-        entries on a memory miss. A closed source raises RuntimeError. Invalid
-        indices, ceilings or cache settings raise ValueError.
+        preparation_cache owns the tables, so they survive acquires until
+        eviction or close. The first call for new facts builds both photon
+        models. Without drift, tables also read and save disk rows. Invalid
+        cache settings raise ValueError, and a closed source RuntimeError.
         """
         if self._closed:
             raise RuntimeError("FTF source is closed")
-        return self._photon_tables.get(joint, resonators, cavity, max_photons)
+        # Drifting losses never repeat, so storing them would only evict others.
+        disk = (
+            NumericCache("ftf.mist", version=PHOTON_TABLE_VERSION)
+            if self.settings.drift is None
+            else None
+        )
+        cache = self.preparation_cache.photon_tables
+        first, second = facts.photon_models
+        return cache.table(first, disk=disk), cache.table(second, disk=disk)
 
     def retire_raw_plans(self) -> None:
         """Drop the current session's raw plans without affecting diagnostics."""
@@ -1164,8 +1167,7 @@ class FTFSource:
             self._facts.close()
         self._facts = None
         self._clear_preparations()
-        self.preparation_cache.event_plans.resize(0)
-        self._photon_tables.clear()
+        self.preparation_cache.max_bytes = 0
         self.envelope_encoder.clear()
         self._closed = True
         self.engine.close()

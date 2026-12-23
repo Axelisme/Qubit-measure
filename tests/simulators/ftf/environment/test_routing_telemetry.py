@@ -17,8 +17,12 @@ from zcu_tools.program.v2.simulation import (
     SimulationBinding,
     SimulationCallbacks,
 )
+from zcu_tools.simulate import photon_transitions
 from zcu_tools.simulate.adc import ConditionalReadout, PreparedStatistics
+from zcu_tools.simulate.numeric_cache import NumericCache
+from zcu_tools.simulators.ftf.config import parse_ftf
 from zcu_tools.simulators.ftf.environment import ftf, runtime
+from zcu_tools.simulators.ftf.environment import template as environment_template
 from zcu_tools.simulators.ftf.environment.runtime import FTFSource
 from zcu_tools.simulators.ftf.physics import CavityDrive
 from zcu_tools.simulators.telemetry import RoutingTelemetry
@@ -90,17 +94,37 @@ def work_clock(monkeypatch):
     monkeypatch.setattr(
         runtime, "sample_traces", observe(runtime.sample_traces, "readout", 11.0)
     )
+    # Photon tables have no injection point either. Charge their model, growth
+    # and disk where the numeric owners do that work.
+    for owner, name in (
+        (environment_template, "photon_model"),
+        (photon_transitions, "bath_spectrum"),
+        (NumericCache, "get"),
+        (NumericCache, "put"),
+    ):
+        monkeypatch.setattr(owner, name, observe(getattr(owner, name), "readout", 13.0))
     return clock
 
 
+def bright_settings():
+    """Use enough light and loss that every read needs its photon table."""
+    document = settings().model_dump(mode="json")
+    for loop in ("f1", "coupler", "f2"):
+        document["chip"][loop]["q_cap"] = 1e3
+    document["readout"]["drive"]["input_per_gain"] = 300.0
+    return parse_ftf(document)
+
+
 @pytest.fixture
-def bound_source(tmp_path):
+def bound_source(tmp_path, monkeypatch):
+    # Tables that another test saved would hide this one's growth.
+    monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path / "cache"))
     devices = DeviceManager()
     sources = []
 
     def build(*, readout=None):
         source = FTFSource(
-            settings(),
+            bright_settings(),
             devices,
             soccfg=profile_soccfg("ftf"),
             readout=readout,
@@ -149,6 +173,8 @@ def test_layer_walls_sum_public_work_across_rounds_and_continuations(
     readout = None
     if path == "projective":
         plan, readout = herald_template(controlled=True)
+        assert readout.mux is not None
+        readout = replace(readout, mux=replace(readout.mux, input_per_gain=60.0))
     else:
         plan = template()
         if path == "cavity":
@@ -168,6 +194,8 @@ def test_layer_walls_sum_public_work_across_rounds_and_continuations(
     assert record["evolve_wall_s"] == work_clock.evolve
     assert record["readout_wall_s"] == work_clock.readout
     assert record["wall_s"] == work_clock.now
+    # The scene must do every kind of photon work, or a lost second goes unnoticed.
+    assert work_clock.calls.keys() >= {"photon_model", "bath_spectrum", "get", "put"}
     with binding.acquire():
         pass
     _, empty = routing_rows(tmp_path)

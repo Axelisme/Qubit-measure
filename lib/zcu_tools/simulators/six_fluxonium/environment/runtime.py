@@ -147,14 +147,14 @@ class SixFluxoniumSource:
 
     settings: validated six-system material. devices: manager retaining seven
     addressed FakeDevices. This source retains those exact drivers. The six
-    SingleFluxoniumSources keep independent oscillator/evolution/ADC caches and
-    physical parameters. The public sources tuple is ordered Q1..Q6, independent
+    SingleFluxoniumSources keep independent oscillator/evolution/photon/ADC caches
+    and physical parameters. The public sources tuple is ordered Q1..Q6, independent
     of YAML mapping order. Each source exposes the effective settings last sent
     to that circuit's physics preparation, including its routed receiver/flux.
     Each preparation_cache is a
     zcu_tools.simulators.preparation_cache.PreparationCache.
     A circuit's input change or failed preparation (including cancellation) clears
-    only that circuit's cache; close clears all six.
+    only that circuit's preparations; close clears all six caches.
     Each preparation receives the sum of local and coil
     reduced flux as a fixed offset, without changing single-source contracts.
     No joint Hilbert space or pulsed flux route is created. Call snapshot/execute
@@ -610,6 +610,7 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
     *,
     soccfg: QickConfig,
     workers: int = 1,
+    time_scale: float | None = None,
     clock: ExperimentClock | None = None,
     truth_log: Path | None = None,
     history: routing.RoutingHistory | None = None,
@@ -627,8 +628,10 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
     YAML supplies the shared mux generator, six mux ADCs and separate pulse route.
     Each qubit's microwave generator binds those ADCs for transport admission;
     numeric routing keeps each control on its own circuit. Other IDs are unbound.
-    Q1 seed selects the root RNG; pacing uses the maximum per-qubit time scale.
-    The pulse ADC uses Q1 receiver calibration.
+    Q1 seed selects the root RNG. The pulse ADC uses Q1 receiver calibration.
+    time_scale overrides round pacing; None uses the maximum per-qubit
+    numerics.time_scale. Zero never waits, one paces at physical speed, and
+    results stay the same. Negative or nonfinite values raise ValueError.
     clock optionally injects monotonic physical seconds; None creates one shared
     environment clock. Only the outer binding completes physical rounds.
     truth_log selects private JSONL output for enabled drift, defaulting to
@@ -651,6 +654,8 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
         if isinstance(configuration, SixFluxoniumSettings)
         else load_six_fluxonium(configuration)
     )
+    if time_scale is None:
+        time_scale = max(q.numerics.time_scale for q in settings.qubits.ordered())
     devices = DeviceManager()
     source = None
     try:
@@ -685,12 +690,7 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
             source.execute,
             backend_version="six-fluxonium-v1",
             seed=settings.qubits.Q1.numerics.seed,
-            timing=SimulationTiming(
-                time_scale=max(
-                    q.numerics.time_scale for q in settings.qubits.ordered()
-                ),
-                clock=sim_clock,
-            ),
+            timing=SimulationTiming(time_scale=time_scale, clock=sim_clock),
             callbacks=SimulationCallbacks(
                 wait_ready=_warmup_process.wait,
                 on_begin=lambda: source.begin_acquire(seed=binding.root_seed),

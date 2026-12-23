@@ -116,16 +116,17 @@ def _build_facts(
         for line in settings.drive_lines.values()
     )
     noise = FluxoniumNoise(qubit.q_cap, qubit.q_ind, qubit.xqp, qubit.aphi)
+    resonator = dispersive_resonator(settings)
     source = model.model_source(
         drives,
         noise=noise,
-        resonator=dispersive_resonator(settings),
+        resonator=resonator,
         slow_envelope_segments_per_period=settings.numerics.slow_envelope_segments_per_period,
         history=history,
     )
     try:
         return SingleFluxoniumFacts(
-            model, source, readout_model(settings, model, source), noise
+            model, source, readout_model(settings, model, source), noise, resonator
         )
     except Exception:
         source.close()
@@ -168,8 +169,8 @@ class SingleFluxoniumRuntimeOptions:
         under ~/.local/state/zcu-tools/simulation/single-fluxonium. Only enabled
         drift writes files. The source opens/closes each append; I/O errors propagate.
     readout_limit: assembly-owned cavity warning policy; None selects standalone R1.
-    preparation_cache_bytes: nonnegative byte budget for noiseless preparations;
-        defaults to PREPARATION_CACHE_BYTES. Zero disables residency.
+    preparation_cache_bytes: nonnegative bytes that preparations, photon tables and
+        ADC tables share; defaults to PREPARATION_CACHE_BYTES. Zero disables residency.
     """
 
     engine: Engine | None = None
@@ -195,7 +196,8 @@ class SingleFluxoniumSource:
     preparation_cache is a zcu_tools.simulators.preparation_cache.PreparationCache
     holding noiseless preparations with routing facts across acquires. Changes
     to snapshot, settings, losses or numeric version, failed or cancelled builds,
-    and close invalidate them. Cache budgets do not bound process RSS.
+    and close invalidate them. Its photon and ADC tables have content keys, so
+    they stay until evicted or closed. Cache budgets do not bound process RSS.
     readout_kind selects one pulse or coherent mux tones per block on one cavity,
     without adding receivers, coupling or hardware routes. runtime=None uses the
     defaults in SingleFluxoniumRuntimeOptions. Serialize all calls; close releases
@@ -204,7 +206,7 @@ class SingleFluxoniumSource:
     before failures and zero-CPU reuse reports. evolve_wall_s counts Engine wall
     seconds, including projection prefixes and continuations. readout_wall_s
     counts sampling and, for each new preparation, the seconds outside the Engine
-    from the cavity photon model through building and reading MIST tables to ADC
+    from the cavity photon model through growing and reading MIST tables to ADC
     preparation. Both start at None, reset on begin_acquire and keep the seconds
     spent before a failure. Only finish_acquire writes optional telemetry, using
     the binding's AcquireOutcome. All evolves borrow the acquire's capture buffer
@@ -719,12 +721,8 @@ class SingleFluxoniumSource:
             diagnostics = None
             with self._reading():
                 mist = CavityMist(
-                    facts.model.photon_model(
-                        facts.noise,
-                        dispersive_resonator(self.effective_settings),
-                        dc.rates_per_ns,
-                    ),
-                    facts.readout,
+                    facts,
+                    self.preparation_cache.photon_tables.table(facts.photon_model),
                     validated.receivers,
                     validated.plans,
                     cancel,
@@ -850,7 +848,7 @@ class SingleFluxoniumSource:
         if self._session is not None:
             self._session.invalidate()
         self._clear()
-        self.preparation_cache.event_plans.resize(0)
+        self.preparation_cache.max_bytes = 0
         self._structure = None
         self._structure_key = None
         self.engine.close()
@@ -862,6 +860,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
     *,
     soccfg: QickConfig,
     workers: int = 1,
+    time_scale: float | None = None,
     clock: ExperimentClock | None = None,
     truth_log: Path | None = None,
     history: routing.RoutingHistory | None = None,
@@ -884,6 +883,8 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
     readout_preset selects the R1 warning name and calibration at assembly.
     workers selects the Engine's parallel width across timelines (default 1).
     Values below 1 raise ValueError; construction starts no worker pool.
+    time_scale overrides numerics.time_scale; None keeps it. Zero never waits, one paces
+    at physical speed, and results stay equal. Negative or nonfinite raises ValueError.
     clock optionally injects a shared monotonic physical clock, otherwise a new
     clock is owned by this environment. truth_log selects a private JSONL file
     for enabled drift, defaulting to a new session under ~/.local/state/
@@ -906,6 +907,8 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
         if isinstance(configuration, SingleFluxoniumSettings)
         else load_single_fluxonium(configuration)
     )
+    if time_scale is None:
+        time_scale = settings.numerics.time_scale
     families = routing.resolve_families(families)
     devices = DeviceManager()
     source: SingleFluxoniumSource | None = None
@@ -959,9 +962,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
             source.execute,
             backend_version=_BACKEND_VERSION,
             seed=settings.numerics.seed,
-            timing=SimulationTiming(
-                time_scale=settings.numerics.time_scale, clock=sim_clock
-            ),
+            timing=SimulationTiming(time_scale=time_scale, clock=sim_clock),
             callbacks=SimulationCallbacks(
                 wait_ready=_warmup_process.wait,
                 on_begin=lambda: source.begin_acquire(seed=binding.root_seed),
