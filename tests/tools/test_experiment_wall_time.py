@@ -350,12 +350,14 @@ def test_invalid_row_journal_is_a_tool_error_not_a_usage_error(
     assert not continued.exists()
 
 
+@pytest.mark.parametrize("version", [{}, {"format_version": 3}], ids=["cases", "v3"])
 def test_report_only_tells_legacy_batches_to_use_their_original_commit(
-    tmp_path: Path,
+    tmp_path: Path, version: dict[str, int]
 ) -> None:
     (tmp_path / "batch.json").write_text(
         json.dumps(
             {
+                **version,
                 "commit": "prior-revision",
                 "inputs": {},
                 "cases": {"fake/power": "cases/001"},
@@ -967,6 +969,7 @@ def test_main_keeps_run_wall_when_telemetry_is_missing(
         row[key] is None
         for key in (
             "compile_s",
+            "model_s",
             "evolve_s",
             "readout_s",
             "materialize_s",
@@ -975,6 +978,6 @@ def test_main_keeps_run_wall_when_telemetry_is_missing(
             "remainder_s",
         )
     )
-    assert "| fake/frequency | 3.000 | — | — | — | — | — | — | 0 | 分項缺 |" in (
+    assert "| fake/frequency | 3.000 | — | — | — | — | — | — | — | 0 | 分項缺 |" in (
         output / "summary.md"
     ).read_text(encoding="utf-8")

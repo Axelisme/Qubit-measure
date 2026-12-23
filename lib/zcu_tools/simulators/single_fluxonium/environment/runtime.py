@@ -40,14 +40,10 @@ from zcu_tools.simulate.evolution import (
     SEGMENT_NUMERIC_VERSION,
     Basis,
     CaptureBuffer,
-    DriveSource,
     Engine,
     PathDiagnostics,
 )
-from zcu_tools.simulate.fluxonium import (
-    FluxoniumNoise,
-    SingleFluxoniumModel,
-)
+from zcu_tools.simulate.fluxonium import SingleFluxoniumModel
 from zcu_tools.simulators import _warmup_process
 from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
@@ -61,6 +57,7 @@ from zcu_tools.simulators.single_fluxonium.config import (
     parse_single_fluxonium,
 )
 from zcu_tools.simulators.single_fluxonium.config.schema import SingleFluxoniumSettings
+from zcu_tools.simulators.single_fluxonium.environment._facts import build_facts
 from zcu_tools.simulators.single_fluxonium.environment._mist import CavityMist
 from zcu_tools.simulators.single_fluxonium.environment.acquire import (
     SingleFluxoniumAcquire,
@@ -79,12 +76,10 @@ from zcu_tools.simulators.single_fluxonium.environment.projection import (
 from zcu_tools.simulators.single_fluxonium.environment.readout import (
     ReadoutLimitPolicy,
     ReadoutPreset,
-    dispersive_resonator,
     observe_photon_limits,
     photon_limits,
     prepare_receivers,
     readout_limit_policy,
-    readout_model,
     terminal_populations,
 )
 from zcu_tools.simulators.single_fluxonium.environment.template import (
@@ -98,39 +93,6 @@ from zcu_tools.simulators.telemetry import RoutingTelemetry, sum_stage_seconds
 from zcu_tools.utils.clock import ExperimentClock
 
 _BACKEND_VERSION = "single-fluxonium-chain-v2"
-
-
-def _build_facts(
-    settings: SingleFluxoniumSettings,
-    model: SingleFluxoniumModel,
-    history: routing.RoutingHistory | None,
-) -> SingleFluxoniumFacts:
-    qubit = settings.chip.qubit
-    charge = model.charge_operator()
-    drives = tuple(
-        DriveSource(
-            line.name,
-            line.charge_drive_ghz_per_gain.real * charge,
-            -line.charge_drive_ghz_per_gain.imag * charge,
-        )
-        for line in settings.drive_lines.values()
-    )
-    noise = FluxoniumNoise(qubit.q_cap, qubit.q_ind, qubit.xqp, qubit.aphi)
-    resonator = dispersive_resonator(settings)
-    source = model.model_source(
-        drives,
-        noise=noise,
-        resonator=resonator,
-        slow_envelope_segments_per_period=settings.numerics.slow_envelope_segments_per_period,
-        history=history,
-    )
-    try:
-        return SingleFluxoniumFacts(
-            model, source, readout_model(settings, model, source), noise, resonator
-        )
-    except Exception:
-        source.close()
-        raise
 
 
 @dataclass(frozen=True)
@@ -203,15 +165,16 @@ class SingleFluxoniumSource:
     defaults in SingleFluxoniumRuntimeOptions. Serialize all calls; close releases
     model, plan and Engine resources, not caller devices.
     paths holds this acquire's Engine diagnostics, including spans completed
-    before failures and zero-CPU reuse reports. evolve_wall_s counts Engine wall
-    seconds, including projection prefixes and continuations. readout_wall_s
-    counts sampling and, for each new preparation, the seconds outside the Engine
-    from the cavity photon model through growing and reading MIST tables to ADC
-    preparation. Both start at None, reset on begin_acquire and keep the seconds
-    spent before a failure. Only finish_acquire writes optional telemetry, using
-    the binding's AcquireOutcome. All evolves borrow the acquire's capture buffer
-    (None when debug_capture is off). finish_acquire publishes capture before
-    telemetry, even with telemetry disabled.
+    before failures and zero-CPU reuse reports. model_wall_s counts the seconds
+    spent building fixed-DC structure and loss-dependent models, not reusing them.
+    evolve_wall_s counts Engine wall seconds, including projection prefixes and
+    continuations. readout_wall_s counts sampling and, for each new preparation,
+    the seconds outside the Engine from the cavity photon model through growing
+    and reading MIST tables to ADC preparation. All three start at None, reset on
+    begin_acquire and keep the seconds spent before a failure. Only finish_acquire
+    writes optional telemetry, using the binding's AcquireOutcome. All evolves
+    borrow the acquire's capture buffer (None when debug_capture is off).
+    finish_acquire publishes capture before telemetry, even with telemetry disabled.
     """
 
     def __init__(
@@ -239,6 +202,7 @@ class SingleFluxoniumSource:
             else None
         )
         self.paths: list[PathDiagnostics] = []
+        self.model_wall_s: float | None = None
         self.evolve_wall_s: float | None = None
         self.readout_wall_s: float | None = None
         self.capture: CaptureBuffer | None = None
@@ -316,7 +280,7 @@ class SingleFluxoniumSource:
         self.paths.clear()
         self._photon_warnings.reset()
         self._photon_prepared_keys.clear()
-        self.evolve_wall_s = self.readout_wall_s = None
+        self.model_wall_s = self.evolve_wall_s = self.readout_wall_s = None
         self.capture = CaptureBuffer() if self.settings.numerics.debug_capture else None
         self._capture_settings = (
             None
@@ -359,6 +323,7 @@ class SingleFluxoniumSource:
                     "wall_s": outcome.wall_s,
                     "compile_wall_s": outcome.compile_wall_s,
                     "materialize_wall_s": outcome.materialize_wall_s,
+                    "model_wall_s": self.model_wall_s,
                     "evolve_wall_s": self.evolve_wall_s,
                     "readout_wall_s": self.readout_wall_s,
                     "complete": outcome.complete,
@@ -436,15 +401,17 @@ class SingleFluxoniumSource:
             self._clear()
             self._structure = None
             self._structure_key = None
-            self._structure = build_structure(self.effective_settings, snapshot)
+            with self._modeling():
+                self._structure = build_structure(self.effective_settings, snapshot)
             self._structure_key = structure_key
         if self._facts is None or self._facts_key != key:
             self._clear()
             if self._structure is None:
                 raise RuntimeError("single-fluxonium structure is unavailable")
-            self._facts = _build_facts(
-                self.effective_settings, self._structure, self._history
-            )
+            with self._modeling():
+                self._facts = build_facts(
+                    self.effective_settings, self._structure, self._history
+                )
             self._facts_key = key
         return self._facts
 
@@ -584,6 +551,15 @@ class SingleFluxoniumSource:
                 self._photon_warnings, limits, validated.plans[0], start_populations
             )
         self._photon_prepared_keys.add(key)
+
+    @contextmanager
+    def _modeling(self) -> Generator[None]:
+        """Charge this scope to model_wall_s, even if the build fails."""
+        started = monotonic()
+        try:
+            yield
+        finally:
+            self.model_wall_s = (self.model_wall_s or 0.0) + (monotonic() - started)
 
     @contextmanager
     def _reading(self) -> Generator[None]:

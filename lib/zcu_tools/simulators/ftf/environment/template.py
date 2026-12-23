@@ -1,5 +1,7 @@
 """Array QICK-to-engine conversion and distinct DC readout contents."""
 
+from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from functools import cached_property
 
@@ -122,21 +124,28 @@ class FTFModelFacts:
             photon_model(self.joint, self._resonators, 1),
         )
 
-    def evolution_source(self, dimension: int) -> ModelSource:
+    def evolution_source(
+        self,
+        dimension: int,
+        *,
+        modeling: Callable[[], AbstractContextManager[None]] = nullcontext,
+    ) -> ModelSource:
         """Return the stable routing source for the upper basis or its energy prefix.
 
         dimension is a legal retained state count of this snapshot. Prefixes
         share the upper source's routing history; equal dimensions reuse the
         model source so Engine can validate their retained preparations.
+        modeling scopes the build of a prefix, and is not entered on reuse.
         """
         if dimension == len(self.source.initial_density):
             return self.source
         if dimension not in self._prefix_sources:
-            self._prefix_sources[dimension] = prefix_model_source(
-                self.joint.energy_prefix(dimension),
-                self.source,
-                resonators=self._resonators,
-            )
+            with modeling():
+                self._prefix_sources[dimension] = prefix_model_source(
+                    self.joint.energy_prefix(dimension),
+                    self.source,
+                    resonators=self._resonators,
+                )
         return self._prefix_sources[dimension]
 
     def close(self) -> None:

@@ -6,8 +6,8 @@
 import time
 import warnings
 from collections import OrderedDict
-from collections.abc import Collection, Generator
-from contextlib import closing, contextmanager
+from collections.abc import Callable, Collection, Generator
+from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from math import prod, sqrt
@@ -329,11 +329,13 @@ class FTFAcquire:
     source-owned preparations and selected-dimension records can survive. Using
     an invalidated session raises RuntimeError. Calls are synchronous and
     must be serialized by the caller (the binding provides acquire admission).
+    model_wall_s sums the seconds building upper and reduced-dimension models,
+    including the DC detail that places a pilot, but not reusing them.
     evolve_wall_s sums routing.evolve wall seconds across this session's rounds.
     readout_wall_s sums cavity propagation, photon models and tables including
     their disk use, ADC preparation and round sampling.
     Each total is None until its first timed call.
-    Both include elapsed work in failed calls and stay zero with telemetry off.
+    All include elapsed work in failed calls and stay None with telemetry off.
     """
 
     def __init__(
@@ -368,6 +370,7 @@ class FTFAcquire:
         ] = {}
         self._stark_populations: dict[tuple[int, int], tuple[float, float]] = {}
         self._photon_warnings = ReadoutPhotonWarnings()
+        self.model_wall_s: float | None = None
         self.evolve_wall_s: float | None = None
         self.readout_wall_s: float | None = None
         self._dimension: DimensionSelection | None = None
@@ -389,6 +392,17 @@ class FTFAcquire:
             yield
         finally:
             self.pilot_wall_s += time.monotonic() - start
+
+    @contextmanager
+    def _modeling(self) -> Generator[None]:
+        if self._source.telemetry is None:
+            yield
+            return
+        start = time.monotonic()
+        try:
+            yield
+        finally:
+            self.model_wall_s = (self.model_wall_s or 0.0) + (time.monotonic() - start)
 
     @contextmanager
     def _evolving(self) -> Generator[None]:
@@ -574,7 +588,7 @@ class FTFAcquire:
     ) -> _Prepared:
         owner = self._source
         # Invalidate stale generations before looking up equal-content requests.
-        facts = owner.model_facts(snapshot)
+        facts = owner.model_facts(snapshot, modeling=self._modeling)
         key = preparation_key(
             self.request, owner.readout, encoder=owner.envelope_encoder
         )
@@ -595,7 +609,7 @@ class FTFAcquire:
                 model = (
                     facts.source
                     if dimension is None
-                    else facts.evolution_source(dimension)
+                    else facts.evolution_source(dimension, modeling=self._modeling)
                 )
                 # Reprice the original solve shape before reusing its populations.
                 if routing.reuse(
@@ -612,6 +626,7 @@ class FTFAcquire:
                 families=owner.families,
                 cancel=cancel,
                 capture=owner.capture,
+                modeling=self._modeling,
                 evolving=self._evolving,
                 reading=self._reading,
                 round_index=index,
@@ -670,7 +685,10 @@ class FTFAcquire:
                 self._pilot_facts = ref(facts)
                 return model, reference
             self._dimension = DimensionSelection(upper)
-        return facts.evolution_source(self._dimension.dimension), None
+        model = facts.evolution_source(
+            self._dimension.dimension, modeling=options.modeling
+        )
+        return model, None
 
     def _evolve(
         self,
@@ -992,12 +1010,18 @@ class FTFSource:
         )
         self._pending_acquire = True
 
-    def model_facts(self, snapshot: EnvironmentSnapshot) -> FTFModelFacts:
+    def model_facts(
+        self,
+        snapshot: EnvironmentSnapshot,
+        *,
+        modeling: Callable[[], AbstractContextManager[None]] = nullcontext,
+    ) -> FTFModelFacts:
         """Return physical inputs for this full snapshot/settings/numeric key.
 
         Retains only the latest key, dropping the previous model before building
         a replacement. No pulse/content/receiver results or evolved densities are
         cached here. Invalid numeric inputs propagate; a closed source raises.
+        modeling scopes the build of a new model, and is not entered on reuse.
         """
         if self._closed:
             raise RuntimeError("FTF source is closed")
@@ -1011,9 +1035,10 @@ class FTFSource:
             if self._facts is not None:
                 self._facts.close()
             self._facts = None
-            self._facts = FTFModelFacts(
-                self.effective_settings, snapshot, history=self._history
-            )
+            with modeling():
+                self._facts = FTFModelFacts(
+                    self.effective_settings, snapshot, history=self._history
+                )
         return self._facts
 
     def photon_tables(self, facts: FTFModelFacts) -> tuple[PhotonTable, PhotonTable]:
@@ -1163,6 +1188,7 @@ class FTFSource:
                 "wall_s": outcome.wall_s,
                 "compile_wall_s": outcome.compile_wall_s,
                 "materialize_wall_s": outcome.materialize_wall_s,
+                "model_wall_s": None if session is None else session.model_wall_s,
                 "evolve_wall_s": None if session is None else session.evolve_wall_s,
                 "readout_wall_s": None if session is None else session.readout_wall_s,
                 "complete": outcome.complete,

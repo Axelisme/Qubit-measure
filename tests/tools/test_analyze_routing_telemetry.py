@@ -227,7 +227,13 @@ def test_invalid_materialize_event_cannot_decode_as_acquire(fields: dict[str, ob
     [("complete", value) for value in ("true", "false", 0, 1, 2, 1.5, [], {})]
     + [
         (field, value)
-        for field in ("wall_s", "compile_wall_s", "evolve_wall_s", "readout_wall_s")
+        for field in (
+            "wall_s",
+            "compile_wall_s",
+            "model_wall_s",
+            "evolve_wall_s",
+            "readout_wall_s",
+        )
         for value in ("1", True, False, [], {})
     ]
     + [

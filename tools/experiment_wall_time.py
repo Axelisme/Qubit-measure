@@ -177,7 +177,7 @@ class Inventory:
 class AcquireCoreTotals:
     """Measured totals in seconds and coverage for one Run's telemetry.
 
-    included and excluded count main acquire rows with and without all five
+    included and excluded count main acquire rows with and without all six
     wall measurements. uncovered_materialize indicates an event without a
     measured main row. wall_s sums the included acquire walls. The stage totals
     cover those same rows, plus matched deferred work in materialize_wall_s.
@@ -189,6 +189,7 @@ class AcquireCoreTotals:
     uncovered_materialize: bool = False
     wall_s: float = 0.0
     compile_wall_s: float = 0.0
+    model_wall_s: float = 0.0
     evolve_wall_s: float = 0.0
     readout_wall_s: float = 0.0
     materialize_wall_s: float = 0.0
@@ -196,16 +197,17 @@ class AcquireCoreTotals:
 
     @property
     def core_s(self) -> float:
-        """Sum the four measured stage totals, including matched deferred work."""
+        """Sum the five measured stage totals, including matched deferred work."""
         return (
             self.compile_wall_s
+            + self.model_wall_s
             + self.evolve_wall_s
             + self.readout_wall_s
             + self.materialize_wall_s
         )
 
     def add_acquire(self, record: AcquireInput) -> bool:
-        """Sum a main row only if all five wall times are measured.
+        """Sum a main row only if all six wall times are measured.
 
         Count a row with any missing or null duration as excluded and return
         False. Keep numeric zero as a measurement. Return True for summed rows.
@@ -213,6 +215,7 @@ class AcquireCoreTotals:
         if (
             record.wall_s is None
             or record.compile_wall_s is None
+            or record.model_wall_s is None
             or record.evolve_wall_s is None
             or record.readout_wall_s is None
             or record.materialize_wall_s is None
@@ -222,12 +225,14 @@ class AcquireCoreTotals:
         self.included += 1
         self.wall_s += record.wall_s
         self.compile_wall_s += record.compile_wall_s
+        self.model_wall_s += record.model_wall_s
         self.evolve_wall_s += record.evolve_wall_s
         self.readout_wall_s += record.readout_wall_s
         self.materialize_wall_s += record.materialize_wall_s
         self.remainder_s += (
             record.wall_s
             - record.compile_wall_s
+            - record.model_wall_s
             - record.evolve_wall_s
             - record.readout_wall_s
             - record.materialize_wall_s
@@ -295,6 +300,7 @@ def _add_breakdown(
     row.update(
         acquires=totals.included + totals.excluded,
         compile_s=totals.compile_wall_s if available else None,
+        model_s=totals.model_wall_s if available else None,
         evolve_s=totals.evolve_wall_s if available else None,
         readout_s=totals.readout_wall_s if available else None,
         materialize_s=totals.materialize_wall_s if available else None,
@@ -769,7 +775,7 @@ def _main(
         if scene.adapter in inventory.adapters
     }
     plan = BatchPlan(
-        format_version=3,
+        format_version=4,
         commit=commit,
         inputs=sources.hashes(manifest_bytes=manifest_bytes),
         manifest_scenes=len(by_id),

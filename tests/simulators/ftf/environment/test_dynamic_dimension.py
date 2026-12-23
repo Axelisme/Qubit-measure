@@ -1,6 +1,7 @@
 """FTF acquire chooses a dimension from a complete pilot density before ADC."""
 
 import json
+import time
 from collections.abc import Collection, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -30,10 +31,12 @@ from zcu_tools.simulate.evolution import (
 )
 from zcu_tools.simulators.ftf.environment import FTFSource
 from zcu_tools.simulators.ftf.environment import template as template_module
+from zcu_tools.simulators.ftf.physics import model as physics_model
 from zcu_tools.simulators.telemetry import RoutingRecord, RoutingTelemetry
 
 from tests.program._profiles import profile_soccfg
 from tests.simulators._engine import EngineDouble
+from tests.simulators._telemetry import WorkClock
 from tests.simulators.ftf.environment._dimension_cases import dimension_bypass
 from tests.simulators.ftf.environment._dimension_cases import (
     dimension_request as _request,
@@ -197,6 +200,69 @@ def test_equal_acquire_reuses_pilot_preparation_with_fresh_sampling(
     np.testing.assert_array_equal(second.state_counts, expected.state_counts)
     np.testing.assert_array_equal(second.channels[0].sums, expected.channels[0].sums)
     assert not np.array_equal(first.channels[0].sums, second.channels[0].sums)
+
+
+@pytest.fixture
+def work_clock(monkeypatch: pytest.MonkeyPatch) -> WorkClock:
+    clock = WorkClock()
+    # No public telemetry clock injection exists. Charge each numeric builder.
+    monkeypatch.setattr(time, "monotonic", lambda: clock.now)
+    for owner, name, seconds in (
+        (template_module, "model_source", 17.0),
+        (template_module, "prefix_model_source", 19.0),
+        (physics_model, "secular_model", 11.0),
+        (PilotEngine, "route", 2.0),
+    ):
+        monkeypatch.setattr(owner, name, clock.observe(getattr(owner, name), seconds))
+    return clock
+
+
+@pytest.mark.usefixtures("work_clock")
+def test_model_seconds_include_the_pilot_choice_and_the_reduced_basis(
+    tmp_path: Path,
+) -> None:
+    source = _dimension_source(PilotEngine(), tmp_path)
+    first = _request()
+    # A second DC point inside one acquire keeps the dimension but not the models.
+    rounds = tuple(
+        RoundRequest(first, snapshot(bias), index)
+        for index, bias in enumerate((0.2, 0.3))
+    )
+    try:
+        for round_request in rounds:
+            source.execute(round_request)
+        source.finish_acquire(AcquireOutcome(rounds, 1.0, 0.0, True, "two-dc-points"))
+        repeat = replace(first, sequence=first.sequence + 1)
+        _execute_acquire(source, repeat, snapshot(0.3))
+    finally:
+        source.close()
+    moved, reused = _acquire_rows(tmp_path)
+    assert moved["extras"]["ftf.selected_dimension"] == 13
+    # Each DC point: upper model 17, its DC detail 11, reduced model 19.
+    assert moved["model_wall_s"] == 2 * (17.0 + 11.0 + 19.0)
+    assert reused["model_wall_s"] == 0.0
+
+
+def test_new_pilot_on_known_models_builds_none(
+    tmp_path: Path, work_clock: WorkClock
+) -> None:
+    source = _dimension_source(PilotEngine(), tmp_path)
+    # More points are new pulse content, so the same DC point needs a new pilot.
+    other = replace(_request(points=10), sequence=1)
+    try:
+        _execute_acquire(source, _request())
+        work_clock.fail = "route"
+        work_clock.fail_on = work_clock.calls["route"] + 1
+        failed = RoundRequest(other, snapshot(), 0)
+        with pytest.raises(RuntimeError, match="synthetic numeric failure"):
+            source.execute(failed)
+        source.finish_acquire(AcquireOutcome((failed,), 1.0, 0.0, False, "failed"))
+    finally:
+        source.close()
+    _, record = _acquire_rows(tmp_path)
+    assert record["extras"]["ftf.pilot_wall_s"] == record["evolve_wall_s"] == 2.0
+    # A stage that a failed acquire never entered is null, not zero.
+    assert record["model_wall_s"] is None
 
 
 def test_evicted_pilot_preparation_evolves_the_full_selected_batch(

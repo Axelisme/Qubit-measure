@@ -1,6 +1,7 @@
 """Secular models and quantized flux in ns/GHz, independent of model builders."""
 
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from functools import cached_property
 from hashlib import sha256
@@ -545,19 +546,23 @@ class ModelSource:
         """Read-only carrier grid subdivisions per period, default 20."""
         return self._slow_envelope_segments_per_period
 
-    def model(self, level: FluxLevel) -> SecularModel:
+    def model(
+        self,
+        level: FluxLevel,
+        *,
+        building: Callable[[], AbstractContextManager[None]] = nullcontext,
+    ) -> SecularModel:
         """Build once per level, serializing cache access and builds across threads.
 
+        building scopes a new build, and is not entered for a cached level.
         Builder errors propagate unchanged and are not cached. The builder must
         not recursively call this same source while holding its build lock.
         """
         with self._lock:
-            return self._model_locked(level)
-
-    def _model_locked(self, level: FluxLevel) -> SecularModel:
-        if level not in self._models:
-            self._models[level] = self._build(level)
-        return self._models[level]
+            if level not in self._models:
+                with building():
+                    self._models[level] = self._build(level)
+            return self._models[level]
 
     def register_shift(self, shift: SegmentShift) -> bytes:
         """Register a correction and return its span-independent content bytes.

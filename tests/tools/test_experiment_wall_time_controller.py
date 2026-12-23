@@ -427,7 +427,7 @@ def test_main_uses_only_the_current_controller_run_record_for_scan_grid_points(
 
     def run(ctrl: _SyntheticController) -> None:
         (ctrl.telemetry / "routing-scan.jsonl").write_text(
-            '{"families":{},"points":99,"wall_s":1,"compile_wall_s":0,'
+            '{"families":{},"points":99,"wall_s":1,"compile_wall_s":0,"model_wall_s":0,'
             '"evolve_wall_s":0.375,"readout_wall_s":0,"materialize_wall_s":0}\n'
         )
 
@@ -497,6 +497,7 @@ def test_main_times_only_dispatch_to_terminal_and_sums_its_acquires(
                 "acquire_id": "inline",
                 "wall_s": 4.5,
                 "compile_wall_s": 0.5,
+                "model_wall_s": 0.5,
                 "evolve_wall_s": 2.0,
                 "readout_wall_s": 1.0,
                 "materialize_wall_s": 0.25,
@@ -505,6 +506,7 @@ def test_main_times_only_dispatch_to_terminal_and_sums_its_acquires(
                 "acquire_id": "deferred",
                 "wall_s": 2.0,
                 "compile_wall_s": 0.5,
+                "model_wall_s": 0.0,
                 "evolve_wall_s": 0.75,
                 "readout_wall_s": 0.5,
                 "materialize_wall_s": 0.0,
@@ -573,14 +575,15 @@ def test_main_times_only_dispatch_to_terminal_and_sums_its_acquires(
     if orphan:
         assert row["status"] == "missing_breakdown"
         assert row["core_s"] is None
-        assert row["core_s_lower_bound"] == 6.0
-        assert "| ≥6.000 |" in summary
+        assert row["core_s_lower_bound"] == 6.5
+        assert "| ≥6.500 |" in summary
         return
     assert row["status"] == "ok"
     assert [
         row[key]
         for key in (
             "compile_s",
+            "model_s",
             "evolve_s",
             "readout_s",
             "materialize_s",
@@ -588,9 +591,9 @@ def test_main_times_only_dispatch_to_terminal_and_sums_its_acquires(
             "core_s_lower_bound",
             "remainder_s",
         )
-    ] == [1.0, 2.75, 1.5, 0.75, 6.0, None, 1.0]
+    ] == [1.0, 0.5, 2.75, 1.5, 0.75, 6.5, None, 0.5]
     assert (
-        "| fake/frequency | fake/frequency | 8.000 | 1.000 | 2.750 | 1.500 | 0.750 | 6.000 | 1.000 | 2 |"
+        "| fake/frequency | fake/frequency | 8.000 | 1.000 | 0.500 | 2.750 | 1.500 | 0.750 | 6.500 | 0.500 | 2 |"
         in summary
     )
 
@@ -619,7 +622,7 @@ def test_timeout_continues_only_when_terminal_and_idle_are_observed_in_grace(
         if ctrl.adapter == "fake/frequency":
             if idle:
                 (ctrl.telemetry / "routing-fake.jsonl").write_text(
-                    '{"families":{},"wall_s":5,"compile_wall_s":1,'
+                    '{"families":{},"wall_s":5,"compile_wall_s":1,"model_wall_s":0,'
                     '"evolve_wall_s":2,"readout_wall_s":1,"materialize_wall_s":0}\n'
                 )
             QTimer.singleShot(0, lambda: clock.advance(180.0))
@@ -697,6 +700,7 @@ def test_timeout_judges_only_the_measured_core_lower_bound(
             "families": {},
             "wall_s": 10,
             "compile_wall_s": 1,
+            "model_wall_s": 0,
             "evolve_wall_s": 8,
             "readout_wall_s": 1,
         }

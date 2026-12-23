@@ -103,9 +103,10 @@ class CavityEvolutionOptions:
     cancel: Read-only query checked before each projective node advances and
         at Engine checkpoints, or None to disable Stop. Cancellation raises
         Cancelled and returns no partial composition.
+    modeling: Scope around building physical models, not around reusing them.
     evolving: Scope around each routing.evolve, including failed calls.
     reading: Scope around cavity field propagation and population readout.
-        Both scopes default to no observation and must not suppress errors.
+        All three scopes default to no observation and must not suppress errors.
     """
 
     telemetry: bool
@@ -113,6 +114,7 @@ class CavityEvolutionOptions:
     capture: CaptureBuffer | None = None
     """Acquire-owned buffer forwarded to every evolve, or None to disable recording."""
     cancel: CancellationQuery | None = None
+    modeling: Callable[[], AbstractContextManager[None]] = nullcontext
     evolving: Callable[[], AbstractContextManager[None]] = nullcontext
     reading: Callable[[], AbstractContextManager[None]] = nullcontext
     round_index: int = 0
