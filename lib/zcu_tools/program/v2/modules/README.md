@@ -58,6 +58,21 @@ Constructor 的 keyword-only 覆寫會複製 cfg 再走 `set_param`。`None` 沿
 
 宣告和播放不分類。用 [`circle_classifier`／`centroid3_classifier`](readout.py) 從 Pulse 或 Mux cfg 以 **ADC channel** 取 detached calibration，不是以 tone 位置取值。兩者的中心均用積分／長度、未扣 IQ offset 的座標。Circle 可只保存中心，但 `Classify` 歸約需要 radius；centroid3 的第三類是 f，不是 circle 的 other。歸約時分類見 [Summed acquisition](../../README.md#summed-acquisition)；校準保存、原生 projection 的 owner 見 [ADR-0074〈Classifier 隨 readout 保存〉](../../../../../docs/adr/0074-flat-readout-module.md#classifier-隨-readout-保存)與[原生 projection 分工](../../../../../docs/adr/0074-flat-readout-module.md#原生-qick-projection-的-readout-與-caller-分工)。
 
+### Integration weights
+
+`PulseReadoutCfg.weights` 引用 arb 資產。ADC channel 先把每個 decimated 取樣乘上對應的複數權重，再累加。使用條件：
+
+- 板卡的 bitfile 要在該 ADC channel 接 QICK 的 `axis_weighted_buffer`，否則 QICK 在宣告時拋 `RuntimeError`。權重點數超過該 channel 的權重記憶體時，QICK 在載入時拒絕。
+- 權重的 `t=0` 是 ADC 窗的起點，`trig_offset` 和 `pre_delay` 不移動它。改 `trig_offset` 後，同一份權重會對到訊號的另一段。
+- 權重時長與 `ro_length` 最多相差一個 decimated 取樣，否則拋 `ValueError`。掃 ADC 窗長時把 `weights` 留空。資產以完整的 reference 時間軸內插到窗的取樣數。
+- 一支 Program 對每個 ADC 只有一份權重，由最後一次宣告決定，所有讀取共用。要在同一 ADC 讀多次，就共用同一個 readout。
+
+Accumulated、decimated 和 tProc 讀回的值都已加權，除以積分長度的正規化不變。權重全為 1 等同留空。改權重後要重做 classifier 校準。Run 只保存資產的 key 與 path，不保存樣本，所以新的權重要用新的 key。
+
+QICK 對 `weights` 留空的加權 channel 載入固定實數 32766。依[韌體的複數乘法](https://github.com/openquantumhardware/qick/blob/5fd628dc8e0ceb6bb03ade43b7024a10e3e6191d/firmware/ip/axis_weighted_buffer/src/matched_filter.vhd)推算，這時的 IQ 相對一般 channel 旋轉 −90°、幅度約為一半，尚未上板驗證。自訂權重 `W` 的結果是同一 channel 留空時的 trace 乘上 `W`，只差韌體截位。因此從該 channel 的 g、e trace 取 `W ∝ conj(s_e − s_g)`，兩態的分離落在 I 軸。
+
+為何放在 readout，見 [ADR-0074〈積分權重隨 readout 保存〉](../../../../../docs/adr/0074-flat-readout-module.md#積分權重隨-readout-保存)。
+
 ## Herald resets
 
 用 `ResetWithHeraldCfg` 接受 `reset/herald`、`reset/mux_herald` 及普通 reset。`Reset.Cfg` 只接普通 reset。`Reset("reset", reset_cfg, terminal=readout)` 建置時，herald 與終端必須重用同一 readout 物件；若讓 cfg 自己 `build("reset")`，在終端發射結果的 `readout`。普通 reset 不使用 `terminal`。

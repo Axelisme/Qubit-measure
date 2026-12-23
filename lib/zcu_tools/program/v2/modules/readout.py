@@ -5,6 +5,7 @@ from abc import abstractmethod
 from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
+from math import isclose
 from typing import TYPE_CHECKING, Annotated, Literal, TypeAlias, TypedDict, Unpack
 
 import numpy as np
@@ -26,7 +27,12 @@ from ..macro.readout import ReadoutEmission
 from ..table_param import TableParam
 from .base import AbsModuleCfg, Module, apply_cfg_overrides
 from .pulse import Pulse, PulseCfg
-from .waveform import WaveformCfg, resolve_waveform_ref
+from .waveform import (
+    ArbWaveformCfg,
+    WaveformCfg,
+    resample_iq,
+    resolve_waveform_ref,
+)
 
 if TYPE_CHECKING:
     from zcu_tools.program.v2.timeline import TimelineProgramV2
@@ -50,6 +56,10 @@ class PulseReadoutCfg(AbsReadoutCfg):
     at compile time. type is readout/pulse. classifier stores
     offset-free normalized ADC calibration (including radians for linear angle);
     None means no calibration is available. The module does not apply it.
+    weights is an arb asset of complex I/Q weights, at most 1 in magnitude, that
+    the ADC channel multiplies into each decimated sample before integration.
+    Its time 0 is the ADC window start, and its duration must match ro_length to
+    within one decimated sample. None integrates the window uniformly.
     """
 
     type: Literal["readout/pulse"] = "readout/pulse"
@@ -66,6 +76,7 @@ class PulseReadoutCfg(AbsReadoutCfg):
     ro_length: float | QickParam
     trig_offset: float | QickParam = 0.0
     classifier: ReadoutClassifier | None = None
+    weights: ArbWaveformCfg | None = None
 
     def build(self, name: str) -> PulseReadout:
         """Capture this cfg as a named readout ending at generator plus post-delay."""
@@ -252,6 +263,34 @@ def classification_processor(
     return process
 
 
+# QICK's largest weight component; uniform integration uses it for every sample.
+_WEIGHT_FULL_SCALE = 2**15 - 2
+
+
+def _integration_weights(
+    weights: ArbWaveformCfg, prog: TimelineProgramV2, *, ro_ch: int, ro_length: float
+) -> NDArray[np.int16]:
+    """Sample an arb asset as QICK's (samples, I/Q) weights for one ADC window.
+
+    ro_length is the window in us. Asset and window durations differing by more
+    than one decimated sample raise ValueError. Asset I/O/format errors propagate.
+    """
+    samples = weights.asset_samples()
+    duration = float(samples.time[-1])
+    sample_rate = prog.soccfg["readouts"][ro_ch]["f_output"]
+    difference = abs(duration - ro_length) * sample_rate
+    if difference > 1 and not isclose(difference, 1):
+        raise ValueError(
+            f"ADC {ro_ch}: weights {weights.data!r} last {duration:g} us but "
+            f"ro_length is {ro_length:g} us; they must match within one ADC sample"
+        )
+    idata, qdata = resample_iq(samples, prog.us2cycles(ro_ch=ro_ch, us=ro_length))
+    if qdata is None:
+        qdata = np.zeros_like(idata)
+    iq = np.stack([idata, qdata], axis=-1)
+    return np.rint(iq * _WEIGHT_FULL_SCALE).astype(np.int16)
+
+
 class AbsReadout(Module):
     """Base declaration for readout modules emitted on a TimelineProgramV2."""
 
@@ -368,7 +407,19 @@ class PulseReadout(AbsReadout):
         declare_pulse: Callable[[Pulse], None],
     ) -> _ReadoutDeclaration:
         declare_pulse(self.pulse)
-        prog.declare_readout(ch=self.cfg.ro_ch, length=self.cfg.ro_length)
+        weights = self.cfg.weights
+        prog.declare_readout(
+            ch=self.cfg.ro_ch,
+            length=self.cfg.ro_length,
+            weights=None
+            if weights is None
+            else _integration_weights(
+                weights,
+                prog,
+                ro_ch=self.cfg.ro_ch,
+                ro_length=float(self.cfg.ro_length),
+            ),
+        )
         adc_name = prog.allocate_template_name(f"{self.name}_adc")
         prog.add_readoutconfig(
             ch=self.cfg.ro_ch,
@@ -379,7 +430,14 @@ class PulseReadout(AbsReadout):
         return _ReadoutDeclaration(adc_name)
 
     def declare(self, prog: TimelineProgramV2) -> None:
-        """Declare generator/ADC templates on prog before emission."""
+        """Declare generator/ADC templates on prog before emission.
+
+        Configured weights are read and loaded with this declaration. A duration
+        mismatch with ro_length raises ValueError, a swept ro_length TypeError,
+        and an ADC channel without a weighted buffer QICK's RuntimeError.
+        One ADC has one weights table per program: a later declaration of the
+        same ADC replaces it for every read.
+        """
         state = self._declare_resources(
             prog, declare_pulse=lambda pulse: pulse.declare(prog)
         )

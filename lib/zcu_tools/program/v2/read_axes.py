@@ -257,6 +257,7 @@ def _adc_settings(
             "ro_length/window": _parameter_key(owner.cfg.ro_length),
             "phase": _parameter_key(owner.cfg.phase),
             "classifier": owner.cfg.classifier,
+            "weights": owner.cfg.weights,
         }
     tone = owner.cfg.tones[0 if axis.tone is None else axis.tone]
     return {

@@ -5,7 +5,12 @@ import pytest
 from qick.asm_v2 import QickSweep1D
 from zcu_tools.cfg_model import Centroid3Classifier, CircleClassifier, LinearClassifier
 from zcu_tools.program import v2
-from zcu_tools.program.v2.modules import ConstWaveformCfg, Pulse, PulseReadout
+from zcu_tools.program.v2.modules import (
+    ArbWaveformCfg,
+    ConstWaveformCfg,
+    Pulse,
+    PulseReadout,
+)
 
 from tests.program._profiles import load_soccfg
 from tests.program._shot_reduction import reduce_round
@@ -662,3 +667,22 @@ def test_shot_sums_resolves_shared_read_after_the_jump_target():
     np.testing.assert_array_equal(
         reduce_round(reducer, {0: iq}), [[1, 2, 3, 4, 6, 9], [1, 4, 5, 16, 20, 25]]
     )
+
+
+def test_branch_reads_with_different_weights_cannot_share_a_label(tmp_path) -> None:
+    soccfg = load_soccfg()
+    soccfg["readouts"][0]["has_weights"] = True
+    builder = v2.TimelineBuilder(soccfg)
+    builder.add_loop("choice", 2)
+    with builder.branch(by="choice", align_timeline=True) as cases:
+        for index, level in enumerate((1.0, 0.5)):
+            path = tmp_path / f"weights{index}.npz"
+            np.savez(path, time=[0.0, 1.0], idata=[level, level], qdata=[0.0, 0.0])
+            cfg = readout().cfg.model_copy(
+                update={"weights": ArbWaveformCfg(data=path.stem, path=path.as_posix())}
+            )
+            with cases.case(index):
+                builder.emit(PulseReadout("readout", cfg))
+
+    with pytest.raises(ValueError, match=r"choice\[0\].*choice\[1\].*weights"):
+        v2.shot_sums(builder.build(), [v2.IQ("readout")])

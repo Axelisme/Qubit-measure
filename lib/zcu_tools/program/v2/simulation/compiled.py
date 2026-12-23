@@ -748,7 +748,8 @@ def build_compiled_request(
     explicit (generator, ADC) wiring, not program declarations. mode chooses sums
     or traces; binding and sequence supply sampling identity. Unsupported effects,
     malformed/missing loop definitions, cross-shot state or pending config carry,
-    and ambiguous routing raise ValueError with instruction or readout context.
+    readout weights and ambiguous routing raise ValueError with instruction or
+    readout context.
     If the runtime ADC frequency word effective at a window trigger has no
     named source, the builder raises ValueError with the ADC channel and trigger
     time. Use a named ADC config for that window.
@@ -763,6 +764,8 @@ def build_compiled_request(
             raise ValueError(
                 f"ADC {channel}: zero-read declaration has no compiled triggers"
             )
+        if config.get("weights") is not None:
+            raise ValueError(f"ADC {channel}: simulation does not support weights")
     names = _point_names(records, loops)
     dims = tuple(prog.loop_dict[n] for n in names)
     clocks = [float(prog.tproccfg["f_time"])]

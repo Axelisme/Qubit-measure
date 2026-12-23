@@ -41,7 +41,7 @@ Shot 內可以讀 prologue 常數，或先寫入再讀取。若 register 或 mem
 
 Wave write 用 `(port, tmux_ch)` 解到已宣告的 generator 或 runtime-controlled ADC。共用 port 取 conf bits 8–15 當 selector；不共用的 port 不讀這組 bits。未註冊或各 lane 選不同 port／selector 會報錯。同 port 混用有／無 selector 或重複鍵時，`WPORT_WR` 的 preopt setup 診斷會列 port 與 `tmux_ch`。Mux 的 tone mask 仍是 bits 0–7。`DPORT_WR` 只觸發相符 port／bit 的 `dport` ADC，`TRIG set` 只觸發相符 port 的 `tport` ADC，`clr` 不增加讀取。Lane 之間不能換 trigger port。
 
-每個 ADC 在每點的讀取數必須等於已宣告的每發讀取數，不能用整個 sweep 的總數抵銷。缺 generator route 時診斷列 read 和時間；讀取數不符列 ADC、宣告數和實際數。已宣告 ADC 沒有 trigger 也會拒絕，不悄悄移除。對 runtime ADC，視窗起點生效的具名 config 提供解 DDS word 的物理頻率 reference，透過 WMEM／`r_wave` 更新的衍生值仍保留其來源。不用 generator carrier 猜；起點只剩 raw word 時，因同一 word 有多個 image 而報 ADC 和 trigger 時間，應改用具名 config。Static ADC 用 QICK `calc_ro_freq`；沒有可用 matched generator 時 mixer offset 為零，仍須有路由。頻率來源的規則見 [ADR-0084〈取捨與範圍〉](../../../../../docs/adr/0084-simulation-integer-time-base.md#取捨與範圍)。
+每個 ADC 在每點的讀取數必須等於已宣告的每發讀取數，不能用整個 sweep 的總數抵銷。缺 generator route 時診斷列 read 和時間；讀取數不符列 ADC、宣告數和實際數。已宣告 ADC 沒有 trigger 也會拒絕，不悄悄移除。帶自訂[積分權重](../modules/README.md#integration-weights)的 ADC 同樣拒絕，要模擬就把 `weights` 留空。對 runtime ADC，視窗起點生效的具名 config 提供解 DDS word 的物理頻率 reference，透過 WMEM／`r_wave` 更新的衍生值仍保留其來源。不用 generator carrier 猜；起點只剩 raw word 時，因同一 word 有多個 image 而報 ADC 和 trigger 時間，應改用具名 config。Static ADC 用 QICK `calc_ro_freq`；沒有可用 matched generator 時 mixer offset 為零，仍須有路由。頻率來源的規則見 [ADR-0084〈取捨與範圍〉](../../../../../docs/adr/0084-simulation-integer-time-base.md#取捨與範圍)。
 
 Runtime ADC config FIFO 的生效時間是命令時間與該 ADC 上次生效時間的最大值，不加 waveform 長度或 pipeline latency。視窗起點採最後一個已生效的 config。嚴格落在起點與終點之間的更新只容許 DDS 和 phase words 都不變；缺起點設定或在開區間改任一 word 都報錯。Shot 內可變的 port 不能沿用 prologue 或上一發的 config，pending 更新也不能跨點或 reps。這是 frontend 模型，不宣稱逐 sample 對應硬體。
 
