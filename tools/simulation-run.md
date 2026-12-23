@@ -56,7 +56,7 @@ uv run --directory . --no-sync -- python tools/run_heavy.py --log "$out.log" "$b
 
 給 [`analyze_routing_telemetry.py`](analyze_routing_telemetry.py) 一個或多個 JSONL 檔案或目錄。工具合併所有輸入，不按 commit、dirty、或路徑推定的 simulator 篩選。要分環境統計，從錄製時就用不同 `numerics.telemetry.directory`，再逐目錄執行。
 
-報表列 family、邏輯 rows、cache hits、prepare/apply thread CPU 與估計偏差。`guard_failed_by_family` 與 `guard_unchecked_by_family` 分開彙整；null 不算已檢查，沒有任何可用列時總數也是 null。`wall_by_complete` 分正常返回、拋錯與未知。正常返回可含 Stop 的部分結果。只有總牆鐘、compile、evolve、readout 四欄都存在且為數字，才計入該組牆鐘。`remainder_s` 是總牆鐘扣這三段，不使用 materialize；附加的 materialize 列不算 acquire。壞列印檔名與行號後略過。
+報表列 family、邏輯 rows、cache hits、prepare/apply thread CPU 與估計偏差。`dp54_rows`、`dop853_rows` 是用 DP5(4) 與 DOP853 積分的端點數；舊紀錄沒有這兩欄，不計入總和，全部沒有時是 null。`guard_failed_by_family` 與 `guard_unchecked_by_family` 分開彙整；null 不算已檢查，沒有任何可用列時總數也是 null。`wall_by_complete` 分正常返回、拋錯與未知。正常返回可含 Stop 的部分結果。只有總牆鐘、compile、evolve、readout 四欄都存在且為數字，才計入該組牆鐘。`remainder_s` 是總牆鐘扣這三段，不使用 materialize；附加的 materialize 列不算 acquire。壞列印檔名與行號後略過。
 
 ## Simulator capture inspection
 

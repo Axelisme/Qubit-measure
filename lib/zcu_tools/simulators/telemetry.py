@@ -79,8 +79,9 @@ class RoutingRecord(AcquireTelemetry):
     estimated_cost_unit: label for relative family scheduling costs.
     families: family name to merged acquire routing counters, CPU seconds and
     optional OpenCL detection error. estimated_cpu_s is None when any
-    contributing estimate is unavailable. Engine tableau diagnostics are not
-    persisted.
+    contributing estimate is unavailable. dp54_rows and dop853_rows count the
+    endpoints integrated with each tableau of the dop853 family, on any device;
+    both are 0 for other families.
     guard_failed_by_family and guard_unchecked_by_family count completed logical
     segments that ran despite failing the accuracy guard or explicitly skipped
     it, respectively, summed over the acquire's available path reports.
@@ -134,6 +135,8 @@ def _families(paths: PathDiagnostics) -> dict[str, dict[str, int | float | str |
             "admission_rows": report.admission_rows,
             "duration_ns": report.duration_ns,
             "opencl_rows": report.opencl_rows,
+            "dp54_rows": report.dp54_rows,
+            "dop853_rows": report.dop853_rows,
             "opencl_detection_error": report.opencl_detection_error,
             "actual_cpu_s": report.actual_cpu_s,
         }

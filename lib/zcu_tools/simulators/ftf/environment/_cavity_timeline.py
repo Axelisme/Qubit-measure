@@ -6,7 +6,12 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.adc import ReadoutPulse
-from zcu_tools.simulate.evolution import SegmentShift, TimelineBatch, first_control_ns
+from zcu_tools.simulate.evolution import (
+    FluxLevel,
+    SegmentShift,
+    TimelineBatch,
+    first_control_ns,
+)
 from zcu_tools.simulators.ftf.environment._span_mist import SpanMist
 from zcu_tools.simulators.ftf.environment.photon_limits import FTFPhotonMonitor
 from zcu_tools.simulators.ftf.physics import CavityDrive
@@ -65,6 +70,15 @@ class CavityTimeline:
                 if transfer is not None:
                     transfers[point] = transfer
         return transfers
+
+    def flux_level(self, point: int, step: int) -> FluxLevel:
+        """Get the quantized flux whose model the Engine uses for one point's span."""
+        flux = self.batch.flux
+        first, stop = flux.offsets[point : point + 2]
+        start_ns = self.spans[point][step][0]
+        # Every flux change starts a span, so the latest change covers this one.
+        segment = np.searchsorted(flux.start_ns[first:stop], start_ns, side="right")
+        return tuple(int(loop) for loop in flux.level[first + segment - 1])
 
     def advance(
         self,
