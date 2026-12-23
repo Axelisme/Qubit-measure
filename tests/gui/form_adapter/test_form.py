@@ -14,7 +14,7 @@ from zcu_tools.gui import form_adapter
 from zcu_tools.gui.form import FormEnv, FormErrors, FormInput, FormModel, FormState
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.parameters import DocumentSetCapture
-from zcu_tools.program.v2.sweep import RangeCfg, SweepCfg
+from zcu_tools.program.v2.sweep import LogSweepCfg, RangeCfg, SweepCfg
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDocument
 from zcu_tools.resources.entry.schema import ParameterDocument, ParameterGeneral
 
@@ -549,6 +549,61 @@ def test_range_decimals_describe_endpoints_without_rounding_cfg() -> None:
         required=RangeCfg(start=-0.123456, stop=0.123456),
         optional=RangeCfg(start=0.12345, stop=0.98765),
     )
+
+
+class LogScanCfg(ConfigBase):
+    length: Annotated[
+        LogSweepCfg, FieldMeta(label="Window (log)", unit="µs", decimals=3)
+    ]
+
+
+def test_log_sweep_takes_endpoints_and_count_only() -> None:
+    env = FormEnv()
+    form = form_adapter.Form(
+        LogScanCfg, {"length": {"start": 0.5, "stop": 8.0, "expts": 5}}
+    )
+    state = FormState(form.default_input(env))
+    description = state.describe(("length",), env)
+    assert description.target is not None
+    assert description.target.title == "Window (log)"
+    assert [
+        (field.path[-1], field.title, field.unit, field.decimals)
+        for field in description.children
+    ] == [
+        ("start", "Start", "µs", 3),
+        ("stop", "Stop", "µs", 3),
+        ("expts", "Expts", None, None),
+    ]
+    assert form.to_cfg(require_result(state, env), env) == LogScanCfg(
+        length=LogSweepCfg(start=0.5, stop=8.0, expts=5)
+    )
+
+
+def test_range_seeds_log_sweep_and_leaves_missing_endpoint_blank() -> None:
+    env = FormEnv()
+    form = form_adapter.Form(LogScanCfg, {"length": nodes.Range(0.5, None, expts=5)})
+    state = FormState(form.default_input(env))
+    errors = state.result(env)
+    assert isinstance(errors, FormErrors)
+    assert set(errors.messages) == {("length", "stop")}
+    state.write({("length", "stop"): 8.0}, env)
+    assert form.to_cfg(require_result(state, env), env) == LogScanCfg(
+        length=LogSweepCfg(start=0.5, stop=8.0, expts=5)
+    )
+
+
+@pytest.mark.parametrize(("start", "stop"), [(0.0, 8.0), (-0.5, 8.0)])
+def test_log_sweep_reports_unusable_endpoints_at_its_field(
+    start: float, stop: float
+) -> None:
+    env = FormEnv()
+    form = form_adapter.Form(
+        LogScanCfg, {"length": {"start": start, "stop": stop, "expts": 5}}
+    )
+    state = FormState(form.default_input(env))
+    errors = form.to_cfg(require_result(state, env), env)
+    assert isinstance(errors, FormErrors)
+    assert "nonzero and have the same sign" in errors.messages[("length",)]
 
 
 class ScanPulseCfg(ConfigBase):

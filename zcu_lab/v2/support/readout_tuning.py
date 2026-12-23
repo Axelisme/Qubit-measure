@@ -11,7 +11,7 @@ from zcu_tools.analysis.readout_tuning import (
     readout_tuning_sums,
 )
 from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
-from zcu_tools.program.v2 import PulseReadout, SweepCfg
+from zcu_tools.program.v2 import LogSweepCfg, PulseReadout
 
 SUM_COUNT = 56
 _REFERENCE_BLOCKS = 4
@@ -83,18 +83,10 @@ def require_tuning_waveform(readout: PulseReadout.Cfg) -> PulseReadout.Cfg:
     return readout
 
 
-def require_tuning_gain_sweep(sweep: SweepCfg) -> SweepCfg:
-    """Return the gain sweep unchanged or raise ValueError for invalid endpoints.
-
-    Start and stop are in a.u. Both must be nonzero, have the same sign,
-    and have magnitude at most 1.
-    """
-    if not (0 < abs(sweep.start) <= 1 and 0 < abs(sweep.stop) <= 1):
-        raise ValueError(
-            "Gain sweep endpoints must be nonzero with magnitude at most 1."
-        )
-    if (sweep.start < 0) != (sweep.stop < 0):
-        raise ValueError("Gain sweep endpoints must have the same sign.")
+def require_tuning_gain_sweep(sweep: LogSweepCfg) -> LogSweepCfg:
+    """Return the gain sweep unchanged; reject an endpoint beyond ±1 a.u."""
+    if max(abs(sweep.start), abs(sweep.stop)) > 1:
+        raise ValueError("Gain sweep endpoints must have magnitude at most 1.")
     return sweep
 
 

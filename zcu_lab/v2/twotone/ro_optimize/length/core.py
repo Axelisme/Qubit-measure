@@ -22,10 +22,10 @@ from zcu_tools.experiment.v2.utils.snr import snr_as_signal
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     IQ,
+    LogSweepCfg,
     Pulse,
     PulseReadout,
     Reset,
-    SweepCfg,
     TimelineBuilder,
     shot_sums,
 )
@@ -79,11 +79,11 @@ class LengthCfg(ConfigBase):
         ),
     ]
     length: Annotated[
-        SweepCfg,
+        LogSweepCfg,
         FieldMeta(
-            label="ADC window",
+            label="ADC window (log)",
             unit="µs",
-            description="Enter the ADC integration window sweep in µs; the RF pulse stays fixed for this scan.",
+            description="Set positive endpoints for the logarithmic sweep of the ADC integration window; the RF pulse stays fixed for this scan.",
         ),
     ]
     skew_penalty: Annotated[
@@ -132,7 +132,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.float64),
         result_type=LengthResult,
         cfg_type=LengthCfg,
-        cfg_schema_version="3.0",
+        cfg_schema_version="3.1",
         tag="twotone/ge/ro_optimize/length",
     )
 
@@ -156,11 +156,10 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         """
         # 1. Quantize the log-spaced windows independently on the ADC clock.
         soc, soccfg = context.soc, context.soccfg
-        sweep = cfg.length
-        if sweep.start <= 0 or sweep.stop <= 0:
+        if cfg.length.start < 0:
             raise ValueError("ADC window sweep endpoints must be positive.")
         lengths = round_zcu_time(
-            np.geomspace(sweep.start, sweep.stop, sweep.expts),
+            cfg.length.values(),
             soccfg,
             ro_ch=cfg.readout.ro_ch,
         )

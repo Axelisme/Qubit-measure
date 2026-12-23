@@ -3,6 +3,8 @@ from __future__ import annotations
 import math
 from typing import Annotated
 
+import numpy as np
+from numpy.typing import NDArray
 from pydantic import Field, model_validator
 
 from zcu_tools.cfg_model import ConfigBase
@@ -28,6 +30,48 @@ class RangeCfg(ConfigBase):
             allow_inf_nan=False, description="End of the range, in experiment units."
         ),
     ]
+
+
+class LogSweepCfg(ConfigBase):
+    """Points at equal ratios between two endpoints, in the unit of the field that holds it.
+
+    start and stop are finite, nonzero and have the same sign; either order is allowed. expts counts
+    the points including both endpoints. One point needs equal endpoints. Raises ValueError
+    otherwise. Limits on magnitude or sign belong to the experiment that holds the field.
+
+    The points are not evenly spaced, so this is not a SweepCfg: pass values() to a table sweep or a
+    host loop instead of add_sweep.
+    """
+
+    start: Annotated[
+        float,
+        Field(allow_inf_nan=False, description="First point, in experiment units."),
+    ]
+    stop: Annotated[
+        float,
+        Field(allow_inf_nan=False, description="Last point, in experiment units."),
+    ]
+    expts: Annotated[
+        int, Field(ge=1, description="Number of points, including both endpoints.")
+    ]
+
+    @model_validator(mode="after")
+    def _validate_endpoints(self) -> LogSweepCfg:
+        if self.start == 0 or self.stop == 0 or (self.start < 0) != (self.stop < 0):
+            raise ValueError(
+                "log sweep endpoints must be nonzero and have the same sign "
+                f"(got start={self.start}, stop={self.stop})"
+            )
+        if self.expts == 1 and self.start != self.stop:
+            raise ValueError(
+                "one point needs equal start and stop "
+                f"(got start={self.start}, stop={self.stop})"
+            )
+        return self
+
+    def values(self) -> NDArray[np.float64]:
+        """Return the expts points in order from start to stop."""
+        return np.geomspace(self.start, self.stop, self.expts)
 
 
 class SweepCfg(ConfigBase):

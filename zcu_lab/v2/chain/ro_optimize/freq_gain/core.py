@@ -28,7 +28,13 @@ from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.program.v2 import Pulse, PulseReadout, SweepCfg, TimelineBuilder
+from zcu_tools.program.v2 import (
+    LogSweepCfg,
+    Pulse,
+    PulseReadout,
+    SweepCfg,
+    TimelineBuilder,
+)
 
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
@@ -102,9 +108,9 @@ class ReadoutTuneFreqGainCfg(ConfigBase):
         ),
     ]
     gain: Annotated[
-        SweepCfg,
+        LogSweepCfg,
         FieldMeta(
-            label="Readout gain",
+            label="Readout gain (log)",
             unit="a.u.",
             decimals=5,
             description="Set same-sign nonzero endpoints with magnitude at most 1 for the logarithmic sweep.",
@@ -153,7 +159,7 @@ class ReadoutTuneFreqGainExp(
             cfg_type=ReadoutTuneFreqGainCfg,
             tag="readout_tune_freq_gain",
             data_variable=DataVariable("sums"),
-            cfg_schema_version="3.0",
+            cfg_schema_version="3.1",
         )
     )
 
@@ -175,8 +181,7 @@ class ReadoutTuneFreqGainExp(
             context.soccfg, reps=cfg.reps, relax_delay=0.0, reps_innermost=True
         )
         freq = builder.add_sweep("freq", cfg.freq)
-        requested_gains = np.geomspace(cfg.gain.start, cfg.gain.stop, cfg.gain.expts)
-        gain = builder.add_table_sweep("gain", requested_gains.tolist())
+        gain = builder.add_table_sweep("gain", cfg.gain.values().tolist())
         readout = PulseReadout("readout", cfg.readout, freq=freq, gain=gain)
         builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
         for _ in range(5):
@@ -259,8 +264,8 @@ class ReadoutTuneFreqGainExp(
         return _pick_summary(result, analysis)
 
 
-def _reject_rounded_zero_gain(gains: NDArray[np.float64], sweep: SweepCfg) -> None:
-    # A same-sign geometric sweep is monotone, so a zero always includes an endpoint.
+def _reject_rounded_zero_gain(gains: NDArray[np.float64], sweep: LogSweepCfg) -> None:
+    # A log sweep is monotone, so a zero always includes an endpoint.
     for endpoint, requested, compiled in (
         ("Start", sweep.start, gains[0]),
         ("Stop", sweep.stop, gains[-1]),

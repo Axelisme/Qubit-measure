@@ -20,7 +20,7 @@ from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.program.v2 import Pulse, PulseReadout, SweepCfg, TimelineBuilder
+from zcu_tools.program.v2 import LogSweepCfg, Pulse, PulseReadout, TimelineBuilder
 
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
@@ -73,9 +73,9 @@ class ReadoutTunePowerCfg(ConfigBase):
         ),
     ]
     gain: Annotated[
-        SweepCfg,
+        LogSweepCfg,
         FieldMeta(
-            label="Readout gain",
+            label="Readout gain (log)",
             unit="a.u.",
             decimals=5,
             description=(
@@ -122,7 +122,7 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
             cfg_type=ReadoutTunePowerCfg,
             tag="readout_tune_power",
             data_variable=DataVariable("sums"),
-            cfg_schema_version="4.0",
+            cfg_schema_version="4.1",
         )
     )
 
@@ -140,11 +140,10 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
         keeps completed sums.
         """
         # 1. Compile the logarithmic sweep with the configured readout window.
-        requested = np.geomspace(cfg.gain.start, cfg.gain.stop, cfg.gain.expts)
         builder = TimelineBuilder(
             context.soccfg, reps=cfg.reps, relax_delay=0.0, reps_innermost=True
         )
-        gain = builder.add_table_sweep("gain", requested.tolist())
+        gain = builder.add_table_sweep("gain", cfg.gain.values().tolist())
         readout = PulseReadout("readout", cfg.readout, gain=gain)
 
         # 2. Mix the state with X and finish each of the five reads before the next.

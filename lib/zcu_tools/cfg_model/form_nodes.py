@@ -10,13 +10,14 @@ from .template_nodes import Expr, Hidden, Template, TemplateSeed
 
 @dataclass(frozen=True, slots=True, init=False)
 class Range:
-    """A linear sweep declaration in the core field's units.
+    """Endpoints and point count of a sweep, in the core field's units.
 
     start/stop are literal endpoints, expression strings, Expr nodes, or None.
     expts is the point count. None leaves that endpoint visibly blank and required in the Form.
     It is not 0/1 or an executable default: the operator must enter a number
     before submission, even when the endpoint's input key is absent.
-    Conversion to a core sweep validates the endpoints and count. String
+    The core field decides the spacing: linear for SweepCfg, equal ratios for
+    LogSweepCfg. Conversion to it validates the endpoints and count. String
     arguments denote expression bodies, unlike ordinary tree strings.
     """
 
