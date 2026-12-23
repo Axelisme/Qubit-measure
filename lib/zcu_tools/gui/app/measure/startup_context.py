@@ -122,6 +122,13 @@ class StartupSoc:
         """
         return self.calls.call(self.service.current_request)
 
+    def installed(self) -> bool:
+        """Report on-owner whether the GUI holds a board, with or without an endpoint.
+
+        Worker/owner safe; no network I/O.
+        """
+        return self.calls.call(self.service.has_soc)
+
     def connect(self, address: str, port: int) -> None:
         """Connect address/TCP port via the owner's async SoC connection operation.
 
@@ -336,6 +343,7 @@ class StartupTabs:
     def current(self) -> tuple[StartupTab, ...]:
         """Read detached ordered adapter/input projections without recapture or I/O.
 
+        A history tab without a Form has no input and is left out.
         Worker/owner safe. Inputs are the Form owner's opaque authored encoding,
         not results; later GUI edits do not change these copies. Caller owns them.
         """
@@ -348,7 +356,8 @@ class StartupTabs:
         FormInput.to_json data, preserving drafts/selections on fresh sources.
         Incompatible paths are discarded by Form restore and logged. Unknown
         adapters, malformed input and form/source failures propagate before
-        publication. Earlier tabs remain. Worker/owner safe; caller owns input,
+        publication. While the GUI is closing, raise
+        FailedPreconditionError(experiments_unavailable). Earlier tabs remain. Worker/owner safe; caller owns input,
         GUI owns the created tab. No file I/O or pending restoration occurs.
         """
         return self.calls.call(lambda: self.control.new_tab(adapter, input=input))

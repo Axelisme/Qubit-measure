@@ -2,21 +2,17 @@
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 import threading
 from dataclasses import replace
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 from qtpy.QtWidgets import QPushButton
-from zcu_tools.device import FakeDevice, FakeDeviceInfo
 from zcu_tools.gui import launcher
 from zcu_tools.gui.app.measure.app import MeasureGuiBehavior
 from zcu_tools.gui.app.measure.controller import Controller
-from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
@@ -31,86 +27,12 @@ from tests.gui._context_reads import capture_focus, inspect_focus
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._components import QubitSchema
-from tests.gui.app.measure._history_form_support import history_controller
-from tests.gui.app.measure._load_support import write_native_file
-from tests.gui.app.measure._synthetic import SampleAdapter
+from tests.gui.app.measure._startup_support import (
+    run_script,
+    write_script,
+)
 from tests.program._profiles import load_soccfg
 from tests.resources.entry.fakes import registry_state, restore_registry
-
-
-class ClosingDevice(FakeDevice):
-    info_model = FakeDeviceInfo
-
-    calls: list[str]
-
-    def close(self) -> None:
-        self.calls.append("hardware")
-        super().close()
-
-
-class StartupProbe(ModuleType):
-    calls: list[str]
-    started: threading.Event
-    release: threading.Event
-    worker_ids: list[int]
-    driver: ClosingDevice
-    soccfg: object
-    tab: str
-    connection_threads: list[int]
-
-
-@pytest.fixture
-def startup_app(qapp, tmp_path, monkeypatch):
-    registry = Registry()
-    registry.register("sample", SampleAdapter)
-    previous_hook = sys.excepthook
-    behavior = MeasureGuiBehavior(
-        synthetic_lab(registry), clean=True, project_root=str(tmp_path)
-    )
-    assembly = behavior.assemble(None)
-    behavior.before_show(assembly)
-    ctrl = assembly.controller
-    window = assembly.window
-    assert isinstance(ctrl, Controller) and isinstance(window, MainWindow)
-    probe = StartupProbe("startup_probe")
-    probe.calls = []
-    probe.started = threading.Event()
-    probe.release = threading.Event()
-    probe.worker_ids = []
-    probe.connection_threads = []
-    probe.driver = ClosingDevice(fast_mode=True)
-    probe.driver.calls = probe.calls
-    probe.soccfg = load_soccfg()
-    monkeypatch.setitem(sys.modules, "startup_probe", probe)
-    ctrl.entry_control.new_entry(EntryRequest("synthetic"))
-    ctrl.entry_control.new_point(PointCreateRequest("first", "", CommandOrigin("gui")))
-    try:
-        yield behavior, assembly, ctrl, window, probe
-    finally:
-        probe.release.set()
-        behavior.close(assembly)
-        sys.excepthook = previous_hook
-        qapp.processEvents()
-
-
-def write_script(tmp_path: Path, body: str) -> Path:
-    path = tmp_path / "startup.py"
-    path.write_text(
-        "import startup_probe as p\nimport threading\n\ndef startup(ctx):\n" + body,
-        encoding="utf-8",
-    )
-    return path
-
-
-def run_script(ctrl: Controller, path: Path) -> None:
-    """Run a synthetic script and surface its public assertions at the runner seam."""
-    token = ctrl.start_startup(path)
-    qt_until(
-        lambda: ctrl.operation_control.operation_outcome(token) is not None,
-        label="synthetic facet script",
-    )
-    outcome = ctrl.operation_control.operation_outcome(token)
-    assert outcome is not None and outcome.status == "finished", outcome
 
 
 def test_script_selection_uses_only_default_custom_or_clean(tmp_path):
@@ -230,141 +152,6 @@ def test_close_drains_startup_owner_delivery_before_callbacks_and_hardware(
     probe.release.set()
     behavior.close(assembly)
     assert probe.calls == ["worker finished", "callback", "hardware", "view released"]
-
-
-@pytest.mark.parametrize(
-    "entry, point, restored",
-    [
-        ("synthetic", None, True),
-        ("synthetic", "first", True),
-        ("synthetic", "missing", False),
-        ("missing", None, False),
-    ],
-)
-def test_default_startup_restores_tabs_only_when_saved_selection_is_ready(
-    startup_app, tmp_path, entry, point, restored
-):
-    _behavior, _assembly, ctrl, _window, _probe = startup_app
-    tab = ctrl.tab_control.new_tab("sample")
-    resource = ctrl.cfg_resources.lookup(tab)
-    resource.write({("gain",): 0.35})
-    authored = resource.input.to_json()
-    ctrl.tab_control.close_tab(tab)
-    cache = tmp_path / "startup-cache"
-    cache.mkdir()
-    (cache / "measure-session.json").write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "entry": entry,
-                "point": point,
-                "tabs": [{"adapter": "sample", "input": authored}],
-            }
-        ),
-        encoding="utf-8",
-    )
-    run_script(
-        ctrl,
-        write_script(
-            tmp_path,
-            "    from dataclasses import replace\n"
-            "    from pathlib import Path\n"
-            "    from zcu_tools.gui.app.measure.default_startup import startup\n"
-            f"    startup(replace(ctx, cache_root=Path({str(cache)!r})))\n",
-        ),
-    )
-    tabs = ctrl.tab_control.list_tab_ids()
-    if restored:
-        assert len(tabs) == 1
-        assert ctrl.cfg_resources.lookup(tabs[0]).input.to_json() == authored
-        assert ctrl.context_control.current_point_label() == point
-    else:
-        assert tabs == []
-
-
-@pytest.mark.parametrize(
-    ("extra", "suffix"),
-    [
-        ({}, ""),
-        ({"removed": 1}, "; tabs with fields reset to defaults: 1 (see log)"),
-    ],
-)
-def test_default_startup_summary_counts_tabs_whose_fields_were_reset(
-    startup_app, tmp_path, caplog, extra, suffix
-):
-    _behavior, _assembly, ctrl, window, _probe = startup_app
-    window.show()
-    cache = tmp_path / "startup-cache"
-    cache.mkdir()
-    (cache / "measure-session.json").write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "entry": "synthetic",
-                "point": "first",
-                "tabs": [
-                    {
-                        "adapter": "sample",
-                        "input": json.dumps({"data": data, "selections": []}),
-                    }
-                    for data in ({"gain": 0.35}, {"gain": 0.4, **extra})
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
-    run_script(
-        ctrl,
-        write_script(
-            tmp_path,
-            "    from dataclasses import replace\n"
-            "    from pathlib import Path\n"
-            "    from zcu_tools.gui.app.measure.default_startup import startup\n"
-            f"    startup(replace(ctx, cache_root=Path({str(cache)!r})))\n",
-        ),
-    )
-    assert ComponentDriver(window).status().text == (
-        f"Startup: 4 restored, 0 failed, 0 skipped{suffix}"
-    )
-    assert ("removed" in caplog.text) == bool(extra)
-
-
-def test_default_startup_summary_ignores_tabs_it_did_not_restore(startup_app, tmp_path):
-    _behavior, _assembly, ctrl, window, _probe = startup_app
-    window.show()
-    run_script(
-        ctrl,
-        write_script(
-            tmp_path,
-            "    from dataclasses import replace\n"
-            "    from pathlib import Path\n"
-            "    from zcu_tools.gui.app.measure.default_startup import startup\n"
-            "    from zcu_tools.gui.app.measure.services.tab_input import TabInput\n"
-            '    ctx.tabs.new_tab(\'sample\', input=TabInput(\'{"data":{"removed":1},"selections":[]}\'))\n'
-            f"    startup(replace(ctx, cache_root=Path({str(tmp_path / 'empty')!r})))\n",
-        ),
-    )
-    assert ComponentDriver(window).status().text == (
-        "Startup: 0 restored, 0 failed, 0 skipped"
-    )
-
-
-def test_default_startup_finishes_beside_a_history_tab_without_a_form(qapp, tmp_path):
-    path = tmp_path / "history.h5"
-    write_native_file(path, tag="test/saving")
-    with history_controller(tmp_path) as ctrl:
-        ctrl.tab_control.open_tab_from_file("history", str(path))
-        script = tmp_path / "startup.py"
-        script.write_text(
-            "from dataclasses import replace\n"
-            "from pathlib import Path\n"
-            "from zcu_tools.gui.app.measure import default_startup\n\n"
-            "def startup(ctx):\n"
-            f"    ctx = replace(ctx, cache_root=Path({str(tmp_path / 'empty')!r}))\n"
-            "    default_startup.startup(ctx)\n",
-            encoding="utf-8",
-        )
-        run_script(ctrl, script)
 
 
 def test_startup_selects_global_and_creates_points_in_all_modes(startup_app, tmp_path):

@@ -100,7 +100,9 @@ def test_capture_session_returns_payload_without_disk() -> None:
     assert session.tabs[0].adapter_name == "fake"
     assert session.tabs[0].form_input == {"data": {"x": 1}, "selections": []}
     assert session.active_tab_index == 0
-    session.tabs[0].form_input["data"] = {"x": 99}
+    captured = session.tabs[0].form_input
+    assert captured is not None
+    captured.clear()
     assert svc.capture_session().tabs[0].form_input == {
         "data": {"x": 1},
         "selections": [],

@@ -53,6 +53,15 @@ Behavior 組裝 State、Controller、MainWindow、caretaker 與 RemoteControlAda
 
 還原 tab 時，丟棄路徑記 log，狀態列的還原摘要寫出有幾個 tab 的欄位變回預設值，並指向 log；不列舊值，不擋 Run。啟動腳本只數自己還原的 tab。Reload experiments 與 Retry skipped tabs 用同一規則，有 tab 還原失敗時，對話框之外仍寫這句摘要。使用者 2026-12-24 裁定沿用 log 與狀態列，不為此新增提示元件。
 
+關 GUI 時，預設 startup 腳本把當下的 SoC、devices、entry、point 和 tabs 寫進 `measure-session.json`。啟動時沒還原成功、之後也沒有另選的項目留在檔裡，下次啟動再試（使用者 2026-12-24 裁定）：
+
+- SoC 連不上，關閉時仍沒有 SoC：留上次的位址。
+- Entry 打不開而仍沒開 entry，或 point 選不起來而仍在同一個 entry 的 Global：留上次的 entry、point 和 tabs，再接上這次新開的 tabs。Point 選不起來後刻意留在 Global 也算沒有另選。
+- 啟動還沒跑完就關 GUI，沒來得及開的 tabs：關閉時仍在原本的 entry 和 point 就留著。
+- 單一 tab 建不起來就不留。已移除的實驗若留著，每次啟動都會失敗，也沒有地方可以拿掉。
+
+沒有 Form 的歷史 tab 沒有輸入可存，`ctx.tabs.current()` 對所有 startup 腳本都略過它，所以預設腳本下次啟動不會重開它。
+
 `Controller.close()` 停止接線並 drain，`finish_close()` 另做 callback 與硬體釋放，順序見 [ADR-0064〈保存與關閉〉](../../../../../docs/adr/0064-process-startup.md#保存與關閉)。`MeasureGuiBehavior.dispose()` 等 `finish_close()` 成功後才停 remote adapter，再處置 Qt tree。`MainWindow.dispose()` 結束隱藏對話框、拆離 tabs 後交付 deferred delete；主 loop 已返回也照辦。部分組裝保留已建視窗供同一清理路徑使用，drain 逾時保留 adapter 與視窗以供重試。成功 dispose 可重複呼叫，隱藏視窗不等於已 dispose。
 
 ## Figure presentation
@@ -97,7 +106,7 @@ Run 只透過 `capture_run_inputs` 做一次 admission 並接受當前 cfg。`Ta
 
 ## Experiment reload
 
-[`ExperimentReloadService`](services/experiment_reload.py) 保存 RAM-only `WorkspaceSnapshot`，透過注入的 `ExperimentCatalogLoader` 換 registry，再走 Workspace 的正常 close/apply 入口重建 tabs。用 fresh capture 加上同一份 `{data,selections}` codec 還原原稿，丟棄路徑放進 `ReloadReport.dropped_inputs`，呈現見[還原摘要](#composition-root)。`TabSnapshot.cfg_input` 是目前 raw input，不是 RAM reload payload。重載不重建持久範本、硬體 context 或 framework。工具列的確認、重試和 recovery 呈現見 [主窗與對話框](ui/README.md#主窗與對話框)；[ADR-0067〈Source catalog reload〉](../../../../../docs/adr/0067-gui-application.md#source-catalog-reload)說明重載邊界。
+[`ExperimentReloadService`](services/experiment_reload.py) 保存 RAM-only `WorkspaceSnapshot`，透過注入的 `ExperimentCatalogLoader` 換 registry，再走 Workspace 的正常 close/apply 入口重建 tabs。沒有 Form 的歷史 tab 以 `form_input=None` 擷取，重載後用預設值重建（使用者 2026-12-24 裁定）。任何 tab 重建時拋出例外，都只略過那一個，可用 Retry skipped tabs 再試，其他 tab 照常還原。其他 tab 用 fresh capture 加上同一份 `{data,selections}` codec 還原原稿，丟棄路徑放進 `ReloadReport.dropped_inputs`，呈現見[還原摘要](#composition-root)。`TabSnapshot.cfg_input` 是目前 raw input，不是 RAM reload payload。重載不重建持久範本、硬體 context 或 framework。工具列的確認、重試和 recovery 呈現見 [主窗與對話框](ui/README.md#主窗與對話框)；[ADR-0067〈Source catalog reload〉](../../../../../docs/adr/0067-gui-application.md#source-catalog-reload)說明重載邊界。
 
 ## Shared owners and decisions
 

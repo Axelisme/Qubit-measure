@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 
     from tests.gui.app.measure._native_save_support import NativeSaveSession
+    from tests.gui.app.measure._startup_support import StartupApp
 
 
 @pytest.fixture
@@ -20,6 +21,16 @@ def native_session(tmp_path: Path, qapp: QApplication) -> Generator[NativeSaveSe
     from tests.gui.app.measure._native_save_support import native_save_session
 
     with native_save_session(tmp_path, qapp) as session:
+        yield session
+
+
+@pytest.fixture
+def startup_app(
+    qapp: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Generator[StartupApp]:
+    from tests.gui.app.measure._startup_support import startup_session
+
+    with startup_session(qapp, tmp_path, monkeypatch) as session:
         yield session
 
 
