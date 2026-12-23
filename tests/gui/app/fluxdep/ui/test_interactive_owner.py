@@ -640,10 +640,15 @@ def test_leaving_twotone_editor_closes_floating_detection(
 
 
 def test_production_background_delivery_and_gui_edits_publish_same_session(
-    composition, spectrum_hdf5, tmp_path
+    composition, write_spectrum, evidence
 ):
     ctrl, window = composition
-    name = ctrl.load_spectrum(spectrum_hdf5[0], "OneTone", "bias")
+    # The dip is mirrored about 38 (half) and 74 (integer) on a 0–80 mA scan.
+    freqs = 4.0 + np.arange(41)
+    centre = 24 + 12 * np.cos(2 * np.pi * (np.arange(81)[:, None] - 38) / 72)
+    signals = 1 - 0.7 / (1 + ((freqs - centre) / 2) ** 2) + 0j
+    path = write_spectrum("Q1_flux_1", signals, "labber")
+    name = ctrl.load_spectrum(str(path), "OneTone", "bias")
     window.show()
     driver = ComponentDriver(window)
     # Selecting the spectrum shows its preview; Align opens the line picker.
@@ -657,9 +662,13 @@ def test_production_background_delivery_and_gui_edits_publish_same_session(
     assert context is not None
     initial = ctrl.state.get_spectrum(name)
     assert initial.aligned
+    driver.screenshot(evidence / "01-before-align.png")
     driver.click("Auto Align")
     qt_until(lambda: driver.observe("Undo").enabled, label="alignment delivered")
     aligned = context.session.snapshot()
+    assert aligned.flux_half == pytest.approx(38, abs=0.5)
+    assert aligned.flux_int == pytest.approx(74, abs=0.5)
+    driver.screenshot(evidence / "02-aligned.png")
     entry = ctrl.state.get_spectrum(name)
     assert (entry.flux_half, entry.flux_int) == (aligned.flux_half, aligned.flux_int)
     driver.click("Undo")
@@ -676,4 +685,4 @@ def test_production_background_delivery_and_gui_edits_publish_same_session(
         initial.flux_half,
     )
     assert ctrl.interactive.current_line_pick() is context
-    driver.screenshot(tmp_path / "01-published-alignment.png")
+    driver.screenshot(evidence / "03-swapped.png")

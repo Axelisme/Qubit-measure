@@ -29,17 +29,13 @@ T_Cfg = TypeVar("T_Cfg", bound="ConfigBase")
 class AnalysisMode(Enum):
     """How an adapter's run result is turned into an analysis.
 
-    - ``NONE``: no analysis (a raw 2D/1D acquisition — flux_dep / power_dep).
-    - ``FIT``: a deterministic fit computed on a worker; the result is ready when
-      the synchronous ``analyze`` returns.
-    - ``INTERACTIVE``: the result is produced by the user interacting with the
-      plot (e.g. picking flux sweet-spot lines); it is deferred until the user
-      finishes, so the agent polls for it rather than getting it synchronously.
+    - ``NONE``: the adapter declares no Analysis.
+    - ``FIT``: the adapter's Analysis.fn computes the result on a worker. It may
+      also only draw or align, without fitting a model.
     """
 
     NONE = "none"
     FIT = "fit"
-    INTERACTIVE = "interactive"
 
 
 @dataclass(frozen=True)

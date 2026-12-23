@@ -1,4 +1,4 @@
-"""Qt-owned experiment canvases, paged tiles, interactive views and Data previews."""
+"""Qt-owned experiment canvases, paged tiles and Data previews."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from ..figure_export import render_figure_reading_png
 from .data_figure_preview_gallery import DataFigurePreviewGallery, FigureStage
 from .figure_pager import FigurePager
 from .figure_pane_layout import FigurePaneLayout
-from .interactive_frontend import InteractiveFrontend
 from .named_figure_presentation import present_named_figure_tiles, sync_figure_selection
 from .schematic_view import SchematicView
 
@@ -34,8 +33,8 @@ class ExperimentFigureArea(QWidget):
     """Own the right-side widgets and their presentation state on the Qt owner thread.
 
     The containing experiment tab retains commands, subscriptions, progress and
-    State projections. This widget owns canvas mounting, selection/cache identity,
-    interactive child membership and the raster gallery, not results or saving.
+    State projections. This widget owns canvas mounting, selection/cache identity
+    and the raster gallery, not results or saving.
     Clearing presentation retires Qt canvases but keeps caller-retained Figures
     saveable. All public calls are synchronous and require the Qt owner thread.
     """
@@ -213,16 +212,6 @@ class ExperimentFigureArea(QWidget):
         else:
             raise ValueError(f"unknown pane {pane!r}")
 
-    def set_writable(self, *, writable: bool) -> None:
-        """Apply Local availability to mounted frontends, not deferred-deleted children."""
-        if self._has_analysis:
-            # Removed widgets remain QObject children until DeferredDelete; only
-            # stack membership owns mounted presentations.
-            for index in range(self._analysis_stack.count()):
-                frontend = self._analysis_stack.widget(index)
-                if isinstance(frontend, InteractiveFrontend):
-                    frontend.set_read_only(read_only=not writable)
-
     def get_run_container(self) -> FigureContainer:
         """Return the stable Run container borrowed by the explicit plot host."""
         return self._run_container
@@ -268,40 +257,6 @@ class ExperimentFigureArea(QWidget):
         self._require_post()
         self._post_container.clear_dynamic_canvases()
         self._refresh_data_gallery()
-
-    def mount_interactive_widget(self, widget: QWidget) -> None:
-        """Take Qt ownership of widget and present it in Analysis without paging.
-
-        Unsupported Analysis raises RuntimeError. Other mounted children remain;
-        unmount_interactive_widgets retires children matching the supplied type.
-        Mounting changes the right page, not the containing tab's left selection.
-        """
-        self._require_analysis()
-        self._analysis_selection_model.hide()
-        self._analysis_stack.set_tiled(tiled=False)
-        self._analysis_stack.addWidget(widget)
-        self._analysis_stack.setCurrentWidget(widget)
-        self._right_stack.setCurrentWidget(self._analysis_panel_right)
-
-    def interactive_frontend(self) -> InteractiveFrontend | None:
-        """Return only the currently mounted interactive analysis presentation."""
-        current = self._analysis_stack.currentWidget()
-        return current if isinstance(current, InteractiveFrontend) else None
-
-    def unmount_interactive_widgets(self, widget_type: type[QWidget]) -> None:
-        """Remove matching Analysis children with deleteLater and show its placeholder.
-
-        widget_type is a QWidget subclass, including its subclasses when matching.
-        Unsupported Analysis raises RuntimeError. Unrelated children stay mounted
-        but inactive. This does not stop frontend work; the caller owns teardown.
-        """
-        self._require_analysis()
-        for index in reversed(range(self._analysis_stack.count())):
-            widget = self._analysis_stack.widget(index)
-            if isinstance(widget, widget_type):
-                self._analysis_stack.removeWidget(widget)
-                widget.deleteLater()
-        self._analysis_stack.setCurrentWidget(self._analysis_placeholder)
 
     def get_current_figure_for_pane(self, pane: str) -> Figure | None:
         """Borrow the presented Figure for run, analysis or post_analysis, or None.

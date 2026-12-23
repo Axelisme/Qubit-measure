@@ -25,16 +25,22 @@
 | 工作 | 入口與界線 |
 | --- | --- |
 | 對齊 half／integer | [`line_state.analyze_flux_pick`](line_state.py) 給兩線距離兩倍的正週期，拒絕非有限或重合線；拖曳的最小距離不限制結果。Notebook 用 [`TwoLinePicker`](line_picker.py) 管手勢和圖。 |
-| 多張圖共用一個對稱點 | [`line_state.find_common_mirror_position`](line_state.py) 對每個位置分別算各圖的鏡射差再等權平均。缺任一側的資料、最小值不明顯或落在搜尋邊緣時回傳 None。單張圖用 `find_best_mirror_position`，比較方式見[Auto Align 一律用複數 IQ](#auto-align-一律用複數-iq)；沒有有效比較時回傳原位置。 |
+| 自動對齊兩條線 | [`alignment.align_spectrum`](alignment.py) 對齊一張複數譜，[`align_flux`](alignment.py) 對齊共用同一組對稱點的多張圖。兩者在初值兩側各 5% 掃描範圍內搜尋，對不齊的線是 None 並附原因。規則見[Auto Align 的訊號與判斷](#auto-align-的訊號與判斷)。 |
+| 判斷一個對稱點 | [`line_state.find_common_mirror_position`](line_state.py) 對每個位置分別算各圖的鏡射差再等權平均。缺任一側的資料、最小值不明顯或落在搜尋邊緣時回傳 None。 |
 | OneTone 拾點 | [`onetone`](onetone.py) 沿最大 dispersion 的取樣頻率找點；接受空選區，不代做 flux 校準。`processing.onetone_background` 只改底圖 dip depth，不改 mirror loss。 |
 | TwoTone 選區 | [遮罩與重算](twotone/README.md#遮罩與重算) |
 | 跨譜篩選 | [`cross_selection`](cross_selection.py) 遮罩跟著原始 grid，不因校準或點更新而移動。筆刷用校準後的 flux/GHz 半徑，筆刷和填滿操作只改傳入名稱的譜。相同座標不合併點的身分。 |
 
-### Auto Align 一律用複數 IQ
+### Auto Align 的訊號與判斷
 
-**規則。** 單張圖的 Auto Align 與 mirror loss 直接比較對稱點兩側的複數 IQ，取差的絕對值平均，不扣背景、不平滑、不正規化。Magnitude only 只換上方的圖。所有使用這個 picker 的 One-tone、Two-tone 與 Mux 入口、Fluxdep GUI 和 Notebook 都照這條，否則同一個開關在不同實驗會有不同意義。背景隨 bias 漂移時，結果可能偏向掃描邊緣。多張圖共用一個對稱點的 `find_common_mirror_position` 不在此限。
+**規則。** One-tone 與 Two-tone 單張譜的 Auto Align 與 mirror loss 由 **Align on** 選擇比較的訊號，各入口用同一套名稱與預設：
 
-**依據。** 使用者 2026-12-21 裁定，長期有效。
+- `Complex IQ`（預設）直接比較對稱點兩側的複數 IQ，不扣背景、不平滑、不正規化。適合大部分資料。
+- `Magnitude` 不看相位，用於相位在掃描中漂移的資料。One-tone 比較 IQ 振幅，Two-tone 比較扣掉每列中位數後的 IQ 振幅。
+
+Align on 和顯示設定分開，兩者互不影響。程式不自動換訊號。對不齊的線留在原位並顯示原因，對得齊的線照常移動，除非會和另一條重合；裝置值只有一個或不等距時兩條線都對不齊。Coupler 的多張機率圖沒有 IQ，不提供這個選項。
+
+**依據。** 使用者 2026-12-23 裁定，長期有效，取代 2026-12-21「一律用複數 IQ」的裁定。合成資料中，Two-tone 相位漂移 0.5 rad 時 Complex IQ 對不到 half，Magnitude 可以；沒有漂移而雜訊較大時 Complex IQ 對到的次數較多。
 
 ## Per-spectrum calibration
 

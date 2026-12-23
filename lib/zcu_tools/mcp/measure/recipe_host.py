@@ -42,5 +42,5 @@ def create_recipe_host(
     the bound runtime never reconnects or retries an uncertain mutation.
     """
     scheduler = ScriptHost(Scope("recipe", name=name), on_change=on_change)
-    runtime = RecipeRuntime(tools, scheduler, on_change=on_change)
+    runtime = RecipeRuntime(tools, scheduler)
     return RecipeHost(scheduler, RecipeSession(runtime), runtime)

@@ -39,6 +39,7 @@ from zcu_tools.utils.process import minus_background
 
 from zcu_lab.v2.support import live_heatmap
 from zcu_lab.v2.support.device import set_flux
+from zcu_lab.v2.support.flux_alignment import FluxLines
 from zcu_lab.v2.support.paired_counts import (
     Confusions,
     joint_populations,
@@ -47,7 +48,6 @@ from zcu_lab.v2.support.paired_counts import (
 )
 
 from .._coupler_alignment import (
-    CouplerAlignment,
     SpectroscopyFluxDepOptions,
     align_coupler_flux,
 )
@@ -298,9 +298,7 @@ def _draw_maps(
     return fig, fill
 
 
-def _draw_alignment(
-    fig: Figure, alignment: CouplerAlignment, display: BiasDisplay
-) -> None:
+def _draw_alignment(fig: Figure, alignment: FluxLines, display: BiasDisplay) -> None:
     """Mark both symmetric biases on every map, or say why there are none."""
     if alignment.failure is not None:
         fig.supxlabel(f"Not aligned: {alignment.failure}", fontsize=13, color="#a02020")
@@ -505,7 +503,7 @@ class SpectroscopyFluxDepExp(
         options: SpectroscopyFluxDepOptions,
         *,
         plots: Plots,
-    ) -> CouplerAlignment:
+    ) -> FluxLines:
         """Draw the four maps and align both symmetric biases if both are guessed.
 
         Other stays in the denominator. The maps remain when the alignment fails,

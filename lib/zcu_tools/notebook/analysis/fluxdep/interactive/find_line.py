@@ -8,7 +8,7 @@ import numpy as np
 from IPython.display import clear_output, display
 from numpy.typing import NDArray
 
-from zcu_tools.analysis.fluxdep import TwoLinePicker
+from zcu_tools.analysis.fluxdep import ALIGN_SIGNAL_LABELS, TwoLinePicker
 from zcu_tools.analysis.fluxdep.line_state import require_distinct_lines
 
 
@@ -35,7 +35,15 @@ class InteractiveLines:
         freqs: NDArray[np.float64],
         flux_half: float | None = None,
         flux_int: float | None = None,
+        *,
+        onetone: bool = False,
     ) -> None:
+        """Show the picker for signals shaped (device, frequency), frequency in GHz.
+
+        flux_half and flux_int seed the lines in device units. onetone marks a
+        OneTone resonator spectrum, which sets the background and what aligning
+        on Magnitude compares (see TwoLinePicker and alignment_map).
+        """
         self.is_finished = False
 
         plt.ioff()  # to avoid showing the plot immediately
@@ -47,6 +55,7 @@ class InteractiveLines:
             freqs,
             flux_half=flux_half,
             flux_int=flux_int,
+            onetone=onetone,
         )
         plt.ion()
 
@@ -74,6 +83,7 @@ class InteractiveLines:
                             self.position_text,
                             self.conjugate_checkbox,
                             self.only_use_magnitude_checkbox,
+                            self.align_signal_dropdown,
                         ]
                     ),
                     _canvas_widget(self.fig.canvas),
@@ -127,6 +137,12 @@ class InteractiveLines:
         self.only_use_magnitude_checkbox = widgets.Checkbox(
             value=self.picker.magnitude_only, description="Magnitude Only"
         )
+        self.align_signal_dropdown = widgets.Dropdown(
+            options=[(label, signal) for signal, label in ALIGN_SIGNAL_LABELS.items()],
+            value=self.picker.align_signal,
+            description="Align on",
+            tooltip="自動對齊與mirror loss比較的訊號，不影響上方的圖",
+        )
         self.swap_button = widgets.Button(
             description="交換線條",
             button_style="warning",
@@ -135,7 +151,7 @@ class InteractiveLines:
         self.auto_align_button = widgets.Button(
             description="自動對齊",
             button_style="primary",
-            tooltip="自動找到mirror loss最小的位置並移動",
+            tooltip="把線移到附近的對稱點；找不到明顯對稱的線留在原位",
         )
         self.position_text = widgets.HTML(value=self.get_info())
         self.status_text = widgets.HTML(value=self.TRACK_INFO["none"])
@@ -149,6 +165,7 @@ class InteractiveLines:
         self.only_use_magnitude_checkbox.observe(
             self.on_toggle_magnitude, names="value"
         )
+        self.align_signal_dropdown.observe(self.on_select_align_signal, names="value")
 
     def get_info(self) -> str:
         flux_half, flux_int = self.picker.positions()
@@ -195,16 +212,19 @@ class InteractiveLines:
     def auto_align_lines(self, _) -> None:
         self._change_lines(self.picker.auto_align)
 
-    def _change_lines(self, action: Callable[[], None]) -> None:
+    def _change_lines(self, action: Callable[[], tuple[str, ...] | None]) -> None:
+        """Run action and show the reasons it returns for lines it left in place."""
         if self.is_finished:
             return
         try:
-            action()
+            reasons = action()
         except ValueError as exc:
             self.status_text.value = str(exc)
         else:
             self._refresh_status()
             self._refresh_position()
+            if reasons:
+                self.status_text.value = "<br>".join(reasons)
 
     def onclick(self, event) -> None:
         if self.is_finished or not self.picker.is_main_axes(event.inaxes):
@@ -257,5 +277,12 @@ class InteractiveLines:
         if self.is_finished:
             return
         self.picker.set_magnitude_only(on=bool(change["new"]))
+        self._refresh_status()
+        self._refresh_position()
+
+    def on_select_align_signal(self, change) -> None:
+        if self.is_finished:
+            return
+        self.picker.set_align_signal(change["new"])
         self._refresh_status()
         self._refresh_position()

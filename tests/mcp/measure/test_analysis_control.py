@@ -1,6 +1,5 @@
 """Analysis cancellation, Save admission, and execution lifecycle contracts."""
 
-import base64
 import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
@@ -12,9 +11,6 @@ from zcu_tools.mcp.measure.session import GuiConnection
 
 from ._analyze_support import (
     AMBIGUOUS_SAVE_ERRORS as _AMBIGUOUS_SAVE_ERRORS,
-)
-from ._analyze_support import (
-    PNG as _PNG,
 )
 from ._analyze_support import (
     analysis_client as _client,
@@ -54,9 +50,7 @@ def test_cancel_latches_intent_and_retains_original_terminal(
 
     def respond(method, params):
         if method == "tab.analyze":
-            return _start_reply({}, [], interactive=True)
-        if method == "tab.interact":
-            return {"operation_id": 71, "state": {}, "figure": None}
+            return _start_reply({}, [])
         if method == "operation.await":
             assert params["operation_id"] == 71
             return (
@@ -71,7 +65,9 @@ def test_cancel_latches_intent_and_retains_original_terminal(
 
     client = _client(tmp_path, clients, respond)
     started = _data(
-        _call_full_execution_stdio(monkeypatch, client, "tab_analyze", {"tab": "t"})
+        _call_full_execution_stdio(
+            monkeypatch, client, "tab_analyze", {"tab": "t", "timeout": 0}
+        )
     )
     if gui_cancel in ("failed", "not_cancellable"):
         client.transport.replies["operation.cancel"] = {
@@ -125,7 +121,6 @@ def test_cancel_latches_intent_and_retains_original_terminal(
     assert completed["save_status"] == "not_started"
     assert set(_methods(client)) <= {
         "tab.analyze",
-        "tab.interact",
         "operation.await",
         "operation.cancel",
     }
@@ -356,15 +351,14 @@ def test_cancel_rejects_save_queued_behind_another_rpc(tmp_path, clients, monkey
     assert "tab.get_figure" not in _methods(client)
 
 
-@pytest.mark.parametrize("interactive", [False, True])
 def test_close_after_start_receipt_retains_operation_without_new_work(
-    tmp_path, clients, monkeypatch, interactive
+    tmp_path, clients, monkeypatch
 ):
     send_rpc = GuiConnection.send_gui_rpc
 
     def respond(method, params):
         assert method == "tab.analyze"
-        return _start_reply({}, [], interactive=interactive)
+        return _start_reply({}, [])
 
     client = _client(tmp_path, clients, respond)
 
@@ -392,9 +386,8 @@ def test_close_after_start_receipt_retains_operation_without_new_work(
     )
 
 
-@pytest.mark.parametrize("interactive", [False, True])
 def test_worker_start_failure_keeps_the_admitted_operation_receipt(
-    tmp_path, clients, monkeypatch, interactive
+    tmp_path, clients, monkeypatch
 ):
     start_thread = Thread.start
 
@@ -407,7 +400,7 @@ def test_worker_start_failure_keeps_the_admitted_operation_receipt(
 
     def respond(method, params):
         assert method == "tab.analyze"
-        return _start_reply({}, [], interactive=interactive)
+        return _start_reply({}, [])
 
     client = _client(tmp_path, clients, respond)
     reply = _call_full_execution_stdio(monkeypatch, client, "tab_analyze", {"tab": "t"})
@@ -418,58 +411,3 @@ def test_worker_start_failure_keeps_the_admitted_operation_receipt(
     assert stopped["error"]["reason"] == "worker_start_failed"
     assert stopped["operation_outcome"] is None
     assert _methods(client) == ["tab.analyze"]
-
-
-def test_gui_completion_during_initial_handoff_keeps_the_execution(
-    tmp_path, clients, monkeypatch
-):
-    saved = Event()
-    send_rpc = GuiConnection.send_gui_rpc
-
-    def send(connection, method, params, *args, **kwargs):
-        if method == "tab.interact":
-            # The completion worker saves the figure before the initial interact read. The 30s limit only guards deadlock.
-            assert saved.wait(30), "analysis did not continue before initial read"
-        return send_rpc(connection, method, params, *args, **kwargs)
-
-    monkeypatch.setattr(GuiConnection, "send_gui_rpc", send)
-
-    def respond(method, params):
-        if method == "tab.analyze":
-            return _start_reply({}, [], interactive=True)
-        if method == "operation.await":
-            return {"reason": "completed", "status": "finished"}
-        if method == "tab.get_analyze_result":
-            return _result_reply("analysis", ["fit"], {})
-        if method == "tab.save_artifacts":
-            return asdict(analysis_report("analysis", ["fit"]))
-        if method == "tab.get_figure":
-            saved.set()
-            return {"png_b64": base64.b64encode(_PNG).decode()}
-        raise AssertionError(method)
-
-    client = _client(tmp_path, clients, respond)
-    client.transport.replies["tab.interact"] = {
-        "ok": False,
-        "error": {
-            "code": "precondition_failed",
-            "message": "interactive session already completed",
-        },
-    }
-    started = _data(
-        _call_full_execution_stdio(monkeypatch, client, "tab_analyze", {"tab": "t"})
-    )
-    assert started["op"] == 1
-    completed = _data(
-        _call_full_execution_stdio(
-            monkeypatch,
-            client,
-            "wait",
-            # The released worker completes this execution; 30s only guards deadlock.
-            {"execution": started["execution"], "timeout": 30},
-        )
-    )
-    assert completed["status"] == "finished"
-    assert completed["save_report"] == asdict(analysis_report("analysis", ["fit"]))
-    assert _methods(client).count("tab.analyze") == 1
-    assert _methods(client).count("tab.save_artifacts") == 1

@@ -9,7 +9,6 @@ from matplotlib.artist import Artist
 from matplotlib.ticker import MaxNLocator, ScalarFormatter
 from numpy.typing import NDArray
 from pydantic import Field
-from zcu_tools.analysis.fluxdep.line_state import FluxPickAnalysis
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment, RunRecord
 from zcu_tools.experiment.context import RunContext
@@ -25,6 +24,11 @@ from zcu_tools.utils.process import minus_background
 
 from zcu_lab.v2.support import live_heatmap, live_line
 from zcu_lab.v2.support.device import set_flux
+from zcu_lab.v2.support.flux_alignment import (
+    FluxAlignOptions,
+    FluxLines,
+    choose_flux_lines,
+)
 
 
 @dataclass(frozen=True)
@@ -264,32 +268,40 @@ class FreqFluxExp(Experiment[FreqFluxResult, FreqFluxCfg]):
             on_update=update,
         )
 
-    def plot_pick(
+    def analyze(
         self,
         source: RunRecord[FreqFluxCfg, FreqFluxResult],
-        selection: FluxPickAnalysis,
+        options: FluxAlignOptions,
         *,
         plots: Plots,
-    ) -> None:
-        """Plot the recorded map and accepted half/integer selections as ``pick``.
+    ) -> FluxLines:
+        """Draw the recorded map and mark the biases that options ask for.
 
-        The source supplies mean complex IQ and scan axes; historical cfg, when
-        available, supplies the bias label and unit. Selection values use the
-        recorded device coordinate and come from the picker, not a fit here.
-        The figure uses the same IQ contrast as Run; input arrays are unchanged.
-        Figure registration and plotting errors propagate.
+        The map has the same IQ contrast as Run. It stays when the alignment
+        fails, and the figure gives the reason. Biases use the source's saved
+        unit, or "device units" without cfg. The arrays are unchanged.
         """
-        result = source.result
-        cfg = source.cfg
+        result, cfg = source.result, source.cfg
         unit = (
             "device units"
             if cfg is None or cfg.flux_unit == "native"
             else cfg.flux_unit
         )
         target = "qubit" if cfg is None else cfg.flux_dev
-        fig, ax = plots.subplots(num="pick", figsize=(8, 5), layout="constrained")
+        # 1. Find both symmetric biases before drawing.
+        found = choose_flux_lines(
+            result.signals,
+            result.values,
+            options,
+            onetone=False,
+            text=lambda bias: f"{bias:.6g} {unit}",
+        )
+
+        # 2. Draw the Run map.
+        fig, ax = plots.subplots(num="map", figsize=(8, 5), layout="constrained")
+        title = f"Two-tone flux map · {target}"
         ax.set(
-            title=f"Two-tone flux map · {target}",
+            title=title,
             xlabel=f"DC bias ({unit})",
             ylabel="Probe RF frequency (MHz)",
         )
@@ -298,14 +310,23 @@ class FreqFluxExp(Experiment[FreqFluxResult, FreqFluxCfg]):
         contrast = np.abs(minus_background(result.signals, axis=1))
         (image,) = heatmap.set(result.values, result.freqs, contrast)
         fig.colorbar(image, ax=ax, label="Background-subtracted IQ magnitude (a.u.)")
-        ax.axvline(selection.flux_half, color="red", linestyle="--", label="Half flux")
-        ax.axvline(
-            selection.flux_int, color="blue", linestyle="--", label="Integer flux"
-        )
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.13), ncols=2)
-        ax.set_title(
-            f"Two-tone flux map · {target}\n"
-            f"Half flux = {selection.flux_half:.6g} {unit} · "
-            f"Integer flux = {selection.flux_int:.6g} {unit}\n"
-            f"Flux period = {selection.flux_period:.6g} {unit}"
-        )
+
+        # 3. Mark both biases, or say why there are none.
+        if found.failure is not None:
+            fig.supxlabel(f"Not aligned: {found.failure}", color="#a02020", fontsize=10)
+        if found.lines is not None:
+            lines = found.lines
+            # A line outside the scan must not rescale the map.
+            ax.set_autoscalex_on(False)
+            ax.axvline(lines.flux_half, color="red", linestyle="--", label="Half flux")
+            ax.axvline(
+                lines.flux_int, color="blue", linestyle="--", label="Integer flux"
+            )
+            ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.13), ncols=2)
+            ax.set_title(
+                f"{title}\n"
+                f"Half flux = {lines.flux_half:.6g} {unit} · "
+                f"Integer flux = {lines.flux_int:.6g} {unit}\n"
+                f"Flux period = {lines.flux_period:.6g} {unit}"
+            )
+        return found

@@ -179,6 +179,59 @@ def test_equivalent_numeric_input_preserves_undo(
     assert not ui.observe("Undo").enabled
 
 
+def test_align_on_is_separate_from_display_and_undo(widget, context, tmp_path) -> None:
+    widget.resize(1100, 700)
+    widget.show()
+    ui = ComponentDriver(widget)
+    evidence = Path(os.environ.get("FLUX_PICK_EVIDENCE", str(tmp_path)))
+    align_on = "fluxdep.picker.align_signal"
+    assert ui.observe(object_name=align_on).text == "Complex IQ"
+    ui.enter_text(object_name="fluxdep.picker.half", value="0.5")
+    main, loss = widget.figure.axes
+    spectrum = main.get_images()[0].get_array().copy()
+    iq_loss = loss.get_images()[0].get_array().copy()
+
+    ui.select_combo("Magnitude", object_name=align_on)
+
+    assert ui.observe(object_name=align_on).text == "Magnitude"
+    assert ui.observe("Magnitude only").checked is True
+    np.testing.assert_array_equal(main.get_images()[0].get_array(), spectrum)
+    assert not np.array_equal(loss.get_images()[0].get_array(), iq_loss)
+    ui.screenshot(evidence / "align-on-magnitude.png")
+    ui.click("Magnitude only")
+    assert ui.observe(object_name=align_on).text == "Magnitude"
+
+    ui.click("Undo")
+    assert ui.text_input(object_name="fluxdep.picker.half").text == "0"
+    assert ui.observe(object_name=align_on).text == "Magnitude"
+    assert ui.observe("Magnitude only").checked is False
+    assert not ui.observe("Undo").enabled
+
+
+def test_auto_align_shows_why_a_line_stayed(widget, context, tmp_path) -> None:
+    context.plugin.bind_background(
+        lambda compute, on_done, on_error: on_done(compute())
+    )
+    widget.resize(1100, 700)
+    widget.show()
+    ui = ComponentDriver(widget)
+    evidence = Path(os.environ.get("FLUX_PICK_EVIDENCE", str(tmp_path)))
+    status = "fluxdep.picker.status"
+    ui.enter_text(object_name="fluxdep.picker.half", value="0.2")
+    ui.screenshot(evidence / "align-before.png")
+
+    ui.click("Auto Align")
+
+    assert ui.text_input(object_name="fluxdep.picker.integer").text == "2"
+    assert abs(float(ui.text_input(object_name="fluxdep.picker.half").text)) < 0.1
+    reason = ui.observe(object_name=status).text
+    assert reason.startswith("no clear mirror symmetry for integer flux within")
+    assert reason.endswith("Magnitude may align")
+    ui.screenshot(evidence / "align-one-line.png")
+    ui.enter_text(object_name="fluxdep.picker.integer", value="3")
+    assert ui.observe(object_name=status).text.startswith("half flux:")
+
+
 def test_command_cancels_old_pointer_preview(widget, context):
     widget.on_press(_event(widget, "button_press_event", 0.0))
     widget.on_move(_event(widget, "motion_notify_event", 0.8))

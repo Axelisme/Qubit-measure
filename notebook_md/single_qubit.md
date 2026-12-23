@@ -662,7 +662,8 @@ cfg = make_cfg(exp_cfg, ze.onetone.flux_dep.core.FluxDepCfg, env, overrides={'re
 
 from zcu_lab.v2.onetone.flux_dep.core import FluxDepExp
 from zcu_tools.notebook import NotebookAdapter
-from zcu_lab.v2._support.notebook.flux_dep import FluxDepAnalyzer, FluxDepPickerOptions
+from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
+from zcu_tools.notebook.flux_dep import FluxDepAnalyzer, FluxDepPickerOptions
 
 res_flux_exp = nb_adapter(FluxDepExp())
 flux_run = res_flux_exp.run(cfg)
@@ -676,7 +677,12 @@ flux_filepath = res_flux_exp.save(
 ```
 
 ```python .noeval
-flux_pick = FluxDepAnalyzer().start(flux_run, FluxDepPickerOptions())
+spectrum = flux_run.result
+flux_pick = FluxDepAnalyzer().start(
+    flux_run,
+    FluxPickInputs(spectrum.signals, spectrum.values, spectrum.freqs * 1e-3),
+    FluxDepPickerOptions(onetone=True),
+)
 # Select the two lines, then click Done before running the next cell.
 ```
 

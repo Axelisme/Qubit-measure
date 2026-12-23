@@ -14,18 +14,18 @@ Each **Tones → Flux source** starts at that qubit's connected DC source. Use d
 
 Choose **Flux unit** to match the connected devices; the experiment does not convert values, change mode or enable output. Before Run confirm wiring, output state and safe bounds. **Frequency offset** is a shared MHz range added to each tone's base RF. Confirm the full **Readout**, including ADC identities and base RFs for inactive tones. Readout starts with the [mux onetone timing](../onetone/guide.md#readout-defaults-without-a-slot) candidates; verify mixer, gain, pulse and integration window before Run.
 
-In `mux_onetone_flux_local`, omitted Form inputs keep their values. Null `participants`, `flux_unit`, `flux_n`, `flux_sweeps`, `df` or `n` clears the setting or bounds; the pre-Run readiness check rejects missing required values unless later overrides fill them. For the analysis line seeds, see the [mux flux recipe inputs](../../../recipes/mux-guide.md#mux-flux-maps).
+In `mux_onetone_flux_local`, omitted Form inputs keep their values. Null `participants`, `flux_unit`, `flux_n`, `flux_sweeps`, `df` or `n` clears the setting or bounds; the pre-Run readiness check rejects missing required values unless later overrides fill them. For the guesses, **Auto align** and **Align on**, see the [mux flux recipe inputs](../../../recipes/mux-guide.md#mux-flux-maps).
 
 ## Read the figures
 
-Live shows DC bias versus readout RF (MHz), colored by mean IQ magnitude, with the latest and previous complete spectra for comparison. There are no per-point shot SEM bars. An interrupted bias point has no complete spectrum; **Stop** stops the whole scan and leaves earlier complete bias points. Picking needs at least two complete bias points and two distinct frequencies.
+Live shows DC bias versus readout RF (MHz), colored by mean IQ magnitude, with the latest and previous complete spectra for comparison. There are no per-point shot SEM bars. An interrupted bias point has no complete spectrum; **Stop** stops the whole scan and leaves earlier complete bias points. Analyze needs at least two complete bias points.
 
-In Analysis choose **Tone** by its original index (initially the first acquired one). The picker shows GHz and starts in magnitude mode. Move the half- and integer-flux lines onto supported landmarks; **Done** produces a result and **Cancel** does not.
+In Analysis enter **Tone** as the original index (initially the first acquired one). Analyze draws that tone's completed bias points with the same contrast as Live, and marks half flux in red and integer flux in blue. A blank **Half-flux guess** or **Integer-flux guess** uses the calibration this Run captured for that tone; without one, only the map appears. **Auto align** and **Align on** work as described in [`zcu_lab/v2/operator-workflow.md` › Place flux lines](../../operator-workflow.md#place-flux-lines). Clear or change typed guesses before you analyze another tone.
 
 ## Next step
 
 If the feature or its landmarks are not resolved in the bias window, extend or redo the scan instead of writing back.
 
-Writeback proposes that qubit's `flux.period.<scanned device>`, `flux.offset` and a record of the picked positions. Period magnitude is `2 × |half − integer|`. Review the signed period and offset together using the [flux writeback rules](../../../recipes/mux-guide.md#picker-handoff-and-selected-writeback). Review and repeat for each acquired tone.
+Writeback proposes that qubit's `flux.period.<scanned device>`, `flux.offset` and a record of both positions. Period magnitude is `2 × |half − integer|`. Review the signed period and offset together using the [flux writeback rules](../../../recipes/mux-guide.md#analysis-and-selected-writeback). Review and repeat for each acquired tone.
 
-Use native `data.h5` for Analyze and writeback. Version-4 cfg data can still be plotted when compatible, but its cfg is not restored and picking requires it. Without the Run/Load parameter capture there are no proposals. For shared controls see [zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).
+Use native `data.h5` for Analyze and writeback. Version-4 cfg data can still be analyzed when compatible, but its cfg is not restored: the figure shows the tone index and device units, and nothing is proposed. Without the Run/Load parameter capture there are no proposals either. For shared controls see [zcu_lab/v2/operator-workflow.md](../../operator-workflow.md).

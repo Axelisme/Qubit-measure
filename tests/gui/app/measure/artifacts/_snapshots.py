@@ -38,7 +38,7 @@ def with_artifacts(snapshot: TabSnapshot) -> TabSnapshot:
     Requires capabilities, raising ValueError if absent. A Run result declares
     measurement data. Each supported successful analysis pane declares its JSON
     and named figures, including JSON-only results. Missing results declare
-    nothing. Paths come from SaveLayout under the worktree's .pytest-tmp tree;
+    nothing. Paths come from SaveLayout under the worktree's pytest-tmp tree;
     planning may inspect existing paths but never creates directories or files.
     The input snapshot and its pane resources remain unchanged.
     """
@@ -46,8 +46,8 @@ def with_artifacts(snapshot: TabSnapshot) -> TabSnapshot:
     if caps is None:
         raise ValueError("View specimen requires capabilities")
     layout = SaveLayout(
-        result_path=Path(".pytest-tmp/view-artifacts/Result"),
-        database_path=Path(".pytest-tmp/view-artifacts/Database"),
+        result_path=Path("pytest-tmp/view-artifacts/Result"),
+        database_path=Path("pytest-tmp/view-artifacts/Database"),
         stem="synthetic_view-specimen",
         point="p",
         saved_at=datetime(2026, 10, 8, tzinfo=timezone.utc),

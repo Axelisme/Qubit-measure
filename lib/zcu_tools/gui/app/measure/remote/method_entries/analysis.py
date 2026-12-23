@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from zcu_tools.gui.remote.method_spec import MethodSpec
-from zcu_tools.gui.remote.param_spec import JsonType, ParamSpec
 
 from ._params import (
     default_object,
@@ -35,7 +34,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         MethodSpec(
             30.0,
             "Start analyzing the tab's run result via tab_analyze. Returns "
-            "operation_id, interactive, complete params, raw_data {run_id, saved} "
+            "operation_id, complete params, raw_data {run_id, saved} "
             "and invalidated_on_success "
             "(analysis.writeback/post.result/post.writeback when previously present). "
             "Invalidation applies only on successful completion. Runs on a worker "
@@ -58,33 +57,6 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         agent=AgentMethodPolicy(
             exposure="tool",
             tool_names=("tab_analyze",),
-            operation_key="analyze:{tab_id}",
-        ),
-    ),
-    method_entry(
-        "tab.interact",
-        "interactive:h_tab_interact",
-        MethodSpec(
-            30.0,
-            "Read or execute one command on the tab's active interactive analysis. "
-            "Omit payload to discover committed state and commands; use "
-            "{command, args} for one validated action, or command=done to settle "
-            "the existing analysis operation. The GUI-local preview never becomes "
-            "the returned state; figure may show it and preview_active reports it. "
-            "Returns the original analysis operation_id, including after done. "
-            "Wait on that operation for the actual terminal outcome. "
-            "Set include_figure=false for a receipt without PNG rendering.",
-            (
-                required_string("tab_id"),
-                ParamSpec("payload", JsonType.OBJECT, required=False),
-                ParamSpec(
-                    "include_figure", JsonType.BOOLEAN, required=False, default=True
-                ),
-            ),
-        ),
-        agent=AgentMethodPolicy(
-            exposure="tool",
-            tool_names=("tab_interact",),
             operation_key="analyze:{tab_id}",
         ),
     ),
@@ -113,8 +85,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             30.0,
             "Start post analysis on the tab's PRIMARY analyze result via tab_analyze. "
             "Returns operation_id, result_read_timeout_seconds (fixed at 60 seconds), "
-            "source-bound recovery, "
-            "interactive=false, complete params and "
+            "source-bound recovery, complete params and "
             "invalidated_on_success (post.writeback when previously present). "
             "Invalidation applies only on successful completion. "
             "Runs on a worker thread; MCP maps the GUI operation_id "

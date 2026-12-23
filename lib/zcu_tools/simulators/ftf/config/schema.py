@@ -60,34 +60,6 @@ SourceMap = Annotated[
 ]
 
 
-class FluxoniumDesign(Values):
-    """Complete author-supplied predictor guess, independent of model truth.
-
-    ej_ghz/ec_ghz/el_ghz are positive nominal energies in GHz. flux_unit is the
-    flux-source device's native A or V, checked against entry wiring by startup.
-    flux_half is the zero-bias half-flux device value; flux_period is the signed
-    nonzero device-value change per quantum; flux_bias is an additive device-value
-    correction. All affine inputs are finite and use flux_unit. Every field is
-    required; neither chip nor DC calibration supplies defaults.
-    """
-
-    ej_ghz: Positive
-    ec_ghz: Positive
-    el_ghz: Positive
-    flux_unit: Literal["A", "V"]
-    flux_half: Finite
-    flux_period: Finite
-    flux_bias: Finite
-
-    @field_validator("flux_period")
-    @classmethod
-    def nonzero_period(cls, value: float) -> float:
-        """Reject a zero nominal period, which cannot map device values to flux."""
-        if value == 0:
-            raise ValueError("must be nonzero")
-        return value
-
-
 class Squid(Values):
     """Fixed-theta SQUID values; no fluxonium inductive/qp mechanism.
 
@@ -486,8 +458,7 @@ class FTFSettings(Values):
     FluxLine fields; omitted/empty disables pulsed flux without changing DC.
     Flux generators must differ from all drive and pulse/mux readout generators;
     collisions raise ValueError naming both bindings and the channel index.
-    numerics supplies truncations/solver/seed. design optionally maps entry qubit
-    names to complete independent predictor guesses; omitted/empty creates none.
+    numerics supplies truncations/solver/seed.
     Board capabilities, including channel counts, come from the caller's QICK
     profile, not the wiring indices. Unknown fields and v1 aliases are rejected.
     drift optionally enables independent acquisition-frozen log-loss OU processes
@@ -499,9 +470,6 @@ class FTFSettings(Values):
     version: Literal[2]
     chip: Chip
     drift: FTFDrift | None = None
-    design: SourceMap[FluxoniumDesign] = Field(
-        default_factory=dict, validate_default=True
-    )
     dc_bias: DCBias
     drive_lines: SourceMap[DriveLine] = Field(
         default_factory=dict, validate_default=True

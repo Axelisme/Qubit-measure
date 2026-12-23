@@ -48,6 +48,7 @@ components:
       offset: 0.2
       period:
         coupler_bias: 0.008
+        coil: 0.008333333333333333
     module:
       cz: coupler.gates.cz
   R1:

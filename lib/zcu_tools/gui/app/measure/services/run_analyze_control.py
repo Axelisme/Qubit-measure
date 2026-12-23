@@ -2,29 +2,22 @@
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from zcu_tools.experiment.stop_signal import CancelResult
-from zcu_tools.gui.app.measure.adapter import AnalysisMode, AnalyzeRequest
-from zcu_tools.gui.app.measure.adapter.hooks import InteractiveFrontendEnv
 from zcu_tools.gui.app.measure.events.tab import (
     TabContentChangedPayload,
     TabContentFact,
 )
 from zcu_tools.gui.app.measure.figure_export import render_figure_reading_png
 from zcu_tools.gui.expected_error import FailedPreconditionError
-from zcu_tools.gui.interactive import PluginDefinition, Session
 from zcu_tools.gui.plotting.explicit import QtPlotHost
 from zcu_tools.gui.session.context_types import CommandOrigin
 
-from .analyze import InteractiveMount
 from .guard import TabAction
-from .pane_commit import discard_unpublished_plots
 
-logger = logging.getLogger(__name__)
 _GUI_ORIGIN = CommandOrigin("gui")
 
 if TYPE_CHECKING:
@@ -33,11 +26,11 @@ if TYPE_CHECKING:
     from zcu_tools.gui.app.measure.state import PaneTransitionPreview, State
     from zcu_tools.gui.event_bus import BaseEventBus as EventBus
     from zcu_tools.gui.plotting import FigureContainer
-    from zcu_tools.gui.session.ports import BackgroundError, OwnerScheduler
+    from zcu_tools.gui.session.ports import OwnerScheduler
     from zcu_tools.plotting.figures import FigureCollection
     from zcu_tools.plotting.plots import Plots
 
-    from .analyze import ActiveInteractive, AnalyzeService
+    from .analyze import AnalyzeService
     from .guard import GuardService
     from .load import LoadService, LoadTabResultOutcome
     from .ports import TabSnapshot
@@ -65,18 +58,6 @@ class RunAnalyzeRenderHost(Protocol):
     def make_analysis_container(self, tab_id: str) -> FigureContainer | None: ...
 
     def make_post_analysis_container(self, tab_id: str) -> FigureContainer | None: ...
-
-    def mount_interactive_analysis(
-        self,
-        tab_id: str,
-        frontend_factory: Callable[[InteractiveFrontendEnv], object],
-    ) -> None: ...
-
-    def unmount_interactive_analysis(
-        self, tab_id: str, *, restore_result: bool = False
-    ) -> None: ...
-
-    def discard_interactive_preview(self, tab_id: str) -> None: ...
 
 
 class RunAnalyzeControlPort(Protocol):
@@ -115,14 +96,6 @@ class RunAnalyzeControlPort(Protocol):
         self, operation_id: int, scope: str, *, expected: int | None = None
     ) -> CancelResult: ...
 
-    def cancel_analyze(self, tab_id: str) -> bool:
-        """Cancel live interactive analysis on the owner thread; return True if cancelled.
-
-        Return False when no interactive analysis is live. A leftover frontend
-        is still unmounted and its committed result restored if a host is attached.
-        """
-        ...
-
     def get_tab_analyze_result(self, tab_id: str) -> object | None: ...
     def analyze(
         self,
@@ -131,8 +104,6 @@ class RunAnalyzeControlPort(Protocol):
         *,
         run_operation_id: int | None = None,
     ) -> int: ...
-    def get_interactive(self, tab_id: str) -> ActiveInteractive | None: ...
-    def get_interactive_operation(self, tab_id: str) -> int | None: ...
     def require_run_operation(self, tab_id: str, operation_id: int) -> None: ...
     def require_analysis_operation(
         self,
@@ -154,8 +125,6 @@ class RunAnalyzeControlPort(Protocol):
         Rendering errors propagate.
         """
         ...
-
-    def finish_interactive(self, tab_id: str) -> bool: ...
 
     def start_post_analyze(
         self,
@@ -185,15 +154,6 @@ class RunAnalyzeControlFacet:
         post_analyze: PostAnalyzeService,
         render_host: Callable[[], RunAnalyzeRenderHost | None],
         owner_scheduler: OwnerScheduler,
-        run_background: Callable[
-            [
-                Callable[[], object],
-                Callable[[object], None],
-                Callable[[BackgroundError], None],
-            ],
-            None,
-        ]
-        | None = None,
     ) -> None:
         self._state = state
         self._bus = bus
@@ -205,7 +165,6 @@ class RunAnalyzeControlFacet:
         self._post_analyze = post_analyze
         self._render_host = render_host
         self._owner_scheduler = owner_scheduler
-        self._run_background = run_background
 
     def has_tab(self, tab_id: str) -> bool:
         return self._state.has_tab(tab_id)
@@ -284,29 +243,8 @@ class RunAnalyzeControlFacet:
     def cancel_run(self) -> bool:
         return self._run.cancel_run()
 
-    def cancel_analyze(self, tab_id: str) -> bool:
-        """Cancel the tab's live interactive analysis on the owner thread.
-
-        Return True when the operation was cancelled. Return False when no
-        interactive operation is live, still unmounting a leftover frontend
-        and restoring the committed result if a host is attached.
-        """
-        if self._analyze.cancel_interactive(tab_id):
-            return True
-        # Preserve cleanup for a stale frontend with no live session to cancel.
-        host = self._render_host()
-        if host is not None:
-            host.unmount_interactive_analysis(tab_id, restore_result=True)
-        return False
-
     def get_tab_analyze_result(self, tab_id: str) -> object | None:
         return self._tab.get_tab_analyze_result(tab_id)
-
-    def get_interactive(self, tab_id: str) -> ActiveInteractive | None:
-        return self._analyze.get_interactive(tab_id)
-
-    def get_interactive_operation(self, tab_id: str) -> int | None:
-        return self._analyze.get_interactive_operation(tab_id)
 
     def require_run_operation(self, tab_id: str, operation_id: int) -> None:
         self._state.require_run_operation(tab_id, operation_id)
@@ -334,24 +272,6 @@ class RunAnalyzeControlFacet:
             raise FailedPreconditionError(f"{subtab_id} has no figure named {name!r}")
         return render_figure_reading_png(pane.plots[name])
 
-    def finish_interactive(self, tab_id: str) -> bool:
-        active = self._analyze.get_interactive(tab_id)
-        if active is None:
-            raise FailedPreconditionError(
-                f"tab {tab_id!r} has no active interactive analysis"
-            )
-        host = self._render_host()
-        if host is not None:
-            host.discard_interactive_preview(tab_id)
-            # Only unmount after validation; failure leaves the frontend editable.
-            # The plugin creates committed figures separately from this preview.
-            active.plugin.can_finish(active.session.snapshot())
-            host.unmount_interactive_analysis(tab_id)
-        terminal = self._analyze.finish_plugin(tab_id)
-        if terminal and host is not None:
-            host.unmount_interactive_analysis(tab_id, restore_result=True)
-        return terminal
-
     def analyze(
         self,
         tab_id: str,
@@ -362,9 +282,6 @@ class RunAnalyzeControlFacet:
         self._guard.require_admission(tab_id, TabAction.ANALYZE)
         if run_operation_id is not None:
             self._state.require_run_operation(tab_id, run_operation_id)
-        tab = self._state.get_tab(tab_id)
-        if tab.adapter.capabilities.analysis is AnalysisMode.INTERACTIVE:
-            return self._start_interactive_analyze(tab_id, analyze_params_instance)
         host = self._render_host()
         figure_container = (
             host.make_analysis_container(tab_id) if host is not None else None
@@ -374,86 +291,6 @@ class RunAnalyzeControlFacet:
             analyze_params_instance,
             plots=self._new_plots(figure_container, tab_id=tab_id, pane="analysis"),
         )
-
-    def _start_interactive_analyze(
-        self, tab_id: str, analyze_params_instance: object
-    ) -> int:
-        tab = self._state.get_tab(tab_id)
-        source = tab.run.result
-        if source is None:
-            raise FailedPreconditionError(
-                f"Tab {tab_id!r} has no run result to analyze"
-            )
-        req = AnalyzeRequest(
-            run_result=source,
-            analyze_params=analyze_params_instance,
-            parameters=tab.run.parameters,
-        )
-        host = self._render_host()
-        if host is None:
-            raise FailedPreconditionError(
-                "interactive analysis requires an attached render host"
-            )
-        plots = self._new_plots(None)
-        token: int | None = None
-
-        def create_session[S, A](plugin: PluginDefinition[S, A]) -> Session[S]:
-            nonlocal token
-            if self._run_background is not None:
-                plugin.bind_background(self._run_background)
-            session = plugin.open(self._owner_scheduler)
-            token = self._analyze.start_plugin(
-                tab_id,
-                plugin,
-                self._owner_scheduler,
-                analyze_params_instance=analyze_params_instance,
-                plots=plots,
-                mount=InteractiveMount(
-                    session,
-                    lambda: host.unmount_interactive_analysis(
-                        tab_id, restore_result=True
-                    ),
-                ),
-            )
-            return session
-
-        try:
-            frontend = tab.adapter.make_interactive_frontend(
-                req, create_session, plots=plots
-            )
-        except Exception:
-            try:
-                discard_unpublished_plots(plots)
-            except Exception:
-                logger.exception(
-                    "interactive setup plot cleanup failed: tab_id=%r", tab_id
-                )
-            raise
-        try:
-            host.mount_interactive_analysis(
-                tab_id,
-                lambda env: frontend(
-                    env,
-                    lambda: self.finish_interactive(tab_id),
-                    lambda: self.cancel_analyze(tab_id),
-                ),
-            )
-        except Exception:
-            try:
-                if not self.cancel_analyze(tab_id):
-                    logger.error(
-                        "interactive analysis setup failed without an active operation: tab_id=%r",
-                        tab_id,
-                    )
-            except Exception:
-                logger.exception(
-                    "failed to cancel interactive analysis after setup failure: tab_id=%r",
-                    tab_id,
-                )
-            raise
-        if token is None:
-            raise RuntimeError("interactive setup did not open a session")
-        return token
 
     def start_post_analyze(
         self,

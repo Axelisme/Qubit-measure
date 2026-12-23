@@ -20,10 +20,14 @@
 
 [`zcu_lab.v2.support.auto_search`](auto_search.py) 用同一個搜尋時刻畫分數切面、路徑和每輪分數，並從該狀態產生摘要及短標籤。`draw_auto_search` 重畫 caller 提供的 axes，建圖、軸名與圖例位置仍由各實驗負責。`initial_point` 檢查三個起點欄位是否全填且在範圍內；全空時由粗看選起點。表單的範圍與起點預設值見 [Measure domain support](measure/README.md#其他表單初值)。
 
+## Flux 對稱點
+
+[`zcu_lab.v2.support.flux_alignment`](flux_alignment.py) 定義 flux 譜 Analyze 的選項（Mux 多一個 Tone），並用 `choose_flux_lines` 決定 half 與 integer：對齊初值附近的對稱點，或直接採用填入的值。兩點都有才回傳位置與週期，否則附原因。它不讀校準、不畫圖。初值來自 [Measure support](measure/README.md#flux-form-defaults)，圖由各實驗的 core 畫，對齊的判斷與訊號見 [Auto Align 的訊號與判斷](../../../lib/zcu_tools/analysis/fluxdep/README.md#auto-align-的訊號與判斷)。Coupler 的兩個實驗用自己的選項，結果型別相同。
+
 ## 實驗角色與 device 操作
 
 實驗用具名 cfg 選 driver，Device 層不解讀 qubit、flux 或 RF 角色。[`zcu_lab.v2.support.device`](device.py) 集中這些操作：`check_flux_unit` 比對 Info 的單位、不讀硬體；`set_flux` 在寫入前拒絕單位或模式不符，不換算、不切模式或自動開 output。RF 使用 `set_rf_frequency`（Hz）、`set_rf_power`（dBm）和 `set_output`，不把換算藏在 driver 呼叫中。支援的 driver、錯誤與 Stop 行為以各 helper docstring 為準；取數時的 device snapshot 見 [Device 層](../../../lib/zcu_tools/device/README.md#實驗控制與-acquisition-snapshot)。
 
-[`zcu_lab.v2.support.flux`](flux.py) 則用 caller 提供的校準 frame 與讀值做座標投影，不查裝置。表單初值、picker 與寫回各自選來源和讀取時點，見 [Measure support 的 flux 入口](measure/README.md#flux-form-defaults)。
+[`zcu_lab.v2.support.flux`](flux.py) 則用 caller 提供的校準 frame 與讀值做座標投影，不查裝置。表單初值、分析初值與寫回各自選來源和讀取時點，見 [Measure support 的 flux 入口](measure/README.md#flux-form-defaults)。
 
 自動搜尋的取數與補量見 [Twotone](../twotone/README.md#讀出自動搜尋) 和 [Chain](../chain/ro_optimize/auto/guide.md)。

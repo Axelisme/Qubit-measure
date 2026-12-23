@@ -84,7 +84,8 @@ def pytest_configure(config: pytest.Config) -> None:
     config.pluginmanager.register(ContextDirectoryGuard(), "context-directory-guard")
     if config.option.basetemp is not None:
         return
-    parent = Path(_REPO_ROOT) / ".pytest-tmp"
+    # Not a dot directory: Qt file choosers may never list one opened from outside.
+    parent = Path(_REPO_ROOT) / "pytest-tmp"
     parent.mkdir(exist_ok=True)
     directory = TemporaryDirectory(prefix=f"{os.getpid()}-", dir=parent)
     config.option.basetemp = directory.name

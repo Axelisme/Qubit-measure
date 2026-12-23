@@ -93,11 +93,6 @@ _INTERACTION_REACTIONS: dict[TabInteractionFact, tuple[_TabReaction, ...]] = {
         _TabReaction.FIGURE,
         _TabReaction.POST_FIGURE,
     ),
-    TabInteractionFact.PRIMARY_ANALYZE_CANCELLED: (
-        _TabReaction.INTERACTION,
-        _TabReaction.FIGURE,
-        _TabReaction.POST_FIGURE,
-    ),
     TabInteractionFact.PRIMARY_ANALYZE_START_REJECTED: (
         _TabReaction.INTERACTION,
         _TabReaction.FIGURE,

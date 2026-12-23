@@ -42,6 +42,10 @@ class FieldMeta:
     calibration:
         Author-declared seed status: uncalibrated, or None for unknown.
         Does not infer calibration from field values or missing input.
+    choice_labels:
+        Names shown for the choices of a Literal analysis option, one per choice
+        in declaration order, or None to show the values. Stored values and the
+        remote interface keep the choices. Configuration Forms do not use it.
     """
 
     label: str | None = None
@@ -52,6 +56,7 @@ class FieldMeta:
     readonly: bool = False
     element_label: str | None = None
     calibration: Literal["uncalibrated"] | None = None
+    choice_labels: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         """Reject an empty group or unknown calibration declaration with ValueError."""

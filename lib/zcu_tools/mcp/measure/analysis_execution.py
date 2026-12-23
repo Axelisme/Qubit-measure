@@ -18,7 +18,7 @@ from zcu_tools.mcp.measure.raw_save import RawDataState, SaveReport
 from zcu_tools.mcp.measure.session import GuiConnection, GuiRpcError, MeasureMcpSession
 
 AnalysisStage = Literal["primary", "post"]
-ExecutionStatus = Literal["running", "interactive", "finished", "failed", "cancelled"]
+ExecutionStatus = Literal["running", "finished", "failed", "cancelled"]
 ExecutionPhase = Literal[
     "operation",
     "result_read",
@@ -123,14 +123,13 @@ class ExecutionSnapshot:
     stage: primary or post, never an inferred recipe identity.
     op: Opaque session operation handle, or None before receipt.
     start: Start admission/receipt status and any rejection reason.
-    status: running, interactive, finished, failed or cancelled.
+    status: running, finished, failed or cancelled.
     phase: Current continuation step, or terminal after completion/failure.
     cancel_requested: Latched stop intent, not a GUI outcome.
     operation_outcome: Native terminal await reply, or None while unresolved.
     params: Accepted start or result parameters, or None before capture.
     invalidated: Owner's invalidated sections after success, or None if unknown.
     result: Captured native analysis result, or None before result_read.
-    interaction: Latest interaction handoff, or None if none was delivered.
     save_status: not_started, not_available, saving, saved, incomplete or unknown.
     raw_data: Latest owner-observed acquisition identity and raw saved flag;
         None before evidence is captured. Analysis saving does not change it.
@@ -138,7 +137,6 @@ class ExecutionSnapshot:
         a reply; it contains all outputs, including reserved/failed paths.
         There is no image-by-image successful prefix or session PNG path.
     writeback: Completed operation's preview, or None before writeback_read.
-        Interactive handoff does not capture; done joins this completion.
         A failed read retains result/save/preview facts and reports error.
     error: Continuation failure with attempted phase/reason/code, or None.
     recovery: Source-bound Post read route after result_read failure, else None.
@@ -156,7 +154,6 @@ class ExecutionSnapshot:
     params: dict[str, Any] | None = None
     invalidated: list[str] | None = None
     result: AnalysisResult | None = None
-    interaction: dict[str, Any] | None = None
     save_status: SaveStatus = "not_started"
     save_report: SaveReport | None = None
     raw_data: RawDataState | None = None
@@ -301,7 +298,7 @@ class AnalysisExecution:
             return deepcopy(self._snapshot)
 
     def wait(self, timeout: float) -> ToolReply:
-        """Wait up to timeout seconds for completion or an interactive handoff.
+        """Wait up to timeout seconds for completion.
 
         Zero returns current progress. Data is the detached ExecutionSnapshot;
         images are captured previews. Failed completion is an error ToolReply,
@@ -309,24 +306,14 @@ class AnalysisExecution:
         """
         with self._condition:
             self._condition.wait_for(
-                lambda: (
-                    self._snapshot.status
-                    in ("interactive", "finished", "failed", "cancelled")
-                ),
+                lambda: self._snapshot.status in ("finished", "failed", "cancelled"),
                 timeout=timeout,
             )
             snapshot = deepcopy(self._snapshot)
             return ToolReply(
                 asdict(snapshot),
                 self._images,
-                is_error=snapshot.status == "failed"
-                or (
-                    snapshot.status == "interactive"
-                    and bool(
-                        snapshot.interaction
-                        and snapshot.interaction.get("delivery_error")
-                    )
-                ),
+                is_error=snapshot.status == "failed",
             )
 
     def cancel(self) -> ToolReply:
@@ -334,9 +321,7 @@ class AnalysisExecution:
         with self._condition:
             if self._snapshot.phase == "terminal":
                 return self._cancel_reply(GuiCancel("not_needed"))
-            self._snapshot = replace(
-                self._snapshot, cancel_requested=True, status="running"
-            )
+            self._snapshot = replace(self._snapshot, cancel_requested=True)
             self._condition.notify_all()
             op = self._snapshot.op
             if op is None:
@@ -386,19 +371,6 @@ class AnalysisExecution:
             is_error=result.status == "failed",
         )
 
-    def observe_interaction(self, reply: ToolReply, *, done: bool = False) -> None:
-        """Keep the latest handoff without replacing an observed completion."""
-        with self._condition:
-            if self._snapshot.phase != "operation":
-                return
-            self._images = reply.images
-            self._snapshot = replace(
-                self._snapshot,
-                interaction=deepcopy(reply.data),
-                status="running" if done else self._snapshot.status,
-            )
-            self._condition.notify_all()
-
     def admit_start(self) -> None:
         """Mark ambiguity at dispatch, not when the execution is registered."""
         with self._condition:
@@ -423,7 +395,6 @@ class AnalysisExecution:
                 start=AnalysisStart("running"),
                 params=deepcopy(started["params"]),
                 raw_data=_raw_data_state(started.get("raw_data")),
-                status="interactive" if started.get("interactive") else "running",
             )
             self._condition.notify_all()
 
@@ -632,7 +603,7 @@ class AnalysisExecution:
         if completion.status == "cancelled":
             self._publish(status="cancelled", phase="terminal")
             return False
-        self._publish(status="running", invalidated=deepcopy(self._invalidated))
+        self._publish(invalidated=deepcopy(self._invalidated))
         return True
 
     def _complete_analysis(self) -> None:
@@ -729,13 +700,12 @@ class AnalysisExecutions:
         stage: AnalysisStage,
         started: dict[str, Any] | None = None,
         *,
-        interaction: dict[str, Any] | None = None,
         start_worker: bool = True,
     ) -> AnalysisExecution:
         """Register one analysis completion on the fixed connection/tab/stage.
 
-        started is the native start receipt, or None before admission. interaction
-        is an already captured handoff. Retain receipts even when close wins.
+        started is the native start receipt, or None before admission. Retain
+        receipts even when close wins.
         start_worker=True starts background observation when a receipt is known.
         False only registers it; its recipe worker must call the returned owner's
         complete_in_current_worker and join before session PNG cleanup. Existing
@@ -755,10 +725,6 @@ class AnalysisExecutions:
                     op=op,
                     start=AnalysisStart("running" if op is not None else "not_started"),
                     params=deepcopy(started["params"]) if started is not None else None,
-                    status="interactive"
-                    if started is not None and started.get("interactive")
-                    else "running",
-                    interaction=deepcopy(interaction),
                 ),
                 connection,
                 self._session,

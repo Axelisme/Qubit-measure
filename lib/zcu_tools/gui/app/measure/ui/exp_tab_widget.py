@@ -40,7 +40,6 @@ from zcu_tools.gui.app.measure.adapter import (
 )
 from zcu_tools.gui.app.measure.artifacts import ArtifactSaveCenter
 from zcu_tools.gui.app.measure.services import TabAction
-from zcu_tools.gui.app.measure.ui.interactive_frontend import InteractiveFrontend
 from zcu_tools.gui.expected_error import ExpectedError
 from zcu_tools.gui.form import FormErrors, FormModel, FormState
 from zcu_tools.gui.lifetime import LifetimeScope
@@ -729,18 +728,6 @@ class ExpTabWidget(QWidget):
         """Clear only the invalidated Post-Analysis presentation."""
         self._figure_area.clear_post_figure()
 
-    def mount_interactive_widget(self, widget: QWidget) -> None:
-        """Mount an interactive analysis widget as the visible plot content (analysis pane)."""
-        self._figure_area.mount_interactive_widget(widget)
-
-    def interactive_frontend(self) -> InteractiveFrontend | None:
-        """Return only the currently mounted interactive analysis presentation."""
-        return self._figure_area.interactive_frontend()
-
-    def unmount_interactive_widgets(self, widget_type: type[QWidget]) -> None:
-        """Remove interactive widgets of ``widget_type`` and show placeholder in analysis pane."""
-        self._figure_area.unmount_interactive_widgets(widget_type)
-
     def left_panel_width(self) -> int:
         """Return the latest expanded left-panel width for persistence."""
         return self._splitter_left_saved
@@ -948,7 +935,6 @@ class ExpTabWidget(QWidget):
     def set_writable(self, *, writable: bool) -> None:
         """Receive Local write availability; domain and Stop gates remain separate."""
         self._writable = writable
-        self._figure_area.set_writable(writable=writable)
         if self._actions is not None:
             self.update_interaction_state(
                 self._ctrl.tab_control.get_tab_snapshot(self.tab_id)

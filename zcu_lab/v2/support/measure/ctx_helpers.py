@@ -6,6 +6,9 @@ from collections.abc import Mapping
 from math import isfinite
 from typing import TYPE_CHECKING
 
+import numpy as np
+from numpy.typing import NDArray
+from zcu_tools.analysis.fluxdep import fold_initial_lines
 from zcu_tools.cfg_model import Expr, Slot, Template, validate_device_name
 from zcu_tools.datafile import JsonObject
 
@@ -14,6 +17,7 @@ from zcu_lab.v2.support.flux import (
     device_flux_points,
     snapshot_numeric_values,
 )
+from zcu_lab.v2.support.flux_alignment import FluxAlignOptions
 
 if TYPE_CHECKING:
     from zcu_tools.gui.form_adapter import FormContext
@@ -55,6 +59,19 @@ def optional_parameter_float(parameters: DocumentSetCapture, path: str) -> float
     return float(value)
 
 
+def recorded_parameters(
+    parameters: DocumentSetCapture | None,
+) -> DocumentSetCapture | None:
+    """Return the capture, or None if its source recorded no components.
+
+    A data file without a parameter snapshot loads as an empty capture. No alias
+    can be read from it.
+    """
+    if parameters is None or not parameters.document().components:
+        return None
+    return parameters
+
+
 def flux_pick_initial_points(
     parameters: DocumentSetCapture | None,
     device_name: str,
@@ -62,29 +79,51 @@ def flux_pick_initial_points(
     *,
     component: str = "$qubit",
 ) -> QubitFluxCalibration | None:
-    """Return scalar picker's half/integer lines from the fixed Run capture.
+    """Return the calibrated half/integer biases from the fixed Run capture.
 
     device_name is the acquired cfg's scanned device, not flux_dev.
     component is a direct component name or captured alias, such as "$coupler".
     snapshot is the Run's native device settings; only other contributors'
-    numeric values are used; absent contributors count as zero. No capture,
-    null offset or no selected period returns
-    None, leaving the picker owner's defaults. Invalid names, non-qubit target,
-    invalid present contributor values raise
-    ValueError naming the device or target. Alias/source errors propagate.
+    numeric values are used; absent contributors count as zero. No recorded
+    parameters, null offset or no selected period returns None. Invalid names, a non-qubit target
+    and invalid present contributor values raise ValueError naming the device or
+    target. Alias/source errors propagate.
     No live state or files are read and no inputs are changed.
     """
     validate_device_name(device_name)
-    if parameters is None:
+    recorded = recorded_parameters(parameters)
+    if recorded is None:
         return None
-    target = parameters.resolve_path(component)
-    calibrated = parameters.document().components.get(target)
+    target = recorded.resolve_path(component)
+    calibrated = recorded.document().components.get(target)
     if not isinstance(calibrated, QubitBaseSchema):
-        raise ValueError(f"{target!r}: flux picking requires a qubit component")
+        raise ValueError(f"{target!r}: flux analysis requires a qubit component")
     if calibrated.flux.offset is None or device_name not in calibrated.flux.period:
         return None
     values = snapshot_numeric_values(snapshot, calibrated.flux.period)
     return device_flux_points(calibrated.flux, device_name, values)
+
+
+def flux_align_options(
+    parameters: DocumentSetCapture | None,
+    device_name: str,
+    snapshot: Mapping[str, JsonObject] | None,
+    dev_values: NDArray[np.float64],
+) -> FluxAlignOptions:
+    """Prefill a $qubit flux map's analysis with the calibration its Run captured.
+
+    The arguments and errors of flux_pick_initial_points apply. dev_values is the
+    scanned device axis. The pair moves by whole periods to lie near its center,
+    or stays as calibrated for a single value. Without a calibration both guesses
+    stay blank.
+    """
+    points = flux_pick_initial_points(parameters, device_name, snapshot)
+    if points is None:
+        return FluxAlignOptions()
+    if dev_values.size < 2:
+        return FluxAlignOptions(integer_guess=points.integer, half_guess=points.half)
+    half, integer = fold_initial_lines(dev_values, points.half, points.integer)
+    return FluxAlignOptions(integer_guess=integer, half_guess=half)
 
 
 def t1_initial_time(

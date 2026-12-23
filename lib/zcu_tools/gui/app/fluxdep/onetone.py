@@ -52,16 +52,11 @@ class OneTonePickPlugin(PluginDefinition[OneTonePickState, OneTonePickResult]):
 
         action = Action(calculate)
 
-        def can_finish(state: OneTonePickState) -> None:
-            # Validate through the numerical owner before Session closes input.
-            analyze_onetone_pick(inputs, state)
-
         PluginDefinition.__init__(
             self,
             plugin_id="onetone_pick",
             seed=seed,
             commands=(),
-            can_finish=can_finish,
             build_result=lambda state: analyze_onetone_pick(inputs, state),
         )
         object.__setattr__(self, "inputs", inputs)

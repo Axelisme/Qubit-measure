@@ -24,8 +24,6 @@ from zcu_tools.gui.app.measure.state import (
     State,
 )
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
-from zcu_tools.gui.interactive import PluginDefinition
-from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 from zcu_tools.gui.session.operation_handles import OperationHandles
 from zcu_tools.gui.session.operation_runner import OperationRunner
 from zcu_tools.gui.session.types import DocumentSetCapture, SessionEnv
@@ -221,49 +219,6 @@ def test_fit_uses_run_source_for_request_and_writeback_after_rebinding(
     if proposal.ctx.parameters is not None:
         assert proposal.ctx.parameters.resolve_path("$source_qubit.rate") == "Q1.rate"
     assert tab.analysis.result is result
-
-
-@pytest.mark.parametrize("context_free", [False, True])
-def test_interactive_writeback_retains_run_source_after_rebinding(
-    qapp,
-    result_sources: tuple[DocumentSetCapture, DocumentSetCapture],
-    context_free: bool,
-) -> None:
-    state = _make_source_state()
-    q1, q2 = result_sources
-    captured = None if context_free else q1
-    commit_run(
-        state,
-        "tab1",
-        RunPaneState(
-            result=RunRecord(None, object()),
-            storage=None if captured is None else captured.storage,
-            parameters=captured,
-        ),
-    )
-    tab = state.get_tab("tab1")
-    state.set_context(replace(state.session_env, parameters=q2))
-    writeback = MagicMock()
-    service, _background = _make_primary_service(state, EventBus(), writeback=writeback)
-    plugin = PluginDefinition("pick", 0, (), lambda _state: None, lambda _state: {})
-    service.start_plugin(
-        "tab1",
-        plugin,
-        ManualOwnerScheduler(),
-        analyze_params_instance="submitted",
-        plots=_plots(),
-    )
-    state.set_context(replace(state.session_env, parameters=None))
-    assert service.finish_plugin("tab1") is True
-
-    assert isinstance(tab.adapter, MagicMock)
-    proposal = tab.adapter.get_writeback_items.call_args.args[0]
-    assert proposal.ctx.parameters is captured
-    assert writeback.create_draft.call_args.kwargs["parameters"] is captured
-    if proposal.ctx.parameters is not None:
-        assert proposal.ctx.parameters.resolve_path("$source_qubit.rate") == "Q1.rate"
-    assert tab.analysis.result is not None
-    assert service.is_interactive_active("tab1") is False
 
 
 @pytest.mark.parametrize("context_free", [False, True])

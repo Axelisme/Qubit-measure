@@ -35,6 +35,13 @@ class _FieldBinding:
     label: str
     decimals: int | None
     optional: bool
+    choice_labels: tuple[str, ...] | None
+
+    def shown(self, value: object) -> object:
+        """Return the name shown for a choice, or any other value unchanged."""
+        if self.choices is None or self.choice_labels is None:
+            return value
+        return self.choice_labels[self.choices.index(value)]
 
 
 class AnalyzeFormWidget(QWidget):
@@ -109,8 +116,8 @@ class AnalyzeFormWidget(QWidget):
         hints = get_type_hints(self._params_cls, include_extras=True)
         bindings: list[_FieldBinding] = []
         for field in dataclasses.fields(params_instance):
-            bare_type, choices, label, decimals, optional = resolve_field_info(
-                field, hints
+            bare_type, choices, label, decimals, optional, choice_labels = (
+                resolve_field_info(field, hints)
             )
             bindings.append(
                 _FieldBinding(
@@ -120,6 +127,7 @@ class AnalyzeFormWidget(QWidget):
                     label=label,
                     decimals=decimals,
                     optional=optional,
+                    choice_labels=choice_labels,
                 )
             )
         self._bindings = tuple(bindings)
@@ -129,8 +137,8 @@ class AnalyzeFormWidget(QWidget):
             initial = getattr(params_instance, binding.name)
             widget = make_value_widget(
                 binding.bare_type,
-                initial,
-                binding.choices,
+                binding.shown(initial),
+                binding.choice_labels or binding.choices,
                 editable=True,
                 decimals=binding.decimals,
                 optional=binding.optional,
@@ -175,12 +183,7 @@ class AnalyzeFormWidget(QWidget):
             widget = self._widgets[binding.name]
             error = ""
             try:
-                raw[binding.name] = self._read_widget_value(
-                    widget,
-                    binding.bare_type,
-                    binding.choices,
-                    optional=binding.optional,
-                )
+                raw[binding.name] = self._read_widget_value(widget, binding)
             except (ValueError, TypeError):
                 error = f"{binding.label}: Enter a valid {binding.bare_type.__name__} number."
                 errors.append(error)
@@ -213,7 +216,7 @@ class AnalyzeFormWidget(QWidget):
                 if widget is None:
                     continue
                 value = getattr(instance, binding.name)
-                write_value_widget(widget, value)
+                write_value_widget(widget, binding.shown(value))
         finally:
             self._hydrating = False
         self.read_params()
@@ -251,23 +254,16 @@ class AnalyzeFormWidget(QWidget):
         self.params_changed.emit(params)
         self.validity_changed.emit(True)
 
-    def _read_widget_value(
-        self,
-        widget: QWidget,
-        bare_type: type,
-        choices: list[Any] | None,
-        *,
-        optional: bool = False,
-    ) -> Any:
-        if choices is not None and isinstance(widget, QComboBox):
+    def _read_widget_value(self, widget: QWidget, binding: _FieldBinding) -> Any:
+        if binding.choices is not None and isinstance(widget, QComboBox):
             current = widget.currentText()
-            for choice in choices:
-                if str(choice) == current:
+            for choice in binding.choices:
+                if str(binding.shown(choice)) == current:
                     return choice
             raise RuntimeError(f"Unknown analyze param choice: {current!r}")
-        if optional and isinstance(widget, QLineEdit):
+        if binding.optional and isinstance(widget, QLineEdit):
             txt = widget.text().strip()
             if txt == "":
                 return None
-            return bare_type(txt)
-        return read_value_widget(widget, bare_type, fallback=None)
+            return binding.bare_type(txt)
+        return read_value_widget(widget, binding.bare_type, fallback=None)

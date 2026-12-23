@@ -38,6 +38,7 @@ def make_flux_pick_figure(
         flux_half=state.flux_half,
         flux_int=state.flux_int,
         force_magnitude=state.magnitude_only,
+        align_signal=state.align_signal,
         onetone=onetone,
     )
     picker.show_state(state)

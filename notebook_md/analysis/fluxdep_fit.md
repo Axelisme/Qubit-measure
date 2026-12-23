@@ -174,7 +174,9 @@ dev_values, freqs, signals = drop_nan_traces(*formatted)
 
 ```python
 %matplotlib widget
-actLine = zf.InteractiveLines(signals, dev_values, freqs, flux_half, flux_int)
+actLine = zf.InteractiveLines(
+    signals, dev_values, freqs, flux_half, flux_int, onetone=spec_type == "OneTone"
+)
 ```
 
 ```python

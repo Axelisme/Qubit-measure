@@ -1,8 +1,7 @@
-"""Qubit frequency/flux map and interactive flux calibration."""
+"""Qubit frequency/flux map and flux calibration."""
 
 from pydantic import Field
 from zcu_tools.cfg_model import DeviceName
-from zcu_tools.gui.app.measure.core import FluxPickResult
 from zcu_tools.mcp.measure.recipe_api import (
     KEEP,
     Keep,
@@ -16,6 +15,15 @@ from zcu_tools.mcp.measure.recipe_api import (
     report_number,
 )
 from zcu_tools.mcp.measure.session import GuiRpcError
+
+from zcu_lab.recipes.flux_align_helpers import (
+    AlignmentFailure,
+    AlignOn,
+    AutoAlign,
+    HalfGuess,
+    IntegerGuess,
+)
+from zcu_lab.v2.support.flux_alignment import FluxLines
 
 
 class TwotoneFluxDepInputs(RecipeInputs):
@@ -69,20 +77,25 @@ class TwotoneFluxDepInputs(RecipeInputs):
         KEEP,
         description="Set Rounds (count), the averaging passes at each bias.",
     )
+    integer_guess: IntegerGuess = KEEP
+    half_guess: HalfGuess = KEEP
+    auto_align: AutoAlign = KEEP
+    align_signal: AlignOn = KEEP
 
 
 class TwotoneFluxDepReport(RecipeReport):
     """Two-tone spectrum over flux results and failure reason; cancellation returns no report."""
 
     flux_half: float | None = Field(
-        description="Half flux in the selected device unit; null means no accepted pick."
+        description="Half flux in the selected device unit; null means none was found."
     )
     flux_integer: float | None = Field(
-        description="Integer flux in the selected device unit; null means no accepted pick."
+        description="Integer flux in the selected device unit; null means none was found."
     )
     flux_period: float | None = Field(
-        description="Flux period in the selected device unit, twice the pick separation; null means no accepted pick."
+        description="Flux period in the selected device unit, twice the distance between the two; null means none was found."
     )
+    alignment_failure: AlignmentFailure = None
 
 
 @recipe(
@@ -94,12 +107,12 @@ async def twotone_flux_dep(
 ) -> TwotoneFluxDepReport:
     """Map the qubit spectrum across a native flux range.
 
-    At each flux value, sweep the qubit drive frequency and average IQ. Primary lets
-    the user pick half- and integer-flux lines to estimate flux calibration.
-    Ask before applying it, then save the raw map and analysis.
+    At each flux value, sweep the qubit drive frequency and average IQ. Primary
+    aligns half and integer flux near the guesses, which start from this Run's
+    calibration. If it finds both, ask before applying the calibration. Otherwise
+    alignment_failure says why. Save the raw map and analysis in either case.
 
     freq_points → freq.expts; flux_points → flux.expts.
-    Analysis uses the captured GUI parameters; no fit controls are added.
     Missing Form values stop before acquisition; completed Run data is saved even if analysis fails.
     """
     tab = session.open_tab(
@@ -134,14 +147,25 @@ async def twotone_flux_dep(
 
     await tab.run()
     with tab.save_on_exit():
-        analysis = await tab.analyze("primary", result=FluxPickResult, interactive=True)
-        if analysis.result is None:
+        analysis = await tab.analyze(
+            "primary",
+            result=FluxLines,
+            updates={
+                "integer_guess": inputs.integer_guess,
+                "half_guess": inputs.half_guess,
+                "auto_align": inputs.auto_align,
+                "align_signal": inputs.align_signal,
+            },
+        )
+        found = analysis.result
+        if found is None or found.lines is None:
             return TwotoneFluxDepReport(
                 flux_half=None,
                 flux_integer=None,
                 flux_period=None,
                 writeback_applied=False,
                 analysis_failure=analysis.reason,
+                alignment_failure=None if found is None else found.failure,
             )
 
         decision = await tab.ask_writeback()
@@ -152,9 +176,9 @@ async def twotone_flux_dep(
             writeback_applied = bool(receipt.items)
 
         return TwotoneFluxDepReport(
-            flux_half=report_number(analysis.result.flx_half),
-            flux_integer=report_number(analysis.result.flx_int),
-            flux_period=report_number(analysis.result.flx_period),
+            flux_half=report_number(found.lines.flux_half),
+            flux_integer=report_number(found.lines.flux_int),
+            flux_period=report_number(found.lines.flux_period),
             writeback_applied=writeback_applied,
         )
 

@@ -28,6 +28,14 @@
 
 曾在舊 envelope 刻度校過的 pulse，重用前請依 [Simulation〈Output amplitude scale〉](../../lib/zcu_tools/program/v2/simulation/README.md#output-amplitude-scale) 核對 product 模式與 gain 上限；不要改模型的 DDS 校準補償。Integer 的 [envelope 變更紀錄](integer_fluxonium/field-guide.md#envelope-amplitude-revision) 說明哪些 STIRAP／Raman 數字不可直接沿用。
 
+## 元件範本與模型真值
+
+**規則。** 模擬環境的 `entry-template.yaml` 不放電路能量，否則 GUI 與 MCP 會直接讀到真值。Startup 也不建立 predictor；能量由擬合取得，或在 GUI 手填。元件仍保留 flux frame、線寬與飛行時間，作為表單初值。
+
+接收雜訊的 PSD 以單發 g/e 分離約為 2σ 選定，讀出 gain 須在[光子數上限](../../lib/zcu_tools/simulators/README.md#dispersive-readout-photon-limit)內；各 preset 在 PSD 旁註明所用的讀出條件。Integer 沿用它自己的[讀出驗收設定](integer_fluxonium/field-guide.md#readout-settings-and-five-checks)。
+
+**依據。** 使用者 2026-12-23 裁定 single、six、integer 比照 FTF 不在範本放能量，startup 不預設建立 predictor，single、six 的雜訊改為需要平均才看得清楚。
+
 ## 查核目前的模擬來源
 
 向啟動方取得這次 GUI 的 session log 絕對路徑。啟動時會印出 `Logging DEBUG output to:`；多程序可用 `--log-file` 分開。以目前 GUI 的 PID 和啟動時間核對，不用 MCP server 的 log 或從 port 猜路徑。
