@@ -164,4 +164,3 @@ def test_read_inputs_combines_manifests_and_builds_fresh_owned_scenes(
         np.testing.assert_array_equal(original.batch.points, [0, 1])
         np.testing.assert_array_equal(other.batch.points, [7, 3])
         assert original.source is not fresh.source
-        assert original.source.history is not fresh.source.history

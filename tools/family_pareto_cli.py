@@ -139,8 +139,7 @@ def execution_metadata(
             "workers": 1,
             "maximum_samples_per_mode": 5,
             "slow_first_evolve_wall_seconds": 60,
-            "slow_clear_history": "unmeasured; n=0; no median or dominance",
-            "slow_retain_history": "same session immediately after first evolve; n=1",
+            "slow_warm": "same session immediately after first evolve; no warmups; n=1",
             "reference_cache_only": True,
             "reference_cache": str(reference_cache) if reference_cache else None,
             "reference_total_wall_seconds": sum(

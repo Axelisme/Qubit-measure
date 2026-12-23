@@ -101,11 +101,6 @@ def _policy_lines(row: InputResult) -> list[str]:
             )
             continue
         for mode in policy.modes:
-            if not mode.samples:
-                lines.append(
-                    f"| {policy.family} | — | 慢 family 未量: {mode.unmeasured_reason} | {mode.mode} | — | 0 | — | — | — |"
-                )
-                continue
             for metric, value in (
                 ("wall", mode.wall_median),
                 ("cpu", mode.cpu_median),
@@ -156,7 +151,7 @@ def render_summary(
         ),
         f"Measured pinned families: {', '.join(families)}.",
         "",
-        "Timers cover routing.evolve only, not program.acquire. Normal modes have five samples. A first evolve >60 wall seconds keeps n=1, skips clear-history with n=0, then retains history in the same session for n=1. No separate probe or warmup runs for slow families.",
+        "Timers cover routing.evolve only, not program.acquire. Normal modes have five samples. A first evolve >60 wall seconds keeps one first_evolve sample and one warm sample in the same session. No separate probe or warmup runs for slow families.",
         "Errors compare complete complex density to the two-tolerance converged full-Lindblad oracle.",
         "Library cells time one family. Historical inputs can time a target and named companions as a group. All samples enable routing telemetry; family prepare/apply thread CPU is diagnostic only.",
         "Logical segment counts and cumulative ns are not per-span observation. Equal-length spans cannot be distinguished by cumulative duration.",

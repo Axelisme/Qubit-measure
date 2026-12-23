@@ -188,14 +188,13 @@ class EngineSession:
     """Adapter borrowed from the caller's context-managed fresh Engine session.
 
     evolve calls routing.evolve and returns its result; it must not perform
-    setup/cleanup. clear_history clears that source's routing history, untimed.
+    setup/cleanup.
     The owning context manager releases the source and Engine on exit.
     """
 
     evolve: Callable[[], EvolutionResult]
-    clear_history: Callable[[], None]
-    on_sample: Callable[[str, Sample | None], None] | None = None
-    """Optional untimed observer after each sample; None sample marks a skipped mode."""
+    on_sample: Callable[[str, Sample], None] | None = None
+    """Optional untimed observer after each retained sample."""
     initial_density: NDArray[np.complex128] | None = None
     """DC initial density (M,M); None skips only the no-evolution check."""
     watch_evolve: Callable[[], AbstractContextManager[None]] = nullcontext
@@ -258,7 +257,7 @@ def measure_family(
     context releases the source and Engine even on failure. reference contains
     density for the same ordered points. Floating-point second clocks default
     to perf_counter and whole-process process_time, and may validly read zero.
-    The shared measure_modes owner controls sessions, warmups, history and clocks.
+    The shared measure_modes owner controls sessions, warmups and clocks.
     It retains five samples per mode, or two total for a first sample above 60s.
     Density error, telemetry conversion and on_sample callbacks run untimed.
     With initial_density, a point staying within 1e-9 of that density while the
@@ -273,19 +272,16 @@ def measure_family(
         with open_session() as session:
 
             def observed(
-                mode: str, measured: MeasurementSample[_FamilyObservation] | None
+                mode: str, measured: MeasurementSample[_FamilyObservation]
             ) -> None:
                 if session.on_sample is not None:
-                    session.on_sample(
-                        mode, None if measured is None else _family_sample(measured)
-                    )
+                    session.on_sample(mode, _family_sample(measured))
 
             yield Session(
                 lambda _telemetry: session.evolve(),
                 lambda result, _telemetry: _inspect_evolution(
                     session, reference, result
                 ),
-                session.clear_history,
                 observed,
                 session.watch_evolve,
             )
@@ -297,9 +293,8 @@ def measure_family(
         ModeResult(
             mode.mode,
             [_family_sample(sample) for sample in mode.samples],
-            median(s.wall_seconds for s in mode.samples) if mode.samples else None,
-            median(s.process_seconds for s in mode.samples) if mode.samples else None,
-            mode.unmeasured_reason,
+            median(s.wall_seconds for s in mode.samples),
+            median(s.process_seconds for s in mode.samples),
         )
         for mode in measured_modes
     ]
@@ -311,11 +306,11 @@ def _policy_whitelist(item: Input, family: str) -> tuple[str, ...]:
 
 @contextmanager
 def engine_session(item: Input, family: str) -> Generator[EngineSession]:
-    """Own a source/history and single-worker Engine for a pinned family policy.
+    """Own a source and single-worker Engine for a pinned family policy.
 
     The whitelist is the target followed by any declared companions. Unknown
-    families and numeric, evolve or cleanup failures propagate. Construction,
-    cleanup and history clears remain outside the timers.
+    families and numeric, evolve or cleanup failures propagate. Construction
+    and cleanup remain outside the timers.
     """
     allowed = routing.resolve_families(_policy_whitelist(item, family))
     case = item.build()
@@ -329,7 +324,6 @@ def engine_session(item: Input, family: str) -> Generator[EngineSession]:
                 budget=1e-3,
                 telemetry=True,
             ),
-            case.source.history.clear,
             initial_density=case.source.initial_density,
         )
 
@@ -515,19 +509,18 @@ def _sample_observer(
     progress: Callable[[dict[str, object]], None] | None,
     input_name: str,
     family: str,
-) -> Callable[[str, Sample | None], None] | None:
+) -> Callable[[str, Sample], None] | None:
     if progress is None:
         return None
 
-    def observed(mode: str, sample: Sample | None) -> None:
+    def observed(mode: str, sample: Sample) -> None:
         _emit(
             progress,
-            event="mode_skipped" if sample is None else "sample",
+            event="sample",
             input=input_name,
             family=family,
             mode=mode,
-            sample=None if sample is None else asdict(sample),
-            reason="slow family not measured" if sample is None else None,
+            sample=asdict(sample),
         )
 
     return observed

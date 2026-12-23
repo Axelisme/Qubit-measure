@@ -89,20 +89,16 @@ class Sample:
 
 @dataclass(frozen=True)
 class ModeResult:
-    """One history mode's raw samples and separate timing medians.
+    """One timing mode's raw samples and separate timing medians.
 
-    mode is first_evolve, warm_clear_history or warm_retain_history.
-    Normal modes contain five samples. A slow family's first and retained
-    modes contain one each. Its clear-history mode has samples=[], None times
-    and unmeasured_reason='slow family not measured'. It has no comparison cell.
-    wall_median and cpu_median are separate elapsed-second medians when measured.
+    mode is first_evolve or warm. Normal modes contain five samples. A slow
+    family's modes contain one each. Both medians are elapsed seconds.
     """
 
     mode: str
     samples: list[Sample]
     wall_median: float | None
     cpu_median: float | None
-    unmeasured_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -158,7 +154,7 @@ class FamilyResult:
     error is the maximum density error across all timed evolves for
     overall accuracy reporting/PASS-FAIL, never an assumed exact-solver zero.
     unavailable is the refusal reason, with error=None and modes=[]; otherwise
-    unavailable=None and modes contains each of the three history modes once,
+    unavailable=None and modes contains first_evolve and warm once each,
     in any order, unless companion_blocked or timeout describes an unmeasured policy.
     modes retain separate raw samples and wall/CPU medians.
     """
@@ -261,33 +257,13 @@ def _available_modes(rows: list[FamilyResult]) -> dict[str, dict[str, ModeResult
         if row.error is None:
             raise ValueError(f"{row.family}: require measured density error")
         by_name = {mode.mode: mode for mode in row.modes}
-        if len(row.modes) != 3 or set(by_name) != {
-            "first_evolve",
-            "warm_clear_history",
-            "warm_retain_history",
-        }:
-            raise ValueError(f"{row.family}: require all three unique history modes")
-        first = by_name["first_evolve"]
-        measured = {}
+        if len(row.modes) != 2 or set(by_name) != {"first_evolve", "warm"}:
+            raise ValueError(f"{row.family}: require both unique timing modes")
         for mode in row.modes:
-            if mode.unmeasured_reason is not None:
-                if not (
-                    mode.mode == "warm_clear_history"
-                    and mode.unmeasured_reason == "slow family not measured"
-                    and not mode.samples
-                    and mode.wall_median is None
-                    and mode.cpu_median is None
-                    and len(first.samples) == 1
-                    and first.samples[0].wall_seconds > 60
-                    and len(by_name["warm_retain_history"].samples) == 1
-                ):
-                    raise ValueError(f"{row.family}: invalid unmeasured history mode")
-                continue
             mode_error(mode)
             if mode.wall_median is None or mode.cpu_median is None:
                 raise ValueError(f"{row.family}: measured mode requires timing")
-            measured[mode.mode] = mode
-        modes[row.family] = measured
+        modes[row.family] = by_name
     return modes
 
 
@@ -298,10 +274,9 @@ def dominance(rows: list[FamilyResult]) -> dict[str, dict[str, list[str]]]:
     Qualified policies are equally accurate; only time < .9*target time
     dominates. Exactly ten percent is equivalent timing. DIRECTLY_RETAINED
     families and refused policies are not competitors.
-    All three unique modes are required in any order. Missing, duplicate and
-    unknown modes raise. A slow family's explicitly unmeasured clear-history
-    mode is excluded. Other empty modes, missing errors and timing/path-only
-    rows raise ValueError. Comparisons use only shared measured modes.
+    Both timing modes are required in any order. Missing, duplicate, unknown
+    or empty modes, missing errors and timing/path-only rows raise ValueError.
+    Comparisons match modes by name.
     """
     modes = _available_modes(rows)
     available = [
@@ -331,7 +306,7 @@ def dominance(rows: list[FamilyResult]) -> dict[str, dict[str, list[str]]]:
 
 @dataclass(frozen=True)
 class InputResult:
-    """Complete input row, with independent wall/CPU and history-mode cells.
+    """Complete input row, with independent wall/CPU and timing-mode cells.
 
     name is the stable manifest input name. physical_sha256 hashes the complete
     input; oracle_sha256 excludes nonphysical identity for shared references.
@@ -396,10 +371,9 @@ def timing_equivalents(rows: list[FamilyResult]) -> dict[str, dict[str, list[str
 
     This is symmetric: other_time >= .9*target_time and target_time >=
     .9*other_time. It is not Pareto dominance and never merges wall and CPU.
-    All three unique history modes are required in any order. A slow family's
-    explicitly unmeasured clear-history mode is excluded. Other empty modes,
-    missing/duplicate/unknown modes, missing errors and timing/path-only rows
-    raise ValueError. Refused and timed-out rows are omitted.
+    Both timing modes are required in any order. Missing, duplicate, unknown
+    or empty modes, missing errors and timing/path-only rows raise ValueError.
+    Comparisons match modes by name. Refused and timed-out rows are omitted.
     """
     modes = _available_modes(rows)
     available = [r for r in rows if r.family in modes]

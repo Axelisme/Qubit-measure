@@ -10,7 +10,7 @@
 
 ### Shared simulator measurement
 
-[共用計時介面](simulator_measurement.py)的 `SampleRunner` 接 caller 提供的 `Session` context。它量 prepared `invoke` 的 wall／process CPU；context 建立與釋放、暖機、history 清除、`inspect` 和 observer 不算。`Sample` 照錄零，不修補或丟樣本；零可能是時鐘沒跳。不能拿單筆樣本的值域判定 [ABBA 區塊比值](#paired-engine-benchmark)的有效性。三種 session 用法及呼叫者的釋放責任見 `Session`、`SampleRunner`、`measure_sample` 的 docstrings。
+[共用計時介面](simulator_measurement.py)的 `SampleRunner` 接 caller 提供的 `Session` context。它量 prepared `invoke` 的 wall／process CPU；context 建立與釋放、暖機、`inspect` 和 observer 不算。`Sample` 照錄零，不修補或丟樣本；零可能是時鐘沒跳。不能拿單筆樣本的值域判定 [ABBA 區塊比值](#paired-engine-benchmark)的有效性。首次、暖跑的 session 用法及呼叫者的釋放責任見 `Session`、`SampleRunner`、`measure_sample` 的 docstrings。
 
 ### Paired Engine benchmark
 
@@ -21,13 +21,13 @@ uv run --directory "$a" --no-sync -- python tools/run_heavy.py --exclusive \
   --log "$out/controller.log" "$budget_s" -- \
   uv run --directory "$a" --no-sync -- python -m tools.paired_benchmark run \
     --baseline "$a" --candidate "$b" --scenario idle_coherence \
-    --reference-cache "$ref" --mode warm_clear_history --workers 1 \
+    --reference-cache "$ref" --mode warm --workers 1 \
     --blocks 3 --exclusive --output "$out/report.json"
 ```
 
-先建 `$out`。外層 runner 持鎖；內層 `--exclusive` 只記申報。比較 CPU 與自動 backend 時兩側都給同一路徑，指定 `--baseline-backend cpu --candidate-backend auto`。`warm_clear_history`、`warm_retain_history` 分清空與保留 history。`first` 先暖 Numba 磁碟快取，再量新 child 的首次 evolve；`cold` 才用空的 Numba cache。兩者不計 import，`cold` 不清 OpenCL driver cache。若要比較穩態 GPU，選 warm；冷建置另控 OpenCL 快取。
+先建 `$out`。外層 runner 持鎖；內層 `--exclusive` 只記申報。比較 CPU 與自動 backend 時兩側都給同一路徑，指定 `--baseline-backend cpu --candidate-backend auto`。預設的 `warm` 在同一個 session 暖機兩次，再連續取樣。每側保留一個 child，校準及正式計時群組分開建立 session。`first` 先暖 Numba 磁碟快取，再量新 child 的首次 evolve；`cold` 才用空的 Numba cache。兩者不計 import，`cold` 不清 OpenCL driver cache。若要比較穩態 GPU，選 warm；冷建置另控 OpenCL 快取。
 
-每個 ABBA 區塊分 wall 和 CPU 算 `(B1+B2)/(A1+A2)`，小於 1 表示候選較快。任一側總和不正就拒絕，不補 epsilon。校準每側自身 off/off 波動與 off/on 開銷；兩側的兩種時計都落在各自 IQR 才在正式配對開 telemetry，否則另做不入比值的診斷。公式、邊界與樣本見 [`summarize_blocks`、`choose_telemetry` 和 `BenchmarkReport`](paired_benchmark.py)。時間包括 Engine 排程，不是裸 kernel；完整 density 對參考解的誤差也不是 retained-level 收斂證明。額外診斷的 thread CPU／rows 不可當成無 telemetry 樣本的逐段拆解。
+每個 ABBA 區塊分 wall 和 CPU 算 `(B1+B2)/(A1+A2)`，小於 1 表示候選較快。任一側總和不正就拒絕，不補 epsilon。校準每側自身 off/off 波動與 off/on 開銷；兩側的兩種時計都落在各自 IQR 才在正式配對開 telemetry，否則在正式樣本之後，各側以同一模式另取一筆開 telemetry 的診斷，不納入比值。公式、邊界與樣本見 [`summarize_blocks`、`choose_telemetry` 和 `BenchmarkReport`](paired_benchmark.py)。時間包括 Engine 排程，不是裸 kernel；完整 density 對參考解的誤差也不是 retained-level 收斂證明。額外診斷的 thread CPU／rows 不可當成無 telemetry 樣本的逐段拆解。
 
 ### Engine family Pareto table
 
@@ -44,7 +44,7 @@ uv run --directory "$a" --no-sync -- python tools/run_heavy.py --exclusive \
 
 **依據。** 使用者 2026-12-12 裁定此為 Pareto 量表的記錄與補檢查規則，不是其他 runtime guard 的變更規則。[B2c 的原誤差與遷移後核對](data/family_pareto/README.md#單音-b2c-的機制診斷)是保留超限數值供後續定位的例子。
 
-表分開 `first_evolve`、`warm_clear_history`、`warm_retain_history`，各有 wall／process CPU、樣本數與中位數。`first_evolve` 換 source／Engine，不為每筆換 process 或清磁碟快取。一般各五筆、warm 有兩次暖機。首筆超過 60 秒時，只留首筆，在同 session 再量一筆 retain，clear 標為未量。Pareto 用 telemetry；policy callback 回讀 guard 計數的工夫也算入時間，density 比對在停鐘後。`prepare_cpu_s`／`apply_cpu_s` 是各 family 的 calling-thread CPU，包含 guard 準備，不是 process CPU 或 wall。帶 companion 的整段時間是 group 時間；不同 companion 的格不能直接比較單一 target。
+表只列 `first_evolve` 和 `warm`。各模式分開報 wall、process CPU 的中位數及樣本數。一般各量五筆。`first_evolve` 每筆換 source 和 Engine，不換 process 或清磁碟快取。`warm` 另開一個 session，暖機兩次後在同一 session 取樣。首筆 wall 超過 60 秒時，保留首筆，直接在原 session 量一筆 `warm`，不另暖機。拒收或逾時的 policy 沒有有效樣本，摘要對兩種模式都記零筆和原因。Pareto 用 telemetry；policy callback 回讀 guard 計數的工夫也算入時間，density 比對在停鐘後。`prepare_cpu_s`／`apply_cpu_s` 是各 family 的 calling-thread CPU，包含 guard 準備，不是 process CPU 或 wall。帶 companion 的整段時間是 group 時間；不同 companion 的格不能直接比較單一 target。
 
 逐 clock、逐模式的[支配比較](family_pareto_results.py)只用合格且有量的格，跳過直接保留的族。恰好快 10% 仍屬等效，不把 clocks 混成總分。不把單格、部分量測、跨次摘要差值或 profile 當成去留證據。Family 去留另按 [ADR-0096 的雙時計、同 VM A/A、長序列與使用者審核](../docs/adr/0096-simulation-validation.md#family-去留合格只比耗時)。
 
@@ -71,7 +71,7 @@ uv run --directory . --no-sync -- python tools/run_heavy.py --exclusive \
   --output "$out/matrix.json" --summary "$out/summary.md" > "$out/receipt.json"
 ```
 
-先建 `$out`，取得量測授權再跑第二條。用 `--families` 會留下部分 family 記錄，不改物理或 reference key。`--summary-output` 寫 JSON 和相鄰 Markdown；發布入庫摘要時審閱整次替換，不把不同次的 family 拼在一起。預設和入庫的同名 JSON 比指紋；指紋不同不可比，部分量測只報交集與缺少的 family。Baseline 缺失或無效不擋本次報表；工具不據時間差裁定跨次快慢。已有矩陣可用 [`render_saved_summary`](family_pareto_report.py) 另存閱讀版，區分 renderer 版本與原量測版本。
+先建 `$out`，取得量測授權再跑第二條。用 `--families` 會留下部分 family 記錄，不改物理或 reference key。`--summary-output` 寫 JSON 和相鄰 Markdown；發布入庫摘要時審閱整次替換，不把不同次的 family 拼在一起。預設和入庫的同名 JSON 比指紋；指紋不同不可比，部分量測只報交集與缺少的 family。Baseline 缺失或無效不擋本次報表；工具不據時間差裁定跨次快慢。保留舊摘要的模式名稱，只在名稱相同時比較時間欄。已有矩陣可用 [`render_saved_summary`](family_pareto_report.py) 另存閱讀版。三模式的舊矩陣用原版 renderer。
 
 #### 整批參考解預查
 
@@ -79,7 +79,7 @@ uv run --directory . --no-sync -- python tools/run_heavy.py --exclusive \
 
 #### Partial attempts and failure handling
 
-每次用新的 `--partial-output` 路徑，不與完整輸出共用。JSONL 的 run ID 對應該次輸入與 Git 身分，逐筆保留已完成樣本、略過模式與 policy。失敗或逾時看收據和最後一行完整 JSON；沒有 `run_complete` 就不是完整量表，不能用舊矩陣遮蓋本次未完成。不要未經授權自動重跑。
+每次用新的 `--partial-output` 路徑，不與完整輸出共用。JSONL 的 run ID 對應該次輸入與 Git 身分，逐筆保留已完成樣本和 policy 進度。失敗或逾時看收據和最後一行完整 JSON；沒有 `run_complete` 就不是完整量表，不能用舊矩陣遮蓋本次未完成。不要未經授權自動重跑。
 
 ### Dedicated DOP853 segments
 

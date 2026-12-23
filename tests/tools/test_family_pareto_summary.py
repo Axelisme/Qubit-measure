@@ -7,6 +7,7 @@ import pytest
 
 from tools import family_pareto_summary as summaries
 from tools.family_pareto_results import (
+    EvolveTimeout,
     FamilyResult,
     InputResult,
     ModeResult,
@@ -19,8 +20,7 @@ def scenario() -> InputResult:
     """Return a tiny completed slow policy with a companion."""
     modes = [
         ModeResult("first_evolve", [Sample(61, 60, 1e-4, {"t6": 1})], 61, 60),
-        ModeResult("warm_clear_history", [], None, None, "slow family not measured"),
-        ModeResult("warm_retain_history", [Sample(2, 1, 2e-4, {"t6": 1})], 2, 1),
+        ModeResult("warm", [Sample(2, 1, 2e-4, {"t6": 1})], 2, 1),
     ]
     target = FamilyResult(
         "t6",
@@ -57,11 +57,7 @@ def test_summary_refusal_has_explicit_unmeasured_modes_and_requires_public_facts
     policy = summary.policies["t6"]
     assert policy.status == "guard_or_precondition"
     assert policy.error is None
-    assert set(policy.modes) == {
-        "first_evolve",
-        "warm_clear_history",
-        "warm_retain_history",
-    }
+    assert set(policy.modes) == {"first_evolve", "warm"}
     assert all(
         mode.sample_count == 0
         and mode.wall_median is None
@@ -146,13 +142,51 @@ def test_comparison_limits_policy_intersection_and_reports_values_not_speed(
         assert result.policies["t6"]["error"].before == 2e-4
         assert result.policies["t6"]["error"].after == 3e-3
         assert result.policies["t6"]["first_evolve.wall_median"].delta == 10
-        assert result.policies["t6"]["warm_clear_history.wall_median"].delta is None
+        assert result.policies["t6"]["warm.wall_median"].delta == 0
     rendered = summaries.render_comparison(result)
     assert "dyson" in rendered
     assert "new-head" in rendered
 
 
-def test_summary_round_trip_preserves_unmeasured_modes_and_policy_ownership(
+def test_timeout_summary_identifies_both_unmeasured_timing_modes() -> None:
+    row = scenario()
+    timeout = FamilyResult("t6", None, None, [], timeout=EvolveTimeout(10, 6))
+    summary = summaries.build_summary(
+        replace(row, policies=[timeout]),
+        manifest_sha256="manifest",
+        measured_families=("t6",),
+        provenance=completed_summary().provenance,
+    )
+    policy = summary.policies["t6"]
+    unmeasured = summaries.ModeSummary(None, None, 0, "evolve 6 exceeded 10 s")
+    assert policy.status == "timeout"
+    assert policy.modes == {"first_evolve": unmeasured, "warm": unmeasured}
+
+
+def test_historical_mode_names_remain_distinct_when_comparing_summaries(tmp_path: Path):
+    current = completed_summary()
+    policy = current.policies["t6"]
+    legacy_modes = {
+        "first_evolve": replace(policy.modes["first_evolve"], wall_median=60),
+        "warm_clear_history": summaries.ModeSummary(
+            None, None, 0, "slow family not measured"
+        ),
+        "warm_retain_history": summaries.ModeSummary(3, 2, 1, None),
+    }
+    old = replace(current, policies={"t6": replace(policy, modes=legacy_modes)})
+    path = tmp_path / "old.json"
+    summaries.write_summary(old, path)
+    loaded = summaries.read_summary(path)
+    assert loaded == old
+    result = summaries.compare_summaries(loaded, current)
+    changes = result.policies["t6"]
+    assert changes["first_evolve.wall_median"].delta == 1
+    for name in ("warm_clear_history", "warm_retain_history"):
+        assert changes[name] == summaries.ValueChange(legacy_modes[name], None)
+    assert changes["warm"] == summaries.ValueChange(None, policy.modes["warm"])
+
+
+def test_summary_round_trip_preserves_warm_samples_and_policy_ownership(
     tmp_path: Path,
 ) -> None:
     row = scenario()
@@ -172,17 +206,11 @@ def test_summary_round_trip_preserves_unmeasured_modes_and_policy_ownership(
     assert target.attribution == "target_and_companions"
     assert target.modes["first_evolve"].sample_count == 1
     assert target.modes["first_evolve"].cpu_median == 60
-    skipped = target.modes["warm_clear_history"]
-    assert (skipped.sample_count, skipped.wall_median, skipped.cpu_median) == (
-        0,
-        None,
-        None,
-    )
-    assert skipped.unmeasured_reason == "slow family not measured"
+    assert target.modes["warm"] == summaries.ModeSummary(2, 1, 1, None)
     destination = tmp_path / "nested" / "tiny.json"
     summaries.write_summary(summary, destination)
     assert summaries.read_summary(destination) == summary
     markdown = destination.with_suffix(".md").read_text()
     assert "qualified" in markdown
-    assert "slow family not measured" in markdown
+    assert "| t6 | warm | 2 | 1 | 1 | — |" in markdown
     assert "2026-11-13T01:02:03+00:00" in markdown

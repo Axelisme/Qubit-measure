@@ -36,7 +36,7 @@ class Provenance:
 
 @dataclass(frozen=True)
 class ModeSummary:
-    """One history mode's seconds, count and explicit missing-measurement reason.
+    """One timing mode's seconds, count and explicit missing-measurement reason.
 
     wall_median is wall seconds; cpu_median is whole-process CPU seconds.
     Both are None when unmeasured, never zero-fill.
@@ -54,7 +54,7 @@ class PolicySummary:
     """A measured policy's outcome and timing ownership.
 
     status comes from FamilyResult.status. error is the whole-sequence maximum
-    density difference, or None on refusal or timeout. modes maps history names
+    density difference, or None on refusal or timeout. modes maps timing mode names
     to medians. whitelist lists the allowed families, or None if unspecified.
     companions lists the allowed families other than the target. attribution
     describes which families contribute to the measurement. refusal_reason
@@ -105,11 +105,11 @@ def _mode_summaries(policy: FamilyResult) -> dict[str, ModeSummary]:
         )
         return {
             name: ModeSummary(None, None, 0, reason)
-            for name in ("first_evolve", "warm_clear_history", "warm_retain_history")
+            for name in ("first_evolve", "warm")
         }
     return {
         mode.mode: ModeSummary(
-            mode.wall_median, mode.cpu_median, len(mode.samples), mode.unmeasured_reason
+            mode.wall_median, mode.cpu_median, len(mode.samples), None
         )
         for mode in policy.modes
     }
@@ -274,7 +274,8 @@ def compare_summaries(
     """Compare identical input fingerprints and shared measured policies only.
 
     Always return metadata and family-set differences, even if incomparable.
-    Never declare cross-run speed, dominance or write eligibility. Inputs are unchanged.
+    Compare timing fields only for matching mode names. Never declare cross-run
+    speed, dominance or write eligibility. Inputs are unchanged.
     """
     before = asdict(baseline.provenance) | {
         "measured_families": baseline.measured_families

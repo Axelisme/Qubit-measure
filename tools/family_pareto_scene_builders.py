@@ -156,7 +156,7 @@ def numeric_builder(
     Snapshot the scene's initial density, scheduled models, batch, family names
     and slow-envelope policy. expansion optionally supplies a continuous-flux
     Hamiltonian. Call before closing the environment-owned source. Each factory
-    call returns a new caller-owned source/history; close it after use. Only
+    call returns a new caller-owned source; close it after use. Only
     scheduled levels can be requested. Model errors propagate during snapshot.
     """
     name, batch, families = case.name, case.batch, case.families
