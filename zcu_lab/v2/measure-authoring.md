@@ -365,8 +365,7 @@ Converter 將非有限數值轉為 null，Live RPC 的 `invalid` 列出路徑。
 框架不解析內容或補座標。格式由 adapter 間的 policy 決定，見 [Record policy](#record-policy)。
 
 完整 callback 簽名見 [adapter hooks](../../lib/zcu_tools/gui/app/measure/adapter/hooks.py)。
-四個 Mux flux adapters 共用 Qt-free flux_pick_plugin 與 Qt-only flux_pick_frontend，
-service 擁有 session；adapter 不持有分析 operation 或 writeback draft。
+Service 擁有分析 session；adapter 不持有分析 operation 或 writeback draft。
 
 [Singleshot GE](singleshot/README.md#ge-寫回)區分 Primary 和 Post 的提案。
 使用者 2026-12-05 裁定，由由 single-qubit RB、`singleshot/ge` 與 `mux/singleshot_ge` 寫 fidelity。各實驗寫的 key 見各自的 guide，比較見 [module metadata 討論紀錄](../../docs/discussions/2026-12-05-module-metadata.md)。

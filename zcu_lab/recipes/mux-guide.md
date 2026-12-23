@@ -57,8 +57,8 @@ group order. Neither accepts a per-tone point count. `n` sets
 `df.n` in onetone or `expts` in twotone.
 `flux_n` sets `flux.n` globally or `flux_expts` locally.
 Range editors derive the core SweepCfg step and expts. Counts must be positive;
-a one-point scan requires equal bounds. Picking needs at least two completed
-DC points and two distinct frequency values.
+a one-point scan requires equal bounds. Analysis needs at least two completed
+DC points.
 
 `target` overrides `$mux` for this Open or Reset without editing aliases. Omit it or pass null to use the current alias. Set `reuse_tab_id` independently to reset an idle matching tab; omit it or pass null to open a new tab. `participants` is an optional ordered list of unique original
 tone indices. Omission retains the Form selection; null clears it.
@@ -96,13 +96,15 @@ The numeric bounds are illustrative, not device limits or known calibration.
 }
 ```
 
-Each picker uses the selected Q's original tone index, so Q3/Q1 is 2/0, not 0/1.
-`flux_half` and `flux_integer` are optional Q-name-to-native-value maps.
-Omit any Q or either line to use its Run-captured calibration, then the picker's
-default if absent. Keys must name final selected participants. Explicit values
-only seed this analysis, never Run cfg or calibration. The owner field for
-`flux_integer` is `flux_int`. The picker may fold initial lines near the scan
-center using its period rule. Review its actual committed state.
+Each analysis uses the selected Q's original tone index, so Q3/Q1 is 2/0, not 0/1.
+`flux_half` and `flux_integer` are optional Q-name-to-native-value maps. Keys
+must name final selected participants. A Q or line that is left out uses its
+Run-captured calibration, moved by whole periods to lie near the scan center.
+A given value is used as it is. Neither changes Run cfg or calibration.
+`auto_align` and `align_signal` apply to every Q: `auto_align=false` takes the
+positions as the half and integer flux without searching, and
+`align_signal="magnitude"` compares magnitude instead of complex IQ. See
+[Place flux lines](../v2/operator-workflow.md#place-flux-lines).
 
 ### Starting with missing calibration
 
@@ -137,19 +139,19 @@ uses µs except settle in s, and DC coordinates use the chosen flux_unit.
 Seed descriptions expose source paths and mark generated candidates
 uncalibrated. A captured slot is not marked measured merely because it exists.
 
-### Picker handoff and selected writeback
+### Analysis and selected writeback
 
-After the single acquisition, the recipe starts one tracked interactive
-Primary analysis per participant. Updates and Analyze use that same operation.
-Each Q receives both `flux_half` and `flux_int`. An unspecified line is sent as
-null so the owner uses that Q's Run capture, not the previous Q's explicit line.
-This per-Q reset is required even when the caller omits both maps. Other
-analysis updates are passed as dicts; `tab.analyze` omits KEEP entries before
-sending them to the owner and passes explicit null unchanged.
-When the reply contains `PendingAnalysis`, use `tab_interact` without payload
-to inspect state and available commands. Move the native half/integer lines
-with its commands and finish with `done`. This settles that analysis and resumes
-the recipe. A following picker handoff means the next participant is ready.
+After the single acquisition, the recipe analyzes one participant after another
+in acquisition order. Every Q is sent both guesses. A guess that was not given
+is sent as null, so the owner uses that Q's Run capture instead of the previous
+Q's value.
+
+If both lines are placed, the recipe asks about that Q's proposals. Otherwise it
+asks nothing, puts the reason in that Q's `alignment_failure` and goes on with
+the next Q. The reason is null when a guess was missing and the Run captured no
+calibration, so only the map was drawn. The data is saved in either case. Look
+at the figure, then repeat only that Q's analysis with
+`tab_analyze(tab, params={"tone": 1, "integer_guess": …, "half_guess": …, "auto_align": false})`.
 A writeback question includes a request ID and proposals for the qubit that
 just completed. Call `answer_and_wait` with that request ID to continue.
 
@@ -180,14 +182,15 @@ zero values. Other periods stay unchanged. Each analysis also proposes an
 ordinary raw-fit record with devices and the original `{offset, period}` Run
 frame. The historical Run or Load capture resolves values and aliases; [Apply writes to the currently active document set](../../lib/zcu_tools/gui/app/measure/writeback/README.md#apply).
 
-The half/integer recipe inputs and report fields are native picker positions,
+The half/integer recipe inputs and report fields are native DC positions,
 not component schema fields. Component v3 stores `flux: {offset, period}` and
 uses `flux_dev` only as the default control device. Missing offset or selected
 period leaves required sweep bounds blank. A missing default device leaves the
 device field required. The independent [Fluxdep app's optional writeback](../../docs/adr/0082-component-flux-frame.md#量測-writeback-與獨立分析匯出) does not change the component offset.
 
 The report retains completed Q rows in participant order, original index, Q,
-native flux_half/flux_integer/flux_period and per-Q writeback_applied.
+native flux_half/flux_integer/flux_period, alignment_failure and per-Q
+writeback_applied.
 A GUI fitting failure reaches the recipe as an [RPC operation error](README.md#analyze問答與取消), not the fitter's exception type.
 Descendant analysis cancellation without a result still returns
 `AnalysisResult.result=None`. That branch stops later analyses, reports the
@@ -198,7 +201,7 @@ Primary analysis replaces the previous pane, so Save contains raw maps and the
 owner's current completed artifacts, not a promise of one saved pane per Q.
 The report retains earlier Q outcomes.
 
-A stopped map retains completed DC points; an interrupted DC point has no complete spectrum. Picking still needs at least two complete DC points and two distinct frequencies. Native data preserves tone-major three-dimensional IQ and DC/MHz coordinates.
+A stopped map retains completed DC points; an interrupted DC point has no complete spectrum. Analysis still needs at least two complete DC points. Native data preserves tone-major three-dimensional IQ and DC/MHz coordinates.
 Labber exports this independent grid as one two-dimensional log per tone,
 slicing along the first axis and storing all logs in the same file. The reader
 returns each two-dimensional slice without reconstructing the three-dimensional

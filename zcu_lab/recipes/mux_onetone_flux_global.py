@@ -1,4 +1,4 @@
-"""Onetone spectroscopy across the shared coil, with one native picker per Q.
+"""Onetone spectroscopy across the shared coil, then find each Q's flux lines.
 
 Recipe n → df Expts; flux_n → flux Expts.
 """
@@ -22,7 +22,7 @@ from zcu_lab.recipes.mux_flux_helpers import (
     mux_flux_analysis_updates,
 )
 from zcu_lab.recipes.mux_helpers import ToneRangeInputs
-from zcu_lab.v2.support.measure.mux_results import MuxFluxPickSummary
+from zcu_lab.v2.support.flux_alignment import MuxFluxLines
 
 
 class MuxOnetoneFluxGlobalInputs(MuxOnetoneFluxInputs):
@@ -43,19 +43,20 @@ class MuxOnetoneFluxGlobalInputs(MuxOnetoneFluxInputs):
 
 @recipe(
     "mux_onetone_flux_global",
-    description="Map mux onetone spectra over global DC flux, pick each Q, ask before selected writeback, then Save.",
+    description="Map mux onetone spectra over global DC flux, find each Q's half and integer flux, ask before selected writeback, then Save.",
 )
 async def mux_onetone_flux_global(
     session: RecipeSession, inputs: MuxOnetoneFluxGlobalInputs
 ) -> MuxFluxReport:
-    """Onetone spectroscopy across the shared coil, with one native picker per Q.
+    """Onetone spectroscopy across the shared coil, then find each Q's flux lines.
 
     Open captures Form sources; omitted inputs keep values and null clears them.
     Overrides run last. Only participant drive/sweep settings are required;
     readout identities remain required for every tone.
     n sets shared frequency Expts; flux_n sets DC Expts (zipped for local lines).
-    Picker flux_half/flux_integer maps seed native DC lines by captured Q name.
+    flux_half/flux_integer guess native DC lines by captured Q name.
     Analyze each participant in acquisition order, ask, then accept selected items.
+    A Q without both lines reports alignment_failure and is not asked about.
     Save raw and completed artifacts after Run, including expected fit failures.
     Operation errors propagate without rolling back earlier edits or saves.
     """
@@ -89,11 +90,22 @@ async def mux_onetone_flux_global(
     tones: list[MuxFluxToneReport] = []
     with tab.save_on_exit():
         for update in updates:
-            analysis = await tab.analyze(
-                "primary", result=MuxFluxPickSummary, interactive=True, updates=update
-            )
-            if analysis.result is None:
+            analysis = await tab.analyze("primary", result=MuxFluxLines, updates=update)
+            found = analysis.result
+            if found is None:
                 return MuxFluxReport(tones=tones, analysis_failure=analysis.reason)
+            if found.lines is None:
+                tones.append(
+                    MuxFluxToneReport(
+                        index=found.tone,
+                        name=found.qubit,
+                        flux_half=None,
+                        flux_integer=None,
+                        flux_period=None,
+                        alignment_failure=found.failure,
+                    )
+                )
+                continue
 
             decision = await tab.ask_writeback()
             applied = False
@@ -102,14 +114,13 @@ async def mux_onetone_flux_global(
                 receipt.raise_for_error()
                 applied = bool(receipt.items)
 
-            picked = analysis.result
             tones.append(
                 MuxFluxToneReport(
-                    index=picked.tone,
-                    name=picked.qubit,
-                    flux_half=report_number(picked.flx_half),
-                    flux_integer=report_number(picked.flx_int),
-                    flux_period=report_number(picked.flx_period),
+                    index=found.tone,
+                    name=found.qubit,
+                    flux_half=report_number(found.lines.flux_half),
+                    flux_integer=report_number(found.lines.flux_int),
+                    flux_period=report_number(found.lines.flux_period),
                     writeback_applied=applied,
                 )
             )

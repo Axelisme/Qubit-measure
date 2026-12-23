@@ -16,7 +16,6 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackItem,
     WritebackRequest,
 )
-from zcu_tools.gui.app.measure.core import FluxPickResult
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.flux_alignment import FluxAlignOptions, FluxLines
@@ -61,17 +60,10 @@ def _FluxDep_get_writeback_items(
     req: WritebackRequest[FluxDepRunResult, FluxLines],
 ) -> Sequence[WritebackItem]:
     """Propose reference calibration and a raw-fit record if both lines are placed."""
-    cfg, lines = req.run_result.cfg, req.analyze_result.lines
-    if cfg is None or lines is None:
+    cfg = req.run_result.cfg
+    if cfg is None:
         return []
-    return fluxdep_writeback_items(
-        WritebackRequest(
-            req.run_result,
-            FluxPickResult(lines.flux_half, lines.flux_int, lines.flux_period),
-            req.ctx,
-        ),
-        device_name=cfg.flux_dev,
-    )
+    return fluxdep_writeback_items(req, device_name=cfg.flux_dev)
 
 
 def _run(

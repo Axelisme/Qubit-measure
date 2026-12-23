@@ -25,7 +25,7 @@ Live shows `|mean(I + iQ)|` (a.u.) versus bias and absolute RF (MHz), with a cut
 
 ## Next step
 
-With a compatible capture and Run device snapshot, writeback offers the swept device's signed period, qubit offset, and a raw calibration record. See the [flux writeback rules](../../../recipes/mux-guide.md#picker-handoff-and-selected-writeback). Offset is preselected. Its note lists contributions from other calibrated devices at Run start.
+With a compatible capture and Run device snapshot, writeback offers the swept device's signed period, qubit offset, and a raw calibration record. See the [flux writeback rules](../../../recipes/mux-guide.md#analysis-and-selected-writeback). Offset is preselected. Its note lists contributions from other calibrated devices at Run start.
 
 Recompute the integer bias from the accepted calibration at the other devices' current values. Verify it with a narrow one-tone sweep before two-tone spectroscopy.
 

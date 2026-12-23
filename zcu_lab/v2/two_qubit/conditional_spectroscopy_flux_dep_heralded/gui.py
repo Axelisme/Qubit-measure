@@ -16,7 +16,6 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackItem,
     WritebackRequest,
 )
-from zcu_tools.gui.app.measure.core import FluxPickResult
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.support.flux_alignment import FluxLines
@@ -72,18 +71,11 @@ def _writeback(
     req: WritebackRequest[HeraldedSpectroscopyFluxDepRun, FluxLines],
 ) -> Sequence[WritebackItem]:
     """Propose the coupler's flux offset and this source's period if aligned."""
-    cfg, lines = req.run_result.cfg, req.analyze_result.lines
-    if cfg is None or lines is None:
+    cfg = req.run_result.cfg
+    if cfg is None:
         return []
     return fluxdep_writeback_items(
-        WritebackRequest(
-            req.run_result,
-            FluxPickResult(lines.flux_half, lines.flux_int, lines.flux_period),
-            req.ctx,
-        ),
-        device_name=cfg.dc_device,
-        qubit="$coupler",
-        with_record=False,
+        req, device_name=cfg.dc_device, qubit="$coupler", with_record=False
     )
 
 

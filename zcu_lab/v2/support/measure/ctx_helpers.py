@@ -66,16 +66,15 @@ def flux_pick_initial_points(
     *,
     component: str = "$qubit",
 ) -> QubitFluxCalibration | None:
-    """Return scalar picker's half/integer lines from the fixed Run capture.
+    """Return the calibrated half/integer biases from the fixed Run capture.
 
     device_name is the acquired cfg's scanned device, not flux_dev.
     component is a direct component name or captured alias, such as "$coupler".
     snapshot is the Run's native device settings; only other contributors'
-    numeric values are used; absent contributors count as zero. No capture,
-    null offset or no selected period returns
-    None, leaving the picker owner's defaults. Invalid names, non-qubit target,
-    invalid present contributor values raise
-    ValueError naming the device or target. Alias/source errors propagate.
+    numeric values are used; absent contributors count as zero. No capture, null
+    offset or no selected period returns None. Invalid names, a non-qubit target
+    and invalid present contributor values raise ValueError naming the device or
+    target. Alias/source errors propagate.
     No live state or files are read and no inputs are changed.
     """
     validate_device_name(device_name)
@@ -84,7 +83,7 @@ def flux_pick_initial_points(
     target = parameters.resolve_path(component)
     calibrated = parameters.document().components.get(target)
     if not isinstance(calibrated, QubitBaseSchema):
-        raise ValueError(f"{target!r}: flux picking requires a qubit component")
+        raise ValueError(f"{target!r}: flux analysis requires a qubit component")
     if calibrated.flux.offset is None or device_name not in calibrated.flux.period:
         return None
     values = snapshot_numeric_values(snapshot, calibrated.flux.period)

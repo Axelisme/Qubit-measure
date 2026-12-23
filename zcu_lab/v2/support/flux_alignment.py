@@ -5,7 +5,7 @@ Each experiment draws its own map. Everything here is free of GUI and figures.
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, TypeAlias
 
 import numpy as np
 from numpy.typing import NDArray
@@ -18,6 +18,22 @@ from zcu_tools.analysis.fluxdep import (
 )
 from zcu_tools.analysis.fluxdep.line_state import FluxPickAnalysis
 from zcu_tools.cfg_model import FieldMeta
+
+_AutoAlign: TypeAlias = Annotated[
+    bool,
+    FieldMeta(
+        label="Auto align",
+        description="Move each guess to the symmetric bias nearby; turn it off to use the guesses as they are.",
+    ),
+]
+_AlignOn: TypeAlias = Annotated[
+    AlignSignal,
+    FieldMeta(
+        label="Align on",
+        description="Choose what Auto align compares; choose Magnitude if the readout phase drifts during the scan.",
+        choice_labels=tuple(ALIGN_SIGNAL_LABELS.values()),
+    ),
+]
 
 
 @dataclass(frozen=True)
@@ -47,21 +63,46 @@ class FluxAlignOptions:
         ),
         Field(allow_inf_nan=False),
     ] = None
-    auto_align: Annotated[
-        bool,
+    auto_align: _AutoAlign = True
+    align_signal: _AlignOn = "iq"
+
+
+@dataclass(frozen=True)
+class MuxFluxOptions:
+    """Which tone of a mux flux map to align, and where to look.
+
+    tone is the original readout index, not the participant row. The other
+    settings mean the same as in FluxAlignOptions, except that the adapter fills
+    a blank guess with the calibration this Run captured for that tone.
+    """
+
+    tone: Annotated[
+        int,
         FieldMeta(
-            label="Auto align",
-            description="Move each guess to the symmetric bias nearby; turn it off to use the guesses as they are.",
+            label="Tone",
+            description="Enter the original zero-based index of the tone to analyze.",
         ),
-    ] = True
-    align_signal: Annotated[
-        AlignSignal,
+    ] = 0
+    integer_guess: Annotated[
+        float | None,
         FieldMeta(
-            label="Align on",
-            description="Choose what Auto align compares; choose Magnitude if the readout phase drifts during the scan.",
-            choice_labels=tuple(ALIGN_SIGNAL_LABELS.values()),
+            label="Integer-flux guess",
+            unit="flux device unit",
+            description="Bias near integer flux in the flux device's unit; leave it blank to use this Run's calibration.",
         ),
-    ] = "iq"
+        Field(allow_inf_nan=False),
+    ] = None
+    half_guess: Annotated[
+        float | None,
+        FieldMeta(
+            label="Half-flux guess",
+            unit="flux device unit",
+            description="Bias near half flux in the flux device's unit; leave it blank to use this Run's calibration.",
+        ),
+        Field(allow_inf_nan=False),
+    ] = None
+    auto_align: _AutoAlign = True
+    align_signal: _AlignOn = "iq"
 
 
 @dataclass(frozen=True)
@@ -76,10 +117,21 @@ class FluxLines:
     failure: str | None
 
 
+@dataclass(frozen=True)
+class MuxFluxLines(FluxLines):
+    """The flux lines of one tone, with its original index and qubit name.
+
+    qubit is "Tone <index>" when the source has no cfg to name it.
+    """
+
+    tone: int
+    qubit: str
+
+
 def choose_flux_lines(
     signals: NDArray[np.complex128],
     dev_values: NDArray[np.float64],
-    options: FluxAlignOptions,
+    options: FluxAlignOptions | MuxFluxOptions,
     *,
     onetone: bool,
     text: Callable[[float], str],
