@@ -53,7 +53,7 @@ components:
         gen_ch: 0
         nqz: 2
         freq: 7079.687937293966
-        gain: 0.15
+        gain: 0.035
         ro_ch: 0
         ro_length: 0.99
         trig_offset: 1.110801351175282
@@ -84,13 +84,13 @@ components:
           waveform: {style: const, length: 0.8}
           ch: 2
           nqz: 2
-          freq: 5799.976979080261
-          gain: 0.024144059109456696
+          freq: 5799.96496
+          gain: 0.036078
         pulse_qubit2:
           type: pulse
           waveform: {style: const, length: 0.8}
           ch: 3
           nqz: 2
-          freq: 5799.976979080261
+          freq: 5799.96496
           phase: -0.21495102875174946
-          gain: 0.024144059109456696
+          gain: 0.036078

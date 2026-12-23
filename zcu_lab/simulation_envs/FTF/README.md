@@ -44,10 +44,6 @@
 - 沿用舊副本而要換新背景時，把新版 `background` 套到所用的 pulse／mux receivers；不要只添 `extra_ripples`、`roughness` 或 `band_edges` 而保留舊的 ripple、slope。各值見 preset，背景 seed 與量測 seed 的分工見 [ADC 背景契約](../../../lib/zcu_tools/simulate/adc/README.md)。要改投影剪枝則核對 [FTF config 的 `projection_weight_floor`](../../../lib/zcu_tools/simulators/ftf/config/README.md)。小訊號 drive 和序列內快磁通是不同設定，見 [Drive lines](field-guide.md#drive-linescharge-與小訊號-flux-校準) 與 [Flux lines](field-guide.md#flux-lines序列內磁通校準與濾波)。動了接線也要核對 entry。
 - 要跨 acquisition 漂移，在工作副本啟用 [drift 區塊](field-guide.md#drift跨-acquisition-損耗漂移) 並重啟；只選正的損耗，省略或 null 不啟用。時間、truth log 與失敗政策見 [FTF acquisition 契約](../../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)。真值存取依 [ADR-0097〈每輪輸入〉](../../../docs/adr/0097-simulation-environment.md#每輪輸入)。
 
-### 設計初猜與 predictor
-
-用 [design 欄位](field-guide.md#design設計初猜) 填標稱值，不從 `chip` 或現有元件補值。Startup 驗證 qubit 名稱及 DC 裝置單位，只建立缺少的 `predictors/<qubit>.json`。省略 design 或留空不建立檔案，也不刪既有 predictor。MCP 從 [Measure MCP〈日常與細部操作〉](../../../lib/zcu_tools/mcp/measure/operations.md#日常與細部操作) 查可用檔案，再以裝置原生單位求初猜；頻率仍須量測確認。
-
 ### 整數 fluxonium 的三態參考驗收
 
 按 [Qutrit population guide](../../v2/singleshot/qutrit_population/guide.md) 取得三態參考。這個案例用 [integer-fluxonium 環境](../integer_fluxonium/README.md) 的兩條 charge drive，不是 FTF 標準 preset。讀出設定、準備標記誤差及矩陣驗收值見 [integer field guide〈Readout settings and five checks〉](../integer_fluxonium/field-guide.md#readout-settings-and-five-checks)；以獨立 seed 驗證。歷史 separation 的距離不同，不當作 shared-σ 門檻，也不把參考門檻外推到強 STIRAP／Raman drive。每個 shot 重新準備初態的設計見 [ADR-0097〈每輪輸入〉](../../../docs/adr/0097-simulation-environment.md#每輪輸入)，不驗證硬體 reset。

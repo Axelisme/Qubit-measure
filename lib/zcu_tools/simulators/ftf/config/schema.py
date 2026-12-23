@@ -61,10 +61,10 @@ SourceMap = Annotated[
 
 
 class FluxoniumDesign(Values):
-    """Complete author-supplied predictor guess, independent of model truth.
+    """Nominal guess kept so older files load; validated here, read by no program.
 
     ej_ghz/ec_ghz/el_ghz are positive nominal energies in GHz. flux_unit is the
-    flux-source device's native A or V, checked against entry wiring by startup.
+    flux-source device's native A or V.
     flux_half is the zero-bias half-flux device value; flux_period is the signed
     nonzero device-value change per quantum; flux_bias is an additive device-value
     correction. All affine inputs are finite and use flux_unit. Every field is
@@ -487,7 +487,7 @@ class FTFSettings(Values):
     Flux generators must differ from all drive and pulse/mux readout generators;
     collisions raise ValueError naming both bindings and the channel index.
     numerics supplies truncations/solver/seed. design optionally maps entry qubit
-    names to complete independent predictor guesses; omitted/empty creates none.
+    names to complete nominal guesses in older files; no program reads them.
     Board capabilities, including channel counts, come from the caller's QICK
     profile, not the wiring indices. Unknown fields and v1 aliases are rejected.
     drift optionally enables independent acquisition-frozen log-loss OU processes
