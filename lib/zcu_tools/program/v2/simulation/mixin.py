@@ -28,6 +28,7 @@ from zcu_tools.simulate.boundary import (
 
 from ..ir import CompiledStream, IRCompileMixin
 from ._native_compile import NativeCompileObserver
+from ._request_template import RequestTemplate, compiled_inputs
 from .binding import SimulationBinding
 from .result import IntegratedRound, RawShots
 from .soc import SimulationSoc
@@ -65,6 +66,12 @@ class SimulationAcquireMixin(AveragerProgramV2):
     _deferred_raw_notifications: list[Callable[[], None]] | None = None
 
     _native_observer: NativeCompileObserver | None = None
+    _request_template: RequestTemplate | None = None
+
+    def _init_declarations(self) -> None:
+        # QICK starts every actual compile here, including one that later fails.
+        self._request_template = None
+        super()._init_declarations()
 
     def make_program(self) -> None:
         """Run the QICK shell builder and observe native body, control and loops."""
@@ -415,12 +422,34 @@ class SimulationAcquireMixin(AveragerProgramV2):
     def _simulation_cancel(self, _kwargs) -> CancellationQuery | None:
         return None
 
+    def _simulation_request(
+        self, soc: SimulationSoc, mode: AcquisitionMode, sequence: int
+    ) -> AcquireRequest:
+        """Decode this Program, or reuse its last decode when no input changed."""
+        from .compiled import build_compiled_request
+
+        binding = soc.binding
+        self.compile()
+        inputs = compiled_inputs(
+            self, self.simulation_compiled_stream(), mode, soc.routes
+        )
+        template = self._request_template
+        if template is None or template.inputs != inputs:
+            # Drop the old one first, so a failed decode leaves nothing to reuse.
+            self._request_template = None
+            template = RequestTemplate(
+                inputs,
+                build_compiled_request(
+                    self, mode, binding, sequence, routes=soc.routes
+                ),
+            )
+            self._request_template = template
+        return template.bind(binding.root_seed, sequence, binding.rng_version)
+
     @contextmanager
     def _simulation_call(
         self, soc: SimulationSoc, mode: AcquisitionMode, kwargs: dict[str, object]
     ) -> Generator[None]:
-        from .compiled import build_compiled_request
-
         if self._simulation_active:
             raise RuntimeError("simulation acquisition is already active (reentry)")
         # A default flag for the rounds is not a caller-provided Stop query.
@@ -440,9 +469,7 @@ class SimulationAcquireMixin(AveragerProgramV2):
             self._simulation_active = True
             try:
                 with soc.binding.compiling():
-                    request = build_compiled_request(
-                        self, mode, soc.binding, sequence, routes=soc.routes
-                    )
+                    request = self._simulation_request(soc, mode, sequence)
                 soc.install_request(request, cancel=cancel)
                 yield
             finally:
