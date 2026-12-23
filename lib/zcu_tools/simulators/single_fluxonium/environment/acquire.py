@@ -23,7 +23,7 @@ from zcu_tools.simulate.boundary import (
     RoundSignals,
     SamplingIdentity,
 )
-from zcu_tools.simulate.evolution import PathDiagnostics, RoutingFacts
+from zcu_tools.simulate.evolution import PathDiagnostics
 from zcu_tools.simulators.single_fluxonium.environment.projection import (
     ProjectionDiagnostics,
 )
@@ -54,7 +54,6 @@ class SingleFluxoniumPreparation:
     paths: PathDiagnostics
     start_populations: tuple[NDArray[np.float64], ...]
     """Read-only flat point-by-state marginals before each window kick, for warnings."""
-    routing_facts: tuple[RoutingFacts, ...]
     """Ordered evolution records to validate before reusing this preparation."""
 
     @property

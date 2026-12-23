@@ -60,7 +60,6 @@ from zcu_tools.simulate.evolution import (
     EvolutionResult,
     ModelSource,
     PathDiagnostics,
-    RoutingFacts,
     SampledRWAProbeMemo,
     batch_populations,
 )
@@ -91,7 +90,6 @@ from zcu_tools.simulators.ftf.environment.dimension import (
     pilot_size,
 )
 from zcu_tools.simulators.ftf.environment.drift import FTFCoherenceDrift
-from zcu_tools.simulators.ftf.environment.numeric import EVOLUTION_BUDGET
 from zcu_tools.simulators.ftf.environment.photon_limits import FTFPhotonMonitor
 from zcu_tools.simulators.ftf.environment.preparation import (
     EnvelopeEncoder,
@@ -153,11 +151,9 @@ class FTFNumericUse:
 @dataclass(frozen=True)
 class _Prepared:
     readout: ProjectionReadout | ProjectionChain
-    channels: tuple[ChannelReadout, ...]
     paths: PathDiagnostics
     sampler: PreparedStatistics | None
     raw: PreparedRawShots
-    routing_facts: tuple[RoutingFacts, ...]
     projection_continued_states: tuple[tuple[int, ...], ...]
     projection_identity_weight: tuple[tuple[float, ...], ...]
     projective_spans: tuple[ProjectiveNodeSpan, ...]
@@ -205,32 +201,6 @@ def _readout_distribution(
     return ProjectionReadout.unprojected(
         probabilities.reshape((*point_dims, state_count))
     )
-
-
-def _same_readout(
-    first: ProjectionReadout | ProjectionChain,
-    second: ProjectionReadout | ProjectionChain,
-) -> bool:
-    if isinstance(first, ProjectionChain) and isinstance(second, ProjectionChain):
-        return (
-            np.array_equal(first.initial, second.initial)
-            and np.array_equal(first.rates_per_ns, second.rates_per_ns)
-            and len(first.free_ns) == len(second.free_ns)
-            and all(
-                np.array_equal(current, old)
-                for current, old in zip(
-                    (*first.free_ns, *first.departures),
-                    (*second.free_ns, *second.departures),
-                    strict=True,
-                )
-            )
-        )
-    if isinstance(first, ProjectionReadout) and isinstance(second, ProjectionReadout):
-        return np.array_equal(first.weights, second.weights) and all(
-            np.array_equal(current, old)
-            for current, old in zip(first.populations, second.populations, strict=True)
-        )
-    return False
 
 
 def _validate_event_layouts(plans: tuple[FTFTemplatePlan, ...]) -> None:
@@ -588,9 +558,6 @@ class FTFAcquire:
         key = preparation_key(
             self.request, owner.readout, encoder=owner.envelope_encoder
         )
-        previous = None
-        # Once this acquire has run a pilot or taken over a remembered selection, only
-        # a changed snapshot or a failed round gets here. Both emptied the cache.
         if self._pilot_facts is None:
             previous = owner.preparation_cache.get(key)
             dimension = (
@@ -602,20 +569,14 @@ class FTFAcquire:
                 self._dimension = DimensionSelection(dimension, reused=True)
                 self._pilot_facts = ref(facts)
             if previous is not None:
-                model = (
-                    facts.source
+                self._remember_dimension(key, dimension)
+                return self._reuse(
+                    previous,
+                    index,
+                    len(facts.source.initial_density)
                     if dimension is None
-                    else facts.evolution_source(dimension, modeling=self._modeling)
+                    else dimension,
                 )
-                # Validate reuse against the model at the original solve dimension.
-                if routing.reuse(
-                    model,
-                    previous.routing_facts,
-                    families=owner.families,
-                    budget=EVOLUTION_BUDGET,
-                ):
-                    self._remember_dimension(key, dimension)
-                    return self._reuse(previous, index, len(model.initial_density))
         with closing(SampledRWAProbeMemo()) as probe_memo:
             options = CavityEvolutionOptions(
                 owner.telemetry is not None,
@@ -629,7 +590,7 @@ class FTFAcquire:
                 projective_capture=self._projective_capture,
                 probe_memo=probe_memo,
             )
-            prepared = self._prepare(snapshot, index, facts, options, previous)
+            prepared = self._prepare(snapshot, index, facts, options)
         # A changed live snapshot uses the session's N, but has not validated
         # that N for a future acquire starting at the changed snapshot.
         if self._pilot_facts is None or self._pilot_facts() is facts:
@@ -722,7 +683,6 @@ class FTFAcquire:
         index: int,
         facts: FTFModelFacts,
         options: CavityEvolutionOptions,
-        previous: _Prepared | None,
     ) -> _Prepared:
         acquire = self.request
         owner = self._source
@@ -795,40 +755,25 @@ class FTFAcquire:
                 raise
             if photon_monitor is not None:
                 photon_monitor.observe_readouts(plans, distribution)
-            if previous is None:
-                channels, raw_batches = _prepare_channels(
-                    plans, acquire, owner.settings
-                )
-            else:
-                channels, raw_batches = previous.channels, dict(previous.raw.batches)
-            if previous is not None and _same_readout(distribution, previous.readout):
-                sampler = previous.sampler
-                raw = previous.raw
-            else:
-                sampler = (
-                    PreparedStatistics(
-                        distribution,
-                        tuple(channels),
-                        reps=acquire.reps,
-                    )
-                    if acquire.mode == "integrated"
-                    else None
-                )
-                raw = PreparedRawShots(
-                    distribution,
-                    raw_batches,
-                    reps=acquire.reps,
-                    rtol=owner.settings.numerics.solver.rtol,
-                    atol=owner.settings.numerics.solver.atol,
-                )
+            channels, raw_batches = _prepare_channels(plans, acquire, owner.settings)
+            sampler = (
+                PreparedStatistics(distribution, channels, reps=acquire.reps)
+                if acquire.mode == "integrated"
+                else None
+            )
+            raw = PreparedRawShots(
+                distribution,
+                raw_batches,
+                reps=acquire.reps,
+                rtol=owner.settings.numerics.solver.rtol,
+                atol=owner.settings.numerics.solver.atol,
+            )
             owner.preparation_cache.photon_tables.save()
         return _Prepared(
             distribution,
-            tuple(channels),
             evolved.paths.for_reuse(telemetry=False),
             sampler,
             raw,
-            evolved.routing_facts,
             continued,
             identity_weight,
             report.projective_spans,
@@ -857,16 +802,14 @@ class FTFSource:
     preparation_cache is a zcu_tools.simulators.preparation_cache.PreparationCache
     with a default 12 GiB budget, shared with the photon and ADC tables. It holds
     read-only probabilities, conditionals, content mappings, path diagnostics,
-    deterministic integrated samplers and their routing facts.
-    Exact current C1 content, layout, mode, reps and readout values select entries.
-    A retained entry is reused only if routing.reuse validates every saved span;
-    otherwise the source evolves again to refresh its populations and facts.
+    and deterministic integrated samplers. Exact current C1 content, layout,
+    mode, reps and readout values select entries within the current generation.
     Pilot preparations retain N. An independent bounded LRU keeps the selected N
     after a preparation is evicted, so a repeat skips the pilot on a miss.
     Physical/numeric generation and engine replacement clear both caches before
     lookup. Adjust max_bytes between calls; zero disables preparation residency
     but not remembered dimensions. Cumulative builds counts cache misses; hits
-    counts lookups that find an entry, even if the reuse check requires a fresh evolve.
+    counts lookups that find an entry.
     resident_bytes counts bytes retained by the cache, not by active sessions or
     callers. The cache retains no noisy results or request sampling identities.
     Successful reuse updates this acquire's numeric use and reemits report-only
@@ -899,10 +842,8 @@ class FTFSource:
     the private JSONL path; None uses ~/.local/state/zcu-tools/simulation/ftf/
     <session>/truth.jsonl. Enabled drift writes one row per loop per begin and log
     I/O errors propagate. Disabled drift creates no file or drift RNG streams.
-    families is the allowlist for all evolution and reuse calls; None allows
-    all families. Unknown names raise at construction.
-    history is borrowed by every rebuilt ModelSource; None creates owned
-    histories. Clearing it invalidates complete-preparation reuse, not sampling.
+    families is the fixed allowlist for evolution; None allows all families.
+    Unknown names raise at construction.
     Calls are synchronous, serialized by SimulationBinding, not thread-safe.
     """
 
@@ -917,7 +858,6 @@ class FTFSource:
         acquisition: FTFAcquisitionOptions | None = None,
         readout: FTFReadoutConfig | None = None,
         telemetry: RoutingTelemetry | None = None,
-        history: routing.RoutingHistory | None = None,
     ) -> None:
         options = FTFAcquisitionOptions() if acquisition is None else acquisition
         self.readout = readout_configuration(settings) if readout is None else readout
@@ -932,7 +872,6 @@ class FTFSource:
         self._drift: FTFCoherenceDrift | None = None
         self._pending_acquire = False
         self.telemetry = telemetry
-        self._history = history
         self._families = routing.resolve_families(families)
         self.engine = Engine(1) if engine is None else engine
         self.evaluations: tuple[FTFNumericUse, ...] = ()
@@ -949,7 +888,7 @@ class FTFSource:
 
     @property
     def families(self) -> frozenset[str] | None:
-        """Return the fixed allowlist shared by evolution and preparation reuse."""
+        """Return the fixed allowlist for evolution."""
         return self._families
 
     @property
@@ -1031,9 +970,7 @@ class FTFSource:
                 self._facts.close()
             self._facts = None
             with modeling():
-                self._facts = FTFModelFacts(
-                    self.effective_settings, snapshot, history=self._history
-                )
+                self._facts = FTFModelFacts(self.effective_settings, snapshot)
         return self._facts
 
     def photon_tables(self, facts: FTFModelFacts) -> tuple[PhotonTable, PhotonTable]:
@@ -1281,14 +1218,13 @@ def _flux_generator_channels(settings: FTFSettings) -> tuple[int, ...]:
     )
 
 
-def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinct owners; grouping any two adds a single-caller class
+def ftf(
     configuration: FTFSettings | str | Path,
     *,
     soccfg: QickConfig,
     acquisition: FTFAcquisitionOptions | None = None,
     workers: int = 1,
     time_scale: float | None = None,
-    history: routing.RoutingHistory | None = None,
     families: Collection[str] | None = None,
 ) -> SimulationEnvironment:
     """Build an FTF environment from physical settings and a caller-owned board.
@@ -1308,7 +1244,7 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
     acquisition selects the optional clock and drift truth log. One engine
     persists across acquires, using workers (default 1) as its sole parallel width.
     Worker threads live only during multi-timeline evolve. Closing the environment
-    releases its preparations and their routing facts.
+    releases its preparations.
     See SimulationEnvironment for ownership, explicit close and opt-in warmup.
     When families permits dop853, the first warmup call can also build OpenCL
     programs for retained_levels on a usable GPU with a supported dimension.
@@ -1330,9 +1266,7 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
     settle unscaled physical duration against elapsed time, even with
     time_scale=0. acquisition.truth_log optionally selects the private drift JSONL file;
     None uses ~/.local/state/zcu-tools/simulation/ftf/<session>/truth.jsonl.
-    history is borrowed across model generations; None keeps source-owned history.
-    clear() forces a fresh solve without resetting sampling or clocks. families
-    restricts every span, including projective continuations; None allows all.
+    families restricts every span, including projective continuations; None allows all.
     Unknown names raise at build; unavailable domains raise at acquire. Neither
     routing guards nor applicability checks are bypassed.
     Enabled drift freezes losses and writes three loop rows before each request;
@@ -1368,7 +1302,6 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
             soccfg=soccfg,
             engine=Engine(workers),
             families=families,
-            history=history,
             acquisition=replace(options, clock=sim_clock),
             telemetry=telemetry,
         )

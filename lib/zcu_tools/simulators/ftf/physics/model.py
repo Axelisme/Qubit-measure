@@ -44,7 +44,6 @@ from zcu_tools.simulate.evolution import (
     SecularModel,
     quantize_ns,
 )
-from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.ftf.physics.flux import DELTA
 from zcu_tools.simulators.ftf.physics.local import (
     Matrix,
@@ -894,7 +893,6 @@ def model_source(
     sources: tuple[DriveSource, ...],
     *,
     resonators: tuple[Resonator, Resonator],
-    history: RoutingHistory | None = None,
 ) -> ModelSource:
     """Return a round-local cached secular builder, DC Gibbs density and exact H.
 
@@ -902,7 +900,6 @@ def model_source(
     The returned ModelSource owns level caching; joint/source inputs must remain
     unchanged for its lifetime. Initial density is in the DC energy eigenbasis.
     Bath applicability errors occur on model(level), not during construction.
-    history is borrowed without clearing on close; None creates owned history.
     """
     energy, _ = joint.eigensystem(joint.dc_flux)
     return ModelSource(
@@ -911,7 +908,6 @@ def model_source(
         ),
         partial(secular_model, joint, sources=sources, resonators=resonators),
         flux_expansion(joint),
-        history=history,
     )
 
 
@@ -927,7 +923,7 @@ def prefix_model_source(
     baths. Project and normalize the original Gibbs state and project DC drives.
     Rebuild grouping from the prefix's own linewidths, including at DC. Non-DC
     eigensystems are evaluated in the prefix coordinates. Bath errors propagate
-    from either build. The source borrows upper's routing history and owns its cache.
+    from either build. The prefix source owns its own model cache.
     """
     size = joint.parameters.retained_levels
     block = np.s_[:size, :size]
@@ -942,7 +938,6 @@ def prefix_model_source(
         partial(secular_model, joint, sources=sources, resonators=resonators),
         joint.flux_expansion(),
         slow_envelope_segments_per_period=upper.slow_envelope_segments_per_period,
-        history=upper.history,
     )
 
 

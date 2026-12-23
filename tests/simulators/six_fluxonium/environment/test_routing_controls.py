@@ -1,4 +1,4 @@
-"""Source routing diagnostics, six-history ownership and builder controls."""
+"""Source routing diagnostics and builder controls."""
 
 import gc
 import warnings
@@ -26,7 +26,6 @@ from zcu_tools.simulate.evolution import (
     Engine,
     read_capture_metadata,
 )
-from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.six_fluxonium.config import parse_six_fluxonium
 from zcu_tools.simulators.six_fluxonium.environment import runtime
 from zcu_tools.simulators.six_fluxonium.environment.routing import route_request
@@ -247,14 +246,11 @@ def test_failed_cavity_preparation_keeps_other_cavity_entries_reusable():
         ]
 
 
-def test_source_passes_cavity_spans_and_honors_engine_reuse_answer():
+def test_source_passes_cavity_spans_and_reuses_preparation():
     config = routing_settings()
-    history = RoutingHistory()
     env = runtime.six_fluxonium(config, soccfg=profile_soccfg("six_fluxonium"))
     try:
-        source = runtime.SixFluxoniumSource(
-            config, env.devices, history=history, families={"t4"}
-        )
+        source = runtime.SixFluxoniumSource(config, env.devices, families={"t4"})
         try:
             program = read_program(env, controlled=True)
             program.acquire(env.soc, progress=False)
@@ -275,21 +271,15 @@ def test_source_passes_cavity_spans_and_honors_engine_reuse_answer():
                 )
                 snapshot = single.snapshot()
                 first = single.prepare(subrequest, snapshot)
-                assert len(controlled_engine(single.engine).calls) >= 2
-                assert all(
-                    model.history is history
-                    for model, _ in controlled_engine(single.engine).calls
-                )
+                engine = controlled_engine(single.engine)
+                assert engine.requested_families == {"t4"}
+                calls = len(engine.calls)
+                assert calls >= 2
                 diagnostics = first.projection_diagnostics
                 assert diagnostics is not None
                 assert diagnostics.evolution_calls >= 2
                 assert single.prepare(subrequest, snapshot) is first
-                controlled_engine(single.engine).reuse_allowed = False
-                resolved = single.prepare(subrequest, snapshot)
-                assert resolved is not first
-                assert (
-                    resolved.paths.segments_by_kernel == first.paths.segments_by_kernel
-                )
+                assert len(engine.calls) == calls
         finally:
             source.close()
     finally:
@@ -390,95 +380,6 @@ def test_acquire_passes_family_policy_and_propagates_engine_failure(six_engines)
         ] == [families]
     finally:
         env.close()
-
-
-@pytest.mark.parametrize("borrowed", [False, True])
-def test_source_keeps_six_owned_histories_or_borrows_one_without_clearing_on_close(
-    borrowed,
-):
-    config = routing_settings()
-    shared = RoutingHistory() if borrowed else None
-    env = runtime.six_fluxonium(config, soccfg=profile_soccfg("six_fluxonium"))
-    try:
-        source = runtime.SixFluxoniumSource(config, env.devices, history=shared)
-        try:
-            assert len(source.sources) == 6
-            histories = tuple(
-                single.model_facts(single.snapshot()).source.history
-                for single in source.sources
-            )
-            if borrowed:
-                assert all(history is shared for history in histories)
-            else:
-                assert len({id(history) for history in histories}) == 6
-            generations = tuple(history.generation for history in histories)
-            source.close()
-            assert tuple(history.generation for history in histories) == tuple(
-                generation if borrowed else generation + 1 for generation in generations
-            )
-        finally:
-            source.close()
-    finally:
-        env.close()
-
-
-def test_builder_close_preserves_borrowed_history():
-    history = RoutingHistory()
-    env = runtime.six_fluxonium(
-        routing_settings(),
-        soccfg=profile_soccfg("six_fluxonium"),
-        history=history,
-    )
-    try:
-        read_program(env).acquire(env.soc, progress=False)
-        generation = history.generation
-    finally:
-        env.close()
-    assert history.generation == generation
-
-
-@pytest.mark.parametrize("mode", ["integrated", "decimated"])
-def test_history_clear_preserves_complete_same_seed_cavity_iq_sequence(mode):
-    cleared_history, retained_history = RoutingHistory(), RoutingHistory()
-    config = routing_settings()
-    cleared = runtime.six_fluxonium(
-        config,
-        soccfg=profile_soccfg("six_fluxonium"),
-        history=cleared_history,
-    )
-    retained = runtime.six_fluxonium(
-        config,
-        soccfg=profile_soccfg("six_fluxonium"),
-        history=retained_history,
-    )
-    try:
-        cleared_program, retained_program = (
-            read_program(cleared),
-            read_program(retained),
-        )
-        for index in range(4):
-            if index == 2:
-                cleared_history.clear()
-            if mode == "integrated":
-                actual = cleared_program.acquire(cleared.soc, progress=False)
-                expected = retained_program.acquire(retained.soc, progress=False)
-            else:
-                actual = cleared_program.acquire_decimated(cleared.soc, progress=False)
-                expected = retained_program.acquire_decimated(
-                    retained.soc, progress=False
-                )
-            for actual_iq, expected_iq in zip(actual, expected, strict=True):
-                np.testing.assert_array_equal(actual_iq, expected_iq)
-            actual_raw, expected_raw = (
-                cleared_program.get_raw(),
-                retained_program.get_raw(),
-            )
-            assert actual_raw is not None and expected_raw is not None
-            for actual_iq, expected_iq in zip(actual_raw, expected_raw, strict=True):
-                np.testing.assert_array_equal(actual_iq, expected_iq)
-    finally:
-        for env in (cleared, retained):
-            env.close()
 
 
 def test_unreferenced_environment_releases_its_engines_without_close(monkeypatch):

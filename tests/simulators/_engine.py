@@ -64,7 +64,6 @@ class EngineDouble(RoutingEngine):
 
     The unchanged-input fixture represents a prescribed identity result, not a
     numerical reference. Tests needing distinct point populations supply result.
-    reuse_allowed controls the test answer at the routing reuse boundary.
     error lets environment tests observe propagation of an Engine failure.
     requested_families records the latest call's allowlist without routing it.
     """
@@ -80,7 +79,6 @@ class EngineDouble(RoutingEngine):
         self.requested_families: Collection[str] | None = None
         self.result = result
         self.calls: list[tuple[ModelSource, tuple[TimelineBatch, ...]]] = []
-        self.reuse_allowed = True
         self.error: Exception | None = None
         self.captures: list[CaptureBuffer | None] = []
 
@@ -123,18 +121,3 @@ class EngineDouble(RoutingEngine):
                 ]
             )
             return EvolutionResult(points, densities, PathDiagnostics())
-
-    def route_reuse(
-        self,
-        source: ModelSource,
-        *,
-        families: Collection[str] | None = None,
-        cancel: CancellationQuery | None = None,
-        budget: float = 1e-3,
-    ) -> bool:
-        """Return the test-controlled reuse answer, including cancellation."""
-        if cancel is not None and cancel.is_set():
-            raise Cancelled()
-        if self.error is not None:
-            raise self.error
-        return self.reuse_allowed

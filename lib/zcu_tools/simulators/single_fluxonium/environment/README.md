@@ -56,7 +56,7 @@ Single 與 integer 共用[逐腔光子數判定與警告](../../README.md#disper
 
 單腔使用[共用準備快取](../../README.md#preparation-cache)。DC、有效損耗、設定或數值版本改變時清空準備；準備失敗、準備途中取消或關閉也會清空。光子躍遷表與 ADC 事件表依共用規則留到淘汰或關閉。只改損耗時保留 loss-independent 結構，重建 rates、model 和 plans。重指派 validated settings 不重接或重設 startup driver。
 
-工廠的 Python 專用 `history` 可借用 `zcu_tools.simulate.routing.RoutingHistory`；關閉不清除借用的物件，取數完成後由 caller 呼叫 `clear()` 才會重解，不重設取樣流、時鐘或模型快取。`families` 限制送進演化的區段，含投影前綴及控制開始後的續算；跳躍率閉式解不經選路。未知名稱在組裝時拒絕，無可執行候選在取數時失敗，不跳出 allowlist。可執行但沒通過 guard 的處置見 [ADR-0078〈前置條件、guard 與數值失敗〉](../../../../../docs/adr/0078-evolution-module-boundary.md#前置條件guard-與數值失敗)。兩項只能在 Python 組裝時傳入，不在模型 YAML 或 program cfg 設定，也不指定個別 span 的路由。
+`families` 限制送進演化的區段，含投影前綴及控制開始後的續算；跳躍率閉式解不經選路。未知名稱在組裝時拒絕，無可執行候選在取數時失敗，不跳出 allowlist。可執行但沒通過 guard 的處置見 [ADR-0078〈前置條件、guard 與數值失敗〉](../../../../../docs/adr/0078-evolution-module-boundary.md#前置條件guard-與數值失敗)。`families` 只能在 Python 組裝時傳入，不在模型 YAML 或 program cfg 設定，也不指定個別 span 的路由。
 
 ## Debug capture
 

@@ -9,7 +9,6 @@ from zcu_tools.program.v2.modules.pulse import PulseCfg
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.simulate.boundary import RoundRequest
-from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.ftf.environment import runtime
 
 from tests.program._profiles import profile_soccfg
@@ -63,9 +62,8 @@ def read_program(env):
     )
 
 
-def test_source_passes_projective_spans_and_honors_engine_reuse_answer():
+def test_source_passes_projective_spans_and_reuses_preparation():
     config = routing_settings()
-    history = RoutingHistory()
     env = ftf_environment(config, soccfg=profile_soccfg("ftf"), time_scale=0)
     try:
         source = runtime.FTFSource(
@@ -74,7 +72,6 @@ def test_source_passes_projective_spans_and_honors_engine_reuse_answer():
             soccfg=env.soccfg,
             engine=EngineDouble(workers=1),
             families={"t4"},
-            history=history,
         )
         try:
             program = read_program(env)
@@ -84,56 +81,26 @@ def test_source_passes_projective_spans_and_honors_engine_reuse_answer():
             source.execute(RoundRequest(request, snapshot, 0))
             first = source.evaluations[0]
             assert first.projection_continued_states
-            assert len(controlled_engine(source.engine).calls) >= 2
-            assert all(
-                model.history is history
-                for model, _ in controlled_engine(source.engine).calls
-            )
+            engine = controlled_engine(source.engine)
+            assert engine.requested_families == {"t4"}
+            calls = len(engine.calls)
+            assert calls >= 2
 
             source.execute(
                 RoundRequest(
                     replace(request, sequence=request.sequence + 1), snapshot, 0
                 )
             )
-            reused = source.evaluations[0].paths
-            assert reused.segments_by_kernel == first.paths.segments_by_kernel
-            source.execute(
-                RoundRequest(
-                    replace(request, sequence=request.sequence + 2), snapshot, 0
-                )
-            )
-            assert source.evaluations[0].paths is reused
-            controlled_engine(source.engine).reuse_allowed = False
-            source.execute(
-                RoundRequest(
-                    replace(request, sequence=request.sequence + 3), snapshot, 0
-                )
-            )
-            assert source.evaluations[0].paths is not reused
+            reused = source.evaluations[0]
+            assert reused.paths.segments_by_kernel == first.paths.segments_by_kernel
             assert (
-                source.evaluations[0].paths.segments_by_kernel
-                == first.paths.segments_by_kernel
+                reused.projection_continued_states == first.projection_continued_states
             )
+            assert len(engine.calls) == calls
         finally:
             source.close()
     finally:
         env.close()
-
-
-def test_builder_close_preserves_borrowed_history():
-    history = RoutingHistory()
-    env = ftf_environment(
-        routing_settings(),
-        soccfg=profile_soccfg("ftf"),
-        time_scale=0,
-        history=history,
-    )
-    try:
-        read_program(env).acquire(env.soc, progress=False)
-        generation = history.generation
-    finally:
-        env.close()
-    assert history.generation == generation
 
 
 def test_builder_rejects_unknown_family_before_acquire():

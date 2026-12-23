@@ -29,7 +29,6 @@ from zcu_tools.simulate.evolution import (
 )
 from zcu_tools.simulate.lines import DistortionTerm, FluxLine
 from zcu_tools.simulate.photon_transitions import PhotonModel
-from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.ftf.config import FTFSettings
 from zcu_tools.simulators.ftf.environment.numeric import (
     dc_flux,
@@ -82,15 +81,12 @@ class FTFModelFacts:
     These objects must remain unchanged for their lifetime. Invalid DC or bath
     inputs propagate their numeric errors. No density evolution or sampling runs.
     Used by FTFSource across acquires and by standalone plan_template calls.
-    history is borrowed by the ModelSource; None creates source-owned history.
     """
 
     def __init__(
         self,
         settings: FTFSettings,
         snapshot: EnvironmentSnapshot,
-        *,
-        history: RoutingHistory | None = None,
     ) -> None:
         self._settings_json = settings.model_dump_json()
         self._snapshot = snapshot
@@ -107,7 +103,6 @@ class FTFModelFacts:
             self.joint,
             drive_sources(settings, self.joint),
             resonators=resonator_pair,
-            history=history,
         )
         self.readout = readout_model(self.joint, resonator_pair)
 
@@ -132,9 +127,8 @@ class FTFModelFacts:
     ) -> ModelSource:
         """Return the stable routing source for the upper basis or its energy prefix.
 
-        dimension is a legal retained state count of this snapshot. Prefixes
-        share the upper source's routing history; equal dimensions reuse the
-        model source so Engine can validate their retained preparations.
+        dimension is a legal retained state count of this snapshot. Calls at the
+        same dimension share the cached ModelSource.
         modeling scopes the build of a prefix, and is not entered on reuse.
         """
         if dimension == len(self.source.initial_density):
@@ -149,7 +143,7 @@ class FTFModelFacts:
         return self._prefix_sources[dimension]
 
     def close(self) -> None:
-        """Release upper and prefix model caches; keep any borrowed routing history."""
+        """Release upper and prefix model caches."""
         for source in self._prefix_sources.values():
             source.close()
         self._prefix_sources.clear()

@@ -62,12 +62,9 @@ def work_clock(monkeypatch):
 
     # Six's builder/source has no public Engine injection. Replace only this
     # out-of-scope numerical collaborator, leaving six real sources and ADCs.
-    def engine(*args, **kwargs):
-        answer = TelemetryEngine(*args, **kwargs)
-        answer.reuse_allowed = False  # every round performs known work
-        return answer
-
-    monkeypatch.setattr(runtime, "Engine", engine)
+    monkeypatch.setattr(runtime, "Engine", TelemetryEngine)
+    # Measure fresh solves so all three rounds contribute known work.
+    monkeypatch.setattr(runtime, "PREPARATION_CACHE_BYTES", 0)
     return clock
 
 

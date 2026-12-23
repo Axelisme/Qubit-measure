@@ -34,7 +34,6 @@ from zcu_tools.simulate.evolution import (
     ModelSource,
     NoValidKernel,
     PathDiagnostics,
-    RoutingFacts,
     SampledRWAProbeMemo,
     StarkOrderInversion,
     TimelineBatch,
@@ -278,7 +277,6 @@ class _ChainSolves:
     cache: CavityAverageCache
     mist: SpanMist
     jump_transitions: dict[float, NDArray[np.float64]] = field(default_factory=dict)
-    routing_facts: list[RoutingFacts] = field(default_factory=list)
     paths: list[PathDiagnostics] = field(default_factory=list)
     spans: list[ProjectiveNodeSpan] = field(default_factory=list)
     identities: dict[int, tuple[int, int | None, int | None]] = field(
@@ -412,7 +410,6 @@ class _ChainSolves:
                 layer.nodes[row_id][1].density = apply_to_density(
                     density, transfers[row_id]
                 )[None]
-        self.routing_facts.extend(result.routing_facts)
         self.paths.append(result.paths)
         self.spans.append(
             ProjectiveNodeSpan(
@@ -592,7 +589,6 @@ def evolve_projection_chain(
             points,
             np.stack([row.density for row in rows]),
             paths,
-            tuple(solves.routing_facts),
         ),
         ProjectionChain(
             np.stack([row.initial for row in rows]),
@@ -633,11 +629,9 @@ def evolve_plans(
 
     With no cavity drives, retains the original single evolve call without
     continuation inputs. Undriven templates in mixed acquires also evolve once.
-    Returns the final point-aligned EvolutionResult with merged author diagnostics
-    and routing facts in evolution order. Pass the facts to routing.reuse with
-    the same allowlist before reusing a retained result. Propagation and density
-    validation failures pass through
-    unchanged; no normalization, clipping or solver correction is performed.
+    Returns the final point-aligned EvolutionResult with merged diagnostics.
+    Propagation and density validation failures pass through unchanged; no
+    normalization, clipping or solver correction is performed.
     No engine model source, drive phase, envelope origin or flux is rebuilt.
     options.cancel is forwarded to every evolution span's chunk checkpoints; None
     disables cancellation. Cancelled propagates without a partial result.
@@ -718,14 +712,12 @@ def _evolve_cavities(
 ) -> EvolutionResult:
     plain = tuple(plan.batch for plan in plans if not any(plan.cavity_drives))
     paths = []
-    routing_facts = []
     output_points = []
     output_densities = []
     if plain:
         with options.evolving():
             result = options.evolve_span(engine, facts.source, plain)
         paths.append(result.paths)
-        routing_facts.extend(result.routing_facts)
         output_points.append(result.points)
         output_densities.append(result.densities)
     points = np.concatenate([plan.batch.points for plan in plans])
@@ -743,7 +735,6 @@ def _evolve_cavities(
         with options.evolving(), engine.defer_stark_order_warnings():
             result = options.evolve_span(engine, facts.source, batches)
         paths.append(result.paths)
-        routing_facts.extend(result.routing_facts)
         offset = 0
         with options.reading():
             for timeline, kicks in zip(timelines, transfers, strict=True):
@@ -771,5 +762,4 @@ def _evolve_cavities(
         points,
         np.concatenate(output_densities)[positions],
         merge_path_diagnostics(paths),
-        tuple(routing_facts),
     )
