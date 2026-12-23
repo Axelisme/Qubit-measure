@@ -68,7 +68,9 @@ readout:
       band_edges:
         low: {corner_ghz: 3.7, rolloff_db_per_ghz: 100.0}
     offset_adc: [0.0, 0.0]
-    noise_psd_adc2_ns: 1.0 # ADC^2*ns, two-sided PSD.
+    # ADC^2*ns, two-sided PSD. Single-shot g/e separation is about 2 sigma for a
+    # 1 us window at gain 0.1 on resonance.
+    noise_psd_adc2_ns: 310000.0
 
 numerics:
   # Midpoint full-Hamiltonian steps per carrier period below 30 MHz.

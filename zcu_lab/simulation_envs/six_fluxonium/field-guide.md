@@ -9,9 +9,9 @@ Copy it to the untracked `six_fluxonium.yaml` beside the startup script and edit
 that working copy. Startup reads `six_fluxonium.yaml` and fails if it is missing;
 the [startup instructions](README.md#trusted-startup) give the first-use copy command.
 `entry-template.yaml` uses `zcu.entry-template` version 1.0.
-The template creates Q1 through Q6, R1 through R6, local current sources
-`Q1_bias` through `Q6_bias`, shared `coil_bias` and group `MG123456`.
-Each qubit references its own local source. The group references `coil_bias`.
+The template creates Q1 through Q6, R1 through R6 and group `MG123456`.
+Each qubit's `flux_dev` names its own local source, `Q1_bias` through `Q6_bias`.
+The group's names the shared `coil_bias`. The template [stores no circuit energies](../README.md#元件範本與模型真值).
 Scalar flux forms read `$qubit.flux_dev` on Open/Defaults; no device alias is needed.
 Tone i follows the group's
 ordered resonator list R1 through R6 and its corresponding qubit list Q1 through Q6.
@@ -342,7 +342,8 @@ one shared background process.
 ## Acceptance timings
 
 The walkthrough, signal observations and memory measurements below used the
-board before the v2 switch. They have not been recorded again on v2.
+board before the v2 switch and a receiver noise PSD of 1 ADC²·ns, far below the
+current preset. They have not been recorded again on v2.
 
 The 2026-10-23 offscreen walkthrough loaded this environment's `startup.py`
 into the measure GUI with the production experiment catalog and backend.

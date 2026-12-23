@@ -24,7 +24,7 @@
 
    MCP 啟動新 GUI 時可指定同一腳本，見 [Startup scripts](../../../lib/zcu_tools/mcp/measure/operations.md#startup-scripts)。
 
-3. 確認選到 `single-fluxonium-demo/initial`，再[查核模擬來源](../README.md#查核目前的模擬來源)。首次從 [entry template](entry-template.yaml) 建 Q1、R1 和 `flux_bias`，不含已校準的 pulse library。Startup 重開時保留修改和 aliases；缺檔、無效設定或 entry 不完整會報錯。舊版元件文件須[明確升級](../../../docs/parameter-upgrades.md)。
+3. 確認選到 `single-fluxonium-demo/initial`，再[查核模擬來源](../README.md#查核目前的模擬來源)。首次從 [entry template](entry-template.yaml) 建 Q1 和 R1，不含已校準的 pulse library。Startup 重開時保留修改和 aliases；缺檔、無效設定或 entry 不完整會報錯。舊版元件文件須[明確升級](../../../docs/parameter-upgrades.md)。
 
 資源交接見 [ADR-0064](../../../docs/adr/0064-process-startup.md)。若要把 preset 的接收背景用於自己的工作副本，核對 [ADC 背景契約](../../../lib/zcu_tools/simulate/adc/README.md) 的欄位和重現條件，再把要用的設定複製到 receiver。
 

@@ -18,7 +18,7 @@ def startup(ctx: StartupContext) -> None:
     The template binds qubit1=Q1, qubit2=Q2, coupler=coupler and mux=MG12
     for two-qubit forms. Existing entries keep their aliases; update the point's
     Aliases if the current bindings are missing.
-    The template seeds MG12 mux gen1 and ADCs [1, 2] in resonator order.
+    The template leaves channels, frequencies, energies and flux_dev blank.
     No SoC or device commands run, and no close callback is registered.
 
     A partial entry raises RuntimeError with recovery instructions. Missing
