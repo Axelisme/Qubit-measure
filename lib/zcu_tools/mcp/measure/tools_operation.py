@@ -210,23 +210,16 @@ def _wait_recipe(recipe: ScriptRecipeExecution, timeout: float) -> ToolReply:
     reply = execution_reply(waited)
     if waited.data["status"] == "running":
         reply.data.update(recipe.observed_run_progress())
-    return _flag_only_failed_handoff(waited, reply)
+    # A failed recipe is outcome data here, not a failed wait.
+    return replace(reply, is_error=False)
 
 
 def _wait_analysis(analysis: AnalysisExecution, timeout: float) -> ToolReply:
     start = time.monotonic()
-    waited = analysis.wait(timeout)
-    reply = execution_reply(waited)
+    reply = execution_reply(analysis.wait(timeout))
     reply.data["elapsed_s"] = max(0.0, time.monotonic() - start)
-    return _flag_only_failed_handoff(waited, reply)
-
-
-def _flag_only_failed_handoff(waited: ToolReply, reply: ToolReply) -> ToolReply:
-    # Accepted failures remain outcome data; interactive delivery errors
-    # still flag the failed handoff without rewriting the native outcome.
-    return replace(
-        reply, is_error=waited.is_error and waited.data["status"] == "interactive"
-    )
+    # A failed analysis is outcome data here, not a failed wait.
+    return replace(reply, is_error=False)
 
 
 def wait_operation(ctx: MeasureToolContext, op: int, timeout: float) -> dict[str, Any]:

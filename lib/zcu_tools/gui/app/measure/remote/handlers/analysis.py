@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from dataclasses import asdict, is_dataclass
 from typing import TYPE_CHECKING, cast
 
-from zcu_tools.gui.app.measure.adapter import AnalysisMode
 from zcu_tools.gui.app.measure.adapter.analyze_params import (
     describe_analyze_params,
     reconstruct_params,
@@ -105,8 +104,6 @@ def h_tab_analyze(
     # tolerated(cast): default_object admits a JSON dict or {}; Mapping erases its type.
     raw_updates = cast(dict[str, object], params["updates"])
     updated = _updated_params(ap, raw_updates, label="analyze_params")
-    if snap.capabilities is None:
-        raise RemoteError(ErrorCode.INTERNAL, "snapshot has no capabilities")
     preview = control.preview_pane_transition(tab_id, "analysis")
     invalidated = [
         label
@@ -126,7 +123,6 @@ def h_tab_analyze(
     return {
         "raw_data": raw_data.model_dump(mode="json"),
         "operation_id": operation_id,
-        "interactive": snap.capabilities.analysis is AnalysisMode.INTERACTIVE,
         "params": _params_to_wire(updated),
         "invalidated_on_success": invalidated,
     }
@@ -203,7 +199,6 @@ def h_tab_post_analyze(
             "params": {"tab_id": tab_id, "operation_id": operation_id},
             "stage": "post",
         },
-        "interactive": False,
         "params": _params_to_wire(updated),
         "invalidated_on_success": invalidated,
     }

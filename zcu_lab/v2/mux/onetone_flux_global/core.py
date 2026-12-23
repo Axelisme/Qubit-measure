@@ -8,6 +8,7 @@ from functools import partial
 from typing import Annotated, ClassVar, Literal
 
 import numpy as np
+from matplotlib.patheffects import withStroke
 from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic import Field, StrictInt, model_validator
@@ -15,6 +16,7 @@ from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
 from zcu_tools.experiment import Experiment
 from zcu_tools.experiment.axes_spec import GroupedAxesSpec
 from zcu_tools.experiment.context import RunContext
+from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
@@ -23,8 +25,17 @@ from zcu_tools.program.v2.modules import MuxReadout
 
 from zcu_lab.v2.support import live_heatmap, live_line
 from zcu_lab.v2.support.device import check_flux_unit, set_flux
+from zcu_lab.v2.support.flux_alignment import (
+    MuxFluxLines,
+    MuxFluxOptions,
+    choose_flux_lines,
+)
 from zcu_lab.v2.support.mux import averaged_mux_signal
-from zcu_lab.v2.support.mux_flux import MuxFluxResult, mux_flux_spec
+from zcu_lab.v2.support.mux_flux import (
+    MuxFluxResult,
+    completed_tone_map,
+    mux_flux_spec,
+)
 from zcu_lab.v2.support.mux_sweep_cfg import validate_participants
 
 
@@ -319,3 +330,76 @@ class OnetoneFluxGlobalExp(Experiment[MuxFluxResult, OnetoneFluxGlobalCfg]):
             signals[:, point, :] = acquired
             update(signals)
         return result
+
+    def analyze(
+        self,
+        source: RunRecord[OnetoneFluxGlobalCfg, MuxFluxResult],
+        options: MuxFluxOptions,
+        *,
+        plots: Plots,
+    ) -> MuxFluxLines:
+        """Draw one tone's completed map and mark the biases that options ask for.
+
+        A blank guess here only draws the map; the adapter fills it beforehand.
+        The map shows the same IQ magnitude as Run. It stays when the alignment
+        fails, and the figure gives the reason. Biases use the source's saved
+        unit, or "device units" without cfg. Raise ValueError for a tone that was
+        not acquired or has fewer than two completed biases.
+        """
+        cfg = source.cfg
+        tone = completed_tone_map(source.result, options.tone)
+        index = options.tone
+        qubit = f"Tone {index}" if cfg is None else cfg.tones[index].name
+        unit = (
+            "device units"
+            if cfg is None or cfg.flux_unit == "native"
+            else cfg.flux_unit
+        )
+        # 1. Find both symmetric biases before drawing.
+        found = choose_flux_lines(
+            tone.signals,
+            tone.biases,
+            options,
+            onetone=True,
+            text=lambda bias: f"{bias:.6g} {unit}",
+        )
+
+        # 2. Draw this tone's Run map.
+        fig, ax = plots.subplots(num="map", figsize=(8, 5), layout="constrained")
+        fig.suptitle(f"Mux one-tone · Global DC scan · {qubit}")
+        ax.set(xlabel=f"DC bias ({unit})", ylabel="Nominal readout RF frequency (MHz)")
+        ax.grid(False)
+        heatmap = live_heatmap(ax, uniform=False)
+        (image,) = heatmap.set(tone.biases, tone.frequencies, np.abs(tone.signals))
+        fig.colorbar(image, ax=ax, label="|Mean IQ| (a.u.)")
+
+        # 3. Mark both biases, or say why there are none.
+        if found.failure is not None:
+            fig.supxlabel(f"Not aligned: {found.failure}", color="#a02020", fontsize=10)
+        if found.lines is not None:
+            lines = found.lines
+            # A line outside the scan must not rescale the map.
+            ax.set_autoscalex_on(False)
+            ax.set_title(f"Bias period = {lines.flux_period:.6g} {unit}")
+            # The map itself is red and blue, so both lines need a white edge.
+            edge = [withStroke(linewidth=5, foreground="white")]
+            ax.axvline(
+                lines.flux_half,
+                color="red",
+                linestyle="--",
+                linewidth=2.5,
+                path_effects=edge,
+                label=f"Half-flux bias = {lines.flux_half:.6g} {unit}",
+            )
+            ax.axvline(
+                lines.flux_int,
+                color="blue",
+                linestyle=":",
+                linewidth=2.5,
+                path_effects=edge,
+                label=f"Integer-flux bias = {lines.flux_int:.6g} {unit}",
+            )
+            ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), fontsize=10)
+        return MuxFluxLines(
+            lines=found.lines, failure=found.failure, tone=index, qubit=qubit
+        )

@@ -1,21 +1,16 @@
 """StagedAnalyzeService — the shared spine of the two off-main analyze stages.
 
-``AnalyzeService`` (primary FIT/INTERACTIVE) and ``PostAnalyzeService`` (second
-layer) run the identical operation lifecycle: a per-tab async handle (no exclusion,
-ADR-0066), ``set_tab_analyzing`` for the duration, a single failure terminal path,
-and a finished path that records into State before settling the handle. Only three
-things differ between them — the gate + request assembly that starts the work, what
+``AnalyzeService`` (primary) and ``PostAnalyzeService`` (second layer) run the
+identical operation lifecycle: a per-tab async handle (no exclusion, ADR-0066),
+``set_tab_analyzing`` for the duration, a single failure terminal path, and a
+finished path that records into State before settling the handle. Only three things
+differ between them — the gate + request assembly that starts the work, what
 ``record`` does with the worker's result, and which completion stage identifies a
-failure. This base owns the lifecycle skeleton; each subclass fills the three
-seams.
+failure. This base owns the lifecycle skeleton; each subclass fills the three seams.
 
-FIT/post analyze submit workers through OperationRunner (ADR-0066).
-Interactive analyze retains an explicit runner lease across user-paced callbacks.
-Each callback enters the captured event origin only while it executes.
-
-The base deliberately holds NO operation-kind knowledge beyond "off-main work that
-settles a per-tab handle": the INTERACTIVE branch (no worker, user-paced) and the
-distinct gates (run_result vs analyze_result) live in the subclasses, not here.
+Both submit workers through OperationRunner (ADR-0066). The base holds no
+operation-kind knowledge beyond "off-main work that settles a per-tab handle": the
+distinct gates (run_result vs analyze_result) live in the subclasses.
 """
 
 from __future__ import annotations
@@ -30,13 +25,11 @@ from zcu_tools.gui.app.measure.events.tab import (
     TabInteractionFact,
 )
 from zcu_tools.gui.session.operation_handles import (
-    CancelHook,
     OperationHandles,
     OperationOutcome,
 )
 from zcu_tools.gui.session.operation_runner import (
     BgResult,
-    OperationLease,
     OperationRunner,
     OperationSpec,
     SettleFn,
@@ -61,8 +54,7 @@ class StagedAnalyzeService:
     success and failure. The per-tab token map, failure terminal path, and
     start/finish templates are owned here.
 
-    FIT/post analyze delegate worker submission to OperationRunner.
-    Interactive analyze retains runner leases until a finish or cancel callback.
+    Worker submission is delegated to OperationRunner.
     """
 
     STARTED_FACT: ClassVar[TabInteractionFact]
@@ -90,8 +82,6 @@ class StagedAnalyzeService:
         # start clobber the first, leaking the first's handle. Keyed by tab_id,
         # every terminal path settles exactly the token its own start created.
         self._active_tokens: dict[str, int] = {}
-        # Only interactive operations retain resources across owner callbacks.
-        self._interactive_leases: dict[str, OperationLease] = {}
 
     def _publish_with_preview(
         self, tab_id: str, commit: Callable[[LayoutPlanner | None], None]
@@ -109,35 +99,10 @@ class StagedAnalyzeService:
 
     # -- shared handle bookkeeping -----------------------------------------
 
-    def _release(self, tab_id: str, outcome: OperationOutcome) -> None:
-        """Remove interactive ownership and give its domain outcome to the runner."""
-        self._active_tokens.pop(tab_id, None)
-        lease = self._interactive_leases.pop(tab_id, None)
-        if lease is not None:
-            lease.settle(outcome)
-
-    def _open_token(self, tab_id: str, cancel_hook: CancelHook | None = None) -> int:
-        """Retain an interactive lease without retaining ambient event origin."""
-        lease = self._runner.open_lease(
-            OperationSpec(
-                kind="analyze",
-                note=f"interactive analysis (tab {tab_id})",
-                tab=tab_id,
-                exclusion=None,
-                owner_id=tab_id,
-                wants_progress=False,
-                cancel_hook=cancel_hook,
-            )
-        )
-        self._interactive_leases[tab_id] = lease
-        self._active_tokens[tab_id] = lease.token
-        return lease.token
-
     def _begin(self, tab_id: str) -> None:
         """Mark the tab analyzing and announce the interaction change.
 
-        Shared tail of every start path (FIT worker, INTERACTIVE no-worker, post):
-        the tab is busy for the duration so concurrent run/analyze is gated out.
+        The tab is busy for the duration so concurrent run/analyze is gated out.
         """
         token = self._active_tokens[tab_id]
         with self._bus.origin(self._handles.event_origin(token)):
@@ -154,21 +119,15 @@ class StagedAnalyzeService:
         on_failure: Callable[[], None],
         _start_fail_message: str,
     ) -> int:
-        """Submit ``work`` via OperationRunner (FIT/post analyze path).
+        """Submit ``work`` via OperationRunner.
 
         No exclusion (analyze never conflicts with hardware — ADR-0066), no
-        progress, no cancel hook. begin() registers the token in _active_tokens
-        but not _interactive_tabs, so cancel_interactive cannot cancel it.
-        Marks the tab analyzing
-        AFTER begin() succeeds (post-begin, stage2c_spec.md).
+        progress, no cancel hook. Marks the tab analyzing AFTER begin() succeeds.
 
         Returns the operation token.
         """
 
         def on_terminal(bg: BgResult, settle: SettleFn) -> None:
-            # Store token for _active_tokens consistency before terminal logic.
-            # (Token is already in _active_tokens from runner.begin, but we need
-            # settle to replace _release in the terminal paths.)
             if bg.ok:
                 _finish(bg.result, settle)
             else:

@@ -48,7 +48,7 @@ GUI 的 Run／Analyze 操作以失敗結束時，MCP recipe 收到 `GuiRpcError(
 | 要做的事 | MCP recipe／Adapter |
 | --- | --- |
 | 找並命名腔共振 | `onetone_range_find`／[`onetone/range_find`](../v2/onetone/range_find/guide.md) |
-| 量 mux 共振、Rabi、coherence 或 flux map | [Mux guide](mux-guide.md)，含 `mux_onetone` 與逐 participant picker 的 flux 流程 |
+| 量 mux 共振、Rabi、coherence 或 flux map | [Mux guide](mux-guide.md)，含 `mux_onetone` 與逐 participant 分析的 flux 流程 |
 | 掃 STIRAP 三種獨立軸 | `stirap_delay`／[Stokes lead](../v2/twotone/stirap/delay/guide.md)；`stirap_amplitude`／[兩路 gain](../v2/twotone/stirap/amplitude/guide.md)；`stirap_detuning`／[兩路 detuning](../v2/twotone/stirap/detuning/guide.md) |
 | 掃雙光子 Raman | `raman_gf`／[`twotone/raman_gf`](../v2/twotone/raman_gf/guide.md) |
 | 不等熱平衡就校準 π 與 π/2 gain | [`readout_chain_amp_rabi`](readout_chain_amp_rabi.py)／[`chain/amp_rabi`](../v2/chain/amp_rabi/guide.md) |
@@ -61,12 +61,12 @@ GUI 的 Run／Analyze 操作以失敗結束時，MCP recipe 收到 `GuiRpcError(
 | 同時搜尋讀出頻率、gain 與窗長 | [`readout_tune_auto`](readout_tune_auto.py)／[Readout auto tuning](../v2/chain/ro_optimize/auto/guide.md) |
 | 掃固定長度下的頻率 × gain 全圖 | [`readout_tune_freq_gain`](readout_tune_freq_gain.py)／[Readout frequency and gain tuning](../v2/chain/ro_optimize/freq_gain/guide.md) |
 | 量 CPMG coherence | [`cpmg`](cpmg.py)；報告列可加權的 fit rows，沒有 fit 仍保存 Run。 |
-| 量 scalar flux map 並用 picker 擬合 | [`twotone_flux_dep`](twotone_flux_dep.py)／`twotone/flux_dep` |
+| 量單 qubit 的 flux map 並校準 half／integer | [`onetone_spectrum_over_flux`](onetone_spectrum_over_flux.py)／[`onetone/flux_dep`](../v2/onetone/flux_dep/guide.md)；[`twotone_flux_dep`](twotone_flux_dep.py)／[`twotone/flux_dep`](../v2/twotone/flux_dep/guide.md) |
 | 校準 CZ、local Z 或量 paired RB | [Two-qubit guide](two-qubit-guide.md)，含 heralded conditional phase 與 RB |
 
 ### 讀出調參
 
-單軸調參回報只帶選點的 gain、length 或 freq、該格未平滑的 `r2` 和 [`selection`](../v2/support/readout_tuning.py)，不帶逐格陣列。無有效格時不選點，選值、`r2`、`index` 與 `position` 都為 null，不問寫回。要查各格，見對應 guide 的分析圖及 [RPC 圖形工具](../../lib/zcu_tools/mcp/measure/operations.md#分析互動與寫回)。非掃描條件取自所選的 Readout 模組。要改這些值，換模組，或用 `overrides` 修改模組欄位。候選以 Run 捕捉的 pulse readout slot 為目標，只替換選中的掃描欄位；沒有該 slot 或舊檔沒有 cfg 就不提案。掃長度時同時換積分窗與脈衝長度，保留兩者差距。只接受選定候選。
+單軸調參回報只帶選點的 gain、length 或 freq、該格未平滑的 `r2` 和 [`selection`](../v2/support/readout_tuning.py)，不帶逐格陣列。無有效格時不選點，選值、`r2`、`index` 與 `position` 都為 null，不問寫回。要查各格，見對應 guide 的分析圖及 [RPC 圖形工具](../../lib/zcu_tools/mcp/measure/operations.md#分析與寫回)。非掃描條件取自所選的 Readout 模組。要改這些值，換模組，或用 `overrides` 修改模組欄位。候選以 Run 捕捉的 pulse readout slot 為目標，只替換選中的掃描欄位；沒有該 slot 或舊檔沒有 cfg 就不提案。掃長度時同時換積分窗與脈衝長度，保留兩者差距。只接受選定候選。
 
 `readout_tune_freq_gain` 回報選到的頻率、gain、該格未平滑的 r²、有效格數與總格數、邊界註記，以及是否寫回。不回傳逐格陣列。無有效格時頻率、gain 和 r² 為 null，不問寫回。確認後只寫頻率與 gain，長度不變。
 

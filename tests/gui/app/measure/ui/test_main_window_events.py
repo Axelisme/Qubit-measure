@@ -192,14 +192,6 @@ def _coordinator(
             ],
         ),
         (
-            TabInteractionFact.PRIMARY_ANALYZE_CANCELLED,
-            [
-                "refresh_tab_interaction",
-                "refresh_tab_figure",
-                "refresh_tab_post_figure",
-            ],
-        ),
-        (
             TabInteractionFact.PRIMARY_ANALYZE_START_REJECTED,
             [
                 "refresh_tab_interaction",

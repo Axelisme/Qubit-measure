@@ -221,11 +221,4 @@ PairAdapter = Adapter(
 
 
 def register_all(registry) -> None:
-    from tests.gui.app.measure._flux_adapter import (
-        PhaseSpectrumAdapter,
-        SpectrumAdapter,
-    )
-
     registry.register("fake/freq", PairAdapter)
-    registry.register("synthetic/magnitude", SpectrumAdapter)
-    registry.register("synthetic/phase", PhaseSpectrumAdapter)

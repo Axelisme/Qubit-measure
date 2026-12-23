@@ -6,43 +6,16 @@ import sys
 import traceback
 from pathlib import Path
 
-from matplotlib.figure import Figure
 from qtpy.QtCore import QCoreApplication, QEvent, QTimer
 from qtpy.QtWidgets import QApplication
 from zcu_tools.gui.app.measure.app import MeasureGuiBehavior
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
-from zcu_tools.gui.app.measure.ui.interactive_frontend import InteractiveFrontend
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 
 from tests._lab import synthetic_lab
 from tests.gui.app.measure._native_save_support import AnalysisSavingAdapter
-
-
-class RecordingFrontend(InteractiveFrontend):
-    """Record only the authority projections crossing the plugin view boundary."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.read_only_changes: list[bool] = []
-        self._figure = Figure()
-
-    def set_read_only(self, *, read_only: bool) -> None:
-        self.read_only_changes.append(read_only)
-
-    @property
-    def figure(self) -> Figure:
-        return self._figure
-
-    @property
-    def preview_active(self) -> bool:
-        return False
-
-    def cancel_preview(self) -> None:
-        pass
-
-    def teardown(self) -> None:
-        pass
+from tests.gui.app.measure.ui._main_window_fakes import new_tab_button
 
 
 def main(project_root: Path) -> int:
@@ -62,15 +35,14 @@ def main(project_root: Path) -> int:
     behavior.before_show(assembly)
     tab_id = ctrl.tab_control.new_tab("saving")
     window.add_tab_widget(tab_id, "saving")
-    frontend = RecordingFrontend()
-    window.mount_interactive_analysis(tab_id, lambda _env: frontend)
     window.show()
-    if frontend.read_only_changes != [False]:
-        raise RuntimeError("frontend did not receive the initial Local projection")
+    new_tab = new_tab_button(window)
+    if not new_tab.isEnabled():
+        raise RuntimeError("window did not receive the initial Local projection")
     QTimer.singleShot(0, app.quit)
     app.exec()
     ctrl.control_identity.connect("agent", "after-real-qt-exit", "owner")
-    late_projection = frontend.read_only_changes != [False]
+    late_projection = not new_tab.isEnabled()
     ctrl.abort_shutdown()
     ctrl.tab_control.close_tab(tab_id)
     window.deleteLater()

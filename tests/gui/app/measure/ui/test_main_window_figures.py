@@ -241,7 +241,6 @@ def test_main_window_interaction_event_shows_post_figure_after_primary(
     "fact",
     [
         "primary_analyze_failed",
-        "primary_analyze_cancelled",
         "primary_analyze_start_rejected",
         "post_analyze_failed",
         "post_analyze_start_rejected",

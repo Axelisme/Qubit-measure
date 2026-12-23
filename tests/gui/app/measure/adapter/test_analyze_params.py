@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, make_dataclass
 from typing import Annotated, Literal
 
 import pytest
@@ -50,6 +50,37 @@ def test_dataclass_options_share_description_and_reconstruction(options_type):
 def test_options_constraints_reject_invalid_values_at_construction(construct):
     with pytest.raises(ValueError, match="greater than or equal to 0"):
         construct()
+
+
+def test_choice_labels_leave_the_described_and_accepted_values_unchanged():
+    @dataclass
+    class P:
+        signal: Annotated[
+            Literal["iq", "magnitude"],
+            FieldMeta(label="Align on", choice_labels=("Complex IQ", "Magnitude")),
+        ] = "iq"
+
+    assert describe_analyze_params(P) == [
+        {
+            "name": "signal",
+            "type": "str",
+            "label": "Align on",
+            "choices": ["iq", "magnitude"],
+            "default": "iq",
+        }
+    ]
+    assert reconstruct_params(P, {"signal": "magnitude"}) == P(signal="magnitude")
+    with pytest.raises(RuntimeError, match="must be one of"):
+        reconstruct_params(P, {"signal": "Magnitude"})
+
+
+@pytest.mark.parametrize("labels", [("Complex IQ",), ("Signal", "Signal")])
+def test_choice_labels_must_name_every_choice_differently(labels):
+    signal = Annotated[Literal["iq", "magnitude"], FieldMeta(choice_labels=labels)]
+    P = make_dataclass("P", [("signal", signal, "iq")])
+
+    with pytest.raises(TypeError, match="signal"):
+        describe_analyze_params(P)
 
 
 def test_describe_core_options_uses_field_metadata():

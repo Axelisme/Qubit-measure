@@ -21,9 +21,17 @@ Hover over the top-level experiment tab to see whether the data came from the cu
 
 ## Place flux lines
 
-In the Measure flux picker, click near a line to select it, move the pointer to preview the new position, then click again to place the line. You can also enter a position in **Half:** or **Integer:** in the device's native units and press Enter. **Conjugate Line** moves both lines by the same amount. **Swap Lines** exchanges their roles. **Auto Align** searches for nearby positions with lower mirror loss. Both compare the measured complex IQ at mirrored biases, including the background. If the readout phase drifts during the scan, check the lines by eye.
+A flux map gives a calibration once you know its half- and integer-flux biases. The flux dependence experiments have four settings on the **Analysis** page:
 
-With Enter, the lines can be arbitrarily close but cannot coincide. The picker leaves invalid text in a red field and shows the reason in the status and tooltip. Enter only moves the lines. Click **Done** to produce the analysis result, or **Cancel** to leave without one.
+- **Integer-flux guess** and **Half-flux guess** start from the calibration captured with that Run, moved by whole periods to lie near the center of the scan. Enter them in the source's own unit. Clear either one to see only the map.
+- **Auto align** searches 5% of the scanned range on each side of each guess for the bias about which the map is mirrored. Turn it off to use the guesses as they are.
+- **Align on** chooses what the search compares. **Complex IQ** suits most data. Choose **Magnitude** if the readout phase drifts during the scan. It does not change the map itself.
+
+If both biases are found or entered, the map marks them and gives the period, and Analyze proposes the calibration. The map keeps the scanned range, so a position entered outside it has no line; its value is in the figure text. If a guess is blank, only the map appears. If Auto align does not find a bias, the text below the map starts with **Not aligned**. It names the flux, where the search looked and what it compared, and nothing is proposed. Move the guess, change **Align on**, or turn off **Auto align** and enter both positions. Then click **Analyze** again; you do not need a new Run. Auto align needs evenly spaced biases, with at least three measured on each side of the bias.
+
+Check both lines by eye before you apply the calibration. Mirror symmetry does not tell half flux from integer flux. If the two are exchanged, exchange the two guesses.
+
+The Mux flux maps add **Tone**, the original index of the qubit to analyze. Their guesses start blank, and a blank guess uses the calibration that Run captured for that tone. Analyze one tone, apply its calibration, then enter the next tone.
 
 ## Review and apply calibrations
 

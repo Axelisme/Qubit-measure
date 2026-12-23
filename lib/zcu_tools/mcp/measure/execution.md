@@ -9,7 +9,7 @@ A timeout ends the wait, not the work. Do not resend the original command. Choos
 - Local execution: in the same MCP session, call `status(execution=...)` or resume with `wait(execution=...)`. A new MCP session cannot look up the old execution ID.
 - GUI operation: while the connection is intact, resume with `wait(op=...)`. After a disconnect, [reconnect and check the GUI](operations.md#連線與觀察). Find the matching live operation in `status().running` and use its new handle. The old handle is invalid.
 
-If the operation is no longer listed, check the relevant tab, device or SoC snapshot. For Run or Analyze, compare [result provenance](../../gui/app/measure/remote/README.md#completion-and-provenance) in `tab.snapshot` with the original request. An MCP handle is not a native ID. Check [Save receipts](#保存收據) for individual files and [writeback receipts](operations.md#分析互動與寫回) for submitted changes.
+If the operation is no longer listed, check the relevant tab, device or SoC snapshot. For Run or Analyze, compare [result provenance](../../gui/app/measure/remote/README.md#completion-and-provenance) in `tab.snapshot` with the original request. An MCP handle is not a native ID. Check [Save receipts](#保存收據) for individual files and [writeback receipts](operations.md#分析與寫回) for submitted changes.
 
 Report the outcome as unknown if the evidence cannot be tied to the original operation. Neither absence from `running` nor an accepted [cancellation request](#取消與缺參) proves that cleanup finished.
 
@@ -60,9 +60,9 @@ Report the outcome as unknown if the evidence cannot be tied to the original ope
 
 ## Runtime 與回覆
 
-`recipe_run`、`answer_and_wait` 與 recipe 的 `tab_interact` 的 `done` 都接受頂層
+`recipe_run` 與 `answer_and_wait` 都接受頂層
 `timeout`，單位為秒，範圍為 0 至 300，預設 300。
-工具先確認啟動、答覆送達或 GUI 接受 `done`，再等下個問題、互動分析或終態。
+工具先確認啟動或答覆送達，再等下個問題或終態。
 `timeout=0` 在確認後立即回當前狀態。等待期滿時保留同一 execution，背景流程繼續。
 用 `wait(execution=...)` 接續觀察，下次呼叫的等待時間可另外設定。
 Client deadline 需涵蓋命令確認、等待及傳輸回覆。等待期間可送其他呼叫。
@@ -89,7 +89,7 @@ Reason 取自例外訊息。Recipe 的 Run 等待收到 `failed` 時，以 `oper
 完整 `status` 的 `error` 保留主錯誤。當收尾 Save 例外成為主錯誤時，`error.phase` 為 `image_save`。
 Report 由作者定義，runs 記每次 Run 的 tab、adapter、run_id、operation status、
 stop_requested、Save 收據與收尾錯誤。`stop_requested` 記錄停止請求，資料完整性以實際結果為準。
-非終態另帶 execution 與明確的 pending question／analysis。
+非終態另帶 execution，有待答問題時另帶 pending question。
 `status(execution, detail="full")` 保留 Run 前的 `conditions`（`draft_describe(target, [])` 的回覆，`input` 無生成包裝層）、
 各 stage 的 owner-native summary／invalid、最後明確捕捉的 writeback proposal、各次 writeback_receipts 與 error。
 Scalar、uncertainty、unit 與元素 identity 都沿 owner summary，不重算或套 reporting 宣告。
@@ -116,7 +116,7 @@ Recipe 正在 Run 取數時，`status(execution)` 讀取 GUI 的 `progress` bars
 若有 ETA，`eta_s` 取各 bar 的最大秒數。當前 Run 尚無進度快照或取數已結束時，省略兩欄。
 `wait.timeout` 單位為秒，範圍 0–300，預設 60。逾時回目前狀態，不取消工作。
 
-會等待的工具是 `wait`、`recipe_run`、`answer_and_wait`、`tab_analyze`、`tab_interact` 的 `done` 和 `device_setup`。
+會等待的工具是 `wait`、`recipe_run`、`answer_and_wait`、`tab_analyze` 和 `device_setup`。
 Server 依收到的順序做完每個呼叫的動作，等待的部分不擋住後面的呼叫，所以回覆可能不照送出順序。
 平行送出的呼叫不等前一個結束，例如和 `wait` 一起送的 `tab_analyze` 會在 Run 結束前送達而被拒絕。後一步需要前一步的結果時，收到回覆後再送。
 Client 關閉 stdin 時，server 先關閉 session，還在等的呼叫隨即回 `session_closed` 或取消結果，不等到期限。
@@ -151,7 +151,7 @@ Helper 提問前以分析 operation 及圖名向 GUI [取圖](../../gui/app/meas
 
 `save_on_exit()` 收尾 Save 拋出的例外記入同一 Run 的 `save_errors`，即使作者接住區塊例外後照常回傳，仍可查到保存診斷。
 Save 收據各自保留當次逐檔結果。
-每個 output 的 status／error 才是保存結果，不能只看 run_id。重存與收據見[分析、互動與寫回](operations.md#分析互動與寫回)。
+每個 output 的 status／error 才是保存結果，不能只看 run_id。重存與收據見[分析與寫回](operations.md#分析與寫回)。
 
 ## 取消與缺參
 

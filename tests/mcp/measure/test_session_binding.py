@@ -42,9 +42,8 @@ def make_restartable_client(
 def _assert_admitted_analysis_connection_loss(reply) -> None:
     assert reply.is_error is True
     assert reply.data["op"] == 1
-    assert reply.data["status"] in {"interactive", "failed"}
-    error = reply.data["error"] or reply.data["interaction"]["delivery_error"]
-    assert "connection" in str(error).lower()
+    assert reply.data["status"] == "failed"
+    assert "connection" in str(reply.data["error"]).lower()
 
 
 def prime_operation_discovery(client: MeasureClient, gui_id: int = 1) -> None:
@@ -117,27 +116,12 @@ def test_status_received_discovery_reply_survives_eof(
             {
                 "tab.analyze": {
                     "operation_id": 7,
-                    "interactive": False,
                     "params": {},
                     "invalidated_on_success": [],
                 }
             },
             "tab.analyze",
             id="analysis-wait",
-        ),
-        pytest.param(
-            "tab_analyze",
-            {"tab": "t"},
-            {
-                "tab.analyze": {
-                    "operation_id": 7,
-                    "interactive": True,
-                    "params": {},
-                    "invalidated_on_success": [],
-                }
-            },
-            "tab.analyze",
-            id="analysis-interaction",
         ),
         pytest.param(
             "apply_writeback",
@@ -324,7 +308,6 @@ def test_background_analysis_retains_received_facts_without_cross_generation_rep
     replies = {
         "tab.analyze": {
             "operation_id": 71,
-            "interactive": False,
             "params": {},
             "invalidated_on_success": [],
         },

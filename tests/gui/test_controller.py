@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from unittest.mock import MagicMock
 
@@ -22,6 +22,7 @@ from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     Analysis,
+    AnalyzeRequest,
     ContextReadiness,
     SessionEnv,
 )
@@ -57,7 +58,6 @@ from zcu_tools.gui.session.ports import (
 from zcu_tools.plotting.plots import Plots
 
 from tests.gui._controller_adapter import (
-    InteractiveAdapter,
     RecordingAdapter,
     RecordingCfg,
     RecordingResult,
@@ -106,7 +106,6 @@ class ControllerFixture:
         self.state = State(_make_ctx())
         self.registry = Registry()
         self.registry.register("fake", RecordingAdapter)
-        self.registry.register("interactive", InteractiveAdapter)
         self.view = _make_view()
         from zcu_tools.gui.event_bus import BaseEventBus
 
@@ -138,17 +137,6 @@ def cf(qapp, tmp_path) -> Iterator[ControllerFixture]:
     yield fixture
     # Test producers are released before teardown; close drains their queued delivery.
     fixture.ctrl.close(timeout_ms=30_000)
-
-
-def _start_interactive_analysis(cf: ControllerFixture) -> tuple[str, int]:
-    tab_id = cf.ctrl.tab_control.new_tab("interactive")
-    commit_run(
-        cf.state, tab_id, RunPaneState(result=RunRecord(cfg=None, result=object()))
-    )
-    token = cf.ctrl.run_analyze_control.analyze(tab_id, None)
-    cf.view.mount_interactive_analysis.assert_called_once()
-    assert cf.ctrl.run_analyze_control.get_interactive(tab_id) is not None
-    return tab_id, token
 
 
 # ---------------------------------------------------------------------------
@@ -185,37 +173,70 @@ def test_get_project_root_falls_back_to_cwd_when_not_injected(qapp, tmp_path):
 # ---------------------------------------------------------------------------
 
 
+def _open_analysis_tabs(
+    cf: ControllerFixture, analyze: Callable[[], str]
+) -> tuple[str, str]:
+    """Open two tabs with a Run result whose Analyze returns ``analyze()``."""
+
+    def fn(
+        req: AnalyzeRequest[RunRecord[RecordingCfg, RecordingResult], None],
+        *,
+        plots: Plots,
+    ) -> dict[str, str]:
+        return {"value": analyze()}
+
+    cf.registry.register(
+        "analyzed",
+        Adapter(
+            spec=RecordingAdapter.spec,
+            make_form=RecordingAdapter.make_form,
+            run=RecordingAdapter.run,
+            guide=None,
+            analysis=Analysis(fn=fn),
+        ),
+    )
+
+    def open_tab() -> str:
+        tab_id = cf.ctrl.tab_control.new_tab("analyzed")
+        source = RunRecord(cfg=None, result=RecordingResult())
+        commit_run(cf.state, tab_id, RunPaneState(result=source))
+        return tab_id
+
+    return open_tab(), open_tab()
+
+
 def test_close_drains_worker_and_owner_delivery_and_closes_admission(cf):
-    owner_thread = threading.get_ident()
-    delivered: list[tuple[object, int]] = []
-    errors: list[Exception] = []
+    first, second = _open_analysis_tabs(cf, lambda: "result")
+    analyze = cf.ctrl.run_analyze_control.analyze
+    delivered: list[tuple[str, int]] = []
     callback_admission: list[Exception] = []
 
-    def on_done(value: object) -> None:
-        delivered.append((value, threading.get_ident()))
+    def on_interaction(payload: TabInteractionChangedPayload) -> None:
+        if payload.fact is not TabInteractionFact.PRIMARY_ANALYZE_SUCCEEDED:
+            return
+        delivered.append((payload.tab_id, threading.get_ident()))
         try:
-            cf.ctrl.run_background(lambda: "late", delivered.append, errors.append)
+            analyze(second, None)
         except BackgroundAdmissionClosedError as exc:
             callback_admission.append(exc)
 
-    cf.ctrl.run_background(lambda: "result", on_done, errors.append)
-    # The submitted result producer has no blocker and must deliver during close.
+    cf.bus.subscribe(TabInteractionChangedPayload, on_interaction)
+    analyze(first, None)
+    # The submitted analysis has no blocker and must deliver during close.
     cf.ctrl.close(timeout_ms=30_000)
 
-    assert delivered == [("result", owner_thread)]
-    assert errors == []
+    assert delivered == [(first, threading.get_ident())]
+    assert cf.state.get_tab(first).analysis.result == {"value": "result"}
     assert len(callback_admission) == 1
     cf.ctrl.close()
     with pytest.raises(BackgroundAdmissionClosedError):
-        cf.ctrl.run_background(lambda: "new", delivered.append, errors.append)
-    assert delivered == [("result", owner_thread)]
+        analyze(second, None)
+    assert cf.state.get_tab(second).analysis.result is None
 
 
 def test_close_timeout_keeps_admission_closed_and_can_be_retried(cf):
     release = threading.Event()
     started = threading.Event()
-    delivered: list[object] = []
-    errors: list[Exception] = []
 
     def compute() -> str:
         started.set()
@@ -224,21 +245,22 @@ def test_close_timeout_keeps_admission_closed_and_can_be_retried(cf):
             raise RuntimeError("test did not release worker")
         return "finished"
 
-    cf.ctrl.run_background(compute, delivered.append, errors.append)
+    first, second = _open_analysis_tabs(cf, compute)
+    analyze = cf.ctrl.run_analyze_control.analyze
+    analyze(first, None)
     try:
-        # run_background has scheduled compute, which signals entry.
+        # The admitted analysis has scheduled compute, which signals entry.
         assert started.wait(30)
         with pytest.raises(TimeoutError):
             cf.ctrl.close(timeout_ms=0)
-        assert delivered == []
+        assert cf.state.get_tab(first).analysis.result is None
         with pytest.raises(BackgroundAdmissionClosedError):
-            cf.ctrl.run_background(lambda: "new", delivered.append, errors.append)
+            analyze(second, None)
     finally:
         release.set()
     # compute was released in finally and will post its terminal result.
     cf.ctrl.close(timeout_ms=30_000)
-    assert delivered == ["finished"]
-    assert errors == []
+    assert cf.state.get_tab(first).analysis.result == {"value": "finished"}
     cf.ctrl.close()
 
 
@@ -263,42 +285,6 @@ def test_close_tab_removes_from_state(cf):
     tab_id = cf.ctrl.tab_control.new_tab("fake")
     cf.ctrl.tab_control.close_tab(tab_id)
     assert tab_id not in cf.state.tabs
-
-
-# ---------------------------------------------------------------------------
-# cancel_analyze — agent-side teardown of an in-flight interactive analyze
-# (BUG-2: without it, an interactive picker leaves is_analyzing set and the tab
-# can never be closed; run.cancel can't reach the separate analyze handle).
-# ---------------------------------------------------------------------------
-
-
-def test_cancel_analyze_tears_down_picker_and_lets_tab_close(cf):
-    tab_id, _token = _start_interactive_analysis(cf)
-    assert cf.state.is_tab_analyzing(tab_id) is True
-    # is_analyzing makes the tab busy, so closing it is rejected up front.
-    with pytest.raises(RuntimeError, match="busy"):
-        cf.ctrl.tab_control.close_tab(tab_id)
-
-    cancelled = cf.ctrl.run_analyze_control.cancel_analyze(tab_id)
-
-    assert cancelled is True
-    # The View's interactive host is torn down (dual of mount_interactive_analysis).
-    cf.view.unmount_interactive_analysis.assert_called_once_with(
-        tab_id, restore_result=True
-    )
-    # is_analyzing cleared -> the tab is no longer busy and can be closed.
-    assert cf.state.is_tab_analyzing(tab_id) is False
-    cf.ctrl.tab_control.close_tab(tab_id)
-    assert tab_id not in cf.state.tabs
-
-
-def test_cancel_analyze_without_interactive_is_graceful(cf):
-    tab_id = cf.ctrl.tab_control.new_tab("fake")
-    # No interactive analyze in flight -> graceful no-op (still unmounts defensively).
-    assert cf.ctrl.run_analyze_control.cancel_analyze(tab_id) is False
-    cf.view.unmount_interactive_analysis.assert_called_once_with(
-        tab_id, restore_result=True
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -812,7 +798,8 @@ def test_get_adapter_names_includes_fake(cf):
 
 
 def test_get_adapter_names_preserves_injected_order(cf):
-    assert cf.ctrl.get_adapter_names() == ["fake", "interactive"]
+    cf.registry.register("another", RecordingAdapter)
+    assert cf.ctrl.get_adapter_names() == ["fake", "another"]
 
 
 def test_restore_corrupt_file_is_visible_to_user(cf, tmp_path):

@@ -7,8 +7,8 @@ from typing import Annotated, Any, ClassVar, Literal
 
 import numpy as np
 from matplotlib.artist import Artist
+from matplotlib.patheffects import withStroke
 from numpy.typing import NDArray
-from zcu_tools.analysis.fluxdep.line_state import FluxPickAnalysis
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
@@ -20,6 +20,11 @@ from zcu_tools.program.v2 import PulseReadout, Reset, SweepCfg, TimelineBuilder
 
 from zcu_lab.v2.support import live_heatmap, live_line
 from zcu_lab.v2.support.device import set_flux
+from zcu_lab.v2.support.flux_alignment import (
+    FluxAlignOptions,
+    FluxLines,
+    choose_flux_lines,
+)
 
 
 @dataclass(frozen=True)
@@ -229,17 +234,17 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
             signals=signals_buffer.array,
         )
 
-    @staticmethod
-    def plot_pick(
+    def analyze(
+        self,
         source: RunRecord[FluxDepCfg, FluxDepResult],
-        pick: FluxPickAnalysis,
+        options: FluxAlignOptions,
         *,
         plots: Plots,
-    ) -> None:
-        """Overlay the accepted half/integer picks and period on the measured MHz map.
+    ) -> FluxLines:
+        """Draw the measured MHz map and mark the biases that options ask for.
 
-        Use the source's saved bias unit, or label as device units when absent.
-        The caller supplies the already validated pick; this method draws only.
+        The map stays when the alignment fails, and the figure gives the reason.
+        Biases use the source's saved unit, or "device units" without cfg.
         """
         result, cfg = source.result, source.cfg
         unit = (
@@ -247,29 +252,51 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
             if cfg is None or cfg.flux_unit == "native"
             else cfg.flux_unit
         )
-        fig, ax = plots.subplots(num="pick", layout="constrained")
-        fig.suptitle("One-tone flux dependence")
-        ax.set(
-            xlabel=f"Flux bias ({unit})",
-            ylabel="Readout RF frequency (MHz)",
-            title=f"Bias period = {pick.flux_period:.6g} {unit}",
+        # 1. Find both symmetric biases before drawing.
+        found = choose_flux_lines(
+            result.signals,
+            result.values,
+            options,
+            onetone=True,
+            text=lambda bias: f"{bias:.6g} {unit}",
         )
+
+        # 2. Draw the Run map.
+        fig, ax = plots.subplots(num="map", layout="constrained")
+        fig.suptitle("One-tone flux dependence")
+        ax.set(xlabel=f"Flux bias ({unit})", ylabel="Readout RF frequency (MHz)")
         ax.grid(False)
         heatmap = live_heatmap(ax, uniform=False)
         (image,) = heatmap.set(
             result.values, result.freqs, fluxdep_signal2real(result.signals)
         )
         fig.colorbar(image, ax=ax, label="Magnitude of mean IQ (a.u.)")
-        ax.axvline(
-            pick.flux_half,
-            color="red",
-            linestyle="--",
-            label=f"Half-flux bias = {pick.flux_half:.6g} {unit}",
-        )
-        ax.axvline(
-            pick.flux_int,
-            color="blue",
-            linestyle=":",
-            label=f"Integer-flux bias = {pick.flux_int:.6g} {unit}",
-        )
-        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), fontsize=10)
+
+        # 3. Mark both biases, or say why there are none.
+        if found.failure is not None:
+            fig.supxlabel(f"Not aligned: {found.failure}", color="#a02020", fontsize=10)
+        if found.lines is not None:
+            lines = found.lines
+            # A line outside the scan must not rescale the map.
+            ax.set_autoscalex_on(False)
+            ax.set_title(f"Bias period = {lines.flux_period:.6g} {unit}")
+            # The map itself is red and blue, so both lines need a white edge.
+            edge = [withStroke(linewidth=5, foreground="white")]
+            ax.axvline(
+                lines.flux_half,
+                color="red",
+                linestyle="--",
+                linewidth=2.5,
+                path_effects=edge,
+                label=f"Half-flux bias = {lines.flux_half:.6g} {unit}",
+            )
+            ax.axvline(
+                lines.flux_int,
+                color="blue",
+                linestyle=":",
+                linewidth=2.5,
+                path_effects=edge,
+                label=f"Integer-flux bias = {lines.flux_int:.6g} {unit}",
+            )
+            ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), fontsize=10)
+        return found

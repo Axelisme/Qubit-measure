@@ -72,3 +72,38 @@ def test_interactive_lines_ignores_loss_axes_motion() -> None:
 
     assert picker.get_positions(finish=False) == before
     picker.finish_interactive()
+
+
+def test_interactive_lines_align_one_line_and_explain_the_other() -> None:
+    signals, devs, freqs = _spectrum()
+    picker = InteractiveLines(signals, devs, freqs, flux_half=-0.2, flux_int=2.0)
+    try:
+        assert picker.align_signal_dropdown.value == "iq"
+
+        picker.auto_align_button.click()
+
+        half, integer = picker.get_positions(finish=False)
+        assert half == pytest.approx(0.0, abs=0.1)
+        assert integer == 2.0
+        assert "no clear mirror symmetry for integer flux" in picker.status_text.value
+    finally:
+        picker.finish_interactive()
+
+
+def test_interactive_lines_align_on_magnitude_despite_phase_drift() -> None:
+    signals, devs, freqs = _spectrum()
+    drifting = (1 - 0.5 * signals) * np.exp(1j * devs[:, None])
+    picker = InteractiveLines(
+        drifting, devs, freqs, flux_half=-0.2, flux_int=2.0, onetone=True
+    )
+    try:
+        picker.auto_align_button.click()
+        assert picker.get_positions(finish=False) == (-0.2, 2.0)
+
+        picker.align_signal_dropdown.value = "magnitude"
+        assert not picker.only_use_magnitude
+        picker.auto_align_button.click()
+
+        assert picker.get_positions(finish=False)[0] == pytest.approx(0.0, abs=0.1)
+    finally:
+        picker.finish_interactive()

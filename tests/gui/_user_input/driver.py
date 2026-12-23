@@ -651,9 +651,11 @@ class ComponentDriver:
 
         The synchronous opener must show a new non-native modal QFileDialog with
         an exact, unique chooser_title (parent optional) and visible fileNameEdit.
-        For a relative path, match cwd to its initial directory. Hidden parents are
-        unsupported. Before clicking, a missing path raises FileNotFoundError and a
-        non-file ValueError. Prefer on-screen opener matches. Unavailable openers
+        For a relative path, match cwd to its initial directory. Before clicking, a
+        missing path raises FileNotFoundError and a non-file ValueError. A path
+        through a dot directory that the open dialog is not in raises ValueError,
+        because Qt may never list that folder and then keeps Open disabled.
+        Prefer on-screen opener matches. Unavailable openers
         are no-ops. If given, save evidence as PNG before typing (OSError on failure).
         Missing/ambiguous controls, no chooser or unfinished delivery raise LookupError.
         The 30-second watchdog raises TimeoutError after opener unwind. Failure
@@ -693,6 +695,7 @@ class ComponentDriver:
         # Flush already-posted focus events so Ctrl+A reaches the filename field.
         QApplication.processEvents()
         check()
+        menus.require_listable(dialog, path)
         chooser = ComponentDriver(dialog)
         if evidence is not None:
             chooser.screenshot(evidence)

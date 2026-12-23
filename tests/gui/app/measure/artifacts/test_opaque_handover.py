@@ -160,6 +160,12 @@ def test_registered_opaque_handle_acquires_analyzes_and_hands_over_items(
     assert metadata_from_container(stored).run_id == metadata.run_id
     assert metadata_from_container(stored).snapshot == metadata.snapshot
     assert all(item.status == "saved" and item.output.path.is_file() for item in other)
+    point_figures = [
+        item.output.path for item in other if "points" in item.output.path.parts
+    ]
+    assert [path.parts[path.parts.index("points") + 1] for path in point_figures] == [
+        "p"
+    ], "Outputs belong to the Run's point, not the point selected at Save"
     assert json.loads(
         next(
             item.output.path for item in other if item.output.format == "json"

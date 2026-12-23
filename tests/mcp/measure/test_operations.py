@@ -156,7 +156,6 @@ def test_status_indexes_gui_operations_and_session_executions(
     for index in range(analysis_count):
         replies["tab.analyze"] = {
             "operation_id": 71 + index,
-            "interactive": False,
             "params": {},
             "invalidated_on_success": [],
         }

@@ -45,7 +45,8 @@ def test_threshold_action_result_and_full_undo(plugin, threshold):
     assert session.undo() == seed
     assert session.redo() == low
     assert seed.threshold == 1.0
-    result = plugin.finish(session)
+    result = plugin.build_result(session.snapshot())
+    session.close_input()
     np.testing.assert_array_equal(result.dev_values, low_points.dev_values)
     np.testing.assert_array_equal(result.freqs, low_points.freqs)
     with pytest.raises(FailedPreconditionError):
@@ -89,6 +90,6 @@ def test_empty_result_and_captured_inputs(plugin, onetone_controller):
     after = analyze_onetone_pick(plugin.inputs, session.snapshot())
     np.testing.assert_array_equal(after.dev_values, before.dev_values)
     plugin.set_threshold.execute(session, 5.0)
-    empty = plugin.finish(session)
+    empty = plugin.build_result(session.snapshot())
     assert empty.dev_values.size == 0
     assert empty.freqs.size == 0

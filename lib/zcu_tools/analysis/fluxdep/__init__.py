@@ -7,16 +7,20 @@ owning duplicated domain rules.
 
 from __future__ import annotations
 
-from .line_picker import (
-    TwoLinePicker,
-    find_best_mirror_position,
-    fold_initial_lines,
+from .alignment import (
+    ALIGN_SIGNAL_LABELS,
+    FluxAlignment,
+    align_flux,
+    align_spectrum,
+    alignment_map,
 )
+from .line_picker import TwoLinePicker
 from .line_state import (
+    AlignSignal,
     FluxPickInputs,
     FluxPickState,
-    align_lines,
     find_common_mirror_position,
+    fold_initial_lines,
     mirror_loss_at,
     move_line,
     swap_lines,
@@ -58,13 +62,17 @@ __all__ = [
     "FluxPickInputs",
     "FluxPickState",
     "TwoLinePicker",
-    "align_lines",
+    "ALIGN_SIGNAL_LABELS",
+    "AlignSignal",
+    "FluxAlignment",
+    "align_flux",
+    "align_spectrum",
+    "alignment_map",
     "cast2real_and_norm",
     "contrast_limits",
     "detect_peaks",
     "diff_mirror",
     "downsample_points",
-    "find_best_mirror_position",
     "find_common_mirror_position",
     "fold_initial_lines",
     "max_dispersion_freq_index",

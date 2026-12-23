@@ -253,3 +253,72 @@ def test_file_chooser_reports_interrupted_filename_input(
     finally:
         scope.close()
         other_window.close()
+
+
+def test_file_chooser_accepts_a_path_through_a_parent_directory(
+    surface, make_chooser, tmp_path, qapp
+) -> None:
+    (tmp_path / "scans").mkdir()
+    (tmp_path / "scan.h5").write_bytes(b"synthetic native file")
+    target = make_chooser("Open native data", surface)
+    button = QPushButton("Choose file")
+    surface.setCentralWidget(button)
+    qapp.processEvents()
+
+    def open_chooser() -> None:
+        target.open()
+        qapp.processEvents()
+
+    scope = LifetimeScope()
+    try:
+        scope.connect(button.clicked, open_chooser)
+        _user_input.ComponentDriver(surface).choose_file(
+            "Choose file",
+            tmp_path / "scans" / ".." / "scan.h5",
+            chooser_title="Open native data",
+        )
+    finally:
+        scope.close()
+
+    assert target.result() == QDialog.DialogCode.Accepted
+
+
+@pytest.mark.parametrize("dialog_inside", [False, True], ids=["outside", "inside"])
+def test_file_chooser_rejects_a_hidden_directory_the_dialog_is_not_in(
+    surface, make_chooser, tmp_path, qapp, dialog_inside
+) -> None:
+    folder = tmp_path / ".hidden" / "scans"
+    folder.mkdir(parents=True)
+    native = folder / "scan.h5"
+    native.write_bytes(b"synthetic native file")
+    target = make_chooser("Open native data", surface)
+    if dialog_inside:
+        target.setDirectory(str(folder.parent))
+    button = QPushButton("Choose file")
+    surface.setCentralWidget(button)
+    qapp.processEvents()
+
+    def open_chooser() -> None:
+        target.open()
+        qapp.processEvents()
+
+    def choose() -> None:
+        _user_input.ComponentDriver(surface).choose_file(
+            "Choose file", native, chooser_title="Open native data"
+        )
+
+    scope = LifetimeScope()
+    try:
+        scope.connect(button.clicked, open_chooser)
+        if dialog_inside:
+            choose()
+        else:
+            with pytest.raises(ValueError, match=r"\.hidden"):
+                choose()
+    finally:
+        scope.close()
+
+    accepted = (
+        QDialog.DialogCode.Accepted if dialog_inside else QDialog.DialogCode.Rejected
+    )
+    assert target.result() == accepted

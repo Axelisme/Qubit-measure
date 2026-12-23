@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import replace
 from typing import Any, Literal
 
@@ -13,18 +12,16 @@ from matplotlib.image import NonUniformImage
 from matplotlib.lines import Line2D
 from numpy.typing import NDArray
 
+from zcu_tools.analysis.fluxdep.alignment import align_spectrum, alignment_map
 from zcu_tools.analysis.fluxdep.line_state import (
+    AlignSignal,
     FluxLineRole,
     FluxPickInputs,
     FluxPickState,
-    align_lines,
     fold_initial_lines,
     mirror_loss_at,
     move_line,
     require_distinct_lines,
-)
-from zcu_tools.analysis.fluxdep.line_state import (
-    find_best_mirror_position as find_best_mirror_position,
 )
 from zcu_tools.analysis.fluxdep.processing import (
     cast2real_and_norm,
@@ -37,12 +34,6 @@ _LOSS_REFRESH_MS = 120
 # positions (pickers, previews, PNGs) uses them, so the lines read the same.
 HALF_FLUX_COLOR = "red"
 INTEGER_FLUX_COLOR = "blue"
-
-
-def _fixed_decimals(dev_values: NDArray[np.float64]) -> int:
-    """Decimal places that still resolve one device-axis step in fixed point."""
-    step = abs(float(dev_values[-1] - dev_values[0])) / (len(dev_values) - 1)
-    return max(0, -math.floor(math.log10(step))) + 1
 
 
 class TwoLinePicker:
@@ -59,6 +50,7 @@ class TwoLinePicker:
         flux_half: float | None = None,
         flux_int: float | None = None,
         force_magnitude: bool = False,
+        align_signal: AlignSignal = "iq",
         onetone: bool = False,
     ) -> None:
         """Draw the spectrum and the two lines into the empty figure.
@@ -72,8 +64,8 @@ class TwoLinePicker:
         ``onetone_background`` (dark dip on white,
         like the OneTone sample picker) and keeps it when the projection
         changes. Otherwise the main image shows the projection that
-        magnitude-only mode selects. Mirror loss and auto-align always compare
-        the complex signals.
+        magnitude-only mode selects. Mirror loss and auto_align compare what
+        align_signal selects in alignment_map, whatever the main image shows.
         """
         self._figure = figure
         self._onetone = onetone
@@ -83,13 +75,16 @@ class TwoLinePicker:
         self._freqs = self._inputs.freqs
         half, integer = fold_initial_lines(self._dev_values, flux_half, flux_int)
         self._state = FluxPickState(
-            flux_half=half, flux_int=integer, magnitude_only=force_magnitude
+            flux_half=half,
+            flux_int=integer,
+            magnitude_only=force_magnitude,
+            align_signal=align_signal,
         )
+        self._compared = alignment_map(self._signals, align_signal, onetone=onetone)
         self._real_signals = cast2real_and_norm(
             self._signals, use_phase=not self._state.magnitude_only
         )
         self._min_flux_dist = self._inputs.min_distance
-        self._decimals = _fixed_decimals(self._dev_values)
         self._picked: Line2D | None = None
 
         self._init_plots()
@@ -108,6 +103,10 @@ class TwoLinePicker:
     @property
     def magnitude_only(self) -> bool:
         return self._state.magnitude_only
+
+    @property
+    def align_signal(self) -> AlignSignal:
+        return self._state.align_signal
 
     @property
     def selected_role(self) -> Literal["half", "integer"] | None:
@@ -130,11 +129,11 @@ class TwoLinePicker:
 
     def info_text(self) -> str:
         """Half / integer / period in device units, fixed point at axis resolution."""
-        digits = self._decimals
+        text = self._inputs.position_text
         return (
-            f"half flux: {self.flux_half:.{digits}f}\n"
-            f"integer flux: {self.flux_int:.{digits}f}\n"
-            f"flux period: {self.period():.{digits}f}"
+            f"half flux: {text(self.flux_half)}\n"
+            f"integer flux: {text(self.flux_int)}\n"
+            f"flux period: {text(self.period())}"
         )
 
     def _init_plots(self) -> None:
@@ -220,7 +219,7 @@ class TwoLinePicker:
         self._int_line.set_xdata([self.flux_int])
 
     def _update_loss_view(self, x: float, y: float) -> None:
-        loss, mean_loss = mirror_loss_at(self._dev_values, self._signals, x)
+        loss, mean_loss = mirror_loss_at(self._dev_values, self._compared, x)
         self._set_background_data(self._loss_im, loss)
         self._loss_im.autoscale()
 
@@ -334,6 +333,10 @@ class TwoLinePicker:
         self.clear_selection()
         if state.magnitude_only != self._state.magnitude_only:
             self._project(magnitude_only=state.magnitude_only)
+        if state.align_signal != self._state.align_signal:
+            self._compared = alignment_map(
+                self._signals, state.align_signal, onetone=self._onetone
+            )
         self._state = state
         self._apply_line_positions()
         center_y = 0.5 * (self._freqs[0] + self._freqs[-1])
@@ -343,6 +346,10 @@ class TwoLinePicker:
         self.clear_selection()
         self._state = replace(self._state, magnitude_only=bool(on))
         self._project(magnitude_only=bool(on))
+
+    def set_align_signal(self, align_signal: AlignSignal) -> None:
+        """Select what alignment compares and redraw the half line's mirror loss."""
+        self.show_state(replace(self._state, align_signal=align_signal))
 
     def _project(self, *, magnitude_only: bool) -> None:
         """Recompute the displayed projection; redraw it unless OneTone."""
@@ -357,12 +364,6 @@ class TwoLinePicker:
         """Exchange line positions and clear selection; reject coincident lines."""
         self._set_lines(self.flux_int, self.flux_half)
         self.clear_selection()
-
-    def compute_aligned_positions(self) -> tuple[float, float]:
-        """Mirror-loss-minimising positions without mutating artists."""
-
-        candidate = align_lines(self._state, self._dev_values, self._signals)
-        return candidate.flux_half, candidate.flux_int
 
     def apply_positions(self, flux_half: float, flux_int: float) -> None:
         """Set finite, distinct device-axis positions and refresh line and loss artists.
@@ -379,6 +380,20 @@ class TwoLinePicker:
         self._state = replace(self._state, flux_half=half, flux_int=integer)
         self._apply_line_positions()
 
-    def auto_align(self) -> None:
-        """Apply mirror-aligned positions; raise ValueError if lines would coincide."""
-        self.apply_positions(*self.compute_aligned_positions())
+    def auto_align(self) -> tuple[str, ...]:
+        """Move each line to its symmetric position; return why any line stayed.
+
+        Both lines align as align_spectrum describes. Neither moves if they would
+        meet; see FluxAlignment.apply_to.
+        """
+        found = align_spectrum(
+            self._signals,
+            self._dev_values,
+            self._state,
+            onetone=self._onetone,
+            text=self._inputs.position_text,
+        )
+        moved, reasons = found.apply_to(self._state)
+        if moved != self._state:
+            self.apply_positions(moved.flux_half, moved.flux_int)
+        return reasons

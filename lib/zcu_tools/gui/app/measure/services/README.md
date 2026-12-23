@@ -23,7 +23,7 @@
 
 [`LoadService`](load.py) 核對檔內 experiment tag 符合接收 tab 的 adapter，才交 spec 還原 opaque `RunRecord`。可以從任意位置開檔，不拿目前 entry／point 補值，也不新增 Run token 或採集歷史。[ADR-0063〈歷史 Load 與 cfg 版本〉](../../../../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)管持久資料與 Form 的分界。從 [Results browser](../results.md#results-browser) 開啟時，先由索引核對路徑。
 
-Load 以檔內 metadata 和 `parameter_snapshot` 還原分析來源。無快照用不含 general、target 或 storage 的空參數，讓分析可用自己的預設；壞快照回含檔名的 `LoadDataError`，保留舊 pane。Load 不先驗完整 RunMetadata；讀 `run_id`、`experiment` 或 `device_snapshot` 不受不相關欄位缺漏影響。Analyze／Interactive 固定 detached metadata 並交 reader 給 draft；Post 沿用 Primary 的 reader，驗證時機見 [Captured device evidence](../writeback/README.md#captured-device-evidence)。晚開 Analyze、Post 或 Writeback 仍取已提交結果的來源；沒有參數來源也不回退到 live session。
+Load 以檔內 metadata 和 `parameter_snapshot` 還原分析來源。無快照用不含 general、target 或 storage 的空參數，讓分析可用自己的預設；壞快照回含檔名的 `LoadDataError`，保留舊 pane。Load 不先驗完整 RunMetadata；讀 `run_id`、`experiment` 或 `device_snapshot` 不受不相關欄位缺漏影響。Analyze 固定 detached metadata 並交 reader 給 draft；Post 沿用 Primary 的 reader，驗證時機見 [Captured device evidence](../writeback/README.md#captured-device-evidence)。晚開 Analyze、Post 或 Writeback 仍取已提交結果的來源；沒有參數來源也不回退到 live session。
 
 Run 通過 admission、啟動前的 gate 檢查後先清理舊 pane；這和失敗時不發布新 record 是兩件事。Run、Load、Analyze 和 Post 用同一 [輸出 planner](../artifacts/README.md#輸出規劃)。歷史命名欄位的 `MetadataFieldError` 只略過預覽；其他 planner 例外經 `OutputPlanningError` 交回 producer。Load 拋回原例外並保留舊 pane；Run 發布沒有輸出預排的新結果，終局見下節。Analyze／Post 記 log 並重試不含規劃的提交，成功才標 `finished`。這不涵蓋展開個別產物路徑時的錯誤。
 
@@ -44,8 +44,6 @@ Run 用自己的 `stop_requested` 記下 GUI Stop 和被接受的 scope cancel�
 ## 取消
 
 [`OperationControlFacet`](operation_control.py) 直接呼叫 live handle 的取消 hook，不逐個問 service。無 hook 拋 `FailedPreconditionError`，reason 為 `not_cancellable`；已保留的成功或取消終局回原狀態，失敗終局拒絕並附 `operation_failed`。未知或淘汰的 handle 拋 `KeyError`，RPC 投影為 `unknown_op`。Run 與 device setup 合作停止；沒有取消點的 connect 不會中斷。
-
-互動 Analyze 取消時先在 owner thread 呼叫已登記的 unmount，恢復已提交的呈現，再處置 session 和 plots。沒有 callback 就直接處置。卸載失敗只記 log，仍清理並交付 `cancelled`。互動 app 與 frontend 的分界見 [ADR-0067〈Adapter capability 與事件〉](../../../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)。
 
 ## 共用資源與相鄰 owners
 

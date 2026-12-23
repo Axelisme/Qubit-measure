@@ -63,15 +63,11 @@ class CrossSelectionPlugin(PluginDefinition[CrossSelectionState, CrossSelectionR
         erase = self._fill_action(read_inputs, select=False)
         restore = self._fill_action(read_inputs, select=True)
 
-        def can_finish(state: CrossSelectionState) -> None:
-            analyze_cross_selection(read_inputs(), state)
-
         PluginDefinition.__init__(
             self,
             plugin_id="cross_selection",
             seed=seed,
             commands=(),
-            can_finish=can_finish,
             build_result=lambda state: analyze_cross_selection(read_inputs(), state),
         )
         object.__setattr__(self, "stroke", stroke)

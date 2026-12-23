@@ -1,4 +1,4 @@
-"""Shared device-axis line picking for measure and fluxdep owners."""
+"""Device-axis line picking for the Fluxdep GUI."""
 
 from __future__ import annotations
 
@@ -7,10 +7,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from typing import Generic, TypedDict, TypeVar
 
+from zcu_tools.analysis.fluxdep.alignment import FluxAlignment, align_spectrum
 from zcu_tools.analysis.fluxdep.line_state import (
     FluxPickInputs,
     FluxPickState,
-    align_lines,
     move_line,
     require_distinct_lines,
 )
@@ -19,7 +19,7 @@ from zcu_tools.gui.interactive.plugin import Action, Command, PluginDefinition
 from zcu_tools.gui.interactive.session import Session
 from zcu_tools.gui.remote.errors import RemoteError
 from zcu_tools.gui.remote.param_spec import JsonType, ParamSpec, validate_params
-from zcu_tools.gui.session.ports import BackgroundError
+from zcu_tools.gui.session.ports import BackgroundError, OwnerScheduler
 
 R = TypeVar("R")
 logger = logging.getLogger(__name__)
@@ -29,7 +29,8 @@ class FluxPickInfo(TypedDict):
     """Worker facts separate from the committed line state.
 
     alignment_busy is true while the alignment worker has not settled.
-    alignment_error is the latest failure message, or None when no failure exists.
+    alignment_error says why the latest Auto Align failed or left a line in place,
+    one reason per line of text. It is None otherwise and after the next commit.
     """
 
     alignment_busy: bool
@@ -65,12 +66,14 @@ class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
         inputs: FluxPickInputs,
         seed: FluxPickState,
         *,
+        onetone: bool = False,
         build_result: Callable[[FluxPickState], R],
     ) -> None:
-        """Capture inputs and seed; validate line separation before terminal build.
+        """Capture inputs and seed.
 
-        build_result converts accepted state to the app result after input closes.
-        Its failure leaves input closed. Commands are move_line(role, position)
+        onetone marks a OneTone resonator spectrum, which decides how alignment
+        takes the magnitude (see alignment_map).
+        build_result converts a committed state to the app result. Commands are move_line(role, position)
         without pointer clamping, set_conjugate(enabled), swap_lines() and
         auto_align().
         """
@@ -127,29 +130,39 @@ class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
             plugin_id="flux_pick",
             seed=seed,
             commands=(
-                Command("move_line", move_params, move_command),
-                Command("set_conjugate", conjugate_params, conjugate_command),
-                Command("swap_lines", (), swap_command),
+                Command("move_line", move_command),
+                Command("set_conjugate", conjugate_command),
+                Command("swap_lines", swap_command),
                 Command[FluxPickState](
                     "auto_align",
-                    (),
                     lambda session, _params: self.start_alignment(session),
                 ),
             ),
-            can_finish=_require_finishable,
             build_result=build_result,
         )
         object.__setattr__(self, "inputs", inputs)
         object.__setattr__(self, "actions", actions)
+        object.__setattr__(self, "_onetone", onetone)
         object.__setattr__(self, "_alignment_busy", False)
         object.__setattr__(self, "_alignment_error", None)
         object.__setattr__(self, "_alignment_listeners", {})
         object.__setattr__(self, "_next_listener", 0)
 
+    _onetone: bool
     _alignment_busy: bool
     _alignment_error: str | None
     _alignment_listeners: dict[int, Callable[[bool, str | None], None]]
     _next_listener: int
+
+    def open(self, owner: OwnerScheduler) -> Session[FluxPickState]:
+        """Open one session whose commits also clear alignment_error."""
+        session = super().open(owner)
+
+        def clear_error() -> None:
+            object.__setattr__(self, "_alignment_error", None)
+
+        session.subscribe(clear_error)
+        return session
 
     @property
     def alignment_busy(self) -> bool:
@@ -188,7 +201,8 @@ class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
 
         FailedPreconditionError rejects terminal input, an unbound runner or a
         second worker. Submission errors propagate after clearing busy status.
-        Completion commits against the latest state on the owner loop.
+        Completion moves each aligned line of the latest state on the owner loop,
+        in one Undo step; alignment_error explains a line that stayed.
         """
         session.ensure_input_open()
         if self._alignment_busy:
@@ -198,17 +212,14 @@ class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
         object.__setattr__(self, "_alignment_error", None)
         self._notify_alignment()
 
-        def settle(error: BackgroundError | None = None) -> None:
+        def settle(message: str | None = None) -> None:
             object.__setattr__(self, "_alignment_busy", False)
-            object.__setattr__(self, "_alignment_error", str(error) if error else None)
-            if error is not None:
-                logger.warning("interactive alignment failed: %s", error)
+            object.__setattr__(self, "_alignment_error", message)
             self._notify_alignment()
 
-        def compute() -> FluxPickState:
-            half, integer = self.calculate_alignment(captured)
-            # A nominal carrier preserves types across the runner's object boundary.
-            return replace(captured, flux_half=half, flux_int=integer)
+        def fail(error: BackgroundError) -> None:
+            logger.warning("interactive alignment failed: %s", error)
+            settle(str(error))
 
         def on_done(value: object) -> None:
             try:
@@ -217,28 +228,38 @@ class SharedFluxPickPlugin(PluginDefinition[FluxPickState, R], Generic[R]):
                 settle()
                 return
             try:
-                if not isinstance(value, FluxPickState):
-                    raise TypeError("alignment worker must return FluxPickState")
-                self.actions.set_lines.execute(
-                    session, (value.flux_half, value.flux_int)
-                )
+                if not isinstance(value, FluxAlignment):
+                    raise TypeError("alignment worker must return FluxAlignment")
+                latest = session.snapshot()
+                moved, reasons = value.apply_to(latest)
+                if moved != latest:
+                    self.actions.set_lines.execute(
+                        session, (moved.flux_half, moved.flux_int)
+                    )
             except Exception as exc:
                 logger.exception("interactive alignment delivery failed")
-                settle(exc)
+                fail(exc)
             else:
-                settle()
+                settle("\n".join(reasons) or None)
 
         try:
-            self.run_background(compute, on_done, settle)
+            self.run_background(
+                lambda: self.calculate_alignment(captured), on_done, fail
+            )
         except Exception as exc:
-            settle(exc)
+            fail(exc)
             raise
         return captured
 
-    def calculate_alignment(self, state: FluxPickState) -> tuple[float, float]:
-        """Compute half/integer device positions from the complex inputs, without writes."""
-        aligned = align_lines(state, self.inputs.dev_values, self.inputs.signals)
-        return aligned.flux_half, aligned.flux_int
+    def calculate_alignment(self, state: FluxPickState) -> FluxAlignment:
+        """Align the captured spectrum near the lines of state, without writes."""
+        return align_spectrum(
+            self.inputs.signals,
+            self.inputs.dev_values,
+            state,
+            onetone=self._onetone,
+            text=self.inputs.position_text,
+        )
 
 
 def _validate_command(
@@ -248,13 +269,6 @@ def _validate_command(
         return validate_params(specs, params)
     except RemoteError as exc:
         raise InvalidInputError(str(exc)) from exc
-
-
-def _require_finishable(state: FluxPickState) -> None:
-    try:
-        require_distinct_lines(state.flux_half, state.flux_int)
-    except ValueError as exc:
-        raise FailedPreconditionError(str(exc)) from exc
 
 
 def _set_conjugate(state: FluxPickState, enabled: object) -> FluxPickState:

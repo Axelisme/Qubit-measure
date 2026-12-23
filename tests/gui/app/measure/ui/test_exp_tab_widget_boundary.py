@@ -16,7 +16,6 @@ from qtpy.QtWidgets import (
     QLineEdit,
     QPushButton,
     QTabWidget,
-    QWidget,
 )
 from zcu_tools.experiment.artifacts import ArtifactRef
 from zcu_tools.gui.app.measure.adapter import (
@@ -31,25 +30,20 @@ from zcu_tools.gui.app.measure.services import (
     TabAction,
     create_persistence_caretaker,
 )
-from zcu_tools.gui.app.measure.services.pane_commit import commit_analysis
-from zcu_tools.gui.app.measure.state import AnalysisPaneState
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
-from zcu_tools.gui.app.measure.ui.interactive_frontend import InteractiveFrontend
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.plotting.figures import FigureCollection
-from zcu_tools.plotting.plots import NonPresentingHost, Plots
 
 from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._native_save_support import (
     NativeSaveSession,
-    PaneParams,
-    PaneSummary,
 )
 from tests.gui.app.measure.ui._main_window_fakes import (
     editor_wiring_ctrl,
     make_tab_snapshot,
     mock_ctrl,
+    new_tab_button,
     tab_pane_tabs,
 )
 from tests.gui.widgets.form._text_input import commit_text
@@ -727,98 +721,49 @@ def test_prepare_run_container_clears_run_and_downstream_figures(
         assert tab.get_current_figure_for_pane(pane) is None
 
 
-class _Interactive(InteractiveFrontend):
-    def __init__(self) -> None:
-        super().__init__()
-        self.stopped = False
-        self.read_only = False
-        self._preview_active = True
-        self._figure = Figure()
-
-    @property
-    def figure(self) -> Figure:
-        return self._figure
-
-    @property
-    def preview_active(self) -> bool:
-        return self._preview_active
-
-    def set_read_only(self, *, read_only: bool) -> None:
-        self.read_only = read_only
-
-    def cancel_preview(self) -> None:
-        self._preview_active = False
-
-    def teardown(self) -> None:
-        self.stopped = True
-
-
-class _SelectedInteractive(_Interactive):
-    """A frontend type selected for removal while other frontends remain."""
-
-
-class _RecordingInteractive(_Interactive):
-    """Record authority projections delivered to a mounted plugin view."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.read_only_changes: list[bool] = []
-
-    def set_read_only(self, *, read_only: bool) -> None:
-        self.read_only_changes.append(read_only)
-
-
-def test_unmounted_interactive_frontend_stops_authority_projection(
+def test_closed_tab_is_left_out_of_later_authority_changes(
     live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    _session, ctrl, window, tab_id = live_ui
-    widget = _RecordingInteractive()
-    window.mount_interactive_analysis(tab_id, lambda _env: widget)
-    assert widget.read_only_changes == [False]
+    _session, ctrl, window, _tab_id = live_ui
+    closed = ctrl.tab_control.new_tab("saving")
+    window.add_tab_widget(closed, "saving")
+    assert new_tab_button(window).isEnabled()
 
-    window.unmount_interactive_analysis(tab_id)
-    ctrl.control_identity.connect("agent", "retired-view-check", "owner")
+    ctrl.tab_control.close_tab(closed)
+    window.remove_tab_widget(closed)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    ctrl.control_identity.connect("agent", "closed-tab-check", "owner")
 
-    assert widget.stopped is True
-    assert widget.read_only_changes == [False]
+    assert not new_tab_button(window).isEnabled()
+    assert "control status listener failed" not in caplog.text
 
 
-@pytest.mark.parametrize(
-    "retirement", ["close_tab", "window_close", "runtime_shutdown"]
-)
-def test_retired_view_stops_authority_projection(
+@pytest.mark.parametrize("retirement", ["window_close", "runtime_shutdown"])
+def test_retired_window_stops_authority_projection(
     live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
     retirement: str,
 ) -> None:
     _session, ctrl, _fixture_window, _fixture_tab = live_ui
     ctrl.attach_caretaker(create_persistence_caretaker(ctrl))
-    tab_id = ctrl.tab_control.new_tab("saving")
     dialogs = RecordingDialogPresenter(destructive_answers=[True, True])
     window = MainWindow(ctrl, templates=lambda: {}, dialog_presenter=dialogs)
-    window.add_tab_widget(tab_id, "saving")
     window.show()
-    widget = _RecordingInteractive()
-    window.mount_interactive_analysis(tab_id, lambda _env: widget)
-    assert widget.read_only_changes == [False]
+    button = new_tab_button(window)
+    assert button.isEnabled()
     try:
-        if retirement == "close_tab":
-            ctrl.tab_control.close_tab(tab_id)
-        elif retirement == "window_close":
+        if retirement == "window_close":
             window.close()
-            QCoreApplication.processEvents()
-            assert not window.isVisible()
         else:
             window.request_shutdown()
-            QCoreApplication.processEvents()
-            assert not window.isVisible()
+        QCoreApplication.processEvents()
+        assert not window.isVisible()
 
         ctrl.control_identity.connect("agent", "retired-view-check", "owner")
 
-        assert widget.read_only_changes == [False]
+        assert button.isEnabled()
     finally:
         ctrl.abort_shutdown()
-        if ctrl.tab_control.has_tab(tab_id):
-            ctrl.tab_control.close_tab(tab_id)
         window.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
@@ -856,127 +801,3 @@ def test_application_quit_stops_authority_projection(tmp_path: Path) -> None:
                 except subprocess.TimeoutExpired:
                     child.kill()
                     child.wait(timeout=5)
-
-
-def test_interactive_widget_lifecycle_is_owned_by_tab(
-    live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
-) -> None:
-    _session, _ctrl, window, tab_id = live_ui
-    tab = _tab(window, tab_id)
-    first = _SelectedInteractive()
-    second = _SelectedInteractive()
-    unrelated = _Interactive()
-    for widget in (first, second, unrelated):
-        tab.mount_interactive_widget(widget)
-    assert tab.interactive_frontend() is unrelated
-
-    tab.unmount_interactive_widgets(_SelectedInteractive)
-    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-
-    assert tab.get_current_figure_for_pane("analysis") is None
-    remaining = tab.findChildren(_Interactive)
-    assert first not in remaining and second not in remaining
-    assert unrelated in remaining
-    tab.mount_interactive_widget(unrelated)
-    assert tab.interactive_frontend() is unrelated
-    tab.unmount_interactive_widgets(_Interactive)
-    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
-    assert not tab.findChildren(_Interactive)
-    assert tab.get_current_figure_for_pane("analysis") is None
-
-
-@pytest.mark.parametrize("failure_stage", ["factory", "mount"])
-def test_interactive_setup_failure_clears_stale_figure_and_cleans_widget(
-    live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
-    monkeypatch: pytest.MonkeyPatch,
-    failure_stage: str,
-) -> None:
-    _session, ctrl, window, tab_id = live_ui
-    tab = _tab(window, tab_id)
-    figures = FigureCollection()
-    figures.adopt("stale", Figure())
-    figures.seal()
-    tab.show_analysis_figures(figures)
-    assert tab.get_current_figure_for_pane("analysis") is figures["stale"]
-    captured = tab.get_analysis_container()
-    widget = _Interactive()
-    if failure_stage == "mount":
-
-        def fail_mount(_widget: QWidget) -> None:
-            raise RuntimeError("mount failed")
-
-        monkeypatch.setattr(tab, "mount_interactive_widget", fail_mount)
-
-    def frontend_factory(env: Controller) -> InteractiveFrontend:
-        assert env is ctrl
-        if failure_stage == "factory":
-            raise RuntimeError("factory failed")
-        return widget
-
-    with pytest.raises(RuntimeError, match=failure_stage):
-        window.mount_interactive_analysis(tab_id, frontend_factory)
-
-    assert tab.get_current_figure_for_pane("analysis") is None
-    assert tab.get_analysis_container() is captured
-    if failure_stage == "mount":
-        assert widget.stopped is True
-
-
-def test_interactive_mount_and_unmount_quiesce_frontend(
-    live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
-) -> None:
-    _session, _ctrl, window, tab_id = live_ui
-    tab = _tab(window, tab_id)
-    captured = tab.get_analysis_container()
-    widget = _Interactive()
-
-    window.mount_interactive_analysis(tab_id, lambda _env: widget)
-    assert tab.get_analysis_container() is captured
-    assert widget in tab.findChildren(_Interactive)
-    assert tab.interactive_frontend() is widget
-    window.unmount_interactive_analysis(tab_id)
-    assert widget.stopped is True
-    assert tab.get_current_figure_for_pane("analysis") is None
-    assert tab.get_analysis_container() is captured
-
-
-def test_mounted_interactive_view_exposes_figure_and_discardable_preview(
-    live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
-) -> None:
-    _session, _ctrl, window, tab_id = live_ui
-    widget = _Interactive()
-    window.mount_interactive_analysis(tab_id, lambda _env: widget)
-
-    assert window.interactive_presentation(tab_id) == (widget.figure, True)
-    window.discard_interactive_preview(tab_id)
-    assert window.interactive_presentation(tab_id) == (widget.figure, False)
-    window.unmount_interactive_analysis(tab_id)
-    assert window.interactive_presentation(tab_id) is None
-
-
-def test_interactive_success_restores_committed_figure_in_analysis_pane(
-    live_ui: tuple[NativeSaveSession, Controller, MainWindow, str],
-) -> None:
-    session, ctrl, window, tab_id = live_ui
-    tab = _tab(window, tab_id)
-    widget = _Interactive()
-    plots = Plots(NonPresentingHost())
-    committed_figure, _axes = plots.subplots(num="fit")
-    plots.finish(present=False)
-    commit_analysis(
-        session.state,
-        tab_id,
-        AnalysisPaneState(result=PaneSummary(), plots=plots, params=PaneParams()),
-    )
-    window.refresh_tab_figure(tab_id, ctrl.tab_control.get_tab_snapshot(tab_id))
-    assert tab.get_current_figure_for_pane("analysis") is committed_figure
-    captured = tab.get_analysis_container()
-
-    window.mount_interactive_analysis(tab_id, lambda _env: widget)
-    assert tab.get_current_figure_for_pane("analysis") is widget.figure
-    window.unmount_interactive_analysis(tab_id, restore_result=True)
-
-    assert widget.stopped is True
-    assert tab.get_analysis_container() is captured
-    assert tab.get_current_figure_for_pane("analysis") is committed_figure
-    assert committed_figure is not widget.figure

@@ -9,7 +9,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from matplotlib.figure import Figure
 from pydantic import BaseModel, JsonValue
 from qtpy.QtCore import Qt
 from zcu_tools.experiment.artifacts import ArtifactRef, encode_analysis_document
@@ -20,7 +19,6 @@ from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     Analysis,
     AnalyzeRequest,
-    Interactive,
     PostAnalysis,
     PostAnalyzeRequest,
 )
@@ -31,11 +29,9 @@ from zcu_tools.gui.app.measure.services.pane_commit import commit_run
 from zcu_tools.gui.app.measure.services.results_comparison import build_comparison
 from zcu_tools.gui.app.measure.services.results_index import scan_results
 from zcu_tools.gui.app.measure.state import RunPaneState, SessionEnv, State
-from zcu_tools.gui.app.measure.ui.interactive_frontend import InteractiveFrontend
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.form_adapter import Form
-from zcu_tools.gui.interactive import PluginDefinition, Session
 from zcu_tools.gui.remote.rpc_endpoint import ClientLink
 from zcu_tools.gui.remote.wire import Request
 from zcu_tools.gui.session.context_types import (
@@ -133,57 +129,6 @@ class NativeProducer:
             return result
         return post_analyze(req, plots=plots)
 
-    def plugin(
-        self,
-        req: AnalyzeRequest[RunRecord[SavingCfg, SavingResult], None],
-        *,
-        plots: Plots,
-    ) -> PluginDefinition[float, object]:
-        return PluginDefinition(
-            plugin_id="native",
-            seed=1.0,
-            commands=(),
-            can_finish=lambda state: None,
-            build_result=lambda state: self.primary(req, plots=plots),
-        )
-
-
-class NativeFrontend(InteractiveFrontend):
-    """A presentation boundary without another result or interactive state store."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._figure = Figure()
-
-    @property
-    def figure(self) -> Figure:
-        return self._figure
-
-    @property
-    def preview_active(self) -> bool:
-        return False
-
-    def set_read_only(self, *, read_only: bool) -> None:
-        pass
-
-    def cancel_preview(self) -> None:
-        pass
-
-    def teardown(self) -> None:
-        pass
-
-
-def frontend(
-    plugin: PluginDefinition[float, object],
-    session: Session[float],
-    env: object,
-    finish: Callable[[], bool],
-    cancel: Callable[[], bool],
-    *,
-    plots: Plots,
-) -> object:
-    return NativeFrontend()
-
 
 class RpcReply(BaseModel):
     """Public request reply with either a result object or a JSON error."""
@@ -224,17 +169,14 @@ class Host:
 
 
 @pytest.fixture
-def host(tmp_path: Path, qapp, request) -> Iterator[Host]:
+def host(tmp_path: Path, qapp) -> Iterator[Host]:
     producer = NativeProducer()
-    interactive = getattr(request, "param", "sync") == "interactive"
     definition = Adapter(
         spec=SavingCore.AXES_SPEC,
         make_form=lambda context: Form(SavingCfg, {}),
         run=run,
         guide=None,
-        analysis=Interactive(plugin=producer.plugin, frontend=frontend)
-        if interactive
-        else Analysis(fn=producer.primary),
+        analysis=Analysis(fn=producer.primary),
         post_analysis=PostAnalysis(fn=producer.post),
     )
     registry = Registry()
@@ -243,17 +185,6 @@ def host(tmp_path: Path, qapp, request) -> Iterator[Host]:
     controller = Controller(
         state, registry, None, BaseEventBus(), project_root=str(tmp_path)
     )
-    window = (
-        MainWindow(
-            controller,
-            templates=lambda: {},
-            dialog_presenter=RecordingDialogPresenter(),
-        )
-        if interactive
-        else None
-    )
-    if window is not None:
-        controller.add_view(window)
     tab = controller.tab_control.new_tab("native")
     controller.entry_control.new_entry(EntryRequest("native"))
     controller.entry_control.new_point(
@@ -306,9 +237,6 @@ def host(tmp_path: Path, qapp, request) -> Iterator[Host]:
     finally:
         controller.close()
         remote.on_client_close(link, on_owner_thread=True)
-        if window is not None:
-            window.dispose()
-            qapp.processEvents()
 
 
 @pytest.mark.parametrize("post", [False, True])
@@ -456,30 +384,6 @@ def test_native_saved_analysis_is_visible_in_browser_and_comparison(
         qapp.processEvents()
 
 
-@pytest.mark.parametrize("host", ["interactive"], indirect=True)
-def test_interactive_result_is_published_only_after_done_settles(host: Host) -> None:
-    assert host.invoke("tab.get_analyze_result") == {"summary": None, "invalid": []}
-    started = host.invoke("tab.analyze")
-    token = started["operation_id"]
-    assert started["interactive"] is True
-    assert isinstance(token, int)
-    assert host.controller.operation_control.operation_outcome(token) is None
-    assert host.invoke("tab.get_analyze_result")["summary"] is None
-
-    done = host.invoke(
-        "tab.interact", payload={"command": "done"}, include_figure=False
-    )
-    assert done["operation_id"] == token
-    host.wait(token)
-    result = host.invoke("tab.get_analyze_result", operation_id=token)
-    assert result["summary"] == {
-        "pi_amp": 1.0,
-        "errors": [0.0, None],
-        "center": {"real": 1.0, "imag": 2.0},
-    }
-    assert result["invalid"] == [{"path": "summary.errors[1]", "reason": "non_finite"}]
-
-
 def test_failed_reanalysis_keeps_primary_and_post_until_next_success(
     host: Host,
 ) -> None:
@@ -552,35 +456,6 @@ def test_failed_post_analysis_preserves_both_committed_native_panes(host: Host) 
     assert outcome is not None and outcome.status == "failed"
     assert host.invoke("tab.get_analyze_result")["summary"] == primary_summary
     assert host.invoke("tab.get_post_analyze_result")["summary"] == post_summary
-
-
-@pytest.mark.parametrize("host", ["interactive"], indirect=True)
-def test_interactive_construction_failure_retains_the_previous_native_result(
-    host: Host,
-) -> None:
-    first = host.invoke("tab.analyze")["operation_id"]
-    host.invoke("tab.interact", payload={"command": "done"}, include_figure=False)
-    host.wait(first)
-    previous = host.invoke("tab.get_analyze_result")["summary"]
-
-    host.producer.pending.append(ValueError("interactive native failure"))
-    token = host.invoke("tab.analyze")["operation_id"]
-    assert isinstance(token, int)
-    assert host.invoke("tab.get_analyze_result")["summary"] == previous
-    host.invoke("tab.interact", payload={"command": "done"}, include_figure=False)
-    terminal = host.controller.operation_control.operation_outcome(token)
-    assert terminal is not None and terminal.status == "failed"
-    assert host.invoke("tab.get_analyze_result")["summary"] == previous
-
-    host.producer.pending.append(NativeFit(0.75, np.array([0.0]), 0j))
-    replacement = host.invoke("tab.analyze")["operation_id"]
-    host.invoke("tab.interact", payload={"command": "done"}, include_figure=False)
-    host.wait(replacement)
-    assert host.invoke("tab.get_analyze_result")["summary"] == {
-        "pi_amp": 0.75,
-        "errors": [0.0],
-        "center": {"real": 0.0, "imag": 0.0},
-    }
 
 
 @pytest.mark.parametrize("post", [False, True])

@@ -10,7 +10,7 @@
 
 | 入口 | 何時用 | 回傳值 |
 | --- | --- | --- |
-| [`InteractiveLines`](interactive/find_line.py) | 拖曳紅色 half、藍色 integer 線。重合時拒絕提交但可繼續編輯。 | `get_positions()` 給原裝置單位的兩線位置。 |
+| [`InteractiveLines`](interactive/find_line.py) | 拖曳紅色 half、藍色 integer 線，或按自動對齊。重合時拒絕提交但可繼續編輯。One-tone 譜傳 `onetone=True`。**Align on** 的選項見 [Auto Align 的訊號與判斷](../../../analysis/fluxdep/README.md#auto-align-的訊號與判斷)。 | `get_positions()` 給原裝置單位的兩線位置。 |
 | [`InteractiveOneTone`](onetone.py) | 在 one-tone 的頻率切面按 prominence 選 dip，調 threshold。 | `get_positions()` 給原生裝置值與 GHz。 |
 | [`InteractiveFindPoints`](interactive/find_point.py) | 採用自動起點，再用單譜筆刷覆核。 | `get_positions()` 給依裝置值排序的點，頻率用 GHz。 |
 | [`InteractiveSelector`](interactive/point_select.py) | 對至少一張已對齊的 `SpectrumResult` 譜篩點。沒有點仍可看譜和編輯選區。 | `get_positions()` 給 `(fluxs, freqs, mask)`，允許空陣列；`get_cur_selected()` 只給 mask。 |

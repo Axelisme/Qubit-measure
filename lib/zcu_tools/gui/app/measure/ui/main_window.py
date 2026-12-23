@@ -72,8 +72,6 @@ logger = logging.getLogger(__name__)
 
 
 if TYPE_CHECKING:
-    from matplotlib.figure import Figure
-
     from zcu_tools.cfg_model import TemplateDef
     from zcu_tools.gui.app.measure.controller import Controller, ViewSnapshot
     from zcu_tools.gui.app.measure.remote import RemoteControlAdapter
@@ -695,69 +693,6 @@ class MainWindow(QMainWindow):
         if pane == "post_analysis":
             return tab_w.get_post_container()
         raise ValueError(f"unknown pane {pane!r}")
-
-    def mount_interactive_analysis(
-        self,
-        tab_id: str,
-        frontend_factory: Callable[[Any], Any],
-    ) -> None:
-        """Mount the plugin's Qt widget without owning its interaction policy."""
-        from zcu_tools.gui.app.measure.ui.interactive_frontend import (
-            InteractiveFrontend,
-        )
-
-        tab_w = self._tab_widgets.get(tab_id)
-        if tab_w is None:
-            raise FailedPreconditionError(f"interactive tab {tab_id!r} is not mounted")
-        tab_w.prepare_analysis_container()
-        widget = frontend_factory(self._ctrl)
-        if not isinstance(widget, InteractiveFrontend):
-            raise TypeError("interactive frontend must be an InteractiveFrontend")
-        widget.set_read_only(read_only=not self._writable)
-        try:
-            tab_w.mount_interactive_widget(widget)
-        except Exception:
-            widget.teardown()
-            widget.deleteLater()
-            raise
-
-    def interactive_presentation(self, tab_id: str) -> tuple[Figure, bool] | None:
-        """Read the mounted frontend's figure and local preview metadata."""
-        tab_w = self._tab_widgets.get(tab_id)
-        widget = tab_w.interactive_frontend() if tab_w is not None else None
-        if widget is None:
-            return None
-        return widget.figure, widget.preview_active
-
-    def present_committed_interactive_frame(self, tab_id: str) -> None:
-        """Let the mounted frontend publish its frame after a remote command."""
-        tab_w = self._tab_widgets.get(tab_id)
-        widget = tab_w.interactive_frontend() if tab_w is not None else None
-        if widget is not None:
-            widget.present_committed_frame()
-
-    def discard_interactive_preview(self, tab_id: str) -> None:
-        tab_w = self._tab_widgets.get(tab_id)
-        widget = tab_w.interactive_frontend() if tab_w is not None else None
-        if widget is not None:
-            widget.cancel_preview()
-
-    def unmount_interactive_analysis(
-        self, tab_id: str, *, restore_result: bool = False
-    ) -> None:
-        """Stop subscriptions/timers, remove widget, optionally show committed figure."""
-        from zcu_tools.gui.app.measure.ui.interactive_frontend import (
-            InteractiveFrontend,
-        )
-
-        tab_w = self._tab_widgets.get(tab_id)
-        if tab_w is None:
-            return
-        for widget in tab_w.findChildren(InteractiveFrontend):
-            widget.teardown()
-        tab_w.unmount_interactive_widgets(InteractiveFrontend)
-        if restore_result:
-            self.refresh_tab_figure(tab_id)
 
     def current_window_size(self) -> tuple[int, int]:
         """Return this caller-owned window's width and height on the Qt thread."""

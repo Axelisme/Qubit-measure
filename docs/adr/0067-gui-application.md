@@ -60,7 +60,9 @@ Framework 定義它消費的 adapter 介面，實驗提供行為與宣告，comp
 
 GUI 顯示的 guide 和示意圖由 adapter 指名，不由框架依位置或檔名猜。**依據。** 使用者 2026-11-30 要求顯式宣告以免維護兩種發現路徑。缺宣告和讀圖失敗的呈現取捨見[Guide 宣告討論](../discussions/2026-11-30-guide-schematic-declaration.md)；`Guide` 的作者介面見 [lab adapter hooks](../../zcu_lab/v2/gui-contracts.md#共用-lifecycle-hooks)。
 
-Interactive 的 app owner 持有已提交 session，Qt 只持有暫時的 pointer preview，命令走同一份 Qt-free Action。C17 `interactive-below-apps` 禁止共用互動層依賴 app 政策；undo 與終局見 [Interactive README](../../lib/zcu_tools/gui/interactive/README.md)，遠端 holder 見 [ADR-0070](0070-control-identity.md#rpc-與-gui-寫入)。
+Measure 的分析都是一次提交：參數送出，算完發布數值、圖與寫回提案，沒有要在圖上操作的分析。日後有實驗需要，重新提案。**依據。** 使用者 2026-12-23 裁定刪除 Measure 的互動分析。原本只有 flux 選線使用；選線改用分析參數後，留著就要維護沒有實驗使用的 session、RPC 與 MCP 工具。
+
+Fluxdep GUI 的互動工具由 app owner 持有已提交 session，Qt 只持有暫時的 pointer preview，命令走同一份 Qt-free Action。C17 `interactive-below-apps` 禁止共用互動層依賴 app 政策；undo 與終局見 [Interactive README](../../lib/zcu_tools/gui/interactive/README.md)。
 
 Domain owner 定義事件類型與具名 payload，只報已提交的事實。App 組裝訂閱，由 GUI coordinator 將 fact 轉成畫面動作，不讓 domain 指名 widget 或重畫範圍。Operation 終局另有自己的 fact，不用它再畫一次同一內容。非同步 SoC 連線、device connect/disconnect、analyze/post failure 和 Save completion 由 service 發布程序內具名 fact，不把 Exception 當錯誤欄位。這些 service 不靠 QObject、Signal 或 Qt parent 發布完成通知，也不加 EventBus 到舊 service signal 的轉接層。Qt adapter 仍可用 signal 派送到 owner thread。Run 和 device setup 使用各自的既有 fact。原變更見 Git `6ed934d1d`，欄位見 [Session events](../../lib/zcu_tools/gui/session/events.py)與 [Measure completion events](../../lib/zcu_tools/gui/app/measure/events/completion.py)。這批 completion facts 不進 remote serializer；一般的 wire 交付方式見 [ADR-0068〈事件與錯誤〉](0068-remote-transport.md#事件與錯誤)；畫面如何派送見 [GUI〈EventBus lifecycle〉](../../lib/zcu_tools/gui/README.md#eventbus-lifecycle)。
 
