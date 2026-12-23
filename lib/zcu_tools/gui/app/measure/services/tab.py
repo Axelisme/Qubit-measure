@@ -194,7 +194,8 @@ class TabService:
 
         Defaults use current global aliases. Unresolved consumed fields may make
         the form Invalid without blocking tab creation. from_dict optionally
-        supplies caller-owned RAM WorkspaceTab FormInput JSON for reload. input
+        supplies caller-owned RAM WorkspaceTab FormInput JSON for reload; its
+        form_input None keeps the defaults. input
         instead accepts an opaque authored TabInput; supplying both raises
         ValueError. Malformed input raises ValueError before publication.
         Compatible restoration logs discarded paths, also available through
@@ -256,11 +257,13 @@ class TabService:
         """Read detached authored inputs in current tab order on the owner thread.
 
         No capture, evaluation or hardware I/O occurs. Later edits do not change
-        these copies; callers own their destination and lifetime.
+        these copies; callers own their destination and lifetime. A history tab
+        without a Form has no input and is left out.
         """
         return tuple(
             StartupTab(tab.adapter_name, TabInput(tab.cfg.input.to_json()))
             for tab in self._state.tabs.values()
+            if tab.cfg.unavailable_reason is None
         )
 
     def dropped_input_paths(self, tab_id: str) -> tuple[FormPath, ...]:

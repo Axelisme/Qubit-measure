@@ -7,13 +7,14 @@ class WorkspaceTab(BaseModel):
     """One reloadable tab: adapter registry name and authored FormInput JSON.
 
     form_input contains data and explicit selections, including invalid drafts.
+    None means the tab had no Form; reload rebuilds it from defaults.
     Sources, results and widgets are never included. The mutable JSON is detached
     from the live tab; callers own this RAM copy. No file format is defined here.
     """
 
     model_config = ConfigDict(frozen=True)
     adapter_name: str
-    form_input: dict[str, JsonValue]
+    form_input: dict[str, JsonValue] | None
 
 
 class WorkspaceSnapshot(BaseModel):
