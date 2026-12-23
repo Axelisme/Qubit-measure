@@ -113,11 +113,13 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 **規則。** IR compiler 在成功編譯後發布不可變的 `compiled_stream`，包含優化前的 logical instructions、labels 及有限的結構標記。編譯器擁有快照，不借用可變的 module graph 或 observer callback；模擬 frontend 消費快照，不管理編譯或重跑 `_body()`。`SimulationAcquireMixin` 只對 `SimulationSoc` 走唯一的 compiled request builder，由它把編譯紀錄和 SoC routes 轉成 detached numeric request。物理 backend 不解讀 Program。Backend 的支援判準見 [ADR-0086〈支援格與模擬器邊界〉](0086-simulator-charter.md#支援格與模擬器邊界)。實機取數與 mixin 的依賴界線見 [ADR-0072〈真實 acquire 與模擬邊界〉](0072-module-boundaries.md#真實-acquire-與模擬邊界)。
 
+同一個 Program 重複取數時，只要有效輸入都沒變，就共用一份不可變的解譯結果，只換取樣身分。有一項不同，或不能證明相同，就重新解譯。每個 Program 自持最近一份，只對當次編譯有效，重新編譯與編譯失敗都讓它失效。Program 身分不足以證明有效，因為作者能在兩次取數之間直接改波形、envelope 或宣告。環境不持有它，也不計入[環境的共享預算](../../lib/zcu_tools/simulators/README.md#preparation-cache)：不跨 Program 共用時，由環境持有不會多出重用機會。比對哪些輸入、何時丟棄，見[同一 Program 的重複取數](../../lib/zcu_tools/program/v2/simulation/README.md#同一-program-的重複取數)。
+
 支援按指令效果而定，不按 macro 名稱或來源。Frontend 核對結構標記與指令，不從無標記跳轉猜控制流，也不提供舊 frontend fallback。Sweep 點各自執行；shot 內的非 sweep 迴圈維持指令順序，不把它展成 sweep 點。[IR 快照](../../lib/zcu_tools/program/v2/ir/README.md#pre-optimization-compile-snapshot)記標記、位址與重編譯；[compiled request builder](../../lib/zcu_tools/program/v2/simulation/README.md#compiled-request-builder)記 admission、lane、FIFO 和獨立 shot 的限制；request 的整數時基見 [ADR-0084〈時間契約〉](0084-simulation-integer-time-base.md#時間契約)。
 
 SoC 只把當輪必要 raw 的取消查詢借給生產者，已完成輪的 getter 不帶該輪 Stop。SoC 在 raw 驗證和最後一次查詢通過後才入帳、發佈並前移輪次，避免中斷輪取代已完成輪。發佈後才看到 Stop 不回滾；模擬 mixin 回報中斷，`EarlyStopMixin` 擁有零輪判定。[模擬取數的 round 交付](../../lib/zcu_tools/program/v2/simulation/README.md#numeric-contract-and-extension-points)記 raw 與統計的接縫，[SimulationSoc](../../lib/zcu_tools/program/v2/simulation/soc.py)記 QICK 入口與旗標的生命週期；[required raw 的討論](../discussions/2026-11-21-required-raw-stop-publication.md)說明為什麼不能只在 Program 補例外處理。FTF 的檢查點目標與 raw 物理取樣，分別見 [ADR-0097](0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)〈FTF Stop 用合作式檢查點，設計上 5 秒內〉與 [ADR-0094〈Projective chain〉](0094-simulation-readout.md#projective-chain)。
 
-**依據。** 使用者 2026-10-29 裁定只留 compiled frontend 並按運算效果支援，2026-10-30 裁定獨立 shot、向量化 sweep 和有限 metadata。使用者 2026-11-20 覆核跳轉標記與 lane 行為。使用者 2026-11-21 裁定零輪中斷由 `EarlyStopMixin` 持有，2026-11-22 覆核 required raw 的取消及發佈順序。
+**依據。** 使用者 2026-10-29 裁定只留 compiled frontend 並按運算效果支援，2026-10-30 裁定獨立 shot、向量化 sweep 和有限 metadata。使用者 2026-11-20 覆核跳轉標記與 lane 行為。使用者 2026-11-21 裁定零輪中斷由 `EarlyStopMixin` 持有，2026-11-22 覆核 required raw 的取消及發佈順序。使用者 2026-12-23 裁定同一 Program 重用解譯結果的範圍、失效條件與持有者。
 
 ## 原生 QICK 與 repo 擴展共用編譯紀錄
 

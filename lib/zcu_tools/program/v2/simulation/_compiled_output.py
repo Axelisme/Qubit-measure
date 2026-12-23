@@ -606,7 +606,10 @@ class Outputs:
                 )
 
     def template(self) -> TimelineTemplate:
-        """Return detached point arrays after resolving every read's physical route."""
+        """Return read-only point arrays after resolving every read's physical route.
+
+        Call once, after the last write: later acquires may share these arrays.
+        """
         if not np.all(self.visited):
             raise ValueError("compiled loops did not visit every point")
         slots = []
@@ -627,7 +630,7 @@ class Outputs:
                     routes,
                 )
             )
-        return TimelineTemplate(
+        template = TimelineTemplate(
             np.arange(self.size, dtype=np.int64),
             tuple(
                 self.events[key] for key in sorted(self.events, key=self._event_order)
@@ -635,6 +638,11 @@ class Outputs:
             tuple(slots),
             self.duration.copy(),
         )
+        for record in (template, *template.events, *template.readouts):
+            for value in vars(record).values():
+                if isinstance(value, np.ndarray):
+                    value.setflags(write=False)
+        return template
 
     def _event_order(
         self, key: tuple[int, int, tuple[tuple[str, int], ...]]

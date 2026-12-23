@@ -47,7 +47,7 @@ The tables use SHA-256 prefixes. All three blocks used FTF settings `127360cb65e
 | `singleshot/reset_check` | 0.5426 | materialize | `t4`, `shaped_sambe`, `single_tone_rwa`, `floquet_period` | 1b · `381ce160` / `f1554d2ceba5` | 11 cells, 1 Run, cold/JIT | `ok` | [Materialize follow-up](#materialize-follow-up) 15.751 → 16.501 core s (+4.8%); 0.193 → 0.147 materialize s |
 | `twotone/ro_optimize/freq` | 0.5383 | materialize | `shaped_sambe`, `t4` | 1b · `381ce160` / `e7fc7a257da7` | 11 cells, 1 Run, cold/JIT | `ok` | [Materialize follow-up](#materialize-follow-up) 0.523 → 0.470 core s (-10.1%); 0.398 → 0.334 materialize s |
 | `singleshot/t1` | 0.5230 | materialize | `t4`, `shaped_sambe` | 1b · `381ce160` / `f1554d2ceba5` | 11 cells, 1 Run, cold/JIT | `ok` | [Materialize follow-up](#materialize-follow-up) 0.681 → 0.983 core s (+44.3%); 0.380 → 0.331 materialize s |
-| `singleshot/amp_rabi` | 0.4965 | materialize | `shaped_sambe`, `t4` | 1b · `381ce160` / `f1554d2ceba5` | 11 cells, 1 Run, cold/JIT | `ok` | [Materialize follow-up](#materialize-follow-up) 0.252 → 0.456 core s (+80.7%); 0.096 → 0.197 materialize s |
+| `singleshot/amp_rabi` | 0.4965 | materialize | `shaped_sambe`, `t4` | 1b · `381ce160` / `f1554d2ceba5` | 11 cells, 1 Run, cold/JIT | `ok` | [Materialize follow-up](#materialize-follow-up) 0.252 → 0.456 core s (+80.7%); 0.096 → 0.197 materialize s; [Program request reuse](#program-request-reuse) 0.092 → 0.074 core s |
 | `twotone/rabi/amp_rabi` | 0.4941 | materialize | `shaped_sambe`, `t4` | 1b · `381ce160` / `e7fc7a257da7` | 11 cells, 1 Run, cold/JIT | `ok` | [Materialize follow-up](#materialize-follow-up) 0.321 → 0.265 core s (-17.4%); 0.069 → 0.057 materialize s |
 | `two_qubit/idle_zz` | 0.4682 | materialize | `t4`, `shaped_sambe` | 2 · `addd6c8fb` / `c2b6b9e0522e` | 11 cells, 1 Run, cold | `ok` | — |
 | `two_qubit/chevron` | 0.4099 | evolve | `t4`, `multitone_gate`, `single_tone_gate`, `single_tone_rwa`, `shaped_sambe`, `dop853` | 2 · `addd6c8fb` / `c2b6b9e0522e` | 121 cells, 1 Run, cold | `ok` | [Same-carrier fold](#same-carrier-fold) 143.688 → 143.713 process CPU s; [Sampled RWA audit](#sampled-rwa-probe-audit); [FTF timeline budget](#ftf-timeline-budget) 89.095 → 89.586 mean core s |
@@ -152,6 +152,14 @@ The [ADC jump sums](2026-12-23-adc-jump-tail-sums.md#實測) compare `8116cbcd2`
 Median core fell from 1.749 to 1.497 s, or 0.0564 to 0.0483 s/point. The three paired changes were −10.4%, −14.4% and −24.8%. Other programs used at most 0.3 CPU during the first pair and up to 2.9 CPUs during the other two. Median materialize fell from 0.810 to 0.588 s. The largest remaining core stage was readout at 0.800 s. The pair above used another machine and older code, so do not compare its seconds with these.
 
 Only cycles that read out more than once on one ADC use these sums. A probe of all 89 manifest scenes found two more, `twotone/ro_optimize/power` and `twotone/t1_cov`. Twelve scenes could not be probed because their Forms lack a default. At its own size the first scene reached the 360 s Run limit on both sides, still in evolve. With private manifest copies cut to 3 gains and 11 delays, `cd6c21950` took 159.2 and 172.9 core s on the slower CPUs 4–7. Materialize, the stage these sums run in, took 0.38 and 0.05 s of that, so the change cannot move either total noticeably. `2f9b7ff55` reached the 180 s limit in evolve on both, so there is no pair.
+
+### Program request reuse
+
+The [request reuse](2026-12-24-program-request-reuse.md#實測) compares `f0f43a80b` → `09d8ae354` on `singleshot/amp_rabi` from the unmodified [FTF manifest](../../tools/data/experiment_wall_time/case-inputs.json), SHA-256 `d840632d3bea8bd04b2fde5146b6bef6ff47e76ef2cb4a6619f22526f47bafd5`. Both sides ran 11 gains with one worker and seed 123, exclusively on CPUs 0–3 of an Intel Core Ultra 7 258V. Each side ran three fresh processes in alternating order, with the machine-code cache already on disk. Each process gives one first Run and the median of ten warm Runs.
+
+Median warm core fell from 0.0923 to 0.0739 s, or 0.0084 to 0.0067 s/cell. First Runs fell from 0.379 to 0.364 s. Request decoding fell from 0.0235 to 0.0048 s per warm Run. The largest remaining warm stage was materialize at about 0.067 s. The survey row above came from another commit and a cold process, so do not compare its seconds with these.
+
+Only Programs acquired more than once gain. `chain/ro_optimize/length` and the Six `mux/onetone` scene are not in this manifest; their inputs and timings are in the linked record.
 
 ### FTF timeline budget
 

@@ -755,6 +755,8 @@ def build_compiled_request(
     time. Use a named ADC config for that window.
     SimulationSoc acquisition uses this builder for native programs.
     """
+    # Every Program, board or route value read from here on must also be in
+    # compiled_inputs; an acquire otherwise replays controls decoded before a change.
     prog.compile()
     records, loops, branches = predecode(
         prog.simulation_compiled_stream(), prog.loop_dict

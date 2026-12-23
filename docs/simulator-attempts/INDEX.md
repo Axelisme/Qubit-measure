@@ -77,6 +77,7 @@ superseded_by: null
 
 ## 跨點重用與快取
 
+- 2026-12-24，[同一 Program 重複取數時共用解譯結果](./2026-12-24-program-request-reuse.md)，`adopted`。Program 留著最近一次的解譯結果與輸入副本，輸入都沒變就只換取樣身分。暖跑 5.60 → 2.60 core s（`f0f43a80b` → `09d8ae354`，離線 FTF `chain/ro_optimize/length` 的 31 格 × 30 rounds × 1,000 reps、seed 123、單 worker，本機排他，各 4 個程序的中位數）。
 - 2026-12-24，[FTF 後續輪沿用首輪含 pilot 的演化結果](./2026-12-24-ftf-pilot-round-reuse.md)，`adopted`。快照不變時不再於第二輪整批重解。首跑 388.9 → 299.6 core s（`9911b86ad` → `c1b14b10c`，離線 FTF `two_qubit/constructive_phase` 51 × 101 格 × 1,000 reps × 10 rounds、單 worker，本機各一次完整 Run，不是成對計時）。
 - 2026-12-23，[MIST 光子表跨 acquire 共用並按需延長](./2026-12-23-shared-mist-photon-tables.md)，`adopted`。四個模擬環境共用同一套表，只建讀出需要的格點，重跑不再建表。平移頻率後的完整 Run 3.81 → 0.73 core s（`dd076b6b0` → `946c75dce`，離線 Six `mux/onetone` 六腔 × 11 點 × 1,000 reps × 10 rounds、單 worker，本機排他，3 次完整 Run 的中位數）。
 - 2026-12-15，[ADC raw 路徑的 Numba 磁碟快取](./2026-12-15-chain-adc-numba-cache.md)，`adopted`。跨程序載入編譯好的 dispatcher。ADC JIT self CPU 8.372 → 0 s（`6a3cae3d6` → `0408bf013`，`readout_chain_t1` 31 點、seed 123，各一次新程序的磁碟暖快取 Run）。

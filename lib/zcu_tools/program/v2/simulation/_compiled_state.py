@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 import numpy as np
@@ -53,6 +54,24 @@ class WaveReference:
         self.frequency_mhz[active] = other.frequency_mhz[active]
 
 
+def named_readouts(
+    prog: AveragerProgramV2,
+) -> Iterator[tuple[list[int], int | None, float | QickParam]]:
+    """Yield each named ADC config's WMEM addresses, matched generator and MHz.
+
+    prog has finished QICK compilation. The frequency is rounded but excludes
+    any DAC mixer, and a swept or table frequency stays a QickParam.
+    """
+    for name, pulse in prog.pulses.items():
+        if pulse.ro_chs and "freq" in prog.list_pulse_params(name):
+            addresses = [prog.wave2idx[w] for w in prog.list_pulse_waveforms(name)]
+            yield (
+                addresses,
+                pulse.params.get("gen_ch"),
+                prog.get_pulse_param(name, "freq"),
+            )
+
+
 def readout_references(
     prog: AveragerProgramV2, point_loops: dict[str, int]
 ) -> dict[int, NDArray[np.float64]]:
@@ -64,20 +83,16 @@ def readout_references(
     """
     shape = tuple(point_loops.values())
     references = {}
-    for name, pulse in prog.pulses.items():
-        if not pulse.ro_chs or "freq" not in prog.list_pulse_params(name):
-            continue
-        frequency = prog.get_pulse_param(name, "freq")
+    for addresses, gen, frequency in named_readouts(prog):
         if isinstance(frequency, QickParam):
             frequency = frequency.to_array(point_loops, all_loops=True)
         values = np.asarray(frequency, dtype=np.float64)
-        gen = pulse.params.get("gen_ch")
         if not prog.ABSOLUTE_FREQS and gen is not None:
             values = values + float(
                 prog.gen_chs[gen].get("mixer_freq", {}).get("rounded", 0)
             )
-        for wave in prog.list_pulse_waveforms(name):
-            references[prog.wave2idx[wave]] = np.broadcast_to(values, shape).reshape(-1)
+        for address in addresses:
+            references[address] = np.broadcast_to(values, shape).reshape(-1)
     return references
 
 

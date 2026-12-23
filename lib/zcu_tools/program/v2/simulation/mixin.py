@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager
+from dataclasses import replace
 from inspect import Signature, signature
 from threading import Event
 from typing import Literal, overload
@@ -65,6 +66,13 @@ class SimulationAcquireMixin(AveragerProgramV2):
     _deferred_raw_notifications: list[Callable[[], None]] | None = None
 
     _native_observer: NativeCompileObserver | None = None
+    # The compiled inputs of the latest acquire and the request decoded from them.
+    _last_decode: tuple[tuple[object, ...], AcquireRequest] | None = None
+
+    def _init_declarations(self) -> None:
+        # QICK starts every actual compile here, including one that later fails.
+        self._last_decode = None
+        super()._init_declarations()
 
     def make_program(self) -> None:
         """Run the QICK shell builder and observe native body, control and loops."""
@@ -415,12 +423,39 @@ class SimulationAcquireMixin(AveragerProgramV2):
     def _simulation_cancel(self, _kwargs) -> CancellationQuery | None:
         return None
 
+    def _simulation_request(
+        self, soc: SimulationSoc, mode: AcquisitionMode, sequence: int
+    ) -> AcquireRequest:
+        """Decode this Program, or reuse its last decode when no input changed."""
+        from ._request_inputs import compiled_inputs
+        from .compiled import build_compiled_request
+
+        binding = soc.binding
+        self.compile()
+        # Take the last decode out first, so any failure below leaves none to reuse.
+        last, self._last_decode = self._last_decode, None
+        inputs = compiled_inputs(
+            self, self.simulation_compiled_stream(), mode, soc.routes
+        )
+        if last is not None and last[0] == inputs:
+            request = replace(
+                last[1],
+                root_seed=binding.root_seed,
+                sequence=sequence,
+                rng_version=binding.rng_version,
+            )
+        else:
+            last = None  # Release the old controls before decoding new ones.
+            request = build_compiled_request(
+                self, mode, binding, sequence, routes=soc.routes
+            )
+        self._last_decode = (inputs, request)
+        return request
+
     @contextmanager
     def _simulation_call(
         self, soc: SimulationSoc, mode: AcquisitionMode, kwargs: dict[str, object]
     ) -> Generator[None]:
-        from .compiled import build_compiled_request
-
         if self._simulation_active:
             raise RuntimeError("simulation acquisition is already active (reentry)")
         # A default flag for the rounds is not a caller-provided Stop query.
@@ -440,9 +475,7 @@ class SimulationAcquireMixin(AveragerProgramV2):
             self._simulation_active = True
             try:
                 with soc.binding.compiling():
-                    request = build_compiled_request(
-                        self, mode, soc.binding, sequence, routes=soc.routes
-                    )
+                    request = self._simulation_request(soc, mode, sequence)
                 soc.install_request(request, cancel=cancel)
                 yield
             finally:
