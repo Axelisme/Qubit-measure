@@ -11,6 +11,7 @@ from pydantic import TypeAdapter
 from tools.family_pareto_results import (
     ALL_FAMILIES,
     DIRECTLY_RETAINED,
+    MATRIX_SCHEMA_VERSION,
     InputResult,
     dominance,
 )
@@ -20,14 +21,18 @@ def render_saved_summary(matrix_json: str) -> str:
     """Render a saved family_pareto matrix JSON without running any measurement.
 
     matrix_json is the complete JSON text written by family_pareto.main, with
-    inputs and measured_families. Restore its public result dataclasses and use
+    schema_version, inputs and measured_families. Restore its public result dataclasses and use
     render_summary; retain recorded errors and timings, but recompute dominance
     using the current qualification rule. The source matrix is not modified.
     Extra provenance/derived keys are ignored. Missing keys, malformed JSON or
-    invalid result fields raise KeyError or ValueError. Legacy matrices with
-    default-routing or fixed-group cells raise ValueError. No files are written.
+    invalid result fields raise KeyError or ValueError. Unsupported schema
+    versions and legacy routing cells raise ValueError. No files are written.
     """
     matrix = json.loads(matrix_json)
+    if matrix["schema_version"] != MATRIX_SCHEMA_VERSION:
+        raise ValueError(
+            f"unsupported matrix schema: {matrix['schema_version']}; use the original renderer"
+        )
     raw_rows = matrix["inputs"]
     rows = TypeAdapter(list[InputResult]).validate_python(raw_rows)
     for raw, row in zip(raw_rows, rows, strict=True):

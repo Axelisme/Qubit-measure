@@ -21,6 +21,7 @@ from ._carrier_fold import (
 )
 from ._inspection import RowKey
 from ._routing_policy import Use
+from ._validation import shape
 from .engine import DriveTrack, EnvelopeSpec, PathDiagnostics, TimelineBatch
 from .kernel import SegmentTable
 from .secular import FluxWaveform, ModelSource, StarkOrderInversion
@@ -789,6 +790,13 @@ def plan(
     routes: Collection[tuple[RowKey, Use]] = (),
 ) -> tuple[Geometry, ModelSource]:
     """Build global geometry, binding validated routes; check cancellation between batches."""
+    for batch in batches:
+        if batch.initial_densities is not None:
+            shape(
+                batch.initial_densities,
+                (len(batch.points), *source.initial_density.shape),
+                "initial densities",
+            )
     if batches and not routes and (starts := _dc_continuation_starts(batches)):
         return _plan_dc_continuations(source, batches, starts, cancel), source
     plateau_cache: _PlateauCache = {}

@@ -16,6 +16,7 @@ from tools.family_pareto_results import (
     FamilyStatus,
     InputResult,
 )
+from tools.simulator_measurement import MEASUREMENT_MODES
 
 
 @dataclass(frozen=True)
@@ -103,10 +104,7 @@ def _mode_summaries(policy: FamilyResult) -> dict[str, ModeSummary]:
             if policy.timeout
             else policy.companion_blocked or policy.unavailable
         )
-        return {
-            name: ModeSummary(None, None, 0, reason)
-            for name in ("first_evolve", "warm")
-        }
+        return {name: ModeSummary(None, None, 0, reason) for name in MEASUREMENT_MODES}
     return {
         mode.mode: ModeSummary(
             mode.wall_median, mode.cpu_median, len(mode.samples), None

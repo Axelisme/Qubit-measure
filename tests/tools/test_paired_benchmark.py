@@ -123,7 +123,7 @@ def test_small_calibration_is_not_a_mode_decision():
 
 def _ready(**overrides):
     values = {
-        "protocol_version": 1,
+        "protocol_version": paired.PROTOCOL_VERSION,
         "physical_version": 1,
         "cache_version": 1,
         "records": [
@@ -141,12 +141,18 @@ def _ready(**overrides):
     return paired.Ready.model_validate(values)
 
 
+def test_handshake_rejects_two_children_on_the_same_unsupported_protocol():
+    old = _ready(protocol_version=paired.PROTOCOL_VERSION - 1)
+    with pytest.raises(ValueError, match="protocol_version"):
+        paired.validate_ready(old, old)
+
+
 @pytest.mark.parametrize(
     "field", ["protocol_version", "physical_version", "cache_version", "records"]
 )
 def test_handshake_rejects_contract_mismatches_but_not_provenance(field):
     expected = _ready()
-    changed = [] if field == "records" else 2
+    changed = [] if field == "records" else getattr(expected, field) + 1
     with pytest.raises(ValueError, match=field):
         paired.validate_ready(expected, _ready(**{field: changed}))
     paired.validate_ready(
@@ -591,9 +597,8 @@ def test_process_bridge_inherits_group_and_lock_and_reaps_failed_children(
     tmp_path, monkeypatch, exit_code
 ):
     script = tmp_path / "synthetic_child.py"
-    # Use the pre-migration child protocol rather than serializing the current
-    # Observation model; the parent must still accept replies from that checkout.
-    ready = _ready(protocol_version=2).model_dump_json()
+    # Exercise the wire format independently of Observation serialization.
+    ready = _ready(protocol_version=paired.PROTOCOL_VERSION).model_dump_json()
     sample = (
         '{"wall_seconds":0,"process_seconds":0,"observation":'
         '{"points":[0],"density_real":[[[1]]],"density_imag":[[[0]]],'

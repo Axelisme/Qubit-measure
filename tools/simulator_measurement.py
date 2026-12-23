@@ -13,6 +13,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+FIRST_EVOLVE = "first_evolve"
+WARM = "warm"
+MEASUREMENT_MODES = (FIRST_EVOLVE, WARM)
+"""Ordered names of the measured outputs, not SampleRunner lifecycle options."""
+
 
 class Sample[O](BaseModel):
     """One timed invocation and its untimed observation.
@@ -148,7 +153,7 @@ class SampleRunner[T, O]:
             with self._factory() as session:
                 return _observed_sample(
                     session,
-                    "first_evolve",
+                    FIRST_EVOLVE,
                     telemetry=telemetry,
                     wall_clock=self._wall_clock,
                     process_clock=self._process_clock,
@@ -216,7 +221,7 @@ def measure_modes[T, O](
     with factory() as session:
         first = _observed_sample(
             session,
-            "first_evolve",
+            FIRST_EVOLVE,
             telemetry=telemetry,
             wall_clock=wall_clock,
             process_clock=process_clock,
@@ -224,14 +229,14 @@ def measure_modes[T, O](
         if first.wall_seconds > 60:
             warm = _observed_sample(
                 session,
-                "warm",
+                WARM,
                 telemetry=telemetry,
                 wall_clock=wall_clock,
                 process_clock=process_clock,
             )
             return [
-                ModeMeasurements("first_evolve", [first]),
-                ModeMeasurements("warm", [warm]),
+                ModeMeasurements(FIRST_EVOLVE, [first]),
+                ModeMeasurements(WARM, [warm]),
             ]
     with SampleRunner(
         factory, mode="first", wall_clock=wall_clock, process_clock=process_clock
@@ -242,6 +247,6 @@ def measure_modes[T, O](
     ) as runner:
         warm_samples = [runner.sample(telemetry=telemetry) for _ in range(5)]
     return [
-        ModeMeasurements("first_evolve", samples),
-        ModeMeasurements("warm", warm_samples),
+        ModeMeasurements(FIRST_EVOLVE, samples),
+        ModeMeasurements(WARM, warm_samples),
     ]

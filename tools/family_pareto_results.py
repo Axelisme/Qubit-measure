@@ -11,6 +11,11 @@ import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.simulate.evolution import FamilyRouting
 
+from tools.simulator_measurement import MEASUREMENT_MODES
+
+MATRIX_SCHEMA_VERSION = 2
+"""Full family matrix version, independent of per-scenario summaries."""
+
 ALL_FAMILIES = (
     "t4",
     "adiabatic_map",
@@ -257,7 +262,9 @@ def _available_modes(rows: list[FamilyResult]) -> dict[str, dict[str, ModeResult
         if row.error is None:
             raise ValueError(f"{row.family}: require measured density error")
         by_name = {mode.mode: mode for mode in row.modes}
-        if len(row.modes) != 2 or set(by_name) != {"first_evolve", "warm"}:
+        if len(row.modes) != len(MEASUREMENT_MODES) or by_name.keys() != set(
+            MEASUREMENT_MODES
+        ):
             raise ValueError(f"{row.family}: require both unique timing modes")
         for mode in row.modes:
             mode_error(mode)

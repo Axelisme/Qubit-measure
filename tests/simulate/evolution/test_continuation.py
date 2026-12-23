@@ -218,6 +218,19 @@ def test_continuation_initial_density_uses_existing_invariants(invalid):
         replace(batch(1), start_ns=np.zeros(1), initial_densities=invalid)
 
 
+@pytest.mark.parametrize("operation", [routing.inspect_dispatch, routing.evolve])
+def test_continuation_density_must_match_source_dimension(operation):
+    continued = replace(
+        batch(1), start_ns=np.zeros(1), initial_densities=np.eye(3)[None] / 3
+    )
+    with (
+        closing(_source()) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+        pytest.raises(ValueError, match="initial densities must have shape"),
+    ):
+        operation(engine, source, (continued,))
+
+
 def test_continuation_end_boundary_returns_unchanged_owned_density():
     _require_continuation()
     initial = np.array([[[0.7, 0.1j], [-0.1j, 0.3]]])

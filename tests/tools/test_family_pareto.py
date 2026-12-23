@@ -46,6 +46,7 @@ from tools.family_pareto_reference import ReferenceCache, load_references
 from tools.family_pareto_results import (
     ACCURACY_LIMIT,
     ALL_FAMILIES,
+    MATRIX_SCHEMA_VERSION,
     EvolveTimeout,
     FamilyResult,
     InputResult,
@@ -1295,6 +1296,7 @@ def test_saved_summary_restores_routing_reports_and_measured_family_selection() 
     )
     saved = canonical_json(
         {
+            "schema_version": MATRIX_SCHEMA_VERSION,
             "inputs": [
                 {
                     **asdict(row),
@@ -1327,7 +1329,13 @@ def test_saved_report_rejects_timeout_with_measurement(contradiction: str) -> No
         ]
     row = asdict(InputResult("synthetic", "physical", "oracle", 0, [], {}, {}))
     row["policies"] = [policy]
-    saved = canonical_json({"inputs": [row], "measured_families": ["t4"]})
+    saved = canonical_json(
+        {
+            "schema_version": MATRIX_SCHEMA_VERSION,
+            "inputs": [row],
+            "measured_families": ["t4"],
+        }
+    )
 
     with pytest.raises(ValueError, match=r"t4: timeout.*error or measured modes"):
         family_pareto_report.render_saved_summary(saved)
@@ -1344,9 +1352,21 @@ def test_saved_report_rejects_legacy_routing_cells(legacy_family: str) -> None:
         legacy_row["policies"] = [legacy_policy]
     else:
         legacy_row["fixed_default_group"] = legacy_policy
-    saved = canonical_json({"inputs": [legacy_row], "measured_families": ["t4"]})
+    saved = canonical_json(
+        {
+            "schema_version": MATRIX_SCHEMA_VERSION,
+            "inputs": [legacy_row],
+            "measured_families": ["t4"],
+        }
+    )
 
     with pytest.raises(ValueError, match=rf"legacy.*{legacy_family}"):
+        family_pareto_report.render_saved_summary(saved)
+
+
+def test_saved_report_rejects_legacy_matrix_even_without_measured_modes() -> None:
+    saved = canonical_json({"schema_version": 1, "inputs": [], "measured_families": []})
+    with pytest.raises(ValueError, match="matrix schema"):
         family_pareto_report.render_saved_summary(saved)
 
 
@@ -1383,7 +1403,11 @@ def test_saved_report_recomputes_qualified_dominance() -> None:
     }
     row = InputResult("synthetic", "physical", "oracle", 0, policies, stored, {})
     saved = canonical_json(
-        {"inputs": [asdict(row)], "measured_families": [p.family for p in policies]}
+        {
+            "schema_version": MATRIX_SCHEMA_VERSION,
+            "inputs": [asdict(row)],
+            "measured_families": [p.family for p in policies],
+        }
     )
     rendered = family_pareto_report.render_saved_summary(saved)
     cells = [

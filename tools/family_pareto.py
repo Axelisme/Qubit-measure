@@ -49,6 +49,7 @@ from tools.family_pareto_report import render_summary as render_summary
 from tools.family_pareto_results import (
     ACCURACY_LIMIT,
     ALL_FAMILIES,
+    MATRIX_SCHEMA_VERSION,
     EvolveTimeout,
     FamilyResult,
     InputResult,
@@ -827,7 +828,7 @@ def run_pareto(request: PreparedPareto, *, tested_state: TestedState) -> None:
             evolve_timeout=request.evolve_timeout,
         )
         result = {
-            "schema_version": 1,
+            "schema_version": MATRIX_SCHEMA_VERSION,
             "started_at_utc": request.started_at_utc,
             "exclusive": request.exclusive,
             "run_id": request.run_id,

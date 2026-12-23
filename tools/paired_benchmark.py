@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from tools.family_pareto_inputs import Scene
     from tools.family_pareto_reference import PreparedReference
 
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 """Wire and tools scene-declaration semantics; bump when either interpretation changes."""
 
 
@@ -57,8 +57,11 @@ def validate_ready(expected: Ready, actual: Ready) -> None:
 
     expected is the other side's initial receipt, or this side's initial receipt
     for a fresh process. Git and numerical revision are deliberately not gates.
-    Both receipts are borrowed; ValueError identifies the mismatched field.
+    Both children must speak the controller's protocol. Both receipts are
+    borrowed; ValueError identifies the mismatched field.
     """
+    if expected.protocol_version != PROTOCOL_VERSION:
+        raise ValueError("controller handshake mismatch: protocol_version")
     for name in ("protocol_version", "physical_version", "cache_version", "records"):
         if getattr(expected, name) != getattr(actual, name):
             raise ValueError(f"child handshake mismatch: {name}")

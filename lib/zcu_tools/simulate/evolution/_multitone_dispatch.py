@@ -25,7 +25,7 @@ CONSTANT_KICK_PREPARE_S = 0.0003
 def populate_gate_inventory(
     table: SegmentTable, source: ModelSource, plan: WorkPlan
 ) -> tuple[tuple[bytes, int], ...]:
-    """Publish complete-acquire canonical gate counts before numerical guards.
+    """Publish evolve-local canonical gate counts before numerical guards.
 
     Return sorted (physics key, row count) pairs for sampled multitone rows.
     Prefix/worker subsets borrow these fixed counts; density and resident cache
@@ -56,7 +56,7 @@ def gate_preferred(
 ) -> NDArray[np.bool_]:
     """Compare cold gate prices before building any phase coefficients.
 
-    Only complete current-acquire canonical inventory counts amortize gate
+    Only canonical counts from this evolve amortize gate
     construction.
     Eligible RWA uses the same amortization window. An absent competitor
     cannot veto a pinned gate; the structural guard still checks eligibility.
@@ -119,7 +119,7 @@ class GateCost:
 def gate_cost(table: SegmentTable, row: int, context: KernelContext) -> GateCost:
     """Estimate one cold build and per-row work, once per key and budget.
 
-    Gate preference amortizes the build over complete current-acquire uses.
+    Gate preference amortizes the build over all uses in this evolve.
     The estimate never reads the clock.
     """
     return context.work_plan.fact(
@@ -248,7 +248,7 @@ def populate_multitone_plan(
 ) -> frozenset[int]:
     """Return global rows whose expanded RWA costs more than direct DOP853.
 
-    Uses the complete acquire once, before prefix and worker subsets. Numerical
+    Uses the complete evolve inventory once, before prefix and worker subsets. Numerical
     admission remains the kernel's responsibility. Only admitted rows that
     restore omitted edges need a comparison; unexpanded RWA retains its order.
     Prepare work is amortized over exact physics-key usage in this evolve.
