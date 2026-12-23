@@ -407,6 +407,15 @@ def phase_func(
     return theta0 + 2 * np.arctan(2 * Ql * (1 - freqs / resonant_f))
 
 
+def phase_func_jacobian(freqs: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
+    """Derivatives of phase_func, one column per parameter in its order."""
+    resonant_f, Ql, _ = p
+    detuning = 1 - freqs / resonant_f
+    slope = 4 / (1 + (2 * Ql * detuning) ** 2)
+    by_freq = slope * Ql * freqs / resonant_f**2
+    return np.column_stack([by_freq, slope * detuning, np.ones_like(freqs)])
+
+
 def fit_resonant_params(
     freqs: NDArray[np.float64],
     signals: NDArray[np.complex128],
@@ -442,6 +451,7 @@ def fit_resonant_params(
             [np.max(freqs), 5 * init_Ql, init_theta0 + np.pi],
         ),
         fixedparams=fixedparams,
+        jac=phase_func_jacobian,
     )
 
     return (pOpt[0], pOpt[1], pOpt[2])

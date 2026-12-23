@@ -197,6 +197,9 @@ def fit_spectrum(
         if local_peak:
             # A six-HWHM window still contains Lorentzian tails. Its minimum
             # is above the true baseline; fitlor's baseline bound biases width.
+            # Keep finite differences. On a peak one sample wide the best width is
+            # zero; lorfunc_jacobian keeps shrinking it until the evaluations run
+            # out, while finite differences more often stop early.
             parameters, covariance = fit_func(
                 freqs,
                 observed,

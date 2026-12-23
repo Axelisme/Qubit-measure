@@ -16,6 +16,16 @@ def lorfunc(x: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
     return y0 + slope * (x - x0) + yscale / (1 + ((x - x0) / gamma) ** 2)
 
 
+def lorfunc_jacobian(x: NDArray[np.float64], *p: float) -> NDArray[np.float64]:
+    """Derivatives of lorfunc, one column per parameter in its order."""
+    _, slope, yscale, x0, gamma = p
+    u = (x - x0) / gamma
+    peak = 1 / (1 + u**2)
+    by_center = 2 * yscale * u * peak**2 / gamma - slope
+    by_width = 2 * yscale * peak * (1 - peak) / gamma
+    return np.column_stack([np.ones_like(x), x - x0, peak, by_center, by_width])
+
+
 def _guess_lorentzian_params(
     xdata: NDArray[np.float64], ydata: NDArray[np.float64]
 ) -> tuple[float, float, float, float, float]:
@@ -62,7 +72,9 @@ def fitlor(
         [np.max(ydata), max_slope, 2 * np.abs(yscale), xdata.max(), np.inf],
     )
 
-    return fit_func(xdata, ydata, lorfunc, fitparams, bounds, fixedparams=fixedparams)
+    return fit_func(
+        xdata, ydata, lorfunc, fitparams, bounds, fixedparams, jac=lorfunc_jacobian
+    )
 
 
 # asymmtric lorentzian function
