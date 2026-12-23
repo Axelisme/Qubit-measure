@@ -1,12 +1,10 @@
 from dataclasses import replace
 from io import BytesIO
-from pathlib import Path
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 from threadpoolctl import threadpool_limits
-from zcu_tools.simulate import photon_transitions
 from zcu_tools.simulate.baths import (
     BathSource,
     CapacitiveLoss,
@@ -17,41 +15,11 @@ from zcu_tools.simulate.fluxonium.model import SingleFluxoniumModel
 from zcu_tools.simulate.numeric_cache import NumericCache
 from zcu_tools.simulate.photon_transitions import PhotonModel, PhotonTable
 
+from tests.simulate._photon import sidebands as sidebands
+from tests.simulate._photon import writes as writes
+
 _STATES = 10
 _WIDTHS = np.full(40, 25.0)
-
-
-@pytest.fixture
-def sidebands(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """Count the sideband rates of each growth; equal results cannot show reuse."""
-    evaluated: list[int] = []
-    spectrum = photon_transitions.bath_spectrum
-
-    def record(gaps: NDArray[np.float64], temperature: float, channel):
-        evaluated.append(gaps.size)
-        return spectrum(gaps, temperature, channel)
-
-    monkeypatch.setattr(photon_transitions, "bath_spectrum", record)
-    return evaluated
-
-
-@pytest.fixture
-def writes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
-    """Use an empty private disk cache and record the key of every write.
-
-    A repeated write leaves the same stored bytes, so only the calls show it.
-    """
-    monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path))
-    monkeypatch.setenv("ZCU_TOOLS_SIM_CACHE", "on")
-    keys: list[bytes] = []
-    publish = NumericCache.put
-
-    def record(cache: NumericCache, key: bytes, payload: bytes) -> None:
-        keys.append(key)
-        publish(cache, key, payload)
-
-    monkeypatch.setattr(NumericCache, "put", record)
-    return keys
 
 
 def _disk() -> NumericCache:
@@ -327,7 +295,7 @@ def test_saved_rows_belong_to_one_model_and_blas_setting(
     assert len(set(writes)) == len(writes) == 3
 
 
-@pytest.mark.parametrize("damage", ["format", "drive", "crossing", "length"])
+@pytest.mark.parametrize("damage", ["format", "drive", "node", "interval", "length"])
 def test_invalid_saved_rows_are_rebuilt_and_replaced(
     sidebands: list[int], writes: list[bytes], damage: str
 ) -> None:
@@ -342,10 +310,12 @@ def test_invalid_saved_rows_are_rebuilt_and_replaced(
         record = dict(arrays)
     if damage == "drive":
         record["modes"][:, 1] = record["modes"][:, 0]
-    elif damage == "crossing":
-        # A crossing outside its interval would be applied to the wrong reads.
-        assert len(record["node"]) > 1
+    elif damage == "node":
         record["node"][:] = len(record["grid"])
+    elif damage == "interval":
+        # Shorter reads would then miss every crossing.
+        assert record["node"][0] < len(record["grid"]) - 1
+        record["node"][:] = len(record["grid"]) - 1
     elif damage == "length":
         record["grid"] = record["grid"][:-1]
     corrupt = BytesIO()

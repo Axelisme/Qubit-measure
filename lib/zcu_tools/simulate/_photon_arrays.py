@@ -62,6 +62,11 @@ class PhotonArrays:
     quasi: NDArray[np.float64]
     vectors: NDArray[np.complex128]
 
+    @property
+    def nbytes(self) -> int:
+        """Total bytes of the arrays."""
+        return sum(array.nbytes for array in vars(self).values())
+
     def encode(self) -> bytes:
         """Return an uncompressed NPZ of these numeric columns in little endian."""
         stream = BytesIO()
@@ -137,16 +142,17 @@ class PhotonArrays:
 
     def _valid(self, states: int, frequency: float) -> bool:
         pairs = (self.left >= 0) & (self.left < self.right) & (self.right < states)
-        nodes = (self.node > 0) & (self.node < len(self.grid))
+        if np.any((self.node <= 0) | (self.node >= len(self.grid))):
+            return False
         crossings = (
             (self.centers > 0)
-            & (self.centers <= self.grid[-1])
+            & (self.centers >= self.grid[self.node - 1])
+            & (self.centers <= self.grid[self.node])
             & (self.gaps > 0)
             & (self.slopes > 0)
         )
         return bool(
             pairs.all()
-            and nodes.all()
             and np.all(np.diff(self.node) >= 0)
             and crossings.all()
             and np.all(self.decay >= 0)

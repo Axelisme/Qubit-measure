@@ -629,9 +629,9 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
     Each qubit's microwave generator binds those ADCs for transport admission;
     numeric routing keeps each control on its own circuit. Other IDs are unbound.
     Q1 seed selects the root RNG. The pulse ADC uses Q1 receiver calibration.
-    time_scale overrides round pacing; None uses the maximum per-qubit
-    numerics.time_scale. Zero never waits, one paces at physical speed, and
-    results stay the same. Negative or nonfinite values raise ValueError.
+    time_scale paces each round at this multiple of its physical duration; zero
+    never waits. None uses the maximum per-qubit numerics.time_scale. Negative or
+    nonfinite values raise ValueError.
     clock optionally injects monotonic physical seconds; None creates one shared
     environment clock. Only the outer binding completes physical rounds.
     truth_log selects private JSONL output for enabled drift, defaulting to
@@ -656,6 +656,8 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
     )
     if time_scale is None:
         time_scale = max(q.numerics.time_scale for q in settings.qubits.ordered())
+    sim_clock = ExperimentClock() if clock is None else clock
+    timing = SimulationTiming(time_scale=time_scale, clock=sim_clock)
     devices = DeviceManager()
     source = None
     try:
@@ -675,7 +677,6 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
                 ),
                 progress=False,
             )
-        sim_clock = ExperimentClock() if clock is None else clock
         source = SixFluxoniumSource(
             settings,
             devices,
@@ -690,7 +691,7 @@ def six_fluxonium(  # noqa: PLR0913  # tolerated: independent optional controls 
             source.execute,
             backend_version="six-fluxonium-v1",
             seed=settings.qubits.Q1.numerics.seed,
-            timing=SimulationTiming(time_scale=time_scale, clock=sim_clock),
+            timing=timing,
             callbacks=SimulationCallbacks(
                 wait_ready=_warmup_process.wait,
                 on_begin=lambda: source.begin_acquire(seed=binding.root_seed),

@@ -1,7 +1,6 @@
 """Sharing, byte limits and publication of one environment's photon tables."""
 
 from dataclasses import replace
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -9,7 +8,8 @@ from zcu_tools.simulate.numeric_cache import NumericCache
 from zcu_tools.simulate.photon_tables import PhotonTableCache
 from zcu_tools.simulate.photon_transitions import PhotonTable
 
-from tests.simulate._photon_models import two_level_model
+from tests.simulate._photon import two_level_model
+from tests.simulate._photon import writes as writes
 
 _AMPLE = 1024**3
 _WIDTHS = np.array([100.0])
@@ -83,20 +83,19 @@ def test_invalid_limits_are_rejected_without_changing_the_cache(invalid) -> None
     assert cache.table(two_level_model()) is table
 
 
-def test_save_publishes_each_grown_table_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_each_preparation_decides_whether_its_tables_use_the_disk(
+    writes: list[bytes],
 ) -> None:
-    monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path))
-    monkeypatch.setenv("ZCU_TOOLS_SIM_CACHE", "on")
-    writes: list[bytes] = []
-    publish = NumericCache.put
+    disk = NumericCache("test.photon-tables", version=1)
+    cache = PhotonTableCache(max_bytes=_AMPLE)
+    for photons, store, published in ((4.0, disk, 1), (57.0, None, 1), (4.0, disk, 2)):
+        _light(cache.table(two_level_model(), disk=store), photons)
+        cache.save()
+        cache.resize(_AMPLE)
+        assert len(writes) == published
 
-    def record(store: NumericCache, key: bytes, payload: bytes) -> None:
-        writes.append(key)
-        publish(store, key, payload)
 
-    # A repeated write leaves the same stored bytes, so count the calls.
-    monkeypatch.setattr(NumericCache, "put", record)
+def test_save_publishes_each_grown_table_once(writes: list[bytes]) -> None:
     disk = NumericCache("test.photon-tables", version=1)
     cache = PhotonTableCache(max_bytes=_AMPLE)
     for temperature, photons in ((0.01, 4.0), (0.02, 4.0), (0.03, 0.0)):

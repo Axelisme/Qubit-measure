@@ -883,8 +883,8 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
     readout_preset selects the R1 warning name and calibration at assembly.
     workers selects the Engine's parallel width across timelines (default 1).
     Values below 1 raise ValueError; construction starts no worker pool.
-    time_scale overrides numerics.time_scale; None keeps it. Zero never waits, one paces
-    at physical speed, and results stay equal. Negative or nonfinite raises ValueError.
+    time_scale paces each round at this multiple of its physical duration; zero never
+    waits. None keeps numerics.time_scale. Negative or nonfinite raises ValueError.
     clock optionally injects a shared monotonic physical clock, otherwise a new
     clock is owned by this environment. truth_log selects a private JSONL file
     for enabled drift, defaulting to a new session under ~/.local/state/
@@ -907,8 +907,9 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
         if isinstance(configuration, SingleFluxoniumSettings)
         else load_single_fluxonium(configuration)
     )
-    if time_scale is None:
-        time_scale = settings.numerics.time_scale
+    scale = settings.numerics.time_scale if time_scale is None else time_scale
+    sim_clock = ExperimentClock() if clock is None else clock
+    timing = SimulationTiming(time_scale=scale, clock=sim_clock)
     families = routing.resolve_families(families)
     devices = DeviceManager()
     source: SingleFluxoniumSource | None = None
@@ -926,7 +927,6 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
             ),
             progress=False,
         )
-        sim_clock = ExperimentClock() if clock is None else clock
         readout_limit = readout_limit_policy(readout_preset)
         source = SingleFluxoniumSource(
             settings,
@@ -962,7 +962,7 @@ def single_fluxonium(  # noqa: PLR0913  # tolerated: independent optional inputs
             source.execute,
             backend_version=_BACKEND_VERSION,
             seed=settings.numerics.seed,
-            timing=SimulationTiming(time_scale=time_scale, clock=sim_clock),
+            timing=timing,
             callbacks=SimulationCallbacks(
                 wait_ready=_warmup_process.wait,
                 on_begin=lambda: source.begin_acquire(seed=binding.root_seed),

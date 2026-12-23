@@ -25,8 +25,8 @@ class PreparationCache(Generic[T]):
     identities. Shared objects across entries are charged again.
 
     max_bytes is a nonnegative integer byte budget (12 GiB by default). Invalid
-    values raise ValueError at construction. Adjust it between calls; the next
-    get or put applies it. Zero disables residency. A positive budget retains
+    values raise ValueError at construction. Adjust it between calls; reducing
+    it evicts at once. Zero disables residency. A positive budget retains
     the most recently used entry, even if it alone exceeds the budget. Insertion
     counts as use. Active caller references are outside the budget.
     builds and hits count misses and hits cumulatively, even across clear().
@@ -50,7 +50,7 @@ class PreparationCache(Generic[T]):
 
     @property
     def max_bytes(self) -> int:
-        """Total byte budget. Reducing it immediately evicts photon and ADC tables."""
+        """Total byte budget. Reducing it evicts at once what no longer fits."""
         return self._max_bytes
 
     @max_bytes.setter
@@ -58,7 +58,7 @@ class PreparationCache(Generic[T]):
         if type(value) is not int or value < 0:
             raise ValueError("preparation max_bytes must be a nonnegative integer")
         self._max_bytes = value
-        self.rebalance()
+        self._trim()
 
     def rebalance(self) -> None:
         """Count photon table growth, then share the space left by preparations.
@@ -82,10 +82,8 @@ class PreparationCache(Generic[T]):
         """Look up the exact byte key and refresh its LRU order on a hit.
 
         Return None and increment builds on a miss. Lookups take constant time
-        in the number of entries unless a reduced budget requires evictions.
+        in the number of entries.
         """
-        if self.resident_bytes > self.max_bytes:
-            self._trim()
         entry = self._entries.get(key)
         if entry is None:
             self.builds += 1
@@ -114,7 +112,7 @@ class PreparationCache(Generic[T]):
         self._trim()
 
     def _trim(self) -> None:
-        if self.max_bytes == 0:
+        if self.max_bytes == 0 or not self._entries:
             self.clear()
             return
         self.resident_bytes = getsizeof(self._entries) + self._entry_bytes

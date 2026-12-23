@@ -556,10 +556,11 @@ class PhotonTable:
 
     Construction builds nothing. Each trace needs the grid up to its own peak
     plus five photon-count standard deviations, at most 1000 photons. The table
-    grows to that node on demand, and the trace uses no longer rows. Its result
-    therefore depends only on the model and that trace, not on earlier reads.
-    Growth continues the same Floquet branches, but starts again from vacuum if
-    the BLAS settings have changed. Serialize all calls.
+    grows to that node on demand, and the trace uses no longer rows. While the
+    BLAS settings stay the same, its result therefore depends only on the model
+    and that trace, not on earlier reads. Growth continues the same Floquet
+    branches, but starts again from vacuum if those settings have changed.
+    Serialize all calls.
 
     disk optionally keeps rows for later processes. The first trace that needs
     rows reads it, and only save() writes to it. Results never depend on it.
@@ -567,7 +568,8 @@ class PhotonTable:
 
     def __init__(self, model: PhotonModel, *, disk: NumericCache | None = None) -> None:
         self._model = model
-        self._disk = disk
+        self.disk = disk
+        """Store for later growth and save(), replaceable between calls."""
         self._rows: PhotonArrays | None = None
         self._runtime = b""
         self._saved_nodes = 0
@@ -576,15 +578,14 @@ class PhotonTable:
     def nbytes(self) -> int:
         """Bytes in the model and table arrays, without Python object overhead."""
         model = self._model
-        arrays = [
+        arrays = (
             model.energies_ghz,
             model.coupling_ghz,
             model.vacuum_rates_per_ns,
             *(source.matrix_elements for source in model.sources),
-        ]
-        if self._rows is not None:
-            arrays.extend(vars(self._rows).values())
-        return sum(array.nbytes for array in arrays)
+        )
+        rows = 0 if self._rows is None else self._rows.nbytes
+        return rows + sum(array.nbytes for array in arrays)
 
     def _covering(self, nodes: int) -> PhotonArrays:
         rows = self._rows
@@ -607,9 +608,9 @@ class PhotonTable:
         return self._model.content_key + runtime + settings
 
     def _load(self, runtime: bytes) -> PhotonArrays | None:
-        if self._disk is None:
+        if self.disk is None:
             return None
-        payload = self._disk.get(self._disk_key(runtime))
+        payload = self.disk.get(self._disk_key(runtime))
         if payload is None:
             return None
         model = self._model
@@ -627,11 +628,11 @@ class PhotonTable:
         growth, because its rows may mix both settings. Storage errors only warn.
         """
         rows = self._rows
-        if self._disk is None or rows is None or len(rows.grid) <= self._saved_nodes:
+        if self.disk is None or rows is None or len(rows.grid) <= self._saved_nodes:
             return
         if _numerical_runtime() != self._runtime:
             return
-        self._disk.put(self._disk_key(self._runtime), rows.encode())
+        self.disk.put(self._disk_key(self._runtime), rows.encode())
         self._saved_nodes = len(rows.grid)
 
     def transfer(self, photons: RealArray, durations_ns: RealArray) -> RealArray:
