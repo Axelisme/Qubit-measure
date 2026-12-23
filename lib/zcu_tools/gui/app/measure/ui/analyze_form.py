@@ -181,8 +181,8 @@ class AnalyzeFormWidget(QWidget):
 
         Only blank optional text means None. Nonblank unparseable text is retained
         and raises ValueError with a field-labelled reason; no params are returned.
-        Constructor constraints also raise ValueError and appear below the fields;
-        a constraint on one field also leads that field's tooltip.
+        Constructor constraints also raise ValueError. Each appears below the fields
+        as one line; a constraint on one field also leads that field's tooltip.
         An unpopulated form raises RuntimeError. Reading emits neither signal.
         """
         if self._params_cls is None:
@@ -202,28 +202,37 @@ class AnalyzeFormWidget(QWidget):
                 errors.append(error)
             self._set_tooltip(field, error)
         message = "\n".join(errors)
-        self._error_hint.setText(message)
-        set_foreground(self._error_hint, error_colour(self))
-        self._error_hint.setVisible(bool(errors))
+        self._show_errors(message)
         if errors:
             raise ValueError(message)
         try:
             return reconstruct_params(self._params_cls, raw)
-        except ValueError as exc:
-            self._error_hint.setText(str(exc))
-            set_foreground(self._error_hint, error_colour(self))
-            self._error_hint.show()
-            if isinstance(exc, ValidationError):
-                # A constraint across fields has no location and stays below them.
-                reasons = {
-                    item["loc"][0]: item["msg"] for item in exc.errors() if item["loc"]
-                }
-                for field in self._fields:
-                    if field.name in reasons:
-                        self._set_tooltip(
-                            field, f"{field.label}: {reasons[field.name]}"
-                        )
+        except ValidationError as exc:
+            self._show_errors("\n".join(self._mark_rejected_fields(exc)))
             raise
+        except ValueError as exc:
+            self._show_errors(str(exc))
+            raise
+
+    def _show_errors(self, message: str) -> None:
+        """Show the message below the fields, or hide that line when it is empty."""
+        self._error_hint.setText(message)
+        set_foreground(self._error_hint, error_colour(self))
+        self._error_hint.setVisible(bool(message))
+
+    def _mark_rejected_fields(self, error: ValidationError) -> list[str]:
+        """Put each reason in its field's tooltip and return one line per reason."""
+        fields = {field.name: field for field in self._fields}
+        lines: list[str] = []
+        for item in error.errors():
+            line = item["msg"].removeprefix("Value error, ")
+            # A constraint across fields has no location and names no field.
+            if item["loc"]:
+                field = fields[str(item["loc"][0])]
+                line = f"{field.label}: {line}"
+                self._set_tooltip(field, line)
+            lines.append(line)
+        return lines
 
     def populate_values(self, instance: object) -> None:
         """Restore widget values from a dataclass instance of the same type."""

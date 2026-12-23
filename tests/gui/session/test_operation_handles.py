@@ -6,7 +6,9 @@ and the bounded history of ended operations.
 
 from __future__ import annotations
 
+import gc
 import threading
+import weakref
 
 import pytest
 from zcu_tools.gui.event_bus import EventOrigin
@@ -195,6 +197,28 @@ def test_cancel_after_the_end_does_not_call_the_hook() -> None:
     handles.settle(token, _FINISHED)
     assert handles.cancel(token) is False
     assert called == []
+
+
+def test_the_end_releases_what_the_hook_holds() -> None:
+    class Work:
+        def stop(self) -> None:
+            raise AssertionError("an ended operation must not be asked to stop")
+
+    work = Work()
+    held = weakref.ref(work)
+    handles = OperationHandles()
+    token = handles.create(work.stop)
+    del work
+    gc.collect()
+    assert held() is not None
+
+    handles.settle(token, _FINISHED)
+    gc.collect()
+    assert held() is None
+    assert handles.outcome(token) == _FINISHED
+    assert handles.event_origin(token).kind == "user"
+    assert handles.elapsed_seconds(token) is not None
+    assert handles.cancel(token) is False
 
 
 def test_cancel_hook_may_end_the_operation_itself() -> None:
