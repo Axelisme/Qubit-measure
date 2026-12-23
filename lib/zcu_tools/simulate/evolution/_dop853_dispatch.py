@@ -199,7 +199,7 @@ def opencl_wave_prices(
     cpu_row *= np.where(cpu_dp54_rows(table, rows, budget), 1.2, 1.0)
     cpu = max(float(cpu_row.sum()) / lanes, float(cpu_row.max()))
     gpu_work = work * _DP54_GPU_WORK_SCALE if dp54 else work
-    # Like routing history, replacing the Engine must not change the route.
+    # Replacing the Engine must not change the route.
     # Disk cache amortizes cold compilation per machine, driver, kernel and d;
     # charge only the resident-program overhead, regardless of cache state.
     gpu = 3e-6

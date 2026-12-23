@@ -219,55 +219,6 @@ def test_two_projections_keep_given_conditional_markov_transitions(
     assert source.prepare(request, source.snapshot()) is prepared
 
 
-def test_rejected_reuse_rebuilds_the_same_projection_chain(
-    projection_environment: tuple[SimulationEnvironment, SingleFluxoniumSource],
-):
-    env, reference = projection_environment
-    program = repeated_read_program(env, reads=4, reps=1)
-    program.acquire(env.soc, progress=False)
-    request = env.soc.binding.rounds[0].acquire
-    expected = reference.prepare(request, reference.snapshot())
-    engine = EngineDouble()
-    engine.reuse_allowed = False
-    source = SingleFluxoniumSource(
-        reference.settings,
-        env.devices,
-        runtime=SingleFluxoniumRuntimeOptions(engine=engine),
-    )
-    try:
-        initial = source.prepare(request, source.snapshot())
-        actual = source.prepare(request, source.snapshot())
-        assert actual is not initial
-        actual_chain = expect_chain(actual.raw.readout)
-        expected_chain = expect_chain(expected.raw.readout)
-        np.testing.assert_allclose(
-            actual_chain.initial, expected_chain.initial, rtol=0, atol=1e-8
-        )
-        for actual_event, expected_event in zip(
-            actual_chain.transitions,
-            expected_chain.transitions,
-            strict=True,
-        ):
-            np.testing.assert_allclose(actual_event, expected_event, rtol=0, atol=1e-8)
-        if (
-            actual.projection_diagnostics is None
-            or expected.projection_diagnostics is None
-        ):
-            raise AssertionError("projective preparations must report histories")
-        assert (
-            actual.projection_diagnostics.continued_states
-            == expected.projection_diagnostics.continued_states
-        )
-        np.testing.assert_allclose(
-            actual.projection_diagnostics.uncontinued_probability,
-            expected.projection_diagnostics.uncontinued_probability,
-            rtol=0,
-            atol=1e-8,
-        )
-    finally:
-        source.close()
-
-
 def test_cancelled_projective_preparation_can_retry_without_partial_results(
     projection_environment: tuple[SimulationEnvironment, SingleFluxoniumSource],
 ):

@@ -29,7 +29,7 @@ def test_one_evolve_records_both_clocks_and_excludes_inspection(
         return "checked"
 
     measured = measurement.measure_sample(
-        measurement.Session(invoke, inspect, lambda: None),
+        measurement.Session(invoke, inspect),
         telemetry=True,
         wall_clock=lambda: wall[0],
         process_clock=lambda: process[0],
@@ -53,7 +53,7 @@ def test_invalid_elapsed_is_rejected_at_sample_construction(duration, clock):
     }
     with pytest.raises(ValueError, match=f"{clock}_seconds"):
         measurement.measure_sample(
-            measurement.Session(lambda _: None, lambda *_: "checked", lambda: None),
+            measurement.Session(lambda _: None, lambda *_: "checked"),
             telemetry=False,
             wall_clock=clocks["wall"],
             process_clock=clocks["process"],
@@ -64,31 +64,25 @@ def test_invalid_elapsed_is_rejected_at_sample_construction(duration, clock):
     ("mode", "expected"),
     [
         ("first", [[0], [0]]),
-        ("warm_clear_history", [[0, 1, 0, 0]]),
-        ("warm_retain_history", [[0, 1, 2, 3]]),
+        ("warm", [[0, 1, 2, 3]]),
     ],
 )
-def test_session_lifetime_and_history_are_outside_sample_clocks(mode, expected):
+def test_session_setup_cleanup_and_warmups_are_outside_sample_clocks(mode, expected):
     clock = [0.0]
-    histories, closed = [], []
+    visits, closed = [], []
 
     @contextmanager
     def factory():
         clock[0] += 1000
-        seen, history = [], [0]
-        histories.append(seen)
+        seen = []
+        visits.append(seen)
 
         def invoke(telemetry):
-            seen.append(history[0])
-            history[0] += 1
+            seen.append(len(seen))
             clock[0] += 1
 
-        def clear():
-            history[0] = 0
-            clock[0] += 500
-
         try:
-            yield measurement.Session(invoke, lambda *_: "checked", clear)
+            yield measurement.Session(invoke, lambda *_: "checked")
         finally:
             closed.append(True)
             clock[0] += 1000
@@ -101,7 +95,7 @@ def test_session_lifetime_and_history_are_outside_sample_clocks(mode, expected):
         process_clock=lambda: clock[0],
     ) as runner:
         samples = [runner.sample(telemetry=False) for _ in range(2)]
-    assert histories == expected
+    assert visits == expected
     assert len(closed) == len(expected)
     assert [(s.wall_seconds, s.process_seconds) for s in samples] == [(1, 1)] * 2
 
@@ -111,7 +105,7 @@ def test_session_lifetime_and_history_are_outside_sample_clocks(mode, expected):
     [
         ("unknown", 2, "mode"),
         ("first", -1, "warmups"),
-        ("warm_retain_history", -1, "warmups"),
+        ("warm", -1, "warmups"),
     ],
 )
 def test_invalid_configuration_fails_before_opening(mode, warmups, message):
@@ -120,42 +114,14 @@ def test_invalid_configuration_fails_before_opening(mode, warmups, message):
     @contextmanager
     def factory():
         opened.append(True)
-        yield measurement.Session(lambda _: None, lambda *_: "checked", lambda: None)
+        yield measurement.Session(lambda _: None, lambda *_: "checked")
 
     with pytest.raises(ValueError, match=message):
         measurement.SampleRunner(factory, mode=mode, warmups=warmups)
     assert opened == []
 
 
-def test_empty_history_diagnostic_clears_once_without_rewarming():
-    history = [0]
-    seen = []
-    ticks = iter(range(100))
-
-    def invoke(telemetry):
-        seen.append((history[0], telemetry))
-        history[0] += 1
-
-    def clear():
-        history[0] = 0
-
-    @contextmanager
-    def factory():
-        yield measurement.Session(invoke, lambda *_: "checked", clear)
-
-    with measurement.SampleRunner(
-        factory,
-        mode="warm_retain_history",
-        wall_clock=lambda: next(ticks),
-        process_clock=lambda: next(ticks),
-    ) as runner:
-        runner.sample(telemetry=False)
-        runner.sample(telemetry=True, empty_history=True)
-        runner.sample(telemetry=False)
-    assert seen == [(0, False), (1, False), (2, False), (0, True), (1, False)]
-
-
-@pytest.mark.parametrize("mode", ["first", "warm_clear_history", "warm_retain_history"])
+@pytest.mark.parametrize("mode", ["first", "warm"])
 @pytest.mark.parametrize("failure", ["invoke", "inspect", "observer", "cleanup"])
 def test_callback_failure_propagates_and_context_releases_session(mode, failure):
     closed = []
@@ -177,7 +143,7 @@ def test_callback_failure_propagates_and_context_releases_session(mode, failure)
     @contextmanager
     def factory():
         try:
-            yield measurement.Session(invoke, inspect, lambda: None, observe)
+            yield measurement.Session(invoke, inspect, observe)
         finally:
             closed.append(True)
             if failure == "cleanup":
@@ -207,14 +173,14 @@ def test_runner_close_releases_and_next_sample_reopens_and_rewarms():
         calls = seen[-1]
         try:
             yield measurement.Session(
-                lambda flag: calls.append(flag), lambda *_: "checked", lambda: None
+                lambda flag: calls.append(flag), lambda *_: "checked"
             )
         finally:
             closed.append(True)
 
     with measurement.SampleRunner(
         factory,
-        mode="warm_retain_history",
+        mode="warm",
         wall_clock=lambda: next(ticks),
         process_clock=lambda: next(ticks),
     ) as runner:

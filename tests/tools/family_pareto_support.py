@@ -13,9 +13,8 @@ from zcu_tools.simulate.evolution import (
     write_reference,
     write_scene_record,
 )
-from zcu_tools.simulate.routing import RoutingHistory
 
-from tests.simulate.evolution.contract.accuracy_cases import accuracy_case, history_case
+from tests.simulate.evolution.contract.accuracy_cases import accuracy_case
 from tools.family_pareto_inputs import Input, Scene, freeze_records
 from tools.git_provenance import TestedState
 
@@ -87,9 +86,3 @@ def write_test_index(inputs: list[Input], path: Path) -> None:
             for record in freeze_records(inputs)
         ),
     )
-
-
-def make_history_scene(count: int, history: RoutingHistory) -> Scene:
-    """Build a tool Scene borrowing the caller's history; caller closes source."""
-    case = history_case(count, history)
-    return Scene(case.name, case.source, case.batch, case.families)

@@ -102,7 +102,6 @@ class FoldedDrives:
             self._build,
             expansion,
             slow_envelope_segments_per_period=physical.slow_envelope_segments_per_period,
-            history=physical.history,
         )
         for batch in batches:
             for shifts in batch.segment_shifts:

@@ -15,7 +15,7 @@ def direct_preferred(
 
     rows contains every structurally slow row, not a prefix/worker subset.
     Only dissipative zero-carrier rows pay the dense Lindblad channel charge.
-    Exact prepare keys amortize construction over this acquire, never history
+    Exact prepare keys amortize construction over this acquire, never prior calls
     or resident cache state. Model lookup and key grouping build no channels.
     Single-thread dissipative DC channel runs took 0.08–0.10 s at M=16,
     4.6–5.4 s at M=32 and 49.5 s at M=48. Charge 3.8*(M/32)**6 for

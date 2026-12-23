@@ -175,7 +175,7 @@ def single_tone_rwa_diagnostic(
     unknown port, explicit collapse operators, nonfinite inputs, negative
     duration or invalid budget.
     Numerical construction failures propagate.
-    No evolution, routing, history or preparation is changed;
+    No evolution, routing or preparation is changed;
     temporary model-only facts are released before return. This query does not
     diagnose shaped, multitone or moving-flux rows and does not select a family.
     """

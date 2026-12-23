@@ -24,7 +24,6 @@ from zcu_tools.simulate.fluxonium import (
     calculate_oscillator_operators,
 )
 from zcu_tools.simulate.resonator_mode import diagonalize_resonator
-from zcu_tools.simulate.routing import RoutingHistory
 
 from .synthetic_models import synthetic_model
 
@@ -33,7 +32,7 @@ from .synthetic_models import synthetic_model
 class AccuracyCase:
     """Named physical input and independently pinned accuracy targets.
 
-    source owns model/history state; batch contains all points. families lists
+    source owns model state; batch contains all points. families lists
     independent pinned targets. idle_family names the undriven companion needed
     alongside each target; None means no idle companion. interaction_max_step_ns
     is the independent interaction-picture reference step ceiling, in ns.
@@ -359,7 +358,7 @@ def joint_case(*, constant: bool) -> AccuracyCase:
     """Build a four-level two-port case with a complete 20-point inventory.
 
     Both the constant and short sampled envelopes permit multitone_rwa/dop853.
-    Return a fresh source/history with coherence, relaxation and dephasing.
+    Return a fresh source with coherence, relaxation and dephasing.
     """
     name = "joint_constant" if constant else "joint_gate_inventory"
     a, b = np.zeros((4, 4), complex), np.zeros((4, 4), complex)
@@ -571,7 +570,7 @@ def common_frame_case(name: str) -> AccuracyCase:
 
     nearby_carriers uses two short constant X-only tones. The two
     cheap_sampled names use cheap_sampled_case with its near/far carriers.
-    All return fresh source/history and coherent dissipative models.
+    All return fresh source and coherent dissipative models.
     Unknown names raise ValueError.
     """
     if name in ("cheap_sampled_nearby", "cheap_sampled_separated"):
@@ -816,7 +815,7 @@ def accuracy_case(name: str) -> AccuracyCase:
     raman_decay, raman_weak_legs,
     and the OPENCL_CASES.
     Each call
-    owns a fresh source/history. The joint gate keeps its 20-point inventory.
+    owns a fresh source. The joint gate keeps its 20-point inventory.
     """
     if name in DISSIPATIVE_DC_CASES:
         return dissipative_dc_case(name)
@@ -929,8 +928,8 @@ def multisegment_case() -> AccuracyCase:
     )
 
 
-def history_case(count: int, history: RoutingHistory) -> AccuracyCase:
-    """Build count shaped 24 ns gates sharing caller-owned routing history.
+def inventory_case(count: int) -> AccuracyCase:
+    """Build count shaped 24 ns gates in one evolve.
 
     Two points select Sambe; eight select single_tone_gate regardless of prior
     calls. families is empty because this case checks
@@ -939,15 +938,14 @@ def history_case(count: int, history: RoutingHistory) -> AccuracyCase:
     x = np.array([[0, 0.002], [0.002, 0]], complex)
     model = SecularModel(
         (0,),
-        "accuracy-history",
+        "accuracy-inventory",
         np.array([0.0, 0.6]),
         np.eye(2, dtype=complex),
         (SecularDrive("drive", x, np.zeros_like(x)),),
         np.array([[0.0, 1e-5], [0.0, 0.0]]),
         (np.ones((2, 2)) - np.eye(2)) * 1e-5,
     )
-    src = coherent_source(model)
-    source = ModelSource(src.initial_density, src.model, history=history)
+    source = coherent_source(model)
     batch = timeline(count, 24.0)
     envelope = EnvelopeSpec(
         "sampled", np.array([0.8, 1.0, 0.8], complex), np.array([0.0, 12.0, 24.0])
@@ -955,4 +953,4 @@ def history_case(count: int, history: RoutingHistory) -> AccuracyCase:
     batch = replace(
         batch, tracks=(drive_track(batch, envelope, frequency=0.6, gain=0.08),)
     )
-    return AccuracyCase("history_gate", source, batch, ())
+    return AccuracyCase("inventory_gate", source, batch, ())

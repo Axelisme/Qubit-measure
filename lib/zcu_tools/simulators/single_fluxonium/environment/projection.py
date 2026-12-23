@@ -18,7 +18,6 @@ from zcu_tools.simulate.evolution import (
     Engine,
     ModelSource,
     PathDiagnostics,
-    RoutingFacts,
     TimelineBatch,
     batch_populations,
     first_control_ns,
@@ -62,8 +61,6 @@ class ProjectionEvolution:
 
     readout: first-event probabilities and subsequent [source,target] rows.
     paths: merged engine diagnostics from all prefixes and continuations.
-    routing_facts: ordered routing records for the prefixes and continuations;
-        pass them to routing.reuse with the same allowlist before reuse.
     diagnostics: per-point transition approximation and actual work counts.
     """
 
@@ -71,7 +68,6 @@ class ProjectionEvolution:
     start_populations: tuple[NDArray[np.float64], ...]
     """Flat point-by-state marginals before each sampling-window kick."""
     paths: PathDiagnostics
-    routing_facts: tuple[RoutingFacts, ...]
     diagnostics: ProjectionDiagnostics
 
     def terminal_populations(self) -> NDArray[np.float64]:
@@ -118,7 +114,6 @@ class ProjectionRunner:
 
         self.paths: list[PathDiagnostics] = []
         self.evolve_wall_s: float | None = None
-        self._routing_facts: list[RoutingFacts] = []
 
     def _advance(
         self,
@@ -138,7 +133,6 @@ class ProjectionRunner:
             )
         finally:
             self.evolve_wall_s = (self.evolve_wall_s or 0.0) + (monotonic() - started)
-        self._routing_facts.extend(result.routing_facts)
         self.paths.append(result.paths)
         indices = {int(point): index for index, point in enumerate(result.points)}
         order = [indices[int(point)] for point in batch.points]
@@ -298,7 +292,6 @@ class ProjectionRunner:
             ),
             starts,
             merge_path_diagnostics(self.paths),
-            tuple(self._routing_facts),
             ProjectionDiagnostics(
                 tuple(range(size)),
                 tuple(continued),

@@ -1,6 +1,5 @@
 """Engine timeline geometry and physical row projection through kernel observations."""
 
-from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import replace
 from threading import Event
@@ -19,7 +18,7 @@ from zcu_tools.simulate.evolution import (
     StarkOrderInversion,
     TimelineBatch,
 )
-from zcu_tools.simulate.routing import RoutingHistory, RowKey, Use
+from zcu_tools.simulate.routing import RowKey, Use
 
 from ._engine import RecordingKernel, batch, run, source, track
 from .contract.kernel_suite import synthetic_model
@@ -294,14 +293,6 @@ def test_waveform_time_and_complex_samples_remain_distinct_in_one_acquire():
 def test_stop_during_geometry_skips_later_batches(operation):
     cancel = Event()
     model = synthetic_model()
-    recorded: list[dict[bytes, int]] = []
-
-    class History(RoutingHistory):
-        def record_gate_usage(
-            self, inventory: Mapping[bytes, int], *, content: bytes
-        ) -> dict[bytes, int]:
-            recorded.append(dict(inventory))
-            return super().record_gate_usage(inventory, content=content)
 
     def build(level):
         if level == (2,):
@@ -324,13 +315,11 @@ def test_stop_during_geometry_skips_later_batches(operation):
         flux=FluxSchedule(np.array([0, 1]), np.array([0.0]), np.array([[2]])),
     )
     with (
-        closing(ModelSource(np.diag([1.0, 0.0, 0.0]), build, history=History())) as src,
+        closing(ModelSource(np.diag([1.0, 0.0, 0.0]), build)) as src,
         closing(Engine(1, backend="cpu")) as engine,
         pytest.raises(Cancelled),
     ):
         operation(engine, src, (driven, later), cancel=cancel)
-
-    assert not recorded
 
 
 def test_active_unknown_port_raises_value_error():

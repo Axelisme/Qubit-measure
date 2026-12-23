@@ -176,7 +176,7 @@ def grouped_guard_edge_case(family: str, *, outside: bool = False) -> AccuracyCa
 
 
 def guard_edge_case(family: str) -> AccuracyCase:
-    """Build fresh source/history and a complete timeline for one pinned family.
+    """Build fresh source and a complete timeline for one pinned family.
 
     Unknown families raise ValueError. Units are GHz and ns. Every input has
     nonzero complex coherence, relaxation and dephasing. Most thresholds are

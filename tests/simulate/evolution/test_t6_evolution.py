@@ -17,7 +17,7 @@ from .contract.reference import converged_reference
 from .contract.synthetic_models import synthetic_model
 
 
-def test_t6_density_is_independent_of_workers_order_and_history() -> None:
+def test_t6_density_is_independent_of_workers_order_and_repetition() -> None:
     count = 4
     source = coherent_source(synthetic_model())
     batch = timeline(count, 16.0)
@@ -27,10 +27,7 @@ def test_t6_density_is_independent_of_workers_order_and_history() -> None:
     tolerance = 1e-3
     for workers in (1, 2):
         with closing(Engine(workers)) as engine:
-            source.history.clear()
-            for clear in (False, False, True):
-                if clear:
-                    source.history.clear()
+            for _ in range(2):
                 result = routing.evolve(
                     engine, source, (batch,), telemetry=True, families=("t6",)
                 )

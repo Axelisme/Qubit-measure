@@ -122,7 +122,7 @@ def _rwa_seconds(
     # simultaneous-drive scan. The spot is serial, uses its own coherent state,
     # and builds fresh payloads. Ordinary rows share preparation within the
     # current inventory but each pays a per-row allowance. Clock readings and
-    # source history do not enter dispatch.
+    # prior calls do not enter dispatch.
     d = context.source.initial_density.shape[0]
     apply = np.array([_rwa_apply_seconds(table, int(row), context) for row in rows])
     indices = np.searchsorted(rows, spot_rows)

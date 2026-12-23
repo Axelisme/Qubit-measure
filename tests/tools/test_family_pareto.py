@@ -16,17 +16,16 @@ import pytest
 from zcu_tools.simulate.evolution import (
     EvolutionResult,
     FamilyRouting,
+    ModelSource,
     NoValidKernel,
     PathDiagnostics,
     ReferenceResult,
     write_reference,
 )
-from zcu_tools.simulate.routing import RoutingHistory
 
 from tests.tools.family_pareto_support import (
     PARETO_TESTED_STATE,
     engine_reference,
-    make_history_scene,
     make_scene,
     write_test_cache,
     write_test_index,
@@ -47,6 +46,7 @@ from tools.family_pareto_reference import ReferenceCache, load_references
 from tools.family_pareto_results import (
     ACCURACY_LIMIT,
     ALL_FAMILIES,
+    MATRIX_SCHEMA_VERSION,
     EvolveTimeout,
     FamilyResult,
     InputResult,
@@ -59,21 +59,18 @@ from tools.family_pareto_results import (
 from tools.family_pareto_scenarios import make_real_inputs
 
 
-def test_three_modes_time_five_samples_and_exclude_setup_warmup_clear() -> None:
+def test_two_modes_time_five_samples_and_exclude_setup_and_warmups() -> None:
     visits: list[list[int]] = []
     clock = count()
     density = np.eye(2, dtype=np.complex128)[None] / 2
 
     @contextmanager
     def session() -> Generator[EngineSession]:
-        history = 0
         seen: list[int] = []
         visits.append(seen)
 
         def evolve() -> EvolutionResult:
-            nonlocal history
-            seen.append(history)
-            history += 1
+            seen.append(len(seen))
             return EvolutionResult(
                 np.array([0]),
                 density,
@@ -85,11 +82,7 @@ def test_three_modes_time_five_samples_and_exclude_setup_warmup_clear() -> None:
                 ),
             )
 
-        def clear() -> None:
-            nonlocal history
-            history = 0
-
-        yield EngineSession(evolve, clear)
+        yield EngineSession(evolve)
 
     result = measure_family(
         session,
@@ -103,13 +96,11 @@ def test_three_modes_time_five_samples_and_exclude_setup_warmup_clear() -> None:
         [0],
         [0],
         [0],
-        [0, 1, 0, 0, 0, 0, 0],
         [0, 1, 2, 3, 4, 5, 6],
     ]
     assert [mode.mode for mode in result] == [
         "first_evolve",
-        "warm_clear_history",
-        "warm_retain_history",
+        "warm",
     ]
     for mode in result:
         assert len(mode.samples) == 5
@@ -120,21 +111,20 @@ def test_three_modes_time_five_samples_and_exclude_setup_warmup_clear() -> None:
 
 
 @pytest.mark.parametrize("seconds", [60.0, 61.0])
-def test_slow_family_uses_two_evolves_in_the_same_history(seconds: float) -> None:
+def test_pareto_reuses_the_first_session_only_above_sixty_seconds(
+    seconds: float,
+) -> None:
     density = np.eye(2, dtype=np.complex128)[None] / 2
     wall_ticks = count()
     visits: list[list[int]] = []
 
     @contextmanager
     def session() -> Generator[EngineSession]:
-        history = 0
         seen: list[int] = []
         visits.append(seen)
 
         def evolve() -> EvolutionResult:
-            nonlocal history
-            seen.append(history)
-            history += 1
+            seen.append(len(seen))
             return EvolutionResult(
                 np.array([0]),
                 density,
@@ -146,7 +136,7 @@ def test_slow_family_uses_two_evolves_in_the_same_history(seconds: float) -> Non
                 ),
             )
 
-        yield EngineSession(evolve, lambda: None)
+        yield EngineSession(evolve)
 
     modes = measure_family(
         session,
@@ -154,40 +144,15 @@ def test_slow_family_uses_two_evolves_in_the_same_history(seconds: float) -> Non
         wall_clock=lambda: float(next(wall_ticks)) * seconds,
         cpu_clock=lambda: 0.0,
     )
+    assert [mode.mode for mode in modes] == ["first_evolve", "warm"]
     if seconds == 60:
-        assert [len(mode.samples) for mode in modes] == [5] * 3
-        assert [mode.wall_median for mode in modes] == [seconds] * 3
-        assert [len(visit) for visit in visits] == [1] * 5 + [7] * 2
+        assert [len(mode.samples) for mode in modes] == [5, 5]
+        assert [mode.wall_median for mode in modes] == [seconds, seconds]
+        assert [len(visit) for visit in visits] == [1] * 5 + [7]
     else:
         assert visits == [[0, 1]]
-        assert [len(mode.samples) for mode in modes] == [1, 0, 1]
-        assert modes[1].wall_median is None and modes[1].cpu_median is None
-        assert modes[1].unmeasured_reason == "slow family not measured"
-        row = FamilyResult(
-            "slow",
-            0.0,
-            None,
-            [
-                replace(
-                    mode,
-                    samples=[
-                        replace(sample, density_error=0.0) for sample in mode.samples
-                    ],
-                )
-                for mode in modes
-            ],
-        )
-        fast = replace(
-            row,
-            family="fast",
-            modes=[
-                ModeResult(mode.mode, [Sample(1, 1, 0, {})], 1, 1) for mode in modes
-            ],
-        )
-        for compare in (dominance, timing_equivalents):
-            compared = compare([row, fast])
-            assert "warm_clear_history/wall" not in compared["slow"]
-            assert compared["fast"]["warm_clear_history/wall"] == []
+        assert [len(mode.samples) for mode in modes] == [1, 1]
+        assert [mode.wall_median for mode in modes] == [seconds, seconds]
 
 
 def test_slow_policy_has_no_separate_probe_or_warmup() -> None:
@@ -213,10 +178,7 @@ def test_slow_policy_has_no_separate_probe_or_warmup() -> None:
                 ),
             )
 
-        def clear() -> None:
-            pytest.fail("slow family must not clear history")
-
-        yield EngineSession(evolve, clear)
+        yield EngineSession(evolve)
 
     result = measure_policy(
         Input("idle", lambda: make_scene("idle_coherence"), "slow contract"),
@@ -227,35 +189,7 @@ def test_slow_policy_has_no_separate_probe_or_warmup() -> None:
         cpu_clock=lambda: 0.0,
     )
     assert visits == [[0, 1]]
-    assert [len(mode.samples) for mode in result.modes] == [1, 0, 1]
-
-
-@pytest.mark.parametrize("compare", [dominance, timing_equivalents])
-def test_comparisons_omit_only_the_explicitly_unmeasured_slow_mode(
-    compare: Callable[[list[FamilyResult]], dict[str, dict[str, list[str]]]],
-) -> None:
-    slow = FamilyResult(
-        "slow",
-        0,
-        None,
-        [
-            ModeResult("first_evolve", [Sample(61, 61, 0, {})], 61, 61),
-            ModeResult(
-                "warm_clear_history", [], None, None, "slow family not measured"
-            ),
-            ModeResult("warm_retain_history", [Sample(1, 1, 0, {})], 1, 1),
-        ],
-    )
-    fast = replace(
-        slow,
-        family="fast",
-        modes=[
-            ModeResult(mode.mode, [Sample(1, 1, 0, {})], 1, 1) for mode in slow.modes
-        ],
-    )
-    result = compare([slow, fast])
-    assert "warm_clear_history/wall" not in result["slow"]
-    assert result["fast"]["warm_clear_history/wall"] == []
+    assert [len(mode.samples) for mode in result.modes] == [1, 1]
 
 
 def test_dominance_relations_distinguish_equal_and_different_companion_groups() -> None:
@@ -310,8 +244,7 @@ def test_dominance_keeps_ten_percent_boundary_modes_clocks_and_exact_errors_sepa
                 ModeResult(mode, [Sample(wall, cpu, error, {name: 1})] * 5, wall, cpu)
                 for mode in (
                     "first_evolve",
-                    "warm_clear_history",
-                    "warm_retain_history",
+                    "warm",
                 )
             ],
         )
@@ -329,18 +262,18 @@ def test_dominance_keeps_ten_percent_boundary_modes_clocks_and_exact_errors_sepa
     result = dominance(rows)
     assert result["target"]["first_evolve/wall"] == ["faster"]
     assert result["target"]["first_evolve/cpu"] == []
-    assert result["boundary"]["warm_clear_history/wall"] == []
-    assert result["faster"]["warm_retain_history/cpu"] == ["boundary"]
+    assert result["boundary"]["warm/wall"] == []
+    assert result["faster"]["warm/cpu"] == ["boundary"]
     assert "unavailable" not in result
     assert "blocked" not in result
     equivalent = timing_equivalents(rows)
     assert equivalent["target"]["first_evolve/wall"] == ["boundary"]
     assert equivalent["target"]["first_evolve/cpu"] == ["boundary", "faster"]
-    assert equivalent["boundary"]["warm_clear_history/wall"] == ["target", "faster"]
+    assert equivalent["boundary"]["warm/wall"] == ["target", "faster"]
 
 
 @pytest.mark.parametrize("compare", [dominance, timing_equivalents])
-def test_comparisons_pair_history_modes_by_name(
+def test_comparisons_pair_modes_by_name(
     compare: Callable[[list[FamilyResult]], dict[str, dict[str, list[str]]]],
 ) -> None:
     target = FamilyResult(
@@ -351,8 +284,7 @@ def test_comparisons_pair_history_modes_by_name(
             ModeResult(mode, [Sample(time, time, 0.001, {})] * 5, time, time)
             for mode, time in (
                 ("first_evolve", 10),
-                ("warm_clear_history", 20),
-                ("warm_retain_history", 40),
+                ("warm", 20),
             )
         ],
     )
@@ -362,15 +294,13 @@ def test_comparisons_pair_history_modes_by_name(
     assert result["target"] == {
         "first_evolve/wall": expected,
         "first_evolve/cpu": expected,
-        "warm_clear_history/wall": expected,
-        "warm_clear_history/cpu": expected,
-        "warm_retain_history/wall": expected,
-        "warm_retain_history/cpu": expected,
+        "warm/wall": expected,
+        "warm/cpu": expected,
     }
 
 
 @pytest.mark.parametrize("compare", [dominance, timing_equivalents])
-def test_comparisons_reject_missing_history_modes(
+def test_comparisons_reject_missing_modes(
     compare: Callable[[list[FamilyResult]], dict[str, dict[str, list[str]]]],
 ) -> None:
     row = FamilyResult(
@@ -379,7 +309,7 @@ def test_comparisons_reject_missing_history_modes(
         None,
         [ModeResult("first_evolve", [Sample(1, 1, 0.001, {})] * 5, 1, 1)],
     )
-    with pytest.raises(ValueError, match="history modes"):
+    with pytest.raises(ValueError, match="timing modes"):
         compare([row])
 
 
@@ -402,7 +332,7 @@ def test_comparisons_reject_unmeasured_available_rows(
                 1,
                 1,
             )
-            for mode in ("first_evolve", "warm_clear_history", "warm_retain_history")
+            for mode in ("first_evolve", "warm")
         ],
     )
     with pytest.raises(ValueError, match="density error"):
@@ -418,8 +348,7 @@ def test_dominance_uses_final_qualification_and_excludes_directly_retained() -> 
             ModeResult(mode, [Sample(10, 10, error, {})] * 5, 10, 10)
             for mode, error in (
                 ("first_evolve", 0.001),
-                ("warm_clear_history", 1e-6),
-                ("warm_retain_history", 1e-6),
+                ("warm", 1e-6),
             )
         ],
     )
@@ -431,8 +360,7 @@ def test_dominance_uses_final_qualification_and_excludes_directly_retained() -> 
             ModeResult(mode, [Sample(time, time, error, {})] * 5, time, time)
             for mode, error, time in (
                 ("first_evolve", 0.002, 1),
-                ("warm_clear_history", 2e-3, 8.99),
-                ("warm_retain_history", 2e-3, 9),
+                ("warm", 2e-3, 9),
             )
         ],
     )
@@ -454,10 +382,8 @@ def test_dominance_uses_final_qualification_and_excludes_directly_retained() -> 
     assert result["target"] == {
         "first_evolve/wall": ["other"],
         "first_evolve/cpu": ["other"],
-        "warm_clear_history/wall": ["other"],
-        "warm_clear_history/cpu": ["other"],
-        "warm_retain_history/wall": [],
-        "warm_retain_history/cpu": [],
+        "warm/wall": [],
+        "warm/cpu": [],
     }
 
 
@@ -943,7 +869,7 @@ def test_policy_classifies_only_the_reported_failing_group(
         def evolve() -> EvolutionResult:
             raise refusal
 
-        yield EngineSession(evolve, lambda: None)
+        yield EngineSession(evolve)
 
     result = measure_policy(
         item,
@@ -999,7 +925,6 @@ def test_policy_rejects_initial_density_only_when_reference_moved(
                     duration_ns_by_kernel={family: 1.0},
                 ),
             ),
-            lambda: None,
             initial_density=initial_density,
         )
 
@@ -1038,7 +963,7 @@ def test_policy_does_not_disguise_other_runtime_errors_as_unavailable(
         def fail() -> EvolutionResult:
             raise error
 
-        yield EngineSession(fail, lambda: None)
+        yield EngineSession(fail)
 
     with pytest.raises(RuntimeError) as caught:
         measure_policy(
@@ -1067,7 +992,7 @@ def test_policy_attributes_companion_refusal_without_declaring_target_unavailabl
         def evolve() -> EvolutionResult:
             raise refusal
 
-        yield EngineSession(evolve, lambda: None)
+        yield EngineSession(evolve)
 
     result = measure_policy(
         item,
@@ -1113,7 +1038,7 @@ def test_policy_reports_executed_guard_refusals_with_no_timed_samples(
                 guard_failed_by_family={failed: 1},
             ),
         )
-        yield EngineSession(lambda: result, lambda: None)
+        yield EngineSession(lambda: result)
 
     result = measure_policy(item, family, ReferenceResult(density, 0), opener=session)
     row = InputResult(item.name, "physical", "oracle", 0, [result], {}, {})
@@ -1147,7 +1072,6 @@ def test_policy_does_not_allow_an_unpinned_fallback_to_masquerade_as_success() -
                     },
                 ),
             ),
-            lambda: None,
         )
 
     with pytest.raises(RuntimeError, match="pinned t4 did not execute exclusively"):
@@ -1169,7 +1093,7 @@ def test_completed_floquet_policy_produces_samples_for_integer_long_pair() -> No
 
     @contextmanager
     def session(item: Input, family: str) -> Generator[EngineSession]:
-        yield EngineSession(lambda: evolution, lambda: None)
+        yield EngineSession(lambda: evolution)
 
     result = measure_policy(
         item, "floquet", ReferenceResult(density, 0), opener=session
@@ -1242,7 +1166,6 @@ def test_companion_route_checks_counts_lengths_and_preserves_family_cpu(
                     routing=reports,
                 ),
             ),
-            lambda: None,
         )
 
     if mismatch is not None:
@@ -1363,10 +1286,7 @@ def test_saved_summary_restores_routing_reports_and_measured_family_selection() 
         "period_table",
         1e-4,
         None,
-        [
-            ModeResult(mode, [sample], 9, 8)
-            for mode in ("first_evolve", "warm_clear_history", "warm_retain_history")
-        ],
+        [ModeResult(mode, [sample], 9, 8) for mode in ("first_evolve", "warm")],
         expected_route={"period_table": (2, 10), "t4": (1, 2)},
         attribution="target_and_companions",
         whitelist=("period_table", "t4"),
@@ -1376,6 +1296,7 @@ def test_saved_summary_restores_routing_reports_and_measured_family_selection() 
     )
     saved = canonical_json(
         {
+            "schema_version": MATRIX_SCHEMA_VERSION,
             "inputs": [
                 {
                     **asdict(row),
@@ -1408,7 +1329,13 @@ def test_saved_report_rejects_timeout_with_measurement(contradiction: str) -> No
         ]
     row = asdict(InputResult("synthetic", "physical", "oracle", 0, [], {}, {}))
     row["policies"] = [policy]
-    saved = canonical_json({"inputs": [row], "measured_families": ["t4"]})
+    saved = canonical_json(
+        {
+            "schema_version": MATRIX_SCHEMA_VERSION,
+            "inputs": [row],
+            "measured_families": ["t4"],
+        }
+    )
 
     with pytest.raises(ValueError, match=r"t4: timeout.*error or measured modes"):
         family_pareto_report.render_saved_summary(saved)
@@ -1425,9 +1352,21 @@ def test_saved_report_rejects_legacy_routing_cells(legacy_family: str) -> None:
         legacy_row["policies"] = [legacy_policy]
     else:
         legacy_row["fixed_default_group"] = legacy_policy
-    saved = canonical_json({"inputs": [legacy_row], "measured_families": ["t4"]})
+    saved = canonical_json(
+        {
+            "schema_version": MATRIX_SCHEMA_VERSION,
+            "inputs": [legacy_row],
+            "measured_families": ["t4"],
+        }
+    )
 
     with pytest.raises(ValueError, match=rf"legacy.*{legacy_family}"):
+        family_pareto_report.render_saved_summary(saved)
+
+
+def test_saved_report_rejects_legacy_matrix_even_without_measured_modes() -> None:
+    saved = canonical_json({"schema_version": 1, "inputs": [], "measured_families": []})
+    with pytest.raises(ValueError, match="matrix schema"):
         family_pareto_report.render_saved_summary(saved)
 
 
@@ -1443,8 +1382,7 @@ def test_saved_report_recomputes_qualified_dominance() -> None:
                 )
                 for mode in (
                     "first_evolve",
-                    "warm_clear_history",
-                    "warm_retain_history",
+                    "warm",
                 )
             ],
         )
@@ -1465,7 +1403,11 @@ def test_saved_report_recomputes_qualified_dominance() -> None:
     }
     row = InputResult("synthetic", "physical", "oracle", 0, policies, stored, {})
     saved = canonical_json(
-        {"inputs": [asdict(row)], "measured_families": [p.family for p in policies]}
+        {
+            "schema_version": MATRIX_SCHEMA_VERSION,
+            "inputs": [asdict(row)],
+            "measured_families": [p.family for p in policies],
+        }
     )
     rendered = family_pareto_report.render_saved_summary(saved)
     cells = [
@@ -1473,7 +1415,12 @@ def test_saved_report_recomputes_qualified_dominance() -> None:
         for line in rendered.splitlines()
         if line.startswith("| period_table |")
     ]
-    assert len(cells) == 6
+    assert [cell[3] for cell in cells] == [
+        "first_evolve/wall",
+        "first_evolve/cpu",
+        "warm/wall",
+        "warm/cpu",
+    ]
     assert {cell[7] for cell in cells} == {"shaped_sambe (same companions)"}
 
 
@@ -1500,7 +1447,7 @@ def test_late_warmup_failure_stops_measurement_without_partial_success() -> None
                 ),
             )
 
-        yield EngineSession(evolve, lambda: None)
+        yield EngineSession(evolve)
 
     with pytest.raises(RuntimeError) as caught:
         measure_family(session, ReferenceResult(density, 0))
@@ -1511,13 +1458,16 @@ def test_late_warmup_failure_stops_measurement_without_partial_success() -> None
 def test_reference_preflight_shares_oracle_for_identical_physics_with_different_model_identities(
     tmp_path: Path,
 ) -> None:
+    def alternate_scene() -> Scene:
+        scene = make_scene("linear_shaped")
+        with closing(scene.source):
+            model = replace(scene.source.model((0,)), identity="independent-namespace")
+            source = ModelSource(scene.source.initial_density, lambda _: model)
+        return replace(scene, source=source)
+
     inputs = [
         Input("linear", lambda: make_scene("linear_shaped"), "original"),
-        Input(
-            "history",
-            lambda: make_history_scene(2, RoutingHistory()),
-            "same physics, different model identity",
-        ),
+        Input("alternate", alternate_scene, "same physics, different model identity"),
     ]
 
     case = inputs[0].build()
@@ -1532,6 +1482,7 @@ def test_reference_preflight_shares_oracle_for_identical_physics_with_different_
         )
 
     first, second = load_references(inputs, ReferenceCache(tmp_path))
+    assert first.physical_sha256 != second.physical_sha256
     assert first.reference is second.reference
 
 
@@ -1546,7 +1497,6 @@ def _report_companion_union(
     density = reference.density
     yield EngineSession(
         lambda: EvolutionResult(np.arange(len(density)), density, paths),
-        lambda: None,
     )
 
 
@@ -1568,6 +1518,9 @@ def test_table_measures_the_selected_family_cells(tmp_path: Path) -> None:
     assert [
         event["family"] for event in events if event["event"] == "policy_start"
     ] == ["single_tone_rwa"]
+    assert [event["mode"] for event in events if event["event"] == "sample"] == [
+        "first_evolve"
+    ] * 5 + ["warm"] * 5
     (cell,) = row.policies
     assert cell.family == "single_tone_rwa"
     assert cell.status == "qualified"
@@ -1596,7 +1549,6 @@ def test_cleanup_error_is_never_an_availability_refusal_even_with_matching_messa
                     },
                 ),
             ),
-            lambda: None,
         )
         raise error
 

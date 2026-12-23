@@ -123,7 +123,7 @@ def test_small_calibration_is_not_a_mode_decision():
 
 def _ready(**overrides):
     values = {
-        "protocol_version": 1,
+        "protocol_version": paired.PROTOCOL_VERSION,
         "physical_version": 1,
         "cache_version": 1,
         "records": [
@@ -141,12 +141,18 @@ def _ready(**overrides):
     return paired.Ready.model_validate(values)
 
 
+def test_handshake_rejects_two_children_on_the_same_unsupported_protocol():
+    old = _ready(protocol_version=paired.PROTOCOL_VERSION - 1)
+    with pytest.raises(ValueError, match="protocol_version"):
+        paired.validate_ready(old, old)
+
+
 @pytest.mark.parametrize(
     "field", ["protocol_version", "physical_version", "cache_version", "records"]
 )
 def test_handshake_rejects_contract_mismatches_but_not_provenance(field):
     expected = _ready()
-    changed = [] if field == "records" else 2
+    changed = [] if field == "records" else getattr(expected, field) + 1
     with pytest.raises(ValueError, match=field):
         paired.validate_ready(expected, _ready(**{field: changed}))
     paired.validate_ready(
@@ -168,7 +174,6 @@ def test_child_stream_handshake_sample_reset_and_cleanup():
             yield Session(
                 lambda telemetry: telemetry,
                 lambda result, telemetry: result,
-                lambda: events.append("clear"),
             )
         finally:
             events.append("close")
@@ -176,18 +181,18 @@ def test_child_stream_handshake_sample_reset_and_cleanup():
     commands = StringIO(
         '{"telemetry":true}\n'
         '{"action":"reset","telemetry":false}\n'
-        '{"telemetry":false,"empty_history":true}\n'
+        '{"telemetry":false}\n'
         '{"action":"close","telemetry":false}\n'
     )
     output = StringIO()
-    with SampleRunner(factory, mode="warm_retain_history", warmups=0) as runner:
+    with SampleRunner(factory, mode="warm", warmups=0) as runner:
         paired.serve_child(_ready(), runner, commands, output)
     replies = output.getvalue().splitlines()
     assert paired.Ready.model_validate_json(replies[0]) == _ready()
     assert Sample[bool].model_validate_json(replies[1]).observation is True
     assert replies[2] == '{"reset":true}'
     assert Sample[bool].model_validate_json(replies[3]).observation is False
-    assert events == ["open", "close", "open", "clear", "close"]
+    assert events == ["open", "close", "open", "close"]
 
 
 def _config(tmp_path, mode):
@@ -199,7 +204,7 @@ def _config(tmp_path, mode):
     )
 
 
-@pytest.mark.parametrize("mode", ["warm_clear_history", "first", "cold"])
+@pytest.mark.parametrize("mode", ["warm", "first", "cold"])
 def test_controller_owns_lifetimes_prime_and_cold_cache_cleanup(tmp_path, mode):
     launches = []
     requests = []
@@ -227,7 +232,7 @@ def test_controller_owns_lifetimes_prime_and_cold_cache_cleanup(tmp_path, mode):
         side.prime()
         assert side.sample(paired.SampleRequest(False)).observation == "density"
         assert side.sample(paired.SampleRequest(True)).observation == "density"
-    if mode == "warm_clear_history":
+    if mode == "warm":
         assert launches == closed == ["measure"]
         assert requests == [("measure", False), ("measure", True)]
     elif mode == "first":
@@ -281,7 +286,7 @@ def test_comparison_calibrates_both_sides_then_runs_shared_mode_and_separate_dia
         name = launch.config.worktree.name
 
         def sample(command):
-            requests.append((name, command.telemetry, command.empty_history))
+            requests.append((name, command))
             seconds = 2.0 if command.telemetry else 1.0
             return Sample(
                 wall_seconds=seconds, process_seconds=seconds, observation=name
@@ -289,8 +294,8 @@ def test_comparison_calibrates_both_sides_then_runs_shared_mode_and_separate_dia
 
         yield paired.ChildHandle(_ready(), sample, lambda: resets.append(name))
 
-    config_a = _config(tmp_path / "A", "warm_clear_history")
-    config_b = _config(tmp_path / "B", "warm_clear_history")
+    config_a = _config(tmp_path / "A", "warm")
+    config_b = _config(tmp_path / "B", "warm")
     with (
         paired.SideClient(config_a, opener) as a,
         paired.SideClient(config_b, opener) as b,
@@ -301,10 +306,13 @@ def test_comparison_calibrates_both_sides_then_runs_shared_mode_and_separate_dia
     assert result.summary.process.median == 1
     assert len(result.calibrations) == 2
     assert all(len(c.off_off) == len(c.on_off) == 3 for c in result.calibrations)
-    assert requests[-2:] == [("A", True, True), ("B", True, True)]
-    assert [name for name, _, empty in requests[-14:-2] if not empty] == list(
-        "ABBAABBAABBA"
-    )
+    assert requests[-2:] == [
+        ("A", paired.SampleRequest(True)),
+        ("B", paired.SampleRequest(True)),
+    ]
+    assert requests[-14:-2] == [
+        (name, paired.SampleRequest(False)) for name in "ABBAABBAABBA"
+    ]
     assert result.diagnostics is not None
     assert [s.observation for s in result.diagnostics] == ["A", "B"]
     assert resets == ["A", "A", "A", "B", "B", "B"]
@@ -532,7 +540,7 @@ def test_main_writes_complete_report_and_preserves_previous_output_on_handshake_
         "--reference-cache",
         str(tmp_path / "references"),
         "--mode",
-        "warm_clear_history",
+        "warm",
         "--blocks",
         "3",
         "--output",
@@ -565,6 +573,7 @@ def test_main_writes_complete_report_and_preserves_previous_output_on_handshake_
     original = output.read_bytes()
     report = paired.BenchmarkReport.model_validate_json(original)
     assert report.schema_version == 1
+    assert tuple(side.mode for side in report.coordinates) == ("warm", "warm")
     assert tuple(side.backend for side in report.coordinates) == ("cpu", "opencl")
     assert report.comparison.summary.wall.median == 1
     assert report.comparison.telemetry is True
@@ -588,9 +597,8 @@ def test_process_bridge_inherits_group_and_lock_and_reaps_failed_children(
     tmp_path, monkeypatch, exit_code
 ):
     script = tmp_path / "synthetic_child.py"
-    # Use the pre-migration child protocol rather than serializing the current
-    # Observation model; the parent must still accept replies from that checkout.
-    ready = _ready(protocol_version=2).model_dump_json()
+    # Exercise the wire format independently of Observation serialization.
+    ready = _ready(protocol_version=paired.PROTOCOL_VERSION).model_dump_json()
     sample = (
         '{"wall_seconds":0,"process_seconds":0,"observation":'
         '{"points":[0],"density_real":[[[1]]],"density_imag":[[[0]]],'

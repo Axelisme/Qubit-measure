@@ -51,7 +51,7 @@ MULTITONE_PRICE_SCENES = (
 class Scene:
     """One named Engine workload with a caller-owned source.
 
-    name is the stable scene label. source owns numeric model/history state
+    name is the stable scene label. source owns numeric model state
     and must be closed after use. batch contains complete ordered points.
     families lists independently pinnable targets, not per-segment preferences.
     """
@@ -117,7 +117,7 @@ def read_inputs(indexes: Sequence[Path], scene_cache: Path) -> list[Input]:
     returned Input keeps its record name, reason, targets, companions, routes
     and provenance. No source is built while reading the declarations. Every
     Input.build() reconstructs a fresh Scene through read_physical_input; the
-    caller must close its source. Sources do not share routing history.
+    caller must close its source.
     File/container errors, missing declarations and invalid metadata propagate;
     no producer, solver or legacy reader is used.
     """
@@ -141,7 +141,7 @@ def input_from_record(
 ) -> Input:
     """Decode one codec record's tools metadata, without building a source.
 
-    Return an Input whose build creates a fresh caller-owned Scene and history.
+    Return an Input whose build creates a fresh caller-owned Scene.
     An optional location identifies where the record was read, not its identity.
     Missing or invalid tools declarations fail through their typed decoder.
     The record's numeric content has already been validated by its codec owner.
@@ -198,7 +198,7 @@ def idle_coherence_scene() -> Scene:
 def make_inputs() -> list[Input]:
     """Return the explicitly declared synthetic producer inventory.
 
-    Guard grids and history fixtures belong to tests-side contracts, not the
+    Guard grids and routing fixtures belong to tests-side contracts, not the
     measurement scene list. Real complete sequences are declared separately.
     """
     return [

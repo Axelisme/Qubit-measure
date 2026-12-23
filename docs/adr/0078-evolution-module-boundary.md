@@ -8,9 +8,9 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 ## 黑盒邊界是 simulate.evolution
 
-**規則。** 呼叫端從 `simulate.evolution` 取得模型、時間線、執行資源和診斷型別，經 `simulate.routing` 選路與演化。Kernel、dispatcher、scheduler 和 cache 都不是擴充介面。呼叫端不能用 callback 改寫生成物：改寫後不能沿用原 guard 的判定。公開入口也不收候選偏好順序。環境可明示候選白名單、指定個別段落的 family，並管理借用的 routing history 和自行保存的結果。`Engine` 不接受選路指令。選路控制只在數值呼叫傳入，不寫進物理 YAML、實驗 cfg、`AcquireRequest` 或 program binding。
+**規則。** 呼叫端從 `simulate.evolution` 取得模型、時間線、執行資源和診斷型別，經 `simulate.routing` 選路與演化。Kernel、dispatcher、scheduler 和 cache 都不是擴充介面。呼叫端不能用 callback 改寫生成物：改寫後不能沿用原 guard 的判定。公開入口也不收候選偏好順序。環境可明示候選白名單、指定個別段落的 family，並管理自行保存的結果。`Engine` 不接受選路指令。選路控制只在數值呼叫傳入，不寫進物理 YAML、實驗 cfg、`AcquireRequest` 或 program binding。
 
-`routing.inspect_dispatch` 用相同的分類、guard 與整批估價檢查路由，不接受逐段 `routes`，不推進 density 或更新 routing history。它仍可能運行 guard 探針。仍需執行時狀態的列不能當成已選定。若準備期間填入模型快取或登記 shift，那是 `ModelSource` 的責任，不是選路重用。[Evolution 的入口](../../lib/zcu_tools/simulate/evolution/README.md#public-entry-points)有逐段指令用法，[Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)有查詢欄位與成本單位，[WorkPlan 與快取](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)有重用條件。
+`routing.inspect_dispatch` 用相同的分類、guard 與整批估價檢查路由，不接受逐段 `routes`，不推進 density。它仍可能運行 guard 探針。仍需執行時狀態的列不能當成已選定。若準備期間填入模型快取或登記 shift，那是 `ModelSource` 的責任，不是選路重用。[Evolution 的入口](../../lib/zcu_tools/simulate/evolution/README.md#public-entry-points)有逐段指令用法，[Dispatch inspection](../../lib/zcu_tools/simulate/evolution/README.md#dispatch-inspection)有查詢欄位與成本單位，[WorkPlan 與快取](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)有重用條件。
 
 演化不內建讀出，不必揭露積分步給 ADC。Density 到 I/Q 的環境交接見 [ADR-0094〈固定訊號契約與重現〉](0094-simulation-readout.md#固定訊號契約與重現)。
 
@@ -66,9 +66,9 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 ## 損耗漂移下的結構與 preparation lifetime
 
-**規則。** 有損耗漂移時，每次 acquire 只取一份有效損耗，該次的點和輪共用。損耗無關的結構、可重用的完整 preparation 由呼叫端管理。Rates、傳播結果和完整 preparation 不跨不同損耗重用。四個環境的單音 gate 與常數雙音 RWA 都只按本次 evolve 的同鍵用量攤提建構成本。準備不跨 evolve 保留，計入過去的用量會低估重建成本。演化仍隨結果交付選路紀錄，供呼叫端[核對重用條件](../../lib/zcu_tools/simulate/evolution/README.md#evolve-local-preparations-and-caller-reuse)，不用歷史用量重新比價。`Engine` 不持有跨 evolve 的選路紀錄、數值 preparation 或 exact result。只在 acquire 之間可能命中，不足以證明值得保留快取。
+**規則。** 有損耗漂移時，每次 acquire 只取一份有效損耗，該次的點和輪共用。損耗無關的結構、可重用的完整 preparation 由呼叫端管理。Rates、傳播結果和完整 preparation 不跨不同損耗重用。四個環境的單音 gate 與常數雙音 RWA 都只按本次 evolve 的同鍵用量攤提建構成本。準備不跨 evolve 保留，計入過去的用量會低估重建成本。呼叫端以完整輸入身分[核對重用條件](../../lib/zcu_tools/simulate/evolution/README.md#evolve-local-preparations-and-caller-reuse)。`Engine` 不持有跨 evolve 的數值 preparation 或 exact result。只在 acquire 之間可能命中，不足以證明值得保留快取。
 
-同次 acquire 可跨點、讀出與事件借用確定性資料。輸入不相同時，須由該數值的 owner 依本身的精度契約證明等價；沒有一套通用的近似鍵。確定性數值預設由 owner 設容量上限，最遲在該次 acquire 結束時退役。抽樣結果、RNG 和 noise 不共用。這個退役期限不適用於呼叫端持有的完整 preparation。FTF 可在一次完整 preparation 內借給 Evolution 探針證明 memo；不因此借用 density 或免除每次選路與記帳。見 [探針 memo 的取捨](../discussions/2026-11-23-ftf-rwa-probe-memo.md)、[Evolution 的 preparation 所有權](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。環境的 loss snapshot 見 [ADR-0097〈每輪輸入〉](0097-simulation-environment.md#每輪輸入)；模組的重建與退役方式見 [FTF 漂移時整份 preparation 重建](../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)及 [single 保留損耗無關結構](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime)。
+同次 acquire 可跨點、讀出與事件借用確定性資料。輸入不相同時，須由該數值的 owner 依本身的精度契約證明等價；沒有一套通用的近似鍵。確定性數值預設由 owner 設容量上限，最遲在該次 acquire 結束時退役。抽樣結果、RNG 和 noise 不共用。這個退役期限不適用於呼叫端持有的完整 preparation。FTF 可在一次完整 preparation 內借給 Evolution 探針證明 memo；不因此借用 density 或免除每次選路。見 [探針 memo 的取捨](../discussions/2026-11-23-ftf-rwa-probe-memo.md)、[Evolution 的 preparation 所有權](../../lib/zcu_tools/simulate/evolution/README.md#workplan-and-cache-ownership)。環境的 loss snapshot 見 [ADR-0097〈每輪輸入〉](0097-simulation-environment.md#每輪輸入)；模組的重建與退役方式見 [FTF 漂移時整份 preparation 重建](../../lib/zcu_tools/simulators/ftf/environment/README.md#acquisition-clock-and-loss-drift)及 [single 保留損耗無關結構](../../lib/zcu_tools/simulators/single_fluxonium/environment/README.md#reuse-and-lifetime)。
 
 **跨程序重用。** 高成本的純數值須逐項核准，才能跨 acquire、環境與程序留存。數值 owner 要定義完整精確的輸入、版本、容量與重建契約，並以重建耗時與完整 Run 證明收益。各層各自管理容量，不互借記憶體額度。[共用磁碟快取](../../lib/zcu_tools/simulate/README.md#確定性數值的磁碟快取)負責內容完整性、原子發佈、閒置清理與淘汰，不判斷兩組物理輸入是否等價。
 

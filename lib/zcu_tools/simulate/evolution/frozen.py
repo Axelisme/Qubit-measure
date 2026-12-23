@@ -2,7 +2,7 @@
 
 Canonical physics and its hashes retain the original family-table format.
 JSON decoding is confined here; numeric record constructors validate the arrays.
-No model builder, routing history, device layout or solver is persisted.
+No model builder, device layout or solver is persisted.
 """
 
 import gzip
@@ -47,8 +47,8 @@ change the serialized input contract. Producers own migration after a bump.
 class FrozenInput:
     """Decoded Engine inputs; the caller closes source after use.
 
-    source contains only the enumerated frozen flux levels and a fresh owned
-    routing history. Requesting an unlisted level raises KeyError.
+    source contains only the enumerated frozen flux levels.
+    Requesting an unlisted level raises KeyError.
     batch preserves original point order and the public record array dtypes.
     """
 
@@ -127,8 +127,8 @@ def physical_input(
     optional continuous-flux expansion and slow-envelope subdivisions. With
     include_identity=False, omit model namespaces and exact zero references
     for oracle identity; that projection is not a replay input. Arrays
-    follow their public numeric-record dtypes. Registered source shifts and
-    routing history are not persisted; batch segment corrections are included.
+    follow their public numeric-record dtypes. Registered source shifts are
+    not persisted; batch segment corrections are included.
     Model construction and missing expansion failures propagate.
     """
     levels = sorted(

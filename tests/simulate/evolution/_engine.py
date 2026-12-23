@@ -25,17 +25,15 @@ from zcu_tools.simulate.evolution.kernel import (
     SegmentTable,
 )
 from zcu_tools.simulate.evolution.workplan import WorkPlan
-from zcu_tools.simulate.routing import RoutingHistory
 
 from .contract.kernel_suite import synthetic_model
 
 
-def source(*, history: RoutingHistory | None = None) -> ModelSource:
+def source() -> ModelSource:
     model = synthetic_model()
     return ModelSource(
         np.diag([0.2, 0.3, 0.5]).astype(complex),
         lambda level: replace(model, level=level),
-        history=history,
     )
 
 

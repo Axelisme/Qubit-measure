@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from tools.family_pareto_inputs import Scene
     from tools.family_pareto_reference import PreparedReference
 
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 """Wire and tools scene-declaration semantics; bump when either interpretation changes."""
 
 
@@ -57,8 +57,11 @@ def validate_ready(expected: Ready, actual: Ready) -> None:
 
     expected is the other side's initial receipt, or this side's initial receipt
     for a fresh process. Git and numerical revision are deliberately not gates.
-    Both receipts are borrowed; ValueError identifies the mismatched field.
+    Both children must speak the controller's protocol. Both receipts are
+    borrowed; ValueError identifies the mismatched field.
     """
+    if expected.protocol_version != PROTOCOL_VERSION:
+        raise ValueError("controller handshake mismatch: protocol_version")
     for name in ("protocol_version", "physical_version", "cache_version", "records"):
         if getattr(expected, name) != getattr(actual, name):
             raise ValueError(f"child handshake mismatch: {name}")
@@ -106,7 +109,7 @@ def choose_telemetry(calibrations: tuple[Calibration, Calibration]) -> bool:
     calibrations contains baseline and candidate evidence, in that order.
     IQR endpoints are inclusive, including degenerate single-point intervals.
     Any clock with K<=2 or unequal calibration sizes raises ValueError; missing
-    data is never zero-filled. False requires separate empty-history diagnostics.
+    data is never zero-filled. False requires separate telemetry-on diagnostics.
     This calculation borrows its inputs and has no resource side effects.
     """
     decisions = []
@@ -127,12 +130,10 @@ def choose_telemetry(calibrations: tuple[Calibration, Calibration]) -> bool:
 class SampleRequest:
     """One serial evolve request; callbacks return only after inspection completes.
 
-    telemetry selects Engine accounting. empty_history clears routing history
-    before this evolve; use it for untimed, separate family diagnostics.
+    telemetry selects Engine accounting for timing or separate diagnostics.
     """
 
     telemetry: bool
-    empty_history: bool = False
     action: Literal["sample", "reset", "close"] = "sample"
     """sample evolves, reset releases retained state, close ends the child stream."""
 
@@ -161,9 +162,7 @@ def serve_child[T, O](
             runner.close()
             replies.write('{"reset":true}\n')
         else:
-            result = runner.sample(
-                telemetry=request.telemetry, empty_history=request.empty_history
-            )
+            result = runner.sample(telemetry=request.telemetry)
             replies.write(result.model_dump_json() + "\n")
         replies.flush()
 
@@ -238,7 +237,7 @@ class SideConfig(BaseModel):
     worktree: Path
     scenario: str
     reference_cache: Path
-    mode: Literal["first", "cold", "warm_clear_history", "warm_retain_history"]
+    mode: Literal["first", "cold", "warm"]
     scene_cache: Path | None = None
     index: Path | None = None
     workers: int = Field(default=1, ge=1)
@@ -336,7 +335,6 @@ def prepared_child(
                     engine, case, config, SampleRequest(enabled)
                 ),
                 lambda result, enabled: _observe(result, child.reference),
-                case.source.history.clear,
             )
 
     mode = "first" if config.mode == "cold" else config.mode
@@ -529,7 +527,7 @@ class Comparison[O]:
     summary: BlockSummary
     """Wall/process statistics calculated only from blocks."""
     diagnostics: tuple[Sample[O], Sample[O]] | None
-    """Separate empty-history telemetry-on samples when timing is off; else None."""
+    """Separate telemetry-on samples when timing is off; else None."""
 
 
 def _calibrate[O](side: SideClient[O], blocks: int) -> CalibrationEvidence[O]:
@@ -554,7 +552,7 @@ def run_comparison[O](
     blocks is the frozen K for calibration and timing and must exceed two.
     Validate initial handshakes before priming or sampling. Calibrate both
     clocks on each side, select one telemetry flag, then collect cross-side ABBA.
-    If timing is off, append one empty-history telemetry-on diagnostic per side.
+    If timing is off, append one telemetry-on diagnostic per side in the selected mode.
     The caller owns SideClient contexts and the single exclusive outer runner;
     this function takes no locks. All failures propagate without retry or zeros.
     """
@@ -575,8 +573,8 @@ def run_comparison[O](
     diagnostics = None
     if not telemetry:
         diagnostics = (
-            baseline.sample(SampleRequest(True, empty_history=True)),
-            candidate.sample(SampleRequest(True, empty_history=True)),
+            baseline.sample(SampleRequest(True)),
+            candidate.sample(SampleRequest(True)),
         )
     return Comparison(
         (baseline.ready, candidate.ready),
@@ -878,8 +876,8 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     run.add_argument("--reference-cache", type=Path, required=True)
     run.add_argument(
         "--mode",
-        choices=("first", "cold", "warm_clear_history", "warm_retain_history"),
-        default="warm_clear_history",
+        choices=("first", "cold", "warm"),
+        default="warm",
     )
     run.add_argument("--workers", type=int, default=1)
     run.add_argument("--families", nargs="+")

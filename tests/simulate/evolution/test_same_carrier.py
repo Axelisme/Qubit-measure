@@ -1,6 +1,5 @@
 """Same-carrier drive folding at the public Engine boundary."""
 
-from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import replace
 from fractions import Fraction
@@ -27,7 +26,6 @@ from zcu_tools.simulate.evolution.kernel import GuardResult, KernelContext, Segm
 from zcu_tools.simulate.evolution.kernels._carrier_reuse import CarrierWorkspace
 from zcu_tools.simulate.evolution.kernels.floquet import FloquetKernel
 from zcu_tools.simulate.evolution.kernels.multitone_rwa import MultitoneRWAKernel
-from zcu_tools.simulate.routing import RoutingHistory
 
 from ._engine import RecordingKernel, batch, folded_origin_batch, run, source, track
 from .contract.floquet_cases import floquet_case
@@ -764,18 +762,7 @@ def test_floquet_uses_its_folded_port_after_an_unrelated_virtual_port(
     )
 
 
-def test_expanded_pair_history_follows_fold_recipe_not_encounter_order() -> None:
-    class UsageHistory(RoutingHistory):
-        def __init__(self) -> None:
-            super().__init__()
-            self.usage: dict[bytes, int] = {}
-
-        def record_gate_usage(
-            self, inventory: Mapping[bytes, int], *, content: bytes
-        ) -> dict[bytes, int]:
-            self.usage = super().record_gate_usage(inventory, content=content)
-            return self.usage
-
+def test_expanded_pair_prices_matching_fold_recipes_within_one_evolve() -> None:
     # The 60 MHz detuning is outside the initial 50 MHz window. The 4 MHz
     # circular component exceeds the omission-transfer limit. At 75 ns the
     # restored RWA product wins the price comparison at two uses, not one.
@@ -809,10 +796,9 @@ def test_expanded_pair_history_follows_fold_recipe_not_encounter_order() -> None
         for point, channel in enumerate(("b", "c"))
     )
     # Both folds produce identical quadratures but use different physical lines.
-    history = UsageHistory()
     initial = np.diag(np.full(2, 0.5, dtype=np.complex128))
     with (
-        closing(ModelSource(initial, lambda level: model, history=history)) as src,
+        closing(ModelSource(initial, lambda level: model)) as src,
         closing(
             Engine(
                 1,
@@ -823,22 +809,13 @@ def test_expanded_pair_history_follows_fold_recipe_not_encounter_order() -> None
     ):
         cold = routing.evolve(engine, src, (first,))
         assert cold.paths.segments_by_kernel == {"dop853": 1}
-        assert routing.reuse(src, cold.routing_facts)
-        assert list(history.usage.values()) == [1]
-        (first_key,) = history.usage
 
         warming = routing.evolve(engine, src, (other, first))
-        assert first_key in history.usage, "the warm recipe lost its history key"
-        (other_key,) = history.usage.keys() - {first_key}
-        assert history.usage == {first_key: 2, other_key: 1}
         assert warming.paths.segments_by_kernel == {"dop853": 2}
-        assert routing.reuse(src, cold.routing_facts)
 
         warm = routing.evolve(engine, src, (first, other))
-        assert history.usage == {first_key: 3, other_key: 2}
         assert warm.paths.segments_by_kernel == {"dop853": 2}
         repeated = routing.evolve(engine, src, (first, other))
-        assert history.usage == {first_key: 3, other_key: 2}
         assert repeated.paths.segments_by_kernel == warm.paths.segments_by_kernel
 
         duplicate = replace(first, points=np.array([2]))
@@ -880,7 +857,6 @@ def test_channel_sets_keep_distinct_preparations_across_batches(channel_sets):
             telemetry=True,
             families=("slow_envelope",),
         )
-        assert routing.reuse(src, result.routing_facts, families=("slow_envelope",))
 
     assert result.paths.routing["slow_envelope"].prepare_key_builds == 2
     np.testing.assert_array_equal(result.densities[:2], result.densities[2:])

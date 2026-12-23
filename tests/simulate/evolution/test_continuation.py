@@ -172,7 +172,6 @@ def test_continuation_omission_is_equivalent_and_memo_isolates_start_and_density
                 * np.exp(2j * np.pi * 0.08 * (12 - np.array(starts))),
                 atol=1e-12,
             )
-            assert routing.reuse(source, result.routing_facts)
             again = routing.evolve(engine, source, (continued,), cancel=Event())
             np.testing.assert_array_equal(again.densities, result.densities)
 
@@ -217,6 +216,19 @@ def test_continuation_initial_density_uses_existing_invariants(invalid):
     _require_continuation()
     with pytest.raises(ValueError, match="initial densit"):
         replace(batch(1), start_ns=np.zeros(1), initial_densities=invalid)
+
+
+@pytest.mark.parametrize("operation", [routing.inspect_dispatch, routing.evolve])
+def test_continuation_density_must_match_source_dimension(operation):
+    continued = replace(
+        batch(1), start_ns=np.zeros(1), initial_densities=np.eye(3)[None] / 3
+    )
+    with (
+        closing(_source()) as source,
+        closing(evolution.Engine(1, backend="cpu")) as engine,
+        pytest.raises(ValueError, match="initial densities must have shape"),
+    ):
+        operation(engine, source, (continued,))
 
 
 def test_continuation_end_boundary_returns_unchanged_owned_density():

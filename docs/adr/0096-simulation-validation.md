@@ -44,7 +44,7 @@ Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物
 
 ## 歷史控制與精度驗收
 
-**規則。** 比較算法時，固定 history 或 family 只為控制變因；舊路徑不是物理真值。用同模型的完整 Hamiltonian 獨立參考解，或有誤差界的替代解。完整序列的最終 density 與逐讀出 population 對參考解的最大絕對差都在 `1e-2` 內時，視為一樣準，選快的。只有為守[速度目標](#模擬器速度目標)無法避免時，才接受超過 `1e-2`，並記下誤差；任一差達 `1e-1` 不採用。
+**規則。** 比較算法時，固定 family 或計時模式只為控制變因。舊路徑不是物理真值。用同模型的完整 Hamiltonian 獨立參考解，或有誤差界的替代解。完整序列的最終 density 與逐讀出 population 對參考解的最大絕對差都在 `1e-2` 內時，視為一樣準，選快的。只有為守[速度目標](#模擬器速度目標)無法避免時，才接受超過 `1e-2`，並記下誤差；任一差達 `1e-1` 不採用。
 
 各候選共用環境設定的同一個場景預算。用固定預算找划算的控制形狀、掃描點數、時長及初態，不為算法改預算。保留原已用 `2e-3` 的 guard 和驗收、[family 門檻](#family-去留合格只比耗時)、strict xfail 及逐段預算，不把 `2e-3` 套給所有 runtime guard。[FTF 子空間約化](../discussions/2026-11-18-ftf-subspace-reduction.md)記長 RB 按 gate 數放寬預算的適用範圍。採近似前先量物理影響，影響小且加速大才採用，記下取捨。放寬精度換速度，交 designer 逐案裁定，task 不自行決定。放寬 guard 或驗收門檻時，提交耗時、誤差及受影響實驗。這類改動是否另須准入，見 [ADR-0086〈變更流程與先例〉](0086-simulator-charter.md#變更流程與先例)；驗收門檻與 [Evolution runtime guard](0078-evolution-module-boundary.md#前置條件guard-與數值失敗)不是同一個判定。
 
@@ -54,7 +54,7 @@ Family Pareto 的預設集合用物理量直接宣告，不經實驗編譯。物
 
 **規則。** 留用的 family 須在共用庫有一列優勢場景。遷移或擴充前，用公開 guard 診斷與 `routing.inspect_dispatch` 掃數值格點，找出放行範圍，再從中選有結構優勢的座標。要到執行期才有狀態的列，不能只憑查詢算放行。跑完整序列，最終 density 對獨立參考解的最大絕對差不超過 `2e-3` 才合格。單段誤差和逐段預算不能代替這項證據。
 
-合格後只比耗時。在同一個已宣告的 `first_evolve` 或 `warm_retain_history` 模式，process CPU 和 wall 的中位耗時都須比每個合格對手少超過 10%，差距也須超過同版、同 VM 的 A/A 波動。對手含適用的 family 及預設選路；預設全走目標 family 時只作對照。[Pareto 量法](../../tools/simulation-benchmark.md#engine-family-pareto-table)按模式和時計列格；單格支配不能代替這裡的去留門檻。[優勢場景證據](../../tools/data/family_pareto/README.md#family-優勢場景)有 A/A 對照與以舊 guard 量的案例，不可直接用舊數字裁定去留。
+合格後只比耗時。在同一個已宣告的 `first_evolve` 或 `warm` 模式，process CPU 和 wall 的中位耗時都須比每個合格對手少超過 10%，差距也須超過同版、同 VM 的 A/A 波動。對手含適用的 family 及預設選路；預設全走目標 family 時只作對照。[Pareto 量法](../../tools/simulation-benchmark.md#engine-family-pareto-table)按模式和時計列格；單格支配不能代替這裡的去留門檻。[優勢場景證據](../../tools/data/family_pareto/README.md#family-優勢場景)有 A/A 對照與以舊 guard 量的案例，不可直接用舊數字裁定去留。
 
 沒有優勢列就先不遷移。考慮刪除前，先在實驗可能遇到的座標做一次場景調查。找到新優勢列就追加到預設集合，不覆寫歷史資料。若仍無優勢，把放行範圍、試過的座標、誤差、耗時或未完成原因交使用者決定是否刪除。刪除被支配候選前，須有同型態、gate 數遠多於 24 的序列，證明支配者仍合格。獨占適用域的 `t4`、`adiabatic_map`、`flux_dop853`，保底的 `dop853` 以及 plateau 最後候選 `t6` 不必找優勢列。`slow_envelope` 是低載波專用算法，但 [15 MHz 場景的 `dop853` 也合格](../../tools/data/family_pareto/README.md#b7-候選配對)，所以用優勢列證明價值。這是 family 去留的證據，不改環境的支援格。
 

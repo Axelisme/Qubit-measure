@@ -109,7 +109,7 @@ def multitone_rwa_diagnostic(
     Raises ValueError for explicit collapse operators, unknown ports, wrong
     tuple lengths, nonfinite inputs, negative duration or invalid budget. Numerical construction failures
     propagate. The query does not evolve density, select a family, mutate inputs
-    or history, or retain facts across calls. Temporary facts close before return.
+    or retain facts across calls. Temporary facts close before return.
     """
     if model.collapse_operators:
         raise ValueError("multitone_rwa does not support explicit collapse operators")
@@ -667,7 +667,7 @@ class MultitoneRWAKernel:
         """Hash policy, budget, level/shift and active tone/envelope content."""
         return self._physics_keys(table, rows, context, canonical_ports=False)
 
-    def history_keys(
+    def canonical_keys(
         self, table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
     ) -> NDArray[np.void]:
         """Hash the same physics using stable recipes for evolve-local ports."""

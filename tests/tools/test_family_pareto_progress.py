@@ -35,7 +35,7 @@ from tools.family_pareto_results import InputResult, Sample
 
 
 def test_observer_keeps_first_slow_sample_when_the_next_evolve_fails() -> None:
-    observed: list[tuple[str, Sample | None]] = []
+    observed: list[tuple[str, Sample]] = []
     ticks = count()
     calls = 0
     density = np.eye(2, dtype=np.complex128)[None] / 2
@@ -50,7 +50,7 @@ def test_observer_keeps_first_slow_sample_when_the_next_evolve_fails() -> None:
             return EvolutionResult(np.array([0]), density, PathDiagnostics())
 
         yield EngineSession(
-            evolve, lambda: None, lambda mode, sample: observed.append((mode, sample))
+            evolve, lambda mode, sample: observed.append((mode, sample))
         )
 
     with pytest.raises(RuntimeError, match="second evolve failed"):
@@ -60,9 +60,8 @@ def test_observer_keeps_first_slow_sample_when_the_next_evolve_fails() -> None:
             wall_clock=lambda: float(next(ticks)) * 61,
             cpu_clock=lambda: 0.0,
         )
-    assert [mode for mode, _ in observed] == ["first_evolve", "warm_clear_history"]
-    assert observed[0][1] is not None
-    assert observed[1][1] is None
+    assert [mode for mode, _ in observed] == ["first_evolve"]
+    assert observed[0][1].wall_seconds == 61
 
 
 @dataclass
@@ -90,7 +89,7 @@ class _InterruptEvolve:
             )
             return EvolutionResult(np.arange(len(self.density)), self.density, paths)
 
-        yield EngineSession(evolve, lambda: None)
+        yield EngineSession(evolve)
 
 
 @pytest.mark.parametrize("block", [True, False], ids=["timeout", "failure"])

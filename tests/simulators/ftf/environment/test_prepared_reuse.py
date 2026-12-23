@@ -193,7 +193,7 @@ def test_cached_and_rebuilt_small_acquires_keep_their_route_after_a_large_one(
     assert routes[0].get("shaped_sambe") == 2
 
 
-def test_history_sensitive_hit_reuses_policy_facts_without_prepare_or_put(
+def test_shaped_drive_cache_hit_keeps_diagnostics_without_reinserting(
     delayed_readout_template,
 ):
     import numpy as np
@@ -322,8 +322,8 @@ def test_mixed_cavity_drive_preparation_is_reused_across_acquires(monkeypatch):
         calls += 1
         return evolve(engine, model, batches, **kwargs)
 
-    # Acquire output cannot distinguish a successful reuse check from a hit that
-    # falls back to evolution. Observe the public evolution handoff.
+    # Equal outputs do not distinguish reuse from another solve. Observe the
+    # public evolution handoff.
     monkeypatch.setattr(routing, "evolve", observe_evolve)
     with closing(
         FTFSource(settings(), DeviceManager(), soccfg=profile_soccfg("ftf"))
@@ -333,39 +333,6 @@ def test_mixed_cavity_drive_preparation_is_reused_across_acquires(monkeypatch):
         assert first_calls > 0
         draw(source, replace(acquire, sequence=8))
         assert calls == first_calls
-
-
-def test_changed_segment_policy_refreshes_retained_ftf_preparation(monkeypatch):
-    acquire = request()
-    point = 0
-    evolve, reuse = routing.evolve, routing.reuse
-    policy = {routing.RowKey(0, point, 0): routing.Use("t4")}
-    evolved_families = []
-
-    def evolve_with_routes(engine, model, batches, **kwargs):
-        result = evolve(engine, model, batches, **kwargs, routes=policy)
-        evolved_families.append(result.paths.segments_by_kernel)
-        return result
-
-    def reuse_with_routes(model, facts, **kwargs):
-        return reuse(model, facts, **kwargs, routes=policy)
-
-    # FTF has no route override in its acquire API. Supply caller policy at
-    # the public routing handoff and keep real evolution and reuse decisions.
-    monkeypatch.setattr(routing, "evolve", evolve_with_routes)
-    monkeypatch.setattr(routing, "reuse", reuse_with_routes)
-    with closing(
-        FTFSource(settings(), DeviceManager(), soccfg=profile_soccfg("ftf"))
-    ) as source:
-        draw(source, acquire)
-        draw(source, replace(acquire, sequence=8))
-        (original,) = evolved_families
-        policy = {routing.RowKey(0, point, 0): routing.Use("dop853", check_guard=False)}
-        draw(source, replace(acquire, sequence=9))
-        draw(source, replace(acquire, sequence=10))
-        _, refreshed = evolved_families
-        assert refreshed.get("dop853", 0) == original.get("dop853", 0) + 1
-        assert source.evaluations[0].paths.segments_by_kernel.get("dop853", 0) >= 1
 
 
 def test_equal_content_acquires_skip_adc_preparation_and_keep_streams_exact():

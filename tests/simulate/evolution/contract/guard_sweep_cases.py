@@ -67,7 +67,7 @@ def scaled_edge_case(family: str, scale: float) -> AccuracyCase:
 
     Supported families are single_tone_rwa, common_frame and shaped_sambe.
     Duration, bath, phases, envelope and initial complex density stay unchanged.
-    Each call owns a fresh ModelSource/history. Names encode every varied input.
+    Each call owns a fresh ModelSource. Names encode every varied input.
     For single_tone_rwa the phase indicator is .05999994 * scale**2 rad.
     For the other two families only the public gain/admission bracket is known.
     """
@@ -120,7 +120,7 @@ def shaped_fallback_case(family: str) -> AccuracyCase:
     (0.002 GHz), without 2π. Samples are at the start, midpoint, and end.
     Both cases target a four-subsegment split proxy of 0.00999999, leaving
     a margin below 0.01 so rounding does not push the input past the limit.
-    Each call owns a fresh source and history. Other families raise ValueError.
+    Each call owns a fresh source. Other families raise ValueError.
     """
     split_limit = 0.01
     split_target = split_limit * (1 - 1e-6)

@@ -96,9 +96,8 @@ def populate_work_plan(
     """Populate a caller-owned plan for the full immutable geometry.
 
     Run the group planners before workers start. budget is the numerical
-    admission budget for cold mixed gate plans; source owns model identity
-    and routing history. Raise Cancelled before recording any routing usage
-    if cancel is set between inventory and single-gate planning. The caller
+    admission budget for cold mixed gate plans. Raise Cancelled if cancel
+    is set between inventory and single-gate planning. The caller
     closes the plan on success and on every failure.
     """
     populate_carrier_plan(table, source, plan)

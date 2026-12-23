@@ -34,12 +34,11 @@ from zcu_tools.simulate.evolution.kernels._gate_split import split_difference
 from zcu_tools.simulate.evolution.kernels._rwa_gate import GatePrepared
 from zcu_tools.simulate.evolution.kernels._secular import cached_secular_bath
 from zcu_tools.simulate.evolution.workplan import WorkPlan
-from zcu_tools.simulate.routing import RoutingHistory
 
 from tests.simulate.evolution.contract.kernel_suite import KernelCase, reference
 
 
-def source(history: RoutingHistory | None = None, identity: str = "single-gate"):
+def source(identity: str = "single-gate"):
     x = np.array([[0, 0.002, 0], [0.002, 0, 0.001], [0, 0.001, 0]], complex)
     model = SecularModel(
         (0,),
@@ -55,7 +54,6 @@ def source(history: RoutingHistory | None = None, identity: str = "single-gate")
     return ModelSource(
         np.outer(v, v.conj()),
         lambda level: replace(model, level=level),
-        history=history,
     )
 
 
@@ -131,7 +129,7 @@ def test_inventory_amortizes_once_but_small_inventory_stays_sambe_even_when_warm
         )
 
 
-def test_large_evolve_does_not_change_later_small_route_or_reuse():
+def test_large_evolve_does_not_change_later_small_route():
     src = source()
     with closing(Engine(1)) as engine:
         small = batch(2)
@@ -140,7 +138,6 @@ def test_large_evolve_does_not_change_later_small_route_or_reuse():
         routing.evolve(engine, src, (batch(160),), cancel=Event())
         later = routing.evolve(engine, src, (small,), cancel=Event())
         assert later.paths.segments_by_kernel == cold.paths.segments_by_kernel
-        assert routing.reuse(src, cold.routing_facts)
         np.testing.assert_array_equal(later.densities, cold.densities)
 
 
@@ -270,81 +267,8 @@ def test_dispatch_query_preserves_later_small_acquire_route_and_density():
     )
 
 
-def test_borrowed_history_cannot_amortize_a_gate_after_source_close():
-    history = RoutingHistory()
-    first = source(history)
-    with closing(Engine(1)) as engine:
-        cold = routing.evolve(engine, first, (batch(2),))
-        assert cold.paths.segments_by_kernel.get("shaped_sambe") == 2
-        routing.evolve(engine, first, (batch(160),))
-        first.close()
-        later = routing.evolve(engine, source(history), (batch(2),))
-        assert later.paths.segments_by_kernel.get("shaped_sambe") == 2
-
-
-@pytest.mark.parametrize("driven", [False, True])
-def test_clear_invalidates_retained_preparation_until_evolved_again(driven):
-    history = RoutingHistory()
-    src = source(history)
-    small = batch(2)
-    if not driven:
-        small = replace(small, tracks=())
-    with closing(Engine(1)) as engine:
-        before = routing.evolve(engine, src, (small,))
-        assert routing.reuse(src, before.routing_facts)
-        history.clear()
-        assert not routing.reuse(src, before.routing_facts)
-        assert not routing.reuse(src, before.routing_facts)
-        after = routing.evolve(engine, src, (small,))
-        assert routing.reuse(src, after.routing_facts)
-        assert after.paths.segments_by_kernel == before.paths.segments_by_kernel
-        np.testing.assert_array_equal(after.densities, before.densities)
-
-
-@pytest.mark.parametrize("driven", [False, True])
-def test_owned_source_close_invalidates_retained_preparation_until_evolved_again(
-    driven,
-):
-    src = source()
-    small = batch(2)
-    if not driven:
-        small = replace(small, tracks=())
-    with closing(Engine(1)) as engine:
-        before = routing.evolve(engine, src, (small,))
-        assert routing.reuse(src, before.routing_facts)
-        src.close()
-        assert not routing.reuse(src, before.routing_facts)
-        assert not routing.reuse(src, before.routing_facts)
-        after = routing.evolve(engine, src, (small,))
-        assert routing.reuse(src, after.routing_facts)
-        assert after.paths.segments_by_kernel == before.paths.segments_by_kernel
-        np.testing.assert_array_equal(after.densities, before.densities)
-
-
-def test_clear_preserves_the_route_density_and_model_cache():
-    history = RoutingHistory()
-    src = source(history)
-    small = batch(2)
-    with closing(Engine(1)) as engine:
-        cold = routing.evolve(engine, src, (small,))
-        model = src.model((0,))
-        initial = src.initial_density.copy()
-        routing.evolve(engine, src, (batch(160),))
-        warm = routing.evolve(engine, src, (small,))
-        assert warm.paths.segments_by_kernel.get("shaped_sambe") == 2
-        history.clear()
-        history.clear()
-        assert not routing.reuse(src, warm.routing_facts)
-        reset = routing.evolve(engine, src, (small,))
-        assert reset.paths.segments_by_kernel.get("shaped_sambe") == 2
-        np.testing.assert_array_equal(reset.densities, cold.densities)
-        np.testing.assert_array_equal(src.initial_density, initial)
-        assert src.model((0,)) is model
-        assert routing.reuse(src, reset.routing_facts)
-
-
 def test_shifted_content_keeps_its_route_after_a_larger_evolve():
-    src = source(RoutingHistory())
+    src = source()
 
     def shifted(count):
         timeline = batch(count)
@@ -365,12 +289,9 @@ def test_shifted_content_keeps_its_route_after_a_larger_evolve():
         assert warm.paths.segments_by_kernel.get("shaped_sambe") == 2
         cold_shifted = routing.evolve(engine, src, (shifted(2),))
         assert cold_shifted.paths.segments_by_kernel.get("shaped_sambe") == 2
-        assert routing.reuse(src, cold_shifted.routing_facts)
         routing.evolve(engine, src, (shifted(160),))
-        assert routing.reuse(src, cold_shifted.routing_facts)
         later = routing.evolve(engine, src, (shifted(2),))
         assert later.paths.segments_by_kernel.get("shaped_sambe") == 2
-        assert routing.reuse(src, later.routing_facts)
         np.testing.assert_allclose(later.densities, cold_shifted.densities, atol=2e-3)
 
 
@@ -386,7 +307,6 @@ def test_source_acquire_order_has_same_routes_with_and_without_cache_retention()
                         persistent, src, (batch(count, phase),), cancel=Event()
                     )
                 else:
-                    # Replacing the Engine releases both caches, not source history.
                     with closing(Engine(1)) as empty:
                         result = routing.evolve(
                             empty, src, (batch(count, phase),), cancel=Event()
