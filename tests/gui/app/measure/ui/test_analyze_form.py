@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 import pytest
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic.dataclasses import dataclass as validated_dataclass
 from qtpy import QtWidgets
 from qtpy.QtCore import Qt
@@ -178,9 +178,9 @@ def test_constrained_options_show_error_and_recover(qapp, tmp_path: Path):
         driver.enter_text(object_name="qt_spinbox_lineedit", value="-1")
         driver.screenshot(tmp_path / "02-constraint-error.png")
         visible = {item.object_name: item for item in driver.visible().widgets}
-        assert "analysisParameterError" in visible, visible
-        assert "skip" in visible["analysisParameterError"].text
-        assert "greater than or equal to 0" in visible["analysisParameterError"].text
+        assert visible["analysisParameterError"].text == (
+            "Skip points: Input should be greater than or equal to 0"
+        )
         assert visible["publishedParams"].text == "No parameters published"
         assert driver.hover("Skip points:") == (
             "Skip points: Input should be greater than or equal to 0"
@@ -202,6 +202,71 @@ def test_constrained_options_show_error_and_recover(qapp, tmp_path: Path):
     finally:
         window.close()
         window.deleteLater()
+
+
+@validated_dataclass(frozen=True)
+class _WindowOptions:
+    guess: Annotated[
+        float | None,
+        FieldMeta(label="Integer-flux guess"),
+        Field(allow_inf_nan=False),
+    ] = None
+    low: Annotated[float | None, FieldMeta(label="Window start"), Field(ge=0)] = None
+    high: Annotated[float | None, FieldMeta(label="Window end")] = None
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.low is not None and self.high is not None and self.low >= self.high:
+            raise ValueError("Window start must be below window end")
+        return self
+
+
+@pytest.mark.parametrize(
+    ("entries", "reasons"),
+    [
+        pytest.param(
+            {"Integer-flux guess:": "inf"},
+            {
+                "Integer-flux guess:": "Integer-flux guess: Input should be a finite number"
+            },
+            id="one-field",
+        ),
+        pytest.param(
+            {"Integer-flux guess:": "inf", "Window start:": "-1"},
+            {
+                "Integer-flux guess:": "Integer-flux guess: Input should be a finite number",
+                "Window start:": "Window start: Input should be greater than or equal to 0",
+            },
+            id="two-fields",
+        ),
+        pytest.param(
+            {"Window start:": "2", "Window end:": "1"},
+            {None: "Window start must be below window end"},
+            id="across-fields",
+        ),
+    ],
+)
+def test_rejected_options_show_one_reason_per_line(
+    qapp, tmp_path: Path, entries: dict[str, str], reasons: dict[str | None, str]
+):
+    """reasons maps the field whose tooltip repeats the line, or None, to the line."""
+    form = AnalyzeFormWidget()
+    form.populate(_WindowOptions())
+    form.resize(480, 200)
+    form.show()
+    qapp.processEvents()
+    driver = ComponentDriver(form)
+    try:
+        for label, value in entries.items():
+            driver.enter_text(label, value)
+        driver.screenshot(tmp_path / "rejected.png")
+        shown = driver.observe(object_name="analysisParameterError").text
+        assert shown.splitlines() == list(reasons.values())
+        for label in ("Integer-flux guess:", "Window start:", "Window end:"):
+            assert driver.observe(label).tooltip == reasons.get(label, "")
+    finally:
+        form.close()
+        form.deleteLater()
 
 
 def test_analyze_form_round_trips_values(qapp):

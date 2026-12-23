@@ -25,7 +25,11 @@ from pydantic import (
 
 
 class FamilyInput(BaseModel):
-    """Persisted family counters; times are CPU seconds, cost is relative."""
+    """Persisted family counters; times are CPU seconds, cost is relative.
+
+    dp54_rows and dop853_rows count endpoints by integration tableau. None means
+    the record predates these counts, not zero.
+    """
 
     rows: int
     prepare_cpu_s: float
@@ -34,6 +38,8 @@ class FamilyInput(BaseModel):
     rejected_rows: int
     estimated_cost: float
     estimated_cpu_s: float | None
+    dp54_rows: int | None = None
+    dop853_rows: int | None = None
 
 
 class AcquireInput(BaseModel):
@@ -166,7 +172,11 @@ class _GuardTotals:
 
 @dataclass
 class FamilySummary:
-    """Summed work, plus calibration against relative costs and CPU estimates."""
+    """Summed work, plus calibration against relative costs and CPU estimates.
+
+    dp54_rows and dop853_rows sum only the records that have these counts, and
+    stay None when no record does.
+    """
 
     rows: int = 0
     cache_hits: int = 0
@@ -180,6 +190,8 @@ class FamilySummary:
     usage_fraction: float = 0.0
     cpu_s_per_cost_unit: float | None = None
     cpu_relative_error: float | None = None
+    dp54_rows: int | None = None
+    dop853_rows: int | None = None
 
     def add(self, family: FamilyInput) -> None:
         """Accumulate one family's acquire entry; omit unknown CPU estimates."""
@@ -193,6 +205,10 @@ class FamilySummary:
             self.estimated_cpu_s += family.estimated_cpu_s
             self.covered_actual_cpu_s += family.prepare_cpu_s + family.apply_cpu_s
             self.estimated_records += 1
+        if family.dp54_rows is not None:
+            self.dp54_rows = (self.dp54_rows or 0) + family.dp54_rows
+        if family.dop853_rows is not None:
+            self.dop853_rows = (self.dop853_rows or 0) + family.dop853_rows
 
     def finish(self, total_rows: int) -> None:
         """Calculate usage share and weighted actual-minus-estimate CPU error."""

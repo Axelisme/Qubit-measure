@@ -122,6 +122,30 @@ def test_wall_groups_include_only_measured_rows_without_losing_family_work(
     assert report["families"]["t4"]["apply_cpu_s"] == 27
 
 
+def test_tableau_rows_sum_only_records_that_have_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], family
+) -> None:
+    counted = {**family, "dp54_rows": 300, "dop853_rows": 1}
+    path = tmp_path / "routing-mixed.jsonl"
+    path.write_text(
+        "".join(
+            json.dumps({"families": families}) + "\n"
+            for families in (
+                {"dop853": family, "t4": family},
+                {"dop853": counted},
+                {"dop853": counted},
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    assert main([str(path)]) == 0
+    report = json.loads(capsys.readouterr().out)
+    direct, older = report["families"]["dop853"], report["families"]["t4"]
+    assert (direct["dp54_rows"], direct["dop853_rows"]) == (600, 2)
+    assert (older["dp54_rows"], older["dop853_rows"]) == (None, None)
+
+
 def test_materialization_events_do_not_count_as_acquires(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -364,6 +388,8 @@ def test_multiple_inputs_merge_family_calibration_and_skip_bad_lines(
         usage_fraction=0.4,
         cpu_s_per_cost_unit=pytest.approx(8 / 3),
         cpu_relative_error=1,
+        dp54_rows=None,
+        dop853_rows=None,
     )
     assert report["families"]["dop853"]["usage_fraction"] == 0.6
     assert report["families"]["dop853"]["cpu_s_per_cost_unit"] is None

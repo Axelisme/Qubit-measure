@@ -7,12 +7,17 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from zcu_tools.device import DeviceManager
+from zcu_tools.program.v2.modules.pulse import PulseCfg
+from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
+from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import SimulationBinding, SimulationCallbacks
 from zcu_tools.simulate.evolution import EvolutionResult, PathDiagnostics
-from zcu_tools.simulators.ftf.environment import FTFSource, runtime
+from zcu_tools.simulators.ftf.config import parse_ftf
+from zcu_tools.simulators.ftf.environment import FTFSource, ftf, runtime
 
 from tests.core._simulation import tick_array, ticks
 from tests.program._profiles import profile_soccfg
+from tests.program._timeline import compile_modules
 from tests.simulators._engine import EngineDouble
 from tests.simulators.ftf.environment._templates import (
     request,
@@ -172,3 +177,53 @@ def test_early_cavity_drive_uses_population_at_its_start(
         assert "n_max=" in messages[0]
         assert "joint-0 (" in messages[0]
         assert "joint-1 (1%)" in messages[0]
+
+
+def test_applicability_warnings_do_not_depend_on_telemetry(tmp_path):
+    document = settings().model_dump(mode="json")
+    document["readout"]["drive"]["input_per_gain"] = 40_000.0
+    config = parse_ftf(document)
+    outcomes = []
+    for enabled in (True, False):
+        with closing(
+            ftf(
+                config.with_telemetry(enabled=enabled, directory=tmp_path),
+                soccfg=profile_soccfg("ftf"),
+                time_scale=0,
+            )
+        ) as env:
+            program = compile_modules(
+                env.soccfg,
+                modules=[
+                    PulseCfg(
+                        ch=0,
+                        nqz=1,
+                        freq=6000.0,
+                        gain=0.5,
+                        waveform=ConstWaveformCfg(length=0.02),
+                    ).build("early"),
+                    PulseReadoutCfg(
+                        gen_ch=0,
+                        ro_ch=0,
+                        nqz=1,
+                        freq=6000.0,
+                        gain=0.1,
+                        pre_delay=0.01,
+                        trig_offset=0.02,
+                        waveform=ConstWaveformCfg(length=0.04),
+                        ro_length=0.04,
+                    ).build("ro"),
+                ],
+                reps=2,
+            )
+            with warnings.catch_warnings(record=True) as captured:
+                warnings.simplefilter("always", UserWarning)
+                iq = program.acquire(env.soc, progress=False, rounds=1)
+        outcomes.append(
+            (np.asarray(iq).tobytes(), [str(item.message) for item in captured])
+        )
+    (measured, reported), (plain, unlogged) = outcomes
+    assert plain == measured
+    assert unlogged == reported
+    assert any("readout photons exceed" in message for message in reported)
+    assert any("reverses energy ordering" in message for message in reported)

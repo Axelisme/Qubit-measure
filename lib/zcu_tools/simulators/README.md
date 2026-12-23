@@ -132,7 +132,7 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 `numerics.telemetry` 控制 JSONL，不控制數值診斷。[`TelemetrySettings`](telemetry.py) 定義路徑與預設；`enabled=true`，`directory=null` 使用 project-root `.sim_telemetry`。要分開比較各環境就指定不同目錄，再逐目錄呼叫[路由分析工具](../../../tools/simulation-run.md#routing-telemetry-analysis)；一次傳多目錄會合併。主列沒有 simulator ID，不靠路徑或 family 猜。`commit`、`dirty` 由呼叫端在開始量測時提供，writer 不查 Git。
 
-[`RoutingTelemetry`](telemetry.py) 在 acquire 邊界寫一列，包括進入後失敗的取數。`AcquireTelemetry` 是 caller 摘要，`RoutingRecord` 是存檔欄位；[Engine 的欄位合併方式](../simulate/evolution/README.md#routing-telemetry)只涵蓋路由資料。JSONL 只投影明示的 family 欄位，不含逐列 method 或 `dp54_rows`、`dop853_rows`。Family CPU 不含 ADC、採樣或選路記帳，不是 wall time。
+[`RoutingTelemetry`](telemetry.py) 在 acquire 邊界寫一列，包括進入後失敗的取數。`AcquireTelemetry` 是 caller 摘要，`RoutingRecord` 是存檔欄位；[Engine 的欄位合併方式](../simulate/evolution/README.md#routing-telemetry)只涵蓋路由資料。JSONL 只投影明示的 family 欄位，不含逐列 method。`dp54_rows`、`dop853_rows` 記 `dop853` family 各用哪種積分法解了多少端點，其他 family 為 0。Family CPU 不含 ADC、採樣或選路記帳，不是 wall time。
 
 `wall_s` 含 pacing，不含 writer I/O。四項階段秒數 `compile_wall_s`、`evolve_wall_s`、`readout_wall_s`、`materialize_wall_s` 保留到出錯前的實測秒數。沒進到的階段，失敗列用 `null`，正常返回用 `0.0`；實測零仍是零。`complete` 表示正常返回及 cleanup，Stop 的部分結果也可為 true。Guard 欄位缺失是未知；空 mapping 表示已取得的 evolve reports 中為零。
 

@@ -76,6 +76,7 @@ from zcu_tools.simulators.ftf.environment.acquisition import FTFAcquisitionOptio
 from zcu_tools.simulators.ftf.environment.cavity import (
     CavityEvolutionOptions,
     CavityMist,
+    OccupiedInversion,
     ProjectionChainEvolution,
     ProjectiveCapture,
     ProjectiveNodeSpan,
@@ -163,6 +164,7 @@ class _Prepared:
     split_pilot: bool
     pilot_dimension: int | None
     photon_warnings: ReadoutPhotonWarnings | None
+    occupied_inversions: tuple[OccupiedInversion, ...]
 
 
 def _readout_distribution(
@@ -366,6 +368,7 @@ class FTFAcquire:
         self._stark_limits: dict[
             tuple[int, int], dict[tuple[int, float, float], float]
         ] = {}
+        self._stark_populations: dict[tuple[int, int], tuple[float, float]] = {}
         self._photon_warnings = ReadoutPhotonWarnings()
         self.model_wall_s: float | None = None
         self.evolve_wall_s: float | None = None
@@ -435,14 +438,21 @@ class FTFAcquire:
         self._projective_capture = None
         self.routing.clear()
         self._stark_limits.clear()
+        self._stark_populations.clear()
         self._photon_warnings.reset()
 
     def retire_raw_plans(self) -> None:
         """Retire the raw memo without changing preparation or diagnostics."""
         self._raw_plans.retire()
 
-    def _record_stark_order(self, paths: PathDiagnostics) -> None:
-        for entry in paths.stark_order_inversions:
+    def _record_stark_order(self, inversions: tuple[OccupiedInversion, ...]) -> None:
+        for inversion in inversions:
+            entry = inversion.entry
+            lower, upper = self._stark_populations.get(entry.states, (0.0, 0.0))
+            self._stark_populations[entry.states] = (
+                max(lower, inversion.populations[0]),
+                max(upper, inversion.populations[1]),
+            )
             # Scaling all cavity gains (and inherited fields) by x scales the
             # differential Stark shift by x², for the observed branch history.
             limit = sqrt(entry.max_shift_difference_ghz / entry.shift_difference_ghz)
@@ -453,16 +463,21 @@ class FTFAcquire:
     def warn_stark_order(self) -> None:
         """Report and clear the Stark limits from this acquire's preparations.
 
-        Each reversed state pair emits one UserWarning, with distinct point
-        and span counts and the tightest gain limit across rounds and histories.
+        Each reversed pair with an occupied level emits one UserWarning, with both
+        peak populations, distinct point and span counts and the tightest gain
+        limit across rounds and histories.
         Calling again without further preparation emits nothing.
         """
         limits, self._stark_limits = self._stark_limits, {}
+        populations, self._stark_populations = self._stark_populations, {}
         for (lower, upper), sites in limits.items():
+            lower_peak, upper_peak = populations[lower, upper]
             first, start, end = next(iter(sites))
             points = len({point for point, _, _ in sites})
             warnings.warn(
-                f"FTF Stark shift reverses energy ordering of states {lower} and {upper} "
+                f"FTF Stark shift reverses energy ordering of states {lower} "
+                f"(population {lower_peak:.3g}) and {upper} "
+                f"(population {upper_peak:.3g}) "
                 f"(affected points: {points}, affected segments: {len(sites)}); first at "
                 f"point {first} segment [{start:g}, {end:g}] ns. "
                 f"Use a common gain scale factor of at most {min(sites.values())} on "
@@ -517,7 +532,7 @@ class FTFAcquire:
                 self._snapshot = None
                 raise
             self._prepared, self._snapshot = prepared, snapshot
-            self._record_stark_order(prepared.paths)
+            self._record_stark_order(prepared.occupied_inversions)
             if prepared.photon_warnings is not None:
                 self._photon_warnings.merge(prepared.photon_warnings)
         elif owner.telemetry is not None:
@@ -824,6 +839,7 @@ class FTFAcquire:
             reference is not None,
             len(model.initial_density) if self._pilot_facts is not None else None,
             None if photon_monitor is None else photon_monitor.warnings,
+            tuple(options.occupied_inversions),
         )
 
 
@@ -877,9 +893,10 @@ class FTFSource:
     is disabled. begin_acquire creates it; all spans borrow it. finish_acquire
     publishes once per observer call, before any telemetry summary.
     telemetry optionally supplies an already configured local routing writer.
-    Enabled sources collect stage wall and calling-thread routing CPU, and expose
-    finish_acquire for the binding completion callback. None (default) creates no
-    directory, reads no telemetry clocks, and retains no routing reports.
+    Enabled sources collect stage wall and calling-thread routing CPU. None
+    (default) creates no directory, reads no telemetry clocks, and retains no
+    routing reports. Bind finish_acquire as the completion callback either way:
+    it also emits the photon and Stark warnings.
     acquisition supplies FTFAcquisitionOptions for the environment clock and
     private drift truth log; None uses its defaults. acquisition.clock=None
     creates a clock. begin_acquire freezes losses once per acquisition.
@@ -1368,14 +1385,10 @@ def ftf(  # noqa: PLR0913  # tolerated: independent optional inputs have distinc
         mux = readout.mux
         if mux is not None:
             routes += tuple((mux.gen_ch, adc.ro_ch) for adc in mux.adc)
-        finish_diagnostics = (
-            coordinator.telemetry is not None or settings.numerics.debug_capture
-        )
 
         def on_end(outcome: AcquireOutcome) -> None:
             coordinator.retire_raw_plans()
-            if finish_diagnostics:
-                coordinator.finish_acquire(outcome)
+            coordinator.finish_acquire(outcome)
 
         binding = SimulationBinding(
             coordinator.snapshot,

@@ -16,6 +16,9 @@ from zcu_tools.simulate.adc import (
     ReadoutPulse,
 )
 
+OCCUPIED_POPULATION = 0.01
+"""Least population for which applicability warnings consider a level occupied."""
+
 
 @dataclass(frozen=True)
 class CriticalPhotonNumbers:
@@ -279,10 +282,10 @@ class ReadoutPhotonWarnings:
         by_content = _content_photons(limits, pulses)
         if by_content is None:
             return
-        occupied = populations >= 0.01
+        occupied = populations >= OCCUPIED_POPULATION
         peak_population = np.max(populations, axis=0)
         maxima = self._populations.setdefault(limits.cavity_name, {})
-        for state in np.flatnonzero(peak_population >= 0.01):
+        for state in np.flatnonzero(peak_population >= OCCUPIED_POPULATION):
             label = limits.state_labels[state]
             maxima[label] = max(maxima.get(label, 0.0), float(peak_population[state]))
 

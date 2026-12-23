@@ -140,7 +140,10 @@ class OperationHandles:
         return token
 
     def settle(self, token: int, outcome: OperationOutcome) -> None:
-        """End the operation and wake every waiter. A second call changes nothing."""
+        """End the operation, release its cancel hook and wake every waiter.
+
+        A second call changes nothing.
+        """
         operation = self._operation(token)
         if operation.end.done():
             return
@@ -153,6 +156,8 @@ class OperationHandles:
                 outcome.status,
                 outcome.error,
             )
+        # An ended operation stays readable; its hook may hold a whole Run's figures.
+        operation.cancel_hook = None
         operation.ended_at = time.monotonic()
         operation.end.set_result(outcome)
         self._ended.append(token)
