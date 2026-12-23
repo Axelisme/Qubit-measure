@@ -32,15 +32,15 @@ class ReadoutTuneLengthInputs(RecipeInputs):
     )
     length_start_us: float | None | Keep = Field(
         KEEP,
-        description="Set Readout length › Start (µs), the first ADC window in the log sweep. Null is invalid.",
+        description="Set Readout length (log) › Start (µs), the first ADC window in the log sweep. Null is invalid.",
     )
     length_stop_us: float | None | Keep = Field(
         KEEP,
-        description="Set Readout length › Stop (µs), the last ADC window in the log sweep. Null is invalid.",
+        description="Set Readout length (log) › Stop (µs), the last ADC window in the log sweep. Null is invalid.",
     )
     points: int | None | Keep = Field(
         KEEP,
-        description="Set Readout length › Expts (count), the number of sweep cells. Null is invalid.",
+        description="Set Readout length (log) › Expts (count), the number of sweep cells. Null is invalid.",
     )
     reps: int | None | Keep = Field(
         KEEP,
@@ -86,7 +86,7 @@ async def readout_tune_length(
     tab.select("readout", inputs.readout_ref)
     tab.set("length.start", inputs.length_start_us)
     tab.set("length.stop", inputs.length_stop_us)
-    tab.set("length.n", inputs.points)
+    tab.set("length.expts", inputs.points)
     tab.set("reps", inputs.reps)
     tab.set("rounds", inputs.rounds)
     tab.apply_overrides(inputs.overrides)

@@ -1,6 +1,7 @@
+import numpy as np
 import pytest
 from pydantic import ValidationError
-from zcu_tools.program.v2 import RangeCfg
+from zcu_tools.program.v2 import LogSweepCfg, RangeCfg
 from zcu_tools.program.v2.sweep import SweepCfg
 
 
@@ -77,3 +78,44 @@ def test_sweep_consistency_valid():
     assert cfg_one.stop == 2.5
     assert cfg_one.expts == 1
     assert cfg_one.step == 0.0
+
+
+@pytest.mark.parametrize(
+    ("start", "stop", "expected"),
+    [
+        (0.5, 8.0, [0.5, 1.0, 2.0, 4.0, 8.0]),
+        (8.0, 0.5, [8.0, 4.0, 2.0, 1.0, 0.5]),
+        (-0.01, -0.16, [-0.01, -0.02, -0.04, -0.08, -0.16]),
+    ],
+)
+def test_log_sweep_spaces_points_at_equal_ratios(
+    start: float, stop: float, expected: list[float]
+) -> None:
+    values = LogSweepCfg(start=start, stop=stop, expts=5).values()
+    np.testing.assert_allclose(values, expected)
+    assert (values[0], values[-1]) == (start, stop)
+
+
+@pytest.mark.parametrize("stop", [0.7, 0.7 * (1 + 1e-13)])
+def test_log_sweep_accepts_one_point_with_equal_endpoints(stop: float) -> None:
+    assert LogSweepCfg(start=0.7, stop=stop, expts=1).values().tolist() == [0.7]
+
+
+@pytest.mark.parametrize(
+    ("start", "stop", "expts"),
+    [
+        (0.0, 1.0, 5),
+        (1.0, 0.0, 5),
+        (-0.1, 0.1, 5),
+        (0.1, 0.2, 1),
+        (0.3, 0.3, 5),
+        (0.1, 0.2, 0),
+        (float("inf"), 1.0, 5),
+        (1.0, float("nan"), 5),
+    ],
+)
+def test_log_sweep_rejects_points_it_cannot_space(
+    start: float, stop: float, expts: int
+) -> None:
+    with pytest.raises(ValidationError):
+        LogSweepCfg(start=start, stop=stop, expts=expts)

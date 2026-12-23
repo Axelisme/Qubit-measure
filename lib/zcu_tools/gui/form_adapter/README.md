@@ -61,6 +61,8 @@ Module 選項可含 None、符合 family 的 captured keys 與可編輯的 Inlin
 
 Step 的 model 固定 `start` 和 `step`，用 floor count 計算實際 stop／center／span，整數附近採相對容差 `1e-9`。零跨度配零步長才是單點。非零跨度拒絕零步長、方向錯誤或步長大於跨度，不縮成單點。`preview`／`result` 給有效端點，`to_cfg` 使用此值與原 step，原稿不改。Native `SweepCfg` 仍驗單點與點數一致性。
 
+等比掃描 `LogSweepCfg` 不用 `SweepInput`，是只有 `start`、`stop`、`expts` 的一般子表單，沒有 Center 與 Step。精度與單位只傳給兩個端點。初值可寫 `Range`，端點為 None 時留空必填。
+
 ## Log／List 整數清單
 
 以 `Form(Cfg, {"depths": LogPoints(max=128, points=9)})` 為 `list[int]` 欄位選用 Log／List。`LogPoints` 從 `cfg_model` 匯入。[`LogIntegerPoints` 與 `PositiveLogIntegerPoints`](log_points.py) 定義起點、端點、最少點數與四捨五入後去重規則。`include_zero=False` 套用正整數模式。Preview 的 points 是實際點數，原稿保留請求值。

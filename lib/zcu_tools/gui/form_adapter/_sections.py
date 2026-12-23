@@ -36,7 +36,7 @@ from zcu_tools.gui.form import (
     Option,
     static_defaults,
 )
-from zcu_tools.program.v2.sweep import RangeCfg, SweepCfg
+from zcu_tools.program.v2.sweep import LogSweepCfg, RangeCfg, SweepCfg
 
 from ._converters import model_converters
 from ._display import field_display
@@ -177,7 +177,7 @@ def _check_position_seed(node: FormNode, path: FormWritePath) -> None:
             _check_position_seed(child, (*path, index))
 
 
-def _field_info(info: FieldInfo, *, range_decimals: int | None) -> FieldInfo:
+def _field_info(info: FieldInfo, *, endpoint_display: Display | None) -> FieldInfo:
     result = deepcopy(info)
     suggestions = device_suggestions(info)
     if suggestions is not None:
@@ -188,11 +188,11 @@ def _field_info(info: FieldInfo, *, range_decimals: int | None) -> FieldInfo:
     elif (
         display is not None
         and display.decimals is not None
-        and _section_type(info.annotation) is RangeCfg
+        and _section_type(info.annotation) in (RangeCfg, LogSweepCfg)
     ):
         display = display.overlay(Display(decimals=None))
-    elif range_decimals is not None:
-        display = (display or Display()).overlay(Display(decimals=range_decimals))
+    elif endpoint_display is not None and info.annotation is float:
+        display = (display or Display()).overlay(endpoint_display)
     if display is not None:
         result.metadata.append(display)
     return result
@@ -292,8 +292,8 @@ class Section:
     """Generate a recursive input section from a native model and authored tree.
 
     core supplies field annotations; tree supplies seeds and declaration nodes;
-    path is the enclosing model-field path for diagnostics. range_decimals is
-    display precision for the two endpoints of a nested RangeCfg. Unknown fields,
+    path is the enclosing model-field path for diagnostics. endpoint_display is
+    overlaid on the two endpoints of a nested RangeCfg or LogSweepCfg. Unknown fields,
     unsupported declarations and position-specific list constraints raise at
     construction without reading sources.
 
@@ -312,7 +312,7 @@ class Section:
         path: tuple[str, ...],
         *,
         field_order: tuple[str, ...] = (),
-        range_decimals: int | None = None,
+        endpoint_display: Display | None = None,
     ) -> None:
         unknown = tree.keys() - core.model_fields.keys()
         if unknown:
@@ -339,7 +339,7 @@ class Section:
                     )
                 continue
             annotation = self._annotation(name, info, node)
-            field_info = _field_info(info, range_decimals=range_decimals)
+            field_info = _field_info(info, endpoint_display=endpoint_display)
             if isinstance(node, LogPoints):
                 # Native list constraints apply after lowering, not to the input model.
                 field_info.metadata = [
@@ -455,14 +455,23 @@ class Section:
     def _child_section(
         self, core: type[BaseModel], name: str, info: FieldInfo, node: FormNode
     ) -> "Section":
-        """Project a nested section, with endpoint precision only for RangeCfg."""
-        tree = node if isinstance(node, Mapping) else {}
-        meta = get_field_meta(info) if core is RangeCfg else None
+        """Project a nested section; ranges pass display hints to their endpoints.
+
+        RangeCfg passes decimals. LogSweepCfg also passes the unit, like SweepCfg.
+        A Range seeds LogSweepCfg; an endpoint of None stays blank and required.
+        """
+        tree: Mapping[str, FormNode] = node if isinstance(node, Mapping) else {}
+        if core is LogSweepCfg and isinstance(node, Range):
+            seeds = {"start": node.start, "stop": node.stop, "expts": node.expts}
+            tree = {key: seed for key, seed in seeds.items() if seed is not None}
+        meta = get_field_meta(info)
+        endpoint_display = None
+        if meta is not None and core is RangeCfg:
+            endpoint_display = Display(decimals=meta.decimals)
+        elif meta is not None and core is LogSweepCfg:
+            endpoint_display = Display(decimals=meta.decimals, unit=meta.unit)
         return Section(
-            core,
-            tree,
-            (*self.path, name),
-            range_decimals=meta.decimals if meta is not None else None,
+            core, tree, (*self.path, name), endpoint_display=endpoint_display
         )
 
     def _tagged_annotation(self, name: str, info: FieldInfo) -> object:

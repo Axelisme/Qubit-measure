@@ -66,7 +66,9 @@ Recipe 同樣按設定、量測、分析與 writeback 問答分段。
 
 ### Cfg 名稱、順序與取數欄位
 
-連續物理量掃描用 `SweepCfg`；只需指定端點、不含點數的範圍用 [`RangeCfg`](../../lib/zcu_tools/program/v2/sweep.py)；離散整數序列用 `list[int]`。
+連續物理量的線性掃描用 `SweepCfg`；只需指定端點、不含點數的範圍用 [`RangeCfg`](../../lib/zcu_tools/program/v2/sweep.py)；離散整數序列用 `list[int]`。
+連續物理量的等比掃描用同檔的 `LogSweepCfg`，以 `cfg.<欄位>.values()` 取點，`FieldMeta.label` 以「(log)」結尾，例如 `Readout length (log)`。
+`SweepCfg` 帶固定的 `step`，描述不了等比的點，也會讓表單出現 Step 與 Center / Span。使用者 2026-12-24 裁定，適用所有實驗，長期有效。
 整數是否可為零、是否須唯一，由各實驗的需求決定。
 Cfg 掃描欄位用被掃量的單數名，如 `delay`、`gain`、`freq`、`depth`，硬體與 host 掃描都適用。
 Result 用複數名，如 `delays`、`gains`、`freqs`、`depths`；沒有自然複數時用 `_values`。
@@ -111,7 +113,7 @@ Waveform 的 length sweep 限制仍適用，MuxReadout 不接受覆寫。
 ### v2 cfg 組合慣例
 
 Cfg 從 `zcu_tools.cfg_model` import `ConfigBase`，modules 與掃描欄位平鋪在頂層。
-Module 保留 selector 與子表單，掃描與範圍各保留 `SweepCfg` 與 `RangeCfg` 子表單，FieldMeta 提供 label、unit 等提示。
+Module 保留 selector 與子表單，線性掃描、等比掃描與範圍各保留 `SweepCfg`、`LogSweepCfg` 與 `RangeCfg` 子表單，FieldMeta 提供 label、unit 等提示。
 Pulse Advanced group 保留 NQZ、Phase、Pre-delay、Post-delay、Mixer freq 的既有摺疊。
 Tone lists 保留逐元素結構。只宣告實驗會使用的取數欄位。
 實驗 cfg 不宣告 `initial_delay`，共用 cfg 與 workflow 的輸入也不代傳。Notebook 建構 cfg 時省略這個 key，新版 cfg 會拒絕它。首發等待見[下方 builder 用法](#builder-與-module-的生命週期)。

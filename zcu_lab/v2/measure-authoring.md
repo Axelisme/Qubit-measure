@@ -130,7 +130,7 @@ Adapter 使用獨立輸入型別時，預設順序由該型別決定。
 
 在宣告模型的 `FieldMeta` 指定可見 label／unit，照[表單文字 F1–F4](figure-style.md#表單文字)及
 [單位表](figure-style.md#單位)撰寫，例如「自由演化時間 (µs)」和「驅動增益 (a.u.)」。
-SweepCfg 的座標與 step 繼承 unit，點數不繼承掃描量的物理單位。
+SweepCfg 的座標與 step、LogSweepCfg 的兩個端點繼承 unit，點數不繼承掃描量的物理單位。
 既有 cfg key 不因顯示文字改名，例如 `delays`、`delay` 與 `length` 都可顯示 Delay。
 共用但物理量不同的 range 必須說明單位由哪張實驗決定。
 Form 的 flux 掃描輸入使用 `flux_unit` 指定的裝置輸入單位，不用它推定 Result 或保存軸的單位。

@@ -46,7 +46,7 @@ from .read_axes import (
     split_cubic_sums,
     split_sums,
 )
-from .sweep import RangeCfg, SweepCfg
+from .sweep import LogSweepCfg, RangeCfg, SweepCfg
 from .table_param import TableParam, TableRawParam
 from .timeline import TimelineProgramV2
 from .utils import sweep2param

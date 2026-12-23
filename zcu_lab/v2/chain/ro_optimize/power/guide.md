@@ -20,7 +20,7 @@ next read. The experiment adds no extra wait for photon decay.
 The readout module must use `const` or `flat_top`. If either the readout
 module or the X pulse is missing, the form uses its shared template.
 
-- **Readout gain.** Start and Stop are in DAC full-scale units. Both must be nonzero,
+- **Readout gain (log).** Start and Stop are in DAC full-scale units. Both must be nonzero,
   have the same sign, and have magnitude at most 1. With a nonzero current
   readout gain, the defaults are 0.5 and 1.41 times that gain, clipped to
   [−1, 1]. For example, −0.3 gives −0.15 to −0.423. If the gain is zero or

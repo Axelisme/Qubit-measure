@@ -1088,7 +1088,7 @@
       "basis": "Simulator speed survey scene; scan axes shortened to about 11 points per field; path timing only.",
       "overrides": [
         {
-          "path": ["length", "n"],
+          "path": ["length", "expts"],
           "value": 11,
           "basis": "Reduce this speed survey axis to about 11 points; retain the Form window."
         }
