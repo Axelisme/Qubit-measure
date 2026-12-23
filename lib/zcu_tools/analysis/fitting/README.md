@@ -88,7 +88,7 @@ print(fit.decay_time, fit.decay_time_err, fit.quality.invalid)
 
 ## 電延遲與共振背景
 
-[`resonance`](resonance/__init__.py) 的 `HangerModel.fit` 與 `TransmissionModel.fit` 可分別開啟乘法 log-amplitude slope `g`（MHz⁻¹）與二次 phase `c`（rad/MHz²）。它們以共振頻率為中心；`a0` 是該處複數 scale，線性 phase 仍只由 `edelay` 表示。此背景不表示 additive leakage、Fano path 或另一個線性 delay。兩項皆關時用 sequential circle/phase 路徑；啟用任一項即以 raw IQ 做 joint refinement。Optimizer 失敗、非有限或貼界會報錯，不回退到初值。Hanger 的 inverse internal loss 不為正時可保留 fit，但 `Qi=None`、`qi_status="model_incompatible"`，不能將其當數值顯示或寫回。
+[`resonance`](resonance/__init__.py) 的 `HangerModel.fit` 與 `TransmissionModel.fit` 可分別開啟乘法 log-amplitude slope `g`（MHz⁻¹）與二次 phase `c`（rad/MHz²）。它們以共振頻率為中心；`a0` 是該處複數 scale，線性 phase 仍只由 `edelay` 表示。此背景不表示 additive leakage、Fano path 或另一個線性 delay。兩項皆關時用 sequential circle/phase 路徑；啟用任一項即以 raw IQ 做 joint refinement，從圓擬合與幅度的谷或峰兩個起點各擬合一次，取殘差較小的結果。兩次都因 optimizer 失敗、非有限或貼界而不可用時報錯，不回退到初值。Hanger 的 inverse internal loss 不為正時可保留 fit，但 `Qi=None`、`qi_status="model_incompatible"`，不能將其當數值顯示或寫回。
 
 [`find_edelay_branch`、`align_uniform_edelay_aliases`](resonance/base.py) 的 delay 用頻率反單位。等距網格辨識不了相隔 `1/Δf` 的候選；多 trace 用同一個 alias 分支比較，不平均跨 branch cut 的 delay。非等距會有限搜尋；碰到搜尋界或資源限制會拒絕結果，近 tie 可警告後回傳分數最高的分支，不是唯一物理 delay 的證明。
 
