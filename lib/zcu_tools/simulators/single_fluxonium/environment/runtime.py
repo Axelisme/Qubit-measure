@@ -1,7 +1,8 @@
 """Single-fluxonium acquisition with complete timelines and single-cavity ADC."""
 
 import logging
-from collections.abc import Collection
+from collections.abc import Collection, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 from math import prod
@@ -24,12 +25,7 @@ from zcu_tools.program.v2.simulation import (
 )
 from zcu_tools.resources.simulation_schema import Receiver
 from zcu_tools.simulate import routing
-from zcu_tools.simulate.adc import (
-    ChannelReadout,
-    PreparedRawShots,
-    ProjectionChain,
-    ProjectionReadout,
-)
+from zcu_tools.simulate.adc import ProjectionChain, ProjectionReadout
 from zcu_tools.simulate.boundary import (
     ACQUISITION_RNG_VERSION,
     AcquireRequest,
@@ -206,11 +202,14 @@ class SingleFluxoniumSource:
     model, plan and Engine resources, not caller devices.
     paths holds this acquire's Engine diagnostics, including spans completed
     before failures and zero-CPU reuse reports. evolve_wall_s counts Engine wall
-    seconds; readout_wall_s counts ADC preparation and sampling wall seconds.
-    Both start at None and reset on begin_acquire. Only finish_acquire writes
-    optional telemetry, using the binding's AcquireOutcome. All evolves borrow
-    the acquire's capture buffer (None when debug_capture is off). finish_acquire
-    publishes capture before telemetry, even with telemetry disabled.
+    seconds, including projection prefixes and continuations. readout_wall_s
+    counts sampling and, for each new preparation, the seconds outside the Engine
+    from the cavity photon model through building and reading MIST tables to ADC
+    preparation. Both start at None, reset on begin_acquire and keep the seconds
+    spent before a failure. Only finish_acquire writes optional telemetry, using
+    the binding's AcquireOutcome. All evolves borrow the acquire's capture buffer
+    (None when debug_capture is off). finish_acquire publishes capture before
+    telemetry, even with telemetry disabled.
     """
 
     def __init__(
@@ -584,25 +583,17 @@ class SingleFluxoniumSource:
             )
         self._photon_prepared_keys.add(key)
 
-    def _prepare_adc(
-        self,
-        readout: ProjectionReadout | ProjectionChain,
-        facts: SingleFluxoniumFacts,
-        validated: SingleFluxoniumPreflight,
-        points: NDArray[np.int64] | None,
-    ) -> tuple[tuple[ChannelReadout, ...], PreparedRawShots]:
-        started = monotonic()
+    @contextmanager
+    def _reading(self) -> Generator[None]:
+        """Charge this scope to readout_wall_s, less the evolution timed inside it."""
+        started, evolved = monotonic(), self.evolve_wall_s or 0.0
         try:
-            return prepare_receivers(
-                self.settings,
-                facts.readout,
-                tuple(zip(validated.receivers, validated.plans, strict=True)),
-                validated.request,
-                readout,
-                points=points,
-            )
+            yield
         finally:
-            self.readout_wall_s = (self.readout_wall_s or 0.0) + (monotonic() - started)
+            evolving = (self.evolve_wall_s or 0.0) - evolved
+            self.readout_wall_s = (self.readout_wall_s or 0.0) + (
+                monotonic() - started - evolving
+            )
 
     def _preparation_key(
         self, validated: SingleFluxoniumPreflight, points: NDArray[np.int64] | None
@@ -726,53 +717,64 @@ class SingleFluxoniumSource:
             dc = facts.source.model((0,))
             basis = Basis(dc.identity, facts.readout.state_labels, dc.eigenvectors)
             diagnostics = None
-            mist = CavityMist(
-                facts.model.photon_model(
-                    facts.noise,
-                    dispersive_resonator(self.effective_settings),
-                    dc.rates_per_ns,
-                ),
-                facts.readout,
-                validated.receivers,
-                validated.plans,
-                cancel,
-            )
-            if any(
-                any(plan.projective_reads) or any(plan.cavity_drives) for plan in plans
-            ):
-                projected = self._project(validated, facts, basis, mist, cancel)
-                readout, starts = projected.readout, projected.start_populations
-                paths, routing_facts = projected.paths, projected.routing_facts
-                diagnostics = projected.diagnostics if readout.transitions else None
-                probabilities = projected.terminal_populations()
-            else:
-                started = monotonic()
-                try:
-                    evolved = routing.evolve(
-                        self.engine,
-                        facts.source,
-                        tuple(plan.batch for plan in plans),
-                        families=self._families,
-                        cancel=cancel,
-                        telemetry=True,
-                        capture=self.capture,
-                    )
-                finally:
-                    self.evolve_wall_s = (self.evolve_wall_s or 0.0) + (
-                        monotonic() - started
-                    )
-                self.paths.append(evolved.paths)
-                routing_facts = evolved.routing_facts
-                probabilities = terminal_populations(evolved, basis, request.point_dims)
-                starts = mist.apply_terminal(probabilities)
-                readout, paths = (
-                    ProjectionReadout.unprojected(probabilities),
-                    evolved.paths,
+            with self._reading():
+                mist = CavityMist(
+                    facts.model.photon_model(
+                        facts.noise,
+                        dispersive_resonator(self.effective_settings),
+                        dc.rates_per_ns,
+                    ),
+                    facts.readout,
+                    validated.receivers,
+                    validated.plans,
+                    cancel,
                 )
-            if isinstance(readout, ProjectionChain) and not readout.transitions:
-                readout = ProjectionReadout.unprojected(probabilities)
-            probabilities.setflags(write=False)
-            channels, raw = self._prepare_adc(readout, facts, validated, points)
+                if any(
+                    any(plan.projective_reads) or any(plan.cavity_drives)
+                    for plan in plans
+                ):
+                    projected = self._project(validated, facts, basis, mist, cancel)
+                    readout, starts = projected.readout, projected.start_populations
+                    paths, routing_facts = projected.paths, projected.routing_facts
+                    diagnostics = projected.diagnostics if readout.transitions else None
+                    probabilities = projected.terminal_populations()
+                else:
+                    started = monotonic()
+                    try:
+                        evolved = routing.evolve(
+                            self.engine,
+                            facts.source,
+                            tuple(plan.batch for plan in plans),
+                            families=self._families,
+                            cancel=cancel,
+                            telemetry=True,
+                            capture=self.capture,
+                        )
+                    finally:
+                        self.evolve_wall_s = (self.evolve_wall_s or 0.0) + (
+                            monotonic() - started
+                        )
+                    self.paths.append(evolved.paths)
+                    routing_facts = evolved.routing_facts
+                    probabilities = terminal_populations(
+                        evolved, basis, request.point_dims
+                    )
+                    starts = mist.apply_terminal(probabilities)
+                    readout, paths = (
+                        ProjectionReadout.unprojected(probabilities),
+                        evolved.paths,
+                    )
+                if isinstance(readout, ProjectionChain) and not readout.transitions:
+                    readout = ProjectionReadout.unprojected(probabilities)
+                probabilities.setflags(write=False)
+                channels, raw = prepare_receivers(
+                    self.settings,
+                    facts.readout,
+                    tuple(zip(validated.receivers, validated.plans, strict=True)),
+                    request,
+                    readout,
+                    points=points,
+                )
             self._observe_photon_limits(facts, validated, starts, key)
             prepared = SingleFluxoniumPreparation(
                 probabilities, channels, raw, paths, starts, routing_facts, diagnostics
