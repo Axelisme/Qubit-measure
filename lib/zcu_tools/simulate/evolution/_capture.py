@@ -6,7 +6,7 @@ from collections.abc import Collection, Generator, Sequence
 from contextlib import contextmanager
 from copy import copy
 from threading import Lock
-from typing import TYPE_CHECKING, Final, Literal, TypedDict
+from typing import TYPE_CHECKING, Final, Literal, NotRequired, TypedDict
 from uuid import uuid4
 
 import numpy as np
@@ -150,6 +150,12 @@ class CaptureMetadata(_CaptureMetadataFields):
     capture_metadata_version: Literal["routing-guards-v1"] | None
     guard_failed_by_family: dict[str, int] | None
     guard_unchecked_by_family: dict[str, int] | None
+    gate_plays: NotRequired[dict[str, dict[str, list[int]]]]
+    """Actual playback points by gate family and hex preparation key.
+
+    Repeated point IDs count separate plays. Prefix adopters do not play.
+    Omitted when no plays were recorded. Order is not significant.
+    """
 
 
 _CAPTURE_METADATA_ADAPTER = TypeAdapter(CaptureMetadata)
@@ -337,6 +343,22 @@ class CaptureRun:
         self.prefix_run: int | None = None
         self._sampled: dict[int, CaptureSampledAdmission] = {}
         self._sampled_lock = Lock()
+        self._play_lock = Lock()
+
+    def gate_plays(
+        self,
+        family: str,
+        rows: NDArray[np.int64],
+        keys: tuple[bytes, ...],
+        indices: NDArray[np.int64],
+    ) -> None:
+        """Count executed gate rows against their original input batches."""
+        with self._play_lock:
+            for row, index in zip(rows, indices, strict=True):
+                origin = self.keys[row]
+                plays = self.metadata[origin.batch_index].setdefault("gate_plays", {})
+                by_key = plays.setdefault(family, {})
+                by_key.setdefault(keys[index].hex(), []).append(origin.point_id)
 
     def sampled_group(
         self,

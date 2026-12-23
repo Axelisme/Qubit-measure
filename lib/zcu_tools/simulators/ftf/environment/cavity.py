@@ -393,9 +393,18 @@ class _ChainSolves:
             )
         )
         engine = self.engine
-        with recording, options.evolving(), engine.defer_stark_order_warnings():
+        with (
+            recording as record_cost,
+            options.evolving(),
+            engine.defer_stark_order_warnings(),
+        ):
             try:
-                result = options.evolve_span(engine, self.facts.source, batches)
+                measured = (
+                    options if record_cost is None else replace(options, telemetry=True)
+                )
+                result = measured.evolve_span(engine, self.facts.source, batches)
+                if record_cost is not None:
+                    record_cost(result.paths)
             except Cancelled:
                 raise
             except NoValidKernel as error:

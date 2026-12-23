@@ -1,10 +1,14 @@
 """Attach FTF projection identity to Engine capture records."""
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from typing import TypedDict
 
-from zcu_tools.simulate.evolution import CaptureBuffer, read_capture_metadata
+from zcu_tools.simulate.evolution import (
+    CaptureBuffer,
+    PathDiagnostics,
+    read_capture_metadata,
+)
 
 
 class ProjectiveOrigin(TypedDict):
@@ -31,15 +35,28 @@ class ProjectiveCapture:
     @contextmanager
     def recording(
         self, round_index: int, floor: float, nodes: dict[str, ProjectiveOrigin]
-    ) -> Generator[None]:
+    ) -> Generator[Callable[[PathDiagnostics], None]]:
         """Join one evolve to its zero-based round, configured floor and row origins.
 
         Keys are decimal Engine row IDs. Record even failed solves when at
-        least one input was frozen. Propagate recording and solver errors.
+        least one input was frozen. Pass the completed paths to the yielded
+        callback for planning and family CPU times. Errors propagate.
         """
+        costs: dict[str, object] = {}
+
+        def record_cost(paths: PathDiagnostics) -> None:
+            costs["planning_cpu_s"] = paths.frontend_cpu_s
+            costs["families"] = {
+                name: {
+                    "prepare_cpu_s": family.prepare_cpu_s,
+                    "apply_cpu_s": family.apply_cpu_s,
+                }
+                for name, family in paths.routing.items()
+            }
+
         before = len(self._buffer.records)
         try:
-            yield
+            yield record_cost
         finally:
             records = self._buffer.records
             if len(records) > before:
@@ -49,4 +66,5 @@ class ProjectiveCapture:
                     "floor": floor,
                     "size": len(nodes),
                     "nodes": nodes,
+                    **costs,
                 }

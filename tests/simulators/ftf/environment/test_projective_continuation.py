@@ -686,6 +686,11 @@ def _read_projective_origins(floor: float, fail_second_round: bool):
         batch_info = spans[metadata["capture_id"]]
         assert batch_info["size"] == len(batch_info["nodes"])
         assert batch_info["floor"] == floor
+        if metadata["complete"]:
+            assert batch_info["planning_cpu_s"] >= 0
+            for timing in batch_info["families"].values():
+                assert timing["prepare_cpu_s"] >= 0
+                assert timing["apply_cpu_s"] >= 0
         frozen = read_physical_input(record.physical)
         with closing(frozen.source):
             batch = frozen.batch
