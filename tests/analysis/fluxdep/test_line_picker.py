@@ -8,8 +8,6 @@ from zcu_tools.analysis.fluxdep import (
     FluxPickInputs,
     FluxPickState,
     TwoLinePicker,
-    align_lines,
-    find_best_mirror_position,
     find_common_mirror_position,
     fold_initial_lines,
     mirror_loss_at,
@@ -105,17 +103,6 @@ def test_mirror_loss_at_uses_valid_rows_of_symmetric_spectrum() -> None:
     assert mean == pytest.approx(0.0, abs=1e-10)
 
 
-def test_align_lines_returns_pure_candidate_near_symmetric_spectrum_center() -> None:
-    signals, devs, _freqs = _spectrum()
-    state = FluxPickState(flux_half=0.1, flux_int=-0.1)
-
-    candidate = align_lines(state, devs, np.abs(signals))
-
-    assert abs(candidate.flux_half) < 0.1
-    assert abs(candidate.flux_int) < 0.1
-    assert (state.flux_half, state.flux_int) == (0.1, -0.1)
-
-
 def _phase_mirrored_spectrum() -> FluxPickInputs:
     """A strong phase mirrored about 0.4 with a weak dip mirrored about 0.6.
 
@@ -150,9 +137,45 @@ def test_auto_align_compares_complex_iq_in_either_display(magnitude_only: bool) 
         force_magnitude=magnitude_only,
     )
 
-    picker.auto_align()
+    reasons = picker.auto_align()
 
     assert picker.flux_half == pytest.approx(0.4, abs=0.06)
+    assert picker.flux_int == -4.0
+    assert len(reasons) == 1
+    assert "integer flux" in reasons[0]
+
+
+def test_align_on_magnitude_changes_alignment_and_loss_but_not_the_spectrum() -> None:
+    inputs = _phase_mirrored_spectrum()
+    figure = Figure()
+    FigureCanvasAgg(figure)
+    picker = TwoLinePicker(
+        figure,
+        inputs.signals,
+        inputs.dev_values,
+        inputs.freqs,
+        flux_half=0.5,
+        flux_int=-4.0,
+        onetone=True,
+    )
+    shown = figure.axes[0].get_images()[0].get_array()
+    assert shown is not None
+    before = shown.copy()
+
+    picker.set_align_signal("magnitude")
+    picker.auto_align()
+
+    assert picker.align_signal == "magnitude"
+    assert not picker.magnitude_only
+    assert picker.flux_half == pytest.approx(0.6, abs=0.06)
+    _, loss = mirror_loss_at(
+        inputs.dev_values, np.abs(inputs.signals), picker.flux_half
+    )
+    assert figure.axes[1].get_title() == f"mirror loss: {loss:.4f}"
+    after = figure.axes[0].get_images()[0].get_array()
+    np.testing.assert_array_equal(after, before)
+    picker.set_magnitude_only(on=True)
+    assert picker.align_signal == "magnitude"
 
 
 def test_swap_lines_preserves_settings_and_original_state() -> None:
@@ -207,15 +230,6 @@ def test_fold_initial_lines_defaults() -> None:
     half, integer = fold_initial_lines(devs, None, None)
     assert devs[0] <= half <= devs[-1]
     assert devs[0] <= integer <= devs[-1]
-
-
-def test_find_best_mirror_position_prefers_symmetric_center() -> None:
-    n = 51
-    devs = np.linspace(-5.0, 5.0, n, dtype=np.float64)
-    center = float(devs[n // 2])
-    col = np.abs(devs).reshape(n, 1).astype(np.float64)
-    pos = find_best_mirror_position(devs, col, center, search_width=1.0)
-    assert pos == pytest.approx(center, abs=0.5 * (devs[1] - devs[0]))
 
 
 _MAP_NOISE = 0.02
@@ -353,7 +367,7 @@ def test_common_mirror_position_needs_a_scan(biases: int) -> None:
     assert find_common_mirror_position(fixed, [np.ones((biases, 5))], 1.0, 1.0) is None
 
 
-def test_picker_drag_swap_and_compute_apply() -> None:
+def test_picker_drag_and_swap() -> None:
     picker = _make_picker()
     half0, int0 = picker.positions()
     picker.on_press(half0)
@@ -364,12 +378,6 @@ def test_picker_drag_swap_and_compute_apply() -> None:
 
     picker.swap()
     assert picker.positions() == (int1, half1)
-
-    before = picker.positions()
-    aligned = picker.compute_aligned_positions()
-    assert picker.positions() == before
-    picker.apply_positions(*aligned)
-    assert picker.positions() == aligned
 
 
 def test_picker_magnitude_toggle() -> None:

@@ -9,7 +9,7 @@ from ._helpers import recv_response, send
 pytestmark = pytest.mark.requires_loopback
 
 
-def test_measure_control_owner_projection_and_mixed_interact_permission(application):
+def test_measure_control_owner_projection_and_readonly_denial(application):
     assert application.result("control.status", {})["holder"] == "rpc:agent"
     owner = application.controller.control_identity
     with socket.create_connection(("127.0.0.1", application.remote.port)) as reader:
@@ -22,7 +22,7 @@ def test_measure_control_owner_projection_and_mixed_interact_permission(applicat
         assert reply["ok"] and reply["result"]["me"] is False
         assert rpc("rpc.catalog")["ok"]
         assert rpc("entry.info")["ok"]
-        denied = rpc("tab.interact", tab_id="never-created")
+        denied = rpc("tab.analyze", tab_id="never-created")
         assert not denied["ok"]
         assert denied["error"]["reason"] == "not_holder"
         owner.reclaim_local()

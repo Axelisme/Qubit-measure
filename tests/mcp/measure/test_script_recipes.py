@@ -400,49 +400,6 @@ def test_run_cancel_during_analysis_does_not_stop_analysis(tmp_path: Path) -> No
         client.context.session.close()
 
 
-def test_interactive_analysis_hands_off_then_continues_after_owner_completion(
-    tmp_path: Path,
-) -> None:
-    gui = SyntheticGui()
-    finished = Event()
-
-    def respond(method: str, params: dict[str, object]) -> dict[str, object]:
-        if method == "tab.analyze":
-            return {"operation_id": 100, "interactive": True}
-        if (
-            method == "operation.await"
-            and params["operation_id"] == 100
-            and not finished.is_set()
-        ):
-            return {"reason": "pending"}
-        return gui.respond(method, params)
-
-    @recipe("synthetic", "Wait for the GUI-owned interactive operation")
-    async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
-        tab = session.open_tab("synthetic")
-        await tab.run()
-        fit = await tab.analyze("primary", result=Fit, interactive=True)
-        assert fit.result is not None and fit.result.estimate == 3.5
-        return Report(count=inputs.count)
-
-    client = make_client(tmp_path, respond, recipes=(synthetic,))
-    try:
-        execution = start(client, "synthetic")
-        execution.wait(1)
-        snapshot = execution.snapshot()
-        assert snapshot.status == "interactive"
-        handoff = snapshot.pending_analysis
-        assert handoff is not None
-        assert (handoff.tab, handoff.stage) == ("tab-1", "primary")
-        assert handoff.op > 0
-        finished.set()
-        execution.join()
-        assert execution.snapshot().status == "completed"
-    finally:
-        finished.set()
-        client.context.session.close()
-
-
 def test_save_transport_failure_does_not_claim_an_unreceived_report(
     tmp_path: Path,
 ) -> None:
@@ -821,70 +778,6 @@ def test_mcp_missing_parameters_does_not_create_failed_outcome(tmp_path: Path) -
         )
         assert full["runs"] == []
     finally:
-        client.context.session.close()
-
-
-def test_mcp_interactive_wait_and_status_project_same_pending_owner(
-    tmp_path: Path,
-) -> None:
-    gui = SyntheticGui()
-    finished = Event()
-
-    def respond(method: str, params: dict[str, object]) -> dict[str, object]:
-        if method == "tab.analyze":
-            return {"operation_id": 100, "interactive": True}
-        if (
-            method == "operation.await"
-            and params["operation_id"] == 100
-            and not finished.is_set()
-        ):
-            return {"reason": "pending"}
-        return gui.respond(method, params)
-
-    @recipe("synthetic", "Hand off the same GUI analysis operation")
-    async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
-        tab = session.open_tab("synthetic")
-        await tab.run()
-        await tab.analyze("primary", result=Fit, interactive=True)
-        return Report(count=inputs.count)
-
-    client = make_client(tmp_path, respond, recipes=(synthetic,))
-    try:
-        reply = client.run_recipe("synthetic", {"count": 9})
-        key = reply.data["execution"]
-        assert reply.data.get("pending") == {
-            "tab": "tab-1",
-            "stage": "primary",
-            "op": 2,
-        }
-        assert reply.data["status"] == "interactive"
-        assert client.call("status", {"execution": key}) == {
-            **reply.data,
-            "live_paths": ["recipe:synthetic/operation#2"],
-        }
-        assert client.call("wait", {"execution": key, "timeout": 1}).data == reply.data
-        finished.set()
-        client.context.session.recipes.get(key).join()
-        assert client.call("status", {"execution": key}) == {
-            **client.recipe_source("synthetic"),
-            "execution": key,
-            "status": "completed",
-            "live_paths": ["recipe:synthetic"],
-            "report": {"count": 9},
-            "runs": [
-                {
-                    "tab": "tab-1",
-                    "adapter": "synthetic",
-                    "run_id": "native-1",
-                    "status": "completed",
-                    "stop_requested": False,
-                    "saves": [],
-                    "save_errors": [],
-                }
-            ],
-        }
-    finally:
-        finished.set()
         client.context.session.close()
 
 

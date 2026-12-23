@@ -167,7 +167,7 @@ _Avoid_: operation layer, control level
 _Avoid_: workflow, macro, script
 
 **判斷交接（Decision Handoff）**:
-自動流程在預先宣告的位置停下來，把需要判斷的資訊與選項交給 agent 或使用者，例如缺少必要參數、互動分析或寫回確認。
+自動流程在預先宣告的位置停下來，把需要判斷的資訊與選項交給 agent 或使用者，例如缺少必要參數或寫回確認。
 _Avoid_: error, prompt, interrupt
 
 **Workflow**:

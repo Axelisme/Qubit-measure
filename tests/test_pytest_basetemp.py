@@ -82,7 +82,7 @@ def test_barrier(tmp_path, pytestconfig):
             first_base = first_marker.parent.parent
             assert first_base != second_base
             assert (
-                first_base.parent == second_base.parent == pytester.path / ".pytest-tmp"
+                first_base.parent == second_base.parent == pytester.path / "pytest-tmp"
             )
             assert first_marker.read_text() == second_marker.read_text() == "still here"
         assert first.returncode == 0, (pytester.path / "first.log").read_text()
@@ -145,6 +145,6 @@ def test_worker(tmp_path, tmp_path_factory, pytestconfig, worker_id):
     assert bases[0] != bases[1]
     assert bases[0].parent == bases[1].parent
     invocation_root = bases[0].parent
-    assert invocation_root.parent == pytester.path / ".pytest-tmp"
+    assert invocation_root.parent == pytester.path / "pytest-tmp"
     assert [report["marker"] for report in reports] == ["gw0", "gw1"]
     assert not invocation_root.exists()

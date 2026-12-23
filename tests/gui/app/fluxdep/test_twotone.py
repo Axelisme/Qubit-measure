@@ -28,7 +28,7 @@ from zcu_tools.gui.expected_error import InvalidInputError
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 
 
-def test_open_and_finish_returns_the_same_points_as_direct_detection(
+def test_plugin_result_has_the_same_points_as_direct_detection(
     twotone_inputs: TwoToneInputs,
 ) -> None:
     expected_devs, expected_freqs = detect_twotone(twotone_inputs).points
@@ -37,7 +37,7 @@ def test_open_and_finish_returns_the_same_points_as_direct_detection(
 
     assert session.snapshot().mask.all()
     assert not session.can_undo()
-    actual = plugin.finish(session)
+    actual = plugin.build_result(session.snapshot())
 
     assert expected_freqs.size > 0
     np.testing.assert_array_equal(actual.dev_values, expected_devs)
@@ -59,7 +59,7 @@ def test_plugin_seeds_spectrum_defaults_unless_settings_are_supplied(
     assert overridden.open(scheduler).snapshot().params == custom
 
 
-def test_plugin_opens_and_finishes_a_small_spectrum(
+def test_plugin_result_matches_the_view_of_a_small_spectrum(
     twotone_inputs: TwoToneInputs,
 ) -> None:
     base = twotone_inputs.spectrum
@@ -71,7 +71,7 @@ def test_plugin_opens_and_finishes_a_small_spectrum(
 
     assert session.snapshot().mask.all()
     view = project_twotone_pick(inputs, session.snapshot())
-    result = plugin.finish(session)
+    result = plugin.build_result(session.snapshot())
 
     np.testing.assert_array_equal(result.dev_values, view.result.dev_values)
     np.testing.assert_array_equal(result.freqs, view.result.freqs)

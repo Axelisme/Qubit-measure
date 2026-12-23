@@ -11,8 +11,10 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from typing_extensions import TypeVar
 
+from zcu_tools.analysis.fluxdep.alignment import ALIGN_SIGNAL_LABELS
 from zcu_tools.analysis.fluxdep.line_picker import TwoLinePicker
 from zcu_tools.analysis.fluxdep.line_state import (
+    AlignSignal,
     FluxPickAnalysis,
     FluxPickInputs,
     FluxPickState,
@@ -28,17 +30,21 @@ from zcu_tools.plotting.plots import PlotHost, Plots
 
 @dataclass(frozen=True)
 class FluxDepPickerOptions:
-    """Initial device-axis positions and display settings, not terminal options.
+    """The spectrum kind, initial device-axis positions and picker settings.
 
     flux_half and flux_int are finite device-axis positions; None selects the
     line kernel's initial defaults. conjugate couples movement of both lines.
-    magnitude_only displays the signal magnitude; alignment always uses complex IQ.
-    These settings seed the preview; Done records its actual terminal state."""
+    magnitude_only displays the signal magnitude. align_signal selects what Align
+    compares, independently of the display. onetone marks a OneTone resonator
+    spectrum, which sets the background and what aligning on Magnitude compares.
+    The other settings seed the preview; Done records its actual terminal state."""
 
     flux_half: float | None = None
     flux_int: float | None = None
     conjugate: bool = False
     magnitude_only: bool = False
+    align_signal: AlignSignal = "iq"
+    onetone: bool = False
 
 
 CfgT = TypeVar("CfgT", bound=ConfigBase, default=ConfigBase)
@@ -81,7 +87,9 @@ class FluxDepInteraction(Generic[CfgT, ResultT]):
             flux_int=integer,
             conjugate=conjugate,
             magnitude_only=magnitude_only,
+            align_signal=options.align_signal,
         )
+        self._onetone = options.onetone
         self._source = source
         self._inputs = inputs
         self._host = host
@@ -99,6 +107,8 @@ class FluxDepInteraction(Generic[CfgT, ResultT]):
             flux_half=half,
             flux_int=integer,
             force_magnitude=magnitude_only,
+            align_signal=options.align_signal,
+            onetone=options.onetone,
         )
         self.picker.show_state(seed)
 
@@ -114,6 +124,11 @@ class FluxDepInteraction(Generic[CfgT, ResultT]):
         self.magnitude_checkbox = widgets.Checkbox(
             value=magnitude_only, description="Magnitude only"
         )
+        self.align_signal_dropdown = widgets.Dropdown(
+            options=[(label, signal) for signal, label in ALIGN_SIGNAL_LABELS.items()],
+            value=options.align_signal,
+            description="Align on",
+        )
         self.status = widgets.HTML(value=self.picker.info_text())
         self._button_row = widgets.HBox(
             [
@@ -126,7 +141,11 @@ class FluxDepInteraction(Generic[CfgT, ResultT]):
             ]
         )
         self._option_row = widgets.HBox(
-            [self.conjugate_checkbox, self.magnitude_checkbox]
+            [
+                self.conjugate_checkbox,
+                self.magnitude_checkbox,
+                self.align_signal_dropdown,
+            ]
         )
         self.widget = widgets.VBox([self._button_row, self._option_row, self.status])
         self.half_button.on_click(lambda _button: self._select("half"))
@@ -137,6 +156,7 @@ class FluxDepInteraction(Generic[CfgT, ResultT]):
         self.cancel_button.on_click(lambda _button: self.cancel())
         self.conjugate_checkbox.observe(self._set_conjugate, names="value")
         self.magnitude_checkbox.observe(self._set_magnitude, names="value")
+        self.align_signal_dropdown.observe(self._set_align_signal, names="value")
         try:
             ipython_display.display(self.widget)
             host.present(self.figure)
@@ -181,6 +201,7 @@ class FluxDepInteraction(Generic[CfgT, ResultT]):
             flux_int=integer,
             conjugate=self.conjugate_checkbox.value,
             magnitude_only=self.magnitude_checkbox.value,
+            align_signal=self.picker.align_signal,
         )
         try:
             result = analyze_flux_pick(self._inputs, state)
@@ -197,7 +218,10 @@ class FluxDepInteraction(Generic[CfgT, ResultT]):
             raise
         plots = Plots(self._host)
         try:
-            plots.adopt("pick", make_flux_pick_figure(self._inputs, state))
+            plots.adopt(
+                "pick",
+                make_flux_pick_figure(self._inputs, state, onetone=self._onetone),
+            )
             figures = plots.finish()
             record = FluxDepAnalysisRecord[CfgT, ResultT](
                 self._source, state, result, figures
@@ -256,6 +280,7 @@ class FluxDepInteraction(Generic[CfgT, ResultT]):
             self.cancel_button,
             self.conjugate_checkbox,
             self.magnitude_checkbox,
+            self.align_signal_dropdown,
             self.status,
         ):
             control.style.close()
@@ -271,14 +296,17 @@ class FluxDepInteraction(Generic[CfgT, ResultT]):
         self.status.value = self.picker.info_text()
         self.figure.canvas.draw_idle()
 
-    def _change(self, action: Callable[[], None]) -> None:
+    def _change(self, action: Callable[[], tuple[str, ...] | None]) -> None:
+        """Run action; below the positions show why it left any line in place."""
         if not self.is_finished:
             try:
-                action()
+                reasons = action()
             except ValueError as exc:
                 self.status.value = str(exc)
             else:
                 self._refresh()
+                if reasons:
+                    self.status.value = "<br>".join([self.status.value, *reasons])
 
     def _select(self, role: str) -> None:
         if self.is_finished:
@@ -299,6 +327,11 @@ class FluxDepInteraction(Generic[CfgT, ResultT]):
     def _set_magnitude(self, change: dict[str, Any]) -> None:
         if not self.is_finished:
             self.picker.set_magnitude_only(on=bool(change["new"]))
+            self._refresh()
+
+    def _set_align_signal(self, change: dict[str, Any]) -> None:
+        if not self.is_finished:
+            self.picker.set_align_signal(change["new"])
             self._refresh()
 
     def _on_press(self, event: MouseEvent) -> None:

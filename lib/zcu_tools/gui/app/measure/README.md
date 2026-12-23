@@ -6,30 +6,23 @@ Measure 接收 lab 注入的實驗定義，管理實驗與 workflow tabs。開�
 
 從命令追查結果時，先看 [Tab admission](#tab-admission)，再查 [services 的操作分工](services/README.md#操作-owners)。查通用連線和回覆送出，讀 [GUI RPC 傳輸](../../remote/README.md)。
 
-## Qt-free core
-
-[`gui.app.measure.core`](core.py) 定義 `FluxPickResult`，讓選線 adapter 和不開 GUI 的 recipe 用同一型別交接結果，不依賴 Qt 或 GUI state。`measure-core-no-gui` 檢查 [ADR-0072〈模組定位〉](../../../../../docs/adr/0072-module-boundaries.md#模組定位)所定的依賴方向。
-
 ## Immutable definition values
 
 [`Adapter`](adapter/value.py) 是固定的實驗宣告。`spec` 指名實驗 tag 和持久格式，`make_form` 從固定 `FormContext` 建立 fresh Form，`run` 將表單輸入轉為實驗實際使用的 cfg，並回 `RunRecord`。即使不用轉型，仍由 adapter 宣告 `run`。`RunService` 依 [Run 證據](services/README.md#run-證據) 附上 metadata，不另包一份 record，也不以 Form input 替換 record 的 cfg，包括 `cfg=None`。[ADR-0067〈Adapter capability 與事件〉](../../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)說明這項交接與事件分工。
 
 | 宣告 | 決定的能力 |
 | --- | --- |
-| `analysis=Analysis(...)` | 同步 Primary Analyze。 |
-| `analysis=Interactive(...)` | 互動 Primary Analyze。 |
+| `analysis=Analysis(...)` | 提供 Primary Analyze。 |
 | `analysis=None` | 不提供 Primary Analyze。 |
 | `post_analysis=PostAnalysis(...)` | 提供 Post Analyze，仍須有已採用的 Primary 結果。 |
 
-`AdapterCapabilities` 從此推導能力，不另收旗標。每個 adapter 都可嘗試 Load，由 spec 判斷相容性；Run 一律需要 SoC。能開 tab 不等於能執行，見 [Tab admission](#tab-admission)。`Analysis`、`Interactive` 和 `PostAnalysis` 的 options callback 以固定來源產生可編輯選項，Post 另取已採用的 Primary 結果。只有圖而無數值的 Primary 也算已採用；此時 `PostAnalyzeRequest.analyze_result` 是 `None`。宿主準備新來源或 Primary 時建立並保留選項；`options=None` 表示沒有選項表單，不表示沒有能力。簽名見 [`adapter/value.py`](adapter/value.py) 及保留 `context=`、`plots=` 的 [`adapter/hooks.py`](adapter/hooks.py)。
+`AdapterCapabilities` 從此推導能力，不另收旗標。每個 adapter 都可嘗試 Load，由 spec 判斷相容性；Run 一律需要 SoC。能開 tab 不等於能執行，見 [Tab admission](#tab-admission)。`Analysis` 和 `PostAnalysis` 的 options callback 以固定來源產生可編輯選項，Post 另取已採用的 Primary 結果。只有圖而無數值的 Primary 也算已採用；此時 `PostAnalyzeRequest.analyze_result` 是 `None`。宿主準備新來源或 Primary 時建立並保留選項；`options=None` 表示沒有選項表單，不表示沒有能力。簽名見 [`adapter/value.py`](adapter/value.py) 及保留 `context=`、`plots=` 的 [`adapter/hooks.py`](adapter/hooks.py)。
 
 `Guide(markdown, schematic=None)` 是文件宣告；新增文件種類屬於 `Guide`。`Adapter.guide_path` 只回路徑，`Adapter.guide()` 讀 Markdown、不讀示意圖。[ADR-0067〈Adapter capability 與事件〉](../../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)記錄不按檔名找文件的裁定；作者簽名見 [Guide 與 Form 的 lab hooks](../../../../../zcu_lab/v2/gui-contracts.md#共用-lifecycle-hooks)。
 
-`Interactive` 用具型別的 plugin 和 SessionFactory 組出配對的 session 與 frontend mount callback。App 擁有 session 與終局，Qt 驗證及掛載 widget；共用 [Interactive](../../interactive/README.md) 說明 session 與前端接口；Measure 的還原與拆卸順序見 [取消](services/README.md#取消)。
-
 Primary 可用 `summary_lines(source)` 從保留的 `RunRecord` 產生有序文字，無內容回 `()`。[Analysis presentation](remote/README.md#analysis-presentation) 說明採集文字如何和 wire 的 native summary 分開，[R10](../../../../../zcu_lab/v2/figure-style.md#r10圖放理論重點採集設定放摘要)說明該寫哪些資訊。
 
-摘要的成長上限是 [ADR-0072 所定的 O(log N)](../../../../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線)，N 為掃描點或 shots。回擬合結果、純量、小型固定大小的值，或每個 tone／qubit 一筆結果。Primary、Interactive 與 Post 發布前用 [`summarize_analysis`](summary.py) 驗證；違規保留舊 pane。摘要將列舉成員換成其值，巢狀欄位也一樣；Save 與 RPC 共用此轉換。檢查每個陣列或序列的 64 元素上限，不量測整個物件的成長率，不能用來代替作者遵守上限。Figures-only 的空摘要與尚無結果如何區分，見 [Analysis presentation](remote/README.md#analysis-presentation)。
+摘要的成長上限是 [ADR-0072 所定的 O(log N)](../../../../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線)，N 為掃描點或 shots。回擬合結果、純量、小型固定大小的值，或每個 tone／qubit 一筆結果。Primary 與 Post 發布前用 [`summarize_analysis`](summary.py) 驗證；違規保留舊 pane。摘要將列舉成員換成其值，巢狀欄位也一樣；Save 與 RPC 共用此轉換。檢查每個陣列或序列的 64 元素上限，不量測整個物件的成長率，不能用來代替作者遵守上限。Figures-only 的空摘要與尚無結果如何區分，見 [Analysis presentation](remote/README.md#analysis-presentation)。
 
 ## Owners
 

@@ -24,7 +24,6 @@ from zcu_tools.gui.app.measure.adapter import (
     WritebackItem,
     WritebackRequest,
 )
-from zcu_tools.gui.app.measure.core import FluxPickResult
 from zcu_tools.program.v2.modules import AbsModuleCfg, ModuleCfgFactory, PulseReadoutCfg
 
 from zcu_lab.components.qubit import QubitBaseSchema, QubitFluxCalibration
@@ -33,7 +32,11 @@ from zcu_lab.v2.support.flux import (
     record_flux_frame,
     snapshot_numeric_values,
 )
-from zcu_lab.v2.support.measure.ctx_helpers import optional_parameter_float
+from zcu_lab.v2.support.flux_alignment import FluxLines
+from zcu_lab.v2.support.measure.ctx_helpers import (
+    optional_parameter_float,
+    recorded_parameters,
+)
 
 if TYPE_CHECKING:
     from zcu_tools.gui.app.measure.adapter import SessionEnv
@@ -173,7 +176,7 @@ def readout_dpm_writeback_items(
     return items
 
 
-def fluxdep_writeback_items[C: ConfigBase, R, A: FluxPickResult](
+def fluxdep_writeback_items[C: ConfigBase, R, A: FluxLines](
     req: WritebackRequest[RunRecord[C, R], A],
     *,
     device_name: str,
@@ -187,7 +190,7 @@ def fluxdep_writeback_items[C: ConfigBase, R, A: FluxPickResult](
     is a concrete name or captured alias; device_name is the scanned cfg device.
     element optionally labels the original mux tone/Q. with_record=False omits
     the record, so that neither fitted position is stored.
-    Return no items without a parameter capture. Missing Run device snapshot,
+    Return no items without lines or recorded parameters. Missing Run device snapshot,
     a non-qubit target, invalid calibration or present invalid contributor bias
     raises ValueError with target/device context. Missing device values contribute
     zero. Simultaneous scans do not prevent independent period calibration.
@@ -206,8 +209,9 @@ def fluxdep_writeback_items[C: ConfigBase, R, A: FluxPickResult](
     and the original captured flux_frame, never the new calibration. Neither
     inputs nor live parameters/devices are read or changed at acceptance.
     """
-    parameters = req.ctx.parameters
-    if parameters is None:
+    parameters = recorded_parameters(req.ctx.parameters)
+    picked = req.analyze_result.lines
+    if parameters is None or picked is None:
         return []
     target = parameters.resolve_path(qubit)
     component = parameters.document().components.get(target)
@@ -217,12 +221,11 @@ def fluxdep_writeback_items[C: ConfigBase, R, A: FluxPickResult](
     if metadata.device_snapshot is None:
         raise ValueError(f"{target!r}: flux writeback requires a Run device snapshot")
     devices = deepcopy(dict(metadata.device_snapshot))
-    picked = req.analyze_result
     try:
         fitted = QubitFluxCalibration(
-            half=picked.flx_half,
-            integer=picked.flx_int,
-            period=abs(picked.flx_period),
+            half=picked.flux_half,
+            integer=picked.flux_int,
+            period=picked.flux_period,
         )
         frame = record_flux_frame(component.flux, devices)
         periods = {

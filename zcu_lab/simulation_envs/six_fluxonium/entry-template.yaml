@@ -4,15 +4,13 @@
 # The qubit offset is the sum of -bias_offset/period for its local and coil lines.
 # Each signed period is the instrument bias span per flux quantum.
 # Resonator kappa and route TOF come from readout settings, not measurements.
+# Energies are absent: they are the model's truth, left for a fit to find.
 format: zcu.entry-template
 format_version: "1.0"
 schema_version: 3
 components:
   Q1:
     kind: qubit/fluxonium
-    EJ: 4.0 # GHz
-    EC: 1.0
-    EL: 1.0
     freq: null # Measure the bias-dependent transition before excitation.
     resonator: R1
     flux_dev: Q1_bias
@@ -33,9 +31,6 @@ components:
       ro_ch: 0
   Q2:
     kind: qubit/fluxonium
-    EJ: 4.5 # GHz
-    EC: 0.9
-    EL: 0.8
     freq: null # Measure the bias-dependent transition before excitation.
     resonator: R2
     flux_dev: Q2_bias
@@ -56,9 +51,6 @@ components:
       ro_ch: 0
   Q3:
     kind: qubit/fluxonium
-    EJ: 5.0 # GHz
-    EC: 1.1
-    EL: 0.6
     freq: null # Measure the bias-dependent transition before excitation.
     resonator: R3
     flux_dev: Q3_bias
@@ -79,9 +71,6 @@ components:
       ro_ch: 0
   Q4:
     kind: qubit/fluxonium
-    EJ: 3.5 # GHz
-    EC: 1.0
-    EL: 1.2
     freq: null # Measure the bias-dependent transition before excitation.
     resonator: R4
     flux_dev: Q4_bias
@@ -102,9 +91,6 @@ components:
       ro_ch: 0
   Q5:
     kind: qubit/fluxonium
-    EJ: 6.0 # GHz
-    EC: 0.8
-    EL: 0.5
     freq: null # Measure the bias-dependent transition before excitation.
     resonator: R5
     flux_dev: Q5_bias
@@ -125,9 +111,6 @@ components:
       ro_ch: 0
   Q6:
     kind: qubit/fluxonium
-    EJ: 4.2 # GHz
-    EC: 1.2
-    EL: 0.9
     freq: null # Measure the bias-dependent transition before excitation.
     resonator: R6
     flux_dev: Q6_bias
@@ -146,20 +129,6 @@ components:
     wiring:
       ch: 0 # Shared pulse readout, separate from the mux group.
       ro_ch: 0
-  Q1_bias:
-    kind: device/current_source
-  Q2_bias:
-    kind: device/current_source
-  Q3_bias:
-    kind: device/current_source
-  Q4_bias:
-    kind: device/current_source
-  Q5_bias:
-    kind: device/current_source
-  Q6_bias:
-    kind: device/current_source
-  coil_bias:
-    kind: device/current_source
   MG123456:
     kind: group/mux
     mixer_freq: 7250 # MHz; mux generator LO setting.

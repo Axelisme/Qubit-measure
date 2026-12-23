@@ -83,15 +83,11 @@ class TwoTonePickPlugin(PluginDefinition[TwoTonePickState, TwoTonePickResult]):
             )
         )
 
-        def can_finish(state: TwoTonePickState) -> None:
-            analyze_twotone_pick(inputs, state)
-
         PluginDefinition.__init__(
             self,
             plugin_id="twotone_pick",
             seed=seed,
             commands=(),
-            can_finish=can_finish,
             build_result=lambda state: analyze_twotone_pick(inputs, state),
         )
         object.__setattr__(self, "inputs", inputs)

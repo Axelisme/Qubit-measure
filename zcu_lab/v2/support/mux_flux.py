@@ -32,6 +32,41 @@ class MuxFluxResult:
     signals: NDArray[np.complex128]
 
 
+@dataclass(frozen=True)
+class ToneFluxMap:
+    """The completed spectra of one tone.
+
+    biases is float64 (F,) in native driver units, frequencies float64 (P,) in
+    MHz and signals complex128 (F, P). Biases that Stop left unfinished are absent.
+    """
+
+    biases: NDArray[np.float64]
+    frequencies: NDArray[np.float64]
+    signals: NDArray[np.complex128]
+
+
+def completed_tone_map(result: MuxFluxResult, tone: int) -> ToneFluxMap:
+    """Return the completed spectra of the tone with this original index.
+
+    Raise ValueError for a malformed result, a tone that was not acquired, or
+    fewer than two completed biases.
+    """
+    validate_flux_result(result)
+    rows = np.flatnonzero(result.tone_indices == tone)
+    if not rows.size:
+        acquired = result.tone_indices.tolist()
+        raise ValueError(f"Tone {tone} was not acquired; choose one of {acquired}")
+    row = rows[0]
+    complete = np.isfinite(result.signals[row]).all(axis=1)
+    if np.count_nonzero(complete) < 2:
+        raise ValueError(f"Tone {tone} has fewer than two completed bias points")
+    return ToneFluxMap(
+        result.flux_values[row, complete],
+        result.frequencies[row],
+        result.signals[row, complete],
+    )
+
+
 def mux_flux_spec[C: ConfigBase](
     cfg_type: type[C], *, tag: str, cfg_schema_version: str
 ) -> GroupedAxesSpec[MuxFluxResult, C]:

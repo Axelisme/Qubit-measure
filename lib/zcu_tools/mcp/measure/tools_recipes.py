@@ -14,7 +14,9 @@ from zcu_tools.mcp.measure.operation_wait import (
 from zcu_tools.mcp.measure.recipe_api import InvalidWritebackSelectionError
 from zcu_tools.mcp.measure.tool_context import MeasureToolContext
 
-_TIMEOUT_DESCRIPTION = "Seconds to wait for a question, interactive analysis, or terminal result. Zero returns progress."
+_TIMEOUT_DESCRIPTION = (
+    "Seconds to wait for a question or terminal result. Zero returns progress."
+)
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
@@ -95,7 +97,7 @@ def build_recipe_tools(context: MeasureToolContext) -> ToolTable:
     return {
         "recipe_run": {
             "handler": partial(run_recipe, context),
-            "description": "Run a measurement recipe file, then wait for a question, interactive analysis or terminal result. Read the file first: line 1 states its purpose and its Inputs class lists fields, units and defaults. Each call loads the file from disk; edits during a run apply to the next call. Rejected inputs return input_schema before GUI work. Timeout leaves work running.",
+            "description": "Run a measurement recipe file, then wait for a question or terminal result. Read the file first: line 1 states its purpose and its Inputs class lists fields, units and defaults. Each call loads the file from disk; edits during a run apply to the next call. Rejected inputs return input_schema before GUI work. Timeout leaves work running.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

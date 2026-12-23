@@ -1,13 +1,11 @@
 # Nominal synthetic inputs, not measured calibration or a pulse library.
+# Energies are absent: they are the model's truth, left for a fit to find.
 format: zcu.entry-template
 format_version: "1.0"
 schema_version: 3
 components:
   Q1:
     kind: qubit/fluxonium
-    EJ: 6.78 # GHz
-    EC: 1.47
-    EL: 0.22
     freq: null # Operator supplies measured spectroscopy, never model frequencies.
     resonator: R1
     flux_dev: flux_bias
@@ -25,8 +23,6 @@ components:
     wiring:
       ch: 0
       ro_ch: 0
-  flux_bias:
-    kind: device/current_source
 aliases:
   format: zcu.aliases
   format_version: "1.0"

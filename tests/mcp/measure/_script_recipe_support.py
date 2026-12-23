@@ -217,7 +217,7 @@ def wait_for_terminal(execution: ScriptRecipeExecution) -> ScriptRecipeSnapshot:
         snapshot = execution.snapshot()
         if snapshot.status in SCRIPT_TERMINAL:
             return snapshot
-        assert snapshot.status not in {"waiting", "interactive"}, (
+        assert snapshot.status != "waiting", (
             f"Recipe {snapshot.execution} unexpectedly handed off as {snapshot.status}"
         )
         assert monotonic() < deadline, (

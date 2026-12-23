@@ -31,7 +31,6 @@ class TabInteractionFact(str, Enum):
     PRIMARY_ANALYZE_STARTED = "primary_analyze_started"
     PRIMARY_ANALYZE_SUCCEEDED = "primary_analyze_succeeded"
     PRIMARY_ANALYZE_FAILED = "primary_analyze_failed"
-    PRIMARY_ANALYZE_CANCELLED = "primary_analyze_cancelled"
     PRIMARY_ANALYZE_START_REJECTED = "primary_analyze_start_rejected"
     POST_ANALYZE_STARTED = "post_analyze_started"
     POST_ANALYZE_SUCCEEDED = "post_analyze_succeeded"

@@ -98,7 +98,8 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext  # noqa: E402
 # v137: Replies drop constant and duplicated fields; analysis lists only its own stage.
 # v138: Waiting tools answer other calls meanwhile; tab_analyze waits for saved results.
 # v139: wait(op) replies no longer carry Stop feedback for a cancelled operation.
-MCP_VERSION = 139
+# v140: Analysis always completes; the plugin tool, recipe option and status are gone.
+MCP_VERSION = 140
 
 _SERVER_INSTRUCTIONS = """\
 Attach with connect and inspect connect.status before acting. Launch a GUI only
@@ -107,12 +108,12 @@ with authorization; startup scripts may connect hardware. Keep tokens secret.
 Prefer a recipe matching the goal: list zcu_lab/recipes/, read the file (line 1:
 purpose) and recipe_guide(adapter), then recipe_run(path, inputs). To change a
 flow, run an edited copy from the task directory.
-Analyze existing data with tab_analyze and tab_interact. For tab cfg use
-draft_read, draft_describe and draft_edit. For other calls use rpc_list,
-rpc_describe, then rpc_call.
+Analyze existing data with tab_analyze. For tab cfg use draft_read,
+draft_describe and draft_edit. For other calls use rpc_list, rpc_describe,
+then rpc_call.
 
-One recipe runs at a time. recipe_run, answer_and_wait and recipe
-tab_interact(done) wait for the next handoff or terminal result (default 300s).
+One recipe runs at a time. recipe_run and answer_and_wait wait for the next
+question or terminal result (default 300s).
 Timeout leaves work running; 0 returns progress. Keep the execution ID.
 status(execution, detail="full") adds captured evidence. wait(execution) includes
 reads, saves and images. wait(op) observes the GUI operation.
@@ -123,7 +124,6 @@ has missing, optional parameter_errors. pending_question
 carries request_id, evidence and answer_schema: use answer_and_wait.
 Writeback answers use selections with candidate IDs and optional value or edits.
 Answering does not write; only recipe accept_writeback writes.
-Interactive pending={tab,stage,op} continues through tab_interact on that tab.
 cancel requests stop; confirm with wait/status.
 
 Before GUI work, launch, timeout recovery or user takeover, read

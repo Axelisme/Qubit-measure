@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 from qtpy.compat import isalive
 from qtpy.QtCore import QCoreApplication, QEvent
-from qtpy.QtWidgets import QTabWidget, QWidget
+from qtpy.QtWidgets import QPushButton, QTabWidget, QWidget
 from zcu_tools.gui.app.measure.adapter import (
     AdapterCapabilities,
     AdapterGuide,
@@ -345,3 +345,13 @@ def add_tab(
     if selected is not None:
         tabs.setCurrentWidget(selected)
     return tab
+
+
+def new_tab_button(window: QWidget) -> QPushButton:
+    """Return the New Tab button, which is enabled only while Local may write."""
+    (button,) = (
+        button
+        for button in window.findChildren(QPushButton)
+        if button.text() == "New Tab ▾"
+    )
+    return button

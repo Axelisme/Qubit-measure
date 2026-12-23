@@ -1,4 +1,5 @@
-# Illustrative entry values and wiring only; no simulation is loaded.
+# Entry components, their relations and aliases; no simulation or hardware is loaded.
+# Unknown values stay blank, including channels. Fill them in the GUI once they are known.
 # No calibrated module library or pulse sequence is supplied.
 format: zcu.entry-template
 format_version: "1.0"
@@ -6,136 +7,102 @@ schema_version: 3
 components:
   Q1:
     kind: qubit/fluxonium
-    EJ: 4.0 # GHz; 示意，量測後填
-    EC: 1.0 # GHz; 示意，量測後填
-    EL: 1.0 # GHz; 示意，量測後填
+    EJ: null # GHz; 量測後填
+    EC: null # GHz; 量測後填
+    EL: null # GHz; 量測後填
     freq: null # Measure the bias-dependent transition before excitation.
     resonator: R1
-    flux_dev: Q1_bias
+    flux_dev: null # 連上局部 DC 電源後，填它的裝置名稱
     flux: {offset: null, period: {}}
-    wiring:
-      ch: 1
+    wiring: {}
   R1:
     kind: resonator
     time_of_fly: null # us; measure the single-tone readout route.
-    freq: 7000.0 # MHz; 示意，量測後填
-    wiring:
-      ch: 13 # Shared pulse readout, separate from the mux group.
-      ro_ch: 6
+    freq: null # MHz; 量測後填
+    wiring: {}
   Q2:
     kind: qubit/fluxonium
-    EJ: 4.5 # GHz; 示意，量測後填
-    EC: 0.9 # GHz; 示意，量測後填
-    EL: 0.8 # GHz; 示意，量測後填
+    EJ: null # GHz; 量測後填
+    EC: null # GHz; 量測後填
+    EL: null # GHz; 量測後填
     freq: null # Measure the bias-dependent transition before excitation.
     resonator: R2
-    flux_dev: Q2_bias
+    flux_dev: null # 連上局部 DC 電源後，填它的裝置名稱
     flux: {offset: null, period: {}}
-    wiring:
-      ch: 2
+    wiring: {}
   R2:
     kind: resonator
     time_of_fly: null # us; measure the single-tone readout route.
-    freq: 7100.0 # MHz; 示意，量測後填
-    wiring:
-      ch: 13 # Shared pulse readout, separate from the mux group.
-      ro_ch: 6
+    freq: null # MHz; 量測後填
+    wiring: {}
   Q3:
     kind: qubit/fluxonium
-    EJ: 5.0 # GHz; 示意，量測後填
-    EC: 1.1 # GHz; 示意，量測後填
-    EL: 0.6 # GHz; 示意，量測後填
+    EJ: null # GHz; 量測後填
+    EC: null # GHz; 量測後填
+    EL: null # GHz; 量測後填
     freq: null # Measure the bias-dependent transition before excitation.
     resonator: R3
-    flux_dev: Q3_bias
+    flux_dev: null # 連上局部 DC 電源後，填它的裝置名稱
     flux: {offset: null, period: {}}
-    wiring:
-      ch: 3
+    wiring: {}
   R3:
     kind: resonator
     time_of_fly: null # us; measure the single-tone readout route.
-    freq: 7200.0 # MHz; 示意，量測後填
-    wiring:
-      ch: 13 # Shared pulse readout, separate from the mux group.
-      ro_ch: 6
+    freq: null # MHz; 量測後填
+    wiring: {}
   Q4:
     kind: qubit/fluxonium
-    EJ: 3.5 # GHz; 示意，量測後填
-    EC: 1.0 # GHz; 示意，量測後填
-    EL: 1.2 # GHz; 示意，量測後填
+    EJ: null # GHz; 量測後填
+    EC: null # GHz; 量測後填
+    EL: null # GHz; 量測後填
     freq: null # Measure the bias-dependent transition before excitation.
     resonator: R4
-    flux_dev: Q4_bias
+    flux_dev: null # 連上局部 DC 電源後，填它的裝置名稱
     flux: {offset: null, period: {}}
-    wiring:
-      ch: 4
+    wiring: {}
   R4:
     kind: resonator
     time_of_fly: null # us; measure the single-tone readout route.
-    freq: 7300.0 # MHz; 示意，量測後填
-    wiring:
-      ch: 13 # Shared pulse readout, separate from the mux group.
-      ro_ch: 6
+    freq: null # MHz; 量測後填
+    wiring: {}
   Q5:
     kind: qubit/fluxonium
-    EJ: 6.0 # GHz; 示意，量測後填
-    EC: 0.8 # GHz; 示意，量測後填
-    EL: 0.5 # GHz; 示意，量測後填
+    EJ: null # GHz; 量測後填
+    EC: null # GHz; 量測後填
+    EL: null # GHz; 量測後填
     freq: null # Measure the bias-dependent transition before excitation.
     resonator: R5
-    flux_dev: Q5_bias
+    flux_dev: null # 連上局部 DC 電源後，填它的裝置名稱
     flux: {offset: null, period: {}}
-    wiring:
-      ch: 5
+    wiring: {}
   R5:
     kind: resonator
     time_of_fly: null # us; measure the single-tone readout route.
-    freq: 7400.0 # MHz; 示意，量測後填
-    wiring:
-      ch: 13 # Shared pulse readout, separate from the mux group.
-      ro_ch: 6
+    freq: null # MHz; 量測後填
+    wiring: {}
   Q6:
     kind: qubit/fluxonium
-    EJ: 4.2 # GHz; 示意，量測後填
-    EC: 1.2 # GHz; 示意，量測後填
-    EL: 0.9 # GHz; 示意，量測後填
+    EJ: null # GHz; 量測後填
+    EC: null # GHz; 量測後填
+    EL: null # GHz; 量測後填
     freq: null # Measure the bias-dependent transition before excitation.
     resonator: R6
-    flux_dev: Q6_bias
+    flux_dev: null # 連上局部 DC 電源後，填它的裝置名稱
     flux: {offset: null, period: {}}
-    wiring:
-      ch: 6
+    wiring: {}
   R6:
     kind: resonator
     time_of_fly: null # us; measure the single-tone readout route.
-    freq: 7500.0 # MHz; 示意，量測後填
-    wiring:
-      ch: 13 # Shared pulse readout, separate from the mux group.
-      ro_ch: 6
-  Q1_bias:
-    kind: device/current_source
-  Q2_bias:
-    kind: device/current_source
-  Q3_bias:
-    kind: device/current_source
-  Q4_bias:
-    kind: device/current_source
-  Q5_bias:
-    kind: device/current_source
-  Q6_bias:
-    kind: device/current_source
-  coil_bias:
-    kind: device/current_source
+    freq: null # MHz; 量測後填
+    wiring: {}
   MG123456:
     kind: group/mux
-    mixer_freq: 7250 # MHz; mux generator LO setting; 示意，量測後填
+    mixer_freq: null # MHz; mux generator LO setting; 依共振頻率決定後填
     time_of_fly: null # us; measure the mux route separately from pulse routes.
     resonators: [R1, R2, R3, R4, R5, R6]
     qubits: [Q1, Q2, Q3, Q4, Q5, Q6]
-    flux_dev: coil_bias
-    wiring:
-      gen_ch: 0
-      ro_ch: [0, 1, 2, 3, 4, 5]
+    flux_dev: null # 連上共用 coil 電源後，填它的裝置名稱
+    wiring: {}
 aliases:
   format: zcu.aliases
   format_version: "1.0"

@@ -149,8 +149,7 @@ def build_app_services(  # noqa: PLR0913
     background = BackgroundRunner()
     progress = ProgressService(progress_transport)
     # OperationRunner: the kind-agnostic lifecycle mechanism (ADR-0066).
-    # Shared by run / FIT-analyze / post-analyze / device ops. Interactive analyze
-    # does not use runner (main-thread-user-paced, stage2c_spec.md).
+    # Shared by run / analyze / post-analyze / device ops.
     runner = OperationRunner(operation_gate, handles, progress, background, bus)
     session = build_session_services(
         state=state,
@@ -248,9 +247,6 @@ def build_app_services(  # noqa: PLR0913
         post_analyze=post_analyze,
         render_host=render_host,
         owner_scheduler=owner_scheduler,
-        run_background=lambda compute, on_done, on_error: background.submit(
-            compute, on_done=on_done, on_error=on_error, run_in_pool=True
-        ),
     )
     tab_control = TabControlFacet(
         state=state,

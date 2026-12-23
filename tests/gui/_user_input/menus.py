@@ -1,6 +1,7 @@
 """Deliver real input inside blocking Qt menus and external file choosers."""
 
 import logging
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -144,6 +145,20 @@ def deliver_file_choice(
     if not isinstance(app, QApplication):
         raise RuntimeError("File chooser input requires a QApplication")
     _FileChoiceDelivery(chooser_title, fill_chooser).run(app, open_chooser)
+
+
+def require_listable(dialog: QFileDialog, path: Path) -> None:
+    """Raise ValueError if path is in a dot directory that dialog is not in.
+
+    Qt may never list that folder, and then Open stays disabled.
+    """
+    shown = Path(dialog.directory().absolutePath())
+    for folder in Path(os.path.abspath(path)).parents:
+        if folder.name.startswith(".") and not shown.is_relative_to(folder):
+            raise ValueError(
+                f"{path} is inside hidden directory {folder}, but the chooser "
+                f"shows {shown}; open it inside {folder} or use a visible path"
+            )
 
 
 class _FileChoiceDelivery:

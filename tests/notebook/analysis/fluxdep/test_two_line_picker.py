@@ -15,7 +15,6 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from zcu_tools.notebook.analysis.fluxdep.interactive.two_line_picker import (
     TwoLinePicker,
-    find_best_mirror_position,
     fold_initial_lines,
 )
 
@@ -47,37 +46,6 @@ def test_fold_initial_lines_defaults():
     assert devs[0] <= half <= devs[-1]
     assert devs[0] <= integer <= devs[-1]
     assert isinstance(half, float) and isinstance(integer, float)
-
-
-def test_find_best_mirror_position_in_range():
-    sig, devs, _freqs = _spectrum()
-    pos = find_best_mirror_position(
-        devs, np.abs(sig), current_pos=1.0, search_width=2.0
-    )
-    assert devs[0] <= pos <= devs[-1]
-
-
-def test_find_best_mirror_position_perfect_symmetry_returns_zero_loss():
-    # Regression for: when the search center is the true symmetry axis, every
-    # in-bounds diff_mirror value is exactly 0 (perfect symmetry).  The old
-    # code filtered ``diff_amps[diff_amps != 0.0]`` which then had length 0 and
-    # triggered ``continue``, skipping the best candidate.  The fixed code uses
-    # the in-bounds mask instead and correctly yields loss = 0.0 (not NaN) so
-    # the symmetric center wins.
-    n = 51  # odd -> dev[25] is the exact center
-    devs = np.linspace(-5.0, 5.0, n, dtype=np.float64)
-    center = float(devs[n // 2])  # exact grid symmetry axis: 0.0
-
-    # Construct a perfectly left–right symmetric 1-D signal (shape (n,1) so
-    # diff_mirror shape matches real_signals expectations).
-    col = np.abs(devs).reshape(n, 1).astype(np.float64)  # symmetric about 0
-
-    # Run with a search window that includes the true center.
-    pos = find_best_mirror_position(devs, col, current_pos=center, search_width=1.0)
-
-    # The symmetric center must be chosen (loss = 0.0, strictly less than any
-    # asymmetric candidate).
-    assert pos == pytest.approx(center, abs=0.5 * (devs[1] - devs[0]))
 
 
 # --- core construction + queries -------------------------------------------
@@ -169,17 +137,7 @@ def test_release_preserves_loss_view_without_a_picked_line():
     assert (loss_axes.get_xlim(), loss_axes.get_ylim(), loss_axes.get_title()) == before
 
 
-# --- heavy action: compute (pure) + apply (main-thread mutate) -------------
-
-
-def test_compute_aligned_positions_is_pure_and_in_range():
-    picker = _make_picker()
-    before = picker.positions()
-    half, integer = picker.compute_aligned_positions()
-    # compute returns candidate positions WITHOUT mutating the picker
-    assert picker.positions() == before
-    assert -5.0 <= half <= 5.0
-    assert -5.0 <= integer <= 5.0
+# --- explicit positions ----------------------------------------------------
 
 
 def test_apply_positions_sets_close_lines_and_rejects_coincidence():
@@ -188,14 +146,6 @@ def test_apply_positions_sets_close_lines_and_rejects_coincidence():
     with pytest.raises(ValueError, match="separated"):
         picker.apply_positions(1.25, 1.25)
     assert picker.positions() == (1.25, 1.3125)
-
-
-def test_auto_align_keeps_positions_in_range():
-    picker = _make_picker()
-    picker.auto_align()
-    half, integer = picker.positions()
-    assert -5.0 <= half <= 5.0
-    assert -5.0 <= integer <= 5.0
 
 
 # --- magnitude toggle ------------------------------------------------------

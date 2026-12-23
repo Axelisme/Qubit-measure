@@ -94,14 +94,12 @@ async def synthetic_pulse(session: RecipeSession, inputs: PulseInputs) -> Recipe
 Center／span 必須成對提供或省略，缺一個就回 needs_parameters 指名另一欄。
 不從現有 endpoints 或校準推算，null 原樣交 owner、不參與算術。
 
-## 分析與互動
+## 分析
 
 作者用 `await tab.run()`、`await tab.analyze("primary"|"post", result=T)`、
 `await tab.ask_writeback()` 串接流程。
 Run 回 `RunResult`，不自動保存。
 Analyze 用 TypeAdapter 將 owner summary 驗證為 T，不補欄位或修資料，也不自動保存或 preview。
-`interactive=True` 明確開啟互動交接，公開 `PendingAnalysis(tab, stage, op)`。
-Status／wait 提前回 `status="interactive"`，GUI 完成同一 operation 後原 await 繼續，不建第二個 runner。
 
 `RecipeTab.analyze(stage, result=T, updates=...)` 接受 `Mapping[str, YamlValue | Keep]`。
 Recipe 直接傳 dict，例如 `updates={"dual_exp": inputs.dual_exp, "skip": inputs.skip}`。
@@ -109,7 +107,6 @@ Key 是 adapter 的具名分析參數，value 使用該欄位的原生單位，�
 RecipeTab 送 owner 前略過 KEEP 項，明填 null 原樣傳給 owner。
 省略、空 mapping 或全 KEEP 都保留 owner 參數。
 Owner 在同一個 tracked Primary／Post operation 驗證並套用更新，不先開另一個分析 operation。
-`interactive=True` 仍交付 PendingAnalysis，由 `tab_interact` 的 done 完成原 operation，恢復原 recipe await。
 `answer_and_wait` 將回答交給明確提出問題的 recipe，由 recipe 決定後續動作。
 未知參數、型別不符與 owner admission 錯誤直接回報，不重試。
 
@@ -126,7 +123,7 @@ Recipe 可按任意順序多次呼叫 `ask_writeback`。空候選直接返回略
 每次詢問都替換該 tab 的 proposal。作者只可接受最新 proposal 的候選。
 不在最新 proposal 或重複的 ID 會在第一筆寫入前拋出 `InvalidWritebackSelectionError`。
 要接受已不在最新 proposal 的候選，先重新詢問其 stage。
-`tab.writeback_accept` 的 ID 與覆寫欄位、當前草稿預檢及各 pane 寫入順序見 [Measure RPC〈Captured writeback〉](../../gui/app/measure/remote/README.md#captured-writeback)與 [ADR-0075〈Captured writeback acceptance〉](../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。MCP 如何回報部分成功、逾時與重查方法，見[分析、互動與寫回](operations.md#分析互動與寫回)。
+`tab.writeback_accept` 的 ID 與覆寫欄位、當前草稿預檢及各 pane 寫入順序見 [Measure RPC〈Captured writeback〉](../../gui/app/measure/remote/README.md#captured-writeback)與 [ADR-0075〈Captured writeback acceptance〉](../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。MCP 如何回報部分成功、逾時與重查方法，見[分析與寫回](operations.md#分析與寫回)。
 `WritebackReceipt.items` 是 owner 確認成功 ID 對應的原捕捉候選，不是寫入值快照。
 實際寫入值與目的地取 owner 當下 draft。Receipt 以 pane 與 owner item ID 關聯 confirmed items，不拿 alias 名稱比 concrete target。
 Proposal、receipt 與 full details 的 structured mappings 各自分離，不共用 retained acceptance evidence。

@@ -168,7 +168,7 @@ Lab 用既有 ComponentRegistry 登記 Mux group，不新增 framework registry 
 | `composition-roots-above-framework-and-lab`、`lab-assembly-only` | 兩組合根互相依賴，或從 lab／框架反向依賴組合根；組合根和 tools 直接匯入 assembly 以外的 lab 子模組。 |
 | `simulate-closed`、`datafile-standalone` | 各自匯入任何其他框架 package。 |
 | `framework-no-simulators`、`simulator-environments-no-host` | 框架依賴具體環境；環境依賴 Experiment 或 GUI。 |
-| `measure-core-no-gui`、`analysis-project-core-no-gui`、`fluxdep-core-no-gui`、`dispersive-core-no-gui` | App core 匯入 Qt、共用 GUI 機制或同 app 的其他模組。兩個分析匯出 core 可依賴 `gui.app.analysis_project.core`。 |
+| `analysis-project-core-no-gui`、`fluxdep-core-no-gui`、`dispersive-core-no-gui` | App core 匯入 Qt、共用 GUI 機制或同 app 的其他模組。兩個分析匯出 core 可依賴 `gui.app.analysis_project.core`。 |
 | `shared-no-analysis-project` | 共用 GUI、session、remote 或 Measure 匯入 `gui.app.analysis_project`。Workflow core 的前端限制另由 C18 `workflows-core-no-ui` 檢查。 |
 | `form-core-no-ui-policy`、`form-adapter-no-host`、`form-editor-no-host` | Core 依賴 app、widgets、remote、experiment 或 Qt；生成器依賴 host；Editor 依賴 app、remote、experiment 或 MCP。 |
 

@@ -35,8 +35,6 @@ from zcu_tools.gui.app.measure.writeback import (
 )
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import InvalidInputError
-from zcu_tools.gui.interactive import PluginDefinition
-from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
@@ -530,7 +528,6 @@ def _install_analysis_source(native: NativeSaveSession, source: str) -> None:
         tab.run.result = replace(require_record(tab.run), metadata=partial[source])
 
 
-@pytest.mark.parametrize("interactive", [False, True])
 @pytest.mark.parametrize(
     "source",
     [
@@ -546,7 +543,6 @@ def _install_analysis_source(native: NativeSaveSession, source: str) -> None:
 def test_analysis_draft_uses_start_run_identity(
     tmp_path: Path,
     qapp: QApplication,
-    interactive: bool,
     source: str,
     monkeypatch,
 ) -> None:
@@ -614,30 +610,15 @@ def test_analysis_draft_uses_start_run_identity(
         plots = Plots(NonPresentingHost())
         current = capture_focus(control) if captured is None else None
         native.state.set_context(replace(native.state.session_env, parameters=current))
-        if interactive:
-            plugin = PluginDefinition(
-                "pick", 2, (), lambda _state: None, lambda _state: PaneSummary()
-            )
-            service.start_plugin(
-                "tab",
-                plugin,
-                ManualOwnerScheduler(),
-                analyze_params_instance="submitted",
-                plots=plots,
-            )
-        else:
-            service.start_analyze("tab", object(), plots=plots)
+        service.start_analyze("tab", object(), plots=plots)
         tab.run.result = replace(
             require_record(tab.run),
             metadata=native.metadata.model_copy(
                 update={"run_id": "later-run"}
             ).model_dump(mode="json"),
         )
-        if interactive:
-            assert service.finish_plugin("tab")
-        else:
-            assert native.background.quiesce()
-            assert not tab.is_analyzing
+        assert native.background.quiesce()
+        assert not tab.is_analyzing
         assert isinstance(tab.analysis.result, PaneSummary)
         draft = tab.analysis.writeback_draft
         assert isinstance(draft, WritebackDraft)
@@ -647,9 +628,8 @@ def test_analysis_draft_uses_start_run_identity(
         assert draft.parameters is captured
         assert len(seen_proposals) == 1
         assert seen_proposals[0].ctx.parameters is captured
-        if not interactive:
-            assert len(seen_analyze) == 1
-            assert seen_analyze[0].parameters is captured
+        assert len(seen_analyze) == 1
+        assert seen_analyze[0].parameters is captured
         draft.teardown()
 
 

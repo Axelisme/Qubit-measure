@@ -91,6 +91,6 @@ Apply 模組列與 slot 列後，resonator 的 readout slot 指向該 library ro
 單 qubit 表單透過 `resonator: $qubit.resonator` alias 讀取 `$resonator.module.readout`，缺 slot 時使用 readout 範本，不讀 qubit 上的舊 slot。
 Capture 為 None 時保留原有 scalar 與 module 提案，alias／來源故障沿 owner 契約傳播。
 OneTone PowerDep 把 SNR stop control 放進 typed cfg。
-OneTone FluxDep 的 run 將同次 cfg 與純 Result 配成 RunRecord，interactive plugin 明確取該 source 的資料並捕捉成唯讀 inputs。
+OneTone FluxDep 的 run 將同次 cfg 與純 Result 配成 RunRecord，Analyze 只讀該 source。
 
-OneTone FluxDep 用具名 2D `measurement` liveplot。互動 Done 從 committed state 呼叫 Qt-free kernel 與原生圖 builder，產生 GUI-owned 數值結果與 `pick` 圖。Qt 畫布只負責預覽。
+OneTone FluxDep 用具名 2D `measurement` liveplot。Analyze 畫 `map` 圖，half／integer 的選項與對齊用 [`support.flux_alignment`](../support/README.md#flux-對稱點)，和 Two-tone 相同。

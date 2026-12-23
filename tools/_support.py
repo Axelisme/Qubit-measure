@@ -60,7 +60,7 @@ CHECKED_ROOTS: Final = (
 
 # Generated or vendored trees. Nothing here is written by hand, so no check has
 # an opinion about it.
-SKIPPED_DIRS: Final = frozenset({"__pycache__", ".venv", ".pytest-tmp"})
+SKIPPED_DIRS: Final = frozenset({"__pycache__", ".venv", "pytest-tmp"})
 
 # Whole-tree strict Pyright on this repo took 152 s single-threaded, 64 s with
 # 4 threads and 85 s with 8 (8-core host shared with pytest -n4), with identical

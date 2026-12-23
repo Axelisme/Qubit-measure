@@ -14,7 +14,7 @@ Control token 留在 session 供重新握手；顯式切換 port 不沿用前一
 
 Session 將 GUI operation ID 映射為 opaque integer handle。明確重連或 EOF 後清除 catalog 與舊 handle 對應。GUI 可重用 wire ID，MCP session 不重用已外露 handle。`status().running` 中的 `op` 沿用同一映射，不論 operation 由誰啟動。每次 wire 操作前先確認連線，再解析 handle；不向新 GUI 重送舊 ID。
 
-GUI 決定控制權、readiness、busy 和來源是否允許該次操作；MCP 不儲存第二份 authority 或版本表。見 [ADR-0070〈RPC 與 GUI 寫入〉](../../../../docs/adr/0070-control-identity.md#rpc-與-gui-寫入)。Observer 可等既有操作，新 holder 可取消；`tab.interact` 的純讀與 command 都要求 holder。
+GUI 決定控制權、readiness、busy 和來源是否允許該次操作；MCP 不儲存第二份 authority 或版本表。見 [ADR-0070〈RPC 與 GUI 寫入〉](../../../../docs/adr/0070-control-identity.md#rpc-與-gui-寫入)。Observer 可等既有操作，新 holder 可取消。
 
 接手既有或重啟後的 GUI 時，按操作需要讀 tab、SoC、context 與 device snapshots，核對實際狀態，不是建立寫入許可。Context 可能包含大型敏感資料，不可序列化時完整讀取失敗。摘要與 resource counters 不代替內容。
 
@@ -145,7 +145,7 @@ Raw RPC 不做 MCP 的結果聚合或 PNG 解碼。裝置 setup 的接續流程�
 
 ## Tab cfg 協定
 
-固定工具 `draft_read`、`draft_describe`、`draft_edit` 接受 `target={"kind":"tab","tab_id":"t3"}`。每次原樣轉送一個 GUI RPC，不補參數、不重試。其他目標見 [Workflow tools](#workflow-tools) 與[分析、互動與寫回](#分析互動與寫回)。完整輸入形狀、回覆欄位、錯誤路徑與 draft admission 見 [Measure RPC〈草稿讀寫〉](../../gui/app/measure/remote/README.md#草稿讀寫)。
+固定工具 `draft_read`、`draft_describe`、`draft_edit` 接受 `target={"kind":"tab","tab_id":"t3"}`。每次原樣轉送一個 GUI RPC，不補參數、不重試。其他目標見 [Workflow tools](#workflow-tools) 與[分析與寫回](#分析與寫回)。完整輸入形狀、回覆欄位、錯誤路徑與 draft admission 見 [Measure RPC〈草稿讀寫〉](../../gui/app/measure/remote/README.md#草稿讀寫)。
 
 - `draft_read(target, path=[])` 讀指定部位的輸入、普通葉值和驗證錯誤。省略路徑讀根；Run 前用根回覆核對整表 readiness，diagnostics 始終涵蓋整表。
 - 先用 `draft_describe(target, [])` 讀根，再用回覆的子欄位路徑逐層查詢。描述 model-list 欄位時，`target.elements` 列原始索引與名稱，不受參與清單影響。
@@ -219,7 +219,7 @@ Running 或 waiting 都可 Apply；revision 在下一次 tun.current 讀取生�
 operation 的 cfg。每個 operation 只呼叫一次，合作停止的回傳值直接交給作者。
 Status 仍用公開讀取／polling，不新增 lifecycle subscribe。
 
-## 分析、互動與寫回
+## 分析與寫回
 
 [`tab_analyze(tab, stage="primary", params={}, timeout=60)`](tools_run_analyze.py) 在既有 Run／Load 上起一次分析，無 recipe 身分。`stage` 可選 `"post"`；`params` 是具名分析參數，省略則保留當前值。它不補存 raw。當次捕捉的 `raw_data` 不隨後續 status 重查；ID 與 saved 的意義見 [Measure RPC〈Completion and provenance〉](../../gui/app/measure/remote/README.md#completion-and-provenance)。
 
@@ -228,22 +228,14 @@ Status 仍用公開讀取／polling，不新增 lifecycle subscribe。
 
 Standalone analysis execution 等原 GUI operation 完成，讀結果、保存 analysis artifacts，
 再以原 opaque operation 讀一次 writeback preview。
-`tab_analyze` 等這些步驟都完成才回，結果、圖與寫回清單在同一個回覆。`timeout` 範圍 0–300 秒，預設 60；逾時回目前狀態，工作繼續，用 `wait(execution=...)` 接續。Interactive 分析一可操作就回，不等 `done`。
+`tab_analyze` 等這些步驟都完成才回，結果、圖與寫回清單在同一個回覆。`timeout` 範圍 0–300 秒，預設 60；逾時回目前狀態，工作繼續，用 `wait(execution=...)` 接續。
 沒有圖也讀候選，Read 失敗保留已有 result、當次 Save report 與 image，回 writeback_read error。
 來源 superseded 不改讀新 pane，不 retry。
 Standalone 與 recipe 都採 Post start receipt 的 `result_read_timeout_seconds`，缺欄才用 5 秒。GUI receipt 和 handler 的 60 秒上限見 [Measure RPC〈Completion and provenance〉](../../gui/app/measure/remote/README.md#completion-and-provenance)。
 Post 結果讀取失敗時，execution 回覆保留同一份 `recovery`；依 [Runtime 與回覆](execution.md#runtime-與回覆)核對 snapshot 後讀回。
 這個自動保存是 standalone 工具契約。Recipe 作者用 `save_on_exit()` 收尾，或直接呼叫 `tab.save()`。
 
-在 Recipe 傳入分析參數時，查[分析與互動](recipe-authoring.md#分析與互動)。
-
-`tab_interact(tab, payload?, timeout?)` 不帶 payload 時讀 committed state、commands、info、preview_active 與圖，
-不改焦點。帶 `{"command": ..., "args": ...}` 時，從 committed state 的 commands 選動作，GUI 驗證後跟隨 Analysis pane。
-`done` 由原 operation 的 owner 接著處理。頂層 `timeout` 在 standalone analysis 預設 60 秒。Recipe 的等待預算見 [Runtime 與回覆](execution.md#runtime-與回覆)。GUI 確認後，當前互動從待辦移除，並在等待期限內回傳下一個交接或終態。
-純讀與 command 都要求 holder，owner-loop commit 依序生效，沒有自動 retry。
-純讀回傳 PNG 不會發布原生 frame。互動畫布的座標契約見
-[Measure：Figure presentation](../../gui/app/measure/README.md#figure-presentation)。
-提交與事件邊界見 [ADR-0067〈Adapter capability 與事件〉](../../../../docs/adr/0067-gui-application.md#adapter-capability-與事件)。
+在 Recipe 傳入分析參數時，查[Recipe 的分析呼叫](recipe-authoring.md#分析)。
 
 GUI 將 analysis summary 的非有限數字投影為 null，以 invalid 記路徑與原因。
 MCP 保留同一份 owner-native summary，不重算 fit_quality、不套 recipe 的 summary 宣告，

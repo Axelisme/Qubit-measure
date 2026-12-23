@@ -35,14 +35,12 @@ from zcu_tools.gui.session.library_entry import (
     library_entry_kind,
     new_library_entry,
 )
-from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.session.services.connection import (
     ConnectRequest,
     SoCConnectionService,
 )
 
 from .adapter import AdapterGuide, SessionEnv
-from .adapter.hooks import InteractiveFrontendEnv
 from .events.completion import (
     AnalyzeFailedPayload,
     SaveArtifactsFinishedPayload,
@@ -69,8 +67,6 @@ from .services.results_index_owner import ResultsScanState
 from .state import State
 
 if TYPE_CHECKING:
-    from matplotlib.figure import Figure
-
     from zcu_tools.device.base import BaseDevice, BaseDeviceInfo
     from zcu_tools.experiment.artifacts import SaveReport
     from zcu_tools.gui.session.adapters.file_watcher import FileWatcher
@@ -177,23 +173,6 @@ class RenderHost(Protocol):
         """Pane-aware container access (pane in run|analysis|post_analysis)."""
         ...
 
-    def mount_interactive_analysis(
-        self,
-        tab_id: str,
-        frontend_factory: Callable[[InteractiveFrontendEnv], object],
-    ) -> None:
-        """Mount one plugin frontend; the service retains its committed session."""
-        ...
-
-    def unmount_interactive_analysis(
-        self, tab_id: str, *, restore_result: bool = False
-    ) -> None:
-        """Remove the plugin widget; completed analysis may restore its figure."""
-        ...
-
-    def interactive_presentation(self, tab_id: str) -> tuple[Figure, bool] | None: ...
-    def discard_interactive_preview(self, tab_id: str) -> None: ...
-
     # Pure Qt appearance is captured from the View at layout flush time.
     def current_left_panel_width(self) -> int: ...
 
@@ -239,14 +218,6 @@ class RenderView(Protocol):
 
     def get_view_snapshot(self) -> ViewSnapshot:
         """Read visible entry/point and State-owned tab facts without mutation."""
-        ...
-
-    def interactive_presentation(self, tab_id: str) -> tuple[Figure, bool] | None:
-        """Read an active frontend's figure and preview flag, if mounted."""
-        ...
-
-    def present_committed_interactive_frame(self, tab_id: str) -> None:
-        """Publish the opted-in frontend's frame after an owner-thread command."""
         ...
 
     def take_figure_screenshot_for_subtab(self, tab_id: str, subtab_id: str) -> bytes:
@@ -782,8 +753,8 @@ class Controller:
 
         The View reads this before closing to decide whether to confirm with the
         user (a non-zero count means closing will cancel work in progress).
-        Counts all live operations (run / device / connect AND analyze /
-        interactive) — Handles owns the lifecycle (ADR-0066)."""
+        Counts all live operations (run / device / connect AND analyze) —
+        Handles owns the lifecycle (ADR-0066)."""
         return self._operation_handles.live_count()
 
     def close(self, timeout_ms: int = 5000) -> None:
@@ -931,20 +902,6 @@ class Controller:
                 tab_id=tab_id,
                 fact=TabInteractionFact.POST_ANALYZE_PARAMS_CHANGED,
             )
-        )
-
-    def run_background(
-        self,
-        compute: Callable[[], object],
-        on_done: Callable[[object], None],
-        on_error: Callable[[BackgroundError], None],
-    ) -> None:
-        """Run captured interactive computation off-main; deliver on the owner loop."""
-        self._background_svc.submit(
-            compute,
-            run_in_pool=True,
-            on_done=on_done,
-            on_error=on_error,
         )
 
     # ------------------------------------------------------------------

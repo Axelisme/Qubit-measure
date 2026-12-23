@@ -1,4 +1,4 @@
-"""Shared inputs, reports and picker updates for mux DC spectroscopy."""
+"""Shared inputs, reports and analysis settings for mux DC spectroscopy."""
 
 from typing import Annotated, Literal
 
@@ -12,13 +12,20 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeTab,
     ReuseTabId,
     SingleTarget,
+    report_number,
 )
 from zcu_tools.mcp.measure.recipe_contracts import (
     MissingParameter,
     RecipeNeedsParameters,
 )
 
+from zcu_lab.recipes.flux_align_helpers import (
+    AlignmentFailure,
+    AlignOn,
+    AutoAlign,
+)
 from zcu_lab.recipes.mux_helpers import ToneRangeInputs
+from zcu_lab.v2.support.flux_alignment import MuxFluxLines
 
 
 class MuxFluxInputs(RecipeInputs):
@@ -41,12 +48,14 @@ class MuxFluxInputs(RecipeInputs):
     )
     flux_half: dict[str, float] | None | Keep = Field(
         default=KEEP,
-        description="Half-flux seed per participant Q (native DC); omitted/null resets each Q to Run capture.",
+        description="Sets Analyze › Half-flux guess per participant Q (native DC); a missing Q uses this Run's calibration.",
     )
     flux_integer: dict[str, float] | None | Keep = Field(
         default=KEEP,
-        description="Integer-flux seed per Q (native DC, flux_int); omitted/null resets each Q to Run capture.",
+        description="Sets Analyze › Integer-flux guess per participant Q (native DC); a missing Q uses this Run's calibration.",
     )
+    auto_align: AutoAlign = KEEP
+    align_signal: AlignOn = KEEP
 
 
 class MuxOnetoneFluxInputs(MuxFluxInputs):
@@ -86,18 +95,22 @@ class FluxToneIdentity(BaseModel):
 
 
 class MuxFluxAnalysisUpdate(TypedDict, closed=True):
-    """Same-operation picker updates; null lines restore this Q's Run capture."""
+    """Analyze settings for one Q; a null guess uses this Q's Run calibration."""
 
     tone: int
     """Original index in the complete fixed tones list, not participant order."""
-    flux_half: float | None
-    """Initial half-flux line in native DC units; null uses Run capture."""
-    flux_int: float | None
-    """Initial integer-flux line in native DC units; null uses Run capture."""
+    integer_guess: float | None
+    """Bias near integer flux in native DC units."""
+    half_guess: float | None
+    """Bias near half flux in native DC units."""
+    auto_align: bool | Keep
+    """False uses the guesses as the half and integer flux."""
+    align_signal: Literal["iq", "magnitude"] | Keep
+    """What Auto align compares."""
 
 
 class MuxFluxToneReport(RecipeReport):
-    """Native ordered estimates/failures and the confirmed writeback outcome."""
+    """One Q's flux lines, or why there are none, and the confirmed writeback."""
 
     index: int = Field(description="Owner's original full-list tone index.")
     name: str = Field(description="Owner's captured Q name.")
@@ -106,27 +119,42 @@ class MuxFluxToneReport(RecipeReport):
         description="Integer-flux value in native DC units."
     )
     flux_period: float | None = Field(description="Period in native DC units.")
+    alignment_failure: AlignmentFailure = None
 
 
 class MuxFluxReport(RecipeReport):
     """Native ordered estimates/failures and the confirmed writeback outcome."""
 
     tones: list[MuxFluxToneReport] = Field(
-        description="Completed picker outcomes in participant order, retaining original indices."
+        description="Analyzed participants in acquisition order, retaining original indices."
+    )
+
+
+def mux_flux_tone_report(
+    found: MuxFluxLines, *, writeback_applied: bool = False
+) -> MuxFluxToneReport:
+    """Report one analyzed Q's lines, or its failure when there are none."""
+    lines = found.lines
+    return MuxFluxToneReport(
+        index=found.tone,
+        name=found.qubit,
+        flux_half=None if lines is None else report_number(lines.flux_half),
+        flux_integer=None if lines is None else report_number(lines.flux_int),
+        flux_period=None if lines is None else report_number(lines.flux_period),
+        alignment_failure=found.failure,
+        writeback_applied=writeback_applied,
     )
 
 
 def mux_flux_analysis_updates(
     tab: RecipeTab, inputs: MuxFluxInputs
 ) -> list[MuxFluxAnalysisUpdate]:
-    """Read final validated selection and build same-operation updates in Q order.
+    """Read the final selection and build one Q's Analyze settings after another.
 
-    Original indices come from the complete fixed tones list. Unknown picker
-    keys raise needs_parameters before acquisition. Both line keys are always
-    sent: null restores Run-capture policy rather than retaining the previous
-    participant's explicit line. These per-Q reset commands are required even
-    when the caller omits a map; they are not omitted caller field edits.
-    This never changes Run cfg or calibration.
+    Original indices come from the complete fixed tones list. A guess for a Q that
+    is not selected raises needs_parameters before acquisition. Both guesses are
+    always sent, because null restores this Run's calibration instead of keeping
+    the previous Q's value. This never changes Run cfg or calibration.
     """
     tones = TypeAdapter(list[FluxToneIdentity]).validate_python(tab.read("tones").value)
     participants = TypeAdapter(list[int]).validate_python(
@@ -147,15 +175,17 @@ def mux_flux_analysis_updates(
                 (
                     MissingParameter(
                         field,
-                        f"Picker keys must name selected participants {names!r}; unknown keys: {sorted(unknown)!r}",
+                        f"Keys must name selected participants {names!r}; unknown keys: {sorted(unknown)!r}",
                     ),
                 )
             )
     return [
         {
             "tone": index,
-            "flux_half": (flux_half or {}).get(name),
-            "flux_int": (flux_integer or {}).get(name),
+            "integer_guess": (flux_integer or {}).get(name),
+            "half_guess": (flux_half or {}).get(name),
+            "auto_align": inputs.auto_align,
+            "align_signal": inputs.align_signal,
         }
         for index, name in zip(participants, names, strict=True)
     ]

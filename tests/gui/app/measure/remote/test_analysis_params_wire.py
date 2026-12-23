@@ -148,7 +148,6 @@ def test_remote_analyze_accepts_amplitude_slope_key() -> None:
         },
     )
     assert started["operation_id"] == "op-1"
-    assert started["interactive"] is False
     assert started["invalidated_on_success"] == []
     forwarded = adapter.run_analyze_control.analyze.call_args.args[1]
     assert forwarded == ChoiceParams(
@@ -227,7 +226,6 @@ def test_analysis_parameters_preserve_omitted_values_and_accept_null(handler, me
 def test_start_projects_only_content_replaced_on_success(handler, expected):
     original = ChoiceParams()
     adapter = _adapter_with_params(original)
-    snapshot = adapter.run_analyze_control.get_tab_snapshot.return_value
     adapter.run_analyze_control.preview_pane_transition.return_value = (
         PaneTransitionPreview(
             analysis_result=handler is h_tab_analyze,
@@ -236,13 +234,11 @@ def test_start_projects_only_content_replaced_on_success(handler, expected):
             post_analysis_writeback=True,
         )
     )
-    snapshot.capabilities.analysis = AnalysisMode.INTERACTIVE
 
     reply = handler(adapter, {"tab_id": "t", "updates": {}})
 
     assert reply["invalidated_on_success"] == expected
     assert reply["params"] == asdict(original)
-    assert reply["interactive"] is (handler is h_tab_analyze)
 
 
 def test_remote_analyze_params_rejects_removed_key() -> None:

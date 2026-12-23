@@ -53,12 +53,11 @@ def _serve(
 class _OperationGui:
     """A GUI whose operation 71 stays pending until some other call arrives."""
 
-    def __init__(self, *, interactive: bool = False) -> None:
+    def __init__(self) -> None:
         self.other_call = Event()
         self._fixed: dict[str, dict[str, Any]] = {
             "operation.progress": {"active": False},
-            "tab.analyze": analysis_start_reply({}, [], interactive=interactive),
-            "tab.interact": {"operation_id": 71, "state": {}, "figure": None},
+            "tab.analyze": analysis_start_reply({}, []),
             "tab.get_analyze_result": analysis_result_reply("analysis", ["fit"], {}),
             "tab.save_artifacts": asdict(analysis_report("analysis", ["fit"])),
             "tab.writeback_preview": {
@@ -96,25 +95,20 @@ def _analyze(client: MeasureClient) -> Call:
     return "tab_analyze", {"tab": "t", "timeout": 30}
 
 
-def _interact_done(client: MeasureClient) -> Call:
-    client.call("tab_analyze", {"tab": "t", "timeout": 0})
-    return "tab_interact", {"tab": "t", "payload": {"command": "done"}, "timeout": 30}
-
-
 def _set_up_device(client: MeasureClient) -> Call:
     return "device_setup", {"name": "flux", "cfg": {"value": 1.0}}
 
 
 @pytest.mark.parametrize(
     "begin",
-    [_wait_on_operation, _wait_on_analysis, _analyze, _interact_done, _set_up_device],
+    [_wait_on_operation, _wait_on_analysis, _analyze, _set_up_device],
 )
 def test_other_calls_run_while_a_call_waits_for_the_gui(
     tmp_path: Path,
     clients: list[MeasureClient],
     begin: Callable[[MeasureClient], Call],
 ) -> None:
-    gui = _OperationGui(interactive=begin is _interact_done)
+    gui = _OperationGui()
     client = make_client(tmp_path, gui.respond)
     clients.append(client)
     waiting = begin(client)

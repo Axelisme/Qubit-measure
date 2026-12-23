@@ -61,5 +61,6 @@ notebook/*
 notebook_md/plot/*
 .ipynb_checkpoints
 
-# pytest basetemp pinned in pyproject.toml
+# pytest basetemp and caches allocated by tests/conftest.py
+**/pytest-tmp/
 **/.pytest-tmp*/

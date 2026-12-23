@@ -142,12 +142,7 @@ def _analysis_step(execution: dict[str, Any]) -> dict[str, Any]:
     if outcome is not None:
         return _step(outcome["status"], outcome)
     receipt = execution["start"]
-    return _step(
-        "interactive"
-        if execution["op"] is not None and execution["status"] == "interactive"
-        else receipt["status"],
-        receipt,
-    )
+    return _step(receipt["status"], receipt)
 
 
 def _script_execution(
@@ -202,8 +197,6 @@ def _script_execution(
     result: dict[str, YamlValue] = {"status": status, **source}
     if projected.get("pending_question") is not None:
         result["pending_question"] = projected["pending_question"]
-    if projected.get("pending_analysis") is not None:
-        result["pending"] = projected["pending_analysis"]
     return result
 
 
@@ -219,7 +212,7 @@ def project_execution(
     Recipe terminal summaries contain status/report/runs/execution; failed
     replies also contain failure with attempted phase and human reason, without
     a formatted traceback. Nonterminal replies retain execution and explicit
-    pending question/analysis. Missing parameters retain execution, runs
+    pending question. Missing parameters retain execution, runs
     and missing. Full replies retain the complete snapshot with status at the top
     level only; their error holds the failure's phase and message. They include
     detached per-Run conditions, native analysis
@@ -266,7 +259,6 @@ def _analysis_execution(
             "analysis": {"stage": stage, stage: _pane(snapshot)},
             "artifacts": {} if report is None else report["artifacts"],
             "writeback": _writeback(stage, snapshot["writeback"]),
-            "interaction": snapshot["interaction"],
             "error": snapshot["error"],
             "recovery": snapshot["recovery"],
         }

@@ -25,17 +25,16 @@ from tests.gui.app.measure._synthetic import (
 
 from ._helpers import await_operation, mcp_client, open_client
 from ._helpers import call as rpc_call
-from ._recipe_analysis_adapter import RecipePicker
+from ._recipe_analysis_adapter import RecipeLines
 
 
 class Inputs(FormModel):
     pass
 
 
-class Picked(BaseModel):
-    flx_half: float
-    flx_int: float
-    flx_period: float
+class Lines(BaseModel):
+    half: float
+    integer: float
 
 
 class Report(BaseModel):
@@ -118,7 +117,7 @@ def test_operation_errors_reach_wire_and_recipe_author(
         tab = session.open_tab("synthetic/failing-analysis")
         try:
             await tab.run()
-            await tab.analyze("primary", result=Picked)
+            await tab.analyze("primary", result=Lines)
         except GuiRpcError as error:
             observed.append(str(error))
         else:
@@ -132,57 +131,36 @@ def test_operation_errors_reach_wire_and_recipe_author(
     assert observed == [expected]
 
 
-def test_updates_reach_owner_and_done_resumes_same_recipe_before_writeback_answer(
+def test_updates_reach_owner_and_writeback_waits_for_the_answer(
     fx, tmp_path: Path, request: pytest.FixtureRequest
 ) -> None:
-    fx.registry.register("synthetic/recipe-picker", RecipePicker)
-    fx.view.interactive_presentation.return_value = None
+    fx.registry.register("synthetic/recipe-lines", RecipeLines)
     context = fx.ctrl.context_control
     captured = capture_focus(context)
     assert captured is not None
     context.set_parameter(captured.target, "general.ext.recipe_half", 0.0)
 
-    @recipe("pick", "Analyze with named native updates, then ask about writeback")
-    async def pick(session: RecipeSession, inputs: Inputs) -> Report:
-        tab = session.open_tab("synthetic/recipe-picker")
+    @recipe("lines", "Analyze with named native updates, then ask about writeback")
+    async def lines(session: RecipeSession, inputs: Inputs) -> Report:
+        tab = session.open_tab("synthetic/recipe-lines")
         await tab.run()
-        picked = await tab.analyze(
+        fit = await tab.analyze(
             "primary",
-            result=Picked,
-            interactive=True,
+            result=Lines,
             updates={"tone": 4, "half": 1.25, "integer": -0.75},
         )
-        assert picked.result is not None
+        assert fit.result is not None
+        assert fit.result == Lines(half=1.25, integer=-0.75)
         answer = await tab.ask_writeback()
         receipt = tab.accept_writeback(answer.selections if answer.accepted else ())
         receipt.raise_for_error()
-        return Report(half=picked.result.flx_half, written=len(receipt.items))
+        return Report(half=fit.result.half, written=len(receipt.items))
 
     _, call = mcp_client(fx.service.port, tmp_path, request=request)
     call("connect", {"port": fx.service.port})
-    started = call("recipe_run", {"path": str(write_recipe(tmp_path, pick))})
-    assert started["status"] == "interactive", started
-    execution = started["execution"]
-    pending = started["pending"]
-    tab_id, operation = pending["tab"], pending["op"]
-    read = call("tab_interact", {"tab": tab_id})
-    assert read["state"]["flux_half"] == 1.25
-    assert read["state"]["flux_int"] == -0.75
-    assert call("status", {"execution": execution})["pending"] == pending
-    rejected = call(
-        "answer_and_wait",
-        {"execution": execution, "request_id": "not-a-question", "answer": {}},
-    )
-    assert rejected["accepted"] is False
-    assert call("status", {"execution": execution})["pending"] == pending
-    done = call("tab_interact", {"tab": tab_id, "payload": {"command": "done"}})
-    assert done["execution"] == execution
-    assert call("wait", {"op": operation})["status"] == "finished"
-    status = call("status", {"execution": execution, "detail": "full"})
-    analyses = status["details"][0]["analyses"]
-    assert len(analyses) == 1
-    assert analyses[0]["op"] == operation
-    question = status["pending_question"]
+    waiting = call("recipe_run", {"path": str(write_recipe(tmp_path, lines))})
+    assert waiting["status"] == "waiting", waiting
+    question = waiting["pending_question"]
     items = question["question"]["proposal"]["items"]
     assert items[0]["value"] == 1.25
     before_answer = capture_focus(context)
@@ -191,7 +169,7 @@ def test_updates_reach_owner_and_done_resumes_same_recipe_before_writeback_answe
     completed = call(
         "answer_and_wait",
         {
-            "execution": execution,
+            "execution": waiting["execution"],
             "request_id": question["request_id"],
             "answer": {
                 "accepted": True,

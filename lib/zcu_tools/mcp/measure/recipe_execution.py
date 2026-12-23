@@ -86,8 +86,6 @@ class RecipeExecutions:
         if isinstance(op, bool) or op <= 0:
             raise ValueError("op must be a positive integer")
         for execution in self._items():
-            if execution.owns_interaction(op):
-                return execution
             snapshot = execution.snapshot()
             if any(
                 detail.op == op
