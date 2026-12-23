@@ -1,4 +1,4 @@
-**讀者：** framework-dev、agent。判讀實驗牆鐘、選路紀錄與 capture。
+**讀者：** framework-dev、agent。判讀實驗牆鐘、火焰圖、選路紀錄與 capture。
 
 # 完整 Run 與模擬診斷
 
@@ -33,6 +33,25 @@ uv run --directory . --no-sync -- python -m tools.experiment_wall_time --report-
 
 讀取或續跑時，舊 adapter-key 或 v2 journal 不相容，使用原 commit 的工具讀它。要補量，用 `--resume-from "$out"` 搭配新 `--output`。工具比對 commit、manifest 原始 bytes 與 fixture 等輸入，不比對 worker 數；按來源收據沿用 worker 和執行設定。只留用同 scene ID、同已註冊 adapter 的已判定列，標 `reused`。`missing_adapter` 會再查登錄，新程序首個 Run 仍是 `cold start`。要重跑已判定的 `timeout` 或 `run_failed`，選精確 ID 開新批次，不帶入包含該列的舊 journal。
 
+## 火焰圖
+
+想看一次 Run 的時間花在哪些函式，用 `py-spy` 包住上面的計時工具。沒裝就執行 `uv tool install py-spy`。`$out` 與 `$budget_s` 的規則同上；`$row_timeout_s` 設得比 `$budget_s` 短，留時間寫圖。
+
+```bash
+uv run --directory . --no-sync -- python tools/run_heavy.py --log "$out.log" "$budget_s" -- \
+  py-spy record --function --rate 100 --output "$out.svg" -- \
+  python -m tools.experiment_wall_time --select twotone/freq \
+  --row-timeout "$row_timeout_s" --output "$out" > "$out.receipt.json"
+```
+
+用瀏覽器打開 `$out.svg`。上層呼叫下層，色塊越寬，被取樣到的次數越多。點色塊放大，按 Ctrl+F 搜函式名。
+
+- 圖包含整個程序。匯入和開表單在 `tools/experiment_wall_time.py` 底下，Run 在 `qt_background.py` 的 `run` 底下，點它就只看 Run。
+- Numba 編譯後的函式沒有名稱，時間算在呼叫它的 Python 函式上。
+- 改過 `lib/zcu_tools/simulate/` 後，第一次 Run 可能要編譯，圖上會有很寬的 `numba/core/`。要看編譯以外的成本，用同一版程式再跑一次。
+- 圖只用來找該查的函式。取樣會影響速度，比較秒數要用沒包 `py-spy` 的 Run。
+- `py-spy` 寫完圖後可能印 `No child process` 並回 1。這時看 `$out/summary.md` 的 `Status` 判斷 Run 有沒有完成。
+
 ## Routing telemetry analysis
 
 給 [`analyze_routing_telemetry.py`](analyze_routing_telemetry.py) 一個或多個 JSONL 檔案或目錄。工具合併所有輸入，不按 commit、dirty、或路徑推定的 simulator 篩選。要分環境統計，從錄製時就用不同 `numerics.telemetry.directory`，再逐目錄執行。
@@ -43,7 +62,7 @@ uv run --directory . --no-sync -- python -m tools.experiment_wall_time --report-
 
 給 [`inspect_simulator_capture.py`](inspect_simulator_capture.py) 一份 capture 或目錄，搭配 `--telemetry-directory "$telemetry"` 指出對應的紀錄目錄。省略 capture 時用 [Evolution 的 capture 目錄](../lib/zcu_tools/simulate/evolution/README.md#capture-persistence)；若是舊容器，看[格式相容範圍](../docs/storage-format-history/2026-12-19-simulator-physical-v4.md)。
 
-JSON 分列 caller 和 worker 選路。`unchecked` 是略過檢查，不是通過；`停在deferred` 是已延後但沒有 worker 結果；prefix adopter 顯示沿用的 representative，不算另一次演化。Guard 計數是整次 evolve 的，會在該次各 batch 重複，不能加總 batch。以 `capture_file` basename 配對唯一 telemetry 列；沒有才報未配對，多列或配到缺少三段數值的 partial 列會失敗。這裡的 `remainder_s` 與 routing analyzer 一樣只扣三段。
+JSON 分列 caller 和 worker 選路。`unchecked` 是略過檢查，不是通過；`停在deferred` 是已延後但沒有 worker 結果；prefix adopter 顯示沿用的 representative，不算另一次演化。Guard 計數是整次 evolve 的，會在該次各 batch 重複，不能加總 batch。以 `capture_file` basename 配對唯一 telemetry 列；沒有才報未配對，多列會失敗。Acquire 中途拋錯時，沒跑到的階段沒有時間：報表照列量到的時間，缺的與 `remainder_s` 都是 null。`remainder_s` 與 routing analyzer 一樣只扣三段。
 
 下例只比指定條件和錄製條件。`condition_differences` 列出差異，`新條件下重新評估` 不是重跑。顯示的 guard 與實際路徑仍來自錄製；沒有獨立參考解，不提供精度誤差。
 

@@ -538,7 +538,7 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
             fontsize=15,
         )
         live_heatmap(top, cmap="viridis").set(frequencies, durations, returned)
-        # Autoscaling would keep the empty image that live_heatmap starts at zero.
+        # Fitted markers may lie outside the scan; keep the map's own range.
         left, right, bottom, upper = top.images[0].get_extent()
         top.set(xlim=(left, right), ylim=(bottom, upper))
         _label_map(fig, top, cfg.target_state, colorbar="top")

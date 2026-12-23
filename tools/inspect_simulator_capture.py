@@ -15,16 +15,21 @@ from zcu_tools.simulate.evolution import (
 
 
 class _Timing(BaseModel):
-    """Matched acquire's measured seconds and normal-return flag, all required."""
+    """Matched acquire's measured seconds and normal-return flag, all required.
+
+    An acquire that raised records null for each stage it did not reach.
+    """
 
     complete: StrictBool
     wall_s: StrictFloat
-    compile_wall_s: StrictFloat
-    evolve_wall_s: StrictFloat
-    readout_wall_s: StrictFloat
+    compile_wall_s: StrictFloat | None
+    evolve_wall_s: StrictFloat | None
+    readout_wall_s: StrictFloat | None
 
 
-def _matching_timing(directory: Path, filename: str) -> dict[str, float | bool] | None:
+def _matching_timing(
+    directory: Path, filename: str
+) -> dict[str, float | bool | None] | None:
     matches: list[object] = []
     for path in sorted(directory.glob("routing-*.jsonl")):
         with path.open(encoding="utf-8") as stream:
@@ -37,16 +42,19 @@ def _matching_timing(directory: Path, filename: str) -> dict[str, float | bool] 
     if not matches:
         return None
     timing = _Timing.model_validate(matches[0])
+    stages = (timing.compile_wall_s, timing.evolve_wall_s, timing.readout_wall_s)
+    measured = [seconds for seconds in stages if seconds is not None]
+    remainder = timing.wall_s
+    for seconds in measured:
+        remainder -= seconds
     return {
         "complete": timing.complete,
         "wall_s": timing.wall_s,
         "compile_wall_s": timing.compile_wall_s,
         "evolve_wall_s": timing.evolve_wall_s,
         "readout_wall_s": timing.readout_wall_s,
-        "remainder_s": timing.wall_s
-        - timing.compile_wall_s
-        - timing.evolve_wall_s
-        - timing.readout_wall_s,
+        # With a stage missing, nothing says which stage the rest belongs to.
+        "remainder_s": remainder if len(measured) == len(stages) else None,
     }
 
 

@@ -1,21 +1,15 @@
 """Fixed-DC screening and integration of photon-induced rates for either cavity span."""
 
 from collections.abc import Callable
+from functools import cached_property
 
 import numpy as np
 from numpy.typing import NDArray
 
+from zcu_tools.simulate.photon_transitions import PhotonTable
 from zcu_tools.simulators.ftf.environment.template import FTFModelFacts
-from zcu_tools.simulators.ftf.physics import (
-    PHOTON_LIMIT,
-    JointModel,
-    PhotonTransitions,
-    Resonator,
-)
 
-PhotonTableLookup = Callable[
-    [JointModel, tuple[Resonator, Resonator], int, float], PhotonTransitions
-]
+PhotonTableLookup = Callable[[FTFModelFacts], tuple[PhotonTable, PhotonTable]]
 
 # Empirical margin from 968 traces across 11 flux points and both cavities.
 # Not a bound: untested weak drives near one-photon resonances can still miss.
@@ -26,13 +20,17 @@ class PhotonMist:
     """Integrate the sum of both cavities' additional rates at fixed DC.
 
     Facts provide the retained DC states, spectra and the physical resonator pair.
-    Lookup borrows/builds each required photon table from the environment.
+    Lookup borrows their R1 and R2 photon tables, once some trace needs one.
     """
 
     def __init__(self, facts: FTFModelFacts, lookup: PhotonTableLookup) -> None:
         self._facts = facts
         self._lookup = lookup
         self._screens: dict[int, tuple[NDArray[np.float64], float]] = {}
+
+    @cached_property
+    def _tables(self) -> tuple[PhotonTable, PhotonTable]:
+        return self._lookup(self._facts)
 
     def _screen(self, cavity: int) -> tuple[NDArray[np.float64], float]:
         joint = self._facts.joint
@@ -83,51 +81,32 @@ class PhotonMist:
     def integrated_rates_batch(
         self, photons: NDArray[np.float64], durations_ns: NDArray[np.float64]
     ) -> NDArray[np.float64]:
-        """Integrate (point, time, state, cavity) traces using their own table tiers.
+        """Integrate independent (point, time, state, cavity) photon traces.
 
         Widths are (point, time) in ns. Return (point, source, target) extra
-        dimensionless rates. This uses the scalar screen and table contract.
+        dimensionless rates with zero diagonals, without bare DC rates. The
+        other points and trailing zero-width padding do not change a result.
         """
-        facts = self._facts
-        states = len(facts.readout.state_labels)
+        states = len(self._facts.readout.state_labels)
         rates = np.zeros((len(photons), states, states))
+        lengths = [len(np.trim_zeros(widths, trim="b")) for widths in durations_ns]
         for cavity in range(2):
             trace = photons[..., cavity]
-            groups: dict[PhotonTransitions, list[int]] = {}
-            for i, (row, widths) in enumerate(zip(trace, durations_ns, strict=True)):
-                # Padding must not change the weak-drive quadrature.
-                widths = np.trim_zeros(widths, trim="b")
-                if self.needs_table(cavity, row[: len(widths)], widths):
-                    table = self._lookup(
-                        facts.joint,
-                        facts.resonators,
-                        cavity,
-                        min(float(row.max()), PHOTON_LIMIT),
-                    )
-                    groups.setdefault(table, []).append(i)
-            for table, points in groups.items():
-                rates[points] += table.integrated_rates_batch(
+            points = [
+                i
+                for i, (row, widths, n) in enumerate(
+                    zip(trace, durations_ns, lengths, strict=True)
+                )
+                if self.needs_table(cavity, row[:n], widths[:n])
+            ]
+            if points:
+                rates[points] += self._tables[cavity].integrated_rates_batch(
                     trace[points], durations_ns[points]
                 )
         return rates
 
     def integrated_rates(
-        self,
-        photons: NDArray[np.float64],
-        durations_ns: NDArray[np.float64],
+        self, photons: NDArray[np.float64], durations_ns: NDArray[np.float64]
     ) -> NDArray[np.float64]:
-        """Sum the extra integrated rates for (time, DC state, cavity) photons.
-
-        Each width in durations_ns is in ns. Returns a square dimensionless
-        [source, target] matrix with zero diagonal, without bare DC rates.
-        """
-        facts = self._facts
-        states = len(facts.readout.state_labels)
-        rates = np.zeros((states, states))
-        for cavity in range(2):
-            trace = photons[:, :, cavity]
-            if self.needs_table(cavity, trace, durations_ns):
-                peak = min(float(trace.max()), PHOTON_LIMIT)
-                table = self._lookup(facts.joint, facts.resonators, cavity, peak)
-                rates += table.integrated_rates(trace, durations_ns)
-        return rates
+        """Integrate one (time, DC state, cavity) trace as in integrated_rates_batch."""
+        return self.integrated_rates_batch(photons[None], durations_ns[None])[0]

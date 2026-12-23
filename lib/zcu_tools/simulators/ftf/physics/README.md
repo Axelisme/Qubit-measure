@@ -43,15 +43,7 @@ FTF 的演化不另設雙頻 solver，也不向 Evolution 加入 drive-dressed b
 
 ## 光子躍遷表
 
-[`PhotonTransitions`](photon_transitions.py) 用 DC 保留基底、共用方向浴及兩個讀出腔的 Purcell 損耗，為指定的腔建光子躍遷表。它將這些輸入交給共用的 [`PhotonTable`](../../../simulate/README.md#光子躍遷表)。扣除的真空方向率與 ADC 用的是同一份固定 DC 模型資料。FTF 負責驗證擴表時的物理鍵與數值設定。
-
-### 固定損耗的磁碟表
-
-直接建構和 `extended` 只做數值計算。固定損耗時可用 [`PhotonTransitions.cached`](photon_transitions.py) 讀取或建立指定腔的表。只查指定的光子上限（4、16、64、256、1000），不以較大的表代替，因為交叉清單可能不同。查無有效表才從傳入的低級表擴建，沒有低級表就直建。前綴須來自同一份精確 DC 投影，且建表時的數值設定須相同。截斷維度相同不代表基底相同。
-
-FTF 定義[快取鍵](_photon_storage.py)，由共用的 [`PhotonTable.decode`](../../../simulate/photon_transitions.py) 還原數值表。電路與損耗、磁通、溫度、兩顆腔和數值設定須完全相同。鍵也區分實際 DC 基底、投影耦合、浴算符、真空方向率、CPU 架構、數值函式庫及 BLAS 執行緒數。更改交叉判準、分步公式、浴譜、側帶截斷或檔案格式時，須提升 `ftf.mist` 的版本。
-
-表只存數值陣列，含擴表所需的驅動分解與 Floquet 終點。讀回時檢查欄位、形狀、型別、格點、物理範圍與驅動基底的正交歸一性。不保存模型物件或抽樣結果。停用、目錄、清理和讀寫失敗的行為見[共用磁碟快取](../../../simulate/README.md#確定性數值的磁碟快取)。
+[`photon_model`](photon_transitions.py) 用 DC 保留基底、共用方向浴及兩個讀出腔的 Purcell 損耗，組出指定腔的 `PhotonModel`。扣除的真空方向率與 ADC 用的是同一份固定 DC 模型資料。另一腔的 Purcell 損耗也作用在受驅動的態上，因此改任一腔的線寬，兩腔的模型都會改變。建表、跨 acquire 共用與磁碟格式由 [`simulate` 的光子躍遷表](../../../simulate/README.md#光子躍遷表)負責。
 
 ### 光子躍遷表的適用界線
 

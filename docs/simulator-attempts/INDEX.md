@@ -77,6 +77,7 @@ superseded_by: null
 
 ## 跨點重用與快取
 
+- 2026-12-23，[MIST 光子表跨 acquire 共用並按需延長](./2026-12-23-shared-mist-photon-tables.md)，`adopted`。四個模擬環境共用同一套表，只建讀出需要的格點，重跑不再建表。平移頻率後的完整 Run 3.81 → 0.73 core s（`dd076b6b0` → `946c75dce`，離線 Six `mux/onetone` 六腔 × 11 點 × 1,000 reps × 10 rounds、單 worker，本機排他，3 次完整 Run 的中位數）。
 - 2026-12-15，[ADC raw 路徑的 Numba 磁碟快取](./2026-12-15-chain-adc-numba-cache.md)，`adopted`。跨程序載入編譯好的 dispatcher。ADC JIT self CPU 8.372 → 0 s（`6a3cae3d6` → `0408bf013`，`readout_chain_t1` 31 點、seed 123，各一次新程序的磁碟暖快取 Run）。
 - 2026-11-25，[Paired RB 的完整通道相位重用未通過 depth 1](./2026-11-25-rb-full-channel-phase-composition.md)，`rejected`。用 joint RWA 相位轉換共用完整通道，最終 density 最大絕對元素差為 0.01139，超過 `1e-2` 門檻（`13aa91a3c`，24 態 FTF、400 ns 常數 X、32 ns CZ 計時波形、seed 7、depth 1，兩臂各一次，僅到讀出開始）。
 - 2026-11-25，[FTF twotone chain 原生時序相同，轉移列仍不同](./2026-11-25-twotone-chain-transition-sharing.md)，`rejected`。原生排程時序可共用一個 key，但實測可精確共用的非終端 cells 為 0／46（`13aa91a3c`，離線 `twotone/chain` 297.742 MHz 單點、12 reps、1 round、每 dwell 48 讀，單輪矩陣擷取）。
@@ -131,6 +132,7 @@ superseded_by: null
 
 ## 環境與讀出
 
+- 2026-12-23，[ADC 跳躍求和改查各樣點到窗尾的和](./2026-12-23-adc-jump-tail-sums.md)，`adopted`。殘留腔場不再換算回讀窗首樣點，長讀窗不必逐樣點求和，接近捨入邊界也不重算。暖跑 17.25 → 6.27 core s（`8116cbcd2` → `2f0fbb7c9`，離線 FTF `chain/ro_optimize/length` 的 31 格 × 30 rounds × 1,000 reps、seed 123、單 worker，本機排他，每次完整 Run 的中位數）。
 - 2026-12-15，[單 tone 平頂腔場的閉式積分](./2026-12-15-chain-flat-cavity-span.md)，`adopted`。ADC 擁有閉式 span 與快取，FTF 不另存 response。Miss 7.536 → 1.641 ms（`6a3cae3d6` → `0408bf013`，`readout_chain_t1` 的 24 態雙腔平頂加 ringdown，每次 cell 呼叫中位數）。
 - 2026-12-15，[ADC 平頂讀出的表重用與跳躍抽樣](./2026-12-15-chain-adc-flat-draw.md)，`adopted`。樣本的相對脈衝時間完全相同才重用腔場基線，並將 CTMC 抽樣與有跳積分合在編譯路徑。重用 memo 16.887 → 4.834 ms（`6a3cae3d6` → `0408bf013`，`readout_chain_t1` 的 16 events × 1,000 reps、304 樣本，每次 materialize 中位數）。
 - 2026-12-09，[殘留腔場進 IQ 與成本優化](./2026-12-09-readout-residual-field-carry.md)，`rejected`。把前一讀殘場帶進下一讀 IQ，並改用二分搜尋與 prefix sum 編碼 histogram。優化版完整 Run 為基線的 1.053×（`258670daa` → `fbcee9978`，FTF `readout_chain_t1` manifest 列，同一台 Colab VM、1 worker、冷 cache，各取四筆交錯 Run 的中位數）。

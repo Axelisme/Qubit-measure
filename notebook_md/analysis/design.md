@@ -266,18 +266,18 @@ fig.write_image(f"../../result/{qub_name}/image/design/{save_name}.png", format=
 
 ```python
 import plotly.graph_objects as go
-from zcu_tools.simulate.fluxonium import calculate_percell_t1_vs_flx
+from zcu_tools.simulate.fluxonium import calculate_purcell_t1_vs_flux
 
 rf_w = 7e-3  # GHz
 
-percell_t1s = calculate_percell_t1_vs_flx(
-    flxs, r_f=r_f, kappa=rf_w, g=g, Temp=Temp, params=best_params
+purcell_t1s = calculate_purcell_t1_vs_flux(
+    flxs, bare_rf=r_f, kappa=rf_w, g=g, Temp=Temp, params=best_params
 )
 ```
 
 ```python
 fig = go.Figure()
-fig.add_trace(go.Scatter(x=flxs, y=1 / (1 / percell_t1s + 1 / t1s), mode="lines"))
+fig.add_trace(go.Scatter(x=flxs, y=1 / (1 / purcell_t1s + 1 / t1s), mode="lines"))
 fig.update_layout(
     xaxis_title="flux",
     yaxis_title="T1 (ns)",

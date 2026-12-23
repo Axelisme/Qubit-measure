@@ -50,7 +50,7 @@ class MuxSingleshotGEInputs(RecipeInputs):
     )
     align_t1: bool | None | Keep = Field(
         default=KEEP,
-        description="Sets Analysis › Align T1 to use captured T1 for the GE model.",
+        description="Sets Analysis › Align T1 to share one readout length / T1 ratio between the two preparations.",
     )
     length_ratio: float | None | Keep = Field(
         default=KEEP,

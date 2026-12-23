@@ -18,7 +18,7 @@ SNR is the distance between the nominal g/e IQ centroids divided by their pooled
 
 Live and Analyze plot measured SNR versus readout frequency (MHz). Analyze marks the selected frequency with a red dashed line. No shot SEM or pointwise SNR uncertainty is shown.
 
-**Smooth method** defaults to `wavelet` and **Smooth strength** to 1.0. They affect selection, not the raw measured values. Strength scales the wavelet threshold or sets Gaussian width in sample steps. Missing scores enter smoothing as zeros; check the measured points before using a result from an incomplete sweep.
+**Smooth method** defaults to `wavelet` and **Smooth strength** to 1.0. They affect selection, not the raw measured values. Strength scales the wavelet threshold or sets the Gaussian σ in sample steps. Missing scores enter smoothing as zeros; check the measured points before using a result from an incomplete sweep.
 
 ## Next step
 

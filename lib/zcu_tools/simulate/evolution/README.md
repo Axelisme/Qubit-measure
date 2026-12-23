@@ -50,7 +50,7 @@ Drive 使用 `gain·envelope(t_local)·exp(i·(phase_rad+2π·frequency_ghz·(t_
 
 讀出點轉回 DC 基底後，以 Hermitian `1e-10`、trace `1e-8`、最小本徵值 `−1e-8` 為合法容差。合法值原樣回傳。無效的有限矩陣取 Hermitian 部分、剪負本徵值並歸一。若不能歸一或最大複數元素改動超過 `budget`，拋出帶點 ID 的 `RuntimeError`。這是[輸出合法性](../../../../docs/adr/0078-evolution-module-boundary.md#evolution-輸出合法-density)，不是對參考解的誤差。內部段界與前綴不投影。`paths.max_trace_error` 在投影前計算，空工作為零。[Direct 積分](kernels/README.md#direct-積分)說明作用中取樣 knots 的停步、重啟與原座標相位。
 
-一個 Engine 的呼叫序列化。Joblib pool 只在多 worker、多 timeline 時按呼叫開關；CPU kernel 不開自己的 pool。預設 preparation 每 worker 六個 chunk。Timeline 也是每 worker 六個，只有完整分類符合 [`timeline_layout` 的合批條件](_parallel.py)才改一個；該函式列平均列數、最少 timelines、便宜 gate／idle 的比例，以及 shaped/static 的例外。明示 `chunks_per_worker` 改 CPU 準備和 timeline 切塊，不改 GPU wave。Evolve 期間 native BLAS 限一緒；重疊的 Engine 共享限制，最後一個結束才恢復。不要在執行中從外部改 threadpoolctl。`close()` 可重複呼叫，等待 active work 並釋放裝置。
+一個 Engine 的呼叫序列化。Joblib pool 只在多 worker、多 timeline 時按呼叫開關；CPU kernel 不開自己的 pool。預設 preparation 每 worker 六個 chunk。Timeline 也是每 worker 六個，只有完整分類符合 [`timeline_layout` 的合批條件](_parallel.py)才改一個；該函式列平均列數、最少 timelines、便宜 gate／idle 的比例，以及 shaped/static 的例外。明示 `chunks_per_worker` 改 CPU 準備和 timeline 切塊，不改 GPU wave。Evolve 期間 native BLAS 限一緒；重疊的 Engine 與[光子躍遷表](../README.md#光子躍遷表)的建表共享限制，最後一個結束才恢復。不要在執行中從外部改 threadpoolctl。`close()` 可重複呼叫，等待 active work 並釋放裝置。
 
 取消檢查在入口、geometry 批次間及合併後、WorkPlan 填入期間、準備與執行 chunk 邊界及回傳前。檢查不搶占單次計算，不能由此推出[整次取數的 Stop 目標](../../../../docs/adr/0097-simulation-environment.md#ftf-stop-用合作式檢查點設計上-5-秒內)。
 

@@ -56,7 +56,9 @@ class T1CovAnalyzeOptions:
     """
 
     n_states: Annotated[Literal[2, 3], FieldMeta(label="Number of states")] = 2
-    skip: Annotated[int, FieldMeta(label="Skip leading points"), Field(ge=0)] = 0
+    skip: Annotated[
+        int, FieldMeta(label="Skip leading points", unit="count"), Field(ge=0)
+    ] = 0
     dual_exp: Annotated[bool, FieldMeta(label="Dual exponential")] = False
 
 

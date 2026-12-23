@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal, TypeAlias
 
+from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -13,7 +14,6 @@ from zcu_tools.gui.app.measure.adapter import (
     AnalyzeRequest,
     Guide,
     ParameterWriteback,
-    ParamMeta,
     WritebackItem,
     WritebackRequest,
 )
@@ -37,9 +37,17 @@ RoOptFreqGainRunResult: TypeAlias = RunRecord[FreqGainCfg, FreqGainResult]
 @dataclass
 class RoOptFreqGainAnalyzeParams:
     smooth_method: Annotated[
-        Literal["wavelet", "gaussian"], ParamMeta(label="Smooth method")
+        Literal["wavelet", "gaussian"], FieldMeta(label="Smooth method")
     ] = "wavelet"
-    smooth: Annotated[float, ParamMeta(label="Smooth strength", decimals=2)] = 1.0
+    smooth: Annotated[
+        float,
+        FieldMeta(
+            label="Smooth strength",
+            unit="a.u. or steps",
+            decimals=2,
+            description="Wavelet: multiplies the noise threshold. Gaussian: σ in sample steps.",
+        ),
+    ] = 1.0
 
 
 def _RoOptFreqGain_analyze(

@@ -9,6 +9,7 @@ from typing import Generic, TypeVar
 import numpy as np
 
 from zcu_tools.simulate.adc import EventPlanCache
+from zcu_tools.simulate.photon_tables import PhotonTableCache
 
 PREPARATION_CACHE_BYTES = 12 * 1024**3
 
@@ -24,20 +25,22 @@ class PreparationCache(Generic[T]):
     identities. Shared objects across entries are charged again.
 
     max_bytes is a nonnegative integer byte budget (12 GiB by default). Invalid
-    values raise ValueError at construction. Adjust it between calls; the next
-    get or put applies it. Zero disables residency. A positive budget retains
+    values raise ValueError at construction. Adjust it between calls; reducing
+    it evicts at once. Zero disables residency. A positive budget retains
     the most recently used entry, even if it alone exceeds the budget. Insertion
     counts as use. Active caller references are outside the budget.
     builds and hits count misses and hits cumulatively, even across clear().
     resident_bytes includes retained records, keys, metadata and LRU storage,
-    and is zero when empty. event_plans holds noiseless ADC tables in the
-    remaining budget without a separate limit.
+    and is zero when empty. photon_tables holds cavity photon tables in the
+    space that preparations leave, and event_plans holds noiseless ADC tables
+    in the rest. Neither has a separate limit, and clear() keeps both.
     """
 
     def __init__(self, max_bytes: int = PREPARATION_CACHE_BYTES) -> None:
         if type(max_bytes) is not int or max_bytes < 0:
             raise ValueError("preparation max_bytes must be a nonnegative integer")
         self._max_bytes = max_bytes
+        self.photon_tables = PhotonTableCache(max_bytes=max_bytes)
         self.event_plans = EventPlanCache(max_bytes=max_bytes)
         self.builds = 0
         self.hits = 0
@@ -47,7 +50,7 @@ class PreparationCache(Generic[T]):
 
     @property
     def max_bytes(self) -> int:
-        """Total byte budget. Reducing it immediately limits residual ADC space."""
+        """Total byte budget. Reducing it evicts at once what no longer fits."""
         return self._max_bytes
 
     @max_bytes.setter
@@ -55,27 +58,32 @@ class PreparationCache(Generic[T]):
         if type(value) is not int or value < 0:
             raise ValueError("preparation max_bytes must be a nonnegative integer")
         self._max_bytes = value
-        self._resize_events()
+        self._trim()
 
-    def _resize_events(self) -> None:
+    def rebalance(self) -> None:
+        """Count photon table growth, then share the space left by preparations.
+
+        Photon tables come first and ADC tables take the rest. put, clear and a
+        new max_bytes already do this. Call it only after a preparation that
+        used photon tables but is not put.
+        """
         remaining = max(0, self.max_bytes - self.resident_bytes)
-        self.event_plans.resize(remaining)
+        self.photon_tables.resize(remaining)
+        self.event_plans.resize(remaining - self.photon_tables.resident_bytes)
 
     def clear(self) -> None:
-        """Release preparations, preserving ADC tables and cumulative counters."""
+        """Release preparations, preserving both kinds of tables and the counters."""
         self._entries.clear()
         self._entry_bytes = 0
         self.resident_bytes = 0
-        self._resize_events()
+        self.rebalance()
 
     def get(self, key: bytes) -> T | None:
         """Look up the exact byte key and refresh its LRU order on a hit.
 
         Return None and increment builds on a miss. Lookups take constant time
-        in the number of entries unless a reduced budget requires evictions.
+        in the number of entries.
         """
-        if self.resident_bytes > self.max_bytes:
-            self._trim()
         entry = self._entries.get(key)
         if entry is None:
             self.builds += 1
@@ -104,7 +112,7 @@ class PreparationCache(Generic[T]):
         self._trim()
 
     def _trim(self) -> None:
-        if self.max_bytes == 0:
+        if self.max_bytes == 0 or not self._entries:
             self.clear()
             return
         self.resident_bytes = getsizeof(self._entries) + self._entry_bytes
@@ -112,7 +120,7 @@ class PreparationCache(Generic[T]):
             _, (_, size) = self._entries.popitem(last=False)
             self._entry_bytes -= size
             self.resident_bytes = getsizeof(self._entries) + self._entry_bytes
-        self._resize_events()
+        self.rebalance()
 
 
 def owned_bytes(root: object) -> int:

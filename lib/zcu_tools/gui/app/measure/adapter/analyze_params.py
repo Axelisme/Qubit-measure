@@ -27,9 +27,25 @@ _UNION_ORIGINS = {typing.Union, types.UnionType}
 
 
 @dataclass(frozen=True)
-class ParamMeta:
-    label: str = ""
-    decimals: int | None = None
+class AnalyzeField:
+    """One analyze parameter as forms and remote callers present it.
+
+    bare_type is the value type without Optional or Literal. choices lists the
+    Literal values in definition order and choice_labels their shown names;
+    either is None when not declared. label falls back to the dataclass field
+    name. unit, decimals and description repeat the declared FieldMeta hints, or
+    None. optional means a blank input is None.
+    """
+
+    name: str
+    bare_type: type
+    choices: list[Any] | None
+    label: str
+    unit: str | None
+    decimals: int | None
+    description: str | None
+    optional: bool
+    choice_labels: tuple[str, ...] | None
 
 
 def _scalar_type(annotation: Any, name: str) -> tuple[type, list[Any] | None]:
@@ -56,7 +72,7 @@ def _scalar_type(annotation: Any, name: str) -> tuple[type, list[Any] | None]:
 def resolve_field_info(
     field: dataclasses.Field[object],
     hints: dict[str, Any],
-) -> tuple[type, list[Any] | None, str, int | None, bool, tuple[str, ...] | None]:
+) -> AnalyzeField:
     """Resolve a dataclass field into its analyze-parameter presentation contract.
 
     Pass a ``dataclasses.Field`` from the params dataclass and ``hints`` from
@@ -65,36 +81,20 @@ def resolve_field_info(
 
     Supported annotations are plain bool/int/float/str, nonempty Literal choices
     sharing one runtime type, and a single Optional[T] of either kind. An outer
-    Annotated may wrap any supported annotation. The first ParamMeta supplies
-    presentation metadata when present; otherwise cfg_model's metadata reader
-    supplies FieldMeta label, decimals and choice_labels. Other FieldMeta hints
-    do not change this scalar form. Literal choices are not restricted to the
-    four plain primitive types.
+    Annotated may wrap any supported annotation; cfg_model's metadata reader
+    supplies its FieldMeta. Hints that AnalyzeField does not list have no effect
+    here. Literal choices are not restricted to the four plain primitive types.
 
-    Return ``(bare_type, choices, label, decimals, optional, choice_labels)``: the
-    unwrapped type (or the runtime type of the Literal choices), choices in Literal
-    definition order or None, a nonempty metadata label or ``field.name``, the
-    metadata decimals value or None, whether Optional allows None, and the names a
-    form shows for choices, in the same order, or None to show the choices
-    themselves. Decimals and choice_labels are only presentation metadata; this
-    function does not validate precision or values.
+    Presentation hints do not constrain values; this function does not validate
+    precision or values.
 
     Raise KeyError for a missing hint. Raise TypeError for unsupported annotations,
     empty or mixed-type Literals, choice_labels without one distinct name per choice, or
     unions other than a single Optional[T].
     """
     hint = hints[field.name]
-    origin = get_origin(hint)
-    meta: ParamMeta | FieldMeta | None
-    if origin is Annotated:
-        args = get_args(hint)
-        bare = args[0]
-        meta = next((arg for arg in args[1:] if isinstance(arg, ParamMeta)), None)
-    else:
-        bare = hint
-        meta = None
-    if meta is None:
-        meta = get_field_meta(FieldInfo.from_annotation(hint))
+    bare = get_args(hint)[0] if get_origin(hint) is Annotated else hint
+    meta = get_field_meta(FieldInfo.from_annotation(hint)) or FieldMeta()
 
     # Optional[T] (= Union[T, None]) -> the field may be left blank (None): strip
     # the None to resolve T, and flag it so the form renders the "(none)" empty
@@ -111,9 +111,7 @@ def resolve_field_info(
         bare = non_none[0]
 
     bare_type, choices = _scalar_type(bare, field.name)
-    label = meta.label if meta is not None and meta.label else field.name
-    decimals = meta.decimals if meta is not None else None
-    choice_labels = meta.choice_labels if isinstance(meta, FieldMeta) else None
+    choice_labels = meta.choice_labels
     if choice_labels is not None and (
         len(choice_labels) != len(choices or ())
         or len(set(choice_labels)) != len(choice_labels)
@@ -121,7 +119,17 @@ def resolve_field_info(
         raise TypeError(
             f"Analyze parameter choice_labels must name every choice differently: {field.name}"
         )
-    return bare_type, choices, label, decimals, optional, choice_labels
+    return AnalyzeField(
+        name=field.name,
+        bare_type=bare_type,
+        choices=choices,
+        label=meta.label or field.name,
+        unit=meta.unit,
+        decimals=meta.decimals,
+        description=meta.description,
+        optional=optional,
+        choice_labels=choice_labels,
+    )
 
 
 T = TypeVar("T")
@@ -130,7 +138,8 @@ T = TypeVar("T")
 def describe_analyze_params(params_cls: type) -> list[dict[str, Any]]:
     """Reflect an analyze-params dataclass into a JSON-safe field spec list.
 
-    Each entry: ``{name, type, label, choices?, decimals?, default?}``. Reuses
+    Each entry: ``{name, type, label, optional?, choices?, unit?, decimals?,
+    description?, default?}``, omitting what the field does not declare. Reuses
     ``resolve_field_info`` so the description matches the runtime contract.
     Returns ``[]`` for NoneType (no inputs) or other non-dataclass types.
     """
@@ -140,20 +149,22 @@ def describe_analyze_params(params_cls: type) -> list[dict[str, Any]]:
     hints = get_type_hints(params_cls, include_extras=True)
     out: list[dict[str, Any]] = []
     for field in fields:
-        bare_type, choices, label, decimals, optional, _ = resolve_field_info(
-            field, hints
-        )
+        info = resolve_field_info(field, hints)
         entry: dict[str, Any] = {
-            "name": field.name,
-            "type": bare_type.__name__,
-            "label": label,
+            "name": info.name,
+            "type": info.bare_type.__name__,
+            "label": info.label,
         }
-        if optional:
+        if info.optional:
             entry["optional"] = True
-        if choices is not None:
-            entry["choices"] = list(choices)
-        if decimals is not None:
-            entry["decimals"] = decimals
+        if info.choices is not None:
+            entry["choices"] = list(info.choices)
+        if info.unit is not None:
+            entry["unit"] = info.unit
+        if info.decimals is not None:
+            entry["decimals"] = info.decimals
+        if info.description is not None:
+            entry["description"] = info.description
         if field.default is not dataclasses.MISSING:
             entry["default"] = field.default
         out.append(entry)
@@ -187,15 +198,15 @@ def reconstruct_params(params_cls: type[T], form_values: dict[str, Any]) -> T:
 
     kwargs: dict[str, Any] = {}
     for field in fields:
-        bare_type, choices, _, _, optional, _ = resolve_field_info(field, hints)
+        info = resolve_field_info(field, hints)
         raw = form_values[field.name]
-        if optional and raw is None:
+        if info.optional and raw is None:
             kwargs[field.name] = None
             continue
-        value = _coerce_analyze_value(field.name, bare_type, raw)
-        if choices is not None and value not in choices:
+        value = _coerce_analyze_value(field.name, info.bare_type, raw)
+        if info.choices is not None and value not in info.choices:
             raise RuntimeError(
-                f"Analyze param {field.name!r} must be one of {choices}, got {value!r}"
+                f"Analyze param {field.name!r} must be one of {info.choices}, got {value!r}"
             )
         kwargs[field.name] = value
 

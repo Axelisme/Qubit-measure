@@ -36,11 +36,11 @@ class MistPowerTraceInputs(RecipeInputs):
     )
     e0: str | None | Keep = Field(
         KEEP,
-        description="Analyze › Excited IQ (optional y-limit), e.g. 1+2j. Omit to keep; null restores automatic limits.",
+        description="Analyze › Excited IQ (a.u., e.g. 1+2j), which sets the upper y limit. Omit to keep; null restores automatic limits.",
     )
     ac_coeff: float | None | Keep = Field(
         KEEP,
-        description="Analyze › Photon number / gain squared (photons/a.u.²). Omit to keep; null uses Probe gain (a.u.).",
+        description="Analyze › Photon number / gain squared (photons / (a.u.)²). Omit to keep; null uses Probe gain (a.u.).",
     )
 
 

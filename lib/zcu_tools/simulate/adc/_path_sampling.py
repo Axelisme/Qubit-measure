@@ -10,7 +10,6 @@ import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled, SamplingIdentity
-from zcu_tools.simulate.compilation import warmup_njit
 
 from ._chain_paths import EventDraw, event_states
 from ._event_cache import EventPlanCache, FlatTables, event_key
@@ -29,20 +28,6 @@ if TYPE_CHECKING:
 
 
 type _EventPlans = dict[tuple[int, int], IntegratedPaths | FlatRawPaths]
-
-
-class _FlatGroup(NamedTuple):
-    """Call-local paths and locations for a post-noise rounding check."""
-
-    plan: FlatRawPaths
-    paths: JumpPaths
-    jumped: NDArray[np.int64]
-    points: NDArray[np.int64]
-    offset: int
-    content: int
-    event_index: int
-
-
 type _PointGroup = tuple[tuple[int, ...], NDArray[np.int64]]
 
 
@@ -52,7 +37,6 @@ class _Observation(NamedTuple):
     traces: bool
     output: dict[int, RealArray]
     offsets: dict[int, int]
-    rounding: list[_FlatGroup]
 
 
 class EventPlanMemo:
@@ -150,7 +134,6 @@ def physical_shots(
         return output
     flat = not traces and _flat_batch(prepared)
     groups = _point_groups(prepared, points_count)
-    flat_groups: list[_FlatGroup] = []
     path_rates = None
     offsets = dict.fromkeys((channel for channel, _ in batches), 0)
     for event_index, draw in enumerate(
@@ -159,7 +142,7 @@ def physical_shots(
         if cancel is not None and cancel.is_set():
             raise Cancelled()
         rng = sampling_rng(identity, SamplingPurpose.JUMP_PATH, event_index)
-        observation = _Observation(prepared, rng, traces, output, offsets, flat_groups)
+        observation = _Observation(prepared, rng, traces, output, offsets)
         plans = (
             _build_event_plans(prepared, event_index, flat=flat)
             if memo is None
@@ -176,9 +159,7 @@ def physical_shots(
                 raise Cancelled()
         for channel, batch in batches:
             offsets[channel] += len(batch.events[0][event_index].grids)
-    _add_receiver_noise(
-        prepared, output, identity, traces=traces, flat_groups=flat_groups
-    )
+    _add_receiver_noise(prepared, output, identity, traces=traces)
     for channel, batch in batches:
         if batch.output_order is None:
             continue
@@ -204,7 +185,7 @@ def _observe_flat_group(
     ((channel, batch),) = observation.prepared.batches
     (content,), points = group
     # Admission requires a pulse and grids in every content, including any
-    # observers that declined the modal prefix.
+    # observers that declined the modal tables.
     observer = plans[channel, content]
     offset = observation.offsets[channel]
     # With one observer and a float64 delay, the observer's emitted window
@@ -217,15 +198,7 @@ def _observe_flat_group(
     if isinstance(observer, FlatRawPaths):
         if path_rates is None:
             path_rates = PathRates.prepare(rates)
-        values, paths, jumped = observer.draw_flat(
-            initial, end, path_rates, observation.rng
-        )
-        if len(jumped):
-            observation.rounding.append(
-                _FlatGroup(
-                    observer, paths, jumped, points, offset, content, event_index
-                )
-            )
+        values, paths = observer.draw_flat(initial, end, path_rates, observation.rng)
     else:
         paths = JumpPaths.draw(initial, observer.start, end, rates, observation.rng)
         values = np.stack(observer.evaluate(paths), axis=1)
@@ -382,16 +355,14 @@ def _build_event_plans(
                     event.grids,
                     (prepared.rtol, prepared.atol),
                     flat=flat,
-                    modes=line.modes[0]
-                    if line is not None and line.modes is not None
-                    else None,
+                    modes=line.modes if line is not None else None,
                 )
                 if key is not None:
                     cached = reuse.lookup(key)
             if flat:
                 candidate = FlatRawPaths(*inputs, line=line)
-                prefixes = cached if isinstance(cached, FlatTables) else None
-                if candidate.prepare_prefixes(driven_grid, cached=prefixes):
+                tables = cached if isinstance(cached, FlatTables) else None
+                if candidate.prepare_tables(driven_grid, cached=tables):
                     plans[channel, content] = candidate
                     if reuse is not None and key is not None and cached is None:
                         reuse.pending.append(
@@ -399,68 +370,11 @@ def _build_event_plans(
                         )
                     continue
             sums = None if isinstance(cached, FlatTables) else cached
-            general = IntegratedPaths(*inputs, reuse=sums)
+            general = IntegratedPaths(*inputs, sums=sums)
             if reuse is not None and key is not None and cached is None:
                 reuse.pending.append((key, general.plans))
             plans[channel, content] = general
     return plans
-
-
-@warmup_njit(
-    "(float64[:, :, :, :], none, float64[::1], int64[::1], int64[::1], int64)",
-    "(float64[:, :, :, :], float64[:, :, :, :], float64[::1], int64[::1], int64[::1], int64)",
-    "(float64[:, :, :, ::1], none, float64[::1], int64[::1], int64[::1], int64)",
-    "(float64[:, :, :, ::1], float64[:, :, :, ::1], float64[::1], int64[::1], int64[::1], int64)",
-    nogil=True,
-)
-def _needs_rounding(clean, noise, margins, points, jumped, offset):
-    eps = np.finfo(np.float64).eps
-    for shot in jumped:
-        point = points[shot // clean.shape[1]]
-        rep = shot % clean.shape[1]
-        for read in range(len(margins)):
-            for iq in range(2):
-                value = clean[point, rep, offset + read, iq]
-                scale = abs(value)
-                if noise is not None:
-                    sample = noise[point, rep, offset + read, iq]
-                    scale += abs(sample)
-                    value += sample
-                if not np.isfinite(value):
-                    return True
-                if 0.5 - abs(value - np.rint(value)) <= margins[read] + 4 * eps * scale:
-                    return True
-    return False
-
-
-def _resolve_flat_rounding(
-    prepared: "PreparedRawShots",
-    shots: RealArray,
-    noise: RealArray | None,
-    groups: list[_FlatGroup],
-) -> None:
-    """Redo only ambiguous groups in the original arithmetic, with the same paths."""
-    batch = prepared.batches[0][1]
-    for group in groups:
-        if not _needs_rounding(
-            shots, noise, group.plan.margins, group.points, group.jumped, group.offset
-        ):
-            continue
-        count = len(group.plan.grids)
-        columns = slice(group.offset, group.offset + count)
-        point = group.points[group.jumped // prepared.reps]
-        rep = group.jumped % prepared.reps
-        event = batch.events[group.content][group.event_index]
-        observer = IntegratedPaths(
-            batch.model,
-            event.pulses,
-            event.grids,
-            prepared.rtol,
-            prepared.atol,
-            reuse=group.plan.line,
-        )
-        original = np.stack(observer.evaluate(group.paths), axis=1)
-        shots[point, rep, columns] = original[group.jumped]
 
 
 def _fill_empty_events(
@@ -485,40 +399,18 @@ def _add_receiver_noise(
     identity: SamplingIdentity,
     *,
     traces: bool,
-    flat_groups: list[_FlatGroup],
 ) -> None:
     """Add the ADC's per-read noise in event-major order, in place."""
     for channel, batch in prepared.batches:
         root = noise_root(batch.model.receiver.noise_covariance)
+        if not np.any(root):
+            continue
         shots = output[channel]
-        noise = None
-        if np.any(root):
-            noise = _receiver_noise(
-                shots, batch, identity, channel, root, traces=traces
-            )
-        if flat_groups:
-            _resolve_flat_rounding(prepared, shots, noise, flat_groups)
-        if noise is not None:
-            shots += noise
-
-
-def _receiver_noise(
-    shots: RealArray,
-    batch: "ReadoutBatch",
-    identity: SamplingIdentity,
-    channel: int,
-    root: RealArray,
-    *,
-    traces: bool,
-) -> RealArray:
-    """Assemble per-read draws in the shot layout used by the rounding fallback."""
-    noise = np.empty_like(shots)
-    read_shape = (*shots.shape[:2], *shots.shape[3:])
-    grids = (grid for event in batch.events[0] for grid in event.grids)
-    for read, grid in enumerate(grids):
-        rng = sampling_rng(identity, SamplingPurpose.SHOT_NOISE, channel, read)
-        values = rng.standard_normal(read_shape) @ root.T
-        if not traces:
-            values *= np.sqrt(len(grid.times_ns))
-        noise[:, :, read] = values
-    return noise
+        read_shape = (*shots.shape[:2], *shots.shape[3:])
+        grids = (grid for event in batch.events[0] for grid in event.grids)
+        for read, grid in enumerate(grids):
+            rng = sampling_rng(identity, SamplingPurpose.SHOT_NOISE, channel, read)
+            noise = rng.standard_normal(read_shape) @ root.T
+            if not traces:
+                noise *= np.sqrt(len(grid.times_ns))
+            shots[:, :, read] += noise

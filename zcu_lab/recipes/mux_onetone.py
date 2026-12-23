@@ -57,7 +57,7 @@ class MuxOnetoneInputs(RecipeInputs):
     )
     fit_bg_amp_slope: bool | None | Keep = Field(
         default=KEEP,
-        description="Sets Analysis › Fit amplitude background to estimate the amplitude slope.",
+        description="Sets Analysis › Fit amplitude background slope to allow the baseline amplitude to vary with frequency.",
     )
     fit_bg_phase_curvature: bool | None | Keep = Field(
         default=KEEP,

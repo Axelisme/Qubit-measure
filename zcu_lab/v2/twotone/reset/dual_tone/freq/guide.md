@@ -12,7 +12,7 @@ Optional **Reset** → optional **Preparation pulse** → simultaneous fixed-gai
 
 Live and Analyze show the magnitude of mean IQ minus median background IQ, not population or reset fidelity. A host-stepped notebook Run also shows the latest acquired tone 2 row. No per-cell shot SEM is shown.
 
-Analyze marks the RF pair picked after smoothing on the raw map. **Peak selection filter** chooses wavelet or Gaussian; **Filter strength** scales the wavelet threshold or sets Gaussian width in sample steps.
+Analyze marks the RF pair picked after smoothing on the raw map. **Peak selection filter** chooses wavelet or Gaussian; **Filter strength** scales the wavelet threshold or sets the Gaussian σ in sample steps.
 
 ## Next step
 

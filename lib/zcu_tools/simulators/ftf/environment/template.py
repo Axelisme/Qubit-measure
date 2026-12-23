@@ -1,6 +1,7 @@
 """Array QICK-to-engine conversion and distinct DC readout contents."""
 
 from dataclasses import dataclass, replace
+from functools import cached_property
 
 import numpy as np
 from numpy.typing import NDArray
@@ -25,6 +26,7 @@ from zcu_tools.simulate.evolution import (
     TimelineBatch,
 )
 from zcu_tools.simulate.lines import DistortionTerm, FluxLine
+from zcu_tools.simulate.photon_transitions import PhotonModel
 from zcu_tools.simulate.routing import RoutingHistory
 from zcu_tools.simulators.ftf.config import FTFSettings
 from zcu_tools.simulators.ftf.environment.numeric import (
@@ -44,6 +46,7 @@ from zcu_tools.simulators.ftf.physics import (
     Resonator,
     flux_waveform,
     model_source,
+    photon_model,
     plateau_boundaries,
     readout_model,
     schedule,
@@ -110,6 +113,14 @@ class FTFModelFacts:
     def resonators(self) -> tuple[Resonator, Resonator]:
         """Return immutable numeric Resonator inputs in R1, R2 order from YAML settings."""
         return self._resonators
+
+    @cached_property
+    def photon_models(self) -> tuple[PhotonModel, PhotonModel]:
+        """Light-induced transition inputs for R1 and R2, built on first use."""
+        return (
+            photon_model(self.joint, self._resonators, 0),
+            photon_model(self.joint, self._resonators, 1),
+        )
 
     def evolution_source(self, dimension: int) -> ModelSource:
         """Return the stable routing source for the upper basis or its energy prefix.

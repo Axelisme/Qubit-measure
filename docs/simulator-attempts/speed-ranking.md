@@ -30,7 +30,7 @@ The tables use SHA-256 prefixes. All three blocks used FTF settings `127360cb65e
 | `twotone/ro_optimize/chain_power` | 7.0092 | materialize | `t4` | 1 · `593426c2` / `931fa4f599f4` | 11 cells, 1 Run, warm | `ok` | [ADC flat jump](#adc-flat-jump) 67.333 → 54.952 core s; [ADC chain CDF reuse](#adc-chain-cdf-reuse) 145.716 → 124.472 core s (31 cells) |
 | `twotone/ro_optimize/chain_freq` | 6.9663 | materialize | `t4` | 1 · `593426c2` / `931fa4f599f4` | 11 cells, 1 Run, warm | `ok` | [ADC flat jump](#adc-flat-jump) 67.716 → 55.282 core s; [ADC chain CDF reuse](#adc-chain-cdf-reuse) 154.649 → 128.696 core s (31 cells) |
 | `chain/amp_rabi` | 6.6886 | evolve | `t4`, `shaped_sambe` | 1 · `593426c2` / `931fa4f599f4` | 11 cells, 1 Run, cold | `ok` | [ADC readout](#adc-readout) 67.767 → 66.059 core s; [Banded Sambe](#banded-sambe) 6.294 → 8.912 core s/cell |
-| `twotone/ro_optimize/power` | 4.7089 | evolve | `t4`, `shaped_sambe`, `single_tone_gate` | 1 · `593426c2` / `931fa4f599f4` | 11 cells, 1 Run, warm | `ok` | [Banded Sambe](#banded-sambe) 3.903 → 4.893 core s/cell |
+| `twotone/ro_optimize/power` | 4.7089 | evolve | `t4`, `shaped_sambe`, `single_tone_gate` | 1 · `593426c2` / `931fa4f599f4` | 11 cells, 1 Run, warm | `ok` | [Banded Sambe](#banded-sambe) 3.903 → 4.893 core s/cell; [ADC jump sums](#ftf-readout-chain-t1-after-the-adc-jump-sums) 3 gains, 159.2 core s |
 | `two_qubit/rb` | 4.2249 | evolve | `t4`, `shaped_sambe`, `single_tone_rwa`, `dop853` | 2 · `addd6c8fb` / `c2b6b9e0522e` | 4 cells, 1 Run, cold | `ok` | [Same-carrier fold](#same-carrier-fold) 16.401 → 0.892 process CPU s; [Sampled RWA audit](#sampled-rwa-probe-audit); [FTF timeline budget](#ftf-timeline-budget) 14.517 → 14.357 mean core s |
 | `two_qubit/cz_amplitude` | 2.3373 | evolve | `dop853`, `shaped_sambe`, `t4`, `single_tone_rwa` | 2 · `addd6c8fb` / `c2b6b9e0522e` | 11 cells, 1 Run, cold | `ok` | [Sampled RWA audit](#sampled-rwa-probe-audit); [FTF timeline budget](#ftf-timeline-budget) 24.871 → 22.549 mean core s |
 | `twotone/reset/check` | 1.7425 | evolve | `t4`, `shaped_sambe`, `single_tone_rwa`, `floquet_period` | 1b · `381ce160` / `e7fc7a257da7` | 11 cells, 1 Run, cold/JIT | `ok` | — |
@@ -74,7 +74,7 @@ The tables use SHA-256 prefixes. All three blocks used FTF settings `127360cb65e
 | `mux/twotone_flux_global` | 0.0119 | evolve | `multitone_rwa`, `t4` | 1 · `593426c2` / `931fa4f599f4` | 121 cells, 1 Run, warm | `ok` | — |
 | `twotone/freq` | 0.0089 | evolve | `t4`, `single_tone_rwa`, `floquet_period` | 1 · `593426c2` / `931fa4f599f4` | 11 cells, 1 Run, warm | `ok` | — |
 | `onetone/freq` | 0.0060 | evolve | — | 1b · `381ce160` / `195f8ec5b12b` | 11 cells, 1 Run, cold/JIT | `ok` | — |
-| `onetone/flux_dep` | 0.0037 | readout | — | 1b · `381ce160` / `195f8ec5b12b` | 121 cells, 1 Run, cold/JIT | `ok` | — |
+| `onetone/flux_dep` | 0.0037 | readout | — | 1b · `381ce160` / `195f8ec5b12b` | 121 cells, 1 Run, cold/JIT | `ok` | [Shared photon tables](2026-12-23-shared-mist-photon-tables.md#實測) 0.916 → 0.860 core s, first Run |
 | `onetone/range_find` | 0.0037 | readout | — | 1 · `593426c2` / `931fa4f599f4` | 11 cells, 1 Run, warm | `ok` | — |
 | `onetone/power_dep` | 0.0032 | readout | — | 1b · `381ce160` / `195f8ec5b12b` | 121 cells, 1 Run, cold/JIT | `ok` | — |
 
@@ -128,7 +128,7 @@ A stage or family on a timeout row describes only the recorded work. A dash in t
 | `twotone/stirap/delay` | — | — | — | 1b · `381ce160` / `0d9bbfc93fa6` | not dispatched | uncovered: Form missing pump/stokes carriers and gains | — |
 | `twotone/stirap/detuning` | — | — | — | 1b · `381ce160` / `0d9bbfc93fa6` | not dispatched | uncovered: Form missing pump/stokes carriers, gains and detuning windows | — |
 | `twotone/t1` | — | — | — | 1 · `593426c2` / `931fa4f599f4` | not dispatched | uncovered: batch stopped before dispatch | — |
-| `twotone/t1_cov` | — | — | — | 1 · `593426c2` / `931fa4f599f4` | not dispatched | uncovered: batch stopped before dispatch | — |
+| `twotone/t1_cov` | — | — | — | 1 · `593426c2` / `931fa4f599f4` | not dispatched | uncovered: batch stopped before dispatch | [ADC jump sums](#ftf-readout-chain-t1-after-the-adc-jump-sums) 11 delays, 172.9 core s, evolve |
 | `twotone/t2echo` | — | — | — | 1 · `593426c2` / `931fa4f599f4` | not dispatched | uncovered: batch stopped before dispatch | — |
 | `twotone/t2ramsey` | — | — | — | 1 · `593426c2` / `931fa4f599f4` | not dispatched | uncovered: batch stopped before dispatch | — |
 | `twotone/zigzag` | — | — | — | 1 · `593426c2` / `931fa4f599f4` | not dispatched | uncovered: batch stopped before dispatch | — |
@@ -144,6 +144,14 @@ The pairs show a change tested on fixed inputs. They do not overwrite the histor
 The `readout_chain_t1` pair compares `6a3cae3d6` → `0408bf013` on the unmodified [FTF manifest](../../tools/data/experiment_wall_time/case-inputs.json), SHA-256 `ab8e8773893c088c91b596722002f3393b94bd631924c837393671a977061d37`. Both sides ran 31 points, 1,000 reps × 10 rounds × 16 reads, seed 123 and one worker on the same Colab High-RAM VM. Each timed Run was the second Run in its process.
 
 Core fell from 29.386 to 12.987 s, or 0.9479 to 0.4189 s/point. The core B/A ratio was 0.4420 against an A/A spread of 1.0133. Wall time fell from 31.733 to 15.219 s. The largest remaining core stage was readout at 6.287 s. See the [planning](2026-12-15-chain-dc-planning.md), [cavity](2026-12-15-chain-flat-cavity-span.md), [ADC draw](2026-12-15-chain-adc-flat-draw.md) and [JIT cache](2026-12-15-chain-adc-numba-cache.md) records for stage measurements and output checks.
+
+### FTF readout chain T1 after the ADC jump sums
+
+The [ADC jump sums](2026-12-23-adc-jump-tail-sums.md#實測) compare `8116cbcd2` → `2f0fbb7c9` on the unmodified [FTF manifest](../../tools/data/experiment_wall_time/case-inputs.json), SHA-256 `d840632d3bea8bd04b2fde5146b6bef6ff47e76ef2cb4a6619f22526f47bafd5`. Both sides ran `readout_chain_t1` with 31 points, 1,000 reps × 10 rounds × 16 reads, seed 123 and one worker, exclusively on CPUs 0–3 of an Intel Core Ultra 7 258V. Each side ran three fresh processes in alternating order. The timed Run was the first in its process, with the machine-code cache already on disk.
+
+Median core fell from 1.749 to 1.497 s, or 0.0564 to 0.0483 s/point. The three paired changes were −10.4%, −14.4% and −24.8%. Other programs used at most 0.3 CPU during the first pair and up to 2.9 CPUs during the other two. Median materialize fell from 0.810 to 0.588 s. The largest remaining core stage was readout at 0.800 s. The pair above used another machine and older code, so do not compare its seconds with these.
+
+Only cycles that read out more than once on one ADC use these sums. A probe of all 89 manifest scenes found two more, `twotone/ro_optimize/power` and `twotone/t1_cov`. Twelve scenes could not be probed because their Forms lack a default. At its own size the first scene reached the 360 s Run limit on both sides, still in evolve. With private manifest copies cut to 3 gains and 11 delays, `cd6c21950` took 159.2 and 172.9 core s on the slower CPUs 4–7. Materialize, the stage these sums run in, took 0.38 and 0.05 s of that, so the change cannot move either total noticeably. `2f9b7ff55` reached the 180 s limit in evolve on both, so there is no pair.
 
 ### FTF timeline budget
 

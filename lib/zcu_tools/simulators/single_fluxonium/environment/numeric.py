@@ -1,13 +1,19 @@
 """Single-fluxonium resource adapters; numeric owners retain all physics."""
 
 from dataclasses import dataclass
+from functools import cached_property
 
 import numpy as np
 
 from zcu_tools.simulate.adc import ReadoutModel
 from zcu_tools.simulate.boundary import EnvironmentSnapshot
 from zcu_tools.simulate.evolution import ModelSource
-from zcu_tools.simulate.fluxonium import FluxoniumNoise, SingleFluxoniumModel
+from zcu_tools.simulate.fluxonium import (
+    DispersiveResonator,
+    FluxoniumNoise,
+    SingleFluxoniumModel,
+)
+from zcu_tools.simulate.photon_transitions import PhotonModel
 from zcu_tools.simulators.single_fluxonium.config.schema import SingleFluxoniumSettings
 
 
@@ -45,6 +51,15 @@ class SingleFluxoniumFacts:
     readout: ReadoutModel
     noise: FluxoniumNoise
     """Effective intrinsic loss channels used by both secular and driven rates."""
+    resonator: DispersiveResonator
+    """The same cavity as Purcell loss and photon-induced transitions see it."""
+
+    @cached_property
+    def photon_model(self) -> PhotonModel:
+        """Light-induced transition inputs at this DC point, built on first use."""
+        return self.model.photon_model(
+            self.noise, self.resonator, self.source.model((0,)).rates_per_ns
+        )
 
 
 def build_structure(

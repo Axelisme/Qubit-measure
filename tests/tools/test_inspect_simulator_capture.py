@@ -124,6 +124,51 @@ def test_empty_manifest_joins_only_exact_capture_file_and_reports_acquire_times(
     }
 
 
+def _inspect_timing(tmp_path: Path, **stages: object) -> int:
+    """Inspect one empty capture whose telemetry row has these stage seconds."""
+    capture = tmp_path / "capture-partial.json.gz"
+    write_frozen_manifest(capture, ())
+    row = {
+        "capture_file": capture.name,
+        "complete": False,
+        "wall_s": 20,
+        "compile_wall_s": 2,
+        "evolve_wall_s": 3,
+        "readout_wall_s": 5,
+        **stages,
+    }
+    (tmp_path / "routing-test.jsonl").write_text(json.dumps(row), encoding="utf-8")
+    return inspector.main([str(capture), "--telemetry-directory", str(tmp_path)])
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        ("readout_wall_s",),
+        ("compile_wall_s", "evolve_wall_s", "readout_wall_s"),
+    ],
+)
+def test_interrupted_acquire_keeps_measured_times_and_leaves_the_rest_null(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], missing: tuple[str, ...]
+) -> None:
+    assert _inspect_timing(tmp_path, **dict.fromkeys(missing)) == 0
+
+    report = json.loads(capsys.readouterr().out)["captures"][0]
+    measured = {"compile_wall_s": 2, "evolve_wall_s": 3, "readout_wall_s": 5}
+    assert report["timing"] == {
+        "complete": False,
+        "wall_s": 20,
+        **measured,
+        **dict.fromkeys(missing),
+        "remainder_s": None,
+    }
+
+
+def test_stage_time_of_the_wrong_type_fails(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="evolve_wall_s"):
+        _inspect_timing(tmp_path, evolve_wall_s="3")
+
+
 @pytest.mark.parametrize("matches", [0, 2])
 def test_missing_or_ambiguous_telemetry_never_supplies_acquire_times(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], matches: int

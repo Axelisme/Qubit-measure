@@ -10,7 +10,6 @@ import pytest
 from threadpoolctl import threadpool_limits
 from zcu_tools.device import DeviceManager
 from zcu_tools.simulate.boundary import RoundSignals
-from zcu_tools.simulate.numeric_cache import NumericCache
 from zcu_tools.simulators.ftf.config import parse_ftf
 from zcu_tools.simulators.ftf.environment import FTFAcquisitionOptions, FTFSource, ftf
 from zcu_tools.simulators.ftf.environment.drift import FTFCoherenceDrift
@@ -206,82 +205,32 @@ def test_begin_invalidates_previous_session_before_new_request(tmp_path: Path):
             old.sample_round(snapshot(), 0)
 
 
-def test_reopened_source_reuses_only_fixed_loss_photon_tables(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_photon_tables_survive_acquires_until_a_loss_moves_population(
+    tmp_path: Path,
 ) -> None:
-    monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path))
-    monkeypatch.setenv("ZCU_TOOLS_SIM_CACHE", "on")
-    # The same transfer can come from RAM, a disk read, or a new calculation.
-    reads: list[bool] = []
-    writes: list[bytes] = []
-    lookup = NumericCache.get
-    publish = NumericCache.put
-
-    def record_read(cache: NumericCache, key: bytes) -> bytes | None:
-        data = lookup(cache, key)
-        reads.append(data is not None)
-        return data
-
-    def record_write(cache: NumericCache, key: bytes, data: bytes) -> None:
-        writes.append(key)
-        publish(cache, key, data)
-
-    monkeypatch.setattr(NumericCache, "get", record_read)
-    monkeypatch.setattr(NumericCache, "put", record_write)
-    fixed = settings().model_copy(update={"drift": None})
     now = [100.0]
+    dephasing_only = drift_settings().model_dump(mode="json")
+    for losses in dephasing_only["drift"].values():
+        for name in ("q_cap", "xqp"):
+            if name in losses:
+                losses[name]["sigma"] = 0
     truth = tmp_path / "truth.jsonl"
-    with source_at(fixed, now, truth) as source:
-        facts = source.model_facts(snapshot())
-        args = (facts.joint, facts.resonators, 0)
-        low = source.photon_transitions(*args, 4)
-        source.begin_acquire(seed=123)
-        assert source.photon_transitions(*args, 0.25) is low
-        high = source.photon_transitions(*args, 4.01)
-        assert reads == [False, False]
-    with pytest.raises(RuntimeError, match="closed"):
-        source.photon_transitions(*args, 4)
-
-    with source_at(fixed, now, truth) as reopened:
-        other = reopened.model_facts(snapshot())
-        for peak, expected in ((16, high), (4, low)):
-            table = reopened.photon_transitions(other.joint, other.resonators, 0, peak)
-            assert table is not expected
-            counts = np.full((1, 2), peak)
-            dt = np.array([2100.0])
-            np.testing.assert_array_equal(
-                table.transfer(counts, dt), expected.transfer(counts, dt)
-            )
-    assert reads == [False, False, True, True]
-
-    with source_at(drift_settings(sigma=0), now, truth) as drifting:
-        drifting.begin_acquire(seed=123)
-        sample = drifting.model_facts(snapshot())
-        for peak in (4, 16):
-            drifting.photon_transitions(sample.joint, sample.resonators, 0, peak)
-    assert reads == [False, False, True, True]
-    assert len(writes) == 2
-
-
-@pytest.mark.parametrize("fixed_losses", [True, False])
-def test_source_can_build_a_new_tier_after_blas_settings_change(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fixed_losses: bool
-) -> None:
-    monkeypatch.setenv("ZCU_TOOLS_CACHE_DIR", str(tmp_path))
-    monkeypatch.setenv("ZCU_TOOLS_SIM_CACHE", "on")
-    cfg = (
-        settings().model_copy(update={"drift": None})
-        if fixed_losses
-        else drift_settings(sigma=0)
-    )
-    with source_at(cfg, [100.0], tmp_path / "truth.jsonl") as source:
-        source.begin_acquire(seed=123)
-        facts = source.model_facts(snapshot())
-        args = (facts.joint, facts.resonators, 0)
-        source.photon_transitions(*args, 4)
-        with threadpool_limits(limits=2, user_api="blas"):
-            table = source.photon_transitions(*args, 16)
-            assert source.photon_transitions(*args, 16) is table
+    for configuration, reused in (
+        (parse_ftf(dephasing_only).with_telemetry(enabled=False), True),
+        (drift_settings(), False),
+    ):
+        with source_at(configuration, now, truth) as source:
+            tables = []
+            for now[0] in (100.0, 110.0):
+                source.begin_acquire(seed=123)
+                facts = source.model_facts(snapshot())
+                tables.append(source.photon_tables(facts))
+            assert source.effective_settings.chip != configuration.chip
+            for before, after in zip(*tables, strict=True):
+                assert (before is after) == reused
+        assert source.preparation_cache.photon_tables.resident_bytes == 0
+        with pytest.raises(RuntimeError, match="closed"):
+            source.photon_tables(facts)
 
 
 def test_acquisition_freezes_losses_and_rebuilds_rates_at_fixed_flux(tmp_path: Path):
