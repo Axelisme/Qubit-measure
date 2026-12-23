@@ -49,7 +49,9 @@ Behavior 組裝 State、Controller、MainWindow、caretaker 與 RemoteControlAda
 
 腳本選擇和可信邊界見 [ADR-0064〈Measure 啟動腳本〉](../../../../../docs/adr/0064-process-startup.md#measure-啟動腳本)。視窗顯示後 `after_show` 才排腳本 worker；沒有腳本時開 Entry。`--clean` 也略過已存 Qt 外觀。腳本用 [`StartupContext`](startup_context.py) 的 facets 跨到 owner；各 facet 的 docstring 說明哪些命令只能從 worker 等待。`StartupService` 的 `startup` lease 排除另一 startup、experiment Run 和 workflow，不排除腳本自己的 SoC／device 命令。進度與終局更新狀態列及 Run 控制。未處理的例外報腳本路徑與行號，保留已完成工作。腳本的 device 失敗留診斷於 operation 終局和 log，不另彈單項錯誤；手動操作仍通知。預設腳本另外嘗試記住裝置的名稱、類型與位址，以便從未連線列 Reconnect，不重用舊操作 handle。
 
-框架只用 `measure_layout_v1.json` 保存視窗尺寸和左欄寬度。[預設 startup 腳本](default_startup.py)以 `measure-session.json` 依序嘗試 SoC、devices、entry／point、tabs。Entry 開啟失敗或已存的具名 point 無法選取便略過 tabs，不回退至 Global，也不在日後選來源時補開。Point 為 `None` 時，成功開 entry 即可用 Global。裝置失敗時能保留的就記成未連線列。工具列的 Retry skipped tabs 只用於 catalog reload，不重試這些 startup tabs。腳本用 `TabInput` 傳回 `FormInput.to_json()` 的原稿；來源和結果不在其中。還原的丟棄路徑記 log；格式壞掉或 adapter 未知時不發布 tab。Aliases 由工作文件管理；腳本的 `apply_aliases` 入口見 [`StartupContext`](startup_context.py)。
+框架只用 `measure_layout_v1.json` 保存視窗尺寸和左欄寬度。[預設 startup 腳本](default_startup.py)以 `measure-session.json` 依序嘗試 SoC、devices、entry／point、tabs。Entry 開啟失敗或已存的具名 point 無法選取便略過 tabs，不回退至 Global，也不在日後選來源時補開。Point 為 `None` 時，成功開 entry 即可用 Global。裝置失敗時能保留的就記成未連線列。工具列的 Retry skipped tabs 只用於 catalog reload，不重試這些 startup tabs。腳本用 `TabInput` 傳回 `FormInput.to_json()` 的原稿；來源和結果不在其中。格式壞掉或 adapter 未知時不發布 tab。Aliases 由工作文件管理；腳本的 `apply_aliases` 入口見 [`StartupContext`](startup_context.py)。
+
+還原 tab 時，丟棄路徑記 log，狀態列的還原摘要寫出有幾個 tab 的欄位變回預設值，並指向 log；不列舊值，不擋 Run。啟動腳本只數自己還原的 tab。Reload experiments 與 Retry skipped tabs 用同一規則，有 tab 還原失敗時，對話框之外仍寫這句摘要。使用者 2026-12-24 裁定沿用 log 與狀態列，不為此新增提示元件。
 
 `Controller.close()` 停止接線並 drain，`finish_close()` 另做 callback 與硬體釋放，順序見 [ADR-0064〈保存與關閉〉](../../../../../docs/adr/0064-process-startup.md#保存與關閉)。`MeasureGuiBehavior.dispose()` 等 `finish_close()` 成功後才停 remote adapter，再處置 Qt tree。`MainWindow.dispose()` 結束隱藏對話框、拆離 tabs 後交付 deferred delete；主 loop 已返回也照辦。部分組裝保留已建視窗供同一清理路徑使用，drain 逾時保留 adapter 與視窗以供重試。成功 dispose 可重複呼叫，隱藏視窗不等於已 dispose。
 
@@ -95,7 +97,7 @@ Run 只透過 `capture_run_inputs` 做一次 admission 並接受當前 cfg。`Ta
 
 ## Experiment reload
 
-[`ExperimentReloadService`](services/experiment_reload.py) 保存 RAM-only `WorkspaceSnapshot`，透過注入的 `ExperimentCatalogLoader` 換 registry，再走 Workspace 的正常 close/apply 入口重建 tabs。用 fresh capture 加上同一份 `{data,selections}` codec 還原原稿，向宿主報丟棄路徑。`TabSnapshot.cfg_input` 是目前 raw input，不是 RAM reload payload。重載不重建持久範本、硬體 context 或 framework。工具列的確認、重試和 recovery 呈現見 [主窗與對話框](ui/README.md#主窗與對話框)；[ADR-0067〈Source catalog reload〉](../../../../../docs/adr/0067-gui-application.md#source-catalog-reload)說明重載邊界。
+[`ExperimentReloadService`](services/experiment_reload.py) 保存 RAM-only `WorkspaceSnapshot`，透過注入的 `ExperimentCatalogLoader` 換 registry，再走 Workspace 的正常 close/apply 入口重建 tabs。用 fresh capture 加上同一份 `{data,selections}` codec 還原原稿，丟棄路徑放進 `ReloadReport.dropped_inputs`，呈現見[還原摘要](#composition-root)。`TabSnapshot.cfg_input` 是目前 raw input，不是 RAM reload payload。重載不重建持久範本、硬體 context 或 framework。工具列的確認、重試和 recovery 呈現見 [主窗與對話框](ui/README.md#主窗與對話框)；[ADR-0067〈Source catalog reload〉](../../../../../docs/adr/0067-gui-application.md#source-catalog-reload)說明重載邊界。
 
 ## Shared owners and decisions
 

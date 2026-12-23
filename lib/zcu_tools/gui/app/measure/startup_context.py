@@ -19,6 +19,7 @@ from zcu_tools.gui.app.measure.events.startup import STARTUP_ORIGIN
 from zcu_tools.gui.app.measure.services.tab_control import TabControlPort
 from zcu_tools.gui.app.measure.services.tab_input import StartupTab, TabInput
 from zcu_tools.gui.event_bus import BaseEventBus
+from zcu_tools.gui.form import FormPath
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
@@ -351,6 +352,14 @@ class StartupTabs:
         GUI owns the created tab. No file I/O or pending restoration occurs.
         """
         return self.calls.call(lambda: self.control.new_tab(adapter, input=input))
+
+    def dropped_input_paths(self, tab_id: str) -> tuple[FormPath, ...]:
+        """Return the saved paths new_tab discarded when it created this open tab.
+
+        () means the current form accepted every saved path. An unknown or closed
+        tab_id raises KeyError. Worker/owner safe; no recapture or I/O.
+        """
+        return self.calls.call(lambda: self.control.dropped_input_paths(tab_id))
 
 
 @dataclass(frozen=True)

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from queue import Queue
 from unittest.mock import MagicMock
 
 import pytest
+from zcu_tools.cfg_model import ConfigBase
+from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.app.measure.catalog import CatalogReloadError
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
@@ -21,6 +23,7 @@ from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import FailedPreconditionError
+from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.gui.session.adapters.qt_owner_scheduler import QtOwnerScheduler
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
@@ -121,6 +124,86 @@ def test_restored_valid_tab_reenables_run_without_an_extra_form_action(
     assert driver.status().text == "Restored 1 experiment tabs"
     assert driver.observe(object_name="form.input.knob").text == "11"
     assert driver.observe("Run").enabled, driver.observe("Run").tooltip
+    app.dialogs.assert_no_unexpected_messages()
+
+
+class RenamedCfg(ConfigBase):
+    """The reloaded experiment replaced knob, so saved knob input has no place."""
+
+    level: int = 3
+
+
+def install_renamed_experiment(
+    loader: Loader, make_form: Callable[[FormContext], Form[ConfigBase]]
+) -> None:
+    """Make the next reload replace demo with an adapter that renamed its field."""
+    loader.candidate = Registry()
+    loader.candidate.register(
+        "demo",
+        Adapter(
+            spec=replace(NewAdapter.spec, cfg_type=RenamedCfg),
+            make_form=make_form,
+            run=NewAdapter.run,
+            guide=None,
+            analysis=NewAdapter.analysis,
+            post_analysis=NewAdapter.post_analysis,
+        ),
+    )
+
+
+def test_reload_status_counts_tabs_whose_fields_were_reset(
+    window_app: WindowApp, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = window_app
+    app.ctrl.entry_control.new_entry(EntryRequest("reload"))
+    app.ctrl.entry_control.new_point(
+        PointCreateRequest("point", "", CommandOrigin("gui"))
+    )
+    app.ctrl.session_services.soc_connection.install_soc(MagicMock(), load_soccfg())
+    app.ctrl.tab_control.new_tab("demo")
+    install_renamed_experiment(app.loader, lambda ctx: Form(RenamedCfg, {}))
+    driver = ComponentDriver(app.window)
+    app.dialogs.queue_destructive_confirm(True)
+    driver.select_menu("More ▾", ("Reload experiments",))
+
+    assert driver.status().text == (
+        "Restored 1 experiment tabs; tabs with fields reset to defaults: 1 (see log)"
+    )
+    assert "demo" in caplog.text and "knob" in caplog.text
+    assert driver.observe("Run").enabled, driver.observe("Run").tooltip
+    app.dialogs.assert_no_unexpected_messages()
+
+
+def test_reload_and_retry_status_each_count_their_own_restored_tabs(
+    window_app: WindowApp,
+) -> None:
+    app = window_app
+    app.ctrl.tab_control.new_tab("demo")
+    app.ctrl.tab_control.new_tab("demo")
+    calls = 0
+
+    def make_form(ctx: FormContext) -> Form[ConfigBase]:
+        nonlocal calls
+        del ctx
+        calls += 1
+        if calls == 2:
+            raise ValueError("missing calibration")
+        return Form(RenamedCfg, {})
+
+    install_renamed_experiment(app.loader, make_form)
+    driver = ComponentDriver(app.window)
+    app.dialogs.queue_destructive_confirm(True)
+    driver.select_menu("More ▾", ("Reload experiments",))
+
+    app.dialogs.consume_message_containing("critical", "missing calibration")
+    expected = (
+        "Restored 1 experiment tabs; tabs with fields reset to defaults: 1 (see log)"
+    )
+    assert driver.status().text == expected
+    app.window.show_status_message("another message")
+    driver.select_menu("More ▾", ("Retry skipped tabs (1)",))
+    assert driver.status().text == expected
+    assert len(app.ctrl.tab_control.list_tab_ids()) == 2
     app.dialogs.assert_no_unexpected_messages()
 
 
