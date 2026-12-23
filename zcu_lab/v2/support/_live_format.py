@@ -210,6 +210,9 @@ class HeatmapFormat:
         else:
             im.set_extent((xs[0] - dx, xs[-1] + dx, ys[0] - dy, ys[-1] + dy))
             im.set_data(signals.T)
+        # Matplotlib keeps the placeholder extent in the data limits, so later
+        # overlays would autoscale to it.
+        ax.relim()
 
         if self.vmin is not None or self.vmax is not None:
             im.set_clim(vmin=self.vmin, vmax=self.vmax)
@@ -314,6 +317,9 @@ class NonUniformHeatmapFormat:
             im.set_data(ys, xs, signals)
         else:
             im.set_data(xs, ys, signals.T)
+        # Matplotlib keeps the placeholder extent in the data limits, so later
+        # overlays would autoscale to it.
+        ax.relim()
 
         if self.vmin is not None or self.vmax is not None:
             im.set_clim(vmin=self.vmin, vmax=self.vmax)

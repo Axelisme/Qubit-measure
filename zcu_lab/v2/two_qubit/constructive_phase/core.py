@@ -530,7 +530,7 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
             answer = f"Fastest phase = {with_error(fastest, fit.phase_error_deg)} deg"
             if fit.fit_quality is not None and fit.fit_quality.r2 is not None:
                 answer += f" · R² = {fit.fit_quality.r2:.3f}"
-        # Autoscaling would keep the empty image that live_heatmap starts at zero.
+        # Keep the map edge to edge; widen it only for a marker outside the scan.
         left, right = top.images[0].get_extent()[:2]
         if fastest is not None:
             margin = 0.01 * abs(right - left)
