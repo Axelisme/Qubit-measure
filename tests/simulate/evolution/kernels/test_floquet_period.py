@@ -1,5 +1,6 @@
 """Hilbert-period C5 channel with phase translation and secular splitting."""
 
+from contextlib import closing
 from dataclasses import replace
 
 import numpy as np
@@ -181,6 +182,35 @@ def test_engine_dispatches_rejected_dyson_rows_to_hilbert_period() -> None:
     result = run(engine, source(), (timeline,))
     assert result.paths.segments_by_kernel == {"floquet_period": 4}
     assert result.paths.exceeded_by_kernel == {}
+
+
+def test_period_grid_and_fractional_tail_match_full_drive() -> None:
+    from zcu_tools.simulate.evolution import Engine
+
+    from .._engine import batch, run, track
+    from ..contract.interaction_reference import interaction_reference
+
+    model = synthetic_model(24)
+    model = replace(
+        model,
+        rates_per_ns=model.rates_per_ns * 1e-5,
+        dephasing_per_ns=model.dephasing_per_ns * 1e-5,
+    )
+    pulse = replace(
+        track(2, EnvelopeSpec("constant"), duration=8.7),
+        frequency_ghz=np.array([0.59, -0.59]),
+        phase_rad=np.array([0.7, -1.3]),
+        amplitude=np.full(2, 0.01),
+    )
+    timeline = replace(batch(2, duration=8.7), tracks=(pulse,))
+    vector = np.exp(0.3j * np.arange(24)) / np.sqrt(24)
+    initial = np.outer(vector, vector.conj())
+    with closing(ModelSource(initial, lambda level: model)) as src:
+        expected = interaction_reference(src, timeline)
+        result = run(
+            Engine(1, backend="cpu"), src, (timeline,), families=("floquet_period",)
+        )
+    np.testing.assert_allclose(result.densities, expected.density, atol=1e-3, rtol=0)
 
 
 def test_engine_dispatches_low_carrier_strong_and_unknown_inputs() -> None:
