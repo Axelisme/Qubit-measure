@@ -2,12 +2,16 @@
 
 import marshal
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
 from sys import getsizeof
+from threading import Lock
 
 import numpy as np
+
+from .rebuild import RebuildTrace, current_trace, fingerprint
 
 type _Value = None | str | bytes | int | float | complex | tuple[_Value, ...]
 
@@ -44,6 +48,7 @@ class ReuseStore:
     """
 
     def __init__(self, max_bytes: int, measure: Callable[[object], int]) -> None:
+        self._lock = Lock()
         self._measure = measure
         self._limit = max_bytes
         self._entries: OrderedDict[tuple[type, bytes], object] = OrderedDict()
@@ -52,43 +57,70 @@ class ReuseStore:
     def get[T](self, kind: type[T], key: bytes) -> T | None:
         """Refresh and borrow the immutable product, or return None on a miss."""
         index = kind, key
-        value = self._entries.get(index)
-        if isinstance(value, kind):
-            self._entries.move_to_end(index)
-            return value
-        return None
+        with self._lock:
+            value = self._entries.get(index)
+            if isinstance(value, kind):
+                self._entries.move_to_end(index)
+                return value
+            return None
 
-    def put(self, key: bytes, value: object) -> None:
-        """Keep a completed product unless its entry alone exceeds capacity."""
+    @property
+    def enabled(self) -> bool:
+        """Capacity stays fixed while one preparation's workers are active."""
+        return self._limit > 0
+
+    def put(self, key: bytes, value: object, trace: RebuildTrace | None) -> None:
+        """Publish a complete product. Concurrent misses may finish independently."""
         index = type(value), key
-        if not self._limit or index in self._entries:
-            return
         size = self._measure((index, value))
-        if size + getsizeof(OrderedDict([(index, None)])) > self._limit:
-            return
-        self._entries[index] = value
-        self._upper += size
-        self.resize(self._limit)
+        with self._lock:
+            if index in self._entries:
+                return
+            if size + getsizeof(OrderedDict([(index, None)])) > self._limit:
+                if trace is not None:
+                    trace.record(
+                        "product_retention",
+                        "oversized",
+                        key=fingerprint(key),
+                        size=size,
+                    )
+                return
+            self._entries[index] = value
+            self._upper += size
+            self._trim(trace)
 
     def resize(self, max_bytes: int) -> None:
-        """Apply the remaining budget, releasing least recently used entries."""
-        self._limit = max_bytes
-        if not max_bytes:
-            self._entries.clear()
-            self._upper = 0
-            return
+        """Rebalance between preparations, after workers have drained."""
+        with self._lock:
+            self._limit = max_bytes
+            self._trim(current_trace.get())
+
+    def _trim(self, trace: RebuildTrace | None) -> None:
         # Only walk the whole store under pressure. Multiple products may
         # share coefficients, so a sum of entry sizes cannot decide eviction.
-        if self._upper + getsizeof(self._entries) <= max_bytes:
+        if self._upper + getsizeof(self._entries) <= self._limit:
             return
         while self._entries:
-            total = self._measure(self._entries)
-            if total <= max_bytes:
-                self._upper = total - getsizeof(self._entries)
-                return
-            self._entries.popitem(last=False)
+            if self._limit:
+                total = self._measure(self._entries)
+                if total <= self._limit:
+                    self._upper = total - getsizeof(self._entries)
+                    return
+            (_, key), _ = self._entries.popitem(last=False)
+            if trace is not None:
+                trace.record("product_retention", "evicted", key=fingerprint(key))
         self._entries.clear()
         self._upper = 0
 
 
 current_store: ContextVar[ReuseStore | None] = ContextVar("current_store", default=None)
+
+
+@contextmanager
+def borrow_products(store: ReuseStore | None) -> Generator[None]:
+    """Lend a store to synchronous planning, or mask any outer loan with None."""
+    token = current_store.set(store)
+    try:
+        yield
+    finally:
+        current_store.reset(token)

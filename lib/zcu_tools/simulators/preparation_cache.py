@@ -9,7 +9,7 @@ from typing import Generic, TypeVar
 
 import numpy as np
 
-from zcu_tools.simulate._reuse import ReuseStore, current_store
+from zcu_tools.simulate._reuse import ReuseStore, borrow_products
 from zcu_tools.simulate.adc import EventPlanCache
 from zcu_tools.simulate.photon_tables import PhotonTableCache
 from zcu_tools.simulate.rebuild import current_trace
@@ -68,14 +68,12 @@ class PreparationCache(Generic[T]):
     def reuse_scope(self) -> Generator[None]:
         """Lend this environment's product store during synchronous preparation.
 
-        Use only with fixed losses. Completed eligible products survive the
+        Enter on the thread calling evolve, only with fixed losses. WorkPlan
+        lends the store to its workers. Completed eligible products survive the
         scope. On success, cancellation or error restore the previous scope.
         """
-        token = current_store.set(self._products)
-        try:
+        with borrow_products(self._products):
             yield
-        finally:
-            current_store.reset(token)
 
     def rebalance(self) -> None:
         """Count photon table growth, then share the space left by preparations.

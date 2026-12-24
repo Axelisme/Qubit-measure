@@ -112,6 +112,82 @@ def test_period_reuse_requires_equal_bath_and_live_environment_scope() -> None:
     ]
     assert periods[0].get("error") is not None
     assert periods[0].get("error") == periods[1].get("error")
+    retention = [ev for ev in trace.events if ev["product"] == "product_retention"]
+    assert [ev["status"] for ev in retention] == ["evicted", "evicted", "oversized"]
+
+
+def test_adc_residency_leaves_no_period_budget_after_rebalance() -> None:
+    from zcu_tools.simulate import adc
+    from zcu_tools.simulate.boundary import SamplingIdentity
+    from zcu_tools.simulators.preparation_cache import PreparationCache
+
+    from tests.simulate.adc._integrated import batch, model, prepare
+
+    cache: PreparationCache[bytes] = PreparationCache()
+    owner = adc.RawPlanOwner(cache=cache.event_plans)
+    prepared = prepare(np.array([1.0, 0.0, 0.0]), {0: batch(model())}, reps=4)
+    owner.bind(prepared, SamplingIdentity(19)).materialize(4, 0)
+    cache.max_bytes = cache.event_plans.resident_bytes
+    assert cache.max_bytes > 0
+    _check_worker_period_reuse(cache, opaque=False, expected="disabled")
+
+
+@pytest.mark.parametrize("opaque", [False, True])
+def test_worker_period_reuse_skips_unencodable_models(opaque: bool) -> None:
+    from zcu_tools.simulators.preparation_cache import PreparationCache
+
+    _check_worker_period_reuse(
+        PreparationCache[bytes](), opaque, "opaque_input" if opaque else None
+    )
+
+
+def _check_worker_period_reuse(cache, opaque: bool, expected: str | None) -> None:
+    from dataclasses import dataclass, field
+
+    from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+
+    @dataclass(frozen=True)
+    class AnnotatedDrive(SecularDrive):
+        annotation: object = field(default_factory=object)
+
+    x = np.array([[0, 0.0012], [0.0012, 0]], dtype=complex)
+    drive = AnnotatedDrive if opaque else SecularDrive
+    model = SecularModel(
+        (0,),
+        "parallel",
+        np.array([0.0, 1.8]),
+        np.eye(2, dtype=complex),
+        (drive("drive", x, np.zeros_like(x)),),
+        np.zeros((2, 2)),
+        np.zeros((2, 2)),
+    )
+    duration = np.array([140.0, 150.0])
+    batch = TimelineBatch(
+        np.array([17, 8]),
+        (_triangle_track(np.zeros(2), duration),),
+        FluxSchedule(np.arange(3), np.zeros(2), np.zeros((2, 1), dtype=np.int64)),
+        duration,
+    )
+    trace = RebuildTrace()
+    token = current_trace.set(trace)
+    try:
+        with (
+            closing(
+                ModelSource(np.diag([1.0, 0.0]).astype(complex), lambda _: model)
+            ) as src,
+            closing(Engine(2, backend="cpu")) as engine,
+        ):
+            for _ in range(2):
+                with cache.reuse_scope():
+                    routing.evolve(engine, src, (batch,), families=("shaped_sambe",))
+    finally:
+        current_trace.reset(token)
+    events = [e for e in trace.events if e["product"] == "period"]
+    assert [e["status"] for e in events] == ["build"] * 2 + [
+        "build" if expected else "hit"
+    ] * 2
+    if expected:
+        assert all(e.get("reason") == expected for e in events)
 
 
 @pytest.mark.parametrize("workers, shared", [(1, True), (2, True), (2, False)])

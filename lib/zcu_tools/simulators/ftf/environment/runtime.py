@@ -29,6 +29,7 @@ from zcu_tools.program.v2.simulation import (
     SimulationTiming,
 )
 from zcu_tools.simulate import routing
+from zcu_tools.simulate._reuse import borrow_products
 from zcu_tools.simulate.adc import (
     ChannelReadout,
     ConditionalReadout,
@@ -618,7 +619,7 @@ class FTFAcquire:
         reuse = (
             owner.preparation_cache.reuse_scope()
             if owner.settings.drift is None
-            else nullcontext()
+            else borrow_products(None)
         )
         with reuse, closing(SampledRWAProbeMemo()) as probe_memo:
             options = CavityEvolutionOptions(

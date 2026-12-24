@@ -58,6 +58,7 @@ def fingerprint(value: object, *, numeric_callable: type | None = None) -> str |
 type Product = Literal[
     "preparation",
     "preparation_retention",
+    "product_retention",
     "period",
     "response",
     "event_table",
@@ -83,6 +84,7 @@ class RebuildFacts(TypedDict, total=False):
     built_batch: int
     key: str | None
     reason: str
+    stage: str
     inputs: dict[str, object]
     points: int | list[int]
     timelines: list[int]

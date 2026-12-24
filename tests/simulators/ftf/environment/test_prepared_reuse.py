@@ -17,6 +17,7 @@ from tests.program._profiles import profile_soccfg
 from tests.program._timeline import compile_modules
 from tests.simulators._engine import EngineDouble
 from tests.simulators.ftf.environment._templates import (
+    drift_settings,
     expect_statistics,
     request,
     settings,
@@ -130,10 +131,8 @@ def test_preparation_hits_preserve_routes_for_later_acquires(
     assert routes[0] == routes[1]
 
 
-@pytest.mark.parametrize("rebuild", [False, True])
-def test_cached_and_rebuilt_small_acquires_keep_their_route_after_a_large_one(
-    rebuild, delayed_readout_template, monkeypatch
-):
+@pytest.fixture
+def shaped_template(delayed_readout_template):
     import numpy as np
     from zcu_tools.simulate.boundary import PulseEnvelope
 
@@ -144,7 +143,7 @@ def test_cached_and_rebuilt_small_acquires_keep_their_route_after_a_large_one(
         1344,  # 1 ns on the synthetic clock.
         tuple(np.exp(-0.5 * ((times - 0.064) / 0.032) ** 2).astype(complex)),
     )
-    shaped = replace(
+    return replace(
         base,
         events=(
             replace(
@@ -157,6 +156,73 @@ def test_cached_and_rebuilt_small_acquires_keep_their_route_after_a_large_one(
             replace(readout, start_ticks=tick_array(np.full(2, 0.140))),
         ),
     )
+
+
+@pytest.mark.parametrize("drifting", [False, True])
+def test_period_reuse_across_readout_lengths_after_cancel(
+    shaped_template, drifting, tmp_path
+):
+    from contextlib import nullcontext
+    from threading import Event
+
+    from zcu_tools.simulate.evolution import Cancelled
+    from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+    from zcu_tools.simulators.ftf.environment import FTFAcquisitionOptions
+    from zcu_tools.simulators.preparation_cache import PreparationCache
+
+    config = drift_settings(sigma=0) if drifting else settings()
+    drive, readout = shaped_template.events
+    shorter = replace(readout, duration_ticks=readout.duration_ticks - ticks(0.002))
+    first = request(templates=(shaped_template,))
+    second = replace(
+        first,
+        sequence=9,
+        templates=(replace(shaped_template, events=(drive, shorter)),),
+    )
+    trace = RebuildTrace()
+    token = current_trace.set(trace)
+    try:
+        with (
+            closing(
+                FTFSource(
+                    config,
+                    DeviceManager(),
+                    soccfg=profile_soccfg("ftf"),
+                    acquisition=FTFAcquisitionOptions(
+                        truth_log=tmp_path / "truth.jsonl"
+                    ),
+                )
+            ) as source,
+            PreparationCache[bytes]().reuse_scope() if drifting else nullcontext(),
+        ):
+            cancel = Event()
+            cancel.set()
+            session = source.open_acquire(first)
+            with pytest.raises(Cancelled):
+                session.sample_round(snapshot(), 0, cancel=cancel)
+            failed = source.open_acquire(replace(first, sequence=7))
+            broken = Mock(spec=Event)
+            broken.is_set.side_effect = RuntimeError("failed cancellation query")
+            with pytest.raises(RuntimeError, match="failed cancellation query"):
+                failed.sample_round(snapshot(), 0, cancel=broken)
+            draw(source, replace(first, sequence=8))
+            periods = [e for e in trace.events if e["product"] == "period"]
+            assert periods and all(e["status"] == "build" for e in periods)
+            draw(source, second)
+            later = [e for e in trace.events if e["product"] == "period"][
+                len(periods) :
+            ]
+            assert later
+            assert all(e["status"] == ("build" if drifting else "hit") for e in later)
+    finally:
+        current_trace.reset(token)
+
+
+@pytest.mark.parametrize("rebuild", [False, True])
+def test_cached_and_rebuilt_small_acquires_keep_their_route_after_a_large_one(
+    rebuild, shaped_template, monkeypatch
+):
+    shaped = shaped_template
     small = request(templates=(shaped,))
     large = replace(
         small,

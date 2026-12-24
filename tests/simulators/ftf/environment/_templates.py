@@ -152,6 +152,24 @@ def settings():
     )
 
 
+def drift_settings(*, sigma: float = 0.3):
+    document = settings().model_dump(mode="json")
+    for loop in ("f1", "coupler", "f2"):
+        document["chip"][loop].update(q_cap=1e6, aphi=1e-6)
+        if loop != "coupler":
+            document["chip"][loop].update(xqp=1e-7, q_ind=1e8)
+    document["drift"] = {
+        loop: {
+            name: {"sigma": sigma, "tau_s": 10.0}
+            for name in (
+                ("q_cap", "aphi") if loop == "coupler" else ("q_cap", "xqp", "aphi")
+            )
+        }
+        for loop in ("f1", "coupler", "f2")
+    }
+    return parse_ftf(document).with_telemetry(enabled=False)
+
+
 def snapshot(value: float = 0.2) -> EnvironmentSnapshot:
     return EnvironmentSnapshot("ftf-v2", "synthetic", (("bias", value),))
 

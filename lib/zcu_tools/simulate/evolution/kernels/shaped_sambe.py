@@ -8,7 +8,7 @@ from time import perf_counter
 import numpy as np
 from numpy.typing import NDArray
 
-from ..._reuse import current_store, numeric_key
+from ..._reuse import numeric_key
 from ...compilation import warmup_njit
 from ...rebuild import fingerprint
 from .._carrier_plan import SAMBE_MAX_SUBDIVISIONS, ramp_families_for_rows
@@ -158,7 +158,7 @@ class _SpectralFamily:
         self.bound = bound
         self.step = step
         self.errors: dict[int, float] = {}
-        self.compact: dict[int, CompactPolynomial] = {}
+        self._compact: dict[int, CompactPolynomial] = {}
         self.polynomials: dict[
             tuple[int, int], tuple[NDArray[np.complex128], float, float]
         ] = {}
@@ -250,6 +250,13 @@ class _SpectralFamily:
             coefficients.setflags(write=False)
             self.polynomials[orders] = coefficients, interpolation, ratio
         return self.polynomials[orders]
+
+    def compact(self, coefficients: NDArray[np.complex128]) -> CompactPolynomial:
+        """Share the compact form of a dense polynomial retained by this family."""
+        index = id(coefficients)
+        if index not in self._compact:
+            self._compact[index] = CompactPolynomial.from_dense(coefficients)
+        return self._compact[index]
 
 
 @dataclass(frozen=True)
@@ -424,9 +431,6 @@ def _build_period(
     if ratio > 0.25 or interpolation * cycles > budget / 8:
         nodes = 8
         coefficients, interpolation, _ = family.polynomial((nodes, modes))
-    compact = family.compact
-    if id(coefficients) not in compact:
-        compact[id(coefficients)] = CompactPolynomial.from_dense(coefficients)
     estimate = (error + interpolation) * cycles
     bath_step = bath.lab_step(model, step / 2)
     direct = prepare_models([model], include_transfer=True)
@@ -441,7 +445,7 @@ def _build_period(
         min(budget, 1e-8),
         f,
         bound,
-        compact[id(coefficients)],
+        family.compact(coefficients),
         bath_step,
         m,
         block,
@@ -575,32 +579,42 @@ class ShapedSambeKernel:
             family_plan = planned[index]
             m = family_plan.subdivisions
             bath = cached_secular_bath(source, model.level)
-            # A carrier grid can change coefficients at the same frequency.
-            # Only admit plans with no interpolation groups.
-            store = (
-                current_store.get() if not context.work_plan.carrier_families else None
-            )
+            store = context.work_plan.products
             identity = None
             period = None
-            if store is not None:
+            if store is None:
+                reason = "no_scope"
+            elif not store.enabled:
+                reason = "disabled"
+            elif context.work_plan.carrier_families:
+                # A carrier grid can change coefficients at the same frequency.
+                reason = "carrier_grid"
+            else:
                 # The half step uses the unshifted bath, not just the shifted model.
-                identity = numeric_key(
-                    (
-                        SEGMENT_NUMERIC_VERSION,
-                        self.revision,
-                        key.tobytes(),
-                        model,
-                        source.model(model.level),
-                        budget,
-                        m,
-                    )
+                inputs = (
+                    SEGMENT_NUMERIC_VERSION,
+                    self.revision,
+                    key.tobytes(),
+                    model,
+                    source.model(model.level),
+                    budget,
+                    m,
                 )
-                period = store.get(_Period, identity)
+                try:
+                    identity = numeric_key(inputs)
+                except (TypeError, ValueError, OverflowError, RecursionError):
+                    # Unencodable model extensions are still valid for direct builds.
+                    reason = "opaque_input"
+                else:
+                    period = store.get(_Period, identity)
+                    reason = "miss" if period is None else "same_input"
             hit = period is not None
             if period is None:
                 period = _build_period(key, model, bath, family_plan, context, families)
                 if store is not None and identity is not None:
-                    store.put(identity, period)
+                    store.put(
+                        identity, period, trace.trace if trace is not None else None
+                    )
             entries.append(period.entry)
             errors.append(period.error)
             models.append(model)
@@ -614,7 +628,8 @@ class ShapedSambeKernel:
                     "hit" if hit else "build",
                     key=fingerprint(identity) if identity is not None else None,
                     seconds=elapsed,
-                    reason="guard_local" if consumers is not None else "prepare",
+                    reason=reason,
+                    stage="guard_local" if consumers is not None else "prepare",
                     timelines=timelines.tolist(),
                     evolve=trace.index,
                     points=np.unique(trace.points[timelines]).tolist(),

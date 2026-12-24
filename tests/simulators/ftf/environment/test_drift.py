@@ -18,10 +18,10 @@ from zcu_tools.utils.clock import ExperimentClock
 from tests.core._simulation import TIME_BASE
 from tests.program._profiles import profile_soccfg
 from tests.simulators.ftf.environment._templates import (
+    drift_settings,
     expect_statistics,
     herald_template,
     request,
-    settings,
     snapshot,
     template,
 )
@@ -70,24 +70,6 @@ def test_projective_rounds_keep_acquisition_effective_losses_and_facts(tmp_path)
         assert len((tmp_path / "truth.jsonl").read_text().splitlines()) == 3
     finally:
         source.close()
-
-
-def drift_settings(*, sigma: float = 0.3):
-    document = settings().model_dump(mode="json")
-    for loop in ("f1", "coupler", "f2"):
-        document["chip"][loop].update(q_cap=1e6, aphi=1e-6)
-        if loop != "coupler":
-            document["chip"][loop].update(xqp=1e-7, q_ind=1e8)
-    document["drift"] = {
-        loop: {
-            name: {"sigma": sigma, "tau_s": 10.0}
-            for name in (
-                ("q_cap", "aphi") if loop == "coupler" else ("q_cap", "xqp", "aphi")
-            )
-        }
-        for loop in ("f1", "coupler", "f2")
-    }
-    return parse_ftf(document).with_telemetry(enabled=False)
 
 
 @contextmanager
