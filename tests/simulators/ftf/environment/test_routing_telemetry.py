@@ -21,7 +21,7 @@ from zcu_tools.simulate import photon_transitions
 from zcu_tools.simulate.adc import ConditionalReadout, PreparedStatistics
 from zcu_tools.simulate.numeric_cache import NumericCache
 from zcu_tools.simulators.ftf.config import parse_ftf
-from zcu_tools.simulators.ftf.environment import ftf, runtime
+from zcu_tools.simulators.ftf.environment import FTFAcquisitionOptions, ftf, runtime
 from zcu_tools.simulators.ftf.environment import template as environment_template
 from zcu_tools.simulators.ftf.environment.runtime import FTFSource
 from zcu_tools.simulators.ftf.physics import CavityDrive
@@ -421,6 +421,7 @@ def test_only_fixed_loss_acquires_share_adc_coupling(tmp_path: Path, drifting: b
         base.model_copy(update={"numerics": numeric}),
         soccfg=profile_soccfg("ftf"),
         time_scale=0,
+        acquisition=FTFAcquisitionOptions(truth_log=tmp_path / "truth.jsonl"),
     )
     try:
         readout = PulseReadoutCfg(
@@ -445,13 +446,15 @@ def test_only_fixed_loss_acquires_share_adc_coupling(tmp_path: Path, drifting: b
         env.close()
 
     path = next((tmp_path / "rebuild").glob("*.jsonl"))
-    stages = [
-        event["stage"]
-        for row in path.read_text().splitlines()
-        for event in json.loads(row)["events"]
-        if event["product"] == "coupling"
-    ]
-    assert stages == ["solve", "line", "solve" if drifting else "shared", "line"]
+    rows = [json.loads(row) for row in path.read_text().splitlines()]
+    assert len(rows) == 2
+    for row, first in zip(
+        rows, ("solve", "solve" if drifting else "shared"), strict=True
+    ):
+        assert not row["truncated"]
+        assert [
+            event["stage"] for event in row["events"] if event["product"] == "coupling"
+        ] == [first, "line"]
 
 
 def test_acquire_trace_links_preparation_reuse(tmp_path: Path):

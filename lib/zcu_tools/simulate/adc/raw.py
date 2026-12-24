@@ -138,8 +138,9 @@ class RawPlanOwner:
     bind. It calls retire when the current batch is discarded or the acquire
     ends, independently of any source preparation cache. Optional cache shares
     only noiseless tables with other live owners in the same environment.
-    Pass that environment's coupling_store only for fixed-loss FTF to also
-    share guarded driven solutions. Otherwise coupling stays batch-local.
+    For fixed-loss FTF, pass the same environment's coupling_store to reuse
+    guarded driven solutions on the single-ADC flat chain's shared line.
+    Other observers and owners without a store solve on their own lines.
     """
 
     def __init__(
@@ -177,7 +178,8 @@ class RawPlanOwner:
         """Drop the current plans; already delivered sources can still draw cold.
 
         Idempotent. Late builds cannot refill the retired generation, and a
-        subsequent bind starts cold even for the same prepared object.
+        subsequent bind starts a new batch memo even for the same prepared
+        object. Shared event tables and driven solutions can still be reused.
         """
         with self._lock:
             if self._active is not None:

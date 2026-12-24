@@ -1,15 +1,16 @@
 """Flat single-ADC chain raw: sums against every sample, and exact table reuse."""
 
 from dataclasses import replace
-from sys import getsizeof
+from threading import Event
 
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from zcu_tools.simulate import adc
 from zcu_tools.simulate._reuse import ReuseStore
-from zcu_tools.simulate.boundary import SamplingIdentity
+from zcu_tools.simulate.boundary import Cancelled, SamplingIdentity
 from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+from zcu_tools.simulators.preparation_cache import owned_bytes
 
 from tests.simulate.adc._integrated import model
 
@@ -19,12 +20,12 @@ _DISTANT_NS = -(2.0**70)
 
 
 def test_coupling_reuse_distinguishes_line_hits_and_exact_driven_inputs():
-    store = ReuseStore(2**20, getsizeof)
+    store = ReuseStore(2**20, owned_bytes)
     identity = SamplingIdentity(61)
 
     def draw(line, frequency, duration):
-        grid = adc.SampleGrid(np.array([8.0, 12.0, 17.0]), 6.003)
-        pulse = adc.ReadoutPulse(5.0, duration, 0.8 + 0.2j, frequency)
+        grid = adc.SampleGrid(np.arange(8.0, duration, 4.0), 6.003)
+        pulse = adc.ReadoutPulse(5.0, 65.0, 0.8 + 0.2j, frequency)
         events = tuple(
             adc.ReadoutEvent((replace(pulse, phase_rad=phase),), (grid,))
             for phase in (0.2, -0.1)
@@ -68,6 +69,44 @@ def test_coupling_reuse_distinguishes_line_hits_and_exact_driven_inputs():
     store.resize(1)
     assert draw(model(), 6.007, 45) == cold
     assert draw(model(), 6.007, 45) == cold
+
+
+def test_coupling_lru_keeps_recent_solve_and_cancelled_draw_can_retry():
+    store = ReuseStore(4096, owned_bytes)
+
+    def draw(frequency, *, interrupt=False):
+        pulse = adc.ReadoutPulse(5.0, 65.0, 0.8 + 0.2j, frequency)
+        grid = adc.SampleGrid(np.array([8.0, 12.0, 17.0]), 6.003)
+        event = adc.ReadoutEvent((pulse,), (grid,))
+        chain, batches = _inputs(model(), (event,), np.array([1.0, 0, 0]))
+        prepared = adc.PreparedRawShots(chain, batches, reps=2)
+        expected = prepared.bind(_IDENTITY).materialize(2, 0)[0]
+        owner = adc.RawPlanOwner(coupling_store=store)
+        raw = owner.bind(prepared, _IDENTITY)
+        trace = RebuildTrace()
+        token = current_trace.set(trace)
+        try:
+            cancel = Event()
+            if interrupt:
+                cancel.set()
+                with pytest.raises(Cancelled):
+                    raw.materialize_cancellable(2, 0, cancel=cancel)
+                cancel.clear()
+            actual = raw.materialize_cancellable(2, 0, cancel=cancel)[0]
+        finally:
+            current_trace.reset(token)
+            owner.retire()
+        assert_array_equal(actual, expected)
+        return [e.get("stage") for e in trace.events if e["product"] == "coupling"]
+
+    assert draw(6.001) == ["solve"]
+    assert draw(6.002) == ["solve"]
+    # Keep the first key hot while enough distinct drives displace the second.
+    for i in range(3, 19):
+        assert draw(6.001) == ["shared"]
+        assert draw(6.0 + i / 1000) == ["solve"]
+    assert draw(6.001, interrupt=True) == ["shared"]
+    assert draw(6.002) == ["solve"]
 
 
 def _line(frequencies, rates, receiver):

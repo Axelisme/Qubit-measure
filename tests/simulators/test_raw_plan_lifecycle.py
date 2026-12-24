@@ -4,6 +4,7 @@ from dataclasses import replace
 from importlib import import_module
 from threading import Event
 
+import numpy as np
 import pytest
 from zcu_tools.program.acquisition import StoppedPartialAcquireError
 from zcu_tools.program.v2 import TimelineBuilder
@@ -11,11 +12,15 @@ from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
 from zcu_tools.program.v2.simulation import AcquireOutcome, IntegratedRound
 from zcu_tools.program.v2.simulation.compiled import build_compiled_request
+from zcu_tools.simulate import adc
 from zcu_tools.simulate.adc import ReadoutPulse
-from zcu_tools.simulate.boundary import RoundRequest
+from zcu_tools.simulate.boundary import RoundRequest, SamplingIdentity
+from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+from zcu_tools.simulators.preparation_cache import PreparationCache
 from zcu_tools.simulators.telemetry import TelemetrySettings
 
 from tests.program._profiles import profile_soccfg
+from tests.simulate.adc._integrated import model
 from tests.simulators._engine import EngineDouble, controlled_engine
 from tests.simulators.ftf.environment._templates import settings as ftf_settings
 from tests.simulators.single_fluxonium.environment._inputs import (
@@ -212,6 +217,39 @@ def test_new_preparation_reclaims_space_from_warm_adc_tables(
     cache.max_bytes = 2**24
     assert draw() == (expected, True)
     assert draw() == (expected, False)
+
+
+@pytest.mark.parametrize("raw_environment", ["ftf"], indirect=True)
+def test_ftf_coupling_is_environment_local_and_released_on_close(raw_environment):
+    _, source, _ = raw_environment
+    cache = source.preparation_cache
+    budget = cache.max_bytes
+    line = model()
+    pulse = ReadoutPulse(5.0, 65.0, 0.8 + 0.2j, 6.007)
+    grid = adc.SampleGrid(np.array([8.0, 12.0, 17.0]), 6.003)
+    event = adc.ReadoutEvent((pulse,), (grid,))
+    content = adc.ReadoutBatch(line, ((event,),), np.array([0]))
+    chain = adc.ProjectionChain(np.array([1.0, 0, 0]), line.rates_per_ns, (), ())
+    prepared = adc.PreparedRawShots(chain, {0: content}, reps=2)
+
+    def draw(environment_cache):
+        owner = environment_cache.raw_plan_owner(reuse_coupling=True)
+        trace = RebuildTrace()
+        token = current_trace.set(trace)
+        try:
+            owner.bind(prepared, SamplingIdentity(61)).materialize(2, 0)
+        finally:
+            current_trace.reset(token)
+            owner.retire()
+        return [e.get("stage") for e in trace.events if e["product"] == "coupling"]
+
+    assert draw(cache) == ["solve"]
+    assert draw(PreparationCache[bytes]()) == ["solve"]
+    assert draw(cache) == ["shared"]
+    source.close()
+    # Restore capacity on the detached cache to distinguish eviction from bypass.
+    cache.max_bytes = budget
+    assert draw(cache) == ["solve"]
 
 
 def shot_bytes(result, request: RoundRequest) -> dict[int, bytes]:

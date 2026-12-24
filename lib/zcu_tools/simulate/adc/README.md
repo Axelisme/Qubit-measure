@@ -117,7 +117,7 @@ FTF 或[單腔後端](../../simulators/single_fluxonium/environment/README.md#�
 
 同批的單 ADC flat chain 共用同一模型的[腔場矩陣與模態分解](_raw_line.py)。Detuning 的型別與位元相同才重用 driven solve，最多保留 128 組。
 
-固定損耗的 FTF 用 [PreparationCache.raw_plan_owner](../../simulators/README.md#preparation-cache) 把同一環境的一般成果快取傳給 `RawPlanOwner(coupling_store=...)`。線路內查無結果時，ADC 才按線路矩陣、輸入耦合、相對驅動角頻率與求解版本精確查找。版本涵蓋求解策略和安全門檻。命中時一併取出耦合解和逐態安全遮罩，不安全態仍用 phi1。換窗長或振幅不必重算。無法判等、沒傳快取或容量不足就直接求解。退役後不再查找或回填，晚完成的求解也不回填。
+只有上述單 ADC flat chain 候選的共用線路能跨取數重用驅動耦合解。一般觀察器仍各自求解。固定損耗的 FTF 用 [PreparationCache.raw_plan_owner](../../simulators/README.md#preparation-cache) 把同一環境的一般成果快取傳給 `RawPlanOwner(coupling_store=...)`。線路內查無結果時，ADC 才按線路矩陣、輸入耦合、相對驅動角頻率與求解版本精確查找。版本涵蓋求解策略和安全門檻。命中時一併取出耦合解和逐態安全遮罩，不安全態仍用 phi1。換窗長或振幅不必重算。無法判等、沒傳快取或容量不足就直接求解。退役後不再查找或回填，晚完成的求解也不回填。
 
 跳躍後殘留的腔場查 memory table。每格是從該樣點到讀窗結尾的和，以該樣點的時刻為準。求一段跳躍時，兩端都只向後衰減，所以殘留腔場這一項的誤差不隨讀窗變長而放大。准入因此不看讀窗長度，加噪後接近 half-integer 也不重算。這張表只在使用這條線的共用模態基底時重用。相鄰樣點的時間差、按原絕對時間計算的各點解調因子都須逐位相同。重用索引的鍵與表合計上限 16 MiB，滿額後新格點各自建表。
 
