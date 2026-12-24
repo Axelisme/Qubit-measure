@@ -42,7 +42,6 @@ from zcu_tools.gui.session.context_types import (
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.program.v2.modules import PulseCfg as NativePulseCfg
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -92,12 +91,8 @@ def waveform_env(length: float = 0.1) -> FormEnv:
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
-                components={
-                    "Q": ComponentLibrary(
-                        waveforms={"flat": ConstWaveformCfg(length=length)}
-                    )
-                },
+                format_version="3.0",
+                components={"Q": {"flat": ConstWaveformCfg(length=length)}},
             )
         )
     )
@@ -112,19 +107,19 @@ def expect_object(value: JsonValue) -> dict[str, JsonValue]:
 def test_captured_waveform_key_is_a_unique_valid_option_and_stays_a_key() -> None:
     form = form_adapter.module_form(PulseSpec)
     env = waveform_env()
-    spec = PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q.waveforms.flat")
+    spec = PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q.flat")
     state = FormState(form.input_from_spec(spec, env))
     current = state.input.data["waveform"]
 
     options = form.model.options(env).get(("waveform",), ())
     matching = [option for option in options if option.matches(current)]
-    assert [option.label for option in matching] == ["Q.waveforms.flat"]
-    assert matching[0].value == current == {"kind": "ref", "name": "Q.waveforms.flat"}
+    assert [option.label for option in matching] == ["Q.flat"]
+    assert matching[0].value == current == {"kind": "ref", "name": "Q.flat"}
     target = state.describe(("waveform",), env).target
     assert target is not None and target.options is not None
     assert target.selected is not None
     assert target.options[target.selected].value == current
-    assert result_spec(form, state, env).waveform == "Q.waveforms.flat"
+    assert result_spec(form, state, env).waveform == "Q.flat"
     assert state.input.data["waveform"] == current
 
 
@@ -133,7 +128,7 @@ def test_waveform_options_keep_all_inline_kinds_with_branch_fields() -> None:
     env = waveform_env()
     options = form.model.options(env).get(("waveform",), ())
     assert [option.label for option in options] == [
-        "Q.waveforms.flat",
+        "Q.flat",
         "Inline: const",
         "Inline: cosine",
         "Inline: gauss",
@@ -154,7 +149,7 @@ def test_waveform_options_keep_all_inline_kinds_with_branch_fields() -> None:
 def test_waveform_key_command_copies_once_and_disconnects_from_later_sources() -> None:
     form = form_adapter.module_form(PulseSpec)
     env = waveform_env()
-    spec = PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q.waveforms.flat")
+    spec = PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q.flat")
     state = FormState(form.input_from_spec(spec, env))
     key = next(
         option
@@ -175,7 +170,7 @@ def test_waveform_key_command_copies_once_and_disconnects_from_later_sources() -
     }
     assert notifications == ["changed"]
     assert env.library is not None
-    assert env.library.waveform_spec("Q.waveforms.flat").model_dump() == {
+    assert env.library.waveform_spec("Q.flat").model_dump() == {
         "style": "const",
         "length": 0.1,
     }
@@ -193,7 +188,7 @@ class UnreadableWaveformLibrary(LibrarySnapshot):
 def test_waveform_command_source_failure_keeps_input_and_emits_nothing() -> None:
     form = form_adapter.module_form(PulseSpec)
     env = waveform_env()
-    spec = PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q.waveforms.flat")
+    spec = PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q.flat")
     state = FormState(form.input_from_spec(spec, env))
     key = next(
         option
@@ -397,7 +392,7 @@ def test_flat_readout_edits_generator_and_adc_without_expanding_waveform_key() -
             ("gain",): 0.3,
             ("ro_length",): 1.5,
             ("trig_offset",): 0.2,
-            ("waveform",): {"kind": "ref", "name": "Q.waveforms.ramp"},
+            ("waveform",): {"kind": "ref", "name": "Q.ramp"},
         },
         env,
     )
@@ -406,7 +401,7 @@ def test_flat_readout_edits_generator_and_adc_without_expanding_waveform_key() -
 
     assert (cfg.gen_ch, cfg.ro_ch, cfg.freq, cfg.gain) == (2, 4, 525.0, 0.3)
     assert (cfg.ro_length, cfg.trig_offset) == (1.5, 0.2)
-    assert cfg.waveform == "Q.waveforms.ramp"
+    assert cfg.waveform == "Q.ramp"
     assert cfg.metadata == {}
     assert source == writeback_proposal()
 
@@ -648,7 +643,7 @@ def creation_templates() -> dict[str, TemplateDef]:
         "reset": TemplateDef(
             PulseResetSpec,
             "Synthetic reset",
-            {"pulse_cfg": Slot("Q.pulses.probe")},
+            {"pulse_cfg": Slot("Q.probe")},
         ),
     }
 
@@ -660,8 +655,8 @@ def creation_env(
     library = LibrarySnapshot(
         ModuleLibraryDocument(
             format="zcu.module-library",
-            format_version="2.0",
-            components={"Q": ComponentLibrary(pulses={"probe": library_entry()})},
+            format_version="3.0",
+            components={"Q": {"probe": library_entry()}},
         )
     )
     parameters = DocumentSetCapture(
@@ -734,7 +729,7 @@ def test_template_input_is_fresh_and_round_trips_to_persistent_spec(
     assert dict(creation_templates[template_id].seeds) == seeds_before
     assert env.parameters is not None and env.parameters.document() == point_before
     assert env.library is not None
-    assert env.library.module_spec("Q.pulses.probe").model_dump() == library_before
+    assert env.library.module_spec("Q.probe").model_dump() == library_before
 
 
 @pytest.mark.parametrize("expression", ["1 / 0", "'not a number'", "$missing.value"])
@@ -842,8 +837,8 @@ def test_template_input_slot_keeps_bound_key(
     env = creation_env()
     input = form.template_input(Template("reset"), creation_templates, env)
     cfg = result_spec(form, FormState(input), env)
-    assert input.data["pulse_cfg"] == {"kind": "ref", "name": "Q.pulses.probe"}
-    assert cfg.pulse_cfg == "Q.pulses.probe"
+    assert input.data["pulse_cfg"] == {"kind": "ref", "name": "Q.probe"}
+    assert cfg.pulse_cfg == "Q.probe"
 
 
 @pytest.mark.parametrize(

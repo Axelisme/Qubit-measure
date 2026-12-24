@@ -17,4 +17,4 @@
 
 ## 寫回提案
 
-[`cz_gate_writeback_items`](cz_gate.py) 以來源 Run 的 gate 提出 `$coupler.gates.cz` 和 `$coupler.module.cz`。查該函式的 docstring 決定要替換的欄位、資產提案、初選和 note。位置、library key 與 slot 的關係見 [Two-qubit 持久名稱](../../two_qubit/README.md#two-qubit-持久名稱)。實際提交另依 [ADR-0008〈Writeback proposal 與提交〉](../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
+[`cz_gate_writeback_items`](cz_gate.py) 以來源 Run 的 gate 提出 `$coupler.cz` 和 `$coupler.module.cz`。查該函式的 docstring 決定要替換的欄位、資產提案、初選和 note。位置、library key 與 slot 的關係見 [Two-qubit 持久名稱](../../two_qubit/README.md#two-qubit-持久名稱)。實際提交另依 [ADR-0008〈Writeback proposal 與提交〉](../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。

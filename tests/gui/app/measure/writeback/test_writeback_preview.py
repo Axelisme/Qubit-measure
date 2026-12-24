@@ -264,7 +264,7 @@ def test_concrete_destination_does_not_use_alias_or_historical_point_fallback(se
         control.add_component(
             "coupler",
             kind,
-            {"module": {"cz_f2": "coupler.pulses.original"}},
+            {"module": {"cz_f2": "coupler.original"}},
             point=control.current_point_label(),
         )
         control.apply_aliases(
@@ -276,7 +276,7 @@ def test_concrete_destination_does_not_use_alias_or_historical_point_fallback(se
                 ParameterWriteback(
                     "coupler.module.cz_f2",
                     "Calibrated pulse slot",
-                    proposed_value="coupler.pulses.calibrated",
+                    proposed_value="coupler.calibrated",
                 )
             ],
             parameters=captured,
@@ -285,17 +285,17 @@ def test_concrete_destination_does_not_use_alias_or_historical_point_fallback(se
         try:
             initial = draft.preview_values(session_id="param-1")["param-1"]
             assert initial.actual_path == "coupler.module.cz_f2"
-            assert initial.current == "coupler.pulses.original"
-            assert initial.proposed == "coupler.pulses.calibrated"
+            assert initial.current == "coupler.original"
+            assert initial.proposed == "coupler.calibrated"
             control.set_parameter(
-                captured.target, "coupler.module.cz_f2", "coupler.pulses.updated"
+                captured.target, "coupler.module.cz_f2", "coupler.updated"
             )
             entry.new_point("b")
             control.use_point("b")
             control.add_component(
                 "other_coupler",
                 kind,
-                {"module": {"cz_f2": "other.pulses.decoy"}},
+                {"module": {"cz_f2": "other.decoy"}},
                 point=control.current_point_label(),
             )
             control.apply_aliases(
@@ -305,8 +305,8 @@ def test_concrete_destination_does_not_use_alias_or_historical_point_fallback(se
             refreshed = draft.preview_values()["param-1"]
             assert refreshed.actual_path == "coupler.module.cz_f2"
             assert refreshed.current is None
-            assert refreshed.proposed == "coupler.pulses.calibrated"
-            assert captured.value("coupler.module.cz_f2") == "coupler.pulses.original"
+            assert refreshed.proposed == "coupler.calibrated"
+            assert captured.value("coupler.module.cz_f2") == "coupler.original"
             assert capture_focus(control).target != captured.target
         finally:
             draft.teardown()
@@ -352,7 +352,7 @@ def test_values_follow_selected_point_retarget_edits_and_actual_current_values(s
 
 def test_module_preview_contains_complete_current_and_live_form_values(session):
     _entry, control, service = session
-    name = "Q1.pulses.target"
+    name = "Q1.target"
     control.set_module(
         capture_focus(control).target,
         name,
@@ -390,7 +390,7 @@ def test_item_preview_excludes_invalid_siblings_but_bulk_remains_strict(session)
     _entry, control, service = session
     proposals = []
     for suffix in ("a", "b"):
-        name = f"Q1.pulses.{suffix}"
+        name = f"Q1.{suffix}"
         control.set_module(
             capture_focus(control).target,
             name,

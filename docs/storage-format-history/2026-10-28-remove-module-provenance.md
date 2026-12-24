@@ -2,6 +2,8 @@
 
 # 移除模組來源
 
+本頁記錄 2026-10-28 當時的格式。Library 後來[升到 3.0](2026-12-24-library-names.md)，2.x 檔要先升級才能開啟，升級工具會移除舊的 `provenance`。
+
 2026-10-28 移除 `module_cfg.yaml` 的 per-leaf `provenance`。Library 容器維持 `format: zcu.module-library` 與 `format_version: '2.0'`。Point 與 global 的 opaque `metadata` 不受影響。
 
 ## 舊資料

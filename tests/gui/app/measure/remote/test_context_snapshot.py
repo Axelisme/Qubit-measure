@@ -131,14 +131,10 @@ def test_snapshot_returns_complete_native_documents_without_materializing_assets
         draft.set_meta("general.ext.nested.trace", {"stderr": [0.1, 0.2]})
     library = entry.library("base")
     with library.edit() as draft:
-        draft.set_waveform(
-            "Q1.waveforms.arbitrary", ArbWaveformCfg(data="missing_asset")
-        )
+        draft.set_waveform("Q1.arbitrary", ArbWaveformCfg(data="missing_asset"))
         draft.set_module(
-            "Q1.pulses.pi",
-            PulseSpec(
-                ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q1.waveforms.arbitrary"
-            ),
+            "Q1.pi",
+            PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q1.arbitrary"),
         )
     application.result("point.use", {"label": "base"})
     captured = capture_focus(context)
@@ -165,7 +161,7 @@ def test_snapshot_returns_complete_native_documents_without_materializing_assets
     assert "provenance" not in wire_library
     # The asset was never created: a full Spec read must still succeed.
     with pytest.raises(ArbWaveformError):
-        _ = captured.library.get_waveform("Q1.waveforms.arbitrary").length
+        _ = captured.library.get_waveform("Q1.arbitrary").length
 
 
 def test_empty_snapshot_fails_without_unlocking_context(
@@ -401,22 +397,19 @@ def test_snapshot_library_path_reads_only_selected_spec_fields(
         LibraryContent(
             {
                 "format": "zcu.module-library",
-                "format_version": "2.0",
+                "format_version": "3.0",
                 "components": {
                     "Q1": {
-                        "pulses": {
-                            "pi": {
-                                "ch": 0,
-                                "nqz": 1,
-                                "freq": 100.0,
-                                "metadata": {"fit.r2": 0.99, "fit": {"r2": 0.1}},
-                                "gain": "bad gain",
-                                "waveform": "missing",
-                            }
+                        "pi": {
+                            "type": "pulse",
+                            "ch": 0,
+                            "nqz": 1,
+                            "freq": 100.0,
+                            "metadata": {"fit.r2": 0.99, "fit": {"r2": 0.1}},
+                            "gain": "bad gain",
+                            "waveform": "missing",
                         },
-                        "waveforms": {
-                            "broken": {"style": "const", "length": "bad length"}
-                        },
+                        "broken": {"style": "const", "length": "bad length"},
                     }
                 },
             }
@@ -435,7 +428,7 @@ def test_snapshot_library_path_reads_only_selected_spec_fields(
     assert (
         application.result(
             "context.snapshot",
-            {"path": ["library", "components", "Q1", "pulses", "pi", "freq"]},
+            {"path": ["library", "components", "Q1", "pi", "freq"]},
         )["value"]
         == 100.0
     )
@@ -443,7 +436,6 @@ def test_snapshot_library_path_reads_only_selected_spec_fields(
         "library",
         "components",
         "Q1",
-        "pulses",
         "pi",
         "metadata",
         "fit.r2",
@@ -452,9 +444,8 @@ def test_snapshot_library_path_reads_only_selected_spec_fields(
     assert selected["path"] == metadata_path
     assert selected["value"] == 0.99
     for path in (
-        ["library", "components", "Q1", "pulses", "pi", "gain"],
-        ["library", "components", "Q1", "pulses", "pi"],
-        ["library", "components", "Q1", "pulses"],
+        ["library", "components", "Q1", "pi", "gain"],
+        ["library", "components", "Q1", "pi"],
         ["library", "components", "Q1"],
         ["library"],
     ):
@@ -465,7 +456,7 @@ def test_snapshot_library_path_reads_only_selected_spec_fields(
     invalid = snapshot_mapping(
         application.rpc(
             "context.snapshot",
-            {"path": ["library", "components", "Q1", "pulses", "missing", "freq"]},
+            {"path": ["library", "components", "Q1", "missing", "freq"]},
         )["error"]
     )
     assert invalid["code"] == ErrorCode.INVALID_PARAMS

@@ -21,7 +21,7 @@ def library_path(tmp_path: Path) -> Path:
     """Create empty library YAML and return its path."""
     path = tmp_path / "library.yaml"
     path.write_text(
-        "format: zcu.module-library\nformat_version: '2.0'\n", encoding="utf-8"
+        "format: zcu.module-library\nformat_version: '3.0'\n", encoding="utf-8"
     )
     return path
 
@@ -62,7 +62,7 @@ def test_readout_classifier_survives_library_edit_and_reopen(
                 **raw,
                 "freq": 700.0,
                 "gain": 0.2,
-                "waveform": "Q1.waveforms.base",
+                "waveform": "Q1.base",
                 "ro_ch": 1,
                 "classifier": classifier,
             }
@@ -82,16 +82,13 @@ def test_readout_classifier_survives_library_edit_and_reopen(
     )
     library = ModuleLibrary(library_path)
     with library.edit() as draft:
-        draft.set_module("Q1.readout.calibrated", spec)
+        draft.set_module("Q1.calibrated", spec)
 
     reopened = ModuleLibrary(library_path).snapshot()
-    assert reopened.module_spec("Q1.readout.calibrated") == spec
-    assert (
-        reopened.entry_value("Q1.readout.calibrated", kind="module")
-        == spec.model_dump()
-    )
+    assert reopened.module_spec("Q1.calibrated") == spec
+    assert reopened.entry_value("Q1.calibrated", kind="module") == spec.model_dump()
     saved = YAML(typ="safe").load(library_path.read_text())
-    saved_readout = saved["components"]["Q1"]["readout"]["calibrated"]
+    saved_readout = saved["components"]["Q1"]["calibrated"]
     saved_classifier = (
         saved_readout["classifier"]
         if family == "pulse"
@@ -110,7 +107,7 @@ def test_uncalibrated_library_preserves_old_readout_fields_on_unrelated_edit(
             "nqz": 1,
             "freq": 700.0,
             "gain": 0.2,
-            "waveform": "Q1.waveforms.base",
+            "waveform": "Q1.base",
             "ro_ch": 1,
             "ro_length": 1.5,
         },
@@ -128,8 +125,8 @@ def test_uncalibrated_library_preserves_old_readout_fields_on_unrelated_edit(
         json.dumps(
             {
                 "format": "zcu.module-library",
-                "format_version": "2.0",
-                "components": {"Q1": {"readout": old_readouts}},
+                "format_version": "3.0",
+                "components": {"Q1": old_readouts},
             }
         ),
         encoding="utf-8",
@@ -137,8 +134,8 @@ def test_uncalibrated_library_preserves_old_readout_fields_on_unrelated_edit(
     original = library_path.read_bytes()
     library = ModuleLibrary(library_path)
     assert library_path.read_bytes() == original
-    pulse_spec = library.snapshot().module_spec("Q1.readout.pulse")
-    mux_spec = library.snapshot().module_spec("Q1.readout.mux")
+    pulse_spec = library.snapshot().module_spec("Q1.pulse")
+    mux_spec = library.snapshot().module_spec("Q1.mux")
     assert isinstance(pulse_spec, PulseReadoutSpec)
     assert isinstance(mux_spec, MuxReadoutSpec)
     assert pulse_spec.classifier is None
@@ -146,9 +143,10 @@ def test_uncalibrated_library_preserves_old_readout_fields_on_unrelated_edit(
 
     with library.edit() as draft:
         draft.set_module(
-            "Q1.pulses.pi",
-            PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q1.waveforms.base"),
+            "Q1.pi",
+            PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q1.base"),
         )
 
     saved = YAML(typ="safe").load(library_path.read_text())
-    assert saved["components"]["Q1"]["readout"] == old_readouts
+    assert saved["components"]["Q1"].pop("pi")["type"] == "pulse"
+    assert saved["components"]["Q1"] == old_readouts

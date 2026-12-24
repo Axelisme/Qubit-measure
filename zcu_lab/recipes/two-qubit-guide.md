@@ -25,10 +25,10 @@ If the adapter's Reset supports `reset/mux_herald`, first [create one in the lib
 Herald and terminal readout use the same full mux readout. The module's `keep` uses the original tone positions, not ADC numbers.
 For example, if the two qubits are at tone positions 0 and 1, `keep: {'0': g, '1': g}` keeps only shots where both were classified as g.
 
-If you saved the module as `CouplerA.reset.cz_herald`, use this override to select the actual library key:
+If you saved the module as `CouplerA.cz_herald`, use this override to select the actual library key:
 
 ```json
-{"overrides": [{"path": ["reset"], "select": "CouplerA.reset.cz_herald"}]}
+{"overrides": [{"path": ["reset"], "select": "CouplerA.cz_herald"}]}
 ```
 
 `select: null` clears a Reset that allows null. Selecting herald reset does not change the adapter.
@@ -68,7 +68,7 @@ The report uses the fields from the [full-turn fit](../v2/two_qubit/cz_amplitude
 `offset` and `contrast` describe the return probability curve at multiplier 0. `fit_quality` passes through the fit diagnostics.
 If the fit cannot report a full turn, `scale` is null and `reason` explains why. The report keeps any finite fit diagnostics that are still available.
 
-If the fit finds a full turn, Primary proposes a full gate at `$coupler.gates.cz`, multiplying only the two pulses' gains by `scale`. A second row points `$coupler.module.cz` to it. Select both rows to let downstream experiments use the updated gate.
+If the fit finds a full turn, Primary proposes a full gate at `$coupler.cz`, multiplying only the two pulses' gains by `scale`. A second row points `$coupler.module.cz` to it. Select both rows to let downstream experiments use the updated gate.
 Check the [proposal destinations and apply rules](../v2/two_qubit/cz_amplitude/guide.md#next-step) before answering.
 
 ## two_qubit_local_z
@@ -82,7 +82,7 @@ The report's `qubit1` and `qubit2` each have `intercept_deg`, `slope_deg`, `corr
 `slope_deg` and its 1σ uncertainty `slope_error_deg` are both per CZ gate. `correction_deg` is the negative slope without rewrapping.
 The top-level `fit_quality` is null. If the fit for either role is unavailable, its `reason` explains why and the recipe still reports the other role's result.
 
-The recipe prompts for writeback only if both fits produce a correction. The first row updates `$coupler.gates.cz`, keeping the component names and both pulses from the same Run and replacing only `correction_qubit1_deg` and `correction_qubit2_deg`. The second row points `$coupler.module.cz` to that gate. Select both rows together. See [how to read the fit](../v2/two_qubit/local_z/guide.md#read-the-figures) and [what the proposal contains](../v2/two_qubit/local_z/guide.md#next-step).
+The recipe prompts for writeback only if both fits produce a correction. The first row updates `$coupler.cz`, keeping the component names and both pulses from the same Run and replacing only `correction_qubit1_deg` and `correction_qubit2_deg`. The second row points `$coupler.module.cz` to that gate. Select both rows together. See [how to read the fit](../v2/two_qubit/local_z/guide.md#read-the-figures) and [what the proposal contains](../v2/two_qubit/local_z/guide.md#next-step).
 
 ## two_qubit_constructive_phase
 
@@ -96,7 +96,7 @@ Omitting fields keeps the Reset values: target ee, −180° to 180°, and 0.03 �
 `relative_phase_deg` reports the relative phase at the maximum fitted rate, in the turn nearest the middle of the scan. If the fit cannot identify a phase, this field is null and `reason` explains why.
 The top-level `fit_quality` passes through diagnostics for the interference fit to the squared rates. It does not report fit quality for individual pulse-length curves.
 
-If the fit identifies a phase, Primary proposes a full gate at `$coupler.gates.cz`, replacing only `pulse_qubit2.phase`. The new phase is the source Qubit1 phase plus the fitted relative phase. A second row points `$coupler.module.cz` to it. Select both rows together. See the [proposal destinations and apply rules](../v2/two_qubit/constructive_phase/guide.md#next-step).
+If the fit identifies a phase, Primary proposes a full gate at `$coupler.cz`, replacing only `pulse_qubit2.phase`. The new phase is the source Qubit1 phase plus the fitted relative phase. A second row points `$coupler.module.cz` to it. Select both rows together. See the [proposal destinations and apply rules](../v2/two_qubit/constructive_phase/guide.md#next-step).
 
 ## two_qubit_conditional_phase
 
@@ -122,7 +122,7 @@ Omitting named fields keeps the Reset values: target Qubit1, 1, 2 and 4 CZs, and
 ```
 
 `frequency_mhz` is the frequency at which each CZ adds a conditional phase of 180°, and `frequency_error_mhz` is its 1σ error from shot noise. `distance_deg` tells how far the curves are from 180° per CZ there. If there is [no frequency to trust](../v2/two_qubit/conditional_phase/guide.md#when-no-frequency-is-given), all three are null, `frequency_reason` says why, and the recipe does not prompt for writeback.
-If there is a frequency, Primary proposes a full gate at `$coupler.gates.cz`, replacing only the frequencies of the two pulses. A second row points `$coupler.module.cz` to it. [Check and select both rows together](../v2/two_qubit/conditional_phase/guide.md#next-step).
+If there is a frequency, Primary proposes a full gate at `$coupler.cz`, replacing only the frequencies of the two pulses. A second row points `$coupler.module.cz` to it. [Check and select both rows together](../v2/two_qubit/conditional_phase/guide.md#next-step).
 
 ## two_qubit_conditional_phase_heralded
 

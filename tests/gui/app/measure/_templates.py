@@ -40,7 +40,7 @@ TEMPLATES: dict[str, TemplateDef] = {
         "readout_rf",
     ),
     "reset": TemplateDef(
-        PulseResetSpec, "Pulse reset", {"pulse_cfg": "Q1.pulses.seed"}, "reset"
+        PulseResetSpec, "Pulse reset", {"pulse_cfg": "Q1.seed"}, "reset"
     ),
     "const": TemplateDef(ConstWaveformCfg, "Constant", {"length": 0.0}),
 }

@@ -32,7 +32,6 @@ from zcu_tools.mcp.measure import recipe_api as api
 from zcu_tools.program.v2 import SweepCfg
 from zcu_tools.program.v2.modules import PulseCfg
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -84,23 +83,19 @@ def form_owner() -> tuple[TabFormResource, Responder]:
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
+                format_version="3.0",
                 components={
-                    "Q": ComponentLibrary(
-                        pulses={
-                            "drive": PulseSpec(
-                                ch=1,
-                                nqz=1,
-                                freq=4100,
-                                gain=0.3,
-                                waveform="Q.waveforms.gauss",
-                            )
-                        },
-                        waveforms={
-                            "gauss": GaussWaveformCfg(length=0.8, sigma=0.2),
-                            "const": ConstWaveformCfg(length=0.1),
-                        },
-                    )
+                    "Q": {
+                        "drive": PulseSpec(
+                            ch=1,
+                            nqz=1,
+                            freq=4100,
+                            gain=0.3,
+                            waveform="Q.gauss",
+                        ),
+                        "gauss": GaussWaveformCfg(length=0.8, sigma=0.2),
+                        "const": ConstWaveformCfg(length=0.1),
+                    }
                 },
             )
         )
@@ -146,11 +141,11 @@ def test_select_and_command_follow_owner_options_and_captured_sources(
     @api.recipe("synthetic", "Use Form choices and explicit copy commands")
     async def synthetic(session: api.RecipeSession, inputs: Inputs) -> Report:
         tab = session.open_tab("synthetic")
-        tab.select("pulse", "Q.pulses.drive")
+        tab.select("pulse", "Q.drive")
         tab.command("pulse", "to_inline")
         assert tab.read("pulse.gain").value == 0.3
         assert tab.read("pulse.waveform").source == api.FormSource(
-            "Q.waveforms.gauss", "waveform", ()
+            "Q.gauss", "waveform", ()
         )
         tab.command("pulse.waveform", "to_inline")
         tab.command("pulse", "to_inline")
@@ -186,7 +181,7 @@ def test_read_dotted_paths_observes_nested_fields_and_original_list_indexes(
     async def synthetic(session: api.RecipeSession, inputs: Inputs) -> Report:
         tab = session.open_tab("synthetic")
         tab.set("tones.1.gain", 0.7)
-        tab.select("pulse", "Q.pulses.drive")
+        tab.select("pulse", "Q.drive")
         assert tab.read("tones.0.gain").value == 0.2
         assert tab.read("tones.1.gain").value == 0.7
         assert tab.read("pulse.waveform.sigma").value == 0.2
@@ -451,7 +446,7 @@ def test_apply_overrides_stops_on_owner_error_and_keeps_successful_prefix(
     _owner, respond = form_owner
     arguments = {
         "overrides": [
-            {"path": ["pulse"], "select": "Q.pulses.drive"},
+            {"path": ["pulse"], "select": "Q.drive"},
             {"path": ["pulse"], "command": "to_inline"},
             {"path": ["pulse", "gain"], "value": 0.7},
             {"path": ["tones", 1, "gain"], "value": 0.8},
@@ -508,7 +503,7 @@ def test_structured_overrides_cannot_replace_generated_selectors(
                 "overrides": [
                     {
                         "path": ["pulse"],
-                        "value": {"kind": "ref", "name": "Q.pulses.drive"},
+                        "value": {"kind": "ref", "name": "Q.drive"},
                     }
                 ],
             },

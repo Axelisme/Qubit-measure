@@ -94,9 +94,14 @@ def _projection_model(annotation: object, value: object) -> type[BaseModel] | No
                 raise ValueError(f"Unresolved projection schema: {reference}")
             seen.add(reference)
             schema = definitions[reference]
-        elif _tagged_schema(schema) and isinstance(schema["discriminator"], str):
+        elif _tagged_schema(schema) and not isinstance(schema["discriminator"], list):
+            discriminator = schema["discriminator"]
             try:
-                tag = projection_child(value, schema["discriminator"])
+                tag = (
+                    projection_child(value, discriminator)
+                    if isinstance(discriminator, str)
+                    else discriminator(value)
+                )
             except ProjectionPathError as exc:
                 raise ValueError(
                     f"Missing projection discriminator: {exc.segment}"

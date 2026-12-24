@@ -147,7 +147,7 @@ def pulse_workflow(workflow_rpc):
         def set_pulse(freq: float) -> None:
             context.set_module(
                 target,
-                "Q1.pulses.pi",
+                "Q1.pi",
                 PulseSpec(
                     ch=0,
                     nqz=1,
@@ -170,7 +170,7 @@ def test_workflow_start_ops_use_fresh_capture_and_reset_only_explicit_forms(
     rpc, tab, set_pulse = pulse_workflow
     plan = {"kind": "workflow", "tab_id": tab, "form": "plan"}
     knobs = {**plan, "form": "tunables"}
-    select = {"path": ["drive"], "select": "Q1.pulses.pi"}
+    select = {"path": ["drive"], "select": "Q1.pi"}
     copy = {"path": ["drive"], "command": "to_inline"}
     result(
         rpc, "draft.edit", target=plan, ops=[select, {"path": ["value"], "value": 7}]
@@ -202,7 +202,7 @@ def test_workflow_start_ops_use_fresh_capture_and_reset_only_explicit_forms(
 def test_workflow_module_draft_ops_are_atomic_and_report_form_errors(pulse_workflow):
     rpc, tab, _ = pulse_workflow
     target = {"kind": "workflow", "tab_id": tab, "form": "plan"}
-    select = {"path": ["drive"], "select": "Q1.pulses.pi"}
+    select = {"path": ["drive"], "select": "Q1.pi"}
     copy = {"path": ["drive"], "command": "to_inline"}
     expr = {"expr": "1 / 0"}
     ops = [select, copy, {"path": ["drive", "gain"], "value": expr}]
@@ -225,10 +225,7 @@ def test_workflow_module_draft_ops_are_atomic_and_report_form_errors(pulse_workf
     assert result(rpc, "draft.read", target=target) == before
 
     result(rpc, "draft.edit", target=target, ops=[select])
-    assert (
-        result(rpc, "draft.read", target=target, path=["drive"])["input"]
-        == "Q1.pulses.pi"
-    )
+    assert result(rpc, "draft.read", target=target, path=["drive"])["input"] == "Q1.pi"
     gain = result(rpc, "draft.describe", target=target, path=["drive", "gain"])
     assert gain["readonly"] and gain["source"]["selector_path"] == ["drive"]
     change = result(rpc, "draft.edit", target=target, ops=ops[1:])

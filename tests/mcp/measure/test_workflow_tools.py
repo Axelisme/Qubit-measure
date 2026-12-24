@@ -111,7 +111,7 @@ def test_workflow_start_uses_existing_session_operation_mapping(tmp_path):
         args = {
             "tab_id": "workflow-1",
             "run_id": "native",
-            "plan": [{"path": ["drive"], "select": "Q1.pulses.pi"}],
+            "plan": [{"path": ["drive"], "select": "Q1.pi"}],
             "tunables": None,
         }
         started = client.call("workflow_start", args)

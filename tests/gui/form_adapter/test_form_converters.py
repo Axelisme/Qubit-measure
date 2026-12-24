@@ -68,7 +68,7 @@ def test_declared_root_converter_and_generated_module_converter_both_use_fixed_e
     None
 ):
     env = replace(indexed_env(), parameters=parameter_capture(seed=17.0))
-    form = Form(NativeInput, {"drive": Slot("Q.pulses.drive")})
+    form = Form(NativeInput, {"drive": Slot("Q.drive")})
     state = FormState(form.default_input(env))
     state.select(("sampling",), {"kind": "captured"}, env)
     assert state.input.data["sampling"] == {"kind": "captured", "start": 17.0}

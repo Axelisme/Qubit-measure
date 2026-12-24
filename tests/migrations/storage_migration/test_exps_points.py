@@ -64,7 +64,7 @@ def exps_mapping(mapping: MigrationMapping) -> MigrationMapping:
         module_rules=(
             ModuleRule(
                 old_name="constant",
-                target_path="C1.waveforms.constant",
+                target_path="C1.constant",
                 reference_path=None,
                 reason="Explicit waveform mapping",
                 kind="waveform",
@@ -112,7 +112,7 @@ def test_exps_child_becomes_complete_point_with_independent_meta_and_library(
             *exps_mapping.module_rules,
             ModuleRule(
                 old_name="expression",
-                target_path="C1.waveforms.expression",
+                target_path="C1.expression",
                 reference_path=None,
                 reason="Known waveform missing a concrete length",
                 kind="waveform",
@@ -127,8 +127,8 @@ def test_exps_child_becomes_complete_point_with_independent_meta_and_library(
     assert entry.parameters().C1.frequency == 3.0
     assert entry.parameters("direct").C1.frequency == 4.0
     library_view = entry.library("070716_0.500").snapshot()
-    assert library_view.waveform_keys() == ("C1.waveforms.constant",)
-    assert library_view.get_waveform("C1.waveforms.constant").length == 0.125
+    assert library_view.waveform_keys() == ("C1.constant",)
+    assert library_view.get_waveform("C1.constant").length == 0.125
     assert document_value(snapshot(point), "general.ext.legacy_module_cfg") == {
         "waveforms": {"expression": {"style": "const", "length": "=md.length"}}
     }

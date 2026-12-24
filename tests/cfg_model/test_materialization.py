@@ -43,7 +43,7 @@ _CZ_PULSE: dict[str, CfgInputValue] = {
 @pytest.mark.parametrize("field", ["pulse_qubit1", "pulse_qubit2"])
 def test_cz_materialization_rejects_a_resolvable_pulse_key(field: str) -> None:
     resolver = Resolver()
-    key = "coupler.pulses.cz_line"
+    key = "coupler.cz_line"
     resolver.modules[key] = module_spec_from_raw(_CZ_PULSE)
     raw: dict[str, CfgInputValue] = {
         "type": "gate/cz",
@@ -90,7 +90,7 @@ def test_materialized_cz_validation_names_the_bad_pulse_field(
 
 def test_inline_cz_pulses_materialize_waveform_key_and_arb_asset() -> None:
     resolver = Resolver()
-    key = "coupler.waveforms.cz"
+    key = "coupler.cz"
     resolver.waveforms[key] = ConstWaveformCfg(length=2.5)
     spec = module_spec_from_raw(
         {
@@ -188,7 +188,7 @@ def test_module_spec_factory_rejects_non_json_metadata_at_its_path():
                 "nqz": 1,
                 "freq": 100.0,
                 "gain": 0.2,
-                "waveform": "Q1.waveforms.base",
+                "waveform": "Q1.base",
                 "metadata": {"fit": [CircleClassifier(g_center=0j, e_center=1 + 0j)]},
             }
         )
@@ -623,7 +623,7 @@ def test_readout_key_expands_captured_waveform_and_ramp(arb: bool):
         else GaussWaveformCfg(length=0.1, sigma=0.02)
     )
     resolver.waveforms["flat"] = FlatTopWaveformSpec(length=5.0, raise_waveform="ramp")
-    resolver.modules["Q1.readout.probe"] = PulseReadoutSpec.model_validate(
+    resolver.modules["Q1.probe"] = PulseReadoutSpec.model_validate(
         {
             "gen_ch": 1,
             "nqz": 1,
@@ -635,14 +635,14 @@ def test_readout_key_expands_captured_waveform_and_ramp(arb: bool):
         }
     )
     context = CfgValidationContext(modules=resolver, assets=AssetInfo())
-    cfg = ModuleCfgFactory.from_raw("Q1.readout.probe", context=context)
+    cfg = ModuleCfgFactory.from_raw("Q1.probe", context=context)
     assert isinstance(cfg, PulseReadoutCfg)
     assert isinstance(cfg.waveform, FlatTopWaveformCfg)
     assert cfg.waveform.length == 5.0
     assert cfg.waveform.raise_waveform.length == (2.5 if arb else 0.1)
     resolver.waveforms["ramp"] = GaussWaveformCfg(length=0.3, sigma=0.05)
     assert cfg.waveform.raise_waveform.length == (2.5 if arb else 0.1)
-    stored = resolver.modules["Q1.readout.probe"]
+    stored = resolver.modules["Q1.probe"]
     assert isinstance(stored, PulseReadoutSpec)
     assert stored.waveform == "flat"
 
@@ -651,7 +651,7 @@ def test_readout_missing_waveform_reports_root_key_and_chain():
     from zcu_tools.cfg_model import PulseReadoutSpec
 
     resolver = Resolver()
-    resolver.modules["Q1.readout.probe"] = PulseReadoutSpec.model_validate(
+    resolver.modules["Q1.probe"] = PulseReadoutSpec.model_validate(
         {
             "gen_ch": 1,
             "nqz": 1,
@@ -662,7 +662,7 @@ def test_readout_missing_waveform_reports_root_key_and_chain():
             "ro_length": 6.0,
         }
     )
-    with pytest.raises(ValueError, match="Q1.readout.probe.*missing"):
+    with pytest.raises(ValueError, match="Q1.probe.*missing"):
         ModuleCfgFactory.from_raw(
-            "Q1.readout.probe", context=CfgValidationContext(modules=resolver)
+            "Q1.probe", context=CfgValidationContext(modules=resolver)
         )

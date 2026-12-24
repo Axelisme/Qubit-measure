@@ -53,13 +53,7 @@ from zcu_tools.gui.form import (
 from zcu_tools.gui.form_adapter import module_form
 from zcu_tools.gui.session.context_types import LibraryChange
 from zcu_tools.gui.session.parameters import DocumentSetCapture
-from zcu_tools.resources.context.library import (
-    LibraryPartition,
-    library_spec_content,
-    library_spec_partition,
-)
-
-type LibraryKind = Literal["module", "waveform"]
+from zcu_tools.resources.context.library import LibraryKind, library_spec_content
 
 _MODULE_METADATA = TypeAdapter(ModuleMetadata)
 
@@ -68,22 +62,21 @@ _MODULE_METADATA = TypeAdapter(ModuleMetadata)
 class LibraryRoleRender:
     """YAML-shaped template output; this is not an installed library entry.
 
-    kind is module or waveform; partition is its library.yaml group.
-    default_name is the authored key suggestion, or empty for no suggestion.
+    kind is module or waveform.
+    default_name is the suggested key, or empty for no suggestion.
     content is the detached entry mapping to insert at that key.
     errors maps entry-relative field paths to messages; an empty mapping means
     that content is a valid Spec.
     """
 
     kind: LibraryKind
-    partition: LibraryPartition
     default_name: str
     content: YamlMap
     errors: Mapping[FormPath, str]
 
 
-# What a rejected put/replace/delete raises through apply_library_change and
-# put/replace: ExpectedError for the target, selection or invalid form input,
+# What a rejected create/replace/delete raises through apply_library_change and
+# create/replace: ExpectedError for the target, selection or invalid form input,
 # KeyError/ValueError for a missing, taken or malformed root, OSError for
 # storage. A dialog that reports a rejected write catches exactly these.
 LIBRARY_WRITE_ERRORS = (ExpectedError, KeyError, ValueError, OSError)
@@ -125,8 +118,8 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
     """Form editing state for one persistent module or waveform Spec.
 
     Use ModuleEntryForm or WaveformEntryForm for a Spec in hand, such as a
-    writeback proposal, or open_library_entry for a library root. kind is
-    "module" or "waveform", the library family that put/replace write.
+    writeback proposal, or open_library_entry for a library key. kind is
+    "module" or "waveform", the library family that create/replace write.
     parameters is the fixed capture given at construction; env is the FormEnv
     built from it once (its parameters and library). state is the FormState
     whose base and input start as the Spec's projection or template input. Callers write
@@ -157,12 +150,15 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
         self._form = module_form(spec_type)
         self._parameters = parameters
         self._env = FormEnv(parameters=parameters, library=parameters.library)
-        self._template_definition: TemplateDef | None = None
+        # None marks a form opened from an existing Spec.
+        self._default_name: str | None = None
         if isinstance(spec, _EntryTemplate):
             projected = self._form.template_input(
                 spec.template, spec.catalog, self._env
             )
-            self._template_definition = spec.catalog[spec.template.id]
+            self._default_name = spec.catalog[spec.template.id].suggested_key(
+                bindings=spec.template.bindings
+            )
         else:
             projected = self._form.input_from_spec(spec, self._env)
         data = projected.data
@@ -189,7 +185,7 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
         Only Template.bindings supplies placeholder replacements.
         Missing bindings raise ValueError.
         Bad templates raise the generator's errors; incomplete inputs remain
-        editable and spec()/put() reject them with LibraryEntryInvalid.
+        editable and spec()/create() reject them with LibraryEntryInvalid.
         """
         return cls(
             _EntryTemplate(spec_type, template, catalog),
@@ -201,6 +197,15 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
     def parameters(self) -> DocumentSetCapture:
         """Return the capture that fixes expression values and the write target."""
         return self._parameters
+
+    @property
+    def default_name(self) -> str:
+        """Return the library key the template suggests, or empty for none.
+
+        It is also empty when the Template has no binding for a placeholder in
+        the name, and for a form opened from an existing Spec.
+        """
+        return self._default_name or ""
 
     @property
     def env(self) -> FormEnv:
@@ -243,8 +248,7 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
         Return saved Spec content or partial content with saved-path errors.
         Drafts opened from existing Specs raise ValueError.
         """
-        definition = self._template_definition
-        if definition is None:
+        if self._default_name is None:
             raise ValueError("Only drafts created from a library template can render")
         value = self.result()
         if isinstance(value, FormErrors):
@@ -262,8 +266,7 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
             errors = None
         return LibraryRoleRender(
             kind=self.kind,
-            partition=library_spec_partition(definition.module),
-            default_name=definition.default_name,
+            default_name=self._default_name,
             content=content,
             errors=errors.messages if errors else {},
         )
@@ -280,14 +283,14 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
             raise LibraryEntryInvalid(self.kind, spec)
         return spec
 
-    def put(self, name: str) -> LibraryChange:
-        """Return a put change that writes the current Spec at root name.
+    def create(self, name: str) -> LibraryChange:
+        """Return a create change that adds the current Spec at library key name.
 
-        Put creates or overwrites name. Apply it with parameters through the
-        session library write contract (apply_library_change). Invalid input
-        raises LibraryEntryInvalid; nothing is written here.
+        Apply it with parameters through the session library write contract
+        (apply_library_change), which rejects a name that already exists by
+        then. Invalid input raises LibraryEntryInvalid; nothing is written here.
         """
-        return self._change("put", name, None)
+        return self._change("create", name, None)
 
     def replace(self, source: str, new_name: str) -> LibraryChange:
         """Return a replace change that moves root source to new_name with this Spec.
@@ -301,9 +304,9 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
 
     @abstractmethod
     def _change(
-        self, action: Literal["put", "replace"], path: str, new_path: str | None
+        self, action: Literal["create", "replace"], path: str, new_path: str | None
     ) -> LibraryChange:
-        """Build the family's put/replace change from spec()."""
+        """Build the family's create/replace change from spec()."""
 
 
 class ModuleEntryForm(LibraryEntryForm[ModuleSpec]):
@@ -388,7 +391,7 @@ class ModuleEntryForm(LibraryEntryForm[ModuleSpec]):
         return spec
 
     def _change(
-        self, action: Literal["put", "replace"], path: str, new_path: str | None
+        self, action: Literal["create", "replace"], path: str, new_path: str | None
     ) -> LibraryChange:
         return LibraryChange("module", action, path, new_path, module=self.spec())
 
@@ -414,7 +417,7 @@ class WaveformEntryForm(LibraryEntryForm[WaveformSpec]):
     kind = "waveform"
 
     def _change(
-        self, action: Literal["put", "replace"], path: str, new_path: str | None
+        self, action: Literal["create", "replace"], path: str, new_path: str | None
     ) -> LibraryChange:
         return LibraryChange("waveform", action, path, new_path, waveform=self.spec())
 
@@ -449,7 +452,7 @@ def new_library_entry(
     ValueError. Unknown IDs raise KeyError; a definition outside both families
     raises TypeError (see
     library_entry_kind); invalid definitions propagate without writing any
-    library. The returned entry produces the same Spec put/replace contract
+    library. The returned entry produces the same Spec create/replace contract
     as an opened entry. The caller owns its state and commits explicitly.
     """
     spec_type = catalog[template.id].module
@@ -481,7 +484,7 @@ def open_library_entry(
     *,
     arb_names: Sequence[str],
 ) -> ModuleEntryForm | WaveformEntryForm:
-    """Open library root name of kind from the captured library as a form.
+    """Open library entry name of kind from the captured library as a form.
 
     parameters is the fixed capture whose library supplies the stored Spec;
     the form keeps it for evaluation and as the write target. arb_names

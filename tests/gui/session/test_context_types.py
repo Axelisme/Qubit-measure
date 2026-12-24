@@ -17,12 +17,10 @@ from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDo
             LibraryChange(
                 kind="module",
                 action="put",
-                path="Q1.pulses.pi",
-                module=PulseSpec(
-                    ch=0, nqz=1, freq=100.0, gain=0.2, waveform="Q1.waveforms.base"
-                ),
+                path="Q1.pi",
+                module=PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.2, waveform="Q1.base"),
             ),
-            PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.5, waveform="Q1.waveforms.base"),
+            PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.5, waveform="Q1.base"),
             "gain",
             0.2,
             0.5,
@@ -31,7 +29,7 @@ from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibraryDo
             LibraryChange(
                 kind="waveform",
                 action="put",
-                path="Q1.waveforms.base",
+                path="Q1.base",
                 waveform=ConstWaveformCfg(length=1.0),
             ),
             ConstWaveformCfg(length=2.0),
@@ -50,7 +48,7 @@ def test_library_change_applies_isolated_put_replace_rename_and_delete(
     replacement: float,
 ) -> None:
     library = LibrarySnapshot(
-        ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
+        ModuleLibraryDocument(format="zcu.module-library", format_version="3.0")
     )
     original = change.apply(library)
     assert original.entry_value(change.path, kind=change.kind)[field] == initial
@@ -81,10 +79,7 @@ def test_library_change_applies_isolated_put_replace_rename_and_delete(
     with pytest.raises(KeyError):
         renamed.entry_value(moved_path, kind=change.kind)
     if change.kind == "module":
-        assert (
-            renamed.entry_value(change.path, kind="module")["waveform"]
-            == "Q1.waveforms.base"
-        )
+        assert renamed.entry_value(change.path, kind="module")["waveform"] == "Q1.base"
 
     deleted = LibraryChange(kind=change.kind, action="delete", path=change.path).apply(
         renamed
@@ -101,15 +96,36 @@ def test_library_change_applies_isolated_put_replace_rename_and_delete(
         ).apply(change.apply(moved))
 
 
+def test_create_never_replaces_an_entry_of_either_kind() -> None:
+    empty = LibrarySnapshot(
+        ModuleLibraryDocument(format="zcu.module-library", format_version="3.0")
+    )
+    create = LibraryChange(
+        kind="waveform",
+        action="create",
+        path="Q1.flat",
+        waveform=ConstWaveformCfg(length=1.0),
+    )
+    library = create.apply(empty)
+    assert library.waveform_spec("Q1.flat").length == 1.0
+    pulse = PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.2, waveform="Q1.flat")
+    for change in (
+        replace(create, waveform=ConstWaveformCfg(length=2.0)),
+        LibraryChange(kind="module", action="create", path="Q1.flat", module=pulse),
+    ):
+        with pytest.raises(ValueError, match="A waveform named 'Q1.flat' already"):
+            change.apply(library)
+
+
 @pytest.mark.parametrize("kind", ["module", "waveform"])
-@pytest.mark.parametrize("action", ["put", "replace"])
+@pytest.mark.parametrize("action", ["create", "put", "replace"])
 def test_library_change_rejects_missing_spec(
-    kind: Literal["module", "waveform"], action: Literal["put", "replace"]
+    kind: Literal["module", "waveform"], action: Literal["create", "put", "replace"]
 ) -> None:
     with pytest.raises(InvalidInputError, match="require a .* Spec"):
         LibraryChange(
             kind=kind,
             action=action,
-            path="Q1.pulses.pi" if kind == "module" else "Q1.waveforms.base",
-            new_path="Q1.pulses.pi" if action == "replace" else None,
+            path="Q1.pi" if kind == "module" else "Q1.base",
+            new_path="Q1.pi" if action == "replace" else None,
         )

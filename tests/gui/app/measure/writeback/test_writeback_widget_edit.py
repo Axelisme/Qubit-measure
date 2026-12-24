@@ -531,7 +531,7 @@ def test_module_save_keeps_captured_expression_and_waveform_key(
     editor.screenshot(evidence / "04-expression.png")
     editor.enter_text(object_name="form.input.gain", value="general.ext.gain / 2")
     editor.screenshot(evidence / "05-gain.png")
-    editor.enter_text(object_name="writebackApplyAs", value="Q1.pulses.retuned")
+    editor.enter_text(object_name="writebackApplyAs", value="Q1.retuned")
     editor.screenshot(evidence / "06-name.png")
     context = ctrl.context_control
     context.set_parameter(
@@ -552,7 +552,7 @@ def test_module_save_keeps_captured_expression_and_waveform_key(
     )
     driver.click("Apply Selected")
     driver.screenshot(evidence / "08-applied.png")
-    assert _pulse(ctrl, "Q1.pulses.retuned") == spec
+    assert _pulse(ctrl, "Q1.retuned") == spec
 
 
 @pytest.mark.parametrize("busy", [False, True], ids=["convert", "busy-save-refusal"])

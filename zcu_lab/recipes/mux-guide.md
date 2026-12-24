@@ -441,8 +441,8 @@ Inspect the oscillations in `measurement` and the fitted curves in `fit_i`.
 Check drive settings and gain-sweep bounds in the fixed Run conditions.
 
 The recipe fits Primary and asks about pulse updates. It saves raw data and completed artifacts after the decision.
-Candidates copy the measured pulse into `<qubit>.pulses.pi_amp` and
-`<qubit>.pulses.pi2_amp` with the fitted gains. Separate items update the x180/x90
+Candidates copy the measured pulse into `<qubit>.pi_amp` and
+`<qubit>.pi2_amp` with the fitted gains. Separate items update the x180/x90
 module slots and `ext.pi_product`. For each qubit, a fitted gain above full
 scale (1) omits its pulse and slot. `ext.pi_product` remains and notes a π gain
 above full scale. Review pulse shape, gain and each destination before

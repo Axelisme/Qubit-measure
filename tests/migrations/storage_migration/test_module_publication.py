@@ -251,8 +251,8 @@ def test_partial_parameter_resume_does_not_rewrite_recorded_library(
     report = _convert(replace(request, resume=True), library_mapping)
     assert first_destination.read_bytes() == completed
     assert _entry(request).library("b").snapshot().module_keys() == (
-        "C1.pulses.pi",
-        "C1.readout.main",
+        "C1.main",
+        "C1.pi",
     )
     assert len(_manifest(request).module_files) == 2
     assert _manifest(request).parameters_complete

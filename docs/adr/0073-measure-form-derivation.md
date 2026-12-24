@@ -34,7 +34,7 @@ status: accepted
 
 `Slot` 預設保留 library 引用。只有表單改了 Run 不會覆寫的欄位才在 Open／Reset 複製，並在程式旁寫理由。遮住會被覆寫的值不需要複製；需要試調時先用 Convert to inline。這樣使用相同校準的實驗不會因表單填了一個執行時不用的值就各持有一份副本。
 
-**依據。** 使用者 2026-11-23 裁定[查修無理由的複製](../discussions/2026-11-23-form-ref-not-copy.md)，11-24 裁定該次比較的 CZ 表單全部使用引用。CZ gate 本身的 slot 與共同載波見 [ADR-0072〈Library 分組與 module slot〉](0072-module-boundaries.md#library-分組與-module-slot)。
+**依據。** 使用者 2026-11-23 裁定[查修無理由的複製](../discussions/2026-11-23-form-ref-not-copy.md)，11-24 裁定該次比較的 CZ 表單全部使用引用。CZ gate 本身的 slot 與共同載波見 [ADR-0072〈Library key 與 module slot〉](0072-module-boundaries.md#library-key-與-module-slot)。
 
 #### 掃描初值的點數
 

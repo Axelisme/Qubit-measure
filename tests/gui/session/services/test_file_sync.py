@@ -45,7 +45,7 @@ def test_absent_library_installs_external_creation_strictly(
     bus.subscribe(MlChangedPayload, facts.append)
     context.check_file_revision(file)
 
-    invalid = 'format: zcu.module-library\nformat_version: "2.0"\ncomponents: {Q1: {waveforms: {bad: {type: nonexistent}}}}\n'
+    invalid = 'format: zcu.module-library\nformat_version: "3.0"\ncomponents: {Q1: {bad: {type: nonexistent}}}\n'
     path.write_text(invalid)
     with pytest.raises(FailedPreconditionError, match="revision"):
         context.check_file_revision(file)
@@ -64,13 +64,13 @@ def test_absent_library_installs_external_creation_strictly(
     assert path.read_text() == invalid
     assert facts == []
 
-    body = 'format: zcu.module-library\nformat_version: "2.0"\ncomponents: {Q1: {waveforms: {base: {style: const, length: 0.2}}}}\n'
+    body = 'format: zcu.module-library\nformat_version: "3.0"\ncomponents: {Q1: {base: {style: const, length: 0.2}}}\n'
     path.write_text(body)
     if watcher:
         context.synchronize_files(admit_reload=True)
     else:
         context.reload_file(path, None)
-    assert capture_focus(context).library.waveform_keys() == ("Q1.waveforms.base",)
+    assert capture_focus(context).library.waveform_keys() == ("Q1.base",)
     assert captured.library.waveform_keys() == ()
     assert context.get_source_binding() == binding
     assert len(facts) == 1
@@ -86,8 +86,8 @@ def entry_candidate(file: FileRevision) -> str:
         return file.path.read_text().replace("4300.0", "5100.0")
     if file.document == "library":
         return (
-            'format: zcu.module-library\nformat_version: "2.0"\n'
-            "components: {Q1: {waveforms: {global: {style: const, length: 0.2}}}}\n"
+            'format: zcu.module-library\nformat_version: "3.0"\n'
+            "components: {Q1: {global: {style: const, length: 0.2}}}\n"
         )
     return 'format: zcu.aliases\nformat_version: "1.0"\naliases: {driver: Q1}\n'
 
@@ -139,7 +139,7 @@ def test_entry_candidates_obey_pending_validation_and_capture_isolation(
     if document == "parameters":
         assert current.value("Q1.rate") == 5100.0
     elif document == "library":
-        assert current.library.waveform_keys() == ("Q1.waveforms.global",)
+        assert current.library.waveform_keys() == ("Q1.global",)
     else:
         assert context.get_aliases(point=None) == {"driver": "Q1"}
         assert current.lookup("$driver").value == "Q1"
@@ -191,7 +191,7 @@ def test_reload_installs_before_fact_and_keeps_old_capture(selected) -> None:
         ),
         (
             "library",
-            'format: zcu.module-library\nformat_version: "2.0"\ncomponents: {Q1: {pulses: {bad: {type: nonexistent}}}}\n',
+            'format: zcu.module-library\nformat_version: "3.0"\ncomponents: {Q1: {bad: {type: nonexistent}}}\n',
         ),
         (
             "aliases",

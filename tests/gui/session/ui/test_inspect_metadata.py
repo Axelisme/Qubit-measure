@@ -22,12 +22,12 @@ from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._user_input import ComponentDriver
 
-_MODULE_ROW = ("modules", "Q1", "pulses", "pi")
-_WAVEFORM_ROW = ("waveforms", "Q1", "waveforms", "base")
+_MODULE_ROW = ("modules", "Q1", "pi")
+_WAVEFORM_ROW = ("waveforms", "Q1", "base")
 _METADATA_TABLE = "moduleMetadata.rows"
 _METADATA_SUMMARY = "moduleMetadata.summary"
-PULSE = "Q1.pulses.pi"
-WAVEFORM = "Q1.waveforms.base"
+PULSE = "Q1.pi"
+WAVEFORM = "Q1.base"
 
 
 class _NoArb:

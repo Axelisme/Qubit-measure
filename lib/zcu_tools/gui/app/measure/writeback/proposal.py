@@ -26,7 +26,7 @@ def calibrated_module_writeback(
 ) -> ModuleWriteback:
     """Build a complete replacement from captured library Spec and exact updates.
 
-    parameters is the Run/Load read-only capture. target is a library root or
+    parameters is the Run/Load read-only capture. target is a library key or
     module slot (including scalar aliases). tested_module is its materialized
     native Run cfg. field_updates maps exact dotted Spec paths to new values.
     A path beginning with metadata. sets the literal key after that prefix to

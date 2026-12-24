@@ -22,7 +22,7 @@ def library_client(qapp, tmp_path):
     context = fx.ctrl.context_control
     context.set_waveform(
         require_target(capture_focus(context)),
-        "Q1.waveforms.seed",
+        "Q1.seed",
         ConstWaveformCfg(length=0.1),
     )
     fx.start()
@@ -60,20 +60,17 @@ def test_ml_rename_then_delete_updates_only_the_selected_collection(
     target = require_target(capture_focus(control))
     control.set_module(
         target,
-        "Q1.reset.seed",
+        "Q1.active",
         PulseResetSpec(
-            pulse_cfg=PulseSpec(
-                ch=0, nqz=1, freq=100.0, gain=0.2, waveform="Q1.waveforms.seed"
-            )
+            pulse_cfg=PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.2, waveform="Q1.seed")
         ),
     )
     selected = modules if kind == "module" else waveforms
     other = waveforms if kind == "module" else modules
-    family = "reset" if kind == "module" else "waveforms"
-    other_family = "waveforms" if kind == "module" else "reset"
-    seed = f"Q1.{family}.seed"
-    moved = f"Q1.{family}.moved"
-    other_seed = f"Q1.{other_family}.seed"
+    seed, other_seed = (
+        ("Q1.active", "Q1.seed") if kind == "module" else ("Q1.seed", "Q1.active")
+    )
+    moved = "Q1.moved"
     before = selected(fx)[seed]
     other_before = other(fx)[other_seed]
     fx.ctrl.context_control.apply_library_change(
@@ -95,7 +92,7 @@ def test_ml_rename_rejects_collision_without_overwriting(library_client):
     invoke, fx = library_client
     fx.ctrl.context_control.set_waveform(
         require_target(capture_focus(fx.ctrl.context_control)),
-        "Q1.waveforms.occupied",
+        "Q1.occupied",
         ConstWaveformCfg(length=0.3),
     )
     invoke("rpc_call", {"method": "context.snapshot"})
@@ -106,8 +103,8 @@ def test_ml_rename_rejects_collision_without_overwriting(library_client):
             LibraryChange(
                 "waveform",
                 "rename",
-                "Q1.waveforms.seed",
-                new_path="Q1.waveforms.occupied",
+                "Q1.seed",
+                new_path="Q1.occupied",
             ),
         )
     assert waveforms(fx) == before
@@ -116,24 +113,22 @@ def test_ml_rename_rejects_collision_without_overwriting(library_client):
 def test_ml_get_index_and_named_cfg_are_read_only(library_client):
     invoke, fx = library_client
     listed = invoke("rpc_call", {"method": "context.snapshot", "params": {}})
-    seed = listed["library"]["components"]["Q1"]["waveforms"]["seed"]
+    seed = listed["library"]["components"]["Q1"]["seed"]
     assert seed["style"] == "const"
     named = invoke(
         "rpc_call",
         {
             "method": "context.snapshot",
-            "params": {"path": ["library", "components", "Q1", "waveforms", "seed"]},
+            "params": {"path": ["library", "components", "Q1", "seed"]},
         },
     )
-    assert named["value"] == waveforms(fx)["Q1.waveforms.seed"]
+    assert named["value"] == waveforms(fx)["Q1.seed"]
     with pytest.raises(GuiRpcError, match="missing"):
         invoke(
             "rpc_call",
             {
                 "method": "context.snapshot",
-                "params": {
-                    "path": ["library", "components", "Q1", "waveforms", "missing"]
-                },
+                "params": {"path": ["library", "components", "Q1", "missing"]},
             },
         )
-    assert sorted(waveforms(fx)) == ["Q1.waveforms.seed"]
+    assert sorted(waveforms(fx)) == ["Q1.seed"]

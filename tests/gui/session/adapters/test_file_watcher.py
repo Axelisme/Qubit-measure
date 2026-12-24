@@ -127,13 +127,11 @@ def test_directory_event_installs_new_library_after_absent_selection(
     watcher = FileWatcher(context, bus, admit_reload=lambda: True)
     try:
         path.write_text(
-            'format: zcu.module-library\nformat_version: "2.0"\n'
-            "components: {Q1: {waveforms: {base: {style: const, length: 0.2}}}}\n"
+            'format: zcu.module-library\nformat_version: "3.0"\n'
+            "components: {Q1: {base: {style: const, length: 0.2}}}\n"
         )
         qt_until(
-            lambda: (
-                capture_focus(context).library.waveform_keys() == ("Q1.waveforms.base",)
-            ),
+            lambda: capture_focus(context).library.waveform_keys() == ("Q1.base",),
             label="new library file reload",
         )
         assert captured.library.waveform_keys() == ()

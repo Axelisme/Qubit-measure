@@ -76,7 +76,7 @@ def control_session(tmp_path: Path) -> ControlSession:
     proposals = [
         ParameterWriteback("general.ext.a", "parameter", proposed_value=1),
         ModuleWriteback(
-            "Q1.pulses.test",
+            "Q1.test",
             "module",
             PulseSpec(
                 ch=0,

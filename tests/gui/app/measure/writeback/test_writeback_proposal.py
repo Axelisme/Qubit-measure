@@ -9,7 +9,7 @@ from zcu_tools.program.v2.modules import ModuleCfgFactory
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._record_support import require_target
 
-WAVEFORM = "Q1.waveforms.flat"
+WAVEFORM = "Q1.flat"
 
 
 @pytest.fixture
@@ -19,7 +19,7 @@ def readout_source(session):
     target = require_target(captured)
     control.set_module(
         target,
-        "Q1.readout.main",
+        "Q1.main",
         PulseReadoutSpec(
             gen_ch=0,
             nqz=1,
@@ -32,7 +32,7 @@ def readout_source(session):
     )
     captured = capture_focus(control)
     tested = ModuleCfgFactory.from_core(
-        captured.library.get_module("Q1.readout.main"), context=None
+        captured.library.get_module("Q1.main"), context=None
     )
     return captured, tested
 
@@ -56,7 +56,7 @@ def test_calibration_proposal_preserves_library_children_and_ignores_replaced_fi
     item = writeback.calibrated_module_writeback(
         captured,
         tested,
-        target="Q1.readout.main",
+        target="Q1.main",
         description="Centers",
         field_updates={"classifier": calibration},
     )
@@ -64,15 +64,12 @@ def test_calibration_proposal_preserves_library_children_and_ignores_replaced_fi
         [item], parameters=captured, experiment_name="synthetic"
     )
     draft.apply()
-    actual = capture_focus(control).library.module_spec("Q1.readout.main")
+    actual = capture_focus(control).library.module_spec("Q1.main")
     assert isinstance(actual, PulseReadoutSpec)
     assert actual.waveform == WAVEFORM
     assert actual.classifier == calibration
     assert tested.classifier is None
-    assert (
-        captured.library.module_spec("Q1.readout.main").to_dict().get("classifier")
-        is None
-    )
+    assert captured.library.module_spec("Q1.main").to_dict().get("classifier") is None
 
 
 def test_calibration_proposal_accepts_inline_readout_without_captured_metadata(
@@ -80,7 +77,7 @@ def test_calibration_proposal_accepts_inline_readout_without_captured_metadata(
 ):
     _entry, control, _service = session
     captured, tested = readout_source
-    target = "Q1.readout.main"
+    target = "Q1.main"
     recorded = captured.library.module_spec(target).with_updates(
         metadata={"note": "measured before retuning"}
     )
@@ -101,7 +98,7 @@ def test_calibration_proposal_sets_metadata_keys_without_replacing_other_keys(
 ):
     _entry, control, _service = session
     captured, tested = readout_source
-    target = "Q1.readout.main"
+    target = "Q1.main"
     original_metadata = {"fidelity": 0.7, "note": "untouched"} if had_metadata else {}
     if had_metadata:
         recorded = captured.library.module_spec(target).with_updates(
@@ -134,7 +131,7 @@ def test_calibration_proposal_rejects_non_json_metadata_at_the_updated_key(
         writeback.calibrated_module_writeback(
             captured,
             tested,
-            target="Q1.readout.main",
+            target="Q1.main",
             description="Invalid metadata",
             field_updates={
                 "metadata.bad_fit": CircleClassifier(g_center=0j, e_center=1 + 0j)
@@ -150,7 +147,7 @@ def test_calibration_proposal_rejects_changed_tested_fields(readout_source):
         writeback.calibrated_module_writeback(
             captured,
             tested,
-            target="Q1.readout.main",
+            target="Q1.main",
             description="Centers",
             field_updates={
                 "classifier": CircleClassifier(g_center=0j, e_center=1 + 0j)
@@ -179,7 +176,7 @@ def test_complete_classifier_replacements_follow_apply_order(
                 writeback.calibrated_module_writeback(
                     captured,
                     tested,
-                    target="Q1.readout.main",
+                    target="Q1.main",
                     description="Calibration",
                     field_updates={"classifier": calibration},
                 ),
@@ -196,7 +193,7 @@ def test_complete_classifier_replacements_follow_apply_order(
     else:
         for index in (0, 1) if mode == "primary-post" else (1, 0):
             drafts[index].apply()
-    actual = capture_focus(control).library.module_spec("Q1.readout.main")
+    actual = capture_focus(control).library.module_spec("Q1.main")
     assert isinstance(actual, PulseReadoutSpec)
     assert actual.classifier == (primary if mode == "post-primary" else post)
     assert actual.waveform == WAVEFORM
@@ -216,7 +213,7 @@ def test_indexed_proposal_changes_only_selected_element_and_checks_its_siblings(
     capture = capture_focus(control)
     control.set_module(
         require_target(capture),
-        "Q1.readout.mux",
+        "Q1.mux",
         MuxReadoutSpec.model_validate(tested.to_dict()),
     )
     capture = capture_focus(control)
@@ -224,7 +221,7 @@ def test_indexed_proposal_changes_only_selected_element_and_checks_its_siblings(
     item = writeback.calibrated_module_writeback(
         capture,
         tested,
-        target="Q1.readout.mux",
+        target="Q1.mux",
         description="Tone calibration",
         field_updates={"tones.0.classifier": updated},
     )
@@ -235,7 +232,7 @@ def test_indexed_proposal_changes_only_selected_element_and_checks_its_siblings(
         writeback.calibrated_module_writeback(
             capture,
             tested,
-            target="Q1.readout.mux",
+            target="Q1.mux",
             description="Tone calibration",
             field_updates={"tones.0.classifier": updated},
         )

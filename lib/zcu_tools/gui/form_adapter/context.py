@@ -22,9 +22,9 @@ class FormContext:
     devices: Mapping[str, BaseDeviceInfo] = field(default_factory=dict)
 
     def has(self, ref: str) -> bool:
-        """Report whether a captured library root or module slot exists.
+        """Report whether a captured library entry or module slot exists.
 
-        ref is a direct library key such as Q1.pulses.pi or a point module slot
+        ref is a direct library key such as Q1.pi or a point module slot
         such as $qubit.module.drive. Missing sources, roots, slots and unbound
         aliases return False. Invalid syntax and source faults raise. This
         query does not materialize modules, read assets or consult live aliases.

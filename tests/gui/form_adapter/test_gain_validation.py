@@ -10,7 +10,7 @@ from zcu_tools.gui.form_adapter import module_form
 def test_fixed_gain_errors_stay_on_the_edited_field(value):
     env = FormEnv()
     form = module_form(PulseSpec)
-    spec = PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.2, waveform="Q.waveforms.flat")
+    spec = PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.2, waveform="Q.flat")
     state = FormState(form.input_from_spec(spec, env))
     state.write({("gain",): value}, env)
     result = state.result(env)

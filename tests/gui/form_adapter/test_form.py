@@ -334,7 +334,7 @@ def indexed_expression_env() -> FormEnv:
                 ),
             ),
             library=LibrarySnapshot(
-                ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
+                ModuleLibraryDocument(format="zcu.module-library", format_version="3.0")
             ),
             target=DocumentSetRef(entry_name="entry", point="synthetic"),
         )

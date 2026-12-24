@@ -29,7 +29,6 @@ from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.program.v2 import SweepCfg
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -184,10 +183,10 @@ class LookbackGui:
             library=LibrarySnapshot(
                 ModuleLibraryDocument(
                     format="zcu.module-library",
-                    format_version="2.0",
+                    format_version="3.0",
                     components={
-                        "R1": ComponentLibrary(readout={"main": _READOUT_SPEC}),
-                        "R2": ComponentLibrary(readout={"main": _READOUT_SPEC}),
+                        "R1": {"main": _READOUT_SPEC},
+                        "R2": {"main": _READOUT_SPEC},
                     },
                 )
             ),

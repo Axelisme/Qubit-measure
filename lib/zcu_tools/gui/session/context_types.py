@@ -41,21 +41,22 @@ ContextSourceKind: TypeAlias = Literal["global", "point", "module_cfg"]
 class LibraryChange:
     """One structural library command in concrete component paths.
 
-    kind is module or waveform. action is put (create/overwrite), replace
-    (overwrite an existing entry, optionally relocating it), rename (relocate
-    an entry with its sources), or delete (remove without cascading references).
-    path is the destination for put and the existing source for other actions.
+    kind is module or waveform. action is create (add a new entry), put
+    (create/overwrite), replace (overwrite an existing entry, optionally
+    relocating it), rename (relocate an entry with its sources), or delete
+    (remove without cascading references). path is the destination for
+    create/put and the existing source for other actions.
     new_path is required only for replace/rename; replace permits the same path.
-    module is the persistent Spec written by a module put/replace; waveform is
-    the Spec written by a waveform put/replace. Exactly the field matching kind
-    is set for put/replace, and neither is set for rename/delete. Child library
+    module is the persistent Spec written by a module create/put/replace;
+    waveform is the Spec written by the waveform ones. Exactly the field matching
+    kind is set for those, and neither is set for rename/delete. Child library
     keys inside the Spec stay keys. Invalid combinations raise InvalidInputError.
     Library owners validate the Spec family, path families, source existence
     and destinations.
     """
 
     kind: Literal["module", "waveform"]
-    action: Literal["put", "replace", "rename", "delete"]
+    action: Literal["create", "put", "replace", "rename", "delete"]
     path: str
     new_path: str | None = None
     module: ModuleSpec | None = None
@@ -64,31 +65,43 @@ class LibraryChange:
     def __post_init__(self) -> None:
         if self.kind not in ("module", "waveform"):
             raise InvalidInputError(f"Unknown library kind: {self.kind!r}")
-        if self.action not in ("put", "replace", "rename", "delete"):
+        if self.action not in ("create", "put", "replace", "rename", "delete"):
             raise InvalidInputError(f"Unknown library action: {self.action!r}")
         if (self.new_path is not None) != (self.action in ("replace", "rename")):
             raise InvalidInputError("Only replace/rename require new_path")
-        writes = self.action in ("put", "replace")
+        writes = self.action in ("create", "put", "replace")
         if (self.module is not None) != (writes and self.kind == "module"):
-            raise InvalidInputError("Only module put/replace require a module Spec")
+            raise InvalidInputError(
+                "Only module create/put/replace require a module Spec"
+            )
         if (self.waveform is not None) != (writes and self.kind == "waveform"):
-            raise InvalidInputError("Only waveform put/replace require a waveform Spec")
+            raise InvalidInputError(
+                "Only waveform create/put/replace require a waveform Spec"
+            )
 
     def apply(self, library: LibrarySnapshot) -> LibrarySnapshot:
         """Return a changed snapshot without mutating the supplied library.
 
-        Put creates or overwrites path. Replace requires an existing path and
+        Create requires that no module or waveform exists at path, else raises
+        ValueError. Put creates or overwrites path. Replace requires an existing path and
         writes its Spec at new_path, relocating first when the paths differ.
         Rename relocates without evaluating children; delete does not cascade.
         Child library keys remain keys. The library owner reports KeyError for
         missing sources and ValueError for invalid families or destinations.
-        Put/replace without a Spec raises InvalidInputError.
+        Create/put/replace without a Spec raises InvalidInputError.
         """
         destination = self.new_path if self.new_path is not None else self.path
         if self.action == "delete":
             return library.deleted(self.path, kind=self.kind)
         if self.action == "rename":
             return library.renamed(self.path, destination, kind=self.kind)
+        if self.action == "create":
+            try:
+                existing = library.entry_kind(self.path)
+            except KeyError:
+                pass
+            else:
+                raise ValueError(f"A {existing} named {self.path!r} already exists.")
         if self.action == "replace":
             library.entry_value(self.path, kind=self.kind)
             if destination != self.path:
@@ -97,7 +110,7 @@ class LibraryChange:
             return library.replaced_module(destination, self.module)
         if self.waveform is not None:
             return library.replaced_waveform(destination, self.waveform)
-        raise InvalidInputError("Library put/replace requires a Spec")
+        raise InvalidInputError("Library create/put/replace requires a Spec")
 
 
 @dataclass(frozen=True)

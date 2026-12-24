@@ -79,7 +79,7 @@ class AnalysisPaneSnapshot:
     has_writeback_draft: bool = False
     source_operation_id: int | None = None
     result_params: object | None = None
-    # Fixed reasons for proposals omitted because Run-time sample evidence is missing.
+    # Why this publication offers no proposals, or () when nothing was omitted.
     unavailable_reasons: tuple[str, ...] = ()
     # This publication replaced a nonempty collection in this Run's same pane.
     figures_replaced: bool = False
@@ -102,7 +102,7 @@ class PostAnalysisPaneSnapshot:
     has_writeback_draft: bool = False
     source_operation_id: int | None = None
     result_params: object | None = None
-    # Fixed reasons for proposals omitted because Run-time sample evidence is missing.
+    # Why this publication offers no proposals, or () when nothing was omitted.
     unavailable_reasons: tuple[str, ...] = ()
     # This publication replaced a nonempty collection in this Run's same pane.
     figures_replaced: bool = False

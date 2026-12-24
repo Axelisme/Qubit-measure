@@ -32,7 +32,6 @@ from zcu_tools.gui.form import (
 from zcu_tools.program.v2.modules import PulseCfg
 from zcu_tools.program.v2.sweep import SweepCfg
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -69,17 +68,17 @@ class LogicalCfg(ConfigBase):
 
 
 def captured() -> FormEnv:
-    pulse = PulseSpec(ch=1, nqz=1, freq=4100, gain=0.3, waveform="Q.waveforms.wave")
+    pulse = PulseSpec(ch=1, nqz=1, freq=4100, gain=0.3, waveform="Q.wave")
     return FormEnv(
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
+                format_version="3.0",
                 components={
-                    "Q": ComponentLibrary(
-                        pulses={"drive": pulse},
-                        waveforms={"wave": ConstWaveformCfg(length=0.08)},
-                    )
+                    "Q": {
+                        "drive": pulse,
+                        "wave": ConstWaveformCfg(length=0.08),
+                    }
                 },
             )
         )
@@ -176,7 +175,7 @@ def test_logical_paths_index_wrapper_free_authored_input(handwritten: bool) -> N
                 },
                 "iq": iq,
             },
-            {"drive": {"kind": "ref", "name": "Q.pulses.drive"}, "iq": iq},
+            {"drive": {"kind": "ref", "name": "Q.drive"}, "iq": iq},
             {"drive": None, "iq": iq},
         ],
     }
@@ -184,7 +183,7 @@ def test_logical_paths_index_wrapper_free_authored_input(handwritten: bool) -> N
         **rest,
         "tones": [
             {"drive": {**content, "waveform": waveform}, "iq": iq},
-            {"drive": "Q.pulses.drive", "iq": iq},
+            {"drive": "Q.drive", "iq": iq},
             {"drive": None, "iq": iq},
         ],
     }
@@ -213,7 +212,7 @@ def test_logical_paths_index_wrapper_free_authored_input(handwritten: bool) -> N
     assert translated is not None
     ref_path = ("tones", 1, "drive")
     assert translated.messages == {(*ref_path, "freq"): "Unavailable"}
-    assert authored_at(projected, ref_path) == "Q.pulses.drive"
+    assert authored_at(projected, ref_path) == "Q.drive"
     with pytest.raises(KeyError, match="freq"):
         authored_at(projected, (*ref_path, "freq"))
 
@@ -226,7 +225,7 @@ def ordinary_object(value: FormValue) -> dict[str, FormValue]:
 
 def keyed(form: adapter.Form[LogicalCfg], env: FormEnv) -> FormInput[FormModel]:
     state = FormState(form.default_input(env))
-    state.write({("drive",): {"kind": "ref", "name": "Q.pulses.drive"}}, env)
+    state.write({("drive",): {"kind": "ref", "name": "Q.drive"}}, env)
     return state.input
 
 
@@ -241,7 +240,7 @@ def test_ref_read_projects_nested_capture_without_authored_input_or_mutation() -
     assert observed.readonly and not observed.input_present and observed.input is None
     assert observed.selector is None and observed.errors is None
     assert observed.source == adapter.LogicalSource(
-        ("drive", "waveform"), "Q.waveforms.wave", "waveform", ("length",)
+        ("drive", "waveform"), "Q.wave", "waveform", ("length",)
     )
     assert observed.description.path == ("drive", "waveform", "length")
     assert (
@@ -267,11 +266,11 @@ def test_copy_is_explicit_preserves_child_key_and_batch_keeps_expressions() -> N
     candidate = form.prepare_inline_copy(input, ("drive",), env)
     assert candidate.changed and input.data["drive"] == {
         "kind": "ref",
-        "name": "Q.pulses.drive",
+        "name": "Q.drive",
     }
     assert object_at(candidate.input.data, ("drive", "module"))["waveform"] == {
         "kind": "ref",
-        "name": "Q.waveforms.wave",
+        "name": "Q.wave",
     }
     assert not form.prepare_inline_copy(candidate.input, ("drive",), env).changed
     repeated = form.prepare_logical_command(
@@ -406,17 +405,15 @@ def test_selector_metadata_selection_disable_and_unavailable_source_are_distinct
     env = captured()
     input = keyed(form, env)
     observed = form.read_logical_field(input, ("drive",), env)
-    assert observed.selector == adapter.LogicalSelector(
-        "key", "Q.pulses.drive", ("Q.pulses.drive",)
-    )
+    assert observed.selector == adapter.LogicalSelector("key", "Q.drive", ("Q.drive",))
     assert not observed.readonly and observed.source == adapter.LogicalSource(
-        ("drive",), "Q.pulses.drive", "module", ()
+        ("drive",), "Q.drive", "module", ()
     )
     assert "freq" in [field.name for field in observed.description.children]
     assert all(
         field.path == ("drive", field.name) for field in observed.description.children
     )
-    assert ordinary_object(observed.value)["waveform"] == "Q.waveforms.wave"
+    assert ordinary_object(observed.value)["waveform"] == "Q.wave"
     unavailable = form.read_logical_field(input, ("drive",), FormEnv())
     assert (
         unavailable.selector is not None
@@ -434,7 +431,7 @@ def test_selector_metadata_selection_disable_and_unavailable_source_are_distinct
         "drive",
     )
     with pytest.raises(adapter.LogicalEditError) as rejected:
-        form.prepare_library_selection(input, ("drive",), "Q.waveforms.wave", env)
+        form.prepare_library_selection(input, ("drive",), "Q.wave", env)
     assert rejected.value.reason_code == "library_key"
     disabled = form.prepare_module_disable(input, ("drive",), env)
     assert disabled.input.data["drive"] is None
@@ -461,9 +458,7 @@ def test_spec_template_locks_and_handwritten_generated_fields_use_same_mapper() 
     form = adapter.Form(LogicalCfg, {})
     input_model = specialize_input(form, extras)
     env = captured()
-    input = FormInput(
-        input_model, {"reference": {"kind": "ref", "name": "Q.pulses.drive"}}
-    )
+    input = FormInput(input_model, {"reference": {"kind": "ref", "name": "Q.drive"}})
     assert form.read_logical_field(input, ("reference", "freq"), env).value == 4100
     copied = form.prepare_inline_copy(input, ("reference",), env)
     assert object_at(copied.input.data, ("reference",))["kind"] == "inline"
@@ -527,7 +522,7 @@ def test_root_observation_contains_logical_subtrees_and_scalar_failure_is_unavai
     assert isinstance(root.value, dict)
     drive = root.value["drive"]
     assert isinstance(drive, dict) and drive["freq"] == 4100
-    assert drive["waveform"] == "Q.waveforms.wave"
+    assert drive["waveform"] == "Q.wave"
     invalid = FormState(input)
     invalid.write({("reps",): -1}, env)
     unrelated = form.read_logical_field(invalid.input, ("drive", "freq"), env)
@@ -572,13 +567,13 @@ def test_ref_source_with_missing_child_key_does_not_block_scalar_or_fallback() -
     env = captured()
     assert env.library is not None
     missing = env.library.replaced_waveform(
-        "Q.waveforms.wave", ArbWaveformCfg(data="not-an-asset")
+        "Q.wave", ArbWaveformCfg(data="not-an-asset")
     )
     env = FormEnv(library=missing)
     input = keyed(form, env)
     scalar = form.read_logical_field(input, ("drive", "freq"), env)
     assert scalar.value == 4100 and scalar.errors is None
-    empty = FormEnv(library=missing.deleted("Q.waveforms.wave", kind="waveform"))
+    empty = FormEnv(library=missing.deleted("Q.wave", kind="waveform"))
     assert form.read_logical_field(input, ("drive", "freq"), empty).value == 4100
     with pytest.raises(adapter.LogicalSourceError) as failure:
         form.read_logical_field(input, ("drive", "waveform", "length"), empty)
@@ -601,11 +596,11 @@ def test_root_nested_sections_and_captured_inline_subtrees_never_expose_wrappers
         nqz=1,
         freq=12,
         gain=0.2,
-        waveform=FlatTopWaveformSpec(length=2, raise_waveform="Q.waveforms.edge"),
+        waveform=FlatTopWaveformSpec(length=2, raise_waveform="Q.edge"),
     )
-    env = FormEnv(library=env.library.replaced_module("Q.pulses.drive", pulse))
+    env = FormEnv(library=env.library.replaced_module("Q.drive", pulse))
     input = FormInput(
-        form.model, {"modules": {"drive": {"kind": "ref", "name": "Q.pulses.drive"}}}
+        form.model, {"modules": {"drive": {"kind": "ref", "name": "Q.drive"}}}
     )
     copied = form.prepare_inline_copy(input, ("modules", "drive"), env).input
     root = ordinary_object(form.read_logical_field(copied, (), env).value)
@@ -614,7 +609,7 @@ def test_root_nested_sections_and_captured_inline_subtrees_never_expose_wrappers
     assert "module" not in drive
     source = form.read_logical_field(input, ("modules", "drive"), env)
     waveform = ordinary_object(ordinary_object(source.value)["waveform"])
-    assert waveform["raise_waveform"] == "Q.waveforms.edge"
+    assert waveform["raise_waveform"] == "Q.edge"
     assert source.errors is None
 
 
@@ -784,7 +779,7 @@ def test_ref_selector_observation_keeps_affecting_ancestor_failure() -> None:
     input_model = specialize_input(form, sections)
     input = FormInput(
         input_model,
-        {"details": {"reference": {"kind": "ref", "name": "Q.pulses.drive"}}},
+        {"details": {"reference": {"kind": "ref", "name": "Q.drive"}}},
     )
     observed = form.read_logical_field(input, ("details", "reference"), captured())
     assert observed.errors is not None and ("details",) in observed.errors.messages

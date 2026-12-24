@@ -64,10 +64,10 @@ def _BathPhase_get_writeback_items(
     if cfg is None or parameters is None:
         return items
 
-    ground_root = parameters.resolve_path("$qubit.reset.reset_bath")
+    ground_root = parameters.resolve_path("$qubit.reset_bath")
     for target, phase, description in (
-        ("$qubit.reset.reset_bath", result.max_phase, "Bath reset to ground"),
-        ("$qubit.reset.reset_bath_e", result.min_phase, "Bath reset to excited"),
+        ("$qubit.reset_bath", result.max_phase, "Bath reset to ground"),
+        ("$qubit.reset_bath_e", result.min_phase, "Bath reset to excited"),
     ):
         items.append(
             module_writeback(

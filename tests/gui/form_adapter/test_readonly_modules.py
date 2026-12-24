@@ -50,5 +50,5 @@ def test_readonly_inline_child_allows_ancestor_library_selection() -> None:
         state.write({("pulse", "freq"): 125.0}, env)
     assert rejected.value.reason == "readonly"
     state.select(("pulse",), {"kind": "ref"}, env)
-    state.write({("pulse", "name"): "Q.pulses.drive"}, env)
-    assert state.input.data["pulse"] == {"kind": "ref", "name": "Q.pulses.drive"}
+    state.write({("pulse", "name"): "Q.drive"}, env)
+    assert state.input.data["pulse"] == {"kind": "ref", "name": "Q.drive"}

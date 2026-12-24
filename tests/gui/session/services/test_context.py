@@ -65,7 +65,7 @@ def test_new_empty_does_not_inherit_global_values(
 ) -> None:
     rich_entry.aliases().save(EntryAliases(aliases={"driver": "Q1"}))
     with rich_entry.library().edit() as draft:
-        draft.set_waveform("Q1.waveforms.base", ConstWaveformCfg(length=0.1))
+        draft.set_waveform("Q1.base", ConstWaveformCfg(length=0.1))
     context.install_entry(rich_entry)
     context.new_point(
         PointCreateRequest("blank", "fresh", CommandOrigin("gui"), mode="empty")
@@ -108,7 +108,7 @@ def test_point_and_global_switch_whole_sets_before_publishing_and_keep_captures(
 ) -> None:
     rich_entry.aliases().save(EntryAliases(aliases={"driver": "Q1"}))
     with rich_entry.library().edit() as draft:
-        draft.set_waveform("Q1.waveforms.base", ConstWaveformCfg(length=0.1))
+        draft.set_waveform("Q1.base", ConstWaveformCfg(length=0.1))
     point = rich_entry.new_point("local", mode="empty")
     point.add_component("Q2", kind="fake/drive/a", rate=5200.0, sense="R2")
     state = SessionState(SessionEnv(parameters=None, soc=None, soccfg=None))
@@ -144,7 +144,7 @@ def test_point_and_global_switch_whole_sets_before_publishing_and_keep_captures(
         else:
             context.use_point()
         assert capture_focus(context).value("$driver.rate") == 4300.0
-        assert capture_focus(context).library.waveform_keys() == ("Q1.waveforms.base",)
+        assert capture_focus(context).library.waveform_keys() == ("Q1.base",)
         assert global_capture.value("Q1.rate") == 4300.0
         assert local_capture.value("Q2.rate") == 5200.0
         assert context.capture_storage(local_capture).point == "local"

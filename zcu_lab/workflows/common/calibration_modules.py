@@ -156,7 +156,7 @@ def _probe_default(env: FormEnv) -> JsonValue:
     if env.parameters is None or env.library is None:
         return None
     try:
-        key = env.parameters.resolve_path("$qubit.pulses.qub_probe")
+        key = env.parameters.resolve_path("$qubit.qub_probe")
         if key in env.library.module_keys():
             return {"kind": "ref", "name": key}
         pi_key = env.parameters.library_key("$qubit.module.x180")
@@ -190,7 +190,7 @@ def calibration_defaults(
     location. Users must confirm it and its unit before starting.
     pi_length_us declares the captured x180 length path as an expression when
     available. Accepted input retains its text; result supplies the length in us.
-    probe_pulse references $qubit.pulses.qub_probe when present; otherwise it copies captured
+    probe_pulse references $qubit.qub_probe when present; otherwise it copies captured
     x180 with frequency 0 MHz, gain 0.1 and length 5 us. Missing x180 leaves the
     probe required. The capture is not modified. No live lookups,
     device connections or simulator constants supply missing values.
@@ -229,7 +229,7 @@ def calibration_defaults(
 
 
 def calibration_choices(env: FormEnv) -> Mapping[FormPath, tuple[JsonValue, ...]]:
-    """Offer captured pulse/readout roots; no materialization or live I/O occurs.
+    """Offer captured pulse/readout keys; no materialization or live I/O occurs.
 
     Missing library gives no suggestions; used refs still fail at resolution.
     """

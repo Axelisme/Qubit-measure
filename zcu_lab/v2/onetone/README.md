@@ -86,8 +86,8 @@ Adapter 的 run 將頂層 sampling 輸入轉回 core 的 sampling_mode 與 homop
 ## One-tone adapters
 
 OneTone Freq 提供 route-qualified delay calibration 與 readout writeback；GUI 的 `edelay` 是 seed，不是固定值。兩者的入口見 [One-tone〈Electrical delay〉](README.md#freq-的-hanger-初值與-delay)。
-有效 pulse-readout module 提案後，有 capture 時新增 `$resonator.module.readout` ParameterWriteback，值為同份 capture 將 `$resonator.readout.readout_rf` 解析的具體 root。
-Apply 模組列與 slot 列後，resonator 的 readout slot 指向該 library root，不需要 `$qubit` alias。
+有效 pulse-readout module 提案後，有 capture 時新增 `$resonator.module.readout` ParameterWriteback，值為同份 capture 將 `$resonator.readout_rf` 解析的具體 library key。
+Apply 模組列與 slot 列後，resonator 的 readout slot 指向該 library key，不需要 `$qubit` alias。
 單 qubit 表單透過 `resonator: $qubit.resonator` alias 讀取 `$resonator.module.readout`，缺 slot 時使用 readout 範本，不讀 qubit 上的舊 slot。
 Capture 為 None 時保留原有 scalar 與 module 提案，alias／來源故障沿 owner 契約傳播。
 OneTone PowerDep 把 SNR stop control 放進 typed cfg。

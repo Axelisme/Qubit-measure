@@ -10,7 +10,6 @@ from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
 from zcu_tools.resources.context.library import (
     MODULE_LIBRARY_FORMAT,
     MODULE_LIBRARY_VERSION,
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -63,46 +62,32 @@ def foreign_recorded_point(
         draft.set_meta("Q1.duration", {"source": "outside/run", "stderr": -1})
         draft.description = "source environment"
     (results / "other/points/source/library.yaml").write_text(
-        "format: zcu.module-library\nformat_version: '2.0'\ncomponents: {Q1: {}}\n",
+        "format: zcu.module-library\nformat_version: '3.0'\ncomponents: {Q1: {}}\n",
         encoding="utf-8",
     )
     return foreign, point, event
 
 
-def write_source_library(
-    entry: ResultEntry, event: LedgerEvent
-) -> ModuleLibraryDocument:
-    """Write valid Specs with a legacy library source record."""
+def write_source_library(entry: ResultEntry) -> ModuleLibraryDocument:
+    """Write valid Specs to the source point."""
     value = ModuleLibraryDocument(
         format="zcu.module-library",
-        format_version="2.0",
+        format_version="3.0",
         components={
-            "Q1": ComponentLibrary(
-                pulses={
-                    "pi": PulseSpec(
-                        ch=0,
-                        nqz=1,
-                        freq=100.0,
-                        gain=0.25,
-                        waveform="Q1.waveforms.missing",
-                    )
-                },
-                waveforms={"base": ConstWaveformCfg(length=0.05)},
-            )
+            "Q1": {
+                "pi": PulseSpec(
+                    ch=0,
+                    nqz=1,
+                    freq=100.0,
+                    gain=0.25,
+                    waveform="Q1.missing",
+                ),
+                "base": ConstWaveformCfg(length=0.05),
+            }
         },
     )
-    stored = value.model_dump(mode="json")
-    stored["provenance"] = {
-        "Q1.pulses.pi.gain": {
-            "source": event.id,
-            "kind": "rabi",
-            "run_id": None,
-            "at": event.at,
-            "stderr": 0.01,
-        }
-    }
     (entry.result_path / "points/source/library.yaml").write_text(
-        json.dumps(stored), encoding="utf-8"
+        value.model_dump_json(), encoding="utf-8"
     )
     return value
 
@@ -115,12 +100,12 @@ def test_clone_copies_values_without_importing_library_events(
     source_mode: str,
     same_entry: bool,
 ) -> None:
-    foreign, point, event = foreign_recorded_point
+    foreign, point, _event = foreign_recorded_point
     from zcu_tools.resources.entry.aliases import EntryAliases
 
     aliases = EntryAliases(aliases={"drive": "Q1", "copy": "$drive.sense"})
     foreign.aliases(point="source").save(aliases)
-    source_document = write_source_library(foreign, event)
+    source_document = write_source_library(foreign)
     source_file = foreign.result_path / "points/source/library.yaml"
     before = source_file.read_bytes()
     destination = foreign if same_entry else entry
@@ -136,9 +121,9 @@ def test_clone_copies_values_without_importing_library_events(
     ).snapshot()
     library = LibrarySnapshot(stored)
     assert stored.components == source_document.components
-    spec = library.module_spec("Q1.pulses.pi")
+    spec = library.module_spec("Q1.pi")
     assert isinstance(spec, PulseSpec)
-    assert spec.waveform == "Q1.waveforms.missing"
+    assert spec.waveform == "Q1.missing"
     assert cloned.meta("Q1.rate") == point.meta("Q1.rate")
     assert destination.aliases(point="library-copy").read().require_valid() == aliases
     assert len(destination.ledger.events()) == (1 if same_entry else 0)
@@ -149,11 +134,11 @@ def test_clone_skips_invalid_specs_without_rewriting_source(
     entry: ResultEntry,
     foreign_recorded_point: tuple[ResultEntry, ParameterView, LedgerEvent],
 ) -> None:
-    foreign, _point, event = foreign_recorded_point
-    write_source_library(foreign, event)
+    foreign, _point, _event = foreign_recorded_point
+    write_source_library(foreign)
     source = foreign.result_path / "points/source/library.yaml"
     document = json.loads(source.read_text())
-    document["components"]["Q1"]["pulses"]["pi"]["mask"] = 3
+    document["components"]["Q1"]["pi"]["mask"] = 3
     source.write_text(json.dumps(document))
     original = source.read_bytes()
 
@@ -161,7 +146,7 @@ def test_clone_skips_invalid_specs_without_rewriting_source(
 
     copied = entry.library("filtered-copy").snapshot()
     assert copied.module_keys() == ()
-    assert copied.waveform_spec("Q1.waveforms.base").length == 0.05
+    assert copied.waveform_spec("Q1.base").length == 0.05
     assert source.read_bytes() == original
     assert list(source.parent.glob("*.bak*")) == []
     assert entry.ledger.events() == ()
@@ -171,8 +156,8 @@ def test_library_clone_failure_cleans_destination_and_keeps_source(
     entry: ResultEntry,
     foreign_recorded_point: tuple[ResultEntry, ParameterView, LedgerEvent],
 ) -> None:
-    foreign, _point, event = foreign_recorded_point
-    write_source_library(foreign, event)
+    foreign, _point, _event = foreign_recorded_point
+    write_source_library(foreign)
     source = foreign.result_path / "points/source/library.yaml"
     document = json.loads(source.read_text())
     document["format_version"] = "1.0"
@@ -267,8 +252,8 @@ def test_foreign_source_failure_does_not_publish_destination_or_modify_source(
     failure: str,
 ) -> None:
     results, _database = entry_roots
-    foreign, _point, event = foreign_recorded_point
-    write_source_library(foreign, event)
+    foreign, _point, _event = foreign_recorded_point
+    write_source_library(foreign)
     source = results / "other/points/source/parameters.yaml"
     ledger_path = results / "other/records/ledger.jsonl"
     document = YAML(typ="rt").load(source.read_text())

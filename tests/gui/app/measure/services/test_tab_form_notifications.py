@@ -11,7 +11,6 @@ from zcu_tools.gui.form import FormEnv
 from zcu_tools.gui.form_adapter import Form
 from zcu_tools.gui.version_table import VersionTable
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -27,19 +26,17 @@ def notification_resource() -> tuple[TabFormResource, VersionTable]:
     library = LibrarySnapshot(
         ModuleLibraryDocument(
             format="zcu.module-library",
-            format_version="2.0",
+            format_version="3.0",
             components={
-                "Q1": ComponentLibrary(
-                    pulses={
-                        "pi": PulseSpec(
-                            ch=0,
-                            nqz=1,
-                            freq=100.0,
-                            gain=0.2,
-                            waveform=ConstWaveformCfg(length=0.1),
-                        )
-                    }
-                )
+                "Q1": {
+                    "pi": PulseSpec(
+                        ch=0,
+                        nqz=1,
+                        freq=100.0,
+                        gain=0.2,
+                        waveform=ConstWaveformCfg(length=0.1),
+                    )
+                }
             },
         )
     )
@@ -48,7 +45,7 @@ def notification_resource() -> tuple[TabFormResource, VersionTable]:
         capture=lambda _aliases: TabFormSources(FormEnv(library=library)),
         mutation_allowed=lambda: True,
     )
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pulses.pi"}})
+    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
     version = VersionTable()
 
     def cfg_changed() -> None:

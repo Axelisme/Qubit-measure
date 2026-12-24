@@ -21,8 +21,8 @@ components:
       flux_reset_gain: 0.32
       flux_reset_length: 20.0
     module:
-      x180: Q1.pulses.pi_amp
-      x90: Q1.pulses.pi2_amp
+      x180: Q1.pi_amp
+      x90: Q1.pi2_amp
   Q2:
     kind: qubit/fluxonium
     freq: 221.7199297947328
@@ -38,8 +38,8 @@ components:
       ch: 3
       lo_flux_ch: 4
     module:
-      x180: Q2.pulses.pi_amp
-      x90: Q2.pulses.pi2_amp
+      x180: Q2.pi_amp
+      x90: Q2.pi2_amp
   coupler:
     kind: qubit/transmon
     freq: null
@@ -50,14 +50,14 @@ components:
         coupler_bias: 0.008
         coil: 0.008333333333333333
     module:
-      cz: coupler.gates.cz
+      cz: coupler.cz
   R1:
     kind: resonator
     freq: 7189.980642392195
     kappa: 1.0364404809952892
     time_of_fly: 0.3873697916666667
     module:
-      readout: R1.readout.readout_rf
+      readout: R1.readout_rf
     wiring:
       ch: 0
       ro_ch: 0
@@ -67,7 +67,7 @@ components:
     kappa: 1.205073976271586
     time_of_fly: 0.3873697916666667
     module:
-      readout: R2.readout.readout_rf
+      readout: R2.readout_rf
     wiring:
       ch: 0
       ro_ch: 0
@@ -79,7 +79,7 @@ components:
     qubits: [Q1, Q2]
     flux_dev: coil
     module:
-      readout: MG12.readout.readout_rf
+      readout: MG12.readout_rf
     wiring:
       gen_ch: 7
       ro_ch: [2, 3] # R1/R2 mux ADCs; pulse wiring remains gen0/ADC0.

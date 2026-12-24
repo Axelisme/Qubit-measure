@@ -73,7 +73,7 @@ Amp 的 partial raw 先保存，不擬合、不更新 carry。下游只接受本
 `calibrate_frequency`、`calibrate_rabi`、`calibrate_readout` 可分別用 await 呼叫。
 `CalibrationPulses` 固定 Rabi/pi drive `qub`、獨立 spectroscopy `probe` 與 pulse-backed readout；各 stage 另收自己的 settings、本點 guess 與 `StageEnv`（plots、snapshot、summary）。
 Coherence 與 MIST 的 plan 分別保存兩個 drive。Frequency cfg 複製 `probe_pulse` 的 waveform/長度，頻率仍由 tracker 掃描設定，gain 從 probe 的 gain 起跑，再依線寬自適應。
-新表單先引用 captured `$qubit.pulses.qub_probe`，沒有則複製 captured x180，設 freq 0 MHz、gain 0.1、長度 5 µs；缺 x180 時保留必填。
+新表單先引用 captured `$qubit.qub_probe`，沒有則複製 captured x180，設 freq 0 MHz、gain 0.1、長度 5 µs；缺 x180 時保留必填。
 Rabi 與下游仍複製 `qub_pulse`，不受 probe 長度或 gain 影響。Frequency result 的 `probe_gains` 保留每次 attempt 實際用值。
 Helper 收 Scope 與 `StageEnv`；frequency 與 Rabi 另明收各自的回饋控制器（tracker、rabi_drive），不收整個 `CalCarry`。
 三個 stage 各回 frozen 具名結果，保留 status、reason、accepted scalar 與自己的 immutable native 檔名。

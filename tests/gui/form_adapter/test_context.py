@@ -13,7 +13,6 @@ from zcu_tools.gui.session.context_types import (
 )
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -60,9 +59,9 @@ def parameters(*, faults: tuple[ContextSourceFault, ...] = ()) -> DocumentSetCap
                     "Q1": {
                         "kind": "factory/source",
                         "module": {
-                            "drive": "Q1.pulses.pi",
+                            "drive": "Q1.pi",
                             "empty": None,
-                            "dangling": "Q1.pulses.missing",
+                            "dangling": "Q1.missing",
                         },
                     }
                 },
@@ -71,19 +70,17 @@ def parameters(*, faults: tuple[ContextSourceFault, ...] = ()) -> DocumentSetCap
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
+                format_version="3.0",
                 components={
-                    "Q1": ComponentLibrary(
-                        pulses={
-                            "pi": PulseSpec(
-                                ch=0,
-                                nqz=1,
-                                freq=100.0,
-                                gain=0.25,
-                                waveform="Q1.waveforms.unresolved",
-                            )
-                        }
-                    )
+                    "Q1": {
+                        "pi": PulseSpec(
+                            ch=0,
+                            nqz=1,
+                            freq=100.0,
+                            gain=0.25,
+                            waveform="Q1.unresolved",
+                        )
+                    }
                 },
             )
         ),
@@ -99,10 +96,10 @@ def test_factory_context_has_bound_slots_and_direct_roots_without_expansion() ->
     captured = parameters().bind_aliases({"qubit": "Q1", "empty": ""})
     ctx = form_adapter.FormContext(captured)
     assert ctx.has("$qubit.module.drive")
-    assert ctx.has("Q1.pulses.pi")
+    assert ctx.has("Q1.pi")
     assert not ctx.has("$qubit.module.empty")
     assert not ctx.has("$qubit.module.dangling")
-    assert not ctx.has("Q1.pulses.missing")
+    assert not ctx.has("Q1.missing")
     assert not ctx.has("$empty.module.drive")
     assert not ctx.has("$unknown.module.drive")
     assert not form_adapter.FormContext(None).has("$qubit.module.drive")
@@ -120,4 +117,4 @@ def test_factory_context_source_fault_is_not_absence() -> None:
     )
     ctx = form_adapter.FormContext(parameters(faults=(fault,)))
     with pytest.raises(ContextSourceUnavailableError, match="broken source"):
-        ctx.has("Q1.pulses.pi")
+        ctx.has("Q1.pi")

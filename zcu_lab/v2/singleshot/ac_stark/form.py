@@ -2,7 +2,6 @@
 
 from zcu_tools.cfg_model import Expr, FieldMeta, Hidden, PulseSpec, Range, Template
 from zcu_tools.gui.form_adapter import Form, FormContext
-from zcu_tools.resources.context.library import library_key_kind
 from zcu_tools.resources.entry import RoleResolutionError
 
 from zcu_lab.v2.singleshot.ac_stark.core import AcStarkCfg
@@ -23,7 +22,7 @@ def make_form(ctx: FormContext) -> Form[AcStarkCfg]:
         has_x180 = False
     if parameters is not None and has_x180:
         key = parameters.library_key(x180)
-        if library_key_kind(key) == "module":
+        if parameters.library.entry_kind(key) == "module":
             pulse = parameters.library.module_spec(key)
             # A valid pulse with no mixer needs a direct null, not a numeric expression.
             if isinstance(pulse, PulseSpec) and pulse.mixer_freq is None:

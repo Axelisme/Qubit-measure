@@ -40,7 +40,7 @@
 
 [`DocumentSetCapture`](parameters.py) 固定文件、來源錯誤及資產目錄，不凍結[波形樣本 bytes](../../resources/waveform_assets.md#資產與-recipe-約束)。它可讀裸 `$alias` 的名稱或有序名單；`$alias.path` 只接受單一名稱。不改用同名元件或 live 值。查 `component(path)` 載入並驗整個元件；普通 leaf 查詢只驗該欄。詳細驗證界線見 [Entry 的元件與定義](../../resources/entry/README.md#元件與定義)和 `DocumentSetCapture` docstring。Point、general 或 alias 讀取不因未用的 library 故障失敗。
 
-`has_library_key(path)` 從固定 library root 或 slot 查有無 key，不讀資產。缺 key、unset／dangling slot 或未綁 alias 回 False；其他來源錯照傳。`ModuleSlotError` 把 unset／dangling 與 provider failure 分開，Expression 不攔普通 `AttributeError`。Measure 的 [source binding](../app/measure/services/app_services.py) 允許 EMPTY 且覆寫省略或為空時回 `None`，非空覆寫仍走 `read_context()`。何時更新見 [Measure〈Sources and workflow〉](../app/measure/README.md#sources-and-workflow)。
+Library 條目的欄位只能經 slot 讀，例如 `$qubit.module.x180.gain`。Library key（`$qubit.pi_amp`）只用來指定條目，當參數讀時視為沒有這個參數。`has_library_key(path)` 從固定 library key 或 slot 查有無條目，不讀資產。缺 key、unset／dangling slot 或未綁 alias 回 False；其他來源錯照傳。`ModuleSlotError` 把 unset／dangling 與 provider failure 分開，Expression 不攔普通 `AttributeError`。Measure 的 [source binding](../app/measure/services/app_services.py) 允許 EMPTY 且覆寫省略或為空時回 `None`，非空覆寫仍走 `read_context()`。何時更新見 [Measure〈Sources and workflow〉](../app/measure/README.md#sources-and-workflow)。
 
 ### Run capture
 
@@ -60,7 +60,7 @@ ContextService 驗明示的同 entry target；EMPTY 拒絕持久寫入。`set_pa
 
 三頁的提交、關窗和 revision 衝突見 [Session UI〈Inspect〉](ui/README.md#inspect)。
 
-[`open_library_entry`／`new_library_entry`](library_entry.py) 固定 FormEnv、宿主給的 arb keys 及開啟或範本預填的 key，不接受任意 arb key 文字。子項 library key 保留，Expression 在 result 時求值。既有條目不能換 concrete family；另建條目。`put`／`replace` 生成 `LibraryChange`，`ContextService.apply_library_change` 寫原 target。範本的輸入型別與求值見 [Form adapter 的範本與 Slot](../form_adapter/README.md#範本與-slot)。
+[`open_library_entry`／`new_library_entry`](library_entry.py) 固定 FormEnv、宿主給的 arb keys 及開啟或範本預填的 key，不接受任意 arb key 文字。子項 library key 保留，Expression 在 result 時求值。既有條目不能換 concrete family；另建條目。`create`／`replace` 生成 `LibraryChange`，`ContextService.apply_library_change` 寫原 target；`create` 在寫入當下發現同名條目就拒絕，表單開著時別處新增的條目也不會被蓋掉。範本的輸入型別與求值見 [Form adapter 的範本與 Slot](../form_adapter/README.md#範本與-slot)。
 
 ### 關鍵設計
 

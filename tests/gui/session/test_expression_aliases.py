@@ -33,7 +33,7 @@ def _parameters() -> DocumentSetCapture:
     return DocumentSetCapture(
         point=_point(),
         library=LibrarySnapshot(
-            ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
+            ModuleLibraryDocument(format="zcu.module-library", format_version="3.0")
         ),
         target=DocumentSetRef(entry_name="entry", point="working"),
     ).bind_aliases({"qubit": "Q1"})
@@ -64,7 +64,7 @@ def test_capture_without_alias_table_names_the_unbound_alias_path() -> None:
     parameters = DocumentSetCapture(
         point=_point(),
         library=LibrarySnapshot(
-            ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
+            ModuleLibraryDocument(format="zcu.module-library", format_version="3.0")
         ),
         target=DocumentSetRef(entry_name="entry", point="working"),
     )

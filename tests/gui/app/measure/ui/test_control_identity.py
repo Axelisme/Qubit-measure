@@ -655,7 +655,7 @@ def test_inspect_delete_confirmation_uses_live_library_owner(
     capture = capture_focus(ui.controller.context_control)
     ui.controller.context_control.set_waveform(
         capture.target,
-        "Q1.waveforms.pulse",
+        "Q1.pulse",
         waveform_spec_from_raw({"style": "const", "length": 1.0}),
     )
     ui.window.open_dialog(DialogName.INSPECT)
@@ -663,10 +663,8 @@ def test_inspect_delete_confirmation_uses_live_library_owner(
     assert inspect is not None
     driver = ComponentDriver(inspect)
     driver.select_tab("Modules")
-    driver.expand_tree(
-        ("waveforms", "Q1", "waveforms", "pulse"), object_name="inspect.library"
-    )
-    assert driver.observe(object_name="inspect.entry.name").text == "Q1.waveforms.pulse"
+    driver.expand_tree(("waveforms", "Q1", "pulse"), object_name="inspect.library")
+    assert driver.observe(object_name="inspect.entry.name").text == "Q1.pulse"
     assert driver.observe(text="Delete").enabled
 
     failures: list[str] = []
@@ -694,7 +692,7 @@ def test_inspect_delete_confirmation_uses_live_library_owner(
     )
     assert failures == [], "legal deletion must use the current library owner"
     assert (
-        "Q1.waveforms.pulse"
+        "Q1.pulse"
         in capture_focus(ui.controller.context_control).library.waveform_keys()
     ) is (decision != "local")
     assert inspect.close()
@@ -734,7 +732,7 @@ def test_inspect_rename_applies_on_enter_and_closes_without_prompt(control_ui, q
     capture = capture_focus(ui.controller.context_control)
     ui.controller.context_control.set_waveform(
         capture.target,
-        "Q1.waveforms.pulse",
+        "Q1.pulse",
         waveform_spec_from_raw({"style": "const", "length": 1.0}),
     )
     ui.window.open_dialog(DialogName.INSPECT)
@@ -742,16 +740,14 @@ def test_inspect_rename_applies_on_enter_and_closes_without_prompt(control_ui, q
     assert inspect is not None
     driver = ComponentDriver(inspect)
     driver.select_tab("Modules")
-    driver.expand_tree(
-        ("waveforms", "Q1", "waveforms", "pulse"), object_name="inspect.library"
-    )
-    assert driver.observe(object_name="inspect.entry.name").text == "Q1.waveforms.pulse"
+    driver.expand_tree(("waveforms", "Q1", "pulse"), object_name="inspect.library")
+    assert driver.observe(object_name="inspect.entry.name").text == "Q1.pulse"
 
-    driver.enter_text(value="Q1.waveforms.renamed", object_name="inspect.entry.name")
+    driver.enter_text(value="Q1.renamed", object_name="inspect.entry.name")
 
     keys = capture_focus(ui.controller.context_control).library.waveform_keys()
-    assert "Q1.waveforms.renamed" in keys
-    assert "Q1.waveforms.pulse" not in keys
+    assert "Q1.renamed" in keys
+    assert "Q1.pulse" not in keys
     assert inspect.close()
     assert DialogName.INSPECT not in ui.window.list_open_dialogs()
 
@@ -823,7 +819,7 @@ def test_inspect_delete_confirmation_pins_the_original_saved_point(control_ui, q
     original = capture_focus(ui.controller.context_control)
     ui.controller.context_control.set_waveform(
         original.target,
-        "Q1.waveforms.pulse",
+        "Q1.pulse",
         waveform_spec_from_raw({"style": "const", "length": 1.0}),
     )
     ui.window.open_dialog(DialogName.INSPECT)
@@ -831,10 +827,8 @@ def test_inspect_delete_confirmation_pins_the_original_saved_point(control_ui, q
     assert inspect is not None
     driver = ComponentDriver(inspect)
     driver.select_tab("Modules")
-    driver.expand_tree(
-        ("waveforms", "Q1", "waveforms", "pulse"), object_name="inspect.library"
-    )
-    assert driver.observe(object_name="inspect.entry.name").text == "Q1.waveforms.pulse"
+    driver.expand_tree(("waveforms", "Q1", "pulse"), object_name="inspect.library")
+    assert driver.observe(object_name="inspect.entry.name").text == "Q1.pulse"
     assert driver.observe(text="Delete").enabled
     failures: list[str] = []
 
@@ -851,7 +845,7 @@ def test_inspect_delete_confirmation_pins_the_original_saved_point(control_ui, q
         other = capture_focus(ui.controller.context_control)
         ui.controller.context_control.set_waveform(
             other.target,
-            "Q1.waveforms.pulse",
+            "Q1.pulse",
             waveform_spec_from_raw({"style": "const", "length": 2.0}),
         )
         QTimer.singleShot(0, dismiss_failure)
@@ -864,13 +858,13 @@ def test_inspect_delete_confirmation_pins_the_original_saved_point(control_ui, q
     )
     assert failures == []
     assert (
-        "Q1.waveforms.pulse"
+        "Q1.pulse"
         in capture_focus(ui.controller.context_control).library.waveform_keys()
     )
     assert ui.controller.get_session_env().active_label == "other"
     ui.controller.context_control.use_point("point")
     assert (
-        "Q1.waveforms.pulse"
+        "Q1.pulse"
         not in capture_focus(ui.controller.context_control).library.waveform_keys()
     )
     assert inspect.close()

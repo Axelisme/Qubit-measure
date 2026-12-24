@@ -95,10 +95,7 @@ def test_native_indexed_module_and_sweep_navigation_keeps_visible_drafts(
         )
         driver.choose_option(object_name="form.picker.tones", value="0: A")
         driver.screenshot(tmp_path / "03-sibling-reference.png")
-        assert (
-            driver.observe(object_name="form.input.tones.0.drive").text
-            == "Q.pulses.drive"
-        )
+        assert driver.observe(object_name="form.input.tones.0.drive").text == "Q.drive"
         assert driver.observe(object_name="form.input.participants").text == "[1, 0]"
         driver.choose_option(object_name="form.picker.tones", value="1: B")
         assert (

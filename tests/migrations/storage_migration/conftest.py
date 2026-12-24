@@ -210,20 +210,20 @@ def library_mapping(mapping: MigrationMapping) -> MigrationMapping:
         module_rules=(
             ModuleRule(
                 old_name="same",
-                target_path="C1.pulses.pi",
+                target_path="C1.pi",
                 reference_path="C1.module.chosen",
                 reason="Explicit pulse",
             ),
             ModuleRule(
                 old_name="readout",
-                target_path="C1.readout.main",
+                target_path="C1.main",
                 reference_path=None,
                 reason="Explicit readout",
             ),
             *(
                 ModuleRule(
                     old_name=old,
-                    target_path=f"C1.waveforms.{new}",
+                    target_path=f"C1.{new}",
                     reference_path=None,
                     reason="Explicit waveform",
                     kind="waveform",

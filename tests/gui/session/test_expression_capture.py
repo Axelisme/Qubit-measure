@@ -50,7 +50,7 @@ def parameters() -> Generator[DocumentSetCapture]:
             }
         )
         library = LibrarySnapshot(
-            ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
+            ModuleLibraryDocument(format="zcu.module-library", format_version="3.0")
         )
         yield DocumentSetCapture(
             point=point,

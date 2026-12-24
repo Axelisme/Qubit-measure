@@ -34,8 +34,8 @@ def PulseReferenceAdapter_make_form(ctx: FormContext) -> Form[PulseReferenceCfg]
         PulseReferenceCfg,
         {
             "sweep": Range(1.0, 2.0, expts=3),
-            "linked": Slot("Q1.pulses.seed"),
-            "inline": Slot("Q1.pulses.seed", copy=True, set={"gain": 0.75}),
+            "linked": Slot("Q1.seed"),
+            "inline": Slot("Q1.seed", copy=True, set={"gain": 0.75}),
         },
     )
 
@@ -56,8 +56,8 @@ def WaveformReferenceAdapter_make_form(ctx: FormContext) -> Form[PulseReferenceC
         PulseReferenceCfg,
         {
             "sweep": Range(1.0, 2.0, expts=3),
-            "linked": Slot("Q1.pulses.carrier", copy=True),
-            "inline": Slot("Q1.pulses.carrier", copy=True),
+            "linked": Slot("Q1.carrier", copy=True),
+            "inline": Slot("Q1.carrier", copy=True),
         },
     )
 
@@ -76,13 +76,13 @@ WaveformReferenceAdapter = Adapter(
 def reference_library(request):
     kind = request.param
     if kind == "module":
-        path = "Q1.pulses.seed"
+        path = "Q1.seed"
         module = PulseSpec(
             ch=0, nqz=1, freq=100.0, gain=0.5, waveform=ConstWaveformCfg(length=0.1)
         )
         change = LibraryChange(kind, "put", path, module=module)
         return kind, change, "gain", path, PulseReferenceAdapter
-    path = "Q1.waveforms.seed"
+    path = "Q1.seed"
     change = LibraryChange(kind, "put", path, waveform=ConstWaveformCfg(length=0.1))
     return kind, change, "length", path, WaveformReferenceAdapter
 
@@ -108,7 +108,7 @@ def test_library_mutation_refreshes_ref_and_explicit_inline_tab_cfg(
     if kind == "waveform":
         fx.ctrl.context_control.set_module(
             require_target(capture_focus(fx.ctrl.context_control)),
-            "Q1.pulses.carrier",
+            "Q1.carrier",
             PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.5, waveform=path),
         )
     fx.registry.register("references", adapter_type)

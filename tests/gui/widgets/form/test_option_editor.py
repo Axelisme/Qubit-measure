@@ -40,7 +40,6 @@ from zcu_tools.gui.form import (
 )
 from zcu_tools.gui.widgets.form import FormEditor, FormHostCommands
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -55,7 +54,7 @@ type Batch = Mapping[FormWritePath, JsonValue]
 type Write = Callable[[Batch], None]
 type Build = Callable[[FormState[FormModel], FormEnv, FormHostCommands | None], Editor]
 
-KEY = "Q.waveforms.flat"
+KEY = "Q.flat"
 
 
 def waveform_env() -> FormEnv:
@@ -64,19 +63,15 @@ def waveform_env() -> FormEnv:
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
-                components={
-                    "Q": ComponentLibrary(
-                        waveforms={"flat": ConstWaveformCfg(length=0.1)}
-                    )
-                },
+                format_version="3.0",
+                components={"Q": {"flat": ConstWaveformCfg(length=0.1)}},
             )
         )
     )
 
 
 def module_env() -> FormEnv:
-    """One captured pulse module key, Q1.pulses.pi."""
+    """One captured pulse module key, Q1.pi."""
     pulse = PulseSpec(
         ch=0, nqz=1, freq=100.0, gain=0.2, waveform=ConstWaveformCfg(length=0.1)
     )
@@ -84,8 +79,8 @@ def module_env() -> FormEnv:
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
-                components={"Q1": ComponentLibrary(pulses={"pi": pulse})},
+                format_version="3.0",
+                components={"Q1": {"pi": pulse}},
             )
         )
     )
@@ -254,14 +249,14 @@ def test_unmatched_input_shows_the_current_value_as_missing_and_keeps_state(
     build: Build,
 ) -> None:
     env = waveform_env()
-    state = pulse_state("Q.waveforms.gone", env)
+    state = pulse_state("Q.gone", env)
     editor = build(state, env, None)
     current = state.input.data["waveform"]
 
     dropdown = child(editor, QComboBox, "form.input.waveform")
     assert items(dropdown)[:-1] == schema_items(state, env, "waveform")
     assert items(dropdown)[-1] == (
-        '{"kind": "ref", "name": "Q.waveforms.gone"} (missing)',
+        '{"kind": "ref", "name": "Q.gone"} (missing)',
         current,
     )
     assert dropdown.currentIndex() == dropdown.count() - 1
@@ -297,7 +292,7 @@ def test_dangling_module_blocks_unrelated_text_write_without_qt_slot_exception(
     state.restore_input(
         FormInput(
             form.model,
-            {"pulse": {"kind": "ref", "name": "Q1.pulses.gone"}, "note": "original"},
+            {"pulse": {"kind": "ref", "name": "Q1.gone"}, "note": "original"},
         ),
         env,
     )
@@ -312,7 +307,7 @@ def test_dangling_module_blocks_unrelated_text_write_without_qt_slot_exception(
     qapp.processEvents()
     driver = ComponentDriver(editor)
     driver.screenshot(tmp_path / "01-dangling-source.png")
-    assert "Q1.pulses.gone" in driver.observe(object_name="form.input.pulse").text
+    assert "Q1.gone" in driver.observe(object_name="form.input.pulse").text
     assert driver.observe(object_name="form.input.note").text == "original"
     note_help = driver.observe(object_name="form.row.note").tooltip
 
@@ -322,13 +317,13 @@ def test_dangling_module_blocks_unrelated_text_write_without_qt_slot_exception(
     assert refused.text == "renamed"
     reason = driver.observe(object_name="form.row.note").tooltip
     assert "pulse.name" in reason
-    assert "Q1.pulses.gone" in reason
+    assert "Q1.gone" in reason
     assert "not in the captured library" in reason
     assert unhandled == []
 
-    driver.choose_option(object_name="form.input.pulse", value="Q1.pulses.pi")
+    driver.choose_option(object_name="form.input.pulse", value="Q1.pi")
     driver.screenshot(tmp_path / "03-source-repaired.png")
-    assert driver.observe(object_name="form.input.pulse").text == "Q1.pulses.pi"
+    assert driver.observe(object_name="form.input.pulse").text == "Q1.pi"
     driver.enter_text(object_name="form.input.note", value="accepted")
     driver.screenshot(tmp_path / "04-unrelated-write-accepted.png")
     assert driver.observe(object_name="form.input.note").text == "accepted"
@@ -345,7 +340,7 @@ def test_nullable_modules_offer_none_keys_and_inline_kinds_without_enabled(
     editor = build(state, env, None)
 
     pulse = child(editor, QComboBox, "form.input.pulse")
-    assert [text for text, _ in items(pulse)] == ["None", "Q1.pulses.pi", "Inline"]
+    assert [text for text, _ in items(pulse)] == ["None", "Q1.pi", "Inline"]
     assert pulse.currentText() == "None"
     reset = child(editor, QComboBox, "form.input.reset")
     assert items(reset) == schema_items(state, env, "reset")
@@ -395,9 +390,9 @@ def test_default_none_module_selection_via_component_events(
     driver.screenshot(tmp_path / "01-default-none.png")
     assert driver.observe(object_name="form.input.pulse").text == "None"
 
-    driver.choose_option(object_name="form.input.pulse", value="Q1.pulses.pi")
+    driver.choose_option(object_name="form.input.pulse", value="Q1.pi")
     driver.screenshot(tmp_path / "02-selected-module.png")
-    assert driver.observe(object_name="form.input.pulse").text == "Q1.pulses.pi"
+    assert driver.observe(object_name="form.input.pulse").text == "Q1.pi"
 
     driver.choose_option(object_name="form.input.pulse", value="None")
     driver.screenshot(tmp_path / "03-disabled-again.png")
@@ -821,20 +816,18 @@ def test_generated_nested_copy_and_fresh_selection_via_component_events(
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
+                format_version="3.0",
                 components={
-                    "Q1": ComponentLibrary(
-                        pulses={
-                            "pi": PulseSpec(
-                                ch=0,
-                                nqz=1,
-                                freq=100,
-                                gain=0.2,
-                                waveform="Q1.waveforms.wave",
-                            )
-                        },
-                        waveforms={"wave": ConstWaveformCfg(length=0.1)},
-                    )
+                    "Q1": {
+                        "pi": PulseSpec(
+                            ch=0,
+                            nqz=1,
+                            freq=100,
+                            gain=0.2,
+                            waveform="Q1.wave",
+                        ),
+                        "wave": ConstWaveformCfg(length=0.1),
+                    }
                 },
             )
         )
@@ -844,7 +837,7 @@ def test_generated_nested_copy_and_fresh_selection_via_component_events(
         FormInput(
             form.model,
             {
-                "pulse": {"kind": "ref", "name": "Q1.pulses.pi"},
+                "pulse": {"kind": "ref", "name": "Q1.pi"},
                 "note": "$literal-name",
             },
         )
@@ -855,7 +848,7 @@ def test_generated_nested_copy_and_fresh_selection_via_component_events(
     qapp.processEvents()
     driver = ComponentDriver(editor)
     driver.screenshot(tmp_path / "01-ref.png")
-    assert driver.observe(object_name="form.input.pulse").text == "Q1.pulses.pi"
+    assert driver.observe(object_name="form.input.pulse").text == "Q1.pi"
     assert driver.observe(object_name="form.input.note").text == "$literal-name"
     driver.invoke_context_action(
         object_name="form.input.pulse", action="Convert to inline"
@@ -865,8 +858,7 @@ def test_generated_nested_copy_and_fresh_selection_via_component_events(
     assert driver.observe(object_name="form.input.pulse").text == "Inline"
     assert driver.observe(object_name="form.input.pulse.module.freq").text == "100.0"
     assert (
-        driver.observe(object_name="form.input.pulse.module.waveform").text
-        == "Q1.waveforms.wave"
+        driver.observe(object_name="form.input.pulse.module.waveform").text == "Q1.wave"
     )
     driver.invoke_context_action(
         object_name="form.input.pulse.module.waveform", action="Convert to inline"

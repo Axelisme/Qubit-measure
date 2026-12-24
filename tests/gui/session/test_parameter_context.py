@@ -19,7 +19,6 @@ from zcu_tools.gui.session.parameter_capture import (
 )
 from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -122,9 +121,9 @@ def source() -> Generator[tuple[ParameterDocument, LibrarySnapshot]]:
                 rate=rate,
                 sense=sense,
                 module={
-                    "x180": "$capture_driver.pulses.pi",
+                    "x180": "$capture_driver.pi",
                     "empty": None,
-                    "dangling": "Q1.pulses.missing",
+                    "dangling": "Q1.missing",
                 },
             )
         for name in ("R1", "R2"):
@@ -134,20 +133,18 @@ def source() -> Generator[tuple[ParameterDocument, LibrarySnapshot]]:
         library = LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
+                format_version="3.0",
                 components={
-                    "Q1": ComponentLibrary(
-                        pulses={
-                            "pi": PulseSpec(
-                                ch=0,
-                                nqz=1,
-                                freq=100.0,
-                                gain=0.25,
-                                waveform="Q1.waveforms.base",
-                            )
-                        },
-                        waveforms={"base": ConstWaveformCfg(length=0.05)},
-                    )
+                    "Q1": {
+                        "pi": PulseSpec(
+                            ch=0,
+                            nqz=1,
+                            freq=100.0,
+                            gain=0.25,
+                            waveform="Q1.base",
+                        ),
+                        "base": ConstWaveformCfg(length=0.05),
+                    }
                 },
             )
         )
@@ -199,7 +196,7 @@ def test_parameter_snapshot_round_trip_keeps_content_library_and_authored_aliase
     assert restored.storage is None
     assert restored.value("$drive.rate") == 4300.0
     assert restored.value("$sensor.rate") == 6500.0
-    assert restored.value("$drive.pulses.pi.gain") == 0.25
+    assert restored.library.value("Q1.pi.gain") == 0.25
     assert restored.aliases == original.aliases
     assert restored.alias_names() == original.alias_names()
     assert restored.document().metadata == original.document().metadata
@@ -320,17 +317,15 @@ def test_snapshot_validates_only_values_actually_read(
     else:
         data["extra"] = ["unknown block"]
         data["library"]["extra"] = {"anything": True}
-        data["library"]["components"]["Q1"]["pulses"]["pi"]["unused"] = []
+        data["library"]["components"]["Q1"]["pi"]["unused"] = []
     restored = restore_parameters(codec.validate_json(json.dumps(data)))
     assert restored.value("$drive.rate") == 4300.0
     if defect == "extra":
-        assert (
-            restored.library.entry_value("Q1.pulses.pi", kind="module")["gain"] == 0.25
-        )
-        assert "Q1.pulses.pi" in restored.library.module_keys()
+        assert restored.library.entry_value("Q1.pi", kind="module")["gain"] == 0.25
+        assert "Q1.pi" in restored.library.module_keys()
     else:
         with pytest.raises((KeyError, ValueError), match="library"):
-            restored.library.module_spec("Q1.pulses.pi")
+            restored.library.module_spec("Q1.pi")
         with pytest.raises((KeyError, ValueError), match="library"):
             restored.library.module_keys()
     with pytest.raises((ValueError, InvalidInputError), match="unused|alias"):
@@ -399,16 +394,11 @@ def test_point_lookup_preserves_absent_null_and_values(
 @pytest.mark.parametrize(
     "path",
     [
-        "Q1.pulses",
-        "Q1.pulses.pi.gain",
-        "Q1.readout",
-        "Q1.reset.r",
-        "Q1.waveforms.base.length",
         "Q1.module",
         "Q1.module.x180.gain",
     ],
 )
-def test_point_query_rejects_library_and_slot_namespaces(
+def test_point_query_rejects_the_module_slot_namespace(
     source: tuple[ParameterDocument, LibrarySnapshot], path: str
 ) -> None:
     with pytest.raises(InvalidInputError) as error:
@@ -432,13 +422,16 @@ def test_library_and_slot_reads_use_same_fixed_alias_table(
     source: tuple[ParameterDocument, LibrarySnapshot],
 ) -> None:
     context = capture(source).bind_aliases({"capture_driver": "Q1"})
-    assert context.library_key("$capture_driver.pulses.pi") == "Q1.pulses.pi"
-    assert context.library_key("$capture_driver.module.x180") == "Q1.pulses.pi"
-    assert context.value("$capture_driver.module.x180") == "$capture_driver.pulses.pi"
+    assert context.library_key("$capture_driver.pi") == "Q1.pi"
+    assert context.library_key("$capture_driver.module.x180") == "Q1.pi"
+    assert context.value("$capture_driver.module.x180") == "$capture_driver.pi"
     assert context.value("$capture_driver.module.x180.gain") == 0.25
-    assert context.lookup("Q1.pulses.missing.gain") == DocumentValue(False, None)
-    assert context.lookup("Q1.pulses.pi.mixer_freq") == DocumentValue(True, None)
-    assert context.value("Q1.pulses.pi.waveform.length") == 0.05
+    assert context.lookup("Q1.module.x180.mixer_freq") == DocumentValue(True, None)
+    assert context.value("Q1.module.x180.waveform.length") == 0.05
+    # A library key names an entry; expressions read entries only through a slot.
+    for path in ("Q1.pi.gain", "$capture_driver.pi.gain", "Q1.pi"):
+        assert context.lookup(path) == DocumentValue(False, None)
+        assert context.lookup_point(path) == DocumentValue(False, None)
     for path in (
         "Q1.module.empty.gain",
         "Q1.module.missing.gain",
@@ -460,7 +453,7 @@ def test_general_fields_named_like_library_partitions_remain_point_reads(
 def test_direct_library_roots_do_not_require_an_existing_entry(
     source: tuple[ParameterDocument, LibrarySnapshot],
 ) -> None:
-    assert capture(source).library_key("Q1.pulses.future") == "Q1.pulses.future"
+    assert capture(source).library_key("Q1.future") == "Q1.future"
 
 
 def test_nested_library_failure_is_not_reported_as_missing(
@@ -468,11 +461,11 @@ def test_nested_library_failure_is_not_reported_as_missing(
 ) -> None:
     point, library = source
     broken = library.replaced_module(
-        "Q1.pulses.pi",
-        PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q1.waveforms.missing"),
+        "Q1.pi",
+        PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q1.missing"),
     )
     with pytest.raises((KeyError, ValueError)):
-        capture((point, broken)).lookup("Q1.pulses.pi.gain")
+        capture((point, broken)).lookup("Q1.module.x180.gain")
 
 
 def test_point_consumers_ignore_unused_library_source_fault(
@@ -504,9 +497,9 @@ def test_library_consumers_report_their_own_source_fault(
     fault = ContextSourceFault(
         "module_cfg", tmp_path / "library.yaml", "OSError", "unreadable"
     )
-    context = capture(source, faults=(fault,))
+    context = capture(source, faults=(fault,)).bind_aliases({"capture_driver": "Q1"})
 
-    path = "Q1.pulses.pi.freq" if method == "lookup" else "Q1.pulses.pi"
+    path = "Q1.module.x180.freq" if method == "lookup" else "Q1.pi"
     with pytest.raises(ContextSourceUnavailableError) as error:
         getattr(context, method)(path)
     assert error.value.faults == (fault,)
@@ -552,9 +545,7 @@ def test_library_capture_checks_only_its_source_fault(
             _ = broken.library
         assert error.value.faults == (fault,)
     else:
-        assert (
-            broken.library.entry_value("Q1.pulses.pi", kind="module")["freq"] == 100.0
-        )
+        assert broken.library.entry_value("Q1.pi", kind="module")["freq"] == 100.0
 
 
 @pytest.mark.parametrize(
@@ -631,12 +622,12 @@ def test_authored_aliases_route_library_and_point_provenance_from_one_capture(
         kind="capture/drive",
         rate=4300.0,
         sense="R1",
-        module={"x180": "$capture_driver.pulses.pi"},
+        module={"x180": "$capture_driver.pi"},
     )
     context = capture(source).bind_aliases({"capture_driver": "Q1"})
-    assert context.library_key("$capture_driver.module.x180") == "Q1.pulses.pi"
+    assert context.library_key("$capture_driver.module.x180") == "Q1.pi"
     assert context.value("$capture_driver.module.x180.gain") == 0.25
-    assert context.value("$capture_driver.pulses.pi.waveform.length") == 0.05
+    assert context.value("$capture_driver.module.x180.waveform.length") == 0.05
     assert context.lookup_point("$capture_driver.rate") == DocumentValue(True, 4300.0)
 
 
@@ -692,10 +683,10 @@ def test_library_key_keeps_bare_component_distinct_from_same_named_role(
     if restored:
         context = restore_parameters(capture_parameters(context))
     point.components.clear()
-    assert context.library_key("coupler.pulses.cz_f2") == "coupler.pulses.cz_f2"
+    assert context.library_key("coupler.cz_f2") == "coupler.cz_f2"
     assert context.resolve_path("coupler.rate") == "coupler.rate"
     assert context.value("coupler.rate") == 5100.0
-    assert context.library_key("$coupler.pulses.cz_f2") == f"{role_target}.pulses.cz_f2"
+    assert context.library_key("$coupler.cz_f2") == f"{role_target}.cz_f2"
     assert context.value("$coupler.rate") == (
         5100.0 if role_target == "coupler" else 4300.0
     )

@@ -19,6 +19,6 @@ Analyze leaves the measured points unconnected and adds the solid Lorentzian and
 
 Recenter a clipped feature and use center ± 1.5 × FWHM once resolved. Reduce the step if the fitted width is about one frequency step.
 
-The proposal updates `$qubit.ext.reset_f` and `$qubit.ext.reset_fwhm`; when the tested cfg and calibration are available from that Run, it also proposes `$qubit.reset.reset_10` with only the frequency changed and an optional `$qubit.module.reset` selection. Sweep duration separately.
+The proposal updates `$qubit.ext.reset_f` and `$qubit.ext.reset_fwhm`; when the tested cfg and calibration are available from that Run, it also proposes `$qubit.reset_10` with only the frequency changed and an optional `$qubit.module.reset` selection. Sweep duration separately.
 
 Shared GUI steps: [`zcu_lab/v2/operator-workflow.md`](../../../../operator-workflow.md).

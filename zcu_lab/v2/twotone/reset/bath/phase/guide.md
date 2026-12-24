@@ -17,6 +17,6 @@ Live connects the measured points. Analyze shows unconnected measured points and
 
 Set the π/2 phase to the chosen extremum modulo 360°; subtract the present phase and wrap the difference to the nearest turn for the correction. Verify g/e against independently prepared references.
 
-Analyze proposes `$qubit.ext.reset_bath_max_phase` and `$qubit.ext.reset_bath_min_phase`; when the tested cfg and calibration are available from that Run, it also proposes the tested reset as `$qubit.reset.reset_bath` (maximum) and `$qubit.reset.reset_bath_e` (minimum), changing only π/2 phase, and an optional `$qubit.module.reset` selection (ground by default, editable to excited).
+Analyze proposes `$qubit.ext.reset_bath_max_phase` and `$qubit.ext.reset_bath_min_phase`; when the tested cfg and calibration are available from that Run, it also proposes the tested reset as `$qubit.reset_bath` (maximum) and `$qubit.reset_bath_e` (minimum), changing only π/2 phase, and an optional `$qubit.module.reset` selection (ground by default, editable to excited).
 
 Shared GUI steps: [`zcu_lab/v2/operator-workflow.md`](../../../../operator-workflow.md).

@@ -260,13 +260,13 @@ def test_A3_Writeback_items_show_current_proposed_and_edit(qapp, make_ctrl):
             actual_path="R1.freq", current=6000.0, proposed=6100.0, unit=None
         ),
         "ml-1": WritebackValues(
-            actual_path="R1.readout.readout_rf",
+            actual_path="R1.readout_rf",
             current=None,
             proposed=proposed,
             unit=None,
         ),
         "ml-2": WritebackValues(
-            actual_path="R1.readout.readout_alt",
+            actual_path="R1.readout_alt",
             current=None,
             proposed=proposed,
             unit=None,
@@ -349,7 +349,7 @@ def test_writeback_baseline_captured_via_service(qapp, make_ctrl):
         proposed_value=1,
     )
     module_item = ModuleWriteback(
-        target_name="$resonator.readout.new_mod",
+        target_name="$resonator.new_mod",
         description="new",
         proposal=PulseReadoutSpec(
             gen_ch=0,
@@ -372,7 +372,7 @@ def test_writeback_baseline_captured_via_service(qapp, make_ctrl):
         missing = next(
             i for i in items if i.target_name == "$resonator.ext.missing_key"
         )
-        mod = next(i for i in items if i.target_name == "$resonator.readout.new_mod")
+        mod = next(i for i in items if i.target_name == "$resonator.new_mod")
         cur_rf, prop_rf = draft.get_summaries(r_f_item.session_id)
         cur_missing, _ = draft.get_summaries(missing.session_id)
         cur_mod, prop_mod = draft.get_summaries(mod.session_id)

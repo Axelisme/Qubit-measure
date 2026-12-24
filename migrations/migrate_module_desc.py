@@ -1,27 +1,25 @@
-"""Offline CLI for moving module descriptions in existing library files."""
+"""Offline CLI for moving module descriptions in existing 2.x library files."""
 
 import argparse
 from collections.abc import Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from filelock import FileLock, Timeout
 from pydantic import TypeAdapter
 from ruamel.yaml import YAML, YAMLError
-from zcu_tools.format_version import validate_header
-from zcu_tools.resources.context.library import (
-    MODULE_LIBRARY_FORMAT,
-    MODULE_LIBRARY_VERSION,
-)
+from zcu_tools.format_version import FormatVersion, validate_header
+from zcu_tools.resources.context.library import MODULE_LIBRARY_FORMAT
 from zcu_tools.resources.file_lock import lock_path_for
 from zcu_tools.resources.upgrade_backup import upgrade_backup_path
-from zcu_tools.utils.atomic import atomic_replace
 
 from ._module_descriptions import DescriptionConflict, move_module_descriptions
+from ._yaml_replacement import replace_yaml
 
 _MAPPING = TypeAdapter(dict[str, object])
+# Only grouped 2.x files hold desc; upgrade them to 3.x afterwards.
+_LIBRARY_VERSION = FormatVersion(2, 1)
 _MODULE_PARTITIONS = ("pulses", "readout", "reset", "gates")
 
 
@@ -67,27 +65,6 @@ def _plan(document: dict[str, object]) -> _FileChanges:
     return changes
 
 
-def _publish(
-    path: Path, original: bytes, document: dict[str, object], backup_root: Path | None
-) -> Path:
-    backup = upgrade_backup_path(path, backup_root=backup_root)
-    with TemporaryDirectory(dir=path.parent) as temp:
-        candidate = Path(temp) / path.name
-        with candidate.open("w", encoding="utf-8") as stream:
-            YAML(typ="rt").dump(document, stream)
-        candidate.chmod(path.stat().st_mode)
-        backup.parent.mkdir(parents=True, exist_ok=True)
-        stream = backup.open("xb")
-        try:
-            with stream:
-                stream.write(original)
-        except BaseException:
-            backup.unlink()
-            raise
-        atomic_replace(candidate, path)
-    return backup
-
-
 def _process(path: Path, *, apply: bool, backup_root: Path | None) -> int:
     path = path.resolve()
     lock = FileLock(str(lock_path_for(path)), timeout=5) if apply else nullcontext()
@@ -99,12 +76,13 @@ def _process(path: Path, *, apply: bool, backup_root: Path | None) -> int:
         validate_header(
             document,
             expected_format=MODULE_LIBRARY_FORMAT,
-            supported_version=MODULE_LIBRARY_VERSION,
+            supported_version=_LIBRARY_VERSION,
             source=path,
         )
         changes = _plan(document)
         if changes.moves and apply:
-            backup = _publish(path, original, document, backup_root)
+            backup = upgrade_backup_path(path, backup_root=backup_root)
+            replace_yaml(path, original, document, backup=backup)
             disposition = f"applied (backup: {backup})"
         elif changes.moves:
             disposition = "dry-run"

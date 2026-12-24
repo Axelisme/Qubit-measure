@@ -41,15 +41,13 @@ def test_point_and_library_revisions_follow_each_independent_owner(
         == sha256(before_point.path.read_bytes()).hexdigest()
     )
     with library.edit() as draft:
-        draft.set_waveform("Q1.waveforms.base", ConstWaveformCfg(length=0.05))
+        draft.set_waveform("Q1.base", ConstWaveformCfg(length=0.05))
     assert document_revision(library) != before_library
     assert (
         document_revision(library).revision
         == sha256(library.source_path.read_bytes()).hexdigest()
     )
-    assert entry.library("revision").snapshot().waveform_keys() == (
-        "Q1.waveforms.base",
-    )
+    assert entry.library("revision").snapshot().waveform_keys() == ("Q1.base",)
     before_library.path.write_bytes(before_library.path.read_bytes() + b"# external\n")
     installed = document_revision(library)
     assert document_revision(library) == installed
@@ -75,9 +73,9 @@ def test_first_edit_creates_absent_library(
         pass
     assert not path.exists()
     with library.edit() as draft:
-        draft.set_waveform("Q1.waveforms.base", ConstWaveformCfg(length=0.05))
+        draft.set_waveform("Q1.base", ConstWaveformCfg(length=0.05))
     assert document_revision(library).revision == sha256(path.read_bytes()).hexdigest()
-    assert entry.library(label).snapshot().waveform_keys() == ("Q1.waveforms.base",)
+    assert entry.library(label).snapshot().waveform_keys() == ("Q1.base",)
 
 
 @pytest.mark.parametrize("label", [None, "portable"])
@@ -107,7 +105,7 @@ def test_absent_library_edit_conflicts_with_external_creation(
 
     def save_library() -> None:
         with library.edit() as draft:
-            draft.set_waveform("Q1.waveforms.base", ConstWaveformCfg(length=0.05))
+            draft.set_waveform("Q1.base", ConstWaveformCfg(length=0.05))
             if created_during_edit:
                 path.write_bytes(external)
 
@@ -117,9 +115,7 @@ def test_absent_library_edit_conflicts_with_external_creation(
         proposed = ModuleLibraryDocument.model_validate(
             caught.value.proposed_value.value
         )
-        assert proposed.components["Q1"].waveforms["base"] == ConstWaveformCfg(
-            length=0.05
-        )
+        assert proposed.components["Q1"]["base"] == ConstWaveformCfg(length=0.05)
     assert path.read_bytes() == external
     assert document_revision(library).revision is None
     assert library.snapshot().waveform_keys() == ()
@@ -145,20 +141,20 @@ def test_new_point_inherits_global_library_independently(
     assert (entry.result_path / "library.yaml").is_file()
     library = entry.library()
     with library.edit() as draft:
-        draft.set_waveform("Q1.waveforms.base", ConstWaveformCfg(length=0.05))
+        draft.set_waveform("Q1.base", ConstWaveformCfg(length=0.05))
     reopened = ResultEntry.open(
         entry.result_path.name,
         result_root=entry.result_path.parent,
         database_root=entry.database_path.parent,
     )
-    assert reopened.library().snapshot().waveform_keys() == ("Q1.waveforms.base",)
+    assert reopened.library().snapshot().waveform_keys() == ("Q1.base",)
     entry.new_point("a")
-    assert entry.library("a").snapshot().waveform_keys() == ("Q1.waveforms.base",)
+    assert entry.library("a").snapshot().waveform_keys() == ("Q1.base",)
     with library.edit() as draft:
-        draft.set_waveform("Q1.waveforms.base", ConstWaveformCfg(length=0.1))
-    assert entry.library("a").snapshot().waveform_spec(
-        "Q1.waveforms.base"
-    ) == ConstWaveformCfg(length=0.05)
+        draft.set_waveform("Q1.base", ConstWaveformCfg(length=0.1))
+    assert entry.library("a").snapshot().waveform_spec("Q1.base") == ConstWaveformCfg(
+        length=0.05
+    )
 
 
 @pytest.mark.parametrize("point", [None, "a"])
@@ -193,16 +189,14 @@ def test_point_local_library_uses_entry_scope_without_reading_point_or_assets(
     assert library.snapshot().module_keys() == ()
     with library.edit() as draft:
         draft.set_module(
-            "Q1.pulses.pi",
-            PulseSpec(
-                ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q1.waveforms.missing"
-            ),
+            "Q1.pi",
+            PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q1.missing"),
         )
-        draft.set_waveform("Q1.waveforms.base", ConstWaveformCfg(length=0.05))
+        draft.set_waveform("Q1.base", ConstWaveformCfg(length=0.05))
     reopened = entry.library("a", assets=library_assets)
-    copied = reopened.snapshot().module_spec("Q1.pulses.pi")
+    copied = reopened.snapshot().module_spec("Q1.pi")
     assert isinstance(copied, PulseSpec)
-    assert copied.waveform == "Q1.waveforms.missing"
+    assert copied.waveform == "Q1.missing"
     assert entry.library("b", assets=library_assets).snapshot().module_keys() == ()
     assert (source / "parameters.yaml").read_text(encoding="utf-8") == "invalid: ["
 

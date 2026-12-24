@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
@@ -167,23 +167,23 @@ class AnalyzeService(StagedAnalyzeService):
         plots = captured_inputs.plots
         summary_lines = adapter.get_analysis_summary_lines(run_result)
 
-        proposal_items: list[Any] = []
         if analyze_result is not None:
             summarize_analysis(analyze_result)
-            proposal_items = list(
-                adapter.get_writeback_items(
+
+        def proposals() -> Iterator[Any]:
+            # Lazy: create_draft keeps the analysis when the captured library is
+            # too old for the adapter to read.
+            if analyze_result is not None:
+                yield from adapter.get_writeback_items(
                     WritebackRequest(
-                        run_result=run_result,
-                        analyze_result=analyze_result,
-                        ctx=ctx,
+                        run_result=run_result, analyze_result=analyze_result, ctx=ctx
                     )
                 )
-            )
 
         draft: Any | None = None
         try:
             draft = self._writeback.create_draft(
-                proposal_items,
+                proposals(),
                 parameters=ctx.parameters,
                 run_id=captured_inputs.run_id,
                 experiment_name=captured_inputs.experiment_name,

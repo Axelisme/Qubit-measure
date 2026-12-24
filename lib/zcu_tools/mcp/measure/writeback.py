@@ -7,7 +7,10 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Literal
 
-from zcu_tools.mcp.measure.analysis_execution import AnalysisWriteback
+from zcu_tools.mcp.measure.analysis_execution import (
+    AnalysisWriteback,
+    detached_writeback,
+)
 from zcu_tools.mcp.measure.recipe_contracts import (
     AnalysisStage,
     RecipeWritebackPreview,
@@ -127,11 +130,7 @@ def _read_current_preview(
     native = ctx.send_gui_rpc(
         "tab.writeback_preview", {"tab_id": tab, "subtab_id": subtab}
     )
-    preview = AnalysisWriteback(
-        has_draft=native["has_draft"],
-        items=deepcopy(native["items"]),
-        destination_context=deepcopy(native["destination_context"]),
-    )
+    preview = detached_writeback(native)
     if preview["has_draft"]:
         for item in preview["items"]:
             _name(item)
