@@ -44,14 +44,16 @@ async def two_qubit_conditional_spectroscopy_heralded(
     tab.apply_overrides(inputs.overrides)
     tab.check_ready()
 
+    centers = (
+        inputs.expected_centers if isinstance(inputs.expected_centers, dict) else {}
+    )
     await tab.run()
     with tab.save_on_exit():
         analysis = await tab.analyze(
             "primary",
             result=SpectroscopyAnalysis,
             updates={
-                f"expected_center_{state}": center
-                for state, center in inputs.expected_centers.items()
+                f"expected_center_{state}": center for state, center in centers.items()
             },
         )
         dips = analysis.result

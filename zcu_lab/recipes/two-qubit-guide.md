@@ -13,7 +13,7 @@
 
 `target` changes only the capture for this Open/Reset, not the point aliases. The recipe does not swap the positions or infer the mux group from the qubits.
 The form does not restrict the physical subtype of the qubits or the coupler type. It still requires `group/mux` and checks the [ordered qubit and resonator bindings](../v2/two_qubit/guide.md#bind-qubit-positions-and-readout-tones). The two components must be distinct and both must appear in `$mux.qubits`. Both the bound readout and the submitted readout must have the full group's tone count. The operator still needs to check the tone order.
-All recipes on this page require `$coupler`, except [the two that scan at a fixed bias](#two_qubit_conditional_spectroscopy).
+All recipes on this page require `$coupler`, except [`two_qubit_conditional_spectroscopy`](#two_qubit_conditional_spectroscopy) and its heralded version.
 If you are using an old point, follow the [rebinding steps](../v2/two_qubit/guide.md#rebind-an-old-point) to check aliases, combine the old CZ calibration into one gate, and rebind `$coupler.module.cz`. Then open a new tab or click **Defaults** on the **Run** page. Notebook code supplies the two positions’ [tone indices](../v2/support/paired_rb_inputs.py), calibrations and labels explicitly; it does not infer them from GUI aliases. See [ADR-0069〈綁定身分留在 adapter〉](../../docs/adr/0069-experiment-core-and-frontends.md#綁定身分留在-adapter).
 
 After Reset, the recipe applies the named fields first, then applies `overrides` in order. To try a CZ adjustment for this Run, issue `command: to_inline` at `["gate"]` before overriding child fields such as `["gate", "pulse_qubit1", "gain"]`. Both pulses are inline inside the gate. You do not need to convert them separately.
@@ -50,7 +50,7 @@ Follow the [adapter's settings](../v2/two_qubit/conditional_spectroscopy/guide.m
 
 `gain_scale` sets **Gain scale**, the factor that weakens both CZ gains for the probe.
 `frequency_range: [start, stop]` sets **Start** and **Stop** (MHz) for **Common probe RF frequency**, and `frequency_points` sets its **Expts**. `reps` and `rounds` set **Reps** and **Rounds**.
-Omitting fields keeps the Reset values: 801 points within 200 MHz of the saved gate's frequency, 1000 reps, 10 rounds, and a scale of 0.5 with a saved gate or 1 without one. Run uses the saved Xπ pulses and mux readout; overrides cannot change them.
+Omitting fields keeps the Reset values: 801 points within 200 MHz of the saved gate's frequency, 1000 reps, 10 rounds, and a scale of 0.5 with a saved gate. Without one, the scale is 1 and the frequency endpoints are blank, so supply `frequency_range`. Run uses the saved Xπ pulses and mux readout; overrides cannot change them.
 
 `expected_centers` sets **Expected center** (MHz) in Analyze for the prepared states you name, for spectra with several dips. A state you leave out takes its most prominent dip.
 
@@ -84,7 +84,8 @@ Follow the [adapter's settings](../v2/two_qubit/conditional_spectroscopy_flux_de
 
 `dc_range: [start, stop]` sets **Start** and **Stop** for **Coupler bias**, in the order in which the source moves. Give `dc_unit` with it: `"A"`, `"V"` or `"native"`. The values are not converted, so 1 mA is `0.001` in `"A"`. If the unit does not match the source's mode, the Run fails before the source moves. `dc_points` sets **Expts**.
 `gain_scale`, `frequency_range`, `frequency_points`, `reps` and `rounds` work as in [the scan at a fixed bias](#two_qubit_conditional_spectroscopy), at each bias. Reset leaves the frequency endpoints blank, so supply `frequency_range`.
-Omitting the bias fields keeps the Reset values: the source from `$coupler.flux_dev` and 101 points from the calibrated integer flux to half flux, with a margin at each end. To use another source, override `["dc_device"]`.
+Omitting the bias fields keeps the Reset values: the source from `$coupler.flux_dev` and 101 points from the calibrated integer flux to half flux, with a margin at each end. Without a flux calibration the endpoints are blank, so supply `dc_range`.
+These values belong to that source. To use another one, override `["dc_device"]` and always give its own `dc_range` and `dc_unit`.
 
 `integer_guess` and `half_guess` set **Integer-flux guess** and **Half-flux guess** in the source's unit. Omitting them uses the coupler calibration of this Run. A null guess only draws the maps.
 
@@ -104,14 +105,14 @@ Omitting the bias fields keeps the Reset values: the source from `$coupler.flux_
 
 With the default points and shots, the scan takes about [50 minutes](../v2/two_qubit/conditional_spectroscopy_flux_dep/guide.md#sequence-and-key-settings) on the simulated FTF's pulses, or days without a reset.
 
-`flux_half`, `flux_integer` and `flux_period` are in the source's unit. If either flux is not found, all three are null, `alignment_failure` explains why, and the recipe does not prompt for writeback.
+`flux_half`, `flux_integer` and `flux_period` are in the source's unit. If either flux is not found or a guess is missing, all three are null, `alignment_failure` explains why, and the recipe does not prompt for writeback.
 If both are found, Primary proposes `$coupler.flux.offset` and the period of the scanned source. [Check both lines on the maps](../v2/two_qubit/conditional_spectroscopy_flux_dep/guide.md#read-the-figures) before answering, and select both rows together.
 
 ## two_qubit_conditional_spectroscopy_flux_dep_heralded
 
 `two_qubit_conditional_spectroscopy_flux_dep_heralded` runs `two_qubit/conditional_spectroscopy_flux_dep_heralded` once.
 Use the same [input fields, report and writeback rows](#two_qubit_conditional_spectroscopy_flux_dep). It also leaves the coupler source at the last bias. `reset` accepts only an ordinary reset, and `reps` counts shots for each of the four masks.
-The default scan takes about [90 minutes](../v2/two_qubit/conditional_spectroscopy_flux_dep_heralded/guide.md#sequence-and-key-settings). To collect more shots, raise `rounds`, not `reps`: a round is held in memory while its shots are sorted.
+With the default points and shots, the scan takes about [90 minutes](../v2/two_qubit/conditional_spectroscopy_flux_dep_heralded/guide.md#sequence-and-key-settings) on the simulated FTF's pulses and its 2 µs wait. To collect more shots, raise `rounds`, not `reps`: a round is held in memory while its shots are sorted.
 
 ## two_qubit_cz_amplitude
 

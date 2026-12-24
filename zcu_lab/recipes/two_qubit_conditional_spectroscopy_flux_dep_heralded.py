@@ -3,6 +3,7 @@
 from zcu_tools.mcp.measure.recipe_api import Keep, RecipeSession, recipe, report_number
 
 from zcu_lab.recipes.two_qubit_conditional_spectroscopy_flux_dep import (
+    MISSING_GUESS,
     ConditionalSpectroscopyFluxDepInputs,
     ConditionalSpectroscopyFluxDepReport,
 )
@@ -22,9 +23,10 @@ async def two_qubit_conditional_spectroscopy_flux_dep_heralded(
     See [Sequence and key settings](../v2/two_qubit/conditional_spectroscopy_flux_dep_heralded/guide.md#sequence-and-key-settings).
     The Run leaves the coupler source at the last bias, so note its value first.
     Omission keeps the Reset value. A null range clears both endpoints; other
-    nulls go to the Form. Use overrides for the gate, an ordinary reset before
-    the herald, and the source. Ask about the coupler's flux calibration only if
-    both fluxes are found. Save after a completed Run, even if analysis fails.
+    nulls go to the Form, but dc_range needs a unit. Use overrides for the gate,
+    an ordinary reset before the herald, and the source. Ask about the coupler's
+    flux calibration only if both fluxes are found. Save after a completed Run,
+    even if analysis fails.
     """
     tab = session.open_tab(
         "two_qubit/conditional_spectroscopy_flux_dep_heralded",
@@ -70,7 +72,10 @@ async def two_qubit_conditional_spectroscopy_flux_dep_heralded(
                 analysis_failure=analysis.reason
             )
         if found.lines is None:
-            return ConditionalSpectroscopyFluxDepReport(alignment_failure=found.failure)
+            # The analysis names no failure when a guess was missing.
+            return ConditionalSpectroscopyFluxDepReport(
+                alignment_failure=found.failure or MISSING_GUESS
+            )
 
         decision = await tab.ask_writeback(stage="primary")
         applied = apply_selected_writeback(tab, decision)

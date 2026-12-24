@@ -48,9 +48,11 @@ class ConditionalSpectroscopyInputs(RecipeInputs):
         KEEP,
         description="Form Rounds (count): how many times to repeat the whole scan.",
     )
-    expected_centers: dict[Literal["gg", "ge", "eg", "ee"], float] = Field(
-        default_factory=dict,
-        description="Analyze Expected center (MHz) per prepared state, for a spectrum with several dips. A state left out takes its most prominent dip.",
+    expected_centers: (
+        dict[Literal["gg", "ge", "eg", "ee"], float | None] | None | Keep
+    ) = Field(
+        KEEP,
+        description="Analyze Expected center (MHz) per prepared state, for a spectrum with several dips. A state that is null or left out takes its most prominent dip.",
     )
 
 
@@ -100,14 +102,16 @@ async def two_qubit_conditional_spectroscopy(
     tab.apply_overrides(inputs.overrides)
     tab.check_ready()
 
+    centers = (
+        inputs.expected_centers if isinstance(inputs.expected_centers, dict) else {}
+    )
     await tab.run()
     with tab.save_on_exit():
         analysis = await tab.analyze(
             "primary",
             result=SpectroscopyAnalysis,
             updates={
-                f"expected_center_{state}": center
-                for state, center in inputs.expected_centers.items()
+                f"expected_center_{state}": center for state, center in centers.items()
             },
         )
         dips = analysis.result

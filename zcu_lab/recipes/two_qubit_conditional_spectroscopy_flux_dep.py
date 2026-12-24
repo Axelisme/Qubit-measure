@@ -19,6 +19,10 @@ from zcu_lab.recipes.flux_align_helpers import HalfGuess, IntegerGuess
 from zcu_lab.recipes.two_qubit_helpers import TwoQubitTarget, apply_selected_writeback
 from zcu_lab.v2.support.flux_alignment import FluxLines
 
+MISSING_GUESS = (
+    "No alignment without both guesses: give them, or calibrate the coupler's flux"
+)
+
 
 class ConditionalSpectroscopyFluxDepInputs(RecipeInputs):
     """Scan inputs shared by both variants. Overrides apply after named edits."""
@@ -41,7 +45,7 @@ class ConditionalSpectroscopyFluxDepInputs(RecipeInputs):
     )
     dc_unit: Literal["A", "V", "native"] | None | Keep = Field(
         KEEP,
-        description="Form DC source unit. It must match the source's mode; values are not converted.",
+        description="Form DC source unit. It must match the source's mode; values are not converted. Null is refused with dc_range.",
     )
     dc_points: int | None | Keep = Field(
         KEEP, description="Expts (count) under Form Coupler bias."
@@ -91,7 +95,7 @@ class ConditionalSpectroscopyFluxDepReport(RecipeReport):
     )
     alignment_failure: str | None = Field(
         default=None,
-        description="Why no integer or half flux was found; null when both were found or a guess was missing. The data is saved, so repeat only the analysis with other guesses.",
+        description="Why there is no integer and half flux, including a missing guess; null when both were found. The data is saved, so repeat only the analysis with other guesses.",
     )
 
 
@@ -107,9 +111,9 @@ async def two_qubit_conditional_spectroscopy_flux_dep(
     See [Read the figures](../v2/two_qubit/conditional_spectroscopy_flux_dep/guide.md#read-the-figures).
     The Run leaves the coupler source at the last bias, so note its value first.
     Omission keeps the Reset value. A null range clears both endpoints; other
-    nulls go to the Form. Use overrides for the gate, reset and source. Ask about
-    the coupler's flux calibration only if both fluxes are found. Save after a
-    completed Run, even if analysis fails.
+    nulls go to the Form, but dc_range needs a unit. Use overrides for the gate,
+    reset and source. Ask about the coupler's flux calibration only if both
+    fluxes are found. Save after a completed Run, even if analysis fails.
     """
     tab = session.open_tab(
         "two_qubit/conditional_spectroscopy_flux_dep",
@@ -155,7 +159,10 @@ async def two_qubit_conditional_spectroscopy_flux_dep(
                 analysis_failure=analysis.reason
             )
         if found.lines is None:
-            return ConditionalSpectroscopyFluxDepReport(alignment_failure=found.failure)
+            # The analysis names no failure when a guess was missing.
+            return ConditionalSpectroscopyFluxDepReport(
+                alignment_failure=found.failure or MISSING_GUESS
+            )
 
         decision = await tab.ask_writeback(stage="primary")
         applied = apply_selected_writeback(tab, decision)
