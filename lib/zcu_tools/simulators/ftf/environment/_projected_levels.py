@@ -17,6 +17,7 @@ def _tones(
     """Group coherent drives; no estimate for cut pulses or IQ calibrations."""
     drives = {drive.name: drive for drive in model.drives}
     operators: dict[_Tone, tuple[EnvelopeSpec, NDArray[np.complex128]]] = {}
+    references = {}
     for track in batch.tracks:
         onset = float(track.start_ns[0])
         length = float(track.duration_ns[0])
@@ -33,11 +34,17 @@ def _tones(
         envelope = track.envelopes[track.envelope_index[0]]
         frequency = float(track.frequency_ghz[0])
         key = (onset, frequency, length, envelope.identity)
-        # Combine simultaneous coherent ports at a common oscillator origin.
-        phase = track.phase_rad[0] - 2 * np.pi * frequency * float(
-            track.phase_reference_ns
+        # A common reference cancels in the squared modulus. Do not reconstruct
+        # absolute carrier phases or infer sidebands from complex envelopes.
+        if (
+            envelope.samples.imag.any()
+            or references.setdefault(key, track.phase_reference_ns)
+            != track.phase_reference_ns
+        ):
+            return {}
+        matrix = (
+            track.amplitude[0] * np.exp(1j * track.phase_rad[0]) * drive.in_phase_ghz
         )
-        matrix = track.amplitude[0] * np.exp(1j * phase) * drive.in_phase_ghz
         if key in operators:
             matrix = operators[key][1] + matrix
         operators[key] = (envelope, matrix)
@@ -79,10 +86,10 @@ def projected_levels(
         detuning = np.abs(gap) - abs(frequency)
         reach = peak / (peak + detuning**2 + 1e-18)
         np.fill_diagonal(reach, 0)
+        # Only a cut through the resonant pair invalidates perturbation theory.
+        sizes = [k for k in sizes if not np.any(detuning[k:, :k] == 0)]
         for k in sizes:
             removed = gap[k:, :k]
-            if np.any(np.abs(removed) == abs(frequency)):
-                return {}
             shift = (
                 -power[k:, :k]
                 / 4
@@ -90,17 +97,19 @@ def projected_levels(
             )
             phases[k] += 2 * np.pi * length * np.mean(samples**2) * shift.sum(axis=0)
             # Abrupt switch-off can leave a first-order amplitude.
-            left = reach[k:, :k].max(axis=0)
+            escape = reach[k:, :k].max(axis=0)
             if flat:
-                left = np.sqrt(left)
-            leakage[k] = np.maximum(leakage[k], (reachable[:k, :k] * left).max(axis=1))
+                escape = np.sqrt(escape)
+            leakage[k] = np.maximum(
+                leakage[k], (reachable[:k, :k] * escape).max(axis=1)
+            )
         for row in reachable:
             np.maximum(row, (reach * row).max(axis=1), out=row)
         reachable[reachable < 1e-6] = 0
 
     selected = {}
     for k in sizes:
-        turn = np.minimum(np.abs(phases[k][:, None] - phases[k]), 2)
+        phase_error = np.minimum(np.abs(phases[k][:, None] - phases[k]), 2)
         # Leave a safety margin for loss during driven population transfer.
         jump = 2 * model.rates_per_ns[k:, :k].sum(axis=0) * (stop - start)
         for state in range(k):
@@ -109,10 +118,45 @@ def projected_levels(
                 continue
             p = reachable[state, :k]
             coherence = np.minimum(np.sqrt(p[:, None] * p), 0.5)
-            error = max((coherence * turn).max(), leakage[k][state]) + (p * jump).max()
+            error = (
+                max((coherence * phase_error).max(), leakage[k][state])
+                + (p * jump).max()
+            )
             if error <= max(EVOLUTION_BUDGET, floor / weight):
                 selected[state] = k
     return selected
+
+
+def needs_full_basis(
+    batch: TimelineBatch, size: int, energies: NDArray[np.float64]
+) -> bool:
+    """Keep all levels for escaped populations or unreliable DC detunings.
+
+    batch is one projected node's next span, including its cavity shift.
+    energies holds the full DC spectrum in GHz. Never hide an inversion
+    from Evolution or truncate a transition swept into resonance.
+    """
+    assert batch.initial_densities is not None and batch.start_ns is not None
+    if batch.initial_densities[:, size:, :].any():
+        return True
+    ((shift,),) = batch.segment_shifts
+    shifted = energies + shift.energy_shift_ghz
+    if np.any(np.diff(shifted) < 0):
+        return True
+    bare = energies[size:, None] - energies[None, :size]
+    actual = shifted[size:, None] - shifted[None, :size]
+    for track in batch.tracks:
+        start = track.start_ns[0]
+        if (
+            track.active[0]
+            and track.amplitude[0]
+            and start < batch.end_ns[0]
+            and start + track.duration_ns[0] > batch.start_ns[0]
+        ):
+            detuning = bare - abs(track.frequency_ghz[0])
+            if np.any(np.abs(actual - bare) >= np.abs(detuning) / 2):
+                return True
+    return False
 
 
 def prefix_batch(batch: TimelineBatch, size: int) -> TimelineBatch:

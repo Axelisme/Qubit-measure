@@ -54,6 +54,7 @@ from zcu_tools.simulators.ftf.environment._cavity_timeline import (
     drive_onsets as _drive_onsets,
 )
 from zcu_tools.simulators.ftf.environment._projected_levels import (
+    needs_full_basis,
     prefix_batch,
     projected_levels,
 )
@@ -367,32 +368,7 @@ class _ChainSolves:
         """Advance one ready span per point, waiting for all rows before the next."""
         monitor = self.options.photon_monitor
         if len(self.facts.source.initial_density) > 12:
-            for item in work:
-                layer = item.layer
-                if not item.steps or not layer.nodes or layer.marginal is None:
-                    continue
-                timeline = item.timeline
-                waveform = timeline.batch.flux_waveform
-                if waveform is not None and np.any(
-                    waveform.flux != self.facts.joint.dc_flux
-                ):
-                    continue
-                if any(any(timeline.flux_level(0, step)) for step in item.steps):
-                    continue
-                model = self.facts.source.model(
-                    (0, 0, 0), building=self.options.modeling
-                )
-                with self.options.evolving():
-                    layer.levels.update(
-                        projected_levels(
-                            model,
-                            timeline.batch,
-                            timeline.spans[0][item.steps.start][0],
-                            timeline.spans[0][item.steps.stop - 1][1],
-                            layer.marginal,
-                            self.floor,
-                        )
-                    )
+            self._select_levels(work)
         for offset in range(max(len(item.steps) for item in work)):
             active = []
             for item in work:
@@ -409,6 +385,35 @@ class _ChainSolves:
                     active.append(_ReadySpan(layer, timeline, step))
             if active:
                 self._advance_span(active)
+
+    def _select_levels(self, work: Sequence[_LayerWork]) -> None:
+        """Estimate a DC prefix once for all spans to the next projection."""
+        for item in work:
+            layer = item.layer
+            if not item.steps or not layer.nodes or layer.marginal is None:
+                continue
+            if self.options.cancel is not None and self.options.cancel.is_set():
+                raise Cancelled()
+            timeline = item.timeline
+            waveform = timeline.batch.flux_waveform
+            if waveform is not None and np.any(
+                waveform.flux != self.facts.joint.dc_flux
+            ):
+                continue
+            if any(any(timeline.flux_level(0, step)) for step in item.steps):
+                continue
+            model = self.facts.source.model((0, 0, 0), building=self.options.modeling)
+            with self.options.evolving():
+                layer.levels.update(
+                    projected_levels(
+                        model,
+                        timeline.batch,
+                        timeline.spans[0][item.steps.start][0],
+                        timeline.spans[0][item.steps.stop - 1][1],
+                        layer.marginal,
+                        self.floor,
+                    )
+                )
 
     def source_layer(
         self,
@@ -453,8 +458,7 @@ class _ChainSolves:
                     )
                     size = upper if state is None else layer.levels.get(state, upper)
                     if size < upper and state is not None:
-                        # A MIST transfer can populate a discarded level between spans.
-                        if timeline.density[:, size:, :].any():
+                        if needs_full_basis(batch, size, self.facts.joint.energies_ghz):
                             del layer.levels[state]
                             size = upper
                         else:
