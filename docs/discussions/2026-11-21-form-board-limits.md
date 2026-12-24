@@ -15,7 +15,7 @@ basis:
 
 ## 結論
 
-使用者 2026-11-21 先選 Run 開頭檢查，後改判不加檢查。Guide 寫給懂物理、沒看過實作的讀者，只寫實驗和它的行為。當時把四類錯誤放知識庫：generator 樣本容量、pulse 編碼週期、gain 超界及 CPMG interval。另附症狀、判讀、改法與 FTF 案例。這次只修 `reset_check` 與 CPMG 原本不能執行的預設，不依板子容量改 Length Rabi 的初值。[ADR-0075〈判讀依據放知識庫〉](../adr/0075-agent-interface-layers.md#判讀依據放知識庫)記文件分工；[ADR-0073〈板子限制先不加程式檢查〉](../adr/0073-measure-form-derivation.md#板子限制先不加程式檢查)記檢查取捨。
+使用者 2026-11-21 先選 Run 開頭檢查，後改判不加檢查。Guide 寫給懂物理、沒看過實作的讀者，只寫實驗和它的行為。當時把四類錯誤放知識庫：generator 樣本容量、pulse 編碼週期、gain 超界及 CPMG interval。另附症狀、判讀、改法與 FTF 案例。這次只修 `reset_check` 與 CPMG 原本不能執行的預設，不依板子容量改 Length Rabi 的初值。其中 CPMG 的公式沒有替時間取整留空隙，已由使用者 2026-12-24 裁定的[現行公式](../../zcu_lab/v2/twotone/time_domain/cpmg/guide.md#sequence-and-key-settings)取代。[ADR-0075〈判讀依據放知識庫〉](../adr/0075-agent-interface-layers.md#判讀依據放知識庫)記文件分工；[ADR-0073〈板子限制先不加程式檢查〉](../adr/0073-measure-form-derivation.md#板子限制先不加程式檢查)記檢查取捨。
 
 ## 為什麼不提早檢查板子
 
