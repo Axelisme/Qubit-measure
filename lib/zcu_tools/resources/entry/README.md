@@ -111,7 +111,7 @@ spare: ""
 
 ## 保存與版本
 
-`zcu.parameter-container` 現行寫 `format_version: '2.0'`。參數在 `components`；`metadata` 以 dotted path 保存 opaque YAML mapping。Global 和 point 拒絕舊 major、錯 header 和頂層 `provenance` 旁表，不轉換、不雙讀。這不等於 Library 對舊 `provenance` 的[讀取契約](../context/README.md#module-library)。Forward 2.x minor 保留未知容器欄位，元件未知欄仍依原 model 的 extra 規則。
+`zcu.parameter-container` 現行寫 `format_version: '2.0'`。參數在 `components`；`metadata` 以 dotted path 保存 opaque YAML mapping。Global 和 point 拒絕舊 major、錯 header 和頂層 `provenance` 旁表，不轉換、不雙讀。Forward 2.x minor 保留未知容器欄位，元件未知欄仍依原 model 的 extra 規則。
 
 Global、point 與 template 另須使用 caller 提供的目前 `schema_version`。用 `component_registry.configure_schema(ParameterSchemaPolicy(current_version, upgrade_command))` 設定，框架無預設。錯版給來源及 Preview／Apply 命令，不改 bytes。Create 寫目前版，seed 複製已驗來源版。優先新增帶預設的 optional 欄位；結構變更的明確升級見[參數升級指南](../../../../docs/parameter-upgrades.md)。
 
