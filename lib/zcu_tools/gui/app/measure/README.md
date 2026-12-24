@@ -53,12 +53,7 @@ Behavior 組裝 State、Controller、MainWindow、caretaker 與 RemoteControlAda
 
 還原 tab 時，丟棄路徑記 log，狀態列的還原摘要寫出有幾個 tab 的欄位變回預設值，並指向 log；不列舊值，不擋 Run。啟動腳本只數自己還原的 tab。Reload experiments 與 Retry skipped tabs 用同一規則，有 tab 還原失敗時，對話框之外仍寫這句摘要。使用者 2026-12-24 裁定沿用 log 與狀態列，不為此新增提示元件。
 
-關 GUI 時，預設 startup 腳本把當下的 SoC、devices、entry、point 和 tabs 寫進 `measure-session.json`。啟動時沒還原成功、之後也沒有另選的項目留在檔裡，下次啟動再試（使用者 2026-12-24 裁定）：
-
-- SoC 連不上，關閉時仍沒有 SoC：留上次的位址。
-- Entry 打不開而仍沒開 entry，或 point 選不起來而仍在同一個 entry 的 Global：留上次的 entry、point 和 tabs，再接上這次新開的 tabs。Point 選不起來後刻意留在 Global 也算沒有另選。
-- 啟動還沒跑完就關 GUI，沒來得及開的 tabs：關閉時仍在原本的 entry 和 point 就留著。
-- 單一 tab 建不起來就不留。已移除的實驗若留著，每次啟動都會失敗，也沒有地方可以拿掉。
+跨 session 記得 tabs 只求盡力而為，好維護優先，不為少見的漏存加機制（使用者 2026-12-24 裁定）。關 GUI 時，預設 startup 腳本把當下的 SoC、devices、entry、point 和 tabs 寫進 `measure-session.json`，當下沒開著的就不記。唯一例外是 SoC：啟動時連不上、關閉時也沒連上別的，就留上次的位址。
 
 沒有 Form 的歷史 tab 沒有輸入可存，`ctx.tabs.current()` 對所有 startup 腳本都略過它，所以預設腳本下次啟動不會重開它。
 

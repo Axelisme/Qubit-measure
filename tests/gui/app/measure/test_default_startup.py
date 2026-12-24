@@ -8,10 +8,8 @@ from pathlib import Path
 
 import pytest
 from zcu_tools.gui.app.measure.controller import Controller
-from zcu_tools.gui.app.measure.events.tab import TabAddedPayload
 from zcu_tools.gui.app.measure.registry import Registry
 
-from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._history_form_support import history_controller
 from tests.gui.app.measure._load_support import write_native_file
@@ -20,13 +18,12 @@ from tests.gui.app.measure._synthetic import SampleAdapter
 from tests.program._profiles import load_soccfg
 
 
-def write_default_startup(
-    tmp_path: Path, saved: Mapping[str, object], then: str = ""
-) -> tuple[Path, Path]:
-    """Write saved session content and a script that runs the default startup on it.
+def run_default_startup(
+    ctrl: Controller, tmp_path: Path, saved: Mapping[str, object], *, then: str = ""
+) -> Path:
+    """Run the default startup on saved session content and return its session file.
 
-    then is an optional script body run after it, indented by four spaces. Return
-    the script and the session file.
+    then is an optional script body run after it, indented by four spaces.
     """
     cache = tmp_path / "startup-cache"
     cache.mkdir()
@@ -42,14 +39,6 @@ def write_default_startup(
         f"    default_startup.startup(replace(ctx, cache_root=cache_root))\n{then}",
         encoding="utf-8",
     )
-    return script, path
-
-
-def run_default_startup(
-    ctrl: Controller, tmp_path: Path, saved: Mapping[str, object], *, then: str = ""
-) -> Path:
-    """Run the default script on saved session content and return its session file."""
-    script, path = write_default_startup(tmp_path, saved, then)
     run_script(ctrl, script)
     return path
 
@@ -198,147 +187,28 @@ def test_close_saves_other_tabs_beside_a_history_tab_without_a_form(
 
 
 @pytest.mark.usefixtures("offline_board")
-def test_close_keeps_the_soc_entry_and_tabs_that_startup_could_not_restore(
-    unopened_ctrl, tmp_path
-):
-    session = {
-        "soc": {"address": "offline-board", "port": 1234},
-        "entry": "missing",
-        "point": "p1",
-        "tabs": [sample_tab(0.35)],
-    }
-    path = run_default_startup(unopened_ctrl, tmp_path, session)
-
-    unopened_ctrl.finish_close()
-
-    saved = json.loads(path.read_text(encoding="utf-8"))
-    assert {key: saved[key] for key in session} == session
-
-
-def test_close_keeps_tabs_skipped_for_a_missing_point_before_new_tabs(
-    startup_app, tmp_path
-):
-    behavior, assembly, ctrl, _window, _probe = startup_app
-    path = run_default_startup(
-        ctrl,
-        tmp_path,
-        {"entry": "synthetic", "point": "missing", "tabs": [sample_tab(0.35)]},
-    )
-    ctrl.cfg_resources.lookup(ctrl.tab_control.new_tab("sample")).write(
-        {("gain",): 0.4}
-    )
-
-    behavior.close(assembly)
-
-    saved = json.loads(path.read_text(encoding="utf-8"))
-    assert (saved["entry"], saved["point"]) == ("synthetic", "missing")
-    assert saved_gains(saved) == [0.35, 0.4]
-
-
-@pytest.mark.usefixtures("offline_board")
-def test_close_saves_what_was_selected_after_a_failed_restore(startup_app, tmp_path):
-    behavior, assembly, ctrl, _window, _probe = startup_app
-    path = run_default_startup(
-        ctrl,
-        tmp_path,
-        {
-            "soc": {"address": "offline-board", "port": 1234},
-            "entry": "synthetic",
-            "point": "missing",
-            "tabs": [sample_tab(0.35)],
-        },
-        then="    ctx.soc.connect('new-board', 4321)\n    ctx.setup.use_point('first')\n",
-    )
-
-    behavior.close(assembly)
-
-    saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["soc"] == {"address": "new-board", "port": 4321}
-    assert (saved["entry"], saved["point"], saved["tabs"]) == ("synthetic", "first", [])
-
-
-@pytest.mark.usefixtures("offline_board")
-def test_close_forgets_the_failed_soc_once_a_script_installed_another(
-    startup_app, tmp_path
+@pytest.mark.parametrize(
+    ("then", "address"),
+    [
+        ("", "offline-board"),
+        ("    ctx.soc.connect('new-board', 1234)\n", "new-board"),
+    ],
+)
+def test_close_keeps_the_soc_that_failed_unless_another_is_connected(
+    startup_app, tmp_path, then, address
 ):
     behavior, assembly, ctrl, _window, _probe = startup_app
     path = run_default_startup(
         ctrl,
         tmp_path,
         {"soc": {"address": "offline-board", "port": 1234}},
-        then="    import startup_probe as p\n    ctx.soc.install(p.soccfg, p.soccfg)\n",
+        then=then,
     )
-
-    behavior.close(assembly)
-
-    assert json.loads(path.read_text(encoding="utf-8"))["soc"] is None
-
-
-def test_closing_during_startup_keeps_tabs_that_were_not_opened_yet(
-    startup_app, tmp_path, monkeypatch
-):
-    from zcu_tools import qick_remote
-
-    behavior, assembly, ctrl, _window, probe = startup_app
-
-    def connect(ip: str, port: int):
-        probe.started.set()
-        probe.release.wait()
-        raise OSError("offline connection refused")
-
-    # The connection service has no injection point; without this it opens a socket.
-    monkeypatch.setattr(qick_remote, "make_soc_proxy", connect)
-    script, path = write_default_startup(
-        tmp_path,
-        {
-            "soc": {"address": "offline-board", "port": 1234},
-            "devices": [
-                {"name": "flux", "type_name": "FakeDevice", "address": "offline"}
-            ],
-            "entry": "synthetic",
-            "point": "first",
-            "tabs": [sample_tab(0.35), sample_tab(0.4)],
-        },
-    )
-    ctrl.start_startup(script)
-    qt_until(probe.started.is_set, label="connecting to the board")
-    closed: list[bool] = []
-    ctrl.begin_shutdown(lambda: closed.append(True))
-    probe.release.set()
-    qt_until(lambda: bool(closed), label="shutdown settled")
 
     behavior.close(assembly)
 
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["soc"] == {"address": "offline-board", "port": 1234}
-    assert [device["name"] for device in saved["devices"]] == ["flux"]
-    assert (saved["entry"], saved["point"]) == ("synthetic", "first")
-    assert saved_gains(saved) == [0.35, 0.4]
-
-
-def test_closing_between_two_restored_tabs_keeps_their_order(startup_app, tmp_path):
-    behavior, assembly, ctrl, _window, _probe = startup_app
-    script, path = write_default_startup(
-        tmp_path,
-        {
-            "entry": "synthetic",
-            "point": "first",
-            "tabs": [sample_tab(0.35), sample_tab(0.4)],
-        },
-    )
-    closed: list[bool] = []
-
-    def close_on_first_tab(_payload: TabAddedPayload) -> None:
-        ctrl.begin_shutdown(lambda: closed.append(True))
-
-    subscription = ctrl.get_bus().subscribe(TabAddedPayload, close_on_first_tab)
-    ctrl.start_startup(script)
-    qt_until(lambda: bool(closed), label="shutdown settled")
-    subscription.unsubscribe()
-
-    behavior.close(assembly)
-
-    assert saved_gains(json.loads(path.read_text(encoding="utf-8"))) == [0.35, 0.4]
+    assert saved["soc"] == {"address": address, "port": 1234}
 
 
 def test_close_drops_a_tab_whose_experiment_no_longer_exists(startup_app, tmp_path):
