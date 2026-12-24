@@ -20,11 +20,9 @@ class ExperimentAccess:
         self.shutting_down = False
 
     def require_available(self) -> None:
-        """Raise FailedPreconditionError(experiments_unavailable) while closed to callers."""
         if self.shutting_down or self.switching or not self.available:
             raise FailedPreconditionError(
-                "Experiments are unavailable during reload or shutdown",
-                reason_code="experiments_unavailable",
+                "Experiments are unavailable during reload or shutdown"
             )
 
 

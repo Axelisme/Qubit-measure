@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -23,7 +22,6 @@ from pydantic import BaseModel, ConfigDict
 
 from zcu_tools.gui.app.measure.services.tab_input import TabInput
 from zcu_tools.gui.app.measure.startup_context import StartupContext
-from zcu_tools.gui.expected_error import FailedPreconditionError
 
 logger = logging.getLogger(__name__)
 
@@ -55,53 +53,22 @@ class _Session(BaseModel):
     tabs: tuple[_Tab, ...] = ()
 
 
-@dataclass(frozen=True)
-class _Unopened:
-    """Saved tabs this startup did not open, with the selection they belong to.
-
-    entry and point are the saved ones. selection_left is the (entry, point) that
-    was selected when startup stopped opening tabs. tabs belong at index position
-    among the tabs open at close.
-    """
-
-    entry: str
-    point: str | None
-    tabs: tuple[_Tab, ...]
-    selection_left: tuple[str | None, str | None]
-    position: int = 0
-
-
-def _save(ctx: StartupContext, path: Path, restore: _Restore) -> None:
+def _save(ctx: StartupContext, path: Path, failed_soc: _Soc | None) -> None:
     # on_close runs on-owner after drain, before managed drivers/SoC are removed.
-    current_soc = ctx.soc.current()
-    if current_soc is not None:
-        soc = _Soc(address=current_soc.ip, port=current_soc.port)
-    elif ctx.soc.installed():
-        soc = None
-    else:
-        soc = restore.failed_soc
+    soc = ctx.soc.current()
     selection = ctx.setup.current()
-    entry = selection.entry.name if selection.entry is not None else None
-    point = selection.point_label
-    tabs = tuple(
-        _Tab(adapter=tab.adapter_name, input=tab.input.form_json)
-        for tab in ctx.tabs.current()
-    )
-    unopened = restore.unopened
-    if unopened is not None and (entry, point) == unopened.selection_left:
-        # No other selection is in place at close, so the next startup retries.
-        entry, point = unopened.entry, unopened.point
-        position = unopened.position
-        tabs = (*tabs[:position], *unopened.tabs, *tabs[position:])
     snapshot = _Session(
-        soc=soc,
+        soc=_Soc(address=soc.ip, port=soc.port) if soc is not None else failed_soc,
         devices=tuple(
             _Device(name=row.name, type_name=row.type_name, address=row.address)
             for row in ctx.devices.current()
         ),
-        entry=entry,
-        point=point,
-        tabs=tabs,
+        entry=selection.entry.name if selection.entry is not None else None,
+        point=selection.point_label,
+        tabs=tuple(
+            _Tab(adapter=tab.adapter_name, input=tab.input.form_json)
+            for tab in ctx.tabs.current()
+        ),
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary: Path | None = None
@@ -118,10 +85,9 @@ def _save(ctx: StartupContext, path: Path, restore: _Restore) -> None:
 
 
 class _Restore:
-    """Isolate the script's restore attempts and keep what _save must not lose.
+    """Count and isolate the script's repeated resource restore attempts.
 
-    failed_soc is the saved endpoint this startup could not connect. refused_tabs
-    are the tabs turned away because the GUI was already closing.
+    failed_soc is the saved endpoint this startup could not connect.
     """
 
     def __init__(self, ctx: StartupContext) -> None:
@@ -131,8 +97,6 @@ class _Restore:
         self.skipped = 0
         self.reset = 0
         self.failed_soc: _Soc | None = None
-        self.refused_tabs: list[_Tab] = []
-        self.unopened: _Unopened | None = None
 
     def attempt(self, label: str, action: Callable[[], object]) -> bool:
         self.ctx.progress(f"Restoring {label}")
@@ -147,12 +111,7 @@ class _Restore:
         return True
 
     def tab(self, saved: _Tab) -> None:
-        try:
-            tab_id = self.ctx.tabs.new_tab(saved.adapter, input=TabInput(saved.input))
-        except FailedPreconditionError as exc:
-            if exc.reason_code == "experiments_unavailable":
-                self.refused_tabs.append(saved)
-            raise
+        tab_id = self.ctx.tabs.new_tab(saved.adapter, input=TabInput(saved.input))
         if self.ctx.tabs.dropped_input_paths(tab_id):
             self.reset += 1
 
@@ -187,10 +146,7 @@ def _restore_tabs(ctx: StartupContext, saved: _Session, restore: _Restore) -> No
         point is None
         or restore.attempt(f"point {point}", partial(ctx.setup.use_point, point))
     )
-    if entry is None or not selection_ready:
-        if entry is not None:
-            selection_left = (entry if entry_ready else None, None)
-            restore.unopened = _Unopened(entry, point, saved.tabs, selection_left)
+    if not selection_ready:
         restore.skipped += len(saved.tabs)
         if saved.tabs:
             logger.warning(
@@ -199,14 +155,6 @@ def _restore_tabs(ctx: StartupContext, saved: _Session, restore: _Restore) -> No
         return
     for tab in saved.tabs:
         restore.attempt(f"tab {tab.adapter}", partial(restore.tab, tab))
-    if restore.refused_tabs:
-        restore.unopened = _Unopened(
-            entry,
-            point,
-            tuple(restore.refused_tabs),
-            selection_left=(entry, point),
-            position=len(ctx.tabs.current()),
-        )
 
 
 def startup(ctx: StartupContext) -> None:
@@ -217,16 +165,13 @@ def startup(ctx: StartupContext) -> None:
     Tabs open after this run opens the saved entry and, when non-null, its point.
     A null point uses Global. A failed explicit point never falls back to Global.
     No later source selection retries skipped tabs. On-close saves the then-live
-    state. A SoC endpoint that failed here stays saved if the GUI holds no board
-    then. An entry that failed stays saved with its point and skipped tabs if no
-    entry is open then; a point that failed, if its entry is open without a point.
-    Tabs refused because the GUI was closing stay saved with their selection. A
-    tab that failed on its own is not kept. Tabs without a Form are not saved.
-    Force kill cannot guarantee a save.
+    state, so anything not open then is forgotten. Only a SoC endpoint that failed
+    here stays saved while no other is connected. Tabs without a Form are not
+    saved. Force kill cannot guarantee a save.
     """
     path = ctx.cache_root / "measure-session.json"
     restore = _Restore(ctx)
-    ctx.on_close(lambda: _save(ctx, path, restore))
+    ctx.on_close(lambda: _save(ctx, path, restore.failed_soc))
     try:
         saved = _Session.model_validate_json(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
