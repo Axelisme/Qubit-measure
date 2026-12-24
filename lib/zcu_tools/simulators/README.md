@@ -37,6 +37,8 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 固定損耗的 FTF 用 `with cache.reuse_scope():` 在同步準備期間借用同一環境的不可變成果。在呼叫演化的執行緒進入範圍，WorkPlan 把借用傳給本次演化的 worker。其他執行緒不會自動繼承。離開時即使失敗或取消也解除借用。漂移環境會遮蔽外層的借用。只有[獲准的數值](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)能跨取數留存。演化與取樣仍用當次輸入。
 
+FTF 在每次取數開始時用 `cache.raw_plan_owner(reuse_coupling=...)` 建立 [ADC raw plan owner](../simulate/adc/README.md#integrated-raw-shots)。`reuse_coupling` 只控制[驅動耦合解與安全遮罩](../../../docs/adr/0094-simulation-readout.md#integrated-raw)的跨取數重用，不控制事件表。raw 可能在同步準備完成後才物化，所以不從演化的借用範圍取快取。
+
 **規則。** FTF、單比特（含 integer）與六比特的每個腔都使用 [`PreparationCache`](preparation_cache.py)。環境在同一模型世代，依完整輸入找已完成的無噪音準備。allowlist 與演化誤差預算在各 source 的壽命內固定。不符合快取身分就重算。每輪仍抽新樣本。
 
 每個環境的預設總預算是 12 GiB，按需使用，不預先配置。六比特的六腔合計使用這個預算，各腔獨立分配六分之一。超過容量時先淘汰最久沒用的一筆。容量為正時保留最近用過的一筆，即使該筆單獨超出預算。剛放入也算用過，命中會更新使用順序。設為 0 不保留準備；建構時給非整數或負值拋 `ValueError`。
@@ -151,6 +153,7 @@ FTF 的 `numerics.telemetry.rebuild_trace` 預設關閉，開啟時要求 `enabl
 - 按相同的 `key` 查 `preparation_retention`。`evicted` 表示容量淘汰，`disabled` 表示零額度，`retired` 表示清空。沒有留存紀錄時不從 miss 推斷原因。
 - `period` 記 shaped_sambe 的實建（`build`）和重用（`hit`）。`stage` 區分 guard 與 prepare。`reason` 區分命中、查無、沒有借用、額度為零、載頻插值群和無法編碼。`key` 是可重用輸入的診斷摘要，未查找時為空。用同鍵的 `product_retention` 查單筆放不下（`oversized`）或容量淘汰（`evicted`）。用取數內的 `evolve` 序號區分不同呼叫的局部 `timelines`，用 `points` 查服務的硬體點。多個 worker 完成的先後順序不固定。一次建構服務多列只計一次，首份含該組共用規劃成本。
 - `response` 記完整讀出響應組裝，不是內部矩陣求解次數。按 `channel` 和 `points` 對回 ADC 與取數內的硬體點。`contents` 與點逐列對應。對照 `inputs` 各欄和 `seconds` 查重複工作。指紋只供分組，不授權數值重用。
+- `coupling` 的 `stage` 分為 `line`（線路內命中）、`shared`（共用快取命中）和 `solve`（實際求解）。一次請求只算一類。命中事件表不代表免去耦合求解。`shared` 表示從哪裡取解，不一定跨取數。例如線路的 128 組額度用完後，同批也可能命中共用快取。要計跨取數命中，在連續完整的紀錄中按 `key` 對照最近的 `solve` 與命中的 `acquire_id`。來源不明時不列入。
 - `observer` 命中代表沿用當批觀察器。`observer_setup` 記每次組裝共用的線路和網格準備，只計一次，不乘上內容數。`event_table` 的 `key_s`、`lookup_s`、`build_s`、`observer_s` 分別是整理與取鍵、查表、建表和其餘組裝。按 `key` 對照 `retention` 的淘汰或容量不足事件。找不到原因時保留 unknown。延後到取數之外的 raw 物化不在此紀錄。
 
 每次取數最多 4,096 筆事件，環境最多 50 MiB 詳細輸出。碰到位元組上限時，最後一列只含 `acquire_id` 與 `truncated=true`，之後停止記錄。見 `truncated=true`、寫入警告、缺少關聯列或所需欄位為 null 時，不用缺失值推論零次或達標。這份紀錄不取代可重播的 capture。

@@ -39,7 +39,6 @@ from zcu_tools.simulate.adc import (
     PreparedStatistics,
     ProjectionChain,
     ProjectionReadout,
-    RawPlanOwner,
     ReadoutBatch,
     normalize_populations,
     sample_traces,
@@ -343,7 +342,9 @@ class FTFAcquire:
         self.request = request
         self._snapshot: EnvironmentSnapshot | None = None
         self._prepared: _Prepared | None = None
-        self._raw_plans = RawPlanOwner(cache=source.preparation_cache.event_plans)
+        self._raw_plans = source.preparation_cache.raw_plan_owner(
+            reuse_coupling=source.settings.drift is None
+        )
         self.routing: list[PathDiagnostics] = []
         self._stark_limits: dict[
             tuple[int, int], dict[tuple[int, float, float], float]

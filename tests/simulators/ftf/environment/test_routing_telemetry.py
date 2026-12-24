@@ -21,7 +21,7 @@ from zcu_tools.simulate import photon_transitions
 from zcu_tools.simulate.adc import ConditionalReadout, PreparedStatistics
 from zcu_tools.simulate.numeric_cache import NumericCache
 from zcu_tools.simulators.ftf.config import parse_ftf
-from zcu_tools.simulators.ftf.environment import ftf, runtime
+from zcu_tools.simulators.ftf.environment import FTFAcquisitionOptions, ftf, runtime
 from zcu_tools.simulators.ftf.environment import template as environment_template
 from zcu_tools.simulators.ftf.environment.runtime import FTFSource
 from zcu_tools.simulators.ftf.physics import CavityDrive
@@ -32,6 +32,7 @@ from tests.program._profiles import profile_soccfg
 from tests.program._timeline import compile_modules
 from tests.simulators._telemetry import TelemetryEngine
 from tests.simulators.ftf.environment._templates import (
+    drift_settings,
     herald_template,
     request,
     settings,
@@ -409,6 +410,53 @@ def test_acquire_writes_one_line_for_all_rounds_and_opt_out_is_bitwise(tmp_path:
 
 
 @pytest.mark.sim
+@pytest.mark.parametrize("drifting", [False, True])
+def test_only_fixed_loss_acquires_share_adc_coupling(tmp_path: Path, drifting: bool):
+    from zcu_tools.simulators.telemetry import TelemetrySettings
+
+    base = drift_settings() if drifting else settings()
+    policy = TelemetrySettings(directory=tmp_path, rebuild_trace=True)
+    numeric = base.numerics.model_copy(update={"telemetry": policy})
+    env = ftf(
+        base.model_copy(update={"numerics": numeric}),
+        soccfg=profile_soccfg("ftf"),
+        time_scale=0,
+        acquisition=FTFAcquisitionOptions(truth_log=tmp_path / "truth.jsonl"),
+    )
+    try:
+        readout = PulseReadoutCfg(
+            gen_ch=0,
+            ro_ch=0,
+            nqz=1,
+            freq=6000.0,
+            gain=0.1,
+            pre_delay=0.01,
+            trig_offset=0.02,
+            waveform=ConstWaveformCfg(length=0.04),
+            ro_length=0.04,
+        )
+        program = compile_modules(
+            env.soccfg, modules=[readout.build("herald"), readout.build("ro")], reps=2
+        )
+        for _ in range(2):
+            program.acquire(
+                env.soc, rounds=1, threshold=0.0, remove_offset=False, progress=False
+            )
+    finally:
+        env.close()
+
+    path = next((tmp_path / "rebuild").glob("*.jsonl"))
+    rows = [json.loads(row) for row in path.read_text().splitlines()]
+    assert len(rows) == 2
+    for row, first in zip(
+        rows, ("solve", "solve" if drifting else "shared"), strict=True
+    ):
+        assert not row["truncated"]
+        assert [
+            event["stage"] for event in row["events"] if event["product"] == "coupling"
+        ] == [first, "line"]
+
+
 def test_acquire_trace_links_preparation_reuse(tmp_path: Path):
     from zcu_tools.simulators.telemetry import TelemetrySettings
 

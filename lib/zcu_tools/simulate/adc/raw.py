@@ -8,6 +8,7 @@ from threading import Lock
 import numpy as np
 from numpy.typing import NDArray
 
+from zcu_tools.simulate._reuse import ReuseStore
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled, SamplingIdentity
 from zcu_tools.simulate.rounding import shot_layout
 
@@ -137,10 +138,19 @@ class RawPlanOwner:
     bind. It calls retire when the current batch is discarded or the acquire
     ends, independently of any source preparation cache. Optional cache shares
     only noiseless tables with other live owners in the same environment.
+    For fixed-loss FTF, pass the same environment's coupling_store to reuse
+    guarded driven solutions on the single-ADC flat chain's shared line.
+    Other observers and owners without a store solve on their own lines.
     """
 
-    def __init__(self, *, cache: EventPlanCache | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        cache: EventPlanCache | None = None,
+        coupling_store: ReuseStore | None = None,
+    ) -> None:
         self._cache = cache
+        self._coupling_store = coupling_store
         self._lock = Lock()
         self._active: tuple[PreparedRawShots, EventPlanMemo] | None = None
 
@@ -157,7 +167,8 @@ class RawPlanOwner:
             if active is None or active[0] is not prepared:
                 if active is not None:
                     active[1].retire()
-                active = self._active = (prepared, EventPlanMemo(self._cache))
+                memo = EventPlanMemo(self._cache, self._coupling_store)
+                active = self._active = (prepared, memo)
         source = ADCRawShots(prepared, identity)
         # Keep the memo tied to this binding, not copied by dataclasses.replace.
         object.__setattr__(source, "_memo", active[1])
@@ -167,7 +178,8 @@ class RawPlanOwner:
         """Drop the current plans; already delivered sources can still draw cold.
 
         Idempotent. Late builds cannot refill the retired generation, and a
-        subsequent bind starts cold even for the same prepared object.
+        subsequent bind starts a new batch memo even for the same prepared
+        object. Shared event tables and driven solutions can still be reused.
         """
         with self._lock:
             if self._active is not None:

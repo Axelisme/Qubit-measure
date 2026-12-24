@@ -62,6 +62,7 @@ type Product = Literal[
     "period",
     "response",
     "event_table",
+    "coupling",
     "observer_setup",
     "observer",
     "retention",
