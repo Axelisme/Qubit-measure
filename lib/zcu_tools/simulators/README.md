@@ -142,7 +142,7 @@ Writer 追加至 UTC 日檔 `routing-YYYYMMDD.jsonl`。50 MiB 上限涵蓋兩種
 
 ### 重建診斷
 
-FTF 的 `numerics.telemetry.rebuild_trace` 預設關閉，開啟時要求 `enabled=true`。每個環境在 telemetry 目錄的 `rebuild/` 另寫一個 JSONL。每列用 `acquire_id` 接回摘要。按 [Schedule 的 Run 身分與原始掃描座標](../experiment/v2/runtime/README.md#schedule)查 `run_id` 和 `axes`。原生取數沒有 Schedule，Run ID 為 null。無法序列化的軸值為 null。
+FTF 的 `numerics.telemetry.rebuild_trace` 預設關閉，開啟時要求 `enabled=true`。每個環境在 telemetry 目錄的 `rebuild/` 另寫一個 JSONL。每列用 `acquire_id` 接回摘要。共用診斷只記取數內的批次、硬體點與數值工作。需要按完整 Run 比較時，由驗收工具分組各次取數的 `acquire_id`。
 
 在 `events` 按取數內的輪次 `batch` 和 `product` 分組。先找 `preparation`，命中用 `built_by`、`built_batch` 回查原建構，不再計子表請求。只收到 `requested` 不算實建。下列秒數是核心分項內的牆鐘，不加回核心秒，也不是可省的淨時間。
 

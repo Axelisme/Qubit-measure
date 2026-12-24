@@ -7,7 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 from weakref import ReferenceType
 
-from zcu_tools.simulate.rebuild import RebuildTrace, current_trace, scan_point
+from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
 
 
 class RebuildWriter:
@@ -76,18 +76,15 @@ class RebuildWriter:
         self._token = None
         if trace is None:
             return
-        point = scan_point.get()
         try:
             self._link(trace, acquire_id)
             row = dict(
                 acquire_id=acquire_id,
                 complete=complete,
-                run_id=point.run_id if point else None,
-                axes=[vars(axis) for axis in point.axes] if point else [],
                 events=trace.events,
                 truncated=trace.truncated,
             )
-            line = json.dumps(row, allow_nan=False, default=lambda _: None) + "\n"
+            line = json.dumps(row, allow_nan=False) + "\n"
             if len(line) + len(self._overflow) > self._remaining:
                 line = self._overflow
                 self._remaining = 0

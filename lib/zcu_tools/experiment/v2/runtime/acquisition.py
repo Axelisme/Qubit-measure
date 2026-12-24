@@ -28,7 +28,6 @@ from zcu_tools.program.acquisition import (
     StoppedPartialAcquireError,
 )
 from zcu_tools.progress_bar import BaseProgressBar, make_pbar
-from zcu_tools.simulate.rebuild import scan_point
 
 if TYPE_CHECKING:
     from zcu_tools.experiment.v2.runtime.schedule import (
@@ -399,7 +398,6 @@ class AcquisitionRunner:
         scope = self._schedule.scope.branch("acquire")
         token = scope.stop
         acquire_cancel_flag = AcquireCancelFlag(token)
-        point_token = scan_point.set(self._schedule.scan_point())
 
         try:
             try:
@@ -418,7 +416,6 @@ class AcquisitionRunner:
                 raise _AcquireStopped
             return raw
         finally:
-            scan_point.reset(point_token)
             scope.release()
 
     def _resolve_progress_leave(self, *, progress_leave: bool | None) -> bool:

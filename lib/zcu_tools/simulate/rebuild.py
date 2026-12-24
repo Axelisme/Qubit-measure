@@ -2,7 +2,7 @@
 
 import marshal
 from contextvars import ContextVar
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import fields, is_dataclass
 from hashlib import sha256
 
 import numpy as np
@@ -34,26 +34,6 @@ def fingerprint(value: object) -> str | None:
         return sha256(marshal.dumps(_content(value), 2)).hexdigest()
     except (ValueError, TypeError, OverflowError, RecursionError):
         return None
-
-
-@dataclass(frozen=True)
-class ScanAxis:
-    """Host coordinate at acquisition; index is zero based, value is not quantized."""
-
-    name: str
-    index: int
-    value: object
-
-
-@dataclass(frozen=True)
-class ScanPoint:
-    """Opaque Run identity and active outer-to-inner host axes."""
-
-    run_id: str
-    axes: tuple[ScanAxis, ...]
-
-
-scan_point: ContextVar[ScanPoint | None] = ContextVar("scan_point", default=None)
 
 
 class RebuildTrace:

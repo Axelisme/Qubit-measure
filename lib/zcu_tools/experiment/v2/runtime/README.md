@@ -12,8 +12,6 @@
 
 `scan` 和 `repeat` 是 host-side 迴圈，不會改硬體 program sweep。`ScheduleStep.value` 是目前 control coordinate，`index`／`path` 定位結果；巢狀迴圈累積索引。`env` 是可選的 typed run dependencies，不放每步的值。`repeat` 等待時會查 Stop；等待中的圖形刷新由 caller 呼叫 buffer。控制、buffer 與錯誤見 [`Schedule`、`ScheduleStep`](schedule.py)。
 
-取數時，[FTF 重建診斷](../../../simulators/README.md#重建診斷)讀取 `Schedule.scan_point()`。同一個父 scope 共用一個診斷用 Run ID。座標按當下尚在迭代的 `repeat`、`scan` 由外到內排列，即使用同一個 Schedule 開兩個迴圈也會同時記下。這不是 slot 路徑，也不改硬體輸入。
-
 ## Buffer 與 live update
 
 | 需要的資料 | 入口 |

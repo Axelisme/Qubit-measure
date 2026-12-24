@@ -408,12 +408,8 @@ def test_acquire_writes_one_line_for_all_rounds_and_opt_out_is_bitwise(tmp_path:
 
 
 @pytest.mark.sim
-def test_scheduled_trace_links_original_coordinates_and_reuse(tmp_path: Path):
-    from zcu_tools.experiment.scope import Scope
-    from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer
+def test_acquire_trace_links_preparation_reuse(tmp_path: Path):
     from zcu_tools.simulators.telemetry import TelemetrySettings
-
-    from tests.program._shot_reduction import SumRounds
 
     base = settings()
     policy = TelemetrySettings(directory=tmp_path, rebuild_trace=True)
@@ -436,18 +432,8 @@ def test_scheduled_trace_links_original_coordinates_and_reuse(tmp_path: Path):
             ro_length=0.04,
         )
         program = compile_modules(env.soccfg, modules=[readout.build("ro")], reps=2)
-        for _ in range(2):
-            with Schedule(
-                SignalBuffer((1, 1), dtype=np.float64), scope=Scope("run")
-            ) as schedule:
-                for _round, _step in schedule.repeat("round", 2):
-                    for _, step in schedule.scan("length", [0.04001]):
-                        step.run_acquire_summed(
-                            program,
-                            env.soc,
-                            rounds=1,
-                            reducer=SumRounds(lambda iq: np.ones((1, 1))),
-                        )
+        for _ in range(4):
+            program.acquire(env.soc, rounds=1, progress=False)
     finally:
         env.close()
 
@@ -457,11 +443,6 @@ def test_scheduled_trace_links_original_coordinates_and_reuse(tmp_path: Path):
         for line in file.read_text().splitlines()
     ]
     assert len(rows) == 4
-    assert rows[0]["run_id"] == rows[1]["run_id"] != rows[2]["run_id"]
-    assert rows[1]["axes"] == [
-        {"name": "round", "index": 1, "value": 1},
-        {"name": "length", "index": 0, "value": 0.04001},
-    ]
     routing = next(tmp_path.glob("routing-*.jsonl"))
     assert [row["acquire_id"] for row in rows] == [
         json.loads(line)["acquire_id"] for line in routing.read_text().splitlines()
