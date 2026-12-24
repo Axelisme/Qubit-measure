@@ -62,11 +62,11 @@ def _SingleToneFreq_get_writeback_items(
     if cfg is None or parameters is None:
         return items
 
-    root = parameters.resolve_path("$qubit.reset.reset_10")
+    root = parameters.resolve_path("$qubit.reset_10")
     items.append(
         module_writeback(
             cfg.tested_reset,
-            target="$qubit.reset.reset_10",
+            target="$qubit.reset_10",
             description="Reset with one pulse from 1 to 0",
             field_updates=(("pulse_cfg.freq", result.freq),),
         )

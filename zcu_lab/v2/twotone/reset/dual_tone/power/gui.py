@@ -88,11 +88,11 @@ def _DualTonePower_get_writeback_items(
     if cfg is None or parameters is None:
         return items
 
-    root = parameters.resolve_path("$qubit.reset.reset_120")
+    root = parameters.resolve_path("$qubit.reset_120")
     items.append(
         module_writeback(
             cfg.tested_reset,
-            target="$qubit.reset.reset_120",
+            target="$qubit.reset_120",
             description="Reset with two pulses from 1 to 2 to 0",
             field_updates=(
                 ("pulse1_cfg.gain", result.gain1),

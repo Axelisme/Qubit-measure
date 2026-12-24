@@ -39,10 +39,10 @@ def application_templates() -> dict[str, TemplateDef]:
                 "waveform.style": "const",
                 "waveform.length": 0.5,
             },
-            "pi_amp",
+            "{qubit}.pi_amp",
         ),
         "synthetic.reset": TemplateDef(
-            PulseResetSpec, "Reset", {"pulse_cfg": Slot("Q1.seed")}, "seed"
+            PulseResetSpec, "Reset", {"pulse_cfg": Slot("Q1.seed")}, "{qubit}.reset"
         ),
         "synthetic.bath_reset": TemplateDef(
             BathResetSpec, "Bath reset", {"pi2_cfg": Slot("{qubit}.seed")}
@@ -98,7 +98,7 @@ def test_observer_renders_complete_role_and_file_reload_matches_gui_new(
     rendered = app.result("context.ml_render_role", {"role_id": "synthetic.pi_pulse"})
 
     assert rendered["kind"] == "module"
-    assert rendered["default_name"] == "pi_amp"
+    assert rendered["default_name"] == "Q1.pi_amp"
     assert rendered["errors"] == []
     content = rendered["content"]
     assert isinstance(content, dict)
@@ -113,7 +113,7 @@ def test_observer_renders_complete_role_and_file_reload_matches_gui_new(
     app.result("control.acquire", {})
     yaml = YAML(typ="safe")
     document = yaml.load(before)
-    document.setdefault("components", {})["Q1"] = {rendered["default_name"]: content}
+    document.setdefault("components", {})["Q1"] = {"pi_amp": content}
     yaml.dump(document, file.path)
     app.result(
         "context.reload", {"path": str(file.path), "expected_revision": file.revision}
@@ -227,6 +227,8 @@ def test_render_preserves_slot_as_a_library_key(
     assert content["type"] == "reset/pulse"
     assert content["pulse_cfg"] == "Q1.seed"
     assert rendered["errors"] == []
+    # An unset alias only blanks the suggestion; the content does not need it.
+    assert rendered["default_name"] == ""
 
 
 def test_render_reports_incompatible_slot_family_as_invalid_params(

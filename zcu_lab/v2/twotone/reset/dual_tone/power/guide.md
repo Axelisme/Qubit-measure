@@ -18,6 +18,6 @@ Both maps show the magnitude of mean IQ relative to the minimum-gain corner, not
 
 Check an edge candidate on a nearby repeat and verify state preparation separately.
 
-The proposal updates `$qubit.ext.reset_gain1` and `$qubit.ext.reset_gain2`; when the tested cfg and calibration are available from that Run, it also proposes `$qubit.reset.reset_120` with only those gains changed and an optional `$qubit.module.reset` selection.
+The proposal updates `$qubit.ext.reset_gain1` and `$qubit.ext.reset_gain2`; when the tested cfg and calibration are available from that Run, it also proposes `$qubit.reset_120` with only those gains changed and an optional `$qubit.module.reset` selection.
 
 Shared GUI steps: [`zcu_lab/v2/operator-workflow.md`](../../../../operator-workflow.md).

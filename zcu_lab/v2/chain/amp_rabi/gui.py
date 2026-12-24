@@ -69,8 +69,8 @@ def _writeback(
     result = req.analyze_result
     items: list[WritebackItem] = []
     for target, slot, value, description in (
-        ("$qubit.pulses.pi_amp", "$qubit.module.x180", result.pi_gain, "Pi pulse"),
-        ("$qubit.pulses.pi2_amp", "$qubit.module.x90", result.pi2_gain, "Pi/2 pulse"),
+        ("$qubit.pi_amp", "$qubit.module.x180", result.pi_gain, "Pi pulse"),
+        ("$qubit.pi2_amp", "$qubit.module.x90", result.pi2_gain, "Pi/2 pulse"),
     ):
         if value.estimate > DAC_FULL_SCALE_GAIN:
             continue

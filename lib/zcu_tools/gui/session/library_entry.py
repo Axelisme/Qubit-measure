@@ -63,7 +63,7 @@ class LibraryRoleRender:
     """YAML-shaped template output; this is not an installed library entry.
 
     kind is module or waveform.
-    default_name is the authored key suggestion, or empty for no suggestion.
+    default_name is the suggested key, or empty for no suggestion.
     content is the detached entry mapping to insert at that key.
     errors maps entry-relative field paths to messages; an empty mapping means
     that content is a valid Spec.
@@ -150,12 +150,15 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
         self._form = module_form(spec_type)
         self._parameters = parameters
         self._env = FormEnv(parameters=parameters, library=parameters.library)
-        self._template_definition: TemplateDef | None = None
+        # None marks a form opened from an existing Spec.
+        self._default_name: str | None = None
         if isinstance(spec, _EntryTemplate):
             projected = self._form.template_input(
                 spec.template, spec.catalog, self._env
             )
-            self._template_definition = spec.catalog[spec.template.id]
+            self._default_name = spec.catalog[spec.template.id].suggested_key(
+                bindings=spec.template.bindings
+            )
         else:
             projected = self._form.input_from_spec(spec, self._env)
         data = projected.data
@@ -194,6 +197,15 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
     def parameters(self) -> DocumentSetCapture:
         """Return the capture that fixes expression values and the write target."""
         return self._parameters
+
+    @property
+    def default_name(self) -> str:
+        """Return the library key the template suggests, or empty for none.
+
+        It is also empty when the Template has no binding for a placeholder in
+        the name, and for a form opened from an existing Spec.
+        """
+        return self._default_name or ""
 
     @property
     def env(self) -> FormEnv:
@@ -236,8 +248,7 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
         Return saved Spec content or partial content with saved-path errors.
         Drafts opened from existing Specs raise ValueError.
         """
-        definition = self._template_definition
-        if definition is None:
+        if self._default_name is None:
             raise ValueError("Only drafts created from a library template can render")
         value = self.result()
         if isinstance(value, FormErrors):
@@ -255,7 +266,7 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
             errors = None
         return LibraryRoleRender(
             kind=self.kind,
-            default_name=definition.default_name,
+            default_name=self._default_name,
             content=content,
             errors=errors.messages if errors else {},
         )

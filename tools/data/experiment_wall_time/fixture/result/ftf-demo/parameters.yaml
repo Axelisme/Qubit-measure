@@ -10,8 +10,8 @@ components:
       flux_reset_gain: 0.32
       flux_reset_length: 20.0
     module:
-      x180: Q1.pulses.pi_amp
-      x90: Q1.pulses.pi2_amp
+      x180: Q1.pi_amp
+      x90: Q1.pi2_amp
     wiring:
       ch: 2
       lo_flux_ch: 1
@@ -28,8 +28,8 @@ components:
     kind: qubit/fluxonium
     ext: {}
     module:
-      x180: Q2.pulses.pi_amp
-      x90: Q2.pulses.pi2_amp
+      x180: Q2.pi_amp
+      x90: Q2.pi2_amp
     wiring:
       ch: 3
       lo_flux_ch: 4
@@ -46,7 +46,7 @@ components:
     kind: qubit/transmon
     ext: {}
     module:
-      cz: coupler.gates.cz
+      cz: coupler.cz
     wiring: {}
     freq:
     flux:
@@ -58,7 +58,7 @@ components:
     kind: resonator
     ext: {}
     module:
-      readout: R1.readout.readout_rf
+      readout: R1.readout_rf
     wiring:
       ch: 0
       ro_ch: 0
@@ -69,7 +69,7 @@ components:
     kind: resonator
     ext: {}
     module:
-      readout: R2.readout.readout_rf
+      readout: R2.readout_rf
     wiring:
       ch: 0
       ro_ch: 0
@@ -80,7 +80,7 @@ components:
     kind: group/mux
     ext: {}
     module:
-      readout: MG12.readout.readout_rf
+      readout: MG12.readout_rf
     wiring:
       gen_ch: 7
       ro_ch:

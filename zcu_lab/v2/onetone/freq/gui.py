@@ -219,7 +219,7 @@ def _get_writeback_items(
     """Propose scalars and a readout for One pole only.
 
     A captured parameter context adds a following readout slot row pointing
-    to the resolved module root. Missing cfg skips the module and slot;
+    to the resolved module key. Missing cfg skips the module and slot;
     persistable delay requires a finite fitted delay and its saved route.
     Missing capture retains scalars and any module. Alias and source
     failures propagate.
@@ -273,7 +273,7 @@ def _get_writeback_items(
         )
     module_items = pulse_readout_module_writeback_items(
         req.run_result.cfg,
-        target="$resonator.readout.readout_rf",
+        target="$resonator.readout_rf",
         desc="Readout at fitted resonator frequency",
         field_updates=(("freq", float(result.freq)),),
         role_id="readout",
@@ -284,9 +284,7 @@ def _get_writeback_items(
             ParameterWriteback(
                 target_name="$resonator.module.readout",
                 description="Select fitted readout for downstream experiments",
-                proposed_value=req.ctx.parameters.resolve_path(
-                    "$resonator.readout.readout_rf"
-                ),
+                proposed_value=req.ctx.parameters.resolve_path("$resonator.readout_rf"),
             )
         )
     return items

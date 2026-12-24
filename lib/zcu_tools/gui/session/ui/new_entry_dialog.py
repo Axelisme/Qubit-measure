@@ -58,9 +58,10 @@ class NewEntryDialog(QDialog):
     Choosing a template reads one fixed capture from ctrl and builds a fresh
     entry form and FormEditor from it: fields hold the template's initial
     values, folds are the editor defaults and the scroll is at the top. The
-    Name is the template's default_name, with _2, _3, ... appended while a
-    module or waveform has that name, until the user types in the Name field; from
-    then on a template change keeps the typed Name. Nothing else is carried
+    Name is the key the template suggests, such as Q1.pi_amp, with _2, _3, ...
+    appended while a module or waveform has that name; it is blank when an alias
+    in the suggestion is unset. Once the user types in the Name field, a
+    template change keeps the typed Name. Nothing else is carried
     over between templates.
 
     Create writes the form's Spec at Name through ctrl.apply_library_change
@@ -172,6 +173,8 @@ class NewEntryDialog(QDialog):
         """Replace the form with a fresh one for the selected template."""
         self._detach_editor()
         self._entry = None
+        if not self._name_typed:
+            self._name_edit.clear()
         template_id = self._template_combo.currentData()
         if not isinstance(template_id, str):
             self._show_error("No templates are available.")
@@ -208,9 +211,7 @@ class NewEntryDialog(QDialog):
         self._error.hide()
         self._create_btn.setEnabled(True)
         if not self._name_typed:
-            self._name_edit.setText(
-                self._suggest_name(self._templates[template_id], entry)
-            )
+            self._name_edit.setText(self._suggest_name(entry))
 
     def _show_error(self, message: str) -> None:
         self._scroll.setWidget(QWidget())
@@ -229,11 +230,9 @@ class NewEntryDialog(QDialog):
         self._editor = None
 
     @staticmethod
-    def _suggest_name(
-        definition: TemplateDef, entry: ModuleEntryForm | WaveformEntryForm
-    ) -> str:
+    def _suggest_name(entry: ModuleEntryForm | WaveformEntryForm) -> str:
         """Return default_name, suffixed _2, _3, ... while that name is taken."""
-        base = definition.default_name
+        base = entry.default_name
         if not base:
             return ""
         library = entry.parameters.library

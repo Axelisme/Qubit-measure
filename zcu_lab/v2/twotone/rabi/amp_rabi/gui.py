@@ -75,7 +75,7 @@ def _AmpRabi_get_writeback_items(
     """Propose pulse, slot and gain-length calibrations from the captured source.
 
     req pairs the source RunRecord, fitted gains and captured ctx.parameters.
-    With a cfg, return pulse-module proposals at qubit.pulses.pi_amp/pi2_amp,
+    With a cfg, return pulse-module proposals at qubit.pi_amp/pi2_amp,
     separate x180/x90 slot proposals containing their resolved library keys,
     and qubit.ext.pi_product = pi_amp * source waveform.length (a.u. * us).
     A fitted gain above 1 omits that pulse and slot; pi_product still uses
@@ -98,9 +98,9 @@ def _AmpRabi_get_writeback_items(
     result = req.analyze_result
     items: list[WritebackItem] = []
     for target, slot, gain, description in (
-        ("$qubit.pulses.pi_amp", "$qubit.module.x180", result.pi_amp, "Pi pulse"),
+        ("$qubit.pi_amp", "$qubit.module.x180", result.pi_amp, "Pi pulse"),
         (
-            "$qubit.pulses.pi2_amp",
+            "$qubit.pi2_amp",
             "$qubit.module.x90",
             result.pi2_amp,
             "Pi/2 pulse",

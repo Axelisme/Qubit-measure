@@ -35,8 +35,8 @@ SingleToneFreq、DualToneFreq、DualTonePower、BathFreqGain 與 BathPhase 將�
 SingleToneFreq 只換本次 tested_reset 的 frequency，DualTonePower 只換兩 gain，BathPhase
 獨立複製兩 variant，只換 max/ground 與 min/excited phase。其他完整 schema 欄位保留，
 不以 ext 或舊 library module 覆蓋實測 cfg，也不加缺 ext gate。
-SingleToneFreq、DualTonePower 與 BathPhase 提出 `$qubit.reset.reset_10`、`reset_120` 或 `reset_bath`/`reset_bath_e`
-固定 roots，以及可選的 `$qubit.module.reset` row。Slot 值是同份 capture 解析的具體 root，
+SingleToneFreq、DualTonePower 與 BathPhase 提出 `$qubit.reset_10`、`reset_120` 或 `reset_bath`/`reset_bath_e`
+固定 library key，以及可選的 `$qubit.module.reset` row。Slot 值是同份 capture 解析的具體 library key，
 bath 預設 ground。Cfg 或 capture 為 None 時只保留純量，source/alias/materialization
 錯誤仍傳播。三個 length adapter 無 fit，返回空 proposal collection，不提 cfg-only module。
 DualToneFreq 與 BathFreqGain 不提 module。逐列 Apply 與 ledger 失敗政策由 framework owner
@@ -91,8 +91,8 @@ twotone `ro_optimize` adapters 的 readout spec 一律只接受 pulse readout；
 產生兩層 readout writeback：`best_ro_freq` / `best_ro_gain` / `best_ro_length`
 仍是 `$qubit.ext.best_ro_*` 的純量，不從目前表單補來源；當來源 RunRecord 的 `source.cfg` 非 None 且三個 best 值可由本次
 analyze result 加上固定 capture 補齊且皆為 finite number 時，adapter 同時提出
-ModuleLibrary `$resonator.readout.readout_dpm`，並以 writeback `role_id="readout_dpm"` 標示這個
-readout role proposal。有 capture 時，module 後新增 `$resonator.module.readout` row，值為該 capture 解析的最佳化 root。Apply module 與 slot 後，後續使用該 resonator 的表單改用最佳化讀出。無 capture 時只提出 module；缺值或 non-finite 值略過 module 與 slot writeback。
+ModuleLibrary `$resonator.readout_dpm`，並以 writeback `role_id="readout_dpm"` 標示這個
+readout role proposal。有 capture 時，module 後新增 `$resonator.module.readout` row，值為該 capture 解析的最佳化 library key。Apply module 與 slot 後，後續使用該 resonator 的表單改用最佳化讀出。無 capture 時只提出 module；缺值或 non-finite 值略過 module 與 slot writeback。
 `readout_dpm` 以 `source.cfg.readout` 作為 template，將 readout
 `freq` 設為 `best_ro_freq`、`gain` 設為 `best_ro_gain`、
 ADC window 設為 `best_ro_length`。Waveform length 比 ADC window 長 0.03 µs，

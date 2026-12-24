@@ -14,12 +14,12 @@ Calibrate both qubits at the same operating point. For each single-qubit form, b
 
 ### Rebind an old point
 
-There is no automatic migration. Back up the old point's aliases, parameters, and library, then make these changes in that point. The component name `coupler` below is an example. Substitute the component actually bound to `$coupler`.
+There is no automatic migration for the CZ slots. If opening the entry reports library 2.x, first [upgrade its library keys](../../../migrations/README.md#library-條目拿掉分組). Back up the old point's aliases, parameters, and library, then make these changes in that point. The component name `coupler` below is an example. Substitute the component actually bound to `$coupler`.
 
 1. Check that `qubit1` and `qubit2` are bound to the original first and second qubits. If you still use the `f1` and `f2` aliases, rename them to `qubit1` and `qubit2` without swapping components.
-2. In the Library's `gates` section, create `coupler.gates.cz` and select type `gate/cz`. In `qubit1` and `qubit2`, enter the **actual component names** of the first and second qubits. Find the pulses referenced by the old `$coupler.module.cz_qubit1` and `$coupler.module.cz_qubit2` slots. Copy their full contents into `pulse_qubit1` and `pulse_qubit2`, respectively. The earlier slot names were `cz_f1` and `cz_f2`. The child pulses must be inline, not pulse keys. Their waveforms can still reference the original waveform key or arb asset. Check that both lines have the same frequency, envelope length, and pre-delay.
+2. In the Library, create `coupler.cz` with type `gate/cz`. In `qubit1` and `qubit2`, enter the **actual component names** of the first and second qubits. Find the pulses referenced by the old `$coupler.module.cz_qubit1` and `$coupler.module.cz_qubit2` slots. Copy their full contents into `pulse_qubit1` and `pulse_qubit2`, respectively. The earlier slot names were `cz_f1` and `cz_f2`. The child pulses must be inline, not pulse keys. Their waveforms can still reference the original waveform key or arb asset. Check that both lines have the same frequency, envelope length, and pre-delay.
 3. If you have `$coupler.ext.cz_phase`, check that its component names match the aliases in the same order. Copy the angles unchanged to `correction_qubit1_deg` and `correction_qubit2_deg`. Copy the old `correction_f1_deg` and `correction_f2_deg` in their original order as well. Do not swap angles or pulses to bypass validation. If no calibrated angle is available, leave it null, not 0.
-4. Set `$coupler.module.cz` to the new gate's library key, for example `coupler.gates.cz`. Remove the two old slots and the old phase record. Check for other references before removing the old CZ pulse keys.
+4. Set `$coupler.module.cz` to the new gate's library key, for example `coupler.cz`. Remove the two old slots and the old phase record. Check for other references before removing the old CZ pulse keys.
 5. Reload the updated point, then open a new tab or click **Defaults** on the **Run** page. Check that **Gate** references the new key and that the component names match the pulse order. If either correction is null, calibrate with Local Z before running Paired RB.
 
 ## Herald reset and dedicated heralded entries
@@ -28,7 +28,7 @@ Leave **Reset** blank for no reset in a standard entry. To keep only the shots t
 
 1. Open **Inspect…** and its **Modules** tab, then click **New**. Choose the template **Mux herald (keep gg)**.
 2. Its readout is the one in `$mux.module.readout`, because the herald and the terminal readout must be the same. **Keep** lists the readout tones that must read g, by position in the mux, starting at 0. It starts with positions 0 and 1. If your two qubits are elsewhere, change the positions; **Resolved configuration** in any two-qubit form shows them.
-3. Name the entry after the mux, for example `MG12.reset.herald_gg`, and click **Create**.
+3. Name the entry after the mux, for example `MG12.herald_gg`, and click **Create**.
 4. In the experiment, click **Refresh** and select the entry under **Reset**. Do this in every new form. Do not bind the entry to `$mux.module.reset`: the heralded entries use that slot, accept only an ordinary reset there, and would not open.
 
 Standard entries count terminal outcomes only for shots that pass the filter. If you select gg, **Pass fraction** is the fraction of acquired shots that pass, not the purity.
@@ -106,7 +106,7 @@ Try these in order:
 
 The coupler selects a library gate through `$coupler.module.cz`. The gate stores two ordered component names, two inline pulses, and two local Z corrections. To try a pulse adjustment in the form, click **Convert to inline** for **Gate** first. This does not change the library.
 
-Calibration writeback proposes two rows. One saves the full gate from this Run to `$coupler.gates.cz`, and the other points `$coupler.module.cz` to it. Check and apply both rows together so downstream experiments read the updated gate. Proposals that change the pulses keep the old corrections for reference during the next calibration. They do not establish that the old values are still valid. Remeasure local Z after changing amplitude, frequency, duration, waveform, relative phase, or bias, or after swapping positions. A Local Z proposal replaces only the two corrections in the gate from this Run.
+Calibration writeback proposes two rows. One saves the full gate from this Run to `$coupler.cz`, and the other points `$coupler.module.cz` to it. Check and apply both rows together so downstream experiments read the updated gate. Proposals that change the pulses keep the old corrections for reference during the next calibration. They do not establish that the old values are still valid. Remeasure local Z after changing amplitude, frequency, duration, waveform, relative phase, or bias, or after swapping positions. A Local Z proposal replaces only the two corrections in the gate from this Run.
 
 ## Open, Defaults, and manual Apply
 

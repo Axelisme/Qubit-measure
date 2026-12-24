@@ -682,6 +682,39 @@ def test_new_entry_rejects_a_name_taken_by_any_entry(
 
 
 @pytest.mark.parametrize(
+    ("rows", "suggested", "typed"),
+    [
+        pytest.param({"driver": "Q1"}, "Q1.main", None, id="bound"),
+        pytest.param({}, "", "Q1.main", id="unset"),
+        pytest.param({"driver": ["Q1"]}, "", "Q1.main", id="list"),
+    ],
+)
+def test_new_entry_creates_from_the_suggested_key_or_a_typed_one(
+    session: _Session,
+    rows: dict[str, AliasValue],
+    suggested: str,
+    typed: str | None,
+) -> None:
+    session.control.apply_aliases(rows, point=session.control.current_point_label())
+    templates = {
+        "main": TemplateDef(
+            ConstWaveformCfg, "Main", {"length": 0.3}, default_name="{driver}.main"
+        )
+    }
+    presenter = RecordingDialogPresenter()
+    dialog = _open(session, presenter, templates=templates)
+    new = _new_dialog(dialog)
+    name = _child(new, QLineEdit, "inspect.new_entry.name")
+    assert name.text() == suggested
+    if typed is not None:
+        name.setText(typed)
+    _button(new, "Create").click()
+    assert not new.isVisible()
+    assert _library(session).get_waveform("Q1.main") == ConstWaveformCfg(length=0.3)
+    presenter.assert_no_unexpected_messages()
+
+
+@pytest.mark.parametrize(
     ("rows", "loaded"),
     [
         pytest.param({"resonator": "Q1"}, True, id="bound"),
@@ -775,6 +808,7 @@ def test_new_entry_uses_point_aliases_and_recovers_after_missing_bindings(
         assert editor.observe(object_name="form.input.waveform").text == WAVEFORM
     else:
         assert editor.observe(object_name="inspect.new_entry.error").visible
+        assert editor.observe(object_name="inspect.new_entry.name").text == ""
     editor.click("Cancel")
     presenter.assert_no_unexpected_messages()
 

@@ -161,7 +161,7 @@ GUI 在 primary、post-analysis 發布前使用 [Measure 的共用摘要轉換](
 
 ### 來源選擇與分類 read axis
 
-在 `make_form(ctx)` 用 `source(ctx, path, template)` 選來源，path 可為 module slot 或 library root，支援 `$alias`。
+在 `make_form(ctx)` 用 `source(ctx, path, template)` 選來源，path 可為 module slot 或 library key，支援 `$alias`。
 Helper 查固定 capture 的 `ctx.has(path)`，存在時回保持 reference 的 Slot，既不 copy 也不附加 set。
 缺 capture、key、未設定或懸空 slot、缺或未綁 alias 都回 False，source 原樣回 Template，保留 set 與 seed_metadata。
 路徑語法、其他 alias 解析錯誤與來源故障直接傳出。

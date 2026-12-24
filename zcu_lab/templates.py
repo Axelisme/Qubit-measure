@@ -118,7 +118,7 @@ TEMPLATES: dict[str, TemplateDef] = {
             gain=0.05,
             length=1.0,
         ),
-        default_name="readout_rf",
+        default_name="{resonator}.res_probe",
     ),
     "readout": TemplateDef(
         PulseReadoutSpec,
@@ -130,7 +130,7 @@ TEMPLATES: dict[str, TemplateDef] = {
             "waveform.style": "const",
             "waveform.length": READOUT_PULSE_LENGTH_US,
         },
-        default_name="readout_rf",
+        default_name="{resonator}.readout_rf",
     ),
     "readout_dpm": TemplateDef(
         PulseReadoutSpec,
@@ -147,18 +147,25 @@ TEMPLATES: dict[str, TemplateDef] = {
                 f"{{qubit}}.ext.best_ro_length + {READOUT_LENGTH_MARGIN_US}"
             ),
         },
-        default_name="readout_dpm",
+        default_name="{resonator}.readout_dpm",
     ),
     "qub_probe": TemplateDef(
-        PulseSpec, "Qubit probe pulse", pulse(length=1.0), default_name="qub_pulse"
+        PulseSpec,
+        "Qubit probe pulse",
+        pulse(length=1.0),
+        default_name="{qubit}.qub_pulse",
     ),
-    "pi_pulse": TemplateDef(PulseSpec, "Pi pulse", pulse(), default_name="pi_amp"),
-    "pi2_pulse": TemplateDef(PulseSpec, "Pi/2 pulse", pulse(), default_name="pi2_amp"),
+    "pi_pulse": TemplateDef(
+        PulseSpec, "Pi pulse", pulse(), default_name="{qubit}.pi_amp"
+    ),
+    "pi2_pulse": TemplateDef(
+        PulseSpec, "Pi/2 pulse", pulse(), default_name="{qubit}.pi2_amp"
+    ),
     "reset": TemplateDef(
         PulseResetSpec,
         "Pulse reset",
         pulse(gain=0.2, length=1.0, at="pulse_cfg"),
-        default_name="reset_10",
+        default_name="{qubit}.reset_10",
     ),
     "flux_reset": TemplateDef(
         PulseResetSpec,
@@ -170,7 +177,7 @@ TEMPLATES: dict[str, TemplateDef] = {
             length=Expr("{qubit}.ext.flux_reset_length"),
             at="pulse_cfg",
         ),
-        default_name="flux_reset",
+        default_name="{qubit}.flux_reset",
     ),
     "two_pulse_reset": TemplateDef(
         TwoPulseResetSpec,
@@ -180,7 +187,7 @@ TEMPLATES: dict[str, TemplateDef] = {
             **pulse(ch=None, gain=0.2, length=1.0, at="pulse1_cfg"),
             **pulse(ch=None, gain=0.2, length=1.0, at="pulse2_cfg"),
         },
-        default_name="reset_120",
+        default_name="{qubit}.reset_120",
     ),
     "bath_reset": TemplateDef(
         BathResetSpec,
@@ -196,7 +203,7 @@ TEMPLATES: dict[str, TemplateDef] = {
             **pulse(gain=0.2, length=1.0, at="qubit_tone_cfg"),
             "pi2_cfg": Slot("{qubit}.module.x90"),
         },
-        default_name="reset_bath",
+        default_name="{qubit}.reset_bath",
     ),
     # Two-qubit experiments keep only the shots that start in gg.
     "mux_herald": TemplateDef(
@@ -208,7 +215,7 @@ TEMPLATES: dict[str, TemplateDef] = {
             "keep.0": "g",
             "keep.1": "g",
         },
-        default_name="herald_gg",
+        default_name="{mux}.herald_gg",
     ),
     "cz_gate": TemplateDef(
         CZGateSpec,
@@ -223,7 +230,7 @@ TEMPLATES: dict[str, TemplateDef] = {
             "correction_qubit1_deg": None,
             "correction_qubit2_deg": None,
         },
-        default_name="cz",
+        default_name="{coupler}.cz",
     ),
     "flux_pulse": TemplateDef(
         PulseSpec,
@@ -236,7 +243,7 @@ TEMPLATES: dict[str, TemplateDef] = {
             "waveform.style": "const",
             "waveform.length": 1.0,
         },
-        default_name="flux_pulse",
+        default_name="{qubit}.flux_pulse",
     ),
     "pulse:blank": TemplateDef(
         PulseSpec,
@@ -260,6 +267,6 @@ TEMPLATES: dict[str, TemplateDef] = {
             # None overrides the Spec default so uncalibrated timing stays required.
             "trig_offset": None,
         },
-        default_name="readout_rf",
+        default_name="{mux}.readout_rf",
     ),
 }
