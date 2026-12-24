@@ -53,6 +53,11 @@ from zcu_tools.simulators.ftf.environment._cavity_timeline import (
 from zcu_tools.simulators.ftf.environment._cavity_timeline import (
     drive_onsets as _drive_onsets,
 )
+from zcu_tools.simulators.ftf.environment._projected_levels import (
+    needs_full_basis,
+    prefix_batch,
+    projected_levels,
+)
 from zcu_tools.simulators.ftf.environment._projective_capture import (
     ProjectiveCapture as ProjectiveCapture,
 )
@@ -249,6 +254,7 @@ class _NodeLayer:
     # Keyed by the Engine identity so returned row order is immaterial.
     nodes: Mapping[int, tuple[int | None, _CavityTimeline]]
     marginal: NDArray[np.float64] | None = None
+    levels: dict[int, int] = field(default_factory=dict)
 
     def density(self) -> NDArray[np.complex128]:
         """Return the DC density summed over this layer's weighted histories."""
@@ -361,6 +367,8 @@ class _ChainSolves:
     def advance(self, work: Sequence[_LayerWork]) -> None:
         """Advance one ready span per point, waiting for all rows before the next."""
         monitor = self.options.photon_monitor
+        if len(self.facts.source.initial_density) > 12:
+            self._select_levels(work)
         for offset in range(max(len(item.steps) for item in work)):
             active = []
             for item in work:
@@ -377,6 +385,35 @@ class _ChainSolves:
                     active.append(_ReadySpan(layer, timeline, step))
             if active:
                 self._advance_span(active)
+
+    def _select_levels(self, work: Sequence[_LayerWork]) -> None:
+        """Estimate a DC prefix once for all spans to the next projection."""
+        for item in work:
+            layer = item.layer
+            if not item.steps or not layer.nodes or layer.marginal is None:
+                continue
+            if self.options.cancel is not None and self.options.cancel.is_set():
+                raise Cancelled()
+            timeline = item.timeline
+            waveform = timeline.batch.flux_waveform
+            if waveform is not None and np.any(
+                waveform.flux != self.facts.joint.dc_flux
+            ):
+                continue
+            if any(any(timeline.flux_level(0, step)) for step in item.steps):
+                continue
+            model = self.facts.source.model((0, 0, 0), building=self.options.modeling)
+            with self.options.evolving():
+                layer.levels.update(
+                    projected_levels(
+                        model,
+                        timeline.batch,
+                        timeline.spans[0][item.steps.start][0],
+                        timeline.spans[0][item.steps.stop - 1][1],
+                        layer.marginal,
+                        self.floor,
+                    )
+                )
 
     def source_layer(
         self,
@@ -402,7 +439,8 @@ class _ChainSolves:
 
     def _advance_span(self, active: list[_ReadySpan]) -> None:
         options = self.options
-        batches = []
+        upper = len(self.facts.source.initial_density)
+        batches: dict[int, list[TimelineBatch]] = {}
         transfers = {}
         targets = {}
         before = {}
@@ -410,16 +448,44 @@ class _ChainSolves:
             for item in active:
                 layer = item.layer
                 before[layer.point] = layer.density()
-                for row_id, (_, timeline) in layer.nodes.items():
+                for row_id, (state, timeline) in layer.nodes.items():
                     if options.cancel is not None and options.cancel.is_set():
                         raise Cancelled()
                     targets[row_id] = timeline
                     transfers[row_id] = timeline.transfers(item.step, self.mist).get(0)
-                    batches.append(
-                        timeline.advance(
-                            item.step, points=np.array([row_id], dtype=np.int64)
-                        )
+                    batch = timeline.advance(
+                        item.step, points=np.array([row_id], dtype=np.int64)
                     )
+                    size = upper if state is None else layer.levels.get(state, upper)
+                    if size < upper and state is not None:
+                        if needs_full_basis(batch, size, self.facts.joint.energies_ghz):
+                            del layer.levels[state]
+                            size = upper
+                        else:
+                            batch = prefix_batch(batch, size)
+                    batches.setdefault(size, []).append(batch)
+        paths = []
+        for size, group in batches.items():
+            result = self._solve_group(active, size, group)
+            paths.append(result.paths)
+            with options.reading():
+                for row_id, density in zip(
+                    result.points, result.densities, strict=True
+                ):
+                    target = targets[row_id]
+                    if size < upper:
+                        padded = np.zeros_like(target.density[0])
+                        padded[:size, :size] = density
+                        density = padded
+                    target.density = apply_to_density(density, transfers[row_id])[None]
+        self._record_paths(active, before, merge_path_diagnostics(paths))
+
+    def _solve_group(
+        self, active: list[_ReadySpan], size: int, batches: list[TimelineBatch]
+    ) -> EvolutionResult:
+        options = self.options
+        source = self.facts.evolution_source(size, modeling=options.modeling)
+        rows = {int(batch.points[0]) for batch in batches}
         recording = (
             nullcontext()
             if options.projective_capture is None
@@ -438,6 +504,7 @@ class _ChainSolves:
                     }
                     for item in active
                     for row, (state, _) in item.layer.nodes.items()
+                    if row in rows
                 },
             )
         )
@@ -452,7 +519,7 @@ class _ChainSolves:
                 options if record_cost is None else replace(options, telemetry=True)
             )
             try:
-                result = measured.evolve_span(engine, self.facts.source, batches)
+                result = measured.evolve_span(engine, source, batches)
             except Cancelled:
                 raise
             except NoValidKernel as error:
@@ -468,12 +535,7 @@ class _ChainSolves:
                 raise
             if record_cost is not None:
                 record_cost(result.paths)
-        with options.reading():
-            for row_id, density in zip(result.points, result.densities, strict=True):
-                targets[row_id].density = apply_to_density(density, transfers[row_id])[
-                    None
-                ]
-        self._record_paths(active, before, result.paths)
+        return result
 
     def _record_paths(
         self,

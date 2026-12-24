@@ -103,7 +103,7 @@ FTF 用 PFB 篩選前的物理 tones 呼叫 [ADC 殘場診斷](../../../simulate
 
 [`evolve_projection_chain`](cavity.py) 將首次讀出起點的 DC 布居交給 ADC。兩次讀出之間，FTF 取[第一個控制時刻](../../../simulate/evolution/README.md#public-entry-points)與第一個非零未觸發腔音起點中較早的一個作交界。兩者都沒有時，交界就是下一讀起點。在交界前，FTF 用 ADC 的跳躍率閉式解與觸發讀出的 MIST 推進布居，不送選路。若磁通在讀出起點尚未回 DC，續算從該起點開始，自由時間為零。
 
-交界早於下一讀時，FTF 用交界布居套 `projection_weight_floor`。保留的 DC 能態各從 rank-1 density 續算到下一讀。略過的列使用單位矩陣，設零門檻則保留全部態。不需續算的間隔不套門檻。每個點獨立選態，同一投影層的各點每次各送一個待算 span 給同一次 `routing.evolve`，不要求起訖相同。下一段沿用各自的 density 與末場。只在這次 evolve 內共用 gate。FTF 將自由時間與交界後的轉移列交給 [ADC 投影鏈](../../../simulate/adc/README.md#projection-chain-sampling)，由 ADC 計算整段的表並在逐發路徑接續跳躍。FTF 不用 IQ 分類來定態。終端單讀若遇非法布居，記 `FTFNumericUse.rejected_rows` 並拋 `PopulationValidationError`。
+交界早於下一讀時，FTF 用交界布居套 `projection_weight_floor`。保留的 DC 能態各從 rank-1 density 續算到下一讀。略過的列使用單位矩陣，設零門檻則保留全部態。不需續算的間隔不套門檻。每個點獨立選態，同一投影層每次從各點取一個待算 span，不要求起訖相同。同維度的列交給同一次 `routing.evolve`。下一段沿用各自的 density 與末場。只在這次 evolve 內共用 gate。FTF 將自由時間與交界後的轉移列交給 [ADC 投影鏈](../../../simulate/adc/README.md#projection-chain-sampling)，由 ADC 計算整段的表並在逐發路徑接續跳躍。FTF 不用 IQ 分類來定態。終端單讀若遇非法布居，記 `FTFNumericUse.rejected_rows` 並拋 `PopulationValidationError`。
 
 固定初態和未剪枝的轉移列時，各層 `ftf.projection_identity_weight` 的和是剪枝所致路徑總變差的上界。不需續算的間隔貢獻為零；此界不含求解或 I/Q 模型誤差。見[投影 floor 的總變差界](../../../../../docs/discussions/2026-11-17-projection-markov-chain-readout.md)及 [FTF 同模型 floor 對照](../../../../../docs/discussions/2026-11-22-ftf-projection-weight-floor.md#markov-接替後驗的是什麼)。
 
@@ -111,7 +111,7 @@ FTF 用 PFB 篩選前的物理 tones 呼叫 [ADC 殘場診斷](../../../simulate
 
 一次 composition 配一個 512 MiB 的 `CavityAverageCache`，供平坦脈衝的 moments 與所有態的末場共用。不另為投影 nodes 設 memo；退離 composition 就清除。鍵、准入和 shaped span 的求解由 [ADC cavity span](../../../simulate/adc/README.md#cavity-span) 定義。512 MiB 及兩路共用由 designer 代裁，使用者未覆核，見[以命中率與 RSS 取捨容量的對照](../../../../../docs/discussions/2026-11-21-projective-span-reuse.md#結果)。其中的歷史前綴數字不能當現行 Markov nodes 的容量量測。
 
-同點、同層、同 span 的多個 DC nodes 交一批演化，以 row ID 對回能態，不依 Evolution 回傳順序。`NoValidKernel` 訊息附原點、絕對 span、事件和拒絕的能態；其他演化錯誤保留型別並加上下文。停止或失敗都不發佈部分 preparation。逐列對照見 [FTF capture](#debug-capture)。
+FTF 依[續算維度](#dimension-selection)分組，以 row ID 對回能態，不依 Evolution 回傳順序。`NoValidKernel` 訊息附原點、絕對 span、事件和拒絕的能態；其他演化錯誤保留型別並加上下文。停止或失敗都不發佈部分 preparation。逐列對照見 [FTF capture](#debug-capture)。
 
 ### 讀出的 MIST
 
@@ -139,7 +139,9 @@ Stark 位移若反轉相鄰能態，FTF 繼續原色散計算並保留態的順�
 
 ## 維度選擇與重用
 
-`retained_levels` 是 joint basis 上限。少於 8 條 timeline、上限不超過 12，或任一 template 有投影或前段腔驅動，都直接用上限。不依實驗名字選維度。
+`retained_levels` 是 joint basis 上限。少於 8 條 timeline、上限不超過 12，或任一 template 有投影或前段腔驅動，整批不跑 pilot，批次維度用上限。不依實驗名字選維度。
+
+投影後，FTF 在交界按起始態另選續算維度。[選維估計](_projected_levels.py)用整段控制估計捨去高能階造成的相位差、直接激發與損耗。從 12、16、20 中挑能容納起始態、低於上限且估計誤差不超過 `max(1e-3, projection_weight_floor / 交界布居)` 的最小維度。這是估計，不是誤差上界。找不到候選、磁通偏離 DC、脈衝跨過交界、驅動有非零正交校準、包絡有虛部，或要疊加的同頻音相位參考不同時，用上限。每段有 Stark 反序，或截點兩側的能隙改變達該段驅動失諧量的一半時，從該段起改用上限。每段回傳的 density 先補零到上限，再套用 MIST。若布居進入原先捨去的能階，後續 span 改用上限。
 
 [`pilot_dimension`](dimension.py) 從第一輪找 drive 面積經算符矩陣元素加權後最大的點；平手取對最強基態躍遷的 detuning 較大者，再取 C-order 首點，即最後一軸變化最快時最早的點。上限解給出最小候選 `k ≥ 12`，其捨去的任一 density entry 不超過 `5e-4`。
 
@@ -175,7 +177,7 @@ FTF 在建各投影轉移層及推進一個 span 的各 node 前查 Stop。收�
 
 `numerics.telemetry.enabled` 預設開啟；`directory` 未設定時寫 project root 的 `.sim_telemetry/`，指定的相對路徑在建環境時解析。[Simulators〈Acquire telemetry〉](../../README.md#acquire-telemetry) 定義 JSONL 欄位、保留上限、失敗行與延後 raw 的附加列。FTF 的 numeric template 沒有 experiment 名稱，摘要不從控制事件或 caller 推測。彙整數次 acquire 的耗時、family 使用與估計誤差，見 [routing telemetry 分析工具](../../../../../tools/simulation-run.md#routing-telemetry-analysis)。FTF 的 `model_wall_s` 含完整模型、縮小維度的模型，以及挑 pilot 點時先建的 DC `SecularModel`；`evolve_wall_s` 含 pilot、腔場分段與投影續算的 Evolution 呼叫；`readout_wall_s` 含腔場傳播、布居轉換、ADC preparation 與取樣。不重算的重用不增加演化 wall；匯總仍記新抽樣和重用的邏輯列，不把邏輯列當新 kernel 計算。
 
-`extras` 記整次的維度決定，不逐輪改寫。`ftf.selected_dimension` 可在選擇未完成時為 `null`。`ftf.dimension_reused` 表示沿用之前同內容選出的維度，不代表這次沒有演化。`ftf.pilot_point` 是整個 C-order acquire 的索引；`ftf.pilot_drop` 看被捨去的最大 entry；`ftf.pilot_error` 看補零的驗算和上限解。未驗算時 error 是 `null`，價格不足和誤差過大可用 `ftf.pilot_verify_price_skipped` 區分。價格欄位對應[維度選擇](#dimension-selection)的候選、實測上限耗時、工作波數、估計驗算成本與可省時間；`ftf.pilot_wall_s` 含在 pilot 上花的時間，與 `model_wall_s`、`evolve_wall_s` 有交集，不另加到總 wall。其餘欄位鍵見 [runtime 的維度 telemetry](runtime.py)。
+`extras` 記整批的維度決定，不逐輪改寫。投影後各批續算的實際維度要查 [Engine capture](#debug-capture)。`ftf.selected_dimension` 可在選擇未完成時為 `null`。`ftf.dimension_reused` 表示沿用之前同內容選出的維度，不代表這次沒有演化。`ftf.pilot_point` 是整個 C-order acquire 的索引；`ftf.pilot_drop` 看被捨去的最大 entry；`ftf.pilot_error` 看補零的驗算和上限解。未驗算時 error 是 `null`，價格不足和誤差過大可用 `ftf.pilot_verify_price_skipped` 區分。價格欄位對應[維度選擇](#dimension-selection)的候選、實測上限耗時、工作波數、估計驗算成本與可省時間；`ftf.pilot_wall_s` 含在 pilot 上花的時間，與 `model_wall_s`、`evolve_wall_s` 有交集，不另加到總 wall。其餘欄位鍵見 [runtime 的維度 telemetry](runtime.py)。
 
 用 C-order 點與邏輯事件轉移索引最新成功 preparation 的陣列，最後一項對應通往 terminal 的轉移。`ftf.projection_continued_states` 計實際續算的來源態。`ftf.projection_identity_weight` 加總控制開始時以 identity 代替的來源權重。無控制的間隔兩者都是零。兩者不計首次投影前的演化或半古典腔場 branches。終端單讀或沒有成功求解時兩陣列為空；重用沿用原診斷值。
 

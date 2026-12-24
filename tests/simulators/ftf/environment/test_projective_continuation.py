@@ -5,6 +5,7 @@ import json
 from collections.abc import Collection, Sequence
 from contextlib import closing
 from dataclasses import replace
+from fractions import Fraction
 from threading import Event
 from typing import override
 
@@ -24,6 +25,7 @@ from zcu_tools.simulate.evolution import (
     Cancelled,
     CaptureBuffer,
     Engine,
+    EnvelopeSpec,
     EvolutionResult,
     FamilyRouting,
     ModelSource,
@@ -38,12 +40,20 @@ from zcu_tools.simulate.evolution import (
     read_physical_input,
 )
 from zcu_tools.simulators.ftf.environment import FTFSource, plan_template
+from zcu_tools.simulators.ftf.environment._span_mist import SpanMist
+from zcu_tools.simulators.ftf.environment._triggered_mist import TriggeredMist
+from zcu_tools.simulators.ftf.environment.cavity import (
+    CavityEvolutionOptions,
+    CavityMist,
+    evolve_projection_chain,
+)
 from zcu_tools.simulators.ftf.environment.numeric import resonators
 from zcu_tools.simulators.ftf.physics import CavityDrive, CavityResponse
 
 from tests.core._simulation import tick_array, ticks
 from tests.program._profiles import profile_soccfg
 from tests.simulators._engine import EngineDouble
+from tests.simulators.ftf.environment._dimension_cases import dimension_settings
 from tests.simulators.ftf.environment._templates import (
     herald_template,
     request,
@@ -441,6 +451,187 @@ def test_failed_continuation_identifies_engine_row_without_capture(projective_so
     assert any(
         "point 0 " in note and "event 0 " in note and f"{failing}: 1" in note
         for note in caught.value.__notes__
+    )
+
+
+@pytest.mark.parametrize("quadrature", [False, True])
+def test_projected_sources_keep_full_transitions(projective_case, quadrature):
+    numeric, readout, acquire = projective_case
+    numeric = dimension_settings(18).model_copy(update={"chip": numeric.chip})
+    if not quadrature:
+        data = numeric.model_dump()
+        for coefficient in data["drive_lines"]["mw"][
+            "charge_drive_ghz_per_gain"
+        ].values():
+            coefficient["imag"] = 0.0
+        numeric = type(numeric).model_validate(data)
+    engine = EngineDouble()
+    with closing(
+        FTFSource(
+            numeric,
+            DeviceManager(),
+            soccfg=profile_soccfg("ftf"),
+            readout=readout,
+            engine=engine,
+        )
+    ) as source:
+        result = source.open_acquire(acquire).sample_round(snapshot(), 0)
+        assert isinstance(result, IntegratedRound)
+        assert isinstance(result.raw, adc.ADCRawShots)
+        chain = result.raw.prepared.readout
+        assert isinstance(chain, adc.ProjectionChain)
+        (terminal,) = chain.transitions
+        np.testing.assert_allclose(terminal, np.broadcast_to(np.eye(18), (2, 18, 18)))
+        sizes = [len(model.initial_density) for model, _ in engine.calls]
+        assert sizes[0] == 18
+        if quadrature:
+            assert min(sizes) == 18
+        else:
+            assert min(sizes) < 18
+
+
+@pytest.fixture
+def projected_plan(projective_case):
+    numeric, readout, acquire = projective_case
+    data = dimension_settings(18).model_dump()
+    for coefficient in data["drive_lines"]["mw"]["charge_drive_ghz_per_gain"].values():
+        coefficient["imag"] = 0.0
+    settings = type(numeric).model_validate(data)
+    engine = EngineDouble()
+    with closing(
+        FTFSource(
+            settings,
+            DeviceManager(),
+            soccfg=profile_soccfg("ftf"),
+            readout=readout,
+            engine=engine,
+        )
+    ) as source:
+        facts = source.model_facts(snapshot())
+        plan = plan_template(
+            settings,
+            snapshot(),
+            acquire.templates[0],
+            soccfg=source.soccfg,
+            readout=readout,
+            facts=facts,
+            time_base=acquire.time_base,
+        )
+        yield source, facts, plan, engine
+
+
+def test_resonance_only_excludes_prefixes_omitting_the_transition(projected_plan):
+    source, facts, plan, engine = projected_plan
+    energies = facts.source.model((0, 0, 0)).energies_ghz
+    drive, zero = plan.batch.tracks
+    resonant = replace(
+        drive,
+        frequency_ghz=np.full(2, energies[12] - energies[0]),
+        amplitude=np.full(2, 1e-8),
+    )
+    batch = replace(plan.batch, tracks=(resonant, zero))
+    evolve_projection_chain(
+        engine,
+        (replace(plan, batch=batch),),
+        facts,
+        source.settings,
+        options=CavityEvolutionOptions(telemetry=False),
+        mist=CavityMist(
+            TriggeredMist(facts, source.photon_tables, cancel=None),
+            SpanMist(facts, source.photon_tables),
+        ),
+    )
+    # A larger prefix resolves both levels, without requiring the full basis.
+    assert any(13 <= len(model.initial_density) < 18 for model, _ in engine.calls)
+
+
+def test_inverted_stark_order_keeps_full_basis_for_engine_diagnostics(projected_plan):
+    source, facts, plan, engine = projected_plan
+    reads = tuple(
+        (
+            replace(
+                read,
+                pulses=tuple(
+                    replace(p, amplitude=p.amplitude * 1e4) for p in read.pulses
+                ),
+            ),
+        )
+        for (read,) in plan.projective_reads
+    )
+    evolve_projection_chain(
+        engine,
+        (replace(plan, projective_reads=reads),),
+        facts,
+        source.settings,
+        options=CavityEvolutionOptions(telemetry=False),
+        mist=CavityMist(
+            TriggeredMist(facts, source.photon_tables, cancel=None),
+            SpanMist(facts, source.photon_tables),
+        ),
+    )
+    # The engine must see the inverted pair even if it straddles a cut.
+    for model, batches in engine.calls:
+        for batch in batches:
+            if batch.end_ns[0] > 2:
+                assert len(model.initial_density) == 18
+
+
+@pytest.mark.parametrize("phase_ramp", [True, False])
+def test_uncertain_carrier_keeps_upper_basis(projected_plan, phase_ramp):
+    source, facts, plan, engine = projected_plan
+    drive, zero = plan.batch.tracks
+    if phase_ramp:
+        ramp = EnvelopeSpec("sampled", np.array([1, 1j, -1], complex), np.arange(3.0))
+        tracks = (replace(drive, envelopes=(ramp,), exact_timing=None), zero)
+    else:
+        shifted = replace(drive, phase_reference_ns=Fraction(10**20, 3))
+        tracks = (drive, shifted, zero)
+    batch = replace(plan.batch, tracks=tracks)
+    evolve_projection_chain(
+        engine,
+        (replace(plan, batch=batch),),
+        facts,
+        source.settings,
+        options=CavityEvolutionOptions(telemetry=False),
+        mist=CavityMist(
+            TriggeredMist(facts, source.photon_tables, cancel=None),
+            SpanMist(facts, source.photon_tables),
+        ),
+    )
+    assert {len(model.initial_density) for model, _ in engine.calls} == {18}
+
+
+def test_mist_can_move_ground_out_of_the_chosen_prefix(projected_plan):
+    source, facts, plan, engine = projected_plan
+
+    class ExcitingMist(SpanMist):
+        @override
+        def transfer(self, pulses, span, initial_field):
+            kick = np.eye(18)
+            kick[0, 0], kick[0, 17] = 0.25, 0.75
+            return kick if span[0] == 0 else None
+
+    result = evolve_projection_chain(
+        engine,
+        (plan,),
+        facts,
+        source.settings,
+        options=CavityEvolutionOptions(telemetry=False),
+        mist=CavityMist(
+            TriggeredMist(facts, source.photon_tables, cancel=None),
+            ExcitingMist(facts, source.photon_tables),
+        ),
+    )
+    (terminal,) = result.readout.transitions
+    np.testing.assert_allclose(terminal[0, 0, [0, 17]], [0.25, 0.75])
+    # The same projected row must expand before the second solve.
+    rows = [
+        (int(batch.points[0]), len(model.initial_density))
+        for model, batches in engine.calls
+        for batch in batches
+    ]
+    assert any(
+        size < 18 and (row, 18) in rows[i + 1 :] for i, (row, size) in enumerate(rows)
     )
 
 
