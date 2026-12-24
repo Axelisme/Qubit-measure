@@ -10,7 +10,7 @@ from typing import Generic, TypeVar
 import numpy as np
 
 from zcu_tools.simulate._reuse import ReuseStore, borrow_products
-from zcu_tools.simulate.adc import EventPlanCache
+from zcu_tools.simulate.adc import EventPlanCache, RawPlanOwner
 from zcu_tools.simulate.photon_tables import PhotonTableCache
 from zcu_tools.simulate.rebuild import current_trace
 
@@ -74,6 +74,17 @@ class PreparationCache(Generic[T]):
         """
         with borrow_products(self._products):
             yield
+
+    def raw_plan_owner(self, *, reuse_coupling: bool) -> RawPlanOwner:
+        """Create one acquire's owner with this environment's ADC resources.
+
+        Enable coupling reuse only for fixed-loss FTF. Event tables are
+        available in either mode. Retire the owner at batch or acquire end.
+        """
+        return RawPlanOwner(
+            cache=self.event_plans,
+            coupling_store=self._products if reuse_coupling else None,
+        )
 
     def rebalance(self) -> None:
         """Count photon table growth, then share the space left by preparations.

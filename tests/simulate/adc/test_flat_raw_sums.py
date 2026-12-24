@@ -1,14 +1,73 @@
 """Flat single-ADC chain raw: sums against every sample, and exact table reuse."""
 
+from dataclasses import replace
+from sys import getsizeof
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from zcu_tools.simulate import adc
+from zcu_tools.simulate._reuse import ReuseStore
 from zcu_tools.simulate.boundary import SamplingIdentity
+from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+
+from tests.simulate.adc._integrated import model
 
 _IDENTITY = SamplingIdentity(52)
 # Measured from this sample, every later time in these windows rounds to one value.
 _DISTANT_NS = -(2.0**70)
+
+
+def test_coupling_reuse_distinguishes_line_hits_and_exact_driven_inputs():
+    store = ReuseStore(2**20, getsizeof)
+    identity = SamplingIdentity(61)
+
+    def draw(line, frequency, duration):
+        grid = adc.SampleGrid(np.array([8.0, 12.0, 17.0]), 6.003)
+        pulse = adc.ReadoutPulse(5.0, duration, 0.8 + 0.2j, frequency)
+        events = tuple(
+            adc.ReadoutEvent((replace(pulse, phase_rad=phase),), (grid,))
+            for phase in (0.2, -0.1)
+        )
+        chain, batches = _inputs(line, events, np.array([1.0, 0, 0]))
+        prepared = adc.PreparedRawShots(chain, batches, reps=2)
+        expected = prepared.bind(identity).materialize(2, 0)[0]
+        owner = adc.RawPlanOwner(coupling_store=store)
+        trace = RebuildTrace()
+        token = current_trace.set(trace)
+        try:
+            actual = owner.bind(prepared, identity).materialize(2, 0)[0]
+        finally:
+            owner.retire()
+            current_trace.reset(token)
+        assert_array_equal(actual, expected)
+        return [
+            (row["status"], row.get("stage"))
+            for row in trace.events
+            if row["product"] == "coupling"
+        ]
+
+    cold = [("build", "solve"), ("hit", "line")]
+    warm = [("hit", "shared"), ("hit", "line")]
+    assert draw(model(), 6.007, 65) == cold
+    assert draw(model(), 6.007, 45) == warm
+    assert draw(model(), 6.008, 45) == cold
+    shifted = replace(model(), reference_frequency_ghz=6.001)
+    assert draw(shifted, 6.007, 45) == cold
+    # The nearly undamped second mode is resonant only in the first state.
+    # Its unsafe solve must keep the same fallback after a shared hit.
+    resonant = replace(
+        model(),
+        kappa_internal_per_ns=np.array([0.04, 1e-9]),
+        frequencies_ghz=np.array([[6.0, 6.007], [6.04, 6.1], [5.96, 6.1]]),
+    )
+    assert draw(resonant, 6.007, 45) == cold
+    assert draw(resonant, 6.007, 45) == warm
+    store.resize(0)
+    assert draw(model(), 6.007, 45) == cold
+    store.resize(1)
+    assert draw(model(), 6.007, 45) == cold
+    assert draw(model(), 6.007, 45) == cold
 
 
 def _line(frequencies, rates, receiver):

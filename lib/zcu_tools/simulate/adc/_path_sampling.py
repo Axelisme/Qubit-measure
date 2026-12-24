@@ -12,6 +12,7 @@ from numpy.typing import NDArray
 
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled, SamplingIdentity
 
+from .._reuse import ReuseStore
 from ..rebuild import current_trace, fingerprint
 from ._chain_paths import EventDraw, event_states
 from ._event_cache import EventPlanCache, FlatTables, Tables, event_key
@@ -46,8 +47,11 @@ class _Observation(NamedTuple):
 class EventPlanMemo:
     """Publish deterministic event plans, driven coupling and CDFs for one live batch."""
 
-    def __init__(self, cache: EventPlanCache | None) -> None:
+    def __init__(
+        self, cache: EventPlanCache | None, coupling_store: ReuseStore | None
+    ) -> None:
         self._cache = cache
+        self._coupling_store = coupling_store
         self._lock = Lock()
         self._events: dict[int, _EventPlans] | None = {}
         self._chain_cdfs: dict[int, RealArray] | None = {}
@@ -61,6 +65,7 @@ class EventPlanMemo:
                 self._line.retire()
                 self._line = None
             self._cache = None
+            self._coupling_store = None
             self._events = None
             self._chain_cdfs = None
             self._grid = None
@@ -78,7 +83,7 @@ class EventPlanMemo:
             retired = self._events is None
             grid = self._grid
             if flat and self._events is not None and self._line is None:
-                self._line = RawLine(prepared.batches[0][1].model)
+                self._line = RawLine(prepared.batches[0][1].model, self._coupling_store)
             line = self._line
             cache = self._cache
         build = EventPlanCache.EventBuild(cache) if cache is not None else None

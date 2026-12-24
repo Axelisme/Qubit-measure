@@ -10,6 +10,8 @@ from numpy.typing import NDArray
 
 from zcu_tools.simulate.compilation import warmup_njit
 
+from .._reuse import ReuseStore, numeric_key
+from ..rebuild import current_trace, fingerprint
 from ._mode_basis import cavity_mode_basis
 from ._trajectories import line_parameters
 from .model import ReadoutModel, RealArray
@@ -72,6 +74,13 @@ def _solve_driven_coupling(
     return coupling, safe
 
 
+class _RetainedCoupling(NamedTuple):
+    """Read-only driven solution and per-state eligibility for the fast path."""
+
+    solution: _ComplexArray
+    safe: NDArray[np.bool_]
+
+
 class RawLine:
     """Noiseless propagator inputs for one fixed model in a raw batch.
 
@@ -81,7 +90,10 @@ class RawLine:
     batch shares this line; general observers use their own.
     """
 
-    def __init__(self, model: ReadoutModel) -> None:
+    def __init__(
+        self, model: ReadoutModel, coupling_store: ReuseStore | None = None
+    ) -> None:
+        self._coupling_store = coupling_store
         self.a, coupling = line_parameters(model)
         self.v = coupling.astype(np.complex128)
         self.scattering = self.v * np.exp(-1j * model.mismatch_phase_rad)
@@ -106,6 +118,7 @@ class RawLine:
         """Drop cached values and disable reuse without interrupting in-flight work."""
         with self._lock:
             self._active = False
+            self._coupling_store = None
             self._driven.clear()
             self._tails.clear()
             self._tail_bytes = 0
@@ -114,16 +127,61 @@ class RawLine:
 
     def coupling(self, omega: float) -> DrivenCoupling:
         """Return the guarded solve and safe-state mask for this rad/ns detuning."""
+        trace = current_trace.get()
         if type(omega) not in (float, np.float64):
-            return _solve_driven_coupling(self.a, self.v, omega)
+            value = _solve_driven_coupling(self.a, self.v, omega)
+            if trace is not None:
+                trace.record("coupling", "build", stage="solve", reason="unsupported")
+            return value
+
         key = type(omega), pack("!d", omega)
         with self._lock:
             if (cached := self._driven.get(key)) is not None:
+                if trace is not None:
+                    trace.record("coupling", "hit", stage="line")
                 return cached
+            store = self._coupling_store
+            shared_key = None
+            if store is not None and store.enabled:
+                # Version includes the solve strategy and all safety thresholds.
+                shared_key = numeric_key((1, self.a, self.v, omega))
+                shared = store.get(_RetainedCoupling, shared_key)
+                if shared is not None:
+                    if trace is not None:
+                        trace.record(
+                            "coupling",
+                            "hit",
+                            stage="shared",
+                            key=fingerprint(shared_key),
+                        )
+                    # Keep the batch's writable Numba signatures on both paths.
+                    value = shared.solution.copy(), shared.safe.copy()
+                    return self._remember(key, value)
+
         value = _solve_driven_coupling(self.a, self.v, omega)
+        if trace is not None:
+            trace.record(
+                "coupling",
+                "build",
+                stage="solve",
+                key=fingerprint(shared_key) if shared_key is not None else None,
+            )
         with self._lock:
-            if self._active and len(self._driven) < 128:
-                return self._driven.setdefault(key, value)
+            if not self._active:
+                return value
+            if store is not None and shared_key is not None:
+                product = _RetainedCoupling(value[0].copy(), value[1].copy())
+                product.solution.flags.writeable = False
+                product.safe.flags.writeable = False
+                store.put(shared_key, product, trace)
+            return self._remember(key, value)
+
+    def _remember(
+        self, key: tuple[type, bytes], value: DrivenCoupling
+    ) -> DrivenCoupling:
+        """Admit a live result under the line lock without replacing a racing solve."""
+        if len(self._driven) < 128:
+            return self._driven.setdefault(key, value)
         return value
 
     @property

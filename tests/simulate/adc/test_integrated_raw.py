@@ -2,14 +2,17 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from sys import getsizeof
 from threading import Event
 
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 from zcu_tools.simulate import adc
+from zcu_tools.simulate._reuse import ReuseStore
 from zcu_tools.simulate.boundary import SamplingIdentity
 from zcu_tools.simulate.evolution import Cancelled
+from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
 
 from tests.simulate.adc._integrated import batch, model, prepare
 
@@ -562,8 +565,6 @@ def test_custom_grid_keeps_its_demodulation_after_standard_grid_warms_cache():
 
 
 def test_trace_distinguishes_event_hits_retirement_and_capacity():
-    from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
-
     cache = adc.EventPlanCache(max_bytes=2**20)
     prepared = prepare(np.array([1.0, 0, 0]), {0: batch(model())}, reps=4)
     identity = SamplingIdentity(19)
@@ -777,7 +778,8 @@ def test_inflight_flat_raw_build_solves_cold_after_retirement(monkeypatch):
     chain = _fixed_chain(np.array([[1.0, 0, 0], [0, 1.0, 0]]), content)
     prepared = adc.PreparedRawShots(chain, {0: content}, reps=1)
     identity = SamplingIdentity(61)
-    owner = adc.RawPlanOwner()
+    store = ReuseStore(2**20, getsizeof)
+    owner = adc.RawPlanOwner(coupling_store=store)
     old = owner.bind(prepared, identity)
     entered_or_done = Event()
     proceed = Event()
@@ -811,6 +813,16 @@ def test_inflight_flat_raw_build_solves_cold_after_retirement(monkeypatch):
     assert retired_calls == calls - retired_calls > 0, (
         "retired line reused a late solve"
     )
+    trace = RebuildTrace()
+    token = current_trace.set(trace)
+    try:
+        fresh = adc.RawPlanOwner(coupling_store=store)
+        assert_array_equal(fresh.bind(prepared, identity).materialize(1, 0)[0], cold)
+    finally:
+        current_trace.reset(token)
+    assert [
+        event.get("stage") for event in trace.events if event["product"] == "coupling"
+    ] == ["solve", "line"]
 
 
 @pytest.mark.parametrize("stop_at", ["entry", "during-event"])

@@ -32,6 +32,7 @@ from tests.program._profiles import profile_soccfg
 from tests.program._timeline import compile_modules
 from tests.simulators._telemetry import TelemetryEngine
 from tests.simulators.ftf.environment._templates import (
+    drift_settings,
     herald_template,
     request,
     settings,
@@ -409,6 +410,50 @@ def test_acquire_writes_one_line_for_all_rounds_and_opt_out_is_bitwise(tmp_path:
 
 
 @pytest.mark.sim
+@pytest.mark.parametrize("drifting", [False, True])
+def test_only_fixed_loss_acquires_share_adc_coupling(tmp_path: Path, drifting: bool):
+    from zcu_tools.simulators.telemetry import TelemetrySettings
+
+    base = drift_settings() if drifting else settings()
+    policy = TelemetrySettings(directory=tmp_path, rebuild_trace=True)
+    numeric = base.numerics.model_copy(update={"telemetry": policy})
+    env = ftf(
+        base.model_copy(update={"numerics": numeric}),
+        soccfg=profile_soccfg("ftf"),
+        time_scale=0,
+    )
+    try:
+        readout = PulseReadoutCfg(
+            gen_ch=0,
+            ro_ch=0,
+            nqz=1,
+            freq=6000.0,
+            gain=0.1,
+            pre_delay=0.01,
+            trig_offset=0.02,
+            waveform=ConstWaveformCfg(length=0.04),
+            ro_length=0.04,
+        )
+        program = compile_modules(
+            env.soccfg, modules=[readout.build("herald"), readout.build("ro")], reps=2
+        )
+        for _ in range(2):
+            program.acquire(
+                env.soc, rounds=1, threshold=0.0, remove_offset=False, progress=False
+            )
+    finally:
+        env.close()
+
+    path = next((tmp_path / "rebuild").glob("*.jsonl"))
+    stages = [
+        event["stage"]
+        for row in path.read_text().splitlines()
+        for event in json.loads(row)["events"]
+        if event["product"] == "coupling"
+    ]
+    assert stages == ["solve", "line", "solve" if drifting else "shared", "line"]
+
+
 def test_acquire_trace_links_preparation_reuse(tmp_path: Path):
     from zcu_tools.simulators.telemetry import TelemetrySettings
 
