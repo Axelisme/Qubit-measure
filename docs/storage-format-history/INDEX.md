@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-24 | `0c48ec861`（`b5778142e`、`ab80b2fbd`） | [Module library 3.0：條目只用元件和名稱](2026-12-24-library-names.md) | `format: zcu.module-library`、`format_version: '3.0'`；`components.Q1.pi_amp`，沒有 `pulses`、`readout`、`reset`、`gates`、`waveforms` 分組；slot 存 `Q1.pi_amp` | 2.x 檔拒絕開啟，用離線工具逐個 entry 升級；舊 Run 照常 Load，但不讀其中的 2.x library |
 | 2026-12-24 | `e69746b79`（`e6871e16e`、`71c1afab4`） | [FTF 投影合批的除錯檔](2026-12-24-ftf-projective-capture.md) | `projective_spans` 的 `nodes` 改記來源物件，新增 `gate_plays` 與 `gate_build_cpu_s` | 舊 Engine record 照讀，FTF 舊布局見 `02a936a41`。不轉檔。 |
 | 2026-12-24 | `a180b9af7`（`a2e46cae7`） | [模擬器暖跑合併為 warm](2026-12-24-benchmark-warm.md) | Family Pareto 完整矩陣 `schema_version: 2`；單場景摘要仍為 1 | 舊矩陣用原版工具讀。摘要不轉檔，只比同名模式。 |
 | 2026-12-24 | `a7476f4af` | [四個讀出調參實驗的等比掃描不再存 `step`](2026-12-24-log-sweep.md) | Tag `readout_tune_power`、`readout_tune_length`：`cfg_schema_version` 4.0 → 4.1；`readout_tune_freq_gain`、`twotone/ge/ro_optimize/length`：3.0 → 3.1；cfg 的 `gain` 或 `length` 只有 `start`、`stop`、`expts` | 舊檔照讀，略過 `step`，不轉檔。舊程式讀新檔時資料可用、cfg 不可用。 |

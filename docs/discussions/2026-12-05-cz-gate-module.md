@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-使用者 2026-12-05 選擇新增 library 的 `gates` 分區。一筆 `gate/cz` 保存有序的兩個元件名、兩支 inline pulse 和兩個 local Z correction，由 coupler 的 `module.cz` 選用。寫回以本次 Run 的 gate 為本，只改該實驗校準的欄位。`CZGate` 對齊播放兩支 pulse，序列讀 correction 並自行推進 frame。[分組與 slot 規則](../adr/0072-module-boundaries.md#library-分組與-module-slot)說明定位；[舊 point 重綁](../../zcu_lab/v2/two_qubit/guide.md#rebind-an-old-point)由操作員做。
+使用者 2026-12-05 選擇新增 library 的 `gates` 分區。一筆 `gate/cz` 保存有序的兩個元件名、兩支 inline pulse 和兩個 local Z correction，由 coupler 的 `module.cz` 選用。寫回以本次 Run 的 gate 為本，只改該實驗校準的欄位。`CZGate` 對齊播放兩支 pulse，序列讀 correction 並自行推進 frame。`gates` 分區已於 2026-12-24 連同其他分組移除，由 [ADR-0072〈Library key 與 module slot〉](../adr/0072-module-boundaries.md#library-key-與-module-slot)取代；其餘裁定不變。[舊 point 重綁](../../zcu_lab/v2/two_qubit/guide.md#rebind-an-old-point)由操作員做。
 
 ## 為什麼合成一筆
 

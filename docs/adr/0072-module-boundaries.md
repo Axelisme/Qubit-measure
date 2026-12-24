@@ -118,9 +118,17 @@ Lab 自訂元件由 `zcu_lab.components` 明確註冊。Lab 的 `BuiltinComponen
 
 數值選峰與窗口由 `analysis.fitting.spectrum.fit_spectrum` 負責；Lab 的 `twotone/freq` 決定明填選項、IQ 投影與作圖，不把 lab options 傳給數值工具。此 GUI 選峰政策不適用於 notebook fluxdep 或 workflow calibration。使用者 2026-11-16 要求廣掃可處理多個 transition，並選擇保留 model type 與 expected center 作為主要控制。依中心找局部峰可避免弱峰被廣掃裡的強峰掩蓋；這個選峰策略由 agent 決定。使用者 2026-11-18 過目並說明只作建議。原話見 Git `e827dbecc`、`1f4b16aa0`。門檻見 [Two-tone 設定](../../zcu_lab/v2/twotone/freq/guide.md#sequence-and-key-settings)，窗口見[頻譜判讀](../../zcu_lab/v2/twotone/freq/guide.md#read-the-figures)。
 
-## Library 分組與 module slot
+## Library key 與 module slot
 
-Library 自管容器與分組，`cfg_model` 定義持久 Spec 的型別與驗證。component 的 slot 只指下游要使用的 module，不為每套校準另設 slot。單音 readout 和 slot 都屬於 resonator，qubit 從綁定的 resonator 取得。Framework 不替 lab 累積校準結果或檢查齊全。**依據。** 使用者 2026-10-16 確認分組和 slot 的分工，2026-10-25 裁定 readout 歸 resonator 且不遷移舊點。CZ 的分組與 inline pulse 裁定見 [CZ gate 討論](../discussions/2026-12-05-cz-gate-module.md)；欄位見 [cfg_model](../../lib/zcu_tools/cfg_model/README.md)。
+**規則。** Library 自管容器，`cfg_model` 定義持久 Spec 的型別與驗證。條目用元件和名稱定址，例如 `Q1.pi_amp`。種類看條目自己的 `type` 或 `style`，不寫進 key。同一元件的 module 和 waveform 共用名稱；寫入時若同名條目屬於別的種類（pulse、readout、reset、gate、waveform）就拒絕，不覆寫。運算式只讀參數和 slot，要讀條目的欄位就經 slot 寫，例如 `$qubit.module.x180.gain`。
+
+component 的 slot 只指下游要使用的 module，不為每套校準另設 slot。單音 readout 和 slot 都屬於 resonator，qubit 從綁定的 resonator 取得。Framework 不替 lab 累積校準結果或檢查齊全。
+
+**否決的選項。**
+- 保留 `Q1.pulses.pi_amp` 這種分組：分組重複條目的 `type`，寫 key 的人卻要自己選對；多一種 module 還可能要多一組並改一次存檔格式。
+- 在 key 加固定的一段，例如 `Q1.lib.pi_amp`，或替參數欄位設保留字：只有運算式直接讀條目時才需要區分，而沒有人這樣寫。
+
+**依據。** 使用者 2026-10-16 確認 slot 的分工，2026-10-25 裁定 readout 歸 resonator 且不遷移舊點，2026-12-24 裁定拿掉分組、舊 Run 的快照不轉換。既有 entry 的升級與舊 Run 的處理見[存檔格式變更歷程](../storage-format-history/2026-12-24-library-names.md)。CZ 用一筆條目與 inline pulse 的裁定見 [CZ gate 討論](../discussions/2026-12-05-cz-gate-module.md)；欄位見 [cfg_model](../../lib/zcu_tools/cfg_model/README.md)。
 
 ## Mux group 是實驗室的 component 定義
 

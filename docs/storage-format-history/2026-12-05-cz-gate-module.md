@@ -2,6 +2,8 @@
 
 # CZ gate 改存為單一 library module
 
+本頁記錄 2026-12-05 當時的格式。Library 後來[拿掉分組並升到 3.0](2026-12-24-library-names.md)，2.x 檔要先升級才能開啟。
+
 2026-12-05 起，一個 CZ gate 存成 library `gates` 分區中的一筆 `gate/cz`，由 coupler 的 `module.cz` slot 選用。同批改了三種長期保存的資料：module library 容器版本、point 上 CZ 的存放位置，以及 15 個 two_qubit／heralded 實驗的 cfg schema major。
 
 ## Module library 2.1
@@ -51,4 +53,4 @@
 
 ## 原因與依據
 
-同一個 CZ 原本拆成兩支 library pulse、兩個 slot 和一筆 `ext.cz_phase`，寫回時可能只更新其中一部分。選項、使用者原話與被否決的方案見 [CZ gate 討論紀錄](../discussions/2026-12-05-cz-gate-module.md)；分區與 slot 規則見 [ADR-0072](../adr/0072-module-boundaries.md#library-分組與-module-slot)。整批於 `53feb4a23` 合併進 main。
+同一個 CZ 原本拆成兩支 library pulse、兩個 slot 和一筆 `ext.cz_phase`，寫回時可能只更新其中一部分。選項、使用者原話與被否決的方案見 [CZ gate 討論紀錄](../discussions/2026-12-05-cz-gate-module.md)；現行的 key 與 slot 規則見 [ADR-0072](../adr/0072-module-boundaries.md#library-key-與-module-slot)。整批於 `53feb4a23` 合併進 main。
