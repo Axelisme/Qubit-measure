@@ -294,6 +294,82 @@ def test_plateau_quote_counts_executions_within_each_prefix_and_suffix_schedule(
     assert sum(starts.count(duration) for starts in played.values()) == count
 
 
+def test_high_carrier_period_build_is_amortized_without_bath_transfer():
+    kernels = tuple(RecordingKernel(name) for name in _PLATEAU_FAMILIES)
+    for count, winner in ((1, "single_tone_rwa"), (64, "floquet_period")):
+        src, timeline = _priced_plateaus(
+            np.full(count, 1.3), size=24, duration=10.0, gain=1e-4
+        )
+        with closing(src), closing(Engine(1, backend="cpu", kernels=kernels)) as engine:
+            query = routing.inspect_dispatch(engine, src, (timeline,))
+        assert {row.family for row in query.rows} == {winner}
+
+
+@pytest.mark.parametrize("registered", [True, False])
+def test_unavailable_cheaper_rwa_does_not_displace_shared_dyson(registered):
+    src, timeline = _priced_plateaus(
+        np.linspace(0.039, 0.041, 100), size=24, duration=950.0, gain=1e-7
+    )
+    kernels = tuple(
+        RecordingKernel(name, accepts=name != "single_tone_rwa")
+        for name in _PLATEAU_FAMILIES
+        if registered or name != "single_tone_rwa"
+    )
+    with closing(src), closing(Engine(1, backend="cpu", kernels=kernels)) as engine:
+        query = routing.inspect_dispatch(engine, src, (timeline,))
+        result = routing.evolve(engine, src, (timeline,))
+    assert {row.family for row in query.rows} == {"dyson"}
+    assert result.paths.segments_by_kernel == {"dyson": 100}
+
+
+def test_shared_dyson_counts_coherence_in_the_playback_basis():
+    dc = synthetic_model(24)
+    basis = np.eye(24, dtype=complex)
+    basis[:2, :2] = np.array([[1, 1], [1, -1]]) / np.sqrt(2)
+    shifted = replace(dc, level=(1,), identity="rotated", eigenvectors=basis)
+    initial = np.zeros((24, 24), dtype=complex)
+    initial[0, 0] = 1
+    src = ModelSource(initial, lambda level: shifted if level == (1,) else dc)
+    pulse = replace(
+        track(200, EnvelopeSpec("constant"), duration=950.0),
+        frequency_ghz=np.linspace(0.59, 0.61, 200),
+        amplitude=np.full(200, 1e-7),
+    )
+    timeline = batch(200, duration=950.0)
+    timeline = replace(
+        timeline,
+        tracks=(pulse,),
+        flux=replace(timeline.flux, level=np.ones((200, 1), dtype=np.int64)),
+    )
+    kernels = tuple(RecordingKernel(name) for name in _PLATEAU_FAMILIES)
+    with closing(src), closing(Engine(1, backend="cpu", kernels=kernels)) as engine:
+        query = routing.inspect_dispatch(engine, src, (timeline,))
+    assert {row.family for row in query.rows} == {"single_tone_rwa"}
+
+
+def test_dyson_reprices_again_when_the_first_losers_leave():
+    class SelectiveDyson(RecordingKernel):
+        def guard(self, table, rows, context):
+            return table.timeline[rows] < 120
+
+    src, timeline = _priced_plateaus(
+        np.linspace(0.59, 0.61, 200), size=24, duration=950.0, gain=1e-7
+    )
+    # After guard rejection only the 60 stronger drives still prefer Dyson.
+    # Charging those 60 alone reverses their choice as well.
+    gains = np.full(200, 1e-7)
+    gains[60:120] = 0.01
+    timeline = replace(timeline, tracks=(replace(timeline.tracks[0], amplitude=gains),))
+    kernels = (
+        SelectiveDyson("dyson"),
+        *(RecordingKernel(name) for name in _PLATEAU_FAMILIES[1:]),
+    )
+    with closing(src), closing(Engine(1, backend="cpu", kernels=kernels)) as engine:
+        query = routing.inspect_dispatch(engine, src, (timeline,))
+    assert {row.family for row in query.rows} == {"single_tone_rwa"}
+    assert all(row.candidates[0].family == "dyson" for row in query.rows)
+
+
 def test_direct_plateau_competes_outside_sub_ghz_band():
     src, timeline = _priced_plateaus(
         np.array([1.3]), size=24, duration=8.0, gain=1e-4, grouped=True
@@ -362,8 +438,9 @@ def test_dyson_quote_does_not_share_uncertified_inputs_after_different_waits():
     assert "dyson" not in {row.family for row in driven}
 
 
-def test_priced_plateaus_skip_uncompetitive_dyson_and_check_cheaper_guards():
-    src, timeline = _priced_plateaus(np.full(40, 0.6))
+@pytest.mark.parametrize("count", [10, 40])
+def test_priced_plateaus_compare_dyson_to_remaining_guards(count):
+    src, timeline = _priced_plateaus(np.full(count, 0.6))
     kernels = tuple(
         RecordingKernel(name, accepts=name == "t6") for name in _PLATEAU_FAMILIES
     )
@@ -376,7 +453,9 @@ def test_priced_plateaus_skip_uncompetitive_dyson_and_check_cheaper_guards():
             candidate.family
             for candidate in row.candidates
             if candidate.guard == "rejected"
-        } == {"floquet_period", "single_tone_rwa"}
+        } == {"floquet_period", "single_tone_rwa"} | (
+            {"dyson"} if count == 40 else set()
+        )
 
 
 def test_plateau_pricing_preserves_family_and_segment_pins():

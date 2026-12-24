@@ -558,6 +558,11 @@ def _advance(
     ).reshape(states.shape)
 
 
+def has_input_coherence(density: NDArray[np.complex128]) -> bool:
+    """Whether binding a square row-basis density must contract coherent modes."""
+    return bool(np.any(density != np.diag(density.diagonal())))
+
+
 class DysonKernel:
     """C5 weak one-tone constant kernel; engine owns known-state eligibility.
 
@@ -710,7 +715,7 @@ class DysonKernel:
         params = parameters(table, rows)
         conjugates = entry.conjugates
         path_modes, spent = modes, 0.0
-        if np.any(source_initial != np.diag(np.diag(source_initial))):
+        if has_input_coherence(source_initial):
             # Reserve half the omission budget for modes, half for path pruning.
             strength = float(np.max(abs(params[:, 1])) * np.max(params[:, 2]))
             growth = float(

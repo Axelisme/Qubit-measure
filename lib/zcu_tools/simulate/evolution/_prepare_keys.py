@@ -7,6 +7,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 from .kernel import Kernel, KernelContext, SegmentTable
+from .secular import ModelSource
+from .state import transform_density
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,21 @@ def bindable_input(
         return None
     port = int(table.tone_port[row, 0]) if table.tone_port.shape[1] else -1
     return port, group
+
+
+def binding_density(
+    table: SegmentTable, row: int, group: int | None, source: ModelSource
+) -> NDArray[np.complex128]:
+    """Return a bindable source or resolved prefix in the row's energy basis.
+
+    Use the group from bindable_input. Unknown prefix IDs raise KeyError.
+    """
+    initial = source.initial_density if group is None else table.prefix_inputs[group]
+    level = tuple(int(v) for v in table.level[row])
+    if not any(level):
+        return initial
+    dc = source.model((0,) * len(level))
+    return transform_density(initial, dc.eigenvectors, source.model(level).eigenvectors)
 
 
 def group_keys(

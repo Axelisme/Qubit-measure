@@ -30,6 +30,7 @@ from ._floquet_period_bath import (
     scalar_half,
     split_bound,
 )
+from ._pade import pade7
 from ._period_channel import advance, advance_grouped_power, advance_segments
 from ._secular import LabBathGenerator, LabBathStep, cached_secular_bath
 
@@ -541,16 +542,6 @@ _PADE_RADIUS = 0.9504178996162932
 
 
 @register_jitable
-def _pade(matrix, identity):
-    square = matrix @ matrix
-    fourth = square @ square
-    sixth = fourth @ square
-    odd = matrix @ (8648640.0 * identity + 277200.0 * square + 1512.0 * fourth + sixth)
-    even = 17297280.0 * identity + 1995840.0 * square + 25200.0 * fourth + 56.0 * sixth
-    return np.ascontiguousarray(np.linalg.solve(even - odd, even + odd))
-
-
-@register_jitable
 def _hermitian_exponential(h, step):
     # Scaling and squaring with the [7/7] Pade approximant. Its double-
     # precision backward-error radius is 0.9504178996162932. Centering the
@@ -562,7 +553,7 @@ def _hermitian_exponential(h, step):
     norm = np.max(np.sum(np.abs(matrix), axis=0))
     squarings = max(0, int(np.ceil(np.log2(max(norm / _PADE_RADIUS, 1.0)))))
     matrix = matrix / 2.0**squarings
-    result = _pade(matrix, identity)
+    result = pade7(matrix, identity)
     for _ in range(squarings):
         result = result @ result
     return np.exp(-2j * np.pi * step * center) * result
@@ -592,12 +583,18 @@ _compiled_step = warmup_njit(
 )(_magnus_step)
 
 
+@register_jitable
+def _prefix_grid(size, period, count):
+    times = np.linspace(0.0, period, count + 1)
+    prefixes = np.empty((count + 1, size, size), dtype=np.complex128)
+    prefixes[0] = np.eye(size, dtype=np.complex128)
+    return times, prefixes
+
+
 @warmup_njit("(_MATRIX, _MATRIX, _MATRIX, float64, int64)", nogil=True)
 def _compiled_prefixes(h0, x, y, frequency, count):
     period = 1 / abs(frequency)
-    times = np.linspace(0.0, period, count + 1)
-    prefixes = np.empty((count + 1, len(h0), len(h0)), dtype=np.complex128)
-    prefixes[0] = np.eye(len(h0), dtype=np.complex128)
+    times, prefixes = _prefix_grid(len(h0), period, count)
     for j in range(count):
         prefixes[j + 1] = (
             _magnus_step(h0, x, y, frequency, times[j], period / count) @ prefixes[j]
@@ -613,7 +610,7 @@ def _batch_exponential(h, step):
     norm = np.max(np.sum(np.abs(matrix), axis=1), axis=1)
     squarings = np.ceil(np.log2(np.maximum(norm / _PADE_RADIUS, 1.0))).astype(int)
     matrix /= 2.0 ** squarings[:, None, None]
-    result = _pade(matrix, identity)
+    result = pade7(matrix, identity)
     for level in range(squarings.max()):
         mask = squarings > level
         result[mask] = result[mask] @ result[mask]
@@ -631,9 +628,7 @@ def _magnus_prefixes(h0, x, y, frequency, count):
         return _compiled_prefixes(h0, x, y, frequency, count)
     period = 1 / abs(frequency)
     step = period / count
-    times = np.linspace(0.0, period, count + 1)
-    prefixes = np.empty((count + 1, len(h0), len(h0)), dtype=np.complex128)
-    prefixes[0] = np.eye(len(h0), dtype=np.complex128)
+    times, prefixes = _prefix_grid(len(h0), period, count)
     # Both nested grids contain a multiple of eight steps. Only the ordered
     # prefix product depends on the preceding step.
     for start in range(0, count, 8):

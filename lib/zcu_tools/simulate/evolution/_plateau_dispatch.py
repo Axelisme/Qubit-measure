@@ -7,24 +7,25 @@ from numpy.typing import NDArray
 
 from ._dispatch_guard import unshared_driven_input
 from ._gain_plan import SAMBE_BUILD_WORK, build_plan, period_builder
-from ._prepare_keys import bindable_input, group_keys
+from ._prepare_keys import bindable_input, binding_density, group_keys
 from ._quote_scope import quote_rows
 from .kernel import KernelContext, SegmentTable
 from .kernels._rwa_fourier import EDGE_GHZ
-from .kernels.dyson import DysonKernel
+from .kernels.dyson import DysonKernel, has_input_coherence
 from .kernels.floquet_period import FloquetPeriodKernel
 from .workplan import FactKey
+
+_ALTERNATIVES = ("single_tone_rwa", "floquet_period", "t6")
 
 
 class _Prices(NamedTuple):
     """Schedule-wide prices and sharing groups, aligned to calibrated rows."""
 
     rows: NDArray[np.int64]
-    alternatives: NDArray[np.str_]
-    cheapest_ms: NDArray[np.float64]
+    alternative_ms: NDArray[np.float64]
     model: NDArray[np.int64]
     contraction: NDArray[np.int64]
-    size: NDArray[np.float64]
+    relative_24: NDArray[np.float64]
     build_ms: NDArray[np.float64]
 
 
@@ -45,15 +46,7 @@ def classify_plateaus(router: "Classifier", rows: NDArray[np.int64]) -> None:
     if router.context.families is None:
         prices = _quoted_order(router)
         if prices is not None:
-            _try_dyson(router, prices)
-            pending = router.scope[prices.rows] & (router.names[prices.rows] == "")
-            order = prices.alternatives[pending]
-            for candidates in np.unique(order, axis=0):
-                selected = prices.rows[pending][np.all(order == candidates, axis=1)]
-                ordered = tuple(
-                    str(name) for name in candidates if name != "single_tone_rwa" or rwa
-                )
-                router.accept("plateau", selected, ordered)
+            _try_priced(router, prices)
             rows = rows[~np.isin(rows, prices.rows)]
     if not len(rows):
         return
@@ -62,41 +55,59 @@ def classify_plateaus(router: "Classifier", rows: NDArray[np.int64]) -> None:
     router.accept("plateau", rows[~distinct], ("dyson", *rwa, "floquet_period", "t6"))
 
 
-def _dyson_winners(prices: _Prices, eligible: NDArray[np.int64]) -> NDArray[np.int64]:
-    """Drop losing rows until no remaining price depends on a departed user."""
-    while len(eligible):
-        models = prices.model[eligible]
-        bindings = prices.contraction[eligible]
-        size = prices.size[eligible]
-        prepare = 40 / np.bincount(models)[models]
-        paths = prices.build_ms[eligible] / np.bincount(bindings)[bindings]
-        cost = (prepare + paths) * size**4 + 0.25 * size**2
-        keep = cost <= prices.cheapest_ms[eligible]
-        if np.all(keep):
+def _dyson_ms(prices: _Prices, users: NDArray[np.int64]) -> NDArray[np.float64]:
+    """Charge only users still able to share preparation and contraction."""
+    models = prices.model[users]
+    bindings = prices.contraction[users]
+    size = prices.relative_24[users]
+    prepare = 40 / np.bincount(models)[models]
+    paths = prices.build_ms[users] / np.bincount(bindings)[bindings]
+    return (prepare + paths) * size**4 + 0.25 * size**2
+
+
+def _try_priced(router: "Classifier", prices: _Prices) -> None:
+    """Reprice when users leave, never treating a rejected offer as a winner."""
+    costs = prices.alternative_ms.copy()
+    if "single_tone_rwa" not in router.kernels:
+        costs[:, 0] = np.inf
+    pending = np.flatnonzero(router.scope[prices.rows])
+    checked = False
+    while len(pending):
+        rows = prices.rows[pending]
+        dyson = np.full(len(pending), np.inf)
+        eligible = (
+            router.names[rows] == "dyson" if checked else np.ones(len(rows), dtype=bool)
+        )
+        dyson[eligible] = _dyson_ms(prices, pending[eligible])
+        best = costs[pending].argmin(axis=1)
+        cheaper = costs[pending, best] < dyson
+        if np.any(cheaper):
+            for column, family in enumerate(_ALTERNATIVES):
+                offered = pending[cheaper & (best == column)]
+                if not len(offered):
+                    continue
+                selected = prices.rows[offered]
+                router.try_kernel(router.require(family, selected), selected)
+                costs[offered, column] = np.inf
+            # A rejected cheaper guard leaves an accepted Dyson offer intact.
+            pending = pending[np.isin(router.names[rows], ("", "dyson"))]
+        elif not checked:
+            router.try_kernel(router.require("dyson", rows), rows)
+            checked = True
+        else:
+            exhausted = rows[~eligible]
+            if len(exhausted):
+                router.finish_candidates(
+                    "plateau", exhausted, (*_ALTERNATIVES, "dyson")
+                )
             break
-        eligible = eligible[keep]
-    return eligible
-
-
-def _try_dyson(router: "Classifier", prices: _Prices) -> None:
-    """Check plausible consumers once, then charge only actual consumers."""
-    possible = _dyson_winners(prices, np.arange(len(prices.rows)))
-    possible = possible[router.scope[prices.rows[possible]]]
-    if not len(possible):
-        return
-    kernel = router.kernels["dyson"]
-    offered = prices.rows[possible]
-    router.try_kernel(kernel, offered)
-    passed = possible[router.names[offered] == "dyson"]
-    winners = _dyson_winners(prices, passed)
-    # Guard acceptance is still observable even if repricing changes the winner.
-    router.names[prices.rows[np.setdiff1d(passed, winners)]] = ""
     if router.trace is not None or router.capture is not None:
-        for name in ("single_tone_rwa", "floquet_period", "t6"):
-            if name in router.kernels:
+        for column, family in enumerate(_ALTERNATIVES):
+            if family in router.kernels:
+                untested = router.scope[prices.rows] & np.isfinite(costs[:, column])
                 router.observe(
-                    router.kernels[name],
-                    prices.rows[winners],
+                    router.kernels[family],
+                    prices.rows[untested],
                     "untested_after_short_circuit",
                 )
 
@@ -153,12 +164,10 @@ def _binding_costs(
                 grouped.setdefault((int(model), *shared), []).append(index)
         for (_, _, prefix), members in grouped.items():
             bindings[members] = members[0]
-            density = (
-                context.source.initial_density
-                if prefix is None
-                else table.prefix_inputs[prefix]
+            density = binding_density(
+                table, int(rows[members[0]]), prefix, context.source
             )
-            if np.any(density != np.diag(density.diagonal())):
+            if has_input_coherence(density):
                 build_ms[members] = 3050.0
     return bindings, build_ms
 
@@ -182,16 +191,16 @@ def _preference(
     rows = rows[calibrated]
     if not len(rows):
         return None
-    relative_size = sizes[calibrated] / 21
-    return _prices(table, rows, context, relative_size)
+    return _prices(table, rows, context, sizes[calibrated])
 
 
 def _prices(
     table: SegmentTable,
     rows: NDArray[np.int64],
     context: KernelContext,
-    relative_size: NDArray[np.float64],
+    dimensions: NDArray[np.int64],
 ) -> _Prices:
+    relative_size = dimensions / 21
     models = group_keys(DysonKernel(), table, rows, context)
     periods = group_keys(FloquetPeriodKernel(), table, rows, context)
     work = np.array(
@@ -221,7 +230,7 @@ def _prices(
         0.0004
         * work[periods.inverse]
         / periods.counts[periods.inverse]
-        * (relative_size * 21 / 32) ** 3
+        * (dimensions / 32) ** 3
     )
     period += (
         (0.00015 + 0.00003 * turns)
@@ -244,7 +253,7 @@ def _prices(
     contractions = np.bincount(bindings)[bindings]
     # Common-bath sectors add a setup cost per port and more work when
     # transitions fall inside the initial rotating-frame window.
-    size = relative_size * 21 / 24
+    size = dimensions / 24
     grouped = transfer[periods.inverse]
     resonant = near[periods.inverse]
     setup = (5 + 3 * resonant) / contractions
@@ -262,12 +271,10 @@ def _prices(
     model_uses = models.counts[models.inverse]
     grouped_period = build / periods.counts[periods.inverse] + 1.7 / model_uses
     grouped_period += 0.25 + 0.006 * turns
-    period_ms = np.where(grouped, grouped_period * size**3, 1000 * period)
+    scalar_ms = 1000 * period + np.where(
+        effort == 0, build * size**3 / periods.counts[periods.inverse], 0.0
+    )
+    period_ms = np.where(grouped, grouped_period * size**3, scalar_ms)
     direct_ms = (2 + 0.36 * duration + 0.023 * turns) * size**3
     alternatives = np.column_stack((rwa_ms, period_ms, direct_ms))
-    order = np.array(("single_tone_rwa", "floquet_period", "t6"))[
-        np.argsort(alternatives, axis=1, stable=True)
-    ]
-    return _Prices(
-        rows, order, alternatives.min(axis=1), models.inverse, bindings, size, build_ms
-    )
+    return _Prices(rows, alternatives, models.inverse, bindings, size, build_ms)

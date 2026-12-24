@@ -16,7 +16,7 @@
 | 該改哪一種候選的成本 | Dispatch owner |
 | --- | --- |
 | 低載波與 DC | [`_slow_dispatch` 的耗散 DC 報價](../_slow_dispatch.py)。非零或無浴 DC 先試 `slow_envelope`。耗散 DC 以 [`SlowEnvelopeKernel` 的 prepare key](slow_envelope.py)比對整段輸入，按同一 acquire 的相同鍵用量攤 M⁶ 的 channel build，再加 M⁴ 的 apply，和 `dop853` 比。 |
-| 單音 plateau | [`_plateau_dispatch`](../_plateau_dispatch.py)在 `families is None`、16–32 能階、8–1000 ns 時，所有 plateau 頻率都按準備和播放成本比較 `dyson`、`single_tone_rwa`、`floquet_period` 和 direct `t6`。各 Schedule 的同鍵列攤準備費；起相不分 Floquet 週期鍵。Dyson 收縮按模型鍵、port 和共用輸入分組；非零段首須有已解析的前綴，不能只憑先前沒有 drive。先假設全組能分攤，Dyson 仍較貴就跳過它的 guard。否則只計入通過 guard 的列，每次剔除改選其他算法的列後重算，直到分母不再變。白名單與校準範圍外沿用原順序和 guard，`t6` 放最後。逐段 pin 保持原指令。 |
+| 單音 plateau | [`_plateau_dispatch`](../_plateau_dispatch.py)在 `families is None`、16–32 能階、8–1000 ns 時，所有 plateau 頻率都按準備和播放成本比較 `dyson`、`single_tone_rwa`、`floquet_period` 和 direct `t6`。各 Schedule 的同鍵列攤準備費；起相不分 Floquet 週期鍵。Dyson 收縮按模型鍵、port 和共用輸入分組；非零段首須有已解析的前綴，不能只憑先前沒有 drive。先假設全組能分攤。更便宜的候選通過 guard 才能排除 Dyson。若 Dyson 仍有機會，檢查它的 guard，每次排除拒收或改選其他算法的列後重算，直到分母不再變。白名單與校準範圍外沿用原順序和 guard，`t6` 放最後。逐段 pin 保持原指令。 |
 | 成形單音 | [`_shaped_dispatch`](../_shaped_dispatch.py)先在 caller 比 [`single_tone_gate` 的冷價](#成形單音)，可能略過報價試算。只有 gate 報價搶先時才先試 gate，再排其餘候選，worker 借用此順序。通常先試 `shaped_sambe`，再按成本排 `period_table`／`dop853`。預設選路中，同一 band 內能搶先試表的短、平滑實包絡列，只有省下的 Sambe 準備費能付清整張表及額外播放成本時，才先試 `period_table`；拒收仍試 Sambe。已選 gate 和明示非 Sambe 的列不算 Sambe 用戶；只要同頻譜仍有可能用 Sambe 的列，就不拿它的準備費補貼建表。若先試 Sambe 且下一步的 table 可跨 timeline 共用，先解 Sambe guard；只為共用頻譜而同批的拒收鍵仍可由 worker 處理。 |
 | 雙音 Floquet | [`quote_two_tone` 與 `price_state_bound` 的報價公式](../_two_tone_dispatch.py)。放行不是成本函式的責任，見[雙音 Floquet guard](#雙音-floquet)。[ADR-0078 的建 frame 前比較](../../../../../docs/adr/0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)用完整 acquire 的同鍵用量攤 frame／probe-bin 冷成本；只有初報價的準備項加安全邊際，不能拿來計 CPU 秒。此預篩只用於沒白名單、沒逐段指令的預設候選；冷報價不保證建完 frame 仍能放行。 |
 | 常數雙音、gate 或 sampled RWA 單獨出價 | [`_multitone_dispatch`](../_multitone_dispatch.py)按 gate key 攤 30 個 endpoint nodes 和 Fourier fit，另計各列工作及播放，無固定次數門檻。常數 pair RWA 的冷價、gate 和 [`_sampled_rwa_dispatch`](../_sampled_rwa_dispatch.py)的 spot 價都只用本次 evolve 的用量。探針積分用固定 DOP853；直接播放的替代路徑按生產 tableau 估價。 |
@@ -47,6 +47,10 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 - [`SlowEnvelopeKernel`](slow_envelope.py)要求單個恆幅 tone，`|f| < 0.03 GHz`，不依 `B` 自動調精度。有浴非零載波在兩個 secular 浴半步之間保留步內載波相位。步數取 `ModelSource.slow_envelope_segments_per_period` 設定的載波下限（預設每週期 20）與群組浴分裂下限的較大值，不按 midpoint 曲率加步。準備時計算最多 32 步一批的 midpoint 與相位修正 Hermitian 指數，仍逐步依原順序夾浴半步。無浴非零載波只按載波細分，使用 midpoint unitary。耗散 DC 直接取常數 Lindblad channel，不分浴半步；無浴 DC 只做一次 unitary。舊的 `1e-2` 是布居校準預算，不是 full-density 驗收。
 
 ### 恆幅單音
+
+**比價依據。** 使用者 2026-12-24 裁定，所有頻率先比價，Dyson 只向實際使用者分攤建表費。direct `t6` 也參與比價。[移除 channel 的討論](../../../../../docs/discussions/2026-11-15-t6-channel-removal.md)不限定現在的次序。
+
+[單音報價](../_plateau_dispatch.py)估算單 worker 暖跑的 CPU 毫秒，含 guard、準備、綁定與播放。校準取 41724144f 的 FTF 24 態相位掃描八個單用輸入，以及同模型單 port 的弱場掃頻。分別強制合格算法，單點取交錯重測中位數，掃頻量整批再按用量分攤。Dyson 在段首能量基底區分對角與相干輸入。建表費和維度縮放是估值，不是精度門檻。週期鍵不含播放時長，CF4 的建表實作按維度選，不改 8–1000 ns 以外的選路。
 
 - [`DysonKernel`](dyson.py)的 docstring 列固定 flux、單恆幅 tone 的 `r ≤ 0.1` 播放前置條件，以及 `r`／`r2`／`B2` 與剪枝預算。`B2` 用已知輸入或任意態的界，認證無驅動前綴才略過。超過播放上限不能當精度拒收備援。較強的近共振一光子旋轉會讓二階近似出現負布居；`r` 的播放上限用來排除這類輸入。二階 modal 播放不是 multilevel remainder 證明。[Dyson accuracy guard 的討論](../../../../../docs/discussions/2026-10-17-ftf-dyson-guard-and-classification.md)記 `r`、`r2`、布居與相干預算的取捨；[固定版本的播放前置修改](https://github.com/Axelisme/Qubit-measure/commit/47403efb6)對應 `r ≤ 0.1` 的適用域。
 - [`SingleToneRWAKernel` 和 `SingleToneRWADiagnostic`](single_tone_rwa.py)列固定 flux、`B ≥ 1e-3`、`|f| ≥ 50 MHz`、kappa2 `≤ 0.08`、strength `≤ 0.25`、phase `≤ 0.06 rad`、pruning `≤ min(B,1e-3)` 和實維度 `≤ 64`。Retention 起於 50 MHz 視窗，按 `5.8e-3` transfer 恢復邊及 adjoints；kappa2 的 `0.08` 來自[固定候選驗收](../README.md#recorded-real-workload-evidence)，不代表任意序列界。初、末端 kick 用 resolved mask 的補集，含對角項；無同浴轉移時，初 kick 後低於 `1e-5` 的跨 component 元素可丟棄。含轉移時保留浴所需相干，見[算法 owner](#算法-owner)。播放直接演化 secular generator，不做 Strang 分裂。
@@ -125,6 +129,8 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 Anchor 資源在完整 inventory 排位置，再由實際已放行的 key 消費。已無延後使用者才封組，最後 handoff 後釋放；有延後使用者留到 WorkPlan close。Prefix 不可提早封組。Carrier prefixes 和粗 eigensystems 不加到常駐 period payload。表索引 fact 含表身分，不能讓重新編號的前綴讀到完整表的另一列；pack DOP853 樣本也區分是否含 flux。Density、solver 自適應歷史、lab-frame 暫存矩陣都不是 facts。
 
 ## 算法 owner
+
+[Padé 核心](_pade.py)供單音 Floquet 和雙音 common frame 共用七階分子、分母與線性求解。各算法自行決定縮放與平方次數。
 
 共用浴不綁定一種傳播法的理由見 [ADR-0078〈算法內聚〉](../../../../../docs/adr/0078-evolution-module-boundary.md#算法內聚共用數值有單一-owner)。[`simulate.baths`](../../baths.py)把方向率換成 Q，[`SecularBathMap`](_secular.py)把 Q、衰減與共同浴轉移結合。模型與物理 flux level 決定轉移區塊的佈局，保存在 `ModelSource`，close 時釋放；shift 改率或相位，不重編群組。`t4` 用 batched Padé 算同尺寸區塊的指數，避免近簡併對角的相消；`adiabatic_map` 把連續相位交給同一 owner，保留端點 geometric phase。
 
