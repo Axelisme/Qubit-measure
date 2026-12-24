@@ -111,9 +111,11 @@ def make_form(ctx: FormContext) -> Form[CPMGInput]:
             ),
             "count": LogPoints(max=16, points=5, include_zero=False),
             # ADR-0073: Use the fixed Open/Reset capture, not later count edits.
+            # The extra 0.008 us leaves room for rounding pulse starts and lengths
+            # to the clocks. Without it neighboring pulses touch and can overlap.
             "min_length_us": Expr(
                 "16 * ($qubit.module.x90.waveform.length + "
-                "$qubit.module.x180.waveform.length)"
+                "$qubit.module.x180.waveform.length + 0.008)"
             ),
             "detune_ratio": 0.1,
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),
