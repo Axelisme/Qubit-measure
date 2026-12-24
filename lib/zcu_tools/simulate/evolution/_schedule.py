@@ -20,7 +20,7 @@ from ._dop853_dispatch import opencl_preferred
 from ._gain_plan import admit_shared_builds
 from ._parallel import Executor, timeline_layout
 from ._planning import Geometry
-from ._prepare_keys import bindable_input, group_keys
+from ._prepare_keys import bindable_input, binding_density, group_keys
 from .engine import PathDiagnostics
 from .kernel import (
     ApplyContext,
@@ -283,20 +283,10 @@ class Schedule:
         if self.geometry.initial_densities is not None:
             return bindings
         bound: list[_Binding] = []
-        zero = tuple(0 for _ in range(self.table.level.shape[1]))
-        dc = self.source.model(zero)
         prefixes = self.table.prefix_inputs
         for binding in bindings:
             for key, rows, group in self.input_groups(binding, prefixes):
-                level = tuple(int(v) for v in self.table.level[rows[0]])
-                initial = (
-                    self.source.initial_density if group is None else prefixes[group]
-                )
-                if level != zero:
-                    model = self.source.model(level)
-                    initial = transform_density(
-                        initial, dc.eigenvectors, model.eigenvectors
-                    )
+                initial = binding_density(self.table, int(rows[0]), group, self.source)
                 initial.setflags(write=False)
                 with self.context.work_plan.routing.measure(
                     binding.kernel.name, "prepare"

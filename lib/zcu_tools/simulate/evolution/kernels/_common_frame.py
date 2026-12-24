@@ -12,6 +12,7 @@ from numpy.typing import NDArray
 
 from ...compilation import warmup_njit
 from .._envelope import sample_value
+from ._pade import pade7
 from ._secular import LAB_BATH_STEP_TYPE, split_lab_bath_step
 
 
@@ -352,14 +353,7 @@ def unitary(h, duration):
         norm *= 0.5
         squarings += 1
     a = a / (2.0**squarings)
-    a2 = a @ a
-    a4 = a2 @ a2
-    a6 = a4 @ a2
-    odd = a @ (8648640.0 * eye + 277200.0 * a2 + 1512.0 * a4 + a6)
-    even = 17297280.0 * eye + 1995840.0 * a2 + 25200.0 * a4 + 56.0 * a6
-    # Numba's solve returns a Fortran-layout matrix. Squaring needs a stable
-    # C layout across the loop's initial value and subsequent matmul results.
-    u = np.ascontiguousarray(np.linalg.solve(even - odd, even + odd))
+    u = pade7(a, eye)
     for _ in range(squarings):
         u = u @ u
     return np.exp(-2j * np.pi * duration * shift) * u

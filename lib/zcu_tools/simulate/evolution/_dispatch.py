@@ -109,21 +109,6 @@ def populate_work_plan(
     populate_multitone_inventory(table, source, plan, budget)
 
 
-def require(
-    kernels: Mapping[str, Kernel],
-    name: str,
-    table: SegmentTable,
-    rows: NDArray[np.int64],
-) -> Kernel:
-    """Resolve a required family or identify the first affected segment."""
-    if name not in kernels:
-        row = int(rows[0])
-        raise RuntimeError(
-            f"segment {row} (timeline {table.timeline[row]}, start {table.start_ns[row]} ns) requires kernel {name}"
-        )
-    return kernels[name]
-
-
 class Classifier:
     """Resolve one dispatch scope while borrowing complete-acquire routing facts."""
 
@@ -345,6 +330,15 @@ class Classifier:
             )
         return (_Guarded(rows, result, ()),)
 
+    def require(self, name: str, rows: NDArray[np.int64]) -> Kernel:
+        """Resolve a required family or identify the first affected segment."""
+        if name not in self.kernels:
+            row = int(rows[0])
+            raise RuntimeError(
+                f"segment {row} (timeline {self.table.timeline[row]}, start {self.table.start_ns[row]} ns) requires kernel {name}"
+            )
+        return self.kernels[name]
+
     def try_kernel(
         self,
         kernel: Kernel,
@@ -531,7 +525,7 @@ class Classifier:
                     self.context, self.table, self.two_tone_prices
                 )
             rows = self.try_kernel(
-                require(self.kernels, name, self.table, rows),
+                self.require(name, rows),
                 rows,
                 context=context,
                 remaining=remaining,
@@ -682,7 +676,7 @@ class Classifier:
                     np.asarray(sorted(refusals), dtype=np.int64),
                     (use.family,),
                 )
-            kernel = require(self.kernels, use.family, self.table, rows)
+            kernel = self.require(use.family, rows)
             remaining = self.try_kernel(kernel, rows, check_guard=use.check_guard)
             if len(remaining):
                 self.finish_candidates("explicit", remaining, (use.family,))

@@ -8,6 +8,7 @@ from typing import Literal, NamedTuple
 
 import numpy as np
 from numba import types
+from numba.extending import register_jitable
 from numpy.typing import NDArray
 
 from ...compilation import warmup_njit
@@ -29,6 +30,7 @@ from ._floquet_period_bath import (
     scalar_half,
     split_bound,
 )
+from ._pade import pade7
 from ._period_channel import advance, advance_grouped_power, advance_segments
 from ._secular import LabBathGenerator, LabBathStep, cached_secular_bath
 
@@ -183,7 +185,7 @@ def _integrate_dense(context, state, duration, controls):
     return integrate_dense(_rhs, context, state, duration, controls)
 
 
-@warmup_njit("(complex128[:, ::1],)", nogil=True)
+@register_jitable
 def _unitary(matrix: NDArray[np.complex128]) -> NDArray[np.complex128]:
     """Retract a near-unitary Hilbert endpoint with one Newton polar step."""
     # DOP853's <= 1e-8 controls and CF4's Hermitian exponentials keep the
@@ -536,7 +538,10 @@ def _prepare_entry(
     return entry
 
 
-@warmup_njit("(complex128[:, ::1], float64)", nogil=True)
+_PADE_RADIUS = 0.9504178996162932
+
+
+@register_jitable
 def _hermitian_exponential(h, step):
     # Scaling and squaring with the [7/7] Pade approximant. Its double-
     # precision backward-error radius is 0.9504178996162932. Centering the
@@ -546,25 +551,16 @@ def _hermitian_exponential(h, step):
     identity = np.eye(size, dtype=np.complex128)
     matrix = (-2j * np.pi * step) * (h - center * identity)
     norm = np.max(np.sum(np.abs(matrix), axis=0))
-    squarings = max(0, int(np.ceil(np.log2(max(norm / 0.9504178996162932, 1.0)))))
+    squarings = max(0, int(np.ceil(np.log2(max(norm / _PADE_RADIUS, 1.0)))))
     matrix = matrix / 2.0**squarings
-    square = matrix @ matrix
-    fourth = square @ square
-    sixth = fourth @ square
-    odd = matrix @ (8648640.0 * identity + 277200.0 * square + 1512.0 * fourth + sixth)
-    even = 17297280.0 * identity + 1995840.0 * square + 25200.0 * fourth + 56.0 * sixth
-    result = np.ascontiguousarray(np.linalg.solve(even - odd, even + odd))
+    result = pade7(matrix, identity)
     for _ in range(squarings):
         result = result @ result
     return np.exp(-2j * np.pi * step * center) * result
 
 
-@warmup_njit(
-    "(_MATRIX, _MATRIX, _MATRIX, float64, float64, float64)",
-    "(_RO_MATRIX, _RO_MATRIX, _RO_MATRIX, float64, float64, float64)",
-    nogil=True,
-)
-def _magnus_step(h0, x, y, frequency, time, step):
+@register_jitable
+def _magnus_nodes(h0, x, y, frequency, time, step):
     # Fourth-order commutator-free Magnus, two Gauss nodes and two exponentials.
     a = (3 - 2 * np.sqrt(3)) / 12
     b = (3 + 2 * np.sqrt(3)) / 12
@@ -572,17 +568,33 @@ def _magnus_step(h0, x, y, frequency, time, step):
     last = 2 * np.pi * frequency * (time + (0.5 + np.sqrt(3) / 6) * step)
     h1 = h0 + np.cos(first) * x + np.sin(first) * y
     h2 = h0 + np.cos(last) * x + np.sin(last) * y
-    return _hermitian_exponential(a * h1 + b * h2, step) @ _hermitian_exponential(
-        b * h1 + a * h2, step
-    )
+    return a * h1 + b * h2, b * h1 + a * h2
+
+
+@register_jitable
+def _magnus_step(h0, x, y, frequency, time, step):
+    left, right = _magnus_nodes(h0, x, y, frequency, time, step)
+    return _hermitian_exponential(left, step) @ _hermitian_exponential(right, step)
+
+
+_compiled_step = warmup_njit(
+    "(_RO_MATRIX, _RO_MATRIX, _RO_MATRIX, float64, float64, float64)",
+    nogil=True,
+)(_magnus_step)
+
+
+@register_jitable
+def _prefix_grid(size, period, count):
+    times = np.linspace(0.0, period, count + 1)
+    prefixes = np.empty((count + 1, size, size), dtype=np.complex128)
+    prefixes[0] = np.eye(size, dtype=np.complex128)
+    return times, prefixes
 
 
 @warmup_njit("(_MATRIX, _MATRIX, _MATRIX, float64, int64)", nogil=True)
-def _magnus_prefixes(h0, x, y, frequency, count):
+def _compiled_prefixes(h0, x, y, frequency, count):
     period = 1 / abs(frequency)
-    times = np.linspace(0.0, period, count + 1)
-    prefixes = np.empty((count + 1, len(h0), len(h0)), dtype=np.complex128)
-    prefixes[0] = np.eye(len(h0), dtype=np.complex128)
+    times, prefixes = _prefix_grid(len(h0), period, count)
     for j in range(count):
         prefixes[j + 1] = (
             _magnus_step(h0, x, y, frequency, times[j], period / count) @ prefixes[j]
@@ -590,7 +602,44 @@ def _magnus_prefixes(h0, x, y, frequency, count):
     return times, prefixes
 
 
-@warmup_njit("(_MATRIX, _MATRIX, _MATRIX, float64, float64)", nogil=True)
+def _batch_exponential(h, step):
+    size = h.shape[-1]
+    identity = np.eye(size, dtype=np.complex128)
+    center = h.trace(axis1=-2, axis2=-1).real[:, None, None] / size
+    matrix = (-2j * np.pi * step) * (h - center * identity)
+    norm = np.max(np.sum(np.abs(matrix), axis=1), axis=1)
+    squarings = np.ceil(np.log2(np.maximum(norm / _PADE_RADIUS, 1.0))).astype(int)
+    matrix /= 2.0 ** squarings[:, None, None]
+    result = pade7(matrix, identity)
+    for level in range(squarings.max()):
+        mask = squarings > level
+        result[mask] = result[mask] @ result[mask]
+    return np.exp(-2j * np.pi * step * center) * result
+
+
+def _batch_cf4(size: int) -> bool:
+    # Small matrices need the compiled loop. In the calibrated range, bounded
+    # NumPy batches avoid loading two large JIT signatures on first use.
+    return 16 <= size <= 32
+
+
+def _magnus_prefixes(h0, x, y, frequency, count):
+    if not _batch_cf4(len(h0)):
+        return _compiled_prefixes(h0, x, y, frequency, count)
+    period = 1 / abs(frequency)
+    step = period / count
+    times, prefixes = _prefix_grid(len(h0), period, count)
+    # Both nested grids contain a multiple of eight steps. Only the ordered
+    # prefix product depends on the preceding step.
+    for start in range(0, count, 8):
+        nodes = times[start : start + 8, None, None]
+        left, right = _magnus_nodes(h0, x, y, frequency, nodes, step)
+        steps = _batch_exponential(left, step) @ _batch_exponential(right, step)
+        for index, unitary in enumerate(steps, start):
+            prefixes[index + 1] = unitary @ prefixes[index]
+    return times, prefixes
+
+
 def _magnus_build(h0, x, y, frequency, tolerance):
     period = 1 / abs(frequency)
     # Keep both grids away from a full spectral turn, where sampled carrier
@@ -601,23 +650,16 @@ def _magnus_build(h0, x, y, frequency, tolerance):
     return _magnus_refine(_Hamiltonian(h0, x, y, frequency), tolerance, count, coarse)
 
 
-@warmup_njit(
-    "(types.NamedTuple(_HAMILTONIAN_FIELDS, _Hamiltonian), float64, int64, complex128[:, :, ::1])",
-    nogil=True,
-)
 def _magnus_refine(context, tolerance, count, coarse):
     h0, x, y, frequency = context
     # A rejected continuation has already built the independent coarse grid.
     for _ in range(12):
         finer = finer_count(count)
         times, fine = _magnus_prefixes(h0, x, y, frequency, finer)
-        error = 0.0
         # Compare micromotion at eight phase intervals, not just U(T), where
         # errors can cancel. Both grids include these endpoints exactly.
-        for j in range(9):
-            error = max(
-                error, np.linalg.norm(coarse[j * count // 8] - fine[j * finer // 8])
-            )
+        defects = coarse[:: count // 8] - fine[:: finer // 8]
+        error = np.max(np.linalg.norm(defects, axis=(1, 2)))
         if error <= tolerance:
             return times, fine
         count = finer
@@ -695,10 +737,9 @@ def _fundamental(entry: PeriodData, time: float) -> NDArray[np.complex128]:
     )
     assert entry.magnus is not None
     h0, x, y, frequency = entry.magnus
+    step = _magnus_step if _batch_cf4(len(h0)) else _compiled_step
     value = (
-        _magnus_step(
-            h0, x, y, frequency, entry.times[index], local - entry.times[index]
-        )
+        step(h0, x, y, frequency, entry.times[index], local - entry.times[index])
         @ entry.coefficients[index]
     )
     value = _unitary(value)
