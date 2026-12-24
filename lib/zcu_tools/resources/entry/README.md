@@ -48,7 +48,7 @@ Seed 保留值、metadata、生成的 defaults 和可接受的未知欄位，更
 
 ## Notebook 文件組
 
-`entry.documents(point=None)` 回 [`DocumentSet`](documents.py)；省略 point 選 global。Global 的 `parameters` 沿用 `entry` 已載入的內容，別處存檔後要呼叫 `parameters.refresh()` 才讀到新值；point 的 `parameters` 在每次呼叫 `documents()` 時重新讀檔。三份 handle 獨立驗證、獨立提交。直接賦值或刪除後，同一 handle 可讀暫存值；`save()` 才提交。已有暫存值先保存再進 `with document.edit()`，區塊正常結束才提交。Notebook 的量測快照何時取已提交內容，見 [Notebook〈共用實驗入口〉](../../notebook/README.md#共用實驗入口)。
+`entry.documents(point=None)` 回 [`DocumentSet`](documents.py)；省略 point 選 global。Global 的 `parameters` 沿用 `entry` 已載入的內容，別處存檔後不會自動更新，讀取前先呼叫 `parameters.refresh()`；point 的 `parameters` 在每次呼叫 `documents()` 時重新讀檔。三份 handle 獨立驗證、獨立提交。直接賦值或刪除後，同一 handle 可讀暫存值；`save()` 才提交。已有暫存值先保存再進 `with document.edit()`，區塊正常結束才提交。Notebook 的量測快照何時取已提交內容，見 [Notebook〈共用實驗入口〉](../../notebook/README.md#共用實驗入口)。
 
 ### ResultEntry.library
 
