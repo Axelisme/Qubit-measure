@@ -44,6 +44,7 @@ from zcu_tools.simulators.ftf.physics import CavityDrive, CavityResponse
 from tests.core._simulation import tick_array, ticks
 from tests.program._profiles import profile_soccfg
 from tests.simulators._engine import EngineDouble
+from tests.simulators.ftf.environment._dimension_cases import dimension_settings
 from tests.simulators.ftf.environment._templates import (
     herald_template,
     request,
@@ -442,6 +443,42 @@ def test_failed_continuation_identifies_engine_row_without_capture(projective_so
         "point 0 " in note and "event 0 " in note and f"{failing}: 1" in note
         for note in caught.value.__notes__
     )
+
+
+@pytest.mark.parametrize("quadrature", [False, True])
+def test_projected_sources_keep_full_transitions(projective_case, quadrature):
+    numeric, readout, acquire = projective_case
+    numeric = dimension_settings(18).model_copy(update={"chip": numeric.chip})
+    if not quadrature:
+        data = numeric.model_dump()
+        for coefficient in data["drive_lines"]["mw"][
+            "charge_drive_ghz_per_gain"
+        ].values():
+            coefficient["imag"] = 0.0
+        numeric = type(numeric).model_validate(data)
+    engine = EngineDouble()
+    with closing(
+        FTFSource(
+            numeric,
+            DeviceManager(),
+            soccfg=profile_soccfg("ftf"),
+            readout=readout,
+            engine=engine,
+        )
+    ) as source:
+        result = source.open_acquire(acquire).sample_round(snapshot(), 0)
+        assert isinstance(result, IntegratedRound)
+        assert isinstance(result.raw, adc.ADCRawShots)
+        chain = result.raw.prepared.readout
+        assert isinstance(chain, adc.ProjectionChain)
+        (terminal,) = chain.transitions
+        np.testing.assert_allclose(terminal, np.broadcast_to(np.eye(18), (2, 18, 18)))
+        sizes = [len(model.initial_density) for model, _ in engine.calls]
+        assert sizes[0] == 18
+        if quadrature:
+            assert min(sizes) == 18
+        else:
+            assert min(sizes) < 18
 
 
 def test_floor_uses_each_points_own_marginal_for_the_same_source_state(projective_case):
