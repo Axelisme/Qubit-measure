@@ -45,18 +45,18 @@ class WaveformAssetInfo(Protocol):
 class ModuleResolver(Protocol):
     """Read unexpanded Specs from one fixed library snapshot using concrete keys.
 
-    Implementations isolate returned values and validate key-family partitions.
-    Missing keys raise KeyError with key evidence; invalid roots or family
-    partitions raise ValueError. The caller translates both during materialization.
+    Implementations isolate returned values. Missing keys raise KeyError with key
+    evidence; malformed keys and keys of the other kind (module or waveform)
+    raise ValueError. The caller translates both during materialization.
     No focus, role shorthand, asset lookup, or child materialization is performed.
     """
 
     def module_spec(self, path: str) -> ModuleSpec:
-        """Copy a module Spec; missing keys raise KeyError, invalid roots ValueError."""
+        """Copy a module Spec; missing raises KeyError, malformed or waveform ValueError."""
         ...
 
     def waveform_spec(self, path: str) -> WaveformSpec:
-        """Copy a waveform Spec; missing keys raise KeyError, invalid roots ValueError."""
+        """Copy a waveform Spec; missing raises KeyError, malformed or module ValueError."""
         ...
 
 

@@ -24,11 +24,11 @@ def point_files(application: PointApplication) -> dict[Document, FileRevision]:
     control.add_component("Q1", "fake/drive/a", {"rate": 10.0}, point=None)
     application.result("point.new", {"label": "base"})
     target = require_target(capture_focus(control))
-    control.set_waveform(target, "Q1.waveforms.seed", ConstWaveformCfg(length=10.0))
+    control.set_waveform(target, "Q1.flat", ConstWaveformCfg(length=10.0))
     control.set_module(
         target,
-        "Q1.pulses.seed",
-        PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.1, waveform="Q1.waveforms.seed"),
+        "Q1.seed",
+        PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.1, waveform="Q1.flat"),
     )
     return {item.document: item for item in control.get_file_revisions()}
 
@@ -82,7 +82,7 @@ def test_reload_installs_edited_disk_using_installed_base_revision(
         assert capture_focus(control).lookup_point("Q1.rate").value == 20.0
     elif document == "library":
         assert capture_focus(control).library.get_waveform(
-            "Q1.waveforms.seed"
+            "Q1.flat"
         ) == ConstWaveformCfg(length=20.0)
     else:
         assert control.get_aliases(point=control.current_point_label()) == {

@@ -184,11 +184,9 @@ def test_mixed_submission_receipts_and_applied_flags_follow_committed_indices(
     draft = session.service.create_draft(
         [
             ModuleWriteback(
-                "Q1.pulses.pi",
+                "Q1.pi",
                 "Pulse",
-                PulseSpec(
-                    ch=0, nqz=1, freq=100.0, gain=0.3, waveform="Q1.waveforms.base"
-                ),
+                PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.3, waveform="Q1.base"),
             ),
             RecordWriteback(
                 "invalid/component" if fails else "Q1",
@@ -212,7 +210,7 @@ def test_mixed_submission_receipts_and_applied_flags_follow_committed_indices(
     )
     assert result.written == {
         "parameter": ["Q1.ext.gain", "Q1.ext.rate"],
-        "ml_modules": ["Q1.pulses.pi"],
+        "ml_modules": ["Q1.pi"],
         "records": ["invalid/component" if fails else "Q1"],
     }
     assert draft.get_all_applied() == {
@@ -794,7 +792,7 @@ def test_writeback_evaluates_module_expression_from_creation_capture(
     draft = session.service.create_draft(
         [
             ModuleWriteback(
-                "Q1.pulses.pi",
+                "Q1.pi",
                 "Captured pulse",
                 PulseSpec(
                     ch=0,
@@ -820,12 +818,12 @@ def test_writeback_evaluates_module_expression_from_creation_capture(
         )
     draft.apply()
     current = capture_focus(session.control)
-    written = current.library.module_spec("Q1.pulses.pi")
+    written = current.library.module_spec("Q1.pi")
     assert isinstance(written, PulseSpec) and written.gain == 0.5
     event = session.entry.ledger.events()[-1]
     assert event.kind == "accepted"
     assert isinstance(event.payload, AcceptedPayload)
-    assert event.payload.writes[0].path == "Q1.pulses.pi"
+    assert event.payload.writes[0].path == "Q1.pi"
 
 
 def test_append_failure_leaves_parameter_untouched(
@@ -988,7 +986,7 @@ def test_library_receipt_reads_actual_raw_entry_and_uses_capture_for_proposal(
     cfg = PulseSpec(
         ch=0, nqz=1, freq=100.0, gain=0.2, waveform=ConstWaveformCfg(length=0.1)
     )
-    item = ModuleWriteback("Q1.pulses.pi", "Pulse", cfg, stderr=0.02)
+    item = ModuleWriteback("Q1.pi", "Pulse", cfg, stderr=0.02)
     session.control.set_module(
         saved_target(captured), item.target_name, cfg.model_copy(update={"gain": 0.6})
     )

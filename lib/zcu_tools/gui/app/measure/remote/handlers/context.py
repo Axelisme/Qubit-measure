@@ -216,15 +216,14 @@ def h_context_ml_render_role(
 ) -> Mapping[str, object]:
     """Render the template named by role_id; unknown IDs return invalid_params.
 
-    Return library kind, partition, suggested name, and entry content with
-    errors at saved field paths. Missing required aliases and Slots bound to
+    Return library kind, suggested name, and entry content with errors at
+    saved field paths. Missing required aliases and Slots bound to
     incompatible families return invalid_params.
     This read does not acquire control, write, or change any capture.
     """
     rendered = adapter.ctrl.render_template(str(params["role_id"]))
     return {
         "kind": rendered.kind,
-        "partition": rendered.partition,
         "default_name": rendered.default_name,
         "content": rendered.content,
         "errors": form_error_rows(rendered.errors),

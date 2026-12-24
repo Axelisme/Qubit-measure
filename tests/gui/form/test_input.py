@@ -40,7 +40,7 @@ type UntaggedShape = str | InlineShape
 
 
 class UntaggedToneForm(FormModel):
-    tone: str | InlineTone = "Q1.pulses.pi"
+    tone: str | InlineTone = "Q1.pi"
 
 
 class NullableToneForm(FormModel):

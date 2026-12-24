@@ -57,7 +57,7 @@ MCP 如何查控制權與接手連線，見[連線與觀察](../../../../mcp/mea
 
 ## Library creation
 
-`context.ml_list_roles` 列範本，`context.ml_render_role(role_id)` 用作用中文件 capture 回 `{kind, partition, default_name, content, errors}`。`content` 是 library 寫檔形狀，含根和 inline 子項的 `type` 或 `style`，Slot 是 key。不完整也回已有內容；errors 用存檔路徑，如 `['waveform','length']`，不含生成的 Form wrapper。
+`context.ml_list_roles` 列範本，`context.ml_render_role(role_id)` 用作用中文件 capture 回 `{kind, default_name, content, errors}`。`content` 是 library 寫檔形狀，含根和 inline 子項的 `type` 或 `style`，Slot 是 key。不完整也回已有內容；errors 用存檔路徑，如 `['waveform','length']`，不含生成的 Form wrapper。
 
 角色佔位符取同名 resolved aliases，不取 entry 名稱。缺必要 alias、未知 role 或 Slot 模組種類不相容回 `invalid_params`。Render 是 readonly，不建目錄、不寫檔或換焦點。需要補值、落檔和安裝時，見 [MCP〈Library template RPC〉](../../../../mcp/measure/operations.md#library-template-rpc)。
 
@@ -152,7 +152,7 @@ Run 不自動存資料。`tab.save_data`／`tab.save_artifacts` 同步將完整�
 
 ## Captured writeback
 
-`tab.writeback_preview` 回當下候選、不帶 revision；`subtab_id` 須對應 adapter 已宣告的分析能力。`destination_context` 只投影 `{entry_name, point}`，global 的 point 為 null；未開 entry 時兩欄為 null。預覽和提交查位置的時機見 [Writeback〈Apply〉](../writeback/README.md#apply)。Record 用 kind `record`、ID `record-<n>`、written key `records`，`proposed` 投影 `RecordWriteback.record`。樣本檔見 [Entry〈樣本歷史〉](../../../../resources/entry/README.md#樣本歷史)，提交事件見 [Entry〈Records ledger〉](../../../../resources/entry/README.md#records-ledger)。Arb 用 kind `arb_asset`、ID `arb-<n>`，preview 的 `proposed` 為 `{sample_count, duration_us, peak_abs}`，並另回與現有資產的比較；同名異樣本時帶 `warning`。收據回當次 owner 確認的 `status`、`sample_count`、`duration_us`。Parameter 預覽可回 `create_kind`，意義見 [Writeback〈Apply〉](../writeback/README.md#apply)。
+`tab.writeback_preview` 回當下候選、不帶 revision；`subtab_id` 須對應 adapter 已宣告的分析能力。`destination_context` 只投影 `{entry_name, point}`，global 的 point 為 null；未開 entry 時兩欄為 null。`unavailable_reasons` 只在提案被省略時出現，逐條說明原因。預覽和提交查位置的時機見 [Writeback〈Apply〉](../writeback/README.md#apply)。Record 用 kind `record`、ID `record-<n>`、written key `records`，`proposed` 投影 `RecordWriteback.record`。樣本檔見 [Entry〈樣本歷史〉](../../../../resources/entry/README.md#樣本歷史)，提交事件見 [Entry〈Records ledger〉](../../../../resources/entry/README.md#records-ledger)。Arb 用 kind `arb_asset`、ID `arb-<n>`，preview 的 `proposed` 為 `{sample_count, duration_us, peak_abs}`，並另回與現有資產的比較；同名異樣本時帶 `warning`。收據回當次 owner 確認的 `status`、`sample_count`、`duration_us`。Parameter 預覽可回 `create_kind`，意義見 [Writeback〈Apply〉](../writeback/README.md#apply)。
 
 `tab.writeback_accept(tab_id, stages)` 收 `{subtab_id, ids, edits?}` 清單；編輯須對應同 pane 已選 ID。單項格式與 `tab.writeback_write` 相同，為 `{id, target?, value?, edits?}`。Module 的 `edits` 用有序的 logical Spec ops，parameter 用 `value`。兩個入口的 module 驗證錯回 `form_errors`，`data.errors` 用可交給 `edits` 的路徑。只改不交用 `draft.edit`。兩 pane 都交時，`stages` 必須 Primary 在前；倒序或重複回 `invalid_params`，不代排序。[Captured acceptance](../writeback/README.md#captured-acceptance) 列開始寫入前的預檢。這些拒絕走 RPC error；進入逐 pane Apply 後的失敗走正常回覆 `{status: "failed", written, error}`。成功則 `status: "completed"`、`error: null`。`written` 逐提交 pane 列 `{subtab_id, ids}`，IDs 只含確認成功的項目。
 

@@ -139,7 +139,7 @@ def _get_writeback_items(
         ):
             if value > DAC_FULL_SCALE_GAIN:
                 continue
-            target = f"{qubit}.pulses.{suffix}"
+            target = f"{qubit}.{suffix}"
             row_items.append(
                 module_writeback(
                     pulse,

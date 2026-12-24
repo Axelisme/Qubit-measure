@@ -15,7 +15,6 @@ from zcu_tools.gui.form import FormEnv
 from zcu_tools.gui.form_adapter import Form
 from zcu_tools.program.v2.modules.waveform import EnvelopeWaveformCfg
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -34,23 +33,19 @@ def envelope_env() -> FormEnv:
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
+                format_version="3.0",
                 components={
-                    "Q": ComponentLibrary(
-                        waveforms={
-                            "shaped": GaussWaveformCfg(length=0.48, sigma=0.08),
-                            "constant": ConstWaveformCfg(length=0.7),
-                        },
-                        pulses={
-                            "drive": PulseSpec(
-                                ch=0,
-                                nqz=1,
-                                freq=100.0,
-                                gain=0.2,
-                                waveform=ConstWaveformCfg(length=0.1),
-                            )
-                        },
-                    )
+                    "Q": {
+                        "shaped": GaussWaveformCfg(length=0.48, sigma=0.08),
+                        "constant": ConstWaveformCfg(length=0.7),
+                        "drive": PulseSpec(
+                            ch=0,
+                            nqz=1,
+                            freq=100.0,
+                            gain=0.2,
+                            waveform=ConstWaveformCfg(length=0.1),
+                        ),
+                    }
                 },
             )
         )

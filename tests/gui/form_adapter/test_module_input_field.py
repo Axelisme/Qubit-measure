@@ -31,7 +31,6 @@ from zcu_tools.gui.form import (
 from zcu_tools.gui.form_adapter import ModuleInline, ModuleInput
 from zcu_tools.program.v2.modules import PulseCfg
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -45,7 +44,7 @@ class SelectionForm(FormModel):
     @classmethod
     def choices(cls, env: FormEnv) -> Mapping[FormPath, tuple[JsonValue, ...]]:
         del cls, env
-        return {("selection", "name"): ("Q.pulses.first",)}
+        return {("selection", "name"): ("Q.first",)}
 
 
 def make_field(
@@ -84,7 +83,7 @@ def test_handwritten_module_logical_description_matches_generated_form():
     form = form_adapter.Form(MeasureCfg, {})
     env = library_env()
     cases: tuple[tuple[JsonValue, str], ...] = (
-        ({"kind": "ref", "name": "Q.pulses.first"}, "key"),
+        ({"kind": "ref", "name": "Q.first"}, "key"),
         ({"kind": "inline", "module": {"type": "pulse", "freq": 100}}, "inline"),
         (None, "disabled"),
     )
@@ -119,7 +118,7 @@ def test_ops_select_copy_and_write_successive_drafts():
     path = ("selection",)
     draft = FormInput(model, {"selection": None})
     edits = [
-        form_adapter.LogicalSelection(path, "Q.pulses.first"),
+        form_adapter.LogicalSelection(path, "Q.first"),
         form_adapter.LogicalCommand(path, "to_inline"),
         form_adapter.LogicalEdit((*path, "freq"), 200),
         form_adapter.LogicalEdit((*path, "freq"), {"expr": "100 + 300"}),
@@ -159,17 +158,18 @@ def persistent_spec(value: str | ModuleSpec | None) -> ModuleSpec:
 
 
 def library_env() -> FormEnv:
-    pulse = PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.2, waveform="Q.waveforms.const")
+    pulse = PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.2, waveform="Q.const")
     return FormEnv(
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
+                format_version="3.0",
                 components={
-                    "Q": ComponentLibrary(
-                        pulses={"first": pulse, "second": pulse},
-                        reset={"active": PulseResetSpec(pulse_cfg="Q.pulses.first")},
-                    )
+                    "Q": {
+                        "first": pulse,
+                        "second": pulse,
+                        "active": PulseResetSpec(pulse_cfg="Q.first"),
+                    }
                 },
             )
         )
@@ -186,11 +186,11 @@ def library_env() -> FormEnv:
                 "nqz": 1,
                 "freq": 100.0,
                 "gain": 0.2,
-                "waveform": {"kind": "ref", "name": "Q.waveforms.const"},
+                "waveform": {"kind": "ref", "name": "Q.const"},
             },
             PulseSpec,
             "waveform",
-            "Q.waveforms.const",
+            "Q.const",
         ),
         (
             {
@@ -201,41 +201,41 @@ def library_env() -> FormEnv:
                 "gain": 0.2,
                 "ro_ch": 0,
                 "ro_length": 1.0,
-                "waveform": {"kind": "ref", "name": "Q.waveforms.const"},
+                "waveform": {"kind": "ref", "name": "Q.const"},
             },
             PulseReadoutSpec,
             "waveform",
-            "Q.waveforms.const",
+            "Q.const",
         ),
         (
             {
                 "type": "reset/pulse",
-                "pulse_cfg": {"kind": "ref", "name": "Q.pulses.first"},
+                "pulse_cfg": {"kind": "ref", "name": "Q.first"},
             },
             PulseResetSpec,
             "pulse_cfg",
-            "Q.pulses.first",
+            "Q.first",
         ),
         (
             {
                 "type": "reset/two_pulse",
-                "pulse1_cfg": {"kind": "ref", "name": "Q.pulses.first"},
-                "pulse2_cfg": {"kind": "ref", "name": "Q.pulses.second"},
+                "pulse1_cfg": {"kind": "ref", "name": "Q.first"},
+                "pulse2_cfg": {"kind": "ref", "name": "Q.second"},
             },
             TwoPulseResetSpec,
             "pulse2_cfg",
-            "Q.pulses.second",
+            "Q.second",
         ),
         (
             {
                 "type": "reset/bath",
-                "cavity_tone_cfg": {"kind": "ref", "name": "Q.pulses.first"},
-                "qubit_tone_cfg": {"kind": "ref", "name": "Q.pulses.second"},
-                "pi2_cfg": {"kind": "ref", "name": "Q.pulses.first"},
+                "cavity_tone_cfg": {"kind": "ref", "name": "Q.first"},
+                "qubit_tone_cfg": {"kind": "ref", "name": "Q.second"},
+                "pi2_cfg": {"kind": "ref", "name": "Q.first"},
             },
             BathResetSpec,
             "qubit_tone_cfg",
-            "Q.pulses.second",
+            "Q.second",
         ),
     ],
 )
@@ -275,7 +275,7 @@ def test_ref_family_only_limits_captured_keys_and_preserves_local_choices() -> N
         o.label
         for o in options
         if isinstance(o.value, dict) and o.value.get("kind") == "ref"
-    ] == ["Q.pulses.first", "Q.pulses.second"]
+    ] == ["Q.first", "Q.second"]
     unrestricted_inline_labels = [
         o.label for o in make_field().options(env) if o.label.startswith("Inline")
     ]
@@ -284,11 +284,11 @@ def test_ref_family_only_limits_captured_keys_and_preserves_local_choices() -> N
         o.label for o in options if o.label.startswith("Inline")
     ] == unrestricted_inline_labels
     state = FormState(
-        FormInput(model, {"selection": {"kind": "ref", "name": "Q.pulses.second"}})
+        FormInput(model, {"selection": {"kind": "ref", "name": "Q.second"}})
     )
-    assert field.to_spec(selection_result(state, env)) == "Q.pulses.second"
+    assert field.to_spec(selection_result(state, env)) == "Q.second"
     # The generated ref's most-local choices win over the parent's narrower list.
-    state.write({("selection",): {"kind": "ref", "name": "Q.reset.active"}}, env)
+    state.write({("selection",): {"kind": "ref", "name": "Q.active"}}, env)
     errors = state.result(env)
     assert isinstance(errors, FormErrors)
     assert ("selection", "name") in errors.messages
@@ -301,12 +301,12 @@ def test_ref_family_only_limits_captured_keys_and_preserves_local_choices() -> N
     notifications: list[str] = []
     state.subscribe(lambda: notifications.append("changed"))
     with pytest.raises(PydanticCustomError, match=r"selection\.name"):
-        state.write({("selection",): {"kind": "ref", "name": "Q.pulses.missing"}}, env)
+        state.write({("selection",): {"kind": "ref", "name": "Q.missing"}}, env)
     assert state.input.data == before
     assert state.base.data == base
     assert notifications == []
     missing_state = FormState(
-        FormInput(model, {"selection": {"kind": "ref", "name": "Q.pulses.missing"}})
+        FormInput(model, {"selection": {"kind": "ref", "name": "Q.missing"}})
     )
     missing = missing_state.result(env)
     assert isinstance(missing, FormErrors)
@@ -339,7 +339,7 @@ def test_nullability_and_foreign_value_fail_at_the_public_boundary(
                     "kind": "inline",
                     "module": {
                         "type": "reset/pulse",
-                        "pulse_cfg": {"kind": "ref", "name": "Q.pulses.first"},
+                        "pulse_cfg": {"kind": "ref", "name": "Q.first"},
                     },
                 }
             },
@@ -364,7 +364,7 @@ def test_spec_conversion_revalidates_without_mutating_ordinary_result() -> None:
                         "nqz": 1,
                         "freq": 100.0,
                         "gain": 0.2,
-                        "waveform": {"kind": "ref", "name": "Q.waveforms.const"},
+                        "waveform": {"kind": "ref", "name": "Q.const"},
                     },
                 }
             },
@@ -392,7 +392,7 @@ def test_copy_command_is_atomic_and_uses_existing_supported_spec_projection() ->
     model = selection_model(field)
     env = library_env()
     state = FormState(
-        FormInput(model, {"selection": {"kind": "ref", "name": "Q.pulses.first"}})
+        FormInput(model, {"selection": {"kind": "ref", "name": "Q.first"}})
     )
     notifications: list[str] = []
     state.subscribe(lambda: notifications.append("changed"))
@@ -407,7 +407,7 @@ def test_copy_command_is_atomic_and_uses_existing_supported_spec_projection() ->
     assert notifications == ["changed"]
     spec = field.to_spec(selection_result(state, FormEnv()))
     assert isinstance(spec, PulseSpec)
-    assert spec.waveform == "Q.waveforms.const"
+    assert spec.waveform == "Q.const"
     assert spec.gain == 0.2
 
 
@@ -432,7 +432,7 @@ def test_flat_readout_ref_conversion_keeps_captured_channels_and_waveform_key() 
         nqz=1,
         freq=100.0,
         gain=0.2,
-        waveform="Q.waveforms.const",
+        waveform="Q.const",
         ro_ch=3,
         ro_length=1.0,
         metadata={"desc": "captured"},
@@ -441,8 +441,8 @@ def test_flat_readout_ref_conversion_keeps_captured_channels_and_waveform_key() 
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
-                components={"Q": ComponentLibrary(readout={"probe": source})},
+                format_version="3.0",
+                components={"Q": {"probe": source}},
             )
         )
     )
@@ -452,11 +452,11 @@ def test_flat_readout_ref_conversion_keeps_captured_channels_and_waveform_key() 
         FormInput(
             model,
             {
-                "selection": {"kind": "ref", "name": "Q.readout.probe"},
+                "selection": {"kind": "ref", "name": "Q.probe"},
             },
         )
     )
-    assert field.to_spec(selection_result(state, env)) == "Q.readout.probe"
+    assert field.to_spec(selection_result(state, env)) == "Q.probe"
 
     state.run_command(("selection",), "to_inline", env)
     state.write({("selection", "module", "ro_ch"): 4}, env)
@@ -464,6 +464,6 @@ def test_flat_readout_ref_conversion_keeps_captured_channels_and_waveform_key() 
 
     assert isinstance(spec, PulseReadoutSpec)
     assert (spec.gen_ch, spec.ro_ch, spec.freq) == (2, 4, 100.0)
-    assert spec.waveform == "Q.waveforms.const"
+    assert spec.waveform == "Q.const"
     assert spec.metadata == {}
     assert source.ro_ch == 3

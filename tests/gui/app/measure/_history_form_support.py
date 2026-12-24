@@ -38,10 +38,10 @@ class HistoryCfg(SavingCfg):
 
 def source_dependent_form(ctx: FormContext) -> Form[SavingCfg]:
     """Require a captured library source, never the historical native cfg."""
-    if ctx.has("$history.pulses.template"):
+    if ctx.has("$history.template"):
         return Form(HistoryCfg, {"pulse": Template("missing")})
-    if not ctx.has("$history.pulses.history"):
-        if ctx.has("$history.pulses.retry"):
+    if not ctx.has("$history.history"):
+        if ctx.has("$history.retry"):
             raise ValueError("factory: replacement source is still missing")
         raise ValueError("factory: history_source is missing")
     return Form(SavingCfg, {"gain": 0.25})
@@ -68,8 +68,8 @@ def publish_history_pulse(ctrl: Controller, name: str) -> None:
     """Publish a named pulse to the installed history point's Q1 library."""
     ctrl.context_control.set_module(
         require_target(capture_focus(ctrl.context_control)),
-        f"Q1.pulses.{name}",
-        PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q1.waveforms.flat"),
+        f"Q1.{name}",
+        PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="Q1.flat"),
     )
 
 

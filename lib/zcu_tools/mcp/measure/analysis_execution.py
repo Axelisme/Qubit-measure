@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
 from threading import Condition, Event, Lock, Thread
@@ -107,11 +108,25 @@ class AnalysisWriteback(TypedDict):
     destination_context: Native entry_name and point at preview time. Both
         are None without an entry; point alone is None for global documents.
         This display location does not authorize a later write.
+    unavailable_reasons: Why the owner omitted proposals; absent when it did not.
     """
 
     has_draft: bool
     items: list[dict[str, object]]
     destination_context: dict[str, object]
+    unavailable_reasons: NotRequired[list[str]]
+
+
+def detached_writeback(reply: Mapping[str, Any]) -> AnalysisWriteback:
+    """Copy a native tab.writeback_preview reply; a missing field raises KeyError."""
+    preview = AnalysisWriteback(
+        has_draft=reply["has_draft"],
+        items=deepcopy(reply["items"]),
+        destination_context=deepcopy(reply["destination_context"]),
+    )
+    if "unavailable_reasons" in reply:
+        preview["unavailable_reasons"] = list(reply["unavailable_reasons"])
+    return preview
 
 
 @dataclass(frozen=True)
@@ -629,13 +644,7 @@ class AnalysisExecution:
             "tab.writeback_preview",
             {"tab_id": snapshot.tab, "subtab_id": pane},
         )
-        self._publish(
-            writeback=AnalysisWriteback(
-                has_draft=reply["has_draft"],
-                items=deepcopy(reply["items"]),
-                destination_context=deepcopy(reply["destination_context"]),
-            )
-        )
+        self._publish(writeback=detached_writeback(reply))
         self._finish()
 
 

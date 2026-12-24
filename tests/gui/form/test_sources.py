@@ -18,7 +18,6 @@ from zcu_tools.gui.form import (
 )
 from zcu_tools.gui.form_adapter import ModuleRef
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -33,9 +32,7 @@ class ModuleForm(RebuildingForm):
 
     branch_models = {("drive",): (ModuleRef, SyntheticModuleInline)}
 
-    drive: SyntheticModuleInput = Field(
-        default_factory=lambda: ModuleRef(name="Q1.pulses.pi")
-    )
+    drive: SyntheticModuleInput = Field(default_factory=lambda: ModuleRef(name="Q1.pi"))
 
 
 class RestoreModuleForm(FormModel):
@@ -52,7 +49,7 @@ def test_compatible_restore_reports_unmatched_sources_and_keeps_other_leaves(
     capture: str,
 ) -> None:
     env = FormEnv(library=library() if capture != "absent" else None)
-    name = "Q1.pulses.pi" if capture != "unmatched" else "Q1.pulses.removed"
+    name = "Q1.pi" if capture != "unmatched" else "Q1.removed"
     saved = FormInput(
         RestoreModuleForm,
         {
@@ -91,16 +88,14 @@ def test_compatible_restore_keeps_current_reference_for_unmatched_saved_name() -
     state.subscribe(lambda: notifications.append(state.input.data))
 
     dropped = state.restore_input(
-        FormInput(
-            state.input.model, {"drive": {"kind": "ref", "name": "Q1.pulses.removed"}}
-        ),
+        FormInput(state.input.model, {"drive": {"kind": "ref", "name": "Q1.removed"}}),
         env,
     )
 
     assert dropped == ()
     assert state.input.data == {
         **before,
-        "drive": {"kind": "ref", "name": "Q1.pulses.removed"},
+        "drive": {"kind": "ref", "name": "Q1.removed"},
     }
     assert notifications == [state.input.data]
     errors = state.result(env)
@@ -124,13 +119,13 @@ class DeviceChoiceForm(FormModel):
 def library(gain: float = 0.25) -> LibrarySnapshot:
     """Build memory-only Specs with an intentionally unresolved waveform ref."""
     pulse = PulseSpec(
-        ch=0, nqz=1, freq=100.0, gain=gain, waveform="Q1.waveforms.not_materialized"
+        ch=0, nqz=1, freq=100.0, gain=gain, waveform="Q1.not_materialized"
     )
     return LibrarySnapshot(
         ModuleLibraryDocument(
             format="zcu.module-library",
-            format_version="2.0",
-            components={"Q1": ComponentLibrary(pulses={"pi": pulse})},
+            format_version="3.0",
+            components={"Q1": {"pi": pulse}},
         )
     )
 
@@ -141,14 +136,14 @@ class NullableModuleForm(RebuildingForm):
     branch_models = {("drive",): (ModuleRef, SyntheticModuleInline)}
 
     drive: SyntheticModuleInput | None = Field(
-        default_factory=lambda: ModuleRef(name="Q1.pulses.pi")
+        default_factory=lambda: ModuleRef(name="Q1.pi")
     )
 
 
 @pytest.mark.parametrize("operation", ["defaults", "write", "result"])
 def test_nullable_module_alias_requires_used_library(operation: str) -> None:
     env = FormEnv()
-    reference: dict[str, JsonValue] = {"kind": "ref", "name": "Q1.pulses.pi"}
+    reference: dict[str, JsonValue] = {"kind": "ref", "name": "Q1.pi"}
     if operation == "defaults":
         with pytest.raises(PydanticCustomError, match="drive.name"):
             NullableModuleForm.default_input(env)
@@ -178,22 +173,20 @@ def test_public_module_alias_projects_reference_choices() -> None:
         """Parent options reach the exported module union reference branch."""
 
         drive: SyntheticModuleInput = Field(
-            default_factory=lambda: ModuleRef(name="Q1.pulses.pi")
+            default_factory=lambda: ModuleRef(name="Q1.pi")
         )
 
         @classmethod
         def choices(cls, _env: FormEnv, /) -> Mapping[FormPath, tuple[JsonValue, ...]]:
             """Allow the fixed reference name at its model-field path."""
-            return {("drive", "name"): ("Q1.pulses.pi",)}
+            return {("drive", "name"): ("Q1.pi",)}
 
     env = FormEnv(library=library())
-    valid: dict[str, JsonValue] = {"drive": {"kind": "ref", "name": "Q1.pulses.pi"}}
+    valid: dict[str, JsonValue] = {"drive": {"kind": "ref", "name": "Q1.pi"}}
     assert isinstance(
         FormState(FormInput(ModuleAliasForm, valid)).result(env), ModuleAliasForm
     )
-    invalid: dict[str, JsonValue] = {
-        "drive": {"kind": "ref", "name": "Q1.pulses.absent"}
-    }
+    invalid: dict[str, JsonValue] = {"drive": {"kind": "ref", "name": "Q1.absent"}}
     errors = FormState(FormInput(ModuleAliasForm, invalid)).result(env)
     assert isinstance(errors, FormErrors)
     assert ("drive", "name") in errors.messages
@@ -208,7 +201,7 @@ def test_same_batch_explicit_inline_content_follows_branch_selection() -> None:
                 "kind": "inline",
                 "module": {
                     "gain": 0.9,
-                    "waveform": "Q1.waveforms.not_materialized",
+                    "waveform": "Q1.not_materialized",
                     "type": "pulse",
                     "ch": 0,
                     "nqz": 1,
@@ -230,9 +223,9 @@ def test_used_reference_source_failure_keeps_its_consuming_path(
     source: str | None,
 ) -> None:
     name = {
-        None: "Q1.pulses.pi",
-        "missing_key": "Q1.pulses.absent",
-        "wrong_family": "Q1.waveforms.envelope",
+        None: "Q1.pi",
+        "missing_key": "Q1.absent",
+        "wrong_family": "Q1.envelope",
     }[source]
     env = FormEnv(library=None if source is None else library())
     state = FormState(FormInput(ModuleForm, {"drive": {"kind": "ref", "name": name}}))

@@ -145,10 +145,10 @@ _SCALARS: JsonObject = {
     "pi2_len": 0.45,
 }
 _LEAVES = {
-    "pi_gain": "Q1.pulses.pi_amp.gain",
-    "pi_len": "Q1.pulses.pi_len.waveform.length",
-    "pi2_gain": "Q1.pulses.pi2_amp.gain",
-    "pi2_len": "Q1.pulses.pi2_len.waveform.length",
+    "pi_gain": "Q1.pi_amp.gain",
+    "pi_len": "Q1.pi_len.waveform.length",
+    "pi2_gain": "Q1.pi2_amp.gain",
+    "pi2_len": "Q1.pi2_len.waveform.length",
 }
 
 
@@ -167,10 +167,10 @@ def test_default_waveforms_publish_with_canonical_keys_and_only_unknown_raw(
         and row.action == "module"
     }
     assert planned == {
-        "Q1.waveforms.mist_waveform",
-        "Q1.waveforms.qub_cos",
-        "Q1.waveforms.qub_flat",
-        "R1.waveforms.ro_waveform",
+        "Q1.mist_waveform",
+        "Q1.qub_cos",
+        "Q1.qub_flat",
+        "R1.ro_waveform",
     }
     assert not request.results_root.exists()
     report = _convert(request, default_mapping)
@@ -179,16 +179,16 @@ def test_default_waveforms_publish_with_canonical_keys_and_only_unknown_raw(
     library = entry.library(point).snapshot()
     assert set(library.waveform_keys()) == planned
     for key, length in (
-        ("Q1.waveforms.mist_waveform", 1.0),
-        ("Q1.waveforms.qub_cos", 2.0),
-        ("Q1.waveforms.qub_flat", 3.0),
-        ("R1.waveforms.ro_waveform", 4.0),
+        ("Q1.mist_waveform", 1.0),
+        ("Q1.qub_cos", 2.0),
+        ("Q1.qub_flat", 3.0),
+        ("R1.ro_waveform", 4.0),
     ):
         assert library.get_waveform(key).length == length
     view = entry.parameters() if point is None else entry.parameters(point)
     assert document_value(snapshot(view), "Q1.module") == {
-        "x180": "Q1.pulses.pi_amp",
-        "x90": "Q1.pulses.pi2_amp",
+        "x180": "Q1.pi_amp",
+        "x90": "Q1.pi2_amp",
     }
     assert document_value(snapshot(view), "general.ext.legacy_module_cfg") == {
         "waveforms": {"mist_waveform": {"unknown.note": "keep"}}
@@ -254,9 +254,9 @@ def test_pi_scalars_deduplicate_only_their_explicit_candidate_and_report_actual_
         path: (path.read_bytes(), path.stat().st_mtime_ns) for path in files
     }
     with library.edit() as draft:
-        pulse = library.snapshot().module_spec("Q1.pulses.pi_len")
+        pulse = library.snapshot().module_spec("Q1.pi_len")
         assert pulse.type == "pulse"
-        draft.set_module("Q1.pulses.pi_len", pulse.model_copy(update={"gain": 0.7}))
+        draft.set_module("Q1.pi_len", pulse.model_copy(update={"gain": 0.7}))
     assert_difference(
         lambda: _convert(request, default_mapping), request, [library.source_path]
     )

@@ -48,6 +48,7 @@ from zcu_tools.plotting.plots import NonPresentingHost, Plots
 
 from tests.gui._completion_helpers import on_post_analyze_failed
 from tests.gui._progress_fakes import DirectProgressTransport
+from tests.gui.app.measure.services._analyze_support import consume_proposals
 
 
 def _plots(figure: Figure | None = None) -> Plots:
@@ -124,6 +125,7 @@ def _make_service(
     runner = OperationRunner(MagicMock(), handles, progress, bg, bus)
     writeback = writeback if writeback is not None else MagicMock()
     writeback.create_draft.return_value = None
+    writeback.create_draft.side_effect = consume_proposals
     svc = PostAnalyzeService(state, runner, bus, handles, writeback)
     return svc, bg
 

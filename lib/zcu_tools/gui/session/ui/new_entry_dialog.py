@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 
 
 class NewEntryDialog(QDialog):
-    """Create a library root from one persistent template, editing it first.
+    """Create a library entry from one persistent template, editing it first.
 
     Public child object names: the dialog itself is inspect.new_entry;
     inspect.new_entry.template is the QComboBox of templates, modules first
@@ -58,14 +58,15 @@ class NewEntryDialog(QDialog):
     Choosing a template reads one fixed capture from ctrl and builds a fresh
     entry form and FormEditor from it: fields hold the template's initial
     values, folds are the editor defaults and the scroll is at the top. The
-    Name is the template's default_name, with _2, _3, ... appended while that
-    name is taken in its family, until the user types in the Name field; from
-    then on a template change keeps the typed Name. Nothing else is carried
+    Name is the key the template suggests, such as Q1.pi_amp, with _2, _3, ...
+    appended while a module or waveform has that name; it is blank when an alias
+    in the suggestion is unset. Once the user types in the Name field, a
+    template change keeps the typed Name. Nothing else is carried
     over between templates.
 
     Create writes the form's Spec at Name through ctrl.apply_library_change
     at that capture, then accepts the dialog with created set to (kind,
-    name). An empty Name, a Name taken in the template's family, invalid
+    name). An empty Name, a Name taken by any module or waveform, invalid
     form input or a rejected write is reported through dialog_presenter and
     writes nothing; the dialog stays open. The caller chooses the modality;
     InspectDialog opens it window-modal with open().
@@ -172,6 +173,8 @@ class NewEntryDialog(QDialog):
         """Replace the form with a fresh one for the selected template."""
         self._detach_editor()
         self._entry = None
+        if not self._name_typed:
+            self._name_edit.clear()
         template_id = self._template_combo.currentData()
         if not isinstance(template_id, str):
             self._show_error("No templates are available.")
@@ -208,9 +211,7 @@ class NewEntryDialog(QDialog):
         self._error.hide()
         self._create_btn.setEnabled(True)
         if not self._name_typed:
-            self._name_edit.setText(
-                self._suggest_name(self._templates[template_id], entry)
-            )
+            self._name_edit.setText(self._suggest_name(entry))
 
     def _show_error(self, message: str) -> None:
         self._scroll.setWidget(QWidget())
@@ -229,14 +230,13 @@ class NewEntryDialog(QDialog):
         self._editor = None
 
     @staticmethod
-    def _suggest_name(
-        definition: TemplateDef, entry: ModuleEntryForm | WaveformEntryForm
-    ) -> str:
-        """Return default_name, suffixed _2, _3, ... while taken in its family."""
-        base = definition.default_name
+    def _suggest_name(entry: ModuleEntryForm | WaveformEntryForm) -> str:
+        """Return default_name, suffixed _2, _3, ... while that name is taken."""
+        base = entry.default_name
         if not base:
             return ""
-        taken = _family_keys(entry)
+        library = entry.parameters.library
+        taken = (*library.module_keys(), *library.waveform_keys())
         name = base
         suffix = 2
         while name in taken:
@@ -254,29 +254,17 @@ class NewEntryDialog(QDialog):
                 self, "Invalid name", "Entry name must not be empty."
             )
             return
-        if name in _family_keys(entry):
-            self._presenter.warning(
-                self, "Create failed", f"A {entry.kind} named {name!r} already exists."
-            )
-            return
         try:
             local_errors = editor.local_parse_errors()
             if local_errors is not None:
                 raise LibraryEntryInvalid(entry.kind, local_errors)
-            self._ctrl.apply_library_change(entry.parameters, entry.put(name))
+            self._ctrl.apply_library_change(entry.parameters, entry.create(name))
         except LIBRARY_WRITE_ERRORS as exc:
             logger.info("Library entry create failed: %s", exc)
             self._presenter.warning(self, "Create failed", str(exc))
             return
         self.created = (entry.kind, name)
         self.accept()
-
-
-def _family_keys(entry: ModuleEntryForm | WaveformEntryForm) -> tuple[str, ...]:
-    library = entry.parameters.library
-    if entry.kind == "module":
-        return library.module_keys()
-    return library.waveform_keys()
 
 
 __all__ = ["NewEntryDialog"]

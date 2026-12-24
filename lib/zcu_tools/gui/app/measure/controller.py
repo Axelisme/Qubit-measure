@@ -923,7 +923,8 @@ class Controller:
     def list_templates(self) -> list[TemplateMetadata]:
         """Return ordered discovery metadata with unchanged wire field names.
 
-        default_name is the authored suggestion, or empty for no suggestion.
+        default_name is the authored key suggestion with its {alias} placeholders,
+        or empty for no suggestion.
         An empty Registry catalog returns an empty list.
         """
         return [

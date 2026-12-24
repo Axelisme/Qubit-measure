@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic import JsonValue
@@ -18,6 +18,7 @@ from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import CommandOrigin, DocumentSetRef
 from zcu_tools.gui.session.library_entry import ModuleEntryForm
 from zcu_tools.gui.session.types import DocumentSetCapture
+from zcu_tools.resources.context.library import LibraryFormatError
 from zcu_tools.resources.entry import document_unit
 from zcu_tools.resources.entry import writeback as concrete
 from zcu_tools.resources.entry.ledger_models import AcceptedWrite, JsonObject
@@ -95,6 +96,8 @@ class _RunSource:
     device_snapshot: (
         Mapping[str, JsonObject] | Callable[[], Mapping[str, JsonObject] | None] | None
     )
+    # Why this Run's capture yields no proposals, or () when it can.
+    unavailable_reasons: tuple[str, ...] = ()
 
 
 def _entries_to_apply(
@@ -148,7 +151,6 @@ class WritebackDraft:
         "_closed",
         "_parameters",
         "_run_source",
-        "_unavailable_reasons",
     )
 
     def __init__(
@@ -162,7 +164,6 @@ class WritebackDraft:
         run_source: _RunSource,
     ) -> None:
         self._run_source = copy.deepcopy(run_source)
-        self._unavailable_reasons: tuple[str, ...] = ()
         self._owner = owner
         self._write = write_port
         self._entries: list[_DraftEntry] = []
@@ -203,8 +204,8 @@ class WritebackDraft:
 
     @property
     def unavailable_reasons(self) -> tuple[str, ...]:
-        """Draft diagnostics; opaque record content never creates a reason."""
-        return self._unavailable_reasons
+        """Say why proposals were omitted; empty when nothing was omitted."""
+        return self._run_source.unavailable_reasons
 
     @property
     def experiment_name(self) -> str:
@@ -867,6 +868,11 @@ class WritebackService:
     ) -> WritebackDraft:
         """Create a draft with one Form per module item at the creation capture.
 
+        items is consumed once, here. If producing or reading a proposal needs a
+        captured library of another format major, return a draft without items
+        whose unavailable_reasons says so: a Run saved by an older program keeps
+        its analysis. Other failures propagate and create no draft.
+
         The input is a proposal collection, not an adapter or stage. Items are
         deep-copied so draft-local ``session_id``, selection, target and value
         edits cannot mutate the adapter's proposal objects. Author element
@@ -899,7 +905,21 @@ class WritebackService:
         """
         if not experiment_name.strip():
             raise InvalidInputError("experiment_name must be nonempty")
-        proposals = list(items)
+        run_source = _RunSource(experiment_name, run_id, device_snapshot)
+        try:
+            return self._create_draft(list(items), parameters, run_source)
+        except LibraryFormatError as exc:
+            reasons = (f"Writeback unavailable: {exc}",)
+            return self._create_draft(
+                [], parameters, replace(run_source, unavailable_reasons=reasons)
+            )
+
+    def _create_draft(
+        self,
+        proposals: list[WritebackItem],
+        parameters: DocumentSetCapture | None,
+        run_source: _RunSource,
+    ) -> WritebackDraft:
         arb_names: tuple[str, ...] = ()
         if parameters is not None and any(
             isinstance(item, ModuleWriteback) for item in proposals
@@ -922,7 +942,7 @@ class WritebackService:
             proposals,
             parameters,
             arb_names=arb_names,
-            run_source=_RunSource(experiment_name, run_id, device_snapshot),
+            run_source=run_source,
         )
 
     def accept_drafts(

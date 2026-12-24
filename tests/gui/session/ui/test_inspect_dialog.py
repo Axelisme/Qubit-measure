@@ -54,8 +54,8 @@ from tests.gui._user_input import ComponentDriver, key_click
 from tests.gui.app.measure._record_support import require_target
 from tests.gui.widgets.form._text_input import commit_text_on_focus_loss as commit_text
 
-PULSE = "Q1.pulses.pi"
-WAVEFORM = "Q1.waveforms.base"
+PULSE = "Q1.pi"
+WAVEFORM = "Q1.base"
 
 TEMPLATES: dict[str, TemplateDef] = {
     "probe": TemplateDef(
@@ -69,7 +69,7 @@ TEMPLATES: dict[str, TemplateDef] = {
             "waveform.style": "const",
             "waveform.length": 0.2,
         },
-        default_name="Q1.pulses.probe",
+        default_name="Q1.probe",
     ),
     "drive": TemplateDef(
         PulseSpec,
@@ -82,13 +82,13 @@ TEMPLATES: dict[str, TemplateDef] = {
             "waveform.style": "const",
             "waveform.length": 0.4,
         },
-        default_name="Q1.pulses.drive",
+        default_name="Q1.drive",
     ),
     "flat": TemplateDef(
         ConstWaveformCfg,
         "Flat waveform",
         {"length": 0.3},
-        default_name="Q1.waveforms.flat",
+        default_name="Q1.flat",
     ),
 }
 
@@ -234,7 +234,7 @@ def test_module_commits_on_enter_not_while_typing(
     dialog = _open(session, RecordingDialogPresenter())
     ui = ComponentDriver(dialog)
     ui.resize_window(1100, 760)
-    ui.select_tree_row(("modules", "Q1", "pulses", "pi"), object_name="inspect.library")
+    ui.select_tree_row(("modules", "Q1", "pi"), object_name="inspect.library")
     evidence = Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
     ui.screenshot(evidence / "modules-01-open.png")
     # Synthetic mouse delivery does not assign Qt focus. Traverse the real
@@ -261,7 +261,7 @@ def test_module_commits_on_enter_not_while_typing(
 def test_module_dropdown_writes_immediately(session: _Session, tmp_path: Path) -> None:
     ui = ComponentDriver(_open(session, RecordingDialogPresenter()))
     ui.resize_window(1100, 760)
-    ui.select_tree_row(("modules", "Q1", "pulses", "pi"), object_name="inspect.library")
+    ui.select_tree_row(("modules", "Q1", "pi"), object_name="inspect.library")
     ui.click(object_name="form.fold.group.Advanced")
     ui.choose_option(object_name="form.input.nqz", value="2")
     ui.screenshot(
@@ -288,19 +288,17 @@ def test_library_filter_and_hierarchy_keep_leaf_edit_actions(
         }
 
     ui.screenshot(evidence / "modules-default.png")
-    leaf = ("modules", "Q1", "pulses", "pi")
+    leaf = ("modules", "Q1", "pi")
     assert leaf in rows()
-    assert ("waveforms", "Q1", "waveforms", "base") in rows()
+    assert ("waveforms", "Q1", "base") in rows()
     ui.press_key(Qt.Key.Key_Home, object_name="inspect.library")
     ui.press_key(Qt.Key.Key_Left, object_name="inspect.library")
     assert not rows()[("modules",)].expanded
     assert ui.observe(object_name="inspect.library.filter").visible
-    ui.enter_text(
-        object_name="inspect.library.filter", value="q1.PULSES.pi", commit=False
-    )
+    ui.enter_text(object_name="inspect.library.filter", value="q1.PI", commit=False)
     ui.screenshot(evidence / "modules-filtered.png")
-    assert set(rows()) == {leaf[:depth] for depth in range(1, 5)}
-    assert all(rows()[leaf[:depth]].expanded for depth in range(1, 4))
+    assert set(rows()) == {leaf[:depth] for depth in range(1, 4)}
+    assert all(rows()[leaf[:depth]].expanded for depth in range(1, 3))
     ui.enter_text(object_name="inspect.library.filter", value="pi", commit=False)
     assert leaf in rows()
     ui.enter_text(object_name="inspect.library.filter", value="", commit=False)
@@ -313,14 +311,14 @@ def test_library_filter_and_hierarchy_keep_leaf_edit_actions(
     assert not ui.observe(object_name="inspect.entry.name").enabled
     ui.expand_tree(leaf, object_name="inspect.library")
     assert ui.observe(object_name="inspect.entry.name").text == PULSE
-    ui.enter_text(object_name="inspect.entry.name", value="Q1.pulses.pi_v2")
-    assert ui.observe(object_name="inspect.entry.name").text == "Q1.pulses.pi_v2"
-    assert ("modules", "Q1", "pulses", "pi_v2") in rows()
+    ui.enter_text(object_name="inspect.entry.name", value="Q1.pi_v2")
+    assert ui.observe(object_name="inspect.entry.name").text == "Q1.pi_v2"
+    assert ("modules", "Q1", "pi_v2") in rows()
     presenter.queue_confirm(True)
     ui.click("Delete")
     ui.enter_text(object_name="inspect.library.filter", value="", commit=False)
     assert ("modules",) not in rows()
-    waveform = ("waveforms", "Q1", "waveforms", "base")
+    waveform = ("waveforms", "Q1", "base")
     ui.expand_tree(waveform, object_name="inspect.library")
     assert ui.observe(object_name="inspect.entry.name").text == WAVEFORM
     ui.enter_text(object_name="inspect.library.filter", value="no-match", commit=False)
@@ -337,7 +335,7 @@ def test_reopened_module_preserves_full_frequency_precision_on_commit(
     )
     ui = ComponentDriver(_open(session, RecordingDialogPresenter()))
     ui.resize_window(1100, 760)
-    ui.select_tree_row(("modules", "Q1", "pulses", "pi"), object_name="inspect.library")
+    ui.select_tree_row(("modules", "Q1", "pi"), object_name="inspect.library")
     assert ui.observe(object_name="form.input.freq").text == "5000.123"
     ui.enter_text(object_name="form.input.gain", value="0.5")
     written = _library(session).module_spec(PULSE)
@@ -410,7 +408,7 @@ def test_name_enter_renames_and_a_taken_name_keeps_input_inline(
     before = _library(session).document()
     ui = ComponentDriver(_open(session, RecordingDialogPresenter()))
     ui.resize_window(1100, 760)
-    ui.select_tree_row(("modules", "Q1", "pulses", "pi"), object_name="inspect.library")
+    ui.select_tree_row(("modules", "Q1", "pi"), object_name="inspect.library")
     ui.enter_text(object_name="inspect.entry.name", value=f"{PULSE}_v2")
     ui.screenshot(
         Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
@@ -436,7 +434,7 @@ def test_invalid_module_input_is_red_and_discarded_when_switching(
     presenter = RecordingDialogPresenter()
     ui = ComponentDriver(_open(session, presenter))
     ui.resize_window(1100, 760)
-    ui.select_tree_row(("modules", "Q1", "pulses", "pi"), object_name="inspect.library")
+    ui.select_tree_row(("modules", "Q1", "pi"), object_name="inspect.library")
     before = _library(session).document()
     help_before = ui.observe(object_name="form.row.gain").tooltip
     ui.enter_text(object_name="form.input.gain", value=invalid)
@@ -447,14 +445,12 @@ def test_invalid_module_input_is_red_and_discarded_when_switching(
     assert ui.observe(object_name="form.row.gain").tooltip != help_before
     assert ui.observe(object_name="form.input.gain").text == invalid
     assert _library(session).document() == before
-    ui.select_tree_row(
-        ("waveforms", "Q1", "waveforms", "base"), object_name="inspect.library"
-    )
+    ui.select_tree_row(("waveforms", "Q1", "base"), object_name="inspect.library")
     ui.screenshot(
         Path(os.environ.get("INSPECT_IMPLICIT_EVIDENCE", str(tmp_path)))
         / "invalid-discarded.png"
     )
-    ui.select_tree_row(("modules", "Q1", "pulses", "pi"), object_name="inspect.library")
+    ui.select_tree_row(("modules", "Q1", "pi"), object_name="inspect.library")
     assert ui.observe(object_name="form.input.gain").text == "0.25"
     ui.click("Close")
     presenter.assert_no_unexpected_messages()
@@ -467,7 +463,7 @@ def test_escape_retires_inspect_before_late_context_broadcast(
     dialog = _open(session, presenter)
     dialog.resize(1100, 760)
     driver = ComponentDriver(dialog)
-    driver.expand_tree(("modules", "Q1", "pulses", "pi"), object_name="inspect.library")
+    driver.expand_tree(("modules", "Q1", "pi"), object_name="inspect.library")
     assert driver.observe(object_name="inspect.entry.name").text == PULSE
     driver.enter_text(object_name="form.input.gain", value="0.8", commit=False)
     driver.screenshot(tmp_path / "01-pending-inspect.png")
@@ -480,7 +476,7 @@ def test_escape_retires_inspect_before_late_context_broadcast(
     replacement = _open(session, presenter)
     replacement.resize(1100, 760)
     other = ComponentDriver(replacement)
-    other.expand_tree(("modules", "Q1", "pulses", "pi"), object_name="inspect.library")
+    other.expand_tree(("modules", "Q1", "pi"), object_name="inspect.library")
     other.screenshot(tmp_path / "02-reopened-inspect.png")
     assert other.observe(object_name="form.input.gain").text == "0.25"
     dialog.deleteLater()
@@ -576,7 +572,7 @@ def test_new_entry_suggests_names_until_the_user_types_one(
 ) -> None:
     session.control.set_module(
         require_target(capture_focus(session.control)),
-        "Q1.pulses.probe",
+        "Q1.probe",
         PulseSpec(ch=0, nqz=1, freq=1.0, gain=0.1, waveform=WAVEFORM),
     )
     dialog = _open(session, RecordingDialogPresenter())
@@ -588,9 +584,9 @@ def test_new_entry_suggests_names_until_the_user_types_one(
         "Drive pulse  (module)",
         "Flat waveform  (waveform)",
     ]
-    assert name.text() == "Q1.pulses.probe_2"
+    assert name.text() == "Q1.probe_2"
     _choose_template(new, "Drive pulse")
-    assert name.text() == "Q1.pulses.drive"
+    assert name.text() == "Q1.drive"
     name.clear()
     _type(name, "mine")
     _choose_template(new, "Flat waveform")
@@ -607,7 +603,7 @@ def test_template_switch_keeps_only_the_name_and_creates_the_new_template(
     qapp.processEvents()
     name = _child(new, QLineEdit, "inspect.new_entry.name")
     name.clear()
-    _type(name, "Q1.pulses.my_pulse")
+    _type(name, "Q1.my_pulse")
     commit_text(_child(new, QLineEdit, "form.input.gain"), "0.9")
     key_click(_group_fold(new, "Advanced"), Qt.Key.Key_Space)
     nqz = _child(new, QWidget, "form.input.nqz")
@@ -619,7 +615,7 @@ def test_template_switch_keeps_only_the_name_and_creates_the_new_template(
 
     _choose_template(new, "Drive pulse")
     qapp.processEvents()
-    assert name.text() == "Q1.pulses.my_pulse"
+    assert name.text() == "Q1.my_pulse"
     assert float(_child(new, QLineEdit, "form.input.gain").text()) == 0.1
     assert float(_child(new, QLineEdit, "form.input.freq").text()) == 200.0
     assert _group_fold(new, "Advanced").text().startswith("▸ ")
@@ -627,13 +623,11 @@ def test_template_switch_keeps_only_the_name_and_creates_the_new_template(
     assert bar is not None and bar.value() == 0
 
     _button(new, "Create").click()
-    created = _library(session).module_spec("Q1.pulses.my_pulse")
+    created = _library(session).module_spec("Q1.my_pulse")
     assert isinstance(created, PulseSpec)
     assert (created.ch, created.nqz, created.freq, created.gain) == (2, 2, 200.0, 0.1)
     assert not new.isVisible()
-    assert (
-        _child(dialog, QLineEdit, "inspect.entry.name").text() == "Q1.pulses.my_pulse"
-    )
+    assert _child(dialog, QLineEdit, "inspect.entry.name").text() == "Q1.my_pulse"
     presenter.assert_no_unexpected_messages()
 
 
@@ -645,7 +639,7 @@ def test_create_rejects_local_parse_errors_and_keeps_the_draft(
     new = _new_dialog(dialog)
     name = _child(new, QLineEdit, "inspect.new_entry.name")
     name.clear()
-    _type(name, "Q1.pulses.my_pulse")
+    _type(name, "Q1.my_pulse")
     commit_text(_child(new, QLineEdit, "form.input.freq"), "321")
     gain = _child(new, QLineEdit, "form.input.gain")
     commit_text(gain, "0.7")
@@ -658,30 +652,71 @@ def test_create_rejects_local_parse_errors_and_keeps_the_draft(
     assert new.isVisible()
     assert _child(new, QLineEdit, "form.input.gain") is gain
     assert gain.text() == "oops"
-    assert name.text() == "Q1.pulses.my_pulse"
+    assert name.text() == "Q1.my_pulse"
     assert _child(new, QLineEdit, "form.input.freq").text() == "321"
 
     commit_text(gain, "0.8")
     _button(new, "Create").click()
-    written = _library(session).module_spec("Q1.pulses.my_pulse")
+    written = _library(session).module_spec("Q1.my_pulse")
     assert isinstance(written, PulseSpec)
     assert (written.freq, written.gain) == (321.0, 0.8)
     assert not new.isVisible()
     assert _child(dialog, QLineEdit, "inspect.entry.name").text() == name.text()
 
 
-def test_new_entry_rejects_a_name_taken_in_its_family(session: _Session) -> None:
+@pytest.mark.parametrize("taken", [WAVEFORM, PULSE, "Q1.added_later"])
+def test_new_entry_rejects_a_name_taken_by_any_entry(
+    session: _Session, taken: str
+) -> None:
     presenter = RecordingDialogPresenter()
     dialog = _open(session, presenter)
     new = _new_dialog(dialog)
     _choose_template(new, "Flat waveform")
     name = _child(new, QLineEdit, "inspect.new_entry.name")
-    name.setText(WAVEFORM)
+    name.setText(taken)
+    session.control.set_waveform(
+        require_target(capture_focus(session.control)),
+        "Q1.added_later",
+        ConstWaveformCfg(length=9.0),
+    )
     before = _library(session).document()
     _button(new, "Create").click()
-    assert presenter.messages("warning")
+    assert taken in str(presenter.messages("warning"))
     assert new.isVisible()
     assert _library(session).document() == before
+
+
+@pytest.mark.parametrize(
+    ("rows", "suggested", "typed"),
+    [
+        pytest.param({"driver": "Q1"}, "Q1.main", None, id="bound"),
+        pytest.param({}, "", "Q1.main", id="unset"),
+        pytest.param({"driver": ["Q1"]}, "", "Q1.main", id="list"),
+    ],
+)
+def test_new_entry_creates_from_the_suggested_key_or_a_typed_one(
+    session: _Session,
+    rows: dict[str, AliasValue],
+    suggested: str,
+    typed: str | None,
+) -> None:
+    session.control.apply_aliases(rows, point=session.control.current_point_label())
+    templates = {
+        "main": TemplateDef(
+            ConstWaveformCfg, "Main", {"length": 0.3}, default_name="{driver}.main"
+        )
+    }
+    presenter = RecordingDialogPresenter()
+    dialog = _open(session, presenter, templates=templates)
+    new = _new_dialog(dialog)
+    name = _child(new, QLineEdit, "inspect.new_entry.name")
+    assert name.text() == suggested
+    if typed is not None:
+        name.setText(typed)
+    _button(new, "Create").click()
+    assert not new.isVisible()
+    assert _library(session).get_waveform("Q1.main") == ConstWaveformCfg(length=0.3)
+    presenter.assert_no_unexpected_messages()
 
 
 @pytest.mark.parametrize(
@@ -714,7 +749,7 @@ def test_new_entry_uses_point_aliases_and_recovers_after_missing_bindings(
                 "nqz": 1,
                 "freq": 120.0,
                 "gain": 0.3,
-                "waveform": "{resonator}.waveforms.base",
+                "waveform": "{resonator}.base",
             },
             default_name="aliased_pulse",
         ),
@@ -778,6 +813,7 @@ def test_new_entry_uses_point_aliases_and_recovers_after_missing_bindings(
         assert editor.observe(object_name="form.input.waveform").text == WAVEFORM
     else:
         assert editor.observe(object_name="inspect.new_entry.error").visible
+        assert editor.observe(object_name="inspect.new_entry.name").text == ""
     editor.click("Cancel")
     presenter.assert_no_unexpected_messages()
 

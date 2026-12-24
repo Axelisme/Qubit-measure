@@ -28,7 +28,6 @@ from zcu_tools.gui.form_adapter import FixedElements, Form, FormContext
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -168,7 +167,7 @@ class ScalarCore(ConfigBase):
 def captured_env(amount: float) -> FormEnv:
     """Construct a detached source with a known arithmetic value."""
     library = LibrarySnapshot(
-        ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
+        ModuleLibraryDocument(format="zcu.module-library", format_version="3.0")
     )
     parameters = DocumentSetCapture(
         point=ParameterDocument(
@@ -244,7 +243,7 @@ def test_open_and_reset_factory_replace_shape_and_values_from_current_capture() 
     calls: list[bool] = []
 
     def make_form(ctx: FormContext) -> Form[ScalarCore]:
-        has_pulse = ctx.has("Q1.pulses.pi")
+        has_pulse = ctx.has("Q1.pi")
         calls.append(has_pulse)
         return Form(
             ScalarCore,
@@ -261,19 +260,17 @@ def test_open_and_reset_factory_replace_shape_and_values_from_current_capture() 
     library = LibrarySnapshot(
         ModuleLibraryDocument(
             format="zcu.module-library",
-            format_version="2.0",
+            format_version="3.0",
             components={
-                "Q1": ComponentLibrary(
-                    pulses={
-                        "pi": PulseSpec(
-                            ch=0,
-                            nqz=1,
-                            freq=100.0,
-                            gain=0.25,
-                            waveform="Q1.waveforms.unresolved",
-                        )
-                    }
-                )
+                "Q1": {
+                    "pi": PulseSpec(
+                        ch=0,
+                        nqz=1,
+                        freq=100.0,
+                        gain=0.25,
+                        waveform="Q1.unresolved",
+                    )
+                }
             },
         )
     )
@@ -380,8 +377,8 @@ def test_refresh_retains_adopted_template_metadata_until_reset(override: bool) -
     latest = factory_env(2.0)
 
     def make_form(ctx: FormContext) -> Form[PulseInput]:
-        if ctx.has("Q1.pulses.pi"):
-            node = Slot("Q1.pulses.pi", copy=True)
+        if ctx.has("Q1.pi"):
+            node = Slot("Q1.pi", copy=True)
         else:
             node = Template(
                 "pulse",
@@ -431,21 +428,19 @@ def test_refresh_retains_adopted_template_metadata_until_reset(override: bool) -
             library=LibrarySnapshot(
                 ModuleLibraryDocument(
                     format="zcu.module-library",
-                    format_version="2.0",
+                    format_version="3.0",
                     components={
-                        "Q1": ComponentLibrary(
-                            pulses={
-                                "pi": PulseSpec.model_validate(
-                                    {
-                                        "ch": 0,
-                                        "nqz": 1,
-                                        "freq": 200.0,
-                                        "gain": 0.3,
-                                        "waveform": {"style": "const", "length": 0.2},
-                                    }
-                                )
-                            }
-                        )
+                        "Q1": {
+                            "pi": PulseSpec.model_validate(
+                                {
+                                    "ch": 0,
+                                    "nqz": 1,
+                                    "freq": 200.0,
+                                    "gain": 0.3,
+                                    "waveform": {"style": "const", "length": 0.2},
+                                }
+                            )
+                        }
                     },
                 )
             ),
@@ -461,7 +456,7 @@ def test_refresh_retains_adopted_template_metadata_until_reset(override: bool) -
             if row.path == ("pulse", "module", "gain")
         )
         assert gain.uncalibrated is None
-        assert gain.seed_source == ("Explicit source" if override else "Q1.pulses.pi")
+        assert gain.seed_source == ("Explicit source" if override else "Q1.pi")
     finally:
         resource.revoke()
 
@@ -481,8 +476,8 @@ def test_refresh_explicit_branch_updates_projection_without_reseeding(
     library = LibrarySnapshot(
         ModuleLibraryDocument(
             format="zcu.module-library",
-            format_version="2.0",
-            components={"Q1": ComponentLibrary(pulses={"pi": pulse})},
+            format_version="3.0",
+            components={"Q1": {"pi": pulse}},
         )
     )
     latest = factory_env(2.0, library=library if available else None)
@@ -495,7 +490,7 @@ def test_refresh_explicit_branch_updates_projection_without_reseeding(
     initializations: list[str] = []
 
     def make_form(ctx: FormContext) -> Form[PulseInput]:
-        node = Slot("Q1.pulses.pi", copy=True) if ctx.has("Q1.pulses.pi") else template
+        node = Slot("Q1.pi", copy=True) if ctx.has("Q1.pi") else template
         form = Form(
             PulseInput,
             {"pulse": node},

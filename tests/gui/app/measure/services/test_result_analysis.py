@@ -32,6 +32,7 @@ from zcu_tools.plotting.plots import NonPresentingHost, Plots
 from tests.gui.app.measure._form_fakes import form_resources, form_sources
 from tests.gui.app.measure._load_support import historical_metadata
 from tests.gui.app.measure._record_support import require_metadata
+from tests.gui.app.measure.services._analyze_support import consume_proposals
 from tests.gui.session.ui._parameter_fakes import make_parameters
 
 
@@ -159,6 +160,7 @@ def _make_primary_service(
     background, handles = _CapturedBackground(), OperationHandles()
     runner = OperationRunner(None, handles, None, background, bus)
     writeback.create_draft.return_value = None
+    writeback.create_draft.side_effect = consume_proposals
     return AnalyzeService(state, runner, bus, writeback, handles), background
 
 
@@ -168,6 +170,7 @@ def _make_post_service(
     background, handles = _CapturedBackground(), OperationHandles()
     runner = OperationRunner(None, handles, None, background, bus)
     writeback.create_draft.return_value = None
+    writeback.create_draft.side_effect = consume_proposals
     return PostAnalyzeService(state, runner, bus, handles, writeback), background
 
 

@@ -129,11 +129,11 @@ def application(
                 "QL",
                 kind="fake/drive/library",
                 rate=40.0,
-                module={"pi": "driver.pulses.pi"},
+                module={"pi": "driver.pi"},
             )
         with entry.library("working").edit() as draft:
             draft.set_module(
-                "QL.pulses.pi",
+                "QL.pi",
                 PulseSpec(
                     ch=0,
                     nqz=1,
@@ -181,12 +181,12 @@ def test_named_aliases_apply_to_parameter_and_library_queries_without_mutating_s
         {
             "tab_id": tab_id,
             "paths": ["$driver.rate", "$sense.rate", "$other.rate"],
-            "module_refs": ["$driver.pulses.pi"],
+            "module_refs": ["$driver.pi"],
         },
     )
     assert result == {
         "values": {"$driver.rate": 40.0, "$sense.rate": 30.0, "$other.rate": 10.0},
-        "modules": {"$driver.pulses.pi": "QL.pulses.pi"},
+        "modules": {"$driver.pi": "QL.pi"},
     }
     assert context.get_aliases(point=context.current_point_label()) == rows
     assert application.state.version.snapshot() == versions
@@ -235,11 +235,11 @@ def test_parameter_read_resolves_library_slots_in_current_temporary_source(
     context.set_parameter(
         require_target(capture_focus(context)),
         "QL.module.pi",
-        "QL.pulses.missing",
+        "QL.missing",
     )
     context.set_module(
         require_target(capture_focus(context)),
-        "QL.pulses.later",
+        "QL.later",
         PulseSpec(
             ch=0,
             nqz=1,
@@ -256,9 +256,9 @@ def test_parameter_read_resolves_library_slots_in_current_temporary_source(
             "paths": [],
             "module_refs": [
                 "$driver.module.pi",
-                "$driver.pulses.pi",
-                "QL.pulses.pi",
-                "$driver.pulses.later",
+                "$driver.pi",
+                "QL.pi",
+                "$driver.later",
             ],
         },
     )
@@ -266,9 +266,9 @@ def test_parameter_read_resolves_library_slots_in_current_temporary_source(
         "values": {},
         "modules": {
             "$driver.module.pi": None,
-            "$driver.pulses.pi": "QL.pulses.pi",
-            "QL.pulses.pi": "QL.pulses.pi",
-            "$driver.pulses.later": "QL.pulses.later",
+            "$driver.pi": "QL.pi",
+            "QL.pi": "QL.pi",
+            "$driver.later": "QL.later",
         },
     }
 
@@ -292,8 +292,8 @@ def test_parameter_read_roleless_tab_can_read_current_concrete_paths(
     tab_id = h_tab_new(application.remote, {"adapter_name": "roleless"})["tab_id"]
     assert h_tab_parameter_read(
         application.remote,
-        {"tab_id": tab_id, "paths": ["Q2.rate"], "module_refs": ["QL.pulses.pi"]},
-    ) == {"values": {"Q2.rate": 20.0}, "modules": {"QL.pulses.pi": "QL.pulses.pi"}}
+        {"tab_id": tab_id, "paths": ["Q2.rate"], "module_refs": ["QL.pi"]},
+    ) == {"values": {"Q2.rate": 20.0}, "modules": {"QL.pi": "QL.pi"}}
 
 
 def test_target_cfg_uses_fixed_source_until_reset(

@@ -198,7 +198,7 @@ def test_entry_writeback_commits_global_documents_without_changing_point(
     result = apply_writeback(
         (
             ParameterWriteback("Q1.rate", 6100.0, {"note": "global edit"}),
-            WaveformWriteback("Q1.waveforms.pi", ConstWaveformCfg(length=0.2)),
+            WaveformWriteback("Q1.pi", ConstWaveformCfg(length=0.2)),
         ),
         target=writer,
         evidence=evidence(),
@@ -206,7 +206,7 @@ def test_entry_writeback_commits_global_documents_without_changing_point(
     assert len(result.committed) == 2
     assert entry.parameters().Q1.rate == 6100.0
     assert entry.parameters().meta("Q1.rate") == {"note": "global edit"}
-    assert entry.library().snapshot().waveform_keys() == ("Q1.waveforms.pi",)
+    assert entry.library().snapshot().waveform_keys() == ("Q1.pi",)
     assert point.Q1.rate == 5000.0
     assert entry.library("independent").snapshot().waveform_keys() == ()
     assert writer.point is None
@@ -219,7 +219,7 @@ def test_library_acceptance_keeps_audit_event_without_leaf_sources(
 ) -> None:
     writer = target(point)
     result = apply_writeback(
-        (WaveformWriteback("Q1.waveforms.pi", ConstWaveformCfg(length=0.2)),),
+        (WaveformWriteback("Q1.pi", ConstWaveformCfg(length=0.2)),),
         target=writer,
         evidence=evidence(),
     )
@@ -228,7 +228,7 @@ def test_library_acceptance_keeps_audit_event_without_leaf_sources(
 
     stored = YAML(typ="safe").load(path.read_text())
     assert "provenance" not in stored
-    assert stored["components"]["Q1"]["waveforms"]["pi"]["length"] == 0.2
+    assert stored["components"]["Q1"]["pi"]["length"] == 0.2
     events = writer.ledger.events()
     assert len(events) == 1
     assert events[0].kind == "accepted"
@@ -250,7 +250,7 @@ def test_library_writeback_creates_missing_file_only_when_touched(
     assert not path.exists()
 
     result = apply_writeback(
-        (WaveformWriteback("Q1.waveforms.pi", ConstWaveformCfg(length=0.2)),),
+        (WaveformWriteback("Q1.pi", ConstWaveformCfg(length=0.2)),),
         target=writer,
         evidence=evidence(),
     )
@@ -261,9 +261,7 @@ def test_library_writeback_creates_missing_file_only_when_touched(
         result_root=storage.result_path.parent,
         database_root=storage.database_path.parent,
     )
-    assert entry.library(storage.point).snapshot().waveform_keys() == (
-        "Q1.waveforms.pi",
-    )
+    assert entry.library(storage.point).snapshot().waveform_keys() == ("Q1.pi",)
 
 
 def test_writeback_appends_acceptance_after_transplanted_foreign_history(
@@ -404,7 +402,7 @@ def test_publish_asset_with_referencing_module_and_parameter(
         ),
     )
     module = ModuleWriteback(
-        "Q1.pulses.pi",
+        "Q1.pi",
         PulseSpec(
             ch=0, nqz=1, freq=100.0, gain=0.2, waveform=ArbWaveformCfg(data=asset.key)
         ),
@@ -427,16 +425,14 @@ def test_publish_asset_with_referencing_module_and_parameter(
         database_root=storage.database_path.parent,
     )
     saved_module = (
-        entry.library(storage.point)
-        .snapshot()
-        .entry_value("Q1.pulses.pi", kind="module")
+        entry.library(storage.point).snapshot().entry_value("Q1.pi", kind="module")
     )
     assert saved_module["waveform"] == {"style": "arb", "data": "optimized"}
     assert [write.index for write in result.committed] == [2, 1, 0]
     assert [write.path for write in result.committed] == [
         "arb_waveforms/optimized",
         "Q1.rate",
-        "Q1.pulses.pi",
+        "Q1.pi",
     ]
     assert result.committed[0].value == {
         "status": "created",
@@ -492,7 +488,7 @@ def test_asset_conflict_stops_whole_group_and_later_document_writes(
             (
                 ArbAssetWriteback("new_asset", proposed),
                 ParameterWriteback("Q1.rate", 6100.0),
-                WaveformWriteback("Q1.waveforms.base", ConstWaveformCfg(length=0.1)),
+                WaveformWriteback("Q1.base", ConstWaveformCfg(length=0.1)),
                 ArbAssetWriteback("taken", proposed),
             ),
             target=writer,
@@ -516,9 +512,9 @@ def test_group_order_preserves_accepted_order_and_per_item_receipts(
     result = apply_writeback(
         (
             RecordWriteback("Q1", {"freq": 10.0}),
-            WaveformWriteback("Q1.waveforms.base", waveform),
+            WaveformWriteback("Q1.base", waveform),
             ParameterWriteback("Q1.ext.fit", {"gain": 0.1}),
-            WaveformWriteback("Q1.waveforms.base", ConstWaveformCfg(length=0.2)),
+            WaveformWriteback("Q1.base", ConstWaveformCfg(length=0.2)),
             ParameterWriteback("Q1.ext.fit.gain", 0.2),
             RecordWriteback("Q1", {"freq": 20.0}),
         ),
@@ -528,8 +524,8 @@ def test_group_order_preserves_accepted_order_and_per_item_receipts(
     assert [(item.path, item.value) for item in result.committed[:4]] == [
         ("Q1.ext.fit", {"gain": 0.1}),
         ("Q1.ext.fit.gain", 0.2),
-        ("Q1.waveforms.base", {"style": "const", "length": 0.1}),
-        ("Q1.waveforms.base", {"style": "const", "length": 0.2}),
+        ("Q1.base", {"style": "const", "length": 0.1}),
+        ("Q1.base", {"style": "const", "length": 0.2}),
     ]
     assert [
         item.value["freq"]
@@ -540,9 +536,9 @@ def test_group_order_preserves_accepted_order_and_per_item_receipts(
     assert isinstance(event.payload, AcceptedPayload)
     assert [write.path for write in event.payload.writes] == [
         "Q1",
-        "Q1.waveforms.base",
+        "Q1.base",
         "Q1.ext.fit",
-        "Q1.waveforms.base",
+        "Q1.base",
         "Q1.ext.fit.gain",
         "Q1",
     ]
@@ -550,21 +546,19 @@ def test_group_order_preserves_accepted_order_and_per_item_receipts(
     assert [item.index for item in result.committed] == [2, 4, 1, 3, 0, 5]
 
 
-def test_invalid_library_rolls_back_mixed_family_group_and_keeps_point_prefix(
+def test_name_taken_by_a_waveform_rolls_back_library_group_and_keeps_point_prefix(
     point: ParameterView,
 ) -> None:
     writer = target(point)
     with pytest.raises(WritebackApplyError) as caught:
         apply_writeback(
             (
-                WaveformWriteback("Q1.waveforms.base", ConstWaveformCfg(length=0.1)),
+                WaveformWriteback("Q1.base", ConstWaveformCfg(length=0.1)),
                 RecordWriteback("Q1", {"freq": 10.0}),
                 ParameterWriteback("Q1.rate", 5300.0),
                 ModuleWriteback(
-                    "Q1.waveforms.wrong",
-                    PulseSpec(
-                        ch=0, nqz=1, freq=100.0, gain=0.1, waveform="Q1.waveforms.base"
-                    ),
+                    "Q1.base",
+                    PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.1, waveform="Q1.base"),
                 ),
                 ParameterWriteback("Q1.duration", 12.0),
             ),

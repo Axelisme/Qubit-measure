@@ -875,7 +875,7 @@ def CapturedCouplerAdapter_get_writeback_items(
         raise ValueError("This proposal needs a captured source and native cfg")
     return [
         ModuleWriteback(
-            parameters.library_key("coupler.pulses.cz_f2"),
+            parameters.library_key("coupler.cz_f2"),
             "Pulse",
             _stored_pulse(gain=req.run_result.cfg.gain),
         ),
@@ -912,7 +912,7 @@ def coupler_load_application(qapp, tmp_path: Path, point_models, point_registry_
     entry_info = context.get_entry_info()
     assert entry_info is not None
     context.set_waveform(target, MODULE_PROPOSAL_WAVEFORM, ConstWaveformCfg(length=0.1))
-    context.set_module(target, "coupler.pulses.cz_f2", _stored_pulse(gain=0.2))
+    context.set_module(target, "coupler.cz_f2", _stored_pulse(gain=0.2))
     context.apply_aliases({"coupler": "coupler"}, point=context.current_point_label())
     path = tmp_path / "source.h5"
     write_native_file(path, tag=CapturedCouplerAdapter.experiment_tag or "", gain=0.4)
@@ -957,7 +957,7 @@ def test_registered_source_only_load_analyze_preview_keeps_concrete_collision_ta
         call(client, "draft.read", {"target": {"kind": "tab", "tab_id": tab}})
         == before_form
     )
-    context.set_module(source, "coupler.pulses.cz_f2", _stored_pulse(gain=0.6))
+    context.set_module(source, "coupler.cz_f2", _stored_pulse(gain=0.6))
     context.set_parameter(source, "coupler.rate", 0.7)
     fx.ctrl.entry_control.new_point(
         PointCreateRequest("other", "", CommandOrigin("gui"))
@@ -970,7 +970,7 @@ def test_registered_source_only_load_analyze_preview_keeps_concrete_collision_ta
     )
     context.set_module(
         require_target(capture_focus(context)),
-        "coupler.pulses.cz_f2",
+        "coupler.cz_f2",
         _stored_pulse(gain=0.8),
     )
     context.apply_aliases({"coupler": "Q2"}, point=context.current_point_label())
@@ -983,7 +983,7 @@ def test_registered_source_only_load_analyze_preview_keeps_concrete_collision_ta
     )
     assert preview["ok"], preview
     pulse, rate = preview["result"]["items"]
-    assert pulse["actual_path"] == "coupler.pulses.cz_f2"
+    assert pulse["actual_path"] == "coupler.cz_f2"
     assert pulse["current"]["gain"] == 0.8
     assert pulse["proposed"]["gain"] == 0.4
     assert rate["actual_path"] == "coupler.rate"

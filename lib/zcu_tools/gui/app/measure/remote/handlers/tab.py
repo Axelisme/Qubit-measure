@@ -173,7 +173,7 @@ class TabParameterRead(TypedDict):
 
     values maps requested logical paths to YAML values. Absent leaves are
     omitted; explicit null is retained. modules maps each requested reference
-    to its existing canonical library root, or None for custom/missing roots.
+    to its existing canonical library key, or None for custom/missing entries.
     Both use the tab's fixed Open/Reset parameter/library/alias capture.
     Neither mapping refreshes the live context or operation guards.
     """

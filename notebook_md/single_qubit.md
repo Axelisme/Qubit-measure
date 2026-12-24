@@ -262,9 +262,9 @@ qubit = point.parameters[qub_name]
 resonator = point.parameters[res_name]
 library = point.library
 # Use the concrete keys in this point's library.yaml.
-readout_key = f"{res_name}.readout.readout_dpm"
-pi_key = f"{qub_name}.pulses.pi_amp"
-pi2_key = f"{qub_name}.pulses.pi2_amp"
+readout_key = f"{res_name}.readout_dpm"
+pi_key = f"{qub_name}.pi_amp"
+pi2_key = f"{qub_name}.pi2_amp"
 drive_ch = 1  # Original qub_4_5_ch. Verify the selected transition and wiring.
 ```
 
@@ -722,7 +722,7 @@ readout_rf = PulseReadoutSpec(
     metadata={"desc": "Lower power readout at the fitted resonator frequency"},
 )
 with library.edit() as draft:
-    draft.modules[f"{res_name}.readout.readout_rf"] = readout_rf
+    draft.modules[f"{res_name}.readout_rf"] = readout_rf
 ```
 
 **Original cells**
@@ -1244,11 +1244,11 @@ len_fit.pi_len, len_fit.pi2_len, len_fit.rabi_f
 len_rabi_saved.accept(
     source=len_rabi_fit.source,
     module={
-        f"{qub_name}.pulses.pi_len": ModuleCfgFactory.to_spec(
+        f"{qub_name}.pi_len": ModuleCfgFactory.to_spec(
             len_rabi_fit.source.cfg.qub_pulse,
             field_updates=(("waveform.length", len_fit.pi_len),),
         ),
-        f"{qub_name}.pulses.pi2_len": ModuleCfgFactory.to_spec(
+        f"{qub_name}.pi2_len": ModuleCfgFactory.to_spec(
             len_rabi_fit.source.cfg.qub_pulse,
             field_updates=(("waveform.length", len_fit.pi2_len),),
         ),
@@ -1336,7 +1336,7 @@ Use 1.01 times the length-calibrated π pulse for the cosine envelope. The gain 
 ```python
 from zcu_lab.v2.twotone.rabi.amp_rabi.core import AmpRabiCfg, AmpRabiExp
 
-pi_len_pulse = calibrated_pulse(f"{qub_name}.pulses.pi_len")
+pi_len_pulse = calibrated_pulse(f"{qub_name}.pi_len")
 cfg = AmpRabiCfg(
     qub_pulse=PulseCfg(
         ch=drive_ch, nqz=2, freq=qubit.freq, gain=0.0,
@@ -3144,7 +3144,7 @@ if auto_opt_ro.endpoint is None or auto_opt_ro.confirmed_score is None:
     raise ValueError("No confirmed readout setting to accept")
 
 best_freq, best_gain, best_window = auto_opt_ro.endpoint
-readout_dpm_key = f"{res_name}.readout.readout_dpm"
+readout_dpm_key = f"{res_name}.readout_dpm"
 readout_dpm = readout.with_updates(
     freq=best_freq,
     gain=best_gain,

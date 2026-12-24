@@ -80,8 +80,8 @@ def _writeback(
         raise ValueError("Length Rabi pi_product requires a scalar source gain")
 
     for target, slot, value, description in (
-        ("$qubit.pulses.pi_len", "$qubit.module.x180", result.pi_len_us, "Pi pulse"),
-        ("$qubit.pulses.pi2_len", "$qubit.module.x90", result.pi2_len_us, "Pi/2 pulse"),
+        ("$qubit.pi_len", "$qubit.module.x180", result.pi_len_us, "Pi pulse"),
+        ("$qubit.pi2_len", "$qubit.module.x90", result.pi2_len_us, "Pi/2 pulse"),
     ):
         key = parameters.library_key(target)
         proposal = module_writeback(

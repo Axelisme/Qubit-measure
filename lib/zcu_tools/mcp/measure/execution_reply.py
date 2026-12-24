@@ -131,9 +131,11 @@ def _writeback(stage: str, preview: dict[str, Any] | None) -> dict[str, Any]:
     """Project the analyzed stage's preview; no preview means no candidates."""
     context = None if preview is None else preview["destination_context"]
     items = [] if preview is None else preview["items"]
+    reasons = [] if preview is None else preview.get("unavailable_reasons", [])
     return {
         "destination": _destination(context),
         "stages": {stage: [_candidate(item) for item in items]},
+        **({"unavailable_reasons": reasons} if reasons else {}),
     }
 
 

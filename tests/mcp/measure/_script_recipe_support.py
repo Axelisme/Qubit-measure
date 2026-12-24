@@ -195,7 +195,7 @@ class MappingWritebackGui(SyntheticGui):
                     {
                         "id": "param-0",
                         "kind": "module",
-                        "target_name": "Q1.pulses.pi",
+                        "target_name": "Q1.pi",
                         "actual_path": "library:opaque.key",
                         "proposed": {"pulse": {"gain": 0.2}},
                     }

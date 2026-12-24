@@ -261,9 +261,9 @@ def _get_writeback_items(
     """Propose fitted frequencies without changing inactive or failed tones.
 
     req supplies the saved run and its analysis. Return a full readout module
-    for $mux.readout.readout_rf, a following readout slot row when capture
+    for $mux.readout_rf, a following readout slot row when capture
     is available, and separate resonator calibration rows when bindings are
-    available. The slot points to the captured module root; alias and source
+    available. The slot points to the captured module key; alias and source
     failures propagate. All-failed fits return no proposals; missing or
     inconsistent saved cfg raises. Proposals do not write until Apply.
     """
@@ -296,7 +296,7 @@ def _get_writeback_items(
     )
     items: list[WritebackItem] = [
         ModuleWriteback(
-            target_name="$mux.readout.readout_rf",
+            target_name="$mux.readout_rf",
             description="; ".join(changes),
             proposal=proposal,
             role_id="readout",
@@ -308,9 +308,7 @@ def _get_writeback_items(
             ParameterWriteback(
                 target_name="$mux.module.readout",
                 description="Select fitted mux readout for downstream experiments",
-                proposed_value=req.ctx.parameters.resolve_path(
-                    "$mux.readout.readout_rf"
-                ),
+                proposed_value=req.ctx.parameters.resolve_path("$mux.readout_rf"),
             )
         )
 

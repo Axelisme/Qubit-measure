@@ -57,7 +57,6 @@ from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.gui.widgets.form import FormEditor
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -760,15 +759,15 @@ class ModuleCore(ConfigBase):
 
 
 def module_sources(_aliases: object) -> TabFormSources:
-    """Capture one library pulse module, Q1.pulses.pi, at Open and Reset."""
+    """Capture one library pulse module, Q1.pi, at Open and Reset."""
     pulse = PulseSpec(
         ch=0, nqz=1, freq=100.0, gain=0.2, waveform=ConstWaveformCfg(length=0.1)
     )
     library = LibrarySnapshot(
         ModuleLibraryDocument(
             format="zcu.module-library",
-            format_version="2.0",
-            components={"Q1": ComponentLibrary(pulses={"pi": pulse})},
+            format_version="3.0",
+            components={"Q1": {"pi": pulse}},
         )
     )
     return TabFormSources(FormEnv(library=library))
@@ -782,7 +781,7 @@ def test_option_command_runs_through_the_resource_and_locks_while_busy(
         capture=module_sources,
         mutation_allowed=lambda: True,
     )
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pulses.pi"}})
+    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
     view = open_tab(resource=resource)
     published: list[str] = []
     resource.subscribe(lambda: published.append("changed"))

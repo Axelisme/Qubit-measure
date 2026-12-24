@@ -138,7 +138,7 @@ def readout_dpm_writeback_items(
     window. The trigger offset stays as recorded in the Run's cfg.
     Missing cfg, non-pulse readout, or missing/non-finite coordinates yields no
     items. A captured parameter source adds a slot proposal after the module,
-    pointing $resonator.module.readout to the resolved optimized module root.
+    pointing $resonator.module.readout to the resolved optimized module key.
     Without a capture only the module is proposed. Source/alias errors propagate.
     """
     if cfg_snapshot is None:
@@ -152,7 +152,7 @@ def readout_dpm_writeback_items(
     items: list[WritebackItem] = []
     module_items = pulse_readout_module_writeback_items(
         cfg_snapshot,
-        target="$resonator.readout.readout_dpm",
+        target="$resonator.readout_dpm",
         desc="Optimized readout (DPM)",
         field_updates=(
             ("freq", best_ro_freq),
@@ -168,9 +168,7 @@ def readout_dpm_writeback_items(
             ParameterWriteback(
                 target_name="$resonator.module.readout",
                 description="Select optimized readout for downstream experiments",
-                proposed_value=ctx.parameters.resolve_path(
-                    "$resonator.readout.readout_dpm"
-                ),
+                proposed_value=ctx.parameters.resolve_path("$resonator.readout_dpm"),
             )
         )
     return items

@@ -23,7 +23,7 @@ from zcu_tools.program.v2 import CZGate, ModuleCfgFactory
 from .paired_qubits import CapturedQubits
 
 _GATE_SLOT = "$coupler.module.cz"
-_GATE_TARGET = "$coupler.gates.cz"
+_GATE_TARGET = "$coupler.cz"
 
 
 def captured_cz_gate(
@@ -231,7 +231,7 @@ def cz_gate_writeback_items(
     arb_waveform: ArbWaveformSpec | None = None,
     **initial_selection: Unpack[_InitialSelection],
 ) -> tuple[ModuleWriteback, ParameterWriteback]:
-    """Propose the Run's gate at $coupler.gates.cz and select it via $coupler.module.cz.
+    """Propose the Run's gate at $coupler.cz and select it via $coupler.module.cz.
 
     gate is the native cfg actually played by this Run or restored from its
     record. field_updates replaces named Spec fields with fitted scalars in

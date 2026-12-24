@@ -42,7 +42,7 @@ Points after the first one without counts are left out. If no full turn can be g
 
 ## Next step
 
-If a full turn was found, two rows are proposed. One saves this Run's gate to `$coupler.gates.cz` with both gains multiplied by the result. For example, gains of 0.212 and 0.141 with a multiplier of 0.9725 become 0.206 and 0.137. The other points `$coupler.module.cz` to that gate. Frequencies, lengths, phases and every other setting are those of this Run's gate. Otherwise nothing is proposed. Select both rows and click **Apply Selected**.
+If a full turn was found, two rows are proposed. One saves this Run's gate to `$coupler.cz` with both gains multiplied by the result. For example, gains of 0.212 and 0.141 with a multiplier of 0.9725 become 0.206 and 0.137. The other points `$coupler.module.cz` to that gate. Frequencies, lengths, phases and every other setting are those of this Run's gate. Otherwise nothing is proposed. Select both rows and click **Apply Selected**.
 
 The gate keeps its two local Z corrections, but they belong to the old gains. **Remeasure [Local Z](../local_z/guide.md) after changing the gate.**
 

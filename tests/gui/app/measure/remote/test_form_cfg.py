@@ -176,14 +176,14 @@ def test_dangling_module_rejects_unrelated_rpc_write_without_publication(
                 owner.input.model,
                 {
                     **owner.input.data,
-                    "pulse": {"kind": "ref", "name": "Q1.pulses.gone"},
+                    "pulse": {"kind": "ref", "name": "Q1.gone"},
                 },
             )
         )
         before = rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})
         assert before["ok"], before
         assert any(
-            error["path"] == ["pulse"] and "Q1.pulses.gone" in error["message"]
+            error["path"] == ["pulse"] and "Q1.gone" in error["message"]
             for error in before["result"]["errors"]
         )
         version_key = f"tab:{tab}:cfg"
@@ -201,7 +201,7 @@ def test_dangling_module_rejects_unrelated_rpc_write_without_publication(
         assert error["code"] == "invalid_params"
         assert error["reason"] == "form_errors"
         assert "pulse.name" in error["message"]
-        assert "Q1.pulses.gone" in error["message"]
+        assert "Q1.gone" in error["message"]
         assert "not in the captured library" in error["message"]
         assert (
             rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}}) == before

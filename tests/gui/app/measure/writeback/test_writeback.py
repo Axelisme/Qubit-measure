@@ -22,8 +22,8 @@ from zcu_tools.resources.entry.ledger_models import JsonObject
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._record_support import require_target
 
-PULSE = "Q1.pulses.tuned"
-WAVEFORM = "Q1.waveforms.flat"
+PULSE = "Q1.tuned"
+WAVEFORM = "Q1.flat"
 
 
 def pulse_proposal(gain: float = 0.2) -> PulseSpec:
@@ -245,7 +245,7 @@ def cz_proposal() -> CZGateSpec:
     )
 
 
-@pytest.mark.parametrize("destination", ["$coupler.gates.cz", "Q1.gates.cz"])
+@pytest.mark.parametrize("destination", ["$coupler.cz", "Q1.cz"])
 def test_cz_module_writeback_accepts_and_persists_a_gate(
     session, destination: str
 ) -> None:
@@ -258,7 +258,7 @@ def test_cz_module_writeback_accepts_and_persists_a_gate(
         experiment_name="synthetic",
     )
     assert draft.apply()["applied_ids"] == ["ml-1"]
-    assert capture_focus(control).library.module_spec("Q1.gates.cz") == gate
+    assert capture_focus(control).library.module_spec("Q1.cz") == gate
 
 
 def test_cz_module_writeback_rejects_a_gate_with_a_pulse_key(session) -> None:
@@ -266,7 +266,7 @@ def test_cz_module_writeback_rejects_a_gate_with_a_pulse_key(session) -> None:
     control.set_module(require_target(capture_focus(control)), PULSE, pulse_proposal())
     capture = capture_focus(control)
     gate = cz_proposal().model_copy(update={"pulse_qubit2": PULSE})
-    destination = "Q1.gates.cz"
+    destination = "Q1.cz"
 
     with (
         pytest.warns(

@@ -354,7 +354,7 @@ def test_unsupported_module_candidates_preserve_source_without_slot(
     rules = tuple(
         ModuleRule(
             old_name=name,
-            target_path=f"C1.pulses.{name}",
+            target_path=f"C1.{name}",
             reference_path="C1.module.chosen",
             reason="Explicit candidate",
         )

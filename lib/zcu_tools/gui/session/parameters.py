@@ -23,7 +23,7 @@ from zcu_tools.gui.session.context_types import (
     FileRevision,
 )
 from zcu_tools.resources.context.library import (
-    LIBRARY_PARTITIONS,
+    MODULE_LIBRARY_VERSION_TEXT,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -186,7 +186,7 @@ class DocumentSetCapture:
             library=LibrarySnapshot(
                 ModuleLibraryDocument(
                     format="zcu.module-library",
-                    format_version="2.0",
+                    format_version=MODULE_LIBRARY_VERSION_TEXT,
                 )
             ),
             target=None,
@@ -480,9 +480,10 @@ class DocumentSetCapture:
             return self._aliases.resolve_value(alias, self._point)
 
     def library_key(self, path: str) -> str:
-        """Resolve a three-segment library root or a point module slot.
+        """Resolve a component.name library key or a point module slot.
 
-        Direct roots need not exist. Slots must contain a valid string root;
+        path is Q1.pi_amp, Q1.module.x180 or the same with an $alias prefix.
+        Direct keys need not exist. Slots must hold the key of an existing entry;
         absent/null or dangling slots raise ModuleSlotError naming the slot path.
         Unexpected source failures propagate unchanged. Bad syntax,
         nonstring references, and role/collision errors remain explicit.
@@ -499,26 +500,23 @@ class DocumentSetCapture:
                 raise ValueError(f"Module slot must hold a library key: {path!r}")
             resolved = self.resolve_path(reference.value)
             parts = resolved.split(".")
-        if (
-            len(parts) != 3
-            or parts[0] == "general"
-            or parts[1] not in LIBRARY_PARTITIONS
-        ):
-            raise ValueError(f"Expected a library root: {path!r}")
-        kind = "waveform" if parts[1] == "waveforms" else "module"
+        if parts[0] == "general":
+            raise ValueError(f"Expected a library key: {path!r}")
         try:
-            self.library.entry_value(resolved, kind=kind)
+            kind = self.library.entry_kind(resolved)
         except KeyError as cause:
             if is_slot:
                 raise ModuleSlotError(f"Dangling module slot: {path!r}") from cause
-            # Direct roots are valid keys even before an entry is created.
+            # Direct keys are valid even before an entry is created.
+            return resolved
+        self.library.entry_value(resolved, kind=kind)
         return resolved
 
     def has_library_key(self, path: str) -> bool:
-        """Test a captured library root or module slot without materializing it.
+        """Test a captured library key or module slot without materializing it.
 
         path uses the same direct-key, slot and $alias grammar as library_key.
-        Missing roots, unset/dangling slots and missing/unbound aliases return
+        Missing entries, unset/dangling slots and missing/unbound aliases return
         False. Invalid syntax, other alias errors and source failures propagate.
         The fixed point/library are never refreshed, changed or expanded.
         """
@@ -533,26 +531,26 @@ class DocumentSetCapture:
             ):
                 return False
             raise
-        kind = "waveform" if key.split(".")[1] == "waveforms" else "module"
         try:
-            self.library.entry_value(key, kind=kind)
+            self.library.entry_kind(key)
         except KeyError:
             return False
         return True
 
-    def _library_path(self, resolved: str) -> str | None:
+    def _slot_value_path(self, resolved: str) -> str | None:
+        """Return the library path behind component.module.slot.field, or None."""
         parts = resolved.split(".")
-        if len(parts) < 2 or parts[0] == "general":
+        if parts[0] == "general" or len(parts) <= 3 or parts[1] != "module":
             return None
-        if parts[1] in LIBRARY_PARTITIONS:
-            return resolved
-        if parts[1] == "module" and len(parts) > 3:
-            root = self.library_key(".".join(parts[:3]))
-            return ".".join([root, *parts[3:]])
-        return None
+        key = self.library_key(".".join(parts[:3]))
+        return ".".join([key, *parts[3:]])
 
     def lookup(self, path: str) -> DocumentValue:
-        """Read a fixed name or point/library value, preserving explicit null.
+        """Read a fixed name, point value or field behind a module slot.
+
+        Explicit null is preserved. Library entries are readable only through a
+        slot, as in $qubit.module.x180.gain; $qubit.pi_amp.gain names a missing
+        point value.
 
         Bare $alias returns a scalar name or ordered name list without catalog
         validation. Missing/unbound rows (including []) and invalid list elements
@@ -567,7 +565,7 @@ class DocumentSetCapture:
         if path.startswith("$") and "." not in path:
             return self._alias_lookup(path)
         resolved = self.resolve_path(path)
-        library_path = self._library_path(resolved)
+        library_path = self._slot_value_path(resolved)
         if library_path is not None:
             return self.library.lookup(library_path)
         return self._point_value(resolved)
@@ -591,8 +589,9 @@ class DocumentSetCapture:
         """Read only point/general values, without materialization or asset I/O.
 
         Missing leaves return present=False; explicit null is present=True.
-        Library partitions and module-slot namespaces, including their roots,
-        raise InvalidInputError with reason_code parameter_path_not_readable.
+        The module-slot namespace, including its root, raises InvalidInputError
+        with reason_code parameter_path_not_readable. Library keys are not point
+        values, so they return present=False.
         Bare $alias returns its fixed scalar name or ordered name list. Missing
         or unbound aliases (including []) raise RoleResolutionError. Dotted alias
         paths require a scalar name. Malformed $ paths raise InvalidInputError
@@ -603,11 +602,7 @@ class DocumentSetCapture:
             return self._alias_lookup(path)
         resolved = self.resolve_path(path)
         parts = resolved.split(".")
-        if (
-            len(parts) > 1
-            and parts[0] != "general"
-            and parts[1] in (*LIBRARY_PARTITIONS, "module")
-        ):
+        if len(parts) > 1 and parts[0] != "general" and parts[1] == "module":
             raise InvalidInputError(
                 f"Parameter path is not point-readable: {path!r}",
                 reason_code="parameter_path_not_readable",

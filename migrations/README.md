@@ -10,6 +10,7 @@
 | Native 舊文件檔名 | [`upgrade_parameters.py` 的 filenames 範圍](../docs/parameter-upgrades.md#先改檔名再升級內容) | 備份後改名，檔案 bytes 不變；新舊並存時拒絕。 |
 | Native 舊或未標版 component YAML | [Component flux 升級](../docs/flux-migration.md) | 依證據分類，再升為目前 v3；不補 records。 |
 | 舊 entry predictor JSON | [參數升級](../docs/parameter-upgrades.md#預覽與套用) | 從 entry 目錄預覽及升級 predictors。 |
+| 2.x 的 `library.yaml` | [`upgrade_library`](#library-條目拿掉分組) | 備份後把整個 entry 的 key 改成 `Q1.pi_amp`，升到 3.0；同名時不改檔。 |
 | Library 2.x module 的頂層 `desc` | [`migrate_module_desc`](#module-描述--metadata) | 備份後搬到 `metadata.desc`；衝突項不改。 |
 | 歷史匯入只用 run ID 命名的目錄 | [Run 目錄改名](../docs/storage-format-history/2026-12-14-legacy-run-names.md#預覽與套用) | 重命名一個 Database entry 下的舊 run；檔案與匯入報告不變。 |
 | v2 或未標版 Fluxdep spectrum collection HDF5 | [Spectrum collection 升級](../docs/storage-format-history/fluxdep-spectrums-v3.md#離線升級) | 備份原檔並替換成已驗證的 v3。 |
@@ -30,7 +31,27 @@
 
 [`migration_experiments.py`](migration_experiments.py) 固定歷史 Labber 宣告，不以現行 Labber 匯出選集推導。Mux Ramsey／Echo 依原 Tone 順序將實際 detune 寫入 `docs/run_values`，原 carrier log 仍保全，typed Load 的 carrier 取歷史 cfg。沒有實際 detune 的單 qubit Ramsey／Echo 寫 null，不代入名目值。MIST gain 的歷史單 log 與只可原樣保全的身分見 [Native 歷史證據](storage_migration/README.md#native-歷史證據)。[ADR-0063〈設定快照與 Acquired 事實〉](../docs/adr/0063-persistence-ownership.md#設定快照與-acquired-事實)說明哪些歷史值不能補造。
 
+## Library 條目拿掉分組
+
+程式只開 3.0 的 `library.yaml`。先關閉使用這個 entry 的 GUI 和 notebook，再從 checkout 根目錄傳入 entry 目錄預覽：
+
+```bash
+uv run --directory . --no-sync -- python -m migrations.upgrade_library /path/to/result/device
+```
+
+工具處理 entry 與每個 point 的 `library.yaml` 和 `parameters.yaml`，列出改名的條目、條目之間的引用，以及 module slot 存的 key。Metadata、tone label、arb 資產名稱和參數的 `ext` 不改。核對後加 `--apply`，工具先備份每個檔再替換，備份遵守[資料專案的備份位置規則](../docs/parameter-upgrades.md#備份位置)；自己指定 `--backup-root` 時，用 `*-backup` 名稱才能重跑。分組第一筆條目上方的 YAML 註解不會帶到新檔，備份裡還有。
+
+下列情況會列出位置，整個 entry 都不改：
+
+- **同名。** `Q1.pulses.flat` 和 `Q1.waveforms.flat` 都會變成 `Q1.flat`。用 `--rename Q1.waveforms.flat=Q1.flat_wave` 指定其中一個的新名稱，引用一起改。這個選項可重複，套用到 global 與所有 point。
+- **指向不明的 slot。** Slot 寫 `$qubit.readout.pi`，但 library 有另一組的同名條目 `Q1.pulses.pi`。工具不讀 alias 表，無法確定拿掉分組後指的是誰。把 slot 改成寫元件名稱再重跑。
+- **舊描述。** Module 還有頂層 `desc`。先做下一節的 metadata 搬移，再升級。
+
+各檔依序替換。中途寫入失敗時，用同一條指令重跑，會接著改剩下的檔。已經是 3.0 的 entry 不改檔。回傳碼見 [`upgrade_library.main`](upgrade_library.py)。格式差異與舊 Run 的處理見[格式歷程](../docs/storage-format-history/2026-12-24-library-names.md)。
+
 ## Module 描述 → metadata
+
+這個工具只接受 2.x 檔，要在[升級到 3.0](#library-條目拿掉分組) 之前執行。
 
 從 checkout 根目錄傳入要預覽的 `library.yaml`，可列多份 global 或 point 檔，工具不掃目錄。
 

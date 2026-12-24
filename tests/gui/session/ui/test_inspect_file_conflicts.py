@@ -92,10 +92,10 @@ def conflict_ui(
     point.add_component("Q1", kind="fake/drive/a", rate=4300.0)
     entry.parameters().add_component("Q1", kind="fake/drive/a", rate=1200.0)
     with entry.library("point").edit() as draft:
-        draft.set_waveform("Q1.waveforms.flat", ConstWaveformCfg(length=0.1))
+        draft.set_waveform("Q1.flat", ConstWaveformCfg(length=0.1))
     if request.param == "entry-library":
         with entry.library().edit() as draft:
-            draft.set_waveform("Q1.waveforms.flat", ConstWaveformCfg(length=0.1))
+            draft.set_waveform("Q1.flat", ConstWaveformCfg(length=0.1))
     second = entry.new_point("second")
     with second.edit() as draft:
         draft.set("Q1.rate", 5300.0)
@@ -155,9 +155,7 @@ def _select_entry_file(ui: ComponentDriver, document: str, evidence: Path) -> No
             object_name="inspect.parameters.filter", value="Q1.rate", commit=False
         )
     else:
-        ui.select_tree_row(
-            ("waveforms", "Q1", "waveforms", "flat"), object_name="inspect.library"
-        )
+        ui.select_tree_row(("waveforms", "Q1", "flat"), object_name="inspect.library")
 
 
 def _entry_value(ui: ComponentDriver, document: str) -> str:
@@ -266,9 +264,7 @@ def test_inactive_entry_reload_preserves_dirty_baseline(conflict_ui) -> None:
 def test_library_source_publication_preserves_unsubmitted_text(conflict_ui) -> None:
     ui, path, evidence, source, _ = conflict_ui
     ui.select_tab("Modules")
-    ui.select_tree_row(
-        ("waveforms", "Q1", "waveforms", "flat"), object_name="inspect.library"
-    )
+    ui.select_tree_row(("waveforms", "Q1", "flat"), object_name="inspect.library")
     ui.enter_text(object_name="form.input.length", value="0.4", commit=False)
     candidate = path.read_text().replace("0.1", "0.7")
     path.write_text(candidate)
@@ -284,13 +280,9 @@ def test_library_source_publication_preserves_unsubmitted_text(conflict_ui) -> N
 def test_library_keep_cannot_rebase_stale_draft(conflict_ui) -> None:
     ui, path, evidence, *_ = conflict_ui
     ui.select_tab("Modules")
-    ui.select_tree_row(
-        ("waveforms", "Q1", "waveforms", "flat"), object_name="inspect.library"
-    )
-    ui.enter_text(
-        object_name="inspect.entry.name", value="Q1.waveforms.draft", commit=False
-    )
-    assert ui.text_input(object_name="inspect.entry.name").text == "Q1.waveforms.draft"
+    ui.select_tree_row(("waveforms", "Q1", "flat"), object_name="inspect.library")
+    ui.enter_text(object_name="inspect.entry.name", value="Q1.draft", commit=False)
+    assert ui.text_input(object_name="inspect.entry.name").text == "Q1.draft"
     ui.screenshot(evidence / "01-draft.png")
     path.write_text(path.read_text().replace("0.1", "0.7"))
     ui.press_key(Qt.Key.Key_Return, object_name="inspect.entry.name")
@@ -299,10 +291,10 @@ def test_library_keep_cannot_rebase_stale_draft(conflict_ui) -> None:
     ui.click(object_name="inspect.library.sync.keep")
     ui.press_key(Qt.Key.Key_Return, object_name="inspect.entry.name")
     assert ui.observe(object_name="inspect.library.sync.message").visible
-    assert ui.text_input(object_name="inspect.entry.name").text == "Q1.waveforms.draft"
+    assert ui.text_input(object_name="inspect.entry.name").text == "Q1.draft"
     ui.screenshot(evidence / "03-keep-rejected.png")
     ui.click(object_name="inspect.library.sync.reload")
-    assert ui.text_input(object_name="inspect.entry.name").text == "Q1.waveforms.flat"
+    assert ui.text_input(object_name="inspect.entry.name").text == "Q1.flat"
     assert "0.7" in ui.text_input(object_name="form.input.length").text
     ui.screenshot(evidence / "04-reloaded.png")
 
@@ -650,12 +642,8 @@ def test_source_publications_keep_visible_drafts_until_valid_reload(
         )
     elif document == "library":
         ui.select_tab("Modules")
-        ui.select_tree_row(
-            ("waveforms", "Q1", "waveforms", "flat"), object_name="inspect.library"
-        )
-        ui.enter_text(
-            object_name="inspect.entry.name", value="Q1.waveforms.draft", commit=False
-        )
+        ui.select_tree_row(("waveforms", "Q1", "flat"), object_name="inspect.library")
+        ui.enter_text(object_name="inspect.entry.name", value="Q1.draft", commit=False)
     else:
         ui.select_tab("Aliases")
         ui.click(object_name="inspect.aliases.add")
@@ -671,9 +659,7 @@ def test_source_publications_keep_visible_drafts_until_valid_reload(
         ui.press_key(Qt.Key.Key_Return)
         assert ui.observe(object_name="component_error").text
     elif document == "library":
-        assert (
-            ui.text_input(object_name="inspect.entry.name").text == "Q1.waveforms.draft"
-        )
+        assert ui.text_input(object_name="inspect.entry.name").text == "Q1.draft"
         ui.press_key(Qt.Key.Key_Return, object_name="inspect.entry.name")
     else:
         assert ui.focused_input().text == "draft"
@@ -694,9 +680,7 @@ def test_source_publications_keep_visible_drafts_until_valid_reload(
             for row in ui.visible().tree_rows
         )
     elif document == "library":
-        assert (
-            ui.text_input(object_name="inspect.entry.name").text == "Q1.waveforms.flat"
-        )
+        assert ui.text_input(object_name="inspect.entry.name").text == "Q1.flat"
     else:
         assert ui.table_rows(object_name="inspect.aliases.table")[0].columns[:2] == (
             "external",

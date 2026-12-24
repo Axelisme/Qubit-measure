@@ -33,25 +33,23 @@ def gate_library(path: Path, *, posts: tuple[float, float]) -> ModuleLibrary:
     YAML().dump(
         {
             "format": "zcu.module-library",
-            "format_version": "2.1",
+            "format_version": "3.0",
             "components": {
                 "coupler": {
-                    "gates": {
-                        "cz": {
-                            "type": "gate/cz",
-                            "qubit1": "Q1",
-                            "qubit2": "Q2",
-                            "pulse_qubit1": first,
-                            "pulse_qubit2": {
-                                **first,
-                                "ch": 1,
-                                "phase": 61.0,
-                                "post_delay": posts[1],
-                            },
-                            "correction_qubit1_deg": 30.0,
-                            "correction_qubit2_deg": -12.0,
-                        }
-                    },
+                    "cz": {
+                        "type": "gate/cz",
+                        "qubit1": "Q1",
+                        "qubit2": "Q2",
+                        "pulse_qubit1": first,
+                        "pulse_qubit2": {
+                            **first,
+                            "ch": 1,
+                            "phase": 61.0,
+                            "post_delay": posts[1],
+                        },
+                        "correction_qubit1_deg": 30.0,
+                        "correction_qubit2_deg": -12.0,
+                    }
                 }
             },
         },
@@ -66,7 +64,7 @@ def test_persisted_cz_pulses_share_an_origin_and_join_at_the_later_end(
 ) -> None:
     snapshot = gate_library(tmp_path / "library.yaml", posts=posts).snapshot()
     cfg = ModuleCfgFactory.from_core(
-        snapshot.get_module("coupler.gates.cz"), context=snapshot.validation_context()
+        snapshot.get_module("coupler.cz"), context=snapshot.validation_context()
     )
     builder = TimelineBuilder(
         load_soccfg(2, 1), reps=1, initial_delay=0, relax_delay=0.02
@@ -164,7 +162,7 @@ def test_native_cz_retains_missing_arb_path_but_cannot_play_it(tmp_path: Path) -
 def test_cz_playback_knobs_set_both_lines_or_the_named_gain(tmp_path: Path) -> None:
     snapshot = gate_library(tmp_path / "library.yaml", posts=(0.0, 0.0)).snapshot()
     cfg = ModuleCfgFactory.from_core(
-        snapshot.get_module("coupler.gates.cz"), context=snapshot.validation_context()
+        snapshot.get_module("coupler.cz"), context=snapshot.validation_context()
     )
     cfg.set_param("freq", QickSweep1D("scan", 900.0, 1000.0))
     cfg.set_param("length", QickSweep1D("scan", 0.101, 0.201))

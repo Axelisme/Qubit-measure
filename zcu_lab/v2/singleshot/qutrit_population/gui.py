@@ -17,6 +17,7 @@ from zcu_tools.gui.app.measure.adapter import (
 )
 from zcu_tools.gui.app.measure.writeback import calibrated_module_writeback
 from zcu_tools.plotting.plots import Plots
+from zcu_tools.resources.context.library import LibraryFormatError
 
 from .core import QutritPopulationCfg, QutritPopulationExp, QutritPopulationResult
 from .form import make_form
@@ -72,6 +73,8 @@ def _writeback(
             description="Qutrit g/e/f centers and preparation-label training confusion",
             field_updates={"classifier": classifier},
         )
+    except LibraryFormatError:
+        raise  # The GUI keeps the analysis and shows why writeback is unavailable.
     except ValueError as error:
         raise ValueError(
             f"Qutrit calibration cannot update the captured readout: {error}. {instruction}"

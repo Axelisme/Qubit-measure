@@ -117,7 +117,7 @@ def _get_writeback_items(
     Missing capture returns no items. Captured bindings must match any source
     cfg names/count; errors propagate. Partial/nonfinite rows and failed fits
     produce no calibration items. Pulse proposals copy source cfg only, never
-    current library values. Fitted lengths go to qubit.pulses.pi_len/pi2_len;
+    current library values. Fitted lengths go to qubit.pi_len/pi2_len;
     module.x180/x90 proposals point to those keys. This method neither writes
     nor applies proposals.
     """
@@ -156,7 +156,7 @@ def _get_writeback_items(
             ("pi_len", "x180", outcome.pi_len, "Pi pulse"),
             ("pi2_len", "x90", outcome.pi2_len, "Pi/2 pulse"),
         ):
-            target = f"{qubit}.pulses.{suffix}"
+            target = f"{qubit}.{suffix}"
             row_items.append(
                 module_writeback(
                     pulse,

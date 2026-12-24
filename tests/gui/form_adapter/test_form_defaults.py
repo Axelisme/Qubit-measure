@@ -29,7 +29,6 @@ from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.program.v2.modules import BathResetCfg, PulseCfg, PulseReadoutCfg
 from zcu_tools.program.v2.modules import ConstWaveformCfg as NativeConstWaveformCfg
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -110,8 +109,8 @@ def environment() -> FormEnv:
     library = LibrarySnapshot(
         ModuleLibraryDocument(
             format="zcu.module-library",
-            format_version="2.0",
-            components={"Q": ComponentLibrary(pulses={"probe": pulse})},
+            format_version="3.0",
+            components={"Q": {"probe": pulse}},
         )
     )
     parameters = DocumentSetCapture(
@@ -146,12 +145,10 @@ def bound_form(node: Slot | Template) -> Form[Core]:
 )
 def test_slot_resolution_ref_copy_or_invalid(scenario: str) -> None:
     node = (
-        Slot("Q.pulses.probe", copy=scenario == "copy")
+        Slot("Q.probe", copy=scenario == "copy")
         if scenario in {"key", "copy"}
         else Slot(
-            "$unbound.module.probe"
-            if scenario.startswith("unbound")
-            else "Q.pulses.missing",
+            "$unbound.module.probe" if scenario.startswith("unbound") else "Q.missing",
         )
     )
     form = bound_form(node)
@@ -170,7 +167,7 @@ def test_slot_resolution_ref_copy_or_invalid(scenario: str) -> None:
     assert isinstance(probe, dict)
     assert probe["kind"] == ("ref" if scenario == "key" else "inline")
     if scenario == "key":
-        assert probe["name"] == "Q.pulses.probe"
+        assert probe["name"] == "Q.probe"
 
 
 def test_template_required_nested_defaults_omit_none() -> None:
@@ -192,14 +189,14 @@ def test_template_required_nested_defaults_omit_none() -> None:
 
 
 def test_copy_command_does_not_reapply_initial_set() -> None:
-    form = bound_form(Slot("Q.pulses.probe", copy=True, set={"gain": 0.8}))
+    form = bound_form(Slot("Q.probe", copy=True, set={"gain": 0.8}))
     env = environment()
     state = FormState(form.default_input(env))
     value = state.result(env)
     assert not isinstance(value, FormErrors), value
     initial = form.to_cfg(value, env)
     assert isinstance(initial, Core) and initial.probe.gain == 0.8
-    state.select(("probe",), {"kind": "ref", "name": "Q.pulses.probe"}, env)
+    state.select(("probe",), {"kind": "ref", "name": "Q.probe"}, env)
     state.run_command(("probe",), "to_inline", env)
     value = state.result(env)
     assert not isinstance(value, FormErrors), value
@@ -211,9 +208,7 @@ def test_copy_command_does_not_reapply_initial_set() -> None:
 def test_root_slot_expression_overrides_require_input(
     expression: str,
 ) -> None:
-    form = bound_form(
-        Slot("Q.pulses.probe", copy=True, set={"phase": Expr(expression)})
-    )
+    form = bound_form(Slot("Q.probe", copy=True, set={"phase": Expr(expression)}))
     env = environment()
     state = FormState(form.default_input(env))
     result = state.result(env)
@@ -228,7 +223,7 @@ def test_root_slot_expression_overrides_require_input(
     if isinstance(cfg, FormErrors):
         pytest.fail(str(cfg.messages))
     assert cfg.probe.phase == (6 if expression == "2 * 3" else 4)
-    control = bound_form(Slot("Q.pulses.probe", copy=True))
+    control = bound_form(Slot("Q.probe", copy=True))
     control_result = FormState(control.default_input(env)).result(env)
     if isinstance(control_result, FormErrors):
         pytest.fail(str(control_result.messages))
@@ -309,13 +304,13 @@ def test_seed_metadata_returns_new_form_and_later_call_replaces_metadata() -> No
 def test_seed_diagnostics_preserve_slot_origin_without_inventing_calibration(
     copy: bool,
 ) -> None:
-    form = bound_form(Slot("Q.pulses.probe", copy=copy))
+    form = bound_form(Slot("Q.probe", copy=copy))
     assert callable(getattr(form, "diagnostics", None)), "Forms need source diagnostics"
     env = environment()
     input = form.default_input(env)
     rows = {row.path: row for row in form.diagnostics(input, env, None)}
     row = rows[("probe", "module", "gain") if copy else ("probe",)]
-    assert row.seed_source == "Q.pulses.probe"
+    assert row.seed_source == "Q.probe"
     assert row.seed_status == "available"
     assert row.uncalibrated is None
     assert input.data == form.default_input(env).data
@@ -360,7 +355,7 @@ def test_default_none_module_is_explicit_and_selectable(
     class NestedCore(ConfigBase):
         modules: OptionalCore
 
-    tree = {"probe": Slot("Q.pulses.missing")} if missing_slot else {}
+    tree = {"probe": Slot("Q.missing")} if missing_slot else {}
     form = Form(NestedCore, {"modules": tree}) if nested else Form(OptionalCore, tree)
     env = environment()
     state = FormState(form.default_input(env))
@@ -380,7 +375,7 @@ def test_default_none_module_is_explicit_and_selectable(
     assert cfg == (NestedCore(modules=OptionalCore()) if nested else OptionalCore())
 
     # Disabling is only an initial choice; a captured module remains selectable.
-    state.write({path: {"kind": "ref", "name": "Q.pulses.probe"}}, env)
+    state.write({path: {"kind": "ref", "name": "Q.probe"}}, env)
     value = state.result(env)
     if isinstance(value, FormErrors):
         pytest.fail(str(value.messages))
@@ -394,8 +389,8 @@ def test_default_none_module_is_explicit_and_selectable(
 @pytest.mark.parametrize(
     "node",
     [
-        Slot("Q.pulses.probe"),
-        Slot("Q.pulses.probe", copy=True),
+        Slot("Q.probe"),
+        Slot("Q.probe", copy=True),
         Template("pulse"),
     ],
     ids=["key", "copy", "template"],
@@ -456,17 +451,15 @@ class ResetCore(ConfigBase):
     reset: BathResetCfg
 
 
-@pytest.mark.parametrize(
-    "path", ["Q.pulses.probe", "Q.pulses.missing", "$unbound.module.probe"]
-)
+@pytest.mark.parametrize("path", ["Q.probe", "Q.missing", "$unbound.module.probe"])
 def test_template_nested_slot_is_direct_key_or_unfilled_invalid(path: str) -> None:
     catalog = {
         "reset": TemplateDef(
             BathResetSpec,
             "Reset",
             {
-                "cavity_tone_cfg": Slot("Q.pulses.probe"),
-                "qubit_tone_cfg": Slot("Q.pulses.probe"),
+                "cavity_tone_cfg": Slot("Q.probe"),
+                "qubit_tone_cfg": Slot("Q.probe"),
             },
         )
     }
@@ -475,7 +468,7 @@ def test_template_nested_slot_is_direct_key_or_unfilled_invalid(path: str) -> No
     env = environment()
     state = FormState(form.default_input(env))
     value = state.result(env)
-    if path != "Q.pulses.probe":
+    if path != "Q.probe":
         assert isinstance(value, FormErrors)
         assert any(
             error[:3] == ("reset", "module", "pi2_cfg") for error in value.messages
@@ -487,7 +480,7 @@ def test_template_nested_slot_is_direct_key_or_unfilled_invalid(path: str) -> No
     module = reset["module"]
     assert isinstance(module, dict) and module["pi2_cfg"] == {
         "kind": "ref",
-        "name": "Q.pulses.probe",
+        "name": "Q.probe",
     }
     cfg = form.to_cfg(value, env)
     assert isinstance(cfg, ResetCore), cfg
@@ -731,7 +724,7 @@ def nested_copy_env(*, inline: bool = False) -> FormEnv:
             "freq": 100,
             "gain": 0.5,
             "waveform": (
-                {"style": "const", "length": 0.04} if inline else "Q.waveforms.envelope"
+                {"style": "const", "length": 0.04} if inline else "Q.envelope"
             ),
         }
     )
@@ -739,19 +732,17 @@ def nested_copy_env(*, inline: bool = False) -> FormEnv:
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
+                format_version="3.0",
                 components={
-                    "Q": ComponentLibrary(
-                        pulses={"probe": pulse},
-                        waveforms={"envelope": ConstWaveformCfg(length=0.04)},
-                        reset={
-                            "bath": BathResetSpec(
-                                cavity_tone_cfg="Q.pulses.probe",
-                                qubit_tone_cfg="Q.pulses.probe",
-                                pi2_cfg="Q.pulses.probe",
-                            )
-                        },
-                    )
+                    "Q": {
+                        "probe": pulse,
+                        "envelope": ConstWaveformCfg(length=0.04),
+                        "bath": BathResetSpec(
+                            cavity_tone_cfg="Q.probe",
+                            qubit_tone_cfg="Q.probe",
+                            pi2_cfg="Q.probe",
+                        ),
+                    }
                 },
             )
         )
@@ -767,7 +758,7 @@ def test_hidden_module_seeds_supply_literals_at_dotted_spec_paths(
     node = (
         Template("pulse", set=overrides)
         if placement == "template"
-        else Slot("Q.pulses.probe", copy=True, set=overrides)
+        else Slot("Q.probe", copy=True, set=overrides)
     )
     form = bound_form(node)
     state = FormState(form.default_input(env))
@@ -792,7 +783,7 @@ def test_hidden_module_fill_does_not_bypass_spec_validation(placement: str) -> N
     node = (
         Template("pulse", set={"freq": Hidden("not numeric")})
         if placement == "template"
-        else Slot("Q.pulses.probe", copy=True, set={"freq": Hidden("not numeric")})
+        else Slot("Q.probe", copy=True, set={"freq": Hidden("not numeric")})
     )
     form = bound_form(node)
     result = FormState(form.default_input(env)).result(env)
@@ -827,19 +818,19 @@ def test_slot_copy_overrides_child_without_changing_captured_source(
     assert env.library is not None
     original = env.library.document()
     form = bound_form(
-        Slot("Q.pulses.probe", copy=True, set={"waveform.length": 0.03, "gain": 0.7})
+        Slot("Q.probe", copy=True, set={"waveform.length": 0.03, "gain": 0.7})
     )
     state = FormState(form.default_input(env))
     cfg = configured(form, state, env)
     assert cfg.probe.waveform.length == 0.03
     assert cfg.probe.gain == 0.7
     assert env.library.document() == original
-    assert env.library.waveform_spec("Q.waveforms.envelope").length == 0.04
+    assert env.library.waveform_spec("Q.envelope").length == 0.04
 
     # An installed copy remains detached even when a host supplies a later capture.
     later = FormEnv(
         library=env.library.replaced_waveform(
-            "Q.waveforms.envelope", ConstWaveformCfg(length=0.9)
+            "Q.envelope", ConstWaveformCfg(length=0.9)
         )
     )
     assert configured(form, state, later).probe.waveform.length == 0.03
@@ -856,11 +847,7 @@ def test_slot_copy_expands_only_the_overridden_reference_path(placement: str) ->
     if placement == "root-slot":
         form = Form(
             ResetCore,
-            {
-                "reset": Slot(
-                    "Q.reset.bath", copy=True, set={"pi2_cfg.waveform.length": 0.03}
-                )
-            },
+            {"reset": Slot("Q.bath", copy=True, set={"pi2_cfg.waveform.length": 0.03})},
         )
         catalog: dict[str, TemplateDef] = {}
     else:
@@ -870,10 +857,10 @@ def test_slot_copy_expands_only_the_overridden_reference_path(placement: str) ->
                 BathResetSpec,
                 "Reset",
                 {
-                    "cavity_tone_cfg": Slot("Q.pulses.probe"),
-                    "qubit_tone_cfg": Slot("Q.pulses.probe"),
+                    "cavity_tone_cfg": Slot("Q.probe"),
+                    "qubit_tone_cfg": Slot("Q.probe"),
                     "pi2_cfg": Slot(
-                        "Q.pulses.probe", copy=True, set={"waveform.length": 0.03}
+                        "Q.probe", copy=True, set={"waveform.length": 0.03}
                     ),
                 },
             )
@@ -881,8 +868,8 @@ def test_slot_copy_expands_only_the_overridden_reference_path(placement: str) ->
     form.bind_templates(catalog, adapter="synthetic-copy")
     state = FormState(form.default_input(env))
     reset = input_object(input_object(state.input.data["reset"])["module"])
-    assert reset["cavity_tone_cfg"] == {"kind": "ref", "name": "Q.pulses.probe"}
-    assert reset["qubit_tone_cfg"] == {"kind": "ref", "name": "Q.pulses.probe"}
+    assert reset["cavity_tone_cfg"] == {"kind": "ref", "name": "Q.probe"}
+    assert reset["qubit_tone_cfg"] == {"kind": "ref", "name": "Q.probe"}
     pi2 = input_object(input_object(reset["pi2_cfg"])["module"])
     assert pi2["waveform"] == {
         "kind": "inline",
@@ -898,7 +885,7 @@ def test_slot_copy_expands_only_the_overridden_reference_path(placement: str) ->
 @pytest.mark.parametrize("inline", [False, True], ids=["captured-key", "inline-child"])
 def test_slot_copy_none_child_override_requires_manual_value(inline: bool) -> None:
     env = nested_copy_env(inline=inline)
-    form = bound_form(Slot("Q.pulses.probe", copy=True, set={"waveform.length": None}))
+    form = bound_form(Slot("Q.probe", copy=True, set={"waveform.length": None}))
     state = FormState(form.default_input(env))
     path = ("probe", "module", "waveform", "module", "length")
     result = state.result(env)
@@ -924,7 +911,7 @@ class FailedChildLibrary(LibrarySnapshot):
         (
             "wrong-namespace",
             ValueError,
-            "Library kind 'waveform' does not match partition",
+            "Q.probe.*module, not a waveform",
         ),
         ("malformed-self-reference", ValueError, "[Ii]ncompatible.*family"),
         ("source-failure", OSError, "Captured waveform unavailable"),
@@ -936,16 +923,17 @@ def test_slot_copy_child_source_errors_propagate(
     env = nested_copy_env()
     assert env.library is not None
     document = env.library.document()
-    pulse = document.components["Q"].pulses["probe"]
+    pulse = document.components["Q"]["probe"]
+    assert isinstance(pulse, PulseSpec)
     path = "waveform.length"
     if fault == "missing":
-        pulse.waveform = "Q.waveforms.absent"
+        pulse.waveform = "Q.absent"
     elif fault == "wrong-namespace":
-        pulse.waveform = "Q.pulses.probe"
+        pulse.waveform = "Q.probe"
     elif fault == "malformed-self-reference":
         # Valid persistent syntax, but flat_top is not an admissible ramp family.
-        document.components["Q"].waveforms["envelope"] = FlatTopWaveformSpec(
-            length=0.4, raise_waveform="Q.waveforms.envelope"
+        document.components["Q"]["envelope"] = FlatTopWaveformSpec(
+            length=0.4, raise_waveform="Q.envelope"
         )
         path = "waveform.raise_waveform.length"
     library = (
@@ -954,7 +942,7 @@ def test_slot_copy_child_source_errors_propagate(
         else LibrarySnapshot(document)
     )
     original = library.document()
-    form = bound_form(Slot("Q.pulses.probe", copy=True, set={path: 0.03}))
+    form = bound_form(Slot("Q.probe", copy=True, set={path: 0.03}))
     with pytest.raises(error, match=message):
         form.default_input(FormEnv(library=library))
     assert library.document() == original

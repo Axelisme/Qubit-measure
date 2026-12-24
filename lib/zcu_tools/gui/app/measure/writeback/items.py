@@ -64,7 +64,7 @@ class ParameterWriteback(WritebackItem):
 
 @dataclass
 class ModuleWriteback(WritebackItem):
-    """Propose a persistent module Spec for the library root target_name.
+    """Propose a persistent module Spec for the library key target_name.
 
     proposal is a concrete persistent ModuleSpec (pulse, readout or reset);
     child library keys stay keys. The writeback draft edits a Form copy of it,

@@ -53,8 +53,8 @@ class Extra(BaseModel):
 
 
 DRIVE_OPTIONS = (
-    Option("Q1.pulses.pi", "Q1.pulses.pi"),
-    Option("Q1.pulses.pi2", "Q1.pulses.pi2"),
+    Option("Q1.pi", "Q1.pi"),
+    Option("Q1.pi2", "Q1.pi2"),
 )
 
 
@@ -65,7 +65,7 @@ class ReadOnlyForm(FormModel):
     label: str = "probe"
     mode: Literal["fast", "slow"] = "fast"
     flag: bool = False
-    drive: str = "Q1.pulses.pi"
+    drive: str = "Q1.pi"
     section: Section = Field(default_factory=Section)
     extra: Extra | None = None
     phase: Annotated[float, Display(group="Advanced")] = 0.5
@@ -85,7 +85,7 @@ class GroupFirstForm(FormModel):
     label: str = "probe"
     mode: Literal["fast", "slow"] = "fast"
     flag: bool = False
-    drive: str = "Q1.pulses.pi"
+    drive: str = "Q1.pi"
     section: Section = Field(default_factory=Section)
     extra: Extra | None = None
 
@@ -100,7 +100,7 @@ DATA: dict[str, JsonValue] = {
     "label": "probe",
     "mode": "fast",
     "flag": False,
-    "drive": "Q1.pulses.pi",
+    "drive": "Q1.pi",
     "section": {"level": 1.0},
     "extra": None,
     "phase": 0.5,
@@ -376,7 +376,7 @@ def test_enabling_again_restores_every_edit_and_mode_switch(
 
     drive = child(editor, QComboBox, "form.input.drive")
     key_click(drive, Qt.Key.Key_Down)
-    assert state.input.data["drive"] == "Q1.pulses.pi2"
+    assert state.input.data["drive"] == "Q1.pi2"
 
     flag = child(editor, QCheckBox, "form.input.flag")
     click(flag)

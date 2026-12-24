@@ -54,7 +54,7 @@ The error covers shot noise only. Two effects move every scan of the same gate b
 
 ## Next step
 
-If a frequency was found, two rows are proposed. One saves this Run's gate to `$coupler.gates.cz` with both pulses at the new frequency. The other points `$coupler.module.cz` to that gate. Gains, lengths, phases and every other setting are those of this Run's gate. Otherwise nothing is proposed. Select both rows and click **Apply Selected**.
+If a frequency was found, two rows are proposed. One saves this Run's gate to `$coupler.cz` with both pulses at the new frequency. The other points `$coupler.module.cz` to that gate. Gains, lengths, phases and every other setting are those of this Run's gate. Otherwise nothing is proposed. Select both rows and click **Apply Selected**.
 
 A new frequency changes the gain of one full turn, and new gains change the frequency. **Alternate [CZ amplitude](../cz_amplitude/guide.md) and this experiment until neither value changes much.** In Ding's thesis, three rounds were enough.
 

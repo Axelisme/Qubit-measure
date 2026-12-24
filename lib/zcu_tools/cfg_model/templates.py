@@ -61,8 +61,8 @@ class TemplateDef:
     or Expr bodies or Slot nodes. Strings, Expr bodies and Slot paths can contain
     component placeholders; expansion preserves their distinct types. Slot's
     consumer-specific options are retained without expansion or source resolution.
-    ``default_name`` suggests a library entry name; empty means no suggestion,
-    including blanks.
+    ``default_name`` suggests a library key and can contain the same
+    placeholders, as in ``{qubit}.pi_amp``; empty means no suggestion.
 
     Construction copies seeds, rejects invalid module types with TypeError and
     invalid placeholder syntax with ValueError. Paths and seed compatibility
@@ -83,13 +83,14 @@ class TemplateDef:
         object.__setattr__(self, "seeds", MappingProxyType(dict(self.seeds)))
         # Construction and queries share the same seed traversal and syntax checks.
         self.placeholder_names()
+        _placeholder_names(self.default_name)
 
     def placeholder_names(self) -> frozenset[str]:
         """Return the binding names needed by expanded_seeds, without expansion.
 
         Names come from string seeds, Expr bodies and Slot paths, including
-        nested format specs. Escaped braces and consumer-specific Slot options
-        contribute no names. This does not resolve aliases, read sources or
+        nested format specs. Escaped braces, consumer-specific Slot options and
+        default_name contribute no names. This does not resolve aliases, read sources or
         modify the definition. Invalid placeholder syntax raises ValueError.
         """
         names: set[str] = set()
@@ -101,6 +102,16 @@ class TemplateDef:
             elif isinstance(seed, str):
                 names.update(_placeholder_names(seed))
         return frozenset(names)
+
+    def suggested_key(self, *, bindings: Mapping[str, str]) -> str:
+        """Return default_name with its placeholders replaced from bindings.
+
+        Return an empty string when there is no default_name or bindings lacks
+        one of its placeholders: a suggestion is optional, unlike a seed.
+        """
+        if _placeholder_names(self.default_name) - bindings.keys():
+            return ""
+        return expand_path(self.default_name, bindings=bindings)
 
     def expanded_seeds(
         self,

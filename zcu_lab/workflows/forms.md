@@ -60,7 +60,7 @@ Coherence 的 Plan 初值需要可讀的 qubit alias，在固定 capture 解析 
 
 `common.calibration_modules.resolve_calibration_modules` 集中 Coherence/MIST 的 pi drive、獨立 spectroscopy probe 與 pulse-backed readout 規則。
 兩張 plan 表單的 `probe_pulse` 與 `qub_pulse` 並列，使用同一個 drive 家族 ModuleInputField。
-新表單先引用固定 capture 的 `$qubit.pulses.qub_probe`。沒有時，複製 captured `$qubit.module.x180` 成 inline，設 freq 0 MHz、gain 0.1、waveform.length 5 µs，不改 library 或 pi drive。
+新表單先引用固定 capture 的 `$qubit.qub_probe`。沒有時，複製 captured `$qubit.module.x180` 成 inline，設 freq 0 MHz、gain 0.1、waveform.length 5 µs，不改 library 或 pi drive。
 缺 x180 時 probe 留空必填，不借 Template 或使用者稍後填入的 `qub_pulse`。既有 draft 不重新種值。
 Frequency stage 保留 probe waveform/長度，頻率由 tracker 掃描設定，線寬自適應 gain 從 probe 的 gain 起跑。表單選 recovery 模式；何時重擬合 physical model 見 [校準規則](definitions.md#獨立校準與-point)。Rabi 與下游仍用 `qub_pulse`。
 每次 attempt 的實際 probe gain 照舊存入 `frequency.probe_gains`。

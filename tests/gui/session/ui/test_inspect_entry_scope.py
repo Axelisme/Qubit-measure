@@ -46,7 +46,7 @@ def entry_ui(
         entry.parameters().add_component("Q1", kind="fake/drive/a", rate=1200.0)
         entry.parameters().add_component("Q2", kind="fake/drive/a", rate=6500.0)
         with entry.library().edit() as draft:
-            draft.set_waveform("Q1.waveforms.base", ConstWaveformCfg(length=0.1))
+            draft.set_waveform("Q1.base", ConstWaveformCfg(length=0.1))
         bus = BaseEventBus()
         context = ContextService(
             SessionState(SessionEnv(parameters=None, soc=None, soccfg=None)),
@@ -69,9 +69,9 @@ def entry_ui(
                     "nqz": 1,
                     "freq": 120.0,
                     "gain": 0.3,
-                    "waveform": "{driver}.waveforms.base",
+                    "waveform": "{driver}.base",
                 },
-                default_name="Q1.pulses.created",
+                default_name="Q1.created",
             )
         }
         for _ in range(2):
@@ -119,12 +119,8 @@ def _parameters(ui: ComponentDriver) -> None:
 def _waveform(ui: ComponentDriver) -> None:
     ui.select_tab("Modules")
     ui.choose_option(object_name="inspect.library.destination", value="Global")
-    ui.enter_text(
-        object_name="inspect.library.filter", value="Q1.waveforms.base", commit=False
-    )
-    ui.select_tree_row(
-        ("waveforms", "Q1", "waveforms", "base"), object_name="inspect.library"
-    )
+    ui.enter_text(object_name="inspect.library.filter", value="Q1.base", commit=False)
+    ui.select_tree_row(("waveforms", "Q1", "base"), object_name="inspect.library")
 
 
 def test_entry_destinations_commit_and_notify_clean_inspectors(entry_ui) -> None:
@@ -173,12 +169,12 @@ def test_entry_destinations_commit_and_notify_clean_inspectors(entry_ui) -> None
     assert observer.observe(object_name="form.input.length").text == "0.35"
     ui.click("New")
     ui.screenshot(evidence / "07-new-entry-capture.png")
-    assert ui.observe(object_name="form.input.waveform").text == "Q1.waveforms.base"
+    assert ui.observe(object_name="form.input.waveform").text == "Q1.base"
     assert ui.observe("Create").enabled
     ui.click("Create")
     ui.enter_text(object_name="inspect.library.filter", value="created", commit=False)
     ui.screenshot(evidence / "08-new-entry-saved.png")
-    assert ui.observe(object_name="inspect.entry.name").text == "Q1.pulses.created"
+    assert ui.observe(object_name="inspect.entry.name").text == "Q1.created"
 
     for driver in (ui, observer):
         driver.select_tab("Aliases")

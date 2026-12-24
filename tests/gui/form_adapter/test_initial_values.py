@@ -184,7 +184,7 @@ def test_factory_library_reference_still_requires_captured_source() -> None:
         PulsePlan,
         {},
         initial_values=lambda env, defaults: {
-            "pulse": {"kind": "ref", "name": "Q.pulses.probe"}
+            "pulse": {"kind": "ref", "name": "Q.probe"}
         },
     )
     with pytest.raises(ValueError, match="library"):

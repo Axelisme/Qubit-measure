@@ -14,7 +14,6 @@ from zcu_tools.program.v2.modules.waveform import (
     GaussWaveformCfg,
 )
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -30,7 +29,7 @@ def test_standalone_envelopes_filter_sources_and_materialize_independently() -> 
         option.label for option in unseeded.model.options(env).get(("first",), ())
     ]
     assert labels == [
-        "Q.waveforms.shaped",
+        "Q.shaped",
         "Inline: cosine",
         "Inline: gauss",
         "Inline: drag",
@@ -38,9 +37,7 @@ def test_standalone_envelopes_filter_sources_and_materialize_independently() -> 
     ]
     form = envelope_form()
     state = FormState(form.default_input(env))
-    selected = form.prepare_logical_selection(
-        state.input, ("first",), "Q.waveforms.shaped", env
-    )
+    selected = form.prepare_logical_selection(state.input, ("first",), "Q.shaped", env)
     mixed = form.prepare_logical_selection(
         selected.input, ("second",), "Inline: cosine", env
     )
@@ -64,8 +61,8 @@ def test_standalone_waveform_slot_uses_captured_family(copy: bool) -> None:
     form = Form(
         EnvelopePlan,
         {
-            "first": Slot("Q.waveforms.shaped", copy=copy),
-            "second": Slot("Q.waveforms.shaped"),
+            "first": Slot("Q.shaped", copy=copy),
+            "second": Slot("Q.shaped"),
         },
     )
     env = envelope_env()
@@ -94,12 +91,8 @@ def test_standalone_arb_materializes_path_from_fixed_asset_capture(
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
-                components={
-                    "Q": ComponentLibrary(
-                        waveforms={"sample": CoreArbWaveformCfg(data="asset")}
-                    )
-                },
+                format_version="3.0",
+                components={"Q": {"sample": CoreArbWaveformCfg(data="asset")}},
             ),
             assets=ArbWaveformDatabase.info_at(tmp_path),
         )
@@ -107,8 +100,8 @@ def test_standalone_arb_materializes_path_from_fixed_asset_capture(
     form = Form(
         EnvelopePlan,
         {
-            "first": Slot("Q.waveforms.sample"),
-            "second": Slot("Q.waveforms.sample", copy=True),
+            "first": Slot("Q.sample"),
+            "second": Slot("Q.sample", copy=True),
         },
     )
     state = FormState(form.default_input(env))

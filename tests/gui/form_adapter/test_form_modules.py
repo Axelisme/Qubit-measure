@@ -27,7 +27,6 @@ from zcu_tools.gui.form_adapter import Form, module_form
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.program.v2.modules import CZGateCfg, PulseCfg
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -65,14 +64,14 @@ def test_module_node_readonly_preserves_initial_source_and_subtree(copy: bool) -
     class ReadonlyModule(ConfigBase):
         probe: Annotated[PulseCfg, FieldMeta(readonly=True)]
 
-    form = Form(ReadonlyModule, {"probe": Slot("Q.pulses.probe", copy=copy)})
+    form = Form(ReadonlyModule, {"probe": Slot("Q.probe", copy=copy)})
     env = module_env()
     state = FormState(form.default_input(env))
     before = state.input
     current = before.data["probe"]
     state.write({("probe",): current}, env)
     replacement: JsonValue = (
-        {"kind": "ref", "name": "Q.pulses.probe"}
+        {"kind": "ref", "name": "Q.probe"}
         if copy
         else {"kind": "inline", "module": {"type": "pulse"}}
     )
@@ -94,10 +93,10 @@ def test_generated_module_options_offer_typed_keys_and_single_inline(
     env = module_env()
     options = form.model.options(env).get(("probe",), ())
     assert [option.label for option in options] == (
-        (["None"] if nullable else []) + ["Q.pulses.probe", "Inline"]
+        (["None"] if nullable else []) + ["Q.probe", "Inline"]
     )
-    key = next(option for option in options if option.label == "Q.pulses.probe")
-    assert key.value == {"kind": "ref", "name": "Q.pulses.probe"}
+    key = next(option for option in options if option.label == "Q.probe")
+    assert key.value == {"kind": "ref", "name": "Q.probe"}
     assert key.fields is None
     inline = options[-1]
     assert inline.value == {"kind": "inline", "module": {"type": "pulse"}}
@@ -141,7 +140,7 @@ def test_module_key_command_copies_captured_content_in_one_write() -> None:
     state = FormState(
         FormInput(
             form.model,
-            {"modules": {"probe": {"kind": "ref", "name": "Q.pulses.probe"}}},
+            {"modules": {"probe": {"kind": "ref", "name": "Q.probe"}}},
         )
     )
     target = state.describe(("modules", "probe"), env).target
@@ -168,7 +167,7 @@ def test_module_key_command_copies_captured_content_in_one_write() -> None:
     assert not isinstance(observed, FormErrors), observed
     assert observed.mode == "inline" and observed.value["freq"] == 100.0
     assert env.library is not None
-    assert env.library.module_spec("Q.pulses.probe").metadata == {"fidelity": 0.995}
+    assert env.library.module_spec("Q.probe").metadata == {"fidelity": 0.995}
     assert observed.value.get("metadata", {}) == {}
 
 
@@ -225,7 +224,7 @@ def test_generated_inline_selection_preserves_same_type_draft_and_copies_fixed_r
     env = module_env()
     state = FormState(form.default_input(env))
     options = form.model.options(env).get(("probe",), ())
-    assert [option.label for option in options] == ["Q.pulses.probe", "Inline"]
+    assert [option.label for option in options] == ["Q.probe", "Inline"]
     inline = options[-1]
     assert inline.fields is not None and issubclass(inline.fields, FormModel)
     defaults = inline.fields.defaults(env)
@@ -272,7 +271,7 @@ def test_template_kind_reselection_at_each_depth_is_fresh(depth: int) -> None:
         definition = TemplateDef(
             PulseResetSpec,
             "Reset",
-            {"pulse_cfg": "Q.pulses.probe"}
+            {"pulse_cfg": "Q.probe"}
             if depth == 0
             else {f"pulse_cfg.{path}": value for path, value in pulse_seeds.items()},
         )
@@ -302,7 +301,7 @@ def test_template_kind_reselection_at_each_depth_is_fresh(depth: int) -> None:
 
     leaf = "length" if depth else "pulse_cfg"
     expected: JsonValue = (
-        {"expr": "2 * .2"} if depth else {"kind": "ref", "name": "Q.pulses.probe"}
+        {"expr": "2 * .2"} if depth else {"kind": "ref", "name": "Q.probe"}
     )
     assert current()[leaf] == expected
     state.write({(*path, leaf): 1.7 if depth else {"kind": "inline"}}, env)
@@ -319,7 +318,7 @@ def test_template_kind_reselection_at_each_depth_is_fresh(depth: int) -> None:
     assert current().get(leaf) == (1.7 if depth else expected)
 
 
-@pytest.mark.parametrize("key", ["Q.pulses.gone", "missing.pulses.probe"])
+@pytest.mark.parametrize("key", ["Q.gone", "missing.probe"])
 def test_missing_module_key_reports_captured_library_and_full_key(key: str) -> None:
     form = Form(ModuleCore, {})
     env = module_env()
@@ -345,21 +344,19 @@ def module_env() -> FormEnv:
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
+                format_version="3.0",
                 components={
-                    "Q": ComponentLibrary(
-                        pulses={
-                            "probe": PulseSpec.model_validate(
-                                {
-                                    "ch": 1,
-                                    "nqz": 1,
-                                    "freq": 100,
-                                    "gain": 0.3,
-                                    "waveform": {"style": "const", "length": 0.1},
-                                }
-                            )
-                        }
-                    )
+                    "Q": {
+                        "probe": PulseSpec.model_validate(
+                            {
+                                "ch": 1,
+                                "nqz": 1,
+                                "freq": 100,
+                                "gain": 0.3,
+                                "waveform": {"style": "const", "length": 0.1},
+                            }
+                        )
+                    }
                 },
             )
         )
@@ -371,7 +368,7 @@ def test_generated_module_copy_and_nullable_result(nullable: bool) -> None:
     form = Form(NullableModuleCore if nullable else ModuleSection, {})
     env = module_env()
     state = FormState(
-        FormInput(form.model, {"probe": {"kind": "ref", "name": "Q.pulses.probe"}})
+        FormInput(form.model, {"probe": {"kind": "ref", "name": "Q.probe"}})
     )
     assert not isinstance(state.result(env), FormErrors)
     state.run_command(("probe",), "to_inline", env)
@@ -397,7 +394,7 @@ def test_module_reference_or_inline_materializes_to_native_core(mode: str) -> No
         )
     env = module_env()
     module: JsonValue = (
-        {"kind": "ref", "name": "Q.pulses.probe"}
+        {"kind": "ref", "name": "Q.probe"}
         if mode == "ref"
         else {
             "kind": "inline",
@@ -433,7 +430,7 @@ def test_public_module_read_is_detached_and_field_local(mode: str) -> None:
     form = Form(InvalidDraft, {})
     env = module_env()
     raw: JsonValue = (
-        {"kind": "ref", "name": "Q.pulses.probe"}
+        {"kind": "ref", "name": "Q.probe"}
         if mode == "ref"
         else {
             "kind": "inline",
@@ -457,9 +454,7 @@ def test_public_module_read_is_detached_and_field_local(mode: str) -> None:
     assert not isinstance(observed, FormErrors), observed
     assert observed.value["freq"] == 100.0
     assert observed.mode == ("key" if mode == "ref" else "inline")
-    assert observed.source == (
-        "library:Q.pulses.probe" if mode == "ref" else "modules.probe"
-    )
+    assert observed.source == ("library:Q.probe" if mode == "ref" else "modules.probe")
     observed.value["freq"] = -1.0
     again = form.read_module(input, ("modules", "probe"), env)
     assert not isinstance(again, FormErrors), again
@@ -485,22 +480,20 @@ def stored_env() -> FormEnv:
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
+                format_version="3.0",
                 components={
-                    "Q": ComponentLibrary(
-                        pulses={
-                            "probe": PulseSpec.model_validate(
-                                {
-                                    "ch": 1,
-                                    "nqz": 1,
-                                    "freq": 100,
-                                    "gain": 0.3,
-                                    "metadata": {"fidelity": 0.995},
-                                    "waveform": {"style": "const", "length": 0.1},
-                                }
-                            )
-                        }
-                    )
+                    "Q": {
+                        "probe": PulseSpec.model_validate(
+                            {
+                                "ch": 1,
+                                "nqz": 1,
+                                "freq": 100,
+                                "gain": 0.3,
+                                "metadata": {"fidelity": 0.995},
+                                "waveform": {"style": "const", "length": 0.1},
+                            }
+                        )
+                    }
                 },
             )
         )
@@ -513,7 +506,7 @@ def test_inline_module_rejects_metadata_writes() -> None:
     state = FormState(
         FormInput(
             form.model,
-            {"modules": {"probe": {"kind": "ref", "name": "Q.pulses.probe"}}},
+            {"modules": {"probe": {"kind": "ref", "name": "Q.probe"}}},
         )
     )
     target = state.describe(("modules", "probe"), env).target
@@ -527,10 +520,10 @@ def test_inline_module_rejects_metadata_writes() -> None:
 
 def test_bound_slot_materializes_metadata_without_putting_it_in_form_input() -> None:
     env = stored_env()
-    form = Form(ModuleCore, {"modules": {"probe": Slot("Q.pulses.probe")}})
+    form = Form(ModuleCore, {"modules": {"probe": Slot("Q.probe")}})
     state = FormState(form.default_input(env))
     probe = expect_object(expect_object(state.input.data["modules"])["probe"])
-    assert probe == {"kind": "ref", "name": "Q.pulses.probe"}
+    assert probe == {"kind": "ref", "name": "Q.probe"}
     value = state.result(env)
     assert not isinstance(value, FormErrors), value
     cfg = form.to_cfg(value, env)
@@ -550,14 +543,12 @@ def test_inline_copy_of_library_entry_replaces_unsupported_values_with_defaults(
         state = FormState(
             FormInput(
                 form.model,
-                {"modules": {"probe": {"kind": "ref", "name": "Q.pulses.probe"}}},
+                {"modules": {"probe": {"kind": "ref", "name": "Q.probe"}}},
             )
         )
         state.run_command(("modules", "probe"), "to_inline", env)
     else:
-        form = Form(
-            ModuleCore, {"modules": {"probe": Slot("Q.pulses.probe", copy=True)}}
-        )
+        form = Form(ModuleCore, {"modules": {"probe": Slot("Q.probe", copy=True)}})
         state = FormState(form.default_input(env))
 
     value = state.result(env)
@@ -603,7 +594,7 @@ def test_required_module_branch_switch_uses_blank_defaults(missing: str) -> None
     env = FormEnv() if missing == "library" else module_env()
     # FormInput can preserve an invalid draft; ordinary write rejects missing refs.
     input = FormInput(
-        form.model, {"modules": {"probe": {"kind": "ref", "name": "Q.pulses.missing"}}}
+        form.model, {"modules": {"probe": {"kind": "ref", "name": "Q.missing"}}}
     )
     before = input.data
     state = FormState(input)
@@ -625,7 +616,7 @@ def test_cz_slot_can_convert_the_gate_to_inline_and_edit_both_pulses() -> None:
     class GateComponent(ComponentSchema):
         module: dict[str, str]
 
-    key = "C.gates.cz"
+    key = "C.cz"
     pulse = PulseSpec(
         ch=0, nqz=1, freq=100.0, gain=0.3, waveform=ConstWaveformCfg(length=0.1)
     )
@@ -640,8 +631,8 @@ def test_cz_slot_can_convert_the_gate_to_inline_and_edit_both_pulses() -> None:
     library = LibrarySnapshot(
         ModuleLibraryDocument(
             format="zcu.module-library",
-            format_version="2.1",
-            components={"C": ComponentLibrary(gates={"cz": source})},
+            format_version="3.0",
+            components={"C": {"cz": source}},
         )
     )
     kind = "synthetic/cz-form"
@@ -710,14 +701,14 @@ def test_mux_ref_to_inline_keeps_labels_and_detaches_json_edits() -> None:
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
-                components={"MG": ComponentLibrary(readout={"rf": source})},
+                format_version="3.0",
+                components={"MG": {"rf": source}},
             )
         )
     )
     form = Form(MuxCore, {})
     state = FormState(
-        FormInput(form.model, {"readout": {"kind": "ref", "name": "MG.readout.rf"}})
+        FormInput(form.model, {"readout": {"kind": "ref", "name": "MG.rf"}})
     )
     ref = form.read_module(state.input, ("readout",), env)
     assert not isinstance(ref, FormErrors), ref
@@ -752,4 +743,4 @@ def test_mux_ref_to_inline_keeps_labels_and_detaches_json_edits() -> None:
         (6030.0, "Edited")
     ]
     assert env.library is not None
-    assert env.library.module_spec("MG.readout.rf") == source
+    assert env.library.module_spec("MG.rf") == source

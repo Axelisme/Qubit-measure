@@ -55,7 +55,7 @@ def test_parameter_writeback_valid():
 
 def test_module_writeback_valid():
     # target_name is the apply destination; the proposal is a persistent Spec.
-    proposal = PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.1, waveform="Q1.waveforms.a")
+    proposal = PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.1, waveform="Q1.a")
     item = ModuleWriteback(target_name="pulse_a", description="d", proposal=proposal)
     assert item.target_name == "pulse_a"
     assert item.proposal is proposal

@@ -64,7 +64,7 @@ def inspect_environment(parameters: DocumentSetCapture | None) -> EnvironmentSum
         return EnvironmentSummary(-1.0, None)
     rate = parameters.value("$driver.rate")
     assert isinstance(rate, float)
-    pulse = parameters.library.module_spec("Q1.pulses.pi")
+    pulse = parameters.library.module_spec("Q1.pi")
     assert isinstance(pulse, PulseSpec)
     gain = pulse.gain
     assert isinstance(gain, float)
@@ -136,7 +136,7 @@ def snapshot_controller(
             controller.entry_control.open_entry(EntryRequest("recorded"))
         context.set_module(
             require_target(capture_focus(context)),
-            "Q1.pulses.pi",
+            "Q1.pi",
             PulseSpec(
                 ch=0,
                 nqz=1,

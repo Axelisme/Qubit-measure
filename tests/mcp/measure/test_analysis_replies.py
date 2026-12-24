@@ -244,6 +244,38 @@ def test_analysis_captures_all_owner_writeback_without_live_queries(
     assert client.transport.sent == before
 
 
+def test_tab_analyze_says_why_the_owner_omitted_proposals(tmp_path, clients):
+    def respond(method, params):
+        del params
+        if method == "tab.analyze":
+            return _start_reply({"skip": 1}, [])
+        if method == "operation.await":
+            return {"reason": "completed", "status": "finished"}
+        if method == "tab.get_analyze_result":
+            return _result_reply("analysis", [], {"skip": 1})
+        if method == "tab.save_artifacts":
+            return asdict(analysis_report("analysis"))
+        raise AssertionError(method)
+
+    client = _client(
+        tmp_path,
+        clients,
+        respond,
+        writeback={
+            "has_draft": True,
+            "items": [],
+            "destination_context": {"entry_name": "entry", "point": None},
+            "unavailable_reasons": ["captured library is too old"],
+        },
+    )
+    reply = client.call("tab_analyze", {"tab": "t", "stage": "primary"})
+    assert reply.data["status"] == "finished", reply.data
+    assert reply.data["writeback"]["stages"] == {"primary": []}
+    assert reply.data["writeback"]["unavailable_reasons"] == [
+        "captured library is too old"
+    ]
+
+
 @pytest.mark.parametrize("stage", ["primary", "post"])
 @pytest.mark.parametrize("outcome", ["finished", "failed", "partial"])
 def test_analysis_initial_wait_and_status_share_the_same_summary(

@@ -136,12 +136,12 @@ def test_library_publication_preserves_storage_origin(
     if kind == "module":
         session.control.set_module(
             require_target(original),
-            "Q1.pulses.pi",
-            PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.2, waveform="Q1.waveforms.base"),
+            "Q1.pi",
+            PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.2, waveform="Q1.base"),
         )
     else:
         session.control.set_waveform(
-            require_target(original), "Q1.waveforms.base", ConstWaveformCfg(length=1.0)
+            require_target(original), "Q1.base", ConstWaveformCfg(length=1.0)
         )
     storage = session.control.capture_storage(capture_focus(session.control))
     assert storage == session.control.capture_storage(original)

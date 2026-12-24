@@ -77,7 +77,7 @@ class OvernightPlanForm(FormModel):
 
     @classmethod
     def choices(cls, env: FormEnv) -> Mapping[FormPath, tuple[JsonValue, ...]]:
-        """Offer captured pulse/readout module roots, without materialization or I/O."""
+        """Offer captured pulse/readout module keys, without materialization or I/O."""
         if env.library is None:
             return {}
         return {

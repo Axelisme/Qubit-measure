@@ -86,8 +86,8 @@ def _write(
         if path is not None
         else {
             "parameter": "general.ext.flux_value",
-            "module": "Q1.pulses.pi",
-            "waveform": "Q1.waveforms.base",
+            "module": "Q1.pi",
+            "waveform": "Q1.base",
         }[kind]
     )
     if kind == "parameter":
@@ -96,9 +96,7 @@ def _write(
         control.set_module(
             target,
             destination,
-            PulseSpec(
-                ch=0, nqz=1, freq=100.0, gain=number, waveform="Q1.waveforms.missing"
-            ),
+            PulseSpec(ch=0, nqz=1, freq=100.0, gain=number, waveform="Q1.missing"),
         )
     else:
         control.set_waveform(target, destination, ConstWaveformCfg(length=number))
@@ -108,8 +106,8 @@ def _value(capture: DocumentSetCapture, kind: Kind) -> YamlValue:
     if kind == "parameter":
         return capture.value("general.ext.flux_value")
     if kind == "module":
-        return capture.library.entry_value("Q1.pulses.pi", kind="module")["gain"]
-    return capture.library.entry_value("Q1.waveforms.base", kind="waveform")["length"]
+        return capture.library.entry_value("Q1.pi", kind="module")["gain"]
+    return capture.library.entry_value("Q1.base", kind="waveform")["length"]
 
 
 def _select(session: _Session, label: str) -> DocumentSetRef:
@@ -265,7 +263,7 @@ def test_entry_structure_writes_notify_after_cache_installation(
                 LibraryChange(
                     "waveform",
                     "put",
-                    "Q1.waveforms.base",
+                    "Q1.base",
                     waveform=ConstWaveformCfg(length=0.3),
                 ),
             )
@@ -276,7 +274,7 @@ def test_entry_structure_writes_notify_after_cache_installation(
             assert observed[0].value("Q1.rate") == 4300.0
             assert "Q1" not in captured.whole_document().components
         elif operation == "library":
-            assert observed[0].library.waveform_keys() == ("Q1.waveforms.base",)
+            assert observed[0].library.waveform_keys() == ("Q1.base",)
             assert captured.library.waveform_keys() == ()
         else:
             assert observed[0].value("$driver") == "Q1"
@@ -368,37 +366,33 @@ def test_global_writeback_and_library_commands_use_entry_files_and_publish_once(
         target,
         (
             writeback.ParameterWriteback("general.ext.flux_value", 0.25),
-            writeback.WaveformWriteback(
-                "Q1.waveforms.base", ConstWaveformCfg(length=0.1)
-            ),
+            writeback.WaveformWriteback("Q1.base", ConstWaveformCfg(length=0.1)),
         ),
         evidence=writeback.WritebackEvidence(origin="gui"),
     )
     assert len(result.committed) == 2
     assert len(facts) == 2
     assert capture_focus(context).value("general.ext.flux_value") == 0.25
-    assert capture_focus(context).library.waveform_keys() == ("Q1.waveforms.base",)
+    assert capture_focus(context).library.waveform_keys() == ("Q1.base",)
     assert before.library.waveform_keys() == ()
     assert snapshot(session.entry.parameters()).general.ext["flux_value"] == 0.25
-    assert session.entry.library().snapshot().waveform_keys() == ("Q1.waveforms.base",)
+    assert session.entry.library().snapshot().waveform_keys() == ("Q1.base",)
     assert session.entry.list_points() == []
     context.apply_library_change(
         capture_focus(context),
-        LibraryChange(
-            "waveform", "rename", "Q1.waveforms.base", new_path="Q1.waveforms.next"
-        ),
+        LibraryChange("waveform", "rename", "Q1.base", new_path="Q1.next"),
     )
-    assert capture_focus(context).library.waveform_keys() == ("Q1.waveforms.next",)
+    assert capture_focus(context).library.waveform_keys() == ("Q1.next",)
     assert len(facts) == 3
     selected = _select(session, "local")
     version = session.state.version.get("context")
-    context.set_waveform(target, "Q1.waveforms.detached", ConstWaveformCfg(length=0.3))
+    context.set_waveform(target, "Q1.detached", ConstWaveformCfg(length=0.3))
     assert set(context.read_target(target).library.waveform_keys()) == {
-        "Q1.waveforms.next",
-        "Q1.waveforms.detached",
+        "Q1.next",
+        "Q1.detached",
     }
     assert capture_focus(context).target == selected
-    assert capture_focus(context).library.waveform_keys() == ("Q1.waveforms.next",)
+    assert capture_focus(context).library.waveform_keys() == ("Q1.next",)
     assert session.state.version.get("context") == version
     assert len(facts) == 3
 
@@ -476,8 +470,8 @@ def _persisted(entry: ResultEntry, target: DocumentSetRef, kind: Kind) -> YamlVa
         assets=ArbWaveformDatabase.info_at(entry.database_path / "arb_waveforms"),
     ).snapshot()
     if kind == "module":
-        return library.entry_value("Q1.pulses.pi", kind="module")["gain"]
-    return library.entry_value("Q1.waveforms.base", kind="waveform")["length"]
+        return library.entry_value("Q1.pi", kind="module")["gain"]
+    return library.entry_value("Q1.base", kind="waveform")["length"]
 
 
 @pytest.mark.parametrize("metadata", [None, {}, {"stderr": 0.01, "source": "caller"}])
@@ -725,7 +719,7 @@ def test_missing_saved_point_is_not_created_by_setter(
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_wrong_path_or_library_partition_keeps_publication(
+def test_wrong_path_or_library_key_keeps_publication(
     session: _Session,
     kind: Kind,
 ) -> None:
@@ -733,8 +727,8 @@ def test_wrong_path_or_library_partition_keeps_publication(
     capture = capture_focus(session.control)
     path = {
         "parameter": "unknown.field",
-        "module": "Q1.waveforms.pi",
-        "waveform": "Q1.pulses.base",
+        "module": "Q1.pulses.pi",
+        "waveform": "Q1",
     }[kind]
     with pytest.raises((ValueError, AttributeError)):
         _write(session.control, target, kind, 0.2, path=path)
@@ -758,9 +752,7 @@ def test_shared_writeback_entry_retains_order_metadata_and_failure_prefix(
         session.control.apply_writeback(
             target,
             (
-                writeback.WaveformWriteback(
-                    "Q1.waveforms.base", ConstWaveformCfg(length=0.1)
-                ),
+                writeback.WaveformWriteback("Q1.base", ConstWaveformCfg(length=0.1)),
                 writeback.ParameterWriteback(
                     "general.description", "retained", metadata={"stderr": 0.2}
                 ),
@@ -797,15 +789,11 @@ def test_grouped_writeback_publishes_one_fact_per_committed_document(
     result = session.service.apply_writeback(
         target,
         (
-            writeback.WaveformWriteback(
-                "Q1.waveforms.base", ConstWaveformCfg(length=0.1)
-            ),
+            writeback.WaveformWriteback("Q1.base", ConstWaveformCfg(length=0.1)),
             writeback.ParameterWriteback("general.ext.fit", {"gain": 0.1}),
             writeback.ModuleWriteback(
-                "Q1.pulses.pi",
-                PulseSpec(
-                    ch=0, nqz=1, freq=100.0, gain=0.5, waveform="Q1.waveforms.base"
-                ),
+                "Q1.pi",
+                PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.5, waveform="Q1.base"),
             ),
             writeback.ParameterWriteback("general.ext.fit.gain", 0.2),
         ),
