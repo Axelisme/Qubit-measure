@@ -49,8 +49,8 @@ from zcu_lab.v2.support.paired_counts import (
 from .._conditional_spectra import (
     SpectroscopyAnalysis,
     SpectroscopyOptions,
-    dip_centers,
     fit_dips,
+    summarize_dips,
 )
 from .._readout import MuxResetCfg, select_pair_tones
 
@@ -440,7 +440,7 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
                 _draw_fit(ax, fit, f"C{state}")
         _draw_legend(ax, fits)
         _draw_tables(table, fits)
-        return dip_centers(fits)
+        return summarize_dips(fits)
 
 
 def _draw_fit(ax: Axes, fit: SpectrumFit, color: str) -> None:
