@@ -11,7 +11,7 @@ from pathlib import Path
 from threading import Lock
 from typing import TYPE_CHECKING, Literal, TypedDict
 
-from pydantic import JsonValue, StrictBool, StrictStr
+from pydantic import JsonValue, StrictBool, StrictStr, model_validator
 
 from zcu_tools.resources.simulation_schema import Values
 
@@ -26,13 +26,22 @@ class TelemetrySettings(Values):
     path; None uses project-root .sim_telemetry. Relative paths resolve against
     the working directory when the environment is built. commit is the checkout
     revision supplied by the capture caller. dirty reports whether that checkout
-    has uncommitted changes. Either may be None if not supplied. No I/O occurs here.
+    has uncommitted changes. Either may be None if not supplied. Enable
+    rebuild_trace for detailed FTF rebuild records alongside acquire telemetry;
+    disabling telemetry with tracing enabled raises ValueError. No I/O occurs here.
     """
 
     enabled: bool = True
     directory: Path | None = None
     commit: StrictStr | None = None
     dirty: StrictBool | None = None
+    rebuild_trace: bool = False
+
+    @model_validator(mode="after")
+    def _check_trace(self) -> TelemetrySettings:
+        if self.rebuild_trace and not self.enabled:
+            raise ValueError("rebuild_trace requires enabled telemetry")
+        return self
 
 
 class AcquireTelemetry(TypedDict):

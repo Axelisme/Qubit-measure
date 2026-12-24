@@ -12,6 +12,8 @@ from collections.abc import (
 from dataclasses import dataclass, replace
 from types import TracebackType
 from typing import Any, Generic, Protocol, cast
+from uuid import uuid4
+from weakref import WeakKeyDictionary
 
 import numpy as np
 from numpy.typing import DTypeLike, NDArray
@@ -36,6 +38,7 @@ from zcu_tools.experiment.v2.runtime.outcome import (
 )
 from zcu_tools.experiment.v2.runtime.run_acquire import RunAcquisitionMixin
 from zcu_tools.progress_bar import make_pbar
+from zcu_tools.simulate.rebuild import ScanAxis, ScanPoint
 from zcu_tools.utils.func_tools import MinIntervalFunc, min_interval
 
 T_Env = TypeVar("T_Env", default=dict[str, Any])
@@ -132,6 +135,9 @@ class SignalSlot:
         self.buffer.trigger_update()
 
 
+_run_ids: WeakKeyDictionary[Scope, str] = WeakKeyDictionary()
+
+
 class Schedule(RunAcquisitionMixin, Generic[T_Env]):
     """Runtime scope for Python-like measurement orchestration.
 
@@ -162,6 +168,13 @@ class Schedule(RunAcquisitionMixin, Generic[T_Env]):
         self._is_closed = False
         self._scope = scope
         self._name = name
+        self._run_id = _run_ids.setdefault(scope, uuid4().hex)
+        self._axes: list[ScanAxis] = []
+
+    def scan_point(self) -> ScanPoint:
+        """Snapshot active host coordinates and opaque Run identity for diagnostics."""
+        # repeat and scan can share a parent; step.path only describes the slot.
+        return ScanPoint(self._run_id, tuple(self._axes))
 
     def __enter__(self) -> Schedule[T_Env]:
         if self._is_closed:
@@ -381,9 +394,12 @@ class Schedule(RunAcquisitionMixin, Generic[T_Env]):
                     value=value,
                     path=parent.path + (index,),
                 )
+                axis = ScanAxis(name, index, value)
+                self._axes.append(axis)
                 try:
                     yield value, step
                 finally:
+                    self._axes = [item for item in self._axes if item is not axis]
                     self._clear_local_buffers(step.path)
                 pbar.update()
         finally:
@@ -445,9 +461,12 @@ class Schedule(RunAcquisitionMixin, Generic[T_Env]):
                     value=index,
                     path=parent.path + (index,),
                 )
+                axis = ScanAxis(name, index, index)
+                self._axes.append(axis)
                 try:
                     yield index, step
                 finally:
+                    self._axes = [item for item in self._axes if item is not axis]
                     self._clear_local_buffers(step.path)
                 iter_pbar.update()
                 start_t = time.time()

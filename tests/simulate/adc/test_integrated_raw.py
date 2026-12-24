@@ -600,6 +600,42 @@ def test_custom_grid_keeps_its_demodulation_after_standard_grid_warms_cache():
     assert_array_equal(shots(shifted, cache), expected)
 
 
+def test_trace_distinguishes_event_hits_retirement_and_capacity():
+    from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+
+    cache = adc.EventPlanCache(max_bytes=2**20)
+    prepared = prepare(np.array([1.0, 0, 0]), {0: batch(model())}, reps=4)
+    identity = SamplingIdentity(19)
+    expected = prepared.bind(identity).materialize(4, 0)[0]
+    trace = RebuildTrace()
+    token = current_trace.set(trace)
+    try:
+        first = adc.RawPlanOwner(cache=cache)
+        assert_array_equal(
+            first.bind(prepared, identity).materialize(4, 0)[0], expected
+        )
+        first.retire()
+        second = adc.RawPlanOwner(cache=cache)
+        raw = second.bind(prepared, identity)
+        assert_array_equal(raw.materialize(4, 0)[0], expected)
+        second.retire()
+        assert_array_equal(raw.materialize(4, 0)[0], expected)
+        cache.resize(1)
+        live = adc.RawPlanOwner(cache=cache)
+        assert_array_equal(live.bind(prepared, identity).materialize(4, 0)[0], expected)
+    finally:
+        current_trace.reset(token)
+
+    rows = [event for event in trace.events if event["product"] == "event_table"]
+    assert [row["status"] for row in rows] == ["build", "hit", "build", "build"]
+    assert rows[1]["build_s"] == 0
+    assert rows[1]["observer_s"]
+    assert rows[1]["key"] == rows[0]["key"] == rows[-1]["key"]
+    assert rows[2]["reason"] == "retired"
+    assert any(event["status"] == "evicted" for event in trace.events)
+    assert any(event["status"] == "oversized" for event in trace.events)
+
+
 def test_shared_event_tables_follow_inputs_not_sampling_identity(monkeypatch):
     calls = 0
     incident = adc.ReadoutPulse.incident

@@ -3,11 +3,13 @@
 from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass
+from time import perf_counter
 
 import numpy as np
 from numpy.typing import NDArray
 
 from ...compilation import warmup_njit
+from ...rebuild import current_trace, fingerprint
 from .._carrier_plan import SAMBE_MAX_SUBDIVISIONS, ramp_families_for_rows
 from .._carrier_plan import subdivisions as ramp_subdivisions
 from ..kernel import (
@@ -463,7 +465,11 @@ class ShapedSambeKernel:
         table: SegmentTable,
         rows: NDArray[np.int64],
         context: KernelContext,
+        *,
+        consumers: tuple[NDArray[np.int64], NDArray[np.int64]] | None = None,
     ) -> tuple[_Data, NDArray[np.float64]]:
+        trace = current_trace.get()
+        started = perf_counter() if trace is not None else 0.0
         source, budget = context.source, context.budget
         entries, models, baths, ports, errors = [], [], [], [], []
         planned = ramp_families_for_rows(table, rows, context)
@@ -534,6 +540,32 @@ class ShapedSambeKernel:
             models.append(model)
             baths.append(bath)
             ports.append(port)
+            if trace is not None:
+                elapsed = perf_counter() - started
+                served = (
+                    rows[index : index + 1]
+                    if consumers is None
+                    else consumers[0][consumers[1] == index]
+                )
+                trace.record(
+                    "period",
+                    "build",
+                    seconds=elapsed,
+                    reason="guard_local" if consumers is not None else "prepare",
+                    timelines=np.unique(table.timeline[served]).tolist(),
+                    inputs={
+                        **{
+                            name: fingerprint(key[name])
+                            for name in keys.dtype.names or ()
+                        },
+                        "model": fingerprint(model),
+                        "bath": fingerprint(bath),
+                        "budget": budget,
+                        "subdivisions": m,
+                    },
+                    error=float(errors[-1]),
+                )
+                started = perf_counter()
         owned_keys = keys.copy()
         convergence = np.asarray(errors)
         owned_keys.setflags(write=False)
@@ -568,7 +600,11 @@ class ShapedSambeKernel:
                 return_inverse=True,
             )
             prepared, errors = self._build(
-                keys, table, selected[representatives], context
+                keys,
+                table,
+                selected[representatives],
+                context,
+                consumers=(selected, inverse),
             )
             if context.check_guard:
                 accepted[accepted] = errors[inverse] <= budget / 2

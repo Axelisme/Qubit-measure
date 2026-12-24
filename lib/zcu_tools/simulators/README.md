@@ -140,6 +140,17 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 Writer 追加至 UTC 日檔 `routing-YYYYMMDD.jsonl`。50 MiB 上限涵蓋兩種列；只輪替自己管理的檔案，排序及錯誤處置見 [`RoutingTelemetry`](telemetry.py)。Writer 失敗最多警告一次，不改取數結果。
 
+### 重建診斷
+
+FTF 的 `numerics.telemetry.rebuild_trace` 預設關閉，開啟時要求 `enabled=true`。每個環境在 telemetry 目錄的 `rebuild/` 另寫一個 JSONL。每列用 `acquire_id` 接回摘要。按 [Schedule 的 Run 身分與原始掃描座標](../experiment/v2/runtime/README.md#schedule)查 `run_id` 和 `axes`。原生取數沒有 Schedule，Run ID 為 null。無法序列化的軸值為 null。
+
+在 `events` 按取數內的輪次 `batch` 和 `product` 分組。先找 `preparation`，命中用 `built_by`、`built_batch` 回查原建構，不再計子表請求。只收到 `requested` 不算實建。下列秒數是核心分項內的牆鐘，不加回核心秒，也不是可省的淨時間。
+
+- `period` 記 shaped_sambe 每份實建和服務的局部 timeline。一次建構服務多列仍只計一次。第一份含共用規劃成本。`response` 記完整讀出響應組裝，不是內部矩陣求解次數。對照 `inputs` 各欄和 `seconds` 查重複工作。指紋只供分組，不授權數值重用。
+- `observer` 命中代表沿用當批觀察器。`event_table` 的 `key_s`、`lookup_s`、`build_s`、`observer_s` 分別是整理與取鍵、查表、建表和其餘組裝。按 `key` 對照 `retention` 的淘汰或容量不足事件。找不到原因時保留 unknown。延後到取數之外的 raw 物化不在此紀錄。
+
+每次取數最多 4,096 筆事件，環境最多 50 MiB 詳細輸出。見 `truncated=true`、寫入警告、缺少關聯列或所需欄位為 null 時，不用缺失值推論零次或達標。這份紀錄不取代可重播的 capture。
+
 ## Debug capture
 
 設定 `numerics.debug_capture: true` 後重建環境。預設關閉；可單開 capture 而關 telemetry。一次 admitted acquire 共用一份 Engine buffer。編譯失敗仍可發布沒有 Engine inputs 的 manifest；readiness 或 `on_begin` 失敗未進入完成 callback，不發布。發布早於 telemetry、不算入取數 wall time。Telemetry 的 `capture_file` 是已發布的 basename，未錄製或發布失敗則為 `null`。

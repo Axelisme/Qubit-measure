@@ -2,12 +2,14 @@
 
 from collections import Counter
 from dataclasses import replace
+from time import perf_counter
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.integrate import solve_ivp
 
 from ..baths import population_generator
+from ..rebuild import current_trace, fingerprint
 from ._constant import ConstantLine
 from ._time import adc_to_device_time_ns
 from ._trajectories import line_parameters
@@ -100,6 +102,8 @@ class ConditionalReadout:
         also require equal sample counts across reads. The existing single-grid
         response continues to use DOP853.
         """
+        trace = current_trace.get()
+        start = perf_counter() if trace is not None else 0.0
         _sample_counts(batch)
         responses = tuple(
             self._event_responses(
@@ -123,7 +127,7 @@ class ConditionalReadout:
                 ],
                 axis=1,
             )
-        return ConditionalSums(
+        result = ConditionalSums(
             np.concatenate([response.sums for response in responses], axis=1),
             np.concatenate([response.sample_counts for response in responses]),
             traces,
@@ -134,6 +138,23 @@ class ConditionalReadout:
             ),
             batch.output_order,
         )
+        if trace is not None:
+            trace.record(
+                "response",
+                "build",
+                seconds=perf_counter() - start,
+                reason="no_full_response_retention",
+                inputs={
+                    "model": fingerprint(batch.model),
+                    "events": fingerprint(batch.events),
+                    "order": fingerprint(batch.output_order),
+                    "traces": batch.include_traces,
+                    "tolerance": [self.rtol, self.atol],
+                },
+                points=list(range(len(batch.content_index))),
+                contents=batch.content_index.tolist(),
+            )
+        return result
 
     def _event_responses(self, batch: ReadoutBatch) -> ConditionalSums:
         """Solve one event per content, retaining the existing content cache."""

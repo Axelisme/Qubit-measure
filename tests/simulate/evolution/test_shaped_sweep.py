@@ -46,6 +46,45 @@ def _triangle_track(
     )
 
 
+def test_period_trace_counts_one_build_for_shared_timelines() -> None:
+    from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+
+    x = np.array([[0, 0.0012], [0.0012, 0]], dtype=complex)
+    model = SecularModel(
+        (0,),
+        "period-diagnostics",
+        np.array([0.0, 1.8]),
+        np.eye(2, dtype=complex),
+        (SecularDrive("drive", x, np.zeros_like(x)),),
+        np.zeros((2, 2)),
+        np.zeros((2, 2)),
+    )
+    duration = np.full(2, 140.0)
+    batch = TimelineBatch(
+        np.arange(2),
+        (_triangle_track(np.zeros(2), duration),),
+        FluxSchedule(np.arange(3), np.zeros(2), np.zeros((2, 1), dtype=np.int64)),
+        duration,
+    )
+    trace = RebuildTrace()
+    token = current_trace.set(trace)
+    try:
+        with (
+            closing(
+                ModelSource(np.diag([1.0, 0.0]).astype(complex), lambda _: model)
+            ) as src,
+            closing(Engine(1, backend="cpu")) as engine,
+        ):
+            routing.evolve(engine, src, (batch,), families=("shaped_sambe",))
+    finally:
+        current_trace.reset(token)
+
+    builds = [event for event in trace.events if event["product"] == "period"]
+    assert len(builds) == 1
+    assert builds[0]["timelines"] == [0, 1]
+    assert builds[0]["status"] == "build"
+
+
 @pytest.mark.parametrize(
     ("workers", "frequency"),
     [(1, 2.0), (2, 2.0), (1, -2.0)],

@@ -4,15 +4,17 @@ from collections.abc import Callable
 from itertools import groupby
 from math import prod
 from threading import Lock
-from typing import TYPE_CHECKING, NamedTuple
+from time import perf_counter
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.simulate.boundary import CancellationQuery, Cancelled, SamplingIdentity
 
+from ..rebuild import current_trace, fingerprint
 from ._chain_paths import EventDraw, event_states
-from ._event_cache import EventPlanCache, FlatTables, event_key
+from ._event_cache import EventPlanCache, FlatTables, Tables, event_key
 from ._integrated_paths import DrivenGrid, FlatRawPaths, IntegratedPaths
 from ._jump_paths import JumpPaths, PathRates, can_precompute_wait_scales
 from ._noise import noise_root
@@ -23,8 +25,10 @@ from .model import RealArray
 from .projection import ProjectionChain
 
 if TYPE_CHECKING:
+    from .model import ReadoutModel
     from .raw import PreparedRawShots
-    from .readout_batch import ReadoutBatch
+    from .readout_batch import ReadoutBatch, ReadoutEvent
+    from .request import ReadoutPulse, SampleGrid
 
 
 type _EventPlans = dict[tuple[int, int], IntegratedPaths | FlatRawPaths]
@@ -66,7 +70,10 @@ class EventPlanMemo:
     ) -> _EventPlans:
         with self._lock:
             if self._events is not None and event_index in self._events:
+                if (trace := current_trace.get()) is not None:
+                    trace.record("observer", "hit", event=event_index)
                 return self._events[event_index]
+            retired = self._events is None
             grid = self._grid
             if flat and self._events is not None and self._line is None:
                 self._line = RawLine(prepared.batches[0][1].model)
@@ -80,7 +87,7 @@ class EventPlanMemo:
             flat=flat,
             line=line,
             driven_grid=working_grid,
-            reuse=build if build is not None and build.enabled else None,
+            retention="retired" if retired else build,
         )
         with self._lock:
             # A late solve uses its own result without refilling a retired memo
@@ -323,6 +330,68 @@ def _point_groups(prepared: "PreparedRawShots", points_count: int) -> list[_Poin
     ]
 
 
+type _Retention = EventPlanCache.EventBuild | Literal["retired"] | None
+
+
+def _miss_reason(retention: _Retention, key: bytes | None, *, found: bool) -> str:
+    if retention == "retired":
+        return "retired"
+    if retention is None or not retention.enabled:
+        return "disabled"
+    if key is None:
+        return "unsupported"
+    return "route_changed" if found else "unknown"
+
+
+def _lookup_event(
+    prepared: "PreparedRawShots",
+    batch: "ReadoutBatch",
+    event: "ReadoutEvent",
+    reuse: EventPlanCache.EventBuild | None,
+    line: RawLine | None,
+    *,
+    flat: bool,
+) -> tuple[bytes | None, Tables | None, float]:
+    """Return the actual key, retained tables and diagnostic lookup start."""
+    key = None
+    if reuse is not None:
+        key = event_key(
+            batch.model,
+            event.pulses,
+            event.grids,
+            (prepared.rtol, prepared.atol),
+            flat=flat,
+            modes=line.modes if line is not None else None,
+        )
+    keyed = perf_counter() if current_trace.get() is not None else 0.0
+    cached = reuse.lookup(key) if reuse is not None and key is not None else None
+    return key, cached, keyed
+
+
+def _assemble_observer(
+    inputs: tuple[
+        "ReadoutModel",
+        tuple["ReadoutPulse", ...],
+        tuple["SampleGrid", ...],
+        float,
+        float,
+    ],
+    line: RawLine | None,
+    driven_grid: DrivenGrid | None,
+    cached: Tables | None,
+    *,
+    flat: bool,
+) -> tuple[FlatRawPaths | IntegratedPaths, bool]:
+    """Return the chosen observer and whether it actually adopted cached tables."""
+    if flat:
+        candidate = FlatRawPaths(*inputs, line=line)
+        tables = cached if isinstance(cached, FlatTables) else None
+        if candidate.prepare_tables(driven_grid, cached=tables):
+            return candidate, tables is not None
+    sums = None if isinstance(cached, FlatTables) else cached
+    return IntegratedPaths(*inputs, sums=sums), sums is not None
+
+
 def _build_event_plans(
     prepared: "PreparedRawShots",
     event_index: int,
@@ -330,15 +399,22 @@ def _build_event_plans(
     flat: bool,
     line: RawLine | None = None,
     driven_grid: DrivenGrid | None = None,
-    reuse: EventPlanCache.EventBuild | None = None,
+    retention: _Retention = None,
 ) -> _EventPlans:
     """Prepare noiseless observers for one logical event, keyed by ADC and content."""
+    reuse = (
+        retention
+        if isinstance(retention, EventPlanCache.EventBuild) and retention.enabled
+        else None
+    )
+    trace = current_trace.get()
     plans: _EventPlans = {}
     for channel, batch in prepared.batches:
         for content, events in enumerate(batch.events):
             event = events[event_index]
             if not event.grids or not event.pulses:
                 continue
+            start = perf_counter() if trace is not None else 0.0
             inputs = (
                 batch.model,
                 event.pulses,
@@ -346,34 +422,44 @@ def _build_event_plans(
                 prepared.rtol,
                 prepared.atol,
             )
-            key = None
-            cached = None
-            if reuse is not None:
-                key = event_key(
-                    batch.model,
-                    event.pulses,
-                    event.grids,
-                    (prepared.rtol, prepared.atol),
-                    flat=flat,
-                    modes=line.modes if line is not None else None,
-                )
-                if key is not None:
-                    cached = reuse.lookup(key)
-            if flat:
-                candidate = FlatRawPaths(*inputs, line=line)
-                tables = cached if isinstance(cached, FlatTables) else None
-                if candidate.prepare_tables(driven_grid, cached=tables):
-                    plans[channel, content] = candidate
-                    if reuse is not None and key is not None and cached is None:
-                        reuse.pending.append(
-                            (key, FlatTables(candidate.tables, candidate.means))
-                        )
-                    continue
-            sums = None if isinstance(cached, FlatTables) else cached
-            general = IntegratedPaths(*inputs, sums=sums)
+            key, cached, keyed = _lookup_event(
+                prepared, batch, event, reuse, line, flat=flat
+            )
+            looked = perf_counter() if trace is not None else 0.0
+            before = trace.table_seconds if trace is not None else 0.0
+            observer, adopted = _assemble_observer(
+                inputs, line, driven_grid, cached, flat=flat
+            )
+            plans[channel, content] = observer
             if reuse is not None and key is not None and cached is None:
-                reuse.pending.append((key, general.plans))
-            plans[channel, content] = general
+                tables = (
+                    FlatTables(observer.tables, observer.means)
+                    if isinstance(observer, FlatRawPaths)
+                    else observer.plans
+                )
+                reuse.pending.append((key, tables))
+            if trace is not None:
+                elapsed = perf_counter() - looked
+                build = trace.table_seconds - before
+                reason = (
+                    "hit"
+                    if adopted
+                    else _miss_reason(retention, key, found=cached is not None)
+                )
+                trace.record(
+                    "event_table",
+                    "hit" if adopted else "build",
+                    reason=reason,
+                    key=fingerprint(key) if key is not None else None,
+                    channel=channel,
+                    event=event_index,
+                    content=content,
+                    points=np.flatnonzero(batch.content_index == content).tolist(),
+                    key_s=keyed - start,
+                    lookup_s=looked - keyed if key is not None else None,
+                    build_s=build,
+                    observer_s=elapsed - build,
+                )
     return plans
 
 

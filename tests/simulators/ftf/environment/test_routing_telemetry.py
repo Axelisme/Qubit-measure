@@ -405,3 +405,83 @@ def test_acquire_writes_one_line_for_all_rounds_and_opt_out_is_bitwise(tmp_path:
     finally:
         observed.devices.close_all_devices()
         plain.devices.close_all_devices()
+
+
+@pytest.mark.sim
+def test_scheduled_trace_links_original_coordinates_and_reuse(tmp_path: Path):
+    from zcu_tools.experiment.scope import Scope
+    from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer
+    from zcu_tools.simulators.telemetry import TelemetrySettings
+
+    from tests.program._shot_reduction import SumRounds
+
+    base = settings()
+    policy = TelemetrySettings(directory=tmp_path, rebuild_trace=True)
+    numeric = base.numerics.model_copy(update={"telemetry": policy})
+    env = ftf(
+        base.model_copy(update={"numerics": numeric}),
+        soccfg=profile_soccfg("ftf"),
+        time_scale=0,
+    )
+    try:
+        readout = PulseReadoutCfg(
+            gen_ch=0,
+            ro_ch=0,
+            nqz=1,
+            freq=6000.0,
+            gain=0.1,
+            pre_delay=0.01,
+            trig_offset=0.02,
+            waveform=ConstWaveformCfg(length=0.04),
+            ro_length=0.04,
+        )
+        program = compile_modules(env.soccfg, modules=[readout.build("ro")], reps=2)
+        for _ in range(2):
+            with Schedule(
+                SignalBuffer((1, 1), dtype=np.float64), scope=Scope("run")
+            ) as schedule:
+                for _round, _step in schedule.repeat("round", 2):
+                    for _, step in schedule.scan("length", [0.04001]):
+                        step.run_acquire_summed(
+                            program,
+                            env.soc,
+                            rounds=1,
+                            reducer=SumRounds(lambda iq: np.ones((1, 1))),
+                        )
+    finally:
+        env.close()
+
+    rows = [
+        json.loads(line)
+        for file in (tmp_path / "rebuild").glob("*.jsonl")
+        for line in file.read_text().splitlines()
+    ]
+    assert len(rows) == 4
+    assert rows[0]["run_id"] == rows[1]["run_id"] != rows[2]["run_id"]
+    assert rows[1]["axes"] == [
+        {"name": "round", "index": 1, "value": 1},
+        {"name": "length", "index": 0, "value": 0.04001},
+    ]
+    routing = next(tmp_path.glob("routing-*.jsonl"))
+    assert [row["acquire_id"] for row in rows] == [
+        json.loads(line)["acquire_id"] for line in routing.read_text().splitlines()
+    ]
+    assert [row["events"][0]["built_by"] for row in rows] == [rows[0]["acquire_id"]] * 4
+    assert [row["events"][0]["batch"] for row in rows] == [0] * 4
+    assert not any(row["truncated"] for row in rows)
+    responses = [
+        event
+        for row in rows
+        for event in row["events"]
+        if event["product"] == "response"
+    ]
+    assert len(responses) == 1
+    assert responses[0]["points"] == [0]
+    assert responses[0]["seconds"] >= 0
+    assert responses[0]["inputs"]["events"]
+    assert [row["events"][0]["status"] for row in rows] == [
+        "build",
+        "hit",
+        "hit",
+        "hit",
+    ]

@@ -6,6 +6,37 @@ import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+
+
+def test_rebuild_trace_requires_enabled_telemetry():
+    from zcu_tools.simulators.telemetry import TelemetrySettings
+
+    with pytest.raises(ValueError, match="requires enabled telemetry"):
+        TelemetrySettings(enabled=False, rebuild_trace=True)
+
+
+def test_detail_writer_marks_overflow_and_restores_outer_scope(tmp_path: Path):
+    from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+    from zcu_tools.simulators._rebuild import RebuildWriter
+
+    outer = RebuildTrace()
+    token = current_trace.set(outer)
+    try:
+        writer = RebuildWriter(tmp_path, max_bytes=256)
+        writer.begin()
+        trace = current_trace.get()
+        assert trace is not None
+        trace.record("response", "build", inputs={"events": "x" * 512})
+        with pytest.warns(UserWarning, match="truncated"):
+            writer.finish("large", complete=True)
+        assert current_trace.get() is outer
+        path = next((tmp_path / "rebuild").glob("*.jsonl"))
+        assert json.loads(path.read_text())["truncated"]
+        assert path.stat().st_size <= 256
+    finally:
+        current_trace.reset(token)
+
 
 def test_writer_serializes_common_spans_completion_and_namespaced_extras(
     tmp_path: Path,

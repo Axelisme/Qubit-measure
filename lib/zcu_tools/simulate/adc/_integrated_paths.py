@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from struct import pack
+from time import perf_counter
 from typing import NamedTuple
 
 import numpy as np
@@ -10,6 +11,7 @@ from numpy.typing import NDArray
 
 from zcu_tools.simulate.compilation import warmup_njit
 
+from ..rebuild import current_trace
 from ._event_cache import FlatGrid, FlatTables, GridSums
 from ._jump_paths import PATH_RATES_TYPE, JumpPaths, PathRates, PathStep, draw_waves
 from ._raw_line import FLAT_MODES, RawLine
@@ -463,11 +465,14 @@ class IntegratedPaths(VacuumFields):
     ) -> None:
         super().__init__(model, pulses, grids, rtol, atol)
         self._projected_rows: dict[tuple[int, int], NDArray[np.complex128]] = {}
-        self.plans = (
-            sums
-            if sums is not None
-            else tuple(self._grid_sums(read) for read in range(len(grids)))
-        )
+        if sums is not None:
+            self.plans = sums
+        else:
+            trace = current_trace.get()
+            start = perf_counter() if trace is not None else 0.0
+            self.plans = tuple(self._grid_sums(read) for read in range(len(grids)))
+            if trace is not None:
+                trace.table_seconds += perf_counter() - start
 
     def _grid_sums(self, read: int) -> GridSums:
         times = self.times[read]
@@ -785,15 +790,21 @@ class FlatRawPaths(VacuumFields):
             return False
         self.modes = modes
         if cached is None:
+            trace = current_trace.get()
+            start = perf_counter() if trace is not None else 0.0
             tables, means = [], []
             for read in range(len(self.grids)):
                 built = self._make_table(read, driven_grid)
                 if built is None:
+                    if trace is not None:
+                        trace.table_seconds += perf_counter() - start
                     return False
                 table, mean = built
                 tables.append(table)
                 means.append(mean)
             cached = FlatTables(tuple(tables), tuple(means))
+            if trace is not None:
+                trace.table_seconds += perf_counter() - start
         self.tables, self.means = cached
         (pulse,) = self.pulses
         self.drive = (
