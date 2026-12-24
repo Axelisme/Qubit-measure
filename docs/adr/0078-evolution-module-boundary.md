@@ -74,7 +74,7 @@ Evolution 對外接收數值模型、時間線、初態與誤差預算，回傳�
 
 **直接建表例外。** 使用者 2026-12-24 裁定，固定損耗的 FTF 在同一環境內可以跨 acquire 保留直接建出的 `shaped_sambe` 週期表和誤差估計。只改讀出長度時，控制段可有相同的建表輸入。Evolution 依[建表條件](../../lib/zcu_tools/simulate/evolution/kernels/README.md#workplan-與準備壽命)判等，仍逐列檢查適用性與誤差。環境按[共享軟上限](../../lib/zcu_tools/simulators/README.md#preparation-cache)分配 ADC 事件表之後的餘額。這不延長 Engine 的壽命，也不擴大磁碟留存。
 
-**ADC 例外。** [Integrated raw](0094-simulation-readout.md#integrated-raw) 的不可變事件表可在同一環境的記憶體內跨 acquire 留存。環境用[準備和光子躍遷表剩下的額度](../../lib/zcu_tools/simulators/README.md#preparation-cache)存放事件表，前兩者增長時先淘汰事件表。這不延長 Engine 或當批工作區的壽命。
+**ADC 例外。** [Integrated raw](0094-simulation-readout.md#integrated-raw) 的不可變事件表可在同一環境的記憶體內跨 acquire 留存。環境用[準備和光子躍遷表剩下的額度](../../lib/zcu_tools/simulators/README.md#preparation-cache)存放事件表，前兩者增長時先淘汰事件表。固定損耗的 FTF 另可保留 ADC 驅動耦合解與安全遮罩，與週期表共用事件表之後的餘額。適用範圍與依據見 [ADR-0094〈Integrated raw〉](0094-simulation-readout.md#integrated-raw)。兩種重用都不延長 Engine 或當批工作區的壽命。
 
 **MIST 例外。** FTF、Single（含 Integer）和 Six 可在同一環境的記憶體內跨 acquire 保留[光子躍遷表](../../lib/zcu_tools/simulate/README.md#光子躍遷表)，關閉環境就清空。`zcu_tools.simulate` 擁有表與鍵，並判定兩個光子模型是否等價；環境只在準備之後分配[剩餘額度](../../lib/zcu_tools/simulators/README.md#preparation-cache)。鍵含光子模型的全部輸入，逐位元相同才命中，因此 DC 或損耗改變時不必清表。表按讀出需要延長，不設固定分級。建表與延長固定用一個 BLAS 執行緒，結果不得隨先前查過的內容、延長次序或執行緒設定改變。只有固定損耗的 FTF 獲准保留磁碟副本。漂移中的損耗幾乎不會重複，存檔只會擠掉其他資料，所以不讀寫。這項例外不延長 density、抽樣結果、RNG 或 noise 的共用期限。
 

@@ -113,9 +113,11 @@ FTF 或[單腔後端](../../simulators/single_fluxonium/environment/README.md#�
 
 要重用 deterministic raw plan，用 `RawPlanOwner.bind(prepared, identity)`。Owner 以 prepared **物件身分**只保留當批 memo。換批（即使 A→B→A）先退役舊 generation；明示 `retire()` 清除當批，下一次 bind 才建新的。每個事件的條件轉移 CDF 在同一 active generation 只算一次。已交付來源保留原輸入，退役後可重算但不回填任一 memo。直接 bind 與 trace 不用 owner。[ADR-0094〈Integrated raw〉](../../../../docs/adr/0094-simulation-readout.md#integrated-raw)說明環境退役責任。
 
-跨 acquire 重用時，環境將 `EventPlanCache(max_bytes=...)` 傳給 `RawPlanOwner(cache=...)`。未傳入或容量為零時只用當批 memo。ADC 按模型、脈衝、取樣網格、容差、路徑與模態基底的精確內容查表。只收無 envelope 的標準脈衝。Flat 路徑仍檢查模態基底。命中只取無噪音的離散和與均值或一般積分表，不帶入舊的 RawLine、跳躍、取樣流或取消查詢。已退役來源只會冷算。
+要跨 acquire 重用事件表，環境將 `EventPlanCache(max_bytes=...)` 傳給 `RawPlanOwner(cache=...)`。未傳入或容量為零時，事件表只用當批 memo。ADC 按模型、脈衝、取樣網格、容差、路徑與模態基底的精確內容查表。只收無 envelope 的標準脈衝。Flat 路徑仍檢查模態基底。命中只取無噪音的離散和與均值或一般積分表，不帶入舊的 RawLine、跳躍、取樣流或取消查詢。已退役來源只會冷算。
 
 同批的單 ADC flat chain 共用同一模型的[腔場矩陣與模態分解](_raw_line.py)。Detuning 的型別與位元相同才重用 driven solve，最多保留 128 組。
+
+固定損耗的 FTF 用 [PreparationCache.raw_plan_owner](../../simulators/README.md#preparation-cache) 把同一環境的一般成果快取傳給 `RawPlanOwner(coupling_store=...)`。線路內查無結果時，ADC 才按線路矩陣、輸入耦合、相對驅動角頻率與求解版本精確查找。版本涵蓋求解策略和安全門檻。命中時一併取出耦合解和逐態安全遮罩，不安全態仍用 phi1。換窗長或振幅不必重算。無法判等、沒傳快取或容量不足就直接求解。退役後不再查找或回填，晚完成的求解也不回填。
 
 跳躍後殘留的腔場查 memory table。每格是從該樣點到讀窗結尾的和，以該樣點的時刻為準。求一段跳躍時，兩端都只向後衰減，所以殘留腔場這一項的誤差不隨讀窗變長而放大。准入因此不看讀窗長度，加噪後接近 half-integer 也不重算。這張表只在使用這條線的共用模態基底時重用。相鄰樣點的時間差、按原絕對時間計算的各點解調因子都須逐位相同。重用索引的鍵與表合計上限 16 MiB，滿額後新格點各自建表。
 
