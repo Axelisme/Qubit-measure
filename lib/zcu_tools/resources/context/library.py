@@ -161,6 +161,10 @@ def _put_entry(
     entries[name] = spec
 
 
+class LibraryFormatError(ValueError):
+    """Captured library content uses a format major this program does not read."""
+
+
 class LibraryContent(RootModel[YamlValue]):
     """Opaque captured library sections; requested roots are decoded by this owner.
 
@@ -171,7 +175,7 @@ class LibraryContent(RootModel[YamlValue]):
     root: YamlValue = None
 
     def require_current_format(self) -> None:
-        """Raise ValueError if captured content uses another library major version.
+        """Raise LibraryFormatError if captured content uses another major version.
 
         A captured library is never converted. Missing content (None) and
         malformed sections are left for the read that uses them.
@@ -181,7 +185,7 @@ class LibraryContent(RootModel[YamlValue]):
         version = self.root.get("format_version")
         major = version.split(".")[0] if isinstance(version, str) else None
         if major != str(MODULE_LIBRARY_VERSION.major):
-            raise ValueError(
+            raise LibraryFormatError(
                 f"Captured library uses format {version!r}, but this program reads "
                 f"{MODULE_LIBRARY_VERSION.major}.x; use the program version that saved it"
             )

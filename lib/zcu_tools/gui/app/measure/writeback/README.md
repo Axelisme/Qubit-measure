@@ -6,6 +6,8 @@ Adapter 交 [`items.py`](items.py) 的 parameter、module、record 或 arb 資�
 
 查目的地與分組順序，讀 [Apply](#apply)。核對預檢與已確認的寫入，讀 [Captured acceptance](#captured-acceptance)。需要追查一次提交的結果，讀 [Submission receipts](#submission-receipts)。
 
+舊 Run 擷取的 library 若是別的主版本，任何一筆提案要讀它時，draft 不含提案，`unavailable_reasons` 寫明原因；分析結果照常發布。其他錯誤仍讓分析失敗。
+
 ## Complete module proposals
 
 [`calibrated_module_writeback`](proposal.py) 從 Run／Load 的只讀 capture 建立完整 `ModuleWriteback`。用當次受測 cfg 核對 capture 所指的 module，排除 metadata 和本次精確更新的欄位；例如更新 `tones.1.classifier` 仍核對該 tone 的頻率和 ADC。等值 inline 副本可匹配，也可匹配以不同 child key 表示的等值 cfg；提案保留 capture 的原 child key。

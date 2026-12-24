@@ -199,7 +199,11 @@ def test_preview_distinguishes_empty_draft_from_missing_draft():
     ctrl.tab_control.get_tab_snapshot.side_effect = None
     ctrl.tab_control.get_tab_snapshot.return_value = replace(
         snapshot,
-        analysis=replace(snapshot.analysis, writeback_items=()),
+        analysis=replace(
+            snapshot.analysis,
+            writeback_items=(),
+            unavailable_reasons=("captured library is too old",),
+        ),
     )
 
     res = _dispatch(
@@ -208,6 +212,7 @@ def test_preview_distinguishes_empty_draft_from_missing_draft():
 
     assert res["has_draft"] is True
     assert res["items"] == []
+    assert res["unavailable_reasons"] == ["captured library is too old"]
 
 
 def test_destination_context_projection_does_not_hide_programmer_errors():

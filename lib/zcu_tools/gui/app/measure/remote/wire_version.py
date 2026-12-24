@@ -56,6 +56,7 @@ from __future__ import annotations
 # results.list takes entry, experiment, search and limit; replies add total and drop search_text and figure_paths.
 # tab.interact is gone and analysis start replies carry no interactive flag.
 # ml_render_role drops partition; library keys and snapshot paths are component.name.
+# tab.writeback_preview adds unavailable_reasons when proposals were omitted.
 WIRE_VERSION = 162
 
 # Bump for meaningful GUI code changes that need a reload signal.

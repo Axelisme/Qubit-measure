@@ -156,6 +156,11 @@ def h_tab_writeback_preview(
             for item in pane.writeback_items
         ],
         "destination_context": _destination_context(adapter),
+        **(
+            {"unavailable_reasons": list(pane.unavailable_reasons)}
+            if pane.unavailable_reasons
+            else {}
+        ),
     }
 
 

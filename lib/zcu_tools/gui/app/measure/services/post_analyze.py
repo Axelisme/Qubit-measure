@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -188,24 +188,23 @@ class PostAnalyzeService(StagedAnalyzeService):
         writeback = self._writeback
         if post_result is not None:
             summarize_analysis(post_result)
-        draft: Any | None = None
-        try:
-            proposal_items = (
-                []
-                if post_result is None
-                else list(
-                    adapter.get_post_writeback_items(
-                        PostWritebackRequest(
-                            run_result=run_result,
-                            analyze_result=analyze_result,
-                            post_analyze_result=post_result,
-                            ctx=ctx,
-                        )
+
+        def proposals() -> Iterator[Any]:
+            # Lazy for the same reason as in the primary analysis service.
+            if post_result is not None:
+                yield from adapter.get_post_writeback_items(
+                    PostWritebackRequest(
+                        run_result=run_result,
+                        analyze_result=analyze_result,
+                        post_analyze_result=post_result,
+                        ctx=ctx,
                     )
                 )
-            )
+
+        draft: Any | None = None
+        try:
             draft = writeback.create_draft(
-                proposal_items,
+                proposals(),
                 parameters=ctx.parameters,
                 run_id=captured_inputs.run_id,
                 experiment_name=captured_inputs.experiment_name,

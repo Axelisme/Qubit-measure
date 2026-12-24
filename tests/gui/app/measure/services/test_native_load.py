@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 from qtpy.QtWidgets import QApplication
+from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
 from zcu_tools.datafile import load, save
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.experiment.native_persistence import metadata_from_container
@@ -16,7 +17,9 @@ from zcu_tools.gui.app.measure.adapter import (
     Adapter,
     Analysis,
     AnalyzeRequest,
+    ModuleWriteback,
     ParameterWriteback,
+    PostAnalysis,
     WritebackItem,
     WritebackRequest,
 )
@@ -182,8 +185,15 @@ def test_native_load_uses_recorded_parameters_without_prevalidating_unused_metad
     assert path.read_bytes() == before
 
 
-def test_native_load_with_a_grouped_library_still_analyzes_but_cannot_read_it(
-    role_load_session: NativeSaveSession,
+@pytest.mark.parametrize(
+    ("target", "proposed"),
+    [
+        pytest.param("$source_qubit.rate", True, id="parameter"),
+        pytest.param("$source_qubit.pi", False, id="library"),
+    ],
+)
+def test_native_load_with_a_grouped_library_keeps_analysis_and_explains_writeback(
+    role_load_session: NativeSaveSession, target: str, proposed: bool
 ) -> None:
     from zcu_tools.datafile import save
 
@@ -203,28 +213,48 @@ def test_native_load_with_a_grouped_library_still_analyzes_but_cannot_read_it(
     stored.docs["metadata"]["parameter_snapshot"] = recorded
     save(path, stored, replace=True)
 
-    LoadService(
-        session.state, plan_layout=session.save_service.plan_layout
-    ).load_result("tab", str(path))
+    def proposals(request: object) -> list[WritebackItem]:
+        del request
+        if target.endswith(".rate"):
+            return [ParameterWriteback(target, "Rate", proposed_value=12.0)]
+        pulse = PulseSpec(
+            ch=0, nqz=1, freq=1.0, gain=0.1, waveform=ConstWaveformCfg(length=0.1)
+        )
+        return [ModuleWriteback(target, "Pulse", proposal=pulse)]
 
     tab = session.state.get_tab("tab")
-    loaded = tab.run.parameters
-    assert loaded is not None
-    runner = OperationRunner(
-        None, session.handles, None, session.background, session.bus
+    tab.adapter = Adapter(
+        spec=AnalysisSavingAdapter.spec,
+        make_form=AnalysisSavingAdapter.make_form,
+        run=AnalysisSavingAdapter.run,
+        guide=None,
+        analysis=Analysis(
+            fn=lambda request, *, plots: PaneSummary(), writeback=proposals
+        ),
+        post_analysis=PostAnalysis(
+            fn=lambda request, *, plots: PostSummary(), writeback=proposals
+        ),
     )
-    AnalyzeService(
-        session.state,
-        runner,
-        session.bus,
+    commands, _ = _native_controls(
+        session,
         WritebackService(session.context, arb_names=lambda: ()),
-        session.handles,
-    ).start_analyze("tab", PaneParams(), plots=Plots(NonPresentingHost()))
+        session.context,
+    )
+    commands.load_tab_result("tab", str(path))
+    commands.analyze("tab", PaneParams())
     assert session.background.quiesce()
-    assert isinstance(tab.analysis.result, PaneSummary)
-    assert loaded.value("$source_qubit.rate") == 7.0
-    with pytest.raises(ValueError, match="format '2.1'"):
-        loaded.library_key("$source_qubit.flat")
+    commands.start_post_analyze("tab", None)
+    assert session.background.quiesce()
+
+    snapshot = commands.get_tab_snapshot("tab")
+    for pane, result in (
+        (snapshot.analysis, PaneSummary),
+        (snapshot.post_analysis, PostSummary),
+    ):
+        assert pane is not None and isinstance(pane.result, result)
+        assert len(pane.writeback_items) == proposed
+        assert bool(pane.unavailable_reasons) is not proposed
+        assert all("format '2.1'" in reason for reason in pane.unavailable_reasons)
 
 
 def test_native_load_rejects_malformed_recorded_snapshot_without_empty_fallback(

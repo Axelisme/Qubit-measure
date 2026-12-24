@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import DEFAULT, MagicMock
 
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import ContextReadiness
@@ -24,6 +24,12 @@ from tests.gui._progress_fakes import DirectProgressTransport
 def make_plots() -> Plots:
     """Return fresh plots with a non-presenting host for one test case."""
     return Plots(NonPresentingHost())
+
+
+def consume_proposals(items: Iterable[object], **_: object) -> object:
+    """Consume proposals like the draft owner, then use the mock's return value."""
+    list(items)
+    return DEFAULT
 
 
 def make_state(tab_id: str = "tab1") -> State:
@@ -93,7 +99,7 @@ def make_service(
     """Wire a fresh service and recording executor to the supplied state and bus.
 
     Use supplied handles and writeback mocks when present, or create fresh ones.
-    Reset create_draft's return value to None. fail_submit makes the executor
+    Make create_draft consume its proposals and return None. fail_submit makes the executor
     reject submissions with RuntimeError; no real background work is started.
     Supply Save's planner for cases that publish output previews.
     """
@@ -102,6 +108,7 @@ def make_service(
     progress = ProgressService(DirectProgressTransport())
     writeback = writeback if writeback is not None else MagicMock()
     writeback.create_draft.return_value = None
+    writeback.create_draft.side_effect = consume_proposals
     runner = OperationRunner(MagicMock(), handles, progress, bg, bus)
     svc = AnalyzeService(
         state, runner, bus, writeback, handles, plan_layout=plan_layout
