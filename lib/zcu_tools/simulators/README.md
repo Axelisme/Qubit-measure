@@ -35,13 +35,15 @@ GUI 安裝以 `release=env.close` 交付 SoC。每個 driver 成功註冊後才�
 
 ## Preparation cache
 
+固定損耗的 FTF 用 `with cache.reuse_scope():` 在同步準備期間借用同一環境的不可變成果。離開時即使失敗或取消也解除借用。只有[獲准的數值](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)能跨取數留存。演化與取樣仍用當次輸入。
+
 **規則。** FTF、單比特（含 integer）與六比特的每個腔都使用 [`PreparationCache`](preparation_cache.py)。環境在同一模型世代，依完整輸入找已完成的無噪音準備。allowlist 與演化誤差預算在各 source 的壽命內固定。不符合快取身分就重算。每輪仍抽新樣本。
 
 每個環境的預設總預算是 12 GiB，按需使用，不預先配置。六比特的六腔合計使用這個預算，各腔獨立分配六分之一。超過容量時先淘汰最久沒用的一筆。容量為正時保留最近用過的一筆，即使該筆單獨超出預算。剛放入也算用過，命中會更新使用順序。設為 0 不保留準備；建構時給非整數或負值拋 `ValueError`。
 
 各 source 的 `preparation_cache` 可讀取 `builds`（查無準備的次數）、`hits`（找到準備的次數）、`resident_bytes`（目前占用位元組），並可在呼叫之間調整 `max_bytes`。快取容量不限制程序總記憶體。
 
-額度依序給準備、[光子躍遷表](../simulate/README.md#光子躍遷表)和 [ADC 事件表](../simulate/adc/README.md#integrated-raw-shots)。兩種表只用前面剩下的空間，不另設上限，各自按 LRU 淘汰；單筆事件表放不下就略過。光子表排在前面，因為它占用小、重建慢。準備增長、光子表延長或調低預算時，依同一順序縮減。一次準備持有自己用的光子表，額度不足也不在途中重建。DC 或損耗改變會清空準備，但不清這兩種表，由它們的鍵區分內容。關閉環境時全部清空。兩種表都不計入準備本身的 `resident_bytes`。留存期限的裁定見 [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)和 [ADR-0094](../../../docs/adr/0094-simulation-readout.md#integrated-raw)。
+額度依序給準備、[光子躍遷表](../simulate/README.md#光子躍遷表)和 [ADC 事件表](../simulate/adc/README.md#integrated-raw-shots)。一般成果共用事件表之後的餘額，按 LRU 淘汰。總額是軟上限：事件表增長後可暫時超額，下一次 `rebalance()` 讀取 `EventPlanCache.resident_bytes` 再收回空間。兩種表只用前面剩下的空間，不另設上限，各自按 LRU 淘汰；單筆事件表放不下就略過。光子表排在前面，因為它占用小、重建慢。準備增長、光子表延長或調低預算時，依同一順序縮減。一次準備持有自己用的光子表，額度不足也不在途中重建。DC 或損耗改變會清空準備，但不清這兩種表，由它們的鍵區分內容。關閉環境時全部清空。表和其他子成果都不計入準備本身的 `resident_bytes`。留存期限的裁定見 [ADR-0078](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)和 [ADR-0094](../../../docs/adr/0094-simulation-readout.md#integrated-raw)。
 
 呼叫端與 Engine 的所有權分界見 [ADR-0078〈損耗漂移下的結構與 preparation lifetime〉](../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
 
@@ -147,7 +149,7 @@ FTF 的 `numerics.telemetry.rebuild_trace` 預設關閉，開啟時要求 `enabl
 在 `events` 按取數內的輪次 `batch` 和 `product` 分組。先找 `preparation`，命中用 `built_by`、`built_batch` 回查原建構，不再計子表請求。只收到 `requested` 不算實建。下列秒數是核心分項內的牆鐘，不加回核心秒，也不是可省的淨時間。
 
 - 按相同的 `key` 查 `preparation_retention`。`evicted` 表示容量淘汰，`disabled` 表示零額度，`retired` 表示清空。沒有留存紀錄時不從 miss 推斷原因。
-- `period` 記 shaped_sambe 每份實建。用取數內的 `evolve` 序號區分不同呼叫的局部 `timelines`，用 `points` 查服務的硬體點。多個 worker 完成的先後順序不固定。一次建構服務多列只計一次，首份含該組共用規劃成本。
+- `period` 記 shaped_sambe 的實建（`build`）和重用（`hit`）。`key` 是可重用輸入的診斷摘要，未查找時為空。用取數內的 `evolve` 序號區分不同呼叫的局部 `timelines`，用 `points` 查服務的硬體點。多個 worker 完成的先後順序不固定。一次建構服務多列只計一次，首份含該組共用規劃成本。
 - `response` 記完整讀出響應組裝，不是內部矩陣求解次數。按 `channel` 和 `points` 對回 ADC 與取數內的硬體點。`contents` 與點逐列對應。對照 `inputs` 各欄和 `seconds` 查重複工作。指紋只供分組，不授權數值重用。
 - `observer` 命中代表沿用當批觀察器。`observer_setup` 記每次組裝共用的線路和網格準備，只計一次，不乘上內容數。`event_table` 的 `key_s`、`lookup_s`、`build_s`、`observer_s` 分別是整理與取鍵、查表、建表和其餘組裝。按 `key` 對照 `retention` 的淘汰或容量不足事件。找不到原因時保留 unknown。延後到取數之外的 raw 物化不在此紀錄。
 

@@ -620,7 +620,9 @@ def test_trace_distinguishes_event_hits_retirement_and_capacity():
         assert_array_equal(raw.materialize(4, 0)[0], expected)
         second.retire()
         assert_array_equal(raw.materialize(4, 0)[0], expected)
+        assert 0 < cache.resident_bytes <= 2**20
         cache.resize(1)
+        assert cache.resident_bytes == 0
         live = adc.RawPlanOwner(cache=cache)
         assert_array_equal(live.bind(prepared, identity).materialize(4, 0)[0], expected)
     finally:

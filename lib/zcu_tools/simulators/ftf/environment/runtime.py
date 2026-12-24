@@ -615,7 +615,12 @@ class FTFAcquire:
                 reason="miss" if self._snapshot is None else "snapshot_changed",
                 points=prod(self.request.point_dims),
             )
-        with closing(SampledRWAProbeMemo()) as probe_memo:
+        reuse = (
+            owner.preparation_cache.reuse_scope()
+            if owner.settings.drift is None
+            else nullcontext()
+        )
+        with reuse, closing(SampledRWAProbeMemo()) as probe_memo:
             options = CavityEvolutionOptions(
                 owner.telemetry is not None,
                 families=owner.families,

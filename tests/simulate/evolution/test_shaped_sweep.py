@@ -46,6 +46,74 @@ def _triangle_track(
     )
 
 
+def test_period_reuse_requires_equal_bath_and_live_environment_scope() -> None:
+    from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+    from zcu_tools.simulators.preparation_cache import PreparationCache
+
+    duration = np.array([140.0])
+    batch = TimelineBatch(
+        np.array([17]),
+        (_triangle_track(np.zeros(1), duration),),
+        FluxSchedule(np.arange(2), np.zeros(1), np.zeros((1, 1), dtype=np.int64)),
+        duration,
+    )
+    x = np.array([[0, 0.0012], [0.0012, 0]], dtype=complex)
+
+    def solve(rate: float = 0.0) -> NDArray[np.complex128]:
+        model = SecularModel(
+            (0,),
+            "same-name",
+            np.array([0.0, 1.8]),
+            np.eye(2, dtype=complex),
+            (SecularDrive("drive", x, np.zeros_like(x)),),
+            np.array([[0.0, rate], [0.0, 0.0]]),
+            np.zeros((2, 2)),
+        )
+        with (
+            closing(
+                ModelSource(np.diag([1.0, 0.0]).astype(complex), lambda _: model)
+            ) as src,
+            closing(Engine(1, backend="cpu")) as engine,
+        ):
+            return routing.evolve(
+                engine, src, (batch,), families=("shaped_sambe",)
+            ).densities
+
+    cache: PreparationCache[bytes] = PreparationCache()
+    trace = RebuildTrace()
+    token = current_trace.set(trace)
+    try:
+        with cache.reuse_scope():
+            first = solve()
+        with cache.reuse_scope():
+            np.testing.assert_array_equal(solve(), first)
+            changed = solve(0.001)
+        np.testing.assert_array_equal(solve(0.001), changed)
+        with PreparationCache[bytes]().reuse_scope():
+            np.testing.assert_array_equal(solve(), first)
+        with pytest.raises(InterruptedError), cache.reuse_scope():
+            raise InterruptedError
+        np.testing.assert_array_equal(solve(), first)
+        cache.max_bytes = 1
+        with cache.reuse_scope():
+            np.testing.assert_array_equal(solve(), first)
+    finally:
+        current_trace.reset(token)
+
+    periods = [ev for ev in trace.events if ev["product"] == "period"]
+    assert [ev["status"] for ev in periods] == [
+        "build",
+        "hit",
+        "build",
+        "build",
+        "build",
+        "build",
+        "build",
+    ]
+    assert periods[0].get("error") is not None
+    assert periods[0].get("error") == periods[1].get("error")
+
+
 @pytest.mark.parametrize("workers, shared", [(1, True), (2, True), (2, False)])
 def test_period_trace_counts_one_build_for_shared_timelines(workers, shared) -> None:
     from zcu_tools.simulate.rebuild import RebuildTrace, current_trace

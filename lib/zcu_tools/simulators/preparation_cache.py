@@ -1,13 +1,15 @@
 """Shared residency and byte accounting for noiseless simulator preparations."""
 
 from collections import OrderedDict
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import fields, is_dataclass
 from sys import getsizeof
 from typing import Generic, TypeVar
 
 import numpy as np
 
+from zcu_tools.simulate._reuse import ReuseStore, current_store
 from zcu_tools.simulate.adc import EventPlanCache
 from zcu_tools.simulate.photon_tables import PhotonTableCache
 from zcu_tools.simulate.rebuild import current_trace
@@ -43,6 +45,7 @@ class PreparationCache(Generic[T]):
         self._max_bytes = max_bytes
         self.photon_tables = PhotonTableCache(max_bytes=max_bytes)
         self.event_plans = EventPlanCache(max_bytes=max_bytes)
+        self._products = ReuseStore(max_bytes, owned_bytes)
         self.builds = 0
         self.hits = 0
         self.resident_bytes = 0
@@ -61,16 +64,32 @@ class PreparationCache(Generic[T]):
         self._max_bytes = value
         self._trim()
 
+    @contextmanager
+    def reuse_scope(self) -> Generator[None]:
+        """Lend this environment's product store during synchronous preparation.
+
+        Use only with fixed losses. Completed eligible products survive the
+        scope. On success, cancellation or error restore the previous scope.
+        """
+        token = current_store.set(self._products)
+        try:
+            yield
+        finally:
+            current_store.reset(token)
+
     def rebalance(self) -> None:
         """Count photon table growth, then share the space left by preparations.
 
-        Photon tables come first and ADC tables take the rest. put, clear and a
+        Photon and ADC tables take priority over reusable products. ADC growth
+        between calls can temporarily exceed the target. put, clear and a
         new max_bytes already do this. Call it only after a preparation that
         used photon tables but is not put.
         """
         remaining = max(0, self.max_bytes - self.resident_bytes)
         self.photon_tables.resize(remaining)
-        self.event_plans.resize(remaining - self.photon_tables.resident_bytes)
+        remaining -= self.photon_tables.resident_bytes
+        self.event_plans.resize(remaining)
+        self._products.resize(max(0, remaining - self.event_plans.resident_bytes))
 
     def clear(self) -> None:
         """Release preparations, preserving both kinds of tables and the counters."""
