@@ -38,7 +38,7 @@
 
 用相同合成終端計數對照普通與 heralded 分析，只能核對計算，不能證明實機採集或準備等效。
 
-要從 MCP 執行 recipe，查 [`two_qubit_rb_heralded`](../../recipes/two-qubit-guide.md#two_qubit_rb_heralded) 或 [`two_qubit_conditional_phase_heralded`](../../recipes/two-qubit-guide.md#two_qubit_conditional_phase_heralded) 的輸入與報告。Recipe 報告與實驗的主估計不一定列相同的分類欄位。
+要從 MCP 執行 recipe，查 [Two-qubit recipes](../../recipes/two-qubit-guide.md) 裡同名段落的輸入與報告。上表除 `local_z_heralded` 外都有對應的 heralded recipe。Recipe 報告與實驗的主估計不一定列相同的分類欄位。
 
 何時另開 heralded 實驗、何時只用遮罩，見 [ADR-0093〈保留獨立 heralded 實驗的條件〉](../../../docs/adr/0093-acquisition-reduction-and-masks.md#保留獨立-heralded-實驗的條件)。
 
