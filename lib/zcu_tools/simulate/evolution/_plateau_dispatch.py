@@ -1,6 +1,6 @@
 """Prepare and playback prices for calibrated single-tone plateaus."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -10,11 +10,23 @@ from ._gain_plan import SAMBE_BUILD_WORK, build_plan, period_builder
 from ._prepare_keys import bindable_input, group_keys
 from ._quote_scope import quote_rows
 from .kernel import KernelContext, SegmentTable
+from .kernels._rwa_fourier import EDGE_GHZ
 from .kernels.dyson import DysonKernel
 from .kernels.floquet_period import FloquetPeriodKernel
 from .workplan import FactKey
 
-type _Order = tuple[NDArray[np.int64], NDArray[np.str_]]
+
+class _Prices(NamedTuple):
+    """Schedule-wide prices and sharing groups, aligned to calibrated rows."""
+
+    rows: NDArray[np.int64]
+    alternatives: NDArray[np.str_]
+    cheapest_ms: NDArray[np.float64]
+    model: NDArray[np.int64]
+    contraction: NDArray[np.int64]
+    size: NDArray[np.float64]
+    build_ms: NDArray[np.float64]
+
 
 if TYPE_CHECKING:
     from ._dispatch import Classifier
@@ -30,16 +42,19 @@ def classify_plateaus(router: "Classifier", rows: NDArray[np.int64]) -> None:
         return
     table = router.table
     rwa = ("single_tone_rwa",) if "single_tone_rwa" in router.kernels else ()
-    optimized = ("dyson", *rwa, "floquet_period")
     if router.context.families is None:
-        priced, order = _quoted_order(router)
-        in_scope = router.scope[priced]
-        priced, order = priced[in_scope], order[in_scope]
-        for candidates in np.unique(order, axis=0):
-            selected = priced[np.all(order == candidates, axis=1)]
-            ordered = tuple(str(name) for name in candidates if name in optimized)
-            router.accept("plateau", selected, (*ordered, "t6"))
-        rows = rows[~np.isin(rows, priced)]
+        prices = _quoted_order(router)
+        if prices is not None:
+            _try_dyson(router, prices)
+            pending = router.scope[prices.rows] & (router.names[prices.rows] == "")
+            order = prices.alternatives[pending]
+            for candidates in np.unique(order, axis=0):
+                selected = prices.rows[pending][np.all(order == candidates, axis=1)]
+                ordered = tuple(
+                    str(name) for name in candidates if name != "single_tone_rwa" or rwa
+                )
+                router.accept("plateau", selected, ordered)
+            rows = rows[~np.isin(rows, prices.rows)]
     if not len(rows):
         return
     distinct = unshared_driven_input(table)[rows] & (table.duration_ns[rows] <= 10000)
@@ -47,17 +62,56 @@ def classify_plateaus(router: "Classifier", rows: NDArray[np.int64]) -> None:
     router.accept("plateau", rows[~distinct], ("dyson", *rwa, "floquet_period", "t6"))
 
 
-def _quoted_order(router: "Classifier") -> _Order:
-    """Keep the caller's calibrated order for deferred guards."""
+def _dyson_winners(prices: _Prices, eligible: NDArray[np.int64]) -> NDArray[np.int64]:
+    """Drop losing rows until no remaining price depends on a departed user."""
+    while len(eligible):
+        models = prices.model[eligible]
+        bindings = prices.contraction[eligible]
+        size = prices.size[eligible]
+        prepare = 40 / np.bincount(models)[models]
+        paths = prices.build_ms[eligible] / np.bincount(bindings)[bindings]
+        cost = (prepare + paths) * size**4 + 0.25 * size**2
+        keep = cost <= prices.cheapest_ms[eligible]
+        if np.all(keep):
+            break
+        eligible = eligible[keep]
+    return eligible
+
+
+def _try_dyson(router: "Classifier", prices: _Prices) -> None:
+    """Check plausible consumers once, then charge only actual consumers."""
+    possible = _dyson_winners(prices, np.arange(len(prices.rows)))
+    possible = possible[router.scope[prices.rows[possible]]]
+    if not len(possible):
+        return
+    kernel = router.kernels["dyson"]
+    offered = prices.rows[possible]
+    router.try_kernel(kernel, offered)
+    passed = possible[router.names[offered] == "dyson"]
+    winners = _dyson_winners(prices, passed)
+    # Guard acceptance is still observable even if repricing changes the winner.
+    router.names[prices.rows[np.setdiff1d(passed, winners)]] = ""
+    if router.trace is not None or router.capture is not None:
+        for name in ("single_tone_rwa", "floquet_period", "t6"):
+            if name in router.kernels:
+                router.observe(
+                    router.kernels[name],
+                    prices.rows[winners],
+                    "untested_after_short_circuit",
+                )
+
+
+def _quoted_order(router: "Classifier") -> _Prices | None:
+    """Keep the caller's calibrated inventory for deferred guards."""
     context = router.context
 
-    def build() -> _Order:
+    def build() -> tuple[_Prices | None]:
         inventory = np.flatnonzero(
             router.domains["plateau"] & quote_rows(router.geometry, context)
         )
         if router.geometry.routes:
             inventory = inventory[~np.isin(inventory, tuple(router.geometry.routes))]
-        return _preference(router.table, inventory, context)
+        return (_preference(router.table, inventory, context),)
 
     return context.work_plan.fact(
         FactKey(
@@ -65,7 +119,7 @@ def _quoted_order(router: "Classifier") -> _Order:
             tuple,
         ),
         build,
-    )
+    )[0]
 
 
 def _period_build_work(table: SegmentTable, row: int, context: KernelContext) -> float:
@@ -82,21 +136,41 @@ def _period_build_work(table: SegmentTable, row: int, context: KernelContext) ->
     return 0.3 * SAMBE_BUILD_WORK if builder.kind == "sambe" else builder.work_limit
 
 
+def _binding_costs(
+    table: SegmentTable,
+    rows: NDArray[np.int64],
+    model_ids: NDArray[np.int64],
+    context: KernelContext,
+) -> tuple[NDArray[np.int64], NDArray[np.float64]]:
+    # Match Schedule's model/port/input grouping without computing any state.
+    bindings = np.arange(len(rows))
+    build_ms = np.full(len(rows), 350.0)
+    if context.initial_densities is None:
+        grouped: dict[tuple[int, int, int | None], list[int]] = {}
+        for index, (row, model) in enumerate(zip(rows, model_ids, strict=True)):
+            shared = bindable_input(table, int(row), table.prefix_inputs)
+            if shared is not None:
+                grouped.setdefault((int(model), *shared), []).append(index)
+        for (_, _, prefix), members in grouped.items():
+            bindings[members] = members[0]
+            density = (
+                context.source.initial_density
+                if prefix is None
+                else table.prefix_inputs[prefix]
+            )
+            if np.any(density != np.diag(density.diagonal())):
+                build_ms[members] = 3050.0
+    return bindings, build_ms
+
+
 def _preference(
     table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
-) -> tuple[NDArray[np.int64], NDArray[np.str_]]:
-    """Return calibrated rows and their guard trial order, excluding terminal T6.
-
-    rows is the structurally eligible default plateau inventory. In the
-    measured sub-GHz range, charge model/key construction once and compare
-    playback per row. Quotes approximate warm CPU work, not admission or
-    scheduler cost. Keep the legacy order outside the calibration envelope.
-    """
-    carrier = np.abs(table.tone_frequency_ghz[rows, 0])
+) -> _Prices | None:
+    """Rank calibrated plateaus by estimated warm CPU milliseconds per row."""
     duration = table.duration_ns[rows]
-    rows = rows[(carrier >= 0.5) & (carrier < 1) & (duration >= 8) & (duration <= 1000)]
+    rows = rows[(duration >= 8) & (duration <= 1000)]
     if not len(rows):
-        return rows, np.empty((0, 3), dtype=str)
+        return None
     models = group_keys(DysonKernel(), table, rows, context)
     sizes = np.array(
         [
@@ -107,13 +181,23 @@ def _preference(
     calibrated = (sizes >= 16) & (sizes <= 32)
     rows = rows[calibrated]
     if not len(rows):
-        return rows, np.empty((0, 3), dtype=str)
+        return None
     relative_size = sizes[calibrated] / 21
+    return _prices(table, rows, context, relative_size)
+
+
+def _prices(
+    table: SegmentTable,
+    rows: NDArray[np.int64],
+    context: KernelContext,
+    relative_size: NDArray[np.float64],
+) -> _Prices:
     models = group_keys(DysonKernel(), table, rows, context)
     periods = group_keys(FloquetPeriodKernel(), table, rows, context)
     work = np.array(
         [_period_build_work(table, int(row), context) for row in periods.representative]
     )
+    near = np.zeros(len(periods.keys), dtype=bool)
     strength = np.empty(len(periods.keys))
     transfer = np.empty(len(periods.keys), dtype=bool)
     for index, row in enumerate(periods.representative):
@@ -123,6 +207,11 @@ def _preference(
             np.max(np.abs(drive.in_phase_ghz)) + np.max(np.abs(drive.quadrature_ghz))
         )
         transfer[index] = bool(model.coherence_groups)
+        if transfer[index]:
+            energies = model.energies_ghz
+            gaps = np.abs(energies[:, None] - energies)
+            carrier = abs(table.tone_frequency_ghz[row, 0])
+            near[index] = np.min(np.abs(gaps - carrier)) < EDGE_GHZ
     duration = table.duration_ns[rows]
     turns = duration * np.abs(table.tone_frequency_ghz[rows, 0])
 
@@ -151,19 +240,34 @@ def _preference(
     rwa = 0.00085 * relative_size**6 / counts[inverse]
     rwa += (0.00065 + 0.00018 * np.minimum(5, action / 0.1)) * relative_size**3
 
-    # Match Schedule's model/port/input grouping without computing any state.
-    contractions = np.ones(len(rows), dtype=np.int64)
-    if context.initial_densities is None:
-        grouped: dict[tuple[int, int, int | None], list[int]] = {}
-        for index, (row, model) in enumerate(zip(rows, models.inverse, strict=True)):
-            shared = bindable_input(table, int(row), table.prefix_inputs)
-            if shared is not None:
-                grouped.setdefault((int(model), *shared), []).append(index)
-        for members in grouped.values():
-            contractions[members] = len(members)
-    dyson = 0.1 * relative_size**4 / models.counts[models.inverse]
-    dyson += 0.3 * relative_size**4 / contractions + 0.0005 * relative_size**2
-    estimates = np.column_stack((dyson, rwa, period))
-    return rows, np.array(("dyson", "single_tone_rwa", "floquet_period"))[
-        np.argsort(estimates, axis=1, stable=True)
+    bindings, build_ms = _binding_costs(table, rows, models.inverse, context)
+    contractions = np.bincount(bindings)[bindings]
+    # Common-bath sectors add a setup cost per port and more work when
+    # transitions fall inside the initial rotating-frame window.
+    size = relative_size * 21 / 24
+    grouped = transfer[periods.inverse]
+    resonant = near[periods.inverse]
+    setup = (5 + 3 * resonant) / contractions
+    grouped_rwa = setup + (1 + 1.6 * resonant) / counts[inverse] + 0.3
+    rwa_ms = np.where(grouped, grouped_rwa * size**3, 1000 * rwa)
+
+    # A zero work limit denotes direct integration of one carrier period.
+    carrier_ghz = np.abs(table.tone_frequency_ghz[rows, 0])
+    effort = work[periods.inverse]
+    build = np.where(
+        effort > 0,
+        0.082 * effort,
+        2 + 13 / carrier_ghz,
+    )
+    model_uses = models.counts[models.inverse]
+    grouped_period = build / periods.counts[periods.inverse] + 1.7 / model_uses
+    grouped_period += 0.25 + 0.006 * turns
+    period_ms = np.where(grouped, grouped_period * size**3, 1000 * period)
+    direct_ms = (2 + 0.36 * duration + 0.023 * turns) * size**3
+    alternatives = np.column_stack((rwa_ms, period_ms, direct_ms))
+    order = np.array(("single_tone_rwa", "floquet_period", "t6"))[
+        np.argsort(alternatives, axis=1, stable=True)
     ]
+    return _Prices(
+        rows, order, alternatives.min(axis=1), models.inverse, bindings, size, build_ms
+    )

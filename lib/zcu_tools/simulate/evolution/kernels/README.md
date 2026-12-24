@@ -16,7 +16,7 @@
 | 該改哪一種候選的成本 | Dispatch owner |
 | --- | --- |
 | 低載波與 DC | [`_slow_dispatch` 的耗散 DC 報價](../_slow_dispatch.py)。非零或無浴 DC 先試 `slow_envelope`。耗散 DC 以 [`SlowEnvelopeKernel` 的 prepare key](slow_envelope.py)比對整段輸入，按同一 acquire 的相同鍵用量攤 M⁶ 的 channel build，再加 M⁴ 的 apply，和 `dop853` 比。 |
-| 單音 plateau | [`_plateau_dispatch`](../_plateau_dispatch.py)只在 `families is None` 且落在校準範圍時，按準備和播放工作量排 `dyson`、`single_tone_rwa`、`floquet_period`。各 Schedule 的同鍵列攤準備費；起相不分 Floquet 週期鍵。Dyson 收縮按模型鍵、port 和共用輸入分組；非零段首須有已解析的前綴，不能只憑先前沒有 drive。白名單與校準範圍外沿用原順序和 guard，`t6` 放最後。逐段 pin 保持原指令。 |
+| 單音 plateau | [`_plateau_dispatch`](../_plateau_dispatch.py)在 `families is None`、16–32 能階、8–1000 ns 時，所有 plateau 頻率都按準備和播放成本比較 `dyson`、`single_tone_rwa`、`floquet_period` 和 direct `t6`。各 Schedule 的同鍵列攤準備費；起相不分 Floquet 週期鍵。Dyson 收縮按模型鍵、port 和共用輸入分組；非零段首須有已解析的前綴，不能只憑先前沒有 drive。先假設全組能分攤，Dyson 仍較貴就跳過它的 guard。否則只計入通過 guard 的列，每次剔除改選其他算法的列後重算，直到分母不再變。白名單與校準範圍外沿用原順序和 guard，`t6` 放最後。逐段 pin 保持原指令。 |
 | 成形單音 | [`_shaped_dispatch`](../_shaped_dispatch.py)先在 caller 比 [`single_tone_gate` 的冷價](#成形單音)，可能略過報價試算。只有 gate 報價搶先時才先試 gate，再排其餘候選，worker 借用此順序。通常先試 `shaped_sambe`，再按成本排 `period_table`／`dop853`。預設選路中，同一 band 內能搶先試表的短、平滑實包絡列，只有省下的 Sambe 準備費能付清整張表及額外播放成本時，才先試 `period_table`；拒收仍試 Sambe。已選 gate 和明示非 Sambe 的列不算 Sambe 用戶；只要同頻譜仍有可能用 Sambe 的列，就不拿它的準備費補貼建表。若先試 Sambe 且下一步的 table 可跨 timeline 共用，先解 Sambe guard；只為共用頻譜而同批的拒收鍵仍可由 worker 處理。 |
 | 雙音 Floquet | [`quote_two_tone` 與 `price_state_bound` 的報價公式](../_two_tone_dispatch.py)。放行不是成本函式的責任，見[雙音 Floquet guard](#雙音-floquet)。[ADR-0078 的建 frame 前比較](../../../../../docs/adr/0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)用完整 acquire 的同鍵用量攤 frame／probe-bin 冷成本；只有初報價的準備項加安全邊際，不能拿來計 CPU 秒。此預篩只用於沒白名單、沒逐段指令的預設候選；冷報價不保證建完 frame 仍能放行。 |
 | 常數雙音、gate 或 sampled RWA 單獨出價 | [`_multitone_dispatch`](../_multitone_dispatch.py)按 gate key 攤 30 個 endpoint nodes 和 Fourier fit，另計各列工作及播放，無固定次數門檻。常數 pair RWA 的冷價、gate 和 [`_sampled_rwa_dispatch`](../_sampled_rwa_dispatch.py)的 spot 價都只用本次 evolve 的用量。探針積分用固定 DOP853；直接播放的替代路徑按生產 tableau 估價。 |
@@ -33,7 +33,7 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 | `adiabatic`，無 tone 的 flux motion | `adiabatic_map` |
 | `flux`，有 tone 的 flux motion | `flux_dop853` |
 | `slow`，固定 flux 單恆幅 tone，載波絕對值 < 30 MHz | `slow_envelope`、`dop853` |
-| `plateau`，固定 flux 單恆幅 tone，載波絕對值 ≥ 30 MHz | `dyson`、`single_tone_rwa`、`floquet_period`、末選 `t6` |
+| `plateau`，固定 flux 單恆幅 tone，載波絕對值 ≥ 30 MHz | `dyson`、`single_tone_rwa`、`floquet_period`、direct `t6` |
 | `shaped`，固定 flux 單 sampled tone | `single_tone_gate`、`shaped_sambe`、`period_table`、末選 `dop853` |
 | `two`，固定 flux 雙恆幅 tone | `common_frame`、`multitone_rwa`、`floquet`、末選 `dop853` |
 | `multiple`，固定 flux 雙 tone 至少一個 sampled，或至少三音 | 前者可用 `common_frame`、`multitone_gate`、`multitone_rwa`。`dop853` 也可處理更多 tone。 |

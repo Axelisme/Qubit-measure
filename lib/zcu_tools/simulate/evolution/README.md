@@ -179,7 +179,7 @@ RWA 指旋轉波近似，common-frame 檢查是把兩音搬到共同載波座標
 
 ### t6 只保留 direct
 
-`t6` 在恆幅單音域只走 direct，不按重用數另建 channel，不為 channel 掃 acquire 或比價。這不限制其他 family 的 period channel。若有高重用場景，可依新證據重評，不留相容性分支。**依據。** 使用者 2026-11-15 裁定，見 [t6 channel 移除討論](../../../../docs/discussions/2026-11-15-t6-channel-removal.md)。[Direct 積分](kernels/README.md#direct-積分)有 `t6` 的 guard、準備鍵與播放。
+`t6` 在恆幅單音域只走 direct，不按重用數另建 channel，不為 channel 掃 acquire 或比價。這不限制其他 family 的 period channel。若有高重用場景，可依新證據重評，不留相容性分支。移除 channel 的背景見 [t6 channel 移除討論](../../../../docs/discussions/2026-11-15-t6-channel-removal.md)。[Direct 積分](kernels/README.md#direct-積分)有 `t6` 的 guard、準備鍵與播放。
 
 ## Adding a family
 

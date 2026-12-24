@@ -214,8 +214,13 @@ def test_floquet_query_runs_shared_guard_but_defers_local_frame(count):
 _PLATEAU_FAMILIES = ("dyson", "single_tone_rwa", "floquet_period", "t6")
 
 
-def _priced_plateaus(frequencies, *, size=21, duration=20.0, gain=0.01):
+def _priced_plateaus(frequencies, *, size=21, duration=20.0, gain=0.01, grouped=False):
     model = synthetic_model(size)
+    if grouped:
+        model = replace(
+            model,
+            coherence_groups=(((0, 1, 0.01 + 0j), (1, 2, 0.01 + 0j)),),
+        )
     count = len(frequencies)
     pulse = replace(
         track(count, EnvelopeSpec("constant"), duration=duration),
@@ -289,6 +294,41 @@ def test_plateau_quote_counts_executions_within_each_prefix_and_suffix_schedule(
     assert sum(starts.count(duration) for starts in played.values()) == count
 
 
+def test_direct_plateau_competes_outside_sub_ghz_band():
+    src, timeline = _priced_plateaus(
+        np.array([1.3]), size=24, duration=8.0, gain=1e-4, grouped=True
+    )
+    kernels = tuple(RecordingKernel(name) for name in _PLATEAU_FAMILIES)
+    with closing(src), closing(Engine(1, backend="cpu", kernels=kernels)) as engine:
+        query = routing.inspect_dispatch(engine, src, (timeline,))
+    (row,) = query.rows
+    assert row.family == "t6"
+    assert row.candidates[0].family == "t6"
+
+
+@pytest.mark.parametrize("count", [201, 401])
+def test_only_accepted_plateaus_can_amortize_dyson(count):
+    class SelectiveDyson(RecordingKernel):
+        def guard(self, table, rows, context):
+            return table.timeline[rows] < 8
+
+    src, timeline = _priced_plateaus(
+        np.linspace(0.59, 0.61, count), size=32, duration=950.0, gain=1e-6
+    )
+    kernels = (
+        SelectiveDyson("dyson"),
+        *(RecordingKernel(name) for name in _PLATEAU_FAMILIES[1:]),
+    )
+    with closing(src), closing(Engine(1, backend="cpu", kernels=kernels)) as engine:
+        query = routing.inspect_dispatch(engine, src, (timeline,))
+        result = routing.evolve(engine, src, (timeline,))
+    assert {row.family for row in query.rows} == {"single_tone_rwa"}
+    assert result.paths.segments_by_kernel == {"single_tone_rwa": count}
+    assert [row.candidates[0].guard for row in query.rows] == ["accepted"] * 8 + [
+        "rejected"
+    ] * (count - 8)
+
+
 def test_weak_long_plateaus_retain_dyson_when_period_keys_are_distinct():
     src, timeline = _priced_plateaus(
         np.linspace(0.59, 0.61, 200), size=32, duration=950.0, gain=1e-6
@@ -322,7 +362,7 @@ def test_dyson_quote_does_not_share_uncertified_inputs_after_different_waits():
     assert "dyson" not in {row.family for row in driven}
 
 
-def test_priced_plateaus_check_guards_before_using_terminal_t6():
+def test_priced_plateaus_skip_uncompetitive_dyson_and_check_cheaper_guards():
     src, timeline = _priced_plateaus(np.full(40, 0.6))
     kernels = tuple(
         RecordingKernel(name, accepts=name == "t6") for name in _PLATEAU_FAMILIES
@@ -336,7 +376,7 @@ def test_priced_plateaus_check_guards_before_using_terminal_t6():
             candidate.family
             for candidate in row.candidates
             if candidate.guard == "rejected"
-        } == {"floquet_period", "dyson", "single_tone_rwa"}
+        } == {"floquet_period", "single_tone_rwa"}
 
 
 def test_plateau_pricing_preserves_family_and_segment_pins():
