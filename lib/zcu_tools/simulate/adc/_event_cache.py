@@ -1,8 +1,6 @@
 """Environment-local storage for deterministic integrated event tables."""
 
-import marshal
 from collections import OrderedDict
-from dataclasses import fields, is_dataclass
 from sys import getsizeof
 from threading import Lock
 from typing import NamedTuple
@@ -10,6 +8,7 @@ from typing import NamedTuple
 import numpy as np
 from numpy.typing import NDArray
 
+from .._reuse import numeric_key
 from ..rebuild import current_trace, fingerprint
 from ._raw_line import FlatModes
 from .model import BackgroundRoughness, ReadoutModel, RealArray, Receiver
@@ -58,23 +57,7 @@ class FlatTables(NamedTuple):
     means: tuple[RealArray, ...]
 
 
-type _Value = None | str | bytes | int | float | complex | tuple[_Value, ...]
 type Tables = FlatTables | tuple[GridSums, ...]
-
-
-def _numeric(value: object) -> _Value:
-    # Preserve scalar precision, signed zeros and array layout. No object IDs.
-    if isinstance(value, np.ndarray):
-        return value.dtype.str, value.shape, value.strides, value.tobytes()
-    if isinstance(value, np.generic):
-        return value.dtype.str, value.tobytes()
-    if isinstance(value, tuple):
-        return tuple(_numeric(v) for v in value)
-    if is_dataclass(value) and not isinstance(value, type):
-        return tuple(_numeric(getattr(value, f.name)) for f in fields(value))
-    if value is None or isinstance(value, (str, bytes, int, float, complex)):
-        return value
-    raise TypeError(f"unknown event input: {type(value)}")
 
 
 def event_key(
@@ -98,7 +81,7 @@ def event_key(
     if any(type(p) is not ReadoutPulse or p.envelope is not None for p in pulses):
         return None
     # Format 2 encodes values without recording aliasing. Keys are never decoded.
-    return marshal.dumps(_numeric((model, pulses, grids, tolerances, flat, modes)), 2)
+    return numeric_key((model, pulses, grids, tolerances, flat, modes))
 
 
 def _table_bytes(value: object) -> int:
@@ -124,6 +107,12 @@ class EventPlanCache:
         self._entries: OrderedDict[bytes, tuple[Tables, int]] = OrderedDict()
         self._bytes = 0
         self.resize(max_bytes)
+
+    @property
+    def resident_bytes(self) -> int:
+        """Bytes retained by published tables and their index, excluding live batches."""
+        with self._lock:
+            return self._bytes + getsizeof(self._entries) if self._entries else 0
 
     def resize(self, max_bytes: int) -> None:
         """Evict to the new limit immediately; invalid capacities raise ValueError."""

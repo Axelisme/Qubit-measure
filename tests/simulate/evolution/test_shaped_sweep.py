@@ -46,6 +46,150 @@ def _triangle_track(
     )
 
 
+def test_period_reuse_requires_equal_bath_and_live_environment_scope() -> None:
+    from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+    from zcu_tools.simulators.preparation_cache import PreparationCache
+
+    duration = np.array([140.0])
+    batch = TimelineBatch(
+        np.array([17]),
+        (_triangle_track(np.zeros(1), duration),),
+        FluxSchedule(np.arange(2), np.zeros(1), np.zeros((1, 1), dtype=np.int64)),
+        duration,
+    )
+    x = np.array([[0, 0.0012], [0.0012, 0]], dtype=complex)
+
+    def solve(rate: float = 0.0) -> NDArray[np.complex128]:
+        model = SecularModel(
+            (0,),
+            "same-name",
+            np.array([0.0, 1.8]),
+            np.eye(2, dtype=complex),
+            (SecularDrive("drive", x, np.zeros_like(x)),),
+            np.array([[0.0, rate], [0.0, 0.0]]),
+            np.zeros((2, 2)),
+        )
+        with (
+            closing(
+                ModelSource(np.diag([1.0, 0.0]).astype(complex), lambda _: model)
+            ) as src,
+            closing(Engine(1, backend="cpu")) as engine,
+        ):
+            return routing.evolve(
+                engine, src, (batch,), families=("shaped_sambe",)
+            ).densities
+
+    cache: PreparationCache[bytes] = PreparationCache()
+    trace = RebuildTrace()
+    token = current_trace.set(trace)
+    try:
+        with cache.reuse_scope():
+            first = solve()
+        with cache.reuse_scope():
+            np.testing.assert_array_equal(solve(), first)
+            changed = solve(0.001)
+        np.testing.assert_array_equal(solve(0.001), changed)
+        with PreparationCache[bytes]().reuse_scope():
+            np.testing.assert_array_equal(solve(), first)
+        with pytest.raises(InterruptedError), cache.reuse_scope():
+            raise InterruptedError
+        np.testing.assert_array_equal(solve(), first)
+        cache.max_bytes = 1
+        with cache.reuse_scope():
+            np.testing.assert_array_equal(solve(), first)
+    finally:
+        current_trace.reset(token)
+
+    periods = [ev for ev in trace.events if ev["product"] == "period"]
+    assert [ev["status"] for ev in periods] == [
+        "build",
+        "hit",
+        "build",
+        "build",
+        "build",
+        "build",
+        "build",
+    ]
+    assert periods[0].get("error") is not None
+    assert periods[0].get("error") == periods[1].get("error")
+    retention = [ev for ev in trace.events if ev["product"] == "product_retention"]
+    assert [ev["status"] for ev in retention] == ["evicted", "evicted", "oversized"]
+
+
+def test_adc_residency_leaves_no_period_budget_after_rebalance() -> None:
+    from zcu_tools.simulate import adc
+    from zcu_tools.simulate.boundary import SamplingIdentity
+    from zcu_tools.simulators.preparation_cache import PreparationCache
+
+    from tests.simulate.adc._integrated import batch, model, prepare
+
+    cache: PreparationCache[bytes] = PreparationCache()
+    owner = adc.RawPlanOwner(cache=cache.event_plans)
+    prepared = prepare(np.array([1.0, 0.0, 0.0]), {0: batch(model())}, reps=4)
+    owner.bind(prepared, SamplingIdentity(19)).materialize(4, 0)
+    cache.max_bytes = cache.event_plans.resident_bytes
+    assert cache.max_bytes > 0
+    _check_worker_period_reuse(cache, opaque=False, expected="disabled")
+
+
+@pytest.mark.parametrize("opaque", [False, True])
+def test_worker_period_reuse_skips_unencodable_models(opaque: bool) -> None:
+    from zcu_tools.simulators.preparation_cache import PreparationCache
+
+    _check_worker_period_reuse(
+        PreparationCache[bytes](), opaque, "opaque_input" if opaque else None
+    )
+
+
+def _check_worker_period_reuse(cache, opaque: bool, expected: str | None) -> None:
+    from dataclasses import dataclass, field
+
+    from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+
+    @dataclass(frozen=True)
+    class AnnotatedDrive(SecularDrive):
+        annotation: object = field(default_factory=object)
+
+    x = np.array([[0, 0.0012], [0.0012, 0]], dtype=complex)
+    drive = AnnotatedDrive if opaque else SecularDrive
+    model = SecularModel(
+        (0,),
+        "parallel",
+        np.array([0.0, 1.8]),
+        np.eye(2, dtype=complex),
+        (drive("drive", x, np.zeros_like(x)),),
+        np.zeros((2, 2)),
+        np.zeros((2, 2)),
+    )
+    duration = np.array([140.0, 150.0])
+    batch = TimelineBatch(
+        np.array([17, 8]),
+        (_triangle_track(np.zeros(2), duration),),
+        FluxSchedule(np.arange(3), np.zeros(2), np.zeros((2, 1), dtype=np.int64)),
+        duration,
+    )
+    trace = RebuildTrace()
+    token = current_trace.set(trace)
+    try:
+        with (
+            closing(
+                ModelSource(np.diag([1.0, 0.0]).astype(complex), lambda _: model)
+            ) as src,
+            closing(Engine(2, backend="cpu")) as engine,
+        ):
+            for _ in range(2):
+                with cache.reuse_scope():
+                    routing.evolve(engine, src, (batch,), families=("shaped_sambe",))
+    finally:
+        current_trace.reset(token)
+    events = [e for e in trace.events if e["product"] == "period"]
+    assert [e["status"] for e in events] == ["build"] * 2 + [
+        "build" if expected else "hit"
+    ] * 2
+    if expected:
+        assert all(e.get("reason") == expected for e in events)
+
+
 @pytest.mark.parametrize("workers, shared", [(1, True), (2, True), (2, False)])
 def test_period_trace_counts_one_build_for_shared_timelines(workers, shared) -> None:
     from zcu_tools.simulate.rebuild import RebuildTrace, current_trace

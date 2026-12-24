@@ -110,6 +110,8 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 
 ## WorkPlan 與準備壽命
 
+[固定損耗的 FTF](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)可在呼叫端的重用範圍內借用 `shaped_sambe` 週期表與誤差。建表鍵含完整準備鍵、位移前後的模型（含有序驅動和浴）、分段數、誤差預算、數值與算法版本。WorkPlan 有載頻插值群時不查表。命中後，主週期播放沿用表內的浴半步。載頻絕對值至少 1 GHz 時，尾段使用表內的直接解準備；較低載頻的尾段用本次模型與浴。表不保留密度或整份 guard 結果。
+
 [`WorkPlan`](../workplan.py)每次 evolve 或 inspection 一份。先以不可變 `complete_table` 提供完整幾何；發佈的 lazy fact 同一鍵只算一次，陣列唯讀。Prefix、caller 和 worker 共用。計價使用完整幾何，而不是目前 chunk。Routing 在成功、取消或失敗時等 worker 排空才 close，丟掉完整表、facts、anchor 與 workspace。Kernel 物件不跨次保存這些資料或 density。
 
 準備鍵跟著數值依賴走。會使用合併 drive 的產品以虛擬 port 識別本次 recipe；常數雙音 RWA 按本次 evolve 的 recipe digest 計用量，不用虛擬 port 號碼。Model-only `dop853`／`flux_dop853` 準備不依 recipe，apply 才選 active ports。跨 timeline 共用鍵先解 guard、集中準備；一般 local keys 隨 worker 逐 timeline 釋放，在 apply wave 才準備一次性鍵。`multitone_gate` 鍵產品到 evolve 結束才退役。完整分類只有 `t4` 和 `shaped_sambe` 且無延後列時，[排程器](../_schedule.py)可按 chunk 批次準備靜態鍵；預設至少每 worker 兩條 timeline、平均每條至少 64 rows，明示 `chunks_per_worker` 則保持 streaming。批次準備的靜態圖要留 `24·M²·K` bytes，`K` 為本 chunk 的相異 local keys，`M` 是模型維度。這不改鍵、路由或數值順序。

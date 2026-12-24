@@ -8,10 +8,12 @@ from time import perf_counter
 import numpy as np
 from numpy.typing import NDArray
 
+from ..._reuse import numeric_key
 from ...compilation import warmup_njit
 from ...rebuild import fingerprint
 from .._carrier_plan import SAMBE_MAX_SUBDIVISIONS, ramp_families_for_rows
 from .._carrier_plan import subdivisions as ramp_subdivisions
+from ..engine import SEGMENT_NUMERIC_VERSION
 from ..kernel import (
     ApplyContext,
     GuardPreparation,
@@ -156,6 +158,7 @@ class _SpectralFamily:
         self.bound = bound
         self.step = step
         self.errors: dict[int, float] = {}
+        self._compact: dict[int, CompactPolynomial] = {}
         self.polynomials: dict[
             tuple[int, int], tuple[NDArray[np.complex128], float, float]
         ] = {}
@@ -247,6 +250,13 @@ class _SpectralFamily:
             coefficients.setflags(write=False)
             self.polynomials[orders] = coefficients, interpolation, ratio
         return self.polynomials[orders]
+
+    def compact(self, coefficients: NDArray[np.complex128]) -> CompactPolynomial:
+        """Share the compact form of a dense polynomial retained by this family."""
+        index = id(coefficients)
+        if index not in self._compact:
+            self._compact[index] = CompactPolynomial.from_dense(coefficients)
+        return self._compact[index]
 
 
 @dataclass(frozen=True)
@@ -381,6 +391,71 @@ def _period_timelines(
     return np.unique(complete.timeline[served + context.complete_row_offset])
 
 
+@dataclass(frozen=True)
+class _Period:
+    """Directly built period and its pre-guard absolute error estimate."""
+
+    entry: PeriodEntry
+    error: float
+
+
+def _build_period(
+    key: np.void,
+    model: SecularModel,
+    bath: SecularBathMap,
+    family_plan: RampFamilyPlan,
+    context: KernelContext,
+    families: dict[RampFamilyPlan, _SpectralFamily],
+) -> _Period:
+    work_plan, budget = context.work_plan, context.budget
+    port = int(key["port"])
+    f, bound = float(key["frequency"]), float(key["bound"])
+    m = family_plan.subdivisions
+    step = 1 / (abs(f) * m)
+    # Start with a cubic amplitude polynomial; refine its estimated
+    # omitted tail before accepting a key.
+    nodes = 4
+    duration = float(key["duration"])
+    cycles = max(1, duration / step)
+    # Compare the limiting amplitude, not 128 carrier-phase ODEs.
+    # The bandwidth guard and the retained polynomial's last degree
+    # accompany this calibrated (not rigorous) convergence estimate.
+    family = families.get(family_plan)
+    if family is None:
+        family = _SpectralFamily(
+            model, port, f, bound, step, work_plan.carrier_workspace()
+        )
+        families[family_plan] = family
+    modes, error = family.guard_cutoff(cycles, budget)
+    coefficients, interpolation, ratio = family.polynomial((nodes, modes))
+    if ratio > 0.25 or interpolation * cycles > budget / 8:
+        nodes = 8
+        coefficients, interpolation, _ = family.polynomial((nodes, modes))
+    estimate = (error + interpolation) * cycles
+    bath_step = bath.lab_step(model, step / 2)
+    direct = prepare_models([model], include_transfer=True)
+    # Integer-period blocks avoid thousands of tiny matrix products on
+    # long high-carrier ramps. Subperiod playback retains every phase.
+    block = 1
+    if m == 1:
+        drive = drive_bound(context.source, model, port, work_plan)
+        block = _frozen_block_cycles(drive, f, bound, float(key["slope"]), duration)
+    entry = PeriodEntry(
+        direct,
+        min(budget, 1e-8),
+        f,
+        bound,
+        family.compact(coefficients),
+        bath_step,
+        m,
+        block,
+        True,
+        modes,
+        nodes,
+    )
+    return _Period(entry, estimate)
+
+
 class ShapedSambeKernel:
     """Finite-Fourier smooth-envelope propagation for shaped keys at any reuse.
 
@@ -389,8 +464,8 @@ class ShapedSambeKernel:
     They fix subperiod resolution, including the tighter complex motion limit.
     Comparing
     adjacent harmonic cutoffs (2/3, then 3/4) estimates Fourier truncation.
-    Four/eight amplitude nodes control interpolation. Guard preparation is
-    call-local and never reads density. Rejections retain the old shaped
+    Four/eight amplitude nodes control interpolation. Guard checks remain
+    call-local. Only immutable direct periods and errors can outlive them. Rejections retain the old shaped
     decision order. Apply uses frozen-envelope secular Strang steps, never
     retries, clips or normalizes density. Complex amplitudes use their magnitude
     polynomial and add their angle to carrier phase. DC is rejected.
@@ -496,67 +571,52 @@ class ShapedSambeKernel:
         # Spectral products remain call-local; only the family inventory moved
         # to the planner. Accepted payloads retain immutable coefficient arrays.
         families: dict[RampFamilyPlan, _SpectralFamily] = {}
-        compact: dict[int, CompactPolynomial] = {}
         for index, key in enumerate(keys):
             model = source.shifted_model(
                 tuple(int(v) for v in key["level"]), bytes(key["shift"])
             )
-            port, f, bound = (
-                int(key["port"]),
-                float(key["frequency"]),
-                float(key["bound"]),
-            )
+            port = int(key["port"])
             family_plan = planned[index]
             m = family_plan.subdivisions
-            step = 1 / (abs(f) * m)
-            # Start with a cubic amplitude polynomial; refine its estimated
-            # omitted tail before accepting a key.
-            nodes = 4
-            duration = float(table.duration_ns[rows[index]].item())
-            cycles = max(1, duration / step)
-            # Compare the limiting amplitude, not 128 carrier-phase ODEs.
-            # The bandwidth guard and the retained polynomial's last degree
-            # accompany this calibrated (not rigorous) convergence estimate.
-            family = families.get(family_plan)
-            if family is None:
-                family = _SpectralFamily(
-                    model, port, f, bound, step, context.work_plan.carrier_workspace()
-                )
-                families[family_plan] = family
-            modes, error = family.guard_cutoff(cycles, budget)
-            coefficients, interpolation, ratio = family.polynomial((nodes, modes))
-            if ratio > 0.25 or interpolation * cycles > budget / 8:
-                nodes = 8
-                coefficients, interpolation, _ = family.polynomial((nodes, modes))
-            if id(coefficients) not in compact:
-                compact[id(coefficients)] = CompactPolynomial.from_dense(coefficients)
-            errors.append((error + interpolation) * cycles)
             bath = cached_secular_bath(source, model.level)
-            bath_step = bath.lab_step(model, step / 2)
-            direct = prepare_models([model], include_transfer=True)
-            # Integer-period blocks avoid thousands of tiny matrix products on
-            # long high-carrier ramps. Subperiod playback retains every phase.
-            block = 1
-            if m == 1:
-                drive = drive_bound(source, model, port, context.work_plan)
-                block = _frozen_block_cycles(
-                    drive, f, bound, float(key["slope"]), duration
-                )
-            entries.append(
-                PeriodEntry(
-                    direct,
-                    min(budget, 1e-8),
-                    f,
-                    bound,
-                    compact[id(coefficients)],
-                    bath_step,
+            store = context.work_plan.products
+            identity = None
+            period = None
+            if store is None:
+                reason = "no_scope"
+            elif not store.enabled:
+                reason = "disabled"
+            elif context.work_plan.carrier_families:
+                # A carrier grid can change coefficients at the same frequency.
+                reason = "carrier_grid"
+            else:
+                # The half step uses the unshifted bath, not just the shifted model.
+                inputs = (
+                    SEGMENT_NUMERIC_VERSION,
+                    self.revision,
+                    key.tobytes(),
+                    model,
+                    source.model(model.level),
+                    budget,
                     m,
-                    block,
-                    True,
-                    modes,
-                    nodes,
                 )
-            )
+                try:
+                    identity = numeric_key(inputs)
+                except (TypeError, ValueError, OverflowError, RecursionError):
+                    # Unencodable model extensions are still valid for direct builds.
+                    reason = "opaque_input"
+                else:
+                    period = store.get(_Period, identity)
+                    reason = "miss" if period is None else "same_input"
+            hit = period is not None
+            if period is None:
+                period = _build_period(key, model, bath, family_plan, context, families)
+                if store is not None and identity is not None:
+                    store.put(
+                        identity, period, trace.trace if trace is not None else None
+                    )
+            entries.append(period.entry)
+            errors.append(period.error)
             models.append(model)
             baths.append(bath)
             ports.append(port)
@@ -565,9 +625,11 @@ class ShapedSambeKernel:
                 timelines = _period_timelines(table, context, index, rows, consumers)
                 trace.trace.record(
                     "period",
-                    "build",
+                    "hit" if hit else "build",
+                    key=fingerprint(identity) if identity is not None else None,
                     seconds=elapsed,
-                    reason="guard_local" if consumers is not None else "prepare",
+                    reason=reason,
+                    stage="guard_local" if consumers is not None else "prepare",
                     timelines=timelines.tolist(),
                     evolve=trace.index,
                     points=np.unique(trace.points[timelines]).tolist(),

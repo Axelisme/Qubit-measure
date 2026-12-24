@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 import numpy as np
 
+from .._reuse import current_store
 from .telemetry import RoutingCollector
 
 
@@ -305,6 +306,7 @@ class WorkPlan:
     routing on the complete table. Leave it False for other callers or routes.
     unchecked_rows lists complete-table coordinates with explicit guard skips.
     Builders may use it to omit accuracy-only work from acquire-wide pricing.
+    products borrows the caller's environment store until workers drain.
     Model-only resident cache ownership is separate.
     """
 
@@ -318,6 +320,8 @@ class WorkPlan:
         self.unchecked_rows = unchecked_rows
         self.prefilter_single_gate = prefilter_single_gate
         self.routing = RoutingCollector()
+        # Joblib threads do not inherit the caller's ContextVars.
+        self.products = current_store.get()
         self._complete_table = complete_table
         self._facts: dict[Hashable, _Resource] = {}
         self._resources: dict[Hashable, _Resource] = {}
@@ -479,6 +483,7 @@ class WorkPlan:
             self._single_tone_sectors = None
             self._full_secular_baths = None
             self._complete_table = None
+            self.products = None
             self._published.clear()
             self._gain_groups = ()
             self._cf4_carrier_groups = ()
