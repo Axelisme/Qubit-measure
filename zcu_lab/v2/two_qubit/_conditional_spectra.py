@@ -76,30 +76,36 @@ class SpectroscopyOptions:
 
 
 @dataclass(frozen=True)
-class DipCenter:
-    """Fitted center of one dip in MHz, with its fit standard error."""
+class DipFit:
+    """The fitted dip of one prepared state, or why there is none.
 
-    center_mhz: float
-    error_mhz: float
+    The center and FWHM are in MHz with their fit standard errors. Without a
+    fit, reason says why and the other fields are None.
+    """
+
+    center_mhz: float | None = None
+    error_mhz: float | None = None
+    fwhm_mhz: float | None = None
+    fwhm_error_mhz: float | None = None
+    reason: str | None = None
 
 
 @dataclass(frozen=True)
 class SpectroscopyAnalysis:
-    """The fitted dip of each prepared state, or None if that state has no fit.
+    """The fitted dip of each prepared state; states name Qubit1 then Qubit2."""
 
-    States name Qubit1 then Qubit2. The figure gives the reason for a missing fit.
-    """
-
-    gg: DipCenter | None
-    ge: DipCenter | None
-    eg: DipCenter | None
-    ee: DipCenter | None
+    gg: DipFit
+    ge: DipFit
+    eg: DipFit
+    ee: DipFit
 
 
-def dip_centers(fits: tuple[SpectrumFit | str, ...]) -> SpectroscopyAnalysis:
-    """Keep the centers of the four results of fit_dips."""
+def summarize_dips(fits: tuple[SpectrumFit | str, ...]) -> SpectroscopyAnalysis:
+    """Keep the centers, widths and failure reasons of the four results of fit_dips."""
     gg, ge, eg, ee = (
-        None if isinstance(fit, str) else DipCenter(fit.freq, fit.freq_err)
+        DipFit(reason=fit)
+        if isinstance(fit, str)
+        else DipFit(fit.freq, fit.freq_err, fit.fwhm, fit.fwhm_err)
         for fit in fits
     )
     return SpectroscopyAnalysis(gg=gg, ge=ge, eg=eg, ee=ee)

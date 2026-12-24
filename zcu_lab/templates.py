@@ -153,7 +153,8 @@ TEMPLATES: dict[str, TemplateDef] = {
         PulseSpec,
         "Qubit probe pulse",
         pulse(length=1.0),
-        default_name="{qubit}.qub_pulse",
+        # Flux workflows look up this name for their probe.
+        default_name="{qubit}.qub_probe",
     ),
     "pi_pulse": TemplateDef(
         PulseSpec, "Pi pulse", pulse(), default_name="{qubit}.pi_amp"
