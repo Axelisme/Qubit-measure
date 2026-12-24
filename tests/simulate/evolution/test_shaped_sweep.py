@@ -46,6 +46,50 @@ def _triangle_track(
     )
 
 
+@pytest.mark.parametrize("workers, shared", [(1, True), (2, True), (2, False)])
+def test_period_trace_counts_one_build_for_shared_timelines(workers, shared) -> None:
+    from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+
+    x = np.array([[0, 0.0012], [0.0012, 0]], dtype=complex)
+    model = SecularModel(
+        (0,),
+        "period-diagnostics",
+        np.array([0.0, 1.8]),
+        np.eye(2, dtype=complex),
+        (SecularDrive("drive", x, np.zeros_like(x)),),
+        np.zeros((2, 2)),
+        np.zeros((2, 2)),
+    )
+    duration = np.array([140.0, 140.0 if shared else 150.0])
+    batch = TimelineBatch(
+        np.array([17, 8]),
+        (_triangle_track(np.zeros(2), duration),),
+        FluxSchedule(np.arange(3), np.zeros(2), np.zeros((2, 1), dtype=np.int64)),
+        duration,
+    )
+    trace = RebuildTrace()
+    token = current_trace.set(trace)
+    try:
+        with (
+            closing(
+                ModelSource(np.diag([1.0, 0.0]).astype(complex), lambda _: model)
+            ) as src,
+            closing(Engine(workers, backend="cpu")) as engine,
+        ):
+            routing.evolve(engine, src, (batch,), families=("shaped_sambe",))
+    finally:
+        current_trace.reset(token)
+
+    builds = [event for event in trace.events if event["product"] == "period"]
+    assert len(builds) == (1 if shared else 2)
+    assert all(b["status"] == "build" for b in builds)
+    groups = [b.get("points") for b in builds]
+    assert sorted(group for group in groups if isinstance(group, list)) == (
+        [[8, 17]] if shared else [[8], [17]]
+    )
+    assert all(b.get("evolve") == 0 for b in builds)
+
+
 @pytest.mark.parametrize(
     ("workers", "frequency"),
     [(1, 2.0), (2, 2.0), (1, -2.0)],

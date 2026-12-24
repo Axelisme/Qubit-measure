@@ -130,9 +130,14 @@ def _build(
     table: SegmentTable,
     context: KernelContext,
     cancel: CancellationQuery,
+    *,
+    mask: NDArray[np.bool_] | None = None,
 ) -> _Payload:
     if cancel.is_set():
         raise Cancelled()
+    if context.rebuild is not None and entry.kernel.name == "shaped_sambe":
+        origins = context.rebuild.for_keys(entry.rows, entry.inverse, selection, mask)
+        context = replace(context, rebuild=origins)
     keys = entry.keys[selection]
     prepared = prepare(
         entry.kernel, keys, table, entry.representative[selection], context
@@ -551,7 +556,9 @@ class Schedule:
             missing = np.array([int(row) not in covered for row in entry.rows])
             unique = np.unique(entry.inverse[missing])
             if len(unique):
-                payload = _build(entry, unique, self.table, self.context, self.cancel)
+                payload = _build(
+                    entry, unique, self.table, self.context, self.cancel, mask=missing
+                )
                 bindings.append(_bind(entry, payload, missing, dispatch))
         # Workers write disjoint row slices; only the caller reads all names
         # after the pool joins. Entries and bindings never read this array.
@@ -636,7 +643,9 @@ class Schedule:
             )
             unique = np.unique(entry.inverse[local])
             if len(unique):
-                payload = _build(entry, unique, self.table, self.context, self.cancel)
+                payload = _build(
+                    entry, unique, self.table, self.context, self.cancel, mask=local
+                )
                 local_bindings.append(_bind(entry, payload, local, local_dispatch))
         bindings = [*shared, *self.bind_inputs(local_bindings)]
         return _Chunk(self, points, selected, bindings, entries, local_dispatch).run()

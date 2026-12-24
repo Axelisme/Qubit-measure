@@ -334,3 +334,30 @@ def test_builder_admission_and_rounds_share_one_physical_clock(tmp_path: Path):
         assert binding.rounds == ()
     finally:
         env.close()
+
+
+@pytest.mark.sim
+def test_drift_retirement_does_not_escape_a_nested_acquire(tmp_path: Path):
+    from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+
+    env = ftf(
+        drift_settings(),
+        soccfg=profile_soccfg("ftf"),
+        time_scale=0,
+        acquisition=FTFAcquisitionOptions(truth_log=tmp_path / "truth.jsonl"),
+    )
+    try:
+        binding = env.soc.binding
+        with binding.acquire() as sequence:
+            binding.sample_round(replace(request(), sequence=sequence), 0)
+        outer = RebuildTrace()
+        token = current_trace.set(outer)
+        try:
+            with binding.acquire():
+                assert current_trace.get() is None
+            assert current_trace.get() is outer
+            assert outer.events == []
+        finally:
+            current_trace.reset(token)
+    finally:
+        env.close()

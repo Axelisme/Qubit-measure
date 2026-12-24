@@ -322,18 +322,13 @@ def test_finish_acquire_projects_binding_outcome_without_numeric_work(
 @pytest.mark.sim
 def test_acquire_writes_one_line_for_all_rounds_and_opt_out_is_bitwise(tmp_path: Path):
     directory = tmp_path / "enabled"
-    try:
-        observed = ftf(
-            settings().with_telemetry(
-                enabled=True, directory=directory, commit="fixture-commit", dirty=False
-            ),
-            soccfg=profile_soccfg("ftf"),
-            time_scale=0,
-        )
-    except AttributeError as error:
-        raise AssertionError(
-            "FTF must provide configurable acquire telemetry"
-        ) from error
+    observed = ftf(
+        settings().with_telemetry(
+            enabled=True, directory=directory, commit="fixture-commit", dirty=False
+        ),
+        soccfg=profile_soccfg("ftf"),
+        time_scale=0,
+    )
     plain_directory = tmp_path / "disabled"
     plain = ftf(
         settings().with_telemetry(enabled=False, directory=plain_directory),
@@ -363,11 +358,17 @@ def test_acquire_writes_one_line_for_all_rounds_and_opt_out_is_bitwise(tmp_path:
             progress=False,
             rounds=3,
         )
-        actual = program.acquire(
-            plain.soc,
-            progress=False,
-            rounds=3,
-        )
+        from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+
+        outer = RebuildTrace()
+        outer.batch = 17
+        token = current_trace.set(outer)
+        try:
+            actual = program.acquire(plain.soc, progress=False, rounds=3)
+            assert current_trace.get() is outer
+            assert (outer.batch, outer.events) == (17, [])
+        finally:
+            current_trace.reset(token)
         assert np.asarray(expected).tobytes() == np.asarray(actual).tobytes()
         assert not plain_directory.exists()
         files = list(directory.glob("routing-*.jsonl"))
@@ -405,3 +406,89 @@ def test_acquire_writes_one_line_for_all_rounds_and_opt_out_is_bitwise(tmp_path:
     finally:
         observed.devices.close_all_devices()
         plain.devices.close_all_devices()
+
+
+@pytest.mark.sim
+def test_acquire_trace_links_preparation_reuse(tmp_path: Path):
+    from zcu_tools.simulators.telemetry import TelemetrySettings
+
+    base = settings()
+    policy = TelemetrySettings(directory=tmp_path, rebuild_trace=True)
+    numeric = base.numerics.model_copy(update={"telemetry": policy})
+    env = ftf(
+        base.model_copy(update={"numerics": numeric}),
+        soccfg=profile_soccfg("ftf"),
+        time_scale=0,
+    )
+    try:
+        readout = PulseReadoutCfg(
+            gen_ch=0,
+            ro_ch=0,
+            nqz=1,
+            freq=6000.0,
+            gain=0.1,
+            pre_delay=0.01,
+            trig_offset=0.02,
+            waveform=ConstWaveformCfg(length=0.04),
+            ro_length=0.04,
+        )
+        program = compile_modules(env.soccfg, modules=[readout.build("ro")], reps=2)
+        for _ in range(4):
+            program.acquire(env.soc, rounds=1, progress=False)
+    finally:
+        env.close()
+
+    rows = [
+        json.loads(line)
+        for file in (tmp_path / "rebuild").glob("*.jsonl")
+        for line in file.read_text().splitlines()
+    ]
+    assert len(rows) == 4
+    routing = next(tmp_path.glob("routing-*.jsonl"))
+    assert [row["acquire_id"] for row in rows] == [
+        json.loads(line)["acquire_id"] for line in routing.read_text().splitlines()
+    ]
+    preparations = [
+        event
+        for row in rows
+        for event in row["events"]
+        if event["product"] == "preparation"
+    ]
+    assert [event["built_by"] for event in preparations] == [rows[0]["acquire_id"]] * 4
+    assert [event["batch"] for event in preparations] == [0] * 4
+    assert not any(row["truncated"] for row in rows)
+    responses = [
+        event
+        for row in rows
+        for event in row["events"]
+        if event["product"] == "response"
+    ]
+    assert len(responses) == 1
+    assert responses[0]["points"] == [0]
+    assert responses[0]["seconds"] >= 0
+    assert responses[0]["inputs"]["events"]
+    assert [event["status"] for event in preparations] == [
+        "build",
+        "hit",
+        "hit",
+        "hit",
+    ]
+
+
+@pytest.mark.sim
+def test_response_trace_keeps_acquire_points_across_templates(bound_source):
+    from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+
+    _, binding = bound_source()
+    plans = tuple(replace(template(), points=np.array(ids)) for ids in ([2, 0], [3, 1]))
+    acquire = replace(request(templates=plans), point_dims=(4,), loop_dims=(3, 4))
+    trace = RebuildTrace()
+    token = current_trace.set(trace)
+    try:
+        acquire_rounds(binding, acquire, 1)
+    finally:
+        current_trace.reset(token)
+    responses = [e for e in trace.events if e["product"] == "response"]
+    assert [e.get("points") for e in responses] == [[2, 0], [3, 1]]
+    assert [e.get("channel") for e in responses] == [0, 0]
+    assert all("inputs" in e and e["inputs"]["events"] is not None for e in responses)

@@ -12,7 +12,7 @@ from zcu_tools.simulators.single_fluxonium.config.schema import (
     Numerics,
     Readout,
 )
-from zcu_tools.simulators.telemetry import TelemetrySettings
+from zcu_tools.simulators.telemetry import SummaryTelemetry, TelemetrySettings
 
 
 class CurrentSource(Values):
@@ -126,7 +126,7 @@ class SixFluxoniumNumerics(Values):
     slow_envelope_segments_per_period: Annotated[int, Field(ge=1, strict=True)]
     debug_capture: bool = False
     """Record all six sources in one acquire capture; disabled by default."""
-    telemetry: TelemetrySettings = TelemetrySettings()
+    telemetry: SummaryTelemetry = TelemetrySettings()
     """Acquire JSONL policy for the whole six-source environment, default enabled."""
 
 

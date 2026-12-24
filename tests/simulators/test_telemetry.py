@@ -6,6 +6,54 @@ import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+
+
+def test_rebuild_trace_requires_enabled_telemetry():
+    from zcu_tools.simulators.telemetry import TelemetrySettings
+
+    with pytest.raises(ValueError, match="requires enabled telemetry"):
+        TelemetrySettings(enabled=False, rebuild_trace=True)
+
+
+def test_detail_writer_marks_overflow_and_restores_outer_scope(tmp_path: Path):
+    from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+    from zcu_tools.simulators._rebuild import RebuildWriter
+
+    outer = RebuildTrace()
+    token = current_trace.set(outer)
+    try:
+        writer = RebuildWriter(tmp_path, max_bytes=256)
+        writer.begin()
+        trace = current_trace.get()
+        assert trace is not None
+        trace.record("response", "build", inputs={"events": "x" * 512})
+        with pytest.warns(UserWarning, match="truncated"):
+            writer.finish("large", complete=True)
+        assert current_trace.get() is outer
+        path = next((tmp_path / "rebuild").glob("*.jsonl"))
+        assert json.loads(path.read_bytes()) == {
+            "acquire_id": "large",
+            "truncated": True,
+        }
+        assert path.read_bytes().endswith(b"}\n")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            second = RebuildWriter(tmp_path, max_bytes=256)
+            second.begin()
+            other = current_trace.get()
+            assert other is not None
+            other.record("response", "build", inputs={"events": "x" * 512})
+            with pytest.raises(UserWarning, match="truncated"):
+                second.finish("second", complete=False)
+        assert any(
+            json.loads(p.read_bytes())["acquire_id"] == "second"
+            for p in path.parent.glob("*.jsonl")
+        )
+        assert path.stat().st_size <= 256
+    finally:
+        current_trace.reset(token)
+
 
 def test_writer_serializes_common_spans_completion_and_namespaced_extras(
     tmp_path: Path,
@@ -289,3 +337,42 @@ def test_writer_removes_oldest_routing_files_and_warns_only_once(tmp_path: Path)
             )
     assert len(caught) == 1
     assert "routing telemetry" in str(caught[0].message)
+
+
+def test_only_ftf_accepts_rebuild_trace_and_keeps_it_when_retargeted(tmp_path):
+    from zcu_tools.simulators.ftf.config import parse_ftf
+    from zcu_tools.simulators.single_fluxonium.config import parse_single_fluxonium
+    from zcu_tools.simulators.six_fluxonium.config import parse_six_fluxonium
+
+    from tests.simulators.ftf.config._data import ftf_document
+    from tests.simulators.single_fluxonium.environment._inputs import settings
+    from tests.simulators.six_fluxonium.config._data import six_document
+
+    document = parse_ftf(ftf_document()).model_dump(mode="json")
+    document["numerics"]["telemetry"]["rebuild_trace"] = True
+    ftf = parse_ftf(document)
+    assert ftf.with_telemetry(
+        enabled=True, directory=tmp_path
+    ).numerics.telemetry.rebuild_trace
+    assert not ftf.with_telemetry(enabled=False).numerics.telemetry.rebuild_trace
+    single = settings().model_dump(mode="json")
+    single["numerics"]["telemetry"]["rebuild_trace"] = True
+    with pytest.raises(ValueError, match="rebuild_trace"):
+        parse_single_fluxonium(single)
+    six = parse_six_fluxonium(six_document()).model_dump(mode="json")
+    six["numerics"]["telemetry"]["rebuild_trace"] = True
+    with pytest.raises(ValueError, match="rebuild_trace"):
+        parse_six_fluxonium(six)
+
+
+def test_opaque_callable_values_cannot_establish_equal_inputs():
+    from dataclasses import dataclass
+
+    from zcu_tools.simulate.rebuild import fingerprint
+
+    @dataclass
+    class Envelope:
+        def __call__(self, time: float) -> float:
+            return time
+
+    assert fingerprint((Envelope(),)) is None

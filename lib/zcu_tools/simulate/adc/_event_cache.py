@@ -10,6 +10,7 @@ from typing import NamedTuple
 import numpy as np
 from numpy.typing import NDArray
 
+from ..rebuild import current_trace, fingerprint
 from ._raw_line import FlatModes
 from .model import BackgroundRoughness, ReadoutModel, RealArray, Receiver
 from .request import ReadoutPulse, SampleGrid
@@ -134,7 +135,9 @@ class EventPlanCache:
 
     def _trim(self) -> None:
         while self._entries and self._bytes + getsizeof(self._entries) > self._limit:
-            _, (_, size) = self._entries.popitem(last=False)
+            key, (_, size) = self._entries.popitem(last=False)
+            if (trace := current_trace.get()) is not None:
+                trace.record("retention", "evicted", key=fingerprint(key), size=size)
             self._bytes -= size
         if not self._entries:
             self._entries.clear()
@@ -157,10 +160,13 @@ class EventPlanCache:
             + _table_bytes(tables)
         )
         with self._lock:
-            if (
-                key in self._entries
-                or size + getsizeof(OrderedDict([(key, None)])) > self._limit
-            ):
+            if key in self._entries:
+                return
+            if size + getsizeof(OrderedDict([(key, None)])) > self._limit:
+                if (trace := current_trace.get()) is not None:
+                    trace.record(
+                        "retention", "oversized", key=fingerprint(key), size=size
+                    )
                 return
             self._entries[key] = tables, size
             self._bytes += size

@@ -39,6 +39,7 @@ from .evolution._validation import project_readout_densities
 from .evolution.kernel import KernelContext
 from .evolution.telemetry import warn_stark_order
 from .evolution.workplan import WorkPlan
+from .rebuild import evolution_trace
 
 __all__ = [
     "RowKey",
@@ -218,6 +219,7 @@ def evolve(
                 capture=capture_run,
                 probe_memo=options.get("probe_memo"),
                 checked_floquet_pins=_checked_floquet_pins(geometry.routes),
+                rebuild=evolution_trace(geometry.points),
             )
             kernels = execution.kernels
             context = with_opencl(context, execution.opencl)

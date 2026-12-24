@@ -65,7 +65,9 @@ from zcu_tools.simulate.evolution import (
 )
 from zcu_tools.simulate.numeric_cache import NumericCache
 from zcu_tools.simulate.photon_transitions import PHOTON_TABLE_VERSION, PhotonTable
+from zcu_tools.simulate.rebuild import current_trace
 from zcu_tools.simulators import _warmup_process
+from zcu_tools.simulators._rebuild import RebuildWriter
 from zcu_tools.simulators.capture import AcquireCaptureSettings
 from zcu_tools.simulators.environment import SimulationEnvironment
 from zcu_tools.simulators.ftf.config import FTFSettings, load_ftf, parse_ftf
@@ -244,11 +246,19 @@ def _prepare_channels(
         offset = 0
         for plan in plans:
             readout = plan.readouts[channel_index].batch
-            conditional = ConditionalReadout(
-                readout.model,
-                rtol=settings.numerics.solver.rtol,
-                atol=settings.numerics.solver.atol,
-            ).responses(replace(readout, include_traces=acquire.mode == "decimated"))
+            trace = current_trace.get()
+            with (
+                trace.readout(first.channel, plan.batch.points)
+                if trace is not None
+                else nullcontext()
+            ):
+                conditional = ConditionalReadout(
+                    readout.model,
+                    rtol=settings.numerics.solver.rtol,
+                    atol=settings.numerics.solver.atol,
+                ).responses(
+                    replace(readout, include_traces=acquire.mode == "decimated")
+                )
             conditionals.append(conditional)
             raw_events.extend(readout.events)
             output_orders.append(readout.column_order)
@@ -485,6 +495,9 @@ class FTFAcquire:
         owner = self._source
         if not self._active:
             raise RuntimeError("FTF acquire session is no longer active")
+        trace = current_trace.get()
+        if trace is not None:
+            trace.batch = index
         if self._prepared is None or snapshot != self._snapshot:
             # A changed snapshot invalidates the round batch.
             self.retire_raw_plans()
@@ -502,6 +515,13 @@ class FTFAcquire:
             if prepared.photon_warnings is not None:
                 self._photon_warnings.merge(prepared.photon_warnings)
         elif owner.telemetry is not None:
+            if trace is not None:
+                trace.record(
+                    "preparation",
+                    "hit",
+                    reason="same_snapshot",
+                    reference=ref(self._prepared),
+                )
             self.routing.append(self._prepared.paths.for_reuse(telemetry=True))
         prepared = self._prepared
         acquire = self.request
@@ -558,8 +578,17 @@ class FTFAcquire:
         key = preparation_key(
             self.request, owner.readout, encoder=owner.envelope_encoder
         )
+        trace = current_trace.get()
         if self._pilot_facts is None:
             previous = owner.preparation_cache.get(key)
+            if trace is not None and previous is not None:
+                trace.record(
+                    "preparation",
+                    "hit",
+                    key=key.hex(),
+                    reference=ref(previous),
+                    points=prod(self.request.point_dims),
+                )
             dimension = (
                 self._dimensions.get(key)
                 if previous is None
@@ -577,6 +606,15 @@ class FTFAcquire:
                     if dimension is None
                     else dimension,
                 )
+        pending = None
+        if trace is not None:
+            pending = trace.record(
+                "preparation",
+                "requested",
+                key=key.hex(),
+                reason="miss" if self._snapshot is None else "snapshot_changed",
+                points=prod(self.request.point_dims),
+            )
         with closing(SampledRWAProbeMemo()) as probe_memo:
             options = CavityEvolutionOptions(
                 owner.telemetry is not None,
@@ -591,6 +629,8 @@ class FTFAcquire:
                 probe_memo=probe_memo,
             )
             prepared = self._prepare(snapshot, index, facts, options)
+        if pending is not None:
+            pending.update(status="build", reference=ref(prepared))
         # A changed live snapshot uses the session's N, but has not validated
         # that N for a future acquire starting at the changed snapshot.
         if self._pilot_facts is None or self._pilot_facts() is facts:
@@ -1314,9 +1354,28 @@ def ftf(
         if mux is not None:
             routes += tuple((mux.gen_ch, adc.ro_ch) for adc in mux.adc)
 
+        writer = RebuildWriter(
+            coordinator.telemetry.directory
+            if coordinator.telemetry is not None
+            and settings.numerics.telemetry.rebuild_trace
+            else None
+        )
+
+        def on_begin() -> None:
+            writer.begin()
+            try:
+                coordinator.begin_acquire(seed=binding.root_seed)
+            except BaseException:
+                # The binding does not call on_end when admission fails.
+                writer.discard()
+                raise
+
         def on_end(outcome: AcquireOutcome) -> None:
-            coordinator.retire_raw_plans()
-            coordinator.finish_acquire(outcome)
+            try:
+                coordinator.retire_raw_plans()
+                coordinator.finish_acquire(outcome)
+            finally:
+                writer.finish(outcome.acquire_id, complete=outcome.complete)
 
         binding = SimulationBinding(
             coordinator.snapshot,
@@ -1331,7 +1390,7 @@ def ftf(
             ),
             callbacks=SimulationCallbacks(
                 wait_ready=_warmup_process.wait,
-                on_begin=lambda: coordinator.begin_acquire(seed=binding.root_seed),
+                on_begin=on_begin,
                 on_end=on_end,
                 on_materialize=coordinator.telemetry.write_materialize
                 if coordinator.telemetry is not None
