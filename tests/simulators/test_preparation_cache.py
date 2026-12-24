@@ -105,3 +105,27 @@ def test_every_preparation_ending_counts_photon_table_growth(ending: str):
 
     assert cache.photon_tables.resident_bytes >= table.nbytes
     assert cache.photon_tables.table(two_level_model()) is table
+
+
+def test_trace_identifies_disabled_and_evicted_preparations_by_key():
+    from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+
+    cache: PreparationCache[bytes] = PreparationCache(max_bytes=1)
+    trace = RebuildTrace()
+    token = current_trace.set(trace)
+    try:
+        cache.put(b"first", b"a")
+        cache.put(b"second", b"b")
+        assert cache.get(b"first") is None
+        cache.max_bytes = 0
+        cache.put(b"third", b"c")
+        assert cache.get(b"third") is None
+    finally:
+        current_trace.reset(token)
+    reasons = {
+        (e.get("key"), e["status"])
+        for e in trace.events
+        if e["product"] == "preparation_retention"
+    }
+    assert (b"first".hex(), "evicted") in reasons
+    assert (b"third".hex(), "disabled") in reasons

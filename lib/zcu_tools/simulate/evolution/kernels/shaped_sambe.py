@@ -9,7 +9,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ...compilation import warmup_njit
-from ...rebuild import current_trace, fingerprint
+from ...rebuild import fingerprint
 from .._carrier_plan import SAMBE_MAX_SUBDIVISIONS, ramp_families_for_rows
 from .._carrier_plan import subdivisions as ramp_subdivisions
 from ..kernel import (
@@ -361,6 +361,26 @@ def _apply_tail_maps(
     return rho
 
 
+def _period_timelines(
+    table: SegmentTable,
+    context: KernelContext,
+    index: int,
+    rows: NDArray[np.int64],
+    consumers: tuple[NDArray[np.int64], NDArray[np.int64]] | None,
+) -> NDArray[np.int64]:
+    """Return complete timeline indices for a guard group or a prepare job."""
+    if consumers is not None:
+        served = consumers[0][consumers[1] == index]
+    elif context.rebuild is not None and context.rebuild.consumers is not None:
+        served = context.rebuild.consumers[index]
+    else:
+        served = rows[index : index + 1]
+    complete = context.work_plan.complete_table
+    if complete is None:
+        return np.unique(table.timeline[served])
+    return np.unique(complete.timeline[served + context.complete_row_offset])
+
+
 class ShapedSambeKernel:
     """Finite-Fourier smooth-envelope propagation for shaped keys at any reuse.
 
@@ -468,7 +488,7 @@ class ShapedSambeKernel:
         *,
         consumers: tuple[NDArray[np.int64], NDArray[np.int64]] | None = None,
     ) -> tuple[_Data, NDArray[np.float64]]:
-        trace = current_trace.get()
+        trace = context.rebuild
         started = perf_counter() if trace is not None else 0.0
         source, budget = context.source, context.budget
         entries, models, baths, ports, errors = [], [], [], [], []
@@ -542,17 +562,15 @@ class ShapedSambeKernel:
             ports.append(port)
             if trace is not None:
                 elapsed = perf_counter() - started
-                served = (
-                    rows[index : index + 1]
-                    if consumers is None
-                    else consumers[0][consumers[1] == index]
-                )
-                trace.record(
+                timelines = _period_timelines(table, context, index, rows, consumers)
+                trace.trace.record(
                     "period",
                     "build",
                     seconds=elapsed,
                     reason="guard_local" if consumers is not None else "prepare",
-                    timelines=np.unique(table.timeline[served]).tolist(),
+                    timelines=timelines.tolist(),
+                    evolve=trace.index,
+                    points=np.unique(trace.points[timelines]).tolist(),
                     inputs={
                         **{
                             name: fingerprint(key[name])

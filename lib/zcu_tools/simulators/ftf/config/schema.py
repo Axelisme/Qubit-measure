@@ -531,7 +531,8 @@ class FTFSettings(Values):
     ) -> Self:
         """Return a detached settings copy with an explicit local logging policy.
 
-        enabled=False disables routing timers and I/O. directory overrides the
+        enabled=False disables routing timers, detailed tracing and I/O.
+        Enabling telemetry preserves the configured rebuild_trace policy. directory overrides the
         output path; None preserves the existing directory. Supply the capture's
         checkout revision as commit and modification flag as dirty; omitted
         values become None. Invalid field types raise ValidationError. No I/O
@@ -539,6 +540,7 @@ class FTFSettings(Values):
         """
         telemetry = TelemetrySettings(
             enabled=enabled,
+            rebuild_trace=enabled and self.numerics.telemetry.rebuild_trace,
             directory=self.numerics.telemetry.directory
             if directory is None
             else directory,

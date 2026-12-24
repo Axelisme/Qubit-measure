@@ -21,6 +21,7 @@ from .state import transform_density
 from .workplan import WorkPlan
 
 if TYPE_CHECKING:
+    from ..rebuild import EvolutionTrace
     from ._capture import CaptureRun
     from ._carrier_fold import CarrierGroup
     from ._probe_memo import SampledRWAProbeMemo
@@ -367,6 +368,8 @@ class KernelContext:
     live_input: tuple[int, NDArray[np.complex128]] | None = None
     """Local row ID and read-only model-basis density for worker reselection only."""
     checked_floquet_pins: frozenset[int] = frozenset()
+    rebuild: EvolutionTrace | None = None
+    """Acquire-local build evidence and timeline origins shared by workers."""
 
     def __post_init__(self) -> None:
         if not np.isfinite(self.budget) or self.budget <= 0:

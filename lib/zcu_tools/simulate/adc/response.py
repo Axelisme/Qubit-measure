@@ -146,12 +146,13 @@ class ConditionalReadout:
                 reason="no_full_response_retention",
                 inputs={
                     "model": fingerprint(batch.model),
-                    "events": fingerprint(batch.events),
+                    "events": fingerprint(
+                        batch.events, numeric_callable=PiecewiseLinearEnvelope
+                    ),
                     "order": fingerprint(batch.output_order),
                     "traces": batch.include_traces,
                     "tolerance": [self.rtol, self.atol],
                 },
-                points=list(range(len(batch.content_index))),
                 contents=batch.content_index.tolist(),
             )
         return result

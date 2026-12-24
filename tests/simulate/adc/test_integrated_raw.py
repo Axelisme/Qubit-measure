@@ -628,10 +628,13 @@ def test_trace_distinguishes_event_hits_retirement_and_capacity():
 
     rows = [event for event in trace.events if event["product"] == "event_table"]
     assert [row["status"] for row in rows] == ["build", "hit", "build", "build"]
-    assert rows[1]["build_s"] == 0
-    assert rows[1]["observer_s"]
-    assert rows[1]["key"] == rows[0]["key"] == rows[-1]["key"]
-    assert rows[2]["reason"] == "retired"
+    shared = [e for e in trace.events if e["product"] == "observer_setup"]
+    assert len(shared) == 4
+    assert all(e.get("seconds") for e in shared)
+    assert rows[1].get("build_s") == 0
+    assert rows[1].get("observer_s")
+    assert rows[1].get("key") == rows[0].get("key") == rows[-1].get("key") is not None
+    assert rows[2].get("reason") == "retired"
     assert any(event["status"] == "evicted" for event in trace.events)
     assert any(event["status"] == "oversized" for event in trace.events)
 

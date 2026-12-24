@@ -10,6 +10,7 @@ import numpy as np
 
 from zcu_tools.simulate.adc import EventPlanCache
 from zcu_tools.simulate.photon_tables import PhotonTableCache
+from zcu_tools.simulate.rebuild import current_trace
 
 PREPARATION_CACHE_BYTES = 12 * 1024**3
 
@@ -73,6 +74,15 @@ class PreparationCache(Generic[T]):
 
     def clear(self) -> None:
         """Release preparations, preserving both kinds of tables and the counters."""
+        if (trace := current_trace.get()) is not None:
+            for key in self._entries:
+                if trace.truncated:
+                    break
+                trace.record(
+                    "preparation_retention",
+                    "disabled" if not self.max_bytes else "retired",
+                    key=key.hex(),
+                )
         self._entries.clear()
         self._entry_bytes = 0
         self.resident_bytes = 0
@@ -99,6 +109,8 @@ class PreparationCache(Generic[T]):
         the budget is zero.
         """
         if self.max_bytes == 0:
+            if (trace := current_trace.get()) is not None:
+                trace.record("preparation_retention", "disabled", key=key.hex())
             self.clear()
             return
         # The entry tuple and stored size are themselves resident.
@@ -117,7 +129,11 @@ class PreparationCache(Generic[T]):
             return
         self.resident_bytes = getsizeof(self._entries) + self._entry_bytes
         while len(self._entries) > 1 and self.resident_bytes > self.max_bytes:
-            _, (_, size) = self._entries.popitem(last=False)
+            key, (_, size) = self._entries.popitem(last=False)
+            if (trace := current_trace.get()) is not None:
+                trace.record(
+                    "preparation_retention", "evicted", key=key.hex(), size=size
+                )
             self._entry_bytes -= size
             self.resident_bytes = getsizeof(self._entries) + self._entry_bytes
         self.rebalance()

@@ -73,6 +73,8 @@ class EventPlanMemo:
                 if (trace := current_trace.get()) is not None:
                     trace.record("observer", "hit", event=event_index)
                 return self._events[event_index]
+            trace = current_trace.get()
+            started = perf_counter() if trace is not None else 0.0
             retired = self._events is None
             grid = self._grid
             if flat and self._events is not None and self._line is None:
@@ -81,6 +83,14 @@ class EventPlanMemo:
             cache = self._cache
         build = EventPlanCache.EventBuild(cache) if cache is not None else None
         working_grid = None if not flat or grid is None else grid.copy()
+        # One line/grid setup serves all ADC contents, including table hits.
+        if trace is not None:
+            trace.record(
+                "observer_setup",
+                "build",
+                event=event_index,
+                seconds=perf_counter() - started,
+            )
         plans = _build_event_plans(
             prepared,
             event_index,

@@ -1,8 +1,8 @@
 """Exact discrete path sums; noiseless baselines are reusable, never shot LUTs."""
 
+from contextlib import nullcontext
 from dataclasses import replace
 from struct import pack
-from time import perf_counter
 from typing import NamedTuple
 
 import numpy as np
@@ -469,10 +469,8 @@ class IntegratedPaths(VacuumFields):
             self.plans = sums
         else:
             trace = current_trace.get()
-            start = perf_counter() if trace is not None else 0.0
-            self.plans = tuple(self._grid_sums(read) for read in range(len(grids)))
-            if trace is not None:
-                trace.table_seconds += perf_counter() - start
+            with trace.table_build() if trace is not None else nullcontext():
+                self.plans = tuple(self._grid_sums(read) for read in range(len(grids)))
 
     def _grid_sums(self, read: int) -> GridSums:
         times = self.times[read]
@@ -791,20 +789,16 @@ class FlatRawPaths(VacuumFields):
         self.modes = modes
         if cached is None:
             trace = current_trace.get()
-            start = perf_counter() if trace is not None else 0.0
-            tables, means = [], []
-            for read in range(len(self.grids)):
-                built = self._make_table(read, driven_grid)
-                if built is None:
-                    if trace is not None:
-                        trace.table_seconds += perf_counter() - start
-                    return False
-                table, mean = built
-                tables.append(table)
-                means.append(mean)
-            cached = FlatTables(tuple(tables), tuple(means))
-            if trace is not None:
-                trace.table_seconds += perf_counter() - start
+            with trace.table_build() if trace is not None else nullcontext():
+                tables, means = [], []
+                for read in range(len(self.grids)):
+                    built = self._make_table(read, driven_grid)
+                    if built is None:
+                        return False
+                    table, mean = built
+                    tables.append(table)
+                    means.append(mean)
+                cached = FlatTables(tuple(tables), tuple(means))
         self.tables, self.means = cached
         (pulse,) = self.pulses
         self.drive = (

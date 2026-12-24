@@ -9,9 +9,9 @@ from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
-from typing import TYPE_CHECKING, Literal, TypedDict
+from typing import TYPE_CHECKING, Annotated, Literal, TypedDict
 
-from pydantic import JsonValue, StrictBool, StrictStr, model_validator
+from pydantic import AfterValidator, JsonValue, StrictBool, StrictStr, model_validator
 
 from zcu_tools.resources.simulation_schema import Values
 
@@ -42,6 +42,16 @@ class TelemetrySettings(Values):
         if self.rebuild_trace and not self.enabled:
             raise ValueError("rebuild_trace requires enabled telemetry")
         return self
+
+
+def _summary_only(value: TelemetrySettings) -> TelemetrySettings:
+    if value.rebuild_trace:
+        raise ValueError("rebuild_trace is supported only by FTF")
+    return value
+
+
+SummaryTelemetry = Annotated[TelemetrySettings, AfterValidator(_summary_only)]
+"""Acquire summary settings for environments without a rebuild writer."""
 
 
 class AcquireTelemetry(TypedDict):

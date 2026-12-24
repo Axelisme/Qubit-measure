@@ -30,7 +30,7 @@ from zcu_tools.resources.simulation_schema import (
     Solver,
     Values,
 )
-from zcu_tools.simulators.telemetry import TelemetrySettings
+from zcu_tools.simulators.telemetry import SummaryTelemetry, TelemetrySettings
 
 
 class Chip(Values):
@@ -208,7 +208,7 @@ class Numerics(RoundPacing):
     values do not guarantee convergence and do not specify any pulse sequence.
     """
 
-    telemetry: TelemetrySettings = TelemetrySettings()
+    telemetry: SummaryTelemetry = TelemetrySettings()
     """Acquire JSONL policy; enabled by default, with an optional output directory."""
 
     debug_capture: bool = False

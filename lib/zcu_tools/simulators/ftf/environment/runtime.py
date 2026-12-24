@@ -246,11 +246,19 @@ def _prepare_channels(
         offset = 0
         for plan in plans:
             readout = plan.readouts[channel_index].batch
-            conditional = ConditionalReadout(
-                readout.model,
-                rtol=settings.numerics.solver.rtol,
-                atol=settings.numerics.solver.atol,
-            ).responses(replace(readout, include_traces=acquire.mode == "decimated"))
+            trace = current_trace.get()
+            with (
+                trace.readout(first.channel, plan.batch.points)
+                if trace is not None
+                else nullcontext()
+            ):
+                conditional = ConditionalReadout(
+                    readout.model,
+                    rtol=settings.numerics.solver.rtol,
+                    atol=settings.numerics.solver.atol,
+                ).responses(
+                    replace(readout, include_traces=acquire.mode == "decimated")
+                )
             conditionals.append(conditional)
             raw_events.extend(readout.events)
             output_orders.append(readout.column_order)
@@ -1346,25 +1354,28 @@ def ftf(
         if mux is not None:
             routes += tuple((mux.gen_ch, adc.ro_ch) for adc in mux.adc)
 
-        writer = (
-            RebuildWriter(coordinator.telemetry.directory)
+        writer = RebuildWriter(
+            coordinator.telemetry.directory
             if coordinator.telemetry is not None
             and settings.numerics.telemetry.rebuild_trace
             else None
         )
 
         def on_begin() -> None:
-            coordinator.begin_acquire(seed=binding.root_seed)
-            if writer is not None:
-                writer.begin()
+            writer.begin()
+            try:
+                coordinator.begin_acquire(seed=binding.root_seed)
+            except BaseException:
+                # The binding does not call on_end when admission fails.
+                writer.discard()
+                raise
 
         def on_end(outcome: AcquireOutcome) -> None:
             try:
                 coordinator.retire_raw_plans()
                 coordinator.finish_acquire(outcome)
             finally:
-                if writer is not None:
-                    writer.finish(outcome.acquire_id, complete=outcome.complete)
+                writer.finish(outcome.acquire_id, complete=outcome.complete)
 
         binding = SimulationBinding(
             coordinator.snapshot,

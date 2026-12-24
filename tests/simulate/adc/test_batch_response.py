@@ -825,3 +825,30 @@ def test_flat_integrated_contents_use_a_carrier_axis_and_preserve_fallback(monke
         "multiple contents must share a contraction, not loop over sums"
     )
     np.testing.assert_allclose(result.sums, individual, rtol=1e-10, atol=1e-9)
+
+
+def test_response_trace_distinguishes_sampled_and_opaque_envelopes():
+    from zcu_tools.simulate.rebuild import RebuildTrace, current_trace
+
+    m = model()
+    envelope = adc.PiecewiseLinearEnvelope(
+        np.array([0.0, 20.0]), np.array([0.0, 1.0], complex)
+    )
+    sampled = batch(m, pulse=adc.ReadoutPulse(3.0, 23.0, 1.0, 6.0, envelope=envelope))
+    event = sampled.events[0][0]
+    pulse = replace(event.pulses[0], envelope=lambda t: complex(t))
+    opaque = replace(sampled, events=((replace(event, pulses=(pulse,)),),))
+    trace = RebuildTrace()
+    token = current_trace.set(trace)
+    try:
+        for data in (sampled, opaque):
+            adc.ConditionalReadout(m, rtol=1e-7, atol=1e-9).responses(data)
+    finally:
+        current_trace.reset(token)
+    known, unknown = [
+        e["inputs"]["events"]
+        for e in trace.events
+        if e["product"] == "response" and "inputs" in e
+    ]
+    assert known is not None
+    assert unknown is None

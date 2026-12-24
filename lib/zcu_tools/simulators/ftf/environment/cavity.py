@@ -42,6 +42,7 @@ from zcu_tools.simulate.evolution import (
     segment_spans,
 )
 from zcu_tools.simulate.photon_transitions import apply_to_density
+from zcu_tools.simulate.rebuild import current_trace
 from zcu_tools.simulators.ftf.config import FTFSettings
 from zcu_tools.simulators.ftf.environment._cavity_timeline import (
     CavityTimeline as _CavityTimeline,
@@ -289,6 +290,16 @@ class _ReadySpan:
         return self.timeline.spans[0][self.step]
 
 
+def _trace_origins(active: list[_ReadySpan]) -> AbstractContextManager[None]:
+    """Preserve hardware points when continuation states receive synthetic row IDs."""
+    trace = current_trace.get()
+    if trace is None:
+        return nullcontext()
+    return trace.projected(
+        {row: item.layer.point for item in active for row in item.layer.nodes}
+    )
+
+
 def _projective_failure(
     active: Sequence[_ReadySpan], error: NoValidKernel
 ) -> NoValidKernel:
@@ -432,6 +443,7 @@ class _ChainSolves:
         )
         engine = self.engine
         with (
+            _trace_origins(active),
             recording as record_cost,
             options.evolving(),
             engine.defer_stark_order_warnings(),
