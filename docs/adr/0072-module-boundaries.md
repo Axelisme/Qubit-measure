@@ -128,7 +128,7 @@ component 的 slot 只指下游要使用的 module，不為每套校準另設 sl
 - 保留 `Q1.pulses.pi_amp` 這種分組：分組重複條目的 `type`，寫 key 的人卻要自己選對；多一種 module 還可能要多一組並改一次存檔格式。
 - 在 key 加固定的一段，例如 `Q1.lib.pi_amp`，或替參數欄位設保留字：只有運算式直接讀條目時才需要區分，而沒有人這樣寫。
 
-**依據。** 使用者 2026-10-16 確認 slot 的分工，2026-10-25 裁定 readout 歸 resonator 且不遷移舊點，2026-12-24 裁定拿掉分組、舊 Run 的快照不轉換。同名條目屬於別的種類就拒絕寫入，是 designer 代裁，使用者未覆核。既有 entry 的升級與舊 Run 的處理見[存檔格式變更歷程](../storage-format-history/2026-12-24-library-names.md)。CZ 用一筆條目與 inline pulse 的裁定見 [CZ gate 討論](../discussions/2026-12-05-cz-gate-module.md)；欄位見 [cfg_model](../../lib/zcu_tools/cfg_model/README.md)。
+**依據。** 使用者 2026-10-16 確認 slot 的分工，2026-10-25 裁定 readout 歸 resonator 且不遷移舊點，2026-12-24 裁定拿掉分組、舊 Run 的快照不轉換。同名條目屬於別的種類就拒絕寫入，是 designer 代裁，使用者 2026-12-24 追認。既有 entry 的升級與舊 Run 的處理見[存檔格式變更歷程](../storage-format-history/2026-12-24-library-names.md)。CZ 用一筆條目與 inline pulse 的裁定見 [CZ gate 討論](../discussions/2026-12-05-cz-gate-module.md)；欄位見 [cfg_model](../../lib/zcu_tools/cfg_model/README.md)。
 
 ## Mux group 是實驗室的 component 定義
 
