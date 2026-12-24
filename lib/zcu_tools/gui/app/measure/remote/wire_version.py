@@ -40,7 +40,7 @@ from __future__ import annotations
 # Named figure reads bind to a committed analysis operation.
 # Holder-gated open and capture methods use the named dialog registry.
 # SoC connection and info replies report board data without a mock flag.
-# Read-only ml_render_role returns saveable content, partition and field errors; set_parameter, aliases_set, ml_edit and ml_create_from_role give way to file edits and reload (same revisions). Snapshot and recipe overrides use array paths (literal keys or list indices) in requests, snapshot replies and override errors.
+# Read-only ml_render_role returns saveable content and field errors; set_parameter, aliases_set, ml_edit and ml_create_from_role give way to file edits and reload (same revisions). Snapshot and recipe overrides use array paths (literal keys or list indices) in requests, snapshot replies and override errors.
 # Results list reports native metadata identity and start time; no registration field.
 # Tab cfg drafts support logical reads, descriptions and ordered atomic edits.
 # Shared drafts replace legacy tab cfg RPCs; Reset and Refresh return logical input.
@@ -55,7 +55,8 @@ from __future__ import annotations
 # operation.await no longer carries feedback for a cancelled operation.
 # results.list takes entry, experiment, search and limit; replies add total and drop search_text and figure_paths.
 # tab.interact is gone and analysis start replies carry no interactive flag.
-WIRE_VERSION = 161
+# ml_render_role drops partition; library keys and snapshot paths are component.name.
+WIRE_VERSION = 162
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.

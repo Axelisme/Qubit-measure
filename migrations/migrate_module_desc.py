@@ -1,4 +1,4 @@
-"""Offline CLI for moving module descriptions in existing library files."""
+"""Offline CLI for moving module descriptions in existing 2.x library files."""
 
 import argparse
 from collections.abc import Sequence
@@ -10,11 +10,8 @@ from tempfile import TemporaryDirectory
 from filelock import FileLock, Timeout
 from pydantic import TypeAdapter
 from ruamel.yaml import YAML, YAMLError
-from zcu_tools.format_version import validate_header
-from zcu_tools.resources.context.library import (
-    MODULE_LIBRARY_FORMAT,
-    MODULE_LIBRARY_VERSION,
-)
+from zcu_tools.format_version import FormatVersion, validate_header
+from zcu_tools.resources.context.library import MODULE_LIBRARY_FORMAT
 from zcu_tools.resources.file_lock import lock_path_for
 from zcu_tools.resources.upgrade_backup import upgrade_backup_path
 from zcu_tools.utils.atomic import atomic_replace
@@ -22,6 +19,8 @@ from zcu_tools.utils.atomic import atomic_replace
 from ._module_descriptions import DescriptionConflict, move_module_descriptions
 
 _MAPPING = TypeAdapter(dict[str, object])
+# Only grouped 2.x files hold desc; upgrade them to 3.x afterwards.
+_LIBRARY_VERSION = FormatVersion(2, 1)
 _MODULE_PARTITIONS = ("pulses", "readout", "reset", "gates")
 
 
@@ -99,7 +98,7 @@ def _process(path: Path, *, apply: bool, backup_root: Path | None) -> int:
         validate_header(
             document,
             expected_format=MODULE_LIBRARY_FORMAT,
-            supported_version=MODULE_LIBRARY_VERSION,
+            supported_version=_LIBRARY_VERSION,
             source=path,
         )
         changes = _plan(document)

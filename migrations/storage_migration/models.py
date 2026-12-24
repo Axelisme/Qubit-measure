@@ -55,12 +55,13 @@ class ModuleRule:
     """One flat-library key with an explicit family, destination and slot reference.
 
     old_name is the literal source library key. target_path is the proposed concrete
-    key (component.partition.name). Publication requires successful Spec conversion.
+    key (component.name). Publication requires successful Spec conversion.
     reference_path is a component module-slot path or None. Rule order chooses the
     first successfully published candidate per slot; other candidates retain their
     own destinations, and unsuccessful candidates remain located pending. reason
     explains this declaration. kind selects the source modules or waveforms
-    partition; waveform rules must not supply a module-slot reference_path.
+    section; waveform rules must not supply a module-slot reference_path. A module
+    and a waveform cannot share a target_path.
     """
 
     old_name: str
@@ -316,7 +317,7 @@ class KeyMappingItem:
     destination_keys. reason records both source values for comparison.
     library_kind is module/waveform for a library entry or a scalar deduplicated
     against that library family; other meta keys use None.
-    Same-name library keys in different source partitions remain distinct.
+    Same-name library keys in the source modules and waveforms sections remain distinct.
     """
 
     old_file: Path

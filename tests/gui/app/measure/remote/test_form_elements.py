@@ -186,7 +186,7 @@ def nested_list_rpc(form_rpc):
         return Form(
             NestedListCfg,
             {
-                "readout": Slot("R.readout.mux", copy=True),
+                "readout": Slot("R.mux", copy=True),
                 "sweep": Range(1, 2, expts=3),
             },
         )
@@ -195,7 +195,7 @@ def nested_list_rpc(form_rpc):
     context = fixture.ctrl.context_control
     context.set_module(
         capture_focus(context).target,
-        "R.readout.mux",
+        "R.mux",
         MuxReadoutSpec.model_validate(
             {
                 "gen_ch": 0,

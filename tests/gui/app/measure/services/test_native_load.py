@@ -182,6 +182,51 @@ def test_native_load_uses_recorded_parameters_without_prevalidating_unused_metad
     assert path.read_bytes() == before
 
 
+def test_native_load_with_a_grouped_library_still_analyzes_but_cannot_read_it(
+    role_load_session: NativeSaveSession,
+) -> None:
+    from zcu_tools.datafile import save
+
+    session = role_load_session
+    path = session.native_data_path
+    stored = load(path)
+    recorded = capture_parameters(capture_focus(session.context)).model_dump(
+        mode="json"
+    )
+    recorded["library"] = {
+        "format": "zcu.module-library",
+        "format_version": "2.1",
+        "components": {
+            "Q1": {"waveforms": {"flat": {"style": "const", "length": 0.1}}}
+        },
+    }
+    stored.docs["metadata"]["parameter_snapshot"] = recorded
+    save(path, stored, replace=True)
+
+    LoadService(
+        session.state, plan_layout=session.save_service.plan_layout
+    ).load_result("tab", str(path))
+
+    tab = session.state.get_tab("tab")
+    loaded = tab.run.parameters
+    assert loaded is not None
+    runner = OperationRunner(
+        None, session.handles, None, session.background, session.bus
+    )
+    AnalyzeService(
+        session.state,
+        runner,
+        session.bus,
+        WritebackService(session.context, arb_names=lambda: ()),
+        session.handles,
+    ).start_analyze("tab", PaneParams(), plots=Plots(NonPresentingHost()))
+    assert session.background.quiesce()
+    assert isinstance(tab.analysis.result, PaneSummary)
+    assert loaded.value("$source_qubit.rate") == 7.0
+    with pytest.raises(ValueError, match="format '2.1'"):
+        loaded.library_key("$source_qubit.flat")
+
+
 def test_native_load_rejects_malformed_recorded_snapshot_without_empty_fallback(
     role_load_session: NativeSaveSession,
 ) -> None:

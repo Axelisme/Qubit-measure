@@ -109,8 +109,8 @@ SampleAdapter = Adapter(
 )
 
 
-MODULE_PROPOSAL_TARGET = "Q1.pulses.tuned"
-MODULE_PROPOSAL_WAVEFORM = "Q1.waveforms.flat"
+MODULE_PROPOSAL_TARGET = "Q1.tuned"
+MODULE_PROPOSAL_WAVEFORM = "Q1.flat"
 
 
 def ModuleProposalAdapter_get_writeback_items[C: ConfigBase](

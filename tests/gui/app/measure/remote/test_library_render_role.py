@@ -42,10 +42,10 @@ def application_templates() -> dict[str, TemplateDef]:
             "pi_amp",
         ),
         "synthetic.reset": TemplateDef(
-            PulseResetSpec, "Reset", {"pulse_cfg": Slot("Q1.pulses.seed")}, "seed"
+            PulseResetSpec, "Reset", {"pulse_cfg": Slot("Q1.seed")}, "seed"
         ),
         "synthetic.bath_reset": TemplateDef(
-            BathResetSpec, "Bath reset", {"pi2_cfg": Slot("{qubit}.readout.seed")}
+            BathResetSpec, "Bath reset", {"pi2_cfg": Slot("{qubit}.seed")}
         ),
         "synthetic.const": TemplateDef(ConstWaveformCfg, "Envelope", {"length": 0.5}),
         "synthetic.mux:blank": TemplateDef(
@@ -98,7 +98,6 @@ def test_observer_renders_complete_role_and_file_reload_matches_gui_new(
     rendered = app.result("context.ml_render_role", {"role_id": "synthetic.pi_pulse"})
 
     assert rendered["kind"] == "module"
-    assert rendered["partition"] == "pulses"
     assert rendered["default_name"] == "pi_amp"
     assert rendered["errors"] == []
     content = rendered["content"]
@@ -114,15 +113,13 @@ def test_observer_renders_complete_role_and_file_reload_matches_gui_new(
     app.result("control.acquire", {})
     yaml = YAML(typ="safe")
     document = yaml.load(before)
-    document.setdefault("components", {})["Q1"] = {
-        "pulses": {rendered["default_name"]: content}
-    }
+    document.setdefault("components", {})["Q1"] = {rendered["default_name"]: content}
     yaml.dump(document, file.path)
     app.result(
         "context.reload", {"path": str(file.path), "expected_revision": file.revision}
     )
     library = capture_focus(control).library
-    loaded = library.module_spec("Q1.pulses.pi_amp")
+    loaded = library.module_spec("Q1.pi_amp")
 
     presenter = RecordingDialogPresenter()
     dialog = NewEntryDialog(
@@ -136,15 +133,15 @@ def test_observer_renders_complete_role_and_file_reload_matches_gui_new(
         dialog.open()
         driver = ComponentDriver(dialog)
         driver.enter_text(
-            value="Q1.pulses.gui_pi", object_name="inspect.new_entry.name", commit=False
+            value="Q1.gui_pi", object_name="inspect.new_entry.name", commit=False
         )
         driver.click(text="Create")
-        assert dialog.created == ("module", "Q1.pulses.gui_pi")
+        assert dialog.created == ("module", "Q1.gui_pi")
     finally:
         dialog.close()
         dialog.deleteLater()
     presenter.assert_no_unexpected_messages()
-    assert capture_focus(control).library.module_spec("Q1.pulses.gui_pi") == loaded
+    assert capture_focus(control).library.module_spec("Q1.gui_pi") == loaded
 
 
 def test_observer_render_does_not_create_a_missing_arb_asset_directory(
@@ -171,7 +168,6 @@ def test_blank_role_omits_missing_fields_even_when_spec_has_a_default(
         "context.ml_render_role", {"role_id": "synthetic.mux:blank"}
     )
 
-    assert rendered["partition"] == "readout"
     assert rendered["default_name"] == ""
     content = rendered["content"]
     assert isinstance(content, dict)
@@ -216,7 +212,7 @@ def test_render_preserves_slot_as_a_library_key(
     control = working_point.controller.context_control
     control.set_module(
         require_target(capture_focus(control)),
-        "Q1.pulses.seed",
+        "Q1.seed",
         PulseSpec(
             ch=2, nqz=1, freq=234.0, gain=0.2, waveform=ConstWaveformCfg(length=0.5)
         ),
@@ -226,11 +222,10 @@ def test_render_preserves_slot_as_a_library_key(
     )
 
     assert rendered["kind"] == "module"
-    assert rendered["partition"] == "reset"
     content = rendered["content"]
     assert isinstance(content, dict)
     assert content["type"] == "reset/pulse"
-    assert content["pulse_cfg"] == "Q1.pulses.seed"
+    assert content["pulse_cfg"] == "Q1.seed"
     assert rendered["errors"] == []
 
 
@@ -241,7 +236,7 @@ def test_render_reports_incompatible_slot_family_as_invalid_params(
     control.apply_aliases({"qubit": "Q1"}, point="base")
     control.set_module(
         require_target(capture_focus(control)),
-        "Q1.readout.seed",
+        "Q1.seed",
         PulseReadoutSpec(
             gen_ch=2,
             nqz=1,
@@ -262,15 +257,14 @@ def test_render_reports_incompatible_slot_family_as_invalid_params(
     assert isinstance(error, dict)
     assert error["code"] == ErrorCode.INVALID_PARAMS
     # Diagnostics name the slot after the placeholder resolves against the capture.
-    assert "Q1.readout.seed" in error["message"]
+    assert "Q1.seed" in error["message"]
 
 
-def test_render_reports_waveform_partition(working_point: PointApplication) -> None:
+def test_render_reports_a_waveform_role(working_point: PointApplication) -> None:
     assert working_point.result(
         "context.ml_render_role", {"role_id": "synthetic.const"}
     ) == {
         "kind": "waveform",
-        "partition": "waveforms",
         "default_name": "",
         "content": {"style": "const", "length": 0.5},
         "errors": [],

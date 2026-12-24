@@ -35,7 +35,7 @@ def test_native_model_list_generates_indexed_modules_sweeps_and_lowers():
         pytest.fail(f"Native model-list seeds must generate editable inputs: {exc}")
     assert element(state.input.data, 0)["drive"] == {
         "kind": "ref",
-        "name": "Q.pulses.drive",
+        "name": "Q.drive",
     }
     sweep = state.describe(("tones", 1, "sweep"), env)
     assert sweep.target is not None and sweep.target.commands
@@ -160,7 +160,7 @@ def test_hidden_module_list_keeps_values_and_sources_per_position():
                 {
                     "name": "B",
                     "drive": Slot(
-                        "Q.pulses.drive",
+                        "Q.drive",
                         copy=True,
                         set={"freq": Hidden(22.0), "waveform.length": Hidden(0.4)},
                     ),
@@ -201,7 +201,7 @@ def test_hidden_module_list_keeps_values_and_sources_per_position():
         (0, 0.2),
     ]
     assert env.library is not None
-    assert env.library.module_spec("Q.pulses.drive").model_dump()["freq"] == 100
+    assert env.library.module_spec("Q.drive").model_dump()["freq"] == 100
 
 
 @pytest.mark.parametrize("inactive_index", [0, 1])
@@ -273,10 +273,10 @@ def test_hidden_module_list_rejects_mismatched_paths(second_path):
         NativeGroup,
         {
             "tones": [
-                {"drive": Slot("Q.pulses.drive", set={"freq": Hidden(0.0)})},
+                {"drive": Slot("Q.drive", set={"freq": Hidden(0.0)})},
                 {
                     "drive": Slot(
-                        "Q.pulses.drive",
+                        "Q.drive",
                         set={} if second_path is None else {second_path: Hidden(0.0)},
                     )
                 },

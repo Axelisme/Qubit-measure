@@ -53,13 +53,7 @@ from zcu_tools.gui.form import (
 from zcu_tools.gui.form_adapter import module_form
 from zcu_tools.gui.session.context_types import LibraryChange
 from zcu_tools.gui.session.parameters import DocumentSetCapture
-from zcu_tools.resources.context.library import (
-    LibraryPartition,
-    library_spec_content,
-    library_spec_partition,
-)
-
-type LibraryKind = Literal["module", "waveform"]
+from zcu_tools.resources.context.library import LibraryKind, library_spec_content
 
 _MODULE_METADATA = TypeAdapter(ModuleMetadata)
 
@@ -68,7 +62,7 @@ _MODULE_METADATA = TypeAdapter(ModuleMetadata)
 class LibraryRoleRender:
     """YAML-shaped template output; this is not an installed library entry.
 
-    kind is module or waveform; partition is its library.yaml group.
+    kind is module or waveform.
     default_name is the authored key suggestion, or empty for no suggestion.
     content is the detached entry mapping to insert at that key.
     errors maps entry-relative field paths to messages; an empty mapping means
@@ -76,7 +70,6 @@ class LibraryRoleRender:
     """
 
     kind: LibraryKind
-    partition: LibraryPartition
     default_name: str
     content: YamlMap
     errors: Mapping[FormPath, str]
@@ -125,7 +118,7 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
     """Form editing state for one persistent module or waveform Spec.
 
     Use ModuleEntryForm or WaveformEntryForm for a Spec in hand, such as a
-    writeback proposal, or open_library_entry for a library root. kind is
+    writeback proposal, or open_library_entry for a library key. kind is
     "module" or "waveform", the library family that put/replace write.
     parameters is the fixed capture given at construction; env is the FormEnv
     built from it once (its parameters and library). state is the FormState
@@ -262,7 +255,6 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
             errors = None
         return LibraryRoleRender(
             kind=self.kind,
-            partition=library_spec_partition(definition.module),
             default_name=definition.default_name,
             content=content,
             errors=errors.messages if errors else {},
@@ -481,7 +473,7 @@ def open_library_entry(
     *,
     arb_names: Sequence[str],
 ) -> ModuleEntryForm | WaveformEntryForm:
-    """Open library root name of kind from the captured library as a form.
+    """Open library entry name of kind from the captured library as a form.
 
     parameters is the fixed capture whose library supplies the stored Spec;
     the form keeps it for evaluation and as the write target. arb_names

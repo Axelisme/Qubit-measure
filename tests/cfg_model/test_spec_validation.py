@@ -88,7 +88,7 @@ def test_cz_spec_rejects_a_pulse_key_at_its_field(field: str) -> None:
         "pulse_qubit1": pulse,
         "pulse_qubit2": pulse.model_copy(update={"ch": 1}),
     }
-    raw[field] = "coupler.pulses.cz_line"
+    raw[field] = "coupler.cz_line"
 
     with pytest.raises(ValueError, match=field):
         module_spec_from_raw(raw)

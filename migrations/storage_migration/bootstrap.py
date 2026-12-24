@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 from pydantic import TypeAdapter
 from zcu_tools.datafile import JsonObject, json_values_equal
-from zcu_tools.resources.context.library import library_key_kind
+from zcu_tools.resources.context.library import split_library_key
 from zcu_tools.resources.document_names import LIBRARY_FILENAME, PARAMETERS_FILENAME
 from zcu_tools.resources.entry import (
     ResultEntry,
@@ -88,18 +88,19 @@ def validate_mapping(mapping: MigrationMapping) -> None:
 
 def _validate_library_rules(rules: tuple[ModuleRule, ...]) -> None:
     names: set[tuple[str, str]] = set()
+    target_kinds: dict[str, str] = {}
     for module in rules:
         identity = (module.kind, module.old_name)
         if not module.old_name or identity in names:
             raise MigrationInputError(f"{identity!r}: duplicate/empty library key")
         names.add(identity)
         try:
-            target_kind = library_key_kind(module.target_path)
+            split_library_key(module.target_path)
         except ValueError as exc:
             raise MigrationInputError(f"{identity!r}: {exc}") from exc
-        if module.kind != target_kind:
+        if target_kinds.setdefault(module.target_path, module.kind) != module.kind:
             raise MigrationInputError(
-                f"{identity!r}: source/target library family differs"
+                f"{identity!r}: {module.target_path} already names the other kind"
             )
         if module.kind == "waveform" and module.reference_path is not None:
             raise MigrationInputError(

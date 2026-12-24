@@ -1,9 +1,10 @@
 """Global and point persistent Specs, isolated snapshots and single-file edits.
 
-Library paths are concrete component.partition.name roots. Partitions are
-pulses/readout/reset/gates for modules and waveforms for envelopes. No role expansion,
-legacy flat-file bridge, implicit synchronization or reference cascade is
-provided. DocumentStore owns version handling, conflicts and atomic replacement.
+Library keys are concrete component.name pairs. Modules and waveforms share one
+namespace per component; an entry's own type or style tag tells them apart. No
+role expansion, legacy flat-file bridge, implicit synchronization or reference
+cascade is provided. DocumentStore owns version handling, conflicts and atomic
+replacement.
 """
 
 from __future__ import annotations
@@ -13,35 +14,30 @@ from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 from types import TracebackType
-from typing import Literal
+from typing import Annotated, Literal, TypeIs
 from weakref import WeakKeyDictionary
 
 from pydantic import (
     BaseModel,
     ConfigDict,
+    Discriminator,
     Field,
     RootModel,
+    Tag,
     TypeAdapter,
     ValidationError,
-    model_validator,
 )
 
 from zcu_tools.cfg_model import (
     CfgValidationContext,
-    ConfigBase,
-    CZGateSpec,
     ModuleCfg,
     ModuleCfgFactory,
     ModuleSpec,
-    PulseSpec,
-    ReadoutSpec,
-    ResetWithHeraldSpec,
     WaveformAssetInfo,
     WaveformCfg,
     WaveformCfgFactory,
     WaveformSpec,
-    concrete_spec_types,
-    is_waveform_spec_type,
+    is_module_spec_type,
     module_spec_from_raw,
     waveform_spec_from_raw,
 )
@@ -57,36 +53,39 @@ from ..document_store import (
 from ..projection import ProjectionPath, typed_projection, typed_summary
 
 MODULE_LIBRARY_FORMAT = "zcu.module-library"
-MODULE_LIBRARY_VERSION = FormatVersion(2, 1)
+MODULE_LIBRARY_VERSION = FormatVersion(3, 0)
 MODULE_LIBRARY_VERSION_TEXT = (
     f"{MODULE_LIBRARY_VERSION.major}.{MODULE_LIBRARY_VERSION.minor}"
 )
-# ADR-0072: the library owner defines concrete key partitions.
-MODULE_PARTITIONS = ("pulses", "readout", "reset", "gates")
-LIBRARY_PARTITIONS = (*MODULE_PARTITIONS, "waveforms")
-type LibraryPartition = Literal["pulses", "readout", "reset", "gates", "waveforms"]
+type LibraryKind = Literal["module", "waveform"]
 _YAML_MAP = TypeAdapter(YamlMap)
 _YAML_VALUE = TypeAdapter(YamlValue)
-_READOUT_SPEC = TypeAdapter(ReadoutSpec)
-_RESET_SPEC = TypeAdapter(ResetWithHeraldSpec)
 
 
-def library_spec_partition(spec_type: type[ConfigBase]) -> LibraryPartition:
-    """Return the on-disk partition for a concrete ModuleSpec or WaveformSpec class.
+def _tagged_kind(entry: object) -> LibraryKind | None:
+    """Return the kind named by a raw or typed entry's tag field.
 
-    Unknown classes raise TypeError. This does not validate values or read a file.
+    Modules carry type and waveforms carry style. None means neither or both.
     """
-    if issubclass(spec_type, PulseSpec):
-        return "pulses"
-    if issubclass(spec_type, concrete_spec_types(ReadoutSpec)):
-        return "readout"
-    if issubclass(spec_type, concrete_spec_types(ResetWithHeraldSpec)):
-        return "reset"
-    if issubclass(spec_type, CZGateSpec):
-        return "gates"
-    if is_waveform_spec_type(spec_type):
-        return "waveforms"
-    raise TypeError(f"Not a persistent library Spec: {spec_type.__name__}")
+    fields = type(entry).model_fields if isinstance(entry, BaseModel) else entry
+    if not isinstance(fields, dict) or ("type" in fields) == ("style" in fields):
+        return None
+    return "module" if "type" in fields else "waveform"
+
+
+type LibrarySpec = Annotated[
+    Annotated[ModuleSpec, Tag("module")] | Annotated[WaveformSpec, Tag("waveform")],
+    Discriminator(
+        _tagged_kind,
+        custom_error_type="library_entry_tag",
+        custom_error_message="A library entry needs either type (module) or style (waveform)",
+    ),
+]
+"""One named library entry: a persistent module or waveform Spec."""
+
+
+def _is_module(spec: ModuleSpec | WaveformSpec) -> TypeIs[ModuleSpec]:
+    return is_module_spec_type(type(spec))
 
 
 def library_spec_content(spec: ModuleSpec | WaveformSpec) -> YamlMap:
@@ -98,29 +97,13 @@ def library_spec_content(spec: ModuleSpec | WaveformSpec) -> YamlMap:
     return _YAML_MAP.validate_python(spec.model_dump(mode="python"))
 
 
-class ComponentLibrary(BaseModel):
-    """One component's persistent, named Specs, not materialized runtime cfgs.
-
-    pulses contains PulseSpecs, readout the readout families, reset the reset
-    families, gates contains CZGateSpecs, and waveforms contains envelope Specs. Each mapping key is a nonempty
-    dot-free name; omitted partitions are empty, not executable defaults.
-    """
-
-    model_config = ConfigDict(extra="forbid", validate_assignment=True)
-
-    pulses: dict[str, PulseSpec] = Field(default_factory=dict)
-    readout: dict[str, ReadoutSpec] = Field(default_factory=dict)
-    reset: dict[str, ResetWithHeraldSpec] = Field(default_factory=dict)
-    gates: dict[str, CZGateSpec] = Field(default_factory=dict)
-    waveforms: dict[str, WaveformSpec] = Field(default_factory=dict)
-
-
 class ModuleLibraryDocument(BaseModel):
     """Full working-unit YAML shape for a point's library.yaml.
 
     format is zcu.module-library; format_version is the major.minor header
     interpreted by DocumentStore. components maps nonempty dot-free component
-    names to their partitions. invalid_entries holds omitted disk roots and their
+    names to that component's entries by nonempty dot-free name; a name is one
+    module or one waveform. invalid_entries holds omitted disk keys and their
     validation diagnostics, and is never serialized. Empty mappings are legal.
     Unknown current-minor fields are rejected; Store preserves future fields.
     """
@@ -129,123 +112,53 @@ class ModuleLibraryDocument(BaseModel):
 
     format: Literal["zcu.module-library"]
     format_version: str
-    components: dict[str, ComponentLibrary] = Field(default_factory=dict)
+    components: dict[str, dict[str, LibrarySpec]] = Field(default_factory=dict)
     invalid_entries: dict[str, str] = Field(default_factory=dict, exclude=True)
-
-    @model_validator(mode="before")
-    @classmethod
-    def ignore_legacy_provenance(cls, value: object) -> object:
-        """Ignore retired source records without interpreting their contents."""
-        if isinstance(value, dict):
-            return {key: child for key, child in value.items() if key != "provenance"}
-        return value
 
     def validate_content(self) -> None:
         """Validate persistent keys and Specs without I/O or materializing references."""
         _validate_document(self)
 
 
-def _root_parts(
-    path: str, *, kind: Literal["module", "waveform"]
-) -> tuple[str, str, str]:
-    parts = path.split(".")
-    if len(parts) != 3 or not all(parts):
-        raise ValueError(f"Invalid library root path: {path!r}")
-    component, partition, name = parts
-    partitions = MODULE_PARTITIONS if kind == "module" else ("waveforms",)
-    if kind not in ("module", "waveform") or partition not in partitions:
-        raise ValueError(f"Library kind {kind!r} does not match partition: {path!r}")
-    return component, partition, name
+def split_library_key(path: str) -> tuple[str, str]:
+    """Split "Q1.pi_amp" into its component and entry name.
 
-
-def _path_root(path: str) -> tuple[str, Literal["module", "waveform"], tuple[str, ...]]:
-    parts = path.split(".")
-    if len(parts) < 3 or not all(parts):
-        raise ValueError(f"Invalid library path: {path!r}")
-    kind: Literal["module", "waveform"] = (
-        "waveform" if parts[1] == "waveforms" else "module"
-    )
-    root = ".".join(parts[:3])
-    _root_parts(root, kind=kind)
-    return root, kind, tuple(parts[3:])
-
-
-def library_key_kind(path: str) -> Literal["module", "waveform"]:
-    """Validate a concrete library root and return its module/waveform family.
-
-    path is exactly component.partition.name. pulses/readout/reset/gates are module
-    partitions; waveforms is the waveform partition. Empty segments, leaf paths
-    and unknown partitions raise ValueError. No document, lookup or I/O is used.
+    Any other number of segments, or an empty one, raises ValueError. The entry
+    need not exist.
     """
-    _, kind, suffix = _path_root(path)
-    if suffix:
-        raise ValueError(f"Expected a library root, not a leaf: {path!r}")
-    return kind
+    parts = path.split(".")
+    if len(parts) != 2 or not all(parts):
+        raise ValueError(f"Invalid library key: {path!r}; expected component.name")
+    component, name = parts
+    return component, name
 
 
 def _validate_names(document: ModuleLibraryDocument) -> None:
-    for component, library in document.components.items():
+    for component, entries in document.components.items():
         if not component or "." in component:
             raise ValueError(f"Invalid component path segment: {component!r}")
-        for name in (
-            *library.pulses,
-            *library.readout,
-            *library.reset,
-            *library.gates,
-            *library.waveforms,
-        ):
+        for name in entries:
             if not name or "." in name:
                 raise ValueError(f"Invalid library name path segment: {name!r}")
 
 
-def _put_module(document: ModuleLibraryDocument, path: str, value: ModuleSpec) -> None:
-    component, partition, name = _root_parts(path, kind="module")
-    spec = module_spec_from_raw(value)
-    if partition != library_spec_partition(type(spec)):
-        raise ValueError(f"Wrong module family for partition: {path!r}")
-    library = document.components.setdefault(component, ComponentLibrary())
-    match partition:
-        case "pulses":
-            library.pulses[name] = PulseSpec.model_validate(spec)
-        case "readout":
-            library.readout[name] = _READOUT_SPEC.validate_python(spec)
-        case "reset":
-            library.reset[name] = _RESET_SPEC.validate_python(spec)
-        case "gates":
-            library.gates[name] = CZGateSpec.model_validate(spec)
-        case _:
-            raise ValueError(f"Invalid module partition: {path!r}")
+def _family(spec: ModuleSpec | WaveformSpec) -> str:
+    """Return pulse, readout, reset, gate or waveform."""
+    return spec.type.split("/")[0] if _is_module(spec) else "waveform"
 
 
-def _put_waveform(
-    document: ModuleLibraryDocument, path: str, value: WaveformSpec
+def _put_entry(
+    document: ModuleLibraryDocument, path: str, spec: ModuleSpec | WaveformSpec
 ) -> None:
-    component, _, name = _root_parts(path, kind="waveform")
-    spec = waveform_spec_from_raw(value)
-    document.components.setdefault(component, ComponentLibrary()).waveforms[name] = spec
-
-
-def _delete_entry(
-    document: ModuleLibraryDocument,
-    path: str,
-    *,
-    kind: Literal["module", "waveform"],
-) -> None:
-    component, partition, name = _root_parts(path, kind=kind)
-    library = document.components[component]
-    match partition:
-        case "pulses":
-            del library.pulses[name]
-        case "readout":
-            del library.readout[name]
-        case "reset":
-            del library.reset[name]
-        case "gates":
-            del library.gates[name]
-        case "waveforms":
-            del library.waveforms[name]
-        case _:
-            raise ValueError(f"Invalid library partition: {path!r}")
+    """Write one entry, but never turn an existing name into another family."""
+    component, name = split_library_key(path)
+    entries = document.components.setdefault(component, {})
+    if name in entries and _family(entries[name]) != _family(spec):
+        raise ValueError(
+            f"Library key {path!r} already holds a {_family(entries[name])}; "
+            f"rename or delete it before writing a {_family(spec)} there"
+        )
+    entries[name] = spec
 
 
 class LibraryContent(RootModel[YamlValue]):
@@ -257,35 +170,51 @@ class LibraryContent(RootModel[YamlValue]):
 
     root: YamlValue = None
 
-    def keys(self, *, waveform: bool) -> tuple[str, ...]:
-        """List recorded roots in the requested family, without decoding Specs.
+    def require_current_format(self) -> None:
+        """Raise ValueError if captured content uses another library major version.
 
-        Missing library content or malformed used containers raise ValueError;
-        absent optional partitions contribute no keys. Other families stay opaque.
+        A captured library is never converted. Missing content (None) and
+        malformed sections are left for the read that uses them.
         """
+        if not isinstance(self.root, dict):
+            return
+        version = self.root.get("format_version")
+        major = version.split(".")[0] if isinstance(version, str) else None
+        if major != str(MODULE_LIBRARY_VERSION.major):
+            raise ValueError(
+                f"Captured library uses format {version!r}, but this program reads "
+                f"{MODULE_LIBRARY_VERSION.major}.x; use the program version that saved it"
+            )
+
+    def keys(self, *, waveform: bool) -> tuple[str, ...]:
+        """List recorded keys of the requested kind, without decoding Specs.
+
+        Missing library content, another format major, malformed containers or an
+        entry without one type or style tag raise ValueError.
+        """
+        self.require_current_format()
         if not isinstance(self.root, dict) or not isinstance(
             components := self.root.get("components"), dict
         ):
             raise ValueError("library components must be a mapping")
-        partitions = ("waveforms",) if waveform else MODULE_PARTITIONS
-        roots: list[str] = []
-        for component, library in components.items():
-            if not isinstance(library, dict):
+        wanted = "waveform" if waveform else "module"
+        keys: list[str] = []
+        for component, entries in components.items():
+            if not isinstance(entries, dict):
                 raise ValueError(f"library {component}: expected mapping")
-            for partition in partitions:
-                names = library.get(partition, {})
-                if not isinstance(names, dict):
-                    raise ValueError(
-                        f"library {component}.{partition}: expected mapping"
-                    )
-                for name in names:
-                    root = f"{component}.{partition}.{name}"
-                    _root_parts(root, kind="waveform" if waveform else "module")
-                    roots.append(root)
-        return tuple(sorted(roots))
+            for name, entry in entries.items():
+                key = f"{component}.{name}"
+                split_library_key(key)
+                kind = _tagged_kind(entry)
+                if kind is None:
+                    raise ValueError(f"library {key}: needs either type or style")
+                if kind == wanted:
+                    keys.append(key)
+        return tuple(sorted(keys))
 
     def spec(self, path: str) -> YamlValue:
-        """Copy one concrete Spec; missing roots raise KeyError, bad sections ValueError."""
+        """Copy one concrete Spec; missing keys raise KeyError, bad sections ValueError."""
+        self.require_current_format()
         node = self.root
         for part in ("components", *path.split(".")):
             if not isinstance(node, dict):
@@ -338,6 +267,7 @@ class LibrarySnapshot:
     def document(self) -> ModuleLibraryDocument:
         """Copy the complete working-unit document without I/O."""
         if self._content is not None:
+            self._content.require_current_format()
             return ModuleLibraryDocument.model_validate(self._content.root)
         return self._document.model_copy(deep=True)
 
@@ -346,12 +276,11 @@ class LibrarySnapshot:
 
         Use literal string keys and nonnegative integer sequence indexes.
         Empty segments explicitly validate the complete library. Selected
-        components, partitions and Specs retain their whole projection checks;
-        selected leaves retain field checks. No references or assets are loaded.
+        components and Specs retain their whole projection checks; selected
+        leaves retain field checks. No references or assets are loaded.
         Invalid paths raise ProjectionPathError; used schema failures propagate.
         """
-        value: object = self._document if self._content is None else self._content.root
-        return typed_projection(value, ModuleLibraryDocument, segments)
+        return typed_projection(self._readable(), ModuleLibraryDocument, segments)
 
     def summary(self, describe: Callable[[object], object]) -> object:
         """Describe sequence leaves and validate only fields emitted by a summary.
@@ -360,94 +289,94 @@ class LibrarySnapshot:
         Used scalar fields keep their schema checks. No materialization, I/O or
         empty-on-error substitution occurs; malformed used content raises.
         """
-        value: object = self._document if self._content is None else self._content.root
-        return typed_summary(value, ModuleLibraryDocument, describe)
+        return typed_summary(self._readable(), ModuleLibraryDocument, describe)
+
+    def _readable(self) -> object:
+        if self._content is None:
+            return self._document
+        self._content.require_current_format()
+        return self._content.root
+
+    def _keys(self, kind: LibraryKind) -> tuple[str, ...]:
+        if self._content is not None:
+            return self._content.keys(waveform=kind == "waveform")
+        return tuple(
+            sorted(
+                f"{component}.{name}"
+                for component, entries in self._document.components.items()
+                for name, spec in entries.items()
+                if _tagged_kind(spec) == kind
+            )
+        )
 
     def module_keys(self) -> tuple[str, ...]:
-        """Return sorted concrete roots in the module partitions."""
-        if self._content is not None:
-            return self._content.keys(waveform=False)
-        return tuple(
-            sorted(
-                f"{component}.{partition}.{name}"
-                for component, library in self._document.components.items()
-                for partition, names in (
-                    ("pulses", library.pulses.keys()),
-                    ("readout", library.readout.keys()),
-                    ("reset", library.reset.keys()),
-                    ("gates", library.gates.keys()),
-                )
-                for name in names
-            )
-        )
+        """Return the sorted component.name keys of all modules."""
+        return self._keys("module")
 
     def waveform_keys(self) -> tuple[str, ...]:
-        """Return sorted concrete roots in the waveforms partition."""
+        """Return the sorted component.name keys of all waveforms."""
+        return self._keys("waveform")
+
+    def _entry(self, path: str) -> object:
+        """Return the stored Spec or raw captured entry; the caller must copy it."""
+        component, name = split_library_key(path)
         if self._content is not None:
-            return self._content.keys(waveform=True)
-        return tuple(
-            sorted(
-                f"{component}.waveforms.{name}"
-                for component, library in self._document.components.items()
-                for name in library.waveforms
-            )
-        )
+            return self._content.spec(path)
+        entries = self._document.components.get(component, {})
+        if name not in entries:
+            raise KeyError(path)
+        return entries[name]
+
+    def entry_kind(self, path: str) -> LibraryKind:
+        """Return whether the entry at component.name is a module or a waveform.
+
+        Only the tag is read. A missing entry raises KeyError; a malformed key
+        or an entry without one type or style tag raises ValueError.
+        """
+        kind = _tagged_kind(self._entry(path))
+        if kind is None:
+            raise ValueError(f"Library entry {path!r} needs either type or style")
+        return kind
+
+    def _require_kind(self, path: str, expected: LibraryKind) -> None:
+        kind = self.entry_kind(path)
+        if kind != expected:
+            raise ValueError(f"Library key {path!r} is a {kind}, not a {expected}")
 
     def validation_context(self) -> CfgValidationContext:
         """Return a fresh context bound to this resolver and its asset capability."""
         return CfgValidationContext(modules=self, assets=self._assets)
 
     def module_spec(self, path: str) -> ModuleSpec:
-        """Copy a module Spec; invalid root/kind raises ValueError, missing KeyError."""
-        component, partition, name = _root_parts(path, kind="module")
-        if self._content is not None:
-            spec = TypeAdapter(ModuleSpec).validate_python(
-                self._content.spec(path), extra="ignore"
-            )
-            if partition == "gates" and not isinstance(spec, CZGateSpec):
-                raise ValueError(f"Partition 'gates' requires gate/cz: {path!r}")
-            if partition != "gates" and isinstance(spec, CZGateSpec):
-                raise ValueError(f"gate/cz requires partition 'gates': {path!r}")
-            return spec
-        library = self._document.components[component]
-        match partition:
-            case "pulses":
-                spec = library.pulses[name]
-            case "readout":
-                spec = library.readout[name]
-            case "reset":
-                spec = library.reset[name]
-            case "gates":
-                spec = library.gates[name]
-            case _:
-                raise ValueError(f"Invalid module partition: {path!r}")
+        """Copy a module Spec; malformed keys and waveforms raise ValueError, missing KeyError."""
+        self._require_kind(path, "module")
+        spec = TypeAdapter(ModuleSpec).validate_python(
+            self._entry(path), extra="ignore"
+        )
         return spec.model_copy(deep=True)
 
     def waveform_spec(self, path: str) -> WaveformSpec:
-        """Copy a waveform Spec; invalid root/kind raises ValueError, missing KeyError."""
-        component, _, name = _root_parts(path, kind="waveform")
-        if self._content is not None:
-            return TypeAdapter(WaveformSpec).validate_python(
-                self._content.spec(path), extra="ignore"
-            )
-        return (
-            self._document.components[component].waveforms[name].model_copy(deep=True)
+        """Copy a waveform Spec; malformed keys and modules raise ValueError, missing KeyError."""
+        self._require_kind(path, "waveform")
+        spec = TypeAdapter(WaveformSpec).validate_python(
+            self._entry(path), extra="ignore"
         )
+        return spec.model_copy(deep=True)
 
     def get_module(self, path: str) -> ModuleCfg:
-        """Materialize a concrete module root; core reference/asset failures propagate."""
-        _root_parts(path, kind="module")
+        """Materialize a concrete module key; core reference/asset failures propagate."""
+        split_library_key(path)
         return ModuleCfgFactory.from_raw(path, context=self.validation_context())
 
     def get_waveform(self, path: str) -> WaveformCfg:
-        """Materialize a concrete waveform root; core reference/asset failures propagate."""
-        _root_parts(path, kind="waveform")
+        """Materialize a concrete waveform key; core reference/asset failures propagate."""
+        split_library_key(path)
         return WaveformCfgFactory.from_raw(path, context=self.validation_context())
 
     def value(self, path: str) -> YamlValue:
-        """Read a materialized root's declared leaf; missing raises AttributeError.
+        """Read a materialized entry's declared leaf; missing raises AttributeError.
 
-        path is root plus dotted data suffix, never a role. Core resolution
+        path is component.name plus a dotted data suffix, never a role. Core resolution
         failures propagate; non-YAML runtime values raise TypeError.
         """
         result = self.lookup(path)
@@ -458,23 +387,22 @@ class LibrarySnapshot:
     def lookup(self, path: str) -> DocumentValue:
         """Read a materialized leaf, preserving missing versus null.
 
-        Missing requested roots/leaves return present=False. Invalid syntax,
+        Missing requested entries/leaves return present=False. Invalid syntax,
         nested reference, core validation and asset failures propagate. Runtime
         leaves without a YAML representation raise TypeError.
         """
-        root, kind, suffix = _path_root(path)
+        component, _, rest = path.partition(".")
+        name, *suffix = rest.split(".")
         if not suffix:
             raise ValueError(f"Library value path requires a leaf: {path!r}")
+        key = f"{component}.{name}"
         try:
-            if kind == "module":
-                self.module_spec(root)
-            else:
-                self.waveform_spec(root)
+            kind = self.entry_kind(key)
         except KeyError:
-            # Only the requested root is absent; materialization is outside this catch.
+            # Only the requested entry is absent; materialization is outside this catch.
             return DocumentValue(False, None)
         value: object = (
-            self.get_module(root) if kind == "module" else self.get_waveform(root)
+            self.get_module(key) if kind == "module" else self.get_waveform(key)
         )
         for segment in suffix:
             if (
@@ -490,61 +418,59 @@ class LibrarySnapshot:
                 f"Library leaf is not YAML-representable: {path!r}"
             ) from exc
 
-    def entry_value(self, path: str, *, kind: Literal["module", "waveform"]) -> YamlMap:
-        """Copy a root's Spec mapping without materialization; ValueError/KeyError on bad/missing root."""
-        _root_parts(path, kind=kind)
+    def entry_value(self, path: str, *, kind: LibraryKind) -> YamlMap:
+        """Copy an entry's Spec mapping without materialization; errors follow module_spec."""
         spec = self.module_spec(path) if kind == "module" else self.waveform_spec(path)
         return library_spec_content(spec)
 
     def invalid_entries(self) -> dict[str, str]:
-        """Return omitted disk roots and their Spec validation diagnostics."""
+        """Return omitted disk keys and their Spec validation diagnostics."""
         return dict(self._document.invalid_entries)
 
     def renamed(
-        self, from_path: str, to_path: str, *, kind: Literal["module", "waveform"]
+        self, from_path: str, to_path: str, *, kind: LibraryKind
     ) -> LibrarySnapshot:
         """Pure-relocate Spec in a copy, without evaluating children.
 
-        Missing source raises KeyError; identical/existing destination or wrong
-        family raises ValueError. No other references or ledger events change.
+        Missing source raises KeyError. A source of the other kind, or a
+        destination that already names any module or waveform, raises
+        ValueError. No other references change.
         """
-        _root_parts(from_path, kind=kind)
-        _root_parts(to_path, kind=kind)
-        if from_path == to_path:
-            raise ValueError(f"Rename destination equals source: {to_path!r}")
-        self.entry_value(from_path, kind=kind)
-        try:
-            self.entry_value(to_path, kind=kind)
-        except KeyError:
-            pass  # An absent destination is the required rename precondition.
-        else:
+        self._require_kind(from_path, kind)
+        component, name = split_library_key(from_path)
+        new_component, new_name = split_library_key(to_path)
+        if to_path in (*self.module_keys(), *self.waveform_keys()):
             raise ValueError(f"Rename destination already exists: {to_path!r}")
         candidate = self.document()
-        if kind == "module":
-            _put_module(candidate, to_path, self.module_spec(from_path))
-        else:
-            _put_waveform(candidate, to_path, self.waveform_spec(from_path))
-        _delete_entry(candidate, from_path, kind=kind)
+        spec = candidate.components[component].pop(name)
+        candidate.components.setdefault(new_component, {})[new_name] = spec
         return LibrarySnapshot(candidate, assets=self._assets)
 
     def replaced_module(self, path: str, value: ModuleSpec) -> LibrarySnapshot:
-        """Return an isolated module replacement; invalid root/family raises ValueError."""
+        """Return a copy with a module written at path, new or existing.
+
+        A malformed key, or an existing waveform or module of another family
+        (pulse, readout, reset, gate), raises ValueError.
+        """
         candidate = self.document()
-        _put_module(candidate, path, value)
+        _put_entry(candidate, path, module_spec_from_raw(value))
         return LibrarySnapshot(candidate, assets=self._assets)
 
     def replaced_waveform(self, path: str, value: WaveformSpec) -> LibrarySnapshot:
-        """Return an isolated waveform replacement; invalid root/family raises ValueError."""
+        """Return a copy with a waveform written at path, new or existing.
+
+        A malformed key or an existing module raises ValueError.
+        """
         candidate = self.document()
-        _put_waveform(candidate, path, value)
+        _put_entry(candidate, path, waveform_spec_from_raw(value))
         return LibrarySnapshot(candidate, assets=self._assets)
 
-    def deleted(
-        self, path: str, *, kind: Literal["module", "waveform"]
-    ) -> LibrarySnapshot:
-        """Copy and remove one entry without cascading; errors follow entry_value."""
+    def deleted(self, path: str, *, kind: LibraryKind) -> LibrarySnapshot:
+        """Copy and remove one entry without cascading; errors follow module_spec."""
+        self._require_kind(path, kind)
+        component, name = split_library_key(path)
         candidate = self.document()
-        _delete_entry(candidate, path, kind=kind)
+        del candidate.components[component][name]
         return LibrarySnapshot(candidate, assets=self._assets)
 
 
@@ -552,16 +478,12 @@ def _validate_document(document: ModuleLibraryDocument) -> None:
     """Validate persistent keys and Specs without external dependencies."""
     _validate_names(document)
     _YAML_MAP.validate_python(document.model_dump(mode="python"))
-    for library in document.components.values():
-        for spec in (
-            *library.pulses.values(),
-            *library.readout.values(),
-            *library.reset.values(),
-            *library.gates.values(),
-        ):
-            module_spec_from_raw(spec)
-        for waveform in library.waveforms.values():
-            waveform_spec_from_raw(waveform)
+    for entries in document.components.values():
+        for spec in entries.values():
+            if _is_module(spec):
+                module_spec_from_raw(spec)
+            else:
+                waveform_spec_from_raw(spec)
 
 
 class _LibraryEntries[Spec](MutableMapping[str, Spec]):
@@ -593,6 +515,10 @@ class _LibraryEntries[Spec](MutableMapping[str, Spec]):
 
     def __len__(self) -> int:
         return len(self._keys())
+
+    def __contains__(self, path: object) -> bool:
+        # Reading a key of the other kind raises ValueError; membership is just False.
+        return path in self._keys()
 
 
 class LibraryEdit:
@@ -664,16 +590,12 @@ class LibraryEdit:
         )
 
     def set_module(self, path: str, value: ModuleSpec) -> None:
-        """Set one validated module; invalid root/family leaves the draft unchanged."""
-        candidate = self.snapshot().document()
-        _put_module(candidate, path, value)
-        self._install(candidate)
+        """Set one module; errors follow replaced_module and leave the draft unchanged."""
+        self._install(self.snapshot().replaced_module(path, value).document())
 
     def set_waveform(self, path: str, value: WaveformSpec) -> None:
-        """Set one validated waveform; invalid root/family leaves the draft unchanged."""
-        candidate = self.snapshot().document()
-        _put_waveform(candidate, path, value)
-        self._install(candidate)
+        """Set one waveform; errors follow replaced_waveform and leave the draft unchanged."""
+        self._install(self.snapshot().replaced_waveform(path, value).document())
 
     def replace_contents(self, candidate: LibrarySnapshot) -> None:
         """Install a complete isolated candidate into this active transaction.
@@ -687,15 +609,13 @@ class LibraryEdit:
         """
         self._install(candidate.document())
 
-    def rename(
-        self, from_path: str, to_path: str, *, kind: Literal["module", "waveform"]
-    ) -> None:
+    def rename(self, from_path: str, to_path: str, *, kind: LibraryKind) -> None:
         """Pure-relocate this draft's Spec; policy follows renamed."""
         candidate = self.snapshot().renamed(from_path, to_path, kind=kind)
         self._install(candidate.document())
 
-    def delete(self, path: str, *, kind: Literal["module", "waveform"]) -> None:
-        """Delete only this root; errors follow entry_value, no reference cascade."""
+    def delete(self, path: str, *, kind: LibraryKind) -> None:
+        """Delete only this entry; errors follow deleted, no reference cascade."""
         candidate = self.snapshot().deleted(path, kind=kind)
         self._install(candidate.document())
 

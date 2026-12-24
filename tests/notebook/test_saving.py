@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from pydantic import TypeAdapter
-from zcu_tools.cfg_model import ConstWaveformCfg, PulseReadoutSpec, PulseSpec
+from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
 from zcu_tools.datafile import load, load_labber_data
 from zcu_tools.device import DeviceManager, FakeDevice, FakeDeviceInfo
 from zcu_tools.experiment import RunRecord
@@ -517,8 +517,8 @@ def test_global_run_saves_entry_figures_and_accepts_into_global_documents(
     waveform = ConstWaveformCfg(length=0.075)
     event_id = saved.accept(
         parameter={"D1.rate": (1500.0, {"stderr": 0.5})},
-        module={"D1.pulses.pi": pulse},
-        waveform={"D1.waveforms.base": waveform},
+        module={"D1.pi": pulse},
+        waveform={"D1.base": waveform},
     )
     reopened = ResultEntry.open(
         "entry", result_root=tmp_path / "results", database_root=tmp_path / "Database"
@@ -526,9 +526,9 @@ def test_global_run_saves_entry_figures_and_accepts_into_global_documents(
     assert reopened.parameters().D1.rate == 1500.0
     assert reopened.parameters().meta("D1.rate") == {"stderr": 0.5}
     library = reopened.library().snapshot()
-    assert library.module_spec("D1.pulses.pi") == pulse
-    assert library.waveform_spec("D1.waveforms.base") == waveform
-    assert destination.library.snapshot().module_spec("D1.pulses.pi") == pulse
+    assert library.module_spec("D1.pi") == pulse
+    assert library.waveform_spec("D1.base") == waveform
+    assert destination.library.snapshot().module_spec("D1.pi") == pulse
     assert source_path(point.parameters).read_bytes() == point_parameters
     assert (
         source_path(point.parameters).parent / "library.yaml"
@@ -798,7 +798,7 @@ def test_save_run_captures_committed_documents_of_a_point_selected_after_run(
     with destination.parameters.edit() as parameters:
         parameters.description = "committed description"
         parameters.add_component("D1", kind="notebook/accept-driver", sense="S1")
-    module_key = "D1.pulses.pi"
+    module_key = "D1.pi"
     with destination.library.edit() as library:
         library.set_module(module_key, pulse_spec())
 
@@ -1038,7 +1038,7 @@ def test_accept_schema_failure_keeps_event_and_rolls_back_point_group(
                 "D1.rate": "not a number",
                 "D2.rate": 3000.0,
             },
-            module={"D1.pulses.pi": pulse_spec()},
+            module={"D1.pi": pulse_spec()},
         )
     event = ledger.events()[-1]
     assert event.kind == "accepted"
@@ -1153,12 +1153,12 @@ def test_accept_rejects_calibration_from_a_different_run_before_writing(
     before = ledger.events()
 
     with pytest.raises(ValueError, match="source run"):
-        saved.accept(source=second, module={"Drive.pulses.pi": pulse_spec()})
+        saved.accept(source=second, module={"Drive.pi": pulse_spec()})
     assert ledger.events() == before
     assert not point.library.modules
 
-    saved.accept(source=first, module={"Drive.pulses.pi": pulse_spec()})
-    assert point.library.modules["Drive.pulses.pi"] == pulse_spec()
+    saved.accept(source=first, module={"Drive.pi": pulse_spec()})
+    assert point.library.modules["Drive.pi"] == pulse_spec()
 
 
 @pytest.mark.parametrize("document", ["parameters", "library"])
@@ -1173,9 +1173,9 @@ def test_accept_with_open_destination_edit_leaves_no_accepted_event(
         with pytest.raises(ValueError, match="Finish the destination document edit"):
             saved.accept(parameter={"D1.rate": 1500.0})
     else:
-        accept_point.library.modules["D1.pulses.pi"] = pulse_spec(gain=0.1)
+        accept_point.library.modules["D1.pi"] = pulse_spec(gain=0.1)
         with pytest.raises(ValueError, match="Finish the destination document edit"):
-            saved.accept(module={"D1.pulses.pi": pulse_spec()})
+            saved.accept(module={"D1.pi": pulse_spec()})
     assert ledger.events() == before
 
 
@@ -1191,16 +1191,16 @@ def test_accept_writes_parameter_module_waveform_with_one_event(
     before = len(ledger.events())
     event_id = saved.accept(
         parameter={"D1.rate": (1500.0, {"stderr": 0.5})},
-        module={"D1.pulses.pi": pulse},
-        waveform={"D1.waveforms.base": waveform},
+        module={"D1.pi": pulse},
+        waveform={"D1.base": waveform},
     )
     assert len(ledger.events()) == before + 1
     event = ledger.get(event_id).event
     assert isinstance(event.payload, AcceptedPayload)
     assert [(w.path, w.value) for w in event.payload.writes] == [
         ("D1.rate", 1500.0),
-        ("D1.pulses.pi", pulse.to_dict()),
-        ("D1.waveforms.base", waveform.to_dict()),
+        ("D1.pi", pulse.to_dict()),
+        ("D1.base", waveform.to_dict()),
     ]
     assert event.origin == "notebook"
     assert event.payload.run_id == saved.run_id
@@ -1209,8 +1209,8 @@ def test_accept_writes_parameter_module_waveform_with_one_event(
         "entry", result_root=tmp_path / "results", database_root=tmp_path / "Database"
     )
     library = entry.library("sweet").snapshot()
-    assert library.module_spec("D1.pulses.pi") == pulse
-    assert library.waveform_spec("D1.waveforms.base") == waveform
+    assert library.module_spec("D1.pi") == pulse
+    assert library.waveform_spec("D1.base") == waveform
     assert accept_point.parameters.D1.rate == 1500.0
     assert accept_point.parameters.meta("D1.rate") == {"stderr": 0.5}
 
@@ -1222,17 +1222,17 @@ def test_accept_library_only_is_nonempty(
     exp = experiment()
     saved = exp.save_run(accept_point, source=exp.run(SavingCfg()))
     if family == "module":
-        saved.accept(module={"D1.pulses.pi": pulse_spec()})
+        saved.accept(module={"D1.pi": pulse_spec()})
     else:
-        saved.accept(waveform={"D1.waveforms.base": ConstWaveformCfg(length=0.1)})
+        saved.accept(waveform={"D1.base": ConstWaveformCfg(length=0.1)})
     entry = ResultEntry.open(
         "entry", result_root=tmp_path / "results", database_root=tmp_path / "Database"
     )
     library = entry.library("sweet").snapshot()
     if family == "module":
-        assert library.module_keys() == ("D1.pulses.pi",)
+        assert library.module_keys() == ("D1.pi",)
     else:
-        assert library.waveform_keys() == ("D1.waveforms.base",)
+        assert library.waveform_keys() == ("D1.base",)
 
 
 def test_accept_library_failure_keeps_point_and_rolls_back_library_group(
@@ -1245,19 +1245,10 @@ def test_accept_library_failure_keeps_point_and_rolls_back_library_group(
         saved.accept(
             parameter={"D1.rate": 1700.0},
             module={
-                "D1.pulses.good": pulse_spec(),
-                "D1.pulses.bad": PulseReadoutSpec(
-                    gen_ch=0,
-                    nqz=1,
-                    gain=0.1,
-                    waveform=ConstWaveformCfg(length=1.0),
-                    ro_ch=0,
-                    ro_length=0.1,
-                    freq=100.0,
-                ),
-                "D1.pulses.later": pulse_spec(gain=0.5),
+                "D1.good": pulse_spec(),
+                "D1.later": pulse_spec(gain=0.5),
             },
-            waveform={"D1.waveforms.later": ConstWaveformCfg(length=0.1)},
+            waveform={"D1.later": ConstWaveformCfg(length=0.1)},
         )
     assert len(ledger.events()) == before + 1
     accept_point.parameters.refresh()
@@ -1273,7 +1264,7 @@ def test_accept_library_failure_keeps_point_and_rolls_back_library_group(
         (item.index, item.path, item.value) for item in caught.value.result.committed
     ] == [(0, "D1.rate", 1700.0)]
     assert isinstance(caught.value.__cause__, ValueError)
-    assert "Wrong module family" in str(caught.value.__cause__)
+    assert "D1.later" in str(caught.value.__cause__)
     assert library.waveform_keys() == ()
     event = ledger.events()[-1]
     assert event.kind == "accepted"
@@ -1281,10 +1272,9 @@ def test_accept_library_failure_keeps_point_and_rolls_back_library_group(
     assert event.payload.run_id == saved.run_id
     assert [item.path for item in event.payload.writes] == [
         "D1.rate",
-        "D1.pulses.good",
-        "D1.pulses.bad",
-        "D1.pulses.later",
-        "D1.waveforms.later",
+        "D1.good",
+        "D1.later",
+        "D1.later",
     ]
 
 

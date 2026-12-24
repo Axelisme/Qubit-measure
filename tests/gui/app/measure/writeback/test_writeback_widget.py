@@ -89,9 +89,9 @@ def _default_analyze_params(result: SampleRun, ctx: SessionEnv) -> SampleParams:
 def test_invalid_module_warning_follows_selection(qapp, tmp_path, pane):
     ctrl = MagicMock()
     item = ModuleWriteback(
-        "Q1.pulses.tuned",
+        "Q1.tuned",
         "Synthetic invalid pulse",
-        PulseSpec(ch=0, nqz=1, freq=5000.0, gain=0.2, waveform="Q1.waveforms.flat"),
+        PulseSpec(ch=0, nqz=1, freq=5000.0, gain=0.2, waveform="Q1.flat"),
     )
     item.session_id = "module-1"
     parameter = ParameterWriteback("R1.freq", "Frequency", 6001.0)
@@ -129,21 +129,21 @@ def test_invalid_module_warning_follows_selection(qapp, tmp_path, pane):
         capture("01-invalid-selected")
         warning = ui.observe(object_name="writebackModuleWarning")
         assert warning.visible
-        assert warning.text == "Fix or uncheck invalid module: Q1.pulses.tuned"
+        assert warning.text == "Fix or uncheck invalid module: Q1.tuned"
         assert not ui.observe("Apply Selected").enabled
 
-        ui.click("Q1.pulses.tuned*")
+        ui.click("Q1.tuned*")
         capture("02-invalid-unchecked")
-        assert not ui.observe("Q1.pulses.tuned*").checked
+        assert not ui.observe("Q1.tuned*").checked
         assert not ui.observe(object_name="writebackModuleWarning").visible
         assert ui.observe("Apply Selected").enabled
 
-        ui.click("Q1.pulses.tuned*")
+        ui.click("Q1.tuned*")
         capture("03-invalid-reselected")
         assert ui.observe(object_name="writebackModuleWarning").visible
         assert not ui.observe("Apply Selected").enabled
 
-        ui.click("Q1.pulses.tuned*")
+        ui.click("Q1.tuned*")
         capture("04-invalid-unchecked-again")
         assert not ui.observe(object_name="writebackModuleWarning").visible
         assert ui.observe("Apply Selected").enabled

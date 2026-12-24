@@ -525,9 +525,9 @@ def test_mux_labels_default_and_round_trip_through_spec_and_materialization() ->
     spec = MuxReadoutSpec.model_validate(authored)
     restored = MuxReadoutSpec.model_validate_json(spec.model_dump_json())
     resolver = Resolver()
-    resolver.modules["MG.readout.rf"] = restored
+    resolver.modules["MG.rf"] = restored
     cfg = ModuleCfgFactory.from_raw(
-        "MG.readout.rf", context=CfgValidationContext(modules=resolver)
+        "MG.rf", context=CfgValidationContext(modules=resolver)
     )
     assert isinstance(cfg, MuxReadoutCfg)
     assert cfg.to_dict() == restored.to_dict()

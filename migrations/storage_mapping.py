@@ -17,7 +17,7 @@ from migrations.storage_migration import KeyRule, MigrationMapping, ModuleRule
 # Explicit legacy mappings preserve working units and fixed roots. Changes to rules, seeds,
 # roles or native declarations require new revisions for both kind profiles.
 # Never reuse a revision across profiles: resume compares this exact identity.
-_KIND_REVISIONS = {"qubit/fluxonium": "1.42", "qubit/transmon": "1.43"}
+_KIND_REVISIONS = {"qubit/fluxonium": "1.44", "qubit/transmon": "1.45"}
 
 _VALUE_PATHS = (
     ("r_f", "R1.freq"),
@@ -71,17 +71,17 @@ _FLUX_PATHS = (
 )
 
 _MODULE_KEY_PATHS = (
-    ("pi_gain", "qubit.module.x180.gain", "Q1.pulses.pi_amp.gain"),
+    ("pi_gain", "qubit.module.x180.gain", "Q1.pi_amp.gain"),
     (
         "pi_len",
         "qubit.module.x180.waveform.length",
-        "Q1.pulses.pi_len.waveform.length",
+        "Q1.pi_len.waveform.length",
     ),
-    ("pi2_gain", "qubit.module.x90.gain", "Q1.pulses.pi2_amp.gain"),
+    ("pi2_gain", "qubit.module.x90.gain", "Q1.pi2_amp.gain"),
     (
         "pi2_len",
         "qubit.module.x90.waveform.length",
-        "Q1.pulses.pi2_len.waveform.length",
+        "Q1.pi2_len.waveform.length",
     ),
 )
 
@@ -104,22 +104,22 @@ _REMOVED = (
 # Each legacy reset name keeps its fixed root without guessing module.reset.
 # Calibration uses ext scalars, not per-scheme module slots.
 _MODULE_NAMES = (
-    ("qub_probe", "Q1.pulses.qub_probe", "Q1.module.probe"),
-    ("res_probe", "R1.pulses.res_probe", "R1.module.probe"),
-    ("pi_amp", "Q1.pulses.pi_amp", "Q1.module.x180"),
-    ("pi_len", "Q1.pulses.pi_len", "Q1.module.x180"),
-    ("pi2_amp", "Q1.pulses.pi2_amp", "Q1.module.x90"),
-    ("pi2_len", "Q1.pulses.pi2_len", "Q1.module.x90"),
-    ("readout_dpm", "R1.readout.readout_dpm", "Q1.module.readout"),
-    ("readout_rf", "R1.readout.readout_rf", "Q1.module.readout"),
-    ("readout", "R1.readout.readout", "Q1.module.readout"),
-    ("res_readout", "R1.readout.res_readout", "Q1.module.readout"),
-    ("readout_direct", "R1.readout.readout_direct", None),
-    ("reset_10", "Q1.reset.reset_10", None),
-    ("reset_120", "Q1.reset.reset_120", None),
-    ("reset_none", "Q1.reset.reset_none", None),
-    ("reset_bath", "Q1.reset.reset_bath", None),
-    ("reset_bath_e", "Q1.reset.reset_bath_e", None),
+    ("qub_probe", "Q1.qub_probe", "Q1.module.probe"),
+    ("res_probe", "R1.res_probe", "R1.module.probe"),
+    ("pi_amp", "Q1.pi_amp", "Q1.module.x180"),
+    ("pi_len", "Q1.pi_len", "Q1.module.x180"),
+    ("pi2_amp", "Q1.pi2_amp", "Q1.module.x90"),
+    ("pi2_len", "Q1.pi2_len", "Q1.module.x90"),
+    ("readout_dpm", "R1.readout_dpm", "Q1.module.readout"),
+    ("readout_rf", "R1.readout_rf", "Q1.module.readout"),
+    ("readout", "R1.readout", "Q1.module.readout"),
+    ("res_readout", "R1.res_readout", "Q1.module.readout"),
+    ("readout_direct", "R1.readout_direct", None),
+    ("reset_10", "Q1.reset_10", None),
+    ("reset_120", "Q1.reset_120", None),
+    ("reset_none", "Q1.reset_none", None),
+    ("reset_bath", "Q1.reset_bath", None),
+    ("reset_bath_e", "Q1.reset_bath_e", None),
 )
 
 
@@ -231,7 +231,7 @@ def build_mapping(
         + tuple(
             ModuleRule(
                 old_name=name,
-                target_path=f"{component}.waveforms.{name}",
+                target_path=f"{component}.{name}",
                 reference_path=None,
                 kind="waveform",
                 reason="Preserve the named legacy waveform as a formal library entry",

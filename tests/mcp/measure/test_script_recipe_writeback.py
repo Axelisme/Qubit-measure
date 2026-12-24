@@ -580,7 +580,7 @@ def test_accept_writes_current_post_draft_after_question(
         current = gui.read_context()
         assert current.value("general.ext.first") == 20.0
         if edit == "module":
-            pulse = current.library.entry_value("Q1.pulses.pi", kind="module")
+            pulse = current.library.entry_value("Q1.pi", kind="module")
             assert isinstance(pulse, dict) and pulse["gain"] == 0.9
         elif edit == "target":
             assert current.value("general.ext.wrong") == 30.0
@@ -654,7 +654,7 @@ def test_writeback_answer_can_keep_override_and_skip(
             assert reply.data["status"] == "completed"
             assert context.value("general.ext.first") == 20.0
             if kind == "mixed":
-                pulse = context.library.entry_value("Q1.pulses.pi", kind="module")
+                pulse = context.library.entry_value("Q1.pi", kind="module")
                 assert isinstance(pulse, dict)
                 assert pulse["waveform"] == {"style": "cosine", "length": 0.25}
             assert context.value("general.ext.second") == 99.0
@@ -788,7 +788,7 @@ def test_captured_owner_writes_in_order_and_retains_confirmed_prefix(
         current = gui.read_context()
         assert current.value("general.ext.first") == 20.0
         if mode == "module":
-            pulse = current.library.entry_value("Q1.pulses.pi", kind="module")
+            pulse = current.library.entry_value("Q1.pi", kind="module")
             assert isinstance(pulse, dict) and pulse["gain"] == 0.2
         elif mode == "parameters":
             assert current.value("general.ext.second") == 30.0

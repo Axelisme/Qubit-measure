@@ -90,14 +90,12 @@ def test_global_library_watcher_updates_only_global_inspect_and_revision(
     watcher = FileWatcher(session.service, session.bus, admit_reload=lambda: True)
     try:
         path.write_text(
-            'format: zcu.module-library\nformat_version: "2.0"\n'
-            "components: {Q1: {waveforms: {global: {style: const, length: 0.2}}}}\n"
+            'format: zcu.module-library\nformat_version: "3.0"\n'
+            "components: {Q1: {global: {style: const, length: 0.2}}}\n"
         )
         watcher.flush()
         assert (
-            control.read_context(point=None)
-            .library.waveform_spec("Q1.waveforms.global")
-            .length
+            control.read_context(point=None).library.waveform_spec("Q1.global").length
             == 0.2
         )
         assert capture_focus(control).library.waveform_keys() == ()
@@ -136,11 +134,11 @@ def test_capture_keeps_point_library_storage_and_rows_after_later_changes(
 ) -> None:
     control = session.control
     target = require_target(capture_focus(control))
-    control.set_waveform(target, "Q1.waveforms.base", ConstWaveformCfg(length=0.05))
+    control.set_waveform(target, "Q1.base", ConstWaveformCfg(length=0.05))
     captured = capture_focus(control)
     assert captured.aliases == control.get_aliases(point=control.current_point_label())
     control.set_parameter(target, "Q1.rate", 4700.0)
-    control.set_waveform(target, "Q1.waveforms.base", ConstWaveformCfg(length=0.10))
+    control.set_waveform(target, "Q1.base", ConstWaveformCfg(length=0.10))
     control.apply_aliases(
         {"driver": "Q2", "sense": "$driver.sense"},
         point=control.current_point_label(),
@@ -153,7 +151,7 @@ def test_capture_keeps_point_library_storage_and_rows_after_later_changes(
     source_path(session.entry.parameters("second")).unlink()
     assert captured.value("$driver.rate") == 4300.0
     assert captured.value("$sense.rate") == 6123.0
-    assert captured.library.waveform_spec("Q1.waveforms.base").length == 0.05
+    assert captured.library.waveform_spec("Q1.base").length == 0.05
     assert captured.capture_storage().point == "first"
     assert captured.alias_names() == {"driver": "Q1", "sense": "R1"}
     assert capture_focus(control).value("$driver.rate") == 5100.0
@@ -244,8 +242,8 @@ def test_read_target_reads_fresh_values_without_alias_io_or_publication(
     view.Q1.sense = "R2"
     directory = source_path(view).parent
     (directory / "library.yaml").write_text(
-        'format: zcu.module-library\nformat_version: "2.0"\n'
-        "components: {Q1: {waveforms: {fresh: {style: const, length: 0.25}}}}\n"
+        'format: zcu.module-library\nformat_version: "3.0"\n'
+        "components: {Q1: {fresh: {style: const, length: 0.25}}}\n"
     )
     aliases = directory / "aliases.yaml"
     aliases.unlink(missing_ok=True)
@@ -271,7 +269,7 @@ def test_read_target_reads_fresh_values_without_alias_io_or_publication(
     assert current.target == target
     assert current.value("Q1.rate") == 4800.0
     assert current.value("Q1.sense") == "R2"
-    assert current.library.waveform_spec("Q1.waveforms.fresh").length == 0.25
+    assert current.library.waveform_spec("Q1.fresh").length == 0.25
     storage = current.capture_storage()
     assert (storage.entry_name, storage.point) == ("entry", point)
     assert history.value("$driver.rate") == 4300.0

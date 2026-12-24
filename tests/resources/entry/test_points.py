@@ -315,7 +315,7 @@ def test_seed_accepts_omitted_components_without_rewriting_global(
     assert stored["components"] == {}
     module = YAML(typ="safe").load((point_root / "library.yaml").read_text())
     assert module["format"] == "zcu.module-library"
-    assert module["format_version"] == "2.1"
+    assert module["format_version"] == "3.0"
     assert source.read_bytes() == before
 
 
@@ -648,7 +648,7 @@ def test_clone_copies_only_complete_point_and_module_without_reading_global(
     root = entry_roots[0] / "entry"
     source = root / "points/source"
     (source / "library.yaml").write_text(
-        "format: zcu.module-library\nformat_version: '2.0'\ncomponents: {Q1: {}}\n"
+        "format: zcu.module-library\nformat_version: '3.0'\ncomponents: {Q1: {}}\n"
     )
     (source / "data.h5").write_bytes(b"not cloned")
     (source / "image.png").write_bytes(b"not cloned")

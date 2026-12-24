@@ -18,7 +18,6 @@ from zcu_tools.gui.form import FormEnv
 from zcu_tools.gui.form_adapter import FixedElements, Form
 from zcu_tools.program.v2.sweep import SweepCfg
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -42,19 +41,17 @@ def indexed_env() -> FormEnv:
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
+                format_version="3.0",
                 components={
-                    "Q": ComponentLibrary(
-                        pulses={
-                            "drive": PulseSpec(
-                                ch=0,
-                                nqz=1,
-                                freq=100,
-                                gain=0.2,
-                                waveform=ConstWaveformCfg(length=0.1),
-                            )
-                        }
-                    )
+                    "Q": {
+                        "drive": PulseSpec(
+                            ch=0,
+                            nqz=1,
+                            freq=100,
+                            gain=0.2,
+                            waveform=ConstWaveformCfg(length=0.1),
+                        )
+                    }
                 },
             )
         )
@@ -67,12 +64,12 @@ def indexed_tree() -> dict[str, FormNode]:
         "tones": [
             {
                 "name": "A",
-                "drive": Slot("Q.pulses.drive"),
+                "drive": Slot("Q.drive"),
                 "sweep": Range(start=Expr("1 + 1"), stop=4, expts=3),
             },
             {
                 "name": "B",
-                "drive": Slot("Q.pulses.drive"),
+                "drive": Slot("Q.drive"),
                 "sweep": Range(10, 14, expts=3),
             },
         ],

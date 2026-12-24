@@ -25,7 +25,6 @@ from zcu_tools.gui.form import (
 )
 from zcu_tools.gui.form_adapter import ModuleInputField, module_form
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -75,19 +74,13 @@ def test_ref_inline_copy_is_fixed_and_flat_top_inherits_only_shared_length():
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
-                components={
-                    "Q": ComponentLibrary(
-                        waveforms={"shape": GaussWaveformCfg(length=0.8, sigma=0.2)}
-                    )
-                },
+                format_version="3.0",
+                components={"Q": {"shape": GaussWaveformCfg(length=0.8, sigma=0.2)}},
             )
         )
     )
     state = FormState(
-        FormInput(
-            form.model, {"waveform": {"kind": "ref", "name": "Q.waveforms.shape"}}
-        )
+        FormInput(form.model, {"waveform": {"kind": "ref", "name": "Q.shape"}})
     )
     choose(state, ("waveform",), "Inline: gauss", env)
     assert state.input.data["waveform"] == {
@@ -278,24 +271,18 @@ def test_two_fixed_captures_do_not_share_converter_sources():
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
-                components={
-                    "Q": ComponentLibrary(
-                        waveforms={"shape": GaussWaveformCfg(length=0.8, sigma=0.2)}
-                    )
-                },
+                format_version="3.0",
+                components={"Q": {"shape": GaussWaveformCfg(length=0.8, sigma=0.2)}},
             )
         )
     )
     assert first_env.library is not None
     second_env = FormEnv(
         library=first_env.library.replaced_waveform(
-            "Q.waveforms.shape", GaussWaveformCfg(length=1.6, sigma=0.4)
+            "Q.shape", GaussWaveformCfg(length=1.6, sigma=0.4)
         )
     )
-    raw: dict[str, JsonValue] = {
-        "waveform": {"kind": "ref", "name": "Q.waveforms.shape"}
-    }
+    raw: dict[str, JsonValue] = {"waveform": {"kind": "ref", "name": "Q.shape"}}
     first = FormState(FormInput(form.model, raw))
     second = FormState(FormInput(form.model, raw))
     choose(first, ("waveform",), "Inline: gauss", first_env)
@@ -335,26 +322,22 @@ def test_handwritten_module_field_uses_same_converter_and_preserves_invalid_draf
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
+                format_version="3.0",
                 components={
-                    "Q": ComponentLibrary(
-                        pulses={
-                            "probe": PulseSpec(
-                                ch=1,
-                                nqz=1,
-                                freq=100,
-                                gain=0.3,
-                                waveform=ConstWaveformCfg(length=0.8),
-                            )
-                        }
-                    )
+                    "Q": {
+                        "probe": PulseSpec(
+                            ch=1,
+                            nqz=1,
+                            freq=100,
+                            gain=0.3,
+                            waveform=ConstWaveformCfg(length=0.8),
+                        )
+                    }
                 },
             )
         )
     )
-    state = FormState(
-        FormInput(model, {"pulse": {"kind": "ref", "name": "Q.pulses.probe"}})
-    )
+    state = FormState(FormInput(model, {"pulse": {"kind": "ref", "name": "Q.probe"}}))
     choose(state, ("pulse",), "Inline", env)
     assert obj(obj(state.input.data["pulse"])["module"])["freq"] == 100
     state.write({("pulse", "module", "freq"): {"expr": "1 / 0"}}, env)

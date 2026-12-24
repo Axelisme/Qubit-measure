@@ -36,16 +36,13 @@ def test_root_library_populates_global_slots_without_a_point(
     assert not entry.list_points()
     assert entry.parameters().C1.frequency == 12.5
     assert any(item.source == source for item in report.converted_files)
-    assert (
-        document_value(snapshot(entry.parameters()), "C1.module.chosen")
-        == "C1.pulses.pi"
-    )
+    assert document_value(snapshot(entry.parameters()), "C1.module.chosen") == "C1.pi"
     library = entry.library()
-    assert library.snapshot().module_keys() == ("C1.pulses.pi", "C1.readout.main")
+    assert library.snapshot().module_keys() == ("C1.main", "C1.pi")
     assert set(library.snapshot().waveform_keys()) == {
-        "C1.waveforms.base",
-        "C1.waveforms.ramp",
-        "C1.waveforms.flat",
+        "C1.base",
+        "C1.ramp",
+        "C1.flat",
     }
     assert not any(item.source == source for item in report.pending)
     assert source.read_bytes() == original
@@ -58,13 +55,13 @@ def slot_mapping(library_mapping: MigrationMapping) -> MigrationMapping:
         module_rules=(
             ModuleRule(
                 old_name="unsupported",
-                target_path="C1.pulses.unsupported",
+                target_path="C1.unsupported",
                 reference_path="C1.module.chosen",
                 reason="Preferred pulse when convertible",
             ),
             ModuleRule(
                 old_name="missing_child",
-                target_path="C1.pulses.missing_child",
+                target_path="C1.missing_child",
                 reference_path="C1.module.deferred",
                 reason="Pulse with explicit child mapping required",
             ),
@@ -105,12 +102,12 @@ def test_slots_only_reference_published_specs_in_partial_or_pending_library(
     point = None if label is None else "context"
     view = entry.parameters() if point is None else entry.parameters(point)
     slots = document_value(snapshot(view), "C1.module")
-    assert slots == ({"chosen": "C1.pulses.pi"} if has_success else {})
+    assert slots == ({"chosen": "C1.pi"} if has_success else {})
     library = entry.library(point).snapshot()
-    assert library.module_keys() == (("C1.pulses.pi",) if has_success else ())
+    assert library.module_keys() == (("C1.pi",) if has_success else ())
     if has_success:
-        assert library.module_spec("C1.pulses.pi").type == "pulse"
-        assert library.value("C1.pulses.pi.gain") == 0.25
+        assert library.module_spec("C1.pi").type == "pulse"
+        assert library.value("C1.pi.gain") == 0.25
     expected_pending = {"modules.missing_child"}
     assert document_value(
         snapshot(view), "general.ext.legacy_module_cfg.modules.unsupported"
@@ -164,12 +161,12 @@ def test_published_slots_preserve_point_inheritance_overrides_and_completed_edit
         view = entry.parameters() if label is None else entry.parameters(label)
         has_spec = label is None or (label == "override" and override_success)
         assert document_value(snapshot(view), "C1.module") == (
-            {"chosen": "C1.pulses.pi"} if has_spec else {}
+            {"chosen": "C1.pi"} if has_spec else {}
         )
         library = entry.library(label).snapshot()
         if has_spec:
-            assert library.module_spec("C1.pulses.pi").type == "pulse"
-            assert library.value("C1.pulses.pi.gain") == (
+            assert library.module_spec("C1.pi").type == "pulse"
+            assert library.value("C1.pi.gain") == (
                 0.75 if label == "override" else 0.25
             )
         else:
@@ -177,10 +174,10 @@ def test_published_slots_preserve_point_inheritance_overrides_and_completed_edit
         with view.edit() as draft:
             draft.set("general.description", "User edit after parameters completed")
             if label is None:
-                draft.set("C1.module.chosen", "C1.readout.main")
+                draft.set("C1.module.chosen", "C1.main")
             elif has_spec:
-                draft.set("C1.module", {"user_choice": "C1.pulses.pi"})
-    assert entry.library().snapshot().value("C1.readout.main.ro_length") == 2.5
+                draft.set("C1.module", {"user_choice": "C1.pi"})
+    assert entry.library().snapshot().value("C1.main.ro_length") == 2.5
     assert document_value(
         snapshot(entry.parameters("override")),
         "general.ext.legacy_module_cfg.modules.unsupported",
@@ -203,9 +200,9 @@ def test_published_slots_preserve_point_inheritance_overrides_and_completed_edit
     for label in (None, "inherited", "override"):
         view = entry.parameters() if label is None else entry.parameters(label)
         expected = (
-            {"chosen": "C1.readout.main"}
+            {"chosen": "C1.main"}
             if label is None
-            else {"user_choice": "C1.pulses.pi"}
+            else {"user_choice": "C1.pi"}
             if label == "override" and override_success
             else {}
         )
@@ -247,5 +244,5 @@ def test_slots_are_not_published_when_library_commit_fails(
     assert resumed.failures == ()
     entry = _entry(request)
     view = entry.parameters() if point is None else entry.parameters(point)
-    assert document_value(snapshot(view), "C1.module.chosen") == "C1.pulses.pi"
-    assert entry.library(point).snapshot().module_spec("C1.pulses.pi").type == "pulse"
+    assert document_value(snapshot(view), "C1.module.chosen") == "C1.pi"
+    assert entry.library(point).snapshot().module_spec("C1.pi").type == "pulse"

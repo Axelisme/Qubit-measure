@@ -106,7 +106,7 @@ def environment(
             general=ParameterGeneral(created_at="2026-10-13T00:00:00Z", ext=ext),
         ),
         library=LibrarySnapshot(
-            ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
+            ModuleLibraryDocument(format="zcu.module-library", format_version="3.0")
         ),
         target=DocumentSetRef(entry_name="entry", point="synthetic"),
     ).bind_aliases({"device": device})

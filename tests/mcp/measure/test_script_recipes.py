@@ -511,7 +511,7 @@ def test_full_recipe_status_retains_run_conditions_analysis_and_writeback(
                 "target": None,
                 "children": [],
                 "input_present": True,
-                "input": {"count": 9, "drive": "Q1.pulses.pi"},
+                "input": {"count": 9, "drive": "Q1.pi"},
                 "value": {"count": 9},
                 "value_status": "available",
                 "errors": [],
@@ -553,7 +553,7 @@ def test_full_recipe_status_retains_run_conditions_analysis_and_writeback(
             "native-1",
         )
         assert run["conditions"]["value"] == {"count": 9}
-        assert run["conditions"]["input"] == {"count": 9, "drive": "Q1.pulses.pi"}
+        assert run["conditions"]["input"] == {"count": 9, "drive": "Q1.pi"}
         assert run["conditions"]["path"] == []
         assert run["conditions"]["target"] is None
         assert run["conditions"]["children"] == []

@@ -15,7 +15,6 @@ from zcu_tools.cfg_model import (
 from zcu_tools.gui.form import FormEnv, FormErrors, FormInputRejected, FormState
 from zcu_tools.gui.form_adapter import FixedElements, Form
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -30,24 +29,20 @@ def module_env() -> FormEnv:
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
+                format_version="3.0",
                 components={
-                    "R": ComponentLibrary(
-                        readout={
-                            "default": MuxReadoutSpec.model_validate(
-                                {
-                                    "gen_ch": 0,
-                                    "nqz": 1,
-                                    "mixer_freq": 6000.0,
-                                    "length": 1.0,
-                                    "ro_length": 0.5,
-                                    "tones": [
-                                        {"freq": 6000.0, "gain": 0.1, "ro_ch": 0}
-                                    ],
-                                }
-                            )
-                        }
-                    )
+                    "R": {
+                        "default": MuxReadoutSpec.model_validate(
+                            {
+                                "gen_ch": 0,
+                                "nqz": 1,
+                                "mixer_freq": 6000.0,
+                                "length": 1.0,
+                                "ro_length": 0.5,
+                                "tones": [{"freq": 6000.0, "gain": 0.1, "ro_ch": 0}],
+                            }
+                        )
+                    }
                 },
             )
         )
@@ -86,7 +81,7 @@ def test_module_list_seeds_preserve_typed_fields_and_expression_defaults(source)
     node = (
         Template("blank", set={"tones": seeds})
         if source == "template"
-        else Slot("R.readout.default", copy=True, set={"tones": seeds})
+        else Slot("R.default", copy=True, set={"tones": seeds})
     )
     env = module_env()
     try:
@@ -121,7 +116,7 @@ def test_module_list_seeds_preserve_typed_fields_and_expression_defaults(source)
         (6010.0, 0.3, "Edited", 7),
     ]
     assert env.library is not None
-    assert len(env.library.module_spec("R.readout.default").model_dump()["tones"]) == 1
+    assert len(env.library.module_spec("R.default").model_dump()["tones"]) == 1
 
 
 def test_nested_fixed_slots_allow_value_edits_and_module_branch_switches():
@@ -175,7 +170,7 @@ def test_nested_fixed_slots_allow_value_edits_and_module_branch_switches():
         with pytest.raises(FormInputRejected):
             state.write({path: replacement, ("readout", "module", "length"): 5.0}, env)
         assert state.input.same_as(saved)
-    state.select(("readout",), {"kind": "ref", "name": "R.readout.default"}, env)
+    state.select(("readout",), {"kind": "ref", "name": "R.default"}, env)
     assert form.module_input_kind(state.input, ("readout",)) == "ref"
     state.run_command(("readout",), "to_inline", env)
     assert form.module_input_kind(state.input, ("readout",)) == "inline"

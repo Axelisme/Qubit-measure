@@ -43,11 +43,9 @@ def run_scenario(app: QApplication, output: Path) -> None:
         driver.screenshot(output / "01-initial.png")
         assert driver.observe(object_name="form.input.first").text == "Inline: gauss"
         assert driver.observe(object_name="form.input.second").text == "Inline: gauss"
-        driver.choose_option(object_name="form.input.first", value="Q.waveforms.shaped")
+        driver.choose_option(object_name="form.input.first", value="Q.shaped")
         driver.screenshot(output / "02-first-library.png")
-        assert (
-            driver.observe(object_name="form.input.first").text == "Q.waveforms.shaped"
-        )
+        assert driver.observe(object_name="form.input.first").text == "Q.shaped"
         driver.choose_option(object_name="form.input.second", value="Inline: cosine")
         driver.screenshot(output / "03-second-cosine.png")
         driver.click(object_name="form.fold.second")
@@ -58,9 +56,7 @@ def run_scenario(app: QApplication, output: Path) -> None:
             float(driver.observe(object_name="form.input.second.module.length").text)
             == 0.24
         )
-        assert (
-            driver.observe(object_name="form.input.first").text == "Q.waveforms.shaped"
-        )
+        assert driver.observe(object_name="form.input.first").text == "Q.shaped"
         driver.choose_option(object_name="form.input.first", value="Inline: drag")
         driver.screenshot(output / "06-first-drag.png")
         driver.click(object_name="form.fold.first")

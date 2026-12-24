@@ -56,7 +56,7 @@ def capture(
                 components={"Q1": Qubit(kind="completion/test")},
             ),
             library=LibrarySnapshot(
-                ModuleLibraryDocument(format="zcu.module-library", format_version="2.0")
+                ModuleLibraryDocument(format="zcu.module-library", format_version="3.0")
             ),
             target=DocumentSetRef(entry_name="entry", point="working"),
         ).bind_aliases({alias: "Q1", f"{alias}1": "Q1", "flux_dev": "bias"})

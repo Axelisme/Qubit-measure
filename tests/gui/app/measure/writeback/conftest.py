@@ -34,7 +34,7 @@ def session(
             draft.add_component("Q1", kind="fake/drive/a")
             draft.set("general.ext.flux_value", 2.0)
         with entry.library("a").edit() as draft:
-            draft.set_waveform("Q1.waveforms.flat", ConstWaveformCfg(length=0.1))
+            draft.set_waveform("Q1.flat", ConstWaveformCfg(length=0.1))
         bus = BaseEventBus()
         context = ContextService(
             SessionState(SessionEnv(parameters=None, soc=None, soccfg=None)),

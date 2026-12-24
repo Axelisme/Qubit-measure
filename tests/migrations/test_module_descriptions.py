@@ -4,7 +4,12 @@ from pathlib import Path
 
 import pytest
 from ruamel.yaml import YAML
-from zcu_tools.resources.context.library import ModuleLibrary
+from zcu_tools.cfg_model import (
+    CZGateSpec,
+    PulseResetSpec,
+    PulseSpec,
+    module_spec_from_raw,
+)
 
 from migrations.migrate_module_desc import main
 
@@ -52,7 +57,7 @@ def test_default_preview_lists_each_file_and_entry_without_writes(
     assert list(old_library.parent.iterdir()) == [old_library]
 
 
-def test_apply_backs_up_original_and_publishes_readable_library(
+def test_apply_backs_up_original_and_publishes_valid_modules(
     old_library: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     original = old_library.read_bytes()
@@ -64,17 +69,13 @@ def test_apply_backs_up_original_and_publishes_readable_library(
     (backup,) = backup_root.glob("library.yaml.*.bak")
     assert backup.read_bytes() == original
     assert str(backup) in capsys.readouterr().out
-    snapshot = ModuleLibrary(old_library).snapshot()
-    assert not snapshot.invalid_entries()
-    assert snapshot.module_spec("Q1.pulses.pi").metadata == {
-        "desc": "drive pulse",
-        "fidelity": 0.99,
-    }
-    assert snapshot.get_module("Q1.reset.prepare").type == "reset/pulse"
-    assert snapshot.value("Q1.reset.prepare.pulse_cfg.metadata") == {
-        "desc": "reset pulse"
-    }
-    assert snapshot.value("Q1.pulses.pi.freq") == 100.0
+    component = YAML(typ="safe").load(old_library)["components"]["Q1"]
+    pi = module_spec_from_raw(component["pulses"]["pi"])
+    assert pi.metadata == {"desc": "drive pulse", "fidelity": 0.99}
+    prepare = module_spec_from_raw(component["reset"]["prepare"])
+    assert isinstance(prepare, PulseResetSpec)
+    assert isinstance(prepare.pulse_cfg, PulseSpec)
+    assert prepare.pulse_cfg.metadata == {"desc": "reset pulse"}
 
     converted = old_library.read_bytes()
     assert main(args) == 0
@@ -105,11 +106,11 @@ components:
 
     assert main(["--apply", "--backup-root", str(tmp_path / "backup"), str(path)]) == 0
 
-    snapshot = ModuleLibrary(path).snapshot()
-    assert snapshot.value("C12.gates.cz.metadata") == {"desc": "calibrated CZ"}
-    assert snapshot.value("C12.gates.cz.pulse_qubit1.metadata") == {
-        "desc": "first drive"
-    }
+    gates = YAML(typ="safe").load(path)["components"]["C12"]["gates"]
+    gate = module_spec_from_raw(gates["cz"])
+    assert isinstance(gate, CZGateSpec)
+    assert gate.metadata == {"desc": "calibrated CZ"}
+    assert gate.pulse_qubit1.metadata == {"desc": "first drive"}
 
 
 def test_conflicting_entry_stays_unchanged_while_a_sibling_is_applied(
@@ -141,6 +142,3 @@ def test_conflicting_entry_stays_unchanged_while_a_sibling_is_applied(
     pi = expected["components"]["Q1"]["pulses"]["pi"]
     pi["metadata"]["desc"] = pi.pop("desc")
     assert converted == expected
-    snapshot = ModuleLibrary(old_library).snapshot()
-    assert snapshot.module_keys() == ("Q1.pulses.pi",)
-    assert snapshot.invalid_entries().keys() == {"Q1.reset.prepare"}

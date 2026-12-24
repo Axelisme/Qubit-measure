@@ -46,7 +46,7 @@ def test_native_save_load_uses_captured_environment_after_source_removal(
     assert target.point is not None, "Fixture must select a point before reloading it"
     control.set_module(
         target,
-        "Q1.pulses.pi",
+        "Q1.pi",
         PulseSpec(
             ch=0,
             nqz=1,
@@ -117,7 +117,7 @@ def test_native_save_load_uses_captured_environment_after_source_removal(
         assert restored.library.module_keys() == ()
         assert restored.library.waveform_keys() == ()
     else:
-        pulse = restored.library.module_spec("Q1.pulses.pi")
+        pulse = restored.library.module_spec("Q1.pi")
         assert isinstance(pulse, PulseSpec)
         assert pulse.gain == 0.25
     assert restored.aliases == captured.aliases

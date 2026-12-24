@@ -18,7 +18,6 @@ from zcu_tools.gui.app.measure.services.tab_form import TabFormResource, TabForm
 from zcu_tools.gui.form import FormEnv, FormPath, FormPathError, InputConverter, Option
 from zcu_tools.gui.form_adapter import Form, LogicalCommand
 from zcu_tools.resources.context.library import (
-    ComponentLibrary,
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
@@ -35,19 +34,17 @@ def module_env(freq: float) -> FormEnv:
         library=LibrarySnapshot(
             ModuleLibraryDocument(
                 format="zcu.module-library",
-                format_version="2.0",
+                format_version="3.0",
                 components={
-                    "Q1": ComponentLibrary(
-                        pulses={
-                            "pi": PulseSpec(
-                                ch=0,
-                                nqz=1,
-                                freq=freq,
-                                gain=0.2,
-                                waveform=ConstWaveformCfg(length=0.1),
-                            )
-                        }
-                    )
+                    "Q1": {
+                        "pi": PulseSpec(
+                            ch=0,
+                            nqz=1,
+                            freq=freq,
+                            gain=0.2,
+                            waveform=ConstWaveformCfg(length=0.1),
+                        )
+                    }
                 },
             )
         )
@@ -67,7 +64,7 @@ def test_module_read_and_conversion_use_capture_until_reset() -> None:
         capture=capture,
         mutation_allowed=lambda: True,
     )
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pulses.pi"}})
+    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
     assert hasattr(resource, "read_module"), "Missing resource execution module read"
     before = resource.input.data
     latest = 200.0
@@ -77,7 +74,7 @@ def test_module_read_and_conversion_use_capture_until_reset() -> None:
     assert resource.read_module(("pulse",)).value["freq"] == 100.0
     assert captures == [100.0]
     resource.reset()
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pulses.pi"}})
+    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
     assert resource.read_module(("pulse",)).value["freq"] == 200.0
     assert captures == [100.0, 200.0]
 
@@ -88,7 +85,7 @@ def test_module_read_allows_other_invalid_input_but_rejects_own_errors() -> None
         capture=lambda _aliases: TabFormSources(module_env(100.0)),
         mutation_allowed=lambda: True,
     )
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pulses.pi"}})
+    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
     resource.write({("amount",): {"expr": "unfinished +"}})
     assert hasattr(resource, "read_module"), "Missing field-local module read"
     assert resource.read_module(("pulse",)).value["freq"] == 100.0
@@ -113,7 +110,7 @@ def test_option_command_copies_fixed_capture_and_publishes_once() -> None:
         capture=capture,
         mutation_allowed=lambda: True,
     )
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pulses.pi"}})
+    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
     notifications: list[str] = []
     state_notifications: list[str] = []
     resource.subscribe(lambda: notifications.append("changed"))
@@ -133,7 +130,7 @@ def test_option_command_copies_fixed_capture_and_publishes_once() -> None:
     assert resource.read_module(("pulse",)).value["freq"] == 125.0
     assert resource.accept().values["pulse"] is not None
     resource.reset()
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pulses.pi"}})
+    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
     resource.run_command(("pulse",), "to_inline")
     assert resource.read_module(("pulse",)).value["freq"] == 200.0
     assert captures == [100.0, 200.0]
@@ -203,7 +200,7 @@ def test_option_command_guards_busy_lifetime_and_peer_reentry() -> None:
 
     resource = pool.create("target", lambda _ctx: form, capture=capture)
     peer = pool.create("peer", lambda _ctx: form, capture=capture)
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pulses.pi"}})
+    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
     assert hasattr(resource, "run_command"), "Missing guarded option command host"
     before = resource.input.data
     notifications: list[str] = []
@@ -251,7 +248,7 @@ def test_option_command_rejection_is_atomic(path: tuple[str, ...], name: str) ->
         capture=lambda _aliases: TabFormSources(module_env(100.0)),
         mutation_allowed=lambda: True,
     )
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pulses.pi"}})
+    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
     before = resource.input.data
     notifications: list[str] = []
     resource.subscribe(lambda: notifications.append("changed"))
@@ -279,7 +276,7 @@ def test_recipe_ref_read_is_detached_and_does_not_authorize_descendant_write() -
         mutation_allowed=lambda: True,
     )
     assert hasattr(resource, "select_recipe_module"), "Missing logical selector command"
-    resource.select_recipe_module(("pulse",), "use_library", key="Q1.pulses.pi")
+    resource.select_recipe_module(("pulse",), "use_library", key="Q1.pi")
     before = resource.input.data
     base = resource.editor_state.base.data
     notifications: list[str] = []
@@ -293,7 +290,7 @@ def test_recipe_ref_read_is_detached_and_does_not_authorize_descendant_write() -
     assert observed.selector is None
     assert observed.source is not None
     assert observed.source.selector_path == ("pulse",)
-    assert observed.source.key == "Q1.pulses.pi"
+    assert observed.source.key == "Q1.pi"
     assert observed.source.spec_path == ("waveform", "length")
     assert resource.input.data == before
     assert resource.editor_state.base.data == base
@@ -322,7 +319,7 @@ def test_recipe_copy_and_batch_install_once_without_replacing_base() -> None:
     from zcu_tools.gui.form_adapter import LogicalEdit
 
     base = resource.editor_state.base.data
-    resource.select_recipe_module(("pulse",), "use_library", key="Q1.pulses.pi")
+    resource.select_recipe_module(("pulse",), "use_library", key="Q1.pi")
     assert resource.select_recipe_module(("pulse",), "use_inline") is True
     notifications: list[str] = []
     state_notifications: list[str] = []
@@ -358,7 +355,7 @@ def test_recipe_inline_noop_still_takes_busy_notification_and_lifetime_guards() 
         mutation_allowed=lambda: allowed,
     )
     assert hasattr(resource, "select_recipe_module"), "Missing guarded selector command"
-    resource.select_recipe_module(("pulse",), "use_library", key="Q1.pulses.pi")
+    resource.select_recipe_module(("pulse",), "use_library", key="Q1.pi")
     resource.select_recipe_module(("pulse",), "use_inline")
     before = resource.input.data
     allowed = False
@@ -421,35 +418,33 @@ def test_recipe_nested_and_extra_selectors_require_explicit_ancestor_copies() ->
     library = LibrarySnapshot(
         ModuleLibraryDocument(
             format="zcu.module-library",
-            format_version="2.0",
+            format_version="3.0",
             components={
-                "Q1": ComponentLibrary(
-                    pulses={
-                        "pi": PulseSpec(
-                            ch=0,
-                            nqz=1,
-                            freq=100.0,
-                            gain=0.2,
-                            waveform="Q1.waveforms.const",
-                        )
-                    },
-                    waveforms={"const": ConstWaveformCfg(length=0.1)},
-                ),
+                "Q1": {
+                    "pi": PulseSpec(
+                        ch=0,
+                        nqz=1,
+                        freq=100.0,
+                        gain=0.2,
+                        waveform="Q1.const",
+                    ),
+                    "const": ConstWaveformCfg(length=0.1),
+                },
             },
         )
     )
-    library_before = library.module_spec("Q1.pulses.pi").model_dump()
+    library_before = library.module_spec("Q1.pi").model_dump()
     resource = TabFormResource(
         lambda _ctx: Form(recipe_input, {}),
         capture=lambda _aliases: TabFormSources(FormEnv(library=library)),
         mutation_allowed=lambda: True,
     )
-    resource.select_recipe_module(("pulse",), "use_library", key="Q1.pulses.pi")
+    resource.select_recipe_module(("pulse",), "use_library", key="Q1.pi")
     before = resource.input.data
     observed = resource.read_recipe_field(("pulse", "waveform", "length"))
     assert observed.value == 0.1 and observed.readonly
     assert observed.source is not None
-    assert observed.source.key == "Q1.waveforms.const"
+    assert observed.source.key == "Q1.const"
     assert observed.source.selector_path == ("pulse", "waveform")
     assert observed.source.source_kind == "waveform"
     assert observed.source.spec_path == ("length",)
@@ -461,15 +456,13 @@ def test_recipe_nested_and_extra_selectors_require_explicit_ancestor_copies() ->
     resource.select_recipe_module(("pulse",), "use_inline")
     child = resource.read_recipe_field(("pulse", "waveform"))
     assert child.selector is not None
-    assert child.selector.key == "Q1.waveforms.const"
+    assert child.selector.key == "Q1.const"
     resource.select_recipe_module(("pulse", "waveform"), "use_inline")
     resource.apply_draft_ops([LogicalEdit(("pulse", "waveform", "length"), 0.08)])
     assert resource.read_recipe_field(("pulse", "waveform", "length")).value == 0.08
-    resource.select_recipe_module(
-        ("extras", "reference"), "use_library", key="Q1.pulses.pi"
-    )
+    resource.select_recipe_module(("extras", "reference"), "use_library", key="Q1.pi")
     assert resource.read_recipe_field(("extras", "reference", "freq")).value == 100.0
     resource.select_recipe_module(("extras", "reference"), "use_inline")
     resource.apply_draft_ops([LogicalEdit(("extras", "reference", "freq"), 125.0)])
     assert resource.read_recipe_field(("extras", "reference", "freq")).value == 125.0
-    assert library.module_spec("Q1.pulses.pi").model_dump() == library_before
+    assert library.module_spec("Q1.pi").model_dump() == library_before

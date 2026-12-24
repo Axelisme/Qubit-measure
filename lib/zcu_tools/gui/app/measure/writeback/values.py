@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.types import DocumentSetCapture
-from zcu_tools.resources.context.library import MODULE_PARTITIONS
 from zcu_tools.resources.entry import document_value
 from zcu_tools.resources.entry import writeback as concrete
 
@@ -30,7 +29,7 @@ def destination_path(item: WritebackItem, parameters: DocumentSetCapture) -> str
     """Expand historical aliases/slots, leaving concrete destinations unchanged.
 
     parameters supplies only captured expression/library content, not a write
-    target. Concrete parameter paths and module roots need no historical source;
+    target. Concrete parameter paths and library keys need no historical source;
     the destination owner validates them on read or application.
     """
     if isinstance(item, ArbAssetWriteback):
@@ -43,14 +42,10 @@ def destination_path(item: WritebackItem, parameters: DocumentSetCapture) -> str
             if item.target_name.startswith("$")
             else item.target_name
         )
-    parts = item.target_name.split(".")
-    if (
-        len(parts) == 3
-        and parts[1] in MODULE_PARTITIONS
-        and not parts[0].startswith("$")
-    ):
-        return item.target_name
-    return parameters.library_key(item.target_name)
+    is_slot = item.target_name.count(".") == 2
+    if is_slot or item.target_name.startswith("$"):
+        return parameters.library_key(item.target_name)
+    return item.target_name
 
 
 def destination_value(

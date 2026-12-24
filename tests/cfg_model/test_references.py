@@ -41,11 +41,10 @@ def pulse() -> PulseSpec:
 def test_module_string_children_use_only_module_mapping(spec: ModuleSpec) -> None:
     original = spec.model_dump()
     mapped = remap_module_references(
-        spec, modules={"pulse": "Q1.pulses.pi"}, waveforms={"pulse": "wrong"}
+        spec, modules={"pulse": "Q1.pi"}, waveforms={"pulse": "wrong"}
     )
     expected = {
-        key: "Q1.pulses.pi" if value == "pulse" else value
-        for key, value in original.items()
+        key: "Q1.pi" if value == "pulse" else value for key, value in original.items()
     }
     assert mapped == module_spec_from_raw(expected)
     assert spec.model_dump() == original
@@ -66,12 +65,10 @@ def test_inline_pulses_rewrite_waveforms_without_mutating_input(
     spec: ModuleSpec,
 ) -> None:
     original = spec.model_dump()
-    mapped = remap_module_references(
-        spec, modules={}, waveforms={"wave": "Q1.waveforms.base"}
-    )
+    mapped = remap_module_references(spec, modules={}, waveforms={"wave": "Q1.base"})
     children = [child for _, child in mapped if isinstance(child, PulseSpec)]
     assert children
-    assert all(child.waveform == "Q1.waveforms.base" for child in children)
+    assert all(child.waveform == "Q1.base" for child in children)
     assert all(child.metadata == {"desc": "wave"} for child in children)
     children[0].gain = 0.75
     assert spec.model_dump() == original
@@ -80,12 +77,10 @@ def test_inline_pulses_rewrite_waveforms_without_mutating_input(
 def test_nested_inline_flat_top_rewrites_only_its_ramp_reference() -> None:
     spec = pulse()
     spec.waveform = FlatTopWaveformSpec(length=0.125, raise_waveform="ramp")
-    mapped = remap_module_references(
-        spec, modules={}, waveforms={"ramp": "Q1.waveforms.ramp"}
-    )
+    mapped = remap_module_references(spec, modules={}, waveforms={"ramp": "Q1.ramp"})
     assert isinstance(mapped, PulseSpec)
     assert isinstance(mapped.waveform, FlatTopWaveformSpec)
-    assert mapped.waveform.raise_waveform == "Q1.waveforms.ramp"
+    assert mapped.waveform.raise_waveform == "Q1.ramp"
     assert mapped.waveform.length == 0.125
     assert mapped.freq == 123.5
     assert mapped.metadata == {"desc": "wave"}
@@ -126,7 +121,7 @@ def test_arb_asset_key_is_kept_through_inline_module_rewriting() -> None:
     assert mapped.waveform.data == "asset"
 
 
-@pytest.mark.parametrize("reference", ["wave", "Q1.waveforms.already_canonical"])
+@pytest.mark.parametrize("reference", ["wave", "Q1.already_canonical"])
 def test_unmapped_waveform_reference_has_no_canonical_fallback(reference: str) -> None:
     spec = pulse()
     spec.waveform = reference
@@ -151,9 +146,7 @@ def test_invalid_persistent_input_is_revalidated() -> None:
         ch=0, nqz=1, freq=object(), gain=0.25, waveform="wave"
     )
     with pytest.raises(ValueError, match="persistent"):
-        remap_module_references(
-            spec, modules={}, waveforms={"wave": "Q1.waveforms.base"}
-        )
+        remap_module_references(spec, modules={}, waveforms={"wave": "Q1.base"})
 
 
 @pytest.mark.parametrize(
@@ -165,11 +158,11 @@ def test_readout_remaps_waveform_references(waveform):
     )
     before = spec.model_dump()
     mapped = remap_module_references(
-        spec, modules={"wave": "wrong"}, waveforms={"wave": "Q1.waveforms.base"}
+        spec, modules={"wave": "wrong"}, waveforms={"wave": "Q1.base"}
     )
     assert isinstance(mapped, PulseReadoutSpec)
     if isinstance(mapped.waveform, FlatTopWaveformSpec):
-        assert mapped.waveform.raise_waveform == "Q1.waveforms.base"
+        assert mapped.waveform.raise_waveform == "Q1.base"
     else:
-        assert mapped.waveform == "Q1.waveforms.base"
+        assert mapped.waveform == "Q1.base"
     assert spec.model_dump() == before

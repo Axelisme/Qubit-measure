@@ -17,7 +17,7 @@ def test_native_missing_rename_preserves_the_published_library(tmp_path, qapp):
     context = fx.ctrl.context_control
     context.set_waveform(
         require_target(capture_focus(context)),
-        "Q1.waveforms.seed",
+        "Q1.seed",
         ConstWaveformCfg(length=0.1),
     )
     fx.start()
@@ -31,9 +31,7 @@ def test_native_missing_rename_preserves_the_published_library(tmp_path, qapp):
         with pytest.raises(KeyError, match="a"):
             fx.ctrl.context_control.apply_library_change(
                 parameters,
-                LibraryChange(
-                    "module", "rename", "Q1.pulses.a", new_path="Q1.pulses.b"
-                ),
+                LibraryChange("module", "rename", "Q1.a", new_path="Q1.b"),
             )
         assert capture_focus(fx.ctrl.context_control).library.document() == library
         assert fx.state.version.get("context") == version

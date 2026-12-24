@@ -80,7 +80,7 @@ class Template:
 class Slot:
     """Request a library module slot/root, such as ``$resonator.module.readout``.
 
-    ``path`` is an authored slot or library root, optionally containing component
+    ``path`` is an authored slot or library key, optionally containing component
     placeholders. Forms resolve it from the fixed capture when building fresh
     input on Open or Reset. ``copy=False`` keeps
     a reference; ``copy=True`` copies the module inline. ``set`` maps relative

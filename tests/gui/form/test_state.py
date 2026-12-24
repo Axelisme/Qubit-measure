@@ -255,7 +255,7 @@ def environment(
             library=LibrarySnapshot(
                 ModuleLibraryDocument(
                     format="zcu.module-library",
-                    format_version="2.0",
+                    format_version="3.0",
                 )
             ),
             target=DocumentSetRef(entry_name="entry", point="synthetic"),

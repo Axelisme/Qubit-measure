@@ -825,7 +825,7 @@ class ContextService:
         """Apply one structure command to the captured target in one transaction.
 
         parameters supplies the destination target. change uses concrete
-        library roots; it never resolves global aliases. Put/replace write the
+        library keys; it never resolves global aliases. Put/replace write the
         change's persistent Spec as given, with manual sources; child library
         keys stay keys. Rename moves Spec and sources; delete does not cascade
         references. Replace checks source/destination and commits relocation

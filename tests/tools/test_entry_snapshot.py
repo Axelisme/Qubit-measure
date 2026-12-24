@@ -106,15 +106,15 @@ def snapshot_data(tmp_path: Path) -> Path:
     )
     entry.new_point("working")
     with entry.library("working").edit() as library:
-        library.set_waveform("Q.waveforms.tone", ConstWaveformCfg(length=1.0))
+        library.set_waveform("Q.flat", ConstWaveformCfg(length=1.0))
         library.set_module(
-            "Q.pulses.tone",
+            "Q.tone",
             PulseSpec(
                 ch=0,
                 nqz=1,
                 gain=0.25,
                 freq=234.0,
-                waveform="Q.waveforms.tone",
+                waveform="Q.flat",
             ),
         )
     for name in ("ftf-settings.yaml", "board-profile.yaml"):
@@ -223,7 +223,7 @@ def test_capture_isolates_an_adapter_that_raises_after_open(
 
     def factory() -> Registry:
         registry = _registry(
-            lambda _: Form(_ToneCfg, {"pulse": Slot("Q.pulses.tone"), "reps": 17}),
+            lambda _: Form(_ToneCfg, {"pulse": Slot("Q.tone"), "reps": 17}),
             "synthetic/broken",
         )
         registry.register(_ADAPTER, _registry(lambda _: _tone()).create(_ADAPTER))
@@ -290,14 +290,14 @@ def test_compare_reports_hidden_change_inside_a_library_reference(
         snapshot_data,
         lambda: _registry(
             lambda _: Form(
-                _ToneCfg, {"pulse": Slot("Q.pulses.tone", set={"freq": Hidden(123.0)})}
+                _ToneCfg, {"pulse": Slot("Q.tone", set={"freq": Hidden(123.0)})}
             )
         ),
     )
     _capture(
         after,
         snapshot_data,
-        lambda: _registry(lambda _: Form(_ToneCfg, {"pulse": Slot("Q.pulses.tone")})),
+        lambda: _registry(lambda _: Form(_ToneCfg, {"pulse": Slot("Q.tone")})),
     )
     for directory in (before, after):
         summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
@@ -306,7 +306,7 @@ def test_compare_reports_hidden_change_inside_a_library_reference(
         )
         assert record["fields"]["pulse"]["branch"] == {
             "kind": "ref",
-            "name": "Q.pulses.tone",
+            "name": "Q.tone",
         }
         assert record["result"]["cfg"]["pulse"]["freq"] == 234.0
 
@@ -322,9 +322,7 @@ def test_compare_reports_changed_waveform_inside_a_referenced_module(
 ) -> None:
     def registry(hidden: bool) -> Registry:
         seeds = {"waveform.length": Hidden(1.0)} if hidden else {}
-        return _registry(
-            lambda _: Form(_ToneCfg, {"pulse": Slot("Q.pulses.tone", set=seeds)})
-        )
+        return _registry(lambda _: Form(_ToneCfg, {"pulse": Slot("Q.tone", set=seeds)}))
 
     before, after = tmp_path / "before", tmp_path / "after"
     _capture(before, snapshot_data, lambda: registry(True))
@@ -478,9 +476,7 @@ def test_compare_reports_field_position_with_all_fields_still_present(
 ) -> None:
     def registry(*order: str) -> Registry:
         return _registry(
-            lambda _: Form(
-                _ToneCfg, {"pulse": Slot("Q.pulses.tone")}, field_order=order
-            )
+            lambda _: Form(_ToneCfg, {"pulse": Slot("Q.tone")}, field_order=order)
         )
 
     before, after = tmp_path / "before", tmp_path / "after"

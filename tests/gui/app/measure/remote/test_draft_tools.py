@@ -53,7 +53,7 @@ def _module_form(ctx: FormContext) -> Form[ModuleRpcCfg]:
     del ctx
     return Form(
         ModuleRpcCfg,
-        {"sweep": Range(1.0, 2.0, expts=3), "pulse": Slot("Q1.pulses.pi")},
+        {"sweep": Range(1.0, 2.0, expts=3), "pulse": Slot("Q1.pi")},
     )
 
 
@@ -74,7 +74,7 @@ def module_draft(
         assert focus is not None
         context.set_module(
             focus,
-            "Q1.pulses.pi",
+            "Q1.pi",
             PulseSpec(
                 ch=0, nqz=1, freq=100.0, gain=0.2, waveform=ConstWaveformCfg(length=0.1)
             ),
@@ -104,7 +104,7 @@ def test_source_capture_returns_logical_input_and_readiness(
 
     result = _result(rpc, method, tab_id=target["tab_id"])
 
-    assert result["input"]["pulse"] == "Q1.pulses.pi"
+    assert result["input"]["pulse"] == "Q1.pi"
     assert {"path": ["sweep", "start"], "value": 1.0} in result["values"]
     assert result["errors"] == []
 
@@ -112,7 +112,7 @@ def test_source_capture_returns_logical_input_and_readiness(
 def test_inline_module_read_and_refresh_only_report_leaves(module_draft) -> None:
     _, rpc, target = module_draft
     ref = _result(rpc, "draft.read", target=target, path=["pulse"])
-    assert ref["values"] == [{"path": ["pulse"], "value": "Q1.pulses.pi"}]
+    assert ref["values"] == [{"path": ["pulse"], "value": "Q1.pi"}]
     _result(
         rpc,
         "draft.edit",
@@ -137,11 +137,9 @@ def test_draft_describe_combines_one_layer_with_captured_source_observation(
 
     assert pulse["path"] == ["pulse"]
     assert pulse["target"]["path"] == ["pulse"]
-    assert pulse["input_present"] and pulse["input"] == "Q1.pulses.pi"
+    assert pulse["input_present"] and pulse["input"] == "Q1.pi"
     assert pulse["selector"]["mode"] == "key"
-    assert any(
-        option["label"] == "Q1.pulses.pi" for option in pulse["target"]["options"]
-    )
+    assert any(option["label"] == "Q1.pi" for option in pulse["target"]["options"])
     assert gain["children"] == []
     assert gain["target"]["kind"] == "number"
     assert gain["input_present"] is False and gain["input"] is None
@@ -149,7 +147,7 @@ def test_draft_describe_combines_one_layer_with_captured_source_observation(
     assert gain["value_status"] == "available" and gain["value"] == 0.2
     assert gain["source"] == {
         "selector_path": ["pulse"],
-        "key": "Q1.pulses.pi",
+        "key": "Q1.pi",
         "source_kind": "module",
         "spec_path": ["gain"],
     }
@@ -160,7 +158,7 @@ def test_draft_edit_orders_mixed_ops_and_keeps_invalid_values_without_partial_co
 ) -> None:
     _, rpc, target = module_draft
     initial = _result(rpc, "draft.read", target=target)
-    assert initial["input"]["pulse"] == "Q1.pulses.pi"
+    assert initial["input"]["pulse"] == "Q1.pi"
     ops = [
         {"path": ["pulse"], "command": "to_inline"},
         {"path": ["pulse", "waveform"], "select": "Inline: gauss"},

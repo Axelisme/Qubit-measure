@@ -141,11 +141,11 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         MethodSpec(
             10.0,
             "Render one role from context.ml_list_roles using a fixed focused capture. "
-            "Returns {kind, partition, default_name, content, errors}. "
+            "Returns {kind, default_name, content, errors}. "
             "Fill every field named in errors before saving: each error has "
             "an array path in saved content and a message. An empty list means "
             "content is a valid Spec. Insert it under "
-            "components.<component>.<partition>.<name> in library.yaml, then reload. "
+            "components.<component>.<name> in library.yaml, then reload. "
             "Missing required alias bindings, unknown roles, and Slots bound to "
             "incompatible module families return invalid_params. "
             "Does not write or change focus or existing captures.",

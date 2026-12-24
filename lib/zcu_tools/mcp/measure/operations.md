@@ -64,7 +64,7 @@ Agent 一律直接讀寫這三份檔案，改完呼叫 `context.reload`。
    成功回 `{document, path, revision}`，revision 是新安裝版本。
 
 首次建立 global 或 point library 時，先取得 revision=null，再於該 path 寫入完整合法的
-`zcu.module-library` 2.1 文件，接著以 `expected_revision: null` 呼叫 `context.reload`。
+`zcu.module-library` 3.0 文件，接著以 `expected_revision: null` 呼叫 `context.reload`。
 Owner 驗證後才安裝，既有 Tab／Run capture 不變。
 GUI library 編輯或 writeback 首次觸及 library 時，owner 會在單檔交易內建立文件。
 如果已知安裝的 Global 文件絕對路徑，選 point 時也可重載該檔；通知與版本的差異見 [GUI Session〈檔案重讀與 revision〉](../../gui/session/README.md#檔案重讀與-revision)。
@@ -88,8 +88,8 @@ Recipe 內部仍走 owner API，無須改成直接編輯檔案。
 1. 經 `rpc_call` 呼叫 `context.ml_list_roles`，選一個 `role_id`。
 2. 呼叫 `context.ml_render_role`，例如傳 `{"role_id": "readout/mux:blank"}`。回覆、佔位符來源及無效 alias／role／Slot 的錯誤見 [Measure RPC〈Library creation〉](../../gui/app/measure/remote/README.md#library-creation)。Render 不需要 holder，不改檔、不切換焦點，也不更新既有 capture。
 3. 補齊 `errors` 列出的每個欄位，再依[檔案讀寫流程](#point-檔案讀寫)取得控制權並編輯
-   `library.yaml`。將 `content` 放入 `components.<component>.<partition>.<name>`，
-   例如 `components.R1.readout.mux`。可以用 `default_name`，或自己選未使用的名稱。
+   `library.yaml`。將 `content` 放入 `components.<component>.<name>`，
+   例如 `components.R1.mux`。可以用 `default_name`，或自己選同元件還沒用過的名稱。
    最後呼叫 `context.reload`。
 
 `errors` 為空表示 `content` 已是合法 Spec。範本可能要求本來有 Spec 預設值的欄位。例如 blank mux 的 `trig_offset` 必須補齊，否則 reload 會使用 Spec 預設值而不報錯。

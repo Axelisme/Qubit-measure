@@ -89,7 +89,7 @@ class WritebackGui(SyntheticGui):
         if module:
             post_items.append(
                 ModuleWriteback(
-                    "Q1.pulses.pi",
+                    "Q1.pi",
                     "pulse",
                     PulseSpec(
                         ch=0,
