@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from pydantic import Field
 from qtpy.QtWidgets import QApplication
 from zcu_tools.gui.app.measure.services.pane_commit import commit_run
 from zcu_tools.gui.app.measure.state import RunPaneState
@@ -27,9 +28,10 @@ from tests.gui.app.measure._record_support import require_record, require_target
 
 
 class SourceQubit(ComponentSchema):
-    """Memory-only qubit source; rate is a numeric analysis input."""
+    """Memory-only qubit source with a numeric analysis input and module slots."""
 
     rate: float
+    module: dict[str, str] = Field(default_factory=dict)
 
 
 @pytest.fixture

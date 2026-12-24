@@ -75,8 +75,8 @@ class LibraryRoleRender:
     errors: Mapping[FormPath, str]
 
 
-# What a rejected put/replace/delete raises through apply_library_change and
-# put/replace: ExpectedError for the target, selection or invalid form input,
+# What a rejected create/replace/delete raises through apply_library_change and
+# create/replace: ExpectedError for the target, selection or invalid form input,
 # KeyError/ValueError for a missing, taken or malformed root, OSError for
 # storage. A dialog that reports a rejected write catches exactly these.
 LIBRARY_WRITE_ERRORS = (ExpectedError, KeyError, ValueError, OSError)
@@ -119,7 +119,7 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
 
     Use ModuleEntryForm or WaveformEntryForm for a Spec in hand, such as a
     writeback proposal, or open_library_entry for a library key. kind is
-    "module" or "waveform", the library family that put/replace write.
+    "module" or "waveform", the library family that create/replace write.
     parameters is the fixed capture given at construction; env is the FormEnv
     built from it once (its parameters and library). state is the FormState
     whose base and input start as the Spec's projection or template input. Callers write
@@ -185,7 +185,7 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
         Only Template.bindings supplies placeholder replacements.
         Missing bindings raise ValueError.
         Bad templates raise the generator's errors; incomplete inputs remain
-        editable and spec()/put() reject them with LibraryEntryInvalid.
+        editable and spec()/create() reject them with LibraryEntryInvalid.
         """
         return cls(
             _EntryTemplate(spec_type, template, catalog),
@@ -283,14 +283,14 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
             raise LibraryEntryInvalid(self.kind, spec)
         return spec
 
-    def put(self, name: str) -> LibraryChange:
-        """Return a put change that writes the current Spec at root name.
+    def create(self, name: str) -> LibraryChange:
+        """Return a create change that adds the current Spec at library key name.
 
-        Put creates or overwrites name. Apply it with parameters through the
-        session library write contract (apply_library_change). Invalid input
-        raises LibraryEntryInvalid; nothing is written here.
+        Apply it with parameters through the session library write contract
+        (apply_library_change), which rejects a name that already exists by
+        then. Invalid input raises LibraryEntryInvalid; nothing is written here.
         """
-        return self._change("put", name, None)
+        return self._change("create", name, None)
 
     def replace(self, source: str, new_name: str) -> LibraryChange:
         """Return a replace change that moves root source to new_name with this Spec.
@@ -304,9 +304,9 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
 
     @abstractmethod
     def _change(
-        self, action: Literal["put", "replace"], path: str, new_path: str | None
+        self, action: Literal["create", "replace"], path: str, new_path: str | None
     ) -> LibraryChange:
-        """Build the family's put/replace change from spec()."""
+        """Build the family's create/replace change from spec()."""
 
 
 class ModuleEntryForm(LibraryEntryForm[ModuleSpec]):
@@ -391,7 +391,7 @@ class ModuleEntryForm(LibraryEntryForm[ModuleSpec]):
         return spec
 
     def _change(
-        self, action: Literal["put", "replace"], path: str, new_path: str | None
+        self, action: Literal["create", "replace"], path: str, new_path: str | None
     ) -> LibraryChange:
         return LibraryChange("module", action, path, new_path, module=self.spec())
 
@@ -417,7 +417,7 @@ class WaveformEntryForm(LibraryEntryForm[WaveformSpec]):
     kind = "waveform"
 
     def _change(
-        self, action: Literal["put", "replace"], path: str, new_path: str | None
+        self, action: Literal["create", "replace"], path: str, new_path: str | None
     ) -> LibraryChange:
         return LibraryChange("waveform", action, path, new_path, waveform=self.spec())
 
@@ -452,7 +452,7 @@ def new_library_entry(
     ValueError. Unknown IDs raise KeyError; a definition outside both families
     raises TypeError (see
     library_entry_kind); invalid definitions propagate without writing any
-    library. The returned entry produces the same Spec put/replace contract
+    library. The returned entry produces the same Spec create/replace contract
     as an opened entry. The caller owns its state and commits explicitly.
     """
     spec_type = catalog[template.id].module

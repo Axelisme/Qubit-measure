@@ -60,7 +60,7 @@ ContextService 驗明示的同 entry target；EMPTY 拒絕持久寫入。`set_pa
 
 三頁的提交、關窗和 revision 衝突見 [Session UI〈Inspect〉](ui/README.md#inspect)。
 
-[`open_library_entry`／`new_library_entry`](library_entry.py) 固定 FormEnv、宿主給的 arb keys 及開啟或範本預填的 key，不接受任意 arb key 文字。子項 library key 保留，Expression 在 result 時求值。既有條目不能換 concrete family；另建條目。`put`／`replace` 生成 `LibraryChange`，`ContextService.apply_library_change` 寫原 target。範本的輸入型別與求值見 [Form adapter 的範本與 Slot](../form_adapter/README.md#範本與-slot)。
+[`open_library_entry`／`new_library_entry`](library_entry.py) 固定 FormEnv、宿主給的 arb keys 及開啟或範本預填的 key，不接受任意 arb key 文字。子項 library key 保留，Expression 在 result 時求值。既有條目不能換 concrete family；另建條目。`create`／`replace` 生成 `LibraryChange`，`ContextService.apply_library_change` 寫原 target；`create` 在寫入當下發現同名條目就拒絕，表單開著時別處新增的條目也不會被蓋掉。範本的輸入型別與求值見 [Form adapter 的範本與 Slot](../form_adapter/README.md#範本與-slot)。
 
 ### 關鍵設計
 

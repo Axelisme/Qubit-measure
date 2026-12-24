@@ -254,21 +254,11 @@ class NewEntryDialog(QDialog):
                 self, "Invalid name", "Entry name must not be empty."
             )
             return
-        library = entry.parameters.library
-        for kind, keys in (
-            ("module", library.module_keys()),
-            ("waveform", library.waveform_keys()),
-        ):
-            if name in keys:
-                self._presenter.warning(
-                    self, "Create failed", f"A {kind} named {name!r} already exists."
-                )
-                return
         try:
             local_errors = editor.local_parse_errors()
             if local_errors is not None:
                 raise LibraryEntryInvalid(entry.kind, local_errors)
-            self._ctrl.apply_library_change(entry.parameters, entry.put(name))
+            self._ctrl.apply_library_change(entry.parameters, entry.create(name))
         except LIBRARY_WRITE_ERRORS as exc:
             logger.info("Library entry create failed: %s", exc)
             self._presenter.warning(self, "Create failed", str(exc))

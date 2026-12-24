@@ -91,7 +91,7 @@ def test_numeric_edit_keeps_the_child_waveform_key(session: LibrarySession) -> N
     entry = open_library_entry(capture, "module", PULSE, arb_names=())
     assert entry.state.input.data["waveform"] == {"kind": "ref", "name": WAVEFORM}
     entry.state.write({("gain",): 0.5}, entry.env)
-    session.control.apply_library_change(entry.parameters, entry.put(PULSE))
+    session.control.apply_library_change(entry.parameters, entry.replace(PULSE, PULSE))
     written = capture_focus(session.control).library.module_spec(PULSE)
     assert isinstance(written, PulseSpec)
     assert written.waveform == WAVEFORM
@@ -132,7 +132,7 @@ def test_expression_stores_the_number_from_the_open_capture(
     session.control.set_parameter(
         require_target(capture), "general.ext.flux_value", 8.0
     )
-    session.control.apply_library_change(entry.parameters, entry.put(PULSE))
+    session.control.apply_library_change(entry.parameters, entry.replace(PULSE, PULSE))
     session.control.set_parameter(
         require_target(capture), "general.ext.flux_value", 9.0
     )
@@ -148,7 +148,7 @@ def test_root_tag_is_fixed_to_the_entry_family(session: LibrarySession) -> None:
     assert tag is not None and tag.fixed_value == "pulse"
     entry.state.write({("type",): "readout/pulse"}, entry.env)
     with pytest.raises(LibraryEntryInvalid) as error:
-        entry.put(PULSE)
+        entry.replace(PULSE, PULSE)
     assert ("type",) in error.value.errors.messages
     assert (
         capture_focus(session.control).library.document() == capture.library.document()
@@ -235,10 +235,12 @@ def test_arb_data_options_are_the_names_captured_at_open(
     assert data is not None and data.choices == ("first", "second")
     entry.state.write({("data",): "third"}, entry.env)
     with pytest.raises(LibraryEntryInvalid) as error:
-        entry.put("Q1.arb")
+        entry.replace("Q1.arb", "Q1.arb")
     assert set(error.value.errors.messages) == {("data",)}
     entry.state.write({("data",): "second"}, entry.env)
-    session.control.apply_library_change(entry.parameters, entry.put("Q1.arb"))
+    session.control.apply_library_change(
+        entry.parameters, entry.replace("Q1.arb", "Q1.arb")
+    )
     written = capture_focus(session.control).library.waveform_spec("Q1.arb")
     assert isinstance(written, ArbWaveformCfg) and written.data == "second"
 
@@ -254,7 +256,7 @@ def test_opened_module_saves_edited_gain_with_its_loaded_arb_key(
     )
     entry = open_library_entry(capture, "module", PULSE, arb_names=())
     entry.state.write({("gain",): 0.6}, entry.env)
-    session.control.apply_library_change(entry.parameters, entry.put(PULSE))
+    session.control.apply_library_change(entry.parameters, entry.replace(PULSE, PULSE))
 
     saved = capture_focus(session.control).library.entry_value(PULSE, kind="module")
     assert saved["gain"] == 0.6
@@ -285,7 +287,7 @@ def test_inline_arb_data_in_a_pulse_uses_the_captured_names(
     entry = open_library_entry(capture, "module", PULSE, arb_names=("first",))
     entry.state.write({("waveform", "module", "data"): "missing"}, entry.env)
     with pytest.raises(LibraryEntryInvalid) as error:
-        entry.put(PULSE)
+        entry.replace(PULSE, PULSE)
     assert set(error.value.errors.messages) == {("waveform", "module", "data")}
 
 
@@ -313,7 +315,7 @@ def test_inline_cz_pulse_arb_choices_use_the_captured_names(
 
     entry.state.write({path: "unknown"}, entry.env)
     with pytest.raises(LibraryEntryInvalid) as error:
-        entry.put(name)
+        entry.replace(name, name)
     assert set(error.value.errors.messages) == {path}
 
 
@@ -420,7 +422,7 @@ def test_submission_after_a_point_switch_writes_the_open_target(
     entry = open_library_entry(first, "waveform", WAVEFORM, arb_names=())
     entry.state.write({("length",): 3.0}, entry.env)
     _select(session, "b")
-    session.control.apply_library_change(entry.parameters, entry.put("Q1.copy"))
+    session.control.apply_library_change(entry.parameters, entry.create("Q1.copy"))
     original = session.control.read_target(require_target(first)).library
     assert original.waveform_spec("Q1.copy").length == 3.0
     assert capture_focus(session.control).library.waveform_keys() == ()
@@ -436,7 +438,7 @@ def test_submission_to_a_different_open_entry_writes_nothing(
     )
     session.context.install_entry(other)
     with pytest.raises(FailedPreconditionError) as error:
-        session.control.apply_library_change(entry.parameters, entry.put("Q1.copy"))
+        session.control.apply_library_change(entry.parameters, entry.create("Q1.copy"))
     assert error.value.reason_code == "entry_not_open"
     assert session.entry.library("a").snapshot().document() == first.library.document()
 
@@ -484,7 +486,7 @@ def test_new_mux_kind_requires_tones_and_saves_labels(session: LibrarySession) -
     assert entry.metadata() == {}
     assert isinstance(entry.result(), FormErrors)
     with pytest.raises(LibraryEntryInvalid):
-        entry.put("MG.rf")
+        entry.create("MG.rf")
     entry.state.write(
         {
             ("tones",): [
@@ -494,7 +496,7 @@ def test_new_mux_kind_requires_tones_and_saves_labels(session: LibrarySession) -
         },
         entry.env,
     )
-    session.control.apply_library_change(entry.parameters, entry.put("MG.rf"))
+    session.control.apply_library_change(entry.parameters, entry.create("MG.rf"))
     reopened = open_library_entry(
         capture_focus(session.control),
         "module",

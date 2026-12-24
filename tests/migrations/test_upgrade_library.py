@@ -11,6 +11,7 @@ from zcu_tools.cfg_model import (
     PulseSpec,
 )
 from zcu_tools.resources.context.library import LibrarySnapshot, ModuleLibrary
+from zcu_tools.utils.atomic import atomic_replace
 
 from migrations.upgrade_library import main
 
@@ -66,7 +67,7 @@ format_version: '2.0'
 components:
   Q1:
     freq: 100.0
-    module: {x180: Q1.pulses.pi, x90: $qubit.pulses.ramp, unset: null}
+    module: {x180: Q1.pulses.pi, x90: $qubit.pulses.ramp, data: Q1.pulses.pi, unset: null}
     ext: {note: Q1.pulses.pi}
 """
 
@@ -148,6 +149,7 @@ def test_apply_backs_up_and_upgrades_names_references_and_slots(
         assert "# calibrated" in (directory / "library.yaml").read_text("utf-8")
         parameters = (directory / "parameters.yaml").read_text("utf-8")
         assert "x180: Q1.pi," in parameters
+        assert "data: Q1.pi," in parameters
         assert "x90: $qubit.ramp" in parameters
         assert "note: Q1.pulses.pi" in parameters
 
@@ -183,6 +185,52 @@ def test_a_shared_name_blocks_the_whole_entry_until_renamed(
     assert "Q1.flat" in snapshot(entry).waveform_keys()
 
 
+@pytest.mark.parametrize("failed_at", [1, 2, 3])
+def test_the_same_command_finishes_an_interrupted_upgrade(
+    entry: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failed_at: int
+) -> None:
+    arguments = [
+        str(entry),
+        "--apply",
+        *("--rename", "Q1.waveforms.flat=Q1.flat_wave"),
+        *("--rename", "Q1.pulses.pi=Q1.pi_amp"),
+        *("--backup-root", str(tmp_path / "device-backup")),
+    ]
+    written = 0
+
+    def interrupted(source: Path, target: Path) -> None:
+        nonlocal written
+        written += 1
+        if written == failed_at + 1:
+            raise OSError("disk full")
+        atomic_replace(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("migrations._yaml_replacement.atomic_replace", interrupted)
+        assert main(arguments) == 2
+
+    assert main(arguments) == 0
+
+    for directory in (entry, entry / "points" / "base"):
+        pulse = snapshot(directory).module_spec("Q1.pi_amp")
+        assert isinstance(pulse, PulseSpec) and pulse.waveform == "Q1.flat_wave"
+        parameters = (directory / "parameters.yaml").read_text("utf-8")
+        assert "x180: Q1.pi_amp," in parameters
+
+
+def test_an_empty_backup_directory_of_any_name_holds_the_whole_upgrade(
+    entry: Path, tmp_path: Path
+) -> None:
+    before = contents(entry)
+    archive = tmp_path / "archive"
+    archive.mkdir()
+
+    assert main([str(entry), "--apply", "--backup-root", str(archive)]) == 0
+
+    assert sorted(contents(archive).values()) == sorted(before.values())
+    assert "Q1.pi" in snapshot(entry / "points" / "base").module_keys()
+
+
 def test_a_stale_reference_cannot_start_naming_another_entry(
     entry: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -196,6 +244,23 @@ def test_a_stale_reference_cannot_start_naming_another_entry(
     assert main([str(entry), "--apply"]) == 1
 
     assert "used by Q1.pulses.pi and Q1.waveforms.pi" in capsys.readouterr().out
+    assert contents(tmp_path) == before
+
+
+def test_an_alias_slot_cannot_start_naming_another_entry(
+    entry: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    parameters = entry / "parameters.yaml"
+    parameters.write_text(
+        _PARAMETERS.replace("$qubit.pulses.ramp", "$qubit.readout.ramp"),
+        encoding="utf-8",
+    )
+    before = contents(tmp_path)
+
+    assert main([str(entry), "--apply"]) == 1
+
+    report = capsys.readouterr().out
+    assert "$qubit.readout.ramp: could start naming Q1.pulses.ramp" in report
     assert contents(tmp_path) == before
 
 

@@ -177,8 +177,9 @@ class LibraryContent(RootModel[YamlValue]):
     def require_current_format(self) -> None:
         """Raise LibraryFormatError if captured content uses another major version.
 
-        A captured library is never converted. Missing content (None) and
-        malformed sections are left for the read that uses them.
+        A captured library is never converted. A mapping without a text
+        format_version counts as another version. Missing content (None) and
+        other malformed sections are left for the read that uses them.
         """
         if not isinstance(self.root, dict):
             return
@@ -217,10 +218,15 @@ class LibraryContent(RootModel[YamlValue]):
         return tuple(sorted(keys))
 
     def spec(self, path: str) -> YamlValue:
-        """Copy one concrete Spec; missing keys raise KeyError, bad sections ValueError."""
+        """Copy the raw Spec at component.name.
+
+        Missing keys raise KeyError; malformed keys or sections raise ValueError.
+        Another format major raises LibraryFormatError whatever the key looks
+        like, because older programs wrote keys in another shape.
+        """
         self.require_current_format()
         node = self.root
-        for part in ("components", *path.split(".")):
+        for part in ("components", *split_library_key(path)):
             if not isinstance(node, dict):
                 raise ValueError(f"library {path}: expected mapping at {part}")
             if part not in node:
@@ -234,7 +240,9 @@ class LibrarySnapshot:
 
     Queries never read files or ledger. Spec queries preserve references; cfg
     queries materialize through core factories and the bound asset capability.
-    Returned documents, models and YAML values are independent.
+    Returned documents, models and YAML values are independent. If the snapshot
+    holds captured content of another format major, every query except content()
+    and invalid_entries() raises LibraryFormatError, a ValueError.
     """
 
     def __init__(
@@ -323,9 +331,9 @@ class LibrarySnapshot:
 
     def _entry(self, path: str) -> object:
         """Return the stored Spec or raw captured entry; the caller must copy it."""
-        component, name = split_library_key(path)
         if self._content is not None:
             return self._content.spec(path)
+        component, name = split_library_key(path)
         entries = self._document.components.get(component, {})
         if name not in entries:
             raise KeyError(path)
@@ -341,6 +349,12 @@ class LibrarySnapshot:
         if kind is None:
             raise ValueError(f"Library entry {path!r} needs either type or style")
         return kind
+
+    def _require_key(self, path: str) -> None:
+        """Reject a malformed key, after ruling out content of another format."""
+        if self._content is not None:
+            self._content.require_current_format()
+        split_library_key(path)
 
     def _require_kind(self, path: str, expected: LibraryKind) -> None:
         kind = self.entry_kind(path)
@@ -369,12 +383,12 @@ class LibrarySnapshot:
 
     def get_module(self, path: str) -> ModuleCfg:
         """Materialize a concrete module key; core reference/asset failures propagate."""
-        split_library_key(path)
+        self._require_key(path)
         return ModuleCfgFactory.from_raw(path, context=self.validation_context())
 
     def get_waveform(self, path: str) -> WaveformCfg:
         """Materialize a concrete waveform key; core reference/asset failures propagate."""
-        split_library_key(path)
+        self._require_key(path)
         return WaveformCfgFactory.from_raw(path, context=self.validation_context())
 
     def value(self, path: str) -> YamlValue:
@@ -443,11 +457,11 @@ class LibrarySnapshot:
         self._require_kind(from_path, kind)
         component, name = split_library_key(from_path)
         new_component, new_name = split_library_key(to_path)
-        if to_path in (*self.module_keys(), *self.waveform_keys()):
-            raise ValueError(f"Rename destination already exists: {to_path!r}")
         candidate = self.document()
-        spec = candidate.components[component].pop(name)
-        candidate.components.setdefault(new_component, {})[new_name] = spec
+        destination = candidate.components.setdefault(new_component, {})
+        if new_name in destination:
+            raise ValueError(f"Rename destination already exists: {to_path!r}")
+        destination[new_name] = candidate.components[component].pop(name)
         return LibrarySnapshot(candidate, assets=self._assets)
 
     def replaced_module(self, path: str, value: ModuleSpec) -> LibrarySnapshot:

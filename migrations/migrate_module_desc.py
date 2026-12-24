@@ -12,6 +12,7 @@ from ruamel.yaml import YAML, YAMLError
 from zcu_tools.format_version import FormatVersion, validate_header
 from zcu_tools.resources.context.library import MODULE_LIBRARY_FORMAT
 from zcu_tools.resources.file_lock import lock_path_for
+from zcu_tools.resources.upgrade_backup import upgrade_backup_path
 
 from ._module_descriptions import DescriptionConflict, move_module_descriptions
 from ._yaml_replacement import replace_yaml
@@ -80,7 +81,8 @@ def _process(path: Path, *, apply: bool, backup_root: Path | None) -> int:
         )
         changes = _plan(document)
         if changes.moves and apply:
-            backup = replace_yaml(path, original, document, backup_root=backup_root)
+            backup = upgrade_backup_path(path, backup_root=backup_root)
+            replace_yaml(path, original, document, backup=backup)
             disposition = f"applied (backup: {backup})"
         elif changes.moves:
             disposition = "dry-run"

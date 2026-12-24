@@ -190,6 +190,7 @@ def test_native_load_uses_recorded_parameters_without_prevalidating_unused_metad
     [
         pytest.param("$source_qubit.rate", True, id="parameter"),
         pytest.param("$source_qubit.pi", False, id="library"),
+        pytest.param("$source_qubit.module.x180", False, id="slot"),
     ],
 )
 def test_native_load_with_a_grouped_library_keeps_analysis_and_explains_writeback(
@@ -210,6 +211,7 @@ def test_native_load_with_a_grouped_library_keeps_analysis_and_explains_writebac
             "Q1": {"waveforms": {"flat": {"style": "const", "length": 0.1}}}
         },
     }
+    recorded["point"]["components"]["Q1"]["module"] = {"x180": "Q1.pulses.pi"}
     stored.docs["metadata"]["parameter_snapshot"] = recorded
     save(path, stored, replace=True)
 

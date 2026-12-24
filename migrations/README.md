@@ -39,11 +39,12 @@
 uv run --directory . --no-sync -- python -m migrations.upgrade_library /path/to/result/device
 ```
 
-工具處理 entry 與每個 point 的 `library.yaml` 和 `parameters.yaml`，列出改名的條目、條目之間的引用，以及 module slot 存的 key。Metadata、tone label、arb 資產名稱和參數的 `ext` 不改。核對後加 `--apply`，工具先備份每個檔再替換，備份遵守[資料專案的備份位置規則](../docs/parameter-upgrades.md#備份位置)。
+工具處理 entry 與每個 point 的 `library.yaml` 和 `parameters.yaml`，列出改名的條目、條目之間的引用，以及 module slot 存的 key。Metadata、tone label、arb 資產名稱和參數的 `ext` 不改。核對後加 `--apply`，工具先備份每個檔再替換，備份遵守[資料專案的備份位置規則](../docs/parameter-upgrades.md#備份位置)；自己指定 `--backup-root` 時，用 `*-backup` 名稱才能重跑。分組第一筆條目上方的 YAML 註解不會帶到新檔，備份裡還有。
 
 下列情況會列出位置，整個 entry 都不改：
 
 - **同名。** `Q1.pulses.flat` 和 `Q1.waveforms.flat` 都會變成 `Q1.flat`。用 `--rename Q1.waveforms.flat=Q1.flat_wave` 指定其中一個的新名稱，引用一起改。這個選項可重複，套用到 global 與所有 point。
+- **指向不明的 slot。** Slot 寫 `$qubit.readout.pi`，但 library 有另一組的同名條目 `Q1.pulses.pi`。工具不讀 alias 表，無法確定拿掉分組後指的是誰。把 slot 改成寫元件名稱再重跑。
 - **舊描述。** Module 還有頂層 `desc`。先做下一節的 metadata 搬移，再升級。
 
 各檔依序替換。中途寫入失敗時，用同一條指令重跑，會接著改剩下的檔。已經是 3.0 的 entry 不改檔。回傳碼見 [`upgrade_library.main`](upgrade_library.py)。格式差異與舊 Run 的處理見[格式歷程](../docs/storage-format-history/2026-12-24-library-names.md)。

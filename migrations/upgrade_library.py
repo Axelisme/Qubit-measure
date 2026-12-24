@@ -16,10 +16,12 @@ from zcu_tools.resources.context.library import (
     MODULE_LIBRARY_FORMAT,
     MODULE_LIBRARY_VERSION,
     MODULE_LIBRARY_VERSION_TEXT,
+    ModuleLibrary,
     split_library_key,
 )
 from zcu_tools.resources.document_names import LIBRARY_FILENAME, PARAMETERS_FILENAME
 from zcu_tools.resources.file_lock import lock_path_for
+from zcu_tools.resources.upgrade_backup import upgrade_backup_path
 
 from ._module_descriptions import DescriptionConflict, move_module_descriptions
 from ._yaml_replacement import replace_yaml
@@ -38,6 +40,10 @@ class _Keys:
     renames: Mapping[str, str]
     # New key to the grouped keys that became it; two grouped keys are a clash.
     sources: dict[str, set[str]] = field(default_factory=dict)
+    # Grouped keys written with an $alias, whose component is unknown here.
+    aliased: set[str] = field(default_factory=set)
+    # Keys of a library that an earlier, interrupted run already upgraded.
+    upgraded: set[str] = field(default_factory=set)
 
     def flatten(self, key: str) -> str | None:
         """Return the new key, or None when key is not a grouped library key.
@@ -55,18 +61,35 @@ class _Keys:
                 raise ValueError(
                     f"{key}: write the component name instead of the alias, then retry"
                 )
+            self.aliased.add(key)
             return f"{component}.{name}"
         new = self.renames.get(key, f"{component}.{name}")
         self.sources.setdefault(new, set()).add(key)
         return new
 
     def clashes(self) -> list[str]:
-        return [
+        """List new keys that would name more than the one entry they name now."""
+        problems = [
             f"{new}: used by {' and '.join(sorted(old))}; "
             f"choose another name with --rename {max(old)}={new}_2"
             for new, old in sorted(self.sources.items())
             if len(old) > 1
         ]
+        for key in sorted(self.aliased):
+            _, group, name = key.split(".")
+            # If the alias means this component, the slot is dangling today.
+            others = sorted(
+                old
+                for new, olds in self.sources.items()
+                for old in olds
+                if split_library_key(new)[1] == name and old.split(".")[1] != group
+            )
+            if others:
+                problems.append(
+                    f"{key}: could start naming {' or '.join(others)}; "
+                    "write the component name instead of the alias, then retry"
+                )
+        return problems
 
 
 @dataclass
@@ -98,7 +121,7 @@ def _read(path: Path) -> _File:
 
 
 def _rewrite_references(node: object, path: str, keys: _Keys, file: _File) -> None:
-    """Replace grouped keys inside one entry or slot mapping, in place."""
+    """Replace grouped keys inside one entry, in place."""
     if isinstance(node, list):
         for index, item in enumerate(node):
             _rewrite_references(item, f"{path}.{index}", keys, file)
@@ -109,9 +132,17 @@ def _rewrite_references(node: object, path: str, keys: _Keys, file: _File) -> No
             continue
         if not isinstance(value, str):
             _rewrite_references(value, f"{path}.{part}", keys, file)
-        elif (new := keys.flatten(value)) is not None:
-            node[part] = new
-            file.changes.append(f"{path}.{part}: {value} -> {new}")
+        else:
+            _rewrite_reference(node, part, value, path, keys, file)
+
+
+def _rewrite_reference(
+    node: dict[str, object], part: str, value: str, path: str, keys: _Keys, file: _File
+) -> None:
+    """Replace node[part], currently value, if value is a grouped key."""
+    if (new := keys.flatten(value)) is not None:
+        node[part] = new
+        file.changes.append(f"{path}.{part}: {value} -> {new}")
 
 
 def _is_grouped(file: _File) -> bool:
@@ -194,6 +225,9 @@ def _plan_directory(
         library = _read(directory / LIBRARY_FILENAME)
         if _is_grouped(library):
             problems.extend(_flatten_library(library, keys))
+        else:
+            current = ModuleLibrary(library.path).snapshot()
+            keys.upgraded.update(current.module_keys(), current.waveform_keys())
         files.append(library)
     if (directory / PARAMETERS_FILENAME).exists():
         parameters = _read(directory / PARAMETERS_FILENAME)
@@ -201,10 +235,13 @@ def _plan_directory(
         for component, value in (
             components.items() if isinstance(components, dict) else ()
         ):
-            if isinstance(value, dict):
-                _rewrite_references(
-                    value.get("module"), f"{component}.module", keys, parameters
-                )
+            if not isinstance(value, dict) or value.get("module") is None:
+                continue
+            where = f"{component}.module"
+            slots = _mapping(value["module"], f"{parameters.path}: {where}")
+            for slot, key in slots.items():
+                if isinstance(key, str):
+                    _rewrite_reference(slots, slot, key, where, keys, parameters)
         files.append(parameters)
     problems.extend(keys.clashes())
     return files, keys, [f"{directory}: {problem}" for problem in problems]
@@ -233,7 +270,10 @@ def _plan_entry(
     used = {
         old for _, keys, _ in plans for olds in keys.sources.values() for old in olds
     }
-    if unknown := sorted(renames.keys() - used):
+    upgraded = {key for _, keys, _ in plans for key in keys.upgraded}
+    if unknown := sorted(
+        old for old, new in renames.items() if old not in used and new not in upgraded
+    ):
         raise ValueError(f"--rename names no entry here: {', '.join(unknown)}")
     changed = [file for files, _, _ in plans for file in files if file.changes]
     return changed, [problem for _, _, found in plans for problem in found]
@@ -262,11 +302,15 @@ def _upgrade(
             print(f"{entry}: already {MODULE_LIBRARY_VERSION_TEXT}")
         elif not apply:
             print("Preview only; add --apply to back up and replace these files.")
-        for file in changed if apply else ():
-            backup = replace_yaml(
-                file.path, file.original, file.document, backup_root=backup_root
-            )
-            print(f"{file.path}: applied (backup: {backup})")
+        else:
+            # Choose every location first: a refused one must not leave a half-done entry.
+            backups = [
+                upgrade_backup_path(file.path, backup_root=backup_root)
+                for file in changed
+            ]
+            for file, backup in zip(changed, backups, strict=True):
+                replace_yaml(file.path, file.original, file.document, backup=backup)
+                print(f"{file.path}: applied (backup: {backup})")
     return 0
 
 
@@ -278,8 +322,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     entries and module slots. If two entries would share a name, list them and
     write nothing; --rename Q1.waveforms.pi=Q1.pi_flat picks another name.
     --backup-root overrides the backup location and is required for an entry
-    outside a result directory. Files are replaced one by one; after an I/O
-    failure run the same command again to finish the rest.
+    outside a result directory; name it *-backup, or a retry is refused once it
+    holds a backup. Files are replaced one by one; after an I/O failure run the
+    same command again to finish the rest.
     Return 0 for a preview, an upgrade or an entry that is already current,
     1 when entries block the upgrade, or 2 for bad input or I/O errors.
     """

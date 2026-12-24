@@ -531,7 +531,11 @@ class DocumentSetCapture:
             ):
                 return False
             raise
-        return key in (*self.library.module_keys(), *self.library.waveform_keys())
+        try:
+            self.library.entry_kind(key)
+        except KeyError:
+            return False
+        return True
 
     def _slot_value_path(self, resolved: str) -> str | None:
         """Return the library path behind component.module.slot.field, or None."""

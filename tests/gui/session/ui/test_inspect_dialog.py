@@ -664,7 +664,7 @@ def test_create_rejects_local_parse_errors_and_keeps_the_draft(
     assert _child(dialog, QLineEdit, "inspect.entry.name").text() == name.text()
 
 
-@pytest.mark.parametrize("taken", [WAVEFORM, PULSE])
+@pytest.mark.parametrize("taken", [WAVEFORM, PULSE, "Q1.added_later"])
 def test_new_entry_rejects_a_name_taken_by_any_entry(
     session: _Session, taken: str
 ) -> None:
@@ -674,6 +674,11 @@ def test_new_entry_rejects_a_name_taken_by_any_entry(
     _choose_template(new, "Flat waveform")
     name = _child(new, QLineEdit, "inspect.new_entry.name")
     name.setText(taken)
+    session.control.set_waveform(
+        require_target(capture_focus(session.control)),
+        "Q1.added_later",
+        ConstWaveformCfg(length=9.0),
+    )
     before = _library(session).document()
     _button(new, "Create").click()
     assert taken in str(presenter.messages("warning"))
