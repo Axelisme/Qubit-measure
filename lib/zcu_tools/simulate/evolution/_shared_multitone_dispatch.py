@@ -80,6 +80,10 @@ class _Competition:
             selected[self.keys[row]].append(row)
         return selected
 
+    def gate_keys(self, offers: list[_Offer]) -> set[bytes]:
+        """Collect keys with at least one gate bid in these offers."""
+        return {self.keys[row] for offer in offers for row in offer.gate_rows}
+
     def payable(self, taken: NDArray[np.int64], active_keys: set[bytes]) -> set[bytes]:
         """Recheck a full build against the original costs of remaining users."""
         remaining = tuple(int(row) for row in np.setdiff1d(self.inventory, taken))
@@ -290,8 +294,7 @@ def _gate_rows(
     competition: _Competition,
 ) -> NDArray[np.int64]:
     """Select still-payable gate rows in complete groups requested by this call."""
-    active_keys = {competition.keys[row] for offer in offers for row in offer.gate_rows}
-    payable = competition.payable(taken, active_keys)
+    payable = competition.payable(taken, competition.gate_keys(offers))
     return np.array(
         sorted(
             row
@@ -428,35 +431,22 @@ def _repeated_endpoints(
     offers: list[_Offer],
     rows: NDArray[np.int64],
     common: NDArray[np.int64],
+    independent_heads: NDArray[np.bool_],
 ) -> list[_Offer]:
     """Find complete groups that would share one solve if executed on CPU."""
     context, table = competition.context, competition.table
-    if (
-        not isinstance(router.kernels.get("dop853"), DOP853Kernel)
-        or router.selection is not None
-        or router.context.complete_row_offset
-        or len(router.names) != len(table.timeline)
-        or context.prefix_opencl is not None
-    ):
-        return []
-
     eligible = np.zeros(len(table.timeline), dtype=bool)
     eligible[rows] = True
     # An earlier prefix may have already counted these users to repay a gate.
-    # A resolved direct pin cannot have adopted a prefix gate.
+    # A pin resolved in this pass cannot have been consumed in that prefix.
     outside_keys = {
         competition.keys[row]
         for row in competition.inventory
         if not eligible[row]
-        and not (row in router.geometry.routes and router.names[row] == "dop853")
+        and not (row in router.geometry.routes and router.names[row] != "")
     }
     eligible[common] = False
-    # The input must be known, and a following unresolved row might join a
-    # direct chain. Already classified non-direct tails cannot join one.
-    adjacent = table.timeline[1:] == table.timeline[:-1]
-    eligible[1:] &= ~adjacent
-    following = router.names[1:]
-    eligible[:-1] &= ~adjacent | ((following != "") & (following != "dop853"))
+    eligible &= independent_heads
     repeated = []
     for offer in offers:
         members = offer.group.rows
@@ -482,27 +472,50 @@ def _price_repeated_endpoints(
     recompute the offers and use the new prices for the gate recheck.
     """
     context, table = competition.context, competition.table
+    if (
+        not isinstance(router.kernels.get("dop853"), DOP853Kernel)
+        or router.selection is not None
+        or router.context.complete_row_offset
+        or len(router.names) != len(table.timeline)
+        or context.prefix_opencl is not None
+    ):
+        return False
+
+    # The input must be known, and a following unresolved row might join a
+    # direct chain. Already classified non-direct tails cannot join one.
+    adjacent = table.timeline[1:] == table.timeline[:-1]
+    independent_heads = np.ones(len(table.timeline), dtype=bool)
+    independent_heads[1:] &= ~adjacent
+    following = router.names[1:]
+    independent_heads[:-1] &= ~adjacent | ((following != "") & (following != "dop853"))
+
     backend = context.opencl
-    gpu = None
+    possible_gpu_rows = None
     dimension = context.source.initial_density.shape[0]
-    gate_keys = {competition.keys[r] for offer in offers for r in offer.gate_rows}
+    gate_keys = competition.gate_keys(offers)
     changed = False
-    for offer in _repeated_endpoints(router, competition, offers, rows, common):
+    repeated = _repeated_endpoints(
+        router, competition, offers, rows, common, independent_heads
+    )
+    for offer in repeated:
         members = offer.group.rows
         if backend is not None:
-            if gpu is None:
+            if possible_gpu_rows is None:
                 # Legacy RWA may just have broken a potential direct chain.
-                gpu = possible_opencl_rows(
+                possible_gpu_rows = possible_opencl_rows(
                     router.geometry, router.names, dimension, budget=context.budget
                 )
-            # All members are timeline heads. Only a complete, known wave
-            # can rule out the device on price alone.
-            if np.any(np.isin(members, gpu)) and (
+            # Other independent heads already routed to direct must join
+            # this first wave. Any undecided peer makes its price uncertain.
+            peers = np.setdiff1d(possible_gpu_rows, members)
+            if np.any(np.isin(members, possible_gpu_rows)) and (
                 backend.forced
-                or not np.array_equal(members, gpu)
+                or not np.all(
+                    independent_heads[peers] & (router.names[peers] == "dop853")
+                )
                 or opencl_preferred(
                     table,
-                    gpu,
+                    possible_gpu_rows,
                     dimension,
                     context.workers,
                     budget=context.budget,

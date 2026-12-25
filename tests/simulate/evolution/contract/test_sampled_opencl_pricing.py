@@ -234,6 +234,38 @@ def test_duplicate_cpu_wave_does_not_probe_an_uncompetitive_device(
     assert not events
 
 
+def test_pinned_direct_peer_participates_in_the_first_cpu_wave(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_device(monkeypatch, available=True)
+    case = _sampled_pair(accuracy_case("joint_gate_inventory"), 41, 100.0, 3)
+    # One other phase, same gate key. All 41 endpoints fit in a CPU wave.
+    tracks = tuple(
+        replace(
+            track,
+            phase_rad=np.where(
+                case.batch.points == case.batch.points[-1], 1.4, track.phase_rad
+            ),
+        )
+        for track in case.batch.tracks
+    )
+    batch = replace(case.batch, tracks=tracks)
+    pin = routing.RowKey(0, int(batch.points[-1]), 0)
+    with closing(case.source), closing(Engine(4, backend="auto")) as engine:
+        result = routing.evolve(
+            engine,
+            case.source,
+            (batch,),
+            families=("multitone_gate", "multitone_rwa", "dop853"),
+            routes={pin: routing.Use("dop853")},
+            telemetry=True,
+        )
+    assert result.paths.segments_by_kernel == {"dop853": 41}
+    direct = result.paths.routing["dop853"]
+    assert direct.dp54_rows + direct.dop853_rows == 2
+    assert direct.opencl_rows == 0
+
+
 def test_rwa_tail_releases_the_initial_wave_for_gpu_pricing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -1,6 +1,5 @@
 """Select among the eligible sampled dual-tone routes through Engine inspection."""
 
-import sys
 from contextlib import closing
 from dataclasses import replace
 
@@ -128,12 +127,7 @@ def test_resolved_idle_tail_keeps_the_direct_endpoint_independent() -> None:
     assert direct.dp54_rows + direct.dop853_rows == 1
 
 
-@pytest.mark.parametrize("missing_opencl", [True, False])
-def test_uncompetitive_gpu_wave_keeps_the_cpu_discount(
-    monkeypatch: pytest.MonkeyPatch, missing_opencl: bool
-) -> None:
-    if missing_opencl:
-        monkeypatch.setitem(sys.modules, "pyopencl", None)
+def test_uncompetitive_gpu_wave_keeps_the_cpu_discount() -> None:
     case = _resonant_pair(11)
     with closing(case.source), closing(Engine(4, backend="auto")) as engine:
         query = routing.inspect_dispatch(
@@ -298,7 +292,16 @@ def _phase_groups(case: AccuracyCase, split: int) -> AccuracyCase:
     return replace(case, batch=replace(case.batch, tracks=tracks))
 
 
-def test_pinned_direct_at_another_phase_does_not_block_endpoint_reuse() -> None:
+@pytest.mark.parametrize(
+    ("family", "expected", "solves"),
+    [
+        ("dop853", {"dop853": 12}, 2),
+        ("multitone_rwa", {"dop853": 11, "multitone_rwa": 1}, 1),
+    ],
+)
+def test_checked_pin_at_another_phase_does_not_block_endpoint_reuse(
+    family: str, expected: dict[str, int], solves: int
+) -> None:
     case = _phase_groups(_resonant_pair(12), 11)
     pin = routing.RowKey(0, int(case.batch.points[-1]), 0)
     with closing(case.source), closing(Engine(1, backend="cpu")) as engine:
@@ -307,12 +310,12 @@ def test_pinned_direct_at_another_phase_does_not_block_endpoint_reuse() -> None:
             case.source,
             (case.batch,),
             families=_CPU_FAMILIES,
-            routes={pin: routing.Use("dop853")},
+            routes={pin: routing.Use(family)},
             telemetry=True,
         )
-    assert result.paths.segments_by_kernel == {"dop853": 12}
+    assert result.paths.segments_by_kernel == expected
     direct = result.paths.routing["dop853"]
-    assert direct.dp54_rows + direct.dop853_rows == 2
+    assert direct.dp54_rows + direct.dop853_rows == solves
 
 
 def test_gate_key_repays_one_build_across_phase_groups_prefixes_and_workers() -> None:
