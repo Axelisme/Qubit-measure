@@ -6,6 +6,7 @@ from dataclasses import replace
 from inspect import Signature, signature
 from threading import Event
 from typing import Literal, overload
+from weakref import proxy
 
 import numpy as np
 from numpy.typing import NDArray
@@ -73,6 +74,20 @@ class SimulationAcquireMixin(AveragerProgramV2):
         # QICK starts every actual compile here, including one that later fails.
         self._last_decode = None
         super()._init_declarations()
+
+    def compile(self) -> None:
+        """Compile normally and keep simulation buffers out of QICK ownership cycles."""
+        super().compile()
+        if not self._simulation_active and self._simulation_raw is None:
+            return
+        # QICK's managers and pulses only borrow their owning program. Strong
+        # back-references would keep its last raw buffers until cyclic GC.
+        owner = proxy(self)
+        for manager in (*self._gen_mgrs, *self._ro_mgrs):
+            if manager is not None:
+                manager.prog = owner
+        for pulse in self.pulses.values():
+            pulse.prog = owner
 
     def make_program(self) -> None:
         """Run the QICK shell builder and observe native body, control and loops."""

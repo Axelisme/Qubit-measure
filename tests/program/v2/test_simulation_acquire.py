@@ -1,7 +1,9 @@
 """Explicit environments exercise the real QICK acquisition/packing pipeline."""
 
+import gc
 import importlib
 import importlib.util
+import weakref
 from threading import Event
 
 import numpy as np
@@ -26,6 +28,7 @@ from tests.program._shot_reduction import SumRounds
 from tests.program._timeline import compile_modules
 from tests.program._timing_expectations import tproc_ceil
 from tests.program.v2.simulation.time_observations import time_us, times_us
+from tests.program.v2.timing_support import recompile
 
 
 def environment(*, std_adc=1.0, seed=None, n_gens=None, n_readouts=None, routes=None):
@@ -109,6 +112,37 @@ def test_builder_program_acquires_and_sums_tagged_readouts():
         assert window.samples == 16
         assert len(window.trigger_ticks) == 2
     finally:
+        env.devices.close_all_devices()
+
+
+@pytest.mark.parametrize("rebuild_after", [False, True])
+def test_completed_program_releases_its_raw_copy_without_cyclic_gc(rebuild_after):
+    env = environment(std_adc=0, seed=123, n_gens=2, n_readouts=2)
+
+    def acquire_twice():
+        prog = program(env, reps=3, channels=(0, 1), sweep=[("point", 2)])
+        reducer = SumRounds(lambda iq: np.ones((2, 1)))
+        prog.acquire_summed(env.soc, reducer=reducer, progress=False)
+        recompile(prog)
+        prog.acquire_summed(env.soc, reducer=reducer, progress=False)
+        if rebuild_after:
+            recompile(prog)
+        raw = raw_of(prog)
+        raw[0].fill(17)
+        visible = prog.get_shot_result()
+        assert visible is not None
+        np.testing.assert_array_equal(visible.shots[0], 17)
+        np.testing.assert_array_equal(raw_of(prog)[0], 17)
+        return [weakref.ref(channel) for channel in raw]
+
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        copies = acquire_twice()
+        assert all(ref() is None for ref in copies)
+    finally:
+        if enabled:
+            gc.enable()
         env.devices.close_all_devices()
 
 
