@@ -20,6 +20,7 @@ from zcu_tools.simulate.evolution.kernels.multitone_gate import MultitoneGateKer
 from zcu_tools.simulate.evolution.kernels.multitone_rwa import MultitoneRWAKernel
 
 from .accuracy_cases import AccuracyCase, coherent_source, drive_track, timeline
+from .interaction_reference import interaction_reference
 
 
 def _resonant_pair(
@@ -98,7 +99,11 @@ def test_identical_pair_inputs_pay_one_direct_solve_without_an_rwa_probe() -> No
             engine, case.source, (case.batch,), families=("dop853",)
         )
 
+        # Every point has the same state and pulse. Solve one independently.
+        reference = interaction_reference(case.source, case.batch.select_points((0,)))
+
     np.testing.assert_array_equal(result.densities, expected.densities)
+    assert np.max(np.abs(result.densities - reference.density)) <= 1e-3
     assert {row.family for row in query.rows} == {"dop853"}
     assert result.paths.segments_by_kernel == {"dop853": 11}
     direct = result.paths.routing["dop853"]
@@ -107,10 +112,28 @@ def test_identical_pair_inputs_pay_one_direct_solve_without_an_rwa_probe() -> No
     assert rwa is None or rwa.admission_rows == 0
 
 
-def test_missing_opencl_preserves_cpu_discount_for_duplicate_inputs(
-    monkeypatch: pytest.MonkeyPatch,
+def test_resolved_idle_tail_keeps_the_direct_endpoint_independent() -> None:
+    case = _resonant_pair(11)
+    batch = replace(case.batch, end_ns=case.batch.end_ns + 50)
+    with closing(case.source), closing(Engine(1, backend="cpu")) as engine:
+        result = routing.evolve(
+            engine,
+            case.source,
+            (batch,),
+            telemetry=True,
+            families=(*_CPU_FAMILIES, "t4"),
+        )
+    assert result.paths.segments_by_kernel == {"dop853": 11, "t4": 11}
+    direct = result.paths.routing["dop853"]
+    assert direct.dp54_rows + direct.dop853_rows == 1
+
+
+@pytest.mark.parametrize("missing_opencl", [True, False])
+def test_uncompetitive_gpu_wave_keeps_the_cpu_discount(
+    monkeypatch: pytest.MonkeyPatch, missing_opencl: bool
 ) -> None:
-    monkeypatch.setitem(sys.modules, "pyopencl", None)
+    if missing_opencl:
+        monkeypatch.setitem(sys.modules, "pyopencl", None)
     case = _resonant_pair(11)
     with closing(case.source), closing(Engine(4, backend="auto")) as engine:
         query = routing.inspect_dispatch(

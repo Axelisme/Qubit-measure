@@ -212,6 +212,20 @@ def test_sampled_price_queries_reuse_only_a_decisive_device_check(
         assert events.count("check") == 1
 
 
+def test_duplicate_cpu_wave_does_not_probe_an_uncompetitive_device(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events = _stub_device(monkeypatch, available=True)
+    case = _long_sampled_pair(2)
+    families = ("multitone_gate", "multitone_rwa", "dop853")
+    with closing(case.source), closing(Engine(1, backend="auto")) as engine:
+        query = routing.inspect_dispatch(
+            engine, case.source, (case.batch,), families=families
+        )
+    assert {row.family for row in query.rows} == {"dop853"}
+    assert not events
+
+
 def test_default_eligible_opencl_wave_keeps_the_original_gpu_competition(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

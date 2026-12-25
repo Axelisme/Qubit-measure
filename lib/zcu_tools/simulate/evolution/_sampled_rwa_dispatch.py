@@ -216,7 +216,8 @@ def gpu_eligible_mask(
 ) -> NDArray[np.bool_]:
     """Mark potential GPU endpoints for sorted complete-table direct rows.
 
-    This checks chain and device support limits without discovering a device.
+    Return a full-table mask indexed by global row, not by position in rows.
+    Check chain and device support limits without discovering a device.
     """
     names = np.full(len(rows), "dop853")
     plans, _ = direct_plans(table, names, rows, budget=context.budget)

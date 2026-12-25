@@ -413,25 +413,35 @@ type _Endpoint = Future[NDArray[np.complex128]]
 type _StateKey = tuple[float, bool, bytes]
 
 
+def _state_key(
+    budget: float, state: NDArray[np.complex128], *, dp54: bool
+) -> _StateKey:
+    return budget, dp54, state.tobytes()
+
+
 def same_cpu_endpoint(
     table: SegmentTable, rows: tuple[int, ...], context: KernelContext
 ) -> bool:
     """Compare independent CPU inputs in complete-table coordinates before solving.
 
     Supply a nonempty group at one budget. Unknown timeline inputs never match.
-    Geometry includes duration and the model, which also fix the CPU tableau.
+    Use the same geometry, CPU tableau and state key as production reuse.
     """
     first = rows[0]
     state = context.timeline_input(table, first)
     if state is None:
         return False
     geometry = _endpoint_geometry(table, first)
-    density = state.tobytes()
-    for row in rows[1:]:
+    dp54 = cpu_dp54_rows(table, np.asarray(rows, dtype=np.int64), context.budget)
+    key = _state_key(context.budget, state, dp54=bool(dp54[0]))
+    for index, row in enumerate(rows[1:], start=1):
         if _endpoint_geometry(table, row) != geometry:
             return False
         other = context.timeline_input(table, row)
-        if other is None or other.tobytes() != density:
+        if (
+            other is None
+            or _state_key(context.budget, other, dp54=bool(dp54[index])) != key
+        ):
             return False
     return True
 
@@ -472,7 +482,7 @@ class DirectEndpointReuse:
             if remaining is None:
                 return None, False
             group = self._results.setdefault(geometry, {})
-            key = (budget, dp54, state.tobytes())
+            key = _state_key(budget, state, dp54=dp54)
             if remaining == 1:
                 del self._results[geometry]
                 del self._remaining[geometry]
