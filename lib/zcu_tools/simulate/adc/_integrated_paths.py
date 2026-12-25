@@ -37,8 +37,10 @@ class _Wave(NamedTuple):
     memory: NDArray[np.complex128]
 
 
-class _ProjectedSuffix(NamedTuple):
-    """Eligible states map to packed suffix rows; -1 uses direct sums."""
+class _ProjectedSums(NamedTuple):
+    """Map states to packed prefix or suffix rows; -1 uses direct sums."""
+
+    suffix: bool
 
     state_rows: NDArray[np.int64]
     rows: NDArray[np.complex128]
@@ -190,6 +192,18 @@ def _driven_grid_baselines(a, incident, omega, coupling, ages):
     "(complex128[:, ::1], _SCATTERING, float64[::1], complex128[::1])",
     nogil=True,
 )
+def _build_projected_prefix(a, scattering, times, oscillator):
+    rows = np.zeros((len(times) + 1, len(scattering)), dtype=np.complex128)
+    for i, time in enumerate(times):
+        propagator = _exp2(-a, time - times[0])
+        rows[i + 1] = rows[i] + oscillator[i] * (scattering @ propagator)
+    return rows
+
+
+@warmup_njit(
+    "(complex128[:, ::1], _SCATTERING, float64[::1], complex128[::1])",
+    nogil=True,
+)
 def _build_projected_suffix(a, scattering, times, oscillator):
     rows = np.empty((len(times), len(scattering)), dtype=np.complex128)
     rows[-1] = oscillator[-1] * scattering
@@ -202,7 +216,7 @@ def _build_projected_suffix(a, scattering, times, oscillator):
 @warmup_njit(
     "(*_GRID_OBSERVATION, none)",
     "(*_GRID_OBSERVATION, "
-    "types.NamedTuple((int64[::1], complex128[:, :, ::1]), _ProjectedSuffix))",
+    "types.NamedTuple((types.boolean, int64[::1], complex128[:, :, ::1]), _ProjectedSums))",
     nogil=True,
 )
 def _segment_sums(a, scattering, grid, wave, step, projected=None):
@@ -230,11 +244,16 @@ def _segment_sums(a, scattering, grid, wave, step, projected=None):
                 count >>= 1
             output[index] -= oscillator[first] * (scattering @ total)
         elif (
-            last - first > 2
-            and projected is not None
+            projected is not None
             and projected.state_rows[state] >= 0
+            and (not projected.suffix or last - first > 2)
         ):
             rows = projected.rows[projected.state_rows[state]]
+            if not projected.suffix:
+                # Factor E(t-left) as E(t-reference) E(reference-left).
+                at_reference = _exp2(-a[state], times[0] - left[shot]) @ memory[shot]
+                output[index] -= (rows[last] - rows[first]) @ at_reference
+                continue
             start = _exp2(-a[state], times[first] - left[shot]) @ memory[shot]
             tail = rows[first] @ start
             if last < len(times):
@@ -457,7 +476,7 @@ class IntegratedPaths(VacuumFields):
     """General discrete sums/traces with exact CTMC cavity memory.
 
     Validated inputs are retained for one content. Uniform grids use exact
-    binary geometric sums. Irregular grids use projected suffixes when a jump
+    binary geometric sums. Irregular grids use projected sums when a jump
     wave saves enough work to build them. No shot data survives evaluation.
     """
 
@@ -472,6 +491,7 @@ class IntegratedPaths(VacuumFields):
         sums: tuple[GridSums, ...] | None = None,
     ) -> None:
         super().__init__(model, pulses, grids, rtol, atol)
+        self.damping_bound = float(self.a[0].real.sum(axis=1).max())
         self._projected_rows: dict[tuple[int, int], NDArray[np.complex128]] = {}
         if sums is not None:
             self.plans = sums
@@ -516,17 +536,21 @@ class IntegratedPaths(VacuumFields):
             bool(uniform),
         )
 
-    def _projected_suffix(self, read, wave, shots, right) -> _ProjectedSuffix | None:
+    def _projected_sums(self, read, wave, shots, right) -> _ProjectedSums | None:
         grid = self.plans[read]
         times = grid.times
         if grid.uniform or len(shots) < 3:
             return None
+        # Above exp(8) backwards amplification, use only forward propagation.
+        suffix = self.damping_bound * (times[-1] - times[0]) > 8
+        build = _build_projected_suffix if suffix else _build_projected_prefix
+        endpoints = 2 if suffix else 1
         has_memory = np.any(wave.memory[shots] != 0, axis=1)
         first = np.searchsorted(times, wave.left[shots[has_memory]])
         last = np.searchsorted(times, right[has_memory])
         saved = np.bincount(
             wave.states[shots[has_memory]],
-            weights=np.maximum(last - first - 2, 0),
+            weights=np.maximum(last - first - endpoints, 0),
             minlength=len(self.a),
         )
         # Require twice the build's exponential count to cover row math and
@@ -541,14 +565,12 @@ class IntegratedPaths(VacuumFields):
             key = (read, int(state))
             row = self._projected_rows.get(key)
             if row is None:
-                row = _build_projected_suffix(
-                    self.a[state], self.scattering, grid.times, grid.oscillator
-                )
+                row = build(self.a[state], self.scattering, grid.times, grid.oscillator)
                 # Concurrent evaluations may build the same row independently.
                 # Only publish completed arrays; neither evaluator mutates them.
                 row = self._projected_rows.setdefault(key, row)
             rows.append(row)
-        return _ProjectedSuffix(state_rows, np.stack(rows))
+        return _ProjectedSums(bool(suffix), state_rows, np.stack(rows))
 
     def evaluate(
         self, paths: JumpPaths, *, traces: bool = False
@@ -585,7 +607,7 @@ class IntegratedPaths(VacuumFields):
                     continue
                 # All shots still have vacuum memory on the first wave.
                 projected = (
-                    self._projected_suffix(read, wave, active, right) if index else None
+                    self._projected_sums(read, wave, active, right) if index else None
                 )
                 output[read][active] += _segment_sums(
                     self.a, self.scattering, grid, wave, step, projected
