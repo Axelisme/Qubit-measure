@@ -19,6 +19,7 @@ from zcu_tools.simulate.evolution.kernels.multitone_gate import MultitoneGateKer
 from zcu_tools.simulate.evolution.kernels.multitone_rwa import MultitoneRWAKernel
 
 from .accuracy_cases import AccuracyCase, coherent_source, drive_track, timeline
+from .interaction_reference import interaction_reference
 
 
 def _resonant_pair(
@@ -83,12 +84,89 @@ def _families(
     return [row.family for row in query.rows]
 
 
+def test_identical_pair_inputs_pay_one_direct_solve_without_an_rwa_probe() -> None:
+    case = _resonant_pair(11)
+    with closing(case.source), closing(Engine(1, backend="cpu")) as engine:
+        query = routing.inspect_dispatch(
+            engine, case.source, (case.batch,), families=_CPU_FAMILIES
+        )
+        result = routing.evolve(
+            engine, case.source, (case.batch,), telemetry=True, families=_CPU_FAMILIES
+        )
+
+        expected = routing.evolve(
+            engine, case.source, (case.batch,), families=("dop853",)
+        )
+
+        # Every point has the same state and pulse. Solve one independently.
+        reference = interaction_reference(case.source, case.batch.select_points((0,)))
+
+    np.testing.assert_array_equal(result.densities, expected.densities)
+    assert np.max(np.abs(result.densities - reference.density)) <= 1e-3
+    assert {row.family for row in query.rows} == {"dop853"}
+    assert result.paths.segments_by_kernel == {"dop853": 11}
+    direct = result.paths.routing["dop853"]
+    assert direct.dp54_rows + direct.dop853_rows == 1
+    rwa = result.paths.routing.get("multitone_rwa")
+    assert rwa is None or rwa.admission_rows == 0
+
+
+def test_resolved_idle_tail_keeps_the_direct_endpoint_independent() -> None:
+    case = _resonant_pair(11)
+    batch = replace(case.batch, end_ns=case.batch.end_ns + 50)
+    with closing(case.source), closing(Engine(1, backend="cpu")) as engine:
+        result = routing.evolve(
+            engine,
+            case.source,
+            (batch,),
+            telemetry=True,
+            families=(*_CPU_FAMILIES, "t4"),
+        )
+    assert result.paths.segments_by_kernel == {"dop853": 11, "t4": 11}
+    direct = result.paths.routing["dop853"]
+    assert direct.dp54_rows + direct.dop853_rows == 1
+
+
+def test_uncompetitive_gpu_wave_keeps_the_cpu_discount() -> None:
+    case = _resonant_pair(11)
+    with closing(case.source), closing(Engine(4, backend="auto")) as engine:
+        query = routing.inspect_dispatch(
+            engine, case.source, (case.batch,), families=_CPU_FAMILIES
+        )
+    assert {row.family for row in query.rows} == {"dop853"}
+
+
+def test_rwa_still_runs_its_guard_when_cheaper_than_one_direct_solve() -> None:
+    # The high spectator level increases the direct price without adding a
+    # driven transition to the RWA probe.
+    case = _resonant_pair(3, cutoff=30.0)
+    with closing(case.source), closing(Engine(1, backend="cpu")) as engine:
+        result = routing.evolve(
+            engine, case.source, (case.batch,), telemetry=True, families=_CPU_FAMILIES
+        )
+
+    assert result.paths.segments_by_kernel == {"multitone_rwa": 3}
+    assert result.paths.routing["multitone_rwa"].admission_rows == 1
+
+
+def _distinct_inputs(case: AccuracyCase) -> AccuracyCase:
+    # Preserve gate reuse without making the direct endpoints interchangeable.
+    count = len(case.batch.points)
+    populations = np.linspace(0, 1, count)
+    states = np.zeros((count, 8, 8), dtype=complex)
+    states[:, 0, 0] = populations
+    states[:, 1, 1] = 1 - populations
+    batch = replace(case.batch, start_ns=np.zeros(count), initial_densities=states)
+    return replace(case, batch=batch)
+
+
 def test_cheaper_sampled_rwa_wins_even_when_gate_can_repay_build() -> None:
-    assert set(_families(_resonant_pair(64), families=None)) == {"multitone_rwa"}
+    case = _distinct_inputs(_resonant_pair(64))
+    assert set(_families(case, families=None)) == {"multitone_rwa"}
 
 
 def test_price_winning_gate_is_used_even_for_a_dissipative_key() -> None:
-    case = _resonant_pair(160, bath=0.05)
+    case = _distinct_inputs(_resonant_pair(160, bath=0.05))
     with (
         closing(case.source),
         closing(Engine(1, backend="cpu")) as engine,
@@ -106,7 +184,7 @@ def test_price_winning_gate_is_used_even_for_a_dissipative_key() -> None:
 
 
 def test_cheaper_gate_wins_when_both_families_are_admissible() -> None:
-    assert set(_families(_resonant_pair(160))) == {"multitone_gate"}
+    assert set(_families(_distinct_inputs(_resonant_pair(160)))) == {"multitone_gate"}
 
 
 def test_gate_build_failure_aborts_evolve_without_affecting_inspection(
@@ -121,7 +199,7 @@ def test_gate_build_failure_aborts_evolve_without_affecting_inspection(
 
     # The Engine API cannot inject a numerical failure into a valid gate key.
     monkeypatch.setattr(_multitone_gate_phase, "build", fail)
-    case = _resonant_pair(160)
+    case = _distinct_inputs(_resonant_pair(160))
     with (
         closing(case.source),
         closing(Engine(1, backend="cpu")) as engine,
@@ -214,6 +292,32 @@ def _phase_groups(case: AccuracyCase, split: int) -> AccuracyCase:
     return replace(case, batch=replace(case.batch, tracks=tracks))
 
 
+@pytest.mark.parametrize(
+    ("family", "expected", "solves"),
+    [
+        ("dop853", {"dop853": 12}, 2),
+        ("multitone_rwa", {"dop853": 11, "multitone_rwa": 1}, 1),
+    ],
+)
+def test_checked_pin_at_another_phase_does_not_block_endpoint_reuse(
+    family: str, expected: dict[str, int], solves: int
+) -> None:
+    case = _phase_groups(_resonant_pair(12), 11)
+    pin = routing.RowKey(0, int(case.batch.points[-1]), 0)
+    with closing(case.source), closing(Engine(1, backend="cpu")) as engine:
+        result = routing.evolve(
+            engine,
+            case.source,
+            (case.batch,),
+            families=_CPU_FAMILIES,
+            routes={pin: routing.Use(family)},
+            telemetry=True,
+        )
+    assert result.paths.segments_by_kernel == expected
+    direct = result.paths.routing["dop853"]
+    assert direct.dp54_rows + direct.dop853_rows == solves
+
+
 def test_gate_key_repays_one_build_across_phase_groups_prefixes_and_workers() -> None:
     case = _phase_groups(_resonant_pair(80, cutoff=1.7), split=40)
     batch = case.batch
@@ -263,7 +367,7 @@ def test_gate_key_repays_one_build_across_phase_groups_prefixes_and_workers() ->
 
 
 def test_gate_rechecks_use_count_after_the_larger_phase_group_selects_rwa() -> None:
-    case = _phase_groups(_resonant_pair(80, dense=True), split=79)
+    case = _distinct_inputs(_phase_groups(_resonant_pair(80, dense=True), split=79))
     with (
         closing(case.source),
         closing(Engine(1, backend="cpu")) as engine,

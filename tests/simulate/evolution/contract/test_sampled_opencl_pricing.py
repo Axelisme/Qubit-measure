@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from dataclasses import replace
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -212,11 +213,140 @@ def test_sampled_price_queries_reuse_only_a_decisive_device_check(
         assert events.count("check") == 1
 
 
+@pytest.mark.parametrize("with_single", [False, True])
+def test_duplicate_cpu_wave_does_not_probe_an_uncompetitive_device(
+    monkeypatch: pytest.MonkeyPatch, with_single: bool
+) -> None:
+    events = _stub_device(monkeypatch, available=True)
+    # Enough uses to repay a gate at per-row prices. A separate single tone
+    # cannot join the GPU wave or change the cost of one shared CPU solve.
+    case = _sampled_pair(accuracy_case("joint_gate_inventory"), 40, 100.0, 3)
+    batches = [case.batch]
+    if with_single:
+        single = case.batch.select_points((0,))
+        batches.append(replace(single, points=np.array([40]), tracks=single.tracks[:1]))
+    families = ("multitone_gate", "multitone_rwa", "dop853")
+    with closing(case.source), closing(Engine(4, backend="auto")) as engine:
+        query = routing.inspect_dispatch(
+            engine, case.source, batches, families=families
+        )
+    assert {row.family for row in query.rows} == {"dop853"}
+    assert not events
+
+
+@pytest.mark.parametrize(
+    ("count", "knots", "workers", "idle_ns"),
+    [(41, 3, 4, 0.0), (33, 400, 5, 0.0), (33, 400, 5, 8.0)],
+)
+def test_pinned_direct_peer_participates_in_the_first_cpu_wave(
+    monkeypatch: pytest.MonkeyPatch,
+    count: int,
+    knots: int,
+    workers: int,
+    idle_ns: float,
+) -> None:
+    events = _stub_device(monkeypatch, available=True, execute=True)
+    case = _sampled_pair(accuracy_case("joint_gate_inventory"), count, 100.0, knots)
+    # The last phase is pinned. At 33 rows it adds a second GPU batch,
+    # even if its timeline needs to run t4 before joining the first wave.
+    last = case.batch.points == case.batch.points[-1]
+    delay = last * idle_ns
+    tracks = tuple(
+        replace(track, start_ns=delay, phase_rad=np.where(last, 1.4, track.phase_rad))
+        for track in case.batch.tracks
+    )
+    batch = replace(case.batch, tracks=tracks, end_ns=case.batch.end_ns + delay)
+    pin = routing.RowKey(0, int(batch.points[-1]), int(idle_ns > 0))
+    with closing(case.source), closing(Engine(workers, backend="auto")) as engine:
+        result = routing.evolve(
+            engine,
+            case.source,
+            (batch,),
+            families=("multitone_gate", "multitone_rwa", "dop853", "t4"),
+            routes={pin: routing.Use("dop853")},
+            telemetry=True,
+        )
+    expected = {"dop853": count}
+    if idle_ns:
+        expected["t4"] = 1
+    assert result.paths.segments_by_kernel == expected
+    assert "compile" not in events
+    direct = result.paths.routing["dop853"]
+    assert direct.dp54_rows + direct.dop853_rows == 2
+    assert direct.opencl_rows == 0
+
+
+def test_unavailable_device_keeps_the_shared_cpu_price(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    case = _sampled_pair(accuracy_case("joint_gate_inventory"), 32, 100.0, 400)
+    families = ("multitone_gate", "multitone_rwa", "dop853")
+    with closing(case.source):
+        # A working device would keep this group in the original GPU competition.
+        _stub_device(monkeypatch, available=True)
+        with closing(Engine(5, backend="auto")) as engine:
+            query = routing.inspect_dispatch(
+                engine, case.source, (case.batch,), families=families
+            )
+            assert {row.family for row in query.rows} == {"multitone_rwa"}
+
+        events = _stub_device(monkeypatch, available=False)
+        for backend in ("cpu", "auto"):
+            with closing(Engine(5, backend=backend)) as engine:
+                result = routing.evolve(
+                    engine,
+                    case.source,
+                    (case.batch,),
+                    families=families,
+                    telemetry=True,
+                )
+                assert result.paths.segments_by_kernel == {"dop853": 32}
+                direct = result.paths.routing["dop853"]
+                assert direct.dp54_rows + direct.dop853_rows == 1
+                assert direct.opencl_rows == 0
+        assert events == ["check"]
+
+
+def test_rwa_tail_releases_the_initial_wave_for_gpu_pricing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_device(monkeypatch, available=True)
+    case = _sampled_pair(accuracy_case("joint_gate_inventory"), 40, 100.0, 3)
+    # Twelve independent peers put the tail in the GPU competition. Once
+    # RWA wins that group, the first forty rows no longer form direct chains.
+    tail = _sampled_pair(case, 52, 100.0, 200).batch
+    peers = tail.select_points(tuple(range(40, 52)))
+    following = tuple(
+        replace(t, start_ns=case.batch.end_ns, phase_reference_ns=Fraction(100))
+        for t in tail.select_points(tuple(range(40))).tracks
+    )
+    batch = replace(
+        case.batch,
+        end_ns=case.batch.end_ns + 100,
+        tracks=(*case.batch.tracks, *following),
+    )
+    families = ("multitone_gate", "multitone_rwa", "dop853")
+    with closing(case.source), closing(Engine(1, backend="auto")) as engine:
+        query = routing.inspect_dispatch(
+            engine, case.source, (batch, peers), families=families
+        )
+    assert {row.family for row in query.rows[1:80:2]} == {"multitone_rwa"}
+    assert {row.family for row in query.rows[:80:2]} == {"multitone_gate"}
+
+
 def test_default_eligible_opencl_wave_keeps_the_original_gpu_competition(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     events = _stub_device(monkeypatch, available=True)
     case = _long_sampled_pair(160)
+    # Keep a shared gate key but make the direct endpoints distinct.
+    initial = np.repeat(case.source.initial_density[None], 160, axis=0)
+    initial[0] = 0.0
+    initial[0, 0, 0] = 1.0
+    case = replace(
+        case,
+        batch=replace(case.batch, start_ns=np.zeros(160), initial_densities=initial),
+    )
     with (
         closing(case.source),
         closing(Engine(1, backend="cpu")) as cpu,
