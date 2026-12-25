@@ -4,6 +4,7 @@ import math
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from weakref import ref
 
 import numpy as np
 from qick.asm_v2 import AsmInst, Macro, QickParam, WriteReg
@@ -747,7 +748,8 @@ class RuntimeMath(Macro):
 
     def __init__(self, prog):
         super().__init__()
-        self.prog = prog
+        # The program owns this plan through its timeline macros.
+        self._owner = ref(prog)
         self.operations: list[Macro] = []
         self.floors: dict[tuple[int, int], tuple[Time, Time, Time]] = {}
         self.scratch_registers: dict[int, str] = {}
@@ -759,6 +761,14 @@ class RuntimeMath(Macro):
         previous = prog._timeline_book.math if prog._timeline_book.preparing else None
         self.reserved = set() if previous is None else previous.reserved.copy()
         self.claimed.update(self.reserved)
+
+    @property
+    def prog(self):
+        """Borrow the program while its timeline is being compiled."""
+        owner = self._owner()
+        if owner is None:
+            raise ReferenceError("timeline program was released")
+        return owner
 
     def capture(self, value: Time) -> RuntimeEnd:
         """Resolve a time to an end, leaving a table with the compiler.

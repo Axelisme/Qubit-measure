@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from weakref import proxy
 
 import numpy as np
 from numpy.typing import NDArray
@@ -89,7 +90,8 @@ class Outputs:
         pool: EnvelopePool,
         time_base: TimeBase,
     ) -> None:
-        self.prog = prog
+        # The recursive decoder can outlive the call borrowing this program.
+        self.prog = proxy(prog)
         self.size = size
         self.routes = tuple(routes)
         self.pool = pool
