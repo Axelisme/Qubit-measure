@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from .kernels._carrier_reuse import CarrierWorkspace
     from .kernels._secular import SecularBathODEReuse
     from .kernels._single_tone_bath import ConstantSectorReuse
+    from .kernels.dop853 import DirectEndpointReuse
 
 import numpy as np
 
@@ -328,6 +329,7 @@ class WorkPlan:
         self._carrier_workspace: CarrierWorkspace | None = None
         self._single_tone_sectors: ConstantSectorReuse | None = None
         self._full_secular_baths: SecularBathODEReuse | None = None
+        self._direct_endpoints: DirectEndpointReuse | None = None
         self._published: set[str] = set()
         self._gain_groups: tuple[GainGroupPlan, ...] = ()
         self._cf4_carrier_groups: tuple[CF4CarrierGroupPlan, ...] = ()
@@ -395,6 +397,18 @@ class WorkPlan:
             if self._single_tone_sectors is None:
                 self._single_tone_sectors = ConstantSectorReuse()
             return self._single_tone_sectors
+
+    def direct_endpoints(self) -> DirectEndpointReuse:
+        """Share independent CPU endpoints until close; require complete geometry."""
+        from .kernels.dop853 import DirectEndpointReuse
+
+        with self._lock:
+            self._require_open()
+            if self._complete_table is None:
+                raise RuntimeError("endpoint reuse requires complete geometry")
+            if self._direct_endpoints is None:
+                self._direct_endpoints = DirectEndpointReuse(self._complete_table)
+            return self._direct_endpoints
 
     def full_secular_baths(self) -> SecularBathODEReuse:
         """Borrow bounded exact full-bath reuse until this evolve closes."""
@@ -482,6 +496,7 @@ class WorkPlan:
             self._carrier_workspace = None
             self._single_tone_sectors = None
             self._full_secular_baths = None
+            self._direct_endpoints = None
             self._complete_table = None
             self.products = None
             self._published.clear()

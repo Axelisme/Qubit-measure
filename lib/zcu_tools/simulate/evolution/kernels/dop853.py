@@ -1,6 +1,9 @@
 """Batched arbitrary-envelope Lindblad fallback in each secular eigenbasis."""
 
+from collections import Counter
+from concurrent.futures import Future
 from dataclasses import dataclass
+from threading import Lock
 from typing import NamedTuple
 
 import numpy as np
@@ -365,6 +368,146 @@ def _run_interaction(data, chain_rows, states, controls):
                 states[index, i, j] *= phases[i] * phases[j].conjugate()
 
 
+def _endpoint_geometry(table: SegmentTable, row: int) -> tuple[bytes, ...]:
+    """Identify exact controls and the model within one evolve's ModelSource."""
+    tones = slice(0, int(table.tones[row]))
+    return (
+        table.level[row].tobytes(),
+        table.shift(row),
+        table.start_ns[row].tobytes(),
+        table.duration_ns[row].tobytes(),
+        table.tone_port[row, tones].tobytes(),
+        table.tone_frequency_ghz[row, tones].tobytes(),
+        table.tone_amplitude[row, tones].tobytes(),
+        table.tone_theta_rad[row, tones].tobytes(),
+        table.tone_envelope_offset_ns[row, tones].tobytes(),
+        *(
+            table.envelopes[i].identity.encode("ascii")
+            for i in table.tone_envelope[row, tones]
+        ),
+    )
+
+
+type _Endpoint = Future[NDArray[np.complex128]]
+type _StateKey = tuple[float, bool, bytes]
+
+
+class DirectEndpointReuse:
+    """Coordinate independent CPU solves across batches of a single evolve.
+
+    Only repeated geometry can retain outputs. The complete table bounds the
+    number of possible consumers, including separately numbered prefix tables.
+    No state belongs to a model preparation or to another evolve.
+    """
+
+    def __init__(self, table: SegmentTable) -> None:
+        counts = Counter(
+            _endpoint_geometry(table, i) for i in range(len(table.timeline))
+        )
+        self._remaining = {key: n for key, n in counts.items() if n > 1}
+        self._repeated = bool(self._remaining)
+        self._results: dict[tuple[bytes, ...], dict[_StateKey, _Endpoint]] = {}
+        self._lock = Lock()
+
+    def _claim(
+        self,
+        geometry: tuple[bytes, ...],
+        budget: float,
+        state: NDArray[np.complex128],
+        *,
+        dp54: bool,
+    ) -> tuple[_Endpoint | None, bool]:
+        """Return a shared endpoint and whether this call must produce it."""
+        with self._lock:
+            remaining = self._remaining.get(geometry)
+            if remaining is None:
+                return None, False
+            group = self._results.setdefault(geometry, {})
+            key = (budget, dp54, state.tobytes())
+            if remaining == 1:
+                del self._results[geometry]
+                del self._remaining[geometry]
+                return group.get(key), False
+            self._remaining[geometry] = remaining - 1
+            if key in group:
+                return group[key], False
+            future: _Endpoint = Future()
+            group[key] = future
+            return future, True
+
+    def advance(
+        self,
+        data: EndpointData,
+        table: SegmentTable,
+        row_models: tuple[NDArray[np.int64], NDArray[np.int64]],
+        states: NDArray[np.complex128],
+        budget: float,
+        plan: DOP853Plan,
+    ) -> NDArray[np.int64]:
+        """Write endpoints in caller order and return rows actually integrated.
+
+        Use the same inputs as advance_endpoints, with the table for these
+        rows. Chain members always run. A producer failure reaches all waiters.
+        """
+        rows = row_models[0]
+        if not self._repeated:
+            advance_endpoints(data, row_models, states, budget, plan)
+            return rows
+        owners: dict[int, _Endpoint] = {}
+        adopters: dict[int, _Endpoint] = {}
+        try:
+            for i, row in enumerate(rows):
+                if plan.frame[row] != "interaction" or plan.chain[row] >= 0:
+                    continue
+                dp54 = plan.cpu_dp54 is not None and bool(plan.cpu_dp54[row])
+                shared, producer = self._claim(
+                    _endpoint_geometry(table, int(row)), budget, states[i], dp54=dp54
+                )
+                if shared is not None:
+                    if producer:
+                        owners[i] = shared
+                    else:
+                        adopters[i] = shared
+
+            solved = _advance_representatives(
+                data, row_models, states, budget, plan, adopters
+            )
+            # Publish every owned result before waiting: two workers may each
+            # own a different row needed by the other worker's batch.
+            for i, future in owners.items():
+                future.set_result(states[i].copy())
+        except BaseException as error:
+            for future in owners.values():
+                if not future.done():
+                    future.set_exception(error)
+            raise
+        for i, future in adopters.items():
+            states[i] = future.result()
+        return solved
+
+
+def _advance_representatives(
+    data: EndpointData,
+    row_models: tuple[NDArray[np.int64], NDArray[np.int64]],
+    states: NDArray[np.complex128],
+    budget: float,
+    plan: DOP853Plan,
+    adopters: dict[int, _Endpoint],
+) -> NDArray[np.int64]:
+    rows, key_index = row_models
+    if not adopters:
+        advance_endpoints(data, row_models, states, budget, plan)
+        return rows
+    keep = np.ones(len(rows), dtype=bool)
+    keep[list(adopters)] = False
+    solved = rows[keep]
+    if len(solved):
+        working = states[keep]
+        advance_endpoints(data, (solved, key_index[keep]), working, budget, plan)
+        states[keep] = working
+    return solved
+
+
 class DOP853Kernel:
     """C5 fallback for all tone counts and complex sampled envelopes.
 
@@ -507,7 +650,10 @@ class DOP853Kernel:
         with no CPU plan required. DP5(4) divides both DOP853 tolerances by
         three on either device. Each interval uses the complete row's local
         tolerances derived from context.budget, not an end-to-end error bound.
-        No adaptive history carries between intervals, rows or calls. Row order
+        Within one evolve, independent CPU rows with identical inputs share
+        one solve. Every row receives its endpoint; CPU tableau counters count
+        only solves, not copies. No adaptive history carries between intervals,
+        rows or calls. Row order
         and worker/apply partition do not change an independent row's numerical
         path, including mixed IP/lab calls. Every row in a touching chain retains the lab-frame
         runner, with local tolerances capped by budget divided by accumulated
@@ -555,8 +701,10 @@ class DOP853Kernel:
             raise ValueError("DOP853 tone port absent from model")
         data = EndpointData(prepared.models, packed_segments(table, context.work_plan))
         if cpu_plan is not None:
-            advance_endpoints(data, (rows, key_index), states, budget, cpu_plan)
-            _report_cpu_tableaux(context, self.name, cpu_plan, rows)
+            solved = _advance_cpu(
+                data, table, (rows, key_index), states, context, cpu_plan
+            )
+            _report_cpu_tableaux(context, self.name, cpu_plan, solved)
         if opencl is not None:
             runner, dp54 = opencl
             states[:] = runner.advance(
@@ -564,6 +712,23 @@ class DOP853Kernel:
             )
             context.work_plan.routing.ran_opencl(self.name, len(rows), dp54=dp54)
         return np.zeros(len(rows), dtype=np.bool_)
+
+
+def _advance_cpu(
+    data: EndpointData,
+    table: SegmentTable,
+    row_models: tuple[NDArray[np.int64], NDArray[np.int64]],
+    states: NDArray[np.complex128],
+    context: ApplyContext,
+    plan: DOP853Plan,
+) -> NDArray[np.int64]:
+    complete = context.work_plan.complete_table
+    if complete is None or len(complete.timeline) < 2:
+        advance_endpoints(data, row_models, states, context.budget, plan)
+        return row_models[0]
+    return context.work_plan.direct_endpoints().advance(
+        data, table, row_models, states, context.budget, plan
+    )
 
 
 def _report_cpu_tableaux(
