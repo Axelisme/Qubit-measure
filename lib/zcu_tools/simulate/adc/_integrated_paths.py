@@ -37,6 +37,11 @@ class _Wave(NamedTuple):
     memory: NDArray[np.complex128]
 
 
+_SUFFIX_ENDPOINTS = 2
+# Recompute if subtracting tails loses at least half the float64 significand.
+_TAIL_CANCELLATION = np.sqrt(np.finfo(np.float64).eps)
+
+
 class _ProjectedSums(NamedTuple):
     """Map states to packed prefix or suffix rows; -1 uses direct sums."""
 
@@ -243,10 +248,11 @@ def _segment_sums(a, scattering, grid, wave, step, projected=None):
                 bit += 1
                 count >>= 1
             output[index] -= oscillator[first] * (scattering @ total)
-        elif (
+            continue
+        if (
             projected is not None
             and projected.state_rows[state] >= 0
-            and (not projected.suffix or last - first > 2)
+            and (not projected.suffix or last - first > _SUFFIX_ENDPOINTS)
         ):
             rows = projected.rows[projected.state_rows[state]]
             if not projected.suffix:
@@ -256,15 +262,20 @@ def _segment_sums(a, scattering, grid, wave, step, projected=None):
                 continue
             start = _exp2(-a[state], times[first] - left[shot]) @ memory[shot]
             tail = rows[first] @ start
+            remainder = 0j
             if last < len(times):
                 # Continue the old state past the jump to cancel its entire tail.
                 end = _exp2(-a[state], times[last] - left[shot]) @ memory[shot]
-                tail -= rows[last] @ end
-            output[index] -= tail
-        else:
-            for sample in range(first, last):
-                field = _exp2(-a[state], times[sample] - left[shot]) @ memory[shot]
-                output[index] -= oscillator[sample] * (scattering @ field)
+                remainder = rows[last] @ end
+            segment = tail - remainder
+            if np.isfinite(segment) and abs(segment) > _TAIL_CANCELLATION * max(
+                abs(tail), abs(remainder)
+            ):
+                output[index] -= segment
+                continue
+        for sample in range(first, last):
+            field = _exp2(-a[state], times[sample] - left[shot]) @ memory[shot]
+            output[index] -= oscillator[sample] * (scattering @ field)
     return output
 
 
@@ -491,6 +502,8 @@ class IntegratedPaths(VacuumFields):
         sums: tuple[GridSums, ...] | None = None,
     ) -> None:
         super().__init__(model, pulses, grids, rtol, atol)
+        # Only imaginary detuning varies by state. The largest real row sum
+        # bounds backward growth for every state in the infinity norm.
         self.damping_bound = float(self.a[0].real.sum(axis=1).max())
         self._projected_rows: dict[tuple[int, int], NDArray[np.complex128]] = {}
         if sums is not None:
@@ -544,7 +557,7 @@ class IntegratedPaths(VacuumFields):
         # Above exp(8) backwards amplification, use only forward propagation.
         suffix = self.damping_bound * (times[-1] - times[0]) > 8
         build = _build_projected_suffix if suffix else _build_projected_prefix
-        endpoints = 2 if suffix else 1
+        endpoints = _SUFFIX_ENDPOINTS if suffix else 1
         has_memory = np.any(wave.memory[shots] != 0, axis=1)
         first = np.searchsorted(times, wave.left[shots[has_memory]])
         last = np.searchsorted(times, right[has_memory])

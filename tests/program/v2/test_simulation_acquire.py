@@ -136,10 +136,10 @@ def test_completed_program_raw_copy_is_collectible_after_release(rebuild_after):
         return [weakref.ref(channel) for channel in raw]
 
     try:
-        copies = acquire_twice()
+        raw_refs = acquire_twice()
         # Native QICK programs and their channel managers reference each other.
         gc.collect()
-        assert all(ref() is None for ref in copies)
+        assert all(ref() is None for ref in raw_refs)
     finally:
         env.devices.close_all_devices()
 
