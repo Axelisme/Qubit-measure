@@ -71,9 +71,12 @@ def event_key(
 ) -> bytes | None:
     """Identify exact table inputs or bypass custom numerical behaviour.
 
-    Pass the current batch's shared line for flat chains, otherwise None.
-    A shared line from another model raises ValueError.
+    Pass a shared line exactly for flat chains, or get ValueError.
+    Custom inputs and shaped pulses bypass lookup before accessing the line.
+    For cacheable events a line from another model raises ValueError.
     """
+    if flat != (line is not None):
+        raise ValueError("only flat event keys require a shared line")
     # Field values cannot describe overridden demodulation or line response.
     if type(model) is not ReadoutModel or type(model.receiver) is not Receiver:
         return None
@@ -84,9 +87,11 @@ def event_key(
         return None
     if any(type(p) is not ReadoutPulse or p.envelope is not None for p in pulses):
         return None
-    # Only the model and modal basis are fixed across the line's events.
-    basis = line.event_basis_key(model) if line is not None else model
-    return numeric_key((basis, pulses, grids, tolerances, flat))
+    # Keep both paths' key layout and byte accounting unchanged.
+    if line is None:
+        return numeric_key((model, pulses, grids, tolerances, flat, None))
+    model_field, modes_field = line.event_fields(model)
+    return numeric_key((model_field, pulses, grids, tolerances, flat, modes_field))
 
 
 def _table_bytes(value: object) -> int:

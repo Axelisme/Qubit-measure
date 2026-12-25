@@ -10,7 +10,7 @@ from numpy.typing import NDArray
 
 from zcu_tools.simulate.compilation import warmup_njit
 
-from .._reuse import ReuseStore, numeric_key
+from .._reuse import NumericField, ReuseStore, numeric_key
 from ..rebuild import current_trace, fingerprint
 from ._mode_basis import cavity_mode_basis
 from ._trajectories import line_parameters
@@ -94,7 +94,7 @@ class RawLine:
         self, model: ReadoutModel, coupling_store: ReuseStore | None = None
     ) -> None:
         self._model = model
-        self._event_basis_key: bytes | None = None
+        self._event_fields: tuple[NumericField, NumericField] | None = None
         self._coupling_store = coupling_store
         self.a, coupling = line_parameters(model)
         self.v = coupling.astype(np.complex128)
@@ -121,29 +121,29 @@ class RawLine:
         with self._lock:
             self._active = False
             self._coupling_store = None
-            self._event_basis_key = None
+            self._event_fields = None
             self._driven.clear()
             self._tails.clear()
             self._tail_bytes = 0
             self._modes = None
             self._modes_ready = False
 
-    def event_basis_key(self, model: ReadoutModel) -> bytes:
-        """Encode the fixed model and modal basis for this batch's event keys.
+    def event_fields(self, model: ReadoutModel) -> tuple[NumericField, NumericField]:
+        """Return the fixed model and modes fields of this batch's event keys.
 
         Pass the immutable model that supplied this line or get ValueError.
-        Retired lines still encode by value but no longer retain the key.
+        Retired lines still encode by value but no longer retain the fields.
         """
         if model is not self._model:
             raise ValueError("event model does not belong to this line")
         modes = self.modes
         with self._lock:
-            if self._event_basis_key is None:
-                key = numeric_key((model, modes))
+            if self._event_fields is None:
+                fields = NumericField(model), NumericField(modes)
                 if self._active:
-                    self._event_basis_key = key
-                return key
-            return self._event_basis_key
+                    self._event_fields = fields
+                return fields
+            return self._event_fields
 
     def coupling(self, omega: float) -> DrivenCoupling:
         """Return the guarded solve and safe-state mask for this rad/ns detuning."""

@@ -8,12 +8,25 @@ from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
 from sys import getsizeof
 from threading import Lock
+from typing import Final
 
 import numpy as np
 
 from .rebuild import RebuildTrace, current_trace, fingerprint
 
 type _Value = None | str | bytes | int | float | complex | tuple[_Value, ...]
+
+
+class NumericField:
+    """Snapshot one fixed input for repeated numeric_key calls.
+
+    Pass this field in place of the original value in the same schema.
+    Unlike nesting key bytes, this preserves the key's encoding and size.
+    Unsupported fields raise TypeError at construction.
+    """
+
+    def __init__(self, value: object) -> None:
+        self.value: Final[_Value] = _numeric(value)  # Immutable numeric representation.
 
 
 def _numeric(value: object) -> _Value:
@@ -24,6 +37,8 @@ def _numeric(value: object) -> _Value:
         return value.dtype.str, value.tobytes()
     if isinstance(value, tuple):
         return tuple(_numeric(v) for v in value)
+    if isinstance(value, NumericField):
+        return value.value
     if is_dataclass(value) and not isinstance(value, type):
         return tuple(_numeric(getattr(value, f.name)) for f in fields(value))
     if value is None or isinstance(value, (str, bytes, int, float, complex)):

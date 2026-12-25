@@ -736,7 +736,7 @@ def test_retiring_a_batch_during_raw_setup_does_not_publish_its_late_plan():
     assert a_calls > a_setup, "late setup refilled the retired generation"
 
 
-def test_inflight_flat_raw_build_solves_cold_after_retirement(monkeypatch):
+def _two_phase_flat_shots() -> adc.PreparedRawShots:
     original = batch(model())
     (event,) = original.events[0]
     (pulse,) = event.pulses
@@ -744,10 +744,15 @@ def test_inflight_flat_raw_build_solves_cold_after_retirement(monkeypatch):
     other = replace(event, pulses=(replace(pulse, phase_rad=-0.1),))
     content = replace(original, events=((event,), (other,)), content_index=np.arange(2))
     chain = _fixed_chain(np.array([[1.0, 0, 0], [0, 1.0, 0]]), content)
-    prepared = adc.PreparedRawShots(chain, {0: content}, reps=1)
+    return adc.PreparedRawShots(chain, {0: content}, reps=1)
+
+
+def test_inflight_flat_raw_build_solves_cold_after_retirement(monkeypatch):
+    prepared = _two_phase_flat_shots()
     identity = SamplingIdentity(61)
     store = ReuseStore(2**20, getsizeof)
-    owner = adc.RawPlanOwner(coupling_store=store)
+    cache = adc.EventPlanCache(max_bytes=2**20)
+    owner = adc.RawPlanOwner(cache=cache, coupling_store=store)
     old = owner.bind(prepared, identity)
     entered_or_done = Event()
     proceed = Event()
@@ -775,6 +780,7 @@ def test_inflight_flat_raw_build_solves_cold_after_retirement(monkeypatch):
         finally:
             proceed.set()
             retired = pending.result(timeout=watchdog)[0]
+    assert cache.resident_bytes == 0
     retired_calls = calls
     cold = prepared.bind(identity).materialize(1, 0)[0]
     assert_array_equal(retired, cold)
@@ -784,13 +790,18 @@ def test_inflight_flat_raw_build_solves_cold_after_retirement(monkeypatch):
     trace = RebuildTrace()
     token = current_trace.set(trace)
     try:
-        fresh = adc.RawPlanOwner(coupling_store=store)
+        fresh = adc.RawPlanOwner(cache=cache, coupling_store=store)
+        assert_array_equal(fresh.bind(prepared, identity).materialize(1, 0)[0], cold)
+        assert [e.get("stage") for e in trace.events if e["product"] == "coupling"] == [
+            "solve",
+            "line",
+        ]
+        fresh.retire()
         assert_array_equal(fresh.bind(prepared, identity).materialize(1, 0)[0], cold)
     finally:
         current_trace.reset(token)
-    assert [
-        event.get("stage") for event in trace.events if event["product"] == "coupling"
-    ] == ["solve", "line"]
+    tables = [e for e in trace.events if e["product"] == "event_table"]
+    assert [e["status"] for e in tables] == ["build", "build", "hit", "hit"]
 
 
 @pytest.mark.parametrize("stop_at", ["entry", "during-event"])
