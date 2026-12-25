@@ -1,6 +1,7 @@
 """Compare sampled dual-tone costs while preserving the RWA spot checks."""
 
 from collections import Counter, defaultdict
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import TYPE_CHECKING
@@ -8,7 +9,11 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
-from ._dop853_dispatch import opencl_preferred, possible_opencl_rows
+from ._dop853_dispatch import (
+    independent_direct_heads,
+    opencl_preferred,
+    possible_opencl_rows,
+)
 from ._multitone_dispatch import gate_cost
 from ._sampled_rwa_dispatch import (
     confirmed_gpu_sampled_groups,
@@ -34,6 +39,7 @@ class _Offer:
     gate_rows: tuple[int, ...]
     rwa_first: bool
     rwa_beats_original: bool
+    rwa_seconds: float
 
 
 @dataclass(frozen=True)
@@ -45,6 +51,7 @@ class _Competition:
     keys: tuple[bytes, ...]
     inventory: NDArray[np.int64]
     original: NDArray[np.float64]
+    scope: NDArray[np.int64]  # Global rows being routed by this caller.
 
     def offer(self, group: SampledGroup, uses: Counter[bytes]) -> _Offer:
         """Allocate build cost to the group in proportion to each key's uses."""
@@ -72,6 +79,7 @@ class _Competition:
             tuple(gate_rows),
             rwa_seconds < gate_seconds,
             rwa_seconds < original_seconds,
+            rwa_seconds,
         )
 
     def by_key(self, rows: tuple[int, ...]) -> dict[bytes, list[int]]:
@@ -80,7 +88,7 @@ class _Competition:
             selected[self.keys[row]].append(row)
         return selected
 
-    def gate_keys(self, offers: list[_Offer]) -> set[bytes]:
+    def gate_keys(self, offers: Iterable[_Offer]) -> set[bytes]:
         """Collect keys with at least one gate bid in these offers."""
         return {self.keys[row] for offer in offers for row in offer.gate_rows}
 
@@ -170,6 +178,33 @@ def _legacy_route(
     router.accept("multiple", skipped, direct, cost_skipped=cost_skipped)
 
 
+def _gpu_contenders(
+    router: "Classifier",
+    competition: _Competition,
+    offers: dict[int, _Offer],
+    common: NDArray[np.int64],
+    direct: NDArray[np.int64],
+) -> set[int]:
+    """Keep GPU bids unless a complete first wave proves a shared CPU solve."""
+    gpu_groups = gpu_sampled_groups(
+        competition.table,
+        competition.context,
+        {i: offer.group for i, offer in offers.items()},
+        np.setdiff1d(direct, common),
+    )
+    # A pinned peer can push the first wave past the GPU batch cap even
+    # when the repeated group would prefer OpenCL on its own.
+    backend = competition.context.opencl
+    if gpu_groups and backend is not None and not backend.forced:
+        contenders = {i: offers[i] for i in gpu_groups}
+        for index, gpu_possible in _repeated_endpoint_waves(
+            router, competition, contenders, common
+        ):
+            if not gpu_possible:
+                gpu_groups.remove(index)
+    return gpu_groups
+
+
 def _legacy_groups(
     router: "Classifier",
     competition: _Competition,
@@ -187,12 +222,8 @@ def _legacy_groups(
     backend = competition.context.opencl
     if backend is None or "dop853" not in router.kernels:
         return nonoverlap
-    gpu_groups = gpu_sampled_groups(
-        competition.table,
-        competition.context,
-        {i: offer.group for i, offer in offers.items() if i not in nonoverlap},
-        np.setdiff1d(direct, common),
-    )
+    overlapping = {i: offer for i, offer in offers.items() if i not in nonoverlap}
+    gpu_groups = _gpu_contenders(router, competition, overlapping, common, direct)
     if not gpu_groups:
         return nonoverlap
     rows = np.array(
@@ -428,15 +459,14 @@ def _shared_offers(
 def _repeated_endpoints(
     router: "Classifier",
     competition: _Competition,
-    offers: list[_Offer],
-    rows: NDArray[np.int64],
+    offers: dict[int, _Offer],
     common: NDArray[np.int64],
     independent_heads: NDArray[np.bool_],
-) -> list[_Offer]:
+) -> list[int]:
     """Find complete groups that would share one solve if executed on CPU."""
     context, table = competition.context, competition.table
     eligible = np.zeros(len(table.timeline), dtype=bool)
-    eligible[rows] = True
+    eligible[competition.scope] = True
     # An earlier prefix may have already counted these users to repay a gate.
     # A pin resolved in this pass cannot have been consumed in that prefix.
     outside_keys = {
@@ -448,29 +478,24 @@ def _repeated_endpoints(
     eligible[common] = False
     eligible &= independent_heads
     repeated = []
-    for offer in offers:
+    for index, offer in offers.items():
         members = offer.group.rows
         if len(members) < 2 or not all(eligible[r] for r in members):
             continue
         if any(competition.keys[r] in outside_keys for r in members):
             continue
         if same_cpu_endpoint(table, members, context):
-            repeated.append(offer)
+            repeated.append(index)
     return repeated
 
 
-def _price_repeated_endpoints(
+def _repeated_endpoint_waves(
     router: "Classifier",
     competition: _Competition,
-    offers: list[_Offer],
-    rows: NDArray[np.int64],
+    offers: dict[int, _Offer],
     common: NDArray[np.int64],
-) -> bool:
-    """Split one direct price across identical, independent CPU rows.
-
-    Update competition.original in place. Return True if the caller must
-    recompute the offers and use the new prices for the gate recheck.
-    """
+) -> Iterator[tuple[int, bool]]:
+    """Yield each repeated group's index and whether its wave might use OpenCL."""
     context, table = competition.context, competition.table
     if (
         not isinstance(router.kernels.get("dop853"), DOP853Kernel)
@@ -479,60 +504,79 @@ def _price_repeated_endpoints(
         or len(router.names) != len(table.timeline)
         or context.prefix_opencl is not None
     ):
-        return False
+        return
 
-    # The input must be known, and a following unresolved row might join a
-    # direct chain. Already classified non-direct tails cannot join one.
-    adjacent = table.timeline[1:] == table.timeline[:-1]
-    independent_heads = np.ones(len(table.timeline), dtype=bool)
-    independent_heads[1:] &= ~adjacent
-    following = router.names[1:]
-    independent_heads[:-1] &= ~adjacent | ((following != "") & (following != "dop853"))
-
+    independent_heads = independent_direct_heads(table, router.names)
     backend = context.opencl
-    possible_gpu_rows = None
     dimension = context.source.initial_density.shape[0]
-    gate_keys = competition.gate_keys(offers)
-    changed = False
     repeated = _repeated_endpoints(
-        router, competition, offers, rows, common, independent_heads
+        router, competition, offers, common, independent_heads
     )
-    for offer in repeated:
+    if not repeated:
+        return
+    # Legacy RWA may have broken a potential direct chain since the first bid.
+    possible_gpu_rows = (
+        possible_opencl_rows(router.geometry, router.names, dimension)
+        if backend is not None
+        else np.empty(0, dtype=np.int64)
+    )
+    for index in repeated:
+        members = offers[index].group.rows
+        if backend is None or not np.any(np.isin(members, possible_gpu_rows)):
+            yield index, False
+            continue
+        # Other independent heads already routed to direct must join this
+        # first wave. Any undecided peer makes its price uncertain.
+        peers = np.setdiff1d(possible_gpu_rows, members)
+        uncertain = not np.all(
+            independent_heads[peers] & (router.names[peers] == "dop853")
+        )
+        yield (
+            index,
+            backend.forced
+            or uncertain
+            or opencl_preferred(
+                table,
+                possible_gpu_rows,
+                dimension,
+                context.workers,
+                budget=context.budget,
+                dp54=context.opencl_dp54,
+            ),
+        )
+
+
+def _price_repeated_endpoints(
+    router: "Classifier",
+    competition: _Competition,
+    offers: dict[int, _Offer],
+    common: NDArray[np.int64],
+) -> bool:
+    """Split one direct price across identical, independent CPU rows.
+
+    Update competition.original in place. Return True if the caller must
+    recompute the offers and use the new prices for the gate recheck.
+    """
+    context = competition.context
+    backend = context.opencl
+    gate_keys = competition.gate_keys(offers.values())
+    changed = False
+    for index, gpu_possible in _repeated_endpoint_waves(
+        router, competition, offers, common
+    ):
+        offer = offers[index]
         members = offer.group.rows
-        if backend is not None:
-            if possible_gpu_rows is None:
-                # Legacy RWA may just have broken a potential direct chain.
-                possible_gpu_rows = possible_opencl_rows(
-                    router.geometry, router.names, dimension, budget=context.budget
-                )
-            # Other independent heads already routed to direct must join
-            # this first wave. Any undecided peer makes its price uncertain.
-            peers = np.setdiff1d(possible_gpu_rows, members)
-            if np.any(np.isin(members, possible_gpu_rows)) and (
-                backend.forced
-                or not np.all(
-                    independent_heads[peers] & (router.names[peers] == "dop853")
-                )
-                or opencl_preferred(
-                    table,
-                    possible_gpu_rows,
-                    dimension,
-                    context.workers,
-                    budget=context.budget,
-                    dp54=context.opencl_dp54,
-                )
+        if gpu_possible and backend is not None:
+            # Only check availability if the discount could change a bid.
+            gate_bid = any(competition.keys[r] in gate_keys for r in members)
+            if not gate_bid and (
+                not offer.rwa_beats_original
+                or offer.rwa_seconds < competition.original[members[0]]
             ):
-                # Other ready rows may tip the wave to GPU. Only check device
-                # availability if a CPU discount can change an RWA or gate bid.
-                gate_bid = any(competition.keys[r] in gate_keys for r in members)
-                if not gate_bid and (
-                    not offer.rwa_beats_original
-                    or sampled_rwa_cpu_seconds(table, offer.group, context)
-                    < competition.original[members[0]]
-                ):
-                    continue
-                if backend.candidate(dimension, dp54=context.opencl_dp54) is not None:
-                    continue
+                continue
+            dimension = context.source.initial_density.shape[0]
+            if backend.candidate(dimension, dp54=context.opencl_dp54) is not None:
+                continue
         # Splitting one price preserves both group and per-key build comparisons.
         competition.original[list(members)] /= len(members)
         changed = True
@@ -582,7 +626,7 @@ def route_sampled(
         ),
     )
     original, common, refused_common = _original_prices(router, table, context, quoted)
-    competition = _Competition(table, context, keys, selected, original)
+    competition = _Competition(table, context, keys, selected, original, rows + offset)
     competition, offers = _shared_offers(competition, admission, relevant, set())
     suffix_gpu = _prefix_gpu_groups(router, competition, offers, common, outside, rwa)
     legacy = (
@@ -590,8 +634,8 @@ def route_sampled(
     )
     legacy_mask = np.isin(admission.by_row[rows + offset], tuple(legacy))
     _legacy_route(router, table, rows[legacy_mask], rwa, direct)
-    cpu_offers = [offer for i, offer in offers.items() if i not in legacy]
-    repriced = _price_repeated_endpoints(router, competition, cpu_offers, rows, common)
+    cpu_offers = {i: offer for i, offer in offers.items() if i not in legacy}
+    repriced = _price_repeated_endpoints(router, competition, cpu_offers, common)
     if legacy or repriced:
         competition, offers = _shared_offers(competition, admission, relevant, legacy)
     shared_rows = rows[~legacy_mask]

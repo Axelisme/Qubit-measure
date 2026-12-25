@@ -234,12 +234,14 @@ def test_duplicate_cpu_wave_does_not_probe_an_uncompetitive_device(
     assert not events
 
 
+@pytest.mark.parametrize(("count", "knots", "workers"), [(41, 3, 4), (33, 400, 5)])
 def test_pinned_direct_peer_participates_in_the_first_cpu_wave(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, count: int, knots: int, workers: int
 ) -> None:
-    _stub_device(monkeypatch, available=True)
-    case = _sampled_pair(accuracy_case("joint_gate_inventory"), 41, 100.0, 3)
-    # One other phase, same gate key. All 41 endpoints fit in a CPU wave.
+    events = _stub_device(monkeypatch, available=True, execute=True)
+    case = _sampled_pair(accuracy_case("joint_gate_inventory"), count, 100.0, knots)
+    # The last phase is pinned. At 33 rows it adds a second GPU batch,
+    # flipping a GPU-competitive group to a CPU wave.
     tracks = tuple(
         replace(
             track,
@@ -251,7 +253,7 @@ def test_pinned_direct_peer_participates_in_the_first_cpu_wave(
     )
     batch = replace(case.batch, tracks=tracks)
     pin = routing.RowKey(0, int(batch.points[-1]), 0)
-    with closing(case.source), closing(Engine(4, backend="auto")) as engine:
+    with closing(case.source), closing(Engine(workers, backend="auto")) as engine:
         result = routing.evolve(
             engine,
             case.source,
@@ -260,7 +262,8 @@ def test_pinned_direct_peer_participates_in_the_first_cpu_wave(
             routes={pin: routing.Use("dop853")},
             telemetry=True,
         )
-    assert result.paths.segments_by_kernel == {"dop853": 41}
+    assert result.paths.segments_by_kernel == {"dop853": count}
+    assert "compile" not in events
     direct = result.paths.routing["dop853"]
     assert direct.dp54_rows + direct.dop853_rows == 2
     assert direct.opencl_rows == 0

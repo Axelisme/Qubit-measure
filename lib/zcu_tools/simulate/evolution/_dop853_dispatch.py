@@ -86,20 +86,64 @@ def opencl_rows(
     return _supported_endpoints(table, plan.frame == "interaction", dimension)
 
 
+def _chain_edges(
+    table: SegmentTable, rows: NDArray[np.int64], selected: NDArray[np.bool_]
+) -> NDArray[np.bool_]:
+    """Mark consecutive, contiguous pairs selected for the same direct family."""
+    previous, following = rows[:-1], rows[1:]
+    return (
+        selected[:-1]
+        & selected[1:]
+        & (following == previous + 1)
+        & (table.timeline[previous] == table.timeline[following])
+        & (
+            np.abs(
+                table.start_ns[following]
+                - (table.start_ns[previous] + table.duration_ns[previous])
+            )
+            <= 1e-9
+        )
+    )
+
+
+def _chain_members(edges: NDArray[np.bool_]) -> NDArray[np.bool_]:
+    """Mark both endpoints of every chain edge in a nonempty row selection."""
+    return np.r_[edges, False] | np.r_[False, edges]
+
+
+def independent_direct_heads(
+    table: SegmentTable, names: NDArray[np.str_]
+) -> NDArray[np.bool_]:
+    """Mark timeline heads that cannot join a following DOP853 segment.
+
+    Supply the complete table and row-aligned family names. Count undecided
+    neighbors (empty names) as potential direct continuations.
+    """
+    rows = np.arange(len(names), dtype=np.int64)
+    possible = (names == "") | (names == "dop853")
+    heads = possible.copy()
+    heads[1:] &= table.timeline[1:] != table.timeline[:-1]
+    heads[:-1] &= ~_chain_edges(table, rows, possible)
+    return heads
+
+
 def possible_opencl_rows(
-    geometry: Geometry, names: NDArray[np.str_], dimension: int, *, budget: float
+    geometry: Geometry, names: NDArray[np.str_], dimension: int
 ) -> NDArray[np.int64]:
     """Bound OpenCL competitors before all families have been selected.
 
     Supply the complete geometry, row-aligned family names (empty for
-    undecided or consumed rows) and the evolve's dimension and budget.
+    undecided or consumed rows) and the evolve's dimension.
     Return sorted global IDs of pending, supported rows outside fixed
     direct chains. Undecided neighbors may still take other routes.
     No device is queried.
     """
     table = geometry.table
-    _, chain = direct_plans(table, names, budget=budget)
-    candidates = geometry.pending & ((names == "") | (names == "dop853")) & (chain < 0)
+    rows = np.arange(len(names), dtype=np.int64)
+    direct = names == "dop853"
+    candidates = geometry.pending & ((names == "") | direct)
+    if direct.any():
+        candidates &= ~_chain_members(_chain_edges(table, rows, direct))
     supported = _supported_endpoints(table, candidates, dimension)
     if supported is None:
         return np.empty(0, dtype=np.int64)
@@ -310,21 +354,8 @@ def direct_plans(
         selected = names == name
         if not np.any(selected):
             continue
-        previous, following = rows[:-1], rows[1:]
-        edges = (
-            selected[:-1]
-            & selected[1:]
-            & (following == previous + 1)
-            & (table.timeline[previous] == table.timeline[following])
-            & (
-                np.abs(
-                    table.start_ns[following]
-                    - (table.start_ns[previous] + table.duration_ns[previous])
-                )
-                <= 1e-9
-            )
-        )
-        members = np.r_[edges, False] | np.r_[False, edges]
+        edges = _chain_edges(table, rows, selected)
+        members = _chain_members(edges)
         starts = rows.copy()
         starts[1:][edges] = 0
         ids = np.maximum.accumulate(starts)
