@@ -17,9 +17,9 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from .kernel import SegmentTable
     from .kernels._carrier_reuse import CarrierWorkspace
+    from .kernels._endpoint_reuse import EndpointReuse
     from .kernels._secular import SecularBathODEReuse
     from .kernels._single_tone_bath import ConstantSectorReuse
-    from .kernels.dop853 import DirectEndpointReuse
 
 import numpy as np
 
@@ -329,7 +329,7 @@ class WorkPlan:
         self._carrier_workspace: CarrierWorkspace | None = None
         self._single_tone_sectors: ConstantSectorReuse | None = None
         self._full_secular_baths: SecularBathODEReuse | None = None
-        self._direct_endpoints: DirectEndpointReuse | None = None
+        self._endpoints: EndpointReuse | None = None
         self._published: set[str] = set()
         self._gain_groups: tuple[GainGroupPlan, ...] = ()
         self._cf4_carrier_groups: tuple[CF4CarrierGroupPlan, ...] = ()
@@ -398,20 +398,18 @@ class WorkPlan:
                 self._single_tone_sectors = ConstantSectorReuse()
             return self._single_tone_sectors
 
-    def direct_endpoints(self) -> DirectEndpointReuse:
-        """Share independent CPU endpoints until close.
+    def endpoints(self) -> EndpointReuse:
+        """Coordinate CPU endpoints for this evolve, or raise RuntimeError after close.
 
-        Raise RuntimeError if closed or constructed without a complete table.
+        Without a complete table the coordinator passes every row through.
         """
-        from .kernels.dop853 import DirectEndpointReuse
+        from .kernels._endpoint_reuse import EndpointReuse
 
         with self._lock:
             self._require_open()
-            if self._complete_table is None:
-                raise RuntimeError("endpoint reuse requires complete geometry")
-            if self._direct_endpoints is None:
-                self._direct_endpoints = DirectEndpointReuse(self._complete_table)
-            return self._direct_endpoints
+            if self._endpoints is None:
+                self._endpoints = EndpointReuse(self._complete_table)
+            return self._endpoints
 
     def full_secular_baths(self) -> SecularBathODEReuse:
         """Borrow bounded exact full-bath reuse until this evolve closes."""
@@ -499,9 +497,9 @@ class WorkPlan:
             self._carrier_workspace = None
             self._single_tone_sectors = None
             self._full_secular_baths = None
-            if self._direct_endpoints is not None:
-                self._direct_endpoints.close()
-                self._direct_endpoints = None
+            if self._endpoints is not None:
+                self._endpoints.close()
+                self._endpoints = None
             self._complete_table = None
             self.products = None
             self._published.clear()

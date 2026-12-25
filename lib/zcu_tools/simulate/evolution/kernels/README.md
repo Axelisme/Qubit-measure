@@ -97,8 +97,6 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 
 `dop853` 選路後，同一次 evolve 內的獨立 CPU 列可跨批共用端點。只有同一 ModelSource 的 level、位移、時間、作用中的驅動與包絡切片、段首 density、積分法和誤差預算都相同才共用。點號不同不影響判等。Chain、OpenCL 和試算仍各自執行。[計數](../README.md#routing-telemetry)保留每個邏輯列，只計一次實際積分。
 
-[`DirectEndpointReuse`](dop853.py) 只為完整表中重複的幾何暫存輸入與端點。同一幾何出現 `N` 列時，最多暫存 `N−1` 組。每組的輸入和端點合計 `32·M²` bytes，`M` 是模型維度。最後一列取用後就移除該幾何，未用完的組隨 [WorkPlan](#workplan-與準備壽命) 釋放。積分失敗時，等候者回報原批的錯誤位置，整次 evolve 不交出部分結果。
-
 [`dop853.advance_endpoints`](dop853.py)實作完整 drive，不做 RWA。固定 flux `dop853`、`t6`、period 的 direct tails 及 sampled RWA probes 共用這個入口。`dop853` 無可分離精度 guard；要有 model ports，完整 collapse operators 另受[固定 flux 與 CPU 的限制](../README.md#public-entry-points)。[`T6Kernel`](t6.py)要求一個 unity envelope，不限強度；在 H0-rotating frame 積分，不修輸出、不重試。鍵含 level、shift、port、signed carrier、signed gain、duration；phase 與 start 只在 apply 用。理由見 [t6 裁定](../README.md#t6-只保留-direct)。
 
 [`advance_endpoints`、`cpu_dp54_rows`](dop853.py)定義 DOP853 的局部 rtol `min(1e-4,0.03B)`、atol `min(1e-6,0.0003B)` 及 lab-frame chain 的 bare-phase cap。僅 `dop853` 的 CPU row 無顯式跳躍、`d ≤ 10 µs`、`B ≥ 1e-3` 才用 DP5(4)，兩容差各除以三。`t6`、period fractional direct tails、`flux_dop853` 仍用 DOP853。兩個 CPU tableau 和 [flux direct](flux_dop853.py)在作用中的控制／flux knots 停步並重設初步長，[interval owner](_dop853_intervals.py)保留原座標的兩端和相位；`nextafter` 的橋接間隔只限制該區間，不壓縮整段步長。[OpenCL](../README.md#gpu-backend)有另外的裝置選擇和適用條件。
@@ -121,6 +119,12 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 準備鍵跟著數值依賴走。會使用合併 drive 的產品以虛擬 port 識別本次 recipe；常數雙音 RWA 按本次 evolve 的 recipe digest 計用量，不用虛擬 port 號碼。Model-only `dop853`／`flux_dop853` 準備不依 recipe，apply 才選 active ports。跨 timeline 共用鍵先解 guard、集中準備；一般 local keys 隨 worker 逐 timeline 釋放，在 apply wave 才準備一次性鍵。`multitone_gate` 鍵產品到 evolve 結束才退役。完整分類只有 `t4` 和 `shaped_sambe` 且無延後列時，[排程器](../_schedule.py)可按 chunk 批次準備靜態鍵；預設至少每 worker 兩條 timeline、平均每條至少 64 rows，明示 `chunks_per_worker` 則保持 streaming。批次準備的靜態圖要留 `24·M²·K` bytes，`K` 為本 chunk 的相異 local keys，`M` 是模型維度。這不改鍵、路由或數值順序。
 
 [`SampledRWAProbeMemo`](../_probe_memo.py)是 caller 借用的有界 memo，只留 exact sampled multitone probe 的差值／判定，含 active drive matrices、同浴群組的端點和複數線振幅，不把虛擬 port 重新編號當物理相同。[FTF〈Preparation 的壽命〉](../../../simulators/ftf/environment/README.md#preparation-的壽命)界定可借用到何時。借用不保存挑選的 spot 或整群放行；查詢不借 memo。跨呼叫另有 [caller 精確重用檢查](../README.md#evolve-local-preparations-and-caller-reuse)，兩者都不使 Engine 保存演化結果。跨輸入的等價與資料所有權見 [ADR-0078〈preparation lifetime〉](../../../../../docs/adr/0078-evolution-module-boundary.md#損耗漂移下的結構與-preparation-lifetime)。
+
+### 獨立端點
+
+[`EndpointReuse`](_endpoint_reuse.py) 協調同一次 evolve 的 `dop853` 獨立 CPU 積分與 `shaped_sambe` 播放。兩個 family 不互借結果。[Direct 積分](#direct-積分)只比實際播放的包絡範圍。Sambe 除了模型、位移、時間、驅動、段首 density 和預算，還比完整包絡、準備鍵和每週期分段數。載頻插值網格由當次 WorkPlan 固定。各列照常執行 guard，邏輯列數不變。
+
+只有完整表中重複的幾何會暫存輸入與端點。同一幾何出現 `N` 列時，最多暫存 `N−1` 組。每組的輸入和端點合計 `32·M²` bytes，`M` 是模型維度。最後一列取用後就移除該幾何，未用完的組隨 WorkPlan 釋放。計算失敗時，等候者回報原批的錯誤位置，整次 evolve 不交出部分結果。
 
 ### Facts 與演算法分組
 

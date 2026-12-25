@@ -21,6 +21,8 @@ from zcu_tools.simulate.evolution import (
 )
 from zcu_tools.simulate.evolution.kernels import shaped_sambe
 
+from .contract.accuracy_cases import linear_case
+
 
 def _triangle_track(
     starts: NDArray[np.float64], durations: NDArray[np.float64], frequency: float = 2.0
@@ -44,6 +46,43 @@ def _triangle_track(
         np.arange(count),
         np.ones(count, dtype=bool),
     )
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_sambe_shares_only_identical_playback_within_one_evolve(workers: int) -> None:
+    case = linear_case(shaped=True)
+    initial = np.stack([case.source.initial_density] * 2)
+    # Two phases use the same preparation. Only one changes its input state.
+    batch = replace(case.batch, start_ns=np.zeros(2), initial_densities=initial)
+    changed = initial.copy()
+    changed[0] = np.diag([0.0, 1.0])
+    other = replace(batch, points=batch.points + 2, initial_densities=changed)
+    repeat = replace(batch, points=batch.points + 4)
+    families = ("shaped_sambe",)
+    with (
+        closing(case.source),
+        closing(Engine(workers, chunks_per_worker=3, backend="cpu")) as engine,
+    ):
+        expected = np.concatenate(
+            [
+                routing.evolve(
+                    engine, case.source, (part,), families=families
+                ).densities
+                for part in (batch, other, repeat)
+            ]
+        )
+        # Telemetry counts logical rows, not physical period playback.
+        with patch.object(shaped_sambe, "periods", wraps=shaped_sambe.periods) as play:
+            result = routing.evolve(
+                engine,
+                case.source,
+                (batch, other, repeat),
+                families=families,
+                telemetry=True,
+            )
+    assert result.paths.segments_by_kernel == {"shaped_sambe": 6}
+    np.testing.assert_array_equal(result.densities, expected)
+    assert sum(len(call.args[0]) for call in play.call_args_list) == 3
 
 
 def test_period_reuse_requires_equal_bath_and_live_environment_scope() -> None:
