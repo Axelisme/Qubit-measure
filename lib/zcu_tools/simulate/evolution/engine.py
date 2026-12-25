@@ -9,7 +9,6 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from hashlib import sha256
 from threading import Lock
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, overload
@@ -21,7 +20,7 @@ if TYPE_CHECKING:
 import numpy as np
 from numpy.typing import NDArray
 
-from ._envelope import sample_values
+from ._envelope import envelope_identity, sample_values
 from ._timeline_selection import select_points
 from ._validation import density, integers, owned, shape
 from .drive_timing import DriveTiming, elapsed_from_reference_ns
@@ -82,12 +81,11 @@ class EnvelopeSpec:
                 raise ValueError("sampled envelope times must be increasing")
         elif len(samples):
             raise ValueError("constant envelopes cannot contain samples")
-        digest = sha256(self.kind.encode("ascii"))
-        digest.update(samples.astype("<c16").tobytes())
-        digest.update(times.astype("<f8").tobytes())
         object.__setattr__(self, "samples", samples)
         object.__setattr__(self, "sample_ns", times)
-        object.__setattr__(self, "identity", digest.hexdigest())
+        object.__setattr__(
+            self, "identity", envelope_identity(self.kind, samples, times)
+        )
 
     def values(self, local_ns: NDArray[np.float64]) -> NDArray[np.complex128]:
         """Evaluate finite nonnegative pulse-local times, retaining input shape.

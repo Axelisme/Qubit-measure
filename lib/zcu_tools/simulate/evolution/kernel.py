@@ -405,6 +405,18 @@ class KernelContext:
         return transform_density(density, dc.eigenvectors, target.eigenvectors)
 
 
+class SharedApplyFailure(RuntimeError):
+    """A failed batch prevented a different batch from obtaining its endpoint.
+
+    producer_row is the first global row of the producing apply, the same
+    diagnostic location the scheduler would use for the original error.
+    """
+
+    def __init__(self, producer_row: int, message: str) -> None:
+        super().__init__(message)
+        self.producer_row = producer_row
+
+
 @dataclass(frozen=True)
 class ApplyContext:
     """Evolve-level inputs that every apply call of one kernel family shares.

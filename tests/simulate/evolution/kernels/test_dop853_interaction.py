@@ -14,8 +14,12 @@ from zcu_tools.simulate.evolution import (
     ModelSource,
     TimelineBatch,
 )
-from zcu_tools.simulate.evolution.kernel import KernelContext, SegmentTable
-from zcu_tools.simulate.evolution.kernels.dop853 import DOP853Kernel
+from zcu_tools.simulate.evolution.kernel import (
+    ApplyContext,
+    KernelContext,
+    SegmentTable,
+)
+from zcu_tools.simulate.evolution.kernels.dop853 import DOP853Kernel, DOP853Plan
 from zcu_tools.simulate.evolution.workplan import WorkPlan
 
 from tests.simulate.evolution._engine import batch, track
@@ -61,7 +65,9 @@ def common_controls() -> KernelCase:
     return KernelCase(DOP853Kernel(), source, table, states)
 
 
-def evolve_rows(case: KernelCase, rows: np.ndarray) -> np.ndarray:
+def evolve_rows(
+    case: KernelCase, rows: np.ndarray, context: ApplyContext | None = None
+) -> np.ndarray:
     keys, first, inverse = np.unique(
         case.kernel.prepare_keys(
             case.table, rows, KernelContext(case.source, case.budget, WorkPlan())
@@ -82,7 +88,7 @@ def evolve_rows(case: KernelCase, rows: np.ndarray) -> np.ndarray:
         case.table,
         rows,
         actual,
-        kernel_context(case.kernel.name, case.table, case.budget),
+        context or kernel_context(case.kernel.name, case.table, case.budget),
     )
     assert not expect_exceeded_mask(mask).any()
     return actual
@@ -108,6 +114,51 @@ def test_row_order_and_apply_partition_preserve_endpoints() -> None:
     singles = np.concatenate([evolve_rows(case, np.array([row])) for row in rows])
     for result in (actual, split, singles):
         np.testing.assert_array_equal(result, expected)
+
+
+def test_shared_failure_identifies_producing_batch_and_permits_retry() -> None:
+    case = common_controls()
+    # Row 0 overflows. Rows 1 and 2 have the same solvable initial value problem.
+    table = replace(
+        case.table,
+        start_ns=np.zeros(6),
+        tone_amplitude=np.array([np.finfo(float).max, 0.3, 0.3, 0.3, 0.3, 0.3])[
+            :, None
+        ],
+    )
+    case = replace(case, table=table)
+    context = case.context(np.arange(6))
+    with closing(case.source), closing(WorkPlan(complete_table=table)) as work:
+        shared = replace(context, work_plan=work)
+        with pytest.raises(RuntimeError, match="nonfinite"):
+            evolve_rows(case, np.array([0, 1]), shared)
+        with pytest.raises(RuntimeError, match="nonfinite") as waiter:
+            evolve_rows(case, np.array([2]), shared)
+        assert getattr(waiter.value, "producer_row", None) == 0
+
+        with closing(WorkPlan(complete_table=table)) as retry:
+            actual = evolve_rows(
+                case, np.array([1, 2]), replace(context, work_plan=retry)
+            )
+        np.testing.assert_array_equal(actual, evolve_rows(case, np.array([1, 2])))
+
+
+def test_endpoint_settings_separate_tableaux_and_budgets() -> None:
+    case = common_controls()
+    table = replace(
+        case.table, start_ns=np.zeros(6), tone_amplitude=np.full((6, 1), 0.3)
+    )
+    case = replace(case, table=table)
+    plan = DOP853Plan(np.full(6, "interaction"), np.full(6, -1), np.arange(6) == 2)
+    # Hold geometry and density fixed; change only the tableau, then only budget.
+    settings = ((1, 1e-3), (2, 1e-3), (3, 1e-8))
+    with closing(case.source), closing(WorkPlan(complete_table=table)) as work:
+        for row, budget in settings:
+            rows = np.array([row])
+            context = ApplyContext(budget, plan)
+            expected = evolve_rows(case, rows, context)
+            actual = evolve_rows(case, rows, replace(context, work_plan=work))
+            np.testing.assert_array_equal(actual, expected)
 
 
 def test_different_playback_keys_remain_independent() -> None:
