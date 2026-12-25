@@ -1,9 +1,28 @@
-"""Shared complex envelope interpolation for Python and numba consumers."""
+"""Shared complex envelope identity and interpolation for Python and numba."""
+
+from hashlib import sha256
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
 
 from ..compilation import warmup_njit
+
+
+def envelope_identity(
+    kind: Literal["constant", "sampled"],
+    samples: NDArray[np.complex128],
+    times: NDArray[np.float64],
+) -> str:
+    """Hash a validated envelope or an aligned slice with pulse-local times.
+
+    Return the same SHA256 hex digest for identical contents on either byte
+    order. The caller supplies empty vectors for a constant envelope.
+    """
+    digest = sha256(kind.encode("ascii"))
+    digest.update(samples.astype("<c16", copy=False).tobytes())
+    digest.update(times.astype("<f8", copy=False).tobytes())
+    return digest.hexdigest()
 
 
 @warmup_njit(

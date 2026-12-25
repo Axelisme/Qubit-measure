@@ -97,7 +97,7 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 
 `dop853` 選路後，同一次 evolve 內的獨立 CPU 列可跨批共用端點。只有同一 ModelSource 的 level、位移、時間、作用中的驅動與包絡切片、段首 density、積分法和誤差預算都相同才共用。點號不同不影響判等。Chain、OpenCL 和試算仍各自執行。[計數](../README.md#routing-telemetry)保留每個邏輯列，只計一次實際積分。
 
-[`DirectEndpointReuse`](dop853.py) 只為完整表中重複的幾何暫存輸入與端點。最後一個可能使用的列取用後就移除該組，未用完的組隨 [WorkPlan](#workplan-與準備壽命) 釋放。各 worker 先交出本批負責的所有端點，再等其他批的結果，避免互等。積分失敗會通知等候者，不交出部分結果。
+[`DirectEndpointReuse`](dop853.py) 只為完整表中重複的幾何暫存輸入與端點。同一幾何出現 `N` 列時，最多暫存 `N−1` 組。每組的輸入和端點合計 `32·M²` bytes，`M` 是模型維度。最後一列取用後就移除該幾何，未用完的組隨 [WorkPlan](#workplan-與準備壽命) 釋放。積分失敗時，等候者回報原批的錯誤位置，整次 evolve 不交出部分結果。
 
 [`dop853.advance_endpoints`](dop853.py)實作完整 drive，不做 RWA。固定 flux `dop853`、`t6`、period 的 direct tails 及 sampled RWA probes 共用這個入口。`dop853` 無可分離精度 guard；要有 model ports，完整 collapse operators 另受[固定 flux 與 CPU 的限制](../README.md#public-entry-points)。[`T6Kernel`](t6.py)要求一個 unity envelope，不限強度；在 H0-rotating frame 積分，不修輸出、不重試。鍵含 level、shift、port、signed carrier、signed gain、duration；phase 與 start 只在 apply 用。理由見 [t6 裁定](../README.md#t6-只保留-direct)。
 

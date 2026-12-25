@@ -30,6 +30,7 @@ from .kernel import (
     Prepared,
     RowPlan,
     SegmentTable,
+    SharedApplyFailure,
 )
 from .state import transform_density
 
@@ -836,9 +837,10 @@ class _Chunk:
                         play_after_refusal=play_after_refusal,
                     ),
                 )
-        except RuntimeError as error:
-            point = schedule.geometry.points[self.table.timeline[rows[0]]]
-            raise RuntimeError(f"point {point} segment {rows[0]}: {error}") from error
+        except RuntimeError as exc:
+            row = exc.producer_row if isinstance(exc, SharedApplyFailure) else rows[0]
+            point = schedule.geometry.points[self.table.timeline[row]]
+            raise RuntimeError(f"point {point} segment {row}: {exc}") from exc
         capture = schedule.selector.capture
         if capture is not None:
             capture.gate_plays(

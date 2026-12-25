@@ -11,7 +11,14 @@ from numba import types
 from numpy.typing import NDArray
 
 from ...compilation import warmup_njit
-from ..kernel import ApplyContext, KernelContext, Prepared, SegmentTable
+from .._envelope import envelope_identity
+from ..kernel import (
+    ApplyContext,
+    KernelContext,
+    Prepared,
+    SegmentTable,
+    SharedApplyFailure,
+)
 from ..secular import SecularModel
 from ._dop853 import DP54_MIN_BUDGET, tolerances
 from ._dop853 import TOLERANCES_TYPE as TOLERANCES_TYPE
@@ -368,6 +375,23 @@ def _run_interaction(data, chain_rows, states, controls):
                 states[index, i, j] *= phases[i] * phases[j].conjugate()
 
 
+def _played_envelope(table: SegmentTable, row: int, tone: int) -> bytes:
+    envelope = table.envelopes[table.tone_envelope[row, tone]]
+    times = envelope.sample_ns
+    if not len(times):
+        return envelope.identity.encode("ascii")
+    start = table.tone_envelope_offset_ns[row, tone]
+    end = start + table.duration_ns[row]
+    # Include interpolation neighbors, but not samples beyond exact knots.
+    first = max(0, int(times.searchsorted(start, side="right")) - 1)
+    stop = min(len(times), int(times.searchsorted(end, side="left")) + 1)
+    if first == 0 and stop == len(times):
+        return envelope.identity.encode("ascii")
+    return envelope_identity(
+        envelope.kind, envelope.samples[first:stop], times[first:stop]
+    ).encode("ascii")
+
+
 def _endpoint_geometry(table: SegmentTable, row: int) -> tuple[bytes, ...]:
     """Identify exact controls and the model within one evolve's ModelSource."""
     tones = slice(0, int(table.tones[row]))
@@ -381,10 +405,7 @@ def _endpoint_geometry(table: SegmentTable, row: int) -> tuple[bytes, ...]:
         table.tone_amplitude[row, tones].tobytes(),
         table.tone_theta_rad[row, tones].tobytes(),
         table.tone_envelope_offset_ns[row, tones].tobytes(),
-        *(
-            table.envelopes[i].identity.encode("ascii")
-            for i in table.tone_envelope[row, tones]
-        ),
+        *(_played_envelope(table, row, tone) for tone in range(int(table.tones[row]))),
     )
 
 
@@ -408,6 +429,11 @@ class DirectEndpointReuse:
         self._repeated = bool(self._remaining)
         self._results: dict[tuple[bytes, ...], dict[_StateKey, _Endpoint]] = {}
         self._lock = Lock()
+
+    def close(self) -> None:
+        """Drop input keys and endpoints after workers drain, even on failure."""
+        self._results.clear()
+        self._remaining.clear()
 
     def _claim(
         self,
@@ -447,12 +473,13 @@ class DirectEndpointReuse:
         """Write endpoints in caller order and return rows actually integrated.
 
         Use the same inputs as advance_endpoints, with the table for these
-        rows. Chain members always run. A producer failure reaches all waiters.
+        rows. Chain members always run. On failure states may be partly
+        updated and must be discarded. A numerical failure reaches waiters
+        as SharedApplyFailure with the producing batch's first row.
         """
         rows = row_models[0]
         if not self._repeated:
-            advance_endpoints(data, row_models, states, budget, plan)
-            return rows
+            return _advance_representatives(data, row_models, states, budget, plan)
         owners: dict[int, _Endpoint] = {}
         adopters: dict[int, _Endpoint] = {}
         try:
@@ -474,16 +501,26 @@ class DirectEndpointReuse:
             )
             # Publish every owned result before waiting: two workers may each
             # own a different row needed by the other worker's batch.
-            for i, future in owners.items():
-                future.set_result(states[i].copy())
+            for i in owners:
+                owners[i].set_result(states[i].copy())
+            for i in adopters:
+                states[i] = adopters[i].result()
+            return solved
         except BaseException as error:
-            for future in owners.values():
-                if not future.done():
-                    future.set_exception(error)
+            for i in owners:
+                if not owners[i].done():
+                    failure = (
+                        SharedApplyFailure(int(rows[0]), str(error))
+                        if isinstance(error, RuntimeError)
+                        else error
+                    )
+                    owners[i].set_exception(failure)
             raise
-        for i, future in adopters.items():
-            states[i] = future.result()
-        return solved
+        finally:
+            # An exception traceback can keep this frame alive beyond close.
+            shared = None
+            owners.clear()
+            adopters.clear()
 
 
 def _advance_representatives(
@@ -492,7 +529,7 @@ def _advance_representatives(
     states: NDArray[np.complex128],
     budget: float,
     plan: DOP853Plan,
-    adopters: dict[int, _Endpoint],
+    adopters: dict[int, _Endpoint] | None = None,
 ) -> NDArray[np.int64]:
     rows, key_index = row_models
     if not adopters:
@@ -653,9 +690,9 @@ class DOP853Kernel:
         Within one evolve, independent CPU rows with identical inputs share
         one solve. Every row receives its endpoint; CPU tableau counters count
         only solves, not copies. No adaptive history carries between intervals,
-        rows or calls. Row order
-        and worker/apply partition do not change an independent row's numerical
-        path, including mixed IP/lab calls. Every row in a touching chain retains the lab-frame
+        rows or calls. Row order and worker/apply partition do not change an
+        independent row's numerical path, including mixed IP/lab calls.
+        Every row in a touching chain retains the lab-frame
         runner, with local tolerances capped by budget divided by accumulated
         bare spectral phase. This prevents local GHz integration error from
         becoming a biased waiting frequency. Dispatch fixes
@@ -668,7 +705,8 @@ class DOP853Kernel:
         invalid state/index shapes or prepared indices, or absent ports.
         Raises TypeError for another family's CPU plan. RuntimeError
         signals a numerical or OpenCL execution failure; earlier rows may have
-        advanced. A context with an OpenCL runner accepts only pre-admitted
+        advanced. A shared failure identifies the producing batch with
+        SharedApplyFailure. A context with an OpenCL runner accepts only pre-admitted
         independent rows. OpenCL endpoints are symmetrized and normalized; CPU
         endpoints are unmodified. Neither clips.
 
@@ -724,8 +762,7 @@ def _advance_cpu(
 ) -> NDArray[np.int64]:
     complete = context.work_plan.complete_table
     if complete is None or len(complete.timeline) < 2:
-        advance_endpoints(data, row_models, states, context.budget, plan)
-        return row_models[0]
+        return _advance_representatives(data, row_models, states, context.budget, plan)
     return context.work_plan.direct_endpoints().advance(
         data, table, row_models, states, context.budget, plan
     )

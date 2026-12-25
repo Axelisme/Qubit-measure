@@ -399,7 +399,10 @@ class WorkPlan:
             return self._single_tone_sectors
 
     def direct_endpoints(self) -> DirectEndpointReuse:
-        """Share independent CPU endpoints until close; require complete geometry."""
+        """Share independent CPU endpoints until close.
+
+        Raise RuntimeError if closed or constructed without a complete table.
+        """
         from .kernels.dop853 import DirectEndpointReuse
 
         with self._lock:
@@ -496,7 +499,9 @@ class WorkPlan:
             self._carrier_workspace = None
             self._single_tone_sectors = None
             self._full_secular_baths = None
-            self._direct_endpoints = None
+            if self._direct_endpoints is not None:
+                self._direct_endpoints.close()
+                self._direct_endpoints = None
             self._complete_table = None
             self.products = None
             self._published.clear()
