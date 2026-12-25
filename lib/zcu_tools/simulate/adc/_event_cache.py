@@ -10,7 +10,7 @@ from numpy.typing import NDArray
 
 from .._reuse import numeric_key
 from ..rebuild import current_trace, fingerprint
-from ._raw_line import FlatModes
+from ._raw_line import RawLine
 from .model import BackgroundRoughness, ReadoutModel, RealArray, Receiver
 from .request import ReadoutPulse, SampleGrid
 
@@ -67,9 +67,16 @@ def event_key(
     tolerances: tuple[float, float],
     *,
     flat: bool,
-    modes: FlatModes | None,
+    line: RawLine | None,
 ) -> bytes | None:
-    """Identify exact table inputs or bypass custom numerical behaviour."""
+    """Identify exact table inputs or bypass custom numerical behaviour.
+
+    Pass a shared line exactly for flat chains, or get ValueError.
+    Custom inputs and shaped pulses bypass lookup before accessing the line.
+    For cacheable events a line from another model raises ValueError.
+    """
+    if flat != (line is not None):
+        raise ValueError("only flat event keys require a shared line")
     # Field values cannot describe overridden demodulation or line response.
     if type(model) is not ReadoutModel or type(model.receiver) is not Receiver:
         return None
@@ -80,8 +87,11 @@ def event_key(
         return None
     if any(type(p) is not ReadoutPulse or p.envelope is not None for p in pulses):
         return None
-    # Format 2 encodes values without recording aliasing. Keys are never decoded.
-    return numeric_key((model, pulses, grids, tolerances, flat, modes))
+    # Keep both paths' key layout and byte accounting unchanged.
+    if line is None:
+        return numeric_key((model, pulses, grids, tolerances, flat, None))
+    model_field, modes_field = line.event_fields(model)
+    return numeric_key((model_field, pulses, grids, tolerances, flat, modes_field))
 
 
 def _table_bytes(value: object) -> int:
