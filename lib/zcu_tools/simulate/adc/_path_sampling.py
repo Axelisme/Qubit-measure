@@ -376,7 +376,7 @@ def _lookup_event(
             event.grids,
             (prepared.rtol, prepared.atol),
             flat=flat,
-            modes=line.modes if line is not None else None,
+            line=line,
         )
     keyed = perf_counter() if current_trace.get() is not None else 0.0
     cached = reuse.lookup(key) if reuse is not None and key is not None else None

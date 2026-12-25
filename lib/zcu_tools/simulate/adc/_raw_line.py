@@ -93,6 +93,8 @@ class RawLine:
     def __init__(
         self, model: ReadoutModel, coupling_store: ReuseStore | None = None
     ) -> None:
+        self._model = model
+        self._event_basis_key: bytes | None = None
         self._coupling_store = coupling_store
         self.a, coupling = line_parameters(model)
         self.v = coupling.astype(np.complex128)
@@ -119,11 +121,29 @@ class RawLine:
         with self._lock:
             self._active = False
             self._coupling_store = None
+            self._event_basis_key = None
             self._driven.clear()
             self._tails.clear()
             self._tail_bytes = 0
             self._modes = None
             self._modes_ready = False
+
+    def event_basis_key(self, model: ReadoutModel) -> bytes:
+        """Encode the fixed model and modal basis for this batch's event keys.
+
+        Pass the immutable model that supplied this line or get ValueError.
+        Retired lines still encode by value but no longer retain the key.
+        """
+        if model is not self._model:
+            raise ValueError("event model does not belong to this line")
+        modes = self.modes
+        with self._lock:
+            if self._event_basis_key is None:
+                key = numeric_key((model, modes))
+                if self._active:
+                    self._event_basis_key = key
+                return key
+            return self._event_basis_key
 
     def coupling(self, omega: float) -> DrivenCoupling:
         """Return the guarded solve and safe-state mask for this rad/ns detuning."""

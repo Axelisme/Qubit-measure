@@ -19,6 +19,31 @@ _IDENTITY = SamplingIdentity(52)
 _DISTANT_NS = -(2.0**70)
 
 
+def test_flat_event_tables_follow_receiver_across_batches():
+    cache = adc.EventPlanCache(max_bytes=2**20)
+    owner = adc.RawPlanOwner(cache=cache)
+    pulse = adc.ReadoutPulse(5.0, 65.0, 0.8 + 0.2j, 6.007)
+    grid = adc.SampleGrid(np.arange(8.0, 65.0, 4.0), 6.003)
+    events = tuple(
+        adc.ReadoutEvent((replace(pulse, phase_rad=phase),), (grid,))
+        for phase in (0.2, -0.1)
+    )
+    for gain, status in ((100, "build"), (100, "hit"), (200, "build")):
+        line = model(receiver=adc.Receiver(gain=gain))
+        chain, batches = _inputs(line, events, np.array([1.0, 0, 0]))
+        prepared = adc.PreparedRawShots(chain, batches, reps=2)
+        expected = prepared.bind(_IDENTITY).materialize(2, 0)[0]
+        trace = RebuildTrace()
+        token = current_trace.set(trace)
+        try:
+            actual = owner.bind(prepared, _IDENTITY).materialize(2, 0)[0]
+        finally:
+            current_trace.reset(token)
+        assert_array_equal(actual, expected)
+        tables = [r for r in trace.events if r["product"] == "event_table"]
+        assert [r["status"] for r in tables] == [status, status]
+
+
 def test_coupling_reuse_distinguishes_line_hits_and_exact_driven_inputs():
     store = ReuseStore(2**20, owned_bytes)
     identity = SamplingIdentity(61)
