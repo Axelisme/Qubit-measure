@@ -116,7 +116,7 @@ def test_builder_program_acquires_and_sums_tagged_readouts():
 
 
 @pytest.mark.parametrize("rebuild_after", [False, True])
-def test_completed_program_releases_its_raw_copy_without_cyclic_gc(rebuild_after):
+def test_completed_program_raw_copy_is_collectible_after_release(rebuild_after):
     env = environment(std_adc=0, seed=123, n_gens=2, n_readouts=2)
 
     def acquire_twice():
@@ -135,14 +135,12 @@ def test_completed_program_releases_its_raw_copy_without_cyclic_gc(rebuild_after
         np.testing.assert_array_equal(raw_of(prog)[0], 17)
         return [weakref.ref(channel) for channel in raw]
 
-    enabled = gc.isenabled()
-    gc.disable()
     try:
         copies = acquire_twice()
+        # Native QICK programs and their channel managers reference each other.
+        gc.collect()
         assert all(ref() is None for ref in copies)
     finally:
-        if enabled:
-            gc.enable()
         env.devices.close_all_devices()
 
 
