@@ -10,9 +10,9 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._dop853_dispatch import (
-    independent_direct_heads,
+    first_opencl_candidates,
+    independent_direct_rows,
     opencl_preferred,
-    possible_opencl_rows,
 )
 from ._multitone_dispatch import gate_cost
 from ._sampled_rwa_dispatch import (
@@ -52,6 +52,7 @@ class _Competition:
     inventory: NDArray[np.int64]
     original: NDArray[np.float64]
     scope: NDArray[np.int64]  # Global rows being routed by this caller.
+    common: NDArray[np.int64]  # Global rows with a common-frame bid instead of direct.
 
     def offer(self, group: SampledGroup, uses: Counter[bytes]) -> _Offer:
         """Allocate build cost to the group in proportion to each key's uses."""
@@ -182,7 +183,6 @@ def _gpu_contenders(
     router: "Classifier",
     competition: _Competition,
     offers: dict[int, _Offer],
-    common: NDArray[np.int64],
     direct: NDArray[np.int64],
 ) -> set[int]:
     """Keep GPU bids unless a complete first wave proves a shared CPU solve."""
@@ -190,7 +190,7 @@ def _gpu_contenders(
         competition.table,
         competition.context,
         {i: offer.group for i, offer in offers.items()},
-        np.setdiff1d(direct, common),
+        np.setdiff1d(direct, competition.common),
     )
     # A pinned peer can push the first wave past the GPU batch cap even
     # when the repeated group would prefer OpenCL on its own.
@@ -198,7 +198,7 @@ def _gpu_contenders(
     if gpu_groups and backend is not None and not backend.forced:
         contenders = {i: offers[i] for i in gpu_groups}
         for index, gpu_possible in _repeated_endpoint_waves(
-            router, competition, contenders, common
+            router, competition, contenders
         ):
             if not gpu_possible:
                 gpu_groups.remove(index)
@@ -209,7 +209,6 @@ def _legacy_groups(
     router: "Classifier",
     competition: _Competition,
     offers: dict[int, _Offer],
-    common: NDArray[np.int64],
     direct: NDArray[np.int64],
     rwa: MultitoneRWAKernel,
 ) -> set[int]:
@@ -223,7 +222,7 @@ def _legacy_groups(
     if backend is None or "dop853" not in router.kernels:
         return nonoverlap
     overlapping = {i: offer for i, offer in offers.items() if i not in nonoverlap}
-    gpu_groups = _gpu_contenders(router, competition, overlapping, common, direct)
+    gpu_groups = _gpu_contenders(router, competition, overlapping, direct)
     if not gpu_groups:
         return nonoverlap
     rows = np.array(
@@ -259,7 +258,6 @@ def _prefix_gpu_groups(
     router: "Classifier",
     competition: _Competition,
     offers: dict[int, _Offer],
-    common: NDArray[np.int64],
     outside: NDArray[np.int64],
     rwa: MultitoneRWAKernel,
 ) -> set[int]:
@@ -284,7 +282,7 @@ def _prefix_gpu_groups(
         for i, offer in offers.items()
         if any(keys[row] in prefix_keys for row in offer.group.rows)
         and np.all(np.isin(offer.group.rows, quote.suffix_direct))
-        and not np.any(np.isin(offer.group.rows, common))
+        and not np.any(np.isin(offer.group.rows, competition.common))
     }
     return confirmed_gpu_sampled_groups(
         competition.table,
@@ -460,8 +458,7 @@ def _repeated_endpoints(
     router: "Classifier",
     competition: _Competition,
     offers: dict[int, _Offer],
-    common: NDArray[np.int64],
-    independent_heads: NDArray[np.bool_],
+    independent: NDArray[np.bool_],
 ) -> list[int]:
     """Find complete groups that would share one solve if executed on CPU."""
     context, table = competition.context, competition.table
@@ -475,8 +472,8 @@ def _repeated_endpoints(
         if not eligible[row]
         and not (row in router.geometry.routes and router.names[row] != "")
     }
-    eligible[common] = False
-    eligible &= independent_heads
+    eligible[competition.common] = False
+    eligible &= independent
     repeated = []
     for index, offer in offers.items():
         members = offer.group.rows
@@ -493,7 +490,6 @@ def _repeated_endpoint_waves(
     router: "Classifier",
     competition: _Competition,
     offers: dict[int, _Offer],
-    common: NDArray[np.int64],
 ) -> Iterator[tuple[int, bool]]:
     """Yield each repeated group's index and whether its wave might use OpenCL."""
     context, table = competition.context, competition.table
@@ -506,17 +502,15 @@ def _repeated_endpoint_waves(
     ):
         return
 
-    independent_heads = independent_direct_heads(table, router.names)
+    independent = independent_direct_rows(table, router.names)
     backend = context.opencl
     dimension = context.source.initial_density.shape[0]
-    repeated = _repeated_endpoints(
-        router, competition, offers, common, independent_heads
-    )
+    repeated = _repeated_endpoints(router, competition, offers, independent)
     if not repeated:
         return
     # Legacy RWA may have broken a potential direct chain since the first bid.
     possible_gpu_rows = (
-        possible_opencl_rows(router.geometry, router.names, dimension)
+        first_opencl_candidates(router.geometry, router.names, dimension)
         if backend is not None
         else np.empty(0, dtype=np.int64)
     )
@@ -525,12 +519,10 @@ def _repeated_endpoint_waves(
         if backend is None or not np.any(np.isin(members, possible_gpu_rows)):
             yield index, False
             continue
-        # Other independent heads already routed to direct must join this
-        # first wave. Any undecided peer makes its price uncertain.
+        # CPU work before a peer does not delay it to a later wave.
+        # An undecided candidate or chain makes that wave uncertain.
         peers = np.setdiff1d(possible_gpu_rows, members)
-        uncertain = not np.all(
-            independent_heads[peers] & (router.names[peers] == "dop853")
-        )
+        uncertain = not np.all(independent[peers] & (router.names[peers] == "dop853"))
         yield (
             index,
             backend.forced
@@ -550,7 +542,6 @@ def _price_repeated_endpoints(
     router: "Classifier",
     competition: _Competition,
     offers: dict[int, _Offer],
-    common: NDArray[np.int64],
 ) -> bool:
     """Split one direct price across identical, independent CPU rows.
 
@@ -561,9 +552,7 @@ def _price_repeated_endpoints(
     backend = context.opencl
     gate_keys = competition.gate_keys(offers.values())
     changed = False
-    for index, gpu_possible in _repeated_endpoint_waves(
-        router, competition, offers, common
-    ):
+    for index, gpu_possible in _repeated_endpoint_waves(router, competition, offers):
         offer = offers[index]
         members = offer.group.rows
         if gpu_possible and backend is not None:
@@ -626,16 +615,16 @@ def route_sampled(
         ),
     )
     original, common, refused_common = _original_prices(router, table, context, quoted)
-    competition = _Competition(table, context, keys, selected, original, rows + offset)
-    competition, offers = _shared_offers(competition, admission, relevant, set())
-    suffix_gpu = _prefix_gpu_groups(router, competition, offers, common, outside, rwa)
-    legacy = (
-        _legacy_groups(router, competition, offers, common, direct, rwa) | suffix_gpu
+    competition = _Competition(
+        table, context, keys, selected, original, rows + offset, common
     )
+    competition, offers = _shared_offers(competition, admission, relevant, set())
+    suffix_gpu = _prefix_gpu_groups(router, competition, offers, outside, rwa)
+    legacy = _legacy_groups(router, competition, offers, direct, rwa) | suffix_gpu
     legacy_mask = np.isin(admission.by_row[rows + offset], tuple(legacy))
     _legacy_route(router, table, rows[legacy_mask], rwa, direct)
-    cpu_offers = {i: offer for i, offer in offers.items() if i not in legacy}
-    repriced = _price_repeated_endpoints(router, competition, cpu_offers, common)
+    remaining_offers = {i: offer for i, offer in offers.items() if i not in legacy}
+    repriced = _price_repeated_endpoints(router, competition, remaining_offers)
     if legacy or repriced:
         competition, offers = _shared_offers(competition, admission, relevant, legacy)
     shared_rows = rows[~legacy_mask]

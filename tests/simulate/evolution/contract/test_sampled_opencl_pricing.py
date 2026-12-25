@@ -234,39 +234,77 @@ def test_duplicate_cpu_wave_does_not_probe_an_uncompetitive_device(
     assert not events
 
 
-@pytest.mark.parametrize(("count", "knots", "workers"), [(41, 3, 4), (33, 400, 5)])
+@pytest.mark.parametrize(
+    ("count", "knots", "workers", "idle_ns"),
+    [(41, 3, 4, 0.0), (33, 400, 5, 0.0), (33, 400, 5, 8.0)],
+)
 def test_pinned_direct_peer_participates_in_the_first_cpu_wave(
-    monkeypatch: pytest.MonkeyPatch, count: int, knots: int, workers: int
+    monkeypatch: pytest.MonkeyPatch,
+    count: int,
+    knots: int,
+    workers: int,
+    idle_ns: float,
 ) -> None:
     events = _stub_device(monkeypatch, available=True, execute=True)
     case = _sampled_pair(accuracy_case("joint_gate_inventory"), count, 100.0, knots)
     # The last phase is pinned. At 33 rows it adds a second GPU batch,
-    # flipping a GPU-competitive group to a CPU wave.
+    # even if its timeline needs to run t4 before joining the first wave.
+    last = case.batch.points == case.batch.points[-1]
+    delay = last * idle_ns
     tracks = tuple(
-        replace(
-            track,
-            phase_rad=np.where(
-                case.batch.points == case.batch.points[-1], 1.4, track.phase_rad
-            ),
-        )
+        replace(track, start_ns=delay, phase_rad=np.where(last, 1.4, track.phase_rad))
         for track in case.batch.tracks
     )
-    batch = replace(case.batch, tracks=tracks)
-    pin = routing.RowKey(0, int(batch.points[-1]), 0)
+    batch = replace(case.batch, tracks=tracks, end_ns=case.batch.end_ns + delay)
+    pin = routing.RowKey(0, int(batch.points[-1]), int(idle_ns > 0))
     with closing(case.source), closing(Engine(workers, backend="auto")) as engine:
         result = routing.evolve(
             engine,
             case.source,
             (batch,),
-            families=("multitone_gate", "multitone_rwa", "dop853"),
+            families=("multitone_gate", "multitone_rwa", "dop853", "t4"),
             routes={pin: routing.Use("dop853")},
             telemetry=True,
         )
-    assert result.paths.segments_by_kernel == {"dop853": count}
+    expected = {"dop853": count}
+    if idle_ns:
+        expected["t4"] = 1
+    assert result.paths.segments_by_kernel == expected
     assert "compile" not in events
     direct = result.paths.routing["dop853"]
     assert direct.dp54_rows + direct.dop853_rows == 2
     assert direct.opencl_rows == 0
+
+
+def test_unavailable_device_keeps_the_shared_cpu_price(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    case = _sampled_pair(accuracy_case("joint_gate_inventory"), 32, 100.0, 400)
+    families = ("multitone_gate", "multitone_rwa", "dop853")
+    with closing(case.source):
+        # A working device would keep this group in the original GPU competition.
+        _stub_device(monkeypatch, available=True)
+        with closing(Engine(5, backend="auto")) as engine:
+            query = routing.inspect_dispatch(
+                engine, case.source, (case.batch,), families=families
+            )
+            assert {row.family for row in query.rows} == {"multitone_rwa"}
+
+        events = _stub_device(monkeypatch, available=False)
+        for backend in ("cpu", "auto"):
+            with closing(Engine(5, backend=backend)) as engine:
+                result = routing.evolve(
+                    engine,
+                    case.source,
+                    (case.batch,),
+                    families=families,
+                    telemetry=True,
+                )
+                assert result.paths.segments_by_kernel == {"dop853": 32}
+                direct = result.paths.routing["dop853"]
+                assert direct.dp54_rows + direct.dop853_rows == 1
+                assert direct.opencl_rows == 0
+        assert events == ["check"]
 
 
 def test_rwa_tail_releases_the_initial_wave_for_gpu_pricing(

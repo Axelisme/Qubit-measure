@@ -111,31 +111,28 @@ def _chain_members(edges: NDArray[np.bool_]) -> NDArray[np.bool_]:
     return np.r_[edges, False] | np.r_[False, edges]
 
 
-def independent_direct_heads(
+def independent_direct_rows(
     table: SegmentTable, names: NDArray[np.str_]
 ) -> NDArray[np.bool_]:
-    """Mark timeline heads that cannot join a following DOP853 segment.
+    """Mark possible direct rows that cannot join a DOP853 chain.
 
     Supply the complete table and row-aligned family names. Count undecided
     neighbors (empty names) as potential direct continuations.
     """
     rows = np.arange(len(names), dtype=np.int64)
     possible = (names == "") | (names == "dop853")
-    heads = possible.copy()
-    heads[1:] &= table.timeline[1:] != table.timeline[:-1]
-    heads[:-1] &= ~_chain_edges(table, rows, possible)
-    return heads
+    return possible & ~_chain_members(_chain_edges(table, rows, possible))
 
 
-def possible_opencl_rows(
+def first_opencl_candidates(
     geometry: Geometry, names: NDArray[np.str_], dimension: int
 ) -> NDArray[np.int64]:
-    """Bound OpenCL competitors before all families have been selected.
+    """Return the first possible OpenCL row per timeline, in global row order.
 
     Supply the complete geometry, row-aligned family names (empty for
-    undecided or consumed rows) and the evolve's dimension.
-    Return sorted global IDs of pending, supported rows outside fixed
-    direct chains. Undecided neighbors may still take other routes.
+    undecided or consumed rows) and the evolve's dimension. The scheduler
+    advances past CPU work before submitting a wave. If a first candidate
+    is undecided or could still join a chain, the wave is not yet known.
     No device is queried.
     """
     table = geometry.table
@@ -147,7 +144,9 @@ def possible_opencl_rows(
     supported = _supported_endpoints(table, candidates, dimension)
     if supported is None:
         return np.empty(0, dtype=np.int64)
-    return np.flatnonzero(supported)
+    supported_rows = np.flatnonzero(supported)
+    _, first = np.unique(table.timeline[supported_rows], return_index=True)
+    return supported_rows[first]
 
 
 def _supported_endpoints(
