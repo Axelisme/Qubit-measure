@@ -217,6 +217,14 @@ def test_default_eligible_opencl_wave_keeps_the_original_gpu_competition(
 ) -> None:
     events = _stub_device(monkeypatch, available=True)
     case = _long_sampled_pair(160)
+    # Keep a shared gate key but make the direct endpoints distinct.
+    initial = np.repeat(case.source.initial_density[None], 160, axis=0)
+    initial[0] = 0.0
+    initial[0, 0, 0] = 1.0
+    case = replace(
+        case,
+        batch=replace(case.batch, start_ns=np.zeros(160), initial_densities=initial),
+    )
     with (
         closing(case.source),
         closing(Engine(1, backend="cpu")) as cpu,

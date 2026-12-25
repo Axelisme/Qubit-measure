@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 from ._multitone_dispatch import gate_cost
 from ._sampled_rwa_dispatch import (
     confirmed_gpu_sampled_groups,
+    gpu_eligible_mask,
     gpu_sampled_groups,
     prefer_sampled_rwa,
     sampled_common_prices,
@@ -19,7 +20,7 @@ from ._sampled_rwa_dispatch import (
 from .kernel import KernelContext, SegmentTable
 from .kernels._multitone_spot import SampledAdmission, SampledGroup, sampled_groups
 from .kernels._rwa_gate import canonical_keys
-from .kernels.dop853 import DOP853Kernel
+from .kernels.dop853 import DOP853Kernel, same_cpu_endpoint
 from .kernels.multitone_gate import MultitoneGateKernel, gate_candidates
 from .kernels.multitone_rwa import MultitoneRWAKernel
 
@@ -421,6 +422,67 @@ def _shared_offers(
     }
 
 
+def _price_repeated_endpoints(
+    router: "Classifier",
+    competition: _Competition,
+    offers: dict[int, _Offer],
+    excluded: set[int],
+    rows: NDArray[np.int64],
+    common: NDArray[np.int64],
+) -> bool:
+    """Charge one direct solve across identical CPU rows before the final gate quote."""
+    context, table = competition.context, competition.table
+    if (
+        not isinstance(router.kernels.get("dop853"), DOP853Kernel)
+        or router.selection is not None
+        or router.context.complete_row_offset
+        or context.prefix_opencl is not None
+    ):
+        return False
+
+    # Only single-segment timelines rule out both an unknown prefix and a
+    # future direct chain without speculating about the neighbors' routes.
+    eligible = np.zeros(len(table.timeline), dtype=bool)
+    eligible[rows] = True
+    # An earlier prefix may have already counted these users to repay a gate.
+    # Do not change its key's economics in a later, partial dispatch.
+    outside_keys = {
+        competition.keys[row] for row in competition.inventory if not eligible[row]
+    }
+    eligible[common] = False
+    adjacent = table.timeline[1:] == table.timeline[:-1]
+    eligible[1:] &= ~adjacent
+    eligible[:-1] &= ~adjacent
+    backend = context.opencl
+    gpu = None
+
+    changed = False
+    for index, offer in offers.items():
+        members = offer.group.rows
+        if (
+            index in excluded
+            or len(members) < 2
+            or not all(eligible[r] for r in members)
+        ):
+            continue
+        if any(competition.keys[r] in outside_keys for r in members):
+            continue
+        if not same_cpu_endpoint(table, members, context):
+            continue
+        if backend is not None:
+            if gpu is None:
+                gpu = gpu_eligible_mask(table, np.flatnonzero(eligible), context)
+            if any(gpu[r] for r in members):
+                # An unavailable device must give the same quote as CPU-only.
+                dimension = context.source.initial_density.shape[0]
+                if backend.candidate(dimension, dp54=context.opencl_dp54) is not None:
+                    continue
+        # Splitting one price preserves both group and per-key build comparisons.
+        competition.original[list(members)] /= len(members)
+        changed = True
+    return changed
+
+
 def route_sampled(
     router: "Classifier",
     rows: NDArray[np.int64],
@@ -472,7 +534,10 @@ def route_sampled(
     )
     legacy_mask = np.isin(admission.by_row[rows + offset], tuple(legacy))
     _legacy_route(router, table, rows[legacy_mask], rwa, direct)
-    if legacy:
+    repriced = _price_repeated_endpoints(
+        router, competition, offers, legacy, rows, common
+    )
+    if legacy or repriced:
         competition, offers = _shared_offers(competition, admission, relevant, legacy)
     shared_rows = rows[~legacy_mask]
     common_kernel = router.kernels.get("common_frame")

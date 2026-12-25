@@ -413,6 +413,29 @@ type _Endpoint = Future[NDArray[np.complex128]]
 type _StateKey = tuple[float, bool, bytes]
 
 
+def same_cpu_endpoint(
+    table: SegmentTable, rows: tuple[int, ...], context: KernelContext
+) -> bool:
+    """Compare independent CPU inputs in complete-table coordinates before solving.
+
+    Supply a nonempty group at one budget. Unknown timeline inputs never match.
+    Geometry includes duration and the model, which also fix the CPU tableau.
+    """
+    first = rows[0]
+    state = context.timeline_input(table, first)
+    if state is None:
+        return False
+    geometry = _endpoint_geometry(table, first)
+    density = state.tobytes()
+    for row in rows[1:]:
+        if _endpoint_geometry(table, row) != geometry:
+            return False
+        other = context.timeline_input(table, row)
+        if other is None or other.tobytes() != density:
+            return False
+    return True
+
+
 class DirectEndpointReuse:
     """Coordinate independent CPU solves across batches of a single evolve.
 
