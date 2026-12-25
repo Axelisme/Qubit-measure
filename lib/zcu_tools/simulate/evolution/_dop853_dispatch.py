@@ -81,14 +81,38 @@ def opencl_rows(
     100–10000 ns of full-support sampled playback and at most 960 distinct
     sample knots across both tones.
     """
-    if (
-        not isinstance(plan, DOP853Plan)
-        or dimension > _MAX_OPENCL_DIMENSION
-        or not len(table.complete_pulses)
-    ):
+    if not isinstance(plan, DOP853Plan):
+        return None
+    return _supported_endpoints(table, plan.frame == "interaction", dimension)
+
+
+def possible_opencl_rows(
+    geometry: Geometry, names: NDArray[np.str_], dimension: int, *, budget: float
+) -> NDArray[np.int64]:
+    """Bound OpenCL competitors before all families have been selected.
+
+    Supply the complete geometry, row-aligned family names (empty for
+    undecided or consumed rows) and the evolve's dimension and budget.
+    Return sorted global IDs of pending, supported rows outside fixed
+    direct chains. Undecided neighbors may still take other routes.
+    No device is queried.
+    """
+    table = geometry.table
+    _, chain = direct_plans(table, names, budget=budget)
+    candidates = geometry.pending & ((names == "") | (names == "dop853")) & (chain < 0)
+    supported = _supported_endpoints(table, candidates, dimension)
+    if supported is None:
+        return np.empty(0, dtype=np.int64)
+    return np.flatnonzero(supported)
+
+
+def _supported_endpoints(
+    table: SegmentTable, candidates: NDArray[np.bool_], dimension: int
+) -> NDArray[np.bool_] | None:
+    if dimension > _MAX_OPENCL_DIMENSION or not len(table.complete_pulses):
         return None
     eligible = (
-        (plan.frame == "interaction")
+        candidates
         & ~table.has_collapse_operators
         & table.complete_pulses
         & (table.tones == 2)

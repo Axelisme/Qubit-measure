@@ -211,14 +211,9 @@ def _gpu_seconds(
     )
 
 
-def gpu_eligible_mask(
+def _gpu_eligible_mask(
     table: SegmentTable, rows: NDArray[np.int64], context: KernelContext
 ) -> NDArray[np.bool_]:
-    """Mark potential GPU endpoints for sorted complete-table direct rows.
-
-    Return a full-table mask indexed by global row, not by position in rows.
-    Check chain and device support limits without discovering a device.
-    """
     names = np.full(len(rows), "dop853")
     plans, _ = direct_plans(table, names, rows, budget=context.budget)
     dimension = context.source.initial_density.shape[0]
@@ -238,7 +233,7 @@ def gpu_sampled_groups(
     non-direct neighbors. The same independent-endpoint chain, waves and
     CPU/GPU estimates as Step 9 apply. This does not check or compile a device.
     """
-    mask = gpu_eligible_mask(table, direct_candidates, context)
+    mask = _gpu_eligible_mask(table, direct_candidates, context)
     selected = set()
     for index, group in groups.items():
         rows = np.asarray(group.rows, dtype=np.int64)
@@ -323,7 +318,7 @@ def confirmed_gpu_sampled_groups(
     backend = context.opencl
     if backend is None or not groups:
         return set()
-    eligible = gpu_eligible_mask(table, direct_candidates, context)
+    eligible = _gpu_eligible_mask(table, direct_candidates, context)
     selected = set()
     for index, group in groups.items():
         rows = np.asarray(group.rows, dtype=np.int64)
@@ -365,7 +360,7 @@ def prefer_sampled_rwa(
     @cache
     def gpu_eligible() -> NDArray[np.bool_]:
         # Share eligibility across groups in this routing round only.
-        return gpu_eligible_mask(table, direct_candidates, context)
+        return _gpu_eligible_mask(table, direct_candidates, context)
 
     def compare(group: SampledGroup) -> bool:
         wins = _prefer(table, group, context, rwa, price_common, gpu_eligible)

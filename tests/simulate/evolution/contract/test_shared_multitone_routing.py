@@ -298,6 +298,23 @@ def _phase_groups(case: AccuracyCase, split: int) -> AccuracyCase:
     return replace(case, batch=replace(case.batch, tracks=tracks))
 
 
+def test_pinned_direct_at_another_phase_does_not_block_endpoint_reuse() -> None:
+    case = _phase_groups(_resonant_pair(12), 11)
+    pin = routing.RowKey(0, int(case.batch.points[-1]), 0)
+    with closing(case.source), closing(Engine(1, backend="cpu")) as engine:
+        result = routing.evolve(
+            engine,
+            case.source,
+            (case.batch,),
+            families=_CPU_FAMILIES,
+            routes={pin: routing.Use("dop853")},
+            telemetry=True,
+        )
+    assert result.paths.segments_by_kernel == {"dop853": 12}
+    direct = result.paths.routing["dop853"]
+    assert direct.dp54_rows + direct.dop853_rows == 2
+
+
 def test_gate_key_repays_one_build_across_phase_groups_prefixes_and_workers() -> None:
     case = _phase_groups(_resonant_pair(80, cutoff=1.7), split=40)
     batch = case.batch

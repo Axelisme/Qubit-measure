@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from dataclasses import replace
+from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -212,18 +213,52 @@ def test_sampled_price_queries_reuse_only_a_decisive_device_check(
         assert events.count("check") == 1
 
 
+@pytest.mark.parametrize("with_single", [False, True])
 def test_duplicate_cpu_wave_does_not_probe_an_uncompetitive_device(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, with_single: bool
 ) -> None:
     events = _stub_device(monkeypatch, available=True)
-    case = _long_sampled_pair(2)
+    # Enough uses to repay a gate at per-row prices. A separate single tone
+    # cannot join the GPU wave or change the cost of one shared CPU solve.
+    case = _sampled_pair(accuracy_case("joint_gate_inventory"), 40, 100.0, 3)
+    batches = [case.batch]
+    if with_single:
+        single = case.batch.select_points((0,))
+        batches.append(replace(single, points=np.array([40]), tracks=single.tracks[:1]))
     families = ("multitone_gate", "multitone_rwa", "dop853")
-    with closing(case.source), closing(Engine(1, backend="auto")) as engine:
+    with closing(case.source), closing(Engine(4, backend="auto")) as engine:
         query = routing.inspect_dispatch(
-            engine, case.source, (case.batch,), families=families
+            engine, case.source, batches, families=families
         )
     assert {row.family for row in query.rows} == {"dop853"}
     assert not events
+
+
+def test_rwa_tail_releases_the_initial_wave_for_gpu_pricing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_device(monkeypatch, available=True)
+    case = _sampled_pair(accuracy_case("joint_gate_inventory"), 40, 100.0, 3)
+    # Twelve independent peers put the tail in the GPU competition. Once
+    # RWA wins that group, the first forty rows no longer form direct chains.
+    tail = _sampled_pair(case, 52, 100.0, 200).batch
+    peers = tail.select_points(tuple(range(40, 52)))
+    following = tuple(
+        replace(t, start_ns=case.batch.end_ns, phase_reference_ns=Fraction(100))
+        for t in tail.select_points(tuple(range(40))).tracks
+    )
+    batch = replace(
+        case.batch,
+        end_ns=case.batch.end_ns + 100,
+        tracks=(*case.batch.tracks, *following),
+    )
+    families = ("multitone_gate", "multitone_rwa", "dop853")
+    with closing(case.source), closing(Engine(1, backend="auto")) as engine:
+        query = routing.inspect_dispatch(
+            engine, case.source, (batch, peers), families=families
+        )
+    assert {row.family for row in query.rows[1:80:2]} == {"multitone_rwa"}
+    assert {row.family for row in query.rows[:80:2]} == {"multitone_gate"}
 
 
 def test_default_eligible_opencl_wave_keeps_the_original_gpu_competition(

@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
+from ._dop853_dispatch import opencl_preferred, possible_opencl_rows
 from ._multitone_dispatch import gate_cost
 from ._sampled_rwa_dispatch import (
     confirmed_gpu_sampled_groups,
-    gpu_eligible_mask,
     gpu_sampled_groups,
     prefer_sampled_rwa,
     sampled_common_prices,
@@ -443,9 +443,12 @@ def _repeated_endpoints(
     eligible = np.zeros(len(table.timeline), dtype=bool)
     eligible[rows] = True
     # An earlier prefix may have already counted these users to repay a gate.
-    # Do not change its key's economics in a later, partial dispatch.
+    # A resolved direct pin cannot have adopted a prefix gate.
     outside_keys = {
-        competition.keys[row] for row in competition.inventory if not eligible[row]
+        competition.keys[row]
+        for row in competition.inventory
+        if not eligible[row]
+        and not (row in router.geometry.routes and router.names[row] == "dop853")
     }
     eligible[common] = False
     # The input must be known, and a following unresolved row might join a
@@ -472,7 +475,6 @@ def _price_repeated_endpoints(
     offers: list[_Offer],
     rows: NDArray[np.int64],
     common: NDArray[np.int64],
-    direct: NDArray[np.int64],
 ) -> bool:
     """Split one direct price across identical, independent CPU rows.
 
@@ -482,16 +484,31 @@ def _price_repeated_endpoints(
     context, table = competition.context, competition.table
     backend = context.opencl
     gpu = None
+    dimension = context.source.initial_density.shape[0]
     gate_keys = {competition.keys[r] for offer in offers for r in offer.gate_rows}
     changed = False
     for offer in _repeated_endpoints(router, competition, offers, rows, common):
         members = offer.group.rows
-        # The legacy comparison already excluded GPU winners. If these first
-        # rows are the entire possible direct wave, that price is conclusive.
-        if backend is not None and not np.array_equal(members, direct):
+        if backend is not None:
             if gpu is None:
-                gpu = gpu_eligible_mask(table, direct, context)
-            if any(gpu[r] for r in members):
+                # Legacy RWA may just have broken a potential direct chain.
+                gpu = possible_opencl_rows(
+                    router.geometry, router.names, dimension, budget=context.budget
+                )
+            # All members are timeline heads. Only a complete, known wave
+            # can rule out the device on price alone.
+            if np.any(np.isin(members, gpu)) and (
+                backend.forced
+                or not np.array_equal(members, gpu)
+                or opencl_preferred(
+                    table,
+                    gpu,
+                    dimension,
+                    context.workers,
+                    budget=context.budget,
+                    dp54=context.opencl_dp54,
+                )
+            ):
                 # Other ready rows may tip the wave to GPU. Only check device
                 # availability if a CPU discount can change an RWA or gate bid.
                 gate_bid = any(competition.keys[r] in gate_keys for r in members)
@@ -501,7 +518,6 @@ def _price_repeated_endpoints(
                     < competition.original[members[0]]
                 ):
                     continue
-                dimension = context.source.initial_density.shape[0]
                 if backend.candidate(dimension, dp54=context.opencl_dp54) is not None:
                     continue
         # Splitting one price preserves both group and per-key build comparisons.
@@ -562,9 +578,7 @@ def route_sampled(
     legacy_mask = np.isin(admission.by_row[rows + offset], tuple(legacy))
     _legacy_route(router, table, rows[legacy_mask], rwa, direct)
     cpu_offers = [offer for i, offer in offers.items() if i not in legacy]
-    repriced = _price_repeated_endpoints(
-        router, competition, cpu_offers, rows, common, direct
-    )
+    repriced = _price_repeated_endpoints(router, competition, cpu_offers, rows, common)
     if legacy or repriced:
         competition, offers = _shared_offers(competition, admission, relevant, legacy)
     shared_rows = rows[~legacy_mask]

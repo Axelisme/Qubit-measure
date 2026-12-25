@@ -424,7 +424,9 @@ def same_cpu_endpoint(
 ) -> bool:
     """Compare independent CPU inputs in complete-table coordinates before solving.
 
-    Supply a nonempty group at one budget. Unknown timeline inputs never match.
+    Supply a nonempty group of global row IDs at one budget, the work
+    plan's complete table and a context with complete_row_offset == 0.
+    Unknown timeline inputs never match.
     Use the same geometry, CPU tableau and state key as production reuse.
     """
     first = rows[0]
