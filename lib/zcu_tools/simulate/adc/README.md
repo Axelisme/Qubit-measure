@@ -126,7 +126,7 @@ FTF 或[單腔後端](../../simulators/single_fluxonium/environment/README.md#�
 | Raw 路徑 | 適用條件與 fallback |
 | --- | --- |
 | 專用 flat chain | Integrated `ProjectionChain`、一 ADC、每事件一個 flat tone、觀測格點存在、waiting scales 可安全預算，且一／兩個 cavity modes 不退化、不增長，基底條件數不超過 100。無跳躍取 vacuum sums；有跳躍在原始樣點做精確離散和。每事件各自抽 projection states，再按 content 順序以同一串抽 CTMC waves。各 wave 先抽等待時間再抽目的態；receiver noise 另用獨立的串。 |
-| 一般 observer | Trace、outcome mixture、多 ADC／tone、shaped、未觀察、receiver-only 或專用路徑數值不安全時使用。均勻格點用 binary geometric sums，非均勻保留原座標。跳躍 wave 夠大才用 projected prefixes；guard 以衰減率和讀窗長度限制往回推的放大倍率，超過就逐樣點求和。首樣點前的跳只需向前傳播。 |
+| 一般 observer | Trace、outcome mixture、多 ADC／tone、shaped、未觀察、receiver-only 或專用路徑數值不安全時使用。均勻格點用 binary geometric sums，非均勻保留原座標。非均勻格點的積分按態估算建表收益。值得建表時，用同一態向前傳播到兩端，扣掉終點以後的響應。短段或不值得建表時逐樣點求和。 |
 
 [`_integrated_paths`](_integrated_paths.py) 的 cavity 傳播用精確 scalar 或 2×2 exponential；flat vacuum baseline 用 singular-safe phi1；超過兩態且只做 flat integrated raw 時，可[按跳躍只評估來源及目的態](../../../../docs/simulator-attempts/2026-11-24-adc-flat-jump-baselines.md)。Trace 與 sample-grid baseline 仍求所有態，shaped／opaque 的 vacuum baseline 保留 DOP853 容差。不做逐發 ODE、jump-time LUT、path-count conditioning 或截尾。
 

@@ -79,7 +79,10 @@ def test_integrated_shots_form_bridge_and_match_conditional_expectation(rates, s
 
 
 @pytest.mark.parametrize("mux", [False, True], ids=["single-tone", "overlapping-tones"])
-def test_irregular_raw_sums_match_same_multijump_traces(mux: bool) -> None:
+@pytest.mark.parametrize("long_window", [False, True])
+def test_irregular_raw_sums_match_same_multijump_traces(
+    mux: bool, long_window: bool
+) -> None:
     rates = np.array([[0, 0.09, 0], [0, 0, 0.15], [0, 0, 0]])
     readout_model = replace(
         model(rates, receiver=adc.Receiver(gain=10_000, phase_rad=0.4)),
@@ -89,7 +92,11 @@ def test_irregular_raw_sums_match_same_multijump_traces(mux: bool) -> None:
     pulses = (adc.ReadoutPulse(0, 48, 0.8 + 0.2j, 6.007),)
     if mux:
         pulses += (adc.ReadoutPulse(5, 39, 0.3 - 0.4j, 6.023),)
-    grid = adc.SampleGrid(np.array([-2, 1, 9, 14, 22, 27, 36, 49, 57.0]), 6.003)
+    times = np.array([-2, 1, 9, 14, 22, 27, 36, 49, 57.0])
+    if long_window:
+        # Dense during the cascade, followed by a long dissipative tail.
+        times = np.r_[np.linspace(-2, 55, 96), np.linspace(60, 640, 19)]
+    grid = adc.SampleGrid(times, 6.003)
     content = adc.ReadoutBatch(
         readout_model, ((adc.ReadoutEvent(pulses, (grid,)),),), np.array([0])
     )
