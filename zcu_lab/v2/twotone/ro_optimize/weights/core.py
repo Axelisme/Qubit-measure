@@ -372,7 +372,10 @@ class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
             """Draw each row's mean I and Q and return the changed artists."""
             artists = []
             for trace, row in zip(traces, data, strict=True):
-                artists.extend(trace.set(times, np.stack((row.real, row.imag))))
+                # A missing complex sample can be NaN + 0j. Hide both quadratures.
+                iq = np.stack((row.real, row.imag))
+                iq[:, ~np.isfinite(row)] = np.nan
+                artists.extend(trace.set(times, iq))
             return tuple(artists)
 
         fig.show()
