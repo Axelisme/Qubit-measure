@@ -440,14 +440,18 @@ def integrate_workspace(
     must store endpoints before reusing it for another row. Interval boundaries
     reset the controller and derivative; only storage survives between calls.
 
-    For DP5(4), supplying dp54_endpoint_rhs enables first-same-as-last reuse.
-    It must apply stage six's coefficients to the candidate state without
-    changing those coefficients or reading stage six's derivative.
+    For DP5(4), pass dp54_endpoint_rhs to reuse the start derivative on
+    retries and the accepted endpoint derivative on the next step. Stage six
+    must leave the drive Hamiltonian and rotation phases for t + h in context.
+    Immediately afterwards, dp54_endpoint_rhs(candidate, context) must return
+    the same derivative as rhs(t + h, candidate, context) using those buffers,
+    not the stage-six derivative. It must not change the drive or phases.
+    With None, or for DOP853, every stage calls rhs.
     """
     duration_ns, first_step, use_dp54 = interval
     state = workspace.current
     candidate = workspace.candidate
-    reuse = use_dp54 and dp54_endpoint_rhs is not None
+    reuse_start_derivative = use_dp54 and dp54_endpoint_rhs is not None
     tableau = (_DP54_A, _DP54_B, _DP54_C) if use_dp54 else (_A, _B, _C)
     exponent = DP54_ERROR_EXPONENT if use_dp54 else STEP_ERROR_EXPONENT
     time = 0.0
@@ -459,7 +463,7 @@ def integrate_workspace(
         step = min(step, controls.max_step, duration_ns - time)
         if attempts > ENDPOINT_ATTEMPT_LIMIT or step <= 0 or time + step == time:
             raise RuntimeError("DOP853 step underflow or iteration limit")
-        if not reuse or attempts == 1:
+        if not reuse_start_derivative or attempts == 1:
             workspace.stages[0] = rhs(time, state, context)
         _trial_into(
             rhs,
@@ -484,7 +488,7 @@ def integrate_workspace(
             state, candidate = candidate, state
             time += step
             # A retry keeps stage zero; only acceptance advances the start.
-            if reuse and time < duration_ns:
+            if reuse_start_derivative and time < duration_ns:
                 workspace.stages[0] = workspace.stages[len(_DP54_B)]
             factor = (
                 STEP_MAX_FACTOR

@@ -81,8 +81,10 @@ def run_chain(
     Constant envelopes and ordinary DOP853's unpacked flux add no stops.
     Chain membership comes from dispatch, not apply-call adjacency.
     Both tableaux use the same frame, intervals and workspace.
-    Optional dp54_endpoint_rhs enables derivative and coefficient reuse only
-    within one interval, as specified by integrate_workspace.
+    For DP5(4) only, the optional dp54_endpoint_rhs(candidate, context)
+    follows the stage-six rhs call. That call must store the drive Hamiltonian
+    and rotation phases at t + h in context for the callback to evaluate
+    rhs(t + h, candidate, context). Reuse ends at each interval boundary.
     A finite controls.phase_budget caps
     local rtol by that allowance divided by bare spectral phase over this row,
     scaling atol by the same factor. Lab-frame ordinary density propagation
