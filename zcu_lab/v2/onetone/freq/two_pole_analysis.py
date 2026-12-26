@@ -156,10 +156,12 @@ def show_mixture_fit(
     _draw_comparison(mag_ax, freqs, np.abs(signals), dense_freqs, np.abs(model_iq))
     if mean_covariance is not None:
         covariance = mean_covariance[order]
-        # The frozen correction is affine; a unit IQ step cancels the direct path.
-        gain = fit.correct_iq(freqs, np.ones_like(signals)) - fit.correct_iq(
-            freqs, np.zeros_like(signals)
+        # Any secant of this affine correction gives the exact gain. A unit
+        # step can round away against the hanger's much larger direct path.
+        step = np.full_like(
+            signals, max(abs(fit.direct_path or 0j), abs(fit.resonant_gain))
         )
+        gain = (fit.correct_iq(freqs, step) - fit.correct_iq(freqs, -step)) / step / 2
         phase_sem = iq_phase_sem(data - fit.phase_reference, gain, covariance)
         mag_sem = iq_magnitude_sem(signals, covariance)
         phase_ax.errorbar(

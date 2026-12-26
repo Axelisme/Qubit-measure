@@ -466,7 +466,7 @@ def restore_run(
     loaded = {
         variable.data_variable: variable.loaded_from_variable(
             stored.vars[str(variable.data_variable)],
-            context=f"/vars/{variable.data_variable}",
+            context=f"{spec.tag}: /vars/{variable.data_variable}",
         )
         for variable in variables
         if str(variable.data_variable) in stored.vars

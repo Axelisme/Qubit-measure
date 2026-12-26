@@ -104,7 +104,8 @@ def iq_residual_j_per_dof(
     Supply raw mean minus prediction (M,), the matching independent I,Q mean
     covariances (M, 2, 2) and the number of fitted real coordinates. Return
     None for nonpositive degrees of freedom, nonfinite data, a nonsymmetric
-    or nonpositive definite covariance, failed whitening or a nonfinite score.
+    or nonpositive definite covariance, numerically singular I/Q correlation,
+    failed whitening or a nonfinite score.
     No observations are discarded. This diagnostic does not refit the model.
     Raise ValueError for incompatible shapes, non-complex128 residuals,
     non-float64 covariance or a count that is not a nonnegative integer.
@@ -124,6 +125,17 @@ def iq_residual_j_per_dof(
     vectors = np.stack((residuals.real, residuals.imag), axis=-1)
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
         try:
+            # A rank-one matrix can round to a positive second Cholesky pivot.
+            # Check rank in correlation units so unequal I/Q scales cost no rank.
+            variance = mean_covariance.diagonal(axis1=-2, axis2=-1)
+            if np.any(variance <= 0):
+                return None
+            sigma = np.sqrt(variance)
+            corr = mean_covariance / sigma[..., :, None] / sigma[..., None, :]
+            if not np.isfinite(corr).all() or np.any(
+                np.linalg.matrix_rank(corr, hermitian=True) < 2
+            ):
+                return None
             factor = np.linalg.cholesky(mean_covariance)
             whitened = np.linalg.solve(factor, vectors[..., None])
         except np.linalg.LinAlgError:

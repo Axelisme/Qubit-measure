@@ -289,24 +289,32 @@ class _MomentVariable(VariableSpec):
         """Restore totals and axes; unlike ordinary spectra require exact disk dtypes."""
         if variable.values.dtype != self.z.dtype:
             raise ValueError(f"{context}: incorrect IQ sums dtype")
-        for axis, expected in zip(reversed(variable.axes), self.axes, strict=True):
+        # VariableSpec checks the axis count and reports the experiment and path.
+        for axis, expected in zip(reversed(variable.axes), self.axes, strict=False):
             if axis.values.dtype != expected.dtype:
                 raise ValueError(f"{context}: incorrect {axis.name} dtype")
         return super().loaded_from_variable(variable, context=context)
 
 
 def _validate_sweep(result: FreqResult) -> None:
-    if result.freqs.dtype != np.float64 or not np.isfinite(result.freqs).all():
-        raise ValueError("Frequency must contain finite float64 MHz samples")
+    """Validate the Native sweep in memory units before save and after load."""
+    freqs = result.freqs
+    if freqs.ndim != 1 or freqs.dtype != np.float64 or not np.isfinite(freqs).all():
+        raise ValueError("Frequency must be a vector of finite float64 MHz samples")
+    # Hardware rounding of a linear sweep can repeat a point but cannot reverse it.
+    if np.any(freqs[1:] < freqs[:-1]) and np.any(freqs[1:] > freqs[:-1]):
+        raise ValueError("Frequency must not change direction within a sweep")
     _covariance(result.stats.sums)
 
 
 def _restore_freq(data: GroupedLoadData[FreqCfg]) -> FreqResult:
+    """Build the narrow-sweep result from the loaded MHz axis and IQ sums."""
     saved = data.variable("sums")
     return FreqResult(freqs=saved.axes[-1], sums=saved.z)
 
 
 def _mean_curve(result: FreqResult) -> Mapping[str, Variable]:
+    """Project the sweep onto one mean-IQ versus Hz curve for Labber."""
     axis = Axis("Frequency", "Hz", result.freqs * 1e6)
     return {"data": Variable(result.stats.iq.mean, (axis,), "a.u.")}
 
@@ -413,15 +421,27 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         *,
         plots: Plots,
     ) -> FreqAnalysis | TwoPoleAnalysis:
-        """Fit the interior means as in analyze_mean_spectrum, with shot SEM.
+        """Fit a narrow sweep and draw IQ, phase and magnitude in plots["fit"].
 
-        Use the same fit for the IQ, phase and magnitude panels. Invalid sums
-        or counts raise ValueError; unavailable point errors do not reject a fit.
+        Use FreqExp.Options() and the MHz grid and float64 (P, 6) shot sums
+        in source.result. Return the same one- or two-pole diagnostics as
+        analyze_mean_spectrum, plus J/df if every interior mean can be whitened.
+
+        Wrong options raise TypeError. Invalid grids, incompatible fit settings,
+        wrong sum dtype or width, infinite totals, negative or fractional counts
+        and negative squared sums at defined points raise ValueError. Numerical
+        fit failures propagate. Given usable means, missing second moments, too
+        few shots or failed covariance estimation omit the affected errors and
+        prevent scoring, not fitting.
         """
+        # 1. Derive the means from the same totals used for their uncertainties.
         result = source.result
+        signals = result.stats.iq.mean
+
+        # 2. Fit the interior samples and render the selected response.
         return _analyze_spectrum(
             result.freqs,
-            result.stats.iq.mean,
+            signals,
             options,
             plots=plots,
             sums=result.sums,
@@ -463,17 +483,25 @@ def _analyze_spectrum(
     plots: Plots,
     sums: NDArray[np.float64] | None,
 ) -> FreqAnalysis | TwoPoleAnalysis:
+    """Fit paired MHz and IQ data, draw the fit and return its diagnostics.
+
+    Use sums on the same grid for shot errors and scoring, or None for
+    mean-only data. Propagate invalid inputs and fit failures to the caller.
+    """
     if type(options) is not FreqAnalyzeOptions:
         raise TypeError("FreqExp.analyze requires options from FreqExp.Options()")
-    mean_covariance = None if sums is None else _covariance(sums)[1:-1]
+    fit_freqs, fit_signals = resonance_fit_window(freqs, signals)
+    # Match the paired fit window on both statistics arrays.
+    interior = slice(1, -1)
+    mean_covariance = None if sums is None else _covariance(sums)[interior]
     # Two shots allow a projected SEM but cannot span both centered quadratures.
     enough_shots = sums is not None and bool(
-        np.all(FreqStats(sums).iq.count[1:-1] >= 3)
+        np.all(FreqStats(sums).iq.count[interior] >= 3)
     )
     if options.fit_mode == "Two poles":
         return _analyze_two_pole(
-            freqs,
-            signals,
+            fit_freqs,
+            fit_signals,
             options,
             plots=plots,
             mean_covariance=mean_covariance,
@@ -496,9 +524,11 @@ def _analyze_spectrum(
 
     fig, _ = plots.subplots(num="fit", figsize=(9, 8))
     fig.clear()
-    fit_freqs, fit_signals = resonance_fit_window(freqs, signals)
     params = answer.params
+    predicted = None
     if "Qc" in params:
+        if enough_shots:
+            predicted = HangerModel.calc_signals(fit_freqs, **params)
         HangerModel.visualize_fit(
             fit_freqs,
             fit_signals,
@@ -511,6 +541,8 @@ def _analyze_spectrum(
             dense_model=True,
         )
     else:
+        if enough_shots:
+            predicted = TransmissionModel.calc_signals(fit_freqs, **params)
         TransmissionModel.visualize_fit(
             fit_freqs,
             fit_signals,
@@ -524,12 +556,7 @@ def _analyze_spectrum(
         )
     quality = answer.fit_quality
     score = None
-    if mean_covariance is not None and enough_shots:
-        predicted = (
-            HangerModel.calc_signals(fit_freqs, **params)
-            if "Qc" in params
-            else TransmissionModel.calc_signals(fit_freqs, **params)
-        )
+    if mean_covariance is not None and predicted is not None:
         score = iq_residual_j_per_dof(
             fit_signals - predicted,
             mean_covariance,
@@ -561,7 +588,11 @@ def _analyze_two_pole(
     mean_covariance: NDArray[np.float64] | None,
     enough_shots: bool,
 ) -> TwoPoleAnalysis:
-    freqs, signals = resonance_fit_window(freqs, signals)
+    """Fit the interior MHz/IQ pairs and plot the total and any resolved poles.
+
+    Use the aligned mean covariance for errors and score only resolved fits
+    with enough shots. Reject fixed delay and propagate fit failures.
+    """
     if options.edelay is not None:
         raise ValueError(
             "Two poles requires a free electrical delay; use a branch seed"

@@ -14,6 +14,8 @@ from zcu_tools.analysis.fitting import quality as diagnostics
         ([[1.0, 0.0], [0.0, 1.0]], 4),
         ([[1.0, 0.0], [0.0, 1.0]], 5),
         ([[1.0, 2.0], [2.0, 4.0]], 1),
+        # Rank one even if Cholesky rounds the second pivot above zero.
+        ([[2.0, 2.0], [2.0, 2.0]], 1),
         ([[1.0, 2.0], [2.0, 1.0]], 1),
         ([[1.0, 0.1], [0.0, 1.0]], 1),
         ([[1.0, 0.0], [0.0, np.nan]], 1),
