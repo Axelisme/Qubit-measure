@@ -5,6 +5,7 @@ from collections.abc import Callable, Generator, Hashable
 from concurrent.futures import Future
 from contextlib import contextmanager
 from threading import Lock
+from typing import NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -14,7 +15,18 @@ from ..kernel import SegmentTable, SharedApplyFailure
 
 type _Endpoint = Future[NDArray[np.complex128]]
 type _StateKey = tuple[float, Hashable, bytes]
-type _Batch = tuple[NDArray[np.int64], NDArray[np.int64], NDArray[np.complex128]]
+
+
+class EndpointBatch(NamedTuple):
+    """Rows to advance, with aligned preparation indices and writable densities.
+
+    rows contains table-local row IDs. key_index selects the prepared entry
+    per row. Update states in place in this order before leaving the batch.
+    """
+
+    rows: NDArray[np.int64]
+    key_index: NDArray[np.int64]
+    states: NDArray[np.complex128]
 
 
 def _played_envelope(table: SegmentTable, row: int, tone: int) -> bytes:
@@ -130,12 +142,12 @@ class EndpointReuse:
         key_index: NDArray[np.int64],
         states: NDArray[np.complex128],
         budget: float,
-        solver: Callable[[int], Hashable | None],
-    ) -> Generator[_Batch]:
+        solver_key: Callable[[int], Hashable | None],
+    ) -> Generator[EndpointBatch]:
         """Yield only the rows to advance, with their aligned indices and states.
 
         Supply table-local row IDs, preparation indices and writable input
-        densities in batch order. For each batch position, solver returns
+        densities in batch order. For each batch position, solver_key returns
         the family and all settings not fixed by the played controls, model
         and budget, or None to run the row unconditionally. Advance every
         yielded density in place before leaving the context. On success
@@ -146,13 +158,13 @@ class EndpointReuse:
         Other exceptions propagate unchanged.
         """
         if not self._repeated:
-            yield rows, key_index, states
+            yield EndpointBatch(rows, key_index, states)
             return
         owners: dict[int, _Endpoint] = {}
         adopters: dict[int, _Endpoint] = {}
         try:
             for i, row in enumerate(rows):
-                settings = solver(i)
+                settings = solver_key(i)
                 if settings is None:
                     continue
                 shared, producer = self._claim(
@@ -171,10 +183,10 @@ class EndpointReuse:
                 keep = np.ones(len(rows), dtype=bool)
                 keep[list(adopters)] = False
                 working = states[keep]
-                yield rows[keep], key_index[keep], working
+                yield EndpointBatch(rows[keep], key_index[keep], working)
                 states[keep] = working
             else:
-                yield rows, key_index, states
+                yield EndpointBatch(rows, key_index, states)
             # Publish every owned result before waiting: two workers may each
             # own a different row needed by the other worker's batch.
             for i in owners:

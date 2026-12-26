@@ -1,5 +1,6 @@
 """Shaped single-tone channels at the period-table accuracy allowance."""
 
+from contextlib import closing
 from dataclasses import replace
 
 import numpy as np
@@ -9,6 +10,7 @@ from zcu_tools.simulate.evolution.kernel import (
     ApplyContext,
     KernelContext,
     SegmentTable,
+    SharedApplyFailure,
 )
 from zcu_tools.simulate.evolution.workplan import WorkPlan
 
@@ -73,6 +75,37 @@ def kernel_case(request: pytest.FixtureRequest) -> KernelCase:
     return KernelCase(
         PeriodTableKernel(), source, table, np.repeat(state[None], count, axis=0), 1e-2
     )
+
+
+def test_failed_whole_period_is_not_published_to_sambe_adopters(
+    kernel_case: KernelCase,
+) -> None:
+    from zcu_tools.simulate.evolution.kernels.shaped_sambe import ShapedSambeKernel
+
+    case = kernel_case
+    # Rows 0 and 1 play the same 24 whole periods, with no direct tail.
+    table = replace(
+        case.table,
+        start_ns=np.zeros_like(case.table.start_ns),
+        tone_amplitude=np.full_like(case.table.tone_amplitude, 0.3),
+        tone_theta_rad=np.full_like(case.table.tone_theta_rad, 0.17),
+    )
+    solver = ShapedSambeKernel()
+    with closing(case.source), closing(WorkPlan(complete_table=table)) as work:
+        context = KernelContext(case.source, case.budget, work)
+        first = np.array([0], dtype=np.int64)
+        keys = solver.prepare_keys(table, first, context)
+        prepared = solver.prepare(keys, table, first, context)
+        apply_context = ApplyContext(case.budget, work_plan=work)
+        # Stress the numerical kernel directly with finite values that overflow.
+        states = np.full_like(case.states[:1], np.finfo(float).max)
+        with pytest.raises(RuntimeError, match="nonfinite"):
+            solver.apply(prepared, first, table, first, states.copy(), apply_context)
+        with pytest.raises(SharedApplyFailure, match="nonfinite") as error:
+            solver.apply(
+                prepared, first, table, np.array([1]), states.copy(), apply_context
+            )
+        assert error.value.producer_row == 0
 
 
 def test_guard_is_row_local(kernel_case: KernelCase) -> None:

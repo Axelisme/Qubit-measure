@@ -626,7 +626,7 @@ def _advance_cpu(
 ) -> NDArray[np.int64]:
     rows, key_index = row_models
 
-    def solver(i: int) -> tuple[str, bool] | None:
+    def solver_key(i: int) -> tuple[str, bool] | None:
         row = rows[i]
         if plan.frame[row] != "interaction" or plan.chain[row] >= 0:
             return None
@@ -634,11 +634,13 @@ def _advance_cpu(
         return _cpu_solver(dp54=dp54)
 
     with context.work_plan.endpoints().batch(
-        table, rows, key_index, states, context.budget, solver
-    ) as (solved, indices, working):
-        if len(solved):
-            advance_endpoints(data, (solved, indices), working, context.budget, plan)
-    return solved
+        table, rows, key_index, states, context.budget, solver_key
+    ) as batch:
+        if len(batch.rows):
+            advance_endpoints(
+                data, (batch.rows, batch.key_index), batch.states, context.budget, plan
+            )
+    return batch.rows
 
 
 def _report_cpu_tableaux(

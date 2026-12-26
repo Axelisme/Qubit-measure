@@ -10,6 +10,7 @@ import pytest
 from numpy.typing import NDArray
 from zcu_tools.simulate import routing
 from zcu_tools.simulate.evolution import (
+    Cancelled,
     DriveTrack,
     Engine,
     EnvelopeSpec,
@@ -19,6 +20,7 @@ from zcu_tools.simulate.evolution import (
     SecularModel,
     TimelineBatch,
 )
+from zcu_tools.simulate.evolution.kernel import ApplyContext, Prepared, SegmentTable
 from zcu_tools.simulate.evolution.kernels import shaped_sambe
 
 from .contract.accuracy_cases import linear_case
@@ -71,18 +73,63 @@ def test_sambe_shares_only_identical_playback_within_one_evolve(workers: int) ->
                 for part in (batch, other, repeat)
             ]
         )
-        # Telemetry counts logical rows, not physical period playback.
-        with patch.object(shaped_sambe, "periods", wraps=shaped_sambe.periods) as play:
-            result = routing.evolve(
-                engine,
-                case.source,
-                (batch, other, repeat),
-                families=families,
-                telemetry=True,
+        for _ in range(2):
+            # Telemetry counts logical rows, not physical period playback.
+            with patch.object(
+                shaped_sambe, "periods", wraps=shaped_sambe.periods
+            ) as play:
+                result = routing.evolve(
+                    engine,
+                    case.source,
+                    (batch, other, repeat),
+                    families=families,
+                    telemetry=True,
+                )
+            assert result.paths.segments_by_kernel == {"shaped_sambe": 6}
+            np.testing.assert_array_equal(result.densities, expected)
+            assert sum(len(call.args[0]) for call in play.call_args_list) == 3
+
+
+def test_cancel_sambe_playback_then_retry_on_same_engine() -> None:
+    cancel = Event()
+
+    class CancelAfterPlayback(shaped_sambe.ShapedSambeKernel):
+        def apply(
+            self,
+            prepared: Prepared,
+            key_index: NDArray[np.int64],
+            table: SegmentTable,
+            rows: NDArray[np.int64],
+            states: NDArray[np.complex128],
+            context: ApplyContext,
+        ) -> NDArray[np.bool_]:
+            result = super().apply(prepared, key_index, table, rows, states, context)
+            cancel.set()
+            return result
+
+    case = linear_case(shaped=True)
+    batch = replace(
+        case.batch,
+        start_ns=np.zeros(2),
+        initial_densities=np.stack([case.source.initial_density] * 2),
+    )
+    batches = (batch, replace(batch, points=batch.points + 2))
+    families = ("shaped_sambe",)
+    with (
+        closing(case.source),
+        closing(
+            Engine(
+                1, kernels=(CancelAfterPlayback(),), chunks_per_worker=2, backend="cpu"
             )
-    assert result.paths.segments_by_kernel == {"shaped_sambe": 6}
-    np.testing.assert_array_equal(result.densities, expected)
-    assert sum(len(call.args[0]) for call in play.call_args_list) == 3
+        ) as engine,
+    ):
+        with pytest.raises(Cancelled):
+            routing.evolve(
+                engine, case.source, batches, cancel=cancel, families=families
+            )
+        retry = routing.evolve(engine, case.source, batches, families=families)
+        single = routing.evolve(engine, case.source, (batch,), families=families)
+    np.testing.assert_array_equal(retry.densities, np.tile(single.densities, (2, 1, 1)))
 
 
 def test_period_reuse_requires_equal_bath_and_live_environment_scope() -> None:

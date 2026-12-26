@@ -748,7 +748,7 @@ class ShapedSambeKernel:
         if not isinstance(prepared, _Data):
             raise ValueError("shaped_sambe requires its own prepared payload")
 
-        def solver(i: int) -> tuple[str, bytes, str, int]:
+        def solver_key(i: int) -> tuple[str, bytes, str, int]:
             row, index = rows[i], key_index[i]
             envelope = table.envelopes[table.tone_envelope[row, 0]]
             # The complete preparation key and this WorkPlan's fixed carrier
@@ -761,9 +761,11 @@ class ShapedSambeKernel:
             )
 
         with context.work_plan.endpoints().batch(
-            table, rows, key_index, states, budget, solver
-        ) as (selected, indices, working):
-            self._play(prepared, indices, table, selected, working, context)
+            table, rows, key_index, states, budget, solver_key
+        ) as batch:
+            self._play(
+                prepared, batch.key_index, table, batch.rows, batch.states, context
+            )
         return np.zeros(len(rows), dtype=np.bool_)
 
     @staticmethod
@@ -824,31 +826,31 @@ class ShapedSambeKernel:
                     np.asarray(cycles * step, dtype=np.float64),
                     chunk,
                 )
-                states[mask] = chunk
-                continue
-            model, bath = prepared.models[index], prepared.baths[index]
-            for j, row in enumerate(selected):
-                start = cycles[j] * step
-                tail = duration[j] - start
-                if tail <= 1e-10:
-                    continue
-                amplitude = envelopes(
-                    table, np.array([row]), np.array([[start + tail / 2]])
-                )[0, 0]
-                theta = (
-                    table.tone_theta_rad[row, 0] + 2 * np.pi * entry.frequency * start
-                )
-                u = _tail_unitary(
-                    prepared,
-                    index,
-                    float(tail),
-                    (complex(amplitude), float(theta)),
-                    context.work_plan,
-                )
-                maps = _tail_maps(bath, model, float(tail), context.work_plan)
-                chunk[j] = _apply_tail_maps(
-                    chunk[j], u, maps, transfer=bool(transfer[j])
-                )
+            else:
+                model, bath = prepared.models[index], prepared.baths[index]
+                for j, row in enumerate(selected):
+                    start = cycles[j] * step
+                    tail = duration[j] - start
+                    if tail <= 1e-10:
+                        continue
+                    amplitude = envelopes(
+                        table, np.array([row]), np.array([[start + tail / 2]])
+                    )[0, 0]
+                    theta = (
+                        table.tone_theta_rad[row, 0]
+                        + 2 * np.pi * entry.frequency * start
+                    )
+                    u = _tail_unitary(
+                        prepared,
+                        index,
+                        float(tail),
+                        (complex(amplitude), float(theta)),
+                        context.work_plan,
+                    )
+                    maps = _tail_maps(bath, model, float(tail), context.work_plan)
+                    chunk[j] = _apply_tail_maps(
+                        chunk[j], u, maps, transfer=bool(transfer[j])
+                    )
             if not np.isfinite(chunk).all():
                 raise RuntimeError("shaped_sambe produced nonfinite density")
             states[mask] = chunk
