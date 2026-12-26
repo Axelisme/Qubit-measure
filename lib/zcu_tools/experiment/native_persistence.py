@@ -1,8 +1,10 @@
 """Typed Result/metadata mapping over the standalone numeric/JSON Container."""
 
 import warnings
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Generic, Literal, TypeVar
 
@@ -13,8 +15,10 @@ from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
     Container,
     ContainerAttrs,
+    DataVariable,
     JsonObject,
     LabberMetadata,
+    Variable,
     encode_labber_comment,
     format_ext,
     load,
@@ -75,13 +79,15 @@ class PreparedRunData:
     container holds SI arrays with NumPy-ordered axes. cfg retains complete JSON
     values and declaration identity. labber_metadata carries raw comment and tags,
     not a cfg envelope. labber_layout is common or independent, from the spec.
-    labber_variables selects declared names; None exports all present variables.
+    labber_variables selects declared names. Without a selection or derived
+    projection all present variables are exported.
     experiment_tag is the persistence declaration identity, independent of
     mutable Labber export tags. Construction copies mappings and cfg/metadata
     but shares large arrays.
     Fixed run values are captured during preparation. Only Native output uses
     them or reports an encoding error. Callers must not mutate shared measurement
-    arrays during saving. Preparation performs no I/O.
+    arrays or a Result used for derived export during saving. Preparation
+    performs no I/O.
     """
 
     container: Container
@@ -90,6 +96,9 @@ class PreparedRunData:
     experiment_tag: str
     labber_layout: Literal["common", "independent"] = "common"
     labber_variables: tuple[str, ...] | None = field(default=None, kw_only=True)
+    _labber_projection: Callable[[], Mapping[str, Variable]] | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
     _run_values: JsonObject | Exception | None = field(
         default=None, kw_only=True, repr=False, compare=False
     )
@@ -111,10 +120,20 @@ class PreparedRunData:
     def to_labber_container(self) -> Container:
         """Project prepared SI variables in order using the declaration's selection.
 
-        None selects all variables. Absent optional variables stay absent. This
-        does not mutate the native container, perform I/O or check Labber grid
-        and layout constraints; the Labber writer handles those.
+        A derived projection receives the original Result in memory units.
+        Its exceptions propagate; invalid variable names, axes or shapes and
+        empty mappings raise ValueError. Absent optional variables stay absent
+        in a selection. This performs no I/O, does not mutate the Native
+        container and leaves grid and layout checks to the Labber writer.
         """
+        if self._labber_projection is not None:
+            variables = dict(self._labber_projection())
+            if not variables:
+                raise ValueError("labber_builder must return at least one variable")
+            for name, variable in variables.items():
+                DataVariable(name)
+                validate_variable(variable)
+            return replace(self.container, vars=variables)
         if self.labber_variables is None:
             return self.container
         return replace(
@@ -171,7 +190,8 @@ def prepare_run_data(
 
     cfg must be present and match spec.cfg_type; result must match result_type.
     Run the grouped result validator, then validate every mapped SI variable's
-    structure with the datafile validator before selecting any Labber subset.
+    structure with the datafile validator before any Labber projection.
+    A labber_builder is deferred until export and must not mutate the Result.
     Variable errors identify the experiment tag and /vars/<name>. Preserve the
     declared Labber layout without checking common-grid compatibility here.
     Metadata may be absent during preparation; native saving requires it.
@@ -232,6 +252,9 @@ def prepare_run_data(
         labber_variables=spec.labber_variables
         if isinstance(spec, GroupedAxesSpec)
         else None,
+        _labber_projection=partial(spec.labber_builder, source.result)
+        if isinstance(spec, GroupedAxesSpec) and spec.labber_builder is not None
+        else None,
         _run_values=run_values,
     )
 
@@ -248,7 +271,7 @@ def save_labber(
 
     cfg must be present. comment is appended to the cfg JSON envelope; tag
     overrides spec.tag. Validate all present mapped SI variables, even those
-    excluded from Labber. Then apply spec.labber_variables and spec.labber_layout
+    excluded from Labber. Then apply the Labber selection or builder and layout
     for grouped exports, requiring a common grid unless independent is declared.
     Invalid arrays or cfg raise ValueError/TypeError; existing paths raise
     FileExistsError. I/O errors propagate. No native file, path reservation

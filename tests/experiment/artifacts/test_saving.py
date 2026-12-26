@@ -13,7 +13,9 @@ import pytest
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
 from zcu_tools.datafile import (
+    Axis,
     DataVariable,
+    Variable,
     load,
     load_grouped_labber_data,
     load_labber_data,
@@ -49,6 +51,7 @@ from tests.experiment._grouped_layout_support import (
     mixed_spec,
 )
 from tests.experiment._optional_variables_support import (
+    DiagnosticResult,
     diagnostic_record,
     diagnostic_spec,
     invalid_diagnostic_export_spec,
@@ -291,6 +294,40 @@ def test_artifact_data_projects_labber_without_losing_native_diagnostic(
     assert exported.data.name == "data"
     np.testing.assert_array_equal(exported.z, [1 + 2j, 3 - 4j])
     np.testing.assert_allclose(exported.axes[0].values, [1e-6, 2e-6])
+
+
+def test_derived_grid_failure_does_not_block_native_save(tmp_path: Path) -> None:
+    def incompatible(result: DiagnosticResult) -> dict[str, Variable]:
+        return {
+            "full": Variable(result.signal, (Axis("X", "", result.points),), ""),
+            "first": Variable(
+                result.signal[:1], (Axis("X", "", result.points[:1]),), ""
+            ),
+        }
+
+    spec = replace(diagnostic_spec(), labber_builder=incompatible)
+    metadata, layout, ledger = storage(tmp_path)
+    metadata = metadata.model_copy(update={"experiment": spec.tag})
+    source = replace(
+        diagnostic_record(present=True), metadata=metadata.model_dump(mode="json")
+    )
+    item = DataItem.from_run(
+        ArtifactKey("run", "measurement_data", "data"), source, spec=spec, comment=""
+    )
+    report = save_artifacts(
+        (SaveArtifact(ArtifactRef("run", "measurement_data"), (item,)),),
+        layout=layout,
+        record=source,
+        ledger=ledger,
+        origin="notebook",
+    )
+    outcomes = {entry.output.format: entry for entry in report.outputs}
+    native = outcomes["data_h5"]
+    assert native.status == "saved", native.error
+    assert set(load(native.output.path).vars) == {"data", "diagnostics"}
+    labber = outcomes["labber"]
+    assert labber.status == "failed"
+    assert labber.error and "grid" in labber.error.lower()
 
 
 def test_artifact_save_isolates_invalid_unselected_variable(tmp_path: Path) -> None:

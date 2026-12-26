@@ -7,7 +7,9 @@ import numpy as np
 import pytest
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
+    Axis,
     DataVariable,
+    Variable,
     load_grouped_labber_data,
     load_labber_data,
 )
@@ -18,6 +20,7 @@ from zcu_tools.experiment import (
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
+    prepare_run_data,
     save_labber,
 )
 from zcu_tools.experiment.records import RunRecord
@@ -28,6 +31,7 @@ from tests.experiment._grouped_layout_support import (
     mixed_spec,
 )
 from tests.experiment._optional_variables_support import (
+    DiagnosticResult,
     diagnostic_record,
     diagnostic_spec,
 )
@@ -209,6 +213,54 @@ def test_grouped_save_obeys_declared_layout_for_mixed_rank_variables(
     assert_mixed_disk_values(loaded.variables)
     with pytest.raises(FileExistsError):
         save_labber(source, destination, spec=spec)
+
+
+def test_labber_projection_cannot_also_select_declared_variables() -> None:
+    with pytest.raises(ValueError, match="labber_variables.*labber_builder"):
+        replace(
+            diagnostic_spec(), labber_variables=("data",), labber_builder=lambda _: {}
+        )
+
+
+@pytest.mark.parametrize(
+    "projection",
+    [
+        {},
+        {"bad/name": Variable(np.ones(2), (Axis("X", "", np.arange(2)),), "")},
+        {"curve": Variable(np.ones(2), (Axis("X", "", np.arange(3)),), "")},
+        {"curve": Variable(np.ones(2), (), "")},
+    ],
+)
+def test_invalid_derived_variables_fail_only_on_labber_export(
+    projection: dict[str, Variable],
+) -> None:
+    spec = replace(diagnostic_spec(), labber_builder=lambda _: projection)
+    source = diagnostic_record(present=True)
+    prepared = prepare_run_data(source, spec=spec, comment="")
+    with pytest.raises(ValueError, match="labber_builder|DataVariable|shape"):
+        prepared.to_labber_container()
+    assert set(prepared.container.vars) == {"data", "diagnostics"}
+
+
+def test_derived_labber_curve_uses_memory_units_only_on_export(tmp_path: Path) -> None:
+    source = diagnostic_record(present=True)
+
+    def power(result: DiagnosticResult) -> dict[str, Variable]:
+        time = Axis("Time", "s", result.points * 1e-6)
+        return {"power": Variable(np.abs(result.signal) ** 2, (time,), "W")}
+
+    spec = replace(diagnostic_spec(), labber_builder=power)
+    prepared = prepare_run_data(source, spec=spec, comment="")
+    curve = prepared.to_labber_container().vars["power"]
+    np.testing.assert_allclose(curve.values, [5, 25])
+    assert set(prepared.container.vars) == {"data", "diagnostics"}
+
+    path = tmp_path / "power.hdf5"
+    save_labber(source, path, spec=spec)
+    saved = load_labber_data(str(path))
+    assert saved.data.name == "power"
+    np.testing.assert_allclose(saved.axes[0].values, [1e-6, 2e-6])
+    np.testing.assert_allclose(saved.z, [5, 25])
 
 
 def test_grouped_labber_projection_keeps_single_log_and_checks_all_variables(

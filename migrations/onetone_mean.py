@@ -5,7 +5,7 @@ from typing import Final
 
 import numpy as np
 from numpy.typing import NDArray
-from zcu_tools.datafile import DataVariable
+from zcu_tools.datafile import Container, DataVariable
 from zcu_tools.experiment import AxesSpec
 
 from zcu_lab.v2.onetone.freq.core import FreqCfg
@@ -29,3 +29,12 @@ MEAN_SPEC: Final[AxesSpec[MeanSpectrum, FreqCfg]] = AxesSpec(
     tag="onetone/freq",
     data_variable=DataVariable("data"),
 )
+
+
+def reject_mean_projection(_payload: Container) -> Container:
+    """Reject a validated historical Labber mean as a source of shot totals.
+
+    Always raise ValueError so storage migration records pending evidence
+    before assigning a Native Run ID. Leave the original payload untouched.
+    """
+    raise ValueError("onetone/freq: mean IQ cannot recover per-point shot sums")

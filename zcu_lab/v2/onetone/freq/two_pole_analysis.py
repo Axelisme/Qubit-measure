@@ -8,6 +8,7 @@ from matplotlib.axes import Axes
 from matplotlib.patches import Circle
 from numpy.typing import NDArray
 from zcu_tools.analysis.fitting.resonance.two_pole import TwoPoleFit
+from zcu_tools.analysis.shot_uncertainty import iq_magnitude_sem, iq_phase_sem
 from zcu_tools.plotting.plots import Plots
 
 
@@ -49,26 +50,7 @@ class UnresolvedTwoPoleAnalysis(TwoPoleAnalysis):
     pole_decomposition: Literal["unresolved"] = field(default="unresolved", init=False)
 
 
-def show_mixture_fit(
-    freqs: NDArray[np.float64],
-    signals: NDArray[np.complex128],
-    fit: TwoPoleFit,
-    *,
-    plots: Plots,
-) -> TwoPoleAnalysis:
-    """Draw corrected IQ, phase and raw magnitude in the caller's `fit` figure.
-
-    Pass the fit's MHz samples and complex IQ as nonempty, finite, paired
-    vectors. The figure uses ascending frequency order without changing the
-    inputs. Raise ValueError for invalid sample arrays before touching `plots`.
-    Return the model and shared width, plus centers and weights only when resolved.
-    """
-    if freqs.ndim != 1 or signals.shape != freqs.shape or freqs.size == 0:
-        raise ValueError(
-            "mixture plot requires nonempty paired one-dimensional frequency and IQ arrays"
-        )
-    if not np.all(np.isfinite(freqs)) or not np.all(np.isfinite(signals)):
-        raise ValueError("mixture plot requires finite frequency and IQ samples")
+def _summarize(fit: TwoPoleFit) -> tuple[TwoPoleAnalysis, str]:
     model = "Hanger" if fit.model == "hm" else "Transmission"
     centers, weights = fit.centers_mhz, fit.weights
     if centers is not None and weights is not None:
@@ -82,6 +64,35 @@ def show_mixture_fit(
         subtitle = (
             f"Pole decomposition unresolved · FWHM fit estimate: {fit.fwhm_mhz:.4f} MHz"
         )
+    return summary, subtitle
+
+
+def show_mixture_fit(
+    freqs: NDArray[np.float64],
+    signals: NDArray[np.complex128],
+    fit: TwoPoleFit,
+    *,
+    plots: Plots,
+    mean_covariance: NDArray[np.float64] | None = None,
+) -> TwoPoleAnalysis:
+    """Draw corrected IQ, phase and raw magnitude in the caller's `fit` figure.
+
+    Pass the fit's MHz samples and complex IQ as nonempty, finite, paired
+    vectors. Optional mean_covariance gives one raw I,Q covariance (N, 2, 2)
+    per mean in input order, for magnitude and corrected phase SEM with the fit
+    held fixed. The figure uses ascending frequency order without changing the
+    inputs. Raise ValueError for invalid sample arrays before touching `plots`.
+    Return the model and shared width, plus centers and weights only when resolved.
+    """
+    if freqs.ndim != 1 or signals.shape != freqs.shape or freqs.size == 0:
+        raise ValueError(
+            "mixture plot requires nonempty paired one-dimensional frequency and IQ arrays"
+        )
+    if not np.all(np.isfinite(freqs)) or not np.all(np.isfinite(signals)):
+        raise ValueError("mixture plot requires finite frequency and IQ samples")
+    if mean_covariance is not None and mean_covariance.shape != (freqs.size, 2, 2):
+        raise ValueError("mean_covariance must have shape (N, 2, 2)")
+    summary, subtitle = _summarize(fit)
     fig, _ = plots.subplots(num="fit", figsize=(12, 9), layout="constrained")
     fig.clear()
     grid = fig.add_gridspec(2, 2)
@@ -127,6 +138,20 @@ def show_mixture_fit(
         title="Raw IQ magnitude", xlabel="Frequency (MHz)", ylabel="Magnitude (a.u.)"
     )
     _draw_comparison(mag_ax, freqs, np.abs(signals), dense_freqs, np.abs(model_iq))
+    if mean_covariance is not None:
+        covariance = mean_covariance[order]
+        # The frozen correction is affine; a unit IQ step cancels the direct path.
+        gain = fit.correct_iq(freqs, np.ones_like(signals)) - fit.correct_iq(
+            freqs, np.zeros_like(signals)
+        )
+        phase_sem = iq_phase_sem(data - fit.phase_reference, gain, covariance)
+        mag_sem = iq_magnitude_sem(signals, covariance)
+        phase_ax.errorbar(
+            freqs, data_phase, yerr=phase_sem, fmt="none", ecolor="0.55", alpha=0.6
+        )
+        mag_ax.errorbar(
+            freqs, np.abs(signals), yerr=mag_sem, fmt="none", ecolor="0.55", alpha=0.6
+        )
     if isinstance(summary, ResolvedTwoPoleAnalysis):
         _draw_poles((iq_ax, phase_ax, mag_ax), fit, summary, dense_freqs, fit_phase)
     else:

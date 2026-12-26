@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+import logging
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Annotated, Any, ClassVar, Literal
@@ -18,11 +19,24 @@ from zcu_tools.analysis.fitting import (
 )
 from zcu_tools.analysis.fitting.resonance import HangerDelayDiagnostics
 from zcu_tools.analysis.fitting.resonance.two_pole import TwoPoleOptions, fit_two_pole
+from zcu_tools.analysis.shot_uncertainty import (
+    IQCovarianceError,
+    iq_magnitude_sem,
+    iq_mean_covariance,
+)
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.datafile import Axis, Variable
+from zcu_tools.experiment import (
+    Experiment,
+    GroupedAxesSpec,
+    GroupedLoadData,
+    LoadedVariableData,
+    VariableAxisSpec,
+    VariableSpec,
+    VariableZSpec,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime.run_acquire import RunOptions
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
@@ -32,15 +46,11 @@ from zcu_tools.program.v2 import (
     SweepCfg,
     TimelineBuilder,
 )
+from zcu_tools.program.v2.read_axes import IQ, ProductSums, product_sums
 
-from zcu_lab.v2.onetone._shared import (
-    FreqResult as FreqResult,
-)
-from zcu_lab.v2.onetone._shared import (
-    linear_freqs,
-)
+from zcu_lab.v2.onetone._shared import linear_freqs
 from zcu_lab.v2.onetone.freq.two_pole_analysis import TwoPoleAnalysis, show_mixture_fit
-from zcu_lab.v2.support import live_line
+from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.resonator import (
     ResonanceOptions,
     fit_resonance,
@@ -227,24 +237,106 @@ class FreqCfg(ConfigBase):
         return self
 
 
+class FreqStats(ProductSums):
+    """One offset-corrected, quadratic IQ readout per shot and frequency."""
+
+    iq = IQ("readout", offset_corrected=True)
+
+
+@dataclass(frozen=True)
+class FreqResult:
+    """Hardware frequencies in MHz (P,) and corrected IQ totals (P, 6).
+
+    Each row holds N, sum I, sum Q, sum I², sum IQ and sum Q² across completed
+    rounds. Missing points are NaN. Both arrays use float64.
+    """
+
+    freqs: NDArray[np.float64]
+    sums: NDArray[np.float64]
+
+    @property
+    def stats(self) -> FreqStats:
+        """Read the borrowed sums; reject the wrong feature width or dtype."""
+        return FreqStats(self.sums)
+
+
+def _covariance(sums: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Keep estimable neighbors if centering loses precision at one point."""
+    try:
+        return iq_mean_covariance(sums)
+    except IQCovarianceError:
+        covariance = np.full((len(sums), 2, 2), np.nan)
+        for index, row in enumerate(sums):
+            try:
+                covariance[index] = iq_mean_covariance(row)
+            except IQCovarianceError as error:
+                logging.warning(
+                    "IQ covariance unavailable at point %d: %s", index, error
+                )
+        return covariance
+
+
+class _MomentVariable(VariableSpec):
+    """Reject lossy disk types before the normal memory-unit conversions."""
+
+    def loaded_from_variable(
+        self, variable: Variable, *, context: str
+    ) -> LoadedVariableData:
+        """Restore totals and axes; unlike ordinary spectra require exact disk dtypes."""
+        if variable.values.dtype != self.z.dtype:
+            raise ValueError(f"{context}: incorrect IQ sums dtype")
+        for axis, expected in zip(reversed(variable.axes), self.axes, strict=True):
+            if axis.values.dtype != expected.dtype:
+                raise ValueError(f"{context}: incorrect {axis.name} dtype")
+        return super().loaded_from_variable(variable, context=context)
+
+
+def _validate_sweep(result: FreqResult) -> None:
+    if result.freqs.dtype != np.float64 or not np.isfinite(result.freqs).all():
+        raise ValueError("Frequency must contain finite float64 MHz samples")
+    _covariance(result.stats.sums)
+
+
+def _restore_freq(data: GroupedLoadData[FreqCfg]) -> FreqResult:
+    saved = data.variable("sums")
+    return FreqResult(freqs=saved.axes[-1], sums=saved.z)
+
+
+def _mean_curve(result: FreqResult) -> Mapping[str, Variable]:
+    axis = Axis("Frequency", "Hz", result.freqs * 1e6)
+    return {"data": Variable(result.stats.iq.mean, (axis,), "a.u.")}
+
+
 class FreqExp(Experiment[FreqResult, FreqCfg]):
     Options: ClassVar[type[FreqAnalyzeOptions]] = FreqAnalyzeOptions
 
-    # freq stores Hz on disk -> scale=1e6 (disk = memory * 1e6)
-    AXES_SPEC: ClassVar[AxesSpec[FreqResult, FreqCfg]] = AxesSpec(
-        axes=(AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    AXES_SPEC: ClassVar[GroupedAxesSpec[FreqResult, FreqCfg]] = GroupedAxesSpec(
+        variables=(
+            _MomentVariable(
+                variable="sums",
+                axes=(
+                    VariableAxisSpec.generated_arange(label="Moment", unit=""),
+                    VariableAxisSpec(
+                        field_name="freqs", label="Frequency", unit="Hz", scale=1e6
+                    ),
+                ),
+                z=VariableZSpec("sums", label="IQ sums", unit="", dtype=np.float64),
+            ),
+        ),
         result_type=FreqResult,
         cfg_type=FreqCfg,
         cfg_schema_version="3.0",
         tag="onetone/freq",
+        result_builder=_restore_freq,
+        result_validator=_validate_sweep,
+        labber_builder=_mean_curve,
     )
 
     def run(self, config: FreqCfg, *, context: RunContext) -> FreqResult:
         """Measure the resonator response with linear or equal-phase frequency spacing.
 
         Reset, then pulse and read out at each hardware-swept frequency. Return
-        hardware-rounded frequencies in MHz and mean complex IQ at each point;
+        hardware-rounded frequencies in MHz and six corrected IQ sums per point;
         fitting this response gives the resonance frequency and linewidth.
         Homophasal sampling requires positive fit parameters and rejects points
         that collapse onto the same hardware frequency.
@@ -268,48 +360,47 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
                 },
             )
 
-        # 2. Preview resonance magnitude while preserving complex IQ for fitting.
+        # 2. Reset and measure each frequency with the chosen spacing.
+        builder = TimelineBuilder(
+            context.soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
+        )
+        freq = (
+            builder.add_sweep("freq", cfg.freq)
+            if cfg.sampling_mode == "linear"
+            else builder.add_table_sweep("freq", freqs.tolist())
+        )
+        if cfg.reset is not None:
+            builder.emit(Reset("reset", cfg.reset))
+        builder.emit(PulseReadout("readout", cfg.readout, freq=freq))
+        prog = builder.build()
+        reducer = product_sums(prog, FreqStats.axes)
+
+        # 3. Show the magnitude and shot SEM of each cumulative mean.
         fig, ax = context.plots.subplots(num="measurement", layout="constrained")
         fig.suptitle("One-tone spectrum")
         ax.set(
             xlabel="Readout RF frequency (MHz)", ylabel="Magnitude of mean IQ (a.u.)"
         )
-        line = live_line(ax)
-        signals = SignalBuffer((len(freqs),))
+        trace = live_errorbar(ax)
 
         @context.plots.on_plot_thread
-        def update(_: None) -> Iterable[Artist]:
-            """Plot the cumulative mean IQ magnitude."""
-            return line.set(freqs, freq_signal2real(signals.array))
-
-        def show_round() -> bool:
-            """Observe completed rounds without asking the acquisition to stop."""
-            update(None)
-            return False
+        def update(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
+            mean = FreqStats(sums).iq.mean
+            sem = iq_magnitude_sem(mean, _covariance(sums))
+            return trace.set(freqs, freq_signal2real(mean), sem)
 
         fig.show()
-        # 3. Reset and measure each resonator frequency with the chosen spacing.
-        with Schedule(signals, scope=context.scope) as sched:
-            builder = TimelineBuilder(
-                context.soccfg,
-                reps=cfg.reps,
-                relax_delay=cfg.relax_delay,
-            )
-            freq = (
-                builder.add_sweep("freq", cfg.freq)
-                if cfg.sampling_mode == "linear"
-                else builder.add_table_sweep("freq", freqs.tolist())
-            )
-            if cfg.reset is not None:
-                builder.emit(Reset("reset", cfg.reset))
-            builder.emit(PulseReadout("readout", cfg.readout, freq=freq))
-            sched.run_acquire(
-                builder.build(),
+        totals = SignalBuffer(
+            (len(freqs), *reducer.feature_shape), dtype=np.float64, on_update=update
+        )
+        with Schedule(totals, scope=context.scope) as sched:
+            sched.run_acquire_summed(
+                prog,
                 context.soc,
+                reducer=reducer,
                 rounds=cfg.rounds,
-                options=RunOptions(stop_condition=show_round),
             )
-        return FreqResult(freqs=freqs, signals=signals.array)
+        return FreqResult(freqs=freqs, sums=totals.array)
 
     def analyze(
         self,
@@ -318,9 +409,18 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         *,
         plots: Plots,
     ) -> FreqAnalysis | TwoPoleAnalysis:
-        """Fit a Run's mean IQ using ``analyze_mean_spectrum`` without writeback."""
-        return analyze_mean_spectrum(
-            source.result.freqs, source.result.signals, options, plots=plots
+        """Fit the interior means as in analyze_mean_spectrum, with shot SEM.
+
+        Use the same fit for the IQ, phase and magnitude panels. Invalid sums
+        or counts raise ValueError; unavailable point errors do not reject a fit.
+        """
+        result = source.result
+        return _analyze_spectrum(
+            result.freqs,
+            result.stats.iq.mean,
+            options,
+            plots=plots,
+            mean_covariance=_covariance(result.sums)[1:-1],
         )
 
 
@@ -348,10 +448,23 @@ def analyze_mean_spectrum(
     object. Invalid fit inputs or incompatible settings raise ValueError;
     numerical fitting failures propagate.
     """
+    return _analyze_spectrum(freqs, signals, options, plots=plots, mean_covariance=None)
+
+
+def _analyze_spectrum(
+    freqs: NDArray[np.float64],
+    signals: NDArray[np.complex128],
+    options: FreqAnalyzeOptions,
+    *,
+    plots: Plots,
+    mean_covariance: NDArray[np.float64] | None,
+) -> FreqAnalysis | TwoPoleAnalysis:
     if type(options) is not FreqAnalyzeOptions:
         raise TypeError("FreqExp.analyze requires options from FreqExp.Options()")
     if options.fit_mode == "Two poles":
-        return _analyze_two_pole(freqs, signals, options, plots=plots)
+        return _analyze_two_pole(
+            freqs, signals, options, plots=plots, mean_covariance=mean_covariance
+        )
 
     answer = fit_resonance(
         freqs,
@@ -376,6 +489,7 @@ def analyze_mean_spectrum(
             fit_freqs,
             fit_signals,
             params,
+            mean_covariance=mean_covariance,
             figure=fig,
             fit_bg_amp_slope=options.fit_bg_amp_slope,
             fit_bg_phase_curvature=options.fit_bg_phase_curvature,
@@ -387,6 +501,7 @@ def analyze_mean_spectrum(
             fit_freqs,
             fit_signals,
             params,
+            mean_covariance=mean_covariance,
             figure=fig,
             fit_bg_amp_slope=options.fit_bg_amp_slope,
             fit_bg_phase_curvature=options.fit_bg_phase_curvature,
@@ -415,6 +530,7 @@ def _analyze_two_pole(
     options: FreqAnalyzeOptions,
     *,
     plots: Plots,
+    mean_covariance: NDArray[np.float64] | None,
 ) -> TwoPoleAnalysis:
     freqs, signals = resonance_fit_window(freqs, signals)
     if options.edelay is not None:
@@ -439,4 +555,6 @@ def _analyze_two_pole(
             edelay_max_search_radius=options.edelay_max_search_radius,
         ),
     )
-    return show_mixture_fit(freqs, signals, fit, plots=plots)
+    return show_mixture_fit(
+        freqs, signals, fit, plots=plots, mean_covariance=mean_covariance
+    )
