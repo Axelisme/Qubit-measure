@@ -8,7 +8,12 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Circle
 from numpy.typing import NDArray
 
-from ._plotting import MagnitudePlotLayout, draw_magnitude_parameters, model_plot_grid
+from ._plotting import (
+    MagnitudePlotLayout,
+    draw_magnitude_parameters,
+    draw_trace_data,
+    model_plot_grid,
+)
 from .base import (
     align_phase_to_data,
     best_refinement,
@@ -377,6 +382,9 @@ class TransmissionModel:
     ) -> Figure:
         """Draw the three fit panels for a MHz grid, raw IQ, and fitted parameters.
 
+        Optional mean_covariance supplies one raw mean I,Q covariance per
+        point (N, 2, 2) for magnitude and corrected phase SEM at fixed fit
+        parameters. Shape mismatches raise ValueError; undefined bars are omitted.
         Add the panels to the supplied empty figure and return it. The
         background flags show the corresponding envelope and coefficients.
         magnitude_notes_outside puts the magnitude legend to the right of the
@@ -400,15 +408,15 @@ class TransmissionModel:
         fit_signals = cls.calc_signals(
             model_freqs, freq, Ql, a0, edelay, bg_amp_slope, bg_phase_curvature
         )
-        corrected = remove_background(
+        gain = remove_background(
             freqs,
-            signals,
+            np.ones_like(signals),
             freq=freq,
             edelay=edelay,
             bg_amp_slope=bg_amp_slope,
             bg_phase_curvature=bg_phase_curvature,
         )
-
+        corrected = signals * gain
         norm_signals, norm_circle_params = normalize_signal(
             corrected, circle_params, a0
         )
@@ -435,11 +443,13 @@ class TransmissionModel:
         ax1.set_xlabel(r"$Re(S_{21})$")
         ax1.set_ylabel(r"$Im(S_{21})$")
 
-        ax2.plot(
+        draw_trace_data(
+            (ax2, ax3),
             freqs,
-            calc_phase(corrected, xc, yc),
-            ".",
-            label="corrected data",
+            signals,
+            corrected - complex(xc, yc),
+            gain,
+            layout.get("mean_covariance"),
         )
         ax2.plot(
             model_freqs,
@@ -458,7 +468,6 @@ class TransmissionModel:
         )
         ax2.set(xlabel="Frequency (MHz)", ylabel="Phase (rad)")
 
-        ax3.plot(freqs, np.abs(signals), ".", label="raw data")
         ax3.plot(model_freqs, np.abs(fit_signals), label="total fit")
         if fit_bg_amp_slope:
             ax3.plot(

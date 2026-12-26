@@ -67,7 +67,7 @@ def test_grouped_declaration_requires_at_least_one_required_variable() -> None:
             r"missing variables.*data",
         ),
         ("unit", r"/vars/diagnostics.*unit"),
-        ("axes", r"/vars/diagnostics.*axes"),
+        ("axes", r"test/optional-diagnostics: /vars/diagnostics.*axes"),
         ("shape", r"/vars/diagnostics.*shape"),
         ("dtype", r"/vars/diagnostics.*imaginary component"),
     ],

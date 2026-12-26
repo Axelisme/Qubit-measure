@@ -84,7 +84,7 @@ builder.emit(PulseReadout("readout", readout_cfg, freq=freq, gain=gain))
 
 ## 取數與 readout observation
 
-`reps` 和 `rounds` 要用正整數，bool 不算。取數輸出、逐發 mask 和 reducer 選法見 [Program acquisition](../README.md#native-acquisition)。已編譯的 Program 可以用 [`observe_readouts(prog)` 或 `observe_readout_paths(prog)`](readout_observation.py) 查看 readout provenance、Trigger 順序與 scope，不需自行剝 compiler wrappers。這是靜態觀察，不是 runtime trace。前者走訪每個 case 和 Repeat body 一次；後者保留可行的 selector／case 組合與空 case。同 selector 的多次 Branch 共用 case index；`repeat_counts` 由外到內，整數為固定次數，字串為 count register。
+`reps` 和 `rounds` 要用正整數，bool 不算。取數輸出、逐發 mask 和 reducer 選法見 [Program acquisition](../README.md#native-acquisition)。要宣告聯合讀出軸，再依名稱取得計數、平均和同發矩，見 [具名統計](../README.md#具名統計)。已編譯的 Program 可以用 [`observe_readouts(prog)` 或 `observe_readout_paths(prog)`](readout_observation.py) 查看 readout provenance、Trigger 順序與 scope，不需自行剝 compiler wrappers。這是靜態觀察，不是 runtime trace。前者走訪每個 case 和 Repeat body 一次；後者保留可行的 selector／case 組合與空 case。同 selector 的多次 Branch 共用 case index；`repeat_counts` 由外到內，整數為固定次數，字串為 count register。
 
 ### Mux IQ sums
 

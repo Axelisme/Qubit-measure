@@ -13,6 +13,7 @@ from migrations.legacy_run_values import (
     project_mux_coherence,
     project_unknown_detune,
 )
+from migrations.onetone_mean import MEAN_SPEC, reject_mean_projection
 from zcu_lab.v2.fastflux.distortion.acc_phase import (
     core as fastflux_distortion_acc_phase,
 )
@@ -189,7 +190,11 @@ MIGRATION_EXPERIMENTS = (
         ),
     ),
     _declaration(onetone_flux_dep.FluxDepExp.AXES_SPEC),
-    _declaration(onetone_freq.FreqExp.AXES_SPEC),
+    _declaration(
+        onetone_freq.FreqExp.AXES_SPEC,
+        schemas=_declaration(MEAN_SPEC).schemas,
+        project_payload=reject_mean_projection,
+    ),
     _declaration(onetone_power_dep.PowerDepExp.AXES_SPEC),
     _declaration(singleshot_ac_stark.AcStarkExp.AXES_SPEC),
     _declaration(singleshot_amp_rabi.AmpRabiExp.AXES_SPEC),

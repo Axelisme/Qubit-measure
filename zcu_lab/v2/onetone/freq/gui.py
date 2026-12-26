@@ -111,6 +111,10 @@ class OnetoneSpectrumSummary(BaseModel):
     fit_quality: FitQuality = Field(
         description="Owner diagnostics for the fitted resonator."
     )
+    j_per_dof: float | None = Field(
+        default=None,
+        description="Whitened IQ residual sum per degree of freedom, if estimable.",
+    )
     edelay: float | None = Field(description="Fitted electrical delay in us.")
     edelay_persistable: bool = Field(
         description="Whether the fitted delay satisfies the existing writeback gate."
@@ -127,6 +131,8 @@ class OneToneFreqAnalyzeResult:
     fit_quality: FitQuality
     edelay: float | None = None
     edelay_persistable: bool = False
+    j_per_dof: float | None = field(default=None, kw_only=True)
+    """Whitened IQ residual sum per degree of freedom, or None when unavailable."""
 
 
 def _readout_route(result: OneToneFreqRunResult) -> tuple[int, int] | None:
@@ -206,6 +212,7 @@ def _analyze(
         fwhm=answer.fwhm,
         params=answer.params,
         fit_quality=answer.fit_quality,
+        j_per_dof=answer.j_per_dof,
         edelay=edelay,
         edelay_persistable=route is not None and delay_supported,
     )

@@ -525,8 +525,10 @@ class GroupedAxesSpec(Generic[T_Result, T_Config]):
     variable's own axes and supports one or two dimensions per variable.
     There is no automatic layout fallback. Native persistence permits different
     grids regardless of the Labber layout. labber_variables selects a nonempty
-    subset of declared names for export, in declaration order. None exports all
-    present variables. Selection never changes native save or restore.
+    subset of declared names for export, in declaration order. Alternatively,
+    labber_builder derives export variables in SI units from the Result at
+    Labber export time. These options are mutually exclusive. Omitting both
+    exports all present variables. Neither option changes native save or restore.
     run_values declares fixed Result fields kept only in Native docs/run_values;
     run_values_version is the independent document version (currently 1).
     save_stem receives captured SaveContext and returns an exact filename stem.
@@ -545,6 +547,9 @@ class GroupedAxesSpec(Generic[T_Result, T_Config]):
     labber_layout: Literal["common", "independent"] = "common"
     save_stem: Callable[[SaveContext], str] = default_save_stem
     labber_variables: tuple[str, ...] | None = field(default=None, kw_only=True)
+    labber_builder: Callable[[T_Result], Mapping[str, Variable]] | None = field(
+        default=None, kw_only=True
+    )
     run_values: tuple[RunValueSpec, ...] = field(default=(), kw_only=True)
     run_values_version: int = field(default=1, kw_only=True)
 
@@ -584,11 +589,18 @@ class GroupedAxesSpec(Generic[T_Result, T_Config]):
                 if variable.required
             },
         )
+        self._validate_labber_projection(seen)
+
+    def _validate_labber_projection(self, declared: set[DataVariable]) -> None:
         if self.labber_variables is not None:
+            if self.labber_builder is not None:
+                raise ValueError(
+                    "labber_variables and labber_builder are mutually exclusive"
+                )
             selected = {DataVariable(name) for name in self.labber_variables}
             if not selected or len(selected) != len(self.labber_variables):
                 raise ValueError("labber_variables must be nonempty with unique names")
-            if unknown := selected - seen:
+            if unknown := selected - declared:
                 raise ValueError(
                     f"labber_variables names not declared: {sorted(unknown)}"
                 )

@@ -48,6 +48,7 @@ print(fit.decay_time, fit.decay_time_err, fit.quality.invalid)
 ### 判讀成功與失敗
 
 - [`compute_fit_quality`](quality.py) 使用實際擬合的 float64 觀測值、同座標模型值、具名參數及 covariance。`r2` 不裁切；正規化 RMS 用觀測全距。`invalid` 分別指明缺失 covariance、不可估誤差、近乎平坦預測等問題，不替呼叫端決定接受。僅非對角項非有限時，邊際誤差仍可用；明確固定參數不按自由參數診斷。
+- [`iq_residual_j_per_dof`](quality.py) 對每點的原始平均 IQ 殘差 `r`，用[平均的協方差](../README.md#逐點-shot-sem) `C` 白化。M 點、p 個自由實參數的分數是 `Σ rᵀ C⁻¹ r / (2M − p)`。它假設頻點獨立，不改擬合權重，也不加入 `FitQuality`。實驗決定[取哪些點及何時發布](../../../../zcu_lab/v2/onetone/README.md#freq-的分析與寫回)。
 - 用 [`decay_time_bounds`](quality.py) 檢查掃描窗能否辨識自由時間常數。指數衰減、雙指數及指數／Gaussian fringe 會診斷貼界或越界；固定值不裁切。`fit_weighted_decay_fringe` 的擬合可以越過上限，只標為無法解析；停在上限會迫使曲線衰減，高估頻率誤差。`fit_decay_fringe` 的時間則停在上限。時間與頻率都自由時，這時會從有衰減的結果出發，再擬合一次不衰減的餘弦；它收斂且殘差較小，`freq` 與 `freq_err` 才取自它。時間、曲線、參數、共變異與 `quality` 一律描述有衰減的擬合。純 Gaussian 與 Rabi 不使用這組界限。
 - [`assess_fringe_sampling`](sampling.py) 用最大 delay gap 檢查解析度。至少十點每週期且掃描含完整週期才標 adequate；已擬合的低頻不保證沒有 alias。Cosine／damped cosine 回傳 0–360° 表示，optimizer 不在週期邊界硬截 phase；下降座標不用由呼叫端翻轉。
 - [`base.fit_func`](base/base.py) 將已知資料不足與 `curve_fit` 不收斂報為 `AnalysisFailed`，不以初猜冒充 fit。Cosine 初值無法從資料建立、或 Rabi 無有限正 π 座標，也不發布估計。非法輸入仍是 `ValueError`，model callback 的錯誤原樣傳出。不把 Minuit 診斷或共振 joint-refinement 的 `ValueError` 當成同一套失敗契約。
@@ -101,6 +102,8 @@ print(fit.decay_time, fit.decay_time_err, fit.quality.invalid)
 ## Two-pole IQ fitting
 
 [`fit_two_pole`](resonance/two_pole.py) 同樣需要至少九個嚴格單調的 MHz 與有限複數 IQ 配對。呼叫端選 Hanger 或 Transmission、兩個背景選項及可選 delay seed。Seed 限定分支，不固定 delay。兩條響應共用背景、FWHM 與複數共振增益。
+
+`TwoPoleOptions.fitted_reals` 計入兩個中心、共同線寬、一個獨立權重、delay 及複數係數。Transmission 有一個複數係數，合計 7 個實參數。Hanger 多一個直接路徑係數，合計 9 個。振幅斜率和相位曲率各啟用一項就再加 1。
 
 只有 `resolved` 才回傳按頻率排序的 `centers_mhz` 與 `weights`，並允許 `predict_pole`。拆不開仍可 `predict` 整條 IQ，FWHM 只供點估計。若連總擬合都無法估計，例如 IQ 在捨入精度內只含直接路徑，就報錯，不回退成 One pole。
 

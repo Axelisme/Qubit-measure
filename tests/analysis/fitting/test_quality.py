@@ -5,6 +5,54 @@ import json
 import numpy as np
 import pytest
 from zcu_tools.analysis.fitting import compute_fit_quality, decay_time_bounds
+from zcu_tools.analysis.fitting import quality as diagnostics
+
+
+@pytest.mark.parametrize(
+    ("matrix", "fitted_reals"),
+    [
+        ([[1.0, 0.0], [0.0, 1.0]], 4),
+        ([[1.0, 0.0], [0.0, 1.0]], 5),
+        ([[1.0, 2.0], [2.0, 4.0]], 1),
+        # Rank one even if Cholesky rounds the second pivot above zero.
+        ([[2.0, 2.0], [2.0, 2.0]], 1),
+        ([[1.0, 2.0], [2.0, 1.0]], 1),
+        ([[1.0, 0.1], [0.0, 1.0]], 1),
+        ([[1.0, 0.0], [0.0, np.nan]], 1),
+        ([[1.0, 0.0], [0.0, np.inf]], 1),
+        ([[1e-320, 0.0], [0.0, 1.0]], 1),
+    ],
+)
+def test_iq_residual_never_scores_only_the_usable_subset(matrix, fitted_reals) -> None:
+    score = diagnostics.iq_residual_j_per_dof(
+        np.array([1j, 1 + 0j]), np.array([np.eye(2), matrix]), fitted_reals=fitted_reals
+    )
+    assert score is None
+
+
+def test_iq_residual_rejects_incompatible_inputs_before_whitening() -> None:
+    residuals = np.array([1j, 2j])
+    covariance = np.tile(np.eye(2), (2, 1, 1))
+    score = diagnostics.iq_residual_j_per_dof
+    with pytest.raises(ValueError, match="residuals"):
+        score(residuals[:, None], covariance, fitted_reals=0)
+    with pytest.raises(ValueError, match="mean_covariance"):
+        score(residuals, covariance[:1], fitted_reals=0)
+    with pytest.raises(ValueError, match="fitted_reals"):
+        score(residuals, covariance, fitted_reals=-1)
+    assert score(np.array([np.inf + 1j, 2j]), covariance, fitted_reals=1) is None
+
+
+def test_iq_residual_uses_each_full_covariance_and_real_degrees_of_freedom() -> None:
+    # Lower factors [[2, 0], [1, 1]] and [[1, 0], [-2, 3]] map
+    # (1, -2) and (2, 1) to the two measured residuals.
+    residuals = np.array([2 - 1j, 2 - 1j])
+    covariance = np.array([[[4.0, 2.0], [2.0, 2.0]], [[1.0, -2.0], [-2.0, 13.0]]])
+    for factor in (1, 9):
+        score = diagnostics.iq_residual_j_per_dof(
+            residuals, factor * covariance, fitted_reals=1
+        )
+        assert score == pytest.approx(10 / (3 * factor))
 
 
 @pytest.mark.parametrize(

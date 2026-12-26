@@ -29,6 +29,7 @@
 | --- | --- |
 | 固定或逐點 IQ 投影的點平均 | `iq_shot_sem`：投影的樣本標準差除以 √N。 |
 | IQ 均值共變異或實數函數的誤差 | `iq_mean_covariance` 給均值的 2×2 共變異，即樣本共變異除以 N；`propagated_iq_shot_sem` 用逐點梯度累加獨立 shot 組對變異的貢獻。 |
+| 平均 IQ 的幅值與校正相位 | `iq_magnitude_sem` 和 `iq_phase_sem` 使用原始平均的 I,Q 協方差。相位以弧度表示，傳入固定仿射校正後相對於圓心的 IQ 及校正乘數。導數未定的點回傳 NaN。 |
 | g/e/f 等分類比例 | `class_probability_covariance`；對角線開根號就是比例的抽樣 SEM。比例為 0 或 1 時 SEM 為 0，不代表信賴區間。 |
 | 矩陣校正後的比例 | `corrected_population_sem` 傳遞抽樣誤差，視校正矩陣為已知；算不出有限結果時回傳 NaN 並警告，不另設近奇異門檻。 |
 | 聯合計數的加權和相除，例如合併數組 shot 後的條件機率 | `count_ratio_covariance`，各組 shot 獨立，同一組 shot 算出的比例含相關。計數經 `correct_joint_counts` 修正時，先用 [`measured_count_weights`](singleshot.py) 把權重換回實測計數，再傳入未修正的計數。 |

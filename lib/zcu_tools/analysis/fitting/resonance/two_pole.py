@@ -42,6 +42,17 @@ class TwoPoleOptions:
     edelay_branch_seed: float | None = None
     edelay_max_search_radius: float | None = None
 
+    @property
+    def fitted_reals(self) -> int:
+        """Count real fit coordinates, including complex amplitudes and free delay.
+
+        Two centers, shared width, one independent weight and delay contribute
+        five. A seed selects a branch, not a fixed delay. Each enabled background
+        term adds one. Hanger has a second complex coefficient for the direct path.
+        """
+        coefficients = 4 if self.model == "hm" else 2
+        return 5 + coefficients + self.fit_bg_amp_slope + self.fit_bg_phase_curvature
+
 
 def _lorentzian(
     xs: NDArray[np.float64], center: float, fwhm: float
@@ -469,11 +480,10 @@ class _Profile:
 
         return _profile_rss(residual, start[free], lower[free], upper[free])
 
-    def is_resolved(self, best: _Solution, alternatives: list[_Solution]) -> bool:
+    def is_resolved(
+        self, best: _Solution, alternatives: list[_Solution], *, fitted_reals: int
+    ) -> bool:
         """Check the null, disconnected minima, and local profile boundaries."""
-        # IQ has two scalar observations per sample. Count the complex projected
-        # coefficients as well as the nonlinear coordinates in the variance estimate.
-        fitted_reals = len(best.coordinates) + (4 if self.model == "hm" else 2)
         dof = 2 * len(self.sweep.xs) - fitted_reals
         sigma2 = max(best.rss / dof, (64 * np.finfo(float).eps) ** 2)
         cutoff = best.rss + float(chi2.ppf(0.99, df=3)) * sigma2
@@ -716,7 +726,9 @@ def fit_two_pole(
                 raise ValueError(
                     "no usable two-pole fit: the direct path explains IQ to roundoff"
                 )
-            if profile.is_resolved(candidate, candidates):
+            if profile.is_resolved(
+                candidate, candidates, fitted_reals=options.fitted_reals
+            ):
                 return replace(total, resolved=True)
             return total
     raise ValueError("no usable two-pole fit: no finite complex resonance solution")
