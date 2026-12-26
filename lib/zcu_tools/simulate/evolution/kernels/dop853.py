@@ -371,7 +371,7 @@ def _run_interaction(data, chain_rows, states, controls):
                 states[index, i, j] *= phases[i] * phases[j].conjugate()
 
 
-def _cpu_solver(dp54: bool) -> tuple[str, bool]:
+def _cpu_solver(*, dp54: bool) -> tuple[str, bool]:
     return "dop853", dp54
 
 
@@ -391,7 +391,9 @@ def same_cpu_endpoint(
         return False
     geometry = endpoint_geometry(table, first)
     dp54 = cpu_dp54_rows(table, np.asarray(rows, dtype=np.int64), context.budget)
-    key = endpoint_state_key(context.budget, state, solver=_cpu_solver(bool(dp54[0])))
+    key = endpoint_state_key(
+        context.budget, state, solver=_cpu_solver(dp54=bool(dp54[0]))
+    )
     for index, row in enumerate(rows[1:], start=1):
         if endpoint_geometry(table, row) != geometry:
             return False
@@ -399,7 +401,7 @@ def same_cpu_endpoint(
         if (
             other is None
             or endpoint_state_key(
-                context.budget, other, solver=_cpu_solver(bool(dp54[index]))
+                context.budget, other, solver=_cpu_solver(dp54=bool(dp54[index]))
             )
             != key
         ):
@@ -629,7 +631,7 @@ def _advance_cpu(
         if plan.frame[row] != "interaction" or plan.chain[row] >= 0:
             return None
         dp54 = plan.cpu_dp54 is not None and bool(plan.cpu_dp54[row])
-        return _cpu_solver(dp54)
+        return _cpu_solver(dp54=dp54)
 
     with context.work_plan.endpoints().batch(
         table, rows, key_index, states, context.budget, solver
