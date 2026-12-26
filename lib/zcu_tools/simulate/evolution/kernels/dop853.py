@@ -35,6 +35,7 @@ from ._dop853_data import (
 )
 from ._dop853_intervals import INTERVAL_TYPE as INTERVAL_TYPE
 from ._dop853_intervals import playback_time
+from ._endpoint_reuse import endpoint_geometry, endpoint_state_key
 from ._workload_facts import packed_segments
 
 _MAX_DP54_DURATION_NS = 10_000.0
@@ -370,6 +371,42 @@ def _run_interaction(data, chain_rows, states, controls):
                 states[index, i, j] *= phases[i] * phases[j].conjugate()
 
 
+def _cpu_solver(dp54: bool) -> tuple[str, bool]:
+    return "dop853", dp54
+
+
+def same_cpu_endpoint(
+    table: SegmentTable, rows: tuple[int, ...], context: KernelContext
+) -> bool:
+    """Compare independent CPU inputs in complete-table coordinates before solving.
+
+    Supply a nonempty group of global row IDs at one budget, the work
+    plan's complete table and a context with complete_row_offset == 0.
+    Unknown timeline inputs never match.
+    Use the same geometry, CPU tableau and state key as production reuse.
+    """
+    first = rows[0]
+    state = context.timeline_input(table, first)
+    if state is None:
+        return False
+    geometry = endpoint_geometry(table, first)
+    dp54 = cpu_dp54_rows(table, np.asarray(rows, dtype=np.int64), context.budget)
+    key = endpoint_state_key(context.budget, state, solver=_cpu_solver(bool(dp54[0])))
+    for index, row in enumerate(rows[1:], start=1):
+        if endpoint_geometry(table, row) != geometry:
+            return False
+        other = context.timeline_input(table, row)
+        if (
+            other is None
+            or endpoint_state_key(
+                context.budget, other, solver=_cpu_solver(bool(dp54[index]))
+            )
+            != key
+        ):
+            return False
+    return True
+
+
 class DOP853Kernel:
     """C5 fallback for all tone counts and complex sampled envelopes.
 
@@ -592,7 +629,7 @@ def _advance_cpu(
         if plan.frame[row] != "interaction" or plan.chain[row] >= 0:
             return None
         dp54 = plan.cpu_dp54 is not None and bool(plan.cpu_dp54[row])
-        return "dop853", dp54
+        return _cpu_solver(dp54)
 
     with context.work_plan.endpoints().batch(
         table, rows, key_index, states, context.budget, solver

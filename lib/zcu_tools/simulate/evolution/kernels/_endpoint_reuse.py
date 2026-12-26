@@ -34,7 +34,14 @@ def _played_envelope(table: SegmentTable, row: int, tone: int) -> bytes:
     ).encode("ascii")
 
 
-def _endpoint_geometry(table: SegmentTable, row: int) -> tuple[bytes, ...]:
+def endpoint_state_key(
+    budget: float, state: NDArray[np.complex128], *, solver: Hashable
+) -> _StateKey:
+    """Key a density by exact bytes, budget and family-specific solver settings."""
+    return budget, solver, state.tobytes()
+
+
+def endpoint_geometry(table: SegmentTable, row: int) -> tuple[bytes, ...]:
     """Identify exact controls and the model within one evolve's ModelSource."""
     tones = slice(0, int(table.tones[row]))
     return (
@@ -75,7 +82,7 @@ class EndpointReuse:
 
     def __init__(self, table: SegmentTable | None) -> None:
         counts = (
-            Counter(_endpoint_geometry(table, i) for i in range(len(table.timeline)))
+            Counter(endpoint_geometry(table, i) for i in range(len(table.timeline)))
             if table is not None and len(table.timeline) > 1
             else {}
         )
@@ -103,7 +110,7 @@ class EndpointReuse:
             if remaining is None:
                 return None, False
             group = self._results.setdefault(geometry, {})
-            key = (budget, solver, state.tobytes())
+            key = endpoint_state_key(budget, state, solver=solver)
             if remaining == 1:
                 del self._results[geometry]
                 del self._remaining[geometry]
@@ -149,7 +156,7 @@ class EndpointReuse:
                 if settings is None:
                     continue
                 shared, producer = self._claim(
-                    _endpoint_geometry(table, int(row)),
+                    endpoint_geometry(table, int(row)),
                     budget,
                     states[i],
                     solver=settings,

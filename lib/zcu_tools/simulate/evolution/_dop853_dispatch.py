@@ -81,14 +81,81 @@ def opencl_rows(
     100–10000 ns of full-support sampled playback and at most 960 distinct
     sample knots across both tones.
     """
-    if (
-        not isinstance(plan, DOP853Plan)
-        or dimension > _MAX_OPENCL_DIMENSION
-        or not len(table.complete_pulses)
-    ):
+    if not isinstance(plan, DOP853Plan):
+        return None
+    return _supported_endpoints(table, plan.frame == "interaction", dimension)
+
+
+def _chain_edges(
+    table: SegmentTable, rows: NDArray[np.int64], selected: NDArray[np.bool_]
+) -> NDArray[np.bool_]:
+    """Mark consecutive, contiguous pairs selected for the same direct family."""
+    previous, following = rows[:-1], rows[1:]
+    return (
+        selected[:-1]
+        & selected[1:]
+        & (following == previous + 1)
+        & (table.timeline[previous] == table.timeline[following])
+        & (
+            np.abs(
+                table.start_ns[following]
+                - (table.start_ns[previous] + table.duration_ns[previous])
+            )
+            <= 1e-9
+        )
+    )
+
+
+def _chain_members(edges: NDArray[np.bool_]) -> NDArray[np.bool_]:
+    """Mark both endpoints of every chain edge in a nonempty row selection."""
+    return np.r_[edges, False] | np.r_[False, edges]
+
+
+def independent_direct_rows(
+    table: SegmentTable, names: NDArray[np.str_]
+) -> NDArray[np.bool_]:
+    """Mark possible direct rows that cannot join a DOP853 chain.
+
+    Supply the complete table and row-aligned family names. Count undecided
+    neighbors (empty names) as potential direct continuations.
+    """
+    rows = np.arange(len(names), dtype=np.int64)
+    possible = (names == "") | (names == "dop853")
+    return possible & ~_chain_members(_chain_edges(table, rows, possible))
+
+
+def first_opencl_candidates(
+    geometry: Geometry, names: NDArray[np.str_], dimension: int
+) -> NDArray[np.int64]:
+    """Return the first possible OpenCL row per timeline, in global row order.
+
+    Supply the complete geometry, row-aligned family names (empty for
+    undecided or consumed rows) and the evolve's dimension. The scheduler
+    advances past CPU work before submitting a wave. If a first candidate
+    is undecided or could still join a chain, the wave is not yet known.
+    No device is queried.
+    """
+    table = geometry.table
+    rows = np.arange(len(names), dtype=np.int64)
+    direct = names == "dop853"
+    candidates = geometry.pending & ((names == "") | direct)
+    if direct.any():
+        candidates &= ~_chain_members(_chain_edges(table, rows, direct))
+    supported = _supported_endpoints(table, candidates, dimension)
+    if supported is None:
+        return np.empty(0, dtype=np.int64)
+    supported_rows = np.flatnonzero(supported)
+    _, first = np.unique(table.timeline[supported_rows], return_index=True)
+    return supported_rows[first]
+
+
+def _supported_endpoints(
+    table: SegmentTable, candidates: NDArray[np.bool_], dimension: int
+) -> NDArray[np.bool_] | None:
+    if dimension > _MAX_OPENCL_DIMENSION or not len(table.complete_pulses):
         return None
     eligible = (
-        (plan.frame == "interaction")
+        candidates
         & ~table.has_collapse_operators
         & table.complete_pulses
         & (table.tones == 2)
@@ -286,21 +353,8 @@ def direct_plans(
         selected = names == name
         if not np.any(selected):
             continue
-        previous, following = rows[:-1], rows[1:]
-        edges = (
-            selected[:-1]
-            & selected[1:]
-            & (following == previous + 1)
-            & (table.timeline[previous] == table.timeline[following])
-            & (
-                np.abs(
-                    table.start_ns[following]
-                    - (table.start_ns[previous] + table.duration_ns[previous])
-                )
-                <= 1e-9
-            )
-        )
-        members = np.r_[edges, False] | np.r_[False, edges]
+        edges = _chain_edges(table, rows, selected)
+        members = _chain_members(edges)
         starts = rows.copy()
         starts[1:][edges] = 0
         ids = np.maximum.accumulate(starts)
