@@ -237,7 +237,7 @@ def _lab_context(data, row, model, interval, previous):
 def _run(data, chain_rows, states, controls):
     # Cache the linked solver behind a callback-free signature. Passing compiled
     # callables from Python gives Numba process-specific specialization keys.
-    run_chain(_rhs, _lab_context, data, chain_rows, states, controls)
+    run_chain(_rhs, _lab_context, data, (chain_rows, states), controls)
 
 
 @warmup_njit(
@@ -270,10 +270,9 @@ def _add_interaction_transfer(derivative, state, phases, models, model):
     nogil=True,
 )
 def _interaction_rhs(time, state, context):
-    drive, h, phases, product, derivative = context
+    drive, h, phases, _, _ = context
     models, segments, row, model, interval = drive
     size = models.energies.shape[1]
-    rho = state.reshape(size, size)
     # Build only the drives: subtracting H0 from a full Hamiltonian would
     # lose small diagonal drive terms to cancellation at weak gains. The first
     # tone keeps the original single-tone arithmetic without an extra M² buffer.
@@ -299,6 +298,20 @@ def _interaction_rhs(time, state, context):
     for i in range(size):
         for j in range(size):
             h[i, j] *= phases[i] * phases[j].conjugate()
+    return _apply_interaction_drive(state, context)
+
+
+@warmup_njit(
+    "(complex128[::1], _INTERACTION_CONTEXT_TYPE)",
+    "(complex128[::1], _TAIL_INTERACTION_CONTEXT_TYPE)",
+    nogil=True,
+)
+def _apply_interaction_drive(state, context):
+    """Evaluate a fresh density with the Hamiltonian and phases just built."""
+    drive, h, phases, product, derivative = context
+    models, model = drive.models, drive.model
+    size = models.energies.shape[1]
+    rho = state.reshape(size, size)
     np.dot(h, rho, product)
     for target in range(size):
         for source in range(size):
@@ -359,7 +372,12 @@ def _run_interaction(data, chain_rows, states, controls):
     # Only independent rows enter: each starts at sigma(0)=rho(0), with its own
     # controller and seed. The callback-free entry point has a stable disk key.
     run_chain(
-        _interaction_rhs, _interaction_context, data, chain_rows, states, controls
+        _interaction_rhs,
+        _interaction_context,
+        data,
+        (chain_rows, states),
+        controls,
+        _apply_interaction_drive,
     )
     for index in range(len(chain_rows.rows)):
         row, model = chain_rows.rows[index], chain_rows.model_index[index]

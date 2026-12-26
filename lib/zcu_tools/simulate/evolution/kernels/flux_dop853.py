@@ -225,8 +225,7 @@ def _run(data, row_models, states, controls):
         _rhs,
         _context,
         data,
-        ChainRows(rows, model_index, chain, use_dp54),
-        states,
+        (ChainRows(rows, model_index, chain, use_dp54), states),
         controls,
     )
 
