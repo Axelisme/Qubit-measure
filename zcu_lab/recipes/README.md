@@ -47,6 +47,7 @@ GUI 的 Run／Analyze 操作以失敗結束時，MCP recipe 收到 `GuiRpcError(
 
 | 要做的事 | MCP recipe／Adapter |
 | --- | --- |
+| 窄掃腔共振，讀取 One pole 的 `j_per_dof` | [`onetone_spectrum`](onetone_spectrum.py)／[判讀擬合偏差與雜訊](../v2/onetone/freq/guide.md#compare-the-residual-with-shot-noise) |
 | 找並命名腔共振 | `onetone_range_find`／[`onetone/range_find`](../v2/onetone/range_find/guide.md) |
 | 量 mux 共振、Rabi、coherence 或 flux map | [Mux guide](mux-guide.md)，含 `mux_onetone` 與逐 participant 分析的 flux 流程 |
 | 掃 STIRAP 三種獨立軸 | `stirap_delay`／[Stokes lead](../v2/twotone/stirap/delay/guide.md)；`stirap_amplitude`／[兩路 gain](../v2/twotone/stirap/amplitude/guide.md)；`stirap_detuning`／[兩路 detuning](../v2/twotone/stirap/detuning/guide.md) |

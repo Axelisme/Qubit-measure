@@ -53,6 +53,10 @@ Native 只寫 `sums`。Labber 的 `data` 是從總和推導的平均曲線，不
 
 ## freq 的分析與寫回
 
+兩種模式都去掉首尾點，用其餘實測頻率上的原始平均 IQ 減去總擬合，算一次 [J/df](../../../lib/zcu_tools/analysis/fitting/README.md#判讀成功與失敗)。One pole 按擬合的獨立實參數計數，固定 delay 不計，給 seed 仍計。Two poles 用 `TwoPoleOptions.fitted_reals`，不對個別 pole 計分。
+
+每個擬合點都要至少三發且平均 IQ 協方差可白化。任一點不合格、自由度不足、分數非有限或雙 pole 無法拆分，摘要的 `j_per_dof` 就是 `null`。不刪點重算，不以分數選模型或決定寫回。圖題和摘要的判讀見 [Read the figures](freq/guide.md#read-the-figures)。
+
 `onetone/freq` 的 Two poles Analyze 直接呼叫 [雙 pole 擬合](../../../lib/zcu_tools/analysis/fitting/README.md#two-pole-iq-fitting)，使用所選響應模型，或在實際擬合的 IQ 窗內由 magnitude 選模型。它發布總擬合，並且只在資料支持拆分時發布有序中心、權重與共同線寬。兩種狀態都不產生 writeback。
 
 `onetone/freq` 的 One pole Analyze 提議 `$resonator.freq`、`$resonator.kappa` 與 `$resonator.ext.theta0`。當來源 RunRecord 的

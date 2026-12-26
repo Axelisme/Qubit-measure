@@ -18,9 +18,12 @@ class TwoPoleAnalysis:
 
     `model` names the fitted response, Hanger or Transmission. `fit_mode`
     identifies the selected Two poles analysis independently of the response.
+    j_per_dof is the total whitened residual per degree of freedom, or None
+    if poles are unresolved or the shot diagnostic is unavailable.
     """
 
     model: Literal["Hanger", "Transmission"]
+    j_per_dof: float | None = field(default=None, kw_only=True)
     fit_mode: Literal["Two poles"] = field(default="Two poles", init=False)
 
 
@@ -50,11 +53,15 @@ class UnresolvedTwoPoleAnalysis(TwoPoleAnalysis):
     pole_decomposition: Literal["unresolved"] = field(default="unresolved", init=False)
 
 
-def _summarize(fit: TwoPoleFit) -> tuple[TwoPoleAnalysis, str]:
+def _summarize(
+    fit: TwoPoleFit, score: float | None, *, show_score: bool
+) -> tuple[TwoPoleAnalysis, str]:
     model = "Hanger" if fit.model == "hm" else "Transmission"
     centers, weights = fit.centers_mhz, fit.weights
     if centers is not None and weights is not None:
-        summary = ResolvedTwoPoleAnalysis(model, centers, weights, fit.fwhm_mhz)
+        summary = ResolvedTwoPoleAnalysis(
+            model, centers, weights, fit.fwhm_mhz, j_per_dof=score
+        )
         subtitle = (
             f"Lower pole weight: {weights[0]:.1%} · Higher pole weight: {weights[1]:.1%}"
             f" · Common FWHM: {fit.fwhm_mhz:.4f} MHz"
@@ -64,6 +71,9 @@ def _summarize(fit: TwoPoleFit) -> tuple[TwoPoleAnalysis, str]:
         subtitle = (
             f"Pole decomposition unresolved · FWHM fit estimate: {fit.fwhm_mhz:.4f} MHz"
         )
+    if show_score:
+        score = summary.j_per_dof
+        subtitle += " · J/df unavailable" if score is None else f" · J/df = {score:.4g}"
     return summary, subtitle
 
 
@@ -74,6 +84,7 @@ def show_mixture_fit(
     *,
     plots: Plots,
     mean_covariance: NDArray[np.float64] | None = None,
+    j_per_dof: float | None = None,
 ) -> TwoPoleAnalysis:
     """Draw corrected IQ, phase and raw magnitude in the caller's `fit` figure.
 
@@ -82,7 +93,8 @@ def show_mixture_fit(
     per mean in input order, for magnitude and corrected phase SEM with the fit
     held fixed. The figure uses ascending frequency order without changing the
     inputs. Raise ValueError for invalid sample arrays before touching `plots`.
-    Return the model and shared width, plus centers and weights only when resolved.
+    Pass the total fit's j_per_dof or None. Return the model and shared width,
+    plus centers, weights and the supplied score only when resolved.
     """
     if freqs.ndim != 1 or signals.shape != freqs.shape or freqs.size == 0:
         raise ValueError(
@@ -92,7 +104,11 @@ def show_mixture_fit(
         raise ValueError("mixture plot requires finite frequency and IQ samples")
     if mean_covariance is not None and mean_covariance.shape != (freqs.size, 2, 2):
         raise ValueError("mean_covariance must have shape (N, 2, 2)")
-    summary, subtitle = _summarize(fit)
+    summary, subtitle = _summarize(
+        fit,
+        j_per_dof,
+        show_score=mean_covariance is not None or j_per_dof is not None,
+    )
     fig, _ = plots.subplots(num="fit", figsize=(12, 9), layout="constrained")
     fig.clear()
     grid = fig.add_gridspec(2, 2)

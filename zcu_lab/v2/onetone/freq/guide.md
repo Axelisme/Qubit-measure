@@ -36,6 +36,14 @@ Native Load requires shot totals. Use [offline analysis](../../../../migrations/
 - The bottom panel draws the background envelope and lists its slope when **Fit amplitude background slope** is enabled. It lists the quadratic coefficient when **Fit phase background curvature** is enabled. Drop a term if the scan cannot distinguish it from the resonance.
 - The **Analyze figure** title and **Analyze summary** report the same fit-quality metrics. R² compares with the mean predictor (1 exact, 0 as good as the mean, negative worse). Normalized residual RMS divides RMS mismatch by the observed range. Both use the interior I and Q, not the magnitude alone. The title shows “unavailable” when a metric cannot be computed. Reps × Rounds are configured, not completed shots.
 
+### Compare the residual with shot noise
+
+Read **J/df** in the title or `j_per_dof` in the summary. It compares the total fit with the measured mean IQ at each interior frequency. It accounts for the size and direction of the shot noise in both quadratures. A large value means the residuals are large relative to the estimated uncertainty of the means. Inspect the panels for a pattern before changing the model.
+
+Do not use 1 as a pass threshold. The fit does not minimize this score. A few shots give an uncertain noise estimate, and the calculation assumes independent frequencies. It does not account for slow drift.
+
+**J/df unavailable** means the summary value is null. Even one fitted point with fewer than three shots or a singular covariance prevents scoring the entire sweep. The score also needs positive degrees of freedom, a finite result and, for a mixture, two resolved poles. You can still inspect the total fit.
+
 ### Fit a two-pole mixture
 
 Set **Resonance model** to `hm` for Hanger, `t` for Transmission, or `auto` to choose the response from the fitted window's magnitude. `auto` does not change **Fit mode**. The amplitude-slope and phase-curvature switches and electrical-delay seed apply to this fit too.
@@ -62,6 +70,8 @@ The default hanger fit rejects a linewidth if the scan clips either half-width f
 
 ## Recipe inputs
 
-`onetone_spectrum`: omit both `center_mhz` and `span_mhz` to keep the sweep. Supplying only one, even null, returns `needs_parameters` before Run. Supplying both with either null clears both endpoints; unless `overrides` restores them, Run readiness fails.
+`onetone_spectrum` runs **One pole** only. Its report copies [the residual diagnostic](#compare-the-residual-with-shot-noise) from Analyze. If Analyze fails, `j_per_dof` is null. Check `analysis_failure` to distinguish a failed analysis from a fit without a score.
+
+Omit both `center_mhz` and `span_mhz` to keep the sweep. Supplying only one, even null, returns `needs_parameters` before Run. Supplying both with either null clears both endpoints; unless `overrides` restores them, Run readiness fails.
 
 Null `readout_ref` is rejected when selecting the required Readout, before Run. Supplying `gain` converts Readout to inline before setting the value. Null `gain`, `points`, `reps` or `rounds` goes to the Run Form; unresolved required fields fail readiness after overrides. Null `model_type`, `fit_bg_amp_slope` or `fit_bg_phase_curvature` is rejected at Analyze, after acquisition. Omit `edelay` to keep the prefilled **Electrical delay seed** (µs), or pass null to clear it and use automatic search. The recipe saves completed Run data even if Analyze fails.

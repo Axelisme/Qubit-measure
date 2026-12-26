@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, Any, ClassVar, Literal
 
 import numpy as np
@@ -17,6 +17,7 @@ from zcu_tools.analysis.fitting import (
     TransmissionModel,
     get_proper_model,
 )
+from zcu_tools.analysis.fitting.quality import iq_residual_j_per_dof
 from zcu_tools.analysis.fitting.resonance import HangerDelayDiagnostics
 from zcu_tools.analysis.fitting.resonance.two_pole import TwoPoleOptions, fit_two_pole
 from zcu_tools.analysis.shot_uncertainty import (
@@ -98,6 +99,8 @@ class FreqAnalysis:
     """Resonator center and width in MHz, model parameters and fit diagnostics.
 
     delay_diagnostics is None unless the projected hanger path ran.
+    j_per_dof is the whitened residual sum per degree of freedom, or None
+    without a usable mean covariance at every fitted frequency.
     """
 
     freq: float
@@ -105,6 +108,7 @@ class FreqAnalysis:
     params: dict[str, Any]
     fit_quality: FitQuality
     delay_diagnostics: HangerDelayDiagnostics | None = None
+    j_per_dof: float | None = field(default=None, kw_only=True)
 
 
 def freq_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
@@ -420,7 +424,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             result.stats.iq.mean,
             options,
             plots=plots,
-            mean_covariance=_covariance(result.sums)[1:-1],
+            sums=result.sums,
         )
 
 
@@ -448,7 +452,7 @@ def analyze_mean_spectrum(
     object. Invalid fit inputs or incompatible settings raise ValueError;
     numerical fitting failures propagate.
     """
-    return _analyze_spectrum(freqs, signals, options, plots=plots, mean_covariance=None)
+    return _analyze_spectrum(freqs, signals, options, plots=plots, sums=None)
 
 
 def _analyze_spectrum(
@@ -457,13 +461,23 @@ def _analyze_spectrum(
     options: FreqAnalyzeOptions,
     *,
     plots: Plots,
-    mean_covariance: NDArray[np.float64] | None,
+    sums: NDArray[np.float64] | None,
 ) -> FreqAnalysis | TwoPoleAnalysis:
     if type(options) is not FreqAnalyzeOptions:
         raise TypeError("FreqExp.analyze requires options from FreqExp.Options()")
+    mean_covariance = None if sums is None else _covariance(sums)[1:-1]
+    # Two shots allow a projected SEM but cannot span both centered quadratures.
+    enough_shots = sums is not None and bool(
+        np.all(FreqStats(sums).iq.count[1:-1] >= 3)
+    )
     if options.fit_mode == "Two poles":
         return _analyze_two_pole(
-            freqs, signals, options, plots=plots, mean_covariance=mean_covariance
+            freqs,
+            signals,
+            options,
+            plots=plots,
+            mean_covariance=mean_covariance,
+            enough_shots=enough_shots,
         )
 
     answer = fit_resonance(
@@ -509,18 +523,32 @@ def _analyze_spectrum(
             dense_model=True,
         )
     quality = answer.fit_quality
+    score = None
+    if mean_covariance is not None and enough_shots:
+        predicted = (
+            HangerModel.calc_signals(fit_freqs, **params)
+            if "Qc" in params
+            else TransmissionModel.calc_signals(fit_freqs, **params)
+        )
+        score = iq_residual_j_per_dof(
+            fit_signals - predicted,
+            mean_covariance,
+            fitted_reals=len(quality.relative_parameter_errors),
+        )
     r2, rms = quality.r2, quality.normalized_residual_rms
     r2_text = "unavailable" if r2 is None else f"{r2:.4g}"
     rms_text = "unavailable" if rms is None else f"{rms:.3g}"
-    fig.suptitle(
-        f"One-tone spectrum · R² = {r2_text} · Normalized residual RMS = {rms_text}"
-    )
+    title = f"One-tone spectrum · R² = {r2_text} · Normalized residual RMS = {rms_text}"
+    if mean_covariance is not None:
+        title += "\nJ/df unavailable" if score is None else f"\nJ/df = {score:.4g}"
+    fig.suptitle(title)
     return FreqAnalysis(
         answer.freq,
         answer.fwhm,
         dict(params),
         quality,
         delay_diagnostics=answer.delay_diagnostics,
+        j_per_dof=score,
     )
 
 
@@ -531,6 +559,7 @@ def _analyze_two_pole(
     *,
     plots: Plots,
     mean_covariance: NDArray[np.float64] | None,
+    enough_shots: bool,
 ) -> TwoPoleAnalysis:
     freqs, signals = resonance_fit_window(freqs, signals)
     if options.edelay is not None:
@@ -544,17 +573,26 @@ def _analyze_two_pole(
         model = (
             "hm" if isinstance(get_proper_model(freqs, signals), HangerModel) else "t"
         )
-    fit = fit_two_pole(
+    fit_options = TwoPoleOptions(
+        model=model,
+        fit_bg_amp_slope=options.fit_bg_amp_slope,
+        fit_bg_phase_curvature=options.fit_bg_phase_curvature,
+        edelay_branch_seed=options.edelay_branch_seed,
+        edelay_max_search_radius=options.edelay_max_search_radius,
+    )
+    fit = fit_two_pole(freqs, signals, fit_options)
+    score = None
+    if fit.resolved and mean_covariance is not None and enough_shots:
+        score = iq_residual_j_per_dof(
+            signals - fit.predict(freqs),
+            mean_covariance,
+            fitted_reals=fit_options.fitted_reals,
+        )
+    return show_mixture_fit(
         freqs,
         signals,
-        TwoPoleOptions(
-            model=model,
-            fit_bg_amp_slope=options.fit_bg_amp_slope,
-            fit_bg_phase_curvature=options.fit_bg_phase_curvature,
-            edelay_branch_seed=options.edelay_branch_seed,
-            edelay_max_search_radius=options.edelay_max_search_radius,
-        ),
-    )
-    return show_mixture_fit(
-        freqs, signals, fit, plots=plots, mean_covariance=mean_covariance
+        fit,
+        plots=plots,
+        mean_covariance=mean_covariance,
+        j_per_dof=score,
     )

@@ -93,6 +93,45 @@ class FitQuality:
         }
 
 
+def iq_residual_j_per_dof(
+    residuals: NDArray[np.complex128],
+    mean_covariance: NDArray[np.float64],
+    *,
+    fitted_reals: int,
+) -> float | None:
+    """Return the sum of squared whitened IQ residuals per real degree of freedom.
+
+    Supply raw mean minus prediction (M,), the matching independent I,Q mean
+    covariances (M, 2, 2) and the number of fitted real coordinates. Return
+    None for nonpositive degrees of freedom, nonfinite data, a nonsymmetric
+    or nonpositive definite covariance, failed whitening or a nonfinite score.
+    No observations are discarded. This diagnostic does not refit the model.
+    Raise ValueError for incompatible shapes, non-complex128 residuals,
+    non-float64 covariance or a count that is not a nonnegative integer.
+    """
+    if residuals.ndim != 1 or residuals.dtype != np.complex128:
+        raise ValueError("residuals must be a complex128 vector")
+    if mean_covariance.shape != (len(residuals), 2, 2):
+        raise ValueError("mean_covariance must have shape (M, 2, 2)")
+    _validate_float64_dtype("mean_covariance", mean_covariance)
+    if type(fitted_reals) is not int or fitted_reals < 0:
+        raise ValueError("fitted_reals must be a nonnegative integer")
+    dof = 2 * len(residuals) - fitted_reals
+    if dof <= 0 or not np.isfinite(mean_covariance).all():
+        return None
+    if not np.array_equal(mean_covariance, mean_covariance.swapaxes(-1, -2)):
+        return None
+    vectors = np.stack((residuals.real, residuals.imag), axis=-1)
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        try:
+            factor = np.linalg.cholesky(mean_covariance)
+            whitened = np.linalg.solve(factor, vectors[..., None])
+        except np.linalg.LinAlgError:
+            return None
+        score = float(np.sum(whitened**2) / dof)
+    return score if np.isfinite(score) else None
+
+
 def decay_time_bounds(delays: NDArray[np.float64]) -> tuple[float, float]:
     """Return resolvable decay-time bounds in the units of acquired delays.
 
