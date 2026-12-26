@@ -11,4 +11,6 @@
 
 兩種格式不互轉。舊檔沒有實收發數或二階矩，無法從平均推回 shot SEM。舊 Labber 匯入列 pending。新 Labber 只匯出平均曲線。這次變更不涵蓋 `signal`、`OneTone/single` 或廣掃。
 
+同日，`819b05406`。窄掃的分析 JSON 在 `summary` 增加 `j_per_dof`，記錄[總擬合的殘差診斷](../../zcu_lab/v2/onetone/README.md#freq-的分析與寫回)。無法估計時寫 `null`。舊 JSON 沒有這個欄位，不補值。
+
 [回到歷程](INDEX.md)
