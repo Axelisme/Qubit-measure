@@ -101,6 +101,8 @@ Tone 數以[折疊後](#選路圖)為準。`B` 是逐段 `budget`、`d` 是 ns �
 
 [`advance_endpoints`、`cpu_dp54_rows`](dop853.py)定義 DOP853 的局部 rtol `min(1e-4,0.03B)`、atol `min(1e-6,0.0003B)` 及 lab-frame chain 的 bare-phase cap。僅 `dop853` 的 CPU row 無顯式跳躍、`d ≤ 10 µs`、`B ≥ 1e-3` 才用 DP5(4)，兩容差各除以三。`t6`、period fractional direct tails、`flux_dop853` 仍用 DOP853。兩個 CPU tableau 和 [flux direct](flux_dop853.py)在作用中的控制／flux knots 停步並重設初步長，[interval owner](_dop853_intervals.py)保留原座標的兩端和相位；`nextafter` 的橋接間隔只限制該區間，不壓縮整段步長。[OpenCL](../README.md#gpu-backend)有另外的裝置選擇和適用條件。
 
+CPU interaction frame 的 DP5(4) 只在同一列的同一包絡區間內重用導數。[積分器](_dop853.py)接受一步後沿用終點導數，拒步重試時保留原起點導數。第六、七階的時刻相同，但 density 不同，所以[右端計算](dop853.py)共用驅動 Hamiltonian 和旋轉相位，分開算交換子與耗散。換列或跨過包絡切口時，即使時刻相同也要重算。
+
 ## 內部接縫
 
 [`kernel.py`](../kernel.py)定義 `SegmentTable`、`Kernel`、`Prepared`、`RowPlan`、`KernelContext` 和 `ApplyContext`。Dispatch 編入 builder、frame、chain。Scheduler 按 global row index 綁定 `RowPlan` 並原樣傳遞，數值欄位只給 owning family 讀。設計理由見 [ADR-0078〈內部允許實質耦合〉](../../../../../docs/adr/0078-evolution-module-boundary.md#內部允許實質耦合dispatch-擁有決策知識)。

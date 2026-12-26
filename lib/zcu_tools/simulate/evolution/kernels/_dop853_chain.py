@@ -58,9 +58,9 @@ def run_chain(
     rhs,
     make_context,
     data,
-    chain_rows: ChainRows,
-    states: NDArray[np.complex128],
+    batch: tuple[ChainRows, NDArray[np.complex128]],
     controls: Tolerances,
+    dp54_endpoint_rhs=None,
 ):
     """Advance touching same-timeline rows and store every interval endpoint.
 
@@ -71,7 +71,7 @@ def run_chain(
     interval clocks and call-owned RHS buffers reused across that row's knots.
     Passing previous=None allocates those buffers; a previous context reuses them.
     Step buffers belong to this invocation and are reused across rows.
-    chain_rows supplies the rows and model indices for states (rows, M, M).
+    batch pairs chain rows and model indices with their states (rows, M, M).
     Each chain reads only its first input slot; subsequent rows use the previous
     endpoint, changing basis on model changes. Disjoint rows read their own
     input. Each interval starts with a deterministic step seed: 0.05 ns for
@@ -81,6 +81,8 @@ def run_chain(
     Constant envelopes and ordinary DOP853's unpacked flux add no stops.
     Chain membership comes from dispatch, not apply-call adjacency.
     Both tableaux use the same frame, intervals and workspace.
+    Optional dp54_endpoint_rhs enables derivative and coefficient reuse only
+    within one interval, as specified by integrate_workspace.
     A finite controls.phase_budget caps
     local rtol by that allowance divided by bare spectral phase over this row,
     scaling atol by the same factor. Lab-frame ordinary density propagation
@@ -89,6 +91,7 @@ def run_chain(
     the phase cap. These are calibrated margins, not global bounds.
     Integration failures propagate; earlier endpoints may already be stored.
     """
+    chain_rows, states = batch
     models, segments = data.models, data.segments
     rows, model_index, chain, dp54 = chain_rows
     if not len(rows):
@@ -144,5 +147,6 @@ def run_chain(
                 ),
                 row_controls,
                 workspace,
+                dp54_endpoint_rhs,
             )
         states[index] = result.reshape(state.shape)

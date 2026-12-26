@@ -285,11 +285,10 @@ def make_workspace(state: NDArray[np.complex128]) -> Workspace:
 # Keep native njit: the specialization depends on the compiled RHS callable.
 @njit(nogil=True, cache=True, inline="always")
 def _trial_into(rhs, context, state, time_step, buffers, tableau):
-    """Overwrite trial buffers, retaining the tableau's accumulation order."""
+    """Complete a trial with stages[0] already set to the start derivative."""
     time, step = time_step
     stages, intermediate, candidate = buffers
     a, b, c = tableau
-    stages[0] = rhs(time, state, context)
     for stage in range(1, len(b)):
         intermediate[:] = state
         for previous in range(stage):
@@ -313,6 +312,7 @@ def _trial(rhs, context, state, time, step):
     stages = np.empty((12, state.size), dtype=np.complex128)
     intermediate = np.empty_like(state)
     candidate = np.empty_like(state)
+    stages[0] = rhs(time, state, context)
     _trial_into(
         rhs,
         context,
@@ -424,6 +424,10 @@ def integrate_workspace(
     interval: IntervalStep,
     controls: Tolerances,
     workspace: Workspace,
+    dp54_endpoint_rhs: Callable[
+        [NDArray[np.complex128], Context], NDArray[np.complex128]
+    ]
+    | None = None,
 ) -> NDArray[np.complex128]:
     """Integrate with caller-owned buffers and the same contract as integrate.
 
@@ -435,12 +439,15 @@ def integrate_workspace(
     The returned vector aliases a workspace buffer until its next use. Callers
     must store endpoints before reusing it for another row. Interval boundaries
     reset the controller and derivative; only storage survives between calls.
+
+    For DP5(4), supplying dp54_endpoint_rhs enables first-same-as-last reuse.
+    It must apply stage six's coefficients to the candidate state without
+    changing those coefficients or reading stage six's derivative.
     """
     duration_ns, first_step, use_dp54 = interval
     state = workspace.current
-    if duration_ns == 0:
-        return state
     candidate = workspace.candidate
+    reuse = use_dp54 and dp54_endpoint_rhs is not None
     tableau = (_DP54_A, _DP54_B, _DP54_C) if use_dp54 else (_A, _B, _C)
     exponent = DP54_ERROR_EXPONENT if use_dp54 else STEP_ERROR_EXPONENT
     time = 0.0
@@ -452,6 +459,8 @@ def integrate_workspace(
         step = min(step, controls.max_step, duration_ns - time)
         if attempts > ENDPOINT_ATTEMPT_LIMIT or step <= 0 or time + step == time:
             raise RuntimeError("DOP853 step underflow or iteration limit")
+        if not reuse or attempts == 1:
+            workspace.stages[0] = rhs(time, state, context)
         _trial_into(
             rhs,
             context,
@@ -461,7 +470,11 @@ def integrate_workspace(
             tableau,
         )
         if use_dp54:
-            workspace.stages[len(_DP54_B)] = rhs(time + step, candidate, context)
+            # Stages six and seven share t + h, not the density.
+            if dp54_endpoint_rhs is not None:
+                workspace.stages[len(_DP54_B)] = dp54_endpoint_rhs(candidate, context)
+            else:
+                workspace.stages[len(_DP54_B)] = rhs(time + step, candidate, context)
             error = _dp54_error_norm(workspace.stages, state, candidate, step, controls)
         else:
             error = _error_norm(workspace.stages, state, candidate, step, controls)
@@ -470,6 +483,9 @@ def integrate_workspace(
         if error <= 1:
             state, candidate = candidate, state
             time += step
+            # A retry keeps stage zero; only acceptance advances the start.
+            if reuse and time < duration_ns:
+                workspace.stages[0] = workspace.stages[len(_DP54_B)]
             factor = (
                 STEP_MAX_FACTOR
                 if error == 0
