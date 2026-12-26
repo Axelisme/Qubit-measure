@@ -70,6 +70,8 @@ uv run --directory . --no-sync -- python -m migrations.migrate_module_desc /path
 
 ## 窄掃頻譜離線重分析
 
+新版窄掃的[一般 Load](../zcu_lab/v2/onetone/README.md#freq-的統計與保存)需要逐點總和。歷史 Labber 匯入仍辨認原來的 `data`，但平均無法推回總和，依[歷史證據規則](storage_migration/README.md#native-歷史證據)列 pending，不分配新 Run ID。兩種晶片的 mapping 版本已更新，不沿用舊 manifest 續跑。
+
 從 checkout 根目錄的 Python 環境使用 [`MEAN_SPEC`](onetone_mean.py) 讀取 tag 為 `onetone/freq`、變數為 `data` 的舊 Native 檔。`load_run` 把頻率從 Hz 還原為 MHz，並回傳當時的快照；原始 metadata 留在 `record.metadata`。若只是不相容的 cfg，仍可讀頻率與 IQ；`record.cfg` 是 `None`，載入時會發出 `CfgUnavailableWarning`。錯誤的 tag 或缺失的 `data` 會拒讀，不改用 `signal` 欄。
 
 ```python

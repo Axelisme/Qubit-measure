@@ -25,7 +25,11 @@ For tab setup, refreshing sources, applying and saving, see [`zcu_lab/v2/operato
 
 Analyze fits both quadratures: the center locates the resonance, and FWHM gives its frequency width.
 
-- **Run** plots `|mean(I + iQ)|` (a.u.) versus acquired absolute RF (MHz), with no shot SEM. Widen the scan if either flank is clipped. Increase averaging when noise hides the feature.
+Run and Load use the same shot totals. Vertical bars show one standard error of the mean, propagated through magnitude or corrected phase with the fit held fixed. The calculation includes I/Q covariance. A missing bar can mean too few shots, missing statistics or an undefined derivative, for example at zero magnitude. The IQ scatter has no bars.
+
+Native Load requires shot totals. Use [offline analysis](../../../../migrations/README.md#窄掃頻譜離線重分析) for older mean-only Native files. Labber exports the mean curve only.
+
+- **Run** plots `|mean(I + iQ)|` (a.u.) versus acquired absolute RF (MHz). Widen the scan if either flank is clipped. Increase averaging when noise hides the feature.
 - In **Analyze**, leave **Fit mode** at **One pole** for the single-resonance result below. Choose **Two poles** to fit a mixture to the same sweep without running again.
 - **One pole** shows three panels in one `fit` figure. All three omit the first and last measured sweep points, which are not fitted. The phase and magnitude model curves use a denser frequency grid. In the upper left, check whether normalized IQ follows the fitted circle after removing electrical delay and the fitted background. In the upper right, compare corrected phase (rad) with the ideal phase fit versus RF frequency (MHz). Systematic departures in either panel can reveal a mismatch even when magnitude agrees.
 - The bottom panel compares raw IQ magnitude (a.u.) with the total fit versus RF frequency (MHz). The dashed black line marks the fitted center, which need not coincide with the notch minimum. The legend gives center and FWHM in MHz, without fit standard errors. The panel also lists the loaded quality factor; for a hanger, it adds the coupling and internal quality factors. If the fitted parameters do not imply a positive internal quality factor, the panel labels it “not physical”. Choose **Resonance model** `hm` for a hanger notch, `t` for a transmission peak or `auto` to choose from magnitude.
@@ -42,7 +46,7 @@ When the scan resolves both poles, the summary lists the centers from low to hig
 
 When the scan is unresolved, the panels show the data and the total fit without individual pole results. **FWHM fit estimate** comes from the total fit and is not a verified linewidth. A failed total fit reports an error instead.
 
-The centers, weights and widths are point estimates. The displayed digits do not indicate measurement precision. This scan stores mean IQ without per-point shot covariance, and the fit does not estimate parameter standard errors. The figure therefore has no error bars or fit confidence intervals. Check all three panels for systematic departures from the fit. See the [fitter contract](../../../../lib/zcu_tools/analysis/fitting/README.md#two-pole-iq-fitting) for what the data must support before the analysis reports individual poles.
+The centers, weights and widths are point estimates. The displayed digits do not indicate measurement precision. The pointwise bars do not estimate parameter errors or confidence intervals for the fit. Check all three panels for systematic departures from the fit. See the [fitter contract](../../../../lib/zcu_tools/analysis/fitting/README.md#two-pole-iq-fitting) for what the data must support before the analysis reports individual poles.
 
 ## Next step
 
