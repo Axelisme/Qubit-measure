@@ -14,6 +14,7 @@
 | Library 2.x module 的頂層 `desc` | [`migrate_module_desc`](#module-描述--metadata) | 備份後搬到 `metadata.desc`；衝突項不改。 |
 | 歷史匯入只用 run ID 命名的目錄 | [Run 目錄改名](../docs/storage-format-history/2026-12-14-legacy-run-names.md#預覽與套用) | 重命名一個 Database entry 下的舊 run；檔案與匯入報告不變。 |
 | v2 或未標版 Fluxdep spectrum collection HDF5 | [Spectrum collection 升級](../docs/storage-format-history/fluxdep-spectrums-v3.md#離線升級) | 備份原檔並替換成已驗證的 v3。 |
+| 只有平均 IQ 的 `onetone/freq` Native 檔 | [窄掃頻譜離線重分析](#窄掃頻譜離線重分析) | 讀原資料及快照，重做擬合，不轉檔。 |
 | 舊樣本 CSV | [Sample CSV](#sample-csv--jsonl) | 追加 JSONL 樣本歷史，原 CSV 不變。 |
 | Container 3.x 舊 Zigzag gain | [Zigzag gain](#舊-zigzag-gain--native) | 另存現行 Load 可讀的 Native 結果；保留舊 cfg，但不能用它重跑。 |
 | Record 舊 `dev_value/dev_unit` | [Record device 升級](../docs/record-device-upgrades.md) | 按操作者宣告寫入 `devices.<name>`，不合成 frame 或 component。 |
@@ -66,6 +67,33 @@ uv run --directory . --no-sync -- python -m migrations.migrate_module_desc /path
 ## 舊 Zigzag gain → native
 
 [Zigzag gain 另存指南](zigzag-gain.md)列預覽命令、可接受的 tag／資料／cfg 與另存結果，不修改來源、不覆寫目的。[`migrations.convert_zigzag_gain`](convert_zigzag_gain.py)用現行 `ZigZagScanGainExp.AXES_SPEC` 定義目的並驗 Native Load，不另加 runtime loader。辨識順序見 [2026-12-02 的裁定](../docs/discussions/2026-12-02-zigzag-gain-offline-cutover.md#結論)。
+
+## 窄掃頻譜離線重分析
+
+從 checkout 根目錄的 Python 環境使用 [`MEAN_SPEC`](onetone_mean.py) 讀取 tag 為 `onetone/freq`、變數為 `data` 的舊 Native 檔。`load_run` 把頻率從 Hz 還原為 MHz，並回傳當時的快照；原始 metadata 留在 `record.metadata`。若只是不相容的 cfg，仍可讀頻率與 IQ；`record.cfg` 是 `None`，載入時會發出 `CfgUnavailableWarning`。錯誤的 tag 或缺失的 `data` 會拒讀，不改用 `signal` 欄。
+
+```python
+from pathlib import Path
+
+from migrations.onetone_mean import MEAN_SPEC
+from zcu_lab.v2.onetone.freq.core import FreqExp, analyze_mean_spectrum
+from zcu_tools.experiment import load_run
+from zcu_tools.plotting.plots import NonPresentingHost, Plots
+
+record, snapshot = load_run(Path("/path/to/old/data.h5"), spec=MEAN_SPEC)
+spectrum = record.result
+plots = Plots(NonPresentingHost())
+try:
+    analysis = analyze_mean_spectrum(
+        spectrum.freqs, spectrum.signals, FreqExp.Options(), plots=plots
+    )
+    plots.save("fit", "fit.png", figsize=(12, 9), dpi=150)
+finally:
+    plots.finish(present=False)
+    plots.release()
+```
+
+把 options 改為 `FreqExp.Options(fit_mode="Two poles")` 可選雙 pole 擬合。[分析選項](../zcu_lab/v2/onetone/README.md#freq-的-python-分析選項)和一般窄掃分析共用。這個入口只做擬合與繪圖，不改原檔、不發表新 Run，也不產生 shot SEM、J/df 或寫回提案。
 
 ## Sample CSV → JSONL
 

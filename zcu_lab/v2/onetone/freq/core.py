@@ -318,90 +318,105 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         *,
         plots: Plots,
     ) -> FreqAnalysis | TwoPoleAnalysis:
-        """Fit a saved or acquired spectrum without hardware or writeback.
-
-        ``source.result`` supplies paired 1-D RF frequencies in MHz and mean
-        complex IQ. Drop both endpoints and fit the finite, strictly monotonic
-        interior grid. Use ``FreqExp.Options()`` to select the fit. Draw corrected
-        IQ, phase and raw magnitude in the caller's ``plots`` under ``fit``.
-
-        One pole returns the center and FWHM in MHz, model parameters and fit
-        diagnostics. Two poles returns the fitted response and shared width,
-        with individual centers and weights only if the fit resolves them.
-        One pole requires at least four interior points, or nine for the
-        projected hanger fit. Two poles requires at least nine and a free delay.
-
-        Raise TypeError before fitting if options is not a FreqAnalyzeOptions
-        object. Invalid fit inputs or incompatible settings raise ValueError;
-        numerical fitting failures propagate.
-        """
-        if type(options) is not FreqAnalyzeOptions:
-            raise TypeError("FreqExp.analyze requires options from FreqExp.Options()")
-
-        freqs, signals = source.result.freqs, source.result.signals
-        if options.fit_mode == "Two poles":
-            return _analyze_two_pole(source.result, options, plots=plots)
-
-        answer = fit_resonance(
-            freqs,
-            signals,
-            ResonanceOptions(
-                model_type=options.model_type,
-                edelay=options.edelay,
-                fit_bg_amp_slope=options.fit_bg_amp_slope,
-                fit_bg_phase_curvature=options.fit_bg_phase_curvature,
-                edelay_branch_seed=options.edelay_branch_seed,
-                edelay_max_search_radius=options.edelay_max_search_radius,
-            ),
-            project_hanger=True,
+        """Fit a Run's mean IQ using ``analyze_mean_spectrum`` without writeback."""
+        return analyze_mean_spectrum(
+            source.result.freqs, source.result.signals, options, plots=plots
         )
 
-        fig, _ = plots.subplots(num="fit", figsize=(9, 8))
-        fig.clear()
-        fit_freqs, fit_signals = resonance_fit_window(freqs, signals)
-        params = answer.params
-        if "Qc" in params:
-            HangerModel.visualize_fit(
-                fit_freqs,
-                fit_signals,
-                params,
-                figure=fig,
-                fit_bg_amp_slope=options.fit_bg_amp_slope,
-                fit_bg_phase_curvature=options.fit_bg_phase_curvature,
-                magnitude_notes_outside=True,
-                dense_model=True,
-            )
-        else:
-            TransmissionModel.visualize_fit(
-                fit_freqs,
-                fit_signals,
-                params,
-                figure=fig,
-                fit_bg_amp_slope=options.fit_bg_amp_slope,
-                fit_bg_phase_curvature=options.fit_bg_phase_curvature,
-                magnitude_notes_outside=True,
-                dense_model=True,
-            )
-        quality = answer.fit_quality
-        r2, rms = quality.r2, quality.normalized_residual_rms
-        r2_text = "unavailable" if r2 is None else f"{r2:.4g}"
-        rms_text = "unavailable" if rms is None else f"{rms:.3g}"
-        fig.suptitle(
-            f"One-tone spectrum · R² = {r2_text} · Normalized residual RMS = {rms_text}"
+
+def analyze_mean_spectrum(
+    freqs: NDArray[np.float64],
+    signals: NDArray[np.complex128],
+    options: FreqAnalyzeOptions,
+    *,
+    plots: Plots,
+) -> FreqAnalysis | TwoPoleAnalysis:
+    """Fit paired 1-D RF frequencies in MHz and mean complex IQ.
+
+    Drop both endpoints and fit the finite, strictly monotonic interior grid.
+    Use ``FreqExp.Options()`` to select the fit. Draw corrected IQ, phase and
+    raw magnitude in the caller's ``plots`` under ``fit``. No shot statistics,
+    Run creation or writeback is involved.
+
+    One pole returns the center and FWHM in MHz, model parameters and fit
+    diagnostics. Two poles returns the fitted response and shared width,
+    with individual centers and weights only if the fit resolves them.
+    One pole requires at least four interior points, or nine for the
+    projected hanger fit. Two poles requires at least nine and a free delay.
+
+    Raise TypeError before fitting if options is not a FreqAnalyzeOptions
+    object. Invalid fit inputs or incompatible settings raise ValueError;
+    numerical fitting failures propagate.
+    """
+    if type(options) is not FreqAnalyzeOptions:
+        raise TypeError("FreqExp.analyze requires options from FreqExp.Options()")
+    if options.fit_mode == "Two poles":
+        return _analyze_two_pole(freqs, signals, options, plots=plots)
+
+    answer = fit_resonance(
+        freqs,
+        signals,
+        ResonanceOptions(
+            model_type=options.model_type,
+            edelay=options.edelay,
+            fit_bg_amp_slope=options.fit_bg_amp_slope,
+            fit_bg_phase_curvature=options.fit_bg_phase_curvature,
+            edelay_branch_seed=options.edelay_branch_seed,
+            edelay_max_search_radius=options.edelay_max_search_radius,
+        ),
+        project_hanger=True,
+    )
+
+    fig, _ = plots.subplots(num="fit", figsize=(9, 8))
+    fig.clear()
+    fit_freqs, fit_signals = resonance_fit_window(freqs, signals)
+    params = answer.params
+    if "Qc" in params:
+        HangerModel.visualize_fit(
+            fit_freqs,
+            fit_signals,
+            params,
+            figure=fig,
+            fit_bg_amp_slope=options.fit_bg_amp_slope,
+            fit_bg_phase_curvature=options.fit_bg_phase_curvature,
+            magnitude_notes_outside=True,
+            dense_model=True,
         )
-        return FreqAnalysis(
-            answer.freq,
-            answer.fwhm,
-            dict(params),
-            quality,
-            delay_diagnostics=answer.delay_diagnostics,
+    else:
+        TransmissionModel.visualize_fit(
+            fit_freqs,
+            fit_signals,
+            params,
+            figure=fig,
+            fit_bg_amp_slope=options.fit_bg_amp_slope,
+            fit_bg_phase_curvature=options.fit_bg_phase_curvature,
+            magnitude_notes_outside=True,
+            dense_model=True,
         )
+    quality = answer.fit_quality
+    r2, rms = quality.r2, quality.normalized_residual_rms
+    r2_text = "unavailable" if r2 is None else f"{r2:.4g}"
+    rms_text = "unavailable" if rms is None else f"{rms:.3g}"
+    fig.suptitle(
+        f"One-tone spectrum · R² = {r2_text} · Normalized residual RMS = {rms_text}"
+    )
+    return FreqAnalysis(
+        answer.freq,
+        answer.fwhm,
+        dict(params),
+        quality,
+        delay_diagnostics=answer.delay_diagnostics,
+    )
 
 
 def _analyze_two_pole(
-    result: FreqResult, options: FreqAnalyzeOptions, *, plots: Plots
+    freqs: NDArray[np.float64],
+    signals: NDArray[np.complex128],
+    options: FreqAnalyzeOptions,
+    *,
+    plots: Plots,
 ) -> TwoPoleAnalysis:
-    freqs, signals = resonance_fit_window(result.freqs, result.signals)
+    freqs, signals = resonance_fit_window(freqs, signals)
     if options.edelay is not None:
         raise ValueError(
             "Two poles requires a free electrical delay; use a branch seed"
