@@ -225,16 +225,18 @@ Runtime／GUI 僅載入符合 spec 的 native 資料，legacy npz、sidecar 與 
 
 Bath reset 的 tomography phase 位置見 [Twotone 掃描軸](twotone/README.md#掃描軸與存檔變數)。
 CKP 的 prepared state 是 initial_states，GE 是 prepared_states，GE raw IQ shape 為 `(2, Nshot)`。
-分類 counts 的類別是最內層軸。Singleshot t1 與 t1_tone 依當次讀出有幾類就存幾欄，類別名稱另存於 `docs/run_values`，座標只表示第幾欄。其餘實驗固定存 population_states=[0, 1, 2]，即 g/e/other：
+分類 counts 的類別是最內層軸。Singleshot t1、t1_tone、ac_stark 和 reset_check 依當次讀出的類別數存欄位，類別名稱另存於 `docs/run_values`，座標只表示第幾欄。MIST 和 t1_tone_sweep 仍固定存 g/e/other。
 
 | 實驗 | counts shape | 其餘軸，外到內 |
 | --- | --- | --- |
 | MIST power／freq／pre_freq | `(Nsweep, 3)` | gain／frequency |
-| Singleshot ac_stark、MIST power_freq | `(Ngain, Nfreq, 3)` | gains、freqs |
+| MIST power_freq | `(Ngain, Nfreq, 3)` | gains、freqs |
+| Singleshot ac_stark | `(Ngain, Nfreq, 類別數)` | gains、freqs |
+| Singleshot reset_check | `(Ngain, 3, 類別數)` | gains、reset branch |
 | Singleshot t1／t1_tone | `(Nt, 2, 類別數)` | lengths、initial_states |
 | Singleshot t1_tone_sweep | `(Nx, 2, Nt, 3)` | xs、initial_states、lengths |
 
-舊兩欄 population 與新 analyze 不相容，不提供轉換 adapter。
+按類別數存欄位的實驗不讀缺少類別名稱的舊檔，也不提供轉換 adapter。
 `cfg_schema_version` 只標記 cfg 契約，不當作 Result 資料版本。
 `cfg_schema_version` 以各實驗的 persistence spec 為準：[AC Stark](singleshot/ac_stark/core.py)、MIST [Power](singleshot/mist/power/core.py)／[Freq](singleshot/mist/freq/core.py)／[PreFreq](singleshot/mist/pre_freq/core.py)／[FreqPower](singleshot/mist/power_freq/core.py)、[T1](singleshot/t1/core.py)、[固定 Tone T1](singleshot/t1_tone/core.py)、[Gain／Freq Tone sweep 的共用 spec](singleshot/t1_tone_sweep/core.py)。
 Homogeneous Result 保存單一 native data.h5，Labber 另匯出單一 .hdf5；離散狀態是 axis，不拆 sidecar variables。

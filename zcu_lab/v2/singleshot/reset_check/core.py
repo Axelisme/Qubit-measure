@@ -350,15 +350,14 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
                 ylabel="Outcome probability",
                 title=BRANCH_LABELS[branch],
             )
-            if branch == 1:  # Reset only has no Rabi oscillations.
-                ax.legend(loc="center left", title="Data ± shot SEM")
-            else:
-                ax.legend(
-                    loc="upper center",
-                    bbox_to_anchor=(0.5, -0.11),
-                    title="Data ± shot SEM",
-                )
-
+        handles, names = fig.axes[0].get_legend_handles_labels()
+        fig.legend(
+            handles,
+            names,
+            loc="outside lower center",
+            ncols=len(labels),
+            title="Data ± shot SEM",
+        )
         ax_reset = fig.axes[1]
         ax_reset.axvline(analysis.worst_sample_gain, color="0.35", linestyle=":")
         ax_reset.set_title(

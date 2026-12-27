@@ -4259,7 +4259,7 @@ _ = sh_ac_stark_exp.run(cfg)
 ```python .noeval
 %matplotlib inline
 
-sh_ac_stark_analysis = sh_ac_stark_exp.analyze(ze.singleshot.ac_stark.core.AcStarkExp.Options(chi=md.chi, kappa=md.rf_w, confusion_matrix=md.confusion_matrix, cutoff=0.05))
+sh_ac_stark_analysis = sh_ac_stark_exp.analyze(ze.singleshot.ac_stark.core.AcStarkExp.Options(chi=md.chi, kappa=md.rf_w, cutoff=0.05))
 ac_stark_coeff = sh_ac_stark_analysis.result.ac_stark_coeff
 fig = sh_ac_stark_analysis.figures["fit"]
 ```
