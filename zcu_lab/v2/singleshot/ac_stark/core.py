@@ -277,8 +277,8 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
         @context.plots.on_plot_thread
         def plot_fn(counts: NDArray[np.float64]):
             """Display the classified probability maps."""
-            stats = AcStarkStats(counts, classes=reducer.classes)
-            populations, _ = estimate_population(stats.state, correct=False)
+            totals = counts.sum(axis=-1, keepdims=True)
+            populations = counts / np.where(totals > 0, totals, np.nan)
             return tuple(
                 artist
                 for i, heatmap in enumerate(heatmaps)
