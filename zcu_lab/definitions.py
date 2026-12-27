@@ -120,6 +120,7 @@ from zcu_lab.v2.twotone.ro_optimize.freq import gui as ro_optimize_freq_gui
 from zcu_lab.v2.twotone.ro_optimize.freq_gain import gui as ro_optimize_freq_gain_gui
 from zcu_lab.v2.twotone.ro_optimize.length import gui as ro_optimize_length_gui
 from zcu_lab.v2.twotone.ro_optimize.power import gui as ro_optimize_power_gui
+from zcu_lab.v2.twotone.ro_optimize.weights import gui as ro_optimize_weights_gui
 from zcu_lab.v2.twotone.stirap.amplitude import gui as amplitude_gui
 from zcu_lab.v2.twotone.stirap.delay import gui as delay_gui
 from zcu_lab.v2.twotone.stirap.detuning import gui as detuning_gui
@@ -274,6 +275,10 @@ def register_all(
             ro_optimize_freq_gain_gui,
         ),
         "twotone/ro_optimize/auto": (auto_gui.DEFINITION, auto_gui),
+        "twotone/ro_optimize/weights": (
+            ro_optimize_weights_gui.DEFINITION,
+            ro_optimize_weights_gui,
+        ),
         "twotone/reset/single_tone/freq": (
             single_tone_freq_gui.DEFINITION,
             single_tone_freq_gui,

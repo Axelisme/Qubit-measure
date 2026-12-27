@@ -81,13 +81,15 @@ Reset 前分支決定共同 IQ 投影與基頻，reset-only 用同基頻，reset
 [Readout AutoOpt](ro_optimize/auto/gui.py) 的 cfg 用連續範圍，不指定點數。Run 將 cfg 與 Result 配成 RunRecord，[grouped persistence spec](ro_optimize/auto/data.py) 保存搜尋點、搜尋紀錄與獨立補量。Analyze 需要同次保存的 cfg，並用紀錄畫 fit 圖、發布搜尋摘要，不重跑搜尋。只有補量得到有效分數時才提出最佳頻率、gain、長度與 readout_dpm 寫回。
 Freq、FreqGain、Length、Power 的 adapter 將 cfg 與 Result 配成 RunRecord。FIT 把 smoothing、duration 和 penalty 轉為 core options，只提交最佳值與具名圖。五個 adapter 的提案條件見[讀出寫回](#讀出寫回)。
 
+[GE Lookback](ro_optimize/weights/guide.md) 在固定的 RF 條件下量測 π off／on 的平均 IQ。它以 ADC 窗起點為時間零點。載入後即使缺少 cfg，也能用保存的時基和兩條 trace 重算權重預覽。
+
 ## 讀出寫回
 
 twotone `ro_optimize/length` 的 GUI analyze param 對外命名為 `duration_t0`，表示
 `SNR/sqrt(length + t0)` 的 duration-normalization term，不是 penalty strength；
 `None` / `0.0` 是純 SNR peak，較小的正值比大正值更偏好短 readout。
 
-twotone `ro_optimize` adapters 的 readout spec 一律只接受 pulse readout；writeback
+twotone `ro_optimize` 的讀出搜尋（Freq、FreqGain、Length、Power、Auto）只接受 pulse readout。這五個入口的 writeback
 產生兩層 readout writeback：`best_ro_freq` / `best_ro_gain` / `best_ro_length`
 仍是 `$qubit.ext.best_ro_*` 的純量，不從目前表單補來源；當來源 RunRecord 的 `source.cfg` 非 None 且三個 best 值可由本次
 analyze result 加上固定 capture 補齊且皆為 finite number 時，adapter 同時提出
