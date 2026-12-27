@@ -9,9 +9,12 @@ from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.shot_uncertainty import count_ratio_covariance
 from zcu_tools.analysis.singleshot import correct_joint_counts, measured_count_weights
-from zcu_tools.experiment.v2.utils.populations import can_correct_readout
+from zcu_tools.experiment.v2.utils.populations import (
+    can_correct_readout,
+    estimate_population,
+)
 from zcu_tools.program.v2.modules import MuxHeraldResetCfg, MuxReadout, ResetCfg
-from zcu_tools.program.v2.read_axes import Classify, ProductSums
+from zcu_tools.program.v2.read_axes import ClassifiedReadout, Classify, ProductSums
 
 # ADR-0093: select shot masking through the existing reset field.
 MuxResetCfg: TypeAlias = Annotated[
@@ -43,6 +46,24 @@ class HeraldedPairStats(ProductSums):
     q2 = Classify("terminal", 1)
 
 
+def heralded_fractions(
+    stats: HeraldedPairStats, target: ClassifiedReadout, *, correct: bool
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return terminal fractions by start and scores for pooling P(e) − P(g).
+
+    Give stats.q1 or stats.q2. Use the saved calibrations when requested and
+    usable; empty starts give NaN.
+    """
+    start = [(stats.h1, stats.q1), (stats.h2, stats.q2)]
+    # Project the joint fractions together: a rounding residual at zero
+    # contrast would turn an undefined Ramsey phase into a measurement.
+    fractions, _ = estimate_population(stats.q1, stats.q2, start=start, correct=correct)
+    scores = np.zeros(stats.shape[-2:])
+    rows = scores if target.axis is stats.q1.axis else scores.T
+    rows[target.labels.index("g")], rows[target.labels.index("e")] = -1, 1
+    return fractions, scores
+
+
 def merged_start_statistics(
     stats: HeraldedPairStats, weights: NDArray[np.float64], *, correct: bool
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
@@ -61,17 +82,18 @@ def merged_start_statistics(
     tables = [c.confusion for c in stats.classes if c.confusion is not None]
     corrected = correct and can_correct_readout(stats)
     chosen = correct_joint_counts(counts, tables) if corrected else counts
-    totals = np.zeros((*counts.shape[:-5], 4))
+    # Sum matching mask cells before terminal classes, just as for the projections.
+    grouped = np.zeros((*counts.shape[:-5], 4, *counts.shape[-2:]))
     for mask in range(4):
         for state in range(4):
             h1, h2 = divmod(state ^ mask, 2)
-            totals[..., state] += chosen[..., mask, h1, h2, :, :].sum(axis=(-2, -1))
+            grouped[..., state, :, :] += chosen[..., mask, h1, h2, :, :]
             numerators[:, mask, h1, h2] = weights[:, state]
             denominators[:, mask, h1, h2] = used[:, state, None, None]
     if corrected:
         numerators = measured_count_weights(numerators, tables)
         denominators = measured_count_weights(denominators, tables)
-    return totals, count_ratio_covariance(
+    return grouped.sum(axis=(-2, -1)), count_ratio_covariance(
         counts.reshape(*counts.shape[:-4], -1),
         numerators.reshape(k, 4, -1),
         denominators.reshape(k, 4, -1),

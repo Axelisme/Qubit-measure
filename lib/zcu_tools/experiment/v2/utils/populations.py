@@ -161,11 +161,15 @@ def _by_start(
     masks = 2**n
     scan = stats.shape[: -2 * n - 1]
     measured = stats.count.reshape(*scan, masks, -1)
-    chosen = measured if corrected is None else corrected.reshape(measured.shape)
+    chosen = stats.count if corrected is None else corrected
+    # The selection is constant across heralds. Sum like terminal cells first,
+    # so the same terminal distribution normalizes identically for every start.
+    terminal = weights[(slice(None), *(0,) * n)].reshape(len(weights), -1)
     tables = [c.confusion for c in stats.classes if c.confusion is not None]
     fractions, covariances = [], []
     for state in range(masks):
         group = np.zeros((masks, *weights.shape[1:]))
+        cells = []
         for mask in range(masks):
             # The first qubit is the high bit in both the state and the X mask.
             bits = np.unravel_index(state ^ mask, (2,) * n)
@@ -174,10 +178,12 @@ def _by_start(
                 for (herald, _), bit in zip(start, bits, strict=True)
             )
             group[mask, *columns] = 1
+            cells.append(chosen[(..., mask, *columns, *(slice(None),) * n)])
         numerators = weights[:, None] * group
         flat = numerators.reshape(len(weights), masks, -1)
-        totals = np.einsum("...mc,mc->...", chosen, group.reshape(masks, -1))
-        values = np.einsum("...mc,kmc->...k", chosen, flat)
+        pooled = np.stack(cells, axis=0).sum(axis=0).reshape(*scan, terminal.shape[-1])
+        totals = pooled.sum(axis=-1)
+        values = np.einsum("...c,kc->...k", pooled, terminal)
         fractions.append(values / np.where(totals > 0, totals, np.nan)[..., None])
         if corrected is not None:
             flat = measured_count_weights(numerators, tables).reshape(flat.shape)
