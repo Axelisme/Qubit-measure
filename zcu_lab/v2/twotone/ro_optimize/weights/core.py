@@ -11,7 +11,6 @@ from numpy.typing import NDArray
 from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from scipy.interpolate import BSpline, make_lsq_spline
-from scipy.ndimage import gaussian_filter1d
 from scipy.optimize import root_scalar
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.core.waveform_format import WaveformSamples, validate_samples
@@ -177,7 +176,7 @@ def _plot_fit(
     fit: BSpline,
     result: GELookbackAnalysis,
 ) -> None:
-    """Compare the raw difference, display filter and fit on the same ADC clock."""
+    """Show the unsmoothed IQ difference and its cubic fit on the ADC time axis."""
     real, imag, magnitude = components
     fig = iq.figure
     bandwidth = (
@@ -190,39 +189,26 @@ def _plot_fit(
         f"half-power = {bandwidth}\n"
         f"GCV = {result.gcv:.4g} · Constant GCV = {result.constant_gcv:.4g}"
     )
-    shown = np.asarray(
-        gaussian_filter1d(delta, sigma=0.010 / result.sample_interval),
-        dtype=np.complex128,
-    )
     clock = "Time from ADC start (µs)"
-    path = iq.scatter(shown.real, shown.imag, c=times, cmap="viridis", s=12)
-    iq.set(
-        title="Measured ΔIQ · display filter", xlabel="ΔI (a.u.)", ylabel="ΔQ (a.u.)"
-    )
+    path = iq.scatter(delta.real, delta.imag, c=times, cmap="viridis", s=12)
+    iq.set(title="Measured ΔIQ", xlabel="ΔI (a.u.)", ylabel="ΔQ (a.u.)")
     iq.set_aspect("equal", adjustable="datalim")
     fig.colorbar(path, ax=iq, label=clock)
 
     grid = np.linspace(0, 1, max(200, len(times)))
-    smooth = fit(grid)
-    for ax, raw, filtered, model, label in (
-        (real, delta.real, shown.real, smooth.real, "ΔI"),
-        (imag, delta.imag, shown.imag, smooth.imag, "ΔQ"),
-        (magnitude, np.abs(delta), np.abs(shown), np.abs(smooth), "|Δs|"),
+    fitted = fit(grid)
+    for ax, measured, model, label in (
+        (real, delta.real, fitted.real, "ΔI"),
+        (imag, delta.imag, fitted.imag, "ΔQ"),
+        (magnitude, np.abs(delta), np.abs(fitted), "|Δs|"),
     ):
-        ax.plot(times, raw, ".", color="0.55", alpha=0.55, markersize=4, label="Raw")
-        ax.plot(
-            times,
-            filtered,
-            ".",
-            markersize=4,
-            label="Gaussian σ = 10 ns (display only)",
-        )
-        ax.plot(grid * times[-1], model, label="Cubic fit to raw IQ")
+        ax.plot(times, measured, ".", markersize=4, label="Measured")
+        ax.plot(grid * times[-1], model, label="Cubic fit")
         ax.axvline(result.ro_length, color="0.3", linestyle="--", label="Window end")
         ax.set_ylabel(f"{label} (a.u.)")
     magnitude.set_xlabel(clock)
     handles, labels = real.get_legend_handles_labels()
-    fig.legend(handles, labels, loc="outside lower center", ncols=4)
+    fig.legend(handles, labels, loc="outside lower center", ncols=3)
 
 
 def _plot_window(
