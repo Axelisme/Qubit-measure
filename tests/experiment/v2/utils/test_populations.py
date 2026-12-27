@@ -1,7 +1,7 @@
 """Populations estimated from classified shot counts."""
 
 import logging
-from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 import pytest
@@ -119,9 +119,11 @@ def test_estimate_rejects_conditions_that_do_not_describe_one_data_set() -> None
         estimate_population(s.q1.e, other.q2.e)
     with pytest.raises(ValueError, match="more than once"):
         estimate_population(s.q1.e, s.q1.g)
-    # An author may pass numbers from a notebook, where no type checker runs.
-    untyped: Callable[..., object] = estimate_population
-    with pytest.raises(TypeError, match="s.q1.e"):
-        untyped(s.q1.e.count)
     with pytest.raises(TypeError, match="at least one"):
         estimate_population()
+
+
+@pytest.mark.parametrize("numbers", [0.7, np.array([0.7, 0.3])])
+def test_estimate_rejects_numbers_in_place_of_conditions(numbers: Any) -> None:
+    with pytest.raises(TypeError, match="s.q1.e"):
+        estimate_population(numbers)
