@@ -12,13 +12,13 @@ Start with a calibrated Xπ pulse and a pulse readout at the chosen frequency, g
 
 **Measurement.** Compare I and Q in the two panels at the same time from ADC start. These are averages, not populations. The traces do not retain individual shots for error bars.
 
-**Fit.** Color tracks time along the measured IQ difference, π on minus π off. Check both quadratures and the magnitude. The display applies a Gaussian filter (σ = 10 ns) to the measured IQ only. The cubic spline fits the unfiltered complex difference.
+**Fit.** Compare the raw π-on minus π-off difference (gray points) with the cubic fit (solid line) in the left column. The fit uses unfiltered complex IQ. The blue points and the time-colored ΔIQ plot show a Gaussian display filter (σ = 10 ns). Neighboring points share samples, so even white noise can look like a series of smooth peaks. Check the raw points and repeat the measurement before interpreting a peak as a transient.
 
 Set Spline bases to 0 for Auto. It minimizes generalized cross-validation (GCV), the mean squared complex residual divided by $(1-K/N)^2$ for $K$ bases and $N$ samples. Lower scores favor a closer fit after accounting for flexibility. Constant GCV is a flat reference, not a candidate. If it scores as well as the spline, check for reproducible time dependence before trusting a large predicted gain. To check whether the fit follows noise or misses a transient, repeat Analyze with a fixed integer from 4 through the smaller of 64 and $N-1$. The spline half-power frequency is where the sampled fit space first retains half a test tone's energy. It is not a hardware cutoff. N/A means no crossing through Nyquist.
 
-**Weights.** The dashed line marks the shortest prefix reaching the requested fraction of full-window matched SNR. The window ends one sample interval past the last included sample. The weight is the complex conjugate of the fitted difference, scaled to unit peak magnitude over that prefix.
+**Weights.** The two lower panels on the right show the complex weight and predicted SNR per square root of time. The dashed line marks the shortest prefix reaching the requested fraction of full-window matched SNR. The window ends one sample interval past the last included sample. The weight is the complex conjugate of the fitted difference, scaled to unit peak magnitude over that prefix.
 
-The lower panel divides both model SNRs by the same full-window matched SNR and by $\sqrt{T}$ for duration $T$. The rate peak does not select the window. The predicted gain compares matched and uniform integration over the selected window under white, isotropic noise. A zero uniform response makes the percentage undefined.
+The SNR panel divides both model SNRs by the same full-window matched SNR and by $\sqrt{T}$ for duration $T$. The rate peak does not select the window. The predicted gain compares matched and uniform integration over the selected window under white, isotropic noise. A zero uniform response makes the percentage undefined.
 
 ## Next step
 

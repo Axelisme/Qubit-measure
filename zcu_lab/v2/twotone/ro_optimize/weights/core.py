@@ -6,6 +6,7 @@ from typing import Annotated, ClassVar, Literal
 
 import numpy as np
 from matplotlib.artist import Artist
+from matplotlib.axes import Axes
 from numpy.typing import NDArray
 from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
@@ -169,71 +170,73 @@ def _half_power_mhz(grid: NDArray[np.float64], fit: BSpline, dt: float) -> float
 
 
 def _plot_fit(
-    plots: Plots,
+    components: tuple[Axes, Axes, Axes],
+    iq: Axes,
     times: NDArray[np.float64],
     delta: NDArray[np.complex128],
     fit: BSpline,
     result: GELookbackAnalysis,
 ) -> None:
-    """Plot the time-colored IQ trajectory and compare smoothed data with the raw-data fit."""
-    fig, _ = plots.subplots(2, 2, num="fit", figsize=(12, 9), layout="constrained")
+    """Compare the raw difference, display filter and fit on the same ADC clock."""
+    real, imag, magnitude = components
+    fig = iq.figure
     bandwidth = (
         "N/A through Nyquist"
         if result.bandwidth_mhz is None
         else f"{result.bandwidth_mhz:.4g} MHz"
     )
     fig.suptitle(
-        f"GE Lookback · π on − π off · {result.mode}, K = {result.n_basis} · spline half-power = {bandwidth}\n"
-        f"GCV = {result.gcv:.4g} · Constant GCV = {result.constant_gcv:.4g}\n"
-        "Measured IQ: Gaussian σ = 10 ns for display only · fit uses unsmoothed IQ"
+        f"GE Lookback · π on − π off · {result.mode} K = {result.n_basis} · "
+        f"half-power = {bandwidth}\n"
+        f"GCV = {result.gcv:.4g} · Constant GCV = {result.constant_gcv:.4g}"
     )
-    iq, *components = fig.axes
     shown = np.asarray(
         gaussian_filter1d(delta, sigma=0.010 / result.sample_interval),
         dtype=np.complex128,
     )
     clock = "Time from ADC start (µs)"
     path = iq.scatter(shown.real, shown.imag, c=times, cmap="viridis", s=12)
-    iq.set(title="Measured ΔIQ", xlabel="ΔI (a.u.)", ylabel="ΔQ (a.u.)")
+    iq.set(
+        title="Measured ΔIQ · display filter", xlabel="ΔI (a.u.)", ylabel="ΔQ (a.u.)"
+    )
     iq.set_aspect("equal", adjustable="datalim")
     fig.colorbar(path, ax=iq, label=clock)
 
     grid = np.linspace(0, 1, max(200, len(times)))
     smooth = fit(grid)
-    for ax, measured, model, label in zip(
-        components,
-        (shown.real, shown.imag, np.abs(shown)),
-        (smooth.real, smooth.imag, np.abs(smooth)),
-        ("ΔI", "ΔQ", "|Δs|"),
-        strict=True,
+    for ax, raw, filtered, model, label in (
+        (real, delta.real, shown.real, smooth.real, "ΔI"),
+        (imag, delta.imag, shown.imag, smooth.imag, "ΔQ"),
+        (magnitude, np.abs(delta), np.abs(shown), np.abs(smooth), "|Δs|"),
     ):
-        ax.plot(times, measured, ".", markersize=4, label="Measured (display filter)")
-        ax.plot(grid * times[-1], model, label="Cubic fit")
+        ax.plot(times, raw, ".", color="0.55", alpha=0.55, markersize=4, label="Raw")
+        ax.plot(
+            times,
+            filtered,
+            ".",
+            markersize=4,
+            label="Gaussian σ = 10 ns (display only)",
+        )
+        ax.plot(grid * times[-1], model, label="Cubic fit to raw IQ")
         ax.axvline(result.ro_length, color="0.3", linestyle="--", label="Window end")
-        ax.set(xlabel=clock, ylabel=f"{label} (a.u.)")
-    # All three panels use the same overlays; keep the ends of the traces visible.
-    handles, labels = components[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="outside lower center", ncols=3)
+        ax.set_ylabel(f"{label} (a.u.)")
+    magnitude.set_xlabel(clock)
+    handles, labels = real.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="outside lower center", ncols=4)
 
 
 def _plot_window(
-    plots: Plots,
+    weights: Axes,
+    rate: Axes,
     result: GELookbackAnalysis,
     mu: NDArray[np.complex128],
     energy: NDArray[np.float64],
 ) -> None:
     """Show exactly the active weight samples and compare model SNR rates at each duration."""
-    fig, _ = plots.subplots(2, 1, num="weights", figsize=(12, 9), layout="constrained")
-    weights, rate = fig.axes
     gain = (
-        "N/A (zero uniform response)"
+        "N/A (uniform = 0)"
         if result.improvement_pct is None
         else f"{result.improvement_pct:+.3g}%"
-    )
-    fig.suptitle(
-        f"Matched window = {result.ro_length:.6g} µs · {result.n_samples} samples · "
-        f"{result.retained_fraction:.4%} of full matched SNR (target {result.snr_fraction:.4%})\n"
-        f"White isotropic noise model · predicted SNR gain vs same-window uniform = {gain}"
     )
     samples = result.weight_samples()
     qdata = np.zeros_like(samples.idata) if samples.qdata is None else samples.qdata
@@ -244,7 +247,7 @@ def _plot_window(
     weights.set(
         xlabel="Time from ADC start (µs)",
         ylabel="Normalized weight (a.u.)",
-        title="Peak-normalized conjugate of the fitted difference",
+        title=f"Window = {result.ro_length:.6g} µs · {result.n_samples} samples",
     )
 
     counts = np.arange(1, len(mu) + 1)
@@ -257,10 +260,13 @@ def _plot_window(
     rate.set(
         xlabel="ADC window duration T (µs)",
         ylabel="Relative SNR / √T (µs⁻¹ᐟ²)",
-        title="Model SNR relative to full-window matched SNR, divided by √T",
+        title=(
+            f"Full SNR retained = {result.retained_fraction:.2%} (target {result.snr_fraction:.2%})\n"
+            f"Predicted gain vs uniform = {gain}"
+        ),
     )
     for ax in (weights, rate):
-        ax.axvline(result.ro_length, color="0.3", linestyle="--", label="Window end")
+        ax.axvline(result.ro_length, color="0.3", linestyle="--")
         ax.legend(loc="center left", bbox_to_anchor=(1, 0.5))
 
 
@@ -462,7 +468,9 @@ class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
             coefficients=tuple(fit.c),
         )
 
-        # 3. Separate the fit diagnostic from the candidate window and its prediction.
-        _plot_fit(plots, times, delta, fit, result)
-        _plot_window(plots, result, mu, energy)
+        # 3. Keep the fit and its proposed window in one full-width GUI tile.
+        fig, _ = plots.subplots(3, 2, num="fit", figsize=(12, 9), layout="constrained")
+        real, iq, imag, weights, magnitude, rate = fig.axes
+        _plot_fit((real, imag, magnitude), iq, times, delta, fit, result)
+        _plot_window(weights, rate, result, mu, energy)
         return result
