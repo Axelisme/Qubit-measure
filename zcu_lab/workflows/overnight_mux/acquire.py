@@ -6,7 +6,12 @@ from functools import partial
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.t1_sampling import materialize_nonuniform_t1_delays
 from zcu_tools.program.v2 import DelayAuto, Reset, TimelineBuilder
@@ -84,7 +89,8 @@ def _run_t1_linear(cfg: MuxT1Cfg, *, context: RunContext, retry: int) -> MuxT1Re
         readout_module = MuxReadout("readout", readout)
         builder.emit(readout_module)
         prog = builder.build()
-        sched.run_acquire(
+        run_acquire(
+            sched,
             prog,
             context.soc,
             rounds=cfg.rounds,
@@ -147,7 +153,8 @@ def _run_t1_decay(cfg: MuxT1Cfg, *, context: RunContext, retry: int) -> MuxT1Res
         readout_module = MuxReadout("readout", readout)
         builder.emit(readout_module)
         prog = builder.build()
-        sched.run_acquire(
+        run_acquire(
+            sched,
             prog,
             context.soc,
             rounds=cfg.rounds,
@@ -274,7 +281,8 @@ def run_mux_t2echo(
 
         # 4. Average completed rounds into tone-major IQ, preserving NaN gaps.
         prog = builder.build()
-        _ = sched.run_acquire(
+        _ = run_acquire(
+            sched,
             prog,
             context.soc,
             rounds=cfg.rounds,

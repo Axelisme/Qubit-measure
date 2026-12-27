@@ -20,7 +20,7 @@ from zcu_tools.experiment.artifacts import AnalysisDocument
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import CfgSnapshot
 from zcu_tools.experiment.native_persistence import load_run, metadata_from_container
-from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.format_version import YamlMap
 from zcu_tools.notebook import NotebookAdapter, NotebookExperiment, PartialSaveError
 from zcu_tools.notebook import saving as saving_module
@@ -298,7 +298,7 @@ def test_producer_failure_preserves_previous_notebook_record_and_evidence() -> N
                 if context is None:
                     raise ValueError("RunContext required")
                 with Schedule(SignalBuffer((3,)), scope=context.scope) as sched:
-                    sched.run_acquire(Program(), context.soc)
+                    run_acquire(sched, Program(), context.soc)
             return super().run(config, context=context)
 
     core = Core()

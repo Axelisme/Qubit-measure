@@ -30,10 +30,10 @@ class _InPlaceCount:
         return state
 
 
-def test_summed_snapshots_reused_reducer_output_buffers() -> None:
+def test_reduced_snapshots_reused_reducer_output_buffers() -> None:
     soc, prog = make_chunk_acquisition(reps=2)
     hooks = []
-    result = prog.acquire_summed(
+    result = prog.acquire_reduced(
         soc,
         reducer=_InPlaceCount(),
         rounds=2,
@@ -48,7 +48,7 @@ def test_unswept_scalar_sums_and_later_decimated_acquisition(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     soc, prog = make_chunk_acquisition(reps=2)
-    result = prog.acquire_summed(
+    result = prog.acquire_reduced(
         soc, reducer=SumRounds(lambda iq: np.array([2.0])), rounds=2, progress=False
     )
     np.testing.assert_array_equal(result, np.array(4.0))
@@ -70,7 +70,7 @@ def test_unswept_scalar_sums_and_later_decimated_acquisition(
 
 @pytest.mark.parametrize("stepped", [False, True])
 @pytest.mark.parametrize("completed", [False, True])
-def test_summed_discards_incomplete_round_and_keeps_completed_rounds(
+def test_reduced_discards_incomplete_round_and_keeps_completed_rounds(
     monkeypatch: pytest.MonkeyPatch, stepped: bool, completed: bool
 ) -> None:
     soc, prog = make_chunk_acquisition(reps=2)
@@ -91,7 +91,7 @@ def test_summed_discards_incomplete_round_and_keeps_completed_rounds(
     monkeypatch.setattr(soc, "poll_data", poll)
 
     def acquire():
-        result = prog.acquire_summed(
+        result = prog.acquire_reduced(
             soc,
             reducer=SumRounds(lambda iq: iq[0][:, :, 0].sum(axis=1)),
             rounds=2,
@@ -128,11 +128,11 @@ def test_summed_discards_incomplete_round_and_keeps_completed_rounds(
         [[1.0]],
     ],
 )
-def test_summed_rejects_invalid_reducer_outputs_without_hooks(payload) -> None:
+def test_reduced_rejects_invalid_reducer_outputs_without_hooks(payload) -> None:
     soc, prog = make_chunk_acquisition()
     hooks = []
     with pytest.raises(ValueError, match="expected.*actual"):
-        prog.acquire_summed(
+        prog.acquire_reduced(
             soc,
             reducer=SumRounds(lambda iq: payload),
             progress=False,
@@ -150,16 +150,16 @@ class _RejectedOptions(TypedDict, total=False):
 @pytest.mark.parametrize(
     "options", [{"threshold": None}, {"angle": None}, {"herald": None}]
 )
-def test_summed_rejects_qick_processing_options(options: _RejectedOptions) -> None:
+def test_reduced_rejects_qick_processing_options(options: _RejectedOptions) -> None:
     soc, prog = make_chunk_acquisition()
     option = next(iter(options))
     with pytest.raises(ValueError, match=rf"expected.*{option}.*actual"):
-        prog.acquire_summed(
+        prog.acquire_reduced(
             soc, reducer=SumRounds(lambda iq: np.ones((1, 2))), **options
         )
 
 
-def test_summed_rejects_shape_changes_and_resets_on_next_acquire() -> None:
+def test_reduced_rejects_shape_changes_and_resets_on_next_acquire() -> None:
     soc, prog = make_chunk_acquisition(reps=1)
 
     class ChangingOutput(_InPlaceCount):
@@ -170,7 +170,7 @@ def test_summed_rejects_shape_changes_and_resets_on_next_acquire() -> None:
     with pytest.raises(
         ValueError, match=r"expected shape \(1, 2\).*actual shape \(1, 3\)"
     ):
-        prog.acquire_summed(
+        prog.acquire_reduced(
             soc,
             reducer=ChangingOutput(),
             rounds=2,
@@ -179,7 +179,7 @@ def test_summed_rejects_shape_changes_and_resets_on_next_acquire() -> None:
         )
     assert hooks == [1]
     np.testing.assert_array_equal(
-        prog.acquire_summed(
+        prog.acquire_reduced(
             soc, reducer=SumRounds(lambda iq: np.ones((1, 3))), progress=False
         ),
         [1, 1, 1],
@@ -187,7 +187,7 @@ def test_summed_rejects_shape_changes_and_resets_on_next_acquire() -> None:
 
 
 @pytest.mark.parametrize("reps_innermost", [False, True])
-def test_summed_normalizes_moves_reps_and_adds_rounds(
+def test_reduced_normalizes_moves_reps_and_adds_rounds(
     monkeypatch: pytest.MonkeyPatch, reps_innermost: bool
 ) -> None:
     soc, prog = make_chunk_acquisition(
@@ -206,7 +206,7 @@ def test_summed_normalizes_moves_reps_and_adds_rounds(
         inputs.append(values[0].copy())
         return values[0][:, :, 0].sum(axis=1)
 
-    result = prog.acquire_summed(
+    result = prog.acquire_reduced(
         soc,
         reducer=SumRounds(process),
         rounds=2,

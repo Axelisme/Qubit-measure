@@ -13,6 +13,7 @@ from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment, config
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.v2.runtime import run_acquire
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
@@ -277,7 +278,7 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
                 builder.emit(Pulse("probe_pulse", cfg.probe_pulse, gain=gain))
                 builder.emit(Readout("readout", cfg.readout))
                 prog = builder.build()
-                step.run_acquire(prog, soc, rounds=cfg.rounds)
+                run_acquire(step, prog, soc, rounds=cfg.rounds)
 
         # 4. Preserve raw complex response; baseline subtraction is display-only.
         return FluxDepResult(values=values, gains=gains, signals=signals_buffer.array)

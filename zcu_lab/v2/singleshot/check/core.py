@@ -13,7 +13,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_shots
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, Readout, Reset, TimelineBuilder
@@ -143,8 +143,8 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
             program = builder.build()
 
             # Retain raw IQ; an interrupted acquisition leaves missing data.
-            shots = sched.run_acquire_shots(
-                program, soc, options=RunOptions(progress=True)
+            shots = run_acquire_shots(
+                sched, program, soc, options=RunOptions(progress=True)
             )
             if shots is not None:
                 signals_buffer.set(raw_shots_to_signal(shots, program)[0])

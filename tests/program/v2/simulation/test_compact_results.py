@@ -86,7 +86,7 @@ def statistics(request: RoundRequest) -> IntegratedRound:
     )
 
 
-def test_summed_materializes_retained_shots_matching_hardware(monkeypatch):
+def test_reduced_materializes_retained_shots_matching_hardware(monkeypatch):
     env = white_noise(
         load_soccfg(n_readouts=2),
         std_adc=0,
@@ -133,10 +133,10 @@ def test_summed_materializes_retained_shots_matching_hardware(monkeypatch):
     for ro in env.soccfg["readouts"]:
         ro["iq_offset"] = 7.0
     try:
-        expected = hardware.acquire_summed(
+        expected = hardware.acquire_reduced(
             soc, reducer=SumRounds(processor), progress=False, rounds=2
         )
-        actual = prog.acquire_summed(
+        actual = prog.acquire_reduced(
             env.soc, reducer=SumRounds(processor), progress=False, rounds=2
         )
         assert expected is not None and actual is not None

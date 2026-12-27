@@ -25,7 +25,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_shots
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
@@ -414,8 +414,8 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
                 builder.emit(Pulse("qub_pulse", cfg.qub_pulse, length=length))
                 builder.emit(Readout("readout", cfg.readout))
                 program = builder.build()
-                shots = step.run_acquire_shots(
-                    program, soc, options=RunOptions(progress=True)
+                shots = run_acquire_shots(
+                    step, program, soc, options=RunOptions(progress=True)
                 )
                 if shots is None:
                     break

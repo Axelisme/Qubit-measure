@@ -15,7 +15,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment, config
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
 from zcu_tools.experiment.v2.runtime.schedule import (
     Schedule,
     SignalBuffer,
@@ -232,7 +232,8 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
                 builder.join("probe", into="default")
                 builder.emit(Readout("readout", cfg.readout))
                 program = builder.build()
-                step.run_acquire(
+                run_acquire(
+                    step,
                     program,
                     soc,
                     rounds=cfg.rounds,

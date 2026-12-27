@@ -95,7 +95,7 @@ def test_builder_program_acquires_and_sums_tagged_readouts():
         averaged = prog.acquire(env.soc, progress=False)
         assert averaged[0].shape == (2, 2, 2)
         np.testing.assert_array_equal(averaged[0], 0)
-        result = prog.acquire_summed(
+        result = prog.acquire_reduced(
             env.soc,
             reducer=shot_sums(prog, [IQ("herald"), IQ("signal")]),
             rounds=2,
@@ -122,9 +122,9 @@ def test_completed_program_raw_copy_is_collectible_after_release(rebuild_after):
     def acquire_twice():
         prog = program(env, reps=3, channels=(0, 1), sweep=[("point", 2)])
         reducer = SumRounds(lambda iq: np.ones((2, 1)))
-        prog.acquire_summed(env.soc, reducer=reducer, progress=False)
+        prog.acquire_reduced(env.soc, reducer=reducer, progress=False)
         recompile(prog)
-        prog.acquire_summed(env.soc, reducer=reducer, progress=False)
+        prog.acquire_reduced(env.soc, reducer=reducer, progress=False)
         if rebuild_after:
             recompile(prog)
         raw = raw_of(prog)
@@ -144,7 +144,7 @@ def test_completed_program_raw_copy_is_collectible_after_release(rebuild_after):
         env.devices.close_all_devices()
 
 
-def test_summed_simulation_materializes_joint_shots_and_retains_completed_rounds():
+def test_reduced_simulation_materializes_joint_shots_and_retains_completed_rounds():
     env = environment(std_adc=0, seed=123, n_gens=2, n_readouts=2)
     prog = program(env, reps=3, channels=(1, 0), sweep=[("point", 2)])
     inputs = []
@@ -159,7 +159,7 @@ def test_summed_simulation_materializes_joint_shots_and_retains_completed_rounds
         if count == 2:
             stop.set()
 
-    result = prog.acquire_summed(
+    result = prog.acquire_reduced(
         env.soc, reducer=SumRounds(processor), rounds=3, round_hook=hook, progress=False
     )
     np.testing.assert_array_equal(result, np.full((2, 2, 3), 6.0))
@@ -173,13 +173,13 @@ def test_summed_simulation_materializes_joint_shots_and_retains_completed_rounds
     stopped = Event()
     stopped.set()
     with pytest.raises(StoppedPartialAcquireError):
-        prog.acquire_summed(
+        prog.acquire_reduced(
             env.soc, reducer=SumRounds(processor), cancel_flag=stopped, progress=False
         )
 
 
 @pytest.mark.parametrize("completed", [False, True])
-def test_summed_simulation_discards_interrupted_round(completed):
+def test_reduced_simulation_discards_interrupted_round(completed):
     env = environment(std_adc=0, seed=123)
     prog = program(env)
     execute = env.soc.binding.execute
@@ -196,7 +196,7 @@ def test_summed_simulation_discards_interrupted_round(completed):
     try:
 
         def acquire():
-            return prog.acquire_summed(
+            return prog.acquire_reduced(
                 env.soc,
                 reducer=SumRounds(lambda iq: np.full((1, 3), 2.0)),
                 rounds=3,
@@ -466,7 +466,7 @@ def conditional_environment():
 
 
 @pytest.mark.parametrize("cancel_at", [None, 0, 1, "hook"])
-def test_summed_conditional_hooks_means_and_cancellation(
+def test_reduced_conditional_hooks_means_and_cancellation(
     cancel_at, conditional_environment
 ):
     env = conditional_environment
@@ -528,14 +528,14 @@ def test_summed_conditional_hooks_means_and_cancellation(
     def hook(count, data, flag):
         hooks.append((count, data.copy()))
         with pytest.raises(RuntimeError, match="active|reentr"):
-            prog.acquire_summed(env.soc, reducer=reducer, progress=False)
+            prog.acquire_reduced(env.soc, reducer=reducer, progress=False)
         if cancel_at == "hook":
             flag.set()
 
     env.soc.binding.execute = execute
     if cancel_at == 0:
         with pytest.raises(StoppedPartialAcquireError):
-            prog.acquire_summed(
+            prog.acquire_reduced(
                 env.soc,
                 reducer=reducer,
                 progress=False,
@@ -548,7 +548,7 @@ def test_summed_conditional_hooks_means_and_cancellation(
         assert materialized == []
         assert executed == [0]
     else:
-        result = prog.acquire_summed(
+        result = prog.acquire_reduced(
             env.soc,
             reducer=reducer,
             progress=False,
@@ -569,7 +569,7 @@ def test_summed_conditional_hooks_means_and_cancellation(
     # Stop/failure and reentry must release admission for the next call.
     stop.clear()
     cancel_at = "hook"
-    retried = prog.acquire_summed(env.soc, reducer=reducer, progress=False)
+    retried = prog.acquire_reduced(env.soc, reducer=reducer, progress=False)
     assert retried is not None
     assert_conditional_sums(retried, 1)
 
@@ -616,7 +616,7 @@ def test_decimated_companion_raw_uses_same_trace_and_adc_order():
         ("acquire", {}),
         ("acquire_decimated", {}),
         (
-            "acquire_summed",
+            "acquire_reduced",
             {"reducer": SumRounds(lambda iq: iq[0][:, :, 0].sum(axis=1))},
         ),
     ],

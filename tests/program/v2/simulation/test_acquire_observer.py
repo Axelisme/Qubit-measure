@@ -447,7 +447,7 @@ def test_stop_after_required_raw_publication_does_not_skip_processing(
     monkeypatch.setattr(soc, "run_round", stop_after_delivery)
 
     def run():
-        return program.acquire_summed(
+        return program.acquire_reduced(
             soc,
             rounds=3,
             reducer=SumRounds(processor),

@@ -17,7 +17,12 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Reset, SweepCfg, TimelineBuilder
@@ -383,7 +388,8 @@ class MuxOnetoneExp(Experiment[MuxOnetoneResult, MuxOnetoneCfg]):
                 builder.emit(readout_module)
                 prog = builder.build()
                 # Collect all selected ADCs and average reps/rounds into this scan row.
-                _ = step.run_acquire(
+                _ = run_acquire(
+                    step,
                     prog,
                     context.soc,
                     rounds=cfg.rounds,

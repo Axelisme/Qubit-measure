@@ -53,7 +53,12 @@ from zcu_tools.experiment.utils.single_shot.ge import (
     plot_ge_iq_density,
     singleshot_ge_analysis,
 )
-from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Reset, ResetCfg, TimelineBuilder, TimelineProgramV2
 from zcu_tools.program.v2.modules import (
@@ -690,7 +695,8 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
                 builder.emit(readout_module)
                 prog = builder.build()
                 # Read normalized shots from this program's initialized readout.
-                _ = step.run_acquire(
+                _ = run_acquire(
+                    step,
                     prog,
                     context.soc,
                     rounds=1,

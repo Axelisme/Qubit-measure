@@ -5,6 +5,7 @@ from copy import deepcopy
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.experiment.context import RunContext
+from zcu_tools.experiment.v2.runtime import run_acquire, run_acquire_shots
 from zcu_tools.experiment.v2.runtime.run_acquire import RunOptions
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
@@ -77,7 +78,8 @@ def run_t2ramsey(
             )
         )
         builder.emit(Readout("readout", cfg.readout))
-        sched.run_acquire(
+        run_acquire(
+            sched,
             builder.build(),
             soc,
             rounds=cfg.rounds,
@@ -161,8 +163,8 @@ def run_ge(cfg: GE_Cfg, *, context: RunContext) -> GE_Result:
             program = builder.build()
 
             # Store each cloud independently, preserving every complex shot.
-            shots = step.run_acquire_shots(
-                program, soc, options=RunOptions(progress=True)
+            shots = run_acquire_shots(
+                step, program, soc, options=RunOptions(progress=True)
             )
             if shots is None:
                 break

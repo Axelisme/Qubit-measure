@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.device import FakeDevice
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
 from zcu_tools.experiment.v2.runtime.schedule import (
     Schedule,
     SignalBuffer,
@@ -111,7 +111,8 @@ class InterruptedCore(SavingCore):
         buffer = SignalBuffer(3)
         with Schedule(buffer, scope=context.scope) as sched:
             if self.mode == "program-round":
-                sched.run_acquire(
+                run_acquire(
+                    sched,
                     RoundInterruptedProgram(),
                     context.soc,
                     rounds=2,
@@ -123,7 +124,8 @@ class InterruptedCore(SavingCore):
                         signal.raise_signal(signal.SIGINT)
                         break
                     if self.mode == "program":
-                        step.run_acquire(
+                        run_acquire(
+                            step,
                             PartialProgram(float(index + 1), interrupt=index == 1),
                             context.soc,
                             options=RunOptions(converter=iq_signal),

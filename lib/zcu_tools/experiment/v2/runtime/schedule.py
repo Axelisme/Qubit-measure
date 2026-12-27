@@ -34,7 +34,6 @@ from zcu_tools.experiment.v2.runtime.outcome import (
 from zcu_tools.experiment.v2.runtime.outcome import (
     exception_reason,
 )
-from zcu_tools.experiment.v2.runtime.run_acquire import RunAcquisitionMixin
 from zcu_tools.progress_bar import make_pbar
 from zcu_tools.utils.func_tools import MinIntervalFunc, min_interval
 
@@ -132,7 +131,7 @@ class SignalSlot:
         self.buffer.trigger_update()
 
 
-class Schedule(RunAcquisitionMixin, Generic[T_Env]):
+class Schedule(Generic[T_Env]):
     """Runtime scope for Python-like measurement orchestration.
 
     ScheduleStep and acquisition use the owner-aware cooperation methods to
@@ -279,10 +278,6 @@ class Schedule(RunAcquisitionMixin, Generic[T_Env]):
         yield from self.repeat_from(
             parent=self, name=name, times=times, interval=interval
         )
-
-    @property
-    def _acquisition_owner(self) -> Schedule[T_Env]:
-        return self
 
     def ensure_active(self) -> None:
         """Raise RuntimeError unless this schedule's context is currently active.
@@ -569,12 +564,12 @@ class Schedule(RunAcquisitionMixin, Generic[T_Env]):
 
 
 @dataclass(frozen=True)
-class ScheduleStep(RunAcquisitionMixin, Generic[T_Value, T_Env]):
+class ScheduleStep(Generic[T_Value, T_Env]):
     """Host-loop coordinate with its schedule, env and writable result path.
 
     child(addr) extends this coordinate with a result address.
-    Acquisition uses the result path and a caller-owned program. The
-    root SignalBuffer's default acquisition slot uses only integer indices.
+    The run_acquire functions write to this step's result path. The root
+    SignalBuffer's default acquisition slot uses only integer indices.
     """
 
     schedule: Schedule[T_Env]
@@ -590,10 +585,6 @@ class ScheduleStep(RunAcquisitionMixin, Generic[T_Value, T_Env]):
     @property
     def data(self) -> Any:
         return self.schedule.get_data_for(self)
-
-    @property
-    def _acquisition_owner(self) -> ScheduleStep[T_Value, T_Env]:
-        return self
 
     @property
     def array_data(self) -> NDArray[Any]:

@@ -18,6 +18,7 @@ from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.v2.runtime import run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import LogSweepCfg, Pulse, PulseReadout, TimelineBuilder
@@ -177,7 +178,8 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
         update(buffer.array)
         fig.show()
         with Schedule(buffer, scope=context.scope) as sched:
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 program,
                 context.soc,
                 rounds=cfg.rounds,

@@ -18,7 +18,7 @@ from zcu_tools.experiment.axes_spec import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     Classify,
@@ -282,7 +282,8 @@ class StirapAmplitudeExp(Experiment[StirapAmplitudeResult, StirapAmplitudeCfg]):
             builder.emit(PulseReadout("readout", cfg.readout))
             program = builder.build()
             reducer = shot_sums(program, [Classify("readout")])
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 program,
                 context.soc,
                 reducer=reducer,

@@ -24,7 +24,12 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     Pulse,
@@ -402,8 +407,13 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
                         length_grid[:, 0, 0].tolist(),
                         length_grid[0, :, 1].tolist(),
                     )
-                    step.run_acquire_summed(
-                        program, context.soc, rounds=1, reducer=reducer, options=options
+                    run_acquire_reduced(
+                        step,
+                        program,
+                        context.soc,
+                        rounds=1,
+                        reducer=reducer,
+                        options=options,
                     )
                     if stopped:
                         break
@@ -448,8 +458,13 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
                     program = _five_read_program(
                         cfg, context, length, cfg.confirm_reps, [freq], [gain]
                     )
-                    sched.run_acquire_summed(
-                        program, context.soc, rounds=1, reducer=reducer, options=options
+                    run_acquire_reduced(
+                        sched,
+                        program,
+                        context.soc,
+                        rounds=1,
+                        reducer=reducer,
+                        options=options,
                     )
             confirm_sums = np.full(SUM_COUNT, np.nan) if stopped else confirm.array
 

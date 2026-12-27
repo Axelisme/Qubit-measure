@@ -32,7 +32,12 @@ from zcu_tools.experiment import Experiment
 from zcu_tools.experiment.axes_spec import GroupedAxesSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -364,7 +369,8 @@ class MuxT2EchoExp(Experiment[MuxCoherenceResult, MuxT2EchoCfg]):
 
             # One summed acquisition supplies the IQ mean and shot SEM (and the Stop check).
             prog = builder.build()
-            _ = sched.run_acquire_summed(
+            _ = run_acquire_reduced(
+                sched,
                 prog,
                 context.soc,
                 reducer=mux_iq_sums(prog, "readout"),

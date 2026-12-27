@@ -23,7 +23,7 @@
 
 ## 逐點 shot SEM
 
-[`shot_uncertainty`](shot_uncertainty.py) 估計實際保留 shots 的點平均抽樣誤差。不估輪間散布、RB seed 散布或擬合參數誤差。純平均 IQ 沒有逐發散布，不能估 shot SEM。取數與分析的分工見 [ADR-0093〈Shot sums 與 heralding〉](../../../docs/adr/0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)；單讀出六欄順序見 [Program〈Summed acquisition〉](../program/README.md#summed-acquisition)。
+[`shot_uncertainty`](shot_uncertainty.py) 估計實際保留 shots 的點平均抽樣誤差。不估輪間散布、RB seed 散布或擬合參數誤差。純平均 IQ 沒有逐發散布，不能估 shot SEM。取數與分析的分工見 [ADR-0093〈Shot sums 與 heralding〉](../../../docs/adr/0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)；單讀出六欄順序見 [Program〈Reduced acquisition〉](../program/README.md#reduced-acquisition)。
 
 | 要估什麼 | 入口 |
 | --- | --- |
@@ -38,11 +38,11 @@
 
 ## 雙讀出矩的自校準
 
-[`cov_transfer.selfcal_transfer`](cov_transfer.py) 接收每點兩次讀出的 float64 `(N, 6, 6)` 外積總和，從共用 IQ 中心與 Gaussian 寬度估計狀態聯合機率。結果含轉移矩陣、狀態改變機率及辨識診斷，不分類 shots、不擬合延遲曲線。輸入的特徵排列見 [Program〈Summed acquisition〉](../program/README.md#summed-acquisition)。
+[`cov_transfer.selfcal_transfer`](cov_transfer.py) 接收每點兩次讀出的 float64 `(N, 6, 6)` 外積總和，從共用 IQ 中心與 Gaussian 寬度估計狀態聯合機率。結果含轉移矩陣、狀態改變機率及辨識診斷，不分類 shots、不擬合延遲曲線。輸入的特徵排列見 [Program〈Reduced acquisition〉](../program/README.md#reduced-acquisition)。
 
 ## Readout QND 指標
 
-[`readout_metrics.readout_metrics`](readout_metrics.py) 接收單一 gain 的 `(8, 6, 6)` sums，兩個特徵軸分別是 R1、R2，各用 [Program 的六欄順序](../program/README.md#summed-acquisition)；branch index 是 `prepare_pi*4 + r1_on*2 + middle_pi`。結果比較 R1 開與關的保持率、QND 與翻轉率，也回報 SNR、Gaussian 分離保真度、熱布居及 covariance 保持率檢查。
+[`readout_metrics.readout_metrics`](readout_metrics.py) 接收單一 gain 的 `(8, 6, 6)` sums，兩個特徵軸分別是 R1、R2，各用 [Program 的六欄順序](../program/README.md#reduced-acquisition)；branch index 是 `prepare_pi*4 + r1_on*2 + middle_pi`。結果比較 R1 開與關的保持率、QND 與翻轉率，也回報 SNR、Gaussian 分離保真度、熱布居及 covariance 保持率檢查。
 
 各值無單位、不裁切；缺 shots 或分母退化時，受影響的欄位為 NaN。需核對 [`ReadoutMetrics` 的模型和欄位條件](readout_metrics.py)，不能把推估值當成已修正 leakage 的機率。此工具不分類也不選 gain。
 

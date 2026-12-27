@@ -14,6 +14,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment, config
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.v2.runtime import run_acquire_decimated
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, PulseReadout, Readout, Reset, TimelineBuilder
@@ -141,7 +142,7 @@ class LookbackExp(Experiment[LookbackResult, LookbackCfg]):
             on_update=update,
         )
         with Schedule(signals_buffer, scope=context.scope) as sched:
-            sched.run_acquire_decimated(program, context.soc, rounds=run_cfg.rounds)
+            run_acquire_decimated(sched, program, context.soc, rounds=run_cfg.rounds)
 
         return LookbackResult(times=times, signals=signals_buffer.array)
 

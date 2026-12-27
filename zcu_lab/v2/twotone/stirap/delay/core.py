@@ -11,7 +11,12 @@ from zcu_tools.analysis.singleshot import Centroid3Summary
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment, RunRecord
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -221,7 +226,8 @@ class StirapDelayExp(Experiment[StirapDelayResult, StirapDelayCfg]):
                 builder.emit(PulseReadout("readout", cfg.readout))
                 program = builder.build()
                 reducer = shot_sums(program, [Classify("readout")])
-                step.run_acquire_summed(
+                run_acquire_reduced(
+                    step,
                     program,
                     context.soc,
                     reducer=reducer,

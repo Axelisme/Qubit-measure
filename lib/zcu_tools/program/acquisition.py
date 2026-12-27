@@ -537,7 +537,7 @@ class RoundHookMixin(TypedAcquireMixin):
 
 class ImproveAcquireMixin(RoundHookMixin, EarlyStopMixin):
     _shot_reduction: RoundReduction | None = None
-    _summed_stepped: bool = False
+    _reduced_stepped: bool = False
     _shot_masks: ShotMasks | None = None
     _last_round_mask: NDArray[np.bool_] | None = None
 
@@ -646,7 +646,7 @@ class ImproveAcquireMixin(RoundHookMixin, EarlyStopMixin):
         _shot_reduction: RoundReduction | None = None,
         **kwargs,
     ):
-        """Acquire averaged IQ or run the reduction provided by acquire_summed.
+        """Acquire averaged IQ or run the reduction provided by acquire_reduced.
 
         QICK options, round hooks, cancellation and stepped ownership follow the
         native pipeline. With registered sources and no reducer, compute
@@ -656,13 +656,13 @@ class ImproveAcquireMixin(RoundHookMixin, EarlyStopMixin):
         self.check_shot_mask_options(threshold=kwargs.get("threshold"))
         self._last_round_mask = None
         self._shot_reduction = _shot_reduction
-        self._summed_stepped = _shot_reduction is not None and kwargs.get(
+        self._reduced_stepped = _shot_reduction is not None and kwargs.get(
             "step_rounds", False
         )
         return super().acquire(*args, **kwargs)
 
     def acquire_decimated(self, *args, **kwargs):
-        """Acquire native ADC traces, clearing previous summed-acquire dispatch.
+        """Acquire native ADC traces, clearing previous acquire_reduced dispatch.
 
         Positional args and kwargs follow TypedAcquireMixin.acquire_decimated:
         soc is required, rounds controls software averaging, and step_rounds=True
@@ -675,10 +675,10 @@ class ImproveAcquireMixin(RoundHookMixin, EarlyStopMixin):
         """
         self.check_shot_mask_options(decimated=True)
         self._shot_reduction = None
-        self._summed_stepped = False
+        self._reduced_stepped = False
         return super().acquire_decimated(*args, **kwargs)
 
-    def acquire_summed[State](
+    def acquire_reduced[State](
         self,
         soc: object,
         *,
@@ -707,7 +707,7 @@ class ImproveAcquireMixin(RoundHookMixin, EarlyStopMixin):
         for option in ("threshold", "angle", "herald"):
             if option in qick_options:
                 raise ValueError(
-                    f"acquire_summed expected {option} omitted; actual {qick_options[option]!r}"
+                    f"acquire_reduced expected {option} omitted; actual {qick_options[option]!r}"
                 )
         round_hook = qick_options.pop("round_hook", None)
         if round_hook is not None:
@@ -731,13 +731,13 @@ class ImproveAcquireMixin(RoundHookMixin, EarlyStopMixin):
     def finish_acquire(self):
         """Return completed acquisition data after manually driving hardware rounds.
 
-        Stepped acquire_summed returns float64 (*point_dims, *axes) sums; native
+        Stepped acquire_reduced returns float64 (*point_dims, *axes) sums; native
         acquisition retains ADC-ordered lists. Cancelled incomplete
         rounds are discarded. No completed round on cancellation raises
         StoppedPartialAcquireError. Call after finish_round has returned False.
         """
         result = super().finish_acquire()
-        return result[0] if self._summed_stepped and result is not None else result
+        return result[0] if self._reduced_stepped and result is not None else result
 
     def _summarize_accumulated(self, rounds_buf) -> list[NDArray[np.float64]]:
         if self._shot_reduction is not None:
@@ -791,7 +791,7 @@ class ImproveAcquireMixin(RoundHookMixin, EarlyStopMixin):
             }
         return normalized, mask
 
-    def _process_summed(
+    def _process_reduced(
         self, acc_buf: Sequence[NDArray[np.float64] | NDArray[np.int64]]
     ) -> list[NDArray[np.float64]]:
         assert self._shot_reduction is not None
@@ -822,7 +822,7 @@ class ImproveAcquireMixin(RoundHookMixin, EarlyStopMixin):
 
     def _process_accumulated(self, acc_buf) -> list[NDArray[np.float64]]:
         if self._shot_reduction is not None:
-            return self._process_summed(acc_buf)
+            return self._process_reduced(acc_buf)
         if self.has_shot_mask_sources:
             return self._process_masked_average(acc_buf)
         return super()._process_accumulated(acc_buf)

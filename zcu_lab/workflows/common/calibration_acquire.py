@@ -15,7 +15,7 @@ from matplotlib.artist import Artist
 from matplotlib.ticker import MaxNLocator, ScalarFormatter
 from numpy.typing import NDArray
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire, run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_as_signal, snr_checker
@@ -109,7 +109,8 @@ def run_freq(
         builder.emit(Pulse("qub_pulse", cfg.qub_pulse, freq=freq_param))
         builder.emit(Readout("readout", cfg.readout))
         prog = builder.build()
-        sched.run_acquire(
+        run_acquire(
+            sched,
             prog,
             soc,
             rounds=cfg.rounds,
@@ -195,7 +196,8 @@ def _run_len_rabi_fpga(
         builder.emit(Pulse("qub_pulse", cfg.qub_pulse, length=length))
         builder.emit(Readout("readout", cfg.readout))
         prog = builder.build()
-        sched.run_acquire(
+        run_acquire(
+            sched,
             prog,
             context.soc,
             rounds=cfg.rounds,
@@ -254,7 +256,8 @@ def _run_len_rabi_host(
                     builder.emit(Pulse("qub_pulse", cfg.qub_pulse, length=length))
                     builder.emit(Readout("readout", cfg.readout))
                     programs[length_key] = builder.build()
-                step.run_acquire(
+                run_acquire(
+                    step,
                     programs[length_key],
                     context.soc,
                     rounds=1,
@@ -317,7 +320,8 @@ def run_amp_rabi(
         builder.emit(Pulse("qub_pulse", cfg.qub_pulse, gain=gain_param))
         builder.emit(Readout("readout", cfg.readout))
         prog = builder.build()
-        sched.run_acquire(
+        run_acquire(
+            sched,
             prog,
             soc,
             rounds=cfg.rounds,
@@ -405,7 +409,8 @@ def run_freq_gain(
             builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
         builder.emit(Readout("readout", cfg.readout))
         program = builder.build()
-        sched.run_acquire_summed(
+        run_acquire_reduced(
+            sched,
             program,
             soc,
             reducer=shot_sums(program, [IQ("readout", order=3)]),

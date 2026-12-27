@@ -6,7 +6,7 @@ import numpy as np
 from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
@@ -81,7 +81,8 @@ def _run_t1_linear(cfg: T1Cfg, *, context: RunContext, retry: int) -> T1Result:
         builder.delay_by_timeline()
         builder.emit(Readout("readout", cfg.readout))
         prog = builder.build()
-        sched.run_acquire(
+        run_acquire(
+            sched,
             prog,
             context.soc,
             rounds=cfg.rounds,
@@ -124,7 +125,8 @@ def _run_t1_decay(cfg: T1Cfg, *, context: RunContext, retry: int) -> T1Result:
         builder.emit(DelayAuto("t1_delay", t=delay))
         builder.emit(Readout("readout", cfg.readout))
         prog = builder.build()
-        sched.run_acquire(
+        run_acquire(
+            sched,
             prog,
             context.soc,
             rounds=cfg.rounds,
@@ -208,7 +210,8 @@ def run_t2echo(cfg: T2EchoCfg, *, context: RunContext, retry: int) -> T2EchoResu
         )
         builder.emit(Readout("readout", cfg.readout))
         prog = builder.build()
-        sched.run_acquire(
+        run_acquire(
+            sched,
             prog,
             soc,
             rounds=cfg.rounds,

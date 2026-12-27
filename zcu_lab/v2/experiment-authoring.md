@@ -245,7 +245,7 @@ MIST 和 T1 的結果與圖見 [Singleshot](singleshot/README.md#mist-與-t1)。
 ## Timeline program 與 Schedule 取數
 
 TimelineBuilder 記錄動作，build 產生並編譯 TimelineProgramV2；它不接 soc、不取數，也不是 context manager。
-自訂 register 或 dmem 操作時寫 TimelineProgramV2 子類別，兩種 program 都可交 Schedule／step 的 `run_acquire*`。
+自訂 register 或 dmem 操作時寫 TimelineProgramV2 子類別，兩種 program 都可和 Schedule／step 一起交給 `run_acquire*`。
 SimulationSoc 從 compiled stream 建 acquisition request，編譯與 IR timing analysis 可獨立執行。
 離線取數需對應的 [simulation environment](../../lib/zcu_tools/program/v2/simulation/README.md)。
 `delay_by_timeline` 按逐點 runtime 結尾推進 reference，shell 收尾 WAIT 用編譯期常數。
@@ -319,10 +319,10 @@ Mux Len Rabi 同 point loop 中每個參與者有自己的 length 表。
 SignalBuffer 接完整 array 的 on_update，Schedule 接 scope=context.scope 並把轉換資料寫入 slot。
 一維接線見 [`AmpRabiExp.run`](twotone/rabi/amp_rabi/core.py)。它把同一份校正 IQ 矩用於 live update、SNR 停止條件和最終結果。
 Buffer、retry、partial 與 lifecycle 見 [runtime README](../../lib/zcu_tools/experiment/v2/runtime/README.md)。
-Integrated、summed、decimated 三個 slot 入口用 RunOptions(converter=...) 轉形狀或算 conditional mean。
-Summed 先 build，再 `shot_sums(prog, [IQ("terminal")])`，將 `[N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]` 寫入 float64 slot。
+`run_acquire`、`run_acquire_reduced`、`run_acquire_decimated` 三個 slot 入口用 RunOptions(converter=...) 轉形狀或算 conditional mean。
+`run_acquire_reduced` 先 build，再 `shot_sums(prog, [IQ("terminal")])`，將 `[N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]` 寫入 float64 slot。
 若與 native 平均 IQ 共用零點，且符合單 ADC、單積分讀出與無 mask 的前提，傳 `IQ("terminal", offset_corrected=True)`。
-分類軸、校正的前置條件與 split_sums 見 [summed acquisition](../../lib/zcu_tools/program/README.md#summed-acquisition)。
+分類軸、校正的前置條件與 split_sums 見 [Reduced acquisition](../../lib/zcu_tools/program/README.md#reduced-acquisition)。
 多 ADC mux 須提供符合 slot shape 的 converter；`MuxReadout.collect_raw_iq(prog)` 在 completed-round hook 讀 raw buffers。
 逐 shot IQ 必須來自 raw buffer，不能以累積 averaged IQ 代替。
 Decimated 不用 sweep，caller 按 rounded readout window 配 trace buffer，shape 匹配 backend repetitions／samples，可附 on_update。
@@ -342,7 +342,7 @@ Program.acquire* 只取數回傳。直接呼叫時作者承接以下責任：
 - 傳 `cancel_flag=sched.stop` 或 step.stop。
 - 接 StoppedPartialAcquireError，決定 set_stop 與未完成資料的處理。
 - 自行管理取消 scope，直接呼叫沒有 acquire 子 scope，scope.cancel("acquire") 停不到它。
-- 自行寫 retry；Schedule runner 只在 run_acquire* 代管取消轉譯、slot、live update 與 retry。
+- 自行寫 retry；只有 run_acquire* 代管取消轉譯、slot、live update 與 retry。
 直接取數仍是作者可選路徑。外部取消、partial、retry 與 on_stop 見 [Stop 與 Retry](../../lib/zcu_tools/experiment/v2/runtime/README.md#stop-與-retry)。
 
 ## Signal/Raw 處理慣例
@@ -368,7 +368,7 @@ Sweep 座標參考 [`AmpRabiExp.run`](twotone/rabi/amp_rabi/core.py) 的 `sweep2
 `merge_result_list` 將 list[dict[name, ndarray]] 遞迴堆成 dict，原外層 list 成新最外維。
 ResultTree.measurement_result(name) 只 merge 並 cache 該 measurement，其他 measurement 的更新互不影響。
 `snr_checker` 用 `estimate_snr` 判斷 sweep 曲線是否達到 early stop 門檻。
-RO 與 JPA optimization 用 `run_acquire_summed` 與 `shot_sums(prog, [IQ("readout", order=3)])`。
+RO 與 JPA optimization 用 `run_acquire_reduced` 與 `shot_sums(prog, [IQ("readout", order=3)])`。
 把 `snr_as_signal` 接到 `RunOptions(converter=...)`，即時圖與最終結果都使用已完成 rounds 的總和。
 `snr_as_signal` 預設 g/e 是第一軸，只回傳剩餘的掃描軸。`skew_penalty=0` 回傳 pooled-sigma SNR，正值降低投影寬度不等或合計偏態較大的候選分數。
 Comment 與 sweep helpers 見 [父層 utils](../../lib/zcu_tools/experiment/README.md#cfg-與父層支援)。

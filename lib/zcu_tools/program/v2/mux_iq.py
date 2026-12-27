@@ -20,7 +20,7 @@ def mux_iq_sums(prog: TimelineProgramV2, read: str) -> ShotReducer[NDArray[np.fl
     tones in the MuxReadout cfg before building prog; rows follow that cfg's
     tone order, not ADC channel or declaration order.
 
-    Pass the reducer to prog.acquire_summed. Every completed round contributes
+    Pass the reducer to prog.acquire_reduced. Every completed round contributes
     float64 [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²] per point and tone. The result and round
     hooks have shape (*point_dims, tones, 6). I and Q are divided by each
     ADC's integration length, then both are corrected by its native QICK

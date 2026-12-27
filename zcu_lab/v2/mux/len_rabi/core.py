@@ -120,7 +120,7 @@ from zcu_tools.experiment.axes_spec import GroupedAxesSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.utils.sweep import make_sweep
-from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import estimate_snr
 from zcu_tools.plotting.plots import Plots
@@ -490,7 +490,8 @@ class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
             prog = builder.build()
 
             # 2. Publish the full point/tone matrix after each completed round.
-            _ = sched.run_acquire_summed(
+            _ = run_acquire_reduced(
+                sched,
                 prog,
                 context.soc,
                 rounds=cfg.rounds,
@@ -581,8 +582,8 @@ class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
                         prog = builder.build()
                         programs[point] = prog, mux_iq_sums(prog, "readout")
                     prog, reducer = programs[point]
-                    _ = step.run_acquire_summed(
-                        prog, context.soc, reducer=reducer, rounds=1
+                    _ = run_acquire_reduced(
+                        step, prog, context.soc, reducer=reducer, rounds=1
                     )
                 # Check every tone only after a complete host-side point scan.
                 _, mean = split_sums(sum_host_rounds(moments.array))

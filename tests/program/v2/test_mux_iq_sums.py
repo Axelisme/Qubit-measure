@@ -76,7 +76,7 @@ def test_marginals_keep_participant_order_and_only_completed_rounds() -> None:
                 data, [[2, 4, 0, 10, -4, 8], [2, 2, 4, 20, -8, 16]]
             )
 
-    result = program.acquire_summed(
+    result = program.acquire_reduced(
         soc,
         reducer=v2.mux_iq_sums(program, "terminal"),
         rounds=4,

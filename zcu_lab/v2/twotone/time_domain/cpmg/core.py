@@ -29,7 +29,7 @@ from zcu_tools.experiment import (
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.utils import make_sweep
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
 from zcu_tools.experiment.v2.runtime.schedule import (
     Schedule,
     SignalBuffer,
@@ -601,7 +601,8 @@ class CPMG_Exp(Experiment[CPMG_Result, CPMG_Cfg]):
                 )
                 builder.emit(Readout("readout", cfg.readout))
                 prog = builder.build()
-                step.run_acquire(
+                run_acquire(
+                    step,
                     prog,
                     soc,
                     rounds=cfg.rounds,

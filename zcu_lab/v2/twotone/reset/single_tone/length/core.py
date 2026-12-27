@@ -21,6 +21,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.v2.runtime import run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
@@ -229,7 +230,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
             builder.emit(Readout("readout", cfg.readout))
             program = builder.build()
             reducer = shot_sums(program, (IQ("readout", offset_corrected=True),))
-            sched.run_acquire_summed(program, soc, reducer=reducer, rounds=cfg.rounds)
+            run_acquire_reduced(sched, program, soc, reducer=reducer, rounds=cfg.rounds)
 
         moments = buffer.array
         return LengthResult(lengths, split_sums(moments)[1], moments)

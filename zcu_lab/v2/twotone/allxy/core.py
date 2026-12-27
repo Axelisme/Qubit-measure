@@ -23,6 +23,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.v2.runtime import run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -321,7 +322,8 @@ class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
             )
             builder.emit(Readout("readout", cfg=cfg.readout))
             prog = builder.build()
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 prog,
                 soc,
                 rounds=cfg.rounds,

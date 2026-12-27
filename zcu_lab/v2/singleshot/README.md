@@ -34,7 +34,7 @@ Check 在 Analyze 才要求 saved cfg 的 circle／radius，只發布分類 scat
 AC Stark 回 AcStarkAnalysis，另有 explicit source／AcStarkPlotOptions 的 population 圖入口。
 Tone sweep 的 g／e／Other 即時熱圖放在 `measurement`，最新一列的曲線另放在 `latest`。
 其餘分析沿用各自 nullable cfg 契約。
-分類 consumers 從 RunRecord.cfg.readout.classifier 取得參數，build 後解析 Classify 再交 `run_acquire_summed`。
+分類 consumers 從 RunRecord.cfg.readout.classifier 取得參數，build 後解析 Classify 再交 `run_acquire_reduced`。
 計數累加、正規化、缺 counts 時拒載和讀出修正見 [Measure 分類契約](../measure-authoring.md#執行與分析契約)。分析保留取得的 Other。linear 與 centroid3 不能表示 Other。
 Rabi 與 Check 保留單 ADC raw IQ，Rabi 無 classifier 仍可 Run／fit。
 Classifier 複數持久格式由 cfg_model 與 core complex codec 擁有。

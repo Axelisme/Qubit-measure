@@ -14,6 +14,7 @@ from zcu_tools.analysis.readout_chain.stats import (
 )
 from zcu_tools.analysis.readout_normalization import ReadoutNormalizer
 from zcu_tools.experiment.context import RunContext
+from zcu_tools.experiment.v2.runtime import run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 from zcu_tools.program.v2 import PulseReadout, TimelineBuilder, TimelineProgramV2
@@ -105,7 +106,8 @@ def acquire_readout_chain(
         (len(coordinates), _ACQUISITION_COLUMNS), dtype=np.float64, on_update=update
     )
     with Schedule(buffer, scope=context.scope) as sched:
-        sched.run_acquire_summed(
+        run_acquire_reduced(
+            sched,
             program,
             context.soc,
             rounds=rounds,

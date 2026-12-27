@@ -33,7 +33,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
@@ -274,7 +274,8 @@ class T2RamseyExp(Experiment[T2RamseyResult, T2RamseyCfg]):
             )
             builder.emit(Readout("readout", cfg.readout))
             prog = builder.build()
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 prog,
                 soc,
                 reducer=shot_sums(prog, (IQ("readout", offset_corrected=True),)),

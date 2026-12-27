@@ -12,7 +12,7 @@ from pydantic import Field
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment, RunRecord
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
 from zcu_tools.experiment.v2.runtime.schedule import (
     Schedule,
     SignalBuffer,
@@ -193,7 +193,8 @@ class FreqFluxExp(Experiment[FreqFluxResult, FreqFluxCfg]):
                 builder.emit(Pulse("qub_pulse", cfg.qub_pulse, freq=freq_param))
                 builder.emit(Readout("readout", cfg.readout))
                 prog = builder.build()
-                step.run_acquire(
+                run_acquire(
+                    step,
                     prog,
                     soc,
                     options=RunOptions(retry=cfg.acquire_retry),

@@ -24,7 +24,12 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.snr import snr_as_signal
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -429,7 +434,8 @@ class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
                 builder.emit(Readout("readout", cfg.readout))
                 prog = builder.build()
 
-                step.run_acquire_summed(
+                run_acquire_reduced(
+                    step,
                     prog,
                     soc,
                     reducer=shot_sums(prog, [IQ("readout", order=3)]),

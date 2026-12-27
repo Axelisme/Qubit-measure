@@ -1,4 +1,4 @@
-"""Shared synchronous acquisition policy for builders and Schedule methods."""
+"""Shared synchronous acquisition policy behind the run_acquire functions."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from logging import getLogger
 from math import isfinite
 from typing import (
-    TYPE_CHECKING,
     Any,
     Generic,
     Literal,
@@ -22,19 +21,17 @@ from typing_extensions import ReadOnly, TypeVar
 
 from zcu_tools.experiment.acquisition_facts import StopDecision
 from zcu_tools.experiment.v2.runtime.acquire_cancel import AcquireCancelFlag
+from zcu_tools.experiment.v2.runtime.schedule import (
+    Schedule,
+    ScheduleStep,
+    SignalSlot,
+)
 from zcu_tools.program.acquisition import (
     AcquisitionContractError,
     CancelFlagProtocol,
     StoppedPartialAcquireError,
 )
 from zcu_tools.progress_bar import BaseProgressBar, make_pbar
-
-if TYPE_CHECKING:
-    from zcu_tools.experiment.v2.runtime.schedule import (
-        Schedule,
-        ScheduleStep,
-        SignalSlot,
-    )
 
 DEFAULT_ACQUIRE_RETRIES = 1
 
@@ -208,8 +205,6 @@ class AcquisitionRunner:
     def __init__(
         self, owner: Schedule[Any] | ScheduleStep[Any, Any], soc: object
     ) -> None:
-        from zcu_tools.experiment.v2.runtime.schedule import Schedule
-
         self._owner = owner
         self._schedule = owner if isinstance(owner, Schedule) else owner.schedule
         self._soc = soc
@@ -419,9 +414,6 @@ class AcquisitionRunner:
             scope.release()
 
     def _resolve_progress_leave(self, *, progress_leave: bool | None) -> bool:
-        # Import the concrete step at call time to avoid a module initialization cycle.
-        from zcu_tools.experiment.v2.runtime.schedule import ScheduleStep
-
         if progress_leave is not None:
             return progress_leave
         return not isinstance(self._owner, ScheduleStep)
