@@ -6,7 +6,7 @@ status: accepted
 
 ## Shot sums 與 heralding
 
-**規則。** Summed acquire 由取數層持有一次操作的累積 state，交給單一 reducer 定義如何累積。硬體與模擬共用歸約，實驗從完成輪的 reducer 輸出產生所需的 Result，不由框架再平均。
+**規則。** Reduced acquire 由取數層持有一次操作的累積 state，交給單一 reducer 定義如何累積。硬體與模擬共用歸約，實驗從完成輪的 reducer 輸出產生所需的 Result，不由框架再平均。
 
 分類在取數時完成，Result 保存原本的浮點總和或計數，Analyze 再算比例、平均或條件平均。不保留逐發 IQ；例外是本來就用來產生分類參數的實驗，例如 Singleshot GE。目前保存逐發資料的校準與分布分析見 [Experiment authoring〈Signal/Raw 處理慣例〉](../../zcu_lab/v2/experiment-authoring.md#signalraw-處理慣例)。改用 counts／sums 的入口不從舊比例反推計數；若舊檔缺新 Result 要求的統計量，拒絕該不相容格式。校準由 [ADR-0074〈Classifier 隨 readout 保存〉](0074-flat-readout-module.md#classifier-隨-readout-保存) 所定的來源取得。IQ 矩與分類各有軸，聯合讀出按作者明列的軸順序做外積；不把所有讀出壓進同一分類軸。
 

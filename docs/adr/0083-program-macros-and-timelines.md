@@ -17,7 +17,7 @@ date: 2026-10-29
 
 ## Builder 與 Schedule 的職責
 
-**規則。** `TimelineBuilder` 記錄操作，由作者明確 `build()` 成 Program；不管理取數生命週期，也不接 SoC。`Schedule` 管理 host 迴圈、結果寫入的位置、停止與即時更新，不認識 Program。實驗層的 `run_acquire*` 函式拿已建好的 Program 和一個 `Schedule`，負責重試、停止條件和逐輪寫入等實驗政策。Program 的 `acquire*` 取數並回傳，不決定實驗政策。手寫 Program 和 builder 產物交給同一組函式，不必各寫取數入口。作者要自訂取數時另寫函式，不必改 `Schedule`。
+**規則。** `TimelineBuilder` 記錄操作，由作者明確 `build()` 成 Program；不管理取數生命週期，也不接 SoC。`Schedule` 管理 host 迴圈、結果寫入的位置、停止與即時更新，不認識 Program。實驗層的 `run_acquire*` 函式拿已建好的 Program 和一個 `Schedule` 或 step，負責重試與停止等實驗政策。除了回傳逐發資料的 `run_acquire_shots`，它們也逐輪寫入結果。Program 的 `acquire*` 取數並回傳，不決定實驗政策。手寫 Program 和 builder 產物交給同一組函式，不必各寫取數入口。作者要自訂取數時另寫函式，不必改 `Schedule`。
 
 [Program V2〈建構與資源〉](../../lib/zcu_tools/program/v2/README.md#建構與資源)說明哪些選項交給 Program；[取數 runtime](../../lib/zcu_tools/experiment/v2/runtime/README.md)說明 `run_acquire*`、`RunOptions` 及 cfg 交接。Program 如何註冊遮罩來源，以及取數端如何消費遮罩，見 [ADR-0093〈Herald reset 與逐 shot 遮罩〉](0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)。
 

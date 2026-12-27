@@ -731,7 +731,7 @@ class ImproveAcquireMixin(RoundHookMixin, EarlyStopMixin):
     def finish_acquire(self):
         """Return completed acquisition data after manually driving hardware rounds.
 
-        Stepped acquire_reduced returns float64 (*point_dims, *axes) sums; native
+        Stepped acquire_reduced returns the float64 (*point_dims, *axes) reducer output; native
         acquisition retains ADC-ordered lists. Cancelled incomplete
         rounds are discarded. No completed round on cancellation raises
         StoppedPartialAcquireError. Call after finish_round has returned False.

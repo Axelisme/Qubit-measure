@@ -9,7 +9,7 @@ from zcu_tools.experiment.v2.runtime.result_tree import (
     ResultTree,
     ResultUpdateEvent,
 )
-from zcu_tools.experiment.v2.runtime.run_acquire import (
+from zcu_tools.experiment.v2.runtime.run_acquisition import (
     RunOptions,
     run_acquire,
     run_acquire_decimated,

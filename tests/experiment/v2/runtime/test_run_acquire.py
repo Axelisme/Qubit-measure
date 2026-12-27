@@ -65,6 +65,24 @@ class RawProgram:
         return self.acquire(soc, **kwargs)
 
 
+def test_run_acquire_forwards_a_producer_option_named_owner() -> None:
+    received: dict[str, object] = {}
+
+    class TaggedProgram:
+        def acquire(self, soc: object, **kwargs: object) -> list[NDArray[np.float64]]:
+            received.update(kwargs)
+            return [np.array([[[1.0, 0.0]]])]
+
+    with Schedule(SignalBuffer((1,)), scope=Scope("run")) as schedule:
+        options = RunOptions[list[NDArray[np.float64]]](
+            converter=lambda raw: raw[0][0].dot([1, 1j])
+        )
+        run_acquire(
+            schedule, TaggedProgram(), object(), options=options, owner="calibration"
+        )
+    assert received["owner"] == "calibration"
+
+
 @pytest.mark.parametrize("failures", [1, 2])
 def test_default_acquire_retries_readout_failure_once(
     monkeypatch: pytest.MonkeyPatch, failures: int

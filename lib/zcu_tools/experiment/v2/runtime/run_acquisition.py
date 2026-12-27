@@ -2,7 +2,8 @@
 
 These functions connect the two sides: Schedule knows loops, slots and stopping
 but no program; a program knows acquisition but no Schedule. Every function takes
-the active Schedule or step as owner and retries producer errors. Except for
+the active Schedule or step first, as owner, and retries producer errors. owner is
+positional-only so that a program may accept its own option of that name. Except for
 run_acquire_shots, they write converted data to owner's default SignalBuffer slot,
 trigger live updates and can stop early on the data. Cancellation returns partial
 slot data, or None for shots; only a stopped Schedule token records a stopped
@@ -184,6 +185,7 @@ class ReducedProgram(Protocol):
 
 def run_acquire(
     owner: Schedule[Any] | ScheduleStep[Any, Any],
+    /,
     program: IntegratedProgram[list[NDArray[np.float64]]],
     soc: object,
     *,
@@ -223,6 +225,7 @@ def run_acquire(
 
 def run_acquire_shots(
     owner: Schedule[Any] | ScheduleStep[Any, Any],
+    /,
     program: ShotProgram,
     soc: object,
     *,
@@ -272,6 +275,7 @@ def run_acquire_shots(
 
 def run_acquire_decimated(
     owner: Schedule[Any] | ScheduleStep[Any, Any],
+    /,
     program: DecimatedProgram[list[NDArray[np.float64]]],
     soc: object,
     *,
@@ -313,6 +317,7 @@ def run_acquire_decimated(
 
 def run_acquire_reduced[State](
     owner: Schedule[Any] | ScheduleStep[Any, Any],
+    /,
     program: ReducedProgram,
     soc: object,
     *,

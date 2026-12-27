@@ -5,8 +5,7 @@ from copy import deepcopy
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import run_acquire, run_acquire_shots
-from zcu_tools.experiment.v2.runtime.run_acquire import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire, run_acquire_shots
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker

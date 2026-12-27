@@ -2,7 +2,7 @@
 
 # `zcu_tools.experiment.v2.runtime`
 
-`Schedule` 管理 host 迴圈、結果寫入的位置、停止與即時更新，不認識 program。`run_acquire*` 函式用已建好的 program 取數，把結果寫到指定的 `Schedule` 或 step。兩者都不建 program，也不擁有 cfg 或裝置。Program 演算與 host 迴圈分工見 [ADR-0083](../../../../../docs/adr/0083-program-macros-and-timelines.md)，core 與前端的 Stop 分工見 [ADR-0069](../../../../../docs/adr/0069-experiment-core-and-frontends.md#核心與前端)，shot reducer 和遮罩見 [ADR-0093](../../../../../docs/adr/0093-acquisition-reduction-and-masks.md)。
+`Schedule` 編排 host 迴圈，`run_acquire*` 函式在其中取數。兩者的分工見 [ADR-0083〈Builder 與 Schedule 的職責〉](../../../../../docs/adr/0083-program-macros-and-timelines.md#builder-與-schedule-的職責)，core 與前端的 Stop 分工見 [ADR-0069](../../../../../docs/adr/0069-experiment-core-and-frontends.md#核心與前端)，shot reducer 和遮罩見 [ADR-0093](../../../../../docs/adr/0093-acquisition-reduction-and-masks.md)。
 
 要查保存時用哪份裝置設定或採集時間，見 [Experiment〈擷取 Run 證據〉](../../README.md#擷取-run-證據)。
 
@@ -24,7 +24,7 @@
 
 ## Schedule run acquisition
 
-從 `zcu_tools.experiment.v2.runtime` 匯入下表函式。第一個參數是 active 的 `Schedule` 或 step，接著是同步 program 和借用的 SoC，例如 `run_acquire(step, program, soc, rounds=rounds)`。原生 `acquire*` 不管理 slot、live update、重試或 data stop。Native keywords 照傳，policy 用 [`RunOptions`](run_acquire.py)。
+從 `zcu_tools.experiment.v2.runtime` 匯入下表函式。第一個參數是 active 的 `Schedule` 或 step，接著是同步 program 和借用的 SoC，例如 `run_acquire(step, program, soc, rounds=rounds)`。原生 `acquire*` 不管理 slot、live update、重試或 data stop。Native keywords 照傳，policy 用 [`RunOptions`](run_acquisition.py)。
 
 | 要取的資料 | 入口 |
 | --- | --- |
@@ -39,7 +39,7 @@
 
 從 `context.scope` 建 Schedule child，每次 acquire 的 attempt 又有自己的 child。結束釋放 child，不把停止原因、資料完整度或錯誤交回父 token。Scope 選擇見 [Experiment〈Shared async script host〉](../../README.md#shared-async-script-host)；[`StopSignal`](../../stop_signal.py) 定義 reason 和只清本 token 的 `clear_stop()`。`Schedule` 在 host step 之前查 stop，`AcquisitionRunner` 在 producer acquire 傳 composite `cancel_flag`，不是把 Stop 交給 `TimelineBuilder`。
 
-- **外部停止。** Slot 保留已交付的資料；未寫入維持 NaN。首輪前停止也會合作返回，raw-shot 入口不再讀 raw buffer。只有 Schedule 自己的 token 停止才記 `stopped`；只停 acquire 不阻止下一次 acquire。想觀察單次合作停止，用 [`RunOptions.on_stop`](run_acquire.py)，在 scope 與 progress 清理後、返回前呼叫一次。純 data stop 或例外不呼叫；callback 自身的錯不重試，也不改 outcome。
+- **外部停止。** Slot 保留已交付的資料；未寫入維持 NaN。首輪前停止也會合作返回，raw-shot 入口不再讀 raw buffer。只有 Schedule 自己的 token 停止才記 `stopped`；只停 acquire 不阻止下一次 acquire。想觀察單次合作停止，用 [`RunOptions.on_stop`](run_acquisition.py)，在 scope 與 progress 清理後、返回前呼叫一次。純 data stop 或例外不呼叫；callback 自身的錯不重試，也不改 outcome。
 - **資料達標。** `stop_condition` 在已完成的 round 寫入後判斷，命中只停止下一輪，`Schedule.outcome` 仍為 `completed`。回 bool 或 `StopDecision`；真的提早結束才記 info，含已完成 rounds 和可用的有限 scalar。外部停止、失敗或最後一輪才達標不記這筆。這不是 [GUI Run 的外部停止 `completion`](../../../gui/app/measure/services/README.md#run-證據)，也不進 [Workflow operation wire](../../../gui/app/measure/remote/README.md#workflow-operation-facts)。
 - **取數失敗。** `RunOptions(retry=N)` 的 N 是額外次數，預設 1，0 為不重試。Retry 從第一輪重跑同一 program 的 acquire，用新 producer buffer，不重新 build。超量 shot 將 slot 回復到本次 acquire 開始前；warning 記原因和下一次 attempt，超量另有 shot 診斷。耗盡或此時 Schedule 已停止，原 producer 錯照樣拋出，不當作 stopped partial。Converter、update callback、build 和 `KeyboardInterrupt` 不重試，也不改成 acquisition failure。`KeyboardInterrupt` 直接傳出，保留已寫 buffer；Notebook 的 SIGINT 政策見 [Notebook〈共用實驗入口〉](../../../notebook/README.md#共用實驗入口)。
 

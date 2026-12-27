@@ -320,7 +320,7 @@ SignalBuffer 接完整 array 的 on_update，Schedule 接 scope=context.scope �
 一維接線見 [`AmpRabiExp.run`](twotone/rabi/amp_rabi/core.py)。它把同一份校正 IQ 矩用於 live update、SNR 停止條件和最終結果。
 Buffer、retry、partial 與 lifecycle 見 [runtime README](../../lib/zcu_tools/experiment/v2/runtime/README.md)。
 `run_acquire`、`run_acquire_reduced`、`run_acquire_decimated` 三個 slot 入口用 RunOptions(converter=...) 轉形狀或算 conditional mean。
-`run_acquire_reduced` 先 build，再 `shot_sums(prog, [IQ("terminal")])`，將 `[N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]` 寫入 float64 slot。
+`run_acquire_reduced` 收 reducer。例如要 IQ 二階矩時，先 build，再用 `shot_sums(prog, [IQ("terminal")])`，將 `[N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]` 寫入 float64 slot。
 若與 native 平均 IQ 共用零點，且符合單 ADC、單積分讀出與無 mask 的前提，傳 `IQ("terminal", offset_corrected=True)`。
 分類軸、校正的前置條件與 split_sums 見 [Reduced acquisition](../../lib/zcu_tools/program/README.md#reduced-acquisition)。
 多 ADC mux 須提供符合 slot shape 的 converter；`MuxReadout.collect_raw_iq(prog)` 在 completed-round hook 讀 raw buffers。
@@ -342,7 +342,7 @@ Program.acquire* 只取數回傳。直接呼叫時作者承接以下責任：
 - 傳 `cancel_flag=sched.stop` 或 step.stop。
 - 接 StoppedPartialAcquireError，決定 set_stop 與未完成資料的處理。
 - 自行管理取消 scope，直接呼叫沒有 acquire 子 scope，scope.cancel("acquire") 停不到它。
-- 自行寫 retry；只有 run_acquire* 代管取消轉譯、slot、live update 與 retry。
+- 自行寫 retry；只有 run_acquire* 代管取消轉譯與 retry，slot 和 live update 由三個 slot 入口代管。
 直接取數仍是作者可選路徑。外部取消、partial、retry 與 on_stop 見 [Stop 與 Retry](../../lib/zcu_tools/experiment/v2/runtime/README.md#stop-與-retry)。
 
 ## Signal/Raw 處理慣例
