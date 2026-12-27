@@ -157,7 +157,7 @@ class SpectroscopyFluxDepForm(CalibratedPairForm[SpectroscopyFluxDepInput]):
                 "relax_delay": pair_relax_delay(ctx, self._qubits),
             },
             parameters=ctx.parameters,
-            rows=self._calibrations.rows()
+            rows=self._calibrations.rows(show_readout_classes=True)
             | {
                 "coupler": ResolvedRow("Coupler", f"{self._qubits.coupler}"),
                 "dc_value": coupler_source_row(ctx),

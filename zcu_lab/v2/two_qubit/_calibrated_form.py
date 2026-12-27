@@ -32,11 +32,7 @@ from zcu_tools.program.v2.modules import MuxReadout
 from zcu_lab.v2.support.measure.flux_defaults import qubit_flux_initial_values
 from zcu_lab.v2.support.measure.mux_forms import mux_relax_delay
 from zcu_lab.v2.support.measure.paired_qubits import CapturedQubits
-from zcu_lab.v2.support.paired_counts import (
-    qubit_confusions,
-    validate_classified_tones,
-    validate_qubit_tones,
-)
+from zcu_lab.v2.support.paired_counts import validate_classified_tones
 
 _RESET_SLOT = "$mux.module.reset"
 
@@ -79,28 +75,6 @@ def calibrated_pulse(
         f"{key} · generator {cfg.ch} · {cfg.freq:.4f} MHz · gain {cfg.gain:.4g} · "
         f"{cfg.waveform.style} {cfg.waveform.length:.4g} µs",
     )
-
-
-def calibrated_readout(
-    parameters: DocumentSetCapture, qubits: CapturedQubits
-) -> CalibratedModule[MuxReadout.Cfg]:
-    """Read the full $mux.module.readout and check both qubits' classifiers.
-
-    Both tones need a circle classifier with a radius. An unset slot, another
-    module type, a missing classifier or a 3×3 matrix that cannot be inverted
-    gives cfg=None with the reason.
-    """
-    readout = mux_readout(parameters)
-    if readout.cfg is None:
-        return readout
-    tones = (qubits.qubit1_tone, qubits.qubit2_tone)
-    try:
-        validate_qubit_tones(readout.cfg, *tones)
-        # Rejects a matrix that cannot be inverted.
-        qubit_confusions(readout.cfg, *tones)
-    except ValueError as exc:
-        return CalibratedModule(None, f"{exc}")
-    return readout
 
 
 def classified_pair_readout(

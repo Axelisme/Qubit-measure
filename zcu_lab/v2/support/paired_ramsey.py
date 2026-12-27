@@ -2,20 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
 import numpy as np
 from numpy.typing import NDArray
-
-
-def projection_weights(target: Literal["qubit1", "qubit2"]) -> NDArray[np.float64]:
-    """Return the (3, 3) terminal weights whose sum is the target's P(e) − P(g).
-
-    Terminal axes are Qubit1 then Qubit2, each g/e/Other.
-    """
-    weights = np.zeros((3, 3))
-    weights[0], weights[1] = -1, 1
-    return weights if target == "qubit1" else weights.T
 
 
 def phase_near(
@@ -37,8 +25,8 @@ def phase_variance(
 ) -> NDArray[np.float64]:
     """Propagate independent X/Y variances through atan2, in degree².
 
-    Arrays have matching point axes; zero contrast yields NaN. Other remains
-    in each projection's denominator. No variance floor or purity correction is applied.
+    Arrays have matching point axes; zero contrast yields NaN. No variance floor
+    or purity correction is applied.
     """
     radius_squared = x**2 + y**2
     return (

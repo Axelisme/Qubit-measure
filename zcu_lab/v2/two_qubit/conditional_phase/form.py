@@ -129,7 +129,7 @@ class ConditionalPhaseForm(CalibratedPairForm[ConditionalPhaseInput]):
                 "relax_delay": pair_relax_delay(ctx, self._qubits),
             },
             parameters=ctx.parameters,
-            rows=self._calibrations.rows(),
+            rows=self._calibrations.rows(show_readout_classes=True),
         )
 
     def to_cfg(

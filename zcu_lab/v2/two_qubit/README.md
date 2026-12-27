@@ -48,7 +48,7 @@
 
 - 十個保存終端計數的普通入口用 `PairStats` 保存終端計數、類別名稱與讀錯機率表，用[分類比例與共變異數](../../../lib/zcu_tools/experiment/v2/README.md#v2-工具與實驗輔助)計算比例、對比和誤差。
 - 五個 Heralded 入口用 [`HeraldedPairStats`](_readout.py) 保存四個讀出，以 `start` 配對各自的 herald 和終端讀出。RB、Conditional phase 與 Local Z 按各組發數加權合併，誤差計入跨組共變異數。
-- [分類校準與計數](../support/paired_counts.py)驗證兩顆 qubit 的分類校準，不讀 alias。Chevron、Constructive phase 和 CZ amplitude 用 [`return_fit_errors`](_target_state.py) 計算單一終端結果的擬合誤差。
+- [分類校準檢查](../support/paired_counts.py)驗證兩顆 qubit 的 tone 位置與分類器，不讀 alias。表單在 Run 前拒絕不可反解的矩陣。Chevron、Constructive phase 和 CZ amplitude 用 [`return_fit_errors`](_target_state.py) 計算單一終端結果的擬合誤差。
 - [Ramsey 相位](../support/paired_ramsey.py)由 X、Y 投影算相位的變異。哪些組要反號由各實驗決定。
 - RB 的編排從[序列](../support/paired_rb_sequence.py)和[排程](../support/paired_rb_scheduling.py)查起；[paired RB analysis](../support/paired_rb_analysis.py) 宣告 Notebook 也可 import 的 `RBOptions` 與 `RBEstimate`。
 - [相位迴歸工具](../../../lib/zcu_tools/analysis/fitting/README.md#phase-regressions)提供斜率單位與週期代表值。
@@ -65,7 +65,7 @@
 
 **校準來源。** 各實驗只要求實際使用的 Xπ 或 Xπ/2 有對應 qubit 的校準，readout 取指定 mux 的校準。[CZ amplitude](cz_amplitude/guide.md) 用兩顆的 Xπ，[Conditional phase](conditional_phase/guide.md) 用 target 的 Xπ/2 和 spectator 的 Xπ。表單唯讀顯示這些值，臨時換脈衝須先改校準。CZ 脈衝本身是待調參數，沒有 CZ gate 也能填。掃描範圍、Reps 和 Rounds 仍可改。使用者 2026-12-20 裁定。
 
-**修正條件。** 所有保存分類計數的入口接受 linear、circle 或 centroid3，兩顆可以混用。兩顆的讀錯機率表都可用才校正，否則顯示實測比例。Idle ZZ 兩版另標明未校正。串擾弱時聯合 5×5 未必更準，還要新增校準欄位，實際需要時才重議。普通版只修正終端讀出，因為 reset 篩掉的分類沒有留下。Heralded 版同時修正 herald 和終端讀出，有 X mask 時先按 mask 分開修正，再換成準備態。保存原始計數，Analyze 可關閉修正，比例不截到 0–100%。使用者 2026-12-20 裁定。
+**修正條件。** 所有保存分類計數的入口接受 linear、circle 或 centroid3，兩顆可以混用。Analyze 用跟著計數保存的讀錯機率表。兩顆的表都可用才校正；缺表時顯示實測比例，表不可反解時另記警告。Idle ZZ 兩版另標明未校正。串擾弱時聯合 5×5 未必更準，還要新增校準欄位，實際需要時才重議。普通版只修正終端讀出，因為 reset 篩掉的分類沒有留下。Heralded 版同時修正 herald 和終端讀出，有 X mask 時先按 mask 分開修正，再換成準備態。保存原始計數，Analyze 可關閉修正，比例不截到 0–100%。使用者 2026-12-20 裁定校正條件，2026-12-27 將適用範圍擴至不同分類器的組合。
 
 **版本選擇。** 目標以外三組參與分析或擬合，才考慮另開 Heralded 版，仍由使用者逐項決定。只畫出來對照不算。例如 Chevron 只擬合目標組，要看旁觀躍遷就換目標再量，避免每次多量三組。使用者 2026-12-20 裁定。
 
@@ -83,4 +83,4 @@
 
 Conditional phase 和 Local Z 用 `gate_count`，RB 用 `depth` 和 `seed`。保留的 Heralded 版也用單數。這項命名規則不改 Result、存檔軸名、label 或 unit。
 
-舊 cfg 與現行 major 不相容時，依 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)處理。結果相容時回報 `CfgUnavailableWarning`，cfg 為 `None`，不能用它重新分析。理由見[改名與舊 Run](../../../docs/discussions/2026-11-20-experiment-naming-and-display.md#改實驗-cfg-名稱時怎麼處理舊-run)。已移除的獨立 Heralded 入口不載入舊 run。
+舊 cfg 與現行 major 不相容時，依 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)處理。結果相容時回報 `CfgUnavailableWarning`，cfg 為 `None`。保存的分類計數仍可做讀出校正。普通版固定偏壓 Conditional spectroscopy 和 Local Z 直接用 Result 的頻率或 gate counts 分析；其餘計數入口仍需 cfg 才能完成 Analyze。理由見[改名與舊 Run](../../../docs/discussions/2026-11-20-experiment-naming-and-display.md#改實驗-cfg-名稱時怎麼處理舊-run)。已移除的獨立 Heralded 入口不載入舊 run。
