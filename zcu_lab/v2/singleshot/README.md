@@ -20,7 +20,6 @@ Amp Rabi 保留硬體 gain sweep，每個 host round 取所有 gain 的 Reps 筆
 Canonical complex128 shape 為 `(Ngain, Reps * Rounds)`，shot_indices 是 inner axis，gains 是 outer axis。
 完整 round 立即更新 live populations，取消後未完成 round 保持 NaN。
 Analysis 只移除完全缺失的 shot columns，部分缺失的 sweep 明確拒絕。
-Live preview 用 saved readout circle／radius，缺 classifier 時略過 preview；raw acquisition 與 joint fit 可在未校準時執行。
 
 Len Rabi 用 host `Schedule.scan` 逐 length 取 shots，再寫入 `(Nlength, Nshot)` complex128 row。
 此安排限制 FPGA raw buffer 為單一 length。Stop 保留完整 rows，其餘維持 NaN。
@@ -52,6 +51,7 @@ GE `consider_other` 只控制 radius 選擇的 midpoint-other 懲罰，校正矩
 ## MIST 與 T1
 
 MIST Freq／Power／PreFreq／FreqPower 回純 Result，分類校準屬 typed cfg。
+這四個 MIST 與 Gain／Freq Tone sweep 都需要 g／e／Other。Linear 和 centroid3 不提供 Other，因此 Run 會在取數前停止。先做 single-shot GE circle 校準並套用 Post（含 radius）再重試。既有 circle 檔案和 g／e／Other 計數格式不變。
 其 analyze 接對應 options，允許 cfg=None，只發布 fit。Power 支援 photon 軸與 log scale，FreqPower 只提供已實作的軸選項。
 單 sweep 與二維 Ground／Excited／Other 面板發布為 measurement，Population 表示 counts 正規化的三態比例。
 Singleshot T1、固定 Tone 與 Gain／Freq Tone sweep 用 typed sampling，analyze 允許 cfg=None。
@@ -94,7 +94,7 @@ Post 後再單獨 Apply Primary 會把完整校準換成只有中心的 circle�
 ## Rabi 校準
 
 `singleshot/amp_rabi` 與 `singleshot/len_rabi` 保存單 ADC raw IQ，支援 Pulse 或單 tone Mux。
-已有 circle 與 radius 時用 saved readout 做 live G/E/Other preview。
+即時預覽使用此次 Run 的 readout 校準：linear 顯示 g／e，circle 顯示 g／e／Other，centroid3 顯示 g／e／f。Circle 缺 radius 時先做 GE Post 再 Run。
 沒有 classifier 時省略 preview，仍可 Run 與聯合 fit，不先要求另一份校準。
 Backend valid 且中心、radius、matrix 全部 finite 時提出一個完整 readout ModuleWriteback。
 目標由 Run capture 的 `$resonator.module.readout` 解析，缺 cfg／capture 明確失敗。

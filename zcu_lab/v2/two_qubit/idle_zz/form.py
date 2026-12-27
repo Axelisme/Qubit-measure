@@ -14,7 +14,7 @@ from zcu_lab.v2.support.measure.paired_qubits import CapturedQubits, captured_qu
 from .._calibrated_form import (
     CalibratedPairForm,
     PairCalibrations,
-    calibrated_readout,
+    classified_pair_readout,
     pair_relax_delay,
 )
 from .._readout import MuxResetCfg
@@ -110,7 +110,7 @@ class IdleZZForm(CalibratedPairForm[IdleZZInput]):
             parameters,
             qubits,
             ("x90_qubit1", "x180_qubit1", "x90_qubit2", "x180_qubit2"),
-            calibrated_readout(parameters, qubits),
+            classified_pair_readout(parameters, qubits),
         )
         super().__init__(
             IdleZZInput,
@@ -122,7 +122,7 @@ class IdleZZForm(CalibratedPairForm[IdleZZInput]):
                 "relax_delay": pair_relax_delay(ctx, qubits),
             },
             parameters=parameters,
-            rows=self._calibrations.rows(),
+            rows=self._calibrations.rows(show_readout_classes=True),
         )
 
     def to_cfg(self, value: FormModel, env: FormEnv) -> IdleZZInput | FormErrors:

@@ -109,8 +109,11 @@ def test_circle_requirement_accepts_complete_calibration_for_every_adc(mux):
     ("classifier", "message"),
     [
         (None, "classifier missing"),
-        (LinearClassifier(angle=0.0, threshold=0.5), "linear.*not circle"),
-        (centroid3(), "centroid3.*not circle"),
+        (
+            LinearClassifier(angle=0.0, threshold=0.5),
+            "linear.*requires Other.*run.*circle calibration",
+        ),
+        (centroid3(), "centroid3.*requires Other.*run.*circle calibration"),
         (CircleClassifier(g_center=0j, e_center=2 + 0j), "radius missing.*GE Post"),
     ],
 )

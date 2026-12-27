@@ -8,7 +8,7 @@ Find the onset of changes in single-shot populations as the probe gain increases
 
 Optional **Reset** → optional **Initial preparation pulse** → **MIST tone** at the swept gain → **Readout**.
 
-- Before Run, use Pulse **Readout** (not Mux) with a circle and positive radius under **Advanced**. A linear classifier cannot report Other; obtain a missing radius from [GE Post-Analysis](../../ge/guide.md).
+- Before Run, use Pulse **Readout** (not Mux) with a circle and positive radius under **Advanced**. Run requires Other, which neither linear nor centroid3 can report. Obtain a missing radius from [GE Post-Analysis](../../ge/guide.md).
 - Set the **MIST drive gain** window (initially 0–1) to sample below and above the expected onset. Keep preparation and tone duration fixed when comparing gains.
 - **Relax delay** starts at 5 × ordinary T1 (150 µs if absent; blank if invalid). Adding reset does not shorten it automatically.
 - Analyze converts gain to mean photon number with `$qubit.ext.ac_stark_coeff × gain²` when the Run captured that coefficient. Obtain it from [AC-Stark calibration](../../ac_stark/guide.md). **Logarithmic x-axis** changes the scale, not the measured probabilities.

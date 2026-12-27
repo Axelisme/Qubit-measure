@@ -8,7 +8,7 @@ Map driven transition rates versus probe gain, using both initial preparations.
 
 For each gain and exposure time: optional **Reset** → no pulse for g preparation or **Pi Pulse** for e → **Probe Pulse** for the swept length → **Readout**.
 
-- Before Run, use Pulse **Readout** (not Mux) with a circle classifier and a positive radius under **Advanced**. If the radius is missing, obtain it from [GE Post-Analysis](../ge/guide.md#next-step) and apply it before Run. Linear cannot report Other. Calibrate the π pulse before comparing preparations.
+- Before Run, use Pulse **Readout** (not Mux) with a circle classifier and a positive radius under **Advanced**. If the radius is missing, obtain it from [GE Post-Analysis](../ge/guide.md#next-step) and apply it before Run. Run requires Other, which neither linear nor centroid3 can report. Calibrate the π pulse before comparing preparations.
 - **Gain** starts at 0–1. Both ends must be nonnegative; zero and descending sweeps are allowed. Run rejects a negative endpoint before collecting any data, even if the form accepted the edit. Confirm the fixed **Probe Pulse** RF frequency. Keep the outer grid coarse enough to repeat a full exposure sweep at each point.
 - Set a finite, strictly positive **Probe length** Start. Stop starts at 5 × the stored tone T1, falling back to ordinary T1 and then 30 µs as the time scale. An invalid stored value leaves the required Stop blank. **Relax delay** is separate: it starts at 5 × ordinary T1 (150 µs if absent; blank if invalid) and is not shortened automatically by reset.
 - **Sampling** `linear` (default) spaces the exposures evenly; `decay` concentrates points early without changing the window or point count.

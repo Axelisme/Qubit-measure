@@ -16,6 +16,7 @@ import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.analysis.shot_uncertainty import count_ratio_covariance
 from zcu_tools.analysis.singleshot import correct_joint_counts, measured_count_weights
+from zcu_tools.cfg_model import CircleClassifier
 from zcu_tools.program.v2.modules import MuxReadout
 from zcu_tools.program.v2.modules.readout import circle_classifier
 
@@ -33,6 +34,45 @@ def validate_qubit_tones(
     Invalid indices or missing circle calibration raise ValueError. Calibration
     diagnostics name the position and request GE Post. Other tones are unchanged.
     """
+    _validate_pair_indices(readout, qubit1_tone, qubit2_tone)
+    _require_circle_radius(readout, "Qubit1", qubit1_tone)
+    _require_circle_radius(readout, "Qubit2", qubit2_tone)
+
+
+def validate_classified_tones(
+    readout: MuxReadout.Cfg,
+    qubit1_tone: int,
+    qubit2_tone: int,
+    *,
+    check_tables: bool = False,
+) -> None:
+    """Require distinct zero-based tones with usable classification calibrations.
+
+    Linear, circle with a radius, and centroid3 can be mixed. Invalid indices
+    and incomplete calibrations raise ValueError. Set check_tables in a Form
+    to also reject any present singular confusion matrix. Missing tables are
+    allowed; they only disable correction. Other tones are not checked.
+    """
+    _validate_pair_indices(readout, qubit1_tone, qubit2_tone)
+    for label, tone in (("Qubit1", qubit1_tone), ("Qubit2", qubit2_tone)):
+        classifier = readout.tones[tone].classifier
+        if classifier is None:
+            raise ValueError(
+                f"{label}: readout classifier required; run single-shot GE"
+            )
+        if isinstance(classifier, CircleClassifier):
+            _require_circle_radius(readout, label, tone)
+        if check_tables and classifier.confusion_matrix is not None:
+            matrix = np.asarray(classifier.confusion_matrix, dtype=np.float64)
+            if np.linalg.matrix_rank(matrix) < len(classifier.labels):
+                raise ValueError(
+                    f"{label}: the confusion matrix cannot be inverted; rerun single-shot GE"
+                )
+
+
+def _validate_pair_indices(
+    readout: MuxReadout.Cfg, qubit1_tone: int, qubit2_tone: int
+) -> None:
     if qubit1_tone == qubit2_tone:
         raise ValueError("Qubit1 and Qubit2 must use distinct readout tone indices")
     for label, tone in (("Qubit1", qubit1_tone), ("Qubit2", qubit2_tone)):
@@ -40,7 +80,6 @@ def validate_qubit_tones(
             raise ValueError(
                 f"{label} tone index {tone} is outside the {len(readout.tones)} readout tones"
             )
-        _require_circle_radius(readout, label, tone)
 
 
 def _require_circle_radius(readout: MuxReadout.Cfg, label: str, tone: int) -> None:
