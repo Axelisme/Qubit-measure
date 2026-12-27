@@ -9,8 +9,9 @@ from zcu_tools.cfg_model import ConfigBase
 class RBOptions(ConfigBase):
     """How to turn counts into a CZ error and its interval.
 
-    readout_correction acts when both qubits have a 3×3 matrix. bootstrap_samples is how
-    many times whole random sequences are drawn again, at least 100. bootstrap_seed
+    readout_correction uses both qubits' saved confusion matrices when usable in
+    standard RB. Heralded RB uses its circle calibrations from cfg. bootstrap_samples
+    is how many times whole random sequences are drawn again, at least 100. bootstrap_seed
     starts that draw and is unrelated to the measured sequence seeds.
     """
 

@@ -6,7 +6,7 @@
 
 `qubit1`、`qubit2` 是位置，不是元件名。[Mux 綁定驗證](../support/measure/README.md#mux-綁定驗證)說明完整 group 如何驗證、如何在 ref／inline lowering 後核對 tone 數。操作員仍須按 [Two-qubit guide](guide.md#bind-qubit-positions-and-readout-tones) 核對接線及 tone 順序。FTF 控制鏈能執行不表示實機校準或 fidelity 已驗收。
 
-下表是普通入口。除了 Two-qubit single-shot GE 保存逐 shot IQ，其餘都保存兩個位置的 9 格終端聯合計數。要篩單一初態，或保存多類 herald 計數，先看[保留多類 herald 的實驗](#保留多類-herald-的實驗)選對入口。
+下表是普通入口。除了 Two-qubit single-shot GE 保存逐 shot IQ，其餘保存兩個位置的終端聯合計數。已改用具名統計的入口依兩顆分類器各自的類別數分欄，其餘仍保存 9 格。要篩單一初態，或保存多類 herald 計數，先看[保留多類 herald 的實驗](#保留多類-herald-的實驗)選對入口。
 
 | 實驗 | Registry key／guide |
 | --- | --- |
@@ -64,7 +64,7 @@
 
 **校準來源。** 各實驗只要求實際使用的 Xπ 或 Xπ/2 有對應 qubit 的校準，readout 取指定 mux 的校準。[CZ amplitude](cz_amplitude/guide.md) 用兩顆的 Xπ，[Conditional phase](conditional_phase/guide.md) 用 target 的 Xπ/2 和 spectator 的 Xπ。表單唯讀顯示這些值，臨時換脈衝須先改校準。CZ 脈衝本身是待調參數，沒有 CZ gate 也能填。掃描範圍、Reps 和 Rounds 仍可改。使用者 2026-12-20 裁定。
 
-**修正條件。** Idle ZZ 兩版接受 linear、circle 或 centroid3，兩顆可以混用。兩顆的讀錯機率表都可用才校正；否則顯示實測比例並標明未校正。其餘仍用固定三類的入口只接受 circle，兩顆都有各自的 3×3 混淆矩陣才修正，否則顯示實測比例。串擾弱時聯合 5×5 未必更準，還要新增校準欄位，實際需要時才重議。普通版只修正終端讀出，因為 reset 篩掉的分類沒有留下。Heralded 版同時修正 herald 和終端讀出，有 X mask 時先按 mask 分開修正，再換成準備態。保存原始計數，Analyze 可關閉修正，比例不截到 0–100%。使用者 2026-12-20 裁定。
+**修正條件。** Idle ZZ 兩版、Chevron、Constructive phase、CZ amplitude 和一般版 Paired RB／IRB 接受 linear、circle 或 centroid3，兩顆可以混用。兩顆的讀錯機率表都可用才校正；否則顯示實測比例並標明未校正。其餘仍用固定三類的入口只接受 circle，兩顆都有各自的 3×3 混淆矩陣才修正，否則顯示實測比例。串擾弱時聯合 5×5 未必更準，還要新增校準欄位，實際需要時才重議。普通版只修正終端讀出，因為 reset 篩掉的分類沒有留下。Heralded 版同時修正 herald 和終端讀出，有 X mask 時先按 mask 分開修正，再換成準備態。保存原始計數，Analyze 可關閉修正，比例不截到 0–100%。使用者 2026-12-20 裁定。
 
 **版本選擇。** 目標以外三組參與分析或擬合，才考慮另開 Heralded 版，仍由使用者逐項決定。只畫出來對照不算。例如 Chevron 只擬合目標組，要看旁觀躍遷就換目標再量，避免每次多量三組。使用者 2026-12-20 裁定。
 

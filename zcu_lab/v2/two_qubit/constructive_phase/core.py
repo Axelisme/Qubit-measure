@@ -24,29 +24,23 @@ from zcu_tools.experiment import (
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    ReadoutClassesSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import (
-    RunOptions,
-    Schedule,
-    SignalBuffer,
-    run_acquire_reduced,
-)
+from zcu_tools.experiment.v2.utils.populations import can_correct_readout
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     CZGate,
     Pulse,
     Reset,
     SweepCfg,
     TimelineBuilder,
     TimelineProgramV2,
-    shot_sums,
 )
 from zcu_tools.program.v2.modules import (
     ConstWaveformCfg,
@@ -55,17 +49,17 @@ from zcu_tools.program.v2.modules import (
 )
 
 from zcu_lab.v2.support import live_heatmap
-from zcu_lab.v2.support.paired_counts import (
-    joint_populations,
-    outcome_fit_errors,
-    qubit_confusions,
-    validate_qubit_tones,
-)
+from zcu_lab.v2.support.paired_counts import validate_classified_tones
 from zcu_lab.v2.support.rabi_duration import RabiRate, ReturnData, fit_duration_rates
 
-from .._rabi_scan import RabiScanResult
-from .._readout import MuxResetCfg, select_pair_tones
-from .._target_state import TargetState, return_outcome
+from .._rabi_scan import RabiScanResult, acquire_duration_scan
+from .._readout import MuxResetCfg, PairStats, select_pair_tones
+from .._target_state import (
+    TargetState,
+    return_fit_errors,
+    return_outcome,
+    return_population,
+)
 from .._value_text import with_error
 
 
@@ -73,8 +67,8 @@ from .._value_text import with_error
 class ConstructivePhaseResult(RabiScanResult):
     """Relative phases in degrees, actual durations in µs and (P, D, 3, 3) counts.
 
-    coordinates is Qubit2 minus Qubit1 drive phase. The last two sums axes are
-    terminal Qubit1 and Qubit2 g/e/Other. Unmeasured points are NaN. Counts are
+    coordinates is Qubit2 minus Qubit1 drive phase. The last two stats axes are
+    the saved terminal classes for Qubit1 and Qubit2. Unmeasured points are NaN. Counts are
     float64 totals, not normalized probabilities.
     """
 
@@ -107,7 +101,7 @@ class ConstructivePhaseCfg(ConfigBase):
     both drives the same duration; the gate keeps its other settings. Both
     envelopes need an editable length, so an Arb waveform fails in Run. The tone
     indices address the full readout, of which only those two tones are played.
-    Qubit1/Qubit2 require circle classifiers with radii from GE Post.
+    Each qubit needs a linear, circle, or centroid3 classifier.
     """
 
     reset: Annotated[
@@ -142,7 +136,7 @@ class ConstructivePhaseCfg(ConfigBase):
         MuxReadout.Cfg,
         FieldMeta(
             label="Mux readout",
-            description="Enter the full mux module used after the double Xπ, with GE Post circle radii for both qubits.",
+            description="Enter the full mux module used after the double Xπ, with a classifier for each qubit.",
         ),
     ]
     qubit1_tone: Annotated[
@@ -211,7 +205,7 @@ class ConstructivePhaseCfg(ConfigBase):
     @model_validator(mode="after")
     def validate_pair(self) -> Self:
         """Require both calibrated tones, each drive on its Xπ generator and positive durations."""
-        validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        validate_classified_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         # A herald condition on a third tone cannot be read; report it before Run.
         select_pair_tones(self.readout, self.reset, self.qubit1_tone, self.qubit2_tone)
         if (
@@ -229,20 +223,22 @@ def restore_result(
 ) -> ConstructivePhaseResult:
     """Restore summed counts with their phase and duration axes from a native file.
 
-    Files without the sums variable raise ValueError. The loaded data is not
+    Files without sums or saved readout classes raise ValueError. The loaded data is not
     changed and no raw IQ is reconstructed.
     """
     sums = data.variable("sums")
     return ConstructivePhaseResult(
         coordinates=sums.axes[3].astype(np.float64),
         durations=sums.axes[2].astype(np.float64),
-        sums=sums.z.astype(np.float64),
+        stats=PairStats(
+            sums.z, classes=data.run_values.readout_classes("stats.classes")
+        ),
     )
 
 
 def _label_map(fig: Figure, ax: Axes, target: TargetState, *, corrected: bool) -> None:
     """Label the return map that Run and Analyze share; ax already holds its image."""
-    qubit1, qubit2 = ("ge"[state] for state in return_outcome(target))
+    qubit1, qubit2 = return_outcome(target)
     fig.colorbar(ax.images[0], ax=ax, label=f"P({qubit1},{qubit2}) after double Xπ")
     ax.set_ylabel("Common waveform envelope duration (µs)")
     ax.grid(False)
@@ -341,7 +337,7 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
                     ),
                 ),
                 z=VariableZSpec(
-                    field_name="sums",
+                    field_name="stats.sums",
                     label="Terminal class counts",
                     unit="",
                     dtype=np.float64,
@@ -350,8 +346,8 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
         ),
         result_type=ConstructivePhaseResult,
         cfg_type=ConstructivePhaseCfg,
-        # ADR-0063: Files without target_state restore as ee, which they measured.
-        cfg_schema_version="7.1",
+        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+        cfg_schema_version="7.2",
         tag="two_qubit/constructive_phase",
         result_builder=restore_result,
     )
@@ -376,10 +372,6 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
         readout_cfg, reset_cfg = select_pair_tones(
             config.readout, config.reset, config.qubit1_tone, config.qubit2_tone
         )
-        confusions = qubit_confusions(
-            config.readout, config.qubit1_tone, config.qubit2_tone
-        )
-        outcome = return_outcome(config.target_state)
         hardware_duration = all(
             isinstance(pulse.waveform, (ConstWaveformCfg, FlatTopWaveformCfg))
             for pulse in (config.gate.pulse_qubit1, config.gate.pulse_qubit2)
@@ -392,60 +384,32 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
         fig.suptitle(f"Constructive phase · Target {config.target_state}", fontsize=15)
         heatmap = live_heatmap(ax, cmap="viridis")
         heatmap.set(phases, durations, np.full((len(phases), len(durations)), np.nan))
-        _label_map(fig, ax, config.target_state, corrected=confusions is not None)
+        _label_map(fig, ax, config.target_state, corrected=False)
         _label_phase_axis(ax)
         fig.show()
 
         @context.plots.on_plot_thread
-        def update_view(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
-            returned = joint_populations(sums, confusions).probabilities[..., *outcome]
-            heatmap.set(
-                phases, durations, returned if hardware_duration else returned.T
-            )
+        def update_view(stats: PairStats) -> tuple[Artist, ...]:
+            returned, _ = return_population(stats, config.target_state)
+            note = "Readout corrected" if can_correct_readout(stats) else ""
+            ax.set_title(note, loc="right", fontsize=12)
+            heatmap.set(phases, durations, returned)
             return (fig,)
 
-        # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
-        classes = [Classify("terminal", 0), Classify("terminal", 1)]
-
-        # 3. Acquire the whole map at once, or one duration after another.
-        if hardware_duration:
-            buffer = SignalBuffer(
-                (len(phases), len(durations), 3, 3),
-                dtype=np.float64,
-                on_update=update_view,
+        def build(duration: float | None) -> TimelineProgramV2:
+            return _build_program(
+                config, readout_cfg, reset_cfg, duration, context.soccfg
             )
-            with Schedule(buffer, scope=context.scope) as sched:
-                prog = _build_program(
-                    config, readout_cfg, reset_cfg, None, context.soccfg
-                )
-                run_acquire_reduced(
-                    sched,
-                    prog,
-                    context.soc,
-                    reducer=shot_sums(prog, classes),
-                    rounds=config.rounds,
-                    options=RunOptions(),
-                )
-            return ConstructivePhaseResult(phases, durations, buffer.array)
-        buffer = SignalBuffer(
-            (len(durations), len(phases), 3, 3),
-            dtype=np.float64,
-            on_update=update_view,
+
+        stats = acquire_duration_scan(
+            (phases, durations),
+            build,
+            update_view,
+            hardware_duration=hardware_duration,
+            rounds=config.rounds,
+            context=context,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
-            for duration, step in sched.scan("duration", durations.tolist()):
-                prog = _build_program(
-                    config, readout_cfg, reset_cfg, duration, context.soccfg
-                )
-                run_acquire_reduced(
-                    step,
-                    prog,
-                    context.soc,
-                    reducer=shot_sums(prog, classes),
-                    rounds=config.rounds,
-                    options=RunOptions(),
-                )
-        return ConstructivePhaseResult(phases, durations, buffer.array.swapaxes(0, 1))
+        return ConstructivePhaseResult(phases, durations, stats)
 
     def analyze(
         self,
@@ -465,28 +429,24 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
         cfg, result = source.cfg, source.result
         if cfg is None:
             raise ValueError("Constructive phase analysis requires the saved cfg")
-        if result.sums.shape != (cfg.relative_phase.expts, cfg.duration.expts, 3, 3):
+        stats = result.stats
+        if stats.shape[:-2] != (cfg.relative_phase.expts, cfg.duration.expts):
             raise ValueError(
-                "Constructive phase counts must be phase × duration × 3 × 3"
+                "Constructive phase counts must have phase × duration scan axes"
             )
-        # 1. Undo readout errors if both matrices exist, then fit each phase alone.
         phases = result.coordinates
-        confusions = (
-            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
-            if options.readout_correction
-            else None
-        )
-        outcome = return_outcome(cfg.target_state)
-        returned = joint_populations(result.sums, confusions).probabilities[
-            ..., *outcome
-        ]
-        shots = result.sums.sum(axis=(-2, -1))
+
+        # 1. Undo readout errors using the two saved matrices.
+        correct = options.readout_correction
+        returned, _ = return_population(stats, cfg.target_state, correct=correct)
+        corrected = correct and can_correct_readout(stats)
+        shots = stats.count.sum(axis=(-2, -1))
         rates = fit_duration_rates(
             result.durations,
             ReturnData(
                 values=returned,
                 complete=np.isfinite(shots) & (shots > 0),
-                errors=outcome_fit_errors(result.sums, confusions, outcome),
+                errors=return_fit_errors(stats, cfg.target_state, correct=corrected),
             ),
         )
 
@@ -514,7 +474,7 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
         )
         top, bottom = fig.axes
         live_heatmap(top, cmap="viridis").set(phases, result.durations, returned)
-        _label_map(fig, top, cfg.target_state, corrected=confusions is not None)
+        _label_map(fig, top, cfg.target_state, corrected=corrected)
         _label_phase_axis(bottom)
         bottom.set_ylabel("Oscillation rate (MHz)")
         bottom.errorbar(

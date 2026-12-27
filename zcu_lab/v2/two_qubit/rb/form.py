@@ -13,7 +13,7 @@ from .._calibrated_form import (
     CalibratedPairForm,
     PairCalibrations,
     PairPulse,
-    calibrated_readout,
+    classified_pair_readout,
     pair_relax_delay,
 )
 from .._readout import MuxResetCfg
@@ -59,7 +59,7 @@ class RBForm(CalibratedPairForm[RBInput]):
             ctx.parameters,
             self._qubits,
             _PLAYED,
-            calibrated_readout(ctx.parameters, self._qubits),
+            classified_pair_readout(ctx.parameters, self._qubits),
         )
         super().__init__(
             RBInput,
@@ -71,7 +71,7 @@ class RBForm(CalibratedPairForm[RBInput]):
                 "relax_delay": pair_relax_delay(ctx, self._qubits),
             },
             parameters=ctx.parameters,
-            rows=self._calibrations.rows(),
+            rows=self._calibrations.rows(show_readout_classes=True),
         )
 
     def to_cfg(self, value: FormModel, env: FormEnv) -> RBInput | FormErrors:
