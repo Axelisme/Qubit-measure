@@ -9,33 +9,35 @@ import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.fitting import fit_weighted_decay_fringe
-
-from zcu_lab.v2.support.paired_counts import (
-    Confusions,
-    joint_covariance,
-    joint_populations,
+from zcu_tools.experiment.v2.utils.populations import (
+    can_correct_readout,
+    estimate_covariance,
+    estimate_population,
 )
+
+from ._readout import PairStats
 
 
 def target_contrast(
-    counts: NDArray[np.float64],
-    confusions: Confusions | None,
+    stats: PairStats,
     target: Literal["qubit1", "qubit2"],
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Return the target's C = P(e) − P(g) and its shot SEM.
+    *,
+    correct: bool = True,
+) -> tuple[NDArray[np.float64], NDArray[np.float64], bool]:
+    """Return C = P(e) − P(g), its shot SEM, and whether correction was applied.
 
-    counts is (..., 3, 3) over terminal Qubit1 then Qubit2 g/e/Other; both
-    outputs are (...). Other stays in the denominator. confusions undoes both
-    qubits' readout errors, and the SEM includes the noise this adds. Points
-    without retained shots are NaN; fewer than two shots give a NaN SEM.
+    Both arrays have the scan shape. Every class counts toward the denominator.
+    If requested, use both usable saved tables, or leave both counts uncorrected.
+    Points without retained shots are NaN; fewer than two shots give a NaN SEM.
     """
-    by_class = np.array([-1.0, 1.0, 0.0])
-    weights = np.broadcast_to(
-        by_class[:, None] if target == "qubit1" else by_class, (1, 3, 3)
-    )
-    fractions = joint_populations(counts, confusions).probabilities
-    contrast = (fractions * weights[0]).sum(axis=(-2, -1))
-    return contrast, np.sqrt(joint_covariance(counts, confusions, weights)[..., 0, 0])
+    state = stats.q1 if target == "qubit1" else stats.q2
+    corrected = correct and can_correct_readout(stats)
+    # The first estimate also reports an unusable table; avoid repeating its warning.
+    e, e_sem = estimate_population(state.e, correct=correct)
+    g, g_sem = estimate_population(state.g, correct=corrected)
+    cov = estimate_covariance(state.e, state.g, correct=corrected)
+    variance = e_sem**2 + g_sem**2 - 2 * cov
+    return e - g, np.sqrt(np.maximum(variance, 0)), corrected
 
 
 @dataclass(frozen=True)
