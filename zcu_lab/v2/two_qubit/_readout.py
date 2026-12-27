@@ -7,6 +7,7 @@ from typing import Annotated, TypeAlias
 import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
+from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.analysis.shot_uncertainty import count_ratio_covariance
 from zcu_tools.analysis.singleshot import correct_joint_counts, measured_count_weights
 from zcu_tools.experiment.v2.utils.populations import (
@@ -101,6 +102,16 @@ def merged_start_statistics(
         numerators.reshape(k, 4, -1),
         denominators.reshape(k, 4, -1),
     )
+
+
+def unplayed_classes(readout: MuxReadout.Cfg) -> tuple[ReadoutClasses, ...]:
+    """Snapshot the selected tones if Stop prevented any program compilation."""
+    classes = []
+    for tone in readout.tones:
+        if tone.classifier is None:
+            raise ValueError("RB readout requires a classifier")
+        classes.append(ReadoutClasses.from_classifier(tone.classifier))
+    return tuple(classes)
 
 
 def select_pair_tones(

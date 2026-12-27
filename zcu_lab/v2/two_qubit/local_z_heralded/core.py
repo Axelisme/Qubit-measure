@@ -506,9 +506,9 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
         first_program = _build_program(
             config, config.gate_count[0], readout_cfg, context.soccfg
         )
-        first_reducer = product_sums(first_program, HeraldedPairStats.axes)
+        reducer = product_sums(first_program, HeraldedPairStats.axes)
         empty = HeraldedPairStats(
-            np.empty((0, *first_reducer.feature_shape)), classes=first_reducer.classes
+            np.empty((0, *reducer.feature_shape)), classes=reducer.classes
         )
 
         # 2. Show one curve per qubit, with the four states merged.
@@ -517,23 +517,22 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
         )
 
         def update_view(sums: NDArray[np.float64]) -> None:
-            stats = HeraldedPairStats(_by_mask(sums), classes=first_reducer.classes)
+            stats = HeraldedPairStats(_by_mask(sums), classes=reducer.classes)
             points, _ = _measured(gate_counts, stats)
             draw(points)
 
         # 3. The number of CZs changes the sequence, so only that axis stays on the host.
         buffer = SignalBuffer(
-            (len(gate_counts), 2, 2, 2, 2, *first_reducer.feature_shape),
+            (len(gate_counts), 2, 2, 2, 2, *reducer.feature_shape),
             dtype=np.float64,
             on_update=update_view,
         )
         with Schedule(buffer, scope=context.scope) as sched:
             for gates, step in sched.scan("gate_count", config.gate_count):
                 if gates == config.gate_count[0]:
-                    prog, reducer = first_program, first_reducer
+                    prog = first_program
                 else:
                     prog = _build_program(config, gates, readout_cfg, context.soccfg)
-                    reducer = product_sums(prog, HeraldedPairStats.axes)
                 run_acquire_reduced(
                     step,
                     prog,
@@ -544,7 +543,7 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
                 )
         return LocalZHeraldedResult(
             gate_counts,
-            HeraldedPairStats(_by_mask(buffer.array), classes=first_reducer.classes),
+            HeraldedPairStats(_by_mask(buffer.array), classes=reducer.classes),
         )
 
     def analyze(

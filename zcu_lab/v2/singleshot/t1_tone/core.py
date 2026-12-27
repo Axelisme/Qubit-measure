@@ -350,7 +350,7 @@ class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
                         step,
                         program,
                         context.soc,
-                        reducer=product_sums(program, T1WithToneStats.axes),
+                        reducer=reducer,
                         rounds=1,
                     )
         stats = T1WithToneStats(_sum_rounds(buffer.array), classes=reducer.classes)

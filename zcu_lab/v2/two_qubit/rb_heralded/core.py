@@ -23,7 +23,6 @@ from zcu_tools.analysis.fitting import (
     fit_state_decay,
     seed_statistics,
 )
-from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment import (
     Experiment,
@@ -66,7 +65,12 @@ from zcu_lab.v2.support.paired_rb_scheduling import (
 from zcu_lab.v2.support.paired_rb_sequence import RBArm, make_rb_arms
 
 from .._rb import ArmDecay, SequenceReturns, mean_returns
-from .._readout import HeraldedPairStats, merged_start_statistics, select_pair_tones
+from .._readout import (
+    HeraldedPairStats,
+    merged_start_statistics,
+    select_pair_tones,
+    unplayed_classes,
+)
 
 _RETURN_LABEL = "Return probability to the starting state"
 _FIGURE_SIZE = (12, 9)
@@ -514,29 +518,25 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
             pair = []
             for arm in make_rb_arms(seed, config.depth):
                 program = _build_program(config, arm, readout_cfg, context.soccfg)
-                pair.append((program, product_sums(program, HeraldedPairStats.axes)))
+                pair.append(program)
             programs.append(pair)
 
         seeds = np.array(config.seed, dtype=np.int64)
         if not programs:
             # A Stop before compilation leaves no reducer to describe the readouts.
-            classes = []
-            for tone in readout_cfg.tones:
-                if tone.classifier is None:
-                    raise ValueError("RB readout requires a classifier")
-                classes.append(ReadoutClasses.from_classifier(tone.classifier))
+            classes = unplayed_classes(readout_cfg) * 2
             shape = (
                 len(seeds),
                 2,
                 len(depths),
                 4,
-                *(len(c.labels) for c in classes * 2),
+                *(len(c.labels) for c in classes),
             )
-            stats = HeraldedPairStats(np.full(shape, np.nan), classes=classes * 2)
+            stats = HeraldedPairStats(np.full(shape, np.nan), classes=classes)
             return RBHeraldedResult(depths, seeds, stats)
 
         # 3. Show both arms with the four starting states merged.
-        reducer = programs[0][0][1]
+        reducer = product_sums(programs[0][0], HeraldedPairStats.axes)
         empty = HeraldedPairStats(
             np.empty((0, *reducer.feature_shape)), classes=reducer.classes
         )
@@ -557,14 +557,12 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
         )
         with Schedule(buffer, scope=context.scope) as sched:
             for seed_programs, seed_step in sched.scan("seed", programs):
-                for (program, arm_reducer), arm_step in seed_step.scan(
-                    "arm", seed_programs
-                ):
+                for program, arm_step in seed_step.scan("arm", seed_programs):
                     run_acquire_reduced(
                         arm_step,
                         program,
                         context.soc,
-                        reducer=arm_reducer,
+                        reducer=reducer,
                         rounds=config.rounds,
                     )
         buffer.trigger_update(flush=True)

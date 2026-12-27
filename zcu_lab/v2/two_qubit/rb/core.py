@@ -17,7 +17,6 @@ from pydantic import model_validator
 from qick import QickConfig
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.fitting import FitQuality, IRBFitResult, analyze_irb
-from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.experiment import (
     Experiment,
     GroupedAxesSpec,
@@ -55,7 +54,7 @@ from zcu_lab.v2.support.paired_rb_scheduling import (
 from zcu_lab.v2.support.paired_rb_sequence import RBArm, make_rb_arms
 
 from .._rb import ArmDecay, SequenceReturns, mean_returns
-from .._readout import MuxResetCfg, PairStats, select_pair_tones
+from .._readout import MuxResetCfg, PairStats, select_pair_tones, unplayed_classes
 
 _RETURN_LABEL = "Return probability P(g,g)"
 _FIGURE_SIZE = (12, 9)
@@ -156,16 +155,6 @@ def _build_program(
     )
     builder.emit(readout, tag="terminal")
     return compile_depth_sweep(builder, arm)
-
-
-def _unplayed_classes(readout: MuxReadout.Cfg) -> tuple[ReadoutClasses, ...]:
-    """Snapshot the selected tones if Stop prevented any program compilation."""
-    classes = []
-    for tone in readout.tones:
-        if tone.classifier is None:
-            raise ValueError("RB terminal readout requires a classifier")
-        classes.append(ReadoutClasses.from_classifier(tone.classifier))
-    return tuple(classes)
 
 
 def _returns(stats: PairStats, *, correct: bool = True) -> SequenceReturns:
@@ -391,20 +380,20 @@ class RBExp(Experiment[RBResult, RBCfg]):
                 program = _build_program(
                     config, arm, readout_cfg, reset_cfg, context.soccfg
                 )
-                pair.append((program, product_sums(program, PairStats.axes)))
+                pair.append(program)
             programs.append(pair)
 
         seeds = np.array(config.seed, dtype=np.int64)
         scan_shape = (len(seeds), 2, len(depths))
         if not programs:
             # Stop was already requested. No program was compiled and no shots were taken.
-            classes = _unplayed_classes(readout_cfg)
+            classes = unplayed_classes(readout_cfg)
             shape = (*scan_shape, *(len(item.labels) for item in classes))
             return RBResult(
                 depths, seeds, PairStats(np.full(shape, np.nan), classes=classes)
             )
 
-        reducer = programs[0][0][1]
+        reducer = product_sums(programs[0][0], PairStats.axes)
 
         def update_view(sums: NDArray[np.float64]) -> None:
             draw(PairStats(sums, classes=reducer.classes))
@@ -417,14 +406,12 @@ class RBExp(Experiment[RBResult, RBCfg]):
         )
         with Schedule(buffer, scope=context.scope) as sched:
             for seed_programs, seed_step in sched.scan("seed", programs):
-                for (program, arm_reducer), arm_step in seed_step.scan(
-                    "arm", seed_programs
-                ):
+                for program, arm_step in seed_step.scan("arm", seed_programs):
                     run_acquire_reduced(
                         arm_step,
                         program,
                         context.soc,
-                        reducer=arm_reducer,
+                        reducer=reducer,
                         rounds=config.rounds,
                     )
         buffer.trigger_update(flush=True)

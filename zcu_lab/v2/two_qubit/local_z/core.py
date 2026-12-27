@@ -394,9 +394,9 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
         first_program = _build_program(
             config, config.gate_count[0], readout_cfg, reset_cfg, context.soccfg
         )
-        first_reducer = product_sums(first_program, PairStats.axes)
+        reducer = product_sums(first_program, PairStats.axes)
         empty_stats = PairStats(
-            np.empty((0, *first_reducer.feature_shape)), classes=first_reducer.classes
+            np.empty((0, *reducer.feature_shape)), classes=reducer.classes
         )
         corrected = can_correct_readout(empty_stats)
 
@@ -404,24 +404,23 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
         draw = _start_live_view(context.plots, _title(corrected=corrected), gate_counts)
 
         def update_view(sums: NDArray[np.float64]) -> None:
-            stats = PairStats(np.moveaxis(sums, 0, 2), classes=first_reducer.classes)
+            stats = PairStats(np.moveaxis(sums, 0, 2), classes=reducer.classes)
             draw(_measured(stats))
 
         # 3. The number of CZs changes the sequence, so only that axis stays on the host.
         buffer = SignalBuffer(
-            (len(gate_counts), 2, 2, *first_reducer.feature_shape),
+            (len(gate_counts), 2, 2, *reducer.feature_shape),
             dtype=np.float64,
             on_update=update_view,
         )
         with Schedule(buffer, scope=context.scope) as sched:
             for gates, step in sched.scan("gate_count", config.gate_count):
                 if gates == config.gate_count[0]:
-                    prog, reducer = first_program, first_reducer
+                    prog = first_program
                 else:
                     prog = _build_program(
                         config, gates, readout_cfg, reset_cfg, context.soccfg
                     )
-                    reducer = product_sums(prog, PairStats.axes)
                 run_acquire_reduced(
                     step,
                     prog,
@@ -432,7 +431,7 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
                 )
         return LocalZResult(
             gate_counts,
-            PairStats(np.moveaxis(buffer.array, 0, 2), classes=first_reducer.classes),
+            PairStats(np.moveaxis(buffer.array, 0, 2), classes=reducer.classes),
         )
 
     def analyze(

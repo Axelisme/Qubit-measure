@@ -31,6 +31,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.experiment.v2.utils.populations import can_correct_readout
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
@@ -47,12 +48,13 @@ from zcu_tools.program.v2.modules import (
     FlatTopWaveformCfg,
     MuxReadout,
 )
+from zcu_tools.program.v2.read_axes import product_sums
 
 from zcu_lab.v2.support import live_heatmap
 from zcu_lab.v2.support.paired_counts import validate_classified_tones
 from zcu_lab.v2.support.rabi_duration import RabiRate, ReturnData, fit_duration_rates
 
-from .._rabi_scan import RabiScanResult, acquire_duration_scan
+from .._rabi_scan import RabiScanResult
 from .._readout import MuxResetCfg, PairStats, select_pair_tones
 from .._target_state import (
     TargetState,
@@ -401,15 +403,32 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
                 config, readout_cfg, reset_cfg, duration, context.soccfg
             )
 
-        stats = acquire_duration_scan(
-            (phases, durations),
-            build,
-            update_view,
-            hardware_duration=hardware_duration,
-            rounds=config.rounds,
-            context=context,
+        first_duration = None if hardware_duration else float(durations[0])
+        first = build(first_duration)
+        reducer = product_sums(first, PairStats.axes)
+
+        def stats(sums: NDArray[np.float64]) -> PairStats:
+            ordered = sums if hardware_duration else sums.swapaxes(0, 1)
+            return PairStats(ordered, classes=reducer.classes)
+
+        shape = (len(phases), len(durations))
+        buffer = SignalBuffer(
+            (*(shape if hardware_duration else shape[::-1]), *reducer.feature_shape),
+            dtype=np.float64,
+            on_update=lambda sums: update_view(stats(sums)),
         )
-        return ConstructivePhaseResult(phases, durations, stats)
+        with Schedule(buffer, scope=context.scope) as sched:
+            if hardware_duration:
+                run_acquire_reduced(
+                    sched, first, context.soc, reducer=reducer, rounds=config.rounds
+                )
+            else:
+                for duration, step in sched.scan("duration", durations.tolist()):
+                    prog = first if duration == first_duration else build(duration)
+                    run_acquire_reduced(
+                        step, prog, context.soc, reducer=reducer, rounds=config.rounds
+                    )
+        return ConstructivePhaseResult(phases, durations, stats(buffer.array))
 
     def analyze(
         self,
