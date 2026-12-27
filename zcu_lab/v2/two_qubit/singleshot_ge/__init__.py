@@ -4,6 +4,7 @@ from .core import (
     SingleshotGEAnalysis,
     SingleshotGECfg,
     SingleshotGEExp,
+    SingleshotGEOptions,
     SingleshotGEResult,
 )
 
@@ -11,5 +12,6 @@ __all__ = [
     "SingleshotGEAnalysis",
     "SingleshotGECfg",
     "SingleshotGEExp",
+    "SingleshotGEOptions",
     "SingleshotGEResult",
 ]

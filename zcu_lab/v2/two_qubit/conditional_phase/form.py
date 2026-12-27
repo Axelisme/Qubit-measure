@@ -14,7 +14,7 @@ from zcu_lab.v2.support.measure.paired_qubits import captured_qubits
 from .._calibrated_form import (
     CalibratedPairForm,
     PairCalibrations,
-    calibrated_readout,
+    classified_pair_readout,
     pair_relax_delay,
 )
 from .._readout import MuxResetCfg
@@ -116,7 +116,7 @@ class ConditionalPhaseForm(CalibratedPairForm[ConditionalPhaseInput]):
             ctx.parameters,
             self._qubits,
             ("x90_qubit1", "x180_qubit1", "x90_qubit2", "x180_qubit2"),
-            calibrated_readout(ctx.parameters, self._qubits),
+            classified_pair_readout(ctx.parameters, self._qubits),
         )
         super().__init__(
             ConditionalPhaseInput,

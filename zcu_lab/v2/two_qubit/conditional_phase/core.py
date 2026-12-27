@@ -19,6 +19,7 @@ from zcu_tools.experiment import (
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    ReadoutClassesSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -31,29 +32,22 @@ from zcu_tools.experiment.v2.runtime import (
     SignalBuffer,
     run_acquire_reduced,
 )
+from zcu_tools.experiment.v2.utils.populations import can_correct_readout
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     CZGate,
     Pulse,
     Reset,
     SweepCfg,
     TimelineBuilder,
     TimelineProgramV2,
-    shot_sums,
 )
 from zcu_tools.program.v2.modules import MuxReadout
+from zcu_tools.program.v2.read_axes import product_sums
 
 from zcu_lab.v2.support import live_errorbar
-from zcu_lab.v2.support.paired_counts import (
-    Confusions,
-    joint_covariance,
-    joint_populations,
-    qubit_confusions,
-    validate_qubit_tones,
-)
-from zcu_lab.v2.support.paired_ramsey import projection_weights
+from zcu_lab.v2.support.paired_counts import validate_classified_tones
 
 from .._conditional_phase import (
     MAX_DISTANCE_DEG,
@@ -67,7 +61,8 @@ from .._conditional_phase import (
     validate_scan,
     wrapped_phase_plot_data,
 )
-from .._readout import MuxResetCfg, select_pair_tones
+from .._idle_ramsey import target_contrast
+from .._readout import MuxResetCfg, PairStats, select_pair_tones
 
 _FIGURE_SIZE = (12, 9)
 _CAP_SIZE = 2
@@ -88,13 +83,13 @@ class ConditionalPhaseResult:
     """Summed counts with branch × quadrature × n × frequency leading axes.
 
     Fixed spectator states [0,1] denote I/Xπ; quadratures [0,1] denote X/Y.
-    sums is float64 with terminal Qubit1/Qubit2 g/e/other class axes, each length 3.
+    stats holds float64 counts with one labelled terminal class axis per qubit.
     Rounds add without averaging. Unmeasured points remain NaN.
     """
 
     gate_counts: NDArray[np.int64]
     frequencies: NDArray[np.float64]
-    sums: NDArray[np.float64]
+    stats: PairStats
 
 
 class ConditionalPhaseCfg(ConfigBase):
@@ -102,7 +97,7 @@ class ConditionalPhaseCfg(ConfigBase):
 
     The scan replaces the frequency of both CZ pulses with one common value in MHz.
     The tone indices address the full readout, of which only those two tones are
-    played. Qubit1/Qubit2 require circle classifiers with radii from GE Post. Only
+    played. Both qubits need a linear, circle, or centroid3 classifier. Only
     the target's Xπ/2 and the spectator's Xπ are played, so the other two pulses may
     be None.
     """
@@ -153,7 +148,7 @@ class ConditionalPhaseCfg(ConfigBase):
         MuxReadout.Cfg,
         FieldMeta(
             label="Mux readout",
-            description="Enter the full mux module used for the final readout, with GE Post circle radii for both qubits.",
+            description="Enter the full mux module used for the final readout, with a linear, circle, or centroid3 classifier for each qubit.",
         ),
     ]
     qubit1_tone: Annotated[
@@ -222,7 +217,7 @@ class ConditionalPhaseCfg(ConfigBase):
     @model_validator(mode="after")
     def validate_pair(self) -> Self:
         """Require both tones, the pulses this target plays and a usable scan."""
-        validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        validate_classified_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         # A herald condition on a third tone cannot be read; report it before Run.
         select_pair_tones(self.readout, self.reset, self.qubit1_tone, self.qubit2_tone)
         half_pi, flip = self.played_pulses()
@@ -261,33 +256,28 @@ def restore_result(
 ) -> ConditionalPhaseResult:
     """Restore summed counts and their scan axes from a native file.
 
-    Files without the sums variable raise ValueError. The loaded data is not
+    Files without counts or their class labels raise ValueError. The loaded data is not
     changed and no raw IQ is reconstructed.
     """
     sums = data.variable("sums")
+    classes = data.run_values.readout_classes("stats.classes")
     return ConditionalPhaseResult(
         gate_counts=sums.axes[3].astype(np.int64),
         frequencies=sums.axes[2].astype(np.float64),
-        sums=sums.z.astype(np.float64),
+        stats=PairStats(sums.z, classes=classes),
     )
 
 
 def _measured(
-    sums: NDArray[np.float64],
-    confusions: Confusions | None,
+    stats: PairStats,
     target: Literal["qubit1", "qubit2"],
+    *,
+    correct: bool = True,
 ) -> SpectatorProjections:
-    """Return the target's projections with their shot covariance.
-
-    sums is laid out as in ConditionalPhaseResult. Undo readout errors unless
-    confusions is None. Unmeasured points stay NaN.
-    """
-    weights = projection_weights(target)
-    populations = joint_populations(sums, confusions)
-    values = np.einsum("...ij,ij->...", populations.probabilities, weights)
-    variances = joint_covariance(sums, confusions, weights[None])[..., 0, 0]
+    """Return the target's contrast and shot covariance for the two spectator states."""
+    values, sem, _ = target_contrast(stats, target, correct=correct)
     # The two spectator branches come from different shots, so they are uncorrelated.
-    covariance = np.einsum("aqnf,ab->qnfab", variances, np.eye(2))
+    covariance = np.einsum("aqnf,ab->qnfab", sem**2, np.eye(2))
     return SpectatorProjections(values, covariance)
 
 
@@ -501,17 +491,17 @@ class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg
                     ),
                 ),
                 z=VariableZSpec(
-                    field_name="sums",
+                    field_name="stats.sums",
                     label="Joint class counts",
                     unit="",
                     dtype=np.float64,
                 ),
             ),
         ),
+        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
         result_type=ConditionalPhaseResult,
         cfg_type=ConditionalPhaseCfg,
-        # ADR-0063: A herald filter and unplayed pulses only widen the cfg.
-        cfg_schema_version="9.1",
+        cfg_schema_version="9.2",
         tag="two_qubit/conditional_phase",
         result_builder=restore_result,
     )
@@ -531,44 +521,55 @@ class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg
         readout_cfg, reset_cfg = select_pair_tones(
             config.readout, config.reset, config.qubit1_tone, config.qubit2_tone
         )
-        confusions = qubit_confusions(
-            config.readout, config.qubit1_tone, config.qubit2_tone
+
+        first_program = _build_program(
+            config, config.gate_count[0], readout_cfg, reset_cfg, context.soccfg
         )
+        first_reducer = product_sums(first_program, PairStats.axes)
+        empty_stats = PairStats(
+            np.empty((0, *first_reducer.feature_shape)), classes=first_reducer.classes
+        )
+        corrected = can_correct_readout(empty_stats)
 
         # 2. Show one curve per number of CZs.
         draw = _start_live_view(
             context.plots,
-            _title(config.target, corrected=confusions is not None),
+            _title(config.target, corrected=corrected),
             gate_counts,
             frequencies,
         )
 
         def update_view(sums: NDArray[np.float64]) -> None:
-            draw(_measured(np.moveaxis(sums, 0, 2), confusions, config.target))
+            stats = PairStats(np.moveaxis(sums, 0, 2), classes=first_reducer.classes)
+            draw(_measured(stats, config.target))
 
         # 3. The number of CZs changes the sequence, so only that axis stays on the host.
         buffer = SignalBuffer(
-            (len(gate_counts), 2, 2, len(frequencies), 3, 3),
+            (len(gate_counts), 2, 2, len(frequencies), *first_reducer.feature_shape),
             dtype=np.float64,
             on_update=update_view,
         )
-        # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
-        classes = [Classify("terminal", 0), Classify("terminal", 1)]
         with Schedule(buffer, scope=context.scope) as sched:
             for gates, step in sched.scan("gate_count", config.gate_count):
-                prog = _build_program(
-                    config, gates, readout_cfg, reset_cfg, context.soccfg
-                )
+                if gates == config.gate_count[0]:
+                    prog, reducer = first_program, first_reducer
+                else:
+                    prog = _build_program(
+                        config, gates, readout_cfg, reset_cfg, context.soccfg
+                    )
+                    reducer = product_sums(prog, PairStats.axes)
                 run_acquire_reduced(
                     step,
                     prog,
                     context.soc,
-                    reducer=shot_sums(prog, classes),
+                    reducer=reducer,
                     rounds=config.rounds,
                     options=RunOptions(),
                 )
         return ConditionalPhaseResult(
-            gate_counts, frequencies, np.moveaxis(buffer.array, 0, 2)
+            gate_counts,
+            frequencies,
+            PairStats(np.moveaxis(buffer.array, 0, 2), classes=first_reducer.classes),
         )
 
     def analyze(
@@ -589,22 +590,19 @@ class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg
         if cfg is None:
             raise ValueError("Conditional phase analysis requires the saved cfg")
         points = (len(cfg.gate_count), cfg.frequency.expts)
-        if result.sums.shape != (2, 2, *points, 3, 3):
+        if result.stats.shape[:-2] != (2, 2, *points):
             raise ValueError(
-                "Conditional phase counts must be spectator × X/Y × n × frequency × 3 × 3"
+                "Conditional phase counts must be spectator × X/Y × n × frequency before the class axes"
             )
-        confusions = (
-            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
-            if options.readout_correction
-            else None
-        )
+        corrected = options.readout_correction and can_correct_readout(result.stats)
         excess, sem = phase_excess(
-            result.gate_counts, _measured(result.sums, confusions, cfg.target)
+            result.gate_counts,
+            _measured(result.stats, cfg.target, correct=options.readout_correction),
         )
         answer = closest_to_180(result.gate_counts, result.frequencies, excess, sem)
         _draw_analysis(
             plots,
-            _title(cfg.target, corrected=confusions is not None),
+            _title(cfg.target, corrected=corrected),
             result,
             excess,
             sem,

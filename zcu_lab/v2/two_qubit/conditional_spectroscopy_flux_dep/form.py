@@ -19,7 +19,7 @@ from .._calibrated_form import (
     CalibratedPairForm,
     PairCalibrations,
     ResolvedRow,
-    calibrated_readout,
+    classified_pair_readout,
     coupler_source_row,
     pair_relax_delay,
     seed_coupler_bias,
@@ -140,7 +140,7 @@ class SpectroscopyFluxDepForm(CalibratedPairForm[SpectroscopyFluxDepInput]):
             ctx.parameters,
             self._qubits,
             ("x180_qubit1", "x180_qubit2"),
-            calibrated_readout(ctx.parameters, self._qubits),
+            classified_pair_readout(ctx.parameters, self._qubits),
         )
         super().__init__(
             SpectroscopyFluxDepInput,

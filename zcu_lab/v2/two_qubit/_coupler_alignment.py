@@ -19,7 +19,8 @@ class SpectroscopyFluxDepOptions:
     """Guess both symmetric biases and choose whether to undo readout errors.
 
     The guesses are in the DC source unit. Clearing either one only draws the
-    maps. readout_correction acts when both qubits have a 3×3 matrix.
+    maps. readout_correction uses both terminal tables if usable. The heralded
+    entry still uses its circle calibration tables.
     """
 
     readout_correction: Annotated[bool, FieldMeta(label="Readout correction")] = True

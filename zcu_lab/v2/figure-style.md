@@ -165,7 +165,7 @@ Wrapped phase 的折線只連掃描順序中相鄰的有效點。圖上角度相
 曲線圖沿用[共用樣式](../../lib/zcu_tools/plotting/experiment.mplstyle)的 `axes.grid: True`，不另外呼叫 `grid()`。影像與熱圖在 liveplot 和 Analyze 都明確呼叫 `grid(False)`。
 
 - 壞例：用折線連接 gg、ge、eg、ee，讓離散分類看起來像連續掃描。
-- 好例（本地示例）：[Two-qubit single-shot GE](two_qubit/singleshot_ge/guide.md#read-the-figures) 用 4×5 矩陣顯示四種名目準備各讀成什麼。二維掃描則可參考 Ding 圖 5-8(b)（頁 151）的頻率 × 長度熱圖。
+- 好例（本地示例）：[Two-qubit single-shot GE](two_qubit/singleshot_ge/guide.md#read-the-figures) 用聯合矩陣顯示四種名目準備各讀成什麼；兩顆都用 linear 時沒有 Other 欄。二維掃描則可參考 Ding 圖 5-8(b)（頁 151）的頻率 × 長度熱圖。
 
 ### R9：liveplot 與 Analyze 盡量一致
 

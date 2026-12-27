@@ -14,6 +14,12 @@ from zcu_tools.analysis.fitting.spectrum import (
     fit_spectrum,
 )
 from zcu_tools.cfg_model import FieldMeta
+from zcu_tools.experiment.v2.utils.populations import (
+    can_correct_readout,
+    estimate_population,
+)
+
+from ._readout import PairStats
 
 
 @dataclass(frozen=True)
@@ -24,7 +30,8 @@ class SpectroscopyOptions:
     deepest dip within two scan steps or half that dip's width of it,
     whichever is larger. None selects the most prominent dip. min_snr gates
     both the prominence and the depth below the median, in noise units.
-    readout_correction acts when both qubits have a 3×3 matrix.
+    readout_correction uses both saved terminal tables if usable. Heralded
+    spectroscopy still uses its circle calibration tables.
     """
 
     readout_correction: Annotated[bool, FieldMeta(label="Readout correction")] = True
@@ -98,6 +105,33 @@ class SpectroscopyAnalysis:
     ge: DipFit
     eg: DipFit
     ee: DipFit
+
+
+def return_spectra(
+    stats: PairStats, *, correct: bool = True
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return the joint return probability and shot SEM of gg, ge, eg and ee.
+
+    The scan axes are prepared Qubit1, prepared Qubit2, frequency, optionally
+    preceded by bias. The outputs replace the two preparation axes with one
+    leading axis in gg/ge/eg/ee order. Double Xπ flips each prepared g or e;
+    all terminal classes count in the denominator. Use both saved tables if
+    requested and usable; a point without retained shots stays NaN.
+    """
+    corrected = correct and can_correct_readout(stats)
+    probabilities, errors = [], []
+    q1, q2 = stats.q1, stats.q2
+    for state, (outcome1, outcome2) in enumerate(
+        ((q1.e, q2.e), (q1.e, q2.g), (q1.g, q2.e), (q1.g, q2.g))
+    ):
+        # Only the first estimate needs to warn if the saved tables are unusable.
+        value, sem = estimate_population(
+            outcome1, outcome2, correct=correct if state == 0 else corrected
+        )
+        prepared1, prepared2 = divmod(state, 2)
+        probabilities.append(value[..., prepared1, prepared2, :])
+        errors.append(sem[..., prepared1, prepared2, :])
+    return np.stack(probabilities), np.stack(errors)
 
 
 def summarize_dips(fits: tuple[SpectrumFit | str, ...]) -> SpectroscopyAnalysis:
