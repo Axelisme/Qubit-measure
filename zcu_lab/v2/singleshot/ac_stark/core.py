@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Annotated, ClassVar
@@ -7,63 +8,70 @@ from typing import Annotated, ClassVar
 import numpy as np
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
-from zcu_tools.analysis.singleshot import correct_populations
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import (
+    Experiment,
+    GroupedAxesSpec,
+    GroupedLoadData,
+    ReadoutClassesSpec,
+    VariableAxisSpec,
+    VariableSpec,
+    VariableZSpec,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.utils.populations import (
+    can_correct_readout,
+    estimate_population,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     Pulse,
     PulseReadout,
     Readout,
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
+    TimelineProgramV2,
 )
-from zcu_tools.program.v2.modules.readout import (
-    require_circle_classifiers,
-)
+from zcu_tools.program.v2.read_axes import Classify, ProductSums, product_sums
 from zcu_tools.utils.process import minus_background
 
 from zcu_lab.v2.support import live_heatmap
 from zcu_lab.v2.support.resonance import get_resonance_freq
 
 
+class AcStarkStats(ProductSums):
+    """Final readout counts by Stark gain, probe frequency and readout class."""
+
+    state = Classify("readout")
+
+
 @dataclass(frozen=True)
 class AcStarkResult:
-    """Measured class counts (Ngain, Nfreq, 3) on rounded gain/frequency grids.
+    """Rounded gains (a.u.), frequencies (MHz) and labelled counts.
 
-    Gains are in a.u.; frequencies are in MHz.
-
-    The final state axis is [g,e,other], with fixed coordinates [0,1,2].
-    Counts sum over shots and completed rounds, without normalization.
-    Unmeasured points remain NaN after cancellation.
+    Counts sum over shots and completed rounds. Unmeasured points stay NaN.
     """
 
     gains: NDArray[np.float64]
     freqs: NDArray[np.float64]
-    counts: NDArray[np.float64]
+    stats: AcStarkStats
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
 class AcStarkAnalyzeOptions:
     chi: float
     kappa: float
-    confusion_matrix: NDArray[np.float64] | None = None
     cutoff: float | None = None
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
 class AcStarkPlotOptions:
     ac_coeff: float
-    confusion_matrix: NDArray[np.float64] | None = None
     cutoff: float | None = None
 
 
@@ -149,27 +157,40 @@ class AcStarkCfg(ConfigBase):
     ]
 
 
+def restore_ac_stark(data: GroupedLoadData[AcStarkCfg]) -> AcStarkResult:
+    """Restore the gain/frequency grid and labelled counts from a native file."""
+    counts = data.variable("counts")
+    classes = data.run_values.readout_classes("stats.classes")
+    return AcStarkResult(
+        counts.axes[2], counts.axes[1], AcStarkStats(counts.z, classes=classes)
+    )
+
+
 class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
     Options: ClassVar[type[AcStarkAnalyzeOptions]] = AcStarkAnalyzeOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[AcStarkResult, AcStarkCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis(
-                values=(0, 1, 2), label="Population", unit="None", dtype=np.int64
-            ),
-            AxesSpec.Axis(
-                "freqs", label="Frequency", unit="Hz", scale=1e6, dtype=np.float64
-            ),
-            AxesSpec.Axis(
-                "gains", label="Stark Pulse Gain", unit="a.u.", dtype=np.float64
+    AXES_SPEC: ClassVar[GroupedAxesSpec[AcStarkResult, AcStarkCfg]] = GroupedAxesSpec(
+        variables=(
+            VariableSpec(
+                variable="counts",
+                axes=(
+                    VariableAxisSpec.generated_arange(label="Population", unit="None"),
+                    VariableAxisSpec(
+                        field_name="freqs", label="Frequency", unit="Hz", scale=1e6
+                    ),
+                    VariableAxisSpec(
+                        field_name="gains", label="Stark Pulse Gain", unit="a.u."
+                    ),
+                ),
+                z=VariableZSpec("stats.sums", label="Counts", unit="shots"),
             ),
         ),
-        z=AxesSpec.Z("counts", label="Counts", unit="shots", dtype=np.float64),
+        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
         result_type=AcStarkResult,
         cfg_type=AcStarkCfg,
-        data_variable=DataVariable("counts"),
         cfg_schema_version="4.0",
         tag="singleshot/ac_stark",
+        result_builder=restore_ac_stark,
     )
 
     def run(
@@ -186,22 +207,14 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
         Scan cavity gain on the host, uniformly in gain squared before
         hardware rounding, and probe frequency on the board.
 
-        Return gains (a.u.), probe frequencies (MHz), and classified G/E/Other
-        counts shaped (Ngain, Nfreq, 3). cfg.readout supplies circle
-        classifiers with positive radii for all declared ADCs. Other counts
-        unclassified shots, not calibrated leakage.
-        Subsequent analysis extracts the Stark shift.
+        Return rounded gains and frequencies with one count column per class
+        of the pulse readout. Missing or unusable classification raises
+        ValueError before acquisition.
         """
 
-        # 1. Prepare the classified probe grid and intensity-spaced gains.
-        # Prepare the probe grid and a gain grid spaced in drive intensity.
+        # 1. Prepare the probe grid and a gain grid spaced in drive intensity.
         soc, soccfg = context.soc, context.soccfg
         cfg = deepcopy(cfg)
-        # Keep the G/E/Other contract for every declared ADC.
-        require_circle_classifiers(cfg.readout)
-        read_axis = Classify(
-            "readout",
-        )
 
         gain_sweep = cfg.gain
 
@@ -220,20 +233,41 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
             allow_array=True,
         )
 
-        # 2. Use the same probability scale for the three readout outcomes.
+        def build_program(gain: float) -> TimelineProgramV2:
+            """Overlap the cavity tone with the frequency-swept qubit probe."""
+            builder = TimelineBuilder(
+                soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
+            )
+            freq = builder.add_sweep("freq", cfg.freq)
+            if cfg.reset is not None:
+                builder.emit(Reset("reset", cfg.reset))
+            builder.emit(Pulse("init_pulse", cfg.init_pulse))
+            builder.fork("default", into="stark")
+            builder.emit(
+                Pulse("stark_pulse1", cfg.stark_pulse1, gain=gain), timeline="stark"
+            )
+            builder.emit(Pulse("stark_pulse2", cfg.stark_pulse2, freq=freq))
+            builder.emit(Readout("readout", cfg.readout))
+            return builder.build()
+
+        # 2. Cavity gain does not change the readout path or its classifier.
+        first_gain = float(gains[0])
+        first_program = build_program(first_gain)
+        reducer = product_sums(first_program, AcStarkStats.axes)
+        labels = reducer.classes[0].labels
         figure, _ = context.plots.subplots(
-            ncols=3,
+            ncols=len(labels),
             num="measurement",
             figsize=(11, 4),
             layout="constrained",
         )
         figure.suptitle("Single-shot AC Stark scan")
         heatmaps = []
-        for state, ax in zip(("g", "e", "other"), figure.axes, strict=True):
+        for state, ax in zip(labels, figure.axes, strict=True):
             ax.set(
                 xlabel="Cavity Stark gain (a.u.)",
                 ylabel="Qubit probe RF frequency (MHz)",
-                title=f"P({state})",
+                title=f"P({_display_label(state)})",
             )
             ax.grid(False)
             ax.set_facecolor("0.9")
@@ -243,8 +277,8 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
         @context.plots.on_plot_thread
         def plot_fn(counts: NDArray[np.float64]):
             """Display the classified probability maps."""
-            totals = counts.sum(axis=-1)
-            populations = counts / totals[..., None]
+            stats = AcStarkStats(counts, classes=reducer.classes)
+            populations, _ = estimate_population(stats.state, correct=False)
             return tuple(
                 artist
                 for i, heatmap in enumerate(heatmaps)
@@ -254,40 +288,20 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
         figure.show()
 
         buffer = SignalBuffer(
-            (len(gains), len(freqs), 3),
+            (len(gains), len(freqs), *reducer.feature_shape),
             dtype=np.float64,
             on_update=plot_fn,
         )
         # 3. Acquire overlapping cavity and qubit probes across the gain grid.
         with Schedule(buffer, scope=context.scope) as sched:
             for gain, step in sched.scan("resonator gain", gains.tolist()):
-                # Start the cavity tone nonblocking so the qubit probe can overlap.
-                builder = TimelineBuilder(
-                    soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
-                )
-                freq = builder.add_sweep("freq", cfg.freq)
-                if cfg.reset is not None:
-                    builder.emit(Reset("reset", cfg.reset))
-                builder.emit(Pulse("init_pulse", cfg.init_pulse))
-                builder.fork("default", into="stark")
-                builder.emit(
-                    Pulse("stark_pulse1", cfg.stark_pulse1, gain=gain), timeline="stark"
-                )
-                builder.emit(Pulse("stark_pulse2", cfg.stark_pulse2, freq=freq))
-                builder.emit(Readout("readout", cfg.readout))
-                prog = builder.build()
+                program = first_program if gain == first_gain else build_program(gain)
                 run_acquire_reduced(
-                    step,
-                    prog,
-                    soc,
-                    reducer=shot_sums(prog, [read_axis]),
-                    rounds=cfg.rounds,
+                    step, program, soc, reducer=reducer, rounds=cfg.rounds
                 )
 
-        # 4. Preserve measured counts and their gain/frequency coordinates.
-        # Preserve unnormalized G/E/Other counts in the Result.
-        counts = buffer.array
-        return AcStarkResult(gains=gains, freqs=freqs, counts=counts)
+        stats = AcStarkStats(buffer.array, classes=reducer.classes)
+        return AcStarkResult(gains=gains, freqs=freqs, stats=stats)
 
     def analyze(
         self,
@@ -296,41 +310,19 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
         *,
         plots: Plots,
     ) -> AcStarkAnalysis:
-        """Fit the saved three-state map and return photons per gain squared.
+        """Find the resonance from g/e contrast and return photons per gain squared.
 
-        source supplies gains in a.u., frequencies in MHz and [g,e,other] counts;
-        normalize each point before confusion correction.
-        cfg may be None. options supplies chi/kappa in MHz, optional confusion
-        correction and an exclusive gain cutoff. Publish the fit to plots.
-        Legacy G/E data raise ValueError before correction or fitting.
+        Readout correction uses the table stored with source.result.stats, not
+        source.cfg. Options supply chi and kappa (MHz) and an exclusive gain cutoff.
+        Publish class maps and the fit to plots.
         """
-        # 1. Normalize the saved three-state counts and apply analysis controls.
         result = source.result
         chi, kappa = options.chi, options.kappa
-        confusion_matrix, cutoff = options.confusion_matrix, options.cutoff
-
-        gains, freqs, populations = result.gains, result.freqs, result.counts
-        populations = populations / populations.sum(axis=-1, keepdims=True)
-        if populations.shape[-1] != 3:
-            raise ValueError(
-                "Expected [g,e,other] populations; legacy G/E files are unsupported. "
-                "Acquire a new run."
-            )
-
-        # apply cutoff if provided
-        if cutoff is not None:
-            valid_indices = np.where(gains < cutoff)[0]
-            gains = gains[valid_indices]
-            populations = populations[valid_indices]
-
-        corrected = correct_populations(
-            populations, confusion_matrix, fallback_on_nonfinite=True
-        )
-
-        # 2. Subtract the off-peak baseline and extract one resonance per gain.
+        gains, populations, corrected = _populations(result, options.cutoff)
+        freqs = result.freqs
         contrast = (
-            np.abs(minus_background(corrected[..., 0]))
-            + np.abs(minus_background(corrected[..., 1]))
+            np.abs(minus_background(populations["g"]))
+            + np.abs(minus_background(populations["e"]))
         ) / 2
         s_gains, s_freqs = get_resonance_freq(gains, freqs, contrast)
         gains2 = gains**2
@@ -352,9 +344,9 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
             plots,
             gains,
             freqs,
-            corrected,
+            populations,
             xlabel="Cavity Stark gain (a.u.)",
-            corrected=corrected is not populations,
+            corrected=corrected,
         )
         fig, ax = plots.subplots(num="fit", layout="constrained")
         heatmap = live_heatmap(ax, uniform=False)
@@ -375,7 +367,7 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
             color="tab:orange",
             label="Linear Stark fit",
         )
-        correction = "" if corrected is populations else " · Readout corrected"
+        correction = " · Readout corrected" if corrected else ""
         ax.set(
             title=f"Single-shot AC Stark scan · Resonance shift{correction}\n"
             f"Photon calibration = {ac_coeff:.3g} photons / gain² · R² = {r2}",
@@ -396,70 +388,71 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
         *,
         plots: Plots,
     ) -> None:
-        """Plot the saved [g,e,other] map against photon number and MHz.
+        """Plot the saved class maps against calibrated photon number and MHz.
 
-        Normalize the saved counts per point. cfg may be None. options supplies
-        photons per gain squared, optional confusion correction and an exclusive
-        gain cutoff. Publish the populations figure to plots.
-        Legacy G/E data raise ValueError before correction or plotting.
+        Options supply photons per gain squared and an exclusive gain cutoff.
+        Correction uses the table saved with the counts even if cfg is absent.
         """
         result = source.result
-        ac_coeff = options.ac_coeff
-        confusion_matrix, cutoff = options.confusion_matrix, options.cutoff
-
-        gains, freqs, populations = result.gains, result.freqs, result.counts
-        populations = populations / populations.sum(axis=-1, keepdims=True)
-        if populations.shape[-1] != 3:
-            raise ValueError(
-                "Expected [g,e,other] populations; legacy G/E files are unsupported. "
-                "Acquire a new run."
-            )
-
-        # apply cutoff if provided
-        if cutoff is not None:
-            valid_indices = np.where(gains < cutoff)[0]
-            gains = gains[valid_indices]
-            populations = populations[valid_indices]
-
-        populations = correct_populations(populations, confusion_matrix)
-
+        gains, populations, corrected = _populations(result, options.cutoff)
         _plot_populations(
             plots,
-            ac_coeff * gains**2,
-            freqs,
+            options.ac_coeff * gains**2,
+            result.freqs,
             populations,
             xlabel="Mean cavity photon number (count)",
-            corrected=confusion_matrix is not None,
+            corrected=corrected,
         )
+
+
+def _populations(
+    result: AcStarkResult, cutoff: float | None
+) -> tuple[NDArray[np.float64], dict[str, NDArray[np.float64]], bool]:
+    gains, stats = result.gains, result.stats
+    if cutoff is not None:
+        keep = gains < cutoff
+        gains = gains[keep]
+        stats = AcStarkStats(stats.sums[keep], classes=stats.classes)
+    populations, _ = estimate_population(stats.state)
+    corrected = can_correct_readout(stats)
+    # Preserve the AC Stark map and fit's historical probability clipping.
+    if corrected:
+        populations = np.clip(populations, 0.0, 1.0)
+    by_class = dict(
+        zip(stats.state.labels, np.moveaxis(populations, -1, 0), strict=True)
+    )
+    return gains, by_class, corrected
+
+
+def _display_label(state: str) -> str:
+    return "Other" if state == "other" else state
 
 
 def _plot_populations(
     plots: Plots,
     coordinates: NDArray[np.float64],
     freqs: NDArray[np.float64],
-    populations: NDArray[np.float64],
+    populations: Mapping[str, NDArray[np.float64]],
     *,
     xlabel: str,
     corrected: bool,
 ) -> None:
-    """Show comparable G/E/Other maps against drive gain or calibrated photon number."""
+    """Show each recorded class against drive gain or calibrated photon number."""
     fig, _ = plots.subplots(
         num="populations",
-        ncols=3,
+        ncols=len(populations),
         figsize=(11, 4),
         layout="constrained",
     )
     correction = " · Readout corrected" if corrected else ""
     fig.suptitle(f"Single-shot AC Stark scan · Populations{correction}")
-    for index, (ax, state) in enumerate(
-        zip(fig.axes, ("g", "e", "other"), strict=True)
-    ):
+    for ax, (state, values) in zip(fig.axes, populations.items(), strict=True):
         ax.set(
-            title=f"P({state})", xlabel=xlabel, ylabel="Qubit probe RF frequency (MHz)"
+            title=f"P({_display_label(state)})",
+            xlabel=xlabel,
+            ylabel="Qubit probe RF frequency (MHz)",
         )
         ax.grid(False)
         ax.set_facecolor("0.9")
-        (image,) = live_heatmap(ax, uniform=False).set(
-            coordinates, freqs, populations[..., index]
-        )
+        (image,) = live_heatmap(ax, uniform=False).set(coordinates, freqs, values)
         fig.colorbar(image, ax=ax)

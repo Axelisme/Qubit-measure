@@ -7,56 +7,63 @@ from typing import Annotated, ClassVar
 import numpy as np
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
-from zcu_tools.analysis.shot_uncertainty import (
-    class_probability_covariance,
-    corrected_population_sem,
-)
-from zcu_tools.analysis.singleshot import correct_populations
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import (
+    Experiment,
+    GroupedAxesSpec,
+    GroupedLoadData,
+    ReadoutClassesSpec,
+    VariableAxisSpec,
+    VariableSpec,
+    VariableZSpec,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.utils.populations import (
+    can_correct_readout,
+    estimate_population,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     Pulse,
     PulseReadout,
     Readout,
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
-from zcu_tools.program.v2.modules.readout import require_circle_classifiers
+from zcu_tools.program.v2.read_axes import Classify, ProductSums, product_sums
 
 from zcu_lab.v2.support import live_errorbar
 
-POPULATION_STATES = (0, 1, 2)
-POPULATION_COUNT = len(POPULATION_STATES)
-
 BRANCH_LABELS = ("Before reset", "Reset only", "Reset + Rabi")
 BRANCH_COUNT = len(BRANCH_LABELS)
-_STATES = (("g", "tab:blue"), ("e", "tab:red"), ("other", "tab:green"))
+_CLASS_COLORS = ("tab:blue", "tab:red", "tab:green")
+
+
+class ResetCheckStats(ProductSums):
+    """Final readout counts by gain, preparation branch and readout class."""
+
+    state = Classify("readout")
 
 
 @dataclass(frozen=True)
 class ResetCheckResult:
-    """G/E/Other shot counts in (gain, reset_state, population_state) order.
+    """Rounded gains (a.u.) and labelled counts for the three branches.
 
     Branches are independent preparations, not paired shot trajectories.
     """
 
     gains: NDArray[np.float64]
-    counts: NDArray[np.float64]
+    stats: ResetCheckStats
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
 class ResetCheckAnalyzeOptions:
-    confusion_matrix: NDArray[np.float64] | None = None
+    """Reset check does not expose analysis options."""
 
 
 @dataclass(frozen=True)
@@ -65,7 +72,7 @@ class ResetCheckAnalysis:
 
     reset_mean_excited_population: float
     reset_max_excited_population: float
-    reset_max_other_population: float
+    reset_max_other_population: float | None
     worst_sample_gain: float
     analyzed_reset_points: int
 
@@ -132,31 +139,43 @@ class ResetCheckCfg(ConfigBase):
     ]
 
 
+def restore_reset_check(data: GroupedLoadData[ResetCheckCfg]) -> ResetCheckResult:
+    """Restore the gain grid and labelled counts for the three reset branches."""
+    counts = data.variable("counts")
+    classes = data.run_values.readout_classes("stats.classes")
+    return ResetCheckResult(counts.axes[-1], ResetCheckStats(counts.z, classes=classes))
+
+
 class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
     Options: ClassVar[type[ResetCheckAnalyzeOptions]] = ResetCheckAnalyzeOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[ResetCheckResult, ResetCheckCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis(
-                values=POPULATION_STATES,
-                label="Population",
-                unit="None",
-                dtype=np.int64,
+    AXES_SPEC: ClassVar[GroupedAxesSpec[ResetCheckResult, ResetCheckCfg]] = (
+        GroupedAxesSpec(
+            variables=(
+                VariableSpec(
+                    variable="counts",
+                    axes=(
+                        VariableAxisSpec.generated_arange(
+                            label="Population", unit="None"
+                        ),
+                        VariableAxisSpec(
+                            values=tuple(range(BRANCH_COUNT)),
+                            label="Reset State",
+                            unit="None",
+                            dtype=np.int64,
+                        ),
+                        VariableAxisSpec(field_name="gains", label="Gain", unit="a.u."),
+                    ),
+                    z=VariableZSpec("stats.sums", label="Class counts", unit="count"),
+                ),
             ),
-            AxesSpec.Axis(
-                values=tuple(range(BRANCH_COUNT)),
-                label="Reset State",
-                unit="None",
-                dtype=np.int64,
-            ),
-            AxesSpec.Axis("gains", label="Gain", unit="a.u.", dtype=np.float64),
-        ),
-        z=AxesSpec.Z("counts", label="Class counts", unit="count", dtype=np.float64),
-        data_variable=DataVariable("counts"),
-        result_type=ResetCheckResult,
-        cfg_type=ResetCheckCfg,
-        cfg_schema_version="4.0",
-        tag="singleshot/reset_check",
+            run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+            result_type=ResetCheckResult,
+            cfg_type=ResetCheckCfg,
+            cfg_schema_version="4.0",
+            tag="singleshot/reset_check",
+            result_builder=restore_reset_check,
+        )
     )
 
     def run(
@@ -170,23 +189,43 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
         Each independent branch starts with optional reset and a gain-swept
         Rabi pulse, then applies no tested reset, tested reset alone, or tested
         reset followed by the same Rabi pulse, before readout. Return quantized
-        gains and summed G/E/Other shot counts in (gain, branch, population) order.
-        These populations are not paired trajectories or reset-channel fidelity.
-        Invalid classification centers or radius raise ValueError.
+        gains and summed counts in (gain, branch, class) order. The pulse readout
+        determines the available classes. Missing or unusable classification
+        raises ValueError before acquisition. The branches are independent, not
+        paired trajectories or measurements of reset-channel fidelity.
         """
-        # 1. Validate classification and prepare hardware-quantized gain points.
+        # 1. Sweep gain outside the three-way hardware branch loop.
         soc, soccfg = context.soc, context.soccfg
         cfg = deepcopy(cfg)
-        require_circle_classifiers(cfg.readout)
-        axis = Classify("readout")
         gains = sweep2array(
             cfg.gain,
             "gain",
             {"soccfg": soccfg, "gen_ch": cfg.rabi_pulse.ch},
         )
 
-        # 2. Show G/E/Other for all three independent preparations.
+        builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
+        gain = builder.add_sweep("gain", cfg.gain)
+        rabi_pulse = Pulse("rabi_pulse", cfg.rabi_pulse, gain=gain)
+        tested_reset = Reset("tested_reset", cfg.tested_reset)
+        builder.add_loop("reset_sel", BRANCH_COUNT)
+        if cfg.reset is not None:
+            builder.emit(Reset("reset", cfg.reset))
+        builder.emit(rabi_pulse)
+        builder.delay_by_timeline()
+        with builder.branch(by="reset_sel", align_timeline=False) as cases:
+            with cases.case(1):
+                builder.emit(tested_reset)
+            with cases.case(2):
+                builder.emit(tested_reset)
+                builder.emit(rabi_pulse)
+        builder.delay_by_timeline()
+        builder.emit(Readout("readout", cfg.readout))
 
+        program = builder.build()
+        reducer = product_sums(program, ResetCheckStats.axes)
+        labels = reducer.classes[0].labels
+
+        # 2. Show every classified outcome for the three preparations.
         figure, _ = context.plots.subplots(
             ncols=3,
             num="measurement",
@@ -194,7 +233,7 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
             layout="constrained",
         )
         figure.suptitle("Single-shot reset check")
-        viewers = [live_errorbar(ax, num_lines=POPULATION_COUNT) for ax in figure.axes]
+        viewers = [live_errorbar(ax, num_lines=len(labels)) for ax in figure.axes]
         for ax, branch in zip(figure.axes, BRANCH_LABELS, strict=True):
             ax.set(
                 xlabel="Qubit drive gain (a.u.)",
@@ -202,19 +241,25 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
                 title=branch,
             )
             for line, bars, (state, color) in zip(
-                ax.lines, ax.collections, _STATES, strict=True
+                ax.lines,
+                ax.collections,
+                zip(labels, _CLASS_COLORS[: len(labels)], strict=True),
+                strict=True,
             ):
-                line.set(label=f"P({state})", color=color, marker="o", markersize=3)
+                line.set(
+                    label=f"P({_display_label(state)})",
+                    color=color,
+                    marker="o",
+                    markersize=3,
+                )
                 bars.set_color(color)
             ax.legend(loc="upper right")
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]):
             """Show class fractions and their shot SEM in a panel per branch."""
-            totals = data.sum(axis=-1)
-            populations = data / totals[..., None]
-            covariance = class_probability_covariance(data)
-            sem = np.sqrt(np.diagonal(covariance, axis1=-2, axis2=-1))
+            stats = ResetCheckStats(data, classes=reducer.classes)
+            populations, sem = estimate_population(stats.state, correct=False)
             return tuple(
                 artist
                 for i, viewer in enumerate(viewers)
@@ -223,45 +268,17 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
 
         figure.show()
         buffer = SignalBuffer(
-            (gains.size, BRANCH_COUNT, POPULATION_COUNT),
+            (gains.size, BRANCH_COUNT, *reducer.feature_shape),
             dtype=np.float64,
             on_update=update,
         )
         with Schedule(buffer, scope=context.scope) as sched:
-            # 3. Sweep gain outside the three-way hardware branch loop.
-            builder = TimelineBuilder(
-                soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
-            )
-            gain = builder.add_sweep("gain", cfg.gain)
-            rabi_pulse = Pulse("rabi_pulse", cfg.rabi_pulse, gain=gain)
-            tested_reset = Reset("tested_reset", cfg.tested_reset)
-            builder.add_loop("reset_sel", BRANCH_COUNT)
-            if cfg.reset is not None:
-                builder.emit(Reset("reset", cfg.reset))
-            builder.emit(rabi_pulse)
-            builder.delay_by_timeline()
-            with builder.branch(by="reset_sel", align_timeline=False) as cases:
-                with cases.case(1):
-                    builder.emit(tested_reset)
-                with cases.case(2):
-                    builder.emit(tested_reset)
-                    builder.emit(rabi_pulse)
-            builder.delay_by_timeline()
-            builder.emit(Readout("readout", cfg.readout))
-
-            # 4. Retain cumulative class counts, including completed partial rounds.
-            program = builder.build()
-            run_acquire_reduced(
-                sched,
-                program,
-                soc,
-                reducer=shot_sums(program, [axis]),
-                rounds=cfg.rounds,
-            )
+            # 3. Retain the cumulative class counts from completed rounds.
+            run_acquire_reduced(sched, program, soc, reducer=reducer, rounds=cfg.rounds)
             sched.trigger_update(flush=True)
         return ResetCheckResult(
             gains=gains,
-            counts=buffer.array,
+            stats=ResetCheckStats(buffer.array, classes=reducer.classes),
         )
 
     def analyze(
@@ -273,28 +290,23 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
     ) -> ResetCheckAnalysis:
         """Summarize reset-only excited and Other populations across sampled gains.
 
-        Apply options.confusion_matrix when supplied, otherwise use classified
-        fractions normalized per row from source.result.counts. Return reset-only
-        mean/worst sampled populations, and plot all three G/E/Other branches.
-        Invalid axes or no finite reset-only samples raise ValueError.
+        Use the correction table saved with the counts, if usable. Report
+        maximum Other only for circle readout. Plot the three independent
+        branches. Invalid axes or no finite reset-only samples raise ValueError.
         """
-        # 1. Check population axes before optional readout-confusion correction.
+        del options
+        # 1. Estimate the fractions and shot errors of each recorded class.
         result = source.result
-        confusion_matrix = options.confusion_matrix
-        if result.counts.shape != (result.gains.size, BRANCH_COUNT, POPULATION_COUNT):
+        stats = result.stats
+        labels = stats.state.labels
+        if stats.sums.shape != (result.gains.size, BRANCH_COUNT, len(labels)):
             raise ValueError(
-                "Reset check requires (gain, branch, G/E/Other) populations"
+                "Reset check requires counts ordered by gain, branch and class"
             )
-        populations = result.counts / result.counts.sum(axis=-1, keepdims=True)
-        classified = populations
-        populations = correct_populations(
-            classified, confusion_matrix, clip=False, fallback_on_nonfinite=True
-        )
-        confusion_matrix = None if populations is classified else confusion_matrix
-        sem = corrected_population_sem(result.counts, confusion_matrix)
+        populations, sem = estimate_population(stats.state)
 
         # 2. Summarize finite reset-only samples, not reset-channel fidelity.
-        reset_e = populations[:, 1, 1]
+        reset_e = populations[:, 1, labels.index("e")]
         valid = np.isfinite(result.gains) & np.isfinite(populations[:, 1]).all(axis=-1)
         if not valid.any():
             raise ValueError("No finite reset-only populations to analyze")
@@ -302,7 +314,9 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
         analysis = ResetCheckAnalysis(
             float(np.mean(reset_e[valid])),
             float(reset_e[worst]),
-            float(np.max(populations[valid, 1, 2])),
+            float(np.max(populations[valid, 1, labels.index("other")]))
+            if "other" in labels
+            else None,
             float(result.gains[worst]),
             int(valid.sum()),
         )
@@ -314,11 +328,13 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
             figsize=(10, 4.5),
             layout="constrained",
         )
-        correction = "" if confusion_matrix is None else " · Readout corrected"
+        correction = " · Readout corrected" if can_correct_readout(stats) else ""
         fig.suptitle(f"Single-shot reset check{correction}")
         order = np.argsort(result.gains)
         for branch, ax in enumerate(fig.axes):
-            for outcome, (state, color) in enumerate(_STATES):
+            for outcome, (state, color) in enumerate(
+                zip(labels, _CLASS_COLORS[: len(labels)], strict=True)
+            ):
                 ax.errorbar(
                     result.gains[order],
                     populations[order, branch, outcome],
@@ -326,7 +342,7 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
                     fmt="o-",
                     markersize=3,
                     capsize=2,
-                    label=f"P({state})",
+                    label=f"P({_display_label(state)})",
                     color=color,
                 )
             ax.set(
@@ -352,3 +368,7 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
             fontsize=10,
         )
         return analysis
+
+
+def _display_label(state: str) -> str:
+    return "Other" if state == "other" else state
