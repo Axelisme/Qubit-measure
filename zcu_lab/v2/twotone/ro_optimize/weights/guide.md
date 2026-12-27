@@ -10,7 +10,9 @@ Start with a calibrated Xπ pulse and a pulse readout at the chosen frequency, g
 
 ## Read the figures
 
-**Measurement.** Compare I and Q in the two panels at the same time from ADC start. These are averages, not populations. The traces do not retain individual shots for error bars.
+**Measurement.** Compare the two mean IQ traces on the left at the same time from ADC start. These are averages, not populations. The traces do not retain individual shots for error bars.
+
+The IQ plane on the right waits for the first π-on samples. Each update subtracts the completed π-off average from the current π-on average at each ADC time. Each point is one unsmoothed difference Δs, not one shot. Color indicates time within the ADC window, not the averaging round.
 
 **Fit.** Each point shows the unsmoothed difference between the π-on and π-off averages at one ADC sample. The left column compares ΔI, ΔQ and the magnitude of that difference (blue points) with the cubic fit to the complex difference (orange line). The upper-right plot shows the same ΔIQ samples colored by time from ADC start. Repeat the measurement before interpreting a peak as a transient.
 

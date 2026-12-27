@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Annotated, ClassVar, Literal
@@ -22,7 +23,7 @@ from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, PulseReadout, Reset, TimelineBuilder
 
-from zcu_lab.v2.support import live_line
+from zcu_lab.v2.support import live_line, live_scatter
 
 
 @dataclass(frozen=True)
@@ -166,6 +167,63 @@ def _half_power_mhz(grid: NDArray[np.float64], fit: BSpline, dt: float) -> float
             return float(crossing.root) if crossing.converged else None
         previous = freq
     return None
+
+
+def _show_live(
+    plots: Plots, times: NDArray[np.float64], ro_ch: int
+) -> Callable[[NDArray[np.complex128]], None]:
+    """Show the mean traces and Δs plane; return their two-row IQ update callback."""
+    fig, off = plots.subplots(num="measurement", figsize=(12, 9), layout="constrained")
+    fig.suptitle(f"GE Lookback · ADC {ro_ch} · unweighted mean IQ")
+    grid = fig.add_gridspec(2, 2)
+    off.set_subplotspec(grid[0, 0])
+    on = fig.add_subplot(grid[1, 0])
+    plane = fig.add_subplot(grid[:, 1])
+    clock = "Time from ADC start (µs)"
+    traces = []
+    for ax, label in ((off, "π off"), (on, "π on")):
+        ax.set(title=label, xlabel=clock, ylabel="Mean IQ (a.u.)")
+        traces.append(live_line(ax, num_lines=2))
+        ax.lines[0].set_label("I")
+        ax.lines[1].set_label("Q")
+        ax.legend(loc="upper right", ncols=2)
+
+    plane.set(title="Δs = π on − π off", xlabel="ΔI (a.u.)", ylabel="ΔQ (a.u.)")
+    plane.set_aspect("equal", adjustable="datalim")
+    cloud = live_scatter(plane)
+    missing = np.full_like(times, np.nan)
+    (points,) = cloud.set(missing, missing, colors=times)
+    points.set_cmap("viridis")
+    points.set_sizes(np.array([48.0]))
+    fig.colorbar(points, ax=plane, label=clock, location="bottom")
+    waiting = plane.text(
+        0.5,
+        0.5,
+        "Waiting for π on",
+        transform=plane.transAxes,
+        ha="center",
+        va="center",
+    )
+
+    @plots.on_plot_thread
+    def update(data: NDArray[np.complex128]) -> tuple[Artist, ...]:
+        """Show the current averages and only compare paired ADC samples."""
+        artists = []
+        for trace, row in zip(traces, data, strict=True):
+            # A missing complex sample can be NaN + 0j. Hide both quadratures.
+            iq = np.stack((row.real, row.imag))
+            iq[:, ~np.isfinite(row)] = np.nan
+            artists.extend(trace.set(times, iq))
+        delta = np.asarray(data[1] - data[0], dtype=np.complex128)
+        valid = np.isfinite(delta)
+        delta[~valid] = complex(np.nan, np.nan)
+        artists.extend(cloud.set(delta.real, delta.imag, colors=times))
+        waiting.set_visible(not valid.any())
+        artists.append(waiting)
+        return tuple(artists)
+
+    fig.show()
+    return update
 
 
 def _plot_fit(
@@ -344,33 +402,9 @@ class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
         if not np.array_equal(times, programs[1].get_time_axis(ro_index=0)):
             raise ValueError("The two preparations require identical ADC sample times.")
 
-        # 2. Keep I and Q visible for each preparation, even while only one has data.
-        fig, _ = context.plots.subplots(
-            2, 1, num="measurement", figsize=(12, 9), layout="constrained"
-        )
-        fig.suptitle(f"GE Lookback · ADC {cfg.readout.ro_ch} · unweighted mean IQ")
-        traces = []
-        for ax, label in zip(fig.axes, ("π off", "π on"), strict=True):
-            ax.set(
-                title=label, xlabel="Time from ADC start (µs)", ylabel="Mean IQ (a.u.)"
-            )
-            traces.append(live_line(ax, num_lines=2))
-            ax.lines[0].set_label("I")
-            ax.lines[1].set_label("Q")
-            ax.legend(loc="upper right", ncols=2)
+        # 2. Keep both preparations beside their time-colored difference.
+        update = _show_live(context.plots, times, cfg.readout.ro_ch)
 
-        @context.plots.on_plot_thread
-        def update(data: NDArray[np.complex128]) -> tuple[Artist, ...]:
-            """Draw each row's mean I and Q and return the changed artists."""
-            artists = []
-            for trace, row in zip(traces, data, strict=True):
-                # A missing complex sample can be NaN + 0j. Hide both quadratures.
-                iq = np.stack((row.real, row.imag))
-                iq[:, ~np.isfinite(row)] = np.nan
-                artists.extend(trace.set(times, iq))
-            return tuple(artists)
-
-        fig.show()
         # 3. Take one continuous decimated trace per preparation, never stitch windows.
         buffer = SignalBuffer((2, len(times)), on_update=update)
         with Schedule(buffer, scope=context.scope) as sched:
