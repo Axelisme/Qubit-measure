@@ -9,13 +9,20 @@ import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from numpy.typing import NDArray
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from scipy.interpolate import BSpline, make_lsq_spline
 from scipy.optimize import root_scalar
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.core.waveform_format import WaveformSamples, validate_samples
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import (
+    Experiment,
+    GroupedAxesSpec,
+    GroupedLoadData,
+    VariableAxisSpec,
+    VariableSpec,
+    VariableZSpec,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions
@@ -60,6 +67,13 @@ class GELookbackAnalyzeOptions:
         ),
         Field(ge=0, le=64, strict=True),
     ] = 0
+
+    @field_validator("n_basis")
+    @classmethod
+    def _require_cubic_or_auto(cls, value: int) -> int:
+        if value in (1, 2, 3):
+            raise ValueError("Use 0 for Auto or at least 4 bases for a cubic spline.")
+        return value
 
 
 @dataclass(frozen=True)
@@ -114,6 +128,11 @@ def _knots(n_basis: int) -> NDArray[np.float64]:
     return np.concatenate((np.zeros(3), np.linspace(0, 1, n_basis - 2), np.ones(3)))
 
 
+def _on_minus_off(signals: NDArray[np.complex128]) -> NDArray[np.complex128]:
+    """Preserve the signed preparation difference in both plots and the fit."""
+    return np.asarray(signals[1] - signals[0], dtype=np.complex128)
+
+
 def _difference(data: GELookbackResult) -> NDArray[np.complex128]:
     """Return π-on minus π-off IQ or reject incomplete traces and invalid ADC times."""
     times = data.times
@@ -127,7 +146,7 @@ def _difference(data: GELookbackResult) -> NDArray[np.complex128]:
         raise ValueError("ADC times must start at zero and increase uniformly.")
     if data.signals.shape != (2, len(times)) or not np.isfinite(data.signals).all():
         raise ValueError("Both preparations need complete, finite IQ traces.")
-    delta = data.signals[1] - data.signals[0]
+    delta = _on_minus_off(data.signals)
     power = np.mean(np.abs(delta) ** 2)
     if not np.isfinite(power) or power <= 0:
         raise ValueError("The preparation difference has no usable signal energy.")
@@ -170,16 +189,17 @@ def _half_power_mhz(grid: NDArray[np.float64], fit: BSpline, dt: float) -> float
 
 
 def _show_live(
-    plots: Plots, times: NDArray[np.float64], ro_ch: int
+    plots: Plots, times: NDArray[np.float64]
 ) -> Callable[[NDArray[np.complex128]], None]:
     """Show the mean traces and Δs plane; return their two-row IQ update callback."""
     fig, off = plots.subplots(num="measurement", figsize=(12, 9), layout="constrained")
-    fig.suptitle(f"GE Lookback · ADC {ro_ch} · unweighted mean IQ")
+    fig.suptitle("GE Lookback · unweighted mean IQ")
     grid = fig.add_gridspec(2, 2)
     off.set_subplotspec(grid[0, 0])
     on = fig.add_subplot(grid[1, 0])
     plane = fig.add_subplot(grid[:, 1])
     clock = "Time from ADC start (µs)"
+    # A principal-axis projection would hide the phase that sets the complex weights.
     traces = []
     for ax, label in ((off, "π off"), (on, "π on")):
         ax.set(title=label, xlabel=clock, ylabel="Mean IQ (a.u.)")
@@ -214,7 +234,7 @@ def _show_live(
             iq = np.stack((row.real, row.imag))
             iq[:, ~np.isfinite(row)] = np.nan
             artists.extend(trace.set(times, iq))
-        delta = np.asarray(data[1] - data[0], dtype=np.complex128)
+        delta = _on_minus_off(data)
         valid = np.isfinite(delta)
         delta[~valid] = complex(np.nan, np.nan)
         artists.extend(cloud.set(delta.real, delta.imag, colors=times))
@@ -263,8 +283,7 @@ def _plot_fit(
         ax.plot(times, measured, ".", markersize=4, label="Measured")
         ax.plot(grid * times[-1], model, label="Cubic fit")
         ax.axvline(result.ro_length, color="0.3", linestyle="--", label="Window end")
-        ax.set_ylabel(f"{label} (a.u.)")
-    magnitude.set_xlabel(clock)
+        ax.set(xlabel=clock, ylabel=f"{label} (a.u.)")
     handles, labels = real.get_legend_handles_labels()
     fig.legend(handles, labels, loc="outside lower center", ncols=3)
 
@@ -273,7 +292,7 @@ def _plot_window(
     weights: Axes,
     rate: Axes,
     result: GELookbackAnalysis,
-    mu: NDArray[np.complex128],
+    uniform_snr: NDArray[np.float64],
     energy: NDArray[np.float64],
 ) -> None:
     """Show exactly the active weight samples and compare model SNR rates at each duration."""
@@ -294,13 +313,10 @@ def _plot_window(
         title=f"Window = {result.ro_length:.6g} µs · {result.n_samples} samples",
     )
 
-    counts = np.arange(1, len(mu) + 1)
-    duration = counts * result.sample_interval
+    duration = np.arange(1, result.total_samples + 1) * result.sample_interval
     reference = np.sqrt(energy[-1] * duration)
     rate.plot(duration, np.sqrt(energy) / reference, label="Matched")
-    rate.plot(
-        duration, np.abs(np.cumsum(mu)) / np.sqrt(counts) / reference, label="Uniform"
-    )
+    rate.plot(duration, uniform_snr / reference, label="Uniform")
     rate.set(
         xlabel="ADC window duration T (µs)",
         ylabel="Relative SNR / √T (µs⁻¹ᐟ²)",
@@ -357,28 +373,57 @@ class GELookbackCfg(ConfigBase):
     ]
 
 
+_PREPARATIONS = (0, 1)
+
+
+def _restore_traces(data: GroupedLoadData[GELookbackCfg]) -> GELookbackResult:
+    """Reject reordered or mislabeled rows before discarding the fixed axis."""
+    traces = data.variable("data")
+    times, prepared = traces.axes
+    if not np.array_equal(prepared, _PREPARATIONS):
+        raise ValueError("Prepared State must be [0, 1] (π off, π on).")
+    return GELookbackResult(times=times, signals=traces.z)
+
+
 class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
     """Measure the complex readout response with the qubit π pulse off and on."""
 
     Options: ClassVar[type[GELookbackAnalyzeOptions]] = GELookbackAnalyzeOptions
-    AXES_SPEC: ClassVar[AxesSpec[GELookbackResult, GELookbackCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("times", label="Time", unit="s", scale=1e-6),
-            AxesSpec.Axis(
-                values=(0, 1), label="Prepared State", unit="", dtype=np.int64
+    # A grouped builder can check the saved preparation coordinates before Load.
+    AXES_SPEC: ClassVar[GroupedAxesSpec[GELookbackResult, GELookbackCfg]] = (
+        GroupedAxesSpec(
+            variables=(
+                VariableSpec(
+                    variable="data",
+                    axes=(
+                        VariableAxisSpec(
+                            field_name="times", label="Time", unit="s", scale=1e-6
+                        ),
+                        VariableAxisSpec(
+                            values=_PREPARATIONS,
+                            label="Prepared State",
+                            unit="",
+                            dtype=np.int64,
+                        ),
+                    ),
+                    z=VariableZSpec(
+                        "signals", label="Signal", unit="a.u.", dtype=np.complex128
+                    ),
+                ),
             ),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-        result_type=GELookbackResult,
-        cfg_type=GELookbackCfg,
-        cfg_schema_version="3.0",
-        tag="twotone/ge/ro_optimize/weights",
+            result_builder=_restore_traces,
+            result_type=GELookbackResult,
+            cfg_type=GELookbackCfg,
+            cfg_schema_version="3.0",
+            tag="twotone/ge/ro_optimize/weights",
+        )
     )
 
     def run(self, cfg: GELookbackCfg, *, context: RunContext) -> GELookbackResult:
         """Reset if selected, omit or play Xπ, then average one ADC window per shot.
 
-        Return unsmoothed π-off and π-on IQ on the same ADC-relative time axis.
+        Return π-off and π-on IQ on the same ADC-relative time axis, without
+        smoothing or ADC offset subtraction.
         Active weights or invalid single-window acquisition fail; stopping leaves
         incomplete preparations as NaN, not calibration data.
         """
@@ -403,7 +448,7 @@ class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
             raise ValueError("The two preparations require identical ADC sample times.")
 
         # 2. Keep both preparations beside their time-colored difference.
-        update = _show_live(context.plots, times, cfg.readout.ro_ch)
+        update = _show_live(context.plots, times)
 
         # 3. Take one continuous decimated trace per preparation, never stitch windows.
         buffer = SignalBuffer((2, len(times)), on_update=update)
@@ -413,6 +458,7 @@ class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
                     program,
                     context.soc,
                     rounds=cfg.rounds,
+                    remove_offset=False,
                     options=RunOptions(on_stop=sched.set_stop),
                 )
                 if sched.is_stop():
@@ -440,7 +486,7 @@ class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
         grid = np.linspace(0, 1, len(times))
         limit = min(64, len(times) - 1)
         if options.n_basis:
-            if not 4 <= options.n_basis <= limit:
+            if options.n_basis > limit:
                 raise ValueError(
                     f"Use 0 (Auto) or 4 to {limit} spline bases for this trace."
                 )
@@ -451,7 +497,9 @@ class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
                 (_fit_spline(grid, delta, k) for k in candidates),
                 key=lambda pair: pair[1],
             )
-        mu = fit(grid)
+        # Constants project exactly onto every spline space. QR roundoff can
+        # otherwise shift a constant trace's exact crossing by one sample.
+        mu = delta if np.all(delta == delta[0]) else fit(grid)
 
         # 2. Choose by SNR, not SNR per square root of duration.
         energy = np.cumsum(np.abs(mu) ** 2)
@@ -462,14 +510,15 @@ class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
                 "No resolved difference energy in the selected spline fit."
             )
         target = options.snr_fraction**2 * energy[-1]
-        # QR and summation can put an exact crossing a few ulps below the target.
-        # At 100% retain even a small resolved tail.
-        if options.snr_fraction < 1:
-            target *= 1 - 32 * np.finfo(float).eps
         n = int(np.searchsorted(energy, target)) + 1
         dt = float(times[1])
         matched = np.sqrt(energy[n - 1])
-        uniform = abs(np.sum(mu[:n])) / np.sqrt(n)
+        cumulative_iq = np.cumsum(mu)
+        # The fit includes a constant, so residuals sum to zero. Use the data
+        # sum at the full window to avoid QR noise masking exact cancellation.
+        cumulative_iq[-1] = np.sum(delta)
+        uniform_snr = np.abs(cumulative_iq) / np.sqrt(np.arange(1, len(mu) + 1))
+        uniform = uniform_snr[n - 1]
         result = GELookbackAnalysis(
             mode="Manual" if options.n_basis else "Auto",
             n_basis=len(fit.c),
@@ -478,7 +527,7 @@ class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
             ro_length=n * dt,
             retained_fraction=float(matched / np.sqrt(energy[-1])),
             improvement_pct=float(100 * (matched / uniform - 1))
-            if uniform > n * np.finfo(float).eps * matched
+            if uniform > 0
             else None,
             bandwidth_mhz=_half_power_mhz(grid, fit, dt),
             gcv=gcv,
@@ -492,5 +541,5 @@ class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
         fig, _ = plots.subplots(3, 2, num="fit", figsize=(12, 9), layout="constrained")
         real, iq, imag, weights, magnitude, rate = fig.axes
         _plot_fit((real, imag, magnitude), iq, times, delta, fit, result)
-        _plot_window(weights, rate, result, mu, energy)
+        _plot_window(weights, rate, result, uniform_snr, energy)
         return result

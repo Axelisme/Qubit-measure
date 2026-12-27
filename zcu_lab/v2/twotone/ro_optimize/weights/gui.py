@@ -89,14 +89,10 @@ def _writeback(
         )
     except LibraryFormatError:
         raise  # The draft owner keeps the analysis and displays the format error.
-    except (
-        ModuleSlotError,
-        ContextSourceUnavailableError,
-        InvalidInputError,
-        ValueError,
-        KeyError,
-        OSError,
-    ) as exc:
+    except (OSError, ContextSourceUnavailableError):
+        logger.exception("GE Lookback writeback failed to read the captured readout")
+        return []
+    except (ModuleSlotError, InvalidInputError, ValueError, KeyError) as exc:
         logger.info("GE Lookback writeback skipped: %s", exc)
         return []
 
