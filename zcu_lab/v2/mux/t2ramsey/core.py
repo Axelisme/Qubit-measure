@@ -412,7 +412,7 @@ class MuxT2RamseyExp(Experiment[MuxCoherenceResult, MuxT2RamseyCfg]):
             readout_module = MuxReadout("readout", readout)
             builder.emit(readout_module)
 
-            # One summed acquisition supplies the IQ mean and shot SEM.
+            # One reduced acquisition supplies the IQ mean and shot SEM.
             prog = builder.build()
             _ = run_acquire_reduced(
                 sched,

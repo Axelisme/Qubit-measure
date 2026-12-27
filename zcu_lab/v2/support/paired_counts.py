@@ -1,4 +1,4 @@
-"""Joint g/e/other count reductions for two-qubit summed acquisition.
+"""Joint g/e/other count reductions for two-qubit reduced acquisition.
 
 All inputs are float64 arrays with arbitrary leading scan dimensions. Terminal
 counts end in Qubit1 then Qubit2 (3, 3). Heralded counts add herald Qubit1

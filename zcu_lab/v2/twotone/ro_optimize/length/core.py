@@ -152,7 +152,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         Return lengths in us and moment-based SNR shaped (Nlength,), optionally
         reduced by skew_penalty. Both live and saved scores use only complete
         sweeps; before the first complete sweep every score is NaN.
-        acquire_kwargs is forwarded to each summed acquisition.
+        acquire_kwargs is forwarded to each run_acquire_reduced call.
         """
         # 1. Quantize the log-spaced windows independently on the ADC clock.
         soc, soccfg = context.soc, context.soccfg

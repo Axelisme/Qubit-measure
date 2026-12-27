@@ -163,7 +163,7 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
         Return frequencies in MHz, gains in a.u. within [-1, 1] and moment-based SNR
         shaped (Nfreq, Ngain), optionally reduced by skew_penalty for distorted
         IQ distributions. This score is not assignment fidelity.
-        acquire_kwargs is forwarded to summed acquisition.
+        acquire_kwargs is forwarded to run_acquire_reduced.
         """
         # 1. Prepare both readout axes on the pulse generator's hardware grid.
         soc, soccfg = context.soc, context.soccfg

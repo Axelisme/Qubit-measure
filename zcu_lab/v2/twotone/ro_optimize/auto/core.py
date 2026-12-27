@@ -213,7 +213,7 @@ class AutoOptExp(Experiment[data.AutoOptResult, data.AutoOptCfg]):
         coordinates are blank, the coarse look chooses the starting point.
         Prepare g/e with optional reset and the configured π pulse. Resize the
         RF pulse with the ADC window, preserving their original length difference.
-        Forward native acquire_kwargs to summed acquisition. Do not pass the
+        Forward native acquire_kwargs to run_acquire_reduced. Do not pass the
         reserved keys program, soc, reducer, rounds, options, progress,
         round_hook, or cancel_flag. Build and acquire failures propagate. On
         Stop, discard the interrupted length and keep finished programs and

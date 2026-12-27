@@ -153,7 +153,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         returned frequencies are absolute RF.
         skew_penalty optionally reduces scores for distorted IQ distributions.
         This score is not assignment fidelity. acquire_kwargs is forwarded
-        to summed acquisition.
+        to run_acquire_reduced.
         """
         # 1. Quantize absolute RF on the common generator/ADC grid, including mixer.
         soc, soccfg = context.soc, context.soccfg

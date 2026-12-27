@@ -367,7 +367,7 @@ class MuxT2EchoExp(Experiment[MuxCoherenceResult, MuxT2EchoCfg]):
             readout_module = MuxReadout("readout", readout)
             builder.emit(readout_module)
 
-            # One summed acquisition supplies the IQ mean and shot SEM (and the Stop check).
+            # One reduced acquisition supplies the IQ mean and shot SEM (and the Stop check).
             prog = builder.build()
             _ = run_acquire_reduced(
                 sched,

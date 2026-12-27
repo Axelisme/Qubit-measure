@@ -189,7 +189,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         and R2 positions, including the same R1-to-R2 trigger interval.
         Live shows the R1-on, middle-I preparation mean-IQ difference magnitude
         with first-order shot SEM bars where available. cfg is not mutated.
-        acquire_kwargs is forwarded to summed acquisition.
+        acquire_kwargs is forwarded to run_acquire_reduced.
         """
         # 1. Quantize readout gains for paired-read separation and QND characterization.
         gains = sweep2array(
