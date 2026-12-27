@@ -83,6 +83,12 @@ Freq、FreqGain、Length、Power 的 adapter 將 cfg 與 Result 配成 RunRecord
 
 [GE Lookback](ro_optimize/weights/guide.md) 在固定的 RF 條件下量測 π off／on 的平均 IQ。它以 ADC 窗起點為時間零點。載入後即使缺少 cfg，也能用保存的時基和兩條 trace 重算權重預覽。
 
+使用者 2026-12-27 裁定，以下規則只適用於 GE Lookback 第一版：
+
+- **擷取與擬合。** 每種準備各用一個連續 ADC 窗。超過單窗容量就報錯，不跨次觸發拼接，以免引入時間對齊誤差和漂移。每條 trace 有 N 點時，自動和手動擬合都使用 4 到 `min(64, N−1)` 個基底。基底數小於 N 才能計算 GCV。上限 64 讓分析摘要能保存重建權重所需的複數係數。
+- **Analyze。** 只開放 `snr_fraction` 和 `n_basis`，讓操作員用同一份資料比較選窗門檻與擬合結果。實測差分不做平滑，因為平滑後的相鄰點共用樣本，容易讓隨機雜訊看起來像可重現的訊號。
+- **Live。** 兩種準備都有資料後，才在 IQ 平面即時顯示未平滑的平均 IQ 差分 Δs（π on 減 π off）。以 ADC 取樣時間標色，讓操作員在取數途中就能看出兩條 trace 在哪些時段分開。
+
 ## 讀出寫回
 
 twotone `ro_optimize/length` 的 GUI analyze param 對外命名為 `duration_t0`，表示
