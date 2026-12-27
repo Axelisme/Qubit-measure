@@ -6,7 +6,13 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from zcu_tools.experiment.scope import Scope
-from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    Schedule,
+    SignalBuffer,
+    run_acquire,
+    run_acquire_decimated,
+    run_acquire_reduced,
+)
 from zcu_tools.program.v2 import TimelineBuilder
 from zcu_tools.program.v2.modules.readout import PulseReadout, PulseReadoutCfg
 from zcu_tools.program.v2.modules.waveform import ConstWaveformCfg
@@ -76,8 +82,8 @@ def test_cfg_optional_schedule_acquires_into_root_scan_and_child_buffers(
                 update_interval=None,
             )
         if target == "root":
-            result = schedule.run_acquire_summed(
-                program, soc, rounds=2, reducer=SumRounds(_sum_iq)
+            result = run_acquire_reduced(
+                schedule, program, soc, rounds=2, reducer=SumRounds(_sum_iq)
             )
             np.testing.assert_array_equal(result, [12.0, 16.0])
         else:
@@ -85,8 +91,8 @@ def test_cfg_optional_schedule_acquires_into_root_scan_and_child_buffers(
                 if target == "child":
                     step = step.child(0)
                     step.buffer((2,), dtype=np.float64)
-                result = step.run_acquire_summed(
-                    program, soc, rounds=2, reducer=SumRounds(_sum_iq)
+                result = run_acquire_reduced(
+                    step, program, soc, rounds=2, reducer=SumRounds(_sum_iq)
                 )
                 np.testing.assert_array_equal(result, [12.0, 16.0])
         assert schedule.outcome.status == "completed"
@@ -99,7 +105,7 @@ def test_cfg_optional_schedule_acquires_into_root_scan_and_child_buffers(
 
 
 @pytest.mark.parametrize("source", ["handwritten", "builder"])
-@pytest.mark.parametrize("mode", ["integrated", "summed", "decimated"])
+@pytest.mark.parametrize("mode", ["integrated", "reduced", "decimated"])
 def test_timeline_acquires_through_schedule_and_real_qick_pipeline(
     monkeypatch: pytest.MonkeyPatch,
     mode: str,
@@ -123,8 +129,8 @@ def test_timeline_acquires_through_schedule_and_real_qick_pipeline(
 
     monkeypatch.setattr(soc, "poll_data", poll)
     monkeypatch.setattr(soc, "get_decimated", decimated)
-    shape = (2, samples) if mode == "decimated" else (2,) if mode == "summed" else ()
-    dtype = np.float64 if mode == "summed" else np.complex128
+    shape = (2, samples) if mode == "decimated" else (2,) if mode == "reduced" else ()
+    dtype = np.float64 if mode == "reduced" else np.complex128
     updates = []
     buffer = SignalBuffer(
         shape,
@@ -135,15 +141,15 @@ def test_timeline_acquires_through_schedule_and_real_qick_pipeline(
     expected = np.full(shape, np.nan, dtype=dtype)
     with Schedule(buffer, scope=Scope("run")) as schedule:
         if mode == "integrated":
-            result = schedule.run_acquire(program, soc, rounds=2)
+            result = run_acquire(schedule, program, soc, rounds=2)
             expected = np.array(3 + 4j)
-        elif mode == "summed":
-            result = schedule.run_acquire_summed(
-                program, soc, rounds=2, reducer=SumRounds(_sum_iq)
+        elif mode == "reduced":
+            result = run_acquire_reduced(
+                schedule, program, soc, rounds=2, reducer=SumRounds(_sum_iq)
             )
             expected = np.array([12.0, 16.0])
         else:
-            result = schedule.run_acquire_decimated(program, soc, rounds=2)
+            result = run_acquire_decimated(schedule, program, soc, rounds=2)
             expected = np.full((2, samples), 3 + 4j)
         np.testing.assert_array_equal(result, expected)
         assert np.shares_memory(result, buffer.array)

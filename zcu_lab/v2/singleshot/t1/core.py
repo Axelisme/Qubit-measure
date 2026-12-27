@@ -23,6 +23,7 @@ from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.v2.runtime import run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.t1_sampling import materialize_nonuniform_t1_delays
@@ -239,7 +240,8 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
             axis = Classify(
                 "readout",
             )
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 program,
                 context.soc,
                 reducer=shot_sums(program, [axis]),
@@ -278,7 +280,8 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
             axis = Classify(
                 "readout",
             )
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 program,
                 context.soc,
                 reducer=shot_sums(program, [axis]),

@@ -15,7 +15,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import round_zcu_time
 from zcu_tools.experiment.v2.utils.snr import snr_as_signal
@@ -152,7 +152,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         Return lengths in us and moment-based SNR shaped (Nlength,), optionally
         reduced by skew_penalty. Both live and saved scores use only complete
         sweeps; before the first complete sweep every score is NaN.
-        acquire_kwargs is forwarded to each summed acquisition.
+        acquire_kwargs is forwarded to each run_acquire_reduced call.
         """
         # 1. Quantize the log-spaced windows independently on the ADC clock.
         soc, soccfg = context.soc, context.soccfg
@@ -208,7 +208,8 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                 # Scan the same row slots each round. Never merge a partially replaced buffer.
                 for length, step in sched.scan("length", length_values):
                     program, reducer = prepare(length)
-                    step.run_acquire_summed(
+                    run_acquire_reduced(
+                        step,
                         program,
                         soc,
                         reducer=reducer,

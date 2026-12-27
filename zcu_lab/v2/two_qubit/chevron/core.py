@@ -33,7 +33,12 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -414,7 +419,8 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
                 prog = _build_program(
                     config, readout_cfg, reset_cfg, None, context.soccfg
                 )
-                sched.run_acquire_summed(
+                run_acquire_reduced(
+                    sched,
                     prog,
                     context.soc,
                     reducer=shot_sums(prog, classes),
@@ -432,7 +438,8 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
                 prog = _build_program(
                     config, readout_cfg, reset_cfg, duration, context.soccfg
                 )
-                step.run_acquire_summed(
+                run_acquire_reduced(
+                    step,
                     prog,
                     context.soc,
                     reducer=shot_sums(prog, classes),

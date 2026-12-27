@@ -18,6 +18,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.v2.runtime import run_acquire
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
@@ -408,7 +409,7 @@ class CKP_Exp(Experiment[CKP_Result, CKP_Cfg]):
             )
             builder.join("resonator", "qubit", into="default")
             builder.emit(Readout("readout", cfg.readout))
-            sched.run_acquire(builder.build(), soc, rounds=cfg.rounds)
+            run_acquire(sched, builder.build(), soc, rounds=cfg.rounds)
 
         return CKP_Result(
             res_freqs=res_freqs,

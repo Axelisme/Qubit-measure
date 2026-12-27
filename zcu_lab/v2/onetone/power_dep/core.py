@@ -16,7 +16,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
 from zcu_tools.experiment.v2.runtime.schedule import (
     Schedule,
     SignalBuffer,
@@ -348,7 +348,8 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
                 builder.emit(
                     PulseReadout("readout", cfg.readout, freq=freq, gain=step.value),
                 )
-                step.run_acquire(
+                run_acquire(
+                    step,
                     builder.build(),
                     soc,
                     options=RunOptions(

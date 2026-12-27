@@ -11,7 +11,7 @@ import pytest
 from numpy.typing import NDArray
 from zcu_tools.device import DeviceManager, FakeDevice
 from zcu_tools.experiment.scope import Scope
-from zcu_tools.experiment.v2.runtime import Schedule
+from zcu_tools.experiment.v2.runtime import Schedule, run_acquire_shots
 from zcu_tools.program import acquisition as program_acquisition
 from zcu_tools.program.v2.modules import Module
 from zcu_tools.program.v2.modules.delay import SoftDelay
@@ -328,7 +328,7 @@ def test_schedule_attributes_deferred_raw_to_its_acquire(
     program = telemetry_program
     program.acquire(env.soc, progress=False)
     with Schedule(scope=Scope("run")) as sched:
-        shots = sched.run_acquire_shots(program, env.soc)
+        shots = run_acquire_shots(sched, program, env.soc)
         assert shots is not None
         assert shots.shots[0].shape == (1, 2, 1, 2)
         program.get_raw()  # Reading the retained buffer must not publish again.
@@ -369,7 +369,7 @@ def test_schedule_does_not_publish_materialization_when_raw_source_fails(
         Schedule(scope=Scope("run")) as sched,
         pytest.raises(RuntimeError, match="deferred raw source failed"),
     ):
-        sched.run_acquire_shots(telemetry_program, soc)
+        run_acquire_shots(sched, telemetry_program, soc)
 
     assert not any(
         row.get("event") == "materialize" for row in _routing_records(tmp_path)
@@ -392,7 +392,7 @@ def test_schedule_does_not_publish_materialization_when_shot_result_construction
         Schedule(scope=Scope("run")) as sched,
         pytest.raises(MemoryError, match="shot result construction failed"),
     ):
-        sched.run_acquire_shots(telemetry_program, telemetry_environment.soc)
+        run_acquire_shots(sched, telemetry_program, telemetry_environment.soc)
 
     assert not any(
         row.get("event") == "materialize" for row in _routing_records(tmp_path)

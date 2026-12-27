@@ -18,7 +18,12 @@ from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     LogSweepCfg,
@@ -207,7 +212,8 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
                             builder.delay_by_timeline()
                             builder.delay_auto()
                         programs[length] = builder.build()
-                    step.run_acquire_summed(
+                    run_acquire_reduced(
+                        step,
                         programs[length],
                         context.soc,
                         rounds=1,

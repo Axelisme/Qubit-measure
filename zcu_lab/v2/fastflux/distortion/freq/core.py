@@ -14,6 +14,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment, config
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.v2.runtime import run_acquire
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
@@ -163,7 +164,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             builder.join("flux", "probe", "readout_wait", into="default")
             builder.emit(Readout("readout", cfg.readout))
             prog = builder.build()
-            sched.run_acquire(prog, soc, rounds=cfg.rounds)
+            run_acquire(sched, prog, soc, rounds=cfg.rounds)
 
         return FreqResult(lengths, freqs, signals_buffer.array)
 

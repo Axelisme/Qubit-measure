@@ -17,6 +17,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.v2.runtime import run_acquire
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
@@ -184,7 +185,7 @@ class ScanT1WithToneExp(Experiment[ScanT1WithToneResult, ScanT1WithToneCfg]):
                 )
                 builder.emit(Readout("readout", cfg.readout))
                 prog = builder.build()
-                step.run_acquire(prog, soc, rounds=cfg.rounds)
+                run_acquire(step, prog, soc, rounds=cfg.rounds)
 
         # 4. Preserve gain-major IQ averages and unfinished NaN slots.
         return ScanT1WithToneResult(

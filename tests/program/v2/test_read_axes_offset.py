@@ -67,11 +67,11 @@ def test_single_tone_mux_uses_compiled_pfb_offset(
     raw = np.array(raw_shots, dtype=np.int64) * length
     monkeypatch.setattr(soc, "poll_data", lambda: [(2, ([raw], {}))])
     reducer = shot_sums(program, (IQ("readout", offset_corrected=True),))
-    corrected = program.acquire_summed(soc, reducer=reducer, progress=False)
+    corrected = program.acquire_reduced(soc, reducer=reducer, progress=False)
     np.testing.assert_array_equal(corrected, [2, 4, 0, 10, -4, 8])
     default = shot_sums(program, (IQ("readout"),))
     np.testing.assert_array_equal(
-        program.acquire_summed(soc, reducer=default, progress=False), raw_moments
+        program.acquire_reduced(soc, reducer=default, progress=False), raw_moments
     )
 
 

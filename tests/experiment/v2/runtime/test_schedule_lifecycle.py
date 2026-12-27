@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from zcu_tools.experiment.scope import Scope
 from zcu_tools.experiment.stop_signal import StopSignal
+from zcu_tools.experiment.v2.runtime import run_acquire
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 
 from tests.experiment.v2.runtime._flow_fakes import FakeScalarProgram, RecordingBuffer
@@ -72,7 +73,7 @@ def test_schedule_operations_require_context():
     sched = Schedule(SignalBuffer((1,), dtype=np.float64), scope=Scope("run"))
 
     try:
-        sched.run_acquire(FakeScalarProgram("soccfg", modules=[], sweep=None), "soc")
+        run_acquire(sched, FakeScalarProgram("soccfg", modules=[], sweep=None), "soc")
     except RuntimeError as exc:
         assert "with Schedule" in str(exc)
     else:

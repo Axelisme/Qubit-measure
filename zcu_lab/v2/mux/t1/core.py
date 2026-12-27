@@ -161,7 +161,12 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.t1_sampling import materialize_nonuniform_t1_delays
 from zcu_tools.plotting.plots import Plots
@@ -646,7 +651,8 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
             builder.delay_by_timeline()
             builder.emit(MuxReadout("readout", readout))
             prog = builder.build()
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 prog,
                 context.soc,
                 rounds=cfg.rounds,
@@ -701,7 +707,8 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
             builder.emit(DelayAuto("t1_delay", t=delay))
             builder.emit(MuxReadout("readout", readout))
             prog = builder.build()
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 prog,
                 context.soc,
                 rounds=cfg.rounds,

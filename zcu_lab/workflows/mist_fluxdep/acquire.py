@@ -3,7 +3,7 @@
 from copy import deepcopy
 
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime.run_acquire import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.program.v2 import (
@@ -58,7 +58,8 @@ def run_mist(cfg: PowerDepCfg, *, context: RunContext, retry: int) -> PowerDepRe
         builder.emit(Pulse("init_pulse", cfg.init_pulse))
         builder.emit(Pulse("probe_pulse", cfg.probe_pulse, gain=gain))
         builder.emit(Readout("readout", cfg.readout))
-        sched.run_acquire(
+        run_acquire(
+            sched,
             builder.build(),
             soc,
             rounds=cfg.rounds,

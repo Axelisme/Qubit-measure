@@ -96,7 +96,7 @@ from zcu_tools.experiment.axes_spec import GroupedAxesSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.utils.sweep import make_sweep
-from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.experiment.v2.utils.round_zcu import round_zcu_gain, sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -448,7 +448,8 @@ class MuxAmpRabiExp(Experiment[MuxRabiResult, MuxAmpRabiCfg]):
                 scan.coordinates[row] = prog.get_pulse_param(
                     f"drive_{index}", "gain", as_array=True
                 )
-            _ = sched.run_acquire_summed(
+            _ = run_acquire_reduced(
+                sched,
                 prog,
                 context.soc,
                 rounds=cfg.rounds,

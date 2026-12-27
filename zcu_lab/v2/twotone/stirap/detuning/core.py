@@ -20,7 +20,7 @@ from zcu_tools.experiment.axes_spec import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -265,7 +265,8 @@ class StirapDetuningExp(Experiment[StirapDetuningResult, StirapDetuningCfg]):
             builder.join("stokes", "pump", into="default")
             builder.emit(PulseReadout("readout", cfg.readout))
             program = builder.build()
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 program,
                 context.soc,
                 reducer=shot_sums(program, [Classify("readout")]),

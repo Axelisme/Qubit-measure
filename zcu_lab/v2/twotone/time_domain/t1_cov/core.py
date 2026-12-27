@@ -27,6 +27,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.v2.runtime import run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.t1_sampling import materialize_nonuniform_t1_delays
@@ -211,7 +212,8 @@ class T1CovExp(Experiment[T1CovResult, T1CovCfg]):
         fig.show()
         buffer = SignalBuffer((len(times), 6, 6), dtype=np.float64, on_update=update)
         with Schedule(buffer, scope=context.scope) as sched:
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 prog,
                 context.soc,
                 rounds=cfg.rounds,

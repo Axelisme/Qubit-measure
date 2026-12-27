@@ -12,6 +12,7 @@ from zcu_tools.experiment.v2.runtime import (
     Schedule,
     ShotResult,
     SignalBuffer,
+    run_acquire_shots,
 )
 from zcu_tools.program.acquisition import (
     AcquisitionContractError,
@@ -88,8 +89,8 @@ def test_returns_retained_shots_without_a_slot_and_forwards_native_keywords(
         (step for _, step in sched.scan("point", [0])) if use_step else iter([sched])
     )
     for owner in owners:
-        result = owner.run_acquire_shots(
-            producer, soc, options=RunOptions(progress=True), soft_avgs=3
+        result = run_acquire_shots(
+            owner, producer, soc, options=RunOptions(progress=True), soft_avgs=3
         )
         assert result is producer.shots
         assert producer.calls == 1
@@ -110,8 +111,12 @@ def test_rejects_slot_policies_and_multiple_rounds_before_acquiring(
         stop_condition=(lambda: True) if invalid == "stop_condition" else None,
     )
     with pytest.raises(ValueError, match="rounds|convert|data stop"):
-        sched.run_acquire_shots(
-            producer, object(), options=options, rounds=2 if invalid == "rounds" else 1
+        run_acquire_shots(
+            sched,
+            producer,
+            object(),
+            options=options,
+            rounds=2 if invalid == "rounds" else 1,
         )
     assert producer.calls == 0
 
@@ -122,7 +127,7 @@ def test_missing_raw_buffer_fails_after_acquire_without_retry(
     _, sched, producer = active_run
     producer.shots = None
     with pytest.raises(RuntimeError, match="raw shot buffer"):
-        sched.run_acquire_shots(producer, object(), options=RunOptions(retry=2))
+        run_acquire_shots(sched, producer, object(), options=RunOptions(retry=2))
     assert producer.calls == 1
     assert sched.outcome.status == "completed"
 
@@ -152,8 +157,8 @@ def test_external_cancel_returns_none_after_scope_and_progress_cleanup(
     if partial_error:
         producer.errors = [StoppedPartialAcquireError("before completed round")]
     with use_pbar_factory(recording_pbar_factory(bars)):
-        result = sched.run_acquire_shots(
-            producer, object(), options=RunOptions(retry=2, on_stop=on_stop)
+        result = run_acquire_shots(
+            sched, producer, object(), options=RunOptions(retry=2, on_stop=on_stop)
         )
     assert result is None
     assert observed == [1]
@@ -163,7 +168,7 @@ def test_external_cancel_returns_none_after_scope_and_progress_cleanup(
     assert sched.outcome.status == ("stopped" if target == "schedule" else "completed")
     if target == "acquire":
         producer.action = None
-        assert sched.run_acquire_shots(producer, object()) is producer.shots
+        assert run_acquire_shots(sched, producer, object()) is producer.shots
         assert observed == [1]
         assert not sched.is_stop()
 
@@ -174,8 +179,11 @@ def test_pre_stopped_schedule_observes_once_without_acquiring(
     _, sched, producer = active_run
     observed: list[bool] = []
     sched.set_stop()
-    result = sched.run_acquire_shots(
-        producer, object(), options=RunOptions(on_stop=lambda: observed.append(True))
+    result = run_acquire_shots(
+        sched,
+        producer,
+        object(),
+        options=RunOptions(on_stop=lambda: observed.append(True)),
     )
     assert result is None
     assert observed == [True]
@@ -209,7 +217,8 @@ def test_progress_callback_failure_propagates_without_retry_or_failed_outcome(
             use_pbar_factory(lambda *args, **kwargs: bar),
             pytest.raises(error_type) as caught,
         ):
-            owner.run_acquire_shots(
+            run_acquire_shots(
+                owner,
                 producer,
                 object(),
                 options=RunOptions(retry=2, on_stop=lambda: observed.append(True)),
@@ -246,7 +255,7 @@ def test_producer_errors_use_explicit_retry_budget(
     )
     if retry:
         assert (
-            sched.run_acquire_shots(producer, object(), options=options)
+            run_acquire_shots(sched, producer, object(), options=options)
             is producer.shots
         )
         assert producer.calls == 2
@@ -254,7 +263,7 @@ def test_producer_errors_use_explicit_retry_budget(
         assert ("shot_overrun" if overrun else "RuntimeError") in caplog.text
     else:
         with pytest.raises(type(cause)) as caught:
-            sched.run_acquire_shots(producer, object(), options=options)
+            run_acquire_shots(sched, producer, object(), options=options)
         assert caught.value is cause
         assert producer.calls == 1
         assert sched.outcome.status == "failed"
@@ -276,7 +285,8 @@ def test_unrequested_partial_error_and_keyboard_interrupt_propagate_unchanged(
     producer.errors = [cause]
     observed: list[bool] = []
     with pytest.raises(type(cause)) as caught:
-        sched.run_acquire_shots(
+        run_acquire_shots(
+            sched,
             producer,
             object(),
             options=RunOptions(
@@ -302,7 +312,7 @@ def test_concurrent_schedule_stop_does_not_suppress_producer_failure(
 
     producer.action = cancel
     with pytest.raises(RuntimeError) as caught:
-        sched.run_acquire_shots(producer, object(), options=RunOptions(retry=2))
+        run_acquire_shots(sched, producer, object(), options=RunOptions(retry=2))
     assert caught.value is cause
     assert producer.calls == 1
     assert sched.outcome.status == "stopped"
@@ -315,6 +325,6 @@ def test_raw_shots_leave_an_existing_slot_and_live_updates_untouched() -> None:
     updates.clear()
     with Schedule(buffer, scope=Scope("run")) as sched:
         producer = ShotProducer()
-        assert sched.run_acquire_shots(producer, object()) is producer.shots
+        assert run_acquire_shots(sched, producer, object()) is producer.shots
         np.testing.assert_array_equal(buffer.data, [99.0])
         assert updates == []

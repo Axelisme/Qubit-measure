@@ -20,7 +20,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
@@ -189,7 +189,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         and R2 positions, including the same R1-to-R2 trigger interval.
         Live shows the R1-on, middle-I preparation mean-IQ difference magnitude
         with first-order shot SEM bars where available. cfg is not mutated.
-        acquire_kwargs is forwarded to summed acquisition.
+        acquire_kwargs is forwarded to run_acquire_reduced.
         """
         # 1. Quantize readout gains for paired-read separation and QND characterization.
         gains = sweep2array(
@@ -238,7 +238,8 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
                         builder.emit(r2)
             prog = builder.build()
             reducer = shot_sums(prog, [IQ("r1"), IQ("r2")])
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 prog,
                 context.soc,
                 rounds=cfg.rounds,

@@ -29,7 +29,12 @@ from zcu_tools.experiment.utils.single_shot.ge import (
     plot_ge_iq_density,
     singleshot_ge_analysis,
 )
-from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_shots,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, Reset, TimelineBuilder
 from zcu_tools.program.v2.modules import MuxReadout
@@ -366,8 +371,8 @@ class SingleshotGEExp(Experiment[SingleshotGEResult, SingleshotGECfg]):
                 builder.join("qubit1", "qubit2", into="default")
                 builder.emit(readout)
                 program = builder.build()
-                acquired = step.run_acquire_shots(
-                    program, context.soc, options=RunOptions(progress=True)
+                acquired = run_acquire_shots(
+                    step, program, context.soc, options=RunOptions(progress=True)
                 )
                 if acquired is None:
                     break

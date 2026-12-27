@@ -14,7 +14,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment, config
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_as_signal
@@ -153,7 +153,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         returned frequencies are absolute RF.
         skew_penalty optionally reduces scores for distorted IQ distributions.
         This score is not assignment fidelity. acquire_kwargs is forwarded
-        to summed acquisition.
+        to run_acquire_reduced.
         """
         # 1. Quantize absolute RF on the common generator/ADC grid, including mixer.
         soc, soccfg = context.soc, context.soccfg
@@ -213,7 +213,8 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
                 builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
             builder.emit(Readout("readout", cfg.readout))
             program = builder.build()
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 program,
                 soc,
                 reducer=shot_sums(program, [IQ("readout", order=3)]),

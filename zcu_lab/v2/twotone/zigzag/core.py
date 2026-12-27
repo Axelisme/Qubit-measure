@@ -22,6 +22,7 @@ from zcu_tools.experiment import (
     VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
+from zcu_tools.experiment.v2.runtime import run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -232,7 +233,8 @@ class ZigZagExp(Experiment[ZigZagResult, ZigZagCfg]):
                 builder.delay_by_timeline()
             builder.emit(Readout("readout", cfg.readout))
             prog = builder.build()
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 prog,
                 soc,
                 rounds=cfg.rounds,

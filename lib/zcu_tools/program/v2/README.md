@@ -88,7 +88,7 @@ builder.emit(PulseReadout("readout", readout_cfg, freq=freq, gain=gain))
 
 ### Mux IQ sums
 
-**規則。** 在建置 `MuxReadout` 前依需要的順序選 active tones，build 後把 [`mux_iq_sums(prog, read)`](mux_iq.py) 傳給 `acquire_summed`。每 tone 的六矩從同批已完成的校正 shots 計算，讓平均與其線性投影 SEM 共用一份資料。輸出 `(*point_dims, tones, 6)` 跟 cfg tone 順序，不按 ADC 編號排序。每個 tone 只做一次無條件積分；拒絕額外 ADC、edge counting 和 shot mask，不算跨 tone 外積。各 ADC 的積分長度和當輪 offset 見 reducer 的 docstring。模擬用[同輪 required raw](simulation/README.md#raw-materialization)，不從第二批 shots 配 compact mean，也不要求兩條路徑用同 seed 得到相同 IQ。
+**規則。** 在建置 `MuxReadout` 前依需要的順序選 active tones，build 後把 [`mux_iq_sums(prog, read)`](mux_iq.py) 傳給 `acquire_reduced`。每 tone 的六矩從同批已完成的校正 shots 計算，讓平均與其線性投影 SEM 共用一份資料。輸出 `(*point_dims, tones, 6)` 跟 cfg tone 順序，不按 ADC 編號排序。每個 tone 只做一次無條件積分；拒絕額外 ADC、edge counting 和 shot mask，不算跨 tone 外積。各 ADC 的積分長度和當輪 offset 見 reducer 的 docstring。模擬用[同輪 required raw](simulation/README.md#raw-materialization)，不從第二批 shots 配 compact mean，也不要求兩條路徑用同 seed 得到相同 IQ。
 
 **依據。** 使用者 2026-11-22 裁定點平均要呈現其不確定度，2026-11-23 覆核採用同批逐 tone 校正矩的方案。[Mux 逐 tone 校正 IQ 矩與 R11](../../../../docs/discussions/2026-11-22-mux-iq-moments-and-r11.md) 記的是覆核前的方案與取捨。公式見[逐點 shot SEM](../../analysis/README.md#逐點-shot-sem)。
 

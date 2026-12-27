@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from zcu_tools import experiment
-from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 
 if TYPE_CHECKING:
     from zcu_tools.experiment import Scope
@@ -220,9 +220,9 @@ def test_schedule_scope_and_acquire_cancel_preserve_next_acquisition() -> None:
     program = Program()
     with Schedule(SignalBuffer(1), scope=root, name="readout") as schedule:
         assert schedule.scope.live_paths == ["run/schedule:readout#1"]
-        schedule.run_acquire(program, object())
+        run_acquire(schedule, program, object())
         assert not schedule.scope.cancelled
-        schedule.run_acquire(program, object())
+        run_acquire(schedule, program, object())
         assert schedule.data[0] == 2.0
     assert root.live_paths == ["run"]
     assert not root.cancelled

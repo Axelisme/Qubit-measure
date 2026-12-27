@@ -28,7 +28,7 @@ from zcu_tools.experiment.utils.single_shot.ge import (
     plot_ge_iq_density,
     singleshot_ge_analysis,
 )
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_shots
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, PulseReadout, Reset, TimelineBuilder
@@ -315,8 +315,8 @@ class GE_Exp(Experiment[GE_Result, GE_Cfg]):
                 program = builder.build()
 
                 # Store each cloud independently, preserving every complex shot.
-                shots = step.run_acquire_shots(
-                    program, soc, options=RunOptions(progress=True)
+                shots = run_acquire_shots(
+                    step, program, soc, options=RunOptions(progress=True)
                 )
                 if shots is None:
                     break

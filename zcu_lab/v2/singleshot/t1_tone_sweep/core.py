@@ -18,7 +18,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import AxesSpec, Axis, Experiment
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.t1_sampling import (
@@ -533,7 +533,8 @@ class T1WithToneSweepBase[CfgT: T1WithToneSweepCommonCfg](
                 )
                 builder.emit(Readout("readout", cfg.readout))
                 program = builder.build()
-                step.run_acquire_summed(
+                run_acquire_reduced(
+                    step,
                     program,
                     soc,
                     options=RunOptions(retry=cfg.acquire_retry),

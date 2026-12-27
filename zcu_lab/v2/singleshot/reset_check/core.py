@@ -17,6 +17,7 @@ from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.v2.runtime import run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
@@ -250,7 +251,8 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
 
             # 4. Retain cumulative class counts, including completed partial rounds.
             program = builder.build()
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 program,
                 soc,
                 reducer=shot_sums(program, [axis]),

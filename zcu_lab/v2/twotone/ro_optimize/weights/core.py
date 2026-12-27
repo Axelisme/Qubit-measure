@@ -25,7 +25,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_decimated
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, PulseReadout, Reset, TimelineBuilder
@@ -454,7 +454,8 @@ class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
         buffer = SignalBuffer((2, len(times)), on_update=update)
         with Schedule(buffer, scope=context.scope) as sched:
             for program, step in sched.scan("Preparation", programs):
-                step.run_acquire_decimated(
+                run_acquire_decimated(
+                    step,
                     program,
                     context.soc,
                     rounds=cfg.rounds,

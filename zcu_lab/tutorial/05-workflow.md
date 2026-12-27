@@ -19,7 +19,12 @@ from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.run_core import run_core
 from zcu_tools.experiment.scope import Scope
-from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
 from zcu_tools.experiment.workflows import Completed
@@ -45,8 +50,8 @@ def acquire(cfg: T1Cfg, *, context: RunContext) -> T1Result:
         builder.delay_by_timeline()
         builder.emit(Readout("readout", cfg.readout))
         program = builder.build()
-        sched.run_acquire(
-            program, context.soc, rounds=cfg.rounds,
+        run_acquire(
+            sched, program, context.soc, rounds=cfg.rounds,
             options=RunOptions(
                 stop_condition=snr_checker(
                     signals.at(), cfg.earlystop_snr, lambda iq: rotate2real(iq).real

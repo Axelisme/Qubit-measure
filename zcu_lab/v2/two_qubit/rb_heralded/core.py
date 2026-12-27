@@ -34,7 +34,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     Classify,
@@ -545,7 +545,8 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
         with Schedule(buffer, scope=context.scope) as sched:
             for seed_programs, seed_step in sched.scan("seed", programs):
                 for program, arm_step in seed_step.scan("arm", seed_programs):
-                    arm_step.run_acquire_summed(
+                    run_acquire_reduced(
+                        arm_step,
                         program,
                         context.soc,
                         reducer=shot_sums(program, classes),

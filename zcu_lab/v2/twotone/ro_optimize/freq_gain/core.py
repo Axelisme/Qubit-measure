@@ -13,7 +13,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment, config
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_as_signal
@@ -163,7 +163,7 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
         Return frequencies in MHz, gains in a.u. within [-1, 1] and moment-based SNR
         shaped (Nfreq, Ngain), optionally reduced by skew_penalty for distorted
         IQ distributions. This score is not assignment fidelity.
-        acquire_kwargs is forwarded to summed acquisition.
+        acquire_kwargs is forwarded to run_acquire_reduced.
         """
         # 1. Prepare both readout axes on the pulse generator's hardware grid.
         soc, soccfg = context.soc, context.soccfg
@@ -225,7 +225,8 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
                 builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
             builder.emit(Readout("readout", cfg.readout))
             program = builder.build()
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 program,
                 soc,
                 reducer=shot_sums(program, [IQ("readout", order=3)]),

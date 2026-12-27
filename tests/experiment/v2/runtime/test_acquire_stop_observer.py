@@ -12,6 +12,9 @@ from zcu_tools.experiment.v2.runtime import (
     RunOptions,
     Schedule,
     SignalBuffer,
+    run_acquire,
+    run_acquire_decimated,
+    run_acquire_reduced,
 )
 from zcu_tools.program.acquisition import (
     CancelFlagProtocol,
@@ -29,12 +32,12 @@ from tests.program._shot_reduction import SumRounds
 Entry = Literal[
     "direct",
     "direct_decimated",
-    "direct_summed",
+    "direct_reduced",
 ]
 ENTRIES: tuple[Entry, ...] = (
     "direct",
     "direct_decimated",
-    "direct_summed",
+    "direct_reduced",
 )
 
 
@@ -77,7 +80,7 @@ class Producer:
 
     acquire_decimated = acquire
 
-    def acquire_summed[State](
+    def acquire_reduced[State](
         self,
         soc: object,
         *,
@@ -105,14 +108,15 @@ def run_entry(
     convert: Callable[[NDArray[np.float64]], NDArray[np.float64]] = lambda raw: raw,
 ) -> NDArray[np.float64]:
     """Exercise either public options family through its acquisition entry."""
-    if entry == "direct_summed":
+    if entry == "direct_reduced":
         direct_sums = RunOptions(
             retry=options.retry,
             converter=convert,
             stop_condition=options.stop_condition,
             on_stop=options.on_stop,
         )
-        return sched.run_acquire_summed(
+        return run_acquire_reduced(
+            sched,
             producer,
             object(),
             reducer=SumRounds(lambda iq: iq[0]),
@@ -125,12 +129,8 @@ def run_entry(
         stop_condition=options.stop_condition,
         on_stop=options.on_stop,
     )
-    method = (
-        sched.run_acquire_decimated
-        if entry == "direct_decimated"
-        else sched.run_acquire
-    )
-    return method(producer, object(), rounds=2, options=direct)
+    method = run_acquire_decimated if entry == "direct_decimated" else run_acquire
+    return method(sched, producer, object(), rounds=2, options=direct)
 
 
 @pytest.mark.parametrize("entry", ENTRIES)
@@ -185,19 +185,20 @@ def test_external_stop_observer_runs_after_cleanup_once_and_isolates_next_acquir
     assert not root.stop.is_set()
 
 
-@pytest.mark.parametrize("mode", ["integrated", "decimated", "summed"])
+@pytest.mark.parametrize("mode", ["integrated", "decimated", "reduced"])
 def test_reusing_run_options_does_not_replay_previous_stop(mode: str) -> None:
     root = Scope("run")
     producer = Producer(root, "finite")
     observed: list[bool] = []
     with Schedule(SignalBuffer((1,), dtype=np.float64), scope=root) as sched:
-        if mode == "summed":
+        if mode == "reduced":
             sums_options: RunOptions[NDArray[np.float64]] = RunOptions(
                 on_stop=lambda: observed.append(True)
             )
 
             def run() -> NDArray[np.float64]:
-                return sched.run_acquire_summed(
+                return run_acquire_reduced(
+                    sched,
                     producer,
                     object(),
                     reducer=SumRounds(lambda iq: iq[0]),
@@ -208,14 +209,10 @@ def test_reusing_run_options_does_not_replay_previous_stop(mode: str) -> None:
             iq_options: RunOptions[list[NDArray[np.float64]]] = RunOptions(
                 converter=lambda raw: raw[0], on_stop=lambda: observed.append(True)
             )
-            method = (
-                sched.run_acquire_decimated
-                if mode == "decimated"
-                else sched.run_acquire
-            )
+            method = run_acquire_decimated if mode == "decimated" else run_acquire
 
             def run() -> NDArray[np.float64]:
-                return method(producer, object(), rounds=2, options=iq_options)
+                return method(sched, producer, object(), rounds=2, options=iq_options)
 
         np.testing.assert_array_equal(run(), [7.0])
         assert observed == [True]

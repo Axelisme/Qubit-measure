@@ -9,7 +9,13 @@ from zcu_tools.experiment.v2.runtime.result_tree import (
     ResultTree,
     ResultUpdateEvent,
 )
-from zcu_tools.experiment.v2.runtime.run_acquire import RunOptions
+from zcu_tools.experiment.v2.runtime.run_acquisition import (
+    RunOptions,
+    run_acquire,
+    run_acquire_decimated,
+    run_acquire_reduced,
+    run_acquire_shots,
+)
 from zcu_tools.experiment.v2.runtime.schedule import (
     BufferProtocol,
     RunStatus,
@@ -36,4 +42,8 @@ __all__ = [
     "StopSignal",
     "default_decimated_raw2signal_fn",
     "default_raw2signal_fn",
+    "run_acquire",
+    "run_acquire_decimated",
+    "run_acquire_reduced",
+    "run_acquire_shots",
 ]

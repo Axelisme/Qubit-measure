@@ -17,6 +17,8 @@ from zcu_tools.experiment.v2.runtime import (
     RunOptions,
     Schedule,
     SignalBuffer,
+    run_acquire,
+    run_acquire_decimated,
 )
 from zcu_tools.experiment.workflows import (
     Actor,
@@ -173,7 +175,8 @@ def test_nested_scope_completion_preserves_outcome_and_next_operation_is_clean(
         with Schedule(SignalBuffer(1), scope=ctx.scope) as schedule:
             assert schedule.stop is not ctx.scope.stop, "Schedule must own a child"
             if failed:
-                schedule.run_acquire(
+                run_acquire(
+                    schedule,
                     Program(),
                     "soc",
                     options=RunOptions(
@@ -411,8 +414,8 @@ def test_program_failures_keep_their_classification_and_do_not_repeat_build_or_c
         buffer = SignalBuffer((1,))
         with Schedule(buffer, scope=ctx.scope) as schedule:
             program = Program("soccfg")
-            schedule.run_acquire(
-                program, "soc", options=RunOptions(converter=convert, retry=1)
+            run_acquire(
+                schedule, program, "soc", options=RunOptions(converter=convert, retry=1)
             )
         return 99
 
@@ -455,12 +458,9 @@ def test_program_stop_keeps_partial_delivery_without_failed_outcome(
     def operation(ctx: CallContext) -> int:
         buffer = SignalBuffer((1,))
         with Schedule(buffer, scope=ctx.scope) as schedule:
-            acquire = (
-                schedule.run_acquire
-                if mode == "integrated"
-                else schedule.run_acquire_decimated
-            )
+            acquire = run_acquire if mode == "integrated" else run_acquire_decimated
             acquire(
+                schedule,
                 Program(),
                 "soc",
                 options=RunOptions(converter=lambda raw: raw[0][0].dot([1, 1j])),

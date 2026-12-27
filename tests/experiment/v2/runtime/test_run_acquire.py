@@ -1,4 +1,4 @@
-"""Schedule-owned acquisition, independently of program construction."""
+"""Acquisition into a Schedule, independently of program construction."""
 
 import re
 from collections.abc import Callable, Iterator
@@ -11,7 +11,15 @@ import pytest
 from numpy.typing import NDArray
 from zcu_tools.experiment.acquisition_facts import StopDecision
 from zcu_tools.experiment.scope import Scope
-from zcu_tools.experiment.v2.runtime import RunOptions, Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire,
+    run_acquire_decimated,
+    run_acquire_reduced,
+    run_acquire_shots,
+)
 from zcu_tools.experiment.v2.runtime.acquisition import (
     SynchronousAcquireKeywords,
 )
@@ -58,6 +66,24 @@ class RawProgram:
         return self.acquire(soc, **kwargs)
 
 
+def test_run_acquire_forwards_a_producer_option_named_owner() -> None:
+    received: dict[str, object] = {}
+
+    class TaggedProgram:
+        def acquire(self, soc: object, **kwargs: object) -> list[NDArray[np.float64]]:
+            received.update(kwargs)
+            return [np.array([[[1.0, 0.0]]])]
+
+    with Schedule(SignalBuffer((1,)), scope=Scope("run")) as schedule:
+        options = RunOptions[list[NDArray[np.float64]]](
+            converter=lambda raw: raw[0][0].dot([1, 1j])
+        )
+        run_acquire(
+            schedule, TaggedProgram(), object(), options=options, owner="calibration"
+        )
+    assert received["owner"] == "calibration"
+
+
 @pytest.mark.parametrize("failures", [1, 2])
 def test_default_acquire_retries_readout_failure_once(
     monkeypatch: pytest.MonkeyPatch, failures: int
@@ -77,15 +103,15 @@ def test_default_acquire_retries_readout_failure_once(
     monkeypatch.setattr(soc, "poll_data", poll)
     with Schedule(SignalBuffer(()), scope=Scope("run")) as schedule:
         if failures == 1:
-            np.testing.assert_array_equal(schedule.run_acquire(program, soc), 0j)
+            np.testing.assert_array_equal(run_acquire(schedule, program, soc), 0j)
         else:
             with pytest.raises(RuntimeError, match="exception in readout loop"):
-                schedule.run_acquire(program, soc)
+                run_acquire(schedule, program, soc)
     assert polls == 2
 
 
 @pytest.mark.parametrize("entry", ["schedule"])
-@pytest.mark.parametrize("mode", ["integrated", "decimated", "summed"])
+@pytest.mark.parametrize("mode", ["integrated", "decimated", "reduced"])
 @pytest.mark.parametrize("retry", [0, 2])
 @pytest.mark.parametrize("cancel_on_failure", [False, True])
 def test_producer_failure_propagates_same_exception_after_explicit_retries(
@@ -112,7 +138,7 @@ def test_producer_failure_propagates_same_exception_after_explicit_retries(
             fail()
             return self.raw
 
-        def acquire_summed[State](
+        def acquire_reduced[State](
             self,
             soc: object,
             *,
@@ -132,11 +158,12 @@ def test_producer_failure_propagates_same_exception_after_explicit_retries(
             retry=retry, converter=lambda raw: raw[0].dot([1, 1j]).reshape(1)
         )
         if mode == "integrated":
-            sched.run_acquire(program, object(), options=options)
+            run_acquire(sched, program, object(), options=options)
         elif mode == "decimated":
-            sched.run_acquire_decimated(program, object(), options=options)
+            run_acquire_decimated(sched, program, object(), options=options)
         else:
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 program,
                 object(),
                 reducer=SumRounds(lambda _iq: np.ones((1,))),
@@ -147,7 +174,7 @@ def test_producer_failure_propagates_same_exception_after_explicit_retries(
         acquire()
     assert caught.value is cause
     assert len(attempts) == (1 if cancel_on_failure else retry + 1)
-    if mode != "summed":
+    if mode != "reduced":
         np.testing.assert_array_equal(buffer.array, [3 + 4j])
 
 
@@ -168,13 +195,10 @@ def test_ambiguous_raw_requires_explicit_converter(
         return sum((adc.sum(axis=0) for adc in payload), np.zeros((2, 2))).dot([1, 1j])
 
     with Schedule(buffer, scope=Scope("run")) as schedule:
-        run = (
-            schedule.run_acquire
-            if mode == "integrated"
-            else schedule.run_acquire_decimated
-        )
+        run = run_acquire if mode == "integrated" else run_acquire_decimated
         acquire = partial(
             run,
+            schedule,
             program,
             "soc",
             options=RunOptions(converter=convert if explicit_converter else None),
@@ -201,12 +225,8 @@ def test_single_adc_default_converter_preserves_all_signal_axes(
     raw = np.arange(np.prod(raw_shape), dtype=np.float64).reshape(raw_shape)
     buffer = SignalBuffer(signal_shape)
     with Schedule(buffer, scope=Scope("run")) as schedule:
-        run = (
-            schedule.run_acquire
-            if mode == "integrated"
-            else schedule.run_acquire_decimated
-        )
-        result = run(RawProgram([raw]), "soc")
+        run = run_acquire if mode == "integrated" else run_acquire_decimated
+        result = run(schedule, RawProgram([raw]), "soc")
         expected_iq = raw[0] if mode == "integrated" else raw
         np.testing.assert_array_equal(np.real(result), expected_iq[..., 0])
         np.testing.assert_array_equal(np.imag(result), expected_iq[..., 1])
@@ -247,7 +267,7 @@ def test_run_integrated_writes_scan_slot_and_notifies_live_buffer(
         Schedule(buffer, scope=Scope("run")) as schedule,
     ):
         for _, step in schedule.scan("point", [10, 20]):
-            result = step.run_acquire(program, env.soc, rounds=2)
+            result = run_acquire(step, program, env.soc, rounds=2)
             np.testing.assert_array_equal(result, np.array(0j))
             assert np.shares_memory(result, buffer.array)
     np.testing.assert_array_equal(buffer.array, [0j, 0j])
@@ -258,7 +278,7 @@ def test_run_integrated_writes_scan_slot_and_notifies_live_buffer(
     assert all(not bar.leave and bar.closed for bar in rounds_bars)
 
 
-def test_run_summed_writes_raw_cumulative_sums_by_default(
+def test_run_reduced_writes_raw_cumulative_sums_by_default(
     simulated_program: tuple[SimulationEnvironment, TimelineProgramV2],
 ) -> None:
     env, program = simulated_program
@@ -274,8 +294,8 @@ def test_run_summed_writes_raw_cumulative_sums_by_default(
         return np.ones((*iq[0].shape[:2], 1), dtype=np.float64).sum(axis=1)
 
     with Schedule(buffer, scope=Scope("run")) as schedule:
-        result = schedule.run_acquire_summed(
-            program, env.soc, reducer=SumRounds(count_shots), rounds=2
+        result = run_acquire_reduced(
+            schedule, program, env.soc, reducer=SumRounds(count_shots), rounds=2
         )
         np.testing.assert_array_equal(result, [4.0])
         assert np.shares_memory(result, buffer.array)
@@ -294,14 +314,14 @@ def test_run_decimated_writes_default_complex_trace_and_live_updates(
         update_interval=1,
     )
     with Schedule(buffer, scope=Scope("run")) as schedule:
-        result = schedule.run_acquire_decimated(program, env.soc, rounds=2)
+        result = run_acquire_decimated(schedule, program, env.soc, rounds=2)
         np.testing.assert_array_equal(result, np.zeros((2, samples), dtype=complex))
         assert np.shares_memory(result, buffer.array)
     assert len(updates) == 3
     np.testing.assert_array_equal(buffer.array, np.zeros((2, samples), dtype=complex))
 
 
-@pytest.mark.parametrize("mode", ["integrated", "decimated", "summed"])
+@pytest.mark.parametrize("mode", ["integrated", "decimated", "reduced"])
 def test_run_converter_is_selected_by_none_not_callable_truthiness(
     simulated_program: tuple[SimulationEnvironment, TimelineProgramV2],
     mode: str,
@@ -320,15 +340,16 @@ def test_run_converter_is_selected_by_none_not_callable_truthiness(
 
     with Schedule(buffer, scope=Scope("run")) as schedule:
         if mode == "integrated":
-            result = schedule.run_acquire(
-                program, env.soc, options=RunOptions(converter=Converter())
+            result = run_acquire(
+                schedule, program, env.soc, options=RunOptions(converter=Converter())
             )
         elif mode == "decimated":
-            result = schedule.run_acquire_decimated(
-                program, env.soc, options=RunOptions(converter=Converter())
+            result = run_acquire_decimated(
+                schedule, program, env.soc, options=RunOptions(converter=Converter())
             )
         else:
-            result = schedule.run_acquire_summed(
+            result = run_acquire_reduced(
+                schedule,
                 program,
                 env.soc,
                 reducer=SumRounds(lambda iq: np.ones((1, 1))),
@@ -337,7 +358,7 @@ def test_run_converter_is_selected_by_none_not_callable_truthiness(
         np.testing.assert_array_equal(result, [-7.0])
 
 
-@pytest.mark.parametrize("mode", ["integrated", "summed"])
+@pytest.mark.parametrize("mode", ["integrated", "reduced"])
 @pytest.mark.parametrize(
     "retry,recover,initial",
     [
@@ -386,11 +407,12 @@ def test_shot_overrun_restarts_all_rounds_and_discards_failed_attempts(
             else pytest.raises(AcquisitionContractError) as caught
         ):
             if mode == "integrated":
-                result = schedule.run_acquire(
-                    program, soc, rounds=2, options=RunOptions(retry=retry)
+                result = run_acquire(
+                    schedule, program, soc, rounds=2, options=RunOptions(retry=retry)
                 )
             else:
-                result = schedule.run_acquire_summed(
+                result = run_acquire_reduced(
+                    schedule,
                     program,
                     soc,
                     rounds=2,
@@ -404,7 +426,7 @@ def test_shot_overrun_restarts_all_rounds_and_discards_failed_attempts(
 
     assert len(polls) == (5 if succeeds else 3 * (retry + 1))
     if succeeds:
-        expected = 30 if mode == "summed" else 5 - 5j
+        expected = 30 if mode == "reduced" else 5 - 5j
         np.testing.assert_allclose(result, expected)
         np.testing.assert_allclose(buffer.array, expected)
         raw = program.get_raw()
@@ -493,7 +515,8 @@ def test_run_integrated_policy_keeps_completed_rounds_and_outcomes(
         use_pbar_factory(recording_pbar_factory(bars)),
         Schedule(buffer, scope=root) as schedule,
     ):
-        result = schedule.run_acquire(
+        result = run_acquire(
+            schedule,
             program,
             soc,
             rounds=2,
@@ -533,7 +556,7 @@ def test_run_integrated_policy_keeps_completed_rounds_and_outcomes(
     ) == (ending == "data_stop")
 
 
-@pytest.mark.parametrize("mode", ["integrated", "summed", "decimated"])
+@pytest.mark.parametrize("mode", ["integrated", "reduced", "decimated"])
 @pytest.mark.parametrize("rounds", [0, -1, True, 1.5, "2"])
 def test_run_rejects_invalid_rounds_before_acquisition(
     simulated_program: tuple[SimulationEnvironment, TimelineProgramV2],
@@ -544,12 +567,13 @@ def test_run_rejects_invalid_rounds_before_acquisition(
     buffer = SignalBuffer((1,))
     with Schedule(buffer, scope=Scope("run")) as schedule:
         if mode == "integrated":
-            acquire = partial(schedule.run_acquire, program, env.soc)
+            acquire = partial(run_acquire, schedule, program, env.soc)
         elif mode == "decimated":
-            acquire = partial(schedule.run_acquire_decimated, program, env.soc)
+            acquire = partial(run_acquire_decimated, schedule, program, env.soc)
         else:
             acquire = partial(
-                schedule.run_acquire_summed,
+                run_acquire_reduced,
+                schedule,
                 program,
                 env.soc,
                 reducer=SumRounds(lambda iq: np.ones((1, 1))),
@@ -561,7 +585,45 @@ def test_run_rejects_invalid_rounds_before_acquisition(
     assert np.isnan(buffer.array).all()
 
 
-@pytest.mark.parametrize("mode", ["integrated", "summed", "decimated"])
+@pytest.mark.parametrize(
+    "run", [run_acquire, run_acquire_decimated, run_acquire_reduced, run_acquire_shots]
+)
+@pytest.mark.parametrize(
+    ("option", "instead"),
+    [
+        ("progress", "RunOptions(progress=...)"),
+        ("round_hook", "SignalBuffer(on_update=...)"),
+        ("cancel_flag", "RunOptions(stop_condition=...)"),
+    ],
+)
+def test_run_rejects_options_it_controls_before_calling_the_program(
+    run: Callable[..., object],
+    option: str,
+    instead: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    calls: list[str] = []
+
+    class RecordingProgram:
+        def acquire(self, soc: object, **kwargs: object) -> None:
+            calls.append("acquire")
+
+        def acquire_decimated(self, soc: object, **kwargs: object) -> None:
+            calls.append("acquire_decimated")
+
+        def acquire_reduced(self, soc: object, **kwargs: object) -> None:
+            calls.append("acquire_reduced")
+
+    reducer = {"reducer": object()} if run is run_acquire_reduced else {}
+    with Schedule(SignalBuffer((1,)), scope=Scope("run")) as schedule:
+        with pytest.raises(TypeError, match=re.escape(instead)):
+            run(schedule, RecordingProgram(), object(), **reducer, **{option: True})
+        assert schedule.outcome.status == "completed"
+    assert calls == []
+    assert not any("Retrying" in record.message for record in caplog.records)
+
+
+@pytest.mark.parametrize("mode", ["integrated", "reduced", "decimated"])
 def test_run_rejects_negative_retry(
     simulated_program: tuple[SimulationEnvironment, TimelineProgramV2],
     mode: str,
@@ -570,12 +632,13 @@ def test_run_rejects_negative_retry(
     buffer = SignalBuffer((1,))
     with Schedule(buffer, scope=Scope("run")) as schedule:
         if mode == "integrated":
-            acquire = partial(schedule.run_acquire, program, env.soc)
+            acquire = partial(run_acquire, schedule, program, env.soc)
         elif mode == "decimated":
-            acquire = partial(schedule.run_acquire_decimated, program, env.soc)
+            acquire = partial(run_acquire_decimated, schedule, program, env.soc)
         else:
             acquire = partial(
-                schedule.run_acquire_summed,
+                run_acquire_reduced,
+                schedule,
                 program,
                 env.soc,
                 reducer=SumRounds(lambda iq: np.ones((1, 1))),
@@ -618,8 +681,8 @@ def test_run_callback_failure_propagates_without_retry_or_failed_outcome(
     schedule = Schedule(buffer, scope=root)
     monkeypatch.setattr(soc, "poll_data", poll)
     with pytest.raises(RuntimeError) as caught, schedule:
-        schedule.run_acquire(
-            program, soc, options=RunOptions(converter=convert, retry=2)
+        run_acquire(
+            schedule, program, soc, options=RunOptions(converter=convert, retry=2)
         )
     assert caught.value is cause
     assert calls == 1
@@ -655,7 +718,8 @@ def test_run_accepts_acquire_only_program_and_forwards_native_keywords() -> None
             return raw
 
     with Schedule(buffer, scope=Scope("run")) as schedule:
-        result = schedule.run_acquire(
+        result = run_acquire(
+            schedule,
             AcquireOnly(),
             transport,
             rounds=2,

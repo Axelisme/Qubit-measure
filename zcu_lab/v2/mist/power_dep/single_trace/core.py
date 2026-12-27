@@ -24,7 +24,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime.run_acquire import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
@@ -337,7 +337,8 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
             builder.emit(Readout("readout", cfg.readout))
             prog = builder.build()
             reducer = shot_sums(prog, (IQ("readout", offset_corrected=True),))
-            sched.run_acquire_summed(
+            run_acquire_reduced(
+                sched,
                 prog,
                 soc,
                 reducer=reducer,

@@ -5,7 +5,7 @@
 | 要做的事 | 入口 |
 | --- | --- |
 | 記錄或手寫 V2 Program | [Builder 和具名 timeline](v2/README.md#原生寫法與具名-timeline) |
-| 積分、逐發遮罩或歸約 | [Native acquisition](#native-acquisition)、[Registered shot masks](#registered-shot-masks)、[Summed acquisition](#summed-acquisition) |
+| 積分、逐發遮罩或歸約 | [Native acquisition](#native-acquisition)、[Registered shot masks](#registered-shot-masks)、[Reduced acquisition](#reduced-acquisition) |
 | 把同一支 Program 接到模擬 SoC | [Simulation acquisition](v2/simulation/README.md) |
 | 在工作站編譯，不連板卡 | [YAML compile profiles](#yaml-compile-profiles) |
 
@@ -23,7 +23,7 @@
 
 `acquire(soc, rounds=1, ...)` 取得積分 IQ。結果按 ADC 宣告順序排列，末軸為 `[I, Q]`。沒有遮罩或 reducer 時沿用 QICK 的正規化、`remove_offset` 和平均。要保留未平均的實體讀取，用 `get_raw()`，它保留 ADC 的整數積分值和所有 trigger。
 
-原生 projection 的 `threshold` 和 `angle` 可以是全 ADC 共用的純量，或按宣告順序完整給每個 ADC 一個值。`angle` 用 rad，`threshold` 用除過積分長度的單位。扣 offset 依 `remove_offset`；投影值 `I cos(angle) + Q sin(angle)` 嚴格大於 threshold 才計為 excited。結果的 I 為 excited fraction，Q 為零。只想分析部分 ADC 時，不能用缺項的列表指示其他 ADC 保留 IQ。校準與選項由 caller 提供，見 [ADR-0074〈原生 QICK projection 的 readout 與 caller 分工〉](../../../docs/adr/0074-flat-readout-module.md#原生-qick-projection-的-readout-與-caller-分工)。要用 cfg classifier 或在同一結果保留分類和 IQ，改用[取數歸約](#summed-acquisition)。
+原生 projection 的 `threshold` 和 `angle` 可以是全 ADC 共用的純量，或按宣告順序完整給每個 ADC 一個值。`angle` 用 rad，`threshold` 用除過積分長度的單位。扣 offset 依 `remove_offset`；投影值 `I cos(angle) + Q sin(angle)` 嚴格大於 threshold 才計為 excited。結果的 I 為 excited fraction，Q 為零。只想分析部分 ADC 時，不能用缺項的列表指示其他 ADC 保留 IQ。校準與選項由 caller 提供，見 [ADR-0074〈原生 QICK projection 的 readout 與 caller 分工〉](../../../docs/adr/0074-flat-readout-module.md#原生-qick-projection-的-readout-與-caller-分工)。要用 cfg classifier 或在同一結果保留分類和 IQ，改用[取數歸約](#reduced-acquisition)。
 
 `acquire_decimated` 取得時域 traces，平均 software rounds，不先平均 reps。Framework 不接受非空的 `herald`，因為事後篩選需要積分 shots。模擬的 trace 形狀見 [Decimated acquisition](v2/simulation/README.md#decimated-acquisition)，原生與框架在取消時的收尾差別見 [Stop 與零輪](v2/simulation/README.md#stop-與零輪)。
 
@@ -33,11 +33,11 @@
 
 [`ImproveAcquireMixin.register_shot_mask_source`](acquisition.py) 定義 callback 的形狀、驗證時機與合併方式。取數只傳給來源它消耗的讀取，IQ 已除積分長度但未扣 offset。所有來源都接受，才保留該 shot。輸出和 round hook 省略已消耗的讀取與沒有剩餘讀取的 ADC；其餘順序不變。平均除以所有完成的 shots，**不是**只除以通過遮罩的 shots。這保留接受率的影響，見 [ADR-0093〈Herald reset 與逐 shot 遮罩〉](../../../docs/adr/0093-acquisition-reduction-and-masks.md#herald-reset-與逐-shot-遮罩)。
 
-要自行算條件均值，用 `get_shot_result()` 取最後完成輪的可見整數 IQ 和獨立 bool mask。它不刪除被遮的 shots；沒有來源時 mask 全 True。回傳 IQ 的軸為 `(points, reps, reads, 2)`，mask 為 `(points, reps)`。若要看包含已消耗讀取的實體資料，仍用 `get_raw()`。有註冊來源時不接受原生 `threshold` 或 decimated 取數；可先用 `check_shot_mask_options` 檢查。Summed acquisition 將 mask 傳給 reducer。
+要自行算條件均值，用 `get_shot_result()` 取最後完成輪的可見整數 IQ 和獨立 bool mask。它不刪除被遮的 shots；沒有來源時 mask 全 True。回傳 IQ 的軸為 `(points, reps, reads, 2)`，mask 為 `(points, reps)`。若要看包含已消耗讀取的實體資料，仍用 `get_raw()`。有註冊來源時不接受原生 `threshold` 或 decimated 取數；可先用 `check_shot_mask_options` 檢查。Reduced acquisition 將 mask 傳給 reducer。
 
-## Summed acquisition
+## Reduced acquisition
 
-把一個 [`ShotReducer`](shot_processing.py) 傳給 `prog.acquire_summed(soc, reducer=..., rounds=...)`。`start(points)` 建一次 state；每個完成輪用 `add(state, shots, mask)` 更新；`output(state)` 供 round hook 和最後結果共用。`shots` 按可見 ADC 編號索引，為 `(points, reps, reads, 2)` 的 float64 積分 IQ，除以積分長度，不扣 IQ offset。`points` 按 C order 合併所有非 reps 的 loop；沒有掃描時為 1。輸出保留第一個 `points` 軸，可再帶固定形狀、長度皆大於零的 feature axes。取數層還原掃描軸並分離 reducer state，不再平均。需要硬體分輪操作時才用 `step_rounds=True`，先回 `None`，最後從 `finish_acquire()` 取結果；模擬不支援。`threshold`、`angle` 和 `herald` 不可與 reducer 一起傳。State、shape 和失敗契約見 [`ShotReducer`](shot_processing.py) 與 [`acquire_summed`](acquisition.py)；硬體／模擬共用歸約和 round 的責任見 [ADR-0093〈Shot sums 與 heralding〉](../../../docs/adr/0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)。
+把一個 [`ShotReducer`](shot_processing.py) 傳給 `prog.acquire_reduced(soc, reducer=..., rounds=...)`。`start(points)` 建一次 state；每個完成輪用 `add(state, shots, mask)` 更新；`output(state)` 供 round hook 和最後結果共用。`shots` 按可見 ADC 編號索引，為 `(points, reps, reads, 2)` 的 float64 積分 IQ，除以積分長度，不扣 IQ offset。`points` 按 C order 合併所有非 reps 的 loop；沒有掃描時為 1。輸出保留第一個 `points` 軸，可再帶固定形狀、長度皆大於零的 feature axes。取數層還原掃描軸並分離 reducer state，不再平均。需要硬體分輪操作時才用 `step_rounds=True`，先回 `None`，最後從 `finish_acquire()` 取結果；模擬不支援。`threshold`、`angle` 和 `herald` 不可與 reducer 一起傳。State、shape 和失敗契約見 [`ShotReducer`](shot_processing.py) 與 [`acquire_reduced`](acquisition.py)；硬體／模擬共用歸約和 round 的責任見 [ADR-0093〈Shot sums 與 heralding〉](../../../docs/adr/0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)。
 
 | 要加總的資料 | 入口 |
 | --- | --- |
@@ -60,7 +60,7 @@ class HeraldedStats(ProductSums):
     post = IQ("post")
 
 reducer = product_sums(prog, HeraldedStats.axes)  # (2, 6, 6) for known g/e
-sums = prog.acquire_summed(soc, rounds=rounds, reducer=reducer)
+sums = prog.acquire_reduced(soc, rounds=rounds, reducer=reducer)
 assert sums is not None  # Non-stepped acquisition returns the sums.
 s = HeraldedStats(sums)
 ground = s.herald.g

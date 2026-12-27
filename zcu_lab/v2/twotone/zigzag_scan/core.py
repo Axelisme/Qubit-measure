@@ -14,6 +14,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import AxesSpec, Axis, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.v2.runtime import run_acquire
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
@@ -262,7 +263,7 @@ class ZigZagScanBase[CfgT: ZigZagScanCommonCfg](Experiment[ZigZagScanResult, Cfg
                 builder.emit(Pulse(repeat_on, repeated_cfg))
                 builder.delay_by_timeline()
             builder.emit(Readout("readout", cfg.readout))
-            sched.run_acquire(builder.build(), soc, rounds=cfg.rounds)
+            run_acquire(sched, builder.build(), soc, rounds=cfg.rounds)
 
         return ZigZagScanResult(
             times=times, values=values, signals=signals_buffer.array

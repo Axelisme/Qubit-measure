@@ -13,6 +13,7 @@ from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.v2.runtime import run_acquire
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
@@ -219,7 +220,8 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
                 if cfg.reset is not None:
                     builder.emit(Reset("reset", cfg.reset))
                 builder.emit(PulseReadout("readout", cfg.readout, freq=freq))
-                step.run_acquire(
+                run_acquire(
+                    step,
                     builder.build(),
                     soc,
                     **(acquire_kwargs or {}),

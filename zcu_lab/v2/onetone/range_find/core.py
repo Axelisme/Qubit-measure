@@ -20,7 +20,7 @@ from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime.run_acquire import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import PulseReadout, Reset, SweepCfg, TimelineBuilder
@@ -235,7 +235,8 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
             if cfg.reset is not None:
                 builder.emit(Reset("reset", cfg.reset))
             builder.emit(PulseReadout("readout", cfg.readout, freq=freq))
-            sched.run_acquire(
+            run_acquire(
+                sched,
                 builder.build(),
                 context.soc,
                 rounds=cfg.rounds,

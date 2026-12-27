@@ -47,7 +47,7 @@ GUI 的 [`freq.gui._analyze_options`](freq/gui.py) 從 `$resonator.ext.edelay` �
 
 ## freq 的統計與保存
 
-兩種採樣都從每發積分值扣掉 QICK 的 IQ offset，再用 [product_sums](../../../lib/zcu_tools/program/README.md#summed-acquisition) 累加完成輪。[`FreqResult`](freq/core.py) 的 `freqs` 是硬體取整後的 MHz。讀 `result.stats.iq.mean` 取平均，將 `result.sums` 交給 [iq_mean_covariance](../../../lib/zcu_tools/analysis/README.md#逐點-shot-sem) 取逐點平均的協方差。廣掃 `range_find` 仍用 `signals`。
+兩種採樣都從每發積分值扣掉 QICK 的 IQ offset，再用 [product_sums](../../../lib/zcu_tools/program/README.md#reduced-acquisition) 累加完成輪。[`FreqResult`](freq/core.py) 的 `freqs` 是硬體取整後的 MHz。讀 `result.stats.iq.mean` 取平均，將 `result.sums` 交給 [iq_mean_covariance](../../../lib/zcu_tools/analysis/README.md#逐點-shot-sem) 取逐點平均的協方差。廣掃 `range_find` 仍用 `signals`。
 
 Native 只寫 `sums`。Save 和 Load 接受升掃或降掃，拒絕中途折返。線性掃描硬體取整後相鄰點可能相同，仍可保存；擬合要求內部點嚴格單調。Labber 的 `data` 是從總和推導的平均曲線，不能用來還原散布。舊窄掃只有平均時，請用[離線入口](../../../migrations/README.md#窄掃頻譜離線重分析)，不走 GUI 或 Notebook 的一般 Load。保存分工見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 

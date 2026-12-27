@@ -24,7 +24,7 @@ from zcu_tools.experiment.axes_spec import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions
+from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import round_zcu_freq, round_zcu_gain
 from zcu_tools.plotting.plots import Plots
@@ -204,7 +204,8 @@ class RamanGFExp(Experiment[RamanGFResult, RamanGFCfg]):
                 )
                 builder.emit(PulseReadout("readout", cfg.readout))
                 program = builder.build()
-                step.run_acquire_summed(
+                run_acquire_reduced(
+                    step,
                     program,
                     context.soc,
                     reducer=shot_sums(program, [Classify("readout")]),
