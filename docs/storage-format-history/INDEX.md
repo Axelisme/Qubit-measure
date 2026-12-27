@@ -9,6 +9,7 @@
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
 | 2026-12-27 | `de3d5225a` | [條件頻譜、條件相位和 Local Z 保存終端讀出類別](2026-12-27-conditional-and-local-z-readout-classes.md) | Tag `two_qubit/conditional_spectroscopy`、`two_qubit/conditional_spectroscopy_flux_dep`、`two_qubit/conditional_phase` 和 `two_qubit/local_z`；`docs/run_values/values/readout_classes` | 缺類別清單不接受 Load，不轉檔；用 `73ee73f31` 離線讀取。 |
+| 2026-12-27 | `e4ba3cd8f` | [雙 qubit GE 的分析摘要保存完整分類器](2026-12-27-two-qubit-ge-calibrations.md) | `two_qubit/singleshot_ge` 的 `analysis/*.json`；`summary.qubits` 中每顆成功的校準改放 `classifier`；雙 linear 的 `summary.matrix` 沒有 Other 欄 | 舊 Run 照常 Load；重新 Analyze 可產生新摘要，不轉檔。 |
 | 2026-12-27 | `9c52967a8` | [AC Stark 和 Reset check 保存讀出類別](2026-12-27-ac-stark-reset-check-readout-classes.md) | Tag `singleshot/ac_stark`、`singleshot/reset_check`；`docs/run_values` 有 `readout_classes`；cfg 版號仍是 4.0 | 不接受缺 `readout_classes` 的舊檔，不轉檔，用 `0f41afbcc` 離線讀取。 |
 | 2026-12-27 | `7415bdb15` | [單發 GE Post 保存完整分類器](2026-12-27-singleshot-ge-calibration.md) | `singleshot/ge` 的 `analysis/*.json`；`summary.classifier`、`summary.condition_number` 取代 `summary.confusion` | 舊 Run 照常 Load；重新分析可產生新摘要，不轉檔。 |
 | 2026-12-27 | `b4a246361` | [Idle ZZ 的終端分類依各顆 qubit 保存](2026-12-27-idle-zz-readout-classes.md) | Tag `two_qubit/idle_zz`、`two_qubit/idle_zz_flux_dep`；`docs/run_values` 有 `readout_classes`；`cfg_schema_version` 分別為 9.1、1.1 | 缺 `readout_classes` 的檔案不接受 Load、不轉檔；用 `0f41afbcc` 離線讀取。 |

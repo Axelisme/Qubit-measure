@@ -25,19 +25,21 @@ Compare a change with its counting error, `√(p(1 − p)/N)` for a fraction p o
 
 **Run** and **Analyze** show one IQ panel per qubit. Blue shots were prepared in g and red ones in e, whatever the other qubit's state. In each bin the more common color dominates, and opacity rises with the log of the number of shots. A herald drops the rejected shots from the figure. The numbers of kept shots are in the **Analyze** text summary.
 
+In **Analyze**, set **Qubit1 classifier** and **Qubit2 classifier** independently. Both default to `circle`. To change the classifier without measuring again, **Load** the original Run, change the selection and analyze again.
+
 **Analyze** adds the following:
 
-- **Fitted centers** and the dashed boundary. A shot counts as g or e if it lies inside that circle and nearer to that center. Anything else is Other, which does not identify a leakage state.
+- **Fitted centers** and the dashed boundary. With `circle`, a shot counts as g or e if it lies inside that circle and nearer to that center. Anything else is Other, which does not identify a leakage state. With `linear`, a shot counts as e only when its projected IQ is strictly above the threshold. A shot at or below the threshold is g.
 - **Readout fidelity** is the average fraction of shots on the right side of the best dividing line for their prepared state. It includes preparation errors such as thermal excitation and Xπ errors.
 - **Shift when the other qubit is e** is how far this qubit's clouds move, on average, when the other qubit is prepared in e instead of g, as a fraction of the g–e distance. An imperfect preparation of the other qubit makes it smaller. It also includes any change of this qubit's population caused by the other qubit's Xπ.
-- **Confusion matrix.** Each row is a preparation and sums to 100% of its kept shots. Each column is what was read. A shot is Other if either qubit is Other. These are measured fractions, so they include preparation errors. A large shift can leave the matrix almost unchanged, because the fitted centers lie between the shifted clouds. Read both.
+- **Confusion matrix.** Each row is a preparation and sums to 100% of its kept shots. Each column is what was read. A shot is Other if either qubit is Other. If both classifiers are linear, there is no Other column. These are measured fractions, so they include preparation errors. A large shift can leave the matrix almost unchanged, because the fitted centers lie between the shifted clouds. Read both.
 
-If a qubit cannot be fitted or a preparation kept no shots, the IQ panels remain and the reason replaces the matrix. To see the fitted histograms, residuals and SNR, run [mux single-shot GE](../../mux/singleshot_ge/guide.md).
+If a qubit cannot be calibrated, the IQ panels remain and the reason replaces the joint matrix. The other qubit retains its calibration if it succeeded. To see the fitted histograms, residuals and SNR, run [mux single-shot GE](../../mux/singleshot_ge/guide.md).
 
 ## Next step
 
-The writeback replaces the two qubits' classifiers in `$mux.module.readout`: centers, radius and a 3×3 matrix per qubit, plus their readout fidelities. The 3×3 matrix differs from the figure, because the fitted preparation errors are removed. Other tones, frequencies, gains and times stay unchanged. Nothing is proposed unless both qubits have a calibration. An unchecked proposal has a note that explains what to review.
+The writeback replaces the two qubits' classifiers and readout fidelities in `$mux.module.readout`. A circle calibration saves the centers, radius and a 3×3 confusion matrix. A linear calibration saves the angle, threshold and a 2×2 confusion matrix. The per-qubit matrices remove the fitted preparation errors; the joint figure shows the measured fractions. Other tones, frequencies, gains and times stay unchanged. Nothing is proposed unless both qubits have a calibration. An unchecked proposal has a note that explains what to review.
 
-If a shift is above 10%, the note warns that the 3×3 correction is inaccurate, because it treats the two qubits separately. The proposal can still be applied. To reduce the shift, change the readout frequencies or gains, then calibrate again.
+If a shift is above 10%, the note warns that the correction is inaccurate, because it treats the two qubits separately. The proposal can still be applied. To reduce the shift, change the readout frequencies or gains, then calibrate again.
 
 For common GUI actions, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).
