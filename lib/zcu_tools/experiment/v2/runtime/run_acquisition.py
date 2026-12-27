@@ -9,6 +9,9 @@ trigger live updates and can stop early on the data. Cancellation returns partia
 slot data, or None for shots; only a stopped Schedule token records a stopped
 outcome. KeyboardInterrupt propagates without retry, exhausted producer errors
 propagate unchanged, and conversion or update errors propagate without retry.
+
+Other keywords go to the program unchanged. progress, round_hook and cancel_flag
+are set by these functions, so passing one raises TypeError before acquisition.
 """
 
 from __future__ import annotations
@@ -82,10 +85,22 @@ class RunOptions(Generic[T_Raw]):
     on_stop: Callable[[], None] | None = None
 
 
+# The run functions pass these to the program themselves, so a second value would clash.
+_CONTROLLED_OPTIONS = {
+    "progress": "use RunOptions(progress=...)",
+    "round_hook": "for live updates use SignalBuffer(on_update=...)",
+    "cancel_flag": "stopping follows the Schedule; "
+    "to stop on the data use RunOptions(stop_condition=...)",
+}
+
+
 def _adapt_run_options(
     options: RunOptions[T_Raw] | None, qick_options: dict[str, object]
 ) -> tuple[RunOptions[T_Raw], int, AcquireOptions]:
-    """Select policy, consume validated rounds and adapt the runner options."""
+    """Reject controlled options, then select policy and consume validated rounds."""
+    for name, instead in _CONTROLLED_OPTIONS.items():
+        if name in qick_options:
+            raise TypeError(f"{name} cannot be passed to the program here: {instead}")
     selected = RunOptions[T_Raw]() if options is None else options
     rounds = require_positive_rounds(qick_options.pop("rounds", 1))
     return (
@@ -202,8 +217,9 @@ def run_acquire(
     options controls retry, native progress, stop and raw conversion. With
     no converter, require one ADC and one read per shot, otherwise raise
     ValueError requesting an explicit converter. Final-axis IQ becomes complex.
-    Native qick_options are forwarded. rounds defaults to one and must be a positive
-    integer excluding bool. Return the live slot, including partial data on
+    Native qick_options are forwarded. Passing progress, round_hook or cancel_flag
+    raises TypeError. rounds defaults to one and must be a positive integer
+    excluding bool. Return the live slot, including partial data on
     cancellation. KeyboardInterrupt and exhausted producer errors propagate unchanged.
     Converter and update errors propagate without retry. Registered shot masks
     omit consumed reads and mask-only ADCs. Native QICK threshold projection
@@ -238,7 +254,8 @@ def run_acquire_shots(
     borrowed transport. owner is an active Schedule or step; it needs no buffer.
     This function does not convert the shots, write a slot, or apply the mask.
     options selects retry, native progress and on_stop. qick_options are
-    forwarded to acquire. Return None on cooperative external cancellation;
+    forwarded to acquire. Passing progress, round_hook or cancel_flag raises
+    TypeError. Return None on cooperative external cancellation;
     only a stopped Schedule token records a stopped Schedule outcome.
     on_stop runs once after acquire scope release and progress cleanup.
     KeyboardInterrupt and exhausted producer errors propagate unchanged.
@@ -293,6 +310,7 @@ def run_acquire_decimated(
     no converter, require one ADC, otherwise raise ValueError requesting an
     explicit converter. Final-axis IQ becomes complex, retaining all
     repetition, read and sample axes. Native qick_options are forwarded.
+    Passing progress, round_hook or cancel_flag raises TypeError.
     rounds defaults to one and must be a positive
     integer excluding bool. Return the live slot, including partial data on
     cancellation. KeyboardInterrupt and exhausted producer errors propagate unchanged.
@@ -335,7 +353,8 @@ def run_acquire_reduced[State](
     round updates reducer state with normalized visible ADC IQ and a keep mask.
     options selects retry/progress/stop and conversion; converter=None writes
     reducer output directly without averaging. Native qick_options
-    are forwarded. rounds defaults to one and must be a positive integer
+    are forwarded. Passing progress, round_hook or cancel_flag raises TypeError.
+    rounds defaults to one and must be a positive integer
     excluding bool. Return the live slot, retaining completed rounds on
     cancellation. KeyboardInterrupt and exhausted producer errors propagate unchanged.
     None producer results, conversion and update failures propagate without retry.

@@ -1,4 +1,4 @@
-"""Schedule-owned acquisition, independently of program construction."""
+"""Acquisition into a Schedule, independently of program construction."""
 
 import re
 from collections.abc import Callable, Iterator
@@ -18,6 +18,7 @@ from zcu_tools.experiment.v2.runtime import (
     run_acquire,
     run_acquire_decimated,
     run_acquire_reduced,
+    run_acquire_shots,
 )
 from zcu_tools.experiment.v2.runtime.acquisition import (
     SynchronousAcquireKeywords,
@@ -582,6 +583,44 @@ def test_run_rejects_invalid_rounds_before_acquisition(
         assert schedule.outcome.status == "completed"
         assert not schedule.stop.is_set()
     assert np.isnan(buffer.array).all()
+
+
+@pytest.mark.parametrize(
+    "run", [run_acquire, run_acquire_decimated, run_acquire_reduced, run_acquire_shots]
+)
+@pytest.mark.parametrize(
+    ("option", "instead"),
+    [
+        ("progress", "RunOptions(progress=...)"),
+        ("round_hook", "SignalBuffer(on_update=...)"),
+        ("cancel_flag", "RunOptions(stop_condition=...)"),
+    ],
+)
+def test_run_rejects_options_it_controls_before_calling_the_program(
+    run: Callable[..., object],
+    option: str,
+    instead: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    calls: list[str] = []
+
+    class RecordingProgram:
+        def acquire(self, soc: object, **kwargs: object) -> None:
+            calls.append("acquire")
+
+        def acquire_decimated(self, soc: object, **kwargs: object) -> None:
+            calls.append("acquire_decimated")
+
+        def acquire_reduced(self, soc: object, **kwargs: object) -> None:
+            calls.append("acquire_reduced")
+
+    reducer = {"reducer": object()} if run is run_acquire_reduced else {}
+    with Schedule(SignalBuffer((1,)), scope=Scope("run")) as schedule:
+        with pytest.raises(TypeError, match=re.escape(instead)):
+            run(schedule, RecordingProgram(), object(), **reducer, **{option: True})
+        assert schedule.outcome.status == "completed"
+    assert calls == []
+    assert not any("Retrying" in record.message for record in caplog.records)
 
 
 @pytest.mark.parametrize("mode", ["integrated", "reduced", "decimated"])

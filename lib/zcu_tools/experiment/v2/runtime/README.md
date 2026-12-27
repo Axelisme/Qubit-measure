@@ -24,7 +24,7 @@
 
 ## Schedule run acquisition
 
-從 `zcu_tools.experiment.v2.runtime` 匯入下表函式。第一個參數是 active 的 `Schedule` 或 step，接著是同步 program 和借用的 SoC，例如 `run_acquire(step, program, soc, rounds=rounds)`。原生 `acquire*` 不管理 slot、live update、重試或 data stop。Native keywords 照傳，policy 用 [`RunOptions`](run_acquisition.py)。
+從 `zcu_tools.experiment.v2.runtime` 匯入下表函式。第一個參數是 active 的 `Schedule` 或 step，接著是同步 program 和借用的 SoC，例如 `run_acquire(step, program, soc, rounds=rounds)`。原生 `acquire*` 不管理 slot、live update、重試或 data stop。Native keywords 照傳，policy 用 [`RunOptions`](run_acquisition.py)。`progress`、`round_hook` 和 `cancel_flag` 由這些函式控制，直接傳入時在取數前拋 `TypeError`，並指出該用的寫法。
 
 | 要取的資料 | 入口 |
 | --- | --- |
