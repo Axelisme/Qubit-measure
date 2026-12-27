@@ -21,7 +21,11 @@ from zcu_tools.cfg_model import (
     ReadoutClassifier,
 )
 from zcu_tools.cfg_model import MuxReadoutCfg as CoreMuxReadoutCfg
-from zcu_tools.utils.shot_classification import classify_shots, nearest_centroid3
+from zcu_tools.utils.shot_classification import (
+    classify_shots,
+    linear_excited,
+    nearest_centroid3,
+)
 
 from ..macro.readout import ReadoutEmission
 from ..table_param import TableParam
@@ -251,9 +255,7 @@ def classification_processor(
                 axis=-1,
             ).astype(np.float64)
         if isinstance(classifier, LinearClassifier):
-            excited = (
-                signals * np.exp(1j * classifier.angle)
-            ).real > classifier.threshold
+            excited = linear_excited(signals, classifier.angle, classifier.threshold)
             return np.stack([~excited, excited], axis=-1).astype(np.float64)
         labels = nearest_centroid3(
             signals, classifier.g_center, classifier.e_center, classifier.f_center

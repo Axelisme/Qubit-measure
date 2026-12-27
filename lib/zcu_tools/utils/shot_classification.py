@@ -4,6 +4,18 @@ import numpy as np
 from numpy.typing import NDArray
 
 
+def linear_excited(
+    signals: NDArray[np.complex128], angle: float, threshold: float
+) -> NDArray[np.bool_]:
+    """Mark shots strictly above the linear boundary; equality is ground.
+
+    Supply normalized complex ADC IQ and a finite rotation in radians for
+    exp(+1j*angle). The finite threshold is in the rotated real-axis units.
+    The boolean mask has the same shape as signals.
+    """
+    return (signals * np.exp(1j * angle)).real > threshold
+
+
 def classify_shots(
     signals: NDArray[np.complex128],
     g_center: complex,

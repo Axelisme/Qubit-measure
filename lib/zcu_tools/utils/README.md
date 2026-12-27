@@ -32,7 +32,7 @@
 | 內插或外插殘差 | [`math.IDWInterpolation`](math.py)；資料點數決定常數、線性或鄰點加權回歸。 |
 | 平滑訊號 | [`process`](process.py) 的 `smooth_signal1d`、`smooth_signal_nd` 共用 `SmoothingOptions`；axis 或 axes 由 caller 指定。 |
 | 調整 debug 範圍或記錄當前例外 | [`debug`](debug.py) 提供 namespace 控制和 `log_current_exception`，後者把可取得的 Pyro remote traceback 併入當筆 log。 |
-| 分類 shot | [`shot_classification`](shot_classification.py) 定義 Circle 的邊界與 `nearest_centroid3` 的輸入、等距規則和 labels；取數和離線參考分析用同一規則。校準資料的形狀見 [cfg_model〈Module 模型〉](../cfg_model/README.md#module-模型)。 |
+| 分類 shot | [`shot_classification`](shot_classification.py) 定義 circle 的邊界、linear 嚴格高於門檻才算 e 的規則，以及 `nearest_centroid3` 的輸入、等距規則和 labels；取數和離線參考分析用同一規則。校準資料的形狀見 [cfg_model〈Module 模型〉](../cfg_model/README.md#module-模型)。 |
 | 擬合 | 使用 [analysis.fitting](../analysis/fitting/README.md)。 |
 
 在 `utils.process` 中，要保留泛型 array dtype 時，優先用 NumPy ufunc（例如 `np.subtract`），讓型別檢查能保留 dtype 關係。

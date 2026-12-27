@@ -14,10 +14,16 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.fitting import FitQuality
 from zcu_tools.analysis.singleshot import (
     GECalibration,
-    GEConfusionResult,
-    calc_confusion_matrix,
+    calibrate_circle,
+    calibrate_linear,
+    make_init_matrix,
 )
-from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.cfg_model import (
+    CircleClassifier,
+    ConfigBase,
+    FieldMeta,
+    LinearClassifier,
+)
 from zcu_tools.experiment import AxesSpec, Experiment, RunRecord
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.utils.single_shot.ge import (
@@ -35,6 +41,7 @@ from zcu_tools.program.v2 import Pulse, PulseReadout, Reset, TimelineBuilder
 
 from zcu_lab.v2.support.singleshot.classification_plot import (
     plot_ge_classified_iq,
+    plot_linear_classified_iq,
     share_ge_preparation_limits,
 )
 from zcu_lab.v2.support.singleshot.ge_diagnostic import (
@@ -65,8 +72,24 @@ class GEAnalyzeOptions:
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
 class GEPostAnalyzeOptions:
-    radius: float | None = Field(default=None, ge=0, allow_inf_nan=False)
-    consider_other: bool = False
+    """Choose circle (default) or linear calibration without repeating Primary.
+
+    Circle accepts radius in normalized ADC units (None optimizes it) and
+    consider_other to enable the midpoint leakage penalty (None disables it).
+    Linear rejects either non-None circle-only setting with ValueError.
+    """
+
+    radius: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    consider_other: bool | None = None
+    classifier: Literal["circle", "linear"] = "circle"
+
+    def __post_init__(self) -> None:
+        if self.classifier == "linear" and (
+            self.radius is not None or self.consider_other is not None
+        ):
+            raise ValueError(
+                "radius and consider_other apply only to circle calibration"
+            )
 
 
 @dataclass(frozen=True)
@@ -126,7 +149,14 @@ class GEAnalysis:
 
 @dataclass(frozen=True)
 class GEPostAnalysis:
-    confusion: GEConfusionResult
+    """Complete readout calibration and its confusion matrix condition number.
+
+    classifier holds the circle or linear writeback value. condition_number is
+    dimensionless and may be infinite for a singular confusion matrix.
+    """
+
+    classifier: CircleClassifier | LinearClassifier
+    condition_number: float
 
 
 def _plot_diagnostic(
@@ -142,8 +172,9 @@ def _plot_diagnostic(
 
 
 def _plot_post(
-    primary: GEAnalysis,
-    confusion: GEConfusionResult,
+    post: GEPostAnalysis,
+    init_matrix: NDArray[np.float64],
+    matrix: NDArray[np.float64],
     signals: tuple[NDArray[np.complex128], NDArray[np.complex128]],
     plots: Plots,
 ) -> None:
@@ -157,27 +188,33 @@ def _plot_post(
         layout="constrained",
     )
     fig.suptitle("Single-shot GE")
-    g_iq, populations, e_iq, classifier = fig.axes
-    for ax, shots, preparation, (g, e, other) in (
-        (g_iq, signals[0], "g preparation", confusion.g_classification),
-        (e_iq, signals[1], "e preparation", confusion.e_classification),
-    ):
-        plot_ge_classified_iq(
-            ax, shots, primary.g_center, primary.e_center, confusion.radius
+    g_iq, populations, e_iq, confusion_ax = fig.axes
+    classifier = post.classifier
+    states = tuple(
+        "Other" if label == "other" else label for label in classifier.labels
+    )
+    for ax, shots, preparation in zip((g_iq, e_iq), signals, ("g", "e"), strict=True):
+        if isinstance(classifier, CircleClassifier):
+            # Circle Post has already supplied a radius, unlike Primary.
+            assert classifier.radius is not None
+            fractions = plot_ge_classified_iq(
+                ax, shots, classifier.g_center, classifier.e_center, classifier.radius
+            )
+        else:
+            fractions = plot_linear_classified_iq(ax, shots, classifier)
+        observed = ", ".join(
+            f"{label} {fraction:.1%}"
+            for label, fraction in zip(states, fractions, strict=True)
         )
-        ax.set_title(
-            f"{preparation}\nObserved: g {g:.1%}, e {e:.1%}, Other {other:.1%}",
-            fontsize=10,
-        )
+        ax.set_title(f"{preparation} preparation\nObserved: {observed}", fontsize=10)
         ax.set_xlabel("I (a.u.)", fontsize=10)
         ax.set_ylabel("Q (a.u.)", fontsize=10)
         ax.tick_params(labelsize=10)
         ax.grid(False)
         ax.legend(
             handles=[
-                Patch(color="blue", label="g"),
-                Patch(color="red", label="e"),
-                Patch(color="0.5", label="Other"),
+                Patch(color=color, label=label)
+                for color, label in zip(("blue", "red", "0.5"), states, strict=False)
             ],
             title="Classified as",
             title_fontsize=10,
@@ -188,23 +225,25 @@ def _plot_post(
         )
 
     share_ge_preparation_limits(g_iq, e_iq)
-    _plot_post_matrix(populations, confusion.init_matrix)
+    _plot_post_matrix(populations, init_matrix, states)
     populations.set_title("Initial Populations\nPrepared → actual", fontsize=10)
-    _plot_post_matrix(classifier, confusion.matrix)
-    classifier.set_title(
+    _plot_post_matrix(confusion_ax, matrix, states)
+    confusion_ax.set_title(
         f"Classifier confusion\nActual → measured\n"
-        f"Cond. number\n{confusion.condition_number:.3g}",
+        f"Cond. number\n{post.condition_number:.3g}",
         fontsize=10,
     )
 
 
-def _plot_post_matrix(ax: Axes, matrix: NDArray[np.float64]) -> None:
-    """Draw a 3×3 g/e/Other fraction matrix as labeled percentages on ax."""
+def _plot_post_matrix(
+    ax: Axes, matrix: NDArray[np.float64], states: tuple[str, ...]
+) -> None:
+    """Draw a fraction matrix as percentages in the supplied state order."""
     ax.imshow(matrix, cmap="Blues", aspect="auto")
     ax.grid(False)
-    states = ("g", "e", "Other")
-    ax.set_xticks([0, 1, 2], labels=states, fontsize=10)
-    ax.set_yticks([0, 1, 2], labels=states, fontsize=10)
+    ticks = range(len(states))
+    ax.set_xticks(ticks, labels=states, fontsize=10)
+    ax.set_yticks(ticks, labels=states, fontsize=10)
     # Leave the cell width for percentages rather than a colorbar.
     for (i, j), value in np.ndenumerate(matrix):
         percent = f"{100 * value:.1f}".removesuffix(".0")
@@ -264,8 +303,8 @@ class GE_Exp(Experiment[GE_Result, GE_Cfg]):
         pulse, then reads out. Return complex IQ shaped (2, cfg.shots), shot
         indices, and prepared_states=[0, 1] denoting probe off/on, not guaranteed
         pure ground/excited states. Primary analysis maps these rows to physical
-        G/E using its initial_state option; post-analysis derives the radius
-        and confusion matrix from that fit.
+        G/E using its initial_state option; post-analysis derives the readout
+        classifier and confusion matrix from that fit.
 
         Use one round and cfg.shots reps on a copied cfg. Raw-shot conversion
         requires exactly one readout channel.
@@ -417,41 +456,46 @@ class GE_Exp(Experiment[GE_Result, GE_Cfg]):
         *,
         plots: Plots,
     ) -> GEPostAnalysis:
-        """Derive classification radius and confusion matrix without refitting IQ.
+        """Calibrate a readout classifier without refitting the Primary IQ clouds.
 
-        source contains probe-off/on IQ shaped (2, N), in normalized ADC units.
-        primary supplies physical G/E mapping and fitted populations/centers.
-        options sets the radius policy, in the same IQ units. Return the
-        classification diagnostic and publish it as "post" in plots.
-        Classification uses nearest-center regions and radius, not the primary
-        histogram threshold. Solving the fitted preparation matrix removes its
-        inferred mixing; poor primary histogram fits make this correction
-        unreliable. It is not the empirical prepared-label assignment score.
-        cfg=None is supported.
+        source holds probe-off/on IQ shaped (2, N) in normalized ADC units;
+        cfg may be None. primary supplies the g/e mapping and fit. options
+        selects nearest-center circle regions or the Primary linear boundary.
+        Both remove inferred preparation mixing from the confusion matrix.
+        Return the complete classifier and publish its diagnostic as "post".
 
-        Radius optimization, classification and confusion-matrix solving wrap
-        ValueError, RuntimeError, ArithmeticError and numpy.linalg.LinAlgError
-        in GENumericalError with the original cause. Primary validation, row
-        mapping and plotting errors, including name conflicts, propagate unchanged.
+        Calibration wraps ValueError, RuntimeError, ArithmeticError and
+        LinAlgError in GENumericalError. Primary validation, row mapping, and
+        plot errors propagate unchanged.
         """
-        # 1. Select the measured data and analysis controls.
         primary.validate_calibration()
-        g_signals, e_signals = ge_signals_by_state(
+        ground, excited = ge_signals_by_state(
             source.result.signals, primary.initial_state
         )
-        signals = (g_signals, e_signals)
+        signals = (ground, excited)
+        calibration = GECalibration(
+            g_center=primary.g_center,
+            e_center=primary.e_center,
+            init_pops=primary.init_pops,
+            sigma=primary.ge_s,
+            theta=primary.theta,
+            threshold=primary.threshold,
+        )
+        classifier: CircleClassifier | LinearClassifier
         try:
-            confusion = calc_confusion_matrix(
-                signals,
-                GECalibration(
-                    g_center=primary.g_center,
-                    e_center=primary.e_center,
-                    init_pops=primary.init_pops,
-                    sigma=primary.ge_s,
-                ),
-                radius=options.radius,
-                consider_other=options.consider_other,
-            )
+            if options.classifier == "circle":
+                classifier = calibrate_circle(
+                    signals,
+                    calibration,
+                    radius=options.radius,
+                    consider_other=bool(options.consider_other),
+                )
+                init_matrix = make_init_matrix(calibration.init_pops)
+            else:
+                classifier = calibrate_linear(signals, calibration)
+                init_matrix = calibration.init_pops
+            matrix = np.asarray(classifier.confusion_matrix, dtype=np.float64)
+            post = GEPostAnalysis(classifier, float(np.linalg.cond(matrix)))
         except (
             ValueError,
             RuntimeError,
@@ -459,6 +503,5 @@ class GE_Exp(Experiment[GE_Result, GE_Cfg]):
             np.linalg.LinAlgError,
         ) as exc:
             raise GENumericalError(str(exc)) from exc
-        # 2. Show assigned classes within each preparation alongside both matrices.
-        _plot_post(primary, confusion, signals, plots)
-        return GEPostAnalysis(confusion=confusion)
+        _plot_post(post, init_matrix, matrix, signals, plots)
+        return post

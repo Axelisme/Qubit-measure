@@ -83,13 +83,13 @@ Singleshot MIST Freq／Power／PreFreq／FreqPower adapters 將 cfg 與 Result �
 GE 的 FIT／post 分別發布 `fit`／`post` 具名圖，post 使用已採用的 primary FIT。
 
 `singleshot/ge` 的 Primary 擬合 centers、fidelity、theta、threshold 與 ge_s。
-Post 使用同次 Primary 計算 radius 與 3×3 confusion matrix。
-Primary 提出只有 g/e 中心的 circle，Post 提出完整 circle，各是一個完整 ModuleWriteback。
+Post 使用同次 Primary 產生完整校準：預設 circle 含半徑和 3×3 矩陣；linear 含角度、門檻和 2×2 矩陣。
+Primary 提出只有 g/e 中心的 circle。兩階段各提出一個完整 ModuleWriteback。操作與門檻規則見 [GE guide](ge/guide.md#next-step)。
 兩個提案都把 Primary 的 assignment fidelity 寫入 readout module 的 `metadata.fidelity`。
 `ge_s` 只留在分析結果；兩者都不另寫 point 參數。
 
 同批 Apply 固定 Primary→Post；分次 Apply 由最後一次完整 replacement 決定。
-Post 後再單獨 Apply Primary 會移除 radius 與 matrix，需要 radius 的 consumer 提示做 Post。
+Post 後再單獨 Apply Primary 會把完整校準換成只有中心的 circle。需要半徑的實驗須做 circle Post。
 
 ## Rabi 校準
 

@@ -3693,7 +3693,7 @@ ge_fit.result.fidelity
 ge_post = ge_exp.post_analyze(
     ge_fit, GE_Exp.PostOptions(consider_other=False),
 )
-ge_post.result.confusion.matrix
+ge_post.result.classifier.confusion_matrix
 ```
 
 ```python
@@ -3708,19 +3708,12 @@ ge_saved.paths
 ```
 
 ```python
-from zcu_tools.cfg_model import CircleClassifier
-
 ge_post = ge_exp.post_analysis
 if ge_post is None:
     raise ValueError("Run GE Post before accepting the circle calibration")
 
 readout_cfg = ge_post.source.cfg.readout.with_updates(
-    classifier=CircleClassifier(
-        g_center=ge_post.primary.result.g_center,
-        e_center=ge_post.primary.result.e_center,
-        radius=ge_post.result.confusion.radius,
-        confusion_matrix=ge_post.result.confusion.matrix.tolist(),
-    ),
+    classifier=ge_post.result.classifier,
 )
 ge_saved.accept(
     source=ge_post.source,
