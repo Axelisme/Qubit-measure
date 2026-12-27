@@ -24,7 +24,8 @@ from ._value_text import with_error
 class LocalZOptions:
     """How to turn counts into phases.
 
-    readout_correction acts when both qubits have a 3×3 matrix.
+    readout_correction uses both terminal tables if usable. The heralded
+    entry still uses its circle calibration tables.
     """
 
     readout_correction: Annotated[bool, FieldMeta(label="Readout correction")] = True

@@ -13,13 +13,17 @@ Run sets one bias and then takes the whole RF scan there: **optional Reset → p
 - **The pulses stay the same at every bias.** Run uses both qubits' `x180` and `$mux.module.readout` exactly as saved; the form names a missing slot. Calibrate them at a bias inside the scan. Farther away, crosstalk shifts both qubits, the Xπ pulses miss them, and the lines fade.
 - **Time.** The defaults (101 biases × 1001 RFs, Reps 100 × Rounds 10) take about **50 minutes** with a **Relaxation wait** of 1 µs and the 0.4–0.8 µs pulses and 4 µs readout of the simulated FTF. Every extra 1 µs per shot adds about 7 minutes. Without a reset, the form starts at a much longer wait and the scan takes [days](../guide.md#relaxation-wait). For a first look, use fewer biases and RFs.
 
+Each qubit's terminal readout can use linear, circle, or centroid3. You can mix classifier types.
+
 ## Read the figures
+
+Analyze needs the saved configuration in addition to the saved counts and readout tables.
 
 **Run** shows one map for each prepared state. The title gives the preparation and the pair it should read, for example `ge → P(eg)`. The horizontal axis is the coupler bias and the vertical axis is the RF. A current is shown in mA, or in µA if the whole scan stays below 1 mA; the form and the saved data stay in A. Each bias spectrum is drawn minus its median over the RF, so 0 means no transition. All four maps share one color scale, which follows the smallest and largest value so far. Biases not yet measured are blank.
 
 A transition appears as a dark line. The gg, ge and eg maps show lines only at biases where the saved Xπ pulses work. Elsewhere they stay flat even if a transition is there. The ee map can also show lines where the pulses no longer flip the qubits. Both qubits then stay in g, so those lines belong to **gg**, not ee. If lines fade out partway through the scan, calibrate the pulses at another bias and scan that part again.
 
-If both qubits have a 3×3 confusion matrix, the counts are corrected for readout errors and the color bar says **Readout corrected**. In **Analyze**, turn off **Readout correction** to plot the measured fractions.
+If both saved readout error tables are usable, analysis corrects the counts and the color bar says **Readout corrected**. In **Analyze**, turn off **Readout correction** to plot the measured fractions.
 
 **Analyze** draws the same maps and looks for the integer and half flux. The title gives the bias before this Run, so that you can set it back.
 
