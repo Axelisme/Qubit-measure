@@ -10,11 +10,13 @@ from typing import Annotated, Any, Literal
 
 from pydantic import JsonValue, create_model
 from zcu_tools.cfg_model import (
+    Centroid3Classifier,
     CircleClassifier,
     ConfigBase,
     Expr,
     FieldMeta,
     FormNode,
+    LinearClassifier,
     ModuleCfgFactory,
     Slot,
 )
@@ -30,7 +32,11 @@ from zcu_tools.program.v2.modules import MuxReadout
 from zcu_lab.v2.support.measure.flux_defaults import qubit_flux_initial_values
 from zcu_lab.v2.support.measure.mux_forms import mux_relax_delay
 from zcu_lab.v2.support.measure.paired_qubits import CapturedQubits
-from zcu_lab.v2.support.paired_counts import qubit_confusions, validate_qubit_tones
+from zcu_lab.v2.support.paired_counts import (
+    qubit_confusions,
+    validate_classified_tones,
+    validate_qubit_tones,
+)
 
 _RESET_SLOT = "$mux.module.reset"
 
@@ -97,6 +103,26 @@ def calibrated_readout(
     return readout
 
 
+def classified_pair_readout(
+    parameters: DocumentSetCapture, qubits: CapturedQubits
+) -> CalibratedModule[MuxReadout.Cfg]:
+    """Resolve $mux.module.readout for a pair using any two readout classifiers.
+
+    Return cfg=None with the reason if the binding, selected calibrations or
+    a saved confusion matrix is unusable. A missing matrix is allowed.
+    """
+    readout = mux_readout(parameters)
+    if readout.cfg is None:
+        return readout
+    try:
+        validate_classified_tones(
+            readout.cfg, qubits.qubit1_tone, qubits.qubit2_tone, check_tables=True
+        )
+    except ValueError as exc:
+        return CalibratedModule(None, str(exc))
+    return readout
+
+
 def mux_readout(parameters: DocumentSetCapture) -> CalibratedModule[MuxReadout.Cfg]:
     """Read the full $mux.module.readout, whose tones may lack classifiers.
 
@@ -126,8 +152,14 @@ def _resolve[M: Pulse.Cfg | MuxReadout.Cfg](
     return key, native
 
 
-def tone_text(name: str, readout: MuxReadout.Cfg | None, position: int) -> str:
-    """Describe a qubit component, its zero-based readout tone and classifier."""
+def tone_text(
+    name: str,
+    readout: MuxReadout.Cfg | None,
+    position: int,
+    *,
+    show_readout_classes: bool = False,
+) -> str:
+    """Describe the qubit and tone; include non-circle calibrations on request."""
     text = f"{name} · readout tone {position}"
     if readout is None:
         return text
@@ -136,6 +168,11 @@ def tone_text(name: str, readout: MuxReadout.Cfg | None, position: int) -> str:
     if isinstance(tone.classifier, CircleClassifier):
         matrix = "no" if tone.classifier.confusion_matrix is None else "with"
         text += f" · circle radius {tone.classifier.radius:.4g}, {matrix} 3×3 matrix"
+    elif show_readout_classes and isinstance(tone.classifier, LinearClassifier):
+        matrix = "no" if tone.classifier.confusion_matrix is None else "with"
+        text += f" · linear, {matrix} 2×2 matrix"
+    elif show_readout_classes and isinstance(tone.classifier, Centroid3Classifier):
+        text += " · centroid3, with 3×3 matrix"
     return text
 
 
@@ -224,15 +261,27 @@ class PairCalibrations:
         }
         self.readout = readout
 
-    def rows(self) -> dict[str, ResolvedRow]:
-        """Describe both qubits, the pulses and the readout for CalibratedPairForm."""
+    def rows(self, *, show_readout_classes: bool = False) -> dict[str, ResolvedRow]:
+        """Describe qubits, pulses and readout; include non-circle calibrations on request."""
         qubits, readout = self._qubits, self.readout.cfg
         return {
             "qubit1": ResolvedRow(
-                "Qubit1", tone_text(qubits.qubit1, readout, qubits.qubit1_tone)
+                "Qubit1",
+                tone_text(
+                    qubits.qubit1,
+                    readout,
+                    qubits.qubit1_tone,
+                    show_readout_classes=show_readout_classes,
+                ),
             ),
             "qubit2": ResolvedRow(
-                "Qubit2", tone_text(qubits.qubit2, readout, qubits.qubit2_tone)
+                "Qubit2",
+                tone_text(
+                    qubits.qubit2,
+                    readout,
+                    qubits.qubit2_tone,
+                    show_readout_classes=show_readout_classes,
+                ),
             ),
             **{
                 name: ResolvedRow(_PAIR_PULSES[name][0], pulse.text)

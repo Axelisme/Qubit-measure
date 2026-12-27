@@ -15,7 +15,7 @@ from .._calibrated_form import (
     CalibratedPairForm,
     PairCalibrations,
     ResolvedRow,
-    calibrated_readout,
+    classified_pair_readout,
     coupler_source_row,
     pair_relax_delay,
     seed_coupler_bias,
@@ -138,7 +138,7 @@ class IdleZZFluxDepForm(CalibratedPairForm[IdleZZFluxDepInput]):
             parameters,
             qubits,
             ("x90_qubit1", "x180_qubit1", "x90_qubit2", "x180_qubit2"),
-            calibrated_readout(parameters, qubits),
+            classified_pair_readout(parameters, qubits),
         )
         super().__init__(
             IdleZZFluxDepInput,
@@ -151,7 +151,7 @@ class IdleZZFluxDepForm(CalibratedPairForm[IdleZZFluxDepInput]):
                 "relax_delay": pair_relax_delay(ctx, qubits),
             },
             parameters=parameters,
-            rows=self._calibrations.rows()
+            rows=self._calibrations.rows(show_readout_classes=True)
             | {
                 "coupler": ResolvedRow("Coupler", f"{qubits.coupler}"),
                 "dc_value": coupler_source_row(ctx),

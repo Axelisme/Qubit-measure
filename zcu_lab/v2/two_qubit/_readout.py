@@ -6,11 +6,23 @@ from typing import Annotated, TypeAlias
 
 from pydantic import Field
 from zcu_tools.program.v2.modules import MuxHeraldResetCfg, MuxReadout, ResetCfg
+from zcu_tools.program.v2.read_axes import Classify, ProductSums
 
 # ADR-0093: select shot masking through the existing reset field.
 MuxResetCfg: TypeAlias = Annotated[
     ResetCfg | MuxHeraldResetCfg, Field(discriminator="type")
 ]
+
+
+class PairStats(ProductSums):
+    """Terminal counts with Qubit1 then Qubit2 class axes after the scan axes.
+
+    Pass the reducer's sums and classes, or the array and labels from the same
+    saved Run. q1 and q2 select named classes from their respective tone.
+    """
+
+    q1 = Classify("terminal", 0)
+    q2 = Classify("terminal", 1)
 
 
 def select_pair_tones(

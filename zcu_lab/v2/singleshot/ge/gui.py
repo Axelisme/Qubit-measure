@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal, TypeAlias
 
-from pydantic import BaseModel, Field
+from pydantic import AliasPath, BaseModel, Field
 from zcu_tools.analysis.fitting import FitQuality
 from zcu_tools.cfg_model import CircleClassifier, FieldMeta
 from zcu_tools.experiment.context import RunContext
@@ -47,8 +47,7 @@ class GEAnalyzeParams:
     initial_state: Annotated[
         Literal["ground", "excited"], FieldMeta(label="Initial State")
     ] = "ground"
-    # ``backend`` selects the primary rotation/threshold fit. Post-analysis uses
-    # the resulting centres and does not choose or run another fit backend.
+    # Post-analysis uses the Primary fit without running another backend.
     backend: Annotated[
         Literal["pca", "center"],
         FieldMeta(
@@ -94,25 +93,30 @@ class GESummary(BaseModel):
     )
 
 
-class GEConfusionSummary(BaseModel):
-    """Consumed post-calibration JSON fields; nonfinite estimates arrive as null."""
+@dataclass
+class GEPostAnalyzeParams:
+    """Set the classifier type to save from the adopted Primary analysis."""
 
-    radius: float | None = Field(
-        description="Classification radius in ADC units; null means unavailable."
-    )
-    matrix: list[list[float | None]] = Field(
-        description="Prepared-to-measured confusion fractions; nonfinite entries are null."
-    )
-    condition_number: float | None = Field(
-        description="Dimensionless matrix condition number; null means unavailable."
-    )
+    classifier: Annotated[
+        Literal["circle", "linear"],
+        FieldMeta(
+            label="Classifier",
+            description="Circle uses g/e centers and a radius; linear uses the Primary threshold.",
+        ),
+    ] = "circle"
 
 
 class GEPostSummary(BaseModel):
-    """Decode the consumed fields of the core post-analysis JSON object."""
+    """Decode the radius and confusion matrix consumed by the GE recipe."""
 
-    confusion: GEConfusionSummary = Field(
-        description="Radius, confusion matrix and condition diagnostic from the core."
+    radius: float | None = Field(
+        default=None,
+        validation_alias=AliasPath("classifier", "radius"),
+        description="Circle radius in ADC units; absent for linear.",
+    )
+    matrix: list[list[float | None]] = Field(
+        validation_alias=AliasPath("classifier", "confusion_matrix"),
+        description="True-to-measured confusion fractions in classifier state order.",
     )
 
 
@@ -134,10 +138,15 @@ def _analyze(
 
 
 def _post_analyze(
-    req: PostAnalyzeRequest[GERunResult, GEAnalysis, None], *, plots: Plots
+    req: PostAnalyzeRequest[GERunResult, GEAnalysis, GEPostAnalyzeParams],
+    *,
+    plots: Plots,
 ) -> GEPostAnalysis:
     return GE_Exp().post_analyze(
-        req.run_result, req.analyze_result, GEPostAnalyzeOptions(), plots=plots
+        req.run_result,
+        req.analyze_result,
+        GEPostAnalyzeOptions(classifier=req.post_analyze_params.classifier),
+        plots=plots,
     )
 
 
@@ -169,7 +178,7 @@ def _writeback(
 def _post_writeback(
     req: PostWritebackRequest[GERunResult, GEAnalysis, GEPostAnalysis],
 ) -> Sequence[WritebackItem]:
-    result = req.post_analyze_result.confusion
+    result = req.post_analyze_result
     note = ge_post_review_note(req.analyze_result.fit_quality, result.condition_number)
     if req.ctx.parameters is None or req.run_result.cfg is None:
         raise ValueError("GE writeback requires captured parameters and readout cfg")
@@ -177,14 +186,13 @@ def _post_writeback(
         req.ctx.parameters,
         req.run_result.cfg.readout,
         target="$resonator.module.readout",
-        description="Single-shot centers, radius and prepared-to-measured confusion",
+        description=(
+            "Single-shot centers, radius and prepared-to-measured confusion"
+            if isinstance(result.classifier, CircleClassifier)
+            else "Single-shot angle, threshold and prepared-to-measured confusion"
+        ),
         field_updates={
-            "classifier": CircleClassifier(
-                g_center=req.analyze_result.g_center,
-                e_center=req.analyze_result.e_center,
-                radius=result.radius,
-                confusion_matrix=result.matrix.tolist(),
-            ),
+            "classifier": result.classifier,
             "metadata.fidelity": req.analyze_result.fidelity,
         },
     )
@@ -204,5 +212,9 @@ DEFINITION = Adapter(
     analysis=Analysis(
         fn=_analyze, options=lambda source, env: GEAnalyzeParams(), writeback=_writeback
     ),
-    post_analysis=PostAnalysis(fn=_post_analyze, writeback=_post_writeback),
+    post_analysis=PostAnalysis(
+        fn=_post_analyze,
+        options=lambda source, primary, env: GEPostAnalyzeParams(),
+        writeback=_post_writeback,
+    ),
 )

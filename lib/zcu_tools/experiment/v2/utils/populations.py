@@ -52,13 +52,7 @@ def estimate_population(
     """
     stats = _common_source(where)
     counts = stats.count
-    corrected = _corrected_counts(stats) if correct else None
-    tables = [item.confusion for item in stats.classes if item.confusion is not None]
-    if correct and corrected is None and len(tables) == len(stats.classes):
-        logger.warning(
-            "Readout correction: skipping correction; unusable confusion matrix"
-        )
-
+    corrected = _correction(stats, enabled=correct)
     weights, output_shape = _class_weights(stats, where)
     class_axes = tuple(range(-len(stats.classes), 0))
     shots = counts.sum(axis=class_axes)
@@ -66,19 +60,68 @@ def estimate_population(
     chosen = counts if corrected is None else corrected
     values = np.tensordot(chosen, weights, axes=(class_axes, class_axes))
 
-    # A corrected fraction is a weighted sum of the counts actually measured.
-    if corrected is not None:
-        weights = measured_count_weights(weights, tables)
-    quantities, scan_shape = len(weights), shots.shape
-    flat = weights.reshape(quantities, 1, -1)
-    covariance = count_ratio_covariance(
-        counts.reshape(*scan_shape, 1, flat.shape[-1]), flat, np.ones_like(flat)
-    )
+    scan_shape = shots.shape
+    covariance = _population_covariance(stats, weights, corrected=corrected is not None)
     sem = np.sqrt(np.diagonal(covariance, axis1=-2, axis2=-1))
     return (
         (values / shots[..., None]).reshape(*scan_shape, *output_shape),
         sem.reshape(*scan_shape, *output_shape),
     )
+
+
+def estimate_covariance(
+    a: ClassSelection | ClassifiedReadout,
+    b: ClassSelection | ClassifiedReadout,
+    *,
+    correct: bool = True,
+) -> NDArray[np.float64]:
+    """Return the shot covariance of two population estimates on the same data.
+
+    Pass conditions such as s.q1.e and s.q1.g, or a whole readout such as s.q1
+    for all of its classes. The output has the scan shape, then one axis for
+    each whole readout in argument order, with classes in label order.
+
+    Uses the saved readout tables and the same all-or-none correction and
+    warnings as estimate_population. NaN means fewer than two shots. Different
+    data sources raise ValueError; non-condition arguments raise TypeError.
+    """
+    stats = _common_source((a, b))
+    a_weights, a_shape = _class_weights(stats, (a,))
+    b_weights, b_shape = _class_weights(stats, (b,))
+    corrected = _correction(stats, enabled=correct)
+    covariance = _population_covariance(
+        stats, np.concatenate((a_weights, b_weights)), corrected=corrected is not None
+    )
+    return covariance[..., : len(a_weights), len(a_weights) :].reshape(
+        (*covariance.shape[:-2], *a_shape, *b_shape)
+    )
+
+
+def _population_covariance(
+    stats: ProductSums, weights: NDArray[np.float64], *, corrected: bool
+) -> NDArray[np.float64]:
+    # A corrected fraction is a weighted sum of the counts actually measured.
+    if corrected:
+        tables = [
+            item.confusion for item in stats.classes if item.confusion is not None
+        ]
+        weights = measured_count_weights(weights, tables)
+    flat = weights.reshape(len(weights), 1, -1)
+    scan_shape = stats.count.shape[: -len(stats.classes)]
+    return count_ratio_covariance(
+        stats.count.reshape(*scan_shape, 1, flat.shape[-1]), flat, np.ones_like(flat)
+    )
+
+
+def _correction(stats: ProductSums, *, enabled: bool) -> NDArray[np.float64] | None:
+    if not enabled:
+        return None
+    corrected = _corrected_counts(stats)
+    if corrected is None and all(item.confusion is not None for item in stats.classes):
+        logger.warning(
+            "Readout correction: skipping correction; unusable confusion matrix"
+        )
+    return corrected
 
 
 def _common_source(where: tuple[object, ...]) -> ProductSums:

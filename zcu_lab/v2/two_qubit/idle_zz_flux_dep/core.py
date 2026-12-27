@@ -16,6 +16,7 @@ from zcu_tools.experiment import (
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    ReadoutClassesSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -31,47 +32,40 @@ from zcu_tools.experiment.v2.runtime import (
 from zcu_tools.experiment.v2.utils.round_zcu import round_sweep_dict, sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     Pulse,
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
 from zcu_tools.program.v2.modules import MuxReadout
+from zcu_tools.program.v2.read_axes import ProductSumReducer, product_sums
 
 from zcu_lab.v2.support import live_errorbar, live_heatmap
 from zcu_lab.v2.support.device import set_flux
-from zcu_lab.v2.support.paired_counts import (
-    Confusions,
-    qubit_confusions,
-    validate_qubit_tones,
-)
+from zcu_lab.v2.support.paired_counts import validate_classified_tones
 
 from .._coupler_bias import bias_before_run, bias_display
 from .._idle_ramsey import BranchFit, fit_branch, target_contrast, zz_shift_khz
-from .._readout import MuxResetCfg, select_pair_tones
+from .._readout import MuxResetCfg, PairStats, select_pair_tones
 
 
 @dataclass(frozen=True)
 class IdleZZFluxDepResult:
-    """Unnormalized float64 counts (D, 2, T, 3, 3) with their D biases and T delays.
+    """Unnormalized float64 counts, biases in source units and actual delays in µs.
 
-    dc_values are the biases in the source's own unit, in scan order. delays
-    holds the actual quantized values in µs. The second sums axis is the
-    spectator pulse, I then Xπ; the last two are terminal Qubit1 and Qubit2
-    g/e/Other. Completed rounds accumulate without averaging and survive
+    stats axes are bias, spectator (I then Xπ), delay, Qubit1 class, Qubit2
+    class. Each terminal axis has its own classifier's labels. Completed rounds accumulate without averaging and survive
     cancellation; unmeasured points stay NaN. No shots or IQ are retained.
     """
 
     dc_values: NDArray[np.float64]
     delays: NDArray[np.float64]
-    sums: NDArray[np.float64]
+    stats: PairStats
 
 
 @dataclass(frozen=True)
 class IdleZZFluxDepOptions:
-    """readout_correction undoes readout errors when both qubits have a 3×3 matrix."""
+    """readout_correction undoes readout errors when both qubits have usable matrices."""
 
     readout_correction: Annotated[bool, FieldMeta(label="Readout correction")] = True
 
@@ -87,8 +81,8 @@ class IdleZZFluxDepCfg(ConfigBase):
     it at the last bias that was set. Delay is µs, pulse frequency MHz, phase
     degrees. detune (MHz) advances the second π/2 phase by
     360*detune*actual_delay. Its magnitude must exceed |ζ| plus the target's
-    frequency error at every bias, or that bias gives no ζ. Qubit1/Qubit2
-    require circle classifiers with radii from GE Post.
+    frequency error at every bias, or that bias gives no ζ. Qubit1 and Qubit2 each need a linear, circle, or
+    centroid3 classifier.
     """
 
     reset: Annotated[
@@ -130,7 +124,7 @@ class IdleZZFluxDepCfg(ConfigBase):
         MuxReadout.Cfg,
         FieldMeta(
             label="Mux readout",
-            description="Enter the full mux module used after the second π/2 pulse, with GE Post circle radii for both qubits.",
+            description="Enter the full mux module used after the second π/2 pulse, with a linear, circle, or centroid3 classifier for each qubit.",
         ),
     ]
     qubit1_tone: Annotated[
@@ -225,7 +219,7 @@ class IdleZZFluxDepCfg(ConfigBase):
         pi2, spectator = self.played_pulses()
         if pi2.ch == spectator.ch:
             raise ValueError("Qubit1 and Qubit2 need different drive generators")
-        validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        validate_classified_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         # A herald condition on a third tone cannot be read; report it before Run.
         select_pair_tones(self.readout, self.reset, self.qubit1_tone, self.qubit2_tone)
         if np.any(sweep2array(self.delay) < 0):
@@ -253,14 +247,15 @@ class IdleZZFluxDepCfg(ConfigBase):
 def restore_result(data: GroupedLoadData[IdleZZFluxDepCfg]) -> IdleZZFluxDepResult:
     """Restore summed counts with their bias and delay axes from a native file.
 
-    Files without the sums variable raise ValueError. The loaded data is not
-    changed and no raw IQ is reconstructed.
+    Files without counts or their class labels raise ValueError. No raw IQ
+    is reconstructed.
     """
     sums = data.variable("sums")
+    classes = data.run_values.readout_classes("stats.classes")
     return IdleZZFluxDepResult(
         dc_values=sums.axes[4].astype(np.float64),
         delays=sums.axes[2].astype(np.float64),
-        sums=sums.z.astype(np.float64),
+        stats=PairStats(sums.z, classes=classes),
     )
 
 
@@ -306,13 +301,12 @@ def _show_live(
     dc_values: NDArray[np.float64],
     delays: NDArray[np.float64],
     *,
-    confusions: Confusions | None,
+    reducer: ProductSumReducer,
 ) -> Callable[[NDArray[np.float64]], None]:
     """Show the empty live figure and return the function that draws new counts.
 
-    That function takes the (bias, delay, spectator, 3, 3) counts with at least
-    one measured bias. It draws the latest bias's fringes and ΔC, and the map of
-    ΔC at every bias. confusions corrects readout errors, None leaves them.
+    The update takes (bias, delay, spectator, q1 class, q2 class) counts.
+    It draws the latest bias's fringes and ΔC, and the map of ΔC at every bias.
     """
     fig, _ = plots.subplots(
         3,
@@ -329,8 +323,7 @@ def _show_live(
     middle.set_prop_cycle(color=[_DIFFERENCE_COLOR])
     _draw_title(fig)
     top.set_title(_pair_text(cfg), loc="left")
-    note = "Readout corrected · " if confusions is not None else ""
-    top.set_title(f"{note}±1 shot SEM", loc="right", fontsize=12)
+    top.set_title("±1 shot SEM", loc="right", fontsize=12)
     top.set_ylabel(f"{cfg.target.capitalize()} contrast\nC = P(e) − P(g)")
     middle.set_ylabel("ΔC  (Xπ − I)")
     middle.axhline(0, color=_ZERO_LINE_COLOR, linestyle=(0, (4, 4)), linewidth=1.3)
@@ -359,7 +352,10 @@ def _show_live(
 
     @plots.on_plot_thread
     def update_view(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
-        contrast, sem = target_contrast(sums.swapaxes(1, 2), confusions, cfg.target)
+        stats = PairStats(sums.swapaxes(1, 2), classes=reducer.classes)
+        contrast, sem, corrected = target_contrast(stats, cfg.target)
+        note = "Readout corrected" if corrected else "Readout uncorrected"
+        top.set_title(f"{note} · ±1 shot SEM", loc="right", fontsize=12)
         difference = contrast[:, 1] - contrast[:, 0]
         measured = np.isfinite(sums).any(axis=(1, 2, 3, 4))
         latest = int(np.flatnonzero(measured)[-1])
@@ -407,16 +403,17 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
                         ),
                     ),
                     z=VariableZSpec(
-                        field_name="sums",
+                        field_name="stats.sums",
                         label="Class counts",
                         unit="",
                         dtype=np.float64,
                     ),
                 ),
             ),
+            run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
             result_type=IdleZZFluxDepResult,
             cfg_type=IdleZZFluxDepCfg,
-            cfg_schema_version="1.0",
+            cfg_schema_version="1.1",
             tag="two_qubit/idle_zz_flux_dep",
             result_builder=restore_result,
         )
@@ -440,16 +437,7 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
         readout_cfg, reset_cfg = select_pair_tones(
             config.readout, config.reset, config.qubit1_tone, config.qubit2_tone
         )
-        confusions = qubit_confusions(
-            config.readout, config.qubit1_tone, config.qubit2_tone
-        )
-
-        # 2. Show the latest bias's fringes and their difference above the map.
-        update_view = _show_live(
-            context.plots, config, dc_values, delays, confusions=confusions
-        )
-
-        # 3. Reps → delay → spectator I/Xπ, all in hardware and the same at each bias.
+        # 2. Reps → delay → spectator I/Xπ, all in hardware and the same at each bias.
         builder = TimelineBuilder(
             context.soccfg, reps=config.reps, relax_delay=config.relax_delay
         )
@@ -474,12 +462,16 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
         )
         builder.emit(readout, tag="terminal")
         prog = builder.build()
-        # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
-        axes = [Classify("terminal", 0), Classify("terminal", 1)]
+        reducer = product_sums(prog, PairStats.axes)
+
+        # 3. Show the latest bias's fringes and their difference above the map.
+        update_view = _show_live(
+            context.plots, config, dc_values, delays, reducer=reducer
+        )
 
         # 4. Step the external source and run the whole delay scan at each bias.
         buffer = SignalBuffer(
-            (len(dc_values), len(delays), 2, 3, 3),
+            (len(dc_values), len(delays), 2, *reducer.feature_shape),
             dtype=np.float64,
             on_update=update_view,
         )
@@ -495,13 +487,12 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
                     step,
                     prog,
                     context.soc,
-                    reducer=shot_sums(prog, axes),
+                    reducer=reducer,
                     rounds=config.rounds,
                     options=RunOptions(),
                 )
-        return IdleZZFluxDepResult(
-            dc_values=dc_values, delays=delays, sums=buffer.array.swapaxes(1, 2)
-        )
+        stats = PairStats(buffer.array.swapaxes(1, 2), classes=reducer.classes)
+        return IdleZZFluxDepResult(dc_values=dc_values, delays=delays, stats=stats)
 
     def analyze(
         self,
@@ -515,24 +506,22 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
         Bars are ±1 fit standard error. A bias has no ζ if a branch is
         incomplete, its fit failed, it shows no clear fringe, or the sign of its
         fringe is unknown or doubtful because the fringe is faster than twice
-        the detuning. The line breaks there and the figure counts such biases. Other stays in the contrast denominator.
-        A missing cfg or mismatched count axes raise ValueError. Nothing is
-        written back.
+        the detuning. The line breaks there and the figure counts such biases. All classes count in the contrast denominator.
+        The saved cfg supplies the target, detuning and bias settings; if missing,
+        or if the scan axes do not match, raise ValueError. Nothing is written back.
         """
         cfg, result = source.cfg, source.result
         if cfg is None:
             raise ValueError("Idle ZZ analysis requires the saved cfg")
         biases = len(result.dc_values)
-        if result.sums.shape != (biases, 2, cfg.delay.expts, 3, 3):
-            raise ValueError("Idle ZZ counts must be bias × spectator × delay × 3 × 3")
-        # 1. Undo readout errors if both matrices exist, then fit each bias.
-        confusions = (
-            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
-            if options.readout_correction
-            else None
+        stats = result.stats
+        if stats.shape[:-2] != (biases, 2, cfg.delay.expts):
+            raise ValueError("Idle ZZ scan axes must be bias × spectator × delay")
+        # 1. Undo readout errors if both saved tables are usable, then fit each branch.
+        contrast, sem, corrected = target_contrast(
+            stats, cfg.target, correct=options.readout_correction
         )
-        contrast, sem = target_contrast(result.sums, confusions, cfg.target)
-        shots = result.sums.sum(axis=(-2, -1))
+        shots = stats.count.sum(axis=(-2, -1))
         shifts, errors = np.full((2, biases), np.nan)
         for bias in range(biases):
             idle, flipped = (
@@ -556,8 +545,8 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
         fig, ax = plots.subplots(num="zeta", figsize=(12, 9), layout="constrained")
         _draw_title(fig)
         ax.set_title(_pair_text(cfg), loc="left")
-        note = "Readout corrected · " if confusions is not None else ""
-        ax.set_title(f"{note}±1 fit SE", loc="right", fontsize=12)
+        note = "Readout corrected" if corrected else "Readout uncorrected"
+        ax.set_title(f"{note} · ±1 fit SE", loc="right", fontsize=12)
         spectator = _spectator(cfg)
         ax.set_ylabel(
             f"ζ = f({spectator} in e) − f({spectator} in g)  (kHz)", fontsize=15

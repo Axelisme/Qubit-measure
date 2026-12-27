@@ -12,10 +12,11 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import PlainValidator
 
-from zcu_tools.cfg_model import Centroid3Classifier
+from zcu_tools.cfg_model import Centroid3Classifier, CircleClassifier, LinearClassifier
 from zcu_tools.utils.shot_classification import (
     classify_shots,
     gaussian_region_probability,
+    linear_excited,
     nearest_centroid3,
 )
 
@@ -29,21 +30,20 @@ class GECalibration:
     g_center/e_center are complex centers in the original IQ frame, in normalized
     ADC units. init_pops is the (2,2) preparation-row / physical-g/e-column
     probability matrix. sigma is the fitted width in normalized ADC units.
+    theta is the Primary rotation in radians for exp(+1j*theta), and threshold
+    is the Primary boundary in rotated ADC units. Both are required for linear
+    calibration and unused by circle calibration.
     """
 
     g_center: complex
     e_center: complex
     init_pops: NDArray[np.float64]
     sigma: float
+    theta: float | None = None
+    threshold: float | None = None
 
 
-def make_init_matrix(init_pops: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Extend (2,2) g/e preparation populations to a 3x3 g/e/other matrix.
-
-    The other preparation is isolated. Invalid probabilities raise ValueError.
-    """
-    # Each acquisition has its own refined preparation populations. Retaining
-    # both rows makes the diagnostic equivariant under g/e relabeling.
+def _validate_init_pops(init_pops: NDArray[np.float64]) -> None:
     if (
         init_pops.shape != (2, 2)
         or not np.isfinite(init_pops).all()
@@ -51,6 +51,15 @@ def make_init_matrix(init_pops: NDArray[np.float64]) -> NDArray[np.float64]:
         or np.any(init_pops.sum(axis=1) > 1 + 1e-12)
     ):
         raise ValueError("GE initial populations must be a valid 2x2 probability array")
+
+
+def make_init_matrix(init_pops: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Extend (2,2) g/e preparation populations to a 3x3 g/e/other matrix.
+
+    The other preparation is isolated. Invalid probabilities raise ValueError.
+    """
+    _validate_init_pops(init_pops)
+    # Retain both fitted preparation rows; either may include Other.
     p_gg_init, p_ge_init = init_pops[0]
     p_eg_init, p_ee_init = init_pops[1]
     p_go_init = max(0.0, 1.0 - p_gg_init - p_ge_init)
@@ -93,7 +102,7 @@ def solve_confusion_matrix(
     A_init: NDArray[np.float64],
     Q: NDArray[np.float64],
 ) -> NDArray[np.float64]:
-    """Solve preparation mixing A_init @ confusion = Q for 3x3 matrices.
+    """Solve preparation mixing A_init @ confusion = Q for matched square matrices.
 
     Clip negative entries and normalize rows. Singular A_init raises LinAlgError.
     """
@@ -246,6 +255,74 @@ def calc_confusion_matrix(
         g_classification=g_classification,
         e_classification=e_classification,
         condition_number=float(np.linalg.cond(matrix)),
+    )
+
+
+def calibrate_circle(
+    signals: tuple[NDArray[np.complex128], NDArray[np.complex128]],
+    calibration: GECalibration,
+    *,
+    radius: float | None = None,
+    consider_other: bool = False,
+) -> CircleClassifier:
+    """Return a complete g/e/Other calibration in normalized ADC units.
+
+    Supply 1-D g/e preparation shots and the fitted centers, populations and
+    width. Omit radius to optimize a positive radius; consider_other penalizes
+    midpoint leakage during optimization. An explicit radius must be positive.
+    The 3x3 matrix removes fitted preparation mixing. Invalid geometry or radius,
+    failed optimization or singular preparation mixing raise.
+    """
+    confusion = calc_confusion_matrix(
+        signals, calibration, radius=radius, consider_other=consider_other
+    )
+    return CircleClassifier(
+        g_center=calibration.g_center,
+        e_center=calibration.e_center,
+        radius=confusion.radius,
+        confusion_matrix=confusion.matrix.tolist(),
+    )
+
+
+def calibrate_linear(
+    signals: tuple[NDArray[np.complex128], NDArray[np.complex128]],
+    calibration: GECalibration,
+) -> LinearClassifier:
+    """Calibrate the Primary boundary with e toward increasing projection.
+
+    Supply nonempty finite 1-D raw IQ arrays in g/e preparation order, in
+    normalized ADC units. The fit supplies physical centers, preparation
+    populations, theta and threshold. Return a complete g/e classifier with
+    equality assigned g; the 2x2 matrix removes fitted preparation mixing.
+    Invalid data or fit raises ValueError; singular preparation mixing raises
+    LinAlgError.
+    """
+    theta, threshold = calibration.theta, calibration.threshold
+    if theta is None or threshold is None or not np.isfinite([theta, threshold]).all():
+        raise ValueError("Linear GE calibration requires finite theta and threshold")
+    if any(
+        shots.ndim != 1 or shots.size == 0 or not np.isfinite(shots).all()
+        for shots in signals
+    ):
+        raise ValueError("Linear GE calibration requires nonempty finite 1-D IQ shots")
+
+    separation = (
+        (calibration.e_center - calibration.g_center) * np.exp(1j * theta)
+    ).real
+    if not np.isfinite(separation) or separation == 0:
+        raise ValueError("Linear GE calibration requires distinct projected centers")
+    if separation < 0:
+        theta += np.pi
+        threshold = -threshold
+
+    _validate_init_pops(calibration.init_pops)
+    excited = np.array(
+        [linear_excited(shots, theta, threshold).mean() for shots in signals]
+    )
+    observed = np.column_stack([1 - excited, excited])
+    matrix = solve_confusion_matrix(calibration.init_pops, observed)
+    return LinearClassifier(
+        angle=theta, threshold=threshold, confusion_matrix=matrix.tolist()
     )
 
 

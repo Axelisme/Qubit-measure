@@ -16,6 +16,7 @@ from zcu_tools.experiment import (
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    ReadoutClassesSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -31,39 +32,38 @@ from zcu_tools.experiment.v2.runtime import (
 from zcu_tools.experiment.v2.utils.round_zcu import round_sweep_dict, sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     Pulse,
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
 from zcu_tools.program.v2.modules import MuxReadout
+from zcu_tools.program.v2.read_axes import product_sums
 
 from zcu_lab.v2.support import live_errorbar
-from zcu_lab.v2.support.paired_counts import qubit_confusions, validate_qubit_tones
+from zcu_lab.v2.support.paired_counts import validate_classified_tones
 
 from .._idle_ramsey import BranchFit, fit_branch, target_contrast, zz_shift_khz
-from .._readout import MuxResetCfg, select_pair_tones
+from .._readout import MuxResetCfg, PairStats, select_pair_tones
 
 
 @dataclass(frozen=True)
 class IdleZZResult:
-    """Unnormalized float64 counts (2, T, 3, 3) and their T delays in µs.
+    """Unnormalized float64 counts and their actual quantized delays in µs.
 
-    The first sums axis is the spectator pulse, I then Xπ; the last two are
-    terminal Qubit1 and Qubit2 g/e/Other. delays holds the actual quantized
-    values. Completed rounds accumulate without averaging and survive
-    cancellation; unmeasured points stay NaN. No shots or IQ are retained.
+    stats axes are spectator (I then Xπ), delay, Qubit1 class, Qubit2 class.
+    Each terminal axis has its own classifier's labels. Completed rounds
+    accumulate without averaging and survive cancellation. Unmeasured points
+    stay NaN. No shots or IQ are retained.
     """
 
     delays: NDArray[np.float64]
-    sums: NDArray[np.float64]
+    stats: PairStats
 
 
 @dataclass(frozen=True)
 class IdleZZOptions:
-    """readout_correction undoes readout errors when both qubits have a 3×3 matrix."""
+    """readout_correction undoes readout errors when both qubits have usable matrices."""
 
     readout_correction: Annotated[bool, FieldMeta(label="Readout correction")] = True
 
@@ -89,8 +89,8 @@ class IdleZZCfg(ConfigBase):
     are played. Delay is µs, pulse frequency MHz, phase degrees. detune (MHz)
     advances the second π/2 phase by 360*detune*actual_delay. Its magnitude
     must comfortably exceed |ζ| plus the qubit frequency error, so that both
-    fringes keep its sign. Qubit1/Qubit2 require circle classifiers with radii
-    from GE Post.
+    fringes keep its sign. Qubit1 and Qubit2 each need a linear, circle, or
+    centroid3 classifier.
     """
 
     reset: Annotated[
@@ -132,7 +132,7 @@ class IdleZZCfg(ConfigBase):
         MuxReadout.Cfg,
         FieldMeta(
             label="Mux readout",
-            description="Enter the full mux module used after the second π/2 pulse, with GE Post circle radii for both qubits.",
+            description="Enter the full mux module used after the second π/2 pulse, with a linear, circle, or centroid3 classifier for each qubit.",
         ),
     ]
     qubit1_tone: Annotated[
@@ -205,7 +205,7 @@ class IdleZZCfg(ConfigBase):
         pi2, spectator = self.played_pulses()
         if pi2.ch == spectator.ch:
             raise ValueError("Qubit1 and Qubit2 need different drive generators")
-        validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        validate_classified_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         # A herald condition on a third tone cannot be read; report it before Run.
         select_pair_tones(self.readout, self.reset, self.qubit1_tone, self.qubit2_tone)
         if np.any(sweep2array(self.delay) < 0):
@@ -233,12 +233,13 @@ class IdleZZCfg(ConfigBase):
 def restore_result(data: GroupedLoadData[IdleZZCfg]) -> IdleZZResult:
     """Restore summed counts and their delay axis from a native file.
 
-    Files without the sums variable raise ValueError. The loaded data is not
-    changed and no raw IQ is reconstructed.
+    Files without counts or their class labels raise ValueError. No raw IQ
+    is reconstructed.
     """
     sums = data.variable("sums")
+    classes = data.run_values.readout_classes("stats.classes")
     return IdleZZResult(
-        delays=sums.axes[2].astype(np.float64), sums=sums.z.astype(np.float64)
+        delays=sums.axes[2].astype(np.float64), stats=PairStats(sums.z, classes=classes)
     )
 
 
@@ -263,7 +264,8 @@ def _subtitle(cfg: IdleZZCfg) -> str:
 
 
 def _data_note(*, corrected: bool) -> str:
-    return f"{'Readout corrected · ' if corrected else ''}±1 shot SEM"
+    note = "Readout corrected" if corrected else "Readout uncorrected"
+    return f"{note} · ±1 shot SEM"
 
 
 def _label_axes(top: Axes, bottom: Axes, cfg: IdleZZCfg) -> None:
@@ -298,14 +300,17 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
                     ),
                 ),
                 z=VariableZSpec(
-                    field_name="sums", label="Class counts", unit="", dtype=np.float64
+                    field_name="stats.sums",
+                    label="Class counts",
+                    unit="",
+                    dtype=np.float64,
                 ),
             ),
         ),
+        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
         result_type=IdleZZResult,
         cfg_type=IdleZZCfg,
-        # ADR-0063: Removing the persisted DC fields requires a new cfg major.
-        cfg_schema_version="9.0",
+        cfg_schema_version="9.1",
         tag="two_qubit/idle_zz",
         result_builder=restore_result,
     )
@@ -323,11 +328,35 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
         readout_cfg, reset_cfg = select_pair_tones(
             config.readout, config.reset, config.qubit1_tone, config.qubit2_tone
         )
-        confusions = qubit_confusions(
-            config.readout, config.qubit1_tone, config.qubit2_tone
-        )
 
-        # 2. Show both fringes above their difference.
+        # 2. Reps → delay → spectator I/Xπ, all in hardware.
+        builder = TimelineBuilder(
+            context.soccfg, reps=config.reps, relax_delay=config.relax_delay
+        )
+        delay = builder.add_sweep("delay", delay_sweep)
+        builder.add_loop("spectator_states", 2)  # 0 = I, 1 = Xπ (inner)
+        readout = MuxReadout("readout", readout_cfg)
+        if reset_cfg is not None:
+            builder.emit(Reset("reset", reset_cfg, terminal=readout))
+        with (
+            builder.branch(by="spectator_states", align_timeline=True) as cases,
+            cases.case(1),
+        ):
+            builder.emit(Pulse("spectator_x180", spectator_cfg))
+        builder.emit(Pulse("target_pi2", pi2_cfg))
+        builder.timeline_inc(delay)
+        builder.emit(
+            Pulse(
+                "projection",
+                pi2_cfg,
+                phase=pi2_cfg.phase + 360 * config.detune * delay,
+            )
+        )
+        builder.emit(readout, tag="terminal")
+        prog = builder.build()
+        reducer = product_sums(prog, PairStats.axes)
+
+        # 3. Show both fringes above their difference.
         fig, _ = context.plots.subplots(
             2,
             1,
@@ -343,9 +372,7 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
         _draw_title(fig)
         _label_axes(top, bottom, config)
         top.set_title(_subtitle(config), loc="left")
-        top.set_title(
-            _data_note(corrected=confusions is not None), loc="right", fontsize=12
-        )
+        top.set_title("±1 shot SEM", loc="right", fontsize=12)
         spectator_name = "Qubit2" if config.target == "qubit1" else "Qubit1"
         fringes = [
             live_errorbar(
@@ -360,54 +387,30 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
 
         @context.plots.on_plot_thread
         def update_view(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
-            contrast, sem = target_contrast(
-                sums.swapaxes(0, 1), confusions, config.target
-            )
+            stats = PairStats(sums.swapaxes(0, 1), classes=reducer.classes)
+            contrast, sem, corrected = target_contrast(stats, config.target)
+            top.set_title(_data_note(corrected=corrected), loc="right", fontsize=12)
             for branch, viewer in enumerate(fringes):
                 viewer.set(delays, contrast[branch], sem[branch])
             difference.set(delays, contrast[1] - contrast[0], np.hypot(*sem))
             return (fig,)
 
-        # 3. Reps → delay → spectator I/Xπ, all in hardware.
         buffer = SignalBuffer(
-            (len(delays), 2, 3, 3), dtype=np.float64, on_update=update_view
+            (len(delays), 2, *reducer.feature_shape),
+            dtype=np.float64,
+            on_update=update_view,
         )
         with Schedule(buffer, scope=context.scope) as sched:
-            builder = TimelineBuilder(
-                context.soccfg, reps=config.reps, relax_delay=config.relax_delay
-            )
-            delay = builder.add_sweep("delay", delay_sweep)
-            builder.add_loop("spectator_states", 2)  # 0 = I, 1 = Xπ (inner)
-            readout = MuxReadout("readout", readout_cfg)
-            if reset_cfg is not None:
-                builder.emit(Reset("reset", reset_cfg, terminal=readout))
-            with (
-                builder.branch(by="spectator_states", align_timeline=True) as cases,
-                cases.case(1),
-            ):
-                builder.emit(Pulse("spectator_x180", spectator_cfg))
-            builder.emit(Pulse("target_pi2", pi2_cfg))
-            builder.timeline_inc(delay)
-            builder.emit(
-                Pulse(
-                    "projection",
-                    pi2_cfg,
-                    phase=pi2_cfg.phase + 360 * config.detune * delay,
-                )
-            )
-            builder.emit(readout, tag="terminal")
-            prog = builder.build()
-            # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
-            axes = [Classify("terminal", 0), Classify("terminal", 1)]
             run_acquire_reduced(
                 sched,
                 prog,
                 context.soc,
-                reducer=shot_sums(prog, axes),
+                reducer=reducer,
                 rounds=config.rounds,
                 options=RunOptions(),
             )
-        return IdleZZResult(delays=delays, sums=buffer.array.swapaxes(0, 1))
+        stats = PairStats(buffer.array.swapaxes(0, 1), classes=reducer.classes)
+        return IdleZZResult(delays=delays, stats=stats)
 
     def analyze(
         self,
@@ -418,24 +421,22 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
     ) -> IdleZZAnalysis:
         """Fit both fringes of the saved counts, plot ζ and return it with its error.
 
-        Each branch is fitted on its own over the full delay axis. Other stays in
-        the contrast denominator. The figure says why ζ is unavailable when a
-        branch is incomplete or a fringe sign is unknown. A missing cfg or
-        mismatched count axes raise ValueError. Nothing is written back.
+        Each branch is fitted over the full delay axis. All classes count in the
+        contrast denominator. The figure explains incomplete or ambiguous fringes.
+        The saved cfg supplies the target and detuning; if missing, or if the scan
+        axes do not match it, raise ValueError. Nothing is written back.
         """
         cfg, result = source.cfg, source.result
         if cfg is None:
             raise ValueError("Idle ZZ analysis requires the saved cfg")
-        if result.sums.shape != (2, cfg.delay.expts, 3, 3):
-            raise ValueError("Idle ZZ counts must be spectator × delay × 3 × 3")
-        # 1. Undo readout errors if both matrices exist, then fit each branch.
-        confusions = (
-            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
-            if options.readout_correction
-            else None
+        stats = result.stats
+        if stats.shape[:-2] != (2, cfg.delay.expts):
+            raise ValueError("Idle ZZ scan axes must be spectator × delay")
+        # 1. Undo readout errors if both saved tables are usable, then fit each branch.
+        contrast, sem, corrected = target_contrast(
+            stats, cfg.target, correct=options.readout_correction
         )
-        contrast, sem = target_contrast(result.sums, confusions, cfg.target)
-        shots = result.sums.sum(axis=(-2, -1))
+        shots = stats.count.sum(axis=(-2, -1))
         idle, flipped = (
             fit_branch(
                 result.delays,
@@ -462,9 +463,7 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
         _draw_title(fig)
         _draw_zeta(fig, shift)
         table.set_title(_subtitle(cfg), loc="left")
-        table.set_title(
-            _data_note(corrected=confusions is not None), loc="right", fontsize=12
-        )
+        table.set_title(_data_note(corrected=corrected), loc="right", fontsize=12)
         _draw_fit_table(
             table, "Qubit2" if cfg.target == "qubit1" else "Qubit1", (idle, flipped)
         )

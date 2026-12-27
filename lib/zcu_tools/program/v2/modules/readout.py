@@ -21,7 +21,11 @@ from zcu_tools.cfg_model import (
     ReadoutClassifier,
 )
 from zcu_tools.cfg_model import MuxReadoutCfg as CoreMuxReadoutCfg
-from zcu_tools.utils.shot_classification import classify_shots, nearest_centroid3
+from zcu_tools.utils.shot_classification import (
+    classify_shots,
+    linear_excited,
+    nearest_centroid3,
+)
 
 from ..macro.readout import ReadoutEmission
 from ..table_param import TableParam
@@ -194,12 +198,23 @@ def require_circle_classifiers(cfg: ReadoutCfg) -> None:
     cfg is a native Pulse or Mux readout. Check the pulse ADC or all mux tones
     in declaration order, not just the tone selected for acquisition. Missing
     classifiers, non-circle mode or absent radius raise ValueError naming the
-    ADC; missing radius requests singleshot GE Post calibration. Circle emits
-    g/e/other, not the g/e/f labels of centroid3. The cfg is unchanged; no
-    hardware, program or live library is read. Returns None on success.
+    ADC. Missing or non-circle calibration requests circle calibration because
+    this measurement needs Other; missing radius requests singleshot GE Post.
+    The cfg is unchanged; no hardware, program or live library is read. Returns
+    None on success.
     """
-    for ro_ch, _ in _classifier_entries(cfg):
-        if circle_classifier(cfg, ro_ch=ro_ch).radius is None:
+    for ro_ch, classifier in _classifier_entries(cfg):
+        if not isinstance(classifier, CircleClassifier):
+            current = (
+                "classifier missing"
+                if classifier is None
+                else f"{classifier.mode} classifier"
+            )
+            raise ValueError(
+                f"ADC {ro_ch}: {current}; this measurement requires Other. "
+                "First run singleshot GE circle calibration (including GE Post)."
+            )
+        if classifier.radius is None:
             raise ValueError(f"ADC {ro_ch}: radius missing; run singleshot GE Post")
 
 
@@ -251,9 +266,7 @@ def classification_processor(
                 axis=-1,
             ).astype(np.float64)
         if isinstance(classifier, LinearClassifier):
-            excited = (
-                signals * np.exp(1j * classifier.angle)
-            ).real > classifier.threshold
+            excited = linear_excited(signals, classifier.angle, classifier.threshold)
             return np.stack([~excited, excited], axis=-1).astype(np.float64)
         labels = nearest_centroid3(
             signals, classifier.g_center, classifier.e_center, classifier.f_center
