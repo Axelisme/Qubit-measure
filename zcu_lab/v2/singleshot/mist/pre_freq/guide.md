@@ -8,7 +8,7 @@ Measure how a variable-frequency preparation changes populations under a fixed M
 
 Optional **Reset** → **Preparation pulse** at the swept RF frequency → **Optional π pulse** → fixed **MIST tone** → **Readout**. Unlike the MIST probe-frequency sweep, the MIST tone is not scanned.
 
-- Before Run, use Pulse **Readout** (not Mux) with a circle and positive radius under **Advanced**. A linear classifier cannot report Other; obtain a missing radius from [GE Post-Analysis](../../ge/guide.md).
+- Before Run, use Pulse **Readout** (not Mux) with a circle and positive radius under **Advanced**. Run requires Other, which neither linear nor centroid3 can report. Obtain a missing radius from [GE Post-Analysis](../../ge/guide.md).
 - **Preparation RF frequency** starts at qubit frequency ± 1.5 × qubit linewidth, at 51 points. The **MIST tone** starts at resonator frequency. Check both pulse gains and durations; enable **Optional π pulse** only for the intended preparation, using a calibrated π pulse.
 - **Relax delay** starts at 5 × ordinary T1 (150 µs if absent; blank if invalid). Adding reset does not shorten it automatically.
 
