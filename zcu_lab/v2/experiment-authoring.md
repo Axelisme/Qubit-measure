@@ -225,13 +225,13 @@ Runtime／GUI 僅載入符合 spec 的 native 資料，legacy npz、sidecar 與 
 
 Bath reset 的 tomography phase 位置見 [Twotone 掃描軸](twotone/README.md#掃描軸與存檔變數)。
 CKP 的 prepared state 是 initial_states，GE 是 prepared_states，GE raw IQ shape 為 `(2, Nshot)`。
-分類 counts 的 population_states=[0, 1, 2] 是最內層軸，保存完整 g/e/other：
+分類 counts 的類別是最內層軸。Singleshot t1 與 t1_tone 依當次讀出有幾類就存幾欄，類別名稱另存於 `docs/run_values`，座標只表示第幾欄。其餘實驗固定存 population_states=[0, 1, 2]，即 g/e/other：
 
 | 實驗 | counts shape | 其餘軸，外到內 |
 | --- | --- | --- |
 | MIST power／freq／pre_freq | `(Nsweep, 3)` | gain／frequency |
 | Singleshot ac_stark、MIST power_freq | `(Ngain, Nfreq, 3)` | gains、freqs |
-| Singleshot t1／t1_tone | `(Nt, 2, 3)` | lengths、initial_states |
+| Singleshot t1／t1_tone | `(Nt, 2, 類別數)` | lengths、initial_states |
 | Singleshot t1_tone_sweep | `(Nx, 2, Nt, 3)` | xs、initial_states、lengths |
 
 舊兩欄 population 與新 analyze 不相容，不提供轉換 adapter。

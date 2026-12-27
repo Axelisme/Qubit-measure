@@ -381,7 +381,7 @@ Result 保存每點 class counts，不除以 reps 或 rounds；分析與 live pl
 需要 herald 條件平均時列出 `[Classify("herald"), IQ("signal")]`，
 再以 `split_sums` 取得各 herald 類別的 counts 與平均 IQ。
 零計數與未測 NaN 計數的平均 IQ 為 NaN，不發除法 warning。
-Confusion correction 只讀 saved cfg；缺 cfg／classifier／matrix 就略過。
+Confusion correction 只讀 saved cfg；缺 cfg／classifier／matrix 就略過。用[具名統計](../../lib/zcu_tools/program/README.md#具名統計)保存類別的實驗改讀跟著計數存放的表，見 [`estimate_population`](../../lib/zcu_tools/experiment/v2/utils/populations.py)。
 
 舊比例檔案缺少 counts 變數時拒絕載入，不補造計數。
 

@@ -36,14 +36,14 @@ print(fit.decay_time, fit.decay_time_err, fit.quality.invalid)
 | --- | --- |
 | 同時擬合多條 trace，只有部分參數共用或固定 | [`shared.fit_shared`](shared.py)：每條 `FitTrace` 指定參數名稱，一組 `ParameterSpec` 定義初值、固定與範圍。 |
 | 加權擬合共享正頻率的 fringe | [`fit_weighted_decay_fringe`](weighted_fringe.py)：各 trace 用同一等距 delay 軸與逐點 σ；其餘參數各自估計。 |
-| 估計 GE thermalization 的多條 transition rates | [`multi_decay`](multi_decay.py)：跨資料集的 rate 用具名參數共用；各組初態獨立。 |
+| 估計 GE thermalization 的多條 transition rates | [`multi_decay`](multi_decay.py)：跨資料集的 rate 用具名參數共用；各組初態獨立。g、e 兩類用 `fit_two_level_decay`，三類用 `fit_dual_transition_rates`，`fit_population_decay` 依類別數選其中一個。兩種結果都有 `decay_times`、`curve` 和 `fit_quality`。 |
 | 擬合 ALLXY 的 coherent error | [`allxy.fit_allxy_errors`](allxy.py)：接收實值訊號和 gate pairs；`power_err` 是 π/2 角度誤差，單位 radians，不是功率比例。 |
 | IQ 直方圖或 raw-IQ Rabi | [單發 IQ](#單發-iq) |
 | 峰位置、線寬或複數共振 | [Peak candidates](#peak-candidates)、[電延遲與共振背景](#電延遲與共振背景) |
 
 `SharedFitResult` 用同一 global order 保存值、協方差與 optimizer 診斷。固定參數的 covariance row/column 為零，代表沒估計，不代表已知物理誤差為零。Least-squares 協方差用 reduced χ² 縮放。若 backend 診斷無效，不把回傳物件的存在當收斂。`fit_ge_decay(..., share_t1=True)` 用同一個 `t1`，從 global covariance 投影其誤差，不分別從兩條 trace 推值。
 
-[`excited_population_decay_times`](multi_decay.py) 按純 e 準備、觀察 e 布居時的絕對模振幅命名 `t1` 與 `t1_b`（µs）；振幅相同時主模取較長的時間。模式不等於兩能階的 pair lifetime，見 [ADR-0071〈Pair lifetime 與 manifold model T1〉](../../../../docs/adr/0071-coherence-units.md#pair-lifetime-與-manifold-model-t1)。`summarize_excited_population_decay` 用同一次 fit 的資料、曲線與 covariance 做摘要，不以繪圖取樣替代觀測。
+[`excited_population_decay_times`](multi_decay.py) 按純 e 準備、觀察 e 布居時的絕對模振幅命名 `t1` 與 `t1_b`（µs）；振幅相同時主模取較長的時間。模式不等於兩能階的 pair lifetime，見 [ADR-0071〈Pair lifetime 與 manifold model T1〉](../../../../docs/adr/0071-coherence-units.md#pair-lifetime-與-manifold-model-t1)。三態結果的 `decay_times` 依這個順序排列。`fit_quality` 用同一次 fit 的資料、曲線與 covariance 計算，不以繪圖取樣替代觀測。
 
 ### 判讀成功與失敗
 

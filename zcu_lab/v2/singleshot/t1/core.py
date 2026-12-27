@@ -8,28 +8,35 @@ from numpy.typing import NDArray
 from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.fitting.multi_decay import (
-    ExcitedPopulationDecayAnalysis,
-    fit_dual_transition_rates,
-    model_func,
-    summarize_excited_population_decay,
+    PopulationDecayAnalysis,
+    fit_population_decay,
 )
-from zcu_tools.analysis.shot_uncertainty import (
-    class_probability_covariance,
-    corrected_population_sem,
-)
-from zcu_tools.analysis.singleshot import correct_populations
+from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import (
+    Experiment,
+    GroupedAxesSpec,
+    GroupedLoadData,
+    ReadoutClassesSpec,
+    VariableAxisSpec,
+    VariableSpec,
+    VariableZSpec,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
+from zcu_tools.experiment.v2.utils.populations import (
+    can_correct_readout,
+    estimate_population,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.t1_sampling import materialize_nonuniform_t1_delays
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     DelayAuto,
     Pulse,
     PulseReadout,
@@ -37,36 +44,31 @@ from zcu_tools.program.v2 import (
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
+from zcu_tools.program.v2.read_axes import Classify, ProductSums, product_sums
 
 from zcu_lab.v2.support import live_errorbar
-from zcu_lab.v2.support.singleshot.util import readout_confusion_matrix
 
-POPULATION_STATES = (0, 1, 2)
-POPULATION_COUNT = len(POPULATION_STATES)
+_CLASS_COLORS = ("tab:blue", "tab:red", "tab:green")
 
 
-_PANELS = (
-    ("No π pulse", "g", "tab:blue"),
-    ("No π pulse", "e", "tab:red"),
-    ("No π pulse", "other", "tab:green"),
-    ("With π pulse", "g", "tab:blue"),
-    ("With π pulse", "e", "tab:red"),
-    ("With π pulse", "other", "tab:green"),
-)
+class T1Stats(ProductSums):
+    """Shot counts of the final readout, by delay and by preparation (0 = g, 1 = e)."""
+
+    state = Classify("readout")
 
 
 @dataclass(frozen=True)
 class T1Result:
-    """G/E/Other shot counts summed over acquired rounds in (delay, initial state, population state) order.
+    """Delays in us and shot counts summed over acquired rounds.
 
-    Lengths are in us. Initial states are 0/1 for I/pi preparation;
-    population states are 0/1/2 for g/e/other. Unmeasured entries are NaN.
+    stats counts have axes (delay, preparation, class). Preparation is 0 without
+    and 1 with the pi pulse. The classes are those of the readout calibration
+    used in this run. Unmeasured entries are NaN.
     """
 
     lengths: NDArray[np.float64]
-    counts: NDArray[np.float64]
+    stats: T1Stats
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -130,66 +132,84 @@ class T1Cfg(ConfigBase):
     ]
 
 
+def restore_t1(data: GroupedLoadData[T1Cfg]) -> T1Result:
+    """Rebuild the delays and the counts with their classes from a native file."""
+    counts = data.variable("counts")
+    classes = data.run_values.readout_classes("stats.classes")
+    return T1Result(counts.axes[-1], T1Stats(counts.z, classes=classes))
+
+
 class T1Exp(Experiment[T1Result, T1Cfg]):
-    """Measure I/pi-prepared relaxation and fit G/E/Other transition rates."""
+    """Measure I/pi-prepared relaxation and fit the transition rates between classes."""
 
     Options: ClassVar[type[T1AnalyzeOptions]] = T1AnalyzeOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[T1Result, T1Cfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis(
-                values=POPULATION_STATES,
-                label="Population",
-                unit="None",
-                dtype=np.int64,
-            ),
-            AxesSpec.Axis(
-                values=(0, 1), label="Initial State", unit="None", dtype=np.int64
-            ),
-            AxesSpec.Axis(
-                "lengths", label="Time", unit="s", scale=1e-6, dtype=np.float64
+    AXES_SPEC: ClassVar[GroupedAxesSpec[T1Result, T1Cfg]] = GroupedAxesSpec(
+        variables=(
+            VariableSpec(
+                variable="counts",
+                axes=(
+                    VariableAxisSpec.generated_arange(label="Population", unit="None"),
+                    VariableAxisSpec(
+                        values=(0, 1),
+                        label="Initial State",
+                        unit="None",
+                        dtype=np.int64,
+                    ),
+                    VariableAxisSpec(
+                        field_name="lengths", label="Time", unit="s", scale=1e-6
+                    ),
+                ),
+                z=VariableZSpec("stats.sums", label="Class counts", unit="count"),
             ),
         ),
-        z=AxesSpec.Z("counts", label="Class counts", unit="count", dtype=np.float64),
-        data_variable=DataVariable("counts"),
+        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
         result_type=T1Result,
         cfg_type=T1Cfg,
         cfg_schema_version="5.0",
         tag="singleshot/t1",
+        result_builder=restore_t1,
     )
 
-    def _live_update(self, plots: Plots, lengths: NDArray[np.float64]):
-        """Show both initial-state population traces and return their live artist updater."""
+    def _live_update(
+        self,
+        plots: Plots,
+        lengths: NDArray[np.float64],
+        classes: tuple[ReadoutClasses, ...],
+    ):
+        """Show the measured class fractions and return their live artist updater."""
+        labels = classes[0].labels
         figure, _ = plots.subplots(
             nrows=2,
-            ncols=3,
+            ncols=len(labels),
             num="measurement",
             figsize=(10, 6),
             layout="constrained",
         )
         figure.suptitle("Single-shot T1")
         viewers = [live_errorbar(ax) for ax in figure.axes]
-        for ax, (branch, state, color) in zip(figure.axes, _PANELS, strict=True):
+        for index, ax in enumerate(figure.axes):
+            preparation, column = divmod(index, len(labels))
             ax.set(
-                xlabel="Free evolution time (µs)", ylabel=f"P({state})", title=branch
+                xlabel="Free evolution time (µs)",
+                ylabel=f"P({labels[column]})",
+                title=("No π pulse", "With π pulse")[preparation],
             )
-            ax.lines[0].set(color=color, marker="o", markersize=3)
-            ax.collections[0].set_color(color)
+            ax.lines[0].set(color=_CLASS_COLORS[column], marker="o", markersize=3)
+            ax.collections[0].set_color(_CLASS_COLORS[column])
 
         @plots.on_plot_thread
         def update(counts: NDArray[np.float64]):
             """Show class fractions and their shot SEM."""
-            totals = counts.sum(axis=-1)
-            populations = counts / totals[..., None]
-            covariance = class_probability_covariance(counts)
-            sem = np.sqrt(np.diagonal(covariance, axis1=-2, axis2=-1))
+            s = T1Stats(counts, classes=classes)
+            populations, sem = estimate_population(s.state, correct=False)
             return tuple(
                 artist
                 for index, viewer in enumerate(viewers)
                 for artist in viewer.set(
                     lengths,
-                    populations[:, index // 3, index % 3],
-                    sem[:, index // 3, index % 3],
+                    populations[:, *divmod(index, len(labels))],
+                    sem[:, *divmod(index, len(labels))],
                 )
             )
 
@@ -201,9 +221,10 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
 
         cfg.delay is a time window in us. Linear sampling sweeps delay on-board;
         decay sampling concentrates points in the decay and uses a cycle table.
-        Return quantized lengths in us and summed G/E/Other counts with shape
-        (delay, initial state, population state). The first readout tone supplies
-        classification. Decay points that collide on the time grid raise ValueError.
+        Return quantized lengths in us and summed counts of every class that the
+        readout's classifier distinguishes. A readout without a usable classifier
+        raises ValueError before acquisition, as do decay points that collide on
+        the time grid.
         """
         # 1. Choose the acquisition path for the requested sampling.
         if cfg.sampling == "linear":
@@ -212,82 +233,77 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
 
     def _run_linear(self, cfg: T1Cfg, *, context: RunContext) -> T1Result:
         """Acquire both preparations with linear board delays; return counts and actual times."""
-        # 1. Quantize uniform delays and reserve G/E/Other counts for I/pi preparation.
+        # 1. Quantize uniform delays on the board's time grid.
         lengths = sweep2array(cfg.delay, "time", {"soccfg": context.soccfg})
-        update = self._live_update(context.plots, lengths)
-        buffer = SignalBuffer(
-            (len(lengths), 2, POPULATION_COUNT), dtype=np.float64, on_update=update
-        )
         # 2. Compare reset-only and pi-prepared relaxation with board-swept waits.
+        builder = TimelineBuilder(
+            context.soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
+        )
+        delay = builder.add_sweep("delay", cfg.delay)
+        builder.add_loop("ge", 2)
+        if cfg.reset is not None:
+            builder.emit(Reset("reset", cfg.reset))
+        builder.delay_by_timeline()
+        with (
+            builder.branch(by="ge", align_timeline=False) as cases,
+            cases.case(1),
+        ):
+            builder.emit(Pulse("pi_pulse", cfg.pi_pulse))
+        builder.delay_by_timeline()
+        builder.timeline_inc(delay)
+        builder.emit(Readout("readout", cfg.readout))
+        program = builder.build()
+        # 3. Count each class; the readout's calibration decides the classes.
+        reducer = product_sums(program, T1Stats.axes)
+        buffer = SignalBuffer(
+            (len(lengths), 2, *reducer.feature_shape),
+            dtype=np.float64,
+            on_update=self._live_update(context.plots, lengths, reducer.classes),
+        )
         with Schedule(buffer, scope=context.scope) as sched:
-            builder = TimelineBuilder(
-                context.soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
-            )
-            delay = builder.add_sweep("delay", cfg.delay)
-            builder.add_loop("ge", 2)
-            if cfg.reset is not None:
-                builder.emit(Reset("reset", cfg.reset))
-            builder.delay_by_timeline()
-            with (
-                builder.branch(by="ge", align_timeline=False) as cases,
-                cases.case(1),
-            ):
-                builder.emit(Pulse("pi_pulse", cfg.pi_pulse))
-            builder.delay_by_timeline()
-            builder.timeline_inc(delay)
-            builder.emit(Readout("readout", cfg.readout))
-            program = builder.build()
-            axis = Classify(
-                "readout",
-            )
             run_acquire_reduced(
-                sched,
-                program,
-                context.soc,
-                reducer=shot_sums(program, [axis]),
-                rounds=cfg.rounds,
+                sched, program, context.soc, reducer=reducer, rounds=cfg.rounds
             )
-        return T1Result(lengths=lengths, counts=buffer.array)
+        stats = T1Stats(buffer.array, classes=reducer.classes)
+        return T1Result(lengths=lengths, stats=stats)
 
     def _run_decay(self, cfg: T1Cfg, *, context: RunContext) -> T1Result:
         """Acquire both preparations with nonuniform decay sampling; return counts and actual times."""
         # 1. Resolve distinct decay-weighted delays for the I/pi relaxation comparison.
-        table = materialize_nonuniform_t1_delays(cfg.delay, soccfg=context.soccfg)
-        lengths = table.times_us
-        update = self._live_update(context.plots, lengths)
-        buffer = SignalBuffer(
-            (len(lengths), 2, POPULATION_COUNT), dtype=np.float64, on_update=update
+        lengths = materialize_nonuniform_t1_delays(
+            cfg.delay, soccfg=context.soccfg
+        ).times_us
+        # 2. Compare I/pi relaxation with table-driven waits.
+        builder = TimelineBuilder(
+            context.soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
         )
-        # 2. Compare I/pi relaxation with table-driven waits and summed class counts.
+        delay = builder.add_table_sweep("delay", lengths.tolist())
+        builder.add_loop("ge", 2)
+        if cfg.reset is not None:
+            builder.emit(Reset("reset", cfg.reset))
+        builder.delay_by_timeline()
+        with (
+            builder.branch(by="ge", align_timeline=False) as cases,
+            cases.case(1),
+        ):
+            builder.emit(Pulse("pi_pulse", cfg.pi_pulse))
+        builder.delay_by_timeline()
+        builder.emit(DelayAuto("t1_delay", t=delay))
+        builder.emit(Readout("readout", cfg.readout))
+        program = builder.build()
+        # 3. Count each class; the readout's calibration decides the classes.
+        reducer = product_sums(program, T1Stats.axes)
+        buffer = SignalBuffer(
+            (len(lengths), 2, *reducer.feature_shape),
+            dtype=np.float64,
+            on_update=self._live_update(context.plots, lengths, reducer.classes),
+        )
         with Schedule(buffer, scope=context.scope) as sched:
-            builder = TimelineBuilder(
-                context.soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
-            )
-            delay = builder.add_table_sweep("delay", table.times_us.tolist())
-            builder.add_loop("ge", 2)
-            if cfg.reset is not None:
-                builder.emit(Reset("reset", cfg.reset))
-            builder.delay_by_timeline()
-            with (
-                builder.branch(by="ge", align_timeline=False) as cases,
-                cases.case(1),
-            ):
-                builder.emit(Pulse("pi_pulse", cfg.pi_pulse))
-            builder.delay_by_timeline()
-            builder.emit(DelayAuto("t1_delay", t=delay))
-            builder.emit(Readout("readout", cfg.readout))
-            program = builder.build()
-            axis = Classify(
-                "readout",
-            )
             run_acquire_reduced(
-                sched,
-                program,
-                context.soc,
-                reducer=shot_sums(program, [axis]),
-                rounds=cfg.rounds,
+                sched, program, context.soc, reducer=reducer, rounds=cfg.rounds
             )
-        return T1Result(lengths=lengths, counts=buffer.array)
+        stats = T1Stats(buffer.array, classes=reducer.classes)
+        return T1Result(lengths=lengths, stats=stats)
 
     def analyze(
         self,
@@ -295,85 +311,71 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
         options: T1AnalyzeOptions,
         *,
         plots: Plots,
-    ) -> ExcitedPopulationDecayAnalysis:
-        """Plot both preparations and report T1, T1b and joint fit quality.
+    ) -> PopulationDecayAnalysis:
+        """Plot both preparations and report the decay times and joint fit quality.
 
-        source supplies delay times in µs and g/e/Other counts, normalized per row.
-        Skip the first options.skip points, optionally correct with the saved
-        confusion matrix, and fit the two traces together. Name the decay times by
-        their amplitudes in the e-prepared e population. Fitting errors propagate.
+        source supplies delay times in µs and the counts of each class. Skip the
+        first options.skip points, undo misreads with the table saved in the data
+        when there is a usable one, and fit both preparations together: a
+        two-level model for g/e counts gives T1, a three-level model for three
+        classes gives T1 and T1b. T1 belongs to the mode with the larger amplitude
+        in the e-prepared e population. Fitting errors propagate.
         """
-        # 1. Select delays and correct measured G/E/Other populations.
-        result = source.result
-        skip = options.skip
-        confusion_matrix = readout_confusion_matrix(
-            None if source.cfg is None else source.cfg.readout
-        )
+        # 1. Turn the counts into corrected fractions of each class.
+        lengths, s = source.result.lengths[options.skip :], source.result.stats
+        populations, sem = estimate_population(s.state)
+        populations, sem = populations[options.skip :], sem[options.skip :]
+        labels = s.state.labels
 
-        lens, populations = (
-            result.lengths,
-            result.counts / result.counts.sum(axis=-1, keepdims=True),
-        )
+        # 2. Fit both preparations together; 0 is g and 1 is e.
+        fit = fit_population_decay(lengths, populations[:, 0], populations[:, 1])
+        decay_times = fit.decay_times
 
-        lens = lens[skip:]
-        populations = populations[skip:]
-
-        classified = populations
-        populations = correct_populations(
-            classified, confusion_matrix, clip=False, fallback_on_nonfinite=True
-        )
-        confusion_matrix = None if populations is classified else confusion_matrix
-        sem = corrected_population_sem(result.counts[skip:], confusion_matrix)
-
-        populations1 = populations[:, 0]  # init in g
-        populations2 = populations[:, 1]  # init in e
-
-        # 2. Fit shared transition rates from the two initial-state traces.
-        fit_result = fit_dual_transition_rates(lens, populations1, populations2)
-
-        summary = summarize_excited_population_decay(
-            fit_result, populations1, populations2
-        )
-
-        # 3. Render counted fractions and physical decay fit on matching panels.
+        # 3. Render counted fractions and the fitted decay on matching panels.
         fig, _ = plots.subplots(
             num="fit",
             nrows=2,
-            ncols=3,
+            ncols=len(labels),
             figsize=(10, 6),
             layout="constrained",
         )
         title = "Single-shot T1"
-        if confusion_matrix is not None:
+        if can_correct_readout(s):
             title += " · Readout corrected"
-        diagnostics = fit_result.diagnostics
-        fig.suptitle(
-            f"{title}\n"
-            f"T1 = {summary.t1:.3g}, T1b = {summary.t1_b:.3g} µs · "
-            f"Reduced χ² = {diagnostics.reduced_chi_square:.3g}"
+        times = ", ".join(
+            f"{name} = {value:.3g}"
+            for name, value in zip(("T1", "T1b"), decay_times, strict=False)
         )
-        dense_time = np.linspace(float(lens.min()), float(lens.max()), 250)
-        # The fit uses elapsed time from the first retained sample.
-        relative_time = dense_time - lens[0]
-        for index, (ax, (branch, state, color)) in enumerate(
-            zip(fig.axes, _PANELS, strict=True)
-        ):
-            prep, outcome = divmod(index, 3)
-            model = model_func(relative_time, *fit_result.model_parameters(prep + 1))
+        model = "Two-level" if len(labels) == 2 else "Three-level"
+        fig.suptitle(
+            f"{title}\n{times} µs · {model} fit · "
+            f"Reduced χ² = {fit.diagnostics.reduced_chi_square:.3g}"
+        )
+        dense_time = np.linspace(float(lengths.min()), float(lengths.max()), 250)
+        curve = fit.curve(dense_time)
+        for index, ax in enumerate(fig.axes):
+            preparation, column = divmod(index, len(labels))
+            color = _CLASS_COLORS[column]
             ax.errorbar(
-                lens,
-                populations[:, prep, outcome],
-                yerr=sem[:, prep, outcome],
+                lengths,
+                populations[:, preparation, column],
+                yerr=sem[:, preparation, column],
                 fmt="o",
                 markersize=3,
                 capsize=2,
                 color=color,
                 label="Data ± shot SEM",
             )
-            ax.plot(dense_time, model[:, outcome], color=color, label="Rate model")
-            ax.set(
-                xlabel="Free evolution time (µs)", ylabel=f"P({state})", title=branch
+            ax.plot(
+                dense_time,
+                curve[:, preparation, column],
+                color=color,
+                label="Rate model",
             )
-        fig.axes[2].legend(loc="lower right", fontsize=10)
-
-        return summary
+            ax.set(
+                xlabel="Free evolution time (µs)",
+                ylabel=f"P({labels[column]})",
+                title=("No π pulse", "With π pulse")[preparation],
+            )
+        fig.axes[len(labels) - 1].legend(loc="lower right", fontsize=10)
+        return PopulationDecayAnalysis(decay_times, fit.fit_quality)

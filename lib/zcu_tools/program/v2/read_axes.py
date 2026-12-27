@@ -15,7 +15,9 @@ from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 
 from ._iq_columns import CUBIC_IQ_WIDTH, QUADRATIC_IQ_WIDTH, SECOND, THIRD
 from ._read_axis_stats import IQ as IQ
+from ._read_axis_stats import ClassifiedReadout as ClassifiedReadout
 from ._read_axis_stats import Classify as Classify
+from ._read_axis_stats import ClassSelection as ClassSelection
 from ._read_axis_stats import IQStats as IQStats
 from ._read_axis_stats import ProductSums as ProductSums
 from .macro.readout import ReadoutEmission

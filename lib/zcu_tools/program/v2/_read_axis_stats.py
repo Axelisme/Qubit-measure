@@ -92,12 +92,12 @@ class Classify:
     def __get__(self, obj: None, owner: type) -> Classify: ...
 
     @overload
-    def __get__(self, obj: ProductSums, owner: type) -> _ClassStats: ...
+    def __get__(self, obj: ProductSums, owner: type) -> ClassifiedReadout: ...
 
     @overload
-    def __get__(self, obj: object, owner: type) -> Classify | _ClassStats: ...
+    def __get__(self, obj: object, owner: type) -> Classify | ClassifiedReadout: ...
 
-    def __get__(self, obj: object, owner: type) -> Classify | _ClassStats:
+    def __get__(self, obj: object, owner: type) -> Classify | ClassifiedReadout:
         return _classified_view(obj, self) if isinstance(obj, ProductSums) else self
 
 
@@ -125,7 +125,7 @@ class IQStats:
         self._axes = _axes
 
     def __getitem__(
-        self, selection: _ClassSelection | tuple[_ClassSelection, ...]
+        self, selection: ClassSelection | tuple[ClassSelection, ...]
     ) -> IQStats:
         """Select a class such as s.herald.g, or several, and drop their axes.
 
@@ -240,49 +240,60 @@ class IQStats:
 
 
 @dataclass(frozen=True)
-class _ClassSelection:
+class ClassSelection:
     """One class of a classified readout, and its counts in the data it came from.
 
     Use it as a condition, for example s[s.q1.e]. count keeps the scan axes and
-    every other classification axis.
+    every other classification axis. source is the data it was read from and axis
+    the declared Classify object.
     """
 
+    source: ProductSums
     axis: object
     label: str
     count: _Sums
 
 
 @dataclass(frozen=True)
-class _ClassStats:
-    """The classes of one readout, each read as an attribute such as state.e."""
+class ClassifiedReadout:
+    """The classes of one readout, each read as an attribute such as state.e.
 
-    _axis: object
+    source is the data it was read from and axis the declared Classify object.
+    """
+
+    source: ProductSums
+    axis: object
     _read: str
     _classes: ReadoutClasses
     _counts: _Sums
     _position: int
 
     @property
-    def g(self) -> _ClassSelection:
+    def labels(self) -> tuple[str, ...]:
+        """Class names in column order, for example ("g", "e", "other")."""
+        return self._classes.labels
+
+    @property
+    def g(self) -> ClassSelection:
         """Select ground shots and expose their per-cell count."""
         return self._selection("g")
 
     @property
-    def e(self) -> _ClassSelection:
+    def e(self) -> ClassSelection:
         """Select excited shots and expose their per-cell count."""
         return self._selection("e")
 
     # The remaining classes depend on the calibration of each run.
-    def __getattr__(self, label: str) -> _ClassSelection:
+    def __getattr__(self, label: str) -> ClassSelection:
         """Select any other class, such as other or f; ValueError lists the classes."""
         if label.startswith("_"):
             raise AttributeError(label)
         return self._selection(label)
 
-    def _selection(self, label: str) -> _ClassSelection:
+    def _selection(self, label: str) -> ClassSelection:
         index = _class_column(self._read, self._classes, label)
         count = _slice_class(self._counts, self._position, index)
-        return _ClassSelection(self._axis, label, count)
+        return ClassSelection(self.source, self.axis, label, count)
 
 
 class ProductSums:
@@ -362,7 +373,7 @@ class ProductSums:
         )
 
     def __getitem__(
-        self, selection: _ClassSelection | tuple[_ClassSelection, ...]
+        self, selection: ClassSelection | tuple[ClassSelection, ...]
     ) -> Self:
         """Select classes such as s.q1.e, or s.q1.e, s.q2.g, and drop their axes.
 
@@ -396,12 +407,12 @@ def _iq_view(source: ProductSums, iq: IQ) -> IQStats:
     return IQStats(data, _axes=(*axes[:index], *axes[index + 1 :], axes[index]))
 
 
-def _classified_view(source: ProductSums, axis: Classify) -> _ClassStats:
+def _classified_view(source: ProductSums, axis: Classify) -> ClassifiedReadout:
     data, axes = _project(source)
     index = _axis_index(axes, axis)
     classes = axes[index][1]
     assert classes is not None  # __init__ gives every Classify axis its classes.
-    return _ClassStats(axis, axis.read, classes, data, index - len(axes))
+    return ClassifiedReadout(source, axis, axis.read, classes, data, index - len(axes))
 
 
 def _project(
@@ -447,7 +458,7 @@ def _slice_class(data: _Sums, position: int, index: int) -> _Sums:
 def _select_classes(
     data: _Sums,
     axes: tuple[_ViewAxis, ...],
-    selection: _ClassSelection | tuple[_ClassSelection, ...],
+    selection: ClassSelection | tuple[ClassSelection, ...],
 ) -> tuple[_Sums, tuple[_ViewAxis, ...]]:
     for one in selection if isinstance(selection, tuple) else (selection,):
         index = _axis_index(axes, one.axis)
