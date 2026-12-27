@@ -24,4 +24,10 @@ The SNR panel divides both model SNRs by the same full-window matched SNR and by
 
 ## Next step
 
-Repeat Analyze on the same data to compare candidate windows. If the difference still changes near the end, check a longer ADC window before accepting a short one. This preview changes no library values. Only independent SingleShot GE runs with separately recalibrated classifiers can establish a change in fidelity.
+Repeat Analyze on the same data to compare candidate windows. If the difference still changes near the end, check a longer ADC window before accepting a short one. Previewing or discarding a candidate publishes nothing.
+
+**Writeback.** Keep both rows selected. Apply publishes the new arb asset first, then replaces the captured `$resonator.module.readout` library entry, changing only `weights` and `ro_length`. Check the destination, match the asset key to `weights.data`, and compare the ADC window with the plot. If the Run configuration or matching readout is unavailable, use the analysis as a preview only. Do not apply just the module: it can reference a missing asset. If the second write fails, the asset remains published.
+
+The ADC channel needs a QICK weighted buffer and enough memory for the selected sample count. Simulation does not support weighted readout. The old classifier and fidelity remain in the module but no longer describe this calibration.
+
+**Verify on hardware only with separate authorization.** Run [SingleShot GE](../../../singleshot/ge/guide.md) independently for uniform integration (clear `weights`) and for the candidate. Keep the RF waveform, frequency, gain, trigger and state preparation fixed. Record each ADC window and recalibrate each classifier on its own data before comparing fidelity. The predicted SNR gain is not a measured fidelity change.
