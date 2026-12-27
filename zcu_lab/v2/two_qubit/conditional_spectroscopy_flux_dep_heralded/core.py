@@ -520,10 +520,7 @@ class HeraldedSpectroscopyFluxDepExp(
         # 1. Undo readout errors for each mask before grouping by starting state.
         correct = options.readout_correction
         corrected = correct and can_correct_readout(result.stats)
-        maps = np.empty((4, len(result.dc_values), len(result.frequencies)))
-        for bias, counts in enumerate(result.stats.sums):
-            stats = HeraldedPairStats(counts, classes=result.stats.classes)
-            maps[:, bias], _ = heralded_return_spectra(stats, correct=correct)
+        maps, _ = heralded_return_spectra(result.stats, correct=correct)
         display = bias_display(result.dc_values, cfg.dc_unit)
         alignment = align_coupler_flux(result.dc_values, maps, options, display)
 

@@ -128,8 +128,8 @@ def _measured(
     nothing. Use the saved tables if usable and requested. Each spectator state
     needs shots of at least one target start; otherwise its point is NaN.
     """
-    readout = stats.q1 if target == "qubit1" else stats.q2
-    fractions, weights = heralded_fractions(stats, readout, correct=correct)
+    fractions, first, second = heralded_fractions(stats, correct=correct)
+    weights = first if target == "qubit1" else second
     # Index of gg/ge/eg/ee by target start, then spectator state.
     states = np.arange(4).reshape(2, 2)
     if target == "qubit2":

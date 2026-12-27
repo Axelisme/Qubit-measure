@@ -14,7 +14,7 @@ from zcu_tools.experiment.v2.utils.populations import (
     estimate_population,
 )
 from zcu_tools.program.v2.modules import MuxHeraldResetCfg, MuxReadout, ResetCfg
-from zcu_tools.program.v2.read_axes import ClassifiedReadout, Classify, ProductSums
+from zcu_tools.program.v2.read_axes import Classify, ProductSums
 
 # ADR-0093: select shot masking through the existing reset field.
 MuxResetCfg: TypeAlias = Annotated[
@@ -47,21 +47,21 @@ class HeraldedPairStats(ProductSums):
 
 
 def heralded_fractions(
-    stats: HeraldedPairStats, target: ClassifiedReadout, *, correct: bool
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Return terminal fractions by start and scores for pooling P(e) − P(g).
+    stats: HeraldedPairStats, *, correct: bool
+) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
+    """Return fractions by start and the Qubit1 and Qubit2 scores for P(e) − P(g).
 
-    Give stats.q1 or stats.q2. Use the saved calibrations when requested and
-    usable; empty starts give NaN.
+    Use the saved calibrations when requested and usable. Empty starts give NaN.
     """
     start = [(stats.h1, stats.q1), (stats.h2, stats.q2)]
     # Project the joint fractions together: a rounding residual at zero
     # contrast would turn an undefined Ramsey phase into a measurement.
     fractions, _ = estimate_population(stats.q1, stats.q2, start=start, correct=correct)
-    scores = np.zeros(stats.shape[-2:])
-    rows = scores if target.axis is stats.q1.axis else scores.T
-    rows[target.labels.index("g")], rows[target.labels.index("e")] = -1, 1
-    return fractions, scores
+    first = np.zeros(stats.shape[-2:])
+    second = np.zeros_like(first)
+    first[stats.q1.labels.index("g")], first[stats.q1.labels.index("e")] = -1, 1
+    second[:, stats.q2.labels.index("g")], second[:, stats.q2.labels.index("e")] = -1, 1
+    return fractions, first, second
 
 
 def merged_start_statistics(
@@ -84,9 +84,12 @@ def merged_start_statistics(
     chosen = correct_joint_counts(counts, tables) if corrected else counts
     # Sum matching mask cells before terminal classes, just as for the projections.
     grouped = np.zeros((*counts.shape[:-5], 4, *counts.shape[-2:]))
+    herald1 = [stats.h1.labels.index(label) for label in ("g", "e")]
+    herald2 = [stats.h2.labels.index(label) for label in ("g", "e")]
     for mask in range(4):
         for state in range(4):
-            h1, h2 = divmod(state ^ mask, 2)
+            bit1, bit2 = divmod(state ^ mask, 2)
+            h1, h2 = herald1[bit1], herald2[bit2]
             grouped[..., state, :, :] += chosen[..., mask, h1, h2, :, :]
             numerators[:, mask, h1, h2] = weights[:, state]
             denominators[:, mask, h1, h2] = used[:, state, None, None]

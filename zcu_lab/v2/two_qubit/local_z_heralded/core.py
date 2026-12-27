@@ -235,6 +235,8 @@ def _measured(
     counts. Use the saved tables if usable and requested.
     """
 
+    fractions, first, second = heralded_fractions(stats, correct=correct)
+    corrected = correct and can_correct_readout(stats)
     odd = gate_counts % 2
     qubit1, qubit2 = np.divmod(
         np.arange(4), 2
@@ -248,17 +250,15 @@ def _measured(
         )  # Even or odd, state.
 
         # 1. Each state alone, for the fit.
-        fractions, weights = heralded_fractions(
-            s, s.q1 if index == 0 else s.q2, correct=correct
-        )
-        value = np.einsum("qnsij,ij,ns->sqn", fractions, weights, signs[odd])
+        weights = first if index == 0 else second
+        value = np.einsum("qnsij,ij,ns->sqn", fractions[index], weights, signs[odd])
         values.append(value)
         alone = np.einsum("ks,ij->ksij", np.eye(4), weights)
 
         # 2. Pool the signed projections, keeping the covariance between starts.
         together = np.einsum("ks,ij->ksij", signs, weights)
         shots, covariance = merged_start_statistics(
-            s, np.concatenate((together, alone)), correct=correct
+            s, np.concatenate((together, alone)), correct=corrected
         )
         # The first two scores pool even/odd CZs. The last four are individual starts.
         variances.append(np.einsum("qnss->sqn", covariance[..., 2:, 2:]))

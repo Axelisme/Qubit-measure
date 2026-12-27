@@ -1,6 +1,7 @@
 """Analysis options and dip fits shared by the conditional spectroscopy entries."""
 
 from dataclasses import dataclass
+from itertools import product
 from typing import Annotated
 
 import numpy as np
@@ -110,20 +111,23 @@ class SpectroscopyAnalysis:
 def heralded_return_spectra(
     s: HeraldedPairStats, *, correct: bool = True
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Return (4, F) probabilities and shot SEM for one bias, in gg/ge/eg/ee order.
+    """Return probabilities and shot SEM in gg/ge/eg/ee order, then scan axes.
 
     Both final X pulses invert the prepared state. Only g/e heralds count;
     include all terminal classes in the total. Use usable saved calibrations
     unless correct is False. Missing groups give NaN.
     """
     start = [(s.h1, s.q1), (s.h2, s.q2)]
+    corrected = correct and can_correct_readout(s)
     values, errors = [], []
-    for state, (q1, q2) in enumerate(
-        ((s.q1.e, s.q2.e), (s.q1.e, s.q2.g), (s.q1.g, s.q2.e), (s.q1.g, s.q2.g))
-    ):
-        fractions, sem = estimate_population(q1, q2, start=start, correct=correct)
-        values.append(fractions[:, state])
-        errors.append(sem[:, state])
+    flipped = product((s.q1.e, s.q1.g), (s.q2.e, s.q2.g))
+    for state, (q1, q2) in enumerate(flipped):
+        # Only the first estimate warns about a failed correction of the full scan.
+        fractions, sem = estimate_population(
+            q1, q2, start=start, correct=correct if state == 0 else corrected
+        )
+        values.append(fractions[..., state])
+        errors.append(sem[..., state])
     return np.stack(values), np.stack(errors)
 
 
@@ -141,9 +145,8 @@ def return_spectra(
     corrected = correct and can_correct_readout(stats)
     probabilities, errors = [], []
     q1, q2 = stats.q1, stats.q2
-    for state, (outcome1, outcome2) in enumerate(
-        ((q1.e, q2.e), (q1.e, q2.g), (q1.g, q2.e), (q1.g, q2.g))
-    ):
+    flipped = product((q1.e, q1.g), (q2.e, q2.g))
+    for state, (outcome1, outcome2) in enumerate(flipped):
         # Only the first estimate needs to warn if the saved tables are unusable.
         value, sem = estimate_population(
             outcome1, outcome2, correct=correct if state == 0 else corrected

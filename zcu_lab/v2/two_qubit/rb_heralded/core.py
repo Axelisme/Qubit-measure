@@ -170,7 +170,8 @@ def _returns(
     )
     states = np.arange(4)
     # Each state returns to its own pair of terminal classes.
-    q1, q2 = np.divmod(states, 2)
+    q1 = [s.q1.labels.index(label) for label in ("g", "g", "e", "e")]
+    q2 = [s.q2.labels.index(label) for label in ("g", "e", "g", "e")]
     values = fractions[..., states, q1, q2]
     same = np.zeros((4, *stats.shape[-2:]))
     same[states, q1, q2] = 1
