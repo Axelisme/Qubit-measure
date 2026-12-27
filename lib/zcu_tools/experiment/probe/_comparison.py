@@ -8,7 +8,20 @@ import numpy as np
 
 from zcu_tools.cfg_model import ConfigBase
 
-from ..axes_spec import AxesSpec, GroupedAxesSpec, VariableZSpec
+from ..axes_spec import (
+    AxesSpec,
+    Axis,
+    GroupedAxesSpec,
+    VariableAxisSpec,
+    VariableZSpec,
+    ZSpec,
+)
+from ..run_values import (
+    ReadoutClassesSpec,
+    RunValueDeclaration,
+    read_result_field,
+    result_field_root,
+)
 
 _Cfg = TypeVar("_Cfg", bound=ConfigBase)
 _Result = TypeVar("_Result")
@@ -110,6 +123,43 @@ def _compare_field(
     return equal
 
 
+type _Declaration = (
+    Axis | ZSpec | VariableAxisSpec | VariableZSpec | RunValueDeclaration
+)
+
+
+def _compared_names(field_name: str, declared: list[_Declaration]) -> list[str]:
+    """Name the declared data inside a Result field, or the field itself."""
+    inner = {
+        entry.field_name: None
+        for entry in declared
+        if entry.field_name is not None
+        and entry.field_name != field_name
+        and result_field_root(entry.field_name) == field_name
+    }
+    return list(inner) or [field_name]
+
+
+def _compare_declared(
+    name: str, before: object, after: object, declared: list[_Declaration]
+) -> bool:
+    """Compare one field with the scales, regions or classes its entries declare."""
+    comparisons: list[tuple[float, int | None, int]] = []
+    for entry in declared:
+        if isinstance(entry, ReadoutClassesSpec):
+            if before == after:
+                return True
+            logging.getLogger("zcu_tools.experiment.probe").warning(
+                "Roundtrip field=%s: classes differ", name
+            )
+            return False
+        if isinstance(entry, VariableZSpec):
+            comparisons.append((entry.scale, entry.index, entry.index_axis))
+        else:
+            comparisons.append((entry.scale, None, -1))
+    return _compare_field(name, before, after, comparisons)
+
+
 def compare_roundtrip(
     original: _Result,
     restored: _Result,
@@ -121,7 +171,8 @@ def compare_roundtrip(
     Both inputs must be dataclass instances of spec.result_type with the same
     fields; otherwise raise TypeError. Compare every field, including fields
     not named by the persistence declaration.
-    Return False for any differing field shape or dtype. None equals None but
+    A field whose inner data is declared, such as "stats.sums", compares by that
+    declared data. Return False for any differing field shape or dtype. None equals None but
     never an array. Otherwise field values compare as np.asarray(value), so a
     scalar float field restored as None differs in dtype (float64 vs object).
     AxesSpec and
@@ -171,24 +222,14 @@ def compare_roundtrip(
             for declaration in (*variable.axes, variable.z)
         )
     )
+    declared = [*declarations, *spec.run_values]
     equal = True
     for item in fields(original):
-        comparisons = [
-            (
-                declaration.scale,
-                declaration.index if isinstance(declaration, VariableZSpec) else None,
-                declaration.index_axis
-                if isinstance(declaration, VariableZSpec)
-                else -1,
+        for name in _compared_names(item.name, declared):
+            equal &= _compare_declared(
+                name,
+                read_result_field(original, name),
+                read_result_field(restored, name),
+                [entry for entry in declared if entry.field_name == name],
             )
-            for declaration in (*declarations, *spec.run_values)
-            if declaration.field_name == item.name
-        ]
-        field_equal = _compare_field(
-            item.name,
-            getattr(original, item.name),
-            getattr(restored, item.name),
-            comparisons,
-        )
-        equal &= field_equal
     return equal

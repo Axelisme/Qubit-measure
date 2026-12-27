@@ -34,7 +34,10 @@ from zcu_tools.resources.entry import SaveContext, default_save_stem
 from .run_values import (
     LoadedRunValues,
     RunValueAxis,
+    RunValueDeclaration,
     RunValueSpec,
+    read_result_field,
+    result_field_root,
     validate_declarations,
 )
 
@@ -160,7 +163,7 @@ class AxesSpec(Generic[T_Result, T_Config]):
     )  # stable single-variable identity
     cfg_schema_version: str = "1.0"  # declaration-owned cfg major.minor
     save_stem: Callable[[SaveContext], str] = default_save_stem
-    run_values: tuple[RunValueSpec, ...] = field(default=(), kw_only=True)
+    run_values: tuple[RunValueDeclaration, ...] = field(default=(), kw_only=True)
     run_values_version: int = field(default=1, kw_only=True)
 
     def __post_init__(self) -> None:
@@ -248,7 +251,8 @@ class VariableAxisSpec:
 class VariableZSpec:
     """Declare the measured channel for one grouped Data Variable.
 
-    field_name selects the Result array; label/unit identify its persisted channel.
+    field_name selects the Result array, or one inside a Result field, such as
+    "stats.sums". label/unit identify its persisted channel.
     Nonzero scale maps memory to disk units; dtype is the reconstructed memory
     dtype. index=None uses the entire array; otherwise select index on index_axis
     before saving. The remaining shape must match the reversed axis lengths.
@@ -338,7 +342,9 @@ class VariableSpec:
         A missing optional z attribute raises AttributeError. Required variables
         are never omitted; this query does not validate arrays or read axes.
         """
-        return not self.required and getattr(result, self.z.field_name) is None
+        return (
+            not self.required and read_result_field(result, self.z.field_name) is None
+        )
 
     def validate_result_fields(
         self, result_fields: set[str], result_type_name: str
@@ -349,7 +355,7 @@ class VariableSpec:
         """
         declared = {self.z.field_name}
         declared.update(axis.field_name for axis in self.axes if axis.field_name)
-        missing = declared - result_fields
+        missing = {result_field_root(name) for name in declared} - result_fields
         if missing:
             raise ValueError(
                 f"VariableSpec {self.data_variable!r} field_name(s) "
@@ -447,7 +453,7 @@ class VariableSpec:
         )
 
     def _z_from_result(self, result: object, *, context: str) -> np.ndarray:
-        values = np.asarray(getattr(result, self.z.field_name))
+        values = np.asarray(read_result_field(result, self.z.field_name))
         if self.z.index is not None:
             try:
                 values = np.take(values, self.z.index, axis=self.z.index_axis)
@@ -483,7 +489,7 @@ class VariableSpec:
         if axis.values is not None:
             coordinates = axis.values
         elif axis.field_name is not None:
-            coordinates = getattr(result, axis.field_name)
+            coordinates = np.asarray(read_result_field(result, axis.field_name))
         else:
             raise ValueError(f"{context}: axis {axis.label!r} has no coordinates")
         values = _cast_memory_values(
@@ -550,7 +556,7 @@ class GroupedAxesSpec(Generic[T_Result, T_Config]):
     labber_builder: Callable[[T_Result], Mapping[str, Variable]] | None = field(
         default=None, kw_only=True
     )
-    run_values: tuple[RunValueSpec, ...] = field(default=(), kw_only=True)
+    run_values: tuple[RunValueDeclaration, ...] = field(default=(), kw_only=True)
     run_values_version: int = field(default=1, kw_only=True)
 
     def __post_init__(self) -> None:

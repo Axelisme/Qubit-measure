@@ -58,7 +58,7 @@ if TYPE_CHECKING:
         save_run,
     )
     from .records import AnalysisRecord, RunRecord
-    from .run_values import RunValueAxis, RunValueSpec
+    from .run_values import ReadoutClassesSpec, RunValueAxis, RunValueSpec
     from .scope import Scope, ScriptCancelled
 
 __all__ = [
@@ -108,6 +108,7 @@ __all__ = [
     "LoadedVariableData",
     "GroupedLoadData",
     "GroupedAxesSpec",
+    "ReadoutClassesSpec",
     "RunValueAxis",
     "RunValueSpec",
     "IDENTITY",
@@ -162,6 +163,7 @@ _EXPORT_MODULES = {
     "LoadedVariableData": ".axes_spec",
     "GroupedLoadData": ".axes_spec",
     "GroupedAxesSpec": ".axes_spec",
+    "ReadoutClassesSpec": ".run_values",
     "RunValueAxis": ".run_values",
     "RunValueSpec": ".run_values",
     "IDENTITY": ".axes_spec",

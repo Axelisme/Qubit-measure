@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from copy import copy
 from dataclasses import dataclass, field
 from typing import Literal, Self, overload
@@ -9,7 +10,8 @@ from typing import Literal, Self, overload
 import numpy as np
 from numpy.typing import NDArray
 
-from zcu_tools.cfg_model import LinearClassifier, ReadoutClassifier
+from zcu_tools.analysis.readout_classes import ReadoutClasses
+from zcu_tools.cfg_model import ReadoutClassifier
 
 from ._iq_columns import CUBIC_IQ_WIDTH, QUADRATIC_IQ_WIDTH, SECOND, THIRD
 
@@ -78,8 +80,8 @@ class Classify:
     position and lists available tones on error.
     classifier overrides that read's calibration; None selects its cfg calibration.
     Missing calibration and circle radius raise ValueError at shot_sums construction.
-    Calibration is detached. In a ProductSums declaration this axis asserts
-    that the stored class order is g, then e; other orders are unsupported.
+    Calibration is detached. In a ProductSums subclass the declaration says only
+    which read to look at; the classes come with the data.
     """
 
     read: str
@@ -100,6 +102,8 @@ class Classify:
 
 
 type _Axis = Classify | IQ
+# A declared axis with the classes found in the data, or None for an IQ axis.
+type _ViewAxis = tuple[_Axis, ReadoutClasses | None]
 
 
 class IQStats:
@@ -111,7 +115,7 @@ class IQStats:
     zero or missing. Third-order properties raise ValueError on order 2.
     """
 
-    def __init__(self, data: _Sums, *, _axes: tuple[_Axis, ...] = ()) -> None:
+    def __init__(self, data: _Sums, *, _axes: tuple[_ViewAxis, ...] = ()) -> None:
         _check_dtype(data)
         if data.ndim < 1 or data.shape[-1] not in (QUADRATIC_IQ_WIDTH, CUBIC_IQ_WIDTH):
             raise ValueError(
@@ -120,13 +124,15 @@ class IQStats:
         self._sums = data
         self._axes = _axes
 
-    def __getitem__(self, selection: _ClassSelection) -> IQStats:
-        """Select a class such as s.herald.g and drop its axis.
+    def __getitem__(
+        self, selection: _ClassSelection | tuple[_ClassSelection, ...]
+    ) -> IQStats:
+        """Select a class such as s.herald.g, or several, and drop their axes.
 
-        Raise ValueError if the classification axis is absent, including for
+        Raise ValueError if a classification axis is absent, including for
         an IQStats constructed directly from an array.
         """
-        data, axes = _select_class(self._sums, self._axes, selection)
+        data, axes = _select_classes(self._sums, self._axes, selection)
         return IQStats(data, _axes=axes)
 
     @property
@@ -235,47 +241,66 @@ class IQStats:
 
 @dataclass(frozen=True)
 class _ClassSelection:
-    """A g/e coordinate and its counts, preserving other classification axes."""
+    """One class of a classified readout, and its counts in the data it came from.
+
+    Use it as a condition, for example s[s.q1.e]. count keeps the scan axes and
+    every other classification axis.
+    """
 
     axis: object
-    index: int
+    label: str
     count: _Sums
 
 
 @dataclass(frozen=True)
 class _ClassStats:
-    """Class totals with all IQ axes fixed at their constant component."""
+    """The classes of one readout, each read as an attribute such as state.e."""
 
     _axis: object
+    _read: str
+    _classes: ReadoutClasses
     _counts: _Sums
     _position: int
 
     @property
     def g(self) -> _ClassSelection:
         """Select ground shots and expose their per-cell count."""
-        return self._selection(0)
+        return self._selection("g")
 
     @property
     def e(self) -> _ClassSelection:
         """Select excited shots and expose their per-cell count."""
-        return self._selection(1)
+        return self._selection("e")
 
-    def _selection(self, index: int) -> _ClassSelection:
+    # The remaining classes depend on the calibration of each run.
+    def __getattr__(self, label: str) -> _ClassSelection:
+        """Select any other class, such as other or f; ValueError lists the classes."""
+        if label.startswith("_"):
+            raise AttributeError(label)
+        return self._selection(label)
+
+    def _selection(self, label: str) -> _ClassSelection:
+        index = _class_column(self._read, self._classes, label)
         count = _slice_class(self._counts, self._position, index)
-        return _ClassSelection(self._axis, index, count)
+        return _ClassSelection(self._axis, label, count)
 
 
 class ProductSums:
-    """Read a float64 joint array using a subclass's declared Classify and IQ axes.
+    """What one run measured: joint shot sums over a subclass's declared axes.
 
     Declare axes as named class attributes, e.g. iq = IQ("readout"). Pass
     the resulting class's axes to product_sums. Wrap its output or loaded sums
     with the same class. The trailing dimensions must match the declared order
-    and widths; preceding dimensions are scan or batch axes. An instance's
-    axes describe its current view, excluding selected classes. A Classify
-    declaration requires known g/e order; an explicit non-linear classifier
-    or a width other than two is rejected with ValueError. Wrapping an array
-    cannot verify its readout labels, class order or calibration provenance.
+    and widths; preceding dimensions are scan or batch axes.
+
+    classes describes each Classify axis in declared order, from the reducer's
+    classes or the loaded file; it is required exactly when there are any. The
+    object holds the measured sums and never corrects them for misreads.
+    A wrong dtype, width or number of classes raises ValueError. Wrapping an
+    array cannot verify that its readouts or calibration are the declared ones.
+
+    An instance's axes and classes describe its current view, excluding
+    selected classes.
     """
 
     # The class declares the acquire layout; each view carries its remaining axes.
@@ -295,18 +320,23 @@ class ProductSums:
                 "declare each read axis with its own IQ or Classify object"
             )
 
-    def __init__(self, data: _Sums) -> None:
+    def __init__(self, data: _Sums, *, classes: Sequence[ReadoutClasses] = ()) -> None:
         _check_dtype(data)
-        widths = tuple(_declared_width(axis) for axis in self.axes)
-        if not widths:
+        if not self.axes:
             raise ValueError(
                 "declare at least one IQ or Classify axis on a ProductSums subclass"
             )
-        if data.shape[-len(widths) :] != widths:
+        classified = sum(isinstance(axis, Classify) for axis in self.axes)
+        if len(classes) != classified:
             raise ValueError(
-                f"declared feature shape {widths} (Classify requires g/e); got {data.shape}"
+                f"{type(self).__name__} declares {classified} classified readout(s), "
+                f"got classes for {len(classes)}"
             )
+        widths = tuple(_width(axis) for axis in _view_axes(self.axes, classes))
+        if data.shape[-len(widths) :] != widths:
+            raise ValueError(f"declared feature shape {widths}, got {data.shape}")
         self._sums = data
+        self._classes = tuple(classes)
 
     @property
     def sums(self) -> _Sums:
@@ -314,85 +344,120 @@ class ProductSums:
         return self._sums
 
     @property
+    def classes(self) -> tuple[ReadoutClasses, ...]:
+        """The classes of each unselected classified readout, in declared order."""
+        return self._classes
+
+    @property
+    def count(self) -> _Sums:
+        """Number of shots in this view, keeping unselected classification axes."""
+        return _project(self)[0]
+
+    @property
     def shape(self) -> tuple[int, ...]:
         """Scan and batch dimensions, followed by unselected classification widths."""
-        axes = self.axes
-        scan_ndim = self._sums.ndim - len(axes)
+        scan_ndim = self._sums.ndim - len(self.axes)
         return self._sums.shape[:scan_ndim] + tuple(
-            width
-            for axis, width in zip(axes, self._sums.shape[scan_ndim:], strict=True)
-            if isinstance(axis, Classify)
+            len(item.labels) for item in self.classes
         )
 
-    def __getitem__(self, selection: _ClassSelection) -> Self:
-        """Select a class such as s.herald.g and drop its axis from the totals.
+    def __getitem__(
+        self, selection: _ClassSelection | tuple[_ClassSelection, ...]
+    ) -> Self:
+        """Select classes such as s.q1.e, or s.q1.e, s.q2.g, and drop their axes.
 
-        Raise ValueError if the classification axis is absent or already selected.
+        Conditions on several readouts must all hold; their order does not matter.
+        Raise ValueError if a classification axis is absent or already selected.
         """
-        data, axes = _select_class(self._sums, self.axes, selection)
+        data, axes = _select_classes(
+            self._sums, _view_axes(self.axes, self._classes), selection
+        )
         view = copy(self)
         view._sums = data
-        view.axes = axes
+        view.axes = tuple(declared for declared, _ in axes)
+        view._classes = tuple(classes for _, classes in axes if classes is not None)
         return view
+
+
+def _view_axes(
+    axes: tuple[_Axis, ...], classes: Sequence[ReadoutClasses]
+) -> tuple[_ViewAxis, ...]:
+    remaining = iter(classes)
+    return tuple(
+        (axis, next(remaining) if isinstance(axis, Classify) else None) for axis in axes
+    )
 
 
 def _iq_view(source: ProductSums, iq: IQ) -> IQStats:
     data, axes = _project(source, iq)
-    index = next(index for index, axis in enumerate(axes) if axis is iq)
+    index = _axis_index(axes, iq)
     # A projected IQStats always has its IQ column axis last.
     data = np.moveaxis(data, index - len(axes), -1)
-    return IQStats(data, _axes=(*axes[:index], *axes[index + 1 :], iq))
+    return IQStats(data, _axes=(*axes[:index], *axes[index + 1 :], axes[index]))
 
 
 def _classified_view(source: ProductSums, axis: Classify) -> _ClassStats:
     data, axes = _project(source)
-    position = _class_axis_index(axes, axis) - len(axes)
-    return _ClassStats(axis, data, position)
+    index = _axis_index(axes, axis)
+    classes = axes[index][1]
+    assert classes is not None  # __init__ gives every Classify axis its classes.
+    return _ClassStats(axis, axis.read, classes, data, index - len(axes))
 
 
 def _project(
     source: ProductSums, iq: IQ | None = None
-) -> tuple[_Sums, tuple[_Axis, ...]]:
+) -> tuple[_Sums, tuple[_ViewAxis, ...]]:
     # Other IQ axes contribute the per-shot constant, not a sum over moments.
-    axes = source.axes
-    keep = [isinstance(axis, Classify) or axis is iq for axis in axes]
+    axes = _view_axes(source.axes, source.classes)
+    keep = [classes is not None or declared is iq for declared, classes in axes]
     indices = [slice(None) if retain else IQ.ONE for retain in keep]
     return source.sums[..., *indices], tuple(
         axis for axis, retain in zip(axes, keep, strict=True) if retain
     )
 
 
-def _declared_width(axis: _Axis) -> int:
-    if isinstance(axis, IQ):
-        return QUADRATIC_IQ_WIDTH if axis.order == 2 else CUBIC_IQ_WIDTH
-    if axis.classifier is not None and not isinstance(
-        axis.classifier, LinearClassifier
-    ):
-        raise ValueError(
-            f"{axis.read!r}: named classification requires known g/e order"
-        )
-    return 2
+def _width(axis: _ViewAxis) -> int:
+    declared, classes = axis
+    if classes is not None:
+        return len(classes.labels)
+    assert isinstance(declared, IQ)  # Only an IQ axis has no classes.
+    return QUADRATIC_IQ_WIDTH if declared.order == 2 else CUBIC_IQ_WIDTH
 
 
-def _class_axis_index(axes: tuple[_Axis, ...], selected: object) -> int:
-    for index, axis in enumerate(axes):
-        if axis is selected:
+def _axis_index(axes: tuple[_ViewAxis, ...], selected: object) -> int:
+    for index, (declared, _) in enumerate(axes):
+        if declared is selected:
             return index
     raise ValueError("classification axis is absent or already selected")
+
+
+def _class_column(read: str, classes: ReadoutClasses, label: str) -> int:
+    if label not in classes.labels:
+        raise ValueError(
+            f"readout {read!r} has no class {label!r}; "
+            f"its classes are {', '.join(classes.labels)}"
+        )
+    return classes.labels.index(label)
 
 
 def _slice_class(data: _Sums, position: int, index: int) -> _Sums:
     return data[..., index, *((slice(None),) * (-position - 1))]
 
 
-def _select_class(
-    data: _Sums, axes: tuple[_Axis, ...], selection: _ClassSelection
-) -> tuple[_Sums, tuple[_Axis, ...]]:
-    index = _class_axis_index(axes, selection.axis)
-    return (
-        _slice_class(data, index - len(axes), selection.index),
-        axes[:index] + axes[index + 1 :],
-    )
+def _select_classes(
+    data: _Sums,
+    axes: tuple[_ViewAxis, ...],
+    selection: _ClassSelection | tuple[_ClassSelection, ...],
+) -> tuple[_Sums, tuple[_ViewAxis, ...]]:
+    for one in selection if isinstance(selection, tuple) else (selection,):
+        index = _axis_index(axes, one.axis)
+        declared, classes = axes[index]
+        assert classes is not None  # A selection always names a Classify axis.
+        # Look the name up in this data, which may order its classes differently.
+        column = _class_column(declared.read, classes, one.label)
+        data = _slice_class(data, index - len(axes), column)
+        axes = axes[:index] + axes[index + 1 :]
+    return data, axes
 
 
 def _check_dtype(data: object) -> None:

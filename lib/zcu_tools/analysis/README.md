@@ -13,7 +13,7 @@
 | 磁通掃描的頻譜 | [Fluxdep](fluxdep/README.md)，含座標整理、拾點與能譜參數搜尋 |
 | One-tone 色散掃描 | [Dispersive](dispersive/README.md)，含電延遲前處理與候選參數分數 |
 | MHz 掃描上的幅度谷 | [`dips.find_spectrum_dips` 或 `survey_spectrum_dips`](dips.py)。前者依深度／寬度排序；後者可按 SNR、寬度和間距篩選，並回報落選與掃描端的診斷。 |
-| IQ 或已分類的計數 | [`singleshot`](singleshot.py) 做 g/e/other 或 g/e/f 分析；shot moments 的誤差見下節。 |
+| IQ 或已分類的計數 | [`singleshot`](singleshot.py) 做 g/e/other 或 g/e/f 分析；shot moments 的誤差見下節。[`readout_classes`](readout_classes.py) 記錄一個讀出分成哪幾類和校準的讀錯機率表。 |
 
 `analysis.fitting` 不會載入 fluxdep 互動 picker，無須 QICK。[`AnalysisFailed`](failure.py) 代表數值工具已辨識的分析失敗；不從任意 `ValueError` 或 `RuntimeError` 的訊息猜分類。各工具說明哪些狀況會給此錯誤。[ADR-0095 的 Analyze 例外邊界](../../../docs/adr/0095-workflow-recipe-cooperation.md)說明 recipe 如何接到原因並決定是否繼續。
 
