@@ -19,7 +19,7 @@ Run sets one bias and then takes the whole RF scan there: **optional ordinary Re
 
 **Run** and **Analyze** look the same as in the [standard entry](../conditional_spectroscopy_flux_dep/guide.md#read-the-figures): four maps with one color scale, then the integer and half flux with the same guesses, search and failure text. Check both lines by eye for the same reasons. Here a preparation is the herald result after the mask.
 
-Each probability divides the expected terminal pair by all terminal shots of that group, including terminal Other. Shots whose herald reads Other are dropped. If both qubits have a 3×3 confusion matrix, both readouts are corrected and the color bar says **Readout corrected**.
+Each probability divides the expected terminal pair by all terminal shots of that group, including terminal Other or f. Linear keeps every shot. Circle drops herald Other and centroid3 drops herald f. If both qubits have usable confusion matrices, both readouts are corrected and the color bar says **Readout corrected**.
 
 ## Next step
 

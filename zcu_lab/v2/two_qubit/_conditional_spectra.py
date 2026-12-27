@@ -19,7 +19,7 @@ from zcu_tools.experiment.v2.utils.populations import (
     estimate_population,
 )
 
-from ._readout import PairStats
+from ._readout import HeraldedPairStats, PairStats
 
 
 @dataclass(frozen=True)
@@ -30,8 +30,8 @@ class SpectroscopyOptions:
     deepest dip within two scan steps or half that dip's width of it,
     whichever is larger. None selects the most prominent dip. min_snr gates
     both the prominence and the depth below the median, in noise units.
-    readout_correction uses both saved terminal tables if usable. Heralded
-    spectroscopy still uses its circle calibration tables.
+    readout_correction uses the saved tables for both qubits, including
+    the herald if present, only when all tables are usable.
     """
 
     readout_correction: Annotated[bool, FieldMeta(label="Readout correction")] = True
@@ -105,6 +105,26 @@ class SpectroscopyAnalysis:
     ge: DipFit
     eg: DipFit
     ee: DipFit
+
+
+def heralded_return_spectra(
+    s: HeraldedPairStats, *, correct: bool = True
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return (4, F) probabilities and shot SEM for one bias, in gg/ge/eg/ee order.
+
+    Both final X pulses invert the prepared state. Only g/e heralds count;
+    include all terminal classes in the total. Use usable saved calibrations
+    unless correct is False. Missing groups give NaN.
+    """
+    start = [(s.h1, s.q1), (s.h2, s.q2)]
+    values, errors = [], []
+    for state, (q1, q2) in enumerate(
+        ((s.q1.e, s.q2.e), (s.q1.e, s.q2.g), (s.q1.g, s.q2.e), (s.q1.g, s.q2.g))
+    ):
+        fractions, sem = estimate_population(q1, q2, start=start, correct=correct)
+        values.append(fractions[:, state])
+        errors.append(sem[:, state])
+    return np.stack(values), np.stack(errors)
 
 
 def return_spectra(

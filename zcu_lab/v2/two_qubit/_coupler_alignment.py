@@ -19,8 +19,8 @@ class SpectroscopyFluxDepOptions:
     """Guess both symmetric biases and choose whether to undo readout errors.
 
     The guesses are in the DC source unit. Clearing either one only draws the
-    maps. readout_correction uses both terminal tables if usable. The heralded
-    entry still uses its circle calibration tables.
+    maps. readout_correction uses the saved tables for both qubits, including
+    the herald if present, only when all tables are usable.
     """
 
     readout_correction: Annotated[bool, FieldMeta(label="Readout correction")] = True

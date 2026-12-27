@@ -16,6 +16,7 @@ from zcu_tools.experiment import (
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    ReadoutClassesSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -28,53 +29,50 @@ from zcu_tools.experiment.v2.runtime import (
     SignalBuffer,
     run_acquire_reduced,
 )
+from zcu_tools.experiment.v2.utils.populations import can_correct_readout
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     CZGate,
     Pulse,
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
 from zcu_tools.program.v2.modules import MuxReadout
+from zcu_tools.program.v2.read_axes import product_sums
 from zcu_tools.utils.process import minus_background
 
 from zcu_lab.v2.support import live_heatmap
 from zcu_lab.v2.support.device import set_flux
 from zcu_lab.v2.support.flux_alignment import FluxLines
-from zcu_lab.v2.support.paired_counts import (
-    Confusions,
-    heralded_populations,
-    qubit_confusions,
-    validate_qubit_tones,
-)
+from zcu_lab.v2.support.paired_counts import validate_classified_tones
 
+from .._conditional_spectra import heralded_return_spectra
 from .._coupler_alignment import (
     SpectroscopyFluxDepOptions,
     align_coupler_flux,
 )
 from .._coupler_bias import BiasDisplay, bias_before_run, bias_display
-from .._readout import select_pair_tones
+from .._readout import HeraldedPairStats, select_pair_tones
 
 
 @dataclass(frozen=True)
 class HeraldedSpectroscopyFluxDepResult:
-    """Unnormalized float64 counts (D, F, 4, 3, 3, 3, 3) with their D biases and F RFs.
+    """Unnormalized float64 counts (D, F, 4, C1, C2, C1, C2) with their D biases and F RFs.
 
     dc_values are the biases in the source's own unit, in scan order;
     frequencies are the probe RFs in MHz. The third sums axis is the X mask
     played after the herald: II, IX, XI, XX on Qubit1, Qubit2. Then come herald
-    Qubit1 and Qubit2, and terminal Qubit1 and Qubit2, each g/e/Other. Completed
+    Qubit1 and Qubit2, and terminal Qubit1 and Qubit2, with C1 and C2 classes listed in stats.classes.
+    Completed
     rounds accumulate without averaging and survive cancellation; unmeasured
     points stay NaN.
     """
 
     dc_values: NDArray[np.float64]
     frequencies: NDArray[np.float64]
-    sums: NDArray[np.float64]
+    stats: HeraldedPairStats
 
 
 class HeraldedSpectroscopyFluxDepCfg(ConfigBase):
@@ -87,7 +85,7 @@ class HeraldedSpectroscopyFluxDepCfg(ConfigBase):
     the wait before the mask. The scan replaces the RF of both gate pulses with
     one common value in MHz and keeps their other settings. The tone indices
     address the full readout, of which only those two tones are played.
-    Qubit1/Qubit2 require circle classifiers with radii from GE Post. Reset
+    Each qubit needs a linear, circle or centroid3 classifier. Reset
     takes ordinary modules, not a herald filter.
     """
 
@@ -123,7 +121,7 @@ class HeraldedSpectroscopyFluxDepCfg(ConfigBase):
         MuxReadout.Cfg,
         FieldMeta(
             label="Mux readout",
-            description="Enter the full mux module used for the herald and the terminal readout, with GE Post circle radii for both qubits.",
+            description="Enter the full mux module used for the herald and the terminal readout, with both qubits classified.",
         ),
     ]
     qubit1_tone: Annotated[
@@ -199,7 +197,7 @@ class HeraldedSpectroscopyFluxDepCfg(ConfigBase):
     @model_validator(mode="after")
     def validate_pair(self) -> Self:
         """Require both calibrated tones and each probe on its qubit's Xπ generator."""
-        validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        validate_classified_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         if (
             self.gate.pulse_qubit1.ch != self.x180_qubit1.ch
             or self.gate.pulse_qubit2.ch != self.x180_qubit2.ch
@@ -213,14 +211,16 @@ def restore_result(
 ) -> HeraldedSpectroscopyFluxDepResult:
     """Restore summed counts with their bias and frequency axes from a native file.
 
-    Files without the sums variable raise ValueError. The loaded data is not
+    Files without counts or class labels raise ValueError. The loaded data is not
     changed and no raw IQ is reconstructed.
     """
     sums = data.variable("sums")
     return HeraldedSpectroscopyFluxDepResult(
         dc_values=sums.axes[6].astype(np.float64),
         frequencies=sums.axes[5].astype(np.float64),
-        sums=sums.z.astype(np.float64),
+        stats=HeraldedPairStats(
+            sums.z, classes=data.run_values.readout_classes("stats.classes")
+        ),
     )
 
 
@@ -228,26 +228,9 @@ _STATES = ("gg", "ge", "eg", "ee")  # Herald XOR X mask, on Qubit1, Qubit2.
 _RETURNS = ("ee", "eg", "ge", "gg")  # What the double Xπ makes of each state.
 
 
-def _return_spectra(
-    sums: NDArray[np.float64], confusions: Confusions | None
-) -> NDArray[np.float64]:
-    """Return each state's joint return probability (4, F) at one bias.
-
-    sums is one bias of HeraldedSpectroscopyFluxDepResult.sums. Merge the four
-    masks into the state before the probe, herald XOR mask, dropping herald
-    Other. Rows follow _STATES, corrected for readout errors unless confusions
-    is None.
-    """
-    states = np.arange(4)
-    # The double Xπ exchanges g (0) and e (1) on both qubits.
-    terminal_qubit1, terminal_qubit2 = np.divmod(3 - states, 2)
-    fractions = heralded_populations(sums, confusions).probabilities
-    return fractions[:, states, terminal_qubit1, terminal_qubit2].T
-
-
 def _by_mask(counts: NDArray[np.float64]) -> NDArray[np.float64]:
-    """View acquired (..., 2, 2, 3, 3, 3, 3) counts with one II/IX/XI/XX mask axis."""
-    return counts.reshape(*counts.shape[:-6], 4, 3, 3, 3, 3)
+    """Combine the two hardware mask loops into II, IX, XI, XX order."""
+    return counts.reshape(*counts.shape[:-6], 4, *counts.shape[-4:])
 
 
 def _draw_maps(
@@ -367,7 +350,7 @@ class HeraldedSpectroscopyFluxDepExp(
                     ),
                 ),
                 z=VariableZSpec(
-                    field_name="sums",
+                    field_name="stats.sums",
                     label="Herald × terminal class counts",
                     unit="",
                     dtype=np.float64,
@@ -376,9 +359,10 @@ class HeraldedSpectroscopyFluxDepExp(
         ),
         result_type=HeraldedSpectroscopyFluxDepResult,
         cfg_type=HeraldedSpectroscopyFluxDepCfg,
-        cfg_schema_version="1.0",
+        cfg_schema_version="1.1",
         tag="two_qubit/conditional_spectroscopy_flux_dep_heralded",
         result_builder=restore_result,
+        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
     )
 
     def run(
@@ -398,38 +382,8 @@ class HeraldedSpectroscopyFluxDepExp(
         readout_cfg, _ = select_pair_tones(
             config.readout, None, config.qubit1_tone, config.qubit2_tone
         )
-        confusions = qubit_confusions(
-            config.readout, config.qubit1_tone, config.qubit2_tone
-        )
 
-        # 2. Show the four maps. The plot thread copies what it receives, so convert
-        # only new biases instead of handing it all counts (260 MB by default).
-        fig, fill = _draw_maps(
-            context.plots,
-            dc_values,
-            frequencies,
-            display=bias_display(dc_values, config.dc_unit),
-            corrected=confusions is not None,
-        )
-        fig.show()
-        maps = np.full((4, len(dc_values), len(frequencies)), np.nan)
-        unfinished = 0
-
-        @context.plots.on_plot_thread
-        def update_view(values: NDArray[np.float64]) -> tuple[Artist, ...]:
-            fill(values)
-            return (fig,)
-
-        def convert_new_biases(sums: NDArray[np.float64]) -> None:
-            nonlocal unfinished
-            # Biases are measured in order, and a round fills every cell of its bias.
-            started = np.count_nonzero(np.isfinite(sums[:, 0, 0, 0, 0, 0, 0, 0]))
-            for bias in range(unfinished, started):
-                maps[:, bias] = _return_spectra(_by_mask(sums[bias]), confusions)
-            unfinished = started - 1  # The last bias can still gain rounds.
-            update_view(maps)
-
-        # 3. Reps → RF → Qubit1 mask → Qubit2 mask, in hardware at each bias.
+        # 2. Compile the frequency and both mask loops before sizing the buffer.
         builder = TimelineBuilder(
             context.soccfg, reps=config.reps, relax_delay=config.relax_delay
         )
@@ -477,16 +431,43 @@ class HeraldedSpectroscopyFluxDepExp(
         builder.join("contrast_qubit1", "contrast_qubit2", into="default")
         builder.emit(readout, tag="terminal")
         prog = builder.build()
-        # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
-        axes = [
-            Classify(read, position)
-            for read in ("herald", "terminal")
-            for position in (0, 1)
-        ]
+        reducer = product_sums(prog, HeraldedPairStats.axes)
+        empty = HeraldedPairStats(
+            np.empty((0, *reducer.feature_shape)), classes=reducer.classes
+        )
+        corrected = can_correct_readout(empty)
+
+        # 3. Show the four maps. The plot thread copies what it receives, so convert
+        # only new biases instead of handing it all counts (260 MB by default).
+        fig, fill = _draw_maps(
+            context.plots,
+            dc_values,
+            frequencies,
+            display=bias_display(dc_values, config.dc_unit),
+            corrected=corrected,
+        )
+        fig.show()
+        maps = np.full((4, len(dc_values), len(frequencies)), np.nan)
+        unfinished = 0
+
+        @context.plots.on_plot_thread
+        def update_view(values: NDArray[np.float64]) -> tuple[Artist, ...]:
+            fill(values)
+            return (fig,)
+
+        def convert_new_biases(sums: NDArray[np.float64]) -> None:
+            nonlocal unfinished
+            # Biases are measured in order, and a round fills every cell of its bias.
+            started = np.count_nonzero(np.isfinite(sums[:, 0, 0, 0, 0, 0, 0, 0]))
+            for bias in range(unfinished, started):
+                stats = HeraldedPairStats(_by_mask(sums[bias]), classes=reducer.classes)
+                maps[:, bias], _ = heralded_return_spectra(stats)
+            unfinished = started - 1  # The last bias can still gain rounds.
+            update_view(maps)
 
         # 4. Step the external source and run the whole RF scan at each bias.
         buffer = SignalBuffer(
-            (len(dc_values), len(frequencies), 2, 2, 3, 3, 3, 3),
+            (len(dc_values), len(frequencies), 2, 2, *reducer.feature_shape),
             dtype=np.float64,
             on_update=convert_new_biases,
         )
@@ -502,14 +483,14 @@ class HeraldedSpectroscopyFluxDepExp(
                     step,
                     prog,
                     context.soc,
-                    reducer=shot_sums(prog, axes),
+                    reducer=reducer,
                     rounds=config.rounds,
                     options=RunOptions(),
                 )
         return HeraldedSpectroscopyFluxDepResult(
             dc_values=dc_values,
             frequencies=frequencies,
-            sums=_by_mask(buffer.array),
+            stats=HeraldedPairStats(_by_mask(buffer.array), classes=reducer.classes),
         )
 
     def analyze(
@@ -523,7 +504,7 @@ class HeraldedSpectroscopyFluxDepExp(
     ) -> FluxLines:
         """Draw the four maps and align both symmetric biases if both are guessed.
 
-        Terminal Other stays in the denominator; herald Other is dropped. The
+        Only g/e heralds count; all terminal classes enter the denominator. The
         maps remain when the alignment fails, and the figure gives the reason. A
         missing cfg or mismatched count axes raise ValueError.
         """
@@ -532,20 +513,17 @@ class HeraldedSpectroscopyFluxDepExp(
             raise ValueError(
                 "Heralded conditional spectroscopy analysis requires the saved cfg"
             )
-        if result.sums.shape != (cfg.dc.expts, cfg.frequency.expts, 4, 3, 3, 3, 3):
+        if result.stats.shape[:-4] != (cfg.dc.expts, cfg.frequency.expts, 4):
             raise ValueError(
-                "Heralded conditional spectroscopy counts must be "
-                "bias × frequency × 4 × 3 × 3 × 3 × 3"
+                "Expected bias × frequency × X mask before the four class axes"
             )
-        # 1. Undo readout errors if both matrices exist, one bias at a time.
-        confusions = (
-            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
-            if options.readout_correction
-            else None
-        )
-        maps = np.stack(
-            [_return_spectra(counts, confusions) for counts in result.sums], axis=1
-        )
+        # 1. Undo readout errors for each mask before grouping by starting state.
+        correct = options.readout_correction
+        corrected = correct and can_correct_readout(result.stats)
+        maps = np.empty((4, len(result.dc_values), len(result.frequencies)))
+        for bias, counts in enumerate(result.stats.sums):
+            stats = HeraldedPairStats(counts, classes=result.stats.classes)
+            maps[:, bias], _ = heralded_return_spectra(stats, correct=correct)
         display = bias_display(result.dc_values, cfg.dc_unit)
         alignment = align_coupler_flux(result.dc_values, maps, options, display)
 
@@ -555,7 +533,7 @@ class HeraldedSpectroscopyFluxDepExp(
             result.dc_values,
             result.frequencies,
             display=display,
-            corrected=confusions is not None,
+            corrected=corrected,
         )
         fill(maps)
         _draw_alignment(fig, alignment, display)

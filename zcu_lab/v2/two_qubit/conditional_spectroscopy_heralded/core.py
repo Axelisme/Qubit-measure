@@ -17,6 +17,7 @@ from zcu_tools.experiment import (
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    ReadoutClassesSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -29,49 +30,45 @@ from zcu_tools.experiment.v2.runtime import (
     SignalBuffer,
     run_acquire_reduced,
 )
+from zcu_tools.experiment.v2.utils.populations import can_correct_readout
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     CZGate,
     Pulse,
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
 from zcu_tools.program.v2.modules import MuxReadout
+from zcu_tools.program.v2.read_axes import product_sums
 
 from zcu_lab.v2.support import live_errorbar
-from zcu_lab.v2.support.paired_counts import (
-    Confusions,
-    heralded_covariance,
-    heralded_populations,
-    qubit_confusions,
-    validate_qubit_tones,
-)
+from zcu_lab.v2.support.paired_counts import validate_classified_tones
 
 from .._conditional_spectra import (
     SpectroscopyAnalysis,
     SpectroscopyOptions,
     fit_dips,
+    heralded_return_spectra,
     summarize_dips,
 )
-from .._readout import select_pair_tones
+from .._readout import HeraldedPairStats, select_pair_tones
 
 
 @dataclass(frozen=True)
 class HeraldedSpectroscopyResult:
-    """Unnormalized float64 counts (F, 4, 3, 3, 3, 3) and their F probe RFs in MHz.
+    """Unnormalized float64 counts (F, 4, C1, C2, C1, C2) and their F probe RFs in MHz.
 
     The second sums axis is the X mask played after the herald: II, IX, XI, XX
     on Qubit1, Qubit2. Then come herald Qubit1 and Qubit2, and terminal Qubit1
-    and Qubit2, each g/e/Other. Completed rounds accumulate without averaging
+    and Qubit2, with C1 and C2 classes listed in stats.classes.
+    Completed rounds accumulate without averaging
     and survive cancellation; unmeasured points stay NaN.
     """
 
     frequencies: NDArray[np.float64]
-    sums: NDArray[np.float64]
+    stats: HeraldedPairStats
 
 
 class HeraldedSpectroscopyCfg(ConfigBase):
@@ -81,7 +78,7 @@ class HeraldedSpectroscopyCfg(ConfigBase):
     the wait before the mask. The scan replaces the RF of both gate pulses with
     one common value in MHz and keeps their other settings. The tone indices
     address the full readout, of which only those two tones are played.
-    Qubit1/Qubit2 require circle classifiers with radii from GE Post. Reset
+    Each qubit needs a linear, circle or centroid3 classifier. Reset
     takes ordinary modules, not a herald filter.
     """
 
@@ -117,7 +114,7 @@ class HeraldedSpectroscopyCfg(ConfigBase):
         MuxReadout.Cfg,
         FieldMeta(
             label="Mux readout",
-            description="Enter the full mux module used for the herald and the terminal readout, with GE Post circle radii for both qubits.",
+            description="Enter the full mux module used for the herald and the terminal readout, with both qubits classified.",
         ),
     ]
     qubit1_tone: Annotated[
@@ -171,7 +168,7 @@ class HeraldedSpectroscopyCfg(ConfigBase):
     @model_validator(mode="after")
     def validate_pair(self) -> Self:
         """Require both calibrated tones and each probe on its qubit's Xπ generator."""
-        validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        validate_classified_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         if (
             self.gate.pulse_qubit1.ch != self.x180_qubit1.ch
             or self.gate.pulse_qubit2.ch != self.x180_qubit2.ch
@@ -185,12 +182,15 @@ def restore_result(
 ) -> HeraldedSpectroscopyResult:
     """Restore summed counts and their frequency axis from a native file.
 
-    Files without the sums variable raise ValueError. The loaded data is not
+    Files without counts or class labels raise ValueError. The loaded data is not
     changed and no raw IQ is reconstructed.
     """
     sums = data.variable("sums")
     return HeraldedSpectroscopyResult(
-        frequencies=sums.axes[5].astype(np.float64), sums=sums.z.astype(np.float64)
+        frequencies=sums.axes[5].astype(np.float64),
+        stats=HeraldedPairStats(
+            sums.z, classes=data.run_values.readout_classes("stats.classes")
+        ),
     )
 
 
@@ -201,33 +201,9 @@ _MARKER_SIZE = 4
 _CAP_SIZE = 1.6
 
 
-def _return_spectra(
-    sums: NDArray[np.float64], confusions: Confusions | None
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Return each state's joint return probability after double Xπ and its shot SEM.
-
-    sums is laid out as in HeraldedSpectroscopyResult. Merge the four masks into
-    the state before the probe, herald XOR mask, dropping herald Other. Both
-    outputs are (4, F) in _STATES order, corrected for readout errors unless
-    confusions is None.
-    """
-    states = np.arange(4)
-    # The double Xπ exchanges g (0) and e (1) on both qubits.
-    terminal_qubit1, terminal_qubit2 = np.divmod(3 - states, 2)
-    fractions = heralded_populations(sums, confusions).probabilities
-    weights = np.zeros((4, 4, 3, 3))
-    weights[states, states, terminal_qubit1, terminal_qubit2] = 1
-    covariance = heralded_covariance(sums, confusions, weights)
-    variances = covariance[:, states, states]
-    return (
-        fractions[:, states, terminal_qubit1, terminal_qubit2].T,
-        np.sqrt(variances).T,
-    )
-
-
 def _by_mask(counts: NDArray[np.float64]) -> NDArray[np.float64]:
-    """View acquired (F, 2, 2, 3, 3, 3, 3) counts with one II/IX/XI/XX mask axis."""
-    return counts.reshape(len(counts), 4, 3, 3, 3, 3)
+    """Combine the two hardware mask loops into II, IX, XI, XX order."""
+    return counts.reshape(*counts.shape[:-6], 4, *counts.shape[-4:])
 
 
 def _label_axes(ax: Axes, *, corrected: bool) -> None:
@@ -270,7 +246,7 @@ class HeraldedSpectroscopyExp(
                     ),
                 ),
                 z=VariableZSpec(
-                    field_name="sums",
+                    field_name="stats.sums",
                     label="Herald × terminal class counts",
                     unit="",
                     dtype=np.float64,
@@ -279,10 +255,11 @@ class HeraldedSpectroscopyExp(
         ),
         result_type=HeraldedSpectroscopyResult,
         cfg_type=HeraldedSpectroscopyCfg,
-        # ADR-0063: Removing persisted DC and contrast fields needs a new cfg major.
-        cfg_schema_version="6.0",
+        # ADR-0063: Both qubits now accept linear and centroid3 as well as circle.
+        cfg_schema_version="6.1",
         tag="two_qubit/conditional_spectroscopy_heralded",
         result_builder=restore_result,
+        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
     )
 
     def run(
@@ -298,16 +275,67 @@ class HeraldedSpectroscopyExp(
         readout_cfg, _ = select_pair_tones(
             config.readout, None, config.qubit1_tone, config.qubit2_tone
         )
-        confusions = qubit_confusions(
-            config.readout, config.qubit1_tone, config.qubit2_tone
-        )
 
-        # 2. Show the four return probabilities on one axis.
+        # 2. Compile the frequency and both mask loops before sizing the buffer.
+        builder = TimelineBuilder(
+            context.soccfg, reps=config.reps, relax_delay=config.relax_delay
+        )
+        frequency = builder.add_sweep("frequency", config.frequency)
+        builder.add_loop("mask_qubit1", 2)  # 0 = I, 1 = Xπ
+        builder.add_loop("mask_qubit2", 2)  # 0 = I, 1 = Xπ (inner)
+        x180_qubit1 = Pulse("x180_qubit1", config.x180_qubit1)
+        x180_qubit2 = Pulse("x180_qubit2", config.x180_qubit2)
+        readout = MuxReadout("readout", readout_cfg)
+        if config.reset is not None:
+            builder.emit(Reset("reset", config.reset, terminal=readout))
+        builder.emit(readout, tag="herald")
+
+        # Flip each qubit that its mask selects; I waits as long as Xπ.
+        builder.fork("default", into=["mask_qubit1", "mask_qubit2"])
+        with (
+            builder.branch(
+                by="mask_qubit1", align_timeline=True, timeline="mask_qubit1"
+            ) as cases,
+            cases.case(1),
+        ):
+            builder.emit(x180_qubit1)
+        with (
+            builder.branch(
+                by="mask_qubit2", align_timeline=True, timeline="mask_qubit2"
+            ) as cases,
+            cases.case(1),
+        ):
+            builder.emit(x180_qubit2)
+        builder.join("mask_qubit1", "mask_qubit2", into="default")
+
+        # Drive both lines at the scanned RF.
+        builder.fork("default", into=["probe_qubit1", "probe_qubit2"])
+        for name, pulse in (
+            ("probe_qubit1", config.gate.pulse_qubit1),
+            ("probe_qubit2", config.gate.pulse_qubit2),
+        ):
+            builder.emit(Pulse(name, pulse, freq=frequency), timeline=name)
+        builder.join("probe_qubit1", "probe_qubit2", into="default")
+
+        # Start both contrast flips together and read after the longer one.
+        builder.fork("default", into=["contrast_qubit1", "contrast_qubit2"])
+        builder.emit(x180_qubit1, timeline="contrast_qubit1")
+        builder.emit(x180_qubit2, timeline="contrast_qubit2")
+        builder.join("contrast_qubit1", "contrast_qubit2", into="default")
+        builder.emit(readout, tag="terminal")
+        prog = builder.build()
+        reducer = product_sums(prog, HeraldedPairStats.axes)
+        empty = HeraldedPairStats(
+            np.empty((0, *reducer.feature_shape)), classes=reducer.classes
+        )
+        corrected = can_correct_readout(empty)
+
+        # 3. Show the four return probabilities on one axis.
         fig, ax = context.plots.subplots(
             num="spectra", figsize=(12, 9), layout="constrained"
         )
         fig.suptitle("Heralded conditional spectroscopy", fontsize=15)
-        _label_axes(ax, corrected=confusions is not None)
+        _label_axes(ax, corrected=corrected)
         traces = [
             live_errorbar(
                 ax, label=f"{state} → P({back})", capsize=_CAP_SIZE, marker=marker
@@ -321,81 +349,30 @@ class HeraldedSpectroscopyExp(
 
         @context.plots.on_plot_thread
         def update_view(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
-            values, errors = _return_spectra(_by_mask(sums), confusions)
+            stats = HeraldedPairStats(_by_mask(sums), classes=reducer.classes)
+            values, errors = heralded_return_spectra(stats)
             for trace, value, error in zip(traces, values, errors, strict=True):
                 trace.set(frequencies, value, error)
             return (fig,)
 
-        # 3. Reps → RF → Qubit1 mask → Qubit2 mask, all in hardware.
+        # 4. Acquire all four masks at every frequency.
         buffer = SignalBuffer(
-            (len(frequencies), 2, 2, 3, 3, 3, 3),
+            (len(frequencies), 2, 2, *reducer.feature_shape),
             dtype=np.float64,
             on_update=update_view,
         )
         with Schedule(buffer, scope=context.scope) as sched:
-            builder = TimelineBuilder(
-                context.soccfg, reps=config.reps, relax_delay=config.relax_delay
-            )
-            frequency = builder.add_sweep("frequency", config.frequency)
-            builder.add_loop("mask_qubit1", 2)  # 0 = I, 1 = Xπ
-            builder.add_loop("mask_qubit2", 2)  # 0 = I, 1 = Xπ (inner)
-            x180_qubit1 = Pulse("x180_qubit1", config.x180_qubit1)
-            x180_qubit2 = Pulse("x180_qubit2", config.x180_qubit2)
-            readout = MuxReadout("readout", readout_cfg)
-            if config.reset is not None:
-                builder.emit(Reset("reset", config.reset, terminal=readout))
-            builder.emit(readout, tag="herald")
-
-            # Flip each qubit that its mask selects; I waits as long as Xπ.
-            builder.fork("default", into=["mask_qubit1", "mask_qubit2"])
-            with (
-                builder.branch(
-                    by="mask_qubit1", align_timeline=True, timeline="mask_qubit1"
-                ) as cases,
-                cases.case(1),
-            ):
-                builder.emit(x180_qubit1)
-            with (
-                builder.branch(
-                    by="mask_qubit2", align_timeline=True, timeline="mask_qubit2"
-                ) as cases,
-                cases.case(1),
-            ):
-                builder.emit(x180_qubit2)
-            builder.join("mask_qubit1", "mask_qubit2", into="default")
-
-            # Drive both lines at the scanned RF.
-            builder.fork("default", into=["probe_qubit1", "probe_qubit2"])
-            for name, pulse in (
-                ("probe_qubit1", config.gate.pulse_qubit1),
-                ("probe_qubit2", config.gate.pulse_qubit2),
-            ):
-                builder.emit(Pulse(name, pulse, freq=frequency), timeline=name)
-            builder.join("probe_qubit1", "probe_qubit2", into="default")
-
-            # Start both contrast flips together and read after the longer one.
-            builder.fork("default", into=["contrast_qubit1", "contrast_qubit2"])
-            builder.emit(x180_qubit1, timeline="contrast_qubit1")
-            builder.emit(x180_qubit2, timeline="contrast_qubit2")
-            builder.join("contrast_qubit1", "contrast_qubit2", into="default")
-            builder.emit(readout, tag="terminal")
-            prog = builder.build()
-            # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
-            axes = [
-                Classify(read, position)
-                for read in ("herald", "terminal")
-                for position in (0, 1)
-            ]
             run_acquire_reduced(
                 sched,
                 prog,
                 context.soc,
-                reducer=shot_sums(prog, axes),
+                reducer=reducer,
                 rounds=config.rounds,
                 options=RunOptions(),
             )
         return HeraldedSpectroscopyResult(
-            frequencies=frequencies, sums=_by_mask(buffer.array)
+            frequencies=frequencies,
+            stats=HeraldedPairStats(_by_mask(buffer.array), classes=reducer.classes),
         )
 
     def analyze(
@@ -407,7 +384,7 @@ class HeraldedSpectroscopyExp(
     ) -> SpectroscopyAnalysis:
         """Fit one dip per prepared state, tabulate their differences and return them.
 
-        Terminal Other stays in the denominator; herald Other is dropped. A
+        Only g/e heralds count; all terminal classes enter the denominator. A
         state without a fit keeps its points and the table gives the reason;
         the other states are unaffected. A missing cfg or mismatched count axes
         raise ValueError. Nothing is written back.
@@ -417,18 +394,12 @@ class HeraldedSpectroscopyExp(
             raise ValueError(
                 "Heralded conditional spectroscopy analysis requires the saved cfg"
             )
-        if result.sums.shape != (cfg.frequency.expts, 4, 3, 3, 3, 3):
-            raise ValueError(
-                "Heralded conditional spectroscopy counts must be "
-                "frequency × 4 × 3 × 3 × 3 × 3"
-            )
-        # 1. Undo readout errors if both matrices exist, then fit each state alone.
-        confusions = (
-            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
-            if options.readout_correction
-            else None
-        )
-        values, errors = _return_spectra(result.sums, confusions)
+        if result.stats.shape[:-4] != (cfg.frequency.expts, 4):
+            raise ValueError("Expected frequency × X mask before the four class axes")
+        # 1. Undo readout errors for each mask before grouping by starting state.
+        correct = options.readout_correction
+        corrected = correct and can_correct_readout(result.stats)
+        values, errors = heralded_return_spectra(result.stats, correct=correct)
         fits = fit_dips(result.frequencies, values, options)
 
         # 2. Draw the Live overlay with the fits, above both tables.
@@ -442,7 +413,7 @@ class HeraldedSpectroscopyExp(
         )
         ax, table = fig.axes
         fig.suptitle("Heralded conditional spectroscopy", fontsize=15)
-        _label_axes(ax, corrected=confusions is not None)
+        _label_axes(ax, corrected=corrected)
         for state, fit in enumerate(fits):
             fitted = not isinstance(fit, str)
             ax.errorbar(

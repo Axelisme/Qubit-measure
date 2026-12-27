@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from typing import Annotated, TypeAlias
 
+import numpy as np
+from numpy.typing import NDArray
 from pydantic import Field
+from zcu_tools.analysis.shot_uncertainty import count_ratio_covariance
+from zcu_tools.analysis.singleshot import correct_joint_counts, measured_count_weights
+from zcu_tools.experiment.v2.utils.populations import can_correct_readout
 from zcu_tools.program.v2.modules import MuxHeraldResetCfg, MuxReadout, ResetCfg
 from zcu_tools.program.v2.read_axes import Classify, ProductSums
 
@@ -23,6 +28,54 @@ class PairStats(ProductSums):
 
     q1 = Classify("terminal", 0)
     q2 = Classify("terminal", 1)
+
+
+class HeraldedPairStats(ProductSums):
+    """Joint counts for the herald and final read, each in Qubit1, Qubit2 order.
+
+    Pass the measured sums and their saved classes. The last scan dimension
+    before the four class axes is the X mask in II, IX, XI, XX order.
+    """
+
+    h1 = Classify("herald", 0)
+    h2 = Classify("herald", 1)
+    q1 = Classify("terminal", 0)
+    q2 = Classify("terminal", 1)
+
+
+def merged_start_statistics(
+    stats: HeraldedPairStats, weights: NDArray[np.float64], *, correct: bool
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    """Return four start totals and the covariance of K pooled quantities.
+
+    weights[k, start, q1, q2] scores terminal outcomes for each state after
+    the X mask. All shots of a state enter the denominator if any score there
+    is nonzero. Use the saved tables only if all are usable. A nonpositive
+    denominator or a mask with fewer than two shots gives NaN covariance.
+    """
+    counts = stats.count
+    k = len(weights)
+    numerators = np.zeros((k, *counts.shape[-5:]))
+    denominators = np.zeros_like(numerators)
+    used = np.any(weights, axis=(-2, -1))
+    tables = [c.confusion for c in stats.classes if c.confusion is not None]
+    corrected = correct and can_correct_readout(stats)
+    chosen = correct_joint_counts(counts, tables) if corrected else counts
+    totals = np.zeros((*counts.shape[:-5], 4))
+    for mask in range(4):
+        for state in range(4):
+            h1, h2 = divmod(state ^ mask, 2)
+            totals[..., state] += chosen[..., mask, h1, h2, :, :].sum(axis=(-2, -1))
+            numerators[:, mask, h1, h2] = weights[:, state]
+            denominators[:, mask, h1, h2] = used[:, state, None, None]
+    if corrected:
+        numerators = measured_count_weights(numerators, tables)
+        denominators = measured_count_weights(denominators, tables)
+    return totals, count_ratio_covariance(
+        counts.reshape(*counts.shape[:-4], -1),
+        numerators.reshape(k, 4, -1),
+        denominators.reshape(k, 4, -1),
+    )
 
 
 def select_pair_tones(

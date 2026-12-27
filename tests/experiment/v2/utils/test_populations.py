@@ -177,3 +177,66 @@ def test_estimate_rejects_conditions_that_do_not_describe_one_data_set() -> None
 def test_estimate_rejects_numbers_in_place_of_conditions(numbers: Any) -> None:
     with pytest.raises(TypeError, match="s.q1.e"):
         estimate_population(numbers)
+
+
+class Heralded(ProductSums):
+    herald = Classify("first")
+    final = Classify("last")
+
+
+def test_one_qubit_groups_corrected_counts_before_normalizing() -> None:
+    # I has 3 times as many shots as X. Start g collects I/g and X/e.
+    truth = np.array([[[72, 18], [6, 24]], [[3, 7], [12, 18]]])
+    measured = np.einsum("mht,hi,tj->mij", truth, table(LINEAR), table(LINEAR))
+    s = Heralded(measured, classes=[LINEAR, LINEAR])
+    values, sem = estimate_population(s.final, start=[(s.herald, s.final)])
+    np.testing.assert_allclose(values, [[0.7, 0.3], [0.225, 0.775]])
+    assert np.all(sem > 0)
+
+
+class HeraldedPair(ProductSums):
+    h1 = Classify("first", 0)
+    h2 = Classify("first", 1)
+    q1 = Classify("last", 0)
+    q2 = Classify("last", 1)
+
+
+def test_mixed_heralds_recover_contrast_and_its_sampling_error() -> None:
+    rng = np.random.default_rng(42)
+    classes = [LINEAR, CENTROID3] * 2
+    excited = np.array([0.2, 0.35, 0.6, 0.75])
+    draws = []
+    for mask in range(4):
+        truth = np.zeros((2, 3, 2, 3))
+        for state, probability in enumerate(excited):
+            # Terminal f counts in the total but contributes zero to e - g.
+            i, j = divmod(state ^ mask, 2)
+            truth[i, j, 0] = [0.9 - probability, probability, 0.1]
+        truth[:, 2, 1, 0] = 1  # Herald f must not enter any state.
+        measured = np.einsum(
+            "abcd,ai,bj,ck,dl->ijkl", truth / 6, *(table(c) for c in classes)
+        )
+        draws.append(rng.multinomial(6000, measured.ravel(), size=2000))
+    counts = np.stack(draws, axis=1).reshape(-1, 4, 2, 3, 2, 3)
+    s = HeraldedPair(counts.astype(np.float64), classes=classes)
+    start = [(s.h1, s.q1), (s.h2, s.q2)]
+    values, sem = estimate_population(s.q2, start=start)
+    cov = estimate_covariance(s.q2, s.q2, start=start)
+    contrast = values[..., 1] - values[..., 0]
+    error = np.sqrt(sem[..., 1] ** 2 + sem[..., 0] ** 2 - 2 * cov[..., 1, 0])
+    np.testing.assert_allclose(contrast.mean(axis=0), 2 * excited - 0.9, atol=0.003)
+    np.testing.assert_allclose(contrast.std(axis=0), error.mean(axis=0), rtol=0.06)
+
+
+def test_start_needs_every_pair_and_only_terminal_conditions() -> None:
+    s = HeraldedPair(np.ones((4, 2, 2, 2, 2)), classes=[LINEAR] * 4)
+    pairs = [(s.h1, s.q1), (s.h2, s.q2)]
+    with pytest.raises(ValueError, match="herald"):
+        estimate_population(s.h1.g, start=pairs)
+    with pytest.raises(ValueError, match="every"):
+        estimate_covariance(s.q1.e, s.q2.e, start=pairs[:1])
+    with pytest.raises(ValueError, match="order"):
+        estimate_population(s.q2.g, start=pairs[::-1])
+    one = Heralded(np.ones((3, 2, 2)), classes=[LINEAR] * 2)
+    with pytest.raises(ValueError, match="mask"):
+        estimate_population(one.final.e, start=[(one.herald, one.final)])
