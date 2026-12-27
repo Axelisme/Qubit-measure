@@ -88,6 +88,10 @@ class OnetoneSpectrumInputs(RecipeInputs):
 class OnetoneSpectrumReport(RecipeReport):
     """Onetone spectrum results and failure reason; cancellation returns no report."""
 
+    j_per_dof: float | None = Field(
+        default=None,
+        description="One-pole IQ residual sum in shot-noise units per degree of freedom; null when unavailable.",
+    )
     frequency_mhz: float | None = Field(
         description="Resonator frequency (MHz) from the fit; null means not estimable."
     )
@@ -107,6 +111,7 @@ async def onetone_spectrum(
 
     At each frequency, apply the readout pulse and average its IQ signal.
     Primary fits the spectrum to estimate resonator frequency and linewidth.
+    Report its J/df diagnostic without using it to select a calibration.
     Ask before applying the calibration, then save raw data and analysis.
 
     points → expts sets the sweep sample count.
@@ -170,6 +175,7 @@ async def onetone_spectrum(
 
         return OnetoneSpectrumReport(
             fit_quality=analysis.result.fit_quality,
+            j_per_dof=analysis.result.j_per_dof,
             frequency_mhz=report_number(analysis.result.freq),
             linewidth_mhz=report_number(analysis.result.fwhm),
             writeback_applied=writeback_applied,

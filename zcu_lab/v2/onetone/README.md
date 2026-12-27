@@ -41,11 +41,21 @@ GUI 的 [`freq.gui._analyze_options`](freq/gui.py) 從 `$resonator.ext.edelay` �
 
 ## `freq` 的 Python 分析選項
 
-**規則。** 呼叫 `FreqExp.analyze` 時，用 `FreqExp.Options(model_type="hm", fit_bg_amp_slope=True)` 這類實驗選項，不直接傳 `ResonanceOptions`；`FreqExp.Options` 的模型、背景與 delay 欄位與 `ResonanceOptions` 同名，預設值也相同。Pole 數是實驗自己的選擇，不屬於共用擬合器的設定。[`zcu_lab.v2.onetone.freq.core`](freq/core.py) 的 `FreqExp.Options` 和 `FreqExp.analyze` docstring 說明 `fit_mode`、必要資料和不接受其他選項型別時的錯誤。
+**規則。** 呼叫 `FreqExp.analyze` 時，用 `FreqExp.Options(model_type="hm", fit_bg_amp_slope=True)` 這類實驗選項，不直接傳 `ResonanceOptions`；`FreqExp.Options` 的模型、背景與 delay 欄位與 `ResonanceOptions` 同名，預設值也相同。Pole 數是實驗自己的選擇，不屬於共用擬合器的設定。[`zcu_lab.v2.onetone.freq.core`](freq/core.py) 的 `FreqExp.Options` 和 `analyze_mean_spectrum` docstring 說明 `fit_mode`、必要資料和不接受其他選項型別時的錯誤。只有舊平均 IQ 時，見[窄掃頻譜離線重分析](../../../migrations/README.md#窄掃頻譜離線重分析)。
 
 **依據。** 使用者 2026-12-04 裁定。見[為何不讓實驗和共用擬合器共享選項型別](../../../docs/discussions/2026-12-04-onetone-freq-analysis-options.md)。
 
+## freq 的統計與保存
+
+兩種採樣都從每發積分值扣掉 QICK 的 IQ offset，再用 [product_sums](../../../lib/zcu_tools/program/README.md#summed-acquisition) 累加完成輪。[`FreqResult`](freq/core.py) 的 `freqs` 是硬體取整後的 MHz。讀 `result.stats.iq.mean` 取平均，將 `result.sums` 交給 [iq_mean_covariance](../../../lib/zcu_tools/analysis/README.md#逐點-shot-sem) 取逐點平均的協方差。廣掃 `range_find` 仍用 `signals`。
+
+Native 只寫 `sums`。Save 和 Load 接受升掃或降掃，拒絕中途折返。線性掃描硬體取整後相鄰點可能相同，仍可保存；擬合要求內部點嚴格單調。Labber 的 `data` 是從總和推導的平均曲線，不能用來還原散布。舊窄掃只有平均時，請用[離線入口](../../../migrations/README.md#窄掃頻譜離線重分析)，不走 GUI 或 Notebook 的一般 Load。保存分工見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
+
 ## freq 的分析與寫回
+
+兩種模式都去掉首尾點，用其餘實測頻率上的原始平均 IQ 減去總擬合，算一次 [J/df](../../../lib/zcu_tools/analysis/fitting/README.md#判讀成功與失敗)。One pole 按擬合的獨立實參數計數，固定 delay 不計，給 seed 仍計。Two poles 用 `TwoPoleOptions.fitted_reals`，不對個別 pole 計分。
+
+每個擬合點都要至少三發且平均 IQ 協方差可白化。任一點不合格、自由度不足、分數非有限或雙 pole 無法拆分，摘要的 `j_per_dof` 就是 `null`。不刪點重算，不以分數選模型或決定寫回。圖題和摘要的判讀見 [Read the figures](freq/guide.md#read-the-figures)。
 
 `onetone/freq` 的 Two poles Analyze 直接呼叫 [雙 pole 擬合](../../../lib/zcu_tools/analysis/fitting/README.md#two-pole-iq-fitting)，使用所選響應模型，或在實際擬合的 IQ 窗內由 magnitude 選模型。它發布總擬合，並且只在資料支持拆分時發布有序中心、權重與共同線寬。兩種狀態都不產生 writeback。
 
@@ -67,7 +77,7 @@ raw-complex refinement；未啟用項固定為零。若 Hanger fit 的 `Qi=None`
 
 One pole 的投影與非投影擬合都要求有可辨識的 saved pulse route，才提出 `$resonator.ext.edelay`。
 這一列的值是 `{edelay, res_ch, ro_ch}`，因此 delay 與 route 一起接受或略過。
-沒有 cfg snapshot 的舊資料仍可分析，但不提出 route calibration。Worker 只產生 proposal，
+缺 cfg 的總和資料仍可分析，但不提出 route calibration。Worker 只產生 proposal，
 `ContextService` 在 preview／Apply 後負責寫入。One pole core 若收到明確固定的 delay，不搜尋分支。
 
 ## freq 的採樣

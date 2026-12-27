@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-27 | `9399f657a`（`819b05406`） | [One-tone 窄掃改存逐點 IQ 總和](2026-12-27-onetone-freq-sums.md) | `onetone/freq`、`/vars/sums`、`Moment`、分析 JSON 的 `j_per_dof` | 只有 `data` 的舊檔改走離線重分析，不轉檔。 |
 | 2026-12-27 | `8895fcd9b` | [GE Lookback 的未加權時域資料](2026-12-27-ge-lookback.md) | Tag `twotone/ge/ro_optimize/weights`；`cfg_schema_version: 3.0`；軸為 `Prepared State` 和 `Time` | 新 tag，沒有同名舊檔要轉換。 |
 | 2026-12-24 | `df7d2bcbc` | [條件頻譜的分析 JSON 寫出線寬和沒擬合到的原因](2026-12-24-conditional-spectroscopy-dips.md) | `two_qubit/conditional_spectroscopy`、`two_qubit/conditional_spectroscopy_heralded` 的 `analysis/*.json`；`summary.gg` 有 `fwhm_mhz`、`fwhm_error_mhz`、`reason` | 舊 JSON 沒擬合的初態是 `null`。沒有程式讀回，不轉檔；對舊 Run 再 Analyze 就有新欄位。 |
 | 2026-12-24 | `0c48ec861`（`b5778142e`、`ab80b2fbd`） | [Module library 3.0：條目只用元件和名稱](2026-12-24-library-names.md) | `format: zcu.module-library`、`format_version: '3.0'`；`components.Q1.pi_amp`，沒有 `pulses`、`readout`、`reset`、`gates`、`waveforms` 分組；slot 存 `Q1.pi_amp` | 2.x 檔拒絕開啟，用離線工具逐個 entry 升級；舊 Run 照常 Load，但不讀其中的 2.x library |

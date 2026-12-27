@@ -112,6 +112,55 @@ def iq_mean_covariance(moments: NDArray[np.float64]) -> NDArray[np.float64]:
     )
 
 
+def _observable_sem(
+    gradient: NDArray[np.complex128], covariance: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    if covariance.shape != (*gradient.shape, 2, 2):
+        raise ValueError("mean_covariance must match IQ shape with trailing (2, 2)")
+    vector = np.stack((gradient.real, gradient.imag), axis=-1)
+    with np.errstate(invalid="ignore", over="ignore"):
+        variance = np.einsum("...i,...ij,...j->...", vector, covariance, vector)
+        sem = np.sqrt(variance)
+    if np.any(~np.isfinite(sem) & np.isfinite(covariance).all(axis=(-2, -1))):
+        logger.warning(
+            "IQ shot SEM unavailable: undefined gradient or invalid variance"
+        )
+    return np.where(np.isfinite(sem), sem, np.nan)
+
+
+def iq_magnitude_sem(
+    signals: NDArray[np.complex128], mean_covariance: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Propagate each raw IQ mean's covariance to its magnitude.
+
+    Supply one 2x2 matrix in I,Q order per complex sample, or raise ValueError.
+    Return NaN at zero magnitude or where the SEM is not estimable.
+    """
+    with np.errstate(divide="ignore", invalid="ignore"):
+        gradient = signals / np.abs(signals)
+    return _observable_sem(gradient, mean_covariance)
+
+
+def iq_phase_sem(
+    centered: NDArray[np.complex128],
+    gain: NDArray[np.complex128],
+    mean_covariance: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Propagate raw IQ covariance to the phase of gain * IQ + offset in radians.
+
+    Pass the centered complex values after the fixed affine correction, its
+    complex multiplier at each point, and one raw 2x2 I,Q covariance per point.
+    Mismatched shapes raise ValueError. Undefined phase or SEM gives NaN.
+    """
+    if gain.shape != centered.shape:
+        raise ValueError("phase gain and centered IQ must have the same shape")
+    # d arg(z) = Im(dz / z); dQ contributes an additional factor of i.
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        ratio = gain / centered
+        gradient = ratio.imag + 1j * ratio.real
+    return _observable_sem(gradient, mean_covariance)
+
+
 def _project_iq_sem(
     moments: NDArray[np.float64],
     n: NDArray[np.float64],

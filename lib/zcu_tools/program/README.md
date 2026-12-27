@@ -41,11 +41,40 @@
 
 | 要加總的資料 | 入口 |
 | --- | --- |
-| IQ 二階矩、三階矩或聯合分類 | [`shot_sums(prog, axes)`](v2/read_axes.py)。`Classify` 產生 one-hot。`IQ` 預設軸順序是 `(1, I, Q, I², IQ, Q²)`；`order=3` 加上 `(I³, I²Q, IQ², Q³)`。多軸按指定順序取逐發外積，跨已接受的 shots 相加。 |
+| IQ 二階矩、三階矩或聯合分類 | [`shot_sums(prog, axes)`](v2/read_axes.py) 或 [`product_sums(prog, axes)`](v2/read_axes.py)。`Classify` 產生 one-hot。`IQ` 預設軸順序是 `(1, I, Q, I², IQ, Q²)`；`order=3` 加上 `(I³, I²Q, IQ², Q³)`。多軸按指定順序取逐發外積，跨已接受的 shots 相加。 |
 | 單 ADC、單一二階 IQ 軸，需要 QICK 的 IQ 零點 | [`IQ(read, offset_corrected=True)`](v2/read_axes.py)。在算矩前扣 offset；限制及 static PFB 設定缺失的行為見 `shot_sums`。採 opt-in，不改其他軸的零點，見 [ADR-0093〈選用校正後的 IQ 矩〉](../../../docs/adr/0093-acquisition-reduction-and-masks.md#選用校正後的-iq-矩)。 |
 | 多 tone 各自的校正矩 | [Mux IQ sums](v2/README.md#mux-iq-sums) 說明 ADC 限制、tone 順序與輸出形狀。 |
 
 先 build，再以 emit tag 或未加 tag 的 module 名稱解析軸。名稱、tone、可見索引、Branch 等值條件，以及 opaque trigger、Repeat 與跳轉的拒絕條件，見 [`shot_sums`](v2/read_axes.py)。顯式 tag 仍受 QICK 全程式唯一性檢查。`split_sums` 從末軸二階 IQ 矩取計數與複數均值；`split_cubic_sums` 取未中心化矩，供 SNR 分析。逐點誤差估計不在 reducer，見[逐點 shot SEM](../analysis/README.md#逐點-shot-sem)。需要 Schedule 即時圖或重試時，從 [Schedule 取數與 converter](../experiment/v2/runtime/README.md#schedule-run-acquisition) 交入 reducer。
+
+### 具名統計
+
+在 `zcu_tools.program.v2.read_axes` 用 `ProductSums` 子類別宣告讀出軸。類別的 `.axes` 依宣告順序交給 `product_sums`。它與 `shot_sums` 累加同樣的逐發外積，另以唯讀的 `reducer.feature_shape` 提供配置陣列所需的特徵尺寸。原有 `shot_sums`、`split_sums`、`split_cubic_sums` 可照舊使用。
+
+```python
+from zcu_tools.program.v2.read_axes import IQ, Classify, ProductSums, product_sums
+
+class HeraldedStats(ProductSums):
+    herald = Classify("herald")
+    pre = IQ("pre")
+    post = IQ("post")
+
+reducer = product_sums(prog, HeraldedStats.axes)  # (2, 6, 6) for known g/e
+sums = prog.acquire_summed(soc, rounds=rounds, reducer=reducer)
+assert sums is not None  # Non-stepped acquisition returns the sums.
+s = HeraldedStats(sums)
+ground = s.herald.g
+n_ground = ground.count
+pre_mean = s.pre[ground].mean
+within_pre = s.pre[ground].sum_iq
+across_reads = s[ground].sums[..., IQ.I, IQ.Q]
+```
+
+`Classify` 的具名讀取只用於已知依序為 g、e 的分類結果。`product_sums` 仍可歸約三類讀出，但 `ProductSums` 不解讀為具名三類，也不從寬度猜出 f 或 Other。在上例中，`s.shape` 與 `s.pre.shape` 都是 `(*scan_shape, 2)`，選取 `ground` 才移除類別軸。取單一 IQ 時，其他 IQ 軸固定在 `IQ.ONE`，不把矩相加。`within_pre` 是同發的 `I_pre × Q_pre` 總和，`across_reads` 是同發的 `I_pre × Q_post` 總和。`IQ.I` 等索引是普通整數，聯合陣列的索引仍依讀出軸順序。
+
+有單一 IQ 特徵軸的總和可直接用 `IQStats(sums)`。末軸六欄代表二階，十欄代表三階；獨立 tone 等前置維度全部保留。`.count` 與 `.sum_i`、`.sum_q`、`.sum_i2`、`.sum_iq`、`.sum_q2` 等屬性讀原始總和。`.mean` 與 `.moment1` 至 `.moment3` 各除以該點、該類的發數，矩張量每階增加一條依 I、Q 排列的軸，不做中心化。零發的計數是 `0`，缺測是 `NaN`，兩者的平均與已取得的矩都是 `NaN`。對二階資料要求三階矩，或選取不存在的分類，會報錯。
+
+兩種入口的 offset 校正都只限單 ADC、單一二階 IQ 軸、每發一次積分且無 mask；不對聯合陣列做 offset 校正。`IQStats` 和 `ProductSums` 只解讀已取得的統計，存檔來源、實際軸序和校正方式仍由實驗確認。
 
 ### Conditional readout
 

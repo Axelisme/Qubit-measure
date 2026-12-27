@@ -7,6 +7,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 import scipy.optimize as optimize
+from matplotlib.collections import LineCollection
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
 from zcu_tools.analysis.fitting.resonance import (
@@ -58,6 +59,57 @@ def test_model_fit_recovers_nonuniform_trace_in_either_direction(
     np.testing.assert_allclose(params["freq"], freq, atol=0.01)
     np.testing.assert_allclose(params["Ql"], Ql, rtol=1e-3)
     np.testing.assert_allclose(fitted, signals, atol=1e-8)
+
+
+@pytest.mark.parametrize("model", [HangerModel, TransmissionModel])
+def test_fit_panels_propagate_correlated_iq_at_fixed_calibration(
+    model: type[HangerModel] | type[TransmissionModel],
+) -> None:
+    freqs = np.linspace(6025.0, 5975.0, 51)
+    common = dict(freq=6000.0, Ql=700.0, edelay=0.021, bg_amp_slope=0.008)
+    cov = np.tile([[4e-4, -2e-4], [-2e-4, 3e-4]], (len(freqs), 1, 1))
+    cov[0] = np.nan
+    fig = Figure()
+    if model is HangerModel:
+        signals = hanger_truth(freqs, Qc_abs=980.0, phi=0.12, a0=1.2 + 0.4j, **common)
+        params = HangerModel.fit(freqs, signals, edelay=0.021)
+        HangerModel.visualize_fit(
+            freqs, signals, params, figure=fig, mean_covariance=cov
+        )
+    else:
+        signals = transmission_truth(freqs, a0=1.2 + 0.4j, **common)
+        params = TransmissionModel.fit(freqs, signals, edelay=0.021)
+        TransmissionModel.visualize_fit(
+            freqs, signals, params, figure=fig, mean_covariance=cov
+        )
+
+    xc, yc, _ = params["circle_params"]
+    factor = np.exp(
+        2j * np.pi * freqs * params["edelay"]
+        - params["bg_amp_slope"] * (freqs - params["freq"])
+    )
+
+    def panels(z: NDArray[np.complex128]) -> NDArray[np.float64]:
+        return np.stack((np.angle(factor * z - complex(xc, yc)), np.abs(z)))
+
+    eps = 1e-6
+    gradients = np.stack(
+        [
+            (panels(signals + h) - panels(signals - h)) / (2 * eps)
+            for h in (eps, 1j * eps)
+        ],
+        axis=-1,
+    )
+    iq, phase, magnitude = fig.axes
+    assert not iq.containers
+    for ax, gradient in zip((phase, magnitude), gradients, strict=True):
+        bars = next(c for c in ax.collections if isinstance(c, LineCollection))
+        segments = np.array([s for s in bars.get_segments() if len(s)])
+        np.testing.assert_allclose(segments[:, 0, 0], freqs[1:])
+        expected = np.sqrt(np.einsum("ij,ijk,ik->i", gradient, cov, gradient))
+        np.testing.assert_allclose(
+            (segments[:, 1, 1] - segments[:, 0, 1]) / 2, expected[1:], rtol=1e-6
+        )
 
 
 def test_hanger_fit_recovers_noisy_notch_when_rational_pole_is_outside_sweep() -> None:

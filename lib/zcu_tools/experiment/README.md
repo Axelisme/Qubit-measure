@@ -36,7 +36,9 @@
 
 還原按 spec 驗 tag、軸、單位、dtype、shape 和變數，重建純 Result。缺 cfg 文件或 envelope 壞掉會拒讀；envelope 合法但 type、major 或 concrete validation 不相容時保留資料和 metadata，`cfg=None`，用 `CfgUnavailableWarning` 與 `RestoredRun.cfg_issue` 報原因。Cfg validator 若讀資產失敗也走此診斷，不補設定。未用的 metadata 欄位不擋還原。要保留未知 vars、docs、groups 或 raw cfg 必須保留原 Container。
 
-[`prepare_run_data`](native_persistence.py) 不做 I/O，先驗所有 present SI variables，再投影 Labber 選集，不能用匯出選集略過 Native 檢查。Variable 診斷指明 experiment tag 與 `/vars/<name>`。Labber 預設 common grid，需異質 grid 明示 `labber_layout="independent"`，以 `labber_variables` 選擇要匯出的變數。Native、Labber writer 邊界見 [datafile](../datafile/README.md)。
+[`prepare_run_data`](native_persistence.py) 不做 I/O，先驗所有 present SI variables，再投影 Labber 選集，不能用匯出選集略過 Native 檢查。Variable 診斷指明 experiment tag 與 `/vars/<name>`。Labber 預設 common grid，需異質 grid 明示 `labber_layout="independent"`，與選集無關。Native、Labber writer 邊界見 [datafile](../datafile/README.md)。
+
+`GroupedAxesSpec` 可指定 `labber_variables` 匯出部分變數，或指定 `labber_builder(result)` 產生衍生通道。不指定就匯出所有存在的變數。同時指定會在建立宣告時報錯。Builder 接收記憶體單位的 Result，回傳非空的名稱到 [Variable](../datafile/README.md#container) 映射，軸與值已換成匯出單位。保存期間不可修改 Result。單檔與整組保存只在匯出時呼叫 builder，名稱、軸、形狀或 grid 不符只影響 Labber。見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 
 ### 保存一組產物
 

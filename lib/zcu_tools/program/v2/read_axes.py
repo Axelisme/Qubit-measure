@@ -1,7 +1,7 @@
 """Compile read labels into joint shot-vector outer-product sums."""
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import partial
 from typing import Literal
 
@@ -9,10 +9,15 @@ import numpy as np
 from numpy.typing import NDArray
 from qick.asm_v2 import QickParam, Trigger
 
-from zcu_tools.cfg_model import LinearClassifier, ReadoutClassifier
+from zcu_tools.cfg_model import LinearClassifier
 from zcu_tools.program.acquisition import ShotReducer
 from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 
+from ._iq_columns import CUBIC_IQ_WIDTH, QUADRATIC_IQ_WIDTH, SECOND, THIRD
+from ._read_axis_stats import IQ as IQ
+from ._read_axis_stats import Classify as Classify
+from ._read_axis_stats import IQStats as IQStats
+from ._read_axis_stats import ProductSums as ProductSums
 from .macro.readout import ReadoutEmission
 from .modules.readout import MuxReadout, PulseReadout, classification_processor
 from .readout_labels import emission_label
@@ -20,53 +25,25 @@ from .readout_observation import ReadoutPath, observe_readout_paths
 from .table_param import TableParam
 from .timeline import TimelineProgramV2
 
-_QUADRATIC_IQ_WIDTH = 6
-_CUBIC_IQ_WIDTH = 10
+
+class ProductSumReducer(AdditiveShotReducer):
+    """Accumulate per-point shot products; build with `product_sums`."""
+
+    @property
+    def feature_shape(self) -> tuple[int, ...]:
+        """Trailing feature widths in declared axis order, excluding scan axes."""
+        return self.axes
 
 
-@dataclass(frozen=True)
-class IQ:
-    """Unclassified read axis (1, I, Q, I², IQ, Q²), with optional cubics.
+def product_sums(
+    prog: TimelineProgramV2, axes: Sequence[Classify | IQ]
+) -> ProductSumReducer:
+    """Build a `shot_sums` reducer that also exposes `feature_shape`.
 
-    order=2 (default) uses the six components above. order=3 appends
-    (I³, I²Q, IQ², Q³). Other orders raise ValueError.
-
-    read names one logical compiled readout, present once on each Branch path.
-    tone is None for PulseReadout or a zero-based MuxReadout cfg tone position.
-    None also selects a mux's only tone; multi-tone mux requires an explicit
-    position and lists available tones on error. By default values use normalized
-    ADC coordinates without IQ-offset subtraction. offset_corrected=True
-    subtracts the native QICK offset from I and Q before forming moments.
-    shot_sums accepts that opt-in only for one quadratic axis on a single ADC
-    with one integrated read per shot and no registered shot masks.
+    Pass a compiled timeline and its logical read axes in output order. Read
+    resolution, offset correction, masks and errors follow `shot_sums`.
     """
-
-    read: str
-    tone: int | None = None
-    order: Literal[2, 3] = 2
-    offset_corrected: bool = field(default=False, kw_only=True)
-
-    def __post_init__(self) -> None:
-        if self.order not in (2, 3):
-            raise ValueError(f"IQ order must be 2 or 3, got {self.order!r}")
-
-
-@dataclass(frozen=True)
-class Classify:
-    """A one-hot classified read axis, in g/e/other, g/e, or g/e/f order.
-
-    read names one logical compiled readout, present once on each Branch path.
-    tone is None for PulseReadout or a zero-based MuxReadout cfg tone position.
-    None also selects a mux's only tone; multi-tone mux requires an explicit
-    position and lists available tones on error.
-    classifier overrides that read's calibration; None selects its cfg calibration.
-    Missing calibration and circle radius raise ValueError at shot_sums construction.
-    Calibration is detached.
-    """
-
-    read: str
-    tone: int | None = None
-    classifier: ReadoutClassifier | None = None
+    return _compile_sums(prog, axes)
 
 
 def shot_sums(
@@ -103,6 +80,12 @@ def shot_sums(
     rejects read-count changes and does not modify its input or the program's
     compiled read counts.
     """
+    return _compile_sums(prog, axes)
+
+
+def _compile_sums(
+    prog: TimelineProgramV2, axes: Sequence[Classify | IQ]
+) -> ProductSumReducer:
     if not axes:
         raise ValueError("axes must contain at least one read")
     offset_corrected = _validate_iq_correction(prog, axes)
@@ -147,7 +130,7 @@ def shot_sums(
         kept = mask.reshape(*mask.shape, *((1,) * (product.ndim - 2)))
         return product.sum(axis=1, dtype=np.float64, where=kept)
 
-    return AdditiveShotReducer(round_sums, tuple(axis.size for axis in resolved))
+    return ProductSumReducer(round_sums, tuple(axis.size for axis in resolved))
 
 
 def _validate_iq_correction(
@@ -365,7 +348,7 @@ def _resolve_axis(
             ch,
             indices[ch],
             features,
-            _QUADRATIC_IQ_WIDTH if axis.order == 2 else _CUBIC_IQ_WIDTH,
+            QUADRATIC_IQ_WIDTH if axis.order == 2 else CUBIC_IQ_WIDTH,
         )
     classifier = axis.classifier if axis.classifier is not None else classifier
     if classifier is None:
@@ -391,7 +374,7 @@ def split_sums(
     without divide warnings. NaN counts remain NaN.
     No input values are changed; counts are not normalized.
     """
-    if sums.ndim < 1 or sums.shape[-1] != _QUADRATIC_IQ_WIDTH:
+    if sums.ndim < 1 or sums.shape[-1] != QUADRATIC_IQ_WIDTH:
         raise ValueError(
             f"split_sums expected final axis length 6; actual shape {sums.shape}"
         )
@@ -427,7 +410,7 @@ def split_cubic_sums(sums: NDArray[np.float64]) -> CubicIQMoments:
     Preserve all leading axes. Raise ValueError unless the final axis has
     the ten cubic IQ components. Do not mutate sums or center the moments.
     """
-    if sums.ndim < 1 or sums.shape[-1] != _CUBIC_IQ_WIDTH:
+    if sums.ndim < 1 or sums.shape[-1] != CUBIC_IQ_WIDTH:
         raise ValueError(
             f"Expected cubic IQ sums with final axis length 10, got {sums.shape}"
         )
@@ -436,6 +419,6 @@ def split_cubic_sums(sums: NDArray[np.float64]) -> CubicIQMoments:
     return CubicIQMoments(
         counts=counts,
         first=raw[..., 1:3],
-        second=raw[..., [[3, 4], [4, 5]]],
-        third=raw[..., [[[6, 7], [7, 8]], [[7, 8], [8, 9]]]],
+        second=raw[..., SECOND],
+        third=raw[..., THIRD],
     )

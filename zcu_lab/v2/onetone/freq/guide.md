@@ -25,12 +25,24 @@ For tab setup, refreshing sources, applying and saving, see [`zcu_lab/v2/operato
 
 Analyze fits both quadratures: the center locates the resonance, and FWHM gives its frequency width.
 
-- **Run** plots `|mean(I + iQ)|` (a.u.) versus acquired absolute RF (MHz), with no shot SEM. Widen the scan if either flank is clipped. Increase averaging when noise hides the feature.
+Run and Load use the same shot totals. Vertical bars show one standard error of the mean, propagated through magnitude or corrected phase with the fit held fixed. The calculation includes I/Q covariance. A missing bar can mean too few shots, missing statistics or an undefined derivative, for example at zero magnitude. The IQ scatter has no bars.
+
+Native Load requires shot totals. Use [offline analysis](../../../../migrations/README.md#窄掃頻譜離線重分析) for older mean-only Native files. Labber exports the mean curve only.
+
+- **Run** plots `|mean(I + iQ)|` (a.u.) versus acquired absolute RF (MHz). Widen the scan if either flank is clipped. Increase averaging when noise hides the feature.
 - In **Analyze**, leave **Fit mode** at **One pole** for the single-resonance result below. Choose **Two poles** to fit a mixture to the same sweep without running again.
 - **One pole** shows three panels in one `fit` figure. All three omit the first and last measured sweep points, which are not fitted. The phase and magnitude model curves use a denser frequency grid. In the upper left, check whether normalized IQ follows the fitted circle after removing electrical delay and the fitted background. In the upper right, compare corrected phase (rad) with the ideal phase fit versus RF frequency (MHz). Systematic departures in either panel can reveal a mismatch even when magnitude agrees.
 - The bottom panel compares raw IQ magnitude (a.u.) with the total fit versus RF frequency (MHz). The dashed black line marks the fitted center, which need not coincide with the notch minimum. The legend gives center and FWHM in MHz, without fit standard errors. The panel also lists the loaded quality factor; for a hanger, it adds the coupling and internal quality factors. If the fitted parameters do not imply a positive internal quality factor, the panel labels it “not physical”. Choose **Resonance model** `hm` for a hanger notch, `t` for a transmission peak or `auto` to choose from magnitude.
 - The bottom panel draws the background envelope and lists its slope when **Fit amplitude background slope** is enabled. It lists the quadratic coefficient when **Fit phase background curvature** is enabled. Drop a term if the scan cannot distinguish it from the resonance.
 - The **Analyze figure** title and **Analyze summary** report the same fit-quality metrics. R² compares with the mean predictor (1 exact, 0 as good as the mean, negative worse). Normalized residual RMS divides RMS mismatch by the observed range. Both use the interior I and Q, not the magnitude alone. The title shows “unavailable” when a metric cannot be computed. Reps × Rounds are configured, not completed shots.
+
+### Compare the residual with shot noise
+
+Read **J/df** in the title or `j_per_dof` in the summary. It compares the total fit with the measured mean IQ at each interior frequency. It accounts for the size and direction of the shot noise in both quadratures. A large value means the residuals are large relative to the estimated uncertainty of the means. Inspect the panels for a pattern before changing the model.
+
+Do not use 1 as a pass threshold. The fit does not minimize this score. A few shots give an uncertain noise estimate, and the calculation assumes independent frequencies. It does not account for slow drift.
+
+**J/df unavailable** means the summary value is null. Even one fitted point with fewer than three shots or a singular covariance prevents scoring the entire sweep. The score also needs positive degrees of freedom, a finite result and, for a mixture, two resolved poles. You can still inspect the total fit.
 
 ### Fit a two-pole mixture
 
@@ -42,7 +54,7 @@ When the scan resolves both poles, the summary lists the centers from low to hig
 
 When the scan is unresolved, the panels show the data and the total fit without individual pole results. **FWHM fit estimate** comes from the total fit and is not a verified linewidth. A failed total fit reports an error instead.
 
-The centers, weights and widths are point estimates. The displayed digits do not indicate measurement precision. This scan stores mean IQ without per-point shot covariance, and the fit does not estimate parameter standard errors. The figure therefore has no error bars or fit confidence intervals. Check all three panels for systematic departures from the fit. See the [fitter contract](../../../../lib/zcu_tools/analysis/fitting/README.md#two-pole-iq-fitting) for what the data must support before the analysis reports individual poles.
+The centers, weights and widths are point estimates. The displayed digits do not indicate measurement precision. The pointwise bars do not estimate parameter errors or confidence intervals for the fit. Check all three panels for systematic departures from the fit. See the [fitter contract](../../../../lib/zcu_tools/analysis/fitting/README.md#two-pole-iq-fitting) for what the data must support before the analysis reports individual poles.
 
 ## Next step
 
@@ -58,6 +70,8 @@ The default hanger fit rejects a linewidth if the scan clips either half-width f
 
 ## Recipe inputs
 
-`onetone_spectrum`: omit both `center_mhz` and `span_mhz` to keep the sweep. Supplying only one, even null, returns `needs_parameters` before Run. Supplying both with either null clears both endpoints; unless `overrides` restores them, Run readiness fails.
+`onetone_spectrum` runs **One pole** only. Its report copies [the residual diagnostic](#compare-the-residual-with-shot-noise) from Analyze. If Analyze fails, `j_per_dof` is null. Check `analysis_failure` to distinguish a failed analysis from a fit without a score.
+
+Omit both `center_mhz` and `span_mhz` to keep the sweep. Supplying only one, even null, returns `needs_parameters` before Run. Supplying both with either null clears both endpoints; unless `overrides` restores them, Run readiness fails.
 
 Null `readout_ref` is rejected when selecting the required Readout, before Run. Supplying `gain` converts Readout to inline before setting the value. Null `gain`, `points`, `reps` or `rounds` goes to the Run Form; unresolved required fields fail readiness after overrides. Null `model_type`, `fit_bg_amp_slope` or `fit_bg_phase_curvature` is rejected at Analyze, after acquisition. Omit `edelay` to keep the prefilled **Electrical delay seed** (µs), or pass null to clear it and use automatic search. The recipe saves completed Run data even if Analyze fails.

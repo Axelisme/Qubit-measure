@@ -20,6 +20,23 @@ _GAIN = 0.8 + 0.3j
 _COUPLING = 0.5
 
 
+@pytest.mark.parametrize(("model", "base"), [("hm", 9), ("t", 7)])
+@pytest.mark.parametrize(
+    ("slope", "curvature", "extra"),
+    [(False, False, 0), (True, False, 1), (False, True, 1), (True, True, 2)],
+)
+def test_two_pole_fitted_reals_include_projected_coefficients_and_seeded_delay(
+    model: TwoPoleModel, base: int, slope, curvature, extra: int
+) -> None:
+    options = TwoPoleOptions(
+        model=model,
+        fit_bg_amp_slope=slope,
+        fit_bg_phase_curvature=curvature,
+        edelay_branch_seed=0.3,
+    )
+    assert options.fitted_reals == base + extra
+
+
 def _mixture(freqs: NDArray[np.float64]) -> NDArray[np.complex128]:
     # Independently evaluate the weighted susceptibility at known physical coordinates.
     detuning = freqs[:, None] - np.array(_CENTERS)
