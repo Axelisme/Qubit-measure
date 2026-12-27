@@ -2,7 +2,7 @@
 
 # 單發 T1 的計數改為每類一欄，並存類別名稱
 
-2026-12-27，`HASH`。涵蓋普通 T1（tag `singleshot/t1`）和固定 tone T1（tag `singleshot/t1/t1_with_tone`）。兩者的 cfg 仍是 5.0，用下列內容辨認，不用 cfg 版號。
+2026-12-27，`dbc119109`。涵蓋普通 T1（tag `singleshot/t1`）和固定 tone T1（tag `singleshot/t1/t1_with_tone`）。兩者的 cfg 仍是 5.0，用下列內容辨認，不用 cfg 版號。
 
 | 位置 | 舊檔 | 新檔 |
 | --- | --- | --- |

@@ -8,7 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
-| 2026-12-27 | `HASH` | [單發 T1 的計數改為每類一欄，並存類別名稱](2026-12-27-t1-readout-classes.md) | Tag `singleshot/t1`、`singleshot/t1/t1_with_tone`；`docs/run_values` 有 `readout_classes`；分析 JSON 的 `decay_times` 取代 `t1`、`t1_b`；`cfg_schema_version` 仍是 5.0 | 不接受沒有 `readout_classes` 的舊檔，不轉檔，用 `22f236a4b` 離線讀取。 |
+| 2026-12-27 | `dbc119109` | [單發 T1 的計數改為每類一欄，並存類別名稱](2026-12-27-t1-readout-classes.md) | Tag `singleshot/t1`、`singleshot/t1/t1_with_tone`；`docs/run_values` 有 `readout_classes`；分析 JSON 的 `decay_times` 取代 `t1`、`t1_b`；`cfg_schema_version` 仍是 5.0 | 不接受沒有 `readout_classes` 的舊檔，不轉檔，用 `22f236a4b` 離線讀取。 |
 | 2026-12-27 | `9399f657a`（`819b05406`） | [One-tone 窄掃改存逐點 IQ 總和](2026-12-27-onetone-freq-sums.md) | `onetone/freq`、`/vars/sums`、`Moment`、分析 JSON 的 `j_per_dof` | 只有 `data` 的舊檔改走離線重分析，不轉檔。 |
 | 2026-12-27 | `8895fcd9b` | [GE Lookback 的未加權時域資料](2026-12-27-ge-lookback.md) | Tag `twotone/ge/ro_optimize/weights`；`cfg_schema_version: 3.0`；軸為 `Prepared State` 和 `Time` | 新 tag，沒有同名舊檔要轉換。 |
 | 2026-12-24 | `df7d2bcbc` | [條件頻譜的分析 JSON 寫出線寬和沒擬合到的原因](2026-12-24-conditional-spectroscopy-dips.md) | `two_qubit/conditional_spectroscopy`、`two_qubit/conditional_spectroscopy_heralded` 的 `analysis/*.json`；`summary.gg` 有 `fwhm_mhz`、`fwhm_error_mhz`、`reason` | 舊 JSON 沒擬合的初態是 `null`。沒有程式讀回，不轉檔；對舊 Run 再 Analyze 就有新欄位。 |
