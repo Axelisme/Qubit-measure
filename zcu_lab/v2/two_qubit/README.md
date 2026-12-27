@@ -47,7 +47,7 @@
 各實驗保有 cfg、Result、取數政策、Analyze、圖與 Form，普通版和 heralded 版也不互相 import。Core 與 Measure 接線依 [ADR-0072〈實驗計算與 GUI 接線〉](../../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線) 分工。只有 two-qubit 實驗用的工具放在家族的私有模組，例如[Conditional phase](_conditional_phase.py) 與 [Local Z](_local_z.py) 兩版共用的分析、[RB](_rb.py) 兩版共用的序列平均、[目標態與沒被驅動時的終端結果](_target_state.py)、[四張熱圖共同對齊 coupler flux](_coupler_alignment.py)、[掃 bias 的圖用的單位與掃描前的值](_coupler_bias.py)和[標題的值與誤差取相同小數位](_value_text.py)。其他共用工具在 `zcu_lab.v2.support`：
 
 - Idle ZZ 兩版用 `PairStats` 保存終端計數、類別名稱與讀錯機率表，用[分類比例與共變異數](../../../lib/zcu_tools/experiment/v2/README.md#v2-工具與實驗輔助)計算對比和誤差。
-- [分類校準與計數](../support/paired_counts.py)處理 paired 分類，不讀 alias。尚用固定三類的入口從 `qubit_confusions` 取得兩顆 qubit 的 3×3 矩陣；修正後的比例用 `joint_populations`，四種 X mask 合併用 `heralded_populations`，誤差用同名的 covariance 函式。擬合單一終端結果的標準誤用 `outcome_fit_errors`。
+- [分類校準與計數](../support/paired_counts.py)處理 paired 分類，不讀 alias。尚用固定三類的入口從 `qubit_confusions` 取得兩顆 qubit 的 3×3 矩陣；修正後的比例用 `joint_populations`，四種 X mask 合併用 `heralded_populations`，誤差用同名的 covariance 函式。Chevron、Constructive phase 和 CZ amplitude 用 [`return_fit_errors`](_target_state.py) 計算單一終端結果的擬合誤差。
 - [Ramsey 相位](../support/paired_ramsey.py)給 target 的 P(e) − P(g) 權重，並由 X、Y 投影算相位的變異。哪些組要反號由各實驗決定。
 - RB 的編排從[序列](../support/paired_rb_sequence.py)和[排程](../support/paired_rb_scheduling.py)查起；[paired RB analysis](../support/paired_rb_analysis.py) 宣告 Notebook 也可 import 的 `RBOptions` 與 `RBEstimate`。
 - [相位迴歸工具](../../../lib/zcu_tools/analysis/fitting/README.md#phase-regressions)提供斜率單位與週期代表值。

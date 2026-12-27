@@ -11,7 +11,7 @@ Tag 仍為 `two_qubit/cz_amplitude`。`sums` 的軸與計數不變。
 
 8.0 檔不必轉換。缺少 `target_state` 時還原為 `ee`，因為舊版固定準備 ee。
 
-8.0 的 reader 會忽略 `target_state`，把 8.1 檔一律當成 ee，讀終端 P(g,g)。目標不是 ee 的檔案要用 8.1 以後的版本分析。
+8.0 的 reader 會忽略 `target_state`，把 8.1 檔一律當成 ee，讀終端 P(g,g)。目標不是 ee 的檔案要用當時的 8.1 reader 分析。現行版本見[終端讀出類別的格式變更](2026-12-27-target-state-rb-readout-classes.md)。
 
 8.0 由硬體線性掃描 gain，每步的 gain 捨去小數，誤差隨點數累積。軸沒有反映這件事，所以一圈的倍率會偏高，提議寫回的 gain 也一樣。Gate gain 越小偏得越多。產生器滿刻度為 32766、倍率 0 到 1.5、101 點時：
 
