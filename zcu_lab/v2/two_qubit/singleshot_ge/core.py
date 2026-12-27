@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Annotated, ClassVar, Self
+from itertools import product
+from typing import Annotated, ClassVar, Literal, Self
 
 import numpy as np
 from matplotlib.axes import Axes
@@ -17,10 +18,15 @@ from pydantic import Field, model_validator
 from zcu_tools.analysis.fitting import FitQuality
 from zcu_tools.analysis.singleshot import (
     GECalibration,
-    calc_confusion_matrix,
-    classify_result,
+    calibrate_circle,
+    calibrate_linear,
 )
-from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.cfg_model import (
+    CircleClassifier,
+    ConfigBase,
+    FieldMeta,
+    LinearClassifier,
+)
 from zcu_tools.experiment import AxesSpec, Experiment
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -38,9 +44,11 @@ from zcu_tools.experiment.v2.runtime import (
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, Reset, TimelineBuilder
 from zcu_tools.program.v2.modules import MuxReadout
+from zcu_tools.program.v2.modules.readout import classification_processor
 
 from zcu_lab.v2.support.singleshot.classification_plot import (
     plot_ge_classification_boundary,
+    plot_linear_classification_boundary,
 )
 from zcu_lab.v2.support.singleshot.util import adc_shots_to_signal
 
@@ -69,14 +77,34 @@ class SingleshotGEResult:
 
 
 @dataclass(frozen=True)
+class SingleshotGEOptions:
+    """Choose the saved classifier for each qubit position independently."""
+
+    qubit1_classifier: Annotated[
+        Literal["circle", "linear"],
+        FieldMeta(
+            label="Qubit1 classifier",
+            description="Circle includes Other; linear assigns every kept shot to g or e.",
+        ),
+    ] = "circle"
+    qubit2_classifier: Annotated[
+        Literal["circle", "linear"],
+        FieldMeta(
+            label="Qubit2 classifier",
+            description="Circle includes Other; linear assigns every kept shot to g or e.",
+        ),
+    ] = "circle"
+
+
+@dataclass(frozen=True)
 class QubitReadout:
-    """One qubit's g/e calibration, with centers and radius in IQ units.
+    """One qubit's g/e calibration and diagnostics; centers are in IQ units.
 
     fidelity is the average fraction of shots assigned to their prepared state
-    by the best threshold, so it includes preparation errors. confusion_matrix
-    is the 3×3 fraction of true g/e/Other (rows) read as g/e/Other, after
-    removing the fitted preparation errors, and condition_number is its
-    condition number. center_shift is how far the g and e clouds each move when
+    by the best threshold, so it includes preparation errors. classifier holds
+    the complete circle (g/e/Other) or linear (g/e) calibration; its matrix
+    removes the fitted preparation errors. condition_number describes that
+    matrix. center_shift is how far the g and e clouds each move when
     the other qubit is prepared in e, averaged over the two clouds and divided by
     the g–e center distance. Moves in opposite directions do not cancel.
     fit_quality describes the histogram fits.
@@ -85,8 +113,7 @@ class QubitReadout:
     fidelity: float
     g_center: complex
     e_center: complex
-    radius: float
-    confusion_matrix: NDArray[np.float64]
+    classifier: CircleClassifier | LinearClassifier
     condition_number: float
     center_shift: float
     fit_quality: Mapping[str, FitQuality]
@@ -97,9 +124,9 @@ class SingleshotGEAnalysis:
     """Calibrations of Qubit1 and Qubit2 and how both are read together.
 
     An entry of qubits is a text reason if that qubit has no calibration.
-    matrix is the measured (4, 5) fraction of each preparation (rows) read as
-    gg, ge, eg, ee or Other. It includes preparation errors, and is None
-    unless both qubits have a calibration.
+    matrix has gg/ge/eg/ee preparation rows and measured gg/ge/eg/ee columns,
+    followed by Other if either qubit uses circle (shape 4×5 instead of 4×4).
+    It includes preparation errors and is None unless both qubits calibrate.
     """
 
     qubits: tuple[QubitReadout | str, QubitReadout | str]
@@ -200,7 +227,9 @@ def _merged_clouds(
     return cloud("g"), cloud("e")
 
 
-def _fit_qubit(signals: NDArray[np.complex128], qubit: int) -> QubitReadout | str:
+def _fit_qubit(
+    signals: NDArray[np.complex128], qubit: int, mode: Literal["circle", "linear"]
+) -> QubitReadout | str:
     """Calibrate one qubit from all four preparations, or say why it failed.
 
     signals is (qubit, preparation, shot) and qubit is 0 or 1. Every
@@ -219,20 +248,23 @@ def _fit_qubit(signals: NDArray[np.complex128], qubit: int) -> QubitReadout | st
     except GENumericalError as exc:
         return f"GE fit failed: {exc}"
     g_center, e_center = fit.g_center, fit.e_center
+    calibration = GECalibration(
+        g_center=g_center,
+        e_center=e_center,
+        init_pops=fit.populations,
+        sigma=fit.width,
+        theta=fit.theta,
+        threshold=fit.threshold,
+    )
     try:
-        confusion = calc_confusion_matrix(
-            (g_shots, e_shots),
-            GECalibration(
-                g_center=g_center,
-                e_center=e_center,
-                init_pops=fit.populations,
-                sigma=fit.width,
-            ),
-            radius=None,
-            consider_other=False,
+        classifier = (
+            calibrate_circle((g_shots, e_shots), calibration)
+            if mode == "circle"
+            else calibrate_linear((g_shots, e_shots), calibration)
         )
+        condition = float(np.linalg.cond(np.asarray(classifier.confusion_matrix)))
     except (ValueError, RuntimeError, ArithmeticError, np.linalg.LinAlgError) as exc:
-        return f"radius search failed: {exc}"
+        return f"{mode} calibration failed: {exc}"
     # Compare the preparations that differ only in the other qubit's state.
     pairs = (("gg", "ge"), ("eg", "ee")) if qubit == 0 else (("gg", "eg"), ("ge", "ee"))
     shift = np.mean(
@@ -242,9 +274,8 @@ def _fit_qubit(signals: NDArray[np.complex128], qubit: int) -> QubitReadout | st
         fidelity=fit.fidelity,
         g_center=g_center,
         e_center=e_center,
-        radius=confusion.radius,
-        confusion_matrix=confusion.matrix,
-        condition_number=confusion.condition_number,
+        classifier=classifier,
+        condition_number=condition,
         center_shift=float(shift / abs(e_center - g_center)),
         fit_quality=fit.fit_quality,
     )
@@ -253,18 +284,23 @@ def _fit_qubit(signals: NDArray[np.complex128], qubit: int) -> QubitReadout | st
 def _joint_fractions(
     result: SingleshotGEResult, qubit1: QubitReadout, qubit2: QubitReadout
 ) -> NDArray[np.float64]:
-    """Return the (4, 5) fractions of kept shots read as gg, ge, eg, ee or Other.
-
-    A shot is Other if either qubit lies outside both of its circles.
-    """
-    states = []
-    for shots, qubit in zip(result.signals, (qubit1, qubit2), strict=True):
-        g, e, _ = classify_result(shots, qubit.g_center, qubit.e_center, qubit.radius)
-        states.append({"g": g, "e": e})
-    kept = result.kept_shots()
-    pairs = [(states[0][a] & states[1][b]).sum(axis=-1) for a, b in PREPARATIONS]
-    counts = np.stack([*pairs, kept - np.sum(pairs, axis=0)], axis=-1)
-    return counts / kept[:, None]
+    """Classify each kept pair with the exact classifiers proposed for writeback."""
+    kept = np.isfinite(result.signals).all(axis=0)
+    classifiers = (qubit1.classifier, qubit2.classifier)
+    states1, states2 = (
+        classification_processor(classifier)(
+            np.stack((iq.real, iq.imag), axis=-1)
+        ).argmax(axis=-1)
+        for iq, classifier in zip(result.signals, classifiers, strict=True)
+    )
+    num_kept = kept.sum(axis=-1)
+    counts = [
+        (kept & (states1 == a) & (states2 == b)).sum(axis=-1)
+        for a, b in product(range(2), repeat=2)
+    ]
+    if any(isinstance(classifier, CircleClassifier) for classifier in classifiers):
+        counts.append(num_kept - np.sum(counts, axis=0))
+    return np.stack(counts, axis=-1) / num_kept[:, None]
 
 
 def _draw_frame(fig: Figure, *more_keys: Line2D) -> None:
@@ -391,27 +427,28 @@ class SingleshotGEExp(Experiment[SingleshotGEResult, SingleshotGECfg]):
     def analyze(
         self,
         source: RunRecord[SingleshotGECfg, SingleshotGEResult],
-        options: None,
+        options: SingleshotGEOptions,
         *,
         plots: Plots,
     ) -> SingleshotGEAnalysis:
-        """Fit both qubits' centers and radii and draw how the states are read.
+        """Fit circle or linear per qubit and draw how the joint states are read.
 
         Each qubit's g and e clouds merge the two preparations that share that
         state. A qubit that cannot be calibrated keeps its IQ panel, and the
-        lower panel gives the reason instead of the matrix. cfg is not needed.
+        lower panel gives the reason instead of the matrix. The other qubit's
+        calibration is retained. Only the saved IQ is needed, not cfg.
         """
-        del options
-        # 1. Calibrate each qubit, then read both with their circles.
+        # 1. Calibrate each qubit, then classify the kept pairs.
         result = source.result
-        qubit1, qubit2 = (_fit_qubit(result.signals, qubit) for qubit in range(2))
+        qubit1 = _fit_qubit(result.signals, 0, options.qubit1_classifier)
+        qubit2 = _fit_qubit(result.signals, 1, options.qubit2_classifier)
         matrix = (
             _joint_fractions(result, qubit1, qubit2)
             if isinstance(qubit1, QubitReadout) and isinstance(qubit2, QubitReadout)
             else None
         )
 
-        # 2. Draw both clouds with their circles above the 4×5 matrix.
+        # 2. Draw both clouds and their boundaries above the joint matrix.
         fig = Figure(figsize=(12, 9), layout="constrained")
         plots.adopt("iq", fig)
         grid = fig.add_gridspec(2, 2, height_ratios=(1.5, 1))
@@ -422,9 +459,16 @@ class SingleshotGEExp(Experiment[SingleshotGEResult, SingleshotGECfg]):
             if isinstance(fitted, str):
                 ax.set_title(f"Qubit{index + 1} · No calibration", fontsize=15)
                 continue
-            plot_ge_classification_boundary(
-                ax, fitted.g_center, fitted.e_center, fitted.radius
-            )
+            classifier = fitted.classifier
+            if isinstance(classifier, LinearClassifier):
+                plot_linear_classification_boundary(ax, classifier)
+            else:
+                radius = classifier.radius
+                if radius is None:
+                    raise ValueError("GE circle calibration has no radius")
+                plot_ge_classification_boundary(
+                    ax, classifier.g_center, classifier.e_center, radius
+                )
             center_marks += ax.plot(
                 [fitted.g_center.real, fitted.e_center.real],
                 [fitted.g_center.imag, fitted.e_center.imag],
@@ -450,7 +494,7 @@ def _draw_matrix(
     matrix: NDArray[np.float64] | None,
     qubits: tuple[QubitReadout | str, QubitReadout | str],
 ) -> None:
-    """Draw the 4×5 fractions, or the reasons why they are missing."""
+    """Draw the joint fractions, or the reasons why they are missing."""
     if matrix is None:
         reasons = [
             f"Qubit{index + 1}: {fitted}"
@@ -474,7 +518,8 @@ def _draw_matrix(
     ax.set_title("Confusion matrix", fontsize=15)
     ax.set_xlabel("Measured (Qubit1, Qubit2)", fontsize=13)
     ax.set_ylabel("Prepared (Qubit1, Qubit2)", fontsize=13)
-    ax.set_xticks(range(5), labels=[*PREPARATIONS, "Other"], fontsize=13)
+    labels = PREPARATIONS if matrix.shape[1] == 4 else (*PREPARATIONS, "Other")
+    ax.set_xticks(range(len(labels)), labels=labels, fontsize=13)
     ax.set_yticks(range(4), labels=PREPARATIONS, fontsize=13)
     for (row, column), value in np.ndenumerate(matrix):
         ax.text(

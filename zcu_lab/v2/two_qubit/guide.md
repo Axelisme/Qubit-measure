@@ -69,7 +69,7 @@ Start with both qubits calibrated one at a time at the same coupler bias: freque
 
 ### Set up the readout and the bias
 
-1. **[Two-qubit single-shot GE](singleshot_ge/guide.md).** Run without a herald and apply both classifiers. Every later entry blocks **Run** without them. Then repeat with a gg herald, apply again, and check the herald wait. If one qubit's clouds shift by more than 10% when the other is in e, change the readout before you go on.
+1. **[Two-qubit single-shot GE](singleshot_ge/guide.md).** Run without a herald and apply both classifiers. Keep the default circle for any later entry that requires it. Every later entry blocks **Run** without suitable classifiers. Then repeat with a gg herald, apply again, and check the herald wait. If one qubit's clouds shift by more than 10% when the other is in e, change the readout before you go on.
 2. **[Idle ZZ](idle_zz/guide.md).** Check that the shift at this bias is small enough for your use. Nothing is written back.
 3. **Look for a better bias (optional).** [Idle ZZ versus coupler bias](idle_zz_flux_dep/guide.md) shows where the shift is small. [Conditional spectroscopy versus coupler bias](conditional_spectroscopy_flux_dep/guide.md) or its [heralded entry](conditional_spectroscopy_flux_dep_heralded/guide.md) shows where one transition lies far from the other three, and calibrates the coupler's integer and half flux.
 

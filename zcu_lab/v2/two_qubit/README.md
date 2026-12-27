@@ -70,8 +70,9 @@
 
 ## Single-shot GE 寫回
 
-[Two-qubit single-shot GE adapter](singleshot_ge/gui.py) 一步分析完中心和半徑，使用 [GE 初選工具](../measure-authoring.md#readout-分析與-writeback)的 `ge_post_review_note`。
-它只在兩顆都有校準時提出一筆寫回。任一顆的中心偏移超過 g–e 距離的 10% 時在 `note` 提醒，不影響初選。
+[Two-qubit single-shot GE](singleshot_ge/guide.md) 在 Analyze 為每顆選 circle 或 linear，預設都是 circle。Core 用保存的逐發 IQ 產生每顆的完整 classifier，再用這兩份校準算聯合比例。
+
+[Adapter](singleshot_ge/gui.py) 只在兩顆都有校準時提出一筆 mux 寫回，原樣使用 core 回傳的 classifier。它使用 [GE 初選工具](../measure-authoring.md#readout-分析與-writeback)的 `ge_post_review_note`。任一顆的中心偏移超過 g–e 距離的 10% 時在 `note` 提醒，不影響初選。
 
 ## Relaxation wait
 

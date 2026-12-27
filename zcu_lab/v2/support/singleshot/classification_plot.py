@@ -40,6 +40,12 @@ def plot_linear_classified_iq(
     """
     excited = linear_excited(shots, classifier.angle, classifier.threshold)
     plot_ge_iq_density(ax, shots[~excited], shots[excited])
+    plot_linear_classification_boundary(ax, classifier)
+    return float((~excited).mean()), float(excited.mean())
+
+
+def plot_linear_classification_boundary(ax: Axes, classifier: LinearClassifier) -> None:
+    """Overlay the saved linear boundary on normalized IQ axes without rescaling."""
     inverse_rotation = np.exp(-1j * classifier.angle)
     point = classifier.threshold * inverse_rotation
     along_boundary = point + 1j * inverse_rotation
@@ -52,7 +58,6 @@ def plot_linear_classified_iq(
     )
     # The infinite line's drawing anchors should not expand the IQ limits.
     ax.set(xlim=xlim, ylim=ylim)
-    return float((~excited).mean()), float(excited.mean())
 
 
 def share_ge_preparation_limits(ground: Axes, excited: Axes) -> None:
