@@ -56,6 +56,14 @@ def test_correction_recovers_true_fractions_of_every_class(
     np.testing.assert_allclose(measured, true @ table(classes), atol=1e-12)
 
 
+def test_class_fraction_and_error_without_scan_axes() -> None:
+    s = Single(np.array([75.0, 25.0]), classes=[ReadoutClasses(("g", "e"), None)])
+    value, sem = estimate_population(s.state.e)
+    assert value.shape == sem.shape == ()
+    np.testing.assert_allclose(value, 0.25)
+    np.testing.assert_allclose(sem, np.sqrt(0.25 * 0.75 / 99))
+
+
 def test_conditions_on_two_readouts_give_their_joint_fraction() -> None:
     true = np.array([[0.5, 0.1, 0.02], [0.08, 0.27, 0.03]])
     counts = 2000 * np.einsum("ab,ai,bj->ij", true, table(LINEAR), table(CIRCLE))
@@ -160,6 +168,24 @@ def test_unusable_table_keeps_the_measured_fractions(
     np.testing.assert_allclose(cov, [-0.6 * 0.4 / 99])
     assert len(caplog.records) == 2 * warnings
     assert can_correct_readout(Pair(s.sums, classes=[LINEAR, LINEAR]))
+
+
+def test_warns_for_a_singular_table_even_when_the_other_is_missing(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    s = Pair(
+        np.array([[30.0, 10.0], [20.0, 40.0]]),
+        classes=[
+            ReadoutClasses(("g", "e"), None),
+            ReadoutClasses(("g", "e"), np.full((2, 2), 0.5)),
+        ],
+    )
+    value, _ = estimate_population(s.q1.e)
+    np.testing.assert_allclose(value, 0.6)
+    assert len(caplog.records) == 1
+    caplog.clear()
+    estimate_covariance(s.q1.g, s.q1.e, correct=False)
+    assert not caplog.records
 
 
 def test_estimate_rejects_conditions_that_do_not_describe_one_data_set() -> None:

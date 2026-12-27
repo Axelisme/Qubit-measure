@@ -28,7 +28,12 @@ from .decay import (
     fit_ge_decay,
 )
 from .gaussian_fringe import fit_gauss_decay_fringe
-from .multi_decay import fit_transition_rates
+from .multi_decay import (
+    fit_dual_transition_rates,
+    fit_population_decay,
+    fit_transition_rates,
+    fit_two_level_decay,
+)
 from .peaks import PeakCandidate, detect_peaks
 from .phase_line import PhaseLineFit, fit_phase_line
 from .phase_modulation import PhaseModulationFit, fit_phase_modulation

@@ -80,13 +80,10 @@ def estimate_population(
     chosen = counts if corrected is None else corrected
     values = np.tensordot(chosen, weights, axes=(class_axes, class_axes))
 
-    scan_shape = shots.shape
+    shape = (*shots.shape, *output_shape)
     covariance = _population_covariance(stats, weights, corrected=corrected is not None)
     sem = np.sqrt(np.diagonal(covariance, axis1=-2, axis2=-1))
-    return (
-        (values / shots[..., None]).reshape(*scan_shape, *output_shape),
-        sem.reshape(*scan_shape, *output_shape),
-    )
+    return (values / shots[..., None]).reshape(shape), sem.reshape(shape)
 
 
 def estimate_covariance(
@@ -213,10 +210,15 @@ def _correction(stats: ProductSums, *, enabled: bool) -> NDArray[np.float64] | N
     if not enabled:
         return None
     corrected = _corrected_counts(stats)
-    if corrected is None and all(item.confusion is not None for item in stats.classes):
-        logger.warning(
-            "Readout correction: skipping correction; unusable confusion matrix"
-        )
+    if corrected is None:
+        tables = [c.confusion for c in stats.classes if c.confusion is not None]
+        # A missing table prevents a joint solve but must not hide a singular one.
+        if len(tables) == len(stats.classes) or any(
+            np.linalg.slogdet(table)[0] == 0 for table in tables
+        ):
+            logger.warning(
+                "Readout correction: skipping correction; unusable confusion matrix"
+            )
     return corrected
 
 
