@@ -2,7 +2,7 @@
 
 # Readout auto tuning 的搜尋紀錄
 
-`chain/ro_optimize/auto` 使用 tag `readout_tune_auto`，cfg schema 版本為 3.0。這是新實驗，並未替換既有讀出鏈調參或 g/e 讀出搜尋的存檔。
+本頁記錄 `chain/ro_optimize/auto` 初次推出時的 Native major 3 格式。新 Run 見[讀出鏈調參的 Native major 4 格式](2026-12-29-native-chain-tune.md)。Tag `readout_tune_auto` 與 cfg schema 3.0 不變，舊檔仍可 Load。
 
 | Native 變數 | 內容 |
 | --- | --- |

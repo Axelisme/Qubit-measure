@@ -83,7 +83,7 @@ def _writeback(
 
 
 DEFINITION = Adapter(
-    spec=QutritPopulationExp.AXES_SPEC,
+    spec=QutritPopulationExp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

@@ -13,7 +13,14 @@ from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.analysis.fitting import PeakCandidate
 from zcu_tools.analysis.fitting.spectrum import SpectrumFitOptions, fit_spectrum
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.experiment import (
+    AxesSpec,
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
@@ -28,11 +35,13 @@ from zcu_lab.v2.support import live_line
 
 
 @dataclass(frozen=True)
-class FreqResult:
+class FreqResult(BaseResult):
     """Drive frequencies in MHz and mean complex readout IQ, both shaped (Nfreq,)."""
 
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128], DataMeta("data", dims=("Frequency",), unit="a.u.")
+    ]
 
 
 @validated_dataclass(frozen=True)
@@ -175,13 +184,20 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
     Options: ClassVar[type[FreqAnalyzeOptions]] = FreqAnalyzeOptions
 
     # freq stores MHz on disk -> scale=IDENTITY (1.0)
-    AXES_SPEC: ClassVar[AxesSpec[FreqResult, FreqCfg]] = AxesSpec(
-        axes=(AxesSpec.Axis("freqs", label="Frequency", unit="MHz"),),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[FreqResult, FreqCfg]] = RunSpec(
+        tag="twotone/freq",
         result_type=FreqResult,
         cfg_type=FreqCfg,
         cfg_schema_version="3.0",
-        tag="twotone/freq",
+        labber_variables=("data",),
+        native_v3=AxesSpec(
+            axes=(AxesSpec.Axis("freqs", label="Frequency", unit="MHz"),),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+            result_type=FreqResult,
+            cfg_type=FreqCfg,
+            cfg_schema_version="3.0",
+            tag="twotone/freq",
+        ),
     )
 
     def run(

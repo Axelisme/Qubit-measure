@@ -20,7 +20,7 @@ cp -R zcu_lab/v2/twotone/power_dep zcu_lab/v2/twotone/power_map
 
 | 檔案 | 要改的位置 | 完成後的狀態與契約 |
 | --- | --- | --- |
-| `core.py` | cfg、Result、experiment 類別、`AXES_SPEC`、`run`，以及是否需要 `analyze` | 核心與持久化名稱獨立，見 [新 experiment 檢查清單](../v2/experiment-authoring.md#寫新-experiment-時的檢查清單)。 |
+| `core.py` | cfg、Result、experiment 類別、`RUN_SPEC`、`run`，以及是否需要 `analyze` | 核心與持久化名稱獨立，見 [新 experiment 檢查清單](../v2/experiment-authoring.md#寫新-experiment-時的檢查清單)。 |
 | `form.py` | `PowerCfg` import、Form 型別、初值樹、角色引用、Template／Slot | Open／Defaults 能建立新 cfg 的輸入樹，見 [Form 與固定來源](../v2/measure-authoring.md#目錄佈局)。 |
 | `gui.py` | core import、RunRecord alias、Adapter 值與選填分析／writeback | GUI 能建立核心並配對同次 cfg／Result，見 [GUI ownership](../v2/gui-contracts.md#ownership)。 |
 | `guide.md` | 量測目的、必要校準、操作、結果判讀、writeback | operator 能知道何時能 Run，見 [operator guide 約束](../v2/measure-authoring.md#operator-workflow-guide-約束)。 |
@@ -55,10 +55,9 @@ Run 明傳 builder 的 reps／relax_delay，acquire 明傳 rounds。
 
 這次不改資料形狀。`PowerMapResult` 保留 `gains`、以 MHz 表示的 `freqs`，
 以及 shape 為 `(Ngain, Nfreq)` 的 complex IQ `signals`。
-把 `AXES_SPEC.tag` 改成 `"twotone/power_map"`，並讓 `result_type`、`cfg_type` 指向新型別。
-Axes 保持 inner-first 的 `freqs`、`gains`。宣告寫 `AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6)`，將 MHz 換成檔案中的 Hz。
-Gain 軸省略 scale，預設保留原值。Signal 寫 `AxesSpec.Z("signals", label="Signal", unit="a.u.")`。
-之後若改 Result 欄位、軸序或單位，也要一起改 spec，見 [資料形狀](../v2/experiment-authoring.md#版本實驗的資料形狀)。
+把 `RUN_SPEC.tag` 改成 `"twotone/power_map"`，並讓 `result_type`、`cfg_type` 指向新型別。新入口沒有歷史檔，不複製 `native_v3`。
+Result 沿用 `DataMeta`：`gains` 對應 `Power`，`freqs` 對應 `Frequency`。`Frequency` 的記憶體單位是 MHz，保存時自動換成 Hz。
+`signals` 用 `DataMeta("data", dims=("Power", "Frequency"), unit="a.u.")` 依 NumPy 順序保存。Labber 選集仍是 `("data",)`，不把兩條座標當成獨立訊號。見 [具名陣列的 Result 宣告](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)。
 
 `run(cfg, *, context)` 先保留原序列。它對每個 host gain 掃描 FPGA frequency，
 依序執行 reset、選用的 init pulse、qubit probe 與 readout，最後回傳純 Result。
@@ -156,7 +155,7 @@ def run(cfg: PowerMapCfg, *, context: RunContext) -> RunRecord[PowerMapCfg, Powe
 
 
 DEFINITION = Adapter(
-    spec=PowerMapExp.AXES_SPEC,
+    spec=PowerMapExp.RUN_SPEC,
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

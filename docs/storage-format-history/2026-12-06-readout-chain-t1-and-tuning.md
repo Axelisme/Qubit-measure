@@ -17,6 +17,8 @@
 
 ## 讀出調參
 
+以下是初版的附軸格式。新檔見[讀出鏈調參的 Native major 4 格式](2026-12-29-native-chain-tune.md)。
+
 - Tag 分別是 `readout_tune_power`、`readout_tune_length`、`readout_tune_freq`，`cfg_schema_version` 都是 3.0。
 - 唯一變數 `sums`：float64，軸為 Statistic（0–55）與掃描軸：Gain（a.u.）、Length（µs，ADC 積分窗）或 Frequency（存為 Hz）。
 - 每格 56 個數依序是：塊數；五發各自的 I、Q 和；五發各自的 I²、IQ、Q² 和；十對發（i < j，字典序）各自的 I_i·I_j、(I_i·Q_j + Q_i·I_j)/2、Q_i·Q_j 和。順序由 [`readout_tuning_sums`](../../lib/zcu_tools/analysis/readout_tuning.py) 定義。

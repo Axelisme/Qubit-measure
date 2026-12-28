@@ -50,7 +50,7 @@ def _summary_lines(source: DispersiveRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=DispersiveExp.AXES_SPEC,
+    spec=DispersiveExp.RUN_SPEC,
     make_form=_Dispersive_make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

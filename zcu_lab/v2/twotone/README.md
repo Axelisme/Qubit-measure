@@ -126,6 +126,8 @@ Run 要求 centroid3。Analyze 有完整 saved cfg 與合規 counts 時，即使
 
 TwoTone FluxDep 的 run 回傳 RunRecord，Analyze 只讀該 source。Half／integer 的選項與對齊用 [`support.flux_alignment`](../support/README.md#flux-對稱點)，和 [OneTone FluxDep](../onetone/README.md#one-tone-adapters) 相同。TwoTone Freq 的 FIT 回傳頻率與線寬及其誤差，fit 圖另交 Plots；TwoTone PowerDep 的 run 回傳 canonical records。
 
+Freq、FluxDep、PowerDep、CKP、Dispersive、AC Stark 與 AC Stark Ramsey 用 `RUN_SPEC` 寫 Native major 4，仍讀舊 Native。獨立校準 workflow 的[頻率掃描](../../workflows/common/frequency_scan.py)沿用 Freq 的宣告。座標、單位與分支次序見 [Twotone 頻譜與診斷的保存格式](../../../docs/storage-format-history/2026-12-29-twotone-spectra-native-v4.md)。
+
 TwoTone AmpRabi／LenRabi 的 run 回傳 RunRecord，FIT 以 explicit source 與 typed options 分析，結果包含 scalar 與 core fit_quality，`fit` 圖交給 Plots。校準 pulse module writeback 只從該 source.cfg 複製 qub_pulse。缺 cfg 時，AmpRabi 不提案，LenRabi 只提出 `rabi_freq`。AmpRabi 的滿刻度處理見[振幅 Rabi 寫回](../measure-authoring.md#振幅-rabi-寫回)。
 T2Echo／T2Ramsey 的 Form 使用具名 Input；adapter.run 將頂層 detune_ratio 轉成要求的 `cfg.detune`，並回傳同次 cfg／Result 的 RunRecord。Analysis 回傳 scalar 與 core fit_quality，並發布具名 fit。Ramsey 的操作員摘要從該次 cfg 讀 Reps × Rounds，從 Result 讀實際 detune。Ramsey q_f writeback 必須具有來源 cfg、實際 detune 與已提交的 fringe fit；canonical load 缺實際 detune 時省略此摘要行，寫回只提 t2r。
 CKP 的 run 配對 cfg 與純 Result 為 RunRecord，兩張 measurement 熱圖分別呈現 ground／excited。FIT 只提交 chi／kappa／res_freq scalar與具名 fit 圖，保留 chi／rf_w／readout_f writeback。

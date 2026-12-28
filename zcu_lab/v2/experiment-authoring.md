@@ -133,7 +133,7 @@ Z 各維度須匹配軸長，固定軸也計入；load 不將固定值寫進 Res
 `VariableAxisSpec.generated_arange(label=..., unit=...)` 也用 keyword。
 可選 native 變數與 Labber 選集各自宣告，見 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 Run 時才定出的固定值，例如實際 detune 或起點時長，用 [`run_values` 宣告](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)，不放進 `vars`。
-單變數映射見 [PowerExp.AXES_SPEC](twotone/power_dep/core.py)，二維硬體掃描見 [FreqGainExp.AXES_SPEC](twotone/ro_optimize/freq_gain/core.py)。
+本段的軸宣告適用於 Native major 3；二維硬體掃描見 [FreqGainExp.AXES_SPEC](twotone/ro_optimize/freq_gain/core.py)。[Twotone PowerExp](twotone/power_dep/core.py) 的單變數映射改用 Result 的 `DataMeta` 和 `RUN_SPEC`，見[具名陣列的 Result 宣告](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)。
 
 Native HDF5 的變數名（`VariableSpec.variable` 或 `AxesSpec.data_variable`）與存檔軸的 `label` 都是結果格式的一部分，不是圖上的標籤。Cfg 改名與舊檔相容性見 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。現行例子見 [Two-qubit 持久名稱](two_qubit/README.md#two-qubit-持久名稱)。
 

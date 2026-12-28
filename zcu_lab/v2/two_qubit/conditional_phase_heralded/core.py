@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import ClassVar, Literal
+from functools import partial
+from typing import Annotated, ClassVar, Literal
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -14,10 +15,13 @@ from matplotlib.ticker import MultipleLocator
 from numpy.typing import NDArray
 from qick import QickConfig
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
     ReadoutClassesSpec,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -56,6 +60,7 @@ from .._conditional_phase import (
     phase_excess,
     wrapped_phase_plot_data,
 )
+from .._phase_persistence import phase_labber_variables
 from .._readout import (
     HeraldedPairStats,
     heralded_fractions,
@@ -79,7 +84,7 @@ _TRAIN_STYLES = (
 
 
 @dataclass(frozen=True)
-class ConditionalPhaseHeraldedResult:
+class ConditionalPhaseHeraldedResult(BaseResult):
     """Unnormalized float64 counts (2, N, F, 4, C1, C2, C1, C2) and their scan axes.
 
     The first sums axis is the projection X/Y, then the N numbers of CZs, the F
@@ -90,9 +95,27 @@ class ConditionalPhaseHeraldedResult:
     survive cancellation; unmeasured points stay NaN.
     """
 
-    gate_counts: NDArray[np.int64]
-    frequencies: NDArray[np.float64]
-    stats: HeraldedPairStats
+    gate_counts: Annotated[NDArray[np.int64], DataMeta("CZ gate count")]
+    frequencies: Annotated[
+        NDArray[np.float64], DataMeta("Common CZ frequency", unit="MHz")
+    ]
+    stats: Annotated[
+        HeraldedPairStats,
+        DataMeta(
+            "Class counts",
+            dims=(
+                "Projection",
+                "CZ gate count",
+                "Common CZ frequency",
+                "X mask",
+                "Herald Qubit1",
+                "Herald Qubit2",
+                "Terminal Qubit1",
+                "Terminal Qubit2",
+            ),
+            unit="count",
+        ),
+    ]
 
 
 def restore_result(
@@ -333,64 +356,74 @@ def _draw_analysis(
     fig.legend(loc="outside lower center", ncols=4)
 
 
+_NATIVE_V3: GroupedAxesSpec[
+    ConditionalPhaseHeraldedResult, ConditionalPhaseHeraldedCfg
+] = GroupedAxesSpec(
+    variables=(
+        VariableSpec(
+            variable="sums",
+            axes=(
+                VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
+                VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
+                VariableAxisSpec.generated_arange(label="herald_qubit2", unit=""),
+                VariableAxisSpec.generated_arange(label="herald_qubit1", unit=""),
+                VariableAxisSpec(
+                    label="X mask (0=II, 1=IX, 2=XI, 3=XX)",
+                    unit="",
+                    values=(0, 1, 2, 3),
+                    dtype=np.int64,
+                ),
+                VariableAxisSpec(
+                    label="Common CZ frequency",
+                    unit="Hz",
+                    field_name="frequencies",
+                    dtype=np.float64,
+                    scale=1e6,
+                ),
+                VariableAxisSpec(
+                    label="CZ gate count",
+                    unit="",
+                    field_name="gate_counts",
+                    dtype=np.int64,
+                ),
+                VariableAxisSpec(
+                    label="Projection X or Y",
+                    unit="",
+                    values=(0, 1),
+                    dtype=np.int64,
+                ),
+            ),
+            z=VariableZSpec(
+                field_name="stats.sums",
+                label="Herald × terminal class counts",
+                unit="",
+                dtype=np.float64,
+            ),
+        ),
+    ),
+    result_type=ConditionalPhaseHeraldedResult,
+    cfg_type=ConditionalPhaseHeraldedCfg,
+    cfg_schema_version="7.1",
+    tag="two_qubit/conditional_phase_heralded",
+    result_builder=restore_result,
+    run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+)
+
+
 class ConditionalPhaseHeraldedExp(
     Experiment[ConditionalPhaseHeraldedResult, ConditionalPhaseHeraldedCfg]
 ):
     """Compare the target's phase per CZ, naming each state by herald XOR X mask."""
 
-    # ADR-0093: classify during acquisition and persist the joint class counts.
-    AXES_SPEC: ClassVar[
-        GroupedAxesSpec[ConditionalPhaseHeraldedResult, ConditionalPhaseHeraldedCfg]
-    ] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                    VariableAxisSpec.generated_arange(label="herald_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="herald_qubit1", unit=""),
-                    VariableAxisSpec(
-                        label="X mask (0=II, 1=IX, 2=XI, 3=XX)",
-                        unit="",
-                        values=(0, 1, 2, 3),
-                        dtype=np.int64,
-                    ),
-                    VariableAxisSpec(
-                        label="Common CZ frequency",
-                        unit="Hz",
-                        field_name="frequencies",
-                        dtype=np.float64,
-                        scale=1e6,
-                    ),
-                    VariableAxisSpec(
-                        label="CZ gate count",
-                        unit="",
-                        field_name="gate_counts",
-                        dtype=np.int64,
-                    ),
-                    VariableAxisSpec(
-                        label="Projection X or Y",
-                        unit="",
-                        values=(0, 1),
-                        dtype=np.int64,
-                    ),
-                ),
-                z=VariableZSpec(
-                    field_name="stats.sums",
-                    label="Herald × terminal class counts",
-                    unit="",
-                    dtype=np.float64,
-                ),
-            ),
-        ),
+    RUN_SPEC: ClassVar[
+        RunSpec[ConditionalPhaseHeraldedResult, ConditionalPhaseHeraldedCfg]
+    ] = RunSpec(
+        tag="two_qubit/conditional_phase_heralded",
         result_type=ConditionalPhaseHeraldedResult,
         cfg_type=ConditionalPhaseHeraldedCfg,
-        # ADR-0063: Both tones now allow linear and centroid3.
         cfg_schema_version="7.1",
-        tag="two_qubit/conditional_phase_heralded",
-        result_builder=restore_result,
-        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+        native_v3=_NATIVE_V3,
+        labber_builder=partial(phase_labber_variables, _NATIVE_V3),
     )
 
     def run(

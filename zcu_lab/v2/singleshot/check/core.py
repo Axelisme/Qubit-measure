@@ -10,7 +10,8 @@ from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.singleshot import classify_result
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment.axes_spec import AxesSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_shots
@@ -19,13 +20,18 @@ from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, Readout, Reset, TimelineBuilder
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg, circle_classifier
 
+from zcu_lab.v2.singleshot._calibration_labber import raw_iq_labber_variables
 from zcu_lab.v2.support.singleshot.util import raw_shots_to_signal
 
 
 @dataclass(frozen=True)
-class CheckResult:
-    shots: NDArray[np.int64]
-    signals: NDArray[np.complex128]
+class CheckResult(BaseResult):
+    """Raw complex IQ and its zero-based shot coordinate, with NaNs left in place."""
+
+    shots: Annotated[NDArray[np.int64], DataMeta("shot", unit="point")]
+    signals: Annotated[
+        NDArray[np.complex128], DataMeta("Signal", dims=("shot",), unit="a.u.")
+    ]
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -81,17 +87,26 @@ class CheckCfg(ConfigBase):
     ]
 
 
+_NATIVE_V3 = AxesSpec(
+    axes=(AxesSpec.Axis("shots", label="shot", unit="point", dtype=np.int64),),
+    z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    result_type=CheckResult,
+    cfg_type=CheckCfg,
+    cfg_schema_version="4.0",
+    tag="singleshot/check",
+)
+
+
 class CheckExp(Experiment[CheckResult, CheckCfg]):
     Options: ClassVar[type[CheckAnalyzeOptions]] = CheckAnalyzeOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[CheckResult, CheckCfg]] = AxesSpec(
-        axes=(AxesSpec.Axis("shots", label="shot", unit="point", dtype=np.int64),),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    RUN_SPEC: ClassVar[RunSpec[CheckResult, CheckCfg]] = RunSpec(
+        tag=_NATIVE_V3.tag,
         result_type=CheckResult,
         cfg_type=CheckCfg,
-        # ADR-0063: Removing persisted initial_delay requires a new cfg major.
-        cfg_schema_version="4.0",
-        tag="singleshot/check",
+        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        native_v3=_NATIVE_V3,
+        labber_builder=raw_iq_labber_variables,
     )
 
     def run(self, cfg: CheckCfg, *, context: RunContext) -> CheckResult:
