@@ -10,10 +10,14 @@ from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.readout_metrics import first_read_contrast, readout_metrics
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Variable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -31,24 +35,33 @@ from zcu_tools.program.v2 import (
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
+from zcu_tools.program.v2.read_axes import ProductSums, product_sums
 
 from zcu_lab.v2.support import live_errorbar
 
 
-@dataclass(frozen=True)
-class PowerResult:
-    """gains: quantized readout gain (Ngain,) in normalized a.u. within [-1, 1].
+class PowerStats(ProductSums):
+    """Same-shot paired IQ statistics in acquisition order, R1 then R2."""
 
-    sums: float64 (Ngain, 8, 6, 6), without round normalization.
-        Branch = prepare_pi*4 + r1_on*2 + middle_pi. Feature axes are
-        IQ(r1), IQ(r2), each ordered (1, I, Q, I², IQ, Q²).
-        sums[..., 0, 0] is the shot count; unmeasured sums are NaN.
+    first = IQ("r1")
+    second = IQ("r2")
+
+
+@dataclass(frozen=True)
+class PowerResult(BaseResult):
+    """Quantized gains in a.u. and unnormalized paired-read IQ statistics.
+
+    Branch = prepare_pi*4 + r1_on*2 + middle_pi. The final feature axes of
+    stats.sums are R1 then R2. Unmeasured points have NaN sums.
     """
 
-    gains: NDArray[np.float64]
-    sums: NDArray[np.float64]
+    gains: Annotated[NDArray[np.float64], DataMeta("Gain", unit="a.u.")]
+    stats: Annotated[PowerStats, DataMeta("IQ sums", dims=("Gain", "Branch"))]
+
+    def __post_init__(self) -> None:
+        if self.stats.shape != (len(self.gains), 8):
+            raise ValueError("Paired IQ requires eight branches per gain")
 
 
 @pydantic_dataclass(frozen=True)
@@ -137,38 +150,46 @@ def restore_result(data: GroupedLoadData[PowerCfg]) -> PowerResult:
     variable = data.variable("sums")
     return PowerResult(
         gains=variable.axes[3].astype(np.float64),
-        sums=variable.z.astype(np.float64),
+        stats=PowerStats(variable.z.astype(np.float64)),
     )
+
+
+_PAIRED_LABBER = VariableSpec(
+    variable="sums",
+    axes=(
+        VariableAxisSpec(label="R2 features", unit="", values=tuple(range(6))),
+        VariableAxisSpec(label="R1 features", unit="", values=tuple(range(6))),
+        VariableAxisSpec(label="Branch", unit="", values=tuple(range(8))),
+        VariableAxisSpec(label="Gain", unit="a.u.", field_name="gains"),
+    ),
+    z=VariableZSpec(
+        field_name="stats.sums", label="Shot sums", unit="", dtype=np.float64
+    ),
+)
+
+
+def _labber_sums(result: PowerResult) -> dict[str, Variable]:
+    return {"sums": _PAIRED_LABBER.variable_from_result(result, context="Power QND")}
 
 
 class PowerExp(Experiment[PowerResult, PowerCfg]):
     """Measure eight preparation/R1/middle-pi branches at each readout gain."""
 
     Options: ClassVar[type[PowerAnalyzeOptions]] = PowerAnalyzeOptions
-    AXES_SPEC: ClassVar[GroupedAxesSpec[PowerResult, PowerCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec(
-                        label="R2 features", unit="", values=tuple(range(6))
-                    ),
-                    VariableAxisSpec(
-                        label="R1 features", unit="", values=tuple(range(6))
-                    ),
-                    VariableAxisSpec(label="Branch", unit="", values=tuple(range(8))),
-                    VariableAxisSpec(label="Gain", unit="a.u.", field_name="gains"),
-                ),
-                z=VariableZSpec(
-                    field_name="sums", label="Shot sums", unit="", dtype=np.float64
-                ),
-            ),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[PowerResult, PowerCfg]] = RunSpec(
+        tag="twotone/ro_optimize/power_qnd",
         result_type=PowerResult,
         cfg_type=PowerCfg,
         cfg_schema_version="2.0",
-        tag="twotone/ro_optimize/power_qnd",
-        result_builder=restore_result,
+        labber_builder=_labber_sums,
+        native_v3=GroupedAxesSpec(
+            variables=(_PAIRED_LABBER,),
+            result_type=PowerResult,
+            cfg_type=PowerCfg,
+            cfg_schema_version="2.0",
+            tag="twotone/ro_optimize/power_qnd",
+            result_builder=restore_result,
+        ),
     )
 
     def run(
@@ -237,7 +258,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
                         builder.emit(qub_pulse if index & 1 else identity)
                         builder.emit(r2)
             prog = builder.build()
-            reducer = shot_sums(prog, [IQ("r1"), IQ("r2")])
+            reducer = product_sums(prog, PowerStats.axes)
             run_acquire_reduced(
                 sched,
                 prog,
@@ -247,7 +268,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
                 options=RunOptions(converter=np.copy),
                 **(acquire_kwargs or {}),
             )
-        return PowerResult(gains, buffer.array)
+        return PowerResult(gains, PowerStats(buffer.array))
 
     def analyze(
         self,
@@ -265,7 +286,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         """
         # 1. Derive paired-read metrics and identify nondominated separation/QND settings.
         result = source.result
-        metrics = [readout_metrics(sums) for sums in result.sums]
+        metrics = [readout_metrics(sums) for sums in result.stats.sums]
         arrays = {
             name: np.array(
                 [getattr(point, name) for point in metrics], dtype=np.float64
@@ -301,7 +322,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         # 2. Compare the live first-read contrast with the manual selection.
         fig, ax = plots.subplots(num="contrast")
         fig.suptitle("Paired-read gain sweep · First-read contrast")
-        contrast = first_read_contrast(result.sums)
+        contrast = first_read_contrast(result.stats.sums)
         ax.plot(result.gains, contrast.values, "o-", color="C0")
         ax.errorbar(
             result.gains, contrast.values, yerr=contrast.sem, fmt="none", ecolor="C0"

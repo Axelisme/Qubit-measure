@@ -10,7 +10,7 @@
 
 共用繪圖和初始點驗證見 [support](../support/README.md#讀出搜尋的呈現)。
 
-一般讀出的 [`twotone/ro_optimize/auto`](ro_optimize/auto/core.py) 用 g/e IQ 和計算 SNR，每個 ADC 窗用一支程式掃頻率與 gain，最後另量一次終點。分析用 Native 搜尋紀錄，格式見[存檔變更歷程](../../../docs/storage-format-history/2026-12-17-ro-optimize-auto-search.md)。
+一般讀出的 [`twotone/ro_optimize/auto`](ro_optimize/auto/core.py) 用 g/e IQ 和計算 SNR，每個 ADC 窗用一支程式掃頻率與 gain，最後另量一次終點。分析用 Native 搜尋紀錄，格式見[存檔變更歷程](../../../docs/storage-format-history/2026-12-29-twotone-ro-optimization-native-v4.md)。
 
 ## Reset 校準實驗群（`twotone/reset/`）
 
@@ -79,10 +79,11 @@ Reset 前分支決定共同 IQ 投影與基頻，reset-only 用同基頻，reset
 
 ## 讀出最佳化
 
-[Readout AutoOpt](ro_optimize/auto/gui.py) 的 cfg 用連續範圍，不指定點數。Run 將 cfg 與 Result 配成 RunRecord，[grouped persistence spec](ro_optimize/auto/data.py) 保存搜尋點、搜尋紀錄與獨立補量。Analyze 需要同次保存的 cfg，並用紀錄畫 fit 圖、發布搜尋摘要，不重跑搜尋。只有補量得到有效分數時才提出最佳頻率、gain、長度與 readout_dpm 寫回。
-Freq、FreqGain、Length、Power 的 adapter 將 cfg 與 Result 配成 RunRecord。FIT 把 smoothing、duration 和 penalty 轉為 core options，只提交最佳值與具名圖。五個 adapter 的提案條件見[讀出寫回](#讀出寫回)。
+[Readout AutoOpt](ro_optimize/auto/gui.py) 的 cfg 用連續範圍，不指定點數。[Native RunSpec](ro_optimize/auto/data.py) 保存搜尋座標、決策紀錄與搜尋和獨立補量的具名三階 IQ 總和。Analyze 需要同次保存的 cfg，並用紀錄畫 fit 圖、發布搜尋摘要，不重跑搜尋。只有補量得到有效分數時才提出最佳頻率、gain、長度與 readout_dpm 寫回。
 
-[GE Lookback](ro_optimize/weights/guide.md) 在固定的 RF 條件下量測 π off／on 的平均 IQ。它以 ADC 窗起點為時間零點。載入後即使缺少 cfg，也能用保存的時基和兩條 trace 重算權重預覽。
+Freq、FreqGain 和 Length 以 g、e 順序保存同一批 shots 的三階 IQ 總和。Live、Analyze 和 Labber 使用以發數正規化的矩和當次 skew penalty 算 SNR。Length 只累加完整掃描輪次。舊檔若只有分數，Load 保留分數，不補造總和。[Power QND](ro_optimize/power/core.py) 保存同一發 R1 與 R2 的外積總和；第三維是 R1，第四維是 R2。Labber 維持原有數字特徵軸。五個 adapter 的提案條件見[讀出寫回](#讀出寫回)。
+
+[GE Lookback](ro_optimize/weights/guide.md) 在固定的 RF 條件下量測 π off／on 的平均 IQ。Native 保存 `Time`、`Prepared State` 和兩條平均 trace，不存逐發資料。時間零點是 ADC 窗起點。載入後即使缺少 cfg，也能從這些量重算權重預覽。
 
 使用者 2026-12-27 裁定，以下規則只適用於 GE Lookback 第一版：
 

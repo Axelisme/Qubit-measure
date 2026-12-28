@@ -78,7 +78,7 @@ Rabi 與下游仍複製 `qub_pulse`，不受 probe 長度或 gain 影響。Frequ
 Helper 收 Scope 與 `StageEnv`；frequency 與 Rabi 另明收各自的回饋控制器（tracker、rabi_drive），不收整個 `CalCarry`。
 三個 stage 各回 frozen 具名結果，保留 status、reason、accepted scalar 與自己的 immutable native 檔名。
 Frequency 接受後，calibrate_point 立即更新 frequency history；Rabi 只在本點 frequency 接受後執行，接受時同樣由 calibrate_point 更新 pi/pi2。
-Readout 用本點 accepted π 與其配對頻率，不要求 π/2。共用 `cal.optimize_readout` 預設 true，依 `readout_due(point_index, tun)` 在零基 flux index % ro_every == 0 時掃描。
+Readout 用本點 accepted π 與其配對頻率，不要求 π/2。共用 `cal.optimize_readout` 預設 true，依 `readout_due(point_index, tun)` 在零基 flux index % ro_every == 0 時掃描。獨立 workflow 取數留存 g/e 三階 IQ 總和和當次 skew penalty，按 [FreqGain 的 RunSpec](../v2/twotone/ro_optimize/freq_gain/core.py) 寫入 `readout.h5`。選點和 Live 用同一份正規化矩計算 SNR，不另存地圖分數。
 啟用時 index 0 自然先掃。到期但本點 Rabi 未接受就 skipped，不順延到下一點。失敗／拒絕不增加掃描，也不改下一個 due index。
 `cal.optimize_readout=false` 完全略過 readout 優化，包含 index 0。每點的校準、lifetime 與 MIST 都使用原 seed readout，readout_source 指向 host seed。
 執行中關閉時，從下一個校準 stage 邊界恢復 seed readout 的 frequency/gain，保留 frequency 與 Rabi 歷史。重新啟用後仍按原 flux index cadence 決定是否掃描。`ro_every` 無論開關都須至少 1。

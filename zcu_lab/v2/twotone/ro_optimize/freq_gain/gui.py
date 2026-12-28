@@ -120,7 +120,7 @@ def _run(
 
 
 DEFINITION = Adapter(
-    spec=FreqGainExp.AXES_SPEC,
+    spec=FreqGainExp.RUN_SPEC,
     make_form=_RoOptFreqGain_make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

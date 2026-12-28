@@ -11,8 +11,11 @@ from pydantic import Field, model_validator
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -20,6 +23,8 @@ from zcu_tools.experiment import (
 from zcu_tools.program.v2 import Pulse, PulseReadout, RangeCfg, Reset
 
 from zcu_lab.v2.support.auto_search import initial_point, search_space
+
+from .._stats import ReadoutStats
 
 
 class AutoOptCfg(ConfigBase):
@@ -155,27 +160,95 @@ class AutoOptCfg(ConfigBase):
 
 
 @dataclass(frozen=True)
-class AutoOptResult:
-    """Search measurements and decisions, with confirmation separate from the search.
+class AutoOptResult(BaseResult):
+    """Search points, accumulated g/e statistics and recorded decisions.
 
-    points: (n, 3), with frequency in MHz, signed gain and ADC window in µs.
-    iterations: (n,), 0 for coarse points, then one-based local iterations.
-    ge_sums: (n, 2, 10) in g/e order. The last axis sums
-        (1, I, Q, I², IQ, Q², I³, I²Q, IQ², Q³) as defined by
-        zcu_tools.program.v2.read_axes.IQ with order=3.
-    confirm_point: (3,) in point units, or None if no endpoint was chosen.
-    confirm_ge_sums: (2, 10), all NaN if stopped at the endpoint, or None if no endpoint.
-    coarse: (6,) from CoarseLook.as_row, all NaN if the coarse look was interrupted.
-    rounds: (k, 24) from SearchRound.as_row for completed iterations only.
+    Iteration 0 denotes the coarse look; local rounds start at 1. Each row
+    in rounds is a completed SearchRound; coarse is a CoarseLook row or all
+    NaN if interrupted. The endpoint fields are all None until selection.
+    A selected but unmeasured endpoint has confirmation stats filled with NaN.
     """
 
-    points: NDArray[np.float64]
-    iterations: NDArray[np.int64]
-    ge_sums: NDArray[np.float64]
-    confirm_point: NDArray[np.float64] | None
-    confirm_ge_sums: NDArray[np.float64] | None
-    coarse: NDArray[np.float64]
-    rounds: NDArray[np.float64]
+    freqs: Annotated[
+        NDArray[np.float64], DataMeta("point_freq", dims=("Search point",), unit="MHz")
+    ]
+    gains: Annotated[
+        NDArray[np.float64], DataMeta("point_gain", dims=("Search point",), unit="a.u.")
+    ]
+    lengths: Annotated[
+        NDArray[np.float64], DataMeta("point_length", dims=("Search point",), unit="us")
+    ]
+    iterations: Annotated[
+        NDArray[np.int64], DataMeta("iterations", dims=("Search point",))
+    ]
+    stats: Annotated[
+        ReadoutStats, DataMeta("IQ sums", dims=("Search point", "Prepared State"))
+    ]
+    coarse: Annotated[
+        NDArray[np.float64], DataMeta("coarse", dims=("Coarse look record column",))
+    ]
+    rounds: Annotated[
+        NDArray[np.float64],
+        DataMeta("rounds", dims=("Completed iteration", "Search round record column")),
+    ]
+    confirm_freq: Annotated[
+        float | None, DataMeta("confirm_freq", dims=(), unit="MHz")
+    ] = None
+    confirm_gain: Annotated[
+        float | None, DataMeta("confirm_gain", dims=(), unit="a.u.")
+    ] = None
+    confirm_length: Annotated[
+        float | None, DataMeta("confirm_length", dims=(), unit="us")
+    ] = None
+    confirm_stats: Annotated[
+        ReadoutStats | None, DataMeta("Confirmation IQ sums", dims=("Prepared State",))
+    ] = None
+
+    def __post_init__(self) -> None:
+        n = len(self.freqs)
+        if (
+            self.freqs.shape != (n,)
+            or self.gains.shape != (n,)
+            or self.lengths.shape != (n,)
+            or self.iterations.shape != (n,)
+            or self.stats.shape != (n, 2)
+        ):
+            raise ValueError(
+                "Search requires three coordinates and g/e statistics per point"
+            )
+        if (
+            self.coarse.shape != (6,)
+            or self.rounds.ndim != 2
+            or self.rounds.shape[1] != 24
+        ):
+            raise ValueError("Invalid coarse or local search record shape")
+        endpoint = (self.confirm_freq, self.confirm_gain, self.confirm_length)
+        if self.confirm_stats is None:
+            if any(value is not None for value in endpoint):
+                raise ValueError(
+                    "Endpoint coordinates require confirmation IQ statistics"
+                )
+        elif any(value is None for value in endpoint) or self.confirm_stats.shape != (
+            2,
+        ):
+            raise ValueError(
+                "Confirmation requires all endpoint coordinates and g/e statistics"
+            )
+
+    @property
+    def points(self) -> NDArray[np.float64]:
+        """Stack search points in history order as (MHz, signed gain, µs) rows."""
+        return np.column_stack((self.freqs, self.gains, self.lengths))
+
+    @property
+    def confirm_point(self) -> NDArray[np.float64] | None:
+        """Return the same three endpoint coordinates, or None before selection."""
+        if self.confirm_freq is None:
+            return None
+        return np.array(
+            (self.confirm_freq, self.confirm_gain, self.confirm_length),
+            dtype=np.float64,
+        )
 
 
 _POINT_AXIS = VariableAxisSpec.generated_arange(label="Search point", unit="")
@@ -190,56 +263,42 @@ _COORDINATES = (
 )
 
 
+_LABBER_CHANNELS = ("point_freq", "point_gain", "point_length", "iterations")
+
+
 def _coordinate_variables() -> tuple[VariableSpec, ...]:
     return tuple(
         VariableSpec(
             variable=f"point_{name}",
             axes=(_POINT_AXIS,),
-            z=VariableZSpec(
-                "points", label=label, unit=unit, scale=scale, index=i, index_axis=1
-            ),
+            z=VariableZSpec(f"{name}s", label=label, unit=unit, scale=scale),
         )
-        for i, (name, label, unit, scale) in enumerate(_COORDINATES)
+        for name, label, unit, scale in _COORDINATES
     )
 
 
 def _build_result(data: GroupedLoadData[AutoOptCfg]) -> AutoOptResult:
-    coordinates = [
-        data.variable(f"confirm_{name}").z.item()
-        for name, *_ in _COORDINATES
-        if DataVariable(f"confirm_{name}") in data.variables
-    ]
-    sums = data.variables.get(DataVariable("confirm_ge_sums"))
+    def endpoint(name: str) -> float | None:
+        value = data.variables.get(DataVariable(f"confirm_{name}"))
+        return None if value is None else value.z.item()
+
+    confirmation = data.variables.get(DataVariable("confirm_ge_sums"))
     return AutoOptResult(
-        points=np.column_stack(
-            [data.variable(f"point_{name}").z for name, *_ in _COORDINATES]
-        ),
+        freqs=data.variable("point_freq").z,
+        gains=data.variable("point_gain").z,
+        lengths=data.variable("point_length").z,
         iterations=data.variable("iterations").z,
-        ge_sums=data.variable("ge_sums").z,
-        confirm_point=np.array(coordinates) if coordinates else None,
-        confirm_ge_sums=None if sums is None else sums.z,
+        stats=ReadoutStats(data.variable("ge_sums").z),
         coarse=data.variable("coarse").z,
         rounds=data.variable("rounds").z,
+        confirm_freq=endpoint("freq"),
+        confirm_gain=endpoint("gain"),
+        confirm_length=endpoint("length"),
+        confirm_stats=None if confirmation is None else ReadoutStats(confirmation.z),
     )
 
 
-def _validate_result(result: AutoOptResult) -> None:
-    n = len(result.points)
-    if (
-        result.points.shape != (n, 3)
-        or result.iterations.shape != (n,)
-        or result.ge_sums.shape != (n, 2, 10)
-    ):
-        raise ValueError(
-            "Expected points (n, 3), iterations (n,) and ge_sums (n, 2, 10)"
-        )
-    if (result.confirm_point is None) != (result.confirm_ge_sums is None):
-        raise ValueError("Confirmation requires both coordinates and IQ sums")
-    if result.confirm_point is not None and result.confirm_point.shape != (3,):
-        raise ValueError("Confirmation requires all three endpoint coordinates")
-
-
-RO_AUTO_GROUPED_AXES_SPEC = GroupedAxesSpec(
+_NATIVE_V3 = GroupedAxesSpec(
     variables=(
         *_coordinate_variables(),
         VariableSpec(
@@ -250,7 +309,7 @@ RO_AUTO_GROUPED_AXES_SPEC = GroupedAxesSpec(
         VariableSpec(
             variable="ge_sums",
             axes=(_SUM_AXIS, _GE_AXIS, _POINT_AXIS),
-            z=VariableZSpec("ge_sums", label="Cubic IQ sums", unit=""),
+            z=VariableZSpec("stats.sums", label="Cubic IQ sums", unit=""),
         ),
         *(
             VariableSpec(
@@ -258,21 +317,20 @@ RO_AUTO_GROUPED_AXES_SPEC = GroupedAxesSpec(
                 required=False,
                 axes=(),
                 z=VariableZSpec(
-                    "confirm_point",
+                    f"confirm_{name}",
                     label=f"Endpoint {label.lower()}",
                     unit=unit,
                     scale=scale,
-                    index=i,
                 ),
             )
-            for i, (name, label, unit, scale) in enumerate(_COORDINATES)
+            for name, label, unit, scale in _COORDINATES
         ),
         VariableSpec(
             variable="confirm_ge_sums",
             required=False,
             axes=(_SUM_AXIS, _GE_AXIS),
             z=VariableZSpec(
-                "confirm_ge_sums", label="Confirmation cubic IQ sums", unit=""
+                "confirm_stats.sums", label="Confirmation cubic IQ sums", unit=""
             ),
         ),
         VariableSpec(
@@ -300,6 +358,14 @@ RO_AUTO_GROUPED_AXES_SPEC = GroupedAxesSpec(
     cfg_schema_version="4.0",
     tag="twotone/ge/ro_optimize/auto",
     result_builder=_build_result,
-    result_validator=_validate_result,
-    labber_variables=("point_freq", "point_gain", "point_length", "iterations"),
+    labber_variables=_LABBER_CHANNELS,
+)
+
+RO_AUTO_RUN_SPEC = RunSpec(
+    tag="twotone/ge/ro_optimize/auto",
+    result_type=AutoOptResult,
+    cfg_type=AutoOptCfg,
+    cfg_schema_version="4.0",
+    labber_variables=_LABBER_CHANNELS,
+    native_v3=_NATIVE_V3,
 )

@@ -646,7 +646,7 @@ async def calibrate_readout(
     save_native(
         outcome,
         scope.dir / "readout.h5",
-        spec=FreqGainExp.AXES_SPEC,
+        spec=FreqGainExp.RUN_SPEC,
         snapshot=env.snapshot,
         identity=scope.identity,
         completion="stopped" if outcome.facts.stopped else "complete",

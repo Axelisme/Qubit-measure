@@ -11,36 +11,71 @@ from numpy.typing import NDArray
 from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.datafile import Axis, Variable
+from zcu_tools.experiment import (
+    AxesSpec,
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
+from zcu_tools.experiment.v2.runtime import run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_as_signal
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    IQ,
     Pulse,
     PulseReadout,
     Readout,
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
     sweep2param,
 )
+from zcu_tools.program.v2.read_axes import product_sums
 from zcu_tools.utils.process import SmoothingOptions, SmoothMethod, smooth_signal1d
 
 from zcu_lab.v2.support import live_line
 
+from .._stats import ReadoutStats, check_score_source, readout_scores
+
 
 @dataclass(frozen=True)
-class FreqResult:
-    """Readout frequencies in MHz and moment-SNR scores (frequency,)."""
+class FreqResult(BaseResult):
+    """Sweep coordinates and either cubic g/e IQ statistics or historical SNR.
 
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.float64]
+    stats holds ordered g/e preparations at each setting. skew_penalty records
+    the weight used to project those moments to SNR. A score-only source has
+    saved_scores instead; loading it does not infer moments or a penalty.
+    """
+
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    saved_scores: Annotated[
+        NDArray[np.float64] | None, DataMeta("Signal", dims=("Frequency",), unit="a.u.")
+    ] = None
+    stats: Annotated[
+        ReadoutStats | None, DataMeta("IQ sums", dims=("Prepared State", "Frequency"))
+    ] = None
+    skew_penalty: Annotated[float | None, DataMeta("Skew penalty", dims=())] = None
+
+    def __post_init__(self) -> None:
+        check_score_source(self.stats, self.saved_scores, self.skew_penalty, ge_axis=0)
+
+    @property
+    def signals(self) -> NDArray[np.float64]:
+        """Return the SNR in sweep order, using the recorded penalty for cubic statistics."""
+        return readout_scores(
+            self.stats, self.saved_scores, self.skew_penalty, ge_axis=0
+        )
+
+
+def _labber_scores(result: FreqResult) -> dict[str, Variable]:
+    axes = (Axis("Frequency", "Hz", result.freqs * 1e6),)
+    return {"data": Variable(result.signals, axes, "a.u.")}
 
 
 @pydantic_dataclass(frozen=True)
@@ -127,14 +162,20 @@ class FreqCfg(ConfigBase):
 class FreqExp(Experiment[FreqResult, FreqCfg]):
     Options: ClassVar[type[FreqAnalyzeOptions]] = FreqAnalyzeOptions
 
-    # freq stores Hz on disk -> scale=1e6 (disk = memory * 1e6)
-    AXES_SPEC: ClassVar[AxesSpec[FreqResult, FreqCfg]] = AxesSpec(
-        axes=(AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.float64),
+    RUN_SPEC: ClassVar[RunSpec[FreqResult, FreqCfg]] = RunSpec(
+        tag="twotone/ge/ro_optimize/freq",
         result_type=FreqResult,
         cfg_type=FreqCfg,
         cfg_schema_version="3.0",
-        tag="twotone/ge/ro_optimize/freq",
+        labber_builder=_labber_scores,
+        native_v3=AxesSpec(
+            axes=(AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),),
+            z=AxesSpec.Z("saved_scores", label="Signal", unit="a.u.", dtype=np.float64),
+            result_type=FreqResult,
+            cfg_type=FreqCfg,
+            cfg_schema_version="3.0",
+            tag="twotone/ge/ro_optimize/freq",
+        ),
     )
 
     def run(
@@ -182,19 +223,20 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         ax.lines[0].set_marker("o")
 
         @context.plots.on_plot_thread
-        def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
+        def update(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
             """Refresh the measurement artists from the current acquired data."""
-            return line.set(freqs, np.abs(data))
+            score = snr_as_signal(sums, skew_penalty=cfg.skew_penalty)
+            return line.set(freqs, np.abs(score))
 
         fig.show()
-        signals_buffer = SignalBuffer(
-            (len(freqs),),
+        moments = SignalBuffer(
+            (2, len(freqs), 10),
             dtype=np.float64,
             on_update=update,
         )
 
         # 3. Compare pulse-off/on branches at each hardware-swept readout frequency.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(moments, scope=context.scope) as sched:
             freq_sweep = cfg.freq
             freq_param = sweep2param("freq", freq_sweep)
             cfg.readout.set_param("freq", freq_param)
@@ -217,21 +259,14 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
                 sched,
                 program,
                 soc,
-                reducer=shot_sums(program, [IQ("readout", order=3)]),
+                reducer=product_sums(program, ReadoutStats.axes),
                 rounds=cfg.rounds,
-                options=RunOptions(
-                    converter=lambda sums: snr_as_signal(
-                        sums,
-                        skew_penalty=cfg.skew_penalty,
-                    )
-                ),
                 **(acquire_kwargs or {}),
             )
 
-        # 4. Return the moment-derived score; raw shots and IQ moments are not retained.
-        signals = signals_buffer.array
-
-        return FreqResult(freqs, signals)
+        return FreqResult(
+            freqs, stats=ReadoutStats(moments.array), skew_penalty=cfg.skew_penalty
+        )
 
     def analyze(
         self,

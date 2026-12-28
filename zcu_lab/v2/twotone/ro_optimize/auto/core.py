@@ -12,7 +12,7 @@ from matplotlib.artist import Artist
 from matplotlib.layout_engine import PlaceHolderLayoutEngine
 from numpy.typing import NDArray
 from zcu_tools.analysis.readout_search import ReadoutSearch
-from zcu_tools.experiment import Experiment, GroupedAxesSpec
+from zcu_tools.experiment import Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import (
@@ -24,13 +24,12 @@ from zcu_tools.experiment.v2.runtime import (
 from zcu_tools.experiment.v2.utils.snr import snr_as_signal
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    IQ,
     Pulse,
     Readout,
     Reset,
     TimelineBuilder,
-    shot_sums,
 )
+from zcu_tools.program.v2.read_axes import product_sums
 
 from zcu_lab.v2.support.auto_search import (
     AutoSearchAnalysis,
@@ -45,6 +44,7 @@ from zcu_lab.v2.support.auto_search import (
 )
 from zcu_lab.v2.support.readout_tuning import resized_pulse_length
 
+from .._stats import ReadoutStats
 from . import data
 
 
@@ -69,9 +69,11 @@ def _history_view(
         result,
         kind="ge_snr",
         space=search_space(cfg.freq, cfg.gain, cfg.length, cfg.kappa),
-        scores=_snr(result.ge_sums),
+        scores=_snr(result.stats.readout.sums),
         confirmation=SearchConfirmation(
-            result.confirm_ge_sums, _snr, _ln_sigma(cfg.confirm_reps)
+            None if result.confirm_stats is None else result.confirm_stats.readout.sums,
+            _snr,
+            _ln_sigma(cfg.confirm_reps),
         ),
         max_iterations=cfg.max_iterations,
     )
@@ -184,7 +186,7 @@ def _measure_length(
             sched,
             program,
             context.soc,
-            reducer=shot_sums(program, [IQ("readout", order=3)]),
+            reducer=product_sums(program, ReadoutStats.axes),
             rounds=1,
             options=RunOptions(on_stop=mark_stopped),
             **acquire_kwargs,
@@ -195,8 +197,8 @@ def _measure_length(
 class AutoOptExp(Experiment[data.AutoOptResult, data.AutoOptCfg]):
     """Optimize frequency, signed gain and ADC window for g/e SNR."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[data.AutoOptResult, data.AutoOptCfg]] = (
-        data.RO_AUTO_GROUPED_AXES_SPEC
+    RUN_SPEC: ClassVar[RunSpec[data.AutoOptResult, data.AutoOptCfg]] = (
+        data.RO_AUTO_RUN_SPEC
     )
 
     def run(
@@ -229,13 +231,13 @@ class AutoOptExp(Experiment[data.AutoOptResult, data.AutoOptCfg]):
         )
         options = acquire_kwargs if acquire_kwargs is not None else {}
         result = data.AutoOptResult(
-            np.empty((0, 3)),
-            np.empty(0, dtype=np.int64),
-            np.empty((0, 2, 10)),
-            None,
-            None,
-            np.full(6, np.nan),
-            np.empty((0, 24)),
+            freqs=np.empty(0),
+            gains=np.empty(0),
+            lengths=np.empty(0),
+            iterations=np.empty(0, dtype=np.int64),
+            stats=ReadoutStats(np.empty((0, 2, 10))),
+            coarse=np.full(6, np.nan),
+            rounds=np.empty((0, 24)),
         )
         # 2. Measure g/e grids and advance only after a full batch.
         update = _figure(context.plots, "measurement")
@@ -309,30 +311,27 @@ def _run_batch(
         )
         if sums is None:
             return result, True
-        result = data.AutoOptResult(
-            points=np.concatenate((result.points, measuring)),
+        result = replace(
+            result,
+            freqs=np.concatenate((result.freqs, measuring[:, 0])),
+            gains=np.concatenate((result.gains, measuring[:, 1])),
+            lengths=np.concatenate((result.lengths, measuring[:, 2])),
             iterations=np.concatenate(
                 (result.iterations, np.full(len(measuring), iteration, dtype=np.int64))
             ),
-            ge_sums=np.concatenate((result.ge_sums, sums.reshape(-1, 2, 10))),
-            confirm_point=None,
-            confirm_ge_sums=None,
-            coarse=result.coarse,
-            rounds=result.rounds,
+            stats=ReadoutStats(
+                np.concatenate((result.stats.sums, sums.reshape(-1, 2, 10)))
+            ),
         )
-    search.tell(np.log(_snr(result.ge_sums[start:])))
+    search.tell(np.log(_snr(result.stats.readout.sums[start:])))
     snapshot = search.result
     if snapshot.coarse is None:
         raise RuntimeError("A completed batch must have a coarse decision")
     return (
-        data.AutoOptResult(
-            result.points,
-            result.iterations,
-            result.ge_sums,
-            None,
-            None,
-            snapshot.coarse.as_row(),
-            np.array([row.as_row() for row in snapshot.rounds]).reshape(-1, 24),
+        replace(
+            result,
+            coarse=snapshot.coarse.as_row(),
+            rounds=np.array([row.as_row() for row in snapshot.rounds]).reshape(-1, 24),
         ),
         False,
     )
@@ -347,7 +346,11 @@ def _with_confirmation(
     options: dict[str, Any],
 ) -> data.AutoOptResult:
     pending = replace(
-        result, confirm_point=point, confirm_ge_sums=np.full((2, 10), np.nan)
+        result,
+        confirm_freq=float(point[0]),
+        confirm_gain=float(point[1]),
+        confirm_length=float(point[2]),
+        confirm_stats=ReadoutStats(np.full((2, 10), np.nan)),
     )
     if context.scope.stop.is_set():
         return pending
@@ -359,4 +362,6 @@ def _with_confirmation(
         reps=cfg.confirm_reps,
         acquire_kwargs=options,
     )
-    return pending if sums is None else replace(pending, confirm_ge_sums=sums)
+    return (
+        pending if sums is None else replace(pending, confirm_stats=ReadoutStats(sums))
+    )
