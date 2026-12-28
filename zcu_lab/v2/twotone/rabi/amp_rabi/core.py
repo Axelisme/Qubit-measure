@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Annotated, ClassVar
+from typing import Annotated, ClassVar, Self
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -14,33 +14,18 @@ from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.analysis.fitting import FitQuality, cosfunc, fit_rabi
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
-from zcu_tools.experiment import (
-    Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
-    config,
-)
+from zcu_tools.datafile import Axis, DataArray, Variable
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec, config
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.stats_data import decode_product_sums, encode_product_sums
 from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
 from zcu_tools.plotting.plots import Plots
-from zcu_tools.program.v2 import (
-    IQ,
-    Pulse,
-    Readout,
-    Reset,
-    SweepCfg,
-    TimelineBuilder,
-    shot_sums,
-    split_sums,
-)
+from zcu_tools.program.v2 import Pulse, Readout, Reset, SweepCfg, TimelineBuilder
+from zcu_tools.program.v2.read_axes import IQ, IQStats, ProductSums, product_sums
 from zcu_tools.utils.process import find_rotate_angle
 
 from zcu_lab.v2.support import live_errorbar
@@ -49,18 +34,41 @@ _PULSE_GAIN_LABEL = "Pulse gain (a.u.)"
 _IQ_PROJECTION_LABEL = "IQ projection (a.u.)"
 
 
-@dataclass(frozen=True)
-class AmpRabiResult:
-    """One-dimensional drive gains and offset-corrected mean complex IQ.
+class AmpRabiStats(ProductSums):
+    """Second-order, offset-corrected statistics of one integrated readout."""
 
-    iq_moments, when available, has shape (Ngain, 6) with columns
-    [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²] of retained shots in the same offset-corrected
-    frame. None denotes a mean-only result.
+    iq = IQ("readout")
+
+
+_IQ_SUMS_META = DataMeta("IQ sums", dims=("Gain",))
+
+
+@dataclass(frozen=True)
+class AmpRabiResult(BaseResult):
+    """Drive gains (DAC full-scale fractions) and retained-shot IQ sums.
+
+    amps has shape (Ngain,); sums has shape (Ngain, 6) in the offset-corrected
+    IQ frame, with all-NaN rows for unmeasured gains. Read the mean and moments
+    from stats.iq; there is no separately stored mean.
     """
 
-    amps: NDArray[np.float64]
-    signals: NDArray[np.complex128]
-    iq_moments: NDArray[np.float64] | None = None
+    amps: Annotated[NDArray[np.float64], DataMeta("Gain")]
+    sums: NDArray[np.float64]
+
+    @property
+    def stats(self) -> AmpRabiStats:
+        """Interpret the original sums without copying or trimming gains."""
+        return AmpRabiStats(self.sums)
+
+    def save(self) -> dict[str, DataArray]:
+        """Encode the gain coordinate, IQ sums and ordered moment labels."""
+        return {**super().save(), **encode_product_sums(self.stats, _IQ_SUMS_META)}
+
+    @classmethod
+    def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
+        """Restore gains and sums, rejecting incompatible dimensions or labels."""
+        stats = decode_product_sums(data, AmpRabiStats, _IQ_SUMS_META)
+        return super().load(data, sums=stats.sums, **custom_fields)
 
 
 @validated_dataclass(frozen=True)
@@ -106,23 +114,19 @@ def rabi_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
     return _project_real(signals, _rabi_rotation(signals))
 
 
-def _mean_iq(moments: NDArray[np.float64]) -> NDArray[np.complex128]:
-    """Decode the mean complex IQ per gain from cumulative six-column shot sums."""
-    return split_sums(moments)[1]
-
-
-def _contrast_with_sem(
-    signals: NDArray[np.complex128], moments: NDArray[np.float64]
+def rabi_contrast_with_sem(
+    iq: IQStats,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Return projected mean IQ and SEM from the matching six-column shot sums.
+    """Return projected mean IQ and shot SEM along the same direction.
 
-    Both use the same direction (I when the rotation is undefined). Points
-    with fewer than two shots or missing sums have NaN SEM. Invalid moments
-    raise ValueError. Neither array is changed.
+    The input is a one-dimensional gain trace of second-order IQ statistics.
+    Use I when rotation is undefined. Points with fewer than two shots or
+    missing sums have NaN SEM. Invalid moments raise ValueError.
     """
-    rotation = _rabi_rotation(signals)
+    mean = iq.mean
+    rotation = _rabi_rotation(mean)
     direction = (1.0, 0.0) if rotation is None else (rotation.real, -rotation.imag)
-    return _project_real(signals, rotation), iq_shot_sem(moments, direction=direction)
+    return _project_real(mean, rotation), iq_shot_sem(iq.sums, direction=direction)
 
 
 class AmpRabiCfg(ConfigBase):
@@ -176,59 +180,21 @@ class AmpRabiCfg(ConfigBase):
     ]
 
 
-_GAIN_AXIS = VariableAxisSpec(field_name="amps", label="Gain", unit="")
-_MOMENT_COLUMNS = (0, 1, 2, 3, 4, 5)
-
-
-def _build_result(data: GroupedLoadData[AmpRabiCfg]) -> AmpRabiResult:
-    """Restore mean IQ with optional moments from the loaded native variables.
-
-    Reuse the loaded arrays. Present moments must share the mean's gain
-    coordinates and carry the declared column order, or raise ValueError.
-    """
-    signal = data.variable("data")
-    gains = signal.axes[0]
-    moments = data.variables.get(DataVariable("iq_moments"))
-    if moments is None:
-        return AmpRabiResult(gains, signal.z)
-    columns, moment_gains = moments.axes
-    if not np.array_equal(gains, moment_gains):
-        raise ValueError("/vars/iq_moments: Gain axis must equal /vars/data Gain axis")
-    if not np.array_equal(columns, _MOMENT_COLUMNS):
-        raise ValueError(
-            "/vars/iq_moments: Moment axis must contain columns 0 through 5"
-        )
-    return AmpRabiResult(gains, signal.z, moments.z)
+def _labber_curve(result: AmpRabiResult) -> Mapping[str, Variable]:
+    """Export a single complex mean IQ trace on the original gain coordinate."""
+    gain = Axis("Gain", "", result.amps)
+    return {"data": Variable(values=result.stats.iq.mean, axes=(gain,), unit="a.u.")}
 
 
 class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
     Options: ClassVar[type[AmpRabiAnalyzeOptions]] = AmpRabiAnalyzeOptions
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[AmpRabiResult, AmpRabiCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                "data",
-                (_GAIN_AXIS,),
-                VariableZSpec(
-                    "signals", label="Signal", unit="a.u.", dtype=np.complex128
-                ),
-            ),
-            VariableSpec(
-                "iq_moments",
-                (
-                    VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                    _GAIN_AXIS,
-                ),
-                VariableZSpec("iq_moments", label="IQ moments", unit=""),
-                required=False,
-            ),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[AmpRabiResult, AmpRabiCfg]] = RunSpec(
+        tag="twotone/ge/rabi_gain",
         result_type=AmpRabiResult,
         cfg_type=AmpRabiCfg,
         cfg_schema_version="3.0",
-        tag="twotone/ge/rabi_gain",
-        result_builder=_build_result,
-        labber_variables=("data",),
+        labber_builder=_labber_curve,
     )
 
     def run(
@@ -241,7 +207,7 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
 
         The configured readout must supply one integrated ADC read per shot without masking.
         Show projected IQ and shot SEM and, if configured, check early-stop SNR after completed rounds.
-        Return gains, offset-corrected mean IQ and the moments of those same shots.
+        Return quantized gains and offset-corrected IQ sums of retained shots.
         """
         # 1. Quantize drive gains for rotation-amplitude calibration.
         cfg = deepcopy(cfg)
@@ -264,31 +230,27 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
         viewer = live_errorbar(ax)
 
         @context.plots.on_plot_thread
-        def update(moments: NDArray[np.float64]) -> tuple[Artist, ...]:
+        def update(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
             """Update the live trace and shot SEM; return changed artists."""
-            contrast, sem = _contrast_with_sem(_mean_iq(moments), moments)
+            contrast, sem = rabi_contrast_with_sem(AmpRabiStats(sums).iq)
             return viewer.set(gains, contrast, sem)
 
         fig.show()
-        moments_buffer = SignalBuffer(
-            (len(gains), len(_MOMENT_COLUMNS)), dtype=np.float64, on_update=update
-        )
 
         # 3. Keep pulse duration fixed while the FPGA sweeps its rotation amplitude.
-        with Schedule(moments_buffer, scope=context.scope) as sched:
-            builder = TimelineBuilder(
-                soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
-            )
-            gain_sweep = cfg.gain
-            gain_param = builder.add_sweep("gain", gain_sweep)
-
-            if cfg.reset is not None:
-                builder.emit(cfg.reset.build("reset"))
-            builder.emit(Pulse("init_pulse", cfg.init_pulse))
-            builder.emit(Pulse("qub_pulse", cfg.qub_pulse, gain=gain_param))
-            builder.emit(Readout("readout", cfg.readout))
-            prog = builder.build()
-            reducer = shot_sums(prog, (IQ("readout", offset_corrected=True),))
+        builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
+        gain_param = builder.add_sweep("gain", cfg.gain)
+        if cfg.reset is not None:
+            builder.emit(cfg.reset.build("reset"))
+        builder.emit(Pulse("init_pulse", cfg.init_pulse))
+        builder.emit(Pulse("qub_pulse", cfg.qub_pulse, gain=gain_param))
+        builder.emit(Readout("readout", cfg.readout))
+        prog = builder.build()
+        reducer = product_sums(prog, AmpRabiStats.axes)
+        buffer = SignalBuffer(
+            (len(gains), *reducer.feature_shape), dtype=np.float64, on_update=update
+        )
+        with Schedule(buffer, scope=context.scope) as sched:
             run_acquire_reduced(
                 sched,
                 prog,
@@ -297,15 +259,14 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
                 rounds=cfg.rounds,
                 options=RunOptions(
                     stop_condition=snr_checker(
-                        moments_buffer.at(),
+                        buffer.at(),
                         cfg.earlystop_snr,
-                        lambda moments: rabi_signal2real(_mean_iq(moments)),
+                        lambda sums: rabi_signal2real(AmpRabiStats(sums).iq.mean),
                     ),
                 ),
             )
 
-        moments = moments_buffer.array
-        return AmpRabiResult(amps=gains, signals=_mean_iq(moments), iq_moments=moments)
+        return AmpRabiResult(amps=gains, sums=buffer.array)
 
     def analyze(
         self,
@@ -318,24 +279,17 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
 
         Skip the first ``options.skip`` points and project IQ onto a real
         contrast axis. The point nearest zero gain fixes the phase to 0 or
-        180 degrees. If shot moments are present, plot the SEM along the same
-        axis; invalid statistics raise ValueError. The cosine fit is unchanged.
+        180 degrees. Plot the shot SEM along the same axis; invalid statistics
+        raise ValueError. Skipping points does not trim the source record.
         Publish ``fit`` and report fit quality; these are pulse amplitude
         calibrations, not gate fidelities. Source cfg may be None.
         """
         # 1. Calibrate pi and pi/2 gains from unskipped contrast using the near-zero-gain phase.
         result = source.result
 
-        gains, signals = result.amps, result.signals
-        gains = gains[options.skip :]
-        signals = signals[options.skip :]
-
-        if result.iq_moments is None:
-            real_signals, sem = rabi_signal2real(signals), None
-        else:
-            real_signals, sem = _contrast_with_sem(
-                signals, result.iq_moments[options.skip :]
-            )
+        kept = slice(options.skip, None)
+        gains = result.amps[kept]
+        real_signals, sem = rabi_contrast_with_sem(AmpRabiStats(result.sums[kept]).iq)
 
         zero_signal = real_signals[np.argmin(np.abs(gains))]
         if zero_signal > 0.5 * (np.max(real_signals) + np.min(real_signals)):
@@ -352,17 +306,14 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
             num="fit", figsize=config.figsize, layout="constrained"
         )
 
-        if sem is None:
-            ax.plot(gains, real_signals, ".", label="Measured", markersize=5)
-        else:
-            ax.errorbar(
-                gains,
-                real_signals,
-                yerr=sem,
-                label="Measured ± shot SEM",
-                fmt=".",
-                markersize=5,
-            )
+        ax.errorbar(
+            gains,
+            real_signals,
+            yerr=sem,
+            label="Measured ± shot SEM",
+            fmt=".",
+            markersize=5,
+        )
         fit_gains = np.linspace(gains.min(), gains.max(), 200)
         r2 = fit.quality.r2
         fit_label = "Fit (R² unavailable)" if r2 is None else f"Fit (R² = {r2:.3f})"

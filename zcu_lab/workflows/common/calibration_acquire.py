@@ -29,11 +29,17 @@ from zcu_tools.program.v2 import (
     shot_sums,
     sweep2param,
 )
+from zcu_tools.program.v2.read_axes import product_sums
 from zcu_tools.utils.process import minus_background, rotate2real
 
-from zcu_lab.v2.support import live_heatmap, live_line
+from zcu_lab.v2.support import live_errorbar, live_heatmap, live_line
 from zcu_lab.v2.twotone.freq.core import FreqCfg, FreqResult
-from zcu_lab.v2.twotone.rabi.amp_rabi.core import AmpRabiCfg, AmpRabiResult
+from zcu_lab.v2.twotone.rabi.amp_rabi.core import (
+    AmpRabiCfg,
+    AmpRabiResult,
+    AmpRabiStats,
+    rabi_contrast_with_sem,
+)
 from zcu_lab.v2.twotone.rabi.len_rabi.core import LenRabiCfg, LenRabiResult
 from zcu_lab.v2.twotone.ro_optimize.freq_gain.core import FreqGainCfg, FreqGainResult
 
@@ -277,10 +283,10 @@ def run_amp_rabi(
     """Measure Rabi oscillations versus qubit drive gain at fixed duration.
 
     Reset, apply the optional init pulse, play the gain-swept qubit
-    pulse, then read out. Return gains and mean complex IQ; subsequent
-    analysis uses the oscillation period to infer pi and pi/2 gains.
-    retry retries transient acquisition failures; earlystop_snr stops
-    averaging at completed-round boundaries. None disables SNR early stop.
+    pulse, then read out. Return quantized gains and offset-corrected shot
+    sums; analysis reads mean IQ from those sums. retry sets the transient
+    acquisition retry count. earlystop_snr checks completed rounds and is
+    disabled when None.
     """
     # Prepare the hardware gain grid and display the mean IQ projection.
     cfg = deepcopy(cfg)
@@ -293,47 +299,49 @@ def run_amp_rabi(
     )
 
     fig, ax = context.plots.subplots(num="measurement")
-    ax.set(xlabel="Pulse gain", ylabel="Amplitude")
+    ax.set(xlabel="Pulse gain (a.u.)", ylabel="IQ projection (a.u.)")
     ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
     ax.grid()
-    viewer = live_line(ax)
+    viewer = live_errorbar(ax)
 
     @context.plots.on_plot_thread
-    def update(data):
-        return viewer.set(gains, rabi_signal2real(data))
+    def update(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
+        contrast, sem = rabi_contrast_with_sem(AmpRabiStats(sums).iq)
+        return viewer.set(gains, contrast, sem)
 
     fig.show()
-    signals_buffer = SignalBuffer(
-        (len(gains),),
-        on_update=update,
-    )
 
     # Keep pulse duration fixed while the FPGA sweeps its rotation amplitude.
-    with Schedule(signals_buffer, scope=context.scope) as sched:
-        builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
-        gain_sweep = cfg.gain
-        gain_param = builder.add_sweep("gain", gain_sweep)
-
-        if cfg.reset is not None:
-            builder.emit(cfg.reset.build("reset"))
-        builder.emit(Pulse("init_pulse", cfg.init_pulse))
-        builder.emit(Pulse("qub_pulse", cfg.qub_pulse, gain=gain_param))
-        builder.emit(Readout("readout", cfg.readout))
-        prog = builder.build()
-        run_acquire(
+    builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
+    gain_param = builder.add_sweep("gain", cfg.gain)
+    if cfg.reset is not None:
+        builder.emit(cfg.reset.build("reset"))
+    builder.emit(Pulse("init_pulse", cfg.init_pulse))
+    builder.emit(Pulse("qub_pulse", cfg.qub_pulse, gain=gain_param))
+    builder.emit(Readout("readout", cfg.readout))
+    prog = builder.build()
+    reducer = product_sums(prog, AmpRabiStats.axes)
+    buffer = SignalBuffer(
+        (len(gains), *reducer.feature_shape), dtype=np.float64, on_update=update
+    )
+    with Schedule(buffer, scope=context.scope) as sched:
+        run_acquire_reduced(
             sched,
             prog,
             soc,
+            reducer=reducer,
             rounds=cfg.rounds,
             options=RunOptions(
                 retry=retry,
                 stop_condition=snr_checker(
-                    signals_buffer.at(), cfg.earlystop_snr, rabi_signal2real
+                    buffer.at(),
+                    cfg.earlystop_snr,
+                    lambda sums: rabi_signal2real(AmpRabiStats(sums).iq.mean),
                 ),
             ),
         )
 
-    return AmpRabiResult(amps=gains, signals=signals_buffer.array)
+    return AmpRabiResult(amps=gains, sums=buffer.array)
 
 
 def run_freq_gain(

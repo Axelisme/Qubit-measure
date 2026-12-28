@@ -226,7 +226,7 @@ Schedule acquisition 的 retry 與 data-driven early stop 只寫日誌，不在�
 Workflow 以 `run_core(iteration, acquire, cfg)` 呼叫自己組 program 的同步取數函式。
 返回 Completed 後呼既有 exact-path native writer，fit 拒絕仍保存 raw。
 Retry 從 workflow settings 以 `functools.partial` 綁入 acquire。
-Cfg／Result 型別與[保存宣告](README.md)沿用 core，workflow 不實例化 core Exp。
+Cfg／Result 型別與[保存宣告](README.md)沿用 core，workflow 不實例化 core Exp。Gain Amp Rabi 獨立取數，從同批校正 IQ 總和推導平均，`amp-rabi.h5` 沿用 `AmpRabiExp.RUN_SPEC` 保存，不另存平均。
 Point 引用是相對該目錄的 filename，不保證檔案完整或仍存在。Stop 可能留下未提交檔案。
 Writer 收 `Completed[RunRecord]`，從 value 取得 cfg/result，從 facts 取得 acquisition 時間，從 record.metadata 保留 device snapshot。
 Caller 顯式傳入 completion、`env.identity` 與歷史 `RunSnapshot`。Saver 合併既有 `RunMetadata` 到 record.metadata，保留裝置快照與作者欄位，不捕捉新事實。

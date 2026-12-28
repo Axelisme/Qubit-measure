@@ -319,7 +319,7 @@ Mux Len Rabi 同 point loop 中每個參與者有自己的 length 表。
 ### 用 run_acquire* 寫入與停止
 
 SignalBuffer 接完整 array 的 on_update，Schedule 接 scope=context.scope 並把轉換資料寫入 slot。
-一維接線見 [`AmpRabiExp.run`](twotone/rabi/amp_rabi/core.py)。它把同一份校正 IQ 矩用於 live update、SNR 停止條件和最終結果。
+一維接線見 [`AmpRabiExp.run`](twotone/rabi/amp_rabi/core.py)。`AmpRabiStats.axes` 宣告讀出，reducer 的 `feature_shape` 配置 buffer。Live 與早停從同一份校正 IQ 總和推導平均，`AmpRabiResult.stats.iq.mean` 在 Run 與 Load 後也從總和讀取。
 Buffer、retry、partial 與 lifecycle 見 [runtime README](../../lib/zcu_tools/experiment/v2/runtime/README.md)。
 `run_acquire`、`run_acquire_reduced`、`run_acquire_decimated` 三個 slot 入口用 RunOptions(converter=...) 轉形狀或算 conditional mean。
 `run_acquire_reduced` 收 reducer。例如要 IQ 二階矩時，先 build，再用 `shot_sums(prog, [IQ("terminal")])`，將 `[N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]` 寫入 float64 slot。

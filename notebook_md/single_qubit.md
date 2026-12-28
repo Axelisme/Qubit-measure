@@ -1331,7 +1331,7 @@ ml.register_module(
 
 ## Amplitude Rabi
 
-Use 1.01 times the length-calibrated π pulse for the cosine envelope. The gain sweep retains its signed endpoints.
+Use 1.01 times the length-calibrated π pulse for the cosine envelope. The gain sweep retains its signed endpoints. Native saves the full sweep and shot sums. Read mean IQ from `result.stats.iq.mean`; skipping points in analysis does not trim the saved sweep.
 
 ```python
 from zcu_lab.v2.twotone.rabi.amp_rabi.core import AmpRabiCfg, AmpRabiExp
@@ -1353,6 +1353,7 @@ amp_rabi_run = amp_rabi_exp.run(cfg)
 ```
 
 ```python
+mean_iq = amp_rabi_run.result.stats.iq.mean
 amp_rabi_fit = amp_rabi_exp.analyze(AmpRabiExp.Options(skip=1), source=amp_rabi_run)
 amp_rabi_saved = amp_rabi_exp.save_run(
     save_point, source=amp_rabi_run, figures=amp_rabi_fit.figures,
