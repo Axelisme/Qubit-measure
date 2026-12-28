@@ -88,7 +88,7 @@ def _summary_lines(source: ConstructivePhaseRun) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=ConstructivePhaseExp.AXES_SPEC,
+    spec=ConstructivePhaseExp.RUN_SPEC,
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

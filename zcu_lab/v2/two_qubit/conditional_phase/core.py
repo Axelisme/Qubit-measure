@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, ClassVar, Literal, Self
 
 import numpy as np
@@ -16,10 +17,13 @@ from pydantic import Field, model_validator
 from qick import QickConfig
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
     ReadoutClassesSpec,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -62,6 +66,7 @@ from .._conditional_phase import (
     wrapped_phase_plot_data,
 )
 from .._idle_ramsey import target_contrast
+from .._phase_persistence import phase_labber_variables
 from .._readout import MuxResetCfg, PairStats, select_pair_tones
 
 _FIGURE_SIZE = (12, 9)
@@ -79,7 +84,7 @@ _TRAIN_STYLES = (
 
 
 @dataclass(frozen=True)
-class ConditionalPhaseResult:
+class ConditionalPhaseResult(BaseResult):
     """Summed counts with branch × quadrature × n × frequency leading axes.
 
     Fixed spectator states [0,1] denote I/Xπ; quadratures [0,1] denote X/Y.
@@ -87,9 +92,25 @@ class ConditionalPhaseResult:
     Rounds add without averaging. Unmeasured points remain NaN.
     """
 
-    gate_counts: NDArray[np.int64]
-    frequencies: NDArray[np.float64]
-    stats: PairStats
+    gate_counts: Annotated[NDArray[np.int64], DataMeta("CZ gate count")]
+    frequencies: Annotated[
+        NDArray[np.float64], DataMeta("Common CZ frequency", unit="MHz")
+    ]
+    stats: Annotated[
+        PairStats,
+        DataMeta(
+            "Class counts",
+            dims=(
+                "Spectator preparation",
+                "Projection",
+                "CZ gate count",
+                "Common CZ frequency",
+                "Terminal Qubit1",
+                "Terminal Qubit2",
+            ),
+            unit="count",
+        ),
+    ]
 
 
 class ConditionalPhaseCfg(ConfigBase):
@@ -452,12 +473,8 @@ def _draw_analysis(
     fig.legend(loc="outside lower center", ncols=4)
 
 
-class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg]):
-    """Scan the common CZ frequency and compare the target's phase per CZ."""
-
-    AXES_SPEC: ClassVar[
-        GroupedAxesSpec[ConditionalPhaseResult, ConditionalPhaseCfg]
-    ] = GroupedAxesSpec(
+_NATIVE_V3: GroupedAxesSpec[ConditionalPhaseResult, ConditionalPhaseCfg] = (
+    GroupedAxesSpec(
         variables=(
             VariableSpec(
                 variable="sums",
@@ -504,6 +521,20 @@ class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg
         cfg_schema_version="9.2",
         tag="two_qubit/conditional_phase",
         result_builder=restore_result,
+    )
+)
+
+
+class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg]):
+    """Scan the common CZ frequency and compare the target's phase per CZ."""
+
+    RUN_SPEC: ClassVar[RunSpec[ConditionalPhaseResult, ConditionalPhaseCfg]] = RunSpec(
+        tag="two_qubit/conditional_phase",
+        result_type=ConditionalPhaseResult,
+        cfg_type=ConditionalPhaseCfg,
+        cfg_schema_version="9.2",
+        native_v3=_NATIVE_V3,
+        labber_builder=partial(phase_labber_variables, _NATIVE_V3),
     )
 
     def run(
