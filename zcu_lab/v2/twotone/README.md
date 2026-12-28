@@ -112,6 +112,9 @@ ADC window 設為 `best_ro_length`。Waveform length 比 ADC window 長 0.03 µs
 Grouped CPMG variables 是 lengths／signals，axes 是 Time Index、Number of Pi，lengths 在盤上為 s、記憶體為 us。
 RO auto-optimize variables 是 readout_freq／readout_gain／readout_length／snr。
 
+Single-tone 與 dual-tone reset 的頻率掃描、dual-tone gain 掃描仍只取平均 IQ。雙音圖的陣列第一維對應 tone 1，第二維對應 tone 2；兩軸等長時也不互換。Dual-tone freq 的 host 掃描和全硬體掃描都保存同一軸序。
+兩種長度掃描保存結尾讀出的具名 IQ 總和，從同批 shots 算平均與投影的 shot SEM。只有平均的舊檔仍可 Load 和畫圖，不補造發數、矩或誤差棒。五個入口的 Native 欄位與 Labber 匯出見[單音與雙音 reset 保存格式](../../../docs/storage-format-history/2026-12-29-reset-single-dual-tone-native-v4.md)。
+
 Bath reset freq/gain 的平均 IQ 軸序是 `(π/2 相位偏移, gain, frequency)`，相位是對 cfg 中 π/2 相位的四個相對偏移。Bath length 的軸序是 `(length, π/2 相位)`，四個相位為絕對角度。Bath phase 保存量化後的絕對相位掃描。
 Flux gain/length 依 `(reset 前 π, reset 後 π, 掃描點)` 排列，兩條開關都依未施加、施加排序。Rabi check 依 `(reset 對照分支, gain)` 排列。
 Bath freq/gain 仍只取平均。其他五個入口將同發 IQ 總和存為具名統計，從總和求平均；舊檔或 Bath length 早停點只有平均時，不補造矩。各入口的欄位及舊檔處理見 [Reset 存檔格式變更](../../../docs/storage-format-history/2026-12-29-reset-bath-flux-native-v4.md)。

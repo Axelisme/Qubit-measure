@@ -3,6 +3,7 @@ from __future__ import annotations
 import warnings
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, ClassVar
 
 import numpy as np
@@ -12,9 +13,12 @@ from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -27,29 +31,44 @@ from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    IQ,
     Pulse,
     Readout,
     Reset,
     SweepCfg,
     TimelineBuilder,
     TwoPulseReset,
-    shot_sums,
-    split_sums,
 )
+from zcu_tools.program.v2.read_axes import IQStats, product_sums
 
 from zcu_lab.v2.support import live_errorbar
+from zcu_lab.v2.twotone.reset._iq import (
+    ResetStats,
+    average_without_sums,
+    reset_labber_signal,
+    reset_mean,
+)
 from zcu_lab.v2.twotone.reset._projection import principal_iq_direction
 
 
 @dataclass(frozen=True)
-class LengthResult:
-    """Pulse1 lengths in us and mean complex IQ (length,)."""
+class LengthResult(BaseResult):
+    """Tone 1 lengths in us with same-shot sums or average-only IQ."""
 
-    lengths: NDArray[np.float64]
-    signals: NDArray[np.complex128]
-    # Per point: [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]; absent in mean-only files.
-    iq_moments: NDArray[np.float64] | None = None
+    lengths: Annotated[NDArray[np.float64], DataMeta("Length", unit="us")]
+    stats: Annotated[ResetStats | None, DataMeta("IQ sums", dims=("Length",))] = None
+    average: Annotated[
+        NDArray[np.complex128] | None,
+        DataMeta("Average IQ", dims=("Length",), unit="a.u."),
+    ] = None
+
+    def __post_init__(self) -> None:
+        if self.stats is None or self.average is not None:
+            reset_mean(self.stats, self.average)
+
+    @property
+    def signals(self) -> NDArray[np.complex128]:
+        """Mean complex IQ per duration, including any average-only points."""
+        return reset_mean(self.stats, self.average)
 
 
 def reset_length_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
@@ -137,7 +156,7 @@ def _restore(data: GroupedLoadData[LengthCfg]) -> LengthResult:
     mean = data.variable("data")
     moments = data.variables.get(DataVariable("iq_moments"))
     if moments is None:
-        return LengthResult(mean.axes[0], mean.z)
+        return LengthResult(mean.axes[0], average=mean.z)
     columns, scan = moments.axes
     if not np.array_equal(columns, _MOMENT_COLUMNS) or not np.array_equal(
         scan, mean.axes[0]
@@ -145,37 +164,43 @@ def _restore(data: GroupedLoadData[LengthCfg]) -> LengthResult:
         raise ValueError(
             "iq_moments axes do not match the stored scan and moment columns"
         )
-    return LengthResult(mean.axes[0], mean.z, moments.z)
+    stats = ResetStats(moments.z)
+    return LengthResult(mean.axes[0], stats, average_without_sums(stats, mean.z))
+
+
+_NATIVE_V3 = GroupedAxesSpec(
+    variables=(
+        VariableSpec(
+            "data",
+            (_SCAN_AXIS,),
+            VariableZSpec("average", label="Signal", unit="a.u.", dtype=np.complex128),
+        ),
+        VariableSpec(
+            "iq_moments",
+            (
+                VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
+                _SCAN_AXIS,
+            ),
+            VariableZSpec("stats.sums", label="IQ moments", unit=""),
+            required=False,
+        ),
+    ),
+    result_type=LengthResult,
+    cfg_type=LengthCfg,
+    cfg_schema_version="3.0",
+    tag="twotone/reset/dual_tone/length",
+    result_builder=_restore,
+)
 
 
 class LengthExp(Experiment[LengthResult, LengthCfg]):
-    # Length stores seconds on disk; Result holds us -> scale=1e-6
-    # ADR-0063: retain the historical mean variable and single-log Labber export.
-    AXES_SPEC: ClassVar[GroupedAxesSpec[LengthResult, LengthCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                "data",
-                (_SCAN_AXIS,),
-                VariableZSpec(
-                    "signals", label="Signal", unit="a.u.", dtype=np.complex128
-                ),
-            ),
-            VariableSpec(
-                "iq_moments",
-                (
-                    VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                    _SCAN_AXIS,
-                ),
-                VariableZSpec("iq_moments", label="IQ moments", unit=""),
-                required=False,
-            ),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[LengthResult, LengthCfg]] = RunSpec(
+        tag="twotone/reset/dual_tone/length",
         result_type=LengthResult,
         cfg_type=LengthCfg,
         cfg_schema_version="3.0",
-        tag="twotone/reset/dual_tone/length",
-        result_builder=_restore,
-        labber_variables=("data",),
+        native_v3=_NATIVE_V3,
+        labber_builder=partial(reset_labber_signal, _NATIVE_V3.variables[0]),
     )
 
     def run(self, cfg: LengthCfg, *, context: RunContext) -> LengthResult:
@@ -225,39 +250,36 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         @plots.on_plot_thread
         def update(moments: NDArray[np.float64]) -> tuple[Artist, ...]:
             """Update the matching point means and shot SEM from completed rounds."""
-            signals = split_sums(moments)[1]
+            signals = IQStats(moments).mean
             direction = principal_iq_direction(signals)
             contrast = direction[0] * signals.real + direction[1] * signals.imag
             sem = iq_shot_sem(moments, direction=direction)
             return viewer.set(lengths, contrast, sem)
 
         fig.show()
-        buffer = SignalBuffer(
-            (len(lengths), len(_MOMENT_COLUMNS)), dtype=np.float64, on_update=update
-        )
 
         # 3. Measure duration-dependent reset response while preserving the tone-length offset.
+        builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
+        length = builder.add_sweep("length", cfg.length)
+        tested_reset_cfg = deepcopy(cfg.tested_reset)
+        tested_reset_cfg.pulse1_cfg.set_param("length", length)
+        tested_reset_cfg.pulse2_cfg.set_param("length", length + length_diff)
+        if cfg.reset is not None:
+            builder.emit(Reset("reset", cfg.reset))
+        builder.emit(Pulse("init_pulse", cfg.init_pulse))
+        builder.delay_by_timeline()
+        builder.emit(TwoPulseReset("tested_reset", tested_reset_cfg))
+        builder.delay_by_timeline()
+        builder.emit(Readout("readout", cfg.readout))
+        program = builder.build()
+        reducer = product_sums(program, ResetStats.axes)
+        buffer = SignalBuffer(
+            (len(lengths), *reducer.feature_shape), dtype=np.float64, on_update=update
+        )
         with Schedule(buffer, scope=context.scope) as sched:
-            builder = TimelineBuilder(
-                soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
-            )
-            length = builder.add_sweep("length", cfg.length)
-            tested_reset_cfg = deepcopy(cfg.tested_reset)
-            tested_reset_cfg.pulse1_cfg.set_param("length", length)
-            tested_reset_cfg.pulse2_cfg.set_param("length", length + length_diff)
-            if cfg.reset is not None:
-                builder.emit(Reset("reset", cfg.reset))
-            builder.emit(Pulse("init_pulse", cfg.init_pulse))
-            builder.delay_by_timeline()
-            builder.emit(TwoPulseReset("tested_reset", tested_reset_cfg))
-            builder.delay_by_timeline()
-            builder.emit(Readout("readout", cfg.readout))
-            program = builder.build()
-            reducer = shot_sums(program, (IQ("readout", offset_corrected=True),))
             run_acquire_reduced(sched, program, soc, reducer=reducer, rounds=cfg.rounds)
 
-        moments = buffer.array
-        return LengthResult(lengths, split_sums(moments)[1], moments)
+        return LengthResult(lengths, stats=ResetStats(buffer.array))
 
     def analyze(
         self,
@@ -287,11 +309,12 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         # 2. Inspect reset contrast versus the common duration scan.
         fig, ax = plots.subplots(num="fit", figsize=config.figsize)
 
-        if result.iq_moments is None:
+        if result.stats is None:
             ax.plot(lens, real_signals, ".-", markersize=5)
         else:
             sem = iq_shot_sem(
-                result.iq_moments[val_mask], direction=principal_iq_direction(signals)
+                result.stats.readout.sums[val_mask],
+                direction=principal_iq_direction(signals),
             )
             ax.errorbar(lens, real_signals, yerr=sem, fmt=".-", markersize=5)
         ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
