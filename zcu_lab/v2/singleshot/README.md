@@ -62,7 +62,9 @@ MIST Freq／Power／PreFreq／FreqPower 的 Result 保存具名 g／e／Other �
 單 sweep 與二維 Ground／Excited／Other 面板發布為 measurement，Population 表示 counts 正規化的三態比例。
 Singleshot T1、固定 Tone 與 Gain／Freq Tone sweep 用 typed sampling，analyze 允許 cfg=None。
 普通 T1 與固定 tone 接受三種 classifier，每類一欄。Result 直接放具名統計 `stats`，帶著類別名稱和讀錯機率表，用 `estimate_population(s.state)` 得到比例與誤差。兩類用兩態擬合，三類用三態擬合，見 [`fit_population_decay`](../../../lib/zcu_tools/analysis/fitting/multi_decay.py)。兩者用同一型別回傳 `decay_times`（主模在前，兩態只有一個）和同次 joint fit 的 `fit_quality`。Tone sweep 保留 host rounds 與完整 outer-row 篩選，Analyze 發布 `populations` 熱圖和只含四條速率的 `fit`。
-T1／Tone 的 `measurement` 含 g／e 起始曲線，每類一欄。Tone sweep 的 `measurement` 含六格熱圖，`latest` 顯示最新掃描點的兩格曲線。
+T1／Tone 的 `measurement` 分開顯示未施加 π 與施加 π 的兩種準備，每類一欄。Tone sweep 的 `measurement` 含六格熱圖，`latest` 顯示最新掃描點的兩格曲線。
+
+單發 Amp／Len Rabi 和四個 T1 入口新寫 [Native major 4](../../../docs/storage-format-history/2026-12-29-singleshot-rabi-t1-native-v4.md)。T1 的準備索引固定為 0（不施加 π）和 1（施加 π）；它不是量得的初態。各 T1 的 `stats.state` 提供當次的類別與條件計數。Gain／Freq tone sweep 分別保存 `Gain`／`Frequency`，仍只接受 g/e/Other 的 circle 分類。
 
 ## AC Stark
 
