@@ -13,8 +13,7 @@ from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic import Field, StrictInt, model_validator
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
-from zcu_tools.experiment import Experiment
-from zcu_tools.experiment.axes_spec import GroupedAxesSpec
+from zcu_tools.experiment import Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import (
@@ -39,7 +38,7 @@ from zcu_lab.v2.support.mux import averaged_mux_signal
 from zcu_lab.v2.support.mux_flux import (
     MuxFluxResult,
     completed_tone_map,
-    mux_flux_spec,
+    mux_flux_run_spec,
 )
 from zcu_lab.v2.support.mux_sweep_cfg import validate_participants
 
@@ -224,13 +223,8 @@ def _plot_flux_maps_and_make_updater(
 class OnetoneFluxGlobalExp(Experiment[MuxFluxResult, OnetoneFluxGlobalCfg]):
     """Set DC, settle, acquire spectra and preserve completed flux points."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[MuxFluxResult, OnetoneFluxGlobalCfg]] = (
-        mux_flux_spec(
-            OnetoneFluxGlobalCfg,
-            tag="mux/onetone_flux_global",
-            # ADR-0063: Removing persisted initial_delay requires a new cfg major.
-            cfg_schema_version="6.0",
-        )
+    RUN_SPEC: ClassVar[RunSpec[MuxFluxResult, OnetoneFluxGlobalCfg]] = (
+        mux_flux_run_spec(OnetoneFluxGlobalCfg, tag="mux/onetone_flux_global")
     )
 
     def run(

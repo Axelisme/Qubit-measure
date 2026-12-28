@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Annotated, Self
 
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase
+from zcu_tools.datafile import DataArray, Variable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -17,7 +23,7 @@ from zcu_tools.experiment import (
 
 
 @dataclass(frozen=True)
-class MuxFluxResult:
+class MuxFluxResult(BaseResult):
     """Original indices and tone-major maps, including stopped scans.
 
     tone_indices is int64 (K,) in participant order. flux_values is float64
@@ -26,10 +32,29 @@ class MuxFluxResult:
     Unfinished flux points remain NaN, including a cancelled inner spectrum.
     """
 
-    tone_indices: NDArray[np.int64]
-    flux_values: NDArray[np.float64]
-    frequencies: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    tone_indices: Annotated[NDArray[np.int64], DataMeta("Tone")]
+    flux_values: Annotated[
+        NDArray[np.float64],
+        DataMeta("DC value", dims=("Tone", "Flux point"), unit="native"),
+    ]
+    frequencies: Annotated[
+        NDArray[np.float64],
+        DataMeta("Frequency", dims=("Tone", "Frequency point"), unit="MHz"),
+    ]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("Signal", dims=("Tone", "Flux point", "Frequency point"), unit="a.u."),
+    ]
+
+    def save(self) -> dict[str, DataArray]:
+        validate_flux_result(self)
+        return super().save()
+
+    @classmethod
+    def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
+        result = super().load(data, **custom_fields)
+        validate_flux_result(result)
+        return result
 
 
 @dataclass(frozen=True)
@@ -67,17 +92,15 @@ def completed_tone_map(result: MuxFluxResult, tone: int) -> ToneFluxMap:
     )
 
 
-def mux_flux_spec[C: ConfigBase](
-    cfg_type: type[C], *, tag: str, cfg_schema_version: str
-) -> GroupedAxesSpec[MuxFluxResult, C]:
-    """Declare native tone/flux/frequency grids, converting MHz to Hz on disk.
+def mux_flux_run_spec[C: ConfigBase](
+    cfg_type: type[C], *, tag: str
+) -> RunSpec[MuxFluxResult, C]:
+    """Declare a flux variant with cfg 6.0, historical reads and independent logs.
 
-    cfg_type and tag identify one concrete experiment. cfg_schema_version is
-    its persisted cfg version (for example "4.0"), passed to GroupedAxesSpec
-    without conversion or compatibility handling. All arrays retain full planned
-    axes and NaN gaps after Stop. Loading validates shapes and axes; malformed
-    data raises ValueError. An incompatible cfg version leaves cfg unavailable
-    with a cfg_issue while preserving valid data. No library or alias is read.
+    cfg_type and tag identify the variant. Both Native readers restore the
+    planned tone, bias and frequency grids and keep NaN gaps after Stop.
+    Labber preserves the separate coordinate logs and tone-sliced signal logs.
+    Invalid declarations raise ValueError. No library or alias is read.
     """
     tone = VariableAxisSpec(
         label="Tone", unit="", field_name="tone_indices", dtype=np.int64
@@ -104,47 +127,64 @@ def mux_flux_spec[C: ConfigBase](
         validate_flux_result(result)
         return result
 
-    return GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="flux_values",
-                axes=(flux, tone),
-                z=VariableZSpec(
-                    field_name="flux_values",
-                    label="DC value",
-                    unit="native",
-                    dtype=np.float64,
-                ),
-            ),
-            VariableSpec(
-                variable="frequencies",
-                axes=(point, tone),
-                z=VariableZSpec(
-                    field_name="frequencies",
-                    label="Frequency",
-                    unit="Hz",
-                    scale=1e6,
-                    dtype=np.float64,
-                ),
-            ),
-            VariableSpec(
-                variable="signals",
-                axes=(point, flux, tone),
-                z=VariableZSpec(
-                    field_name="signals",
-                    label="Signal",
-                    unit="a.u.",
-                    dtype=np.complex128,
-                ),
+    variables = (
+        VariableSpec(
+            variable="flux_values",
+            axes=(flux, tone),
+            z=VariableZSpec(
+                field_name="flux_values",
+                label="DC value",
+                unit="native",
+                dtype=np.float64,
             ),
         ),
+        VariableSpec(
+            variable="frequencies",
+            axes=(point, tone),
+            z=VariableZSpec(
+                field_name="frequencies",
+                label="Frequency",
+                unit="Hz",
+                scale=1e6,
+                dtype=np.float64,
+            ),
+        ),
+        VariableSpec(
+            variable="signals",
+            axes=(point, flux, tone),
+            z=VariableZSpec(
+                field_name="signals",
+                label="Signal",
+                unit="a.u.",
+                dtype=np.complex128,
+            ),
+        ),
+    )
+
+    def labber_maps(result: MuxFluxResult) -> dict[str, Variable]:
+        # Keep the indexed logs; physical coordinates may differ between tones.
+        return {
+            str(var.data_variable): var.variable_from_result(result, context=tag)
+            for var in variables
+        }
+
+    return RunSpec(
+        tag=tag,
         result_type=MuxFluxResult,
         cfg_type=cfg_type,
-        tag=tag,
-        result_builder=build,
-        result_validator=validate_flux_result,
-        cfg_schema_version=cfg_schema_version,
+        cfg_schema_version="6.0",
         labber_layout="independent",
+        labber_builder=labber_maps,
+        native_v3=GroupedAxesSpec(
+            variables=variables,
+            result_type=MuxFluxResult,
+            cfg_type=cfg_type,
+            tag=tag,
+            result_builder=build,
+            result_validator=validate_flux_result,
+            cfg_schema_version="6.0",
+            labber_layout="independent",
+        ),
     )
 
 

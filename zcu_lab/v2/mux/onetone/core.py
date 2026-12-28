@@ -14,7 +14,8 @@ from pydantic import Field, StrictInt, field_validator
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.fitting import HangerModel, TransmissionModel
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.datafile import Axis, Variable
+from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import (
@@ -76,7 +77,7 @@ def _plot_phase_diagnostics(
 
 
 @dataclass(frozen=True)
-class MuxOnetoneResult:
+class MuxOnetoneResult(BaseResult):
     """Averaged active spectra in selection order, including partial runs.
 
     dfs is float64 (Ndf,) of nominal common offsets in MHz, not actual DDS
@@ -88,9 +89,25 @@ class MuxOnetoneResult:
     rows survive cancellation or failure.
     """
 
-    dfs: NDArray[np.float64]
-    tone_indices: NDArray[np.int64]
-    signals: NDArray[np.complex128]
+    dfs: Annotated[NDArray[np.float64], DataMeta("Frequency offset", unit="MHz")]
+    tone_indices: Annotated[NDArray[np.int64], DataMeta("Tone")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("Signal", dims=("Frequency offset", "Tone"), unit="a.u."),
+    ]
+
+
+def _labber_spectra(result: MuxOnetoneResult) -> dict[str, Variable]:
+    return {
+        "data": Variable(
+            result.signals,
+            (
+                Axis("Frequency offset", "Hz", result.dfs * 1e6),
+                Axis("Tone", "", result.tone_indices),
+            ),
+            "a.u.",
+        )
+    }
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -300,17 +317,23 @@ class MuxOnetoneExp(Experiment[MuxOnetoneResult, MuxOnetoneCfg]):
     indices and nominal offsets (MHz in memory, Hz on disk).
     """
 
-    AXES_SPEC: ClassVar[AxesSpec[MuxOnetoneResult, MuxOnetoneCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("tone_indices", label="Tone", unit="", dtype=np.int64),
-            AxesSpec.Axis("dfs", label="Frequency offset", unit="Hz", scale=1e6),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[MuxOnetoneResult, MuxOnetoneCfg]] = RunSpec(
+        tag="mux/onetone",
         result_type=MuxOnetoneResult,
         cfg_type=MuxOnetoneCfg,
-        # ADR-0063: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="4.0",
-        tag="mux/onetone",
+        labber_builder=_labber_spectra,
+        native_v3=AxesSpec(
+            axes=(
+                AxesSpec.Axis("tone_indices", label="Tone", unit="", dtype=np.int64),
+                AxesSpec.Axis("dfs", label="Frequency offset", unit="Hz", scale=1e6),
+            ),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+            result_type=MuxOnetoneResult,
+            cfg_type=MuxOnetoneCfg,
+            cfg_schema_version="4.0",
+            tag="mux/onetone",
+        ),
     )
 
     Options = MuxOnetoneAnalyzeOptions

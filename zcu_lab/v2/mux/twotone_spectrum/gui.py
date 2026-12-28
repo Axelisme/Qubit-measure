@@ -37,12 +37,13 @@ from zcu_lab.v2.support.measure.mux_results import (
 )
 from zcu_lab.v2.support.measure.mux_save_names import mux_save_stem
 from zcu_lab.v2.support.measure.record_frame import captured_qubit_flux
-from zcu_lab.v2.support.mux import MuxFitFailure, MuxSweepResult
+from zcu_lab.v2.support.mux import MuxFitFailure
+from zcu_lab.v2.support.mux_persistence import MuxFreqResult
 
 from .core import FreqAnalyzeOptions, MuxFreqCfg, MuxFreqExp, MuxFreqFit
 from .form import make_form
 
-MuxFreqRunResult: TypeAlias = RunRecord[MuxFreqCfg, MuxSweepResult]
+MuxFreqRunResult: TypeAlias = RunRecord[MuxFreqCfg, MuxFreqResult]
 
 
 class MuxTwotoneSpectrumFitSummary(MuxSummaryTone):
@@ -183,12 +184,12 @@ def _get_writeback_items(
 
 def run(
     cfg: MuxFreqCfg, *, context: RunContext
-) -> RunRecord[MuxFreqCfg, MuxSweepResult]:
+) -> RunRecord[MuxFreqCfg, MuxFreqResult]:
     """Run the experiment and retain its actual configuration."""
     return RunRecord(cfg=cfg, result=MuxFreqExp().run(cfg, context=context))
 
 
-def _summary_lines(source: RunRecord[MuxFreqCfg, MuxSweepResult]) -> tuple[str, ...]:
+def _summary_lines(source: RunRecord[MuxFreqCfg, MuxFreqResult]) -> tuple[str, ...]:
     cfg = source.cfg
     if cfg is None:
         return ()
@@ -196,7 +197,7 @@ def _summary_lines(source: RunRecord[MuxFreqCfg, MuxSweepResult]) -> tuple[str, 
 
 
 DEFINITION = Adapter(
-    spec=replace(MuxFreqExp.AXES_SPEC, save_stem=mux_save_stem),
+    spec=replace(MuxFreqExp.RUN_SPEC, save_stem=mux_save_stem),
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

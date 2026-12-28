@@ -23,11 +23,15 @@ Mux recovery 的初值選擇和缺失或無效 T1 的處理見 [`mux_relax_delay
 | 掃讀出頻率 | [`mux/onetone_flux_local`](onetone_flux_local/guide.md) | [`mux/onetone_flux_global`](onetone_flux_global/guide.md) |
 | 掃 drive 頻率 | [`mux/twotone_flux_local`](twotone_flux_local/guide.md) | [`mux/twotone_flux_global`](twotone_flux_global/guide.md) |
 
-用各 guide 查外層 DC 與內層頻率設定。Analyze 以原始 `tone` index 選 participant，校準目的地由[固定來源的 Fluxdep writeback](../support/measure/README.md#fluxdep-writeback)決定。Native 保留 tone-major IQ；Labber 匯出按第一軸分成各 tone 的二維 logs，讀取端不重組，見 [Labber 的維度限制](../../../lib/zcu_tools/datafile/README.md#labber)。
+用各 guide 查外層 DC 與內層頻率設定。Analyze 以原始 `tone` index 選 participant，校準目的地由[固定來源的 Fluxdep writeback](../support/measure/README.md#fluxdep-writeback)決定。Native 保留 tone-major IQ。`Frequency` 只隨 tone 與頻率點變動，不沿 bias 展開；`DC value` 只隨 tone 與 bias 點變動。Labber 保留兩個獨立的座標 logs，訊號按第一軸分成各 tone 的二維 logs。訊號 log 用點索引，實際頻率和 bias 值查對應的座標 log；異質和非等距格點不重採樣。見 [Labber 的維度限制](../../../lib/zcu_tools/datafile/README.md#labber)。
 
 ## Mux qubit numeric cores
 
-Mux drive scan 用 [`RangeCfg`](../../../lib/zcu_tools/program/v2/sweep.py) 表示各 tone 的端點，點數由實驗共用。各參與 tone 的座標依點配對，不取 Cartesian product。座標與 IQ 陣列按 `tone_indices` 對應原始 tone 位置；partial IQ 的 NaN 不當成已取數。查各 core 的 cfg、`run` 與 `AXES_SPEC`。例如 [`prepare_frequency_scan`](twotone_spectrum/core.py) 和 [`prepare_amplitude_scan`](amp_rabi/core.py) 準備每 tone 的量化格點，不執行取數；[Mux GE guide](singleshot_ge/guide.md#read-the-figures) 分開說明 Live 的 probe row 與 Analyze 的準備態配色。[GE 共用模型診斷](../../../lib/zcu_tools/experiment/README.md#ge-模型診斷)說明診斷圖，名稱由各 core 決定。Lab 的無 GUI 數值 helpers 不經 `support/measure/` 取得資料。
+Mux drive scan 用 [`RangeCfg`](../../../lib/zcu_tools/program/v2/sweep.py) 表示各 tone 的端點，點數由實驗共用。各參與 tone 的座標依點配對，不取 Cartesian product。座標與 IQ 陣列按 `tone_indices` 對應原始 tone 位置；partial IQ 的 NaN 不當成已取數。查各 core 的 cfg、`run` 與存檔宣告。例如 [`prepare_frequency_scan`](twotone_spectrum/core.py) 和 [`prepare_amplitude_scan`](amp_rabi/core.py) 準備每 tone 的量化格點，不執行取數；[Mux GE guide](singleshot_ge/guide.md#read-the-figures) 分開說明 Live 的 probe row 與 Analyze 的準備態配色。[GE 共用模型診斷](../../../lib/zcu_tools/experiment/README.md#ge-模型診斷)說明診斷圖，名稱由各 core 決定。Lab 的無 GUI 數值 helpers 不經 `support/measure/` 取得資料。
+
+## 頻譜的保存與讀回
+
+One-tone、two-tone 頻譜與四種 flux map 都寫 Native major 4，原 tag 與 cfg 版本不變。僅對照本次 Run 的 tone 索引，不依 ADC、頻率或目前的表單重排。連同未完成點的 NaN 保存平均 IQ，不新增 shot sums。已支援的 major 3 檔案仍可 Load，不改寫原檔。完整欄位、單位與 Labber 匯出格點見 [Mux 頻譜的格式變更](../../../docs/storage-format-history/native-v4-mux-spectra.md)。
 
 ## Mux OneTone
 
