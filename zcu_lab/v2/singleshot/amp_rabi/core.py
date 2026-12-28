@@ -114,14 +114,20 @@ def _plot_initial_histogram(
             edges,
             label="Ground contribution",
             color="blue",
-            linestyle="--",
+            fill=True,
+            alpha=0.5,
+            linewidth=0,
+            zorder=0,
         )
         ax.stairs(
             e_counts,
             edges,
             label="Excited contribution",
             color="red",
-            linestyle="--",
+            fill=True,
+            alpha=0.5,
+            linewidth=0,
+            zorder=0,
         )
         title = "Initial-point projected IQ histogram"
         if effective_t1_us is not None:
