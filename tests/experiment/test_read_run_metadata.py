@@ -108,6 +108,24 @@ def test_read_run_metadata_returns_typed_evidence_despite_unreadable_vars(
     assert actual.provenance.hostname == "synthetic-host"
 
 
+def test_read_run_metadata_for_named_arrays_ignores_broken_vars(
+    tmp_path: Path, metadata_doc: datafile.JsonObject
+) -> None:
+    path = tmp_path / "run.h5"
+    datafile.save_v4(
+        path,
+        datafile.ContainerV4(
+            {},
+            {"metadata": metadata_doc},
+            {},
+            datafile.ContainerAttrs("4.0", "synthetic", "experiment-run", {}),
+        ),
+    )
+    with h5py.File(path, "r+") as file:
+        file.create_group("vars/broken")
+    assert native_persistence.read_run_metadata(path) == native_metadata()
+
+
 def test_read_run_metadata_missing_doc_names_source(metadata_path: Path) -> None:
     with h5py.File(metadata_path, "r+") as file:
         del file["docs/metadata"]

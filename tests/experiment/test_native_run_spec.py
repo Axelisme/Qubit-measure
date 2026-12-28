@@ -3,10 +3,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import ClassVar, Self, assert_type
+from typing import Annotated, ClassVar, Self, assert_type
 
+import numpy as np
 import pytest
 import zcu_tools.experiment as experiment
+from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
     Container,
@@ -14,6 +16,7 @@ from zcu_tools.datafile import (
     DataArray,
     FormatError,
     load,
+    load_labber_data,
     load_v4,
     save,
     save_v4,
@@ -21,6 +24,7 @@ from zcu_tools.datafile import (
 from zcu_tools.experiment.native_persistence import restore_run
 
 from tests._native_support import native_metadata
+from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingCore
 
 
 class Cfg(ConfigBase):
@@ -40,6 +44,30 @@ class ManualResult(experiment.BaseResult):
         if rate.unit != "Hz" or rate.dims != () or rate.values.dtype.name != "float64":
             raise ValueError("/vars/Rate: expected a float64 scalar in Hz")
         return cls(float(rate.values.item()) / 1e6)
+
+
+@dataclass
+class Scan(experiment.BaseResult):
+    time: Annotated[NDArray[np.float64], experiment.DataMeta("Time", unit="us")]
+    signal: Annotated[
+        NDArray[np.float64], experiment.DataMeta("Signal", dims=("Time",), unit="V")
+    ]
+    noise: Annotated[NDArray[np.float64], experiment.DataMeta("Noise", dims=("Time",))]
+
+
+def test_labber_selects_signal_with_named_storage_coordinates(tmp_path: Path) -> None:
+    spec = experiment.RunSpec(
+        tag="scan", result_type=Scan, cfg_type=Cfg, labber_variables=("Signal",)
+    )
+    result = Scan(np.array([1.5, 2.5]), np.array([1.0, 4.0]), np.zeros(2))
+    source = experiment.RunRecord(Cfg(), result)
+    path = tmp_path / "trace.hdf5"
+    experiment.save_labber(source, path, spec=spec)
+    trace = load_labber_data(str(path))
+    assert (trace.data.name, trace.data.unit) == ("Signal", "V")
+    assert [(axis.name, axis.unit) for axis in trace.axes] == [("Time", "s")]
+    np.testing.assert_allclose(trace.axes[0].values, [1.5e-6, 2.5e-6])
+    np.testing.assert_array_equal(trace.z, [1.0, 4.0])
 
 
 def _spec() -> experiment.RunSpec[ManualResult, Cfg]:
@@ -113,6 +141,29 @@ def test_unavailable_historical_cfg_does_not_discard_result(tmp_path: Path) -> N
         restore_run(
             replace(stored, docs={"metadata": stored.docs["metadata"]}), spec=spec
         )
+
+
+def test_declared_major_three_reader_preserves_history_but_new_saves_use_four(
+    tmp_path: Path,
+) -> None:
+    previous = SavingCore.AXES_SPEC
+    cfg = SavingCfg(gain=2.0)
+    record = experiment.RunRecord(
+        cfg,
+        SavingCore().run(cfg, context=None),
+        native_metadata(previous.tag).model_dump(mode="json"),
+    )
+    path = tmp_path / "old.h5"
+    experiment.save_run(record, path, spec=previous)
+    spec = replace(NamedSavingCore.RUN_SPEC, tag=previous.tag, native_v3=previous)
+    restored, _ = experiment.load_run(path, spec=spec)
+    assert restored.cfg == cfg
+    np.testing.assert_array_equal(restored.result.signal, record.result.signal)
+    new_path = tmp_path / "new.h5"
+    experiment.save_run(restored, new_path, spec=spec)
+    assert load_v4(new_path).vars["signal"].dims == ("frequency",)
+    with pytest.raises(ValueError, match="tag"):
+        replace(spec, tag="other")
 
 
 def test_native_run_format_is_selected_by_declaration(tmp_path: Path) -> None:

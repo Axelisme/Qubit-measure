@@ -5,7 +5,7 @@ from collections.abc import Mapping
 import h5py as h5
 import numpy as np
 
-from .container_models import FormatError
+from .container_models import Axis, FormatError, Variable
 from .container_nodes import name_segment, text_attr, write_array
 from .data_array import AttrScalar, AttrValue, DataArray
 from .native_nodes import known_node
@@ -18,6 +18,29 @@ _ANNOTATION_DTYPES = {
     float: np.dtype(np.float64),
     str: _UTF8,
 }
+
+
+def variable_from_array(
+    arrays: Mapping[str, DataArray], name: str, *, index_missing: bool = False
+) -> Variable:
+    """Attach ordered, same-name 1-D coordinates to a validated numeric array.
+
+    Borrow values and units. Missing coordinates raise ValueError unless
+    index_missing requests zero-based indices. A non-vector or misaligned
+    coordinate raises ValueError even then. An unknown array raises KeyError.
+    """
+    array = arrays[name]
+    dims = (name,) if array.dims is None else array.dims
+    axes: list[Axis] = []
+    for dim, size in zip(dims, array.values.shape, strict=True):
+        coordinate = arrays.get(dim)
+        if coordinate is None and index_missing:
+            axes.append(Axis(dim, "", np.arange(size)))
+        elif coordinate is None or coordinate.dims not in (None, (dim,)):
+            raise ValueError(f"{name!r} needs a one-dimensional coordinate for {dim!r}")
+        else:
+            axes.append(Axis(dim, coordinate.unit, coordinate.values))
+    return Variable(array.values, tuple(axes), array.unit)
 
 
 def validate_data_arrays(arrays: Mapping[str, object]) -> None:

@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import h5py
 import numpy as np
@@ -19,6 +19,7 @@ from zcu_tools.datafile import (
     load,
     load_grouped_labber_data,
     load_labber_data,
+    load_v4,
     read_doc,
 )
 from zcu_tools.experiment import (
@@ -26,10 +27,13 @@ from zcu_tools.experiment import (
     AnalysisItem,
     ArtifactRef,
     AxesSpec,
+    BaseResult,
     DataItem,
+    DataMeta,
     FigureItem,
     RunMetadata,
     RunRecord,
+    RunSpec,
     RunValueAxis,
     RunValueSpec,
     SaveArtifact,
@@ -294,6 +298,60 @@ def test_artifact_data_projects_labber_without_losing_native_diagnostic(
     assert exported.data.name == "data"
     np.testing.assert_array_equal(exported.z, [1 + 2j, 3 - 4j])
     np.testing.assert_allclose(exported.axes[0].values, [1e-6, 2e-6])
+
+
+@dataclass
+class NamedResult(BaseResult):
+    values: Annotated[NDArray[np.float64], DataMeta("Voltage", unit="V")]
+
+
+@pytest.mark.parametrize("layout_name", ["common", "independent"])
+def test_named_run_preserves_native_across_derived_grids(
+    tmp_path: Path, layout_name: Literal["common", "independent"]
+) -> None:
+    def curves(result: NamedResult) -> dict[str, Variable]:
+        return {
+            "power": Variable(result.values**2, (Axis("X", "", np.arange(2)),), "W"),
+            "first": Variable(result.values[:1], (Axis("X", "", np.arange(1)),), "V"),
+        }
+
+    metadata, layout, ledger = storage(tmp_path)
+    spec = RunSpec(
+        tag=metadata.experiment,
+        result_type=NamedResult,
+        cfg_type=SavingCfg,
+        labber_builder=curves,
+        labber_layout=layout_name,
+    )
+    source = RunRecord(
+        SavingCfg(), NamedResult(np.array([2.0, 3.0])), metadata.model_dump(mode="json")
+    )
+    item = DataItem.from_run(
+        ArtifactKey("run", "measurement_data", "data"), source, spec=spec, comment=""
+    )
+    report = save_artifacts(
+        (SaveArtifact(ArtifactRef("run", "measurement_data"), (item,)),),
+        layout=layout,
+        record=source,
+        ledger=ledger,
+        origin="notebook",
+    )
+    outcomes = {entry.output.format: entry for entry in report.outputs}
+    native = outcomes["data_h5"]
+    assert native.status == "saved", native.error
+    stored = load_v4(native.output.path)
+    np.testing.assert_array_equal(stored.vars["Voltage"].values, [2.0, 3.0])
+    assert stored.docs["metadata"] == source.metadata
+    labber = outcomes["labber"]
+    if layout_name == "common":
+        assert labber.status == "failed"
+        assert labber.error and "grid" in labber.error.lower()
+    else:
+        assert labber.status == "saved", labber.error
+        logs = load_grouped_labber_data(str(labber.output.path))
+        np.testing.assert_array_equal(
+            logs.variables[DataVariable("power")].z, [4.0, 9.0]
+        )
 
 
 def test_derived_grid_failure_does_not_block_native_save(tmp_path: Path) -> None:

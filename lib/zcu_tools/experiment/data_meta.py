@@ -48,16 +48,19 @@ def storage_unit(meta: DataMeta) -> str:
     )
 
 
+def storage_scale(meta: DataMeta) -> float:
+    """Return the factor that converts this field's working values to storage."""
+    return _UNIT_FACTORS.get((meta.unit, storage_unit(meta)), 1.0)
+
+
 def to_storage(values: NDArray[np.generic], meta: DataMeta) -> NDArray[np.generic]:
     """Convert working units to storage units without changing dtype."""
-    factor = _UNIT_FACTORS.get((meta.unit, storage_unit(meta)), 1.0)
-    return _scale(values, factor)
+    return _scale(values, storage_scale(meta))
 
 
 def from_storage(values: NDArray[np.generic], meta: DataMeta) -> NDArray[np.generic]:
     """Convert already validated storage values to working units."""
-    factor = _UNIT_FACTORS.get((meta.unit, storage_unit(meta)), 1.0)
-    return _scale(values, 1.0 / factor)
+    return _scale(values, 1.0 / storage_scale(meta))
 
 
 def _scale(values: NDArray[np.generic], factor: float) -> NDArray[np.generic]:

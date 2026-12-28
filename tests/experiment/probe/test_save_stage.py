@@ -2,14 +2,19 @@
 
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Annotated
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 from pydantic import Field
+from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.experiment import (
     AxesSpec,
     Axis,
+    BaseResult,
+    DataMeta,
+    RunSpec,
     RunValueSpec,
     ZSpec,
     native_persistence,
@@ -17,6 +22,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.native_persistence import load_run_with_metadata
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.program.v2.read_axes import Classify, ProductSums
 
 from tests._native_support import native_metadata
 from tests.experiment._optional_variables_support import (
@@ -24,6 +30,31 @@ from tests.experiment._optional_variables_support import (
     diagnostic_spec,
 )
 from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
+
+
+def test_named_save_compares_totals_and_their_class_order(tmp_path: Path) -> None:
+    class Counts(ProductSums):
+        state = Classify("readout")
+
+    @dataclass
+    class Result(BaseResult):
+        times: Annotated[NDArray[np.float64], DataMeta("Time", unit="us")]
+        stats: Annotated[Counts, DataMeta("Counts", dims=("Time", "Class"))]
+
+    spec = RunSpec(tag="counts", result_type=Result, cfg_type=SavingCfg)
+    totals = np.array([[1.0, 3.0], [np.nan, np.nan]])
+    stats = Counts(totals, classes=(ReadoutClasses(("e", "g"), None),))
+    source = RunRecord(
+        SavingCfg(),
+        Result(np.array([0.1, 123.4]), stats),
+        native_metadata(spec.tag).model_dump(mode="json"),
+    )
+    saved = probe.save_stage(source, spec, tmp_path)
+    assert saved.roundtrip_equal
+    swapped = Counts(totals, classes=(ReadoutClasses(("g", "e"), None),))
+    assert not probe.compare_roundtrip(
+        source.result, replace(saved.record.result, stats=swapped), spec=spec
+    )
 
 
 def test_save_returns_restored_record_and_native_roundtrip_without_run(tmp_path: Path):

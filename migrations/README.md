@@ -31,7 +31,7 @@
 
 [Storage migration 規格](storage_migration/README.md)有來源路由、欄位對照、備份、發布及重跑條件。組合根是 [`migrations.migrate_storage`](migrate_storage.py)。[`storage_mapping.py`](storage_mapping.py) 固定 profile 與 mapping revision。
 
-[`migration_experiments.py`](migration_experiments.py) 固定歷史 Labber 宣告，不以現行 Labber 匯出選集推導。Mux Ramsey／Echo 依原 Tone 順序將實際 detune 寫入 `docs/run_values`，原 carrier log 仍保全，typed Load 的 carrier 取歷史 cfg。沒有實際 detune 的單 qubit Ramsey／Echo 寫 null，不代入名目值。MIST gain 的歷史單 log 與只可原樣保全的身分見 [Native 歷史證據](storage_migration/README.md#native-歷史證據)。[ADR-0063〈設定快照與 Acquired 事實〉](../docs/adr/0063-persistence-ownership.md#設定快照與-acquired-事實)說明哪些歷史值不能補造。
+[`migration_experiments.py`](migration_experiments.py) 固定歷史 Labber 宣告，不以現行 Labber 匯出選集推導。匯入目的仍是 major 3。已切換的實驗使用[明列的歷史軸規格](../lib/zcu_tools/experiment/README.md#讀寫明確路徑)。一般 Load 不接納舊版的 Amp Rabi 另用[離線宣告](amp_rabi_native.py)驗證原版面，不建立 major 4 資料。Mux Ramsey／Echo 依原 Tone 順序將實際 detune 寫入 `docs/run_values`，原 carrier log 仍保全，typed Load 的 carrier 取歷史 cfg。沒有實際 detune 的單 qubit Ramsey／Echo 寫 null，不代入名目值。MIST gain 的歷史單 log 與只可原樣保全的身分見 [Native 歷史證據](storage_migration/README.md#native-歷史證據)。[ADR-0063〈設定快照與 Acquired 事實〉](../docs/adr/0063-persistence-ownership.md#設定快照與-acquired-事實)說明哪些歷史值不能補造。
 
 ## Library 條目拿掉分組
 
@@ -67,7 +67,7 @@ uv run --directory . --no-sync -- python -m migrations.migrate_module_desc /path
 
 ## 舊 Zigzag gain → native
 
-[Zigzag gain 另存指南](zigzag-gain.md)列預覽命令、可接受的 tag／資料／cfg 與另存結果，不修改來源、不覆寫目的。[`migrations.convert_zigzag_gain`](convert_zigzag_gain.py)用現行 `ZigZagScanGainExp.AXES_SPEC` 定義目的並驗 Native Load，不另加 runtime loader。辨識順序見 [2026-12-02 的裁定](../docs/discussions/2026-12-02-zigzag-gain-offline-cutover.md#結論)。
+[Zigzag gain 另存指南](zigzag-gain.md)列預覽命令、可接受的 tag／資料／cfg 與另存結果，不修改來源、不覆寫目的。[`migrations.convert_zigzag_gain`](convert_zigzag_gain.py)用 `ZigZagScanGainExp` 的 major 3 宣告定義目的並驗 Native Load，不另加 runtime loader。辨識順序見 [2026-12-02 的裁定](../docs/discussions/2026-12-02-zigzag-gain-offline-cutover.md#結論)。
 
 ## 窄掃頻譜離線重分析
 

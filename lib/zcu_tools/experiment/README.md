@@ -21,7 +21,7 @@
 
 ### 宣告具名陣列的 Result
 
-Native major 4 由 [`RunSpec`](run_spec.py) 宣告 `tag`、`result_type`、`cfg_type`、`cfg_schema_version` 和輸出選項。`tag` 是 Run 的持久身分；`DataMeta` 不宣告身分。每個欄位只在 Result 宣告保存方式。以下範例不開檔：
+Native major 4 由 [`RunSpec`](run_spec.py) 宣告 `tag`、`result_type`、`cfg_type`、`cfg_schema_version` 和輸出選項。`tag` 是 Run 的持久身分；`DataMeta` 不宣告身分。每個欄位只在 Result 宣告保存方式。前端拿到 core 類別時，[`persistence_spec`](base.py) 回傳它的有效宣告。以下範例不開檔：
 
 ```python
 from dataclasses import dataclass
@@ -62,21 +62,21 @@ restored = SweepResult.load(data)  # frequencies is again in MHz.
 | 要做的事 | 入口與限制 |
 | --- | --- |
 | Native 保存 | [`save_run(record, path, spec=...)`](native_persistence.py) 用 record 自帶的 cfg、metadata 與明確 spec。`RunSpec` 寫 major 4，軸規格寫 major 3。寫前驗完整 metadata、有限 JSON 和 tag，保留作者 keys。覆寫須明示 `replace=True`。 |
-| Native 讀回 | [`load_run_with_metadata`、`load_run`、`restore_run`](native_persistence.py) 按 spec 選主版，不回退。前者回 record，`load_run` 另回歷史 snapshot。`restore_run` 接已讀回的 `ContainerV4` 或 `Container`，不重讀資料檔。 |
-| 只讀證據 | [`read_run_metadata`](native_persistence.py) 不載 vars 或 cfg。此入口讀 major 3。`metadata_from_container` 投影完整 metadata，`metadata_content_from_container` 延遲驗欄，`device_snapshot_from_container` 只投影裝置設定，區分缺值和空 mapping。 |
+| Native 讀回 | [`load_run_with_metadata`、`load_run`、`restore_run`](native_persistence.py) 按 spec 限定主版，不回退。`RunSpec` 預設只讀 major 4。要保留既有 major 3 的讀取契約，將同 tag、Result 和 cfg 型別的歷史軸規格傳入 `native_v3`，只在檔頭明示 major 3 時用它。新寫入仍用 major 4。前者回 record，`load_run` 另回歷史 snapshot。`restore_run` 接已讀回的 `ContainerV4` 或 `Container`，不重讀資料檔。 |
+| 只讀證據 | [`read_run_metadata`](native_persistence.py) 不載 vars 或 cfg。此入口接受 major 3 和 4。`metadata_from_container` 投影完整 metadata，`metadata_content_from_container` 延遲驗欄，`device_snapshot_from_container` 只投影裝置設定，區分缺值和空 mapping。 |
 | 單檔 Labber 匯出 | [`save_labber`](native_persistence.py) 接 caller 指定的本機路徑及非空 cfg，會正規化 Labber 副檔名。不讀 Labber 當 Native。安置舊檔見 [離線遷移](../../../migrations/README.md)。 |
 
 還原按 spec 驗 tag、軸、單位、dtype、shape 和變數，重建純 Result。缺 cfg 文件或 envelope 壞掉會拒讀；envelope 合法但 type、major 或 concrete validation 不相容時保留資料和 metadata，`cfg=None`，用 `CfgUnavailableWarning` 與 `RestoredRun.cfg_issue` 報原因。Cfg validator 若讀資產失敗也走此診斷，不補設定。未用的 metadata 欄位不擋還原。要保留未知 vars、docs、groups 或 raw cfg 必須保留原 Container。
 
 [`prepare_run_data`](native_persistence.py) 不做 I/O，先驗所有 present SI variables，再投影 Labber 選集，不能用匯出選集略過 Native 檢查。Variable 診斷指明 experiment tag 與 `/vars/<name>`。Labber 預設 common grid，需異質 grid 明示 `labber_layout="independent"`，與選集無關。Native、Labber writer 邊界見 [datafile](../datafile/README.md)。
 
-`GroupedAxesSpec` 可指定 `labber_variables` 匯出部分變數，或指定 `labber_builder(result)` 產生衍生通道。不指定就匯出所有存在的變數。同時指定會在建立宣告時報錯。Builder 接收記憶體單位的 Result，回傳非空的名稱到 [Variable](../datafile/README.md#container) 映射，軸與值已換成匯出單位。保存期間不可修改 Result。單檔與整組保存只在匯出時呼叫 builder，名稱、軸、形狀或 grid 不符只影響 Labber。見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
+`RunSpec` 和 `GroupedAxesSpec` 可指定 `labber_variables` 匯出部分變數，或指定 `labber_builder(result)` 產生衍生通道。不指定就匯出所有存在的變數。對具名陣列，預設略過純量與以自己為唯一維度的座標。訊號按 `dims` 附上同名一維座標，未保存座標的維度用從零開始的索引。文字座標、多維座標或重複的軸名不符合 Labber 網格時，用 builder 明示要看的曲線。同時指定會在建立宣告時報錯。Builder 接收記憶體單位的 Result，回傳非空的名稱到 [Variable](../datafile/README.md#container) 映射，軸與值已換成匯出單位。保存期間不可修改 Result。單檔與整組保存只在匯出時呼叫 builder，名稱、軸、形狀或 grid 不符只影響 Labber。見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 
 ### 保存一組產物
 
 [`save_artifacts`](artifacts/saving.py) 用 record、明示產物及 layout 編排保存。DataItem 共用已準備的資料，FigureItem 交原生 Figure，AnalysisItem 交 [`AnalysisDocument`](artifacts/analysis_document.py)；`to_doc()` 也可生成通用容器的 `docs/analysis` JSON object。從 [`artifacts` 的公開入口](artifacts/__init__.py) 取 `AnalysisDocument` 不載入 saver。每項編碼一次，對等路徑共用 bytes。準備、編碼與輸出失敗按項回 SaveReport；ledger 失敗傳出且不撤回已有檔案。Analysis-only Save 驗完整 metadata，不另比對 native declaration tag。`artifacts-core-no-ui` contract 禁止共用保存邏輯依賴 GUI 或 Qt；Windows 檔案暫鎖的重試見 [Atomic replacement](../utils/README.md#atomic-replacement)。
 
-[Entry〈SaveLayout〉](../resources/entry/README.md#savelayout)列各產物路徑和 Labber 避撞；[`SaveContext` 與預設 stem](../resources/entry/README.md#default_save_stem)列 hook 可用的固定資料。`AxesSpec`／`GroupedAxesSpec` 提供 `save_stem`，GUI 可用自己的 adapter callback，Notebook 可用 core spec。原子替換和覆寫不改採集時間或完成度，見 [ADR-0063〈Run 輸出位置與 writer 權責〉](../../../docs/adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)。
+[Entry〈SaveLayout〉](../resources/entry/README.md#savelayout)列各產物路徑和 Labber 避撞；[`SaveContext` 與預設 stem](../resources/entry/README.md#default_save_stem)列 hook 可用的固定資料。保存宣告提供 `save_stem`，GUI 可用自己的 adapter callback，Notebook 可用 core spec。原子替換和覆寫不改採集時間或完成度，見 [ADR-0063〈Run 輸出位置與 writer 權責〉](../../../docs/adr/0063-persistence-ownership.md#run-輸出位置與-writer-權責)。
 
 ## Cfg 與父層支援
 
@@ -108,7 +108,7 @@ Recipe 與 Workflow 各有自己的上層環境，共用 [`ScriptHost`](script_h
 
 Run 和 analysis 回傳 `dict[str, bytes]`，以 `live-`／`analysis-` 加 URL-escaped 圖名和 `.png`，按 Figure 目前尺寸、100 dpi 編碼。Stage 釋放自己的呈現，不重設環境 seed、不改接線或關閉 caller 的環境；[模擬環境](../simulators/README.md#environment-ownership)定義何時明確 close。Caller 自存 bytes，[probe snapshot 工具](../../../tools/snapshots.md#probe-snapshots)另管 snapshot 格式及比較。
 
-[`probe.generators`](probe/generators.py) 的 `synthesize` 對公開 model 的輸出加高斯噪聲，`sample_iq_shots` 依 excited population 取 raw complex IQ；兩者各用本地 RNG，shape 與參數見 docstring。由 caller 組 Result，再單獨驗 save 或 analysis。`compare_roundtrip` 可直接比較兩份 Result，規則見 [比較函式的 docstring](probe/_comparison.py)：一般欄位 exact，只有 scale 有限且不為 0 或 1 的浮點欄位容許乘除比例的捨入，分組依 slice 比較。輸出 `False` 不等同 I/O 或 restore 失敗；後兩者會拋例外。固定 Run 值的範例見 [Lab 的 T2Echo 保存驗收](../../../zcu_lab/README.md#準備-python-檔)。
+[`probe.generators`](probe/generators.py) 的 `synthesize` 對公開 model 的輸出加高斯噪聲，`sample_iq_shots` 依 excited population 取 raw complex IQ；兩者各用本地 RNG，shape 與參數見 docstring。由 caller 組 Result，再單獨驗 save 或 analysis。`compare_roundtrip` 可直接比較兩份 Result，規則見 [比較函式的 docstring](probe/_comparison.py)：一般欄位 exact。`ProductSums` 比對型別、類別順序、校準與總和。只有宣告單位換算的浮點欄位容許乘除比例的捨入，分組依 slice 比較。輸出 `False` 不等同 I/O 或 restore 失敗；後兩者會拋例外。固定 Run 值的範例見 [Lab 的 T2Echo 保存驗收](../../../zcu_lab/README.md#準備-python-檔)。
 
 ## GE 模型診斷
 

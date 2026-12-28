@@ -115,7 +115,7 @@ def prepare_export(
     points: tuple[SavedRecord[MISTPoint], ...],
     *,
     mode: Literal["excited", "ground"] | None = None,
-) -> PreparedRunData:
+) -> PreparedRunData[Container]:
     """Assemble raw MIST response across flux and gain for offline analysis.
 
     Stopped partial traces retain their native reference with success=False.

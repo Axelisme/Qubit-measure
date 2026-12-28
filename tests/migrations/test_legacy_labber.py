@@ -17,8 +17,10 @@ from zcu_tools.datafile import (
 )
 from zcu_tools.datafile.grouped import write_grouped_labber_data_file
 from zcu_tools.experiment import (
+    Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -30,6 +32,7 @@ from migrations.legacy_labber import (
     LegacyVariableSchema,
     load_legacy_labber_payload,
 )
+from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 
 
 def _schema(
@@ -126,6 +129,28 @@ def test_declaration_rejects_empty_historical_schema(
 ) -> None:
     with pytest.raises(ValueError, match="at least one legacy log"):
         declare_migration_experiment(echo_spec, schemas=())
+
+
+def test_migration_uses_declared_native_history_not_a_new_export_projection(
+    tmp_path: Path,
+) -> None:
+    class Switched(Experiment[SavingResult, SavingCfg]):
+        RUN_SPEC = RunSpec(
+            tag=SavingCore.AXES_SPEC.tag,
+            result_type=SavingResult,
+            cfg_type=SavingCfg,
+            native_v3=SavingCore.AXES_SPEC,
+            labber_variables=("signal",),
+        )
+
+    declaration = declare_migration_experiment(Switched)
+    source = tmp_path / "legacy.hdf5"
+    LabberData(
+        ("signal", "V", np.array([1 + 2j, 3 + 4j])),
+        [("frequency", "Hz", np.array([1e9, 2e9]))],
+    ).save(str(source))
+    loaded, _ = load_legacy_labber_payload(source, schema=declaration.schemas)
+    np.testing.assert_array_equal(loaded.vars["data"].values, [1 + 2j, 3 + 4j])
 
 
 def test_declared_historical_echo_schema_reads_unmarked_log_with_native_moments(

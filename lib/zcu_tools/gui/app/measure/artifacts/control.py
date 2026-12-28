@@ -117,7 +117,9 @@ class _ListingMetadata(BaseModel):
 
 def _saved_run_info(path: Path) -> SavedRunInfo:
     try:
-        metadata = _ListingMetadata.model_validate(read_doc(path, "metadata"))
+        metadata = _ListingMetadata.model_validate(
+            read_doc(path, "metadata", major="3-or-4")
+        )
     except (KeyError, OSError, ValueError) as error:
         # Isolate a single unreadable file so selection still reaches Load errors.
         return SavedRunInfo("", None, "", None, path, metadata_error=str(error))

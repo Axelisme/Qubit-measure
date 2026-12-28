@@ -156,7 +156,7 @@ def _channels(
 
 def prepare_export(
     plan: CoherencePlan, points: tuple[SavedRecord[CoherencePoint], ...]
-) -> PreparedRunData:
+) -> PreparedRunData[Container]:
     """Prepare each enabled, actually measured lifetime on its own index grid.
 
     points are typed, validated saved commits with t1/t2ramsey/t2echo fields,

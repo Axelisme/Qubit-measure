@@ -11,11 +11,12 @@ from zcu_tools.cfg_model import ConfigBase
 from ..axes_spec import (
     AxesSpec,
     Axis,
-    GroupedAxesSpec,
     VariableAxisSpec,
     VariableZSpec,
     ZSpec,
 )
+from ..result_data import BaseResult, field_storage_scales
+from ..run_spec import PersistenceSpec, RunSpec
 from ..run_values import (
     ReadoutClassesSpec,
     RunValueDeclaration,
@@ -160,11 +161,31 @@ def _compare_declared(
     return _compare_field(name, before, after, comparisons)
 
 
+def _compare_named(name: str, before: object, after: object, scale: float) -> bool:
+    from zcu_tools.program.v2.read_axes import ProductSums
+
+    if isinstance(before, ProductSums) or isinstance(after, ProductSums):
+        if (
+            not isinstance(before, ProductSums)
+            or not isinstance(after, ProductSums)
+            or type(before) is not type(after)
+            or before.classes != after.classes
+        ):
+            logging.getLogger("zcu_tools.experiment.probe").warning(
+                "Roundtrip field=%s: statistics type or classes differ", name
+            )
+            return False
+        return _compare_field(
+            f"{name}.sums", before.sums, after.sums, [(scale, None, -1)]
+        )
+    return _compare_field(name, before, after, [(scale, None, -1)])
+
+
 def compare_roundtrip(
     original: _Result,
     restored: _Result,
     *,
-    spec: AxesSpec[_Result, _Cfg] | GroupedAxesSpec[_Result, _Cfg],
+    spec: PersistenceSpec[_Result, _Cfg],
 ) -> bool:
     """Compare in-memory Results before save and after native restore.
 
@@ -175,8 +196,8 @@ def compare_roundtrip(
     declared data. Return False for any differing field shape or dtype. None equals None but
     never an array. Otherwise field values compare as np.asarray(value), so a
     scalar float field restored as None differs in dtype (float64 vs object).
-    AxesSpec and
-    GroupedAxesSpec axes, channels and fixed run values with a finite, nonzero
+    RunSpec compares ProductSums by type, ordered classes, calibration and sums.
+    DataMeta fields and axis-based channels, axes and fixed values with a finite, nonzero
     scale other than 1 allow relative error <= 2*eps, atol=0, for
     floating values (each real/imaginary component for complex arrays). eps is
     the actual real storage dtype's machine epsilon. NaN component positions
@@ -213,6 +234,19 @@ def compare_roundtrip(
         item.name for item in fields(restored)
     }:
         raise TypeError("Roundtrip Results must have the same fields")
+    if isinstance(spec, RunSpec):
+        if not isinstance(original, BaseResult):
+            raise TypeError("RunSpec requires a BaseResult")
+        scales = field_storage_scales(type(original))
+        equal = True
+        for item in fields(original):
+            equal &= _compare_named(
+                item.name,
+                getattr(original, item.name),
+                getattr(restored, item.name),
+                scales.get(item.name, 1.0),
+            )
+        return equal
     declarations = (
         (*spec.axes, spec.z)
         if isinstance(spec, AxesSpec)

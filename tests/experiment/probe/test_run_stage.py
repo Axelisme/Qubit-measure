@@ -29,7 +29,7 @@ from tests.experiment._optional_variables_support import (
     diagnostic_spec,
 )
 from tests.experiment._probe_support import ProbeExperiment
-from tests.experiment._saving_support import SavingCfg, SavingResult
+from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
 from tests.program._profiles import load_soccfg
 
 
@@ -41,6 +41,14 @@ def environment():
             yield supplied
     finally:
         supplied.devices.close_all_devices()
+
+
+def test_named_run_stage_preserves_the_declared_tag(
+    environment: SimulationEnvironment,
+) -> None:
+    stage = probe.run_stage(NamedSavingCore(), SavingCfg(), environment)
+    assert stage.record.metadata["experiment"] == NamedSavingCore.RUN_SPEC.tag
+    np.testing.assert_array_equal(stage.record.result.frequency, [1000, 1001, 1002])
 
 
 def test_run_returns_record_and_in_memory_live_png_without_save_or_analysis(

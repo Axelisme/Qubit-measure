@@ -27,6 +27,8 @@ from zcu_tools.datafile import (
 from zcu_tools.experiment import AxesSpec, CfgUnavailableWarning, restore_run
 from zcu_tools.experiment.metadata import RunMetadataContent
 
+from migrations.experiment_declaration import historical_axes
+
 _LEGACY_TAG = "twotone/ge/zigzag_sweep"
 
 
@@ -318,9 +320,10 @@ def main[ResultT, CfgT: ConfigBase](
     if spec is None:
         from zcu_lab.v2.twotone.zigzag_scan.gain import ZigZagScanGainExp
 
-        return _run_batch(
-            args.sources, output_dir, ZigZagScanGainExp.AXES_SPEC, write=args.write
-        )
+        axes = historical_axes(ZigZagScanGainExp)
+        if not isinstance(axes, AxesSpec):
+            raise ValueError("Zigzag gain migration requires one historical variable")
+        return _run_batch(args.sources, output_dir, axes, write=args.write)
     return _run_batch(args.sources, output_dir, spec, write=args.write)
 
 

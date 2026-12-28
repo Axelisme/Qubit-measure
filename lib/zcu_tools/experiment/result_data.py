@@ -25,6 +25,7 @@ from .data_meta import (
     from_storage,
     logical_dims,
     read_array,
+    storage_scale,
     storage_unit,
     to_storage,
 )
@@ -222,6 +223,14 @@ def _array_field(hint: object, *, optional: bool) -> _ArrayField | None:
 
 
 _Declaration = tuple[str, DataMeta, _ArrayField | _StatsField, tuple[str, ...]]
+
+
+def field_storage_scales(cls: type[BaseResult]) -> dict[str, float]:
+    """Return DataMeta conversion factors by field, excluding custom fields.
+
+    Invalid automatic declarations raise ValueError as on save and load.
+    """
+    return {name: storage_scale(meta) for name, meta, _, _ in _declarations(cls)}
 
 
 def _declarations(cls: type[BaseResult]) -> list[_Declaration]:

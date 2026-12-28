@@ -3,10 +3,14 @@
 from functools import partial
 
 import numpy as np
+from zcu_tools.cfg_model import ConfigBase
+from zcu_tools.experiment import Experiment, GroupedAxesSpec
 
+from migrations.amp_rabi_native import AMP_RABI_V3
 from migrations.experiment_declaration import (
     declare_migration_experiment as _declaration,
 )
+from migrations.experiment_declaration import historical_axes
 from migrations.legacy_labber import LegacyAxisSchema, LegacyVariableSchema
 from migrations.legacy_run_values import (
     MUX_COHERENCE_SCHEMA,
@@ -73,7 +77,6 @@ from zcu_lab.v2.twotone.dispersive import core as twotone_dispersive
 from zcu_lab.v2.twotone.flux_dep import core as twotone_fluxdep
 from zcu_lab.v2.twotone.freq import core as twotone_freq
 from zcu_lab.v2.twotone.power_dep import core as twotone_power_dep
-from zcu_lab.v2.twotone.rabi.amp_rabi import core as twotone_rabi_amp_rabi
 from zcu_lab.v2.twotone.rabi.len_rabi import core as twotone_rabi_len_rabi
 from zcu_lab.v2.twotone.reset.bath.freq_gain import core as twotone_reset_bath_freq_gain
 from zcu_lab.v2.twotone.reset.bath.length import core as twotone_reset_bath_length
@@ -136,123 +139,131 @@ _MIST_GAIN_SCHEMA = (
     ),
 )
 
+
 # Explicit core declarations, including notebook-only experiments. No discovery,
 # import of GUI definitions, mutable registry or kind registration occurs here.
 # Changes to this declaration surface also bump the concrete mapping revisions.
+def _grouped[R, C: ConfigBase](core: type[Experiment[R, C]]) -> GroupedAxesSpec[R, C]:
+    axes = historical_axes(core)
+    if not isinstance(axes, GroupedAxesSpec):
+        raise ValueError(f"{core.__name__} requires grouped historical variables")
+    return axes
+
+
 MIGRATION_EXPERIMENTS = (
-    _declaration(fastflux_distortion_acc_phase.AccPhaseExp.AXES_SPEC),
-    _declaration(fastflux_distortion_freq.FreqExp.AXES_SPEC),
-    _declaration(fastflux_distortion_phase.PhaseExp.AXES_SPEC),
-    _declaration(fastflux_mist.MistExp.AXES_SPEC),
-    _declaration(fastflux_t1.T1Exp.AXES_SPEC),
-    _declaration(fastflux_twotone.TwoToneExp.AXES_SPEC),
-    _declaration(ftf_chevron.ChevronExp.AXES_SPEC),
-    _declaration(ftf_conditional_phase.ConditionalPhaseExp.AXES_SPEC),
-    _declaration(ftf_conditional_spectroscopy.SpectroscopyExp.AXES_SPEC),
-    _declaration(ftf_constructive_phase.ConstructivePhaseExp.AXES_SPEC),
-    _declaration(ftf_cz_amplitude.CZAmplitudeExp.AXES_SPEC),
-    _declaration(ftf_idle_zz.IdleZZExp.AXES_SPEC),
-    _declaration(ftf_local_z.LocalZExp.AXES_SPEC),
-    _declaration(ftf_rb.RBExp.AXES_SPEC),
-    _declaration(jpa_auto_optimize.AutoOptimizeExp.AXES_SPEC),
-    _declaration(jpa_check.CheckExp.AXES_SPEC),
-    _declaration(jpa_flux.FluxExp.AXES_SPEC),
-    _declaration(jpa_flux_onetone.OneToneFluxExp.AXES_SPEC),
-    _declaration(jpa_freq.FreqExp.AXES_SPEC),
-    _declaration(jpa_power.PowerExp.AXES_SPEC),
-    _declaration(lookback.LookbackExp.AXES_SPEC),
-    _declaration(mist_flux_dep.FluxDepExp.AXES_SPEC),
-    _declaration(mist_power_dep_drive_freq.DriveFreqExp.AXES_SPEC),
+    _declaration(fastflux_distortion_acc_phase.AccPhaseExp),
+    _declaration(fastflux_distortion_freq.FreqExp),
+    _declaration(fastflux_distortion_phase.PhaseExp),
+    _declaration(fastflux_mist.MistExp),
+    _declaration(fastflux_t1.T1Exp),
+    _declaration(fastflux_twotone.TwoToneExp),
+    _declaration(ftf_chevron.ChevronExp),
+    _declaration(ftf_conditional_phase.ConditionalPhaseExp),
+    _declaration(ftf_conditional_spectroscopy.SpectroscopyExp),
+    _declaration(ftf_constructive_phase.ConstructivePhaseExp),
+    _declaration(ftf_cz_amplitude.CZAmplitudeExp),
+    _declaration(ftf_idle_zz.IdleZZExp),
+    _declaration(ftf_local_z.LocalZExp),
+    _declaration(ftf_rb.RBExp),
+    _declaration(jpa_auto_optimize.AutoOptimizeExp),
+    _declaration(jpa_check.CheckExp),
+    _declaration(jpa_flux.FluxExp),
+    _declaration(jpa_flux_onetone.OneToneFluxExp),
+    _declaration(jpa_freq.FreqExp),
+    _declaration(jpa_power.PowerExp),
+    _declaration(lookback.LookbackExp),
+    _declaration(mist_flux_dep.FluxDepExp),
+    _declaration(mist_power_dep_drive_freq.DriveFreqExp),
     _declaration(
-        mist_power_dep_single_trace.PowerDepExp.AXES_SPEC,
+        mist_power_dep_single_trace.PowerDepExp,
         schemas=_MIST_GAIN_SCHEMA,
     ),
-    _declaration(mux_amp_rabi.MuxAmpRabiExp.AXES_SPEC),
-    _declaration(mux_twotone_spectrum.MuxFreqExp.AXES_SPEC, source_tag="mux/freq"),
-    _declaration(mux_len_rabi.MuxLenRabiExp.AXES_SPEC),
-    _declaration(mux_onetone.MuxOnetoneExp.AXES_SPEC, source_tag="mux/onetone"),
-    _declaration(mux_singleshot_ge.MuxGEExp.AXES_SPEC),
-    _declaration(mux_t1.MuxT1Exp.AXES_SPEC),
+    _declaration(mux_amp_rabi.MuxAmpRabiExp),
+    _declaration(mux_twotone_spectrum.MuxFreqExp, source_tag="mux/freq"),
+    _declaration(mux_len_rabi.MuxLenRabiExp),
+    _declaration(mux_onetone.MuxOnetoneExp, source_tag="mux/onetone"),
+    _declaration(mux_singleshot_ge.MuxGEExp),
+    _declaration(mux_t1.MuxT1Exp),
     _declaration(
-        mux_t2echo.MuxT2EchoExp.AXES_SPEC,
+        mux_t2echo.MuxT2EchoExp,
         source_tag="mux/time_domain/t2echo",
         schemas=MUX_COHERENCE_SCHEMA,
         project_payload=partial(
-            project_mux_coherence, spec=mux_t2echo.MuxT2EchoExp.AXES_SPEC
+            project_mux_coherence, spec=_grouped(mux_t2echo.MuxT2EchoExp)
         ),
     ),
     _declaration(
-        mux_t2ramsey.MuxT2RamseyExp.AXES_SPEC,
+        mux_t2ramsey.MuxT2RamseyExp,
         source_tag="mux/time_domain/t2ramsey",
         schemas=MUX_COHERENCE_SCHEMA,
         project_payload=partial(
-            project_mux_coherence, spec=mux_t2ramsey.MuxT2RamseyExp.AXES_SPEC
+            project_mux_coherence, spec=_grouped(mux_t2ramsey.MuxT2RamseyExp)
         ),
     ),
-    _declaration(onetone_flux_dep.FluxDepExp.AXES_SPEC),
+    _declaration(onetone_flux_dep.FluxDepExp),
     _declaration(
-        onetone_freq.FreqExp.AXES_SPEC,
+        onetone_freq.FreqExp,
         schemas=_declaration(MEAN_SPEC).schemas,
         project_payload=reject_mean_projection,
     ),
-    _declaration(onetone_power_dep.PowerDepExp.AXES_SPEC),
-    _declaration(singleshot_ac_stark.AcStarkExp.AXES_SPEC),
-    _declaration(singleshot_amp_rabi.AmpRabiExp.AXES_SPEC),
-    _declaration(singleshot_check.CheckExp.AXES_SPEC),
-    _declaration(singleshot_ge.GE_Exp.AXES_SPEC),
-    _declaration(singleshot_len_rabi.LenRabiExp.AXES_SPEC),
-    _declaration(singleshot_mist_freq.FreqDepExp.AXES_SPEC),
-    _declaration(singleshot_mist_power.PowerExp.AXES_SPEC),
-    _declaration(singleshot_mist_power_freq.FreqPowerExp.AXES_SPEC),
-    _declaration(singleshot_mist_pre_freq.PreFreqExp.AXES_SPEC),
-    _declaration(singleshot_reset_check.ResetCheckExp.AXES_SPEC),
-    _declaration(singleshot_t1.T1Exp.AXES_SPEC),
-    _declaration(singleshot_t1_tone.T1WithToneExp.AXES_SPEC),
-    _declaration(twotone_ac_stark.AcStarkExp.AXES_SPEC),
-    _declaration(twotone_ac_stark_ramsey.AcStarkRamseyExp.AXES_SPEC),
-    _declaration(twotone_allxy.AllXY_Exp.AXES_SPEC),
-    _declaration(twotone_ckp.CKP_Exp.AXES_SPEC),
-    _declaration(twotone_dispersive.DispersiveExp.AXES_SPEC),
-    _declaration(twotone_fluxdep.FreqFluxExp.AXES_SPEC),
-    _declaration(twotone_freq.FreqExp.AXES_SPEC),
-    _declaration(twotone_power_dep.PowerExp.AXES_SPEC),
-    _declaration(twotone_rabi_amp_rabi.AmpRabiExp.AXES_SPEC),
-    _declaration(twotone_rabi_len_rabi.LenRabiExp.AXES_SPEC),
-    _declaration(twotone_reset_bath_freq_gain.FreqGainExp.AXES_SPEC),
-    _declaration(twotone_reset_bath_length.LengthExp.AXES_SPEC),
-    _declaration(twotone_reset_bath_phase.PhaseExp.AXES_SPEC),
-    _declaration(twotone_reset_dual_tone_freq.FreqExp.AXES_SPEC),
-    _declaration(twotone_reset_dual_tone_length.LengthExp.AXES_SPEC),
-    _declaration(twotone_reset_dual_tone_power.PowerExp.AXES_SPEC),
-    _declaration(twotone_reset_rabi_check.RabiCheckExp.AXES_SPEC),
-    _declaration(twotone_reset_single_tone_freq.FreqExp.AXES_SPEC),
-    _declaration(twotone_reset_single_tone_length.LengthExp.AXES_SPEC),
-    _declaration(twotone_ro_optimize_freq.FreqExp.AXES_SPEC),
+    _declaration(onetone_power_dep.PowerDepExp),
+    _declaration(singleshot_ac_stark.AcStarkExp),
+    _declaration(singleshot_amp_rabi.AmpRabiExp),
+    _declaration(singleshot_check.CheckExp),
+    _declaration(singleshot_ge.GE_Exp),
+    _declaration(singleshot_len_rabi.LenRabiExp),
+    _declaration(singleshot_mist_freq.FreqDepExp),
+    _declaration(singleshot_mist_power.PowerExp),
+    _declaration(singleshot_mist_power_freq.FreqPowerExp),
+    _declaration(singleshot_mist_pre_freq.PreFreqExp),
+    _declaration(singleshot_reset_check.ResetCheckExp),
+    _declaration(singleshot_t1.T1Exp),
+    _declaration(singleshot_t1_tone.T1WithToneExp),
+    _declaration(twotone_ac_stark.AcStarkExp),
+    _declaration(twotone_ac_stark_ramsey.AcStarkRamseyExp),
+    _declaration(twotone_allxy.AllXY_Exp),
+    _declaration(twotone_ckp.CKP_Exp),
+    _declaration(twotone_dispersive.DispersiveExp),
+    _declaration(twotone_fluxdep.FreqFluxExp),
+    _declaration(twotone_freq.FreqExp),
+    _declaration(twotone_power_dep.PowerExp),
+    _declaration(AMP_RABI_V3),
+    _declaration(twotone_rabi_len_rabi.LenRabiExp),
+    _declaration(twotone_reset_bath_freq_gain.FreqGainExp),
+    _declaration(twotone_reset_bath_length.LengthExp),
+    _declaration(twotone_reset_bath_phase.PhaseExp),
+    _declaration(twotone_reset_dual_tone_freq.FreqExp),
+    _declaration(twotone_reset_dual_tone_length.LengthExp),
+    _declaration(twotone_reset_dual_tone_power.PowerExp),
+    _declaration(twotone_reset_rabi_check.RabiCheckExp),
+    _declaration(twotone_reset_single_tone_freq.FreqExp),
+    _declaration(twotone_reset_single_tone_length.LengthExp),
+    _declaration(twotone_ro_optimize_freq.FreqExp),
     _declaration(
-        twotone_ro_optimize_freq_gain.FreqGainExp.AXES_SPEC,
+        twotone_ro_optimize_freq_gain.FreqGainExp,
         source_tag="twotone/ge/ro_optimize/freq",
     ),
-    _declaration(twotone_ro_optimize_length.LengthExp.AXES_SPEC),
-    _declaration(twotone_ro_optimize_power.PowerExp.AXES_SPEC),
-    _declaration(twotone_time_domain_cpmg.CPMG_Exp.AXES_SPEC),
-    _declaration(twotone_time_domain_t1.T1Exp.AXES_SPEC),
-    _declaration(twotone_time_domain_t1_with_tone.T1WithToneExp.AXES_SPEC),
-    _declaration(twotone_time_domain_scan_t1_with_tone.ScanT1WithToneExp.AXES_SPEC),
+    _declaration(twotone_ro_optimize_length.LengthExp),
+    _declaration(twotone_ro_optimize_power.PowerExp),
+    _declaration(twotone_time_domain_cpmg.CPMG_Exp),
+    _declaration(twotone_time_domain_t1.T1Exp),
+    _declaration(twotone_time_domain_t1_with_tone.T1WithToneExp),
+    _declaration(twotone_time_domain_scan_t1_with_tone.ScanT1WithToneExp),
     _declaration(
-        twotone_time_domain_t2echo.T2EchoExp.AXES_SPEC,
+        twotone_time_domain_t2echo.T2EchoExp,
         source_tag="twotone/ge/t2echo",
         schemas=_SINGLE_COHERENCE_SCHEMA,
         project_payload=partial(
-            project_unknown_detune, spec=twotone_time_domain_t2echo.T2EchoExp.AXES_SPEC
+            project_unknown_detune, spec=_grouped(twotone_time_domain_t2echo.T2EchoExp)
         ),
     ),
     _declaration(
-        twotone_time_domain_t2ramsey.T2RamseyExp.AXES_SPEC,
+        twotone_time_domain_t2ramsey.T2RamseyExp,
         schemas=_SINGLE_COHERENCE_SCHEMA,
         project_payload=partial(
             project_unknown_detune,
-            spec=twotone_time_domain_t2ramsey.T2RamseyExp.AXES_SPEC,
+            spec=_grouped(twotone_time_domain_t2ramsey.T2RamseyExp),
         ),
     ),
-    _declaration(twotone_zigzag.ZigZagExp.AXES_SPEC),
+    _declaration(twotone_zigzag.ZigZagExp),
 )

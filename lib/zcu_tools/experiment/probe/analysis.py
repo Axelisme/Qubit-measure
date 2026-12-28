@@ -37,7 +37,7 @@ def analysis_stage(
 ) -> AnalysisStageResult:
     """Analyze an explicit record with experiment-specific options.
 
-    No acquisition, hardware, AXES_SPEC or persistence is required. Pass options
+    No acquisition, hardware or persistence is required. Pass options
     as accepted by experiment.analyze; its return value is retained unchanged.
     Use Agg figures and a NonPresentingHost, applying the shared style before
     analyze. No files or temporary directories are created. Caller decides

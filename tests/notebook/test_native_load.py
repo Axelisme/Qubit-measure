@@ -35,6 +35,7 @@ from zcu_tools.notebook import NotebookAdapter
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 
 from tests._native_support import native_metadata
+from tests.experiment._saving_support import NamedSavingCore, SavingCfg
 
 
 class NativeCfg(ConfigBase):
@@ -267,6 +268,25 @@ def test_labber_save_selects_explicit_or_latest_source_and_exact_or_unique_path(
     assert adapter.last_run is current
     assert adapter.analysis is analysis
     assert analysis.source is first
+
+
+def test_named_array_notebook_reuses_loaded_configuration_for_export(
+    tmp_path: Path,
+) -> None:
+    core = NamedSavingCore()
+    adapter = NotebookAdapter()(core)
+    path = tmp_path / "run.h5"
+    cfg = SavingCfg(gain=2)
+    metadata = native_metadata(core.RUN_SPEC.tag).model_dump(mode="json")
+    save_run(
+        RunRecord(cfg, core.run(cfg, context=None), metadata), path, spec=core.RUN_SPEC
+    )
+    restored = adapter.load(path)
+    assert restored.cfg == cfg
+    assert restored.metadata == metadata
+    exported = load_labber_data(str(adapter.save(tmp_path / "signal")))
+    np.testing.assert_array_equal(exported.z, [2 + 4j, 6 - 8j, 10 + 12j])
+    np.testing.assert_array_equal(exported.axes[0].values, [1e9, 1.001e9, 1.002e9])
 
 
 def test_offline_load_analyze_save_do_not_query_devices(tmp_path: Path) -> None:

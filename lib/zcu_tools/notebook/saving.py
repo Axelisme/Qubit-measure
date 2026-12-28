@@ -14,8 +14,6 @@ from pydantic import TypeAdapter
 from zcu_tools.cfg_model import ConfigBase, ModuleSpec, WaveformSpec
 from zcu_tools.experiment import (
     AcquisitionEvidence,
-    AxesSpec,
-    GroupedAxesSpec,
     RunRecord,
 )
 from zcu_tools.experiment.artifacts import (
@@ -34,6 +32,7 @@ from zcu_tools.experiment.metadata import (
     RunSnapshot,
     has_native_metadata,
 )
+from zcu_tools.experiment.run_spec import PersistenceSpec
 from zcu_tools.format_version import YamlMap
 from zcu_tools.resources.entry import (
     AcquiredPayload,
@@ -96,7 +95,7 @@ class SavedRun(Generic[CfgT, ResultT]):
         *,
         source: RunRecord[CfgT, ResultT],
         cfg: CfgT,
-        spec: AxesSpec[ResultT, CfgT] | GroupedAxesSpec[ResultT, CfgT],
+        spec: PersistenceSpec[ResultT, CfgT],
         acquisition: AcquisitionEvidence,
         aliases: Mapping[str, str] | None = None,
     ) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from typing import Literal
 from uuid import uuid4
 
 import h5py as h5
@@ -33,10 +34,11 @@ def name_segment(name: str) -> None:
         raise ValueError(f"invalid name: {name!r}")
 
 
-def version_minor(version: str, major: int = 3) -> int:
+def version_minor(version: str, major: int | Literal["3-or-4"] = 3) -> int:
     """Validate major.minor and return its minor, raising FormatError otherwise."""
     match = re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", version)
-    if match is None or int(match[1]) != major:
+    allowed = (3, 4) if major == "3-or-4" else (major,)
+    if match is None or int(match[1]) not in allowed:
         raise FormatError(
             f"unsupported format_version {version!r}; expected major {major}"
         )
@@ -108,7 +110,7 @@ def text_attr(node: h5.Group | h5.Dataset, name: str) -> str:
     return value
 
 
-def root_attrs(file: h5.File, *, major: int = 3) -> ContainerAttrs:
+def root_attrs(file: h5.File, *, major: int | Literal["3-or-4"] = 3) -> ContainerAttrs:
     """Read a header of the selected major and finite scalar extensions."""
     if text_attr(file, "format") != "zcu.container":
         raise FormatError("expected format zcu.container")

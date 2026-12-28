@@ -9,14 +9,15 @@ import numpy as np
 from matplotlib import style
 
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import load
+from zcu_tools.datafile import load_native
 from zcu_tools.plotting import DEFAULT_STYLE
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 
 from .. import native_persistence
 from ..axes_spec import AxesSpec, GroupedAxesSpec
-from ..base import Experiment
+from ..base import Experiment, persistence_spec
 from ..records import RunRecord
+from ..run_spec import PersistenceSpec, RunSpec
 from ..run_values import read_result_field
 from ._acquisition import AcquisitionEnvironment, acquire_record
 from ._comparison import compare_roundtrip
@@ -60,7 +61,7 @@ class SaveStageResult(Generic[_Cfg, _Result]):
 
 def save_stage(
     record: RunRecord[_Cfg, _Result],
-    spec: AxesSpec[_Result, _Cfg] | GroupedAxesSpec[_Result, _Cfg],
+    spec: PersistenceSpec[_Result, _Cfg],
     directory: Path,
 ) -> SaveStageResult[_Cfg, _Result]:
     """Save to directory/data.h5, restore and compare every Result field.
@@ -77,7 +78,7 @@ def save_stage(
     native_path = directory / "data.h5"
     directory.mkdir(parents=True, exist_ok=True)
     native_persistence.save_run(record, native_path, spec=spec, replace=True)
-    restored = native_persistence.restore_run(load(native_path), spec=spec)
+    restored = native_persistence.restore_run(load_native(native_path), spec=spec)
     return SaveStageResult(
         restored.record,
         native_path,
@@ -117,30 +118,30 @@ def run_stage(
 ) -> RunStageResult[_Cfg, _Result]:
     """Acquire a record and render its live figures without writing files.
 
-    cfg must match experiment.AXES_SPEC.cfg_type. The experiment receives a deep
+    cfg must match the active persistence declaration. The experiment receives a deep
     copy and a fresh run Scope/Plots using only the caller's environment handles.
     Caller owns environment cleanup; this stage never closes or rewires it.
     Apply DEFAULT_STYLE to process-wide rcParams before run. Agg canvases and a
     NonPresentingHost update figures without opening views. Return PNG bytes at
     current figure size, 100 dpi, under live-{URL-escaped name}.png keys.
-    Missing AXES_SPEC raises ValueError. Acquisition, plotting and rendering
-    errors propagate unchanged. Result shape must agree with AXES_SPEC or native
+    Missing persistence declaration raises ValueError. Acquisition, plotting and rendering
+    errors propagate unchanged. Result shape must agree with the declaration or native
     validation raises ValueError. Field-backed axes and signals of present
     variables must have the exact declared NumPy memory dtype; mismatches raise
     ValueError naming the field. Optional variables with a None z field are
     skipped. This stage neither saves nor calls analyze.
     """
-    if experiment.AXES_SPEC is None:
-        raise ValueError("run_stage requires experiment.AXES_SPEC")
+    spec = persistence_spec(type(experiment))
+    if spec is None:
+        raise ValueError("run_stage requires experiment.RUN_SPEC or AXES_SPEC")
     started = perf_counter()
     style.use(DEFAULT_STYLE)
     plots = Plots(NonPresentingHost())
     try:
-        record = acquire_record(experiment, cfg, environment, plots)
-        _validate_dtypes(record.result, experiment.AXES_SPEC)
-        native_persistence.prepare_run_data(
-            record, spec=experiment.AXES_SPEC, comment=""
-        )
+        record = acquire_record(experiment, cfg, environment, plots, spec)
+        if not isinstance(spec, RunSpec):
+            _validate_dtypes(record.result, spec)
+        native_persistence.prepare_run_data(record, spec=spec, comment="")
         plots.finish()
         for figure in plots.values():
             if figure.get_layout_engine() is None:

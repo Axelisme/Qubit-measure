@@ -8,7 +8,7 @@ from zcu_tools.plotting.plots import Plots
 from .axes_spec import AxesSpec, GroupedAxesSpec
 from .context import RunContext
 from .records import RunRecord
-from .run_spec import RunSpec
+from .run_spec import PersistenceSpec, RunSpec
 
 T_Result = TypeVar("T_Result")
 T_Config = TypeVar("T_Config", bound=ConfigBase)
@@ -61,3 +61,14 @@ class Experiment(Generic[T_Result, T_Config]):
         The base provides no post-analysis or retained result.
         """
         raise NotImplementedError("Experiment does not implement post_analyze")
+
+
+def persistence_spec(
+    core: type[Experiment[T_Result, T_Config]],
+) -> PersistenceSpec[T_Result, T_Config] | None:
+    """Return the core's active declaration, or None if saving is unsupported.
+
+    A RUN_SPEC always governs new saves and reads, including any historical
+    mapping explicitly attached to it. Only unmigrated cores use AXES_SPEC.
+    """
+    return core.RUN_SPEC if core.RUN_SPEC is not None else core.AXES_SPEC

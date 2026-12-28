@@ -6,8 +6,14 @@ from pathlib import Path
 
 import h5py as h5
 
-from .container import atomic_container_write, copy_group, node_names
-from .container_models import ContainerAttrs, FormatError, GroupSource, JsonObject
+from .container import atomic_container_write, copy_group, node_names, read_container_v3
+from .container_models import (
+    Container,
+    ContainerAttrs,
+    FormatError,
+    GroupSource,
+    JsonObject,
+)
 from .container_nodes import (
     json_text,
     name_segment,
@@ -104,6 +110,23 @@ def _write_contents(file: h5.File, container: ContainerV4, image: bytes) -> None
         copy_group(opaque, name, source)
 
 
+def load_native(path: Path) -> Container | ContainerV4:
+    """Read one major-3 or major-4 container, selecting by format_version only.
+
+    Return detached content as in load or load_v4. Unknown majors or invalid
+    content raise path-qualified FormatError without retrying another decoder.
+    File I/O errors propagate.
+    """
+    with h5.File(path, "r") as file:
+        try:
+            attrs = root_attrs(file, major="3-or-4")
+            if attrs.format_version.startswith("3."):
+                return read_container_v3(file, attrs)
+            return _read_container_v4(file, attrs)
+        except ValueError as error:
+            raise FormatError(f"{path}: {error}") from error
+
+
 def load_v4(path: Path) -> ContainerV4:
     """Read and close a major-4 file, retaining its version and named content.
 
@@ -115,19 +138,20 @@ def load_v4(path: Path) -> ContainerV4:
     with h5.File(path, "r") as file:
         try:
             attrs = root_attrs(file, major=4)
-            variables = known_group(file, "vars")
-            documents = known_group(file, "docs")
-            opaque = known_group(file, "groups")
-            arrays = {
-                name: read_data_array(variables, name) for name in node_names(variables)
-            }
-            validate_data_arrays(arrays)
-            docs = {name: read_doc(documents, name) for name in node_names(documents)}
-            group_names = node_names(opaque)
-            image = file.id.get_file_image() if group_names else b""
-            groups = {
-                name: GroupSource(image, f"/groups/{name}") for name in group_names
-            }
-            return _DetachedContainerV4(arrays, docs, groups, attrs, image)
+            return _read_container_v4(file, attrs)
         except ValueError as error:
             raise FormatError(f"{path}: {error}") from error
+
+
+def _read_container_v4(file: h5.File, attrs: ContainerAttrs) -> ContainerV4:
+    """Detach a file after validating its major-4 header; invalid nodes raise ValueError."""
+    variables = known_group(file, "vars")
+    documents = known_group(file, "docs")
+    opaque = known_group(file, "groups")
+    arrays = {name: read_data_array(variables, name) for name in node_names(variables)}
+    validate_data_arrays(arrays)
+    docs = {name: read_doc(documents, name) for name in node_names(documents)}
+    group_names = node_names(opaque)
+    image = file.id.get_file_image() if group_names else b""
+    groups = {name: GroupSource(image, f"/groups/{name}") for name in group_names}
+    return _DetachedContainerV4(arrays, docs, groups, attrs, image)

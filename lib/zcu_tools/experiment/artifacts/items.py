@@ -8,11 +8,12 @@ from typing import TypeVar
 from matplotlib.figure import Figure
 
 from zcu_tools.cfg_model import ConfigBase
+from zcu_tools.datafile import Container, ContainerV4
 from zcu_tools.resources.entry import ArtifactKey
 
-from ..axes_spec import AxesSpec, GroupedAxesSpec
 from ..native_persistence import PreparedRunData, prepare_run_data
 from ..records import RunRecord
+from ..run_spec import PersistenceSpec
 from .analysis_document import AnalysisDocument
 
 CfgT = TypeVar("CfgT", bound=ConfigBase)
@@ -74,7 +75,7 @@ class DataItem(ArtifactItem):
     No unvalidated content can stand in for PreparedRunData.
     """
 
-    data: PreparedRunData | DataPreparationFailure
+    data: PreparedRunData[Container | ContainerV4] | DataPreparationFailure
 
     def __post_init__(self) -> None:
         """Require data identity and a typed preparation outcome."""
@@ -88,7 +89,7 @@ class DataItem(ArtifactItem):
         key: ArtifactKey,
         source: RunRecord[CfgT, ResultT],
         *,
-        spec: AxesSpec[ResultT, CfgT] | GroupedAxesSpec[ResultT, CfgT],
+        spec: PersistenceSpec[ResultT, CfgT],
         comment: str,
     ) -> "DataItem":
         """Prepare a typed run once, retaining errors as failed data outputs.

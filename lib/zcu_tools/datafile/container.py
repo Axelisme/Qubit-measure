@@ -14,6 +14,7 @@ import h5py as h5
 
 from .container_models import (
     Container,
+    ContainerAttrs,
     ContainerInfo,
     FormatError,
     GroupSource,
@@ -186,25 +187,30 @@ def load(path: Path) -> Container:
     with h5.File(path, "r") as file:
         try:
             attrs = root_attrs(file)
-            variables = known_group(file, "vars")
-            documents = known_group(file, "docs")
-            opaque = known_group(file, "groups")
-            result: dict[str, Variable] = {}
-            for name in node_names(variables):
-                name_segment(name)
-                result[name] = read_numeric_variable(known_group(variables, name))
-            docs = {}
-            for name in node_names(documents):
-                name_segment(name)
-                docs[name] = read_document(documents, name)
-            image = file.id.get_file_image()
-            groups = {}
-            for name in node_names(opaque):
-                name_segment(name)
-                groups[name] = GroupSource(image, f"/groups/{name}")
-            return _DetachedContainer(result, docs, groups, attrs, image)
+            return read_container_v3(file, attrs)
         except ValueError as error:
             raise FormatError(f"{path}: {error}") from error
+
+
+def read_container_v3(file: h5.File, attrs: ContainerAttrs) -> Container:
+    """Detach a file after validating its major-3 header; invalid nodes raise ValueError."""
+    variables = known_group(file, "vars")
+    documents = known_group(file, "docs")
+    opaque = known_group(file, "groups")
+    result: dict[str, Variable] = {}
+    for name in node_names(variables):
+        name_segment(name)
+        result[name] = read_numeric_variable(known_group(variables, name))
+    docs = {}
+    for name in node_names(documents):
+        name_segment(name)
+        docs[name] = read_document(documents, name)
+    image = file.id.get_file_image()
+    groups = {}
+    for name in node_names(opaque):
+        name_segment(name)
+        groups[name] = GroupSource(image, f"/groups/{name}")
+    return _DetachedContainer(result, docs, groups, attrs, image)
 
 
 # ADR-0080: Select one variable without validating the rest of the container.
@@ -230,10 +236,13 @@ def read_variable(path: Path, name: str) -> Variable:
             raise FormatError(f"{path}: /vars/{name}: {error}") from error
 
 
-def read_doc(path: Path, name: str, *, major: Literal[3, 4] = 3) -> JsonObject:
+def read_doc(
+    path: Path, name: str, *, major: Literal[3, 4, "3-or-4"] = 3
+) -> JsonObject:
     """Read one detached finite JSON object without loading vars or other docs.
 
     path is the exact container path. Its major must match major (3 by default).
+    Pass "3-or-4" to accept either supported layout.
     name is a nonempty path segment excluding '.', '..', slash and NUL.
     Only the header and requested document's nodes are validated. Invalid vars
     do not prevent document reads, and success does not promise load will work.
@@ -248,11 +257,12 @@ def read_doc(path: Path, name: str, *, major: Literal[3, 4] = 3) -> JsonObject:
 
 # ADR-0080: Read selected documents without loading variables or opaque groups.
 def read_docs(
-    path: Path, names: tuple[str, ...], *, major: Literal[3, 4] = 3
+    path: Path, names: tuple[str, ...], *, major: Literal[3, 4, "3-or-4"] = 3
 ) -> dict[str, JsonObject | KeyError | FormatError | OSError]:
     """Read selected finite JSON objects from one opening of a container.
 
     path is the exact container path. Its major must match major (3 by default).
+    Pass "3-or-4" to accept either supported layout.
     Each name follows read_doc's path segment rules; invalid names raise
     ValueError before I/O. Duplicate names are read
     once. Only the header, docs group and selected documents are validated.
@@ -276,9 +286,11 @@ def read_docs(
     return results
 
 
-def _document_group(path: Path, file: h5.File, major: Literal[3, 4]) -> h5.Group:
+def _document_group(
+    path: Path, file: h5.File, major: Literal[3, 4, "3-or-4"]
+) -> h5.Group:
     try:
-        if major not in (3, 4):
+        if major not in (3, 4, "3-or-4"):
             raise FormatError(f"unsupported container major: {major}")
         root_attrs(file, major=major)
         return known_group(file, "docs")

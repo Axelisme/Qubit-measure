@@ -832,7 +832,7 @@ def test_save_encoding_and_io_complete_on_owner_with_member_failure_isolation(
     native_session: NativeSaveSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from matplotlib.figure import Figure
-    from zcu_tools.experiment.artifacts import saving as artifact_saving
+    from zcu_tools.experiment import native_persistence
 
     session = native_session
     plots = declare_panes(session)
@@ -840,7 +840,7 @@ def test_save_encoding_and_io_complete_on_owner_with_member_failure_isolation(
     encoded: list[Figure] = []
     io_threads: list[int] = []
     render = Figure.savefig
-    native_write = artifact_saving.save
+    native_write = native_persistence.save
 
     def encode(figure: Figure, sink: BytesIO, *, format: str, dpi: float) -> None:
         assert threading.get_ident() == owner_id
@@ -859,7 +859,8 @@ def test_save_encoding_and_io_complete_on_owner_with_member_failure_isolation(
         native_write(destination, container, replace=replace)
 
     monkeypatch.setattr(Figure, "savefig", encode)
-    monkeypatch.setattr(artifact_saving, "save", write)
+    # The report has no writer thread ID; observe and delegate the real Native write.
+    monkeypatch.setattr(native_persistence, "save", write)
     completed = session.save_artifacts()
     assert encoded == [plots["fit"], plots["residual"]]
     assert io_threads and all(thread == owner_id for thread in io_threads)

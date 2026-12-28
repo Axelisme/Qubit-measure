@@ -47,7 +47,7 @@ Author return 為非 None 的 BaseModel 且成功時才寫 `summary.json`，不�
 
 額外的量測或圖形子目錄由作者建立，原始檔與圖由作者的 saver 寫。失敗沿作者例外路徑傳出；Stop 不回滾或刪除這些檔。Lab 怎麼從 `Completed` 組 native metadata、決定 completion、用完整 Run ID 命名，見 [Lab〈Native、裝置與前端邊界〉](../../../../zcu_lab/workflows/definitions.md#native裝置與前端邊界)。[`record_with_metadata`](run_metadata.py) 合併明示 identity、snapshot、tag 和 completion，保留已有 device snapshot 與作者欄位。
 
-獨立 Labber 匯出用 [`export.load_trace` 和 `write_outputs`](export.py)。Trace 預設只讀 complete，明傳 `allow_stopped=True` 才收 stopped；不收 partial 或 unknown，與是否有開始時間分開。`write_outputs` 只寫 Labber，caller 在前面完成科學處理和目的地預檢。[預設 stem 及 callback 的輸入](../../resources/entry/README.md#default_save_stem)與單次 Run 共用；[SaveLayout](../../resources/entry/README.md#savelayout) 說明日期樹和避撞。
+獨立 Labber 匯出用 [`export.load_trace` 和 `write_outputs`](export.py)。Trace 預設只讀 complete，明傳 `allow_stopped=True` 才收 stopped；不收 partial 或 unknown，與是否有開始時間分開。Major 3 取第一個必填通道，major 4 使用實驗的 [Labber 宣告](../README.md#讀寫明確路徑)，須選出或推導出單一通道。`write_outputs` 只寫 Labber，caller 在前面完成科學處理和目的地預檢。[預設 stem 及 callback 的輸入](../../resources/entry/README.md#default_save_stem)與單次 Run 共用；[SaveLayout](../../resources/entry/README.md#savelayout) 說明日期樹和避撞。
 
 ## Facts 與讀取
 

@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
+import h5py
 import numpy as np
 import pytest
 from pydantic import TypeAdapter
@@ -20,7 +21,7 @@ from zcu_tools.datafile import (
     load_grouped_labber_data,
     save,
 )
-from zcu_tools.experiment import AxesSpec, Axis, ZSpec
+from zcu_tools.experiment import AxesSpec, Axis, RunRecord, ZSpec, save_run
 from zcu_tools.experiment.metadata import RunSnapshot
 from zcu_tools.experiment.native_persistence import PreparedRunData
 from zcu_tools.experiment.workflows import RunIdentity, RunPaths
@@ -32,6 +33,32 @@ from zcu_tools.experiment.workflows.export import (
 
 from tests._filesystem import symlink_or_skip
 from tests._native_support import native_cfg, native_container, native_metadata
+from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
+
+
+def test_named_trace_uses_the_declared_curve_and_rejects_unknown_versions(
+    tmp_path: Path,
+) -> None:
+    def derived(result: SavingResult) -> dict[str, Variable]:
+        axis = ContainerAxis("Frequency", "Hz", result.frequency * 1e6)
+        return {"power": Variable(np.abs(result.signal) ** 2, (axis,), "W")}
+
+    spec = replace(NamedSavingCore.RUN_SPEC, labber_builder=derived)
+    metadata = native_metadata(spec.tag).model_dump(mode="json")
+    source = RunRecord(
+        SavingCfg(),
+        SavingResult(np.array([4000.0, 5000.0]), np.array([3 + 4j, 0j])),
+        metadata,
+    )
+    path = tmp_path / "trace.h5"
+    save_run(source, path, spec=spec)
+    trace = load_trace(tmp_path, path.name, spec)
+    np.testing.assert_array_equal(trace.z, [25.0, 0.0])
+    np.testing.assert_array_equal(trace.axes[0].values, [4e9, 5e9])
+    with h5py.File(path, "r+") as file:
+        file.attrs["format_version"] = "9.0"
+    with pytest.raises(ValueError, match=r"trace.h5.*format_version"):
+        load_trace(tmp_path, path.name, spec)
 
 
 @pytest.mark.parametrize("completion", ["complete", "unknown"])
@@ -252,7 +279,7 @@ def test_trace_completion_policy_keeps_validation_and_source_diagnostics(
 def inputs(
     tmp_path: Path,
     lifecycle: Literal["done", "cancelled", "failed"] = "done",
-) -> tuple[RunManifest, PreparedRunData, RunSnapshot]:
+) -> tuple[RunManifest, PreparedRunData[Container], RunSnapshot]:
     metadata = native_metadata()
     now = datetime(2026, 10, 12, tzinfo=UTC)
     manifest = TypeAdapter(RunManifest).validate_python(

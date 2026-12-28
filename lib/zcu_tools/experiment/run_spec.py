@@ -9,6 +9,7 @@ from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import Variable
 from zcu_tools.resources.entry import SaveContext, default_save_stem
 
+from .axes_spec import AxesSpec, GroupedAxesSpec
 from .result_data import BaseResult
 
 ResultT = TypeVar("ResultT")
@@ -29,6 +30,11 @@ class RunSpec(Generic[ResultT, CfgT]):
     derive export-ready Variables via labber_builder(result) in memory units,
     not both. labber_layout declares common or independent export grids.
     These options do not affect the Native arrays or invoke Labber on save_run.
+
+    native_v3 optionally names the historical major-3 declaration for the
+    same tag, Result and cfg types. Only a file declaring major 3 uses it.
+    Omit it when the experiment accepts major 4 alone. Mismatched historical
+    identity, invalid versions or conflicting export options raise ValueError.
     """
 
     tag: str
@@ -40,7 +46,17 @@ class RunSpec(Generic[ResultT, CfgT]):
     labber_variables: tuple[str, ...] | None = None
     labber_builder: Callable[[ResultT], Mapping[str, Variable]] | None = None
 
+    native_v3: AxesSpec[ResultT, CfgT] | GroupedAxesSpec[ResultT, CfgT] | None = None
+
     def __post_init__(self) -> None:
+        if self.native_v3 is not None and (
+            self.native_v3.tag != self.tag
+            or self.native_v3.result_type is not self.result_type
+            or self.native_v3.cfg_type is not self.cfg_type
+        ):
+            raise ValueError(
+                "native_v3 must share the RunSpec tag, result_type and cfg_type"
+            )
         if not issubclass(self.result_type, BaseResult):
             raise TypeError("RunSpec.result_type must be a BaseResult subclass")
         if not self.tag:
@@ -60,3 +76,8 @@ class RunSpec(Generic[ResultT, CfgT]):
                 self.labber_variables
             ):
                 raise ValueError("labber_variables must be nonempty with unique names")
+
+
+type PersistenceSpec[R, C: ConfigBase] = (
+    RunSpec[R, C] | AxesSpec[R, C] | GroupedAxesSpec[R, C]
+)

@@ -184,7 +184,7 @@ class ResultsIndex:
         Path errors match checked_data_path; container/document errors propagate
         from datafile.read_doc.
         """
-        return read_doc(self.checked_data_path(key), "metadata")
+        return read_doc(self.checked_data_path(key), "metadata", major="3-or-4")
 
     def read_cfg(self, key: str) -> JsonObject:
         """Read the full native cfg envelope for key, without arrays.
@@ -192,7 +192,7 @@ class ResultsIndex:
         Path errors match checked_data_path; container/document errors propagate
         from datafile.read_doc.
         """
-        return read_doc(self.checked_data_path(key), "cfg")
+        return read_doc(self.checked_data_path(key), "cfg", major="3-or-4")
 
     def read_analysis(self, key: str, selector: str) -> JsonObject:
         """Read a finite JSON object from an indexed analysis filename.
@@ -501,7 +501,7 @@ def _native_documents(
     if path is None:
         return None, None
     try:
-        docs = read_docs(path, ("metadata", "cfg"))
+        docs = read_docs(path, ("metadata", "cfg"), major="3-or-4")
     except (OSError, KeyError, ValueError) as error:
         # File-wide failures affect both documents but do not remove the run.
         issues.extend((f"{path}: {error}", f"{path}: cfg: {error}"))

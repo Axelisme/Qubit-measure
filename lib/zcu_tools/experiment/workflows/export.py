@@ -9,18 +9,20 @@ from typing import Literal
 
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
+    Container,
+    ContainerV4,
     LabberPayload,
     encode_labber_comment,
-    load,
+    load_native,
     write_labber,
 )
-from zcu_tools.experiment.axes_spec import AxesSpec, GroupedAxesSpec
 from zcu_tools.experiment.metadata import RunSnapshot
 from zcu_tools.experiment.native_persistence import (
     PreparedRunData,
     metadata_from_container,
-    restore_run,
+    restore_trace,
 )
+from zcu_tools.experiment.run_spec import PersistenceSpec
 from zcu_tools.resources.entry import (
     ArtifactKey,
     SaveContext,
@@ -52,7 +54,7 @@ class FluxdepExportOutput:
 def load_trace[R, C: ConfigBase](
     directory: Path,
     filename: str,
-    spec: AxesSpec[R, C] | GroupedAxesSpec[R, C],
+    spec: PersistenceSpec[R, C],
     *,
     allow_stopped: bool = False,
 ) -> LabberPayload:
@@ -68,7 +70,7 @@ def load_trace[R, C: ConfigBase](
     """
     path = native_path(directory, filename)
     try:
-        stored = load(path)
+        stored = load_native(path)
         metadata = metadata_from_container(stored)
         completion_allowed = metadata.completion == "complete" or (
             allow_stopped and metadata.completion == "stopped"
@@ -76,18 +78,7 @@ def load_trace[R, C: ConfigBase](
         if metadata.experiment != spec.tag or not completion_allowed:
             expected = "complete or stopped" if allow_stopped else "complete"
             raise ValueError(f"Expected {expected} {spec.tag} acquisition")
-        restore_run(stored, spec=spec)
-        name = (
-            str(spec.required_variables[0])
-            if isinstance(spec, GroupedAxesSpec)
-            else str(spec.data_variable)
-        )
-        variable = stored.vars[name]
-        trace = LabberPayload(
-            (name, variable.unit, variable.values), list(reversed(variable.axes))
-        )
-        if not len(trace.z):
-            raise ValueError("Empty acquisition")
+        trace = restore_trace(stored, spec=spec)
     except ValueError as error:
         raise ValueError(f"{path}: {error}") from error
     return trace
@@ -95,7 +86,7 @@ def load_trace[R, C: ConfigBase](
 
 def write_outputs(
     manifest: RunManifest,
-    prepared: PreparedRunData,
+    prepared: PreparedRunData[Container | ContainerV4],
     snapshot: RunSnapshot,
     *,
     database: Path | None,
@@ -145,7 +136,7 @@ def write_outputs(
             path.parent.mkdir(parents=True, exist_ok=True)
             write_labber(
                 path,
-                prepared.container,
+                prepared.to_labber_container(),
                 metadata=replace(
                     prepared.labber_metadata,
                     comment=encode_labber_comment(
