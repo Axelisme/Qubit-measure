@@ -16,7 +16,6 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.gui.app.measure.services.analyze import AnalyzeService
 from zcu_tools.gui.app.measure.services.pane_commit import commit_analysis, commit_run
 from zcu_tools.gui.app.measure.services.post_analyze import PostAnalyzeService
-from zcu_tools.gui.app.measure.services.tab import TabService
 from zcu_tools.gui.app.measure.state import (
     AnalysisPaneState,
     RunPaneState,
@@ -29,10 +28,10 @@ from zcu_tools.gui.session.operation_runner import OperationRunner
 from zcu_tools.gui.session.types import DocumentSetCapture, SessionEnv
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 
-from tests.gui.app.measure._form_fakes import form_resources, form_sources
 from tests.gui.app.measure._load_support import historical_metadata
 from tests.gui.app.measure._record_support import require_metadata
 from tests.gui.app.measure.services._analyze_support import consume_proposals
+from tests.gui.app.measure.services._tab_support import make_tab_service
 from tests.gui.session.ui._parameter_fakes import make_parameters
 
 
@@ -87,13 +86,7 @@ def test_default_analysis_params_retain_result_source(
             parameters=saved,
         )
     commit_run(state, "tab", pane)
-    service = TabService(
-        state,
-        MagicMock(),
-        form_resources(state),
-        writeback=MagicMock(),
-        form_sources=lambda aliases: form_sources(state, aliases),
-    )
+    service = make_tab_service(state)
     preparation = service.prepare_result_analysis("tab")
     assert preparation.has_params and preparation.error is None
     assert state.get_tab("tab").analysis.params is primary_params
