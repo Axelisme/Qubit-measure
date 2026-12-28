@@ -126,19 +126,17 @@ def test_waveform_build_dispatch_drag_arb_and_flat_top(tmp_path: Path):
     assert isinstance(flat_top.raise_waveform, GaussWaveform)
 
 
-@pytest.mark.parametrize(
-    "cfg_type", [CoreDragWaveformCfg, DragWaveformCfg], ids=["cfg_model", "program"]
-)
-def test_drag_length_rescales_sigma_but_only_length_preserves_it(
-    cfg_type: type[CoreDragWaveformCfg | DragWaveformCfg],
-) -> None:
-    cfg = cfg_type(length=1.0, sigma=0.2, delta=0.1, alpha=0.0)
+def test_drag_length_updates_match_before_and_after_conversion() -> None:
+    core = CoreDragWaveformCfg(length=1.0, sigma=0.2, delta=0.1, alpha=0.0)
+    native = WaveformCfgFactory.from_core(core, context=None)
+    assert isinstance(native, DragWaveformCfg)
 
-    cfg.set_param("length", 2.0)
-    assert (cfg.length, cfg.sigma) == pytest.approx((2.0, 0.4))
+    for source, cfg in (("cfg_model", core), ("program", native)):
+        cfg.set_param("length", 2.0)
+        assert (cfg.length, cfg.sigma) == pytest.approx((2.0, 0.4)), source
 
-    cfg.set_param("only_length", 1.5)
-    assert (cfg.length, cfg.sigma) == pytest.approx((1.5, 0.4))
+        cfg.set_param("only_length", 1.5)
+        assert (cfg.length, cfg.sigma) == pytest.approx((1.5, 0.4)), source
 
 
 def test_waveform_to_wav_kwargs_and_create_methods(mock_prog) -> None:
