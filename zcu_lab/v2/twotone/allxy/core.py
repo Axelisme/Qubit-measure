@@ -43,6 +43,7 @@ from zcu_tools.program.v2.read_axes import IQStats, product_sums
 from zcu_tools.utils.process import find_rotate_angle
 
 from zcu_lab.v2.support import live_errorbar
+from zcu_lab.v2.support.iq_mean import average_without_sums, mean_iq
 from zcu_lab.v2.twotone._control_stats import ControlReadoutStats
 
 
@@ -62,18 +63,15 @@ class AllXY_Result(BaseResult):
     ] = None
 
     def __post_init__(self) -> None:
-        if (self.stats is None) == (self.average is None):
-            raise ValueError("Supply exactly one of stats or average.")
+        if self.stats is None or self.average is not None:
+            _ = self.signals
         if not np.array_equal(self.gate_pairs, np.arange(len(ALLXY_SEQUENCE))):
             raise ValueError("AllXY requires the fixed 21 gate-pair indices.")
 
     @property
     def signals(self) -> NDArray[np.complex128]:
         """Return mean IQ, derived from the retained shots when available."""
-        if self.average is not None:
-            return self.average
-        assert self.stats is not None
-        return self.stats.iq.mean
+        return mean_iq(None if self.stats is None else self.stats.iq, self.average)
 
 
 # Standard AllXY sequence of 21 gate pairs
@@ -222,7 +220,11 @@ def _build_result(data: GroupedLoadData[AllXYCfg]) -> AllXY_Result:
         raise ValueError(
             "/vars/iq_moments: expected columns 0–5 on the /vars/data grid"
         )
-    return AllXY_Result(coordinates, stats=ControlReadoutStats(moments.z))
+    return AllXY_Result(
+        coordinates,
+        average=average_without_sums(moments.z, trace.z),
+        stats=ControlReadoutStats(moments.z),
+    )
 
 
 def _labber_curve(result: AllXY_Result) -> Mapping[str, Variable]:

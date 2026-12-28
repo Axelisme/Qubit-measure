@@ -24,6 +24,7 @@ from zcu_lab.v2.mux._moments import (
     iq_moments_variable,
     restore_iq_moments,
 )
+from zcu_lab.v2.support.iq_mean import average_without_sums
 
 from .mux import MuxRabiResult, MuxSweepResult, validate_mux_result
 
@@ -157,7 +158,7 @@ def mux_rabi_run_spec[R: MuxRabiResult, C: ConfigBase](
         return result_type(
             mean.tone_indices,
             mean.coordinates,
-            average=mean.signals if moments is None else None,
+            average=average_without_sums(moments, mean.signals),
             stats=None if moments is None else MuxIQStats(moments),
         )
 

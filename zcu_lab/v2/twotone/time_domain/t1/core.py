@@ -49,6 +49,7 @@ from zcu_tools.program.v2.read_axes import IQStats, product_sums
 from zcu_tools.utils.process import find_rotate_angle
 
 from zcu_lab.v2.support import live_errorbar
+from zcu_lab.v2.support.iq_mean import average_without_sums
 from zcu_lab.v2.twotone.time_domain.trace import (
     LifetimeStats,
     LifetimeTrace,
@@ -163,7 +164,11 @@ def _build_result(data: GroupedLoadData[T1Cfg]) -> T1Result:
         raise ValueError(
             "/vars/iq_moments: expected columns 0–5 on the /vars/data grid"
         )
-    return T1Result(coordinates, stats=LifetimeStats(moments.z))
+    return T1Result(
+        coordinates,
+        average=average_without_sums(moments.z, trace.z),
+        stats=LifetimeStats(moments.z),
+    )
 
 
 class T1Exp(Experiment[T1Result, T1Cfg]):

@@ -42,6 +42,7 @@ from zcu_tools.program.v2 import (
 from zcu_tools.program.v2.read_axes import IQStats, ProductSums, product_sums
 
 from zcu_lab.v2.support import live_errorbar
+from zcu_lab.v2.support.iq_mean import average_without_sums, mean_iq
 
 logger = logging.getLogger(__name__)
 
@@ -60,11 +61,11 @@ class PowerDepStats(ProductSums):
 
 @dataclass(frozen=True)
 class PowerDepResult(BaseResult):
-    """Rounded probe gain (a.u.) and exactly one source of complex mean IQ.
+    """Rounded probe gain (a.u.) and one source of complex mean IQ per point.
 
     ``stats`` holds the same-shot sums for a standalone run. ``mean_iq`` is
-    used by mean-only acquisitions (including the workflow) and old files
-    lacking shot sums. Neither source implies the other was acquired.
+    used by mean-only acquisitions (including the workflow) and historical
+    points lacking shot sums. Neither source implies the other was acquired.
     """
 
     gains: Annotated[NDArray[np.float64], DataMeta("Drive Power", unit="a.u.")]
@@ -77,16 +78,13 @@ class PowerDepResult(BaseResult):
     ] = None
 
     def __post_init__(self) -> None:
-        if (self.stats is None) == (self.mean_iq is None):
-            raise ValueError("Expected exactly one of IQ sums or mean IQ")
+        if self.stats is None or self.mean_iq is not None:
+            _ = self.signals
 
     @property
     def signals(self) -> NDArray[np.complex128]:
         """Return complex mean IQ at each gain, with NaN at missing points."""
-        if self.stats is not None:
-            return self.stats.iq.mean
-        assert self.mean_iq is not None
-        return self.mean_iq
+        return mean_iq(None if self.stats is None else self.stats.iq, self.mean_iq)
 
 
 @pydantic_dataclass(frozen=True)
@@ -262,7 +260,11 @@ def _build_result(data: GroupedLoadData[PowerDepCfg]) -> PowerDepResult:
         raise ValueError(
             "/vars/iq_moments: Moment axis must contain columns 0 through 5"
         )
-    return PowerDepResult(gains, stats=PowerDepStats(moments.z))
+    return PowerDepResult(
+        gains,
+        mean_iq=average_without_sums(moments.z, signal.z),
+        stats=PowerDepStats(moments.z),
+    )
 
 
 def _labber_mean(result: PowerDepResult) -> Mapping[str, Variable]:

@@ -53,6 +53,7 @@ from zcu_tools.utils.process import find_rotate_angle
 
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.detune import actual_detune
+from zcu_lab.v2.support.iq_mean import average_without_sums
 from zcu_lab.v2.twotone.time_domain.trace import (
     LifetimeStats,
     LifetimeTrace,
@@ -121,7 +122,10 @@ def _build_result(data: GroupedLoadData[T2RamseyCfg]) -> T2RamseyResult:
             "/vars/iq_moments: expected columns 0–5 on the /vars/data delay grid"
         )
     return T2RamseyResult(
-        times, stats=LifetimeStats(moments.z), true_activate_detune=detune
+        times,
+        average=average_without_sums(moments.z, trace.z),
+        stats=LifetimeStats(moments.z),
+        true_activate_detune=detune,
     )
 
 

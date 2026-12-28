@@ -50,6 +50,7 @@ from zcu_tools.utils.process import find_rotate_angle, rotate2real
 
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.detune import actual_detune
+from zcu_lab.v2.support.iq_mean import average_without_sums
 from zcu_lab.v2.twotone.time_domain.trace import (
     LifetimeStats,
     LifetimeTrace,
@@ -169,7 +170,10 @@ def _build_result(data: GroupedLoadData[T2EchoCfg]) -> T2EchoResult:
             "/vars/iq_moments: Moment axis must contain columns 0 through 5"
         )
     return T2EchoResult(
-        times, stats=LifetimeStats(moments.z), true_activate_detune=detune
+        times,
+        average=average_without_sums(moments.z, signal.z),
+        stats=LifetimeStats(moments.z),
+        true_activate_detune=detune,
     )
 
 

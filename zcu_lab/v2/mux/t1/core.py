@@ -197,6 +197,7 @@ from zcu_lab.v2.mux._moments import (
 )
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.acquire import mux_mean_snr_checker
+from zcu_lab.v2.support.iq_mean import average_without_sums, mean_iq
 from zcu_lab.v2.support.mux import MuxFitFailure
 from zcu_lab.v2.support.mux_sweep_cfg import MuxDriveToneCfg, validate_mux_tones
 
@@ -210,9 +211,8 @@ class MuxT1Result(BaseResult):
     in participants order.
     signals is complex128 (K,P), I+jQ in ADC-length-normalized a.u. Unwritten
     entries remain NaN; completed-round means survive cancellation. The caller
-    must check the RunContext stop signal before declaring success. Supply
-    either independent per-tone stats or average (mean-only IQ). signals
-    derives mean IQ from that source.
+    must check the RunContext stop signal before declaring success. Each point
+    uses per-tone sums or a retained average where sums are missing.
     """
 
     times: Annotated[NDArray[np.float64], DataMeta("Delay", unit="us")]
@@ -226,18 +226,15 @@ class MuxT1Result(BaseResult):
     )
 
     def __post_init__(self) -> None:
-        if (self.stats is None) == (self.average is None):
-            raise ValueError("Supply exactly one of stats or average.")
+        if self.stats is None or self.average is not None:
+            _ = self.signals
         if self.stats is not None:
             validate_iq_moments(self.stats.sums, self.signals)
 
     @property
     def signals(self) -> NDArray[np.complex128]:
         """Return the current mean IQ on the common delay grid."""
-        if self.stats is not None:
-            return self.stats.iq.mean
-        assert self.average is not None
-        return self.average
+        return mean_iq(None if self.stats is None else self.stats.iq, self.average)
 
 
 @validated_dataclass(frozen=True)
@@ -581,7 +578,7 @@ def _restore_t1(data: GroupedLoadData[MuxT1Cfg]) -> MuxT1Result:
     return MuxT1Result(
         times,
         indices,
-        average=mean.z if moments is None else None,
+        average=average_without_sums(moments, mean.z),
         stats=None if moments is None else MuxIQStats(moments),
     )
 

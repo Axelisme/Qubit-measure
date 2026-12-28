@@ -12,6 +12,7 @@ from zcu_tools.experiment import BaseResult, DataMeta
 from zcu_tools.program.v2 import Pulse, SweepCfg
 
 from zcu_lab.v2.mux._moments import MuxIQStats
+from zcu_lab.v2.support.iq_mean import mean_iq
 
 from .mux_sweep_cfg import MuxAcquisition, MuxDriveToneCfg, validate_mux_tones
 
@@ -82,8 +83,8 @@ class MuxCoherenceResult(BaseResult):
     the owner's diagnostics, never substitute zero/nominal detune.
     Source x90 carriers and inactive tones remain in RunRecord.cfg. Cancellation and
     acquisition error status belong to the RunContext StopSignal, not these data.
-    Supply either independent per-tone stats or average (mean-only IQ).
-    signals derives mean IQ from the supplied source.
+    Each point uses independent per-tone sums or a retained average where
+    sums are missing.
     """
 
     tone_indices: Annotated[NDArray[np.int64], DataMeta("Tone")]
@@ -100,17 +101,12 @@ class MuxCoherenceResult(BaseResult):
     ] = None
 
     def __post_init__(self) -> None:
-        if (self.stats is None) == (self.average is None):
-            raise ValueError("Supply exactly one of stats or average.")
         validate_coherence_result(self)
 
     @property
     def signals(self) -> NDArray[np.complex128]:
         """Return the current mean IQ on the common requested delay grid."""
-        if self.stats is not None:
-            return self.stats.iq.mean
-        assert self.average is not None
-        return self.average
+        return mean_iq(None if self.stats is None else self.stats.iq, self.average)
 
 
 def validate_coherence_result(result: MuxCoherenceResult) -> None:

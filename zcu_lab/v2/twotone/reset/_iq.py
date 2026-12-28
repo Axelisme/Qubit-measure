@@ -9,6 +9,8 @@ from zcu_tools.datafile import Variable
 from zcu_tools.experiment import VariableSpec
 from zcu_tools.program.v2.read_axes import IQ, ProductSums
 
+from zcu_lab.v2.support import iq_mean
+
 
 class ResetStats(ProductSums):
     """Offset-corrected shot sums from the final reset-diagnostic readout."""
@@ -33,26 +35,11 @@ def reset_mean(
     stats: ResetStats | None, average: NDArray[np.complex128] | None
 ) -> NDArray[np.complex128]:
     """Return IQ means; average-only data cannot overlap a measured sum row."""
-    if stats is None:
-        if average is None:
-            raise ValueError("Reset Result requires IQ sums or average IQ")
-        return average
-    mean = stats.readout.mean
-    if average is None:
-        return mean
-    missing = np.isnan(stats.readout.count)
-    if average.shape != mean.shape or np.any(~missing & ~np.isnan(average)):
-        raise ValueError(
-            "Average IQ must match the scan grid and only fill missing sums"
-        )
-    return np.where(missing, average, mean)
+    return iq_mean.mean_iq(None if stats is None else stats.readout, average)
 
 
 def average_without_sums(
     stats: ResetStats, mean: NDArray[np.complex128]
 ) -> NDArray[np.complex128] | None:
     """Keep observed averages only at points without shot sums, if any."""
-    use_average = np.isnan(stats.readout.count) & np.isfinite(mean)
-    if not np.any(use_average):
-        return None
-    return np.where(use_average, mean, np.nan + 1j * np.nan)
+    return iq_mean.average_without_sums(stats.sums, mean)

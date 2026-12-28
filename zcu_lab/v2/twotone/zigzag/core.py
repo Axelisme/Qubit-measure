@@ -41,6 +41,7 @@ from zcu_tools.program.v2.read_axes import IQStats, product_sums
 from zcu_tools.utils.process import find_rotate_angle
 
 from zcu_lab.v2.support import live_errorbar
+from zcu_lab.v2.support.iq_mean import average_without_sums, mean_iq
 from zcu_lab.v2.twotone._control_stats import ControlReadoutStats
 
 
@@ -57,16 +58,13 @@ class ZigZagResult(BaseResult):
     ] = None
 
     def __post_init__(self) -> None:
-        if (self.stats is None) == (self.average is None):
-            raise ValueError("Supply exactly one of stats or average.")
+        if self.stats is None or self.average is not None:
+            _ = self.signals
 
     @property
     def signals(self) -> NDArray[np.complex128]:
         """Return mean IQ, derived from the retained shots when available."""
-        if self.average is not None:
-            return self.average
-        assert self.stats is not None
-        return self.stats.iq.mean
+        return mean_iq(None if self.stats is None else self.stats.iq, self.average)
 
 
 class ZigZagCfg(ConfigBase):
@@ -147,7 +145,11 @@ def _build_result(data: GroupedLoadData[ZigZagCfg]) -> ZigZagResult:
         raise ValueError(
             "/vars/iq_moments: expected columns 0–5 on the /vars/data grid"
         )
-    return ZigZagResult(coordinates, stats=ControlReadoutStats(moments.z))
+    return ZigZagResult(
+        coordinates,
+        average=average_without_sums(moments.z, trace.z),
+        stats=ControlReadoutStats(moments.z),
+    )
 
 
 def _labber_curve(result: ZigZagResult) -> Mapping[str, Variable]:

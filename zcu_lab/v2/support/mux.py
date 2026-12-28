@@ -13,6 +13,7 @@ from zcu_tools.program.v2 import TimelineProgramV2
 from zcu_tools.program.v2.modules import MuxReadout
 
 from zcu_lab.v2.mux._moments import MuxIQStats, validate_iq_moments
+from zcu_lab.v2.support.iq_mean import mean_iq
 
 
 def averaged_mux_signal(
@@ -84,9 +85,8 @@ def validate_mux_result(result: MuxSweepResult | MuxRabiResult) -> None:
 class MuxRabiResult(BaseResult):
     """Zipped Rabi coordinates (K,P) and IQ in original tone order.
 
-    Concrete Results declare the coordinate name and unit. Supply either stats
-    (independent shot sums per tone and point) or average (mean-only IQ).
-    signals derives mean IQ from the supplied source, including NaN at missing points.
+    Concrete Results declare the coordinate name and unit. Each point uses
+    independent per-tone sums or a retained average where sums are missing.
     """
 
     tone_indices: Annotated[NDArray[np.int64], DataMeta("Tone")]
@@ -100,8 +100,6 @@ class MuxRabiResult(BaseResult):
     )
 
     def __post_init__(self) -> None:
-        if (self.stats is None) == (self.average is None):
-            raise ValueError("Supply exactly one of stats or average.")
         validate_mux_result(self)
         if self.stats is not None:
             validate_iq_moments(self.stats.sums, self.signals)
@@ -109,10 +107,7 @@ class MuxRabiResult(BaseResult):
     @property
     def signals(self) -> NDArray[np.complex128]:
         """Return the current mean IQ on the per-tone coordinate grid."""
-        if self.stats is not None:
-            return self.stats.iq.mean
-        assert self.average is not None
-        return self.average
+        return mean_iq(None if self.stats is None else self.stats.iq, self.average)
 
 
 @dataclass(frozen=True)

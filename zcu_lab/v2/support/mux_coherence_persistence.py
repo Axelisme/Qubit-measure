@@ -19,6 +19,7 @@ from zcu_tools.experiment import (
 )
 
 from zcu_lab.v2.mux._moments import MuxIQStats, iq_moments_variable, restore_iq_moments
+from zcu_lab.v2.support.iq_mean import average_without_sums
 
 from .mux_coherence import MuxCoherenceResult, validate_coherence_result
 
@@ -61,7 +62,7 @@ def coherence_run_spec[T: ConfigBase](
         return MuxCoherenceResult(
             mean.axes[1].astype(np.int64),
             mean.axes[0].astype(np.float64),
-            mean.z.astype(np.complex128) if moments is None else None,
+            average_without_sums(moments, mean.z.astype(np.complex128)),
             data.run_values.vector("actual_detunes", dtype=np.float64),
             stats=None if moments is None else MuxIQStats(moments),
         )
