@@ -11,4 +11,4 @@
 
 固定 bias 的 `two_qubit/conditional_spectroscopy` 在 [10.0 之前](2026-12-21-conditional-spectroscopy.md)也可能有 DC 掃描軸，但 tag 不同，新舊實驗都不讀對方的檔案。
 
-新版定義見一般版的 [`SpectroscopyFluxDepExp.AXES_SPEC`](../../zcu_lab/v2/two_qubit/conditional_spectroscopy_flux_dep/core.py) 和 Heralded 版的 [`HeraldedSpectroscopyFluxDepExp.AXES_SPEC`](../../zcu_lab/v2/two_qubit/conditional_spectroscopy_flux_dep_heralded/core.py)。
+這裡記錄附軸的 Native major 3。現行寫法見[條件頻譜與 Idle ZZ 的 Native major 4](2026-12-29-pair-spectra-native-v4.md)。

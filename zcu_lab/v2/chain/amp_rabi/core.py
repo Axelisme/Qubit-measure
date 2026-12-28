@@ -10,9 +10,11 @@ from zcu_tools.analysis.readout_chain.pulsed import fit_readout_chain_amp_rabi
 from zcu_tools.analysis.readout_chain.stats import ReadoutChainSums
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     VariableAxisSpec,
 )
 from zcu_tools.experiment.context import RunContext
@@ -35,6 +37,7 @@ from zcu_lab.v2.chain.report import (
     PulsedChainAnalysis,
 )
 from zcu_lab.v2.chain.storage import (
+    ChainTimeResult,
     chain_stat_variables,
     load_chain_statistics,
 )
@@ -44,16 +47,20 @@ _GAIN_LABEL = "Pulse gain (a.u.)"
 
 
 @dataclass(frozen=True)
-class ReadoutChainAmpRabiResult:
+class ReadoutChainAmpRabiResult(ChainTimeResult):
     """Actual gains (points,), sums (points, 49), and integer counts (points,)."""
 
-    amps: NDArray[np.float64]
+    amps: Annotated[NDArray[np.float64], DataMeta("Gain")]
     """Drive gain as a full-scale fraction, after hardware rounding."""
-    sums: NDArray[np.float64]
+    sums: Annotated[NDArray[np.float64], DataMeta("sums", dims=("Gain", "Statistic"))]
     """Normalized IQ statistics, or NaNs at points without a completed round."""
-    block_counts: NDArray[np.int64]
+    block_counts: Annotated[
+        NDArray[np.int64], DataMeta("block_counts", dims=("Gain",), unit="count")
+    ]
     """Number of read pairs contributing to the per-block terms."""
-    pair_counts: NDArray[np.int64]
+    pair_counts: Annotated[
+        NDArray[np.int64], DataMeta("pair_counts", dims=("Gain",), unit="count")
+    ]
     """Number of adjacent pairs of blocks contributing to the across-block terms."""
 
 
@@ -125,7 +132,7 @@ class ReadoutChainAmpRabiExp(
 ):
     """Sweep drive gain and infer transition probabilities without retaining raw IQ."""
 
-    AXES_SPEC: ClassVar[
+    _NATIVE_V3: ClassVar[
         GroupedAxesSpec[ReadoutChainAmpRabiResult, ReadoutChainAmpRabiCfg]
     ] = GroupedAxesSpec(
         variables=chain_stat_variables(
@@ -137,6 +144,18 @@ class ReadoutChainAmpRabiExp(
         tag="chain/amp_rabi",
         result_builder=_restore_result,
         labber_layout="independent",
+    )
+
+    RUN_SPEC: ClassVar[RunSpec[ReadoutChainAmpRabiResult, ReadoutChainAmpRabiCfg]] = (
+        RunSpec(
+            tag=_NATIVE_V3.tag,
+            result_type=ReadoutChainAmpRabiResult,
+            cfg_type=ReadoutChainAmpRabiCfg,
+            cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+            labber_layout="independent",
+            labber_variables=("sums", "block_counts", "pair_counts"),
+            native_v3=_NATIVE_V3,
+        )
     )
 
     def run(

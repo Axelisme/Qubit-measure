@@ -46,7 +46,7 @@ def _summary_lines(source: IdleZZRun) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=IdleZZExp.AXES_SPEC,
+    spec=IdleZZExp.RUN_SPEC,
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

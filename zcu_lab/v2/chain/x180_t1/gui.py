@@ -97,7 +97,7 @@ def _writeback(
 
 
 DEFINITION = Adapter(
-    spec=ReadoutChainX180T1Exp.AXES_SPEC,
+    spec=ReadoutChainX180T1Exp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(

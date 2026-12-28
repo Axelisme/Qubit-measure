@@ -126,7 +126,7 @@ def _writeback(
 
 
 DEFINITION = Adapter(
-    spec=ReadoutChainT2EchoExp.AXES_SPEC,
+    spec=ReadoutChainT2EchoExp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(

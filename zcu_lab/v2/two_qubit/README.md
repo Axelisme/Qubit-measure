@@ -57,7 +57,7 @@
 ### Two-qubit 持久名稱
 
 - **校準來源。** `aliases.yaml` 把 point 的位置綁到實際元件。CZ gate 的 library key 與 slot 由 [Measure 支援的 CZ gate](../support/measure/cz-gate.md#寫回提案)產生。手動保存與重測 Local Z 見 [Two-qubit guide](guide.md#save-the-coupler-gate-and-remeasure-local-z)。
-- **Native 軸和變數。** Chevron、Constructive phase、CZ amplitude、Conditional phase 和 Local Z（含兩個 Heralded 版）用 `RunSpec` 保存具名 `Class counts`，每條分類軸各存標籤和當次可用的讀錯機率表。座標、維度順序和舊檔讀取政策見[相位與 CZ 的存檔變更](../../../docs/storage-format-history/2026-12-29-pair-phase-native-v4.md)。Idle ZZ major 3 的 `sums` 和終端分類軸見 [`AXES_SPEC`](idle_zz/core.py)。Native tag 和 registry key 同名。以 `heralded/local_z` 存的檔案見[改名紀錄](../../../docs/storage-format-history/2026-12-21-heralded-local-z-tag.md)。
+- **Native 軸和變數。** Chevron、Constructive phase、CZ amplitude、Conditional phase 和 Local Z（含兩個 Heralded 版）用 `RunSpec` 保存具名 `Class counts`，每條分類軸各存標籤和當次可用的讀錯機率表。座標、維度順序和舊檔讀取政策見[相位與 CZ 的存檔變更](../../../docs/storage-format-history/2026-12-29-pair-phase-native-v4.md)。Conditional spectroscopy 與 Idle ZZ（含 bias 掃描和 Heralded 頻譜）也用 `RunSpec` 保存 `Class counts`。實際量化的 Delay、Probe frequency、bias 單位及歷史 Labber 版面見[條件頻譜與 Idle ZZ 的存檔變更](../../../docs/storage-format-history/2026-12-29-pair-spectra-native-v4.md)。Native tag 和 registry key 同名。以 `heralded/local_z` 存的檔案見[改名紀錄](../../../docs/storage-format-history/2026-12-21-heralded-local-z-tag.md)。
 
 ## 表單與讀出修正
 

@@ -6,4 +6,4 @@
 
 [退役的同名實驗](2026-12-03-readout-chain-removal.md) 的 cfg 版本是 `1.0`，保存的是 cycle 特徵統計。舊檔缺新版必填的 `sums`、`block_counts` 和 `pair_counts`。Load 指出缺少這些變數並拒絕載入，不轉換舊檔。
 
-新版的定義見 [`ReadoutChainLenRabiExp.AXES_SPEC`](../../zcu_lab/v2/chain/len_rabi/core.py)。
+此頁記錄 Native major 3 的格式。新檔見[讀出鏈時域的 Native major 4 格式](2026-12-29-native-chain-time.md)。
