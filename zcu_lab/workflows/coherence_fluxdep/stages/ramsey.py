@@ -159,7 +159,7 @@ async def measure_ramsey(
         partial(run_t2ramsey, retry=settings.acquire_retry),
         cfg,
         name="Ramsey",
-        output=NativeOutput(filename="t2ramsey.h5", spec=T2RamseyExp.AXES_SPEC),
+        output=NativeOutput(filename="t2ramsey.h5", spec=T2RamseyExp.RUN_SPEC),
     )
     if acquisition.result is None:
         return RamseyResult(

@@ -21,7 +21,7 @@ from zcu_tools.analysis.fitting import (
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import DataVariable
-from zcu_tools.experiment import Experiment, config
+from zcu_tools.experiment import DataMeta, Experiment, RunSpec, config
 from zcu_tools.experiment.axes_spec import (
     GroupedAxesSpec,
     GroupedLoadData,
@@ -38,42 +38,35 @@ from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    IQ,
     Delay,
     Pulse,
     Readout,
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
-    split_sums,
 )
+from zcu_tools.program.v2.read_axes import IQStats, product_sums
 from zcu_tools.utils.process import find_rotate_angle, rotate2real
 
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.detune import actual_detune
+from zcu_lab.v2.twotone.time_domain.trace import (
+    LifetimeStats,
+    LifetimeTrace,
+    trace_labber,
+)
 
 _DELAY_LABEL = "Total echo delay (µs)"
 _IQ_LABEL = "IQ projection (a.u.)"
 
 
 @dataclass(frozen=True)
-class T2EchoResult:
-    """Total delays in us and mean complex IQ, one sample per delay.
+class T2EchoResult(LifetimeTrace):
+    """Time trace and realized phase-ramp frequency in MHz, or None if unknown."""
 
-    true_activate_detune is the phase-ramp frequency in MHz after hardware
-    time/phase rounding, not a fitted qubit detuning. It is None if the
-    applied frequency was not recorded or could not be estimated.
-    iq_moments contains corrected shot sums [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]
-    with shape (len(times), 6) from the same
-    run as signals. It is None when only mean IQ is available, including when
-    loading Native data saved without shot sums.
-    """
-
-    times: NDArray[np.float64]
-    signals: NDArray[np.complex128]
-    true_activate_detune: float | None = None
-    iq_moments: NDArray[np.float64] | None = None
+    true_activate_detune: Annotated[
+        float | None, DataMeta("Actual detune", dims=(), unit="MHz")
+    ] = None
 
 
 @validated_dataclass(frozen=True)
@@ -167,7 +160,7 @@ def _build_result(data: GroupedLoadData[T2EchoCfg]) -> T2EchoResult:
     detune = data.run_values.nullable_scalar("true_activate_detune")
     moments = data.variables.get(DataVariable("iq_moments"))
     if moments is None:
-        return T2EchoResult(times, signal.z, true_activate_detune=detune)
+        return T2EchoResult(times, average=signal.z, true_activate_detune=detune)
     columns, moment_times = moments.axes
     if not np.array_equal(times, moment_times):
         raise ValueError("/vars/iq_moments: Time axis must equal /vars/data Time axis")
@@ -176,46 +169,54 @@ def _build_result(data: GroupedLoadData[T2EchoCfg]) -> T2EchoResult:
             "/vars/iq_moments: Moment axis must contain columns 0 through 5"
         )
     return T2EchoResult(
-        times, signal.z, true_activate_detune=detune, iq_moments=moments.z
+        times, stats=LifetimeStats(moments.z), true_activate_detune=detune
     )
 
 
 class T2EchoExp(Experiment[T2EchoResult, T2EchoCfg]):
     Options: ClassVar[type[T2EchoAnalyzeOptions]] = T2EchoAnalyzeOptions
 
-    # ADR-0063: optional Native moments do not change the Labber projection.
-    AXES_SPEC: ClassVar[GroupedAxesSpec[T2EchoResult, T2EchoCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                "data",
-                (_TIME_AXIS,),
-                VariableZSpec(
-                    "signals", label="Signal", unit="a.u.", dtype=np.complex128
-                ),
-            ),
-            VariableSpec(
-                "iq_moments",
-                (
-                    VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                    _TIME_AXIS,
-                ),
-                VariableZSpec("iq_moments", label="IQ moments", unit=""),
-                required=False,
-            ),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[T2EchoResult, T2EchoCfg]] = RunSpec(
         result_type=T2EchoResult,
         cfg_type=T2EchoCfg,
         cfg_schema_version="4.0",
         tag="twotone/ge/t2echo",
-        result_builder=_build_result,
-        labber_variables=("data",),
-        run_values=(
-            RunValueSpec(
-                field_name="true_activate_detune",
-                wire_name="true_activate_detune",
-                unit="Hz",
-                scale=1e6,
-                allow_unknown=True,
+        labber_builder=trace_labber,
+        native_v3=GroupedAxesSpec(
+            variables=(
+                VariableSpec(
+                    "data",
+                    (_TIME_AXIS,),
+                    VariableZSpec(
+                        "average", label="Signal", unit="a.u.", dtype=np.complex128
+                    ),
+                ),
+                VariableSpec(
+                    "iq_moments",
+                    (
+                        VariableAxisSpec(
+                            label="Moment", unit="", values=_MOMENT_COLUMNS
+                        ),
+                        _TIME_AXIS,
+                    ),
+                    VariableZSpec("stats", label="IQ moments", unit=""),
+                    required=False,
+                ),
+            ),
+            result_type=T2EchoResult,
+            cfg_type=T2EchoCfg,
+            cfg_schema_version="4.0",
+            tag="twotone/ge/t2echo",
+            result_builder=_build_result,
+            labber_variables=("data",),
+            run_values=(
+                RunValueSpec(
+                    field_name="true_activate_detune",
+                    wire_name="true_activate_detune",
+                    unit="Hz",
+                    scale=1e6,
+                    allow_unknown=True,
+                ),
             ),
         ),
     )
@@ -258,7 +259,7 @@ class T2EchoExp(Experiment[T2EchoResult, T2EchoCfg]):
         @context.plots.on_plot_thread
         def update(moments: NDArray[np.float64]) -> tuple[Artist, ...]:
             """Refresh the projected mean and shot SEM."""
-            _, mean = split_sums(moments)
+            mean = IQStats(moments).mean
             i, q = _iq_direction(mean)
             sem = iq_shot_sem(moments, direction=(i, q))
             return viewer.set(lengths, mean.real * i + mean.imag * q, sem)
@@ -298,13 +299,13 @@ class T2EchoExp(Experiment[T2EchoResult, T2EchoCfg]):
                 sched,
                 prog,
                 soc,
-                reducer=shot_sums(prog, (IQ("readout", offset_corrected=True),)),
+                reducer=product_sums(prog, LifetimeStats.axes),
                 rounds=cfg.rounds,
                 options=RunOptions(
                     stop_condition=snr_checker(
                         moments_buffer.at(),
                         cfg.earlystop_snr,
-                        lambda sums: t2echo_signal2real(split_sums(sums)[1]),
+                        lambda sums: t2echo_signal2real(IQStats(sums).mean),
                     ),
                 ),
             )
@@ -312,9 +313,8 @@ class T2EchoExp(Experiment[T2EchoResult, T2EchoCfg]):
         # 4. Return the measured trace and its shot statistics from the same rounds.
         return T2EchoResult(
             times=lengths,
-            signals=split_sums(moments_buffer.array)[1],
             true_activate_detune=true_detune if np.isfinite(true_detune) else None,
-            iq_moments=moments_buffer.array,
+            stats=LifetimeStats(moments_buffer.array),
         )
 
     def analyze(
@@ -363,8 +363,8 @@ class T2EchoExp(Experiment[T2EchoResult, T2EchoCfg]):
         real_signals = signals.real * i + signals.imag * q
         sem = (
             None
-            if result.iq_moments is None
-            else iq_shot_sem(result.iq_moments[1:][valid], direction=(i, q))
+            if result.stats is None
+            else iq_shot_sem(result.stats.readout.sums[1:][valid], direction=(i, q))
         )
         _, ax = plots.subplots(num="fit", figsize=config.figsize, layout="constrained")
         ax.set(title="Spin echo", xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
