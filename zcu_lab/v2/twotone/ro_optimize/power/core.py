@@ -1,7 +1,8 @@
 """Sweep readout gain using paired IQ moments to compare separation and QND."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any, ClassVar
+from typing import Annotated, Any, ClassVar, Self
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -10,7 +11,7 @@ from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.readout_metrics import first_read_contrast, readout_metrics
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import Variable
+from zcu_tools.datafile import DataArray, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
@@ -21,6 +22,8 @@ from zcu_tools.experiment import (
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
+    decode_product_sums,
+    encode_product_sums,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -53,15 +56,31 @@ class PowerResult(BaseResult):
     """Quantized gains in a.u. and unnormalized paired-read IQ statistics.
 
     Branch = prepare_pi*4 + r1_on*2 + middle_pi. The final feature axes of
-    stats.sums are R1 then R2. Unmeasured points have NaN sums.
+    sums (gain, branch, 6, 6) are R1 then R2. Unmeasured points have NaN sums.
     """
 
     gains: Annotated[NDArray[np.float64], DataMeta("Gain", unit="a.u.")]
-    stats: Annotated[PowerStats, DataMeta("IQ sums", dims=("Gain", "Branch"))]
+    sums: NDArray[np.float64]
+    _SUMS: ClassVar[DataMeta] = DataMeta("IQ sums", dims=("Gain", "Branch"))
 
     def __post_init__(self) -> None:
         if self.stats.shape != (len(self.gains), 8):
             raise ValueError("Paired IQ requires eight branches per gain")
+
+    @property
+    def stats(self) -> PowerStats:
+        """View the same sums by readout, without copying or recomputing them."""
+        return PowerStats(self.sums)
+
+    def save(self) -> dict[str, DataArray]:
+        """Save gains and the joint sums with their ordered IQ feature names."""
+        return super().save() | encode_product_sums(self.stats, self._SUMS)
+
+    @classmethod
+    def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
+        """Restore gains and joint sums, rejecting incompatible axes or features."""
+        stats = decode_product_sums(data, PowerStats, cls._SUMS)
+        return super().load(data, sums=stats.sums, **custom_fields)
 
 
 @pydantic_dataclass(frozen=True)
@@ -150,7 +169,7 @@ def restore_result(data: GroupedLoadData[PowerCfg]) -> PowerResult:
     variable = data.variable("sums")
     return PowerResult(
         gains=variable.axes[3].astype(np.float64),
-        stats=PowerStats(variable.z.astype(np.float64)),
+        sums=variable.z.astype(np.float64),
     )
 
 
@@ -162,9 +181,7 @@ _PAIRED_LABBER = VariableSpec(
         VariableAxisSpec(label="Branch", unit="", values=tuple(range(8))),
         VariableAxisSpec(label="Gain", unit="a.u.", field_name="gains"),
     ),
-    z=VariableZSpec(
-        field_name="stats.sums", label="Shot sums", unit="", dtype=np.float64
-    ),
+    z=VariableZSpec(field_name="sums", label="Shot sums", unit="", dtype=np.float64),
 )
 
 
@@ -268,7 +285,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
                 options=RunOptions(converter=np.copy),
                 **(acquire_kwargs or {}),
             )
-        return PowerResult(gains, PowerStats(buffer.array))
+        return PowerResult(gains, buffer.array)
 
     def analyze(
         self,
@@ -286,7 +303,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         """
         # 1. Derive paired-read metrics and identify nondominated separation/QND settings.
         result = source.result
-        metrics = [readout_metrics(sums) for sums in result.stats.sums]
+        metrics = [readout_metrics(sums) for sums in result.sums]
         arrays = {
             name: np.array(
                 [getattr(point, name) for point in metrics], dtype=np.float64
@@ -322,7 +339,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         # 2. Compare the live first-read contrast with the manual selection.
         fig, ax = plots.subplots(num="contrast")
         fig.suptitle("Paired-read gain sweep · First-read contrast")
-        contrast = first_read_contrast(result.stats.sums)
+        contrast = first_read_contrast(result.sums)
         ax.plot(result.gains, contrast.values, "o-", color="C0")
         ax.errorbar(
             result.gains, contrast.values, yerr=contrast.sem, fmt="none", ecolor="C0"
