@@ -127,7 +127,7 @@ def _length_review(value: FittedValueReport, status: str) -> tuple[bool, str]:
 
 
 DEFINITION = Adapter(
-    spec=ReadoutChainLenRabiExp.AXES_SPEC,
+    spec=ReadoutChainLenRabiExp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(

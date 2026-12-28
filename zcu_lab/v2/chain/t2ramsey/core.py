@@ -10,9 +10,11 @@ from zcu_tools.analysis.readout_chain.pulsed import fit_readout_chain_ramsey
 from zcu_tools.analysis.readout_chain.stats import ReadoutChainSums
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     RunValueSpec,
     VariableAxisSpec,
 )
@@ -35,6 +37,7 @@ from zcu_lab.v2.chain.report import (
     PulsedChainAnalysis,
 )
 from zcu_lab.v2.chain.storage import (
+    ChainTimeResult,
     chain_stat_variables,
     load_chain_statistics,
 )
@@ -45,18 +48,24 @@ _DELAY_LABEL = "Free-evolution delay (µs)"
 
 
 @dataclass(frozen=True)
-class ReadoutChainT2RamseyResult:
+class ReadoutChainT2RamseyResult(ChainTimeResult):
     """Actual delays (points,), sums (points, 49), counts (points,), and phase ramp."""
 
-    times: NDArray[np.float64]
+    times: Annotated[NDArray[np.float64], DataMeta("Time", unit="us")]
     """Free-evolution delays in µs after hardware rounding."""
-    sums: NDArray[np.float64]
+    sums: Annotated[NDArray[np.float64], DataMeta("sums", dims=("Time", "Statistic"))]
     """Normalized IQ statistics, or NaNs at points without a completed round."""
-    block_counts: NDArray[np.int64]
+    block_counts: Annotated[
+        NDArray[np.int64], DataMeta("block_counts", dims=("Time",), unit="count")
+    ]
     """Number of read pairs contributing to the per-block terms."""
-    pair_counts: NDArray[np.int64]
+    pair_counts: Annotated[
+        NDArray[np.int64], DataMeta("pair_counts", dims=("Time",), unit="count")
+    ]
     """Number of adjacent pairs of blocks contributing to the across-block terms."""
-    true_activate_detune: float | None
+    true_activate_detune: Annotated[
+        float | None, DataMeta("Actual detune", dims=(), unit="MHz")
+    ]
     """Actual phase-ramp frequency in MHz after hardware rounding, or None if unknown."""
 
 
@@ -143,7 +152,7 @@ class ReadoutChainT2RamseyExp(
 ):
     """Sweep free evolution and infer coherence without retaining raw IQ."""
 
-    AXES_SPEC: ClassVar[
+    _NATIVE_V3: ClassVar[
         GroupedAxesSpec[ReadoutChainT2RamseyResult, ReadoutChainT2RamseyCfg]
     ] = GroupedAxesSpec(
         variables=chain_stat_variables(
@@ -164,6 +173,18 @@ class ReadoutChainT2RamseyExp(
         tag="chain/t2ramsey",
         result_builder=_restore_result,
         labber_layout="independent",
+    )
+
+    RUN_SPEC: ClassVar[RunSpec[ReadoutChainT2RamseyResult, ReadoutChainT2RamseyCfg]] = (
+        RunSpec(
+            tag=_NATIVE_V3.tag,
+            result_type=ReadoutChainT2RamseyResult,
+            cfg_type=ReadoutChainT2RamseyCfg,
+            cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+            labber_layout="independent",
+            labber_variables=("sums", "block_counts", "pair_counts"),
+            native_v3=_NATIVE_V3,
+        )
     )
 
     def run(
