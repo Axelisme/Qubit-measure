@@ -8,7 +8,7 @@ import numpy as np
 from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -28,10 +28,15 @@ from zcu_lab.v2.support import live_heatmap
 
 
 @dataclass(frozen=True)
-class AccPhaseResult:
-    lengths: NDArray[np.float64]
-    phases: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+class AccPhaseResult(BaseResult):
+    """Mean IQ by first π/2 wait (us) and projection phase (deg)."""
+
+    lengths: Annotated[NDArray[np.float64], DataMeta("Wait Time", unit="us")]
+    phases: Annotated[NDArray[np.float64], DataMeta("Phase", unit="deg")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Wait Time", "Phase"), unit="a.u."),
+    ]
 
 
 @dataclass(frozen=True)
@@ -127,17 +132,23 @@ class AccPhaseCfg(ConfigBase):
 
 
 class AccPhaseExp(Experiment[AccPhaseResult, AccPhaseCfg]):
-    # inner phases stored as-is (deg) -> IDENTITY; outer lengths mem us, disk s -> US_TO_S
-    AXES_SPEC: ClassVar[AxesSpec[AccPhaseResult, AccPhaseCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("phases", label="Phase", unit="deg"),
-            AxesSpec.Axis("lengths", label="Wait Time", unit="s", scale=1e-6),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[AccPhaseResult, AccPhaseCfg]] = RunSpec(
+        tag="fastflux/distortion/acc_phase",
         result_type=AccPhaseResult,
         cfg_type=AccPhaseCfg,
         cfg_schema_version="3.0",
-        tag="fastflux/distortion/acc_phase",
+        labber_variables=("data",),
+        native_v3=AxesSpec(
+            axes=(
+                AxesSpec.Axis("phases", label="Phase", unit="deg"),
+                AxesSpec.Axis("lengths", label="Wait Time", unit="s", scale=1e-6),
+            ),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+            result_type=AccPhaseResult,
+            cfg_type=AccPhaseCfg,
+            cfg_schema_version="3.0",
+            tag="fastflux/distortion/acc_phase",
+        ),
     )
 
     def run(self, config: AccPhaseCfg, *, context: RunContext) -> AccPhaseResult:

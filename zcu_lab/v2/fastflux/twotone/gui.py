@@ -37,7 +37,7 @@ def _summary_lines(source: TwoToneRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=TwoToneExp.AXES_SPEC,
+    spec=TwoToneExp.RUN_SPEC,
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

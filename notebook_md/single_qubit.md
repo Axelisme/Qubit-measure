@@ -4355,9 +4355,7 @@ mist_exp.save(
 
 # FastFlux
 
-```python .noeval
-
-```
+Notebook `save` exports the `data` channel to Labber. To reopen a Native `data.h5` in the notebook, call `load` on the matching FastFlux adapter. [Fastflux storage history](../docs/storage-format-history/2026-12-29-fastflux-native-arrays.md) lists the coordinate units and the Native versions each adapter accepts.
 
 ## Twotone
 
