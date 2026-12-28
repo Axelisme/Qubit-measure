@@ -126,26 +126,14 @@ def _plot_initial_histogram(
         title = "Initial-point projected IQ histogram"
         if effective_t1_us is not None:
             title += f"\nEffective $T_1$ = {effective_t1_us:.3g} µs"
-        ax.set_title(title, fontsize=10)
         if (
             classified_distribution is not None
             and classified_distribution.shape == (3,)
             and np.isfinite(classified_distribution).all()
         ):
             g_population, e_population, l_population = classified_distribution
-            ax.text(
-                0.98,
-                0.96,
-                "Classified G/E/L\n"
-                f"G {g_population:.1%}\n"
-                f"E {e_population:.1%}\n"
-                f"L {l_population:.1%}",
-                transform=ax.transAxes,
-                ha="right",
-                va="top",
-                fontsize=8,
-                bbox={"facecolor": "white", "edgecolor": "#c9cdd3", "alpha": 0.9},
-            )
+            title += f"\nClassified: G {g_population:.1%} · E {e_population:.1%} · L {l_population:.1%}"
+        ax.set_title(title, fontsize=10)
     else:
         ax.set_title(
             "Initial-point projected IQ histogram\nJoint fit invalid",
@@ -178,7 +166,6 @@ def _plot_confusion_matrix(ax: Axes, fit: RabiJointFitResult) -> None:
                     ha="center",
                     va="center",
                     color="white" if shades[row, column] > 0.5 else "black",
-                    fontsize=8,
                 )
         ax.set_title("Fitted confusion matrix\nOther row fixed by model", fontsize=10)
     else:
