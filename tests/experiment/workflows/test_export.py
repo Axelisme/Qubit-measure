@@ -240,6 +240,7 @@ def test_trace_never_allows_partial_or_unknown(
         ("unit", "signal unit"),
         ("missing", "missing variables"),
         ("empty", "Empty acquisition"),
+        ("empty frequency", "Empty acquisition"),
     ],
 )
 def test_trace_completion_policy_keeps_validation_and_source_diagnostics(
@@ -264,6 +265,12 @@ def test_trace_completion_policy_keeps_validation_and_source_diagnostics(
             variable,
             values=np.empty((0, 3), dtype=complex),
             axes=(ContainerAxis("Flux", "V", np.array([])), variable.axes[1]),
+        )
+    elif invalid == "empty frequency":
+        variable = replace(
+            variable,
+            values=np.empty((2, 0), dtype=complex),
+            axes=(variable.axes[0], ContainerAxis("frequency", "Hz", np.array([]))),
         )
     container = replace(
         stopped_trace,
@@ -333,6 +340,21 @@ def test_saved_export_roundtrip_and_new_labber(
                 restored.variables[DataVariable(name)].z, variable.values
             )
     assert attempts[0][0].path != attempts[1][0].path
+
+
+def test_workflow_exports_only_the_selected_labber_channels(tmp_path: Path) -> None:
+    manifest, prepared, snapshot = inputs(tmp_path)
+    signal = prepared.container.vars["readout"]
+    container = replace(
+        prepared.container,
+        vars={"readout": signal, "reference": replace(signal, values=-signal.values)},
+    )
+    selected = replace(prepared, container=container, labber_variables=("reference",))
+    (output,) = write_outputs(manifest, selected, snapshot, database=tmp_path)
+    assert output.status == "saved" and output.path is not None
+    channels = load_grouped_labber_data(str(output.path)).variables
+    assert list(channels) == ["reference"]
+    np.testing.assert_array_equal(channels[DataVariable("reference")].z, -signal.values)
 
 
 def test_labber_writer_failure_retains_path(tmp_path: Path):
