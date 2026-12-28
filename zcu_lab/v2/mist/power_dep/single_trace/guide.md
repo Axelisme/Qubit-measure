@@ -50,7 +50,7 @@ Analyze controls use the source Run without taking new data:
 - **Excited IQ (a.u.):** supply a complex IQ to set the upper y limit to `1.1 × |Excited IQ − reference IQ|`. This only changes the display; blank uses automatic limits.
 - **Photon number / gain squared:** set an independently calibrated AC Stark coefficient in photons per a.u.² to plot `mean photon number = coefficient × gain²` on x. Blank keeps gain on x.
 
-Native Save retains the IQ moments, so reanalyzing the loaded data with the same options reproduces the bars. Previously saved figures stay as they were. Labber export still contains only the mean IQ trace.
+Native Save retains the shot sums and derives mean IQ from them, so reanalyzing the loaded data with the same options reproduces the bars. Mean-only traces still load without error bars. Labber exports only the mean IQ trace. See [MIST storage format](../../../../../docs/storage-format-history/2026-12-29-mist-native-v4.md) for the saved axes and legacy files.
 
 ## Next step
 

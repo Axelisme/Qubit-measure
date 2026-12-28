@@ -147,7 +147,7 @@ Shape、grid、detune、cfg 與其他程式錯誤仍 raise。其他 warning 沿�
 measure_mode 預設 excited，可選 ground 或 both。Ground 省略 pi preparation，不要求 Rabi 成功；both 在同一 flux 點先量 excited 再量 ground。
 表單從固定 capture 的 $qubit.t1 取微秒 T1 放入 plan.t1_us。有值時 relax=5*T1，無值時用 tun.relax_factor*tun.guess_us，不另量 T1。Point 的 relax_source 與 relax_delay_us 記來源與實際等待時間。
 `MISTPoint.traces` 分別保留每種 preparation 的 success、reason 與 gain_file。頂層 success 要求全部 requested modes 完成，gain_file 指向第一種 preparation。
-Raw IQ 保存為 mist-excited.h5、mist-ground.h5。Partial 也先保存，再記 success=False、reason=stopped，不更新 map 成功列或完整 gain 圖。
+平均 complex IQ 保存為 `mist-excited.h5`、`mist-ground.h5`。兩者以 `mist/gain` 寫 Native major 4，不增加逐發取數或統計量。Partial 也先保存，再記 success=False、reason=stopped，不更新 map 成功列或完整 gain 圖。
 單列投影為 centred magnitude/(std+1e-12)，常數 trace 得零，不推 threshold。Map 再扣全域中位數、取絕對值並截斷於三倍標準差，保留 raw IQ。
 Map 使用 native 實際 gain 與有單位的 flux sample centres，不用 requested extent 或 flux index 替代。
 Export 的 --mode excited/ground 選要匯出的 preparation；預設選 ground-only plan 的 ground，其餘選 excited。
@@ -253,7 +253,7 @@ Merged 輸出依使用者 2026-10-25 裁定移除，見 [ADR-0062](../../docs/ad
 壞資料指名 source，不讀 journal、掃 native 候選或重抓目前 GUI。
 Coherence 各已量 lifetime 分別輸出 Signal/Time Flux×Index 與 Flux-only lifetime，保留各自 actual delay。
 Disabled 項目沒有 channel，rejected fit 保留 raw 與 NaN lifetime，不 union、插值或重 fit。
-MIST 使用保存的 actual gain 作為 inner-first Signal 軸，另寫 Flux-only Success。
+MIST 重匯出接受 Native major 3 和 4。以保存的 actual gain 作為 inner-first Signal 軸，另寫 Flux-only Success。詳見 [MIST 保存格式](../../docs/storage-format-history/2026-12-29-mist-native-v4.md#舊檔與匯出)。
 所有已取得 trace 的 actual gain grid 必須完全相同，否則拒絕並列出兩點的 index 與值。
 Plan gain grid 是請求，不拿它與 QICK 量化後的實際值比較。
 

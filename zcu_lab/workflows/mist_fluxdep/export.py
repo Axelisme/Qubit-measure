@@ -96,7 +96,7 @@ def _collect_mist_traces(
             trace = load_trace(
                 saved.directory,
                 gain_file,
-                PowerDepExp.AXES_SPEC,
+                PowerDepExp.RUN_SPEC,
                 allow_stopped=True,
             )
             _validate_gain_grid(traces, point.index, trace)

@@ -56,8 +56,8 @@ GE `consider_other` 只控制 radius 選擇的 midpoint-other 懲罰，校正矩
 
 ## MIST 與 T1
 
-MIST Freq／Power／PreFreq／FreqPower 回純 Result，分類校準屬 typed cfg。
-這四個 MIST 與 Gain／Freq Tone sweep 都需要 g／e／Other。Linear 和 centroid3 不提供 Other，因此 Run 會在取數前停止。先做 single-shot GE circle 校準並套用 Post（含 radius）再重試。既有 circle 檔案和 g／e／Other 計數格式不變。
+MIST Freq／Power／PreFreq／FreqPower 的 Result 保存具名 g／e／Other 計數。Native major 4 另存當次類別和可用的讀錯機率表；原先支援的 Native major 3 計數檔照常載入。詳見 [MIST 保存格式](../../../docs/storage-format-history/2026-12-29-mist-native-v4.md)。
+這四個 MIST 與 Gain／Freq Tone sweep 都需要 g／e／Other。Linear 和 centroid3 不提供 Other，因此 Run 會在取數前停止。先做 single-shot GE circle 校準並套用 Post（含 radius）再重試。MIST 可以在沒有讀錯機率表時取數，Analyze 輸出未校正的分類比例。
 其 analyze 接對應 options，允許 cfg=None，只發布 fit。Power 支援 photon 軸與 log scale，FreqPower 只提供已實作的軸選項。
 單 sweep 與二維 Ground／Excited／Other 面板發布為 measurement，Population 表示 counts 正規化的三態比例。
 Singleshot T1、固定 Tone 與 Gain／Freq Tone sweep 用 typed sampling，analyze 允許 cfg=None。

@@ -9,7 +9,14 @@ from matplotlib.artist import Artist
 from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.experiment import (
+    AxesSpec,
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -34,12 +41,15 @@ _CMAP = "viridis"
 
 
 @dataclass(frozen=True)
-class DriveFreqResult:
+class DriveFreqResult(BaseResult):
     """Probe gains, frequencies in MHz, and mean complex IQ [frequency, gain]."""
 
-    gains: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    gains: Annotated[NDArray[np.float64], DataMeta("Pulse gain", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Pulse frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Pulse frequency", "Pulse gain"), unit="a.u."),
+    ]
 
 
 def drivefreq_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
@@ -124,17 +134,22 @@ class DriveFreqCfg(ConfigBase):
 
 
 class DriveFreqExp(Experiment[DriveFreqResult, DriveFreqCfg]):
-    # signals is [frequency, gain], so gain is the inner-first storage axis.
-    AXES_SPEC: ClassVar[AxesSpec[DriveFreqResult, DriveFreqCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("gains", label="Pulse gain", unit="a.u."),
-            AxesSpec.Axis("freqs", label="Pulse frequency", unit="Hz", scale=1e6),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[DriveFreqResult, DriveFreqCfg]] = RunSpec(
         result_type=DriveFreqResult,
         cfg_type=DriveFreqCfg,
-        cfg_schema_version="3.0",
         tag="mist/",
+        cfg_schema_version="3.0",
+        native_v3=AxesSpec(
+            axes=(
+                AxesSpec.Axis("gains", label="Pulse gain", unit="a.u."),
+                AxesSpec.Axis("freqs", label="Pulse frequency", unit="Hz", scale=1e6),
+            ),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+            result_type=DriveFreqResult,
+            cfg_type=DriveFreqCfg,
+            cfg_schema_version="3.0",
+            tag="mist/",
+        ),
     )
 
     def run(

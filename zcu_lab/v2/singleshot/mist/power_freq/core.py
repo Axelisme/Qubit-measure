@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Annotated, ClassVar
@@ -7,10 +8,21 @@ from typing import Annotated, ClassVar
 import numpy as np
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
+from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.analysis.singleshot import correct_populations
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.datafile import Variable
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Experiment,
+    GroupedAxesSpec,
+    GroupedLoadData,
+    RunSpec,
+    VariableAxisSpec,
+    VariableSpec,
+    VariableZSpec,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire_reduced
@@ -18,39 +30,48 @@ from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     Pulse,
     PulseReadout,
     Readout,
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
 from zcu_tools.program.v2.modules.readout import (
+    circle_classifier,
     require_circle_classifiers,
 )
+from zcu_tools.program.v2.read_axes import product_sums
 
+from zcu_lab.v2.singleshot.mist.statistics import (
+    MIST_LABELS,
+    POPULATION_AXIS,
+    MISTStats,
+)
 from zcu_lab.v2.support import live_heatmap
-
-POPULATION_STATES = (0, 1, 2)
-POPULATION_COUNT = len(POPULATION_STATES)
 
 
 @dataclass(frozen=True)
-class FreqPowerResult:
+class FreqPowerResult(BaseResult):
     """Measured class counts (Ngain, Nfreq, 3) on rounded gain/frequency grids.
 
     Gains are in a.u.; frequencies are in MHz.
 
-    The final state axis is [g,e,other], with fixed coordinates [0,1,2].
+    The final state axis of stats is labelled g/e/Other.
     Counts sum over shots and completed rounds, without normalization.
     Unmeasured points remain NaN after cancellation.
     """
 
-    gains: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    counts: NDArray[np.float64]
+    gains: Annotated[NDArray[np.float64], DataMeta("Drive gain", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Drive Freq", unit="MHz")]
+    stats: Annotated[
+        MISTStats,
+        DataMeta(
+            "Class counts",
+            dims=("Drive gain", "Drive Freq", "Readout class"),
+            unit="count",
+        ),
+    ]
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -128,28 +149,50 @@ class FreqPowerCfg(ConfigBase):
     ]
 
 
+def _restore_counts(data: GroupedLoadData[FreqPowerCfg]) -> FreqPowerResult:
+    """Restore the Native v3 sweep and its fixed g/e/Other count axis."""
+    counts = data.variable("counts")
+    indices, freqs, gains = counts.axes
+    return FreqPowerResult(gains, freqs, MISTStats.from_legacy(indices, counts.z))
+
+
+_COUNTS_V3 = VariableSpec(
+    "counts",
+    (
+        POPULATION_AXIS,
+        VariableAxisSpec(field_name="freqs", label="Drive Freq", unit="Hz", scale=1e6),
+        VariableAxisSpec(field_name="gains", label="Drive gain", unit="a.u."),
+    ),
+    VariableZSpec("stats.sums", label="Counts", unit="shots", dtype=np.float64),
+)
+
+
+def _labber_counts(result: FreqPowerResult) -> Mapping[str, Variable]:
+    """Export the measured counts with their historical numeric population axis."""
+    return {
+        "counts": _COUNTS_V3.variable_from_result(
+            result, context="singleshot/mist/power_freq"
+        )
+    }
+
+
 class FreqPowerExp(Experiment[FreqPowerResult, FreqPowerCfg]):
     Options: ClassVar[type[FreqPowerAnalyzeOptions]] = FreqPowerAnalyzeOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[FreqPowerResult, FreqPowerCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis(
-                values=POPULATION_STATES,
-                label="Population",
-                unit="None",
-                dtype=np.int64,
-            ),
-            AxesSpec.Axis(
-                "freqs", label="Drive Freq", unit="Hz", scale=1e6, dtype=np.float64
-            ),
-            AxesSpec.Axis("gains", label="Drive gain", unit="a.u.", dtype=np.float64),
-        ),
-        z=AxesSpec.Z("counts", label="Counts", unit="shots", dtype=np.float64),
+    RUN_SPEC: ClassVar[RunSpec[FreqPowerResult, FreqPowerCfg]] = RunSpec(
+        tag="singleshot/mist/power_freq",
         result_type=FreqPowerResult,
         cfg_type=FreqPowerCfg,
-        data_variable=DataVariable("counts"),
         cfg_schema_version="4.0",
-        tag="singleshot/mist/power_freq",
+        native_v3=GroupedAxesSpec(
+            variables=(_COUNTS_V3,),
+            result_type=FreqPowerResult,
+            cfg_type=FreqPowerCfg,
+            cfg_schema_version="4.0",
+            tag="singleshot/mist/power_freq",
+            result_builder=_restore_counts,
+        ),
+        labber_builder=_labber_counts,
     )
 
     def run(
@@ -176,9 +219,9 @@ class FreqPowerExp(Experiment[FreqPowerResult, FreqPowerCfg]):
         cfg = deepcopy(cfg)
         # 2. Keep the G/E/Other contract for every declared ADC.
         require_circle_classifiers(cfg.readout)
-        read_axis = Classify(
-            "readout",
-        )
+        # The same classifier applies to every host gain, including missing rows.
+        classifier = circle_classifier(cfg.readout, ro_ch=cfg.readout.ro_ch)
+        classes = (ReadoutClasses.from_classifier(classifier),)
 
         freq_sweep = cfg.freq
         gain_sweep = cfg.gain
@@ -229,7 +272,7 @@ class FreqPowerExp(Experiment[FreqPowerResult, FreqPowerCfg]):
         figure.show()
 
         buffer = SignalBuffer(
-            (len(gains), len(freqs), POPULATION_COUNT),
+            (len(gains), len(freqs), len(MIST_LABELS)),
             dtype=np.float64,
             on_update=plot_fn,
         )
@@ -252,14 +295,13 @@ class FreqPowerExp(Experiment[FreqPowerResult, FreqPowerCfg]):
                     step,
                     prog,
                     soc,
-                    reducer=shot_sums(prog, [read_axis]),
+                    reducer=product_sums(prog, MISTStats.axes),
                     rounds=cfg.rounds,
                 )
 
         # 4. Preserve gain/frequency/state order with explicit G/E/Other columns.
-        counts = buffer.array
-
-        return FreqPowerResult(gains=gains, freqs=freqs, counts=counts)
+        stats = MISTStats(buffer.array, classes=classes)
+        return FreqPowerResult(gains=gains, freqs=freqs, stats=stats)
 
     def analyze(
         self,
@@ -277,13 +319,8 @@ class FreqPowerExp(Experiment[FreqPowerResult, FreqPowerCfg]):
         """
         # 1. Normalize each gain/frequency point and optionally correct G/E/Other fractions.
         result = source.result
-        gains, freqs, populations = result.gains, result.freqs, result.counts
+        gains, freqs, populations = result.gains, result.freqs, result.stats.sums
         populations = populations / populations.sum(axis=-1, keepdims=True)
-        if populations.shape[-1] != POPULATION_COUNT:
-            raise ValueError(
-                "Expected [g,e,other] populations; legacy G/E files are unsupported. "
-                "Acquire a new run."
-            )
 
         corrected = correct_populations(
             populations, options.confusion_matrix, fallback_on_nonfinite=True

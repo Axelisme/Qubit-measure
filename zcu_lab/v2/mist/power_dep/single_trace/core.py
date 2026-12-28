@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Annotated, ClassVar
 
@@ -12,11 +12,14 @@ from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.shot_uncertainty import IQCovarianceError, iq_mean_covariance
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
+from zcu_tools.datafile import Axis, DataVariable, Variable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -35,9 +38,8 @@ from zcu_tools.program.v2 import (
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
-    split_sums,
 )
+from zcu_tools.program.v2.read_axes import IQStats, ProductSums, product_sums
 
 from zcu_lab.v2.support import live_errorbar
 
@@ -50,18 +52,41 @@ _GAIN_AXIS = VariableAxisSpec(field_name="gains", label="Drive Power", unit="a.u
 _MOMENT_COLUMNS = np.arange(6, dtype=np.float64)
 
 
-@dataclass(frozen=True)
-class PowerDepResult:
-    """Hardware probe gains and their mean complex readout IQ, both in a.u.
+class PowerDepStats(ProductSums):
+    """Second-order sums of the final offset-corrected IQ readout."""
 
-    ``iq_moments`` is a float64 array with one row per gain, in order
-    [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]. The sums use the same offset-corrected
-    shots as the mean IQ. None denotes a mean-only result.
+    iq = IQ("readout")
+
+
+@dataclass(frozen=True)
+class PowerDepResult(BaseResult):
+    """Rounded probe gain (a.u.) and exactly one source of complex mean IQ.
+
+    ``stats`` holds the same-shot sums for a standalone run. ``mean_iq`` is
+    used by mean-only acquisitions (including the workflow) and old files
+    lacking shot sums. Neither source implies the other was acquired.
     """
 
-    gains: NDArray[np.float64]
-    signals: NDArray[np.complex128]
-    iq_moments: NDArray[np.float64] | None = None
+    gains: Annotated[NDArray[np.float64], DataMeta("Drive Power", unit="a.u.")]
+    mean_iq: Annotated[
+        NDArray[np.complex128] | None,
+        DataMeta("data", dims=("Drive Power",), unit="a.u."),
+    ] = None
+    stats: Annotated[
+        PowerDepStats | None, DataMeta("IQ sums", dims=("Drive Power",))
+    ] = None
+
+    def __post_init__(self) -> None:
+        if (self.stats is None) == (self.mean_iq is None):
+            raise ValueError("Expected exactly one of IQ sums or mean IQ")
+
+    @property
+    def signals(self) -> NDArray[np.complex128]:
+        """Return complex mean IQ at each gain, with NaN at missing points."""
+        if self.stats is not None:
+            return self.stats.iq.mean
+        assert self.mean_iq is not None
+        return self.mean_iq
 
 
 @pydantic_dataclass(frozen=True)
@@ -108,14 +133,14 @@ def _point_covariances(moments: NDArray[np.float64]) -> NDArray[np.float64]:
 def _distance_sem(
     delta: NDArray[np.complex128],
     distance: NDArray[np.float64],
-    moments: NDArray[np.float64],
+    iq: IQStats,
     *,
     reference_size: int,
 ) -> NDArray[np.float64]:
     """Propagate shot covariance to each distance; zero reference_size fixes g0."""
-    if moments.shape != (*distance.shape, len(_MOMENT_COLUMNS)):
-        raise ValueError("IQ moments must have shape (number of gains, 6)")
-    covariance = _point_covariances(moments)
+    if iq.shape != distance.shape:
+        raise ValueError("IQ sums and distances must share the gain axis")
+    covariance = _point_covariances(iq.sums)
     if reference_size:
         # For the scan-start mean, Cov(z_i, r) = Σ_i/m for its own points.
         reference_cov = (covariance[:reference_size] / reference_size**2).sum(axis=0)
@@ -123,9 +148,9 @@ def _distance_sem(
         covariance += reference_cov
         if (
             reference_size == 1
-            and len(moments)
-            and moments[0, 0] >= 2
-            and np.isfinite(moments[0]).all()
+            and len(iq.count)
+            and iq.count[0] >= 2
+            and np.isfinite(iq.sums[0]).all()
         ):
             # The self-difference is identically zero even if its shot
             # covariance failed estimation. Other gains still need that covariance.
@@ -222,7 +247,7 @@ class PowerDepCfg(ConfigBase):
 
 
 def _build_result(data: GroupedLoadData[PowerDepCfg]) -> PowerDepResult:
-    """Restore mean IQ and check that any retained moments share its gain axis."""
+    """Restore historical mean IQ or same-shot sums on its validated gain grid."""
     signal = data.variable("data")
     (gains,) = signal.axes
     moments = data.variables.get(DataVariable("iq_moments"))
@@ -237,38 +262,52 @@ def _build_result(data: GroupedLoadData[PowerDepCfg]) -> PowerDepResult:
         raise ValueError(
             "/vars/iq_moments: Moment axis must contain columns 0 through 5"
         )
-    return PowerDepResult(gains, signal.z, moments.z)
+    return PowerDepResult(gains, stats=PowerDepStats(moments.z))
+
+
+def _labber_mean(result: PowerDepResult) -> Mapping[str, Variable]:
+    """Export only mean complex IQ on the historical gain axis."""
+    gain = Axis("Drive Power", "a.u.", result.gains)
+    return {"data": Variable(result.signals, (gain,), "a.u.")}
 
 
 class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
     Options: ClassVar[type[PowerDepAnalyzeOptions]] = PowerDepAnalyzeOptions
 
-    # ADR-0063: save optional shot moments in Native; Labber keeps the mean IQ only.
-    AXES_SPEC: ClassVar[GroupedAxesSpec[PowerDepResult, PowerDepCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                "data",
-                (_GAIN_AXIS,),
-                VariableZSpec(
-                    "signals", label="Signal", unit="a.u.", dtype=np.complex128
-                ),
-            ),
-            VariableSpec(
-                "iq_moments",
-                (
-                    VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                    _GAIN_AXIS,
-                ),
-                VariableZSpec("iq_moments", label="IQ moments", unit=""),
-                required=False,
-            ),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[PowerDepResult, PowerDepCfg]] = RunSpec(
         result_type=PowerDepResult,
         cfg_type=PowerDepCfg,
         cfg_schema_version="3.0",
         tag="mist/gain",
-        result_builder=_build_result,
-        labber_variables=("data",),
+        labber_builder=_labber_mean,
+        native_v3=GroupedAxesSpec(
+            variables=(
+                VariableSpec(
+                    "data",
+                    (_GAIN_AXIS,),
+                    VariableZSpec(
+                        "mean_iq", label="Signal", unit="a.u.", dtype=np.complex128
+                    ),
+                ),
+                VariableSpec(
+                    "iq_moments",
+                    (
+                        VariableAxisSpec(
+                            label="Moment", unit="", values=_MOMENT_COLUMNS
+                        ),
+                        _GAIN_AXIS,
+                    ),
+                    VariableZSpec("stats.sums", label="IQ moments", unit=""),
+                    required=False,
+                ),
+            ),
+            result_type=PowerDepResult,
+            cfg_type=PowerDepCfg,
+            cfg_schema_version="3.0",
+            tag="mist/gain",
+            result_builder=_build_result,
+            labber_variables=("data",),
+        ),
     )
 
     def run(
@@ -301,18 +340,29 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
         ax.set(xlabel=_GAIN_LABEL, ylabel=_IQ_LABEL)
         ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
         viewer = live_errorbar(ax)
+        # 2. Reset and initialize before each gain-swept probe and readout.
+        builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
+        gain = builder.add_sweep("gain", cfg.gain)
+        if cfg.reset is not None:
+            builder.emit(Reset("reset", cfg.reset))
+        builder.emit(Pulse("init_pulse", cfg.init_pulse))
+        builder.emit(Pulse("probe_pulse", cfg.probe_pulse, gain=gain))
+        builder.emit(Readout("readout", cfg.readout))
+        prog = builder.build()
+        reducer = product_sums(prog, PowerDepStats.axes)
         moments_buffer = SignalBuffer(
-            (len(gains), len(_MOMENT_COLUMNS)), dtype=np.float64
+            (len(gains), *reducer.feature_shape), dtype=np.float64
         )
 
         @context.plots.on_plot_thread
         def update(moments: NDArray[np.float64]) -> Iterable[Artist]:
             """Draw cumulative IQ displacement and its shot SEM."""
-            _, signals = split_sums(moments)
+            iq = PowerDepStats(moments).iq
+            signals = iq.mean
             delta = signals - _reference_iq(signals)
             distance = np.abs(delta)
             sem = _distance_sem(
-                delta, distance, moments, reference_size=_reference_size(signals)
+                delta, distance, iq, reference_size=_reference_size(signals)
             )
             return viewer.set(gains, distance, sem)
 
@@ -323,20 +373,8 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
 
         fig.show()
 
-        # 2. Bind the board gain sweep without changing the other probe settings.
+        # 3. Acquire complete rounds and update the live trace from the sums.
         with Schedule(moments_buffer, scope=context.scope) as sched:
-            # 3. Reset and initialize before each gain-swept probe and readout.
-            builder = TimelineBuilder(
-                soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
-            )
-            gain = builder.add_sweep("gain", cfg.gain)
-            if cfg.reset is not None:
-                builder.emit(Reset("reset", cfg.reset))
-            builder.emit(Pulse("init_pulse", cfg.init_pulse))
-            builder.emit(Pulse("probe_pulse", cfg.probe_pulse, gain=gain))
-            builder.emit(Readout("readout", cfg.readout))
-            prog = builder.build()
-            reducer = shot_sums(prog, (IQ("readout", offset_corrected=True),))
             run_acquire_reduced(
                 sched,
                 prog,
@@ -346,10 +384,8 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
                 options=RunOptions(stop_condition=show_round),
             )
 
-        # 4. Preserve complex IQ and same-shot moments for reanalysis.
-        moments = moments_buffer.array
-        _, signals = split_sums(moments)
-        return PowerDepResult(gains=gains, signals=signals, iq_moments=moments)
+        # 4. Preserve the same-shot sums; derive mean IQ instead of storing it twice.
+        return PowerDepResult(gains=gains, stats=PowerDepStats(moments_buffer.array))
 
     def analyze(
         self,
@@ -390,11 +426,11 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
         ax.set(xlabel=xlabel, ylabel=_IQ_LABEL)
         ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
         ax.plot(xs, displacement, ".-")
-        if result.iq_moments is not None:
+        if result.stats is not None:
             sem = _distance_sem(
                 delta,
                 displacement,
-                result.iq_moments,
+                result.stats.iq,
                 reference_size=_reference_size(signals) if g0 is None else 0,
             )
             if np.isfinite(sem).any():
