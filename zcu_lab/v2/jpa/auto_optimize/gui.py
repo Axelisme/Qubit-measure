@@ -75,7 +75,7 @@ def run(
 
 
 DEFINITION = Adapter(
-    spec=AutoOptimizeExp.AXES_SPEC,
+    spec=AutoOptimizeExp.RUN_SPEC,
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

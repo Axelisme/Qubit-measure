@@ -10,7 +10,14 @@ from matplotlib.artist import Artist
 from matplotlib.lines import Line2D
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.experiment import (
+    AxesSpec,
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -24,12 +31,15 @@ from zcu_lab.v2.support.device import set_output
 
 
 @dataclass(frozen=True)
-class CheckResult:
+class CheckResult(BaseResult):
     """Pump labels (0 off, 1 on), MHz frequencies, and complex IQ [output, freq]."""
 
-    outputs: NDArray[np.int_]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    outputs: Annotated[NDArray[np.int_], DataMeta("JPA Output", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("JPA Output", "Frequency"), unit="a.u."),
+    ]
 
 
 def check_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
@@ -94,20 +104,30 @@ class CheckCfg(ConfigBase):
     ]
 
 
+_NATIVE_V3 = AxesSpec(
+    axes=(
+        AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
+        AxesSpec.Axis("outputs", label="JPA Output", unit="a.u.", dtype=np.int_),
+    ),
+    z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    result_type=CheckResult,
+    cfg_type=CheckCfg,
+    tag="jpa/check",
+    cfg_schema_version="3.0",
+)
+
+
 class CheckExp(Experiment[CheckResult, CheckCfg]):
     OUTPUT_MAP: ClassVar[dict[int, Literal["off", "on"]]] = {0: "off", 1: "on"}
 
     # freqs stored as Hz on disk -> scale=1e6; outputs are int JPA labels.
-    AXES_SPEC: ClassVar[AxesSpec[CheckResult, CheckCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-            AxesSpec.Axis("outputs", label="JPA Output", unit="a.u.", dtype=np.int_),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[CheckResult, CheckCfg]] = RunSpec(
+        tag=_NATIVE_V3.tag,
         result_type=CheckResult,
         cfg_type=CheckCfg,
-        tag="jpa/check",
-        cfg_schema_version="3.0",
+        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        labber_variables=("data",),
+        native_v3=_NATIVE_V3,
     )
 
     def run(self, cfg: CheckCfg, *, context: RunContext) -> CheckResult:
