@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from textwrap import fill
@@ -18,9 +18,7 @@ from pydantic import model_validator
 from qick import QickConfig
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.fitting import FitQuality, IRBFitResult, analyze_irb
-from zcu_tools.datafile import DataArray
 from zcu_tools.experiment import (
-    BaseResult,
     DataMeta,
     Experiment,
     GroupedAxesSpec,
@@ -60,7 +58,13 @@ from zcu_lab.v2.support.paired_rb_sequence import RBArm, make_rb_arms
 
 from .._phase_persistence import phase_labber_variables
 from .._rb import ArmDecay, SequenceReturns, mean_returns
-from .._readout import MuxResetCfg, PairStats, select_pair_tones, unplayed_classes
+from .._readout import (
+    MuxResetCfg,
+    PairCountsResult,
+    PairStats,
+    select_pair_tones,
+    unplayed_classes,
+)
 
 _RETURN_LABEL = "Return probability P(g,g)"
 _FIGURE_SIZE = (12, 9)
@@ -69,7 +73,7 @@ _ARM_STYLES = (("Reference", "C0", "o"), ("CZ interleaved", "C3", "s"))
 
 
 @dataclass(frozen=True)
-class RBResult(BaseResult):
+class RBResult(PairCountsResult):
     """Float64 class counts with axes (seed, arm, depth, Qubit1, Qubit2).
 
     depths counts random Cliffords; seeds retains exact random.Random identities.
@@ -95,17 +99,6 @@ class RBResult(BaseResult):
             unit="count",
         ),
     ]
-
-    @classmethod
-    def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
-        """Restore counts, rejecting an Arm axis without exactly two entries."""
-        result = super().load(data, **custom_fields)
-        shape = result.stats.shape
-        if shape[1] != 2:
-            raise ValueError(
-                f"Class counts Arm axis must have length 2, got {shape[1]}"
-            )
-        return result
 
 
 @dataclass(frozen=True)

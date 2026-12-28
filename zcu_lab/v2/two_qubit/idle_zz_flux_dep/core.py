@@ -14,7 +14,6 @@ from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
 from zcu_tools.experiment import (
-    BaseResult,
     DataMeta,
     Experiment,
     GroupedAxesSpec,
@@ -51,11 +50,11 @@ from zcu_lab.v2.support.paired_counts import validate_classified_tones
 from .._coupler_bias import bias_before_run, bias_display
 from .._idle_ramsey import BranchFit, fit_branch, target_contrast, zz_shift_khz
 from .._phase_persistence import phase_labber_variables
-from .._readout import MuxResetCfg, PairStats, select_pair_tones
+from .._readout import MuxResetCfg, PairCountsResult, PairStats, select_pair_tones
 
 
 @dataclass(frozen=True)
-class IdleZZFluxDepResult(BaseResult):
+class IdleZZFluxDepResult(PairCountsResult):
     """Unnormalized float64 counts, biases in source units and actual delays in µs.
 
     stats axes are bias, spectator (I then Xπ), delay, Qubit1 class, Qubit2

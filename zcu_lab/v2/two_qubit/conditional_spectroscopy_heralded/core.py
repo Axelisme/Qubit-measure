@@ -15,7 +15,6 @@ from pydantic import Field, model_validator
 from zcu_tools.analysis.fitting.spectrum import SpectrumFit
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
-    BaseResult,
     DataMeta,
     Experiment,
     GroupedAxesSpec,
@@ -58,11 +57,11 @@ from .._conditional_spectra import (
     summarize_dips,
 )
 from .._phase_persistence import phase_labber_variables
-from .._readout import HeraldedPairStats, select_pair_tones
+from .._readout import HeraldedPairStats, PairCountsResult, select_pair_tones
 
 
 @dataclass(frozen=True)
-class HeraldedSpectroscopyResult(BaseResult):
+class HeraldedSpectroscopyResult(PairCountsResult):
     """Unnormalized float64 counts (F, 4, C1, C2, C1, C2) and their F probe RFs in MHz.
 
     The second sums axis is the X mask played after the herald: II, IX, XI, XX

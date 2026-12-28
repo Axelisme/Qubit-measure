@@ -15,7 +15,6 @@ from pydantic import Field, model_validator
 from qick import QickConfig
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
-    BaseResult,
     DataMeta,
     Experiment,
     GroupedAxesSpec,
@@ -61,7 +60,7 @@ from .._local_z import (
     validate_sequence,
 )
 from .._phase_persistence import phase_labber_variables
-from .._readout import MuxResetCfg, PairStats, select_pair_tones
+from .._readout import MuxResetCfg, PairCountsResult, PairStats, select_pair_tones
 
 _FIGURE_SIZE = (12, 9)
 _CAP_SIZE = 3
@@ -69,7 +68,7 @@ _QUBIT_STYLES = (("Qubit1", "C0", "o"), ("Qubit2", "C1", "s"))
 
 
 @dataclass(frozen=True)
-class LocalZResult(BaseResult):
+class LocalZResult(PairCountsResult):
     """Summed counts with target × quadrature × n leading axes.
 
     Fixed targets [0,1] denote Qubit1/Qubit2; quadratures [0,1] denote X/Y.

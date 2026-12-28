@@ -17,7 +17,6 @@ from pydantic import Field, model_validator
 from qick import QickConfig
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
-    BaseResult,
     DataMeta,
     Experiment,
     GroupedAxesSpec,
@@ -67,7 +66,7 @@ from .._conditional_phase import (
 )
 from .._idle_ramsey import target_contrast
 from .._phase_persistence import phase_labber_variables
-from .._readout import MuxResetCfg, PairStats, select_pair_tones
+from .._readout import MuxResetCfg, PairCountsResult, PairStats, select_pair_tones
 
 _FIGURE_SIZE = (12, 9)
 _CAP_SIZE = 2
@@ -84,7 +83,7 @@ _TRAIN_STYLES = (
 
 
 @dataclass(frozen=True)
-class ConditionalPhaseResult(BaseResult):
+class ConditionalPhaseResult(PairCountsResult):
     """Summed counts with branch × quadrature × n × frequency leading axes.
 
     Fixed spectator states [0,1] denote I/Xπ; quadratures [0,1] denote X/Y.

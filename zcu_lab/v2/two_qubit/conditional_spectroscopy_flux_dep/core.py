@@ -14,7 +14,6 @@ from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
 from zcu_tools.experiment import (
-    BaseResult,
     DataMeta,
     Experiment,
     GroupedAxesSpec,
@@ -59,11 +58,11 @@ from .._coupler_alignment import (
 )
 from .._coupler_bias import BiasDisplay, bias_before_run, bias_display
 from .._phase_persistence import phase_labber_variables
-from .._readout import MuxResetCfg, PairStats, select_pair_tones
+from .._readout import MuxResetCfg, PairCountsResult, PairStats, select_pair_tones
 
 
 @dataclass(frozen=True)
-class SpectroscopyFluxDepResult(BaseResult):
+class SpectroscopyFluxDepResult(PairCountsResult):
     """Unnormalized float64 counts (D, 2, 2, F, C1, C2) with their D biases and F RFs.
 
     dc_values are the biases in the source's own unit, in scan order;

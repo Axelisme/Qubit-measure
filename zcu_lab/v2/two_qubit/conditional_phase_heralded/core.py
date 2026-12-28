@@ -15,7 +15,6 @@ from matplotlib.ticker import MultipleLocator
 from numpy.typing import NDArray
 from qick import QickConfig
 from zcu_tools.experiment import (
-    BaseResult,
     DataMeta,
     Experiment,
     GroupedAxesSpec,
@@ -63,6 +62,7 @@ from .._conditional_phase import (
 from .._phase_persistence import phase_labber_variables
 from .._readout import (
     HeraldedPairStats,
+    PairCountsResult,
     heralded_fractions,
     merged_start_statistics,
     select_pair_tones,
@@ -84,7 +84,7 @@ _TRAIN_STYLES = (
 
 
 @dataclass(frozen=True)
-class ConditionalPhaseHeraldedResult(BaseResult):
+class ConditionalPhaseHeraldedResult(PairCountsResult):
     """Unnormalized float64 counts (2, N, F, 4, C1, C2, C1, C2) and their scan axes.
 
     The first sums axis is the projection X/Y, then the N numbers of CZs, the F

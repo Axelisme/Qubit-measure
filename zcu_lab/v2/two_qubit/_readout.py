@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated, TypeAlias
+from collections.abc import Mapping
+from typing import Annotated, Self, TypeAlias
 
 import numpy as np
 from numpy.typing import NDArray
@@ -10,6 +11,8 @@ from pydantic import Field
 from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.analysis.shot_uncertainty import count_ratio_covariance
 from zcu_tools.analysis.singleshot import correct_joint_counts, measured_count_weights
+from zcu_tools.datafile import DataArray
+from zcu_tools.experiment import BaseResult
 from zcu_tools.experiment.v2.utils.populations import (
     can_correct_readout,
     estimate_population,
@@ -21,6 +24,37 @@ from zcu_tools.program.v2.read_axes import Classify, ProductSums
 MuxResetCfg: TypeAlias = Annotated[
     ResetCfg | MuxHeraldResetCfg, Field(discriminator="type")
 ]
+
+
+# These protocol axes have no coordinate array to establish their length.
+_FIXED_SIZES = {
+    "Arm": 2,
+    "Prepared Qubit1": 2,
+    "Prepared Qubit2": 2,
+    "Projection": 2,
+    "Spectator preparation": 2,
+    "Target": 2,
+    "X mask": 4,
+}
+
+
+class PairCountsResult(BaseResult):
+    """Base for pair experiments storing Class counts with fixed protocol axes."""
+
+    @classmethod
+    def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
+        """Restore counts, rejecting missing or extra protocol steps with ValueError."""
+        result = super().load(data, **custom_fields)
+        counts = data["Class counts"]
+        if counts.dims is None:
+            raise ValueError("Class counts requires explicit dimensions")
+        for name, length in zip(counts.dims, counts.values.shape, strict=True):
+            required = _FIXED_SIZES.get(name)
+            if required is not None and length != required:
+                raise ValueError(
+                    f"Class counts {name} axis must have length {required}, got {length}"
+                )
+        return result
 
 
 class PairStats(ProductSums):

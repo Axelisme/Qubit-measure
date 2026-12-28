@@ -15,7 +15,6 @@ from pydantic import Field, model_validator
 from qick import QickConfig
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
-    BaseResult,
     DataMeta,
     Experiment,
     GroupedAxesSpec,
@@ -62,6 +61,7 @@ from .._local_z import (
 from .._phase_persistence import phase_labber_variables
 from .._readout import (
     HeraldedPairStats,
+    PairCountsResult,
     heralded_fractions,
     merged_start_statistics,
     select_pair_tones,
@@ -73,7 +73,7 @@ _QUBIT_STYLES = (("Qubit1", "C0", "o"), ("Qubit2", "C1", "s"))
 
 
 @dataclass(frozen=True)
-class LocalZHeraldedResult(BaseResult):
+class LocalZHeraldedResult(PairCountsResult):
     """Unnormalized float64 counts (2, 2, N, 4, C1, C2, C1, C2) and their N numbers of CZs.
 
     The first sums axis is the target Qubit1/Qubit2, then the projection X/Y, the

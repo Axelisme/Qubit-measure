@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from textwrap import fill
-from typing import Annotated, ClassVar, Self, TypeAlias
+from typing import Annotated, ClassVar, TypeAlias
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -25,9 +25,7 @@ from zcu_tools.analysis.fitting import (
     seed_statistics,
 )
 from zcu_tools.cfg_model import FieldMeta
-from zcu_tools.datafile import DataArray
 from zcu_tools.experiment import (
-    BaseResult,
     DataMeta,
     Experiment,
     GroupedAxesSpec,
@@ -73,6 +71,7 @@ from .._phase_persistence import phase_labber_variables
 from .._rb import ArmDecay, SequenceReturns, mean_returns
 from .._readout import (
     HeraldedPairStats,
+    PairCountsResult,
     merged_start_statistics,
     select_pair_tones,
     unplayed_classes,
@@ -95,7 +94,7 @@ RepsPerMask: TypeAlias = Annotated[
 
 
 @dataclass(frozen=True)
-class RBHeraldedResult(BaseResult):
+class RBHeraldedResult(PairCountsResult):
     """Raw float64 sums (seed, arm, depth, 4, C1, C2, C1, C2), NaN when unacquired.
 
     depths counts random Cliffords, seeds stores RNG identities, and arm 0/1 is
@@ -125,21 +124,6 @@ class RBHeraldedResult(BaseResult):
             unit="count",
         ),
     ]
-
-    @classmethod
-    def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
-        """Restore counts, rejecting an Arm or X mask axis of the wrong length."""
-        result = super().load(data, **custom_fields)
-        shape = result.stats.shape
-        if shape[1] != 2:
-            raise ValueError(
-                f"Class counts Arm axis must have length 2, got {shape[1]}"
-            )
-        if shape[3] != 4:
-            raise ValueError(
-                f"Class counts X mask axis must have length 4, got {shape[3]}"
-            )
-        return result
 
 
 @dataclass(frozen=True)
