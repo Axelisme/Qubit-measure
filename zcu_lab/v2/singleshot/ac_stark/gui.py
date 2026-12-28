@@ -75,7 +75,7 @@ def _run(
 
 
 DEFINITION = Adapter(
-    spec=AcStarkExp.AXES_SPEC,
+    spec=AcStarkExp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

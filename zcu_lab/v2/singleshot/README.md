@@ -38,6 +38,12 @@ Run 用編譯後的讀出解析 `Classify`。普通 T1、固定 tone、AC Stark 
 Rabi 與 Check 保留單 ADC raw IQ，Rabi 無 classifier 仍可 Run／fit。
 Classifier 複數持久格式由 cfg_model 與 core complex codec 擁有。
 
+### 校準與檢查的 Native 保存
+
+GE、Check 和 Qutrit population 保存逐發的 complex IQ 與 shot 索引，缺測位置保留 NaN。GE 與 Qutrit population 另存固定的準備順序；準備索引不是讀出分類。Check 的分析仍用同次 Run 的 cfg 取得 circle 校準。
+
+AC Stark 和 Reset check 保存具名 class counts、當次欄序和可用的讀錯機率表。分析不從 cfg 補校準，也不從欄數推測第三類。新寫 Native major 4，仍可 Load 原本支援的 major 3。各入口的軸、單位與舊檔限制見[格式變更條目](../../../docs/storage-format-history/2026-12-29-singleshot-calibration-native-v4.md)。
+
 ## Singleshot initial state
 
 GE、Len Rabi、Amp Rabi 的 Initial State 只影響分析。

@@ -25,7 +25,7 @@ GE 只要求本點 Rabi 已接受，不再加 Rabi residual 或對比門檻。�
 Schedule failure 不更新間距基準，Completed partial 仍更新。預設間距 0，允許每個合格點及重複 setpoint。
 每種 preparation 的 shot 數與表單初值見 [Coherence forms](forms.md#catalog-與-coherence-forms)。
 GE 使用本點 fitted pi pulse 與接受或保留的合法 readout，relax delay 使用 T1 的 relax_factor × 該點 history-based guess，即使 T1 關閉也沿用此公式。
-每個 Completed GE 保存 `singleshot-ge.h5`，partial 也先保存。Workflow 不呼叫 GE analyze，不做分類、擬合或 workflow 結果圖。Core 的 operation 即時圖保留。
+每個 Completed GE 保存 `singleshot-ge.h5`，partial 也先保存。檔案沿用 [Single-shot GE 的 RunSpec](../v2/singleshot/README.md#校準與檢查的-native-保存)，可用同一實驗的 Load 讀回。Workflow 不呼叫 GE analyze，不做分類、擬合或 workflow 結果圖。Core 的 operation 即時圖保留。
 主模型有擬合結果時，每個 lifetime 都記兩種模型。T1 記含 baseline 的單指數與雙指數，T2 記指數與零中心高斯包絡；有條紋時兩者都帶 cosine。
 `t1.models`、`t2ramsey.models`、`t2echo.models` 記各模型的 lifetime、誤差、residual RMS、quality、BIC 與狀態，圖上疊加兩條可用曲線。
 只有原有主模型參與接受、relax 與歷史。BIC 不選接受模型，副模型不改下游值。
