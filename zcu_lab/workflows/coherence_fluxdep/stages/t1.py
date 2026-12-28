@@ -209,7 +209,7 @@ async def measure_t1(
         partial(run_t1, retry=settings.acquire_retry),
         cfg,
         name="T1",
-        output=NativeOutput(filename="t1.h5", spec=T1Exp.AXES_SPEC),
+        output=NativeOutput(filename="t1.h5", spec=T1Exp.RUN_SPEC),
     )
     if acquisition.result is None:
         return T1Result(

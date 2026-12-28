@@ -237,7 +237,7 @@ def _run(
 
 
 DEFINITION = Adapter(
-    spec=T2RamseyExp.AXES_SPEC,
+    spec=T2RamseyExp.RUN_SPEC,
     make_form=_T2Ramsey_make_form,
     run=_run,
     guide=Guide(

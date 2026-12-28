@@ -3392,16 +3392,16 @@ exp_cfg = {
     "sweep": make_sweep(1.0, 20, 101),
     # "sweep": make_sweep(0.01*t1, 5 * t1, 51),
 }
-cfg = make_cfg(exp_cfg, ze.twotone.time_domain.t1.core.T1WithToneCfg, env, overrides={'reps': 1000, 'rounds': 10})
+cfg = make_cfg(exp_cfg, ze.twotone.time_domain.T1WithToneCfg, env, overrides={'reps': 1000, 'rounds': 10})
 
-t1_with_tone_exp = nb_adapter(ze.twotone.time_domain.t1.core.T1WithToneExp())
+t1_with_tone_exp = nb_adapter(ze.twotone.time_domain.T1WithToneExp())
 _ = t1_with_tone_exp.run(cfg)
 ```
 
 ```python .noeval
 %matplotlib inline
 
-t1_with_tone_analysis = t1_with_tone_exp.analyze(ze.twotone.time_domain.t1.core.T1WithToneExp.Options(dual_exp=False))
+t1_with_tone_analysis = t1_with_tone_exp.analyze(ze.twotone.time_domain.T1WithToneExp.Options(dual_exp=False))
 md.t1_with_tone = t1_with_tone_analysis.result.t1
 fig = t1_with_tone_analysis.figures["fit"]
 md.t1_with_tone
@@ -3445,9 +3445,9 @@ exp_cfg = {
         "length": make_sweep(1.0, 30, 501),
     },
 }
-cfg = make_cfg(exp_cfg, ze.twotone.time_domain.t1.core.ScanT1WithToneCfg, env, overrides={'reps': 100, 'rounds': 100})
+cfg = make_cfg(exp_cfg, ze.twotone.time_domain.ScanT1WithToneCfg, env, overrides={'reps': 100, 'rounds': 100})
 
-t1_with_tone_sweep_exp = nb_adapter(ze.twotone.time_domain.t1.core.ScanT1WithToneExp())
+t1_with_tone_sweep_exp = nb_adapter(ze.twotone.time_domain.ScanT1WithToneExp())
 _ = t1_with_tone_sweep_exp.run(cfg)
 ```
 
@@ -3622,7 +3622,7 @@ t1_saved.accept(
     source=t1_fit.source,
     records={
         qub_name: {
-            "experiment": T1Exp.AXES_SPEC.tag,
+            "experiment": T1Exp.RUN_SPEC.tag,
             "freq_mhz": sample_qubit.freq,
             "t1_us": t1_fit.result.t1,
             "t1_err_us": t1_fit.result.t1_err,

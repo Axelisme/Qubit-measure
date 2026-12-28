@@ -174,7 +174,7 @@ def _run(
 
 
 DEFINITION = Adapter(
-    spec=T2EchoExp.AXES_SPEC,
+    spec=T2EchoExp.RUN_SPEC,
     make_form=_T2Echo_make_form,
     run=_run,
     guide=Guide(

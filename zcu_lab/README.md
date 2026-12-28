@@ -52,7 +52,7 @@ Writeback 只用 [`document_unit`](../lib/zcu_tools/resources/entry/views.py) �
 
 在主 checkout 的 task scratch 準備 `probe.py`，移除 lane 後仍可查驗證收據。從 [Experiment probe 的階段入口](../lib/zcu_tools/experiment/README.md#offline-experiment-probe)選 Run、Analysis 或 Save，不必為了測 Save 先取數。Run 使用 [caller-owned simulation environment](../lib/zcu_tools/simulators/README.md#environment-ownership)，用完由 caller 清理。
 
-- **T2Echo 保存。** 建立帶 `true_activate_detune` 的 [`T2EchoResult`](v2/twotone/time_domain/t2echo/core.py)，用 `save_stage` 驗收 `roundtrip_equal` 和 `cfg_issue`。Result 用 MHz；`docs/run_values` 用 Hz。另核對未知 detune 的 `None` 不會被名目 cfg 補上，以及已有的 `iq_moments` 隨 record 往返。
+- **T2Echo 保存。** 用 [`T2EchoExp.RUN_SPEC`](v2/twotone/time_domain/t2echo/core.py) 和帶 `true_activate_detune` 的 `T2EchoResult` 執行 `save_stage`，核對 `roundtrip_equal` 和 `cfg_issue`。Result 用 MHz。Native 的 `Actual detune` 是以 Hz 保存的零維陣列；未知時不寫陣列，也不從 cfg 補值。明確的零仍存檔。用 `stats=` 傳入 `LifetimeStats` 核對 `stats.readout.mean` 與二階總和。只有平均的來源改用 `average=`，不補矩。
 - **T2Echo 分析失敗的殘圖。** 用 caller 建立的 `Plots(NonPresentingHost())` 呼叫同檔的 `T2EchoExp.analyze`。若 fit 在 trace 畫好後拋錯，記下原例外和 traceback。從同一個 `plots["fit"]` 核對量測點、可估的 shot SEM 棒與沒有模型線。這只驗 core 的殘圖，`analysis_stage` 拋錯時不回傳 PNG，也不代表 GUI 已發布圖。
 - **逐張看圖。** 把各 probe 回傳的 `pngs` 寫進 scratch。Run probe 的 Live PNG 只有末格；要看量測中如何更新，按[圖形讀者包](v2/figure-style.md#組讀者包)另取中間幀。PNG 看不出的 artist 屬性從 caller 的 `Plots` 檢查，最後依 [Plots 生命週期](../lib/zcu_tools/plotting/README.md#完成與保留)釋放。
 
