@@ -89,7 +89,7 @@ def _summary_lines(source: ConditionalPhaseHeraldedRun) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=ConditionalPhaseHeraldedExp.AXES_SPEC,
+    spec=ConditionalPhaseHeraldedExp.RUN_SPEC,
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

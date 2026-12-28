@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, ClassVar, Self
 
 import numpy as np
@@ -14,10 +15,13 @@ from pydantic import Field, model_validator
 from qick import QickConfig
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
     ReadoutClassesSpec,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -56,6 +60,7 @@ from .._local_z import (
     fit_corrections,
     validate_sequence,
 )
+from .._phase_persistence import phase_labber_variables
 from .._readout import MuxResetCfg, PairStats, select_pair_tones
 
 _FIGURE_SIZE = (12, 9)
@@ -64,7 +69,7 @@ _QUBIT_STYLES = (("Qubit1", "C0", "o"), ("Qubit2", "C1", "s"))
 
 
 @dataclass(frozen=True)
-class LocalZResult:
+class LocalZResult(BaseResult):
     """Summed counts with target × quadrature × n leading axes.
 
     Fixed targets [0,1] denote Qubit1/Qubit2; quadratures [0,1] denote X/Y.
@@ -72,8 +77,21 @@ class LocalZResult:
     Rounds add without averaging. Unmeasured points remain NaN.
     """
 
-    gate_counts: NDArray[np.int64]
-    stats: PairStats
+    gate_counts: Annotated[NDArray[np.int64], DataMeta("CZ gate count")]
+    stats: Annotated[
+        PairStats,
+        DataMeta(
+            "Class counts",
+            dims=(
+                "Target",
+                "Projection",
+                "CZ gate count",
+                "Terminal Qubit1",
+                "Terminal Qubit2",
+            ),
+            unit="count",
+        ),
+    ]
 
 
 class LocalZCfg(ConfigBase):
@@ -334,49 +352,59 @@ def _draw_analysis(
     fig.legend(loc="outside lower center", ncols=4)
 
 
+_NATIVE_V3: GroupedAxesSpec[LocalZResult, LocalZCfg] = GroupedAxesSpec(
+    variables=(
+        VariableSpec(
+            variable="sums",
+            axes=(
+                VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
+                VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
+                VariableAxisSpec(
+                    label="CZ gate count",
+                    unit="",
+                    field_name="gate_counts",
+                    dtype=np.int64,
+                ),
+                VariableAxisSpec(
+                    label="Projection X or Y",
+                    unit="",
+                    values=(0, 1),
+                    dtype=np.int64,
+                ),
+                VariableAxisSpec(
+                    label="Target Qubit1 or Qubit2",
+                    unit="",
+                    values=(0, 1),
+                    dtype=np.int64,
+                ),
+            ),
+            z=VariableZSpec(
+                field_name="stats.sums",
+                label="Joint class counts",
+                unit="",
+                dtype=np.float64,
+            ),
+        ),
+    ),
+    run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+    result_type=LocalZResult,
+    cfg_type=LocalZCfg,
+    cfg_schema_version="8.1",
+    tag="two_qubit/local_z",
+    result_builder=restore_result,
+)
+
+
 class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
     """Measure each qubit's phase per CZ and the pair of corrections that undo it."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[LocalZResult, LocalZCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                    VariableAxisSpec(
-                        label="CZ gate count",
-                        unit="",
-                        field_name="gate_counts",
-                        dtype=np.int64,
-                    ),
-                    VariableAxisSpec(
-                        label="Projection X or Y",
-                        unit="",
-                        values=(0, 1),
-                        dtype=np.int64,
-                    ),
-                    VariableAxisSpec(
-                        label="Target Qubit1 or Qubit2",
-                        unit="",
-                        values=(0, 1),
-                        dtype=np.int64,
-                    ),
-                ),
-                z=VariableZSpec(
-                    field_name="stats.sums",
-                    label="Joint class counts",
-                    unit="",
-                    dtype=np.float64,
-                ),
-            ),
-        ),
-        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+    RUN_SPEC: ClassVar[RunSpec[LocalZResult, LocalZCfg]] = RunSpec(
+        tag="two_qubit/local_z",
         result_type=LocalZResult,
         cfg_type=LocalZCfg,
         cfg_schema_version="8.1",
-        tag="two_qubit/local_z",
-        result_builder=restore_result,
+        native_v3=_NATIVE_V3,
+        labber_builder=partial(phase_labber_variables, _NATIVE_V3),
     )
 
     def run(self, config: LocalZCfg, *, context: RunContext) -> LocalZResult:
