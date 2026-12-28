@@ -483,12 +483,13 @@ class MuxAmpRabiExp(Experiment[MuxAmpRabiResult, MuxAmpRabiCfg]):
         result = source.result
         validate_mux_result(result)
         moments = None if result.stats is None else result.stats.sums
-        validate_iq_moments(moments, result.signals)
+        signals = result.signals
+        validate_iq_moments(moments, signals)
         outcomes: list[MuxAmpRabiFit | MuxFitFailure] = []
         # 2. Analyze each tone on its own acquired grid after the requested leading-point skip.
         for row, raw_index in enumerate(result.tone_indices):
             index = int(raw_index)
-            signal = result.signals[row, options.skip :]
+            signal = signals[row, options.skip :]
             finite = np.isfinite(signal)
             xs = result.coordinates[row, options.skip :][finite]
             signal = signal[finite]

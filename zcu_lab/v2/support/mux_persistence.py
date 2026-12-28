@@ -1,7 +1,7 @@
 """Native grouped mapping for independent zipped coordinates and averaged IQ."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Literal, Self
 
 import numpy as np
@@ -145,7 +145,9 @@ def mux_rabi_run_spec[R: MuxRabiResult, C: ConfigBase](
     Labber exports coordinates then mean IQ. Historical mean-only files
     restore without statistics. A v3 moments array must match the mean grid.
     """
-    variables = _sweep_variables(coordinate_label, unit, 1e-6 if unit == "s" else 1.0)
+    coordinates, signal = _sweep_variables(
+        coordinate_label, unit, 1e-6 if unit == "s" else 1.0
+    )
 
     def build(data: GroupedLoadData[C]) -> R:
         mean = _sweep_result(data)
@@ -162,7 +164,7 @@ def mux_rabi_run_spec[R: MuxRabiResult, C: ConfigBase](
     def labber_rabi(result: R) -> dict[str, Variable]:
         return {
             str(var.data_variable): var.variable_from_result(result, context=tag)
-            for var in variables
+            for var in (coordinates, signal)
         }
 
     return RunSpec(
@@ -172,7 +174,11 @@ def mux_rabi_run_spec[R: MuxRabiResult, C: ConfigBase](
         cfg_schema_version="5.0",
         labber_builder=labber_rabi,
         native_v3=GroupedAxesSpec(
-            variables=(*variables, iq_moments_variable(_ZIP_AXES)),
+            variables=(
+                coordinates,
+                replace(signal, z=replace(signal.z, field_name="average")),
+                iq_moments_variable(_ZIP_AXES),
+            ),
             result_type=result_type,
             cfg_type=cfg_type,
             tag=tag,

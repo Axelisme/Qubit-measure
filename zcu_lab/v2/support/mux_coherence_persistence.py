@@ -1,5 +1,7 @@
 """Native mapping for common requested delay and fixed per-tone applied detunes."""
 
+from dataclasses import replace
+
 import numpy as np
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import DataVariable, Variable
@@ -75,7 +77,10 @@ def coherence_run_spec[T: ConfigBase](
         labber_layout="independent",
         labber_builder=labber_coherence,
         native_v3=GroupedAxesSpec(
-            variables=(signal, iq_moments_variable(iq_axes)),
+            variables=(
+                replace(signal, z=replace(signal.z, field_name="average")),
+                iq_moments_variable(iq_axes),
+            ),
             result_type=MuxCoherenceResult,
             cfg_type=cfg_type,
             tag=tag,

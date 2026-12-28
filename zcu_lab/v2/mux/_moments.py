@@ -70,12 +70,13 @@ def iq_moments_variable(
     """Declare optional float64 IQ moments on the mean's tone/point grid.
 
     iq_axes describes the mean's inner-first axes; the innermost moments axis
-    contains columns [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]. The Result shape is (K,P,6).
+    contains columns [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]. This historical Load
+    mapping reads arrays of shape (K,P,6) into the named stats field.
     """
     return VariableSpec(
         "iq_moments",
         (VariableAxisSpec(label="Moment", unit="", values=_COLUMNS), *iq_axes),
-        VariableZSpec("iq_moments", label="IQ moments", unit=""),
+        VariableZSpec("stats", label="IQ moments", unit=""),
         required=False,
     )
 

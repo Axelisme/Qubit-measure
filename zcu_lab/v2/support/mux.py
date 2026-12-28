@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Annotated
 
 import numpy as np
@@ -65,13 +65,14 @@ def validate_mux_result(result: MuxSweepResult | MuxRabiResult) -> None:
         or len(np.unique(indices)) != len(indices)
     ):
         raise ValueError("tone_indices must be nonempty unique nonnegative integers")
+    signals = result.signals
     if (
         result.coordinates.ndim != 2
         or result.coordinates.dtype != np.dtype(np.float64)
-        or result.signals.dtype != np.dtype(np.complex128)
+        or signals.dtype != np.dtype(np.complex128)
         or result.coordinates.shape[0] != len(indices)
         or result.coordinates.shape[1] == 0
-        or result.signals.shape != result.coordinates.shape
+        or signals.shape != result.coordinates.shape
         or not np.all(np.isfinite(result.coordinates))
     ):
         raise ValueError(
@@ -85,8 +86,7 @@ class MuxRabiResult(BaseResult):
 
     Concrete Results declare the coordinate name and unit. Supply either stats
     (independent shot sums per tone and point) or average (mean-only IQ).
-    signals is the mean IQ, including NaN at missing points. signals and
-    iq_moments remain fields for the historical Native mapping.
+    signals derives mean IQ from the supplied source, including NaN at missing points.
     """
 
     tone_indices: Annotated[NDArray[np.int64], DataMeta("Tone")]
@@ -98,20 +98,21 @@ class MuxRabiResult(BaseResult):
     stats: Annotated[MuxIQStats | None, DataMeta("IQ sums", dims=("Tone", "Point"))] = (
         None
     )
-    signals: NDArray[np.complex128] = field(init=False)
-    iq_moments: NDArray[np.float64] | None = field(init=False)
 
     def __post_init__(self) -> None:
         if (self.stats is None) == (self.average is None):
             raise ValueError("Supply exactly one of stats or average.")
-        if self.stats is not None:
-            signals, sums = self.stats.iq.mean, self.stats.sums
-        else:
-            signals, sums = self.average, None
-        object.__setattr__(self, "signals", signals)
-        object.__setattr__(self, "iq_moments", sums)
         validate_mux_result(self)
-        validate_iq_moments(self.iq_moments, self.signals)
+        if self.stats is not None:
+            validate_iq_moments(self.stats.sums, self.signals)
+
+    @property
+    def signals(self) -> NDArray[np.complex128]:
+        """Return the current mean IQ on the per-tone coordinate grid."""
+        if self.stats is not None:
+            return self.stats.iq.mean
+        assert self.average is not None
+        return self.average
 
 
 @dataclass(frozen=True)

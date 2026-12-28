@@ -131,7 +131,7 @@ The adapter below owns component proposals using the captured binding.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 from typing import Annotated, ClassVar, Literal, Self
 
 import numpy as np
@@ -211,8 +211,8 @@ class MuxT1Result(BaseResult):
     signals is complex128 (K,P), I+jQ in ADC-length-normalized a.u. Unwritten
     entries remain NaN; completed-round means survive cancellation. The caller
     must check the RunContext stop signal before declaring success. Supply
-    either independent per-tone stats or average (mean-only IQ). signals and
-    iq_moments remain fields for the historical Native mapping.
+    either independent per-tone stats or average (mean-only IQ). signals
+    derives mean IQ from that source.
     """
 
     times: Annotated[NDArray[np.float64], DataMeta("Delay", unit="us")]
@@ -224,19 +224,20 @@ class MuxT1Result(BaseResult):
     stats: Annotated[MuxIQStats | None, DataMeta("IQ sums", dims=("Tone", "Delay"))] = (
         None
     )
-    signals: NDArray[np.complex128] = field(init=False)
-    iq_moments: NDArray[np.float64] | None = field(init=False)
 
     def __post_init__(self) -> None:
         if (self.stats is None) == (self.average is None):
             raise ValueError("Supply exactly one of stats or average.")
         if self.stats is not None:
-            signals, sums = self.stats.iq.mean, self.stats.sums
-        else:
-            signals, sums = self.average, None
-        object.__setattr__(self, "signals", signals)
-        object.__setattr__(self, "iq_moments", sums)
-        validate_iq_moments(self.iq_moments, self.signals)
+            validate_iq_moments(self.stats.sums, self.signals)
+
+    @property
+    def signals(self) -> NDArray[np.complex128]:
+        """Return the current mean IQ on the common delay grid."""
+        if self.stats is not None:
+            return self.stats.iq.mean
+        assert self.average is not None
+        return self.average
 
 
 @validated_dataclass(frozen=True)
@@ -487,8 +488,8 @@ def fit_and_plot_t1(
     """
     _validate_result(result)
     moments = None if result.stats is None else result.stats.sums
-    validate_iq_moments(moments, result.signals)
     times, indices, signals = result.times, result.tone_indices, result.signals
+    validate_iq_moments(moments, signals)
     outcomes: list[MuxT1Fit | MuxFitFailure] = []
     for row, raw_index in enumerate(indices):
         index = int(raw_index)
@@ -611,7 +612,10 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
         cfg_schema_version="5.0",
         labber_builder=_labber_t1,
         native_v3=GroupedAxesSpec(
-            variables=(_T1_SIGNAL, iq_moments_variable(_T1_AXES)),
+            variables=(
+                replace(_T1_SIGNAL, z=replace(_T1_SIGNAL.z, field_name="average")),
+                iq_moments_variable(_T1_AXES),
+            ),
             result_type=MuxT1Result,
             cfg_type=MuxT1Cfg,
             cfg_schema_version="5.0",

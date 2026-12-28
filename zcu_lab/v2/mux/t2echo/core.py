@@ -415,13 +415,14 @@ class MuxT2EchoExp(Experiment[MuxCoherenceResult, MuxT2EchoCfg]):
         data = source.result
         validate_coherence_result(data)
         sums = None if data.stats is None else data.stats.sums
-        validate_iq_moments(sums, data.signals)
+        signals = data.signals
+        validate_iq_moments(sums, signals)
         outcomes: list[MuxCoherenceFit | MuxFitFailure] = []
         for row, raw_index in enumerate(data.tone_indices):
             trace = prepare_coherence_trace(
-                int(raw_index), data.times, data.signals[row], skip=1
+                int(raw_index), data.times, signals[row], skip=1
             )
-            finite = np.isfinite(data.signals[row, 1:])
+            finite = np.isfinite(signals[row, 1:])
             moments = None if sums is None else sums[row, 1:][finite]
             name = (
                 f"Tone {raw_index}"

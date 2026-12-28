@@ -16,7 +16,7 @@ Rabi 掃描各 tone 的配對點，不展開為 Cartesian product。Gain 保存�
 
 ## 逐 tone 統計與 GE 原始資料
 
-Rabi、T1、Echo、Ramsey 保存 float64 `IQ sums`。最後一維 `IQ sums.Moment` 列 `1, I, Q, I², IQ, Q²`，第一欄總和是該點實收發數。每個 tone 各自用校正後的同一發 I、Q 算特徵，不做跨 tone 外積。用 `result.stats.iq` 讀具名量。Native 不另存平均；Load 從矩還原平均。零發的 count 是 0，缺測點的 count 是 NaN，兩者的平均都是 NaN。已有的平均來源只存 complex128 `Signal`，單位 a.u.，不從平均補出發數或矩。
+Rabi、T1、Echo、Ramsey 保存 float64 `IQ sums`。最後一維 `IQ sums.Moment` 列 `1, I, Q, I², IQ, Q²`，第一欄總和是該點實收發數。每個 tone 各自用校正後的同一發 I、Q 算特徵，不做跨 tone 外積。用 `result.stats.iq` 讀具名統計。Run 和 Load 的 `result.signals` 都從同一份總和計算，Labber 也讀這個平均。Result 和 Native 都不保留第二份平均。零發的 count 是 0，缺測點的 count 是 NaN，兩者的平均都是 NaN。已有的平均來源只存 complex128 `Signal`，單位 a.u.，不從平均補出發數或矩。
 
 GE 的 complex128 `Signal` 保留 ADC 積分長度正規化後的 raw IQ。兩個 probe 準備陣列各自取數；同一準備態的同一 shot 索引仍跨 tone 對齊。Probe off/on 不保證純 g/e，也不是聯合 assignment calibration。缺少的準備資料留 NaN。Load 後用原始資料做 GE fit 和逐 tone 的 3×3 g/e/other 診斷，不把模型輸出寫回原始 IQ。
 

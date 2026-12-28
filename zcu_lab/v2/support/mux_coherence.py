@@ -2,7 +2,7 @@
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Annotated
 
 import numpy as np
@@ -83,7 +83,7 @@ class MuxCoherenceResult(BaseResult):
     Source x90 carriers and inactive tones remain in RunRecord.cfg. Cancellation and
     acquisition error status belong to the RunContext StopSignal, not these data.
     Supply either independent per-tone stats or average (mean-only IQ).
-    signals and iq_moments remain fields for the historical Native mapping.
+    signals derives mean IQ from the supplied source.
     """
 
     tone_indices: Annotated[NDArray[np.int64], DataMeta("Tone")]
@@ -98,19 +98,19 @@ class MuxCoherenceResult(BaseResult):
     stats: Annotated[
         MuxIQStats | None, DataMeta("IQ sums", dims=("Tone", "Requested delay"))
     ] = None
-    signals: NDArray[np.complex128] = field(init=False)
-    iq_moments: NDArray[np.float64] | None = field(init=False)
 
     def __post_init__(self) -> None:
         if (self.stats is None) == (self.average is None):
             raise ValueError("Supply exactly one of stats or average.")
-        if self.stats is not None:
-            signals, sums = self.stats.iq.mean, self.stats.sums
-        else:
-            signals, sums = self.average, None
-        object.__setattr__(self, "signals", signals)
-        object.__setattr__(self, "iq_moments", sums)
         validate_coherence_result(self)
+
+    @property
+    def signals(self) -> NDArray[np.complex128]:
+        """Return the current mean IQ on the common requested delay grid."""
+        if self.stats is not None:
+            return self.stats.iq.mean
+        assert self.average is not None
+        return self.average
 
 
 def validate_coherence_result(result: MuxCoherenceResult) -> None:
@@ -141,12 +141,13 @@ def validate_coherence_result(result: MuxCoherenceResult) -> None:
         raise ValueError("times must be finite nonnegative float64 (P,) µs")
 
     # Partial acquisition may leave NaN IQ, but never infinite samples.
-    if result.signals.dtype != np.dtype(np.complex128) or result.signals.shape != (
+    signals = result.signals
+    if signals.dtype != np.dtype(np.complex128) or signals.shape != (
         indices.size,
         times.size,
     ):
         raise ValueError("signals must be complex128 (K,P)")
-    if np.any(np.isinf(result.signals)):
+    if np.any(np.isinf(signals)):
         raise ValueError("signals may contain NaN partial data, not infinity")
 
     # An unavailable rounded detune stays NaN.

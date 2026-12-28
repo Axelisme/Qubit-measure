@@ -626,12 +626,13 @@ class MuxLenRabiExp(Experiment[MuxLenRabiResult, MuxLenRabiCfg]):
         result = source.result
         validate_mux_result(result)
         moments = None if result.stats is None else result.stats.sums
-        validate_iq_moments(moments, result.signals)
+        signals = result.signals
+        validate_iq_moments(moments, signals)
         outcomes: list[MuxLenRabiFit | MuxFitFailure] = []
         # 2. Drop missing IQ per tone without substituting points from another length grid.
         for row, raw_index in enumerate(result.tone_indices):
             index = int(raw_index)
-            signal = result.signals[row]
+            signal = signals[row]
             finite = np.isfinite(signal)
             xs = result.coordinates[row, finite]
             signal = signal[finite]
