@@ -65,7 +65,7 @@ def _summary_lines(source: _Run) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=ReadoutTuneLengthExp.AXES_SPEC,
+    spec=ReadoutTuneLengthExp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(

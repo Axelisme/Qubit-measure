@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from textwrap import fill
 from typing import Annotated, ClassVar, Literal, Self
 
@@ -24,10 +25,12 @@ from zcu_tools.analysis.fitting.spectrum import (
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
     ReadoutClassesSpec,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -62,6 +65,7 @@ from zcu_lab.v2.support.rabi_duration import (
     fit_duration_rates,
 )
 
+from .._phase_persistence import phase_labber_variables
 from .._rabi_scan import RabiScanResult
 from .._readout import MuxResetCfg, PairStats, select_pair_tones
 from .._target_state import (
@@ -75,11 +79,16 @@ from .._value_text import with_error
 
 @dataclass(frozen=True)
 class ChevronResult(RabiScanResult):
-    """Common drive frequencies in MHz, played durations in µs and (F, D, 3, 3) counts.
+    """Common drive frequencies in MHz, played durations in µs and (F, D, C1, C2) counts.
 
     The last two stats axes are the saved terminal classes for Qubit1 and Qubit2. Unmeasured
     points are NaN. Counts are float64 totals, not normalized probabilities.
     """
+
+    coordinates: Annotated[
+        NDArray[np.float64],
+        DataMeta("Common drive frequency", dims=("Drive coordinate",), unit="MHz"),
+    ]
 
 
 @dataclass(frozen=True)
@@ -312,43 +321,53 @@ def _build_program(
     return builder.build()
 
 
+_NATIVE_V3: GroupedAxesSpec[ChevronResult, ChevronCfg] = GroupedAxesSpec(
+    variables=(
+        VariableSpec(
+            variable="sums",
+            axes=(
+                VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
+                VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
+                VariableAxisSpec(
+                    label="Drive duration",
+                    unit="s",
+                    field_name="durations",
+                    scale=1e-6,
+                ),
+                VariableAxisSpec(
+                    label="Common drive frequency",
+                    unit="Hz",
+                    field_name="coordinates",
+                    scale=1e6,
+                ),
+            ),
+            z=VariableZSpec(
+                field_name="stats.sums",
+                label="Terminal class counts",
+                unit="",
+                dtype=np.float64,
+            ),
+        ),
+    ),
+    result_type=ChevronResult,
+    cfg_type=ChevronCfg,
+    run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+    cfg_schema_version="7.2",
+    tag="two_qubit/chevron",
+    result_builder=restore_result,
+)
+
+
 class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
     """Scan the drives' common frequency and duration for one target state."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[ChevronResult, ChevronCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                    VariableAxisSpec(
-                        label="Drive duration",
-                        unit="s",
-                        field_name="durations",
-                        scale=1e-6,
-                    ),
-                    VariableAxisSpec(
-                        label="Common drive frequency",
-                        unit="Hz",
-                        field_name="coordinates",
-                        scale=1e6,
-                    ),
-                ),
-                z=VariableZSpec(
-                    field_name="stats.sums",
-                    label="Terminal class counts",
-                    unit="",
-                    dtype=np.float64,
-                ),
-            ),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[ChevronResult, ChevronCfg]] = RunSpec(
+        tag="two_qubit/chevron",
         result_type=ChevronResult,
         cfg_type=ChevronCfg,
-        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
         cfg_schema_version="7.2",
-        tag="two_qubit/chevron",
-        result_builder=restore_result,
+        native_v3=_NATIVE_V3,
+        labber_builder=partial(phase_labber_variables, _NATIVE_V3),
     )
 
     def run(self, config: ChevronCfg, *, context: RunContext) -> ChevronResult:

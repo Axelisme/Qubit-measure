@@ -33,6 +33,12 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 
 檔案不保存參考中心或尺度。T1 與脈衝讀出鏈的 `readout.centers_iq` 與 `readout.noise_sigma` 是本次量測的相對值，不可跨次比較，見[存檔格式紀錄](../../../docs/storage-format-history/2026-12-13-readout-normalization.md)。
 
+## 讀出調參的保存
+
+五個 `readout_tune_*` 實驗新寫 Native major 4，仍用原 tag 和 cfg 版號讀取 major 3。`sums` 最內層的 `Statistic` 對應 `Statistic labels` 的 56 個具名欄位。欄位是五讀區塊數、各次讀出的 IQ 和二階矩總和，以及同區塊的讀出對總和。這不是單發分類計數或 g/e 分離 SNR。未量測的格保留 NaN。
+
+單軸掃描保留 Frequency、Gain 或 Length 座標；雙軸固定先 Frequency、後 Gain。Auto 按搜尋點記錄獨立的頻率、gain、長度與輪次。終點座標和補量可以一起省略；若在補量時停止，保存終點座標及全 NaN 的補量陣列。完整陣列、單位和 Labber 選集見[格式紀錄](../../../docs/storage-format-history/2026-12-29-native-chain-tune.md)。
+
 ## 讀出鏈的共用取數與位數
 
 [`chain.cycle`](cycle.py) 把實驗提供的操作與兩次相同讀出排成八段 cycle。它接收各實驗已量化的掃描座標，負責正規化、逐輪累加及即時相關圖。各實驗仍決定掃描軸和操作。

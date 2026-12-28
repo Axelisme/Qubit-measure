@@ -43,7 +43,7 @@ def _run(
 
 
 DEFINITION = Adapter(
-    spec=ResetCheckExp.AXES_SPEC,
+    spec=ResetCheckExp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

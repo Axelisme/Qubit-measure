@@ -40,7 +40,7 @@ def _run(cfg: CheckCfg, *, context: RunContext) -> RunRecord[CheckCfg, CheckResu
 
 
 DEFINITION = Adapter(
-    spec=CheckExp.AXES_SPEC,
+    spec=CheckExp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

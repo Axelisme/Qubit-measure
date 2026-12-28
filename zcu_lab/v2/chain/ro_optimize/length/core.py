@@ -15,7 +15,7 @@ from zcu_tools.analysis.readout_tuning import (
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import DataVariable
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import AxesSpec, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import (
@@ -33,6 +33,7 @@ from zcu_tools.program.v2 import (
     TimelineProgramV2,
 )
 
+from zcu_lab.v2.chain.ro_optimize.storage import FiveReadResult
 from zcu_lab.v2.support.readout_tuning import (
     SUM_COUNT,
     TuningSelection,
@@ -51,15 +52,15 @@ _LENGTH_DESCRIPTION = (
 
 
 @dataclass(frozen=True)
-class ReadoutTuneLengthResult:
+class ReadoutTuneLengthResult(FiveReadResult):
     """Configured ADC window lengths in µs (cells,) and IQ sums (cells, 56).
 
     Both arrays are float64. Sums of normalized IQ follow readout_tuning_sums
     order, starting with the completed block count; unmeasured rows are NaN.
     """
 
-    lengths: NDArray[np.float64]
-    sums: NDArray[np.float64]
+    lengths: Annotated[NDArray[np.float64], DataMeta("Length", unit="µs")]
+    sums: Annotated[NDArray[np.float64], DataMeta("sums", dims=("Length", "Statistic"))]
 
 
 @dataclass(frozen=True)
@@ -133,7 +134,7 @@ class ReadoutTuneLengthCfg(ConfigBase):
 class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLengthCfg]):
     """Measure five-read repeatability while resizing generator and ADC together."""
 
-    AXES_SPEC: ClassVar[AxesSpec[ReadoutTuneLengthResult, ReadoutTuneLengthCfg]] = (
+    _NATIVE_V3: ClassVar[AxesSpec[ReadoutTuneLengthResult, ReadoutTuneLengthCfg]] = (
         AxesSpec(
             axes=(
                 AxesSpec.Axis(
@@ -147,6 +148,16 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
             tag="readout_tune_length",
             data_variable=DataVariable("sums"),
             cfg_schema_version="4.1",
+        )
+    )
+    RUN_SPEC: ClassVar[RunSpec[ReadoutTuneLengthResult, ReadoutTuneLengthCfg]] = (
+        RunSpec(
+            tag=_NATIVE_V3.tag,
+            result_type=ReadoutTuneLengthResult,
+            cfg_type=ReadoutTuneLengthCfg,
+            cfg_schema_version="4.1",
+            labber_variables=("sums",),
+            native_v3=_NATIVE_V3,
         )
     )
 

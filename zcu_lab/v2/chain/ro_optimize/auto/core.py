@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from typing import Annotated, ClassVar
+from typing import Annotated, ClassVar, Self
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -13,11 +13,14 @@ from pydantic import Field, field_validator, model_validator
 from zcu_tools.analysis.readout_search import ReadoutSearch
 from zcu_tools.analysis.readout_tuning import score_readout_tuning
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
+from zcu_tools.datafile import DataArray, DataVariable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -39,6 +42,7 @@ from zcu_tools.program.v2 import (
     TimelineProgramV2,
 )
 
+from zcu_lab.v2.chain.ro_optimize.storage import FiveReadResult
 from zcu_lab.v2.support.auto_search import (
     AutoSearchAnalysis,
     AutoSearchAxes,
@@ -60,7 +64,29 @@ from zcu_lab.v2.support.readout_tuning import (
 
 
 @dataclass(frozen=True)
-class ReadoutTuneAutoResult:
+class _SearchCoordinates(BaseResult):
+    """Store each column of the heterogeneous search coordinates in its own unit."""
+
+    freq: Annotated[
+        NDArray[np.float64], DataMeta("point_freq", dims=("Search point",), unit="MHz")
+    ]
+    gain: Annotated[
+        NDArray[np.float64], DataMeta("point_gain", dims=("Search point",), unit="a.u.")
+    ]
+    length: Annotated[
+        NDArray[np.float64], DataMeta("point_length", dims=("Search point",), unit="us")
+    ]
+    confirm_freq: Annotated[float | None, DataMeta("confirm_freq", dims=(), unit="MHz")]
+    confirm_gain: Annotated[
+        float | None, DataMeta("confirm_gain", dims=(), unit="a.u.")
+    ]
+    confirm_length: Annotated[
+        float | None, DataMeta("confirm_length", dims=(), unit="us")
+    ]
+
+
+@dataclass(frozen=True)
+class ReadoutTuneAutoResult(FiveReadResult):
     """Completed length programs and search decisions, followed by confirmation.
 
     points: (n, 3) float64 array of frequency (MHz), signed gain and ADC window (µs).
@@ -74,12 +100,63 @@ class ReadoutTuneAutoResult:
     """
 
     points: NDArray[np.float64]
-    iterations: NDArray[np.int64]
-    sums: NDArray[np.float64]
+    iterations: Annotated[
+        NDArray[np.int64], DataMeta("iterations", dims=("Search point",))
+    ]
+    sums: Annotated[
+        NDArray[np.float64], DataMeta("sums", dims=("Search point", "Statistic"))
+    ]
     confirm_point: NDArray[np.float64] | None
-    confirm_sums: NDArray[np.float64] | None
-    coarse: NDArray[np.float64]
-    rounds: NDArray[np.float64]
+    confirm_sums: Annotated[
+        NDArray[np.float64] | None, DataMeta("confirm_sums", dims=("Statistic",))
+    ]
+    coarse: Annotated[NDArray[np.float64], DataMeta("coarse", dims=("Coarse column",))]
+    rounds: Annotated[
+        NDArray[np.float64], DataMeta("rounds", dims=("Round", "Round column"))
+    ]
+
+    def save(self) -> dict[str, DataArray]:
+        """Save search and endpoint coordinates separately by physical unit."""
+        _validate_result(self)
+        self._validate_native_shapes()
+        freq, gain, length = self.points.T
+        endpoint = self.confirm_point
+        if endpoint is None:
+            confirm = (None, None, None)
+        else:
+            if endpoint.dtype != np.float64:
+                raise ValueError("Confirmation coordinates must have dtype float64")
+            confirm = (float(endpoint[0]), float(endpoint[1]), float(endpoint[2]))
+        return super().save() | _SearchCoordinates(freq, gain, length, *confirm).save()
+
+    @classmethod
+    def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
+        """Restore the recorded search; reject incomplete endpoint coordinates."""
+        coords = _SearchCoordinates.load(data)
+        endpoint = (coords.confirm_freq, coords.confirm_gain, coords.confirm_length)
+        if any(value is None for value in endpoint):
+            if not all(value is None for value in endpoint):
+                raise ValueError("Confirmation requires all three endpoint coordinates")
+            confirm_point = None
+        else:
+            confirm_point = np.array(endpoint, dtype=np.float64)
+        result = super().load(
+            data,
+            points=np.column_stack((coords.freq, coords.gain, coords.length)),
+            confirm_point=confirm_point,
+            **custom_fields,
+        )
+        _validate_result(result)
+        result._validate_native_shapes()
+        return result
+
+    def _validate_native_shapes(self) -> None:
+        if self.points.ndim != 2 or self.points.shape[1] != 3:
+            raise ValueError("Search points require three coordinates each")
+        if self.coarse.shape != (6,) or self.rounds.shape[1:] != (24,):
+            raise ValueError(
+                "Expected a six-column coarse record and 24-column round records"
+            )
 
 
 class ReadoutTuneAutoCfg(ConfigBase):
@@ -243,7 +320,7 @@ _COORDINATES = (
 class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
     """Find and separately confirm a high-r² readout setting."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]] = (
+    _NATIVE_V3: ClassVar[GroupedAxesSpec[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]] = (
         GroupedAxesSpec(
             variables=(
                 VariableSpec(
@@ -336,6 +413,15 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
             result_validator=_validate_result,
             labber_variables=("point_freq", "point_gain", "point_length", "iterations"),
         )
+    )
+
+    RUN_SPEC: ClassVar[RunSpec[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]] = RunSpec(
+        tag=_NATIVE_V3.tag,
+        result_type=ReadoutTuneAutoResult,
+        cfg_type=ReadoutTuneAutoCfg,
+        cfg_schema_version="3.0",
+        labber_variables=("point_freq", "point_gain", "point_length", "iterations"),
+        native_v3=_NATIVE_V3,
     )
 
     def run(
