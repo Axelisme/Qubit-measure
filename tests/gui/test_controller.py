@@ -9,14 +9,13 @@ from dataclasses import dataclass
 from unittest.mock import MagicMock
 
 import pytest
-from zcu_tools.datafile import save
 from zcu_tools.device import FakeDevice
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.experiment.native_persistence import (
     RestoredRun,
     metadata_from_container,
-    prepare_run_data,
+    save_run,
 )
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -450,10 +449,7 @@ def test_result_commit_survives_analysis_preparation_failure(
         )
     else:
         path = tmp_path / "loaded.hdf5"
-        prepared = prepare_run_data(
-            loaded, spec=RecordingAdapter.spec, comment="history"
-        )
-        save(path, prepared.to_container(metadata.model_dump(mode="json")))
+        save_run(loaded, path, spec=RecordingAdapter.spec)
         outcome = cf.ctrl.run_analyze_control.load_tab_result(tab_id, str(path))
         assert outcome.analysis_error == "analysis defaults unavailable"
         assert outcome.has_analyze_params is False
