@@ -1158,13 +1158,6 @@
       "overrides": []
     },
     {
-      "scene_id": "twotone/t1_cov",
-      "adapter": "twotone/time_domain/t1_cov",
-      "metric": {"kind": "scan", "axes": [{"field": "times"}]},
-      "basis": "The earlier workload selection named this previously unmeasured twotone workload.",
-      "overrides": []
-    },
-    {
       "scene_id": "twotone/t2echo",
       "adapter": "twotone/time_domain/t2echo",
       "metric": {"kind": "scan", "axes": [{"field": "times"}]},

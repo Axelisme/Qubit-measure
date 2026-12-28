@@ -11,7 +11,7 @@
 | 查共用表單初值或寫回工具 | [Measure support](support/README.md#表單與寫回) 依工作選 helper。 |
 | 設計 live plot 或 Analyze 圖 | [實驗呈現規則](figure-style.md) 的軸、色與誤差棒；[即時圖工具](support/README.md#即時圖工具)提供 artist 更新。 |
 | 選家族或查局部裁定 | [家族索引](#家族索引)列出各家族的開發規則和操作入口。 |
-| 量不依賴 classifier 的 T1 | [T1 covariance](twotone/time_domain/t1_cov/guide.md) 用雙發讀出的矩；[Readout chain T1](chain/t1/guide.md)（New Tab → chain → t1）不需要 qubit drive。 |
+| 量不依賴 classifier 的 T1 | [Readout chain T1](chain/t1/guide.md)（New Tab → chain → t1）不需要 qubit drive。 |
 | 一次搜尋讀出頻率、增益與窗長 | [`chain/ro_optimize/auto`](chain/ro_optimize/auto/guide.md) 用連讀重複性；[`twotone/ro_optimize/auto`](twotone/ro_optimize/auto/guide.md) 用 g/e IQ 分離 SNR。Agent 可用 [`readout_tune_auto`](../recipes/README.md#讀出調參) 跑讀出鏈。 |
 | 改完怎麼驗收 | [Lab 離線驗收](../README.md#實驗定義的離線驗收) 的 Run、Analysis、Save 與表單快照。 |
 

@@ -126,7 +126,6 @@ from zcu_lab.v2.twotone.stirap.delay import gui as delay_gui
 from zcu_lab.v2.twotone.stirap.detuning import gui as detuning_gui
 from zcu_lab.v2.twotone.time_domain.cpmg import gui as cpmg_gui
 from zcu_lab.v2.twotone.time_domain.t1 import gui as time_domain_t1_gui
-from zcu_lab.v2.twotone.time_domain.t1_cov import gui as t1_cov_gui
 from zcu_lab.v2.twotone.time_domain.t2echo import gui as time_domain_t2echo_gui
 from zcu_lab.v2.twotone.time_domain.t2ramsey import gui as time_domain_t2ramsey_gui
 from zcu_lab.v2.twotone.zigzag import gui as zigzag_gui
@@ -207,7 +206,6 @@ def register_all(
         "twotone/rabi/amp_rabi": (rabi_amp_rabi_gui.DEFINITION, rabi_amp_rabi_gui),
         "twotone/raman_gf": (raman_gf_gui.DEFINITION, raman_gf_gui),
         "twotone/time_domain/t1": (time_domain_t1_gui.DEFINITION, time_domain_t1_gui),
-        "twotone/time_domain/t1_cov": (t1_cov_gui.DEFINITION, t1_cov_gui),
         "twotone/time_domain/t2ramsey": (
             time_domain_t2ramsey_gui.DEFINITION,
             time_domain_t2ramsey_gui,

@@ -4,7 +4,7 @@
 
 - 調讀出時，查[自動搜尋](#讀出自動搜尋)、[讀出最佳化](#讀出最佳化)與[讀出寫回](#讀出寫回)。
 - 校準 Reset 時，從[實驗群](#reset-校準實驗群twotonereset)選流程。改提案時，讀 [Reset adapters](#reset-adapters)。
-- 查等待掃描，讀 [T1 格點](#t1-格點)或 [T1 covariance](#t1-covariance)。高能態的分類器要求見 [Raman 與 STIRAP](#raman-與-stirap)。
+- 查等待掃描，讀 [T1 格點](#t1-格點)。高能態的分類器要求見 [Raman 與 STIRAP](#raman-與-stirap)。
 
 ## 讀出自動搜尋
 
@@ -117,14 +117,6 @@ Length 的 phase 是第二 axis，shape 為 `(Nlength, 4)`。
 ## T1 格點
 
 [T1 的 `sampling`](time_domain/t1/core.py) 隨 RunRecord 保存。`linear` 用等距掃描，`decay` 在 start／stop 視窗內配置非等距的 expts 個延遲。硬體量化後格點重合時，擴大範圍或減少點數，不靜默減點。
-
-## T1 covariance
-
-[`twotone/time_domain/t1_cov`](time_domain/t1_cov/guide.md) 共用單 tone `PulseReadout.Cfg`，
-以 `shot_sums(prog, [IQ("pre_readout"), IQ("post_readout")])` 加總未分類的 IQ 特徵外積。
-Result 保存 float64 `sums`，形狀為（delay, pre, post）。Grouped spec 從內層軸宣告，
-所以先列 `post_readout_features`，再列 `pre_readout_features` 與時間。
-Live 投影與 Analyze 擬合都用狀態改變機率，只有 Analyze 提出 `$qubit.t1` 寫回。
 
 ## Raman 與 STIRAP
 
