@@ -65,4 +65,4 @@ def run_mist(cfg: PowerDepCfg, *, context: RunContext, retry: int) -> PowerDepRe
             rounds=cfg.rounds,
             options=RunOptions(retry=retry),
         )
-    return PowerDepResult(gains, buffer.array)
+    return PowerDepResult(gains=gains, mean_iq=buffer.array)

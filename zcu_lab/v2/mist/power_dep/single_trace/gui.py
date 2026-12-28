@@ -95,7 +95,7 @@ def run(
 
 
 DEFINITION = Adapter(
-    spec=PowerDepExp.AXES_SPEC,
+    spec=PowerDepExp.RUN_SPEC,
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

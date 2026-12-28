@@ -45,7 +45,7 @@ def _summary_lines(source: ZigZagRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=ZigZagExp.AXES_SPEC,
+    spec=ZigZagExp.RUN_SPEC,
     make_form=_ZigZag_make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

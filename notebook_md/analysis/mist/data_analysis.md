@@ -116,11 +116,11 @@ fig.savefig(image_dir / "ac_stark.png")
 
 # Power dep
 
-Set `filepath` to a new native `singleshot/mist/power` run containing `counts`
-shaped `(Ngain, 3)` in `[g,e,other]` order. Analyze normalizes each point before
-confusion correction and photon-number conversion. Files storing the former
-`data` or `signals` variable fail Load with an error naming the missing `counts`
-variable. Acquire a new run instead of converting old fractions to shot counts.
+Set `filepath` to a Native `singleshot/mist/power` run. Major 4 stores `Class counts`
+with a labelled g/e/Other axis; major 3 files containing `counts` also load.
+Analyze normalizes each point before optional confusion correction and
+photon-number conversion. For older `data` or `signals` files containing only
+fractions, acquire a new run rather than converting fractions to counts.
 
 ```python
 %matplotlib inline

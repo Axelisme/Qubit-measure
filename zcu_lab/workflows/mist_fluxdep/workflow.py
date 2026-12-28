@@ -384,7 +384,7 @@ async def run_mist_stage(
         partial(run_mist, retry=settings.acquire_retry),
         cfg,
         name="MIST",
-        output=NativeOutput(filename=f"mist-{mode}.h5", spec=PowerDepExp.AXES_SPEC),
+        output=NativeOutput(filename=f"mist-{mode}.h5", spec=PowerDepExp.RUN_SPEC),
     )
     if acquisition.result is None:
         return MISTResult(

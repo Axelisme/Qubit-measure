@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated, ClassVar
 
 import numpy as np
@@ -11,11 +12,14 @@ from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.analysis.fitting.allxy import fit_allxy_errors
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
+from zcu_tools.datafile import Axis, DataVariable, Variable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -34,21 +38,42 @@ from zcu_tools.program.v2 import (
     Readout,
     Reset,
     TimelineBuilder,
-    shot_sums,
-    split_sums,
 )
+from zcu_tools.program.v2.read_axes import IQStats, product_sums
 from zcu_tools.utils.process import find_rotate_angle
 
 from zcu_lab.v2.support import live_errorbar
+from zcu_lab.v2.twotone._control_stats import ControlReadoutStats
 
 
 @dataclass(frozen=True)
-class AllXY_Result:
-    """Mean complex IQ for the fixed 21 AllXY gate pairs, shaped (21,)."""
+class AllXY_Result(BaseResult):
+    """IQ on the gate pair index axis from shot sums or a mean-only source."""
 
-    signals: NDArray[np.complex128]
-    iq_moments: NDArray[np.float64] | None = None
-    """Retained shot sums [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²] per point; None for mean-only files."""
+    gate_pairs: Annotated[NDArray[np.int64], DataMeta("Gate Pair Index")] = field(
+        default_factory=lambda: np.arange(len(ALLXY_SEQUENCE), dtype=np.int64)
+    )
+    average: Annotated[
+        NDArray[np.complex128] | None,
+        DataMeta("Signal", dims=("Gate Pair Index",), unit="a.u."),
+    ] = None
+    stats: Annotated[
+        ControlReadoutStats | None, DataMeta("IQ sums", dims=("Gate Pair Index",))
+    ] = None
+
+    def __post_init__(self) -> None:
+        if (self.stats is None) == (self.average is None):
+            raise ValueError("Supply exactly one of stats or average.")
+        if not np.array_equal(self.gate_pairs, np.arange(len(ALLXY_SEQUENCE))):
+            raise ValueError("AllXY requires the fixed 21 gate-pair indices.")
+
+    @property
+    def signals(self) -> NDArray[np.complex128]:
+        """Return mean IQ, derived from the retained shots when available."""
+        if self.average is not None:
+            return self.average
+        assert self.stats is not None
+        return self.stats.iq.mean
 
 
 # Standard AllXY sequence of 21 gate pairs
@@ -189,7 +214,7 @@ def _build_result(data: GroupedLoadData[AllXYCfg]) -> AllXY_Result:
     (coordinates,) = trace.axes
     moments = data.variables.get(DataVariable("iq_moments"))
     if moments is None:
-        return AllXY_Result(trace.z)
+        return AllXY_Result(coordinates, average=trace.z)
     columns, moment_coordinates = moments.axes
     if not np.array_equal(coordinates, moment_coordinates) or not np.array_equal(
         columns, _MOMENT_COLUMNS
@@ -197,38 +222,52 @@ def _build_result(data: GroupedLoadData[AllXYCfg]) -> AllXY_Result:
         raise ValueError(
             "/vars/iq_moments: expected columns 0–5 on the /vars/data grid"
         )
-    return AllXY_Result(trace.z, iq_moments=moments.z)
+    return AllXY_Result(coordinates, stats=ControlReadoutStats(moments.z))
+
+
+def _labber_curve(result: AllXY_Result) -> Mapping[str, Variable]:
+    """Export the original mean IQ trace without exporting shot sums."""
+    axis = Axis("Gate Pair Index", "", result.gate_pairs)
+    return {"data": Variable(values=result.signals, axes=(axis,), unit="a.u.")}
 
 
 class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
     Options: ClassVar[type[AllXYAnalyzeOptions]] = AllXYAnalyzeOptions
 
-    # ADR-0063: preserve the original trace; shot moments are optional on load.
-    AXES_SPEC: ClassVar[GroupedAxesSpec[AllXY_Result, AllXYCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                "data",
-                (_TRACE_AXIS,),
-                VariableZSpec(
-                    "signals", label="Signal", unit="a.u.", dtype=np.complex128
-                ),
-            ),
-            VariableSpec(
-                "iq_moments",
-                (
-                    VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                    _TRACE_AXIS,
-                ),
-                VariableZSpec("iq_moments", label="IQ moments", unit=""),
-                required=False,
-            ),
-        ),
-        result_builder=_build_result,
-        labber_variables=("data",),
+    RUN_SPEC: ClassVar[RunSpec[AllXY_Result, AllXYCfg]] = RunSpec(
+        tag="twotone/ge/allxy",
         result_type=AllXY_Result,
         cfg_type=AllXYCfg,
         cfg_schema_version="3.0",
-        tag="twotone/ge/allxy",
+        labber_builder=_labber_curve,
+        native_v3=GroupedAxesSpec(
+            variables=(
+                VariableSpec(
+                    "data",
+                    (_TRACE_AXIS,),
+                    VariableZSpec(
+                        "average", label="Signal", unit="a.u.", dtype=np.complex128
+                    ),
+                ),
+                VariableSpec(
+                    "iq_moments",
+                    (
+                        VariableAxisSpec(
+                            label="Moment", unit="", values=_MOMENT_COLUMNS
+                        ),
+                        _TRACE_AXIS,
+                    ),
+                    VariableZSpec("stats", label="IQ moments", unit=""),
+                    required=False,
+                ),
+            ),
+            result_builder=_build_result,
+            labber_variables=("data",),
+            result_type=AllXY_Result,
+            cfg_type=AllXYCfg,
+            cfg_schema_version="3.0",
+            tag="twotone/ge/allxy",
+        ),
     )
 
     def run(self, cfg: AllXYCfg, *, context: RunContext) -> AllXY_Result:
@@ -261,7 +300,7 @@ class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
         @context.plots.on_plot_thread
         def update(moments: NDArray[np.float64]) -> tuple[Artist, ...]:
             """Refresh projected mean IQ and shot SEM per gate pair."""
-            _, mean = split_sums(moments)
+            mean = IQStats(moments).mean
             i, q = _direction(mean)
             sem = iq_shot_sem(moments, direction=(i, q))
             return viewer.set(
@@ -272,7 +311,7 @@ class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
 
         fig.show()
         signals_buffer = SignalBuffer(
-            (len(ALLXY_SEQUENCE), len(_MOMENT_COLUMNS)),
+            (len(ALLXY_SEQUENCE), IQ.Q2 + 1),
             dtype=np.float64,
             on_update=update,
         )
@@ -327,11 +366,11 @@ class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
                 prog,
                 soc,
                 rounds=cfg.rounds,
-                reducer=shot_sums(prog, (IQ("readout", offset_corrected=True),)),
+                reducer=product_sums(prog, ControlReadoutStats.axes),
             )
 
         moments = signals_buffer.array
-        return AllXY_Result(signals=split_sums(moments)[1], iq_moments=moments)
+        return AllXY_Result(stats=ControlReadoutStats(moments))
 
     def analyze(
         self,
@@ -363,11 +402,11 @@ class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
         # 3. Compare the measured staircase with the fitted low-order model.
 
         fig, ax = plots.subplots(num="fit", figsize=config.figsize)
-        if result.iq_moments is None:
+        if result.stats is None:
             ax.plot(real_signals, ".", label="Measured")
         else:
             indices = np.arange(real_signals.size)
-            sem = iq_shot_sem(result.iq_moments, direction=(i, q))
+            sem = iq_shot_sem(result.stats.iq.sums, direction=(i, q))
             ax.errorbar(
                 indices, real_signals, yerr=sem, fmt=".", label="Measured ± shot SEM"
             )

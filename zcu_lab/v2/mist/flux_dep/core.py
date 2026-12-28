@@ -10,7 +10,14 @@ from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.experiment import (
+    AxesSpec,
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -37,12 +44,15 @@ _HISTORY = 4
 
 
 @dataclass(frozen=True)
-class FluxDepResult:
+class FluxDepResult(BaseResult):
     """Flux device values, probe gains, and mean complex IQ [flux, gain]."""
 
-    values: NDArray[np.float64]
-    gains: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    values: Annotated[NDArray[np.float64], DataMeta("Flux value", unit="a.u.")]
+    gains: Annotated[NDArray[np.float64], DataMeta("Power", unit="a.u.")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Flux value", "Power"), unit="a.u."),
+    ]
 
 
 @pydantic_dataclass(frozen=True)
@@ -162,16 +172,22 @@ def _flux_label(cfg: FluxDepCfg | None) -> str:
 class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
     Options: ClassVar[type[FluxDepAnalyzeOptions]] = FluxDepAnalyzeOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[FluxDepResult, FluxDepCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("gains", label="Power", unit="a.u."),
-            AxesSpec.Axis("values", label="Flux value", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[FluxDepResult, FluxDepCfg]] = RunSpec(
         result_type=FluxDepResult,
         cfg_type=FluxDepCfg,
         tag="mist/flux_dep",
         cfg_schema_version="3.0",
+        native_v3=AxesSpec(
+            axes=(
+                AxesSpec.Axis("gains", label="Power", unit="a.u."),
+                AxesSpec.Axis("values", label="Flux value", unit="a.u."),
+            ),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+            result_type=FluxDepResult,
+            cfg_type=FluxDepCfg,
+            tag="mist/flux_dep",
+            cfg_schema_version="3.0",
+        ),
     )
 
     def run(

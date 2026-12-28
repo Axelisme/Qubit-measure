@@ -47,7 +47,7 @@ DualToneFreq 與 BathFreqGain 不提 module。逐列 Apply 與 ledger 失敗政�
 ## Twotone RB 測量策略
 
 `twotone/rb` 同時涵蓋 reference RB 與 IRB。`target_gate=None` 只跑 reference，arm 軸長度為 1；選 X90／X180／Y90／Y180 時另跑 interleaved arm，arm 0=reference、1=interleaved，使用校準 X90／X180。
-兩種模式都保存 `(seed, arm, depth)` IQ。
+兩種模式的 `RUN_SPEC` 寫 Native major 4，保存 `(seed, arm, depth)` 的平均 IQ 與三條座標，不新增逐發統計。現有三軸 Native major 3 檔仍可 Load。
 
 每個 seed／arm 一個 program，板上以 sweep index 遍歷 depth 與 reps。Host 依 seed 跑 reference，再跑可選的 interleaved，分別呼叫 `run_acquire(..., rounds=cfg.rounds)`。取數回傳已完成 rounds 的平均 IQ；沒有已完成 round 的格子維持 NaN。
 Recovery 是 24-element Clifford group 的完整 inverse，以 6-state permutation 程式化生成 CAYLEY／INVERSE_INDEX。
@@ -131,5 +131,9 @@ TwoTone FluxDep 的 run 回傳 RunRecord，Analyze 只讀該 source。Half／int
 Freq、FluxDep、PowerDep、CKP、Dispersive、AC Stark 與 AC Stark Ramsey 用 `RUN_SPEC` 寫 Native major 4，仍讀舊 Native。獨立校準 workflow 的[頻率掃描](../../workflows/common/frequency_scan.py)沿用 Freq 的宣告。座標、單位與分支次序見 [Twotone 頻譜與診斷的保存格式](../../../docs/storage-format-history/2026-12-29-twotone-spectra-native-v4.md)。
 
 TwoTone AmpRabi／LenRabi 的 run 回傳 RunRecord，FIT 以 explicit source 與 typed options 分析，結果包含 scalar 與 core fit_quality，`fit` 圖交給 Plots。校準 pulse module writeback 只從該 source.cfg 複製 qub_pulse。缺 cfg 時，AmpRabi 不提案，LenRabi 只提出 `rabi_freq`。AmpRabi 的滿刻度處理見[振幅 Rabi 寫回](../measure-authoring.md#振幅-rabi-寫回)。
+AllXY、LenRabi 與固定設定 ZigZag 的新 Native 檔保存同一批 shots 的具名 IQ 總和。Live、Analyze 和 Labber 的平均 IQ 從這批總和計算，不另存平均值。LenRabi 的 const／flat-top 路徑在 FPGA 掃長度，其他可編輯長度的取樣波形由 host 逐點取數。兩條路徑都在完成一輪後才判斷是否提前停止。獨立校準 workflow 用同一個 LenRabi `RUN_SPEC` 保存，但它只取得平均 IQ，沒有 shot SEM。
+
+ZigZag 的固定設定、頻率掃描與 gain 掃描使用不同 tag。三者的重複次數都從零開始。兩種掃描只取得平均 IQ；頻率盤上存 Hz、分析使用 MHz，gain 在盤上與分析皆用 a.u.。座標、舊檔與匯出契約見[脈衝控制的 Native 格式](../../../docs/storage-format-history/2026-12-29-twotone-control-native-v4.md)。
+
 T2Echo／T2Ramsey 的 Form 使用具名 Input；adapter.run 將頂層 detune_ratio 轉成要求的 `cfg.detune`，並回傳同次 cfg／Result 的 RunRecord。Analysis 回傳 scalar 與 core fit_quality，並發布具名 fit。Ramsey 的操作員摘要從該次 cfg 讀 Reps × Rounds，從 Result 讀實際 detune。Ramsey q_f writeback 必須具有來源 cfg、實際 detune 與已提交的 fringe fit；canonical load 缺實際 detune 時省略此摘要行，寫回只提 t2r。
 CKP 的 run 配對 cfg 與純 Result 為 RunRecord，兩張 measurement 熱圖分別呈現 ground／excited。FIT 只提交 chi／kappa／res_freq scalar與具名 fit 圖，保留 chi／rf_w／readout_f writeback。
