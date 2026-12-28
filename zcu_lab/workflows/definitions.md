@@ -175,7 +175,7 @@ Stop 保留既有 commits。要接續量測，開新 run 並從 saved_run 初始
 
 `overnight_mux` 保留 overnight 的有限 pair、開始間隔、不追趕排程、取消與 finally commit。
 每輪先用 `overnight_mux.acquire.run_mux_t1` 同時量所有 participants，再用同模組的 `run_mux_t2echo` 同時量 Echo。
-兩者自己組 program，保存沿用 `MuxT1Exp.AXES_SPEC`／`MuxT2EchoExp.AXES_SPEC`。Workflow 不設定 flux，也不校準。
+兩者自己組 program，維持原有的平均 IQ 取數。用 `MuxT1Exp.RUN_SPEC` 和 `MuxT2EchoExp.RUN_SPEC` 寫 Native major 4，不新增逐發矩。各實驗入口可開啟相應的 workflow 檔案。詳見 [Mux 時域的保存格式](../../docs/storage-format-history/native-v4-mux-time.md)。Workflow 不設定 flux，也不校準。
 Echo 的共用 relax 取同一輪 participants 已接受 T1 的最大值乘 `relax_factor`，沒有接受值時用 `t1_guess_us`。兩個 member 套用相同的 `relax_min_us` 下限，來源與實際等待時間保存在 point 的同名欄位。
 Plan 保存完整 mux readout 順序、participants 原始索引、每個 tone 的已校準 x180 與獨立 x90、可省略的共用 reset，以及歷史 snapshot。
 Mux tunables 與 overnight 的欄位及意義相同。`sampling` 預設 linear，只控制 T1 的取樣分布，所有 participants 共用同一條 delay grid。

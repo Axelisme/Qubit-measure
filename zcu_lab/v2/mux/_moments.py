@@ -7,9 +7,16 @@ from numpy.typing import NDArray
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.experiment import VariableAxisSpec, VariableSpec, VariableZSpec
 from zcu_tools.experiment.axes_spec import LoadedVariableData
+from zcu_tools.program.v2.read_axes import IQ, ProductSums
 from zcu_tools.utils.process import find_rotate_angle
 
-_COLUMNS = (0, 1, 2, 3, 4, 5)
+_COLUMNS = (0, 1, 2, 3, 4, 5)  # Native major 3 used integer feature labels.
+
+
+class MuxIQStats(ProductSums):
+    """Second-order IQ sums batched by independent tone and sweep point."""
+
+    iq = IQ("readout")
 
 
 @overload

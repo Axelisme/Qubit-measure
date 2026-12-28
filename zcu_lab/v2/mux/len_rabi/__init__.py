@@ -1,6 +1,6 @@
 """Core-only mux length Rabi exports; no GUI registration or imports."""
 
-from zcu_lab.v2.support.mux import MuxFitFailure, MuxRabiResult, MuxSweepResult
+from zcu_lab.v2.support.mux import MuxFitFailure, MuxLenRabiResult, MuxSweepResult
 
 from .core import (
     MuxLenRabiCfg,
@@ -16,7 +16,7 @@ __all__ = [
     "MuxLenRabiExp",
     "MuxLenRabiFit",
     "MuxLenRabiToneCfg",
-    "MuxRabiResult",
+    "MuxLenRabiResult",
     "MuxSweepResult",
     "prepare_length_scan",
 ]

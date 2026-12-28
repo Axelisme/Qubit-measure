@@ -2,12 +2,13 @@
 
 import numpy as np
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import DataVariable
+from zcu_tools.datafile import DataVariable, Variable
 from zcu_tools.experiment import (
     MHZ_TO_HZ,
     US_TO_S,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     RunValueAxis,
     RunValueSpec,
     VariableAxisSpec,
@@ -15,14 +16,14 @@ from zcu_tools.experiment import (
     VariableZSpec,
 )
 
-from zcu_lab.v2.mux._moments import iq_moments_variable, restore_iq_moments
+from zcu_lab.v2.mux._moments import MuxIQStats, iq_moments_variable, restore_iq_moments
 
 from .mux_coherence import MuxCoherenceResult, validate_coherence_result
 
 
-def coherence_spec[T: ConfigBase](
+def coherence_run_spec[T: ConfigBase](
     cfg_type: type[T], *, tag: str
-) -> GroupedAxesSpec[MuxCoherenceResult, T]:
+) -> RunSpec[MuxCoherenceResult, T]:
     """Map Ramsey/Echo IQ, optional Native moments and fixed applied detunes.
 
     cfg_type restores the full leaf cfg; tag identifies Ramsey or Echo. Memory
@@ -44,49 +45,55 @@ def coherence_spec[T: ConfigBase](
         tone,
     )
 
-    def build(data: GroupedLoadData[T]) -> MuxCoherenceResult:
-        signals = data.variable("signals")
+    signal = VariableSpec(
+        variable="signals",
+        axes=iq_axes,
+        z=VariableZSpec("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    )
 
+    def build(data: GroupedLoadData[T]) -> MuxCoherenceResult:
+        mean = data.variable("signals")
+        moments = restore_iq_moments(
+            data.variables.get(DataVariable("iq_moments")), mean
+        )
         return MuxCoherenceResult(
-            signals.axes[1].astype(np.int64),
-            signals.axes[0].astype(np.float64),
-            signals.z.astype(np.complex128),
+            mean.axes[1].astype(np.int64),
+            mean.axes[0].astype(np.float64),
+            mean.z.astype(np.complex128) if moments is None else None,
             data.run_values.vector("actual_detunes", dtype=np.float64),
-            restore_iq_moments(data.variables.get(DataVariable("iq_moments")), signals),
+            stats=None if moments is None else MuxIQStats(moments),
         )
 
-    return GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="signals",
-                axes=iq_axes,
-                z=VariableZSpec(
-                    field_name="signals",
-                    label="Signal",
-                    unit="a.u.",
-                    dtype=np.complex128,
-                ),
-            ),
-            iq_moments_variable(iq_axes),
-        ),
+    def labber_coherence(result: MuxCoherenceResult) -> dict[str, Variable]:
+        return {"signals": signal.variable_from_result(result, context=tag)}
+
+    return RunSpec(
+        tag=tag,
         result_type=MuxCoherenceResult,
         cfg_type=cfg_type,
-        tag=tag,
-        result_builder=build,
-        result_validator=validate_coherence_result,
-        # ADR-0063: New major: mux echo and Ramsey cfgs dropped initial_delay.
         cfg_schema_version="4.0",
-        run_values=(
-            RunValueSpec(
-                field_name="actual_detunes",
-                wire_name="actual_detunes",
-                unit="Hz",
-                scale=MHZ_TO_HZ,
-                dtype=np.float64,
-                allow_unknown=True,
-                axis=RunValueAxis(variable=DataVariable("signals"), label="Tone"),
-            ),
-        ),
         labber_layout="independent",
-        labber_variables=("signals",),
+        labber_builder=labber_coherence,
+        native_v3=GroupedAxesSpec(
+            variables=(signal, iq_moments_variable(iq_axes)),
+            result_type=MuxCoherenceResult,
+            cfg_type=cfg_type,
+            tag=tag,
+            result_builder=build,
+            result_validator=validate_coherence_result,
+            cfg_schema_version="4.0",
+            run_values=(
+                RunValueSpec(
+                    field_name="actual_detunes",
+                    wire_name="actual_detunes",
+                    unit="Hz",
+                    scale=MHZ_TO_HZ,
+                    dtype=np.float64,
+                    allow_unknown=True,
+                    axis=RunValueAxis(variable=DataVariable("signals"), label="Tone"),
+                ),
+            ),
+            labber_layout="independent",
+            labber_variables=("signals",),
+        ),
     )

@@ -43,7 +43,15 @@ from zcu_tools.analysis.singleshot import (
     calc_confusion_matrix,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, RunRecord
+from zcu_tools.datafile import Variable, variable_from_array
+from zcu_tools.experiment import (
+    AxesSpec,
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunRecord,
+    RunSpec,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.utils.single_shot.ge import (
     GEFit,
@@ -87,7 +95,7 @@ from zcu_lab.v2.support.singleshot.util import ge_signals_by_state
 
 
 @dataclass(frozen=True)
-class MuxGEResult:
+class MuxGEResult(BaseResult):
     """Paired ADC-length-normalized raw complex IQ, not averaged or classified.
 
     signals is complex128 (K,2,S), original active tone order, probe off/on,
@@ -99,12 +107,17 @@ class MuxGEResult:
     per preparation is retained; missing preparations remain NaN in every tone.
     """
 
-    signals: NDArray[np.complex128]
-    shot_indices: NDArray[np.int64]
-
-    tone_indices: NDArray[np.int64]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("Signal", dims=("Tone", "Probe On", "Shot Index"), unit="a.u."),
+    ]
+    shot_indices: Annotated[NDArray[np.int64], DataMeta("Shot Index")]
+    tone_indices: Annotated[NDArray[np.int64], DataMeta("Tone")]
+    probe_on: Annotated[tuple[int, ...], DataMeta("Probe On")] = (0, 1)
 
     def __post_init__(self) -> None:
+        if self.probe_on != (0, 1):
+            raise ValueError("Probe On must be ordered as (0, 1)")
         validate_ge_result(self)
 
 
@@ -599,21 +612,33 @@ def _validate_source(source: RunRecord[MuxGECfg, MuxGEResult]) -> None:
             raise ValueError("source cfg active indices/shots do not match raw result")
 
 
+def _labber_ge(result: MuxGEResult) -> dict[str, Variable]:
+    return {"data": variable_from_array(result.save(), "Signal")}
+
+
 class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
     """Record paired mux IQ clouds and fit each participating qubit's GE separation."""
 
-    AXES_SPEC: ClassVar[AxesSpec[MuxGEResult, MuxGECfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("shot_indices", label="Shot Index", unit="", dtype=np.int64),
-            AxesSpec.Axis(values=(0, 1), label="Probe On", unit="", dtype=np.int64),
-            AxesSpec.Axis("tone_indices", label="Tone", unit="", dtype=np.int64),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    RUN_SPEC: ClassVar[RunSpec[MuxGEResult, MuxGECfg]] = RunSpec(
+        tag="mux/singleshot/ge",
         result_type=MuxGEResult,
         cfg_type=MuxGECfg,
-        # ADR-0063: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="4.0",
-        tag="mux/singleshot/ge",
+        labber_builder=_labber_ge,
+        native_v3=AxesSpec(
+            axes=(
+                AxesSpec.Axis(
+                    "shot_indices", label="Shot Index", unit="", dtype=np.int64
+                ),
+                AxesSpec.Axis(values=(0, 1), label="Probe On", unit="", dtype=np.int64),
+                AxesSpec.Axis("tone_indices", label="Tone", unit="", dtype=np.int64),
+            ),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+            result_type=MuxGEResult,
+            cfg_type=MuxGECfg,
+            cfg_schema_version="4.0",
+            tag="mux/singleshot/ge",
+        ),
     )
 
     Options: ClassVar[type[MuxGEAnalyzeOptions]] = MuxGEAnalyzeOptions

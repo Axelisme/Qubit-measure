@@ -1,12 +1,18 @@
 """Shared numeric mechanics for simultaneous qubit spectroscopy and Amp Rabi."""
 
+from __future__ import annotations
+
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Annotated
 
 import numpy as np
 from numpy.typing import NDArray
+from zcu_tools.experiment import BaseResult, DataMeta
 from zcu_tools.program.v2 import TimelineProgramV2
 from zcu_tools.program.v2.modules import MuxReadout
+
+from zcu_lab.v2.mux._moments import MuxIQStats, validate_iq_moments
 
 
 def averaged_mux_signal(
@@ -43,7 +49,7 @@ class MuxSweepResult:
     signals: NDArray[np.complex128]
 
 
-def validate_mux_result(result: MuxSweepResult) -> None:
+def validate_mux_result(result: MuxSweepResult | MuxRabiResult) -> None:
     """Reject inconsistent array shapes, indices and nonfinite coordinates.
 
     Accept NaN IQ for partial runs. Require unique nonnegative original int64
@@ -74,14 +80,56 @@ def validate_mux_result(result: MuxSweepResult) -> None:
 
 
 @dataclass(frozen=True)
-class MuxRabiResult(MuxSweepResult):
-    """Zipped Rabi IQ with optional same-batch moments for every tone/point.
+class MuxRabiResult(BaseResult):
+    """Zipped Rabi coordinates (K,P) and IQ in original tone order.
 
-    iq_moments is float64 (K,P,6) in [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²] order.
-    Unmeasured rows are NaN. None means the source contains only mean IQ.
+    Concrete Results declare the coordinate name and unit. Supply either stats
+    (independent shot sums per tone and point) or average (mean-only IQ).
+    signals is the mean IQ, including NaN at missing points. signals and
+    iq_moments remain fields for the historical Native mapping.
     """
 
-    iq_moments: NDArray[np.float64] | None = None
+    tone_indices: Annotated[NDArray[np.int64], DataMeta("Tone")]
+    coordinates: NDArray[np.float64]
+    average: Annotated[
+        NDArray[np.complex128] | None,
+        DataMeta("Signal", dims=("Tone", "Point"), unit="a.u."),
+    ] = None
+    stats: Annotated[MuxIQStats | None, DataMeta("IQ sums", dims=("Tone", "Point"))] = (
+        None
+    )
+    signals: NDArray[np.complex128] = field(init=False)
+    iq_moments: NDArray[np.float64] | None = field(init=False)
+
+    def __post_init__(self) -> None:
+        if (self.stats is None) == (self.average is None):
+            raise ValueError("Supply exactly one of stats or average.")
+        if self.stats is not None:
+            signals, sums = self.stats.iq.mean, self.stats.sums
+        else:
+            signals, sums = self.average, None
+        object.__setattr__(self, "signals", signals)
+        object.__setattr__(self, "iq_moments", sums)
+        validate_mux_result(self)
+        validate_iq_moments(self.iq_moments, self.signals)
+
+
+@dataclass(frozen=True)
+class MuxAmpRabiResult(MuxRabiResult):
+    """Hardware-quantized gains as fractions of full scale."""
+
+    coordinates: Annotated[
+        NDArray[np.float64], DataMeta("Pulse gain", dims=("Tone", "Point"))
+    ]
+
+
+@dataclass(frozen=True)
+class MuxLenRabiResult(MuxRabiResult):
+    """Quantized requested pulse lengths in µs, not compiled waveform durations."""
+
+    coordinates: Annotated[
+        NDArray[np.float64], DataMeta("Pulse length", dims=("Tone", "Point"), unit="us")
+    ]
 
 
 @dataclass(frozen=True)

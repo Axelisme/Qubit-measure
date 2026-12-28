@@ -26,7 +26,7 @@ Program modules perform native conversion and averaging.
 
 Results and cancellation
 ------------------------
-MuxRabiResult.tone_indices is int64 (K,) in participant order. Coordinates are
+MuxLenRabiResult.tone_indices is int64 (K,) in participant order. Coordinates are
 float64 (K,P) on each drive's own rounded grid. Signals are complex128 (K,P),
 corrected average IQ in a.u. Live and fit figures show projected IQ and
 same-direction shot SEM for each original tone. Hardware acquisition updates
@@ -69,10 +69,11 @@ frequency and its error are in MHz. FitQuality uses finite observations,
 model and covariance. Small-truncation or poor-quality curves can fit numerically
 while remaining unsuitable for calibration.
 
-Native persistence retains the full cfg, original indices, separate length axes
-and complex IQ. Length coordinates use seconds on disk and us in memory.
-The source drive/ramp stays in cfg for later proposals. Persistence does not
-embed waveform asset bytes or fetch replacement pulses from a current library.
+Native keeps the full cfg, original tone indices and separate length grids.
+It stores shot sums when available, or mean IQ for a mean-only source.
+Length coordinates use seconds on disk and us in memory. The source drive/ramp
+stays in cfg for proposals. Saving does not embed waveform assets or fetch
+replacement pulses from a current library.
 
 Calling and ownership
 ---------------------
@@ -115,8 +116,7 @@ from zcu_tools.analysis.fitting import (
     fit_rabi,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import Experiment
-from zcu_tools.experiment.axes_spec import GroupedAxesSpec
+from zcu_tools.experiment import Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.utils.sweep import make_sweep
@@ -133,23 +133,23 @@ from zcu_tools.program.v2 import (
     TimelineBuilder,
     TimelineProgramV2,
     mux_iq_sums,
-    split_sums,
 )
 from zcu_tools.program.v2.modules import (
     MuxReadout,
     MuxReadoutCfg,
     Pulse,
 )
+from zcu_tools.program.v2.read_axes import IQStats
 from zcu_tools.utils.process import rotate2real
 
-from zcu_lab.v2.mux._moments import project_iq, validate_iq_moments
+from zcu_lab.v2.mux._moments import MuxIQStats, project_iq, validate_iq_moments
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.mux import (
     MuxFitFailure,
-    MuxRabiResult,
+    MuxLenRabiResult,
     validate_mux_result,
 )
-from zcu_lab.v2.support.mux_persistence import mux_rabi_spec
+from zcu_lab.v2.support.mux_persistence import mux_rabi_run_spec
 from zcu_lab.v2.support.mux_sweep_cfg import (
     MuxDriveToneCfg,
     validate_mux_scan,
@@ -374,7 +374,7 @@ def _plot_len_fit(
     ax.set_title(f"{result_label}\n{quality_label}", fontsize=10)
 
 
-class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
+class MuxLenRabiExp(Experiment[MuxLenRabiResult, MuxLenRabiCfg]):
     """Measure Rabi oscillations by sweeping simultaneous qubit pulse lengths.
 
     Each point resets, starts the selected drives together, waits for the longest
@@ -382,17 +382,17 @@ class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
     length axis in us and average complex IQ; fits estimate pi and pi/2 lengths.
     """
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[MuxRabiResult, MuxLenRabiCfg]] = mux_rabi_spec(
+    RUN_SPEC: ClassVar[RunSpec[MuxLenRabiResult, MuxLenRabiCfg]] = mux_rabi_run_spec(
+        MuxLenRabiResult,
         MuxLenRabiCfg,
         tag="mux/rabi/len",
         coordinate_label="Pulse length",
         unit="s",
-        scale=1e-6,
     )
 
     Options: ClassVar[type[LenRabiAnalyzeOptions]] = LenRabiAnalyzeOptions
 
-    def run(self, config: MuxLenRabiCfg, *, context: RunContext) -> MuxRabiResult:
+    def run(self, config: MuxLenRabiCfg, *, context: RunContext) -> MuxLenRabiResult:
         """Reset, sweep simultaneous drive lengths, and acquire mux readout IQ.
 
         config supplies full tones, ordered participants and shared averaging
@@ -428,7 +428,7 @@ class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
 
     def _run_for_flat(
         self, cfg: MuxLenRabiCfg, scan: MuxLengthScan, *, context: RunContext
-    ) -> MuxRabiResult:
+    ) -> MuxLenRabiResult:
         """Sweep all const/flat-top length tables in one hardware program."""
         readout = cfg.readout.with_updates(
             tones=[cfg.readout.tones[index] for index in scan.indices]
@@ -446,7 +446,7 @@ class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]):
-            _, mean = split_sums(data)
+            mean = IQStats(data).mean
             artists = []
             for row, viewer in enumerate(viewers):
                 measured = mean[:, row]
@@ -499,14 +499,15 @@ class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
             )
         moments.trigger_update(flush=True)
         tone_sums = np.swapaxes(moments.array, 0, 1).copy()
-        _, mean = split_sums(tone_sums)
-        return MuxRabiResult(
-            np.asarray(scan.indices, dtype=np.int64), scan.coordinates, mean, tone_sums
+        return MuxLenRabiResult(
+            np.asarray(scan.indices, dtype=np.int64),
+            scan.coordinates,
+            stats=MuxIQStats(tone_sums),
         )
 
     def _run_for_arb(
         self, cfg: MuxLenRabiCfg, scan: MuxLengthScan, *, context: RunContext
-    ) -> MuxRabiResult:
+    ) -> MuxLenRabiResult:
         """Scan sampled waveforms on the host; native arb assets stay unsupported."""
         # 1. Show each participant's length response and average only measured round/point pairs.
         rounds = cfg.rounds
@@ -538,7 +539,7 @@ class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
         @context.plots.on_plot_thread
         def update(data: NDArray[np.float64]):
             sums = sum_host_rounds(data)
-            _, mean = split_sums(sums)
+            mean = IQStats(sums).mean
             artists = []
             for row, viewer in enumerate(viewers):
                 measured = mean[:, row]
@@ -586,7 +587,7 @@ class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
                         step, prog, context.soc, reducer=reducer, rounds=1
                     )
                 # Check every tone only after a complete host-side point scan.
-                _, mean = split_sums(sum_host_rounds(moments.array))
+                mean = IQStats(sum_host_rounds(moments.array)).mean
                 if (
                     cfg.earlystop_snr is not None
                     and np.all(np.isfinite(mean))
@@ -599,14 +600,15 @@ class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
         moments.trigger_update(flush=True)
         # 3. Keep available rounds on the planned grids; untouched points remain NaN.
         tone_sums = np.swapaxes(sum_host_rounds(moments.array), 0, 1).copy()
-        _, mean = split_sums(tone_sums)
-        return MuxRabiResult(
-            np.asarray(scan.indices, dtype=np.int64), scan.coordinates, mean, tone_sums
+        return MuxLenRabiResult(
+            np.asarray(scan.indices, dtype=np.int64),
+            scan.coordinates,
+            stats=MuxIQStats(tone_sums),
         )
 
     def analyze(
         self,
-        source: RunRecord[MuxLenRabiCfg, MuxRabiResult],
+        source: RunRecord[MuxLenRabiCfg, MuxLenRabiResult],
         options: LenRabiAnalyzeOptions,
         *,
         plots: Plots,
@@ -623,7 +625,7 @@ class MuxLenRabiExp(Experiment[MuxRabiResult, MuxLenRabiCfg]):
         # 1. Fit acquired length points per tone, with optional damping and a fixed or free phase.
         result = source.result
         validate_mux_result(result)
-        moments = result.iq_moments
+        moments = None if result.stats is None else result.stats.sums
         validate_iq_moments(moments, result.signals)
         outcomes: list[MuxLenRabiFit | MuxFitFailure] = []
         # 2. Drop missing IQ per tone without substituting points from another length grid.

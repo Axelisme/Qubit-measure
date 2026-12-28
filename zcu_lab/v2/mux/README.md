@@ -62,6 +62,10 @@ Capture 為 None 時只保留 module 提案，不提 slot 或逐 resonator scala
 Adapter 從 Run／Load capture 公開 lookup 取得 `$mux.resonators`，長度須等於完整 N，不是 active K。成功 tone i 以 resonators[i] 提 freq、kappa、ext.theta0 和可 persist 的 route-qualified ext.edelay，每個參數獨立一列。Resonators 長度不符時，保留 readout module 與 capture 可解析的 readout slot 提案，省略逐 resonator scalar，summary 顯示原因。Alias／來源故障仍傳播，不以長度不符掩蓋。
 Prior 同樣只查 capture 的 resonator.ext.edelay，按原始 tone 的 generator／ADC route 比對。`edelay` 單位為 µs，留空時每個 active tone 各自使用有限的 route-matched prior 作 branch seed；沒有匹配時，該 tone 使用內部固定 100 µs 上限作 global 搜尋。明填有限數字時，所有 active tones 共用此 branch seed，0 與負數也有效。Seed 是擬合起點，不是固定 delay。非有限或非數字的 `edelay` 輸入會拒絕整次 FIT。Delay 只有 seeded 或非等距 grid 才可 persist，沿單 tone 政策。無 capture 仍可純計算，非空 Apply 沿既有拒絕。Load 用檔內的參數快照，不讀當前 aliases。Duplicate resonators 不去重，由既有 Apply 的重複 destination 驗證處理。
 
+## 時域與 GE 的保存與讀回
+
+Amp Rabi、Len Rabi、T1、Echo 和 Ramsey 各自保存每個 tone 的同發 IQ 特徵總和，不做跨 tone 外積。Native 從總和還原平均 IQ 和分析所需的矩，不另存平均。原本只有平均的來源仍只有平均。GE 保存 probe off/on 的 raw IQ，Load 後可重做逐 tone 校準。六個入口的 tag、cfg 版本與 Labber 選集不變；已支援的 major 3 仍可 Load。各座標、缺測值及 overnight mux 的平均資料見 [Mux 時域的格式變更](../../../docs/storage-format-history/native-v4-mux-time.md)。
+
 ## Mux Ramsey
 
 斜坡判準見[共用寫回檢查](../measure-authoring.md#readout-分析與-writeback)。Mux Ramsey 保留原有的 T2、取樣與頻率相對誤差檢查，將斜坡檢查的原因加到同一則 `note`。斜坡檢查不改 T2 或樣本紀錄。T2 停在擬合界限這一項只擋 T2 與樣本紀錄；T2 誤差或殘差過大時，頻率仍不勾選。

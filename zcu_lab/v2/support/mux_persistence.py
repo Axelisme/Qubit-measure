@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 import numpy as np
 from numpy.typing import NDArray
@@ -20,9 +20,9 @@ from zcu_tools.experiment import (
 )
 
 from zcu_lab.v2.mux._moments import (
+    MuxIQStats,
     iq_moments_variable,
     restore_iq_moments,
-    validate_iq_moments,
 )
 
 from .mux import MuxRabiResult, MuxSweepResult, validate_mux_result
@@ -131,44 +131,53 @@ def mux_frequency_run_spec[T: ConfigBase](
     )
 
 
-def mux_rabi_spec[T: ConfigBase](
-    cfg_type: type[T],
+def mux_rabi_run_spec[R: MuxRabiResult, C: ConfigBase](
+    result_type: type[R],
+    cfg_type: type[C],
     *,
     tag: str,
     coordinate_label: str,
-    unit: str,
-    scale: float,
-) -> GroupedAxesSpec[MuxRabiResult, T]:
-    """Map the zipped mux Rabi grids and optional Native-only IQ moments.
+    unit: Literal["", "s"],
+) -> RunSpec[R, C]:
+    """Declare mux Rabi cfg 5.0 with v3 Load and the historical Labber grid.
 
-    cfg_type and tag identify the experiment. coordinate_label and unit name
-    the saved drive coordinate; scale converts it from memory to disk units.
-    Labber exports only coordinates/signals on their common grid. Native
-    restore accepts absent moments and rejects mismatched or invalid moments.
+    unit is empty for gain and s for length; length is in µs in memory.
+    Labber exports coordinates then mean IQ. Historical mean-only files
+    restore without statistics. A v3 moments array must match the mean grid.
     """
+    variables = _sweep_variables(coordinate_label, unit, 1e-6 if unit == "s" else 1.0)
 
-    def build(data: GroupedLoadData[T]) -> MuxRabiResult:
+    def build(data: GroupedLoadData[C]) -> R:
         mean = _sweep_result(data)
         moments = restore_iq_moments(
             data.variables.get(DataVariable("iq_moments")), data.variable("signals")
         )
-        return MuxRabiResult(mean.tone_indices, mean.coordinates, mean.signals, moments)
+        return result_type(
+            mean.tone_indices,
+            mean.coordinates,
+            average=mean.signals if moments is None else None,
+            stats=None if moments is None else MuxIQStats(moments),
+        )
 
-    def validate(result: MuxRabiResult) -> None:
-        validate_mux_result(result)
-        validate_iq_moments(result.iq_moments, result.signals)
+    def labber_rabi(result: R) -> dict[str, Variable]:
+        return {
+            str(var.data_variable): var.variable_from_result(result, context=tag)
+            for var in variables
+        }
 
-    return GroupedAxesSpec(
-        variables=(
-            *_sweep_variables(coordinate_label, unit, scale),
-            iq_moments_variable(_ZIP_AXES),
-        ),
-        result_type=MuxRabiResult,
-        cfg_type=cfg_type,
+    return RunSpec(
         tag=tag,
-        result_builder=build,
-        result_validator=validate,
-        # ADR-0063: New major: the mux Rabi cfgs dropped initial_delay.
+        result_type=result_type,
+        cfg_type=cfg_type,
         cfg_schema_version="5.0",
-        labber_variables=("coordinates", "signals"),
+        labber_builder=labber_rabi,
+        native_v3=GroupedAxesSpec(
+            variables=(*variables, iq_moments_variable(_ZIP_AXES)),
+            result_type=result_type,
+            cfg_type=cfg_type,
+            tag=tag,
+            result_builder=build,
+            cfg_schema_version="5.0",
+            labber_variables=("coordinates", "signals"),
+        ),
     )

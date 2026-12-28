@@ -2,13 +2,16 @@
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated
 
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import FieldMeta
+from zcu_tools.experiment import BaseResult, DataMeta
 from zcu_tools.program.v2 import Pulse, SweepCfg
+
+from zcu_lab.v2.mux._moments import MuxIQStats
 
 from .mux_sweep_cfg import MuxAcquisition, MuxDriveToneCfg, validate_mux_tones
 
@@ -67,7 +70,7 @@ def validate_coherence_scan(
 
 
 @dataclass(frozen=True)
-class MuxCoherenceResult:
+class MuxCoherenceResult(BaseResult):
     """Explicit Ramsey/Echo source in original active tone order.
 
     tone_indices: int64 (K,), original full readout indices, unique/nonnegative.
@@ -79,17 +82,35 @@ class MuxCoherenceResult:
     the owner's diagnostics, never substitute zero/nominal detune.
     Source x90 carriers and inactive tones remain in RunRecord.cfg. Cancellation and
     acquisition error status belong to the RunContext StopSignal, not these data.
-    iq_moments: optional float64 (K,P,6) aligned with signals, in columns
-    [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²] after ADC offset correction. Run and Native
-    carry these completed-round sums when available. Older Native files without
-    this variable restore None. Labber exports the mean IQ without the sums.
+    Supply either independent per-tone stats or average (mean-only IQ).
+    signals and iq_moments remain fields for the historical Native mapping.
     """
 
-    tone_indices: NDArray[np.int64]
-    times: NDArray[np.float64]
-    signals: NDArray[np.complex128]
-    actual_detunes: NDArray[np.float64]
-    iq_moments: NDArray[np.float64] | None = None
+    tone_indices: Annotated[NDArray[np.int64], DataMeta("Tone")]
+    times: Annotated[NDArray[np.float64], DataMeta("Requested delay", unit="us")]
+    average: Annotated[
+        NDArray[np.complex128] | None,
+        DataMeta("Signal", dims=("Tone", "Requested delay"), unit="a.u."),
+    ]
+    actual_detunes: Annotated[
+        NDArray[np.float64], DataMeta("Actual detune", dims=("Tone",), unit="MHz")
+    ]
+    stats: Annotated[
+        MuxIQStats | None, DataMeta("IQ sums", dims=("Tone", "Requested delay"))
+    ] = None
+    signals: NDArray[np.complex128] = field(init=False)
+    iq_moments: NDArray[np.float64] | None = field(init=False)
+
+    def __post_init__(self) -> None:
+        if (self.stats is None) == (self.average is None):
+            raise ValueError("Supply exactly one of stats or average.")
+        if self.stats is not None:
+            signals, sums = self.stats.iq.mean, self.stats.sums
+        else:
+            signals, sums = self.average, None
+        object.__setattr__(self, "signals", signals)
+        object.__setattr__(self, "iq_moments", sums)
+        validate_coherence_result(self)
 
 
 def validate_coherence_result(result: MuxCoherenceResult) -> None:
