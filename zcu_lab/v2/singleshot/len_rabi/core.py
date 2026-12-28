@@ -123,8 +123,11 @@ def _plot_initial_histogram(
             and classified_distribution.shape == (3,)
             and np.isfinite(classified_distribution).all()
         ):
-            g_population, e_population, l_population = classified_distribution
-            title += f"\nClassified: G {g_population:.1%} · E {e_population:.1%} · L {l_population:.1%}"
+            g_population, e_population, other_population = classified_distribution
+            title += (
+                f"\nClassified: G {g_population:.1%} · E {e_population:.1%}"
+                f" · Other {other_population:.1%}"
+            )
         ax.set_title(title, fontsize=10)
     else:
         ax.set_title(
