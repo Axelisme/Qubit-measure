@@ -49,7 +49,7 @@ GUI 的 [`freq.gui._analyze_options`](freq/gui.py) 從 `$resonator.ext.edelay` �
 
 兩種採樣都從每發積分值扣掉 QICK 的 IQ offset，再用 [product_sums](../../../lib/zcu_tools/program/README.md#reduced-acquisition) 累加完成輪。[`FreqResult`](freq/core.py) 的 `freqs` 是硬體取整後的 MHz。讀 `result.stats.iq.mean` 取平均，將 `result.sums` 交給 [iq_mean_covariance](../../../lib/zcu_tools/analysis/README.md#逐點-shot-sem) 取逐點平均的協方差。廣掃 `range_find` 仍用 `signals`。
 
-Native 只寫 `sums`。Save 和 Load 接受升掃或降掃，拒絕中途折返。線性掃描硬體取整後相鄰點可能相同，仍可保存；擬合要求內部點嚴格單調。Labber 的 `data` 是從總和推導的平均曲線，不能用來還原散布。舊窄掃只有平均時，請用[離線入口](../../../migrations/README.md#窄掃頻譜離線重分析)，不走 GUI 或 Notebook 的一般 Load。保存分工見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
+Native major 4 保存 `Frequency`（Hz）、`IQ sums` 和標示特徵欄序的 `IQ sums.Moment`，不另存平均。一般 Load 也讀 major 3 的 `sums`。Save 和 Load 接受升掃或降掃，拒絕中途折返。線性掃描硬體取整後相鄰點可能相同，仍可保存；擬合要求內部點嚴格單調。Labber 的 `data` 是從總和推導的平均曲線，不能用來還原散布。舊窄掃只有平均時，請用[離線入口](../../../migrations/README.md#窄掃頻譜離線重分析)，不走 GUI 或 Notebook 的一般 Load。
 
 ## freq 的分析與寫回
 
@@ -91,7 +91,9 @@ Adapter 的 run 將頂層 sampling 輸入轉回 core 的 sampling_mode 與 homop
 
 ## FluxDep 存檔
 
-`onetone/flux_dep` canonical axes 是 `(freqs, values)`，signals shape 是 `(Nflux, Nfreq)`。
+`onetone/flux_dep` 的 Native `data` 是 `(Nflux, Nfreq)` 複數矩陣。Fluxdep 和 Dispersive 選 `data` 與 `Flux device value` 可讀取掃描；另一軸 `Frequency` 是實測 Hz。`Flux device value` 仍用 `a.u.` 保存原數值，實驗自己的分析從 cfg 取 A、V 或裝置原生單位。
+
+`onetone/power_dep` 的 `data` 維序是 `Power`、`Frequency`。`Power` 是實測 DAC gain（a.u.），不是瓦數。`onetone/range_find` 的 `data` 只有 `Frequency` 維。三者都保存複數平均和缺測 NaN，不增加逐發統計。一般 Load 保留舊 major 3 支援，並將 Hz 還原成 MHz。Labber 仍匯出 `data` 和原有的軸與單位。
 
 ## One-tone adapters
 

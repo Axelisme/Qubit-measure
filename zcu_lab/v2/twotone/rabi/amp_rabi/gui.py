@@ -155,7 +155,7 @@ def _summary_lines(source: AmpRabiRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=AmpRabiExp.AXES_SPEC,
+    spec=AmpRabiExp.RUN_SPEC,
     make_form=_AmpRabi_make_form,
     run=_run,
     guide=Guide(

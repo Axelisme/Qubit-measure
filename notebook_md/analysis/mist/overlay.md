@@ -62,14 +62,17 @@ sim_flxs = np.linspace(-0.05, 0.55, 200)
 
 # Process data
 
+Choose the Native `data.h5` from a One-tone flux sweep. The notebook loader accepts both supported Native layouts; it does not import Labber files.
+
 ```python
 %matplotlib widget
-filepath = r"..\..\..\Database\Q12_2D[4]\Q4\2025\11\Data_1127\R4_flux_1.hdf5"
+filepath = Path("path/to/one-tone-flux-run/data.h5")
 
 from zcu_tools.notebook.flux_dep import FluxDepAnalyzer, FluxDepPickerOptions
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 
-flux_run = ze.onetone.flux_dep.core.FluxDepExp().load(Path(filepath))
+flux_exp = nb_adapter(ze.onetone.flux_dep.core.FluxDepExp())
+flux_run = flux_exp.load(filepath)
 spectrum = flux_run.result
 flxs, fpts, signals = spectrum.values, spectrum.freqs, spectrum.signals
 flux_analyzer = FluxDepAnalyzer()

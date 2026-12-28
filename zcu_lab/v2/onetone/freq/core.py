@@ -4,7 +4,7 @@ import logging
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Annotated, Any, ClassVar, Literal
+from typing import Annotated, Any, ClassVar, Literal, Self
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -26,15 +26,20 @@ from zcu_tools.analysis.shot_uncertainty import (
     iq_mean_covariance,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import Axis, Variable
+from zcu_tools.datafile import Axis, DataArray, Variable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
     LoadedVariableData,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
+    decode_product_sums,
+    encode_product_sums,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -248,21 +253,37 @@ class FreqStats(ProductSums):
     iq = IQ("readout", offset_corrected=True)
 
 
+_TOTALS_META = DataMeta("IQ sums", dims=("Frequency",))
+
+
 @dataclass(frozen=True)
-class FreqResult:
+class FreqResult(BaseResult):
     """Hardware frequencies in MHz (P,) and corrected IQ totals (P, 6).
 
     Each row holds N, sum I, sum Q, sum I², sum IQ and sum Q² across completed
     rounds. Missing points are NaN. Both arrays use float64.
     """
 
-    freqs: NDArray[np.float64]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
     sums: NDArray[np.float64]
 
     @property
     def stats(self) -> FreqStats:
         """Read the borrowed sums; reject the wrong feature width or dtype."""
         return FreqStats(self.sums)
+
+    def save(self) -> dict[str, DataArray]:
+        """Encode the actual sweep and same-batch totals, never a second mean."""
+        _validate_sweep(self)
+        return super().save() | encode_product_sums(self.stats, _TOTALS_META)
+
+    @classmethod
+    def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
+        """Restore and validate the sweep and the ordered IQ feature totals."""
+        stats = decode_product_sums(data, FreqStats, _TOTALS_META)
+        result = super().load(data, sums=stats.sums, **custom_fields)
+        _validate_sweep(result)
+        return result
 
 
 def _covariance(sums: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -305,7 +326,10 @@ def _validate_sweep(result: FreqResult) -> None:
     # Hardware rounding of a linear sweep can repeat a point but cannot reverse it.
     if np.any(freqs[1:] < freqs[:-1]) and np.any(freqs[1:] > freqs[:-1]):
         raise ValueError("Frequency must not change direction within a sweep")
-    _covariance(result.stats.sums)
+    stats = result.stats
+    if stats.shape != freqs.shape:
+        raise ValueError("Frequency and IQ totals must have the same sweep shape")
+    _covariance(stats.sums)
 
 
 def _restore_freq(data: GroupedLoadData[FreqCfg]) -> FreqResult:
@@ -323,26 +347,32 @@ def _mean_curve(result: FreqResult) -> Mapping[str, Variable]:
 class FreqExp(Experiment[FreqResult, FreqCfg]):
     Options: ClassVar[type[FreqAnalyzeOptions]] = FreqAnalyzeOptions
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[FreqResult, FreqCfg]] = GroupedAxesSpec(
-        variables=(
-            _MomentVariable(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="Moment", unit=""),
-                    VariableAxisSpec(
-                        field_name="freqs", label="Frequency", unit="Hz", scale=1e6
-                    ),
-                ),
-                z=VariableZSpec("sums", label="IQ sums", unit="", dtype=np.float64),
-            ),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[FreqResult, FreqCfg]] = RunSpec(
+        tag="onetone/freq",
         result_type=FreqResult,
         cfg_type=FreqCfg,
         cfg_schema_version="3.0",
-        tag="onetone/freq",
-        result_builder=_restore_freq,
-        result_validator=_validate_sweep,
         labber_builder=_mean_curve,
+        native_v3=GroupedAxesSpec(
+            variables=(
+                _MomentVariable(
+                    variable="sums",
+                    axes=(
+                        VariableAxisSpec.generated_arange(label="Moment", unit=""),
+                        VariableAxisSpec(
+                            field_name="freqs", label="Frequency", unit="Hz", scale=1e6
+                        ),
+                    ),
+                    z=VariableZSpec("sums", label="IQ sums", unit="", dtype=np.float64),
+                ),
+            ),
+            result_type=FreqResult,
+            cfg_type=FreqCfg,
+            cfg_schema_version="3.0",
+            tag="onetone/freq",
+            result_builder=_restore_freq,
+            result_validator=_validate_sweep,
+        ),
     )
 
     def run(self, config: FreqCfg, *, context: RunContext) -> FreqResult:

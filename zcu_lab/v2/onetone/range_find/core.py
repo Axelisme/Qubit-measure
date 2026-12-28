@@ -16,7 +16,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.dips import DipEdge, DipGate, SurveyDip, survey_spectrum_dips
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import AxesSpec, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.experiment.records import RunRecord
@@ -185,13 +185,19 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
 
     Options = RangeFindOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[RangeFindResult, RangeFindCfg]] = AxesSpec(
-        axes=(AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[RangeFindResult, RangeFindCfg]] = RunSpec(
         result_type=RangeFindResult,
         cfg_type=RangeFindCfg,
-        cfg_schema_version="3.0",
         tag="onetone/range_find",
+        cfg_schema_version="3.0",
+        native_v3=AxesSpec(
+            axes=(AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+            result_type=RangeFindResult,
+            cfg_type=RangeFindCfg,
+            cfg_schema_version="3.0",
+            tag="onetone/range_find",
+        ),
     )
 
     def run(self, config: RangeFindCfg, *, context: RunContext) -> RangeFindResult:

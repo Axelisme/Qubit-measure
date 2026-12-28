@@ -327,7 +327,7 @@ def _summary_lines(source: OneToneFreqRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=FreqExp.AXES_SPEC,
+    spec=FreqExp.RUN_SPEC,
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

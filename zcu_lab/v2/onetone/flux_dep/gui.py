@@ -71,7 +71,7 @@ def _summary_lines(source: OneToneFluxDepRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=FluxDepExp.AXES_SPEC,
+    spec=FluxDepExp.RUN_SPEC,
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

@@ -216,8 +216,8 @@ Readout power 的八分支 QND、native tag、指標與 gain 選擇見 [Power gu
 
 ### 版本實驗的資料形狀
 
-以下軸序指 Result-native shape，spec axes 仍是 inner-first。
-Grouped 變數見 [Twotone 的 CPMG 與讀出搜尋](twotone/README.md#掃描軸與存檔變數)、[JPA Auto optimize](jpa/README.md#auto-optimize-存檔)。
+以下軸序指 Result-native shape。Native major 3 的 spec axes 為 inner-first，Native major 4 的 `DataMeta.dims` 按 NumPy 順序。
+Grouped 變數見 [Twotone 的 CPMG 與讀出搜尋](twotone/README.md#掃描軸與存檔變數)。共用 `Iteration` 維度的具名陣列見 [JPA Auto optimize](jpa/README.md#auto-optimize-存檔)。
 Grouped 頻率與時間在盤上為 Hz／s，typed loader 回復 MHz／us。
 單音偏壓掃描的軸序見 [One-tone FluxDep](onetone/README.md#fluxdep-存檔)。
 舊 Labber Frequency MHz/Hz、Yoko flux 軸、ADC unit channel 由 [離線 migrations](../../migrations/README.md#legacy-resultdatabase--native-storage) 轉換。
@@ -319,7 +319,7 @@ Mux Len Rabi 同 point loop 中每個參與者有自己的 length 表。
 ### 用 run_acquire* 寫入與停止
 
 SignalBuffer 接完整 array 的 on_update，Schedule 接 scope=context.scope 並把轉換資料寫入 slot。
-一維接線見 [`AmpRabiExp.run`](twotone/rabi/amp_rabi/core.py)。它把同一份校正 IQ 矩用於 live update、SNR 停止條件和最終結果。
+一維接線見 [`AmpRabiExp.run`](twotone/rabi/amp_rabi/core.py)。`AmpRabiStats.axes` 宣告讀出，reducer 的 `feature_shape` 配置 buffer。Live 與早停從同一份校正 IQ 總和推導平均，`AmpRabiResult.stats.iq.mean` 在 Run 與 Load 後也從總和讀取。
 Buffer、retry、partial 與 lifecycle 見 [runtime README](../../lib/zcu_tools/experiment/v2/runtime/README.md)。
 `run_acquire`、`run_acquire_reduced`、`run_acquire_decimated` 三個 slot 入口用 RunOptions(converter=...) 轉形狀或算 conditional mean。
 `run_acquire_reduced` 收 reducer。例如要 IQ 二階矩時，先 build，再用 `shot_sums(prog, [IQ("terminal")])`，將 `[N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]` 寫入 float64 slot。
@@ -370,7 +370,7 @@ Sweep 座標參考 [`AmpRabiExp.run`](twotone/rabi/amp_rabi/core.py) 的 `sweep2
 `merge_result_list` 將 list[dict[name, ndarray]] 遞迴堆成 dict，原外層 list 成新最外維。
 ResultTree.measurement_result(name) 只 merge 並 cache 該 measurement，其他 measurement 的更新互不影響。
 `snr_checker` 用 `estimate_snr` 判斷 sweep 曲線是否達到 early stop 門檻。
-RO 與 JPA optimization 用 `run_acquire_reduced` 與 `shot_sums(prog, [IQ("readout", order=3)])`。
+JPA optimization 用 `run_acquire_reduced` 與 `product_sums(prog, (IQ("readout", order=3),))`。未切換的 RO optimization 仍可用 `shot_sums`。
 把 `snr_as_signal` 接到 `RunOptions(converter=...)`，即時圖與最終結果都使用已完成 rounds 的總和。
 `snr_as_signal` 預設 g/e 是第一軸，只回傳剩餘的掃描軸。`skew_penalty=0` 回傳 pooled-sigma SNR，正值降低投影寬度不等或合計偏態較大的候選分數。
 Comment 與 sweep helpers 見 [父層 utils](../../lib/zcu_tools/experiment/README.md#cfg-與父層支援)。
