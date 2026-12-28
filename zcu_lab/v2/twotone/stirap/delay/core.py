@@ -1,6 +1,7 @@
 """STIRAP transfer versus software-swept Stokes lead."""
 
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, ClassVar, Self
 
 import numpy as np
@@ -9,7 +10,14 @@ from pydantic import Field, model_validator
 from zcu_tools.analysis.shot_uncertainty import class_probability_covariance
 from zcu_tools.analysis.singleshot import Centroid3Summary
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, RunRecord
+from zcu_tools.experiment import DataMeta, Experiment, RunRecord, RunSpec
+from zcu_tools.experiment.axes_spec import (
+    GroupedAxesSpec,
+    GroupedLoadData,
+    VariableAxisSpec,
+    VariableSpec,
+    VariableZSpec,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.v2.runtime import (
     RunOptions,
@@ -20,14 +28,11 @@ from zcu_tools.experiment.v2.runtime import (
 from zcu_tools.experiment.v2.utils import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     Pulse,
     PulseReadout,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
-from zcu_tools.program.v2.modules.readout import centroid3_classifier
 from zcu_tools.program.v2.modules.waveform import EnvelopeWaveformCfg
 
 from zcu_lab.v2.support import live_errorbar
@@ -36,21 +41,30 @@ from zcu_lab.v2.support.singleshot.centroid3_analysis import (
     correct_saved_centroid3,
 )
 
+from ..._centroid3_counts import (
+    CLASS_COUNTS,
+    STATE_LABELS,
+    Centroid3Counts,
+    Centroid3Result,
+    centroid3_labber_variables,
+    centroid3_run_classes,
+)
 from .._population_peak import first_finite_peak
 from .._pulses import drive_pulse
 
-STATE_LABELS = ("g", "e", "f")
-
 
 @dataclass
-class StirapDelayResult:
+class StirapDelayResult(Centroid3Result):
     """Requested lead coordinates (N,) in us and g/e/f counts (N, 3), float64.
 
     Counts are not fractions. Unfinished scan points retain NaN counts.
     """
 
-    stokes_leads: NDArray[np.float64]
-    counts: NDArray[np.float64]
+    stokes_leads: Annotated[NDArray[np.float64], DataMeta("Stokes lead", unit="us")]
+    stats: Annotated[
+        Centroid3Counts,
+        DataMeta(CLASS_COUNTS, dims=("Stokes lead", "Readout class"), unit="count"),
+    ]
 
 
 @dataclass(frozen=True)
@@ -142,19 +156,48 @@ def _population_title(confusion: Centroid3Summary) -> str:
     )
 
 
+def restore_result(data: GroupedLoadData[StirapDelayCfg]) -> StirapDelayResult:
+    """Restore the historical lead axis and its fixed-order g/e/f counts."""
+    counts = data.variable("data")
+    return StirapDelayResult(
+        stokes_leads=counts.axes[1],
+        stats=Centroid3Counts.from_native_v3(counts.z),
+    )
+
+
+_NATIVE_V3 = GroupedAxesSpec(
+    variables=(
+        VariableSpec(
+            "data",
+            (
+                VariableAxisSpec(
+                    values=(0, 1, 2), label="State", unit="", dtype=np.int64
+                ),
+                VariableAxisSpec(
+                    label="Stokes lead", unit="s", field_name="stokes_leads", scale=1e-6
+                ),
+            ),
+            VariableZSpec("stats.sums", label="Counts", unit="", dtype=np.float64),
+        ),
+    ),
+    result_type=StirapDelayResult,
+    cfg_type=StirapDelayCfg,
+    result_builder=restore_result,
+    cfg_schema_version="3.0",
+    tag="twotone/stirap/delay",
+)
+
+
 class StirapDelayExp(Experiment[StirapDelayResult, StirapDelayCfg]):
     """Acquire and analyze an independent STIRAP lead scan."""
 
-    AXES_SPEC: ClassVar[AxesSpec[StirapDelayResult, StirapDelayCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis(values=(0, 1, 2), label="State", unit="", dtype=np.int64),
-            AxesSpec.Axis("stokes_leads", label="Stokes lead", unit="s", scale=1e-6),
-        ),
-        z=AxesSpec.Z("counts", label="Counts", unit="", dtype=np.float64),
+    RUN_SPEC: ClassVar[RunSpec[StirapDelayResult, StirapDelayCfg]] = RunSpec(
+        tag=_NATIVE_V3.tag,
         result_type=StirapDelayResult,
         cfg_type=StirapDelayCfg,
         cfg_schema_version="3.0",
-        tag="twotone/stirap/delay",
+        native_v3=_NATIVE_V3,
+        labber_builder=partial(centroid3_labber_variables, _NATIVE_V3),
     )
 
     def run(self, cfg: StirapDelayCfg, *, context: RunContext) -> StirapDelayResult:
@@ -168,7 +211,7 @@ class StirapDelayExp(Experiment[StirapDelayResult, StirapDelayCfg]):
         Missing centroid3 calibration fails before acquisition.
         """
         # 1. Require calibrated g/e/f readout and keep drive shapes fixed for the timing scan.
-        centroid3_classifier(cfg.readout, ro_ch=cfg.readout.ro_ch)
+        classes = centroid3_run_classes(cfg.readout)
         leads = sweep2array(cfg.stokes_lead)
         pump = Pulse(
             "pump",
@@ -225,7 +268,7 @@ class StirapDelayExp(Experiment[StirapDelayResult, StirapDelayCfg]):
                 builder.join("pump", "stokes", into="default")
                 builder.emit(PulseReadout("readout", cfg.readout))
                 program = builder.build()
-                reducer = shot_sums(program, [Classify("readout")])
+                reducer = Centroid3Counts.reducer(program, classes)
                 run_acquire_reduced(
                     step,
                     program,
@@ -236,7 +279,9 @@ class StirapDelayExp(Experiment[StirapDelayResult, StirapDelayCfg]):
                         converter=lambda sums: sums.reshape(len(STATE_LABELS))
                     ),
                 )
-        return StirapDelayResult(stokes_leads=leads, counts=counts.data)
+        return StirapDelayResult(
+            stokes_leads=leads, stats=Centroid3Counts(counts.data, classes=(classes,))
+        )
 
     def analyze(
         self,
@@ -263,14 +308,15 @@ class StirapDelayExp(Experiment[StirapDelayResult, StirapDelayCfg]):
             raise ValueError("STIRAP delay analysis requires completed counts")
         leads = source.result.stokes_leads[complete]
         classified = counts[complete] / totals[complete, None]
-        corrected, confusion = correct_saved_centroid3(source.cfg.readout, classified)
+        matrix = source.result.stats.correction_matrix(source.cfg.readout)
+        corrected, confusion = correct_saved_centroid3(matrix, classified)
         series = (
             [(classified, "Classified")]
             if corrected is None
             else [(classified, "Measured"), (corrected, "Corrected")]
         )
         sems = centroid3_trace_sems(counts[complete], confusion)
-        f_values = series[-1][0][..., 2]
+        f_values = series[-1][0][..., source.result.stats.state.labels.index("f")]
         peak = first_finite_peak(f_values)
         peak_value = None if peak is None else float(f_values[peak])
         peak_lead = None if peak is None else float(leads[peak])

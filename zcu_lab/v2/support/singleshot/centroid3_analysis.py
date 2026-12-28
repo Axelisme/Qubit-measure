@@ -1,16 +1,17 @@
 """Analyze saved g/e/f counts without touching acquisition or classification."""
 
+import logging
+
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.analysis.shot_uncertainty import corrected_population_sem
 from zcu_tools.analysis.singleshot import Centroid3Summary, correct_populations
-from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
 
-from .util import centroid3_confusion_matrix
+logger = logging.getLogger(__name__)
 
 
 def correct_saved_centroid3(
-    readout: PulseReadoutCfg, classified: NDArray[np.float64]
+    matrix: NDArray[np.float64] | None, classified: NDArray[np.float64]
 ) -> tuple[NDArray[np.float64] | None, Centroid3Summary]:
     """Return optional unclipped correction and diagnostics for the applied matrix.
 
@@ -22,10 +23,15 @@ def correct_saved_centroid3(
     if not np.isfinite(classified).all():
         raise ValueError("Centroid3 populations must be finite")
 
-    matrix = centroid3_confusion_matrix(readout, ro_ch=readout.ro_ch)
-    corrected = correct_populations(
-        classified, matrix, clip=False, fallback_on_nonfinite=True
-    )
+    try:
+        corrected = correct_populations(
+            classified, matrix, clip=False, fallback_on_nonfinite=True
+        )
+    except np.linalg.LinAlgError:
+        logger.warning(
+            "Readout correction: skipping correction; singular confusion matrix"
+        )
+        corrected = classified
     if corrected is classified:
         return None, Centroid3Summary.from_applied_matrix(None)
     return corrected, Centroid3Summary.from_applied_matrix(matrix)

@@ -120,7 +120,7 @@ Length 的 phase 是第二 axis，shape 為 `(Nlength, 4)`。
 
 ## Raman 與 STIRAP
 
-Run 要求 centroid3。Analyze 有完整 saved cfg 與合規 counts 時，即使缺 classifier 也可出圖，型別錯誤仍拒絕。
+Run 要求 centroid3。Analyze 有完整 saved cfg 與合規 counts 時，即使缺 classifier 也可出圖，型別錯誤仍拒絕。新 Run 用計數附帶的矩陣，歷史 Run 用 saved cfg 的矩陣。欄位、座標和舊檔支援見 [Raman 與 STIRAP 的 Native 格式](../../../docs/storage-format-history/2026-12-29-raman-stirap-native-v4.md)。
 
 ## 頻譜與時間掃描
 

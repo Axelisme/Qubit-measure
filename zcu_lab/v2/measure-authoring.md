@@ -547,7 +547,7 @@ Mux 的額外檢查見 [Mux Ramsey](mux/README.md#mux-ramsey)。
 
 [讀出鏈 T1 寫回](chain/README.md#t1-寫回)列出熱布居、T1 與樣本紀錄的提案和預選條件。
 
-已分類 counts 的 Analyze 只可使用該次保存的 confusion matrix。Saved-matrix reader 處理奇異矩陣；數值 solver 若發現有效點解成非有限值，整次回到分類比例。兩種情形各警告一次，不因只缺 shot SEM 取消校正。畫圖、摘要和寫回使用同一份分析資料，不各自重新判斷校正。缺 classifier 時的分析條件見 [Raman 與 STIRAP](twotone/README.md#raman-與-stirap)。
+已分類 counts 的 Analyze 只可使用該次保存的 confusion matrix。矩陣奇異或有效點解成非有限值時，整次回到分類比例，並警告一次。不因只缺 shot SEM 取消校正。Raman 和 STIRAP 在求解時處理奇異矩陣。畫圖、摘要和寫回使用同一份分析資料，不各自重新判斷校正。缺 classifier 時的分析條件見 [Raman 與 STIRAP](twotone/README.md#raman-與-stirap)。
 
 [Singleshot GE adapter](singleshot/ge/gui.py) 與 [mux GE adapter](mux/singleshot_ge/gui.py) 以
 [`support.singleshot.ge_review`](support/singleshot/ge_review.py) 的

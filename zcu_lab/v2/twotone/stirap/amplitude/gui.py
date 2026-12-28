@@ -38,7 +38,7 @@ def _summary_lines(
 
 
 DEFINITION = Adapter(
-    spec=StirapAmplitudeExp.AXES_SPEC,
+    spec=StirapAmplitudeExp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

@@ -24,6 +24,8 @@ Run shows measured g/e/f fractions, with requested Pump detuning on x and Stokes
 
 The f cross marks the largest finite value on the displayed basis. Ties go to the first acquired point. Without correction, the recipe reports `classified_f_peak` with the f label fraction and both offsets from the carriers. The corrected peak and its offsets are null.
 
+New Native files keep the calibration matrix with the g/e/f counts. [Historical Native files](../../../../../docs/storage-format-history/2026-12-29-raman-stirap-native-v4.md#舊檔怎麼讀) still use their saved cfg for correction.
+
 ## Next step
 
 Look for a stable high-f, low-e region. If it centers on Pump +0.5 MHz and Stokes −0.4 MHz, refine around those offsets, or add them to the respective carriers and center the next detuning scan at zero. No writeback is proposed.

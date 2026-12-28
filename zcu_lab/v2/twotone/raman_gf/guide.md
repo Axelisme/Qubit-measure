@@ -23,6 +23,6 @@ A large confusion-matrix condition number or small minimum singular value means 
 
 Look for consistently high f and low e. Look for `Readout corrected` in the Analyze title. Without it, the plot shows classified fractions only. If the peak is at +0.8 MHz two-photon detuning, shift the carrier by +0.4 MHz to place it at zero detuning, then check with a finer scan. No writeback is proposed.
 
-Older raw-shot files cannot load. Older 3.x count files can expose counts but cannot restore a typed cfg for Analyze; the current calibration does not fill the gap.
+New Native files keep the calibration matrix with the g/e/f counts. [Historical Native count files](../../../../docs/storage-format-history/2026-12-29-raman-stirap-native-v4.md#舊檔怎麼讀) still load their counts and use their saved cfg for correction. Count files with cfg schema 3.x cannot restore a typed cfg for Analyze; the current calibration does not fill the gap. Older raw-shot files cannot load.
 
 For `raman_gf`, null **Readout** or **Raman drive** fails during selection, before overrides. Other nulls clear the named value rather than keeping it. `waveform_asset` edits the asset of an arbitrary waveform; on another shape the edit can fail before readiness. Required blanks for the selected mode fail readiness before Run; a missing centroid3 blocks acquisition. After a successful Run, Analyze failure still leaves the counts available to save.

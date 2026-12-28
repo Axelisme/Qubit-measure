@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, ClassVar, Literal
 
 import numpy as np
@@ -14,7 +15,7 @@ from pydantic import Field
 from zcu_tools.analysis.shot_uncertainty import class_probability_covariance
 from zcu_tools.analysis.singleshot import Centroid3Summary
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import Experiment
+from zcu_tools.experiment import DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.axes_spec import (
     GroupedAxesSpec,
     GroupedLoadData,
@@ -29,14 +30,11 @@ from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import round_zcu_freq, round_zcu_gain
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     Pulse,
     PulseReadout,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
-from zcu_tools.program.v2.modules.readout import centroid3_classifier
 
 from zcu_lab.v2.support import live_errorbar, live_heatmap
 from zcu_lab.v2.support.singleshot.centroid3_analysis import (
@@ -44,11 +42,18 @@ from zcu_lab.v2.support.singleshot.centroid3_analysis import (
     correct_saved_centroid3,
 )
 
-STATE_LABELS = ("g", "e", "f")
+from .._centroid3_counts import (
+    CLASS_COUNTS,
+    STATE_LABELS,
+    Centroid3Counts,
+    Centroid3Result,
+    centroid3_labber_variables,
+    centroid3_run_classes,
+)
 
 
 @dataclass(frozen=True)
-class RamanGFResult:
+class RamanGFResult(Centroid3Result):
     """Classified shot counts, with no simulator state information.
 
     counts: (points,3) g/e/f counts in detuning-major, gain-minor order.
@@ -57,9 +62,18 @@ class RamanGFResult:
     Partial/unacquired rows remain NaN. No calibration or state truth is acquired.
     """
 
-    counts: NDArray[np.float64]
-    detunings: NDArray[np.float64]
-    gains: NDArray[np.float64]
+    stats: Annotated[
+        Centroid3Counts,
+        DataMeta(CLASS_COUNTS, dims=("Point", "Readout class"), unit="count"),
+    ]
+
+    detunings: Annotated[
+        NDArray[np.float64],
+        DataMeta("Two-photon detuning", dims=("Point",), unit="MHz"),
+    ]
+    gains: Annotated[
+        NDArray[np.float64], DataMeta("Drive gain", dims=("Point",), unit="a.u.")
+    ]
 
 
 class RamanGFCfg(ConfigBase):
@@ -110,45 +124,56 @@ class RamanGFCfg(ConfigBase):
 def restore_result(data: GroupedLoadData[RamanGFCfg]) -> RamanGFResult:
     """Restore g/e/f counts and actual coordinates; missing counts raises ValueError."""
     return RamanGFResult(
-        counts=np.asarray(data.variable("counts").z, dtype=np.float64),
+        stats=Centroid3Counts.from_native_v3(data.variable("counts").z),
         detunings=np.asarray(data.variable("detuning").z, dtype=np.float64),
         gains=np.asarray(data.variable("gain").z, dtype=np.float64),
     )
 
 
+_NATIVE_V3 = GroupedAxesSpec(
+    variables=(
+        VariableSpec(
+            "counts",
+            (
+                VariableAxisSpec.generated_arange(label="State", unit="None"),
+                VariableAxisSpec.generated_arange(label="Point", unit="None"),
+            ),
+            VariableZSpec(
+                "stats.sums", label="Shot count", unit="None", dtype=np.float64
+            ),
+        ),
+        *(
+            VariableSpec(
+                name,
+                (VariableAxisSpec.generated_arange(label="Point", unit="None"),),
+                VariableZSpec(field, label=label, unit=unit, dtype=np.float64),
+            )
+            for name, field, label, unit in (
+                ("detuning", "detunings", "Two-photon detuning", "MHz"),
+                ("gain", "gains", "Drive gain", "a.u."),
+            )
+        ),
+    ),
+    result_type=RamanGFResult,
+    cfg_type=RamanGFCfg,
+    result_builder=restore_result,
+    tag="twotone/raman_gf",
+    # ADR-0063: Removing persisted initial_delay requires a new cfg major.
+    cfg_schema_version="5.0",
+    labber_layout="independent",
+)
+
+
 class RamanGFExp(Experiment[RamanGFResult, RamanGFCfg]):
     """Scan a single-tone two-photon g/f drive and retain g/e/f counts."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[RamanGFResult, RamanGFCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                "counts",
-                (
-                    VariableAxisSpec.generated_arange(label="State", unit="None"),
-                    VariableAxisSpec.generated_arange(label="Point", unit="None"),
-                ),
-                VariableZSpec(
-                    "counts", label="Shot count", unit="None", dtype=np.float64
-                ),
-            ),
-            *(
-                VariableSpec(
-                    name,
-                    (VariableAxisSpec.generated_arange(label="Point", unit="None"),),
-                    VariableZSpec(field, label=label, unit=unit, dtype=np.float64),
-                )
-                for name, field, label, unit in (
-                    ("detuning", "detunings", "Two-photon detuning", "MHz"),
-                    ("gain", "gains", "Drive gain", "a.u."),
-                )
-            ),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[RamanGFResult, RamanGFCfg]] = RunSpec(
+        tag=_NATIVE_V3.tag,
         result_type=RamanGFResult,
         cfg_type=RamanGFCfg,
-        result_builder=restore_result,
-        tag="twotone/raman_gf",
-        # ADR-0063: Removing persisted initial_delay requires a new cfg major.
         cfg_schema_version="5.0",
+        native_v3=_NATIVE_V3,
+        labber_builder=partial(centroid3_labber_variables, _NATIVE_V3),
         labber_layout="independent",
     )
 
@@ -163,7 +188,7 @@ class RamanGFExp(Experiment[RamanGFResult, RamanGFCfg]):
         not a calibrated rotation angle.
         """
         # 1. Require calibrated g/e/f classification before planning the Raman scan.
-        centroid3_classifier(cfg.readout, ro_ch=cfg.readout.ro_ch)
+        classes = centroid3_run_classes(cfg.readout)
         cfg = deepcopy(cfg)
         detunings = np.linspace(
             cfg.detuning.start, cfg.detuning.stop, cfg.detuning.expts
@@ -208,14 +233,14 @@ class RamanGFExp(Experiment[RamanGFResult, RamanGFCfg]):
                     step,
                     program,
                     context.soc,
-                    reducer=shot_sums(program, [Classify("readout")]),
+                    reducer=Centroid3Counts.reducer(program, classes),
                     options=RunOptions(
                         converter=lambda sums: sums.reshape(len(STATE_LABELS))
                     ),
                 )
 
         return RamanGFResult(
-            counts=counts.array,
+            stats=Centroid3Counts(counts.array, classes=(classes,)),
             detunings=np.repeat(actual_detunings, len(gains)),
             gains=point_gains,
         )
@@ -323,7 +348,8 @@ class RamanGFExp(Experiment[RamanGFResult, RamanGFCfg]):
                 "Raman analysis requires finite, nonempty counts at every point"
             )
         classified = counts / counts.sum(axis=-1, keepdims=True)
-        corrected, confusion = correct_saved_centroid3(cfg.readout, classified)
+        matrix = source.result.stats.correction_matrix(cfg.readout)
+        corrected, confusion = correct_saved_centroid3(matrix, classified)
         series = (
             [(classified, "Classified")]
             if corrected is None

@@ -1,6 +1,7 @@
 """STIRAP Pump-by-Stokes gain hardware sweep with independent envelopes."""
 
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, ClassVar, Self
 
 import numpy as np
@@ -8,7 +9,7 @@ from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from zcu_tools.analysis.singleshot import Centroid3Summary
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import Experiment
+from zcu_tools.experiment import DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.axes_spec import (
     GroupedAxesSpec,
     GroupedLoadData,
@@ -21,28 +22,31 @@ from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     Pulse,
     PulseReadout,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
-from zcu_tools.program.v2.modules.readout import centroid3_classifier
 from zcu_tools.program.v2.modules.waveform import EnvelopeWaveformCfg
 
 from zcu_lab.v2.support.singleshot.centroid3_analysis import (
     correct_saved_centroid3,
 )
 
+from ..._centroid3_counts import (
+    CLASS_COUNTS,
+    STATE_LABELS,
+    Centroid3Counts,
+    Centroid3Result,
+    centroid3_labber_variables,
+    centroid3_run_classes,
+)
 from .._population_peak import first_finite_peak
 from .._pulses import drive_pulse
 
-STATE_LABELS = ("g", "e", "f")
-
 
 @dataclass
-class StirapAmplitudeResult:
+class StirapAmplitudeResult(Centroid3Result):
     """Requested gains in a.u. and float64 g/e/f counts (Npump, Nstokes, 3).
 
     pump_gains has shape (Npump,); stokes_gains has shape (Nstokes,).
@@ -50,9 +54,16 @@ class StirapAmplitudeResult:
     NaN. No population correction or intermediate-state oracle is stored.
     """
 
-    pump_gains: NDArray[np.float64]
-    stokes_gains: NDArray[np.float64]
-    counts: NDArray[np.float64]
+    pump_gains: Annotated[NDArray[np.float64], DataMeta("Pump gain", unit="a.u.")]
+    stokes_gains: Annotated[NDArray[np.float64], DataMeta("Stokes gain", unit="a.u.")]
+    stats: Annotated[
+        Centroid3Counts,
+        DataMeta(
+            CLASS_COUNTS,
+            dims=("Pump gain", "Stokes gain", "Readout class"),
+            unit="count",
+        ),
+    ]
 
 
 @dataclass(frozen=True)
@@ -151,38 +162,48 @@ def restore_result(data: GroupedLoadData[StirapAmplitudeCfg]) -> StirapAmplitude
     """Restore both gain axes and g/e/f counts from the native counts variable."""
     counts = data.variable("counts")
     return StirapAmplitudeResult(
-        pump_gains=counts.axes[2], stokes_gains=counts.axes[1], counts=counts.z
+        pump_gains=counts.axes[2],
+        stokes_gains=counts.axes[1],
+        stats=Centroid3Counts.from_native_v3(counts.z),
     )
+
+
+_NATIVE_V3 = GroupedAxesSpec(
+    variables=(
+        VariableSpec(
+            "counts",
+            (
+                VariableAxisSpec.generated_arange(label="State", unit="None"),
+                VariableAxisSpec(
+                    label="Stokes gain", unit="a.u.", field_name="stokes_gains"
+                ),
+                VariableAxisSpec(
+                    label="Pump gain", unit="a.u.", field_name="pump_gains"
+                ),
+            ),
+            VariableZSpec(
+                "stats.sums", label="Shot count", unit="None", dtype=np.float64
+            ),
+        ),
+    ),
+    result_type=StirapAmplitudeResult,
+    cfg_type=StirapAmplitudeCfg,
+    result_builder=restore_result,
+    cfg_schema_version="3.0",
+    tag="twotone/stirap/amplitude",
+)
 
 
 class StirapAmplitudeExp(Experiment[StirapAmplitudeResult, StirapAmplitudeCfg]):
     """Sweep Pump and Stokes gains independently, then analyze saved counts."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[StirapAmplitudeResult, StirapAmplitudeCfg]] = (
-        GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    "counts",
-                    (
-                        VariableAxisSpec.generated_arange(label="State", unit="None"),
-                        VariableAxisSpec(
-                            label="Stokes gain", unit="a.u.", field_name="stokes_gains"
-                        ),
-                        VariableAxisSpec(
-                            label="Pump gain", unit="a.u.", field_name="pump_gains"
-                        ),
-                    ),
-                    VariableZSpec(
-                        "counts", label="Shot count", unit="None", dtype=np.float64
-                    ),
-                ),
-            ),
-            result_type=StirapAmplitudeResult,
-            cfg_type=StirapAmplitudeCfg,
-            result_builder=restore_result,
-            cfg_schema_version="3.0",
-            tag="twotone/stirap/amplitude",
-        )
+    RUN_SPEC: ClassVar[RunSpec[StirapAmplitudeResult, StirapAmplitudeCfg]] = RunSpec(
+        tag=_NATIVE_V3.tag,
+        result_type=StirapAmplitudeResult,
+        cfg_type=StirapAmplitudeCfg,
+        cfg_schema_version="3.0",
+        native_v3=_NATIVE_V3,
+        labber_builder=partial(centroid3_labber_variables, _NATIVE_V3),
     )
 
     def run(
@@ -197,7 +218,7 @@ class StirapAmplitudeExp(Experiment[StirapAmplitudeResult, StirapAmplitudeCfg]):
         leaves counts NaN.
         """
         # 1. Require calibrated g/e/f readout before planning the pump-Stokes gain map.
-        centroid3_classifier(cfg.readout, ro_ch=cfg.readout.ro_ch)
+        classes = centroid3_run_classes(cfg.readout)
         pump_gains = np.linspace(
             cfg.pump_gain.start,
             cfg.pump_gain.stop,
@@ -281,7 +302,7 @@ class StirapAmplitudeExp(Experiment[StirapAmplitudeResult, StirapAmplitudeCfg]):
             builder.join("pump", "stokes", into="default")
             builder.emit(PulseReadout("readout", cfg.readout))
             program = builder.build()
-            reducer = shot_sums(program, [Classify("readout")])
+            reducer = Centroid3Counts.reducer(program, classes)
             run_acquire_reduced(
                 sched,
                 program,
@@ -290,7 +311,9 @@ class StirapAmplitudeExp(Experiment[StirapAmplitudeResult, StirapAmplitudeCfg]):
                 rounds=1,
             )
         return StirapAmplitudeResult(
-            pump_gains=pump_gains, stokes_gains=stokes_gains, counts=counts.array
+            pump_gains=pump_gains,
+            stokes_gains=stokes_gains,
+            stats=Centroid3Counts(counts.array, classes=(classes,)),
         )
 
     def analyze(
@@ -325,13 +348,14 @@ class StirapAmplitudeExp(Experiment[StirapAmplitudeResult, StirapAmplitudeCfg]):
                 "STIRAP amplitude analysis requires finite, nonempty counts with nonnegative entries at every point"
             )
         classified = counts / counts.sum(axis=-1, keepdims=True)
-        corrected, confusion = correct_saved_centroid3(cfg.readout, classified)
+        matrix = source.result.stats.correction_matrix(cfg.readout)
+        corrected, confusion = correct_saved_centroid3(matrix, classified)
         series = (
             [(classified, "Classified")]
             if corrected is None
             else [(classified, "Measured"), (corrected, "Corrected")]
         )
-        f_values = series[-1][0][..., 2]
+        f_values = series[-1][0][..., source.result.stats.state.labels.index("f")]
         peak = first_finite_peak(f_values)
         peak_value = pump_gain = stokes_gain = None
         if peak is not None:
