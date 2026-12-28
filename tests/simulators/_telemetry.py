@@ -1,9 +1,12 @@
-"""Synthetic elapsed work and prescribed Engine answers for telemetry owners."""
+"""Shared routing checks, synthetic elapsed work and prescribed Engine answers."""
 
+import json
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
+from pathlib import Path
 from typing import override
 
+from zcu_tools.program.v2.simulation import AcquireOutcome
 from zcu_tools.simulate.boundary import CancellationQuery
 from zcu_tools.simulate.evolution import (
     CaptureBuffer,
@@ -16,6 +19,27 @@ from zcu_tools.simulate.evolution import (
 )
 
 from tests.simulators._engine import EngineDouble
+
+
+def check_zero_round_row(directory: Path, outcome: AcquireOutcome) -> None:
+    """Check the sole routing row for an acquire with no captured rounds."""
+    (record,) = [
+        json.loads(line)
+        for path in directory.glob("routing-*.jsonl")
+        for line in path.read_text().splitlines()
+    ]
+    assert record["acquire_id"] == outcome.acquire_id
+    assert record["points"] == 0
+    assert record["rounds"] == 0
+    assert record["wall_s"] == outcome.wall_s
+    assert record["compile_wall_s"] == outcome.compile_wall_s
+    assert record["complete"] is outcome.complete
+
+    unentered = 0.0 if outcome.complete else None
+    assert record["model_wall_s"] == unentered
+    assert record["evolve_wall_s"] == unentered
+    assert record["readout_wall_s"] == unentered
+    assert record["materialize_wall_s"] == unentered
 
 
 class WorkClock:
