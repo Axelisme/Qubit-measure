@@ -372,14 +372,14 @@ Adapter 不持有分析 operation 或 writeback draft。
 [Singleshot Rabi](singleshot/README.md#rabi-校準)說明 raw IQ 預覽、擬合與校準寫回。
 
 需要 Other 的 singleshot consumers 先從 readout cfg 要求 circle 與 radius。
-作者先 `prog = builder.build()`，再以 `shot_sums(prog, [Classify("readout")])`
+作者先 `prog = builder.build()`，再以 `product_sums(prog, [Classify("readout")])`
 解析讀出 label，交給 `run_acquire_reduced(sched, prog, soc, reducer=..., options=RunOptions(converter=...))`。
 Timeline 使用 emit tag，未給 tag 才用 module 名稱。
 Mux 軸另指定 cfg tone 位置。Circle 明列 `[g,e,other]`，缺 radius 時提示做 GE Post。
 同一 converter 收到 cumulative round updates 與 final sums，不使用預設 IQ converter。
 Result 保存每點 class counts，不除以 reps 或 rounds；分析與 live plot 才除以該點總計數。
 需要 herald 條件平均時列出 `[Classify("herald"), IQ("signal")]`，
-再以 `split_sums` 取得各 herald 類別的 counts 與平均 IQ。
+用 `IQStats(sums).count` 和 `.mean` 取得各 herald 類別的發數與平均 IQ。
 零計數與未測 NaN 計數的平均 IQ 為 NaN，不發除法 warning。
 Confusion correction 只讀 saved cfg；缺 cfg／classifier／matrix 就略過。用[具名統計](../../lib/zcu_tools/program/README.md#具名統計)保存類別的實驗改讀跟著計數存放的表，見 [`estimate_population`](../../lib/zcu_tools/experiment/v2/utils/populations.py)。
 

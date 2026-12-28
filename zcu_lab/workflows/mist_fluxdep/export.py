@@ -123,7 +123,7 @@ def prepare_export(
     value. Complete and stopped native acquisitions are accepted; other completion
     states reject.
 
-    Return Flux×actualgain Signal and Flux-only Success (1 or NaN). The gain
+    Return Flux × Gain Signal and Flux-only Success (1 or NaN). The gain
     axis comes from saved acquisitions, not the requested plan. All acquired
     points must have exactly the same actual gain grid; mismatches raise a
     source-named error listing both point indexes and their gain values.
@@ -132,8 +132,8 @@ def prepare_export(
 
     plan is the fixed manifest plan; points are structured saved commits. Only
     named final mist/gain files enter the payload. Missing rows retain NaN.
-    Actual gain must equal the plan grid exactly, without rounding/union or
-    interpolation. No usable trace, bad index/reference or schema mismatch raises
+    The historical "Readout Gain" label denotes the measured disturbance gain.
+    No usable trace, bad index/reference or schema mismatch raises
     before outputs are allocated; the source record/native path is diagnosed.
     """
     mode = (

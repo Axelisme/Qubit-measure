@@ -6,7 +6,7 @@ status: accepted
 
 ## 保存目的與 owner
 
-**規則。** 保存按用途分工，不設一個替各 owner 決定內容及路徑的 service。原生 `data.h5` 是單次 Run 的正本。Native major 4 由 `RunSpec` 宣告實驗身分及 Result、cfg 型別，陣列由 Result 的 `save()` 和 `load()` 轉換。尚未切換的實驗沿用 major 3 的 `AxesSpec` 或 `GroupedAxesSpec`。見 [Result 宣告](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)。`zcu_tools.datafile` 的責任見 [ADR-0080 的通用容器邊界](0080-datafile-generic-container.md#容器只認三種東西)。Native writer 與 Labber writer 消費同一份準備好的資料，互不讀取對方的輸出。Notebook 與 GUI Load 讀 native；Labber 是供 Log Browser 用的衍生輸出。舊資料轉換走[按資料狀態選擇離線遷移工具](../../migrations/README.md#資料狀態--工具--結果)，不在 Load 猜格式。
+**規則。** 保存按用途分工，不設一個替各 owner 決定內容及路徑的 service。原生 `data.h5` 是單次 Run 的正本。Native major 4 由 `RunSpec` 宣告實驗身分及 Result、cfg 型別，陣列由 Result 的 `save()` 和 `load()` 轉換。框架保留 major 3 的 `AxesSpec` 與 `GroupedAxesSpec`。實驗可用 `RunSpec.native_v3` 指定舊檔宣告。見 [Result 宣告](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)。`zcu_tools.datafile` 的責任見 [ADR-0080 的通用容器邊界](0080-datafile-generic-container.md#容器只認三種東西)。Native writer 與 Labber writer 消費同一份準備好的資料，互不讀取對方的輸出。Notebook 與 GUI Load 讀 native；Labber 是供 Log Browser 用的衍生輸出。舊資料轉換走[按資料狀態選擇離線遷移工具](../../migrations/README.md#資料狀態--工具--結果)，不在 Load 猜格式。
 
 Reader 先辨認產物種類，再依該種類的版本及完整性規則讀取，不猜舊 shape 或單位。跨輪資料按各 workflow 的 layout 讀取，不因同為 HDF5 就當作單次 Run；Grouped Labber 的版本辨識見 [grouped reader](../../lib/zcu_tools/datafile/grouped.py)。[ADR-0062](0062-experiment-workflow.md#iteration-目錄與保存責任) 定義 engine 管的提交紀錄、作者管理的產物與每輪目錄。[ADR-0066〈取消與互動〉](0066-operation-lifecycle.md#取消與互動) 定義單次 Measure Run 的終局，以及收尾失敗後哪些結果可留待 Save。
 

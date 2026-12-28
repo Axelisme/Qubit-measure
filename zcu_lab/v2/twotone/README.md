@@ -111,7 +111,7 @@ ADC window 設為 `best_ro_length`。Waveform length 比 ADC window 長 0.03 µs
 ## 掃描軸與存檔變數
 
 CPMG 的 Native `Requested time`、`Actual time` 與 `Signal` 依 `(Number of Pi, Time point)` 對齊。分析使用量化的 `Actual time`，不以要求值替代。Labber 保留 `lengths`／`signals` 兩個通道與 inner-first 的 `Time Index`、`Number of Pi`。`lengths` 存 s。
-RO auto-optimize variables 是 readout_freq／readout_gain／readout_length／snr。
+RO Auto 保存搜尋點、IQ 總和與決策紀錄。Labber 只匯出搜尋座標和輪次，見[讀出最佳化存檔格式](../../../docs/storage-format-history/2026-12-29-twotone-ro-optimization-native-v4.md)。
 
 Single-tone 與 dual-tone reset 的頻率掃描、dual-tone gain 掃描仍只取平均 IQ。雙音圖的陣列第一維對應 tone 1，第二維對應 tone 2；兩軸等長時也不互換。Dual-tone freq 的 host 掃描和全硬體掃描都保存同一軸序。
 兩種長度掃描保存結尾讀出的具名 IQ 總和，從同批 shots 算平均與投影的 shot SEM。只有平均的舊檔仍可 Load 和畫圖，不補造發數、矩或誤差棒。五個入口的 Native 欄位與 Labber 匯出見[單音與雙音 reset 保存格式](../../../docs/storage-format-history/2026-12-29-reset-single-dual-tone-native-v4.md)。

@@ -15,7 +15,7 @@
 
 座標是 float64。`Probe frequency` 在 Result 用 MHz、檔內用 Hz；`Delay` 是實際量化的時間，在 Result 用 µs、檔內用 s。`DC source value` 保持要求的掃描座標，不換算，陣列標記為 `a.u.`，實際單位依保存的 cfg `dc_unit`（A、V 或 native）。掃描前的電源值來自保存的 `device_snapshot`，不是掃描首點。Idle ZZ 的目標 qubit 和 Ramsey detuning 仍取自保存的 cfg；detuning 用 MHz，分析得到的 ζ 與誤差用 kHz。
 
-`Prepared Qubit1`、`Prepared Qubit2` 各依 g、e 排列。`Spectator preparation` 依 I、Xπ，`X mask` 依 II、IX、XI、XX。這些固定索引沒有額外座標 dataset。
+`Prepared Qubit1`、`Prepared Qubit2` 各依 g、e 排列。`Spectator preparation` 依 I、Xπ，`X mask` 依 II、IX、XI、XX。這些固定索引沒有額外座標 dataset。Load 要求 `X mask` 長度為 4，準備軸長度各為 2。
 
 `/vars/Class counts` 的單位是 `count`，存 float64 累加計數，不另存比例或平均。普通版的末兩維是 `Class counts.Terminal Qubit1`、`Class counts.Terminal Qubit2`。Heralded 版在其前面多 `Class counts.Herald Qubit1`、`Class counts.Herald Qubit2`。每條分類維度有同名的標籤 dataset，按當次分類順序保存，也各自保存可用的 `.Confusion matrix`。矩陣的列是實際類別，欄是判讀類別。已量測但未出現的類別計數為 0；未量測點保留 NaN。不從分類欄數推斷標籤，不從 cfg 補矩陣。
 

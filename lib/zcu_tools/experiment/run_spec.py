@@ -26,9 +26,10 @@ class RunSpec(Generic[ResultT, CfgT]):
     version nor tag is inferred from the path. save_stem receives captured
     SaveContext and returns the exact stem used by callers that choose paths.
 
-    Labber callers may select Native dataset keys with labber_variables or
-    derive export-ready Variables via labber_builder(result) in memory units,
-    not both. labber_layout declares common or independent export grids.
+    Choose labber_variables to filter Native keys in save order, or supply
+    labber_builder(result) to derive channels, not both. The builder takes
+    a Result in memory units and returns Variables in export units.
+    labber_layout declares common or independent export grids.
     These options do not affect the Native arrays or invoke Labber on save_run.
 
     native_v3 optionally names the historical major-3 declaration for the

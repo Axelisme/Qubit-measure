@@ -183,13 +183,13 @@ class FreqCfg(ConfigBase):
 class FreqExp(Experiment[FreqResult, FreqCfg]):
     Options: ClassVar[type[FreqAnalyzeOptions]] = FreqAnalyzeOptions
 
-    # freq stores MHz on disk -> scale=IDENTITY (1.0)
     RUN_SPEC: ClassVar[RunSpec[FreqResult, FreqCfg]] = RunSpec(
         tag="twotone/freq",
         result_type=FreqResult,
         cfg_type=FreqCfg,
         cfg_schema_version="3.0",
         labber_variables=("data",),
+        # Only the historical Native axis stores MHz rather than Hz.
         native_v3=AxesSpec(
             axes=(AxesSpec.Axis("freqs", label="Frequency", unit="MHz"),),
             z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
