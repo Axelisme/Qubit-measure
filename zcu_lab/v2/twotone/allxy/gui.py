@@ -54,7 +54,7 @@ def _summary_lines(source: AllXYRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=AllXY_Exp.AXES_SPEC,
+    spec=AllXY_Exp.RUN_SPEC,
     make_form=_AllXY_make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),
