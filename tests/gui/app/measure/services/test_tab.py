@@ -54,6 +54,7 @@ from tests.gui.app.measure._native_save_support import (
     native_save_session,
 )
 from tests.gui.app.measure._record_support import require_record
+from tests.gui.app.measure.services._tab_support import make_tab_service
 
 
 @pytest.mark.parametrize(
@@ -94,13 +95,7 @@ def test_tab_snapshot_is_single_pure_render_model(
     # TabService's render model reads State and each pane's draft directly.
     # Readiness / save paths come off State's aggregates, not sibling
     # app-services. The registry is unused by get_snapshot.
-    service = TabService(
-        state,
-        MagicMock(),
-        form_resources(state),
-        form_sources=lambda aliases: form_sources(state, aliases),
-        writeback=MagicMock(),
-    )
+    service = make_tab_service(state)
 
     snapshot = service.get_snapshot("tab")
 
@@ -166,13 +161,7 @@ def test_snapshot_projects_analysis_presence(publication: str, stage: str) -> No
             commit_post_analysis(
                 state, "tab", PostAnalysisPaneState(result=result, plots=plots)
             )
-    service = TabService(
-        state,
-        MagicMock(),
-        form_resources(state),
-        form_sources=lambda aliases: form_sources(state, aliases),
-        writeback=MagicMock(),
-    )
+    service = make_tab_service(state)
 
     snapshot = service.get_snapshot("tab")
 
@@ -281,13 +270,7 @@ def test_snapshot_projects_running_owner_without_session_run_flag() -> None:
             ),
         )
     state.set_tab_running("running", running=True)
-    service = TabService(
-        state,
-        MagicMock(),
-        form_resources(state),
-        form_sources=lambda aliases: form_sources(state, aliases),
-        writeback=MagicMock(),
-    )
+    service = make_tab_service(state)
 
     running = service.get_snapshot("running").interaction
     idle = service.get_snapshot("idle").interaction
@@ -333,13 +316,7 @@ def test_snapshot_carries_post_analyze_fields() -> None:
             ),
         ),
     )
-    service = TabService(
-        state,
-        MagicMock(),
-        form_resources(state),
-        form_sources=lambda aliases: form_sources(state, aliases),
-        writeback=MagicMock(),
-    )
+    service = make_tab_service(state)
 
     snapshot = service.get_snapshot("tab")
 
@@ -366,13 +343,7 @@ def test_initialize_post_analyze_params_seeds_from_primary_result() -> None:
             analysis=AnalysisPaneState(result=MagicMock()),  # primary result present
         ),
     )
-    service = TabService(
-        state,
-        MagicMock(),
-        form_resources(state),
-        form_sources=lambda aliases: form_sources(state, aliases),
-        writeback=MagicMock(),
-    )
+    service = make_tab_service(state)
 
     out = service.initialize_tab_post_analyze_params("tab")
 
@@ -394,13 +365,7 @@ def test_initialize_post_analyze_params_fast_fails_without_primary_result() -> N
             analysis=AnalysisPaneState(result=None),  # no primary analyze result
         ),
     )
-    service = TabService(
-        state,
-        MagicMock(),
-        form_resources(state),
-        form_sources=lambda aliases: form_sources(state, aliases),
-        writeback=MagicMock(),
-    )
+    service = make_tab_service(state)
 
     with pytest.raises(RuntimeError, match="primary analyze result"):
         service.initialize_tab_post_analyze_params("tab")
