@@ -65,7 +65,7 @@ Database/destination/Labber/2025/10/scan.hdf5
 Database/destination/runs/synthetic_scan_20251001T000000Z-abc123/data.h5
 ```
 
-Native 目的目前使用 zcu.container major 3。陣列與具名軸在 `vars`，實驗 cfg 與 run metadata 在 `docs/cfg`、`docs/metadata`，保留的 producer 子樹在 `groups`。Cfg 另帶 cfg_type 與 schema_version。這些是現行工具的輸出，不應將早期 native 2.x 當作同版 Container 讀取。Container 3 上線前，native `zcu.experiment-data` 2.1 將 Run ID、實驗、起訖時間與完成度放根屬性，另用 `/context`、`/device`、`/provenance` 保存工作範圍、裝置與軟體證據。分析另用 `zcu.analysis-result` 1.0 JSON。兩種舊格式不是本篇所述工具的現行輸出；現行容器契約見 ADR-0080。
+此遷移工具的 Native 目的使用 zcu.container major 3。陣列與具名軸在 `vars`，實驗 cfg 與 run metadata 在 `docs/cfg`、`docs/metadata`，保留的 producer 子樹在 `groups`。Cfg 另帶 cfg_type 與 schema_version。這些是現行工具的輸出，不應將早期 native 2.x 當作同版 Container 讀取。Container 3 上線前，native `zcu.experiment-data` 2.1 將 Run ID、實驗、起訖時間與完成度放根屬性，另用 `/context`、`/device`、`/provenance` 保存工作範圍、裝置與軟體證據。分析另用 `zcu.analysis-result` 1.0 JSON。兩種舊格式不是本篇所述工具的現行輸出；現行容器契約見 ADR-0080。
 
 上述 `calibrated mA` CSV 在明示欄位與 mA 單位後，合法首列轉成 `records/components/Qlegacy.jsonl`。以下為同一 publication 測試結果的 JSONL 欄位節錄，省略由儲存層產生的 UTC `at`：
 
@@ -86,7 +86,7 @@ Native `data.h5` 保存實驗的全部 Data Variables 與 cfg／metadata，Labbe
 ## 如何辨識
 
 - 舊 result 通常有 chip／qubit 階層、meta_info.json、params.json 或 samples.csv。Native entry 則有 setup.yaml 與 points，record table 位於 `records/components/`。混合目錄可能是部分遷移，不能只憑新目錄存在就判完成。
-- 檢查 HDF5 根屬性與結構，不靠副檔名或日期。現行 native 為 `format="zcu.container"`、`format_version` major 3，並使用 vars／docs／groups。Labber 依 log、channel、comment 等 schema 讀取，不因移入 Labber 目錄就變成 native。
+- 檢查 HDF5 根屬性與結構，不靠副檔名或日期。此遷移工具產出的 Native 為 `format="zcu.container"`、`format_version` major 3，並使用 vars／docs／groups。Labber 依 log、channel、comment 等 schema 讀取，不因移入 Labber 目錄就變成 native。
 - CSV 的 `dev_value,dev_unit` 是 v2 來源的線索。只有 `calibrated mA` 等舊欄位時，必須另給欄位與單位宣告。JSONL 則是每行一個 JSON object，含 run_id、point、at、source；不能把 CSV 改副檔名當轉換。
 - Pending、preserved 與 converted 分開判讀。原檔已保全不表示已成功轉成 native，也不表示可供分析工具解析。以 migration report、manifest、備份與目的內容交叉核對完成程度。
 

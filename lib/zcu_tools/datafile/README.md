@@ -28,7 +28,47 @@ with TemporaryDirectory() as directory:
     save(path.with_name("copy.h5"), loaded)
 ```
 
+## Native major 4：獨立具名陣列
+
+用 `ContainerV4` 收集 `DataArray`、具名文件、子樹與根屬性。以下合成資料沒有訊號，`Time` 座標仍可獨立保存及讀取。
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from zcu_tools.datafile import ContainerAttrs, ContainerV4, DataArray, load_v4, read_doc, save_v4
+
+container = ContainerV4(
+    vars={
+        "Time": DataArray([0.0, 1e-6], unit="s"),
+        "Offset": DataArray(0.0, dims=(), unit="Hz"),
+    },
+    docs={"metadata": {"description": "Synthetic data"}},
+    groups={},
+    attrs=ContainerAttrs("4.0", "example-producer", None, {}),
+)
+with TemporaryDirectory() as directory:
+    path = Path(directory) / "data.h5"
+    save_v4(path, container)
+    time = load_v4(path).vars["Time"].values
+    metadata = read_doc(path, "metadata", major=4)
+```
+
+### 陣列、維度與單位
+
+- 每份資料是 `/vars/<name>` dataset。`dims` 是 UTF-8 字串向量，順序和 NumPy 維度一致；`unit` 是 UTF-8 純量，無單位用空字串。`DataArray(..., dims=None)` 省略一維資料的維度名，保存時寫成 `(key,)`。純量的形狀是 `()`，須明寫 `dims=()`，盤上的 `dims` 是長度 0 的向量。
+- 同名維度的長度必須相同，包括同一個陣列中重複出現的名稱。維度不必有同名 dataset。座標可有多個維度，也不必由其他陣列引用。容器只核對長度，不從值或形狀猜測座標關係，也不換算單位。
+- `DataArray.values` 一律是 ndarray。Python `bool`、`int`、`float`、`complex`、`str` 純量及同質一維 list／tuple 分別用 bool、int64、float64、complex128 或 Unicode。空 list／tuple 預設用 float64；要指定 dtype，傳 ndarray。數值 ndarray 保留 dtype，字串存為 UTF-8，讀回為 Unicode ndarray。拒絕 `object`、structured dtype、datetime 和其他特殊 dtype。
+
+### 補充屬性與文件
+
+`DataArray.attrs` 可放 `str`、`int`、`float`、`bool` 或由其中一種型別組成的一維序列。序列在 Python 中正規化為 tuple；空序列存成長度 0 的 `uint8` 向量，讀回 `()`。例如 `attrs={"unit": "annotation"}` 寫成 `attrs.unit`，不會覆蓋表示資料單位的 `unit`。讀回只去掉一層 `attrs.` 前綴。合併屬性的呼叫端須在建立 mapping 時拒絕重複 key。巢狀內容放 `/docs/<name>` 的有限 JSON object。
+
+根屬性、文件和 opaque 子樹沿用[下節的表示法](#container)。`save_v4` 預設不覆蓋。`replace=True` 在同目錄寫畢後原子替換。`load_v4` 驗證 major 4、已知節點、陣列型別和維度長度。錯誤指向來源檔或出錯的資料。只想取得文件時，用 `read_doc` 或 `read_docs` 並指定 `major=4`。
+
 ## Container
+
+以下是 major 3。根屬性、有限 JSON 文件和 opaque 子樹的表示也適用 major 4。
 
 [`Container` 及各值型別](container_models.py)不解讀實驗語意。選擇位置時，先區分資料是否需要座標、是否是有限 JSON，或是否要保留完整 HDF5 子樹。
 
@@ -53,8 +93,8 @@ with TemporaryDirectory() as directory:
 
 | 要取得 | [`container.py`](container.py) 的入口 |
 | --- | --- |
-| 一份文件 | `read_doc` 只驗檔頭與指定文件；壞 vars 不阻擋。 |
-| 多份文件 | `read_docs` 一次開檔，逐文件回值或錯誤；檔頭或 docs group 等共同問題直接拋錯。 |
+| 一份文件 | `read_doc` 只驗檔頭與指定文件；壞 vars 不阻擋。預設 major 3，可明示 `major=4`。 |
+| 多份文件 | `read_docs` 一次開檔，逐文件回值或錯誤；檔頭或 docs group 等共同問題直接拋錯。預設 major 3，可明示 `major=4`。 |
 | 一個變數 | `read_variable` 只驗檔頭、vars group 和指定變數，不讀其他變數或 docs/groups。 |
 | 結構 | `inspect` 回檔頭、schema 與 doc/group 名稱，不讀文件內容或陣列值。 |
 
@@ -66,7 +106,7 @@ with TemporaryDirectory() as directory:
 
 ## Versions
 
-新檔設 `"3.0"`。讀寫前要確認接受的格式、可否讀較新 minor，以及哪些未知內容會保留，見 [ADR-0080〈版本與相容規則〉](../../../docs/adr/0080-datafile-generic-container.md#版本與相容規則)。遇舊格式先查[存檔格式變更歷程](../../../docs/storage-format-history/INDEX.md)。
+`save`／`load` 使用 major 3，新檔設 `"3.0"`。`save_v4`／`load_v4` 使用 major 4，新檔設 `"4.0"`。兩者依 `format_version` 驗證版本，不依 `/vars` 的結構猜測或回退。讀寫較新 minor 與保留未知內容的規則見 [ADR-0080〈版本與相容規則〉](../../../docs/adr/0080-datafile-generic-container.md#版本與相容規則)。遇舊格式先查[存檔格式變更歷程](../../../docs/storage-format-history/INDEX.md)。
 
 ## Labber
 

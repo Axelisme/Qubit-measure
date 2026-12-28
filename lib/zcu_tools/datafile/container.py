@@ -5,9 +5,10 @@ from __future__ import annotations
 import io
 import os
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 import h5py as h5
 
@@ -64,17 +65,33 @@ def save(path: Path, container: Container, *, replace: bool = False) -> None:
     if not replace and path.exists():
         raise FileExistsError(path)
     validate_contents(container.vars, container.docs, container.groups)
+    image = container.image if isinstance(container, _DetachedContainer) else b""
+    atomic_container_write(
+        path,
+        lambda file: _write_contents(file, container, image),
+        replace=replace,
+        image=image,
+    )
+
+
+def atomic_container_write(
+    path: Path, write: Callable[[h5.File], None], *, replace: bool, image: bytes
+) -> None:
+    """Call write in a staging file, optionally initialized from a detached image.
+
+    Publish only after closing the file. Failures preserve existing paths and
+    remove the staging file. The caller validates input before staging.
+    """
     descriptor, temporary = tempfile.mkstemp(
         prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
     )
     os.close(descriptor)
     temp = Path(temporary)
     try:
-        image = container.image if isinstance(container, _DetachedContainer) else b""
         if image:
             temp.write_bytes(image)
         with h5.File(temp, "r+" if image else "w") as file:
-            _write_contents(file, container, image)
+            write(file)
         if replace:
             os.replace(temp, path)
         else:
@@ -213,11 +230,11 @@ def read_variable(path: Path, name: str) -> Variable:
             raise FormatError(f"{path}: /vars/{name}: {error}") from error
 
 
-def read_doc(path: Path, name: str) -> JsonObject:
+def read_doc(path: Path, name: str, *, major: Literal[3, 4] = 3) -> JsonObject:
     """Read one detached finite JSON object without loading vars or other docs.
 
-    path is an exact major-3 container. name is a nonempty path segment
-    excluding '.', '..', slash and NUL.
+    path is the exact container path. Its major must match major (3 by default).
+    name is a nonempty path segment excluding '.', '..', slash and NUL.
     Only the header and requested document's nodes are validated. Invalid vars
     do not prevent document reads, and success does not promise load will work.
     Missing documents raise KeyError naming path and name. Invalid names raise
@@ -226,17 +243,18 @@ def read_doc(path: Path, name: str) -> JsonObject:
     """
     name_segment(name)
     with h5.File(path, "r") as file:
-        return _read_selected_doc(path, _document_group(path, file), name)
+        return _read_selected_doc(path, _document_group(path, file, major), name)
 
 
 # ADR-0080: Read selected documents without loading variables or opaque groups.
 def read_docs(
-    path: Path, names: tuple[str, ...]
+    path: Path, names: tuple[str, ...], *, major: Literal[3, 4] = 3
 ) -> dict[str, JsonObject | KeyError | FormatError | OSError]:
-    """Read selected finite JSON objects from one opening of a major-3 file.
+    """Read selected finite JSON objects from one opening of a container.
 
-    path is the exact container path. Each name follows read_doc's path segment
-    rules; invalid names raise ValueError before I/O. Duplicate names are read
+    path is the exact container path. Its major must match major (3 by default).
+    Each name follows read_doc's path segment rules; invalid names raise
+    ValueError before I/O. Duplicate names are read
     once. Only the header, docs group and selected documents are validated.
 
     File open/close errors propagate. Invalid headers or docs groups raise
@@ -249,7 +267,7 @@ def read_docs(
         name_segment(name)
     results: dict[str, JsonObject | KeyError | FormatError | OSError] = {}
     with h5.File(path, "r") as file:
-        documents = _document_group(path, file)
+        documents = _document_group(path, file, major)
         for name in dict.fromkeys(names):
             try:
                 results[name] = _read_selected_doc(path, documents, name)
@@ -258,9 +276,11 @@ def read_docs(
     return results
 
 
-def _document_group(path: Path, file: h5.File) -> h5.Group:
+def _document_group(path: Path, file: h5.File, major: Literal[3, 4]) -> h5.Group:
     try:
-        root_attrs(file)
+        if major not in (3, 4):
+            raise FormatError(f"unsupported container major: {major}")
+        root_attrs(file, major=major)
         return known_group(file, "docs")
     except ValueError as error:
         raise FormatError(f"{path}: {error}") from error

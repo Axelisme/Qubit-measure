@@ -108,12 +108,12 @@ def text_attr(node: h5.Group | h5.Dataset, name: str) -> str:
     return value
 
 
-def root_attrs(file: h5.File) -> ContainerAttrs:
-    """Read a major-3 header and finite scalar extensions or raise FormatError."""
+def root_attrs(file: h5.File, *, major: int = 3) -> ContainerAttrs:
+    """Read a header of the selected major and finite scalar extensions."""
     if text_attr(file, "format") != "zcu.container":
         raise FormatError("expected format zcu.container")
     version = text_attr(file, "format_version")
-    version_minor(version)
+    version_minor(version, major)
     extra: dict[str, JsonScalar] = {}
     attributes = file.attrs
     for key in attributes:
@@ -137,9 +137,9 @@ def root_attrs(file: h5.File) -> ContainerAttrs:
     )
 
 
-def write_attrs(file: h5.File, attrs: ContainerAttrs) -> None:
-    """Write validated major-3 root attributes, refusing reserved extra keys."""
-    version_minor(attrs.format_version)
+def write_attrs(file: h5.File, attrs: ContainerAttrs, *, major: int = 3) -> None:
+    """Write a header of the selected major, refusing reserved extra keys."""
+    version_minor(attrs.format_version, major)
     file.attrs.update(
         format="zcu.container",
         format_version=attrs.format_version,
@@ -184,19 +184,24 @@ def validate_variable(variable: Variable) -> None:
             raise ValueError(f"{axis.name}: axis dtype must be numeric")
 
 
-def _write_array(group: h5.Group, name: str, array: np.ndarray) -> h5.Dataset:
+def write_array(
+    group: h5.Group, name: str, array: np.ndarray, *, dtype: np.dtype | None = None
+) -> h5.Dataset:
+    """Store values, keeping same-shape dataset references and existing attributes."""
+    expected_dtype = array.dtype if dtype is None else dtype
     dataset = known_node(group, name)
     if (
         isinstance(dataset, h5.Dataset)
         and dataset.shape == array.shape
-        and dataset.dtype == array.dtype
+        and dataset.dtype == expected_dtype
+        and (dtype is None or dataset.dtype.metadata == expected_dtype.metadata)
     ):
         dataset[()] = array
         return dataset
     if isinstance(dataset, h5.Dataset) and dataset.shape == array.shape:
         # HDF5 dtype is immutable. Keep the old object live until refs move.
         temporary = f".{name}-{uuid4().hex}"
-        replacement = group.create_dataset(temporary, data=array)
+        replacement = group.create_dataset(temporary, data=array, dtype=dtype)
         replacement.attrs.update(dataset.attrs)
         retarget_references(dataset, replacement)
         del group[name]
@@ -204,7 +209,7 @@ def _write_array(group: h5.Group, name: str, array: np.ndarray) -> h5.Dataset:
         return replacement
     if name in group:
         del group[name]
-    return group.create_dataset(name, data=array)
+    return group.create_dataset(name, data=array, dtype=dtype)
 
 
 def write_axes(group: h5.Group, values: h5.Dataset, axes: tuple[Axis, ...]) -> None:
@@ -214,7 +219,7 @@ def write_axes(group: h5.Group, values: h5.Dataset, axes: tuple[Axis, ...]) -> N
     Both preallocated append and full-array writers use this wire rule.
     """
     for index, axis in enumerate(axes):
-        dataset = _write_array(group, axis.name, axis.values)
+        dataset = write_array(group, axis.name, axis.values)
         dataset.attrs["unit"] = axis.unit
         dataset.make_scale(axis.name)
         values.dims[index].attach_scale(dataset)
@@ -227,7 +232,7 @@ def write_variable(group: h5.Group, variable: Variable) -> None:
         for dimension in old_values.dims:
             for scale in tuple(dimension.values()):
                 dimension.detach_scale(scale)
-    values = _write_array(group, "values", variable.values)
+    values = write_array(group, "values", variable.values)
     values.attrs["unit"] = variable.unit
     axes = group.require_group("axes")
     names = {axis.name for axis in variable.axes}
