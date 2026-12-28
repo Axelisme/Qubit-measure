@@ -10,7 +10,7 @@ from matplotlib.artist import Artist
 from matplotlib.patheffects import withStroke
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -29,10 +29,13 @@ from zcu_lab.v2.support.flux_alignment import (
 
 
 @dataclass(frozen=True)
-class FluxDepResult:
-    values: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+class FluxDepResult(BaseResult):
+    values: Annotated[NDArray[np.float64], DataMeta("Flux device value", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Flux device value", "Frequency"), unit="a.u."),
+    ]
 
 
 def fluxdep_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
@@ -106,18 +109,22 @@ class FluxDepCfg(ConfigBase):
 
 
 class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
-    # inner axis (fastest-varying) = freqs (MHz in memory, Hz on disk);
-    # outer axis = flux device values (a.u.).
-    AXES_SPEC: ClassVar[AxesSpec[FluxDepResult, FluxDepCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-            AxesSpec.Axis("values", label="Flux device value", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[FluxDepResult, FluxDepCfg]] = RunSpec(
         result_type=FluxDepResult,
         cfg_type=FluxDepCfg,
         tag="onetone/flux_dep",
         cfg_schema_version="3.0",
+        native_v3=AxesSpec(
+            axes=(
+                AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
+                AxesSpec.Axis("values", label="Flux device value", unit="a.u."),
+            ),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+            result_type=FluxDepResult,
+            cfg_type=FluxDepCfg,
+            tag="onetone/flux_dep",
+            cfg_schema_version="3.0",
+        ),
     )
 
     def run(

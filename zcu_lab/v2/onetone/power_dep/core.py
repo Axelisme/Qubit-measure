@@ -13,7 +13,7 @@ from numpy.typing import NDArray
 from pydantic import AfterValidator
 from zcu_tools.analysis.fitting import HangerModel, TransmissionModel
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
@@ -39,10 +39,13 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
-class PowerDepResult:
-    gains: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+class PowerDepResult(BaseResult):
+    gains: Annotated[NDArray[np.float64], DataMeta("Power", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Power", "Frequency"), unit="a.u."),
+    ]
 
 
 def gaindep_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
@@ -264,17 +267,22 @@ class _PowerMap:
 
 
 class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
-    # freqs stored as Hz on disk (MHz * 1e6); gains stored as-is (IDENTITY)
-    AXES_SPEC: ClassVar[AxesSpec[PowerDepResult, PowerDepCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-            AxesSpec.Axis("gains", label="Power", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[PowerDepResult, PowerDepCfg]] = RunSpec(
         result_type=PowerDepResult,
         cfg_type=PowerDepCfg,
-        cfg_schema_version="3.0",
         tag="onetone/power_dep",
+        cfg_schema_version="3.0",
+        native_v3=AxesSpec(
+            axes=(
+                AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
+                AxesSpec.Axis("gains", label="Power", unit="a.u."),
+            ),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+            result_type=PowerDepResult,
+            cfg_type=PowerDepCfg,
+            cfg_schema_version="3.0",
+            tag="onetone/power_dep",
+        ),
     )
 
     def run(self, config: PowerDepCfg, *, context: RunContext) -> PowerDepResult:
