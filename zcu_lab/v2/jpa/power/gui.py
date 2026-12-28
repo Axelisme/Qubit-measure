@@ -69,7 +69,7 @@ def run(cfg: PowerCfg, *, context: RunContext) -> RunRecord[PowerCfg, PowerResul
 
 
 DEFINITION = Adapter(
-    spec=PowerExp.AXES_SPEC,
+    spec=PowerExp.RUN_SPEC,
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

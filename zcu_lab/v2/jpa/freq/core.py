@@ -10,7 +10,14 @@ from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.experiment import (
+    AxesSpec,
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import (
@@ -29,19 +36,21 @@ from zcu_tools.program.v2 import (
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
+from zcu_tools.program.v2.read_axes import product_sums
 
 from zcu_lab.v2.support import live_line
 from zcu_lab.v2.support.device import set_rf_frequency
 
 
 @dataclass(frozen=True)
-class FreqResult:
+class FreqResult(BaseResult):
     """Pump frequencies in MHz and moment-based GE SNR in acquisition order."""
 
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.float64]
+    freqs: Annotated[NDArray[np.float64], DataMeta("JPA Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.float64], DataMeta("data", dims=("JPA Frequency",), unit="a.u.")
+    ]
 
 
 @dataclass(frozen=True)
@@ -104,15 +113,25 @@ class FreqCfg(ConfigBase):
     ]
 
 
+_NATIVE_V3 = AxesSpec(
+    axes=(AxesSpec.Axis("freqs", label="JPA Frequency", unit="Hz", scale=1e6),),
+    z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.float64),
+    result_type=FreqResult,
+    cfg_type=FreqCfg,
+    tag="jpa/freq",
+    cfg_schema_version="3.0",
+)
+
+
 class FreqExp(Experiment[FreqResult, FreqCfg]):
     # jpa_freq stored as Hz on disk -> scale=1e6; signals are SNR (float64)
-    AXES_SPEC: ClassVar[AxesSpec[FreqResult, FreqCfg]] = AxesSpec(
-        axes=(AxesSpec.Axis("freqs", label="JPA Frequency", unit="Hz", scale=1e6),),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.float64),
+    RUN_SPEC: ClassVar[RunSpec[FreqResult, FreqCfg]] = RunSpec(
+        tag=_NATIVE_V3.tag,
         result_type=FreqResult,
         cfg_type=FreqCfg,
-        tag="jpa/freq",
-        cfg_schema_version="3.0",
+        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        labber_variables=("data",),
+        native_v3=_NATIVE_V3,
     )
 
     def run(self, cfg: FreqCfg, *, context: RunContext) -> FreqResult:
@@ -189,7 +208,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
                     step,
                     prog,
                     soc,
-                    reducer=shot_sums(prog, [IQ("readout", order=3)]),
+                    reducer=product_sums(prog, (IQ("readout", order=3),)),
                     options=RunOptions(
                         converter=lambda sums: snr_as_signal(
                             sums,

@@ -216,8 +216,8 @@ Readout power 的八分支 QND、native tag、指標與 gain 選擇見 [Power gu
 
 ### 版本實驗的資料形狀
 
-以下軸序指 Result-native shape，spec axes 仍是 inner-first。
-Grouped 變數見 [Twotone 的 CPMG 與讀出搜尋](twotone/README.md#掃描軸與存檔變數)、[JPA Auto optimize](jpa/README.md#auto-optimize-存檔)。
+以下軸序指 Result-native shape。Native major 3 的 spec axes 為 inner-first，Native major 4 的 `DataMeta.dims` 按 NumPy 順序。
+Grouped 變數見 [Twotone 的 CPMG 與讀出搜尋](twotone/README.md#掃描軸與存檔變數)。共用 `Iteration` 維度的具名陣列見 [JPA Auto optimize](jpa/README.md#auto-optimize-存檔)。
 Grouped 頻率與時間在盤上為 Hz／s，typed loader 回復 MHz／us。
 單音偏壓掃描的軸序見 [One-tone FluxDep](onetone/README.md#fluxdep-存檔)。
 舊 Labber Frequency MHz/Hz、Yoko flux 軸、ADC unit channel 由 [離線 migrations](../../migrations/README.md#legacy-resultdatabase--native-storage) 轉換。
@@ -370,7 +370,7 @@ Sweep 座標參考 [`AmpRabiExp.run`](twotone/rabi/amp_rabi/core.py) 的 `sweep2
 `merge_result_list` 將 list[dict[name, ndarray]] 遞迴堆成 dict，原外層 list 成新最外維。
 ResultTree.measurement_result(name) 只 merge 並 cache 該 measurement，其他 measurement 的更新互不影響。
 `snr_checker` 用 `estimate_snr` 判斷 sweep 曲線是否達到 early stop 門檻。
-RO 與 JPA optimization 用 `run_acquire_reduced` 與 `shot_sums(prog, [IQ("readout", order=3)])`。
+JPA optimization 用 `run_acquire_reduced` 與 `product_sums(prog, (IQ("readout", order=3),))`。未切換的 RO optimization 仍可用 `shot_sums`。
 把 `snr_as_signal` 接到 `RunOptions(converter=...)`，即時圖與最終結果都使用已完成 rounds 的總和。
 `snr_as_signal` 預設 g/e 是第一軸，只回傳剩餘的掃描軸。`skew_penalty=0` 回傳 pooled-sigma SNR，正值降低投影寬度不等或合計偏態較大的候選分數。
 Comment 與 sweep helpers 見 [父層 utils](../../lib/zcu_tools/experiment/README.md#cfg-與父層支援)。

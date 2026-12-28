@@ -30,7 +30,7 @@ def _summary_lines(source: PhaseRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=PhaseExp.AXES_SPEC,
+    spec=PhaseExp.RUN_SPEC,
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),
