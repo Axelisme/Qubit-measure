@@ -14,7 +14,7 @@ Each independent branch starts with optional **Reset** and then applies one of t
 
 ## Read the figures
 
-Compare the three panels at the same gain, especially the intended π gain. The reset-only panel reports mean and maximum sampled P(e) and the gain with the largest P(e). Only circle readout adds maximum Other to the analysis summary. Other includes shots outside both circles or tied. Neither Other nor branch contrast establishes leakage or reset-channel fidelity.
+Compare the three panels at the same gain, especially the intended π gain. The reset-only panel reports mean and maximum sampled P(e) and the gain with the largest P(e). Only circle readout gives a value for `max_p_other`. For linear and centroid3, the JSON summary stores `null`. Other includes shots outside both circles or tied. Neither Other nor branch contrast establishes leakage or reset-channel fidelity.
 
 Live shows raw fractions. Analyze uses the readout correction table stored with the selected run's counts; without a usable table it shows classified fractions. Bars show one shot SEM from the retained counts at each gain, estimating the sampling uncertainty of the class probabilities. Analyze does not clip the corrected estimates to [0, 1]. It propagates shot-count covariance with the saved calibration matrix treated as known. Fewer than two retained shots give no bar. The bars do not show fit errors, histogram intervals or round-to-round variation.
 

@@ -65,7 +65,12 @@ T1／Tone 的 `measurement` 含 g／e 起始曲線，每類一欄。Tone sweep �
 ## Reset check
 
 `ResetCheckResult.stats` 保存 gain、reset branch、class 三軸的 shots。三個 branch 是 reset 前、reset-only、reset 後追加 Rabi，屬獨立 preparations，不是配對 shot 軌跡。
-Analyze 發布這次讀出類別的曲線，回傳 reset-only 的平均／最差 P(e)。`ResetCheckAnalysis.reset_max_other_population` 只在讀出有 Other 時有值；否則為 `None`，GUI 摘要省略。分析不提供寫回。
+Analyze 只畫這次讀出有的類別，不提供寫回。
+
+**規則。** [`ResetCheckAnalysis`](reset_check/core.py) 和分析 JSON 的 `summary` 都只統計 reset-only 分支。`mean_p_e`、`max_p_e` 是平均和最高 P(e)，`worst_gain` 是最高 P(e) 對應的 gain，`n_points` 是有效點數。只有 circle 提供最大 Other 比例 `max_p_other`。沒有 Other 時，GUI 不顯示這項數值，Python 回傳 `None`，JSON 留 `null`。
+
+**依據。** 使用者 2026-12-28 裁定。欄名沿用圖上的 P(e)，不重複實驗名稱。未計算的欄位遵循 [ADR-0092](../../../docs/adr/0092-experiment-figure-presentation.md#報告只寫本次做了什麼)。
+
 Other 不等於校準後 leakage，population 不等於 reset-channel fidelity。
 
 ## Singleshot adapters

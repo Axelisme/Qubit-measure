@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-28 | `7407478fe` | [Reset check 分析摘要欄位改名](2026-12-27-ac-stark-reset-check-readout-classes.md#reset-check-分析摘要) | `singleshot/reset_check` 的 `analysis/*.json`；`summary.max_p_other` 沒有值時為 `null` | 舊摘要不轉檔。可載入的 Run 可重新 Analyze。 |
 | 2026-12-28 | `424d3667a` | [Heralded 條件相位與 Local Z 保存讀出類別](2026-12-28-heralded-phase-local-z-readout-classes.md) | `two_qubit/conditional_phase_heralded`、`two_qubit/local_z_heralded`；`docs/run_values/values/readout_classes` | 缺少類別清單的舊檔不轉檔，用 `7cc09a59d` 離線讀取。 |
 | 2026-12-27 | `6042ff70c` | [Heralded 條件頻譜與 RB 保存四個讀出的類別](2026-12-27-heralded-spectra-rb-readout-classes.md) | `two_qubit/conditional_spectroscopy_heralded`、`two_qubit/conditional_spectroscopy_flux_dep_heralded`、`two_qubit/rb_heralded`；`docs/run_values/values/readout_classes` | 缺少類別清單的舊檔不轉檔，用 `d74e72625` 離線讀取。 |
 | 2026-12-27 | `839f49420` | [Chevron、Constructive phase、CZ amplitude 與 Paired RB 保存終端讀出類別](2026-12-27-target-state-rb-readout-classes.md) | Tag `two_qubit/chevron`、`two_qubit/constructive_phase`、`two_qubit/cz_amplitude`、`two_qubit/rb`；`docs/run_values` 有 `readout_classes` | 缺 `readout_classes` 的舊檔不接受 Load、不轉檔；用 `0f41afbcc` 離線讀取。 |
