@@ -122,7 +122,7 @@ def _writeback(
 
 
 DEFINITION = Adapter(
-    spec=ReadoutChainAmpRabiExp.AXES_SPEC,
+    spec=ReadoutChainAmpRabiExp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(
