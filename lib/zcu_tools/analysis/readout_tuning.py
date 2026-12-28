@@ -10,7 +10,26 @@ from numpy.typing import NDArray
 
 _READS = 5
 _LEFT, _RIGHT = np.triu_indices(_READS, k=1)
-_SUMS = 1 + 2 * _READS + 3 * (_READS + len(_LEFT))
+# Column labels follow the component and pair order of readout_tuning_sums.
+FIVE_READ_STATISTICS = (
+    "Block count",
+    *(f"{component}{i}" for i in range(1, _READS + 1) for component in ("I", "Q")),
+    *(
+        label
+        for i in range(1, _READS + 1)
+        for label in (f"I{i}²", f"I{i} Q{i}", f"Q{i}²")
+    ),
+    *(
+        label
+        for left, right in zip(_LEFT + 1, _RIGHT + 1, strict=True)
+        for label in (
+            f"I{left} I{right}",
+            f"(I{left} Q{right} + Q{left} I{right})/2",
+            f"Q{left} Q{right}",
+        )
+    ),
+)
+_SUMS = len(FIVE_READ_STATISTICS)
 _MEAN_END = 1 + 2 * _READS
 _OWN_END = _MEAN_END + 3 * _READS
 _DECAY_POWER = _RIGHT - _LEFT - 1

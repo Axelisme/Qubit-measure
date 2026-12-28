@@ -7,13 +7,14 @@ import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.analysis.readout_normalization import ReadoutNormalizer
 from zcu_tools.analysis.readout_tuning import (
+    FIVE_READ_STATISTICS,
     ReadoutTuningAnalysis,
     readout_tuning_sums,
 )
 from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 from zcu_tools.program.v2 import LogSweepCfg, PulseReadout
 
-SUM_COUNT = 56
+SUM_COUNT = len(FIVE_READ_STATISTICS)
 _REFERENCE_BLOCKS = 4
 
 
