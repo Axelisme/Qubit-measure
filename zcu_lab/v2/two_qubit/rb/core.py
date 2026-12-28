@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
 from textwrap import fill
@@ -18,6 +18,7 @@ from pydantic import model_validator
 from qick import QickConfig
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.fitting import FitQuality, IRBFitResult, analyze_irb
+from zcu_tools.datafile import DataArray
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
@@ -94,6 +95,17 @@ class RBResult(BaseResult):
             unit="count",
         ),
     ]
+
+    @classmethod
+    def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
+        """Restore counts, rejecting an Arm axis without exactly two entries."""
+        result = super().load(data, **custom_fields)
+        shape = result.stats.shape
+        if shape[1] != 2:
+            raise ValueError(
+                f"Class counts Arm axis must have length 2, got {shape[1]}"
+            )
+        return result
 
 
 @dataclass(frozen=True)

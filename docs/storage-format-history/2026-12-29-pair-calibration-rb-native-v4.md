@@ -12,7 +12,7 @@
 
 GE 的 `Qubit` 存 int64 的 1、2；`Preparation` 存字串 gg、ge、eg、ee，第一個字母是 Qubit1。`Shot Index` 存從 0 開始的 int64。三個座標無單位。兩顆的 IQ 在同一準備態、同一 shot index 是同一發。IQ 除以 ADC 積分長度，不扣 offset。被篩掉的發和未量的準備態保留 NaN。Analyze 仍從逐發觀測校準，不要求 cfg。
 
-兩個 RB 的 `Seed` 和 `Clifford depth` 是無單位的 int64 座標。`Arm` 的索引 0、1 分別是 reference、CZ interleaved。`X mask` 的索引 0–3 依序是 II、IX、XI、XX。Arm 與 mask 不另存座標。
+兩個 RB 的 `Seed` 和 `Clifford depth` 是無單位的 int64 座標。`Arm` 的索引 0、1 分別是 reference、CZ interleaved。`X mask` 的索引 0–3 依序是 II、IX、XI、XX。Arm 與 mask 不另存座標。Load 要求兩個 RB 的 Arm 長度都是 2，Heralded RB 的 X mask 長度是 4；長度不符就拒讀。
 
 普通 RB 的分類維度是 `Class counts.Terminal Qubit1`、`Class counts.Terminal Qubit2`。Heralded 版在其前面多 `Class counts.Herald Qubit1`、`Class counts.Herald Qubit2`。每條分類維度有同名 dataset，存當次有序類別名稱。有可用的讀錯機率表時另存 `.Confusion matrix`，列是實際類別，欄是判讀類別。沒有表時不由 cfg 補表，不把三類推定成 g/e/Other 或 g/e/f。
 
