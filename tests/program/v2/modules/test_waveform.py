@@ -9,6 +9,7 @@ from qick import QickConfig
 from qick.asm_v2 import QickProgramV2
 from zcu_tools.cfg_model import ArbWaveformCfg as CoreArbWaveformCfg
 from zcu_tools.cfg_model import CfgValidationContext
+from zcu_tools.cfg_model import DragWaveformCfg as CoreDragWaveformCfg
 from zcu_tools.cfg_model import FlatTopWaveformCfg as CoreFlatTopWaveformCfg
 from zcu_tools.core.waveform_format import WaveformFormatError
 from zcu_tools.program.v2.modules.waveform import (
@@ -123,6 +124,21 @@ def test_waveform_build_dispatch_drag_arb_and_flat_top(tmp_path: Path):
     assert isinstance(arb, ArbWaveform)
     assert isinstance(flat_top, FlatTopWaveform)
     assert isinstance(flat_top.raise_waveform, GaussWaveform)
+
+
+@pytest.mark.parametrize(
+    "cfg_type", [CoreDragWaveformCfg, DragWaveformCfg], ids=["cfg_model", "program"]
+)
+def test_drag_length_rescales_sigma_but_only_length_preserves_it(
+    cfg_type: type[CoreDragWaveformCfg | DragWaveformCfg],
+) -> None:
+    cfg = cfg_type(length=1.0, sigma=0.2, delta=0.1, alpha=0.0)
+
+    cfg.set_param("length", 2.0)
+    assert (cfg.length, cfg.sigma) == pytest.approx((2.0, 0.4))
+
+    cfg.set_param("only_length", 1.5)
+    assert (cfg.length, cfg.sigma) == pytest.approx((1.5, 0.4))
 
 
 def test_waveform_to_wav_kwargs_and_create_methods(mock_prog) -> None:
