@@ -22,24 +22,35 @@ from tests.simulators._engine import EngineDouble
 
 
 def check_zero_round_row(directory: Path, outcome: AcquireOutcome) -> None:
-    """Check the sole routing row for an acquire with no captured rounds."""
+    """Require one routing row in directory matching a zero-round outcome.
+
+    Compilation was timed, but model building, evolution, readout and raw
+    materialization never started. Fail on a missing, extra or mismatched row.
+    """
     (record,) = [
         json.loads(line)
         for path in directory.glob("routing-*.jsonl")
         for line in path.read_text().splitlines()
     ]
     assert record["acquire_id"] == outcome.acquire_id
-    assert record["points"] == 0
-    assert record["rounds"] == 0
-    assert record["wall_s"] == outcome.wall_s
-    assert record["compile_wall_s"] == outcome.compile_wall_s
     assert record["complete"] is outcome.complete
 
     unentered = 0.0 if outcome.complete else None
-    assert record["model_wall_s"] == unentered
-    assert record["evolve_wall_s"] == unentered
-    assert record["readout_wall_s"] == unentered
-    assert record["materialize_wall_s"] == unentered
+    expected_numbers = {
+        "points": 0,
+        "rounds": 0,
+        "wall_s": outcome.wall_s,
+        "compile_wall_s": outcome.compile_wall_s,
+        "model_wall_s": unentered,
+        "evolve_wall_s": unentered,
+        "readout_wall_s": unentered,
+        "materialize_wall_s": unentered,
+    }
+    for field, expected in expected_numbers.items():
+        actual = record[field]
+        # Python considers JSON false equal to numeric zero.
+        assert not isinstance(actual, bool), (field, actual)
+        assert actual == expected, (field, actual, expected)
 
 
 class WorkClock:
