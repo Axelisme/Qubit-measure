@@ -10,7 +10,7 @@
 
 共用繪圖和初始點驗證見 [support](../support/README.md#讀出搜尋的呈現)。
 
-一般讀出的 [`twotone/ro_optimize/auto`](ro_optimize/auto/core.py) 用 g/e IQ 和計算 SNR，每個 ADC 窗用一支程式掃頻率與 gain，最後另量一次終點。分析用 Native 搜尋紀錄，格式見[存檔變更歷程](../../../docs/storage-format-history/2026-12-17-ro-optimize-auto-search.md)。
+一般讀出的 [`twotone/ro_optimize/auto`](ro_optimize/auto/core.py) 用 g/e IQ 和計算 SNR，每個 ADC 窗用一支程式掃頻率與 gain，最後另量一次終點。分析用 Native 搜尋紀錄，格式見[存檔變更歷程](../../../docs/storage-format-history/2026-12-29-twotone-ro-optimization-native-v4.md)。
 
 ## Reset 校準實驗群（`twotone/reset/`）
 
@@ -79,10 +79,11 @@ Reset 前分支決定共同 IQ 投影與基頻，reset-only 用同基頻，reset
 
 ## 讀出最佳化
 
-[Readout AutoOpt](ro_optimize/auto/gui.py) 的 cfg 用連續範圍，不指定點數。Run 將 cfg 與 Result 配成 RunRecord，[grouped persistence spec](ro_optimize/auto/data.py) 保存搜尋點、搜尋紀錄與獨立補量。Analyze 需要同次保存的 cfg，並用紀錄畫 fit 圖、發布搜尋摘要，不重跑搜尋。只有補量得到有效分數時才提出最佳頻率、gain、長度與 readout_dpm 寫回。
-Freq、FreqGain、Length、Power 的 adapter 將 cfg 與 Result 配成 RunRecord。FIT 把 smoothing、duration 和 penalty 轉為 core options，只提交最佳值與具名圖。五個 adapter 的提案條件見[讀出寫回](#讀出寫回)。
+[Readout AutoOpt](ro_optimize/auto/gui.py) 的 cfg 用連續範圍，不指定點數。[Native RunSpec](ro_optimize/auto/data.py) 保存搜尋座標、決策紀錄與搜尋和獨立補量的具名三階 IQ 總和。Analyze 需要同次保存的 cfg，並用紀錄畫 fit 圖、發布搜尋摘要，不重跑搜尋。只有補量得到有效分數時才提出最佳頻率、gain、長度與 readout_dpm 寫回。
 
-[GE Lookback](ro_optimize/weights/guide.md) 在固定的 RF 條件下量測 π off／on 的平均 IQ。它以 ADC 窗起點為時間零點。載入後即使缺少 cfg，也能用保存的時基和兩條 trace 重算權重預覽。
+Freq、FreqGain 和 Length 以 g、e 順序保存同一批 shots 的三階 IQ 總和。Live、Analyze 和 Labber 使用以發數正規化的矩和當次 skew penalty 算 SNR。Length 只累加完整掃描輪次。舊檔若只有分數，Load 保留分數，不補造總和。[Power QND](ro_optimize/power/core.py) 保存同一發 R1 與 R2 的外積總和；第三維是 R1，第四維是 R2。Labber 維持原有數字特徵軸。五個 adapter 的提案條件見[讀出寫回](#讀出寫回)。
+
+[GE Lookback](ro_optimize/weights/guide.md) 在固定的 RF 條件下量測 π off／on 的平均 IQ。Native 保存 `Time`、`Prepared State` 和兩條平均 trace，不存逐發資料。時間零點是 ADC 窗起點。載入後即使缺少 cfg，也能從這些量重算權重預覽。
 
 使用者 2026-12-27 裁定，以下規則只適用於 GE Lookback 第一版：
 
@@ -109,8 +110,11 @@ ADC window 設為 `best_ro_length`。Waveform length 比 ADC window 長 0.03 µs
 
 ## 掃描軸與存檔變數
 
-Grouped CPMG variables 是 lengths／signals，axes 是 Time Index、Number of Pi，lengths 在盤上為 s、記憶體為 us。
+CPMG 的 Native `Requested time`、`Actual time` 與 `Signal` 依 `(Number of Pi, Time point)` 對齊。分析使用量化的 `Actual time`，不以要求值替代。Labber 保留 `lengths`／`signals` 兩個通道與 inner-first 的 `Time Index`、`Number of Pi`。`lengths` 存 s。
 RO auto-optimize variables 是 readout_freq／readout_gain／readout_length／snr。
+
+Single-tone 與 dual-tone reset 的頻率掃描、dual-tone gain 掃描仍只取平均 IQ。雙音圖的陣列第一維對應 tone 1，第二維對應 tone 2；兩軸等長時也不互換。Dual-tone freq 的 host 掃描和全硬體掃描都保存同一軸序。
+兩種長度掃描保存結尾讀出的具名 IQ 總和，從同批 shots 算平均與投影的 shot SEM。只有平均的舊檔仍可 Load 和畫圖，不補造發數、矩或誤差棒。五個入口的 Native 欄位與 Labber 匯出見[單音與雙音 reset 保存格式](../../../docs/storage-format-history/2026-12-29-reset-single-dual-tone-native-v4.md)。
 
 Bath reset freq/gain 的平均 IQ 軸序是 `(π/2 相位偏移, gain, frequency)`，相位是對 cfg 中 π/2 相位的四個相對偏移。Bath length 的軸序是 `(length, π/2 相位)`，四個相位為絕對角度。Bath phase 保存量化後的絕對相位掃描。
 Flux gain/length 依 `(reset 前 π, reset 後 π, 掃描點)` 排列，兩條開關都依未施加、施加排序。Rabi check 依 `(reset 對照分支, gain)` 排列。
@@ -119,6 +123,8 @@ Bath freq/gain 仍只取平均。其他五個入口將同發 IQ 總和存為具�
 ## T1 格點
 
 [T1 的 `sampling`](time_domain/t1/core.py) 隨 RunRecord 保存。`linear` 用等距掃描，`decay` 在 start／stop 視窗內配置非等距的 expts 個延遲。硬體量化後格點重合時，擴大範圍或減少點數，不靜默減點。
+
+一般 T1 的兩種格點都保存同發 IQ 總和，`result.stats.readout` 按名稱讀取發數、平均與矩。固定 tone T1 共用 `T1Result`，但只取平均。掃 tone T1 多存 gain 座標。舊檔或 workflow 若只取平均，不補 shot 統計。
 
 ## Raman 與 STIRAP
 
@@ -136,4 +142,7 @@ AllXY、LenRabi 與固定設定 ZigZag 的新 Native 檔保存同一批 shots �
 ZigZag 的固定設定、頻率掃描與 gain 掃描使用不同 tag。三者的重複次數都從零開始。兩種掃描只取得平均 IQ；頻率盤上存 Hz、分析使用 MHz，gain 在盤上與分析皆用 a.u.。座標、舊檔與匯出契約見[脈衝控制的 Native 格式](../../../docs/storage-format-history/2026-12-29-twotone-control-native-v4.md)。
 
 T2Echo／T2Ramsey 的 Form 使用具名 Input；adapter.run 將頂層 detune_ratio 轉成要求的 `cfg.detune`，並回傳同次 cfg／Result 的 RunRecord。Analysis 回傳 scalar 與 core fit_quality，並發布具名 fit。Ramsey 的操作員摘要從該次 cfg 讀 Reps × Rounds，從 Result 讀實際 detune。Ramsey q_f writeback 必須具有來源 cfg、實際 detune 與已提交的 fringe fit；canonical load 缺實際 detune 時省略此摘要行，寫回只提 t2r。
+
+T1、T2Echo、T2Ramsey、CPMG 和帶 tone 的兩種 T1 都由 `RUN_SPEC` 寫 Native major 4，並沿用 major 3 的讀取宣告。T2Echo 和 T2Ramsey 從同一批 IQ 總和算平均與 shot SEM。硬體量化後的 detune 在 Result 用 MHz，Native 用 Hz；未知與已知為零分開。各入口的[座標、單位與匯出選集](../../../docs/storage-format-history/2026-12-29-twotone-coherence-native-v4.md)依量測分開宣告。
+
 CKP 的 run 配對 cfg 與純 Result 為 RunRecord，兩張 measurement 熱圖分別呈現 ground／excited。FIT 只提交 chi／kappa／res_freq scalar與具名 fit 圖，保留 chi／rf_w／readout_f writeback。

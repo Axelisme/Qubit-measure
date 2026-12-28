@@ -93,7 +93,7 @@ def _run_t1_linear(cfg: T1Cfg, *, context: RunContext, retry: int) -> T1Result:
                 ),
             ),
         )
-    return T1Result(times=lengths, signals=signals.array)
+    return T1Result(times=lengths, average=signals.array)
 
 
 def _run_t1_decay(cfg: T1Cfg, *, context: RunContext, retry: int) -> T1Result:
@@ -137,7 +137,7 @@ def _run_t1_decay(cfg: T1Cfg, *, context: RunContext, retry: int) -> T1Result:
                 ),
             ),
         )
-    return T1Result(times=lengths, signals=signals.array)
+    return T1Result(times=lengths, average=signals.array)
 
 
 def run_t2echo(cfg: T2EchoCfg, *, context: RunContext, retry: int) -> T2EchoResult:
@@ -226,6 +226,6 @@ def run_t2echo(cfg: T2EchoCfg, *, context: RunContext, retry: int) -> T2EchoResu
     # Keep measured IQ separate from fitted coherence times and fringe frequency.
     return T2EchoResult(
         times=lengths,
-        signals=signals_buffer.array,
+        average=signals_buffer.array,
         true_activate_detune=true_detune if np.isfinite(true_detune) else None,
     )

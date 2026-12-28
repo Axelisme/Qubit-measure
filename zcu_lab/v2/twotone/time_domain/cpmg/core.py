@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Annotated, Any, ClassVar
@@ -17,11 +17,14 @@ from qick import QickConfig
 from scipy.ndimage import gaussian_filter1d
 from zcu_tools.analysis.fitting import fit_decay, fit_decay_fringe
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import LabberPayload
+from zcu_tools.datafile import Variable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -49,16 +52,27 @@ from zcu_tools.utils.process import rotate2real
 
 
 @dataclass(frozen=True)
-class CPMG_Result:
+class CPMG_Result(BaseResult):
     """Mean complex IQ for each pi-pulse count and total evolution time.
 
     ns lists pi-pulse counts. delays holds each count's quantized time grid in
-    us; signals has the same (count, time index) shape. IQ is not population.
+    us; signals and requested_delays use the same (count, time index) shape.
+    Requested times in us are absent in historical files. IQ is not population.
     """
 
-    ns: NDArray[np.int64]
-    delays: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    ns: Annotated[NDArray[np.int64], DataMeta("Number of Pi", unit="count")]
+    delays: Annotated[
+        NDArray[np.float64],
+        DataMeta("Actual time", dims=("Number of Pi", "Time point"), unit="us"),
+    ]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("Signal", dims=("Number of Pi", "Time point"), unit="a.u."),
+    ]
+    requested_delays: Annotated[
+        NDArray[np.float64] | None,
+        DataMeta("Requested time", dims=("Number of Pi", "Time point"), unit="us"),
+    ] = None
 
 
 @validated_dataclass(frozen=True)
@@ -190,12 +204,6 @@ def _summarize_t2(
 
 CPMG_LENGTHS_VARIABLE = "lengths"
 CPMG_SIGNALS_VARIABLE = "signals"
-CPMG_GROUPED_VARIABLES = (CPMG_LENGTHS_VARIABLE, CPMG_SIGNALS_VARIABLE)
-
-
-def cpmg_result_to_grouped_payloads(result: CPMG_Result) -> dict[str, LabberPayload]:
-    """Map CPMG count and time arrays to the declared grouped storage payloads."""
-    return CPMG_GROUPED_AXES_SPEC.payloads_from_result(result)
 
 
 def _validate_cpmg_arrays(
@@ -250,7 +258,7 @@ _CPMG_VARIABLE_AXES = (
         label="Number of Pi", unit="a.u.", field_name="ns", dtype=np.int64
     ),
 )
-CPMG_GROUPED_AXES_SPEC = GroupedAxesSpec(
+_CPMG_NATIVE_V3 = GroupedAxesSpec(
     variables=(
         VariableSpec(
             variable=CPMG_LENGTHS_VARIABLE,
@@ -281,6 +289,16 @@ CPMG_GROUPED_AXES_SPEC = GroupedAxesSpec(
     result_builder=_build_cpmg_result,
     result_validator=_validate_cpmg_result,
 )
+
+
+def _labber_curves(result: CPMG_Result) -> Mapping[str, Variable]:
+    # Labber retains the historical index grid and the two selected channels.
+    return {
+        str(variable.data_variable): variable.variable_from_result(
+            result, context="CPMG Labber"
+        )
+        for variable in _CPMG_NATIVE_V3.variables
+    }
 
 
 def _prepare_delays(
@@ -497,7 +515,14 @@ def _plot_coherence(
 
 
 class CPMG_Exp(Experiment[CPMG_Result, CPMG_Cfg]):
-    AXES_SPEC: ClassVar[GroupedAxesSpec[CPMG_Result, CPMG_Cfg]] = CPMG_GROUPED_AXES_SPEC
+    RUN_SPEC: ClassVar[RunSpec[CPMG_Result, CPMG_Cfg]] = RunSpec(
+        result_type=CPMG_Result,
+        cfg_type=CPMG_Cfg,
+        cfg_schema_version="4.0",
+        tag="twotone/ge/cpmg",
+        labber_builder=_labber_curves,
+        native_v3=_CPMG_NATIVE_V3,
+    )
 
     Options: ClassVar[type[CPMGAnalyzeOptions]] = CPMGAnalyzeOptions
 
@@ -533,7 +558,7 @@ class CPMG_Exp(Experiment[CPMG_Result, CPMG_Cfg]):
         times = np.array(cfg.count, dtype=np.int64)
 
         windows, lengths = _prepare_delays(cfg, times, soccfg)
-        length_idxs = np.arange(windows[0].expts, dtype=np.int64)
+        requested_delays = np.stack([sweep2array(window) for window in windows])
 
         # 2. Track mean IQ and the SNR used to stop averaging each decay curve.
         current_snr = 0.0
@@ -545,7 +570,7 @@ class CPMG_Exp(Experiment[CPMG_Result, CPMG_Cfg]):
 
         update = _live_plot(context.plots, times, lengths)
         signals_buffer = SignalBuffer(
-            (len(times), len(length_idxs)),
+            lengths.shape,
             on_update=lambda data: update_viewer(data),
         )
         # 3. Measure refocused coherence versus evolution time for each pi-pulse count.
@@ -622,6 +647,7 @@ class CPMG_Exp(Experiment[CPMG_Result, CPMG_Cfg]):
             ns=times,
             delays=lengths,
             signals=signals_buffer.array,
+            requested_delays=requested_delays,
         )
 
     def analyze(

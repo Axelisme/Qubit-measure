@@ -4,7 +4,9 @@
 
 `twotone/ro_optimize/auto` 改用共用搜尋。Native tag 仍是 `twotone/ge/ro_optimize/auto`，`cfg_schema_version` 從 `3.0` 升為 `4.0`。cfg 用連續範圍、初始設定、κ、Reps、輪數上限與確認次數，不再用候選數、種子、Rounds 或 skew penalty。
 
-## 新檔保存什麼
+本頁記錄當時的 Native major 3 格式。新 Run 見[讀出最佳化的 Native major 4 格式](2026-12-29-twotone-ro-optimization-native-v4.md)。
+
+## Major 3 保存什麼
 
 | Native 變數 | 內容 |
 | --- | --- |

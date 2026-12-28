@@ -20,13 +20,11 @@ from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_as_signal, snr_checker
 from zcu_tools.program.v2 import (
-    IQ,
     Pulse,
     Readout,
     Reset,
     TimelineBuilder,
     TimelineProgramV2,
-    shot_sums,
     sweep2param,
 )
 from zcu_tools.program.v2.read_axes import product_sums
@@ -41,6 +39,7 @@ from zcu_lab.v2.twotone.rabi.amp_rabi.core import (
     rabi_contrast_with_sem,
 )
 from zcu_lab.v2.twotone.rabi.len_rabi.core import LenRabiCfg, LenRabiResult
+from zcu_lab.v2.twotone.ro_optimize._stats import ReadoutStats
 from zcu_lab.v2.twotone.ro_optimize.freq_gain.core import FreqGainCfg, FreqGainResult
 
 
@@ -374,7 +373,7 @@ def run_freq_gain(
         {"soccfg": soccfg, "gen_ch": cfg.readout.gen_ch},
     )
 
-    # Retain one separation score per frequency/gain pair.
+    # Display the separation score, but retain its cubic IQ statistics.
     fig, ax = context.plots.subplots(num="measurement")
     ax.set(xlabel="Frequency (MHz)", ylabel="Gain (a.u.)")
     formatter = ScalarFormatter(useMathText=True)
@@ -384,18 +383,19 @@ def run_freq_gain(
     heatmap = live_heatmap(ax)
 
     @context.plots.on_plot_thread
-    def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
-        return heatmap.set(freqs, gains, np.abs(data))
+    def update(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
+        score = snr_as_signal(sums, skew_penalty=cfg.skew_penalty)
+        return heatmap.set(freqs, gains, np.abs(score))
 
     fig.show()
-    signals_buffer = SignalBuffer(
-        (len(freqs), len(gains)),
+    moments = SignalBuffer(
+        (2, len(freqs), len(gains), 10),
         dtype=np.float64,
         on_update=update,
     )
 
     # Compare pulse-off/on branches while sweeping both readout knobs in hardware.
-    with Schedule(signals_buffer, scope=context.scope) as sched:
+    with Schedule(moments, scope=context.scope) as sched:
         freq_sweep = cfg.freq
         freq_param = sweep2param("freq", freq_sweep)
         cfg.readout.set_param("freq", freq_param)
@@ -421,18 +421,11 @@ def run_freq_gain(
             sched,
             program,
             soc,
-            reducer=shot_sums(program, [IQ("readout", order=3)]),
+            reducer=product_sums(program, ReadoutStats.axes),
             rounds=cfg.rounds,
-            options=RunOptions(
-                retry=retry,
-                converter=lambda sums: snr_as_signal(
-                    sums,
-                    skew_penalty=cfg.skew_penalty,
-                ),
-            ),
+            options=RunOptions(retry=retry),
         )
 
-    # Return the moment-derived score; raw shots and IQ moments are not retained.
-    signals = signals_buffer.array
-
-    return FreqGainResult(freqs, gains, signals)
+    return FreqGainResult(
+        freqs, gains, stats=ReadoutStats(moments.array), skew_penalty=cfg.skew_penalty
+    )

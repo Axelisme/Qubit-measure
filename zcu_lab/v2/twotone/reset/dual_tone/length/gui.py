@@ -51,7 +51,7 @@ def _summary_lines(source: RunRecord[LengthCfg, LengthResult]) -> tuple[str, ...
 
 
 DEFINITION = Adapter(
-    spec=LengthExp.AXES_SPEC,
+    spec=LengthExp.RUN_SPEC,
     make_form=_DualToneLength_make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

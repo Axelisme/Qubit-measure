@@ -9,7 +9,15 @@ from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.datafile import variable_from_array
+from zcu_tools.experiment import (
+    AxesSpec,
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -40,10 +48,22 @@ _COLOR_LABEL = "|Mean IQ − median IQ| (a.u.)"
 
 
 @dataclass(frozen=True)
-class FreqResult:
-    freqs1: NDArray[np.float64]
-    freqs2: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+class FreqResult(BaseResult):
+    """Reset carrier frequencies in MHz and mean IQ indexed by tone 1, then tone 2."""
+
+    freqs1: Annotated[NDArray[np.float64], DataMeta("Frequency1", unit="MHz")]
+    freqs2: Annotated[NDArray[np.float64], DataMeta("Frequency2", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta(
+            "Signal",
+            dims=(
+                "Frequency1",
+                "Frequency2",
+            ),
+            unit="a.u.",
+        ),
+    ]
 
 
 @pydantic_dataclass(frozen=True)
@@ -145,19 +165,25 @@ class FreqCfg(ConfigBase):
 class FreqExp(Experiment[FreqResult, FreqCfg]):
     Options: ClassVar[type[FreqAnalyzeOptions]] = FreqAnalyzeOptions
 
-    # signals memory layout is (Nfreq1, Nfreq2) = (outer, inner); native save/load
-    # expect z == (outer, inner) == reversed(axes lengths), so axes order is
-    # (freqs2 inner, freqs1 outer). both axes store MHz on disk (disk Hz).
-    AXES_SPEC: ClassVar[AxesSpec[FreqResult, FreqCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs2", label="Frequency2", unit="Hz", scale=1e6),
-            AxesSpec.Axis("freqs1", label="Frequency1", unit="Hz", scale=1e6),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[FreqResult, FreqCfg]] = RunSpec(
+        tag="twotone/reset/dual_tone/freq",
         result_type=FreqResult,
         cfg_type=FreqCfg,
         cfg_schema_version="3.0",
-        tag="twotone/reset/dual_tone/freq",
+        labber_builder=lambda result: {
+            "data": variable_from_array(result.save(), "Signal")
+        },
+        native_v3=AxesSpec(
+            axes=(
+                AxesSpec.Axis("freqs2", label="Frequency2", unit="Hz", scale=1e6),
+                AxesSpec.Axis("freqs1", label="Frequency1", unit="Hz", scale=1e6),
+            ),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+            result_type=FreqResult,
+            cfg_type=FreqCfg,
+            cfg_schema_version="3.0",
+            tag="twotone/reset/dual_tone/freq",
+        ),
     )
 
     def run(self, cfg: FreqCfg, *, context: RunContext) -> FreqResult:

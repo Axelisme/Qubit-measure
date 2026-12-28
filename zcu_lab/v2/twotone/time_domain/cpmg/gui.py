@@ -58,7 +58,7 @@ def _summary_lines(source: CPMGRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=CPMG_Exp.AXES_SPEC,
+    spec=CPMG_Exp.RUN_SPEC,
     make_form=_CPMG_make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

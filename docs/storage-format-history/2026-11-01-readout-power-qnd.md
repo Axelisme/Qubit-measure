@@ -12,6 +12,8 @@ The new cfg drops skew penalty and adds a wait in us. Analysis drops smoothing, 
 
 ## Second-order IQ sums (2026-11-03)
 
+This layout is Native major 3. New runs use [named arrays in Native major 4](2026-12-29-twotone-ro-optimization-native-v4.md) and retain the same moment order.
+
 Commit `90b7c640a` changed `sums` to float64 `(Ngain, 8, 6, 6)` in Gain, Branch, R1 features, R2 features order. Each feature axis stores coordinates 0 through 5 for `1, I, Q, I², IQ, Q²`. The branch numbering and gain unit stayed the same. The experiment tag and cfg schema version stayed the same, so identify the layouts by the axes, not by the tag alone.
 
 The new loader expects four axes and rejects the earlier six-axis paired-moment layout. To inspect those earlier files, use the matching reader from before `90b7c640a`. Keep the original files unchanged.

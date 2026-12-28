@@ -98,7 +98,7 @@ def run_t2ramsey(
     )
     return T2RamseyResult(
         times=times,
-        signals=buffer.array,
+        average=buffer.array,
         true_activate_detune=true_detune if np.isfinite(true_detune) else None,
     )
 

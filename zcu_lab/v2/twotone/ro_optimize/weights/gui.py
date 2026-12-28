@@ -111,7 +111,7 @@ def _writeback(
 
 
 DEFINITION = Adapter(
-    spec=GELookbackExp.AXES_SPEC,
+    spec=GELookbackExp.RUN_SPEC,
     make_form=make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),
