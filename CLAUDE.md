@@ -86,7 +86,9 @@ Worktree 只隔離檔案。ZCU／儀器、GUI subprocess 與固定 port 仍是�
 1. 執行 targeted tests 與 affected type and lint checks。
 2. 執行 `tools/gate.py --base <ref>`。它會先改寫受影響檔案的 import 排序與格式。
 3. Formatter 若改變程式碼，重跑受影響的 tests、type checks 與 lint checks。
-4. 依風險執行 broader Pyright 與 parallel pytest，見 [重計算執行器](tools/README.md#重計算執行器)。全樹型別和 baseline 比較，既有錯誤照實列出即可。
+4. 依風險擴大 Pyright 與 pytest 選集，見[重計算執行器](tools/README.md#重計算執行器)。全樹型別和 baseline 比較，既有錯誤照實列出即可。
+   影響明確、可直接驗收的局部呈現改動，即使走 task-flow 落地，也省略全樹 Pyright 和全樹 pytest。
+   涉及數值計算、公開介面、跨模組依賴或影響不明時不適用。保留受影響的檢查、專案 gate、文件處置、適用的行為驗收與獨立審查。
 5. 改動 tracked 程式碼時，執行 `tools/doc_relations.py <base>`，依 [文件之間的關聯](docs/documentation.md#文件之間的關聯) 給每一筆處置。
 6. 執行 `git diff --check`。
 
