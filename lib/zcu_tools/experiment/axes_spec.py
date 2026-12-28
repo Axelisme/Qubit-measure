@@ -167,7 +167,7 @@ class AxesSpec(Generic[T_Result, T_Config]):
     run_values_version: int = field(default=1, kw_only=True)
 
     def __post_init__(self) -> None:
-        _validate_cfg_schema_version(self.cfg_schema_version)
+        validate_cfg_schema_version(self.cfg_schema_version)
         # Fast-Fail at declaration time: the spec must reference real Result fields.
         result_type = self.result_type
         if not is_dataclass(result_type):
@@ -560,7 +560,7 @@ class GroupedAxesSpec(Generic[T_Result, T_Config]):
     run_values_version: int = field(default=1, kw_only=True)
 
     def __post_init__(self) -> None:
-        _validate_cfg_schema_version(self.cfg_schema_version)
+        validate_cfg_schema_version(self.cfg_schema_version)
         if self.labber_layout not in {"common", "independent"}:
             raise ValueError("labber_layout must be common or independent")
         if not any(variable.required for variable in self.variables):
@@ -639,7 +639,8 @@ class GroupedAxesSpec(Generic[T_Result, T_Config]):
         }
 
 
-def _validate_cfg_schema_version(version: str) -> None:
+def validate_cfg_schema_version(version: str) -> None:
+    """Raise ValueError unless a cfg version uses ASCII major.minor notation."""
     if re.fullmatch(r"[0-9]+\.[0-9]+", version) is None:
         raise ValueError(f"cfg_schema_version must be major.minor, got {version!r}")
 

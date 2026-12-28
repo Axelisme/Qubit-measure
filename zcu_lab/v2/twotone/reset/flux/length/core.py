@@ -46,6 +46,7 @@ from zcu_lab.v2.twotone.reset._iq import (
     average_without_sums,
     reset_labber_signal,
     reset_mean,
+    validate_flux_switches,
 )
 from zcu_lab.v2.twotone.reset._projection import principal_iq_direction
 from zcu_lab.v2.twotone.reset.flux._diagnostics import (
@@ -82,10 +83,7 @@ class LengthResult(BaseResult):
     after_pi: Annotated[tuple[int, ...], DataMeta("After reset pi")] = (0, 1)
 
     def __post_init__(self) -> None:
-        if self.before_pi != (0, 1):
-            raise ValueError("Unexpected Before reset pi coordinates")
-        if self.after_pi != (0, 1):
-            raise ValueError("Unexpected After reset pi coordinates")
+        validate_flux_switches(self.before_pi, self.after_pi)
         if self.stats is None or self.average is not None:
             reset_mean(self.stats, self.average)
 
