@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 from scipy.signal import savgol_filter
 
 from zcu_tools.experiment.acquisition_facts import StopDecision
-from zcu_tools.program.v2.read_axes import CubicIQMoments, split_cubic_sums
+from zcu_tools.program.v2.read_axes import IQStats
 
 DEFAULT_SKEW_PENALTY = 0.0
 
@@ -102,10 +102,10 @@ def calc_snr(
 
 
 def _central_moments(
-    moments: CubicIQMoments,
+    iq: IQStats,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
-    count, mean = moments.counts, moments.first
-    second, third = moments.second, moments.third
+    count, mean = iq.count, iq.moment1
+    second, third = iq.moment2, iq.moment3
 
     # Use sample covariance (zero for a single shot) and population third moment.
     cov = second - mean[..., :, None] * mean[..., None, :]
@@ -141,11 +141,11 @@ def snr_as_signal(
 
     Raise ValueError for an invalid sums shape, state axis or negative penalty.
     """
-    if sums.ndim < 2:
+    if sums.ndim < 2 or sums.shape[-1] != 10:
         raise ValueError(
             f"Expected cubic IQ sums with final axis length 10, got {sums.shape}"
         )
-    moments = split_cubic_sums(sums)
+    iq = IQStats(sums)
     if ge_axis < 0:
         ge_axis += sums.ndim
     if not 0 <= ge_axis < sums.ndim - 1:
@@ -154,7 +154,7 @@ def snr_as_signal(
         raise ValueError(
             f"Expected state axis length 2, got shape {sums.shape} with ge_axis={ge_axis}"
         )
-    mean, cov, third = _central_moments(moments)
+    mean, cov, third = _central_moments(iq)
     return np.asarray(
         calc_snr(mean, cov, third, ge_axis=ge_axis, skew_penalty=skew_penalty)
     )

@@ -34,7 +34,7 @@ status: accepted
 
 #### 能推導的誤差棒都畫
 
-**規則。** 一維逐點資料，包括一維頻譜，畫同批取數可估的標準誤；能用同批變異一階傳遞也畫。Live 有可用統計量就畫，便於判斷是否早停。只存平均的實驗在家族修正時新增二階矩，但不移除原先欄位；只有平均的舊檔仍照原契約讀取，不補算棒。唯一例外是 One-tone 窄掃，依 [ADR-0063 的舊檔處置](0063-persistence-ownership.md#歷史-load-與-cfg-版本)改存總和、離線讀舊平均。擬合參數用當次擬合的共變異，不以輪間散布代替點平均標準誤。IQ 散點和二維圖不套逐點棒，score 不當成逐發平均。必要統計量缺失或估計非有限就只去掉相應的棒，不借其他批次填補。讀出校正後的同一維資料，圖與 fit 使用同一個未截斷估計；傳遞抽樣誤差時視校正矩陣為已知。
+**規則。** 一維逐點資料，包括一維頻譜，畫同批取數可估的標準誤；能用同批變異一階傳遞也畫。Live 有可用統計量就畫，便於判斷是否早停。只存平均的實驗在家族修正時新增二階矩，但不移除原先欄位；只有平均的舊檔仍照原契約讀取，不補算棒。One-tone 窄掃與 [TwoTone Gain Amp Rabi](../storage-format-history/2026-12-29-gain-amp-rabi.md) 是例外：兩者改存總和，舊平均檔離線讀取。Gain Amp Rabi 的例外也涵蓋校準 workflow；一般 Load 不讀其舊 Native，Labber 仍輸出一條由總和推導的平均 IQ 曲線。擬合參數用當次擬合的共變異，不以輪間散布代替點平均標準誤。IQ 散點和二維圖不套逐點棒，score 不當成逐發平均。必要統計量缺失或估計非有限就只去掉相應的棒，不借其他批次填補。讀出校正後的同一維資料，圖與 fit 使用同一個未截斷估計；傳遞抽樣誤差時視校正矩陣為已知。
 
 **依據。** 使用者 2026-12-27 裁定窄掃從同一份總和還原平均與協方差，不另存平均。使用者 2026-11-22 選點平均的 shot SEM，並以全面套用取消一維頻譜的例外。使用者 2026-11-23 裁定納入可推導的一階誤差傳遞；先用已有統計量，不為補反演棒改取數或持久化。見[連線與頻譜](../discussions/2026-11-22-data-point-lines.md)、[一維反演量](../discussions/2026-11-23-inverted-error-bars-and-figure-facts.md)、[第一層誤差棒的代裁細節](../discussions/2026-11-23-errorbars-tier1-saved-stats.md)及 [MIST live 的誤差棒](../discussions/2026-11-23-mist-trace-propagated-sem.md)。估計器在 [analysis〈逐點 shot SEM〉](../../lib/zcu_tools/analysis/README.md#逐點-shot-sem)，跨 seed 的 RB 標準差是另一個量，見 [ADR-0085](0085-numerical-fitting-owners.md#rb-圖上的-seed-間標準差)〈RB 圖上的 seed 間標準差〉。
 

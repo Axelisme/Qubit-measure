@@ -58,7 +58,7 @@ def run(cfg: FluxCfg, *, context: RunContext) -> RunRecord[FluxCfg, FluxResult]:
 
 
 DEFINITION = Adapter(
-    spec=FluxExp.AXES_SPEC,
+    spec=FluxExp.RUN_SPEC,
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

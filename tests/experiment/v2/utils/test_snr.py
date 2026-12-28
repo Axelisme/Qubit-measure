@@ -120,6 +120,24 @@ def test_snr_from_cubic_sums_projects_covariance_and_skew(penalty: float) -> Non
     )
 
 
+def test_cubic_score_uses_each_state_count_and_keeps_unmeasured_points_nan() -> None:
+    # g shots at t=(-1, 0, 1), e at t=(1, 3). Q=0 for both states.
+    measured = np.array(
+        [[3, 0, 0, 2, 0, 0, 0, 0, 0, 0], [2, 4, 0, 10, 0, 0, 28, 0, 0, 0]],
+        dtype=np.float64,
+    )
+    missing_g = measured.copy()
+    missing_g[0] = np.nan
+    empty_e = measured.copy()
+    empty_e[1] = 0.0
+    sums = np.stack([measured, missing_g, empty_e], axis=1)
+
+    # The state means differ by 2, with sample variances 1 and 2.
+    np.testing.assert_allclose(
+        snr_as_signal(sums, skew_penalty=0), [2 / np.sqrt(1.5), np.nan, np.nan]
+    )
+
+
 def _symmetric_readout_sums(
     separation: NDArray[np.float64], *, ge_axis: int = 0
 ) -> NDArray[np.float64]:

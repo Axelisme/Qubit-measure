@@ -10,7 +10,7 @@ from matplotlib.artist import Artist
 from matplotlib.figure import Figure
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -24,12 +24,15 @@ from zcu_lab.v2.support.device import set_flux
 
 
 @dataclass(frozen=True)
-class OneToneFluxResult:
+class OneToneFluxResult(BaseResult):
     """Flux device values, readout MHz, and complex IQ [flux, frequency]."""
 
-    fluxes: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    fluxes: Annotated[NDArray[np.float64], DataMeta("JPA Flux value", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Readout frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("JPA Flux value", "Readout frequency"), unit="a.u."),
+    ]
 
 
 class OneToneFluxCfg(ConfigBase):
@@ -153,20 +156,30 @@ def _survey_plot(
     return fig, draw
 
 
+_NATIVE_V3 = AxesSpec(
+    axes=(
+        AxesSpec.Axis("freqs", label="Readout frequency", unit="Hz", scale=1e6),
+        AxesSpec.Axis("fluxes", label="JPA Flux value", unit="a.u."),
+    ),
+    z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    result_type=OneToneFluxResult,
+    cfg_type=OneToneFluxCfg,
+    tag="jpa/flux_onetone",
+    cfg_schema_version="3.0",
+)
+
+
 class OneToneFluxExp(Experiment[OneToneFluxResult, OneToneFluxCfg]):
     # Axes are declared inner-first (ADR-0063): inner (fastest-varying) axis is
     # freqs (stored as Hz on disk, MHz in memory); outer axis is jpa flux (a.u.).
     # signals.shape == (len(fluxes), len(freqs)); non-square sweeps round-trip.
-    AXES_SPEC: ClassVar[AxesSpec[OneToneFluxResult, OneToneFluxCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs", label="Readout frequency", unit="Hz", scale=1e6),
-            AxesSpec.Axis("fluxes", label="JPA Flux value", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[OneToneFluxResult, OneToneFluxCfg]] = RunSpec(
+        tag=_NATIVE_V3.tag,
         result_type=OneToneFluxResult,
         cfg_type=OneToneFluxCfg,
-        tag="jpa/flux_onetone",
-        cfg_schema_version="3.0",
+        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        labber_variables=("data",),
+        native_v3=_NATIVE_V3,
     )
 
     def run(self, cfg: OneToneFluxCfg, *, context: RunContext) -> OneToneFluxResult:

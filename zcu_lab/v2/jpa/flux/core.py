@@ -11,7 +11,14 @@ from numpy.typing import NDArray
 from pydantic import Field
 from scipy.ndimage import gaussian_filter1d
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.experiment import (
+    AxesSpec,
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import (
@@ -30,19 +37,21 @@ from zcu_tools.program.v2 import (
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
 )
+from zcu_tools.program.v2.read_axes import product_sums
 
 from zcu_lab.v2.support import live_line
 from zcu_lab.v2.support.device import set_flux
 
 
 @dataclass(frozen=True)
-class FluxResult:
+class FluxResult(BaseResult):
     """JPA flux device values and moment-based GE SNR at each value."""
 
-    fluxes: NDArray[np.float64]
-    signals: NDArray[np.float64]
+    fluxes: Annotated[NDArray[np.float64], DataMeta("JPA Flux value", unit="a.u.")]
+    signals: Annotated[
+        NDArray[np.float64], DataMeta("data", dims=("JPA Flux value",), unit="a.u.")
+    ]
 
 
 @dataclass(frozen=True)
@@ -129,15 +138,25 @@ class FluxCfg(ConfigBase):
     ]
 
 
+_NATIVE_V3 = AxesSpec(
+    axes=(AxesSpec.Axis("fluxes", label="JPA Flux value", unit="a.u."),),
+    z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.float64),
+    result_type=FluxResult,
+    cfg_type=FluxCfg,
+    tag="jpa/flux",
+    cfg_schema_version="3.0",
+)
+
+
 class FluxExp(Experiment[FluxResult, FluxCfg]):
     # jpa_flux stored as-is (a.u.) on disk -> scale=IDENTITY; signals are float64
-    AXES_SPEC: ClassVar[AxesSpec[FluxResult, FluxCfg]] = AxesSpec(
-        axes=(AxesSpec.Axis("fluxes", label="JPA Flux value", unit="a.u."),),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.float64),
+    RUN_SPEC: ClassVar[RunSpec[FluxResult, FluxCfg]] = RunSpec(
+        tag=_NATIVE_V3.tag,
         result_type=FluxResult,
         cfg_type=FluxCfg,
-        tag="jpa/flux",
-        cfg_schema_version="3.0",
+        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        labber_variables=("data",),
+        native_v3=_NATIVE_V3,
     )
 
     def run(self, cfg: FluxCfg, *, context: RunContext) -> FluxResult:
@@ -230,7 +249,7 @@ class FluxExp(Experiment[FluxResult, FluxCfg]):
                     step,
                     prog,
                     soc,
-                    reducer=shot_sums(prog, [IQ("readout", order=3)]),
+                    reducer=product_sums(prog, (IQ("readout", order=3),)),
                     options=RunOptions(converter=score),
                     rounds=cfg.rounds,
                 )
@@ -245,20 +264,31 @@ class FluxExp(Experiment[FluxResult, FluxCfg]):
     ) -> FluxAnalysis:
         """Select the sampled flux with peak Gaussian-smoothed SNR.
 
-        Smooth ``source.result.signals`` with sigma=1 sample, plot its
-        magnitude, and return the peak's device value without conversion.
-        ``options`` is None; this is a smoothed peak, not a model fit.
+        Smooth at the original sample spacing with sigma=1, excluding missing
+        points from the weights and from peak selection. Return the measured
+        peak's device value without conversion. Raise ValueError if no finite
+        sample is available. ``options`` is None; this is not a model fit.
         """
         # 1. Choose the sampled bias at peak SNR after one-sample Gaussian smoothing.
         del options
         result = source.result
 
         jpa_fluxs = result.fluxes
-        signals = result.signals
-        signals = gaussian_filter1d(signals, sigma=1)
-        snrs = np.abs(signals)
+        valid = np.isfinite(result.signals) & np.isfinite(jpa_fluxs)
+        if not valid.any():
+            raise ValueError("JPA flux analysis requires a finite measured sample")
+        measured = np.where(valid, result.signals, np.nan)
+        if valid.all():
+            smoothed = gaussian_filter1d(measured, sigma=1)
+        else:
+            weighted = gaussian_filter1d(np.where(valid, measured, 0.0), sigma=1)
+            weights = gaussian_filter1d(valid.astype(np.float64), sigma=1)
+            smoothed = np.divide(
+                weighted, weights, out=np.full_like(measured, np.nan), where=valid
+            )
+        snrs = np.abs(smoothed)
 
-        max_idx = np.argmax(snrs)
+        max_idx = np.nanargmax(snrs)
         best_jpa_flux = jpa_fluxs[max_idx]
 
         # 2. Mark the selected bias on the smoothed SNR trace.
@@ -273,7 +303,7 @@ class FluxExp(Experiment[FluxResult, FluxCfg]):
         ax.ticklabel_format(axis="x", style="plain", useOffset=False)
         ax.plot(
             jpa_fluxs,
-            np.abs(result.signals),
+            np.abs(measured),
             "o-",
             color="C0",
             markersize=4,

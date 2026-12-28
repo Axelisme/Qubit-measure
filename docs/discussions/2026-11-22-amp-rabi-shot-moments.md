@@ -17,6 +17,8 @@ basis:
 
 # Amp Rabi 的 shot moments
 
+本文記錄當時的 major 3 設計。現行保存與舊檔處置見 [Gain Amp Rabi 存檔歷程](../storage-format-history/2026-12-29-gain-amp-rabi.md)。
+
 ## 結論
 
 傳統 Amp Rabi 保留原 complex IQ 平均，以同一批保留且已校正的 shots 算六矩。Native 同一份 grouped spec 必須有 `data`，`iq_moments` 可選；Labber 明選 `data`，維持單 log。Experiment 先驗所有要保存的 native 變數，再選 Labber 子集。

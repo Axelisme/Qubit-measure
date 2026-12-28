@@ -64,10 +64,11 @@ def analyze_amp_rabi(result: AmpRabiResult) -> AmpFit | Failed:
     windows that do not include zero gain. Nonfinite IQ or expected fit failure
     returns Failed; structural errors propagate. No saving or acceptance occurs.
     """
-    failure = validate_fit_trace(result.amps, result.signals)
+    mean = result.stats.iq.mean
+    failure = validate_fit_trace(result.amps, mean)
     if failure is not None:
         return failure
-    observed = rabi_signal2real(result.signals)
+    observed = rabi_signal2real(mean)
     fit = fit_or_failed(
         lambda: fit_rabi(result.amps, observed, decay=False, init_phase=None)
     )
@@ -209,7 +210,7 @@ async def calibrate_amp_rabi(
     save_native(
         outcome,
         scope.dir / "amp-rabi.h5",
-        spec=AmpRabiExp.AXES_SPEC,
+        spec=AmpRabiExp.RUN_SPEC,
         snapshot=env.snapshot,
         identity=scope.identity,
         completion="stopped" if outcome.facts.stopped else "complete",
@@ -259,7 +260,7 @@ def _analyze_completed(
         guess.point.index,
         guess.point.flux,
         result.amps,
-        result.signals.real if isinstance(fit, Failed) else fit.observed,
+        result.stats.iq.mean.real if isinstance(fit, Failed) else fit.observed,
     )
     if isinstance(fit, Failed):
         amp = replace(amp, reason=fit.reason)
