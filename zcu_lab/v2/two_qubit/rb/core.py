@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from textwrap import fill
-from typing import ClassVar, Self
+from typing import Annotated, ClassVar, Self
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -18,10 +19,13 @@ from qick import QickConfig
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.fitting import FitQuality, IRBFitResult, analyze_irb
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
     ReadoutClassesSpec,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -53,6 +57,7 @@ from zcu_lab.v2.support.paired_rb_scheduling import (
 )
 from zcu_lab.v2.support.paired_rb_sequence import RBArm, make_rb_arms
 
+from .._phase_persistence import phase_labber_variables
 from .._rb import ArmDecay, SequenceReturns, mean_returns
 from .._readout import MuxResetCfg, PairStats, select_pair_tones, unplayed_classes
 
@@ -63,7 +68,7 @@ _ARM_STYLES = (("Reference", "C0", "o"), ("CZ interleaved", "C3", "s"))
 
 
 @dataclass(frozen=True)
-class RBResult:
+class RBResult(BaseResult):
     """Float64 class counts with axes (seed, arm, depth, Qubit1, Qubit2).
 
     depths counts random Cliffords; seeds retains exact random.Random identities.
@@ -73,9 +78,22 @@ class RBResult:
     stays NaN.
     """
 
-    depths: NDArray[np.int64]
-    seeds: NDArray[np.int64]
-    stats: PairStats
+    depths: Annotated[NDArray[np.int64], DataMeta("Clifford depth")]
+    seeds: Annotated[NDArray[np.int64], DataMeta("Seed")]
+    stats: Annotated[
+        PairStats,
+        DataMeta(
+            "Class counts",
+            dims=(
+                "Seed",
+                "Arm",
+                "Clifford depth",
+                "Terminal Qubit1",
+                "Terminal Qubit2",
+            ),
+            unit="count",
+        ),
+    ]
 
 
 @dataclass(frozen=True)
@@ -314,43 +332,51 @@ def _draw_analysis(
     fig.suptitle(f"{title}\n{headline}", fontsize=15)
 
 
+_NATIVE_V3 = GroupedAxesSpec(
+    variables=(
+        VariableSpec(
+            variable="sums",
+            axes=(
+                VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
+                VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
+                VariableAxisSpec(
+                    label="Clifford depth",
+                    unit="",
+                    field_name="depths",
+                    dtype=np.int64,
+                ),
+                VariableAxisSpec(label="Arm", unit="", values=(0, 1), dtype=np.int64),
+                VariableAxisSpec(
+                    label="Seed", unit="", field_name="seeds", dtype=np.int64
+                ),
+            ),
+            z=VariableZSpec(
+                field_name="stats.sums",
+                label="Joint class counts",
+                unit="",
+                dtype=np.float64,
+            ),
+        ),
+    ),
+    result_type=RBResult,
+    cfg_type=RBCfg,
+    run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+    cfg_schema_version="9.1",
+    tag="two_qubit/rb",
+    result_builder=restore_result,
+)
+
+
 class RBExp(Experiment[RBResult, RBCfg]):
     """Compare random Clifford sequences without and with an added CZ."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[RBResult, RBCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                    VariableAxisSpec(
-                        label="Clifford depth",
-                        unit="",
-                        field_name="depths",
-                        dtype=np.int64,
-                    ),
-                    VariableAxisSpec(
-                        label="Arm", unit="", values=(0, 1), dtype=np.int64
-                    ),
-                    VariableAxisSpec(
-                        label="Seed", unit="", field_name="seeds", dtype=np.int64
-                    ),
-                ),
-                z=VariableZSpec(
-                    field_name="stats.sums",
-                    label="Joint class counts",
-                    unit="",
-                    dtype=np.float64,
-                ),
-            ),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[RBResult, RBCfg]] = RunSpec(
+        tag=_NATIVE_V3.tag,
         result_type=RBResult,
         cfg_type=RBCfg,
-        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-        cfg_schema_version="9.1",
-        tag="two_qubit/rb",
-        result_builder=restore_result,
+        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        native_v3=_NATIVE_V3,
+        labber_builder=partial(phase_labber_variables, _NATIVE_V3),
     )
 
     Options = RBOptions

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from textwrap import fill
 from typing import Annotated, ClassVar, TypeAlias
 
@@ -25,10 +26,13 @@ from zcu_tools.analysis.fitting import (
 )
 from zcu_tools.cfg_model import FieldMeta
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
     ReadoutClassesSpec,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -64,6 +68,7 @@ from zcu_lab.v2.support.paired_rb_scheduling import (
 )
 from zcu_lab.v2.support.paired_rb_sequence import RBArm, make_rb_arms
 
+from .._phase_persistence import phase_labber_variables
 from .._rb import ArmDecay, SequenceReturns, mean_returns
 from .._readout import (
     HeraldedPairStats,
@@ -89,7 +94,7 @@ RepsPerMask: TypeAlias = Annotated[
 
 
 @dataclass(frozen=True)
-class RBHeraldedResult:
+class RBHeraldedResult(BaseResult):
     """Raw float64 sums (seed, arm, depth, 4, C1, C2, C1, C2), NaN when unacquired.
 
     depths counts random Cliffords, seeds stores RNG identities, and arm 0/1 is
@@ -100,9 +105,25 @@ class RBHeraldedResult:
     kept; counts are not normalized or filtered.
     """
 
-    depths: NDArray[np.int64]
-    seeds: NDArray[np.int64]
-    stats: HeraldedPairStats
+    depths: Annotated[NDArray[np.int64], DataMeta("Clifford depth")]
+    seeds: Annotated[NDArray[np.int64], DataMeta("Seed")]
+    stats: Annotated[
+        HeraldedPairStats,
+        DataMeta(
+            "Class counts",
+            dims=(
+                "Seed",
+                "Arm",
+                "Clifford depth",
+                "X mask",
+                "Herald Qubit1",
+                "Herald Qubit2",
+                "Terminal Qubit1",
+                "Terminal Qubit2",
+            ),
+            unit="count",
+        ),
+    ]
 
 
 @dataclass(frozen=True)
@@ -437,62 +458,59 @@ def _draw_analysis(
     fig.suptitle(f"{title}\n{headline}", fontsize=15)
 
 
+_NATIVE_V3 = GroupedAxesSpec(
+    variables=(
+        VariableSpec(
+            variable="sums",
+            axes=(
+                VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
+                VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
+                VariableAxisSpec.generated_arange(label="herald_qubit2", unit=""),
+                VariableAxisSpec.generated_arange(label="herald_qubit1", unit=""),
+                VariableAxisSpec(
+                    label="X mask (0=II, 1=IX, 2=XI, 3=XX)",
+                    unit="",
+                    values=(0, 1, 2, 3),
+                    dtype=np.int64,
+                ),
+                VariableAxisSpec(
+                    label="Clifford depth",
+                    unit="",
+                    field_name="depths",
+                    dtype=np.int64,
+                ),
+                VariableAxisSpec(label="Arm", unit="", values=(0, 1), dtype=np.int64),
+                VariableAxisSpec(
+                    label="Seed", unit="", field_name="seeds", dtype=np.int64
+                ),
+            ),
+            z=VariableZSpec(
+                field_name="stats.sums",
+                label="Herald × terminal class counts",
+                unit="",
+                dtype=np.float64,
+            ),
+        ),
+    ),
+    result_type=RBHeraldedResult,
+    cfg_type=RBHeraldedCfg,
+    cfg_schema_version="7.1",
+    tag="two_qubit/rb_heralded",
+    result_builder=restore_result,
+    run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+)
+
+
 class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
     """Compare sequences without and with an added CZ from four starting states."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[RBHeraldedResult, RBHeraldedCfg]] = (
-        GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    variable="sums",
-                    axes=(
-                        VariableAxisSpec.generated_arange(
-                            label="terminal_qubit2", unit=""
-                        ),
-                        VariableAxisSpec.generated_arange(
-                            label="terminal_qubit1", unit=""
-                        ),
-                        VariableAxisSpec.generated_arange(
-                            label="herald_qubit2", unit=""
-                        ),
-                        VariableAxisSpec.generated_arange(
-                            label="herald_qubit1", unit=""
-                        ),
-                        VariableAxisSpec(
-                            label="X mask (0=II, 1=IX, 2=XI, 3=XX)",
-                            unit="",
-                            values=(0, 1, 2, 3),
-                            dtype=np.int64,
-                        ),
-                        VariableAxisSpec(
-                            label="Clifford depth",
-                            unit="",
-                            field_name="depths",
-                            dtype=np.int64,
-                        ),
-                        VariableAxisSpec(
-                            label="Arm", unit="", values=(0, 1), dtype=np.int64
-                        ),
-                        VariableAxisSpec(
-                            label="Seed", unit="", field_name="seeds", dtype=np.int64
-                        ),
-                    ),
-                    z=VariableZSpec(
-                        field_name="stats.sums",
-                        label="Herald × terminal class counts",
-                        unit="",
-                        dtype=np.float64,
-                    ),
-                ),
-            ),
-            result_type=RBHeraldedResult,
-            cfg_type=RBHeraldedCfg,
-            # ADR-0063: Both qubits now accept linear and centroid3 as well as circle.
-            cfg_schema_version="7.1",
-            tag="two_qubit/rb_heralded",
-            result_builder=restore_result,
-            run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-        )
+    RUN_SPEC: ClassVar[RunSpec[RBHeraldedResult, RBHeraldedCfg]] = RunSpec(
+        tag=_NATIVE_V3.tag,
+        result_type=RBHeraldedResult,
+        cfg_type=RBHeraldedCfg,
+        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        native_v3=_NATIVE_V3,
+        labber_builder=partial(phase_labber_variables, _NATIVE_V3),
     )
 
     Options = RBOptions
