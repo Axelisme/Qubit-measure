@@ -2,7 +2,7 @@
 
 import pytest
 from qick.asm_v2 import Macro, Trigger
-from zcu_tools.program.v2 import IQ, TimelineProgramV2, shot_sums
+from zcu_tools.program.v2 import IQ, TimelineProgramV2, product_sums
 from zcu_tools.program.v2.modules import ConstWaveformCfg, PulseReadout
 
 from tests.program._profiles import load_soccfg
@@ -146,4 +146,4 @@ def test_opaque_trigger_is_counted_but_read_label_cannot_resolve_its_index():
     with pytest.raises(
         ValueError, match=r"ADC 0.*compiled 2.*observed 1.*opaque triggers"
     ):
-        shot_sums(prog, [IQ("selected")])
+        product_sums(prog, [IQ("selected")])

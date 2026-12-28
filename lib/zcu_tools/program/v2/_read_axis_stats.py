@@ -77,7 +77,7 @@ class Classify:
     None also selects a mux's only tone; multi-tone mux requires an explicit
     position and lists available tones on error.
     classifier overrides that read's calibration; None selects its cfg calibration.
-    Missing calibration and circle radius raise ValueError at shot_sums construction.
+    Missing calibration and circle radius raise ValueError at product_sums construction.
     Calibration is detached. In a ProductSums subclass the declaration says only
     which read to look at; the classes come with the data.
     """

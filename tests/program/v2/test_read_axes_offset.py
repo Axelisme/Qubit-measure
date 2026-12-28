@@ -2,9 +2,8 @@
 
 import numpy as np
 import pytest
-from zcu_tools.program.v2 import IQ, TimelineBuilder, shot_sums
+from zcu_tools.program.v2 import IQ, TimelineBuilder, product_sums
 from zcu_tools.program.v2.modules import ConstWaveformCfg, PulseReadout
-from zcu_tools.program.v2.read_axes import product_sums
 
 from tests.program._profiles import load_soccfg
 from tests.program._shot_reduction import reduce_round
@@ -29,8 +28,8 @@ def test_pulse_iq_corrects_both_components_by_default_without_mutating_shots() -
     soccfg["readouts"][0]["iq_offset"] = 4.0
     program = compile_modules(soccfg, [pulse_readout()])
     raw_iq = {0: np.array([[[[5.0, 6.0]], [[7.0, 2.0]]]])}
-    corrected = shot_sums(program, (IQ("readout"),))
-    uncorrected = shot_sums(program, (IQ("readout", offset_corrected=False),))
+    corrected = product_sums(program, (IQ("readout"),))
+    uncorrected = product_sums(program, (IQ("readout", offset_corrected=False),))
     # Corrected shots are (1, 2) and (3, -2). The second reduction reuses
     # the same input to verify that subtraction did not modify it.
     np.testing.assert_array_equal(
@@ -67,10 +66,10 @@ def test_single_tone_mux_uses_compiled_pfb_offset(
     assert isinstance(length, int)
     raw = np.array(raw_shots, dtype=np.int64) * length
     monkeypatch.setattr(soc, "poll_data", lambda: [(2, ([raw], {}))])
-    reducer = shot_sums(program, (IQ("readout"),))
+    reducer = product_sums(program, (IQ("readout"),))
     corrected = program.acquire_reduced(soc, reducer=reducer, progress=False)
     np.testing.assert_array_equal(corrected, [2, 4, 0, 10, -4, 8])
-    uncorrected = shot_sums(program, (IQ("readout", offset_corrected=False),))
+    uncorrected = product_sums(program, (IQ("readout", offset_corrected=False),))
     np.testing.assert_array_equal(
         program.acquire_reduced(soc, reducer=uncorrected, progress=False), raw_moments
     )
@@ -108,7 +107,7 @@ def test_joint_tones_use_their_own_configured_pfb_offsets() -> None:
     cfg.tones[0].freq = 0.0
     cfg.tones[1].freq = soccfg["readouts"][second]["f_dds"] / 8
     program = compile_modules(soccfg, [cfg.build("readout")], reps=2)
-    reducer = shot_sums(program, (IQ("readout", tone=1), IQ("readout", tone=0)))
+    reducer = product_sums(program, (IQ("readout", tone=1), IQ("readout", tone=0)))
     raw = {ch: np.zeros((1, 2, 1, 2)) for ch in (first, second)}
     with pytest.raises(RuntimeError, match=f"ADC {second}.*PFB registers"):
         reduce_round(reducer, raw)
@@ -132,7 +131,7 @@ def test_corrected_iq_rejects_unavailable_adc_offset(offset: float | None) -> No
     else:
         adc["iq_offset"] = offset
     program = compile_modules(soccfg, [pulse_readout()])
-    reducer = shot_sums(program, [IQ("readout")])
+    reducer = product_sums(program, [IQ("readout")])
     with pytest.raises(RuntimeError, match="ADC 0.*IQ offset"):
         reduce_round(reducer, {0: np.zeros((1, 1, 1, 2))})
 
@@ -143,7 +142,7 @@ def test_corrected_iq_rejects_edge_counting() -> None:
     # the built fixture because PulseReadout does not expose that native option.
     program.ro_chs[0]["edge_counting"] = True
     with pytest.raises(ValueError, match="edge counting"):
-        shot_sums(program, (IQ("readout", offset_corrected=True),))
+        product_sums(program, (IQ("readout", offset_corrected=True),))
 
 
 def test_corrected_iq_rejects_registered_shot_masks() -> None:
@@ -154,4 +153,4 @@ def test_corrected_iq_rejects_registered_shot_masks() -> None:
     builder.emit(readout, tag="data")
     builder.register_shot_mask_source({0: [0]}, lambda iq: iq[0][..., 0, 0] > 0)
     with pytest.raises(ValueError, match="shot masks"):
-        shot_sums(builder.build(), (IQ("data", offset_corrected=True),))
+        product_sums(builder.build(), (IQ("data", offset_corrected=True),))

@@ -85,7 +85,7 @@ Readout 的作者 timeline 只跟 generator waveform 和前後延遲；ADC 視�
 
 **規則。** `TimelineProgramV2` 在 `_body` 最外層提供 `cond_jump`、`jump` 與 `label`，builder 只錄製並轉交。只走往後的邊，迭代用 Repeat 或 sweep。Branch、Repeat 和作者 label 共用 `PathState` 的編譯快照，各自決定怎麼合流。Label 合併所有可到達的入邊，包括 fall-through；靜態結尾取逐點 max，執行期結尾的表示不同就報錯，不自動替作者同步或在每條邊寫 register。這樣未跳走的路徑不會被推進，迭代和巢狀情況也不必套用一般跳轉規則。
 
-[Program V2〈控制流與守衛〉](../../lib/zcu_tools/program/v2/README.md#控制流與守衛)記條件 operand 和名域；[編譯器合流](../../lib/zcu_tools/program/v2/_timeline_jumps.py)記證明資料的合併。跳到 body 最後的作者 label 可提早結束本發，但 shot 外殼照常收尾。Raw ASM 不參與 timeline 記帳，讀取解析也不追跳轉邊；若使用 `shot_sums`，請依[`shot_sums` 的讀取解析範圍](../../lib/zcu_tools/program/v2/read_axes.py)放置共用 readout。未實作的迴圈跳出另見 [Continue／Break 草稿](draft/control-flow-completeness.md#迴圈的-continuebreak已設計不實作)。
+[Program V2〈控制流與守衛〉](../../lib/zcu_tools/program/v2/README.md#控制流與守衛)記條件 operand 和名域；[編譯器合流](../../lib/zcu_tools/program/v2/_timeline_jumps.py)記證明資料的合併。跳到 body 最後的作者 label 可提早結束本發，但 shot 外殼照常收尾。Raw ASM 不參與 timeline 記帳，讀取解析也不追跳轉邊；使用 `product_sums` 時，依[讀取解析範圍](../../lib/zcu_tools/program/v2/read_axes.py)放置共用 readout。未實作的迴圈跳出另見 [Continue／Break 草稿](draft/control-flow-completeness.md#迴圈的-continuebreak已設計不實作)。
 
 **依據。** 使用者 2026-11-20 裁定通用往後跳轉，並覆核最外層範圍、合流、拒收與模擬的代裁，見[第一版的理由及覆核](../discussions/2026-11-20-timeline-forward-jumps.md)。
 

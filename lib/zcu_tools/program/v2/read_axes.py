@@ -10,10 +10,9 @@ from numpy.typing import NDArray
 from qick.asm_v2 import QickParam, Trigger
 
 from zcu_tools.analysis.readout_classes import ReadoutClasses
-from zcu_tools.program.acquisition import ShotReducer
 from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 
-from ._iq_columns import CUBIC_IQ_WIDTH, QUADRATIC_IQ_WIDTH, SECOND, THIRD
+from ._iq_columns import CUBIC_IQ_WIDTH, QUADRATIC_IQ_WIDTH
 from ._read_axis_stats import IQ as IQ
 from ._read_axis_stats import ClassifiedReadout as ClassifiedReadout
 from ._read_axis_stats import Classify as Classify
@@ -47,19 +46,9 @@ class ProductSumReducer(AdditiveShotReducer):
 def product_sums(
     prog: TimelineProgramV2, axes: Sequence[Classify | IQ]
 ) -> ProductSumReducer:
-    """Build a `shot_sums` reducer that also exposes `feature_shape` and `classes`.
+    """Resolve compiled reads and accumulate per-point outer products of kept shots.
 
-    Pass a compiled timeline and its logical read axes in output order. Read
-    resolution, offset correction, masks and errors follow `shot_sums`.
-    """
-    return _compile_sums(prog, axes)
-
-
-def shot_sums(
-    prog: TimelineProgramV2, axes: Sequence[Classify | IQ]
-) -> ShotReducer[NDArray[np.float64]]:
-    """Resolve compiled read labels and return a per-point shot-sum reducer.
-
+    Use feature_shape for buffer allocation and classes for ProductSums.
     prog is a compiled TimelineProgramV2. axes lists vectors
     in output-axis order. IQ includes all moments through its requested order;
     repeated reads form outer products of those features. Empty axes raise
@@ -89,12 +78,6 @@ def shot_sums(
     the registers that QICK configures for acquisition. The reducer rejects
     read-count changes and does not modify its input or compiled read counts.
     """
-    return _compile_sums(prog, axes)
-
-
-def _compile_sums(
-    prog: TimelineProgramV2, axes: Sequence[Classify | IQ]
-) -> ProductSumReducer:
     if not axes:
         raise ValueError("axes must contain at least one read")
     offset_corrected = any(
@@ -363,67 +346,4 @@ def _resolve_axis(
         classification_processor(classifier),
         len(classifier.labels),
         ReadoutClasses.from_classifier(classifier),
-    )
-
-
-def split_sums(
-    sums: NDArray[np.float64],
-) -> tuple[NDArray[np.float64], NDArray[np.complex128]]:
-    """Split final (count, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²) into counts and complex means.
-
-    Only the first three components contribute to the result.
-    sums contains float64 shot sums. Its last axis must have length six or
-    ValueError reports the actual shape. Return counts with that axis removed
-    (a borrowed view) and detached complex128 means of the same shape. Empty
-    cells and unmeasured NaN counts give NaN real and imaginary components,
-    without divide warnings. NaN counts remain NaN.
-    No input values are changed; counts are not normalized.
-    """
-    if sums.ndim < 1 or sums.shape[-1] != QUADRATIC_IQ_WIDTH:
-        raise ValueError(
-            f"split_sums expected final axis length 6; actual shape {sums.shape}"
-        )
-    counts = sums[..., 0]
-    means = np.full(counts.shape, complex(np.nan, np.nan), dtype=np.complex128)
-    np.divide(
-        sums[..., 1] + 1j * sums[..., 2],
-        counts,
-        out=means,
-        where=(counts != 0) & ~np.isnan(counts),
-    )
-    return counts, means
-
-
-@dataclass(frozen=True)
-class CubicIQMoments:
-    """Count and uncentered, per-shot moments from one cubic IQ axis.
-
-    counts borrows the shot count per cell. first, second and third are
-    detached arrays with one, two or three trailing length-two I/Q axes.
-    They are divided by counts and are NaN for nonpositive or NaN counts.
-    """
-
-    counts: NDArray[np.float64]
-    first: NDArray[np.float64]
-    second: NDArray[np.float64]
-    third: NDArray[np.float64]
-
-
-def split_cubic_sums(sums: NDArray[np.float64]) -> CubicIQMoments:
-    """Decode float64 IQ(order=3) sums into counts and normalized raw moments.
-
-    Preserve all leading axes. Raise ValueError unless the final axis has
-    the ten cubic IQ components. Do not mutate sums or center the moments.
-    """
-    if sums.ndim < 1 or sums.shape[-1] != CUBIC_IQ_WIDTH:
-        raise ValueError(
-            f"Expected cubic IQ sums with final axis length 10, got {sums.shape}"
-        )
-    counts = sums[..., 0]
-    raw = sums / np.where(counts > 0, counts, np.nan)[..., None]
-    return CubicIQMoments(
-        counts=counts,
-        first=raw[..., 1:3],
-        second=raw[..., SECOND],
-        third=raw[..., THIRD],
     )

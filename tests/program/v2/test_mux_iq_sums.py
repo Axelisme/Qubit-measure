@@ -92,9 +92,9 @@ def test_marginals_keep_participant_order_and_only_completed_rounds() -> None:
     np.testing.assert_array_equal(
         result, [[4, 8, 5, 36, -3, 25], [4, 4, 5, 24, -12, 29]]
     )
-    counts, means = v2.split_sums(result)
-    np.testing.assert_array_equal(counts, [4, 4])
-    np.testing.assert_array_equal(means, [2 + 1.25j, 1 + 1.25j])
+    stats = v2.IQStats(result)
+    np.testing.assert_array_equal(stats.count, [4, 4])
+    np.testing.assert_array_equal(stats.mean, [2 + 1.25j, 1 + 1.25j])
     # For the two tones, the same calibrated I+Q shots are [3,1,6,3] and [2,4,0,3].
     np.testing.assert_allclose(
         iq_shot_sem(result, direction=(1.0, 1.0)), np.sqrt([17 / 16, 35 / 48])

@@ -370,7 +370,7 @@ class PulseReadout(AbsReadout):
     Same-named instances receive separate program-owned ADC templates;
     adc_name(prog) returns the declared ADC name. A zero gain suppresses output
     amplitude, not generator timing or ADC acquisition. Mutually exclusive
-    same-named emissions may share a shot_sums label when their ADC settings,
+    same-named emissions may share a product_sums label when their ADC settings,
     read indices and per-path counts agree; generator gain/waveform may differ.
     """
 
