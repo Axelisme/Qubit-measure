@@ -15,4 +15,4 @@
 
 只有 `bath/freq_gain` 的主陣列是平均 `Signal`。其餘入口存 `IQ sums`，末軸 `IQ sums.Moment` 標示 `[1, I, Q, I², IQ, Q²]`。各列累加結尾讀出經 offset 校正的同發特徵。Run 與 Load 都用該列的實收發數求平均，不另存同點的複數 IQ。沒量到的統計為 NaN；零發的平均也為 NaN。Bath length 遇到內圈早停且 outer slots 實收發數不一致時，仍以等權重求 outer slot 平均；該點的合併矩缺測。`Average IQ` 只存沒有對應總和的平均，其餘位置為 NaN。
 
-各入口仍可 Load Native major 3。原有 `data` 軸序及選填 `iq_moments` 的座標驗證保留。只有平均的舊檔可繼續分析；重新存檔時保留平均而不推估發數或矩。Labber 仍只匯出一組平均 IQ 與原掃描座標，不匯出矩或統計欄序。
+各入口仍可 Load Native major 3。原有 `data` 軸序及選填 `iq_moments` 的座標驗證保留。只有平均的舊檔可繼續分析；重新存檔時保留平均而不推估發數或矩。六個入口的 Labber 都保留單一通道 `data`，內容是平均 IQ 與原掃描座標，不匯出矩或統計欄序。`bath/freq_gain` 的 `Signal` 是 Native 陣列名，不是 Labber 通道名。

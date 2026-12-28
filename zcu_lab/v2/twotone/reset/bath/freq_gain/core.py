@@ -10,6 +10,7 @@ from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from qick.asm_v2 import QickSweep1D
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import variable_from_array
 from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -163,7 +164,9 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
         result_type=FreqGainResult,
         cfg_type=FreqGainCfg,
         cfg_schema_version="3.0",
-        labber_variables=("Signal",),
+        labber_builder=lambda result: {
+            "data": variable_from_array(result.save(), "Signal")
+        },
         native_v3=AxesSpec(
             axes=(
                 AxesSpec.Axis(
