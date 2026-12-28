@@ -12,7 +12,9 @@ status: accepted
 
 **依據。** 使用者 2026-10-29 裁定沿用 QICK 的 I/Q 分量，2026-10-30 裁定整次取數只用一個處理器，並在歸約時分類；除產生分類參數的實驗外，不再保存逐發資料。使用者 2026-11-02 裁定保留 IQ 與分類兩種軸，採二階作起點。使用者 2026-11-20 裁定改用顯式 reducer 和 state，移除另立的 tracker；非加法統計也可由 reducer 持有自己的狀態。見[早期 cov（當時稱 heralding）的二階矩與分類比較](../discussions/2026-11-02-herald-transfer-matrix.md)和[tracker 與 processor 的定位](../discussions/2026-11-20-herald-reset-shot-masks.md#tracker-與-processor-的定位重複)。[Program〈Reduced acquisition〉](../../lib/zcu_tools/program/README.md#reduced-acquisition)寫形狀、邏輯索引、二階預設與三階 opt-in。讀出與 JPA optimization 以同批總和估計 SNR 與 skew penalty，見 [實驗 v2 的 `snr_as_signal`](../../lib/zcu_tools/experiment/v2/utils/snr.py)。
 
-T1 cov 的 Result 和序列歸實驗，[雙讀出矩的自校準](../../lib/zcu_tools/analysis/README.md#雙讀出矩的自校準)歸 analysis。這個實驗不使用 herald reset，以免遮罩改變自校準所需的聯合矩。使用者 2026-11-19 至 20 裁定恢復 cov 而非舊 heralding 入口；見 [T1 cov 的恢復理由](../discussions/2026-11-20-t1-cov-restore.md)和[現行 guide 的操作與偏差限制](../../zcu_lab/v2/twotone/time_domain/t1_cov/guide.md)。
+**T1 cov 退役。** 單 qubit T1 cov 不再提供量測、Load 或自校準分析。普通 T1、讀出鏈和 Power QND 的同發雙 IQ 外積不受影響。
+
+**依據。** 使用者 2026-12-28 裁定只用退役前版本讀取與重分析舊檔。舊版已具備所需的分析，新版不維護同一模型的第二個入口。舊檔識別和可用版本見[存檔格式變更歷程](../storage-format-history/2026-12-29-t1-cov-retirement.md)。
 
 讀出鏈按同一分工處理：lab 選擇讀取與取數順序，`analysis.readout_chain.stats` 定義統計量及可加總的接縫，`zcu_lab.v2.chain.cycle` 的取數端只累加統計量，[T1 與脈衝讀出鏈](../../zcu_lab/v2/chain/README.md#讀出鏈的共用取數與位數)保存總和，不保存逐發 IQ。原 N90 的 90 個數值篩選多項式包含 7,995 個單項式，使用者 2026-12-06 因成本否決。使用者 2026-12-12 核准 49 維方案，共用定義留給 MIST 採用時使用，不表示 MIST 已採用。[存檔格式變更歷程](../storage-format-history/2026-12-12-readout-chain-t1-stats49.md)記兩代欄位，配對與計數規則見 [analysis〈49 維讀出鏈統計〉](../../lib/zcu_tools/analysis/readout_chain/README.md#49-維讀出鏈統計)。
 

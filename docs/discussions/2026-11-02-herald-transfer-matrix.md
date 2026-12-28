@@ -132,4 +132,4 @@ relax_delay 不足時，上一發末態讓 π 逐點變；在這個模型中，�
 
 ## 依據
 
-當時的讀出軸、分類與取數以 repo@1dcabde20 為起點。這次設計當時還沒寫進 ADR。依據含當時的 `read_axes.py` 與 `zcu_lab/v2/heralding/amp_rabi/core.py`，後者路徑已移除。[現行取數分工](../adr/0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)與[自校準呼叫契約](../../lib/zcu_tools/analysis/README.md#雙讀出矩的自校準)分開記錄。除無雜訊可辨識性檢查外，numpy 抽樣模擬測 2–4 態，每點 2000–4000 shots，重複 20–50 次。本文沒有記 xπ 的單位、各 rms 的彙整方式、窗內跳態時晚側有效態的精確時間定義，或相似算子比較如何從特徵值換回 p。程式、原始輸出及兩份外部審查未入庫，審查結論以文中標明的獨立模擬為限。
+當時的讀出軸、分類與取數以 repo@1dcabde20 為起點。這次設計當時還沒寫進 ADR。依據含當時的 `read_axes.py` 與 `zcu_lab/v2/heralding/amp_rabi/core.py`，後者路徑已移除。[現行取數分工](../adr/0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)與當時的自校準呼叫契約分開記錄；後者見[退役前版本](../storage-format-history/2026-12-29-t1-cov-retirement.md)的 `lib/zcu_tools/analysis/README.md`。除無雜訊可辨識性檢查外，numpy 抽樣模擬測 2–4 態，每點 2000–4000 shots，重複 20–50 次。本文沒有記 xπ 的單位、各 rms 的彙整方式、窗內跳態時晚側有效態的精確時間定義，或相似算子比較如何從特徵值換回 p。程式、原始輸出及兩份外部審查未入庫，審查結論以文中標明的獨立模擬為限。

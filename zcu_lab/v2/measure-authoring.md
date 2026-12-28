@@ -385,7 +385,7 @@ Confusion correction 只讀 saved cfg；缺 cfg／classifier／matrix 就略過�
 
 舊比例檔案缺少 counts 變數時拒絕載入，不補造計數。
 
-雙發讀出見 [T1 covariance](twotone/README.md#t1-covariance)。
+同一發內取兩次 IQ 的聯合統計，見 [Program〈Reduced acquisition〉](../../lib/zcu_tools/program/README.md#reduced-acquisition)。
 
 ## Record policy
 

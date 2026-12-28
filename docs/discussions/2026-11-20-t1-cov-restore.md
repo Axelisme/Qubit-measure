@@ -33,4 +33,4 @@ basis:
 
 FTF 在預設模擬偏壓下達不到二態辨識的秩門檻，Analyze 拒絕。驗收把未驅動的 spectator 偏壓移離 half-flux 並縮短讀出積分，才可辨識。線性 delay 的 T1 擬合為 169 ± 13 µs；衰減格點加脈衝 reset 得 175 ± 12 µs。換偏壓後沒有重校 π pulse，故只驗證流程與資料契約，不能作為實機結果。
 
-Repo 依據為當時的 main `2b76fe05f` 與刪除 commit `188409d1d`。盤點與驗收工作檔未入庫；本文未記個別存檔欄位的驗收結果或兩組 `±` 的定義。[T1 cov guide](../../zcu_lab/v2/twotone/time_domain/t1_cov/guide.md)說明準備、取數與分析讀法。
+Repo 依據為當時的 main `2b76fe05f` 與刪除 commit `188409d1d`。盤點與驗收工作檔未入庫；本文未記個別存檔欄位的驗收結果或兩組 `±` 的定義。當時的操作與結果讀法見[退役前版本](../storage-format-history/2026-12-29-t1-cov-retirement.md)的 `zcu_lab/v2/twotone/time_domain/t1_cov/guide.md`。
