@@ -14,7 +14,7 @@ from .._calibrated_form import (
     CalibratedPairForm,
     PairCalibrations,
     PairPulse,
-    calibrated_readout,
+    classified_pair_readout,
 )
 from .core import RBHeraldedCfg, RepsPerMask
 
@@ -59,7 +59,7 @@ class RBHeraldedForm(CalibratedPairForm[RBHeraldedInput]):
             ctx.parameters,
             self._qubits,
             _PLAYED,
-            calibrated_readout(ctx.parameters, self._qubits),
+            classified_pair_readout(ctx.parameters, self._qubits),
         )
         super().__init__(
             RBHeraldedInput,
@@ -71,7 +71,7 @@ class RBHeraldedForm(CalibratedPairForm[RBHeraldedInput]):
                 "relax_delay": 1.0,
             },
             parameters=ctx.parameters,
-            rows=self._calibrations.rows(),
+            rows=self._calibrations.rows(show_readout_classes=True),
         )
 
     def to_cfg(self, value: FormModel, env: FormEnv) -> RBHeraldedInput | FormErrors:

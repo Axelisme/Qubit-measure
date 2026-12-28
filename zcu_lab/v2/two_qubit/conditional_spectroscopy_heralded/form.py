@@ -19,7 +19,7 @@ from zcu_lab.v2.support.measure.paired_qubits import captured_qubits
 from .._calibrated_form import (
     CalibratedPairForm,
     PairCalibrations,
-    calibrated_readout,
+    classified_pair_readout,
 )
 from .core import HeraldedSpectroscopyCfg
 
@@ -111,7 +111,7 @@ class HeraldedSpectroscopyForm(CalibratedPairForm[HeraldedSpectroscopyInput]):
             ctx.parameters,
             self._qubits,
             ("x180_qubit1", "x180_qubit2"),
-            calibrated_readout(ctx.parameters, self._qubits),
+            classified_pair_readout(ctx.parameters, self._qubits),
         )
         super().__init__(
             HeraldedSpectroscopyInput,
@@ -127,7 +127,7 @@ class HeraldedSpectroscopyForm(CalibratedPairForm[HeraldedSpectroscopyInput]):
                 "relax_delay": 1.0,
             },
             parameters=ctx.parameters,
-            rows=self._calibrations.rows(),
+            rows=self._calibrations.rows(show_readout_classes=True),
         )
 
     def to_cfg(

@@ -28,9 +28,9 @@ Device snapshot 記 Run 開始前已連線裝置的觀察，不是 Run 後的即
 
 ## Run 時固定值
 
-**規則。** Run 時才確定且不隨格點變的值，與使用者輸入及掃描軸分開，存於 `docs/run_values`。Experiment 宣告欄位與單位，用同一 codec 還原 typed Result；容器與標準 Run metadata 不另增欄。缺文件按缺欄處理：允許 unknown 的欄不猜值，缺必填欄則拒讀。作者接縫見 [experiment 的資料宣告](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。
+**規則。** Run 時才確定且不隨格點變的值，與使用者輸入及掃描軸分開，存於 `docs/run_values`。Experiment 宣告欄位與單位，用同一 codec 還原 typed Result。分類讀出的類別名稱與校準的讀錯機率表也屬於這類值，以文字和表格存放，是必填欄；容器與標準 Run metadata 不另增欄。缺文件按缺欄處理：允許 unknown 的欄不猜值，缺必填欄則拒讀。作者接縫見 [experiment 的資料宣告](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。
 
-**依據。** 使用者 2026-11-24 裁定[另設文件](../discussions/2026-11-24-run-values-native-document.md)，同日授權 designer 決定缺值規則。逐欄處理使可分析的舊 Ramsey 仍可 Load，又不讓必填值變成選填。使用者同日追認 v1 編碼與離線匯入的取捨。
+**依據。** 使用者 2026-11-24 裁定[另設文件](../discussions/2026-11-24-run-values-native-document.md)，同日授權 designer 決定缺值規則。逐欄處理使可分析的舊 Ramsey 仍可 Load，又不讓必填值變成選填。使用者同日追認 v1 編碼與離線匯入的取捨。使用者 2026-12-27 裁定類別以文字清單跟著資料存檔，不用數字代碼。
 
 ## Run 輸出位置與 writer 權責
 

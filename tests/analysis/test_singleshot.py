@@ -5,6 +5,7 @@ import json
 import numpy as np
 import pytest
 from pydantic import JsonValue, TypeAdapter, ValidationError
+from zcu_tools.analysis import singleshot
 from zcu_tools.analysis.fitting.singleshot import transition_state_circle_probabilities
 from zcu_tools.analysis.singleshot import (
     Centroid3Summary,
@@ -24,7 +25,35 @@ from zcu_tools.analysis.singleshot import (
 )
 from zcu_tools.cfg_model import Centroid3Classifier
 from zcu_tools.gui.app.measure.summary import summarize_analysis
+from zcu_tools.program.v2.modules.readout import classification_processor
 from zcu_tools.utils.shot_classification import gaussian_region_probability
+
+
+@pytest.mark.parametrize("theta", [0.0, np.pi, 0.7, 0.7 + np.pi])
+def test_linear_calibration_replays_g_e_shots_and_corrects_preparation_mixing(
+    theta: float,
+) -> None:
+    # The origin is exactly on the boundary in every frame and must remain g.
+    axis = np.exp(-0.7j) if theta not in (0.0, np.pi) else 1 + 0j
+    shots = np.array([[-1, 0, -1, 1, -1, -1, 1, -1], [1, 1, -1, 1, -1, 1, 1, -1]])
+    signals = shots * axis
+    calibration = GECalibration(
+        g_center=-axis,
+        e_center=axis,
+        init_pops=np.array([[0.875, 0.125], [0.25, 0.75]]),
+        sigma=0.1,
+        theta=theta,
+        threshold=0.0,
+    )
+
+    saved = singleshot.calibrate_linear((signals[0], signals[1]), calibration)
+    restored = type(saved).model_validate_json(saved.model_dump_json())
+    replay = classification_processor(restored)(
+        np.stack([signals.real, signals.imag], axis=-1)
+    )
+    np.testing.assert_array_equal(replay[..., 1], shots == 1)
+    assert saved.confusion_matrix is not None
+    np.testing.assert_allclose(saved.confusion_matrix, [[0.825, 0.175], [0.225, 0.775]])
 
 
 def test_ge_confusion_corrects_preparation_mixing_at_explicit_radius() -> None:
@@ -73,6 +102,24 @@ def test_ge_confusion_automatic_radius_retains_separated_clouds(
     assert result.g_classification == (1, 0, 0)
     assert result.e_classification == (0, 1, 0)
     assert result.condition_number == pytest.approx(1)
+
+
+def test_circle_calibration_defaults_to_the_existing_ge_calibration() -> None:
+    calibration = GECalibration(
+        g_center=-1 + 0j, e_center=1 + 0j, init_pops=np.eye(2), sigma=0.1
+    )
+    shots = (
+        np.array([-1.5, -1, -0.5], dtype=complex),
+        np.array([0.5, 1, 1.5], dtype=complex),
+    )
+    existing = calc_confusion_matrix(
+        shots, calibration, radius=None, consider_other=False
+    )
+
+    saved = singleshot.calibrate_circle(shots, calibration)
+    assert saved.g_center == -1 and saved.e_center == 1
+    assert saved.radius == existing.radius
+    np.testing.assert_array_equal(saved.confusion_matrix, existing.matrix)
 
 
 def test_centroid3_iq_analysis_preserves_scan_axes_and_unclipped_estimates() -> None:

@@ -4,8 +4,10 @@ import numpy as np
 from matplotlib import patheffects
 from matplotlib.axes import Axes
 from numpy.typing import NDArray
-from zcu_tools.analysis.singleshot import classify_result
+from zcu_tools.analysis.singleshot import GEClassification, classify_result
+from zcu_tools.cfg_model import LinearClassifier
 from zcu_tools.experiment.utils.single_shot.ge import plot_ge_iq_density
+from zcu_tools.utils.shot_classification import linear_excited
 
 
 def plot_ge_classified_iq(
@@ -14,8 +16,8 @@ def plot_ge_classified_iq(
     g_center: complex,
     e_center: complex,
     radius: float,
-) -> None:
-    """Draw one preparation's 1-D raw IQ shots using the Post classifier.
+) -> GEClassification:
+    """Draw one preparation's 1-D raw IQ shots and return g/e/Other fractions.
 
     Use the fitted g/e centers and radius in the shots' IQ units. Classify by
     nearest center inside its radius and draw a blue g, red e, gray Other
@@ -25,6 +27,37 @@ def plot_ge_classified_iq(
     g, e, other = classify_result(shots, g_center, e_center, radius)
     plot_ge_iq_density(ax, shots[g], shots[e], other=shots[other])
     plot_ge_classification_boundary(ax, g_center, e_center, radius)
+    return GEClassification(float(g.mean()), float(e.mean()), float(other.mean()))
+
+
+def plot_linear_classified_iq(
+    ax: Axes, shots: NDArray[np.complex128], classifier: LinearClassifier
+) -> tuple[float, float]:
+    """Draw 1-D raw IQ density and the saved linear boundary; return g/e fractions.
+
+    Shots and the classifier share normalized ADC units. Use blue for g and red
+    for e; a shot on the line is g. The caller owns labels and layout.
+    """
+    excited = linear_excited(shots, classifier.angle, classifier.threshold)
+    plot_ge_iq_density(ax, shots[~excited], shots[excited])
+    plot_linear_classification_boundary(ax, classifier)
+    return float((~excited).mean()), float(excited.mean())
+
+
+def plot_linear_classification_boundary(ax: Axes, classifier: LinearClassifier) -> None:
+    """Overlay the saved linear boundary on normalized IQ axes without rescaling."""
+    inverse_rotation = np.exp(-1j * classifier.angle)
+    point = classifier.threshold * inverse_rotation
+    along_boundary = point + 1j * inverse_rotation
+    xlim, ylim = ax.get_xlim(), ax.get_ylim()
+    ax.axline(
+        (point.real, point.imag),
+        (along_boundary.real, along_boundary.imag),
+        color="0.2",
+        linestyle="--",
+    )
+    # The infinite line's drawing anchors should not expand the IQ limits.
+    ax.set(xlim=xlim, ylim=ylim)
 
 
 def share_ge_preparation_limits(ground: Axes, excited: Axes) -> None:

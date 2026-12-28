@@ -29,7 +29,6 @@ from zcu_lab.v2.support.measure.singleshot_shared import (
     read_analysis_float,
     read_chi_kappa,
 )
-from zcu_lab.v2.support.singleshot.util import readout_confusion_matrix
 
 # Domain analysis returns a numeric coefficient and publishes its named fit. The AC-Stark
 # coefficient is written back to the parameter context (key ``ac_stark_coeff``, matching
@@ -42,15 +41,10 @@ def _analyze(
     req: AnalyzeRequest[SsAcStarkRunResult, None], *, plots: Plots
 ) -> AcStarkAnalysis:
     chi, kappa = read_chi_kappa(req.parameters)
-    confusion = readout_confusion_matrix(
-        None if req.run_result.cfg is None else req.run_result.cfg.readout
-    )
     cutoff = read_analysis_float(req.parameters, "$qubit.ext.cutoff")
     return AcStarkExp().analyze(
         req.run_result,
-        AcStarkAnalyzeOptions(
-            chi=chi, kappa=kappa, confusion_matrix=confusion, cutoff=cutoff
-        ),
+        AcStarkAnalyzeOptions(chi=chi, kappa=kappa, cutoff=cutoff),
         plots=plots,
     )
 

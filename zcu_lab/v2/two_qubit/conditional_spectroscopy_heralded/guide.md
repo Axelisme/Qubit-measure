@@ -2,7 +2,7 @@
 
 **Readers:** operator, agent. Compare the transition frequencies from gg, ge, eg and ee like [Conditional spectroscopy](../conditional_spectroscopy/guide.md), but name each shot's state by a measurement instead of assuming that it started in gg.
 
-A herald readout finds the pair's state. An X mask then flips neither, one or both qubits. The state before the probe is the herald result with the masked qubits flipped. For example, herald ge followed by an Xπ on Qubit1 counts as ee. Shots that start thermally excited are used too. Only a herald that reads Other drops its shot.
+A herald readout finds the pair's state. An X mask then flips neither, one or both qubits. The state before the probe is the herald result with the masked qubits flipped. For example, herald ge followed by an Xπ on Qubit1 counts as ee. Shots that start thermally excited are used too. Linear keeps every shot. Circle drops herald Other and centroid3 drops herald f.
 
 ## Sequence and key settings
 
@@ -19,7 +19,7 @@ The four groups get similar numbers of shots even if the thermal population is u
 
 **Run** and **Analyze** look the same as in [Conditional spectroscopy](../conditional_spectroscopy/guide.md#read-the-figures): four overlaid spectra, then one fitted dip per state, the table of centers and FWHM, and the signed detunings (column − row). Here a preparation is the herald result after the mask.
 
-Each probability divides the expected terminal pair by all terminal shots of that group, including terminal Other. Bars are one shot SEM. If both qubits have a 3×3 confusion matrix, the herald and the terminal readout are both corrected for each mask before the masks are merged, and the figure says **Readout corrected**.
+Each probability divides the expected terminal pair by all terminal shots of that group, including terminal Other or f. Bars are one shot SEM. If both qubits have usable confusion matrices, the herald and the terminal readout are both corrected for each mask before the masks are merged, and the figure says **Readout corrected**.
 
 ## Next step
 

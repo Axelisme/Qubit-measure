@@ -11,7 +11,7 @@ from zcu_tools.program.v2.modules import MuxReadout
 
 from zcu_lab.v2.support.paired_counts import (
     POINT_ALIAS_DESCRIPTION,
-    validate_qubit_tones,
+    validate_classified_tones,
 )
 from zcu_lab.v2.support.paired_rb_scheduling import (
     require_cz_corrections,
@@ -98,8 +98,8 @@ class RBInputs[ResetT](RBScan[ResetT]):
     """RBScan with the calibrated pulses and mux readout that the sequences play.
 
     The tone indices give the positions of Qubit1 and Qubit2 in the full readout, of
-    which only those two tones are played. Both need circle classifiers with radii from
-    GE Post. Each X pulse must use its own qubit's CZ generator. Delays are in µs, pulse
+    which only those two tones are played. Each needs a linear, circle or centroid3
+    classifier. Each X pulse must use its own qubit's CZ generator. Delays are in µs, pulse
     frequencies in MHz and phases in degrees.
     """
 
@@ -157,7 +157,7 @@ class RBInputs[ResetT](RBScan[ResetT]):
     @model_validator(mode="after")
     def validate_sequence_inputs(self) -> Self:
         """Reject invalid tone indices, classifiers, pulse phases and generators."""
-        validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        validate_classified_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         validate_x_pulses(
             (self.x90_qubit1, self.x90_qubit2),
             (self.x180_qubit1, self.x180_qubit2),

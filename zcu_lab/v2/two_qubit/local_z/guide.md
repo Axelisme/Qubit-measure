@@ -12,7 +12,7 @@ Each shot runs **optional Reset → target Xπ/2 → n CZ gates → target Xπ/2
 
 ### Prepare the form
 
-- **Calibrations come from the library.** Run uses both qubits' `x90` and `$mux.module.readout` exactly as saved. Open **Resolved configuration** to check them. If one is missing, the form names the slot and blocks **Run**. After changing a calibration, click **Refresh**. Both qubits need circle classifiers with radii from [Two-qubit single-shot GE](../singleshot_ge/guide.md) under the same readout settings. Check the [qubit positions and tone order](../guide.md#bind-qubit-positions-and-readout-tones).
+- **Calibrations come from the library.** Run uses both qubits' `x90` and `$mux.module.readout` exactly as saved. Open **Resolved configuration** to check them. If one is missing, the form names the slot and blocks **Run**. After changing a calibration, click **Refresh**. Each qubit needs a linear, circle, or centroid3 classifier under the same readout settings. You can mix classifier types. Check the [qubit positions and tone order](../guide.md#bind-qubit-positions-and-readout-tones).
 - **Reset** starts at `$mux.module.reset` and is blank if that slot is unset. Without a reset, shots that start in e lower the contrast. To keep only the shots that start in gg, use a [mux herald](../guide.md#herald-reset-and-dedicated-heralded-entries). To use all four starting states, choose [Heralded Local Z](../local_z_heralded/guide.md).
 - **Gate** starts at `$coupler.module.cz`. Finish its frequency, gains, length and relative phase first, because each of them changes the angle. Without a saved gate, Gate is blank; select one or fill it in. To change a saved gate for this Run only, click **Convert to inline**. The corrections already in the gate may be blank. They are not applied here.
 - **CZ gates per shot** starts at 0, 1, 2, 3, 4. Enter three or more numbers in steps of one. A longer train gives a smaller error, until decay removes the signal.
@@ -25,7 +25,7 @@ The numbers of CZs run one after another, from the first to the last.
 
 **Analyze** draws the same points with a straight line fitted to each qubit. The slope is the angle per CZ. The title gives each correction, which is the slope with the opposite sign, with its fit standard error.
 
-If both qubits have a 3×3 confusion matrix, the counts are corrected for readout errors and the figure says **Readout corrected**. In **Analyze**, turn off **Readout correction** to use the measured fractions. If g and e are misread at different rates, X and Y both gain the same offset. Without the correction, this can shift the angle by more than its standard error: by 4° in a synthetic scan with a standard error of 0.3°. Shots read as Other count in the denominator either way.
+If both saved readout error tables are usable, analysis corrects the counts and the figure says **Readout corrected**. In **Analyze**, turn off **Readout correction** to use the measured fractions. If g and e are misread at different rates, X and Y both gain the same offset. Without the correction, this can shift the angle by more than its standard error: by 4° in a synthetic scan with a standard error of 0.3°. Shots read as Other or f count in the denominator either way.
 
 ### How X and Y become a correction
 
@@ -42,6 +42,8 @@ If the other qubit starts in e, each CZ adds the conditional phase as well. At e
 The title then names the qubit and the reason, and its points stay. The fit needs a phase at three or more numbers of CZs, two of them neighbours. The Run may have stopped too early, or a herald filter may have rejected every shot of a point.
 
 No limit is set on the standard error, and noise alone also gives a line. Before you use the values, check that the points follow their line within their bars and that the bars are only a few degrees. Bars of tens of degrees mean that there is almost no signal, whatever the title says.
+
+Analyze can use the saved scan axis and counts even when the saved configuration cannot be restored. Writeback still needs the saved gate.
 
 ## Next step
 

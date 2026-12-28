@@ -55,13 +55,39 @@ class TransitionRates:
 
 @dataclass(frozen=True)
 class DualTransitionRateFitResult:
+    """Joint three-level fit of the g- and e-prepared populations.
+
+    rates and rate_errors are in 1/µs. fitted_populations1 and 2 are the model at
+    the fitted times after g and e preparation. initial_populations1 and 2 are
+    the fitted (g, e) fractions at start_time, the first fitted time in µs.
+    fit_quality describes the residuals and named parameter errors.
+    """
+
     rates: TransitionRates
     rate_errors: TransitionRates
     fitted_populations1: NDArray[np.float64]
     fitted_populations2: NDArray[np.float64]
     initial_populations1: tuple[float, float]
     initial_populations2: tuple[float, float]
+    start_time: float
+    fit_quality: FitQuality
     shared_fit: SharedFitResult
+
+    @property
+    def decay_times(self) -> tuple[float, ...]:
+        """Both decay times in µs, that of the dominant e-population mode first.
+
+        See excited_population_decay_times for the order and its ValueError.
+        """
+        times = excited_population_decay_times(self.rates)
+        return times.t1, times.t1_b
+
+    def curve(self, times: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Evaluate the fit at times in µs, shape (time, preparation g/e, class)."""
+        elapsed = times - self.start_time
+        return np.stack(
+            [model_func(elapsed, *self.model_parameters(k)) for k in (1, 2)], axis=1
+        )
 
     @property
     def covariance(self) -> NDArray[np.float64]:
@@ -291,7 +317,11 @@ def fit_dual_transition_rates(
     populations1: NDArray[np.float64],
     populations2: NDArray[np.float64],
 ) -> DualTransitionRateFitResult:
-    """Fit two population traces with six shared transition rates."""
+    """Fit g- and e-prepared g/e/third-class populations with six shared rates.
+
+    times are in µs; populations1 (g preparation) and populations2 (e
+    preparation) are fractions of shape (time, 3).
+    """
 
     pass_times = times - times[0]
     p0_guess = guess_dual_initial_params(populations1, populations2, pass_times)
@@ -374,8 +404,156 @@ def fit_dual_transition_rates(
         fitted_populations2=fitted_populations2,
         initial_populations1=initial_populations1,
         initial_populations2=initial_populations2,
+        start_time=float(times[0]),
+        fit_quality=_joint_fit_quality(
+            (populations1, populations2),
+            (fitted_populations1, fitted_populations2),
+            shared_fit,
+        ),
         shared_fit=shared_fit,
     )
+
+
+def _joint_fit_quality(
+    measured: tuple[NDArray[np.float64], NDArray[np.float64]],
+    fitted: tuple[NDArray[np.float64], NDArray[np.float64]],
+    shared_fit: SharedFitResult,
+) -> FitQuality:
+    return compute_fit_quality(
+        np.concatenate([trace.ravel() for trace in measured]),
+        np.concatenate([trace.ravel() for trace in fitted]),
+        {name: shared_fit.values[name] for name in shared_fit.parameter_names},
+        shared_fit.covariance,
+    )
+
+
+def _two_level_model(
+    t: NDArray[np.float64], rate_ge: float, rate_eg: float, pe0: float
+) -> NDArray[np.float64]:
+    total = rate_ge + rate_eg
+    # Both rates zero means the populations stay where they started.
+    plateau = rate_ge / total if total > 0 else pe0
+    excited = plateau + (pe0 - plateau) * np.exp(-total * t)
+    return np.stack([1 - excited, excited], axis=-1)
+
+
+@dataclass(frozen=True)
+class TwoLevelDecayFit:
+    """Joint two-level fit of the g- and e-prepared populations.
+
+    rate_ge and rate_eg are the excitation and decay rates in 1/µs.
+    initial_excited holds the fitted e fractions at start_time, the first fitted
+    time in µs, after g and e preparation. fit_quality describes the residuals
+    and named parameter errors.
+    """
+
+    rate_ge: float
+    rate_eg: float
+    initial_excited: tuple[float, float]
+    start_time: float
+    fit_quality: FitQuality
+    shared_fit: SharedFitResult
+
+    @property
+    def decay_times(self) -> tuple[float, ...]:
+        """The single decay time in µs, 1 / (rate_ge + rate_eg)."""
+        return (1.0 / (self.rate_ge + self.rate_eg),)
+
+    @property
+    def diagnostics(self) -> FitDiagnostics:
+        return self.shared_fit.diagnostics
+
+    def curve(self, times: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Evaluate the fit at times in µs, shape (time, preparation g/e, class g/e)."""
+        elapsed = times - self.start_time
+        return np.stack(
+            [
+                _two_level_model(elapsed, self.rate_ge, self.rate_eg, excited)
+                for excited in self.initial_excited
+            ],
+            axis=1,
+        )
+
+
+def fit_two_level_decay(
+    times: NDArray[np.float64],
+    populations_g: NDArray[np.float64],
+    populations_e: NDArray[np.float64],
+) -> TwoLevelDecayFit:
+    """Fit g- and e-prepared g/e populations with one shared pair of rates.
+
+    times are in µs; populations_g and populations_e are the fractions after g
+    and e preparation, shape (time, 2). Populations that do not decay raise
+    ValueError. The result reads like that of fit_dual_transition_rates.
+    """
+    elapsed = times - times[0]
+    # d(e)/dt = ge * g - eg * e, integrated so that the rates enter linearly.
+    integrals, changes = [], []
+    for populations in (populations_g, populations_e):
+        area = cumulative_trapezoid(populations, elapsed, axis=0, initial=0)
+        integrals.append(np.stack([area[:, 0], -area[:, 1]], axis=1))
+        changes.append(populations[:, 1] - populations[0, 1])
+    guess, _ = nnls(np.concatenate(integrals), np.concatenate(changes))
+    if not guess.any():
+        raise ValueError("g- and e-prepared populations do not decay")
+    max_rate = RATE_UPPER_GUESS_MULTIPLIER * float(guess.max())
+    names = ("rate_ge", "rate_eg", "initial_e_after_g", "initial_e_after_e")
+    starts = [float(np.clip(p[0, 1], 0, 1)) for p in (populations_g, populations_e)]
+    shared_fit = fit_shared(
+        traces=[
+            FitTrace(elapsed, populations, _two_level_model, (*names[:2], start))
+            for populations, start in zip(
+                (populations_g, populations_e), names[2:], strict=True
+            )
+        ],
+        parameters=[
+            *(
+                ParameterSpec(name, float(rate), limits=(0.0, max_rate))
+                for name, rate in zip(names[:2], guess, strict=True)
+            ),
+            *(
+                ParameterSpec(name, start, limits=(0.0, 1.0))
+                for name, start in zip(names[2:], starts, strict=True)
+            ),
+        ],
+    )
+    rate_ge, rate_eg, after_g, after_e = (shared_fit.values[name] for name in names)
+    if rate_ge + rate_eg <= 0:
+        raise ValueError("g- and e-prepared populations do not decay")
+    fitted = tuple(
+        _two_level_model(elapsed, rate_ge, rate_eg, start)
+        for start in (after_g, after_e)
+    )
+    return TwoLevelDecayFit(
+        rate_ge=rate_ge,
+        rate_eg=rate_eg,
+        initial_excited=(after_g, after_e),
+        start_time=float(times[0]),
+        fit_quality=_joint_fit_quality(
+            (populations_g, populations_e), (fitted[0], fitted[1]), shared_fit
+        ),
+        shared_fit=shared_fit,
+    )
+
+
+def fit_population_decay(
+    times: NDArray[np.float64],
+    populations_g: NDArray[np.float64],
+    populations_e: NDArray[np.float64],
+) -> TwoLevelDecayFit | DualTransitionRateFitResult:
+    """Fit g- and e-prepared populations with as many levels as there are classes.
+
+    Arguments are those of fit_two_level_decay, with 2 or 3 classes on the last
+    axis; another number raises ValueError. Two classes use fit_two_level_decay
+    and three use fit_dual_transition_rates. Call either directly to choose the
+    model yourself. Both results give decay_times, curve and fit_quality.
+    """
+    classes = populations_g.shape[-1]
+    if classes == 2:
+        return fit_two_level_decay(times, populations_g, populations_e)
+    if classes == 3:
+        return fit_dual_transition_rates(times, populations_g, populations_e)
+    raise ValueError(f"population decay needs 2 or 3 classes, got {classes}")
 
 
 def calc_lambdas(
@@ -469,41 +647,14 @@ def excited_population_decay_times(
 
 
 @dataclass(frozen=True)
-class ExcitedPopulationDecayAnalysis:
-    """Compact diagnostics from one joint fit of g- and e-prepared populations.
+class PopulationDecayAnalysis:
+    """Compact result of one joint fit of g- and e-prepared populations.
 
-    t1 and t1_b are the decay times in µs of the larger and smaller absolute
-    e-to-e mode amplitudes. A tie assigns the longer time to t1. fit_quality
-    describes the joint fit's residuals and named optimizer parameter errors;
-    unavailable metrics are None with issues, not an acceptance decision.
+    decay_times are in µs, that of the dominant e-population mode first: one for
+    a two-level fit, two for a three-level fit. fit_quality describes the joint
+    fit's residuals and named optimizer parameter errors; unavailable metrics
+    are None with issues, not an acceptance decision.
     """
 
-    t1: float
-    t1_b: float
+    decay_times: tuple[float, ...]
     fit_quality: FitQuality
-
-
-def summarize_excited_population_decay(
-    fit: DualTransitionRateFitResult,
-    populations1: NDArray[np.float64],
-    populations2: NDArray[np.float64],
-) -> ExcitedPopulationDecayAnalysis:
-    """Report the named decay times and diagnostics without refitting.
-
-    fit is the result of fit_dual_transition_rates on the supplied populations1
-    (g preparation) and populations2 (e preparation), using the very same
-    rows and units. Compare every observed g/e/other fraction to its prediction
-    in optimizer order. An unresolved decay mode or invalid fit inputs raise
-    ValueError. No diagnostics affect fit acceptance or writeback.
-    """
-    times = excited_population_decay_times(fit.rates)
-    values = fit.shared_fit.values
-    quality = compute_fit_quality(
-        np.concatenate((populations1.ravel(), populations2.ravel())),
-        np.concatenate(
-            (fit.fitted_populations1.ravel(), fit.fitted_populations2.ravel())
-        ),
-        {name: values[name] for name in fit.shared_fit.parameter_names},
-        fit.covariance,
-    )
-    return ExcitedPopulationDecayAnalysis(times.t1, times.t1_b, quality)

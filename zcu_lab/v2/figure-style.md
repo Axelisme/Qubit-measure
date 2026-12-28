@@ -105,7 +105,7 @@ y 軸與色階預設依資料範圍自動縮放。跨圖比較才用固定尺度
 I、Q 軸每個資料單位使用相同的像素距離。調整顯示尺寸時，圓在畫面上仍是圓。
 GE 的 live、Analyze Fit 與四格診斷的 IQ 圖把兩組點放進同一個二維網格。每個 bin 用 γ=6 銳化混色：把兩組的點數比例各取六次方再歸一化，用這兩個權重混合藍、紅。同數為紫。透明度隨合計點數的對數增加，空 bin 透明。
 Mux GE Live 的藍／紅端點表示 probe off／on 取數列，不讀 Analyze 選項。Mux GE Analyze Fit 和 Diagnostic 用 g 準備藍、e 準備紅；Fit 圖例寫出各準備對應的 probe row，方便回查 Live。準備標籤不表示真實態、純度或分類。
-GE Post 分格畫 g／e 準備的 IQ。兩格都按分類結果混色：g 藍、e 紅、Other 灰，每個類別的權重仍用點數比例的六次方。標題寫準備態，圖例寫分類，兩格都疊分類邊界。
+GE Post 分格畫 g／e 準備的 IQ。兩格都按分類結果混色：g 藍、e 紅，只有 circle 有灰色 Other。每個類別的權重仍用點數比例的六次方。標題寫準備態，圖例寫分類，兩格都疊分類邊界。
 半透明直方圖重疊時，柱子不畫邊框，讓重疊的顏色看得見。
 
 - 壞例：四張要互相比較的 population 熱圖各自縮放，同一顏色分別代表 0.2 與 0.8。
@@ -165,7 +165,7 @@ Wrapped phase 的折線只連掃描順序中相鄰的有效點。圖上角度相
 曲線圖沿用[共用樣式](../../lib/zcu_tools/plotting/experiment.mplstyle)的 `axes.grid: True`，不另外呼叫 `grid()`。影像與熱圖在 liveplot 和 Analyze 都明確呼叫 `grid(False)`。
 
 - 壞例：用折線連接 gg、ge、eg、ee，讓離散分類看起來像連續掃描。
-- 好例（本地示例）：[Two-qubit single-shot GE](two_qubit/singleshot_ge/guide.md#read-the-figures) 用 4×5 矩陣顯示四種名目準備各讀成什麼。二維掃描則可參考 Ding 圖 5-8(b)（頁 151）的頻率 × 長度熱圖。
+- 好例（本地示例）：[Two-qubit single-shot GE](two_qubit/singleshot_ge/guide.md#read-the-figures) 用聯合矩陣顯示四種名目準備各讀成什麼；兩顆都用 linear 時沒有 Other 欄。二維掃描則可參考 Ding 圖 5-8(b)（頁 151）的頻率 × 長度熱圖。
 
 ### R9：liveplot 與 Analyze 盡量一致
 

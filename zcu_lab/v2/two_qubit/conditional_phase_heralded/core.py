@@ -17,6 +17,7 @@ from zcu_tools.experiment import (
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    ReadoutClassesSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -29,27 +30,20 @@ from zcu_tools.experiment.v2.runtime import (
     SignalBuffer,
     run_acquire_reduced,
 )
+from zcu_tools.experiment.v2.utils.populations import can_correct_readout
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     Pulse,
     Reset,
     SweepCfg,
     TimelineBuilder,
     TimelineProgramV2,
-    shot_sums,
 )
 from zcu_tools.program.v2.modules import MuxReadout
+from zcu_tools.program.v2.read_axes import product_sums
 
 from zcu_lab.v2.support import live_errorbar
-from zcu_lab.v2.support.paired_counts import (
-    Confusions,
-    heralded_covariance,
-    heralded_populations,
-    qubit_confusions,
-)
-from zcu_lab.v2.support.paired_ramsey import projection_weights
 
 from .._conditional_phase import (
     MAX_DISTANCE_DEG,
@@ -62,7 +56,12 @@ from .._conditional_phase import (
     phase_excess,
     wrapped_phase_plot_data,
 )
-from .._readout import select_pair_tones
+from .._readout import (
+    HeraldedPairStats,
+    heralded_fractions,
+    merged_start_statistics,
+    select_pair_tones,
+)
 from .config import ConditionalPhaseHeraldedCfg
 
 _FIGURE_SIZE = (12, 9)
@@ -81,18 +80,19 @@ _TRAIN_STYLES = (
 
 @dataclass(frozen=True)
 class ConditionalPhaseHeraldedResult:
-    """Unnormalized float64 counts (2, N, F, 4, 3, 3, 3, 3) and their scan axes.
+    """Unnormalized float64 counts (2, N, F, 4, C1, C2, C1, C2) and their scan axes.
 
     The first sums axis is the projection X/Y, then the N numbers of CZs, the F
     common CZ frequencies in MHz and the X mask played after the herald: II, IX, XI,
     XX on Qubit1, Qubit2. Then come herald Qubit1 and Qubit2, and terminal Qubit1
-    and Qubit2, each g/e/Other. Completed rounds accumulate without averaging and
+    and Qubit2, each with classes listed in stats.classes.
+    Completed rounds accumulate without averaging and
     survive cancellation; unmeasured points stay NaN.
     """
 
     gate_counts: NDArray[np.int64]
     frequencies: NDArray[np.float64]
-    sums: NDArray[np.float64]
+    stats: HeraldedPairStats
 
 
 def restore_result(
@@ -100,54 +100,55 @@ def restore_result(
 ) -> ConditionalPhaseHeraldedResult:
     """Restore summed counts and their scan axes from a native file.
 
-    Files without the sums variable raise ValueError. The loaded data is not
+    Files without counts or class labels raise ValueError. The loaded data is not
     changed and no raw IQ is reconstructed.
     """
     sums = data.variable("sums")
     return ConditionalPhaseHeraldedResult(
         gate_counts=sums.axes[6].astype(np.int64),
         frequencies=sums.axes[5].astype(np.float64),
-        sums=sums.z.astype(np.float64),
+        stats=HeraldedPairStats(
+            sums.z, classes=data.run_values.readout_classes("stats.classes")
+        ),
     )
 
 
 def _measured(
-    sums: NDArray[np.float64],
-    confusions: Confusions | None,
+    stats: HeraldedPairStats,
     target: Literal["qubit1", "qubit2"],
+    *,
+    correct: bool = True,
 ) -> SpectatorProjections:
     """Return the projections of all four states merged, with their shot covariance.
 
-    sums is laid out as in ConditionalPhaseHeraldedResult. Each state before the
-    first Xπ/2 is herald XOR mask; herald Other is dropped. A target that starts in e
+    stats is laid out as in ConditionalPhaseHeraldedResult. Each state before the
+    first Xπ/2 is herald XOR mask; only g/e heralds count. A target that starts in e
     has both projections reversed, so all states show the phase of a start in g. The
     two target starts are weighted by their counts, and a start without shots adds
-    nothing. Undo readout errors unless confusions is None. Each spectator state
+    nothing. Use the saved tables if usable and requested. Each spectator state
     needs shots of at least one target start; otherwise its point is NaN.
     """
-    populations = heralded_populations(sums, confusions)
-    weights = projection_weights(target)
+    fractions, first, second = heralded_fractions(stats, correct=correct)
+    weights = first if target == "qubit1" else second
     # Index of gg/ge/eg/ee by target start, then spectator state.
     states = np.arange(4).reshape(2, 2)
     if target == "qubit2":
         states = states.T
     signs = np.array([1.0, -1.0])
-    single = np.zeros((2, 2, 4, 3, 3))  # Target start, spectator, state, terminal.
-    for start in range(2):
-        for spectator in range(2):
-            single[start, spectator, states[start, spectator]] = signs[start] * weights
-    # Take each start's own state first, so that a state without shots spoils no other.
+    scores = np.zeros((2, 4, *weights.shape))
+    for spectator in range(2):
+        for start in range(2):
+            scores[spectator, states[start, spectator]] = signs[start] * weights
+    counts, covariance = merged_start_statistics(stats, scores, correct=correct)
+    # A missing target start contributes nothing to its spectator group.
     values = np.einsum(
-        "qnfabij,ij,a->abqnf",
-        populations.probabilities[..., states, :, :],
-        weights,
-        signs,
+        "qnfabij,ij,a->abqnf", fractions[..., states, :, :], weights, signs
     )
-    totals = np.moveaxis(populations.totals[..., states], (-2, -1), (0, 1))
+    totals = np.moveaxis(counts[..., states], (-2, -1), (0, 1))
     shots = totals.sum(axis=0)
     return SpectatorProjections(
         np.nansum(values * totals, axis=0) / np.where(shots > 0, shots, np.nan),
-        heralded_covariance(sums, confusions, single.sum(axis=0)),
+        covariance,
     )
 
 
@@ -376,7 +377,7 @@ class ConditionalPhaseHeraldedExp(
                     ),
                 ),
                 z=VariableZSpec(
-                    field_name="sums",
+                    field_name="stats.sums",
                     label="Herald × terminal class counts",
                     unit="",
                     dtype=np.float64,
@@ -385,10 +386,11 @@ class ConditionalPhaseHeraldedExp(
         ),
         result_type=ConditionalPhaseHeraldedResult,
         cfg_type=ConditionalPhaseHeraldedCfg,
-        # ADR-0063: Counts per X mask replace the nominal spectator axis.
-        cfg_schema_version="7.0",
+        # ADR-0063: Both tones now allow linear and centroid3.
+        cfg_schema_version="7.1",
         tag="two_qubit/conditional_phase_heralded",
         result_builder=restore_result,
+        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
     )
 
     def run(
@@ -406,46 +408,50 @@ class ConditionalPhaseHeraldedExp(
         readout_cfg, _ = select_pair_tones(
             config.readout, None, config.qubit1_tone, config.qubit2_tone
         )
-        confusions = qubit_confusions(
-            config.readout, config.qubit1_tone, config.qubit2_tone
+        first_program = _build_program(
+            config, config.gate_count[0], readout_cfg, context.soccfg
+        )
+        reducer = product_sums(first_program, HeraldedPairStats.axes)
+        empty = HeraldedPairStats(
+            np.empty((0, *reducer.feature_shape)), classes=reducer.classes
         )
 
         # 2. Show one curve per number of CZs, with the four states merged.
         draw = _start_live_view(
             context.plots,
-            _title(config.target, corrected=confusions is not None),
+            _title(config.target, corrected=can_correct_readout(empty)),
             gate_counts,
             frequencies,
         )
 
         def update_view(sums: NDArray[np.float64]) -> None:
-            draw(_measured(_by_mask(sums), confusions, config.target))
+            stats = HeraldedPairStats(_by_mask(sums), classes=reducer.classes)
+            draw(_measured(stats, config.target))
 
         # 3. The number of CZs changes the sequence, so only that axis stays on the host.
         buffer = SignalBuffer(
-            (len(gate_counts), 2, len(frequencies), 2, 2, 3, 3, 3, 3),
+            (len(gate_counts), 2, len(frequencies), 2, 2, *reducer.feature_shape),
             dtype=np.float64,
             on_update=update_view,
         )
-        # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
-        classes = [
-            Classify(read, position)
-            for read in ("herald", "terminal")
-            for position in (0, 1)
-        ]
         with Schedule(buffer, scope=context.scope) as sched:
             for gates, step in sched.scan("gate_count", config.gate_count):
-                prog = _build_program(config, gates, readout_cfg, context.soccfg)
+                if gates == config.gate_count[0]:
+                    prog = first_program
+                else:
+                    prog = _build_program(config, gates, readout_cfg, context.soccfg)
                 run_acquire_reduced(
                     step,
                     prog,
                     context.soc,
-                    reducer=shot_sums(prog, classes),
+                    reducer=reducer,
                     rounds=config.rounds,
                     options=RunOptions(),
                 )
         return ConditionalPhaseHeraldedResult(
-            gate_counts, frequencies, _by_mask(buffer.array)
+            gate_counts,
+            frequencies,
+            HeraldedPairStats(_by_mask(buffer.array), classes=reducer.classes),
         )
 
     def analyze(
@@ -468,23 +474,18 @@ class ConditionalPhaseHeraldedExp(
                 "Heralded conditional phase analysis requires the saved cfg"
             )
         points = (len(cfg.gate_count), cfg.frequency.expts)
-        if result.sums.shape != (2, *points, 4, 3, 3, 3, 3):
+        if result.stats.shape[:-4] != (2, *points, 4):
             raise ValueError(
-                "Heralded conditional phase counts must be "
-                "X/Y × n × frequency × 4 × 3 × 3 × 3 × 3"
+                "Expected X/Y × n × frequency × X mask before the class axes"
             )
-        confusions = (
-            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
-            if options.readout_correction
-            else None
-        )
+        correct = options.readout_correction
         excess, sem = phase_excess(
-            result.gate_counts, _measured(result.sums, confusions, cfg.target)
+            result.gate_counts, _measured(result.stats, cfg.target, correct=correct)
         )
         answer = closest_to_180(result.gate_counts, result.frequencies, excess, sem)
         _draw_analysis(
             plots,
-            _title(cfg.target, corrected=confusions is not None),
+            _title(cfg.target, corrected=correct and can_correct_readout(result.stats)),
             result,
             excess,
             sem,
@@ -496,5 +497,5 @@ class ConditionalPhaseHeraldedExp(
 def _by_mask(counts: NDArray[np.float64]) -> NDArray[np.float64]:
     """View acquired (N, 2, F, 2, 2, ...) counts as X/Y × N × F × one mask axis."""
     n, _, points = counts.shape[:3]
-    merged = counts.reshape(n, 2, points, 4, 3, 3, 3, 3)
+    merged = counts.reshape(n, 2, points, 4, *counts.shape[-4:])
     return np.moveaxis(merged, 0, 1)

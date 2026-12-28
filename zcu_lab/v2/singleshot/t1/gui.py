@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TypeAlias
 
-from zcu_tools.analysis.fitting.multi_decay import ExcitedPopulationDecayAnalysis
+from zcu_tools.analysis.fitting.multi_decay import PopulationDecayAnalysis
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -24,18 +24,18 @@ SsT1RunResult: TypeAlias = RunRecord[T1Cfg, T1Result]
 
 def _analyze(
     req: AnalyzeRequest[SsT1RunResult, None], *, plots: Plots
-) -> ExcitedPopulationDecayAnalysis:
+) -> PopulationDecayAnalysis:
     return T1Exp().analyze(req.run_result, T1AnalyzeOptions(), plots=plots)
 
 
 def _writeback(
-    req: WritebackRequest[SsT1RunResult, ExcitedPopulationDecayAnalysis],
+    req: WritebackRequest[SsT1RunResult, PopulationDecayAnalysis],
 ) -> list[ParameterWriteback]:
     return [
         ParameterWriteback(
             target_name="$qubit.t1",
             description="T1 of the dominant e-population decay mode (µs).",
-            proposed_value=req.analyze_result.t1,
+            proposed_value=req.analyze_result.decay_times[0],
         ),
     ]
 

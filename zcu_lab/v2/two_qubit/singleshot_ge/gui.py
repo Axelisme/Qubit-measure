@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import TypeAlias
 
 from pydantic import JsonValue
-from zcu_tools.cfg_model import CfgInputValue, CircleClassifier
+from zcu_tools.cfg_model import CfgInputValue
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -27,6 +27,7 @@ from .core import (
     SingleshotGEAnalysis,
     SingleshotGECfg,
     SingleshotGEExp,
+    SingleshotGEOptions,
     SingleshotGEResult,
 )
 from .form import SingleshotGEInput, make_form
@@ -38,10 +39,10 @@ _MAX_CENTER_SHIFT = 0.1
 
 
 def _analyze(
-    req: AnalyzeRequest[SingleshotGERun, None], *, plots: Plots
+    req: AnalyzeRequest[SingleshotGERun, SingleshotGEOptions], *, plots: Plots
 ) -> SingleshotGEAnalysis:
     """Fit the saved IQ only; current aliases, Form and library are ignored."""
-    return SingleshotGEExp().analyze(req.run_result, None, plots=plots)
+    return SingleshotGEExp().analyze(req.run_result, req.analyze_params, plots=plots)
 
 
 def _get_writeback_items(
@@ -64,6 +65,7 @@ def _get_writeback_items(
         else [None] * len(cfg.readout.tones)
     )
     updates: dict[str, CfgInputValue] = {}
+    both_circle = True
     poor_fits: list[str] = []
     warnings: list[str] = []
     for index, (fitted, tone) in enumerate(
@@ -71,27 +73,29 @@ def _get_writeback_items(
     ):
         if not isinstance(fitted, QubitReadout):
             return []
-        updates[f"tones.{tone}.classifier"] = CircleClassifier(
-            g_center=fitted.g_center,
-            e_center=fitted.e_center,
-            radius=fitted.radius,
-            confusion_matrix=fitted.confusion_matrix.tolist(),
-        )
+        classifier = fitted.classifier
+        both_circle = both_circle and classifier.mode == "circle"
+        updates[f"tones.{tone}.classifier"] = classifier
         fidelities[tone] = fitted.fidelity
         note = ge_post_review_note(fitted.fit_quality, fitted.condition_number)
         if note is not None:
             poor_fits.append(f"Qubit{index + 1}: {note}")
         if fitted.center_shift > _MAX_CENTER_SHIFT:
+            matrix_size = "3×3" if classifier.mode == "circle" else "2×2"
             warnings.append(
                 f"Qubit{index + 1}: centers shift by {fitted.center_shift:.1%} of the "
                 f"g–e distance when Qubit{2 - index} is e; above "
-                f"{_MAX_CENTER_SHIFT:.0%} the 3×3 correction is inaccurate"
+                f"{_MAX_CENTER_SHIFT:.0%} the {matrix_size} correction is inaccurate"
             )
     item = calibrated_module_writeback(
         parameters,
         cfg.readout,
         target=_READOUT_SLOT,
-        description="Qubit1 and Qubit2 single-shot centers, radii and 3×3 matrices",
+        description=(
+            "Qubit1 and Qubit2 single-shot centers, radii and 3×3 matrices"
+            if both_circle
+            else "Qubit1 and Qubit2 single-shot classifiers and confusion matrices"
+        ),
         field_updates={**updates, "metadata.fidelity": fidelities},
     )
     item.selected = not poor_fits
@@ -123,6 +127,9 @@ DEFINITION = Adapter(
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),
     analysis=Analysis(
-        fn=_analyze, writeback=_get_writeback_items, summary_lines=_summary_lines
+        fn=_analyze,
+        options=lambda source, env: SingleshotGEOptions(),
+        writeback=_get_writeback_items,
+        summary_lines=_summary_lines,
     ),
 )

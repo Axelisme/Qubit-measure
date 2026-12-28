@@ -21,6 +21,7 @@ from zcu_tools.experiment import (
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    ReadoutClassesSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -28,33 +29,32 @@ from zcu_tools.experiment import (
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
+from zcu_tools.experiment.v2.utils.populations import (
+    can_correct_readout,
+    estimate_population,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     Reset,
     TimelineBuilder,
     TimelineProgramV2,
-    shot_sums,
 )
 from zcu_tools.program.v2.modules import MuxReadout
+from zcu_tools.program.v2.read_axes import product_sums
 
 from zcu_lab.v2.support import live_errorbar
-from zcu_lab.v2.support.paired_counts import (
-    Confusions,
-    joint_covariance,
-    joint_populations,
-    qubit_confusions,
-)
+from zcu_lab.v2.support.paired_counts import validate_classified_tones
 from zcu_lab.v2.support.paired_rb_analysis import RBEstimate, RBOptions, rb_estimate
 from zcu_lab.v2.support.paired_rb_inputs import RBInputs
 from zcu_lab.v2.support.paired_rb_scheduling import (
     compile_depth_sweep,
     emit_depth_sweep,
+    validate_x_pulses,
 )
 from zcu_lab.v2.support.paired_rb_sequence import RBArm, make_rb_arms
 
 from .._rb import ArmDecay, SequenceReturns, mean_returns
-from .._readout import MuxResetCfg, select_pair_tones
+from .._readout import MuxResetCfg, PairStats, select_pair_tones, unplayed_classes
 
 _RETURN_LABEL = "Return probability P(g,g)"
 _FIGURE_SIZE = (12, 9)
@@ -67,15 +67,15 @@ class RBResult:
     """Float64 class counts with axes (seed, arm, depth, Qubit1, Qubit2).
 
     depths counts random Cliffords; seeds retains exact random.Random identities.
-    The fixed arm axis [0,1] means reference/CZ-interleaved. sums ends in (3,3),
-    ordered g/e/other on each role. Counts include only kept shots from finished
+    The fixed arm axis [0,1] means reference/CZ-interleaved. stats ends in the
+    saved terminal classes for Qubit1 and Qubit2. Counts include only kept shots from finished
     rounds. A measured cell with no kept shots is all zero; an unacquired cell
     stays NaN.
     """
 
     depths: NDArray[np.int64]
     seeds: NDArray[np.int64]
-    sums: NDArray[np.float64]
+    stats: PairStats
 
 
 @dataclass(frozen=True)
@@ -95,12 +95,19 @@ class RBCfg(RBInputs[MuxResetCfg]):
 
     Use None for no reset, an ordinary reset to prepare every shot, or
     reset/mux_herald with the terminal readout settings to retain matching shots.
-    See RBInputs for acquisition and scan fields.
+    Either qubit can use a linear, circle, or centroid3 classifier. See RBInputs
+    for acquisition and scan fields.
     """
 
     @model_validator(mode="after")
-    def validate_herald_tones(self) -> Self:
-        """Report a herald condition on a third tone, which is not read, before Run."""
+    def validate_sequence_inputs(self) -> Self:
+        """Require both classifiers, valid X pulses and no herald on an unplayed tone."""
+        validate_classified_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        validate_x_pulses(
+            (self.x90_qubit1, self.x90_qubit2),
+            (self.x180_qubit1, self.x180_qubit2),
+            self.gate,
+        )
         select_pair_tones(self.readout, self.reset, self.qubit1_tone, self.qubit2_tone)
         return self
 
@@ -110,14 +117,16 @@ def restore_result(data: GroupedLoadData[RBCfg]) -> RBResult:
 
     data supplies the grouped sums variable and its persisted scan axes. Return
     this experiment's Result with float64 class counts and its original axis
-    ordering. Missing variables and invalid data propagate load errors. Do not
+    ordering. Missing counts or readout classes propagate load errors. Do not
     mutate the loaded data, acquire or draw; no raw-IQ reconstruction is attempted.
     """
     sums = data.variable("sums")
     return RBResult(
         depths=sums.axes[2].astype(np.int64),
         seeds=sums.axes[4].astype(np.int64),
-        sums=sums.z.astype(np.float64),
+        stats=PairStats(
+            sums.z, classes=data.run_values.readout_classes("stats.classes")
+        ),
     )
 
 
@@ -148,19 +157,10 @@ def _build_program(
     return compile_depth_sweep(builder, arm)
 
 
-def _returns(
-    sums: NDArray[np.float64], confusions: Confusions | None
-) -> SequenceReturns:
-    """Return P(g,g) of each sequence from counts laid out as in RBResult.
-
-    Undo readout errors unless confusions is None.
-    """
-    both_g = np.zeros((1, 3, 3))
-    both_g[0, 0, 0] = 1
-    return SequenceReturns(
-        joint_populations(sums, confusions).probabilities[..., 0, 0],
-        joint_covariance(sums, confusions, both_g)[..., 0, 0],
-    )
+def _returns(stats: PairStats, *, correct: bool = True) -> SequenceReturns:
+    """Return P(g,g) and its shot variance for every paired sequence point."""
+    values, sem = estimate_population(stats.q1.g, stats.q2.g, correct=correct)
+    return SequenceReturns(values, sem**2)
 
 
 def _title(*, corrected: bool) -> str:
@@ -223,8 +223,8 @@ def _dot_positions(
 
 
 def _start_live_view(
-    plots: Plots, title: str, depths: NDArray[np.int64]
-) -> Callable[[SequenceReturns], None]:
+    plots: Plots, depths: NDArray[np.int64]
+) -> Callable[[PairStats], None]:
     """Show the empty Run figure and return the function that redraws both arms.
 
     Each arm gets a pale dot per sequence and a connected mean with shot SEM. The line
@@ -232,7 +232,7 @@ def _start_live_view(
     No fit is made. The returned function may be called from any thread.
     """
     fig, ax = plots.subplots(num="return", figsize=_FIGURE_SIZE, layout="constrained")
-    fig.suptitle(title, fontsize=15)
+    title = fig.suptitle(_title(corrected=False), fontsize=15)
     _format_axes(ax)
     ax.set_prop_cycle(color=[to_hex(color) for _, color, _ in _ARM_STYLES])
     curves = [
@@ -245,7 +245,9 @@ def _start_live_view(
     fig.show()
 
     @plots.on_plot_thread
-    def draw(returns: SequenceReturns) -> tuple[Artist, ...]:
+    def draw(stats: PairStats) -> tuple[Artist, ...]:
+        returns = _returns(stats)
+        title.set_text(_title(corrected=can_correct_readout(stats)))
         means, sems = mean_returns(returns)
         measured = np.isfinite(returns.values).any(axis=2).sum(axis=0)
         counts = " · ".join(
@@ -253,7 +255,7 @@ def _start_live_view(
             for (arm, _, _), count in zip(_ARM_STYLES, measured, strict=True)
         )
         ax.set_title(f"Sequences measured, of {len(returns.values)}: {counts}")
-        changed: list[Artist] = [ax.title]
+        changed: list[Artist] = [ax.title, title]
         for arm, (curve, line) in enumerate(zip(curves, dots, strict=True)):
             line.set_data(*_dot_positions(depths, returns, arm))
             # Setting the curve rescales the axes to every line, dots included.
@@ -336,7 +338,7 @@ class RBExp(Experiment[RBResult, RBCfg]):
                     ),
                 ),
                 z=VariableZSpec(
-                    field_name="sums",
+                    field_name="stats.sums",
                     label="Joint class counts",
                     unit="",
                     dtype=np.float64,
@@ -345,8 +347,8 @@ class RBExp(Experiment[RBResult, RBCfg]):
         ),
         result_type=RBResult,
         cfg_type=RBCfg,
-        # ADR-0063: Replacing drive and phase_pair with gate requires a new cfg major.
-        cfg_schema_version="9.0",
+        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+        cfg_schema_version="9.1",
         tag="two_qubit/rb",
         result_builder=restore_result,
     )
@@ -365,41 +367,43 @@ class RBExp(Experiment[RBResult, RBCfg]):
         readout_cfg, reset_cfg = select_pair_tones(
             config.readout, config.reset, config.qubit1_tone, config.qubit2_tone
         )
-        confusions = qubit_confusions(
-            config.readout, config.qubit1_tone, config.qubit2_tone
-        )
+        draw = _start_live_view(context.plots, depths)
 
-        # 2. Show both arms: each sequence and their mean.
-        draw = _start_live_view(
-            context.plots,
-            _title(corrected=confusions is not None),
-            depths,
-        )
-
-        def update_view(sums: NDArray[np.float64]) -> None:
-            draw(_returns(sums, confusions))
-
-        # 3. Compile all sequences, so a program that does not fit stops Run early.
+        # Compile all sequences, so a program that does not fit stops Run early.
         programs = []
         for seed in config.seed:
             # Compiling takes tens of seconds; after a Stop the scan below runs nothing.
             if context.scope.stop.is_set():
                 break
-            programs.append(
-                [
-                    _build_program(config, arm, readout_cfg, reset_cfg, context.soccfg)
-                    for arm in make_rb_arms(seed, config.depth)
-                ]
+            pair = []
+            for arm in make_rb_arms(seed, config.depth):
+                program = _build_program(
+                    config, arm, readout_cfg, reset_cfg, context.soccfg
+                )
+                pair.append(program)
+            programs.append(pair)
+
+        seeds = np.array(config.seed, dtype=np.int64)
+        scan_shape = (len(seeds), 2, len(depths))
+        if not programs:
+            # Stop was already requested. No program was compiled and no shots were taken.
+            classes = unplayed_classes(readout_cfg)
+            shape = (*scan_shape, *(len(item.labels) for item in classes))
+            return RBResult(
+                depths, seeds, PairStats(np.full(shape, np.nan), classes=classes)
             )
 
-        # 4. The sequence and the arm change the program, so they stay on the host.
+        reducer = product_sums(programs[0][0], PairStats.axes)
+
+        def update_view(sums: NDArray[np.float64]) -> None:
+            draw(PairStats(sums, classes=reducer.classes))
+
+        # The sequence and the arm change the program, so they stay on the host.
         buffer = SignalBuffer(
-            (len(config.seed), 2, len(depths), 3, 3),
+            (*scan_shape, *reducer.feature_shape),
             dtype=np.float64,
             on_update=update_view,
         )
-        # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
-        classes = [Classify("terminal", 0), Classify("terminal", 1)]
         with Schedule(buffer, scope=context.scope) as sched:
             for seed_programs, seed_step in sched.scan("seed", programs):
                 for program, arm_step in seed_step.scan("arm", seed_programs):
@@ -407,11 +411,11 @@ class RBExp(Experiment[RBResult, RBCfg]):
                         arm_step,
                         program,
                         context.soc,
-                        reducer=shot_sums(program, classes),
+                        reducer=reducer,
                         rounds=config.rounds,
                     )
         buffer.trigger_update(flush=True)
-        return RBResult(depths, np.array(config.seed, dtype=np.int64), buffer.array)
+        return RBResult(depths, seeds, PairStats(buffer.array, classes=reducer.classes))
 
     def analyze(
         self,
@@ -430,14 +434,13 @@ class RBExp(Experiment[RBResult, RBCfg]):
         cfg, result = source.cfg, source.result
         if cfg is None:
             raise ValueError("Two-qubit RB analysis requires the saved cfg")
-        if result.sums.shape != (len(cfg.seed), 2, len(cfg.depth), 3, 3):
-            raise ValueError("Two-qubit RB counts must be seed × arm × depth × 3 × 3")
-        confusions = (
-            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
-            if options.readout_correction
-            else None
-        )
-        returns = _returns(result.sums, confusions)
+        stats = result.stats
+        if stats.shape[:-2] != (len(cfg.seed), 2, len(cfg.depth)):
+            raise ValueError(
+                "Two-qubit RB counts must have seed × arm × depth scan axes"
+            )
+        correct = options.readout_correction
+        returns = _returns(stats, correct=correct)
         try:
             fit = analyze_irb(
                 result.depths,
@@ -456,7 +459,7 @@ class RBExp(Experiment[RBResult, RBCfg]):
             shown = (estimate, _decays(fit, returns.values))
         _draw_analysis(
             plots,
-            _title(corrected=confusions is not None),
+            _title(corrected=correct and can_correct_readout(stats)),
             result.depths,
             returns,
             shown,

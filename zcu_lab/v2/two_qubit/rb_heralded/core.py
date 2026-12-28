@@ -28,6 +28,7 @@ from zcu_tools.experiment import (
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    ReadoutClassesSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -35,24 +36,21 @@ from zcu_tools.experiment import (
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
+from zcu_tools.experiment.v2.utils.populations import (
+    can_correct_readout,
+    estimate_population,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     Pulse,
     Reset,
     TimelineBuilder,
     TimelineProgramV2,
-    shot_sums,
 )
 from zcu_tools.program.v2.modules import MuxReadout
+from zcu_tools.program.v2.read_axes import product_sums
 
 from zcu_lab.v2.support import live_errorbar
-from zcu_lab.v2.support.paired_counts import (
-    Confusions,
-    heralded_covariance,
-    heralded_populations,
-    qubit_confusions,
-)
 from zcu_lab.v2.support.paired_rb_analysis import (
     RBEstimate,
     RBOptions,
@@ -67,7 +65,12 @@ from zcu_lab.v2.support.paired_rb_scheduling import (
 from zcu_lab.v2.support.paired_rb_sequence import RBArm, make_rb_arms
 
 from .._rb import ArmDecay, SequenceReturns, mean_returns
-from .._readout import select_pair_tones
+from .._readout import (
+    HeraldedPairStats,
+    merged_start_statistics,
+    select_pair_tones,
+    unplayed_classes,
+)
 
 _RETURN_LABEL = "Return probability to the starting state"
 _FIGURE_SIZE = (12, 9)
@@ -87,18 +90,19 @@ RepsPerMask: TypeAlias = Annotated[
 
 @dataclass(frozen=True)
 class RBHeraldedResult:
-    """Raw float64 sums (seed, arm, depth, 4, 3, 3, 3, 3), NaN when unacquired.
+    """Raw float64 sums (seed, arm, depth, 4, C1, C2, C1, C2), NaN when unacquired.
 
     depths counts random Cliffords, seeds stores RNG identities, and arm 0/1 is
     reference/CZ-interleaved. The next axis is the X mask played after the herald: II,
     IX, XI, XX on Qubit1, Qubit2. Then come herald Qubit1 and Qubit2, and terminal
-    Qubit1 and Qubit2, each g/e/Other. All herald outcomes from finished rounds are
+    Qubit1 and Qubit2, with C1 and C2 classes listed in stats.classes.
+    All herald outcomes from finished rounds are
     kept; counts are not normalized or filtered.
     """
 
     depths: NDArray[np.int64]
     seeds: NDArray[np.int64]
-    sums: NDArray[np.float64]
+    stats: HeraldedPairStats
 
 
 @dataclass(frozen=True)
@@ -130,14 +134,16 @@ class RBHeraldedCfg(RBInputs[Reset.Cfg]):
 def restore_result(data: GroupedLoadData[RBHeraldedCfg]) -> RBHeraldedResult:
     """Restore summed counts with their depths and seeds from a native file.
 
-    Files without the sums variable raise ValueError. The loaded data is not changed
+    Files without counts or class labels raise ValueError. The loaded data is not changed
     and no raw IQ is reconstructed.
     """
     sums = data.variable("sums")
     return RBHeraldedResult(
         depths=sums.axes[5].astype(np.int64),
         seeds=sums.axes[7].astype(np.int64),
-        sums=sums.z.astype(np.float64),
+        stats=HeraldedPairStats(
+            sums.z, classes=data.run_values.readout_classes("stats.classes")
+        ),
     )
 
 
@@ -155,35 +161,35 @@ class _StateReturns:
 
 
 def _returns(
-    sums: NDArray[np.float64], confusions: Confusions | None
+    stats: HeraldedPairStats, *, correct: bool = True
 ) -> tuple[SequenceReturns, _StateReturns]:
-    """Return how often shots end in their starting state, merged and per state.
+    """Return each state's survival and the shot-weighted survival of all four.
 
-    sums is laid out as in RBHeraldedResult. The starting state is herald XOR mask;
-    herald Other is dropped and terminal Other counts as not returned. The merged return
-    weights the states by their shots and skips states without any. Undo readout errors
-    unless confusions is None.
+    Pool g/e starts only. All terminal classes count, including Other and f.
+    Use the saved tables for both reads if usable and correction is requested.
     """
-    same = np.zeros((4, 3, 3))  # Starting state, then the terminal outcome equal to it.
-    states = np.arange(4)
-    same[states, states // 2, states % 2] = 1
-    populations = heralded_populations(sums, confusions)
-    values = np.einsum("...sij,sij->...s", populations.probabilities, same)
-    totals = np.where(populations.totals > 0, populations.totals, np.nan)
-
-    # Quantity k is state k alone; the last one merges all four.
-    alone = np.einsum("ks,sij->ksij", np.eye(4), same)
-    covariance = heralded_covariance(
-        sums, confusions, np.concatenate((alone, same[None]))
+    s = stats
+    fractions, sem = estimate_population(
+        s.q1, s.q2, start=[(s.h1, s.q1), (s.h2, s.q2)], correct=correct
     )
-    variances = np.einsum("...kk->...k", covariance)
-    # Half a shot is the least error, so a return of exactly 0 or 1 keeps a finite weight.
-    errors = np.maximum(np.sqrt(variances[..., :4]), 0.5 / totals)
+    states = np.arange(4)
+    # Each state returns to its own pair of terminal classes.
+    q1 = [s.q1.labels.index(label) for label in ("g", "g", "e", "e")]
+    q2 = [s.q2.labels.index(label) for label in ("g", "e", "g", "e")]
+    values = fractions[..., states, q1, q2]
+    same = np.zeros((4, *stats.shape[-2:]))
+    same[states, q1, q2] = 1
+    group_shots, covariance = merged_start_statistics(
+        stats, same[None], correct=correct
+    )
+    totals = np.where(group_shots > 0, group_shots, np.nan)
+    # Half a shot keeps a finite fit weight even at exactly 0 or 1.
+    errors = np.maximum(sem[..., states, q1, q2], 0.5 / totals)
 
     returned = np.nansum(values * totals, axis=-1)
-    shots = populations.totals.sum(axis=-1)
+    shots = group_shots.sum(axis=-1)
     merged = SequenceReturns(
-        returned / np.where(shots > 0, shots, np.nan), variances[..., 4]
+        returned / np.where(shots > 0, shots, np.nan), covariance[..., 0, 0]
     )
     per_state = _StateReturns(
         *(np.moveaxis(array, -1, 0) for array in (values, errors, totals))
@@ -472,7 +478,7 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
                         ),
                     ),
                     z=VariableZSpec(
-                        field_name="sums",
+                        field_name="stats.sums",
                         label="Herald × terminal class counts",
                         unit="",
                         dtype=np.float64,
@@ -481,10 +487,11 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
             ),
             result_type=RBHeraldedResult,
             cfg_type=RBHeraldedCfg,
-            # ADR-0063: Counts per X mask add an axis.
-            cfg_schema_version="7.0",
+            # ADR-0063: Both qubits now accept linear and centroid3 as well as circle.
+            cfg_schema_version="7.1",
             tag="two_qubit/rb_heralded",
             result_builder=restore_result,
+            run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
         )
     )
 
@@ -502,46 +509,52 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
         readout_cfg, _ = select_pair_tones(
             config.readout, None, config.qubit1_tone, config.qubit2_tone
         )
-        confusions = qubit_confusions(
-            config.readout, config.qubit1_tone, config.qubit2_tone
-        )
 
-        # 2. Show both arms with the four starting states merged.
+        # 2. Compile every sequence before acquisition to check program size.
+        programs = []
+        for seed in config.seed:
+            if context.scope.stop.is_set():
+                break
+            pair = []
+            for arm in make_rb_arms(seed, config.depth):
+                program = _build_program(config, arm, readout_cfg, context.soccfg)
+                pair.append(program)
+            programs.append(pair)
+
+        seeds = np.array(config.seed, dtype=np.int64)
+        if not programs:
+            # A Stop before compilation leaves no reducer to describe the readouts.
+            classes = unplayed_classes(readout_cfg) * 2
+            shape = (
+                len(seeds),
+                2,
+                len(depths),
+                4,
+                *(len(c.labels) for c in classes),
+            )
+            stats = HeraldedPairStats(np.full(shape, np.nan), classes=classes)
+            return RBHeraldedResult(depths, seeds, stats)
+
+        # 3. Show both arms with the four starting states merged.
+        reducer = product_sums(programs[0][0], HeraldedPairStats.axes)
+        empty = HeraldedPairStats(
+            np.empty((0, *reducer.feature_shape)), classes=reducer.classes
+        )
         draw = _start_live_view(
-            context.plots,
-            _title(corrected=confusions is not None),
-            depths,
+            context.plots, _title(corrected=can_correct_readout(empty)), depths
         )
 
         def update_view(sums: NDArray[np.float64]) -> None:
-            merged, _ = _returns(_by_mask(sums), confusions)
+            stats = HeraldedPairStats(_by_mask(sums), classes=reducer.classes)
+            merged, _ = _returns(stats)
             draw(merged)
-
-        # 3. Compile all sequences, so a program that does not fit stops Run early.
-        programs = []
-        for seed in config.seed:
-            # Compiling takes tens of seconds; after a Stop the scan below runs nothing.
-            if context.scope.stop.is_set():
-                break
-            programs.append(
-                [
-                    _build_program(config, arm, readout_cfg, context.soccfg)
-                    for arm in make_rb_arms(seed, config.depth)
-                ]
-            )
 
         # 4. The sequence and the arm change the program, so they stay on the host.
         buffer = SignalBuffer(
-            (len(config.seed), 2, 2, 2, len(depths), 3, 3, 3, 3),
+            (len(seeds), 2, 2, 2, len(depths), *reducer.feature_shape),
             dtype=np.float64,
             on_update=update_view,
         )
-        # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
-        classes = [
-            Classify(read, position)
-            for read in ("herald", "terminal")
-            for position in (0, 1)
-        ]
         with Schedule(buffer, scope=context.scope) as sched:
             for seed_programs, seed_step in sched.scan("seed", programs):
                 for program, arm_step in seed_step.scan("arm", seed_programs):
@@ -549,12 +562,14 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
                         arm_step,
                         program,
                         context.soc,
-                        reducer=shot_sums(program, classes),
+                        reducer=reducer,
                         rounds=config.rounds,
                     )
         buffer.trigger_update(flush=True)
         return RBHeraldedResult(
-            depths, np.array(config.seed, dtype=np.int64), _by_mask(buffer.array)
+            depths,
+            seeds,
+            HeraldedPairStats(_by_mask(buffer.array), classes=reducer.classes),
         )
 
     def analyze(
@@ -574,16 +589,12 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
         cfg, result = source.cfg, source.result
         if cfg is None:
             raise ValueError("Heralded RB analysis requires the saved cfg")
-        if result.sums.shape != (len(cfg.seed), 2, len(cfg.depth), 4, 3, 3, 3, 3):
+        if result.stats.shape[:-4] != (len(cfg.seed), 2, len(cfg.depth), 4):
             raise ValueError(
-                "Heralded RB counts must be seed × arm × depth × 4 × 3 × 3 × 3 × 3"
+                "Expected seed × arm × depth × X mask before the class axes"
             )
-        confusions = (
-            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
-            if options.readout_correction
-            else None
-        )
-        merged, states = _returns(result.sums, confusions)
+        correct = options.readout_correction
+        merged, states = _returns(result.stats, correct=correct)
         try:
             estimate, quality, decays = _fit_states(result.depths, states, options)
         except (ValueError, RuntimeError) as exc:
@@ -595,7 +606,7 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
             shown = (estimate, decays)
         _draw_analysis(
             plots,
-            _title(corrected=confusions is not None),
+            _title(corrected=correct and can_correct_readout(result.stats)),
             result.depths,
             merged,
             shown,
@@ -606,4 +617,4 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
 def _by_mask(counts: NDArray[np.float64]) -> NDArray[np.float64]:
     """View acquired (S, 2, 2, 2, D, ...) counts as seed × arm × depth × one mask axis."""
     seeds, _, _, _, depths = counts.shape[:5]
-    return np.moveaxis(counts.reshape(seeds, 2, 4, depths, 3, 3, 3, 3), 2, 3)
+    return np.moveaxis(counts.reshape(seeds, 2, 4, depths, *counts.shape[-4:]), 2, 3)

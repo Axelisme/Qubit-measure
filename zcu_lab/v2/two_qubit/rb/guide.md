@@ -12,7 +12,7 @@ Each shot runs **optional Reset → random Cliffords → one recovery Clifford �
 
 ### Prepare the form
 
-- **Calibrations come from the library.** Run uses both qubits' `x90` and `x180` and `$mux.module.readout` exactly as saved. Open **Resolved configuration** to check them. If one is missing, the form names the slot and blocks **Run**. After changing a calibration, click **Refresh**. Both qubits need circle classifiers with radii from [Two-qubit single-shot GE](../singleshot_ge/guide.md) under the same readout settings. Check the [qubit positions and tone order](../guide.md#bind-qubit-positions-and-readout-tones).
+- **Calibrations come from the library.** Run uses both qubits' `x90` and `x180` and `$mux.module.readout` exactly as saved. Open **Resolved configuration** to check them. If one is missing, the form names the slot and blocks **Run**. After changing a calibration, click **Refresh**. Each qubit needs a linear, circle, or centroid3 classifier under the same readout settings. The two qubits can use different classifier types. Check the [qubit positions and tone order](../guide.md#bind-qubit-positions-and-readout-tones).
 - **Reset** starts at `$mux.module.reset` and is blank if that slot is unset. Without a reset, shots that start in e lower the return. To keep only the shots that start in gg, use a [mux herald](../guide.md#herald-reset-and-dedicated-heralded-entries). To use all four starting states, choose [Heralded two-qubit RB](../rb_heralded/guide.md).
 - **Gate** starts at `$coupler.module.cz`. Both local Z corrections must be filled in. If one is missing, the form names the qubit and blocks **Run** until you run [Local Z](../local_z/guide.md). Also, each qubit's pulses must use the same generator as its CZ line. To change a saved gate for this Run only, click **Convert to inline**.
 - **Random Clifford depths** starts at 0, 2, 5, 10, 20, 40, 80 and does not count the recovery Clifford. The fit needs four or more depths. Cover the whole decay, from depth 0 to where the curves flatten.
@@ -29,7 +29,7 @@ The pale dots show how much the sequences differ. One dot far from the others is
 
 **Analyze** draws the same points with one decay curve per color. The title gives the CZ fidelity, its 95% interval and the number of sequences used.
 
-If both qubits have a 3×3 confusion matrix, the counts are corrected for readout errors, the bars include the error that this adds, and the figure says **Readout corrected**. In **Analyze**, turn off **Readout correction** to use the measured fractions. The correction changes the height of both curves. It hardly changes the fidelity, because readout errors do not grow with depth. Shots read as Other count in the denominator either way.
+The Run saves each qubit's class labels and confusion matrix, if present. The figure says **Readout corrected** when both saved matrices can be used. Otherwise it shows the measured fractions. In **Analyze**, turn off **Readout correction** to use those fractions even when both matrices are usable. Shots classified as Other or f count in the denominator either way. The correction changes the height of both curves and the shot SEM bars.
 
 ### How the curves become a fidelity
 

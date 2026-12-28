@@ -9,13 +9,15 @@ import numpy as np
 from numpy.typing import NDArray
 from qick.asm_v2 import QickParam, Trigger
 
-from zcu_tools.cfg_model import LinearClassifier
+from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.program.acquisition import ShotReducer
 from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 
 from ._iq_columns import CUBIC_IQ_WIDTH, QUADRATIC_IQ_WIDTH, SECOND, THIRD
 from ._read_axis_stats import IQ as IQ
+from ._read_axis_stats import ClassifiedReadout as ClassifiedReadout
 from ._read_axis_stats import Classify as Classify
+from ._read_axis_stats import ClassSelection as ClassSelection
 from ._read_axis_stats import IQStats as IQStats
 from ._read_axis_stats import ProductSums as ProductSums
 from .macro.readout import ReadoutEmission
@@ -26,8 +28,15 @@ from .table_param import TableParam
 from .timeline import TimelineProgramV2
 
 
+@dataclass(frozen=True)
 class ProductSumReducer(AdditiveShotReducer):
-    """Accumulate per-point shot products; build with `product_sums`."""
+    """Accumulate per-point shot products; build with `product_sums`.
+
+    classes describes each Classify axis in declared order, copied from the
+    calibration that sorts its shots. Pass it to the ProductSums subclass.
+    """
+
+    classes: tuple[ReadoutClasses, ...]
 
     @property
     def feature_shape(self) -> tuple[int, ...]:
@@ -38,7 +47,7 @@ class ProductSumReducer(AdditiveShotReducer):
 def product_sums(
     prog: TimelineProgramV2, axes: Sequence[Classify | IQ]
 ) -> ProductSumReducer:
-    """Build a `shot_sums` reducer that also exposes `feature_shape`.
+    """Build a `shot_sums` reducer that also exposes `feature_shape` and `classes`.
 
     Pass a compiled timeline and its logical read axes in output order. Read
     resolution, offset correction, masks and errors follow `shot_sums`.
@@ -130,7 +139,11 @@ def _compile_sums(
         kept = mask.reshape(*mask.shape, *((1,) * (product.ndim - 2)))
         return product.sum(axis=1, dtype=np.float64, where=kept)
 
-    return ProductSumReducer(round_sums, tuple(axis.size for axis in resolved))
+    return ProductSumReducer(
+        round_sums,
+        tuple(axis.size for axis in resolved),
+        tuple(axis.classes for axis in resolved if axis.classes is not None),
+    )
 
 
 def _validate_iq_correction(
@@ -165,6 +178,7 @@ class _ResolvedAxis:
     index: int
     features: Callable[[NDArray[np.float64]], NDArray[np.float64]]
     size: int
+    classes: ReadoutClasses | None = None  # None for an IQ axis
 
 
 def _iq_features(
@@ -357,7 +371,8 @@ def _resolve_axis(
         ch,
         indices[ch],
         classification_processor(classifier),
-        2 if isinstance(classifier, LinearClassifier) else 3,
+        len(classifier.labels),
+        ReadoutClasses.from_classifier(classifier),
     )
 
 

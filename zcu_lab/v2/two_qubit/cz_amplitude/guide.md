@@ -10,7 +10,7 @@ Each shot runs **optional Reset → prepare the target state with I/Xπ → both
 
 ### Prepare the form
 
-- **Calibrations come from the library.** Run uses both qubits' `x180` and `$mux.module.readout` exactly as saved. Open **Resolved configuration** to check them. If one is missing, the form names the slot and blocks **Run**. After changing a calibration, click **Refresh**. Both qubits need circle classifiers with radii from [Two-qubit single-shot GE](../singleshot_ge/guide.md) under the same readout settings. Check the [qubit positions and tone order](../guide.md#bind-qubit-positions-and-readout-tones).
+- **Calibrations come from the library.** Run uses both qubits' `x180` and `$mux.module.readout` exactly as saved. Open **Resolved configuration** to check them. If one is missing, the form names the slot and blocks **Run**. After changing a calibration, click **Refresh**. Each qubit needs a linear, circle, or centroid3 classifier under the same readout settings. The two qubits can use different classifier types. Check the [qubit positions and tone order](../guide.md#bind-qubit-positions-and-readout-tones).
 - **Reset** starts at `$mux.module.reset` and is blank if that slot is unset. Without a reset, only the shots that start in gg prepare the target state, which lowers the contrast. To keep only those shots, use a [mux herald](../guide.md#herald-reset-and-dedicated-heralded-entries).
 - **Target state** starts at ee. Use the same state as in [Chevron](../chevron/guide.md).
 - **Gate** starts at `$coupler.module.cz`. Set its frequency and length with [Chevron](../chevron/guide.md) first. Without a saved gate, the form starts an inline cosine template with each gain at that qubit's Xπ gain ÷ √2. These gains are only a starting point and do not mean that both lines drive equally hard. Fill in each pulse's frequency, NQZ and length.
@@ -24,7 +24,7 @@ The whole scan runs in hardware, so every point gains shots after each round.
 
 **Run** shows the return probability against the multiplier, with neighboring points connected. Bars are ±1 shot SEM. That is not the spread of single shots, the variation between rounds or the fit error.
 
-If both qubits have a 3×3 confusion matrix, the counts are corrected for readout errors and the figure says **Readout corrected**. Corrected values can fall outside 0–1. In **Analyze**, turn off **Readout correction** to use the measured fractions. Shots read as Other count in the denominator either way.
+The Run saves each qubit's class labels and confusion matrix, if present. The figure says **Readout corrected** when both saved matrices can be used. Otherwise it shows the measured fractions. In **Analyze**, turn off **Readout correction** to use those fractions even when both matrices are usable. Shots classified as Other or f count in the denominator either way. Corrected values can fall outside 0–1.
 
 **Analyze** adds the fitted curve to the same points. The red dashed line marks one full turn. The title gives its multiplier with the fit standard error and R².
 

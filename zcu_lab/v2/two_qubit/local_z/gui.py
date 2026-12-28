@@ -28,7 +28,7 @@ LocalZRun: TypeAlias = RunRecord[LocalZCfg, LocalZResult]
 def _analyze(
     req: AnalyzeRequest[LocalZRun, LocalZOptions], *, plots: Plots
 ) -> LocalZAnalysis:
-    """Analyze saved source cfg/counts, never the current Form or library."""
+    """Analyze saved gate counts and statistics, never the current Form or library."""
     return LocalZExp().analyze(req.run_result, req.analyze_params, plots=plots)
 
 

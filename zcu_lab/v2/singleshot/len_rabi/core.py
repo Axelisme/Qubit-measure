@@ -30,6 +30,7 @@ from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, Readout, Reset, SweepCfg, TimelineBuilder
+from zcu_tools.program.v2.modules.readout import classification_processor
 
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.singleshot.util import (
@@ -340,8 +341,9 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
         Const, flat_top and sampled waveforms (cosine, gauss, DRAG) use the
         same host scan, compiling one program per length. Native arb waveforms
         raise ValueError before scanning because their length is asset-derived.
-        cfg.readout supplies an optional circle and radius for live preview.
-        Without a classifier, raw acquisition and joint fitting still work.
+        The saved readout classifier supplies live g/e, g/e/other, or g/e/f
+        fractions. Without calibration, skip preview but retain raw acquisition
+        and fit. Circle calibration without radius needs GE Post before Run.
         Acquisition requires exactly one readout channel and raises on an
         unexpected shot-buffer shape.
         """
@@ -363,13 +365,15 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
         # 2. Preview classified populations while keeping raw IQ as the result.
 
         viewer = None
+        classify = None
         if classifier is not None:
+            classify = classification_processor(classifier)
             figure, ax = context.plots.subplots(num="measurement")
             ax.set(xlabel="Drive envelope length (µs)", ylabel="Outcome probability")
             figure.suptitle("Single-shot length Rabi")
-            viewer = live_errorbar(ax, num_lines=3)
-            for line, label in zip(ax.lines, ("P(g)", "P(e)", "P(other)"), strict=True):
-                line.set_label(label)
+            viewer = live_errorbar(ax, num_lines=len(classifier.labels))
+            for line, label in zip(ax.lines, classifier.labels, strict=True):
+                line.set_label(f"P({label})")
             ax.legend(loc="upper right")
             figure.show()
 
@@ -380,21 +384,18 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
             Read scan-shaped samples without changing them. Update the live
             artists over the prepared coordinates; plot errors propagate.
             """
-            if viewer is None or classifier is None or classifier.radius is None:
+            if viewer is None or classify is None or classifier is None:
                 return ()
             acquired_rows = np.all(np.isfinite(raw_iq), axis=1)
-            masks = classify_result(
-                raw_iq, classifier.g_center, classifier.e_center, classifier.radius
-            )
-            counts = np.stack([mask.sum(axis=1) for mask in masks], axis=1).astype(
-                np.float64
-            )
-            counts[~acquired_rows] = np.nan
-            populations = counts[:, :2] / raw_iq.shape[1]
-            other = 1.0 - populations.sum(axis=1)
+            acquired = raw_iq[acquired_rows]
+            counts = np.full((len(lengths), len(classifier.labels)), np.nan)
+            counts[acquired_rows] = classify(
+                np.stack((acquired.real, acquired.imag), axis=-1)
+            ).sum(axis=1)
+            populations = counts / raw_iq.shape[1]
             covariance = class_probability_covariance(counts)
             sem = np.sqrt(np.diagonal(covariance, axis1=-2, axis2=-1))
-            return viewer.set(lengths, np.column_stack((populations, other)).T, sem.T)
+            return viewer.set(lengths, populations.T, sem.T)
 
         buffer = SignalBuffer(
             expected_shape,

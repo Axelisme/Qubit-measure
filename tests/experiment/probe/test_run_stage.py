@@ -1,6 +1,6 @@
 """Run-stage contracts through caller-owned synthetic experiments."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -9,7 +9,14 @@ import matplotlib
 import numpy as np
 import pytest
 from matplotlib import image as mpl_image
-from zcu_tools.experiment import Experiment, probe
+from zcu_tools.experiment import (
+    Experiment,
+    GroupedAxesSpec,
+    VariableAxisSpec,
+    VariableSpec,
+    VariableZSpec,
+    probe,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.plotting.plots import Plots
@@ -111,6 +118,46 @@ def test_run_rejects_result_dtype_that_disagrees_with_axes(
 
     with pytest.raises(ValueError, match=rf"{field}.*dtype|dtype.*{field}"):
         probe.run_stage(WrongDtype(), SavingCfg(), environment)
+
+
+@dataclass(frozen=True)
+class Totals:
+    sums: np.ndarray
+
+
+@dataclass(frozen=True)
+class NestedResult:
+    stats: Totals
+
+
+@pytest.mark.parametrize("dtype", ["float64", "float32"])
+def test_run_checks_the_dtype_of_data_inside_a_result_field(
+    environment: SimulationEnvironment, dtype: str
+):
+    class Nested(Experiment[NestedResult, SavingCfg]):
+        AXES_SPEC = GroupedAxesSpec(
+            variables=(
+                VariableSpec(
+                    variable="counts",
+                    axes=(VariableAxisSpec.generated_arange(label="Class", unit=""),),
+                    z=VariableZSpec("stats.sums", label="Counts", unit="count"),
+                ),
+            ),
+            result_type=NestedResult,
+            cfg_type=SavingCfg,
+            tag="test/nested",
+            result_builder=lambda data: NestedResult(Totals(data.variable("counts").z)),
+        )
+
+        def run(self, config: SavingCfg, *, context: RunContext) -> NestedResult:
+            return NestedResult(Totals(np.ones(3, dtype=dtype)))
+
+    if dtype == "float64":
+        outcome = probe.run_stage(Nested(), SavingCfg(), environment)
+        np.testing.assert_array_equal(outcome.record.result.stats.sums, np.ones(3))
+    else:
+        with pytest.raises(ValueError, match=r"stats\.sums.*float32"):
+            probe.run_stage(Nested(), SavingCfg(), environment)
 
 
 @pytest.mark.parametrize(

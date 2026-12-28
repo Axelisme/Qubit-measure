@@ -55,7 +55,7 @@ def ge_calibration_review_note(
 def ge_post_review_note(
     fit_quality: Mapping[str, FitQuality] | None, condition_number: float
 ) -> str | None:
-    """Explain why a GE radius and 3×3 matrix should not be preselected.
+    """Explain why a GE Post calibration should not be preselected.
 
     Require the fit checks of ge_calibration_review_note and a finite,
     dimensionless matrix condition number <=10. Manual draft selection remains

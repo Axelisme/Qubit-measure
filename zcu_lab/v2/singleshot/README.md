@@ -20,7 +20,6 @@ Amp Rabi 保留硬體 gain sweep，每個 host round 取所有 gain 的 Reps 筆
 Canonical complex128 shape 為 `(Ngain, Reps * Rounds)`，shot_indices 是 inner axis，gains 是 outer axis。
 完整 round 立即更新 live populations，取消後未完成 round 保持 NaN。
 Analysis 只移除完全缺失的 shot columns，部分缺失的 sweep 明確拒絕。
-Live preview 用 saved readout circle／radius，缺 classifier 時略過 preview；raw acquisition 與 joint fit 可在未校準時執行。
 
 Len Rabi 用 host `Schedule.scan` 逐 length 取 shots，再寫入 `(Nlength, Nshot)` complex128 row。
 此安排限制 FPGA raw buffer 為單一 length。Stop 保留完整 rows，其餘維持 NaN。
@@ -31,11 +30,11 @@ Amp 從 joint frequency 與 covariance 推導 pi／pi2 gain 與誤差，回 AmpR
 Analysis 不用外部 confusion matrix。舊 population-only 檔缺 raw IQ，canonical loader 明確拒絕。
 
 Check 在 Analyze 才要求 saved cfg 的 circle／radius，只發布分類 scatter，回 None。
-AC Stark 回 AcStarkAnalysis，另有 explicit source／AcStarkPlotOptions 的 population 圖入口。
+[AC Stark](#ac-stark) 另提供光子數座標的 population 圖。
 Tone sweep 的 g／e／Other 即時熱圖放在 `measurement`，最新一列的曲線另放在 `latest`。
 其餘分析沿用各自 nullable cfg 契約。
-分類 consumers 從 RunRecord.cfg.readout.classifier 取得參數，build 後解析 Classify 再交 `run_acquire_reduced`。
-計數累加、正規化、缺 counts 時拒載和讀出修正見 [Measure 分類契約](../measure-authoring.md#執行與分析契約)。分析保留取得的 Other。linear 與 centroid3 不能表示 Other。
+Run 用編譯後的讀出解析 `Classify`。普通 T1、固定 tone、AC Stark 與 Reset check 接受 linear、circle、centroid3，類別與讀錯機率表跟著計數存放，Analyze 不需 cfg。MIST 與 T1 tone sweep 需要 Other，使用 circle。
+計數累加、正規化與讀出修正見 [Measure 分類契約](../measure-authoring.md#執行與分析契約)。
 Rabi 與 Check 保留單 ADC raw IQ，Rabi 無 classifier 仍可 Run／fit。
 Classifier 複數持久格式由 cfg_model 與 core complex codec 擁有。
 
@@ -52,20 +51,27 @@ GE `consider_other` 只控制 radius 選擇的 midpoint-other 懲罰，校正矩
 ## MIST 與 T1
 
 MIST Freq／Power／PreFreq／FreqPower 回純 Result，分類校準屬 typed cfg。
+這四個 MIST 與 Gain／Freq Tone sweep 都需要 g／e／Other。Linear 和 centroid3 不提供 Other，因此 Run 會在取數前停止。先做 single-shot GE circle 校準並套用 Post（含 radius）再重試。既有 circle 檔案和 g／e／Other 計數格式不變。
 其 analyze 接對應 options，允許 cfg=None，只發布 fit。Power 支援 photon 軸與 log scale，FreqPower 只提供已實作的軸選項。
 單 sweep 與二維 Ground／Excited／Other 面板發布為 measurement，Population 表示 counts 正規化的三態比例。
 Singleshot T1、固定 Tone 與 Gain／Freq Tone sweep 用 typed sampling，analyze 允許 cfg=None。
-普通 T1 與固定 tone 用同一型別回傳 `t1`、`t1_b` 和同次 joint fit 的 `fit_quality`。Tone sweep 保留 host rounds 與完整 outer-row 篩選，Analyze 發布 `populations` 熱圖和只含四條速率的 `fit`。
-T1／Tone 的 `measurement` 含 g／e 起始曲線。Tone sweep 的 `measurement` 含六格熱圖，`latest` 顯示最新掃描點的兩格曲線。
+普通 T1 與固定 tone 接受三種 classifier，每類一欄。Result 直接放具名統計 `stats`，帶著類別名稱和讀錯機率表，用 `estimate_population(s.state)` 得到比例與誤差。兩類用兩態擬合，三類用三態擬合，見 [`fit_population_decay`](../../../lib/zcu_tools/analysis/fitting/multi_decay.py)。兩者用同一型別回傳 `decay_times`（主模在前，兩態只有一個）和同次 joint fit 的 `fit_quality`。Tone sweep 保留 host rounds 與完整 outer-row 篩選，Analyze 發布 `populations` 熱圖和只含四條速率的 `fit`。
+T1／Tone 的 `measurement` 含 g／e 起始曲線，每類一欄。Tone sweep 的 `measurement` 含六格熱圖，`latest` 顯示最新掃描點的兩格曲線。
+
+## AC Stark
+
+`AcStarkResult.stats` 保存 gain、frequency、class 三軸的 shots。Live 與 Analyze 各類一格。共振只從 g/e 的變化找，回傳 `AcStarkAnalysis`，供 `$qubit.ext.ac_stark_coeff` 寫回。`AcStarkExp.plot` 用 `AcStarkPlotOptions` 將同一組計數畫成光子數座標。
 
 ## Reset check
 
-`singleshot/ResetCheckExp` 的 `ResetCheckResult.counts` shape 是 `(Ngain, 3, 3)`，依序為 gain、reset branch、G/E/Other。
-三 branch 是 reset 前、reset-only、reset 後追加 Rabi，屬獨立 preparations，不是配對 shot 軌跡。
-Counts 累加已取得 rounds，analyze 先正規化，再選用 `ResetCheckAnalyzeOptions.confusion_matrix` 修正。
-回傳 reset-only 的平均／最差 excited population 與最大 Other population，發布 populations 圖，不提供 IQ 校準 writeback。
+`ResetCheckResult.stats` 保存 gain、reset branch、class 三軸的 shots。三個 branch 是 reset 前、reset-only、reset 後追加 Rabi，屬獨立 preparations，不是配對 shot 軌跡。
+Analyze 只畫這次讀出有的類別，不提供寫回。
+
+**規則。** [`ResetCheckAnalysis`](reset_check/core.py) 和分析 JSON 的 `summary` 都只統計 reset-only 分支。`mean_p_e`、`max_p_e` 是平均和最高 P(e)，`worst_gain` 是最高 P(e) 對應的 gain，`n_points` 是有效點數。只有 circle 提供最大 Other 比例 `max_p_other`。沒有 Other 時，GUI 不顯示這項數值，Python 回傳 `None`，JSON 留 `null`。
+
+**依據。** 使用者 2026-12-28 裁定。欄名沿用圖上的 P(e)，不重複實驗名稱。未計算的欄位遵循 [ADR-0092](../../../docs/adr/0092-experiment-figure-presentation.md#報告只寫本次做了什麼)。
+
 Other 不等於校準後 leakage，population 不等於 reset-channel fidelity。
-Run 回純 Result，analyze 接 RunRecord 與 ResetCheckAnalyzeOptions，回 ResetCheckAnalysis。
 
 ## Singleshot adapters
 
@@ -73,28 +79,28 @@ Run 回純 Result，analyze 接 RunRecord 與 ResetCheckAnalyzeOptions，回 Res
 Amp Rabi 串接各 round 的 raw IQ，reset-check 累加各 round 的 class counts。
 
 Singleshot Amp／Len Rabi、Check、ResetCheck、AC Stark 的 run 回傳 RunRecord，FIT 使用 explicit source／typed options／Plots，不在 GUI 數值結果保存 Figure。Rabi 保留完整 numeric fit 供共同 calibration writeback 判斷；ResetCheck 只投影 populations summary，不推導 reset fidelity。[Check 的 `CheckExp.analyze`](check/core.py) 從保存的 readout classifier 取 GE centers；[AC Stark 的 Analyze 接線](ac_stark/gui.py) 從固定參數來源取 chi／kappa／cutoff，再交 core options。
-Singleshot T1／Tone／Tone sweep adapters 將同次 cfg／Result 配成 RunRecord。Analyze 使用保存的 readout 校準，向本次 Plots 發布 `fit`；Tone sweep 另發布 `populations`。[普通 T1 與固定 tone](#mist-與-t1)各自以主模 `t1` 提案寫回 `$qubit.t1` 與 `$qubit.ext.t1_with_tone`。Tone sweep 不回傳數值摘要或 writeback；光子數換算參數讀取分析的固定來源。
+Singleshot T1／Tone／Tone sweep adapters 將同次 cfg／Result 配成 RunRecord。Analyze 使用保存的 readout 校準，向本次 Plots 發布 `fit`；Tone sweep 另發布 `populations`。[普通 T1 與固定 tone](#mist-與-t1)各自以主模的 T1 提案寫回 `$qubit.t1` 與 `$qubit.ext.t1_with_tone`。Tone sweep 不回傳數值摘要或 writeback；光子數換算參數讀取分析的固定來源。
 Singleshot MIST Freq／Power／PreFreq／FreqPower adapters 將 cfg 與 Result 配成 RunRecord。FIT 使用 explicit source 與 typed options，只提交空數值結果，fit 圖另交 Plots。只有 Power 使用 ac_stark_coeff／log_scale，FreqPower 不轉交無作用的參數。
 
-上述 MIST adapters、固定 tone T1、Tone sweep、ResetCheck 和 AC Stark 從 Analyze 來源的 `RunRecord.cfg.readout` 呼叫 [`readout_confusion_matrix`](../support/singleshot/util.py)，不讀目前 point 的讀出校準。直接呼叫 core 並提供 `options.confusion_matrix` 時，caller 也須從同一來源經該 reader 取得矩陣或 `None`，不可傳未經 reader 的矩陣或使用目前 point 的值。普通 T1 在 core 讀取同一來源。
+上述 MIST adapters 與 Tone sweep 從 Analyze 來源的 `RunRecord.cfg.readout` 呼叫 [`readout_confusion_matrix`](../support/singleshot/util.py)，不讀目前 point 的讀出校準。直接呼叫 core 並提供 `options.confusion_matrix` 時，caller 也須從同一來源經該 reader 取得矩陣或 `None`，不可傳未經 reader 的矩陣或使用目前 point 的值。
 
 ## GE 寫回
 
 GE 的 FIT／post 分別發布 `fit`／`post` 具名圖，post 使用已採用的 primary FIT。
 
 `singleshot/ge` 的 Primary 擬合 centers、fidelity、theta、threshold 與 ge_s。
-Post 使用同次 Primary 計算 radius 與 3×3 confusion matrix。
-Primary 提出只有 g/e 中心的 circle，Post 提出完整 circle，各是一個完整 ModuleWriteback。
+Post 使用同次 Primary 產生完整校準：預設 circle 含半徑和 3×3 矩陣；linear 含角度、門檻和 2×2 矩陣。
+Primary 提出只有 g/e 中心的 circle。兩階段各提出一個完整 ModuleWriteback。操作與門檻規則見 [GE guide](ge/guide.md#next-step)。
 兩個提案都把 Primary 的 assignment fidelity 寫入 readout module 的 `metadata.fidelity`。
 `ge_s` 只留在分析結果；兩者都不另寫 point 參數。
 
 同批 Apply 固定 Primary→Post；分次 Apply 由最後一次完整 replacement 決定。
-Post 後再單獨 Apply Primary 會移除 radius 與 matrix，需要 radius 的 consumer 提示做 Post。
+Post 後再單獨 Apply Primary 會把完整校準換成只有中心的 circle。需要半徑的實驗須做 circle Post。
 
 ## Rabi 校準
 
 `singleshot/amp_rabi` 與 `singleshot/len_rabi` 保存單 ADC raw IQ，支援 Pulse 或單 tone Mux。
-已有 circle 與 radius 時用 saved readout 做 live G/E/Other preview。
+即時預覽使用此次 Run 的 readout 校準：linear 顯示 g／e，circle 顯示 g／e／Other，centroid3 顯示 g／e／f。Circle 缺 radius 時先做 GE Post 再 Run。
 沒有 classifier 時省略 preview，仍可 Run 與聯合 fit，不先要求另一份校準。
 Backend valid 且中心、radius、matrix 全部 finite 時提出一個完整 readout ModuleWriteback。
 目標由 Run capture 的 `$resonator.module.readout` 解析，缺 cfg／capture 明確失敗。

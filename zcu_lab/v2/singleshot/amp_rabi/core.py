@@ -30,6 +30,7 @@ from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, Readout, Reset, SweepCfg, TimelineBuilder
+from zcu_tools.program.v2.modules.readout import classification_processor
 
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.singleshot.util import (
@@ -382,8 +383,9 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
         Return gains (a.u.) and complex IQ shaped (Ngain, reps * rounds);
         rounds are concatenated, never averaged into one IQ point.
 
-        The saved readout's circle/radius supplies live G/E/Other classification.
-        Without a classifier, skip preview but retain raw acquisition and fit.
+        The saved readout classifier supplies live g/e, g/e/other, or g/e/f
+        fractions. Without calibration, skip preview but retain raw acquisition
+        and fit. Circle calibration without radius needs GE Post before Run.
         These live fractions are not the saved data. The later raw-IQ joint fit estimates
         the oscillation period, pi/pi2 gains and readout calibration.
         Acquisition requires one readout channel and raises on an unexpected
@@ -404,18 +406,18 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
         # 2. Preview populations from complete shot columns without losing raw IQ.
 
         viewer = None
+        classify = None
         if classifier is not None:
+            classify = classification_processor(classifier)
             figure, ax = context.plots.subplots(num="measurement")
             ax.set(xlabel="Qubit drive gain (a.u.)", ylabel="Outcome probability")
             figure.suptitle("Single-shot amplitude Rabi")
-            viewer = live_errorbar(ax, num_lines=3)
-            for line, bars, (label, color) in zip(
-                ax.lines,
-                ax.collections,
-                (("P(g)", "blue"), ("P(e)", "red"), ("P(other)", "green")),
-                strict=True,
+            colors = ("blue", "red", "green")[: len(classifier.labels)]
+            viewer = live_errorbar(ax, num_lines=len(classifier.labels))
+            for label, line, bars, color in zip(
+                classifier.labels, ax.lines, ax.collections, colors, strict=True
             ):
-                line.set(label=label, color=color)
+                line.set(label=f"P({label})", color=color)
                 bars.set_color(color)
             ax.legend(loc="upper right")
             figure.show()
@@ -427,29 +429,22 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
             Read scan-shaped samples without changing them. Update the live
             artists over the prepared coordinates; plot errors propagate.
             """
-            if viewer is None or classifier is None or classifier.radius is None:
+            if viewer is None or classify is None or classifier is None:
                 return ()
             shots = _flatten_round_shots(raw)
             complete = np.all(np.isfinite(shots), axis=0)
-            n_shots = int(np.count_nonzero(complete))
-            populations = np.full((gains.size, 2), np.nan)
-            counts = np.full((gains.size, 3), np.nan)
+            acquired = shots[:, complete]
+            n_shots = acquired.shape[1]
+            counts = np.full((gains.size, len(classifier.labels)), np.nan)
+            populations = counts.copy()
             if n_shots:
-                masks = classify_result(
-                    shots[:, complete],
-                    classifier.g_center,
-                    classifier.e_center,
-                    classifier.radius,
-                )
-                counts = np.stack([mask.sum(axis=1) for mask in masks], axis=1)
-                populations = counts[:, :2] / n_shots
+                counts = classify(
+                    np.stack((acquired.real, acquired.imag), axis=-1)
+                ).sum(axis=1)
+                populations = counts / n_shots
             covariance = class_probability_covariance(counts)
             sem = np.sqrt(np.diagonal(covariance, axis1=-2, axis2=-1))
-            return viewer.set(
-                gains,
-                np.column_stack((populations, 1 - populations.sum(axis=1))).T,
-                sem.T,
-            )
+            return viewer.set(gains, populations.T, sem.T)
 
         buffer = SignalBuffer(
             (rounds, gains.size, cfg.reps),

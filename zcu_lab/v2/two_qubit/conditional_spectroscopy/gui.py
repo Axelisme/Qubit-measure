@@ -23,7 +23,7 @@ SpectroscopyRun: TypeAlias = RunRecord[SpectroscopyCfg, SpectroscopyResult]
 def _analyze(
     req: AnalyzeRequest[SpectroscopyRun, SpectroscopyOptions], *, plots: Plots
 ) -> SpectroscopyAnalysis:
-    """Fit saved cfg and counts only; current aliases, Form and library are ignored."""
+    """Fit the saved frequency axis and statistics without consulting the Form or library."""
     return SpectroscopyExp().analyze(req.run_result, req.analyze_params, plots=plots)
 
 

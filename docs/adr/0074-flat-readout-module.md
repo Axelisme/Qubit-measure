@@ -18,9 +18,9 @@ status: accepted
 
 ## Classifier 隨 readout 保存
 
-**規則。** 校準跟 library readout module 一起保存。Pulse readout 和每個 mux tone 可以沒有 classifier。Readout 宣告與播放不分類；消費端從此次 run 的 cfg 取校準，不查 live library。舊 point 的 `readout_cal` 不讀、不寫、不遷移；以 readout 重做相應校準。Writeback 核對捕捉目標及非更新欄位，不猜目標；已存 classifier 不隨其他欄位改動自動清除，也不含可供比較的校準時設定。更換設定後由操作員重做相應校準。
+**規則。** 校準跟 library readout module 一起保存。Pulse readout 和每個 mux tone 可以沒有 classifier。Readout 宣告與播放不分類；消費端從此次 run 的 cfg 取校準，不查 live library。用具名統計保存計數的實驗，把當次校準的類別名稱與讀錯機率表和計數存在一起，分析從那裡取，saved cfg 讀不回來時仍能校正。舊 point 的 `readout_cal` 不讀、不寫、不遷移；以 readout 重做相應校準。Writeback 核對捕捉目標及非更新欄位，不猜目標；已存 classifier 不隨其他欄位改動自動清除，也不含可供比較的校準時設定。更換設定後由操作員重做相應校準。
 
-**依據。** 使用者 2026-10-29 裁定，見[分類校準的儲存位置取捨](../discussions/2026-10-29-readout-classifier.md#考慮過的選項與比較)。是否需要在取用時比對校準設定還不確定，使用者選擇先不做。各分類器的局部類別軸是 agent 選擇，使用者 2026-11-18 過目但未裁定；這不影響 [ADR-0093](0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)的取數軸分工。型別、矩陣方向與 IQ 座標見 [cfg_model README 的 ReadoutClassifier 欄目](../../lib/zcu_tools/cfg_model/README.md)，按 ADC 取校準和分類邊界見 [Program readout](../../lib/zcu_tools/program/v2/modules/README.md#readout-configuration)。[Measure writeback 的 GE 提交順序](../../lib/zcu_tools/gui/app/measure/writeback/README.md#complete-module-proposals)有例子。
+**依據。** 使用者 2026-12-27 裁定類別與讀錯機率表跟著計數存檔。校準隨 readout 保存由使用者 2026-10-29 裁定，見[分類校準的儲存位置取捨](../discussions/2026-10-29-readout-classifier.md#考慮過的選項與比較)。是否需要在取用時比對校準設定還不確定，使用者選擇先不做。各分類器的局部類別軸是 agent 選擇，使用者 2026-11-18 過目但未裁定；這不影響 [ADR-0093](0093-acquisition-reduction-and-masks.md#shot-sums-與-heralding)的取數軸分工。型別、矩陣方向與 IQ 座標見 [cfg_model README 的 ReadoutClassifier 欄目](../../lib/zcu_tools/cfg_model/README.md)，按 ADC 取校準和分類邊界見 [Program readout](../../lib/zcu_tools/program/v2/modules/README.md#readout-configuration)。[Measure writeback 的 GE 提交順序](../../lib/zcu_tools/gui/app/measure/writeback/README.md#complete-module-proposals)有例子。
 
 **規則。** `analysis.singleshot` 負責 GE 的 confusion 與 population correction 數值，lab 決定分析選項、圖和寫回的校準提案。對 Raman／STIRAP，Run 要求指定 ADC 的 centroid3；Analyze 讀已分類計數，只用合法 saved cfg 的矩陣。無校準或矩陣不可用時仍可報分類比例；不放寬錯型、未知 ADC 或非法 cfg。兩階段都不用模擬真值。正常無矩陣不警告。Raman／STIRAP 的 centroid3 校正結果以 preparation label 為座標，不是能量態純布居，也不是 readout fidelity。
 

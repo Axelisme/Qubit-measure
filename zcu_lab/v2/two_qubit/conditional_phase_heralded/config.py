@@ -7,7 +7,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.program.v2 import CZGate, Pulse, Reset, SweepCfg
 from zcu_tools.program.v2.modules import MuxReadout
 
-from zcu_lab.v2.support.paired_counts import validate_qubit_tones
+from zcu_lab.v2.support.paired_counts import validate_classified_tones
 
 from .._conditional_phase import validate_scan
 
@@ -18,8 +18,8 @@ class ConditionalPhaseHeraldedCfg(ConfigBase):
     The herald and the final readout are the same module, whose post_delay is the
     wait before the mask. The scan replaces the frequency of both CZ pulses with one
     common value in MHz. The tone indices address the full readout, of which only
-    those two tones are played. Qubit1/Qubit2 require circle classifiers with radii
-    from GE Post. Reset takes ordinary modules, not a herald filter. The spectator's
+    those two tones are played. Each needs a linear, circle or centroid3
+    classifier. Reset takes ordinary modules, not a herald filter. The spectator's
     Xπ/2 is not played, so it may be None.
     """
 
@@ -69,7 +69,7 @@ class ConditionalPhaseHeraldedCfg(ConfigBase):
         MuxReadout.Cfg,
         FieldMeta(
             label="Mux readout",
-            description="Enter the full mux module used for the herald and the final readout, with GE Post circle radii for both qubits.",
+            description="Enter the full mux module used for the herald and the final readout, with both qubits classified.",
         ),
     ]
     qubit1_tone: Annotated[
@@ -138,7 +138,7 @@ class ConditionalPhaseHeraldedCfg(ConfigBase):
     @model_validator(mode="after")
     def validate_pair(self) -> Self:
         """Require both tones, the target's Xπ/2 and a usable scan."""
-        validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        validate_classified_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         half_pi = self.target_half_pi()
         validate_scan(
             self.gate,

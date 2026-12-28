@@ -2,7 +2,7 @@
 
 **Readers:** operator, agent. Measure the angle that each CZ adds to either qubit on its own like [Local Z](../local_z/guide.md), but name each shot's state by a measurement and use all four starting states.
 
-A herald readout finds the pair's state. An X mask then flips neither, one or both qubits. The state before the first Xπ/2 is the herald result with the masked qubits flipped. For example, herald ge followed by an Xπ on Qubit1 counts as ee. Shots that start thermally excited are used too. Only a herald that reads Other drops its shot.
+A herald readout finds the pair's state. An X mask then flips neither, one or both qubits. The state before the first Xπ/2 is the herald result with the masked qubits flipped. For example, herald ge followed by an Xπ on Qubit1 counts as ee. Shots that start thermally excited are used too. Linear keeps every shot. Circle drops herald Other and centroid3 drops herald f.
 
 **Set the conditional phase to 180° with [Heralded conditional phase](../conditional_phase_heralded/guide.md) first.** Here, about half of the shots have the other qubit in e, and the analysis subtracts exactly 180° per CZ from them. About half of any remaining error goes into both corrections: at 182°, they are off by about 1°.
 
@@ -30,7 +30,7 @@ The mask gives all four states similar numbers of shots even if the thermal popu
 2. If the other qubit starts in e, each CZ adds the conditional phase. The analysis subtracts 180° per CZ, so every state shows the phase with the other qubit in g.
 3. The four states are fitted together with one shared slope. Each keeps its own contrast and starting angle.
 
-If both qubits have a 3×3 confusion matrix, the herald and the terminal readout are both corrected for each mask before the states are formed, and the figure says **Readout corrected**.
+If both qubits have usable confusion matrices, the herald and the terminal readout are both corrected for each mask before the states are formed, and the figure says **Readout corrected**.
 
 A qubit has no correction if any of the four states lacks a phase at three or more numbers of CZs, two of them neighbours. The merged points can still look complete. As in the standard entry, [check the bars before you use the values](../local_z/guide.md#when-no-correction-is-given).
 

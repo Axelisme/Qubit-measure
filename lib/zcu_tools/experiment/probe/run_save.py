@@ -17,6 +17,7 @@ from .. import native_persistence
 from ..axes_spec import AxesSpec, GroupedAxesSpec
 from ..base import Experiment
 from ..records import RunRecord
+from ..run_values import read_result_field
 from ._acquisition import AcquisitionEnvironment, acquire_record
 from ._comparison import compare_roundtrip
 from ._png import encode_pngs
@@ -101,7 +102,7 @@ def _validate_dtypes(
     for declaration in declarations:
         if declaration.field_name is None:
             continue
-        actual = np.asarray(getattr(result, declaration.field_name)).dtype
+        actual = np.asarray(read_result_field(result, declaration.field_name)).dtype
         expected = np.dtype(declaration.dtype)
         if actual != expected:
             raise ValueError(

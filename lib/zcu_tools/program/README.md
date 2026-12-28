@@ -49,7 +49,7 @@
 
 ### 具名統計
 
-在 `zcu_tools.program.v2.read_axes` 用 `ProductSums` 子類別宣告讀出軸。類別的 `.axes` 依宣告順序交給 `product_sums`。它與 `shot_sums` 累加同樣的逐發外積，另以唯讀的 `reducer.feature_shape` 提供配置陣列所需的特徵尺寸。原有 `shot_sums`、`split_sums`、`split_cubic_sums` 可照舊使用。
+在 `zcu_tools.program.v2.read_axes` 用 `ProductSums` 子類別宣告讀出軸。類別的 `.axes` 依宣告順序交給 `product_sums`。它與 `shot_sums` 累加同樣的逐發外積，另以唯讀的 `reducer.feature_shape` 提供配置陣列所需的特徵尺寸，以 `reducer.classes` 提供每個分類讀出的類別。原有 `shot_sums`、`split_sums`、`split_cubic_sums` 可照舊使用。
 
 ```python
 from zcu_tools.program.v2.read_axes import IQ, Classify, ProductSums, product_sums
@@ -59,10 +59,10 @@ class HeraldedStats(ProductSums):
     pre = IQ("pre")
     post = IQ("post")
 
-reducer = product_sums(prog, HeraldedStats.axes)  # (2, 6, 6) for known g/e
+reducer = product_sums(prog, HeraldedStats.axes)
 sums = prog.acquire_reduced(soc, rounds=rounds, reducer=reducer)
 assert sums is not None  # Non-stepped acquisition returns the sums.
-s = HeraldedStats(sums)
+s = HeraldedStats(sums, classes=reducer.classes)
 ground = s.herald.g
 n_ground = ground.count
 pre_mean = s.pre[ground].mean
@@ -70,7 +70,9 @@ within_pre = s.pre[ground].sum_iq
 across_reads = s[ground].sums[..., IQ.I, IQ.Q]
 ```
 
-`Classify` 的具名讀取只用於已知依序為 g、e 的分類結果。`product_sums` 仍可歸約三類讀出，但 `ProductSums` 不解讀為具名三類，也不從寬度猜出 f 或 Other。在上例中，`s.shape` 與 `s.pre.shape` 都是 `(*scan_shape, 2)`，選取 `ground` 才移除類別軸。取單一 IQ 時，其他 IQ 軸固定在 `IQ.ONE`，不把矩相加。`within_pre` 是同發的 `I_pre × Q_pre` 總和，`across_reads` 是同發的 `I_pre × Q_post` 總和。`IQ.I` 等索引是普通整數，聯合陣列的索引仍依讀出軸順序。
+宣告 `Classify` 只說看哪個讀出，有哪幾類由當次的校準決定。`product_sums` 從 Program 解析一次，放進 `reducer.classes`；建立 `ProductSums` 時一起交入，存檔後從檔案讀回。每項 [`ReadoutClasses`](../analysis/readout_classes.py) 記錄依欄序的類別名稱，和校準的讀錯機率表。`ProductSums` 代表量到的資料，只帶著這份表，不做校正。
+
+類別用名字取，例如 `s.herald.other`；這次讀出沒有的類別會報錯並列出現有類別。多個讀出的條件用逗號並列，例如 `s[s.q1.e, s.q2.g].count`，順序不影響結果，沒選到的讀出保留全部類別。在上例中，`s.shape` 與 `s.pre.shape` 都是掃描維度加上 herald 的類別數，選取 `ground` 才移除類別軸。取單一 IQ 時，其他 IQ 軸固定在 `IQ.ONE`，不把矩相加。`within_pre` 是同發的 `I_pre × Q_pre` 總和，`across_reads` 是同發的 `I_pre × Q_post` 總和。`IQ.I` 等索引是普通整數，聯合陣列的索引仍依讀出軸順序。
 
 有單一 IQ 特徵軸的總和可直接用 `IQStats(sums)`。末軸六欄代表二階，十欄代表三階；獨立 tone 等前置維度全部保留。`.count` 與 `.sum_i`、`.sum_q`、`.sum_i2`、`.sum_iq`、`.sum_q2` 等屬性讀原始總和。`.mean` 與 `.moment1` 至 `.moment3` 各除以該點、該類的發數，矩張量每階增加一條依 I、Q 排列的軸，不做中心化。零發的計數是 `0`，缺測是 `NaN`，兩者的平均與已取得的矩都是 `NaN`。對二階資料要求三階矩，或選取不存在的分類，會報錯。
 

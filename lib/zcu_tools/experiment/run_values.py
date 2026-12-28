@@ -2,20 +2,35 @@
 
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from operator import attrgetter
 from typing import TypeVar
 
 import numpy as np
 from numpy.typing import NDArray
-from pydantic import JsonValue
+from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter
 
+from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.datafile import DataVariable, JsonObject, Variable
 
 _DOCUMENT = "/docs/run_values"
 _VERSION = 1
+_WIRE_NAME = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*")
 _FloatT = TypeVar("_FloatT", bound=np.floating)
-type _ResultValue = float | None | NDArray[np.floating]
+type _ResultValue = float | None | NDArray[np.floating] | tuple[ReadoutClasses, ...]
+
+
+class _ClassesEntry(BaseModel):
+    """One classified readout as stored in the document."""
+
+    model_config = ConfigDict(strict=True, allow_inf_nan=False)
+
+    labels: list[str]
+    confusion: list[list[float]] | None
+
+
+_CLASSES = TypeAdapter(list[_ClassesEntry])
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -59,8 +74,7 @@ class RunValueSpec:
     axis: RunValueAxis | None = None
 
     def __post_init__(self) -> None:
-        if re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", self.wire_name) is None:
-            raise ValueError(f"invalid run value wire_name {self.wire_name!r}")
+        _check_wire_name(self.wire_name)
         if not math.isfinite(self.scale) or self.scale == 0.0:
             raise ValueError(f"{self.wire_name}: scale must be finite and nonzero")
         if self.axis is None and self.dtype is not float:
@@ -76,6 +90,41 @@ class RunValueSpec:
                 )
 
 
+@dataclass(frozen=True, kw_only=True)
+class ReadoutClassesSpec:
+    """Save which classes each classified readout has, in Native, not Labber.
+
+    field_name leads to a sequence of ReadoutClasses on the Result, normally
+    "stats.classes". wire_name is its stable lowercase snake_case key. Every
+    file must have the entry: counts cannot be read without knowing their
+    classes. An invalid wire_name raises ValueError.
+    """
+
+    field_name: str
+    wire_name: str = "readout_classes"
+
+    def __post_init__(self) -> None:
+        _check_wire_name(self.wire_name)
+
+
+type RunValueDeclaration = RunValueSpec | ReadoutClassesSpec
+
+
+def _check_wire_name(name: str) -> None:
+    if _WIRE_NAME.fullmatch(name) is None:
+        raise ValueError(f"invalid run value wire_name {name!r}")
+
+
+def read_result_field(result: object, field_name: str) -> object:
+    """Read a declared Result field, or data inside it such as "stats.sums"."""
+    return attrgetter(field_name)(result)
+
+
+def result_field_root(field_name: str) -> str:
+    """Name the Result field that holds a declared field, "stats" for "stats.sums"."""
+    return field_name.partition(".")[0]
+
+
 @dataclass(frozen=True)
 class LoadedRunValues:
     """Validated fixed values in Result memory units, keyed by Result field name.
@@ -84,36 +133,51 @@ class LoadedRunValues:
     accessors; undeclared field names and mismatched declarations raise ValueError.
     """
 
-    _fields: Mapping[str, tuple[RunValueSpec, _ResultValue]] = field(
+    _fields: Mapping[str, tuple[RunValueDeclaration, _ResultValue]] = field(
         default_factory=dict
     )
 
     def scalar(self, name: str) -> float:
         """Read a required scalar by Result field name; nullable fields are rejected."""
-        declaration, value = self._field(name)
+        declaration, value = self._number(name)
         if declaration.allow_unknown or not isinstance(value, float):
             raise ValueError(f"run value {name!r} is not a required scalar")
         return value
 
     def nullable_scalar(self, name: str) -> float | None:
         """Read a nullable scalar by Result field name; required fields are rejected."""
-        declaration, value = self._field(name)
+        declaration, value = self._number(name)
         if not declaration.allow_unknown or isinstance(value, np.ndarray):
             raise ValueError(f"run value {name!r} is not a nullable scalar")
         return value
 
     def vector(self, name: str, *, dtype: type[_FloatT]) -> NDArray[_FloatT]:
         """Read an aligned vector by Result field name and exact declared dtype."""
-        declaration, value = self._field(name)
+        declaration, value = self._number(name)
         if declaration.dtype is not dtype or not isinstance(value, np.ndarray):
             raise ValueError(f"run value {name!r} is not a vector with dtype {dtype}")
         return np.asarray(value, dtype=dtype)
+
+    def readout_classes(self, name: str) -> tuple[ReadoutClasses, ...]:
+        """Read the classes of each classified readout, in declared readout order."""
+        _, value = self._field(name)
+        if not isinstance(value, tuple):
+            raise ValueError(f"run value {name!r} is not a readout class list")
+        return value
 
     def result_fields(self) -> dict[str, _ResultValue]:
         """Return a fresh mapping of fixed values for a single Result constructor."""
         return {name: value for name, (_, value) in self._fields.items()}
 
-    def _field(self, name: str) -> tuple[RunValueSpec, _ResultValue]:
+    def _number(
+        self, name: str
+    ) -> tuple[RunValueSpec, float | None | NDArray[np.floating]]:
+        declaration, value = self._field(name)
+        if isinstance(declaration, ReadoutClassesSpec) or isinstance(value, tuple):
+            raise ValueError(f"run value {name!r} is a readout class list")
+        return declaration, value
+
+    def _field(self, name: str) -> tuple[RunValueDeclaration, _ResultValue]:
         try:
             return self._fields[name]
         except KeyError:
@@ -121,7 +185,7 @@ class LoadedRunValues:
 
 
 def validate_declarations(
-    declarations: tuple[RunValueSpec, ...],
+    declarations: tuple[RunValueDeclaration, ...],
     version: int,
     result_fields: set[str],
     array_fields: set[str],
@@ -140,7 +204,7 @@ def validate_declarations(
         {s.wire_name for s in declarations}
     ) != len(declarations):
         raise ValueError("run values require unique Result fields and wire names")
-    if missing := names - result_fields:
+    if missing := {result_field_root(name) for name in names} - result_fields:
         raise ValueError(
             f"run value Result fields not declared on Result: {sorted(missing)}"
         )
@@ -149,7 +213,7 @@ def validate_declarations(
             f"run value Result fields also mapped to vars: {sorted(overlaps)}"
         )
     for spec in declarations:
-        if spec.axis is not None:
+        if isinstance(spec, RunValueSpec) and spec.axis is not None:
             axis = spec.axis
             if required_axes.get(axis.variable, ()).count(axis.label) != 1:
                 raise ValueError(
@@ -162,7 +226,7 @@ def encode_run_values(
     variables: Mapping[str, Variable],
     *,
     result: object,
-    declarations: tuple[RunValueSpec, ...],
+    declarations: tuple[RunValueDeclaration, ...],
     version: int,
 ) -> JsonObject:
     """Encode all declared Result fields to the validated Native version.
@@ -178,18 +242,20 @@ def encode_run_values(
     values: JsonObject = {}
     for spec in declarations:
         path = f"{_DOCUMENT}/values/{spec.wire_name}/value"
-        values[spec.wire_name] = {
-            "unit": spec.unit,
-            "value": _encode_value(
-                getattr(result, spec.field_name), spec, variables, path=path
-            ),
-        }
+        value = read_result_field(result, spec.field_name)
+        if isinstance(spec, ReadoutClassesSpec):
+            values[spec.wire_name] = {"value": _encode_classes(value, path=path)}
+        else:
+            values[spec.wire_name] = {
+                "unit": spec.unit,
+                "value": _encode_value(value, spec, variables, path=path),
+            }
     return {"version": version, "values": values}
 
 
 def decode_run_values(
     docs: Mapping[str, JsonObject],
-    declarations: tuple[RunValueSpec, ...],
+    declarations: tuple[RunValueDeclaration, ...],
     variables: Mapping[str, Variable],
 ) -> LoadedRunValues:
     """Restore declared values from Native docs, ignoring undeclared entries.
@@ -221,7 +287,7 @@ def _entries(document: JsonObject | None) -> JsonObject:
 
 
 def _decode_entry(
-    values: JsonObject, spec: RunValueSpec, variables: Mapping[str, Variable]
+    values: JsonObject, spec: RunValueDeclaration, variables: Mapping[str, Variable]
 ) -> _ResultValue:
     path = f"{_DOCUMENT}/values/{spec.wire_name}"
     if spec.wire_name not in values:
@@ -229,6 +295,8 @@ def _decode_entry(
     entry = values[spec.wire_name]
     if not isinstance(entry, dict):
         raise ValueError(f"{path}: expected an object")
+    if isinstance(spec, ReadoutClassesSpec):
+        return _decode_classes(entry.get("value"), path=f"{path}/value")
     if entry.get("unit") != spec.unit:
         raise ValueError(
             f"{path}/unit: expected {spec.unit!r}, got {entry.get('unit')!r}"
@@ -252,9 +320,9 @@ def _axis_length(axis: RunValueAxis, variables: Mapping[str, Variable]) -> int:
 
 
 def _missing_value(
-    spec: RunValueSpec, variables: Mapping[str, Variable], *, path: str
+    spec: RunValueDeclaration, variables: Mapping[str, Variable], *, path: str
 ) -> _ResultValue:
-    if not spec.allow_unknown:
+    if isinstance(spec, ReadoutClassesSpec) or not spec.allow_unknown:
         raise ValueError(
             f"{path}: required run value is missing; use the matching older version "
             "or inspect the original file"
@@ -285,6 +353,37 @@ def _encode_value(
         for index, item in enumerate(value)
     ]
     return encoded
+
+
+def _encode_classes(value: object, *, path: str) -> JsonValue:
+    if not isinstance(value, Sequence) or not all(
+        isinstance(item, ReadoutClasses) for item in value
+    ):
+        raise ValueError(f"{path}: expected a sequence of ReadoutClasses")
+    return [
+        {
+            "labels": list(item.labels),
+            "confusion": None if item.confusion is None else item.confusion.tolist(),
+        }
+        for item in value
+    ]
+
+
+def _decode_classes(value: JsonValue, *, path: str) -> tuple[ReadoutClasses, ...]:
+    if not isinstance(value, list):
+        raise ValueError(f"{path}: expected an array")
+    try:
+        return tuple(
+            ReadoutClasses(
+                tuple(item.labels),
+                None
+                if item.confusion is None
+                else np.array(item.confusion, dtype=np.float64),
+            )
+            for item in _CLASSES.validate_python(value)
+        )
+    except ValueError as error:
+        raise ValueError(f"{path}: {error}") from error
 
 
 def _decode_vector(

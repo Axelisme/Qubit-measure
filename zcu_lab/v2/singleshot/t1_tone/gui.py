@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TypeAlias
 
+from zcu_tools.analysis.fitting.multi_decay import PopulationDecayAnalysis
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -18,38 +19,28 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.singleshot.t1_tone.core import (
-    T1WithToneAnalysis,
     T1WithToneAnalyzeOptions,
     T1WithToneCfg,
     T1WithToneExp,
     T1WithToneResult,
 )
 from zcu_lab.v2.singleshot.t1_tone.form import make_form
-from zcu_lab.v2.support.singleshot.util import readout_confusion_matrix
 
-# The numeric t1 is written to the t1_with_tone parameter context key.
+# The first decay time is written to the t1_with_tone parameter context key.
 SsT1ToneRunResult: TypeAlias = RunRecord[T1WithToneCfg, T1WithToneResult]
 
 
 def _analyze(
     req: AnalyzeRequest[SsT1ToneRunResult, None], *, plots: Plots
-) -> T1WithToneAnalysis | None:
-    confusion = readout_confusion_matrix(
-        None if req.run_result.cfg is None else req.run_result.cfg.readout
-    )
+) -> PopulationDecayAnalysis:
     return T1WithToneExp().analyze(
-        req.run_result,
-        T1WithToneAnalyzeOptions(confusion_matrix=confusion),
-        plots=plots,
+        req.run_result, T1WithToneAnalyzeOptions(), plots=plots
     )
 
 
 def _writeback(
-    req: WritebackRequest[SsT1ToneRunResult, T1WithToneAnalysis | None],
+    req: WritebackRequest[SsT1ToneRunResult, PopulationDecayAnalysis],
 ) -> Sequence[WritebackItem]:
-    result = req.analyze_result
-    if not isinstance(result, T1WithToneAnalysis):
-        return ()
     return [
         ParameterWriteback(
             target_name="$qubit.ext.t1_with_tone",
@@ -57,7 +48,7 @@ def _writeback(
                 "T1 of the dominant e-population decay mode under the probe tone (µs). "
                 "Stop starts at 5 × this value."
             ),
-            proposed_value=result.t1,
+            proposed_value=req.analyze_result.decay_times[0],
         ),
     ]
 

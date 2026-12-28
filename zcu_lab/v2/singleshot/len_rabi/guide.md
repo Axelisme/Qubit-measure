@@ -9,7 +9,7 @@ Sweep the qubit drive duration and measure Rabi oscillations from single-shot IQ
 Optional **Reset** → **Qubit drive pulse** at the swept duration → **Readout**. Each duration has one cloud of **Shots per length** raw IQ values.
 
 - Use a waveform with editable length; native arbitrary waveforms have asset-defined duration and are rejected before scanning. **Drive envelope length** starts at 0.03 µs and ends at 4 × stored π length. If no scalar π length is stored, Stop starts at 1 µs; an invalid stored length leaves Stop blank. The selected π pulse keeps its gain, or the probe starts at gain 1 if there is no stored π pulse. Verify gain and scan at least a full oscillation.
-- Use one ADC: Pulse or one-tone Mux **Readout**. Raw acquisition and fitting need no classifier; Live population preview requires a circle with positive radius under **Advanced**. Linear has no Other; obtain a missing radius from [GE Post-Analysis](../ge/guide.md).
+- Use one ADC: Pulse or one-tone Mux **Readout**. Raw acquisition and fitting work without a classifier; only the live preview stays off. The classifier under **Readout → Advanced** determines the live curves: g/e for linear, g/e/Other for circle, or g/e/f for centroid3. If the circle radius is missing, apply [GE Post-Analysis](../ge/guide.md) before Run.
 - **Initial State** is the predominant state before the drive, even if the first length is nonzero. **Fit phase offset** allows a phase within ±90° of that preparation (off by default); the fitted zero-length population can then differ from the pre-pulse population. **Relax delay** starts at 5 × ordinary T1 (150 µs if absent; blank if invalid). Reset does not shorten it automatically.
 
 ## Read the figures

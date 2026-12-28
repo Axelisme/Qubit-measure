@@ -15,7 +15,7 @@ from .._calibrated_form import (
     CalibratedPairForm,
     PairCalibrations,
     PairPulse,
-    calibrated_readout,
+    classified_pair_readout,
 )
 from .config import ConditionalPhaseHeraldedCfg
 
@@ -115,7 +115,7 @@ class ConditionalPhaseHeraldedForm(CalibratedPairForm[ConditionalPhaseHeraldedIn
             ctx.parameters,
             self._qubits,
             ("x90_qubit1", "x180_qubit1", "x90_qubit2", "x180_qubit2"),
-            calibrated_readout(ctx.parameters, self._qubits),
+            classified_pair_readout(ctx.parameters, self._qubits),
         )
         super().__init__(
             ConditionalPhaseHeraldedInput,
@@ -128,7 +128,7 @@ class ConditionalPhaseHeraldedForm(CalibratedPairForm[ConditionalPhaseHeraldedIn
                 "relax_delay": 1.0,
             },
             parameters=ctx.parameters,
-            rows=self._calibrations.rows(),
+            rows=self._calibrations.rows(show_readout_classes=True),
         )
 
     def to_cfg(

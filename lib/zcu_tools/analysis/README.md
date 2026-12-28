@@ -13,9 +13,11 @@
 | 磁通掃描的頻譜 | [Fluxdep](fluxdep/README.md)，含座標整理、拾點與能譜參數搜尋 |
 | One-tone 色散掃描 | [Dispersive](dispersive/README.md)，含電延遲前處理與候選參數分數 |
 | MHz 掃描上的幅度谷 | [`dips.find_spectrum_dips` 或 `survey_spectrum_dips`](dips.py)。前者依深度／寬度排序；後者可按 SNR、寬度和間距篩選，並回報落選與掃描端的診斷。 |
-| IQ 或已分類的計數 | [`singleshot`](singleshot.py) 做 g/e/other 或 g/e/f 分析；shot moments 的誤差見下節。 |
+| IQ 或已分類的計數 | [`singleshot`](singleshot.py) 做 g/e、g/e/other 或 g/e/f 分析；shot moments 的誤差見下節。[`readout_classes`](readout_classes.py) 記錄一個讀出分成哪幾類和校準的讀錯機率表。 |
 
 `analysis.fitting` 不會載入 fluxdep 互動 picker，無須 QICK。[`AnalysisFailed`](failure.py) 代表數值工具已辨識的分析失敗；不從任意 `ValueError` 或 `RuntimeError` 的訊息猜分類。各工具說明哪些狀況會給此錯誤。[ADR-0095 的 Analyze 例外邊界](../../../docs/adr/0095-workflow-recipe-cooperation.md)說明 recipe 如何接到原因並決定是否繼續。
+
+**GE 校準。** 從擬合後的 `GECalibration` 和 g/e 準備 shots 呼叫 [`calibrate_circle` 或 `calibrate_linear`](singleshot.py)，取得可直接保存的 classifier。兩種都扣除擬合出的準備混合。Linear 沿用 Primary 的投影邊界，必要時翻轉方向，嚴格高於門檻才算 e。`calc_confusion_matrix` 仍提供 circle 的半徑與診斷，Mux GE 繼續使用。
 
 **三態分類。** [`analyze_reference_iq`、`classify_reference_iq`](singleshot.py) 分別從參考 IQ 訓練、套用固定的 g/e/f 中心。中心與新資料須用相同 ADC 單位。若已在 Run 保存 `Centroid3Classifier`，用 `analyze_centroid3_iq`（raw IQ）或 `analyze_centroid3_populations`（已正規化 fractions），不重新訓練。反解用 prepared rows／measured columns；未截斷的校正值可為負或大於 1，其座標是準備標籤，不是潛在能階布居。奇異矩陣不能用來校正。兩次以上獨立讀出的聯合計數用 `correct_joint_counts`，每個類別軸各用自己的矩陣，不裁切。
 

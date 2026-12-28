@@ -6,7 +6,7 @@
 
 `qubit1`、`qubit2` 是位置，不是元件名。[Mux 綁定驗證](../support/measure/README.md#mux-綁定驗證)說明完整 group 如何驗證、如何在 ref／inline lowering 後核對 tone 數。操作員仍須按 [Two-qubit guide](guide.md#bind-qubit-positions-and-readout-tones) 核對接線及 tone 順序。FTF 控制鏈能執行不表示實機校準或 fidelity 已驗收。
 
-下表是普通入口。除了 Two-qubit single-shot GE 保存逐 shot IQ，其餘都保存兩個位置的 9 格終端聯合計數。要篩單一初態，或保存多類 herald 計數，先看[保留多類 herald 的實驗](#保留多類-herald-的實驗)選對入口。
+下表是普通入口。除了 Two-qubit single-shot GE 保存逐 shot IQ，其餘保存兩個位置的終端聯合計數。兩顆分類器各自決定欄數。兩顆都是 linear 時有 4 格，一顆兩類、一顆三類時有 6 格，兩顆都是三類時有 9 格。要篩單一初態，或保存多類 herald 計數，先看[保留多類 herald 的實驗](#保留多類-herald-的實驗)選對入口。
 
 | 實驗 | Registry key／guide |
 | --- | --- |
@@ -26,7 +26,7 @@
 
 只想篩選單一初態時，用普通實驗的 herald reset。此時 herald 分類只用來篩選，不保存成結果。兩種 `keep` 的格式和 Mux 條件見 [Program 的 Herald resets](../../../lib/zcu_tools/program/v2/modules/README.md#herald-resets)，操作見 [Two-qubit guide](guide.md#herald-reset-and-dedicated-heralded-entries)。
 
-要分析多個初態時，選名稱帶 `_heralded` 的入口。它們直接取得 herald 與終端分類，不在 reset 階段丟掉其他初態。Native 保存每個已量座標的 81 格聯合計數：兩次讀出各有兩個 qubit，每個位置各分 g、e、Other。不保存逐 shot IQ。Herald Other 留在資料中，不進主估計；終端 Other 與缺類的處理查各 guide。
+要分析多個初態時，選名稱帶 `_heralded` 的入口。它們直接取得 herald 與終端分類，不在 reset 階段丟掉其他初態。Native 保存每個已量座標的聯合計數，不保存逐 shot IQ。每個 X mask 依兩顆的類別數保存 16、36 或 81 格。Herald 只有 g、e 參與分組，終端的 Other 和 f 只計入分母。
 
 | Registry key／guide | 分析入口 |
 | --- | --- |
@@ -46,8 +46,10 @@
 
 各實驗保有 cfg、Result、取數政策、Analyze、圖與 Form，普通版和 heralded 版也不互相 import。Core 與 Measure 接線依 [ADR-0072〈實驗計算與 GUI 接線〉](../../../docs/adr/0072-module-boundaries.md#實驗計算與-gui-接線) 分工。只有 two-qubit 實驗用的工具放在家族的私有模組，例如[Conditional phase](_conditional_phase.py) 與 [Local Z](_local_z.py) 兩版共用的分析、[RB](_rb.py) 兩版共用的序列平均、[目標態與沒被驅動時的終端結果](_target_state.py)、[四張熱圖共同對齊 coupler flux](_coupler_alignment.py)、[掃 bias 的圖用的單位與掃描前的值](_coupler_bias.py)和[標題的值與誤差取相同小數位](_value_text.py)。其他共用工具在 `zcu_lab.v2.support`：
 
-- [分類校準與計數](../support/paired_counts.py)處理 paired 分類，不讀 alias。兩顆 qubit 的 3×3 矩陣由 `qubit_confusions` 取得；修正後的比例用 `joint_populations`，四種 X mask 合併用 `heralded_populations`，誤差用同名的 covariance 函式。擬合單一終端結果的標準誤用 `outcome_fit_errors`。
-- [Ramsey 相位](../support/paired_ramsey.py)給 target 的 P(e) − P(g) 權重，並由 X、Y 投影算相位的變異。哪些組要反號由各實驗決定。
+- 十個保存終端計數的普通入口用 `PairStats` 保存終端計數、類別名稱與讀錯機率表，用[分類比例與共變異數](../../../lib/zcu_tools/experiment/v2/README.md#v2-工具與實驗輔助)計算比例、對比和誤差。
+- 五個 Heralded 入口用 [`HeraldedPairStats`](_readout.py) 保存四個讀出，以 `start` 配對各自的 herald 和終端讀出。RB、Conditional phase 與 Local Z 按各組發數加權合併，誤差計入跨組共變異數。
+- [分類校準檢查](../support/paired_counts.py)驗證兩顆 qubit 的 tone 位置與分類器，不讀 alias。表單在 Run 前拒絕不可反解的矩陣。Chevron、Constructive phase 和 CZ amplitude 用 [`return_fit_errors`](_target_state.py) 計算單一終端結果的擬合誤差。
+- [Ramsey 相位](../support/paired_ramsey.py)由 X、Y 投影算相位的變異。哪些組要反號由各實驗決定。
 - RB 的編排從[序列](../support/paired_rb_sequence.py)和[排程](../support/paired_rb_scheduling.py)查起；[paired RB analysis](../support/paired_rb_analysis.py) 宣告 Notebook 也可 import 的 `RBOptions` 與 `RBEstimate`。
 - [相位迴歸工具](../../../lib/zcu_tools/analysis/fitting/README.md#phase-regressions)提供斜率單位與週期代表值。
 - [Measure support 的 Mux 綁定](../support/measure/README.md#mux-綁定驗證)驗固定表單 capture 和兩個位置。Readout 初值、是否要求 `$coupler` 及 gate 接線由各 leaf `form.py` 選擇，不共用整張 Form 工廠。改固定支援模組前查[重啟與重載邊界](../measure-authoring.md#實驗重載)。
@@ -63,14 +65,15 @@
 
 **校準來源。** 各實驗只要求實際使用的 Xπ 或 Xπ/2 有對應 qubit 的校準，readout 取指定 mux 的校準。[CZ amplitude](cz_amplitude/guide.md) 用兩顆的 Xπ，[Conditional phase](conditional_phase/guide.md) 用 target 的 Xπ/2 和 spectator 的 Xπ。表單唯讀顯示這些值，臨時換脈衝須先改校準。CZ 脈衝本身是待調參數，沒有 CZ gate 也能填。掃描範圍、Reps 和 Rounds 仍可改。使用者 2026-12-20 裁定。
 
-**修正條件。** 兩顆都有各自的 3×3 混淆矩陣才修正，否則 Live 和 Analyze 顯示實測比例。串擾弱時聯合 5×5 未必更準，還要新增校準欄位，實際需要時才重議。普通版只修正終端讀出，因為 reset 篩掉的分類沒有留下。Heralded 版同時修正 herald 和終端讀出，有 X mask 時先按 mask 分開修正，再換成準備態。保存原始計數，Analyze 可關閉修正，比例不截到 0–100%。使用者 2026-12-20 裁定。
+**修正條件。** 所有保存分類計數的入口接受 linear、circle 或 centroid3，兩顆可以混用。Analyze 用跟著計數保存的讀錯機率表。兩顆的表都可用才校正；缺表時顯示實測比例，表不可反解時另記警告。Idle ZZ 兩版另標明未校正。串擾弱時聯合 5×5 未必更準，還要新增校準欄位，實際需要時才重議。普通版只修正終端讀出，因為 reset 篩掉的分類沒有留下。Heralded 版同時修正 herald 和終端讀出，有 X mask 時先按 mask 分開修正，再換成準備態。保存原始計數，Analyze 可關閉修正，比例不截到 0–100%。使用者 2026-12-20 裁定校正條件，2026-12-27 將適用範圍擴至不同分類器的組合。
 
 **版本選擇。** 目標以外三組參與分析或擬合，才考慮另開 Heralded 版，仍由使用者逐項決定。只畫出來對照不算。例如 Chevron 只擬合目標組，要看旁觀躍遷就換目標再量，避免每次多量三組。使用者 2026-12-20 裁定。
 
 ## Single-shot GE 寫回
 
-[Two-qubit single-shot GE adapter](singleshot_ge/gui.py) 一步分析完中心和半徑，使用 [GE 初選工具](../measure-authoring.md#readout-分析與-writeback)的 `ge_post_review_note`。
-它只在兩顆都有校準時提出一筆寫回。任一顆的中心偏移超過 g–e 距離的 10% 時在 `note` 提醒，不影響初選。
+[Two-qubit single-shot GE](singleshot_ge/guide.md) 在 Analyze 為每顆選 circle 或 linear，預設都是 circle。Core 用保存的逐發 IQ 產生每顆的完整 classifier，再用這兩份校準算聯合比例。
+
+[Adapter](singleshot_ge/gui.py) 只在兩顆都有校準時提出一筆 mux 寫回，原樣使用 core 回傳的 classifier。它使用 [GE 初選工具](../measure-authoring.md#readout-分析與-writeback)的 `ge_post_review_note`。任一顆的中心偏移超過 g–e 距離的 10% 時在 `note` 提醒，不影響初選。
 
 ## Relaxation wait
 
@@ -80,4 +83,4 @@
 
 Conditional phase 和 Local Z 用 `gate_count`，RB 用 `depth` 和 `seed`。保留的 Heralded 版也用單數。這項命名規則不改 Result、存檔軸名、label 或 unit。
 
-舊 cfg 與現行 major 不相容時，依 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)處理。結果相容時回報 `CfgUnavailableWarning`，cfg 為 `None`，不能用它重新分析。理由見[改名與舊 Run](../../../docs/discussions/2026-11-20-experiment-naming-and-display.md#改實驗-cfg-名稱時怎麼處理舊-run)。已移除的獨立 Heralded 入口不載入舊 run。
+舊 cfg 與現行 major 不相容時，依 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)處理。結果相容時回報 `CfgUnavailableWarning`，cfg 為 `None`。保存的分類計數仍可做讀出校正。普通版固定偏壓 Conditional spectroscopy 和 Local Z 直接用 Result 的頻率或 gate counts 分析；其餘計數入口仍需 cfg 才能完成 Analyze。理由見[改名與舊 Run](../../../docs/discussions/2026-11-20-experiment-naming-and-display.md#改實驗-cfg-名稱時怎麼處理舊-run)。已移除的獨立 Heralded 入口不載入舊 run。

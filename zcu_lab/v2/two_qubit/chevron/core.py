@@ -27,44 +27,34 @@ from zcu_tools.experiment import (
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    ReadoutClassesSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import (
-    RunOptions,
-    Schedule,
-    SignalBuffer,
-    run_acquire_reduced,
-)
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
+from zcu_tools.experiment.v2.utils.populations import can_correct_readout
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     CZGate,
     Pulse,
     Reset,
     SweepCfg,
     TimelineBuilder,
     TimelineProgramV2,
-    shot_sums,
 )
 from zcu_tools.program.v2.modules import (
     ConstWaveformCfg,
     FlatTopWaveformCfg,
     MuxReadout,
 )
+from zcu_tools.program.v2.read_axes import product_sums
 
 from zcu_lab.v2.support import live_heatmap
-from zcu_lab.v2.support.paired_counts import (
-    joint_covariance,
-    joint_populations,
-    outcome_fit_errors,
-    qubit_confusions,
-    validate_qubit_tones,
-)
+from zcu_lab.v2.support.paired_counts import validate_classified_tones
 from zcu_lab.v2.support.rabi_duration import (
     RabiRate,
     ReturnData,
@@ -73,8 +63,13 @@ from zcu_lab.v2.support.rabi_duration import (
 )
 
 from .._rabi_scan import RabiScanResult
-from .._readout import MuxResetCfg, select_pair_tones
-from .._target_state import TargetState, return_outcome
+from .._readout import MuxResetCfg, PairStats, select_pair_tones
+from .._target_state import (
+    TargetState,
+    return_fit_errors,
+    return_outcome,
+    return_population,
+)
 from .._value_text import with_error
 
 
@@ -82,7 +77,7 @@ from .._value_text import with_error
 class ChevronResult(RabiScanResult):
     """Common drive frequencies in MHz, played durations in µs and (F, D, 3, 3) counts.
 
-    The last two sums axes are terminal Qubit1 and Qubit2 g/e/Other. Unmeasured
+    The last two stats axes are the saved terminal classes for Qubit1 and Qubit2. Unmeasured
     points are NaN. Counts are float64 totals, not normalized probabilities.
     """
 
@@ -128,8 +123,7 @@ class ChevronCfg(ConfigBase):
     The scan gives both drives the same frequency and duration; the gate keeps its
     gains, phases and other settings. Both envelopes need an editable length, so an
     Arb waveform fails in Run. The tone indices address the full readout, of which
-    only those two tones are played. Qubit1/Qubit2 require circle classifiers with
-    radii from GE Post.
+    only those two tones are played. Each qubit needs a linear, circle, or centroid3 classifier.
     """
 
     reset: Annotated[
@@ -164,7 +158,7 @@ class ChevronCfg(ConfigBase):
         MuxReadout.Cfg,
         FieldMeta(
             label="Mux readout",
-            description="Enter the full mux module used after the double Xπ, with GE Post circle radii for both qubits.",
+            description="Enter the full mux module used after the double Xπ, with a classifier for each qubit.",
         ),
     ]
     qubit1_tone: Annotated[
@@ -233,7 +227,7 @@ class ChevronCfg(ConfigBase):
     @model_validator(mode="after")
     def validate_pair(self) -> Self:
         """Require both calibrated tones, each drive on its Xπ generator and positive durations."""
-        validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        validate_classified_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         # A herald condition on a third tone cannot be read; report it before Run.
         select_pair_tones(self.readout, self.reset, self.qubit1_tone, self.qubit2_tone)
         if (
@@ -249,20 +243,22 @@ class ChevronCfg(ConfigBase):
 def restore_result(data: GroupedLoadData[ChevronCfg]) -> ChevronResult:
     """Restore summed counts with their frequency and duration axes from a native file.
 
-    Files without the sums variable raise ValueError. The loaded data is not
+    Files without sums or saved readout classes raise ValueError. The loaded data is not
     changed and no raw IQ is reconstructed.
     """
     sums = data.variable("sums")
     return ChevronResult(
         coordinates=sums.axes[3].astype(np.float64),
         durations=sums.axes[2].astype(np.float64),
-        sums=sums.z.astype(np.float64),
+        stats=PairStats(
+            sums.z, classes=data.run_values.readout_classes("stats.classes")
+        ),
     )
 
 
 def _return_label(target: TargetState) -> str:
     """Name the joint probability that reads as an unchanged target state."""
-    qubit1, qubit2 = ("ge"[state] for state in return_outcome(target))
+    qubit1, qubit2 = return_outcome(target)
     return f"P({qubit1},{qubit2})"
 
 
@@ -340,7 +336,7 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
                     ),
                 ),
                 z=VariableZSpec(
-                    field_name="sums",
+                    field_name="stats.sums",
                     label="Terminal class counts",
                     unit="",
                     dtype=np.float64,
@@ -349,8 +345,8 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
         ),
         result_type=ChevronResult,
         cfg_type=ChevronCfg,
-        # ADR-0063: Files without target_state restore as ee, which they measured.
-        cfg_schema_version="7.1",
+        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+        cfg_schema_version="7.2",
         tag="two_qubit/chevron",
         result_builder=restore_result,
     )
@@ -373,10 +369,6 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
         readout_cfg, reset_cfg = select_pair_tones(
             config.readout, config.reset, config.qubit1_tone, config.qubit2_tone
         )
-        confusions = qubit_confusions(
-            config.readout, config.qubit1_tone, config.qubit2_tone
-        )
-        outcome = return_outcome(config.target_state)
         hardware_duration = all(
             isinstance(pulse.waveform, (ConstWaveformCfg, FlatTopWaveformCfg))
             for pulse in (config.gate.pulse_qubit1, config.gate.pulse_qubit2)
@@ -393,60 +385,47 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
         )
         _label_map(fig, ax, config.target_state, colorbar="right")
         _label_frequency_axis(ax)
-        if confusions is not None:
-            ax.set_title("Readout corrected", loc="right", fontsize=12)
         fig.show()
 
         @context.plots.on_plot_thread
-        def update_view(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
-            returned = joint_populations(sums, confusions).probabilities[..., *outcome]
-            heatmap.set(
-                frequencies, durations, returned if hardware_duration else returned.T
-            )
+        def update_view(stats: PairStats) -> tuple[Artist, ...]:
+            returned, _ = return_population(stats, config.target_state)
+            note = "Readout corrected" if can_correct_readout(stats) else ""
+            ax.set_title(note, loc="right", fontsize=12)
+            heatmap.set(frequencies, durations, returned)
             return (fig,)
 
-        # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
-        classes = [Classify("terminal", 0), Classify("terminal", 1)]
-
-        # 3. Acquire the whole map at once, or one duration after another.
-        if hardware_duration:
-            buffer = SignalBuffer(
-                (len(frequencies), len(durations), 3, 3),
-                dtype=np.float64,
-                on_update=update_view,
+        def build(duration: float | None) -> TimelineProgramV2:
+            return _build_program(
+                config, readout_cfg, reset_cfg, duration, context.soccfg
             )
-            with Schedule(buffer, scope=context.scope) as sched:
-                prog = _build_program(
-                    config, readout_cfg, reset_cfg, None, context.soccfg
-                )
-                run_acquire_reduced(
-                    sched,
-                    prog,
-                    context.soc,
-                    reducer=shot_sums(prog, classes),
-                    rounds=config.rounds,
-                    options=RunOptions(),
-                )
-            return ChevronResult(frequencies, durations, buffer.array)
+
+        first_duration = None if hardware_duration else float(durations[0])
+        first = build(first_duration)
+        reducer = product_sums(first, PairStats.axes)
+
+        def stats(sums: NDArray[np.float64]) -> PairStats:
+            ordered = sums if hardware_duration else sums.swapaxes(0, 1)
+            return PairStats(ordered, classes=reducer.classes)
+
+        shape = (len(frequencies), len(durations))
         buffer = SignalBuffer(
-            (len(durations), len(frequencies), 3, 3),
+            (*(shape if hardware_duration else shape[::-1]), *reducer.feature_shape),
             dtype=np.float64,
-            on_update=update_view,
+            on_update=lambda sums: update_view(stats(sums)),
         )
         with Schedule(buffer, scope=context.scope) as sched:
-            for duration, step in sched.scan("duration", durations.tolist()):
-                prog = _build_program(
-                    config, readout_cfg, reset_cfg, duration, context.soccfg
-                )
+            if hardware_duration:
                 run_acquire_reduced(
-                    step,
-                    prog,
-                    context.soc,
-                    reducer=shot_sums(prog, classes),
-                    rounds=config.rounds,
-                    options=RunOptions(),
+                    sched, first, context.soc, reducer=reducer, rounds=config.rounds
                 )
-        return ChevronResult(frequencies, durations, buffer.array.swapaxes(0, 1))
+            else:
+                for duration, step in sched.scan("duration", durations.tolist()):
+                    prog = first if duration == first_duration else build(duration)
+                    run_acquire_reduced(
+                        step, prog, context.soc, reducer=reducer, rounds=config.rounds
+                    )
+        return ChevronResult(frequencies, durations, stats(buffer.array))
 
     def analyze(
         self,
@@ -466,23 +445,15 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
         cfg, result = source.cfg, source.result
         if cfg is None:
             raise ValueError("Chevron analysis requires the saved cfg")
-        if result.sums.shape != (cfg.frequency.expts, cfg.duration.expts, 3, 3):
-            raise ValueError("Chevron counts must be frequency × duration × 3 × 3")
+        stats = result.stats
+        if stats.shape[:-2] != (cfg.frequency.expts, cfg.duration.expts):
+            raise ValueError("Chevron counts must have frequency × duration scan axes")
         frequencies, durations = result.coordinates, result.durations
 
-        # 1. Undo readout errors if both matrices exist.
-        confusions = (
-            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
-            if options.readout_correction
-            else None
-        )
-        outcome = return_outcome(cfg.target_state)
-        selected = np.zeros((1, 3, 3))
-        selected[0][outcome] = 1
-        returned = joint_populations(result.sums, confusions).probabilities[
-            ..., *outcome
-        ]
-        sem = np.sqrt(joint_covariance(result.sums, confusions, selected)[..., 0, 0])
+        # 1. Undo readout errors using the two saved matrices.
+        correct = options.readout_correction
+        returned, sem = return_population(stats, cfg.target_state, correct=correct)
+        corrected = correct and can_correct_readout(stats)
 
         # 2. Find the dip of the return averaged over every duration.
         average = returned.mean(axis=1)
@@ -497,14 +468,16 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
             distance = np.abs(frequencies - dip.freq)
             # The average is NaN where a duration is missing.
             row = int(np.argmin(np.where(np.isnan(average), np.inf, distance)))
-            counts = result.sums[row : row + 1]
-            shots = counts.sum(axis=(-2, -1))
+            row_stats = PairStats(stats.count[row : row + 1], classes=stats.classes)
+            shots = row_stats.count.sum(axis=(-2, -1))
             (rate,) = fit_duration_rates(
                 durations,
                 ReturnData(
                     values=returned[row : row + 1],
                     complete=np.isfinite(shots) & (shots > 0),
-                    errors=outcome_fit_errors(counts, confusions, outcome),
+                    errors=return_fit_errors(
+                        row_stats, cfg.target_state, correct=corrected
+                    ),
                 ),
                 fit_phase=options.fit_phase,
                 decay=options.decay,
@@ -539,7 +512,7 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
             gridspec_kw={"width_ratios": (2.4, 1), "height_ratios": (2.4, 1)},
         )
         top, side, low, corner = fig.axes
-        note = " · Readout corrected" if confusions is not None else ""
+        note = " · Readout corrected" if corrected else ""
         fig.suptitle(
             f"CZ Chevron · Target {cfg.target_state}{note}\n{_headline(answer)}",
             fontsize=15,

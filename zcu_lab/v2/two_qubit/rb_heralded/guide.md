@@ -2,7 +2,7 @@
 
 **Readers:** operator, agent. Estimate the error of the CZ gate like [Two-qubit RB](../rb/guide.md), but name each shot's starting state by a measurement and use all four starting states.
 
-A herald readout finds the pair's state. An X mask then flips neither, one or both qubits. The state before the first Clifford is the herald result with the masked qubits flipped. For example, herald ge followed by an Xπ on Qubit1 counts as ee. A shot returns if the terminal readout finds that same state. Shots that start thermally excited are used too. Only a herald that reads Other drops its shot.
+A herald readout finds the pair's state. An X mask then flips neither, one or both qubits. The state before the first Clifford is the herald result with the masked qubits flipped. For example, herald ge followed by an Xπ on Qubit1 counts as ee. A shot returns if the terminal readout finds that same state. Shots that start thermally excited are used too. Linear keeps every shot. Circle drops herald Other and centroid3 drops herald f.
 
 **Calibrate the CZ first: [Heralded conditional phase](../conditional_phase_heralded/guide.md) at 180°, then both [Heralded Local Z](../local_z_heralded/guide.md) corrections.**
 
@@ -28,7 +28,7 @@ The mask gives all four states similar numbers of shots even if the thermal popu
 1. The four states are fitted together with one shared decay rate per curve. Each state keeps its own A and B in each curve, because decay and readout errors affect e and g differently. Points with smaller shot errors weigh more in this fit.
 2. The curve in the figure merges the four fitted states with the same shot weights as the points.
 
-If both qubits have a 3×3 confusion matrix, the herald and the terminal readout are both corrected for each mask before the states are formed, and the figure says **Readout corrected**.
+If both qubits have usable confusion matrices, the herald and the terminal readout are both corrected for each mask before the states are formed, and the figure says **Readout corrected**.
 
 A sequence is used only if every one of the four states has shots at every depth in both curves. If fewer than two sequences qualify, [there is no fidelity](../rb/guide.md#when-no-fidelity-is-given). The merged points can still look complete.
 

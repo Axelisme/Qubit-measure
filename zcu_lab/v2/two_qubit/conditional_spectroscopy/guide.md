@@ -8,7 +8,7 @@ Each shot applies an Xπ to both qubits after the probe, then reads both. If the
 
 Each shot runs **optional Reset → prepare gg, ge, eg or ee with I/Xπ → two-line probe at a common RF → Xπ on both qubits together → terminal mux readout**. States name Qubit1, then Qubit2. At every RF the four preparations follow one another, so slow drift affects the four spectra almost equally.
 
-- **Calibrations come from the library.** Run uses both qubits' `x180` and `$mux.module.readout` exactly as saved. Open **Resolved configuration** to check them. If one is missing, the form names the slot and blocks **Run**. After changing a calibration, click **Refresh**. Both qubits need circle classifiers with radii from [Two-qubit single-shot GE](../singleshot_ge/guide.md) under the same readout settings. Check the [qubit positions and tone order](../guide.md#bind-qubit-positions-and-readout-tones).
+- **Calibrations come from the library.** Run uses both qubits' `x180` and `$mux.module.readout` exactly as saved. Open **Resolved configuration** to check them. If one is missing, the form names the slot and blocks **Run**. After changing a calibration, click **Refresh**. Each qubit needs a linear, circle, or centroid3 classifier under the same readout settings. You can mix classifier types. Check the [qubit positions and tone order](../guide.md#bind-qubit-positions-and-readout-tones).
 - **Reset** starts at `$mux.module.reset` and is blank if that slot is unset. Without a reset, only the shots that start in gg prepare the named state. The rest lower the level and the dip depth of every spectrum. To keep only shots that start in gg, select a `reset/mux_herald` module. To use every shot instead, run the [heralded entry](../conditional_spectroscopy_heralded/guide.md).
 - **Gate** provides the two probe pulses and starts at `$coupler.module.cz`. Without a gate or a `$coupler` binding, the form starts an inline cosine template. Fill in each pulse's gain, length and NQZ. Both lines share the length and pre-delay, and each uses the generator of its qubit's Xπ.
 - **Gain scale** multiplies both gains for this scan; the saved gate does not change. It starts at 0.5 with a saved gate and at 1 without one. A calibrated CZ returns the population after one full turn, so at 1 its dip splits in two and the fitted center is wrong. The rotation depends on gain × length. If a dip is split, lower the scale; if it is too shallow, raise it.
@@ -17,9 +17,9 @@ Each shot runs **optional Reset → prepare gg, ge, eg or ee with I/Xπ → two-
 
 ## Read the figures
 
-**Run** overlays the four spectra. The legend gives each preparation and the pair it should read. Bars are one **shot SEM**: the sampling error of that point, not the fit error or the spread between rounds. Shots read as Other count in the denominator. The level away from the dips stays below 1 because of preparation, Xπ and readout errors and thermal population.
+**Run** overlays the four spectra. The legend gives each preparation and the pair it should read. Bars are one **shot SEM**: the sampling error of that point, not the fit error or the spread between rounds. Shots read as Other or f count in the denominator. The level away from the dips stays below 1 because of preparation, Xπ and readout errors and thermal population.
 
-If both qubits have a 3×3 confusion matrix, the counts are corrected for readout errors and the figure says **Readout corrected**. The bars then include the noise added by the correction and treat the matrices as exact. Corrected values can fall outside 0–1. In **Analyze**, turn off **Readout correction** to plot the measured fractions.
+If both saved readout error tables are usable, analysis corrects the counts and the figure says **Readout corrected**. The bars then include the noise added by the correction and treat the matrices as exact. Corrected values can fall outside 0–1. In **Analyze**, turn off **Readout correction** to plot the measured fractions.
 
 **Analyze** selects one dip in each spectrum and fits a Lorentzian around it, following the [Two-tone spectroscopy](../../twotone/freq/guide.md#sequence-and-key-settings) rules:
 
@@ -29,6 +29,8 @@ If both qubits have a 3×3 confusion matrix, the counts are corrected for readou
 Solid lines are the fits, drawn only over the fitted window. Dotted lines mark the centers, and open triangles mark dips that passed Min SNR but were not fitted. A spectrum without a fit keeps its connected points, and the left table gives the reason.
 
 The left table lists each fit window, center and FWHM with their fit standard errors. The FWHM includes broadening by the probe's power and length. The right table lists signed detunings in MHz: **the column's center minus the row's center**. Read along the row of the transition you want to drive. A positive number means that the other transition lies higher in frequency. If one of the two states has no fitted dip, the cell says **no dip fit**. The table compares the selected dips and does not prove that they belong to different transitions.
+
+Analyze can use the saved scan axis and counts even when the saved configuration cannot be restored.
 
 ## Next step
 

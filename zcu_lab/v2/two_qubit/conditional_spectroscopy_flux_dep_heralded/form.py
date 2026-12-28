@@ -19,7 +19,7 @@ from .._calibrated_form import (
     CalibratedPairForm,
     PairCalibrations,
     ResolvedRow,
-    calibrated_readout,
+    classified_pair_readout,
     coupler_source_row,
     seed_coupler_bias,
 )
@@ -140,7 +140,7 @@ class HeraldedSpectroscopyFluxDepForm(
             ctx.parameters,
             self._qubits,
             ("x180_qubit1", "x180_qubit2"),
-            calibrated_readout(ctx.parameters, self._qubits),
+            classified_pair_readout(ctx.parameters, self._qubits),
         )
         super().__init__(
             HeraldedSpectroscopyFluxDepInput,
@@ -157,7 +157,7 @@ class HeraldedSpectroscopyFluxDepForm(
                 "relax_delay": 1.0,
             },
             parameters=ctx.parameters,
-            rows=self._calibrations.rows()
+            rows=self._calibrations.rows(show_readout_classes=True)
             | {
                 "coupler": ResolvedRow("Coupler", f"{self._qubits.coupler}"),
                 "dc_value": coupler_source_row(ctx),

@@ -17,6 +17,7 @@ from zcu_tools.experiment import (
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    ReadoutClassesSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -29,28 +30,21 @@ from zcu_tools.experiment.v2.runtime import (
     SignalBuffer,
     run_acquire_reduced,
 )
+from zcu_tools.experiment.v2.utils.populations import can_correct_readout
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     CZGate,
     Pulse,
     Reset,
     SweepCfg,
     TimelineBuilder,
     TimelineProgramV2,
-    shot_sums,
 )
 from zcu_tools.program.v2.modules import MuxReadout
+from zcu_tools.program.v2.read_axes import product_sums
 
 from zcu_lab.v2.support import live_errorbar
-from zcu_lab.v2.support.paired_counts import (
-    Confusions,
-    heralded_covariance,
-    heralded_populations,
-    qubit_confusions,
-    validate_qubit_tones,
-)
-from zcu_lab.v2.support.paired_ramsey import projection_weights
+from zcu_lab.v2.support.paired_counts import validate_classified_tones
 
 from .._local_z import (
     LocalZAnalysis,
@@ -61,7 +55,12 @@ from .._local_z import (
     fit_corrections,
     validate_sequence,
 )
-from .._readout import select_pair_tones
+from .._readout import (
+    HeraldedPairStats,
+    heralded_fractions,
+    merged_start_statistics,
+    select_pair_tones,
+)
 
 _FIGURE_SIZE = (12, 9)
 _CAP_SIZE = 3
@@ -70,17 +69,18 @@ _QUBIT_STYLES = (("Qubit1", "C0", "o"), ("Qubit2", "C1", "s"))
 
 @dataclass(frozen=True)
 class LocalZHeraldedResult:
-    """Unnormalized float64 counts (2, 2, N, 4, 3, 3, 3, 3) and their N numbers of CZs.
+    """Unnormalized float64 counts (2, 2, N, 4, C1, C2, C1, C2) and their N numbers of CZs.
 
     The first sums axis is the target Qubit1/Qubit2, then the projection X/Y, the
     number of CZs and the X mask played after the herald: II, IX, XI, XX on Qubit1,
     Qubit2. Then come herald Qubit1 and Qubit2, and terminal Qubit1 and Qubit2, each
-    g/e/Other. Completed rounds accumulate without averaging and survive
+    with classes listed in stats.classes.
+    Completed rounds accumulate without averaging and survive
     cancellation; unmeasured points stay NaN.
     """
 
     gate_counts: NDArray[np.int64]
-    sums: NDArray[np.float64]
+    stats: HeraldedPairStats
 
 
 class LocalZHeraldedCfg(ConfigBase):
@@ -88,8 +88,8 @@ class LocalZHeraldedCfg(ConfigBase):
 
     The herald and the final readout are the same module, whose post_delay is the
     wait before the mask. The tone indices address the full readout, of which only
-    those two tones are played. Qubit1/Qubit2 require circle classifiers with radii
-    from GE Post. Reset takes ordinary modules, not a herald filter. The numbers of
+    those two tones are played. Each needs a linear, circle or centroid3
+    classifier. Reset takes ordinary modules, not a herald filter. The numbers of
     CZs increase in steps of one and may start at 0. The gate's local Z corrections
     are not applied.
     """
@@ -140,7 +140,7 @@ class LocalZHeraldedCfg(ConfigBase):
         MuxReadout.Cfg,
         FieldMeta(
             label="Mux readout",
-            description="Enter the full mux module used for the herald and the final readout, with GE Post circle radii for both qubits.",
+            description="Enter the full mux module used for the herald and the final readout, with both qubits classified.",
         ),
     ]
     qubit1_tone: Annotated[
@@ -194,7 +194,7 @@ class LocalZHeraldedCfg(ConfigBase):
     @model_validator(mode="after")
     def validate_pair(self) -> Self:
         """Require both tones, the qubits' own generators and a usable CZ train."""
-        validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        validate_classified_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         validate_sequence(
             self.gate,
             [self.x180_qubit1, self.x90_qubit1],
@@ -207,59 +207,66 @@ class LocalZHeraldedCfg(ConfigBase):
 def restore_result(data: GroupedLoadData[LocalZHeraldedCfg]) -> LocalZHeraldedResult:
     """Restore summed counts and their numbers of CZs from a native file.
 
-    Files without the sums variable raise ValueError. The loaded data is not
+    Files without counts or class labels raise ValueError. The loaded data is not
     changed and no raw IQ is reconstructed.
     """
     sums = data.variable("sums")
     return LocalZHeraldedResult(
-        gate_counts=sums.axes[5].astype(np.int64), sums=sums.z.astype(np.float64)
+        gate_counts=sums.axes[5].astype(np.int64),
+        stats=HeraldedPairStats(
+            sums.z, classes=data.run_values.readout_classes("stats.classes")
+        ),
     )
 
 
 def _measured(
     gate_counts: NDArray[np.int64],
-    sums: NDArray[np.float64],
-    confusions: Confusions | None,
+    stats: HeraldedPairStats,
+    *,
+    correct: bool = True,
 ) -> tuple[QubitProjections, list[QubitProjections]]:
     """Return the projections of all four states merged, and of gg, ge, eg and ee.
 
-    sums is laid out as in LocalZHeraldedResult. Each state before the first Xπ/2 is
-    herald XOR mask; herald Other is dropped. Every state is turned into the phase of
+    stats is laid out as in LocalZHeraldedResult. Each state before the first Xπ/2 is
+    herald XOR mask; only g/e heralds count. Every state is turned into the phase of
     a target that started in g with the other qubit in g: a target start in e
     reverses X and Y, and an other qubit in e takes 180° per CZ, which reverses them
     after an odd number of CZs. The merged projections weight the states by their
-    counts. Undo readout errors unless confusions is None.
+    counts. Use the saved tables if usable and requested.
     """
-    populations = heralded_populations(sums, confusions)
+
+    fractions, first, second = heralded_fractions(stats, correct=correct)
+    corrected = correct and can_correct_readout(stats)
     odd = gate_counts % 2
     qubit1, qubit2 = np.divmod(
         np.arange(4), 2
     )  # Prepared gg, ge, eg, ee: 0 = g, 1 = e.
     merged_values, merged_variances, values, variances = [], [], [], []
-    for index, target in enumerate(("qubit1", "qubit2")):
-        start, other = (qubit1, qubit2) if target == "qubit1" else (qubit2, qubit1)
+    for index, (start, other) in enumerate(((qubit1, qubit2), (qubit2, qubit1))):
+        s = HeraldedPairStats(stats.sums[index], classes=stats.classes)
         even_sign = 1 - 2 * start
         signs = np.stack(
             [even_sign, even_sign * (1 - 2 * other)]
         )  # Even or odd, state.
-        weights = projection_weights(target)
 
         # 1. Each state alone, for the fit.
-        value = np.einsum(
-            "qnsij,ij,ns->sqn", populations.probabilities[index], weights, signs[odd]
-        )
-        alone = np.einsum("ks,ij->ksij", np.eye(4), weights)  # Quantity k is state k.
-        covariance = heralded_covariance(sums[index], confusions, alone)
+        weights = first if index == 0 else second
+        value = np.einsum("qnsij,ij,ns->sqn", fractions[index], weights, signs[odd])
         values.append(value)
-        variances.append(np.einsum("qnss->sqn", covariance))
+        alone = np.einsum("ks,ij->ksij", np.eye(4), weights)
 
-        # 2. All states together, for the figure. A state without shots adds nothing.
-        totals = np.moveaxis(populations.totals[index], -1, 0)
-        merged_values.append(np.nansum(value * totals, axis=0) / totals.sum(axis=0))
-        together = np.einsum(
-            "ks,ij->ksij", signs, weights
-        )  # Quantity k is even or odd.
-        covariance = heralded_covariance(sums[index], confusions, together)
+        # 2. Pool the signed projections, keeping the covariance between starts.
+        together = np.einsum("ks,ij->ksij", signs, weights)
+        shots, covariance = merged_start_statistics(
+            s, np.concatenate((together, alone)), correct=corrected
+        )
+        # The first two scores pool even/odd CZs. The last four are individual starts.
+        variances.append(np.einsum("qnss->sqn", covariance[..., 2:, 2:]))
+        totals = np.moveaxis(shots, -1, 0)
+        total = totals.sum(axis=0)
+        merged_values.append(
+            np.nansum(value * totals, axis=0) / np.where(total > 0, total, np.nan)
+        )
         merged_variances.append(covariance[:, np.arange(len(odd)), odd, odd])
     groups = [
         QubitProjections(value, variance)
@@ -465,7 +472,7 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
                         ),
                     ),
                     z=VariableZSpec(
-                        field_name="sums",
+                        field_name="stats.sums",
                         label="Herald × terminal class counts",
                         unit="",
                         dtype=np.float64,
@@ -474,10 +481,11 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
             ),
             result_type=LocalZHeraldedResult,
             cfg_type=LocalZHeraldedCfg,
-            # ADR-0063: Counts per X mask add an axis and two pulses.
-            cfg_schema_version="4.0",
+            # ADR-0063: Both tones now allow linear and centroid3.
+            cfg_schema_version="4.1",
             tag="two_qubit/local_z_heralded",
             result_builder=restore_result,
+            run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
         )
     )
 
@@ -495,43 +503,48 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
         readout_cfg, _ = select_pair_tones(
             config.readout, None, config.qubit1_tone, config.qubit2_tone
         )
-        confusions = qubit_confusions(
-            config.readout, config.qubit1_tone, config.qubit2_tone
+        first_program = _build_program(
+            config, config.gate_count[0], readout_cfg, context.soccfg
+        )
+        reducer = product_sums(first_program, HeraldedPairStats.axes)
+        empty = HeraldedPairStats(
+            np.empty((0, *reducer.feature_shape)), classes=reducer.classes
         )
 
         # 2. Show one curve per qubit, with the four states merged.
         draw = _start_live_view(
-            context.plots, _title(corrected=confusions is not None), gate_counts
+            context.plots, _title(corrected=can_correct_readout(empty)), gate_counts
         )
 
         def update_view(sums: NDArray[np.float64]) -> None:
-            points, _ = _measured(gate_counts, _by_mask(sums), confusions)
+            stats = HeraldedPairStats(_by_mask(sums), classes=reducer.classes)
+            points, _ = _measured(gate_counts, stats)
             draw(points)
 
         # 3. The number of CZs changes the sequence, so only that axis stays on the host.
         buffer = SignalBuffer(
-            (len(gate_counts), 2, 2, 2, 2, 3, 3, 3, 3),
+            (len(gate_counts), 2, 2, 2, 2, *reducer.feature_shape),
             dtype=np.float64,
             on_update=update_view,
         )
-        # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
-        classes = [
-            Classify(read, position)
-            for read in ("herald", "terminal")
-            for position in (0, 1)
-        ]
         with Schedule(buffer, scope=context.scope) as sched:
             for gates, step in sched.scan("gate_count", config.gate_count):
-                prog = _build_program(config, gates, readout_cfg, context.soccfg)
+                if gates == config.gate_count[0]:
+                    prog = first_program
+                else:
+                    prog = _build_program(config, gates, readout_cfg, context.soccfg)
                 run_acquire_reduced(
                     step,
                     prog,
                     context.soc,
-                    reducer=shot_sums(prog, classes),
+                    reducer=reducer,
                     rounds=config.rounds,
                     options=RunOptions(),
                 )
-        return LocalZHeraldedResult(gate_counts, _by_mask(buffer.array))
+        return LocalZHeraldedResult(
+            gate_counts,
+            HeraldedPairStats(_by_mask(buffer.array), classes=reducer.classes),
+        )
 
     def analyze(
         self,
@@ -551,20 +564,14 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
         cfg, result = source.cfg, source.result
         if cfg is None:
             raise ValueError("Heralded Local Z analysis requires the saved cfg")
-        if result.sums.shape != (2, 2, len(cfg.gate_count), 4, 3, 3, 3, 3):
-            raise ValueError(
-                "Heralded Local Z counts must be target × X/Y × n × 4 × 3 × 3 × 3 × 3"
-            )
-        confusions = (
-            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
-            if options.readout_correction
-            else None
-        )
-        points, groups = _measured(result.gate_counts, result.sums, confusions)
+        if result.stats.shape[:-4] != (2, 2, len(cfg.gate_count), 4):
+            raise ValueError("Expected target × X/Y × n × X mask before the class axes")
+        correct = options.readout_correction
+        points, groups = _measured(result.gate_counts, result.stats, correct=correct)
         analysis = fit_corrections(result.gate_counts, points, groups)
         _draw_analysis(
             plots,
-            _title(corrected=confusions is not None),
+            _title(corrected=correct and can_correct_readout(result.stats)),
             result.gate_counts,
             points,
             analysis,
@@ -575,4 +582,4 @@ class LocalZHeraldedExp(Experiment[LocalZHeraldedResult, LocalZHeraldedCfg]):
 def _by_mask(counts: NDArray[np.float64]) -> NDArray[np.float64]:
     """View acquired (N, 2, 2, 2, 2, ...) counts as target × X/Y × N × one mask axis."""
     n = counts.shape[0]
-    return np.moveaxis(counts.reshape(n, 2, 2, 4, 3, 3, 3, 3), 0, 2)
+    return np.moveaxis(counts.reshape(n, 2, 2, 4, *counts.shape[-4:]), 0, 2)

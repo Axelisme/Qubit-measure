@@ -7,14 +7,16 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
+from ._readout import PairStats
+
 
 @dataclass(frozen=True)
 class RabiScanResult:
     """Coordinates, played durations in us and unchanged float64 class counts.
 
     coordinates are relative phase degrees or common MHz frequency, as named by
-    the leaf AXES_SPEC. sums is (Nc,Nd,3,3) after any herald selection.
-    Class order is g/e/other, with terminal Qubit1 before Qubit2. Unmeasured points
+    the leaf AXES_SPEC. stats has axes (coordinate, duration, Qubit1 class,
+    Qubit2 class) after any herald selection. Unmeasured points
     remain NaN; completed rounds survive
     cancellation. There is no shot axis or IQ. The RunContext stop signal carries
     only a stop request and reason. Execution errors propagate from run as
@@ -23,4 +25,4 @@ class RabiScanResult:
 
     coordinates: NDArray[np.float64]
     durations: NDArray[np.float64]
-    sums: NDArray[np.float64]
+    stats: PairStats

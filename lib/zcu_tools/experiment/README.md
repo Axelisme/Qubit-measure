@@ -21,9 +21,9 @@
 
 ### 宣告 Result 的映射
 
-[`AxesSpec`](axes_spec.py) 依 inner-first 順序宣告單變數軸與 channel。`Axis` 只能選 Result 欄位或固定 `values`，固定軸不傳進 Result constructor。Unit 和 scale 宣告存檔單位與記憶體值的映射；Container 軸走 NumPy 維度順序，資料不 transpose。一次有數個變數時用 `GroupedAxesSpec`／`VariableSpec`，由 typed builder 重建 Result。每組至少一個 required variable；`required=False` 只在整個 z 欄為 `None` 時略寫，讀時缺席不傳 builder，存在但不合宣告仍拒絕。欄名、generated axis、slice 與建構限制見 [`axes_spec.py`](axes_spec.py)。
+[`AxesSpec`](axes_spec.py) 依 inner-first 順序宣告單變數軸與 channel。`Axis` 只能選 Result 欄位或固定 `values`，固定軸不傳進 Result constructor。Unit 和 scale 宣告存檔單位與記憶體值的映射；Container 軸走 NumPy 維度順序，資料不 transpose。一次有數個變數時用 `GroupedAxesSpec`／`VariableSpec`，由 typed builder 重建 Result。要存 Result 欄位內的陣列，例如具名統計的總和，也用這組宣告，欄名寫成 `"stats.sums"`。每組至少一個 required variable；`required=False` 只在整個 z 欄為 `None` 時略寫，讀時缺席不傳 builder，存在但不合宣告仍拒絕。欄名、generated axis、slice 與建構限制見 [`axes_spec.py`](axes_spec.py)。
 
-[ADR-0063〈Run 時固定值〉](../../../docs/adr/0063-persistence-ownership.md#run-時固定值)區分 Run 固定值、掃描軸與 cfg。用 [`RunValueSpec` 和 `RunValueAxis`](run_values.py) 宣告欄名、盤上 key、單位、scale、dtype、是否允許 unknown，以及向量參照的具名軸。單變數直接回 Result 欄位，分組由 `GroupedLoadData.run_values` 查 scalar 或向量。`run_values_version` 現只收整數 1，不影響 cfg 或容器版號。缺欄按宣告處理，壞的宣告欄拒讀；原 Container 才保留 typed spec 不認識的值。Labber 不投影固定值，不受 Native 專有的編碼錯誤阻擋。
+[ADR-0063〈Run 時固定值〉](../../../docs/adr/0063-persistence-ownership.md#run-時固定值)區分 Run 固定值、掃描軸與 cfg。用 [`RunValueSpec` 和 `RunValueAxis`](run_values.py) 宣告欄名、盤上 key、單位、scale、dtype、是否允許 unknown，以及向量參照的具名軸。單變數直接回 Result 欄位，分組由 `GroupedLoadData.run_values` 查 scalar 或向量。分類讀出的類別用 `ReadoutClassesSpec(field_name="stats.classes")` 宣告，讀回時用 `data.run_values.readout_classes("stats.classes")`，缺少就拒讀。`run_values_version` 現只收整數 1，不影響 cfg 或容器版號。缺欄按宣告處理，壞的宣告欄拒讀；原 Container 才保留 typed spec 不認識的值。Labber 不投影固定值，不受 Native 專有的編碼錯誤阻擋。
 
 ### 讀寫明確路徑
 

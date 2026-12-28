@@ -27,7 +27,8 @@ MAX_DISTANCE_DEG = 10.0
 class ConditionalPhaseOptions:
     """How to turn counts into phases.
 
-    readout_correction acts when both qubits have a 3×3 matrix.
+    readout_correction uses all saved tables, including the herald if present,
+    only when all are usable.
     """
 
     readout_correction: Annotated[bool, FieldMeta(label="Readout correction")] = True

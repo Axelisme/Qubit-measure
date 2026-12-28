@@ -19,6 +19,7 @@ from zcu_tools.experiment import (
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    ReadoutClassesSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -31,10 +32,10 @@ from zcu_tools.experiment.v2.runtime import (
     SignalBuffer,
     run_acquire_reduced,
 )
+from zcu_tools.experiment.v2.utils.populations import can_correct_readout
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     CZGate,
     Pulse,
     Reset,
@@ -42,19 +43,12 @@ from zcu_tools.program.v2 import (
     TableParam,
     TimelineBuilder,
     TimelineProgramV2,
-    shot_sums,
 )
 from zcu_tools.program.v2.modules import MuxReadout
+from zcu_tools.program.v2.read_axes import product_sums
 
 from zcu_lab.v2.support import live_errorbar
-from zcu_lab.v2.support.paired_counts import (
-    Confusions,
-    joint_covariance,
-    joint_populations,
-    outcome_fit_errors,
-    qubit_confusions,
-    validate_qubit_tones,
-)
+from zcu_lab.v2.support.paired_counts import validate_classified_tones
 from zcu_lab.v2.support.rabi_duration import (
     RabiRate,
     ReturnData,
@@ -62,8 +56,13 @@ from zcu_lab.v2.support.rabi_duration import (
     fit_duration_rates,
 )
 
-from .._readout import MuxResetCfg, select_pair_tones
-from .._target_state import TargetState, return_outcome
+from .._readout import MuxResetCfg, PairStats, select_pair_tones
+from .._target_state import (
+    TargetState,
+    return_fit_errors,
+    return_outcome,
+    return_population,
+)
 from .._value_text import with_error
 
 
@@ -71,12 +70,12 @@ from .._value_text import with_error
 class CZAmplitudeResult:
     """Common gain multipliers (Ns,) and terminal counts (Ns, 3, 3).
 
-    The last two sums axes are terminal Qubit1 and Qubit2 g/e/Other. Unmeasured
+    The last two stats axes are the saved terminal classes of Qubit1 and Qubit2. Unmeasured
     points are NaN. Counts are float64 totals, not normalized probabilities.
     """
 
     scales: NDArray[np.float64]
-    sums: NDArray[np.float64]
+    stats: PairStats
 
 
 @dataclass(frozen=True)
@@ -117,8 +116,7 @@ class CZAmplitudeCfg(ConfigBase):
 
     The scan multiplies both CZ gains by one common factor; the gate keeps its
     frequencies, lengths, phases and gain ratio. The tone indices address the full
-    readout, of which only those two tones are played. Qubit1/Qubit2 require circle
-    classifiers with radii from GE Post.
+    readout, of which only those two tones are played. Each qubit needs a linear, circle, or centroid3 classifier.
     """
 
     reset: Annotated[
@@ -153,7 +151,7 @@ class CZAmplitudeCfg(ConfigBase):
         MuxReadout.Cfg,
         FieldMeta(
             label="Mux readout",
-            description="Enter the full mux module used after the double Xπ, with GE Post circle radii for both qubits.",
+            description="Enter the full mux module used after the double Xπ, with a classifier for each qubit.",
         ),
     ]
     qubit1_tone: Annotated[
@@ -214,7 +212,7 @@ class CZAmplitudeCfg(ConfigBase):
     @model_validator(mode="after")
     def validate_pair(self) -> Self:
         """Require both calibrated tones, each drive on its Xπ generator and playable gains."""
-        validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        validate_classified_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         # A herald condition on a third tone cannot be read; report it before Run.
         select_pair_tones(self.readout, self.reset, self.qubit1_tone, self.qubit2_tone)
         if (
@@ -241,12 +239,15 @@ class CZAmplitudeCfg(ConfigBase):
 def restore_result(data: GroupedLoadData[CZAmplitudeCfg]) -> CZAmplitudeResult:
     """Restore summed counts with their gain multiplier axis from a native file.
 
-    Files without the sums variable raise ValueError. The loaded data is not
+    Files without sums or saved readout classes raise ValueError. The loaded data is not
     changed and no raw IQ is reconstructed.
     """
     sums = data.variable("sums")
     return CZAmplitudeResult(
-        scales=sums.axes[2].astype(np.float64), sums=sums.z.astype(np.float64)
+        scales=sums.axes[2].astype(np.float64),
+        stats=PairStats(
+            sums.z, classes=data.run_values.readout_classes("stats.classes")
+        ),
     )
 
 
@@ -320,7 +321,7 @@ class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
                         ),
                     ),
                     z=VariableZSpec(
-                        field_name="sums",
+                        field_name="stats.sums",
                         label="Joint class counts",
                         unit="",
                         dtype=np.float64,
@@ -329,8 +330,8 @@ class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
             ),
             result_type=CZAmplitudeResult,
             cfg_type=CZAmplitudeCfg,
-            # ADR-0063: Files without target_state restore as ee, which they measured.
-            cfg_schema_version="8.1",
+            run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+            cfg_schema_version="8.2",
             tag="two_qubit/cz_amplitude",
             result_builder=restore_result,
         )
@@ -347,17 +348,14 @@ class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
         readout_cfg, reset_cfg = select_pair_tones(
             config.readout, config.reset, config.qubit1_tone, config.qubit2_tone
         )
-        confusions = qubit_confusions(
-            config.readout, config.qubit1_tone, config.qubit2_tone
-        )
+        prog = _build_program(config, scales, readout_cfg, reset_cfg, context.soccfg)
+        reducer = product_sums(prog, PairStats.axes)
 
         # 2. Show the return probability with its shot error.
         fig, ax = context.plots.subplots(
             num="measurement", figsize=(12, 9), layout="constrained"
         )
-        fig.suptitle(
-            _title(config.target_state, corrected=confusions is not None), fontsize=15
-        )
+        title = fig.suptitle(_title(config.target_state, corrected=False), fontsize=15)
         _label_axes(ax, config.target_state)
         ax.set_prop_cycle(color=[to_hex("C1")])  # The color of the points in Analyze.
         viewer = live_errorbar(ax, capsize=2, marker="s")
@@ -365,27 +363,33 @@ class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
 
         @context.plots.on_plot_thread
         def update_view(sums: NDArray[np.float64]) -> tuple[Artist, ...]:
-            return viewer.set(
-                scales, *_return_probability(sums, confusions, config.target_state)
+            stats = PairStats(sums, classes=reducer.classes)
+            title.set_text(
+                _title(config.target_state, corrected=can_correct_readout(stats))
+            )
+            return (
+                *viewer.set(scales, *return_population(stats, config.target_state)),
+                title,
             )
 
         # 3. Acquire the whole scan in every round.
         buffer = SignalBuffer(
-            (len(scales), 3, 3), dtype=np.float64, on_update=update_view
+            (len(scales), *reducer.feature_shape),
+            dtype=np.float64,
+            on_update=update_view,
         )
-        prog = _build_program(config, scales, readout_cfg, reset_cfg, context.soccfg)
-        # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
-        classes = [Classify("terminal", 0), Classify("terminal", 1)]
         with Schedule(buffer, scope=context.scope) as sched:
             run_acquire_reduced(
                 sched,
                 prog,
                 context.soc,
-                reducer=shot_sums(prog, classes),
+                reducer=reducer,
                 rounds=config.rounds,
                 options=RunOptions(),
             )
-        return CZAmplitudeResult(scales, buffer.array)
+        return CZAmplitudeResult(
+            scales, PairStats(buffer.array, classes=reducer.classes)
+        )
 
     def analyze(
         self,
@@ -403,21 +407,17 @@ class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
         cfg, result = source.cfg, source.result
         if cfg is None:
             raise ValueError("CZ amplitude analysis requires the saved cfg")
-        if result.sums.shape != (cfg.scale.expts, 3, 3):
-            raise ValueError("CZ amplitude counts must be multiplier × 3 × 3")
+        stats = result.stats
+        if stats.shape[:-2] != (cfg.scale.expts,):
+            raise ValueError("CZ amplitude counts must have a multiplier scan axis")
 
-        # 1. Undo readout errors if both matrices exist.
-        confusions = (
-            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
-            if options.readout_correction
-            else None
-        )
-        returned, sem = _return_probability(result.sums, confusions, cfg.target_state)
+        # 1. Undo readout errors using the two saved matrices.
+        correct = options.readout_correction
+        returned, sem = return_population(stats, cfg.target_state, correct=correct)
+        corrected = correct and can_correct_readout(stats)
 
         # 2. Fit the measured points from multiplier 0 up to the first gap.
-        errors = outcome_fit_errors(
-            result.sums, confusions, return_outcome(cfg.target_state)
-        )
+        errors = return_fit_errors(stats, cfg.target_state, correct=corrected)
         gaps = np.flatnonzero(~np.isfinite(errors))
         count = int(gaps[0]) if len(gaps) else len(errors)
         scales = result.scales[:count]
@@ -430,7 +430,7 @@ class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
         fig, ax = plots.subplots(
             num="cz_amplitude", figsize=(12, 9), layout="constrained"
         )
-        title = _title(cfg.target_state, corrected=confusions is not None)
+        title = _title(cfg.target_state, corrected=corrected)
         fig.suptitle(f"{title}\n{_headline(answer)}", fontsize=15)
         _label_axes(ax, cfg.target_state)
         ax.errorbar(
@@ -461,27 +461,11 @@ def _title(target: TargetState, *, corrected: bool) -> str:
 
 
 def _label_axes(ax: Axes, target: TargetState) -> None:
-    qubit1, qubit2 = ("ge"[state] for state in return_outcome(target))
+    qubit1, qubit2 = return_outcome(target)
     ax.set(
         xlabel="Common CZ gain multiplier",
         ylabel=f"P({qubit1},{qubit2}) after double Xπ",
     )
-
-
-def _return_probability(
-    sums: NDArray[np.float64], confusions: Confusions | None, target: TargetState
-) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Return the probability of an unchanged target and its shot standard error.
-
-    Both are (Ns,) and NaN where nothing was measured. confusions=None keeps the
-    measured fractions.
-    """
-    outcome = return_outcome(target)
-    selected = np.zeros((1, 3, 3))
-    selected[0][outcome] = 1
-    returned = joint_populations(sums, confusions).probabilities[..., *outcome]
-    variance = joint_covariance(sums, confusions, selected)[..., 0, 0]
-    return returned, np.sqrt(variance)
 
 
 def _fit_oscillation(

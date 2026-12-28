@@ -8,7 +8,7 @@ Find regions where single-shot populations change with the MIST tone's gain and 
 
 Optional **Reset** → optional **Initial preparation pulse** → **MIST tone** at the selected gain and frequency → **Readout**.
 
-- Before Run, use Pulse **Readout** (not Mux) with a circle and positive radius under **Advanced**. A linear classifier cannot report Other; obtain a missing radius from [GE Post-Analysis](../../ge/guide.md).
+- Before Run, use Pulse **Readout** (not Mux) with a circle and positive radius under **Advanced**. Run requires Other, which neither linear nor centroid3 can report. Obtain a missing radius from [GE Post-Analysis](../../ge/guide.md).
 - **MIST drive RF frequency** starts at resonator frequency ± 1.5 × stored resonator linewidth. **MIST drive gain** starts at 0–1. Cover the line and the expected onset without sacrificing resolution along either axis.
 - **Relax delay** starts at 5 × ordinary T1 (150 µs if absent; blank if invalid). Adding reset does not shorten it automatically.
 

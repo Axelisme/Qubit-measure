@@ -15,4 +15,5 @@
 | Frequency | [`round_zcu_freq`](utils/round_zcu.py) 區分 DDS 與顯式提供 `mixer_freq` 的絕對 RF，並說明 `ro_ch` 的共同 grid。 |
 | Gain | [`round_zcu_gain`、`sweep2array` 與 `round_sweep_dict`](utils/round_zcu.py) 說明如何重現截斷後的整數 word。Host grid 逐點由 `start_word + i * step_word` 取值，存檔與逐點 pulse 使用同一座標。硬體 sweep 則穩定化端點；兩者都不用浮點插值重算 word。不把超界需求鉗到滿刻度。 |
 | G/E 讀出 SNR | [`snr_as_signal`](utils/snr.py) 說明十個三階總和分量、沿 g/e 均值差的投影與 pooled-sigma 分母，以及保留的 sweep 軸和 `skew_penalty`。 |
+| 分類計數的比例與誤差 | [`estimate_population`](utils/populations.py) 收 `s.q1.e` 這類條件，用跟著計數存放的讀錯機率表校正，回傳比例與標準誤。給整個讀出就多一個類別軸。`estimate_covariance(a, b)` 回傳兩個條件的共變異數，可用於比例相減的誤差；每個整份讀出條件多一個類別軸。傳入 `start=[(s.h1, s.q1), (s.h2, s.q2)]` 時，兩個估計函式把最後的 X mask 軸換成起始狀態軸。每個 mask 分開校正，再取 herald 的 g、e，按施加 X 後的狀態分組。`can_correct_readout` 說明這批資料能不能校正。 |
 | 合併 Result 或 T1 sampling | [`utils.helper`](utils/helper.py)、[`utils.t1_sampling`](utils/t1_sampling.py)。 |

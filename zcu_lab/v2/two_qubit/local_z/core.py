@@ -17,6 +17,7 @@ from zcu_tools.experiment import (
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    ReadoutClassesSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -29,29 +30,23 @@ from zcu_tools.experiment.v2.runtime import (
     SignalBuffer,
     run_acquire_reduced,
 )
+from zcu_tools.experiment.v2.utils.populations import can_correct_readout
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    Classify,
     CZGate,
     Pulse,
     Reset,
     SweepCfg,
     TimelineBuilder,
     TimelineProgramV2,
-    shot_sums,
 )
 from zcu_tools.program.v2.modules import MuxReadout
+from zcu_tools.program.v2.read_axes import product_sums
 
 from zcu_lab.v2.support import live_errorbar
-from zcu_lab.v2.support.paired_counts import (
-    Confusions,
-    joint_covariance,
-    joint_populations,
-    qubit_confusions,
-    validate_qubit_tones,
-)
-from zcu_lab.v2.support.paired_ramsey import projection_weights
+from zcu_lab.v2.support.paired_counts import validate_classified_tones
 
+from .._idle_ramsey import target_contrast
 from .._local_z import (
     LocalZAnalysis,
     LocalZOptions,
@@ -61,7 +56,7 @@ from .._local_z import (
     fit_corrections,
     validate_sequence,
 )
-from .._readout import MuxResetCfg, select_pair_tones
+from .._readout import MuxResetCfg, PairStats, select_pair_tones
 
 _FIGURE_SIZE = (12, 9)
 _CAP_SIZE = 3
@@ -73,12 +68,12 @@ class LocalZResult:
     """Summed counts with target × quadrature × n leading axes.
 
     Fixed targets [0,1] denote Qubit1/Qubit2; quadratures [0,1] denote X/Y.
-    sums is float64 with terminal Qubit1/Qubit2 g/e/other class axes, each length 3.
+    stats holds float64 counts with one labelled terminal class axis per qubit.
     Rounds add without averaging. Unmeasured points remain NaN.
     """
 
     gate_counts: NDArray[np.int64]
-    sums: NDArray[np.float64]
+    stats: PairStats
 
 
 class LocalZCfg(ConfigBase):
@@ -86,7 +81,7 @@ class LocalZCfg(ConfigBase):
 
     The qubit that is not the target gets no pulse of its own. The tone indices
     address the full readout, of which only those two tones are played.
-    Qubit1/Qubit2 require circle classifiers with radii from GE Post. The numbers of
+    Both qubits need a linear, circle, or centroid3 classifier. The numbers of
     CZs increase in steps of one and may start at 0. The gate's local Z corrections
     are not applied.
     """
@@ -123,7 +118,7 @@ class LocalZCfg(ConfigBase):
         MuxReadout.Cfg,
         FieldMeta(
             label="Mux readout",
-            description="Enter the full mux module used for the final readout, with GE Post circle radii for both qubits.",
+            description="Enter the full mux module used for the final readout, with a linear, circle, or centroid3 classifier for each qubit.",
         ),
     ]
     qubit1_tone: Annotated[
@@ -177,7 +172,7 @@ class LocalZCfg(ConfigBase):
     @model_validator(mode="after")
     def validate_pair(self) -> Self:
         """Require both tones, the qubits' own generators and a usable CZ train."""
-        validate_qubit_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
+        validate_classified_tones(self.readout, self.qubit1_tone, self.qubit2_tone)
         # A herald condition on a third tone cannot be read; report it before Run.
         select_pair_tones(self.readout, self.reset, self.qubit1_tone, self.qubit2_tone)
         validate_sequence(
@@ -189,29 +184,25 @@ class LocalZCfg(ConfigBase):
 def restore_result(data: GroupedLoadData[LocalZCfg]) -> LocalZResult:
     """Restore summed counts and their numbers of CZs from a native file.
 
-    Files without the sums variable raise ValueError. The loaded data is not
+    Files without counts or their class labels raise ValueError. The loaded data is not
     changed and no raw IQ is reconstructed.
     """
     sums = data.variable("sums")
+    classes = data.run_values.readout_classes("stats.classes")
     return LocalZResult(
-        gate_counts=sums.axes[2].astype(np.int64), sums=sums.z.astype(np.float64)
+        gate_counts=sums.axes[2].astype(np.int64),
+        stats=PairStats(sums.z, classes=classes),
     )
 
 
-def _measured(
-    sums: NDArray[np.float64], confusions: Confusions | None
-) -> QubitProjections:
-    """Return each target's projections from counts laid out as in LocalZResult.
-
-    Undo readout errors unless confusions is None.
-    """
-    weights = np.stack([projection_weights("qubit1"), projection_weights("qubit2")])
-    populations = joint_populations(sums, confusions)
-    # Quantity k is qubit k's projection, so target t needs its own diagonal entry.
-    covariance = joint_covariance(sums, confusions, weights)
+def _measured(stats: PairStats, *, correct: bool = True) -> QubitProjections:
+    """Return each target's contrast and variance from its own independent shots."""
+    q1, q1_sem, corrected = target_contrast(stats, "qubit1", correct=correct)
+    q2, q2_sem, _ = target_contrast(stats, "qubit2", correct=corrected)
+    # Keep each observable on its own preparation. Targets and quadratures use
+    # separate shots, so there are no cross-target or cross-quadrature terms.
     return QubitProjections(
-        np.einsum("tqnij,tij->tqn", populations.probabilities, weights),
-        np.einsum("tqntt->tqn", covariance),
+        np.stack((q1[0], q2[1])), np.stack((q1_sem[0] ** 2, q2_sem[1] ** 2))
     )
 
 
@@ -373,17 +364,17 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
                     ),
                 ),
                 z=VariableZSpec(
-                    field_name="sums",
+                    field_name="stats.sums",
                     label="Joint class counts",
                     unit="",
                     dtype=np.float64,
                 ),
             ),
         ),
+        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
         result_type=LocalZResult,
         cfg_type=LocalZCfg,
-        # ADR-0063: Replacing drive with gate requires a new cfg major.
-        cfg_schema_version="8.0",
+        cfg_schema_version="8.1",
         tag="two_qubit/local_z",
         result_builder=restore_result,
     )
@@ -399,38 +390,49 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
         readout_cfg, reset_cfg = select_pair_tones(
             config.readout, config.reset, config.qubit1_tone, config.qubit2_tone
         )
-        confusions = qubit_confusions(
-            config.readout, config.qubit1_tone, config.qubit2_tone
+
+        first_program = _build_program(
+            config, config.gate_count[0], readout_cfg, reset_cfg, context.soccfg
         )
+        reducer = product_sums(first_program, PairStats.axes)
+        empty_stats = PairStats(
+            np.empty((0, *reducer.feature_shape)), classes=reducer.classes
+        )
+        corrected = can_correct_readout(empty_stats)
 
         # 2. Show one curve per qubit.
-        draw = _start_live_view(
-            context.plots, _title(corrected=confusions is not None), gate_counts
-        )
+        draw = _start_live_view(context.plots, _title(corrected=corrected), gate_counts)
 
         def update_view(sums: NDArray[np.float64]) -> None:
-            draw(_measured(np.moveaxis(sums, 0, 2), confusions))
+            stats = PairStats(np.moveaxis(sums, 0, 2), classes=reducer.classes)
+            draw(_measured(stats))
 
         # 3. The number of CZs changes the sequence, so only that axis stays on the host.
         buffer = SignalBuffer(
-            (len(gate_counts), 2, 2, 3, 3), dtype=np.float64, on_update=update_view
+            (len(gate_counts), 2, 2, *reducer.feature_shape),
+            dtype=np.float64,
+            on_update=update_view,
         )
-        # select_pair_tones put Qubit1 at position 0 and Qubit2 at 1.
-        classes = [Classify("terminal", 0), Classify("terminal", 1)]
         with Schedule(buffer, scope=context.scope) as sched:
             for gates, step in sched.scan("gate_count", config.gate_count):
-                prog = _build_program(
-                    config, gates, readout_cfg, reset_cfg, context.soccfg
-                )
+                if gates == config.gate_count[0]:
+                    prog = first_program
+                else:
+                    prog = _build_program(
+                        config, gates, readout_cfg, reset_cfg, context.soccfg
+                    )
                 run_acquire_reduced(
                     step,
                     prog,
                     context.soc,
-                    reducer=shot_sums(prog, classes),
+                    reducer=reducer,
                     rounds=config.rounds,
                     options=RunOptions(),
                 )
-        return LocalZResult(gate_counts, np.moveaxis(buffer.array, 0, 2))
+        return LocalZResult(
+            gate_counts,
+            PairStats(np.moveaxis(buffer.array, 0, 2), classes=reducer.classes),
+        )
 
     def analyze(
         self,
@@ -443,24 +445,20 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
 
         Counts of any completed round are used, so a stopped Run and a herald filter
         need no special handling. A qubit without a fit keeps its points and gives the
-        reason. A missing cfg or mismatched count axes raise ValueError. Nothing is
-        written back.
+        reason. Mismatched count axes raise ValueError. The saved counts and gate counts
+        suffice. Nothing is written back.
         """
-        cfg, result = source.cfg, source.result
-        if cfg is None:
-            raise ValueError("Local Z analysis requires the saved cfg")
-        if result.sums.shape != (2, 2, len(cfg.gate_count), 3, 3):
-            raise ValueError("Local Z counts must be target × X/Y × n × 3 × 3")
-        confusions = (
-            qubit_confusions(cfg.readout, cfg.qubit1_tone, cfg.qubit2_tone)
-            if options.readout_correction
-            else None
-        )
-        points = _measured(result.sums, confusions)
+        result = source.result
+        if result.stats.shape[:-2] != (2, 2, len(result.gate_counts)):
+            raise ValueError(
+                "Local Z counts must be target × X/Y × n before the class axes"
+            )
+        corrected = options.readout_correction and can_correct_readout(result.stats)
+        points = _measured(result.stats, correct=options.readout_correction)
         analysis = fit_corrections(result.gate_counts, points, [points])
         _draw_analysis(
             plots,
-            _title(corrected=confusions is not None),
+            _title(corrected=corrected),
             result.gate_counts,
             points,
             analysis,

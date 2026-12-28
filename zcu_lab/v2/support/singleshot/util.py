@@ -5,14 +5,13 @@ from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
-from zcu_tools.cfg_model import CircleClassifier
+from zcu_tools.cfg_model import CircleClassifier, ReadoutClassifier
 from zcu_tools.experiment.v2.runtime import ShotResult
 from zcu_tools.program.v2 import TimelineProgramV2
 from zcu_tools.program.v2.modules.readout import (
     PulseReadoutCfg,
     ReadoutCfg,
     centroid3_classifier,
-    circle_classifier,
 )
 
 logger = logging.getLogger(__name__)
@@ -72,26 +71,23 @@ def centroid3_confusion_matrix(
     return _usable_saved_matrix(classifier.confusion_matrix)
 
 
-def rabi_preview_classifier(cfg: ReadoutCfg) -> CircleClassifier | None:
-    """Return the sole ADC's circle for raw-IQ Rabi preview, or None if absent.
+def rabi_preview_classifier(cfg: ReadoutCfg) -> ReadoutClassifier | None:
+    """Return the sole ADC's detached classifier, or None to skip preview.
 
-    Raw Rabi supports Pulse or a one-tone Mux only. Missing calibration skips
-    preview without blocking acquisition or joint fitting. A supplied linear
-    classifier cannot show Other; a circle without radius requires GE Post.
-    Values use raw integrated ADC divided by readout length, without offset.
+    Accept Pulse or one-tone Mux with circle, linear or centroid3 calibration
+    in raw integrated ADC units divided by readout length, without IQ offset
+    subtraction. Raise ValueError for multi-tone Mux or circle without radius;
+    the latter needs singleshot GE Post calibration.
     """
     if isinstance(cfg, PulseReadoutCfg):
-        ro_ch, classifier = cfg.ro_ch, cfg.classifier
+        classifier = cfg.classifier
     else:
         if len(cfg.tones) != 1:
             raise ValueError("Raw Rabi requires exactly one readout ADC")
-        ro_ch, classifier = cfg.tones[0].ro_ch, cfg.tones[0].classifier
-    if classifier is None:
-        return None
-    circle = circle_classifier(cfg, ro_ch=ro_ch)
-    if circle.radius is None:
+        classifier = cfg.tones[0].classifier
+    if isinstance(classifier, CircleClassifier) and classifier.radius is None:
         raise ValueError("Rabi preview requires radius; run singleshot GE Post")
-    return circle
+    return None if classifier is None else classifier.model_copy(deep=True)
 
 
 def ge_signals_by_state(
