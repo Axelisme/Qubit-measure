@@ -10,7 +10,15 @@ from numpy.typing import NDArray
 from zcu_tools.analysis.fitting import fit_qubit_freq
 from zcu_tools.analysis.fitting.base import lorfunc
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.datafile import variable_from_array
+from zcu_tools.experiment import (
+    AxesSpec,
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -35,11 +43,13 @@ _YLABEL = "Mean IQ on principal axis (a.u.)"
 
 
 @dataclass(frozen=True)
-class FreqResult:
+class FreqResult(BaseResult):
     """Reset frequencies in MHz and mean complex IQ (frequency,)."""
 
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128], DataMeta("Signal", dims=("Frequency",), unit="a.u.")
+    ]
 
 
 @dataclass(frozen=True)
@@ -119,13 +129,22 @@ class FreqCfg(ConfigBase):
 
 
 class FreqExp(Experiment[FreqResult, FreqCfg]):
-    AXES_SPEC: ClassVar[AxesSpec[FreqResult, FreqCfg]] = AxesSpec(
-        axes=(AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    RUN_SPEC: ClassVar[RunSpec[FreqResult, FreqCfg]] = RunSpec(
+        tag="twotone/reset/single_tone/freq",
         result_type=FreqResult,
         cfg_type=FreqCfg,
         cfg_schema_version="3.0",
-        tag="twotone/reset/single_tone/freq",
+        labber_builder=lambda result: {
+            "data": variable_from_array(result.save(), "Signal")
+        },
+        native_v3=AxesSpec(
+            axes=(AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+            result_type=FreqResult,
+            cfg_type=FreqCfg,
+            cfg_schema_version="3.0",
+            tag="twotone/reset/single_tone/freq",
+        ),
     )
 
     def run(self, cfg: FreqCfg, *, context: RunContext) -> FreqResult:

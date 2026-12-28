@@ -27,7 +27,8 @@ from zcu_tools.cfg_model import (
     FieldMeta,
     LinearClassifier,
 )
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.datafile import Axis, Variable
+from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.utils.single_shot.ge import (
@@ -55,10 +56,12 @@ from zcu_lab.v2.support.singleshot.util import adc_shots_to_signal
 from .._readout import MuxResetCfg, select_pair_tones
 
 PREPARATIONS = ("gg", "ge", "eg", "ee")  # Qubit1 first.
+_QUBITS = (1, 2)
+_LEGACY_PREPARATION_AXIS = "Preparation (0=gg, 1=ge, 2=eg, 3=ee)"
 
 
 @dataclass(frozen=True)
-class SingleshotGEResult:
+class SingleshotGEResult(BaseResult):
     """Raw IQ of every shot, complex128 shaped (qubit, preparation, shot).
 
     The rows are Qubit1 and Qubit2, then gg, ge, eg and ee with Qubit1 first.
@@ -68,8 +71,17 @@ class SingleshotGEResult:
     measured. shot_indices is arange(shots).
     """
 
-    signals: NDArray[np.complex128]
-    shot_indices: NDArray[np.int64]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("Signal", dims=("Qubit", "Preparation", "Shot Index"), unit="a.u."),
+    ]
+    shot_indices: Annotated[NDArray[np.int64], DataMeta("Shot Index")]
+    qubits: Annotated[tuple[int, ...], DataMeta("Qubit")] = _QUBITS
+    preparations: Annotated[tuple[str, ...], DataMeta("Preparation")] = PREPARATIONS
+
+    def __post_init__(self) -> None:
+        if self.qubits != _QUBITS or self.preparations != PREPARATIONS:
+            raise ValueError("Expected Qubit1/Qubit2 and gg/ge/eg/ee in that order")
 
     def kept_shots(self) -> NDArray[np.int64]:
         """Count the shots that are not NaN in each of the four preparations."""
@@ -332,25 +344,50 @@ def _draw_clouds(ax: Axes, signals: NDArray[np.complex128], qubit: int) -> AxesI
     return image
 
 
+_NATIVE_V3 = AxesSpec(
+    axes=(
+        AxesSpec.Axis("shot_indices", label="Shot Index", unit="", dtype=np.int64),
+        AxesSpec.Axis(
+            values=(0, 1, 2, 3),
+            label=_LEGACY_PREPARATION_AXIS,
+            unit="",
+            dtype=np.int64,
+        ),
+        AxesSpec.Axis(values=_QUBITS, label="Qubit", unit="", dtype=np.int64),
+    ),
+    z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    result_type=SingleshotGEResult,
+    cfg_type=SingleshotGECfg,
+    cfg_schema_version="1.0",
+    tag="two_qubit/singleshot_ge",
+)
+
+
+def _labber_variables(result: SingleshotGEResult) -> dict[str, Variable]:
+    """Keep Labber's data channel and numeric preparation axis."""
+    return {
+        "data": Variable(
+            values=result.signals,
+            axes=(
+                Axis("Qubit", "", np.asarray(_QUBITS, dtype=np.int64)),
+                Axis(_LEGACY_PREPARATION_AXIS, "", np.arange(len(PREPARATIONS))),
+                Axis("Shot Index", "", result.shot_indices),
+            ),
+            unit="a.u.",
+        )
+    }
+
+
 class SingleshotGEExp(Experiment[SingleshotGEResult, SingleshotGECfg]):
     """Calibrate both qubits' g/e readout and check how they affect each other."""
 
-    AXES_SPEC: ClassVar[AxesSpec[SingleshotGEResult, SingleshotGECfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("shot_indices", label="Shot Index", unit="", dtype=np.int64),
-            AxesSpec.Axis(
-                values=(0, 1, 2, 3),
-                label="Preparation (0=gg, 1=ge, 2=eg, 3=ee)",
-                unit="",
-                dtype=np.int64,
-            ),
-            AxesSpec.Axis(values=(1, 2), label="Qubit", unit="", dtype=np.int64),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    RUN_SPEC: ClassVar[RunSpec[SingleshotGEResult, SingleshotGECfg]] = RunSpec(
+        tag=_NATIVE_V3.tag,
         result_type=SingleshotGEResult,
         cfg_type=SingleshotGECfg,
-        cfg_schema_version="1.0",
-        tag="two_qubit/singleshot_ge",
+        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        native_v3=_NATIVE_V3,
+        labber_builder=_labber_variables,
     )
 
     def run(

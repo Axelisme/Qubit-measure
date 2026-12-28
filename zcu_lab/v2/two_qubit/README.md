@@ -69,6 +69,10 @@
 
 **版本選擇。** 目標以外三組參與分析或擬合，才考慮另開 Heralded 版，仍由使用者逐項決定。只畫出來對照不算。例如 Chevron 只擬合目標組，要看旁觀躍遷就換目標再量，避免每次多量三組。使用者 2026-12-20 裁定。
 
+### GE 與 RB 的 Native 資料
+
+[Single-shot GE](singleshot_ge/guide.md) 的 `RunSpec` 保存同發逐發 IQ，不把 IQ 換成分類或矩。RB 和 Heralded RB 的 `RunSpec` 保存原始聯合計數及每條分類軸的標籤和可用的讀錯機率表。三個入口都能讀回相容的 Native major 3 檔。座標順序、缺值及舊 Labber 通道見 [GE 與 RB 的存檔變更](../../../docs/storage-format-history/2026-12-29-pair-calibration-rb-native-v4.md)。
+
 ## Single-shot GE 寫回
 
 [Two-qubit single-shot GE](singleshot_ge/guide.md) 在 Analyze 為每顆選 circle 或 linear，預設都是 circle。Core 用保存的逐發 IQ 產生每顆的完整 classifier，再用這兩份校準算聯合比例。

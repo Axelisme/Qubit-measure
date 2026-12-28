@@ -8,4 +8,4 @@
 
 NaN 有兩種來源：被 herald 篩掉的 shot，或因為中止而沒有量的準備態。後者整列都是 NaN。檔案不另存篩選遮罩，用 NaN 計算各準備態保留的數目。
 
-新版定義見 [`SingleshotGEExp.AXES_SPEC`](../../zcu_lab/v2/two_qubit/singleshot_ge/core.py)。
+這是 Native major 3 的版面。現行寫檔與相容讀取見 [GE 與 RB 的 Native major 4](2026-12-29-pair-calibration-rb-native-v4.md)。

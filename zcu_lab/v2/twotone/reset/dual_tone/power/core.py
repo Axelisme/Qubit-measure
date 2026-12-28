@@ -9,7 +9,15 @@ from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.datafile import variable_from_array
+from zcu_tools.experiment import (
+    AxesSpec,
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -35,12 +43,22 @@ _COLOR_LABEL = "|Mean IQ − low-gain corner IQ| (a.u.)"
 
 
 @dataclass(frozen=True)
-class PowerResult:
+class PowerResult(BaseResult):
     """gain in a.u. within [-1, 1] axes and mean complex IQ (gain1, gain2)."""
 
-    gains1: NDArray[np.float64]
-    gains2: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    gains1: Annotated[NDArray[np.float64], DataMeta("Power1", unit="a.u.")]
+    gains2: Annotated[NDArray[np.float64], DataMeta("Power2", unit="a.u.")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta(
+            "Signal",
+            dims=(
+                "Power1",
+                "Power2",
+            ),
+            unit="a.u.",
+        ),
+    ]
 
 
 @pydantic_dataclass(frozen=True)
@@ -135,17 +153,25 @@ class PowerCfg(ConfigBase):
 class PowerExp(Experiment[PowerResult, PowerCfg]):
     Options: ClassVar[type[PowerAnalyzeOptions]] = PowerAnalyzeOptions
 
-    # Both axes are gains in a.u. -> scale=IDENTITY (default)
-    AXES_SPEC: ClassVar[AxesSpec[PowerResult, PowerCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("gains2", label="Power2", unit="a.u."),  # inner
-            AxesSpec.Axis("gains1", label="Power1", unit="a.u."),  # outer
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[PowerResult, PowerCfg]] = RunSpec(
+        tag="twotone/reset/dual_tone/power",
         result_type=PowerResult,
         cfg_type=PowerCfg,
         cfg_schema_version="3.0",
-        tag="twotone/reset/dual_tone/power",
+        labber_builder=lambda result: {
+            "data": variable_from_array(result.save(), "Signal")
+        },
+        native_v3=AxesSpec(
+            axes=(
+                AxesSpec.Axis("gains2", label="Power2", unit="a.u."),  # inner
+                AxesSpec.Axis("gains1", label="Power1", unit="a.u."),  # outer
+            ),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+            result_type=PowerResult,
+            cfg_type=PowerCfg,
+            cfg_schema_version="3.0",
+            tag="twotone/reset/dual_tone/power",
+        ),
     )
 
     def run(self, cfg: PowerCfg, *, context: RunContext) -> PowerResult:

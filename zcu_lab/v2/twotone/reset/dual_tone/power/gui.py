@@ -128,7 +128,7 @@ def _summary_lines(source: RunRecord[PowerCfg, PowerResult]) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=PowerExp.AXES_SPEC,
+    spec=PowerExp.RUN_SPEC,
     make_form=_DualTonePower_make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

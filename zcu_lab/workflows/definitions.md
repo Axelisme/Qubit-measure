@@ -227,6 +227,7 @@ Workflow 以 `run_core(iteration, acquire, cfg)` 呼叫自己組 program 的同�
 返回 Completed 後呼既有 exact-path native writer，fit 拒絕仍保存 raw。
 Retry 從 workflow settings 以 `functools.partial` 綁入 acquire。
 Cfg／Result 型別與[保存宣告](README.md)沿用 core，workflow 不實例化 core Exp。Gain Amp Rabi 獨立取數，從同批校正 IQ 總和推導平均，`amp-rabi.h5` 沿用 `AmpRabiExp.RUN_SPEC` 保存，不另存平均。
+Coherence 的 T1、Ramsey、Echo 與單 qubit Overnight 的 T1、Echo 用各實驗的 `RUN_SPEC` 保存 Native major 4。這些 workflow 取數只保留平均 IQ，在 `Signal` 保存，不增加取數或補造 shot 統計。
 Point 引用是相對該目錄的 filename，不保證檔案完整或仍存在。Stop 可能留下未提交檔案。
 Writer 收 `Completed[RunRecord]`，從 value 取得 cfg/result，從 facts 取得 acquisition 時間，從 record.metadata 保留 device snapshot。
 Caller 顯式傳入 completion、`env.identity` 與歷史 `RunSnapshot`。Saver 合併既有 `RunMetadata` 到 record.metadata，保留裝置快照與作者欄位，不捕捉新事實。
@@ -251,7 +252,7 @@ Merged 輸出依使用者 2026-10-25 裁定移除，見 [ADR-0062](../../docs/ad
 每列的 directory 來自 commit 信封，工具只讀 point 中具名的 native reference。Coherence 從 t1、t2ramsey、t2echo 欄位取各量測的原生檔名；None 不產生該量測的 channel。Generic saved_run 不解讀 lab 欄位，也不轉換舊 measurements 格式。
 沒有 record.json 的配置目錄不產生 row。Reader 不從 raw 檔推造遺失 record，export receipt 的 missing_records 保留為空 tuple。
 壞資料指名 source，不讀 journal、掃 native 候選或重抓目前 GUI。
-Coherence 各已量 lifetime 分別輸出 Signal/Time Flux×Index 與 Flux-only lifetime，保留各自 actual delay。
+Coherence 各已量 lifetime 分別輸出 Signal/Time Flux×Index 與 Flux-only lifetime，保留各自 actual delay。重新匯出沿各 lifetime 的 `RUN_SPEC` 讀 Native major 3 或 4，只取原有的 `data` 通道與以秒為單位的 `Time`。
 Disabled 項目沒有 channel，rejected fit 保留 raw 與 NaN lifetime，不 union、插值或重 fit。
 MIST 重匯出接受 Native major 3 和 4。以保存的 actual gain 作為 inner-first Signal 軸，另寫 Flux-only Success。詳見 [MIST 保存格式](../../docs/storage-format-history/2026-12-29-mist-native-v4.md#舊檔與匯出)。
 所有已取得 trace 的 actual gain grid 必須完全相同，否則拒絕並列出兩點的 index 與值。

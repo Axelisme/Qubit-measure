@@ -26,7 +26,7 @@ def load_lifetime_trace(
     if result.file is None:
         raise ValueError("Lifetime result has no saved native file")
     if result.kind == "t1":
-        return load_trace(directory, result.file, T1Exp.AXES_SPEC)
+        return load_trace(directory, result.file, T1Exp.RUN_SPEC)
     if result.kind == "t2ramsey":
-        return load_trace(directory, result.file, T2RamseyExp.AXES_SPEC)
-    return load_trace(directory, result.file, T2EchoExp.AXES_SPEC)
+        return load_trace(directory, result.file, T2RamseyExp.RUN_SPEC)
+    return load_trace(directory, result.file, T2EchoExp.RUN_SPEC)

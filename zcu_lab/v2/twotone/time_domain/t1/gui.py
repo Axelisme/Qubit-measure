@@ -141,7 +141,7 @@ def _summary_lines(source: T1RunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=T1Exp.AXES_SPEC,
+    spec=T1Exp.RUN_SPEC,
     make_form=_T1_make_form,
     run=_run,
     guide=Guide(
