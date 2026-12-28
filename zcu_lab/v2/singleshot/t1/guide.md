@@ -6,7 +6,9 @@ Measure relaxation from the g- and e-prepared population curves versus free evol
 
 ## Sequence and key settings
 
-Optional **Reset** → no drive for g preparation or **g↔e π pulse** for e → swept free evolution → **Readout**.
+Optional **Reset** → omit or apply the **g↔e π pulse** → swept free evolution → **Readout**.
+
+Preparation index 0 omits the π pulse and index 1 applies it. Neither index identifies the measured initial state.
 
 - Before Run, use Pulse **Readout** (not Mux) with a classifier under **Advanced**. Linear sorts shots into g/e, circle into g/e/Other, and centroid3 into g/e/f. Without a classifier, or with a circle that has no radius, Run stops before acquisition; obtain a missing radius from [GE Post-Analysis](../ge/guide.md). Calibrate the π pulse before comparing preparations.
 - Set **Free evolution time** to capture the early drop and the late plateau. Its Stop and **Relax delay** start at 5 × stored ordinary T1 (150 µs if absent; blank if invalid). Reset does not shorten the relaxation wait automatically.
@@ -26,6 +28,6 @@ If the saved table is missing, cannot be inverted, or gives a nonfinite value at
 
 Check the last points of both preparations. If either trace is still changing, extend Stop and keep enough points near the early drop. Writeback proposes T1 in µs at `$qubit.t1`. Use Apply to store it.
 
-Load refuses files that do not name their classes, including those saved before 2026-12-27, and leaves them unchanged. See [the format change](../../../../docs/storage-format-history/2026-12-27-t1-readout-classes.md).
+Save writes [Native major 4](../../../../docs/storage-format-history/2026-12-29-singleshot-rabi-t1-native-v4.md). Load also accepts major 3 files that record their class labels. Load refuses files without these labels and leaves them unchanged.
 
 For general operations, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

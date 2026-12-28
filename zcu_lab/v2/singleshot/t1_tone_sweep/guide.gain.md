@@ -6,7 +6,7 @@ Map driven transition rates versus probe gain, using both initial preparations.
 
 ## Sequence and key settings
 
-For each gain and exposure time: optional **Reset** → no pulse for g preparation or **Pi Pulse** for e → **Probe Pulse** for the swept length → **Readout**.
+For each gain and exposure time: optional **Reset** → no π pulse or **Pi Pulse** → **Probe Pulse** for the swept length → **Readout**.
 
 - Before Run, use Pulse **Readout** (not Mux) with a circle classifier and a positive radius under **Advanced**. If the radius is missing, obtain it from [GE Post-Analysis](../ge/guide.md#next-step) and apply it before Run. Run requires Other, which neither linear nor centroid3 can report. Calibrate the π pulse before comparing preparations.
 - **Gain** starts at 0–1. Both ends must be nonnegative; zero and descending sweeps are allowed. Run rejects a negative endpoint before collecting any data, even if the form accepted the edit. Confirm the fixed **Probe Pulse** RF frequency. Keep the outer grid coarse enough to repeat a full exposure sweep at each point.
@@ -21,7 +21,7 @@ During Run, `measurement` shows six population maps versus probe gain and durati
 
 Analyze reads the saved cfg for readout correction, not the parameter capture or the current form. If the cfg is missing, Analyze fits the classified fractions without correction. A singular saved matrix or a solve that returns a nonfinite value at a measured point logs a warning and also leaves the fractions uncorrected. Both Analyze titles end with `Readout corrected` only when the correction was applied.
 
-Analyze publishes the maps as `populations`. Like `measurement`, the upper row starts from g and the lower row from e. The columns show final g, e and Other. Probe length (µs) increases upward. Read the population from the shared 0–1 colorbar, not as shot SEM. Cells meet halfway between adjacent coordinates in the recorded grid, so unequal steps produce unequal cell widths or heights. The color between measurements does not add a data point. When there is only one sweep coordinate, the column width is for display only. Incomplete sweep rows leave blank columns and have no rate marker.
+Analyze publishes the maps as `populations`. As in `measurement`, the upper row omits the π pulse and the lower row applies it. The columns show final g, e and Other. Probe length (µs) increases upward. Read the population from the shared 0–1 colorbar, not as shot SEM. Cells meet halfway between adjacent coordinates in the recorded grid, so unequal steps produce unequal cell widths or heights. The color between measurements does not add a data point. When there is only one sweep coordinate, the column width is for display only. Incomplete sweep rows leave blank columns and have no rate marker.
 
 Analyze publishes `fit` separately. It shows all four rates in one panel on a log scale. Match a map column to the rate markers at the same horizontal coordinate; both figures use the same horizontal range. Lines join rates fitted separately at each complete sweep point. Bars at the first and every fifth fitted point after it show fit standard error from the rate covariance, not shot SEM or run-to-run variation.
 
@@ -33,6 +33,6 @@ If two complete rows in an older run map to the same photon count, Analyze repor
 
 If the populations have not approached a plateau, extend **Probe length** and keep enough early points to resolve the slope. Compare rates only where both preparations constrain the fit. No calibration is written. Older files without class counts cannot be converted on Load.
 
-Save identifies this run as `singleshot/t1_tone_sweep/gain`. Load does not accept the old shared tag.
+Save writes Native major 4 with tag `singleshot/t1_tone_sweep/gain`. Files with this tag and the supported major 3 count layout can still load. Load does not accept the old shared tag.
 
 For general operations, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

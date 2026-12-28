@@ -14,13 +14,11 @@ from zcu_tools.analysis.fitting.multi_decay import (
 from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
-    GroupedAxesSpec,
     GroupedLoadData,
-    ReadoutClassesSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -49,19 +47,24 @@ from zcu_tools.program.v2 import (
 )
 from zcu_tools.program.v2.read_axes import Classify, ProductSums, product_sums
 
+from zcu_lab.v2.singleshot._t1_persistence import (
+    require_two_preparations,
+    t1_run_spec,
+    validate_legacy_preparations,
+)
 from zcu_lab.v2.support import live_errorbar
 
 _CLASS_COLORS = ("tab:blue", "tab:red", "tab:green")
 
 
 class T1WithToneStats(ProductSums):
-    """Shot counts of the final readout, by exposure and by preparation (0 = g, 1 = e)."""
+    """Final readout counts by exposure and π-pulse preparation index."""
 
     state = Classify("readout")
 
 
 @dataclass(frozen=True)
-class T1WithToneResult:
+class T1WithToneResult(BaseResult):
     """Probe exposure times in us and shot counts summed over acquired rounds.
 
     stats counts have axes (exposure, preparation, class). Preparation is 0
@@ -69,8 +72,18 @@ class T1WithToneResult:
     calibration used in this run. Unmeasured entries are NaN.
     """
 
-    lengths: NDArray[np.float64]
-    stats: T1WithToneStats
+    lengths: Annotated[NDArray[np.float64], DataMeta("Time", unit="us")]
+    stats: Annotated[
+        T1WithToneStats,
+        DataMeta(
+            "Class counts",
+            dims=("Time", "Initial State", "Readout class"),
+            unit="count",
+        ),
+    ]
+
+    def __post_init__(self) -> None:
+        require_two_preparations(self.stats.shape)
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -155,45 +168,23 @@ class T1WithToneCfg(ConfigBase):
     ]
 
 
-def restore_t1_with_tone(data: GroupedLoadData[T1WithToneCfg]) -> T1WithToneResult:
-    """Rebuild the exposures and the counts with their classes from a native file."""
-    counts = data.variable("counts")
+def _restore_v3(data: GroupedLoadData[T1WithToneCfg]) -> T1WithToneResult:
+    """Restore the v3 sweep and the classes recorded with its counts."""
+    variable = data.variable("counts")
+    _, preparations, lengths = variable.axes
+    validate_legacy_preparations(preparations)
     classes = data.run_values.readout_classes("stats.classes")
-    return T1WithToneResult(counts.axes[-1], T1WithToneStats(counts.z, classes=classes))
+    return T1WithToneResult(lengths, T1WithToneStats(variable.z, classes=classes))
 
 
 class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
     Options: ClassVar[type[T1WithToneAnalyzeOptions]] = T1WithToneAnalyzeOptions
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[T1WithToneResult, T1WithToneCfg]] = (
-        GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    variable="counts",
-                    axes=(
-                        VariableAxisSpec.generated_arange(
-                            label="Population", unit="None"
-                        ),
-                        VariableAxisSpec(
-                            values=(0, 1),
-                            label="Initial State",
-                            unit="None",
-                            dtype=np.int64,
-                        ),
-                        VariableAxisSpec(
-                            field_name="lengths", label="Time", unit="s", scale=1e-6
-                        ),
-                    ),
-                    z=VariableZSpec("stats.sums", label="Class counts", unit="count"),
-                ),
-            ),
-            run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-            result_type=T1WithToneResult,
-            cfg_type=T1WithToneCfg,
-            cfg_schema_version="5.0",
-            tag="singleshot/t1/t1_with_tone",
-            result_builder=restore_t1_with_tone,
-        )
+    RUN_SPEC: ClassVar[RunSpec[T1WithToneResult, T1WithToneCfg]] = t1_run_spec(
+        T1WithToneResult,
+        T1WithToneCfg,
+        tag="singleshot/t1/t1_with_tone",
+        restore_v3=_restore_v3,
     )
 
     def _live_update(
@@ -378,7 +369,7 @@ class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
         populations, sem = populations[options.skip :], sem[options.skip :]
         labels = s.state.labels
 
-        # 2. Fit both preparations together; 0 is g and 1 is e.
+        # 2. Fit the no-π and with-π preparations together in branch order.
         fit = fit_population_decay(lengths, populations[:, 0], populations[:, 1])
         decay_times = fit.decay_times
 

@@ -22,7 +22,7 @@ from zcu_tools.analysis.fitting.singleshot_rabi import (
 from zcu_tools.analysis.shot_uncertainty import class_probability_covariance
 from zcu_tools.analysis.singleshot import classify_rabi_iq, classify_result
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_shots
@@ -32,6 +32,7 @@ from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, Readout, Reset, SweepCfg, TimelineBuilder
 from zcu_tools.program.v2.modules.readout import classification_processor
 
+from zcu_lab.v2.singleshot._calibration_labber import raw_iq_labber_variables
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.singleshot.util import (
     rabi_preview_classifier,
@@ -40,10 +41,13 @@ from zcu_lab.v2.support.singleshot.util import (
 
 
 @dataclass(frozen=True)
-class AmpRabiResult:
-    gains: NDArray[np.float64]
-    shot_indices: NDArray[np.int64]
-    signals: NDArray[np.complex128]
+class AmpRabiResult(BaseResult):
+    gains: Annotated[NDArray[np.float64], DataMeta("Gain", unit="a.u.")]
+    shot_indices: Annotated[NDArray[np.int64], DataMeta("Shot Index")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("Signal", dims=("Gain", "Shot Index"), unit="a.u."),
+    ]
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -352,18 +356,25 @@ class AmpRabiCfg(ConfigBase):
 class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
     Options: ClassVar[type[AmpRabiAnalyzeOptions]] = AmpRabiAnalyzeOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[AmpRabiResult, AmpRabiCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis(
-                "shot_indices", label="Shot Index", unit="None", dtype=np.int64
-            ),
-            AxesSpec.Axis("gains", label="Gain", unit="a.u.", dtype=np.float64),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    RUN_SPEC: ClassVar[RunSpec[AmpRabiResult, AmpRabiCfg]] = RunSpec(
+        tag="singleshot/amp_rabi",
         result_type=AmpRabiResult,
         cfg_type=AmpRabiCfg,
         cfg_schema_version="3.0",
-        tag="singleshot/amp_rabi",
+        native_v3=AxesSpec(
+            axes=(
+                AxesSpec.Axis(
+                    "shot_indices", label="Shot Index", unit="None", dtype=np.int64
+                ),
+                AxesSpec.Axis("gains", label="Gain", unit="a.u.", dtype=np.float64),
+            ),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+            result_type=AmpRabiResult,
+            cfg_type=AmpRabiCfg,
+            cfg_schema_version="3.0",
+            tag="singleshot/amp_rabi",
+        ),
+        labber_builder=raw_iq_labber_variables,
     )
 
     def run(
