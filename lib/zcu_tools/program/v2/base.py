@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from math import isfinite
 from numbers import Real
 from typing import Literal, overload
 
@@ -106,13 +107,17 @@ class MyProgramV2(  # pyright: ignore[reportIncompatibleMethodOverride]
 
         channel is the physical ADC channel, not its declaration position.
         For a static PFB, call after QICK configures the ADC for the current
-        acquire, or raise RuntimeError. Unknown channels raise KeyError.
-        This does not acquire or modify data.
+        acquisition. Missing PFB registers or an unavailable/non-finite IQ
+        offset raise RuntimeError. An undeclared ADC raises KeyError. This
+        does not acquire or modify data.
         """
-        readout = self.ro_chs[channel]
-        registers = readout.get("ro_config")
-        if "pfb_nout" in self.soccfg["readouts"][channel] and (
-            registers is None or "pfb_ch" not in registers
+        registers = self.ro_chs[channel].get("ro_config")
+        adc = self.soccfg["readouts"][channel]
+        offset = adc.get("iq_offset")
+        if not isinstance(offset, Real) or not isfinite(offset):
+            raise RuntimeError(f"ADC {channel} requires a finite IQ offset")
+        if "pfb_nout" in adc and (
+            registers is None or not {"pfb_ch", "f_int"} <= registers.keys()
         ):
             raise RuntimeError(f"ADC {channel} requires configured PFB registers")
         return float(self._ro_offset(channel, registers))

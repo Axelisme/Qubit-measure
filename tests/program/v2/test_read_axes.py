@@ -55,7 +55,9 @@ def test_classified_and_mixed_axes_preserve_class_rules_and_axis_order(
     classifier, counts
 ):
     ro = readout(classifier=classifier)
-    prog = compile_modules(load_soccfg(), [ro])
+    soccfg = load_soccfg()
+    soccfg["readouts"][0]["iq_offset"] = 5.0
+    prog = compile_modules(soccfg, [ro])
     iq = {
         0: np.array([[-1, 0], [0, 0], [1, 0], [3, 0]], dtype=np.float64).reshape(
             1, 4, 1, 2
@@ -71,8 +73,11 @@ def test_classified_and_mixed_axes_preserve_class_rules_and_axis_order(
         ["linear", "circle", "centroid3"].index(classifier.mode)
     ]
     np.testing.assert_array_equal(mixed[0, :, 0], counts)
-    np.testing.assert_array_equal(mixed[0, :, 1], expected_i)
-    np.testing.assert_array_equal(mixed[0, :, 2], 0)
+    # The classifier sees its calibration coordinates, not the corrected IQ.
+    np.testing.assert_array_equal(
+        mixed[0, :, 1], np.array(expected_i) - 5 * np.array(counts)
+    )
+    np.testing.assert_array_equal(mixed[0, :, 2], -5 * np.array(counts))
     reverse = reduce_round(
         v2.shot_sums(prog, [v2.IQ("readout"), v2.Classify("readout")]), iq
     )
@@ -308,7 +313,10 @@ def test_labels_resolve_adc_trigger_order_and_repeated_emissions(timeline, mux):
 
     prog = Program(cfg, reps=2)
     names = ["herald", "signal"]
-    axes = [v2.IQ(name, tone=1 if mux else None) for name in names]
+    # This compile-only reducer test supplies raw shots without configuring a PFB.
+    axes = [
+        v2.IQ(name, tone=1 if mux else None, offset_corrected=False) for name in names
+    ]
     iq = {
         ch: np.array(
             [[[[99, 99], [2, 3], [5, 7]], [[99, 99], [11, 13], [17, 19]]]],
@@ -336,7 +344,7 @@ def test_shot_sums_resolves_labels_after_mask_sources_remove_physical_reads() ->
     builder.register_shot_mask_source({0: [1]}, lambda iq: iq[0][..., 0, 0] > 0)
     program = builder.build()
 
-    sums = v2.shot_sums(program, [v2.IQ("signal")])
+    sums = v2.shot_sums(program, [v2.IQ("signal", offset_corrected=False)])
     logical_iq = {
         0: np.array([[[[99.0, 99.0], [2.0, 3.0]], [[98.0, 98.0], [5.0, 7.0]]]])
     }
@@ -346,7 +354,7 @@ def test_shot_sums_resolves_labels_after_mask_sources_remove_physical_reads() ->
     with pytest.raises(
         ValueError, match=r"label 'mask_input'.*available labels.*signal"
     ):
-        v2.shot_sums(program, [v2.IQ("mask_input")])
+        v2.shot_sums(program, [v2.IQ("mask_input", offset_corrected=False)])
 
 
 @pytest.mark.parametrize("timeline", [True])
@@ -579,8 +587,12 @@ def test_single_tone_mux_iq_resolves_implicit_and_explicit_tone():
             [[[[2, 3]], [[4, 5]]], [[[-1, 2]], [[1, -2]]]], dtype=np.float64
         )
     }
-    implicit = reduce_round(v2.shot_sums(prog, [v2.IQ("readout")]), iq)
-    explicit = reduce_round(v2.shot_sums(prog, [v2.IQ("readout", 0)]), iq)
+    implicit = reduce_round(
+        v2.shot_sums(prog, [v2.IQ("readout", offset_corrected=False)]), iq
+    )
+    explicit = reduce_round(
+        v2.shot_sums(prog, [v2.IQ("readout", 0, offset_corrected=False)]), iq
+    )
     np.testing.assert_array_equal(
         implicit, [[2, 6, 8, 20, 26, 34], [2, 0, 0, 2, -4, 8]]
     )

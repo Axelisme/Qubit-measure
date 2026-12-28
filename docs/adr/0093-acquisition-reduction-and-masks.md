@@ -16,11 +16,13 @@ T1 cov 的 Result 和序列歸實驗，[雙讀出矩的自校準](../../lib/zcu_
 
 讀出鏈按同一分工處理：lab 選擇讀取與取數順序，`analysis.readout_chain.stats` 定義統計量及可加總的接縫，`zcu_lab.v2.chain.cycle` 的取數端只累加統計量，[T1 與脈衝讀出鏈](../../zcu_lab/v2/chain/README.md#讀出鏈的共用取數與位數)保存總和，不保存逐發 IQ。原 N90 的 90 個數值篩選多項式包含 7,995 個單項式，使用者 2026-12-06 因成本否決。使用者 2026-12-12 核准 49 維方案，共用定義留給 MIST 採用時使用，不表示 MIST 已採用。[存檔格式變更歷程](../storage-format-history/2026-12-12-readout-chain-t1-stats49.md)記兩代欄位，配對與計數規則見 [analysis〈49 維讀出鏈統計〉](../../lib/zcu_tools/analysis/readout_chain/README.md#49-維讀出鏈統計)。
 
-### 選用校正後的 IQ 矩
+<a id="選用校正後的-iq-矩"></a>
 
-**規則。** 實驗可明示讓二階 IQ 矩採原生 QICK 平均的零點。Program 用同一批已完成的 shots 算校正後的總和，實驗以同一份總和算 live、早停、最終平均和 SEM，沒有另一趟模擬。單 ADC 的 opt-in 不改一般 IQ、分類或遮罩的預設，也不套到多 tone；多 tone 有獨立的 reducer，見 [Program〈Reduced acquisition〉](../../lib/zcu_tools/program/README.md#reduced-acquisition)。PFB 的 QICK 零點設定由 [`native_readout_iq_offset`](../../lib/zcu_tools/program/v2/base.py)讀取。
+### 逐軸 IQ 校正
 
-**依據。** 使用者 2026-11-23 覆核 2026-11-22 的代裁，避免在加上不確定度時順便改變既有 IQ 平均。見 [Amp Rabi 的 shot moments 與文末覆核](../discussions/2026-11-22-amp-rabi-shot-moments.md)。多 tone reducer 是另案的 designer 代裁，使用者於 2026-11-23 覆核；只補充可由變異矩陣推導的反演量也要畫誤差棒。其條件見 [Program v2〈Mux IQ sums〉](../../lib/zcu_tools/program/v2/README.md#mux-iq-sums)與 [mux IQ 矩的取捨](../discussions/2026-11-22-mux-iq-moments-and-r11.md)。
+**規則。** 每條 `IQ` 軸預設從逐發 I、Q 扣除所選 ADC 的 QICK offset，再算特徵和同發外積。二階與三階、多次讀取和多 ADC 都用同一規則。`offset_corrected=False` 只略過該軸；分類仍用原校準座標。[`native_readout_iq_offset`](../../lib/zcu_tools/program/v2/base.py) 以 ADC 編號查零點。Static PFB 另讀 QICK 為當次取數設定的頻率與 bin 暫存器。無法取得正確零點時報錯，不使用未校正值。遮罩與 edge counting 的限制見 [Program〈Reduced acquisition〉](../../lib/zcu_tools/program/README.md#reduced-acquisition)。獨立的 [Mux IQ sums](../../lib/zcu_tools/program/v2/README.md#mux-iq-sums) 仍逐 tone 加總，不做外積。
+
+**依據。** 使用者核准新舊實驗預設採同一 QICK 零點，無需遷移舊資料。逐軸扣除 offset 讓單軸矩和同發交叉項使用相同座標。實驗用同一批已完成的 shots 算 live、早停、最終平均和 SEM，不另外取數。先前單軸及逐 tone 方案的取捨見 [Amp Rabi shot moments](../discussions/2026-11-22-amp-rabi-shot-moments.md)及 [Mux IQ 矩](../discussions/2026-11-22-mux-iq-moments-and-r11.md)。
 
 ### Herald reset 與逐 shot 遮罩
 
