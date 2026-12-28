@@ -18,4 +18,4 @@ The minimum marker and `best_value` identify a gain candidate within the search 
 
 If the minimum sits at an edge, shift or widen the search before using it. If it is interior, scan more finely around it and check the repeat trace. There is no writeback; update only the intended pulse after review.
 
-Save identifies this run as `twotone/zigzag_scan/gain`. To load a supported old gain scan, first [convert it into a separate file](../../../../migrations/zigzag-gain.md). Analyze labels its gain axis even if the old cfg cannot be restored. It does not infer the repeated gate.
+Save identifies this run as `twotone/zigzag_scan/gain`. Native stores mean IQ on count and gain (a.u.) axes. Load accepts major 3 and 4 with this tag. For the older shared gain tag, first [convert it into a separate file](../../../../migrations/zigzag-gain.md). Analyze labels its gain axis even if the old cfg cannot be restored. It does not infer the repeated gate.

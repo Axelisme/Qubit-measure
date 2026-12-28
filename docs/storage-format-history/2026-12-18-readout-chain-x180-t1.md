@@ -6,4 +6,4 @@
 
 每點保存硬體取整後的等待時間、49 個讀出鏈統計總和 `sums`，以及兩種計數 `block_counts`、`pair_counts`。不存個別 IQ。等待使用等距掃描或查表掃描；Load 不用 cfg 重建等待軸。只要結果資料有效，缺 cfg 也能分析。
 
-變數和單位見 [`ReadoutChainX180T1Exp.AXES_SPEC`](../../zcu_lab/v2/chain/x180_t1/core.py)。
+此頁記錄 Native major 3 的格式。新檔見[讀出鏈時域的 Native major 4 格式](2026-12-29-native-chain-time.md)。

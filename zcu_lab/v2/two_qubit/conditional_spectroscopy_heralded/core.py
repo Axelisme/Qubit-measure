@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, ClassVar, Self
 
 import numpy as np
@@ -14,10 +15,13 @@ from pydantic import Field, model_validator
 from zcu_tools.analysis.fitting.spectrum import SpectrumFit
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
     ReadoutClassesSpec,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -53,11 +57,12 @@ from .._conditional_spectra import (
     heralded_return_spectra,
     summarize_dips,
 )
+from .._phase_persistence import phase_labber_variables
 from .._readout import HeraldedPairStats, select_pair_tones
 
 
 @dataclass(frozen=True)
-class HeraldedSpectroscopyResult:
+class HeraldedSpectroscopyResult(BaseResult):
     """Unnormalized float64 counts (F, 4, C1, C2, C1, C2) and their F probe RFs in MHz.
 
     The second sums axis is the X mask played after the herald: II, IX, XI, XX
@@ -67,8 +72,22 @@ class HeraldedSpectroscopyResult:
     and survive cancellation; unmeasured points stay NaN.
     """
 
-    frequencies: NDArray[np.float64]
-    stats: HeraldedPairStats
+    frequencies: Annotated[NDArray[np.float64], DataMeta("Probe frequency", unit="MHz")]
+    stats: Annotated[
+        HeraldedPairStats,
+        DataMeta(
+            "Class counts",
+            dims=(
+                "Probe frequency",
+                "X mask",
+                "Herald Qubit1",
+                "Herald Qubit2",
+                "Terminal Qubit1",
+                "Terminal Qubit2",
+            ),
+            unit="count",
+        ),
+    ]
 
 
 class HeraldedSpectroscopyCfg(ConfigBase):
@@ -180,7 +199,7 @@ class HeraldedSpectroscopyCfg(ConfigBase):
 def restore_result(
     data: GroupedLoadData[HeraldedSpectroscopyCfg],
 ) -> HeraldedSpectroscopyResult:
-    """Restore summed counts and their frequency axis from a native file.
+    """Restore summed counts and their frequency axis from a Native major 3 file.
 
     Files without counts or class labels raise ValueError. The loaded data is not
     changed and no raw IQ is reconstructed.
@@ -215,51 +234,61 @@ def _label_axes(ax: Axes, *, corrected: bool) -> None:
     ax.set_title(note, loc="right", fontsize=12)
 
 
+_NATIVE_V3 = GroupedAxesSpec(
+    variables=(
+        VariableSpec(
+            variable="sums",
+            axes=(
+                VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
+                VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
+                VariableAxisSpec.generated_arange(label="herald_qubit2", unit=""),
+                VariableAxisSpec.generated_arange(label="herald_qubit1", unit=""),
+                VariableAxisSpec(
+                    label="X mask (0=II, 1=IX, 2=XI, 3=XX)",
+                    unit="",
+                    values=(0, 1, 2, 3),
+                    dtype=np.int64,
+                ),
+                VariableAxisSpec(
+                    label="Probe frequency",
+                    unit="Hz",
+                    field_name="frequencies",
+                    scale=1e6,
+                ),
+            ),
+            z=VariableZSpec(
+                field_name="stats.sums",
+                label="Herald × terminal class counts",
+                unit="",
+                dtype=np.float64,
+            ),
+        ),
+    ),
+    result_type=HeraldedSpectroscopyResult,
+    cfg_type=HeraldedSpectroscopyCfg,
+    # ADR-0063: Both qubits now accept linear and centroid3 as well as circle.
+    cfg_schema_version="6.1",
+    tag="two_qubit/conditional_spectroscopy_heralded",
+    result_builder=restore_result,
+    run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+)
+
+
 class HeraldedSpectroscopyExp(
     Experiment[HeraldedSpectroscopyResult, HeraldedSpectroscopyCfg]
 ):
     """Compare the four transitions, naming each state by herald XOR X mask."""
 
     # ADR-0093: classify during acquisition and persist the joint class counts.
-    AXES_SPEC: ClassVar[
-        GroupedAxesSpec[HeraldedSpectroscopyResult, HeraldedSpectroscopyCfg]
-    ] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                    VariableAxisSpec.generated_arange(label="herald_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="herald_qubit1", unit=""),
-                    VariableAxisSpec(
-                        label="X mask (0=II, 1=IX, 2=XI, 3=XX)",
-                        unit="",
-                        values=(0, 1, 2, 3),
-                        dtype=np.int64,
-                    ),
-                    VariableAxisSpec(
-                        label="Probe frequency",
-                        unit="Hz",
-                        field_name="frequencies",
-                        scale=1e6,
-                    ),
-                ),
-                z=VariableZSpec(
-                    field_name="stats.sums",
-                    label="Herald × terminal class counts",
-                    unit="",
-                    dtype=np.float64,
-                ),
-            ),
-        ),
-        result_type=HeraldedSpectroscopyResult,
-        cfg_type=HeraldedSpectroscopyCfg,
-        # ADR-0063: Both qubits now accept linear and centroid3 as well as circle.
-        cfg_schema_version="6.1",
-        tag="two_qubit/conditional_spectroscopy_heralded",
-        result_builder=restore_result,
-        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+    RUN_SPEC: ClassVar[RunSpec[HeraldedSpectroscopyResult, HeraldedSpectroscopyCfg]] = (
+        RunSpec(
+            tag="two_qubit/conditional_spectroscopy_heralded",
+            result_type=HeraldedSpectroscopyResult,
+            cfg_type=HeraldedSpectroscopyCfg,
+            cfg_schema_version="6.1",
+            native_v3=_NATIVE_V3,
+            labber_builder=partial(phase_labber_variables, _NATIVE_V3),
+        )
     )
 
     def run(

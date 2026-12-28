@@ -167,7 +167,7 @@ def _summary_lines(source: LenRabiRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=LenRabiExp.AXES_SPEC,
+    spec=LenRabiExp.RUN_SPEC,
     make_form=_LenRabi_make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

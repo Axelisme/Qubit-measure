@@ -11,22 +11,19 @@ from matplotlib.figure import Figure
 from matplotlib.transforms import BboxBase, ScaledTranslation
 from numpy.typing import NDArray
 from pydantic import Field
-from zcu_tools.analysis.readout_chain.stats import (
-    READOUT_CHAIN_STATISTICS,
-    ReadoutChainSums,
-)
+from zcu_tools.analysis.readout_chain.stats import ReadoutChainSums
 from zcu_tools.analysis.readout_chain.t1 import (
     ReadoutChainT1PlotData,
     fit_readout_chain_t1,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -38,6 +35,11 @@ from zcu_lab.v2.chain.cycle import (
     append_readout_chain_cycle,
 )
 from zcu_lab.v2.chain.figures import draw_chain_transitions
+from zcu_lab.v2.chain.storage import (
+    ChainTimeResult,
+    chain_stat_variables,
+    load_chain_statistics,
+)
 from zcu_lab.v2.chain.t1_wait import T1Sampling, add_t1_wait_sweep
 
 from ._report import ReadoutChainT1Analysis as ReadoutChainT1Analysis
@@ -89,7 +91,7 @@ class ReadoutChainT1Cfg(ConfigBase):
 
 
 @dataclass(frozen=True)
-class ReadoutChainT1Result:
+class ReadoutChainT1Result(ChainTimeResult):
     """Delays and measured sums from completed rounds.
 
     delays is float64 (points,), in µs. sums is float64 (points, 49),
@@ -98,22 +100,21 @@ class ReadoutChainT1Result:
     A point without a completed round has NaN sums and zero counts.
     """
 
-    delays: NDArray[np.float64]
-    sums: NDArray[np.float64]
-    block_counts: NDArray[np.int64]
-    pair_counts: NDArray[np.int64]
+    delays: Annotated[NDArray[np.float64], DataMeta("Delay", unit="us")]
+    sums: Annotated[NDArray[np.float64], DataMeta("sums", dims=("Delay", "Statistic"))]
+    block_counts: Annotated[
+        NDArray[np.int64], DataMeta("block_counts", dims=("Delay",), unit="count")
+    ]
+    pair_counts: Annotated[
+        NDArray[np.int64], DataMeta("pair_counts", dims=("Delay",), unit="count")
+    ]
 
 
 def _restore_result(data: GroupedLoadData[ReadoutChainT1Cfg]) -> ReadoutChainT1Result:
-    sums = data.variable("sums")
-    blocks = data.variable("block_counts")
-    pairs = data.variable("pair_counts")
-    delays = sums.axes[1]
-    if not (
-        np.array_equal(delays, blocks.axes[0]) and np.array_equal(delays, pairs.axes[0])
-    ):
-        raise ValueError("Readout-chain sums and counts must share the same delay axis")
-    return ReadoutChainT1Result(delays, sums.z, blocks.z, pairs.z)
+    delays, stats = load_chain_statistics(data)
+    return ReadoutChainT1Result(
+        delays, stats.sums, stats.block_counts, stats.pair_counts
+    )
 
 
 _DELAY_AXIS = VariableAxisSpec(label="Delay", unit="s", field_name="delays", scale=1e-6)
@@ -122,49 +123,13 @@ _DELAY_AXIS = VariableAxisSpec(label="Delay", unit="s", field_name="delays", sca
 class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
     """Acquire sums from eight wait/read/read segments per cycle.
 
-    AXES_SPEC maps delays, 49 sums and both term counts to native data.
+    RUN_SPEC saves delays, 49 sums and both term counts as named arrays.
     Individual IQ shots are neither returned nor persisted.
     """
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[ReadoutChainT1Result, ReadoutChainT1Cfg]] = (
+    _NATIVE_V3: ClassVar[GroupedAxesSpec[ReadoutChainT1Result, ReadoutChainT1Cfg]] = (
         GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    variable="sums",
-                    axes=(
-                        VariableAxisSpec(
-                            label="Statistic",
-                            unit="",
-                            values=tuple(range(READOUT_CHAIN_STATISTICS)),
-                        ),
-                        _DELAY_AXIS,
-                    ),
-                    z=VariableZSpec("sums", label="Sums", unit="", dtype=np.float64),
-                ),
-                # An integer scale keeps count datasets int64 on disk.
-                VariableSpec(
-                    variable="block_counts",
-                    axes=(_DELAY_AXIS,),
-                    z=VariableZSpec(
-                        "block_counts",
-                        label="Blocks",
-                        unit="count",
-                        dtype=np.int64,
-                        scale=1,
-                    ),
-                ),
-                VariableSpec(
-                    variable="pair_counts",
-                    axes=(_DELAY_AXIS,),
-                    z=VariableZSpec(
-                        "pair_counts",
-                        label="Adjacent pairs",
-                        unit="count",
-                        dtype=np.int64,
-                        scale=1,
-                    ),
-                ),
-            ),
+            variables=chain_stat_variables(_DELAY_AXIS),
             result_type=ReadoutChainT1Result,
             cfg_type=ReadoutChainT1Cfg,
             cfg_schema_version="4.1",
@@ -172,6 +137,16 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
             result_builder=_restore_result,
             labber_layout="independent",
         )
+    )
+
+    RUN_SPEC: ClassVar[RunSpec[ReadoutChainT1Result, ReadoutChainT1Cfg]] = RunSpec(
+        tag=_NATIVE_V3.tag,
+        result_type=ReadoutChainT1Result,
+        cfg_type=ReadoutChainT1Cfg,
+        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        labber_layout="independent",
+        labber_variables=("sums", "block_counts", "pair_counts"),
+        native_v3=_NATIVE_V3,
     )
 
     def run(

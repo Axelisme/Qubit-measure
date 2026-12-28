@@ -14,11 +14,14 @@ from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.analysis.fitting import FitQuality, cosfunc, decaycos, fit_rabi
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
+from zcu_tools.datafile import Axis, DataVariable, Variable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -39,20 +42,37 @@ from zcu_tools.program.v2 import (
     SweepCfg,
     TimelineBuilder,
     TimelineProgramV2,
-    shot_sums,
-    split_sums,
 )
+from zcu_tools.program.v2.read_axes import IQStats, product_sums
 from zcu_tools.utils.process import find_rotate_angle
 
 from zcu_lab.v2.support import live_errorbar
+from zcu_lab.v2.twotone._control_stats import ControlReadoutStats
 
 
 @dataclass(frozen=True)
-class LenRabiResult:
-    lengths: NDArray[np.float64]
-    signals: NDArray[np.complex128]
-    iq_moments: NDArray[np.float64] | None = None
-    """Retained shot sums [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²] per point; None for mean-only files."""
+class LenRabiResult(BaseResult):
+    """IQ on the length axis from shot sums or a mean-only source."""
+
+    lengths: Annotated[NDArray[np.float64], DataMeta("Length", unit="us")]
+    average: Annotated[
+        NDArray[np.complex128] | None, DataMeta("Signal", dims=("Length",), unit="a.u.")
+    ] = None
+    stats: Annotated[
+        ControlReadoutStats | None, DataMeta("IQ sums", dims=("Length",))
+    ] = None
+
+    def __post_init__(self) -> None:
+        if (self.stats is None) == (self.average is None):
+            raise ValueError("Supply exactly one of stats or average.")
+
+    @property
+    def signals(self) -> NDArray[np.complex128]:
+        """Return mean IQ, derived from the retained shots when available."""
+        if self.average is not None:
+            return self.average
+        assert self.stats is not None
+        return self.stats.iq.mean
 
 
 @validated_dataclass(frozen=True)
@@ -147,7 +167,7 @@ def _build_result(data: GroupedLoadData[LenRabiCfg]) -> LenRabiResult:
     (coordinates,) = trace.axes
     moments = data.variables.get(DataVariable("iq_moments"))
     if moments is None:
-        return LenRabiResult(coordinates, trace.z)
+        return LenRabiResult(coordinates, average=trace.z)
     columns, moment_coordinates = moments.axes
     if not np.array_equal(coordinates, moment_coordinates) or not np.array_equal(
         columns, _MOMENT_COLUMNS
@@ -155,39 +175,52 @@ def _build_result(data: GroupedLoadData[LenRabiCfg]) -> LenRabiResult:
         raise ValueError(
             "/vars/iq_moments: expected columns 0–5 on the /vars/data grid"
         )
-    return LenRabiResult(coordinates, trace.z, iq_moments=moments.z)
+    return LenRabiResult(coordinates, stats=ControlReadoutStats(moments.z))
+
+
+def _labber_curve(result: LenRabiResult) -> Mapping[str, Variable]:
+    """Export the original mean IQ trace without exporting shot sums."""
+    axis = Axis("Length", "s", result.lengths * 1e-6)
+    return {"data": Variable(values=result.signals, axes=(axis,), unit="a.u.")}
 
 
 class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
     Options: ClassVar[type[LenRabiAnalyzeOptions]] = LenRabiAnalyzeOptions
 
-    # lengths stored in seconds on disk (mem us) -> scale=1e-6; z complex
-    # ADR-0063: preserve the original trace; shot moments are optional on load.
-    AXES_SPEC: ClassVar[GroupedAxesSpec[LenRabiResult, LenRabiCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                "data",
-                (_TRACE_AXIS,),
-                VariableZSpec(
-                    "signals", label="Signal", unit="a.u.", dtype=np.complex128
-                ),
-            ),
-            VariableSpec(
-                "iq_moments",
-                (
-                    VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                    _TRACE_AXIS,
-                ),
-                VariableZSpec("iq_moments", label="IQ moments", unit=""),
-                required=False,
-            ),
-        ),
-        result_builder=_build_result,
-        labber_variables=("data",),
+    RUN_SPEC: ClassVar[RunSpec[LenRabiResult, LenRabiCfg]] = RunSpec(
+        tag="twotone/ge/rabi_length",
         result_type=LenRabiResult,
         cfg_type=LenRabiCfg,
         cfg_schema_version="3.0",
-        tag="twotone/ge/rabi_length",
+        labber_builder=_labber_curve,
+        native_v3=GroupedAxesSpec(
+            variables=(
+                VariableSpec(
+                    "data",
+                    (_TRACE_AXIS,),
+                    VariableZSpec(
+                        "average", label="Signal", unit="a.u.", dtype=np.complex128
+                    ),
+                ),
+                VariableSpec(
+                    "iq_moments",
+                    (
+                        VariableAxisSpec(
+                            label="Moment", unit="", values=_MOMENT_COLUMNS
+                        ),
+                        _TRACE_AXIS,
+                    ),
+                    VariableZSpec("stats", label="IQ moments", unit=""),
+                    required=False,
+                ),
+            ),
+            result_builder=_build_result,
+            labber_variables=("data",),
+            result_type=LenRabiResult,
+            cfg_type=LenRabiCfg,
+            cfg_schema_version="3.0",
+            tag="twotone/ge/rabi_length",
+        ),
     )
 
     def run(
@@ -244,14 +277,14 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
         @context.plots.on_plot_thread
         def update(moments: NDArray[np.float64]) -> tuple[Artist, ...]:
             """Update the projected IQ and shot SEM."""
-            _, mean = split_sums(moments)
+            mean = IQStats(moments).mean
             i, q = _direction(mean)
             sem = iq_shot_sem(moments, direction=(i, q))
             return viewer.set(lengths, mean.real * i + mean.imag * q, sem)
 
         fig.show()
         signals = SignalBuffer(
-            (len(lengths), len(_MOMENT_COLUMNS)), dtype=np.float64, on_update=update
+            (len(lengths), IQ.Q2 + 1), dtype=np.float64, on_update=update
         )
         # 2. Measure duration-dependent rotations in one FPGA sweep with SNR early stopping.
         with Schedule(signals, scope=context.scope) as sched:
@@ -269,20 +302,19 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
                 sched,
                 prog,
                 context.soc,
-                reducer=shot_sums(prog, (IQ("readout", offset_corrected=True),)),
+                reducer=product_sums(prog, ControlReadoutStats.axes),
                 rounds=cfg.rounds,
                 options=RunOptions(
                     stop_condition=snr_checker(
                         signals.at(),
                         cfg.earlystop_snr,
-                        lambda sums: rabi_signal2real(split_sums(sums)[1]),
+                        lambda sums: rabi_signal2real(IQStats(sums).mean),
                     ),
                 ),
             )
         return LenRabiResult(
             lengths=lengths,
-            signals=split_sums(signals.array)[1],
-            iq_moments=signals.array,
+            stats=ControlReadoutStats(signals.array),
         )
 
     def _run_for_arb(
@@ -295,7 +327,7 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
 
         def accumulated_moments(rounds: NDArray[np.float64]) -> NDArray[np.float64]:
             """Add completed rounds at each length, leaving unmeasured lengths NaN."""
-            acquired = np.isfinite(rounds[..., 0])
+            acquired = np.isfinite(IQStats(rounds).count)
             totals = np.sum(np.where(acquired[..., None], rounds, 0.0), axis=0)
             totals[~acquired.any(axis=0)] = np.nan
             return totals
@@ -314,21 +346,21 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
         def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
             """Display projected IQ and shot SEM from completed length points."""
             moments = accumulated_moments(data)
-            _, mean = split_sums(moments)
+            mean = IQStats(moments).mean
             i, q = _direction(mean)
             sem = iq_shot_sem(moments, direction=(i, q))
             return viewer.set(lengths, mean.real * i + mean.imag * q, sem)
 
         fig.show()
         signals = SignalBuffer(
-            (cfg.rounds, len(lengths), len(_MOMENT_COLUMNS)),
+            (cfg.rounds, len(lengths), IQ.Q2 + 1),
             dtype=np.float64,
             on_update=update,
         )
         check_snr = snr_checker(
             signals.at(),
             cfg.earlystop_snr,
-            lambda data: rabi_signal2real(split_sums(accumulated_moments(data))[1]),
+            lambda data: rabi_signal2real(IQStats(accumulated_moments(data)).mean),
         )
         # 3. Measure each sampled-waveform duration until rounds finish or SNR suffices.
         with Schedule(signals, scope=context.scope) as sched:
@@ -350,17 +382,13 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
                         step,
                         prog,
                         context.soc,
-                        reducer=shot_sums(
-                            prog, (IQ("readout", offset_corrected=True),)
-                        ),
+                        reducer=product_sums(prog, ControlReadoutStats.axes),
                         rounds=1,
                     )
                 if check_snr():
                     break
         moments = accumulated_moments(signals.array)
-        return LenRabiResult(
-            lengths=lengths, signals=split_sums(moments)[1], iq_moments=moments
-        )
+        return LenRabiResult(lengths=lengths, stats=ControlReadoutStats(moments))
 
     def analyze(
         self,
@@ -414,10 +442,10 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
             num="fit", figsize=config.figsize, layout="constrained"
         )
 
-        if result.iq_moments is None:
+        if result.stats is None:
             ax.plot(lens, real_signals, ".", label="Measured")
         else:
-            sem = iq_shot_sem(result.iq_moments[~nan_mask], direction=(i, q))
+            sem = iq_shot_sem(result.stats.iq.sums[~nan_mask], direction=(i, q))
             ax.errorbar(
                 lens, real_signals, yerr=sem, fmt=".", label="Measured ± shot SEM"
             )

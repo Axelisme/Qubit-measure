@@ -10,9 +10,11 @@ from zcu_tools.analysis.readout_chain.pulsed import fit_readout_chain_len_rabi
 from zcu_tools.analysis.readout_chain.stats import ReadoutChainSums
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     VariableAxisSpec,
 )
 from zcu_tools.experiment.context import RunContext
@@ -34,6 +36,7 @@ from zcu_lab.v2.chain.report import (
     PulsedChainAnalysis,
 )
 from zcu_lab.v2.chain.storage import (
+    ChainTimeResult,
     chain_stat_variables,
     load_chain_statistics,
 )
@@ -43,16 +46,20 @@ _LENGTH_LABEL = "Pulse length (µs)"
 
 
 @dataclass(frozen=True)
-class ReadoutChainLenRabiResult:
+class ReadoutChainLenRabiResult(ChainTimeResult):
     """Actual lengths (points,), sums (points, 49), and integer counts (points,)."""
 
-    lengths: NDArray[np.float64]
+    lengths: Annotated[NDArray[np.float64], DataMeta("Length", unit="us")]
     """Total drive duration in µs after hardware rounding."""
-    sums: NDArray[np.float64]
+    sums: Annotated[NDArray[np.float64], DataMeta("sums", dims=("Length", "Statistic"))]
     """Normalized IQ statistics, or NaNs at points without a completed round."""
-    block_counts: NDArray[np.int64]
+    block_counts: Annotated[
+        NDArray[np.int64], DataMeta("block_counts", dims=("Length",), unit="count")
+    ]
     """Number of read pairs contributing to the per-block terms."""
-    pair_counts: NDArray[np.int64]
+    pair_counts: Annotated[
+        NDArray[np.int64], DataMeta("pair_counts", dims=("Length",), unit="count")
+    ]
     """Number of adjacent pairs of blocks contributing to the across-block terms."""
 
 
@@ -124,7 +131,7 @@ class ReadoutChainLenRabiExp(
 ):
     """Sweep drive length and infer transition probabilities without retaining raw IQ."""
 
-    AXES_SPEC: ClassVar[
+    _NATIVE_V3: ClassVar[
         GroupedAxesSpec[ReadoutChainLenRabiResult, ReadoutChainLenRabiCfg]
     ] = GroupedAxesSpec(
         variables=chain_stat_variables(
@@ -136,6 +143,18 @@ class ReadoutChainLenRabiExp(
         tag="chain/len_rabi",
         result_builder=_restore_result,
         labber_layout="independent",
+    )
+
+    RUN_SPEC: ClassVar[RunSpec[ReadoutChainLenRabiResult, ReadoutChainLenRabiCfg]] = (
+        RunSpec(
+            tag=_NATIVE_V3.tag,
+            result_type=ReadoutChainLenRabiResult,
+            cfg_type=ReadoutChainLenRabiCfg,
+            cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+            labber_layout="independent",
+            labber_variables=("sums", "block_counts", "pair_counts"),
+            native_v3=_NATIVE_V3,
+        )
     )
 
     def run(

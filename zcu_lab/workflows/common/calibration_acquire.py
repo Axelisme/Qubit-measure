@@ -214,7 +214,7 @@ def _run_len_rabi_fpga(
                 ),
             ),
         )
-    return LenRabiResult(lengths=lengths, signals=signals.array)
+    return LenRabiResult(lengths=lengths, average=signals.array)
 
 
 def _run_len_rabi_host(
@@ -271,7 +271,7 @@ def _run_len_rabi_host(
                 )
             if check_snr():
                 break
-    return LenRabiResult(lengths=lengths, signals=average_round(signals.array))
+    return LenRabiResult(lengths=lengths, average=average_round(signals.array))
 
 
 def run_amp_rabi(
