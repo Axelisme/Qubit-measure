@@ -54,12 +54,12 @@ def storage_scale(meta: DataMeta) -> float:
 
 
 def to_storage(values: NDArray[np.generic], meta: DataMeta) -> NDArray[np.generic]:
-    """Convert working units to storage units without changing dtype."""
+    """Convert to storage units, raising ValueError on overflow or underflow."""
     return _scale(values, storage_scale(meta))
 
 
 def from_storage(values: NDArray[np.generic], meta: DataMeta) -> NDArray[np.generic]:
-    """Convert already validated storage values to working units."""
+    """Convert to working units, raising ValueError on overflow or underflow."""
     return _scale(values, 1.0 / storage_scale(meta))
 
 
@@ -67,7 +67,18 @@ def _scale(values: NDArray[np.generic], factor: float) -> NDArray[np.generic]:
     if factor == 1.0:
         return values
     if values.dtype.kind in "fc":
-        return np.asarray(np.multiply(values, factor, dtype=values.dtype))
+        # The factor itself can exceed float16 even when the product fits.
+        scaled_values = np.empty_like(values)
+        try:
+            with np.errstate(over="raise", under="raise"):
+                np.multiply(values.real, np.float64(factor), out=scaled_values.real)
+                if values.dtype.kind == "c":
+                    np.multiply(values.imag, np.float64(factor), out=scaled_values.imag)
+        except FloatingPointError as error:
+            raise ValueError(
+                f"unit conversion is not representable in {values.dtype}"
+            ) from error
+        return scaled_values
     if values.dtype.kind in "iu":
         # The whitelist contains only multiplication or division by a million.
         numerator, denominator = (

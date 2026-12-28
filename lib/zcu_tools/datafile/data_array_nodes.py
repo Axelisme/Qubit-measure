@@ -6,7 +6,7 @@ import h5py as h5
 import numpy as np
 
 from .container_models import Axis, FormatError, Variable
-from .container_nodes import name_segment, text_attr, write_array
+from .container_nodes import name_segment, text_attr, validate_variable, write_array
 from .data_array import AttrScalar, AttrValue, DataArray
 from .native_nodes import known_node
 
@@ -27,7 +27,8 @@ def variable_from_array(
 
     Borrow values and units. Missing coordinates raise ValueError unless
     index_missing requests zero-based indices. A non-vector or misaligned
-    coordinate raises ValueError even then. An unknown array raises KeyError.
+    coordinate raises ValueError even then. Duplicate axis names and nonnumeric
+    coordinates or values raise ValueError. An unknown array raises KeyError.
     """
     array = arrays[name]
     dims = (name,) if array.dims is None else array.dims
@@ -40,7 +41,9 @@ def variable_from_array(
             raise ValueError(f"{name!r} needs a one-dimensional coordinate for {dim!r}")
         else:
             axes.append(Axis(dim, coordinate.unit, coordinate.values))
-    return Variable(array.values, tuple(axes), array.unit)
+    variable = Variable(array.values, tuple(axes), array.unit)
+    validate_variable(variable)
+    return variable
 
 
 def validate_data_arrays(arrays: Mapping[str, object]) -> None:

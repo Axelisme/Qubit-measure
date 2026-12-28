@@ -35,6 +35,7 @@ from zcu_tools.datafile import (
     variable_from_array,
     write_labber,
 )
+from zcu_tools.datafile.container_nodes import version_minor
 
 from .axes_spec import (
     AxesSpec,
@@ -614,6 +615,9 @@ def restore_run(
     historical cfg warns and yields cfg=None with a diagnostic, while keeping
     the restored Result and original metadata.
     """
+    version_minor(
+        stored.attrs.format_version, 4 if isinstance(stored, ContainerV4) else 3
+    )
     if isinstance(spec, RunSpec):
         if isinstance(stored, Container):
             if spec.native_v3 is not None:

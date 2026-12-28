@@ -10,6 +10,23 @@ from zcu_tools import datafile
 
 
 @pytest.mark.parametrize(
+    ("coordinate", "dims", "shape"),
+    [
+        ([1.0], ("Step",), (2,)),
+        (["g", "e"], ("Step",), (2,)),
+        ([1.0, 2.0], ("Step", "Step"), (2, 2)),
+    ],
+)
+def test_variable_projection_rejects_incompatible_axes(coordinate, dims, shape):
+    arrays = {
+        "Step": datafile.DataArray(coordinate),
+        "Signal": datafile.DataArray(np.ones(shape), dims=dims),
+    }
+    with pytest.raises(ValueError, match="Step"):
+        datafile.variable_from_array(arrays, "Signal")
+
+
+@pytest.mark.parametrize(
     ("values", "expected"),
     [
         (True, np.array(True)),

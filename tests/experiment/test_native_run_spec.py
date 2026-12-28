@@ -143,6 +143,32 @@ def test_unavailable_historical_cfg_does_not_discard_result(tmp_path: Path) -> N
         )
 
 
+def test_restore_checks_header_before_selecting_the_run_layout(tmp_path: Path) -> None:
+    previous = SavingCore.AXES_SPEC
+    spec = replace(NamedSavingCore.RUN_SPEC, tag=previous.tag, native_v3=previous)
+    cfg = SavingCfg()
+    record = experiment.RunRecord(
+        cfg,
+        SavingCore().run(cfg, context=None),
+        native_metadata(spec.tag).model_dump(mode="json"),
+    )
+    path = tmp_path / "scan.h5"
+    experiment.save_run(record, path, spec=spec)
+    named = load_v4(path)
+    with pytest.raises(ValueError, match="format_version"):
+        restore_run(
+            replace(named, attrs=replace(named.attrs, format_version="3.0")), spec=spec
+        )
+
+    experiment.save_run(record, path, spec=previous, replace=True)
+    attached = load(path)
+    view = replace(attached, attrs=replace(attached.attrs, format_version="4.0"))
+    with pytest.raises(ValueError, match="format_version"):
+        restore_run(view, spec=spec)
+    with pytest.raises(ValueError, match="format_version"):
+        restore_run(view, spec=previous)
+
+
 def test_declared_major_three_reader_preserves_history_but_new_saves_use_four(
     tmp_path: Path,
 ) -> None:

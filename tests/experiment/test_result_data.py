@@ -9,6 +9,27 @@ from numpy.typing import NDArray
 from zcu_tools.datafile import DataArray
 
 
+def test_unit_conversion_preserves_representable_values_or_rejects_loss() -> None:
+    @dataclass
+    class Sweep(experiment.BaseResult):
+        frequency: Annotated[
+            NDArray[np.float16], experiment.DataMeta("Frequency", unit="MHz")
+        ]
+
+    with pytest.raises(ValueError, match="Frequency.*representable"):
+        Sweep(np.array([1.0], dtype=np.float16)).save()
+    with pytest.raises(ValueError, match="Frequency.*representable"):
+        Sweep.load(
+            {"Frequency": DataArray(np.array([0.001], dtype=np.float16), unit="Hz")}
+        )
+
+    # A million does not fit in float16, but these scaled coordinates do.
+    original = Sweep(np.array([0, 0.03125, np.nan], dtype=np.float16))
+    data = original.save()
+    assert data["Frequency"].values.dtype == np.float16
+    np.testing.assert_array_equal(Sweep.load(data).frequency, original.frequency)
+
+
 def test_result_uses_storage_units_and_reconstructs_memory_types() -> None:
     @dataclass
     class Result(experiment.BaseResult):
