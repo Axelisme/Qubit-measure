@@ -100,7 +100,7 @@ def _summary_lines(source: HeraldedSpectroscopyFluxDepRun) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=HeraldedSpectroscopyFluxDepExp.AXES_SPEC,
+    spec=HeraldedSpectroscopyFluxDepExp.RUN_SPEC,
     make_form=make_form,
     run=run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),
