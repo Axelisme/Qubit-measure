@@ -323,7 +323,7 @@ SignalBuffer 接完整 array 的 on_update，Schedule 接 scope=context.scope �
 Buffer、retry、partial 與 lifecycle 見 [runtime README](../../lib/zcu_tools/experiment/v2/runtime/README.md)。
 `run_acquire`、`run_acquire_reduced`、`run_acquire_decimated` 三個 slot 入口用 RunOptions(converter=...) 轉形狀或算 conditional mean。
 `run_acquire_reduced` 收 reducer。例如要 IQ 二階矩時，先 build，再用 `shot_sums(prog, [IQ("terminal")])`，將 `[N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]` 寫入 float64 slot。
-若與 native 平均 IQ 共用零點，且符合單 ADC、單積分讀出與無 mask 的前提，傳 `IQ("terminal", offset_corrected=True)`。
+`IQ("terminal")` 預設在算矩前扣除該軸的 QICK offset。只有需要該軸的未校正座標時才指定 `offset_corrected=False`。
 分類軸、校正的前置條件與 split_sums 見 [Reduced acquisition](../../lib/zcu_tools/program/README.md#reduced-acquisition)。
 多 ADC mux 須提供符合 slot shape 的 converter；`MuxReadout.collect_raw_iq(prog)` 在 completed-round hook 讀 raw buffers。
 逐 shot IQ 必須來自 raw buffer，不能以累積 averaged IQ 代替。

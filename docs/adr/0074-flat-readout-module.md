@@ -62,7 +62,7 @@ status: accepted
 
 ### 選用校正後的 IQ 矩
 
-如何留在普通 QICK 平均的零點移見 [ADR-0093〈選用校正後的 IQ 矩〉](0093-acquisition-reduction-and-masks.md#選用校正後的-iq-矩)。
+取數時如何採用普通 QICK 平均的零點，見 [ADR-0093〈逐軸 IQ 校正〉](0093-acquisition-reduction-and-masks.md#逐軸-iq-校正)。
 
 ### Herald reset 與逐 shot 遮罩
 

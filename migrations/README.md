@@ -15,12 +15,13 @@
 | 歷史匯入只用 run ID 命名的目錄 | [Run 目錄改名](../docs/storage-format-history/2026-12-14-legacy-run-names.md#預覽與套用) | 重命名一個 Database entry 下的舊 run；檔案與匯入報告不變。 |
 | v2 或未標版 Fluxdep spectrum collection HDF5 | [Spectrum collection 升級](../docs/storage-format-history/fluxdep-spectrums-v3.md#離線升級) | 備份原檔並替換成已驗證的 v3。 |
 | 只有平均 IQ 的 `onetone/freq` Native 檔 | [窄掃頻譜離線重分析](#窄掃頻譜離線重分析) | 讀原資料及快照，重做擬合，不轉檔。 |
+| 只有平均 IQ 的 `twotone/ge/rabi_gain` Native major 3 檔 | [Amp Rabi mean-only CSV export](#amp-rabi-mean-only-csv-export) | 依原掃描順序另存 gain、平均 I、平均 Q，不轉成新版 Native。 |
 | 舊樣本 CSV | [Sample CSV](#sample-csv--jsonl) | 追加 JSONL 樣本歷史，原 CSV 不變。 |
 | Container 3.x 舊 Zigzag gain | [Zigzag gain](#舊-zigzag-gain--native) | 另存現行 Load 可讀的 Native 結果；保留舊 cfg，但不能用它重跑。 |
 | Record 舊 `dev_value/dev_unit` | [Record device 升級](../docs/record-device-upgrades.md) | 按操作者宣告寫入 `devices.<name>`，不合成 frame 或 component。 |
 | Device 改名或改接線 | [人工改名與重校準](../docs/record-device-upgrades.md#改名與改接線) | 更新 component，保留歷史 record 的名稱與 frame。 |
 
-工具不連硬體，不從檔名或欄名猜身分與單位。先用工具的預覽；直接追加 CSV 的 CLI 沒有 dry-run，請用下方的純規劃介面。
+工具不連硬體，不從檔名或欄名猜身分與單位。有預覽就先用預覽；直接追加 sample CSV 的 CLI 沒有 dry-run，請用下方的純規劃介面。
 
 [ADR-0072〈分層〉](../docs/adr/0072-module-boundaries.md#分層)說明為何一次性轉換與舊格式對照留在本目錄、正常 runtime 不留舊資料 fallback。遷移完成後如要退役本目錄，一併清除 `tests/migrations/`、`docs/storage-migration.md` 及相關操作連結，不必改 runtime loader。[ADR-0090〈失敗路徑與遷移邊界〉](../docs/adr/0090-working-document-validation.md#失敗路徑與遷移邊界)區分一次性匯入與長期文件升級。
 
@@ -96,6 +97,18 @@ finally:
 ```
 
 把 options 改為 `FreqExp.Options(fit_mode="Two poles")` 可選雙 pole 擬合。[分析選項](../zcu_lab/v2/onetone/README.md#freq-的-python-分析選項)和一般窄掃分析共用。這個入口只做擬合與繪圖，不改原檔、不發表新 Run，也不產生 shot SEM、J/df 或寫回提案。
+
+## Amp Rabi mean-only CSV export
+
+From the checkout root, pass one historical file and a new CSV path to [`migrations.amp_rabi_csv`](amp_rabi_csv.py):
+
+```bash
+uv run --directory . --no-sync -- python -m migrations.amp_rabi_csv /path/to/old/data.h5 /path/to/mean.csv
+```
+
+The exporter checks the Native major-3 header and the experiment tag `twotone/ge/rabi_gain`. It accepts only a `data` variable containing complex mean IQ in `a.u.` on a single unitless `Gain` axis. It does not reconstruct the run cfg. Files tagged `TimeDomain/amp_rabi` or containing shot moments are outside this export path.
+
+The CSV has three columns, `gain`, `mean_i`, and `mean_q`, in the stored scan order. The tool leaves the source untouched and refuses an existing output path. It does not produce shot counts, second moments, SEM, or a replacement Native file.
 
 ## Sample CSV → JSONL
 

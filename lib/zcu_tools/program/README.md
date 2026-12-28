@@ -42,10 +42,10 @@
 | 要加總的資料 | 入口 |
 | --- | --- |
 | IQ 二階矩、三階矩或聯合分類 | [`shot_sums(prog, axes)`](v2/read_axes.py) 或 [`product_sums(prog, axes)`](v2/read_axes.py)。`Classify` 產生 one-hot。`IQ` 預設軸順序是 `(1, I, Q, I², IQ, Q²)`；`order=3` 加上 `(I³, I²Q, IQ², Q³)`。多軸按指定順序取逐發外積，跨已接受的 shots 相加。 |
-| 單 ADC、單一二階 IQ 軸，需要 QICK 的 IQ 零點 | [`IQ(read, offset_corrected=True)`](v2/read_axes.py)。在算矩前扣 offset；限制及 static PFB 設定缺失的行為見 `shot_sums`。採 opt-in，不改其他軸的零點，見 [ADR-0093〈選用校正後的 IQ 矩〉](../../../docs/adr/0093-acquisition-reduction-and-masks.md#選用校正後的-iq-矩)。 |
+| 需要未校正的 IQ 軸 | [`IQ(read, offset_corrected=False)`](v2/read_axes.py)。只有這一軸不扣 offset，其他 IQ 軸仍採 QICK 零點。校正後的 IQ 不支援 shot mask 或選定 ADC 的 edge counting。零點來源見 [ADR-0093〈逐軸 IQ 校正〉](../../../docs/adr/0093-acquisition-reduction-and-masks.md#逐軸-iq-校正)。 |
 | 多 tone 各自的校正矩 | [Mux IQ sums](v2/README.md#mux-iq-sums) 說明 ADC 限制、tone 順序與輸出形狀。 |
 
-先 build，再以 emit tag 或未加 tag 的 module 名稱解析軸。名稱、tone、可見索引、Branch 等值條件，以及 opaque trigger、Repeat 與跳轉的拒絕條件，見 [`shot_sums`](v2/read_axes.py)。顯式 tag 仍受 QICK 全程式唯一性檢查。`split_sums` 從末軸二階 IQ 矩取計數與複數均值；`split_cubic_sums` 取未中心化矩，供 SNR 分析。逐點誤差估計不在 reducer，見[逐點 shot SEM](../analysis/README.md#逐點-shot-sem)。需要 Schedule 即時圖或重試時，從 [Schedule 取數與 converter](../experiment/v2/runtime/README.md#schedule-run-acquisition) 交入 reducer。
+先 build，再以 emit tag 或未加 tag 的 module 名稱解析軸。名稱、tone、可見索引、Branch 等值條件，以及 opaque trigger、Repeat 與跳轉的拒絕條件，見 [`shot_sums`](v2/read_axes.py)。顯式 tag 仍受 QICK 全程式唯一性檢查。`split_sums` 從末軸二階 IQ 矩取計數與複數均值；`split_cubic_sums` 先以實收發數正規化，再把未中心化矩交給 SNR 分析。逐點誤差估計不在 reducer，見[逐點 shot SEM](../analysis/README.md#逐點-shot-sem)。需要 Schedule 即時圖或重試時，從 [Schedule 取數與 converter](../experiment/v2/runtime/README.md#schedule-run-acquisition) 交入 reducer。
 
 ### 具名統計
 
@@ -76,7 +76,7 @@ across_reads = s[ground].sums[..., IQ.I, IQ.Q]
 
 有單一 IQ 特徵軸的總和可直接用 `IQStats(sums)`。末軸六欄代表二階，十欄代表三階；獨立 tone 等前置維度全部保留。`.count` 與 `.sum_i`、`.sum_q`、`.sum_i2`、`.sum_iq`、`.sum_q2` 等屬性讀原始總和。`.mean` 與 `.moment1` 至 `.moment3` 各除以該點、該類的發數，矩張量每階增加一條依 I、Q 排列的軸，不做中心化。零發的計數是 `0`，缺測是 `NaN`，兩者的平均與已取得的矩都是 `NaN`。對二階資料要求三階矩，或選取不存在的分類，會報錯。
 
-兩種入口的 offset 校正都只限單 ADC、單一二階 IQ 軸、每發一次積分且無 mask；不對聯合陣列做 offset 校正。`IQStats` 和 `ProductSums` 只解讀已取得的統計，存檔來源、實際軸序和校正方式仍由實驗確認。
+兩種入口都預設對每條 IQ 軸先扣 offset，再形成二階或三階特徵與同發外積。`Classify` 保留校準使用的座標。`IQStats` 和 `ProductSums` 只解讀已加總的統計，不在讀取時再校正。
 
 ### Conditional readout
 

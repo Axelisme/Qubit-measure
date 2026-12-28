@@ -211,7 +211,7 @@ def test_herald_reset_masks_terminal_average_and_classification(
         )
         np.testing.assert_array_equal(counts, [[1, 1]])
     with pytest.raises(ValueError, match="filter"):
-        shot_sums(program, [IQ("filter")])
+        shot_sums(program, [IQ("filter", offset_corrected=False)])
     request = environment.soc.binding.last_request
     assert request is not None
     timeline = request.materialize_point(0)
@@ -579,7 +579,7 @@ def test_run_acquire_reduced_counts_only_kept_shots_from_visible_reads(
             schedule,
             program,
             environment.soc,
-            reducer=shot_sums(program, [IQ("signal")]),
+            reducer=shot_sums(program, [IQ("signal", offset_corrected=False)]),
         )
         np.testing.assert_array_equal(
             result, [[2.0, 5.0, 0.0, 13.0, -1.0, 2.0], [0.0] * 6]

@@ -80,14 +80,14 @@ def shot_sums(
     calibration, missing circle radius and invalid tone selection raise ValueError.
     The reducer borrows ADC-keyed float64 (points, reps, logical_reads, 2)
     arrays and accumulates (points, *axes) outer-product sums of kept shots.
-    IQ NaNs in kept shots propagate. Corrected IQ uses the selected compiled
-    logical read's native offset. For a static PFB, QICK must configure the
-    selected ADC's ro_config (including pfb_ch) for the current acquisition
-    before the reducer consumes a round; missing registers raise RuntimeError
-    at that point, not at reducer construction. Unsupported ADC/read counts,
-    edge counting, masks or additional axes raise ValueError. The reducer
-    rejects read-count changes and does not modify its input or the program's
-    compiled read counts.
+    IQ NaNs in kept shots propagate. Each IQ axis subtracts the selected
+    ADC's native QICK offset before computing its features by default;
+    offset_corrected=False skips subtraction on that axis only. Classify
+    keeps its calibration coordinates. Corrected IQ rejects shot masks and
+    edge counting on its selected ADC with ValueError. Unavailable offsets
+    raise RuntimeError when consuming a round; static PFB offsets require
+    the registers that QICK configures for acquisition. The reducer rejects
+    read-count changes and does not modify its input or compiled read counts.
     """
     return _compile_sums(prog, axes)
 
@@ -97,7 +97,11 @@ def _compile_sums(
 ) -> ProductSumReducer:
     if not axes:
         raise ValueError("axes must contain at least one read")
-    offset_corrected = _validate_iq_correction(prog, axes)
+    offset_corrected = any(
+        isinstance(axis, IQ) and axis.offset_corrected for axis in axes
+    )
+    if offset_corrected and prog.has_shot_mask_sources:
+        raise ValueError("offset_corrected IQ does not support shot masks")
     paths = iter(observe_readout_paths(prog))
     reference = next(paths)
     labels, resolved = _resolve_path(prog, axes, reference)
@@ -113,7 +117,8 @@ def _compile_sums(
     }
 
     def round_sums(iq: ShotIQ, mask: NDArray[np.bool_]) -> NDArray[np.float64]:
-        if offset_corrected and (prog.has_shot_mask_sources or not mask.all()):
+        all_kept = mask.all()
+        if offset_corrected and (prog.has_shot_mask_sources or not all_kept):
             raise ValueError("offset_corrected IQ does not support shot masks")
         for ch, count in counts.items():
             actual = iq[ch].shape
@@ -134,7 +139,7 @@ def _compile_sums(
             )
         if product is None:
             raise ValueError("axes must contain at least one read")
-        if offset_corrected or mask.all():
+        if all_kept:
             return product.sum(axis=1, dtype=np.float64)
         kept = mask.reshape(*mask.shape, *((1,) * (product.ndim - 2)))
         return product.sum(axis=1, dtype=np.float64, where=kept)
@@ -144,29 +149,6 @@ def _compile_sums(
         tuple(axis.size for axis in resolved),
         tuple(axis.classes for axis in resolved if axis.classes is not None),
     )
-
-
-def _validate_iq_correction(
-    prog: TimelineProgramV2, axes: Sequence[Classify | IQ]
-) -> bool:
-    selected = next(
-        (axis for axis in axes if isinstance(axis, IQ) and axis.offset_corrected),
-        None,
-    )
-    if selected is None:
-        return False
-    if len(axes) != 1 or selected.order != 2:
-        raise ValueError("offset_corrected IQ requires one quadratic IQ axis")
-    if prog.has_shot_mask_sources:
-        raise ValueError("offset_corrected IQ does not support shot masks")
-    if len(prog.ro_chs) != 1:
-        raise ValueError("offset_corrected IQ requires a single ADC")
-    readout = next(iter(prog.ro_chs.values()))
-    if readout["edge_counting"] or readout["trigs"] != 1:
-        raise ValueError(
-            "offset_corrected IQ requires one integrated read per shot, not edge counting"
-        )
-    return True
 
 
 type _LabelReads = dict[str, list[tuple[PulseReadout | MuxReadout, dict[int, int]]]]
@@ -193,10 +175,14 @@ def _iq_features(
 
 
 def _corrected_iq_features(
-    values: NDArray[np.float64], *, prog: TimelineProgramV2, channel: int
+    values: NDArray[np.float64],
+    *,
+    prog: TimelineProgramV2,
+    channel: int,
+    order: Literal[2, 3],
 ) -> NDArray[np.float64]:
     # QICK sets the static PFB frequency registers during acquire config, not build.
-    return _iq_features(values - prog.native_readout_iq_offset(channel), order=2)
+    return _iq_features(values - prog.native_readout_iq_offset(channel), order=order)
 
 
 def _path_description(path: ReadoutPath) -> str:
@@ -353,8 +339,12 @@ def _resolve_axis(
             f"ADC {ch}: trigger inside {unsupported[ch]} is unsupported for read labels"
         )
     if isinstance(axis, IQ):
+        if axis.offset_corrected and prog.ro_chs[ch]["edge_counting"]:
+            raise ValueError(
+                f"ADC {ch}: offset_corrected IQ does not support edge counting"
+            )
         features = (
-            partial(_corrected_iq_features, prog=prog, channel=ch)
+            partial(_corrected_iq_features, prog=prog, channel=ch, order=axis.order)
             if axis.offset_corrected
             else partial(_iq_features, order=axis.order)
         )

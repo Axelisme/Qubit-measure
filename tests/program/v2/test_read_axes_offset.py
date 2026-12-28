@@ -1,9 +1,10 @@
-"""Native IQ offset opt-in at the compiled shot-sums seam."""
+"""Per-axis native IQ offset at the compiled shot-sums seam."""
 
 import numpy as np
 import pytest
 from zcu_tools.program.v2 import IQ, TimelineBuilder, shot_sums
 from zcu_tools.program.v2.modules import ConstWaveformCfg, PulseReadout
+from zcu_tools.program.v2.read_axes import product_sums
 
 from tests.program._profiles import load_soccfg
 from tests.program._shot_reduction import reduce_round
@@ -23,15 +24,15 @@ def pulse_readout(name: str = "readout", *, channel: int = 0) -> PulseReadout:
     ).build(name)
 
 
-def test_pulse_iq_opt_in_corrects_both_components_before_accumulating() -> None:
+def test_pulse_iq_corrects_both_components_by_default_without_mutating_shots() -> None:
     soccfg = load_soccfg()
     soccfg["readouts"][0]["iq_offset"] = 4.0
     program = compile_modules(soccfg, [pulse_readout()])
     raw_iq = {0: np.array([[[[5.0, 6.0]], [[7.0, 2.0]]]])}
-    corrected = shot_sums(program, (IQ("readout", offset_corrected=True),))
-    uncorrected = shot_sums(program, (IQ("readout"),))
-    # With a scalar 4.0 offset on both components, the corrected shots are
-    # (1, 2) and (3, -2). The same input remains unmodified for the default axis.
+    corrected = shot_sums(program, (IQ("readout"),))
+    uncorrected = shot_sums(program, (IQ("readout", offset_corrected=False),))
+    # Corrected shots are (1, 2) and (3, -2). The second reduction reuses
+    # the same input to verify that subtraction did not modify it.
     np.testing.assert_array_equal(
         reduce_round(corrected, raw_iq), [[2, 4, 0, 10, -4, 8]]
     )
@@ -66,41 +67,74 @@ def test_single_tone_mux_uses_compiled_pfb_offset(
     assert isinstance(length, int)
     raw = np.array(raw_shots, dtype=np.int64) * length
     monkeypatch.setattr(soc, "poll_data", lambda: [(2, ([raw], {}))])
-    reducer = shot_sums(program, (IQ("readout", offset_corrected=True),))
+    reducer = shot_sums(program, (IQ("readout"),))
     corrected = program.acquire_reduced(soc, reducer=reducer, progress=False)
     np.testing.assert_array_equal(corrected, [2, 4, 0, 10, -4, 8])
-    default = shot_sums(program, (IQ("readout"),))
+    uncorrected = shot_sums(program, (IQ("readout", offset_corrected=False),))
     np.testing.assert_array_equal(
-        program.acquire_reduced(soc, reducer=default, progress=False), raw_moments
+        program.acquire_reduced(soc, reducer=uncorrected, progress=False), raw_moments
     )
 
 
-@pytest.mark.parametrize("order", [2, 3])
-def test_corrected_iq_rejects_cubic_or_extra_moment_axes(order: int) -> None:
-    program = compile_modules(load_soccfg(), [pulse_readout()])
-    axes = (
-        (IQ("readout", order=2, offset_corrected=True), IQ("readout"))
-        if order == 2
-        else (IQ("readout", order=3, offset_corrected=True),)
-    )
-    with pytest.raises(ValueError, match="one quadratic IQ axis"):
-        shot_sums(program, axes)
-
-
-def test_corrected_iq_rejects_multi_tone_even_with_a_tone_selected() -> None:
-    program = compile_modules(mux_soccfg(), [native_mux((4, 1)).build("readout")])
-    with pytest.raises(ValueError, match="single ADC"):
-        shot_sums(program, (IQ("readout", tone=0, offset_corrected=True),))
-
-
-def test_corrected_iq_rejects_multiple_integrated_reads_on_one_adc() -> None:
-    builder = TimelineBuilder(load_soccfg())
-    builder.emit(pulse_readout())
+@pytest.mark.parametrize(("correct_post", "cross"), [(True, -13), (False, 3)])
+def test_dual_read_corrects_each_axis_before_cubic_and_joint_products(
+    correct_post: bool, cross: int
+) -> None:
+    soccfg = load_soccfg()
+    soccfg["readouts"][0]["iq_offset"] = 4.0
+    builder = TimelineBuilder(soccfg, reps=2)
+    readout = pulse_readout()
+    builder.emit(readout, tag="pre")
     builder.timeline_inc(2.0)
-    builder.emit(pulse_readout("other"))
-    program = builder.build()
-    with pytest.raises(ValueError, match="one integrated read per shot"):
-        shot_sums(program, (IQ("readout", offset_corrected=True),))
+    builder.emit(readout, tag="post")
+    reducer = product_sums(
+        builder.build(), [IQ("pre", order=3), IQ("post", offset_corrected=correct_post)]
+    )
+    raw = {0: np.array([[[[5.0, 6.0], [8.0, 6.0]], [[7.0, 2.0], [7.0, -1.0]]]])}
+    sums = reduce_round(reducer, raw)
+    # Pre shots are (1, 2) and (3, -2). Post Q becomes (2, -5) only if enabled.
+    np.testing.assert_array_equal(
+        sums[..., :, IQ.ONE], [[2, 4, 0, 10, -4, 8, 28, -16, 16, 0]]
+    )
+    np.testing.assert_array_equal(sums[..., IQ.I, IQ.Q], [cross])
+
+
+def test_joint_tones_use_their_own_configured_pfb_offsets() -> None:
+    soccfg = mux_soccfg()
+    first, second = 4, 1
+    soccfg["readouts"][first]["iq_offset"] = 4.0
+    soccfg["readouts"][second]["iq_offset"] = 2.0
+    cfg = native_mux((first, second), mixer_freq=0.0)
+    cfg.tones[0].freq = 0.0
+    cfg.tones[1].freq = soccfg["readouts"][second]["f_dds"] / 8
+    program = compile_modules(soccfg, [cfg.build("readout")], reps=2)
+    reducer = shot_sums(program, (IQ("readout", tone=1), IQ("readout", tone=0)))
+    raw = {ch: np.zeros((1, 2, 1, 2)) for ch in (first, second)}
+    with pytest.raises(RuntimeError, match=f"ADC {second}.*PFB registers"):
+        reduce_round(reducer, raw)
+
+    soc = AcquisitionSoc(soccfg.get_cfg())
+    sums = program.acquire_reduced(soc, reducer=reducer, progress=False)
+    # The transport sends (2, -2) on the off-center second tone and (5, -5)
+    # on the centered first. They become (0, -4) and (-3, -13), respectively.
+    assert sums is not None
+    np.testing.assert_array_equal(sums[:, IQ.ONE], [2, 0, -8, 0, 0, 32])
+    np.testing.assert_array_equal(sums[IQ.ONE, :], [2, -6, -26, 18, 78, 338])
+    assert sums[IQ.Q, IQ.I] == 24
+
+
+@pytest.mark.parametrize("offset", [None, float("nan")])
+def test_corrected_iq_rejects_unavailable_adc_offset(offset: float | None) -> None:
+    soccfg = load_soccfg()
+    adc = soccfg["readouts"][0]
+    if offset is None:
+        del adc["iq_offset"]
+    else:
+        adc["iq_offset"] = offset
+    program = compile_modules(soccfg, [pulse_readout()])
+    reducer = shot_sums(program, [IQ("readout")])
+    with pytest.raises(RuntimeError, match="ADC 0.*IQ offset"):
+        reduce_round(reducer, {0: np.zeros((1, 1, 1, 2))})
 
 
 def test_corrected_iq_rejects_edge_counting() -> None:
