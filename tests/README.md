@@ -61,7 +61,12 @@
 
 ## Fixture 與測試支援碼
 
-一檔專用的 fixture 留在測試檔。跨檔共用放到最近的 `conftest.py`，全套件才放 root。目錄決定可見範圍，`scope=` 決定實例活多久。共用 setup 須有相同語意，不靠多個旗標混用。不 import `conftest.py` 或其他 `test_*.py`；可匯入的 builder、fake 和 recorder 用獨立支援模組。替身沿用[型別契約](../docs/code-quality.md#在適當位置建立資料與錯誤契約)，用相容 fake；fixture 型別過寬時用 runtime assertion 收窄。故意輸入錯型別的案例不把公開簽名放寬成 `Any`。
+一檔專用的 fixture 留在測試檔。跨檔共用放到最近的 `conftest.py`，全套件才放 root。目錄決定可見範圍，`scope=` 決定實例活多久。
+
+與測試目的無關、語意相同的接線可以共用。多個案例要核對同一項契約時，可以共用相同的預期值與斷言，避免改規則時漏改一處。
+把決定情境的前提留在案例裡。即使斷言相同，也要保留能分辨不同錯誤的案例。若要追多個旗標才看得懂，分開寫。
+
+不 import `conftest.py` 或其他 `test_*.py`；可匯入的 builder、fake 和 recorder 用獨立支援模組。替身沿用[型別契約](../docs/code-quality.md#在適當位置建立資料與錯誤契約)，用相容 fake；fixture 型別過寬時用 runtime assertion 收窄。故意輸入錯型別的案例不把公開簽名放寬成 `Any`。
 
 | 需要 | 入口與用法 |
 | --- | --- |
