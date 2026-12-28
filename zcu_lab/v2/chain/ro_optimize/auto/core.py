@@ -127,7 +127,8 @@ class ReadoutTuneAutoResult(FiveReadResult):
             if endpoint.dtype != np.float64:
                 raise ValueError("Confirmation coordinates must have dtype float64")
             confirm = (float(endpoint[0]), float(endpoint[1]), float(endpoint[2]))
-        return super().save() | _SearchCoordinates(freq, gain, length, *confirm).save()
+        # Labber exports the selected channels in insertion order, coordinates first.
+        return _SearchCoordinates(freq, gain, length, *confirm).save() | super().save()
 
     @classmethod
     def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
