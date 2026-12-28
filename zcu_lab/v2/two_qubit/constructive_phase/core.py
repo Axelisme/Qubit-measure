@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from textwrap import fill
 from typing import Annotated, ClassVar, Self
 
@@ -21,10 +22,12 @@ from zcu_tools.analysis.fitting.phase_modulation import (
 from zcu_tools.analysis.fitting.quality import FitQuality
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
     ReadoutClassesSpec,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -54,6 +57,7 @@ from zcu_lab.v2.support import live_heatmap
 from zcu_lab.v2.support.paired_counts import validate_classified_tones
 from zcu_lab.v2.support.rabi_duration import RabiRate, ReturnData, fit_duration_rates
 
+from .._phase_persistence import phase_labber_variables
 from .._rabi_scan import RabiScanResult
 from .._readout import MuxResetCfg, PairStats, select_pair_tones
 from .._target_state import (
@@ -67,12 +71,19 @@ from .._value_text import with_error
 
 @dataclass(frozen=True)
 class ConstructivePhaseResult(RabiScanResult):
-    """Relative phases in degrees, actual durations in µs and (P, D, 3, 3) counts.
+    """Relative phases in degrees, actual durations in µs and (P, D, C1, C2) counts.
 
     coordinates is Qubit2 minus Qubit1 drive phase. The last two stats axes are
     the saved terminal classes for Qubit1 and Qubit2. Unmeasured points are NaN. Counts are
     float64 totals, not normalized probabilities.
     """
+
+    coordinates: Annotated[
+        NDArray[np.float64],
+        DataMeta(
+            "Qubit2 relative to Qubit1 phase", dims=("Drive coordinate",), unit="deg"
+        ),
+    ]
 
 
 @dataclass(frozen=True)
@@ -313,12 +324,8 @@ def _build_program(
     return builder.build()
 
 
-class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhaseCfg]):
-    """Scan the drives' relative phase and duration for one target state."""
-
-    AXES_SPEC: ClassVar[
-        GroupedAxesSpec[ConstructivePhaseResult, ConstructivePhaseCfg]
-    ] = GroupedAxesSpec(
+_NATIVE_V3: GroupedAxesSpec[ConstructivePhaseResult, ConstructivePhaseCfg] = (
+    GroupedAxesSpec(
         variables=(
             VariableSpec(
                 variable="sums",
@@ -352,6 +359,22 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
         cfg_schema_version="7.2",
         tag="two_qubit/constructive_phase",
         result_builder=restore_result,
+    )
+)
+
+
+class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhaseCfg]):
+    """Scan the drives' relative phase and duration for one target state."""
+
+    RUN_SPEC: ClassVar[RunSpec[ConstructivePhaseResult, ConstructivePhaseCfg]] = (
+        RunSpec(
+            tag="two_qubit/constructive_phase",
+            result_type=ConstructivePhaseResult,
+            cfg_type=ConstructivePhaseCfg,
+            cfg_schema_version="7.2",
+            native_v3=_NATIVE_V3,
+            labber_builder=partial(phase_labber_variables, _NATIVE_V3),
+        )
     )
 
     def run(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from textwrap import fill
 from typing import Annotated, ClassVar, Self
 
@@ -16,10 +17,13 @@ from qick import QickConfig
 from zcu_tools.analysis.fitting import FitQuality
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
     ReadoutClassesSpec,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -56,6 +60,7 @@ from zcu_lab.v2.support.rabi_duration import (
     fit_duration_rates,
 )
 
+from .._phase_persistence import phase_labber_variables
 from .._readout import MuxResetCfg, PairStats, select_pair_tones
 from .._target_state import (
     TargetState,
@@ -67,15 +72,22 @@ from .._value_text import with_error
 
 
 @dataclass(frozen=True)
-class CZAmplitudeResult:
-    """Common gain multipliers (Ns,) and terminal counts (Ns, 3, 3).
+class CZAmplitudeResult(BaseResult):
+    """Common gain multipliers (Ns,) and terminal counts (Ns, C1, C2).
 
     The last two stats axes are the saved terminal classes of Qubit1 and Qubit2. Unmeasured
     points are NaN. Counts are float64 totals, not normalized probabilities.
     """
 
-    scales: NDArray[np.float64]
-    stats: PairStats
+    scales: Annotated[NDArray[np.float64], DataMeta("Common gain scale")]
+    stats: Annotated[
+        PairStats,
+        DataMeta(
+            "Class counts",
+            dims=("Common gain scale", "Terminal Qubit1", "Terminal Qubit2"),
+            unit="count",
+        ),
+    ]
 
 
 @dataclass(frozen=True)
@@ -301,40 +313,44 @@ def _build_program(
     return builder.build()
 
 
+_NATIVE_V3: GroupedAxesSpec[CZAmplitudeResult, CZAmplitudeCfg] = GroupedAxesSpec(
+    variables=(
+        VariableSpec(
+            variable="sums",
+            axes=(
+                VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
+                VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
+                VariableAxisSpec(
+                    label="Common gain scale", unit="", field_name="scales"
+                ),
+            ),
+            z=VariableZSpec(
+                field_name="stats.sums",
+                label="Joint class counts",
+                unit="",
+                dtype=np.float64,
+            ),
+        ),
+    ),
+    result_type=CZAmplitudeResult,
+    cfg_type=CZAmplitudeCfg,
+    run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+    cfg_schema_version="8.2",
+    tag="two_qubit/cz_amplitude",
+    result_builder=restore_result,
+)
+
+
 class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
     """Scan the common gain multiplier of both CZ drives for one target state."""
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[CZAmplitudeResult, CZAmplitudeCfg]] = (
-        GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    variable="sums",
-                    axes=(
-                        VariableAxisSpec.generated_arange(
-                            label="terminal_qubit2", unit=""
-                        ),
-                        VariableAxisSpec.generated_arange(
-                            label="terminal_qubit1", unit=""
-                        ),
-                        VariableAxisSpec(
-                            label="Common gain scale", unit="", field_name="scales"
-                        ),
-                    ),
-                    z=VariableZSpec(
-                        field_name="stats.sums",
-                        label="Joint class counts",
-                        unit="",
-                        dtype=np.float64,
-                    ),
-                ),
-            ),
-            result_type=CZAmplitudeResult,
-            cfg_type=CZAmplitudeCfg,
-            run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-            cfg_schema_version="8.2",
-            tag="two_qubit/cz_amplitude",
-            result_builder=restore_result,
-        )
+    RUN_SPEC: ClassVar[RunSpec[CZAmplitudeResult, CZAmplitudeCfg]] = RunSpec(
+        tag="two_qubit/cz_amplitude",
+        result_type=CZAmplitudeResult,
+        cfg_type=CZAmplitudeCfg,
+        cfg_schema_version="8.2",
+        native_v3=_NATIVE_V3,
+        labber_builder=partial(phase_labber_variables, _NATIVE_V3),
     )
 
     def run(self, config: CZAmplitudeCfg, *, context: RunContext) -> CZAmplitudeResult:

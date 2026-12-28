@@ -9,17 +9,18 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import (
-    Experiment,
+from zcu_tools.datafile import Variable
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment.axes_spec import (
     GroupedAxesSpec,
     GroupedLoadData,
-    ReadoutClassesSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.run_values import ReadoutClassesSpec
 from zcu_tools.experiment.v2.runtime import run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.populations import (
@@ -51,15 +52,22 @@ class AcStarkStats(ProductSums):
 
 
 @dataclass(frozen=True)
-class AcStarkResult:
+class AcStarkResult(BaseResult):
     """Rounded gains (a.u.), frequencies (MHz) and labelled counts.
 
     Counts sum over shots and completed rounds. Unmeasured points stay NaN.
     """
 
-    gains: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    stats: AcStarkStats
+    gains: Annotated[NDArray[np.float64], DataMeta("Stark Pulse Gain", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    stats: Annotated[
+        AcStarkStats,
+        DataMeta(
+            "Class counts",
+            dims=("Stark Pulse Gain", "Frequency", "Readout class"),
+            unit="count",
+        ),
+    ]
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -166,31 +174,47 @@ def restore_ac_stark(data: GroupedLoadData[AcStarkCfg]) -> AcStarkResult:
     )
 
 
+_NATIVE_V3 = GroupedAxesSpec(
+    variables=(
+        VariableSpec(
+            variable="counts",
+            axes=(
+                VariableAxisSpec.generated_arange(label="Population", unit="None"),
+                VariableAxisSpec(
+                    field_name="freqs", label="Frequency", unit="Hz", scale=1e6
+                ),
+                VariableAxisSpec(
+                    field_name="gains", label="Stark Pulse Gain", unit="a.u."
+                ),
+            ),
+            z=VariableZSpec("stats.sums", label="Counts", unit="shots"),
+        ),
+    ),
+    run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+    result_type=AcStarkResult,
+    cfg_type=AcStarkCfg,
+    cfg_schema_version="4.0",
+    tag="singleshot/ac_stark",
+    result_builder=restore_ac_stark,
+)
+
+
+def _labber_variables(result: AcStarkResult) -> Mapping[str, Variable]:
+    # Labber uses numeric class indices, not the Native string coordinate.
+    (counts,) = _NATIVE_V3.variables
+    return {"counts": counts.variable_from_result(result, context=_NATIVE_V3.tag)}
+
+
 class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
     Options: ClassVar[type[AcStarkAnalyzeOptions]] = AcStarkAnalyzeOptions
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[AcStarkResult, AcStarkCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="counts",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="Population", unit="None"),
-                    VariableAxisSpec(
-                        field_name="freqs", label="Frequency", unit="Hz", scale=1e6
-                    ),
-                    VariableAxisSpec(
-                        field_name="gains", label="Stark Pulse Gain", unit="a.u."
-                    ),
-                ),
-                z=VariableZSpec("stats.sums", label="Counts", unit="shots"),
-            ),
-        ),
-        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+    RUN_SPEC: ClassVar[RunSpec[AcStarkResult, AcStarkCfg]] = RunSpec(
+        tag=_NATIVE_V3.tag,
         result_type=AcStarkResult,
         cfg_type=AcStarkCfg,
-        cfg_schema_version="4.0",
-        tag="singleshot/ac_stark",
-        result_builder=restore_ac_stark,
+        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        native_v3=_NATIVE_V3,
+        labber_builder=_labber_variables,
     )
 
     def run(

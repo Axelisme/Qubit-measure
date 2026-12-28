@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Annotated, ClassVar
@@ -8,17 +9,18 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import (
-    Experiment,
+from zcu_tools.datafile import Variable
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment.axes_spec import (
     GroupedAxesSpec,
     GroupedLoadData,
-    ReadoutClassesSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
+from zcu_tools.experiment.run_values import ReadoutClassesSpec
 from zcu_tools.experiment.v2.runtime import run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.populations import (
@@ -41,6 +43,7 @@ from zcu_lab.v2.support import live_errorbar
 
 BRANCH_LABELS = ("Before reset", "Reset only", "Reset + Rabi")
 BRANCH_COUNT = len(BRANCH_LABELS)
+_RESET_STATES = tuple(range(BRANCH_COUNT))
 _CLASS_COLORS = ("tab:blue", "tab:red", "tab:green")
 
 
@@ -51,14 +54,24 @@ class ResetCheckStats(ProductSums):
 
 
 @dataclass(frozen=True)
-class ResetCheckResult:
+class ResetCheckResult(BaseResult):
     """Rounded gains (a.u.) and labelled counts for the three branches.
 
     Branches are independent preparations, not paired shot trajectories.
     """
 
-    gains: NDArray[np.float64]
-    stats: ResetCheckStats
+    gains: Annotated[NDArray[np.float64], DataMeta("Gain", unit="a.u.")]
+    stats: Annotated[
+        ResetCheckStats,
+        DataMeta(
+            "Class counts", dims=("Gain", "Reset State", "Readout class"), unit="count"
+        ),
+    ]
+    reset_states: Annotated[tuple[int, ...], DataMeta("Reset State")] = _RESET_STATES
+
+    def __post_init__(self) -> None:
+        if self.reset_states != _RESET_STATES:
+            raise ValueError("Reset State must be (0, 1, 2) in branch order")
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -151,36 +164,48 @@ def restore_reset_check(data: GroupedLoadData[ResetCheckCfg]) -> ResetCheckResul
     return ResetCheckResult(counts.axes[-1], ResetCheckStats(counts.z, classes=classes))
 
 
+_NATIVE_V3 = GroupedAxesSpec(
+    variables=(
+        VariableSpec(
+            variable="counts",
+            axes=(
+                VariableAxisSpec.generated_arange(label="Population", unit="None"),
+                VariableAxisSpec(
+                    values=_RESET_STATES,
+                    label="Reset State",
+                    unit="None",
+                    dtype=np.int64,
+                ),
+                VariableAxisSpec(field_name="gains", label="Gain", unit="a.u."),
+            ),
+            z=VariableZSpec("stats.sums", label="Class counts", unit="count"),
+        ),
+    ),
+    run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+    result_type=ResetCheckResult,
+    cfg_type=ResetCheckCfg,
+    cfg_schema_version="4.0",
+    tag="singleshot/reset_check",
+    result_builder=restore_reset_check,
+)
+
+
+def _labber_variables(result: ResetCheckResult) -> Mapping[str, Variable]:
+    # Labber uses numeric class indices, not the Native string coordinate.
+    (counts,) = _NATIVE_V3.variables
+    return {"counts": counts.variable_from_result(result, context=_NATIVE_V3.tag)}
+
+
 class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
     Options: ClassVar[type[ResetCheckAnalyzeOptions]] = ResetCheckAnalyzeOptions
 
-    AXES_SPEC: ClassVar[GroupedAxesSpec[ResetCheckResult, ResetCheckCfg]] = (
-        GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    variable="counts",
-                    axes=(
-                        VariableAxisSpec.generated_arange(
-                            label="Population", unit="None"
-                        ),
-                        VariableAxisSpec(
-                            values=tuple(range(BRANCH_COUNT)),
-                            label="Reset State",
-                            unit="None",
-                            dtype=np.int64,
-                        ),
-                        VariableAxisSpec(field_name="gains", label="Gain", unit="a.u."),
-                    ),
-                    z=VariableZSpec("stats.sums", label="Class counts", unit="count"),
-                ),
-            ),
-            run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-            result_type=ResetCheckResult,
-            cfg_type=ResetCheckCfg,
-            cfg_schema_version="4.0",
-            tag="singleshot/reset_check",
-            result_builder=restore_reset_check,
-        )
+    RUN_SPEC: ClassVar[RunSpec[ResetCheckResult, ResetCheckCfg]] = RunSpec(
+        tag=_NATIVE_V3.tag,
+        result_type=ResetCheckResult,
+        cfg_type=ResetCheckCfg,
+        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        native_v3=_NATIVE_V3,
+        labber_builder=_labber_variables,
     )
 
     def run(

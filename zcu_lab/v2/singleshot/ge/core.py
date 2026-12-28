@@ -24,7 +24,8 @@ from zcu_tools.cfg_model import (
     FieldMeta,
     LinearClassifier,
 )
-from zcu_tools.experiment import AxesSpec, Experiment, RunRecord
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunRecord, RunSpec
+from zcu_tools.experiment.axes_spec import AxesSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.utils.single_shot.ge import (
     GEFit,
@@ -39,6 +40,7 @@ from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, PulseReadout, Reset, TimelineBuilder
 
+from zcu_lab.v2.singleshot._calibration_labber import raw_iq_labber_variables
 from zcu_lab.v2.support.singleshot.classification_plot import (
     plot_ge_classified_iq,
     plot_linear_classified_iq,
@@ -51,13 +53,25 @@ from zcu_lab.v2.support.singleshot.ge_diagnostic import (
 )
 from zcu_lab.v2.support.singleshot.util import ge_signals_by_state, raw_shots_to_signal
 
+_PREPARED_STATES = (0, 1)
+
 
 @dataclass(frozen=True)
-class GE_Result:
-    """Raw IQ rows in fixed probe-off/on acquisition order."""
+class GE_Result(BaseResult):
+    """Raw IQ rows in fixed probe-off/on acquisition order, including missing shots."""
 
-    signals: NDArray[np.complex128]
-    shot_indices: NDArray[np.int64]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("Signal", dims=("Prepared State", "Shot Index"), unit="a.u."),
+    ]
+    shot_indices: Annotated[NDArray[np.int64], DataMeta("Shot Index")]
+    prepared_states: Annotated[tuple[int, ...], DataMeta("Prepared State")] = (
+        _PREPARED_STATES
+    )
+
+    def __post_init__(self) -> None:
+        if self.prepared_states != _PREPARED_STATES:
+            raise ValueError("Prepared State must be (0, 1) for probe off/on")
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -275,25 +289,32 @@ class GE_Cfg(ConfigBase):
     ]
 
 
+_NATIVE_V3 = AxesSpec(
+    axes=(
+        AxesSpec.Axis("shot_indices", label="Shot Index", unit="None", dtype=np.int64),
+        AxesSpec.Axis(
+            values=_PREPARED_STATES, label="Prepared State", unit="None", dtype=np.int64
+        ),
+    ),
+    z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    result_type=GE_Result,
+    cfg_type=GE_Cfg,
+    cfg_schema_version="4.0",
+    tag="singleshot/ge",
+)
+
+
 class GE_Exp(Experiment[GE_Result, GE_Cfg]):
     Options: ClassVar[type[GEAnalyzeOptions]] = GEAnalyzeOptions
     PostOptions: ClassVar[type[GEPostAnalyzeOptions]] = GEPostAnalyzeOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[GE_Result, GE_Cfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis(
-                "shot_indices", label="Shot Index", unit="None", dtype=np.int64
-            ),
-            AxesSpec.Axis(
-                values=(0, 1), label="Prepared State", unit="None", dtype=np.int64
-            ),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    RUN_SPEC: ClassVar[RunSpec[GE_Result, GE_Cfg]] = RunSpec(
+        tag=_NATIVE_V3.tag,
         result_type=GE_Result,
         cfg_type=GE_Cfg,
-        # ADR-0063: Removing persisted initial_delay requires a new cfg major.
-        cfg_schema_version="4.0",
-        tag="singleshot/ge",
+        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        native_v3=_NATIVE_V3,
+        labber_builder=raw_iq_labber_variables,
     )
 
     def run(self, config: GE_Cfg, *, context: RunContext) -> GE_Result:
