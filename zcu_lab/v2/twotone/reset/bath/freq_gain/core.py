@@ -10,7 +10,7 @@ from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from qick.asm_v2 import QickSweep1D
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -36,12 +36,29 @@ _COLOR_LABEL = "Opposite-phase IQ contrast (a.u.²)"
 
 
 @dataclass(frozen=True)
-class FreqGainResult:
+class FreqGainResult(BaseResult):
     """Mean IQ (phase, gain, frequency); phases are offsets in degrees, freqs in MHz."""
 
-    gains: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    gains: Annotated[NDArray[np.float64], DataMeta("Cavity drive Gain", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Cavity Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta(
+            "Signal",
+            dims=("Pi2 Phase", "Cavity drive Gain", "Cavity Frequency"),
+            unit="a.u.",
+        ),
+    ]
+    phase_offsets: Annotated[tuple[float, ...], DataMeta("Pi2 Phase", unit="deg")] = (
+        0.0,
+        90.0,
+        180.0,
+        270.0,
+    )
+
+    def __post_init__(self) -> None:
+        if self.phase_offsets != (0.0, 90.0, 180.0, 270.0):
+            raise ValueError("Unexpected tomography phase offsets")
 
 
 @pydantic_dataclass(frozen=True)
@@ -141,30 +158,37 @@ class FreqGainCfg(ConfigBase):
 class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
     Options: ClassVar[type[FreqGainAnalyzeOptions]] = FreqGainAnalyzeOptions
 
-    AXES_SPEC: ClassVar[AxesSpec[FreqGainResult, FreqGainCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis(
-                "freqs",
-                label="Cavity Frequency",
-                unit="Hz",
-                scale=1e6,
-                dtype=np.float64,
-            ),
-            AxesSpec.Axis(
-                "gains", label="Cavity drive Gain", unit="a.u.", dtype=np.float64
-            ),
-            AxesSpec.Axis(
-                values=(0.0, 90.0, 180.0, 270.0),
-                label="Pi2 Phase",
-                unit="deg",
-                dtype=np.float64,
-            ),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    RUN_SPEC: ClassVar[RunSpec[FreqGainResult, FreqGainCfg]] = RunSpec(
+        tag="twotone/reset/bath/freq_gain",
         result_type=FreqGainResult,
         cfg_type=FreqGainCfg,
         cfg_schema_version="3.0",
-        tag="twotone/reset/bath/freq_gain",
+        labber_variables=("Signal",),
+        native_v3=AxesSpec(
+            axes=(
+                AxesSpec.Axis(
+                    "freqs",
+                    label="Cavity Frequency",
+                    unit="Hz",
+                    scale=1e6,
+                    dtype=np.float64,
+                ),
+                AxesSpec.Axis(
+                    "gains", label="Cavity drive Gain", unit="a.u.", dtype=np.float64
+                ),
+                AxesSpec.Axis(
+                    values=(0.0, 90.0, 180.0, 270.0),
+                    label="Pi2 Phase",
+                    unit="deg",
+                    dtype=np.float64,
+                ),
+            ),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+            result_type=FreqGainResult,
+            cfg_type=FreqGainCfg,
+            cfg_schema_version="3.0",
+            tag="twotone/reset/bath/freq_gain",
+        ),
     )
 
     def run(

@@ -2065,16 +2065,16 @@ exp_cfg = {
     "relax_delay": 10.5,  # us
     # "relax_delay": 3 * md.t1,  # us
 }
-cfg = make_cfg(exp_cfg, ze.twotone.reset.bath.freq.core.FreqGainCfg, env, overrides={'reps': 1000, 'rounds': 100})
+cfg = make_cfg(exp_cfg, ze.twotone.reset.bath.FreqGainCfg, env, overrides={'reps': 1000, 'rounds': 100})
 
-bathreset_freq_exp = nb_adapter(ze.twotone.reset.bath.freq.core.FreqGainExp())
+bathreset_freq_exp = nb_adapter(ze.twotone.reset.bath.FreqGainExp())
 _ = bathreset_freq_exp.run(cfg)
 ```
 
 ```python .noeval
 %matplotlib inline
 
-bathreset_freq_analysis = bathreset_freq_exp.analyze(ze.twotone.reset.bath.freq.core.FreqGainExp.Options(smooth=1))
+bathreset_freq_analysis = bathreset_freq_exp.analyze(ze.twotone.reset.bath.FreqGainExp.Options(smooth=1))
 md.bathreset_gain = bathreset_freq_analysis.result.gain
 md.bathreset_freq = bathreset_freq_analysis.result.freq
 fig = bathreset_freq_analysis.figures["fit"]

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, ClassVar
 
 import numpy as np
@@ -13,9 +14,12 @@ from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -27,18 +31,22 @@ from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    IQ,
     Pulse,
     PulseReset,
     Readout,
     Reset,
     SweepCfg,
     TimelineBuilder,
-    shot_sums,
-    split_sums,
 )
+from zcu_tools.program.v2.read_axes import IQStats, product_sums
 
 from zcu_lab.v2.support import live_errorbar
+from zcu_lab.v2.twotone.reset._iq import (
+    ResetStats,
+    average_without_sums,
+    reset_labber_signal,
+    reset_mean,
+)
 from zcu_lab.v2.twotone.reset._projection import principal_iq_direction
 from zcu_lab.v2.twotone.reset.flux._diagnostics import (
     flux_ratio_sem,
@@ -47,7 +55,7 @@ from zcu_lab.v2.twotone.reset.flux._diagnostics import (
 
 
 @dataclass(frozen=True)
-class LengthResult:
+class LengthResult(BaseResult):
     """Quantized lengths (us) and complex IQ shaped (before_pi, after_pi, length).
 
     Both pi switch dimensions are ordered off, then on.
@@ -55,10 +63,36 @@ class LengthResult:
     Unacquired values remain NaN.
     """
 
-    lengths: NDArray[np.float64]
-    signals: NDArray[np.complex128]
-    # Per branch and point: [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]; None in mean-only files.
-    iq_moments: NDArray[np.float64] | None = None
+    lengths: Annotated[NDArray[np.float64], DataMeta("Flux reset length", unit="us")]
+    stats: Annotated[
+        ResetStats | None,
+        DataMeta(
+            "IQ sums", dims=("Before reset pi", "After reset pi", "Flux reset length")
+        ),
+    ] = None
+    average: Annotated[
+        NDArray[np.complex128] | None,
+        DataMeta(
+            "Average IQ",
+            dims=("Before reset pi", "After reset pi", "Flux reset length"),
+            unit="a.u.",
+        ),
+    ] = None
+    before_pi: Annotated[tuple[int, ...], DataMeta("Before reset pi")] = (0, 1)
+    after_pi: Annotated[tuple[int, ...], DataMeta("After reset pi")] = (0, 1)
+
+    def __post_init__(self) -> None:
+        if self.before_pi != (0, 1):
+            raise ValueError("Unexpected Before reset pi coordinates")
+        if self.after_pi != (0, 1):
+            raise ValueError("Unexpected After reset pi coordinates")
+        if self.stats is None or self.average is not None:
+            reset_mean(self.stats, self.average)
+
+    @property
+    def signals(self) -> NDArray[np.complex128]:
+        """Mean complex IQ on the scan grid, including average-only points."""
+        return reset_mean(self.stats, self.average)
 
 
 @pydantic_dataclass(frozen=True)
@@ -183,7 +217,7 @@ def _restore(data: GroupedLoadData[LengthCfg]) -> LengthResult:
     mean = data.variable("data")
     moments = data.variables.get(DataVariable("iq_moments"))
     if moments is None:
-        return LengthResult(mean.axes[0], mean.z)
+        return LengthResult(mean.axes[0], average=mean.z)
     if not np.array_equal(moments.axes[0], _MOMENT_COLUMNS) or not all(
         np.array_equal(old, new)
         for old, new in zip(mean.axes, moments.axes[1:], strict=True)
@@ -191,38 +225,45 @@ def _restore(data: GroupedLoadData[LengthCfg]) -> LengthResult:
         raise ValueError(
             "iq_moments axes do not match the stored IQ grid and moment columns"
         )
-    return LengthResult(mean.axes[0], mean.z, moments.z)
+    stats = ResetStats(moments.z)
+    return LengthResult(mean.axes[0], stats, average_without_sums(stats, mean.z))
+
+
+_NATIVE_V3 = GroupedAxesSpec(
+    variables=(
+        VariableSpec(
+            "data",
+            _MEAN_AXES,
+            VariableZSpec("average", label="Signal", unit="a.u.", dtype=np.complex128),
+        ),
+        VariableSpec(
+            "iq_moments",
+            (
+                VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
+                *_MEAN_AXES,
+            ),
+            VariableZSpec("stats.sums", label="IQ moments", unit=""),
+            required=False,
+        ),
+    ),
+    result_type=LengthResult,
+    cfg_type=LengthCfg,
+    cfg_schema_version="3.0",
+    tag="twotone/reset/flux/length",
+    result_builder=_restore,
+)
 
 
 class LengthExp(Experiment[LengthResult, LengthCfg]):
     Options: ClassVar[type[LengthAnalyzeOptions]] = LengthAnalyzeOptions
 
-    # ADR-0063: preserve historical data axes and export only the mean IQ to Labber.
-    AXES_SPEC: ClassVar[GroupedAxesSpec[LengthResult, LengthCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                "data",
-                _MEAN_AXES,
-                VariableZSpec(
-                    "signals", label="Signal", unit="a.u.", dtype=np.complex128
-                ),
-            ),
-            VariableSpec(
-                "iq_moments",
-                (
-                    VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                    *_MEAN_AXES,
-                ),
-                VariableZSpec("iq_moments", label="IQ moments", unit=""),
-                required=False,
-            ),
-        ),
+    RUN_SPEC: ClassVar[RunSpec[LengthResult, LengthCfg]] = RunSpec(
+        tag="twotone/reset/flux/length",
         result_type=LengthResult,
         cfg_type=LengthCfg,
         cfg_schema_version="3.0",
-        tag="twotone/reset/flux/length",
-        result_builder=_restore,
-        labber_variables=("data",),
+        native_v3=_NATIVE_V3,
+        labber_builder=partial(reset_labber_signal, _NATIVE_V3.variables[0]),
     )
 
     def run(self, cfg: LengthCfg, *, context: RunContext) -> LengthResult:
@@ -257,52 +298,51 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         @plots.on_plot_thread
         def update(moments: NDArray[np.float64]) -> tuple[Artist, ...]:
             """Show branch means and shot SEM on the same reference axis."""
-            signals = split_sums(moments)[1]
+            signals = IQStats(moments).mean
             direction = principal_iq_direction(signals[0, 0])
             projected = direction[0] * signals.real + direction[1] * signals.imag
             sem = iq_shot_sem(moments, direction=direction)
             return viewer.set(lengths, projected.reshape(4, -1), sem.reshape(4, -1))
 
         fig.show()
+
+        builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
+        builder.add_loop("before_pi", 2)
+        builder.add_loop("after_pi", 2)
+        length = builder.add_sweep("length", cfg.length)
+        if cfg.reset is not None:
+            builder.emit(Reset("reset", cfg.reset))
+        # Keep the selected pi duration; the off case must not gain idle time.
+        builder.delay_by_timeline()
+        with (
+            builder.branch(by="before_pi", align_timeline=False) as cases,
+            cases.case(1),
+        ):
+            builder.emit(Pulse("pi_pulse", cfg.pi_pulse))
+        builder.delay_by_timeline()
+        builder.emit(PulseReset("tested_reset", cfg.tested_reset, length=length))
+        builder.delay_by_timeline()
+        with (
+            builder.branch(by="after_pi", align_timeline=False) as cases,
+            cases.case(1),
+        ):
+            builder.emit(Pulse("pi_pulse", cfg.pi_pulse))
+        builder.delay_by_timeline()
+        builder.emit(Readout("readout", cfg.readout))
+        program = builder.build()
+        reducer = product_sums(program, ResetStats.axes)
+
         buffer = SignalBuffer(
-            (2, 2, len(lengths), len(_MOMENT_COLUMNS)),
+            (2, 2, len(lengths), *reducer.feature_shape),
             dtype=np.float64,
             on_update=update,
         )
 
         # 2. Compare before/after-pi responses at each hold length to isolate the reset contrast.
         with Schedule(buffer, scope=context.scope) as sched:
-            builder = TimelineBuilder(
-                soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
-            )
-            builder.add_loop("before_pi", 2)
-            builder.add_loop("after_pi", 2)
-            length = builder.add_sweep("length", cfg.length)
-            if cfg.reset is not None:
-                builder.emit(Reset("reset", cfg.reset))
-            # Keep the selected pi duration; the off case must not gain idle time.
-            builder.delay_by_timeline()
-            with (
-                builder.branch(by="before_pi", align_timeline=False) as cases,
-                cases.case(1),
-            ):
-                builder.emit(Pulse("pi_pulse", cfg.pi_pulse))
-            builder.delay_by_timeline()
-            builder.emit(PulseReset("tested_reset", cfg.tested_reset, length=length))
-            builder.delay_by_timeline()
-            with (
-                builder.branch(by="after_pi", align_timeline=False) as cases,
-                cases.case(1),
-            ):
-                builder.emit(Pulse("pi_pulse", cfg.pi_pulse))
-            builder.delay_by_timeline()
-            builder.emit(Readout("readout", cfg.readout))
-            program = builder.build()
-            reducer = shot_sums(program, (IQ("readout", offset_corrected=True),))
             run_acquire_reduced(sched, program, soc, reducer=reducer, rounds=cfg.rounds)
 
-        moments = buffer.array
-        return LengthResult(lengths, split_sums(moments)[1], moments)
+        return LengthResult(lengths, ResetStats(buffer.array))
 
     def analyze(
         self,
@@ -398,8 +438,8 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         ):
             errors = (
                 np.full(values.shape, np.nan)
-                if result.iq_moments is None
-                else iq_shot_sem(result.iq_moments, direction=direction)
+                if result.stats is None
+                else iq_shot_sem(result.stats.readout.sums, direction=direction)
             )
             for label, trace, err in zip(
                 _BRANCH_LABELS,
@@ -416,8 +456,8 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
 
         ratio_sem = (
             None
-            if result.iq_moments is None
-            else flux_ratio_sem(signals, result.iq_moments, ratio)
+            if result.stats is None
+            else flux_ratio_sem(signals, result.stats.readout.sums, ratio)
         )
         plot_flux_ratio_residual(
             (ratio_ax, residual_ax), lengths, ratio, residual, ratio_sem, selected_index

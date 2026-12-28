@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import partial
 from typing import Annotated, ClassVar
 
 import numpy as np
@@ -12,9 +13,12 @@ from zcu_tools.analysis.shot_uncertainty import iq_shot_sem, propagated_iq_shot_
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
     Experiment,
     GroupedAxesSpec,
     GroupedLoadData,
+    RunSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
@@ -26,7 +30,6 @@ from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
-    IQ,
     BathReset,
     Pulse,
     Readout,
@@ -34,22 +37,47 @@ from zcu_tools.program.v2 import (
     SweepCfg,
     TimelineBuilder,
     TimelineProgramV2,
-    shot_sums,
-    split_sums,
 )
+from zcu_tools.program.v2.read_axes import IQ, IQStats, product_sums
 
 from zcu_lab.v2.support import live_errorbar
+from zcu_lab.v2.twotone.reset._iq import (
+    ResetStats,
+    average_without_sums,
+    reset_labber_signal,
+    reset_mean,
+)
 from zcu_lab.v2.twotone.reset._projection import principal_iq_direction
+
+_PHASES = (0.0, 90.0, 180.0, 270.0)
 
 
 @dataclass(frozen=True)
-class LengthResult:
+class LengthResult(BaseResult):
     """Qubit-tone lengths in us and mean IQ (length, absolute pi/2 phase in degrees)."""
 
-    lengths: NDArray[np.float64]
-    signals: NDArray[np.complex128]
-    # [N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²] per duration and phase.
-    iq_moments: NDArray[np.float64] | None = None
+    lengths: Annotated[NDArray[np.float64], DataMeta("Length", unit="us")]
+    stats: Annotated[
+        ResetStats | None, DataMeta("IQ sums", dims=("Length", "Pi2 Phase"))
+    ] = None
+    average: Annotated[
+        NDArray[np.complex128] | None,
+        DataMeta("Average IQ", dims=("Length", "Pi2 Phase"), unit="a.u."),
+    ] = None
+    phase_coordinates: Annotated[
+        tuple[float, ...], DataMeta("Pi2 Phase", unit="deg")
+    ] = _PHASES
+
+    def __post_init__(self) -> None:
+        if self.phase_coordinates != _PHASES:
+            raise ValueError("Unexpected Pi2 Phase coordinates")
+        if self.stats is None or self.average is not None:
+            reset_mean(self.stats, self.average)
+
+    @property
+    def signals(self) -> NDArray[np.complex128]:
+        """Mean complex IQ on the scan grid, including average-only points."""
+        return reset_mean(self.stats, self.average)
 
 
 def bathreset_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]:
@@ -150,7 +178,6 @@ class LengthCfg(ConfigBase):
     ]
 
 
-_PHASES = (0.0, 90.0, 180.0, 270.0)
 _MOMENT_COLUMNS = (0, 1, 2, 3, 4, 5)
 _MEAN_AXES = (
     VariableAxisSpec(values=_PHASES, label="Pi2 Phase", unit="deg", dtype=np.float64),
@@ -168,13 +195,14 @@ def _restore(data: GroupedLoadData[LengthCfg]) -> LengthResult:
     mean = data.variable("data")
     moments = data.variables.get(DataVariable("iq_moments"))
     if moments is None:
-        return LengthResult(mean.axes[1], mean.z)
+        return LengthResult(mean.axes[1], average=mean.z)
     if not np.array_equal(moments.axes[0], _MOMENT_COLUMNS) or not all(
         np.array_equal(one, other)
         for one, other in zip(mean.axes, moments.axes[1:], strict=True)
     ):
         raise ValueError("iq_moments axes do not match the IQ duration and phase grid")
-    return LengthResult(mean.axes[1], mean.z, moments.z)
+    stats = ResetStats(moments.z)
+    return LengthResult(mean.axes[1], stats, average_without_sums(stats, mean.z))
 
 
 def _combine_outer_rounds(
@@ -186,7 +214,8 @@ def _combine_outer_rounds(
     stopped inner acquisition can leave a partial slot; its mean still gets
     one outer vote, so pooled SEM would describe a different estimator.
     """
-    counts, means = split_sums(outer_moments)
+    iq = IQStats(outer_moments)
+    counts, means = iq.count, iq.mean
     present = np.isfinite(means)
     count = present.sum(axis=0)
     avg = np.full(means.shape[1:], np.nan + 1j * np.nan, dtype=np.complex128)
@@ -196,33 +225,39 @@ def _combine_outer_rounds(
     return avg, np.where(poolable[..., None], np.nansum(outer_moments, axis=0), np.nan)
 
 
-class LengthExp(Experiment[LengthResult, LengthCfg]):
-    # ADR-0063: retain the original phase-resolved data and Labber log.
-    AXES_SPEC: ClassVar[GroupedAxesSpec[LengthResult, LengthCfg]] = GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                "data",
-                _MEAN_AXES,
-                VariableZSpec(
-                    "signals", label="Signal", unit="a.u.", dtype=np.complex128
-                ),
-            ),
-            VariableSpec(
-                "iq_moments",
-                (
-                    VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                    *_MEAN_AXES,
-                ),
-                VariableZSpec("iq_moments", label="IQ moments", unit=""),
-                required=False,
-            ),
+_NATIVE_V3 = GroupedAxesSpec(
+    variables=(
+        VariableSpec(
+            "data",
+            _MEAN_AXES,
+            VariableZSpec("average", label="Signal", unit="a.u.", dtype=np.complex128),
         ),
+        VariableSpec(
+            "iq_moments",
+            (
+                VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
+                *_MEAN_AXES,
+            ),
+            VariableZSpec("stats.sums", label="IQ moments", unit=""),
+            required=False,
+        ),
+    ),
+    result_type=LengthResult,
+    cfg_type=LengthCfg,
+    cfg_schema_version="3.0",
+    tag="twotone/reset/bath/length",
+    result_builder=_restore,
+)
+
+
+class LengthExp(Experiment[LengthResult, LengthCfg]):
+    RUN_SPEC: ClassVar[RunSpec[LengthResult, LengthCfg]] = RunSpec(
+        tag="twotone/reset/bath/length",
         result_type=LengthResult,
         cfg_type=LengthCfg,
         cfg_schema_version="3.0",
-        tag="twotone/reset/bath/length",
-        result_builder=_restore,
-        labber_variables=("data",),
+        native_v3=_NATIVE_V3,
+        labber_builder=partial(reset_labber_signal, _NATIVE_V3.variables[0]),
     )
 
     def run(
@@ -301,7 +336,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
 
         fig.show()
         buffer = SignalBuffer(
-            (rounds, len(lengths), len(_PHASES), len(_MOMENT_COLUMNS)),
+            (rounds, len(lengths), len(_PHASES), IQ.Q2 + 1),
             dtype=np.float64,
             on_update=update,
         )
@@ -334,15 +369,14 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                         program = builder.build()
                         prog_cache[length] = program
 
-                        reducers[length] = shot_sums(
-                            program, (IQ("readout", offset_corrected=True),)
-                        )
+                        reducers[length] = product_sums(program, ResetStats.axes)
 
                     run_acquire_reduced(
                         step, program, soc, reducer=reducers[length], rounds=cfg.rounds
                     )
         signals, moments = _combine_outer_rounds(buffer.array)
-        return LengthResult(lengths, signals, moments)
+        stats = ResetStats(moments)
+        return LengthResult(lengths, stats, average_without_sums(stats, signals))
 
     def analyze(
         self,
@@ -372,8 +406,8 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         fig.suptitle(_TITLE)
         contrast_sem = (
             None
-            if result.iq_moments is None
-            else _contrast_sem(signals, result.iq_moments)
+            if result.stats is None
+            else _contrast_sem(signals, result.stats.readout.sums)
         )
         contrast_ax.errorbar(
             lens, real_signals, yerr=contrast_sem, fmt=".-", markersize=5
@@ -386,8 +420,8 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         ):
             sem = (
                 np.full(values.shape, np.nan)
-                if result.iq_moments is None
-                else iq_shot_sem(result.iq_moments, direction=direction)
+                if result.stats is None
+                else iq_shot_sem(result.stats.readout.sums, direction=direction)
             )
             for phase, means, errors in zip(_PHASES, values.T, sem.T, strict=True):
                 ax.errorbar(

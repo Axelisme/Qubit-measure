@@ -103,7 +103,7 @@ def _summary_lines(source: RunRecord[FreqGainCfg, FreqGainResult]) -> tuple[str,
 
 
 DEFINITION = Adapter(
-    spec=FreqGainExp.AXES_SPEC,
+    spec=FreqGainExp.RUN_SPEC,
     make_form=_BathFreqGain_make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

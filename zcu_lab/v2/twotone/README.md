@@ -21,6 +21,7 @@
 | Single-tone | [Freq](reset/single_tone/freq/guide.md)、[Length](reset/single_tone/length/guide.md) |
 | Dual-tone | [Freq](reset/dual_tone/freq/guide.md)、[Power](reset/dual_tone/power/guide.md)、[Length](reset/dual_tone/length/guide.md) |
 | Bath | [Freq/gain](reset/bath/freq_gain/guide.md)、[Length](reset/bath/length/guide.md)、[Phase](reset/bath/phase/guide.md) |
+| Flux | [Gain](reset/flux/gain/guide.md)、[Length](reset/flux/length/guide.md) |
 | 驗證 | [Rabi check](reset/rabi_check/guide.md)、[Singleshot reset check](../singleshot/reset_check/guide.md) |
 
 Singleshot 的初態、joint fit 與校準條件見 [Singleshot 初態](../singleshot/README.md#singleshot-initial-state)
@@ -111,8 +112,9 @@ ADC window 設為 `best_ro_length`。Waveform length 比 ADC window 長 0.03 µs
 Grouped CPMG variables 是 lengths／signals，axes 是 Time Index、Number of Pi，lengths 在盤上為 s、記憶體為 us。
 RO auto-optimize variables 是 readout_freq／readout_gain／readout_length／snr。
 
-Bath reset freq-gain 的四點 pi/2 tomography phase 是第三 sweep axis，shape 為 `(4, Ngain, Nfreq)`。
-Length 的 phase 是第二 axis，shape 為 `(Nlength, 4)`。
+Bath reset freq/gain 的平均 IQ 軸序是 `(π/2 相位偏移, gain, frequency)`，相位是對 cfg 中 π/2 相位的四個相對偏移。Bath length 的軸序是 `(length, π/2 相位)`，四個相位為絕對角度。Bath phase 保存量化後的絕對相位掃描。
+Flux gain/length 依 `(reset 前 π, reset 後 π, 掃描點)` 排列，兩條開關都依未施加、施加排序。Rabi check 依 `(reset 對照分支, gain)` 排列。
+Bath freq/gain 仍只取平均。其他五個入口將同發 IQ 總和存為具名統計，從總和求平均；舊檔或 Bath length 早停點只有平均時，不補造矩。各入口的欄位及舊檔處理見 [Reset 存檔格式變更](../../../docs/storage-format-history/2026-12-29-reset-bath-flux-native-v4.md)。
 
 ## T1 格點
 
