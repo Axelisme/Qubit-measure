@@ -11,7 +11,7 @@ from matplotlib.image import NonUniformImage
 from matplotlib.ticker import MaxNLocator, ScalarFormatter
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -59,12 +59,15 @@ def _set_contrast_map(
 
 
 @dataclass(frozen=True)
-class PowerResult:
+class PowerResult(BaseResult):
     """Drive gains, frequencies in MHz, and mean IQ shaped (Ngain, Nfreq)."""
 
-    gains: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    gains: Annotated[NDArray[np.float64], DataMeta("Power", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Power", "Frequency"), unit="a.u."),
+    ]
 
 
 class PowerCfg(ConfigBase):
@@ -127,16 +130,23 @@ class PowerCfg(ConfigBase):
 
 class PowerExp(Experiment[PowerResult, PowerCfg]):
     # inner freqs stores MHz on disk (disk Hz) -> scale=1e6; outer gains -> IDENTITY
-    AXES_SPEC: ClassVar[AxesSpec[PowerResult, PowerCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-            AxesSpec.Axis("gains", label="Power", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[PowerResult, PowerCfg]] = RunSpec(
+        tag="twotone/power_dep",
         result_type=PowerResult,
         cfg_type=PowerCfg,
         cfg_schema_version="3.0",
-        tag="twotone/power_dep",
+        labber_variables=("data",),
+        native_v3=AxesSpec(
+            axes=(
+                AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
+                AxesSpec.Axis("gains", label="Power", unit="a.u."),
+            ),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+            result_type=PowerResult,
+            cfg_type=PowerCfg,
+            cfg_schema_version="3.0",
+            tag="twotone/power_dep",
+        ),
     )
 
     def run(

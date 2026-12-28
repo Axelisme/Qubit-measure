@@ -134,7 +134,7 @@ async def acquire_frequency_scan(
         partial(run_freq, retry=settings.qf_acquire_retry),
         cfg,
         name="frequency",
-        output=NativeOutput(filename=scan.file, spec=FreqExp.AXES_SPEC),
+        output=NativeOutput(filename=scan.file, spec=FreqExp.RUN_SPEC),
     )
     if outcome.result is None:
         return replace(

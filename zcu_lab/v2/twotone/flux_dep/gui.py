@@ -79,7 +79,7 @@ def _summary_lines(source: FluxDepRunResult) -> tuple[str, ...]:
 
 
 DEFINITION = Adapter(
-    spec=FreqFluxExp.AXES_SPEC,
+    spec=FreqFluxExp.RUN_SPEC,
     make_form=_FluxDep_make_form,
     run=_run,
     guide=Guide(markdown=Path(__file__).with_name("guide.md")),

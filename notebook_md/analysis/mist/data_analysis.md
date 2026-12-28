@@ -73,12 +73,12 @@ if "sample_f" in allows:
 
 # Dispersive shift
 
+Use the Native `data.h5` for each Dispersive, CKP, and AC Stark run. Both Native majors 3 and 4 are accepted. For historical Labber logs, see the [offline migration tools](../../../migrations/README.md).
+
 ```python
-filepath = (
-    r"../../../Database/Q12_2D[5]/Q1/Q1_dispersive_shift_gain0.050@-2.600mA_3.hdf5"
-)
+filepath = Path("path/to/two-tone-dispersive-run/data.h5")
 exp = nb_adapter(ze.twotone.dispersive.core.DispersiveExp())
-dispersive_run = exp.load(Path(filepath))
+dispersive_run = exp.load(filepath)
 dispersive_analysis = exp.analyze(ze.twotone.dispersive.core.DispersiveExp.Options())
 chi, kappa = dispersive_analysis.result.chi, dispersive_analysis.result.avg_fwhm
 fig = dispersive_analysis.figures["fit"]
@@ -90,7 +90,7 @@ fig.savefig(image_dir / "dispersive_shift.png")
 Load one canonical CKP file containing the `Initial State` axis. Replace the example path with a file saved by the current CKP experiment; the old pair of ground/excited files is not this schema.
 
 ```python
-filepath = result_dir / "data" / "ckp.hdf5"
+filepath = Path("path/to/ckp-run/data.h5")
 exp = nb_adapter(ze.twotone.ckp.core.CKP_Exp())
 ckp_run = exp.load(filepath)
 ckp_analysis = exp.analyze(None)
@@ -102,12 +102,10 @@ fig.savefig(image_dir / "dispersive_shift.png")
 # AC stark shift
 
 ```python
-filepath = (
-    r"../../../Database/Q12_2D[6]/Q1/2026/01/Data_0131/Q1_ac_stark@1.800mA_1.hdf5"
-)
+filepath = Path("path/to/two-tone-ac-stark-run/data.h5")
 
 exp = nb_adapter(ze.twotone.ac_stark.core.AcStarkExp())
-ac_stark_run = exp.load(Path(filepath))
+ac_stark_run = exp.load(filepath)
 ac_stark_analysis = exp.analyze(
     ze.twotone.ac_stark.core.AcStarkExp.Options(chi=chi, kappa=kappa, cutoff=0.1)
 )

@@ -12,7 +12,14 @@ from numpy.typing import NDArray
 from pydantic import Field
 from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, config
+from zcu_tools.experiment import (
+    AxesSpec,
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunSpec,
+    config,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
@@ -37,12 +44,15 @@ from zcu_lab.v2.support.resonance import get_resonance_freq
 
 
 @dataclass(frozen=True)
-class AcStarkResult:
+class AcStarkResult(BaseResult):
     """Stark gains, probe frequencies in MHz, and mean IQ shaped (Ngain, Nfreq)."""
 
-    gains: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    gains: Annotated[NDArray[np.float64], DataMeta("Stark Pulse Gain", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Stark Pulse Gain", "Frequency"), unit="a.u."),
+    ]
 
 
 @validated_dataclass(frozen=True)
@@ -158,16 +168,23 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
     Options: ClassVar[type[AcStarkAnalyzeOptions]] = AcStarkAnalyzeOptions
 
     # gains stored in a.u. -> IDENTITY; freqs stored in Hz on disk -> MHZ_TO_HZ
-    AXES_SPEC: ClassVar[AxesSpec[AcStarkResult, AcStarkCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-            AxesSpec.Axis("gains", label="Stark Pulse Gain", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[AcStarkResult, AcStarkCfg]] = RunSpec(
+        tag="twotone/ge/ac_stark",
         result_type=AcStarkResult,
         cfg_type=AcStarkCfg,
         cfg_schema_version="4.0",
-        tag="twotone/ge/ac_stark",
+        labber_variables=("data",),
+        native_v3=AxesSpec(
+            axes=(
+                AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
+                AxesSpec.Axis("gains", label="Stark Pulse Gain", unit="a.u."),
+            ),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+            result_type=AcStarkResult,
+            cfg_type=AcStarkCfg,
+            cfg_schema_version="4.0",
+            tag="twotone/ge/ac_stark",
+        ),
     )
 
     def run(

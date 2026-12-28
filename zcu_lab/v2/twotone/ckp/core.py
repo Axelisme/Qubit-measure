@@ -15,7 +15,7 @@ from zcu_tools.analysis.fitting import (
     lorfunc,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -34,18 +34,36 @@ from zcu_tools.utils.process import rotate2real
 from zcu_lab.v2.support import live_heatmap
 from zcu_lab.v2.support.resonance import get_resonance_freq
 
+_PREPARATION_STATES = (0, 1)
+
 
 @dataclass(frozen=True)
-class CKP_Result:
+class CKP_Result(BaseResult):
     """Probe frequencies in MHz and mean IQ shaped (2, Nres_freq, Nqub_freq).
 
     The fixed state axis labels nominal ground/excited preparations as 0/1,
     not independently measured state populations.
     """
 
-    res_freqs: NDArray[np.float64]
-    qub_freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    res_freqs: Annotated[
+        NDArray[np.float64], DataMeta("Resonator Frequency", unit="MHz")
+    ]
+    qub_freqs: Annotated[NDArray[np.float64], DataMeta("Qubit Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta(
+            "data",
+            dims=("Initial State", "Resonator Frequency", "Qubit Frequency"),
+            unit="a.u.",
+        ),
+    ]
+    preparation: Annotated[tuple[int, ...], DataMeta("Initial State")] = (
+        _PREPARATION_STATES
+    )
+
+    def __post_init__(self) -> None:
+        if self.preparation != _PREPARATION_STATES:
+            raise ValueError("Preparation coordinate must be (0, 1)")
 
 
 @dataclass(frozen=True)
@@ -282,31 +300,41 @@ class CKP_Cfg(ConfigBase):
 
 
 class CKP_Exp(Experiment[CKP_Result, CKP_Cfg]):
-    AXES_SPEC: ClassVar[AxesSpec[CKP_Result, CKP_Cfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis(
-                "qub_freqs",
-                label="Qubit Frequency",
-                unit="Hz",
-                scale=1e6,
-                dtype=np.float64,
-            ),
-            AxesSpec.Axis(
-                "res_freqs",
-                label="Resonator Frequency",
-                unit="Hz",
-                scale=1e6,
-                dtype=np.float64,
-            ),
-            AxesSpec.Axis(
-                values=(0, 1), label="Initial State", unit="None", dtype=np.int64
-            ),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+    RUN_SPEC: ClassVar[RunSpec[CKP_Result, CKP_Cfg]] = RunSpec(
+        tag="twotone/ge/ckp",
         result_type=CKP_Result,
         cfg_type=CKP_Cfg,
         cfg_schema_version="3.0",
-        tag="twotone/ge/ckp",
+        labber_variables=("data",),
+        native_v3=AxesSpec(
+            axes=(
+                AxesSpec.Axis(
+                    "qub_freqs",
+                    label="Qubit Frequency",
+                    unit="Hz",
+                    scale=1e6,
+                    dtype=np.float64,
+                ),
+                AxesSpec.Axis(
+                    "res_freqs",
+                    label="Resonator Frequency",
+                    unit="Hz",
+                    scale=1e6,
+                    dtype=np.float64,
+                ),
+                AxesSpec.Axis(
+                    values=_PREPARATION_STATES,
+                    label="Initial State",
+                    unit="None",
+                    dtype=np.int64,
+                ),
+            ),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
+            result_type=CKP_Result,
+            cfg_type=CKP_Cfg,
+            cfg_schema_version="3.0",
+            tag="twotone/ge/ckp",
+        ),
     )
 
     def run(

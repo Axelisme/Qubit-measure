@@ -91,13 +91,13 @@ period = selection.result.flux_period
 1e3 * mA_c, 1e3 * mA_e
 ```
 
+Choose the Native `data.h5` for each Dispersive and AC Stark run. Both Native majors 3 and 4 are accepted. For historical Labber logs, use the [offline migration tools](../../../migrations/README.md) before loading.
+
 ```python
 %matplotlib inline
-filepath = (
-    r"..\..\..\Database\Q12_2D[4]\Q4\2025\11\Data_1114\R4_dispersive@4.000mA_1.hdf5"
-)
+filepath = Path("path/to/two-tone-dispersive-run/data.h5")
 exp = nb_adapter(ze.twotone.dispersive.core.DispersiveExp())
-dispersive_run = exp.load(Path(filepath))
+dispersive_run = exp.load(filepath)
 fpts, signals = dispersive_run.result.freqs, dispersive_run.result.signals
 dispersive_analysis = exp.analyze(ze.twotone.dispersive.core.DispersiveExp.Options())
 chi, kappa = dispersive_analysis.result.chi, dispersive_analysis.result.avg_fwhm
@@ -105,12 +105,10 @@ fig = dispersive_analysis.figures["fit"]
 ```
 
 ```python
-filepath = (
-    r"..\..\..\Database\Q12_2D[4]\Q4\2025\11\Data_1114\Q4_ac_stark@4.000mA_1.hdf5"
-)
+filepath = Path("path/to/two-tone-ac-stark-run/data.h5")
 
 exp = nb_adapter(ze.twotone.ac_stark.core.AcStarkExp())
-ac_stark_run = exp.load(Path(filepath))
+ac_stark_run = exp.load(filepath)
 pdrs, fpts, signals = ac_stark_run.result.gains, ac_stark_run.result.freqs, ac_stark_run.result.signals
 ac_stark_analysis = exp.analyze(
     ze.twotone.ac_stark.core.AcStarkExp.Options(chi=chi, kappa=kappa, cutoff=0.04)

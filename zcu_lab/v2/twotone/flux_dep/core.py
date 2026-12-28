@@ -10,7 +10,14 @@ from matplotlib.ticker import MaxNLocator, ScalarFormatter
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, RunRecord
+from zcu_tools.experiment import (
+    AxesSpec,
+    BaseResult,
+    DataMeta,
+    Experiment,
+    RunRecord,
+    RunSpec,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
 from zcu_tools.experiment.v2.runtime.schedule import (
@@ -32,12 +39,15 @@ from zcu_lab.v2.support.flux_alignment import (
 
 
 @dataclass(frozen=True)
-class FreqFluxResult:
+class FreqFluxResult(BaseResult):
     """Flux-device values, frequencies in MHz, and mean IQ shaped (Nflux, Nfreq)."""
 
-    values: NDArray[np.float64]
-    freqs: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    values: Annotated[NDArray[np.float64], DataMeta("Flux device value", unit="a.u.")]
+    freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Flux device value", "Frequency"), unit="a.u."),
+    ]
 
 
 class FreqFluxCfg(ConfigBase):
@@ -128,16 +138,23 @@ class FreqFluxCfg(ConfigBase):
 
 class FreqFluxExp(Experiment[FreqFluxResult, FreqFluxCfg]):
     # inner freqs stores MHz on disk -> scale=1e6; outer values raw -> IDENTITY
-    AXES_SPEC: ClassVar[AxesSpec[FreqFluxResult, FreqFluxCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-            AxesSpec.Axis("values", label="Flux device value", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[FreqFluxResult, FreqFluxCfg]] = RunSpec(
+        tag="twotone/flux_dep/freq",
         result_type=FreqFluxResult,
         cfg_type=FreqFluxCfg,
-        tag="twotone/flux_dep/freq",
         cfg_schema_version="3.1",
+        labber_variables=("data",),
+        native_v3=AxesSpec(
+            axes=(
+                AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
+                AxesSpec.Axis("values", label="Flux device value", unit="a.u."),
+            ),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+            result_type=FreqFluxResult,
+            cfg_type=FreqFluxCfg,
+            tag="twotone/flux_dep/freq",
+            cfg_schema_version="3.1",
+        ),
     )
 
     def run(

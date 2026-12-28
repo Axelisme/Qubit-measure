@@ -12,7 +12,7 @@ from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment
+from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -35,12 +35,15 @@ from zcu_lab.v2.support import live_heatmap, live_line
 
 
 @dataclass(frozen=True)
-class AcStarkRamseyResult:
+class AcStarkRamseyResult(BaseResult):
     """Stark gains, Ramsey delays in us, and mean IQ shaped (Ngain, Nlength)."""
 
-    gains: NDArray[np.float64]
-    lengths: NDArray[np.float64]
-    signals: NDArray[np.complex128]
+    gains: Annotated[NDArray[np.float64], DataMeta("Stark Pulse Gain", unit="a.u.")]
+    lengths: Annotated[NDArray[np.float64], DataMeta("Time", unit="us")]
+    signals: Annotated[
+        NDArray[np.complex128],
+        DataMeta("data", dims=("Stark Pulse Gain", "Time"), unit="a.u."),
+    ]
 
 
 @validated_dataclass(frozen=True)
@@ -155,16 +158,23 @@ class AcStarkRamseyExp(Experiment[AcStarkRamseyResult, AcStarkRamseyCfg]):
     Options: ClassVar[type[AcStarkRamseyAnalyzeOptions]] = AcStarkRamseyAnalyzeOptions
 
     # gains stored in a.u. -> IDENTITY; lengths stored in s on disk -> US_TO_S
-    AXES_SPEC: ClassVar[AxesSpec[AcStarkRamseyResult, AcStarkRamseyCfg]] = AxesSpec(
-        axes=(
-            AxesSpec.Axis("lengths", label="Time", unit="s", scale=1e-6),
-            AxesSpec.Axis("gains", label="Stark Pulse Gain", unit="a.u."),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+    RUN_SPEC: ClassVar[RunSpec[AcStarkRamseyResult, AcStarkRamseyCfg]] = RunSpec(
+        tag="twotone/ge/ac_stark_ramsey",
         result_type=AcStarkRamseyResult,
         cfg_type=AcStarkRamseyCfg,
         cfg_schema_version="4.0",
-        tag="twotone/ge/ac_stark_ramsey",
+        labber_variables=("data",),
+        native_v3=AxesSpec(
+            axes=(
+                AxesSpec.Axis("lengths", label="Time", unit="s", scale=1e-6),
+                AxesSpec.Axis("gains", label="Stark Pulse Gain", unit="a.u."),
+            ),
+            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+            result_type=AcStarkRamseyResult,
+            cfg_type=AcStarkRamseyCfg,
+            cfg_schema_version="4.0",
+            tag="twotone/ge/ac_stark_ramsey",
+        ),
     )
 
     def run(
