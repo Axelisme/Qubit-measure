@@ -68,13 +68,18 @@ class ResetCheckAnalyzeOptions:
 
 @dataclass(frozen=True)
 class ResetCheckAnalysis:
-    """Scan-independent reset-only population diagnostics across sampled gains."""
+    """Summarize the reset-only branch at n_points finite gain samples.
 
-    reset_mean_excited_population: float
-    reset_max_excited_population: float
-    reset_max_other_population: float | None
-    worst_sample_gain: float
-    analyzed_reset_points: int
+    mean_p_e and max_p_e are the mean and maximum excited probabilities.
+    worst_gain is the drive gain at max_p_e. max_p_other is the largest
+    Other probability, or None when this readout has no Other class.
+    """
+
+    mean_p_e: float
+    max_p_e: float
+    max_p_other: float | None
+    worst_gain: float
+    n_points: int
 
 
 class ResetCheckCfg(ConfigBase):
@@ -359,11 +364,11 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
             title="Data ± shot SEM",
         )
         ax_reset = fig.axes[1]
-        ax_reset.axvline(analysis.worst_sample_gain, color="0.35", linestyle=":")
+        ax_reset.axvline(analysis.worst_gain, color="0.35", linestyle=":")
         ax_reset.set_title(
-            f"Reset only\nMean P(e) = {analysis.reset_mean_excited_population:.2%}\n"
-            f"Worst P(e) = {analysis.reset_max_excited_population:.2%} "
-            f"at {analysis.worst_sample_gain:.3g} a.u.",
+            f"Reset only\nMean P(e) = {analysis.mean_p_e:.2%}\n"
+            f"Worst P(e) = {analysis.max_p_e:.2%} "
+            f"at {analysis.worst_gain:.3g} a.u.",
             fontsize=10,
         )
         return analysis

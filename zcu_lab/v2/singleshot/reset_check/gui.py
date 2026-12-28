@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import asdict
 from pathlib import Path
 
 from zcu_tools.experiment.context import RunContext
@@ -9,6 +8,7 @@ from zcu_tools.gui.app.measure.adapter import Adapter, Analysis, AnalyzeRequest,
 from zcu_tools.plotting.plots import Plots
 
 from zcu_lab.v2.singleshot.reset_check.core import (
+    ResetCheckAnalysis,
     ResetCheckAnalyzeOptions,
     ResetCheckCfg,
     ResetCheckExp,
@@ -21,14 +21,10 @@ SsResetCheckRunResult = RunRecord[ResetCheckCfg, ResetCheckResult]
 
 def _analyze(
     req: AnalyzeRequest[SsResetCheckRunResult, None], *, plots: Plots
-) -> dict[str, float | int]:
-    result = ResetCheckExp().analyze(
+) -> ResetCheckAnalysis:
+    return ResetCheckExp().analyze(
         req.run_result, ResetCheckAnalyzeOptions(), plots=plots
     )
-    summary = asdict(result)
-    if result.reset_max_other_population is None:
-        del summary["reset_max_other_population"]
-    return summary
 
 
 def _summary_lines(
