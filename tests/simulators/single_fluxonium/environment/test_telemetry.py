@@ -38,7 +38,7 @@ from zcu_tools.simulators.single_fluxonium.environment import (
 from tests.program._profiles import profile_soccfg
 from tests.program._timeline import compile_modules
 from tests.simulators._controls import interval_drive
-from tests.simulators._telemetry import TelemetryEngine, WorkClock
+from tests.simulators._telemetry import TelemetryEngine, WorkClock, check_zero_round_row
 from tests.simulators.single_fluxonium.environment._inputs import settings
 
 pytestmark = pytest.mark.sim
@@ -131,22 +131,9 @@ def test_finish_projects_original_binding_outcome(
     devices = DeviceManager()
     source = runtime.SingleFluxoniumSource(telemetry_settings, devices)
     try:
-        outcome = AcquireOutcome((), 7.0, 2.0, complete, "fixture-acquire")
+        outcome = AcquireOutcome((), 7.0, 2.0, complete, "single-acquire")
         source.finish_acquire(outcome)
-        (record,) = [
-            json.loads(line)
-            for path in tmp_path.glob("routing-*.jsonl")
-            for line in path.read_text().splitlines()
-        ]
-        assert record["wall_s"] == 7.0
-        assert record["compile_wall_s"] == 2.0
-        assert record["complete"] is complete
-        assert (
-            record["model_wall_s"]
-            == record["evolve_wall_s"]
-            == record["readout_wall_s"]
-            == (0.0 if complete else None)
-        )
+        check_zero_round_row(tmp_path, outcome)
     finally:
         source.close()
         devices.close_all_devices()

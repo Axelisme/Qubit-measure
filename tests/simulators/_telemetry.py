@@ -1,9 +1,12 @@
-"""Synthetic elapsed work and prescribed Engine answers for telemetry owners."""
+"""Shared routing checks, synthetic elapsed work and prescribed Engine answers."""
 
+import json
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
+from pathlib import Path
 from typing import override
 
+from zcu_tools.program.v2.simulation import AcquireOutcome
 from zcu_tools.simulate.boundary import CancellationQuery
 from zcu_tools.simulate.evolution import (
     CaptureBuffer,
@@ -16,6 +19,38 @@ from zcu_tools.simulate.evolution import (
 )
 
 from tests.simulators._engine import EngineDouble
+
+
+def check_zero_round_row(directory: Path, outcome: AcquireOutcome) -> None:
+    """Require one routing row in directory matching a zero-round outcome.
+
+    Compilation was timed, but model building, evolution, readout and raw
+    materialization never started. Fail on a missing, extra or mismatched row.
+    """
+    (record,) = [
+        json.loads(line)
+        for path in directory.glob("routing-*.jsonl")
+        for line in path.read_text().splitlines()
+    ]
+    assert record["acquire_id"] == outcome.acquire_id
+    assert record["complete"] is outcome.complete
+
+    unentered = 0.0 if outcome.complete else None
+    expected_numbers = {
+        "points": 0,
+        "rounds": 0,
+        "wall_s": outcome.wall_s,
+        "compile_wall_s": outcome.compile_wall_s,
+        "model_wall_s": unentered,
+        "evolve_wall_s": unentered,
+        "readout_wall_s": unentered,
+        "materialize_wall_s": unentered,
+    }
+    for field, expected in expected_numbers.items():
+        actual = record[field]
+        # Python considers JSON false equal to numeric zero.
+        assert not isinstance(actual, bool), (field, actual)
+        assert actual == expected, (field, actual, expected)
 
 
 class WorkClock:
