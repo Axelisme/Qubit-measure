@@ -20,6 +20,6 @@
 
 ## 舊檔與匯出
 
-原本支援的 Native major 3 仍直接讀取，不就地改檔。舊 `mist/gain` 只有 `data` 時還原成平均；有 `iq_moments` 時先核對欄序與 gain 軸，再從總和取平均。單發 MIST 使用舊 `counts` 的固定 `Population` 索引 0、1、2 還原類別；舊讀錯機率表仍只從同次 Run 的 cfg 取用。更早只有 `data` 或 `signals` 的比例檔沒有發數，不能作為 counts 載入。[Drive-frequency 的反序方陣限制](2026-11-01-mist-drive-frequency-axes.md)不變。
+原本支援的 Native major 3 仍直接讀取，不就地改檔。舊 `mist/gain` 只有 `data` 時還原成平均；有 `iq_moments` 時先核對欄序與 gain 軸，再逐點從總和取平均。若該點發數缺測但舊平均有效，則保留舊平均。重存時 `data` 只在這些點有值，其他位置填 NaN。單發 MIST 使用舊 `counts` 的固定 `Population` 索引 0、1、2 還原類別；舊讀錯機率表仍只從同次 Run 的 cfg 取用。更早只有 `data` 或 `signals` 的比例檔沒有發數，不能作為 counts 載入。[Drive-frequency 的反序方陣限制](2026-11-01-mist-drive-frequency-axes.md)不變。
 
 Labber 保留原通道。普通 MIST 寫 `data` 的平均 IQ，不寫矩；單發 MIST 寫 `counts`，保留數字索引 `Population`，不輸出字串標籤或讀錯機率表。Workflow 可從新舊兩種 Native trace 重新匯出同樣的 Labber `signal` 和 `success`。

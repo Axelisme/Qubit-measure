@@ -22,7 +22,7 @@ GE 的 complex128 `Signal` 保留 ADC 積分長度正規化後的 raw IQ。兩�
 
 ## 歷史 Load
 
-`RunSpec.native_v3` 接原有 major 3 檔，保留原 cfg 版本及原軸驗證。舊 Rabi 以 `coordinates`、`signals` 保存量測格點和平均；舊 T1 與 GE 的變數為 `data`，舊 Echo/Ramsey 為 `signals`。Echo/Ramsey 的已存 detune 由 `/docs/run_values` 還原。若舊檔有合法 `iq_moments`，新 Result 從該統計量還原平均與 SEM；沒有矩的仍是平均來源。cfg 不相容按共用 Load 規則處置，不讀目前表單補值。原檔不改寫；[舊 Labber 離線匯入](../../migrations/README.md#legacy-resultdatabase--native-storage)仍用歷史 mapping。
+`RunSpec.native_v3` 接原有 major 3 檔，保留原 cfg 版本及原軸驗證。舊 Rabi 以 `coordinates`、`signals` 保存量測格點和平均；舊 T1 與 GE 的變數為 `data`，舊 Echo/Ramsey 為 `signals`。Echo/Ramsey 的已存 detune 由 `/docs/run_values` 還原。若舊檔有合法 `iq_moments`，各點依實收發數還原平均與 SEM。發數缺測但已有平均的點保留原值，重存時只把這些點的平均寫進 `Signal`，其餘位置填 NaN。發數為零的點不以舊平均替代。cfg 不相容按共用 Load 規則處置，不讀目前表單補值。原檔不改寫；[舊 Labber 離線匯入](../../migrations/README.md#legacy-resultdatabase--native-storage)仍用歷史 mapping。
 
 ## Labber 與 overnight mux
 

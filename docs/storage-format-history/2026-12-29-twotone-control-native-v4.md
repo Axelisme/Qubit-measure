@@ -17,6 +17,6 @@
 
 ## 舊檔與 Labber
 
-同一入口用 `RunSpec.native_v3` 讀原 tag 的 Native major 3 檔。AllXY、LenRabi、固定 ZigZag 如有 `iq_moments`，須與 `data` 共用座標，特徵索引須為 0–5。Load 用矩重建具名統計和平均 IQ；若只有 `data`，保留原平均及座標。RB 仍不接受多一條 round 軸的舊檔。兩種 ZigZag 掃描仍不直接讀舊的共用 tag；合規的舊 gain 掃描仍走[離線轉換](../../migrations/zigzag-gain.md)。不改寫歷史檔案。
+同一入口用 `RunSpec.native_v3` 讀原 tag 的 Native major 3 檔。AllXY、LenRabi、固定 ZigZag 如有 `iq_moments`，須與 `data` 共用座標，特徵索引須為 0–5。Load 逐點從矩重建具名統計和平均 IQ。發數缺測的點沿用舊平均，重存時只在這些點寫入 `Signal` 的值，其他位置填 NaN。若只有 `data`，保留原平均及座標。RB 仍不接受多一條 round 軸的舊檔。兩種 ZigZag 掃描仍不直接讀舊的共用 tag；合規的舊 gain 掃描仍走[離線轉換](../../migrations/zigzag-gain.md)。不改寫歷史檔案。
 
 Labber 仍匯出 mean IQ 的 `data` 通道與原有步進軸，不匯出 IQ sums。兩種掃描的 Labber 橫軸仍叫 `Sweep value`，分別存 Hz 和 `a.u.`。LenRabi workflow 的 `rabi.h5` 用[實驗的宣告](../../zcu_lab/v2/twotone/rabi/len_rabi/core.py)保存和讀回，匯出的長度為 s。

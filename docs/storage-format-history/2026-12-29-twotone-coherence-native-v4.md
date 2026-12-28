@@ -21,7 +21,7 @@ Echo 和 Ramsey 的 `Actual detune` 是當次量化的 phase ramp 頻率，不�
 
 ## 歷史 Load 與 Labber
 
-同一入口藉 `RunSpec.native_v3` 讀原 tag 的 major 3 檔案。不升格或改寫舊檔。T1、Echo 和 Ramsey 的舊 `iq_moments` 須使用 0–5 欄序並對齊 `data` 的時間。Load 由這些總和還原具名統計；沒有矩時保留原平均。Echo 和 Ramsey 從歷史 `docs/run_values` 還原當次 detune，沒有記錄時還原為 `None`。舊 CPMG 只還原已存的量化時間，要求時間不從 cfg 回填。
+同一入口藉 `RunSpec.native_v3` 讀原 tag 的 major 3 檔案。不升格或改寫舊檔。T1、Echo 和 Ramsey 的舊 `iq_moments` 須使用 0–5 欄序並對齊 `data` 的時間。Load 由這些總和還原具名統計。只有平均的來源仍讀原值。若只有部分點缺少總和，`Signal` 只保留這些點的平均，其他位置填 NaN。Echo 和 Ramsey 從歷史 `docs/run_values` 還原當次 detune，沒有記錄時還原為 `None`。舊 CPMG 只還原已存的量化時間，要求時間不從 cfg 回填。
 
 除 CPMG 外，Labber 仍輸出單一 `data` 通道。Inner-first 先列 `Time`，掃 tone 再列 `Readout Gain`。CPMG 保留 `lengths`、`signals` 兩個通道，inner-first 為 `Time Index`、`Number of Pi`，兩個 Labber 軸維持 a.u.。`lengths` 保存以秒為單位的量化時間。Labber 不輸出要求時間、當次 detune 或矩。
 

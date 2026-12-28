@@ -45,6 +45,8 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 
 單軸掃描保留 Frequency、Gain 或 Length 座標；雙軸固定先 Frequency、後 Gain。Auto 按搜尋點記錄獨立的頻率、gain、長度與輪次。終點座標和補量可以一起省略；若在補量時停止，保存終點座標及全 NaN 的補量陣列。完整陣列、單位和 Labber 選集見[格式紀錄](../../../docs/storage-format-history/2026-12-29-native-chain-tune.md)。
 
+Auto 的 `points` 和 `confirm_point` 各把三種單位組成一個陣列。[離線 probe](../../../lib/zcu_tools/experiment/README.md#offline-experiment-probe) 對這兩個手寫欄位做精確比較，單位換算的捨入就可能讓 `roundtrip_equal` 為 `False`。核對差異時，頻率和窗長允許 `2 * eps` 的相對誤差，絕對容差為零。Gain、各次總和及搜尋紀錄仍須相等。
+
 ## 讀出鏈的共用取數與位數
 
 [`chain.cycle`](cycle.py) 把實驗提供的操作與兩次相同讀出排成八段 cycle。它接收各實驗已量化的掃描座標，負責正規化、逐輪累加及即時相關圖。各實驗仍決定掃描軸和操作。
