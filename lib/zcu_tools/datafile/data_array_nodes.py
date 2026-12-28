@@ -6,7 +6,7 @@ import h5py as h5
 import numpy as np
 
 from .container_models import FormatError
-from .container_nodes import text_attr, write_array
+from .container_nodes import name_segment, text_attr, write_array
 from .data_array import AttrScalar, AttrValue, DataArray
 from .native_nodes import known_node
 
@@ -20,10 +20,17 @@ _ANNOTATION_DTYPES = {
 }
 
 
-def validate_dimension_sizes(arrays: Mapping[str, DataArray]) -> None:
-    """Check ranks and shared named lengths, resolving omitted dims to the key."""
+def validate_data_arrays(arrays: Mapping[str, object]) -> None:
+    """Check dataset names, ranks and shared named lengths without opening a file.
+
+    Omitted dims resolve to (key,). Invalid names or conflicting axis lengths
+    raise ValueError. Values and units are not interpreted.
+    """
     dimensions: dict[str, tuple[str, int]] = {}
     for name, array in arrays.items():
+        name_segment(name)
+        if not isinstance(array, DataArray):
+            raise ValueError(f"/vars/{name}: expected DataArray")
         dims = _dims(name, array)
         if len(dims) != array.values.ndim:
             raise ValueError(

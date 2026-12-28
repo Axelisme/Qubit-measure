@@ -20,7 +20,7 @@ from .container_nodes import (
 from .data_array import DataArray
 from .data_array_nodes import (
     read_data_array,
-    validate_dimension_sizes,
+    validate_data_arrays,
     write_data_array,
 )
 from .native_nodes import known_group
@@ -62,10 +62,10 @@ def save_v4(path: Path, container: ContainerV4, *, replace: bool = False) -> Non
     if not replace and path.exists():
         raise FileExistsError(path)
     version_minor(container.attrs.format_version, 4)
-    for namespace in (container.vars, container.docs, container.groups):
+    for namespace in (container.docs, container.groups):
         for name in namespace:
             name_segment(name)
-    validate_dimension_sizes(container.vars)
+    validate_data_arrays(container.vars)
     for document in container.docs.values():
         json_text(document)
     image = container.image if isinstance(container, _DetachedContainerV4) else b""
@@ -121,7 +121,7 @@ def load_v4(path: Path) -> ContainerV4:
             arrays = {
                 name: read_data_array(variables, name) for name in node_names(variables)
             }
-            validate_dimension_sizes(arrays)
+            validate_data_arrays(arrays)
             docs = {name: read_doc(documents, name) for name in node_names(documents)}
             group_names = node_names(opaque)
             image = file.id.get_file_image() if group_names else b""

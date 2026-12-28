@@ -6,11 +6,11 @@ status: accepted
 
 ## 保存目的與 owner
 
-**規則。** 保存按用途分工，不設一個替各 owner 決定內容及路徑的 service。原生 `data.h5` 是單次 Run 的正本。Experiment 依 `AxesSpec` 或 `GroupedAxesSpec` 在 typed Result、cfg 與檔內資料間轉換。`zcu_tools.datafile` 的責任見 [ADR-0080 的通用容器邊界](0080-datafile-generic-container.md#容器只認三種東西)。Native writer 與 Labber writer 消費同一份準備好的資料，互不讀取對方的輸出。Notebook 與 GUI Load 讀 native；Labber 是供 Log Browser 用的衍生輸出。舊資料轉換走[按資料狀態選擇離線遷移工具](../../migrations/README.md#資料狀態--工具--結果)，不在 Load 猜格式。
+**規則。** 保存按用途分工，不設一個替各 owner 決定內容及路徑的 service。原生 `data.h5` 是單次 Run 的正本。Native major 4 由 `RunSpec` 宣告實驗身分及 Result、cfg 型別，陣列由 Result 的 `save()` 和 `load()` 轉換。尚未切換的實驗沿用 major 3 的 `AxesSpec` 或 `GroupedAxesSpec`。見 [Result 宣告](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)。`zcu_tools.datafile` 的責任見 [ADR-0080 的通用容器邊界](0080-datafile-generic-container.md#容器只認三種東西)。Native writer 與 Labber writer 消費同一份準備好的資料，互不讀取對方的輸出。Notebook 與 GUI Load 讀 native；Labber 是供 Log Browser 用的衍生輸出。舊資料轉換走[按資料狀態選擇離線遷移工具](../../migrations/README.md#資料狀態--工具--結果)，不在 Load 猜格式。
 
 Reader 先辨認產物種類，再依該種類的版本及完整性規則讀取，不猜舊 shape 或單位。跨輪資料按各 workflow 的 layout 讀取，不因同為 HDF5 就當作單次 Run；Grouped Labber 的版本辨識見 [grouped reader](../../lib/zcu_tools/datafile/grouped.py)。[ADR-0062](0062-experiment-workflow.md#iteration-目錄與保存責任) 定義 engine 管的提交紀錄、作者管理的產物與每輪目錄。[ADR-0066〈取消與互動〉](0066-operation-lifecycle.md#取消與互動) 定義單次 Measure Run 的終局，以及收尾失敗後哪些結果可留待 Save。
 
-**依據。** 使用者 2026-10-14、2026-10-15 裁定量測正本與 Labber 的用途；[Load 的後續修正](../discussions/2026-10-14-artifact-persistence.md#後記2026-10-15)說明 Load 與 Inspect 的分工。保存正本與衍生格式分開，Labber 的版面限制就不會反過來改變 Result。
+**依據。** 使用者 2026-10-14、2026-10-15 裁定量測正本與 Labber 的用途；[Load 的後續修正](../discussions/2026-10-14-artifact-persistence.md#後記2026-10-15)說明 Load 與 Inspect 的分工。保存正本與衍生格式分開，Labber 的版面限制就不會反過來改變 Result。使用者 2026-12-29 核准具名陣列契約，使 Result 欄位和保存宣告共用同一資料來源。
 
 跨工具參數見 [QubitParams〈同步與持久化〉](../../lib/zcu_tools/resources/qubit_params.md#同步與持久化)。跨 workflow 參數不保存量測樣本陣列或稠密擬合曲線；這些是資料產物，不交通用參數儲存解讀。
 
@@ -28,9 +28,9 @@ Device snapshot 記 Run 開始前已連線裝置的觀察，不是 Run 後的即
 
 ## Run 時固定值
 
-**規則。** Run 時才確定且不隨格點變的值，與使用者輸入及掃描軸分開，存於 `docs/run_values`。Experiment 宣告欄位與單位，用同一 codec 還原 typed Result。分類讀出的類別名稱與校準的讀錯機率表也屬於這類值，以文字和表格存放，是必填欄；容器與標準 Run metadata 不另增欄。缺文件按缺欄處理：允許 unknown 的欄不猜值，缺必填欄則拒讀。作者接縫見 [experiment 的資料宣告](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。
+**規則。** Run 時才確定且不隨格點變的值屬於 Result，不是使用者輸入或標準 Run metadata。Native major 4 把固定值存於 `/vars`，與其他 Result 陣列走同一份宣告。分類欄保留當次有序類別；只有當次校準提供讀錯機率表才保存。缺必填陣列就拒讀，缺選填陣列就還原為 `None`。Native major 3 的固定值仍從 `docs/run_values` 讀取，不另猜值。見 [experiment 的資料宣告](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。
 
-**依據。** 使用者 2026-11-24 裁定[另設文件](../discussions/2026-11-24-run-values-native-document.md)，同日授權 designer 決定缺值規則。逐欄處理使可分析的舊 Ramsey 仍可 Load，又不讓必填值變成選填。使用者同日追認 v1 編碼與離線匯入的取捨。使用者 2026-12-27 裁定類別以文字清單跟著資料存檔，不用數字代碼。
+**依據。** 使用者 2026-11-24 裁定 major 3 [另設文件](../discussions/2026-11-24-run-values-native-document.md)及缺值與離線匯入規則。使用者 2026-12-27 裁定類別以文字清單跟著資料存檔，不用數字代碼。使用者 2026-12-29 核准 major 4 統一用具名陣列保存固定值，避免再宣告一次。
 
 ## Run 輸出位置與 writer 權責
 

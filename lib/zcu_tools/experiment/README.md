@@ -2,7 +2,7 @@
 
 # `zcu_tools.experiment`
 
-[`Experiment`](base.py) 宣告 `run`、`analyze`、`post_analyze` 和 `AXES_SPEC`，不持有上次結果。核心與 GUI、Notebook、Workflow 的分工見 [ADR-0069](../../../docs/adr/0069-experiment-core-and-frontends.md)，保存與歷史資料的分工見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md)。
+[`Experiment`](base.py) 宣告 `run`、`analyze`、`post_analyze` 和保存規格，不持有上次結果。Native major 4 用 `RUN_SPEC`，尚未切換的實驗用 `AXES_SPEC`。核心與 GUI、Notebook、Workflow 的分工見 [ADR-0069](../../../docs/adr/0069-experiment-core-and-frontends.md)，保存與歷史資料的分工見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md)。
 
 - 編排 host 迴圈或選取數入口，從 [v2](v2/README.md) 進入 Runtime。建構硬體 program 才看 [program/v2](../program/v2/README.md)。
 - 查保存時的值從哪裡來，先看[擷取 Run 證據](#擷取-run-證據)和[宣告 Result 的映射](#宣告-result-的映射)。寫檔時按需求選[明確路徑](#讀寫明確路徑)或[一組產物](#保存一組產物)。
@@ -19,9 +19,41 @@
 
 [`capture_software_provenance` 和 `capture_device_snapshot`](acquisition.py) 分別取軟體／host 證據及裝置設定。前者只用已有 SoC config，不查儀器。後者由 Run owner 在 core 前讀全部已連線裝置各一次。GUI 在 hardware lease 後、adapter.run 前讀，Notebook 在 caller-owned context 組好後、core.run 前讀，不另取 lease。讀取失敗拒絕 Run，不用 cache 補；無裝置記 `{}`。快照隨 Run，掃描及保存不重讀。[Workflow 的 `run_core`](workflows/README.md#operation-與控制)使用同一 capture；Workflow 的 operation facts 不是裝置快照。`AcquisitionEvidence` 放 adapter 在採集邊界記下的時間與 completion，writer 不在保存時生成量測時間。
 
+### 宣告具名陣列的 Result
+
+Native major 4 由 [`RunSpec`](run_spec.py) 宣告 `tag`、`result_type`、`cfg_type`、`cfg_schema_version` 和輸出選項。`tag` 是 Run 的持久身分；`DataMeta` 不宣告身分。每個欄位只在 Result 宣告保存方式。以下範例不開檔：
+
+```python
+from dataclasses import dataclass
+from typing import Annotated
+
+import numpy as np
+from numpy.typing import NDArray
+from zcu_tools.experiment import BaseResult, DataMeta
+
+
+@dataclass
+class SweepResult(BaseResult):
+    frequencies: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
+    signal: Annotated[
+        NDArray[np.complex128], DataMeta("Signal", dims=("Frequency",))
+    ]
+
+
+result = SweepResult(np.array([4700.0]), np.array([1.0 + 2.0j]))
+data = result.save()  # Frequency is a DataArray in Hz.
+restored = SweepResult.load(data)  # frequencies is again in MHz.
+```
+
+[`DataMeta`](data_meta.py) 的 `name` 是 `DataArray` 的 key。`dims` 按 NumPy 順序，省略等於 `(name,)`，純量明寫 `dims=()`。`unit` 是記憶體單位；預設 `MHz` 存 `Hz`，`us` 存 `s`，其他單位不換算。用 `storage_unit` 明示保留原單位；白名單外的換算不接受。數值 ndarray 保留 dtype。Python `bool`、`int`、`float`、`complex`、`str` 與其同質一維 list 或 tuple 依註記還原。`None` 省略選填陣列，`NaN` 保留陣列內的缺測位置。缺少必填陣列或存在不相容的陣列都會報錯。
+
+具體的 [`ProductSums`](../program/README.md#具名統計) 子類別可直接作為欄位型別。`DataMeta.dims` 列掃描、批次和分類維度，不含 IQ 特徵。`<name>.Moment` 保存 IQ 欄序；只有相同欄序才能共用維度。同欄位若有另一種 IQ 階數，使用 `<name>.Moment.<order>`。`<name>.<class dim>` 保存當次類別順序；其 `.Confusion matrix` 若存在，以真實類別為列，以判讀類別為欄。Load 核對陣列契約，不用 `readouts`、`reduction` 或 `axis_roles` 說明重排資料。
+
+完全手寫的 Result 覆寫 `save()` 和 `load()`。部分手寫時，不給手寫欄位 `DataMeta`。`save()` 合併 `super().save()` 與手寫陣列。`load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self` 保留基類簽名；先還原手寫欄位，再以 `super().load(data, stats=stats, **custom_fields)` 一次建構物件。呼叫端只傳 `data`。手寫統計也可用 [`encode_product_sums(stats, meta)` 和 `decode_product_sums(data, stats_type, meta)`](stats_data.py)。作者核對手寫陣列的實驗語意；通用的名稱、rank 和同名維度長度由 [datafile](../datafile/README.md#陣列維度與單位) 核對。
+
 ### 宣告 Result 的映射
 
-[`AxesSpec`](axes_spec.py) 依 inner-first 順序宣告單變數軸與 channel。`Axis` 只能選 Result 欄位或固定 `values`，固定軸不傳進 Result constructor。Unit 和 scale 宣告存檔單位與記憶體值的映射；Container 軸走 NumPy 維度順序，資料不 transpose。一次有數個變數時用 `GroupedAxesSpec`／`VariableSpec`，由 typed builder 重建 Result。要存 Result 欄位內的陣列，例如具名統計的總和，也用這組宣告，欄名寫成 `"stats.sums"`。每組至少一個 required variable；`required=False` 只在整個 z 欄為 `None` 時略寫，讀時缺席不傳 builder，存在但不合宣告仍拒絕。欄名、generated axis、slice 與建構限制見 [`axes_spec.py`](axes_spec.py)。
+未切換到 `RunSpec` 的實驗沿用 Native major 3。[`AxesSpec`](axes_spec.py) 依 inner-first 順序宣告單變數軸與 channel。`Axis` 只能選 Result 欄位或固定 `values`，固定軸不傳進 Result constructor。Unit 和 scale 宣告存檔單位與記憶體值的映射；Container 軸走 NumPy 維度順序，資料不 transpose。一次有數個變數時用 `GroupedAxesSpec`／`VariableSpec`，由 typed builder 重建 Result。要存 Result 欄位內的陣列，例如具名統計的總和，也用這組宣告，欄名寫成 `"stats.sums"`。每組至少一個 required variable；`required=False` 只在整個 z 欄為 `None` 時略寫，讀時缺席不傳 builder，存在但不合宣告仍拒絕。欄名、generated axis、slice 與建構限制見 [`axes_spec.py`](axes_spec.py)。
 
 [ADR-0063〈Run 時固定值〉](../../../docs/adr/0063-persistence-ownership.md#run-時固定值)區分 Run 固定值、掃描軸與 cfg。用 [`RunValueSpec` 和 `RunValueAxis`](run_values.py) 宣告欄名、盤上 key、單位、scale、dtype、是否允許 unknown，以及向量參照的具名軸。單變數直接回 Result 欄位，分組由 `GroupedLoadData.run_values` 查 scalar 或向量。分類讀出的類別用 `ReadoutClassesSpec(field_name="stats.classes")` 宣告，讀回時用 `data.run_values.readout_classes("stats.classes")`，缺少就拒讀。`run_values_version` 現只收整數 1，不影響 cfg 或容器版號。缺欄按宣告處理，壞的宣告欄拒讀；原 Container 才保留 typed spec 不認識的值。Labber 不投影固定值，不受 Native 專有的編碼錯誤阻擋。
 
@@ -29,9 +61,9 @@
 
 | 要做的事 | 入口與限制 |
 | --- | --- |
-| Native 保存 | [`save_run`](native_persistence.py) 用 record 自帶的 cfg、metadata 與明確 spec。寫前驗完整 metadata、有限 JSON 和 declaration tag，保留作者 keys。覆寫須明示 `replace=True`。 |
-| Native 讀回 | [`load_run_with_metadata`、`load_run`、`restore_run`](native_persistence.py) 共用還原。前者回 record，`load_run` 另回歷史 snapshot。`restore_run` 接已開 Container，不重讀資料檔。 |
-| 只讀證據 | [`read_run_metadata`](native_persistence.py) 不載 vars 或 cfg。`metadata_from_container` 投影完整 metadata，`metadata_content_from_container` 延遲驗欄，`device_snapshot_from_container` 只投影裝置設定，區分缺值和空 mapping。 |
+| Native 保存 | [`save_run(record, path, spec=...)`](native_persistence.py) 用 record 自帶的 cfg、metadata 與明確 spec。`RunSpec` 寫 major 4，軸規格寫 major 3。寫前驗完整 metadata、有限 JSON 和 tag，保留作者 keys。覆寫須明示 `replace=True`。 |
+| Native 讀回 | [`load_run_with_metadata`、`load_run`、`restore_run`](native_persistence.py) 按 spec 選主版，不回退。前者回 record，`load_run` 另回歷史 snapshot。`restore_run` 接已讀回的 `ContainerV4` 或 `Container`，不重讀資料檔。 |
+| 只讀證據 | [`read_run_metadata`](native_persistence.py) 不載 vars 或 cfg。此入口讀 major 3。`metadata_from_container` 投影完整 metadata，`metadata_content_from_container` 延遲驗欄，`device_snapshot_from_container` 只投影裝置設定，區分缺值和空 mapping。 |
 | 單檔 Labber 匯出 | [`save_labber`](native_persistence.py) 接 caller 指定的本機路徑及非空 cfg，會正規化 Labber 副檔名。不讀 Labber 當 Native。安置舊檔見 [離線遷移](../../../migrations/README.md)。 |
 
 還原按 spec 驗 tag、軸、單位、dtype、shape 和變數，重建純 Result。缺 cfg 文件或 envelope 壞掉會拒讀；envelope 合法但 type、major 或 concrete validation 不相容時保留資料和 metadata，`cfg=None`，用 `CfgUnavailableWarning` 與 `RestoredRun.cfg_issue` 報原因。Cfg validator 若讀資產失敗也走此診斷，不補設定。未用的 metadata 欄位不擋還原。要保留未知 vars、docs、groups 或 raw cfg 必須保留原 Container。

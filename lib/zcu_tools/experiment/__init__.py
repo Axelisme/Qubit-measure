@@ -37,6 +37,7 @@ if TYPE_CHECKING:
         ZSpec,
     )
     from .base import Experiment
+    from .data_meta import DataMeta
     from .metadata import (
         CfgSnapshot,
         MetadataFieldError,
@@ -58,8 +59,11 @@ if TYPE_CHECKING:
         save_run,
     )
     from .records import AnalysisRecord, RunRecord
+    from .result_data import BaseResult
+    from .run_spec import RunSpec
     from .run_values import ReadoutClassesSpec, RunValueAxis, RunValueSpec
     from .scope import Scope, ScriptCancelled
+    from .stats_data import decode_product_sums, encode_product_sums
 
 __all__ = [
     "Scope",
@@ -77,6 +81,7 @@ __all__ = [
     "capture_software_provenance",
     "new_run_id",
     "RunRecord",
+    "RunSpec",
     "RunSnapshot",
     "save_labber",
     "save_run",
@@ -99,6 +104,10 @@ __all__ = [
     "SaveReport",
     "save_artifacts",
     "Experiment",
+    "BaseResult",
+    "DataMeta",
+    "encode_product_sums",
+    "decode_product_sums",
     "Axis",
     "ZSpec",
     "AxesSpec",
@@ -132,6 +141,7 @@ _EXPORT_MODULES = {
     "capture_software_provenance": ".acquisition",
     "new_run_id": ".acquisition",
     "RunRecord": ".records",
+    "RunSpec": ".run_spec",
     "RunSnapshot": ".metadata",
     "save_labber": ".native_persistence",
     "save_run": ".native_persistence",
@@ -154,6 +164,10 @@ _EXPORT_MODULES = {
     "SaveReport": ".artifacts",
     "save_artifacts": ".artifacts",
     "Experiment": ".base",
+    "BaseResult": ".result_data",
+    "DataMeta": ".data_meta",
+    "encode_product_sums": ".stats_data",
+    "decode_product_sums": ".stats_data",
     "Axis": ".axes_spec",
     "ZSpec": ".axes_spec",
     "AxesSpec": ".axes_spec",

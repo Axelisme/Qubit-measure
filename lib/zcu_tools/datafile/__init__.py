@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from .container_nodes import json_text, validate_variable
     from .container_v4 import ContainerV4, load_v4, save_v4
     from .data_array import ArrayValues, AttrValue, DataArray
+    from .data_array_nodes import validate_data_arrays
     from .grouped import load_grouped_labber_data
     from .json_values import json_values_equal
     from .labber_container import read_labber
@@ -55,6 +56,7 @@ __all__ = [
     "VariableSchema",
     "validate_variable",
     "DataArray",
+    "validate_data_arrays",
     "ContainerV4",
     "load_v4",
     "save_v4",
@@ -99,6 +101,7 @@ _EXPORT_MODULES = {
     "VariableSchema": ".container_models",
     "validate_variable": ".container_nodes",
     "DataArray": ".data_array",
+    "validate_data_arrays": ".data_array_nodes",
     "ContainerV4": ".container_v4",
     "load_v4": ".container_v4",
     "save_v4": ".container_v4",

@@ -1,0 +1,177 @@
+"""Native array layout for declared same-shot statistics."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import TypeVar
+
+import numpy as np
+
+from zcu_tools.analysis.readout_classes import ReadoutClasses
+from zcu_tools.datafile import DataArray, validate_data_arrays
+from zcu_tools.program.v2.read_axes import IQ, Classify, ProductSums
+
+from .data_meta import (
+    DataMeta,
+    from_storage,
+    logical_dims,
+    read_array,
+    storage_unit,
+    to_storage,
+)
+
+_StatsT = TypeVar("_StatsT", bound=ProductSums)
+_QUADRATIC = ("1", "I", "Q", "I²", "IQ", "Q²")
+_CUBIC = (*_QUADRATIC, "I³", "I²Q", "IQ²", "Q³")
+_CONFUSION_SUFFIX = ".Confusion matrix"
+
+
+def product_sum_array_names(
+    stats_type: type[ProductSums], meta: DataMeta
+) -> tuple[str, ...]:
+    """List the main dataset and sidecar names, including optional confusion tables."""
+    return _layout(stats_type, meta).names
+
+
+@dataclass(frozen=True)
+class _StatsLayout:
+    dims: tuple[str, ...]
+    classes: tuple[str, ...]
+    moments: Mapping[str, tuple[str, ...]]
+    names: tuple[str, ...]
+
+
+def encode_product_sums(stats: ProductSums, meta: DataMeta) -> dict[str, DataArray]:
+    """Encode totals, feature columns, labels and optional calibration, without I/O.
+
+    meta describes the main totals key, logical dims (including classification
+    but not IQ feature axes), and units. Pass a full ProductSums instance, not
+    a conditioned view. Invalid dimensions or dtypes raise ValueError.
+    """
+    if stats.axes != type(stats).axes:
+        raise ValueError(
+            f"/vars/{meta.name}: cannot save a conditioned ProductSums view"
+        )
+    layout = _layout(type(stats), meta)
+    attrs = {
+        "readouts": tuple(_describe_readout(axis) for axis in stats.axes),
+        "reduction": (
+            "Sum of per-shot feature vectors"
+            if len(stats.axes) == 1
+            else "Sum of per-shot outer products"
+        ),
+    }
+    result = {
+        meta.name: DataArray(
+            to_storage(stats.sums, meta),
+            dims=layout.dims,
+            unit=storage_unit(meta),
+            attrs=attrs,
+        ),
+        **{
+            name: DataArray(labels, dims=(name,))
+            for name, labels in layout.moments.items()
+        },
+    }
+    for name, classes in zip(layout.classes, stats.classes, strict=True):
+        result[name] = DataArray(classes.labels, dims=(name,))
+        if classes.confusion is not None:
+            if classes.confusion.dtype != np.float64:
+                raise ValueError(
+                    f"/vars/{name}{_CONFUSION_SUFFIX}: expected dtype float64"
+                )
+            result[name + _CONFUSION_SUFFIX] = DataArray(
+                classes.confusion,
+                dims=(name, name),
+                attrs={"axis_roles": ("True class", "Predicted class")},
+            )
+    validate_data_arrays(result)
+    return result
+
+
+def decode_product_sums(
+    data: Mapping[str, DataArray], stats_type: type[_StatsT], meta: DataMeta
+) -> _StatsT:
+    """Validate persisted statistics and construct the declared concrete type.
+
+    meta and stats_type must describe the stored layout. Ordered dimensions,
+    float64 totals, storage units, IQ column labels and class arrays must
+    match; incompatible data raises ValueError. The human-readable attrs
+    never determine axis order. A missing confusion table stays None.
+    """
+    validate_data_arrays(data)
+    layout = _layout(stats_type, meta)
+    sums = read_array(
+        data,
+        meta.name,
+        dims=layout.dims,
+        unit=storage_unit(meta),
+        dtype=np.dtype(np.float64),
+    )
+    for name, expected in layout.moments.items():
+        labels = read_array(data, name, dims=(name,), unit="", dtype=np.dtype(np.str_))
+        if tuple(labels.tolist()) != expected:
+            raise ValueError(f"/vars/{name}: expected IQ feature columns {expected!r}")
+    classes = tuple(_read_classes(data, name) for name in layout.classes)
+    try:
+        return stats_type(
+            np.asarray(from_storage(sums, meta), dtype=np.float64), classes=classes
+        )
+    except ValueError as error:
+        raise ValueError(f"/vars/{meta.name}: {error}") from error
+
+
+def _read_classes(data: Mapping[str, DataArray], name: str) -> ReadoutClasses:
+    labels = read_array(data, name, dims=(name,), unit="", dtype=np.dtype(np.str_))
+    table = name + _CONFUSION_SUFFIX
+    confusion = None
+    if table in data:
+        values = read_array(
+            data, table, dims=(name, name), unit="", dtype=np.dtype(np.float64)
+        )
+        confusion = np.asarray(values, dtype=np.float64)
+    try:
+        return ReadoutClasses(tuple(str(label) for label in labels), confusion)
+    except ValueError as error:
+        raise ValueError(f"/vars/{name}: {error}") from error
+
+
+def _layout(stats_type: type[ProductSums], meta: DataMeta) -> _StatsLayout:
+    dims = logical_dims(meta)
+    axes = stats_type.axes
+    n_classes = sum(isinstance(axis, Classify) for axis in axes)
+    if not axes or len(dims) < n_classes:
+        raise ValueError(
+            f"/vars/{meta.name}: logical dims must include each declared classification axis"
+        )
+    n_batch = len(dims) - n_classes
+    classes = tuple(f"{meta.name}.{dim}" for dim in dims[n_batch:])
+    # Keep one Moment coordinate per feature definition. The first definition
+    # is Moment; a second, differing order uses Moment.<order>.
+    moments: dict[int, str] = {}
+    output_dims = list(dims[:n_batch])
+    class_dims = iter(classes)
+    for axis in axes:
+        if isinstance(axis, IQ):
+            first_name = f"{meta.name}.Moment"
+            moment = moments.setdefault(
+                axis.order, first_name if not moments else f"{first_name}.{axis.order}"
+            )
+            output_dims.append(moment)
+        else:
+            output_dims.append(next(class_dims))
+    features = {
+        name: (_QUADRATIC if order == 2 else _CUBIC) for order, name in moments.items()
+    }
+    names = (
+        meta.name,
+        *classes,
+        *(name + _CONFUSION_SUFFIX for name in classes),
+        *features,
+    )
+    if len(set(names)) != len(names):
+        raise ValueError(f"/vars/{meta.name}: generated statistic array names conflict")
+    return _StatsLayout(tuple(output_dims), classes, features, names)
+
+
+def _describe_readout(axis: IQ | Classify) -> str:
+    return axis.read if axis.tone is None else f"{axis.read} (tone {axis.tone})"

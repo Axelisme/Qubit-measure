@@ -11,6 +11,6 @@
 
 兩個版本的結構化文件都在 `/docs`，根屬性的表示不變。見 [major 4 的讀寫範例](../../lib/zcu_tools/datafile/README.md#native-major-4獨立具名陣列)與[主版相容規則](../adr/0080-datafile-generic-container.md#版本與相容規則)。
 
-既有 major 3 檔案保留原樣，仍可用原容器入口。容器不做雙向轉換，也不替實驗決定能否還原 Result。每個實驗另定切換時間與舊檔政策。
+既有 major 3 檔案保留原樣，仍可用原容器入口。容器不做雙向轉換，也不替實驗決定能否還原 Result。每個實驗另定切換時間與舊檔政策。使用 `RunSpec` 的實驗由 Result 轉換具名陣列；仍用 `AxesSpec` 或 `GroupedAxesSpec` 的實驗維持 major 3。見 [實驗的讀寫入口](../../lib/zcu_tools/experiment/README.md#讀寫明確路徑)。
 
 [回到歷程](INDEX.md)

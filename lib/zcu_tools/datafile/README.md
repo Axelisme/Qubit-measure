@@ -60,6 +60,8 @@ with TemporaryDirectory() as directory:
 - 同名維度的長度必須相同，包括同一個陣列中重複出現的名稱。維度不必有同名 dataset。座標可有多個維度，也不必由其他陣列引用。容器只核對長度，不從值或形狀猜測座標關係，也不換算單位。
 - `DataArray.values` 一律是 ndarray。Python `bool`、`int`、`float`、`complex`、`str` 純量及同質一維 list／tuple 分別用 bool、int64、float64、complex128 或 Unicode。空 list／tuple 預設用 float64；要指定 dtype，傳 ndarray。數值 ndarray 保留 dtype，字串存為 UTF-8，讀回為 Unicode ndarray。拒絕 `object`、structured dtype、datetime 和其他特殊 dtype。
 
+`validate_data_arrays(arrays)` 在記憶體核對 key、rank 和同名維度長度，與 major 4 的讀寫共用規則。不開檔，也不驗證實驗欄位的單位或語意。
+
 ### 補充屬性與文件
 
 `DataArray.attrs` 可放 `str`、`int`、`float`、`bool` 或由其中一種型別組成的一維序列。序列在 Python 中正規化為 tuple；空序列存成長度 0 的 `uint8` 向量，讀回 `()`。例如 `attrs={"unit": "annotation"}` 寫成 `attrs.unit`，不會覆蓋表示資料單位的 `unit`。讀回只去掉一層 `attrs.` 前綴。合併屬性的呼叫端須在建立 mapping 時拒絕重複 key。巢狀內容放 `/docs/<name>` 的有限 JSON object。
