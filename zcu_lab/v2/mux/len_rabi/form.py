@@ -15,7 +15,6 @@ from zcu_lab.v2.support.measure.mux_forms import (
     mux_tone_initials,
 )
 from zcu_lab.v2.support.measure.rabi_initial_values import len_rabi_length_stop
-from zcu_lab.v2.support.measure.seed_metadata import qub_probe_gain_seed_metadata
 
 from .core import MuxLenRabiCfg
 
@@ -32,19 +31,12 @@ def make_form(ctx: FormContext) -> Form[MuxLenRabiCfg]:
     names = captured_mux_names(ctx)
     participants = captured_mux_participants(ctx, names)
     tones: list[dict[str, FormNode]] = []
-    for index, name in enumerate(names):
+    for name in names:
         stop = len_rabi_length_stop(ctx.parameters, qubit=name)
         drive = source(
             ctx,
             f"{name}.module.x180",
-            Template(
-                "qub_probe",
-                bindings={"qubit": name},
-                set={"gain": 1.0},
-                seed_metadata=qub_probe_gain_seed_metadata(
-                    ("tones", index, "drive", "module", "gain")
-                ),
-            ),
+            Template("qub_probe", bindings={"qubit": name}, set={"gain": 1.0}),
         )
         # Core requires const/flat_top and replaces each total duration.
         drive = replace(

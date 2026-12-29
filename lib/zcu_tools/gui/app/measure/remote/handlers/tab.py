@@ -9,12 +9,6 @@ from zcu_tools.format_version import YamlValue
 from zcu_tools.gui.app.measure.services.form_contracts import (
     CfgPreconditionError,
 )
-from zcu_tools.gui.form import (
-    FormCommandError,
-    FormInputRejected,
-    FormPathError,
-    StructureError,
-)
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 
 if TYPE_CHECKING:
@@ -275,54 +269,6 @@ def temporary_aliases(params: Mapping[str, object]) -> dict[str, str] | None:
     return aliases or None
 
 
-def h_tab_describe_cfg(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Read one current layer and local observation in the same owner turn.
-
-    params supplies tab_id and path (field-name/index array, [] for root). Malformed
-    arrays become invalid_params/form_errors. Core FormPathError becomes
-    invalid_params/form_path with data.form_path preserving the requested path.
-    Other declaration failures retain the controller_error boundary; resource
-    lifetime errors keep their cfg projection. Reads allow busy and observer
-    clients. Local errors are Form preview only; use draft.read or Run admission
-    for lowered cfg errors.
-    """
-    from ..form_description import describe_form
-    from ..form_errors import cfg_error_to_remote
-    from ..form_observation import diagnostic_rows
-
-    raw = params["path"]
-    if not isinstance(raw, list):
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS, "path must be an array", reason="form_errors"
-        )
-    segments: list[str | int] = []
-    for part in raw:
-        if not isinstance(part, (str, int)) or (isinstance(part, str) and not part):
-            raise RemoteError(
-                ErrorCode.INVALID_PARAMS,
-                "path must contain field names or integer indexes",
-                reason="form_errors",
-            )
-        segments.append(part)
-    path = tuple(segments)
-    try:
-        resource = adapter.cfg_lookup(str(params["tab_id"]))
-        observed: dict[str, object] = dict(describe_form(resource, path))
-        observed["diagnostics"] = diagnostic_rows(resource.diagnostics())
-        return observed
-    except CfgPreconditionError as exc:
-        raise cfg_error_to_remote(exc) from exc
-    except FormPathError as exc:
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS,
-            str(exc),
-            reason="form_path",
-            data={"form_path": list(exc.path)},
-        ) from exc
-
-
 def h_tab_refresh_sources(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
@@ -360,92 +306,3 @@ def h_tab_reset_cfg(
         raise cfg_error_to_remote(exc) from exc
     follow_tab(adapter, tab_id, "run")
     return dict(observe_recaptured_form(resource))
-
-
-def h_tab_run_cfg_command(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Dispatch a named active Form action through the same mutation host as edits.
-
-    params contains tab_id, canonical path array and name from description.
-    Unknown/inactive paths and unavailable commands reject before installation.
-    Success returns current input/values/errors. No remote conversion runs.
-    """
-    from ..form_errors import cfg_error_to_remote
-    from ..form_observation import observe_form
-
-    raw = params["path"]
-    if (
-        not isinstance(raw, list)
-        or not raw
-        or any(not isinstance(part, str) or not part for part in raw)
-    ):
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS,
-            "path must contain nonempty strings",
-            reason="form_errors",
-        )
-    path = tuple(str(part) for part in raw)
-    tab_id = str(params["tab_id"])
-    try:
-        resource = adapter.cfg_lookup(tab_id)
-        resource.run_command(path, str(params["name"]))
-    except FormInputRejected as exc:
-        from ..form_errors import input_rejected_to_remote
-
-        raise input_rejected_to_remote(exc) from exc
-    except CfgPreconditionError as exc:
-        raise cfg_error_to_remote(exc) from exc
-    except FormPathError as exc:
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS,
-            str(exc),
-            reason="form_path",
-            data={"form_path": list(exc.path)},
-        ) from exc
-    except FormCommandError as exc:
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS, str(exc), reason="form_errors"
-        ) from exc
-    follow_tab(adapter, tab_id, "run")
-    return dict(observe_form(resource))
-
-
-def h_tab_edit_cfg(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    from ..form_errors import cfg_error_to_remote, structure_error_to_remote
-    from ..form_observation import edit_path_hints, form_writes, observe_form
-
-    tab_id = str(params["tab_id"])
-    batch = form_writes(params["edits"])
-    try:
-        resource = adapter.cfg_lookup(tab_id)
-    except CfgPreconditionError as exc:
-        raise cfg_error_to_remote(exc) from exc
-    try:
-        resource.write(batch)
-    except FormInputRejected as exc:
-        from ..form_errors import input_rejected_to_remote
-
-        raise input_rejected_to_remote(
-            exc, path_hints=edit_path_hints(resource)
-        ) from exc
-    except CfgPreconditionError as exc:
-        raise cfg_error_to_remote(exc) from exc
-    except StructureError as exc:
-        raise structure_error_to_remote(exc) from exc
-    except ValueError as exc:
-        hints = edit_path_hints(resource)
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS,
-            f"{exc}. Active editable paths: {hints['editable_paths']!r}. "
-            f"Selection paths: {hints['selection_paths']!r}. "
-            "Use draft.edit with select for module selection at a logical path; "
-            "ref descendants require the to_inline command first. "
-            "Use draft.describe to inspect logical options and paths.",
-            reason="form_errors",
-            data=dict(hints),
-        ) from exc
-    follow_tab(adapter, tab_id, "run")
-    return dict(observe_form(resource))

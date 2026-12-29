@@ -281,7 +281,6 @@ def test_module_draft_ops_use_spec_paths_and_edit_the_shared_proposal(module_fix
         draft = call(sock, "draft.read", address)
         assert draft["ok"], draft
         assert draft["result"]["input"]["waveform"] == MODULE_PROPOSAL_WAVEFORM
-        assert "diagnostics" not in draft["result"]
 
         direct = call(
             sock,

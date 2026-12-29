@@ -171,9 +171,8 @@ def test_nested_fixed_slots_allow_value_edits_and_module_branch_switches():
             state.write({path: replacement, ("readout", "module", "length"): 5.0}, env)
         assert state.input.same_as(saved)
     state.select(("readout",), {"kind": "ref", "name": "R.default"}, env)
-    assert form.module_input_kind(state.input, ("readout",)) == "ref"
+    assert state.input.data["readout"] == {"kind": "ref", "name": "R.default"}
     state.run_command(("readout",), "to_inline", env)
-    assert form.module_input_kind(state.input, ("readout",)) == "inline"
     state.write({(*path, 0, "label"): "Copied and editable"}, env)
     with pytest.raises(FormInputRejected):
         state.write(

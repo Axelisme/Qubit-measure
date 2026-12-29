@@ -43,7 +43,7 @@ def build_draft_tools(ctx: MeasureToolContext) -> ToolTable:
                 "draft_read",
                 "draft.read",
                 "Read authored input, ordinary values and errors for a tab, workflow or writeback draft. "
-                "Only tab cfg has diagnostics. Omit path for the root. Allows observers and busy drafts.",
+                "Omit path for the root. Allows observers and busy drafts.",
                 {"path": path},
                 ["target"],
                 {},

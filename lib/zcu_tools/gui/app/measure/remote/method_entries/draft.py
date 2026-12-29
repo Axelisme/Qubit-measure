@@ -33,7 +33,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         MethodSpec(
             5.0,
             "Read authored input, ordinary leaf values, and errors at a logical "
-            "path. Only tab cfg has diagnostics. Omit path for the root.",
+            "path. Omit path for the root.",
             (_TARGET, _READ_PATH),
             readonly=True,
         ),

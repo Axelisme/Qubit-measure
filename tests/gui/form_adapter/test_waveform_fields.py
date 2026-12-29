@@ -49,11 +49,8 @@ def test_standalone_envelopes_filter_sources_and_materialize_independently() -> 
     assert cfg.first == GaussWaveformCfg(length=0.48, sigma=0.08)
     assert cfg.second == CosineWaveformCfg(length=0.48)
     copied = form.prepare_logical_command(state.input, ("first",), "to_inline", env)
-    observation = form.read_module(copied.input, ("first",), env)
-    assert not isinstance(observation, FormErrors), observation
-    assert observation.mode == "inline"
-    assert observation.value["style"] == "gauss"
-    assert observation.value["sigma"] == 0.08
+    sigma = form.read_logical_field(copied.input, ("first", "sigma"), env)
+    assert not sigma.readonly and sigma.value == 0.08
 
 
 @pytest.mark.parametrize("copy", [False, True])
@@ -72,9 +69,9 @@ def test_standalone_waveform_slot_uses_captured_family(copy: bool) -> None:
     cfg = form.to_cfg(result, env)
     assert not isinstance(cfg, FormErrors), cfg
     assert cfg.first == cfg.second == GaussWaveformCfg(length=0.48, sigma=0.08)
-    observed = form.read_module(state.input, ("first",), env)
-    assert not isinstance(observed, FormErrors), observed
-    assert observed.mode == ("inline" if copy else "key")
+    first = state.input.data["first"]
+    assert isinstance(first, dict)
+    assert first["kind"] == ("inline" if copy else "ref")
 
 
 def test_standalone_arb_materializes_path_from_fixed_asset_capture(

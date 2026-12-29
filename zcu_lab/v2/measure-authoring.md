@@ -144,13 +144,7 @@ Form 的 flux 掃描輸入使用 `flux_unit` 指定的裝置輸入單位，不�
 已授權的 literal fallback 保留原值，並說明用途、fallback 條件與操作者確認責任。
 不要在機械一致性修正中改變等待時間或 fallback 政策。
 
-對實際產生的候選初值，用 `Form.with_seed_metadata` 的逐位置
-`FieldMeta(description=...)` 記錄來源路徑。只有固定常數 fallback 加上
-`calibration="uncalibrated"`，description 寫明「未校準的起始值，來源：固定常數」。
-從 group／resonator／qubit 參數推導的初值不加此標記，也不宣稱 measured。
-它供 diagnostics 使用，不覆寫 GUI label／unit。
-未改寫的 captured slot 不標成 measured；未知狀態保留未知。
-用 `draft_read` 的 `diagnostics` 欄位核對 Open／Reset 的 seed_source、seed_status、uncalibrated。
+用 `draft_read` 核對 Open／Reset 的 input、values 與 errors。
 Hidden 只用於 Run 會覆寫或計算的值，不用來藏起 required input。
 
 必填欄位的 label、unit 與 description 宣告在靜態 `FieldMeta`，寫法見 [F3](figure-style.md#f3description-用一句填寫說明)。
@@ -162,7 +156,7 @@ Pulse／Mux Readout 的 generator、ADC 與 classifier 契約見 [Program 的 Re
 新實驗交付前，以 `QT_QPA_PLATFORM=offscreen` 預演下列情境：
 
 1. Kickstart entry 只有接線與 nominal values，沒有 module slot。
-   記錄哪些欄位有 seed、哪些欄位必填空白，以及 uncalibrated 候選。
+   記錄哪些欄位有 seed、哪些欄位必填空白，以及哪些初值來自固定常數。
 2. 加入必要 frequency，仍不加入 readout slot。
    比較 Open、Refresh、Defaults。Refresh 保留舊輸入，Defaults 依新 capture 重新取初值。
 3. 使用包含 readout slot 的 project 副本。
@@ -171,7 +165,7 @@ Pulse／Mux Readout 的 generator、ADC 與 classifier 契約見 [Program 的 Re
    確認必填參數、單位、預設與 null 語意；以缺參情境核對 preflight 能否指出下一步。
    沒有 recipe 的表單在 guide 說明使用 GUI／RPC，不假設 recipe 覆蓋所有實驗。
 
-每個 GUI 情境保存根 `draft_read` 的 input、values、errors、diagnostics 與實際欄位順序。
+每個 GUI 情境保存根 `draft_read` 的 input、values、errors 與實際欄位順序。
 用 ComponentDriver 開啟 tab、操作 Refresh 與 Defaults，保存截圖並審閱可見 label、單位與錯誤。
 在 guide 寫出各情境仍需取得的校準與該實驗 Run 前的檢查。通用 Open／Defaults／Refresh 操作連到 [操作員共用流程](operator-workflow.md)。
 預演不呼叫 Run、不連硬體，也不操作使用者正在使用的桌面 GUI，除非另有明確授權。

@@ -99,7 +99,8 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext  # noqa: E402
 # v138: Waiting tools answer other calls meanwhile; tab_analyze waits for saved results.
 # v139: wait(op) replies no longer carry Stop feedback for a cancelled operation.
 # v140: Analysis always completes; the plugin tool, recipe option and status are gone.
-MCP_VERSION = 140
+# v141: draft_read no longer returns seed diagnostics.
+MCP_VERSION = 141
 
 _SERVER_INSTRUCTIONS = """\
 Attach with connect and inspect connect.status before acting. Launch a GUI only

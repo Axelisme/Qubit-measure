@@ -102,7 +102,7 @@ Status 的 live_paths 會讀 GUI 當前 scope，其餘 captured detail 不重讀
 `ready.can_run` 只表示環境 readiness。它檢查 entry、active context、SoC 與至少一張 tab 是否存在，缺項列在 `ready.missing`。未 open entry 時 missing 包含 `entry`。它不驗證任何 tab 的表單，也不保證 holder、busy 或硬體 guard 會允許 Run。
 
 即使 `ready.can_run=true` 且 `ready.missing=[]`，表單仍可能缺必填值。Run 前用 `draft_read(target)` 讀完整錯誤，再用 `draft_describe` 查欄位能力。環境 readiness 不能代替表單驗證。
-整表與逐 tone 診斷見 [Tab cfg 協定](operations.md#tab-cfg-協定)。
+整表與單一欄位的讀法見 [Tab cfg 協定](operations.md#tab-cfg-協定)。
 
 全域 [`status()`](tools_operation.py) 的 `running` 列 GUI registry 的全部 live operations，沿用 [`operation.active` 的欄位](../../gui/app/measure/remote/README.md#operation-lifecycle)，只將 `op` 映射成 MCP handle。`tabs` 列 tab、adapter 名及是否正在 Run；`executions` 只列本 MCP session 的非終態 execution，包含 recipe 和 standalone analysis，不列其他 MCP session 的 recipe。
 `terminal_count` 計算所有本地終態 execution，包含 standalone analysis。

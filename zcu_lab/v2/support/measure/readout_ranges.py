@@ -4,14 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from zcu_tools.cfg_model import Expr, FieldMeta, PulseReadoutSpec, Range
-
-from .seed_metadata import seed_metadata
+from zcu_tools.cfg_model import Expr, PulseReadoutSpec, Range
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
-    from zcu_tools.gui.form import FormWritePath
     from zcu_tools.gui.form_adapter import FormContext
 
 _READOUT = "$resonator.module.readout"
@@ -119,41 +114,6 @@ def _freq_bounds(ctx: FormContext) -> tuple[Expr, Expr]:
     center = f"{_READOUT}.freq" if ctx.has(_READOUT) else "$resonator.freq"
     halfwidth = f"{_KAPPA_HALFWIDTH} * $resonator.kappa"
     return Expr(f"({center}) - ({halfwidth})"), Expr(f"({center}) + ({halfwidth})")
-
-
-def readout_fallback_seed_metadata(
-    *,
-    gain: Range | Mapping[str, Expr | float] | None = None,
-    length: Range | Mapping[str, Expr | float] | None = None,
-) -> dict[FormWritePath, FieldMeta]:
-    """Describe literal fallbacks returned by the readout default helpers.
-
-    Pass the nodes placed at the corresponding root Form paths: a Range for
-    a sweep, or a mapping with `start` and `stop` from the continuous auto range
-    helpers. Only literal endpoints are marked uncalibrated;
-    omitted arguments and expressions produce no metadata. Attach the result
-    with with_seed_metadata.
-    """
-    metadata: dict[FormWritePath, FieldMeta] = {}
-    for name, sweep, unit, condition in (
-        ("gain", gain, "a.u.", "readout gain is zero or the module is missing"),
-        ("length", length, "µs", "the readout module is missing"),
-    ):
-        if sweep is None:
-            continue
-        if isinstance(sweep, Range):
-            start, stop = sweep.start, sweep.stop
-        else:
-            start, stop = sweep["start"], sweep["stop"]
-            if name == "length":
-                condition = "readout gain is zero or the module is missing"
-        for endpoint, value in (("start", start), ("stop", stop)):
-            if value is not None and not isinstance(value, Expr):
-                metadata[(name, endpoint)] = seed_metadata(
-                    f"{value:g} {unit} when {condition}; operator confirmation required.",
-                    fallback=True,
-                )
-    return metadata
 
 
 def _has_nonzero_gain(ctx: FormContext) -> bool:

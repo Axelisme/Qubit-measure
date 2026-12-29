@@ -10,7 +10,6 @@ from zcu_tools.cfg_model import (
     ConfigBase,
     ConstWaveformCfg,
     Expr,
-    FieldMeta,
     Hidden,
     PulseCfg,
     PulseSpec,
@@ -146,7 +145,7 @@ def test_indexed_restore_uses_saved_positions_selections_and_reports_dropped():
         assert resource.input.selections[("tones", 0, "sweep")] == {"kind": "center"}
         sweep = element(resource.input.data, 0)["sweep"]
         assert isinstance(sweep, dict) and sweep["kind"] == "linrange"
-        assert resource.read_module(("tones", 0, "drive")).value["gain"] == 0.4
+        assert resource.read_recipe_field(("tones", 0, "drive", "gain")).value == 0.4
         before = resource.input
         with pytest.raises(ValueError, match="identity"):
             resource.write({("tones", 0, "name"): "A"})
@@ -328,139 +327,6 @@ def test_resource_edit_preview_run_use_capture_until_reset() -> None:
     assert resource.input.data["amount"] == {"expr": "unfinished +"}
 
 
-def test_refresh_retains_seed_metadata_and_sources_until_reset() -> None:
-    latest = 2.0
-
-    def make_form(ctx: FormContext) -> Form[ScalarCore]:
-        form = Form(ScalarCore, {"amount": Expr("general.ext.amount")})
-        if (
-            ctx.parameters is not None
-            and ctx.parameters.value("general.ext.amount") == 2.0
-        ):
-            return form.with_seed_metadata(
-                {
-                    ("amount",): FieldMeta(
-                        description="synthetic derived seed",
-                        calibration="uncalibrated",
-                    )
-                }
-            )
-        return form
-
-    resource = resource_api.TabFormResource(
-        make_form=make_form,
-        capture=lambda _aliases: resource_api.TabFormSources(captured_env(latest)),
-        mutation_allowed=lambda: True,
-    )
-    original = resource.diagnostics()
-    assert original[0].seed_source == "synthetic derived seed"
-    assert original[0].uncalibrated is True
-    latest = 5.0
-    resource.refresh_sources()
-    assert resource.input.data == {"amount": {"expr": "general.ext.amount"}}
-    assert resource.result() == ScalarCore(amount=5.0)
-    assert resource.diagnostics() == original
-    resource.reset()
-    assert resource.input.data == {"amount": {"expr": "general.ext.amount"}}
-    row = resource.diagnostics()[0]
-    assert row.seed_source == "general.ext.amount"
-    assert row.seed_status == "available"
-    assert row.uncalibrated is None
-
-
-@pytest.mark.usefixtures("factory_component")
-@pytest.mark.parametrize("override", [False, True])
-def test_refresh_retains_adopted_template_metadata_until_reset(override: bool) -> None:
-    class PulseInput(ConfigBase):
-        pulse: PulseCfg
-
-    latest = factory_env(2.0)
-
-    def make_form(ctx: FormContext) -> Form[PulseInput]:
-        if ctx.has("Q1.pi"):
-            node = Slot("Q1.pi", copy=True)
-        else:
-            node = Template(
-                "pulse",
-                seed_metadata={
-                    ("pulse", "module", "gain"): FieldMeta(
-                        description="Template gain", calibration="uncalibrated"
-                    )
-                },
-            )
-        form = Form(PulseInput, {"pulse": node})
-        form.bind_templates(
-            {
-                "pulse": TemplateDef(
-                    PulseSpec,
-                    "Pulse",
-                    {
-                        "ch": 0,
-                        "nqz": 1,
-                        "freq": 100.0,
-                        "gain": 0.1,
-                        "waveform.style": "const",
-                        "waveform.length": 0.1,
-                    },
-                )
-            },
-            adapter="synthetic-refresh",
-        )
-        return (
-            form.with_seed_metadata(
-                {("pulse", "module", "gain"): FieldMeta(description="Explicit source")}
-            )
-            if override
-            else form
-        )
-
-    resource = resource_api.TabFormResource(
-        make_form,
-        capture=lambda _aliases: resource_api.TabFormSources(latest),
-        mutation_allowed=lambda: True,
-    )
-    try:
-        original = resource.diagnostics()
-        gain = next(row for row in original if row.path == ("pulse", "module", "gain"))
-        assert gain.uncalibrated is (None if override else True)
-        latest = factory_env(
-            2.0,
-            library=LibrarySnapshot(
-                ModuleLibraryDocument(
-                    format="zcu.module-library",
-                    format_version="3.0",
-                    components={
-                        "Q1": {
-                            "pi": PulseSpec.model_validate(
-                                {
-                                    "ch": 0,
-                                    "nqz": 1,
-                                    "freq": 200.0,
-                                    "gain": 0.3,
-                                    "waveform": {"style": "const", "length": 0.2},
-                                }
-                            )
-                        }
-                    },
-                )
-            ),
-        )
-        before = resource.input.data
-        resource.refresh_sources()
-        assert resource.input.data == before
-        assert resource.diagnostics() == original
-        resource.reset()
-        gain = next(
-            row
-            for row in resource.diagnostics()
-            if row.path == ("pulse", "module", "gain")
-        )
-        assert gain.uncalibrated is None
-        assert gain.seed_source == ("Explicit source" if override else "Q1.pi")
-    finally:
-        resource.revoke()
-
-
 @pytest.mark.usefixtures("factory_component")
 @pytest.mark.parametrize("available", [False, True])
 @pytest.mark.parametrize("projection", ["hidden", "expression"])
@@ -524,10 +390,6 @@ def test_refresh_explicit_branch_updates_projection_without_reseeding(
     )
     try:
         before = resource.input.to_json()
-        provenance = {
-            row.path: (row.seed_source, row.seed_status, row.uncalibrated)
-            for row in resource.diagnostics()
-        }
         if projection == "expression" and not available:
             assert isinstance(resource.result(), FormErrors)
         for has_source in (available, not available, available):
@@ -548,10 +410,6 @@ def test_refresh_explicit_branch_updates_projection_without_reseeding(
                 }
             else:
                 assert not isinstance(result, FormErrors), result
-            assert {
-                row.path: (row.seed_source, row.seed_status, row.uncalibrated)
-                for row in resource.diagnostics()
-            } == provenance
         assert initializations == ["fresh"]
         resource.reset()
         assert initializations == ["fresh", "fresh"]

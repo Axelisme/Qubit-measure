@@ -127,8 +127,7 @@ positions as the half and integer flux without searching, and
 4. For an agent recipe, pass explicit missing inputs in the shapes above.
    `needs_parameters` includes owner paths and reasons. Fix those fields rather
    than retrying Run unchanged. Use `draft_read` with the tab target to inspect
-   input, values, errors and diagnostics. These distinguish missing calibration
-   from an invalid source.
+   input, values and errors.
 
 Open and Defaults capture fresh sources. Refresh preserves authored inputs,
 explicit selections and resolved seeds; it does not refill defaults. After
@@ -136,8 +135,7 @@ changing aliases, library or calibrations, choose Defaults to use them. Defaults
 unsaved Form edits. All four forms show participants, tone identities, modules,
 frequency/DC scans, averaging, then timing. Frequency labels use MHz, timing
 uses µs except settle in s, and DC coordinates use the chosen flux_unit.
-Seed descriptions expose source paths and mark generated candidates
-uncalibrated. A captured slot is not marked measured merely because it exists.
+A captured slot does not prove that its values were measured.
 
 ### Analysis and selected writeback
 

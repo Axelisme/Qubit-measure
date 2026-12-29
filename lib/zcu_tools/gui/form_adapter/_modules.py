@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping
 from copy import deepcopy
-from dataclasses import dataclass
 from functools import partial
 from types import UnionType, new_class
 from typing import (
@@ -38,10 +37,7 @@ from zcu_tools.gui.form import (
     FormCommandResult,
     FormCommandSnapshot,
     FormEnv,
-    FormErrors,
-    FormInput,
     FormModel,
-    FormState,
     InputConverter,
     Option,
     OptionCommand,
@@ -531,28 +527,6 @@ def bind_template_defaults(
         bind(model, (("", tag, value),))
 
 
-@dataclass(frozen=True)
-class ModuleValues:
-    """Detached execution module and its authored input origin.
-
-    value contains this field's materialized module JSON, not the full native
-    cfg after to_cfg or extras lowering. mode is key or inline, not a mode for
-    its descendants.
-    source is library:<actual-key> for key mode, otherwise the dotted Form path.
-    No container aliases input or captured library; this is not a preview.
-    """
-
-    value: dict[str, JsonValue]
-    mode: Literal["key", "inline"]
-    source: str
-
-
-class ModuleValueForm(FormModel):
-    """Typed single-field evaluation shell for generated family-limited input."""
-
-    value: ModuleRef | ModuleInline
-
-
 class ModuleField:
     """A core module field's family-limited ref/inline input and lowering policy."""
 
@@ -647,20 +621,6 @@ class ModuleField:
             self.annotation,
             ModuleSelector("module", self.specs, self.ref_specs, "module"),
         )
-        # A single-field form evaluates this module without unrelated draft errors.
-        value_model = new_class(
-            f"{''.join(path)}ValueForm",
-            (ModuleValueForm,),
-            exec_body=lambda ns: ns.update(
-                {
-                    "__module__": __name__,
-                    "__annotations__": {"value": self.annotation},
-                }
-            ),
-        )
-        if not issubclass(value_model, ModuleValueForm):
-            raise TypeError("Module value model must implement FormModel")
-        self.value_model = value_model
 
     def converter(self, env: FormEnv) -> InputConverter:
         """Bind this field's single converter to a fixed host capture."""
@@ -739,7 +699,7 @@ class ModuleField:
         module = union_type(self.editable)
         if len(self.specs) > 1:
             module = annotated_type(module, Field(discriminator=self.tag))
-        # Parent/value Forms already borrow this wrapper; keep its identity
+        # Parent Forms already borrow this wrapper; keep its identity
         # while binding the authored Hidden and Expr projection.
         parsed = create_model(
             self.inline.__name__,
@@ -749,7 +709,6 @@ class ModuleField:
         )
         self.inline.model_fields["module"] = parsed.model_fields["module"]
         self.inline.model_rebuild(force=True)
-        self.value_model.model_rebuild(force=True)
         self._inline_fields.clear()
         if template is not None:
             bind_template_defaults(self.editable, template, catalog)
@@ -808,50 +767,6 @@ class ModuleField:
         return supported_input(
             selected_model(union_type(self.editable), module), module
         )
-
-    def read(
-        self, raw: JsonValue, env: FormEnv, *, path: tuple[str | int, ...] | None = None
-    ) -> ModuleValues | FormErrors:
-        """Evaluate only this module, then materialize against its fixed capture.
-
-        path optionally supplies the actual canonical indexed consuming path;
-        omission uses this field's declared path. Failures return directed errors
-        at that path, not unrelated cfg errors. No full-cfg or extras lower hook runs; source and family checks are the
-        same ones used for ordinary Form module evaluation and materialization.
-        """
-        prefix = self.path if path is None else path
-        result = FormState(FormInput(self.value_model, {"value": raw})).result(env)
-        if isinstance(result, FormErrors):
-            return FormErrors(
-                {
-                    (*prefix, *error_path[1:]): message
-                    for error_path, message in result.messages.items()
-                }
-            )
-        item = result.value
-        raw_module = (
-            item.name
-            if isinstance(item, ModuleRef)
-            else persistent_input(
-                type(item.module), item.module.model_dump(mode="json")
-            )
-        )
-        context = env.library.validation_context() if env.library is not None else None
-        try:
-            cfg = (
-                WaveformCfgFactory.from_raw(raw_module, context=context)
-                if self.waveform
-                else ModuleCfgFactory.from_raw(raw_module, context=context)
-            )
-        except ValueError as exc:
-            return FormErrors({prefix: str(exc)})
-        mode = "key" if isinstance(item, ModuleRef) else "inline"
-        source = (
-            f"library:{item.name}"
-            if isinstance(item, ModuleRef)
-            else ".".join(map(str, prefix))
-        )
-        return ModuleValues(cfg.model_dump(mode="json"), mode, source)
 
     def fresh_inline_input(self, env: FormEnv) -> dict[str, JsonValue]:
         """Build fresh Template/blank input without copying any prior ref."""

@@ -7,12 +7,9 @@ from pydantic import JsonValue
 from zcu_tools.gui.form import (
     FormDescription,
     FormFieldDescription,
-    FormWritePath,
-    preview_tree,
 )
 from zcu_tools.gui.form_adapter import LogicalFieldObservation
 
-from ..services.tab_form import TabFormResource
 from .form_errors import FormError
 from .handlers._wire_values import context_wire_value
 
@@ -146,23 +143,6 @@ class FormDescriptionWire(TypedDict):
     children: list[FormFieldWire]
 
 
-class FormFieldObservation(TypedDict):
-    """Atomic current field read from the tab's fixed capture.
-
-    description is single-layer metadata. input_present distinguishes missing
-    input from explicit null; input retains authored expression/complex tags.
-    value is an ordinary leaf or subtree, None for null/unavailable, never proof
-    of validity. errors contains absolute root and target/descendant errors.
-    All JSON containers are detached. No read grants mutation authority.
-    """
-
-    description: FormDescriptionWire
-    input_present: bool
-    input: JsonValue
-    value: JsonValue
-    errors: list[FormError]
-
-
 def description_wire(description: FormDescription) -> FormDescriptionWire:
     """Encode core metadata without resolving annotations or evaluating hooks.
 
@@ -239,55 +219,6 @@ def _field_wire(field: FormFieldDescription) -> FormFieldWire:
             "max_length": hints.max_length,
             "pattern": hints.pattern,
         },
-    }
-
-
-def describe_form(
-    resource: TabFormResource, path: FormWritePath
-) -> FormFieldObservation:
-    """Read description and local values in this owner turn using fixed sources.
-
-    resource must be live; path is canonical model-field names and FixedList
-    indexes, () for root.
-    Unknown/inactive/whole-leaf descendants raise FormPathError from core;
-    other declaration failures retain their exception types. Revoked resources
-    raise RESOURCE_GONE. Busy/notification/observer reads are allowed.
-    Only Form preview root/descendant errors are returned; use draft.read or Run
-    admission for lowered cfg errors. No defaults, capture, library
-    materialization or publication occurs.
-    """
-    description = resource.describe(path)
-    preview = resource.preview()
-    raw: JsonValue = resource.input.data
-    present = True
-    for part in path:
-        if isinstance(raw, dict) and isinstance(part, str) and part in raw:
-            child = raw.get(part)
-        elif isinstance(raw, list) and isinstance(part, int) and 0 <= part < len(raw):
-            child = raw[part]
-        else:
-            present, raw = False, None
-            break
-        raw = child
-    value = preview_tree(
-        {
-            leaf[len(path) :]: value
-            for leaf, value in preview.values.items()
-            if leaf[: len(path)] == path
-        }
-    )
-    return {
-        "description": description_wire(description),
-        "input_present": present,
-        "input": raw,
-        "value": value,
-        "errors": [
-            {"path": list(error_path), "message": message}
-            for error_path, message in (
-                preview.errors.messages.items() if preview.errors is not None else ()
-            )
-            if not error_path or error_path[: len(path)] == path
-        ],
     }
 
 

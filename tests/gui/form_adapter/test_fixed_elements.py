@@ -288,7 +288,7 @@ def test_hidden_module_list_rejects_mismatched_paths(second_path):
     assert "tones" in str(caught.value)
 
 
-def test_indexed_module_read_rejects_inactive_ancestry_with_original_path():
+def test_indexed_read_rejects_inactive_ancestry_with_original_path():
     from zcu_tools.cfg_model import PulseCfg
 
     class Section(ConfigBase):
@@ -307,10 +307,7 @@ def test_indexed_module_read_rejects_inactive_ancestry_with_original_path():
     state.write({("tones", 0, "section"): None}, env)
     path = ("tones", 0, "section", "drive")
     with pytest.raises(core.FormPathError) as caught:
-        definition.read_module(state.input, path, env)
-    assert caught.value.path == path
-    with pytest.raises(core.FormPathError) as caught:
-        definition.module_input_kind(state.input, path)
+        definition.read_logical_field(state.input, path, env)
     assert caught.value.path == path
 
 

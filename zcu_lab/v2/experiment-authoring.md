@@ -163,11 +163,9 @@ GUI 在 primary、post-analysis 發布前使用 [Measure 的共用摘要轉換](
 
 在 `make_form(ctx)` 用 `source(ctx, path, template)` 選來源，path 可為 module slot 或 library key，支援 `$alias`。
 Helper 查固定 capture 的 `ctx.has(path)`，存在時回保持 reference 的 Slot，既不 copy 也不附加 set。
-缺 capture、key、未設定或懸空 slot、缺或未綁 alias 都回 False，source 原樣回 Template，保留 set 與 seed_metadata。
+缺 capture、key、未設定或懸空 slot、缺或未綁 alias 都回 False，source 原樣回 Template，保留 set。
 路徑語法、其他 alias 解析錯誤與來源故障直接傳出。
 來源可解析但 family 不相容時，由 Form 報錯，不能退回 Template 掩蓋錯誤。
-Metadata 寫在 Template，只有採用它時 Form 才合併 metadata。
-Key 用 Form root-relative canonical path，同路徑以 `Form.with_seed_metadata` 顯式值優先。
 只有 Slot、沒有 Template 時，缺來源的 required 欄位保持 Invalid；nullable 且預設 None 的欄位保持停用且有效。
 
 兩分支共用 set 時，對選出的 node 做一次 `dataclasses.replace`，合併原 set。

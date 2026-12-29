@@ -12,8 +12,6 @@ from types import MappingProxyType
 
 from pydantic_core import PydanticUndefined, PydanticUndefinedType
 
-from .field_meta import FieldMeta
-
 type TemplateLiteral = str | int | float | bool | complex | None
 
 
@@ -52,10 +50,7 @@ class Template:
     their shape and fields against that Spec. ``bindings`` maps
     plain placeholder names to authored replacement text. Explicit bindings
     override captured registry defaults and may use unregistered names; omitted
-    bindings are empty. ``seed_metadata`` maps root-relative canonical Form paths
-    (including module wrappers and list indexes) to FieldMeta source descriptions
-    and calibration hints. Forms merge it only when adopting this Template;
-    explicit Form.with_seed_metadata values win on the same path.
+    bindings are empty.
 
     Construction detaches the mappings. Consumers validate the ID, module family,
     path compatibility and placeholder syntax; this node does not read sources.
@@ -64,16 +59,10 @@ class Template:
     id: str
     set: Mapping[str, TemplateSeed] = field(default_factory=dict)
     bindings: Mapping[str, str] = field(default_factory=dict)
-    seed_metadata: Mapping[tuple[str | int, ...], FieldMeta] = field(
-        default_factory=dict, kw_only=True
-    )
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "set", MappingProxyType(dict(self.set)))
         object.__setattr__(self, "bindings", MappingProxyType(dict(self.bindings)))
-        object.__setattr__(
-            self, "seed_metadata", MappingProxyType(dict(self.seed_metadata))
-        )
 
 
 @dataclass(frozen=True, slots=True)

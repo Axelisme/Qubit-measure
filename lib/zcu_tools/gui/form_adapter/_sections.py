@@ -14,7 +14,6 @@ from zcu_tools.cfg_model import (
     CfgInputValue,
     ConfigBase,
     Expr,
-    FieldMeta,
     FormNode,
     Hidden,
     LogPoints,
@@ -234,15 +233,6 @@ class SpecSection:
         self.model: type[FormModel] = model
         self.children: dict[str, Section] = {}
         self.modules: dict[str, ModuleField] = {}
-
-    def seed_origins(self, prefix: FormWritePath = ()) -> dict[FormWritePath, str]:
-        """Return no authored source origins for an empty persistent-Spec tree."""
-        del prefix
-        return {}
-
-    def template_metadata(self) -> dict[FormWritePath, FieldMeta]:
-        """Return no template metadata for an empty persistent-Spec tree."""
-        return {}
 
     def bind_templates(self, catalog: Mapping[str, TemplateDef], adapter: str) -> None:
         """Accept the host catalog and adapter name; Spec roots have no seed nodes."""
@@ -528,36 +518,6 @@ class Section:
                 if isinstance(item, Mapping)
             )
         return list[child.model]
-
-    def seed_origins(self, prefix: FormWritePath = ()) -> dict[FormWritePath, str]:
-        """Return authored Slot paths and Template IDs as source ancestry."""
-        result: dict[FormWritePath, str] = {}
-        for name, module in self.modules.items():
-            node = module.node
-            if isinstance(node, Slot):
-                result[(*prefix, name)] = node.path
-            elif isinstance(node, Template):
-                result[(*prefix, name)] = f"template:{node.id}"
-        for name, child in self.children.items():
-            result.update(child.seed_origins((*prefix, name)))
-        for name, positions in self.element_seeds.items():
-            for index, child in enumerate(positions):
-                result.update(child.seed_origins((*prefix, name, index)))
-        return result
-
-    def template_metadata(self) -> dict[FormWritePath, FieldMeta]:
-        """Collect root-relative metadata from Templates authored in the tree."""
-        result: dict[FormWritePath, FieldMeta] = {}
-        for module in self.modules.values():
-            node = module.node
-            if isinstance(node, Template):
-                result.update(node.seed_metadata)
-        for child in self.children.values():
-            result.update(child.template_metadata())
-        for positions in self.element_seeds.values():
-            for child in positions:
-                result.update(child.template_metadata())
-        return result
 
     def _sweep_defaults(self) -> dict[str, JsonValue]:
         """Select Range + Expts for fresh, otherwise unauthored sweep fields."""

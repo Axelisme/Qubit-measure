@@ -284,9 +284,6 @@ def test_failed_expression_defaults_require_input_without_changing_core(
     )
     state = FormState(form.default_input(env))
     assert state.input.data == {}
-    assert form.seed_sources[("amount",)].source == expression
-    assert form.seed_sources[("amount",)].status == "missing"
-    assert form.seed_sources[("count",)].status == "missing"
     result = state.result(env)
     assert isinstance(result, FormErrors), result
     assert result.messages == {
@@ -309,8 +306,6 @@ def test_successful_expression_defaults_keep_text_and_lower_to_native_values() -
     form = form_adapter.Form(DefaultedCfg, {"amount": Expr("6 * 2")})
     state = FormState(form.default_input(env))
     assert state.input.data == {"amount": {"expr": "6 * 2"}, "count": 3}
-    assert form.seed_sources[("amount",)].source == "6 * 2"
-    assert form.seed_sources[("amount",)].status == "available"
     assert form.to_cfg(require_result(state, env), env) == DefaultedCfg(amount=12)
 
 
@@ -356,9 +351,6 @@ def test_indexed_expression_defaults_preserve_full_sources_and_numeric_results(
     assert state.input.data == {
         name: {"expr": text} for name, text in expressions.items()
     }
-    for name, text in expressions.items():
-        assert form.seed_sources[(name,)].source == text
-        assert form.seed_sources[(name,)].status == "available"
     preview = state.preview(env)
     assert preview.errors is None
     assert preview.values == {("amount",): 8.0, ("count",): 5}
@@ -379,15 +371,13 @@ def test_indexed_expression_defaults_preserve_full_sources_and_numeric_results(
         "min(1)",
     ],
 )
-def test_failed_indexed_defaults_record_missing_source_and_require_input(
+def test_failed_indexed_defaults_require_input(
     indexed_expression_env: FormEnv, expression: str
 ) -> None:
     env = indexed_expression_env
     form = form_adapter.Form(DefaultedCfg, {"amount": Expr(expression)})
     state = FormState(form.default_input(env))
     assert state.input.data == {"count": 3}
-    assert form.seed_sources[("amount",)].source == expression
-    assert form.seed_sources[("amount",)].status == "missing"
     result = state.result(env)
     assert isinstance(result, FormErrors), result
     assert result.messages == {("amount",): "Field required"}

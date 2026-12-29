@@ -39,7 +39,6 @@ from zcu_tools.gui.form._structure import StructureError, alternatives
 from ._seeds import (
     selected_model,
     spec_annotation,
-    supported_input,
 )
 from .fixed_elements import FixedElementsForm
 from .logical import (
@@ -707,77 +706,32 @@ def prepare_logical_edits[F: FormModel](
         ) from exc
 
 
-def select[F: FormModel](
-    input: FormInput[F],
-    path: FormWritePath,
-    env: FormEnv,
-    *,
-    action: str,
-    key: str | None = None,
+def _select_module[F: FormModel](
+    input: FormInput[F], position: _Position, key: str | None, env: FormEnv
 ) -> LogicalEditCandidate[F]:
-    try:
-        position = _resolve(input, path, env, writing=True)
-    except FormPathError as exc:
-        raise LogicalEditError(str(exc), reason_code="form_path", path=path) from exc
-    marker = position.marker
-    if marker is None:
-        raise LogicalEditError(
-            "Not a generated module selector", reason_code="module_selector", path=path
-        )
-    target = position.target
+    """Reference a key from the selector's captured menu, or disable it with None.
+
+    position is the generated selector, already resolved for writing. Raise
+    LogicalEditError when its declaration forbids the change.
+    """
+    target, path = position.target, position.path
     description = describe_field(target, roots=(input.model, target.level.model))
-    selector = _selector(target, marker, env)
-    if action == "copy" and selector.mode == "inline":
-        return LogicalEditCandidate(
-            FormInput(input.model, input.data, selections=input.selections), False
-        )
-    if description.fixed or (action == "library" and description.selection_fixed):
+    if description.fixed or (key is not None and description.selection_fixed):
         raise LogicalEditError(
             "Declaration forbids this selection",
             reason_code="module_selector",
             path=path,
             selector_path=path,
         )
-    value: JsonValue
-    if action == "library":
-        if key not in selector.available_keys:
-            raise LogicalEditError(
-                "Key is not available for this family",
-                reason_code="library_key",
-                path=path,
-                selector_path=path,
-                available_keys=selector.available_keys,
-            )
-        value = {"kind": "ref", "name": key}
-    elif action == "disable":
-        if not description.nullable:
-            raise LogicalEditError(
-                "Selector is not nullable",
-                reason_code="module_selector",
-                path=path,
-                selector_path=path,
-            )
-        value = None
-    else:
-        if selector.mode != "key":
-            raise LogicalEditError(
-                "Copy requires a resolved reference",
-                reason_code="module_state",
-                path=path,
-                selector_path=path,
-            )
-        spec = _source(marker, selector.key, path, path, env)
-        model = selected_model(
-            spec_annotation(position.target.info.annotation),
-            spec.model_dump(mode="json"),
+    if key is None and not description.nullable:
+        raise LogicalEditError(
+            "Selector is not nullable",
+            reason_code="module_selector",
+            path=path,
+            selector_path=path,
         )
-        value = {
-            "kind": "inline",
-            marker.inline_field: supported_input(
-                model, spec.model_dump(mode="json", exclude_none=True)
-            ),
-        }
-    return _candidate(input, {position.target.path: value}, env, path)
+    value: JsonValue = None if key is None else {"kind": "ref", "name": key}
+    return _candidate(input, {target.path: value}, env, path)
 
 
 def prepare_logical_selection[F: FormModel](
@@ -796,7 +750,7 @@ def prepare_logical_selection[F: FormModel](
     position = _resolve(input, path, env, writing=True)
     target = position.target
     if option is None and position.marker is not None:
-        return select(input, path, env, action="disable")
+        return _select_module(input, position, None, env)
     matches = [
         item
         for item in target.options or ()
@@ -812,7 +766,7 @@ def prepare_logical_selection[F: FormModel](
     if position.marker is not None:
         selector = _selector(target, position.marker, env)
         if option in selector.available_keys:
-            return select(input, path, env, action="library", key=option)
+            return _select_module(input, position, option, env)
     candidate = FormState(input).prepare_selection(target.path, matches[0].value, env)
     return LogicalEditCandidate(candidate, not candidate.same_as(input))
 

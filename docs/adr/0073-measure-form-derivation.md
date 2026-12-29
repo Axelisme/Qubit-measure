@@ -22,7 +22,7 @@ status: accepted
 
 ### Form 的形狀與初值
 
-`gui.form_adapter` 用 Pydantic 輸入型別與作者的 tree 推導表單及輸出轉換。作者可用 initial-values factory 表達條件或聚合邏輯；factory 接收尚未求值的宣告初值，回傳的完整樹就是起始輸入，不再合併一份 defaults。作者選擇來源和初值，生成器負責求值和驗證，widget 不重做。見 [Form adapter 的 factory 契約](../../lib/zcu_tools/gui/form_adapter/README.md#選擇入口)與 [Seed diagnostics](../../lib/zcu_tools/gui/form_adapter/README.md#seed-diagnostics)。
+`gui.form_adapter` 用 Pydantic 輸入型別與作者的 tree 推導表單及輸出轉換。作者可用 initial-values factory 表達條件或聚合邏輯；factory 接收尚未求值的宣告初值，回傳的完整樹就是起始輸入，不再合併一份 defaults。作者選擇來源和初值，生成器負責求值和驗證，widget 不重做。見 [Form adapter 的 factory 契約](../../lib/zcu_tools/gui/form_adapter/README.md#選擇入口)。
 
 `Slot` 讀固定 capture；`Template` 從注入的持久範本建 inline。缺來源時，是否改用 Template 由 lab 的 helper 或 Python 分支決定，不讓生成器猜 fallback；來源存在但 family 不相容仍報錯。One-tone 的實際選擇見 [one-tone README](../../zcu_lab/v2/onetone/README.md)，不是所有實驗都用同一 Slot。
 
@@ -76,7 +76,7 @@ Core 用 cfg 的具名裝置欄位取 driver，不認得 alias 或 session。For
 
 ### 預設值的瑕疵就改預設值
 
-慣例是初值在一般 point 就違反實驗自己的規則時，修適用各 point 的公式，不另加檢查。Guide 解釋公式，Run 既有檢查仍拒絕手動填錯的值；不必把公式另抄進 seed metadata；欄位的來源仍依 [Seed diagnostics](../../lib/zcu_tools/gui/form_adapter/README.md#seed-diagnostics)記錄。依板子的限制不照此修預設值。
+慣例是初值在一般 point 就違反實驗自己的規則時，修適用各 point 的公式，不另加檢查。Guide 解釋公式，Run 既有檢查仍拒絕手動填錯的值。依板子的限制不照此修預設值。
 
 **依據。** 使用者 2026-11-21 裁定 [CPMG 修公式而不加檢查](../discussions/2026-11-21-form-board-limits.md)，並接受 t1_tone 不因板子改公式；2026-11-23 確認公式留在 guide。
 

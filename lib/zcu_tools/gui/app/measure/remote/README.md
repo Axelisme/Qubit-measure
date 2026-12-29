@@ -65,16 +65,6 @@ MCP 如何查控制權與接手連線，見[連線與觀察](../../../../mcp/mea
 
 `context.reload` 必填 `path`、`expected_revision`。後者是已安裝的 base revision，不是編輯後檔案的 hash；原本沒有 library 或 aliases 時用 null。讀候選並安裝，不回寫。錯誤路徑或內容回 `invalid_params`，舊 base 回 `precondition_failed/revision_mismatch`，非 holder 在變更前回 `not_holder`。可重載該 session 的已安裝文件，包括選 point 時保留的 Global 文件；查已裝路徑與 revision 見 [Session〈檔案重讀與 revision〉](../../../session/README.md#檔案重讀與-revision)。跨程序改檔與 watcher 的分工見 [ADR-0075〈Agent 編輯規則〉](../../../../../../docs/adr/0075-agent-interface-layers.md#agent-編輯規則)。
 
-## Fixed element paths
-
-內部 `tab.describe_cfg`／`tab.edit_cfg` 的 canonical 路徑接受字串欄位名與 FixedList 的整數 index，例如 `["tones",1,"gain"]`。`elements` 列原 index、captured name 和 typed path；非固定 list 為 null。數字字串不轉 index，bool、越界或 inactive 路徑由 Form 拒絕，`form_path` 保留完整請求。Agent 請用 `draft.describe` 的 logical `target.elements`。
-
-## Form commands
-
-`draft.read` 和內部 `tab.describe_cfg` 的 `diagnostics` 包含整表，即使 tone 未被選取；各回 logical、canonical 路徑，加目前 message 與原始 name／index。它不讀 Qt 尚未提交的文字。`seed_source`、`seed_status` 依 [Seed diagnostics](../../../form_adapter/README.md#seed-diagnostics) 投影 Open／Defaults 的事實。`uncalibrated` 只把作者的 `calibration="uncalibrated"` 投影為 true，沒宣告是 null；沒有把種子標成 measured 的宣告。局部 errors 仍只表示所查部位。
-
-內部 `tab.run_cfg_command(tab_id, path, name)` 在 canonical model-field path 執行命令；description 列 `name`、`label`、`target`、`inputs`。Sweep 命令掛在 sweep 欄位，不掛在座標或採樣葉。三個 canonical 方法 `tab.describe_cfg`、`tab.edit_cfg`、`tab.run_cfg_command` 都不對 agent catalog 開放。欄位轉換與命令規則見 [ADR-0079](../../../../../../docs/adr/0079-form-field-transitions.md)。
-
 ## 草稿讀寫
 
 `draft.read`、`draft.describe`、`draft.edit` 都收具名 target：
@@ -85,9 +75,9 @@ MCP 如何查控制權與接手連線，見[連線與觀察](../../../../mcp/mea
 | `workflow` | `tab_id`、`form`（`plan` 或 `tunables`）。 |
 | `writeback` | `tab_id`、`pane`（`analysis` 或 `post_analysis`）、`id`。Module 用 Spec 路徑，parameter 只收根 `[]` 的 `value`，record 和 arb 只讀。 |
 
-`draft.read` 缺 `path` 或用 `[]` 表示根，回該範圍的 `input`、`values`、`errors`；tab 另回整表 `diagnostics` 和 Run 放行所用的錯誤。`input` 的引用投影成 library key，inline 仍帶 Spec 標籤，不含生成 wrapper。局部 `input` 要先從回覆列的路徑切掉 `path` 前綴才能索引；`diagnostics` 始終從整表根定址。普通 mapping、純量清單不能以 API 讀內部鍵或位置，即使錯誤列用其位置標示驗證原因。
+`draft.read` 缺 `path` 或用 `[]` 表示根，回該範圍的 `input`、`values`、`errors`；tab 的 `errors` 另含 Run 放行所用的錯誤。它不讀 Qt 尚未提交的文字。`input` 的引用投影成 library key，inline 仍帶 Spec 標籤，不含生成 wrapper。局部 `input` 要先從回覆列的路徑切掉 `path` 前綴才能索引。普通 mapping、純量清單不能以 API 讀內部鍵或位置，即使錯誤列用其位置標示驗證原因。
 
-`draft.describe` 必填 `path`，回同一次觀察的 `target` 與單層 `children`，包括 `input_present`、`input`、`value`、`value_status`、局部 `errors`、`selector`、`source`、`readonly`。Model-list 的既有元素用原始 index 定址，`input_present` 為 true。唯讀狀態包含祖先引用及欄位宣告。讀取不切焦點、不重抓來源，observer 或 busy 時仍可讀。
+`draft.describe` 必填 `path`，回同一次觀察的 `target` 與單層 `children`，包括 `input_present`、`input`、`value`、`value_status`、局部 `errors`、`selector`、`source`、`readonly`。Model-list 的既有元素用原始 index 定址，例如 `["tones",1,"gain"]`，`input_present` 為 true；`target.elements` 列原 index、captured name 和路徑，不是 model-list 時為 null。數字字串不轉 index。唯讀狀態包含祖先引用及欄位宣告。讀取不切焦點、不重抓來源，observer 或 busy 時仍可讀。
 
 `draft.edit` 必填 ordered `ops`；每筆帶 `path` 及 `value`、`select` 或 `command` 之一。字串內的點不拆段。生成的 module selector 用 `select`／`command`，含 selector 的容器不可用 `value` 整筆替換；普通 union 照常。結構或來源拒絕回 `ops[i]`、請求路徑，不安裝前綴；可表示的一般無效值仍可留在草稿。回 `{changed, errors}`。變更實驗 tab 時才切 Run pane；修改 writeback 則標該項未套用。編輯需 holder 並受各 target 的 busy、lifetime 限制。實驗 tab 另驗通知重入，no-op 也先驗；成功改稿不更換 base，只發布一次。無效路徑回 `invalid_params/form_path`，`data.form_path` 保留原請求。框架 logical path 與 canonical path 的差異見 [Form adapter〈Logical 操作〉](../../../form_adapter/README.md#logical-操作)。
 

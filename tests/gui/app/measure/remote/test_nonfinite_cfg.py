@@ -51,7 +51,7 @@ def test_invalid_resource_publishes_complete_socket_and_mcp_cfg_then_blocks_run(
         tab = call(sock, "draft.read", params, rid="tab")
         assert tab["ok"]
         observed = tab["result"]
-        assert set(observed) == {"path", "input", "values", "errors", "diagnostics"}
+        assert set(observed) == {"path", "input", "values", "errors"}
         assert observed["input"]["gain"] == text
         assert observed["errors"][0]["path"] == ["gain"]
         assert observed["errors"][0]["message"]

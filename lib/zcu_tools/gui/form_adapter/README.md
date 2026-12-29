@@ -15,9 +15,8 @@
 | 手寫 FormModel 內只生成一個 module 欄位 | [`ModuleInputField`](module_input.py)。將 `.annotation` 放在欄位，在同一路徑宣告 `.options(env)` 和 `.converter(env)`，使用同一份 capture。成功值交 `.to_spec` 轉換。 |
 | 建 Form 前查引用是否存在 | [`FormContext.has`](context.py)。區分缺 key、slot 或 alias 和語法／來源故障，不 materialize。 |
 | 在表單顯示裝置最後讀到的設定 | [`FormContext.devices`](context.py)，和 `FormEnv.devices` 是同一次捕捉。 |
-| 查單一 module 欄位的模式與實際值 | [`Form.read_module`](form.py)。用同次 input 和 env，不換來源。 |
 
-需要執行程式算初值時，傳 `Form(Cfg, tree, initial_values=factory)`。Fresh input 時 factory 接收固定 env 和這次新建、未求值的 raw defaults；可修改後傳回，也可傳回另一份完整 JSON。Form 複製結果並整份採用，不回填漏掉的宣告初值。這條入口不改形狀、requiredness 或 `Hidden` 規則，也不在編輯、preview 或 Run 重算。`Form` docstring 列 `field_order` 和初值錯誤。輸入型別原有的 `converters(env)` 和生成的 module converters 使用同一個固定 env；原 hook 在同路徑優先。生成器不自動繼承其他 hooks 或 validators。Whole mapping 不支援作者樹的 `Expr(...)` 或整份 literal seed；可由 core default 或普通草稿寫入供值，mapping 中的 `expr` key 是資料。
+需要執行程式算初值時，傳 `Form(Cfg, tree, initial_values=factory)`。Fresh input 時 factory 接收固定 env 和這次新建、未求值的 raw defaults；可修改後傳回，也可傳回另一份完整 JSON。Form 複製結果並整份採用，不回填漏掉的宣告初值。這條入口不改形狀、requiredness 或 `Hidden` 規則，也不在編輯、preview、Refresh 或 Run 重算；Reset 才建立新初值。Refresh 保留草稿，`Hidden` 與 `Expr` 的宣告改用新 factory 選出的那份。`Form` docstring 列 `field_order` 和初值錯誤。輸入型別原有的 `converters(env)` 和生成的 module converters 使用同一個固定 env；原 hook 在同路徑優先。生成器不自動繼承其他 hooks 或 validators。Whole mapping 不支援作者樹的 `Expr(...)` 或整份 literal seed；可由 core default 或普通草稿寫入供值，mapping 中的 `expr` key 是資料。
 
 [`cfg_model.DeviceName`](../../cfg_model/device_name.py) 驗名稱語法，不查硬體。生成器取 `FormEnv.devices` 的名稱當建議，不以清單限制合法名稱；nullable 可留 None，清單外的既有名稱仍顯示。手寫表單匯入本 package 的 `DeviceName` 可得到同一個 provider。建議與文字模式的切換屬 [Form 的 `InputSuggestions`](../form/README.md#inputsuggestions)。
 
@@ -82,12 +81,6 @@ Logical path 只略過 `ModuleSelector` 宣告的 wrapper；這份 metadata 記�
 | [`prepare_ops`](_draft_ops.py) | 混合 write／select／command 依序準備，每筆看見上一筆結果。生成 selector 及含它的容器不可用普通值替換；ref 後代先轉 inline。拒絕帶 `ops[i]` 和請求路徑，不裝前綴；一般 invalid 值留在候選。`changed` 不表示有效。 |
 
 Caller 在同一 guarded turn 準備與安裝；adapter 不取得控制權或自行發布 state。[ADR-0079〈值寫入與選項切換〉](../../../../docs/adr/0079-form-field-transitions.md#值寫入與選項切換)說明原子安裝與普通 write 的限制。
-
-## Seed diagnostics
-
-[`Form.with_seed_metadata`](form.py) 傳回新 Form，以 canonical typed paths 宣告 FieldMeta。整份替換；同路徑優先於採用範本的 `Template.seed_metadata`。來源公式用 description，校準狀態用 uncalibrated 或 None。Template 只提供自己宣告的 metadata，不沿 Slot 翻找別的範本。
-
-Fresh `default_input` 保存 Expression、Slot 或 Template 的原始 seed、[`SeedSource`](diagnostics.py) 的 `available`／`missing`／`literal` 狀態和本次採用範本的 metadata。保留草稿的 Refresh 由新 factory 選擇 Hidden 與 Expr 的宣告，但轉交原 `seed_sources`、`seed_metadata`、`template_seed_metadata`，不跑 `initial_values` 或重算初值；Reset 才建立新初值。 [`Form.diagnostics`](form.py) 將既有 canonical errors 與目前及 seed 欄位合成 `FieldDiagnostic`，可用於 detached candidate，不重新驗證或抓來源。校準狀態只讀作者 metadata，未知為 None。
 
 ## 依賴方向
 

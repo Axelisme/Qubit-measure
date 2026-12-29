@@ -148,8 +148,6 @@ type LogicalEditReason = Literal[
     "form_option",
     "ref_ancestor",
     "module_selector",
-    "library_key",
-    "module_state",
     "form_structure",
     "form_source",
     "readonly",
@@ -159,11 +157,10 @@ type LogicalEditReason = Literal[
 class LogicalEditError(InvalidInputError):
     """Rejected logical mutation; no prefix of a batch has been installed.
 
-    reason_code classifies path/option/ref ancestry/selector/key/state/structure/source
+    reason_code classifies path/option/ref ancestry/selector/structure/source
     admission. path is the full request; edit_index is its original zero-based
     batch index, or None for selector operations. selector_path identifies the
-    blocking selector, or None. available_keys is None when irrelevant; an empty
-    tuple means an actual empty menu. message is diagnostic only.
+    blocking selector, or None. message is diagnostic only.
     """
 
     def __init__(
@@ -174,14 +171,12 @@ class LogicalEditError(InvalidInputError):
         path: FormWritePath,
         edit_index: int | None = None,
         selector_path: FormWritePath | None = None,
-        available_keys: tuple[str, ...] | None = None,
     ) -> None:
         """Store the structured rejection and diagnostic message."""
         super().__init__(message, reason_code=reason_code)
         self.path = path
         self.edit_index = edit_index
         self.selector_path = selector_path
-        self.available_keys = available_keys
         self._reason: LogicalEditReason = reason_code
 
     def at_op(self, index: int, path: FormWritePath) -> LogicalEditError:
@@ -192,7 +187,6 @@ class LogicalEditError(InvalidInputError):
             path=path,
             edit_index=index,
             selector_path=self.selector_path,
-            available_keys=self.available_keys,
         )
 
 

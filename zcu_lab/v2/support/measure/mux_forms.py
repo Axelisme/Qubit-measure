@@ -1,12 +1,10 @@
 """Mux group readout slots, qubit identities and shared recovery initial values."""
 
 from collections.abc import Sequence
-from dataclasses import replace
 from math import isfinite
 
 from zcu_tools.cfg_model import (
     Expr,
-    FieldMeta,
     FormNode,
     MuxReadoutSpec,
     Slot,
@@ -22,7 +20,6 @@ from zcu_lab.components.mux import MuxGroupSchema
 
 from .ctx_helpers import source, t1_initial_time
 from .mux_bindings import require_mux_group, require_mux_qubits
-from .seed_metadata import seed_metadata
 
 READOUT_ELEMENTS = FixedElements(("readout", "module", "tones"))
 
@@ -88,15 +85,14 @@ def mux_readout_initial(
     """Choose the readout source from ctx's fixed Open/Reset group capture.
 
     With wait_for_ringup=False, select a captured Slot or a blank Template.
-    The Template owns its seed metadata, adopted only when the slot is missing.
     With a readout slot, keep a library reference without reading fallback sources,
     preserving all stored tones and scalar settings. Without a slot, seed the
     blank template with each resonator's calibration frequency and name label,
     generator from $mux.wiring.gen_ch, tone ADCs from $mux.wiring.ro_ch in group
     order, mixer from $mux.mixer_freq, and gain 0.1. Generator, mixer,
     frequency and tone ADCs use Expr seeds, including wiring list indices.
-    When group ro_ch is None (not yet wired), tone ADCs stay blank and required,
-    with missing seed status. Missing/invalid Expr sources also leave required
+    When group ro_ch is None (not yet wired), tone ADCs stay blank and required.
+    Missing/invalid Expr sources also leave required
     input blank. The operator confirms wiring, gain
     and timing before Run. Durations remain unfilled unless wait_for_ringup is selected. Missing capture, mux alias or
     group/mux raises ValueError; other alias/source faults propagate.
@@ -156,56 +152,9 @@ def mux_readout_initial(
     seeds["gen_ch"] = Expr("$mux.wiring.gen_ch")
     seeds["mixer_freq"] = Expr("$mux.mixer_freq")
     template = Template("readout/mux:blank", set=seeds)
-    template = replace(template, seed_metadata=mux_readout_seed_metadata(template))
     if wait_for_ringup:
         return template
     return source(ctx, "$mux.module.readout", template)
-
-
-def mux_readout_seed_metadata(
-    initial: Slot | Template,
-) -> dict[tuple[str | int, ...], FieldMeta]:
-    """Describe only the readout seeds actually authored by mux_readout_initial.
-
-    initial is its returned Slot or Template, never a materialized cfg. Ref-only
-    slots declare nothing. Only fixed gain 0.1 and ADC window 1.0 us are marked
-    uncalibrated. Captured mixer and derived timing describe their source paths
-    without claiming measured calibration. Paths are canonical
-    for the modules/readout field. No sources, devices or calibration are read.
-    """
-    if isinstance(initial, Slot) and not initial.copy:
-        return {}
-    prefix = ("readout", "module")
-    result: dict[tuple[str | int, ...], FieldMeta] = {}
-    tones = initial.set.get("tones")
-    if isinstance(tones, list):
-        for index, tone in enumerate(tones):
-            if tone.get("gain") == 0.1:
-                result[(*prefix, "tones", index, "gain")] = seed_metadata(
-                    "Mux readout amplitude seed 0.1 normalized; operator confirmation required",
-                    fallback=True,
-                )
-    formulas = {
-        "mixer_freq": "From captured $mux.mixer_freq in MHz",
-        "ro_length": "Fixed 1.0 µs ADC window candidate; independent of group kappa",
-        "trig_offset": "From captured $mux.time_of_fly + 5/(2*pi*min($mux.resonators kappa)) in µs",
-        "post_delay": "From 5/(2*pi*min($mux.resonators kappa)) in µs; five photon decay times",
-        "length": "From captured $mux.time_of_fly + 5/(2*pi*min($mux.resonators kappa)) + fixed ro_length 1.0 µs",
-    }
-    if isinstance(initial, Slot):
-        formulas.update(
-            {
-                "trig_offset": "From captured $mux.module.readout.trig_offset + 5/(2*pi*min(set $mux.resonators kappa)) in µs; no set kappa adds zero wait",
-                "post_delay": "From max(captured $mux.module.readout.post_delay, 5/(2*pi*min(set $mux.resonators kappa))) in µs",
-                "length": "From max(captured $mux.module.readout.length, derived trig_offset + captured $mux.module.readout.ro_length) in µs",
-            }
-        )
-    for field, formula in formulas.items():
-        if field in initial.set:
-            result[(*prefix, field)] = seed_metadata(
-                formula, fallback=field == "ro_length"
-            )
-    return result
 
 
 def _ringup_timing(ctx: FormContext, group: MuxGroupSchema) -> dict[str, TemplateSeed]:

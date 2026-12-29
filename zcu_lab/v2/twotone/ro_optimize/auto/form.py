@@ -11,7 +11,6 @@ from zcu_lab.v2.support.measure.readout_ranges import (
     auto_gain_range,
     auto_initial_values,
     auto_length_range,
-    readout_fallback_seed_metadata,
 )
 
 from .data import AutoOptCfg
@@ -50,4 +49,4 @@ def make_form(ctx: FormContext) -> Form[AutoOptCfg]:
             "reps": _REPS,
             "confirm_reps": 9 * _REPS,
         },
-    ).with_seed_metadata(readout_fallback_seed_metadata(gain=gain, length=length))
+    )

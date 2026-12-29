@@ -163,12 +163,12 @@ def test_module_key_command_copies_captured_content_in_one_write() -> None:
     }
     assert "metadata" not in module
     assert notifications == ["changed"]
-    observed = form.read_module(state.input, ("modules", "probe"), FormEnv())
-    assert not isinstance(observed, FormErrors), observed
-    assert observed.mode == "inline" and observed.value["freq"] == 100.0
+    observed = form.read_logical_field(
+        state.input, ("modules", "probe", "freq"), FormEnv()
+    )
+    assert observed.value == 100.0
     assert env.library is not None
     assert env.library.module_spec("Q.probe").metadata == {"fidelity": 0.995}
-    assert observed.value.get("metadata", {}) == {}
 
 
 @pytest.mark.parametrize("scope", ["core", "spec"])
@@ -188,8 +188,8 @@ def test_inline_copy_preserves_draft_without_sources_or_notifications(
     notifications: list[str] = []
     state.subscribe(lambda: notifications.append("changed"))
 
-    candidate = form.prepare_inline_copy(state.input, path, env)
-    repeated = form.prepare_inline_copy(candidate.input, path, env)
+    candidate = form.prepare_logical_command(state.input, path, "to_inline", env)
+    repeated = form.prepare_logical_command(candidate.input, path, "to_inline", env)
 
     assert not candidate.changed and not repeated.changed
     assert candidate.input.same_as(before)
@@ -420,52 +420,6 @@ def test_module_reference_or_inline_materializes_to_native_core(mode: str) -> No
     assert cfg.modules.probe.freq == (100 if mode == "ref" else 200)
     assert cfg.modules.probe.waveform.length == (0.1 if mode == "ref" else 0.2)
     assert state.describe((), env).children
-
-
-@pytest.mark.parametrize("mode", ["ref", "inline"])
-def test_public_module_read_is_detached_and_field_local(mode: str) -> None:
-    class InvalidDraft(ModuleCore):
-        amount: float
-
-    form = Form(InvalidDraft, {})
-    env = module_env()
-    raw: JsonValue = (
-        {"kind": "ref", "name": "Q.probe"}
-        if mode == "ref"
-        else {
-            "kind": "inline",
-            "module": {
-                "type": "pulse",
-                "ch": 1,
-                "nqz": 1,
-                "gain": 0.3,
-                "freq": {"expr": "50 * 2"},
-                "waveform": {
-                    "kind": "inline",
-                    "module": {"style": "const", "length": 0.1},
-                },
-            },
-        }
-    )
-    input = FormInput(form.model, {"modules": {"probe": raw}})
-    before = input.data
-    assert hasattr(form, "read_module"), "Missing public field-local Form module read"
-    observed = form.read_module(input, ("modules", "probe"), env)
-    assert not isinstance(observed, FormErrors), observed
-    assert observed.value["freq"] == 100.0
-    assert observed.mode == ("key" if mode == "ref" else "inline")
-    assert observed.source == ("library:Q.probe" if mode == "ref" else "modules.probe")
-    observed.value["freq"] = -1.0
-    again = form.read_module(input, ("modules", "probe"), env)
-    assert not isinstance(again, FormErrors), again
-    assert again.value["freq"] == 100.0
-    assert input.data == before
-    state = FormState(input)
-    if mode == "ref":
-        state.run_command(("modules", "probe"), "to_inline", env)
-    modules = expect_object(state.input.data["modules"])
-    assert expect_object(modules["probe"])["kind"] == "inline"
-    assert input.data == before
 
 
 def expect_object(value: JsonValue) -> dict[str, JsonValue]:
@@ -710,9 +664,9 @@ def test_mux_ref_to_inline_keeps_labels_and_detaches_json_edits() -> None:
     state = FormState(
         FormInput(form.model, {"readout": {"kind": "ref", "name": "MG.rf"}})
     )
-    ref = form.read_module(state.input, ("readout",), env)
-    assert not isinstance(ref, FormErrors), ref
-    assert ref.value["tones"] == [
+    path = ("readout", "tones")
+    ref = form.read_logical_field(state.input, path, env)
+    assert ref.value == [
         {
             "freq": 6020.0,
             "gain": 0.1,
@@ -723,10 +677,8 @@ def test_mux_ref_to_inline_keeps_labels_and_detaches_json_edits() -> None:
         }
     ]
     state.run_command(("readout",), "to_inline", env)
-    inline = form.read_module(state.input, ("readout",), FormEnv())
-    assert not isinstance(inline, FormErrors), inline
-    assert inline.mode == "inline"
-    assert inline.value["tones"] == ref.value["tones"]
+    inline = form.read_logical_field(state.input, path, FormEnv())
+    assert not inline.readonly and inline.value == ref.value
     state.write(
         {
             ("readout", "module", "tones"): [

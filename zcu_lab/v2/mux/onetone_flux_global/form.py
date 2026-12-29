@@ -3,7 +3,7 @@
 from functools import partial
 
 from pydantic import JsonValue
-from zcu_tools.cfg_model import FieldMeta, Range, Slot
+from zcu_tools.cfg_model import Range, Slot
 from zcu_tools.gui.form import FormEnv
 from zcu_tools.gui.form_adapter import FixedElements, Form, FormContext
 
@@ -15,9 +15,7 @@ from zcu_lab.v2.support.measure.mux_forms import (
     captured_mux_names,
     captured_mux_participants,
     mux_readout_initial,
-    mux_readout_seed_metadata,
 )
-from zcu_lab.v2.support.measure.seed_metadata import seed_metadata
 
 from .core import OnetoneFluxGlobalCfg
 
@@ -56,31 +54,6 @@ def make_form(ctx: FormContext) -> Form[OnetoneFluxGlobalCfg]:
     names = captured_mux_names(ctx)
     participants = captured_mux_participants(ctx, names)
     readout = mux_readout_initial(ctx, wait_for_ringup=True)
-    metadata = mux_readout_seed_metadata(readout)
-    metadata[("readout",)] = FieldMeta(
-        description="Captured $mux.module.readout slot, or readout/mux:blank from group wiring; confirm calibration"
-    )
-    metadata[("flux_dev",)] = FieldMeta(
-        description="Device name captured from $mux.flux_dev"
-    )
-    for endpoint in ("start", "stop"):
-        metadata[("flux", endpoint)] = seed_metadata(
-            "Union of actual half/integer intervals from each qubit.flux on $mux.flux_dev, accounting for captured other device biases; native device unit"
-        )
-    metadata[("flux", "n")] = seed_metadata(
-        "Shared 101-point global DC scan candidate", fallback=True
-    )
-    for endpoint in ("start", "stop", "n"):
-        metadata[("df", endpoint)] = seed_metadata(
-            "Nominal common offset candidate -1..1 MHz, 101 points", fallback=True
-        )
-    for field, description in (
-        ("reps", "Fixed 1000 repetitions per round candidate"),
-        ("rounds", "Fixed 10 software rounds candidate"),
-        ("relax_delay", "Fixed 1.0 µs recovery delay candidate"),
-        ("settle", "Fixed 0.1 s DC settling candidate; confirm for each driver"),
-    ):
-        metadata[(field,)] = seed_metadata(description, fallback=True)
     return Form(
         OnetoneFluxGlobalCfg,
         tree={
@@ -100,4 +73,4 @@ def make_form(ctx: FormContext) -> Form[OnetoneFluxGlobalCfg]:
             FixedElements(("tones",), "name", ("participants",)),
             READOUT_ELEMENTS,
         ),
-    ).with_seed_metadata(metadata)
+    )

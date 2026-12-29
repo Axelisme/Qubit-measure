@@ -8,9 +8,6 @@ from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.program.v2 import Pulse, Readout, Reset
 
 from zcu_lab.v2.support.measure.ctx_helpers import source, t1_initial_time
-from zcu_lab.v2.support.measure.seed_metadata import (
-    pulse_readout_seed_metadata,
-)
 
 
 class CPMGInput(ConfigBase):
@@ -103,11 +100,7 @@ def make_form(ctx: FormContext) -> Form[CPMGInput]:
             "readout": source(
                 ctx,
                 "$resonator.module.readout",
-                Template(
-                    "readout",
-                    bindings={"resonator": "$resonator"},
-                    seed_metadata=pulse_readout_seed_metadata(gain=0.1),
-                ),
+                Template("readout", bindings={"resonator": "$resonator"}),
             ),
             "count": LogPoints(max=16, points=5, include_zero=False),
             # ADR-0073: Use the fixed Open/Reset capture, not later count edits.
@@ -122,14 +115,4 @@ def make_form(ctx: FormContext) -> Form[CPMGInput]:
             "reps": 1000,
             "rounds": 10,
         },
-    ).with_seed_metadata(
-        {
-            ("min_length_us",): FieldMeta(
-                description=(
-                    "Open/Reset seeds the shortest evolution time from the captured "
-                    "$qubit.module.x90.waveform.length and "
-                    "$qubit.module.x180.waveform.length (µs)."
-                )
-            )
-        }
     )

@@ -147,7 +147,7 @@ def h_draft_read(
 
     params supplies the target address and a path array. Invalid addresses and
     paths are invalid_params; existing owner and source errors retain their
-    wire codes. Only tab drafts have diagnostics.
+    wire codes.
     """
     access = _resolve_target(adapter, params["target"])
     path = decode_draft_path(params["path"])

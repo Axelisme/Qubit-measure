@@ -8,9 +8,6 @@ from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.gui.session.types import DocumentSetCapture
 
 from zcu_lab.v2.onetone._form_shared import initial_spectrum_tree
-from zcu_lab.v2.support.measure.seed_metadata import (
-    pulse_readout_seed_metadata,
-)
 
 from .core import RangeFindCfg
 
@@ -53,4 +50,4 @@ def make_form(ctx: FormContext) -> Form[RangeFindCfg]:
     return Form(
         RangeFindCfg,
         tree={**initial_spectrum_tree(ctx), "freq": Range(None, None, expts=301)},
-    ).with_seed_metadata(pulse_readout_seed_metadata(gain=0.05))
+    )

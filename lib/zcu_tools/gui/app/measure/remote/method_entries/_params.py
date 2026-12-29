@@ -23,10 +23,6 @@ def default_object(name: str, desc: str = "") -> ParamSpec:
     )
 
 
-def required_json(name: str, desc: str = "") -> ParamSpec:
-    return ParamSpec(name, JsonType.JSON, required=True, description=desc)
-
-
 def required_integer(name: str, desc: str = "") -> ParamSpec:
     return ParamSpec(name, JsonType.INTEGER, required=True, description=desc)
 

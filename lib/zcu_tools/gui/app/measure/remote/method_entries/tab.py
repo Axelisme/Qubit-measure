@@ -7,29 +7,11 @@ from zcu_tools.gui.remote.param_spec import JsonType, ParamSpec
 
 from ._params import (
     optional_string,
-    required_json,
     required_string,
 )
 from ._registry import AgentMethodPolicy, RemoteMethodEntry, method_entry
 
 METHODS: tuple[RemoteMethodEntry, ...] = (
-    method_entry(
-        "tab.run_cfg_command",
-        "tab:h_tab_run_cfg_command",
-        MethodSpec(
-            5.0,
-            "Run a named command exposed by the current active Form description. "
-            "path is a model-field string array. Same holder, busy and lifetime "
-            "guards as edits. Conversion failures leave input unchanged; success "
-            "returns input/values/errors. No arbitrary method execution.",
-            (
-                required_string("tab_id"),
-                ParamSpec("path", JsonType.ARRAY),
-                required_string("name"),
-            ),
-        ),
-        agent=AgentMethodPolicy(exposure="internal"),
-    ),
     method_entry(
         "tab.new",
         "tab:h_tab_new",
@@ -131,32 +113,6 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         ),
     ),
     method_entry(
-        "tab.describe_cfg",
-        "tab:h_tab_describe_cfg",
-        MethodSpec(
-            5.0,
-            "Read one current single-layer description and local input_present, "
-            "input, ordinary value and directed errors in one owner turn. "
-            "path is a model-field string array, [] for root. Uses fixed "
-            "Open/Reset sources without capture, defaults or materialization. "
-            "Unknown/inactive/whole-leaf descendants fail with invalid_params, "
-            "reason=form_path and data.form_path. Other author failures retain "
-            "the controller_error boundary. Errors are Form preview root/descendant "
-            "only; use draft.read or Run admission for lowered cfg errors. Busy and "
-            "observer reads are allowed; no widget is required. The separate "
-            "diagnostics array covers the entire form, including all original "
-            "tones and lowered errors, regardless of this local path. Each row "
-            "includes name/index, seed_source, seed_status and uncalibrated "
-            "(null when the author has not declared calibration).",
-            (
-                required_string("tab_id"),
-                required_json("path", "Model-field string array; [] for root"),
-            ),
-            readonly=True,
-        ),
-        agent=AgentMethodPolicy(exposure="internal"),
-    ),
-    method_entry(
         "tab.refresh_sources",
         "tab:h_tab_refresh_sources",
         MethodSpec(
@@ -200,29 +156,5 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
                 ),
             ),
         ),
-    ),
-    method_entry(
-        "tab.edit_cfg",
-        "tab:h_tab_edit_cfg",
-        MethodSpec(
-            5.0,
-            "Atomically write unique model-field leaf paths against fixed sources. "
-            "Each edit has path: [segments] and value: Form input JSON. "
-            "Expressions use {expr: text}, complex literals use __complex__, "
-            "and child key leaves are literal strings. Module selection uses "
-            'draft.edit with select at a logical path, e.g. ["modules", "readout"], '
-            "not a key string at the module container. Ref descendants require "
-            "the to_inline command first. Rejections list active editable_paths and selection_paths. "
-            "Edit range leaves separately. "
-            "Invalid values stay editable with errors; structural failures preserve "
-            "the entire input. Returns input, values and errors.",
-            (
-                required_string("tab_id"),
-                required_json(
-                    "edits", "Ordered list of {path: [segments], value} inputs"
-                ),
-            ),
-        ),
-        agent=AgentMethodPolicy(exposure="internal"),
     ),
 )

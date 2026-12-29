@@ -63,7 +63,7 @@ Core 提供型別化索引及清單的描述，不擁有領域身分。生成器
 
 ### Remote 與 recipe
 
-欄位和 list 元素以 model-field path 定址，名稱供顯示及發現原始索引，不是第二種路徑。Owner 一次回傳元素目錄的索引及名稱，不由 MCP 逐項拼接或另維護名稱排序；參與次序不改原始位置。這不表示內部的命令 RPC 也支援整數路徑。使用者 2026-10-18 裁定沿用核心索引，避免再加一套轉換。內部欄位路徑見 [Measure RPC〈Fixed element paths〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#fixed-element-paths)；命令的請求與回覆分開見[〈Form commands〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#form-commands)。Agent 的 logical path 見 [ADR-0075〈Agent 草稿工具〉](0075-agent-interface-layers.md#agent-草稿工具)，Recipe 作者的方法見 [Recipe〈作者可呼叫的操作〉](../../zcu_lab/recipes/README.md#作者可呼叫的操作)。
+欄位和 list 元素以 model-field path 定址，名稱供顯示及發現原始索引，不是第二種路徑。Owner 一次回傳元素目錄的索引及名稱，不由 MCP 逐項拼接或另維護名稱排序；參與次序不改原始位置。使用者 2026-10-18 裁定沿用核心索引，避免再加一套轉換。請求與回覆見 [Measure RPC〈草稿讀寫〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#草稿讀寫)。Agent 的 logical path 見 [ADR-0075〈Agent 草稿工具〉](0075-agent-interface-layers.md#agent-草稿工具)，Recipe 作者的方法見 [Recipe〈作者可呼叫的操作〉](../../zcu_lab/recipes/README.md#作者可呼叫的操作)。
 
 ### 模組分工與可執行依賴規則
 

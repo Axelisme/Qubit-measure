@@ -60,10 +60,6 @@ def test_factory_seeds_same_capture_without_replacing_declaration() -> None:
     if isinstance(cfg, FormErrors):
         pytest.fail(str(cfg.messages))
     assert (cfg.position, cfg.count, cfg.scan.expts) == (3.0, 8, 5)
-    rows = {row.path: row for row in form.diagnostics(input, env, None)}
-    assert rows[("count",)].seed_source == "2 * 4"
-    assert rows[("count",)].seed_status == "available"
-    assert rows[("position",)].seed_status == "literal"
     assert info.value == 3.0
     assert captures == [env]
 

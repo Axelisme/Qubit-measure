@@ -793,7 +793,7 @@ def test_option_command_runs_through_the_resource_and_locks_while_busy(
 
     assert not convert.isEnabled()
     convert.trigger()
-    assert resource.read_module_kind(("pulse",)) == "ref"
+    assert resource.read_recipe_field(("pulse", "freq")).readonly
     assert published == []
 
     view.tab.update_interaction_state(snapshot())
@@ -801,5 +801,5 @@ def test_option_command_runs_through_the_resource_and_locks_while_busy(
 
     # The resource publishes once, so the command used its guarded entry.
     assert published == ["changed"]
-    assert resource.read_module_kind(("pulse",)) == "inline"
-    assert resource.read_module(("pulse",)).value["freq"] == 100.0
+    copied = resource.read_recipe_field(("pulse", "freq"))
+    assert not copied.readonly and copied.value == 100.0

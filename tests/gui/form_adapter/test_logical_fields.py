@@ -263,7 +263,7 @@ def test_copy_is_explicit_preserves_child_key_and_batch_keeps_expressions() -> N
     form = adapter.Form(LogicalCfg, {})
     env = captured()
     input = keyed(form, env)
-    candidate = form.prepare_inline_copy(input, ("drive",), env)
+    candidate = form.prepare_logical_command(input, ("drive",), "to_inline", env)
     assert candidate.changed and input.data["drive"] == {
         "kind": "ref",
         "name": "Q.drive",
@@ -272,12 +272,13 @@ def test_copy_is_explicit_preserves_child_key_and_batch_keeps_expressions() -> N
         "kind": "ref",
         "name": "Q.wave",
     }
-    assert not form.prepare_inline_copy(candidate.input, ("drive",), env).changed
     repeated = form.prepare_logical_command(
         candidate.input, ("drive",), "to_inline", env
     )
     assert not repeated.changed and repeated.input.same_as(candidate.input)
-    child = form.prepare_inline_copy(candidate.input, ("drive", "waveform"), env)
+    child = form.prepare_logical_command(
+        candidate.input, ("drive", "waveform"), "to_inline", env
+    )
     edits = [
         adapter.LogicalEdit(("drive", "waveform", "length"), {"expr": "1 / 4"}),
         adapter.LogicalEdit(("real", "module", "value"), 9),
@@ -431,9 +432,9 @@ def test_selector_metadata_selection_disable_and_unavailable_source_are_distinct
         "drive",
     )
     with pytest.raises(adapter.LogicalEditError) as rejected:
-        form.prepare_library_selection(input, ("drive",), "Q.wave", env)
-    assert rejected.value.reason_code == "library_key"
-    disabled = form.prepare_module_disable(input, ("drive",), env)
+        form.prepare_logical_selection(input, ("drive",), "Q.wave", env)
+    assert rejected.value.reason_code == "form_option"
+    disabled = form.prepare_logical_selection(input, ("drive",), None, env)
     assert disabled.input.data["drive"] is None
     with pytest.raises(FormPathError):
         form.read_logical_field(disabled.input, ("drive", "freq"), env)
@@ -460,7 +461,7 @@ def test_spec_template_locks_and_handwritten_generated_fields_use_same_mapper() 
     env = captured()
     input = FormInput(input_model, {"reference": {"kind": "ref", "name": "Q.drive"}})
     assert form.read_logical_field(input, ("reference", "freq"), env).value == 4100
-    copied = form.prepare_inline_copy(input, ("reference",), env)
+    copied = form.prepare_logical_command(input, ("reference",), "to_inline", env)
     assert object_at(copied.input.data, ("reference",))["kind"] == "inline"
     spec = adapter.module_form(PulseSpec)
     template = spec.template_input(
@@ -494,7 +495,9 @@ def test_spec_template_locks_and_handwritten_generated_fields_use_same_mapper() 
 def test_logical_errors_hide_only_generated_wrappers_and_preserve_indexes() -> None:
     form = adapter.Form(LogicalCfg, {})
     env = captured()
-    input = form.prepare_inline_copy(keyed(form, env), ("drive",), env).input
+    input = form.prepare_logical_command(
+        keyed(form, env), ("drive",), "to_inline", env
+    ).input
     errors = FormErrors(
         {
             ("drive", "module", "freq"): "frequency",
@@ -517,7 +520,9 @@ def test_root_observation_contains_logical_subtrees_and_scalar_failure_is_unavai
 ):
     form = adapter.Form(LogicalCfg, {})
     env = captured()
-    input = form.prepare_inline_copy(keyed(form, env), ("drive",), env).input
+    input = form.prepare_logical_command(
+        keyed(form, env), ("drive",), "to_inline", env
+    ).input
     root = form.read_logical_field(input, (), env)
     assert isinstance(root.value, dict)
     drive = root.value["drive"]
@@ -602,7 +607,9 @@ def test_root_nested_sections_and_captured_inline_subtrees_never_expose_wrappers
     input = FormInput(
         form.model, {"modules": {"drive": {"kind": "ref", "name": "Q.drive"}}}
     )
-    copied = form.prepare_inline_copy(input, ("modules", "drive"), env).input
+    copied = form.prepare_logical_command(
+        input, ("modules", "drive"), "to_inline", env
+    ).input
     root = ordinary_object(form.read_logical_field(copied, (), env).value)
     drive = ordinary_object(ordinary_object(root["modules"])["drive"])
     assert drive.get("freq") == 12

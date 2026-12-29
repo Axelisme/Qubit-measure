@@ -30,9 +30,9 @@
 
 ## 初值與提示
 
-[`Slot`、`Template`、`Expr`、`Hidden`](template_nodes.py) 與 [`Range`、`LogPoints`](form_nodes.py) 是宣告。Docstring 說明 copy、inline seeds、typed model-list、空端點和 Hidden 的 default／literal 差異。[`TemplateDef`](templates.py) 驗證並展開 placeholder；具名 binding 由 caller 提供，展開不查來源或求值。[ADR-0073〈Form 的形狀與初值〉](../../../docs/adr/0073-measure-form-derivation.md#form-的形狀與初值)及 [Form adapter〈Seed diagnostics〉](../gui/form_adapter/README.md#seed-diagnostics)說明來源、唯讀及還原。
+[`Slot`、`Template`、`Expr`、`Hidden`](template_nodes.py) 與 [`Range`、`LogPoints`](form_nodes.py) 是宣告。Docstring 說明 copy、inline seeds、typed model-list、空端點和 Hidden 的 default／literal 差異。[`TemplateDef`](templates.py) 驗證並展開 placeholder；具名 binding 由 caller 提供，展開不查來源或求值。[ADR-0073〈Form 的形狀與初值〉](../../../docs/adr/0073-measure-form-derivation.md#form-的形狀與初值)說明來源與初值的分工。
 
-[`FieldMeta`、`get_field_meta`](field_meta.py) 傳遞顯示及 seed metadata，不更動 cfg 值。單位只供顯示，不換算數值或決定存檔軸；`calibration` 為 `uncalibrated` 或 `None`，未知時不推論。前端用 [Form adapter 的 Display 投影](../gui/form_adapter/README.md#依賴方向)，存檔軸另有 [unit／scale 契約](../../../zcu_lab/v2/experiment-authoring.md#存檔軸用關鍵字固定座標不塞進-result)。
+[`FieldMeta`、`get_field_meta`](field_meta.py) 傳遞顯示提示，不更動 cfg 值。單位只供顯示，不換算數值或決定存檔軸。前端用 [Form adapter 的 Display 投影](../gui/form_adapter/README.md#依賴方向)，存檔軸另有 [unit／scale 契約](../../../zcu_lab/v2/experiment-authoring.md#存檔軸用關鍵字固定座標不塞進-result)。
 
 ## 裝置名稱
 
