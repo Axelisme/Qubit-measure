@@ -143,53 +143,71 @@ def test_nonfinite_json_is_rejected_without_replacing(
     assert datafile.load_v4(path).docs["doc"] == {"value": 2}
 
 
-def _attached_container() -> datafile.Container:
-    return datafile.Container(
-        {}, {}, {}, datafile.ContainerAttrs("3.0", "synthetic", None, {})
-    )
-
-
-def test_shape_and_duplicate_axes_are_rejected(tmp_path: Path) -> None:
-    axis = datafile.Axis("x", "", np.array([1, 2]))
-    with pytest.raises(ValueError, match="shape"):
-        datafile.save(
-            tmp_path / "shape.h5",
-            replace(
-                _attached_container(),
-                vars={"v": datafile.Variable(np.ones(3), (axis,), "")},
-            ),
-        )
-    with pytest.raises(ValueError, match="duplicate"):
-        datafile.save(
-            tmp_path / "axes.h5",
-            replace(
-                _attached_container(),
-                vars={"v": datafile.Variable(np.ones((2, 2)), (axis, axis), "")},
-            ),
-        )
-
-
-def test_inspect_reports_schema_without_reading_values(tmp_path: Path) -> None:
+def test_inspect_reports_structure_without_decoding_arrays_or_documents(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "schema.h5"
-    axis = datafile.Axis("x", "s", np.array([1, 2]))
-    datafile.save(
+    datafile.save_v4(
         path,
         replace(
-            _attached_container(),
+            _container(),
             vars={
-                "v": datafile.Variable(np.array([1, 2], dtype=np.int16), (axis,), "A")
+                "matrix": datafile.DataArray(
+                    np.ones((2, 2), dtype=np.int16), ("State", "State"), "A"
+                )
             },
-            docs={"note": {"x": 1}},
         ),
     )
-    with h5py.File(path, "r") as file:
-        assert _dataset(file, "vars/v/values").dims[0][0].name == "/vars/v/axes/x"
+    with h5py.File(path, "r+") as file:
+        # Invalid UTF-8 makes an accidental read observable even for a tiny dataset.
+        labels = file.create_dataset("vars/State", data=np.array([b"g", b"\xff"]))
+        labels.attrs["dims"] = ["State"]
+        labels.attrs["unit"] = ""
+        file.create_dataset("docs/note", data="not JSON")
+        file.create_group("groups/raw")
+
     info = datafile.inspect(path)
-    assert info.vars["v"].shape == (2,)
-    assert info.vars["v"].dtype == np.dtype("int16")
-    assert info.vars["v"].unit == "A"
+    matrix = info.vars["matrix"]
+    assert matrix.shape == (2, 2)
+    assert matrix.dims == ("State", "State")
+    assert matrix.dtype == np.dtype("int16")
+    assert matrix.unit == "A"
+    assert info.vars["State"].shape == (2,)
     assert info.docs == ("note",)
+    assert info.groups == ("raw",)
     assert info.attrs.producer == "synthetic"
+
+
+@pytest.mark.parametrize("dims", [("x",), ("x", "x"), ("x", "sample"), ("", "y")])
+def test_inspect_rejects_invalid_dimension_layouts(
+    tmp_path: Path, dims: tuple[str, ...]
+) -> None:
+    path = tmp_path / "grid.h5"
+    datafile.save_v4(
+        path,
+        replace(
+            _container(),
+            vars={
+                "sample": datafile.DataArray([0, 1]),
+                "grid": datafile.DataArray(np.zeros((2, 3)), ("x", "y")),
+            },
+        ),
+    )
+    with h5py.File(path, "r+") as file:
+        file["vars/grid"].attrs["dims"] = list(dims)
+    with pytest.raises(datafile.FormatError, match="dimension|dims"):
+        datafile.inspect(path)
+
+
+def test_inspect_rejects_unsupported_dataset_dtype(tmp_path: Path) -> None:
+    path = tmp_path / "compound.h5"
+    datafile.save_v4(path, _container())
+    with h5py.File(path, "r+") as file:
+        dataset = file.create_dataset("vars/point", (2,), dtype=[("x", "f8")])
+        dataset.attrs["dims"] = ["point"]
+        dataset.attrs["unit"] = ""
+    with pytest.raises(datafile.FormatError, match="dtype"):
+        datafile.inspect(path)
 
 
 def test_forward_minor_attrs_survive_load_modify_save(tmp_path: Path) -> None:

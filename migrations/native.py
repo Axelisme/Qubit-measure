@@ -15,13 +15,13 @@ from zcu_tools.datafile import (
     DataVariable,
     Variable,
     cast_labber_values,
-    load,
 )
 from zcu_tools.datafile.container_nodes import version_minor
 from zcu_tools.experiment.metadata import RunMetadataContent, RunSnapshot
 from zcu_tools.experiment.native_persistence import RestoredRun, restore_record
 from zcu_tools.experiment.records import RunRecord
 
+from migrations.container_v3 import load
 from migrations.run_values import (
     LoadedRunValues,
     RunValueDeclaration,

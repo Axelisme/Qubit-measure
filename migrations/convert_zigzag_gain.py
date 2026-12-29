@@ -19,14 +19,12 @@ from zcu_tools.datafile import (
     FormatError,
     JsonObject,
     Variable,
-    load,
-    read_variable,
     save_v4,
 )
 from zcu_tools.experiment import CfgUnavailableWarning, RunSpec, restore_run
 from zcu_tools.experiment.metadata import RunMetadataContent
 
-from migrations.container_v3 import read_doc
+from migrations.container_v3 import load, read_doc, read_variable
 
 
 class _GainResult(Protocol):

@@ -197,7 +197,7 @@ def test_unmarked_logs_follow_explicit_schema_order_with_independent_grids(
     np.testing.assert_array_equal(loaded.vars["first"].values, [1.0, 2.0])
     np.testing.assert_array_equal(loaded.vars["second"].values, [6.0, 7.0, 8.0])
     np.testing.assert_array_equal(loaded.vars["second"].axes[0].values, [3.0, 4.0, 5.0])
-    from zcu_tools.datafile import save
+    from migrations.container_v3 import save
 
     destination = tmp_path / "converted.h5"
     save(destination, loaded)

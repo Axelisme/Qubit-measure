@@ -26,7 +26,6 @@ from .container_nodes import (
     name_segment,
     root_attrs,
     validate_variable,
-    variable_schema,
     write_attrs,
     write_doc,
     write_variable,
@@ -37,6 +36,8 @@ from .container_nodes import (
 from .container_nodes import (
     read_variable as read_numeric_variable,
 )
+from .data_array import DataArray
+from .data_array_nodes import inspect_data_arrays, read_data_array
 from .native_nodes import known_group
 
 
@@ -213,8 +214,10 @@ def read_container_v3(file: h5.File, attrs: ContainerAttrs) -> Container:
 
 
 # ADR-0080: Select one variable without validating the rest of the container.
-def read_variable(path: Path, name: str) -> Variable:
-    """Read a named major-3 variable with detached values, coordinates and units.
+def read_variable(path: Path, name: str) -> DataArray:
+    """Detach one major-4 dataset, including dims, unit and annotations.
+
+    Coordinate datasets are separate arrays. They are not opened or validated.
 
     path is the exact container path. name is a nonempty path segment excluding
     '.', '..', slash and NUL; invalid names raise ValueError before I/O. Only the
@@ -226,11 +229,11 @@ def read_variable(path: Path, name: str) -> Variable:
     name_segment(name)
     with h5.File(path, "r") as file:
         try:
-            root_attrs(file, major=3)
+            root_attrs(file, major=4)
             variables = known_group(file, "vars")
             if variables.get(name, getlink=True) is None:
                 raise KeyError(f"{path}: variable {name!r} not found")
-            return read_numeric_variable(known_group(variables, name))
+            return read_data_array(variables, name)
         except (ValueError, TypeError, RuntimeError) as error:
             raise FormatError(f"{path}: /vars/{name}: {error}") from error
 
@@ -302,23 +305,19 @@ def _read_selected_doc(path: Path, documents: h5.Group, name: str) -> JsonObject
 
 
 def inspect(path: Path) -> ContainerInfo:
-    """Read a major-3 container header and names/schemas without loading arrays.
+    """Read a major-4 container header and names/schemas without loading arrays.
 
-    Coordinate arrays are empty in returned axes. Documents are not decoded, so
-    inspect is not a promise that load will succeed. Same-major future minors
-    are accepted. Malformed headers or schemas raise FormatError; I/O propagates.
+    Inspect checks dimensions, not values, annotations or document contents.
+    It does not promise that load will succeed. Future minors are accepted. Malformed headers or schemas raise FormatError; I/O propagates.
     """
     with h5.File(path, "r") as file:
         try:
-            attrs = root_attrs(file, major=3)
+            attrs = root_attrs(file, major=4)
             variables = known_group(file, "vars")
             documents = known_group(file, "docs")
             groups = known_group(file, "groups")
             return ContainerInfo(
-                {
-                    name: variable_schema(known_group(variables, name))
-                    for name in node_names(variables)
-                },
+                inspect_data_arrays(variables, node_names(variables)),
                 node_names(documents),
                 node_names(groups),
                 attrs,

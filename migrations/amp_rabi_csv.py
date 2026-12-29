@@ -7,7 +7,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
-from zcu_tools.datafile.container import load
+
+from migrations.container_v3 import load
 
 
 def _export(source: Path, destination: Path) -> None:

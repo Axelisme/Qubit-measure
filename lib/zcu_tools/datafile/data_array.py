@@ -55,10 +55,7 @@ class DataArray:
         attrs: Mapping[str, AttrValue] | None = None,
     ) -> None:
         array = _array(values)
-        if array.ndim != (1 if dims is None else len(dims)):
-            raise ValueError(f"shape {array.shape} does not match dims {dims!r}")
-        if dims is not None:
-            _validate_dims(array.shape, dims)
+        validate_dims(array.shape, dims)
         _validate_text(unit, "unit")
         annotations = MappingProxyType({} if attrs is None else _normalize_attrs(attrs))
         object.__setattr__(self, "values", array)
@@ -67,12 +64,17 @@ class DataArray:
         object.__setattr__(self, "attrs", annotations)
 
 
+def validate_array_dtype(dtype: np.dtype[np.generic]) -> None:
+    """Reject unsupported NumPy dtypes after storage-specific string decoding."""
+    if dtype.metadata is not None or dtype.kind not in "biufcUS":
+        raise ValueError(f"unsupported array dtype: {dtype}")
+
+
 def _array(values: ArrayValues) -> NDArray[np.generic]:
     if isinstance(values, np.ndarray):
         array = np.asarray(values)
         dtype = array.dtype
-        if dtype.metadata is not None or dtype.kind not in "biufcUS":
-            raise ValueError(f"unsupported array dtype: {dtype}")
+        validate_array_dtype(dtype)
         if dtype.kind == "S":
             return np.char.decode(np.asarray(array, dtype=np.bytes_), "utf-8")
         return array
@@ -93,7 +95,12 @@ def _array(values: ArrayValues) -> NDArray[np.generic]:
         raise ValueError(f"array values do not fit {dtype}") from error
 
 
-def _validate_dims(shape: tuple[int, ...], dims: tuple[str, ...]) -> None:
+def validate_dims(shape: tuple[int, ...], dims: tuple[str, ...] | None) -> None:
+    """Raise ValueError for invalid dimension names, rank or repeated lengths."""
+    if len(shape) != (1 if dims is None else len(dims)):
+        raise ValueError(f"shape {shape} does not match dims {dims!r}")
+    if dims is None:
+        return
     sizes: dict[str, int] = {}
     for name, size in zip(dims, shape, strict=True):
         _validate_text(name, "dimension name")

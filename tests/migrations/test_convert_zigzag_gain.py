@@ -17,8 +17,6 @@ from zcu_tools.datafile import (
     JsonObject,
     Variable,
     load_v4,
-    read_variable,
-    save,
 )
 from zcu_tools.experiment import (
     BaseResult,
@@ -28,6 +26,7 @@ from zcu_tools.experiment import (
     load_run,
 )
 
+from migrations.container_v3 import read_variable, save
 from migrations.convert_zigzag_gain import main
 from tests._native_support import hdf_dataset, native_metadata
 

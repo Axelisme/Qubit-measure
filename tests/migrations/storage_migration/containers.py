@@ -5,8 +5,10 @@ from pathlib import Path
 
 import h5py
 from pydantic import TypeAdapter
-from zcu_tools.datafile import Container, JsonObject, load
+from zcu_tools.datafile import Container, JsonObject
 from zcu_tools.experiment.metadata import CfgSnapshot, RunSnapshot
+
+from migrations.container_v3 import load
 
 
 @dataclass(frozen=True)

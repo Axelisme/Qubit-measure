@@ -5,9 +5,15 @@ from collections.abc import Mapping
 import h5py as h5
 import numpy as np
 
-from .container_models import Axis, FormatError, Variable
+from .container_models import Axis, DataArraySchema, FormatError, Variable
 from .container_nodes import name_segment, text_attr, validate_variable, write_array
-from .data_array import AttrScalar, AttrValue, DataArray
+from .data_array import (
+    AttrScalar,
+    AttrValue,
+    DataArray,
+    validate_array_dtype,
+    validate_dims,
+)
 from .native_nodes import known_node
 
 
@@ -48,18 +54,23 @@ def validate_data_arrays(arrays: Mapping[str, object]) -> None:
         name_segment(name)
         if not isinstance(array, DataArray):
             raise ValueError(f"/vars/{name}: expected DataArray")
-        dims = _dims(name, array)
-        if len(dims) != array.values.ndim:
+        _register_dimensions(dimensions, name, array.values.shape, _dims(name, array))
+
+
+def _register_dimensions(
+    dimensions: dict[str, tuple[str, int]],
+    name: str,
+    shape: tuple[int, ...],
+    dims: tuple[str, ...],
+) -> None:
+    validate_dims(shape, dims)
+    for dim, size in zip(dims, shape, strict=True):
+        first, expected = dimensions.setdefault(dim, (name, size))
+        if size != expected:
             raise ValueError(
-                f"/vars/{name}: shape {array.values.shape} does not match dims {dims!r}"
+                f"dimension {dim!r}: /vars/{first} has length {expected}, "
+                f"/vars/{name} has length {size}"
             )
-        for dim, size in zip(dims, array.values.shape, strict=True):
-            first, expected = dimensions.setdefault(dim, (name, size))
-            if size != expected:
-                raise ValueError(
-                    f"dimension {dim!r}: /vars/{first} has length {expected}, "
-                    f"/vars/{name} has length {size}"
-                )
 
 
 def write_data_array(group: h5.Group, name: str, array: DataArray) -> None:
@@ -79,8 +90,7 @@ def write_data_array(group: h5.Group, name: str, array: DataArray) -> None:
         _write_annotation(attrs, f"attrs.{key}", value)
 
 
-def read_data_array(group: h5.Group, name: str) -> DataArray:
-    """Detach one local dataset and validate its required declarations and values."""
+def _array_dataset(group: h5.Group, name: str) -> h5.Dataset:
     location = f"{group.name}/{name}"
     dataset = known_node(group, name)
     if not isinstance(dataset, h5.Dataset) or dataset.shape is None:
@@ -89,6 +99,34 @@ def read_data_array(group: h5.Group, name: str) -> DataArray:
         )
     if dataset.is_virtual or dataset.external:
         raise FormatError(f"{location}: external dataset storage is not allowed")
+    if h5.check_string_dtype(dataset.dtype) is None:
+        validate_array_dtype(dataset.dtype)
+    return dataset
+
+
+def inspect_data_arrays(
+    group: h5.Group, names: tuple[str, ...]
+) -> dict[str, DataArraySchema]:
+    """Read local dataset declarations without decoding values or annotations.
+
+    Missing datasets and inconsistent dimensions raise ValueError. I/O errors
+    propagate.
+    """
+    dimensions: dict[str, tuple[str, int]] = {}
+    schemas: dict[str, DataArraySchema] = {}
+    for name in names:
+        dataset = _array_dataset(group, name)
+        dims = _read_dims(dataset)
+        _register_dimensions(dimensions, name, dataset.shape, dims)
+        schemas[name] = DataArraySchema(
+            dataset.shape, dims, dataset.dtype, text_attr(dataset, "unit")
+        )
+    return schemas
+
+
+def read_data_array(group: h5.Group, name: str) -> DataArray:
+    """Detach one local dataset and validate its required declarations and values."""
+    dataset = _array_dataset(group, name)
     try:
         dims = _read_dims(dataset)
         unit = text_attr(dataset, "unit")
@@ -103,7 +141,7 @@ def read_data_array(group: h5.Group, name: str) -> DataArray:
             values = np.asarray(dataset[()], dtype=dataset.dtype)
         return DataArray(values, dims=dims, unit=unit, attrs=attrs)
     except (ValueError, TypeError, RuntimeError) as error:
-        raise FormatError(f"{location}: {error}") from error
+        raise FormatError(f"{group.name}/{name}: {error}") from error
 
 
 def _dims(name: str, array: DataArray) -> tuple[str, ...]:

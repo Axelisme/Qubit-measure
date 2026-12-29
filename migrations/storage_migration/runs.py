@@ -9,8 +9,6 @@ from zcu_tools.datafile import (
     Container,
     JsonObject,
     json_values_equal,
-    load,
-    save,
 )
 from zcu_tools.experiment.metadata import CfgSnapshot, RunMetadata, RunSnapshot
 from zcu_tools.resources.entry import (
@@ -19,6 +17,7 @@ from zcu_tools.resources.entry import (
     new_run_id,
 )
 
+from migrations.container_v3 import load, save
 from migrations.legacy_labber import load_legacy_labber_payload
 
 from .errors import MigrationInputError
