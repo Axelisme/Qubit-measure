@@ -76,7 +76,7 @@ def test_bisync_keeps_state_outside_the_rclone_cache(
     (local / "original").rename(local / "renamed")
     capfd.readouterr()
 
-    assert invoke(checkout, "bisync", "--all", *options) == 0
+    assert invoke(checkout, "bisync", "--all", "--verbose", *options) == 0
 
     assert capfd.readouterr().out.splitlines()[:-1] == [
         "Move cloud: 'original' -> 'renamed'"
@@ -219,7 +219,7 @@ def test_bisync_moves_an_uploaded_folder_once_while_the_feed_lags(
     (local / "original").rename(local / "destination/renamed")
     capfd.readouterr()
 
-    status = invoke(checkout, "bisync", "--all")
+    status = invoke(checkout, "bisync", "--all", "--verbose")
 
     output = capfd.readouterr().out.splitlines()
     assert status == 0, output
@@ -664,7 +664,7 @@ def test_bisync_resumes_between_parent_and_child_moves_with_a_lagging_feed(
     assert not (cloud / "before").exists()
 
     assert "Simulated outage" in capfd.readouterr().err
-    status = invoke(checkout, "bisync", "--all")
+    status = invoke(checkout, "bisync", "--all", "--verbose")
 
     output = capfd.readouterr().out.splitlines()
     assert status == 0, output
@@ -773,6 +773,52 @@ def test_bisync_keeps_the_entire_directory_conflict_when_it_contains_exclusions(
     lock.unlink()
     assert invoke(checkout, "bisync", "--all", "--force") == 0
     assert not (destination / "run").exists()
+
+
+def test_bisync_reports_transfer_batches(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    checkout, local, cloud = local_pair
+    write_file(local, "up", b"abc")
+    write_file(local, "more", b"de")
+    write_file(cloud, "down", b"data")
+    capfd.readouterr()
+
+    assert invoke(checkout, "bisync", "--all") == 0
+    output = capfd.readouterr()
+    plan = output.out.split("Summary:")[0]
+    assert "upload=2 (5 bytes)" in plan
+    assert "download=1 (4 bytes)" in plan
+    assert "'up'" not in plan and "'down'" not in plan
+    assert "Uploading" in plan and "Downloading" in plan
+    _assert_idle_sync(checkout, capfd)
+
+
+@pytest.mark.parametrize("upload", [True, False])
+@pytest.mark.parametrize("terminal", ["stdout", "stderr"])
+def test_bisync_logs_each_direction_when_one_stream_is_redirected(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    capfd: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    upload: bool,
+    terminal: str,
+) -> None:
+    checkout, local, cloud = local_pair
+    write_file(local if upload else cloud, "item", b"data")
+    monkeypatch.setattr(getattr(sys, terminal), "isatty", lambda: True)
+    capfd.readouterr()
+
+    assert invoke(checkout, "bisync", "--all", "--verbose") == 0
+    output = capfd.readouterr()
+    assert (
+        "Upload cloud: 'item'" if upload else "Download local: 'item'"
+    ) in output.out
+    assert ("Uploading" if upload else "Downloading") in output.out
+    assert "Transferred:" in output.err
+    assert "\x1b" not in output.out + output.err
 
 
 def test_bisync_preview_lists_the_full_plan_without_changing_trees_or_state(
