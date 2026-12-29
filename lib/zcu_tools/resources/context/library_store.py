@@ -8,7 +8,6 @@ from ruamel.yaml import YAML
 
 from zcu_tools.format_version import (
     FormatVersion,
-    VersionError,
     YamlMap,
     YamlValue,
     validate_header,
@@ -25,12 +24,6 @@ from .library import (
 
 _ENTRY_SPEC = TypeAdapter[object](LibrarySpec)
 _ENTRY_YAML = TypeAdapter(YamlValue)
-_UPGRADE_HINT = (
-    "library 2.x requires upgrade: python -m migrations.upgrade_library <entry> "
-    "(preview); add --apply to back up and replace"
-)
-
-
 class _LibraryContainer(BaseModel):
     """Validate the container shape without parsing individual Specs."""
 
@@ -133,31 +126,26 @@ def open_library_store(
     """Open library.yaml without modifying it.
 
     Invalid disk Specs are omitted from the snapshot and recorded by key in
-    invalid_entries. Header/container errors propagate; opening a 2.x file raises
-    ValueError naming the offline upgrade command. Strict refresh rejects
+    invalid_entries. Header/container errors propagate; an unsupported major raises
+    VersionError. Strict refresh rejects
     invalid Specs instead of omitting them. Draft operations remain strict.
     allow_absent supplies an empty snapshot with revision None for a missing
     file. Nonempty edits then create it. No references materialize and reads
     never create missing files or directories.
     """
-    try:
-        return DocumentStore(
-            path,
-            ModuleLibraryDocument,
-            format=MODULE_LIBRARY_FORMAT,
-            supported_version=MODULE_LIBRARY_VERSION,
-            validate=lambda document: document.validate_content(),
-            read_normalize=_read_document,
-            absent_document=(
-                ModuleLibraryDocument(
-                    format=MODULE_LIBRARY_FORMAT,
-                    format_version=MODULE_LIBRARY_VERSION_TEXT,
-                )
-                if allow_absent
-                else None
-            ),
-        )
-    except VersionError as exc:
-        if isinstance(exc.actual, str) and exc.actual.startswith("2."):
-            raise ValueError(f"{path}: {_UPGRADE_HINT}") from exc
-        raise
+    return DocumentStore(
+        path,
+        ModuleLibraryDocument,
+        format=MODULE_LIBRARY_FORMAT,
+        supported_version=MODULE_LIBRARY_VERSION,
+        validate=lambda document: document.validate_content(),
+        read_normalize=_read_document,
+        absent_document=(
+            ModuleLibraryDocument(
+                format=MODULE_LIBRARY_FORMAT,
+                format_version=MODULE_LIBRARY_VERSION_TEXT,
+            )
+            if allow_absent
+            else None
+        ),
+    )

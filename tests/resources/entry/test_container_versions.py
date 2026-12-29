@@ -82,7 +82,6 @@ def test_document_minor_never_relaxes_original_model_validation(
     location: str, strict_kind: str
 ) -> None:
     general: YamlMap = {"created_at": "2026-10-10T00:00:00Z"}
-    general["entry_id"] = "00000000-0000-0000-0000-000000000001"
     for minor in (0, 7):
         fields: YamlMap = {
             "kind": strict_kind,

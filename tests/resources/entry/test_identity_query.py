@@ -6,8 +6,6 @@ from pathlib import Path
 import pytest
 from zcu_tools.resources.entry import EntryIdentity, ResultEntry, UnknownKindError
 
-_ID = "340b3db4-a422-4b1c-98b5-00413aed0d1d"
-
 
 @pytest.fixture
 def global_parameters(tmp_path: Path) -> Path:
@@ -15,7 +13,7 @@ def global_parameters(tmp_path: Path) -> Path:
     source.parent.mkdir()
     source.write_text(
         'format: zcu.parameter-container\nformat_version: "2.0"\n'
-        f'general:\n  entry_id: "{_ID}"\n  created_at: "2026-10-23T00:00:00Z"\n'
+        'general:\n  created_at: "2026-10-23T00:00:00Z"\n'
         "components:\n  Q1:\n    kind: not-registered-for-browser/qubit\n"
         "    historical_field: 123\n",
         encoding="utf-8",

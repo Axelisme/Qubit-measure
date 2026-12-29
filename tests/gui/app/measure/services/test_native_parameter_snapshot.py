@@ -62,7 +62,7 @@ def test_native_save_load_uses_captured_environment_after_source_removal(
     parameter_file.write_text(
         parameter_file.read_text().replace(
             "general:\n",
-            "general:\n  entry_id: ignored-legacy-identity\n"
+            "general:\n"
             "  description: captured environment\n"
             "  ext: {entry_id: user-owned-extension, note: preserved}\n",
         )
@@ -93,7 +93,6 @@ def test_native_save_load_uses_captured_environment_after_source_removal(
     assert saved_snapshot is not None
     serialized_general = saved_snapshot.point.section("general")
     assert isinstance(serialized_general, dict)
-    assert "entry_id" not in serialized_general
     assert serialized_general == {
         "created_at": captured.value("general.created_at"),
         "description": "captured environment",

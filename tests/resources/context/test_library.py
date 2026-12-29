@@ -19,6 +19,7 @@ from zcu_tools.cfg_model import (
     waveform_spec_from_raw,
 )
 from zcu_tools.core.waveform_format import WaveformSamples
+from zcu_tools.format_version import VersionError
 from zcu_tools.program.v2.modules import ModuleCfgFactory, PulseResetCfg
 from zcu_tools.resources.context.library import (
     LibraryContent,
@@ -145,7 +146,7 @@ def test_refresh_rejects_a_repeated_name_and_keeps_the_published_entry(
 
 
 @pytest.mark.parametrize("version", ["2.0", "2.1"])
-def test_opening_a_grouped_library_names_the_upgrade_command(
+def test_opening_a_grouped_library_reports_version_error(
     library_path: Path, version: str
 ) -> None:
     library_path.write_text(
@@ -154,7 +155,7 @@ def test_opening_a_grouped_library_names_the_upgrade_command(
         encoding="utf-8",
     )
     original = library_path.read_bytes()
-    with pytest.raises(ValueError, match="migrations.upgrade_library") as error:
+    with pytest.raises(VersionError) as error:
         ModuleLibrary(library_path)
     assert str(library_path) in str(error.value)
     assert library_path.read_bytes() == original
