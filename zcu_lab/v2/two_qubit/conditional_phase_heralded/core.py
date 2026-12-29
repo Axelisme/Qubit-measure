@@ -63,16 +63,6 @@ from .._readout import (
 )
 from .config import ConditionalPhaseHeraldedCfg
 
-# One color and marker per number of CZs. C0 and C3 are the distance and the result.
-_TRAIN_STYLES = (
-    ("C4", "o"),
-    ("C5", "s"),
-    ("C9", "^"),
-    ("C1", "D"),
-    ("C2", "v"),
-    ("C6", "P"),
-)
-
 
 @dataclass(frozen=True)
 class ConditionalPhaseHeraldedResult(PairCountsResult):
@@ -207,7 +197,16 @@ def _build_program(
 
 
 def _train_style(index: int) -> tuple[str, str]:
-    return _TRAIN_STYLES[index % len(_TRAIN_STYLES)]
+    # One color and marker per number of CZs. C0 and C3 are the distance and the result.
+    styles = (
+        ("C4", "o"),
+        ("C5", "s"),
+        ("C9", "^"),
+        ("C1", "D"),
+        ("C2", "v"),
+        ("C6", "P"),
+    )
+    return styles[index % len(styles)]
 
 
 def _format_excess_axis(ax: Axes, frequencies: NDArray[np.float64]) -> None:

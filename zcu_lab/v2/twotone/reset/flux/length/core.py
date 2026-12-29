@@ -181,9 +181,6 @@ class LengthCfg(ConfigBase):
     ]
 
 
-_BRANCH_LABELS = ("No π pulses", "π after", "π before", "π before and after")
-
-
 class LengthExp(Experiment[LengthResult, LengthCfg]):
     Options: ClassVar[type[LengthAnalyzeOptions]] = LengthAnalyzeOptions
 
@@ -225,7 +222,8 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
             title="Flux reset duration sweep",
         )
         viewer = live_errorbar(ax, num_lines=4)
-        for line, label in zip(ax.lines, _BRANCH_LABELS, strict=True):
+        labels = ("No π pulses", "π after", "π before", "π before and after")
+        for line, label in zip(ax.lines, labels, strict=True):
             line.set_label(label)
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.17), ncols=2)
 
@@ -376,7 +374,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                 else iq_shot_sem(result.stats.readout.sums, direction=direction)
             )
             for label, trace, err in zip(
-                _BRANCH_LABELS,
+                ("No π pulses", "π after", "π before", "π before and after"),
                 values.reshape(4, -1),
                 errors.reshape(4, -1),
                 strict=True,

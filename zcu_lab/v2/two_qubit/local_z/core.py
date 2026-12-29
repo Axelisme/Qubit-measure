@@ -56,8 +56,6 @@ from .._local_z import (
 from .._phase_persistence import count_variables
 from .._readout import MuxResetCfg, PairCountsResult, PairStats, select_pair_tones
 
-_QUBIT_STYLES = (("Qubit1", "C0", "o"), ("Qubit2", "C1", "s"))
-
 
 @dataclass(frozen=True)
 class LocalZResult(PairCountsResult):
@@ -269,7 +267,7 @@ def _start_live_view(
     _format_axes(ax, gate_counts)
     curves = [
         live_errorbar(ax, label=qubit, capsize=3, marker=marker)
-        for qubit, _, marker in _QUBIT_STYLES
+        for qubit, marker in (("Qubit1", "o"), ("Qubit2", "s"))
     ]
     ax.legend(loc="upper left")
     fig.show()
@@ -304,8 +302,9 @@ def _draw_analysis(
     fig, ax = plots.subplots(num="local_z", figsize=(12, 9), layout="constrained")
     _format_axes(ax, gate_counts)
     dense = np.linspace(gate_counts[0], gate_counts[-1], 201)
+    styles = (("Qubit1", "C0", "o"), ("Qubit2", "C1", "s"))
     for (name, color, marker), values, variances, fit in zip(
-        _QUBIT_STYLES, points.values, points.variances, analysis.fits, strict=True
+        styles, points.values, points.variances, analysis.fits, strict=True
     ):
         phase, sem = accumulated_phase(gate_counts, values, variances)
         ax.errorbar(

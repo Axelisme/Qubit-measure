@@ -386,13 +386,11 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             marker="*",
             label=f"Selected RF pair = ({freq1_opt:.3f}, {freq2_opt:.3f}) MHz",
         )
+        xlabel = "Tone 1 RF frequency (MHz)"
+        ylabel = "Tone 2 RF frequency (MHz)"
         ax.set(
-            xlabel="Tone 1 RF frequency (MHz)"
-            if options.xname is None
-            else f"{options.xname} · Tone 1 RF frequency (MHz)",
-            ylabel="Tone 2 RF frequency (MHz)"
-            if options.yname is None
-            else f"{options.yname} · Tone 2 RF frequency (MHz)",
+            xlabel=xlabel if options.xname is None else f"{options.xname} · {xlabel}",
+            ylabel=ylabel if options.yname is None else f"{options.yname} · {ylabel}",
             title="Dual-tone reset carriers",
         )
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16))

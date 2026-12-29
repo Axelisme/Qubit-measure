@@ -40,8 +40,6 @@ from zcu_lab.v2.twotone.reset._iq import (
 )
 from zcu_lab.v2.twotone.reset.rabi_check.fit import RabiCheckFit, fit_reset_rabi
 
-_BRANCH_LABELS = ("Rabi only (before reset)", "Rabi + reset", "Rabi + reset + Rabi")
-
 
 @dataclass(frozen=True)
 class RabiCheckResult(BaseResult):
@@ -187,7 +185,8 @@ class RabiCheckExp(Experiment[RabiCheckResult, RabiCheckCfg]):
             title="Reset Rabi check",
         )
         viewer = live_errorbar(ax, num_lines=3)
-        for line, label in zip(ax.lines, _BRANCH_LABELS, strict=True):
+        labels = ("Rabi only (before reset)", "Rabi + reset", "Rabi + reset + Rabi")
+        for line, label in zip(ax.lines, labels, strict=True):
             line.set_label(label)
         ax.legend(loc="upper right", ncols=2)
         fig.set_layout_engine("constrained")
@@ -286,8 +285,9 @@ class RabiCheckExp(Experiment[RabiCheckResult, RabiCheckCfg]):
         )
         dense_gains = np.linspace(np.min(gains), np.max(gains), 600)
         branches = (fit.before, fit.reset, fit.after)
+        labels = ("Rabi only (before reset)", "Rabi + reset", "Rabi + reset + Rabi")
         for index, (ax, branch, label) in enumerate(
-            zip((before_ax, reset_ax, after_ax), branches, _BRANCH_LABELS, strict=True)
+            zip((before_ax, reset_ax, after_ax), branches, labels, strict=True)
         ):
             color = f"C{index}"
             ax.errorbar(
@@ -323,7 +323,7 @@ class RabiCheckExp(Experiment[RabiCheckResult, RabiCheckCfg]):
         before_ax.set_ylabel("Projected IQ (a.u.)")
         after_ax.set(xlabel="Rabi pulse gain (a.u.)", ylabel="Projected IQ (a.u.)")
         after_ax.set_title(
-            f"{_BRANCH_LABELS[2]}\nf amplitude = {fit.after.amplitude:.3g} a.u.; 2f = {fit.after.second_harmonic_amplitude:.3g} a.u."
+            f"{labels[2]}\nf amplitude = {fit.after.amplitude:.3g} a.u.; 2f = {fit.after.second_harmonic_amplitude:.3g} a.u."
         )
         residual_ax.set(
             xlabel="Rabi pulse gain (a.u.)",

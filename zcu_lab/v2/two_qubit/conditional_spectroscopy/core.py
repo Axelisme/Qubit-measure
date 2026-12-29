@@ -187,11 +187,6 @@ class SpectroscopyCfg(ConfigBase):
         return self
 
 
-_STATES = ("gg", "ge", "eg", "ee")  # Prepared Qubit1, Qubit2 in count order.
-_RETURNS = ("ee", "eg", "ge", "gg")  # What the double Xπ makes of each state.
-_MARKERS = ("o", "s", "^", "D")
-
-
 def _label_axes(ax: Axes, *, corrected: bool) -> None:
     """Label the spectrum axes shared by Run and Analyze."""
     ax.set_xlabel("Common probe RF frequency (MHz)")
@@ -290,9 +285,14 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
         )
         fig.suptitle("Conditional spectroscopy", fontsize=15)
         _label_axes(ax, corrected=corrected)
+        # Prepared Qubit1, Qubit2 in count order.
+        states = ("gg", "ge", "eg", "ee")
+        # Two Xπ pulses flip both bits before readout.
         traces = [
             live_errorbar(ax, label=f"{state} → P({back})", capsize=1.6, marker=marker)
-            for state, back, marker in zip(_STATES, _RETURNS, _MARKERS, strict=True)
+            for state, back, marker in zip(
+                states, reversed(states), ("o", "s", "^", "D"), strict=True
+            )
         ]
         for line in ax.get_lines():
             line.set_markersize(4)
@@ -365,6 +365,7 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
         ax, table = fig.axes
         fig.suptitle("Conditional spectroscopy", fontsize=15)
         _label_axes(ax, corrected=corrected)
+        markers = ("o", "s", "^", "D")
         for state, fit in enumerate(fits):
             fitted = not isinstance(fit, str)
             ax.errorbar(
@@ -372,7 +373,7 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
                 values[state],
                 yerr=errors[state],
                 color=f"C{state}",
-                marker=_MARKERS[state],
+                marker=markers[state],
                 markersize=4,
                 linestyle="none" if fitted else "-",
                 linewidth=0.9,
@@ -382,7 +383,7 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
             if fitted:
                 _draw_fit(ax, fit, f"C{state}")
         _draw_legend(ax, fits)
-        _draw_tables(table, fits)
+        _draw_tables(table, fits, markers)
         return summarize_dips(fits)
 
 
@@ -422,7 +423,9 @@ def _draw_legend(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
     ax.legend(handles=handles, loc="lower left")
 
 
-def _draw_tables(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
+def _draw_tables(
+    ax: Axes, fits: tuple[SpectrumFit | str, ...], markers: tuple[str, ...]
+) -> None:
     """List each state's fit on the left and its signed detunings on the right.
 
     A detuning is the column's fitted center minus the row's. A state without a
@@ -442,7 +445,9 @@ def _draw_tables(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
     )
     columns = (0.075, 0.216, 0.365, 0.507, 0.635, 0.709, 0.790, 0.871, 0.952)
     headers = ("Prep → readout", "Fit window", "Center ± SE", "FWHM ± SE", "Target")
-    for x, header in zip(columns, (*headers, *_STATES), strict=True):
+    states = ("gg", "ge", "eg", "ee")
+    returns = states[::-1]
+    for x, header in zip(columns, (*headers, *states), strict=True):
         ax.text(
             x, 4.5, header, fontsize=10, fontweight="bold", ha="center", va="center"
         )
@@ -450,8 +455,8 @@ def _draw_tables(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
         y = 3.5 - row
         if row % 2:
             ax.axhspan(y - 0.5, y + 0.5, color="#f3f7fa", linewidth=0, zorder=0)
-        ax.plot(0.019, y, marker=_MARKERS[row], color=f"C{row}", markersize=6)
-        name = f"{_STATES[row]} → P({_RETURNS[row]})"
+        ax.plot(0.019, y, marker=markers[row], color=f"C{row}", markersize=6)
+        name = f"{states[row]} → P({returns[row]})"
         if isinstance(fit, str):
             cells = [name, "", fit, ""]
         else:
@@ -461,7 +466,7 @@ def _draw_tables(ax: Axes, fits: tuple[SpectrumFit | str, ...]) -> None:
                 f"{fit.freq:.3f} ± {fit.freq_err:.3f}",
                 f"{fit.fwhm:.3f} ± {fit.fwhm_err:.3f}",
             ]
-        cells.append(_STATES[row])
+        cells.append(states[row])
         for column, other in enumerate(fits):
             if column == row:
                 cells.append("—")

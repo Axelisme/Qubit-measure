@@ -53,8 +53,6 @@ from zcu_lab.v2.singleshot._t1_persistence import (
 )
 from zcu_lab.v2.support import live_errorbar
 
-_CLASS_COLORS = ("tab:blue", "tab:red", "tab:green")
-
 
 class T1WithToneStats(ProductSums):
     """Final readout counts by exposure and π-pulse preparation index."""
@@ -207,8 +205,9 @@ class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
                 ylabel=f"P({labels[column]})",
                 title=("No π pulse", "With π pulse")[preparation],
             )
-            ax.lines[0].set(color=_CLASS_COLORS[column], marker="o", markersize=3)
-            ax.collections[0].set_color(_CLASS_COLORS[column])
+            color = ("tab:blue", "tab:red", "tab:green")[column]
+            ax.lines[0].set(color=color, marker="o", markersize=3)
+            ax.collections[0].set_color(color)
 
         @plots.on_plot_thread
         def update(counts: NDArray[np.float64]):
@@ -393,7 +392,7 @@ class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
         curve = fit.curve(dense_time)
         for index, ax in enumerate(fig.axes):
             preparation, column = divmod(index, len(labels))
-            color = _CLASS_COLORS[column]
+            color = ("tab:blue", "tab:red", "tab:green")[column]
             ax.errorbar(
                 lengths,
                 populations[:, preparation, column],

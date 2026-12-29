@@ -240,14 +240,6 @@ class IdleZZCfg(ConfigBase):
         return pi2, spectator
 
 
-_BRANCH_NAMES = ("I", "Xπ")
-_BRANCH_COLORS = ("#1268b6", "#d64b0b")
-_BRANCH_MARKERS = ("o", "^")
-_BRANCH_FILLS = ("white", "#d64b0b")  # Open circles stay visible under triangles.
-_DIFFERENCE_COLOR = "#037c70"
-_DIFFERENCE_FIT_COLOR = "#064750"
-
-
 def _draw_title(fig: Figure) -> None:
     # An explicit y would stop the layout from reserving room for the title.
     fig.suptitle("Idle ZZ", x=0.08, ha="left", fontsize=22, fontweight="bold")
@@ -342,8 +334,8 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
             gridspec_kw={"height_ratios": (2, 1)},
         )
         top, bottom = fig.axes
-        top.set_prop_cycle(color=_BRANCH_COLORS)
-        bottom.set_prop_cycle(color=[_DIFFERENCE_COLOR])
+        top.set_prop_cycle(color=("#1268b6", "#d64b0b"))
+        bottom.set_prop_cycle(color=["#037c70"])
         _draw_title(fig)
         _label_axes(top, bottom, config)
         top.set_title(_subtitle(config), loc="left")
@@ -353,9 +345,10 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
             live_errorbar(
                 top, label=f"{spectator_name}: {name}", capsize=2.2, marker=marker
             )
-            for name, marker in zip(_BRANCH_NAMES, _BRANCH_MARKERS, strict=True)
+            for name, marker in (("I", "o"), ("Xπ", "^"))
         ]
-        top.get_lines()[0].set_markerfacecolor(_BRANCH_FILLS[0])
+        # Open circles stay visible under triangles.
+        top.get_lines()[0].set_markerfacecolor("white")
         difference = live_errorbar(bottom, capsize=2.2)
         fig.legend(loc="upper right", ncols=2, fontsize=14, frameon=False)
         fig.show()
@@ -439,12 +432,16 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
         _draw_zeta(fig, shift)
         table.set_title(_subtitle(cfg), loc="left")
         table.set_title(_data_note(corrected=corrected), loc="right", fontsize=12)
+        styles = (("#1268b6", "o", "white"), ("#d64b0b", "^", "#d64b0b"))
         _draw_fit_table(
-            table, "Qubit2" if cfg.target == "qubit1" else "Qubit1", (idle, flipped)
+            table,
+            "Qubit2" if cfg.target == "qubit1" else "Qubit1",
+            (idle, flipped),
+            styles,
         )
         _label_axes(top, bottom, cfg)
         for branch, fit in enumerate((idle, flipped)):
-            color, marker = _BRANCH_COLORS[branch], _BRANCH_MARKERS[branch]
+            color, marker, fill = styles[branch]
             fitted = isinstance(fit, BranchFit)
             top.errorbar(
                 result.delays,
@@ -453,7 +450,7 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
                 color=color,
                 marker=marker,
                 markersize=5.5,
-                markerfacecolor=_BRANCH_FILLS[branch],
+                markerfacecolor=fill,
                 linestyle="none" if fitted else "-",
                 capsize=2.2,
             )
@@ -464,7 +461,7 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
             result.delays,
             contrast[1] - contrast[0],
             yerr=np.hypot(*sem),
-            color=_DIFFERENCE_COLOR,
+            color="#037c70",
             marker="o",
             markersize=4.5,
             linestyle="none" if both_fitted else "-",
@@ -475,7 +472,7 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
             bottom.plot(
                 idle.curve_delays,
                 flipped.curve - idle.curve,
-                color=_DIFFERENCE_FIT_COLOR,
+                color="#064750",
                 linewidth=2.2,
                 label="Difference of fits",
             )
@@ -504,7 +501,10 @@ def _draw_zeta(fig: Figure, shift: tuple[float, float] | None) -> None:
 
 
 def _draw_fit_table(
-    ax: Axes, spectator: str, fits: tuple[BranchFit | str, BranchFit | str]
+    ax: Axes,
+    spectator: str,
+    fits: tuple[BranchFit | str, BranchFit | str],
+    styles: tuple[tuple[str, str, str], ...],
 ) -> None:
     """List each branch's marker, fit values and problem, replacing a legend."""
     ax.set(xticks=[], yticks=[], xlim=(0, 1), ylim=(0, 1), facecolor="#f1f5f9")
@@ -521,11 +521,11 @@ def _draw_fit_table(
         ax.text(x, 0.84, header, ha="center", va="center", fontsize=13, color="#465e73")
     for branch, fit in enumerate(fits):
         y = 0.55 - 0.33 * branch
-        color = _BRANCH_COLORS[branch]
+        color, marker, fill = styles[branch]
         ax.text(
             0.06,
             y,
-            _BRANCH_NAMES[branch],
+            ("I", "Xπ")[branch],
             ha="center",
             va="center",
             fontsize=14,
@@ -535,9 +535,9 @@ def _draw_fit_table(
         ax.plot(
             0.16,
             y,
-            marker=_BRANCH_MARKERS[branch],
+            marker=marker,
             markersize=7,
-            markerfacecolor=_BRANCH_FILLS[branch],
+            markerfacecolor=fill,
             color=color,
         )
         if isinstance(fit, str):

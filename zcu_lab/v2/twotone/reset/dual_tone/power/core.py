@@ -284,13 +284,11 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
             marker="*",
             label=f"Selected gain pair = ({gain1_opt:.4g}, {gain2_opt:.4g}) a.u.",
         )
+        xlabel = "Tone 1 gain (a.u.)"
+        ylabel = "Tone 2 gain (a.u.)"
         ax.set(
-            xlabel="Tone 1 gain (a.u.)"
-            if options.xname is None
-            else f"{options.xname} · Tone 1 gain (a.u.)",
-            ylabel="Tone 2 gain (a.u.)"
-            if options.yname is None
-            else f"{options.yname} · Tone 2 gain (a.u.)",
+            xlabel=xlabel if options.xname is None else f"{options.xname} · {xlabel}",
+            ylabel=ylabel if options.yname is None else f"{options.yname} · {ylabel}",
             title="Dual-tone reset gains",
         )
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16))

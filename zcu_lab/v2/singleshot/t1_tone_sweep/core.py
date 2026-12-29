@@ -187,14 +187,6 @@ def _draw_population_maps(
     return meshes
 
 
-_RATE_SERIES = {
-    "ge": (0, r"$\Gamma_{01}$", "blue"),
-    "eg": (1, r"$\Gamma_{10}$", "red"),
-    "eo": (2, r"$\Gamma_{1L}$", "darkorange"),
-    "go": (4, r"$\Gamma_{0L}$", "dodgerblue"),
-}
-
-
 def plot_rate_panel(
     ax: Axes,
     xs: NDArray[np.float64],
@@ -208,8 +200,14 @@ def plot_rate_panel(
     shape (N, 6, 6), both in ge, eg, eo, oe, go, og order. Draw covariance
     errors at the first and every fifth row after it. Plot errors propagate.
     """
+    series = {
+        "ge": (0, r"$\Gamma_{01}$", "blue"),
+        "eg": (1, r"$\Gamma_{10}$", "red"),
+        "eo": (2, r"$\Gamma_{1L}$", "darkorange"),
+        "go": (4, r"$\Gamma_{0L}$", "dodgerblue"),
+    }
     for transition in transitions:
-        i, label, color = _RATE_SERIES[transition]
+        i, label, color = series[transition]
         error = np.sqrt(covariances[:, i, i])
         error[np.arange(error.size) % 5 != 0] = np.nan
         ax.errorbar(xs, rates[:, i], yerr=error, fmt=".-", label=label, color=color)

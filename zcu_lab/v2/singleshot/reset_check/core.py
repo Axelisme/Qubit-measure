@@ -36,7 +36,6 @@ from zcu_lab.v2.support import live_errorbar
 BRANCH_LABELS = ("Before reset", "Reset only", "Reset + Rabi")
 BRANCH_COUNT = len(BRANCH_LABELS)
 _RESET_STATES = tuple(range(BRANCH_COUNT))
-_CLASS_COLORS = ("tab:blue", "tab:red", "tab:green")
 
 
 class ResetCheckStats(ProductSums):
@@ -230,7 +229,11 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
             for line, bars, (state, color) in zip(
                 ax.lines,
                 ax.collections,
-                zip(labels, _CLASS_COLORS[: len(labels)], strict=True),
+                zip(
+                    labels,
+                    ("tab:blue", "tab:red", "tab:green")[: len(labels)],
+                    strict=True,
+                ),
                 strict=True,
             ):
                 line.set(
@@ -320,7 +323,11 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
         order = np.argsort(result.gains)
         for branch, ax in enumerate(fig.axes):
             for outcome, (state, color) in enumerate(
-                zip(labels, _CLASS_COLORS[: len(labels)], strict=True)
+                zip(
+                    labels,
+                    ("tab:blue", "tab:red", "tab:green")[: len(labels)],
+                    strict=True,
+                )
             ):
                 ax.errorbar(
                     result.gains[order],

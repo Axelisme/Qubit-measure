@@ -14,8 +14,6 @@ from zcu_tools.program.v2 import (
 
 from zcu_lab.v2.support.paired_rb_sequence import RBArm, TwoQubitGate
 
-_QUBIT_TIMELINES = ("rb_qubit1_time", "rb_qubit2_time")
-
 
 def cz_corrections(gate: CZGate.Cfg) -> tuple[float, float]:
     """Return Qubit1 and Qubit2 frame increments in degrees from gate.
@@ -92,13 +90,15 @@ def emit_depth_sweep(
     """
     corrections = cz_corrections(gate)
     builder.add_loop("depth", len(arm.depths))
-    builder.fork("default", into=list(_QUBIT_TIMELINES))
+    timelines = ("rb_qubit1_time", "rb_qubit2_time")
+    builder.fork("default", into=list(timelines))
     player = _GatePlayer(
         builder,
         x90,
         x180,
         gate,
         corrections,
+        timelines,
     )
 
     *shallower, deepest = arm.depths
@@ -148,6 +148,7 @@ class _GatePlayer:
     x180: tuple[Pulse.Cfg, Pulse.Cfg]
     gate: CZGate.Cfg
     corrections: tuple[float, float]
+    timelines: tuple[str, str]
     frames: tuple[float, float] = (0.0, 0.0)
     next_gate: int = 0
 
@@ -190,18 +191,18 @@ class _GatePlayer:
         phase = (float(pulse.phase) - frame) % 360.0
         self.builder.emit(
             Pulse(f"{name}_f{role + 1}", pulse, phase=phase),
-            timeline=_QUBIT_TIMELINES[role],
+            timeline=self.timelines[role],
         )
 
     def _play_cz(self, index: int) -> None:
         """Align both qubits, play both CZ lines together, restart at the CZ end."""
-        self.builder.join(*_QUBIT_TIMELINES, into="default")
+        self.builder.join(*self.timelines, into="default")
         self.builder.emit(CZGate(f"gate_{index}_cz", self.gate))
-        for timeline in _QUBIT_TIMELINES:
+        for timeline in self.timelines:
             self.builder.join("default", into=timeline)
 
     def _align_qubits(self) -> None:
         """Move default and both qubit timelines to the later qubit end."""
-        self.builder.join(*_QUBIT_TIMELINES, into="default")
-        for timeline in _QUBIT_TIMELINES:
+        self.builder.join(*self.timelines, into="default")
+        for timeline in self.timelines:
             self.builder.join("default", into=timeline)

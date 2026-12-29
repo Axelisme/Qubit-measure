@@ -7,6 +7,7 @@ from typing import Annotated, ClassVar
 
 import numpy as np
 from matplotlib.artist import Artist
+from matplotlib.axes import Axes
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.analysis.fitting.allxy import fit_allxy_errors
@@ -98,14 +99,12 @@ GATE_LIST = ["I", "X90", "Y90", "X180", "Y180"]
 ALLXY_GATE1_IDX = [GATE_LIST.index(g1) for g1, _ in ALLXY_SEQUENCE]
 ALLXY_GATE2_IDX = [GATE_LIST.index(g2) for _, g2 in ALLXY_SEQUENCE]
 
-_GATE_NAME = {
-    "I": "I",
-    "X90": "X₉₀",
-    "Y90": "Y₉₀",
-    "X180": "X₁₈₀",
-    "Y180": "Y₁₈₀",
-}
-_GATE_PAIR_LABELS = [f"{_GATE_NAME[g1]}–{_GATE_NAME[g2]}" for g1, g2 in ALLXY_SEQUENCE]
+
+def _label_gate_pairs(ax: Axes) -> None:
+    names = {"I": "I", "X90": "X₉₀", "Y90": "Y₉₀", "X180": "X₁₈₀", "Y180": "Y₁₈₀"}
+    labels = [f"{names[first]}–{names[second]}" for first, second in ALLXY_SEQUENCE]
+    ax.set_xticks(np.arange(len(labels)), labels, rotation=90, fontsize=10)
+
 
 # ------------------------------------------------------------------------------
 # Helper functions
@@ -231,9 +230,7 @@ class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
         )
         viewer = live_errorbar(ax)
         ax.lines[0].set_linestyle("none")
-        ax.set_xticks(
-            np.arange(len(ALLXY_SEQUENCE)), _GATE_PAIR_LABELS, rotation=90, fontsize=10
-        )
+        _label_gate_pairs(ax)
         fig.tight_layout()
 
         @context.plots.on_plot_thread
@@ -358,9 +355,7 @@ class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
         )
 
         ax.set(xlabel="Ordered gate pair", ylabel="IQ projection (a.u.)")
-        ax.set_xticks(
-            np.arange(len(sequence)), _GATE_PAIR_LABELS, rotation=90, fontsize=10
-        )
+        _label_gate_pairs(ax)
         ax.legend(loc="upper right")
 
         ax.set_title(

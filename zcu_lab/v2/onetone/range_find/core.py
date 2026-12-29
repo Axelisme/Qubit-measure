@@ -36,8 +36,6 @@ from zcu_lab.v2.support import live_line
 DEFAULT_MIN_SNR = 8.0
 DEFAULT_MAX_FWHM_MHZ = 25.0
 DEFAULT_MIN_SEPARATION_MHZ = 1.0
-_MAX_UNNAMED = 10
-_MAX_NAMES = 64  # The framework caps each summary sequence at 64 elements.
 
 type RangeFindGateValue = Annotated[
     float, Field(gt=0, strict=True, allow_inf_nan=False)
@@ -66,8 +64,9 @@ class RangeFindOptions:
     @classmethod
     def unique_nonblank_names(cls, names: list[str]) -> list[str]:
         """Trim up to 64 names; reject excess, blank, comma-containing or duplicate names."""
-        if len(names) > _MAX_NAMES:
-            raise ValueError(f"resonators must contain at most {_MAX_NAMES} names")
+        # The framework caps each summary sequence at 64 elements.
+        if len(names) > 64:
+            raise ValueError("resonators must contain at most 64 names")
         names = [name.strip() for name in names]
         if any(not name or "," in name for name in names):
             raise ValueError("resonators must contain nonblank names without commas")
@@ -313,10 +312,11 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
                 row["neighbor"] = dip.neighbor
             rejected.append(row)
 
+        shown = sorted(unnamed[:10], key=lambda dip: dip.freq)
         summary = RangeFindSummary(
             resonators=resonators,
-            unnamed=tuple(sorted(unnamed[:_MAX_UNNAMED], key=lambda dip: dip.freq)),
-            unnamed_omitted=max(0, len(unnamed) - _MAX_UNNAMED),
+            unnamed=tuple(shown),
+            unnamed_omitted=len(unnamed) - len(shown),
             rejected=tuple(rejected),
             edges=survey.edges,
             unused_names=unused_names,

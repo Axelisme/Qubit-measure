@@ -255,16 +255,6 @@ class IdleZZFluxDepCfg(ConfigBase):
         return pi2, spectator
 
 
-_BRANCH_NAMES = ("I", "Xπ")
-_BRANCH_COLORS = ("#1268b6", "#d64b0b")
-_BRANCH_MARKERS = ("o", "^")
-_DIFFERENCE_COLOR = "#037c70"
-_ZERO_LINE_COLOR = "#5a7080"
-# Simulated noise alone gives 2 to 4; a contrast amplitude of 0.02 at 10,000
-# shots per point gives more than 20.
-_MIN_FRINGE_F = 8
-
-
 def _draw_title(fig: Figure) -> None:
     # An explicit y would stop the layout from reserving room for the title.
     fig.suptitle(
@@ -287,7 +277,9 @@ def _is_usable(fit: BranchFit, detune: float) -> bool:
     and flatten the trend. A faster fringe means that the qubit's shift exceeds
     the detuning, so the sign is a guess.
     """
-    return fit.fringe_f >= _MIN_FRINGE_F and fit.frequency_mhz <= 2 * abs(detune)
+    # Simulated noise alone gives 2 to 4; a contrast amplitude of 0.02 at 10,000
+    # shots per point gives more than 20.
+    return fit.fringe_f >= 8 and fit.frequency_mhz <= 2 * abs(detune)
 
 
 def _show_live(
@@ -314,14 +306,14 @@ def _show_live(
     )
     top, middle, bottom = fig.axes
     display = bias_display(dc_values, cfg.dc_unit)
-    top.set_prop_cycle(color=_BRANCH_COLORS)
-    middle.set_prop_cycle(color=[_DIFFERENCE_COLOR])
+    top.set_prop_cycle(color=("#1268b6", "#d64b0b"))
+    middle.set_prop_cycle(color=["#037c70"])
     _draw_title(fig)
     top.set_title(_pair_text(cfg), loc="left")
     top.set_title("±1 shot SEM", loc="right", fontsize=12)
     top.set_ylabel(f"{cfg.target.capitalize()} contrast\nC = P(e) − P(g)")
     middle.set_ylabel("ΔC  (Xπ − I)")
-    middle.axhline(0, color=_ZERO_LINE_COLOR, linestyle=(0, (4, 4)), linewidth=1.3)
+    middle.axhline(0, color="#5a7080", linestyle=(0, (4, 4)), linewidth=1.3)
     bottom.set_ylabel(f"Coupler bias ({display.unit})")
     bottom.set_xlabel("Ramsey delay (µs)", fontsize=15)
     bottom.grid(False)
@@ -335,7 +327,7 @@ def _show_live(
             capsize=2.2,
             marker=marker,
         )
-        for name, marker in zip(_BRANCH_NAMES, _BRANCH_MARKERS, strict=True)
+        for name, marker in (("I", "o"), ("Xπ", "^"))
     ]
     top.get_lines()[0].set_markerfacecolor("white")  # Visible under triangles.
     latest_difference = live_errorbar(middle, capsize=2.2)
@@ -520,12 +512,12 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
         display = bias_display(result.dc_values, cfg.dc_unit)
         biases_shown = result.dc_values * display.factor
         ax.set_xlabel(f"Coupler bias ({display.unit})", fontsize=15)
-        ax.axhline(0, color=_ZERO_LINE_COLOR, linestyle=(0, (4, 4)), linewidth=1.3)
+        ax.axhline(0, color="#5a7080", linestyle=(0, (4, 4)), linewidth=1.3)
         ax.errorbar(
             biases_shown,
             shifts,
             yerr=errors,
-            color=_DIFFERENCE_COLOR,
+            color="#037c70",
             marker="o",
             markersize=5.5,
             capsize=2.2,

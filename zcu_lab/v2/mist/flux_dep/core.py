@@ -35,8 +35,6 @@ from zcu_tools.simulate import value2flux
 from zcu_lab.v2.support import live_heatmap, live_line
 from zcu_lab.v2.support.device import set_flux
 
-_HISTORY = 4
-
 
 @dataclass(frozen=True)
 class FluxDepResult(BaseResult):
@@ -221,7 +219,8 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
         image = heat_ax.images[0]
         image.set_cmap("viridis")
         fig.colorbar(image, ax=heat_ax, label="Magnitude of mean IQ shift (a.u.)")
-        lines = live_line(line_ax, num_lines=_HISTORY)
+        history_size = 4
+        lines = live_line(line_ax, num_lines=history_size)
         for artist in line_ax.lines[:-1]:
             artist.set(marker="None", color="0.6")
         line_ax.lines[-1].set(marker=".", color="C0")
@@ -236,8 +235,8 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
             real = mist_signal2real(data)
             valid = np.flatnonzero(~np.all(np.isnan(real), axis=1))
             current = int(valid[-1]) if valid.size else -1
-            history = np.full((_HISTORY, len(gains)), np.nan)
-            for offset, index in enumerate(valid[-_HISTORY:][::-1]):
+            history = np.full((history_size, len(gains)), np.nan)
+            for offset, index in enumerate(valid[-history_size:][::-1]):
                 history[-offset - 1] = real[index]
             title = line_ax.set_title(
                 f"Latest: {values[current]:.4g} {cfg.flux_unit} (blue)"

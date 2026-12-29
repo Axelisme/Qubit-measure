@@ -60,8 +60,6 @@ from .._readout import (
     unplayed_classes,
 )
 
-_ARM_STYLES = (("Reference", "C0", "o"), ("CZ interleaved", "C3", "s"))
-
 
 @dataclass(frozen=True)
 class RBResult(PairCountsResult):
@@ -230,13 +228,14 @@ def _start_live_view(
     fig, ax = plots.subplots(num="return", figsize=(12, 9), layout="constrained")
     title = fig.suptitle(_title(corrected=False), fontsize=15)
     _format_axes(ax)
-    ax.set_prop_cycle(color=[to_hex(color) for _, color, _ in _ARM_STYLES])
+    styles = (("Reference", "C0", "o"), ("CZ interleaved", "C3", "s"))
+    ax.set_prop_cycle(color=[to_hex(color) for _, color, _ in styles])
     curves = [
         live_errorbar(ax, label=arm, capsize=3, marker=marker)
-        for arm, _, marker in _ARM_STYLES
+        for arm, _, marker in styles
     ]
     empty = np.empty(0)
-    dots = [_plot_dots(ax, empty, empty, color) for _, color, _ in _ARM_STYLES]
+    dots = [_plot_dots(ax, empty, empty, color) for _, color, _ in styles]
     ax.legend(loc="upper right")
     fig.show()
 
@@ -248,7 +247,7 @@ def _start_live_view(
         measured = np.isfinite(returns.values).any(axis=2).sum(axis=0)
         counts = " · ".join(
             f"{arm} {count}"
-            for (arm, _, _), count in zip(_ARM_STYLES, measured, strict=True)
+            for (arm, _, _), count in zip(styles, measured, strict=True)
         )
         ax.set_title(f"Sequences measured, of {len(returns.values)}: {counts}")
         changed: list[Artist] = [ax.title, title]
@@ -276,7 +275,8 @@ def _draw_analysis(
     fig, ax = plots.subplots(num="return", figsize=(12, 9), layout="constrained")
     _format_axes(ax)
     means, sems = mean_returns(returns)
-    for arm, (name, color, marker) in enumerate(_ARM_STYLES):
+    styles = (("Reference", "C0", "o"), ("CZ interleaved", "C3", "s"))
+    for arm, (name, color, marker) in enumerate(styles):
         _plot_dots(ax, *_dot_positions(depths, returns, arm), color)
         ax.errorbar(
             depths,
@@ -292,7 +292,7 @@ def _draw_analysis(
     else:
         estimate, decays = result
         dense = np.linspace(depths[0], depths[-1], 401)
-        for decay, (name, color, _) in zip(decays, _ARM_STYLES, strict=True):
+        for decay, (name, color, _) in zip(decays, styles, strict=True):
             ax.plot(
                 dense,
                 decay.amplitude * decay.p**dense + decay.offset,

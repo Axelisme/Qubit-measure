@@ -216,10 +216,6 @@ class SpectroscopyFluxDepCfg(ConfigBase):
         return self
 
 
-_STATES = ("gg", "ge", "eg", "ee")  # Prepared Qubit1, Qubit2 in count order.
-_RETURNS = ("ee", "eg", "ge", "gg")  # What the double Xπ makes of each state.
-
-
 def _draw_maps(
     plots: Plots,
     dc_values: NDArray[np.float64],
@@ -230,7 +226,7 @@ def _draw_maps(
 ) -> tuple[Figure, Callable[[NDArray[np.float64]], None]]:
     """Create the empty 2 × 2 maps and return them with the function that fills them.
 
-    That function takes the (4, D, F) return probabilities in _STATES order. It
+    That function takes the (4, D, F) return probabilities in gg, ge, eg, ee order. It
     subtracts each bias spectrum's median, leaves NaN blank and sets one color
     scale for all four maps.
     """
@@ -245,7 +241,10 @@ def _draw_maps(
     )
     fig.suptitle("Conditional spectroscopy versus coupler bias", fontsize=15)
     viewers = []
-    for ax, state, back in zip(fig.axes, _STATES, _RETURNS, strict=True):
+    # Prepared Qubit1, Qubit2 in count order.
+    states = ("gg", "ge", "eg", "ee")
+    # Two Xπ pulses flip both bits before readout.
+    for ax, state, back in zip(fig.axes, states, reversed(states), strict=True):
         ax.set_title(f"{state} → P({back})")
         ax.grid(False)
         viewers.append(live_heatmap(ax, clim=(0, 1), cmap="viridis"))

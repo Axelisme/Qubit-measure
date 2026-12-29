@@ -19,9 +19,6 @@ from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.program.shot_processing import AdditiveShotReducer, ShotIQ
 from zcu_tools.program.v2 import PulseReadout, TimelineBuilder, TimelineProgramV2
 
-# Each buffer row holds the statistic sums followed by block and adjacent-pair counts.
-_ACQUISITION_COLUMNS = READOUT_CHAIN_STATISTICS + 2
-
 
 def append_readout_chain_cycle(
     builder: TimelineBuilder,
@@ -102,8 +99,10 @@ def acquire_readout_chain(
             (statistics.sums, statistics.block_counts, statistics.pair_counts)
         ).astype(np.float64, copy=False)
 
+    # Each row ends with the block and adjacent-pair counts.
+    columns = READOUT_CHAIN_STATISTICS + 2
     buffer = SignalBuffer(
-        (len(coordinates), _ACQUISITION_COLUMNS), dtype=np.float64, on_update=update
+        (len(coordinates), columns), dtype=np.float64, on_update=update
     )
     with Schedule(buffer, scope=context.scope) as sched:
         run_acquire_reduced(
@@ -111,7 +110,7 @@ def acquire_readout_chain(
             program,
             context.soc,
             rounds=rounds,
-            reducer=AdditiveShotReducer(round_sums, (_ACQUISITION_COLUMNS,)),
+            reducer=AdditiveShotReducer(round_sums, (columns,)),
         )
     return _unpack_sums(buffer.array.copy())
 

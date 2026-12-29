@@ -51,8 +51,6 @@ from zcu_lab.v2.singleshot._t1_persistence import (
 )
 from zcu_lab.v2.support import live_errorbar
 
-_CLASS_COLORS = ("tab:blue", "tab:red", "tab:green")
-
 
 class T1Stats(ProductSums):
     """Final readout counts by delay and π-pulse preparation index."""
@@ -186,8 +184,9 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
                 ylabel=f"P({labels[column]})",
                 title=("No π pulse", "With π pulse")[preparation],
             )
-            ax.lines[0].set(color=_CLASS_COLORS[column], marker="o", markersize=3)
-            ax.collections[0].set_color(_CLASS_COLORS[column])
+            color = ("tab:blue", "tab:red", "tab:green")[column]
+            ax.lines[0].set(color=color, marker="o", markersize=3)
+            ax.collections[0].set_color(color)
 
         @plots.on_plot_thread
         def update(counts: NDArray[np.float64]):
@@ -346,7 +345,7 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
         curve = fit.curve(dense_time)
         for index, ax in enumerate(fig.axes):
             preparation, column = divmod(index, len(labels))
-            color = _CLASS_COLORS[column]
+            color = ("tab:blue", "tab:red", "tab:green")[column]
             ax.errorbar(
                 lengths,
                 populations[:, preparation, column],

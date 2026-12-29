@@ -219,10 +219,6 @@ class HeraldedSpectroscopyFluxDepCfg(ConfigBase):
         return self
 
 
-_STATES = ("gg", "ge", "eg", "ee")  # Herald XOR X mask, on Qubit1, Qubit2.
-_RETURNS = ("ee", "eg", "ge", "gg")  # What the double Xπ makes of each state.
-
-
 def _by_mask(counts: NDArray[np.float64]) -> NDArray[np.float64]:
     """Combine the two hardware mask loops into II, IX, XI, XX order."""
     return counts.reshape(*counts.shape[:-6], 4, *counts.shape[-4:])
@@ -238,7 +234,7 @@ def _draw_maps(
 ) -> tuple[Figure, Callable[[NDArray[np.float64]], None]]:
     """Create the empty 2 × 2 maps and return them with the function that fills them.
 
-    That function takes the (4, D, F) return probabilities in _STATES order. It
+    That function takes the (4, D, F) return probabilities in gg, ge, eg, ee order. It
     subtracts each bias spectrum's median, leaves NaN blank and sets one color
     scale for all four maps.
     """
@@ -253,7 +249,10 @@ def _draw_maps(
     )
     fig.suptitle("Heralded conditional spectroscopy versus coupler bias", fontsize=15)
     viewers = []
-    for ax, state, back in zip(fig.axes, _STATES, _RETURNS, strict=True):
+    # Herald XOR X mask, on Qubit1, Qubit2.
+    states = ("gg", "ge", "eg", "ee")
+    # Two Xπ pulses flip both bits before readout.
+    for ax, state, back in zip(fig.axes, states, reversed(states), strict=True):
         ax.set_title(f"{state} → P({back})")
         ax.grid(False)
         viewers.append(live_heatmap(ax, clim=(0, 1), cmap="viridis"))
