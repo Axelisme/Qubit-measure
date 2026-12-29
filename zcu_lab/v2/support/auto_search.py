@@ -130,17 +130,25 @@ class AutoSearchView:
     max_iterations: int
 
 
+class SearchSettings(Protocol):
+    """Search bounds (MHz, signed gain, µs), linewidth (MHz) and local round cap."""
+
+    freq: RangeCfg
+    gain: RangeCfg
+    length: RangeCfg
+    kappa: float
+    max_iterations: int
+
+
 class RecordedSearch(Protocol):
     """The common history fields of the two auto results.
 
-    points are (n, 3) in MHz, signed gain and µs; iterations are (n,) with
-    0 for coarse points. coarse is a CoarseLook row (6,), all NaN until
-    complete. rounds are SearchRound rows (k, 24) in completed-round order.
-    confirm_point is the endpoint (3,) in point units or None.
+    iterations are (n,) with 0 for coarse points. coarse is a CoarseLook
+    row (6,), all NaN until complete. rounds are SearchRound rows (k, 24)
+    in completed-round order. confirm_point is the endpoint (3,) in MHz,
+    signed gain and µs, or None.
     """
 
-    @property
-    def points(self) -> NDArray[np.float64]: ...
     @property
     def iterations(self) -> NDArray[np.int64]: ...
     @property
@@ -169,18 +177,19 @@ class SearchConfirmation:
 def recorded_search_view(
     record: RecordedSearch,
     *,
+    cfg: SearchSettings,
     kind: ScoreKind,
-    space: ReadoutSearchSpace,
+    points: NDArray[np.float64],
     scores: NDArray[np.float64],
     confirmation: SearchConfirmation,
-    max_iterations: int,
 ) -> AutoSearchView:
     """Decode a saved search or a live prefix without replaying it.
 
-    Supply its original bounds, score kind and iteration cap, plus the (n,)
-    linear scores in record order (NaN for invalid points). The confirmation
-    sums and endpoint must both be present or both absent. Malformed
-    decision rows raise ValueError on decoding. Return a view with batch and
+    Supply the original Run configuration and score kind. Pass points
+    as (n, 3) rows of MHz, signed gain and µs, and linear scores as (n,)
+    in the same order (NaN for invalid points). The confirmation sums
+    and endpoint must both be present or both absent. Invalid bounds or
+    malformed decision rows raise ValueError. Return a view with batch and
     measuring unset; a live caller can add its active program separately.
     """
     coarse = (
@@ -199,8 +208,8 @@ def recorded_search_view(
                 confirmed = (score, score * confirmation.ln_sigma)
     return AutoSearchView(
         kind=kind,
-        space=space,
-        points=record.points,
+        space=search_space(cfg.freq, cfg.gain, cfg.length, cfg.kappa),
+        points=points,
         iterations=record.iterations,
         scores=scores,
         coarse=coarse,
@@ -210,7 +219,7 @@ def recorded_search_view(
         batch=None,
         measuring=None,
         finished=finished,
-        max_iterations=max_iterations,
+        max_iterations=cfg.max_iterations,
     )
 
 

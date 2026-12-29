@@ -59,18 +59,9 @@ from zcu_lab.v2.support.readout_tuning import (
 
 
 @dataclass(frozen=True)
-class _SearchCoordinates(BaseResult):
-    """Store each column of the heterogeneous search coordinates in its own unit."""
+class _ConfirmationCoordinates(BaseResult):
+    """Store the optional endpoint vector as three scalars with separate units."""
 
-    freq: Annotated[
-        NDArray[np.float64], DataMeta("point_freq", dims=("Search point",), unit="MHz")
-    ]
-    gain: Annotated[
-        NDArray[np.float64], DataMeta("point_gain", dims=("Search point",), unit="a.u.")
-    ]
-    length: Annotated[
-        NDArray[np.float64], DataMeta("point_length", dims=("Search point",), unit="us")
-    ]
     confirm_freq: Annotated[float | None, DataMeta("confirm_freq", dims=(), unit="MHz")]
     confirm_gain: Annotated[
         float | None, DataMeta("confirm_gain", dims=(), unit="a.u.")
@@ -84,7 +75,9 @@ class _SearchCoordinates(BaseResult):
 class ReadoutTuneAutoResult(FiveReadResult):
     """Completed length programs and search decisions, followed by confirmation.
 
-    points: (n, 3) float64 array of frequency (MHz), signed gain and ADC window (µs).
+    freq, gain, length: (n,) float64 arrays of frequency (MHz), signed gain
+        and ADC window (µs). The same index identifies a point in all three
+        arrays, iterations and sums.
     iterations: (n,) int64 array, with iteration zero denoting the coarse look.
     sums: (n, 56) float64 array of normalized five-read sums in acquisition order.
     confirm_point: (3,) float64 endpoint in the same units, or None without one.
@@ -94,7 +87,15 @@ class ReadoutTuneAutoResult(FiveReadResult):
     rounds: (k, 24) float64 SearchRound rows, including only completed rounds.
     """
 
-    points: NDArray[np.float64]
+    freq: Annotated[
+        NDArray[np.float64], DataMeta("point_freq", dims=("Search point",), unit="MHz")
+    ]
+    gain: Annotated[
+        NDArray[np.float64], DataMeta("point_gain", dims=("Search point",), unit="a.u.")
+    ]
+    length: Annotated[
+        NDArray[np.float64], DataMeta("point_length", dims=("Search point",), unit="us")
+    ]
     iterations: Annotated[
         NDArray[np.int64], DataMeta("iterations", dims=("Search point",))
     ]
@@ -111,10 +112,9 @@ class ReadoutTuneAutoResult(FiveReadResult):
     ]
 
     def save(self) -> dict[str, DataArray]:
-        """Save search and endpoint coordinates separately by physical unit."""
+        """Save the declared fields and split the endpoint vector by unit."""
         _validate_result(self)
         self._validate_native_shapes()
-        freq, gain, length = self.points.T
         endpoint = self.confirm_point
         if endpoint is None:
             confirm = (None, None, None)
@@ -122,13 +122,12 @@ class ReadoutTuneAutoResult(FiveReadResult):
             if endpoint.dtype != np.float64:
                 raise ValueError("Confirmation coordinates must have dtype float64")
             confirm = (float(endpoint[0]), float(endpoint[1]), float(endpoint[2]))
-        # Labber exports the selected channels in insertion order, coordinates first.
-        return _SearchCoordinates(freq, gain, length, *confirm).save() | super().save()
+        return super().save() | _ConfirmationCoordinates(*confirm).save()
 
     @classmethod
     def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
         """Restore the recorded search; reject incomplete endpoint coordinates."""
-        coords = _SearchCoordinates.load(data)
+        coords = _ConfirmationCoordinates.load(data)
         endpoint = (coords.confirm_freq, coords.confirm_gain, coords.confirm_length)
         if any(value is None for value in endpoint):
             if not all(value is None for value in endpoint):
@@ -136,19 +135,12 @@ class ReadoutTuneAutoResult(FiveReadResult):
             confirm_point = None
         else:
             confirm_point = np.array(endpoint, dtype=np.float64)
-        result = super().load(
-            data,
-            points=np.column_stack((coords.freq, coords.gain, coords.length)),
-            confirm_point=confirm_point,
-            **custom_fields,
-        )
+        result = super().load(data, confirm_point=confirm_point, **custom_fields)
         _validate_result(result)
         result._validate_native_shapes()
         return result
 
     def _validate_native_shapes(self) -> None:
-        if self.points.ndim != 2 or self.points.shape[1] != 3:
-            raise ValueError("Search points require three coordinates each")
         if self.coarse.shape != (6,) or self.rounds.shape[1:] != (24,):
             raise ValueError(
                 "Expected a six-column coarse record and 24-column round records"
@@ -420,15 +412,19 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
             confirm_sums = np.full(SUM_COUNT, np.nan) if stopped else confirm.array
 
         result = ReadoutTuneAutoResult(
-            view.points,
-            view.iterations,
-            sums,
-            confirm_point,
-            confirm_sums,
-            np.full(6, np.nan) if state.coarse is None else state.coarse.as_row(),
-            np.array([rnd.as_row() for rnd in state.rounds], dtype=np.float64).reshape(
-                -1, 24
-            ),
+            freq=view.points[:, 0],
+            gain=view.points[:, 1],
+            length=view.points[:, 2],
+            iterations=view.iterations,
+            sums=sums,
+            confirm_point=confirm_point,
+            confirm_sums=confirm_sums,
+            coarse=np.full(6, np.nan)
+            if state.coarse is None
+            else state.coarse.as_row(),
+            rounds=np.array(
+                [rnd.as_row() for rnd in state.rounds], dtype=np.float64
+            ).reshape(-1, 24),
         )
         draw(_result_view(cfg, result))
         return result
@@ -531,13 +527,13 @@ def _result_view(
     """Rebuild the same terminal view for Run, Analyze and the GUI summary."""
     return recorded_search_view(
         result,
+        cfg=cfg,
         kind="chain_r2",
-        space=search_space(cfg.freq, cfg.gain, cfg.length, cfg.kappa),
+        points=np.column_stack((result.freq, result.gain, result.length)),
         scores=_scores(result.sums),
         confirmation=SearchConfirmation(
             result.confirm_sums, _scores, _sigma(cfg.confirm_reps)
         ),
-        max_iterations=cfg.max_iterations,
     )
 
 
