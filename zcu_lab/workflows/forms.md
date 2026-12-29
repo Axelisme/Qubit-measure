@@ -105,12 +105,9 @@ Live/summary 只建立 enabled lifetime 圖。具名圖沿 retained Plots 與 ow
 
 ## Draft 與來源生命週期
 
-每個 opened workflow tab 保留自己的 RAM parsed drafts。同名多開不共用 input。
-Refresh（`prepare_forms`）與 Defaults（`reset_forms`）的草稿規則見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。Core FormState 的 restore_input 等共用能力由 Form owner 提供，不表示宿主自動讀寫草稿檔。
+每個 opened workflow tab 有自己的 Plan 與 Tunables 草稿。同名多開不共用 input。
+Refresh（`prepare_forms`）與 Defaults（`reset_forms`）的草稿規則見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。關閉 GUI 後草稿如何保存與還原，見 [Measure〈Composition root〉](../../lib/zcu_tools/gui/app/measure/README.md#composition-root)。
 
-舊 workflows app 的 SingleFileCaretaker 與 panel bounded reload 隨獨立 app 移除。
-Measure 不自動保存或還原 workflow drafts，也沒有舊 app 的 --clean 草稿檔行為。
-Measure 的一般啟動腳本、window layout 保存與 experiment reload 仍依其既有契約。
 替換 workflow registrations 前要關閉全部 workflow owners，facet 不在已有 run 的
 binding 上套用新附件。Run、capture、取消與保存邊界見 ADR-0062、ADR-0063、
 ADR-0067、ADR-0068。

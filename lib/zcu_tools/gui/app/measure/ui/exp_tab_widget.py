@@ -209,7 +209,6 @@ class ExpTabWidget(QWidget):
         self._has_post = bool(capabilities.post_analysis)
         self._dialog_presenter = dialog_presenter or QtDialogPresenter()
         self._writable = True
-        self._workflow_busy = False
         self._progress_control = ctrl.progress_control
         self._cfg = ctrl.cfg_resources.lookup(tab_id)
 
@@ -312,6 +311,7 @@ class ExpTabWidget(QWidget):
         self._run_cfg_notice.hide()
         run_layout.addWidget(self._run_cfg_notice)
 
+        self._workflow_busy = False
         # Explicit source actions share the idle row; running shows only Stop.
         self._run_action_bar = QFrame()
         self._run_action_bar.setObjectName("runActionBar")

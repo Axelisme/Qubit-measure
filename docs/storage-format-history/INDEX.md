@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-30 | `f80cd65a2` | [GUI 記住 workflow 分頁的草稿](2026-12-30-workflow-drafts.md) | GUI 記住的 `measure-session.json`；多一個 `workflows` 陣列，每筆有 `name`、`plan`、`tunables`；`version` 仍是 1 | 舊檔照讀，不轉換。舊版程式讀不了新檔，會略過整份還原。 |
 | 2026-12-30 | `e8139e684` | [歷史匯入工具退役與 Run 檔名](2026-12-30-migration-baseline.md) | `data.h5`、`legacy.h5`、`general.entry_id` | 封存檔保留原始內容。舊轉換指令查 `c8cde6520`，只對副本操作。 |
 | 2026-12-29 | `94d9bab51` | [表單草稿的 module 欄位不再多包一層](2026-12-29-form-draft-shape.md) | GUI 記住的 `measure-session.json`；tab `input` 裡的 `{"kind": "ref", ...}`、`{"kind": "inline", "module": ...}` 改成 `{"type": "ref", ...}` 和 Spec 本身 | 舊草稿照開，不轉換：module 與 waveform 欄位回預設值，其他欄位還原。 |
 | 2026-12-28 | `7407478fe` | [Reset check 分析摘要欄位改名](2026-12-27-ac-stark-reset-check-readout-classes.md#reset-check-分析摘要) | `singleshot/reset_check` 的 `analysis/*.json`；`summary.max_p_other` 沒有值時為 `null` | 舊摘要不轉檔。可載入的 Run 可重新 Analyze。 |

@@ -23,7 +23,7 @@
 
 FormEditor 將 `TabFormResource.result()` 的診斷與未提交的文字錯誤合併。能對應同一欄位時，以眼前未提交文字為準；未對應的 native 理由仍留在 summary。每個理由只在欄位或 summary 出現，summary 顯示首個沒有可見欄位的錯誤，包括收折、未選欄位及 whole-form error。`run.cfg_error` 隨 `errors_changed` 顯示 `Config invalid: N fields`（單數為 `1 field`）；修完後清空，回到正常 admission。還原原值的拒絕只在狀態列說明拒絕原因及設定未變，不新增 Run blocker，也不要求確認。Refresh 和切 tab 不蓋掉無關狀態文字。依 [ADR-0079](../../../../../../docs/adr/0079-form-field-transitions.md) 處理欄位轉換與拒絕。
 
-Run、Analyze、Post 與 Writeback 透過 `Controller.admit` 投影 [Tab admission](../README.md#tab-admission) 的共用拒絕。Run 的欄位錯誤指回 editor。[`ExpTabWidget`](exp_tab_widget.py) 在 domain 放行後仍依序查 editor-local 錯誤、startup 和其他 tab Run；holder 是另一門檻。Post Writeback 另須有 Post 結果。要查 Defaults 的來源與歷史 Form 重建，見 [Sources and workflow](../README.md#sources-and-workflow)。
+Run、Analyze、Post 與 Writeback 透過 `Controller.admit` 投影 [Tab admission](../README.md#tab-admission) 的共用拒絕。Run 的欄位錯誤指回 editor。[`ExpTabWidget`](exp_tab_widget.py) 在 domain 放行後仍依序查 editor-local 錯誤、startup，以及其他分頁的 Run 或 workflow；holder 是另一門檻。Workflow 執行中，實驗分頁只停用 Run，表單、Refresh 和 Defaults 照常可用，和另一個實驗在跑時相同（使用者 2026-12-30 裁定）。Run 與 Workflow Start 的停用原因和提示文字由 [`run_admission`](run_admission.py) 統一。Post Writeback 另須有 Post 結果。要查 Defaults 的來源與歷史 Form 重建，見 [Sources and workflow](../README.md#sources-and-workflow)。
 
 [`AnalyzeFormWidget`](analyze_form.py) 由 `FieldMeta` 取名稱、單位與說明，和 Run 表單一樣把單位放在輸入欄右側、說明放 tooltip；欄位無效時 tooltip 先寫錯誤。它保留無效的 optional scalar 文字，只有空白代表 None。解析失敗指出欄位。Model 建構失敗在欄位下方逐行列出原因，一行一個，前面是畫面上的欄位名稱，和該欄 tooltip 相同；跨欄位的限制只寫原因。兩者都只送 `validity_changed(False)`，不發布 params。有效編輯發布具型別 params 及 `validity_changed(True)`。`clear()` 後 `has_params()` 為 false，只沿用 readiness 和 authority。`sync(None)` 安裝空參數契約，此時 `has_params()` 為 true、`read_params()` 回 `None`。同步後的表單檢查 validity，再與 readiness 和 authority 合併；無效編輯不卸下表單契約。Hydration 不發這兩種訊號；`read_params()` 不可解析時拋 `ValueError`，不能用上一份有效 params 代替。
 
@@ -43,7 +43,9 @@ Run、Analysis、Post 和 Workflow 的具名圖用兩欄圖磚，每頁最多四
 
 `WorkflowTabs` 訂閱 [workflow tab owner](../README.md#workflow-hosting)，不另管 tab registry；同名分頁的顯示編號遞增。Status badge 回到作用中的 workflow。[`WorkflowPane`](workflow_pane.py) 用 FormEditor 顯示 Plan 與 Tunables，Start 和 Apply 轉交給 facet。Discard 還原最新 accepted input（Start 前用 captured base）並清 editor 內無效文字，只在可編輯且有變更時可按。Stopping 時鎖編輯、Apply 與 Discard。
 
-按鈕由左至右為 Refresh、Defaults、Start。Defaults 和 Refresh 在相同條件下顯示並可按，分頁執行中兩者都不顯示。Defaults 與實驗分頁共用確認文字；取消不讀儀器、不重設。確認後，重設成功才清掉兩份表單的未提交文字。Refresh 或 Defaults 失敗時，未提交文字保留，原因顯示在分頁的訊息列。Workflow 失敗時，訊息列顯示作者例外或背景錯誤的原因，到下次 Start 才清掉；取消與完成不顯示錯誤。來源與草稿的契約見 [Workflow hosting](../README.md#workflow-hosting)。
+按鈕由左至右為 Refresh、Defaults、Start，分頁執行中三者都不顯示。別的分頁在跑時只停用 Start；Refresh、Defaults 和 Plan 照常可用，要讀裝置而硬體忙碌時會失敗。Start 另依 [Workflow hosting](../README.md#workflow-hosting) 的前提、兩份表單的錯誤和 startup 停用，tooltip 寫第一個原因；`workflow.cfg_error` 合計兩份表單的錯誤數，寫法同 Run。Plan 轉換時才發現的錯誤，要按下 Start 才知道。
+
+Defaults 與實驗分頁共用確認文字；取消不讀儀器、不重設。確認後，重設成功才清掉兩份表單的未提交文字。Refresh、Defaults 或 Start 失敗時跳出對話框，未提交文字保留。Workflow 執行失敗時，訊息列顯示作者例外或背景錯誤的原因，到下次 Start 才清掉；取消與完成不顯示錯誤。
 
 新的 Ask 切到問題頁，badge 顯示等待回答，從別的 tab 點 badge 可回到 pending Ask。該頁用作者問題與 owner 交的 schema 顯示 JSON 答案欄，送出時帶畫面上那一題的 request ID，不重新查目前 ID。`last_exchange` 的 answered 和 cancelled 分別顯示「已回答」、「提問已取消」；已取消不能再答。`live_paths` 逐行顯示目前位置，每個分支一條完整路徑；還沒有 native status 時隱藏。這些事實與 [Workflow RPC](../remote/README.md#workflow-namespace) 共用。
 
