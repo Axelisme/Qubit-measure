@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from qtpy.QtWidgets import QMessageBox
 from zcu_tools.gui.app.fluxdep.app import FluxDepGuiBehavior
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
@@ -21,6 +22,12 @@ from tests.gui.app.fluxdep._window import close_discarding_changes
 
 def test_load_reselects_device_for_each_run(qapp, tmp_path: Path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
+    # The static error box runs a nested event loop that nobody here would answer.
+    monkeypatch.setattr(
+        QMessageBox,
+        "critical",
+        lambda _parent, title, text: pytest.fail(f"{title}: {text}"),
+    )
     run = tmp_path / "coil-sweep"
     run.mkdir()
     new = native_spectrum_file(

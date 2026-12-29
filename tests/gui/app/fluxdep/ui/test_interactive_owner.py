@@ -12,7 +12,7 @@ from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
 from tests.gui.app.fluxdep._points import synthetic_pick_state
-from tests.gui.app.fluxdep._window import SPECTRUM_CHOICE
+from tests.gui.app.fluxdep._window import COLD_COMPILE_MS, SPECTRUM_CHOICE
 from tests.gui.app.fluxdep.ui.interactive._picker_window import picker_window
 
 SAMPLE = "fluxdep.stage.sample"
@@ -50,6 +50,7 @@ def _wait_picker(ui: ComponentDriver) -> None:
     qt_until(
         lambda: ui.observe(object_name=STATUS).text.startswith("Points:"),
         label="Sample preview published",
+        watchdog_ms=COLD_COMPILE_MS,
     )
 
 

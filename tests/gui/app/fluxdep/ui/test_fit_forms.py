@@ -1,7 +1,15 @@
 from collections.abc import Iterator
+from typing import Literal
 
 import pytest
-from qtpy.QtWidgets import QComboBox, QLabel, QLineEdit, QMessageBox, QPushButton
+from qtpy.QtWidgets import (
+    QComboBox,
+    QFileDialog,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+)
 from zcu_tools.analysis.fluxdep.models import TransitionDict
 from zcu_tools.analysis.fluxdep.search import ParamBounds
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -100,8 +108,11 @@ def test_required_frequency_changes_readiness_without_clearing_fit(
     assert ctrl.state.fit.params == (5.0, 1.0, 0.5)
 
 
+@pytest.mark.parametrize("entry", ["typed", "browsed"])
 def test_changing_database_preserves_all_exact_bounds(
-    settings: tuple[SearchSettingsForm, Controller], search_database_hdf5: str
+    settings: tuple[SearchSettingsForm, Controller],
+    search_database_hdf5: str,
+    entry: Literal["typed", "browsed"],
 ) -> None:
     form, ctrl = settings
     bounds = ParamBounds(
@@ -118,7 +129,14 @@ def test_changing_database_preserves_all_exact_bounds(
             transitions=TransitionDict({"transitions": [(0, 1)]}),
         )
     )
-    named(form, QLineEdit, _DB).setText(f" {search_database_hdf5} ")
+    if entry == "typed":
+        named(form, QLineEdit, _DB).setText(f" {search_database_hdf5} ")
+    else:
+        named(form, QPushButton, f"{_DB}_browse").click()
+        chooser = form.findChild(QFileDialog)
+        assert chooser is not None
+        chooser.fileSelected.emit(search_database_hdf5)
+        chooser.reject()
     assert form.database == search_database_hdf5
     draft = ctrl.state.search_settings
     assert draft is not None and draft.bounds == bounds

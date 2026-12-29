@@ -83,6 +83,34 @@ def test_pending_background_does_not_block_edits_or_replace_current_mode(
     np.testing.assert_array_equal(widget.get_result().point_mask, [True] * 4)
 
 
+def test_obsolete_background_stays_hidden_while_the_chosen_one_is_pending(selector):
+    widget, _, jobs = selector
+    (old,) = jobs
+    picker_button(widget, "filter_background_mag").click()
+    old.on_done(replace(old.compute(), limits=(1, 4)))
+    assert _limits(widget) == ()
+    assert _gray_cuts(widget) == []
+    current = jobs[1]
+    current.on_done(replace(current.compute(), limits=(0.15, 0.85)))
+    assert _limits(widget) == ((0.15, 0.85),) * 2
+    assert _gray_cuts(widget) == [0.15, 0.85]
+    # The result kept in the background is ready when its mode is chosen again.
+    picker_button(widget, "filter_background_z").click()
+    assert _limits(widget) == ((1, 4),) * 2
+    assert _gray_cuts(widget) == [1, 4]
+    assert len(jobs) == 2
+
+
+def _gray_cuts(widget: SelectorWidget) -> list[float]:
+    """The histogram's visible gray handles, in x-axis values."""
+    (axes,) = picker_control(widget, "filter_histogram", FigureCanvasQTAgg).figure.axes
+    return [
+        np.asarray(line.get_xdata(), dtype=float)[0]
+        for line in axes.lines
+        if line.get_visible()
+    ]
+
+
 def test_filter_modes_restore_independent_gray_limits_without_editing_masks(selector):
     widget, ctx, jobs = selector
     applied = {}

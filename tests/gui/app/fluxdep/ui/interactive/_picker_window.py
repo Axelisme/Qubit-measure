@@ -8,7 +8,7 @@ from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
 from tests.gui._user_input import ComponentDriver
-from tests.gui.app.fluxdep._window import close_discarding_changes
+from tests.gui.app.fluxdep._window import COLD_COMPILE_MS, close_discarding_changes
 
 
 @contextmanager
@@ -21,7 +21,7 @@ def picker_window(controller: Controller) -> Generator[ComponentDriver]:
 @contextmanager
 def analysis_window(controller: Controller) -> Generator[MainWindow]:
     """Own the shown analysis window and its lifecycle."""
-    window = MainWindow(controller)
+    window = MainWindow(controller, close_timeout_ms=COLD_COMPILE_MS)
     window.resize(1120, 800)
     window.show()
     try:

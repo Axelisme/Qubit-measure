@@ -19,7 +19,11 @@ from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._points import synthetic_pick_state
 from tests.gui.app.fluxdep._search_result import perfect_fit_for_capture
 from tests.gui.app.fluxdep._search_runtime import ControlledBackground
-from tests.gui.app.fluxdep._window import SPECTRUM_CHOICE, picker_control
+from tests.gui.app.fluxdep._window import (
+    COLD_COMPILE_MS,
+    SPECTRUM_CHOICE,
+    picker_control,
+)
 from tests.gui.app.fluxdep.ui.interactive._picker_window import (
     analysis_window,
     full_draws,
@@ -71,6 +75,7 @@ def test_filter_opens_all_selected_and_brush_history_survives_reopen(
         qt_until(
             lambda: len(_axes(ui).image_limits) == 2,
             label="Filter backgrounds delivered",
+            watchdog_ms=COLD_COMPILE_MS,
         )
         ui.click("Erased")
         assert ui.observe("Erased").checked is False
@@ -148,6 +153,7 @@ def _change_and_revisit_gray_ranges(ui: ComponentDriver) -> None:
         qt_until(
             lambda: len(_axes(ui).image_limits) == 1,
             label=f"{mode} background delivered",
+            watchdog_ms=COLD_COMPILE_MS,
         )
         (hist,) = [axis for axis in ui.plots().axes if axis.xlabel == label]
         (bounds,) = _axes(ui).image_limits
@@ -246,6 +252,7 @@ def _check_hidden_spectrum(ui: ComponentDriver, canvas: FigureCanvasQTAgg) -> No
     qt_until(
         lambda: len(_axes(ui).image_limits) == 2,
         label="both scan backgrounds delivered",
+        watchdog_ms=COLD_COMPILE_MS,
     )
     ui.click(object_name=hidden)
     assert not ui.observe(object_name=hidden).checked

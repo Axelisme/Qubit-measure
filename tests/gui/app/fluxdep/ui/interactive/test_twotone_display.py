@@ -10,7 +10,7 @@ from zcu_tools.gui.widgets.input_feedback import RejectionLineEdit
 from tests.gui._observations import PlotAxesObservation
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
-from tests.gui.app.fluxdep._window import picker_control
+from tests.gui.app.fluxdep._window import COLD_COMPILE_MS, picker_control
 from tests.gui.app.fluxdep.ui.interactive._picker_window import full_draws
 
 PICKER = "fluxdep.picker."
@@ -33,6 +33,7 @@ def _ready(ui: ComponentDriver) -> None:
     qt_until(
         lambda: ui.observe(object_name=STATUS).text.startswith("Points:"),
         label="TwoTone preview delivered",
+        watchdog_ms=COLD_COMPILE_MS,
     )
 
 

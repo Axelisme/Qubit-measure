@@ -100,6 +100,13 @@ def test_select_spectrum_shows_caption_full_source_and_preview(
     assert driver.observe(object_name=_PREVIEW).visible
     _select(driver, "2/3 · runs/b.hdf5 — TwoTone · sampled · 2 pts · 1 excluded")
     assert driver.observe(object_name=SPECTRUM_CHOICE).tooltip == _B
+    driver.click(object_name=SPECTRUM_CHOICE)
+    for caption, source in (
+        ("1/3 · runs/a.hdf5 — TwoTone · aligned · 0 pts", _A),
+        ("3/3 · runs/c.hdf5 — TwoTone · aligned · 0 pts", _C),
+    ):
+        assert driver.hover_option("Spectrum", caption) == source
+    driver.click(object_name=SPECTRUM_CHOICE)
     assert driver.observe(object_name=_PREVIEW).visible
     assert not driver.observe(object_name=_ALIGN).checked
     assert not driver.observe(object_name="fluxdep.stage.sample").checked

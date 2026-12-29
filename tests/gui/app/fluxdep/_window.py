@@ -28,6 +28,10 @@ from tests.gui._user_input import ComponentDriver
 
 SPECTRUM_CHOICE = "fluxdep.spectrum.select"
 
+# The first detector run in an empty Numba cache compiles for up to a minute when
+# all xdist workers do it at once. Waits on real workers use this as a hang guard.
+COLD_COMPILE_MS = 120_000
+
 Page = Literal["spectra", "fit"]
 W = TypeVar("W", bound=QWidget)
 

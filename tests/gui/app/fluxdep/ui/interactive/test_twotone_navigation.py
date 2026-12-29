@@ -7,6 +7,7 @@ from zcu_tools.analysis.fluxdep.twotone.detect import TwoToneInputs
 from tests.gui._observations import PlotAxesObservation
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
+from tests.gui.app.fluxdep._window import COLD_COMPILE_MS
 
 SPECTRUM = "fluxdep.picker.spectrum"
 CTRL = Qt.KeyboardModifier.ControlModifier
@@ -34,6 +35,7 @@ def test_brush_size_inputs_and_navigation_preserve_selection(
     qt_until(
         lambda: ui.observe(object_name=status).text.startswith("Points:"),
         label="initial navigation scan ready",
+        watchdog_ms=COLD_COMPILE_MS,
     )
     selection = ui.observe(object_name=status).text.splitlines()[0]
     whole = _spectrum(ui)

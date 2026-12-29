@@ -18,7 +18,7 @@ from zcu_tools.gui.session.services.progress import ProgressService
 
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
-from tests.gui.app.fluxdep._window import close_discarding_changes
+from tests.gui.app.fluxdep._window import COLD_COMPILE_MS, close_discarding_changes
 
 _FILE_FIELD = "fileNameEdit"
 
@@ -70,8 +70,8 @@ def session_window(
         ]
         for title in pending:
             driver.dialog(title).click("Cancel")
-        assert runner.quiesce(timeout_ms=30_000)
-        assert search_runner.quiesce(timeout_ms=30_000)
+        assert runner.quiesce(timeout_ms=COLD_COMPILE_MS)
+        assert search_runner.quiesce(timeout_ms=COLD_COMPILE_MS)
         close_discarding_changes(view)
         view.deleteLater()
         qapp.processEvents()

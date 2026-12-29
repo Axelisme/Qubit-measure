@@ -4,10 +4,13 @@ from pathlib import Path
 from threading import Event
 
 import pytest
-from qtpy.QtCore import QCoreApplication, QEvent
-from qtpy.QtWidgets import QApplication
+from qtpy.QtCore import QCoreApplication, QEvent, QTimer
+from qtpy.QtWidgets import QApplication, QComboBox
 from zcu_tools.gui.app.fluxdep.controller import Controller
-from zcu_tools.gui.app.fluxdep.event_bus import InteractiveChangedPayload
+from zcu_tools.gui.app.fluxdep.event_bus import (
+    ActiveSpectrumChangedPayload,
+    InteractiveChangedPayload,
+)
 from zcu_tools.gui.app.fluxdep.state import FluxDepState
 from zcu_tools.gui.app.fluxdep.ui.interactive import selector
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
@@ -17,7 +20,12 @@ from zcu_tools.gui.session.ports import BackgroundError
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
-from tests.gui.app.fluxdep._window import close_discarding_changes
+from tests.gui.app.fluxdep._window import (
+    COLD_COMPILE_MS,
+    SPECTRUM_CHOICE,
+    close_discarding_changes,
+    named,
+)
 from tests.gui.app.fluxdep.ui._fit_window import FitWindow
 from tests.gui.app.fluxdep.ui._fit_window import fit_window as fit_window
 
@@ -31,16 +39,27 @@ _SAMPLE = "fluxdep.stage.sample"
 
 @contextmanager
 def _shutdown_window(
-    qapp: QApplication, ctrl: Controller, runner: BackgroundRunner
+    qapp: QApplication,
+    ctrl: Controller,
+    runner: BackgroundRunner,
+    *,
+    close_timeout_ms: int = 0,
+    on_status: Callable[[str], None] | None = None,
 ) -> Generator[ComponentDriver]:
-    window = MainWindow(ctrl, interactive_runner=runner, close_timeout_ms=0)
+    window = MainWindow(
+        ctrl, interactive_runner=runner, close_timeout_ms=close_timeout_ms
+    )
+    if on_status is not None:
+        bar = window.statusBar()
+        assert bar is not None
+        bar.messageChanged.connect(on_status)
     window.resize(1200, 800)
     window.show()
     driver = ComponentDriver(window)
     try:
         yield driver
     finally:
-        assert runner.quiesce(timeout_ms=30_000)
+        assert runner.quiesce(timeout_ms=COLD_COMPILE_MS)
         if any(item.title == _TIMEOUT for item in driver.dialogs()):
             driver.dialog(_TIMEOUT).click(_RETRY)
         close_discarding_changes(window)
@@ -89,6 +108,40 @@ def test_close_freezes_editing_and_retry_waits_for_work_to_drain(
             )
             _timeout(driver).click(_RETRY)
             assert not driver.visible().widgets and not driver.dialogs()
+        finally:
+            release.set()
+
+
+def test_close_waits_for_work_that_finishes_within_the_limit(
+    qapp: QApplication,
+    twotone_controller: Controller,
+    tmp_path: Path,
+) -> None:
+    twotone_controller.save_session(str(tmp_path / "before-close.h5"))
+    release = Event()
+    runner = BackgroundRunner()
+
+    def finish_during_wait(text: str) -> None:
+        # Only the owner loop that Close pumps while waiting can run this timer.
+        if text == _WAITING:
+            QTimer.singleShot(0, release.set)
+
+    with _shutdown_window(
+        qapp,
+        twotone_controller,
+        runner,
+        close_timeout_ms=COLD_COMPILE_MS,
+        on_status=finish_during_wait,
+    ) as driver:
+        try:
+            runner.submit(
+                release.wait,
+                on_done=lambda _: None,
+                on_error=lambda exc: pytest.fail(str(exc)),
+            )
+            driver.close_window()
+            assert driver.dialogs() == ()
+            assert not driver.visible().widgets
         finally:
             release.set()
 
@@ -210,6 +263,33 @@ def test_late_filter_background_does_not_touch_the_retired_canvas(
     finally:
         view.teardown()
         view.deleteLater()
+        qapp.processEvents()
+
+
+def test_closed_window_ignores_the_event_still_being_dispatched(
+    qapp: QApplication,
+    cross_controller: Controller,
+    tmp_path: Path,
+) -> None:
+    ctrl = cross_controller
+    ctrl.save_session(str(tmp_path / "before-close.h5"))
+
+    def retire(_payload: ActiveSpectrumChangedPayload) -> None:
+        assert window.close()
+
+    # Subscribing before the window makes this handler run first in the dispatch.
+    subscription = ctrl.bus.subscribe(ActiveSpectrumChangedPayload, retire)
+    window = MainWindow(ctrl)
+    try:
+        choice = named(window, QComboBox, SPECTRUM_CHOICE)
+        before = choice.currentText()
+        ctrl.set_active_spectrum("b")
+        assert ctrl.state.active_spectrum == "b" and "b — TwoTone" not in before
+        assert choice.currentText() == before
+    finally:
+        subscription.unsubscribe()
+        window.dispose()
+        window.deleteLater()
         qapp.processEvents()
 
 

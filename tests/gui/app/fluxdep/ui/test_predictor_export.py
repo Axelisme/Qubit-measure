@@ -3,14 +3,23 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from qtpy.QtWidgets import QApplication, QLabel, QScrollArea, QWidget
+from qtpy.QtWidgets import (
+    QApplication,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QWidget,
+)
 from zcu_tools.analysis.fluxdep.flux_frame import DerivedFluxFrame
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.core import ComponentExportPlan
+from zcu_tools.gui.app.fluxdep.ui._predictor_export import PredictorExportBox
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 from zcu_tools.resources import predictor_file
 from zcu_tools.resources.entry import ResultEntry
 from zcu_tools.resources.entry.schema import ComponentSchema
+from zcu_tools.resources.entry.views import source_path
 
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._export import aligned_export_state
@@ -194,3 +203,25 @@ def test_export_reports_partial_success_when_predictor_write_fails(
         "Predictor written using 2 aligned spectra."
         in driver.observe(object_name=_MESSAGE).text
     )
+
+
+def test_rejected_export_shows_why_and_leaves_global_unchanged(
+    qapp: QApplication, export_entry: ResultEntry
+) -> None:
+    ctrl = Controller(aligned_export_state(), export_planner=_plan_periods)
+    box = PredictorExportBox(ctrl)
+    parameters = source_path(export_entry.parameters())
+    before = parameters.read_bytes()
+    try:
+        named(box, QLineEdit, ENTRY).setText(str(export_entry.result_path))
+        named(box, QLineEdit, PREDICTOR).setText(str(parameters))
+        export = named(box, QPushButton, EXPORT)
+        assert export.isEnabled()
+        export.click()
+        message = named(box, QLabel, _MESSAGE).text()
+        assert message.startswith("Export failed: ") and "global" in message
+        assert parameters.read_bytes() == before
+    finally:
+        box.dispose()
+        box.deleteLater()
+        qapp.processEvents()
