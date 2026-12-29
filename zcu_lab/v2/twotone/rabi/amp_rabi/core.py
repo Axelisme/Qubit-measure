@@ -18,8 +18,12 @@ from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec, config
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
 from zcu_tools.plotting.plots import Plots
@@ -228,16 +232,17 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
         buffer = SignalBuffer(
             (len(gains), *reducer.feature_shape), dtype=np.float64, on_update=update
         )
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             run_acquire_reduced(
                 sched,
                 prog,
                 soc,
+                out=buffer,
                 reducer=reducer,
                 rounds=cfg.rounds,
                 options=RunOptions(
                     stop_condition=snr_checker(
-                        buffer.at(),
+                        buffer.array,
                         cfg.earlystop_snr,
                         lambda sums: rabi_signal2real(AmpRabiStats(sums).iq.mean),
                     ),

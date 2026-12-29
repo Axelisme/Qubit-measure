@@ -181,11 +181,11 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
 
         options = RunOptions(on_stop=mark_stopped)
         length_values = lengths.tolist()
-        with Schedule(round_sums, scope=context.scope) as sched:
-            for ir, _ in sched.repeat("round", cfg.rounds):
+        with Schedule(scope=context.scope) as sched:
+            for ir, rep in sched.repeat("round", cfg.rounds):
                 completed_cells = 0
                 # Reuse the same row slots every round; only newly acquired rows count.
-                for length, step in sched.scan("length", length_values):
+                for i, length, step in rep.scan("length", length_values):
                     if length not in programs:
                         # Resizing either duration changes the following reads' timing.
                         readout = _readout_at_length(cfg, length)
@@ -205,7 +205,7 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
                         step,
                         programs[length],
                         context.soc,
-                        rounds=1,
+                        out=round_sums[i],
                         reducer=reducer,
                         options=options,
                     )

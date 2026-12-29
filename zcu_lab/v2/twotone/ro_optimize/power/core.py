@@ -20,8 +20,12 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -206,7 +210,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         fig.show()
         buffer = SignalBuffer((len(gains), 8, 6, 6), dtype=np.float64, on_update=update)
         # 3. Isolate readout backaction with eight preparation, first-read and middle-pi branches.
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -233,6 +237,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
                 sched,
                 prog,
                 context.soc,
+                out=buffer,
                 rounds=cfg.rounds,
                 reducer=reducer,
                 options=RunOptions(converter=np.copy),

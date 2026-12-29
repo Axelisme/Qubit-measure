@@ -25,8 +25,12 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.base import persistence_spec
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.t1_sampling import (
     materialize_nonuniform_t1_pulse_lengths,
@@ -529,10 +533,8 @@ class T1WithToneSweepBase[
         )
 
         # 3. Scan gain/frequency on the host; GE and length loops run on-board.
-        with Schedule(buffer, scope=context.scope) as sched:
-            for value_idx, (value, step) in enumerate(
-                sched.scan(sweep_name, xs.tolist())
-            ):
+        with Schedule(scope=context.scope) as sched:
+            for value_idx, value, step in sched.scan(sweep_name, xs.tolist()):
                 probe_cfg = cfg.probe_pulse.model_copy(deep=True)
                 probe_cfg.set_param(sweep_name, value)
                 current_index = value_idx
@@ -565,6 +567,7 @@ class T1WithToneSweepBase[
                     step,
                     program,
                     soc,
+                    out=buffer[value_idx],
                     options=RunOptions(retry=cfg.acquire_retry),
                     reducer=product_sums(program, T1WithToneSweepStats.axes),
                     rounds=cfg.rounds,

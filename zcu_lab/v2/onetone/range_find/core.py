@@ -20,8 +20,12 @@ from zcu_tools.experiment import Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import PulseReadout, Reset, SweepCfg, TimelineBuilder
 
@@ -221,7 +225,7 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
 
         fig.show()
         # 3. Reset and read out each board-swept survey frequency.
-        with Schedule(signals, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,
@@ -235,6 +239,7 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
                 sched,
                 builder.build(),
                 context.soc,
+                out=signals,
                 rounds=cfg.rounds,
                 options=RunOptions(stop_condition=show_round),
             )

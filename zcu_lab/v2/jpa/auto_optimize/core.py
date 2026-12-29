@@ -262,8 +262,8 @@ class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
             return snr_as_signal(sums, skew_penalty=cfg.skew_penalty)
 
         # 2. Use the previous SNR to choose and apply the next pump/bias setting.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for idx, step in sched.scan("Iteration", range(num_points)):
+        with Schedule(scope=context.scope) as sched:
+            for idx, _, step in sched.scan("Iteration", range(num_points)):
                 last_snr = None
                 if idx > 0:
                     last_snr = np.abs(signals_buffer.array[idx - 1])
@@ -311,6 +311,7 @@ class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
                     step,
                     prog,
                     soc,
+                    out=signals_buffer[idx],
                     reducer=product_sums(prog, (IQ("readout", order=3),)),
                     options=RunOptions(converter=score),
                     rounds=cfg.rounds,

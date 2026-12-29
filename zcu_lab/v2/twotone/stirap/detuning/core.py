@@ -14,8 +14,12 @@ from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     Pulse,
@@ -216,7 +220,7 @@ class StirapDetuningExp(Experiment[StirapDetuningResult, StirapDetuningCfg]):
         )
         buffer = self._live_counts(context.plots, xs, ys)
         # 2. Measure detuning-dependent transfer at fixed drive amplitudes and relative timing.
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.shots,
@@ -246,6 +250,7 @@ class StirapDetuningExp(Experiment[StirapDetuningResult, StirapDetuningCfg]):
                 sched,
                 program,
                 context.soc,
+                out=buffer,
                 reducer=Centroid3Counts.reducer(program, classes),
                 options=RunOptions(
                     converter=lambda sums: sums.reshape(

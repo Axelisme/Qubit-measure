@@ -181,11 +181,12 @@ def _measure_length(
         nonlocal stopped
         stopped = True
 
-    with Schedule(buffer, scope=context.scope) as sched:
+    with Schedule(scope=context.scope) as sched:
         run_acquire_reduced(
             sched,
             program,
             context.soc,
+            out=buffer,
             reducer=product_sums(program, ReadoutStats.axes),
             rounds=1,
             options=RunOptions(on_stop=mark_stopped),

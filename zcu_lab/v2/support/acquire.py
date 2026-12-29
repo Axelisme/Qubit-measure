@@ -5,7 +5,7 @@ from collections.abc import Callable
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.experiment.acquisition_facts import StopDecision
-from zcu_tools.experiment.v2.runtime.schedule import SignalBuffer
+from zcu_tools.experiment.v2.runtime import SignalBuffer
 from zcu_tools.experiment.v2.utils.snr import estimate_snr
 from zcu_tools.utils.process import rotate2real
 

@@ -21,8 +21,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     ComputedPulse,
@@ -185,9 +184,9 @@ class RB_Exp(Experiment[RB_Result, RBCfg]):
             on_update=update,
         )
         # 2. Acquire reference first, then the optional interleaved arm for each seed.
-        with Schedule(buffer, scope=context.scope) as sched:
-            for seed, seed_step in sched.scan("seed", seeds.tolist()):
-                for arm, arm_step in seed_step.scan("arm", arms.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, seed, seed_step in sched.scan("seed", seeds.tolist()):
+                for j, arm, arm_step in seed_step.scan("arm", arms.tolist()):
                     builder = TimelineBuilder(
                         context.soccfg,
                         reps=run_cfg.reps,
@@ -294,9 +293,12 @@ class RB_Exp(Experiment[RB_Result, RBCfg]):
                     builder.emit(Readout("readout", run_cfg.readout))
                     # 5. ADR-0083: Average finished rounds in acquisition.
                     run_acquire(
-                        arm_step, builder.build(), context.soc, rounds=run_cfg.rounds
+                        arm_step,
+                        builder.build(),
+                        context.soc,
+                        out=buffer[i, j],
+                        rounds=run_cfg.rounds,
                     )
-            sched.trigger_update(flush=True)
         return RB_Result(
             sub_seeds=seeds,
             arms=arms,

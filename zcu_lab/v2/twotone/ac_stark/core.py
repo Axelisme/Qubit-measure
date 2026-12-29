@@ -21,10 +21,11 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import (
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
     Schedule,
     SignalBuffer,
+    run_acquire,
 )
 from zcu_tools.experiment.v2.utils.round_zcu import round_zcu_gain, sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
@@ -219,8 +220,8 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
         )
 
         # 3. Acquire one frequency trace per Stark gain, retaining its SNR early stop.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for _, step in sched.scan("gain", gains.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, gain, step in sched.scan("gain", gains.tolist()):
                 builder = TimelineBuilder(
                     soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
                 )
@@ -230,7 +231,7 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
                 # The Stark tone does not block the probe or the following readout.
                 builder.fork("default", into=["stark", "probe"])
                 builder.emit(
-                    Pulse("stark_tone", cfg.stark_tone, gain=step.value),
+                    Pulse("stark_tone", cfg.stark_tone, gain=gain),
                     timeline="stark",
                 )
                 builder.emit(Pulse("probe", cfg.probe, freq=freq), timeline="probe")
@@ -241,10 +242,11 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
                     step,
                     program,
                     soc,
+                    out=signals_buffer[i],
                     rounds=cfg.rounds,
                     options=RunOptions(
                         stop_condition=snr_checker(
-                            signals_buffer[step],
+                            signals_buffer.array[i],
                             cfg.earlystop_snr,
                             lambda x: rotate2real(x).real,
                             after_check=update_snr,

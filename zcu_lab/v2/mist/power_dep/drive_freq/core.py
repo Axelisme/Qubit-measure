@@ -18,8 +18,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -194,7 +193,7 @@ class DriveFreqExp(Experiment[DriveFreqResult, DriveFreqCfg]):
         )
 
         # 2. Bind frequency and gain sweeps to the same probe pulse.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             # 3. Reset and initialize before each frequency/gain-swept probe and readout.
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
@@ -207,7 +206,7 @@ class DriveFreqExp(Experiment[DriveFreqResult, DriveFreqCfg]):
             builder.emit(Pulse("probe_pulse", cfg.probe_pulse, freq=freq, gain=gain))
             builder.emit(Readout("readout", cfg.readout))
             prog = builder.build()
-            run_acquire(sched, prog, soc, rounds=cfg.rounds)
+            run_acquire(sched, prog, soc, out=signals_buffer, rounds=cfg.rounds)
 
         # 4. Preserve complex IQ; the baseline-subtracted magnitude is a view.
         return DriveFreqResult(gains=gains, freqs=freqs, signals=signals_buffer.array)

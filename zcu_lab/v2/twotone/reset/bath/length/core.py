@@ -19,8 +19,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -37,7 +36,6 @@ from zcu_tools.program.v2.read_axes import IQ, IQStats, product_sums
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.twotone.reset._iq import (
     ResetStats,
-    average_without_sums,
     reset_labber_signal,
     reset_mean,
 )
@@ -172,26 +170,6 @@ class LengthCfg(ConfigBase):
     ]
 
 
-def _combine_outer_rounds(
-    outer_moments: NDArray[np.float64],
-) -> tuple[NDArray[np.complex128], NDArray[np.float64]]:
-    """Keep the historical equal-weight mean of the completed outer slots.
-
-    Pool shot sums only where nonempty outer slots have equal counts. A
-    stopped inner acquisition can leave a partial slot; its mean still gets
-    one outer vote, so pooled SEM would describe a different estimator.
-    """
-    iq = IQStats(outer_moments)
-    counts, means = iq.count, iq.mean
-    present = np.isfinite(means)
-    count = present.sum(axis=0)
-    avg = np.full(means.shape[1:], np.nan + 1j * np.nan, dtype=np.complex128)
-    np.divide(np.nansum(means, axis=0), count, out=avg, where=count > 0)
-    largest = np.max(np.where(present, counts, 0.0), axis=0)
-    poolable = (count > 0) & np.all(~present | (counts == largest), axis=0)
-    return avg, np.where(poolable[..., None], np.nansum(outer_moments, axis=0), np.nan)
-
-
 class LengthExp(Experiment[LengthResult, LengthCfg]):
     RUN_SPEC: ClassVar[RunSpec[LengthResult, LengthCfg]] = RunSpec(
         tag="twotone/reset/bath/length",
@@ -224,8 +202,6 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         # 1. Prepare qubit-tone lengths while preserving the cavity-tone duration offset.
         cfg = deepcopy(config)
         soc, soccfg = context.soc, context.soccfg
-
-        rounds = cfg.rounds  # round loop is driven by Schedule.repeat below
 
         length_sweep = cfg.length
         tested_reset = cfg.tested_reset
@@ -267,9 +243,9 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         projection_ax.legend(loc="upper right", ncols=4)
 
         @plots.on_plot_thread
-        def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
+        def update(moments: NDArray[np.float64]) -> tuple[Artist, ...]:
             """Update tomography contrast and projected phase means with shot SEM."""
-            signals, moments = _combine_outer_rounds(data)
+            signals = IQStats(moments).mean
             direction = principal_iq_direction(signals)
             projected = direction[0] * signals.real + direction[1] * signals.imag
             sem = iq_shot_sem(moments, direction=direction)
@@ -284,15 +260,15 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
 
         fig.show()
         buffer = SignalBuffer(
-            (rounds, len(lengths), len(phases), IQ.Q2 + 1),
+            (len(lengths), len(phases), IQ.Q2 + 1),
             dtype=np.float64,
             on_update=update,
         )
 
         # 3. Resolve four-phase tomography versus tone duration while retaining the cavity offset.
-        with Schedule(buffer, scope=context.scope) as sched:
-            for _, rep in sched.repeat("rounds", rounds):
-                for length, step in rep.scan("length", lengths.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for _, rep in sched.repeat("rounds", cfg.rounds):
+                for i, length, step in rep.scan("length", lengths.tolist()):
                     program = prog_cache.get(length)
                     if program is None:
                         builder = TimelineBuilder(
@@ -320,11 +296,14 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                         reducers[length] = product_sums(program, ResetStats.axes)
 
                     run_acquire_reduced(
-                        step, program, soc, reducer=reducers[length], rounds=cfg.rounds
+                        step,
+                        program,
+                        soc,
+                        out=buffer[i],
+                        accumulate=True,
+                        reducer=reducers[length],
                     )
-        signals, moments = _combine_outer_rounds(buffer.array)
-        stats = ResetStats(moments)
-        return LengthResult(lengths, stats, average_without_sums(stats, signals))
+        return LengthResult(lengths, ResetStats(buffer.array))
 
     def analyze(
         self,

@@ -27,10 +27,11 @@ from zcu_tools.experiment import (
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.utils import make_sweep
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import (
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
     Schedule,
     SignalBuffer,
+    run_acquire,
 )
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
@@ -480,14 +481,14 @@ class CPMG_Exp(Experiment[CPMG_Result, CPMG_Cfg]):
             on_update=lambda data: update_viewer(data),
         )
         # 3. Measure refocused coherence versus evolution time for each pi-pulse count.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
 
             def update_viewer(data: NDArray[np.complex128]) -> None:
                 """Refresh contrast and recent traces on their own time grids."""
                 update((cpmg_signal2real(data), current_snr))
 
             # Scan pi-pulse counts on the host; sweep evolution time on the board.
-            for idx, (time_value, step) in enumerate(sched.scan("count", times)):
+            for idx, time_value, step in sched.scan("count", times):
                 time = int(time_value)
                 pi2_pulse = cfg.pi2_pulse
                 pi_pulse = cfg.pi_pulse
@@ -536,10 +537,11 @@ class CPMG_Exp(Experiment[CPMG_Result, CPMG_Cfg]):
                     step,
                     prog,
                     soc,
+                    out=signals_buffer[idx],
                     rounds=cfg.rounds,
                     options=RunOptions(
                         stop_condition=snr_checker(
-                            signals_buffer[step],
+                            signals_buffer.array[idx],
                             earlystop_snr,
                             lambda x: rotate2real(x).real,
                             after_check=update_snr,

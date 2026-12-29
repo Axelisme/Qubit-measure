@@ -13,8 +13,7 @@ from zcu_tools.datafile import Axis
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.experiment.v2.utils.populations import (
     can_correct_readout,
     estimate_population,
@@ -274,11 +273,16 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
             on_update=plot_fn,
         )
         # 3. Acquire overlapping cavity and qubit probes across the gain grid.
-        with Schedule(buffer, scope=context.scope) as sched:
-            for gain, step in sched.scan("resonator gain", gains.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for j, gain, step in sched.scan("resonator gain", gains.tolist()):
                 program = first_program if gain == first_gain else build_program(gain)
                 run_acquire_reduced(
-                    step, program, soc, reducer=reducer, rounds=cfg.rounds
+                    step,
+                    program,
+                    soc,
+                    out=buffer[j],
+                    reducer=reducer,
+                    rounds=cfg.rounds,
                 )
 
         stats = AcStarkStats(buffer.array, classes=reducer.classes)

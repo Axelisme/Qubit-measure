@@ -13,8 +13,7 @@ from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import PulseReadout, Reset, SweepCfg, TimelineBuilder
@@ -202,8 +201,8 @@ class OneToneFluxExp(Experiment[OneToneFluxResult, OneToneFluxCfg]):
         )
 
         # 2. Set the external flux bias before measuring each spectrum.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for jpa_flux, step in sched.scan("JPA Flux value", jpa_fluxs.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, jpa_flux, step in sched.scan("JPA Flux value", jpa_fluxs.tolist()):
                 set_flux(
                     context.devices[cfg.jpa_flux_dev],
                     jpa_flux,
@@ -222,7 +221,9 @@ class OneToneFluxExp(Experiment[OneToneFluxResult, OneToneFluxCfg]):
                 if cfg.reset is not None:
                     builder.emit(Reset("reset", cfg.reset))
                 builder.emit(PulseReadout("readout", cfg.readout, freq=freq))
-                run_acquire(step, builder.build(), soc, rounds=cfg.rounds)
+                run_acquire(
+                    step, builder.build(), soc, out=signals_buffer[i], rounds=cfg.rounds
+                )
 
         # 4. Preserve complex IQ in flux-major order for the reflection map.
         signals = signals_buffer.array

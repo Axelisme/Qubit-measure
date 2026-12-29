@@ -13,8 +13,7 @@ from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import PulseReadout, Reset, SweepCfg, TimelineBuilder
@@ -196,11 +195,11 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
             (len(dev_values), len(freqs)),
             on_update=update,
         )
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for _, step in sched.scan("flux", dev_values.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, flux, step in sched.scan("flux", dev_values.tolist()):
                 set_flux(
                     context.devices[cfg.flux_dev],
-                    step.value,
+                    flux,
                     unit=cfg.flux_unit,
                     stop=context.scope.stop,
                     progress=False,
@@ -220,12 +219,12 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
                     step,
                     builder.build(),
                     soc,
+                    out=signals_buffer[i],
                     **(acquire_kwargs or {}),
                     rounds=cfg.rounds,
                 )
 
-        # 4. Publish the final map after a normal or cooperatively stopped return.
-        signals_buffer.trigger_update(flush=True)
+        # 4. Keep acquired rows after a normal or cooperatively stopped return.
         return FluxDepResult(
             values=dev_values,
             freqs=freqs,

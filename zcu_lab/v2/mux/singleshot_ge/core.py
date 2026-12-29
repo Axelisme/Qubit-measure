@@ -678,8 +678,8 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
             return tuple(fig for fig, _, _ in live_frames)
 
         buffer = SignalBuffer((2, cfg.shots, len(indices)), on_update=update)
-        with Schedule(buffer, scope=context.scope) as sched:
-            for with_probe, step in sched.scan("probe on", [False, True]):
+        with Schedule(scope=context.scope) as sched:
+            for j, with_probe, step in sched.scan("probe on", [False, True]):
                 # 2. Start tone branches together; read out after the longest one.
                 # Init runs in both preparations, probe only in the second.
                 builder = TimelineBuilder(
@@ -711,6 +711,7 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
                     step,
                     prog,
                     context.soc,
+                    out=buffer[j],
                     rounds=1,
                     options=RunOptions(
                         converter=partial(_raw_signal, prog, readout_module)
@@ -718,7 +719,6 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
                 )
 
         # 3. Keep completed preparations in participant/preparation/shot order.
-        buffer.trigger_update(flush=True)
         return MuxGEResult(
             buffer.array.transpose(2, 0, 1).copy(),
             shots,

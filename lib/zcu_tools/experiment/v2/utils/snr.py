@@ -161,15 +161,17 @@ def snr_as_signal(
 
 
 def snr_checker(
-    ctx: Any,
+    signals: NDArray[Any],
     snr_threshold: float | None,
     signal2real_fn: Callable[[np.ndarray], np.ndarray],
     after_check: Callable[[float], Any] | None = None,
     check_interval: float | None = 0.1,
 ) -> Callable[[], StopDecision]:
-    """Check a slot's projected completed-round curve against an SNR threshold.
+    """Check a live array's projected curve against an SNR threshold.
 
-    ctx.value supplies cumulative data; signal2real_fn projects it to a real curve.
+    signals is a view that acquisition keeps updating, such as buffer.array or
+    buffer.array[i]; every check reads its current cumulative data.
+    signal2real_fn projects it to a real curve.
     None disables stopping. Checks are throttled by check_interval seconds (None
     checks every call). All-NaN raw or projected curves skip estimation and do
     not call after_check. Otherwise after_check receives each estimate. NaN
@@ -193,7 +195,6 @@ def snr_checker(
         if check_interval is not None and now - _last_check < check_interval:
             return StopDecision(False)
         _last_check = now
-        signals = np.asarray(ctx.value)
         if np.all(np.isnan(signals)):
             return StopDecision(False)
         real_signals = signal2real_fn(signals)

@@ -18,8 +18,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -228,8 +227,10 @@ class RabiCheckExp(Experiment[RabiCheckResult, RabiCheckCfg]):
         )
 
         # 3. Compare Rabi response before reset, after reset, and after reset plus a second rotation.
-        with Schedule(buffer, scope=context.scope) as sched:
-            run_acquire_reduced(sched, program, soc, reducer=reducer, rounds=cfg.rounds)
+        with Schedule(scope=context.scope) as sched:
+            run_acquire_reduced(
+                sched, program, soc, out=buffer, reducer=reducer, rounds=cfg.rounds
+            )
 
         return RabiCheckResult(gains, ResetStats(buffer.array))
 

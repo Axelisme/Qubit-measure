@@ -12,8 +12,7 @@ from zcu_tools.datafile import Axis
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.experiment.v2.utils.populations import (
     can_correct_readout,
     estimate_population,
@@ -265,10 +264,11 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
             dtype=np.float64,
             on_update=update,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             # 3. Retain the cumulative class counts from completed rounds.
-            run_acquire_reduced(sched, program, soc, reducer=reducer, rounds=cfg.rounds)
-            sched.trigger_update(flush=True)
+            run_acquire_reduced(
+                sched, program, soc, out=buffer, reducer=reducer, rounds=cfg.rounds
+            )
         return ResetCheckResult(
             gains=gains,
             stats=ResetCheckStats(buffer.array, classes=reducer.classes),

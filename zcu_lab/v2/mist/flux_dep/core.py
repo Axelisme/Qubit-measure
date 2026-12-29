@@ -19,8 +19,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -256,8 +255,8 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
         )
 
         # 2. Set each external bias before acquiring its full gain trace.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for flux, step in sched.scan("flux", values.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, flux, step in sched.scan("flux", values.tolist()):
                 set_flux(
                     context.devices[cfg.flux_dev],
                     flux,
@@ -277,7 +276,7 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
                 builder.emit(Pulse("probe_pulse", cfg.probe_pulse, gain=gain))
                 builder.emit(Readout("readout", cfg.readout))
                 prog = builder.build()
-                run_acquire(step, prog, soc, rounds=cfg.rounds)
+                run_acquire(step, prog, soc, out=signals_buffer[i], rounds=cfg.rounds)
 
         # 4. Preserve raw complex response; baseline subtraction is display-only.
         return FluxDepResult(values=values, gains=gains, signals=signals_buffer.array)

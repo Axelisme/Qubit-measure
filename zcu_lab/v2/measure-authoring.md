@@ -373,7 +373,7 @@ Adapter 不持有分析 operation 或 writeback draft。
 
 需要 Other 的 singleshot consumers 先從 readout cfg 要求 circle 與 radius。
 作者先 `prog = builder.build()`，再以 `product_sums(prog, [Classify("readout")])`
-解析讀出 label，交給 `run_acquire_reduced(sched, prog, soc, reducer=..., options=RunOptions(converter=...))`。
+解析讀出 label，交給 `run_acquire_reduced(sched, prog, soc, out=..., reducer=..., options=RunOptions(converter=...))`。
 Timeline 使用 emit tag，未給 tag 才用 module 名稱。
 Mux 軸另指定 cfg tone 位置。Circle 明列 `[g,e,other]`，缺 radius 時提示做 GE Post。
 同一 converter 收到 cumulative round updates 與 final sums，不使用預設 IQ converter。

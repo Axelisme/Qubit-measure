@@ -513,17 +513,17 @@ class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
             dtype=np.float64,
             on_update=update_view,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
-            for seed_programs, seed_step in sched.scan("seed", programs):
-                for program, arm_step in seed_step.scan("arm", seed_programs):
+        with Schedule(scope=context.scope) as sched:
+            for i, seed_programs, seed_step in sched.scan("seed", programs):
+                for j, program, arm_step in seed_step.scan("arm", seed_programs):
                     run_acquire_reduced(
                         arm_step,
                         program,
                         context.soc,
+                        out=buffer[i, j],
                         reducer=reducer,
                         rounds=config.rounds,
                     )
-        buffer.trigger_update(flush=True)
         return RBHeraldedResult(
             depths,
             seeds,

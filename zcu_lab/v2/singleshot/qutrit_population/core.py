@@ -14,8 +14,12 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_shots
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_shots,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, PulseReadout, TimelineBuilder
 
@@ -125,8 +129,8 @@ class QutritPopulationExp(Experiment[QutritPopulationResult, QutritPopulationCfg
         figure.show()
         buffer = SignalBuffer((3, cfg.shots), on_update=update)
         # 2. Compare no pulse, pi01, and pi03-then-pi32 preparations with raw readout.
-        with Schedule(buffer, scope=context.scope) as sched:
-            for label, step in sched.scan("preparation", [0, 1, 2]):
+        with Schedule(scope=context.scope) as sched:
+            for i, label, step in sched.scan("preparation", [0, 1, 2]):
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=cfg.shots,
@@ -144,7 +148,8 @@ class QutritPopulationExp(Experiment[QutritPopulationResult, QutritPopulationCfg
                 )
                 if shots is None:
                     break
-                buffer[step].set(raw_shots_to_signal(shots, program)[0])
+                buffer[i] = raw_shots_to_signal(shots, program)[0]
+        buffer.flush_pending_update()
         return QutritPopulationResult(
             signals=buffer.array,
             shot_indices=np.arange(cfg.shots, dtype=np.int64),

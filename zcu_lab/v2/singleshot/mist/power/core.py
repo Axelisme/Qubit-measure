@@ -22,8 +22,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -213,11 +212,12 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         builder.emit(Readout("readout", cfg.readout))
         prog = builder.build()
         reducer = product_sums(prog, MISTStats.axes)
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             run_acquire_reduced(
                 sched,
                 prog,
                 soc,
+                out=buffer,
                 reducer=reducer,
                 rounds=cfg.rounds,
             )

@@ -380,8 +380,8 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
             dtype=np.float64,
             on_update=update_view,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
-            for gates, step in sched.scan("gate_count", config.gate_count):
+        with Schedule(scope=context.scope) as sched:
+            for i, gates, step in sched.scan("gate_count", config.gate_count):
                 if gates == config.gate_count[0]:
                     prog = first_program
                 else:
@@ -392,6 +392,7 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
                     step,
                     prog,
                     context.soc,
+                    out=buffer[i],
                     reducer=reducer,
                     rounds=config.rounds,
                     options=RunOptions(),

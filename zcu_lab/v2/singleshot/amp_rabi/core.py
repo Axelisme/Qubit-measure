@@ -25,8 +25,12 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_shots
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_shots,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, Readout, Reset, SweepCfg, TimelineBuilder
@@ -65,11 +69,6 @@ class AmpRabiFit:
     frequency: float
     amplitude: float
     joint_fit: RabiJointFitSummary
-
-
-def _flatten_round_shots(raw: NDArray[np.complex128]) -> NDArray[np.complex128]:
-    """(round, gain, shot) -> (gain, round * shot), preserving every IQ sample."""
-    return raw.transpose(1, 0, 2).reshape(raw.shape[1], -1)
 
 
 def _plot_initial_histogram(
@@ -417,7 +416,7 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
             figure.show()
 
         @context.plots.on_plot_thread
-        def update_view(raw: NDArray[np.complex128]):
+        def update_view(shots: NDArray[np.complex128]):
             """Draw acquired raw complex IQ on the measurement axes; return changed artists.
 
             Read scan-shaped samples without changing them. Update the live
@@ -425,7 +424,6 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
             """
             if viewer is None or classify is None or classifier is None:
                 return ()
-            shots = _flatten_round_shots(raw)
             complete = np.all(np.isfinite(shots), axis=0)
             acquired = shots[:, complete]
             n_shots = acquired.shape[1]
@@ -441,11 +439,11 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
             return viewer.set(gains, populations.T, sem.T)
 
         buffer = SignalBuffer(
-            (rounds, gains.size, cfg.reps),
+            (gains.size, rounds * cfg.reps),
             dtype=np.complex128,
             on_update=update_view,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             # The board sweeps gain within each reset/drive/readout acquisition.
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
@@ -457,8 +455,8 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
             builder.emit(Readout("readout", cfg.readout))
             program = builder.build()
 
-            # Store each completed round separately so every shot survives.
-            for _, step in sched.repeat("round", rounds):
+            # Append each completed round along the shot axis so every shot survives.
+            for r, step in sched.repeat("round", rounds):
                 shots = run_acquire_shots(
                     step, program, soc, options=RunOptions(progress=False)
                 )
@@ -469,13 +467,12 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
                     raise ValueError(
                         f"Amp Rabi raw IQ shape mismatch: expected {(gains.size, cfg.reps)}, got {raw.shape}"
                     )
-                buffer[step].set(raw)
+                buffer[:, r * cfg.reps : (r + 1) * cfg.reps] = raw
 
-        # 3. Join round/shot axes only; unacquired rounds remain NaN.
+        # 3. Unacquired rounds remain NaN.
+        buffer.flush_pending_update()
         return AmpRabiResult(
-            gains,
-            np.arange(rounds * cfg.reps, dtype=np.int64),
-            _flatten_round_shots(buffer.array),
+            gains, np.arange(rounds * cfg.reps, dtype=np.int64), buffer.array
         )
 
     def analyze(

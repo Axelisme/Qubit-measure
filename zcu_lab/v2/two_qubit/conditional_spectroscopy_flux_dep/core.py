@@ -429,8 +429,8 @@ class SpectroscopyFluxDepExp(
             dtype=np.float64,
             on_update=convert_new_biases,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
-            for dc_value, step in sched.scan("dc", dc_values.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, dc_value, step in sched.scan("dc", dc_values.tolist()):
                 set_flux(
                     context.devices[config.dc_device],
                     dc_value,
@@ -441,6 +441,7 @@ class SpectroscopyFluxDepExp(
                     step,
                     prog,
                     context.soc,
+                    out=buffer[i],
                     reducer=reducer,
                     rounds=config.rounds,
                     options=RunOptions(),

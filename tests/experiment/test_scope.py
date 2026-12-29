@@ -218,11 +218,12 @@ def test_schedule_scope_and_acquire_cancel_preserve_next_acquisition() -> None:
         acquire_decimated = acquire
 
     program = Program()
-    with Schedule(SignalBuffer(1), scope=root, name="readout") as schedule:
+    buffer = SignalBuffer(1)
+    with Schedule(scope=root, name="readout") as schedule:
         assert schedule.scope.live_paths == ["run/schedule:readout#1"]
-        run_acquire(schedule, program, object())
+        run_acquire(schedule, program, object(), out=buffer)
         assert not schedule.scope.cancelled
-        run_acquire(schedule, program, object())
-        assert schedule.data[0] == 2.0
+        run_acquire(schedule, program, object(), out=buffer)
+        assert buffer.array[0] == 2.0
     assert root.live_paths == ["run"]
     assert not root.cancelled

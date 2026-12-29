@@ -83,13 +83,6 @@ class T1WithToneAnalyzeOptions:
     skip: int = Field(default=0, ge=0)
 
 
-def _sum_rounds(data: NDArray[np.float64]) -> NDArray[np.float64]:
-    """Sum acquired host rounds, leaving entirely unmeasured cells as NaN."""
-    acquired = np.any(np.isfinite(data), axis=0)
-    totals = np.nansum(data, axis=0)
-    return np.where(acquired, totals, np.nan)
-
-
 class T1WithToneCfg(ConfigBase):
     reset: Annotated[
         Reset.Cfg | None,
@@ -271,9 +264,14 @@ class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
             dtype=np.float64,
             on_update=self._live_update(context.plots, lengths, reducer.classes),
         )
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             run_acquire_reduced(
-                sched, program, context.soc, reducer=reducer, rounds=cfg.rounds
+                sched,
+                program,
+                context.soc,
+                out=buffer,
+                reducer=reducer,
+                rounds=cfg.rounds,
             )
         stats = T1WithToneStats(buffer.array, classes=reducer.classes)
         return T1WithToneResult(lengths=lengths, stats=stats)
@@ -314,16 +312,15 @@ class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
         first = float(lengths[0])
         programs = {first: build_program(first)}
         reducer = product_sums(programs[first], T1WithToneStats.axes)
-        update = self._live_update(context.plots, lengths, reducer.classes)
         buffer = SignalBuffer(
-            (cfg.rounds, len(lengths), 2, *reducer.feature_shape),
+            (len(lengths), 2, *reducer.feature_shape),
             dtype=np.float64,
-            on_update=lambda data: update(_sum_rounds(data)),
+            on_update=self._live_update(context.plots, lengths, reducer.classes),
         )
         # 3. Reuse one program per duration while adding up the counts of each round.
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             for _, rep in sched.repeat("round", cfg.rounds):
-                for length, step in rep.scan("delay", lengths.tolist()):
+                for i, length, step in rep.scan("delay", lengths.tolist()):
                     if length not in programs:
                         programs[length] = build_program(length)
                     program = programs[length]
@@ -331,10 +328,11 @@ class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
                         step,
                         program,
                         context.soc,
+                        out=buffer[i],
+                        accumulate=True,
                         reducer=reducer,
-                        rounds=1,
                     )
-        stats = T1WithToneStats(_sum_rounds(buffer.array), classes=reducer.classes)
+        stats = T1WithToneStats(buffer.array, classes=reducer.classes)
         return T1WithToneResult(lengths=lengths, stats=stats)
 
     def analyze(

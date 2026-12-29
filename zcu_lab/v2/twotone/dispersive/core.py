@@ -23,8 +23,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -241,7 +240,7 @@ class DispersiveExp(Experiment[DispersiveResult, DispersiveCfg]):
         )
 
         # 3. Sweep readout frequency for both preparations in the same FPGA program.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -255,7 +254,7 @@ class DispersiveExp(Experiment[DispersiveResult, DispersiveCfg]):
                 builder.emit(Pulse("qub_pulse", cfg.qub_pulse))
             builder.emit(PulseReadout("readout", cfg.readout, freq=freq_param))
             prog = builder.build()
-            run_acquire(sched, prog, soc, rounds=cfg.rounds)
+            run_acquire(sched, prog, soc, out=signals_buffer, rounds=cfg.rounds)
 
         return DispersiveResult(freqs=freqs, signals=signals_buffer.array)
 

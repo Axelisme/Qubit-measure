@@ -24,8 +24,12 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_decimated
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_decimated,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, PulseReadout, Reset, TimelineBuilder
 
@@ -442,19 +446,19 @@ class GELookbackExp(Experiment[GELookbackResult, GELookbackCfg]):
 
         # 3. Take one continuous decimated trace per preparation, never stitch windows.
         buffer = SignalBuffer((2, len(times)), on_update=update)
-        with Schedule(buffer, scope=context.scope) as sched:
-            for program, step in sched.scan("Preparation", programs):
+        with Schedule(scope=context.scope) as sched:
+            for i, program, step in sched.scan("Preparation", programs):
                 run_acquire_decimated(
                     step,
                     program,
                     context.soc,
+                    out=buffer[i],
                     rounds=cfg.rounds,
                     remove_offset=False,
                     options=RunOptions(on_stop=sched.set_stop),
                 )
                 if sched.is_stop():
-                    step.array_data.fill(np.nan)
-                    buffer.trigger_update(flush=True)
+                    buffer[i] = np.full(len(times), np.nan)
                     break
         return GELookbackResult(times=times, signals=buffer.array)
 

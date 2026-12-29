@@ -19,8 +19,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -253,8 +252,8 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             on_update=update,
         )
         # 2. Measure tone-1 spectra at each host-selected tone-2 frequency.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for freq2, step in sched.scan("freq2", freqs2.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, freq2, step in sched.scan("freq2", freqs2.tolist()):
                 builder = TimelineBuilder(
                     soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
                 )
@@ -271,7 +270,9 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
                     )
                 )
                 builder.emit(Readout("readout", cfg.readout))
-                run_acquire(step, builder.build(), soc, rounds=cfg.rounds)
+                run_acquire(
+                    step, builder.build(), soc, out=signals_buffer[i], rounds=cfg.rounds
+                )
 
         return FreqResult(freqs1, freqs2, signals_buffer.array.T)
 
@@ -309,7 +310,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             on_update=update,
         )
         # 2. Measure both reset-tone frequency dependences in one FPGA program.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -327,7 +328,9 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
                 )
             )
             builder.emit(Readout("readout", cfg.readout))
-            run_acquire(sched, builder.build(), soc, rounds=cfg.rounds)
+            run_acquire(
+                sched, builder.build(), soc, out=signals_buffer, rounds=cfg.rounds
+            )
 
         return FreqResult(freqs1, freqs2, signals_buffer.array)
 

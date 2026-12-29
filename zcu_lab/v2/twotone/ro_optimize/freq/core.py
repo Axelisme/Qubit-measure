@@ -22,8 +22,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_as_signal
 from zcu_tools.plotting.plots import Plots
@@ -233,7 +232,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         )
 
         # 3. Compare pulse-off/on branches at each hardware-swept readout frequency.
-        with Schedule(moments, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             freq_sweep = cfg.freq
             freq_param = sweep2param("freq", freq_sweep)
             cfg.readout.set_param("freq", freq_param)
@@ -256,6 +255,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
                 sched,
                 program,
                 soc,
+                out=moments,
                 reducer=product_sums(program, ReadoutStats.axes),
                 rounds=cfg.rounds,
                 **(acquire_kwargs or {}),

@@ -38,7 +38,7 @@ def acquire(cfg: T1Cfg, *, context: RunContext) -> T1Result:
         raise ValueError("This example only supports linear T1 sampling.")
     times = sweep2array(cfg.delay, "time", {"soccfg": context.soccfg})
     signals = SignalBuffer((len(times),))
-    with Schedule(signals, scope=context.scope) as sched:
+    with Schedule(scope=context.scope) as sched:
         builder = TimelineBuilder(
             context.soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
         )
@@ -51,10 +51,10 @@ def acquire(cfg: T1Cfg, *, context: RunContext) -> T1Result:
         builder.emit(Readout("readout", cfg.readout))
         program = builder.build()
         run_acquire(
-            sched, program, context.soc, rounds=cfg.rounds,
+            sched, program, context.soc, out=signals, rounds=cfg.rounds,
             options=RunOptions(
                 stop_condition=snr_checker(
-                    signals.at(), cfg.earlystop_snr, lambda iq: rotate2real(iq).real
+                    signals.array, cfg.earlystop_snr, lambda iq: rotate2real(iq).real
                 ),
             ),
         )

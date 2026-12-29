@@ -393,11 +393,12 @@ class TwotoneFluxLocalExp(Experiment[MuxFluxResult, TwotoneFluxLocalCfg]):
                 stopped = True
 
             acquired = SignalBuffer((cfg.expts, len(indices)))
-            with Schedule(acquired, scope=context.scope) as sched:
+            with Schedule(scope=context.scope) as sched:
                 run_acquire(
                     sched,
                     prog,
                     context.soc,
+                    out=acquired,
                     rounds=cfg.rounds,
                     options=RunOptions(
                         converter=partial(averaged_mux_signal, prog, readout),

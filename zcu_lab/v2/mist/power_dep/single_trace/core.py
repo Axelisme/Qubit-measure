@@ -22,8 +22,12 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -316,11 +320,12 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
         fig.show()
 
         # 3. Acquire complete rounds and update the live trace from the sums.
-        with Schedule(moments_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             run_acquire_reduced(
                 sched,
                 prog,
                 soc,
+                out=moments_buffer,
                 reducer=reducer,
                 rounds=cfg.rounds,
                 options=RunOptions(stop_condition=show_round),

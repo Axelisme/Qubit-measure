@@ -103,6 +103,7 @@ class Producer:
 def run_entry(
     entry: Entry,
     sched: Schedule[Any],
+    buffer: SignalBuffer,
     producer: Producer,
     options: AcquireOptions,
     convert: Callable[[NDArray[np.float64]], NDArray[np.float64]] = lambda raw: raw,
@@ -119,6 +120,7 @@ def run_entry(
             sched,
             producer,
             object(),
+            out=buffer,
             reducer=SumRounds(lambda iq: iq[0]),
             rounds=2,
             options=direct_sums,
@@ -130,7 +132,7 @@ def run_entry(
         on_stop=options.on_stop,
     )
     method = run_acquire_decimated if entry == "direct_decimated" else run_acquire
-    return method(sched, producer, object(), rounds=2, options=direct)
+    return method(sched, producer, object(), out=buffer, rounds=2, options=direct)
 
 
 @pytest.mark.parametrize("entry", ENTRIES)
@@ -143,12 +145,13 @@ def test_external_stop_observer_runs_after_cleanup_once_and_isolates_next_acquir
     ending: str,
 ) -> None:
     root = Scope("run")
+    buffer = SignalBuffer((1,), dtype=np.float64)
     bars: list[RecordingProgressBar] = []
     observed: list[int] = []
     producer = Producer(root, ending)
     with (
         use_pbar_factory(recording_pbar_factory(bars)),
-        Schedule(SignalBuffer((1,), dtype=np.float64), scope=root) as sched,
+        Schedule(scope=root) as sched,
     ):
 
         def on_stop() -> None:
@@ -163,7 +166,7 @@ def test_external_stop_observer_runs_after_cleanup_once_and_isolates_next_acquir
         )
         if ending == "pre_stopped":
             sched.set_stop()
-        result = run_entry(entry, sched, producer, options)
+        result = run_entry(entry, sched, buffer, producer, options)
         cancelled = ending not in {"complete", "data_stop"}
         assert observed == ([producer.calls] if cancelled else [])
         assert sched.outcome.status == (
@@ -176,7 +179,7 @@ def test_external_stop_observer_runs_after_cleanup_once_and_isolates_next_acquir
         if ending != "pre_stopped":
             producer.ending = "complete"
             ending = "complete"
-            again = run_entry(entry, sched, producer, options)
+            again = run_entry(entry, sched, buffer, producer, options)
             np.testing.assert_array_equal(again, [7.0])
             assert observed == ([1] if cancelled else [])
             assert producer.calls == 2
@@ -188,9 +191,10 @@ def test_external_stop_observer_runs_after_cleanup_once_and_isolates_next_acquir
 @pytest.mark.parametrize("mode", ["integrated", "decimated", "reduced"])
 def test_reusing_run_options_does_not_replay_previous_stop(mode: str) -> None:
     root = Scope("run")
+    buffer = SignalBuffer((1,), dtype=np.float64)
     producer = Producer(root, "finite")
     observed: list[bool] = []
-    with Schedule(SignalBuffer((1,), dtype=np.float64), scope=root) as sched:
+    with Schedule(scope=root) as sched:
         if mode == "reduced":
             sums_options: RunOptions[NDArray[np.float64]] = RunOptions(
                 on_stop=lambda: observed.append(True)
@@ -201,6 +205,7 @@ def test_reusing_run_options_does_not_replay_previous_stop(mode: str) -> None:
                     sched,
                     producer,
                     object(),
+                    out=buffer,
                     reducer=SumRounds(lambda iq: iq[0]),
                     rounds=2,
                     options=sums_options,
@@ -212,7 +217,9 @@ def test_reusing_run_options_does_not_replay_previous_stop(mode: str) -> None:
             method = run_acquire_decimated if mode == "decimated" else run_acquire
 
             def run() -> NDArray[np.float64]:
-                return method(sched, producer, object(), rounds=2, options=iq_options)
+                return method(
+                    sched, producer, object(), out=buffer, rounds=2, options=iq_options
+                )
 
         np.testing.assert_array_equal(run(), [7.0])
         assert observed == [True]
@@ -246,12 +253,12 @@ def test_exception_does_not_report_cooperative_stop(entry: Entry, ending: str) -
             update_failed = True
             raise cause
 
+    buffer = SignalBuffer(
+        (1,), dtype=np.float64, on_update=update, update_interval=None
+    )
     with (
         use_pbar_factory(recording_pbar_factory(bars)),
         Schedule(
-            SignalBuffer(
-                (1,), dtype=np.float64, on_update=update, update_interval=None
-            ),
             scope=root,
         ) as sched,
     ):
@@ -261,6 +268,7 @@ def test_exception_does_not_report_cooperative_stop(entry: Entry, ending: str) -
             run_entry(
                 entry,
                 sched,
+                buffer,
                 producer,
                 AcquireOptions(retry=2, on_stop=lambda: observed.append(True)),
                 convert,
@@ -278,6 +286,7 @@ def test_stop_callback_failure_propagates_without_retry_or_outcome_change(
     entry: Entry,
 ) -> None:
     root = Scope("run")
+    buffer = SignalBuffer((1,), dtype=np.float64)
     producer = Producer(root, "finite")
     cause = ValueError("observer failed")
     bars: list[RecordingProgressBar] = []
@@ -288,10 +297,12 @@ def test_stop_callback_failure_propagates_without_retry_or_outcome_change(
 
     with (
         use_pbar_factory(recording_pbar_factory(bars)),
-        Schedule(SignalBuffer((1,), dtype=np.float64), scope=root) as sched,
+        Schedule(scope=root) as sched,
     ):
         with pytest.raises(ValueError, match="observer failed") as caught:
-            run_entry(entry, sched, producer, AcquireOptions(retry=2, on_stop=on_stop))
+            run_entry(
+                entry, sched, buffer, producer, AcquireOptions(retry=2, on_stop=on_stop)
+            )
         assert caught.value is cause
         assert producer.calls == 1
         assert sched.outcome.status == "completed"

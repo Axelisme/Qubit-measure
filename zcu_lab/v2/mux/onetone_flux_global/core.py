@@ -280,8 +280,8 @@ class OnetoneFluxGlobalExp(Experiment[MuxFluxResult, OnetoneFluxGlobalCfg]):
                 stopped = True
 
             buffer = SignalBuffer((len(dfs), len(indices)))
-            with Schedule(buffer, scope=context.scope) as sched:
-                for df, step in sched.scan("df", dfs.tolist()):
+            with Schedule(scope=context.scope) as sched:
+                for j, df, step in sched.scan("df", dfs.tolist()):
                     readout = active_readout.with_updates(
                         tones=[
                             tone.with_updates(freq=tone.freq + df)
@@ -303,6 +303,7 @@ class OnetoneFluxGlobalExp(Experiment[MuxFluxResult, OnetoneFluxGlobalCfg]):
                         step,
                         prog,
                         context.soc,
+                        out=buffer[j],
                         rounds=cfg.rounds,
                         options=RunOptions(
                             converter=partial(

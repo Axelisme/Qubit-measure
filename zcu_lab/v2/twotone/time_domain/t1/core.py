@@ -25,8 +25,12 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
 from zcu_tools.experiment.v2.utils.t1_sampling import materialize_nonuniform_t1_delays
@@ -194,7 +198,7 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
             (len(lengths), IQ.Q2 + 1), dtype=np.float64, on_update=update
         )
         # 3. Measure relaxation after excitation on the uniform delay grid with SNR stopping.
-        with Schedule(signals, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -210,11 +214,12 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
                 sched,
                 prog,
                 context.soc,
+                out=signals,
                 reducer=product_sums(prog, LifetimeStats.axes),
                 rounds=cfg.rounds,
                 options=RunOptions(
                     stop_condition=snr_checker(
-                        signals.at(),
+                        signals.array,
                         cfg.earlystop_snr,
                         lambda sums: t1_signal2real(IQStats(sums).mean),
                     ),
@@ -254,7 +259,7 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
             (len(lengths), IQ.Q2 + 1), dtype=np.float64, on_update=update
         )
         # 3. Measure post-excitation relaxation using table-driven waits with SNR stopping.
-        with Schedule(signals, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -269,11 +274,12 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
                 sched,
                 prog,
                 context.soc,
+                out=signals,
                 reducer=product_sums(prog, LifetimeStats.axes),
                 rounds=cfg.rounds,
                 options=RunOptions(
                     stop_condition=snr_checker(
-                        signals.at(),
+                        signals.array,
                         cfg.earlystop_snr,
                         lambda sums: t1_signal2real(IQStats(sums).mean),
                     ),

@@ -407,8 +407,8 @@ class SingleshotGEExp(Experiment[SingleshotGEResult, SingleshotGECfg]):
 
         # 3. Run one program per preparation and keep every shot.
         buffer = SignalBuffer(shape, on_update=update_view)
-        with Schedule(buffer, scope=context.scope) as sched:
-            for states, step in sched.scan("Preparation", PREPARATIONS):
+        with Schedule(scope=context.scope) as sched:
+            for i, states, step in sched.scan("Preparation", PREPARATIONS):
                 builder = TimelineBuilder(
                     context.soccfg, reps=config.shots, relax_delay=config.relax_delay
                 )
@@ -439,7 +439,8 @@ class SingleshotGEExp(Experiment[SingleshotGEResult, SingleshotGECfg]):
                         for tone in readout_cfg.tones
                     ]
                 )
-                buffer[step].set(np.where(acquired.mask[0], iq, np.nan))
+                buffer[i] = np.where(acquired.mask[0], iq, np.nan)
+        buffer.flush_pending_update()
         return SingleshotGEResult(
             signals=buffer.array.swapaxes(0, 1),
             shot_indices=np.arange(config.shots, dtype=np.int64),

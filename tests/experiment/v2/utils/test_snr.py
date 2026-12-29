@@ -49,14 +49,14 @@ def _score(
 
 def test_curve_stop_decision_retains_the_threshold_crossing_snr() -> None:
     signals = SignalBuffer((5,), dtype=np.float64)
-    signals.set(np.array([0.0, 1.0, 0.0, 1.0, 0.0]))
-    check = snr_checker(signals[()], 1.0, lambda values: values, check_interval=None)
+    signals[...] = np.array([0.0, 1.0, 0.0, 1.0, 0.0])
+    check = snr_checker(signals.array, 1.0, lambda values: values, check_interval=None)
     decision = check()
     assert isinstance(decision, StopDecision)
     assert decision.met
     # Five-point quadratic smoothing gives range 5/7 and mean residual 16/35.
     assert decision.value == pytest.approx(25 / 16)
-    signals.set(np.zeros(5))
+    signals[...] = np.zeros(5)
     assert check() == decision
 
 
@@ -69,10 +69,10 @@ def test_curve_stop_handles_nan_and_infinite_estimates(
     curve: NDArray[np.float64], met: bool
 ) -> None:
     signals = SignalBuffer(curve.shape, dtype=np.float64)
-    signals.set(np.ones_like(curve))
+    signals[...] = np.ones_like(curve)
     estimates: list[float] = []
     check = snr_checker(
-        signals.at(),
+        signals.array,
         1.0,
         lambda values: curve,
         after_check=estimates.append,

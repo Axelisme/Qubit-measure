@@ -14,8 +14,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -222,8 +221,8 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         )
 
         # 3. Acquire a complete spectrum at each fixed drive gain.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for _, step in sched.scan("gain", gains.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, gain, step in sched.scan("gain", gains.tolist()):
                 builder = TimelineBuilder(
                     soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
                 )
@@ -237,11 +236,11 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
                     builder.emit(cfg.reset.build("reset"))
                 builder.emit(Pulse("init_pulse", cfg.init_pulse))
                 builder.emit(
-                    Pulse("qub_pulse", cfg.qub_pulse, freq=freq_param, gain=step.value)
+                    Pulse("qub_pulse", cfg.qub_pulse, freq=freq_param, gain=gain)
                 )
                 builder.emit(Readout("readout", cfg.readout))
                 prog = builder.build()
-                run_acquire(step, prog, soc, rounds=cfg.rounds)
+                run_acquire(step, prog, soc, out=signals_buffer[i], rounds=cfg.rounds)
 
         return PowerResult(
             gains=gains,

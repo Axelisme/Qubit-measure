@@ -24,8 +24,12 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
 from zcu_tools.plotting.plots import Plots
@@ -228,7 +232,7 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
             (len(lengths), IQ.Q2 + 1), dtype=np.float64, on_update=update
         )
         # 2. Measure duration-dependent rotations in one FPGA sweep with SNR early stopping.
-        with Schedule(signals, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -243,11 +247,12 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
                 sched,
                 prog,
                 context.soc,
+                out=signals,
                 reducer=product_sums(prog, ControlReadoutStats.axes),
                 rounds=cfg.rounds,
                 options=RunOptions(
                     stop_condition=snr_checker(
-                        signals.at(),
+                        signals.array,
                         cfg.earlystop_snr,
                         lambda sums: rabi_signal2real(IQStats(sums).mean),
                     ),
@@ -266,13 +271,6 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
         # 1. Reuse each length's compiled waveform and average only acquired rounds.
         programs: dict[float, TimelineProgramV2] = {}
 
-        def accumulated_moments(rounds: NDArray[np.float64]) -> NDArray[np.float64]:
-            """Add completed rounds at each length, leaving unmeasured lengths NaN."""
-            acquired = np.isfinite(IQStats(rounds).count)
-            totals = np.sum(np.where(acquired[..., None], rounds, 0.0), axis=0)
-            totals[~acquired.any(axis=0)] = np.nan
-            return totals
-
         # 2. Monitor the round-averaged contrast and SNR of the host duration scan.
         fig, ax = context.plots.subplots(num="measurement")
         ax.set(
@@ -284,9 +282,8 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
         viewer = live_errorbar(ax)
 
         @context.plots.on_plot_thread
-        def update(data: NDArray[np.float64]) -> tuple[Artist, ...]:
+        def update(moments: NDArray[np.float64]) -> tuple[Artist, ...]:
             """Display projected IQ and shot SEM from completed length points."""
-            moments = accumulated_moments(data)
             mean = IQStats(moments).mean
             i, q = _direction(mean)
             sem = iq_shot_sem(moments, direction=(i, q))
@@ -294,19 +291,17 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
 
         fig.show()
         signals = SignalBuffer(
-            (cfg.rounds, len(lengths), IQ.Q2 + 1),
-            dtype=np.float64,
-            on_update=update,
+            (len(lengths), IQ.Q2 + 1), dtype=np.float64, on_update=update
         )
         check_snr = snr_checker(
-            signals.at(),
+            signals.array,
             cfg.earlystop_snr,
-            lambda data: rabi_signal2real(IQStats(accumulated_moments(data)).mean),
+            lambda sums: rabi_signal2real(IQStats(sums).mean),
         )
         # 3. Measure each sampled-waveform duration until rounds finish or SNR suffices.
-        with Schedule(signals, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             for _, rep in sched.repeat("round", cfg.rounds):
-                for length, step in rep.scan("length", lengths.tolist()):
+                for i, length, step in rep.scan("length", lengths.tolist()):
                     length_key = float(length)
                     if length_key not in programs:
                         builder = TimelineBuilder(
@@ -323,13 +318,13 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
                         step,
                         prog,
                         context.soc,
+                        out=signals[i],
+                        accumulate=True,
                         reducer=product_sums(prog, ControlReadoutStats.axes),
-                        rounds=1,
                     )
-                if check_snr():
+                if sched.is_stop() or check_snr():
                     break
-        moments = accumulated_moments(signals.array)
-        return LenRabiResult(lengths=lengths, stats=ControlReadoutStats(moments))
+        return LenRabiResult(lengths=lengths, stats=ControlReadoutStats(signals.array))
 
     def analyze(
         self,

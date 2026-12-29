@@ -242,7 +242,7 @@ class StirapAmplitudeExp(Experiment[StirapAmplitudeResult, StirapAmplitudeCfg]):
         )
 
         # 3. Measure transfer across both drive gains with fixed relative pulse timing.
-        with Schedule(counts, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg, reps=cfg.shots, relax_delay=cfg.relax_delay
             )
@@ -271,6 +271,7 @@ class StirapAmplitudeExp(Experiment[StirapAmplitudeResult, StirapAmplitudeCfg]):
                 sched,
                 program,
                 context.soc,
+                out=counts,
                 reducer=reducer,
                 rounds=1,
             )

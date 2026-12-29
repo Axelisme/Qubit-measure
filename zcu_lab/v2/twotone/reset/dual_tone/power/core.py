@@ -19,8 +19,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -207,7 +206,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         signals_buffer = SignalBuffer((len(gains1), len(gains2)), on_update=update)
 
         # 3. Measure reset response across both tone gains in one FPGA sweep.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -222,7 +221,9 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
                 )
             )
             builder.emit(Readout("readout", cfg.readout))
-            run_acquire(sched, builder.build(), soc, rounds=cfg.rounds)
+            run_acquire(
+                sched, builder.build(), soc, out=signals_buffer, rounds=cfg.rounds
+            )
 
         return PowerResult(gains1, gains2, signals_buffer.array)
 

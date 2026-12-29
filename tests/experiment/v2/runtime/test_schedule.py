@@ -1,11 +1,18 @@
+"""Schedule loops: numbering, order, shared env and argument checks."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 import numpy as np
+import pytest
 from zcu_tools.experiment.scope import Scope
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire,
+)
 
 from tests.experiment.v2.runtime._flow_fakes import (
     FakeScalarProgram,
@@ -19,84 +26,61 @@ class FlowEnv:
     scale: float
 
 
-def test_schedule_scan_targets_buffer_step_without_mutating_env():
-    signals_buffer = SignalBuffer((3,), dtype=np.float64)
+def test_scan_numbers_values_from_zero_at_every_level() -> None:
+    seen: list[tuple[int, float, int, str]] = []
 
-    with Schedule(signals_buffer, scope=Scope("run")) as sched:
-        for value, step in sched.scan("value", [10.0, 20.0, 30.0]):
-            assert step.value == value
-            assert isinstance(step.index, int)
-            program = FakeScalarProgram("soccfg", value=value, modules=[], sweep=None)
-            run_acquire(
-                step, program, "soc", options=RunOptions(converter=scalar_signal)
-            )
-
+    with Schedule(scope=Scope("run")) as sched:
+        for i, gain, step in sched.scan("gain", [10.0, 20.0]):
+            assert (step.index, step.value) == (i, gain)
+            # An unsized iterable is numbered like a sized one.
+            for j, arm, _ in step.scan("arm", iter("xy")):
+                seen.append((i, gain, j, arm))
         assert sched.env == {}
 
-    assert np.allclose(signals_buffer.array, [10.0, 20.0, 30.0])
+    assert seen == [
+        (0, 10.0, 0, "x"),
+        (0, 10.0, 1, "y"),
+        (1, 20.0, 0, "x"),
+        (1, 20.0, 1, "y"),
+    ]
 
 
-def test_schedule_repeat_targets_step_buffer_without_mutating_env():
-    signals_buffer = SignalBuffer((3,), dtype=np.float64)
+def test_repeat_restarts_the_nested_scan_without_adding_a_result_axis() -> None:
+    order: list[tuple[int, int]] = []
+    signals = SignalBuffer((3,), dtype=np.float64)
 
-    with Schedule(signals_buffer, scope=Scope("run")) as sched:
-        for index, step in sched.repeat("round", 3, interval=0.0):
-            assert step.index == index
-            assert step.value == index
-            assert step.path == (index,)
-            program = FakeScalarProgram("soccfg", value=index, modules=[], sweep=None)
-            run_acquire(
-                step, program, "soc", options=RunOptions(converter=scalar_signal)
-            )
+    with Schedule(scope=Scope("run")) as sched:
+        for r, rep in sched.repeat("round", 2):
+            for i, length, step in rep.scan("length", [10.0, 20.0, 30.0]):
+                order.append((r, i))
+                program = FakeScalarProgram(
+                    "soccfg", value=r * 100.0 + length, modules=[], sweep=None
+                )
+                run_acquire(
+                    step,
+                    program,
+                    "soc",
+                    out=signals[i],
+                    options=RunOptions(converter=scalar_signal),
+                )
 
-    assert np.allclose(signals_buffer.array, [0.0, 1.0, 2.0])
+    assert order == [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2)]
+    np.testing.assert_array_equal(signals.array, [110.0, 120.0, 130.0])
 
 
-def test_schedule_env_accepts_dataclass_context():
+def test_schedule_env_accepts_dataclass_context() -> None:
     env = FlowEnv(label="typed", scale=2.0)
 
     with Schedule(env=env, scope=Scope("run")) as sched:
         assert sched.env.label == "typed"
-        for value, step in sched.scan("value", [3.0]):
+        for _, value, step in sched.scan("value", [3.0]):
             assert step.env is env
             assert step.env.scale * value == 6.0
 
 
-def test_schedule_nested_repeat_scan_targets_inner_step_buffer():
-    signals_buffer = SignalBuffer((2, 3), dtype=np.float64)
-
-    with Schedule(signals_buffer, scope=Scope("run")) as sched:
-        for repeat_index, repeat_step in sched.repeat("round", 2):
-            for length_value, step in repeat_step.scan("length", [10.0, 20.0, 30.0]):
-                assert step.path == (repeat_index, step.index)
-                program = FakeScalarProgram(
-                    "soccfg",
-                    value=repeat_index * 100.0 + length_value,
-                    modules=[],
-                    sweep=None,
-                )
-                run_acquire(
-                    step, program, "soc", options=RunOptions(converter=scalar_signal)
-                )
-
-    assert np.allclose(
-        signals_buffer.array,
-        [[10.0, 20.0, 30.0], [110.0, 120.0, 130.0]],
-    )
-
-
-def test_schedule_repeat_validates_times_and_interval():
+def test_schedule_repeat_validates_times_and_interval() -> None:
     with Schedule(scope=Scope("run")) as sched:
-        try:
+        with pytest.raises(ValueError, match="times"):
             list(sched.repeat("round", -1))
-        except ValueError as exc:
-            assert "times" in str(exc)
-        else:
-            raise AssertionError("repeat should reject negative times")
-
-        try:
+        with pytest.raises(ValueError, match="interval"):
             list(sched.repeat("round", 1, interval=-0.1))
-        except ValueError as exc:
-            assert "interval" in str(exc)
-        else:
-            raise AssertionError("repeat should reject negative interval")

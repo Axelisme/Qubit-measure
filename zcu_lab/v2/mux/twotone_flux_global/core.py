@@ -317,7 +317,7 @@ class TwotoneFluxGlobalExp(Experiment[MuxFluxResult, TwotoneFluxGlobalCfg]):
                 stopped = True
 
             acquired = SignalBuffer((cfg.expts, len(indices)))
-            with Schedule(acquired, scope=context.scope) as sched:
+            with Schedule(scope=context.scope) as sched:
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=cfg.reps,
@@ -345,6 +345,7 @@ class TwotoneFluxGlobalExp(Experiment[MuxFluxResult, TwotoneFluxGlobalCfg]):
                     sched,
                     prog,
                     context.soc,
+                    out=acquired,
                     rounds=cfg.rounds,
                     options=RunOptions(
                         converter=partial(averaged_mux_signal, prog, readout_module),
@@ -353,7 +354,7 @@ class TwotoneFluxGlobalExp(Experiment[MuxFluxResult, TwotoneFluxGlobalCfg]):
                 )
             if stopped or context.scope.stop.is_set():
                 continue
-            spectrum = acquired.data.T
+            spectrum = acquired.array.T
             nonfinite = ~np.isfinite(spectrum)
             if nonfinite.any():
                 row, column = np.argwhere(nonfinite)[0]

@@ -19,8 +19,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -240,8 +239,8 @@ class FreqPowerExp(Experiment[FreqPowerResult, FreqPowerCfg]):
             dtype=np.float64,
             on_update=plot_fn,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
-            for gain, step in sched.scan("gain", gains.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for j, gain, step in sched.scan("gain", gains.tolist()):
                 # Fix gain for this row and sweep probe frequency after preparation.
                 builder = TimelineBuilder(
                     soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
@@ -259,6 +258,7 @@ class FreqPowerExp(Experiment[FreqPowerResult, FreqPowerCfg]):
                     step,
                     prog,
                     soc,
+                    out=buffer[j],
                     reducer=product_sums(prog, MISTStats.axes),
                     rounds=cfg.rounds,
                 )

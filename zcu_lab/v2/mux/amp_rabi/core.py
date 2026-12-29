@@ -402,7 +402,7 @@ class MuxAmpRabiExp(Experiment[MuxAmpRabiResult, MuxAmpRabiCfg]):
         moments = SignalBuffer(
             (*scan.coordinates.T.shape, 6), dtype=np.float64, on_update=update
         )
-        with Schedule(moments, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             drives = []
             for index in scan.indices:
                 tone = cfg.tones[index]
@@ -448,12 +448,12 @@ class MuxAmpRabiExp(Experiment[MuxAmpRabiResult, MuxAmpRabiCfg]):
                 sched,
                 prog,
                 context.soc,
+                out=moments,
                 rounds=cfg.rounds,
                 reducer=mux_iq_sums(prog, "readout"),
             )
 
         # Preserve compiled coordinates and completed-round IQ; NaN marks no completed round.
-        moments.trigger_update(flush=True)
         tone_sums = np.swapaxes(moments.array, 0, 1).copy()
         return MuxAmpRabiResult(
             np.asarray(scan.indices, dtype=np.int64),

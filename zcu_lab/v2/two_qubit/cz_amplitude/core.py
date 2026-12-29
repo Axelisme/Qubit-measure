@@ -347,11 +347,12 @@ class CZAmplitudeExp(Experiment[CZAmplitudeResult, CZAmplitudeCfg]):
             dtype=np.float64,
             on_update=update_view,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             run_acquire_reduced(
                 sched,
                 prog,
                 context.soc,
+                out=buffer,
                 reducer=reducer,
                 rounds=config.rounds,
                 options=RunOptions(),

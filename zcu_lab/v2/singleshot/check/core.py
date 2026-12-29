@@ -13,8 +13,12 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_shots
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_shots,
+)
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, Readout, Reset, TimelineBuilder
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg, circle_classifier
@@ -131,7 +135,7 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
 
         figure.show()
         signals_buffer = SignalBuffer((cfg.shots,), on_update=update)
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             # Prepare the same state for every shot before probing and readout.
             builder = TimelineBuilder(
                 soccfg,
@@ -150,7 +154,7 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
                 sched, program, soc, options=RunOptions(progress=True)
             )
             if shots is not None:
-                signals_buffer.set(raw_shots_to_signal(shots, program)[0])
+                signals_buffer[...] = raw_shots_to_signal(shots, program)[0]
         signals = signals_buffer.array
 
         shots = np.arange(cfg.shots, dtype=np.int64)

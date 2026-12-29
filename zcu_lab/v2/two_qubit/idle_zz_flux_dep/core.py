@@ -435,8 +435,8 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
             dtype=np.float64,
             on_update=update_view,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
-            for dc_value, step in sched.scan("dc", dc_values.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, dc_value, step in sched.scan("dc", dc_values.tolist()):
                 set_flux(
                     context.devices[config.dc_device],
                     dc_value,
@@ -447,6 +447,7 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
                     step,
                     prog,
                     context.soc,
+                    out=buffer[i],
                     reducer=reducer,
                     rounds=config.rounds,
                     options=RunOptions(),

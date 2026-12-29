@@ -14,8 +14,7 @@ from zcu_tools.datafile import variable_from_array
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -219,7 +218,7 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
         signals_buffer = SignalBuffer((4, len(gains), len(freqs)), on_update=update)
 
         # 3. Resolve reset tomography across cavity gain and frequency in one program.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -240,7 +239,9 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
                 )
             )
             builder.emit(Readout("readout", cfg.readout))
-            run_acquire(sched, builder.build(), soc, rounds=cfg.rounds)
+            run_acquire(
+                sched, builder.build(), soc, out=signals_buffer, rounds=cfg.rounds
+            )
 
         return FreqGainResult(
             gains=gains,

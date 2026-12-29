@@ -1,4 +1,4 @@
-"""Synthetic program, buffer and progress adapters for runtime contract tests."""
+"""Synthetic program and progress adapters for runtime contract tests."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.experiment.stop_signal import StopSignal
-from zcu_tools.experiment.v2.runtime.schedule import ScheduleStep
 from zcu_tools.program.acquisition import StoppedPartialAcquireError
 from zcu_tools.program.v2 import Module
 from zcu_tools.progress_bar import BaseProgressBar
@@ -29,40 +28,6 @@ class FakeModule(Module):
 
     def run(self, prog: Any, t: Any = 0.0) -> Any:
         return t
-
-
-class RecordingBuffer:
-    def __init__(
-        self,
-        data: Any,
-        *,
-        on_update: Callable[[ScheduleStep[Any, Any]], None] | None = None,
-    ) -> None:
-        self.data = data
-        self._on_update = on_update
-
-    def trigger_update(
-        self,
-        step: ScheduleStep[Any, Any] | None = None,
-        *,
-        flush: bool = False,
-    ) -> None:
-        if step is not None and self._on_update is not None:
-            self._on_update(step)
-
-
-class RootUpdateRecordingBuffer:
-    def __init__(self, data: Any) -> None:
-        self.data = data
-        self.calls: list[tuple[ScheduleStep[Any, Any] | None, bool]] = []
-
-    def trigger_update(
-        self,
-        step: ScheduleStep[Any, Any] | None = None,
-        *,
-        flush: bool = False,
-    ) -> None:
-        self.calls.append((step, flush))
 
 
 class RecordingProgressBar(BaseProgressBar):

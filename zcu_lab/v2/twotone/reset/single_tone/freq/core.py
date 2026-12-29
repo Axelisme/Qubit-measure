@@ -20,8 +20,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -173,7 +172,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         signals_buffer = SignalBuffer((len(freqs),), on_update=update)
 
         # 3. Resolve the prepared state's reset response versus sideband frequency.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -183,7 +182,9 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             builder.emit(Pulse("init_pulse", cfg.init_pulse))
             builder.emit(PulseReset("tested_reset", cfg.tested_reset, freq=freq))
             builder.emit(Readout("readout", cfg.readout))
-            run_acquire(sched, builder.build(), soc, rounds=cfg.rounds)
+            run_acquire(
+                sched, builder.build(), soc, out=signals_buffer, rounds=cfg.rounds
+            )
 
         return FreqResult(freqs, signals_buffer.array)
 

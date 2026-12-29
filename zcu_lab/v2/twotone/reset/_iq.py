@@ -36,10 +36,3 @@ def reset_mean(
 ) -> NDArray[np.complex128]:
     """Return IQ means; average-only data cannot overlap a measured sum row."""
     return iq_mean.mean_iq(None if stats is None else stats.readout, average)
-
-
-def average_without_sums(
-    stats: ResetStats, mean: NDArray[np.complex128]
-) -> NDArray[np.complex128] | None:
-    """Keep observed averages only at points without shot sums, if any."""
-    return iq_mean.average_without_sums(stats.sums, mean)

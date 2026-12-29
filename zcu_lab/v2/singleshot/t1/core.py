@@ -245,9 +245,14 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
             dtype=np.float64,
             on_update=self._live_update(context.plots, lengths, reducer.classes),
         )
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             run_acquire_reduced(
-                sched, program, context.soc, reducer=reducer, rounds=cfg.rounds
+                sched,
+                program,
+                context.soc,
+                out=buffer,
+                reducer=reducer,
+                rounds=cfg.rounds,
             )
         stats = T1Stats(buffer.array, classes=reducer.classes)
         return T1Result(lengths=lengths, stats=stats)
@@ -283,9 +288,14 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
             dtype=np.float64,
             on_update=self._live_update(context.plots, lengths, reducer.classes),
         )
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             run_acquire_reduced(
-                sched, program, context.soc, reducer=reducer, rounds=cfg.rounds
+                sched,
+                program,
+                context.soc,
+                out=buffer,
+                reducer=reducer,
+                rounds=cfg.rounds,
             )
         stats = T1Stats(buffer.array, classes=reducer.classes)
         return T1Result(lengths=lengths, stats=stats)

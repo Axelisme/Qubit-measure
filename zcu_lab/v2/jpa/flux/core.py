@@ -202,8 +202,8 @@ class FluxExp(Experiment[FluxResult, FluxCfg]):
             return snr_as_signal(sums, skew_penalty=cfg.skew_penalty)
 
         # 2. Move the external flux bias before each readout comparison.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for jpa_flux, step in sched.scan("JPA flux bias", jpa_fluxs.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, jpa_flux, step in sched.scan("JPA flux bias", jpa_fluxs.tolist()):
                 if cfg.jpa_flux_dev is not None:
                     set_flux(
                         context.devices[cfg.jpa_flux_dev],
@@ -237,6 +237,7 @@ class FluxExp(Experiment[FluxResult, FluxCfg]):
                     step,
                     prog,
                     soc,
+                    out=signals_buffer[i],
                     reducer=product_sums(prog, (IQ("readout", order=3),)),
                     options=RunOptions(converter=score),
                     rounds=cfg.rounds,

@@ -218,8 +218,8 @@ class StirapDelayExp(Experiment[StirapDelayResult, StirapDelayCfg]):
             (len(leads), len(STATE_LABELS)), dtype=np.float64, on_update=update
         )
         # 3. Measure transfer for Stokes-first and pump-first timing without changing pulse shapes.
-        with Schedule(counts, scope=context.scope) as sched:
-            for lead, step in sched.scan("stokes_lead", leads):
+        with Schedule(scope=context.scope) as sched:
+            for i, lead, step in sched.scan("stokes_lead", leads):
                 builder = TimelineBuilder(
                     context.soccfg, reps=cfg.shots, relax_delay=cfg.relax_delay
                 )
@@ -240,6 +240,7 @@ class StirapDelayExp(Experiment[StirapDelayResult, StirapDelayCfg]):
                     step,
                     program,
                     context.soc,
+                    out=counts[i],
                     reducer=reducer,
                     rounds=1,
                     options=RunOptions(
@@ -247,7 +248,7 @@ class StirapDelayExp(Experiment[StirapDelayResult, StirapDelayCfg]):
                     ),
                 )
         return StirapDelayResult(
-            stokes_leads=leads, stats=Centroid3Counts(counts.data, classes=(classes,))
+            stokes_leads=leads, stats=Centroid3Counts(counts.array, classes=(classes,))
         )
 
     def analyze(

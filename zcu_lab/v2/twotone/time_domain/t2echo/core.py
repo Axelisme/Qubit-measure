@@ -23,8 +23,12 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import DataMeta, Experiment, RunSpec, config
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
 from zcu_tools.plotting.plots import Plots
@@ -196,7 +200,7 @@ class T2EchoExp(Experiment[T2EchoResult, T2EchoCfg]):
             (len(lengths), 6), dtype=np.float64, on_update=update
         )
         # 3. Measure midpoint-refocused coherence with a phase-ramped final projection.
-        with Schedule(moments_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -226,11 +230,12 @@ class T2EchoExp(Experiment[T2EchoResult, T2EchoCfg]):
                 sched,
                 prog,
                 soc,
+                out=moments_buffer,
                 reducer=product_sums(prog, LifetimeStats.axes),
                 rounds=cfg.rounds,
                 options=RunOptions(
                     stop_condition=snr_checker(
-                        moments_buffer.at(),
+                        moments_buffer.array,
                         cfg.earlystop_snr,
                         lambda sums: t2echo_signal2real(IQStats(sums).mean),
                     ),

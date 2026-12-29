@@ -19,8 +19,7 @@ from zcu_tools.experiment import (
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import PulseReadout, Reset, SweepCfg, TimelineBuilder
@@ -166,8 +165,8 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
         )
 
         # 2. Acquire OFF first, then ON; the final pump state is not restored.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for output, step in sched.scan("JPA on/off", outputs.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, output, step in sched.scan("JPA on/off", outputs.tolist()):
                 set_output(context.devices[cfg.jpa_rf_dev], self.OUTPUT_MAP[output])
 
                 # 3. Reset before each frequency-swept readout pulse.
@@ -180,7 +179,9 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
                 if cfg.reset is not None:
                     builder.emit(Reset("reset", cfg.reset))
                 builder.emit(PulseReadout("readout", cfg.readout, freq=freq))
-                run_acquire(step, builder.build(), soc, rounds=cfg.rounds)
+                run_acquire(
+                    step, builder.build(), soc, out=signals_buffer[i], rounds=cfg.rounds
+                )
 
         # 4. Retain complex spectra; magnitude is only a display transform.
         signals = signals_buffer.array

@@ -49,7 +49,7 @@ DualToneFreq 與 BathFreqGain 不提 module。逐列 Apply 與 ledger 失敗政�
 `twotone/rb` 同時涵蓋 reference RB 與 IRB。`target_gate=None` 只跑 reference，arm 軸長度為 1；選 X90／X180／Y90／Y180 時另跑 interleaved arm，arm 0=reference、1=interleaved，使用校準 X90／X180。
 兩種模式的 `RUN_SPEC` 寫 Native major 4，保存 `(seed, arm, depth)` 的平均 IQ 與三條座標，不新增逐發統計。
 
-每個 seed／arm 一個 program，板上以 sweep index 遍歷 depth 與 reps。Host 依 seed 跑 reference，再跑可選的 interleaved，分別呼叫 `run_acquire(..., rounds=cfg.rounds)`。取數回傳已完成 rounds 的平均 IQ；沒有已完成 round 的格子維持 NaN。
+每個 seed／arm 一個 program，板上以 sweep index 遍歷 depth 與 reps。Host 依 seed 跑 reference，再跑可選的 interleaved，分別呼叫 `run_acquire(..., out=buffer[i, j], rounds=cfg.rounds)`。取數回傳已完成 rounds 的平均 IQ；沒有已完成 round 的格子維持 NaN。
 Recovery 是 24-element Clifford group 的完整 inverse，以 6-state permutation 程式化生成 CAYLEY／INVERSE_INDEX。
 `CAYLEY[i][j]` 是先 C_j 再 C_i，累積為 `acc = CAYLEY[next][acc]`，兩處註解同步維護。
 Random prefix 長度與 recovery id 用 LoadValue 從 dmem 查，random 段用 register-driven repeat，固定 n="rand_len"。
@@ -122,7 +122,7 @@ Single-tone 與 dual-tone reset 的頻率掃描、dual-tone gain 掃描仍只取
 
 Bath reset freq/gain 的平均 IQ 軸序是 `(π/2 相位偏移, gain, frequency)`，相位是對 cfg 中 π/2 相位的四個相對偏移。Bath length 的軸序是 `(length, π/2 相位)`，四個相位為絕對角度。Bath phase 保存量化後的絕對相位掃描。
 Flux gain/length 依 `(reset 前 π, reset 後 π, 掃描點)` 排列，兩條開關都依未施加、施加排序。Rabi check 依 `(reset 對照分支, gain)` 排列。
-Bath freq/gain 仍只取平均。其他五個入口將同發 IQ 總和存為具名統計，從總和求平均；Bath length 早停點只有平均時，不補造矩。各入口的欄位見 [Reset 存檔格式變更](../../../docs/storage-format-history/2026-12-29-reset-bath-flux-native-v4.md)。
+Bath freq/gain 仍只取平均。其他五個入口將同發 IQ 總和存為具名統計，從總和求平均；舊 Bath length 檔中只有平均的點，不補造矩。各入口的欄位見 [Reset 存檔格式變更](../../../docs/storage-format-history/2026-12-29-reset-bath-flux-native-v4.md)。
 
 ## T1 格點
 

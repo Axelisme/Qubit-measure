@@ -457,7 +457,7 @@ class MuxLenRabiExp(Experiment[MuxLenRabiResult, MuxLenRabiCfg]):
         moments = SignalBuffer(
             (*scan.coordinates.T.shape, 6), dtype=np.float64, on_update=update
         )
-        with Schedule(moments, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             drives = [
                 Pulse(
                     f"drive_{index}",
@@ -490,10 +490,10 @@ class MuxLenRabiExp(Experiment[MuxLenRabiResult, MuxLenRabiCfg]):
                 sched,
                 prog,
                 context.soc,
+                out=moments,
                 rounds=cfg.rounds,
                 reducer=mux_iq_sums(prog, "readout"),
             )
-        moments.trigger_update(flush=True)
         tone_sums = np.swapaxes(moments.array, 0, 1).copy()
         return MuxLenRabiResult(
             np.asarray(scan.indices, dtype=np.int64),
@@ -506,9 +506,6 @@ class MuxLenRabiExp(Experiment[MuxLenRabiResult, MuxLenRabiCfg]):
     ) -> MuxLenRabiResult:
         """Scan sampled waveforms on the host; native arb assets stay unsupported."""
         # 1. Show each participant's length response and average only measured round/point pairs.
-        rounds = cfg.rounds
-        cfg = cfg.model_copy(deep=True)
-        cfg.rounds = 1
         readout = cfg.readout.with_updates(
             tones=[cfg.readout.tones[index] for index in scan.indices]
         )
@@ -526,15 +523,8 @@ class MuxLenRabiExp(Experiment[MuxLenRabiResult, MuxLenRabiCfg]):
             viewers.append(viewer)
             fig.show()
 
-        def sum_host_rounds(data: NDArray[np.float64]) -> NDArray[np.float64]:
-            # Ignore unfinished round/point slots, without turning untouched points into zeros.
-            sums = np.nansum(data, axis=0)
-            sums[np.isnan(data[..., 0]).all(axis=0)] = np.nan
-            return sums
-
         @context.plots.on_plot_thread
-        def update(data: NDArray[np.float64]):
-            sums = sum_host_rounds(data)
+        def update(sums: NDArray[np.float64]):
             mean = IQStats(sums).mean
             artists = []
             for row, viewer in enumerate(viewers):
@@ -548,11 +538,11 @@ class MuxLenRabiExp(Experiment[MuxLenRabiResult, MuxLenRabiCfg]):
 
         # 2. Reuse each point's reset/simultaneous-drive/readout program across host rounds.
         moments = SignalBuffer(
-            (rounds, *scan.coordinates.T.shape, 6), dtype=np.float64, on_update=update
+            (*scan.coordinates.T.shape, 6), dtype=np.float64, on_update=update
         )
-        with Schedule(moments, scope=context.scope) as sched:
-            for _, rep in sched.repeat("round", rounds):
-                for point, step in rep.scan("point", list(range(cfg.expts))):
+        with Schedule(scope=context.scope) as sched:
+            for _, rep in sched.repeat("round", cfg.rounds):
+                for point, _, step in rep.scan("point", range(cfg.expts)):
                     if point not in programs:
                         builder = TimelineBuilder(
                             context.soccfg,
@@ -580,10 +570,15 @@ class MuxLenRabiExp(Experiment[MuxLenRabiResult, MuxLenRabiCfg]):
                         programs[point] = prog, mux_iq_sums(prog, "readout")
                     prog, reducer = programs[point]
                     _ = run_acquire_reduced(
-                        step, prog, context.soc, reducer=reducer, rounds=1
+                        step,
+                        prog,
+                        context.soc,
+                        out=moments[point],
+                        accumulate=True,
+                        reducer=reducer,
                     )
                 # Check every tone only after a complete host-side point scan.
-                mean = IQStats(sum_host_rounds(moments.array)).mean
+                mean = IQStats(moments.array).mean
                 if (
                     cfg.earlystop_snr is not None
                     and np.all(np.isfinite(mean))
@@ -593,9 +588,8 @@ class MuxLenRabiExp(Experiment[MuxLenRabiResult, MuxLenRabiCfg]):
                     )
                 ):
                     break
-        moments.trigger_update(flush=True)
         # 3. Keep available rounds on the planned grids; untouched points remain NaN.
-        tone_sums = np.swapaxes(sum_host_rounds(moments.array), 0, 1).copy()
+        tone_sums = np.swapaxes(moments.array, 0, 1).copy()
         return MuxLenRabiResult(
             np.asarray(scan.indices, dtype=np.int64),
             scan.coordinates,

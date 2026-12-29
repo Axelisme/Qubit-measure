@@ -42,6 +42,6 @@ status: accepted
 
 ## Round 在取數端歸約
 
-**規則。** 一般實驗把 round 數交給 acquire，在取數端加總或平均已完成的 rounds，Result 不留 round 軸。需要逐輪資料時，作者可以自己在外層逐輪呼叫 acquire；這是建議，不是框架限制。
+**規則。** 一般實驗把 round 數交給 acquire，在取數端加總或平均已完成的 rounds，Result 不留 round 軸。需要逐輪資料時，作者可以自己在外層逐輪呼叫 acquire；這是建議，不是框架限制。Host 掃描要讓每輪依序量完所有點時，也在外層重掃，並[累加到同一份結果](../../lib/zcu_tools/experiment/v2/runtime/README.md#在外層重掃)，不留 round 軸。
 
-**依據。** 使用者 2026-11-20 裁定。由 acquire 歸約即可表達一般實驗的資料形狀，只有要取逐輪 trace 等實驗才需要外迴圈。見 [RB 討論中的外層逐輪例外](../discussions/2026-11-20-rb-round-reduction-and-fit-quality.md)。Schedule 如何交付與轉換該結果，見 [Schedule run acquisition](../../lib/zcu_tools/experiment/v2/runtime/README.md#schedule-run-acquisition)。
+**依據。** 使用者 2026-11-20 裁定。由 acquire 歸約即可表達一般實驗的資料形狀，只有要取逐輪 trace 等實驗才需要外迴圈。使用者 2026-12-30 裁定外層重掃逐次累加，不替每輪配置陣列。見 [RB 討論中的外層逐輪例外](../discussions/2026-11-20-rb-round-reduction-and-fit-quality.md)。取數函式如何交付與轉換該結果，見 [Schedule run acquisition](../../lib/zcu_tools/experiment/v2/runtime/README.md#schedule-run-acquisition)。

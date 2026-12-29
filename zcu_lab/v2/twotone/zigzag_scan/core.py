@@ -23,8 +23,7 @@ from zcu_tools.experiment import (
 from zcu_tools.experiment.base import persistence_spec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -236,7 +235,7 @@ class ZigZagScanBase[ResultT: ZigZagScanResult, CfgT: ZigZagScanCommonCfg](
             on_update=update,
         )
         # 3. Amplify rotation errors across repeat counts while sweeping only the repeated gate.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay
             )
@@ -266,7 +265,9 @@ class ZigZagScanBase[ResultT: ZigZagScanResult, CfgT: ZigZagScanCommonCfg](
                 builder.emit(Pulse(repeat_on, repeated_cfg))
                 builder.delay_by_timeline()
             builder.emit(Readout("readout", cfg.readout))
-            run_acquire(sched, builder.build(), soc, rounds=cfg.rounds)
+            run_acquire(
+                sched, builder.build(), soc, out=signals_buffer, rounds=cfg.rounds
+            )
 
         return spec.result_type(
             times=times, values=values, signals=signals_buffer.array

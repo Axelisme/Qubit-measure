@@ -382,8 +382,8 @@ class MuxOnetoneExp(Experiment[MuxOnetoneResult, MuxOnetoneCfg]):
         signals_buffer = SignalBuffer((len(dfs), len(tone_indices)), on_update=update)
 
         # 3. Rebuild reset -> mux readout at each offset, always from the base tones.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for df, step in sched.scan("df", dfs.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, df, step in sched.scan("df", dfs.tolist()):
                 readout = active_readout.with_updates(
                     tones=[
                         tone.with_updates(freq=tone.freq + df)
@@ -405,6 +405,7 @@ class MuxOnetoneExp(Experiment[MuxOnetoneResult, MuxOnetoneCfg]):
                     step,
                     prog,
                     context.soc,
+                    out=signals_buffer[i],
                     rounds=cfg.rounds,
                     options=RunOptions(
                         converter=partial(averaged_mux_signal, prog, readout_module),
@@ -413,7 +414,6 @@ class MuxOnetoneExp(Experiment[MuxOnetoneResult, MuxOnetoneCfg]):
                 )
 
         # 4. Keep acquired rows and the original tone mapping, including partial scans.
-        signals_buffer.trigger_update(flush=True)
         return MuxOnetoneResult(
             dfs=dfs,
             tone_indices=tone_indices,

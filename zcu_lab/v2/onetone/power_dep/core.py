@@ -16,10 +16,11 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
-from zcu_tools.experiment.v2.runtime.schedule import (
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
     Schedule,
     SignalBuffer,
+    run_acquire,
 )
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
@@ -330,8 +331,8 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
             (len(gains), len(freqs)),
             on_update=update,
         )
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for _, step in sched.scan("gain", gains.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, gain, step in sched.scan("gain", gains.tolist()):
                 current_snr = None
                 # Repeat reset/readout across frequency at this fixed gain.
                 builder = TimelineBuilder(
@@ -343,15 +344,16 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
                 if cfg.reset is not None:
                     builder.emit(Reset("reset", cfg.reset))
                 builder.emit(
-                    PulseReadout("readout", cfg.readout, freq=freq, gain=step.value),
+                    PulseReadout("readout", cfg.readout, freq=freq, gain=gain),
                 )
                 run_acquire(
                     step,
                     builder.build(),
                     soc,
+                    out=signals_buffer[i],
                     options=RunOptions(
                         stop_condition=snr_checker(
-                            signals_buffer[step],
+                            signals_buffer.array[i],
                             cfg.earlystop_snr,
                             gaindep_signal2real,
                             after_check=update_snr,
@@ -361,7 +363,6 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
                 )
 
         # 3. Keep the acquired complex response, not the normalized preview.
-        signals_buffer.trigger_update(flush=True)
         return PowerDepResult(
             gains=gains,
             freqs=freqs,

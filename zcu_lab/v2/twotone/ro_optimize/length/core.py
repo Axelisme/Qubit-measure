@@ -16,8 +16,12 @@ from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import round_zcu_time
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -232,18 +236,18 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
 
         options = RunOptions(on_stop=mark_stopped)
         length_values = lengths.tolist()
-        with Schedule(round_sums, scope=context.scope) as sched:
-            for _ in sched.repeat("round", cfg.rounds):
+        with Schedule(scope=context.scope) as sched:
+            for _, rep in sched.repeat("round", cfg.rounds):
                 completed = 0
                 # Scan the same row slots each round. Never merge a partially replaced buffer.
-                for length, step in sched.scan("length", length_values):
+                for i, length, step in rep.scan("length", length_values):
                     program, reducer = prepare(length)
                     run_acquire_reduced(
                         step,
                         program,
                         soc,
+                        out=round_sums[i],
                         reducer=reducer,
-                        rounds=1,
                         options=options,
                         **(acquire_kwargs or {}),
                     )

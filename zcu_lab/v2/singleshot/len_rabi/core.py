@@ -25,8 +25,12 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_shots
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_shots,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, Readout, Reset, SweepCfg, TimelineBuilder
@@ -394,8 +398,8 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
             dtype=np.complex128,
             on_update=update_view,
         )
-        with Schedule(buffer, scope=context.scope) as sched:
-            for length, step in sched.scan("length", lengths.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, length, step in sched.scan("length", lengths.tolist()):
                 # Acquire one length at a time to bound the board raw-buffer size.
                 builder = TimelineBuilder(
                     soccfg,
@@ -421,7 +425,8 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
                         "Len Rabi raw IQ shape mismatch: "
                         f"expected {expected_point_shape}, got {raw_iq.shape}"
                     )
-                buffer[step].set(raw_iq)
+                buffer[i] = raw_iq
+        buffer.flush_pending_update()
 
         # 3. Completed rows survive cancellation; unacquired lengths remain NaN.
         signals = buffer.array

@@ -18,8 +18,12 @@ from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire_reduced,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import round_zcu_freq, round_zcu_gain
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
@@ -170,8 +174,8 @@ class RamanGFExp(Experiment[RamanGFResult, RamanGFCfg]):
         counts = self._live_counts(context.plots, cfg, actual_detunings, gains)
 
         # 3. Measure Raman preparation labels for each carrier-gain pair with a fixed envelope.
-        with Schedule(counts, scope=context.scope) as sched:
-            for point, step in sched.scan("point", range(len(point_gains))):
+        with Schedule(scope=context.scope) as sched:
+            for point, _, step in sched.scan("point", range(len(point_gains))):
                 builder = TimelineBuilder(
                     context.soccfg,
                     reps=cfg.shots,
@@ -191,6 +195,7 @@ class RamanGFExp(Experiment[RamanGFResult, RamanGFCfg]):
                     step,
                     program,
                     context.soc,
+                    out=counts[point],
                     reducer=Centroid3Counts.reducer(program, classes),
                     options=RunOptions(
                         converter=lambda sums: sums.reshape(len(STATE_LABELS))

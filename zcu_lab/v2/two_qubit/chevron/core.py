@@ -377,16 +377,26 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
             dtype=np.float64,
             on_update=lambda sums: update_view(stats(sums)),
         )
-        with Schedule(buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             if hardware_duration:
                 run_acquire_reduced(
-                    sched, first, context.soc, reducer=reducer, rounds=config.rounds
+                    sched,
+                    first,
+                    context.soc,
+                    out=buffer,
+                    reducer=reducer,
+                    rounds=config.rounds,
                 )
             else:
-                for duration, step in sched.scan("duration", durations.tolist()):
+                for i, duration, step in sched.scan("duration", durations.tolist()):
                     prog = first if duration == first_duration else build(duration)
                     run_acquire_reduced(
-                        step, prog, context.soc, reducer=reducer, rounds=config.rounds
+                        step,
+                        prog,
+                        context.soc,
+                        out=buffer[i],
+                        reducer=reducer,
+                        rounds=config.rounds,
                     )
         return ChevronResult(frequencies, durations, stats(buffer.array))
 

@@ -5,8 +5,13 @@ from copy import deepcopy
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire, run_acquire_shots
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import (
+    RunOptions,
+    Schedule,
+    SignalBuffer,
+    run_acquire,
+    run_acquire_shots,
+)
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
 from zcu_tools.experiment.v2.utils.snr import snr_checker
 from zcu_tools.program.v2 import (
@@ -62,7 +67,7 @@ def run_t2ramsey(
     fig.show()
     buffer = SignalBuffer((len(times),), on_update=update)
     # Execute the pulse sequence using locally constructed modules and sweeps.
-    with Schedule(buffer, scope=context.scope) as sched:
+    with Schedule(scope=context.scope) as sched:
         builder = TimelineBuilder(soccfg, reps=cfg.reps, relax_delay=cfg.relax_delay)
         delay = builder.add_sweep("delay", cfg.delay)
         if cfg.reset is not None:
@@ -81,11 +86,12 @@ def run_t2ramsey(
             sched,
             builder.build(),
             soc,
+            out=buffer,
             rounds=cfg.rounds,
             options=RunOptions(
                 retry=retry,
                 stop_condition=snr_checker(
-                    buffer.at(), cfg.earlystop_snr, t2ramsey_signal2real
+                    buffer.array, cfg.earlystop_snr, t2ramsey_signal2real
                 ),
             ),
         )
@@ -143,8 +149,8 @@ def run_ge(cfg: GE_Cfg, *, context: RunContext) -> GE_Result:
     figure.show()
 
     signals_buffer = SignalBuffer((2, cfg.shots), on_update=update)
-    with Schedule(signals_buffer, scope=context.scope) as sched:
-        for with_probe, step in sched.scan("w/o probe pulse", [False, True]):
+    with Schedule(scope=context.scope) as sched:
+        for i, with_probe, step in sched.scan("w/o probe pulse", [False, True]):
             probe_cfg = cfg.probe_pulse if with_probe else None
 
             # Compare identical preparations with the probe omitted/applied.
@@ -167,7 +173,8 @@ def run_ge(cfg: GE_Cfg, *, context: RunContext) -> GE_Result:
             )
             if shots is None:
                 break
-            signals_buffer[step].set(raw_shots_to_signal(shots, program)[0])
+            signals_buffer[i] = raw_shots_to_signal(shots, program)[0]
+    signals_buffer.flush_pending_update()
     signals = signals_buffer.array
 
     # Keep acquisition order; physical G/E mapping belongs to analysis.

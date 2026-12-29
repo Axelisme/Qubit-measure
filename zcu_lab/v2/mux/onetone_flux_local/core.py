@@ -346,8 +346,8 @@ class OnetoneFluxLocalExp(Experiment[MuxFluxResult, OnetoneFluxLocalCfg]):
                 stopped = True
 
             spectrum = SignalBuffer((len(dfs), len(indices)))
-            with Schedule(spectrum, scope=context.scope) as sched:
-                for df, step in sched.scan("df", dfs.tolist()):
+            with Schedule(scope=context.scope) as sched:
+                for j, df, step in sched.scan("df", dfs.tolist()):
                     # DC affects acquisition, not the compiled reset/readout sequence.
                     if df not in programs:
                         readout = active_readout.with_updates(
@@ -371,6 +371,7 @@ class OnetoneFluxLocalExp(Experiment[MuxFluxResult, OnetoneFluxLocalCfg]):
                         step,
                         prog,
                         context.soc,
+                        out=spectrum[j],
                         rounds=cfg.rounds,
                         options=RunOptions(
                             converter=partial(

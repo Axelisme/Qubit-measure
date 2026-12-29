@@ -21,8 +21,7 @@ from zcu_tools.experiment import (
     RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
-from zcu_tools.experiment.v2.runtime import run_acquire_reduced
-from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
+from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import (
     IQ,
@@ -176,7 +175,7 @@ class ZigZagExp(Experiment[ZigZagResult, ZigZagCfg]):
             (len(times), IQ.Q2 + 1), dtype=np.float64, on_update=update
         )
         # 3. Amplify rotation errors by repeating the selected gate after the initial X90.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             repeat_pulse = getattr(cfg, cfg.repeat_on)
             if repeat_pulse is None:
                 raise ValueError(f"Repeat on pulse {cfg.repeat_on} not found")
@@ -212,6 +211,7 @@ class ZigZagExp(Experiment[ZigZagResult, ZigZagCfg]):
                 sched,
                 prog,
                 soc,
+                out=signals_buffer,
                 rounds=cfg.rounds,
                 reducer=product_sums(prog, ControlReadoutStats.axes),
             )

@@ -312,7 +312,7 @@ class MuxT2EchoExp(Experiment[MuxCoherenceResult, MuxT2EchoCfg]):
         moments = SignalBuffer(
             (times.size, len(indices), 6), dtype=np.float64, on_update=update
         )
-        with Schedule(moments, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             # Each stage starts all drives together and waits for its longest pulse.
             builder = TimelineBuilder(
                 context.soccfg,
@@ -369,6 +369,7 @@ class MuxT2EchoExp(Experiment[MuxCoherenceResult, MuxT2EchoCfg]):
                 sched,
                 prog,
                 context.soc,
+                out=moments,
                 reducer=mux_iq_sums(prog, "readout"),
                 rounds=cfg.rounds,
                 options=RunOptions(
@@ -379,7 +380,6 @@ class MuxT2EchoExp(Experiment[MuxCoherenceResult, MuxT2EchoCfg]):
                     )
                 ),
             )
-        moments.trigger_update(flush=True)
         return MuxCoherenceResult(
             np.asarray(indices, dtype=np.int64),
             times,

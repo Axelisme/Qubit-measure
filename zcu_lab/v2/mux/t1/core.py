@@ -620,7 +620,7 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
         moments = SignalBuffer(
             (len(times), len(indices), 6), dtype=np.float64, on_update=update
         )
-        with Schedule(moments, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,
@@ -645,6 +645,7 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
                 sched,
                 prog,
                 context.soc,
+                out=moments,
                 rounds=cfg.rounds,
                 reducer=mux_iq_sums(prog, "readout"),
                 options=RunOptions(
@@ -655,7 +656,6 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
                     )
                 ),
             )
-        moments.trigger_update(flush=True)
         tone_sums = np.swapaxes(moments.array, 0, 1).copy()
         return MuxT1Result(
             times, np.asarray(indices, dtype=np.int64), stats=MuxIQStats(tone_sums)
@@ -676,7 +676,7 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
         moments = SignalBuffer(
             (len(times), len(indices), 6), dtype=np.float64, on_update=update
         )
-        with Schedule(moments, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             builder = TimelineBuilder(
                 context.soccfg,
                 reps=cfg.reps,
@@ -702,6 +702,7 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
                 sched,
                 prog,
                 context.soc,
+                out=moments,
                 rounds=cfg.rounds,
                 reducer=mux_iq_sums(prog, "readout"),
                 options=RunOptions(
@@ -712,7 +713,6 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
                     )
                 ),
             )
-        moments.trigger_update(flush=True)
         # Retain completed rounds on the actual table delays.
         tone_sums = np.swapaxes(moments.array, 0, 1).copy()
         return MuxT1Result(

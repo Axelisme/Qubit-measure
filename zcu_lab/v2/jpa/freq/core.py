@@ -168,8 +168,8 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         )
 
         # 2. Tune the external pump once per host-side scan point.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for jpa_freq, step in sched.scan("JPA Frequency", jpa_freqs.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, jpa_freq, step in sched.scan("JPA Frequency", jpa_freqs.tolist()):
                 if cfg.jpa_rf_dev is not None:
                     set_rf_frequency(context.devices[cfg.jpa_rf_dev], jpa_freq * 1e6)
 
@@ -196,6 +196,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
                     step,
                     prog,
                     soc,
+                    out=signals_buffer[i],
                     reducer=product_sums(prog, (IQ("readout", order=3),)),
                     options=RunOptions(
                         converter=lambda sums: snr_as_signal(

@@ -163,8 +163,8 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         )
 
         # 2. Set the external pump power for each host-side point.
-        with Schedule(signals_buffer, scope=context.scope) as sched:
-            for jpa_power, step in sched.scan("power (dBm)", jpa_powers.tolist()):
+        with Schedule(scope=context.scope) as sched:
+            for i, jpa_power, step in sched.scan("power (dBm)", jpa_powers.tolist()):
                 set_rf_power(context.devices[cfg.jpa_rf_dev], jpa_power)
 
                 # 3. Compare reset-only and pi-prepared readout in one GE sweep.
@@ -190,6 +190,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
                     step,
                     prog,
                     soc,
+                    out=signals_buffer[i],
                     reducer=product_sums(prog, (IQ("readout", order=3),)),
                     options=RunOptions(
                         converter=lambda sums: snr_as_signal(

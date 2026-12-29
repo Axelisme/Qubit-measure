@@ -289,6 +289,7 @@ Const／flat-top length 可查表，flat-top 只改 flat 段；其他 waveform �
 ### Host loop、device setup 與時間取樣
 
 Host loop 用 sched.scan／repeat，program loop 用 add_sweep／add_loop。
+`scan` 交付 `(index, value, step)`，用 index 選寫入位置，例如 `out=buffer[i]`。
 Host 掃描與逐列取數參考 [PowerExp.run](twotone/power_dep/core.py)。
 需重用各點 program 時，run 維護 dict cache，miss 才建新 builder 並 build，每次仍由 step 取數。
 Device setup 留在 run，先 set_*_in_dev_cfg，再用 setup_devices 初始化掃描起點。
@@ -311,33 +312,36 @@ Mux Len Rabi 同 point loop 中每個參與者有自己的 length 表。
 
 ### 用 run_acquire* 寫入與停止
 
-SignalBuffer 接完整 array 的 on_update，Schedule 接 scope=context.scope 並把轉換資料寫入 slot。
+SignalBuffer 的 on_update 收完整 array，Schedule 只接 scope=context.scope。
+`run_acquire`、`run_acquire_reduced`、`run_acquire_decimated` 用必填的 `out=` 指定整個 buffer 或 `buffer[i]` 等範圍。
+每輪重掃所有 host 點時，每點取一輪並傳 `accumulate=True`，見[在外層重掃](../../lib/zcu_tools/experiment/v2/runtime/README.md#在外層重掃)。
 一維接線見 [`AmpRabiExp.run`](twotone/rabi/amp_rabi/core.py)。`AmpRabiStats.axes` 宣告讀出，reducer 的 `feature_shape` 配置 buffer。Live 與早停從同一份校正 IQ 總和推導平均，`AmpRabiResult.stats.iq.mean` 在 Run 與 Load 後也從總和讀取。
 Buffer、retry、partial 與 lifecycle 見 [runtime README](../../lib/zcu_tools/experiment/v2/runtime/README.md)。
-`run_acquire`、`run_acquire_reduced`、`run_acquire_decimated` 三個 slot 入口用 RunOptions(converter=...) 轉形狀或算 conditional mean。
-`run_acquire_reduced` 收 reducer。例如要 IQ 二階矩時，先 build，再用 `product_sums(prog, [IQ("terminal")])`，將 `[N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]` 寫入 float64 slot。
+`run_acquire`、`run_acquire_reduced`、`run_acquire_decimated` 用 RunOptions(converter=...) 轉形狀或算 conditional mean。
+`run_acquire_reduced` 收 reducer。例如要 IQ 二階矩時，先 build，再用 `product_sums(prog, [IQ("terminal")])`，將 `[N, ΣI, ΣQ, ΣI², ΣIQ, ΣQ²]` 寫入 float64 buffer。
 `IQ("terminal")` 預設在算矩前扣除該軸的 QICK offset。只有需要該軸的未校正座標時才指定 `offset_corrected=False`。
 分類軸、校正的前置條件與 `IQStats` 見 [Reduced acquisition](../../lib/zcu_tools/program/README.md#reduced-acquisition)。
-多 ADC mux 須提供符合 slot shape 的 converter；`MuxReadout.collect_raw_iq(prog)` 在 completed-round hook 讀 raw buffers。
+多 ADC mux 須提供符合 `out` shape 的 converter；`MuxReadout.collect_raw_iq(prog)` 在 completed-round hook 讀 raw buffers。
 逐 shot IQ 必須來自 raw buffer，不能以累積 averaged IQ 代替。
 Decimated 不用 sweep，caller 按 rounded readout window 配 trace buffer，shape 匹配 backend repetitions／samples，可附 on_update。
 Readout 設定不變可重用 module，各 program 仍各自持有宣告。
 
-`run_acquire_shots` 要已進 context 的 Schedule，不需預建 buffer，只取一輪，不轉換或更新 live。
+`run_acquire_shots` 要已進 context 的 Schedule，沒有 `out`，只取一輪，不轉換或更新 live。
+把回傳資料寫進 buffer 的實驗，在 Schedule 結束後呼叫一次 `buffer.flush_pending_update()`，讓即時圖顯示最後一點。
 它回傳 `ShotResult`。從 `.shots[adc_channel]` 讀取 `(points, reps, reads, 2)` 的 int64 IQ；讀取軸不含遮罩來源消耗的讀取。
 `.mask` 是 `(points, reps)` 的 bool 陣列。取數不刪除或歸零被拒的 shot，由實驗決定如何用遮罩。
 Rounds 省略或為整數 1，其他值 raise ValueError；多輪由 host 重複呼叫。
 接受 RunOptions 的 retry、progress、on_stop，converter／stop_condition 非 None 時 raise ValueError。
 成功取數後沒有 raw buffer 時 raise RuntimeError；外部取消回 None，且不讀 raw buffer。
 Acquire-only cancel 不改父 outcome，下次 acquire 可繼續；只有父 stop token 已設才記 stopped。
-Producer 失敗用同 retry 預算，raw-shot 無 slot 還原；raw-buffer 讀取失敗直接傳出。
-SNR early stop 用三個 slot 入口的 `RunOptions(stop_condition=snr_checker(...))`。
+Producer 失敗用同 retry 預算，raw-shot 沒有寫入位置可還原；raw-buffer 讀取失敗直接傳出。
+SNR early stop 用寫入 buffer 的三個入口的 `RunOptions(stop_condition=snr_checker(...))`，第一個參數傳 `buffer.array` 或 `buffer.array[i]`。
 
 Program.acquire* 只取數回傳。直接呼叫時作者承接以下責任：
 - 傳 `cancel_flag=sched.stop` 或 step.stop。
 - 接 StoppedPartialAcquireError，決定 set_stop 與未完成資料的處理。
 - 自行管理取消 scope，直接呼叫沒有 acquire 子 scope，scope.cancel("acquire") 停不到它。
-- 自行寫 retry；只有 run_acquire* 代管取消轉譯與 retry，slot 和 live update 由三個 slot 入口代管。
+- 自行寫 retry；只有 run_acquire* 代管取消轉譯與 retry，寫入位置和 live update 由收 `out=` 的三個入口代管。
 直接取數仍是作者可選路徑。外部取消、partial、retry 與 on_stop 見 [Stop 與 Retry](../../lib/zcu_tools/experiment/v2/runtime/README.md#stop-與-retry)。
 
 ## Signal/Raw 處理慣例
@@ -346,7 +350,7 @@ Program.acquire* 只取數回傳。直接呼叫時作者承接以下責任：
 其他實驗在取數時分類，Result 存計數或總和；校準實驗保留 raw 分布供擬合與驗證。
 QICK raw 通常為 list[ndarray]，首元素 shape 為 `(nro, ..., 2)`，尾軸是實數 I/Q。
 `default_raw2signal_fn` 位於 runtime.acquisition，預設 ADC／read 限制依 [runtime owner](../../lib/zcu_tools/experiment/v2/runtime/README.md#schedule-run-acquisition)。
-Integrated／decimated converter 收每輪累積與最終 raw，回符合 slot shape 的 ndarray。
+Integrated／decimated converter 收每輪累積與最終 raw，回符合 `out` shape 的 ndarray。
 Live signal2real 可在本地定義或取 lab support，magnitude／phase／real 由實驗選，analyze 可選不同轉換。
 座標工具可回 scalar 或 ndarray，後續需 indexing、min/max、軸對齊時，在邊界用 np.asarray(..., dtype=...) 正規化。
 SNR／map argmax 的 ro-optimize／reset 預設 smooth_method="wavelet"，gaussian 留作舊結果對照。

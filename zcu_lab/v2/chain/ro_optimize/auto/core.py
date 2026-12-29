@@ -306,9 +306,9 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
             grid = batch.reshape(3, 3, -1, 3)
             buffer = SignalBuffer((*grid.shape[:-1], SUM_COUNT), dtype=np.float64)
             start = len(view.points)
-            with Schedule(buffer, scope=context.scope) as sched:
-                for index, (length, step) in enumerate(
-                    sched.scan("length", grid[:, 0, 0, 2].tolist())
+            with Schedule(scope=context.scope) as sched:
+                for index, length, step in sched.scan(
+                    "length", grid[:, 0, 0, 2].tolist()
                 ):
                     length_grid = grid[index]
                     active = length_grid.reshape(-1, 3)
@@ -325,6 +325,7 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
                         step,
                         program,
                         context.soc,
+                        out=buffer[index],
                         rounds=1,
                         reducer=reducer,
                         options=options,
@@ -360,7 +361,7 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
             freq, gain, length = state.endpoint
             confirm_point = np.array(state.endpoint, dtype=np.float64)
             confirm = SignalBuffer(SUM_COUNT, dtype=np.float64)
-            with Schedule(confirm, scope=context.scope) as sched:
+            with Schedule(scope=context.scope) as sched:
                 if not sched.is_stop():
                     draw(
                         replace(
@@ -376,6 +377,7 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
                         sched,
                         program,
                         context.soc,
+                        out=confirm,
                         rounds=1,
                         reducer=reducer,
                         options=options,

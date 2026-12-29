@@ -1,7 +1,6 @@
 import numpy as np
 import pytest
-from zcu_tools.experiment.v2.runtime.result_tree import ResultTree
-from zcu_tools.experiment.v2.runtime.schedule import SignalBuffer
+from zcu_tools.experiment.v2.runtime import ResultTree, SignalBuffer
 
 
 def test_scalar_and_slice_result_storage_views_write_through() -> None:
@@ -24,20 +23,21 @@ def test_scalar_and_slice_result_storage_views_write_through() -> None:
     np.testing.assert_array_equal(storage, expected)
 
     buffer = SignalBuffer((2, 3), dtype=np.float64, update_interval=None)
-    buffer.set(np.arange(6.0).reshape(2, 3))
-    assert buffer.at().value is buffer.data
+    buffer[...] = np.arange(6.0).reshape(2, 3)
+    assert buffer[...].view.shape == (2, 3)
+    assert np.shares_memory(buffer[...].view, buffer.array)
 
-    slot = buffer[-1, 1]
-    assert slot.value.shape == ()
-    assert np.shares_memory(slot.value, buffer.data)
-    slot.set(np.array(20.0))
-    assert buffer.data[1, 1] == 20.0
+    cell = buffer[-1, 1]
+    assert cell.view.shape == ()
+    assert np.shares_memory(cell.view, buffer.array)
+    buffer[-1, 1] = 20.0
+    assert cell.view == 20.0
 
-    slice_slot = buffer.at(slice(None), slice(0, 3, 2))
-    assert slice_slot.value.shape == (2, 2)
-    assert np.shares_memory(slice_slot.value, buffer.data)
-    slice_slot.set(np.array([[10.0, 12.0], [13.0, 15.0]]))
-    np.testing.assert_array_equal(buffer.data, expected)
+    selection = buffer[:, 0:3:2]
+    assert selection.view.shape == (2, 2)
+    assert np.shares_memory(selection.view, buffer.array)
+    buffer[:, 0:3:2] = np.array([[10.0, 12.0], [13.0, 15.0]])
+    np.testing.assert_array_equal(buffer.array, expected)
 
 
 def test_advanced_index_copy_rejection_keeps_result_storage() -> None:
@@ -46,7 +46,7 @@ def test_advanced_index_copy_rejection_keeps_result_storage() -> None:
     tree = ResultTree([{"signal": storage}])
     node = tree.at(0).child("signal")
     buffer = SignalBuffer((2, 3), dtype=np.float64, update_interval=None)
-    buffer.set(initial)
+    buffer[...] = initial
 
     with pytest.raises(
         ValueError, match="^NDArray path indexing must select a writable view$"
@@ -55,7 +55,7 @@ def test_advanced_index_copy_rejection_keeps_result_storage() -> None:
     with pytest.raises(
         ValueError, match="^NDArray path indexing must select a writable view$"
     ):
-        buffer.at((0, 1))
+        buffer[(0, 1), :]
 
     with pytest.raises(
         ValueError, match="^Scalar NDArray path indexing only supports integer axes$"
@@ -64,12 +64,12 @@ def test_advanced_index_copy_rejection_keeps_result_storage() -> None:
     with pytest.raises(
         ValueError, match="^Scalar NDArray path indexing only supports integer axes$"
     ):
-        buffer.at(np.int64(0), 1)
+        buffer[np.int64(0), 1]
 
     with pytest.raises(IndexError, match="index 2 is out of bounds"):
         _ = node.child(2).child(0).data
     with pytest.raises(IndexError, match="index 2 is out of bounds"):
-        buffer.at(2, 0)
+        buffer[2, 0]
 
     np.testing.assert_array_equal(storage, initial)
-    np.testing.assert_array_equal(buffer.data, initial)
+    np.testing.assert_array_equal(buffer.array, initial)

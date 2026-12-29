@@ -398,7 +398,7 @@ class MuxFreqExp(Experiment[MuxFreqResult, MuxFreqCfg]):
 
         # 3. A shared DAC register loop advances the independent frequency ranges.
         signals = SignalBuffer(scan.coordinates.T.shape, on_update=update)
-        with Schedule(signals, scope=context.scope) as sched:
+        with Schedule(scope=context.scope) as sched:
             drives = []
             for index in scan.indices:
                 tone = cfg.tones[index]
@@ -433,6 +433,7 @@ class MuxFreqExp(Experiment[MuxFreqResult, MuxFreqCfg]):
                 sched,
                 prog,
                 context.soc,
+                out=signals,
                 options=RunOptions(
                     converter=partial(averaged_mux_signal, prog, readout_module),
                     on_stop=on_acquire_stop,
@@ -440,8 +441,7 @@ class MuxFreqExp(Experiment[MuxFreqResult, MuxFreqCfg]):
                 rounds=cfg.rounds,
             )
 
-        # Publish the final spectra and restore tone-major result storage.
-        signals.trigger_update(flush=True)
+        # Restore tone-major result storage.
         return MuxFreqResult(
             np.asarray(scan.indices, dtype=np.int64),
             scan.coordinates,
