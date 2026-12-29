@@ -43,12 +43,6 @@ from zcu_lab.v2.support.readout_tuning import (
     tuning_reducer,
 )
 
-_LENGTH_DESCRIPTION = (
-    "The sweep replaces the module's ADC window. Its original value only sets "
-    "how much longer the pulse is than the window. The pulse changes by the same amount, "
-    "keeping the trigger offset, post-delay and any flat_top ramps."
-)
-
 
 @dataclass(frozen=True)
 class ReadoutTuneLengthResult(FiveReadResult):
@@ -97,7 +91,9 @@ class ReadoutTuneLengthCfg(ConfigBase):
             unit="µs",
             description=(
                 "Set positive endpoints for the logarithmic sweep. "
-                f"{_LENGTH_DESCRIPTION}"
+                "The sweep replaces the module's ADC window. Its original value only sets "
+                "how much longer the pulse is than the window. The pulse changes by the same amount, "
+                "keeping the trigger offset, post-delay and any flat_top ramps."
             ),
         ),
     ]

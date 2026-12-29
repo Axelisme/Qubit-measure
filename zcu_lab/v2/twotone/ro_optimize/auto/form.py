@@ -16,8 +16,6 @@ from zcu_lab.v2.support.measure.readout_ranges import (
 
 from .data import AutoOptCfg
 
-_REPS = 500
-
 
 def make_form(ctx: FormContext) -> Form[AutoOptCfg]:
     """Build a bounded search form from the point captured on Open or Reset."""
@@ -29,6 +27,7 @@ def make_form(ctx: FormContext) -> Form[AutoOptCfg]:
     readout = replace(
         readout, set={**readout.set, "freq": Hidden(0.0), "gain": Hidden(0.0)}
     )
+    reps = 500
     gain = auto_gain_range(ctx)
     length = auto_length_range(ctx)
     return Form(
@@ -47,7 +46,7 @@ def make_form(ctx: FormContext) -> Form[AutoOptCfg]:
             **auto_initial_values(ctx),
             "kappa": Expr("$resonator.kappa"),
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),
-            "reps": _REPS,
-            "confirm_reps": 9 * _REPS,
+            "reps": reps,
+            "confirm_reps": 9 * reps,
         },
     ).with_seed_metadata(readout_fallback_seed_metadata(gain=gain, length=length))

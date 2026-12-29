@@ -14,11 +14,10 @@ from zcu_lab.v2.support.measure.readout_ranges import (
 
 from .core import ReadoutTuneAutoCfg
 
-_REPS = 2000
-
 
 def make_form(ctx: FormContext) -> Form[ReadoutTuneAutoCfg]:
     """Seed modules and search bounds from the captured point without editing it."""
+    reps = 2000
     gain = auto_gain_range(ctx)
     length = auto_length_range(ctx)
     return Form(
@@ -39,8 +38,8 @@ def make_form(ctx: FormContext) -> Form[ReadoutTuneAutoCfg]:
             "gain": gain,
             "length": length,
             "kappa": Expr("$resonator.kappa"),
-            "reps": _REPS,
+            "reps": reps,
             "max_iterations": 8,
-            "confirm_reps": 9 * _REPS,
+            "confirm_reps": 9 * reps,
         },
     ).with_seed_metadata(readout_fallback_seed_metadata(gain=gain, length=length))

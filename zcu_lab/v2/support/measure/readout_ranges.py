@@ -14,12 +14,6 @@ if TYPE_CHECKING:
     from zcu_tools.gui.form import FormWritePath
     from zcu_tools.gui.form_adapter import FormContext
 
-_READOUT = "$resonator.module.readout"
-_GAIN = f"{_READOUT}.gain"
-_LENGTH_FALLBACK = (0.5, 5.0)
-_SWEEP_EXPTS = 31
-_KAPPA_HALFWIDTH = 1.0
-
 
 def gain_sweep_range(ctx: FormContext, *, fallback: tuple[float, float]) -> Range:
     """Seed 31 gain points from 0.5g to 1.41g, clipped to [-1, 1].
@@ -28,7 +22,7 @@ def gain_sweep_range(ctx: FormContext, *, fallback: tuple[float, float]) -> Rang
     order. Use the caller's (start, stop) fallback for an unavailable slot or
     zero gain. A slot referring to a different module type raises TypeError.
     """
-    return Range(*_gain_bounds(ctx, fallback), expts=_SWEEP_EXPTS)
+    return Range(*_gain_bounds(ctx, fallback), expts=31)
 
 
 def length_sweep_range(ctx: FormContext) -> Range:
@@ -36,7 +30,7 @@ def length_sweep_range(ctx: FormContext) -> Range:
 
     Use 0.5–5.0 µs if no readout slot is available in `ctx`.
     """
-    return Range(*_length_bounds(ctx), expts=_SWEEP_EXPTS)
+    return Range(*_length_bounds(ctx), expts=31)
 
 
 def freq_sweep_range(ctx: FormContext) -> Range:
@@ -46,7 +40,7 @@ def freq_sweep_range(ctx: FormContext) -> Range:
     readout slot is unavailable. The form leaves both endpoints blank when
     it cannot resolve `$resonator.kappa`.
     """
-    return Range(*_freq_bounds(ctx), expts=_SWEEP_EXPTS)
+    return Range(*_freq_bounds(ctx), expts=31)
 
 
 def auto_freq_range(ctx: FormContext) -> dict[str, Expr | float]:
@@ -78,7 +72,7 @@ def auto_length_range(ctx: FormContext) -> dict[str, Expr | float]:
     Use 0.5–5.0 µs for a missing slot or zero gain. A slot pointing to a
     different module type raises TypeError.
     """
-    start, stop = _length_bounds(ctx) if _has_nonzero_gain(ctx) else _LENGTH_FALLBACK
+    start, stop = _length_bounds(ctx) if _has_nonzero_gain(ctx) else (0.5, 5.0)
     return {"start": start, "stop": stop}
 
 
@@ -92,9 +86,9 @@ def auto_initial_values(ctx: FormContext) -> dict[str, Expr | None]:
     if not _has_nonzero_gain(ctx):
         return {"init_freq": None, "init_gain": None, "init_length": None}
     return {
-        "init_freq": Expr(f"{_READOUT}.freq"),
-        "init_gain": Expr(_GAIN),
-        "init_length": Expr(f"{_READOUT}.ro_length"),
+        "init_freq": Expr("$resonator.module.readout.freq"),
+        "init_gain": Expr("$resonator.module.readout.gain"),
+        "init_length": Expr("$resonator.module.readout.ro_length"),
     }
 
 
@@ -103,21 +97,27 @@ def _gain_bounds(
 ) -> tuple[Expr | float, Expr | float]:
     if not _has_nonzero_gain(ctx):
         return fallback
+    gain = "$resonator.module.readout.gain"
     return (
-        Expr(f"max(-1.0, min(1.0, 0.5 * {_GAIN}))"),
-        Expr(f"max(-1.0, min(1.0, 1.41 * {_GAIN}))"),
+        Expr(f"max(-1.0, min(1.0, 0.5 * {gain}))"),
+        Expr(f"max(-1.0, min(1.0, 1.41 * {gain}))"),
     )
 
 
 def _length_bounds(ctx: FormContext) -> tuple[Expr | float, Expr | float]:
-    if not ctx.has(_READOUT):
-        return _LENGTH_FALLBACK
-    return Expr(f"0.25 * {_READOUT}.ro_length"), Expr(f"4 * {_READOUT}.ro_length")
+    if not ctx.has("$resonator.module.readout"):
+        return (0.5, 5.0)
+    length = "$resonator.module.readout.ro_length"
+    return Expr(f"0.25 * {length}"), Expr(f"4 * {length}")
 
 
 def _freq_bounds(ctx: FormContext) -> tuple[Expr, Expr]:
-    center = f"{_READOUT}.freq" if ctx.has(_READOUT) else "$resonator.freq"
-    halfwidth = f"{_KAPPA_HALFWIDTH} * $resonator.kappa"
+    center = (
+        "$resonator.module.readout.freq"
+        if ctx.has("$resonator.module.readout")
+        else "$resonator.freq"
+    )
+    halfwidth = "1.0 * $resonator.kappa"
     return Expr(f"({center}) - ({halfwidth})"), Expr(f"({center}) + ({halfwidth})")
 
 
@@ -158,9 +158,10 @@ def readout_fallback_seed_metadata(
 
 def _has_nonzero_gain(ctx: FormContext) -> bool:
     parameters = ctx.parameters
-    if parameters is None or not ctx.has(_READOUT):
+    slot = "$resonator.module.readout"
+    if parameters is None or not ctx.has(slot):
         return False
-    readout = parameters.library.module_spec(parameters.library_key(_READOUT))
+    readout = parameters.library.module_spec(parameters.library_key(slot))
     if not isinstance(readout, PulseReadoutSpec):
         raise TypeError("Resonator readout slot must reference a PulseReadoutSpec")
     return readout.gain != 0
