@@ -89,7 +89,7 @@ Reason 取自例外訊息。Recipe 的 Run 等待收到 `failed` 時，以 `oper
 Report 由作者定義，runs 記每次 Run 的 tab、adapter、run_id、operation status、
 stop_requested、Save 收據與收尾錯誤。`stop_requested` 記錄停止請求，資料完整性以實際結果為準。
 非終態另帶 execution，有待答問題時另帶 pending question。
-`status(execution, detail="full")` 保留 Run 前的 `conditions`（`draft_describe(target, [])` 的回覆，`input` 無生成包裝層）、
+`status(execution, detail="full")` 保留 Run 前的 `conditions`（`draft_describe(target, [])` 的回覆）、
 各 stage 的 owner-native summary／invalid、最後明確捕捉的 writeback proposal、各次 writeback_receipts 與 error。
 Scalar、uncertainty、unit 與元素 identity 都沿 owner summary，不重算或套 reporting 宣告。
 Status 的 live_paths 會讀 GUI 當前 scope，其餘 captured detail 不重讀 GUI，也不自動存檔。

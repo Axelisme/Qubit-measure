@@ -22,7 +22,7 @@
 
 ## 選項與持久 Spec
 
-Module 選項可含 None、符合 family 的 captured keys 與可編輯的 Inline kinds。Nullable 的明確 None 預設使初始選項停用；僅僅允許 None 不會替 required 欄位填值。Raw input 用 `{"kind": "ref", "name": key}` 或 `{"kind": "inline", "module": content}`。Ref 不展開到子欄位。`ModuleRef` 用 capture 驗 key；持久 Spec 內的 `KeyRef` 保留 child key，不要求它存在於表單的 capture。兩者的名稱都只接受 literal；巢狀 `KeyRef` 不加 choices 限制。Standalone waveform 也用同一投影和 seed 流程，materialize 時從固定 capture 取 library 與 arb asset path，不必包成 Pulse。
+Module 選項可含 None、符合 family 的 captured keys 與可編輯的 Inline kinds。Nullable 的明確 None 預設使初始選項停用；僅僅允許 None 不會替 required 欄位填值。原稿存引用 `{"type": "ref", "name": key}`，或直接存 Spec 的內容，例如 `{"type": "pulse", "freq": 100}`；waveform 的標籤欄是 `style`。引用不展開到子欄位。[`ModuleRef`、`WaveformRef`](input_types.py) 直接用在 module 或 waveform 欄位時，以 capture 驗 key 並提供 choices；持久 Spec 內的引用只保留 child key，不要求它存在於表單的 capture，也不加 choices。名稱都只接受 literal。Standalone waveform 也用同一投影和 seed 流程，materialize 時從固定 capture 取 library 與 arb asset path，不必包成 Pulse。
 
 [ADR-0079〈共用 inline 政策〉](../../../../docs/adr/0079-form-field-transitions.md#共用-inline-政策)定義 module 和生成 union 的 raw 繼承。同型依生成後可編輯的型別判定，移除 `QickParam` 後逐層比對，不依 raw 值有效性或本次生成的 class identity。多一個 None 就不同型；即使內層相同，`list[Axis]` 也不繼承到 `list[Axis] | None`。缺值和無效原稿都照搬，不求值、不修補。從 ref 切換讀固定 Spec，inline 切換不重讀來源。Gauss 換 FlatTop 可保留 `length`，但 `raise_waveform` 用目標初值，不把原波形塞進去。普通切換與 `to_inline` 不等同。後者是明確複製固定 Spec 的指令，保留 child key；在已 inline 的 owner 入口是 no-op。來源失敗不安裝草稿。Copy 或 `input_from_spec` 不帶 module metadata；保留 ref 時仍 materialize 含 metadata 的來源。條目編輯器在表單外保存 metadata，見 [Session〈結構〉](../session/README.md#結構)。
 
@@ -34,19 +34,19 @@ Module 選項可含 None、符合 family 的 captured keys 與可編輯的 Inlin
 
 先 `Form.bind_templates(catalog, adapter=...)` 才能解析作者樹的 Template／Slot。目錄與 placeholder 政策見 [ADR-0073〈持久範本目錄〉](../../../../docs/adr/0073-measure-form-derivation.md#持久範本目錄)。綁定時檢查語法、family 和 seed 路徑，建立 input 才展開 placeholder 並拒絕缺 bindings。`module_form` caller 也能直接呼叫 [`template_input`](form.py) 並提供 catalog 和 env，回傳 input 已帶該範本的 model；換範本就建新 state。
 
-`Template.set` 和 `Slot.set` 寫原 Spec 欄位名，不含生成 wrapper。`Slot.set` 只作用於 `copy=True`。覆寫若穿過 child key，只複製路徑經過的 Spec，其餘 key 保留。缺 child、family 不合或來源故障照常報錯，不改 library。選用 Slot 或 Template 由 `make_form(ctx)` 的作者決定，不自動複製。Model-list seed 用原欄位名按位置填值；某位置的 Expr 求值失敗不使用該欄的靜態預設，不影響其他位置的初值。錯誤路徑保留 list index。範本不接受 seed module metadata。
+`Template.set` 和 `Slot.set` 寫原 Spec 欄位名。`Slot.set` 只作用於 `copy=True`。覆寫若穿過 child key，只複製路徑經過的 Spec，其餘 key 保留。缺 child、family 不合或來源故障照常報錯，不改 library。選用 Slot 或 Template 由 `make_form(ctx)` 的作者決定，不自動複製。Model-list seed 用原欄位名按位置填值；某位置的 Expr 求值失敗不使用該欄的靜態預設，不影響其他位置的初值。錯誤路徑保留 list index。範本不接受 seed module metadata。
 
 ## Hidden 填入值
 
 [ADR-0073〈Form 的形狀與初值〉](../../../../docs/adr/0073-measure-form-derivation.md#form-的形狀與初值)定義哪些欄位可隱藏。`Hidden(value)` 提供明確 literal，仍驗型別、範圍與交叉欄位。普通 core tree 由 `to_cfg` 供這個值；module 將 literal 當生成欄位的初值及預設，不因此新增唯讀。普通 core 欄位的 `Hidden()` 可省略有 default 的值，必填且無 default 則拒絕。Module seed 必須明填值，`Hidden(None)` 不是省略。
 
-例如 `Template("readout", bindings={"resonator": "$resonator"}, set={"freq": Hidden(0.0)})` 用於 Run 確定覆寫 `freq` 的表單。巢狀路徑寫 `waveform.length`，不含 `module`。未複製的 Slot ref 仍取完整 Spec，不套覆寫；該欄位的 inline 選項共用隱藏政策。生成器不從 sweep 推論要隱藏哪欄。例如 [Bath reset frequency/gain 表單](../../../../zcu_lab/v2/twotone/reset/bath/freq_gain/form.py) 只隱藏 `cavity_tone_cfg.freq`／`gain`，不隱藏 `pi2_cfg.phase`。
+例如 `Template("readout", bindings={"resonator": "$resonator"}, set={"freq": Hidden(0.0)})` 用於 Run 確定覆寫 `freq` 的表單。巢狀路徑寫 `waveform.length`。未複製的 Slot ref 仍取完整 Spec，不套覆寫；該欄位的 inline 選項共用隱藏政策。生成器不從 sweep 推論要隱藏哪欄。例如 [Bath reset frequency/gain 表單](../../../../zcu_lab/v2/twotone/reset/bath/freq_gain/form.py) 只隱藏 `cavity_tone_cfg.freq`／`gain`，不隱藏 `pi2_cfg.phase`。
 
 ## 固定元素宣告
 
 [ADR-0079〈固定具名元素與參與清單〉](../../../../docs/adr/0079-form-field-transitions.md#固定具名元素與參與清單)定義原始索引和身份的分界。將 [`FixedElements`](fixed_elements.py) 傳入生成器的 `fixed_elements` 或手寫 `FixedElementsForm` 的同名宣告。具名模式固定有序名稱；重複名稱、增刪、重排或改名不能當普通 mutation 裝入。Participants 由一般驗證檢查非空、唯一且原始索引有效；不重填其他 tone。還原以存檔形狀為基準，不與新 capture 比名稱。Reset 才重新捕捉。`identify` 用原始 index 找身份，不查 participants。Logical observation 帶同一份 input 的 `ElementIdentity`，供 Run capture 保留該次名稱。
 
-只傳 `list_path` 時使用固定槽位模式。它只固定目前 active inline list 的長度，允許改 label、換等長資料和 ref／inline 切換，不提供 ElementIdentity。可用 `("modules", "readout", "module", "tones")` 這類 canonical path 進入 wrapper。需要 picker label 時另宣告 `element_label`；真正唯讀仍由 [Form Core](../form/README.md#描述一層欄位)檢查。
+只傳 `list_path` 時使用固定槽位模式。它只固定目前 active inline list 的長度，允許改 label、換等長資料和 ref／inline 切換，不提供 ElementIdentity。路徑和編輯時相同，例如 `("modules", "readout", "tones")`。需要 picker label 時另宣告 `element_label`；真正唯讀仍由 [Form Core](../form/README.md#描述一層欄位)檢查。
 
 ### Native model lists
 
@@ -70,15 +70,15 @@ Log→List 帶實際清單，List→Log 填最大值和清單長度，不自動�
 
 ## Logical 操作
 
-Logical path 只略過 `ModuleSelector` 宣告的 wrapper；這份 metadata 記錄 inline/ref families 與 module/waveform namespace，不持有 env。Logical path 不略過真的名叫 `module` 的欄位，也不重編 list index。從本 package 匯入 `KeyRef`、`ModuleRef`、`ModuleInline`、`ModuleInput`。所有入口都由 `zcu_tools.gui.form_adapter` 匯出，接收固定 env；`Form` 的同名方法另檢查 input 所屬的 model。Agent 工具名稱見 [ADR-0075〈Agent 草稿工具〉](../../../../docs/adr/0075-agent-interface-layers.md#agent-草稿工具)；[路徑與編輯操作的例子](../../../../docs/discussions/2026-12-15-agent-draft-tools.md#路徑與編輯操作)並列 canonical、logical 和持久 Spec 路徑。
+欄位的地址就是原稿裡的路徑，例如 `("drive", "waveform", "length")`；list 用原始 index。原稿、Qt、agent 和 recipe 用同一個地址，不另外翻譯，見 [ADR-0079〈一個欄位一個地址〉](../../../../docs/adr/0079-form-field-transitions.md#一個欄位一個地址)。所有入口都由 `zcu_tools.gui.form_adapter` 匯出，收 `FormInput` 或 `FormState`，生成和手寫的表單都能用。Agent 工具名稱見 [ADR-0075〈Agent 草稿工具〉](../../../../docs/adr/0075-agent-interface-layers.md#agent-草稿工具)。
 
 | 操作 | 找什麼 |
 | --- | --- |
-| [`read_logical_field`](_logical.py) | 讀一層欄位、來源和錯誤。Observation 的 `readonly` 表示穿過 ref；宣告唯讀另見 description。可描述缺來源的 ref，但讀其後代要有固定 Spec。 |
-| [`logical_paths`、`logical_errors`](_logical.py) | 只翻譯既有 canonical 路徑。可略過 wrapper tag 的葉值，tag 的錯誤仍指向 selector。 |
-| [`authored_view`](_logical.py) | 去包裝的原稿 JSON：ref 是 key，inline 含 Spec tag，保留 expression。路徑遇缺值停在缺席處，穿過 ref 則在 key 停下，不把後代錯誤改指祖先。 |
-| [`prepare_logical_edits`、`prepare_logical_selection`、`prepare_logical_command`](_logical.py) | 純寫值批次用呼叫開始時的結構解所有不重疊路徑。單次 select 收精確 GUI 選項文字、library key 或可停用欄位的 None；command 用宣告名。 |
-| [`apply_ops`](_draft_ops.py) | 對一份 `FormState` 依序執行 write／select／command，每筆看見上一筆結果。生成 selector 及含它的容器不可用普通值替換；ref 後代先轉 inline。停在第一筆被拒的操作：前面的留在草稿，錯誤帶 `ops[i]`、請求路徑和前後筆數。一般 invalid 值留在草稿，不算拒絕。整份清單只安裝一次；回傳值只說草稿有沒有變，不表示有效。 |
+| [`read_field`](_reading.py) | 讀一個欄位和下一層的描述、值、來源與錯誤。路徑穿過引用時，改讀固定來源裡的 Spec，結果標 `readonly`；宣告唯讀另見 description。缺來源的引用本身仍可描述，它的後代讀不到。 |
+| [`view`](_reading.py) | 整份草稿給人看的樣子：原稿、求值結果和錯誤，共用同一組地址。引用讀成 key 字串，expression 保留原文。不求值，由呼叫端傳入 `preview`。 |
+| [`shown_errors`](_reading.py) | 引用的 key 有錯時，將錯誤標在引用所在的欄位；其餘路徑不變。 |
+| [`apply_ops`](_draft_ops.py) | 對一份 `FormState` 依序執行 write／select／command，每筆看見上一筆結果。Select 收精確 GUI 選項文字、library key 或可停用欄位的 None。生成 selector 及含它的容器不可用普通值替換；ref 後代先轉 inline。停在第一筆被拒的操作：前面的留在草稿，錯誤帶 `ops[i]`、請求路徑和前後筆數。一般 invalid 值留在草稿，不算拒絕。整份清單只安裝一次；回傳值只說草稿有沒有變，不表示有效。 |
+| [`prepare_command`](_draft_ops.py) | 算出一個命令的結果但不安裝。欄位已是 inline 時，`to_inline` 傳回原稿。 |
 
 Caller 在自己的 guard 內呼叫，用 `on_change` 通知宿主的訂閱者；adapter 不取得控制權。[ADR-0079〈值寫入與選項切換〉](../../../../docs/adr/0079-form-field-transitions.md#值寫入與選項切換)說明單次操作與清單被拒時草稿如何保留，以及普通 write 的限制。
 

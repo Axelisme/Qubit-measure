@@ -22,7 +22,7 @@ Recipe 選來源、設定 GUI tab，並決定 Run、Analyze 和寫回問答的�
 | --- | --- |
 | `session.open_tab(adapter, reuse=...)` | 開 tab 並 Reset，來源是作用中的參數、library 與 alias 表。重用須是同 adapter 的 idle tab。 |
 | `tab.read_parameter`、`session.device_unit` | 讀 tab 固定參數、讀裝置快取單位；不刷新硬體。 |
-| `tab.read`、`tab.set` | 當前 Form 欄位用 dotted path，例如 `tones.2.drive.gain`。索引屬於完整清單，module 和 sweep 欄位不加外層包裝。Set 不切換引用或轉換單位。 |
+| `tab.read`、`tab.set` | 當前 Form 欄位用 dotted path，例如 `tones.2.drive.gain`。索引屬於完整清單。Set 不切換引用或轉換單位。 |
 | `tab.select`、`tab.command` | Select 用精確 option label 或 captured key。Inline 選項是 `Inline` 或 `Inline: <kind>`，以 owner 實際提供的為準；nullable selector 用 null 關閉。改 scalar 前先 command `to_inline`，複製當前來源與 waveform family；已 inline 不改值，所有 scalar 都省略則不切來源。來源壞了不換 fallback。 |
 | `tab.apply_overrides`、`tab.check_ready` | 先 set 實驗值，再套 overrides，最後驗整份 cfg。覆寫逐筆執行，失敗不回滾；check 不 Run 或刷新來源，缺參時列出路徑與原因。 |
 | `await tab.run()`、`await tab.analyze(..., result=...)` | 先取得 Run，再分析。匯入分析 owner 的具名 summary 供驗證；不要另造鏡像型別。`updates` 略過 KEEP，null 原樣交分析 owner。 |

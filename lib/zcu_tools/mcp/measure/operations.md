@@ -156,7 +156,7 @@ Raw RPC 不做 MCP 的結果聚合或 PNG 解碼。裝置 setup 的接續流程�
 普通字串是 literal，表達式用 `{"expr": "text"}`，complex 用可逆 `__complex__` tag。部分更新 range 時只寫要改的葉欄位。
 
 草稿取自 GUI 已接受的內容，不含 Qt 還沒接受的文字。
-Refresh 和 Reset 依 GUI 規則先同步讀取已連線儀器。先結束正在占用硬體的操作；讀取失敗時，先處理訊息指名的儀器再重試。錯誤的 `reason`、無包裝 input 及 logical values／errors 見 [Measure RPC〈Source refresh〉](../../gui/app/measure/remote/README.md#source-refresh)。
+Refresh 和 Reset 依 GUI 規則先同步讀取已連線儀器。先結束正在占用硬體的操作；讀取失敗時，先處理訊息指名的儀器再重試。錯誤的 `reason` 和回覆的 input、values、errors 見 [Measure RPC〈Source refresh〉](../../gui/app/measure/remote/README.md#source-refresh)。
 
 Open 與明確 Reset 各捕捉來源一次；Open 不做同步讀取。Recipe 建立或重用 tab 後都先 Reset 再編輯，Reset 失敗就不進到編輯。
 Parameter read、cfg、edit 與 Run 沿用 capture，直到下一次明確 Refresh／Reset。
@@ -193,7 +193,7 @@ Recipe 的欄位操作見[讀寫草稿](recipe-authoring.md#讀寫草稿)，傳�
 Workflow target 是 `{"kind":"workflow","tab_id":"workflow-1","form":"plan"}`，
 `form` 也可選 `"tunables"`。Apply 與 `draft_edit` 使用同一套 ops。
 每筆是 `{path, value}`、`{path, select}` 或 `{path, command}`。
-路徑是欄位名與原始清單索引，不含生成的包裝層。
+路徑是欄位名與原始清單索引。
 例如先用 `{"path":["readout"],"command":"to_inline"}` 複製固定來源的引用，
 再用 `{"path":["readout","freq"],"value":6000}` 修改 inline 欄位。
 MCP 不計算 defaults，也不另建 Engine、run registry 或 holder 規則。
@@ -285,7 +285,7 @@ Standalone 分析的當次回覆可附記憶體中的 MCP image content。Standa
 用 `draft_read`、`draft_describe` 或 `draft_edit` 讀寫尚未提交的候選。指定
 `target={"kind":"writeback","tab_id":"t3","pane":"analysis","id":"ml-1"}`。
 Pane 可為 `analysis` 或 `post_analysis`，ID 取自該 pane 的 preview。
-Module 用不含表單包裝層的 Spec 路徑，例如 `["waveform","length"]`。
+Module 用 Spec 路徑，例如 `["waveform","length"]`。
 參數的唯一路徑是 `[]`，只接收 `value`。Record 與 arb 資產只能讀。
 同次提交候選和覆寫時，`tab.writeback_write` 與 `tab.writeback_accept` 的 module `edits` 也接收 `draft_edit` 的 `{path,value}`、`{path,select}` 或 `{path,command}` 操作。目的地參照不變。
 參數、Library 與 aliases 的日常操作依上方「Point 檔案讀寫」直接讀檔、編輯並 reload。

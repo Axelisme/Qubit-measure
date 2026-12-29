@@ -47,6 +47,12 @@ Converter 或 command 可用唯讀快照只求值需要的欄位，不要求整�
 
 **依據。** 使用者 2026-12-29 裁定。缺一個值或寫了 expression，不該擋住切換，也不該讓其他算得出的值消失。後端只留一種切換操作，前端直接列出選項，不為 Sweep 另寫顯示邏輯。這取代使用者 2026-10-29 的裁定：普通切換只換算 direct 數字，另設會求值、失敗就保留原稿的 Sweep command。
 
+### 一個欄位一個地址
+
+**規則。** 生成的 module 或 waveform 欄位直接存引用或 Spec 內容，不另包一層：引用是 `{type: ref, name}`，waveform 用 `style`；inline 是帶自身標籤的 Spec。欄位在原稿裡的路徑，就是 Qt、agent、recipe 和錯誤訊息使用的地址。讀草稿只經 `gui.form_adapter` 的 `read_field` 和 `view`，宿主不自行翻譯路徑。引用對外仍讀成 key 字串，也只有這一處和原稿形狀不同。
+
+**依據。** 使用者 2026-12-29 裁定。原本的 `{kind: inline, module: ...}` 使同一欄有兩個地址，每個宿主都要翻譯，獨立的 waveform 引用也因此讀不到子欄位。不為舊草稿加相容轉換，使用者接受舊草稿的 module 欄位回到預設值，見[存檔格式變更歷程](../storage-format-history/2026-12-29-form-draft-shape.md)。
+
 ### 保存與還原
 
 `FormInput` 存 raw 與明確 selection overrides，不另存版本、型別 identity 或可執行 schema。還原依現行型別和形狀保留相容原稿、符合型別的 selection 及唯讀欄位的存檔值，並讓宿主回報捨棄路徑。符合型別的 ref 不會因 key 已不在選單而丟掉。一般驗證才檢查來源及執行資格。實際 codec 與還原入口見 [Form〈FormState.restore_input〉](../../lib/zcu_tools/gui/form/README.md#formstaterestore_input)；共用 caretaker 如何回報讀檔失敗見 [Session〈程序偏好與保存〉](../../lib/zcu_tools/gui/session/README.md#程序偏好與保存)。Measure 保存和讀取 tab 草稿的腳本入口見 [Measure〈Composition root〉](../../lib/zcu_tools/gui/app/measure/README.md#composition-root)。
@@ -65,7 +71,7 @@ Core 提供型別化索引及清單的描述，不擁有領域身分。生成器
 
 ### Remote 與 recipe
 
-欄位和 list 元素以 model-field path 定址，名稱供顯示及發現原始索引，不是第二種路徑。Owner 一次回傳元素目錄的索引及名稱，不由 MCP 逐項拼接或另維護名稱排序；參與次序不改原始位置。使用者 2026-10-18 裁定沿用核心索引，避免再加一套轉換。請求與回覆見 [Measure RPC〈草稿讀寫〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#草稿讀寫)。Agent 的 logical path 見 [ADR-0075〈Agent 草稿工具〉](0075-agent-interface-layers.md#agent-草稿工具)，Recipe 作者的方法見 [Recipe〈作者可呼叫的操作〉](../../zcu_lab/recipes/README.md#作者可呼叫的操作)。
+欄位和 list 元素以 model-field path 定址，名稱供顯示及發現原始索引，不是第二種路徑。Owner 一次回傳元素目錄的索引及名稱，不由 MCP 逐項拼接或另維護名稱排序；參與次序不改原始位置。使用者 2026-10-18 裁定沿用核心索引，避免再加一套轉換。請求與回覆見 [Measure RPC〈草稿讀寫〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#草稿讀寫)。Agent 的操作見 [ADR-0075〈Agent 草稿工具〉](0075-agent-interface-layers.md#agent-草稿工具)，Recipe 作者的方法見 [Recipe〈作者可呼叫的操作〉](../../zcu_lab/recipes/README.md#作者可呼叫的操作)。
 
 ### 模組分工與可執行依賴規則
 

@@ -426,7 +426,6 @@ gain units, or supply the full `sweeps` list and one shared `n`.
 Follow [Choose inputs](#choose-inputs) to edit a drive:
 1. Read the logical fields, options, and commands at `tones.<i>.drive`.
 2. In order, use `command: "to_inline"` to copy the drive, `select` to change the waveform choice, then `value` to set its fields.
-3. Do not add the YAML `module` wrapper to logical paths.
 
 Each scan point applies the corresponding
 gain to all participants before mux readout.

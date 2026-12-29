@@ -57,7 +57,7 @@ MCP 如何查控制權與接手連線，見[連線與觀察](../../../../mcp/mea
 
 ## Library creation
 
-`context.ml_list_roles` 列範本，`context.ml_render_role(role_id)` 用作用中文件 capture 回 `{kind, default_name, content, errors}`。`content` 是 library 寫檔形狀，含根和 inline 子項的 `type` 或 `style`，Slot 是 key。不完整也回已有內容；errors 用存檔路徑，如 `['waveform','length']`，不含生成的 Form wrapper。
+`context.ml_list_roles` 列範本，`context.ml_render_role(role_id)` 用作用中文件 capture 回 `{kind, default_name, content, errors}`。`content` 是 library 寫檔形狀，含根和 inline 子項的 `type` 或 `style`，Slot 是 key。不完整也回已有內容；errors 用存檔路徑，如 `['waveform','length']`。
 
 角色佔位符取同名 resolved aliases，不取 entry 名稱。缺必要 alias、未知 role 或 Slot 模組種類不相容回 `invalid_params`。Render 是 readonly，不建目錄、不寫檔或換焦點。需要補值、落檔和安裝時，見 [MCP〈Library template RPC〉](../../../../mcp/measure/operations.md#library-template-rpc)。
 
@@ -75,19 +75,19 @@ MCP 如何查控制權與接手連線，見[連線與觀察](../../../../mcp/mea
 | `workflow` | `tab_id`、`form`（`plan` 或 `tunables`）。 |
 | `writeback` | `tab_id`、`pane`（`analysis` 或 `post_analysis`）、`id`。Module 用 Spec 路徑，parameter 只收根 `[]` 的 `value`，record 和 arb 只讀。 |
 
-`draft.read` 缺 `path` 或用 `[]` 表示根，回該範圍的 `input`、`values`、`errors`；tab 的 `errors` 另含 Run 放行所用的錯誤。它不讀 Qt 尚未提交的文字。`input` 的引用投影成 library key，inline 仍帶 Spec 標籤，不含生成 wrapper。局部 `input` 要先從回覆列的路徑切掉 `path` 前綴才能索引。普通 mapping、純量清單不能以 API 讀內部鍵或位置，即使錯誤列用其位置標示驗證原因。
+`draft.read` 缺 `path` 或用 `[]` 表示根，回該範圍的 `input`、`values`、`errors`；tab 的 `errors` 另含 Run 放行所用的錯誤。它不讀 Qt 尚未提交的文字。`input` 的引用顯示成 library key，inline 是帶標籤的 Spec。局部 `input` 要先從回覆列的路徑切掉 `path` 前綴才能索引。普通 mapping、純量清單不能以 API 讀內部鍵或位置，即使錯誤列用其位置標示驗證原因。
 
-`draft.describe` 必填 `path`，回同一次觀察的 `target` 與單層 `children`，包括 `input_present`、`input`、`value`、`value_status`、局部 `errors`、`selector`、`source`、`readonly`。Model-list 的既有元素用原始 index 定址，例如 `["tones",1,"gain"]`，`input_present` 為 true；`target.elements` 列原 index、captured name 和路徑，不是 model-list 時為 null。數字字串不轉 index。`options` 的 `label` 就是 `select` 要填的名稱。`target.selector` 只說 GUI 把選項放在哪裡（`dropdown`、`menu` 或 `text`），不限制 `select`；頂層的 `selector` 則是 module 來源的狀態。唯讀狀態包含祖先引用及欄位宣告。讀取不切焦點、不重抓來源，observer 或 busy 時仍可讀。
+`draft.describe` 必填 `path`，回同一次觀察的 `target` 與單層 `children`，包括 `input_present`、`input`、`value`、`value_status`、局部 `errors`、`selector`、`source`、`readonly`。Model-list 的既有元素用原始 index 定址，例如 `["tones",1,"gain"]`，`input_present` 為 true；`target.elements` 列原 index、captured name 和路徑，不是 model-list 時為 null。數字字串不轉 index。`options` 的 `label` 就是 `select` 要填的名稱；`value` 是選中後草稿的標籤，引用另帶 `name`，例如 `{"type":"ref","name":"Q1.pi"}`。`target.selector` 只說 GUI 把選項放在哪裡（`dropdown`、`menu` 或 `text`），不限制 `select`；頂層的 `selector` 則是 module 來源的狀態。唯讀狀態包含祖先引用及欄位宣告。讀取不切焦點、不重抓來源，observer 或 busy 時仍可讀。
 
-`draft.edit` 必填 ordered `ops`；每筆帶 `path` 及 `value`、`select` 或 `command` 之一。字串內的點不拆段。生成的 module selector 用 `select`／`command`，含 selector 的容器不可用 `value` 整筆替換；普通 union 照常。遇到第一筆結構或來源拒絕就停：前面的操作留在草稿，後面的不執行，錯誤帶 `ops[i]`、請求路徑與前後筆數，`data.edit_index` 是序號。`ops` 格式不對時一筆都不執行。可表示的一般無效值仍可留在草稿。回 `{changed, errors}`。實驗 tab 的草稿有變才切 Run pane，清單中途被拒也一樣；修改 writeback 則標該項未套用。編輯需 holder 並受各 target 的 busy、lifetime 限制。實驗 tab 另驗通知重入，no-op 也先驗；成功改稿不更換 base，只發布一次。無效路徑回 `invalid_params/form_path`，`data.form_path` 保留原請求。框架 logical path 與 canonical path 的差異見 [Form adapter〈Logical 操作〉](../../../form_adapter/README.md#logical-操作)。
+`draft.edit` 必填 ordered `ops`；每筆帶 `path` 及 `value`、`select` 或 `command` 之一。字串內的點不拆段。生成的 module selector 用 `select`／`command`，含 selector 的容器不可用 `value` 整筆替換；普通 union 照常。遇到第一筆結構或來源拒絕就停：前面的操作留在草稿，後面的不執行，錯誤帶 `ops[i]`、請求路徑與前後筆數，`data.edit_index` 是序號。`ops` 格式不對時一筆都不執行。可表示的一般無效值仍可留在草稿。回 `{changed, errors}`。實驗 tab 的草稿有變才切 Run pane，清單中途被拒也一樣；修改 writeback 則標該項未套用。編輯需 holder 並受各 target 的 busy、lifetime 限制。實驗 tab 另驗通知重入，no-op 也先驗；成功改稿不更換 base，只發布一次。無效路徑回 `invalid_params/form_path`，`data.form_path` 保留原請求。Python 端的同一組操作見 [Form adapter〈Logical 操作〉](../../../form_adapter/README.md#logical-操作)。
 
 ## Recipe 欄位
 
-Recipe 作者怎麼用 `read`、`set`、`select`、`command`、override 和 `check_ready`，見 [Recipe〈作者可呼叫的操作〉](../../../../../../zcu_lab/recipes/README.md#作者可呼叫的操作)。這些欄位操作走 [草稿讀寫](#草稿讀寫)；Run 的 `conditions` 用根觀察，不是 canonical wrapper，逐筆 override 不是一筆 batch 交易。
+Recipe 作者怎麼用 `read`、`set`、`select`、`command`、override 和 `check_ready`，見 [Recipe〈作者可呼叫的操作〉](../../../../../../zcu_lab/recipes/README.md#作者可呼叫的操作)。這些欄位操作走 [草稿讀寫](#草稿讀寫)；Run 的 `conditions` 用根觀察，逐筆 override 不是一筆 batch 交易。
 
 ## Source refresh
 
-`tab.refresh_sources` 保留原稿；`tab.reset_cfg` 重建 defaults。兩者只收 `tab_id`，回 unwrapped `input` 及 logical `values`／`errors`。讀取、來源更新與換 alias 的規則見 [ADR-0065〈固定來源與 Form library key〉](../../../../../../docs/adr/0065-cfg-editing.md#固定來源與-form-library-key)。硬體占用和儀器讀取失敗回 `precondition_failed`，`reason` 分別是 `device_busy` 和 `device_read_failed`，`message` 與 GUI 使用同一段訊息。
+`tab.refresh_sources` 保留原稿；`tab.reset_cfg` 重建 defaults。兩者只收 `tab_id`，回 `input`、`values` 和 `errors`，形狀同 `draft.read` 的根。讀取、來源更新與換 alias 的規則見 [ADR-0065〈固定來源與 Form library key〉](../../../../../../docs/adr/0065-cfg-editing.md#固定來源與-form-library-key)。硬體占用和儀器讀取失敗回 `precondition_failed`，`reason` 分別是 `device_busy` 和 `device_read_failed`，`message` 與 GUI 使用同一段訊息。
 
 ## Startup scripts
 

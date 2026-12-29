@@ -107,7 +107,7 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 
 **規則。** 全 repo 的 agent 草稿讀寫採同一長期規則。Agent 讀寫 Measure tab cfg、workflow plan／tunables 與單一寫回項目，用 `draft_read`、`draft_describe`、`draft_edit`。以帶 kind 的物件指定草稿，避免用一組可省略的參數猜是哪一種。草稿由 GUI 持有，不為它另做持久檔、revision 與人機寫入衝突協定。
 
-路徑及回覆的 `input` 用草稿自己的資料形狀，不曝露表單包裝層。採同一組 `value`、`select`、`command` 操作，草稿有對應機制才接受。引用用 key，inline 用 Spec，保留表達式原文供檢查。分支選擇用 select 或 command；可寫選項與格式見 Measure MCP 的 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/operations.md#tab-cfg-協定)、[Workflow tools](../../lib/zcu_tools/mcp/measure/operations.md#workflow-tools)及[分析與寫回](../../lib/zcu_tools/mcp/measure/operations.md#分析與寫回)。選項仍用 GUI 標籤或 library key，未改成資料 tag。
+路徑及回覆的 `input` 用草稿自己的資料形狀，地址規則見 [ADR-0079〈一個欄位一個地址〉](0079-form-field-transitions.md#一個欄位一個地址)。採同一組 `value`、`select`、`command` 操作，草稿有對應機制才接受。引用用 key，inline 用 Spec，保留表達式原文供檢查。分支選擇用 select 或 command；可寫選項與格式見 Measure MCP 的 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/operations.md#tab-cfg-協定)、[Workflow tools](../../lib/zcu_tools/mcp/measure/operations.md#workflow-tools)及[分析與寫回](../../lib/zcu_tools/mcp/measure/operations.md#分析與寫回)。選項仍用 GUI 標籤或 library key，未改成資料 tag。
 
 Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口。Apply 與 Accept 可帶編輯，沿用同一套 ops；其餘不帶編輯。操作清單依序執行，停在第一筆被拒的操作，前面的留在草稿，後面的不執行，錯誤指出停在哪一筆。寫回仍要全部通過才寫入目的地。GUI editor 與 lab-author Python API 不改。持久檔案與點字串例外見[〈Agent 編輯規則〉](#agent-編輯規則)。
 

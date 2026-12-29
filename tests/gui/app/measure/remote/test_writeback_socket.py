@@ -361,7 +361,7 @@ def test_module_draft_validation_and_applied_state(module_fixture):
         assert root["ok"], root
         assert root["result"]["errors"] == invalid["result"]["errors"]
 
-        legacy_path = ["waveform", "length"]
+        legacy_path = ["waveform", "module", "length"]
         rejected = call(
             sock,
             "draft.edit",
@@ -582,7 +582,7 @@ def test_writeback_submission_applies_ordered_spec_ops(module_fixture, submissio
         assert error["path"] == ["waveform", "length"]
         assert submit([{"path": error["path"], "value": 0.21}])["ok"]
 
-        path = ["waveform", "length"]
+        path = ["waveform", "module", "length"]
         rejected = submit(
             [{"path": error["path"], "value": 0.42}, {"path": path, "value": 0.42}]
         )

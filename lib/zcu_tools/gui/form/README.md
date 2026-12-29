@@ -14,7 +14,7 @@
 
 ## 描述一層欄位
 
-用 [`FormState.describe(path, env)`](model.py) 查指定欄位和下一層，根路徑是 `()`。路徑的整數是原始 model-list index，不是 picker 中的顯示順序。無效路徑報 `FormPathError`；這個 API 不求值、不寫 input、不補 defaults。[`FormFieldDescription`](description.py) 說明 `can_expand`、`branch`、`selected` 與 `selection_fixed` 的不同意義：例如 wrapper 攤平不改完整路徑，能展開也不保證有子欄。`fixed` 和 `selection_fixed` 都由宣告決定，不用當次 env 的選項數推定。每個 intrinsic tag 是一個選項；同一 model 的多個 tag 共用 branch fields，保留 JSON 型別與宣告順序。Branch 身分來自 annotation，不從動態選項推定。
+用 [`FormState.describe(path, env)`](model.py) 查指定欄位和下一層，根路徑是 `()`。路徑的整數是原始 model-list index，不是 picker 中的顯示順序。無效路徑報 `FormPathError`；這個 API 不求值、不寫 input、不補 defaults。[`FormFieldDescription`](description.py) 說明 `can_expand`、`branch`、`selected` 與 `selection_fixed` 的不同意義；能展開不保證有子欄。`fixed` 和 `selection_fixed` 都由宣告決定，不用當次 env 的選項數推定。每個 intrinsic tag 是一個選項；同一 model 的多個 tag 共用 branch fields，保留 JSON 型別與宣告順序。Branch 身分來自 annotation，不從動態選項推定。
 
 宣告 [`Display`](model.py) 提供標籤、群組和其他呈現提示。合併時用 `overlay`，不要用公開屬性的預設值重建 metadata；只有外層明示的屬性才蓋掉內層；其他類型的 metadata 不用此合併規則。`Display(selector=...)` 宣告選項放在標題旁的下拉（`"dropdown"`，預設）或標題的右鍵選單（`"menu"`）；後者的選項以可見欄位名稱命名，select 也收這個名稱。普通 model 的單值結構 tag 不顯示。唯讀由 Core 強制，不由前端決定，同值可寫，替換 parent 或批次寫入也不能變更唯讀後代。[ADR-0079〈宣告唯讀與子樹〉](../../../../docs/adr/0079-form-field-transitions.md#宣告唯讀與子樹)說明作用範圍。
 

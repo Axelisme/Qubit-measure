@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-29 | `COMMIT` | [表單草稿的 module 欄位不再多包一層](2026-12-29-form-draft-shape.md) | GUI 記住的 `measure-session.json`；tab `input` 裡的 `{"kind": "ref", ...}`、`{"kind": "inline", "module": ...}` 改成 `{"type": "ref", ...}` 和 Spec 本身 | 舊草稿照開，不轉換：module 與 waveform 欄位回預設值，其他欄位還原。 |
 | 2026-12-28 | `7407478fe` | [Reset check 分析摘要欄位改名](2026-12-27-ac-stark-reset-check-readout-classes.md#reset-check-分析摘要) | `singleshot/reset_check` 的 `analysis/*.json`；`summary.max_p_other` 沒有值時為 `null` | 舊摘要不轉檔。可載入的 Run 可重新 Analyze。 |
 | 2026-12-28 | `424d3667a` | [Heralded 條件相位與 Local Z 保存讀出類別](2026-12-28-heralded-phase-local-z-readout-classes.md) | `two_qubit/conditional_phase_heralded`、`two_qubit/local_z_heralded`；`docs/run_values/values/readout_classes` | 缺少類別清單的舊檔不轉檔，用 `7cc09a59d` 離線讀取。 |
 | 2026-12-27 | `6042ff70c` | [Heralded 條件頻譜與 RB 保存四個讀出的類別](2026-12-27-heralded-spectra-rb-readout-classes.md) | `two_qubit/conditional_spectroscopy_heralded`、`two_qubit/conditional_spectroscopy_flux_dep_heralded`、`two_qubit/rb_heralded`；`docs/run_values/values/readout_classes` | 缺少類別清單的舊檔不轉檔，用 `d74e72625` 離線讀取。 |
