@@ -9,7 +9,7 @@ import pytest
 from numpy.typing import NDArray
 from pydantic import model_validator
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import load_v4
+from zcu_tools.datafile import load
 from zcu_tools.experiment import (
     BaseResult,
     CfgUnavailableWarning,
@@ -58,7 +58,7 @@ def test_restore_retains_measurements_when_cfg_asset_was_moved(tmp_path: Path) -
     asset.rename(tmp_path / "moved.bin")
 
     with pytest.warns(CfgUnavailableWarning, match="waveform.bin") as caught:
-        restored = restore_run(load_v4(path), spec=spec)
+        restored = restore_run(load(path), spec=spec)
 
     assert restored.record.cfg is None
     assert restored.cfg_issue == str(caught[0].message)

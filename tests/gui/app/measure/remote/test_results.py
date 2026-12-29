@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from pydantic import TypeAdapter
-from zcu_tools.datafile import ContainerAttrs, ContainerV4, JsonObject, save_v4
+from zcu_tools.datafile import Container, ContainerAttrs, JsonObject, save
 from zcu_tools.gui.app.measure.adapter import SessionEnv
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
@@ -101,9 +101,9 @@ def _native_run(root: Path, entry: str, point: str, run_id: str) -> Path:
             ),
         }
     )
-    save_v4(
+    save(
         run / "data.h5",
-        ContainerV4(
+        Container(
             vars={},
             docs={
                 "metadata": _JSON.validate_python(metadata.model_dump(mode="json")),

@@ -1,4 +1,4 @@
-"""Container wire validation shared by one-shot and append I/O."""
+"""HDF5 primitives and validation for Native containers and Labber channels."""
 
 from __future__ import annotations
 
@@ -11,13 +11,11 @@ import numpy as np
 from pydantic import TypeAdapter
 
 from .container_models import (
-    Axis,
     ContainerAttrs,
     FormatError,
     JsonObject,
     JsonScalar,
     Variable,
-    VariableSchema,
 )
 from .container_references import retarget_references
 from .native_nodes import known_node
@@ -210,80 +208,3 @@ def write_array(
     if name in group:
         del group[name]
     return group.create_dataset(name, data=array, dtype=dtype)
-
-
-def write_axes(group: h5.Group, values: h5.Dataset, axes: tuple[Axis, ...]) -> None:
-    """Write axis coordinates/units and attach their scales in NumPy order.
-
-    group is the variable's axes namespace. values has no attached scales yet.
-    Both preallocated append and full-array writers use this wire rule.
-    """
-    for index, axis in enumerate(axes):
-        dataset = write_array(group, axis.name, axis.values)
-        dataset.attrs["unit"] = axis.unit
-        dataset.make_scale(axis.name)
-        values.dims[index].attach_scale(dataset)
-
-
-def write_variable(group: h5.Group, variable: Variable) -> None:
-    """Update a validated variable, retaining unchanged-shape/dtype datasets."""
-    old_values = known_node(group, "values")
-    if isinstance(old_values, h5.Dataset):
-        for dimension in old_values.dims:
-            for scale in tuple(dimension.values()):
-                dimension.detach_scale(scale)
-    values = write_array(group, "values", variable.values)
-    values.attrs["unit"] = variable.unit
-    axes = group.require_group("axes")
-    names = {axis.name for axis in variable.axes}
-    for name in tuple(axes):
-        if name not in names:
-            del axes[name]
-    write_axes(axes, values, variable.axes)
-
-
-def variable_parts(
-    group: h5.Group, *, arrays: bool
-) -> tuple[h5.Dataset, tuple[Axis, ...]]:
-    """Read local variable schema, optionally loading coordinates, never values."""
-    values = known_node(group, "values")
-    if not isinstance(values, h5.Dataset) or values.dtype.kind not in "iufc":
-        raise FormatError(f"{group.name}: missing numeric values dataset")
-    axes: list[Axis] = []
-    for index, size in enumerate(values.shape):
-        scales = list(values.dims[index].values())
-        if len(scales) != 1:
-            raise FormatError(f"{values.name}: expected one scale per dimension")
-        scale = scales[0]
-        if scale.name is None:
-            raise FormatError(f"{values.name}: unnamed axis")
-        name = scale.name.rsplit("/", 1)[-1]
-        name_segment(name)
-        if (
-            scale.file.id != group.file.id
-            or scale.shape != (size,)
-            or scale.dtype.kind not in "iufc"
-        ):
-            raise FormatError(f"{values.name}: invalid axis shape or dtype")
-        axes.append(
-            Axis(
-                name,
-                text_attr(scale, "unit"),
-                np.asarray(scale[()]) if arrays else np.empty(0, dtype=scale.dtype),
-            )
-        )
-    if len({axis.name for axis in axes}) != len(axes):
-        raise FormatError(f"{values.name}: duplicate axis names")
-    return values, tuple(axes)
-
-
-def read_variable(group: h5.Group) -> Variable:
-    """Decode a local variable group, detaching its coordinates and values."""
-    values, axes = variable_parts(group, arrays=True)
-    return Variable(np.asarray(values[()]), axes, text_attr(values, "unit"))
-
-
-def variable_schema(group: h5.Group) -> VariableSchema:
-    """Read a variable declaration without loading values or coordinates."""
-    values, axes = variable_parts(group, arrays=False)
-    return VariableSchema(values.shape, axes, values.dtype, text_attr(values, "unit"))

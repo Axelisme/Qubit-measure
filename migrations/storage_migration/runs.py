@@ -6,10 +6,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from zcu_tools.datafile import (
-    Container,
     JsonObject,
     json_values_equal,
 )
+from zcu_tools.datafile.container_models import Container
 from zcu_tools.experiment.metadata import CfgSnapshot, RunMetadata, RunSnapshot
 from zcu_tools.resources.entry import (
     ArtifactKey,

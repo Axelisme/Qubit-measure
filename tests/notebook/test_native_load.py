@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import load_labber_data, load_v4, save_v4
+from zcu_tools.datafile import load, load_labber_data, save
 from zcu_tools.device import DeviceManager
 from zcu_tools.experiment import (
     BaseResult,
@@ -112,13 +112,13 @@ def test_native_load_publishes_shared_restore_and_retains_previous_on_failure(
         path,
         spec=core.RUN_SPEC,
     )
-    stored = load_v4(path)
+    stored = load(path)
     if cfg_unavailable:
         stored = replace(
             stored,
             docs={**stored.docs, "cfg": {**stored.docs["cfg"], "values": {"gain": []}}},
         )
-        save_v4(path, stored, replace=True)
+        save(path, stored, replace=True)
 
     with pytest.raises(FileNotFoundError):
         adapter.load(tmp_path / "missing.h5")
@@ -200,7 +200,7 @@ def test_unknown_historical_evidence_loads_without_inventing_acquisition(
     assert adapter.analyze(None).result == 12.0
     with pytest.raises(ValueError, match="No acquisition evidence"):
         adapter.acquisition_for(loaded)
-    assert metadata_from_container(load_v4(path)) == metadata
+    assert metadata_from_container(load(path)) == metadata
 
 
 def test_labber_save_selects_explicit_or_latest_source_and_exact_or_unique_path(

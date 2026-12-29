@@ -4,7 +4,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from zcu_tools.datafile import Axis, Container, ContainerAttrs, Variable
+from zcu_tools.datafile import Axis, ContainerAttrs, Variable
+from zcu_tools.datafile.container_models import Container
 
 from migrations import amp_rabi_csv
 from migrations.container_v3 import save

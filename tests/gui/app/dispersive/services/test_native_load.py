@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from zcu_tools.datafile import load_v4, save_v4
+from zcu_tools.datafile import load, save
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.dispersive.services.load import LoadService
 from zcu_tools.gui.app.dispersive.state import DispersiveState, FluxoniumInputs
@@ -94,8 +94,8 @@ def test_unknown_source_device_is_named(tmp_path, native_state, snapshot):
 
 def test_invalid_metadata_is_not_treated_as_missing_snapshot(tmp_path, native_state):
     path = native_spectrum_file(tmp_path / "metadata.h5", None)
-    source = load_v4(path)
-    save_v4(
+    source = load(path)
+    save(
         path,
         replace(source, docs={"metadata": {"run_id": "invalid"}}),
         replace=True,
@@ -130,8 +130,8 @@ def test_unrecorded_native_axis_and_snapshot_units_match_documented_units(
         tmp_path / "missing-units.h5",
         {"coil": {"value": 0.002, "value_unit": "native"}},
     )
-    source = load_v4(path)
-    save_v4(
+    source = load(path)
+    save(
         path,
         replace(
             source,
@@ -179,9 +179,9 @@ def test_explicit_variable_and_reversed_axes_reach_the_shared_projection(
     tmp_path, native_state
 ):
     path = native_spectrum_file(tmp_path / "multiple.h5", {})
-    container = load_v4(path)
+    container = load(path)
     variable = container.vars["signal"]
-    save_v4(
+    save(
         path,
         replace(
             container,

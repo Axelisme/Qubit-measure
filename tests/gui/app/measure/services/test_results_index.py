@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import h5py
 import pytest
-from zcu_tools.datafile import ContainerAttrs, ContainerV4, JsonObject, save_v4
+from zcu_tools.datafile import Container, ContainerAttrs, JsonObject, save
 from zcu_tools.experiment.metadata import RunMetadata, RunSnapshot, SoftwareProvenance
 from zcu_tools.gui.app.measure.services.results_index import (
     ResultEntryBatch,
@@ -78,9 +78,9 @@ def _native(run: Path, entry: str, run_id: str, point: str) -> None:
             hostname=None,
         ),
     )
-    save_v4(
+    save(
         run / "data.h5",
-        ContainerV4(
+        Container(
             vars={},
             docs={"metadata": metadata.model_dump(mode="json"), "cfg": _CFG},
             groups={},
@@ -297,9 +297,9 @@ def test_old_metadata_and_cfg_are_browsed_without_current_experiment_schema(
     for name, metadata in samples:
         run = tmp_path / "Database" / "entry" / "runs" / name
         run.mkdir(parents=True)
-        save_v4(
+        save(
             run / "data.h5",
-            ContainerV4(
+            Container(
                 vars={},
                 docs={"metadata": metadata, "cfg": cfg},
                 groups={},
@@ -486,9 +486,7 @@ def test_missing_document_does_not_hide_the_other_from_search(
         "metadata": {"experiment": "historical/pulse"},
     }
     del docs[missing]
-    save_v4(
-        data, ContainerV4({}, docs, {}, ContainerAttrs("4.0", "synthetic", None, {}))
-    )
+    save(data, Container({}, docs, {}, ContainerAttrs("4.0", "synthetic", None, {})))
 
     index = scan_results(tmp_path)
 

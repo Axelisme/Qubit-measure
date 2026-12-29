@@ -19,15 +19,15 @@ date: 2026-10-22
 
 ## 介面
 
-**規則。** 公開接縫在 `zcu_tools.datafile`。整份讀寫使用對應版本的容器，寫到 caller 指定的路徑，不另設逐列 append writer。`validate_variable` 檢查附軸數值變數，供 Labber 與離線匯入共用。Major 4 由 `DataArray` 和容器驗證陣列的通用結構。單位換算及統計語意仍屬 experiment。入口與失敗範圍見 [datafile 讀寫及驗證介面](../../lib/zcu_tools/datafile/README.md#選擇讀寫入口)。
+**規則。** 公開接縫在 `zcu_tools.datafile`。`Container`、`load` 和 `save` 只表示 Native major 4，不提供帶版號的別名。寫入路徑由 caller 指定，不另設逐列 append writer。`validate_variable` 檢查附軸數值變數，供 Labber 與離線匯入共用。Major 4 由 `DataArray` 和容器驗證陣列的通用結構。單位換算及統計語意仍屬 experiment。入口與失敗範圍見 [datafile 讀寫及驗證介面](../../lib/zcu_tools/datafile/README.md#選擇讀寫入口)。
 
-**依據。** 使用者 2026-11-23 追認共用 Variable 結構檢查；[Native 與 Labber 驗證範圍的取捨](../discussions/2026-11-22-amp-rabi-shot-moments.md#考慮過的選項與比較)解釋為何不複製 validator。
+**依據。** 使用者 2026-11-23 追認共用 Variable 結構檢查；[Native 與 Labber 驗證範圍的取捨](../discussions/2026-11-22-amp-rabi-shot-moments.md#考慮過的選項與比較)解釋為何不複製 validator。使用者 2026-12-29 裁定，一般程式只支援一個 major，公開名稱不必再區分版本。
 
 ## 選讀單一變數
 
-**規則。** `read_variable` 共用整檔 Load 的變數解碼，只驗所選變數及必要祖先。壞 cfg 不能阻擋合法 IQ 與座標的讀取。同理，`read_doc`、`read_docs` 可只讀指定 JSON，不替 caller 驗 experiment schema。選讀不保證整檔有效。各入口的錯誤範圍見 [datafile 的選讀介面](../../lib/zcu_tools/datafile/README.md#read_docread_docsread_variable-與-inspect)。
+**規則。** `read_variable` 與 `load` 共用陣列解碼。它只讀指定的 `DataArray` 和必要祖先。壞 cfg 或損壞的座標不能阻擋合法 IQ 的讀取。`inspect` 只讀結構。光譜分析直接從完整容器選擇訊號與座標，讀檔端不組裝附軸變數。同理，`read_doc`、`read_docs` 可只讀指定 JSON，不替 caller 驗 experiment schema。選讀不保證整檔有效。各入口的錯誤範圍見 [datafile 的選讀介面](../../lib/zcu_tools/datafile/README.md#read_docread_docsread_variable-與-inspect)。
 
-**依據。** 使用者 2026-12-02 覆核[窄選讀與重用同一解碼](../discussions/2026-12-02-native-sweep-identity-and-selective-read.md)，讓離線工具只查當下需要的資料，不增一套 reader 或通用 selector。
+**依據。** 使用者 2026-12-02 覆核[窄選讀與重用同一解碼](../discussions/2026-12-02-native-sweep-identity-and-selective-read.md)，讓離線工具只查當下需要的資料，不增一套 reader 或通用 selector。使用者 2026-12-29 裁定，具名陣列是選讀單位，光譜投影歸分析端。
 
 ## 獨立性
 

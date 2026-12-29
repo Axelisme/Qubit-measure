@@ -7,7 +7,7 @@
 | 主版 | `/vars/<name>` | 讀取方式 |
 | --- | --- | --- |
 | 3 | 含 `values` 及 `axes` 的 group | 保留原檔，按下節選離線工具或歷史版本。 |
-| 4 | 明寫 `dims` 與 `unit` 的 dataset。座標可在沒有訊號時獨立存在。 | `zcu_tools.datafile.load_v4` |
+| 4 | 明寫 `dims` 與 `unit` 的 dataset。座標可在沒有訊號時獨立存在。 | `zcu_tools.datafile.load` |
 
 兩個版本的結構化文件都在 `/docs`，根屬性的表示不變。見 [major 4 的讀寫範例](../../lib/zcu_tools/datafile/README.md#native-major-4獨立具名陣列)與[主版相容規則](../adr/0080-datafile-generic-container.md#版本與相容規則)。
 

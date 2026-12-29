@@ -13,14 +13,14 @@ def test_analysis_doc_roundtrips_through_container_without_domain_decoding(
         pane="analysis", parameters={"skip": 2}, summary={"accepted": True}
     )
     path = tmp_path / "analysis.h5"
-    container = datafile.ContainerV4(
+    container = datafile.Container(
         {},
         {"analysis": document.to_doc()},
         {},
         datafile.ContainerAttrs("4.0", "synthetic", "analysis-result", {}),
     )
-    datafile.save_v4(path, container)
-    loaded = datafile.load_v4(path)
+    datafile.save(path, container)
+    loaded = datafile.load(path)
     assert loaded.docs["analysis"] == {
         "format": "zcu.analysis-result",
         "format_version": "1.0",
@@ -28,9 +28,9 @@ def test_analysis_doc_roundtrips_through_container_without_domain_decoding(
         "parameters": {"skip": 2},
         "summary": {"accepted": True},
     }
-    datafile.save_v4(
+    datafile.save(
         path,
         replace(loaded, docs={"analysis": {**loaded.docs["analysis"], "future": 7}}),
         replace=True,
     )
-    assert datafile.load_v4(path).docs["analysis"]["future"] == 7
+    assert datafile.load(path).docs["analysis"]["future"] == 7

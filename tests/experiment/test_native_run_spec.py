@@ -14,9 +14,9 @@ from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
     DataArray,
     FormatError,
+    load,
     load_labber_data,
-    load_v4,
-    save_v4,
+    save,
 )
 from zcu_tools.experiment.native_persistence import restore_run
 
@@ -91,7 +91,7 @@ def test_explicit_major_four_roundtrip_with_fully_custom_result(tmp_path: Path) 
     path = tmp_path / "arbitrary.h5"
     record = _record(spec)
     experiment.save_run(record, path, spec=spec)
-    stored = load_v4(path)
+    stored = load(path)
     assert set(stored.vars) == {"Rate"}
     assert stored.vars["Rate"].values.item() == 1250000.0
     assert stored.docs["cfg"]["schema_version"] == "5.0"
@@ -117,7 +117,7 @@ def test_unavailable_historical_cfg_does_not_discard_result(tmp_path: Path) -> N
     assert run.cfg is None
     assert run.result.rate_mhz == 1.25
     assert run.metadata["author_note"] == "keep this"
-    stored = load_v4(path)
+    stored = load(path)
     with pytest.warns(experiment.CfgUnavailableWarning, match="cfg_type"):
         restored = restore_run(
             replace(
@@ -143,7 +143,7 @@ def test_restore_and_load_reject_an_unsupported_header_before_reading_arrays(
     spec = _spec()
     path = tmp_path / "scan.h5"
     experiment.save_run(_record(spec), path, spec=spec)
-    named = load_v4(path)
+    named = load(path)
     with pytest.raises(ValueError, match="format_version"):
         restore_run(
             replace(named, attrs=replace(named.attrs, format_version="3.0")), spec=spec
@@ -162,8 +162,8 @@ def test_native_boundary_validates_manual_result_arrays_and_requires_cfg(
     path = tmp_path / "run.h5"
     record = _record(spec)
     experiment.save_run(record, path, spec=spec)
-    stored = load_v4(path)
-    save_v4(
+    stored = load(path)
+    save(
         path,
         replace(stored, vars={"Rate": DataArray(1.25, dims=(), unit="MHz")}),
         replace=True,

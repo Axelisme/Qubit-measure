@@ -6,11 +6,11 @@ from pathlib import Path
 
 import numpy as np
 from zcu_tools.datafile import (
+    Container,
     ContainerAttrs,
-    ContainerV4,
     DataArray,
     JsonObject,
-    save_v4,
+    save,
 )
 from zcu_tools.experiment.metadata import RunMetadata, RunSnapshot, SoftwareProvenance
 
@@ -42,9 +42,9 @@ def native_spectrum_file(
         ),
         device_snapshot=snapshot,
     )
-    save_v4(
+    save(
         path,
-        ContainerV4(
+        Container(
             vars={
                 "bias": DataArray(0.001 * np.arange(1, device_points + 1), unit="A"),
                 "frequency": DataArray([4000.0, 5000.0, 6000.0], unit="MHz"),

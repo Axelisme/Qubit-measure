@@ -4,9 +4,7 @@ from pathlib import Path
 
 import h5py
 
-from .container_models import Container
-from .container_v4 import load_v4
-from .data_array_nodes import variable_from_array
+from .container import Container, load
 from .labber_reader import load_labber_data
 from .models import LabberData
 
@@ -15,32 +13,13 @@ from .models import LabberData
 def read_spectrum_source(filepath: str) -> Container | LabberData:
     """Read a Native 4 spectrum or Labber log at the exact path.
 
-    A Native header requires major 4. The result is a read-only view
-    of numeric signals with explicit coordinate vectors and the original docs,
-    groups and header. No coordinates are inferred. No accessible signal raises
-    ValueError. A declared container never falls back to Labber after validation
-    failure. Unknown headers use the Labber reader; I/O errors propagate.
+    A Native header requires major 4. Return the complete container, including
+    coordinates and arrays unrelated to the spectrum. Selection and projection
+    belong to analysis. Invalid Native content raises FormatError, never a
+    fallback to Labber. Unknown headers use the Labber reader; I/O errors propagate.
     """
     with h5py.File(filepath, "r") as handle:
         native = handle.attrs.get("format") == "zcu.container"
     if not native:
         return load_labber_data(filepath)
-    stored = load_v4(Path(filepath))
-    variables = {}
-    for name, array in stored.vars.items():
-        if (
-            not array.dims
-            or array.dims == (name,)
-            or array.values.dtype.kind not in "iufc"
-        ):
-            continue
-        try:
-            variables[name] = variable_from_array(stored.vars, name)
-        except ValueError:
-            # A separate diagnostic grid need not have physical coordinates.
-            continue
-    if not variables:
-        raise ValueError(
-            f"{filepath}: no numeric signal with explicit coordinate vectors"
-        )
-    return Container(variables, stored.docs, stored.groups, stored.attrs)
+    return load(Path(filepath))

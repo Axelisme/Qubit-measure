@@ -13,7 +13,7 @@ import pytest
 from numpy.typing import NDArray
 from pydantic import TypeAdapter
 from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
-from zcu_tools.datafile import load_labber_data, load_v4
+from zcu_tools.datafile import load, load_labber_data
 from zcu_tools.device import DeviceManager, FakeDevice, FakeDeviceInfo
 from zcu_tools.experiment import RunRecord
 from zcu_tools.experiment.artifacts import AnalysisDocument
@@ -163,7 +163,7 @@ def test_saved_run_records_effective_aliases_and_reuses_them_on_resave(
     def check_outputs(paths: tuple[Path, ...]) -> None:
         native = next(path for path in paths if path.name == "data.h5")
         assert native.parent.name == stem
-        metadata = metadata_from_container(load_v4(native))
+        metadata = metadata_from_container(load(native))
         assert metadata.snapshot.roles == roles
         assert metadata.parameter_snapshot is not None
         recorded = metadata.parameter_snapshot.aliases
@@ -194,7 +194,7 @@ def test_saved_run_omits_link_to_unbound_alias_from_resolved_roles(
     saved = exp.save_run(accept_point, source=exp.run(SavingCfg()))
 
     native = next(path for path in saved.paths if path.name == "data.h5")
-    metadata = metadata_from_container(load_v4(native))
+    metadata = metadata_from_container(load(native))
     assert metadata.parameter_snapshot is not None
     assert metadata.parameter_snapshot.aliases == destination.aliases
     assert metadata.snapshot.roles == {"drive": "D1"}
@@ -242,7 +242,7 @@ def test_saved_run_keeps_its_device_snapshot_across_later_acquisitions(
     path = next(
         item.output.path for item in report.outputs if item.output.format == "data_h5"
     )
-    restored = load_v4(path)
+    restored = load(path)
     device_snapshot = metadata_from_container(restored).device_snapshot
     assert device_snapshot is not None
     assert device_snapshot["flux"]["value"] == 0.25
@@ -260,7 +260,7 @@ def test_saved_run_without_connected_devices_writes_empty_snapshot(
         for item in saved.report.outputs
         if item.output.format == "data_h5"
     )
-    assert metadata_from_container(load_v4(path)).device_snapshot == {}
+    assert metadata_from_container(load(path)).device_snapshot == {}
 
 
 def acquired_payload(ledger: RecordsLedger) -> AcquiredPayload:
@@ -348,7 +348,7 @@ def test_sigint_cooperative_acquisition_preserves_saveable_result(
         for item in saved.report.outputs
         if item.output.format == "labber"
     )
-    loaded = load_v4(native)
+    loaded = load(native)
     loaded_metadata = metadata_from_container(loaded)
     assert loaded_metadata.completion == "stopped"
     restored, _ = load_run(native, spec=core.RUN_SPEC)
@@ -443,7 +443,7 @@ def test_real_caller_writes_all_formats_and_retains_acquisition(
         for item in saved.report.outputs
         if item.output.format == "labber"
     )
-    loaded = load_v4(native)
+    loaded = load(native)
     loaded_metadata = metadata_from_container(loaded)
     assert loaded_metadata.started_at is not None
     assert datetime.fromisoformat(loaded_metadata.started_at) == acquisition.started_at
@@ -499,7 +499,7 @@ def test_global_run_saves_entry_figures_and_accepts_into_global_documents(
         if item.output.format == "data_h5"
     )
     assert native.parent.parent == entry.database_path / "runs"
-    metadata = metadata_from_container(load_v4(native))
+    metadata = metadata_from_container(load(native))
     assert metadata.snapshot.entry_name == "entry"
     assert metadata.snapshot.point is None
     assert metadata.parameter_snapshot is not None
@@ -571,7 +571,7 @@ def test_resave_rewrites_fixed_outputs_and_uses_new_labber_file(
         )
         != previous_labber
     )
-    loaded = load_v4(native)
+    loaded = load(native)
     assert (
         TypeAdapter(CfgSnapshot).validate_python(loaded.docs["cfg"]).values["gain"]
         == 2.0
@@ -655,7 +655,7 @@ def test_save_and_resave_use_host_local_labber_date(
         )
     assert labber_paths[0] != labber_paths[1]
     assert native_paths[0] == native_paths[1]
-    loaded = load_v4(native_paths[1])
+    loaded = load(native_paths[1])
     loaded_metadata = metadata_from_container(loaded)
     assert loaded_metadata.started_at is not None
     assert datetime.fromisoformat(loaded_metadata.started_at) == acquisition.started_at
@@ -815,7 +815,7 @@ def test_save_run_captures_committed_documents_of_a_point_selected_after_run(
     native = next(path for path in saved.paths if path.name == "data.h5")
     restored = exp.load(native)
     assert restored.cfg == source.cfg
-    metadata = metadata_from_container(load_v4(native))
+    metadata = metadata_from_container(load(native))
     assert metadata.snapshot.point == "other"
     assert metadata.parameter_snapshot is not None
     assert metadata.parameter_snapshot.point.value("general.description") == (
@@ -909,7 +909,7 @@ def test_ledger_append_failure_propagates_after_files_are_written(
         / "data.h5"
     )
     assert (
-        metadata_from_container(load_v4(native)).run_id
+        metadata_from_container(load(native)).run_id
         == exp.acquisition_for(source).run_id
     )
 

@@ -14,18 +14,18 @@ from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
     Container,
     ContainerAttrs,
-    ContainerV4,
     DataArray,
     DataVariable,
     JsonObject,
     LabberMetadata,
     LabberPayload,
     Variable,
+    container_models,
     encode_labber_comment,
     format_ext,
-    load_v4,
+    load,
     read_doc,
-    save_v4,
+    save,
     validate_data_arrays,
     validate_variable,
     variable_from_array,
@@ -84,7 +84,7 @@ class PreparedRunData:
     performs no I/O.
     """
 
-    container: ContainerV4
+    container: Container
     cfg: CfgSnapshot
     labber_metadata: LabberMetadata
     experiment_tag: str
@@ -108,7 +108,7 @@ class PreparedRunData:
         object.__setattr__(self, "cfg", deepcopy(self.cfg))
         object.__setattr__(self, "labber_metadata", deepcopy(self.labber_metadata))
 
-    def to_labber_container(self) -> Container:
+    def to_labber_container(self) -> container_models.Container:
         """Project prepared SI variables in order using the declaration's selection.
 
         A derived projection receives the original Result in memory units.
@@ -152,9 +152,9 @@ class PreparedRunData:
 
         Refuse existing files unless replace=True. Validation and I/O errors propagate.
         """
-        save_v4(path, self.to_container(metadata), replace=replace)
+        save(path, self.to_container(metadata), replace=replace)
 
-    def to_container(self, metadata: JsonObject) -> ContainerV4:
+    def to_container(self, metadata: JsonObject) -> Container:
         """Attach the saved record's complete metadata and cfg to the named arrays.
 
         Reject invalid cfg or metadata and mismatched tags with ValueError.
@@ -173,7 +173,7 @@ class PreparedRunData:
 
 def _project_arrays(
     arrays: Mapping[str, DataArray], selection: tuple[str, ...] | None
-) -> Container:
+) -> container_models.Container:
     variables: dict[str, Variable] = {}
     for name, array in arrays.items():
         if selection is not None and name not in selection:
@@ -184,8 +184,8 @@ def _project_arrays(
     return _labber_container(variables)
 
 
-def _labber_container(variables: Mapping[str, Variable]) -> Container:
-    return Container(
+def _labber_container(variables: Mapping[str, Variable]) -> container_models.Container:
+    return container_models.Container(
         vars=variables,
         docs={},
         groups={},
@@ -217,14 +217,14 @@ def prepare_run_data(
         raise TypeError("RunSpec requires a BaseResult")
     arrays = source.result.save()
     validate_data_arrays(arrays)
-    container_v4 = ContainerV4(
+    container = Container(
         vars=arrays,
         docs={},
         groups={},
         attrs=ContainerAttrs("4.0", "zcu_tools.experiment", "experiment-run", {}),
     )
     return _prepare_named(
-        container_v4,
+        container,
         _cfg_snapshot(source.cfg, spec.cfg_type, spec.cfg_schema_version),
         source.result,
         spec,
@@ -233,7 +233,7 @@ def prepare_run_data(
 
 
 def _prepare_named(
-    container: ContainerV4,
+    container: Container,
     cfg: CfgSnapshot,
     result: ResultT,
     spec: RunSpec[ResultT, CfgT],
@@ -252,9 +252,7 @@ def _prepare_named(
     )
 
 
-def restore_trace(
-    stored: ContainerV4, *, spec: RunSpec[ResultT, CfgT]
-) -> LabberPayload:
+def restore_trace(stored: Container, *, spec: RunSpec[ResultT, CfgT]) -> LabberPayload:
     """Project one validated trace without requiring a usable typed cfg.
 
     Use the selected or derived Labber channel in disk units, with inner-first
@@ -376,7 +374,7 @@ def load_run_with_metadata(
     RunSpec requires major 4. Metadata keys are retained; keep the original
     container to retain other documents.
     """
-    container = load_v4(source)
+    container = load(source)
     try:
         return restore_run(container, spec=spec).record
     except ValueError as error:
@@ -393,7 +391,7 @@ def _validate_metadata_doc(doc: JsonObject) -> RunMetadata:
 
 
 def device_snapshot_from_container(
-    container: Container | ContainerV4,
+    container: Container,
 ) -> dict[str, JsonObject] | None:
     """Project recorded device settings without requiring unrelated run evidence.
 
@@ -413,7 +411,7 @@ def device_snapshot_from_container(
 
 
 def metadata_content_from_container(
-    container: Container | ContainerV4,
+    container: Container,
 ) -> RunMetadataContent:
     """Detach metadata without validating fields not requested by the caller.
 
@@ -427,7 +425,7 @@ def metadata_content_from_container(
         raise ValueError(f"/docs/metadata: {error}") from error
 
 
-def metadata_from_container(container: Container | ContainerV4) -> RunMetadata:
+def metadata_from_container(container: Container) -> RunMetadata:
     """Validate and return typed historical evidence from container.docs/metadata.
 
     container is an already-read generic Container; no arrays or cfg are examined,
@@ -462,13 +460,13 @@ def read_run_metadata(path: Path) -> RunMetadata:
 
 
 def restore_run(
-    stored: ContainerV4,
+    stored: Container,
     *,
     spec: RunSpec[ResultT, CfgT],
 ) -> RestoredRun[RunRecord[CfgT, ResultT]]:
     """Restore a typed record and cfg diagnostic from an already-read container.
 
-    RunSpec validates the named arrays of ContainerV4 before handing
+    RunSpec validates the named arrays of Container before handing
     them to result_type.load(). Version or tag mismatches and malformed
     data or docs raise ValueError. An unavailable
     historical cfg warns and yields cfg=None with a diagnostic, while keeping
@@ -494,7 +492,7 @@ def restore_run(
     )
 
 
-def _check_stored_tag(stored: ContainerV4, tag: str) -> None:
+def _check_stored_tag(stored: Container, tag: str) -> None:
     recorded = metadata_content_from_container(stored).experiment
     if recorded != tag:
         raise ValueError(

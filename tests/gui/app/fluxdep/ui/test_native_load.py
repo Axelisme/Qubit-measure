@@ -9,7 +9,7 @@ from shutil import copyfile
 
 import pytest
 from qtpy.QtCore import Qt
-from zcu_tools.datafile import load_v4, save_v4
+from zcu_tools.datafile import DataArray, load, save
 from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
 from zcu_tools.gui.app.fluxdep.ui.load_dialog import (
     LoadSpectrumDialog,
@@ -118,6 +118,26 @@ def test_native_device_menu_offers_numeric_snapshot_names(native_dialog, tmp_pat
     assert driver.observe("OK").enabled
 
 
+def test_native_without_physical_coordinates_explains_disabled_load(
+    native_dialog, tmp_path
+):
+    driver, path = native_dialog
+    container = load(path)
+    save(
+        path,
+        replace(container, vars={"signal": container.vars["signal"]}),
+        replace=True,
+    )
+    driver.screenshot(tmp_path / "before-unmapped.png")
+    driver.enter_text(object_name="load.file", value=path.name, commit=False)
+    driver.press_key(Qt.Key.Key_Tab, object_name="load.file")
+    driver.screenshot(tmp_path / "unmapped.png")
+    assert not driver.observe("OK").enabled
+    error = driver.observe(object_name="native_input_error")
+    assert error.visible
+    assert "coordinate" in error.text
+
+
 def test_empty_native_axis_keeps_ok_disabled(native_dialog, tmp_path):
     driver, _ = native_dialog
     path = native_spectrum_file(tmp_path / "empty.h5", None, device_points=0)
@@ -133,9 +153,16 @@ def test_empty_native_axis_keeps_ok_disabled(native_dialog, tmp_path):
 
 def test_native_unique_preselection_and_ambiguous_manual_selection(qapp, tmp_path):
     unique = native_spectrum_file(tmp_path / "unique.h5", None)
-    container = load_v4(unique)
+    container = load(unique)
+    # A diagnostic matrix without physical coordinates is not a second spectrum.
+    diagnostic = DataArray(container.vars["signal"].values, ("row", "column"))
+    save(
+        unique,
+        replace(container, vars={**container.vars, "diagnostic": diagnostic}),
+        replace=True,
+    )
     ambiguous = tmp_path / "ambiguous.h5"
-    save_v4(
+    save(
         ambiguous,
         replace(container, vars={**container.vars, "second": container.vars["signal"]}),
     )
@@ -189,8 +216,8 @@ def test_native_unique_preselection_and_ambiguous_manual_selection(qapp, tmp_pat
 
 def test_native_axis_ambiguity_requires_explicit_choice(qapp, tmp_path):
     path = native_spectrum_file(tmp_path / "two-frequency-axes.h5", None)
-    source = load_v4(path)
-    save_v4(
+    source = load(path)
+    save(
         path,
         replace(
             source,
@@ -251,7 +278,7 @@ def mixed_runs(tmp_path, spectrum_hdf5) -> Path:
         started_at="2026-12-15T12:00:00+00:00",
     )
     native_spectrum_file(group / "b-two.H5", None, experiment="synthetic/two-old")
-    save_v4(runs / "c-no-metadata.h5", replace(load_v4(other), docs={}))
+    save(runs / "c-no-metadata.h5", replace(load(other), docs={}))
     copyfile(spectrum_hdf5[0], runs / "d-labber.hdf5")
     native_spectrum_file(runs / "e-two.hdf5", None, experiment="synthetic/two-freq")
     return runs

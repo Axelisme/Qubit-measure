@@ -26,11 +26,10 @@ from zcu_tools.analysis.fluxdep.twotone.detect import (
 from zcu_tools.datafile import (
     Container,
     ContainerAttrs,
-    ContainerV4,
     DataArray,
     LabberData,
     read_spectrum_source,
-    save_v4,
+    save,
 )
 from zcu_tools.resources.fluxdep_session_file import (
     FluxdepAlignment,
@@ -53,9 +52,9 @@ def test_round_trips_native_and_labber_scans_without_their_source_files(tmp_path
     signal = np.array([[1j, 2j], [3j, 4j], [5j, 6j]])
     bias = np.array([2.0, -1.0])
     freq = np.array([6e9, 4e9, 5e9])
-    save_v4(
+    save(
         native_path,
-        ContainerV4(
+        Container(
             vars={
                 "f": DataArray(freq, unit="Hz"),
                 "bias": DataArray(bias, unit="mA"),

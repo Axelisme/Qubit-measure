@@ -12,9 +12,9 @@ from zcu_tools import datafile
 @pytest.fixture
 def source(tmp_path: Path) -> Path:
     path = tmp_path / "one.h5"
-    datafile.save_v4(
+    datafile.save(
         path,
-        datafile.ContainerV4(
+        datafile.Container(
             {
                 "iq": datafile.DataArray(
                     [1 + 2j, 3 - 4j], ("Frequency",), "V", {"channels": ["I", "Q"]}
@@ -37,7 +37,7 @@ def test_returns_one_detached_array_despite_unselected_damage(
         file.create_dataset("docs/cfg", data="not JSON")
         del file["groups"]
     with pytest.raises(datafile.FormatError):
-        datafile.load_v4(source)
+        datafile.load(source)
 
     variable = datafile.read_variable(source, "iq")
     source.unlink()

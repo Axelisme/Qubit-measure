@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from qtpy.QtWidgets import QApplication
-from zcu_tools.datafile import load_v4
+from zcu_tools.datafile import load
 from zcu_tools.experiment import RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import RunMetadataContent
@@ -146,7 +146,7 @@ def test_registered_opaque_handle_acquires_analyzes_and_hands_over_items(
     other = [item for item in report.outputs if item.key.member != "data"]
     assert len(data) == 2 and len(other) == 3
     assert all(item.status == "saved" for item in data)
-    stored = load_v4(data[0].output.path)
+    stored = load(data[0].output.path)
     assert metadata_from_container(stored).run_id == metadata.run_id
     assert metadata_from_container(stored).snapshot == metadata.snapshot
     assert all(item.status == "saved" and item.output.path.is_file() for item in other)

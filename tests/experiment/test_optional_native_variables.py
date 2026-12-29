@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from zcu_tools.datafile import load_v4
+from zcu_tools.datafile import load
 from zcu_tools.experiment import restore_run, save_run
 
 from tests.experiment._optional_variables_support import (
@@ -22,7 +22,7 @@ def test_optional_variable_round_trip_and_resave(
     source = diagnostic_record(present=present)
     path = tmp_path / "data.h5"
     save_run(source, path, spec=spec)
-    stored = load_v4(path)
+    stored = load(path)
     keys = ("Time", "data", "diagnostics") if present else ("Time", "data")
     assert set(stored.vars) == set(keys)
     restored = restore_run(stored, spec=spec)
@@ -35,7 +35,7 @@ def test_optional_variable_round_trip_and_resave(
     else:
         assert restored.record.result.diagnostics is None
     save_run(restored.record, path, spec=spec, replace=True)
-    assert set(load_v4(path).vars) == set(keys)
+    assert set(load(path).vars) == set(keys)
 
 
 @pytest.mark.parametrize(
@@ -57,7 +57,7 @@ def test_restore_rejects_missing_required_or_malformed_present_optional(
     spec = diagnostic_spec()
     path = tmp_path / "data.h5"
     save_run(diagnostic_record(present=True), path, spec=spec)
-    stored = load_v4(path)
+    stored = load(path)
     variables = dict(stored.vars)
     data = variables["diagnostics"]
     if defect == "missing":

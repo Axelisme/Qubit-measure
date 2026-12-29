@@ -18,8 +18,8 @@ def _dataset(file: h5py.File, name: str) -> h5py.Dataset:
     return node
 
 
-def _container() -> datafile.ContainerV4:
-    return datafile.ContainerV4(
+def _container() -> datafile.Container:
+    return datafile.Container(
         {}, {}, {}, datafile.ContainerAttrs("4.0", "synthetic", None, {})
     )
 
@@ -76,13 +76,13 @@ def test_namespaces_roundtrip_and_detached_groups(tmp_path: Path) -> None:
         docs={"custom": {"nested": [None, True, {"unknown": "保留"}]}},
         groups={"opaque": datafile.GroupSource(source, "/custom")},
     )
-    datafile.save_v4(path, container)
-    loaded = datafile.load_v4(path)
+    datafile.save(path, container)
+    loaded = datafile.load(path)
     path.unlink()
     source.unlink()
     rewritten = tmp_path / "rewritten.h5"
-    datafile.save_v4(rewritten, loaded)
-    actual = datafile.load_v4(rewritten)
+    datafile.save(rewritten, loaded)
+    actual = datafile.load(rewritten)
     np.testing.assert_array_equal(actual.vars["signal"].values, [1 + 2j, 3 + 4j])
     assert actual.vars["signal"].dims == ("frequency",)
     np.testing.assert_array_equal(actual.vars["frequency"].values, [2.0, 4.0])
@@ -100,14 +100,14 @@ def test_namespaces_roundtrip_and_detached_groups(tmp_path: Path) -> None:
 @pytest.mark.parametrize("namespace", ["vars", "docs", "groups"])
 def test_empty_namespaces_and_scalar(tmp_path: Path, namespace: str) -> None:
     path = tmp_path / "empty.h5"
-    datafile.save_v4(path, _container())
-    assert getattr(datafile.load_v4(path), namespace) == {}
-    datafile.save_v4(
+    datafile.save(path, _container())
+    assert getattr(datafile.load(path), namespace) == {}
+    datafile.save(
         path,
         replace(_container(), vars={"scalar": datafile.DataArray(3, dims=())}),
         replace=True,
     )
-    assert datafile.load_v4(path).vars["scalar"].values == 3
+    assert datafile.load(path).vars["scalar"].values == 3
 
 
 @pytest.mark.parametrize("name", ["", ".", "..", "a/b", "a\x00b"])
@@ -126,7 +126,7 @@ def test_invalid_names_fail_before_publication(
             container, groups={name: datafile.GroupSource(path, "/custom")}
         )
     with pytest.raises(ValueError, match="name"):
-        datafile.save_v4(path, container)
+        datafile.save(path, container)
     assert not path.exists()
 
 
@@ -135,19 +135,19 @@ def test_nonfinite_json_is_rejected_without_replacing(
     tmp_path: Path, value: float
 ) -> None:
     path = tmp_path / "valid.h5"
-    datafile.save_v4(path, replace(_container(), docs={"doc": {"value": 2}}))
+    datafile.save(path, replace(_container(), docs={"doc": {"value": 2}}))
     with pytest.raises(ValueError, match="JSON|finite"):
-        datafile.save_v4(
+        datafile.save(
             path, replace(_container(), docs={"doc": {"nested": [value]}}), replace=True
         )
-    assert datafile.load_v4(path).docs["doc"] == {"value": 2}
+    assert datafile.load(path).docs["doc"] == {"value": 2}
 
 
 def test_inspect_reports_structure_without_decoding_arrays_or_documents(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "schema.h5"
-    datafile.save_v4(
+    datafile.save(
         path,
         replace(
             _container(),
@@ -183,7 +183,7 @@ def test_inspect_rejects_invalid_dimension_layouts(
     tmp_path: Path, dims: tuple[str, ...]
 ) -> None:
     path = tmp_path / "grid.h5"
-    datafile.save_v4(
+    datafile.save(
         path,
         replace(
             _container(),
@@ -201,7 +201,7 @@ def test_inspect_rejects_invalid_dimension_layouts(
 
 def test_inspect_rejects_unsupported_dataset_dtype(tmp_path: Path) -> None:
     path = tmp_path / "compound.h5"
-    datafile.save_v4(path, _container())
+    datafile.save(path, _container())
     with h5py.File(path, "r+") as file:
         dataset = file.create_dataset("vars/point", (2,), dtype=[("x", "f8")])
         dataset.attrs["dims"] = ["point"]
@@ -215,15 +215,15 @@ def test_forward_minor_attrs_survive_load_modify_save(tmp_path: Path) -> None:
     attrs = datafile.ContainerAttrs(
         "4.7", "original", "original-kind", {"unknown": "保留", "count": 2}
     )
-    datafile.save_v4(path, replace(_container(), attrs=attrs))
-    loaded = datafile.load_v4(path)
+    datafile.save(path, replace(_container(), attrs=attrs))
+    loaded = datafile.load(path)
     assert loaded.attrs == attrs
     rewritten = tmp_path / "rewritten.h5"
-    datafile.save_v4(rewritten, replace(loaded, docs={"new": {"ok": True}}))
-    assert datafile.load_v4(rewritten).attrs == attrs
+    datafile.save(rewritten, replace(loaded, docs={"new": {"ok": True}}))
+    assert datafile.load(rewritten).attrs == attrs
     for version in ("3.0", "5.0", "4.invalid"):
         with pytest.raises(datafile.FormatError, match="version|major"):
-            datafile.save_v4(
+            datafile.save(
                 tmp_path / "invalid-version.h5",
                 replace(loaded, attrs=replace(attrs, format_version=version)),
             )
@@ -234,9 +234,9 @@ def test_future_extensions_survive_detached_edit_and_rewrite(
     tmp_path: Path, with_groups: bool
 ) -> None:
     source = tmp_path / "future.h5"
-    datafile.save_v4(
+    datafile.save(
         source,
-        datafile.ContainerV4(
+        datafile.Container(
             vars={"sample": datafile.DataArray([2])},
             docs={"note": {"value": 1}},
             groups={},
@@ -252,11 +252,11 @@ def test_future_extensions_survive_detached_edit_and_rewrite(
             group = file.create_group("groups/extension")
             group.attrs["label"] = "preserved"
             group.create_dataset("counts", data=[7, 9])
-    loaded = datafile.load_v4(source)
+    loaded = datafile.load(source)
     source.unlink()
     destination = tmp_path / "edited.h5"
-    datafile.save_v4(destination, replace(loaded, docs={"note": {"value": 2}}))
-    assert datafile.load_v4(destination).docs["note"] == {"value": 2}
+    datafile.save(destination, replace(loaded, docs={"note": {"value": 2}}))
+    assert datafile.load(destination).docs["note"] == {"value": 2}
     with h5py.File(destination, "r") as file:
         assert file.attrs["format_version"] == "4.7"
         assert file["vars/sample"].attrs.get("future_scale") == 0.5
@@ -274,7 +274,7 @@ def test_detached_rewrite_preserves_canonical_reference_targets(
 ) -> None:
     source = tmp_path / "references.h5"
     variable = datafile.DataArray([1.0, 2.0], dims=("x",), unit="V")
-    datafile.save_v4(source, replace(_container(), vars={"signal": variable}))
+    datafile.save(source, replace(_container(), vars={"signal": variable}))
     with h5py.File(source, "r+") as file:
         group = file.create_group("groups/a")
         file.create_dataset("groups/b/data", data=[7, 9])
@@ -282,11 +282,11 @@ def test_detached_rewrite_preserves_canonical_reference_targets(
         group.create_dataset(
             "references", data=[file[target].ref], dtype=h5py.ref_dtype
         )
-    loaded = datafile.load_v4(source)
+    loaded = datafile.load(source)
     source.unlink()
     destination = tmp_path / "rewritten.h5"
     changed = replace(variable, values=np.array([4.0, 8.0]))
-    datafile.save_v4(destination, replace(loaded, vars={"signal": changed}))
+    datafile.save(destination, replace(loaded, vars={"signal": changed}))
     with h5py.File(destination, "r") as file:
         canonical = file[target]
         assert file[file["groups/a"].attrs["target"]].id == canonical.id
@@ -303,7 +303,7 @@ def test_dtype_change_keeps_object_and_region_references_canonical(
         "signal": datafile.DataArray([1, 2, 3, 4], dims=("x",), unit="V"),
         "x": datafile.DataArray([0, 1, 2, 3], unit="s"),
     }
-    datafile.save_v4(source, replace(_container(), vars=arrays))
+    datafile.save(source, replace(_container(), vars=arrays))
     with h5py.File(source, "r+") as file:
         dataset = _dataset(file, target)
         group = file.create_group("groups/references")
@@ -313,14 +313,14 @@ def test_dtype_change_keeps_object_and_region_references_canonical(
         group.create_dataset(
             "regions", data=[dataset.regionref[1::2]], dtype=h5py.regionref_dtype
         )
-    loaded = datafile.load_v4(source)
+    loaded = datafile.load(source)
     source.unlink()
     changed = {
         "signal": datafile.DataArray([10.5, 20.5, 30.5, 40.5], dims=("x",), unit="mV"),
         "x": datafile.DataArray([0.5, 1.5, 2.5, 3.5], unit="s"),
     }
     destination = tmp_path / "rewritten.h5"
-    datafile.save_v4(destination, replace(loaded, vars=changed))
+    datafile.save(destination, replace(loaded, vars=changed))
     expected = [20.5, 40.5] if target == "vars/signal" else [1.5, 3.5]
     with h5py.File(destination, "r") as file:
         canonical = _dataset(file, target)
@@ -337,7 +337,7 @@ def test_dtype_change_keeps_object_and_region_references_canonical(
         ):
             assert file[region].id == canonical.id
             np.testing.assert_array_equal(canonical[region], expected)
-    restored = datafile.load_v4(destination).vars
+    restored = datafile.load(destination).vars
     assert restored["signal"].unit == "mV"
     np.testing.assert_array_equal(restored["signal"].values, changed["signal"].values)
     np.testing.assert_array_equal(restored["x"].values, changed["x"].values)
@@ -350,16 +350,16 @@ def test_opaque_group_references_remain_readable_after_rewrite(tmp_path: Path) -
         target = group.create_dataset("values", data=[7, 9])
         group.attrs["target"] = target.ref
     path = tmp_path / "container.h5"
-    datafile.save_v4(
+    datafile.save(
         path,
         replace(
             _container(),
             groups={"extension": datafile.GroupSource(source, "/extension")},
         ),
     )
-    loaded = datafile.load_v4(path)
+    loaded = datafile.load(path)
     source.unlink()
-    datafile.save_v4(path, loaded, replace=True)
+    datafile.save(path, loaded, replace=True)
     with h5py.File(path, "r") as file:
         reference = file["groups/extension"].attrs["target"]
         assert reference, "opaque group object references must survive copying"
@@ -373,21 +373,21 @@ def test_null_root_extension_roundtrips_as_json_scalar(tmp_path: Path) -> None:
         attrs=datafile.ContainerAttrs("4.0", "test", None, {"nullable": None}),
     )
     try:
-        datafile.save_v4(path, container)
+        datafile.save(path, container)
     except ValueError as error:
         pytest.fail(f"JSON null is a supported root scalar: {error}")
-    assert datafile.load_v4(path).attrs.extra == {"nullable": None}
+    assert datafile.load(path).attrs.extra == {"nullable": None}
 
 
 def test_unsupported_major_and_nonfinite_wire_json(tmp_path: Path) -> None:
     path = tmp_path / "bad.h5"
-    datafile.save_v4(path, replace(_container(), docs={"note": {}}))
+    datafile.save(path, replace(_container(), docs={"note": {}}))
     with h5py.File(path, "r+") as file:
         file.attrs["format_version"] = "5.0"
     with pytest.raises(datafile.FormatError, match="5.0"):
-        datafile.load_v4(path)
+        datafile.load(path)
     with h5py.File(path, "r+") as file:
         file.attrs["format_version"] = "4.8"
         _dataset(file, "docs/note")[()] = '{"value": NaN}'
     with pytest.raises(datafile.FormatError, match="JSON|finite"):
-        datafile.load_v4(path)
+        datafile.load(path)

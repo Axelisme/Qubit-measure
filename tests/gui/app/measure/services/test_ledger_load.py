@@ -9,7 +9,8 @@ from uuid import uuid4
 import h5py as h5
 import pytest
 from qtpy.QtWidgets import QApplication, QPushButton, QTableWidget
-from zcu_tools.datafile import ContainerAttrs, ContainerV4, load_v4, save_v4
+from zcu_tools import datafile
+from zcu_tools.datafile import Container, ContainerAttrs
 from zcu_tools.gui.app.measure.services.load import LoadDataError, LoadService
 from zcu_tools.gui.app.measure.ui.run_load_dialog import RunLoadDialog
 from zcu_tools.gui.expected_error import FailedPreconditionError
@@ -47,9 +48,9 @@ def native_file(session: NativeSaveSession, *, completion: str = "complete") -> 
         metadata = metadata.model_copy(
             update={"started_at": None, "finished_at": None, "completion": "unknown"}
         )
-    save_v4(
+    datafile.save(
         path,
-        ContainerV4(
+        Container(
             vars={},
             docs={"metadata": metadata.model_dump(mode="json")},
             groups={},
@@ -124,13 +125,13 @@ def test_query_lists_native_files_without_ledger_and_keeps_unknown_history(
 @pytest.mark.parametrize("snapshot", [{"point": "p"}, None])
 def test_listing_needs_no_provenance_or_complete_snapshot(session, snapshot):
     path = native_file(session)
-    container = load_v4(path)
+    container = datafile.load(path)
     metadata = dict(container.docs["metadata"])
     metadata.pop("provenance")
     metadata.pop("snapshot")
     if snapshot is not None:
         metadata["snapshot"] = snapshot
-    save_v4(path, replace(container, docs={"metadata": metadata}), replace=True)
+    datafile.save(path, replace(container, docs={"metadata": metadata}), replace=True)
 
     (row,) = session.control.list_saved_runs()
 

@@ -206,16 +206,32 @@ class NativeSpectrumDialog(LoadDataDialog):
         self._variable.blockSignals(True)
         self._native_container = source
         self._variable.addItem("(choose variable)", userData=None)
-        for name in source.vars:
-            self._variable.addItem(name, userData=name)
-        candidates = [
+        coordinates = {
             name
-            for name, item in source.vars.items()
-            if item.values.ndim == 2 and np.iscomplexobj(item.values)
-        ]
+            for name, array in source.vars.items()
+            if array.dims == (name,) and array.values.dtype.kind in "iuf"
+        }
+        candidates: list[str] = []
+        for name, array in source.vars.items():
+            dims = array.dims
+            if (
+                dims is not None
+                and len(set(dims)) == len(dims) == 2
+                and coordinates.issuperset(dims)
+                and np.iscomplexobj(array.values)
+            ):
+                self._variable.addItem(name, userData=name)
+                candidates.append(name)
         if len(candidates) == 1:
             self._variable.setCurrentText(candidates[0])
         self._variable.blockSignals(False)
+        if not candidates:
+            self._variable.setEnabled(False)
+            self._device_axis.setEnabled(False)
+            self._source_error = (
+                "No 2-D complex signal with two real coordinate vectors."
+            )
+            return
         self._choose_variable()
 
     def _choose_variable(self) -> None:
@@ -227,19 +243,19 @@ class NativeSpectrumDialog(LoadDataDialog):
         self._device_axis.addItem("(choose axis)", userData=None)
         name = self._variable.currentData()
         if name is not None:
-            variable = source.vars[name]
-            for axis in variable.axes:
-                self._device_axis.addItem(axis.name, userData=axis.name)
+            dims = source.vars[name].dims
+            if dims is None:
+                raise ValueError(f"Missing dimensions for spectrum {name!r}")
+            for dim in dims:
+                self._device_axis.addItem(dim, userData=dim)
             frequencies = [
-                axis
-                for axis in variable.axes
-                if axis.unit in ("Hz", "kHz", "MHz", "GHz")
+                dim
+                for dim in dims
+                if source.vars[dim].unit in ("Hz", "kHz", "MHz", "GHz")
             ]
-            if len(variable.axes) == 2 and len(frequencies) == 1:
-                device_axis = next(
-                    axis for axis in variable.axes if axis.name != frequencies[0].name
-                )
-                self._device_axis.setCurrentText(device_axis.name)
+            if len(frequencies) == 1:
+                device_axis = next(dim for dim in dims if dim != frequencies[0])
+                self._device_axis.setCurrentText(device_axis)
         self._device_axis.blockSignals(False)
         self._native_preview()
 

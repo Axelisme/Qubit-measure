@@ -7,7 +7,6 @@ import h5py
 import numpy as np
 from zcu_tools.datafile import (
     Axis,
-    Container,
     ContainerAttrs,
     GroupSource,
     LabberMetadata,
@@ -17,6 +16,7 @@ from zcu_tools.datafile import (
     load_grouped_labber_data,
     load_labber_logs,
 )
+from zcu_tools.datafile.container_models import Container
 from zcu_tools.datafile.grouped import GROUPED_VERSION_ATTR
 
 

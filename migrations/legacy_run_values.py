@@ -5,7 +5,8 @@ from dataclasses import replace
 
 import numpy as np
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import Container, Variable
+from zcu_tools.datafile import Variable
+from zcu_tools.datafile.container_models import Container
 
 from migrations.legacy_labber import LegacyAxisSchema, LegacyVariableSchema
 from migrations.native import (

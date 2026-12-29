@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 from zcu_tools.cfg_model import ConstWaveformCfg, PulseSpec
-from zcu_tools.datafile import load_v4, save_v4
+from zcu_tools.datafile import load, save
 from zcu_tools.experiment.native_persistence import metadata_from_container
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
@@ -916,7 +916,7 @@ def coupler_load_application(qapp, tmp_path: Path, point_models, point_registry_
     context.apply_aliases({"coupler": "coupler"}, point=context.current_point_label())
     path = tmp_path / "source.h5"
     write_native_file(path, tag=CapturedCouplerAdapter.experiment_tag or "", gain=0.4)
-    stored = load_v4(path)
+    stored = load(path)
     metadata = metadata_from_container(stored).model_copy(
         update={
             "snapshot": replace(
@@ -928,7 +928,7 @@ def coupler_load_application(qapp, tmp_path: Path, point_models, point_registry_
             "parameter_snapshot": capture_parameters(capture_focus(context)),
         }
     )
-    save_v4(
+    save(
         path,
         replace(
             stored, docs={**stored.docs, "metadata": metadata.model_dump(mode="json")}

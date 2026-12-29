@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import numpy as np
-from zcu_tools.datafile import load_v4
+from zcu_tools.datafile import load
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.gui.app.measure.adapter import Adapter
 
@@ -28,7 +28,7 @@ def test_adapter_restores_from_the_declaration_without_constructing_core(
 
     path = tmp_path / "data.h5"
     metadata = write_native_file(path, tag="test/saving", gain=2.0)
-    restored = definition.restore(load_v4(path))
+    restored = definition.restore(load(path))
     assert restored.cfg_issue is None
     assert restored.record.cfg == SavingCfg(gain=2.0)
     assert RunMetadataContent(restored.record.metadata).project() == metadata

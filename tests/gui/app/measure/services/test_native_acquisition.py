@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from matplotlib.figure import Figure
 from qtpy.QtWidgets import QApplication
-from zcu_tools.datafile import load_v4
+from zcu_tools.datafile import load
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import (
     RunMetadata,
@@ -363,7 +363,7 @@ def test_run_save_retains_admission_source_after_global_entry_and_alias_changes(
     assert parameters.value("$driver.rate") == 20.0
     report = services.save_control.save_data(tab_id, origin=origin)
     assert all(output.status == "saved" for output in report.outputs)
-    stored = load_v4(
+    stored = load(
         next(
             output.output.path
             for output in report.outputs
@@ -531,7 +531,7 @@ def _assert_saved_acquisition(session: NativeSaveSession, run_id: str) -> RunMet
     (data_path,) = (
         item.output.path for item in saved.outputs if item.output.path.name == "data.h5"
     )
-    stored = load_v4(data_path)
+    stored = load(data_path)
     metadata = metadata_from_container(stored)
     assert metadata.run_id == run_id
     np.testing.assert_array_equal(

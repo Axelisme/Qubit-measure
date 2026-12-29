@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from zcu_tools.datafile import load_v4
+from zcu_tools.datafile import load
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.experiment.native_persistence import metadata_content_from_container
 from zcu_tools.gui.app.measure.services.pane_commit import (
@@ -99,7 +99,7 @@ class LoadService:
         tab.cfg.require_mutation_allowed()
         logger.info("load_result: tab_id=%r data_path=%r", tab_id, data_path)
         try:
-            stored = load_v4(Path(data_path))
+            stored = load(Path(data_path))
             metadata = metadata_content_from_container(stored)
             if metadata.experiment != tab.adapter.experiment_tag:
                 raise ValueError(

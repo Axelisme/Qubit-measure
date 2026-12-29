@@ -11,7 +11,7 @@ from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
     LabberPayload,
     encode_labber_comment,
-    load_v4,
+    load,
     write_labber,
 )
 from zcu_tools.experiment.metadata import RunSnapshot
@@ -67,7 +67,7 @@ def load_trace[R, C: ConfigBase](
     inner-first axes; never re-fit, interpolate or transpose the values.
     """
     path = native_path(directory, filename)
-    stored = load_v4(path)
+    stored = load(path)
     try:
         metadata = metadata_from_container(stored)
         completion_allowed = metadata.completion == "complete" or (

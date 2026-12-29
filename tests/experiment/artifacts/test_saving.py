@@ -16,9 +16,9 @@ from zcu_tools.datafile import (
     Axis,
     DataVariable,
     Variable,
+    load,
     load_grouped_labber_data,
     load_labber_data,
-    load_v4,
 )
 from zcu_tools.experiment import (
     AnalysisDocument,
@@ -164,7 +164,7 @@ def test_all_outputs_share_content_context_and_one_saved_event(
         "point": metadata.snapshot.point,
         "roles": dict(metadata.snapshot.roles),
     }
-    loaded = load_v4(native)
+    loaded = load(native)
     assert loaded.docs["metadata"] == metadata.model_dump(mode="json")
     assert loaded.docs["cfg"]["values"] == {"dev": None, "gain": 2.0}
     events = ledger.events()
@@ -221,7 +221,7 @@ def test_grouped_artifacts_obey_declared_layout_and_preserve_native_ledger_seman
         else:
             assert labber.error and "common grid" in labber.error
             assert not labber.output.path.exists()
-        stored = load_v4(native.output.path)
+        stored = load(native.output.path)
         assert set(stored.vars) == {"Delay", "Tone", "signals", "detunes"}
         np.testing.assert_array_equal(
             stored.vars["signals"].values, source.result.signals
@@ -282,7 +282,7 @@ def test_artifact_data_projects_labber_without_losing_native_diagnostic(
     (labber,) = (item for item in report.outputs if item.output.format == "labber")
     assert native.status == "saved", native.error
     assert labber.status == "saved", labber.error
-    stored = load_v4(native.output.path)
+    stored = load(native.output.path)
     assert set(stored.vars) == {"Time", "data", "diagnostics"}
     np.testing.assert_array_equal(stored.vars["diagnostics"].values, [[2, 10], [3, 16]])
     exported = load_labber_data(str(labber.output.path))
@@ -330,7 +330,7 @@ def test_named_run_preserves_native_across_derived_grids(
     outcomes = {entry.output.format: entry for entry in report.outputs}
     native = outcomes["data_h5"]
     assert native.status == "saved", native.error
-    stored = load_v4(native.output.path)
+    stored = load(native.output.path)
     np.testing.assert_array_equal(stored.vars["Voltage"].values, [2.0, 3.0])
     assert stored.docs["metadata"] == source.metadata
     labber = outcomes["labber"]
@@ -373,7 +373,7 @@ def test_derived_grid_failure_does_not_block_native_save(tmp_path: Path) -> None
     outcomes = {entry.output.format: entry for entry in report.outputs}
     native = outcomes["data_h5"]
     assert native.status == "saved", native.error
-    assert set(load_v4(native.output.path).vars) == {"Time", "data", "diagnostics"}
+    assert set(load(native.output.path).vars) == {"Time", "data", "diagnostics"}
     labber = outcomes["labber"]
     assert labber.status == "failed"
     assert labber.error and "grid" in labber.error.lower()

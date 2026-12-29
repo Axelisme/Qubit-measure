@@ -8,7 +8,7 @@ from typing import TypeVar
 
 import numpy as np
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import Container
+from zcu_tools.datafile.container_models import Container
 from zcu_tools.experiment.metadata import CfgSnapshot, validate_cfg_snapshot
 
 from migrations.legacy_labber import LegacyAxisSchema, LegacyVariableSchema

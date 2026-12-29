@@ -9,7 +9,7 @@ from typing import Generic, Literal
 from typing_extensions import TypeVar
 
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import ContainerV4
+from zcu_tools.datafile import Container
 from zcu_tools.experiment.artifacts import AnalysisDocument, AnalysisItem, DataItem
 from zcu_tools.experiment.native_persistence import RestoredRun, restore_run
 from zcu_tools.experiment.records import RunRecord
@@ -246,7 +246,7 @@ class Adapter(
             schematic=self._guide.schematic,
         )
 
-    def restore(self, stored: ContainerV4) -> RestoredRun[RunRecord[T_Cfg, T_Result]]:
+    def restore(self, stored: Container) -> RestoredRun[RunRecord[T_Cfg, T_Result]]:
         """Restore an already-read Container with this spec, without I/O.
 
         Return the typed record and optional cfg_issue. Invalid metadata/tag,

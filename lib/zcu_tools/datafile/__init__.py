@@ -8,10 +8,17 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .comment import encode_labber_comment
-    from .container import inspect, load, read_doc, read_docs, read_variable, save
+    from .container import (
+        Container,
+        inspect,
+        load,
+        read_doc,
+        read_docs,
+        read_variable,
+        save,
+    )
     from .container_models import (
         Axis,
-        Container,
         ContainerAttrs,
         ContainerInfo,
         FormatError,
@@ -22,7 +29,6 @@ if TYPE_CHECKING:
         VariableSchema,
     )
     from .container_nodes import json_text, validate_variable
-    from .container_v4 import ContainerV4, load_v4, save_v4
     from .data_array import ArrayValues, AttrValue, DataArray
     from .data_array_nodes import validate_data_arrays, variable_from_array
     from .grouped import load_grouped_labber_data
@@ -58,9 +64,6 @@ __all__ = [
     "DataArray",
     "validate_data_arrays",
     "variable_from_array",
-    "ContainerV4",
-    "load_v4",
-    "save_v4",
     "ArrayValues",
     "AttrValue",
     "Container",
@@ -104,12 +107,9 @@ _EXPORT_MODULES = {
     "DataArray": ".data_array",
     "validate_data_arrays": ".data_array_nodes",
     "variable_from_array": ".data_array_nodes",
-    "ContainerV4": ".container_v4",
-    "load_v4": ".container_v4",
-    "save_v4": ".container_v4",
     "ArrayValues": ".data_array",
     "AttrValue": ".data_array",
-    "Container": ".container_models",
+    "Container": ".container",
     "ContainerAttrs": ".container_models",
     "ContainerInfo": ".container_models",
     "FormatError": ".container_models",

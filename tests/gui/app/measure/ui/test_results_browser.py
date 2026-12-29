@@ -9,7 +9,7 @@ import pytest
 from qtpy.QtCore import Qt
 from qtpy.QtGui import QImage, QPixmap
 from qtpy.QtWidgets import QApplication, QLabel, QTreeWidget, QWidget
-from zcu_tools.datafile import JsonObject, load_v4, save_v4
+from zcu_tools.datafile import JsonObject, load, save
 from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import ExperimentResolution, Registry
@@ -793,7 +793,7 @@ def identity_browser(
     session, ctrl, window, _tab_id = live_ui
     live_registry.register("other", SavingAdapter)
     session.save()
-    original = load_v4(session.native_data_path)
+    original = load(session.native_data_path)
     for name, experiment in (
         ("alias-run", "saving"),
         ("other-run", "other"),
@@ -804,7 +804,7 @@ def identity_browser(
         metadata = session.metadata.model_copy(update={"experiment": experiment})
         docs = dict(original.docs)
         docs["metadata"] = metadata.model_dump(mode="json")
-        save_v4(run / "data.h5", replace(original, docs=docs))
+        save(run / "data.h5", replace(original, docs=docs))
         figures = run / "figures"
         figures.mkdir()
         image = QImage(120, 100, QImage.Format.Format_RGB32)

@@ -15,13 +15,13 @@ from zcu_tools.datafile import (
     Axis as ContainerAxis,
 )
 from zcu_tools.datafile import (
-    ContainerV4,
+    Container,
     DataArray,
     DataVariable,
     LabberMetadata,
     Variable,
     load_grouped_labber_data,
-    save_v4,
+    save,
 )
 from zcu_tools.experiment import BaseResult, DataMeta, RunRecord, RunSpec, save_run
 from zcu_tools.experiment.metadata import RunSnapshot
@@ -86,7 +86,7 @@ def test_trace_requires_known_completion_but_not_known_start_time(
         update={"started_at": None, "completion": completion}
     )
     container = native_container(metadata=metadata)
-    save_v4(
+    save(
         path,
         replace(
             container,
@@ -136,7 +136,7 @@ def trace_spec() -> RunSpec[SyntheticTraceResult, ConfigBase]:
 
 
 @pytest.fixture
-def stopped_trace() -> ContainerV4:
+def stopped_trace() -> Container:
     container = native_container(
         metadata=native_metadata().model_copy(update={"completion": "stopped"})
     )
@@ -163,10 +163,10 @@ def stopped_trace() -> ContainerV4:
 def test_trace_rejects_stopped_by_default(
     tmp_path: Path,
     trace_spec: RunSpec[SyntheticTraceResult, ConfigBase],
-    stopped_trace: ContainerV4,
+    stopped_trace: Container,
 ) -> None:
     path = tmp_path / "stopped.h5"
-    save_v4(path, stopped_trace)
+    save(path, stopped_trace)
     with pytest.raises(
         ValueError, match="Expected complete test/native acquisition"
     ) as error:
@@ -181,13 +181,13 @@ def test_trace_rejects_stopped_by_default(
 def test_trace_completion_policy_preserves_raw_values_and_inner_first_axes(
     tmp_path: Path,
     trace_spec: RunSpec[SyntheticTraceResult, ConfigBase],
-    stopped_trace: ContainerV4,
+    stopped_trace: Container,
     completion: str,
     allow_stopped: bool,
 ) -> None:
     path = tmp_path / "trace.h5"
     metadata = native_metadata().model_copy(update={"completion": completion})
-    save_v4(
+    save(
         path,
         replace(
             stopped_trace,
@@ -218,13 +218,13 @@ def test_trace_completion_policy_preserves_raw_values_and_inner_first_axes(
 def test_trace_never_allows_partial_or_unknown(
     tmp_path: Path,
     trace_spec: RunSpec[SyntheticTraceResult, ConfigBase],
-    stopped_trace: ContainerV4,
+    stopped_trace: Container,
     completion: str,
     allow_stopped: bool,
 ) -> None:
     path = tmp_path / "incomplete.h5"
     metadata = native_metadata().model_copy(update={"completion": completion})
-    save_v4(
+    save(
         path,
         replace(
             stopped_trace,
@@ -250,7 +250,7 @@ def test_trace_never_allows_partial_or_unknown(
 def test_trace_completion_policy_keeps_validation_and_source_diagnostics(
     tmp_path: Path,
     trace_spec: RunSpec[SyntheticTraceResult, ConfigBase],
-    stopped_trace: ContainerV4,
+    stopped_trace: Container,
     allow_stopped: bool,
     invalid: str,
     diagnosis: str,
@@ -277,7 +277,7 @@ def test_trace_completion_policy_keeps_validation_and_source_diagnostics(
         vars=variables,
         docs={**stopped_trace.docs, "metadata": metadata.model_dump(mode="json")},
     )
-    save_v4(path, container)
+    save(path, container)
     with pytest.raises(ValueError, match=diagnosis) as error:
         load_trace(tmp_path, path.name, trace_spec, allow_stopped=allow_stopped)
     assert str(path) in str(error.value)

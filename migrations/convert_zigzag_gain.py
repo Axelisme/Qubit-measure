@@ -14,12 +14,12 @@ from numpy.typing import NDArray
 from pydantic import TypeAdapter
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
-    ContainerV4,
+    Container,
     DataArray,
     FormatError,
     JsonObject,
     Variable,
-    save_v4,
+    save,
 )
 from zcu_tools.experiment import CfgUnavailableWarning, RunSpec, restore_run
 from zcu_tools.experiment.metadata import RunMetadataContent
@@ -179,7 +179,7 @@ def _unique_sweep_axis(sweep: JsonObject) -> _SweepAxis | None:
 
 def _plan[ResultT: _GainResult, CfgT: ConfigBase](
     report: _Report, output_dir: Path, spec: RunSpec[ResultT, CfgT]
-) -> ContainerV4 | None:
+) -> Container | None:
     """Recognize by selective reads before validating the complete new Run."""
     metadata = RunMetadataContent(read_doc(report.source, "metadata"))
     report.source_tag = metadata.experiment
@@ -199,7 +199,7 @@ def _plan[ResultT: _GainResult, CfgT: ConfigBase](
     result = spec.result_type(
         times=counts, values=signal.axes[0].values, signals=signal.values.T
     )
-    output = ContainerV4(
+    output = Container(
         vars=result.save(),
         attrs=replace(stored.attrs, format_version="4.0"),
         groups={},
@@ -215,7 +215,7 @@ def _plan[ResultT: _GainResult, CfgT: ConfigBase](
 
 
 def _validate_output[ResultT: _GainResult, CfgT: ConfigBase](
-    output: ContainerV4,
+    output: Container,
     output_dir: Path,
     report: _Report,
     spec: RunSpec[ResultT, CfgT],
@@ -272,7 +272,7 @@ def _batch_has_conflicts(reports: Sequence[_Report]) -> bool:
     return conflict
 
 
-def _publish(plans: Sequence[tuple[_Report, ContainerV4]]) -> bool:
+def _publish(plans: Sequence[tuple[_Report, Container]]) -> bool:
     """Publish a preflighted batch without replacing existing files; stop on error."""
     for row, output in plans:
         destination = row.destination
@@ -280,7 +280,7 @@ def _publish(plans: Sequence[tuple[_Report, ContainerV4]]) -> bool:
             raise ValueError("publication requires a planned destination")
         try:
             destination.parent.mkdir(parents=True, exist_ok=True)
-            save_v4(destination, output)  # ADR-0063: never replace an existing file.
+            save(destination, output)  # ADR-0063: never replace an existing file.
         except (OSError, ValueError) as error:
             row.status = "failed"
             row.reason = str(error)
@@ -329,7 +329,7 @@ def _run_batch[ResultT: _GainResult, CfgT: ConfigBase](
 ) -> int:
     """Plan all specified sources, checking collisions before the first write."""
     reports: list[_Report] = []
-    plans: list[tuple[_Report, ContainerV4]] = []
+    plans: list[tuple[_Report, Container]] = []
     for source in sources:
         report = _Report(source=source)
         reports.append(report)

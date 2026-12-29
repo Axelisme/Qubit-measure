@@ -12,12 +12,12 @@ from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
     Axis,
-    Container,
     ContainerAttrs,
     JsonObject,
     Variable,
-    load_v4,
+    load,
 )
+from zcu_tools.datafile.container_models import Container
 from zcu_tools.experiment import (
     BaseResult,
     CfgUnavailableWarning,
@@ -152,7 +152,7 @@ def test_previews_then_converts_with_current_load_and_preserves_history(
         [[1 + 2j, 4 - 5j, -7 + 8j], [-3j, 6j, 9 - 10j]],
         strict=True,
     )
-    result = load_v4(destination)
+    result = load(destination)
     assert result.docs == {
         **historical.docs,
         "metadata": {**historical.docs["metadata"], "experiment": GAIN_TAG},

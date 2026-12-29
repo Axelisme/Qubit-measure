@@ -29,7 +29,7 @@ def test_read_doc_returns_one_detached_object_without_loading_vars(
     document_file: Path,
 ) -> None:
     with pytest.raises(datafile.FormatError):
-        datafile.load_v4(document_file)
+        datafile.load(document_file)
     actual = datafile.read_doc(document_file, "cfg")
     document_file.unlink()
     assert actual["values"] == {"label": "保留"}

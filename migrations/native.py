@@ -11,11 +11,11 @@ import numpy as np
 from numpy.typing import ArrayLike
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
-    Container,
     DataVariable,
     Variable,
     cast_labber_values,
 )
+from zcu_tools.datafile.container_models import Container
 from zcu_tools.datafile.container_nodes import version_minor
 from zcu_tools.experiment.metadata import RunMetadataContent, RunSnapshot
 from zcu_tools.experiment.native_persistence import RestoredRun, restore_record

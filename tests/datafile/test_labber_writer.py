@@ -9,6 +9,7 @@ import h5py
 import numpy as np
 import pytest
 from zcu_tools import datafile
+from zcu_tools.datafile import container_models
 
 
 @pytest.mark.parametrize("field", ["cfg", "snapshot"])
@@ -21,7 +22,7 @@ def test_labber_comment_rejects_nonfinite_numbers(field: str, number: float) -> 
         datafile.encode_labber_comment(cfg, snapshot=snapshot)
 
 
-def _container(*, independent: bool = False) -> datafile.Container:
+def _container(*, independent: bool = False) -> container_models.Container:
     first = datafile.Variable(
         np.array([[1 + 2j, 3 + 4j], [5 + 6j, 7 + 8j]]),
         (
@@ -39,7 +40,7 @@ def _container(*, independent: bool = False) -> datafile.Container:
         if independent
         else first
     )
-    return datafile.Container(
+    return container_models.Container(
         {"first": first, "second": second},
         {"opaque": {"arbitrary": True}},
         {},
@@ -76,7 +77,7 @@ def test_grouped_export_preserves_arrays_and_explicit_labber_metadata(
 
 def test_single_export_and_read_labber_retain_metadata(tmp_path: Path) -> None:
     original = _container()
-    container = datafile.Container(
+    container = container_models.Container(
         {"signal": original.vars["first"]}, {}, {}, original.attrs
     )
     metadata = datafile.LabberMetadata(
@@ -123,7 +124,7 @@ def test_independent_rank_three_exports_first_axis_as_named_2d_logs(
         datafile.Axis("frequency", "Hz", np.array([1e9, 2e9, 3e9, 4e9])),
     )
     original = _container(independent=True)
-    container = datafile.Container(
+    container = container_models.Container(
         {"signal": datafile.Variable(values, axes, "V"), **original.vars},
         {},
         {},
@@ -186,7 +187,7 @@ def test_independent_slice_identity_collision_raises_before_creation(
     items = [("signal", cube), ("signal_0", original.vars["first"])]
     if collision_first:
         items.reverse()
-    container = datafile.Container(dict(items), {}, {}, original.attrs)
+    container = container_models.Container(dict(items), {}, {}, original.attrs)
     path = tmp_path / "collision.hdf5"
     with pytest.raises(ValueError, match="duplicate.*signal_0|collision.*signal_0"):
         datafile.write_labber(path, container, grouped_layout="independent")
@@ -199,7 +200,7 @@ def test_independent_empty_outer_axis_raises_before_creation(tmp_path: Path) -> 
         datafile.Axis("bias", "V", np.array([0.0, 0.1])),
         datafile.Axis("frequency", "Hz", np.array([1e9, 2e9])),
     )
-    container = datafile.Container(
+    container = container_models.Container(
         {"signal": datafile.Variable(np.empty((0, 2, 2)), axes, "V")},
         {},
         {},
@@ -213,7 +214,7 @@ def test_independent_empty_outer_axis_raises_before_creation(tmp_path: Path) -> 
 
 def test_independent_rank_four_raises_before_creation(tmp_path: Path) -> None:
     axes = tuple(datafile.Axis(name, "", np.arange(2)) for name in ("a", "b", "c", "d"))
-    container = datafile.Container(
+    container = container_models.Container(
         {"signal": datafile.Variable(np.ones((2, 2, 2, 2)), axes, "V")},
         {},
         {},
@@ -246,7 +247,7 @@ def test_export_refuses_existing_path(tmp_path: Path) -> None:
 def test_export_refuses_axisless_variable_before_creation(
     tmp_path: Path, grouped_layout: Literal["common", "independent"]
 ) -> None:
-    container = datafile.Container(
+    container = container_models.Container(
         {"scalar": datafile.Variable(np.array(0.25), (), "s")},
         {},
         {},

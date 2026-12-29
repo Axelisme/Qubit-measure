@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 import pytest
-from zcu_tools.datafile import load_v4, save_v4
+from zcu_tools.datafile import load, save
 from zcu_tools.experiment.native_persistence import metadata_from_container
 from zcu_tools.gui.app.measure.services.analyze import AnalyzeService
 from zcu_tools.gui.app.measure.services.load import LoadService
@@ -88,7 +88,7 @@ def test_native_save_load_uses_captured_environment_after_source_removal(
     )
     session.save()
     saved_snapshot = metadata_from_container(
-        load_v4(session.native_data_path)
+        load(session.native_data_path)
     ).parameter_snapshot
     assert saved_snapshot is not None
     serialized_general = saved_snapshot.point.section("general")
@@ -132,13 +132,13 @@ def test_load_ignores_legacy_parameter_snapshot_names(
 ) -> None:
     session = role_load_session
     path = session.native_data_path
-    stored = load_v4(path)
+    stored = load(path)
     snapshot = stored.docs["metadata"]["parameter_snapshot"]
     assert isinstance(snapshot, dict)
     snapshot["names"] = {"source_qubit": "Q2"}
     if not has_recorded_aliases:
         del snapshot["aliases"]
-    save_v4(path, stored, replace=True)
+    save(path, stored, replace=True)
 
     LoadService(session.state).load_result("tab", str(path))
     restored = session.state.get_tab("tab").run.parameters
@@ -157,9 +157,9 @@ def test_loaded_analysis_and_post_defer_unused_device_evidence(
 ) -> None:
     session = role_load_session
     path = session.native_data_path
-    stored = load_v4(path)
+    stored = load(path)
     stored.docs["metadata"]["device_snapshot"] = "malformed-unused"
-    save_v4(path, stored, replace=True)
+    save(path, stored, replace=True)
     before = path.read_bytes()
     LoadService(session.state).load_result("tab", str(path))
     tab = session.state.get_tab("tab")

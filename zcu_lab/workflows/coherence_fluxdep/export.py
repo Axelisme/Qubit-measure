@@ -6,8 +6,8 @@ from pathlib import Path
 
 import numpy as np
 from zcu_tools.datafile import (
+    Container,
     ContainerAttrs,
-    ContainerV4,
     DataArray,
     LabberMetadata,
     LabberPayload,
@@ -177,7 +177,7 @@ def prepare_export(
     arrays["Flux"] = DataArray(fluxes, unit=plan.flux_unit)
     validate_data_arrays(arrays)
     return PreparedRunData(
-        ContainerV4(
+        Container(
             vars=arrays,
             docs={},
             groups={},

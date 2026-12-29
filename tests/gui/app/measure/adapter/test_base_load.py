@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 from qtpy.QtWidgets import QApplication
-from zcu_tools.datafile import load_v4
+from zcu_tools.datafile import load
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.app.measure.services.load import LoadService
@@ -58,7 +58,7 @@ def test_base_adapter_load_reads_native_record_and_full_history(
         session.save()
         path = session.native_data_path
 
-        restored = AnalysisSavingAdapter.restore(load_v4(path))
+        restored = AnalysisSavingAdapter.restore(load(path))
         record = restored.record
 
         assert isinstance(record, RunRecord)

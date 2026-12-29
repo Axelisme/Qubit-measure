@@ -8,7 +8,7 @@ from typing import Generic, TypeVar
 from matplotlib import style
 
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import load_v4
+from zcu_tools.datafile import load
 from zcu_tools.plotting import DEFAULT_STYLE
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 
@@ -75,7 +75,7 @@ def save_stage(
     native_path = directory / "data.h5"
     directory.mkdir(parents=True, exist_ok=True)
     native_persistence.save_run(record, native_path, spec=spec, replace=True)
-    restored = native_persistence.restore_run(load_v4(native_path), spec=spec)
+    restored = native_persistence.restore_run(load(native_path), spec=spec)
     return SaveStageResult(
         restored.record,
         native_path,

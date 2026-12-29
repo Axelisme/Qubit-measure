@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
-from zcu_tools.datafile import Container, Variable
+from zcu_tools.datafile import Variable
+from zcu_tools.datafile.container_models import Container
 
 from migrations.native import (
     GroupedAxesSpec,

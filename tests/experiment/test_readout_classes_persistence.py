@@ -9,7 +9,7 @@ import pytest
 from numpy.typing import NDArray
 from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import load_v4, save_v4
+from zcu_tools.datafile import load, save
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
@@ -97,14 +97,14 @@ def test_load_rejects_counts_without_valid_class_labels(
 ) -> None:
     path = tmp_path / "data.h5"
     save_run(record(LINEAR, CIRCLE), path, spec=SPEC)
-    stored = load_v4(path)
+    stored = load(path)
     arrays = dict(stored.vars)
     name = "Counts.First class"
     if defect == "missing":
         del arrays[name]
     else:
         arrays[name] = replace(arrays[name], values=np.array(["g", "g"]))
-    save_v4(path, replace(stored, vars=arrays), replace=True)
+    save(path, replace(stored, vars=arrays), replace=True)
     before = path.read_bytes()
     with pytest.raises(ValueError, match="Counts.First class"):
         load_run(path, spec=SPEC)

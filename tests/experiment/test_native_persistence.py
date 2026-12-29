@@ -13,11 +13,11 @@ from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
-    ContainerV4,
+    Container,
     encode_labber_comment,
+    load,
     load_labber_data,
-    load_v4,
-    save_v4,
+    save,
     write_labber,
 )
 from zcu_tools.experiment import (
@@ -96,7 +96,7 @@ def single_record() -> RunRecord[NativeCfg, SingleResult]:
     )
 
 
-def cfg_update(container: ContainerV4, **changes: object) -> ContainerV4:
+def cfg_update(container: Container, **changes: object) -> Container:
     """Return an isolated container with explicit cfg document defects."""
     docs = deepcopy(dict(container.docs))
     for key, value in changes.items():
@@ -126,7 +126,7 @@ def test_single_instance_native_round_trip_keeps_cfg_snapshot_and_memory_units(
     assert snapshot == RunMetadataContent(record.metadata).snapshot
     np.testing.assert_array_equal(loaded.result.frequency, record.result.frequency)
     np.testing.assert_allclose(loaded.result.signal, record.result.signal)
-    stored = load_v4(path)
+    stored = load(path)
     assert stored.docs["cfg"] == {
         "values": {"nested": {"count": 3}, "name": "historical"},
         "cfg_type": "NativeCfg",
@@ -159,7 +159,7 @@ def test_grouped_instance_uses_shared_native_entry_for_different_grids(
         np.testing.assert_allclose(
             getattr(loaded.result, field), getattr(result, field)
         )
-    stored = load_v4(path)
+    stored = load(path)
     assert set(stored.vars) == {"Frequency", "resonator", "Delay", "decay"}
     np.testing.assert_array_equal(stored.vars["Delay"].values, [1e-6, 2e-6, 3e-6])
 
@@ -198,9 +198,7 @@ def test_same_major_nested_unknown_cfg_is_projected_but_before_validator_sees_ra
     }
     container = cfg_update(container, values=raw, schema_version="3.9")
     path = tmp_path / "future.h5"
-    save_v4(
-        path, replace(container, attrs=replace(container.attrs, format_version="4.7"))
-    )
+    save(path, replace(container, attrs=replace(container.attrs, format_version="4.7")))
     if forbidden:
         with pytest.warns(CfgUnavailableWarning, match="before validator observed"):
             loaded = load_run_with_metadata(path, spec=SINGLE)
@@ -208,7 +206,7 @@ def test_same_major_nested_unknown_cfg_is_projected_but_before_validator_sees_ra
     else:
         loaded = load_run_with_metadata(path, spec=SINGLE)
         assert loaded.cfg == record.cfg
-    assert load_v4(path).docs["cfg"]["values"] == raw
+    assert load(path).docs["cfg"]["values"] == raw
     np.testing.assert_allclose(loaded.result.signal, record.result.signal)
 
 
@@ -226,7 +224,7 @@ def test_prepare_single_data_feeds_both_formats_with_same_cfg_and_comment(
     assert prepared.cfg.values == record.cfg.model_dump(mode="json")
     assert list(tmp_path.iterdir()) == []
     native, labber = tmp_path / "native.h5", tmp_path / "labber.h5"
-    save_v4(native, prepared.to_container(record.metadata))
+    save(native, prepared.to_container(record.metadata))
     write_labber(
         labber,
         prepared.to_labber_container(),
@@ -236,9 +234,7 @@ def test_prepare_single_data_feeds_both_formats_with_same_cfg_and_comment(
         ),
     )
     decoded = json.loads(load_labber_data(str(labber)).metadata.comment)
-    assert (
-        load_v4(native).docs["cfg"]["values"] == decoded["cfg"] == prepared.cfg.values
-    )
+    assert load(native).docs["cfg"]["values"] == decoded["cfg"] == prepared.cfg.values
     assert decoded["comment"] == comment
     record.cfg.nested.count = 99
     assert prepared.cfg.values["nested"] == {"count": 3}
@@ -347,7 +343,7 @@ def test_full_metadata_load_preserves_historical_evidence(
 
 
 @pytest.fixture
-def restorable_run() -> ContainerV4:
+def restorable_run() -> Container:
     record = single_record()
     prepared = prepare_run_data(record, spec=SINGLE, comment="historical")
     return prepared.to_container(record.metadata)
@@ -355,7 +351,7 @@ def restorable_run() -> ContainerV4:
 
 @pytest.mark.parametrize("issue", [None, "cfg_type", "schema", "nested.count"])
 def test_restore_keeps_data_and_raw_history_when_typed_cfg_is_unavailable(
-    restorable_run: ContainerV4,
+    restorable_run: Container,
     issue: str | None,
 ) -> None:
     stored, spec = restorable_run, SINGLE
@@ -392,7 +388,7 @@ def test_restore_keeps_data_and_raw_history_when_typed_cfg_is_unavailable(
     "defect", ["tag", "variable", "axis", "unit", "dtype", "shape"]
 )
 def test_restore_rejects_bad_data_before_downgrading_cfg(
-    restorable_run: ContainerV4,
+    restorable_run: Container,
     defect: str,
 ) -> None:
     stored, spec = restorable_run, SINGLE
@@ -427,13 +423,13 @@ def test_typed_load_selects_declared_variables_and_ignores_extra_variable(
 ) -> None:
     path = tmp_path / "extra.h5"
     save_run(single_record(), path, spec=SINGLE)
-    stored = load_v4(path)
+    stored = load(path)
     variables = dict(stored.vars)
     variables["extra"] = variables["resonator"]
-    save_v4(path, replace(stored, vars=variables), replace=True)
+    save(path, replace(stored, vars=variables), replace=True)
     loaded, _ = load_run(path, spec=SINGLE)
     np.testing.assert_allclose(loaded.result.signal, single_record().result.signal)
-    save_v4(
+    save(
         path,
         replace(
             stored,
@@ -453,7 +449,7 @@ class UnexpectedValidatorCfg(ConfigBase):
 
 
 def test_result_rejection_precedes_typed_cfg_validation(
-    restorable_run: ContainerV4,
+    restorable_run: Container,
 ) -> None:
     stored = cfg_update(restorable_run, cfg_type="UnexpectedValidatorCfg")
     spec = RunSpec(
@@ -472,7 +468,7 @@ def test_result_rejection_precedes_typed_cfg_validation(
 @pytest.mark.parametrize("issue", ["cfg_type", "schema", "nested.count"])
 def test_native_wrappers_share_cfg_fallback_and_keep_history(
     tmp_path: Path,
-    restorable_run: ContainerV4,
+    restorable_run: Container,
     issue: str,
 ) -> None:
     stored, spec = restorable_run, SINGLE
@@ -483,7 +479,7 @@ def test_native_wrappers_share_cfg_fallback_and_keep_history(
     else:
         stored = cfg_update(stored, values={"nested": {"count": "bad"}})
     path = tmp_path / "history.h5"
-    save_v4(path, stored)
+    save(path, stored)
     with pytest.warns(CfgUnavailableWarning, match=issue):
         record = load_run_with_metadata(path, spec=spec)
     with pytest.warns(CfgUnavailableWarning, match=issue):
@@ -500,11 +496,11 @@ def test_native_wrappers_share_cfg_fallback_and_keep_history(
     assert record.cfg is old_record.cfg is None
     np.testing.assert_allclose(record.result.signal, [2 + 3j, 4 - 5j])
     np.testing.assert_array_equal(record.result.signal, old_record.result.signal)
-    assert load_v4(path).docs == stored.docs
+    assert load(path).docs == stored.docs
 
 
 def test_restore_run_returns_the_record_and_cfg_diagnostic(
-    restorable_run: ContainerV4,
+    restorable_run: Container,
 ) -> None:
     stored, spec = restorable_run, SINGLE
 
@@ -525,7 +521,7 @@ def test_native_load_rejects_malformed_cfg_instead_of_falling_back(
 ) -> None:
     path = tmp_path / "malformed.h5"
     save_run(single_record(), path, spec=SINGLE)
-    stored = load_v4(path)
+    stored = load(path)
     docs = deepcopy(dict(stored.docs))
     if defect == "missing":
         del docs["cfg"]
@@ -533,7 +529,7 @@ def test_native_load_rejects_malformed_cfg_instead_of_falling_back(
         docs["cfg"]["values"] = []
     else:
         docs["cfg"]["schema_version"] = "invalid"
-    save_v4(path, replace(stored, docs=docs), replace=True)
+    save(path, replace(stored, docs=docs), replace=True)
     with pytest.raises(ValueError, match="cfg") as caught:
         load_run(path, spec=SINGLE)
     assert str(path) in str(caught.value)

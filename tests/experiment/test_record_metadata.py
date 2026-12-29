@@ -15,7 +15,7 @@ import zcu_tools.experiment as experiment
 from numpy.typing import NDArray
 from pydantic import JsonValue, TypeAdapter
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import JsonObject, load_v4, save_v4
+from zcu_tools.datafile import JsonObject, load, save
 from zcu_tools.experiment import metadata as metadata_owner
 from zcu_tools.experiment.native_persistence import read_run_metadata
 
@@ -232,7 +232,7 @@ def test_native_round_trip_keeps_record_metadata_and_container_docs(
     )
     path = tmp_path / "run.h5"
     experiment.save_run(record, path, spec=declaration())
-    container = load_v4(path)
+    container = load(path)
     assert container.docs["cfg"] == {
         "values": {},
         "cfg_type": "ConfigBase",
@@ -264,12 +264,12 @@ def test_native_load_ignores_retired_metadata_without_rewriting(
     )
     path = tmp_path / "shot-time.h5"
     experiment.save_run(record, path, spec=declaration())
-    container = load_v4(path)
+    container = load(path)
     document = container.docs["metadata"]
     document["acquisitions"] = TypeAdapter(JsonObject).validate_python(
         {"value": legacy_value}
     )["value"]
-    save_v4(
+    save(
         path,
         replace(container, docs={**container.docs, "metadata": document}),
         replace=True,
@@ -281,7 +281,7 @@ def test_native_load_ignores_retired_metadata_without_rewriting(
     assert path.read_bytes() == before
     resaved = tmp_path / "resaved.h5"
     experiment.save_run(restored, resaved, spec=declaration())
-    assert load_v4(resaved).docs["metadata"]["acquisitions"] == legacy_value
+    assert load(resaved).docs["metadata"]["acquisitions"] == legacy_value
 
 
 def test_native_round_trip_preserves_author_metadata(tmp_path: Path) -> None:
@@ -296,8 +296,8 @@ def test_native_round_trip_preserves_author_metadata(tmp_path: Path) -> None:
     restored = experiment.load_run_with_metadata(first, spec=declaration())
     experiment.save_run(restored, second, spec=declaration())
     assert restored.metadata == document
-    assert load_v4(first).docs["metadata"] == document
-    assert load_v4(second).docs["metadata"] == document
+    assert load(first).docs["metadata"] == document
+    assert load(second).docs["metadata"] == document
 
 
 @pytest.mark.parametrize("initial", ["empty", "device_only", "missing_completion"])
@@ -322,7 +322,7 @@ def test_native_save_requires_complete_metadata_before_io(
     assert list(tmp_path.iterdir()) == []
     record.metadata.update(complete)
     experiment.save_run(record, tmp_path / "complete.h5", spec=declaration())
-    assert load_v4(tmp_path / "complete.h5").docs["metadata"] == complete
+    assert load(tmp_path / "complete.h5").docs["metadata"] == complete
 
 
 def test_native_save_requires_record_metadata(tmp_path: Path) -> None:
@@ -350,12 +350,12 @@ def test_native_load_defers_unused_metadata_but_use_projection_and_save_reject(
     )
     path = tmp_path / "invalid-metadata.h5"
     experiment.save_run(record, path, spec=declaration())
-    container = load_v4(path)
+    container = load(path)
     docs = dict(container.docs)
     docs["metadata"][defect] = (
         "20261022T120000Z-ab12cd-000001-3" if defect == "run_id" else "invalid"
     )
-    save_v4(path, replace(container, docs=docs), replace=True)
+    save(path, replace(container, docs=docs), replace=True)
     before = path.read_bytes()
     restored = experiment.load_run_with_metadata(path, spec=declaration())
     np.testing.assert_allclose(restored.result.values, [1j])

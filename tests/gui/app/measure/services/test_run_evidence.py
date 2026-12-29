@@ -12,7 +12,7 @@ import pytest
 from pydantic import TypeAdapter
 from qtpy.QtWidgets import QApplication
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import load_v4
+from zcu_tools.datafile import load
 from zcu_tools.device import FakeDevice, FakeDeviceInfo
 from zcu_tools.experiment.acquisition import new_run_id
 from zcu_tools.experiment.context import RunContext
@@ -501,7 +501,7 @@ def test_run_and_native_save_keep_admitted_device_alias_after_rebinding(
             for item in report.outputs
             if item.output.format == "data_h5"
         )
-        restored = load_v4(path)
+        restored = load(path)
         assert metadata_from_container(restored).snapshot.roles["flux_dev"] == "yoko1"
         assert TypeAdapter(CfgSnapshot).validate_python(restored.docs["cfg"]).values[
             "dev"
@@ -539,7 +539,7 @@ def test_gui_save_uses_fixed_run_device_snapshot(
             for item in report.outputs
             if item.output.format == "data_h5"
         )
-        restored = load_v4(path)
+        restored = load(path)
         device_snapshot = metadata_from_container(restored).device_snapshot
         assert device_snapshot is not None
         assert device_snapshot["flux"]["value"] == 0.25

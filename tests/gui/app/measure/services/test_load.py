@@ -8,7 +8,7 @@ import pytest
 from matplotlib.figure import Figure
 from pydantic import Field, JsonValue
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import ContainerV4
+from zcu_tools.datafile import Container
 from zcu_tools.experiment.native_persistence import RestoredRun, metadata_from_container
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import AdapterCapabilities
@@ -103,7 +103,7 @@ def test_load_retains_history_without_foreign_analysis_fallback(
     metadata = historical_metadata()
 
     def restore_and_rebind(
-        stored: ContainerV4,
+        stored: Container,
     ) -> RestoredRun[RunRecord[ConfigBase, object]]:
         assert metadata_from_container(stored) == metadata
         state.set_context(replace(state.session_env, parameters=q2))

@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from zcu_tools.datafile import load_v4, save_v4
+from zcu_tools.datafile import load, save
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.services.load import LoadService
@@ -116,9 +116,9 @@ def test_native_no_target_preserves_unrecorded_vs_empty_snapshot(tmp_path, snaps
 )
 def test_load_projects_only_device_snapshot_without_run_provenance(tmp_path, snapshot):
     path = native_spectrum_file(tmp_path / "minimal.h5", None)
-    source = load_v4(path)
+    source = load(path)
     metadata = {} if snapshot is None else {"device_snapshot": snapshot}
-    save_v4(path, replace(source, docs={"metadata": metadata}), replace=True)
+    save(path, replace(source, docs={"metadata": metadata}), replace=True)
     state = FluxDepState()
     name = LoadService(state).load_spectrum(
         str(path),
@@ -137,8 +137,8 @@ def test_missing_metadata_is_unrecorded_but_invalid_metadata_refuses_publication
     tmp_path, metadata
 ):
     path = native_spectrum_file(tmp_path / "data.h5", None)
-    source = load_v4(path)
-    save_v4(
+    source = load(path)
+    save(
         path,
         replace(source, docs={} if metadata is None else {"metadata": metadata}),
         replace=True,

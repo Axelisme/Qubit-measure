@@ -12,7 +12,7 @@ from uuid import uuid4
 import numpy as np
 import pytest
 from qtpy.QtWidgets import QApplication
-from zcu_tools.datafile import ContainerV4, load_v4
+from zcu_tools.datafile import Container, load
 from zcu_tools.experiment import RunRecord
 from zcu_tools.experiment.artifacts import ArtifactRef
 from zcu_tools.experiment.native_persistence import metadata_from_container
@@ -173,8 +173,8 @@ def test_default_stems_keep_distinct_runs_with_the_same_id_tail_separate(
         paths.append((native.output.path, labber.output.path))
     assert paths[0][0] != paths[1][0]
     assert paths[0][1] != paths[1][1]
-    assert metadata_from_container(load_v4(paths[0][0])).run_id == run_ids[0]
-    assert metadata_from_container(load_v4(paths[1][0])).run_id == run_ids[1]
+    assert metadata_from_container(load(paths[0][0])).run_id == run_ids[0]
+    assert metadata_from_container(load(paths[1][0])).run_id == run_ids[1]
 
 
 def test_save_appends_saved_event_after_transplanted_foreign_history(
@@ -282,7 +282,7 @@ def test_data_save_writes_both_formats_and_resave_keeps_run_identity(
         / f"saving_{session.metadata.run_id}"
         / "data.h5"
     )
-    stored = load_v4(native.output.path)
+    stored = load(native.output.path)
     assert stored.docs["metadata"]["author_notes"] == {"quality": [1, None]}
     assert metadata_from_container(stored).run_id == session.metadata.run_id
     assert metadata_from_container(stored).started_at == session.metadata.started_at
@@ -842,7 +842,7 @@ def test_save_encoding_and_io_complete_on_owner_with_member_failure_isolation(
     encoded: list[Figure] = []
     io_threads: list[int] = []
     render = Figure.savefig
-    native_write = native_persistence.save_v4
+    native_write = native_persistence.save
 
     def encode(figure: Figure, sink: BytesIO, *, format: str, dpi: float) -> None:
         assert threading.get_ident() == owner_id
@@ -853,7 +853,7 @@ def test_save_encoding_and_io_complete_on_owner_with_member_failure_isolation(
 
     def write(
         destination: Path,
-        container: ContainerV4,
+        container: Container,
         *,
         replace: bool = False,
     ) -> None:
@@ -862,7 +862,7 @@ def test_save_encoding_and_io_complete_on_owner_with_member_failure_isolation(
 
     monkeypatch.setattr(Figure, "savefig", encode)
     # The report has no writer thread ID; observe and delegate the real Native write.
-    monkeypatch.setattr(native_persistence, "save_v4", write)
+    monkeypatch.setattr(native_persistence, "save", write)
     completed = session.save_artifacts()
     assert encoded == [plots["fit"], plots["residual"]]
     assert io_threads and all(thread == owner_id for thread in io_threads)

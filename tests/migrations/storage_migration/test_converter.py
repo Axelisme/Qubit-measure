@@ -8,7 +8,7 @@ from pathlib import Path
 import h5py as h5
 import numpy as np
 import pytest
-from zcu_tools.datafile import Container
+from zcu_tools.datafile.container_models import Container
 
 from migrations.storage_migration import (
     MigrationInputError,

@@ -62,7 +62,7 @@ def test_explicit_completion_and_core_metadata_survive_native_save(
     }
     path = tmp_path / "measurement.h5"
     save_run(record, path, spec=core.RUN_SPEC)
-    saved = datafile.load_v4(path).docs["metadata"]
+    saved = datafile.load(path).docs["metadata"]
     assert isinstance(saved, dict)
     assert saved["completion"] == completion
     assert saved["device_snapshot"] == {"flux": {"value": 0.125}}

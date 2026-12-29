@@ -54,7 +54,7 @@ def test_native_v4_is_self_describing_without_the_optional_signal(
     tmp_path: Path,
 ) -> None:
     path = tmp_path / "data.h5"
-    container = datafile.ContainerV4(
+    container = datafile.Container(
         vars={
             "Tone": datafile.DataArray(["g", "熱"]),
             "Frequency": datafile.DataArray(
@@ -83,7 +83,7 @@ def test_native_v4_is_self_describing_without_the_optional_signal(
         groups={},
         attrs=datafile.ContainerAttrs("4.0", "test", "run", {"extension": True}),
     )
-    datafile.save_v4(path, container)
+    datafile.save(path, container)
     with h5.File(path, "r") as file:
         assert file.attrs["format"] == "zcu.container"
         assert file.attrs["format_version"] == "4.0"
@@ -103,7 +103,7 @@ def test_native_v4_is_self_describing_without_the_optional_signal(
         assert confusion.attrs["attrs.attrs.unit"] == "literal prefix"
         assert confusion.attrs["unit"] == ""
 
-    loaded = datafile.load_v4(path)
+    loaded = datafile.load(path)
     assert loaded.docs == container.docs
     assert loaded.attrs == container.attrs
     assert set(loaded.vars) == {"Tone", "Frequency", "Detune", "Confusion"}
@@ -124,12 +124,12 @@ def test_native_header_is_checked_before_array_layout(tmp_path: Path) -> None:
         file.create_group("docs")
         file.create_group("groups")
     with pytest.raises(datafile.FormatError, match="expected major 4"):
-        datafile.load_v4(path)
+        datafile.load(path)
 
     with h5.File(path, "r+") as file:
         file.attrs["format_version"] = "4.0"
     with pytest.raises(datafile.FormatError, match="/vars/offset: expected dataset"):
-        datafile.load_v4(path)
+        datafile.load(path)
 
 
 def test_v4_doc_selection_does_not_read_variables(tmp_path: Path) -> None:
@@ -156,7 +156,7 @@ def test_conflicting_dimensions_are_rejected_at_their_scope(
         with pytest.raises(ValueError, match="dimension 'Tone'.*2.*3"):
             datafile.DataArray(np.zeros(shape), dims=("Tone", "Tone"))
     else:
-        container = datafile.ContainerV4(
+        container = datafile.Container(
             vars={
                 "Tone": datafile.DataArray([0, 1]),
                 "Counts": datafile.DataArray(np.zeros(shape), dims=("Tone", "Tone")),
@@ -167,7 +167,7 @@ def test_conflicting_dimensions_are_rejected_at_their_scope(
         )
         path = tmp_path / "data.h5"
         with pytest.raises(ValueError, match="dimension 'Tone'.*2.*3"):
-            datafile.save_v4(path, container)
+            datafile.save(path, container)
         assert not path.exists()
 
 
@@ -205,4 +205,4 @@ def test_v4_reader_rejects_malformed_array_attributes(
         array.attrs["unit"] = ""
         array.attrs[key] = attribute
     with pytest.raises(datafile.FormatError, match=rf"{path}.*?/vars/x.*{key}"):
-        datafile.load_v4(path)
+        datafile.load(path)

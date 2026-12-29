@@ -11,7 +11,7 @@ import pytest
 from pydantic import JsonValue
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QApplication
-from zcu_tools.datafile import load_v4, save_v4
+from zcu_tools.datafile import load, save
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import RunMetadata
 from zcu_tools.experiment.native_persistence import save_run
@@ -155,10 +155,10 @@ def test_load_tooltip_identifies_the_file_before_analysis(
         tmp_path / "scan  A &amp; 'run'.h5", SavingCfg(), session.metadata
     )
     if snapshot_override is not None:
-        container = load_v4(source_path)
+        container = load(source_path)
         # This unused section must not prevent Load or hide recorded fields.
         container.docs["metadata"]["snapshot"] = snapshot_override
-        save_v4(source_path, container, replace=True)
+        save(source_path, container, replace=True)
     ctrl.entry_control.new_entry(EntryRequest("current"))
     ctrl.entry_control.new_point(PointCreateRequest("now", "", CommandOrigin("gui")))
     window.show()
@@ -375,16 +375,16 @@ def test_analysis_keeps_mcp_summary_lines_when_source_is_in_the_tooltip(
         SavingCfg(gain=0.0),
         session.metadata.model_copy(update={"run_id": _WORKFLOW_RUN_ID}),
     )
-    container = load_v4(quiet_path)
+    container = load(quiet_path)
     # A recorded snapshot that omits point describes Global, not a missing snapshot.
     snapshot = container.docs["metadata"]["snapshot"]
     assert isinstance(snapshot, dict)
     del snapshot["point"]
-    save_v4(quiet_path, container, replace=True)
+    save(quiet_path, container, replace=True)
     del container.docs["metadata"]["run_id"]
     del container.docs["metadata"]["snapshot"]
     no_id_path = tmp_path / "without-history.h5"
-    save_v4(no_id_path, container)
+    save(no_id_path, container)
 
     ctrl.entry_control.open_entry(EntryRequest("original"))
     window.show()

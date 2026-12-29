@@ -60,7 +60,7 @@ restored = SweepResult.load(data)  # frequencies is again in MHz.
 | 要做的事 | 入口與限制 |
 | --- | --- |
 | Native 保存 | [`save_run(record, path, spec=...)`](native_persistence.py) 用 record 自帶的 cfg、metadata 與明確 spec。Native 固定寫 major 4。寫前驗完整 metadata、有限 JSON 和 tag，保留作者 keys。覆寫須明示 `replace=True`。 |
-| Native 讀回 | [`load_run_with_metadata`、`load_run`、`restore_run`](native_persistence.py) 只收 Native major 4，按檔頭判版。前者回 record，`load_run` 另回歷史 snapshot。`restore_run` 接已讀回的 `ContainerV4`，不重讀資料檔。 |
+| Native 讀回 | [`load_run_with_metadata`、`load_run`、`restore_run`](native_persistence.py) 只收 Native major 4，按檔頭判版。前者回 record，`load_run` 另回歷史 snapshot。`restore_run` 接已讀回的 `Container`，不重讀資料檔。 |
 | 只讀證據 | [`read_run_metadata`](native_persistence.py) 不載 vars 或 cfg。此入口只接受 major 4。`metadata_from_container` 投影完整 metadata，`metadata_content_from_container` 延遲驗欄，`device_snapshot_from_container` 只投影裝置設定，區分缺值和空 mapping。 |
 | 單檔 Labber 匯出 | [`save_labber`](native_persistence.py) 接 caller 指定的本機路徑及非空 cfg，會正規化 Labber 副檔名。不讀 Labber 當 Native。安置舊檔見 [離線遷移](../../../migrations/README.md)。 |
 

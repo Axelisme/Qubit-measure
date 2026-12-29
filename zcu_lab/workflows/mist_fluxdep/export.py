@@ -8,8 +8,8 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.datafile import (
+    Container,
     ContainerAttrs,
-    ContainerV4,
     DataArray,
     LabberMetadata,
     LabberPayload,
@@ -156,7 +156,7 @@ def prepare_export(
     }
     validate_data_arrays(arrays)
     return PreparedRunData(
-        ContainerV4(
+        Container(
             vars=arrays,
             docs={},
             groups={},

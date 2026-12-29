@@ -3,7 +3,7 @@
 import h5py as h5
 import numpy as np
 from pydantic import TypeAdapter
-from zcu_tools.datafile import ContainerAttrs, ContainerV4, DataArray
+from zcu_tools.datafile import Container, ContainerAttrs, DataArray
 from zcu_tools.experiment.metadata import (
     CfgSnapshot,
     RunMetadata,
@@ -66,10 +66,10 @@ def native_cfg() -> CfgSnapshot:
     )
 
 
-def native_container(*, metadata: RunMetadata | None = None) -> ContainerV4:
+def native_container(*, metadata: RunMetadata | None = None) -> Container:
     """Build one synthetic SI readout and its historical cfg/metadata documents."""
     metadata = native_metadata() if metadata is None else metadata
-    return ContainerV4(
+    return Container(
         vars={
             "frequency": DataArray(
                 np.array([4e9, 5e9]), dims=("frequency",), unit="Hz"

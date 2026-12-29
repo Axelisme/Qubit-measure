@@ -24,9 +24,9 @@ def metadata_doc() -> datafile.JsonObject:
 def metadata_path(tmp_path: Path, metadata_doc: datafile.JsonObject) -> Path:
     """Create a generic container without requiring experiment cfg or arrays."""
     path = tmp_path / "saved-run.h5"
-    datafile.save_v4(
+    datafile.save(
         path,
-        datafile.ContainerV4(
+        datafile.Container(
             {},
             {"metadata": metadata_doc},
             {},
@@ -40,7 +40,7 @@ def test_metadata_from_container_returns_typed_evidence_without_io(
     metadata_doc: datafile.JsonObject,
 ) -> None:
     metadata_doc["future"] = {"unknown": [True, None]}
-    container = datafile.ContainerV4(
+    container = datafile.Container(
         {},
         {"metadata": metadata_doc},
         {},
@@ -57,7 +57,7 @@ def test_native_metadata_preserves_ordered_alias_lists(
     snapshot = metadata_doc["snapshot"]
     assert isinstance(snapshot, dict)
     snapshot["roles"] = {"participants": ["Q3", "Q1"], "qubit": "Q1"}
-    container = datafile.ContainerV4(
+    container = datafile.Container(
         {},
         {"metadata": metadata_doc},
         {},
@@ -72,7 +72,7 @@ def test_native_metadata_preserves_ordered_alias_lists(
 
 
 def test_metadata_from_container_rejects_missing_metadata() -> None:
-    container = datafile.ContainerV4(
+    container = datafile.Container(
         {}, {}, {}, datafile.ContainerAttrs("4.0", "synthetic", None, {})
     )
     with pytest.raises(ValueError, match="/docs/metadata"):
@@ -84,7 +84,7 @@ def test_metadata_from_container_rejects_invalid_metadata(
     metadata_doc: datafile.JsonObject, completion: datafile.JsonScalar
 ) -> None:
     metadata_doc["completion"] = completion
-    container = datafile.ContainerV4(
+    container = datafile.Container(
         {},
         {"metadata": metadata_doc},
         {},
@@ -101,7 +101,7 @@ def test_read_run_metadata_returns_typed_evidence_despite_unreadable_vars(
         file.create_group("vars/broken")
         file.create_dataset("docs/cfg", data="not JSON")
     with pytest.raises(datafile.FormatError):
-        datafile.load_v4(metadata_path)
+        datafile.load(metadata_path)
     actual = native_persistence.read_run_metadata(metadata_path)
     assert actual == native_metadata()
     assert actual.snapshot.entry_name == "entry"
