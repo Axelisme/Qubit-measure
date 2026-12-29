@@ -254,6 +254,7 @@ class WorkflowControlFacet:
         *,
         plan_errors: FormErrors | None = None,
         tunables_errors: FormErrors | None = None,
+        before_submit: Callable[[], None] | None = None,
     ) -> int | FormErrors:
         """Run both current drafts; return pending token or directed form errors.
 
@@ -262,12 +263,16 @@ class WorkflowControlFacet:
         tabs() reports as soon as the token returns. plan_errors and tunables_errors
         are renderer-local errors that block submission. A busy tab raises
         InvalidRunState; any other start_admission denial raises GuardError with
-        the same reason and message.
+        the same reason and message. Form errors come before no_soc, as in Run.
+        before_submit runs once these checks pass, before the hardware gate; if
+        it raises, nothing starts.
         The session hardware gate arbitrates experiments and every workflow tab.
         Native/source/admission failures propagate without accepting draft bases.
         """
         return self._tabs[tab_id].start(
-            plan_errors=plan_errors, tunables_errors=tunables_errors
+            plan_errors=plan_errors,
+            tunables_errors=tunables_errors,
+            before_submit=before_submit,
         )
 
     def status(self, run_id: str) -> RunStatus | None:

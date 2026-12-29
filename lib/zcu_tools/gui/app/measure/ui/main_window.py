@@ -162,7 +162,7 @@ class MainWindow(QMainWindow):
         self._ctrl = controller
         self._results_browser: ResultsBrowserWindow | None = None
         self._workflow_mode = False
-        self._workflow_busy = False
+        self._run_leased = False
         self._writable = True
         self._tab_widgets: dict[str, ExpTabWidget] = {}
         self._tab_actions: TabActions = _MainWindowTabActions(self)
@@ -398,7 +398,6 @@ class MainWindow(QMainWindow):
         tab_w.set_writable(
             writable=self._ctrl.control_identity.status().holder == "gui"
         )
-        tab_w.set_workflow_busy(busy=self._workflow_busy)
         tab_w.attach(snapshot, self._tab_actions)
         self._tab_widgets[tab_id] = tab_w
         self._tabs.addTab(tab_w, tab_label)
@@ -808,14 +807,12 @@ class MainWindow(QMainWindow):
             self.toggle_workflows()
 
     def _refresh_workflow_lock(self) -> None:
-        busy = any(s.busy for s in self._ctrl.workflow_control().tabs())
-        if busy != self._workflow_busy:
-            self._workflow_busy = busy
+        leased = self._ctrl.has_active_run_lease()
+        if leased != self._run_leased:
+            self._run_leased = leased
             for tab in self._tab_widgets.values():
-                tab.set_workflow_busy(busy=busy)
-        self._dialog_registry.set_running(
-            running=self._ctrl.tab_control.get_running_tab_id() is not None or busy
-        )
+                tab.set_writable(writable=self._writable)
+        self._dialog_registry.set_running(running=leased)
 
     def open_results_browser(self) -> None:
         """Show or raise the independent results window without changing session context."""

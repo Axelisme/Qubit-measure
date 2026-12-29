@@ -6,6 +6,7 @@ from base64 import b64encode
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict
+from functools import partial
 from typing import TYPE_CHECKING, TypedDict
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
@@ -156,14 +157,15 @@ def h_workflow_start(
 ) -> Mapping[str, object]:
     """Run params.tab_id's current drafts; return its new run_id and pending operation_id.
 
-    An accepted Start shows the Plan. Refusals leave the view alone.
+    The Plan is shown before the run starts, once only the hardware gate can refuse;
+    a view failure starts nothing. Earlier refusals leave the view alone.
     """
     tab_id = str(params["tab_id"])
     control = adapter.workflow_control
     _tab(control, tab_id)
     with _workflow_errors():
-        operation = _valid(control.start(tab_id))
-    follow_workflow(adapter, tab_id, "plan")
+        show_plan = partial(follow_workflow, adapter, tab_id, "plan")
+        operation = _valid(control.start(tab_id, before_submit=show_plan))
     return {
         "tab_id": tab_id,
         "run_id": _tab(control, tab_id).run_id,
@@ -225,16 +227,17 @@ def h_workflow_tunables(
     """Apply params.batch logical ops and return native revision/values or form_errors.
 
     An empty batch submits the run's current tunables draft unchanged. A refused
-    op keeps the ops before it in that draft and submits nothing.
+    op keeps the ops before it in that draft and submits nothing. The Tunables are
+    shown first, for any batch.
     """
     run_id = str(params["run_id"])
+    control = adapter.workflow_control
     with _workflow_errors():
-        tab = _run(adapter.workflow_control, run_id)
-        snapshot = _valid(
-            adapter.workflow_control.apply_tunables(
-                run_id, decode_draft_ops(params["batch"]), actor=Actor("agent", "rpc")
-            )
-        )
+        tab = _run(control, run_id)
+        ops = decode_draft_ops(params["batch"])
+        follow_workflow(adapter, tab.tab_id, "tunables")
+        applied = control.apply_tunables(run_id, ops, actor=Actor("agent", "rpc"))
+        snapshot = _valid(applied)
     return {
         "tab_id": tab.tab_id,
         "run_id": run_id,

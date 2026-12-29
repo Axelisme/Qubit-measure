@@ -12,7 +12,7 @@ from zcu_tools.experiment.workflows import (
 )
 from zcu_tools.gui.app.measure.services import app_services
 from zcu_tools.gui.expected_error import FailedPreconditionError
-from zcu_tools.gui.form import FormEnv, FormModel
+from zcu_tools.gui.form import FormEnv, FormErrors, FormModel
 from zcu_tools.gui.form_adapter import LogicalEdit, LogicalEditError
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
@@ -78,6 +78,7 @@ def make_control(
 
     @workflow("synthetic", "Synthetic form and record hosting")
     async def script(env: WorkflowEnv[None], plan: Native, tun: Live[Native]) -> None:
+        env.plots.subplots(num="trend")
         await env.wait_until(env.started_at)
         env.commit(Native(value=tun.current.value))
 
@@ -150,7 +151,7 @@ def test_start_runs_the_draft_with_the_sources_the_tab_already_holds(tmp_path):
         )
     ]
     assert len(control.records(run_id)) == 1
-    assert control.figures(run_id) == ()
+    assert control.figures(run_id) == ("trend",)
     assert control.pending_question(run_id) is None
     with pytest.raises(RunMismatch):
         control.stop("not-this-run")
@@ -277,12 +278,35 @@ def test_start_admission_names_the_reason_start_gives(tmp_path):
     assert refused(no_entry) == "no_context"
     services.soc_connection.uninstall_soc()
     assert refused(ready) == "no_soc"
+    control.edit_draft(ready, "plan", [LogicalEdit(("value",), "bad")])
+    assert isinstance(control.start(ready), FormErrors), "Run names form errors first"
+    control.edit_draft(ready, "plan", [LogicalEdit(("value",), 3)])
     board = white_noise(load_soccfg(), std_adc=1.0, seed=None, routes=((0, 0),))
     services.soc_connection.install_soc(board.soc, board.soccfg)
     assert control.start_admission(ready).allowed
     start_run(control, ready)
     assert control.start_admission(ready).reason == "tab_busy"
     harness.complete_segment()
+
+
+@pytest.mark.parametrize("refusal", ["busy", "submit"])
+def test_refused_start_keeps_the_last_run_and_newer_drafts(tmp_path, refusal):
+    control, harness = make_control(tmp_path)
+    tab = control.open("synthetic")
+    run_id, _ = start_run(control, tab)
+    harness.complete_segment()
+    control.edit_draft(tab, "tunables", [LogicalEdit(("value",), 19)])
+    if refusal == "busy":
+        start_run(control, control.open("synthetic"))
+    harness.background.fail_submit = refusal == "submit"
+    with pytest.raises((OperationConflictError, OSError)):
+        control.start(tab)
+    assert control.form_state(tab, "tunables").input.data["value"] == 19
+    status = control.status(run_id)
+    assert status is not None and status.lifecycle == "done"
+    if refusal == "busy":
+        assert control.figures(run_id) == ("trend",)
+        harness.complete_segment()
 
 
 @pytest.mark.parametrize("after_run", [False, True])

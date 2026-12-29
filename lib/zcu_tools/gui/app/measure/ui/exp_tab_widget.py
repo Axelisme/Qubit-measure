@@ -311,7 +311,6 @@ class ExpTabWidget(QWidget):
         self._run_cfg_notice.hide()
         run_layout.addWidget(self._run_cfg_notice)
 
-        self._workflow_busy = False
         # Explicit source actions share the idle row; running shows only Stop.
         self._run_action_bar = QFrame()
         self._run_action_bar.setObjectName("runActionBar")
@@ -942,11 +941,6 @@ class ExpTabWidget(QWidget):
                 self._ctrl.tab_control.get_tab_snapshot(self.tab_id)
             )
 
-    def set_workflow_busy(self, *, busy: bool) -> None:
-        """Disable only Run while a workflow holds the hardware, as another Run does."""
-        self._workflow_busy = busy
-        self.set_writable(writable=self._writable)
-
     def _update_run_action_row(
         self,
         state: TabInteractionState,
@@ -1094,7 +1088,7 @@ class ExpTabWidget(QWidget):
             decision,
             count,
             startup_active=state.startup_active,
-            run_active=state.global_run_active or self._workflow_busy,
+            run_active=state.global_run_active or self._ctrl.has_active_run_lease(),
         )
         self.run_btn.setEnabled(writable and decision.allowed and not reason)
         self.run_btn.setToolTip(reason)

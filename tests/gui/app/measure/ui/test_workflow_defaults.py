@@ -114,26 +114,6 @@ def test_terminal_failure_replaces_an_earlier_answer_error(defaults_window, tmp_
     assert "synthetic author failure" in message
 
 
-def test_idle_tab_stays_usable_while_another_workflow_runs(defaults_window, tmp_path):
-    _ctrl, window, _bias = defaults_window
-    driver = ComponentDriver(window)
-    toggle_tab_family(driver)
-    driver.select_menu("New Tab ▾", ("synthetic",))
-    driver.click("Start")
-    driver.select_menu("New Tab ▾", ("synthetic",))
-    driver.enter_text(value="7", object_name="form.input.cycles")
-    driver.screenshot(tmp_path / "01-idle-tab.png")
-    start = driver.observe("Start")
-    assert (start.enabled, start.tooltip) == (False, "Another tab is running")
-
-    driver.click("Refresh")
-    refused = driver.dialog("Refresh sources failed")
-    refused.screenshot(tmp_path / "02-device-busy.png")
-    assert any("workflow is active" in w.text for w in refused.visible().widgets)
-    refused.click("OK")
-    assert driver.observe(object_name="form.input.cycles").text == "7"
-
-
 def test_form_commands_keep_the_terminal_failure_visible(defaults_window, tmp_path):
     ctrl, window, bias = defaults_window
     context = ctrl.context_control

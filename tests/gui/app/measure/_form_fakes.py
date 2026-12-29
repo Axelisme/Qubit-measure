@@ -60,7 +60,7 @@ class LookupCfg(ConfigBase):
 
 
 def configure_form_lookup(ctrl: MagicMock) -> None:
-    """Make ctrl.cfg_resources.lookup return one fixed LookupCfg resource per tab."""
+    """Give ctrl one fixed LookupCfg resource per tab, and nothing blocking Run."""
     resources: dict[str, TabFormResource] = {}
 
     def lookup(tab_id: str) -> TabFormResource:
@@ -71,3 +71,4 @@ def configure_form_lookup(ctrl: MagicMock) -> None:
 
     ctrl.cfg_resources.lookup.side_effect = lookup
     ctrl.admit.return_value = AdmissionDecision(True, None, "")
+    ctrl.has_active_run_lease.return_value = False

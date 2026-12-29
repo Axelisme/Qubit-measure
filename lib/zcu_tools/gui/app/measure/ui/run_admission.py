@@ -22,15 +22,16 @@ def blocked_reason(
 
     decision is the owner's domain check. error_count is the number of errors
     the forms show; they carry the details, so the tooltip only points there.
+    Form errors come before every blocker except a missing entry.
     startup_active and run_active say whether the startup script or another
     tab's work holds the hardware.
     """
     repair_hint = "See the configuration form for errors"
-    if not decision.allowed:
-        invalid = decision.reason == "not_valid" and error_count
-        return repair_hint if invalid else decision.message
-    if error_count:
+    no_entry = decision.reason in {"no_active_context", "no_context"}
+    if error_count and not no_entry:
         return repair_hint
+    if not decision.allowed:
+        return decision.message
     if startup_active:
         return "Startup script is running"
     return "Another tab is running" if run_active else ""

@@ -40,6 +40,7 @@ from .guard import (
     capture_run_source,
     require_active_context,
 )
+from .operation_gate import OperationKind
 from .workflow_attachment import Attachment
 from .workflow_devices import SessionDevices
 from .workflow_run import PendingQuestion, QuestionExchange, WorkflowController
@@ -107,6 +108,7 @@ class WorkflowTabPort(Protocol):
         *,
         plan_errors: FormErrors | None = None,
         tunables_errors: FormErrors | None = None,
+        before_submit: Callable[[], None] | None = None,
     ) -> int | FormErrors: ...
     def records(self, run_id: str, since: int) -> tuple[CommittedRecord, ...]: ...
     def tunables(self, run_id: str) -> TunablesSnapshot: ...
@@ -256,26 +258,31 @@ class WorkflowTab[C]:
             return shown_errors(state.input, value)
         return value, state.input
 
-    def _start_inputs(self) -> tuple[DocumentSetCapture, SocHandle, QickConfig]:
-        """Return what Start needs from the session, or raise its first GuardError."""
-        session = self._state.session_env
-        require_active_context(session, "start a workflow")
+    def _start_sources(self) -> DocumentSetCapture:
+        """Return the captured entry Start saves under, or raise GuardError."""
+        require_active_context(self._state.session_env, "start a workflow")
         if self._env.parameters is None:
             raise GuardError(
                 "This workflow tab was opened without an entry; Refresh it first",
                 reason_code="no_context",
             )
+        return self._env.parameters
+
+    def _start_board(self) -> tuple[SocHandle, QickConfig]:
+        """Return the connected board, or raise GuardError."""
+        session = self._state.session_env
         if session.soc is None or not isinstance(session.soccfg, QickConfig):
             raise GuardError(
                 "Workflow Start requires connected SoC and native QickConfig",
                 reason_code="no_soc",
             )
-        return self._env.parameters, session.soc, session.soccfg
+        return session.soc, session.soccfg
 
     def start_admission(self) -> AdmissionDecision:
         """Read the first blocker of Start; see WorkflowControlFacet.start_admission."""
         try:
-            self._start_inputs()
+            self._start_sources()
+            self._start_board()
         except GuardError as exc:
             return AdmissionDecision(False, exc.reason_code, str(exc))
         if self.busy:
@@ -287,6 +294,7 @@ class WorkflowTab[C]:
         *,
         plan_errors: FormErrors | None = None,
         tunables_errors: FormErrors | None = None,
+        before_submit: Callable[[], None] | None = None,
     ) -> int | FormErrors:
         """Lower both current drafts, then submit under its workflow exclusion lease.
 
@@ -294,15 +302,17 @@ class WorkflowTab[C]:
         location with the sources the tab already holds. Only Refresh and
         Defaults replace them. A fresh run ID is generated and readable from run
         once the token returns. plan_errors and tunables_errors are renderer-local
-        errors that block submission. Invalid drafts return FormErrors.
-        InvalidRunState reports a busy tab. GuardError carries the reason of any
-        other start_admission denial. Gate conflicts propagate. No draft is
-        accepted on rejection. The operation token is not native acceptance.
+        errors that block submission. Blockers are reported in Run's order: a
+        missing entry as GuardError, invalid drafts as returned FormErrors, a
+        missing SoC as GuardError. InvalidRunState reports a busy tab first.
+        before_submit runs once all of these pass, and its failure prevents the
+        run. Then gate conflicts propagate. A rejection accepts no draft and keeps
+        the last run with its edited tunables; a gate conflict also keeps its
+        figures. The operation token is not native acceptance.
         """
         self._ensure_idle("start")
-        parameters, soc, soccfg = self._start_inputs()
         env = self._env
-        storage, snapshot = capture_run_source(parameters)
+        storage, snapshot = capture_run_source(self._start_sources())
         plan = self._lower("plan", plan_errors)
         knobs = self._lower("tunables", tunables_errors)
         if isinstance(plan, FormErrors):
@@ -316,6 +326,11 @@ class WorkflowTab[C]:
         )
         if isinstance(prepared, FormErrors):
             return prepared
+        soc, soccfg = self._start_board()
+        if before_submit is not None:
+            before_submit()
+        # Refuse a busy board while the last run's figures are still held.
+        self._services.runner.ensure_can_start(OperationKind.WORKFLOW)
         run_id = uuid4().hex
         roots = workflow_roots(
             result_path=storage.result_path,
