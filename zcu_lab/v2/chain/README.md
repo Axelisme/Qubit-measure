@@ -51,7 +51,7 @@ Load 只接受 Native major 4。[格式紀錄](../../../docs/storage-format-hist
 
 五個 `readout_tune_*` 實驗只讀寫 Native major 4，tag 和 cfg 版號不變。`sums` 最內層的 `Statistic` 對應 `Statistic labels` 的 56 個具名欄位。欄位是五讀區塊數、各次讀出的 IQ 和二階矩總和，以及同區塊的讀出對總和。這不是單發分類計數或 g/e 分離 SNR。未量測的格保留 NaN。
 
-單軸掃描保留 Frequency、Gain 或 Length 座標；雙軸固定先 Frequency、後 Gain。Auto 的 `result.points` 每列是一個搜尋點，依序為頻率（MHz）、帶正負號的 gain、ADC 窗長（µs）。用同一個列索引從 `result.iterations` 取輪次，從 `result.sums` 取該點的總和。同一輪可以有多個搜尋點。終點可能不在已測點上。`result.confirm_point` 另存這三個值，順序和單位與 `result.points` 的一列相同。
+單軸掃描保留 Frequency、Gain 或 Length 座標；雙軸固定先 Frequency、後 Gain。Auto 的 `result.points` 每列是一個搜尋點，依序為頻率（MHz）、帶正負號的 gain、ADC 窗長（µs）。用同一個列索引從 `result.iterations` 取輪次，從 `result.sums` 取該點的總和。同一輪可以有多個搜尋點。終點可能不在已測點上。`result.confirm_point` 另存這三個值，順序和單位與 `result.points` 的一列相同。兩份陣列各自用 [`labels.Parameter`](../../../docs/storage-format-history/2026-12-30-native-fixed-dimensions.md) 標示欄序。
 
 未選出終點時，`confirm_point` 和 `confirm_sums` 都是 `None`。若在補量時停止，保存終點座標及全 NaN 的補量陣列。兩種座標都不換算單位，[離線 probe](../../../lib/zcu_tools/experiment/README.md#offline-experiment-probe) 逐值精確比較。完整陣列、單位和 Labber 通道見[格式紀錄](../../../docs/storage-format-history/2026-12-29-native-chain-tune.md#auto-的搜尋點與確認點)。
 

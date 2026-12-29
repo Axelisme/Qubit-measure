@@ -61,11 +61,11 @@
 
 ### 固定步數的檢查
 
-**規則。** Conditional phase、Local Z、Conditional spectroscopy、Idle ZZ 和 RB（含各自的 Heralded 版與 bias 掃描）在分析時核對聯合計數的固定步數。這些步數由實驗流程決定，沒有獨立的座標陣列。Native 存讀只按欄位宣告和共用維度檢查資料，不從維度名稱推斷步數。
+**規則。** Conditional phase、Local Z、Conditional spectroscopy、Idle ZZ 和 RB（含 Heralded 版與 bias 掃描）用 [`Dim` 的固定標籤](../../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)宣告聯合計數的步數與順序。直接分析可以不經存讀，因此分析也檢查步數。
 
-例如 `X mask` 應有 II、IX、XI、XX 四格。少一格或多一格的計數仍能存讀，但 `analyze()` 會拋出 `ValueError`。四格都在而部分值為 NaN，表示有未量測的資料，不是步數錯誤。
+例如 `X mask` 依序有 II、IX、XI、XX 四格。少一格或多一格時，`validate()`、存出、讀回和 `analyze()` 都會拒絕。四格都在而部分值為 NaN，表示有未量測的資料，不是步數錯誤。
 
-**依據。** 使用者 2026-12-29 裁定。
+**依據。** 使用者 2026-12-29 裁定分析核對步數，2026-12-30 裁定存讀也核對。
 
 ## 表單與讀出修正
 

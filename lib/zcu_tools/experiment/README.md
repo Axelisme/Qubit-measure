@@ -29,31 +29,40 @@ from typing import Annotated
 
 import numpy as np
 from numpy.typing import NDArray
-from zcu_tools.experiment import BaseResult, DataMeta
+from zcu_tools.experiment import BaseResult, DataMeta, Dim
 
 
 @dataclass
 class SweepResult(BaseResult):
     frequencies: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
     signal: Annotated[
-        NDArray[np.complex128], DataMeta("Signal", dims=("Frequency",))
+        NDArray[np.complex128],
+        DataMeta("Signal", dims=("Frequency", Dim("Projection", labels=("X", "Y")))),
     ]
 
 
-result = SweepResult(np.array([4700.0]), np.array([1.0 + 2.0j]))
+result = SweepResult(np.array([4700.0]), np.array([[1.0 + 2.0j, 3.0 + 4.0j]]))
+result.validate()
 data = result.save()  # Frequency is a DataArray in Hz.
+assert data["Signal"].attrs["labels.Projection"] == ("X", "Y")
 restored = SweepResult.load(data)  # frequencies is again in MHz.
 ```
 
 [`DataMeta`](data_meta.py) 的 `name` 是 `DataArray` 的 key。純量和以自己為軸的一維陣列都省略 `dims`。`BaseResult` 按宣告型別把純量存成零維，陣列和序列的預設維度是 `(name,)`。共用別的軸或有多個維度時，按 NumPy 順序列出 `dims`。`unit` 是記憶體單位；預設 `MHz` 存 `Hz`，`us` 存 `s`，其他單位不換算。用 `storage_unit` 明示保留原單位；白名單外的換算不接受。數值 ndarray 保留 dtype。單位換算發生溢位或下溢時拋出 `ValueError`。Python `bool`、`int`、`float`、`complex`、`str` 與其同質一維 list 或 tuple 依註記還原。`None` 省略選填陣列，`NaN` 保留陣列內的缺測位置。缺少必填陣列或存在不相容的陣列都會報錯。
 
-具體的 [`ProductSums`](../program/README.md#具名統計) 子類別可直接作為欄位型別。`DataMeta.dims` 列掃描、批次和分類維度，不含 IQ 特徵。`<name>.Moment` 保存 IQ 欄序；只有相同欄序才能共用維度。同欄位若有另一種 IQ 階數，使用 `<name>.Moment.<order>`。`<name>.<class dim>` 保存當次類別順序；其 `.Confusion matrix` 若存在，以真實類別為列，以判讀類別為欄。Load 核對陣列契約，不用 `readouts`、`reduction` 或 `axis_roles` 說明重排資料。
+**固定維度。** 在 `dims` 裡用 `Dim("Branch", size=8)` 指定長度，或像上例用 `labels` 指定索引順序，長度由標籤數決定。同名維度共用長度與順序。即使其他欄位只寫 `"Projection"`，每份使用該維度的陣列都會帶上 `attrs["labels.Projection"]`。只指定 `size` 不加標籤。標籤不另存座標陣列，Labber 仍可用數字索引。
 
-實驗直接繼承 [`BaseResult`](result_data.py) 的 `save()` 和 `load()`。欄位宣告無法表達的規則才寫在 `validate(self) -> None`，例如[讀出鏈 Auto 的確認點和補量](../../../zcu_lab/v2/chain/README.md#讀出調參的保存)必須同時有值或同時缺席。`validate()` 只檢查記憶體中的值，不修改資料。違規時拋出 `ValueError`。
+Load 一律核對長度。宣告和檔案都有固定標籤時，內容或順序不符就拒讀。沒有固定標籤的 [Native 4 舊檔](../../../docs/storage-format-history/2026-12-30-native-fixed-dimensions.md)仍可讀，但無法證明原來的順序。補標籤前先確認索引意義沒變。
 
-基類在存出前檢查宣告和共用維度，再呼叫一次 `validate()`。讀回時先檢查陣列並還原 Result，再呼叫一次 `validate()`。直接建構 Result 不會呼叫它。沒有額外規則時無須實作。
+具體的 [`ProductSums`](../program/README.md#具名統計) 子類別可直接作為欄位型別。`DataMeta.dims` 列掃描、批次和分類維度，不含 IQ 特徵。分類由當次讀出決定，維度用字串，不用 `Dim`。基類用 [`encode_product_sums` 和 `decode_product_sums`](stats_data.py) 轉換統計欄位。
 
-完全手寫的 Result 覆寫 `save()` 和 `load()`。部分手寫時，不給手寫欄位 `DataMeta`。`save()` 合併 `super().save()` 與手寫陣列。`load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self` 保留基類簽名；先還原手寫欄位，再以 `super().load(data, stats=stats, **custom_fields)` 一次建構物件。呼叫端只傳 `data`。手寫統計也可用 [`encode_product_sums(stats, meta)` 和 `decode_product_sums(data, stats_type, meta)`](stats_data.py)。作者核對手寫陣列的實驗語意；通用的名稱、rank 和同名維度長度由 [datafile](../datafile/README.md#陣列維度與單位) 核對。
+`<name>.Moment` 保存 IQ 欄序；只有相同欄序才能共用維度。同欄位若有另一種 IQ 階數，使用 `<name>.Moment.<order>`。`<name>.<class dim>` 保存當次類別順序；其 `.Confusion matrix` 若存在，以真實類別為列，以判讀類別為欄。Load 核對陣列契約，不用 `readouts`、`reduction` 或 `axis_roles` 說明重排資料。
+
+**驗證。** 直接呼叫 [`result.validate()`](result_data.py) 會核對型別、形狀、同名維度長度、固定維度和統計欄位。它不換算單位、不開檔，成功回傳 `None`，違規拋出 `ValueError`。建構 Result 時不檢查。`save()` 在轉換前呼叫一次 `validate()`。`load()` 先核對檔案的維度順序、dtype、單位和欄序，還原後再呼叫一次。
+
+實驗直接繼承存讀方法。只有宣告無法表達的規則才覆寫 `validate(self) -> None`。先呼叫 `super().validate()`，再檢查實驗規則，例如[讀出鏈 Auto 的確認點和補量](../../../zcu_lab/v2/chain/README.md#讀出調參的保存)必須一起出現。讀出鏈另由共用的 [`ReadoutChainResult`](../../../zcu_lab/v2/chain/README.md#統計欄名的存讀) 存讀必填的統計欄名。
+
+**依據。** 使用者 2026-12-30 裁定。固定索引由實驗宣告，框架按宣告驗證。[通用容器](../datafile/README.md#陣列維度與單位)不推斷實驗步數。
 
 ### 宣告 Result 的映射
 

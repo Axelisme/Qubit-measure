@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-30 | `8b92a2d37` | [Native 4 固定維度的長度與標籤](2026-12-30-native-fixed-dimensions.md) | `attrs.labels.Projection`、`attrs.labels.Prepared State`、`attrs.labels.Parameter` | 缺固定標籤仍驗長度，不必轉檔。已有標籤但內容或順序不符時拒讀。 |
 | 2026-12-29 | `72355301a` | [讀出鏈 Auto 的確認點改存向量](2026-12-29-native-chain-tune.md#auto-的搜尋點與確認點) | `readout_tune_auto`、`confirm_point`、`confirm_sums` | 確認點分存為 `confirm_freq`、`confirm_gain` 和 `confirm_length` 的開發版舊檔用原版本讀取。 |
 | 2026-12-29 | `fa1fcef09` | [讀出鏈 Auto 的搜尋座標合為一份矩陣](2026-12-29-native-chain-tune.md#auto-的搜尋點與確認點) | `readout_tune_auto`、`points`、`(MHz, a.u., us)` | 分存為 `point_freq`、`point_gain` 和 `point_length` 的開發版舊檔用原版本讀取。 |
 | 2026-12-29 | `1d3059446`（`79a907bcf`、`7fd345d49`、`7a5b08848`、`354c8b2fd`） | [所有實驗只讀寫 Native 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4) | `format="zcu.container"`、`format_version="4.0"` | 保留原檔，用歷史版本或對應的離線工具。 |

@@ -125,9 +125,9 @@ Core 按需 import 實際使用的 module、掃描或範圍型別與硬體指令
 ### 存檔軸用關鍵字，固定座標不塞進 Result
 
 在 Exp 的 `RUN_SPEC` 指定 tag、cfg 和 Result 型別。在 Result 用 [`DataMeta` 宣告具名陣列](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)。`dims` 按 NumPy 順序列出維度，時間和頻率在記憶體用 µs 和 MHz，存檔預設換成 s 和 Hz。二維掃描見 [FreqGainResult](twotone/ro_optimize/freq_gain/core.py)。
-Run 才確定的值也屬於 Result。例如 [T2Echo](twotone/time_domain/t2echo/core.py) 用零維陣列保存實際 detune。固定索引不必另寫座標。例如[雙 qubit 聯合計數的固定步數](two_qubit/README.md#固定步數的檢查)由分析核對，不在 Load 檢查。
+Run 才確定的值也屬於 Result。例如 [T2Echo](twotone/time_domain/t2echo/core.py) 用零維陣列保存實際 detune。固定索引用 `Dim`，不必另寫座標。[Single-shot T1](singleshot/t1/core.py) 用 `Dim("Initial State", size=2)` 保留兩種準備。[雙 qubit 聯合計數](two_qubit/README.md#固定步數的檢查)用 `labels` 指定步數與順序。
 
-存讀時需要的實驗檢查寫在 `Result.validate()`，不放在 `__post_init__`。例如 [Single-shot T1](singleshot/t1/core.py) 每個延遲都要保留兩種準備。直接建構不做這些檢查。需要立即確認時呼叫 `result.validate()`。[基類存讀](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)會自動呼叫。使用者 2026-12-29 裁定。
+直接建構不驗證。需要立即確認時呼叫 `result.validate()`。[基類存讀](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)會自動呼叫。只有額外規則才覆寫 `validate()`，先呼叫 `super().validate()`。不要在 `__post_init__` 檢查，也不要重寫存讀方法。
 
 陣列名、維度名、順序與單位都是檔案契約，不是圖上的標籤。Labber 另選通道或從 Result 推導，見[匯出規則](../../lib/zcu_tools/experiment/README.md#讀寫明確路徑)。實驗只讀寫 Native major 4。舊格式的宣告和讀取都放在[離線遷移工具](../../migrations/README.md#資料狀態--工具--結果)。依 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本) 分別判斷結果和 cfg 是否相容。
 

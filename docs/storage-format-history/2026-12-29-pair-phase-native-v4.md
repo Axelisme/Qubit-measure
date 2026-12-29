@@ -14,7 +14,7 @@
 | `two_qubit/local_z` | 8.1 | `CZ gate count`（int64，無單位） | `Target`, `Projection`, `CZ gate count` |
 | `two_qubit/local_z_heralded` | 4.1 | `CZ gate count`（int64，無單位） | `Target`, `Projection`, `CZ gate count`, `X mask` |
 
-`Drive coordinate` 的數值取自同維度的頻率或相對相位 dataset。固定維度不另存座標：`Spectator preparation` 依 I、Xπ，`Projection` 依 X、Y，`Target` 依 Qubit1、Qubit2，`X mask` 依 II、IX、XI、XX。[分析時核對固定步數](../../zcu_lab/v2/two_qubit/README.md#固定步數的檢查)：`X mask` 長度為 4，其他固定維度長度為 2。Result 沿用 MHz、µs 和 deg。
+`Drive coordinate` 的數值取自同維度的頻率或相對相位 dataset。固定維度不另存座標：`Spectator preparation` 依 I、Xπ，`Projection` 依 X、Y，`Target` 依 Qubit1、Qubit2，`X mask` 依 II、IX、XI、XX。[存讀與分析的步數檢查](../../zcu_lab/v2/two_qubit/README.md#固定步數的檢查)：`X mask` 長度為 4，其他固定維度長度為 2。Result 沿用 MHz、µs 和 deg。
 
 `/vars/Class counts` 是 float64 未正規化計數，單位 `count`。普通版的分類維度依序是 `Class counts.Terminal Qubit1`、`Class counts.Terminal Qubit2`；Heralded 版在其前面多 `Class counts.Herald Qubit1`、`Class counts.Herald Qubit2`。每個分類維度有同名的字串 dataset，依當次的分類順序保存；可用的校準另存 `.Confusion matrix`，列是實際類別，欄是判讀類別。不從三欄推定 Other 或 f，也不從 cfg 補缺表。已量測但某類無樣本存 0，未量測的點保留 NaN。
 
