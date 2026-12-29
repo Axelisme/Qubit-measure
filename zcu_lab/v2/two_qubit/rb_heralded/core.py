@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import partial
 from textwrap import fill
 from typing import Annotated, ClassVar, TypeAlias
 
@@ -25,16 +24,11 @@ from zcu_tools.analysis.fitting import (
     seed_statistics,
 )
 from zcu_tools.cfg_model import FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -67,7 +61,7 @@ from zcu_lab.v2.support.paired_rb_scheduling import (
 )
 from zcu_lab.v2.support.paired_rb_sequence import RBArm, make_rb_arms
 
-from .._phase_persistence import phase_labber_variables
+from .._phase_persistence import count_variables
 from .._rb import ArmDecay, SequenceReturns, mean_returns
 from .._readout import (
     HeraldedPairStats,
@@ -150,22 +144,6 @@ class RBHeraldedCfg(RBInputs[Reset.Cfg]):
     """
 
     reps: RepsPerMask
-
-
-def restore_result(data: GroupedLoadData[RBHeraldedCfg]) -> RBHeraldedResult:
-    """Restore summed counts with their depths and seeds from a native file.
-
-    Files without counts or class labels raise ValueError. The loaded data is not changed
-    and no raw IQ is reconstructed.
-    """
-    sums = data.variable("sums")
-    return RBHeraldedResult(
-        depths=sums.axes[5].astype(np.int64),
-        seeds=sums.axes[7].astype(np.int64),
-        stats=HeraldedPairStats(
-            sums.z, classes=data.run_values.readout_classes("stats.classes")
-        ),
-    )
 
 
 @dataclass(frozen=True)
@@ -458,59 +436,20 @@ def _draw_analysis(
     fig.suptitle(f"{title}\n{headline}", fontsize=15)
 
 
-_NATIVE_V3 = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            variable="sums",
-            axes=(
-                VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                VariableAxisSpec.generated_arange(label="herald_qubit2", unit=""),
-                VariableAxisSpec.generated_arange(label="herald_qubit1", unit=""),
-                VariableAxisSpec(
-                    label="X mask (0=II, 1=IX, 2=XI, 3=XX)",
-                    unit="",
-                    values=(0, 1, 2, 3),
-                    dtype=np.int64,
-                ),
-                VariableAxisSpec(
-                    label="Clifford depth",
-                    unit="",
-                    field_name="depths",
-                    dtype=np.int64,
-                ),
-                VariableAxisSpec(label="Arm", unit="", values=(0, 1), dtype=np.int64),
-                VariableAxisSpec(
-                    label="Seed", unit="", field_name="seeds", dtype=np.int64
-                ),
-            ),
-            z=VariableZSpec(
-                field_name="stats.sums",
-                label="Herald × terminal class counts",
-                unit="",
-                dtype=np.float64,
-            ),
-        ),
-    ),
-    result_type=RBHeraldedResult,
-    cfg_type=RBHeraldedCfg,
-    cfg_schema_version="7.1",
-    tag="two_qubit/rb_heralded",
-    result_builder=restore_result,
-    run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-)
-
-
 class RBHeraldedExp(Experiment[RBHeraldedResult, RBHeraldedCfg]):
     """Compare sequences without and with an added CZ from four starting states."""
 
     RUN_SPEC: ClassVar[RunSpec[RBHeraldedResult, RBHeraldedCfg]] = RunSpec(
-        tag=_NATIVE_V3.tag,
+        tag="two_qubit/rb_heralded",
         result_type=RBHeraldedResult,
         cfg_type=RBHeraldedCfg,
-        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
-        native_v3=_NATIVE_V3,
-        labber_builder=partial(phase_labber_variables, _NATIVE_V3),
+        cfg_schema_version="7.1",
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Seed", "", result.seeds),
+            Axis("Arm", "", np.arange(2)),
+            Axis("Clifford depth", "", result.depths),
+        ),
     )
 
     Options = RBOptions

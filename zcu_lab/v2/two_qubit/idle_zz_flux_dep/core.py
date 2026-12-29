@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import partial
 from typing import Annotated, ClassVar, Literal, Self
 
 import numpy as np
@@ -13,16 +12,11 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -49,7 +43,7 @@ from zcu_lab.v2.support.paired_counts import validate_classified_tones
 
 from .._coupler_bias import bias_before_run, bias_display
 from .._idle_ramsey import BranchFit, fit_branch, target_contrast, zz_shift_khz
-from .._phase_persistence import phase_labber_variables
+from .._phase_persistence import count_variables
 from .._readout import MuxResetCfg, PairCountsResult, PairStats, select_pair_tones
 
 
@@ -261,21 +255,6 @@ class IdleZZFluxDepCfg(ConfigBase):
         return pi2, spectator
 
 
-def restore_result(data: GroupedLoadData[IdleZZFluxDepCfg]) -> IdleZZFluxDepResult:
-    """Restore summed counts with their bias and delay axes from a Native major 3 file.
-
-    Files without counts or their class labels raise ValueError. No raw IQ
-    is reconstructed.
-    """
-    sums = data.variable("sums")
-    classes = data.run_values.readout_classes("stats.classes")
-    return IdleZZFluxDepResult(
-        dc_values=sums.axes[4].astype(np.float64),
-        delays=sums.axes[2].astype(np.float64),
-        stats=PairStats(sums.z, classes=classes),
-    )
-
-
 _BRANCH_NAMES = ("I", "Xπ")
 _BRANCH_COLORS = ("#1268b6", "#d64b0b")
 _BRANCH_MARKERS = ("o", "^")
@@ -391,43 +370,6 @@ def _show_live(
     return update_view
 
 
-_NATIVE_V3 = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            variable="sums",
-            axes=(
-                VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                VariableAxisSpec(
-                    label="Delay", unit="s", field_name="delays", scale=1e-6
-                ),
-                VariableAxisSpec(
-                    label="Spectator state (0=I, 1=Xπ)",
-                    unit="",
-                    values=(0, 1),
-                    dtype=np.int64,
-                ),
-                VariableAxisSpec(
-                    label="DC source value", unit="a.u.", field_name="dc_values"
-                ),
-            ),
-            z=VariableZSpec(
-                field_name="stats.sums",
-                label="Class counts",
-                unit="",
-                dtype=np.float64,
-            ),
-        ),
-    ),
-    run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-    result_type=IdleZZFluxDepResult,
-    cfg_type=IdleZZFluxDepCfg,
-    cfg_schema_version="1.1",
-    tag="two_qubit/idle_zz_flux_dep",
-    result_builder=restore_result,
-)
-
-
 class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
     """Compare the target's Ramsey fringes with the spectator in I and Xπ at each bias."""
 
@@ -436,8 +378,12 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
         result_type=IdleZZFluxDepResult,
         cfg_type=IdleZZFluxDepCfg,
         cfg_schema_version="1.1",
-        native_v3=_NATIVE_V3,
-        labber_builder=partial(phase_labber_variables, _NATIVE_V3),
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("DC source value", "a.u.", result.dc_values),
+            Axis("Spectator state (0=I, 1=Xπ)", "", np.arange(2)),
+            Axis("Delay", "s", result.delays * 1e-6),
+        ),
     )
 
     def run(

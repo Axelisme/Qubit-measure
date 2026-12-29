@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import partial
 from typing import Annotated, ClassVar, Literal, Self
 
 import numpy as np
@@ -13,16 +12,11 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -57,7 +51,7 @@ from .._coupler_alignment import (
     align_coupler_flux,
 )
 from .._coupler_bias import BiasDisplay, bias_before_run, bias_display
-from .._phase_persistence import phase_labber_variables
+from .._phase_persistence import count_variables
 from .._readout import MuxResetCfg, PairCountsResult, PairStats, select_pair_tones
 
 
@@ -222,23 +216,6 @@ class SpectroscopyFluxDepCfg(ConfigBase):
         return self
 
 
-def restore_result(
-    data: GroupedLoadData[SpectroscopyFluxDepCfg],
-) -> SpectroscopyFluxDepResult:
-    """Restore summed counts with their bias and frequency axes from a Native major 3 file.
-
-    Files without counts or their class labels raise ValueError. The loaded data is not
-    changed and no raw IQ is reconstructed.
-    """
-    sums = data.variable("sums")
-    classes = data.run_values.readout_classes("stats.classes")
-    return SpectroscopyFluxDepResult(
-        dc_values=sums.axes[5].astype(np.float64),
-        frequencies=sums.axes[2].astype(np.float64),
-        stats=PairStats(sums.z, classes=classes),
-    )
-
-
 _STATES = ("gg", "ge", "eg", "ee")  # Prepared Qubit1, Qubit2 in count order.
 _RETURNS = ("ee", "eg", "ge", "gg")  # What the double Xπ makes of each state.
 
@@ -324,52 +301,6 @@ def _draw_alignment(fig: Figure, alignment: FluxLines, display: BiasDisplay) -> 
     )
 
 
-_NATIVE_V3 = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            variable="sums",
-            axes=(
-                VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                VariableAxisSpec(
-                    label="Probe frequency",
-                    unit="Hz",
-                    field_name="frequencies",
-                    scale=1e6,
-                ),
-                VariableAxisSpec(
-                    label="Prepared Qubit2",
-                    unit="",
-                    values=(0, 1),
-                    dtype=np.int64,
-                ),
-                VariableAxisSpec(
-                    label="Prepared Qubit1",
-                    unit="",
-                    values=(0, 1),
-                    dtype=np.int64,
-                ),
-                VariableAxisSpec(
-                    label="DC source value", unit="a.u.", field_name="dc_values"
-                ),
-            ),
-            z=VariableZSpec(
-                field_name="stats.sums",
-                label="Joint class counts",
-                unit="",
-                dtype=np.float64,
-            ),
-        ),
-    ),
-    run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-    result_type=SpectroscopyFluxDepResult,
-    cfg_type=SpectroscopyFluxDepCfg,
-    cfg_schema_version="1.1",
-    tag="two_qubit/conditional_spectroscopy_flux_dep",
-    result_builder=restore_result,
-)
-
-
 class SpectroscopyFluxDepExp(
     Experiment[SpectroscopyFluxDepResult, SpectroscopyFluxDepCfg]
 ):
@@ -381,8 +312,13 @@ class SpectroscopyFluxDepExp(
             result_type=SpectroscopyFluxDepResult,
             cfg_type=SpectroscopyFluxDepCfg,
             cfg_schema_version="1.1",
-            native_v3=_NATIVE_V3,
-            labber_builder=partial(phase_labber_variables, _NATIVE_V3),
+            labber_builder=lambda result: count_variables(
+                result.stats,
+                Axis("DC source value", "a.u.", result.dc_values),
+                Axis("Prepared Qubit1", "", np.arange(2)),
+                Axis("Prepared Qubit2", "", np.arange(2)),
+                Axis("Probe frequency", "Hz", result.frequencies * 1e6),
+            ),
         )
     )
 
