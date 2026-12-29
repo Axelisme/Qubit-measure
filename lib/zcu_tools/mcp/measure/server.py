@@ -101,7 +101,8 @@ from zcu_tools.mcp.measure.tool_context import MeasureToolContext  # noqa: E402
 # v140: Analysis always completes; the plugin tool, recipe option and status are gone.
 # v141: draft_read no longer returns seed diagnostics.
 # v142: draft_edit keeps ops before a refused one; workflow_start takes no batches; recipes take no target.
-MCP_VERSION = 142
+# v143: apply_writeback and recipes share one write call and one {status, items, error} receipt.
+MCP_VERSION = 143
 
 _SERVER_INSTRUCTIONS = """\
 Attach with connect and inspect connect.status before acting. Launch a GUI only

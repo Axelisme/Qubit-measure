@@ -235,7 +235,7 @@ with TemporaryDirectory() as directory:
         assert final["report"]["t2echo_us"] == 20.0, final
         assert final["report"]["writeback_applied"] is False, final
         methods = [method for method, _ in client.transport.sent]
-        assert "tab.writeback_accept" not in methods, methods
+        assert "tab.writeback_apply" not in methods, methods
         assert methods.count("tab.save_artifacts") == 1, methods
         (run,) = final["runs"]
         (save,) = run["saves"]

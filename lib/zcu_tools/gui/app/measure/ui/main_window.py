@@ -39,6 +39,7 @@ from zcu_tools.gui.app.measure.events.startup import StartupChangedPayload
 from zcu_tools.gui.app.measure.remote.dialogs import DialogName
 from zcu_tools.gui.app.measure.services.experiment_reload import ReloadReport
 from zcu_tools.gui.app.measure.services.load import LoadDataError
+from zcu_tools.gui.app.measure.writeback import PaneWrite
 from zcu_tools.gui.control_identity import ControlStatus
 from zcu_tools.gui.expected_error import ExpectedError, FailedPreconditionError
 from zcu_tools.gui.session.context_types import CommandOrigin
@@ -1135,7 +1136,9 @@ class MainWindow(QMainWindow):
             logger.warning("apply_tab_writeback: unknown tab_id=%r — ignoring", tab_id)
             return
         try:
-            result = self._ctrl.writeback_control.apply_writeback_for_pane(tab_id, pane)
+            result = self._ctrl.writeback_control.submit_writeback(
+                tab_id, (PaneWrite(pane),)
+            )
         except ExpectedError as error:
             self.show_error_dialog("Writeback failed", str(error))
             return
@@ -1143,9 +1146,11 @@ class MainWindow(QMainWindow):
             logger.exception("Writeback failed: tab_id=%r pane=%r", tab_id, pane)
             self.show_error_dialog("Writeback failed", str(error))
             return
-        applied_ids = result.get("applied_ids", [])
-        if applied_ids:
-            self.show_status_message(f"Writeback applied: {', '.join(applied_ids)}")
+        if result.error is not None:
+            self.show_error_dialog("Writeback failed", result.error)
+        elif result.items:
+            applied_ids = ", ".join(item.id for item in result.items)
+            self.show_status_message(f"Writeback applied: {applied_ids}")
 
     # -- centralized save dispatch (S2) --------------------------
 

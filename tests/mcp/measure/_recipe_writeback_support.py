@@ -133,7 +133,6 @@ class WritebackGui(SyntheticGui):
             state=self.state,
             guard=MagicMock(),
             writeback=self.service,
-            resource_versions=lambda: {},
             bus=BaseEventBus(),
         )
 

@@ -38,7 +38,6 @@ class SyntheticGui:
         self.started = Event()
         self.cancelled = Event()
         self.runs = 0
-        self.submissions = 0
 
     def respond(self, method: str, params: dict[str, object]) -> dict[str, object]:
         if method == "draft.describe":
@@ -57,9 +56,6 @@ class SyntheticGui:
             }
         if method == "draft.read":
             return {"errors": []}
-        if method == "tab.writeback_begin":
-            self.submissions += 1
-            return {"submission_id": f"wb-{self.submissions}", "status": "pending"}
         if method == "tab.new":
             return {"tab_id": "tab-1"}
         if method in {"tab.reset_cfg", "draft.edit"}:
@@ -134,15 +130,21 @@ class SyntheticGui:
                     "point": "preview-context",
                 },
             }
-        if method == "tab.writeback_accept":
+        if method == "tab.writeback_apply":
             return {
                 "status": "completed",
-                "written": [{"subtab_id": "analysis", "ids": ["param-0"]}],
+                "items": [
+                    {
+                        "subtab_id": "analysis",
+                        "id": "param-0",
+                        "kind": "parameter",
+                        "target": "Q1.freq",
+                        "value": 3.5,
+                        "destination": {"entry_name": "entry", "point": "point"},
+                    }
+                ],
                 "error": None,
             }
-        if method == "tab.writeback_write":
-            assert set(params) == {"tab_id", "subtab_id", "write"}
-            return {"written": [{"id": "param-0", "target": "Q1.freq"}]}
         if method == "tab.get_analyze_result":
             return {"summary": {"estimate": 3.5}, "invalid": []}
         if method in {"tab.save_data", "tab.save_artifacts"}:
@@ -185,9 +187,23 @@ class MappingWritebackGui(SyntheticGui):
         self.writes = 0
 
     def respond(self, method: str, params: dict[str, object]) -> dict[str, object]:
-        if method == "tab.writeback_accept":
-            self.writes += 1
         reply = super().respond(method, params)
+        if method == "tab.writeback_apply":
+            self.writes += 1
+            return {
+                "status": "completed",
+                "items": [
+                    {
+                        "subtab_id": "analysis",
+                        "id": "param-0",
+                        "kind": "module",
+                        "target": "Q1.pi",
+                        "value": {"pulse": {"gain": 0.2}},
+                        "destination": {"entry_name": "entry", "point": "point"},
+                    }
+                ],
+                "error": None,
+            }
         if method == "tab.writeback_preview":
             return {
                 **reply,

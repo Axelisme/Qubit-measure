@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -126,7 +126,6 @@ def build_app_services(  # noqa: PLR0913
     bus: EventBus,
     registry: Registry,
     progress_transport: ProgressTransport,
-    resource_versions: Callable[[], Mapping[str, int]],
     render_host: Callable[[], RunAnalyzeRenderHost | None],
     owner_scheduler: OwnerScheduler,
     project_root: str,
@@ -258,7 +257,6 @@ def build_app_services(  # noqa: PLR0913
         state=state,
         guard=guard,
         writeback=writeback,
-        resource_versions=resource_versions,
         bus=bus,
     )
     reload_service = ExperimentReloadService(

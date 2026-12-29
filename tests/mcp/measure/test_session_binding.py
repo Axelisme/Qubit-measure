@@ -107,81 +107,15 @@ def test_status_received_discovery_reply_survives_eof(
 
 
 @pytest.mark.parametrize("connection_change", ["eof", "reconnect"])
-@pytest.mark.parametrize(
-    ("tool", "arguments", "replies", "cut_after"),
-    [
-        pytest.param(
-            "tab_analyze",
-            {"tab": "t"},
-            {
-                "tab.analyze": {
-                    "operation_id": 7,
-                    "params": {},
-                    "invalidated_on_success": [],
-                }
-            },
-            "tab.analyze",
-            id="analysis-wait",
-        ),
-        pytest.param(
-            "apply_writeback",
-            {"tab": "t"},
-            {"tab.get_analyze_result": {"summary": {"value": 1}}},
-            "tab.get_analyze_result",
-            id="accept-before-writes",
-        ),
-        pytest.param(
-            "apply_writeback",
-            {"tab": "t"},
-            {
-                "tab.get_analyze_result": {"summary": {"value": 1}},
-                "tab.get_post_analyze_result": {"summary": {"value": 2}},
-                "tab.writeback_preview": {
-                    "has_draft": True,
-                    "items": [{"id": "x", "target_name": "frequency"}],
-                    "destination_context": {},
-                },
-                "tab.writeback_write": {
-                    "written": [
-                        {
-                            "id": "x",
-                            "kind": "parameter",
-                            "target": "frequency",
-                            "before": 1,
-                            "after": 2,
-                        }
-                    ]
-                },
-            },
-            "tab.writeback_write",
-            id="accept-confirmed-primary",
-        ),
-    ],
-)
 def test_assembled_multistep_tools_do_not_cross_connections(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    connection_change: str,
-    tool: str,
-    arguments: dict[str, Any],
-    replies: dict[str, dict[str, Any]],
-    cut_after: str,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, connection_change: str
 ) -> None:
     client, second = make_restartable_client(tmp_path, monkeypatch)
-    client.transport.replies.update(
-        {method: {"ok": True, "result": reply} for method, reply in replies.items()}
-    )
-    if tool == "apply_writeback":
-        client.transport.replies["tab.writeback_preview"] = lambda params: {
-            "ok": True,
-            "result": {
-                "has_draft": True,
-                "items": [
-                    {"id": "x", "target_name": f"{params['subtab_id']}.frequency"}
-                ],
-                "destination_context": {},
-            },
-        }
+    cut_after = "tab.analyze"
+    client.transport.replies[cut_after] = {
+        "ok": True,
+        "result": {"operation_id": 7, "params": {}, "invalidated_on_success": []},
+    }
     real_read = GuiConnection.read_internal
     real_send = GuiConnection.send_gui_rpc
     changed = False
@@ -234,33 +168,7 @@ def test_assembled_multistep_tools_do_not_cross_connections(
     # Change the GUI only after the complete public RPC (including handle conversion).
     monkeypatch.setattr(GuiConnection, "read_internal", read)
     monkeypatch.setattr(GuiConnection, "send_gui_rpc", send)
-    if tool == "apply_writeback":
-        result = client.call(tool, arguments)
-        assert result["status"] == "failed"
-        assert result["error"]["reason"] == "connection_lost"
-        assert result["failed_stage"] == "post"
-        assert result["failed_stage_may_have_partial_writes"] is False
-        if cut_after == "tab.writeback_write":
-            assert result["completed"] == [
-                {
-                    "stage": "primary",
-                    "written": [
-                        {
-                            "id": "x",
-                            "kind": "parameter",
-                            "target": "frequency",
-                            "before": 1,
-                            "after": 2,
-                        }
-                    ],
-                }
-            ]
-            assert result["not_started"] == []
-        else:
-            assert result["completed"] == []
-            assert result["not_started"] == ["primary"]
-    else:
-        _assert_admitted_analysis_connection_loss(client.call(tool, arguments))
+    _assert_admitted_analysis_connection_loss(client.call("tab_analyze", {"tab": "t"}))
     client.context.session.close()
     assert changed
     assert second.sent == replacement_at_cut

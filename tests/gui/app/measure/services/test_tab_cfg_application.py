@@ -308,7 +308,6 @@ def global_sources(
             bus=EventBus(),
             registry=registry,
             progress_transport=MagicMock(),
-            resource_versions=state.version.snapshot,
             render_host=lambda: None,
             owner_scheduler=QtOwnerScheduler(),
             project_root=str(tmp_path),

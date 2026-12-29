@@ -88,7 +88,6 @@ def _snapshot(
 def _ctrl() -> MagicMock:
     ctrl = MagicMock()
     ctrl.tab_control.has_tab.return_value = True
-    ctrl.get_context_version.return_value = 7
     # New pane-qualified controls
     ctrl.tab_control.get_tab_snapshot.side_effect = lambda tab_id: _snapshot(
         tab_id, _items(), has_writeback_draft=True
@@ -103,7 +102,6 @@ def _ctrl() -> MagicMock:
     # writeback_control pane methods
     wc = MagicMock()
     wc.has_tab.return_value = True
-    wc.get_context_version.return_value = 7
     wc.get_writeback_values_for_pane.return_value = {
         "param-1": WritebackValues(
             actual_path="r_f", current=6000.0, proposed=6012.3, unit=None
@@ -114,11 +112,6 @@ def _ctrl() -> MagicMock:
             proposed={"type": "pulse", "gain": 0.5},
             unit=None,
         ),
-    }
-    wc.set_writeback_item_for_pane.return_value = None
-    wc.apply_writeback_for_pane.return_value = {
-        "applied_ids": ["param-1"],
-        "written": {"parameter": ["r_f"], "ml_modules": []},
     }
     wc.get_tab_snapshot = ctrl.tab_control.get_tab_snapshot
     # attach to ctrl for dispatch helper fallback

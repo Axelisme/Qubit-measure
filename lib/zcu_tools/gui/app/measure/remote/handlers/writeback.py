@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import asdict, replace
-from typing import TYPE_CHECKING, Final, Literal, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Final, NotRequired, TypedDict, cast
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -13,13 +13,14 @@ from zcu_tools.gui.app.measure.services import TabAction
 from zcu_tools.gui.app.measure.writeback import (
     ArbAssetWriteback,
     ModuleWriteback,
+    PaneWrite,
     ParameterWriteback,
     WritebackEdit,
     WritebackItem,
+    WritebackPane,
     WritebackValues,
     writeback_kind,
 )
-from zcu_tools.gui.app.measure.writeback.control import CapturedWritebackPane
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.gui.session.library_entry import LibraryEntryInvalid
 
@@ -35,8 +36,8 @@ from ._wire_values import coerce_wire_value, context_wire_value
 _VALID_WRITEBACK_SUBTABS: Final = ("analysis", "post_analysis")
 
 
-class _CapturedPaneInput(TypedDict):
-    subtab_id: Literal["analysis", "post_analysis"]
+class _PaneWriteInput(TypedDict):
+    subtab_id: WritebackPane
     ids: tuple[str, ...]
     edits: NotRequired[list[object]]
 
@@ -181,123 +182,60 @@ def _batch_change(raw: object) -> WritebackEdit:
         edits=tuple(decode_draft_ops(raw["edits"])) if "edits" in raw else None,
     )
     if "value" in raw:
-        change = replace(change, proposed_value=coerce_wire_value(raw["value"]))
+        try:
+            value = coerce_wire_value(raw["value"])
+        except (ValueError, OverflowError) as exc:
+            raise RemoteError(ErrorCode.INVALID_PARAMS, str(exc)) from exc
+        change = replace(change, proposed_value=value)
     return change
 
 
-def h_tab_writeback_write(
+def h_tab_writeback_apply(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
-    tab_id = str(params["tab_id"])
-    subtab = str(params["subtab_id"])
-    if subtab not in _VALID_WRITEBACK_SUBTABS:
-        raise RemoteError(ErrorCode.INVALID_PARAMS, "invalid writeback subtab_id")
-    raw = params["write"]
-    if not isinstance(raw, list):
-        raise RemoteError(ErrorCode.INVALID_PARAMS, "write must be a list")
-    changes = tuple(_batch_change(item) for item in raw)
-    require_tab_admission(adapter, tab_id, TabAction.WRITEBACK)
-    pane = "analysis" if subtab == "analysis" else "post_analysis"
-    follow_tab(adapter, tab_id, pane)
-    try:
-        with recipe_form_errors():
-            result = adapter.writeback_control.write_writeback_for_pane(
-                tab_id,
-                pane,
-                changes,
-                **(
-                    {"submission_id": _submission_id(params)}
-                    if params.get("submission_id") is not None
-                    else {}
-                ),
-            )
-    except LibraryEntryInvalid as exc:
-        raise entry_invalid_to_remote(exc) from exc
-    return {"written": [_writeback_wire_value(asdict(item)) for item in result]}
+    """Write the chosen items once and report what was confirmed.
 
-
-def h_tab_writeback_accept(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Edit selected candidates and submit all captured panes in one dispatch.
-
-    stages contains subtab_id, ids and optional edits for each selected pane.
-    All selected IDs and edits are checked before the first context write.
-    Return stage-qualified confirmed IDs and the first write diagnostic.
-    With a reserved submission_id, actual values remain queryable through
-    tab.writeback_receipt even if this handler's reply times out.
+    Choose by names within subtab_id, or by stages of draft item IDs with
+    optional edits. A refusal before the first write is an error; a later
+    failure is a failed reply that still lists the confirmed items.
     """
     tab_id = str(params["tab_id"])
     try:
-        rows = TypeAdapter(tuple[_CapturedPaneInput, ...]).validate_python(
-            params["stages"]
+        stages = TypeAdapter(tuple[_PaneWriteInput, ...] | None).validate_python(
+            params.get("stages")
+        )
+        names = TypeAdapter(list[str] | None).validate_python(params.get("names"))
+        pane = TypeAdapter(WritebackPane | None).validate_python(
+            params.get("subtab_id")
         )
     except ValidationError as exc:
         raise RemoteError(ErrorCode.INVALID_PARAMS, str(exc)) from exc
-    if any(not row["ids"] or not all(row["ids"]) for row in rows):
+    if stages is not None and (names is not None or pane is not None):
         raise RemoteError(
-            ErrorCode.INVALID_PARAMS, "captured stages require nonempty item IDs"
+            ErrorCode.INVALID_PARAMS, "stages excludes names and subtab_id"
         )
-    stages = tuple(
-        CapturedWritebackPane(
-            row["subtab_id"],
-            row["ids"],
-            tuple(_batch_change(item) for item in row.get("edits", ())),
+    require_tab_admission(adapter, tab_id, TabAction.WRITEBACK)
+    control = adapter.writeback_control
+    if stages is None:
+        writes = control.named_writes(tab_id, pane, names)
+    else:
+        writes = tuple(
+            PaneWrite(
+                stage["subtab_id"],
+                stage["ids"],
+                tuple(_batch_change(item) for item in stage.get("edits", ())),
+            )
+            for stage in stages
         )
-        for row in rows
-    )
+    if writes:
+        follow_tab(adapter, tab_id, writes[-1].pane)
     try:
         with recipe_form_errors():
-            result = adapter.writeback_control.accept_writeback(
-                tab_id,
-                stages,
-                **(
-                    {"submission_id": _submission_id(params)}
-                    if params.get("submission_id") is not None
-                    else {}
-                ),
-            )
+            result = control.submit_writeback(tab_id, writes)
     except LibraryEntryInvalid as exc:
         raise entry_invalid_to_remote(exc) from exc
     return {
-        "status": "failed" if result.error is not None else "completed",
-        "written": [
-            {"subtab_id": stage.subtab_id, "ids": list(ids)}
-            for stage, ids in zip(stages, result.applied_ids, strict=True)
-        ],
+        "status": "completed" if result.error is None else "failed",
+        "items": [_writeback_wire_value(asdict(item)) for item in result.items],
         "error": result.error,
-    }
-
-
-def _submission_id(params: Mapping[str, object]) -> str:
-    identity = params["submission_id"]
-    if not isinstance(identity, str) or not identity:
-        raise RemoteError(ErrorCode.INVALID_PARAMS, "submission_id must be nonempty")
-    return identity
-
-
-def h_tab_writeback_begin(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Reserve a once-only ID without validating or writing the draft."""
-    return asdict(adapter.writeback_control.begin_writeback(str(params["tab_id"])))
-
-
-def h_tab_writeback_receipt(
-    adapter: RemoteControlAdapter, params: Mapping[str, object]
-) -> Mapping[str, object]:
-    """Read retained confirmed values, not current draft or destination values."""
-    receipt = adapter.writeback_control.get_writeback_receipt(_submission_id(params))
-    return {
-        "submission_id": receipt.submission_id,
-        "tab_id": receipt.tab_id,
-        "status": receipt.status,
-        "completed": [
-            {
-                "subtab_id": row.subtab_id,
-                "item": _writeback_wire_value(asdict(row.item)),
-            }
-            for row in receipt.completed
-        ],
-        "error": receipt.error,
     }

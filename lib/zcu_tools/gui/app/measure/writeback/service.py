@@ -10,13 +10,13 @@ from pydantic import JsonValue
 
 from zcu_tools.cfg_model import ModuleSpec
 from zcu_tools.core.json_values import json_values_equal
-from zcu_tools.format_version import YamlMap
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.form import FormErrors, FormWritePath
 from zcu_tools.gui.form_adapter import DraftOp, apply_ops, shown_errors
 from zcu_tools.gui.session.context_control import ContextControlPort
-from zcu_tools.gui.session.context_types import CommandOrigin, DocumentSetRef
+from zcu_tools.gui.session.context_types import DocumentSetRef
 from zcu_tools.gui.session.library_entry import ModuleEntryForm
+from zcu_tools.gui.session.parameters import ModuleSlotError
 from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.resources.context.library import LibraryFormatError
 from zcu_tools.resources.entry import document_unit
@@ -25,12 +25,17 @@ from zcu_tools.resources.entry.ledger_models import AcceptedWrite, JsonObject
 from zcu_tools.resources.waveform_assets import validate_arb_data_key
 
 from .assets import concrete_arb_asset, preview_arb_asset
-from .contracts import UNCHANGED, WritebackApplied, WritebackKind, WritebackValueDraft
-from .contracts import WritebackAcceptance as WritebackAcceptance
-from .contracts import WritebackEdit as WritebackEdit
-from .contracts import WritebackSelection as WritebackSelection
-from .contracts import WritebackValues as WritebackValues
-from .contracts import WritebackWritten as WritebackWritten
+from .contracts import (
+    UNCHANGED,
+    PaneWrite,
+    Submission,
+    WritebackEdit,
+    WritebackKind,
+    WritebackPane,
+    WritebackValueDraft,
+    WritebackValues,
+    WrittenItem,
+)
 from .item_draft import (
     capture_summaries,
     read_parameter_ops,
@@ -45,16 +50,9 @@ from .items import (
     WritebackItem,
     writeback_kind,
 )
-from .values import (
-    applied_values,
-    destination_path,
-    read_destination_value,
-)
+from .values import destination_path, read_destination_value
 
 logger = logging.getLogger(__name__)
-
-_GUI_ORIGIN = CommandOrigin("gui")
-_DOCUMENT_WRITE_GROUPS = ("parameter", "ml_modules", "records")
 
 
 # Kind prefixes are deliberately draft-local. Two independent drafts can both
@@ -112,26 +110,6 @@ def _entries_to_apply(
     if unknown:
         raise InvalidInputError(f"unknown writeback item IDs: {sorted(unknown)}")
     return [entry for entry in entries if entry.item.session_id in requested]
-
-
-@dataclass(frozen=True)
-class WritebackDraftApplication:
-    """One draft's application outcome, without rollback or automatic retry.
-
-    applied_ids lists confirmed committed IDs: draft order on full success,
-    committed-group order on partial failure.
-    written groups all prepared destination paths by parameter/ml_modules/records.
-    It also includes arb_assets when the request has asset writes. Paths describe
-    all requested writes, including uncommitted paths after failure.
-    error is the original write failure after a confirmed prefix, or None.
-    values contains detached actual values and fixed destinations for committed
-    IDs when receipt capture was requested, otherwise an empty tuple.
-    """
-
-    applied_ids: tuple[str, ...]
-    written: dict[str, list[str]]
-    error: BaseException | None = None
-    values: tuple[WritebackApplied, ...] = ()
 
 
 class WritebackDraft:
@@ -236,8 +214,8 @@ class WritebackDraft:
         Explicit IDs ignore checkboxes and resolve in draft order, not ID order.
         Duplicate or unknown IDs raise InvalidInputError. No values or
         destinations are evaluated, and no snapshot or write is made.
-        Cross-draft coordinators use this before accept; app frontends still
-        obtain tab/pane admission through WritebackControlPort.
+        WritebackService.submit calls this for every draft before any edit; app
+        frontends still obtain tab/pane admission through WritebackControlPort.
         """
         if self._owner is not service:
             raise InvalidInputError("unknown writeback draft")
@@ -326,15 +304,6 @@ class WritebackDraft:
     def _require_parameters(self) -> DocumentSetCapture:
         parameters = self.parameters
         return DocumentSetCapture.empty() if parameters is None else parameters
-
-    def _current_destination(self) -> DocumentSetRef:
-        current = self._write.read_context(point=self._write.current_point_label())
-        target = current.target
-        if target is None:
-            raise FailedPreconditionError(
-                "Open an entry first", reason_code="no_context"
-            )
-        return target
 
     def edit(
         self,
@@ -481,235 +450,58 @@ class WritebackDraft:
             return changed, shown_errors(form.state.input, result)
         return changed, None
 
-    def apply(
-        self,
-        *,
-        item_ids: tuple[str, ...] | None = None,
-        origin: CommandOrigin = _GUI_ORIGIN,
-    ) -> dict[str, Any]:
-        """Evaluate against the draft capture, append accepted, then set in order.
+    @property
+    def evidence(self) -> concrete.WritebackEvidence:
+        """Provenance recorded with this draft's writes."""
+        return concrete.WritebackEvidence(origin="gui", run_id=self.run_id)
 
-        Role paths resolve through the creation capture, never current focus.
-        All selected values, including module Specs from their Forms, are built
-        before the ledger append; an invalid module Form raises
-        LibraryEntryInvalid with its field paths and writes nothing. Append
-        failure writes nothing. On item failure, mark the successful prefix applied and re-raise
-        the original cause unchanged, retaining accepted evidence and writes.
-        Empty selection is a no-op without context. Nonempty writes require an
-        open entry and use its active global or point documents. GUI defaults
-        to the GUI origin; MCP callers explicitly identify the MCP frontend.
-        Unknown/duplicate IDs or concrete destinations fail before any write.
-        Accepted payload uses self.run_id;
-        application never re-reads Run or Save state to determine its identity.
-        Each parameter's metadata is replaced by {"stderr": x} when the item has
-        stderr, else by {}; no source, kind, run_id or time is written there.
-        """
-        result = self._apply_draft(item_ids=item_ids, origin=origin)
-        if result.error is not None:
-            raise result.error from result.error.__cause__
-        return {"applied_ids": list(result.applied_ids), "written": result.written}
+    def prepare(
+        self, item_ids: tuple[str, ...] | None
+    ) -> tuple[list[_DraftEntry], tuple[concrete.WritebackItem, ...]]:
+        """Check the chosen items' final content and return the writes they ask for.
 
-    def accept(
-        self,
-        item_ids: tuple[str, ...] | None,
-        *,
-        origin: CommandOrigin = _GUI_ORIGIN,
-    ) -> WritebackDraftApplication:
-        """Apply one draft and capture actual committed values for coordination.
-
-        None selects checked items; () selects none. Explicit IDs ignore
-        checkboxes and use draft order. Closed drafts, unknown/duplicate IDs,
-        invalid module Forms, malformed proposal values, duplicate destinations
-        and missing context raise before writing. Empty selection needs no
-        context. Source evaluation uses the fixed
-        capture; the destination is read now, not during validate_selection.
-        Append/admission failures propagate. A write-group failure, including
-        destination document validation, returns its original cause in error,
-        preserving accepted evidence, committed IDs
-        and their values. written still includes every prepared path, not just
-        the confirmed prefix. No rollback or retry occurs. GUI is the default
-        origin; MCP callers supply CommandOrigin("mcp").
-        This is the cross-draft coordinator seam, not frontend admission.
-        """
-        return self._apply_draft(item_ids=item_ids, origin=origin, capture_values=True)
-
-    def _prepare_writes(
-        self, entries: list[_DraftEntry]
-    ) -> tuple[tuple[concrete.WritebackItem, ...], dict[str, list[str]]]:
-        """Lower selected proposals and check destinations without writing."""
-        parameters = self._require_parameters()
-        written: dict[str, list[str]] = {key: [] for key in _DOCUMENT_WRITE_GROUPS}
-        destinations: set[str] = set()
-        items: list[concrete.WritebackItem] = []
-        for entry in entries:
-            item = entry.item
-            if isinstance(item, ArbAssetWriteback):
-                validate_arb_data_key(item.target_name)
-                asset = concrete_arb_asset(item)
-                path = asset.path
-                items.append(asset)
-                written.setdefault("arb_assets", []).append(path)
-            elif isinstance(item, RecordWriteback):
-                path = item.target_name
-                items.append(concrete.RecordWriteback(path, item.record))
-                written["records"].append(path)
-            elif isinstance(item, ParameterWriteback):
-                path = destination_path(item, parameters)
-                write = AcceptedWrite.model_validate(
-                    {"path": path, "value": item.proposed_value}
-                )
-                metadata: YamlMap = (
-                    {"stderr": item.stderr} if item.stderr is not None else {}
-                )
-                items.append(
-                    concrete.ParameterWriteback(
-                        path, write.value, metadata, create_kind=item.create_kind
-                    )
-                )
-                written["parameter"].append(path)
-            else:
-                path = destination_path(item, parameters)
-                # ADR-0008: Persist arb references as strings; resolve them only at use.
-                items.append(concrete.ModuleWriteback(path, self._module_spec(entry)))
-                written["ml_modules"].append(path)
-            if path in destinations:
-                raise InvalidInputError(f"duplicate writeback destination: {path!r}")
-            destinations.add(path)
-        return tuple(items), written
-
-    def validate_proposals(
-        self, item_ids: tuple[str, ...], *, origin: CommandOrigin
-    ) -> None:
-        """Check the selected final draft's values and paths without applying it.
-
-        Report malformed proposals before a captured submission can write.
-        Apply selects the live destination.
+        IDs follow validate_selection. Entries and writes match by position. An
+        invalid module Form raises LibraryEntryInvalid; any other bad value, path
+        or repeated destination raises InvalidInputError. The destination is not
+        read, so its schema and stored assets are only checked by the write.
         """
         entries = self._selected_entries(item_ids)
         if not entries:
-            return
+            return [], ()
         try:
-            items, _ = self._prepare_writes(entries)
-            concrete.validate_writeback(
-                items,
-                evidence=concrete.WritebackEvidence(
-                    origin=origin.origin, run_id=self.run_id
-                ),
-            )
-        except ValueError as exc:
+            writes = [self._concrete(entry) for entry in entries]
+            paths: set[str] = set()
+            for path, _ in writes:
+                if path in paths:
+                    raise InvalidInputError(
+                        f"duplicate writeback destination: {path!r}"
+                    )
+                paths.add(path)
+            items = tuple(item for _, item in writes)
+            concrete.validate_writeback(items, evidence=self.evidence)
+        except (ValueError, ModuleSlotError) as exc:
             raise InvalidInputError(str(exc)) from exc
+        return entries, items
 
-    def _apply_draft(
-        self,
-        *,
-        item_ids: tuple[str, ...] | None,
-        origin: CommandOrigin,
-        capture_values: bool = False,
-    ) -> WritebackDraftApplication:
-        selected_entries = self._selected_entries(item_ids)
-        if not selected_entries:
-            return WritebackDraftApplication(
-                (), {key: [] for key in _DOCUMENT_WRITE_GROUPS}
+    def _concrete(self, entry: _DraftEntry) -> tuple[str, concrete.WritebackItem]:
+        """Turn one proposal into its destination path and concrete write."""
+        item = entry.item
+        path = destination_path(item, self._require_parameters())
+        if isinstance(item, ArbAssetWriteback):
+            validate_arb_data_key(item.target_name)
+            return path, concrete_arb_asset(item)
+        if isinstance(item, RecordWriteback):
+            return path, concrete.RecordWriteback(path, item.record)
+        if isinstance(item, ParameterWriteback):
+            value = AcceptedWrite(path=path, value=item.proposed_value).value
+            return path, concrete.ParameterWriteback(
+                path,
+                value,
+                {} if item.stderr is None else {"stderr": item.stderr},
+                create_kind=item.create_kind,
             )
-        target = self._current_destination()
-        items, written = self._prepare_writes(selected_entries)
-        try:
-            outcome = self._write.apply_writeback(
-                target,
-                items,
-                evidence=concrete.WritebackEvidence(
-                    origin=origin.origin,
-                    run_id=self.run_id,
-                ),
-            )
-        except concrete.WritebackApplyError as exc:
-            completed_entries = tuple(
-                selected_entries[item.index] for item in exc.result.committed
-            )
-            for entry in completed_entries:
-                entry.applied = True
-            # Keep GUI/wire classification and the producer's own cause chain.
-            cause = exc.__cause__
-            if cause is None:
-                raise RuntimeError(
-                    "WritebackApplyError requires its original cause"
-                ) from exc
-            return WritebackDraftApplication(
-                tuple(entry.item.session_id for entry in completed_entries),
-                written,
-                cause,
-                applied_values(
-                    target,
-                    tuple(entry.item for entry in selected_entries),
-                    exc.result,
-                )
-                if capture_values
-                else (),
-            )
-        for entry in selected_entries:
-            entry.applied = True
-        return WritebackDraftApplication(
-            tuple(entry.item.session_id for entry in selected_entries),
-            written,
-            values=applied_values(
-                target, tuple(entry.item for entry in selected_entries), outcome
-            )
-            if capture_values
-            else (),
-        )
-
-    def writeback_write(
-        self,
-        changes: tuple[WritebackEdit, ...],
-        *,
-        origin: CommandOrigin = _GUI_ORIGIN,
-        on_applied: Callable[[tuple[WritebackApplied, ...]], None] | None = None,
-    ) -> list[WritebackWritten]:
-        """Edit sequentially and return active-document before/after values.
-
-        Read the currently selected destination before application, then use each write
-        owner's committed value; no postcommit destination read is needed.
-        Targets in receipts are concrete paths resolved from the creation capture.
-        Empty changes are a no-op. Edit failures, including a listed module
-        whose Form is invalid (LibraryEntryInvalid), retain the successful
-        draft prefix without writes. Read/append/setter failures propagate; accepted
-        evidence and any successful writes remain. MCP supplies
-        CommandOrigin("mcp"); GUI uses the default. on_applied, when supplied,
-        receives the confirmed prefix before any write error propagates; it must
-        only record the detached receipt, not issue further mutations.
-        """
-        self._require_active()
-        if not changes:
-            return []
-        parameters = self._require_parameters()
-        ids = tuple(change.session_id for change in changes)
-        items = self.edit_items(changes)
-        paths = [destination_path(item, parameters) for item in items]
-        target = self._current_destination()
-        current = self._write.read_target(target)
-        before = [
-            read_destination_value(self._write, self, item, current, path)
-            for item, path in zip(items, paths, strict=True)
-        ]
-        applied = self.accept(ids, origin=origin)
-        if on_applied is not None:
-            on_applied(applied.values)
-        if applied.error is not None:
-            raise applied.error from applied.error.__cause__
-        previous_values = {
-            item.session_id: previous
-            for item, previous in zip(items, before, strict=True)
-        }
-        return [
-            WritebackWritten(
-                id=committed.id,
-                kind=committed.kind,
-                target=committed.target,
-                before=previous_values[committed.id],
-                after=committed.value,
-            )
-            for committed in applied.values
-        ]
+        # ADR-0008: Persist arb references as strings; resolve them only at use.
+        return path, concrete.ModuleWriteback(path, self._module_spec(entry))
 
     def teardown(self) -> None:
         """Close this draft idempotently; later active operations raise.
@@ -753,17 +545,13 @@ class WritebackDraft:
         form.subscribe_metadata(lambda: self._mark_unapplied(entry))
         return form
 
-    def edit_items(self, changes: tuple[WritebackEdit, ...]) -> list[WritebackItem]:
-        """Apply distinct draft edits and validate edited module Forms before Apply.
+    def edit_items(self, changes: tuple[WritebackEdit, ...]) -> None:
+        """Apply draft edits in order and validate each edited module Form.
 
-        Return the affected draft items in edit order. An invalid edit propagates
-        and stops there; every edit and op before it stays in the draft. This
-        never writes a destination.
+        An invalid edit propagates and stops there; every edit and op before it
+        stays in the draft. This never writes a destination.
         """
         self._require_active()
-        if len({change.session_id for change in changes}) != len(changes):
-            raise InvalidInputError("Repeated writeback IDs")
-        items = []
         for change in changes:
             entry = self._find_draft_entry(change.session_id)
             item = entry.item
@@ -781,8 +569,6 @@ class WritebackDraft:
                 apply_ops(form.state, change.edits, form.env)
             if isinstance(item, ModuleWriteback):
                 self._module_spec(entry)
-            items.append(item)
-        return items
 
     @staticmethod
     def _require_form(entry: _DraftEntry) -> ModuleEntryForm:
@@ -829,10 +615,10 @@ class WritebackDraft:
 
 
 class WritebackService:
-    """Create independent drafts and coordinate ordered acceptance across drafts.
+    """Create independent drafts and write them through one ordered submission.
 
     Persistent writes use the existing ContextControlPort supplied at creation.
-    Per-draft reads, edits, Apply and teardown belong to WritebackDraft.
+    Per-draft reads, edits and teardown belong to WritebackDraft.
     """
 
     def __init__(
@@ -947,54 +733,88 @@ class WritebackService:
             run_source=run_source,
         )
 
-    def accept_drafts(
-        self,
-        selections: tuple[WritebackSelection, ...],
-        *,
-        origin: CommandOrigin = _GUI_ORIGIN,
-    ) -> WritebackAcceptance:
-        """Check every captured group before the first write, then apply in order.
+    def submit(self, writes: Sequence[tuple[WritebackDraft, PaneWrite]]) -> Submission:
+        """Check every draft, then write them in order and stop at the first failure.
 
-        Call synchronously on the owner thread; no yield separates validation
-        from application. Unknown/duplicate IDs, foreign/closed/repeated drafts
-        raise before any write. Apply edits and validate all selected proposals
-        before writing to current destinations. Write failures
-        return the confirmed prefix and diagnostic, without retry or rollback.
+        Call on the owner thread. Foreign or closed drafts, bad IDs, refused edits,
+        invalid content and a missing entry raise before anything is written; edits
+        accepted before the refusal stay in the drafts. Each draft is then written
+        to the active global or point documents. An unreadable destination or ledger
+        also raises while nothing is stored. Any later failure is returned in error
+        beside the confirmed items, without retry or rollback.
         """
-        seen: set[WritebackDraft] = set()
-        for selection in selections:
-            draft = selection.draft
-            # A seen draft already passed owner/activity checks in this
-            # synchronous call. Preserve repeated-draft priority over bad IDs.
-            if draft in seen:
-                raise InvalidInputError("Repeated captured writeback draft")
-            draft.validate_selection(self, selection.ids)
-            edit_ids = {change.session_id for change in selection.edits}
-            if len(edit_ids) != len(selection.edits) or not edit_ids.issubset(
-                selection.ids
+        for draft, write in writes:
+            draft.validate_selection(self, write.ids)
+            edited = [edit.session_id for edit in write.edits]
+            if len(set(edited)) != len(edited) or not set(edited) <= set(
+                write.ids or ()
             ):
                 raise InvalidInputError("Edits require distinct selected writeback IDs")
-            seen.add(draft)
-        for selection in selections:
-            selection.draft.edit_items(selection.edits)
+        for draft, write in writes:
+            draft.edit_items(write.edits)
         # ADR-0075: check the final drafts, including edits made during Ask,
-        # before the first pane writes. Resource reads use the live destination
-        # during Apply so Post can reference assets saved by Primary.
-        for selection in selections:
-            selection.draft.validate_proposals(selection.ids, origin=origin)
-        applied: list[tuple[str, ...]] = [() for _ in selections]
-        written: list[tuple[WritebackApplied, ...]] = [() for _ in selections]
-        for index, selection in enumerate(selections):
+        # before the first pane writes.
+        ready = [draft.prepare(write.ids) for draft, write in writes]
+        if not any(items for _, items in ready):
+            return Submission(())
+        target = self._write.read_context(
+            point=self._write.current_point_label()
+        ).target
+        if target is None:
+            raise FailedPreconditionError(
+                "Open an entry first", reason_code="no_context"
+            )
+        done = Submission(())
+        for (draft, write), (entries, items) in zip(writes, ready, strict=True):
+            if not items:
+                continue
             try:
-                result = selection.draft.accept(selection.ids, origin=origin)
-            except Exception as error:
-                # Isolate admission/ledger failure; earlier groups remain confirmed.
-                logger.exception("Captured writeback failed after confirmed groups")
-                return WritebackAcceptance(tuple(applied), str(error), tuple(written))
-            applied[index] = result.applied_ids
-            written[index] = result.values
-            if result.error is not None:
-                return WritebackAcceptance(
-                    tuple(applied), str(result.error), tuple(written)
+                pane = self._write_pane(target, draft, write.pane, entries, items)
+            except Exception as exc:
+                # This pane stored nothing. Only earlier panes make it a partial write.
+                if not done.items:
+                    raise
+                logger.exception("Writeback stopped before writing a pane")
+                return Submission(done.items, str(exc))
+            done = Submission(done.items + pane.items, pane.error)
+            if done.error is not None:
+                break
+        return done
+
+    def _write_pane(
+        self,
+        target: DocumentSetRef,
+        draft: WritebackDraft,
+        pane: WritebackPane,
+        entries: Sequence[_DraftEntry],
+        items: tuple[concrete.WritebackItem, ...],
+    ) -> Submission:
+        """Write one checked pane and mark its confirmed items applied.
+
+        entries and items come from draft.prepare. A failure before the first
+        item is attempted propagates; a later one is returned in error.
+        """
+        error: str | None = None
+        try:
+            result = self._write.apply_writeback(target, items, evidence=draft.evidence)
+        except concrete.WritebackApplyError as exc:
+            logger.exception("Writeback stopped inside a pane")
+            result, error = exc.result, str(exc.__cause__)
+        written: list[WrittenItem] = []
+        for row in result.committed:
+            entry = entries[row.index]
+            entry.applied = True
+            written.append(
+                WrittenItem(
+                    subtab_id=pane,
+                    id=entry.item.session_id,
+                    kind=writeback_kind(entry.item),
+                    target=row.path,
+                    value=copy.deepcopy(row.value),
+                    destination={
+                        "entry_name": target.entry_name,
+                        "point": target.point,
+                    },
                 )
-        return WritebackAcceptance(tuple(applied), written=tuple(written))
+            )
+        return Submission(tuple(written), error)

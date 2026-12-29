@@ -142,11 +142,22 @@ Run 不自動存資料。`tab.save_data`／`tab.save_artifacts` 同步將完整�
 
 ## Captured writeback
 
-`tab.writeback_preview` 回當下候選、不帶 revision；`subtab_id` 須對應 adapter 已宣告的分析能力。`destination_context` 只投影 `{entry_name, point}`，global 的 point 為 null；未開 entry 時兩欄為 null。`unavailable_reasons` 只在提案被省略時出現，逐條說明原因。預覽和提交查位置的時機見 [Writeback〈Apply〉](../writeback/README.md#apply)。Record 用 kind `record`、ID `record-<n>`、written key `records`，`proposed` 投影 `RecordWriteback.record`。樣本檔見 [Entry〈樣本歷史〉](../../../../resources/entry/README.md#樣本歷史)，提交事件見 [Entry〈Records ledger〉](../../../../resources/entry/README.md#records-ledger)。Arb 用 kind `arb_asset`、ID `arb-<n>`，preview 的 `proposed` 為 `{sample_count, duration_us, peak_abs}`，並另回與現有資產的比較；同名異樣本時帶 `warning`。收據回當次 owner 確認的 `status`、`sample_count`、`duration_us`。Parameter 預覽可回 `create_kind`，意義見 [Writeback〈Apply〉](../writeback/README.md#apply)。
+`tab.writeback_preview` 回當下候選、不帶 revision；`subtab_id` 須對應 adapter 已宣告的分析能力。`destination_context` 只投影 `{entry_name, point}`，global 的 point 為 null；未開 entry 時兩欄為 null。`unavailable_reasons` 只在提案被省略時出現，逐條說明原因。預覽和提交查位置的時機見 [Writeback〈Apply〉](../writeback/README.md#apply)。Record 用 kind `record`、ID `record-<n>`，`proposed` 投影 `RecordWriteback.record`。樣本檔見 [Entry〈樣本歷史〉](../../../../resources/entry/README.md#樣本歷史)，提交事件見 [Entry〈Records ledger〉](../../../../resources/entry/README.md#records-ledger)。Arb 用 kind `arb_asset`、ID `arb-<n>`，preview 的 `proposed` 為 `{sample_count, duration_us, peak_abs}`，並另回與現有資產的比較；同名異樣本時帶 `warning`。寫入後該列的 `value` 是 owner 確認的 `status`、`sample_count`、`duration_us`。Parameter 預覽可回 `create_kind`，意義見 [Writeback〈Apply〉](../writeback/README.md#apply)。
 
-`tab.writeback_accept(tab_id, stages)` 收 `{subtab_id, ids, edits?}` 清單；編輯須對應同 pane 已選 ID。單項格式與 `tab.writeback_write` 相同，為 `{id, target?, value?, edits?}`。Module 的 `edits` 用有序的 logical Spec ops，parameter 用 `value`。兩個入口的 module 驗證錯回 `form_errors`，`data.errors` 用可交給 `edits` 的路徑。只改不交用 `draft.edit`。兩 pane 都交時，`stages` 必須 Primary 在前；倒序或重複回 `invalid_params`，不代排序。[Captured acceptance](../writeback/README.md#captured-acceptance) 列開始寫入前的預檢。這些拒絕走 RPC error；進入逐 pane Apply 後的失敗走正常回覆 `{status: "failed", written, error}`。成功則 `status: "completed"`、`error: null`。`written` 逐提交 pane 列 `{subtab_id, ids}`，IDs 只含確認成功的項目。
+`tab.writeback_apply` 一次寫入一個 tab 的候選，回 `{status, items, error}`。選項目有兩種寫法，同時給回 `invalid_params`。兩種都不看 GUI 勾選。
 
-用 `tab.writeback_begin(tab_id)` 保留一次性 `submission_id`，先帶到 `tab.writeback_write`／`tab.writeback_accept` 才能以它重查。`tab.writeback_receipt(submission_id)` 回 `{submission_id, tab_id, status, completed, error}`，completed 逐列為 `{subtab_id, item:{id, kind, target, value, destination}}`。Destination 固定 `{entry_name, point}`，已提交的 entry_name 必為字串。值取當次實際寫入，不重讀當今目的地。10 秒 handler 逾時時先查同一收據，再決定後續；不能從逾時推斷可重送。pending／completed／failed 的意義見 [Submission receipts](../writeback/README.md#submission-receipts)。捕捉候選與 Apply 不必相同的理由見 [ADR-0075〈Captured writeback acceptance〉](../../../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
+| 參數 | 選到的項目 |
+| --- | --- |
+| `names?`、`subtab_id?` | 按 preview 的 `target_name` 選。省略 `subtab_id` 是兩個 pane，省略 `names` 是範圍內全部，`[]` 一筆不寫。未知、重複或範圍內同名回 `invalid_params` |
+| `stages` | 按 preview 的 ID 選，每列為 `{subtab_id, ids, edits?}`。兩 pane 都交時 Primary 必須在前；倒序或重複回 `invalid_params`，不代排序 |
+
+`edits` 先改草稿再寫入，每筆為 `{id, target?, value?, edits?}`，ID 須在同列的 `ids` 裡。Module 的 `edits` 用有序的 logical Spec ops，parameter 用 `value`。只改不寫用 `draft.edit`。
+
+寫入前的拒絕走 RPC error，一筆不寫。Module 驗證錯回 `form_errors`，`data.errors` 用可交給 `edits` 的路徑。預檢範圍見 [Captured acceptance](../writeback/README.md#captured-acceptance)。開始寫入後的失敗走正常回覆，`status` 是 `failed`，`error` 是原因的文字，`items` 仍列已確認的項目。全部寫成則是 `completed` 和 `error: null`。
+
+`items` 依寫入順序，每列為 `{subtab_id, id, kind, target, value, destination}`。`target` 是實際路徑、library key、元件名或資產 key。`value` 是當次實際寫入的值，不重讀目的地。`destination` 為 `{entry_name, point}`，entry_name 必為字串。
+
+10 秒 handler 逾時不表示沒寫，GUI 也不提供事後查詢。重讀 `tab.writeback_preview`，比對 `current` 和 `proposed` 再決定要不要重送。理由見 [ADR-0075〈Captured writeback acceptance〉](../../../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
 
 ## Saved results
 

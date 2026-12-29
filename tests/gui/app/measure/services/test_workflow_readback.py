@@ -46,7 +46,6 @@ def workflow_session(
         bus=BaseEventBus(),
         registry=Registry(),
         progress_transport=DirectProgressTransport(),
-        resource_versions=lambda: {},
         render_host=lambda: None,
         owner_scheduler=QtOwnerScheduler(),
         project_root=str(tmp_path),

@@ -4,14 +4,16 @@ Every test runs without process-global MCP call-log files. Tests that drive a
 real GUI seam request pytest-qt's process-wide ``qapp`` fixture.
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Never
 
 import pytest
 
 from tests._recipe_files import forget_modules_under
+from tests.resources.entry.fakes import register_fakes, registry_state, restore_registry
 
+from ._recipe_writeback_support import WritebackGui
 from ._support import MeasureClient
 
 
@@ -43,3 +45,34 @@ def clients(tmp_path: Path) -> Iterator[list[MeasureClient]]:
     yield created
     for client in created:
         client.context.session.close()
+
+
+@pytest.fixture
+def writeback_registry() -> Iterator[None]:
+    before = registry_state()
+    try:
+        register_fakes()
+        installed = registry_state()
+        yield
+        assert registry_state() == installed
+    finally:
+        restore_registry(before)
+
+
+@pytest.fixture
+def writeback_gui(
+    tmp_path: Path,
+    writeback_registry: None,
+) -> Iterator[Callable[[bool, bool], WritebackGui]]:
+    owners: list[WritebackGui] = []
+
+    def create(module: bool, partial: bool) -> WritebackGui:
+        gui = WritebackGui(tmp_path, module=module, partial=partial)
+        owners.append(gui)
+        return gui
+
+    try:
+        yield create
+    finally:
+        for gui in owners:
+            gui.owner.shutdown()

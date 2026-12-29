@@ -52,7 +52,7 @@ Library 條目的欄位只能經 slot 讀，例如 `$qubit.module.x180.gain`。L
 
 ContextService 驗明示的同 entry target；EMPTY 拒絕持久寫入。`set_parameter` 驗 schema 與 metadata 的 YAML 表示，不解讀其他來源；`set_module`／`set_waveform` 驗 Spec，不查 ledger。作用中 target 寫好才裝投影、推進版本並發 MD／ML fact，不換焦點或 binding ID。非作用中 target 可獨立寫，不換作用中投影或舊 capture。[ADR-0081〈磁碟是真相，記憶體是帶 revision 的快取〉](../../../../docs/adr/0081-point-data-disk-sync.md#磁碟是真相記憶體是帶-revision-的快取)定義先寫入再發布的邊界。
 
-`ContextService.apply_writeback` 綁 [`ContextWritebackTarget`](services/context_writeback.py) 後委派 [Entry 的共用 executor](../../resources/entry/README.md#apply_writeback)。每份已提交文件只發布一次，不事後重讀。Asset 完成或留下已確認前綴時，entry 的 `arb_waveforms` 版本加一次。項目失敗拋 `WritebackApplyError`，帶 committed indices 和原 cause；上層依 indices 標確認項目，再拆封 cause 以維持分類。[ADR-0008〈Writeback proposal 與提交〉](../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)定義來源、目的地及接受的上層分工。
+`ContextService.apply_writeback` 綁 [`ContextWritebackTarget`](services/context_writeback.py) 後委派 [Entry 的共用 executor](../../resources/entry/README.md#apply_writeback)。每份已提交文件只發布一次，不事後重讀。Asset 完成或留下已確認前綴時，entry 的 `arb_waveforms` 版本加一次。項目失敗拋 `WritebackApplyError`，帶 committed indices 和原 cause；上層依 indices 標確認項目，並把 cause 的訊息放進寫入結果。[ADR-0008〈Writeback proposal 與提交〉](../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)定義來源、目的地及接受的上層分工。
 
 [`ArbWaveformService`](services/arb_waveform.py) 寫已開 entry 的 Database `arb_waveforms`，成功才推進共用版本。未開 entry 時 list 回空，其餘操作報 `no_project`。 `overwrite=False` 遇到占用的 key 報 `data_key_exists`，版本不變。
 

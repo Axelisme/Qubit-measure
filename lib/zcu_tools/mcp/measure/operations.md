@@ -245,29 +245,27 @@ MCP 保留同一份 owner-native summary，不重算 fit_quality、不套 recipe
 缺值與明確 null 不互相替代，artifact 保存失敗也不抹掉已知分析結果。
 Recipe 的 typed T 驗證不會補資料或更改這份 owner summary。
 
-`apply_writeback(tab, items=None, stage=None)` 按當前 preview 的穩定 target_name 選項目。
-`stage="primary"` 或 `"post"` 只讀寫該 stage，另一 stage 列為 skipped。
-省略或 null 讀寫兩個 stage。同 target 跨 stage 時仍回 ambiguous，訊息列出可選 stage。
+`apply_writeback(tab, items=None, stage=None)` 按當前草稿的 target_name 選項目，在一次呼叫裡寫完。
+`stage="primary"` 或 `"post"` 只寫該 stage，省略或 null 寫兩個 stage。
+`items` 省略或 null 寫範圍內全部項目，`[]` 寫零項。它不看 GUI 勾選，也不回答 recipe。
+名稱未知、重複，或兩個 stage 同名時回錯誤並一筆不寫；同名就指定 stage。
 Arb 資產提案的 kind 是 `arb_asset`；以資產 key 選取，不能改 key 或樣本。
-Preview 只送 `sample_count`、`duration_us`、`peak_abs` 摘要，收據的 `after` 回提交狀態、樣本數與微秒長度。
+Preview 只送 `sample_count`、`duration_us`、`peak_abs` 摘要，寫入後該列的 `value` 回提交狀態、樣本數與微秒長度。
 
 **Arb 引用。** Apply 不檢查 module 引用的 arb key，也不要求同批選資產。使用前要先有該資產；key 在解析波形時才檢查。理由見 [ADR-0008〈Arb 引用只在解析波形時檢查〉](../../../../docs/adr/0008-cfg-editor-session.md#arb-引用只在解析波形時檢查)。
 
-Record proposal 的 kind 是 `record`，ID 是 `record-<n>`，逐目的地清單使用 `written.records`。
+Record proposal 的 kind 是 `record`，ID 是 `record-<n>`。
 Record JSON 由 adapter 組裝，框架只補 provenance 信封。
-items 省略或 null 寫所選 stage 的全部項目，[] 寫零項，不看 GUI 勾選，也不回答 recipe。
-工具先讀所選 stage 的結果與 preview，再拒絕未知、重複或所選範圍內的同名，
-全部通過後才以當前 session ID 寫入。
-Primary 先於 Post，首錯停止，不 retry 或 rollback。
-收據只列 GUI-confirmed completed，保留 skipped、failed stage、
-not_started 與失敗 stage 的不確定性。
-每個實際提交的 pane 都先向 owner 取得一次性 ID。`submissions` 以 primary／post 對應 ID，
-`submission_id` 是最後嘗試的 pane，`recovery` 帶 `tab.writeback_receipt` 與精確 query params。
-寫入逾時時 status 是 unknown，保留 `failed_stage_may_have_partial_writes`，
-並要求先查狀態，再決定是否重送。不能把 handler 逾時當成寫入失敗。
-查詢回完成列的 item ID、實際值、concrete target 與固定 entry_name／point。
-Receipt 只保留在 GUI 生命週期內，查詢不重新讀取當前 draft 或目的地。
-Recipe `accept_writeback` 的 receipt 也保留 submission_id／recovery，逾時回 unknown。
+
+回覆是 `{status, items, error}`，Recipe 的 `accept_writeback` 用同一種收據：
+
+| 結果 | 看到什麼 | 寫了嗎 |
+| --- | --- | --- |
+| 全部寫成 | `status="completed"` | `items` 逐項列出實際寫入的值和位置 |
+| 寫到一半失敗 | `status="failed"`，`error` 是原因 | 只有 `items` 列出的項目。Primary 先於 Post，首錯停止，不 retry 或 rollback |
+| 寫入前被拒 | 工具錯誤，例如 `invalid_params` 與欄位路徑 | 沒有 |
+| 逾時或斷線 | 工具錯誤，例如 `timeout` | 不確定。用 `tab.writeback_preview` 比對 `current` 和 `proposed`，再決定是否重送 |
+
 Recipe 的提交時機、`items` 和 `WritebackDestination` 見[寫回決定](recipe-authoring.md#寫回決定)。
 
 原生 preview 和 receipt 的位置欄位見 [Measure RPC〈Captured writeback〉](../../gui/app/measure/remote/README.md#captured-writeback)。未開 entry 仍可預覽合法 draft，此時 current 為 null。Apply 重新選當下作用中文件組，未開 entry 的非空寫入以 no_context 拒絕。缺歷史來源不擋不依賴該來源的提案，見 [ADR-0008〈Writeback proposal 與提交〉](../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
@@ -287,7 +285,7 @@ Standalone 分析的當次回覆可附記憶體中的 MCP image content。Standa
 Pane 可為 `analysis` 或 `post_analysis`，ID 取自該 pane 的 preview。
 Module 用 Spec 路徑，例如 `["waveform","length"]`。
 參數的唯一路徑是 `[]`，只接收 `value`。Record 與 arb 資產只能讀。
-同次提交候選和覆寫時，`tab.writeback_write` 與 `tab.writeback_accept` 的 module `edits` 也接收 `draft_edit` 的 `{path,value}`、`{path,select}` 或 `{path,command}` 操作。目的地參照不變。
+同次提交候選和覆寫時，`tab.writeback_apply` 的 module `edits` 也接收 `draft_edit` 的 `{path,value}`、`{path,select}` 或 `{path,command}` 操作。目的地參照不變。
 參數、Library 與 aliases 的日常操作依上方「Point 檔案讀寫」直接讀檔、編輯並 reload。
 `value.list`／`value.read` 仍可經 `rpc_call` 查詢已註冊的值來源，不開 Inspect、不切頁，也不改既有 Form／Run 的 capture。
 GUI 在每次 dispatch 檢查 holder、source 與 readiness，preview 不取代這些檢查。

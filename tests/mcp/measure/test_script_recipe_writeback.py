@@ -1,13 +1,12 @@
 """Captured writeback receipts through registered synthetic recipes and GUI RPC."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
 from zcu_tools.format_version import YamlValue
 from zcu_tools.gui.app.measure.writeback import ParameterWriteback
-from zcu_tools.gui.app.measure.writeback.submissions import WritebackCompleted
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.mcp.measure.recipe_api import (
     RecipeSession,
@@ -16,7 +15,6 @@ from zcu_tools.mcp.measure.recipe_api import (
 )
 
 from tests.gui._context_reads import capture_focus
-from tests.resources.entry.fakes import register_fakes, registry_state, restore_registry
 
 from ._recipe_writeback_support import WritebackGui
 from ._script_recipe_support import (
@@ -122,7 +120,7 @@ def test_accept_writeback_rejects_candidates_from_an_earlier_question(
         assert detail["error"]["type"] == "InvalidWritebackSelectionError"
         assert "Unknown writeback candidate" in detail["error"]["message"]
         assert not any(
-            method == "tab.writeback_begin" for method, _ in client.transport.sent
+            method == "tab.writeback_apply" for method, _ in client.transport.sent
         )
     finally:
         client.context.session.close()
@@ -215,69 +213,26 @@ def test_invalid_writeback_selection_can_be_corrected_on_same_request(
         client.context.session.close()
 
 
-def test_recipe_timeout_retains_owner_submission_for_receipt_query(
-    tmp_path: Path,
+@pytest.mark.parametrize("code", [ErrorCode.PRECONDITION_FAILED, ErrorCode.TIMEOUT])
+def test_refused_or_timed_out_writeback_stops_the_recipe_and_finally_saves(
+    tmp_path: Path, code: ErrorCode
 ) -> None:
     gui = SyntheticGui()
     receipts: list[WritebackReceipt] = []
 
     def respond(method: str, params: dict[str, object]) -> dict[str, object]:
-        if method == "tab.writeback_begin":
-            return {"submission_id": "wb-recipe", "status": "pending"}
-        if method == "tab.writeback_accept":
-            raise RemoteError(ErrorCode.TIMEOUT, "handler budget expired")
+        if method == "tab.writeback_apply":
+            raise RemoteError(code, "synthetic GUI answered no")
         return gui.respond(method, params)
 
-    @recipe("synthetic", "Keep uncertain acceptance identity")
-    async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
-        tab = session.open_tab("synthetic")
-        await tab.run()
-        await tab.analyze("primary", result=Fit)
-        proposal = await tab.ask_writeback()
-        receipts.append(tab.accept_writeback(proposal.selections))
-        return Report(count=inputs.count)
-
-    client = make_client(tmp_path, respond, recipes=(synthetic,))
-    try:
-        execution = start(client, "synthetic")
-        answer_writeback(execution)
-        assert len(receipts) == 1
-        receipt = receipts[0]
-        assert getattr(receipt, "submission_id", None) == "wb-recipe"
-        assert receipt.status == "unknown"
-        assert getattr(receipt, "recovery", None) == {
-            "rpc": "tab.writeback_receipt",
-            "params": {"submission_id": "wb-recipe"},
-        }
-        assert receipt.error is not None
-        assert "Check status before deciding whether to resubmit" in receipt.error
-    finally:
-        client.context.session.close()
-
-
-def test_failed_receipt_raises_with_owner_diagnostic_and_finally_saves(
-    tmp_path: Path,
-) -> None:
-    gui = SyntheticGui()
-    receipts: list[WritebackReceipt] = []
-
-    def respond(method: str, params: dict[str, object]) -> dict[str, object]:
-        if method in {"tab.writeback_write", "tab.writeback_accept"}:
-            raise RemoteError(
-                ErrorCode.PRECONDITION_FAILED, "captured destination is read-only"
-            )
-        return gui.respond(method, params)
-
-    @recipe("synthetic", "Retain write failure and save available data")
+    @recipe("synthetic", "Stop at the write and save available data")
     async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
         tab = session.open_tab("synthetic")
         await tab.run()
         try:
             await tab.analyze("primary", result=Fit)
             answer = await tab.ask_writeback()
-            receipt = tab.accept_writeback(answer.selections)
-            receipts.append(receipt)
-            receipt.raise_for_error()
+            receipts.append(tab.accept_writeback(answer.selections))
             return Report(count=inputs.count)
         finally:
             tab.save()
@@ -285,126 +240,19 @@ def test_failed_receipt_raises_with_owner_diagnostic_and_finally_saves(
     client = make_client(tmp_path, respond, recipes=(synthetic,))
     try:
         execution = start(client, "synthetic")
-        execution.wait(3)
-        pending = execution.snapshot().pending_question
-        assert pending is not None
-        answer_and_wait(
-            execution,
-            {
-                "request_id": pending.request_id,
-                "answer": {
-                    "accepted": True,
-                    "selections": [
-                        {"id": item["id"]}
-                        for item in pending.question.model_dump(mode="json")[
-                            "proposal"
-                        ]["items"]
-                    ],
-                },
-            },
-        )
+        answer_writeback(execution)
         snapshot = execution.snapshot()
-        assert receipts[0].status == "failed"
+        assert receipts == []
         assert snapshot.status == "failed"
         assert snapshot.error is not None
-        assert "captured destination is read-only" in snapshot.error.message
+        assert snapshot.error.type == "GuiRpcError"
+        assert "synthetic GUI answered no" in snapshot.error.message
+        methods = [method for method, _ in client.transport.sent]
+        assert methods.count("tab.writeback_apply") == 1
         assert snapshot.outcome is not None
-        assert snapshot.outcome.report is None
         assert len(snapshot.outcome.runs[0].saves) == 1
     finally:
         client.context.session.close()
-
-
-@pytest.fixture
-def writeback_registry() -> Iterator[None]:
-    before = registry_state()
-    try:
-        register_fakes()
-        installed = registry_state()
-        yield
-        assert registry_state() == installed
-    finally:
-        restore_registry(before)
-
-
-@pytest.fixture
-def writeback_gui(
-    tmp_path: Path,
-    writeback_registry: None,
-) -> Iterator[Callable[[bool, bool], WritebackGui]]:
-    owners: list[WritebackGui] = []
-
-    def create(module: bool, partial: bool) -> WritebackGui:
-        gui = WritebackGui(tmp_path, module=module, partial=partial)
-        owners.append(gui)
-        return gui
-
-    try:
-        yield create
-    finally:
-        for gui in owners:
-            gui.owner.shutdown()
-
-
-@pytest.mark.parametrize("partial", [False, True])
-def test_owner_submission_receipt_retains_prefix_and_rejects_duplicate_commit(
-    writeback_gui: Callable[[bool, bool], WritebackGui], partial: bool
-) -> None:
-    gui = writeback_gui(False, partial)
-    try:
-        begun = gui.respond("tab.writeback_begin", {"tab_id": "tab-1"})
-    except KeyError:
-        pytest.fail(
-            "Owner must allocate a queryable writeback submission before writes"
-        )
-    assert begun.get("status") == "pending"
-    identity = begun["submission_id"]
-    query = {"submission_id": identity}
-    assert gui.respond("tab.writeback_receipt", query)["completed"] == []
-    params = {
-        "tab_id": "tab-1",
-        "submission_id": identity,
-        "stages": [
-            {"subtab_id": "analysis", "ids": ["param-1"]},
-            {
-                "subtab_id": "post_analysis",
-                "ids": ["param-1", "param-2", "param-3"] if partial else ["param-1"],
-            },
-        ],
-    }
-    gui.respond("tab.writeback_accept", params)
-    receipt = gui.respond("tab.writeback_receipt", query)
-    assert receipt["status"] == ("failed" if partial else "completed")
-    completed = TypeAdapter(list[WritebackCompleted]).validate_python(
-        receipt["completed"]
-    )
-    expected = [("analysis", "param-1", 20.0)]
-    expected_targets = ["general.ext.first"]
-    if not partial:
-        expected.append(("post_analysis", "param-1", 30.0))
-        expected_targets.append("general.ext.second")
-    assert [
-        (row.subtab_id, row.item.id, row.item.value) for row in completed
-    ] == expected
-    assert [row.item.target for row in completed] == expected_targets
-    if partial:
-        assert receipt["error"] == "synthetic setter refused the value"
-        current = gui.read_context()
-        assert not current.lookup("general.ext.second").present
-        assert not current.lookup("general.ext.rejected").present
-        assert not current.lookup("general.ext.later").present
-    assert all(row.item.destination["point"] == "point" for row in completed)
-    gui.owner.submit(
-        gui.writeback_control.set_writeback_item_for_pane,
-        "tab-1",
-        "analysis",
-        "param-1",
-        proposed_value=999.0,
-    ).result()
-    assert gui.respond("tab.writeback_receipt", query) == receipt
-    with pytest.raises(RemoteError, match="already submitted"):
-        gui.respond("tab.writeback_accept", params)
-    assert gui.read_context().value("general.ext.first") == 20.0
 
 
 @pytest.mark.parametrize(
@@ -433,13 +281,11 @@ def test_invalid_post_proposal_fails_before_primary_writes(
         post["edits"] = [{"id": "param-1", "target": "general..bad"}]
     else:
         post["edits"] = [{"id": "param-1", "value": float("inf")}]
-    submission = gui.respond("tab.writeback_begin", {"tab_id": "tab-1"})
     with pytest.raises(RemoteError, match=message):
         gui.respond(
-            "tab.writeback_accept",
+            "tab.writeback_apply",
             {
                 "tab_id": "tab-1",
-                "submission_id": submission["submission_id"],
                 "stages": [
                     {"subtab_id": "analysis", "ids": ["param-1"]},
                     post,
@@ -449,11 +295,6 @@ def test_invalid_post_proposal_fails_before_primary_writes(
     current = gui.read_context()
     assert not current.lookup("general.ext.first").present
     assert not current.lookup("general.ext.second").present
-    receipt = gui.respond(
-        "tab.writeback_receipt", {"submission_id": submission["submission_id"]}
-    )
-    assert receipt["status"] == "failed"
-    assert receipt["completed"] == []
 
 
 def test_accept_same_target_across_stages_writes_primary_before_post(
@@ -503,7 +344,10 @@ def test_accept_same_target_across_stages_writes_primary_before_post(
             "status", {"execution": waiting["execution"], "detail": "full"}
         )
         (receipt,) = detail["details"][0]["writeback_receipts"]
-        assert [item["stage"] for item in receipt["items"]] == ["primary", "post"]
+        assert [item["subtab_id"] for item in receipt["items"]] == [
+            "analysis",
+            "post_analysis",
+        ]
         assert gui.read_context().value("general.ext.first") == 30.0
     finally:
         client.context.session.close()
@@ -589,7 +433,10 @@ def test_accept_writes_current_post_draft_after_question(
             assert current.value("general.ext.second") == (
                 99.0 if edit == "value" else 30.0
             )
-        assert [item.stage for item in receipts[0].items] == ["primary", "post"]
+        assert [item.subtab_id for item in receipts[0].items] == [
+            "analysis",
+            "post_analysis",
+        ]
         assert receipts[0].error is None
     finally:
         client.context.session.close()
@@ -720,20 +567,13 @@ def test_accept_upserts_at_active_target_with_original_item_ids(
             execution = start(client, "synthetic")
             answer_writeback(execution)
             assert execution.snapshot().status == "completed"
-            native = gui.respond(
-                "tab.writeback_receipt", {"submission_id": receipts[0].submission_id}
-            )
-            completed = TypeAdapter(list[WritebackCompleted]).validate_python(
-                native["completed"]
-            )
-            assert [row.item.id for row in completed] == ["param-1", "param-2"]
+            assert [item.id for item in receipts[0].items] == ["param-1", "param-2"]
         else:
             result = client.call(
                 "apply_writeback", {"tab": "tab-1", "stage": "primary"}
             )
-            assert result["status"] == "finished"
-            written = result["completed"][0]["written"]
-            assert [item["id"] for item in written] == ["param-1", "param-2"]
+            assert result["status"] == "completed"
+            assert [item["id"] for item in result["items"]] == ["param-1", "param-2"]
         current = gui.read_context()
         assert current.value("Q1.rate") == 6012.3
         assert current.value("Q2.rate") == 6123.4
@@ -793,8 +633,8 @@ def test_captured_owner_writes_in_order_and_retains_confirmed_prefix(
         elif mode == "parameters":
             assert current.value("general.ext.second") == 30.0
         receipt = receipts[0]
-        assert [item.stage for item in receipt.items] == (
-            ["primary"] if mode == "partial" else ["primary", "post"]
+        assert [item.subtab_id for item in receipt.items] == (
+            ["analysis"] if mode == "partial" else ["analysis", "post_analysis"]
         )
         snapshot = execution.snapshot()
         assert snapshot.status == ("failed" if mode == "partial" else "completed")
@@ -911,47 +751,5 @@ def test_receipt_mapping_cannot_mutate_retained_candidates_or_details(
         assert execution.snapshot().details[0].writeback_receipts[0].items[0].value == {
             "pulse": {"gain": 0.2}
         }
-    finally:
-        client.context.session.close()
-
-
-def test_alias_receipt_confirms_by_item_id_not_authored_target(tmp_path: Path) -> None:
-    gui = SyntheticGui()
-    receipts: list[WritebackReceipt] = []
-
-    def respond(method: str, params: dict[str, object]) -> dict[str, object]:
-        result = gui.respond(method, params)
-        if method == "tab.writeback_preview":
-            return {
-                **result,
-                "items": [
-                    {
-                        "id": "param-0",
-                        "target_name": "$qubit.freq",
-                        "actual_path": "Q1.freq",
-                        "proposed": 3.5,
-                    }
-                ],
-            }
-        return result
-
-    @recipe("synthetic", "Confirm an authored alias at its captured target")
-    async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
-        tab = session.open_tab("synthetic")
-        await tab.run()
-        await tab.analyze("primary", result=Fit)
-        proposal = await tab.ask_writeback()
-        receipts.append(tab.accept_writeback(proposal.selections))
-        return Report(count=inputs.count)
-
-    client = make_client(tmp_path, respond, recipes=(synthetic,))
-    try:
-        execution = start(client, "synthetic")
-        answer_writeback(execution)
-        assert execution.snapshot().status == "completed"
-        assert receipts[0].status == "completed"
-        assert len(receipts[0].items) == 1
-        assert receipts[0].items[0].name == "$qubit.freq"
-        assert receipts[0].items[0].destination.path == "Q1.freq"
     finally:
         client.context.session.close()

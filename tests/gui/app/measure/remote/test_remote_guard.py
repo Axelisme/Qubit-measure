@@ -244,15 +244,11 @@ def test_mcp_run_analyze_writeback_save_close_on_one_connection(
         written = call(
             "rpc_call",
             {
-                "method": "tab.writeback_write",
-                "params": {
-                    "write": [{"id": item["id"]}],
-                    "tab_id": tab_id,
-                    "subtab_id": "analysis",
-                },
+                "method": "tab.writeback_apply",
+                "params": {"tab_id": tab_id, "names": [item["target_name"]]},
             },
         )
-        assert written["written"][0]["after"] == item["proposed"]
+        assert written["items"][0]["value"] == item["proposed"]
         assert (
             call("rpc_call", {"method": "context.snapshot"})["point"]["general"]["ext"][
                 "fake_peak"
