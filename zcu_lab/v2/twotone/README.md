@@ -81,7 +81,11 @@ Reset 前分支決定共同 IQ 投影與基頻，reset-only 用同基頻，reset
 
 [Readout AutoOpt](ro_optimize/auto/gui.py) 的 cfg 用連續範圍，不指定點數。[Native RunSpec](ro_optimize/auto/data.py) 保存搜尋座標、決策紀錄與搜尋和獨立補量的具名三階 IQ 總和。Analyze 需要同次保存的 cfg，並用紀錄畫 fit 圖、發布搜尋摘要，不重跑搜尋。只有補量得到有效分數時才提出最佳頻率、gain、長度與 readout_dpm 寫回。
 
-Freq、FreqGain 和 Length 以 g、e 順序保存同一批 shots 的三階 IQ 總和。Live、Analyze 和 Labber 使用以發數正規化的矩和當次 skew penalty 算 SNR。Length 只累加完整掃描輪次。若 Result 只有分數，分析不補造總和。[Power QND](ro_optimize/power/core.py) 的 `result.stats.sums` 保存同一發 R1 與 R2 的外積總和。第三維是 R1，第四維是 R2。Labber 維持原有數字特徵軸。五個 adapter 的提案條件見[讀出寫回](#讀出寫回)。
+Freq、FreqGain 和 Length 以 g、e 順序保存同一批 shots 的三階 IQ 總和。Live、Analyze 和 Labber 使用以發數正規化的矩和當次 skew penalty 算 SNR。Length 只累加完整掃描輪次。若 Result 只有分數，分析不補造總和。五個 adapter 的提案條件見[讀出寫回](#讀出寫回)。
+
+[Power QND](ro_optimize/power/core.py) 的 `result.stats.sums` 保存同一發 R1 與 R2 的外積總和。第三維是 R1，第四維是 R2。Labber 維持原有數字特徵軸。
+
+`PowerResult.validate()` 檢查每個 gain 是否都有[八個分支](ro_optimize/power/guide.md#sequence-and-key-settings)。未量到的分支保留位置，總和填 `NaN`。[存檔和讀檔時自動檢查](../../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)，直接建構時不檢查。使用者 2026-12-29 裁定。
 
 [GE Lookback](ro_optimize/weights/guide.md) 在固定的 RF 條件下量測 π off／on 的平均 IQ。Native 保存 `Time`、`Prepared State` 和兩條平均 trace，不存逐發資料。時間零點是 ADC 窗起點。載入後即使缺少 cfg，也能從這些量重算權重預覽。
 

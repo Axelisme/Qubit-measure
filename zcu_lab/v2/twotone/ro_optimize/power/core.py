@@ -49,13 +49,14 @@ class PowerResult(BaseResult):
 
     Branch = prepare_pi*4 + r1_on*2 + middle_pi. The final feature axes of
     stats.sums (gain, branch, 6, 6) are R1 then R2. Unmeasured points have
-    NaN sums. Construction raises ValueError unless each gain has eight branches.
+    NaN sums. Save and load validate the branch count; construction does not.
     """
 
     gains: Annotated[NDArray[np.float64], DataMeta("Gain", unit="a.u.")]
     stats: Annotated[PowerStats, DataMeta("IQ sums", dims=("Gain", "Branch"))]
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError unless the statistics cover all gains with eight branches each."""
         if self.stats.shape != (len(self.gains), 8):
             raise ValueError("Paired IQ requires eight branches per gain")
 
