@@ -158,34 +158,6 @@ def test_capture_keeps_point_library_storage_and_rows_after_later_changes(
     assert capture_focus(control).target != target
 
 
-def test_named_override_keeps_dependent_links_without_global_side_effects(
-    session: CaptureSession,
-) -> None:
-    control = session.control
-    original = capture_focus(control)
-    rows = control.get_aliases(point=control.current_point_label())
-    assert original.aliases == rows
-    environment = session.state.session_env
-    binding = control.get_source_binding()
-    version = session.state.version.get("context")
-    ledger = session.entry.ledger.events()
-    events: list[AliasesChangedPayload] = []
-    session.bus.subscribe(AliasesChangedPayload, events.append)
-    captured = control.read_context(
-        aliases={"driver": "Q2", "extra": "R1"}, point=control.current_point_label()
-    )
-    assert captured.aliases == {"driver": "Q2", "sense": "$driver.sense", "extra": "R1"}
-    assert captured.value("$sense.rate") == 7200.0
-    assert captured.value("$extra.rate") == 6123.0
-    assert original.value("$sense.rate") == 6123.0
-    assert control.get_aliases(point=control.current_point_label()) == rows
-    assert session.state.session_env is environment
-    assert control.get_source_binding() == binding
-    assert session.state.version.get("context") == version
-    assert session.entry.ledger.events() == ledger
-    assert events == []
-
-
 @pytest.mark.parametrize(
     ("rows", "alias"),
     [
@@ -289,50 +261,3 @@ def test_empty_read_context_keeps_no_context_failure(session: CaptureSession) ->
     with pytest.raises(FailedPreconditionError) as error:
         capture_focus(session.control)
     assert error.value.reason_code == "no_context"
-
-
-@pytest.mark.parametrize(
-    ("names", "old_value", "current_value"),
-    [
-        ({"driver": "Q1", "sense": "R1"}, 4300.0, 4700.0),
-        ({"driver": "Q2", "sense": "R2"}, 5100.0, 5100.0),
-    ],
-)
-def test_named_published_reads_keep_fixed_names_and_values_without_source_io(
-    session: CaptureSession,
-    names: dict[str, str],
-    old_value: float,
-    current_value: float,
-) -> None:
-    control = session.control
-    first = session.entry.parameters("first")
-    second = session.entry.parameters("second")
-    with second.edit() as edit:
-        edit.set("Q1.rate", 4700.0)
-    ledger = session.entry.ledger.events()
-    assert capture_focus(control).aliases == control.get_aliases(
-        point=control.current_point_label()
-    )
-    captured = control.read_context(aliases=names, point=control.current_point_label())
-    original_target = captured.target
-    assert captured.alias_names() == names
-    assert captured.resolve_path("$driver.rate") == f"{names['driver']}.rate"
-    assert captured.value("$driver.rate") == old_value
-    control.apply_aliases({"driver": "R2"}, point=control.current_point_label())
-    assert (
-        control.read_context(
-            aliases=names, point=control.current_point_label()
-        ).alias_names()
-        == names
-    )
-    control.use_point("second")
-    source_path(first).unlink()
-    source_path(second).unlink()
-    assert captured.target == original_target
-    assert captured.value("$driver.rate") == old_value
-    current = control.read_context(aliases=names, point=control.current_point_label())
-    assert current.alias_names() == names
-    assert current.value("$driver.rate") == current_value
-    assert current.target != captured.target
-    assert current.library.document() == captured.library.document()
-    assert session.entry.ledger.events() == ledger

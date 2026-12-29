@@ -15,17 +15,13 @@ from zcu_tools.mcp.measure.recipe_api import (
     report_number,
 )
 
-from zcu_lab.recipes.two_qubit_helpers import TwoQubitTarget, apply_selected_writeback
+from zcu_lab.recipes.two_qubit_helpers import apply_selected_writeback
 from zcu_lab.v2.two_qubit.cz_amplitude.core import CZAmplitudeAnalysis
 
 
 class CZAmplitudeInputs(RecipeInputs):
-    """Four-role target and multiplier sweep inputs. Overrides apply last."""
+    """Multiplier sweep inputs. Overrides apply last."""
 
-    target: TwoQubitTarget | None = Field(
-        default=None,
-        description="Position bindings for this Reset. Omitted or null positions keep the current aliases.",
-    )
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     target_state: Literal["gg", "ge", "eg", "ee"] | None | Keep = Field(
@@ -98,7 +94,6 @@ async def two_qubit_cz_amplitude(
     """
     tab = session.open_tab(
         "two_qubit/cz_amplitude",
-        target=inputs.target.aliases() if inputs.target is not None else None,
         reuse=inputs.reuse_tab_id,
     )
     tab.set("target_state", inputs.target_state)

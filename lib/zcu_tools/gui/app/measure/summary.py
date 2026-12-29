@@ -46,7 +46,7 @@ def summarize_analysis(result: object) -> AnalysisSummary:
     lists, tuples and numpy arrays become lists. Enum members project as their
     underlying values. Numpy scalars become JSON scalars, and complex numbers
     become real/imag objects. Non-finite numbers become null with a SummaryIssue.
-    Custom serializers and to_summary_dict are never called. Unsupported nested
+    Custom serializers are never called. Unsupported nested
     values or non-string keys raise TypeError naming their path. Each list,
     tuple or non-scalar numpy array may contain at most MAX_SUMMARY_ELEMENTS
     (64) flattened elements; larger values raise ValueError with the path,

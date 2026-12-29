@@ -803,18 +803,12 @@ def test_continuation_rejects_unknown_or_settled_handle(known: bool) -> None:
     assert gate.release_calls == progress.discard_calls == [token]
 
 
-def test_terminal_admission_rejection_fails_and_unwinds_begin_without_producer() -> (
-    None
-):
-    from zcu_tools.gui.session.adapters.manual_owner_scheduler import (
-        ManualOwnerScheduler,
-    )
-    from zcu_tools.gui.session.adapters.thread_pool_background import (
-        ThreadPoolBackgroundExecutor,
-    )
+def test_terminal_admission_rejection_fails_and_unwinds_begin_without_producer(
+    qapp,
+) -> None:
+    from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 
-    scheduler = ManualOwnerScheduler()
-    bg = ThreadPoolBackgroundExecutor(scheduler)
+    bg = BackgroundRunner()
     gate = _FakeGate()
     progress = _FakeProgress()
     handles = OperationHandles()
@@ -835,7 +829,7 @@ def test_terminal_admission_rejection_fails_and_unwinds_begin_without_producer()
         on_terminal=lambda _result, settle: retained.append(settle),
     )
     try:
-        assert bg.quiesce()
+        bg.stop_accepting()
         with pytest.raises(RuntimeError, match="background") as caught:
             runner.begin(spec)
         token = opened[0]
@@ -846,10 +840,10 @@ def test_terminal_admission_rejection_fails_and_unwinds_begin_without_producer()
         assert handles.live_count() == 0
         assert gate.release_calls == progress.discard_calls == [token]
         assert produced == []
-        assert scheduler.pump_all() == 0
+        # Nothing was admitted, so there is no worker or delivery to drain.
+        assert bg.quiesce(timeout_ms=0)
         assert type(caught.value).__name__ == "BackgroundAdmissionClosedError"
     finally:
         if handles.live_count() and retained:
             retained[0](OperationOutcome("failed", "test cleanup"))
-        scheduler.pump_all()
         assert bg.quiesce()

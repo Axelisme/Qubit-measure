@@ -19,7 +19,6 @@ from zcu_tools.gui.form import (
     FormEnv,
     FormErrors,
     FormInput,
-    FormInputRejected,
     FormModel,
     FormPath,
     FormPathError,
@@ -40,16 +39,22 @@ from tests.gui._form_converters import RebuildingForm
 from tests.gui.form_adapter._input_models import specialize_input
 
 
+def edited(
+    input: FormInput[FormModel], env: FormEnv, *ops: adapter.DraftOp
+) -> FormInput[FormModel]:
+    """Return the draft after ops; input itself stays as it was."""
+    state = FormState(input)
+    adapter.apply_ops(state, ops, env)
+    return state.input
+
+
 def test_logical_container_edit_replaces_exact_raw_value_without_merging_defaults():
     definition = adapter.Form(LogicalCfg, {"real": {"module": {"value": 7}}})
     env = FormEnv()
     input = definition.default_input(env)
-    candidate = definition.prepare_logical_edits(
-        input, (adapter.LogicalEdit(("real", "module"), {}),), env
-    )
-    assert candidate.input.data["real"] == {"module": {}}
+    candidate = edited(input, env, adapter.LogicalEdit(("real", "module"), {}))
+    assert candidate.data["real"] == {"module": {}}
     assert input.data["real"] == {"module": {"value": 7}}
-    assert candidate.changed
 
 
 class RealLeaf(ConfigBase):
@@ -111,7 +116,7 @@ def authored_at(tree: JsonValue, path: FormPath) -> JsonValue:
 
 
 @pytest.mark.parametrize("handwritten", [False, True], ids=["measure", "handwritten"])
-def test_logical_paths_index_wrapper_free_authored_input(handwritten: bool) -> None:
+def test_view_paths_index_the_authored_input(handwritten: bool) -> None:
     env = captured()
 
     class Tone(ConfigBase):
@@ -167,15 +172,12 @@ def test_logical_paths_index_wrapper_free_authored_input(handwritten: bool) -> N
         "tones": [
             {
                 "drive": {
-                    "kind": "inline",
-                    "module": {
-                        **content,
-                        "waveform": {"kind": "inline", "module": waveform},
-                    },
+                    **content,
+                    "waveform": waveform,
                 },
                 "iq": iq,
             },
-            {"drive": {"kind": "ref", "name": "Q.drive"}, "iq": iq},
+            {"drive": {"type": "ref", "name": "Q.drive"}, "iq": iq},
             {"drive": None, "iq": iq},
         ],
     }
@@ -188,13 +190,9 @@ def test_logical_paths_index_wrapper_free_authored_input(handwritten: bool) -> N
         ],
     }
     input = FormInput(model, authored)
-    projected = adapter.authored_view(input, env)
-    assert projected == expected
-
-    preview = FormState(input).preview(env)
-    values = adapter.logical_paths(input, preview.values, env)
-    errors = adapter.logical_errors(input, preview.errors, env)
-    assert errors is not None
+    seen = adapter.view(input, FormState(input).preview(env))
+    projected, values, errors = seen.input, seen.values, seen.errors
+    assert projected == expected and errors is not None
     assert values[("tones", 0, "drive", "freq")] == 4100
     assert values[("tones", 0, "iq")] == complex(1, -2)
     assert ("tones", 0, "drive", "gain") in errors.messages
@@ -207,9 +205,8 @@ def test_logical_paths_index_wrapper_free_authored_input(handwritten: bool) -> N
         assert authored_at(projected, path) == authored_at(expected, path)
 
     # Lower-level diagnostics may name a captured descendant without authored input.
-    ref_failure = FormErrors({("tones", 1, "drive", "module", "freq"): "Unavailable"})
-    translated = adapter.logical_errors(input, ref_failure, env)
-    assert translated is not None
+    ref_failure = FormErrors({("tones", 1, "drive", "freq"): "Unavailable"})
+    translated = adapter.shown_errors(input, ref_failure)
     ref_path = ("tones", 1, "drive")
     assert translated.messages == {(*ref_path, "freq"): "Unavailable"}
     assert authored_at(projected, ref_path) == "Q.drive"
@@ -225,7 +222,7 @@ def ordinary_object(value: FormValue) -> dict[str, FormValue]:
 
 def keyed(form: adapter.Form[LogicalCfg], env: FormEnv) -> FormInput[FormModel]:
     state = FormState(form.default_input(env))
-    state.write({("drive",): {"kind": "ref", "name": "Q.drive"}}, env)
+    state.write({("drive",): {"type": "ref", "name": "Q.drive"}}, env)
     return state.input
 
 
@@ -235,7 +232,7 @@ def test_ref_read_projects_nested_capture_without_authored_input_or_mutation() -
     input = keyed(form, env)
     before = input.to_json()
     library = env.library.document().model_dump() if env.library is not None else None
-    observed = form.read_logical_field(input, ("drive", "waveform", "length"), env)
+    observed = adapter.read_field(input, ("drive", "waveform", "length"), env)
     assert observed.value == 0.08 and observed.value_status == "available"
     assert observed.readonly and not observed.input_present and observed.input is None
     assert observed.selector is None and observed.errors is None
@@ -250,9 +247,7 @@ def test_ref_read_projects_nested_capture_without_authored_input_or_mutation() -
     assert input.to_json() == before
     assert env.library is not None and env.library.document().model_dump() == library
     with pytest.raises(adapter.LogicalEditError) as failure:
-        form.prepare_logical_edits(
-            input, [adapter.LogicalEdit(("drive", "freq"), 5)], env
-        )
+        edited(input, env, adapter.LogicalEdit(("drive", "freq"), 5))
     assert (
         failure.value.reason_code == "ref_ancestor"
         and failure.value.selector_path == ("drive",)
@@ -263,69 +258,34 @@ def test_copy_is_explicit_preserves_child_key_and_batch_keeps_expressions() -> N
     form = adapter.Form(LogicalCfg, {})
     env = captured()
     input = keyed(form, env)
-    candidate = form.prepare_inline_copy(input, ("drive",), env)
-    assert candidate.changed and input.data["drive"] == {
-        "kind": "ref",
+    candidate = edited(input, env, adapter.LogicalCommand(("drive",), "to_inline"))
+    assert input.data["drive"] == {
+        "type": "ref",
         "name": "Q.drive",
     }
-    assert object_at(candidate.input.data, ("drive", "module"))["waveform"] == {
-        "kind": "ref",
+    assert object_at(candidate.data, ("drive",))["waveform"] == {
+        "style": "ref",
         "name": "Q.wave",
     }
-    assert not form.prepare_inline_copy(candidate.input, ("drive",), env).changed
-    repeated = form.prepare_logical_command(
-        candidate.input, ("drive",), "to_inline", env
+    repeated = edited(candidate, env, adapter.LogicalCommand(("drive",), "to_inline"))
+    assert repeated.same_as(candidate)
+    child = edited(
+        candidate, env, adapter.LogicalCommand(("drive", "waveform"), "to_inline")
     )
-    assert not repeated.changed and repeated.input.same_as(candidate.input)
-    child = form.prepare_inline_copy(candidate.input, ("drive", "waveform"), env)
     edits = [
         adapter.LogicalEdit(("drive", "waveform", "length"), {"expr": "1 / 4"}),
         adapter.LogicalEdit(("real", "module", "value"), 9),
     ]
-    result = form.prepare_logical_edits(child.input, edits, env)
-    assert object_at(result.input.data, ("drive", "module", "waveform", "module"))[
-        "length"
-    ] == {"expr": "1 / 4"}
-    leaf = form.read_logical_field(result.input, ("drive", "waveform", "length"), env)
+    result = edited(child, env, *edits)
+    assert object_at(result.data, ("drive", "waveform"))["length"] == {"expr": "1 / 4"}
+    leaf = adapter.read_field(result, ("drive", "waveform", "length"), env)
     assert leaf.input_present and leaf.input == {"expr": "1 / 4"} and leaf.value == 0.25
     assert not leaf.readonly and leaf.source is None
-    assert (
-        form.read_logical_field(result.input, ("real", "module", "value"), env).value
-        == 9
-    )
+    assert adapter.read_field(result, ("real", "module", "value"), env).value == 9
     assert isinstance(
-        FormState(
-            form.prepare_logical_edits(
-                result.input, [adapter.LogicalEdit(("reps",), -1)], env
-            ).input
-        ).result(env),
+        FormState(edited(result, env, adapter.LogicalEdit(("reps",), -1))).result(env),
         FormErrors,
     )
-
-
-@pytest.mark.parametrize(
-    "paths,code,index",
-    [
-        ([("reps",), ("drive", "freq")], "ref_ancestor", 1),
-        ([("reps",), ("unknown",)], "form_path", 1),
-        ([("reps",), ("reps",)], "form_structure", 1),
-        ([("drive",)], "module_selector", 0),
-        ([("samples", "0")], "form_path", 0),
-    ],
-)
-def test_batch_rejection_has_original_index_and_no_success_prefix(
-    paths, code, index
-) -> None:
-    form = adapter.Form(LogicalCfg, {})
-    env = captured()
-    input = keyed(form, env)
-    before = input.to_json()
-    with pytest.raises(adapter.LogicalEditError) as failure:
-        form.prepare_logical_edits(
-            input, [adapter.LogicalEdit(path, 4) for path in paths], env
-        )
-    assert failure.value.reason_code == code and failure.value.edit_index == index
-    assert input.to_json() == before
 
 
 @pytest.mark.parametrize(
@@ -340,6 +300,7 @@ def test_batch_rejection_has_original_index_and_no_success_prefix(
         (adapter.LogicalEdit(("locked",), 4), "readonly", "Readonly field"),
         (adapter.LogicalEdit(("drive", "freq"), 4), "ref_ancestor", "inline first"),
         (adapter.LogicalEdit(("drive",), None), "module_selector", "select or command"),
+        (adapter.LogicalEdit(("samples", "0"), 4), "form_path", "logical field"),
         (
             adapter.LogicalSelection(("unknown",), None),
             "form_path",
@@ -348,7 +309,7 @@ def test_batch_rejection_has_original_index_and_no_success_prefix(
         (adapter.LogicalCommand(("reps",), "unknown"), "form_option", "Unavailable"),
     ],
 )
-def test_ops_rejection_identifies_op_and_leaves_original_draft(
+def test_refused_op_keeps_earlier_ops_and_skips_later_ones(
     op: adapter.DraftOp, reason: str, message: str
 ) -> None:
     class ExtraFields(FormModel):
@@ -368,34 +329,19 @@ def test_ops_rejection_identifies_op_and_leaves_original_draft(
         specialize_input(form, ExtraFields),
         {**start.data, **ExtraFields.default_input(env).data},
     )
-    before = input.to_json()
+    state = FormState(input)
+    published: list[JsonValue] = []
+    state.subscribe(lambda: published.append(state.input.data["reps"]))
+    ops = [adapter.LogicalEdit(("reps",), value) for value in (7, 8, 9)]
     with pytest.raises(adapter.LogicalEditError) as failure:
-        adapter.prepare_ops(input, [adapter.LogicalEdit(("reps",), 8), op], env)
+        adapter.apply_ops(state, [*ops[:2], op, ops[2]], env)
     assert failure.value.reason_code == reason
-    assert (failure.value.edit_index, failure.value.path) == (1, op.path)
-    assert f"ops[1] at {op.path!r}" in str(failure.value)
+    assert (failure.value.edit_index, failure.value.path) == (2, op.path)
+    assert f"ops[2] at {op.path!r}" in str(failure.value)
     assert message in str(failure.value)
-    assert input.to_json() == before
-
-
-@pytest.mark.parametrize("value", [4])
-def test_structure_rejection_reports_first_edit_without_changing_input(value) -> None:
-    form = adapter.Form(LogicalCfg, {})
-    env = FormEnv()
-    input = form.default_input(env)
-    before = input.to_json()
-    with pytest.raises(adapter.LogicalEditError) as failure:
-        form.prepare_logical_edits(
-            input,
-            [
-                adapter.LogicalEdit(("real",), value),
-                adapter.LogicalEdit(("reps",), 12),
-            ],
-            env,
-        )
-    assert failure.value.reason_code == "form_structure"
-    assert (failure.value.path, failure.value.edit_index) == (("real",), 0)
-    assert input.to_json() == before
+    assert "2 earlier applied, 1 later not run" in str(failure.value)
+    assert state.input.data == {**input.data, "reps": 8}
+    assert published == [8]
 
 
 def test_selector_metadata_selection_disable_and_unavailable_source_are_distinct() -> (
@@ -404,7 +350,7 @@ def test_selector_metadata_selection_disable_and_unavailable_source_are_distinct
     form = adapter.Form(LogicalCfg, {})
     env = captured()
     input = keyed(form, env)
-    observed = form.read_logical_field(input, ("drive",), env)
+    observed = adapter.read_field(input, ("drive",), env)
     assert observed.selector == adapter.LogicalSelector("key", "Q.drive", ("Q.drive",))
     assert not observed.readonly and observed.source == adapter.LogicalSource(
         ("drive",), "Q.drive", "module", ()
@@ -414,7 +360,7 @@ def test_selector_metadata_selection_disable_and_unavailable_source_are_distinct
         field.path == ("drive", field.name) for field in observed.description.children
     )
     assert ordinary_object(observed.value)["waveform"] == "Q.wave"
-    unavailable = form.read_logical_field(input, ("drive",), FormEnv())
+    unavailable = adapter.read_field(input, ("drive",), FormEnv())
     assert (
         unavailable.selector is not None
         and unavailable.selector.mode == "key"
@@ -426,17 +372,17 @@ def test_selector_metadata_selection_disable_and_unavailable_source_are_distinct
         and not unavailable.description.children
     )
     with pytest.raises(adapter.LogicalSourceError) as failure:
-        form.read_logical_field(input, ("drive", "freq"), FormEnv())
+        adapter.read_field(input, ("drive", "freq"), FormEnv())
     assert failure.value.path == ("drive", "freq") and failure.value.selector_path == (
         "drive",
     )
     with pytest.raises(adapter.LogicalEditError) as rejected:
-        form.prepare_library_selection(input, ("drive",), "Q.wave", env)
-    assert rejected.value.reason_code == "library_key"
-    disabled = form.prepare_module_disable(input, ("drive",), env)
-    assert disabled.input.data["drive"] is None
+        edited(input, env, adapter.LogicalSelection(("drive",), "Q.wave"))
+    assert rejected.value.reason_code == "form_option"
+    disabled = edited(input, env, adapter.LogicalSelection(("drive",), None))
+    assert disabled.data["drive"] is None
     with pytest.raises(FormPathError):
-        form.read_logical_field(disabled.input, ("drive", "freq"), env)
+        adapter.read_field(disabled, ("drive", "freq"), env)
 
 
 def test_spec_template_locks_and_handwritten_generated_fields_use_same_mapper() -> None:
@@ -458,10 +404,10 @@ def test_spec_template_locks_and_handwritten_generated_fields_use_same_mapper() 
     form = adapter.Form(LogicalCfg, {})
     input_model = specialize_input(form, extras)
     env = captured()
-    input = FormInput(input_model, {"reference": {"kind": "ref", "name": "Q.drive"}})
-    assert form.read_logical_field(input, ("reference", "freq"), env).value == 4100
-    copied = form.prepare_inline_copy(input, ("reference",), env)
-    assert object_at(copied.input.data, ("reference",))["kind"] == "inline"
+    input = FormInput(input_model, {"reference": {"type": "ref", "name": "Q.drive"}})
+    assert adapter.read_field(input, ("reference", "freq"), env).value == 4100
+    copied = edited(input, env, adapter.LogicalCommand(("reference",), "to_inline"))
+    assert object_at(copied.data, ("reference",))["type"] == "pulse"
     spec = adapter.module_form(PulseSpec)
     template = spec.template_input(
         Template("pulse", set={"freq": 42.0}),
@@ -481,30 +427,29 @@ def test_spec_template_locks_and_handwritten_generated_fields_use_same_mapper() 
         },
         env,
     )
-    seeded = spec.read_logical_field(template, ("freq",), env)
+    seeded = adapter.read_field(template, ("freq",), env)
     assert seeded.value == 42.0
     assert (
-        spec.prepare_logical_edits(
-            template, [adapter.LogicalEdit(("gain",), 0.5)], env
-        ).input.model
+        edited(template, env, adapter.LogicalEdit(("gain",), 0.5)).model
         is template.model
     )
 
 
-def test_logical_errors_hide_only_generated_wrappers_and_preserve_indexes() -> None:
+def test_only_an_error_on_a_reference_key_moves_to_its_field() -> None:
     form = adapter.Form(LogicalCfg, {})
     env = captured()
-    input = form.prepare_inline_copy(keyed(form, env), ("drive",), env).input
+    input = edited(
+        keyed(form, env), env, adapter.LogicalCommand(("drive",), "to_inline")
+    )
     errors = FormErrors(
         {
-            ("drive", "module", "freq"): "frequency",
-            ("drive", "module", "waveform", "name"): "key",
+            ("drive", "freq"): "frequency",
+            ("drive", "waveform", "name"): "key",
             ("real", "module", "value"): "real",
             ("samples", 2): "item",
         }
     )
-    result = form.logical_errors(input, errors, env)
-    assert result is not None and result.messages == {
+    assert adapter.shown_errors(input, errors).messages == {
         ("drive", "freq"): "frequency",
         ("drive", "waveform"): "key",
         ("real", "module", "value"): "real",
@@ -517,17 +462,19 @@ def test_root_observation_contains_logical_subtrees_and_scalar_failure_is_unavai
 ):
     form = adapter.Form(LogicalCfg, {})
     env = captured()
-    input = form.prepare_inline_copy(keyed(form, env), ("drive",), env).input
-    root = form.read_logical_field(input, (), env)
+    input = edited(
+        keyed(form, env), env, adapter.LogicalCommand(("drive",), "to_inline")
+    )
+    root = adapter.read_field(input, (), env)
     assert isinstance(root.value, dict)
     drive = root.value["drive"]
     assert isinstance(drive, dict) and drive["freq"] == 4100
     assert drive["waveform"] == "Q.wave"
     invalid = FormState(input)
     invalid.write({("reps",): -1}, env)
-    unrelated = form.read_logical_field(invalid.input, ("drive", "freq"), env)
+    unrelated = adapter.read_field(invalid.input, ("drive", "freq"), env)
     assert unrelated.value == 4100 and unrelated.errors is None
-    leaf = form.read_logical_field(invalid.input, ("reps",), env)
+    leaf = adapter.read_field(invalid.input, ("reps",), env)
     assert (
         leaf.value_status == "unavailable"
         and leaf.value is None
@@ -556,7 +503,7 @@ def test_parent_model_errors_are_relevant_but_unrelated_sibling_errors_are_not()
     form = adapter.Form(LogicalCfg, {})
     input_model = specialize_input(form, Sections)
     input = FormInput(input_model, {"details": {"first": 2, "second": 2}})
-    observation = form.read_logical_field(input, ("details", "first"), FormEnv())
+    observation = adapter.read_field(input, ("details", "first"), FormEnv())
     assert (
         observation.errors is not None and ("details",) in observation.errors.messages
     )
@@ -571,18 +518,16 @@ def test_ref_source_with_missing_child_key_does_not_block_scalar_or_fallback() -
     )
     env = FormEnv(library=missing)
     input = keyed(form, env)
-    scalar = form.read_logical_field(input, ("drive", "freq"), env)
+    scalar = adapter.read_field(input, ("drive", "freq"), env)
     assert scalar.value == 4100 and scalar.errors is None
     empty = FormEnv(library=missing.deleted("Q.wave", kind="waveform"))
-    assert form.read_logical_field(input, ("drive", "freq"), empty).value == 4100
+    assert adapter.read_field(input, ("drive", "freq"), empty).value == 4100
     with pytest.raises(adapter.LogicalSourceError) as failure:
-        form.read_logical_field(input, ("drive", "waveform", "length"), empty)
+        adapter.read_field(input, ("drive", "waveform", "length"), empty)
     assert failure.value.selector_path == ("drive", "waveform")
 
 
-def test_root_nested_sections_and_captured_inline_subtrees_never_expose_wrappers() -> (
-    None
-):
+def test_nested_sections_and_copied_subtrees_read_child_references_as_keys() -> None:
     from zcu_tools.cfg_model import FlatTopWaveformSpec
 
     class Container(ConfigBase):
@@ -600,72 +545,18 @@ def test_root_nested_sections_and_captured_inline_subtrees_never_expose_wrappers
     )
     env = FormEnv(library=env.library.replaced_module("Q.drive", pulse))
     input = FormInput(
-        form.model, {"modules": {"drive": {"kind": "ref", "name": "Q.drive"}}}
+        form.model, {"modules": {"drive": {"type": "ref", "name": "Q.drive"}}}
     )
-    copied = form.prepare_inline_copy(input, ("modules", "drive"), env).input
-    root = ordinary_object(form.read_logical_field(copied, (), env).value)
+    copied = edited(
+        input, env, adapter.LogicalCommand(("modules", "drive"), "to_inline")
+    )
+    root = ordinary_object(adapter.read_field(copied, (), env).value)
     drive = ordinary_object(ordinary_object(root["modules"])["drive"])
     assert drive.get("freq") == 12
-    assert "module" not in drive
-    source = form.read_logical_field(input, ("modules", "drive"), env)
+    source = adapter.read_field(input, ("modules", "drive"), env)
     waveform = ordinary_object(ordinary_object(source.value)["waveform"])
     assert waveform["raise_waveform"] == "Q.edge"
     assert source.errors is None
-
-
-def test_readonly_admission_reports_the_rejected_edit_in_a_batch() -> None:
-    class Plan(FormModel):
-        first: int = 0
-        serial: Annotated[int, Display(readonly=True)] = 42
-        last: int = 0
-
-    env = FormEnv()
-    input = Plan.default_input(env)
-    with pytest.raises((adapter.LogicalEditError, FormInputRejected)) as failure:
-        adapter.prepare_logical_edits(
-            input,
-            [
-                adapter.LogicalEdit(("first",), 1),
-                adapter.LogicalEdit(("serial",), 43),
-                adapter.LogicalEdit(("last",), 2),
-            ],
-            env,
-        )
-
-    error = failure.value
-    assert isinstance(error, adapter.LogicalEditError)
-    assert error.reason_code == "readonly"
-    assert (error.edit_index, error.path) == (1, ("serial",))
-    assert input.data == {"first": 0, "serial": 42, "last": 0}
-
-
-def test_source_admission_reports_consuming_edit_not_later_batch_item() -> None:
-    from zcu_tools.gui.form import field_error
-
-    class Consumer(FormModel):
-        name: str = "ok"
-
-        @classmethod
-        def check_sources(cls, data: Mapping[str, JsonValue], env: FormEnv) -> None:
-            del env
-            if data.get("name") == "missing":
-                raise field_error(("name",), "Missing synthetic source")
-
-    form = adapter.Form(LogicalCfg, {})
-    input_model = specialize_input(form, Consumer)
-    input = input_model.default_input(FormEnv())
-    with pytest.raises(adapter.LogicalEditError) as failure:
-        form.prepare_logical_edits(
-            input,
-            [
-                adapter.LogicalEdit(("name",), "missing"),
-                adapter.LogicalEdit(("reps",), 12),
-            ],
-            FormEnv(),
-        )
-    assert failure.value.reason_code == "form_source"
-    assert failure.value.edit_index == 0 and failure.value.path == ("name",)
-    assert input.data["reps"] == 1
 
 
 def test_model_list_element_reports_its_authored_input() -> None:
@@ -676,7 +567,7 @@ def test_model_list_element_reports_its_authored_input() -> None:
         tones: list[Tone]
 
     input = FormInput(Plan, {"tones": [{"frequency": 10}, {"frequency": 20}]})
-    element = adapter.read_logical_field(input, ("tones", 1), FormEnv())
+    element = adapter.read_field(input, ("tones", 1), FormEnv())
 
     assert element.input_present is True
     assert element.input == {"frequency": 20}
@@ -692,15 +583,15 @@ def test_missing_null_and_failed_scalar_values_have_distinct_statuses() -> None:
     form = adapter.Form(LogicalCfg, {})
     input_model = specialize_input(form, Values)
     input = FormInput(input_model, {"explicit": None, "invalid": {"expr": "1 / 0"}})
-    missing = form.read_logical_field(input, ("missing",), FormEnv())
+    missing = adapter.read_field(input, ("missing",), FormEnv())
     assert missing.value_status == "missing" and not missing.input_present
-    explicit = form.read_logical_field(input, ("explicit",), FormEnv())
+    explicit = adapter.read_field(input, ("explicit",), FormEnv())
     assert (
         explicit.value_status == "available"
         and explicit.input_present
         and explicit.value is None
     )
-    failed = form.read_logical_field(input, ("invalid",), FormEnv())
+    failed = adapter.read_field(input, ("invalid",), FormEnv())
     assert (
         failed.value_status == "unavailable"
         and failed.input_present
@@ -736,26 +627,22 @@ def test_ordinary_union_write_keeps_only_authored_raw_and_initial_active_structu
         },
     )
     env = FormEnv()
-    candidate = form.prepare_logical_edits(
-        input,
-        [adapter.LogicalEdit(("shape",), {"kind": "ramp", "start": 3.0})],
-        env,
+    candidate = edited(
+        input, env, adapter.LogicalEdit(("shape",), {"kind": "ramp", "start": 3.0})
     )
-    assert object_at(candidate.input.data, ("shape",)) == {
+    assert object_at(candidate.data, ("shape",)) == {
         "kind": "ramp",
         "start": 3.0,
     }
-    result = FormState(candidate.input).result(env)
+    result = FormState(candidate).result(env)
     assert isinstance(result, FormModel)
     assert result.model_dump()["shape"]["stop"] == 1.0
     with pytest.raises(adapter.LogicalEditError) as failure:
-        form.prepare_logical_edits(
+        edited(
             input,
-            [
-                adapter.LogicalEdit(("reps",), 8),
-                adapter.LogicalEdit(("shape", "start"), 3),
-            ],
             env,
+            adapter.LogicalEdit(("reps",), 8),
+            adapter.LogicalEdit(("shape", "start"), 3),
         )
     assert failure.value.reason_code == "form_path" and failure.value.edit_index == 1
 
@@ -779,9 +666,9 @@ def test_ref_selector_observation_keeps_affecting_ancestor_failure() -> None:
     input_model = specialize_input(form, sections)
     input = FormInput(
         input_model,
-        {"details": {"reference": {"kind": "ref", "name": "Q.drive"}}},
+        {"details": {"reference": {"type": "ref", "name": "Q.drive"}}},
     )
-    observed = form.read_logical_field(input, ("details", "reference"), captured())
+    observed = adapter.read_field(input, ("details", "reference"), captured())
     assert observed.errors is not None and ("details",) in observed.errors.messages
 
 
@@ -819,28 +706,28 @@ def test_logical_metadata_keeps_structural_tags_distinct_from_real_names() -> No
     input = FormInput(
         input_model, {**form.default_input(env).data, **Extras.default_input(env).data}
     )
-    sweep = form.read_logical_field(input, ("sweep",), env)
+    sweep = adapter.read_field(input, ("sweep",), env)
     assert tuple(child.name for child in sweep.description.children) == (
         "start",
         "stop",
         "n",
     )
-    tag = form.read_logical_field(input, ("sweep", "kind"), env)
+    tag = adapter.read_field(input, ("sweep", "kind"), env)
     assert tag.description.target is not None and tag.description.target.hidden
-    ordinary = form.read_logical_field(input, ("ordinary",), env)
+    ordinary = adapter.read_field(input, ("ordinary",), env)
     assert tuple(child.name for child in ordinary.description.children) == (
         "kind",
         "module",
     )
-    kind = form.read_logical_field(input, ("ordinary", "kind"), env)
+    kind = adapter.read_field(input, ("ordinary", "kind"), env)
     assert kind.value == "authored"
     assert kind.description.target is not None and not kind.description.target.hidden
-    shape = form.read_logical_field(input, ("shape",), env)
+    shape = adapter.read_field(input, ("shape",), env)
     assert shape.description.target is not None
     assert shape.description.target.kind == "model"
     assert not shape.description.target.selection_fixed
     assert tuple(child.name for child in shape.description.children) == ("amount",)
-    branch_tag = form.read_logical_field(input, ("shape", "kind"), env)
+    branch_tag = adapter.read_field(input, ("shape", "kind"), env)
     assert (
         branch_tag.description.target is not None
         and branch_tag.description.target.hidden

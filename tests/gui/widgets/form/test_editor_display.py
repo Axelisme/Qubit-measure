@@ -1,15 +1,14 @@
 """Display hints and fixed values change which rows the editor draws, and how."""
 
 from collections.abc import Callable, Iterator
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal
 
 import pytest
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from PyQt6.QtGui import QAction
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
     QApplication,
-    QCheckBox,
     QComboBox,
     QLabel,
     QLineEdit,
@@ -25,7 +24,6 @@ from zcu_tools.gui.form import (
 from zcu_tools.gui.form_adapter import LinRange
 from zcu_tools.gui.widgets.form import FormEditor
 
-from tests.gui._user_input import mouse_click
 from tests.gui.widgets.form._sections import expand_sections
 from tests.gui.widgets.form._text_input import commit_text
 
@@ -123,13 +121,10 @@ class DriveRef(BaseModel):
     name: str = ""
 
 
-class DriveInline(BaseModel):
-    """Inline branch whose module is an ordinary nested model."""
-
-    model_config = ConfigDict(extra="forbid")
+class DriveInline(Section):
+    """Inline branch with fields of its own."""
 
     kind: Literal["inline"] = "inline"
-    module: Section = Field(default_factory=Section)
 
 
 def test_decimals_round_the_shown_number_without_rounding_input(build: Build) -> None:
@@ -257,7 +252,7 @@ def test_sections_and_selectors_are_titled_by_field_name(build: Build) -> None:
     view, state = build(
         TitleForm,
         {
-            "drive": {"kind": "inline", "module": {"level": 1.0}},
+            "drive": {"kind": "inline", "level": 1.0},
             # Without a tag no option matches; the row keeps its title.
             "choice": {"x": 3.0},
         },
@@ -266,146 +261,7 @@ def test_sections_and_selectors_are_titled_by_field_name(build: Build) -> None:
     assert row_label(view, "ro_cfg") == "Ro cfg"
     assert row_label(view, "labelled") == "Readout"
     assert row_label(view, "drive") == "Drive"
-    # The inline option holds only an ordinary model, which draws no row.
-    assert row_names(view, "drive.module") == []
-    assert row_label(view, "drive.module.level") == "Level"
+    assert row_label(view, "drive.level") == "Level"
     assert row_label(view, "choice") == "Choice"
     state.select(("choice",), {"kind": "alpha"}, FormEnv())
     assert row_label(view, "choice") == "Choice"
-
-
-class Body(BaseModel):
-    """An ordinary model whose fields carry their own presentation."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    level: Annotated[
-        float, Display(label="Drive level", unit="V", description="Output level")
-    ] = 1.0
-    shape: Literal["flat", "ramp"] = "flat"
-    width: Annotated[float, Display(group="Advanced")] = 2.0
-
-    @model_validator(mode="after")
-    def validate_cover(self) -> Self:
-        """Leave a model-wide error at this model's own path."""
-        if self.width < self.level:
-            raise ValueError("Width must cover level")
-        return self
-
-
-class Packed(BaseModel):
-    """A branch whose only field besides its tag is an ordinary model."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    kind: Literal["packed"] = "packed"
-    payload: Body = Field(default_factory=Body)
-
-
-class Bare(BaseModel):
-    """A branch with no fields besides its tag."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    kind: Literal["bare"] = "bare"
-
-
-class Nullable(BaseModel):
-    """A branch whose only field is a nullable model."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    kind: Literal["optional"] = "optional"
-    payload: Body | None = None
-
-
-class Nested(BaseModel):
-    """A branch whose only field is itself a selection."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    kind: Literal["nested"] = "nested"
-    payload: Annotated[Packed | Bare, Field(discriminator="kind")] = Field(
-        default_factory=Packed
-    )
-
-
-class Pair(BaseModel):
-    """A branch with an ordinary model beside another field."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    kind: Literal["pair"] = "pair"
-    payload: Body = Field(default_factory=Body)
-    note: float = 0.0
-
-
-def test_an_option_holding_one_ordinary_model_draws_that_models_rows(
-    build: Build,
-) -> None:
-    class FlattenForm(FormModel):
-        choice: Annotated[Packed | Bare, Field(discriminator="kind")] = Field(
-            default_factory=Packed
-        )
-
-    view, state = build(FlattenForm, None)
-    expand_sections(view, "choice")
-
-    # The lone model has no row of its own; its fields keep their full paths.
-    assert row_names(view, "choice.payload") == []
-    assert row_label(view, "choice.payload.level") == "Drive level"
-    level_row = child(view, QLabel, "form.value.choice.payload.level").parentWidget()
-    assert level_row is not None
-    texts = [
-        item.text()
-        for item in level_row.findChildren(
-            QLabel, "", Qt.FindChildOption.FindDirectChildrenOnly
-        )
-    ]
-    assert "V" in texts
-    assert "Output level" in level_row.toolTip()
-    advanced = child(view, QLabel, "form.fold.group.choice.Advanced")
-    mouse_click(advanced, advanced.rect().center())
-    width = child(view, QLineEdit, "form.input.choice.payload.width")
-    assert any(
-        block.objectName().startswith("form.group.") and block.isAncestorOf(width)
-        for block in view.findChildren(QWidget)
-    )
-
-    shape = child(view, QComboBox, "form.input.choice.payload.shape")
-    shape.setCurrentIndex(shape.findText("ramp"))
-    assert state.input.data["choice"] == {
-        "kind": "packed",
-        "payload": {"level": 1.0, "shape": "ramp", "width": 2.0},
-    }
-
-    # The undrawn model owns the constraint, not one of its scalar children.
-    state.write({("choice", "payload", "level"): 5.0}, FormEnv())
-    summary = child(view, QLabel, "form.error.summary")
-    assert "choice.payload" in summary.text()
-    assert "Width must cover level" in summary.text()
-
-
-def test_an_option_whose_lone_field_is_nullable_or_selectable_keeps_its_row(
-    build: Build,
-) -> None:
-    class KeepForm(FormModel):
-        optional: Annotated[Nullable | Bare, Field(discriminator="kind")] = Field(
-            default_factory=Nullable
-        )
-        nested: Annotated[Nested | Bare, Field(discriminator="kind")] = Field(
-            default_factory=Nested
-        )
-        pair: Annotated[Pair | Bare, Field(discriminator="kind")] = Field(
-            default_factory=Pair
-        )
-
-    view, _state = build(KeepForm, None)
-    expand_sections(view, "optional", "nested", "pair")
-
-    assert row_label(view, "optional.payload") == "Payload"
-    assert child(view, QCheckBox, "form.enabled.optional.payload") is not None
-    assert row_label(view, "nested.payload") == "Payload"
-    assert child(view, QComboBox, "form.input.nested.payload") is not None
-    assert row_label(view, "pair.payload") == "Payload"
-    assert child(view, QLineEdit, "form.input.pair.note") is not None

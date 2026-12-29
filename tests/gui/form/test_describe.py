@@ -20,7 +20,9 @@ from zcu_tools.gui.form import (
     Option,
     OptionCommand,
 )
-from zcu_tools.gui.form_adapter import KeyRef, LinRange
+from zcu_tools.gui.form_adapter import LinRange
+
+from ._module_models import KeyRef
 
 
 class Speed(StrEnum):
@@ -83,25 +85,11 @@ class Inline(FormModel):
     module: Settings
 
 
-class NullableInline(FormModel):
-    kind: Literal["nullable"] = "nullable"
-    module: Settings | None = None
-
-
-class SelectableInline(FormModel):
-    kind: Literal["selectable"] = "selectable"
-    module: Settings
-
-    @classmethod
-    def options(cls, _env: FormEnv, /) -> Mapping[FormPath, tuple[Option, ...]]:
-        return {("module",): ()}
-
-
 class DescribeForm(FormModel):
     settings: Annotated[Settings, Display(group="Advanced")]
     optional: Settings | None = None
     selection: Annotated[
-        KeyRef | Inline | NullableInline | SelectableInline | None,
+        KeyRef | Inline | None,
         Field(discriminator="kind"),
     ] = None
     samples: tuple[float, ...] = ()
@@ -136,8 +124,6 @@ class DescribeForm(FormModel):
                     commands=(OptionCommand("convert", "Convert", convert),),
                 ),
                 Option("Inline", {"kind": "inline"}, fields=Inline),
-                Option("Nullable", {"kind": "nullable"}, fields=NullableInline),
-                Option("Selectable", {"kind": "selectable"}, fields=SelectableInline),
             )
         }
 
@@ -226,16 +212,14 @@ def test_literal_enum_fixed_and_hidden_metadata_do_not_change_input() -> None:
     [
         (
             {"kind": "inline", "module": {"frequency": -2}},
-            [("selection", "module", "frequency"), ("selection", "module", "label")],
+            [("selection", "module")],
         ),
-        ({"kind": "nullable", "module": None}, [("selection", "module")]),
-        ({"kind": "selectable", "module": {}}, [("selection", "module")]),
         ({"kind": "ref", "name": "saved"}, []),
         ({"kind": "missing"}, []),
         (None, []),
     ],
 )
-def test_selected_fields_flatten_only_one_ordinary_wrapper(
+def test_a_selected_option_lists_its_own_fields(
     value: JsonValue, paths: list[tuple[str, ...]]
 ) -> None:
     assert hasattr(FormState, "describe"), (
@@ -249,16 +233,12 @@ def test_selected_fields_flatten_only_one_ordinary_wrapper(
         "None",
         "Saved",
         "Inline",
-        "Nullable",
-        "Selectable",
     ]
     assert description.target.selected == (
         next(
             (
                 index
-                for index, tag in enumerate(
-                    ("ref", "inline", "nullable", "selectable"), 1
-                )
+                for index, tag in enumerate(("ref", "inline"), 1)
                 if tag == value.get("kind")
             ),
             None,

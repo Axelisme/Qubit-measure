@@ -153,7 +153,7 @@ def test_same_name_tabs_keep_independent_drafts_and_close_without_session_shutdo
     assert harness.handles.outcome(token) is not None
 
 
-def test_start_records_tunables_and_stale_run_targets_use_same_headless_owner(tmp_path):
+def test_start_runs_the_draft_with_the_sources_the_tab_already_holds(tmp_path):
     snapshots: list[RunSnapshot] = []
     control, harness = make_control(tmp_path, snapshots=snapshots)
     harness.services.context.apply_aliases(
@@ -161,7 +161,14 @@ def test_start_records_tunables_and_stale_run_targets_use_same_headless_owner(tm
         point="source",
     )
     tab = control.open("synthetic")
-    token = control.start(tab, RUN_ID, tunables_batch=[LogicalEdit(("value",), 11)])
+    control.edit_draft(tab, "tunables", [LogicalEdit(("value",), 11)])
+    held = control.form_env(tab, "tunables")
+    harness.services.context.new_point(
+        PointCreateRequest("next", description="", origin=CommandOrigin("gui"))
+    )
+    harness.services.context.apply_aliases({"drive": "Q3"}, point="next")
+    token = control.start(tab, RUN_ID)
+    assert control.form_env(tab, "tunables") is held
     assert not isinstance(token, FormErrors)
     assert token > 0
     harness.complete_segment()
@@ -259,7 +266,18 @@ def test_prepare_forms_reads_live_devices_and_preserves_drafts(tmp_path, with_co
     if not with_context:
         with pytest.raises(FailedPreconditionError) as no_context:
             control.start(tab, RUN_ID)
-        assert no_context.value.reason_code == "no_context"
+        assert no_context.value.reason_code == "no_active_context"
+        harness.services.context.install_entry(
+            ResultEntry.open(
+                "synthetic",
+                result_root=tmp_path / "result",
+                database_root=tmp_path / "database",
+            )
+        )
+        harness.services.context.use_point("source")
+        with pytest.raises(FailedPreconditionError, match="Refresh") as not_captured:
+            control.start(tab, RUN_ID)
+        assert not_captured.value.reason_code == "no_context"
         assert reads == ["bias"]
 
 
@@ -366,12 +384,17 @@ def test_device_refusal_keeps_both_workflow_drafts(
         harness.complete_segment()
 
 
-def test_invalid_start_batch_returns_errors_without_accepting_draft(tmp_path):
-    control, harness = make_control(tmp_path)
+@pytest.mark.parametrize("form", ["plan", "tunables"])
+def test_refused_draft_edit_keeps_and_announces_earlier_ones(tmp_path, form):
+    control, _ = make_control(tmp_path)
     tab = control.open("synthetic")
-    control.edit_draft(tab, "plan", [LogicalEdit(("value",), 17)])
-    with pytest.raises(LogicalEditError, match=r"ops\[0\]"):
-        control.start(tab, RUN_ID, plan_batch=[LogicalEdit(("unknown",), 1)])
-    assert control.form_state(tab, "plan").input.data["value"] == 17
-    assert control.tabs()[0].run_id is None
-    assert harness.background.work is None
+    announced = []
+    control.subscribe(
+        lambda: announced.append(control.form_state(tab, form).input.data["value"])
+    )
+    values = [LogicalEdit(("value",), value) for value in (17, 18)]
+    with pytest.raises(LogicalEditError, match=r"ops\[1\]"):
+        control.edit_draft(
+            tab, form, [values[0], LogicalEdit(("unknown",), 1), values[1]]
+        )
+    assert announced == [17]

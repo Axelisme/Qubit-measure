@@ -55,7 +55,7 @@ def measurement(cfg: ConfigBase) -> MeasurementCfg:
 def test_base_run_preserves_form_output_identity() -> None:
     resource = TabFormResource(
         FormAdapter.make_form,
-        capture=lambda _aliases: TabFormSources(FormEnv()),
+        capture=lambda: TabFormSources(FormEnv()),
         mutation_allowed=lambda: True,
     )
     resource.write({("amount",): 4.5})

@@ -677,37 +677,6 @@ def admit_common_frame(
     )
 
 
-def advance_common_frame(
-    frame: CommonFrame, table: SegmentTable, row: int, state: NDArray[np.complex128]
-) -> NDArray[np.complex128]:
-    """Advance a matching admitted row, returning a new secular-basis density.
-
-    state is finite complex128 (M,M) in frame.model's basis at segment start.
-    Inputs remain untouched. Reassesses current admission; rejected rows or
-    invalid state shape/finiteness raise ValueError, never silently fall back.
-    CF4 propagates explicit first/SW2 slow channels between exact secular bath
-    half-steps. exp(S) endpoint dressing and the common-frame DC restoration
-    preserve coherences. Knot-aware full-density step-doubling uses a 1e-3
-    row-local entrywise allowance, not a global error certificate. Repeated
-    minimum-step failure finishes the interval with the fixed solver without
-    changing admission. No clipping, renormalization or thermal weighting.
-    """
-    _validate_row(frame, table, row)
-    size = len(frame.model.energies_ghz)
-    if (
-        state.shape != (size, size)
-        or state.dtype != np.complex128
-        or not np.isfinite(state).all()
-    ):
-        raise ValueError(
-            "common-frame state must be a finite complex128 model-sized matrix"
-        )
-    admission = admit_common_frame(frame, table, row)
-    if not admission.accepted:
-        raise ValueError(f"common-frame row rejected: {admission.reason}")
-    return advance_common_frame_row(frame, table, row, state)
-
-
 def _propagate_row(frame, args, control, rho, budget):
     """Split at every local envelope knot, including held-endpoint transitions.
 

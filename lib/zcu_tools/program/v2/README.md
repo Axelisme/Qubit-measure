@@ -120,7 +120,7 @@ tProc v2 ALU 只用 shift count 的低四位，包括 register operand。`LoadVa
 
 ## 頻率 word 解碼
 
-用 [`utils`](utils.py) 的 cfg-based decoder 解 scalar、paired 或 array words。從 `PulseReadoutCfg` 只拿通道、mixer frequency 和 Nyquist zone，不改 cfg。`readout_freq_words` 編碼需直接提供這些硬體設定。已有硬體資料時，`generator_frequencies_from_words` 接已取整的物理 mixer 頻率；`readout_frequencies_from_words` 用同形狀的物理 reference 找最近的 ADC DDS image。模擬如何選 reference、何時拒絕 raw word，見 [Compiled request builder](simulation/README.md#compiled-request-builder)。
+用 [`utils`](utils.py) 的兩個 decoder 把已編譯的 DDS words 轉回 MHz。`generator_frequencies_from_words` 接已取整的物理 mixer 頻率；`readout_frequencies_from_words` 用同形狀的物理 reference 找最近的 ADC DDS image。模擬如何選 reference、何時拒絕 raw word，見 [Compiled request builder](simulation/README.md#compiled-request-builder)。
 
 ## Macro 與資源
 

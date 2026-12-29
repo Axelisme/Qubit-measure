@@ -14,7 +14,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
     report_number,
 )
@@ -25,7 +24,6 @@ from zcu_lab.v2.twotone.time_domain.t2echo.gui import T2EchoSummary
 class T2EchoInputs(RecipeInputs):
     """Inputs for t2echo; all units and null policies are declared per field."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
@@ -103,7 +101,6 @@ async def t2echo(session: RecipeSession, inputs: T2EchoInputs) -> T2EchoReport:
     """
     tab = session.open_tab(
         "twotone/time_domain/t2echo",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.select("reset", inputs.use_reset)

@@ -4,18 +4,15 @@ from zcu_tools.analysis.fitting.anticross import (
     fit_hyperbolic,
     get_predict_ys,
 )
-from zcu_tools.analysis.fitting.base import retrieve_params
 
 
 def test_fit_anticross_recovers_center_and_width():
     cx_true, cy_true, width_true = 0.3, 1.5, 0.4
     m1_true, m2_true = 1.0, -1.0
-    params = retrieve_params(cx_true, cy_true, width_true, m1_true, m2_true)
-
     xs = np.linspace(-2, 2, 40) + cx_true
-    ys1, ys2 = get_predict_ys(xs, *params)
-    mask = np.isfinite(ys1) & np.isfinite(ys2)
-    xs, ys1, ys2 = xs[mask], ys1[mask], ys2[mask]
+    # Asymptote slopes are +1 and -1; width is half the gap at the center.
+    half_gap = np.hypot(xs - cx_true, width_true)
+    ys1, ys2 = cy_true + half_gap, cy_true - half_gap
 
     cx, cy, width, m1, m2, _, _, _ = fit_anticross(xs, ys1, ys2)
     assert abs(cx - cx_true) < 1e-2

@@ -32,7 +32,7 @@ def test_async_declaration_runs_edits_analysis_and_single_synchronous_save(
 
     @recipe("synthetic", "Run and analyze a synthetic tab")
     async def synthetic(session: RecipeSession, inputs: Inputs) -> Report:
-        tab = session.open_tab("synthetic", target={"qubit": "Q1"})
+        tab = session.open_tab("synthetic")
         tab.set("count", inputs.count)
         tab.set("kept", KEEP)
         tab.select("module", "captured-key")

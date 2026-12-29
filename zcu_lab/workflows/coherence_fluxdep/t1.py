@@ -7,19 +7,12 @@ native filenames and saving.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from zcu_tools.cfg_model import DeviceName
 from zcu_tools.experiment.metadata import RunSnapshot
 from zcu_tools.program.v2.modules import PulseCfg, PulseReadoutCfg
-
-from zcu_lab.workflows.coherence_fluxdep.calibration import (
-    CalibrationFailed,
-    CalibrationFiles,
-)
-from zcu_lab.workflows.common.calibration import Calibrated
 
 
 class T1Plan(BaseModel):
@@ -139,28 +132,3 @@ class T1Tunables(BaseModel):
         elif not self.sweep_start_us < self.sweep_stop_min_us <= self.max_length_us:
             raise ValueError("Auto T1 requires start < stop minimum <= max length")
         return self
-
-
-@dataclass(frozen=True)
-class T1Point:
-    """Committed outcome of one absolute flux setpoint.
-
-    index is zero-based in plan.fluxes. flux uses the connected device's units.
-    calibration is the accepted scalar calibration or its stage/reason failure.
-    lifetime_us and error_us are accepted lifetime/error in microseconds, or both
-    None when acquisition/fit failed. reason is None on success, otherwise the
-    calibration, Schedule or fit-rejection reason. Raw traces live in native files.
-    calibration_files names completed stages relative to this iteration on
-    calibration success, or is None on calibration failure. decay_file names the
-    final native trace, or is None on failed calibration/acquisition. Rejected
-    fits still retain their saved raw trace.
-    """
-
-    index: int
-    flux: float
-    calibration: Calibrated | CalibrationFailed
-    lifetime_us: float | None
-    error_us: float | None
-    reason: str | None
-    calibration_files: CalibrationFiles | None
-    decay_file: str | None

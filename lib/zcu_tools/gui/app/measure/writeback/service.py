@@ -13,7 +13,7 @@ from zcu_tools.core.json_values import json_values_equal
 from zcu_tools.format_version import YamlMap
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.form import FormErrors, FormWritePath
-from zcu_tools.gui.form_adapter import DraftOp, logical_errors
+from zcu_tools.gui.form_adapter import DraftOp, apply_ops, shown_errors
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import CommandOrigin, DocumentSetRef
 from zcu_tools.gui.session.library_entry import ModuleEntryForm
@@ -32,9 +32,8 @@ from .contracts import WritebackSelection as WritebackSelection
 from .contracts import WritebackValues as WritebackValues
 from .contracts import WritebackWritten as WritebackWritten
 from .item_draft import (
-    apply_module_ops,
     capture_summaries,
-    prepare_parameter_value,
+    read_parameter_ops,
     snapshot_item_value,
     summarize_value,
 )
@@ -448,37 +447,39 @@ class WritebackDraft:
         return snapshot_item_value(entry.item)
 
     def edit_item_draft(
-        self, session_id: str, ops: Sequence[DraftOp]
+        self, session_id: str, ops: Sequence[DraftOp], *, on_change: Callable[[], None]
     ) -> tuple[bool, FormErrors | None]:
-        """Apply one atomic logical operation batch to an active editable item.
+        """Apply ordered logical ops to an active editable item.
 
         Module items use Spec paths. Parameters accept value ops at the root;
-        record and arb items reject editing. Path, structure and owner errors
-        propagate without installing an ops prefix. Ordinary invalid values stay
-        authored. Return whether input changed and all current Spec errors, if any.
-        A change marks this item unapplied without writing.
+        record and arb items reject editing. The first refused op stops the list
+        with a LogicalEditError; the ops before it stay in the draft. Ordinary
+        invalid values stay authored. Return whether input changed and all
+        current Spec errors, if any. A change marks this item unapplied without
+        writing, then calls on_change, before any refusal is raised.
         """
         self._require_active()
         entry = self._find_draft_entry(session_id)
         item = entry.item
         if isinstance(item, ParameterWriteback):
-            value = prepare_parameter_value(item.proposed_value, ops)
-            if self._values_equal(value, item.proposed_value):
-                return False, None
+            value, refusal = read_parameter_ops(item.proposed_value, ops)
+            changed = not self._values_equal(value, item.proposed_value)
             self.edit(session_id, proposed_value=value)
-            return True, None
+            if changed:
+                on_change()
+            if refusal is not None:
+                raise refusal
+            return changed, None
         if not isinstance(item, ModuleWriteback):
             raise InvalidInputError(
                 f"{writeback_kind(item)} writeback items are read-only"
             )
         form = self._require_form(entry)
-        changed = apply_module_ops(form, ops)
+        changed = apply_ops(form.state, ops, form.env, on_change=on_change)
         result = form.result()
-        return changed, logical_errors(
-            form.state.input,
-            result if isinstance(result, FormErrors) else None,
-            form.env,
-        )
+        if isinstance(result, FormErrors):
+            return changed, shown_errors(form.state.input, result)
+        return changed, None
 
     def apply(
         self,
@@ -755,8 +756,9 @@ class WritebackDraft:
     def edit_items(self, changes: tuple[WritebackEdit, ...]) -> list[WritebackItem]:
         """Apply distinct draft edits and validate edited module Forms before Apply.
 
-        Return the affected draft items in edit order. Invalid edits propagate
-        with any earlier draft edits retained. This never writes a destination.
+        Return the affected draft items in edit order. An invalid edit propagates
+        and stops there; every edit and op before it stays in the draft. This
+        never writes a destination.
         """
         self._require_active()
         if len({change.session_id for change in changes}) != len(changes):
@@ -776,7 +778,7 @@ class WritebackDraft:
             )
             if change.edits is not None:
                 form = self.get_item_form(change.session_id)
-                apply_module_ops(form, change.edits)
+                apply_ops(form.state, change.edits, form.env)
             if isinstance(item, ModuleWriteback):
                 self._module_spec(entry)
             items.append(item)

@@ -100,7 +100,7 @@ def _native_controls(
         session.state,
         MagicMock(),
         form_resources(session.state),
-        lambda aliases: form_sources(session.state, aliases),
+        lambda: form_sources(session.state),
         writeback=writeback,
     )
     load = LoadService(session.state, plan_layout=session.save_service.plan_layout)

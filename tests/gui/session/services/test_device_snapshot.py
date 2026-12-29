@@ -12,7 +12,6 @@ from zcu_tools.gui.app.measure.services.operation_gate import OperationGate
 from zcu_tools.gui.app.measure.state import DeviceState, DeviceStatus, State
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
 from zcu_tools.gui.session.adapters.qt_progress_transport import QtProgressTransport
-from zcu_tools.gui.session.device_errors import DeviceRegistrationError
 from zcu_tools.gui.session.device_models import ConnectDeviceRequest
 from zcu_tools.gui.session.operation_handles import OperationHandles
 from zcu_tools.gui.session.operation_runner import (
@@ -90,12 +89,6 @@ def _connect(
     )
     qt_until(lambda: bool(connected or errors), label=f"connect {name}")
     assert not errors
-
-
-def test_list_device_names_uses_connected_snapshot(qapp):
-    svc = _make_svc(publish_name="z")
-    svc.register_remembered_devices([])
-    assert svc.list_device_names() == ["z"]
 
 
 def test_get_device_unit_for_cached_yoko_info(qapp):
@@ -188,26 +181,6 @@ def test_get_device_unit_yoko_current_mode_returns_a(qapp):
     assert svc.get_device_unit("flux") == "A"
 
 
-def test_get_device_unit_yoko_voltage_mode_returns_v_strict(qapp):
-    """YOKOGS200 voltage mode → "V" through the strict path too."""
-    yoko_info = YOKOGS200Info(address="GPIB::1", mode="voltage", value=0.003)
-    fake_yoko = MagicMock()
-    fake_yoko.get_info.return_value = yoko_info
-    svc = _make_svc(driver=fake_yoko)
-    _connect(svc, type_name="YOKOGS200")
-    assert svc.get_device_unit_strict("flux") == "V"
-
-
-def test_get_device_unit_yoko_current_mode_returns_a_strict(qapp):
-    """YOKOGS200 current mode → "A" through the strict path."""
-    yoko_info = YOKOGS200Info(address="GPIB::1", mode="current", value=0.001)
-    fake_yoko = MagicMock()
-    fake_yoko.get_info.return_value = yoko_info
-    svc = _make_svc(driver=fake_yoko)
-    _connect(svc, type_name="YOKOGS200")
-    assert svc.get_device_unit_strict("flux") == "A"
-
-
 def test_list_snapshots_does_not_read_hardware(qapp):
     fake = MagicMock()
     fake.get_info.return_value = YOKOGS200Info(
@@ -228,7 +201,6 @@ def test_cached_fake_unit_is_native(qapp) -> None:
     before = svc.list_device_snapshots()
 
     assert svc.get_device_unit("flux") == "native"
-    assert svc.get_device_unit_strict("flux") == "native"
     info = before[0].info
     assert info is not None
     assert info.model_dump()["value_unit"] == "native"
@@ -248,6 +220,4 @@ def test_remembered_device_without_info_has_no_inferred_unit(
     assert before[0].status == DeviceStatus.MEMORY_ONLY
 
     assert svc.get_device_unit("flux") == "none"
-    with pytest.raises(DeviceRegistrationError, match="flux"):
-        svc.get_device_unit_strict("flux")
     assert svc.list_device_snapshots() == before

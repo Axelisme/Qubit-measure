@@ -26,6 +26,7 @@ from zcu_tools.mcp.measure.session import GuiRpcError
 from zcu_tools.resources.entry import ResultEntry
 from zcu_tools.simulators.environment import white_noise
 
+from tests.device._snapshot_fakes import SnapshotDevice
 from tests.gui._context_reads import capture_focus
 from tests.gui._png import png_size, reading_png_size
 from tests.gui._qt_waits import qt_until
@@ -164,42 +165,63 @@ def pulse_workflow(workflow_rpc):
         restore_registry(registry)
 
 
-def test_workflow_start_ops_use_fresh_capture_and_reset_only_explicit_forms(
-    pulse_workflow,
-):
+def test_refresh_keeps_both_drafts_and_defaults_replaces_them(pulse_workflow):
     rpc, tab, set_pulse = pulse_workflow
     plan = {"kind": "workflow", "tab_id": tab, "form": "plan"}
     knobs = {**plan, "form": "tunables"}
     select = {"path": ["drive"], "select": "Q1.pi"}
-    copy = {"path": ["drive"], "command": "to_inline"}
     result(
-        rpc, "draft.edit", target=plan, ops=[select, {"path": ["value"], "value": 7}]
+        rpc, "draft.edit", target=plan, ops=[select, {"path": ["value"], "value": "x"}]
     )
     result(rpc, "draft.edit", target=knobs, ops=[{"path": ["value"], "value": 9}])
     set_pulse(200)
-    assert (
-        result(rpc, "draft.describe", target=plan, path=["drive", "freq"])["value"]
-        == 100
+
+    def frequency():
+        return result(rpc, "draft.describe", target=plan, path=["drive", "freq"])
+
+    assert frequency()["value"] == 100
+    refreshed = result(rpc, "workflow.refresh_sources", tab_id=tab)
+    assert frequency()["value"] == 200
+    for form, target in (("plan", plan), ("tunables", knobs)):
+        read = result(rpc, "draft.read", target=target)
+        assert read == {"path": [], **refreshed[form]}
+    assert refreshed["plan"]["input"] == {"value": "x", "drive": "Q1.pi"}
+    assert [row["path"] for row in refreshed["plan"]["errors"]] == [["value"]]
+    assert refreshed["tunables"]["input"]["value"] == 9
+
+    defaults = {
+        "input": {"value": 3},
+        "values": [{"path": ["value"], "value": 3}, {"path": ["drive"], "value": None}],
+        "errors": [],
+    }
+    assert result(rpc, "workflow.reset_cfg", tab_id=tab) == {
+        "plan": defaults,
+        "tunables": defaults,
+    }
+
+
+@pytest.mark.parametrize("method", ["workflow.refresh_sources", "workflow.reset_cfg"])
+def test_running_workflow_blocks_replacing_any_workflow_drafts(workflow_rpc, method):
+    controller, rpc = workflow_rpc
+    controller.session_services.device.register_device("bias", SnapshotDevice())
+    controller.workflow_control().configure((AskAuthor().attachment(),))
+    tab, idle = (
+        result(rpc, "workflow.open", name="asking")["tab_id"] for _ in range(2)
     )
-
-    result(
-        rpc,
-        "workflow.start",
-        tab_id=tab,
-        run_id=RUN_ID,
-        plan=[select, copy, {"path": ["drive", "gain"], "value": 0.4}],
-        tunables=None,
-    )
-
-    accepted = result(rpc, "draft.read", target=plan)["input"]
-    assert accepted["value"] == 3
-    assert accepted["drive"]["type"] == "pulse"
-    assert accepted["drive"]["freq"] == 200
-    assert accepted["drive"]["gain"] == 0.4
-    assert result(rpc, "draft.read", target=knobs)["input"]["value"] == 9
+    result(rpc, "workflow.start", tab_id=tab, run_id=RUN_ID)
+    for refused, reason in ((tab, "invalid_run_state"), (idle, "device_busy")):
+        target = {"kind": "workflow", "tab_id": refused, "form": "tunables"}
+        result(rpc, "draft.edit", target=target, ops=[{"path": ["value"], "value": 7}])
+        error = rpc.call(method, {"tab_id": refused})["error"]
+        assert (error["code"], error["reason"]) == ("precondition_failed", reason)
+        assert result(rpc, "draft.read", target=target)["input"] == {"value": 7}
+    unknown = rpc.call(method, {"tab_id": "missing"})["error"]
+    assert unknown["code"] == "invalid_params"
 
 
-def test_workflow_module_draft_ops_are_atomic_and_report_form_errors(pulse_workflow):
+def test_workflow_module_draft_ops_stop_at_refusal_and_report_form_errors(
+    pulse_workflow,
+):
     rpc, tab, _ = pulse_workflow
     target = {"kind": "workflow", "tab_id": tab, "form": "plan"}
     select = {"path": ["drive"], "select": "Q1.pi"}
@@ -207,7 +229,6 @@ def test_workflow_module_draft_ops_are_atomic_and_report_form_errors(pulse_workf
     expr = {"expr": "1 / 0"}
     ops = [select, copy, {"path": ["drive", "gain"], "value": expr}]
     path = ["drive", "unknown"]
-    before = result(rpc, "draft.read", target=target)
     rejected = rpc.call(
         "draft.edit", {"target": target, "ops": [*ops, {"path": path, "value": 2}]}
     )["error"]
@@ -215,6 +236,8 @@ def test_workflow_module_draft_ops_are_atomic_and_report_form_errors(pulse_workf
     assert rejected["reason"] == "form_path"
     assert "ops[3]" in rejected["message"]
     assert rejected["data"]["form_path"] == path
+    kept = result(rpc, "draft.read", target=target)
+    assert kept["input"]["drive"]["gain"] == expr
     branch_value = {"path": ["drive"], "value": None}
     rejected = rpc.call("draft.edit", {"target": target, "ops": [branch_value]})[
         "error"
@@ -222,7 +245,7 @@ def test_workflow_module_draft_ops_are_atomic_and_report_form_errors(pulse_workf
     assert rejected["code"] == "invalid_params"
     assert "ops[0]" in rejected["message"]
     assert rejected["data"]["path"] == ["drive"]
-    assert result(rpc, "draft.read", target=target) == before
+    assert result(rpc, "draft.read", target=target) == kept
 
     result(rpc, "draft.edit", target=target, ops=[select])
     assert result(rpc, "draft.read", target=target, path=["drive"])["input"] == "Q1.pi"
@@ -629,10 +652,7 @@ def test_workflow_tabs_keep_independent_shared_drafts(workflow_rpc):
     assert result(rpc, "workflow.status")["tabs"][0]["tab_id"] == second
 
 
-@pytest.mark.parametrize("explicit", [False, True])
-def test_workflow_start_observes_draft_or_explicit_fresh_defaults_and_keeps_terminal_data(
-    workflow_rpc, explicit
-):
+def test_workflow_start_runs_the_draft_and_keeps_terminal_data(workflow_rpc):
     controller, rpc = workflow_rpc
     tab = result(rpc, "workflow.open", name="synthetic")["tab_id"]
     result(
@@ -641,8 +661,7 @@ def test_workflow_start_observes_draft_or_explicit_fresh_defaults_and_keeps_term
         target={"kind": "workflow", "tab_id": tab, "form": "tunables"},
         ops=[{"path": ["value"], "value": 9}],
     )
-    args = {"plan": [], "tunables": []} if explicit else {}
-    receipt = result(rpc, "workflow.start", tab_id=tab, run_id=RUN_ID, **args)
+    receipt = result(rpc, "workflow.start", tab_id=tab, run_id=RUN_ID)
     assert receipt["run_id"] == RUN_ID
     assert receipt["operation_id"] > 0
     assert not result(rpc, "workflow.close", tab_id=tab)["closed"]
@@ -655,7 +674,7 @@ def test_workflow_start_observes_draft_or_explicit_fresh_defaults_and_keeps_term
     assert status["tab_id"] == tab
     assert status["status"]["lifecycle"] == "done"
     records = result(rpc, "workflow.records", run_id=RUN_ID)["records"]
-    assert records[0]["encoded_record"]["value"] == {"value": 3 if explicit else 9}
+    assert records[0]["encoded_record"]["value"] == {"value": 9}
     operation = records[0]["operations"][0]
     assert (operation["kind"], operation["iteration"], operation["attempt"]) == (
         "wait_until",
@@ -703,7 +722,12 @@ def test_workflow_busy_plan_is_locked_but_tunables_edit_and_apply_are_separate(
     batch = [{"path": ["value"], "value": 11}, {"path": ["value"], "value": 13}]
     applied = result(rpc, "workflow.tunables", run_id=RUN_ID, batch=batch)
     assert applied["revision"] == 2 and applied["values"] == {"value": 13}
-    assert result(rpc, "draft.read", target=knobs)["input"] == {"value": 13}
+    refused = [{"path": ["value"], "value": 15}, {"path": ["missing"], "value": 1}]
+    rejected = rpc.call("workflow.tunables", {"run_id": RUN_ID, "batch": refused})
+    assert rejected["error"]["data"]["edit_index"] == 1
+    assert result(rpc, "draft.read", target=knobs)["input"] == {"value": 15}
+    applied = result(rpc, "workflow.tunables", run_id=RUN_ID, batch=[])
+    assert applied["revision"] == 3 and applied["values"] == {"value": 15}
 
 
 def test_workflow_invalid_path_and_stale_run_keep_native_errors(workflow_rpc):

@@ -86,7 +86,7 @@ frequency 點數改為 `101`。這些只是新表單的起始值，不代表硬�
 - `Slot("$resonator.module.readout")` 使用綁定 resonator 已選的 library module。
   Alias `resonator: $qubit.resonator` 讓讀出跟隨目前 qubit 的 resonator，不讀 qubit 上的舊 readout slot。
   複製後保留 `source(ctx, path, template)`，有來源就回傳 Slot，缺來源才用 Template。
-  來源錯誤、metadata 與共用 set 的規則見[來源選擇](../v2/experiment-authoring.md#來源選擇與分類-read-axis)。
+  來源錯誤與共用 set 的規則見[來源選擇](../v2/experiment-authoring.md#來源選擇與分類-read-axis)。
 - `Slot("$qubit.module.reset")` 是選用的 reset 來源。`init_pulse` 繼續隱藏。
   不要為了開表單而建立假的 library reference。
 
@@ -95,7 +95,7 @@ frequency 點數改為 `101`。這些只是新表單的起始值，不代表硬�
 沿用其餘 tree 欄位，將 readout node 放在 `Form(..., tree={"readout": readout, ...})`：
 
 ```python
-from zcu_tools.cfg_model import FieldMeta, Template
+from zcu_tools.cfg_model import Template
 
 from zcu_lab.v2.support.measure.ctx_helpers import source
 
@@ -106,19 +106,13 @@ readout = source(
     Template(
         "readout",
         bindings={"resonator": "$resonator"},
-        seed_metadata={
-            ("readout", "module", "gain"): FieldMeta(
-                description="Confirm readout gain before Run.",
-            ),
-        },
     ),
 )
 ```
 
 `source` 依固定 capture 的 `ctx.has(path)` 選擇，不複製來源 Slot。
 缺 capture、缺 key、未設定或懸空 slot、缺或未綁 alias 時，`ctx.has` 回 False。
-Helper 這時保留 Template 的 set 與 metadata，Form 只合併採用範本的 metadata。
-`Form.with_seed_metadata` 在同路徑優先。
+Helper 這時原樣回傳 Template，保留它的 set。
 路徑語法錯誤與來源故障直接傳出，family 不相容仍由 Form 報錯。
 只用 Slot 而不給 Template 時，缺來源的 required 欄位保持 Invalid。
 Nullable 且預設 None 的欄位停用且有效。

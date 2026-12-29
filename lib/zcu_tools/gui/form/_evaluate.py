@@ -346,8 +346,10 @@ def _project_valid_children(
         except ValidationError:
             _project_valid_children(child, raw, decoded, path, failed, values)
         else:
+            # model_dump, unlike the attributes, omits what the model leaves unsaved.
             complete = {
-                key: default_json(getattr(validated, key)) for key in child.model_fields
+                key: default_json(value)
+                for key, value in validated.model_dump(mode="python").items()
             }
             for leaf in leaves(child, complete):
                 values[(*path, *leaf)] = value_at(validated, leaf)

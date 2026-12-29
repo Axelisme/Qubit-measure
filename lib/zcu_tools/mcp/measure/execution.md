@@ -43,17 +43,16 @@ Report the outcome as unknown if the evidence cannot be tied to the original ope
 實驗輸入使用 `T | None | Keep = KEEP` 宣告可省略欄位。JSON schema 不列 Keep 或 KEEP default。
 省略保留 Form 值，null 清空或關閉可為空的欄位。
 
-接受 Open／Reset 控制的 recipe 自己宣告 `target` 與 `reuse_tab_id`。這兩個欄位不編輯 Form。
-單目標可用 `target: SingleTarget`。多角色 recipe 可定義自己的 target model，再把角色對照表交給 `open_tab`。
-省略或 null 的角色沿用全域 alias。`reuse_tab_id: ReuseTabId` 指定同 adapter 的 idle tab；省略或 null 開新 tab。
+要讓呼叫端重用 tab，recipe 自己宣告 `reuse_tab_id: ReuseTabId`，指定同 adapter 的 idle tab；省略或 null 開新 tab。這個欄位不編輯 Form。
+Recipe 用作用中 point 的 alias 表。要換 qubit，先改表再執行，見 [Tab cfg 協定](operations.md#tab-cfg-協定)。
 
 需要最終編輯的 recipe 可宣告 `overrides: Overrides`。省略時是空列表，不接受 null。
 每筆 `FieldEdit` 填非空的 logical `path` 陣列，例如 `["tones",2,"drive","waveform"]`。字串段寫欄位名，含點的名稱不拆開。整數段是完整清單的原始索引，從 0 起算。輸入驗證拒絕點字串路徑、空陣列、空白名稱、bool 與負索引。
 另填下列其中一項操作。零項或多項在輸入驗證時拒絕。
 
 - `value` 原樣交給 `tab.set`。可填原生 Form JSON，expression 用 `{"expr": "2 + 3"}`。Value 不選來源或轉換選項。
-- `select` 交給 `tab.select`。可填精確選項標籤或 captured library key，null 清空可為空的 selector。
-- `command` 交給 `tab.command`。填該欄位宣告的名稱，例如 `to_inline` 或 sweep 的轉換指令。
+- `select` 交給 `tab.select`。可填精確選項標籤或 captured library key，null 清空可為空的 selector。Sweep 的填法也用標籤切換，例如 `Center / Span / Step`。
+- `command` 交給 `tab.command`。填該欄位宣告的名稱，例如 `to_inline`。
 
 `apply_overrides` 從頭依序送出每筆操作，不去重。Owner 拒絕時，錯誤指出從 0 起算的序號與路徑陣列，例如 `overrides[1] (["drive", "gain"])`。
 已完成的操作留在 tab，後續操作不執行。自訂步驟見[作者範例](recipe-authoring.md#自訂步驟)。
@@ -90,7 +89,7 @@ Reason 取自例外訊息。Recipe 的 Run 等待收到 `failed` 時，以 `oper
 Report 由作者定義，runs 記每次 Run 的 tab、adapter、run_id、operation status、
 stop_requested、Save 收據與收尾錯誤。`stop_requested` 記錄停止請求，資料完整性以實際結果為準。
 非終態另帶 execution，有待答問題時另帶 pending question。
-`status(execution, detail="full")` 保留 Run 前的 `conditions`（`draft_describe(target, [])` 的回覆，`input` 無生成包裝層）、
+`status(execution, detail="full")` 保留 Run 前的 `conditions`（`draft_describe(target, [])` 的回覆）、
 各 stage 的 owner-native summary／invalid、最後明確捕捉的 writeback proposal、各次 writeback_receipts 與 error。
 Scalar、uncertainty、unit 與元素 identity 都沿 owner summary，不重算或套 reporting 宣告。
 Status 的 live_paths 會讀 GUI 當前 scope，其餘 captured detail 不重讀 GUI，也不自動存檔。
@@ -102,7 +101,7 @@ Status 的 live_paths 會讀 GUI 當前 scope，其餘 captured detail 不重讀
 `ready.can_run` 只表示環境 readiness。它檢查 entry、active context、SoC 與至少一張 tab 是否存在，缺項列在 `ready.missing`。未 open entry 時 missing 包含 `entry`。它不驗證任何 tab 的表單，也不保證 holder、busy 或硬體 guard 會允許 Run。
 
 即使 `ready.can_run=true` 且 `ready.missing=[]`，表單仍可能缺必填值。Run 前用 `draft_read(target)` 讀完整錯誤，再用 `draft_describe` 查欄位能力。環境 readiness 不能代替表單驗證。
-整表與逐 tone 診斷見 [Tab cfg 協定](operations.md#tab-cfg-協定)。
+整表與單一欄位的讀法見 [Tab cfg 協定](operations.md#tab-cfg-協定)。
 
 全域 [`status()`](tools_operation.py) 的 `running` 列 GUI registry 的全部 live operations，沿用 [`operation.active` 的欄位](../../gui/app/measure/remote/README.md#operation-lifecycle)，只將 `op` 映射成 MCP handle。`tabs` 列 tab、adapter 名及是否正在 Run；`executions` 只列本 MCP session 的非終態 execution，包含 recipe 和 standalone analysis，不列其他 MCP session 的 recipe。
 `terminal_count` 計算所有本地終態 execution，包含 standalone analysis。

@@ -27,7 +27,6 @@ from zcu_tools.gui.session.operation_runner import (
 )
 from zcu_tools.gui.session.services.build import SessionServices, build_session_services
 from zcu_tools.gui.session.services.progress import ProgressService
-from zcu_tools.gui.session.types import DocumentSetCapture
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from ..writeback import WritebackControlFacet, WritebackService
@@ -171,17 +170,12 @@ def build_app_services(  # noqa: PLR0913
     device = session.device
     arb_waveform = session.arb_waveform
 
-    def captured_parameters(
-        aliases: Mapping[str, str] | None,
-    ) -> DocumentSetCapture | None:
-        if state.session_env.parameters is None and not aliases:
-            return None
-        return context.read_context(
-            point=context.current_point_label(), aliases=aliases
+    def form_sources() -> TabFormSources:
+        parameters = (
+            None
+            if state.session_env.parameters is None
+            else context.read_context(point=context.current_point_label())
         )
-
-    def form_sources(aliases: Mapping[str, str] | None) -> TabFormSources:
-        parameters = captured_parameters(aliases)
         return TabFormSources(
             env=FormEnv(
                 parameters=parameters,

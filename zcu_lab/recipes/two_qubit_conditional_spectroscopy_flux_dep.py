@@ -16,7 +16,7 @@ from zcu_tools.mcp.measure.recipe_api import (
 )
 
 from zcu_lab.recipes.flux_align_helpers import HalfGuess, IntegerGuess
-from zcu_lab.recipes.two_qubit_helpers import TwoQubitTarget, apply_selected_writeback
+from zcu_lab.recipes.two_qubit_helpers import apply_selected_writeback
 from zcu_lab.v2.support.flux_alignment import FluxLines
 
 MISSING_GUESS = (
@@ -27,10 +27,6 @@ MISSING_GUESS = (
 class ConditionalSpectroscopyFluxDepInputs(RecipeInputs):
     """Scan inputs shared by both variants. Overrides apply after named edits."""
 
-    target: TwoQubitTarget | None = Field(
-        default=None,
-        description="Position bindings for this Reset, including coupler. Omitted or null positions keep the current aliases.",
-    )
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     gain_scale: float | None | Keep = Field(
@@ -117,7 +113,6 @@ async def two_qubit_conditional_spectroscopy_flux_dep(
     """
     tab = session.open_tab(
         "two_qubit/conditional_spectroscopy_flux_dep",
-        target=inputs.target.aliases() if inputs.target is not None else None,
         reuse=inputs.reuse_tab_id,
     )
     tab.set("gain_scale", inputs.gain_scale)

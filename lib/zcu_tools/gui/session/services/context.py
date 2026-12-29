@@ -461,9 +461,7 @@ class ContextService:
             parameter=True,
         )
 
-    def read_context(
-        self, *, aliases: Mapping[str, str] | None = None, point: str | None = None
-    ) -> DocumentSetCapture:
+    def read_context(self, *, point: str | None = None) -> DocumentSetCapture:
         """Capture installed documents/storage and all alias rows without I/O.
 
         point=None captures global documents. A label must equal the focused
@@ -471,10 +469,7 @@ class ContextService:
         reading sources. Captures use installed handles, never disk candidates,
         and do not change selection or bypass pending.
 
-        aliases maps alias names to temporary component/device names for this
-        capture only, retaining dependent links. Names need not exist in catalogs.
-        Overrides do not change installed aliases, versions or selection; invalid names
-        raise InvalidInputError(alias_invalid). $alias returns a name string and
+        $alias returns a name string and
         $alias.path resolves lazily without kind checks or concrete-name fallback.
         Missing/unbound aliases raise RoleResolutionError by name. Bare paths are
         independent. Reads do not perform I/O or follow later source/alias edits.
@@ -485,7 +480,7 @@ class ContextService:
         self._owner.assert_owner()
         parameters = self._state.session_env.parameters
         documents = self._documents_at(point)
-        saved_aliases = (
+        aliases = (
             AliasSnapshot(AliasTable()) if documents is None else documents.aliases
         )
         if point is None:
@@ -502,11 +497,7 @@ class ContextService:
             raise FailedPreconditionError(
                 "Select or create a working point first", reason_code="no_context"
             )
-        table = saved_aliases.table
-        with alias_input_errors():
-            for alias, component in (aliases or {}).items():
-                table = table.with_override(alias, component)
-        return parameters.bind_aliases(table.aliases, alias_error=saved_aliases.error)
+        return parameters.bind_aliases(aliases.table.aliases, alias_error=aliases.error)
 
     def get_aliases(self, *, point: str | None = None) -> dict[str, AliasValue]:
         """Read the detached ordered authored mapping without expansion or I/O.
@@ -574,16 +565,6 @@ class ContextService:
             self._bus.emit(EntryDocumentsChangedPayload())
         else:
             self._install_aliases(snapshot, alias_file)
-
-    def capture_storage(self, parameters: DocumentSetCapture) -> StorageBinding:
-        """Return historical storage for a fixed capture on the owner sequence.
-
-        Current entry and point are not read. Source faults propagate;
-        unbound captures raise FailedPreconditionError(storage_unavailable).
-        No refresh, file write, output reservation or ledger append occurs.
-        """
-        self._owner.assert_owner()
-        return parameters.capture_storage()
 
     def read_target(self, target: DocumentSetRef) -> DocumentSetCapture:
         """Read current values at a fixed target without changing selection.

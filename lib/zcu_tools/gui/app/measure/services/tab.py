@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -70,14 +70,14 @@ class TabService:
         state: State,
         registry: Registry,
         cfg_resources: TabFormResources,
-        form_sources: Callable[[Mapping[str, str] | None], TabFormSources],
+        form_sources: Callable[[], TabFormSources],
         *,
         writeback: WritebackService,
     ) -> None:
         """Inject one owner-sequence form source capture for Open and Reset only.
 
-        form_sources captures parameters/library/devices/value cache with optional
-        named aliases overrides. It performs no hardware I/O.
+        form_sources captures parameters/library/aliases/devices/value cache
+        without hardware I/O.
         writeback identifies the factory allowed to supply pane drafts; foreign
         drafts fail snapshot reads with InvalidInputError before preview.
         Errors propagate before registering a new tab.

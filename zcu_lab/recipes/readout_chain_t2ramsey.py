@@ -9,7 +9,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
 )
 
@@ -19,7 +18,6 @@ from zcu_lab.v2.chain.t2ramsey.core import ReadoutChainT2RamseyAnalysis
 class ReadoutChainT2RamseyInputs(RecipeInputs):
     """Select π/2 pulse, readout and delay sweep, or keep the Form values."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
@@ -75,9 +73,7 @@ async def readout_chain_t2ramsey(
     both with standard errors. Apply only confirmed proposals; save the read-pair
     sums and counts even if Analyze has no result.
     """
-    tab = session.open_tab(
-        "chain/t2ramsey", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id
-    )
+    tab = session.open_tab("chain/t2ramsey", reuse=inputs.reuse_tab_id)
     tab.select("readout", inputs.readout_ref)
     tab.select("pi2_pulse", inputs.pi2_ref)
     tab.set("delay.stop", inputs.max_delay_us)

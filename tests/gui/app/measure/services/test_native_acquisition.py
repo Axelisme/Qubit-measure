@@ -291,11 +291,9 @@ def role_application(
 
 
 @pytest.mark.parametrize("frontend", ["gui", "mcp"])
-@pytest.mark.parametrize("target", [None, "Q2"])
 def test_run_save_retains_admission_source_after_global_entry_and_alias_changes(
     role_application: tuple[State, AppServices, BaseEventBus],
     frontend: str,
-    target: str | None,
 ) -> None:
     state, services, bus = role_application
     tab_id = services.tab.new_tab("role_saving")
@@ -314,7 +312,7 @@ def test_run_save_retains_admission_source_after_global_entry_and_alias_changes(
             point=services.session.context.current_point_label(),
         )
     services.session.context.apply_aliases(
-        {"driver": "Q2" if target is None else "Q1", "custom": "Q1"},
+        {"driver": "Q2", "custom": "Q1"},
         point=services.session.context.current_point_label(),
     )
     origin = GUI_ORIGIN if frontend == "gui" else CommandOrigin("mcp")
@@ -325,7 +323,7 @@ def test_run_save_retains_admission_source_after_global_entry_and_alias_changes(
 
     subscription = bus.subscribe(RunFinishedPayload, terminal)
     try:
-        tab.cfg.reset(aliases=None if target is None else {"driver": target})
+        tab.cfg.reset()
         services.run_analyze_control.start_run(tab_id, origin=origin)
         # The admitted role-bound run returns and publishes its terminal payload.
         qt_until(lambda: bool(finished), label="role acquisition terminal")

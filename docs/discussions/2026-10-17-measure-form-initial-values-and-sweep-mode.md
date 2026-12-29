@@ -4,7 +4,7 @@ status: active
 superseded_by: null
 related:
   - docs/adr/0065-cfg-editing.md
-  - lib/zcu_tools/gui/app/measure/remote/README.md#form-commands
+  - lib/zcu_tools/gui/app/measure/remote/README.md#草稿讀寫
   - docs/adr/0073-measure-form-derivation.md
   - docs/discussions/2026-10-13-measure-form-redesign.md
   - zcu_lab/v2/gui-contracts.md
@@ -19,7 +19,9 @@ basis:
 
 ## 結論
 
-當時開 Form 就把校準初值算成數字。缺校準填公允值，已存但無效就留空，alias 或 library 故障照原錯誤報出。使用者以可預測和一致為先，同一公式在各處照用，不為避免後續報錯而偷偷修數字。Sweep 的座標和採樣模式放在共用 Form 輸入，不只在 Qt 裡切換。[Form adapter 的 Sweep 表示](../../lib/zcu_tools/gui/form_adapter/README.md#sweep-表示)記現行換算和指令；[共用初值的 lab README](../../zcu_lab/v2/support/measure/README.md)記現行 T1 與 Rabi 的選源和公式。
+當時開 Form 就把校準初值算成數字。缺校準填公允值，已存但無效就留空，alias 或 library 故障照原錯誤報出。使用者以可預測和一致為先，同一公式在各處照用，不為避免後續報錯而偷偷修數字。Sweep 的座標和採樣模式放在共用 Form 輸入，不只在 Qt 裡切換。[Form adapter 的 Sweep 表示](../../lib/zcu_tools/gui/form_adapter/README.md#sweep-表示)記現行換算；[共用初值的 lab README](../../zcu_lab/v2/support/measure/README.md)記現行 T1 與 Rabi 的選源和公式。
+
+使用者 2026-12-29 改定 Sweep 只用 select 切換，算得出的欄位都換算，算不出的留空。這取代下文的「換算全成或全不動」和右鍵換算命令。見 [ADR-0079〈共用 inline 政策〉](../adr/0079-form-field-transitions.md#共用-inline-政策)。
 
 ## 為什麼分開缺值、無效值和故障
 

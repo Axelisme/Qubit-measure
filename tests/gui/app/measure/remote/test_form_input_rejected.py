@@ -96,32 +96,26 @@ RefusalAdapter = Adapter(
 
 
 @pytest.mark.parametrize(
-    ("path", "value", "details"),
+    ("path", "value", "reason"),
     [
-        (
-            ["tones", 0, "name"],
-            "renamed",
-            {"form_path": ["tones", 0, "name"], "reason": "readonly", "current": "A"},
-        ),
-        (["slots"], [], {"form_path": ["slots"]}),
+        (["tones", 0, "name"], "renamed", "readonly"),
+        (["slots"], [], "form_structure"),
     ],
     ids=["readonly", "fixed-list"],
 )
-def test_cfg_refusal_includes_usable_canonical_paths_without_partial_write(
-    form_rpc, path, value, details
+def test_edit_refusal_reports_path_and_reason_and_keeps_earlier_edit(
+    form_rpc, path, value, reason
 ) -> None:
     fixture, _, rpc = form_rpc
     fixture.registry.register("refusal", RefusalAdapter)
     tab = fixture.ctrl.tab_control.new_tab("refusal")
     try:
-        before = rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})[
-            "result"
-        ]
+        before = fixture.ctrl.cfg_resources.lookup(tab).input.data
         refused = rpc.call(
-            "tab.edit_cfg",
+            "draft.edit",
             {
-                "tab_id": tab,
-                "edits": [
+                "target": {"kind": "tab", "tab_id": tab},
+                "ops": [
                     {"path": ["gain"], "value": 0.75},
                     {"path": path, "value": value},
                 ],
@@ -130,37 +124,12 @@ def test_cfg_refusal_includes_usable_canonical_paths_without_partial_write(
         assert not refused["ok"], refused
         error = refused["error"]
         assert error["code"] == "invalid_params"
-        assert error["reason"] == "form_input_rejected"
-        assert {
-            key: value
-            for key, value in error["data"].items()
-            if key not in {"editable_paths", "selection_paths"}
-        } == details
+        assert error["reason"] == reason
+        assert error["data"] == {"path": path, "edit_index": 1}
         if path == ["slots"]:
             assert "Fixed slot count changed" in error["message"]
-        assert (
-            rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})["result"]
-            == before
-        )
+        draft = fixture.ctrl.cfg_resources.lookup(tab).input.data
+        assert draft == {**before, "gain": 0.75}
 
-        editable = error["data"].get("editable_paths", [])
-        assert ["tones", 1, "gain"] in editable, error
-        assert path not in editable
-        assert ["tones", 0, "name"] not in editable
-        assert ["sweep"] in error["data"]["selection_paths"]
-        leaf = rpc.call(
-            "tab.describe_cfg", {"tab_id": tab, "path": ["tones", 1, "gain"]}
-        )
-        assert leaf["ok"], leaf
-        assert leaf["result"]["description"]["path"] == ["tones", 1, "gain"]
-        edited = rpc.call(
-            "tab.edit_cfg",
-            {
-                "tab_id": tab,
-                "edits": [{"path": ["tones", 1, "gain"], "value": 0.3}],
-            },
-        )
-        assert edited["ok"], edited
-        assert edited["result"]["input"]["tones"][1]["gain"] == 0.3
     finally:
         fixture.ctrl.tab_control.close_tab(tab)

@@ -16,17 +16,13 @@ from zcu_tools.mcp.measure.recipe_api import (
     report_number,
 )
 
-from zcu_lab.recipes.two_qubit_helpers import TwoQubitTarget, apply_selected_writeback
+from zcu_lab.recipes.two_qubit_helpers import apply_selected_writeback
 from zcu_lab.v2.two_qubit.local_z import LocalZAnalysis, LocalZFit
 
 
 class LocalZInputs(RecipeInputs):
-    """Four-role target and gate-count scan. Overrides apply after named edits."""
+    """Gate-count scan. Overrides apply after named edits."""
 
-    target: TwoQubitTarget | None = Field(
-        default=None,
-        description="Role bindings for this Reset. Omitted or null roles keep the current aliases.",
-    )
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     gate_count: list[Annotated[int, Field(strict=True, ge=0)]] | None | Keep = Field(
@@ -83,7 +79,6 @@ async def two_qubit_local_z(
     """
     tab = session.open_tab(
         "two_qubit/local_z",
-        target=inputs.target.aliases() if inputs.target is not None else None,
         reuse=inputs.reuse_tab_id,
     )
     tab.set("gate_count", inputs.gate_count)

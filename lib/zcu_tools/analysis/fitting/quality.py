@@ -74,24 +74,6 @@ class FitQuality:
     relative_parameter_errors: Mapping[str, float | None]
     invalid: tuple[QualityIssue, ...]
 
-    def to_summary_dict(self) -> dict[str, object]:
-        """Copy a computed result into the fixed JSON-safe summary structure.
-
-        Keys are r2, normalized_residual_rms, relative_parameter_errors (a dict
-        retaining every name), and invalid (a list of {"path", "reason"} dicts).
-        None remains None and serializes as JSON null. A result returned by
-        compute_fit_quality supports json.dumps(..., allow_nan=False); manually
-        constructed instances are not validated or repaired here.
-        """
-        return {
-            "r2": self.r2,
-            "normalized_residual_rms": self.normalized_residual_rms,
-            "relative_parameter_errors": dict(self.relative_parameter_errors),
-            "invalid": [
-                {"path": issue.path, "reason": issue.reason} for issue in self.invalid
-            ],
-        }
-
 
 def iq_residual_j_per_dof(
     residuals: NDArray[np.complex128],

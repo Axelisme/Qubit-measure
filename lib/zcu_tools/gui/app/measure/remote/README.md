@@ -37,7 +37,7 @@ MCP 如何查控制權與接手連線，見[連線與觀察](../../../../mcp/mea
 
 未標 readonly 的方法在執行時核對 holder；`operation.await` 是唯讀詢問，問的人不必是 holder；之後的 holder 可請求取消。一般 handler 用 `OwnerScheduler.post()` 加有界等待，不能改成無限期 `call()`。`off_main_thread` 預設 `False`，只給 readonly、thread-safe 且立刻返回的讀取。一條 IO worker 服務所有連線，在那裡等待會擋住每個 client。`operation.await` 用它在 owner 忙碌時也能回答，不讀取 Controller、State、版本表或 Qt。逾時或回覆失敗不表示 mutation 沒執行，dispatch 不暗中 refresh、重試或 rollback，見 [ADR-0068〈Method 與一致性〉](../../../../../../docs/adr/0068-remote-transport.md#method-與一致性)。
 
-[Tab admission](../README.md#tab-admission) 先於來源 operation ID 比對。`unknown_tab` 投影 `INVALID_PARAMS`、空 reason；其餘保留 domain reason/message。Run 在 admission 前拒絕非空 `aliases`（`run_aliases_not_supported`）；省略、null 或 `{}` 不換來源。執行 `accept()` 時若遇 `CfgPreconditionError` 走 [`form_errors.py`](form_errors.py)。Diagnostic 由 `RemoteControlAdapter` 獨立推送，不依 EventBus 訂閱；agent 的非同步終局讀 operation reply，與診斷分開。
+[Tab admission](../README.md#tab-admission) 先於來源 operation ID 比對。`unknown_tab` 投影 `INVALID_PARAMS`、空 reason；其餘保留 domain reason/message。執行 `accept()` 時若遇 `CfgPreconditionError` 走 [`form_errors.py`](form_errors.py)。Diagnostic 由 `RemoteControlAdapter` 獨立推送，不依 EventBus 訂閱；agent 的非同步終局讀 operation reply，與診斷分開。
 
 ## Point selection
 
@@ -57,23 +57,13 @@ MCP 如何查控制權與接手連線，見[連線與觀察](../../../../mcp/mea
 
 ## Library creation
 
-`context.ml_list_roles` 列範本，`context.ml_render_role(role_id)` 用作用中文件 capture 回 `{kind, default_name, content, errors}`。`content` 是 library 寫檔形狀，含根和 inline 子項的 `type` 或 `style`，Slot 是 key。不完整也回已有內容；errors 用存檔路徑，如 `['waveform','length']`，不含生成的 Form wrapper。
+`context.ml_list_roles` 列範本，`context.ml_render_role(role_id)` 用作用中文件 capture 回 `{kind, default_name, content, errors}`。`content` 是 library 寫檔形狀，含根和 inline 子項的 `type` 或 `style`，Slot 是 key。不完整也回已有內容；errors 用存檔路徑，如 `['waveform','length']`。
 
 角色佔位符取同名 resolved aliases，不取 entry 名稱。缺必要 alias、未知 role 或 Slot 模組種類不相容回 `invalid_params`。Render 是 readonly，不建目錄、不寫檔或換焦點。需要補值、落檔和安裝時，見 [MCP〈Library template RPC〉](../../../../mcp/measure/operations.md#library-template-rpc)。
 
 ## Installed-file reload
 
 `context.reload` 必填 `path`、`expected_revision`。後者是已安裝的 base revision，不是編輯後檔案的 hash；原本沒有 library 或 aliases 時用 null。讀候選並安裝，不回寫。錯誤路徑或內容回 `invalid_params`，舊 base 回 `precondition_failed/revision_mismatch`，非 holder 在變更前回 `not_holder`。可重載該 session 的已安裝文件，包括選 point 時保留的 Global 文件；查已裝路徑與 revision 見 [Session〈檔案重讀與 revision〉](../../../session/README.md#檔案重讀與-revision)。跨程序改檔與 watcher 的分工見 [ADR-0075〈Agent 編輯規則〉](../../../../../../docs/adr/0075-agent-interface-layers.md#agent-編輯規則)。
-
-## Fixed element paths
-
-內部 `tab.describe_cfg`／`tab.edit_cfg` 的 canonical 路徑接受字串欄位名與 FixedList 的整數 index，例如 `["tones",1,"gain"]`。`elements` 列原 index、captured name 和 typed path；非固定 list 為 null。數字字串不轉 index，bool、越界或 inactive 路徑由 Form 拒絕，`form_path` 保留完整請求。Agent 請用 `draft.describe` 的 logical `target.elements`。
-
-## Form commands
-
-`draft.read` 和內部 `tab.describe_cfg` 的 `diagnostics` 包含整表，即使 tone 未被選取；各回 logical、canonical 路徑，加目前 message 與原始 name／index。它不讀 Qt 尚未提交的文字。`seed_source`、`seed_status` 依 [Seed diagnostics](../../../form_adapter/README.md#seed-diagnostics) 投影 Open／Defaults 的事實。`uncalibrated` 只把作者的 `calibration="uncalibrated"` 投影為 true，沒宣告是 null；沒有把種子標成 measured 的宣告。局部 errors 仍只表示所查部位。
-
-內部 `tab.run_cfg_command(tab_id, path, name)` 在 canonical model-field path 執行命令；description 列 `name`、`label`、`target`、`inputs`。Sweep 命令掛在 sweep 欄位，不掛在座標或採樣葉。三個 canonical 方法 `tab.describe_cfg`、`tab.edit_cfg`、`tab.run_cfg_command` 都不對 agent catalog 開放。欄位轉換與命令規則見 [ADR-0079](../../../../../../docs/adr/0079-form-field-transitions.md)。
 
 ## 草稿讀寫
 
@@ -85,19 +75,19 @@ MCP 如何查控制權與接手連線，見[連線與觀察](../../../../mcp/mea
 | `workflow` | `tab_id`、`form`（`plan` 或 `tunables`）。 |
 | `writeback` | `tab_id`、`pane`（`analysis` 或 `post_analysis`）、`id`。Module 用 Spec 路徑，parameter 只收根 `[]` 的 `value`，record 和 arb 只讀。 |
 
-`draft.read` 缺 `path` 或用 `[]` 表示根，回該範圍的 `input`、`values`、`errors`；tab 另回整表 `diagnostics` 和 Run 放行所用的錯誤。`input` 的引用投影成 library key，inline 仍帶 Spec 標籤，不含生成 wrapper。局部 `input` 要先從回覆列的路徑切掉 `path` 前綴才能索引；`diagnostics` 始終從整表根定址。普通 mapping、純量清單不能以 API 讀內部鍵或位置，即使錯誤列用其位置標示驗證原因。
+`draft.read` 缺 `path` 或用 `[]` 表示根，回該範圍的 `input`、`values`、`errors`；tab 的 `errors` 另含 Run 放行所用的錯誤。它不讀 Qt 尚未提交的文字。`input` 的引用顯示成 library key，inline 是帶標籤的 Spec。局部 `input` 要先從回覆列的路徑切掉 `path` 前綴才能索引。普通 mapping、純量清單不能以 API 讀內部鍵或位置，即使錯誤列用其位置標示驗證原因。
 
-`draft.describe` 必填 `path`，回同一次觀察的 `target` 與單層 `children`，包括 `input_present`、`input`、`value`、`value_status`、局部 `errors`、`selector`、`source`、`readonly`。Model-list 的既有元素用原始 index 定址，`input_present` 為 true。唯讀狀態包含祖先引用及欄位宣告。讀取不切焦點、不重抓來源，observer 或 busy 時仍可讀。
+`draft.describe` 必填 `path`，回同一次觀察的 `target` 與單層 `children`，包括 `input_present`、`input`、`value`、`value_status`、局部 `errors`、`selector`、`source`、`readonly`。Model-list 的既有元素用原始 index 定址，例如 `["tones",1,"gain"]`，`input_present` 為 true；`target.elements` 列原 index、captured name 和路徑，不是 model-list 時為 null。數字字串不轉 index。`options` 的 `label` 就是 `select` 要填的名稱；`value` 是選中後草稿的標籤，引用另帶 `name`，例如 `{"type":"ref","name":"Q1.pi"}`。`target.selector` 只說 GUI 把選項放在哪裡（`dropdown` 或 `menu`），不限制 `select`；頂層的 `selector` 則是 module 來源的狀態。唯讀狀態包含祖先引用及欄位宣告。讀取不切焦點、不重抓來源，observer 或 busy 時仍可讀。
 
-`draft.edit` 必填 ordered `ops`；每筆帶 `path` 及 `value`、`select` 或 `command` 之一。字串內的點不拆段。生成的 module selector 用 `select`／`command`，含 selector 的容器不可用 `value` 整筆替換；普通 union 照常。結構或來源拒絕回 `ops[i]`、請求路徑，不安裝前綴；可表示的一般無效值仍可留在草稿。回 `{changed, errors}`。變更實驗 tab 時才切 Run pane；修改 writeback 則標該項未套用。編輯需 holder 並受各 target 的 busy、lifetime 限制。實驗 tab 另驗通知重入，no-op 也先驗；成功改稿不更換 base，只發布一次。無效路徑回 `invalid_params/form_path`，`data.form_path` 保留原請求。框架 logical path 與 canonical path 的差異見 [Form adapter〈Logical 操作〉](../../../form_adapter/README.md#logical-操作)。
+`draft.edit` 必填 ordered `ops`；每筆帶 `path` 及 `value`、`select` 或 `command` 之一。字串內的點不拆段。生成的 module selector 用 `select`／`command`，含 selector 的容器不可用 `value` 整筆替換；普通 union 照常。遇到第一筆結構或來源拒絕就停：前面的操作留在草稿，後面的不執行，錯誤帶 `ops[i]`、請求路徑與前後筆數，`data.edit_index` 是序號。`ops` 格式不對時一筆都不執行。可表示的一般無效值仍可留在草稿。回 `{changed, errors}`。實驗 tab 的草稿有變才切 Run pane，清單中途被拒也一樣；修改 writeback 則標該項未套用。編輯需 holder 並受各 target 的 busy、lifetime 限制。實驗 tab 另驗通知重入，no-op 也先驗；成功改稿不更換 base，只發布一次。無效路徑回 `invalid_params/form_path`，`data.form_path` 保留原請求。Python 端的同一組操作見 [Form adapter〈Logical 操作〉](../../../form_adapter/README.md#logical-操作)。
 
 ## Recipe 欄位
 
-Recipe 作者怎麼用 `read`、`set`、`select`、`command`、override 和 `check_ready`，見 [Recipe〈作者可呼叫的操作〉](../../../../../../zcu_lab/recipes/README.md#作者可呼叫的操作)。這些欄位操作走 [草稿讀寫](#草稿讀寫)；Run 的 `conditions` 用根觀察，不是 canonical wrapper，逐筆 override 不是一筆 batch 交易。
+Recipe 作者怎麼用 `read`、`set`、`select`、`command`、override 和 `check_ready`，見 [Recipe〈作者可呼叫的操作〉](../../../../../../zcu_lab/recipes/README.md#作者可呼叫的操作)。這些欄位操作走 [草稿讀寫](#草稿讀寫)；Run 的 `conditions` 用根觀察，逐筆 override 不是一筆 batch 交易。
 
 ## Source refresh
 
-`tab.refresh_sources` 保留原稿；`tab.reset_cfg` 重建 defaults。兩者可帶單次 `aliases` 覆寫，回 unwrapped `input` 及 logical `values`／`errors`，不寫全域 aliases。讀取與來源更新規則見 [ADR-0065〈固定來源與 Form library key〉](../../../../../../docs/adr/0065-cfg-editing.md#固定來源與-form-library-key)。硬體占用和儀器讀取失敗回 `precondition_failed`，`reason` 分別是 `device_busy` 和 `device_read_failed`，`message` 與 GUI 使用同一段訊息。
+`tab.refresh_sources` 保留原稿；`tab.reset_cfg` 重建 defaults。兩者只收 `tab_id`，回 `input`、`values` 和 `errors`，形狀同 `draft.read` 的根。讀取、來源更新與換 alias 的規則見 [ADR-0065〈固定來源與 Form library key〉](../../../../../../docs/adr/0065-cfg-editing.md#固定來源與-form-library-key)。硬體占用和儀器讀取失敗回 `precondition_failed`，`reason` 分別是 `device_busy` 和 `device_read_failed`，`message` 與 GUI 使用同一段訊息。
 
 ## Startup scripts
 
@@ -107,9 +97,9 @@ MCP 的啟動參數與腳本選擇見 [Startup scripts](../../../../mcp/measure/
 
 ## Workflow namespace
 
-`workflow.open/close/start/status/tunables/stop/cancel/records/figures/figure/answer` 走 [同一 headless owner](../README.md#workflow-hosting)，不看目前 GUI mode 或 tab。`tab_id` 指草稿、`run_id` 指 native run。`status` 缺 run ID 時列 catalog 和打開的 tabs。Start 回 Measure `operation_id`，不證明已接受 native run。供 UI 和 RPC 共用 owner 的理由見 [ADR-0068〈Workflow 使用同一 Measure owner〉](../../../../../../docs/adr/0068-remote-transport.md#workflow-使用同一-measure-owner)。
+`workflow.open/close/refresh_sources/reset_cfg/start/status/tunables/stop/cancel/records/figures/figure/answer` 走 [同一 headless owner](../README.md#workflow-hosting)，不看目前 GUI mode 或 tab。`tab_id` 指草稿、`run_id` 指 native run。`status` 缺 run ID 時列 catalog 和打開的 tabs。Start 回 Measure `operation_id`，不證明已接受 native run。供 UI 和 RPC 共用 owner 的理由見 [ADR-0068〈Workflow 使用同一 Measure owner〉](../../../../../../docs/adr/0068-remote-transport.md#workflow-使用同一-measure-owner)。
 
-Start 和 Tunables Apply 接 [草稿讀寫](#草稿讀寫) 的 logical ops。Start 的空陣列是對 fresh defaults 套零步，省略或 null 才用 shared draft；Apply 的空陣列提交目前 tunables。Busy 時 Plan 不可編輯，單改 tunables 草稿不發布。Start／Apply 的 invalid Form 回 `form_errors` 與 path/message；拒絕操作指向 `ops[i]`。不預期的 producer 錯誤回 `controller_error`。圖名與 status 不需渲染，`workflow.figure` 才回 `png_b64`；終局後可讀最後圖組和已提交 records。
+`workflow.start` 只收 `tab_id` 與 `run_id`，執行目前草稿；要改先用 [`draft.edit`](#草稿讀寫)。`workflow.refresh_sources` 與 `workflow.reset_cfg` 等同畫面的 Refresh 與 Defaults，回 `{plan, tunables}`，每份的欄位同 [Source refresh](#source-refresh)。執行中回 `precondition_failed/invalid_run_state`，儀器忙碌或讀取失敗的 `reason` 也同 Source refresh；被拒時兩份草稿不變。Tunables Apply 接 [草稿讀寫](#草稿讀寫) 的 logical ops，空陣列提交目前 tunables；有一筆被拒時，前面的留在草稿，不提交。Busy 時 Plan 不可編輯，單改 tunables 草稿不發布。Start／Apply 的 invalid Form 回 `form_errors` 與 path/message。不預期的 producer 錯誤回 `controller_error`。圖名與 status 不需渲染，`workflow.figure` 才回 `png_b64`；終局後可讀最後圖組和已提交 records。
 
 `pending_question` 是 `{request_id, question_type, question, answer_schema}` 或 null。陣列 `live_paths` 是 native status 的投影。`workflow.open` 回新 tab，內容和 `status` 列的 tab 相同。`workflow.cancel(run_id, scope="workflow", expected=None)` 在 status 之外追加 `accepted`、`reason`、`candidates`；省略 scope 取消整條 workflow，Stop 也指根。Answer 要附 `run_id`、`request_id` 和答案，成功回原 `operation_id`。先比 ID；已過期或無 pending 回 `precondition_failed/question_mismatch`，附目前 pending ID 或 null；欄位錯回 `invalid_params/answer_validation`，兩種拒絕都不消耗問題。
 

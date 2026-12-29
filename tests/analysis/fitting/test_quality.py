@@ -1,10 +1,12 @@
 """Model-independent fit-quality contract, without invoking an optimizer."""
 
-import json
-
 import numpy as np
 import pytest
-from zcu_tools.analysis.fitting import compute_fit_quality, decay_time_bounds
+from zcu_tools.analysis.fitting import (
+    QualityIssue,
+    compute_fit_quality,
+    decay_time_bounds,
+)
 from zcu_tools.analysis.fitting import quality as diagnostics
 
 
@@ -81,8 +83,6 @@ def test_noisy_curves_report_residuals_and_named_relative_errors(
     assert quality.normalized_residual_rms == pytest.approx(normalized_rms)
     assert quality.relative_parameter_errors == {"amplitude": 0.1, "decay": 0.25}
     assert quality.invalid == ()
-    summary = quality.to_summary_dict()
-    assert json.loads(json.dumps(summary, allow_nan=False)) == summary
 
 
 @pytest.mark.parametrize(
@@ -110,13 +110,10 @@ def test_unestimable_parameter_keeps_finite_residual_metrics(
     assert quality.r2 == 1.0
     assert quality.normalized_residual_rms == 0.0
     assert quality.relative_parameter_errors == {"bad": None, "good": 0.1}
-    expected = [{"path": "relative_parameter_errors.bad", "reason": reason}]
+    expected = [QualityIssue("relative_parameter_errors.bad", reason)]
     if variance == 0:
-        expected.insert(
-            0, {"path": "standard_errors.bad", "reason": "zero_standard_error"}
-        )
-    assert quality.to_summary_dict()["invalid"] == expected
-    json.dumps(quality.to_summary_dict(), allow_nan=False)
+        expected.insert(0, QualityIssue("standard_errors.bad", "zero_standard_error"))
+    assert quality.invalid == tuple(expected)
 
 
 def test_zero_standard_error_is_invalid_without_changing_numeric_metrics() -> None:
@@ -126,9 +123,9 @@ def test_zero_standard_error_is_invalid_without_changing_numeric_metrics() -> No
         {"decay_time": 2.0},
         np.zeros((1, 1)),
     )
-    assert quality.to_summary_dict()["invalid"] == [
-        {"path": "standard_errors.decay_time", "reason": "zero_standard_error"}
-    ]
+    assert quality.invalid == (
+        QualityIssue("standard_errors.decay_time", "zero_standard_error"),
+    )
     assert quality.r2 == 1.0
     assert quality.normalized_residual_rms == 0.0
     assert quality.relative_parameter_errors == {"decay_time": 0.0}
@@ -144,9 +141,7 @@ def test_near_constant_predictions_are_invalid_even_with_finite_errors(
         {"offset": 1.0},
         np.eye(1),
     )
-    assert quality.to_summary_dict()["invalid"] == [
-        {"path": "prediction", "reason": "near_constant_prediction"}
-    ]
+    assert quality.invalid == (QualityIssue("prediction", "near_constant_prediction"),)
     assert quality.r2 == pytest.approx(0.0, abs=1e-10)
     assert quality.normalized_residual_rms == pytest.approx(0.408248290463863)
     assert quality.relative_parameter_errors == {"offset": 1.0}
@@ -174,12 +169,12 @@ def test_boundary_and_outside_decay_times_are_invalid(
         np.eye(1),
         decay_bounds=(0.1, 20.0),
     )
-    assert quality.to_summary_dict()["invalid"] == [
-        {
-            "path": name,
-            "reason": f"{name}={time:.9g} at/outside {bound}: 窗口內無法解析衰減時間",
-        }
-    ]
+    assert quality.invalid == (
+        QualityIssue(
+            name,
+            f"{name}={time:.9g} at/outside {bound}: 窗口內無法解析衰減時間",
+        ),
+    )
     assert quality.r2 == 1.0
     assert quality.relative_parameter_errors[name] == pytest.approx(1.0 / time)
 
@@ -213,9 +208,7 @@ def test_missing_covariance_without_parameters_still_has_a_reason() -> None:
     quality = compute_fit_quality(
         np.array([0.0, 1.0, 2.0]), np.array([0.0, 1.0, 2.0]), {}, None
     )
-    assert quality.to_summary_dict()["invalid"] == [
-        {"path": "covariance", "reason": "covariance_unavailable"}
-    ]
+    assert quality.invalid == (QualityIssue("covariance", "covariance_unavailable"),)
 
 
 def test_fixed_parameter_mask_keeps_free_zero_stderr_invalid() -> None:
@@ -226,9 +219,9 @@ def test_fixed_parameter_mask_keeps_free_zero_stderr_invalid() -> None:
         np.zeros((2, 2)),
         fixed_parameters=("phase",),
     )
-    assert quality.to_summary_dict()["invalid"] == [
-        {"path": "standard_errors.decay_time", "reason": "zero_standard_error"}
-    ]
+    assert quality.invalid == (
+        QualityIssue("standard_errors.decay_time", "zero_standard_error"),
+    )
     assert quality.relative_parameter_errors == {"phase": None, "decay_time": 0.0}
 
 
@@ -253,9 +246,9 @@ def test_missing_covariance_does_not_hide_negative_r2() -> None:
     assert quality.r2 == -3.0
     assert quality.normalized_residual_rms == pytest.approx(0.816496580927726)
     assert quality.relative_parameter_errors == {"offset": None}
-    assert quality.to_summary_dict()["invalid"] == [
-        {"path": "relative_parameter_errors.offset", "reason": "covariance_unavailable"}
-    ]
+    assert quality.invalid == (
+        QualityIssue("relative_parameter_errors.offset", "covariance_unavailable"),
+    )
 
 
 @pytest.mark.parametrize("parameter", [0.0, np.nan, np.inf])
@@ -271,14 +264,10 @@ def test_missing_covariance_takes_priority_over_parameter_value(
     assert quality.r2 == -3.0
     assert quality.normalized_residual_rms == pytest.approx(0.816496580927726)
     assert quality.relative_parameter_errors == {"fit.offset": None, "good": None}
-    assert quality.to_summary_dict()["invalid"] == [
-        {
-            "path": "relative_parameter_errors.fit.offset",
-            "reason": "covariance_unavailable",
-        },
-        {"path": "relative_parameter_errors.good", "reason": "covariance_unavailable"},
-    ]
-    json.dumps(quality.to_summary_dict(), allow_nan=False)
+    assert quality.invalid == (
+        QualityIssue("relative_parameter_errors.fit.offset", "covariance_unavailable"),
+        QualityIssue("relative_parameter_errors.good", "covariance_unavailable"),
+    )
 
 
 @pytest.mark.parametrize(
@@ -298,11 +287,10 @@ def test_unestimable_residual_metrics_keep_parameter_error(
     assert quality.r2 is None
     assert quality.normalized_residual_rms is None
     assert quality.relative_parameter_errors == {"amplitude": 0.1}
-    assert quality.to_summary_dict()["invalid"] == [
-        {"path": "r2", "reason": reasons[0]},
-        {"path": "normalized_residual_rms", "reason": reasons[1]},
-    ]
-    json.dumps(quality.to_summary_dict(), allow_nan=False)
+    assert quality.invalid == (
+        QualityIssue("r2", reasons[0]),
+        QualityIssue("normalized_residual_rms", reasons[1]),
+    )
 
 
 @pytest.mark.parametrize(
@@ -326,7 +314,6 @@ def test_marginal_errors_use_only_covariance_diagonal(
     assert quality.invalid == ()
     assert quality.r2 == 1.0
     assert quality.normalized_residual_rms == 0.0
-    json.dumps(quality.to_summary_dict(), allow_nan=False)
 
 
 @pytest.mark.parametrize(

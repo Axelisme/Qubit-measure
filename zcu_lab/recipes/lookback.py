@@ -9,7 +9,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
     report_number,
 )
@@ -20,10 +19,6 @@ from zcu_lab.v2.lookback.gui import LookbackSummary
 class LookbackInputs(RecipeInputs):
     """Lookback Run and Analyze inputs; see the guide for null handling."""
 
-    target: SingleTarget = Field(
-        default_factory=lambda: KEEP,
-        description="Open/Defaults for this qubit and its resonator. Omit or use null to keep the current aliases.",
-    )
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
@@ -87,7 +82,6 @@ async def lookback(session: RecipeSession, inputs: LookbackInputs) -> LookbackRe
     """
     tab = session.open_tab(
         "lookback",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.select("readout", inputs.readout_ref)

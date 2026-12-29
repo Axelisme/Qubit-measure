@@ -14,7 +14,8 @@ from zcu_tools.gui.form import (
     FormState,
     Option,
 )
-from zcu_tools.gui.form_adapter import KeyRef
+
+from ._module_models import KeyRef
 
 
 class Child(BaseModel):
@@ -79,7 +80,7 @@ class CapabilityForm(FormModel):
         ("selection", {"selection": {"kind": "unknown"}}, False, False),
         ("selection", {"selection": {"kind": "ref", "name": "saved"}}, False, False),
         ("selection", {"selection": {"kind": "inline"}}, True, True),
-        ("selection", {"selection": {"kind": "empty"}}, True, False),
+        ("selection", {"selection": {"kind": "empty"}}, True, True),
         ("selection", {"selection": {"kind": "tag-only"}}, True, False),
         ("scalar", {}, False, False),
         ("sequence", {"sequence": [{"value": 1}]}, True, True),
@@ -180,13 +181,13 @@ class DynamicShapeForm(FormModel):
 @pytest.mark.parametrize(
     "name,value,child_names",
     [
-        ("wrapper", {}, []),
+        ("wrapper", {}, ["module"]),
         ("selector", {}, ["module"]),
         ("text", {"mode": "x"}, ["mode"]),
         ("choice", {"mode": "x"}, []),
     ],
 )
-def test_expand_capability_preserves_dynamic_wrapper_and_pinned_shape(
+def test_expand_capability_follows_dynamic_and_pinned_shapes(
     name: str, value: JsonValue, child_names: list[str]
 ) -> None:
     state = FormState(FormInput(DynamicShapeForm, {name: value}))

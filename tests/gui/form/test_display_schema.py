@@ -60,28 +60,28 @@ def test_display_group_rejects_an_empty_name() -> None:
 
 def test_field_label_retains_alias_selector() -> None:
     class OverlayForm(FormModel):
-        type Choice = Annotated[Literal["a", "b"], Display(selector=False)]
+        type Choice = Annotated[Literal["a", "b"], Display(selector="menu")]
 
         choice: Annotated[Choice, Display(label="Mode")] = "a"
 
     env = FormEnv()
     field = FormState(OverlayForm.default_input(env)).describe((), env).children[0]
     assert field.title == "Mode"
-    assert field.selector is False
+    assert field.selector == "menu"
     assert field.selected == 0
 
 
-def test_explicit_selector_true_overrides_false_without_losing_alias_label() -> None:
+def test_explicit_dropdown_overrides_menu_without_losing_alias_label() -> None:
     class OverlayForm(FormModel):
         type Choice = Annotated[
-            Literal["a", "b"], Display(label="Alias mode", selector=False)
+            Literal["a", "b"], Display(label="Alias mode", selector="menu")
         ]
 
-        choice: Annotated[Choice, Display(selector=True)] = "a"
+        choice: Annotated[Choice, Display(selector="dropdown")] = "a"
 
     env = FormEnv()
     field = FormState(OverlayForm.default_input(env)).describe((), env).children[0]
-    assert field.selector is True
+    assert field.selector == "dropdown"
     assert field.title == "Alias mode"
 
 
@@ -98,7 +98,7 @@ def test_explicit_false_and_none_clear_only_named_display_properties() -> None:
                 group="Advanced",
                 hidden=True,
                 readonly=True,
-                selector=False,
+                selector="menu",
             ),
         ]
 
@@ -131,7 +131,7 @@ def test_explicit_false_and_none_clear_only_named_display_properties() -> None:
         False,
         False,
     )
-    assert field.selector is False
+    assert field.selector == "menu"
     state.write({("gain",): 2.0}, env)
     assert state.input.data == {"gain": 2.0}
 
@@ -139,7 +139,7 @@ def test_explicit_false_and_none_clear_only_named_display_properties() -> None:
 def test_three_annotated_layers_overlay_from_inner_to_outer() -> None:
     class OverlayForm(FormModel):
         type Inner = Annotated[
-            float, Display(label="Inner", unit="V", decimals=3, selector=False)
+            float, Display(label="Inner", unit="V", decimals=3, selector="menu")
         ]
         type Middle = Annotated[Inner, Display(label="Middle", unit="mV")]
 
@@ -148,7 +148,7 @@ def test_three_annotated_layers_overlay_from_inner_to_outer() -> None:
     env = FormEnv()
     field = FormState(OverlayForm.default_input(env)).describe((), env).children[0]
     assert (field.title, field.unit, field.decimals) == ("Outer", "mV", None)
-    assert field.selector is False
+    assert field.selector == "menu"
 
 
 def test_label_overlay_preserves_alias_readonly_admission() -> None:
@@ -183,23 +183,23 @@ def test_label_overlay_preserves_model_list_element_labels() -> None:
 
 
 @pytest.mark.parametrize(
-    "outer, expected", [(Display(), False), (Display(selector=True), True)]
+    "outer, expected", [(Display(), "menu"), (Display(selector="dropdown"), "dropdown")]
 )
 def test_omitted_and_explicit_default_remain_distinct_on_same_annotation(
     outer: Display,
-    expected: bool,
+    expected: str,
 ) -> None:
     class OverlayForm(FormModel):
         type Choice = Annotated[
-            Literal["a", "b"], Display(label="Mode", selector=False)
+            Literal["a", "b"], Display(label="Mode", selector="menu")
         ]
 
         inherited: Annotated[Choice, Display()] = "a"
-        explicit: Annotated[Choice, Display(selector=True)] = "a"
+        explicit: Annotated[Choice, Display(selector="dropdown")] = "a"
         repeated: Annotated[Choice, outer] = "a"
 
     env = FormEnv()
     fields = FormState(OverlayForm.default_input(env)).describe((), env).children
-    assert fields[0].selector is False
-    assert fields[1].selector is True
-    assert fields[2].selector is expected
+    assert fields[0].selector == "menu"
+    assert fields[1].selector == "dropdown"
+    assert fields[2].selector == expected

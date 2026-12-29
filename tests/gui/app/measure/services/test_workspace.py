@@ -56,7 +56,7 @@ def test_workspace_roundtrip_keeps_raw_and_independent_selection() -> None:
     initial = json.loads(authored.to_json())
     resource = TabFormResource(
         lambda _ctx: form,
-        capture=lambda _aliases: TabFormSources(FormEnv()),
+        capture=lambda: TabFormSources(FormEnv()),
         mutation_allowed=lambda: True,
         initial=initial,
     )
@@ -67,7 +67,7 @@ def test_workspace_roundtrip_keeps_raw_and_independent_selection() -> None:
     session = svc.capture_session()
     restored = TabFormResource(
         lambda _ctx: form,
-        capture=lambda _aliases: TabFormSources(FormEnv()),
+        capture=lambda: TabFormSources(FormEnv()),
         mutation_allowed=lambda: True,
         initial=session.tabs[0].form_input,
     )

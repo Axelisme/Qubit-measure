@@ -5,9 +5,6 @@ from zcu_tools.gui.form_adapter import Form, FormContext
 
 from zcu_lab.v2.singleshot.ge.core import GE_Cfg
 from zcu_lab.v2.support.measure.ctx_helpers import source, t1_initial_time
-from zcu_lab.v2.support.measure.seed_metadata import (
-    pulse_readout_seed_metadata,
-)
 
 
 def make_form(ctx: FormContext) -> Form[GE_Cfg]:
@@ -25,11 +22,7 @@ def make_form(ctx: FormContext) -> Form[GE_Cfg]:
             "readout": source(
                 ctx,
                 "$resonator.module.readout",
-                Template(
-                    "readout",
-                    bindings={"resonator": "$resonator"},
-                    seed_metadata=pulse_readout_seed_metadata(gain=0.1),
-                ),
+                Template("readout", bindings={"resonator": "$resonator"}),
             ),
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),
             "shots": 100000,

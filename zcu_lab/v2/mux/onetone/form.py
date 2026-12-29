@@ -12,7 +12,6 @@ from zcu_lab.v2.support.measure.mux_forms import (
     READOUT_ELEMENTS,
     captured_mux_participants,
     mux_readout_initial,
-    mux_readout_seed_metadata,
 )
 
 
@@ -57,4 +56,4 @@ def make_form(ctx: FormContext) -> Form[MuxOnetoneCfg]:
             "df": Range(-10.0, 10.0, expts=101),
         },
         fixed_elements=(READOUT_ELEMENTS,),
-    ).with_seed_metadata(mux_readout_seed_metadata(readout))
+    )

@@ -144,7 +144,7 @@ def check_form_shape(model: type[BaseModel]) -> None:
             dotted = ".".join(str(part) for part in path)
             raise ValueError(
                 f"{dotted}: untagged str | Model input is not supported; "
-                "use a tagged ref/inline union"
+                "use a tagged union of models"
             )
         for member in members:
             if isinstance(member, type) and issubclass(member, BaseModel):

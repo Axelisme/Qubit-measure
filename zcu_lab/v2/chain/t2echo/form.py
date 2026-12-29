@@ -8,7 +8,6 @@ from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.program.v2 import Pulse, PulseReadout, SweepCfg
 
 from zcu_lab.v2.support.measure.ctx_helpers import source
-from zcu_lab.v2.support.measure.seed_metadata import pulse_readout_seed_metadata
 
 
 class ReadoutChainT2EchoInput(ConfigBase):
@@ -89,11 +88,7 @@ def make_form(ctx: FormContext) -> Form[ReadoutChainT2EchoInput]:
             "readout": source(
                 ctx,
                 "$resonator.module.readout",
-                Template(
-                    "readout",
-                    bindings={"resonator": "$resonator"},
-                    seed_metadata=pulse_readout_seed_metadata(gain=0.1),
-                ),
+                Template("readout", bindings={"resonator": "$resonator"}),
             ),
             "delay": Range(0.0, "3 * $qubit.t2e", expts=101),
             "reps": 1000,

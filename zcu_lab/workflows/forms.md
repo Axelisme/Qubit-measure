@@ -54,7 +54,7 @@ Saved run conversion 由 coherence_fluxdep.export 與 mist_fluxdep.export 獨立
 
 ## 固定來源與 modules
 
-有 context 時，宿主固定完整 alias 表，不代附件宣告角色或檢查 kind。Start 仍要求 context；沒有 context 可以開分頁或執行 Refresh、Defaults。來源更換和儀器讀取見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
+有 context 時，宿主固定完整 alias 表，不代附件宣告角色或檢查 kind。Start 仍要求 context；沒有 context 可以開分頁或執行 Refresh、Defaults，選好 context 後先 Refresh 或 Defaults 再 Start。來源更換和儀器讀取見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。
 Coherence 的 Plan 初值需要可讀的 qubit alias，在固定 capture 解析 $qubit.module.x180.waveform.length，以具體路徑 expression 宣告。開表單時保留有效原文，result 求值；缺值、不可讀或不合法就留 pi_length_us 未填。
 它是 required Rabi-range estimate，供 host seed 使用，不是 fitted pi，也不放進 native CoherencePlan。
 
@@ -86,7 +86,7 @@ run_core 只在每次 workflow acquire 前讀取 device actual snapshot，寫入
 Stop 等 producer 返回與 terminal delivery 後才 finish。Busy tab 拒絕 close；replacement Start 或成功 close 才 release presentation，不 disconnect 共用硬體。
 
 GUI、RPC、MCP 呼同一 WorkflowControlFacet，不另存 run。tab_id 識別 opened draft owner，run_id 識別 native run。
-Start 的 plan/tunables 接受 logical ops，路徑不含生成的包裝層。省略 batch 或傳 null 使用當前草稿；明填 batch（含 `[]`）把 ops 套用到當次捕捉來源後產生的預設值。
+Start 執行當前草稿，用分頁已固定的來源，不收修改清單。換 point 或 alias 後先 Refresh 或 Defaults；agent 用 `workflow.refresh_sources` 與 `workflow.reset_cfg`。
 拒絕 Start 時保留原草稿與 base。GUI 可另傳 renderer-local errors 擋 Start。Transport 斷線不代表 native cancellation。
 
 Agent 用 `draft.read`、`draft.describe`、`draft.edit` 讀寫 workflow 草稿。

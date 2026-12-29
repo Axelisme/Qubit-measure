@@ -17,8 +17,6 @@ Load 讀 `samples.csv` 的 `t1_us` 和 `t2e_us`。另外明傳[依 CSV 列對齊
 | 3. 擬合 | [`make_t2_fit_init`、`fit_t2_curve`](workflow.py) 用實際樣本和選定機制綜合擬合，缺誤差按[權重政策](../fit_tools/README.md#缺測誤差與-flux-權重)處理。 |
 | 4. 比較曲線 | [`build_t2_channel_curves`](workflow.py) 與 [`plot_t2_channel_analysis`](presentation.py) 畫各機制上限和 effective T2。要寫圖才叫用 [`save_t2_curve_figure`](presentation.py)。 |
 
-互動分析用上述逐步 API 檢視各段結果。要用同一組設定一鍵重跑時，用 [`run_t2_curve_analysis(config, display_fn=None)`](workflow.py)；它依 [`T2CurveAnalysisConfig.save_figures`](models.py) 寫圖，預設開啟。
-
 Photon-only fit 或平均容易把離開甜點位置的 flux noise 算入 photon noise。預設以 pointwise minimum 當 `n_th_init`；單機制 `n_th_fit` 保留作診斷，不直接當綜合擬合的初值。
 
 ### `fit.py` — joint pure-dephasing fit

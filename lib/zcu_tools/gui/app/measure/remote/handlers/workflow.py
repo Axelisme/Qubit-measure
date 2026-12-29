@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from base64 import b64encode
-from collections.abc import Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
@@ -22,10 +22,11 @@ from zcu_tools.gui.app.measure.services.workflow_control import (
     WorkflowTabSnapshot,
 )
 from zcu_tools.gui.form import FormErrors
-from zcu_tools.gui.form_adapter import DraftOp
+from zcu_tools.gui.form_adapter import view
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 
 from ..form_errors import recipe_form_errors
+from ..form_observation import FormObservation, form_observation
 from ..workflow_types import project_record, project_status
 from ._draft_ops import decode_draft_ops
 from ._wire_values import cancel_scope_arguments
@@ -98,11 +99,6 @@ def _snapshot(tab: WorkflowTabSnapshot) -> dict[str, object]:
     }
 
 
-def _batch(params: Mapping[str, object], key: str) -> list[DraftOp] | None:
-    value = params.get(key)
-    return None if value is None else decode_draft_ops(value)
-
-
 def _valid[T](result: T | FormErrors) -> T:
     if isinstance(result, FormErrors):
         raise RemoteError(
@@ -158,7 +154,7 @@ def h_workflow_status(
 def h_workflow_start(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
-    """Submit tab_id/run_id and optional logical ops; return pending operation_id.
+    """Run params.tab_id's current drafts as params.run_id; return pending operation_id.
 
     Reject run_id outside [0-9a-f]{32} as invalid_params before entering the owner.
     """
@@ -170,15 +166,52 @@ def h_workflow_start(
     control = adapter.workflow_control
     _tab(control, tab_id)
     with _workflow_errors():
-        operation = _valid(
-            control.start(
-                tab_id,
-                run_id,
-                plan_batch=_batch(params, "plan"),
-                tunables_batch=_batch(params, "tunables"),
-            )
-        )
+        operation = _valid(control.start(tab_id, run_id))
     return {"tab_id": tab_id, "run_id": run_id, "operation_id": operation}
+
+
+class WorkflowForms(TypedDict):
+    """Both complete drafts after their sources were replaced."""
+
+    plan: FormObservation
+    tunables: FormObservation
+
+
+def _replace_sources(
+    control: WorkflowControlFacet, tab_id: str, replace: Callable[[str], None]
+) -> WorkflowForms:
+    _tab(control, tab_id)
+    with _workflow_errors():
+        replace(tab_id)
+    env = control.form_env(tab_id, "plan")
+    plan = control.form_state(tab_id, "plan")
+    tunables = control.form_state(tab_id, "tunables")
+    return {
+        "plan": form_observation(view(plan.input, plan.preview(env))),
+        "tunables": form_observation(view(tunables.input, tunables.preview(env))),
+    }
+
+
+def h_workflow_refresh_sources(
+    adapter: RemoteControlAdapter, params: Mapping[str, object]
+) -> WorkflowForms:
+    """Do params.tab_id's Refresh: read devices, recapture sources, keep both drafts.
+
+    A busy workflow is invalid_run_state; device refusals keep their own reason.
+    """
+    control = adapter.workflow_control
+    return _replace_sources(control, str(params["tab_id"]), control.prepare_forms)
+
+
+def h_workflow_reset_cfg(
+    adapter: RemoteControlAdapter, params: Mapping[str, object]
+) -> WorkflowForms:
+    """Do params.tab_id's Defaults: read devices, recapture, rebuild both drafts.
+
+    Refusals match h_workflow_refresh_sources and leave both drafts unchanged.
+    """
+    control = adapter.workflow_control
+    return _replace_sources(control, str(params["tab_id"]), control.reset_forms)
 
 
 def h_workflow_tunables(
@@ -186,7 +219,8 @@ def h_workflow_tunables(
 ) -> Mapping[str, object]:
     """Apply params.batch logical ops and return native revision/values or form_errors.
 
-    An empty batch submits the run's current tunables draft unchanged.
+    An empty batch submits the run's current tunables draft unchanged. A refused
+    op keeps the ops before it in that draft and submits nothing.
     """
     run_id = str(params["run_id"])
     with _workflow_errors():

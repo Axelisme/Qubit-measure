@@ -1,6 +1,6 @@
 """Starting values for singleshot/ac_stark; sources are captured at Open/Reset."""
 
-from zcu_tools.cfg_model import Expr, FieldMeta, Hidden, PulseSpec, Range, Template
+from zcu_tools.cfg_model import Expr, Hidden, PulseSpec, Range, Template
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.resources.entry import RoleResolutionError
 
@@ -11,8 +11,7 @@ from zcu_lab.v2.support.measure.ctx_helpers import source, t1_initial_time
 def make_form(ctx: FormContext) -> Form[AcStarkCfg]:
     """Build starting values from the fixed capture; source faults propagate."""
     x180 = "$qubit.module.x180"
-    mixer_source = f"{x180}.mixer_freq"
-    mixer_seed: Expr | None = Expr(mixer_source)
+    mixer_seed: Expr | None = Expr(f"{x180}.mixer_freq")
     # Choose the seed from the fixed capture (ADR-0073) without expanding the pulse.
     parameters = ctx.parameters
     try:
@@ -28,7 +27,7 @@ def make_form(ctx: FormContext) -> Form[AcStarkCfg]:
             if isinstance(pulse, PulseSpec) and pulse.mixer_freq is None:
                 mixer_seed = None
 
-    form = Form(
+    return Form(
         AcStarkCfg,
         tree={
             "reset": None,
@@ -68,12 +67,3 @@ def make_form(ctx: FormContext) -> Form[AcStarkCfg]:
             "rounds": 10,
         },
     )
-    if mixer_seed is None:
-        return form.with_seed_metadata(
-            {
-                ("stark_pulse2", "module", "mixer_freq"): FieldMeta(
-                    description=mixer_source
-                )
-            }
-        )
-    return form

@@ -26,3 +26,12 @@ def field_display(info: FieldInfo) -> Display:
     for layer in reversed(layers):
         display = display.overlay(layer)
     return display
+
+
+def field_title(name: str, info: FieldInfo) -> str:
+    """Return a model field's shown title: Display label, Field title, then name.
+
+    name is the declared field name, spaced and capitalized for the fallback.
+    """
+    text = name.replace("_", " ")
+    return field_display(info).label or info.title or text[:1].upper() + text[1:]

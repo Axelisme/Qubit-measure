@@ -2,7 +2,7 @@
 
 from math import isfinite
 
-from zcu_tools.cfg_model import Expr, FieldMeta, Hidden, Template
+from zcu_tools.cfg_model import Expr, Hidden, Template
 from zcu_tools.gui.form_adapter import Form, FormContext
 
 from zcu_lab.v2.lookback.core import LookbackCfg
@@ -96,23 +96,4 @@ def make_form(ctx: FormContext) -> Form[LookbackCfg]:
             "relax_delay": 0.0,
             "rounds": 10,
         },
-    ).with_seed_metadata(
-        {
-            ("readout", "module", "gain"): FieldMeta(
-                description="Enter a readout drive gain (a.u., −1 to 1); verify the uncalibrated 1.0 starting value before running.",
-                calibration="uncalibrated",
-            ),
-            ("readout", "module", "freq"): FieldMeta(
-                description="Enter the shared readout RF frequency (MHz); the uncalibrated start is the resonator frequency plus its linewidth (or 1 MHz if unknown).",
-                calibration="uncalibrated",
-            ),
-            ("readout", "module", "trig_offset"): FieldMeta(
-                description="Enter when the ADC window opens (µs from readout start); the default is 0.1 µs before the saved flight time, or 0 µs if unknown.",
-                calibration="uncalibrated",
-            ),
-            ("readout", "module", "ro_length"): FieldMeta(
-                description="Enter the ADC capture duration (µs); extend the 1.5 µs starting window if it cuts off the pulse.",
-                calibration="uncalibrated",
-            ),
-        }
     )

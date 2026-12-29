@@ -144,13 +144,7 @@ Form 的 flux 掃描輸入使用 `flux_unit` 指定的裝置輸入單位，不�
 已授權的 literal fallback 保留原值，並說明用途、fallback 條件與操作者確認責任。
 不要在機械一致性修正中改變等待時間或 fallback 政策。
 
-對實際產生的候選初值，用 `Form.with_seed_metadata` 的逐位置
-`FieldMeta(description=...)` 記錄來源路徑。只有固定常數 fallback 加上
-`calibration="uncalibrated"`，description 寫明「未校準的起始值，來源：固定常數」。
-從 group／resonator／qubit 參數推導的初值不加此標記，也不宣稱 measured。
-它供 diagnostics 使用，不覆寫 GUI label／unit。
-未改寫的 captured slot 不標成 measured；未知狀態保留未知。
-用 `draft_read` 的 `diagnostics` 欄位核對 Open／Reset 的 seed_source、seed_status、uncalibrated。
+用 `draft_read` 核對 Open／Reset 的 input、values 與 errors。
 Hidden 只用於 Run 會覆寫或計算的值，不用來藏起 required input。
 
 必填欄位的 label、unit 與 description 宣告在靜態 `FieldMeta`，寫法見 [F3](figure-style.md#f3description-用一句填寫說明)。
@@ -162,7 +156,7 @@ Pulse／Mux Readout 的 generator、ADC 與 classifier 契約見 [Program 的 Re
 新實驗交付前，以 `QT_QPA_PLATFORM=offscreen` 預演下列情境：
 
 1. Kickstart entry 只有接線與 nominal values，沒有 module slot。
-   記錄哪些欄位有 seed、哪些欄位必填空白，以及 uncalibrated 候選。
+   記錄哪些欄位有 seed、哪些欄位必填空白，以及哪些初值來自固定常數。
 2. 加入必要 frequency，仍不加入 readout slot。
    比較 Open、Refresh、Defaults。Refresh 保留舊輸入，Defaults 依新 capture 重新取初值。
 3. 使用包含 readout slot 的 project 副本。
@@ -171,7 +165,7 @@ Pulse／Mux Readout 的 generator、ADC 與 classifier 契約見 [Program 的 Re
    確認必填參數、單位、預設與 null 語意；以缺參情境核對 preflight 能否指出下一步。
    沒有 recipe 的表單在 guide 說明使用 GUI／RPC，不假設 recipe 覆蓋所有實驗。
 
-每個 GUI 情境保存根 `draft_read` 的 input、values、errors、diagnostics 與實際欄位順序。
+每個 GUI 情境保存根 `draft_read` 的 input、values、errors 與實際欄位順序。
 用 ComponentDriver 開啟 tab、操作 Refresh 與 Defaults，保存截圖並審閱可見 label、單位與錯誤。
 在 guide 寫出各情境仍需取得的校準與該實驗 Run 前的檢查。通用 Open／Defaults／Refresh 操作連到 [操作員共用流程](operator-workflow.md)。
 預演不呼叫 Run、不連硬體，也不操作使用者正在使用的桌面 GUI，除非另有明確授權。
@@ -207,10 +201,10 @@ Recipe 放在 [`../recipes/`](../recipes/README.md)。撰寫時遵守以下六�
 
 以下骨架使用 `recipe_api` 的真實介面與 twotone owner 的具名 summary。
 輸入繼承 `RecipeInputs`，報告繼承 `RecipeReport`。`RecipeInputs` 不宣告欄位。
-Recipe 可按需宣告 `target: SingleTarget`、`reuse_tab_id: ReuseTabId` 與 `overrides: Overrides`。
-`target` 指定本次開啟或重設表單所用的綁定，`reuse_tab_id` 選擇要重用的 tab，
+Recipe 可按需宣告 `reuse_tab_id: ReuseTabId` 與 `overrides: Overrides`。
+`reuse_tab_id` 選擇要重用的 tab，
 `overrides` 在實驗欄位設好後套用額外的表單操作。
-多角色可以改用自己的 target model。基底也不提供通用 library／inline 輸入。
+基底不提供換 qubit 或通用 library／inline 的輸入。Tab 用作用中的 alias 表。
 可省略的實驗欄位用 `T | None | Keep = KEEP`，省略保留，null 原樣交 owner。
 以下例子的掃描端點與 pulse length 都必填，分析選項可省略。
 `Expts (count)` 和 `Length (µs)` 是顯示詞彙遷移後的目標，不是現行 UI 文字，也不改 cfg 或存檔格式。
@@ -225,14 +219,13 @@ from typing import Literal
 from pydantic import Field
 from zcu_tools.mcp.measure.recipe_api import (
     KEEP, Keep, Overrides, RecipeInputs, RecipeReport, RecipeSession,
-    ReuseTabId, SingleTarget, recipe, report_number,
+    ReuseTabId, recipe, report_number,
 )
 from zcu_lab.v2.twotone.freq.gui import TwotoneSpectrumSummary
 
 class Inputs(RecipeInputs):
     """Sweep the RF drive frequency with a custom probe-pulse duration."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     start_mhz: float = Field(description="Set Frequency › Start (MHz), the first RF frequency.")
@@ -268,9 +261,7 @@ async def custom_spectrum(session: RecipeSession, inputs: Inputs) -> Report:
     Invalid Form values stop Run. If Analyze produces no result, report its
     failure reason and save the acquired data.
     """
-    tab = session.open_tab(
-        "twotone/freq", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id,
-    )
+    tab = session.open_tab("twotone/freq", reuse=inputs.reuse_tab_id)
 
     tab.command("qub_pulse", "to_inline")
     tab.command("qub_pulse.waveform", "to_inline")
@@ -354,7 +345,7 @@ Framework 依 RunRecord/spec 提供 `data_item` 與 `analysis_item`，作者不�
 只保存已提交輸出與歷史分析輸入，不取草稿或目前表單。缺 cfg 不補值；
 準備失敗只使該 data output 失敗，不阻塞獨立的圖與分析，檔案寫入由保存流程負責。
 Host 將 native 分析結果交給 [Measure 的共用摘要轉換](../../lib/zcu_tools/gui/app/measure/README.md#immutable-definition-values)，Save／MCP 共用這個入口。
-實驗端不提供 `to_summary_dict` 或原生 JSON 投影，也不繼承已退休的結果 base。
+實驗端不提供原生 JSON 投影，也不繼承已退休的結果 base。
 結果根須為 dataclass、pydantic model 或字串 key 的 Mapping，summary 固定為 strict JSON object。
 Key 使用原生結果欄位名，recipe／workflow 依這些欄位讀取，不提供舊 key alias，也不重寫舊存檔。
 Converter 將非有限數值轉為 null，Live RPC 的 `invalid` 列出路徑。

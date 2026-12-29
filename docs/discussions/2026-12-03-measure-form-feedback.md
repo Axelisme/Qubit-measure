@@ -26,5 +26,5 @@ basis:
 ## 不改哪些邊界
 
 - Run 提交仍由 owner 檢查當下的 cfg、連線、控制權和互斥。只有執行期才成立的條件留給原 owner，執行期錯誤不回填表單。[Measure 的 tab admission](../../lib/zcu_tools/gui/app/measure/README.md#tab-admission)有放行與 Run 區計數規則。
-- Measure editor 在折疊取消 idle commit 時只沿用文字 parser 檢查語法，不提交。Owner command 回來時，舊 scope 若已關閉就不再碰畫面，見 [ADR-0067〈GUI callback lifetime〉](../adr/0067-gui-application.md#gui-callback-lifetime)。其他宿主不採用這套診斷／提交政策；MCP 只讀已接受草稿，wire 不帶 Qt 文字或折疊狀態。現行 [FormEditor](../../lib/zcu_tools/gui/widgets/form/README.md)與 [Measure RPC〈Form commands〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#form-commands)分別說明畫面與不含本地文字的診斷回覆。
+- Measure editor 在折疊取消 idle commit 時只沿用文字 parser 檢查語法，不提交。Owner command 回來時，舊 scope 若已關閉就不再碰畫面，見 [ADR-0067〈GUI callback lifetime〉](../adr/0067-gui-application.md#gui-callback-lifetime)。其他宿主不採用這套診斷／提交政策；MCP 只讀已接受草稿，wire 不帶 Qt 文字或折疊狀態。現行 [FormEditor](../../lib/zcu_tools/gui/widgets/form/README.md)與 [Measure RPC〈草稿讀寫〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#草稿讀寫)分別說明畫面與不含本地文字的診斷回覆。
 - 同批修了 Parameter Writeback 的純量顯示：Current 寫 0.125 µs，Proposed 的輸入框旁已有單位，輸入 0.125 即可。只改呈現，不改輸入格式、數值或 [Apply 的提交範圍](../../lib/zcu_tools/gui/app/measure/writeback/README.md#apply)。

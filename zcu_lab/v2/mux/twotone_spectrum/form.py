@@ -1,6 +1,6 @@
 """Frequency sweep inputs for every qubit in the selected mux group."""
 
-from zcu_tools.cfg_model import Expr, FieldMeta, FormNode, Hidden, Slot, Template
+from zcu_tools.cfg_model import Expr, FormNode, Hidden, Slot, Template
 from zcu_tools.gui.form_adapter import FixedElements, Form, FormContext
 
 from zcu_lab.v2.support.measure.mux_forms import (
@@ -61,10 +61,4 @@ def make_form(ctx: FormContext) -> Form[MuxFreqCfg]:
             FixedElements(("tones",), "name", ("participants",)),
             READOUT_ELEMENTS,
         ),
-    ).with_seed_metadata(
-        {
-            ("relax_delay",): FieldMeta(
-                description="Fixed 1.0 µs recovery delay candidate"
-            ),
-        }
     )

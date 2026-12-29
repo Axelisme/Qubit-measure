@@ -15,6 +15,6 @@ def make_tab_service(state: State) -> TabService:
         state,
         Registry(),
         form_resources(state),
-        form_sources=lambda aliases: form_sources(state, aliases),
+        form_sources=lambda: form_sources(state),
         writeback=MagicMock(),
     )

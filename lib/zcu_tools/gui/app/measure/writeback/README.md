@@ -52,7 +52,7 @@ Primary 和 Post 同時選取時按此順序提交。兩者是分開的 accepted
 
 ## Captured acceptance
 
-[`WritebackService.accept_drafts`](service.py) 在同一次 owner 呼叫先檢查所有 owner、draft 存活和選取 IDs，再安裝 edits 並驗所有選定草稿的最終內容。Unknown 或 duplicate ID 在寫入前拒絕；目的地還未寫時的預檢拒絕不回滾已安裝的 draft 編輯。普通無效值可留在草稿，結構拒絕不裝該項操作前綴。預檢驗的是選定提案，不保證稍後每個目的地都可寫，也不驗 module 的 arb 引用。ID 只在當前 draft 內有意義，例如 Primary 換稿後若重用 `ml-1`，原題的 `ml-1` 指到新稿那一列。問答期間 draft 編輯或替換的裁定見 [ADR-0075〈Captured writeback acceptance〉](../../../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
+[`WritebackService.accept_drafts`](service.py) 在同一次 owner 呼叫先檢查所有 owner、draft 存活和選取 IDs，再安裝 edits 並驗所有選定草稿的最終內容。Unknown 或 duplicate ID 在寫入前拒絕；目的地還未寫時的預檢拒絕不回滾已安裝的 draft 編輯。Edits 停在第一筆被拒的操作，之前的項目與操作留在草稿。普通無效值也可留在草稿。預檢驗的是選定提案，不保證稍後每個目的地都可寫，也不驗 module 的 arb 引用。ID 只在當前 draft 內有意義，例如 Primary 換稿後若重用 `ml-1`，原題的 `ml-1` 指到新稿那一列。問答期間 draft 編輯或替換的裁定見 [ADR-0075〈Captured writeback acceptance〉](../../../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
 
 實際寫入 owner 在單組成功時交逐項 actual values。GUI 依 committed index 對回 item、pane 和固定目的地，不以 path 或 applied 數猜，也不在整批最後 readback。失敗可回已確認前綴及診斷。單一 draft 的 `WritebackDraftApplication.applied_ids`、`values` 已確認，`.written` 卻是準備路徑，不等於已提交。跨 pane 的 `WritebackAcceptance.written` 則保存各 pane 的確認值。RPC 的 `written` 是另一次投影，見 [Captured writeback](../remote/README.md#captured-writeback)。
 

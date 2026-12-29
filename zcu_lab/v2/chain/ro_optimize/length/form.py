@@ -4,10 +4,7 @@ from zcu_tools.cfg_model import Template
 from zcu_tools.gui.form_adapter import Form, FormContext
 
 from zcu_lab.v2.support.measure.ctx_helpers import source
-from zcu_lab.v2.support.measure.readout_ranges import (
-    length_sweep_range,
-    readout_fallback_seed_metadata,
-)
+from zcu_lab.v2.support.measure.readout_ranges import length_sweep_range
 
 from .core import ReadoutTuneLengthCfg
 
@@ -15,7 +12,6 @@ from .core import ReadoutTuneLengthCfg
 def make_form(ctx: FormContext) -> Form[ReadoutTuneLengthCfg]:
     """Seed the sweep from the captured point and use templates for missing modules."""
     slot = "$resonator.module.readout"
-    length = length_sweep_range(ctx)
     return Form(
         ReadoutTuneLengthCfg,
         tree={
@@ -27,8 +23,8 @@ def make_form(ctx: FormContext) -> Form[ReadoutTuneLengthCfg]:
             "readout": source(
                 ctx, slot, Template("readout", bindings={"resonator": "$resonator"})
             ),
-            "length": length,
+            "length": length_sweep_range(ctx),
             "reps": 1000,
             "rounds": 30,
         },
-    ).with_seed_metadata(readout_fallback_seed_metadata(length=length))
+    )

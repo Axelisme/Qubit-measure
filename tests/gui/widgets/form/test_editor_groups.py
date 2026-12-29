@@ -588,29 +588,11 @@ def test_shape_changes_rebuild_rows_and_keep_folds_with_groups_first(
     assert folds_kept()
 
 
-class Packed(BaseModel):
-    """A branch whose only field besides its tag is an ordinary model."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    kind: Literal["packed"] = "packed"
-    payload: Section = Field(default_factory=Section)
-
-
-class Bare(BaseModel):
-    """A branch with no fields besides its tag."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    kind: Literal["bare"] = "bare"
-
-
 class SectionsForm(FormModel):
     """Every foldable section beside plain rows.
 
-    Foldable: a nested model, a tagged branch, an option holding one ordinary
-    model, an enabled nullable model and a group. Plain: a number, a choice
-    and a disabled nullable model.
+    Foldable: a nested model, a tagged branch, an enabled nullable model and a
+    group. Plain: a number, a choice and a disabled nullable model.
     """
 
     gain: float = 1.0
@@ -618,9 +600,6 @@ class SectionsForm(FormModel):
     drive: Section = Field(default_factory=Section)
     shape: Annotated[Alpha | Beta, Field(discriminator="kind")] = Field(
         default_factory=Alpha
-    )
-    wrapped: Annotated[Packed | Bare, Field(discriminator="kind")] = Field(
-        default_factory=Packed
     )
     extra: Extra | None = None
     off: Extra | None = None
@@ -632,7 +611,6 @@ SECTIONS: dict[str, JsonValue] = {
     "mode": "fast",
     "drive": {"level": 1.0},
     "shape": {"kind": "alpha", "x": 1.0, "phase": 0.0},
-    "wrapped": {"kind": "packed", "payload": {"level": 1.0}},
     "extra": {"note": "n"},
     "off": None,
     "delay": 0.0,
@@ -641,11 +619,10 @@ SECTIONS: dict[str, JsonValue] = {
 
 def test_every_section_folds_by_a_click_on_its_bold_title(build: Build) -> None:
     view, state = build(SectionsForm, SECTIONS)
-    expand_sections(view, "drive", "shape", "wrapped", "extra")
+    expand_sections(view, "drive", "shape", "extra")
     for title, label, inner in (
         (model_fold(view, "drive"), "Drive", "drive.level"),
         (model_fold(view, "shape"), "Shape", "shape.x"),
-        (model_fold(view, "wrapped"), "Wrapped", "wrapped.payload.level"),
         (model_fold(view, "extra"), "Extra", "extra.note"),
         (group_fold(view, "Advanced"), "Advanced", "delay"),
     ):
@@ -664,8 +641,8 @@ def test_every_section_folds_by_a_click_on_its_bold_title(build: Build) -> None:
 
 def test_plain_rows_keep_a_normal_weight_name_without_a_mark(build: Build) -> None:
     view, state = build(SectionsForm, SECTIONS)
-    expand_sections(view, "drive", "shape", "wrapped", "extra")
-    for path in ("drive", "shape", "wrapped", "extra"):
+    expand_sections(view, "drive", "shape", "extra")
+    for path in ("drive", "shape", "extra"):
         title = model_fold(view, path)
         assert title.font().bold() and expanded(title), path
     plain = {"gain": "Gain", "mode": "Mode", "off": "Off", "drive.level": "Level"}
@@ -719,7 +696,6 @@ def press(key: Qt.Key, text: str = "") -> None:
 SECTION_TITLES = (
     ("form.fold.drive", "drive.level"),
     ("form.fold.shape", "shape.x"),
-    ("form.fold.wrapped", "wrapped.payload.level"),
     ("form.fold.extra", "extra.note"),
     ("form.fold.group.Advanced", "delay"),
 )
@@ -729,7 +705,7 @@ def test_tab_stops_on_fold_titles_and_space_or_enter_folds_them(
     build: Build, qapp: QApplication
 ) -> None:
     view, state = build(SectionsForm, SECTIONS)
-    expand_sections(view, "drive", "shape", "wrapped", "extra")
+    expand_sections(view, "drive", "shape", "extra")
     view.resize(600, 700)
     view.show()
     qapp.processEvents()
@@ -788,7 +764,7 @@ def test_a_fold_title_reached_by_tab_shows_an_outline(
     build: Build, qapp: QApplication
 ) -> None:
     view, _state = build(SectionsForm, SECTIONS)
-    expand_sections(view, "drive", "shape", "wrapped", "extra")
+    expand_sections(view, "drive", "shape", "extra")
     view.resize(600, 700)
     view.show()
     qapp.processEvents()

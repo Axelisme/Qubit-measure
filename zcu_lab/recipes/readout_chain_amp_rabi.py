@@ -11,7 +11,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
 )
 
@@ -21,7 +20,6 @@ from zcu_lab.v2.chain.amp_rabi.core import ReadoutChainAmpRabiAnalysis
 class ReadoutChainAmpRabiInputs(RecipeInputs):
     """Set drive, readout and gain sweep, or keep the Form values."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
@@ -84,9 +82,7 @@ async def readout_chain_amp_rabi(
     only confirmed calibrations. Save the read-pair sums and term counts even
     if Analyze has no result.
     """
-    tab = session.open_tab(
-        "chain/amp_rabi", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id
-    )
+    tab = session.open_tab("chain/amp_rabi", reuse=inputs.reuse_tab_id)
     tab.select("readout", inputs.readout_ref)
     tab.select("qub_pulse", inputs.drive_ref)
     if not isinstance(inputs.frequency_mhz, Keep) or not isinstance(

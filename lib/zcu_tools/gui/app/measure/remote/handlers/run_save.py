@@ -17,7 +17,6 @@ from ..form_errors import cfg_error_to_remote
 from ..load_types import project_load_outcome
 from ..save_types import SaveArtifactRefWire, project_save_report
 from ._common import follow_tab, require_tab_admission
-from .tab import temporary_aliases
 
 if TYPE_CHECKING:
     from ..service import RemoteControlAdapter
@@ -27,13 +26,6 @@ def h_tab_run_start(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
     tab_id = str(params["tab_id"])
-    aliases = temporary_aliases(params)
-    if aliases:
-        raise RemoteError(
-            ErrorCode.PRECONDITION_FAILED,
-            "Run aliases are not supported; Reset the tab with aliases first",
-            reason="run_aliases_not_supported",
-        )
     control = adapter.run_analyze_control
     require_tab_admission(adapter, tab_id, TabAction.RUN)
     try:

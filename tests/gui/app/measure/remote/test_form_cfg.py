@@ -1,77 +1,26 @@
 """Form RPC observations and atomic writes on an in-process app connection."""
 
-import typing
 from dataclasses import replace
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import pytest
 from pydantic import BaseModel, Field, create_model
-from zcu_tools.cfg_model import DeviceName, Range
+from zcu_tools.cfg_model import Range
 from zcu_tools.gui.app.measure.adapter import (
     Adapter,
 )
-from zcu_tools.gui.app.measure.services.form_contracts import (
-    CfgPreconditionError,
-    CfgPreconditionReason,
-)
-from zcu_tools.gui.form import FormInput, FormModel
+from zcu_tools.gui.form import FormEnv, FormInput, FormModel, FormState
 from zcu_tools.gui.form_adapter import Form, FormContext
+from zcu_tools.gui.widgets.form import FormEditor
 
 from tests.device._snapshot_fakes import SnapshotDevice
 from tests.gui._context_reads import capture_focus
+from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._live_form import LiveBiasAdapter, other_hardware_operation
 from tests.gui.app.measure._synthetic import SampleAdapter, SampleCfg
 
-from ._form_rpc import FormRpc, ModuleRpcAdapter, ModuleRpcCfg
+from ._form_rpc import FormRpc, ModuleRpcAdapter
 from ._helpers import Fixture
-
-
-class DeviceInput(SampleCfg):
-    instrument: DeviceName = "offline-coil"
-
-
-def DeviceAdapter_make_form(ctx: FormContext) -> Form[DeviceInput]:
-    del ctx
-    return Form(DeviceInput, {"sweep": Range(1.0, 2.0, expts=3)})
-
-
-DeviceAdapter = Adapter(
-    spec=replace(SampleAdapter.spec, cfg_type=SampleCfg),
-    make_form=DeviceAdapter_make_form,
-    run=SampleAdapter.run,
-    guide=None,
-    analysis=SampleAdapter.analysis,
-    post_analysis=SampleAdapter.post_analysis,
-)
-
-
-def test_device_text_command_uses_rpc_without_changing_input(form_rpc):
-    fixture, _, rpc = form_rpc
-    fixture.registry.register("device-input", DeviceAdapter)
-    tab = fixture.ctrl.tab_control.new_tab("device-input")
-    try:
-        owner = fixture.ctrl.cfg_resources.lookup(tab)
-        before = owner.input.to_json()
-        params = {"tab_id": tab, "path": ["instrument"]}
-        description = rpc.call("tab.describe_cfg", params)
-        target = description["result"]["description"]["target"]
-        assert target["options"] == []
-        assert target["commands"][0]["label"] == "Edit as text"
-        reply = rpc.call("tab.run_cfg_command", {**params, "name": "toggle_text"})
-        assert reply["ok"], reply
-        description = rpc.call("tab.describe_cfg", params)
-        target = description["result"]["description"]["target"]
-        assert not target["selector"]
-        assert target["commands"][0]["label"] == "Choose from list"
-        assert owner.input.to_json() == before
-        owner.write({("instrument",): "arbitrary instrument"})
-        reply = rpc.call("tab.run_cfg_command", {**params, "name": "toggle_text"})
-        assert reply["ok"], reply
-        target_field = owner.describe(("instrument",)).target
-        assert target_field is not None and target_field.selector
-        assert owner.input.data["instrument"] == "arbitrary instrument"
-    finally:
-        fixture.ctrl.tab_control.close_tab(tab)
 
 
 class TupleCfg(SampleCfg):
@@ -119,50 +68,6 @@ ExtrasAdapter = Adapter(
 )
 
 
-def test_malformed_nested_module_returns_consuming_field_error(form_rpc) -> None:
-    fixture, _, rpc = form_rpc
-    fixture.registry.register("module-rpc", ModuleRpcAdapter)
-    tab = fixture.ctrl.tab_control.new_tab("module-rpc")
-    try:
-        before = rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})[
-            "result"
-        ]
-        reply = rpc.call(
-            "tab.edit_cfg",
-            {
-                "tab_id": tab,
-                "edits": [
-                    {
-                        "path": ["pulse"],
-                        "value": {
-                            "kind": "inline",
-                            "module": {
-                                "type": "pulse",
-                                "waveform": {
-                                    "style": "const",
-                                    "length": 1,
-                                },
-                            },
-                        },
-                    }
-                ],
-            },
-        )
-        assert not reply["ok"], reply
-        error = reply["error"]
-        assert error["code"] == "invalid_params"
-        assert error["reason"] == "form_structure"
-        assert error["data"]["form_path"] == ["pulse", "module", "waveform"]
-        assert "pulse.module.waveform" in error["message"]
-        assert all(word in error["message"] for word in ("kind", "ref", "inline"))
-        assert (
-            rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})["result"]
-            == before
-        )
-    finally:
-        fixture.ctrl.tab_control.close_tab(tab)
-
-
 def test_dangling_module_rejects_unrelated_rpc_write_without_publication(
     form_rpc: tuple[Fixture, str, FormRpc],
 ) -> None:
@@ -176,7 +81,7 @@ def test_dangling_module_rejects_unrelated_rpc_write_without_publication(
                 owner.input.model,
                 {
                     **owner.input.data,
-                    "pulse": {"kind": "ref", "name": "Q1.gone"},
+                    "pulse": {"type": "ref", "name": "Q1.gone"},
                 },
             )
         )
@@ -192,14 +97,17 @@ def test_dangling_module_rejects_unrelated_rpc_write_without_publication(
         owner.subscribe(lambda: notices.append("changed"))
 
         refused = rpc.call(
-            "tab.edit_cfg",
-            {"tab_id": tab, "edits": [{"path": ["gain"], "value": 0.75}]},
+            "draft.edit",
+            {
+                "target": {"kind": "tab", "tab_id": tab},
+                "ops": [{"path": ["gain"], "value": 0.75}],
+            },
         )
 
         assert not refused["ok"], refused
         error = refused["error"]
         assert error["code"] == "invalid_params"
-        assert error["reason"] == "form_errors"
+        assert error["reason"] == "form_source"
         assert "pulse.name" in error["message"]
         assert "Q1.gone" in error["message"]
         assert "not in the captured library" in error["message"]
@@ -212,7 +120,7 @@ def test_dangling_module_rejects_unrelated_rpc_write_without_publication(
         fixture.ctrl.tab_control.close_tab(tab)
 
 
-def test_describe_cfg_reads_current_local_input_and_errors_as_observer(
+def test_describe_reads_current_local_input_and_errors_as_observer(
     form_rpc,
 ) -> None:
     fixture, tab, rpc = form_rpc
@@ -222,12 +130,10 @@ def test_describe_cfg_reads_current_local_input_and_errors_as_observer(
     fixture.ctrl.control_identity.reclaim_local()
     fixture.state.set_tab_running(tab, running=True)
     try:
-        reply = rpc.call("tab.describe_cfg", {"tab_id": tab, "path": ["gain"]})
-        assert reply["ok"], reply
-        local = reply["result"]
-        assert local["description"]["target"]["expression"]
-        assert local["description"]["path"] == ["gain"]
-        assert local["description"]["children"] == []
+        local = describe(rpc, tab, ["gain"])
+        assert local["target"]["expression"]
+        assert local["path"] == ["gain"]
+        assert local["children"] == []
         assert local["input_present"] is True
         assert local["input"] == {"expr": "1 / 0"}
         assert local["value"] is None
@@ -235,14 +141,6 @@ def test_describe_cfg_reads_current_local_input_and_errors_as_observer(
         assert owner.input.data == before
     finally:
         fixture.state.set_tab_running(tab, running=False)
-
-
-@pytest.mark.parametrize("path", [["missing"], ["gain", "child"], [1], "gain"])
-def test_describe_cfg_rejects_unknown_or_malformed_paths(form_rpc, path) -> None:
-    _, tab, rpc = form_rpc
-    reply = rpc.call("tab.describe_cfg", {"tab_id": tab, "path": path})
-    assert not reply["ok"]
-    assert reply["error"]["code"] == "invalid_params", reply
 
 
 class FailingOptionsExtras(FormModel):
@@ -288,13 +186,16 @@ FailingOptionsAdapter = Adapter(
 )
 
 
-def test_describe_cfg_does_not_classify_author_valueerror_as_bad_path(form_rpc) -> None:
+def test_describe_does_not_classify_author_valueerror_as_bad_path(form_rpc) -> None:
     fixture, _, rpc = form_rpc
     fixture.registry.register("failing-options", FailingOptionsAdapter)
     tab = fixture.ctrl.tab_control.new_tab("failing-options")
     try:
         FailingOptionsExtras.broken = True
-        reply = rpc.call("tab.describe_cfg", {"tab_id": tab, "path": ["extras"]})
+        reply = rpc.call(
+            "draft.describe",
+            {"target": {"kind": "tab", "tab_id": tab}, "path": ["extras"]},
+        )
         assert not reply["ok"]
         assert reply["error"]["code"] == "controller_error", reply
     finally:
@@ -322,100 +223,21 @@ MissingValuesAdapter = Adapter(
 )
 
 
-def test_describe_cfg_distinguishes_missing_from_null(form_rpc) -> None:
+def test_describe_distinguishes_missing_from_null(form_rpc) -> None:
     fixture, _, rpc = form_rpc
     fixture.registry.register("missing-values", MissingValuesAdapter)
     tab = fixture.ctrl.tab_control.new_tab("missing-values")
     try:
         fixture.ctrl.cfg_resources.lookup(tab).write({("nullable_value",): None})
-        missing = rpc.call(
-            "tab.describe_cfg", {"tab_id": tab, "path": ["required_value"]}
-        )
-        assert missing["ok"], missing
-        null = rpc.call("tab.describe_cfg", {"tab_id": tab, "path": ["nullable_value"]})
-        assert null["ok"], null
-        assert missing["result"]["input_present"] is False
-        assert null["result"]["input_present"] is True
-        assert missing["result"]["input"] is null["result"]["input"] is None
-        assert missing["result"]["errors"][0]["path"] == ["required_value"]
-        assert null["result"]["errors"] == []
+        missing = describe(rpc, tab, ["required_value"])
+        null = describe(rpc, tab, ["nullable_value"])
+        assert missing["input_present"] is False
+        assert null["input_present"] is True
+        assert missing["input"] is null["input"] is None
+        assert missing["errors"][0]["path"] == ["required_value"]
+        assert null["errors"] == []
     finally:
         fixture.ctrl.tab_control.close_tab(tab)
-
-
-def test_describe_cfg_path_errors_keep_request_path(form_rpc) -> None:
-    _, tab, rpc = form_rpc
-    path = ["gain", "child"]
-    reply = rpc.call("tab.describe_cfg", {"tab_id": tab, "path": path})
-    assert not reply["ok"]
-    assert reply["error"]["code"] == "invalid_params"
-    assert reply["error"]["reason"] == "form_path"
-    assert reply["error"]["data"] == {"form_path": path}
-
-
-def test_canonical_cfg_methods_dispatch_internally_but_are_not_agent_methods(
-    form_rpc,
-    tmp_path,
-) -> None:
-    from contextlib import closing
-
-    from zcu_tools.mcp.measure.session import GuiRpcError
-
-    from tests.mcp.measure._support import make_client
-
-    _, tab, rpc = form_rpc
-    operations = {
-        "tab.describe_cfg": {"path": []},
-        "tab.edit_cfg": {"edits": [{"path": ["gain"], "value": 0.75}]},
-        "tab.run_cfg_command": {"path": ["sweep"], "name": "to_step"},
-    }
-    client = make_client(tmp_path)
-    with closing(client.context.session):
-        methods = {row["method"] for row in client.call("rpc_list", {})["methods"]}
-        assert methods.isdisjoint(operations)
-        for method, extra in operations.items():
-            params = {"tab_id": tab, **extra}
-            with pytest.raises(GuiRpcError) as caught:
-                client.call("rpc_call", {"method": method, "params": params})
-            assert caught.value.reason == "unknown_method"
-            reply = rpc.call(method, params)
-            assert reply["ok"], reply
-
-
-def test_edit_cfg_commits_leaf_batch_and_returns_invalid_input_errors(form_rpc) -> None:
-    fixture, tab, rpc = form_rpc
-    reply = rpc.call(
-        "tab.edit_cfg",
-        {
-            "tab_id": tab,
-            "edits": [
-                {"path": ["gain"], "value": {"expr": "2 / 5"}},
-                {"path": ["sweep", "start"], "value": 8.0},
-            ],
-        },
-    )
-    assert reply["ok"], reply
-    assert fixture.ctrl.cfg_resources.lookup(tab).input.data["gain"] == {
-        "expr": "2 / 5"
-    }
-    invalid = rpc.call(
-        "tab.edit_cfg",
-        {
-            "tab_id": tab,
-            "edits": [
-                {"path": ["gain"], "value": {"expr": "1 / 0"}},
-            ],
-        },
-    )
-    assert invalid["ok"], invalid
-    assert invalid["result"]["input"]["gain"] == {"expr": "1 / 0"}
-    assert invalid["result"]["errors"][0]["path"] == ["gain"]
-    observed = rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})[
-        "result"
-    ]
-    assert observed["input"] == invalid["result"]["input"]
-    assert observed["values"] == invalid["result"]["values"]
-    assert observed["errors"] == invalid["result"]["errors"]
 
 
 def test_reset_returns_fresh_form_defaults_and_keeps_results(form_rpc) -> None:
@@ -429,26 +251,7 @@ def test_reset_returns_fresh_form_defaults_and_keeps_results(form_rpc) -> None:
     assert reply["result"]["errors"] == []
 
 
-def test_edit_structural_error_rejects_the_entire_batch(form_rpc) -> None:
-    fixture, tab, rpc = form_rpc
-    owner = fixture.ctrl.cfg_resources.lookup(tab)
-    initial = owner.input.data
-    reply = rpc.call(
-        "tab.edit_cfg",
-        {
-            "tab_id": tab,
-            "edits": [
-                {"path": ["gain"], "value": 0.75},
-                {"path": ["missing"], "value": 2},
-            ],
-        },
-    )
-    assert reply["ok"] is False
-    assert reply["error"]["code"] == "invalid_params", reply
-    assert owner.input.data == initial
-
-
-def test_reset_aliases_fixes_parameter_reads_until_next_reset(form_rpc) -> None:
+def test_reloaded_aliases_file_reaches_a_tab_at_its_next_reset(form_rpc) -> None:
     from tests.resources.entry.fakes import (
         register_fakes,
         registry_state,
@@ -466,14 +269,29 @@ def test_reset_aliases_fixes_parameter_reads_until_next_reset(form_rpc) -> None:
         context.add_component(
             "Q2", "fake/drive/a", {"rate": 20.0}, point=context.current_point_label()
         )
-        rows = context.get_aliases(point=context.current_point_label())
-        reset = rpc.call("tab.reset_cfg", {"tab_id": tab, "aliases": {"qubit": "Q2"}})
+
+        def reload_aliases(qubit: str) -> None:
+            (file,) = (
+                item
+                for item in context.get_file_revisions()
+                if item.document == "aliases"
+            )
+            file.path.write_text(
+                f'format: zcu.aliases\nformat_version: "1.0"\naliases:\n  qubit: {qubit}\n'
+            )
+            installed = {"path": str(file.path), "expected_revision": file.revision}
+            reply = rpc.call("context.reload", installed)
+            assert reply["ok"], reply
+
+        reload_aliases("Q2")
+        reset = rpc.call("tab.reset_cfg", {"tab_id": tab})
         assert reset["ok"], reset
         context.set_parameter(
             capture_focus(context).target,
             "Q2.rate",
             25.0,
         )
+        reload_aliases("Q1")
         query = {"tab_id": tab, "paths": ["$qubit.rate"], "module_refs": []}
         frozen = rpc.call("tab.parameter_read", query)
         assert frozen["ok"], frozen
@@ -484,8 +302,7 @@ def test_reset_aliases_fixes_parameter_reads_until_next_reset(form_rpc) -> None:
             ]["input"]
             == reset["result"]["input"]
         )
-        assert context.get_aliases(point=context.current_point_label()) == rows
-        reset = rpc.call("tab.reset_cfg", {"tab_id": tab, "aliases": {"qubit": "Q1"}})
+        reset = rpc.call("tab.reset_cfg", {"tab_id": tab})
         assert reset["ok"], reset
         assert rpc.call("tab.parameter_read", query)["result"]["values"] == {
             "$qubit.rate": 10.0
@@ -517,16 +334,13 @@ def test_refresh_rpc_recaptures_aliases_preserving_input_and_obeys_admission(
         owner = fixture.ctrl.cfg_resources.lookup(tab)
         owner.write({("gain",): {"expr": "$qubit.rate / 100"}})
         authored = owner.input.data
-        rows = context.get_aliases(point=context.current_point_label())
-        reply = rpc.call(
-            "tab.refresh_sources", {"tab_id": tab, "aliases": {"qubit": "Q2"}}
-        )
+        context.apply_aliases({"qubit": "Q2"}, point=context.current_point_label())
+        reply = rpc.call("tab.refresh_sources", {"tab_id": tab})
         assert reply["ok"], reply
         assert reply["result"]["input"] == authored
         assert {
             tuple(item["path"]): item["value"] for item in reply["result"]["values"]
         }[("gain",)] == 0.2
-        assert context.get_aliases(point=context.current_point_label()) == rows
         context.set_parameter(
             capture_focus(context).target,
             "Q2.rate",
@@ -648,165 +462,97 @@ def test_extras_errors_keep_authored_input_and_other_preview_values(form_rpc) ->
     fixture.registry.register("extras", ExtrasAdapter)
     tab = fixture.ctrl.tab_control.new_tab("extras")
     try:
+        target = {"kind": "tab", "tab_id": tab}
         reply = rpc.call(
-            "tab.edit_cfg",
-            {"tab_id": tab, "edits": [{"path": ["extras", "scale"], "value": -1.0}]},
+            "draft.edit",
+            {"target": target, "ops": [{"path": ["extras", "scale"], "value": -1.0}]},
         )
         assert reply["ok"], reply
-        assert reply["result"]["input"]["extras"]["scale"] == -1.0
-        assert reply["result"]["errors"][0]["path"] == ["extras", "scale"]
-        leaves = {
-            tuple(item["path"]): item["value"] for item in reply["result"]["values"]
-        }
+        observed = rpc.call("draft.read", {"target": target})["result"]
+        assert observed["input"]["extras"]["scale"] == -1.0
+        assert observed["errors"][0]["path"] == ["extras", "scale"]
+        leaves = {tuple(item["path"]): item["value"] for item in observed["values"]}
         assert leaves[("gain",)] == 0.1
     finally:
         fixture.ctrl.tab_control.close_tab(tab)
 
 
-def test_run_aliases_rejected_before_view_or_operation_effects(form_rpc) -> None:
-    fixture, tab, rpc = form_rpc
-    selected = []
-    fixture.view.select_tab_pane.side_effect = lambda *args: selected.append(args)
-    reply = rpc.call("tab.run_start", {"tab_id": tab, "aliases": {"qubit": "Q2"}})
-    assert reply["ok"] is False
-    assert reply["error"]["reason"] == "run_aliases_not_supported", reply
-    assert selected == []
-    assert fixture.ctrl.tab_control.get_running_tab_id() is None
-
-
-class TaggedExtraInputs(BaseModel):
-    kind: typing.Literal["inline"] = "inline"
-
-
-class TaggedInput(ModuleRpcCfg):
-    extras: TaggedExtraInputs = Field(default_factory=TaggedExtraInputs)
-
-
-def TaggedExtrasAdapter_make_form(ctx: FormContext) -> Form[TaggedInput]:
-    del ctx
-    return Form(
-        TaggedInput,
-        {"sweep": Range(1.0, 2.0, expts=3)},
-    )
-
-
-TaggedExtrasAdapter = Adapter(
-    spec=replace(ModuleRpcAdapter.spec, cfg_type=ModuleRpcCfg),
-    make_form=TaggedExtrasAdapter_make_form,
-    run=ModuleRpcAdapter.run,
-    guide=None,
-    analysis=ModuleRpcAdapter.analysis,
-    post_analysis=ModuleRpcAdapter.post_analysis,
-)
-
-
-def test_headless_sampling_commands_project_actual_values_and_reset(form_rpc):
+def test_step_sweep_reads_the_scanned_end_and_reset_restores_the_default(form_rpc):
     fixture, tab, rpc = form_rpc
     owner = fixture.ctrl.cfg_resources.lookup(tab)
-    owner.write({("sweep", "start"): 0, ("sweep", "stop"): 1, ("sweep", "n"): 5})
-    described = rpc.call("tab.describe_cfg", {"tab_id": tab, "path": ["sweep"]})
-    commands = described["result"]["description"]["target"].get("commands", [])
-    command = next(item for item in commands if item["name"] == "to_step")
-    assert command["inputs"] == [
-        ["sweep", "start"],
-        ["sweep", "stop"],
-        ["sweep", "n"],
-    ]
-    reply = rpc.call(
-        "tab.run_cfg_command",
-        {"tab_id": tab, "path": ["sweep"], "name": command["name"]},
+    owner.write(
+        {("sweep",): {"kind": "linrange_step", "start": 0, "stop": 1, "step": 0.3}}
     )
-    assert reply["ok"], reply
-    owner.write({("sweep", "step"): 0.3})
-    before = owner.input.to_json()
-    observed = rpc.call("tab.describe_cfg", {"tab_id": tab, "path": ["sweep", "stop"]})
-    assert observed["ok"], observed
-    assert observed["result"]["input"] == 1
-    assert observed["result"]["value"] == pytest.approx(0.9)
-    assert owner.input.to_json() == before
-    inactive = rpc.call("tab.describe_cfg", {"tab_id": tab, "path": ["sweep", "n"]})
-    assert not inactive["ok"]
-    assert inactive["error"]["reason"] == "form_path"
+    stop = ["sweep", "stop"]
+    observed = rpc.call(
+        "draft.read", {"target": {"kind": "tab", "tab_id": tab}, "path": stop}
+    )["result"]
+    assert observed["input"] == 1
+    assert observed["values"] == [{"path": stop, "value": pytest.approx(0.9)}]
     reset = rpc.call("tab.reset_cfg", {"tab_id": tab})
     assert reset["ok"], reset
     assert "n" in reset["result"]["input"]["sweep"]
     assert "step" not in reset["result"]["input"]["sweep"]
 
 
-def test_headless_coordinate_command_observation_and_active_paths(form_rpc):
+@pytest.mark.parametrize(
+    ("raw", "label"),
+    [
+        ({"kind": "linrange", "start": 10, "stop": 4}, "Center / Span / Step"),
+        (
+            {"kind": "linrange", "start": {"expr": "5 + 5"}, "stop": 4, "n": 4},
+            "Center / Span / Expts",
+        ),
+        (
+            {"kind": "linrange", "start": {"expr": "1 / 0"}, "stop": 4, "n": 4},
+            "Center / Span / Expts",
+        ),
+        (
+            {"kind": "linrange_step", "start": 0, "stop": 10, "step": 3},
+            "Start / Stop / Expts",
+        ),
+    ],
+)
+def test_sweep_switch_gives_the_same_draft_from_rpc_menu_and_python(
+    form_rpc, tmp_path, raw, label
+):
     fixture, tab, rpc = form_rpc
     owner = fixture.ctrl.cfg_resources.lookup(tab)
-    owner.write({("sweep", "start"): 10, ("sweep", "stop"): 4, ("sweep", "n"): 4})
-    described = rpc.call("tab.describe_cfg", {"tab_id": tab, "path": ["sweep"]})
-    assert described["ok"], described
-    commands = described["result"]["description"]["target"].get("commands", [])
-    assert commands, "Sweep row must expose coordinate commands"
-    command = commands[0]
-    assert command["inputs"] == [["sweep", "start"], ["sweep", "stop"]]
-    assert command["target"] == ["sweep"]
-    changed = rpc.call(
-        "tab.run_cfg_command",
-        {"tab_id": tab, "path": ["sweep"], "name": command["name"]},
-    )
-    assert changed["ok"], changed
-    assert changed["result"]["input"]["sweep"] == {
-        "kind": "center",
-        "center": 7.0,
-        "span": -6.0,
-        "n": 4,
-    }
-    assert owner.accept().values["sweep"] == {
-        "start": 10.0,
-        "stop": 4.0,
-        "expts": 4,
-        "step": -2.0,
-    }
-    inactive = rpc.call(
-        "tab.run_cfg_command",
-        {"tab_id": tab, "path": ["sweep", "start"], "name": command["name"]},
-    )
-    assert not inactive["ok"]
-    assert inactive["error"]["reason"] == "form_path"
-    before = owner.input.to_json()
-    unknown = rpc.call(
-        "tab.run_cfg_command",
-        {"tab_id": tab, "path": ["sweep"], "name": "not-a-command"},
-    )
-    assert not unknown["ok"]
-    assert owner.input.to_json() == before
-    owner.write({("sweep", "center"): {"expr": "1 / 0"}})
-    desc = rpc.call("tab.describe_cfg", {"tab_id": tab, "path": ["sweep"]})
-    back = desc["result"]["description"]["target"]["commands"][0]["name"]
-    before = owner.input.to_json()
-    rejected = rpc.call(
-        "tab.run_cfg_command",
-        {"tab_id": tab, "path": ["sweep"], "name": back},
-    )
-    assert not rejected["ok"]
-    assert owner.input.to_json() == before
-    with pytest.raises(CfgPreconditionError) as invalid:
-        owner.accept()
-    assert invalid.value.reason is CfgPreconditionReason.NOT_VALID
+    owner.write({("sweep",): raw})
+    options = describe(rpc, tab, ["sweep"])["target"]["options"]
+    value = next(item["value"] for item in options if item["label"] == label)
 
-
-@pytest.mark.parametrize("guard", ["busy", "holder"])
-def test_coordinate_rpc_retains_host_guards(form_rpc, guard):
-    fixture, tab, rpc = form_rpc
-    owner = fixture.ctrl.cfg_resources.lookup(tab)
-    before = owner.input.to_json()
-    if guard == "busy":
-        fixture.state.set_tab_running(tab, running=True)
-    else:
-        fixture.ctrl.control_identity.reclaim_local()
+    python = FormState(owner.input)
+    python.select(("sweep",), value, FormEnv())
+    menu = FormState(owner.input)
+    editor = FormEditor(menu, FormEnv())
+    editor.resize(700, 600)
+    editor.show()
     try:
-        reply = rpc.call(
-            "tab.run_cfg_command",
-            {"tab_id": tab, "path": ["sweep"], "name": "to_center"},
+        ComponentDriver(editor).invoke_context_action(
+            object_name="form.fold.sweep",
+            action=label,
+            evidence=tmp_path / "menu.png",
         )
-        assert not reply["ok"]
-        assert reply["error"].get("reason") == (
-            "mutation_blocked" if guard == "busy" else "not_holder"
-        ), reply
-        assert owner.input.to_json() == before
     finally:
-        fixture.state.set_tab_running(tab, running=False)
+        editor.close()
+        editor.deleteLater()
+    reply = rpc.call(
+        "draft.edit",
+        {
+            "target": {"kind": "tab", "tab_id": tab},
+            "ops": [{"path": ["sweep"], "select": label}],
+        },
+    )
+    assert reply["ok"], reply
+    assert owner.input.data["sweep"] != raw
+    assert menu.input.data == python.input.data == owner.input.data
+
+
+def describe(rpc: FormRpc, tab: str, path: list[str | int]) -> dict[str, Any]:
+    """Return one field's draft.describe result."""
+    reply = rpc.call(
+        "draft.describe", {"target": {"kind": "tab", "tab_id": tab}, "path": path}
+    )
+    assert reply["ok"], reply
+    return reply["result"]

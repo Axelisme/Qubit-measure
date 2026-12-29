@@ -6,9 +6,8 @@ import json
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from logging import getLogger
-from typing import Literal
 
 from pydantic import JsonValue
 
@@ -28,19 +27,18 @@ from zcu_tools.gui.form import (
     FormPath,
     FormPreview,
     FormState,
-    FormValue,
     FormWritePath,
 )
 from zcu_tools.gui.form_adapter import (
     DraftOp,
-    FieldDiagnostic,
+    DraftView,
     Form,
     FormContext,
-    LogicalEditCandidate,
     LogicalFieldObservation,
-    ModuleValues,
-    authored_view,
-    prepare_ops,
+    apply_ops,
+    prepare_command,
+    read_field,
+    view,
 )
 
 from .tab_input import TabInput
@@ -73,21 +71,6 @@ class AcceptedFormConfig:
     cfg: ConfigBase
     values: dict[str, ExperimentCfgValue]
     source_basis: SourceBasis
-
-
-@dataclass(frozen=True)
-class TabDraftSnapshot:
-    """Detached tab draft with absolute logical paths and fixed-source facts.
-
-    input is the full authored JSON without generated wrappers. values maps
-    currently available ordinary leaves. errors contains complete readiness
-    errors (None if ready). diagnostics includes whole-form seed/error facts.
-    """
-
-    input: JsonValue
-    values: Mapping[FormWritePath, FormValue]
-    errors: FormErrors | None
-    diagnostics: tuple[FieldDiagnostic, ...]
 
 
 @dataclass(frozen=True)
@@ -124,7 +107,7 @@ class TabFormResource:
         self,
         make_form: Callable[[FormContext], Form[C] | FormFactoryFailure],
         *,
-        capture: Callable[[Mapping[str, str] | None], TabFormSources],
+        capture: Callable[[], TabFormSources],
         mutation_allowed: Callable[[], bool],
         read_devices: Callable[[], None] = lambda: None,
         notification_active: Callable[[], bool] = lambda: False,
@@ -138,8 +121,7 @@ class TabFormResource:
         Form. Open then keeps an unavailable resource; Reset re-raises that
         failure and publishes its new reason while no Form exists. Other reads
         or edits requiring Form input raise NOT_VALID. No empty Form is created.
-        capture uses published values and accepts one-shot named alias overrides,
-        or None for global rows. read_devices synchronously updates device
+        capture uses published values. read_devices synchronously updates device
         observations before Refresh or Reset recaptures, even without an active
         context or when Reset has no Form to replace. Open does not call it.
         Its precondition errors propagate before the tab changes; omission
@@ -158,7 +140,7 @@ class TabFormResource:
         self._make_form = make_form
         self._mutation_allowed = mutation_allowed
         self._notification_active = notification_active
-        self._sources = capture(None)
+        self._sources = capture()
         self._content: _FormContent | None = None
         self._unavailable_reason: str | None = None
         form = make_form(
@@ -300,20 +282,6 @@ class TabFormResource:
         remaining = len(result.messages) - 1
         return f"{first} (+{remaining} more)" if remaining else first
 
-    def diagnostics(self) -> tuple[FieldDiagnostic, ...]:
-        """Return all current canonical errors and seed facts across every element.
-
-        Uses result() for validation, without capture, defaults, edits or UI
-        selection. Unknown calibration stays None. Revocation raises the same
-        RESOURCE_GONE precondition as other reads.
-        """
-        result = self.result()
-        return self._form.diagnostics(
-            self.input,
-            self._sources.env,
-            result if isinstance(result, FormErrors) else None,
-        )
-
     def accept(self) -> AcceptedFormConfig:
         """Accept only the current valid cfg without a new source capture.
 
@@ -356,185 +324,47 @@ class TabFormResource:
             self._notify()
 
     def read_recipe_field(self, path: FormWritePath) -> LogicalFieldObservation:
-        """Read one logical field using current input and the fixed capture.
+        """Read one field using current input and the fixed capture.
 
-        path contains field names without generated wrappers; () reads root.
+        path contains field names and list indexes; () reads root.
         Ref descendants project captured Spec values, never writable drafts.
         Busy, observer and notification reads are allowed. Revocation raises
         RESOURCE_GONE. Adapter path/source failures propagate without changing
         input, base, library, notifications or publication. No capture occurs.
         """
         self._require_open()
-        return self._form.read_logical_field(self._state.input, path, self._sources.env)
+        return read_field(self._state.input, path, self._sources.env)
 
     def apply_draft_ops(self, ops: Sequence[DraftOp]) -> bool:
         """Apply ordered logical draft ops in one guarded mutation.
 
-        Each op sees the preceding candidate. Any path, source, structure or
-        field-guard refusal discards the whole candidate. Ordinary invalid
-        values remain authored. Return True and publish once only if input
-        changed. Busy, retired, or reentrant mutations reject even empty ops.
+        Stop at the first path, source, structure or field-guard refusal, keep
+        the ops before it and raise its LogicalEditError; see apply_ops.
+        Ordinary invalid values remain authored. Publish once if input changed,
+        and return whether it did. Busy, retired, or reentrant mutations reject
+        even empty ops.
         """
         with self._mutation():
-            candidate = prepare_ops(self._state.input, ops, self._sources.env)
-            return self._install_recipe_candidate(candidate)
+            return apply_ops(
+                self._state, ops, self._sources.env, on_change=self._notify
+            )
 
-    def select_recipe_module(
-        self,
-        path: FormWritePath,
-        action: Literal["use_library", "use_inline", "disable"],
-        *,
-        key: str | None = None,
-    ) -> bool:
-        """Select/copy/disable a logical generated selector in one guarded turn.
+    def view(self) -> DraftView:
+        """Return the whole draft with its values and every Run-blocking error.
 
-        path is nonempty. use_library requires a nonblank actual key; other
-        actions require key=None. Adapter owns choices, family, declaration
-        locks, nullable state, ref ancestors and captured source admission.
-        use_inline copies that capture; existing inline is a guarded no-op.
-        Missing/disabled/unresolved selections never create defaults. Return
-        changed, not validity. Failures preserve input/base/publication; changed
-        candidates notify once. The candidate's logical field observation is
-        prepared before installation so a projection failure cannot leave a
-        successful selection behind an error reply. Subsequent commands are not
-        a transaction.
-        """
-        with self._mutation():
-            if action == "use_library":
-                if key is None or not key.strip():
-                    raise ValueError("use_library requires a nonempty key")
-                candidate = self._form.prepare_library_selection(
-                    self._state.input, path, key, self._sources.env
-                )
-            elif key is not None:
-                raise ValueError("key is only accepted for use_library")
-            elif action == "use_inline":
-                candidate = self._form.prepare_inline_copy(
-                    self._state.input, path, self._sources.env
-                )
-            elif action == "disable":
-                candidate = self._form.prepare_module_disable(
-                    self._state.input, path, self._sources.env
-                )
-            else:
-                raise ValueError(f"Unknown selector action: {action}")
-            self._form.read_logical_field(candidate.input, path, self._sources.env)
-            return self._install_recipe_candidate(candidate)
-
-    def recipe_ready_errors(self) -> FormErrors | None:
-        """Read all logical Form and lowered cfg errors from the fixed capture.
-
-        Validate the current draft without mutation, capture, publication or Run.
-        Return None when executable, otherwise every owner path/reason. Reads
-        remain allowed while busy; revoked resources and author failures raise.
-        """
-        result = self.result()
-        return self._form.logical_errors(
-            self._state.input,
-            result if isinstance(result, FormErrors) else None,
-            self._sources.env,
-        )
-
-    def draft_snapshot(self) -> TabDraftSnapshot:
-        """Observe the full logical draft and readiness using the current capture.
-
-        Reads are allowed while busy and never recapture, install or publish.
-        Revoked resources raise RESOURCE_GONE. Author failures propagate.
+        errors include cfg conversion failures. Reads are allowed while busy and
+        never recapture, install or publish. Revoked resources raise
+        RESOURCE_GONE. Author failures propagate.
         """
         result = self.result()
         errors = result if isinstance(result, FormErrors) else None
-        input = self._state.input
-        env = self._sources.env
-        diagnostics = self._form.diagnostics(input, env, errors)
-        return TabDraftSnapshot(
-            authored_view(input, env),
-            self._form.logical_paths(
-                input, self.preview().values, env, omit_wrapper_tags=True
-            ),
-            self._form.logical_errors(input, errors, env),
-            tuple(
-                replace(row, path=path)
-                for path, row in self._form.logical_paths(
-                    input, {row.path: row for row in diagnostics}, env
-                ).items()
-            ),
-        )
-
-    def recipe_preview(self) -> FormPreview:
-        """Return current preview values and errors at logical paths."""
-        preview = self.preview()
-        input = self._state.input
-        env = self._sources.env
-        return FormPreview(
-            self._form.logical_paths(
-                input, preview.values, env, omit_wrapper_tags=True
-            ),
-            self._form.logical_errors(input, preview.errors, env),
-        )
-
-    def _install_recipe_candidate(
-        self, candidate: LogicalEditCandidate[FormModel]
-    ) -> bool:
-        if candidate.changed:
-            self._state.install_input(candidate.input)
-            self._notify()
-        return candidate.changed
-
-    def use_inline(self, path: FormWritePath) -> None:
-        """Copy one canonical core module from its capture under mutation guards.
-
-        path contains str field names and int original model-list positions.
-        Inline is a guarded no-op, even for invalid drafts. Ref invokes the same
-        to_inline command as the editor. Missing/disabled/nonmodule fields raise
-        ValueError; busy, revoked and reentrant calls reject before inspecting
-        input. Only a successful copy publishes, once. No source refresh occurs.
-        """
-        with self._mutation():
-            if self._form.module_input_kind(self._state.input, path) == "ref":
-                self._state.run_command(path, "to_inline", self._sources.env)
-                self._notify()
-
-    def read_module_kind(self, path: FormWritePath) -> Literal["ref", "inline"]:
-        """Read one authored core module's tag without evaluating its draft.
-
-        path contains str core field names and int original model-list indexes,
-        for example ("tones", 1, "drive"), not inline descendants or extras. Return ref or inline,
-        even for partial input or invalid expressions. Unknown/nonmodule paths,
-        disabled, missing or untagged input raise ValueError naming the field.
-        Revocation raises CfgPreconditionError(RESOURCE_GONE). Busy and
-        notification reads are allowed; mutation callers must first use
-        require_mutation_allowed. No source read, expression evaluation,
-        validation, input change or publication occurs.
-        """
-        self._require_open()
-        return self._form.module_input_kind(self.input, path)
-
-    def read_module(self, path: FormWritePath) -> ModuleValues:
-        """Read one core module field using the current capture.
-
-        path contains str core field names and int original model-list indexes,
-        not inline leaf paths. Unknown/inactive paths raise FormPathError;
-        a known nonmodule field raises ValueError. Return detached field-local values
-        and origin, not native cfg after to_cfg or extras lowering. Other invalid
-        fields do not block reads; this module's errors raise
-        CfgPreconditionError(NOT_VALID). Revocation raises RESOURCE_GONE.
-        Busy/notification reads are allowed. No capture, input change or
-        publication occurs. Unexpected source failures propagate.
-        """
-        self._require_open()
-        result = self._form.read_module(self.input, path, self._sources.env)
-        if isinstance(result, FormErrors):
-            raise CfgPreconditionError(
-                CfgPreconditionReason.NOT_VALID,
-                f"Module is not valid: {dict(result.messages)}",
-            )
-        return result
+        return view(self._state.input, FormPreview(self.preview().values, errors))
 
     def run_command(self, path: FormWritePath, name: str) -> None:
         """Execute a current option's named command against the fixed capture.
 
         path is a typed tuple of field names/model-list indexes identifying an active field.
-        name comes from field commands or selected option commands, for example
+        name comes from the selected option or the field's display commands, for example
         run_command(("modules", "qub_pulse"), "to_inline"). The Form owner
         computes the replacement; this host never copies or refreshes sources.
         Changed input commits one atomic FormState write and publishes once
@@ -551,10 +381,11 @@ class TabFormResource:
             if self._state.run_presentation_command(path, name, self._sources.env):
                 self._notify()
                 return
-            candidate = self._form.prepare_command(
-                self._state.input, path, name, self._sources.env
-            )
-            self._install_recipe_candidate(candidate)
+            before = self._state.input
+            candidate = prepare_command(before, path, name, self._sources.env)
+            if not candidate.same_as(before):
+                self._state.install_input(candidate)
+                self._notify()
 
     def restore_input(self, saved: FormInput[FormModel]) -> tuple[FormPath, ...]:
         """Restore saved authored input and report dropped paths using Core rules.
@@ -568,13 +399,12 @@ class TabFormResource:
             self._notify()
             return dropped
 
-    def refresh_sources(self, *, aliases: Mapping[str, str] | None = None) -> None:
+    def refresh_sources(self) -> None:
         """Read devices, recapture sources and revalidate without changing input.
 
-        Call on the owner thread. aliases optionally overrides named bindings
-        for this capture only; it never changes the global table. Expression
-        drafts, explicit selections, resolved direct defaults and their original
-        seed sources/metadata stay intact, including invalid input. Hidden and
+        Call on the owner thread. Expression
+        drafts, explicit selections and resolved direct defaults stay intact,
+        including invalid input. Hidden and
         expression requiredness follow the newly captured branch without reseeding.
         Subscribers receive one publication and can preview against the new capture.
         Device admission or reads can raise FailedPreconditionError (device_busy
@@ -583,16 +413,13 @@ class TabFormResource:
         reentrant tab commands raise CfgPreconditionError before device reads.
         """
         with self._mutation(read_devices=True):
-            sources = self._capture(aliases)
+            sources = self._capture()
             form = self._make_form(
                 FormContext(sources.env.parameters, sources.env.devices)
             )
             if isinstance(form, FormFactoryFailure):
                 raise form.error
             current = self._state.input
-            form.seed_sources = self._form.seed_sources
-            form.seed_metadata = self._form.seed_metadata
-            form.template_seed_metadata = self._form.template_seed_metadata
             state = FormState(
                 FormInput(form.model, current.data, selections=current.selections)
             )
@@ -600,11 +427,10 @@ class TabFormResource:
             self._content = _FormContent(form, state)
             self._notify()
 
-    def reset(self, *, aliases: Mapping[str, str] | None = None) -> None:
+    def reset(self) -> None:
         """Read devices, then replace sources and input with fresh defaults.
 
-        On the owner thread, aliases optionally overrides bindings just for this
-        capture; it is not written to the global table. Device admission or reads
+        Call on the owner thread. Device admission or reads
         can raise FailedPreconditionError (device_busy or device_read_failed).
         Device, capture, factory and default failures preserve shape, input and
         sources. Device rejection also preserves an unavailable history resource's
@@ -614,7 +440,7 @@ class TabFormResource:
         """
         with self._mutation(read_devices=True):
             try:
-                sources = self._capture(aliases)
+                sources = self._capture()
                 form = self._make_form(
                     FormContext(sources.env.parameters, sources.env.devices)
                 )
@@ -735,7 +561,7 @@ class TabFormResources:
         tab_id: str,
         make_form: Callable[[FormContext], Form[C] | FormFactoryFailure],
         *,
-        capture: Callable[[Mapping[str, str] | None], TabFormSources],
+        capture: Callable[[], TabFormSources],
         initial: Mapping[str, JsonValue] | TabInput | None = None,
     ) -> TabFormResource:
         """Prepare one fixed capture and optional compatible restoration before registration.

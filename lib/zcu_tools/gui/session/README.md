@@ -40,7 +40,7 @@
 
 [`DocumentSetCapture`](parameters.py) 固定文件、來源錯誤及資產目錄，不凍結[波形樣本 bytes](../../resources/waveform_assets.md#資產與-recipe-約束)。它可讀裸 `$alias` 的名稱或有序名單；`$alias.path` 只接受單一名稱。不改用同名元件或 live 值。查 `component(path)` 載入並驗整個元件；普通 leaf 查詢只驗該欄。詳細驗證界線見 [Entry 的元件與定義](../../resources/entry/README.md#元件與定義)和 `DocumentSetCapture` docstring。Point、general 或 alias 讀取不因未用的 library 故障失敗。
 
-Library 條目的欄位只能經 slot 讀，例如 `$qubit.module.x180.gain`。Library key（`$qubit.pi_amp`）只用來指定條目，當參數讀時視為沒有這個參數。`has_library_key(path)` 從固定 library key 或 slot 查有無條目，不讀資產。缺 key、unset／dangling slot 或未綁 alias 回 False；其他來源錯照傳。`ModuleSlotError` 把 unset／dangling 與 provider failure 分開，Expression 不攔普通 `AttributeError`。Measure 的 [source binding](../app/measure/services/app_services.py) 允許 EMPTY 且覆寫省略或為空時回 `None`，非空覆寫仍走 `read_context()`。何時更新見 [Measure〈Sources and workflow〉](../app/measure/README.md#sources-and-workflow)。
+Library 條目的欄位只能經 slot 讀，例如 `$qubit.module.x180.gain`。Library key（`$qubit.pi_amp`）只用來指定條目，當參數讀時視為沒有這個參數。`has_library_key(path)` 從固定 library key 或 slot 查有無條目，不讀資產。缺 key、unset／dangling slot 或未綁 alias 回 False；其他來源錯照傳。`ModuleSlotError` 把 unset／dangling 與 provider failure 分開，Expression 不攔普通 `AttributeError`。Measure 的 [source binding](../app/measure/services/app_services.py) 在 EMPTY 時回 `None`，不呼叫 `read_context()`。何時更新見 [Measure〈Sources and workflow〉](../app/measure/README.md#sources-and-workflow)。
 
 ### Run capture
 
@@ -96,7 +96,7 @@ Session preferences 只供本程序預填。啟動腳本、資源移交與 Measu
 
 ### ContextService.read_context
 
-預設讀 global，僅明示目前 focus label 才讀 point。EMPTY 報 `FailedPreconditionError(no_context)`，不同 point 拒絕。回傳已安裝的 capture，可用 `aliases=` 單次覆寫具名列，不改已安裝的 authored links、版本或焦點。
+預設讀 global，僅明示目前 focus label 才讀 point。EMPTY 報 `FailedPreconditionError(no_context)`，不同 point 拒絕。回傳已安裝的 capture，不改版本或焦點。
 
 ### ContextService.read_target
 
@@ -120,7 +120,7 @@ Session preferences 只供本程序預填。啟動腳本、資源移交與 Measu
 
 [`DeviceService`](services/device.py) 透過 ports 使用 gate、background 和 progress。 [`DeviceSnapshot.info`](device_models.py) 是 cache 引用，不是深複製或新硬體讀值。Connect／disconnect 發 `DeviceOperationFinishedPayload`，setup 發 `DeviceSetupFinishedPayload`。`register_device(name, driver)` 先讀 info，再接管及發布；Run、同名 mutation 或 live 同名拒絕，不代 caller 關候選。Idle `MEMORY_ONLY` 可替換並保 remember。失敗的首次連線保留 `MEMORY_ONLY`、address 和 error，可改 address 再加。已記住的列不自動連線。
 
-新增儀器的 adapter 與 panel 在 `gui.session.devices` 同模組登錄，未知 type 不造 factory。 `user_connectable=False` 讓 Add 選單不列該 type，service 也拒絕手動新增該 type；已登錄列仍可按原 address Reconnect。FakeDevice 的 address identity 見 [ADR-0076](../../../../docs/adr/0076-device-activity-and-readback.md#fakedevice-的-address-身分)。`get_device_unit` 取 info 的 `value_unit`，不從 type 猜；strict binding 缺 info 報 `DeviceRegistrationError`。
+新增儀器的 adapter 與 panel 在 `gui.session.devices` 同模組登錄，未知 type 不造 factory。 `user_connectable=False` 讓 Add 選單不列該 type，service 也拒絕手動新增該 type；已登錄列仍可按原 address Reconnect。FakeDevice 的 address identity 見 [ADR-0076](../../../../docs/adr/0076-device-activity-and-readback.md#fakedevice-的-address-身分)。`get_device_unit` 取 info 的 `value_unit`，不從 type 猜；缺 info 時回 `none`。
 
 `poll_device_info(name)` 在背景盡力讀取。未連線、連線中、斷線中或未知 mutation 不讀；setup/ramp 可讀。回 owner 時若已不可讀或 driver 已換實例，丟掉結果；不替同一實例的並行讀取排序。接受讀值就清該列 error，即使 info 等值。整份 info 值有變才推進 device 版本並發 `DEVICE_CHANGED`，單次讀失敗保留快取。集合版本 `devices:__set__` 只隨成員增減，移除單一 device 不清同名前綴的其他版本。
 
@@ -147,7 +147,7 @@ Session preferences 只供本程序預填。啟動腳本、資源移交與 Measu
 | Context、Predictor | `SessionServices.context_control` 與 `predictor_control` 直接提供 service 本身；組裝以 `ContextControlPort`／`PredictorControlPort` 型別檢查結構相容，不靠純轉發 wrapper。 |
 | Entry、SoC、Device | `EntryControlFacet`、[`SocControlFacet`](soc_control.py)、`DeviceControlFacet` 各提供窄 port；SoC 有一個可替換的連線終局訂閱。Cached numeric 查詢不碰硬體。 |
 | Progress、Arb | [`ProgressControlFacet`](progress_control.py) 供 owner-keyed 查詢及訂閱；按 operation ID 查詢屬宿主。`ArbWaveformPort` 供資產和 preview。 |
-| 注入的機制 | [`ports`](ports.py) 定義 owner scheduler、互斥、background、driver registry、context 和 progress。Qt／headless 選擇見 [owner-loop execution](../README.md#owner-loop-execution-sessionadapters)。 |
+| 注入的機制 | [`ports`](ports.py) 定義 owner scheduler、互斥、background、driver registry、context 和 progress。投遞方式見 [owner-loop execution](../README.md#owner-loop-execution-sessionadapters)。 |
 | Library entry | [`ModuleEntryForm`](library_entry.py) 保留開啟時的 metadata，包含仍為原 family 的 inline 子 module。`metadata()` 回副本；`replace_metadata` 或 `set_metadata_key` 更新原稿；提交仍經完整 Spec 的 `LibraryChange`。摘要及彈窗見 [ModuleMetadataBlock](../widgets/README.md#module-metadata-block)。 |
 
 ### 獨立 predictor

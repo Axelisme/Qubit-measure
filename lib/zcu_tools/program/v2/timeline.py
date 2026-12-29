@@ -711,28 +711,6 @@ class TimelineProgramV2(MyProgramV2):
             )
         )
 
-    def advance_module(
-        self,
-        duration: float | QickParam,
-        *,
-        timeline: str | None,
-        tag: str | None = None,
-    ) -> None:
-        """Add an owner's already tProc-aligned rule-a duration in us to its end.
-
-        None selects default. Unlike arbitrary timeline_inc inputs, this value
-        is not ceiled again. tag names the resolved end via get_time_param.
-        """
-        self.append_macro(
-            TimelineAdvance(
-                self._timeline_book,
-                timeline if timeline is not None else "default",
-                duration,
-                tag=tag,
-                aligned=True,
-            )
-        )
-
     def timeline_inc(
         self,
         t: float | QickParam | str,

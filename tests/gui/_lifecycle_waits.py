@@ -4,27 +4,15 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from collections.abc import Callable, Generator
 from concurrent.futures import Future
 from contextlib import contextmanager
 from typing import TypeVar
 
 import pytest
-from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 
 _T = TypeVar("_T")
 logger = logging.getLogger(__name__)
-
-
-def manual_until(owner: ManualOwnerScheduler, completed: Callable[[], object]) -> None:
-    """Pump the arranged producer's owner callbacks, with a hang-only deadline."""
-    # Submitted work posts progress/terminal callbacks; queue arrival wakes pump_once.
-    deadline = time.monotonic() + 30
-    while not completed():
-        remaining = deadline - time.monotonic()
-        assert remaining > 0, "scheduled owner delivery did not complete"
-        assert owner.pump_once(block=True, timeout=remaining)
 
 
 @contextmanager

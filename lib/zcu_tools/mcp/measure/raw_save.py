@@ -2,13 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
-
-from pydantic import TypeAdapter, ValidationError
-
-from zcu_tools.mcp.measure.session import GuiConnection, GuiRpcError
 
 
 @dataclass(frozen=True)
@@ -67,56 +62,3 @@ class RawDataState:
 
     run_id: str | None
     saved: bool
-
-
-@dataclass(frozen=True)
-class RawSaveRequest:
-    """A fixed native source and caller-owned dispatch admission.
-
-    tab is the GUI locator. run_op is the opaque session Run handle whose data
-    must be saved. before_start is an optional nonblocking callback under the RPC
-    lock; it may reject by raising, but must not block or send RPCs.
-    """
-
-    tab: str
-    run_op: int
-    before_start: Callable[[], None] | None = None
-
-
-def save_raw_data(
-    connection: GuiConnection,
-    request: RawSaveRequest,
-    *,
-    observe: Callable[[SaveReport | None], None],
-) -> SaveReport:
-    """Save the fixed Run once and capture the complete synchronous report.
-
-    observe receives None immediately before an admitted dispatch, replacing
-    the previous attempt, then the validated report when it returns. It must
-    not block or send RPCs. request.before_start rejection propagates without
-    changing the previous capture. Native per-output failures stay in the
-    returned report; transport/admission failures propagate, and malformed
-    wire reports raise GuiRpcError(reason="incompatible_wire").
-    There is no Save handle, await, snapshot read, retry, reconnect or rollback.
-    Run operation handles retain their existing session-local meaning.
-    """
-
-    def admit() -> None:
-        if request.before_start is not None:
-            request.before_start()
-        observe(None)
-
-    reply = connection.send_gui_rpc(
-        "tab.save_data",
-        {"tab_id": request.tab},
-        run_operation_handle=request.run_op,
-        before_send=admit,
-    )
-    try:
-        report = TypeAdapter(SaveReport).validate_python(reply)
-    except ValidationError as error:
-        raise GuiRpcError(
-            "Invalid native Save report", reason="incompatible_wire"
-        ) from error
-    observe(report)
-    return report

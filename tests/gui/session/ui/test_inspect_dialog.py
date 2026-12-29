@@ -359,7 +359,7 @@ def test_child_waveform_key_stays_a_key_after_apply(session: _Session) -> None:
     assert isinstance(initial, PulseSpec)
     assert initial.waveform == WAVEFORM
     current = opened.state.input.data["waveform"]
-    assert current == {"kind": "ref", "name": WAVEFORM}
+    assert current == {"style": "ref", "name": WAVEFORM}
     options = module_form(PulseSpec).model.options(opened.env)[("waveform",)]
     selected = next(option for option in options if option.matches(current))
     assert selected.label == WAVEFORM

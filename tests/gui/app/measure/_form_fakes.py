@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from unittest.mock import MagicMock
 
 from zcu_tools.cfg_model import ConfigBase
@@ -14,19 +13,11 @@ from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.form import FormEnv
 from zcu_tools.gui.form_adapter import Form
 from zcu_tools.gui.session.types import SessionEnv
-from zcu_tools.resources.entry.alias_table import AliasTable
 
 
-def form_sources(
-    state: State, aliases: Mapping[str, str] | None = None
-) -> TabFormSources:
+def form_sources(state: State) -> TabFormSources:
     """Fix current native parameters/library, without I/O or device choices."""
     parameters = state.session_env.parameters
-    if parameters is not None:
-        table = AliasTable(parameters.aliases)
-        for alias, component in (aliases or {}).items():
-            table = table.with_override(alias, component)
-        parameters = parameters.bind_aliases(table.aliases)
     return TabFormSources(
         FormEnv(
             parameters=parameters,
@@ -49,7 +40,7 @@ def make_form[C: ConfigBase](form: Form[C], *, state: State) -> TabFormResource:
     """Prepare one form resource with owner-sequence fixed current sources."""
     resource = TabFormResource(
         lambda _ctx: form,
-        capture=lambda aliases: form_sources(state, aliases),
+        capture=lambda: form_sources(state),
         mutation_allowed=lambda: (
             not any(
                 state.get_tab(tab_id).cfg is resource and state.is_tab_busy(tab_id)

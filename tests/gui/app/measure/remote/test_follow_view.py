@@ -231,22 +231,6 @@ def test_run_forwards_without_editing_sources():
     )
 
 
-@pytest.mark.parametrize("target", ["", "   ", 1, []])
-def test_run_rejects_malformed_target_before_operation_or_view_changes(target):
-    adapter = MagicMock()
-    with pytest.raises(RemoteError) as caught:
-        h_tab_run_start(
-            adapter,
-            {
-                "tab_id": "t",
-                "aliases": {"qubit": target},
-            },
-        )
-    assert caught.value.reason == "invalid_aliases"
-    adapter.run_analyze_control.start_run.assert_not_called()
-    adapter.render_view.select_tab_pane.assert_not_called()
-
-
 def test_failed_view_selection_does_not_start_an_operation():
     adapter = MagicMock()
     failure = ValueError("unavailable pane")

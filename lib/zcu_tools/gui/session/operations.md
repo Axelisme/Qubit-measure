@@ -20,7 +20,7 @@
 
 ## Same-operation continuation
 
-Producer 交付後可用 `continue_operation` 繼續原 operation。重用 token、origin 和 settle closure，不新增 handle、lease 或 progress。Owner 保證 producer 互斥及 closure 歸屬。同步 submit 失敗仍由原 owner 重試或終結。 [Qt 與 headless 投遞](../README.md#owner-loop-execution-sessionadapters)說明 adapter 如何交回終局。
+Producer 交付後可用 `continue_operation` 繼續原 operation。重用 token、origin 和 settle closure，不新增 handle、lease 或 progress。Owner 保證 producer 互斥及 closure 歸屬。同步 submit 失敗仍由原 owner 重試或終結。 [Owner 投遞](../README.md#owner-loop-execution-sessionadapters)說明 adapter 如何交回終局。
 
 ## Shutdown
 

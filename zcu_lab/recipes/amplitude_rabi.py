@@ -14,7 +14,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
     report_number,
 )
@@ -26,7 +25,6 @@ class AmplitudeRabiInputs(RecipeInputs):
     """Inputs for amplitude rabi; all units and null policies are declared per
     field."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
@@ -110,7 +108,6 @@ async def amplitude_rabi(
     """
     tab = session.open_tab(
         "twotone/rabi/amp_rabi",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.select("reset", inputs.use_reset)

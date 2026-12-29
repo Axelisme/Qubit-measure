@@ -1,11 +1,12 @@
-"""Representation commands respect the enclosing handwritten model's branches."""
+"""Handwritten sweep fields keep their authored forms and offer only declared ones."""
 
 from typing import Annotated
 
 import pytest
 from pydantic import Field
 from zcu_tools.gui.form import (
-    FormCommandError,
+    Display,
+    FormConversionError,
     FormEnv,
     FormErrors,
     FormInput,
@@ -13,6 +14,7 @@ from zcu_tools.gui.form import (
     FormState,
 )
 from zcu_tools.gui.form_adapter import CenterSpan, LinRange, SweepInput
+from zcu_tools.gui.form_adapter.sweep import sweep_converter
 
 
 class RequiredSweepForm(FormModel):
@@ -91,67 +93,39 @@ def test_sweep_authored_partial_input_requires_missing_coordinates(raw, missing)
     assert result.messages == {("sweep", name): "Field required" for name in missing}
 
 
-def test_required_sweep_coordinates_can_roundtrip_through_commands():
-    env = FormEnv()
-    state = FormState(RequiredSweepForm.default_input(env))
-    state.write({("sweep",): {"kind": "linrange", "start": 2, "stop": 4, "n": 3}}, env)
-    state.run_command(("sweep",), "to_center", env)
-    centered = state.result(env)
-    assert not isinstance(centered, FormErrors)
-    assert (centered.sweep.start, centered.sweep.stop, centered.sweep.n) == (2, 4, 3)
-    state.run_command(("sweep",), "to_range", env)
-    assert state.input.data == {
-        "sweep": {"kind": "linrange", "start": 2, "stop": 4, "n": 3}
-    }
-    result = state.result(env)
-    assert not isinstance(result, FormErrors)
-
-
 class FixedSweepForm(FormModel):
     sweep: LinRange = Field(default_factory=lambda: LinRange(start=0, stop=1, n=3))
 
 
 class CoordinateSweepForm(FormModel):
-    sweep: Annotated[LinRange | CenterSpan, Field(discriminator="kind")] = Field(
-        default_factory=lambda: LinRange(start=0, stop=1, n=3)
-    )
+    sweep: Annotated[
+        LinRange | CenterSpan,
+        Field(discriminator="kind"),
+        Display(selector="menu"),
+        sweep_converter((LinRange, CenterSpan)),
+    ] = Field(default_factory=lambda: LinRange(start=0, stop=1, n=3))
 
 
-@pytest.mark.parametrize("command", ["to_center", "to_step"])
-def test_single_branch_sweep_does_not_offer_or_install_other_kinds(command):
+def test_only_declared_sweep_forms_are_offered():
     env = FormEnv()
-    state = FormState(FixedSweepForm.default_input(env))
-    before = state.input.to_json()
-    description = state.describe(("sweep",), env).target
-    assert description is not None
-    assert description.commands == (), "A fixed LinRange cannot accept another kind"
-    with pytest.raises(FormCommandError):
-        state.run_command(("sweep",), command, env)
-    assert state.input.to_json() == before
-
-
-def test_coordinate_only_union_does_not_offer_sampling_conversion():
-    env = FormEnv()
+    fixed = FormState(FixedSweepForm.default_input(env))
+    description = fixed.describe(("sweep",), env).target
+    assert description is not None and description.options is None
     state = FormState(CoordinateSweepForm.default_input(env))
     description = state.describe(("sweep",), env).target
-    assert description is not None
-    assert [command.name for command in description.commands] == ["to_center"]
-    before = state.input.to_json()
-    with pytest.raises(FormCommandError):
-        state.run_command(("sweep",), "to_step", env)
-    assert state.input.to_json() == before
-    state.run_command(("sweep",), "to_center", env)
-    assert [child.name for child in state.describe(("sweep",), env).children] == [
-        "center",
-        "span",
-        "n",
+    assert description is not None and description.options is not None
+    assert [option.label for option in description.options] == [
+        "Start / Stop / Expts",
+        "Center / Span / Expts",
     ]
+    before = state.input
+    with pytest.raises(FormConversionError):
+        state.select(("sweep",), {"kind": "linrange_step"}, env)
+    assert state.input.same_as(before)
+    state.select(("sweep",), {"kind": "center"}, env)
     assert state.input.data["sweep"] == {
         "kind": "center",
         "center": 0.5,
         "span": 1.0,
         "n": 3,
     }
-    state.run_command(("sweep",), "to_range", env)
-    assert not isinstance(state.result(env), FormErrors)
-    assert state.input.to_json() == before

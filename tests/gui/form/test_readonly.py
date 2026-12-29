@@ -1,5 +1,6 @@
 """Readonly declarations guard ordinary Form mutations, not saved-input restore."""
 
+from collections.abc import Mapping
 from typing import Annotated, Literal
 
 import pytest
@@ -13,24 +14,22 @@ from zcu_tools.gui.form import (
     FormInput,
     FormInputRejected,
     FormModel,
+    FormPath,
     FormState,
-    InputCommand,
+    Option,
+    OptionCommand,
 )
 
 
-def rename(
+def change_mode(
     _snapshot: FormCommandSnapshot, _context: FormCommandContext
 ) -> FormCommandResult:
-    """Attempt a new name through the ordinary command seam."""
-    return FormCommandResult(None, None, "changed")
+    """Attempt another mode through the ordinary command seam."""
+    return FormCommandResult(None, None, "b")
 
 
 class Tone(BaseModel):
-    name: Annotated[
-        str,
-        Display(readonly=True),
-        InputCommand("rename", "Rename", (), rename),
-    ]
+    name: Annotated[str, Display(readonly=True)]
     gain: float = 1
 
 
@@ -38,6 +37,12 @@ class ReadonlyForm(FormModel):
     tones: list[Tone]
     mode: Annotated[Literal["a", "b"], Display(readonly=True)] = "a"
     editable: int = 0
+
+    @classmethod
+    def options(cls, _env: FormEnv, /) -> Mapping[FormPath, tuple[Option, ...]]:
+        """Offer both modes, with an action on the current one."""
+        action = OptionCommand("change", "Change", change_mode)
+        return {("mode",): (Option("a", "a", commands=(action,)), Option("b", "b"))}
 
 
 @pytest.fixture
@@ -111,7 +116,7 @@ def mutate_readonly(state: FormState[ReadonlyForm], operation: str) -> None:
         candidate["mode"] = "b"
         state.install_input(FormInput(ReadonlyForm, candidate))
     elif operation == "command":
-        state.run_command(("tones", 0, "name"), "rename", env)
+        state.run_command(("mode",), "change", env)
     else:
         state.select(("mode",), "b", env)
 

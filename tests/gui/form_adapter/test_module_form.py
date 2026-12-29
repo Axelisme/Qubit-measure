@@ -33,7 +33,6 @@ from zcu_tools.gui.form import (
     FormState,
     FormWritePath,
 )
-from zcu_tools.gui.form_adapter import ModuleInline
 from zcu_tools.gui.session.context_types import (
     ContextSourceFault,
     ContextSourceUnavailableError,
@@ -114,7 +113,7 @@ def test_captured_waveform_key_is_a_unique_valid_option_and_stays_a_key() -> Non
     options = form.model.options(env).get(("waveform",), ())
     matching = [option for option in options if option.matches(current)]
     assert [option.label for option in matching] == ["Q.flat"]
-    assert matching[0].value == current == {"kind": "ref", "name": "Q.flat"}
+    assert matching[0].value == current == {"style": "ref", "name": "Q.flat"}
     target = state.describe(("waveform",), env).target
     assert target is not None and target.options is not None
     assert target.selected is not None
@@ -164,10 +163,7 @@ def test_waveform_key_command_copies_once_and_disconnects_from_later_sources() -
 
     state.run_command(("waveform",), "to_inline", env)
 
-    assert state.input.data["waveform"] == {
-        "kind": "inline",
-        "module": {"style": "const", "length": 0.1},
-    }
+    assert state.input.data["waveform"] == {"style": "const", "length": 0.1}
     assert notifications == ["changed"]
     assert env.library is not None
     assert env.library.waveform_spec("Q.flat").model_dump() == {
@@ -224,49 +220,49 @@ def test_waveform_command_source_failure_keeps_input_and_emits_nothing() -> None
                 "waveform": "$unknown.waveform",
             },
             "waveform",
-            {"kind": "ref", "name": "$unknown.waveform"},
+            {"style": "ref", "name": "$unknown.waveform"},
         ),
         (
             PulseResetSpec,
             {"pulse_cfg": "unknown.pulse"},
             "pulse_cfg",
-            {"kind": "ref", "name": "unknown.pulse"},
+            {"type": "ref", "name": "unknown.pulse"},
         ),
         (
             TwoPulseResetSpec,
             {"pulse1_cfg": "one", "pulse2_cfg": "two"},
             "pulse1_cfg",
-            {"kind": "ref", "name": "one"},
+            {"type": "ref", "name": "one"},
         ),
         (
             TwoPulseResetSpec,
             {"pulse1_cfg": "one", "pulse2_cfg": "two"},
             "pulse2_cfg",
-            {"kind": "ref", "name": "two"},
+            {"type": "ref", "name": "two"},
         ),
         (
             BathResetSpec,
             {"cavity_tone_cfg": "cavity", "qubit_tone_cfg": "qubit", "pi2_cfg": "pi2"},
             "cavity_tone_cfg",
-            {"kind": "ref", "name": "cavity"},
+            {"type": "ref", "name": "cavity"},
         ),
         (
             BathResetSpec,
             {"cavity_tone_cfg": "cavity", "qubit_tone_cfg": "qubit", "pi2_cfg": "pi2"},
             "qubit_tone_cfg",
-            {"kind": "ref", "name": "qubit"},
+            {"type": "ref", "name": "qubit"},
         ),
         (
             BathResetSpec,
             {"cavity_tone_cfg": "cavity", "qubit_tone_cfg": "qubit", "pi2_cfg": "pi2"},
             "pi2_cfg",
-            {"kind": "ref", "name": "pi2"},
+            {"type": "ref", "name": "pi2"},
         ),
         (
             FlatTopWaveformSpec,
             {"length": 1.0, "raise_waveform": "ramp"},
             "raise_waveform",
-            {"kind": "ref", "name": "ramp"},
+            {"style": "ref", "name": "ramp"},
         ),
         (
             PulseSpec,
@@ -283,12 +279,9 @@ def test_waveform_command_source_failure_keeps_input_and_emits_nothing() -> None
             },
             "waveform",
             {
-                "kind": "inline",
-                "module": {
-                    "style": "flat_top",
-                    "length": 1.0,
-                    "raise_waveform": {"kind": "ref", "name": "ramp"},
-                },
+                "style": "flat_top",
+                "length": 1.0,
+                "raise_waveform": {"style": "ref", "name": "ramp"},
             },
         ),
         (
@@ -331,10 +324,8 @@ def test_tagged_spec_projection_round_trips_without_sources(
     state = FormState(form.input_from_spec(spec, env))
     child = state.input.data[field]
     if expected is None:
-        child = expect_object(child)
-        assert child.get("kind") == "inline"
-        assert expect_object(child["module"])["waveform"] == {
-            "kind": "ref",
+        assert expect_object(child)["waveform"] == {
+            "style": "ref",
             "name": "flat",
         }
     else:
@@ -349,9 +340,9 @@ def test_tagged_waveform_name_is_key_only_in_description_result_defaults_and_res
     env = FormEnv()
     spec = PulseSpec(ch=0, nqz=1, freq=100.0, gain=0.25, waveform="$missing.value")
     state = FormState(form.input_from_spec(spec, env))
-    assert state.input.data["waveform"] == {"kind": "ref", "name": "$missing.value"}
+    assert state.input.data["waveform"] == {"style": "ref", "name": "$missing.value"}
     assert result_spec(form, state, env).waveform == "$missing.value"
-    state.write({("waveform",): {"kind": "ref", "name": {"expr": "1 / 0"}}}, env)
+    state.write({("waveform",): {"style": "ref", "name": {"expr": "1 / 0"}}}, env)
     assert expect_object(state.input.data["waveform"])["name"] == {"expr": "1 / 0"}
     errors = state.result(env)
     assert isinstance(errors, FormErrors)
@@ -392,7 +383,7 @@ def test_flat_readout_edits_generator_and_adc_without_expanding_waveform_key() -
             ("gain",): 0.3,
             ("ro_length",): 1.5,
             ("trig_offset",): 0.2,
-            ("waveform",): {"kind": "ref", "name": "Q.ramp"},
+            ("waveform",): {"style": "ref", "name": "Q.ramp"},
         },
         env,
     )
@@ -421,7 +412,7 @@ def test_spec_form_evaluates_input_and_keeps_child_library_key() -> None:
     batch: dict[FormWritePath, JsonValue] = {
         **PULSE_LEAVES,
         ("gain",): {"expr": "0.5 / 2"},
-        ("waveform",): {"kind": "ref", "name": "Q.flat"},
+        ("waveform",): {"style": "ref", "name": "Q.flat"},
     }
     state.write(batch, env)
 
@@ -441,7 +432,7 @@ def test_module_metadata_cannot_be_written_in_a_generated_spec_form() -> None:
         state.write({("metadata",): {"note": "new"}}, env)
     batch: dict[FormWritePath, JsonValue] = {
         **PULSE_LEAVES,
-        ("waveform",): {"kind": "ref", "name": "Q.flat"},
+        ("waveform",): {"style": "ref", "name": "Q.flat"},
     }
     state.write(batch, env)
     cfg = result_spec(form, state, env)
@@ -532,7 +523,7 @@ def test_input_from_spec_rejects_another_spec_type_or_core_form() -> None:
         form_adapter.Form(SyntheticCfg, {}).input_from_spec(SyntheticCfg(), env)
 
 
-class HostInline(ModuleInline):
+class Host(FormModel):
     """A host offers its own channel choices for the nested generated Spec."""
 
     @classmethod
@@ -540,28 +531,33 @@ class HostInline(ModuleInline):
         cls, env: FormEnv
     ) -> Mapping[tuple[str | int, ...], tuple[JsonValue, ...]]:
         del env
-        return {("module", "ch"): (2, 3)}
+        return {("pulse", "ch"): (2, 3)}
 
 
-def test_generated_model_nests_in_module_inline_with_host_choices() -> None:
+def test_generated_model_nests_in_a_host_with_its_own_choices() -> None:
     form = form_adapter.module_form(PulseSpec)
-    host = create_model("PulseInline", __base__=HostInline, module=(form.model, ...))
+    host = create_model("PulseHost", __base__=Host, pulse=(form.model, ...))
     env = FormEnv()
     state = FormState(host.default_input(env))
     batch: dict[FormWritePath, JsonValue] = {
-        ("module", *path): value for path, value in PULSE_LEAVES.items()
+        ("pulse", *path): value for path, value in PULSE_LEAVES.items()
     }
-    batch |= {("module", "ch"): 7, ("module", "waveform"): {"kind": "ref", "name": "w"}}
+    batch |= {
+        ("pulse", "ch"): 7,
+        ("pulse", "waveform"): {"style": "ref", "name": "w"},
+    }
 
     state.write(batch, env)
     rejected = state.result(env)
-    state.write({("module", "ch"): 3}, env)
+    state.write({("pulse", "ch"): 3}, env)
     accepted = state.result(env)
 
     assert isinstance(rejected, FormErrors)
-    assert set(rejected.messages) == {("module", "ch")}
-    assert isinstance(accepted, HostInline) and isinstance(accepted.module, FormModel)
-    cfg = form.to_cfg(accepted.module, env)
+    assert set(rejected.messages) == {("pulse", "ch")}
+    assert isinstance(accepted, Host)
+    pulse = dict(accepted)["pulse"]
+    assert isinstance(pulse, FormModel)
+    cfg = form.to_cfg(pulse, env)
     assert isinstance(cfg, PulseSpec) and cfg.ch == 3 and cfg.waveform == "w"
 
 
@@ -782,20 +778,17 @@ def test_template_input_nested_kind_reselection_uses_authored_defaults(
         value = next(item.value for item in options if item.label == f"Inline: {kind}")
         state.select((child,), value, env)
 
-    assert expect_object(expect_object(state.input.data[child])["module"])[
-        "length"
-    ] == ({"expr": "2 * .2"} if template_id == "pulse" else length)
-    state.write({(child, "module", "length"): 1.7}, env)
+    assert expect_object(expect_object(state.input.data[child]))["length"] == (
+        {"expr": "2 * .2"} if template_id == "pulse" else length
+    )
+    state.write({(child, "length"): 1.7}, env)
     choose(other_kind)
     assert expect_object(state.input.data[child]) == {
-        "kind": "inline",
-        "module": {"style": other_kind, "length": 1.7},
+        "style": other_kind,
+        "length": 1.7,
     }
     choose(authored_kind)
-    assert (
-        expect_object(expect_object(state.input.data[child])["module"]).get("length")
-        == 1.7
-    )
+    assert expect_object(expect_object(state.input.data[child])).get("length") == 1.7
 
 
 def test_template_input_models_isolate_defaults_and_recomputation(
@@ -837,7 +830,7 @@ def test_template_input_slot_keeps_bound_key(
     env = creation_env()
     input = form.template_input(Template("reset"), creation_templates, env)
     cfg = result_spec(form, FormState(input), env)
-    assert input.data["pulse_cfg"] == {"kind": "ref", "name": "Q.probe"}
+    assert input.data["pulse_cfg"] == {"type": "ref", "name": "Q.probe"}
     assert cfg.pulse_cfg == "Q.probe"
 
 

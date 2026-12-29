@@ -10,7 +10,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     Overrides,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
 )
 from zcu_tools.mcp.measure.recipe_contracts import (
@@ -36,7 +35,6 @@ class MuxOnetoneFluxLocalInputs(MuxOnetoneFluxInputs):
     flux_n is shared by zipped local lines, not a Cartesian product.
     """
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     flux_sweeps: list[ToneRangeInputs] | None | Keep = Field(
@@ -66,7 +64,6 @@ async def mux_onetone_flux_local(
     """
     tab = session.open_tab(
         "mux/onetone_flux_local",
-        target={"mux": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.set("participants", inputs.participants)

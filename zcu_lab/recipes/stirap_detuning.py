@@ -9,7 +9,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
     report_number,
 )
@@ -23,7 +22,6 @@ from zcu_lab.v2.twotone.stirap.detuning.core import (
 class StirapDetuningInputs(RecipeInputs):
     """Measured carriers, Cartesian MHz offsets and independent envelope references."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     pump_start_mhz: float | None | Keep = Field(
@@ -160,7 +158,6 @@ async def stirap_detuning(
     """
     tab = session.open_tab(
         "twotone/stirap/detuning",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.select("readout", inputs.readout_ref)

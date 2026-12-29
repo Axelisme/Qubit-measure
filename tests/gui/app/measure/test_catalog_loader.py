@@ -118,14 +118,14 @@ def register_all(registry):
             application.registry.replace_from(candidate)
             tab_id = application.ctrl.tab_control.new_tab("demo")
             resource = application.ctrl.cfg_resources.lookup(tab_id)
-            assert resource.read_module(("probe",)).value["gain"] == 0.25
+            assert resource.read_recipe_field(("probe", "gain")).value == 0.25
             current.replace_from(candidate)
             second = loader.load(loader.prepare())
             assert second is not candidate
             assert second.templates == current.templates
             application.registry.replace_from(second)
             resource.reset()
-            assert resource.read_module(("probe",)).value["gain"] == 0.25
+            assert resource.read_recipe_field(("probe", "gain")).value == 0.25
         finally:
             application.stop()
             for tab_id in tuple(application.ctrl.tab_control.list_tab_ids()):

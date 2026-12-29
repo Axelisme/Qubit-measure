@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PyQt6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
-from PyQt6.QtGui import QContextMenuEvent
+from PyQt6.QtGui import QContextMenuEvent, QKeySequence
 from PyQt6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (
 )
 from zcu_tools.gui.lifetime import LifetimeScope
 
+from .._observations import MenuActionObservation
 from . import observing
 from .input import key_click, mouse_click
 from .selection import is_live_widget, on_screen, unique
@@ -84,46 +85,70 @@ def visit_menu(open_menu: Callable[[], None], visit: Callable[[], None]) -> None
         raise errors[0]
 
 
+def popup_actions() -> tuple[MenuActionObservation, ...]:
+    """Snapshot the active popup's visible entries in order; no popup raises."""
+    menu = QApplication.activePopupWidget()
+    if not isinstance(menu, QMenu):
+        raise LookupError("No visible popup menu")
+    return tuple(
+        MenuActionObservation(
+            a.text(),
+            a.isEnabled(),
+            a.isChecked(),
+            a.objectName(),
+            a.shortcut().toString(QKeySequence.SequenceFormat.NativeText),
+        )
+        for a in menu.actions()
+        if a.isVisible() and not menu.actionGeometry(a).isEmpty()
+    )
+
+
+def context_actions(
+    target: QWidget, point: QPoint, evidence: Path | None
+) -> tuple[MenuActionObservation, ...]:
+    """Open target's context menu at point, snapshot its entries and close it."""
+    entries: tuple[MenuActionObservation, ...] = ()
+
+    def observe() -> None:
+        nonlocal entries
+        entries = popup_actions()
+        _capture_popup(evidence)
+        dismiss_menus()
+
+    visit_menu(lambda: _open_context_menu(target, point), observe)
+    return entries
+
+
 def invoke_context_action(
     target: QWidget, point: QPoint, action: str, evidence: Path | None
 ) -> None:
     """Deliver a context-menu choice at a guarded target; unwind before raising."""
-    errors: list[Exception] = []
 
     def choose() -> None:
-        try:
-            if evidence is not None:
-                menu = QApplication.activePopupWidget()
-                if not isinstance(menu, QMenu):
-                    raise LookupError("No visible context menu")
-                observing.screenshot(menu, evidence)
-            select_menu_path((action,))
-        except (LookupError, RuntimeError, ValueError, TypeError) as error:
-            errors.append(error)
-            dismiss_menus()
+        _capture_popup(evidence)
+        select_menu_path((action,))
 
-    def timed_out() -> None:
-        errors.append(TimeoutError("Context menu delivery did not finish"))
-        dismiss_menus()
+    visit_menu(lambda: _open_context_menu(target, point), choose)
 
-    watchdog = QTimer()
-    watchdog.setSingleShot(True)
-    watchdog.timeout.connect(timed_out)
-    watchdog.start(30_000)
-    QTimer.singleShot(0, choose)
-    try:
-        QApplication.sendEvent(
-            target,
-            QContextMenuEvent(
-                QContextMenuEvent.Reason.Mouse, point, target.mapToGlobal(point)
-            ),
-        )
-        QApplication.processEvents()
-    finally:
-        watchdog.stop()
-        dismiss_menus()
-    if errors:
-        raise errors[0]
+
+def _capture_popup(evidence: Path | None) -> None:
+    if evidence is None:
+        return
+    menu = QApplication.activePopupWidget()
+    if not isinstance(menu, QMenu):
+        raise LookupError("No visible context menu")
+    observing.screenshot(menu, evidence)
+
+
+def _open_context_menu(target: QWidget, point: QPoint) -> None:
+    QApplication.sendEvent(
+        target,
+        QContextMenuEvent(
+            QContextMenuEvent.Reason.Mouse, point, target.mapToGlobal(point)
+        ),
+    )
+    QApplication.processEvents()
+    dismiss_menus()
 
 
 def deliver_file_choice(

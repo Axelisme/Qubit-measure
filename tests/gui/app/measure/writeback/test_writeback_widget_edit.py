@@ -799,7 +799,7 @@ def test_host_apply_presents_expected_busy_error_without_losing_draft(module_hos
 def test_controller_apply_propagates_unexpected_storage_error(module_host):
     ctrl, _window, _widget, tab_id, pane, presenter = module_host
     context = ctrl.context_control
-    storage = context.capture_storage(capture_focus(context))
+    storage = capture_focus(context).capture_storage()
     ledger = storage.result_path / "records" / "ledger.jsonl"
     backup = ledger.with_suffix(".saved")
     if ledger.exists():

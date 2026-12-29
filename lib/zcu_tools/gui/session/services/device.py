@@ -30,7 +30,7 @@ from zcu_tools.gui.session.device_models import (
     DisconnectDeviceRequest,
     SetupDeviceRequest,
 )
-from zcu_tools.gui.session.devices import device_adapters, get_device_adapter
+from zcu_tools.gui.session.devices import get_device_adapter
 from zcu_tools.gui.session.events import (
     DeviceChangedPayload,
     DeviceOperationFinishedPayload,
@@ -814,22 +814,9 @@ class DeviceService:
             for snapshot in self.list_device_snapshots()
         ]
 
-    def list_device_names(self) -> list[str]:
-        return [
-            snapshot.name
-            for snapshot in self.list_device_snapshots()
-            if snapshot.status is DeviceStatus.CONNECTED
-        ]
-
     def is_memory_device(self, name: str) -> bool:
         dev = self._state.get_device(name)
         return dev is not None and dev.is_memory_only()
-
-    def get_memory_device_address(self, name: str) -> str | None:
-        dev = self._state.get_device(name)
-        if dev is None or not dev.is_memory_only():
-            return None
-        return dev.address
 
     def get_device_unit(self, name: str) -> str:
         """Read cached flux Info.value_unit for a UI label, without hardware I/O.
@@ -844,33 +831,6 @@ class DeviceService:
         if adapter is None:
             return "none"
         return adapter.bias_unit(dev.info) or "none"
-
-    def get_device_unit_strict(self, name: str) -> str:
-        """Read a cached flux unit for context binding, without hardware I/O.
-
-        The registered type's adapter must declare bias_source and the cached
-        Info must provide a validated bias unit. Otherwise DeviceRegistrationError
-        names the device. Missing Info never selects a unit from type;
-        connection/cache state is unchanged.
-        """
-        dev = self._state.get_device(name)
-        if dev is None:
-            raise DeviceRegistrationError(f"No such device: {name!r}")
-        adapter = get_device_adapter(dev.type_name)
-        if adapter is None or not adapter.capabilities.bias_source:
-            supported = sorted(
-                known.driver_cls.__name__
-                for known in device_adapters()
-                if known.capabilities.bias_source
-            )
-            raise DeviceRegistrationError(
-                f"Device {name!r} of type {dev.type_name!r} cannot bind a "
-                f"flux context (supported: {supported})"
-            )
-        unit = self.get_device_unit(name)
-        if unit == "none":
-            raise DeviceRegistrationError(f"Device {name!r} has no cached flux Info")
-        return unit
 
     def get_cached_device_value(self, name: str) -> float | None:
         """Return the cached numeric predictor/flux value for a live device.

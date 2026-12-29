@@ -14,7 +14,7 @@ from zcu_tools.gui.app.measure.adapter import (
 from zcu_tools.gui.app.measure.catalog import ExperimentAccess
 from zcu_tools.gui.app.measure.registry import RegisteredAdapter
 from zcu_tools.gui.expected_error import FailedPreconditionError
-from zcu_tools.gui.session.types import DocumentSetCapture
+from zcu_tools.gui.session.types import DocumentSetCapture, SessionEnv
 from zcu_tools.resources.entry import StorageBinding
 
 from .tab_form import AcceptedFormConfig
@@ -61,6 +61,35 @@ class GuardError(FailedPreconditionError):
     so a remote client can decide the next action without parsing the human
     ``message``. Empty when unset.
     """
+
+
+def require_active_context(context: SessionEnv, operation: str) -> None:
+    """Raise GuardError(no_active_context) unless an entry or point is open.
+
+    operation completes the message "Cannot <operation> without an active ...".
+    """
+    if not context.is_active():
+        raise GuardError(
+            f"Cannot {operation} without an active file-backed context "
+            f"(current readiness: {context.readiness.value}).",
+            reason_code="no_active_context",
+        )
+
+
+def capture_run_source(
+    parameters: DocumentSetCapture,
+) -> tuple[StorageBinding, RunSnapshot]:
+    """Read where a tab's fixed capture saves, and what its Run records about it.
+
+    Both come from the capture, never from the current selection or live
+    aliases. Alias, source and missing-storage errors propagate.
+    """
+    storage = parameters.capture_storage()
+    return storage, RunSnapshot(
+        entry_name=storage.entry_name,
+        point=storage.point,
+        roles=parameters.alias_names(),
+    )
 
 
 @dataclass(frozen=True)
@@ -198,7 +227,7 @@ class GuardService:
 
     def _run_blocker(self, tab_id: str) -> AdmissionDecision | None:
         try:
-            self._require_active_context("run")
+            require_active_context(self._state.session_env, "run")
         except GuardError as exc:
             return AdmissionDecision(False, exc.reason_code, str(exc))
         tab = self._state.get_tab(tab_id)
@@ -228,15 +257,6 @@ class GuardService:
         decision = self.admit(tab_id, action)
         if not decision.allowed:
             raise GuardError(decision.message, reason_code=decision.reason or "")
-
-    def _require_active_context(self, operation: str) -> None:
-        context = self._state.session_env
-        if not context.is_active():
-            raise GuardError(
-                f"Cannot {operation} without an active file-backed context "
-                f"(current readiness: {context.readiness.value}).",
-                reason_code="no_active_context",
-            )
 
     def capture_run_inputs(
         self,
@@ -272,12 +292,7 @@ class GuardService:
         storage = None
         experiment_tag = tab.adapter.experiment_tag
         if parameters is not None and parameters.storage is not None:
-            storage = parameters.capture_storage()
-            snapshot = RunSnapshot(
-                entry_name=storage.entry_name,
-                point=storage.point,
-                roles=parameters.alias_names(),
-            )
+            storage, snapshot = capture_run_source(parameters)
         logger.debug("capture_run_inputs: tab_id=%r", tab_id)
         return RunInputs(
             tab_id=tab_id,

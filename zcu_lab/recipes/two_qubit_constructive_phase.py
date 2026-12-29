@@ -15,17 +15,13 @@ from zcu_tools.mcp.measure.recipe_api import (
     report_number,
 )
 
-from zcu_lab.recipes.two_qubit_helpers import TwoQubitTarget, apply_selected_writeback
+from zcu_lab.recipes.two_qubit_helpers import apply_selected_writeback
 from zcu_lab.v2.two_qubit.constructive_phase.core import ConstructivePhaseAnalysis
 
 
 class ConstructivePhaseInputs(RecipeInputs):
-    """Four-role target and phase/duration sweep inputs. Overrides apply last."""
+    """Phase/duration sweep inputs. Overrides apply last."""
 
-    target: TwoQubitTarget | None = Field(
-        default=None,
-        description="Position bindings for this Reset. Omitted or null positions keep the current aliases.",
-    )
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     target_state: Literal["gg", "ge", "eg", "ee"] | None | Keep = Field(
@@ -93,7 +89,6 @@ async def two_qubit_constructive_phase(
     """
     tab = session.open_tab(
         "two_qubit/constructive_phase",
-        target=inputs.target.aliases() if inputs.target is not None else None,
         reuse=inputs.reuse_tab_id,
     )
     tab.set("target_state", inputs.target_state)

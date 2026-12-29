@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import partial
+
 import pytest
 from zcu_tools.cfg_model import ArbWaveformCfg, CZGateSpec, PulseSpec
 from zcu_tools.gui.app.measure.writeback import (
@@ -386,10 +388,18 @@ def test_parameter_draft_installs_boolean_over_number(session):
     )
     draft.apply()
 
-    assert draft.edit_item_draft("param-1", [LogicalEdit((), True)]) == (True, None)
+    changes = []
+    edit = partial(
+        draft.edit_item_draft,
+        "param-1",
+        [LogicalEdit((), True)],
+        on_change=lambda: changes.append(draft.get_all_applied()),
+    )
+    assert edit() == (True, None)
     assert draft.preview_values()["param-1"].proposed is True
     assert draft.get_all_applied() == {"param-1": False}
-    assert draft.edit_item_draft("param-1", [LogicalEdit((), True)]) == (False, None)
+    assert edit() == (False, None)
+    assert changes == [{"param-1": False}]
 
 
 def test_context_free_module_draft_is_listed_but_not_editable(session):
@@ -454,13 +464,13 @@ def test_arb_names_are_captured_when_the_draft_is_created(session):
         experiment_name="test/writeback",
     )
     names[:] = ["second"]
-    draft.edit("ml-1", edits={("waveform", "module", "data"): "other"})
+    draft.edit("ml-1", edits={("waveform", "data"): "other"})
     proposed = draft.preview_values()["ml-1"].proposed
     assert isinstance(proposed, dict) and proposed["waveform"]["data"] == "other"
-    draft.edit("ml-1", edits={("waveform", "module", "data"): "second"})
+    draft.edit("ml-1", edits={("waveform", "data"): "second"})
     with pytest.raises(LibraryEntryInvalid) as error:
         draft.preview_values()
-    assert set(error.value.errors.messages) == {("waveform", "module", "data")}
+    assert set(error.value.errors.messages) == {("waveform", "data")}
 
 
 def test_ordered_write_rejects_invalid_module_before_context_apply(session):

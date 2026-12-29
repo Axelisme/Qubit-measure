@@ -6,11 +6,7 @@ from zcu_tools.cfg_model import Hidden, Slot, Template
 from zcu_tools.gui.form_adapter import Form, FormContext
 
 from zcu_lab.v2.support.measure.ctx_helpers import source, t1_initial_time
-from zcu_lab.v2.support.measure.readout_ranges import (
-    freq_sweep_range,
-    gain_sweep_range,
-    readout_fallback_seed_metadata,
-)
+from zcu_lab.v2.support.measure.readout_ranges import freq_sweep_range, gain_sweep_range
 from zcu_lab.v2.twotone.ro_optimize.freq_gain.core import FreqGainCfg
 
 
@@ -27,7 +23,6 @@ def make_form(ctx: FormContext) -> Form[FreqGainCfg]:
     readout = replace(
         readout, set={**readout.set, "freq": Hidden(0.0), "gain": Hidden(0.0)}
     )
-    gain = gain_sweep_range(ctx, fallback=(0.0, 1.0))
     return Form(
         FreqGainCfg,
         tree={
@@ -39,9 +34,9 @@ def make_form(ctx: FormContext) -> Form[FreqGainCfg]:
             ),
             "readout": readout,
             "freq": freq_sweep_range(ctx),
-            "gain": gain,
+            "gain": gain_sweep_range(ctx, fallback=(0.0, 1.0)),
             "relax_delay": t1_initial_time(ctx.parameters, multiplier=5),
             "reps": 1000,
             "rounds": 30,
         },
-    ).with_seed_metadata(readout_fallback_seed_metadata(gain=gain))
+    )

@@ -1,15 +1,13 @@
 """Generate Qt-free form models and validated adapter-owned inputs."""
 
-from collections.abc import Callable, Mapping, Sequence
-from copy import copy, deepcopy
+from collections.abc import Callable, Mapping
+from copy import deepcopy
 from types import MappingProxyType, new_class
-from typing import Literal
 
 from pydantic import JsonValue, ValidationError
 
 from zcu_tools.cfg_model import (
     ConfigBase,
-    FieldMeta,
     FormNode,
     Template,
     TemplateDef,
@@ -19,41 +17,19 @@ from zcu_tools.gui.form import (
     FormErrors,
     FormInput,
     FormModel,
-    FormPathError,
     FormPreview,
     FormState,
-    FormWritePath,
     preview_tree,
 )
 
-from ._logical import (
-    command,
-    logical_errors,
-    logical_paths,
-    prepare_logical_command,
-    prepare_logical_edits,
-    prepare_logical_selection,
-    read_logical_field,
-    select,
-)
 from ._modules import (
-    ModuleField,
-    ModuleValues,
     bind_template_defaults,
     editable_spec,
 )
 from ._sections import PERSISTENT_SPECS, Section, SpecSection
-from ._seeds import persistent_input, supported_input, template_seed_tree
+from ._seeds import persistent_input, spec_input, template_seed_tree
 from ._seeds import template_input as _template_input
-from ._types import members as _members
-from .diagnostics import (
-    FieldDiagnostic,
-    SeedSource,
-    capture_seed_sources,
-    field_diagnostics,
-)
 from .fixed_elements import FixedElements, FixedElementsForm
-from .logical import LogicalEdit, LogicalEditCandidate, LogicalFieldObservation
 
 
 class Form[C: ConfigBase]:
@@ -98,8 +74,9 @@ class Form[C: ConfigBase]:
     LogSweepCfg decimals and unit apply to start and stop, not to expts.
     Readonly fixes the current subtree, not an ancestor's source selection.
     Generated options(env) declares nullable None, family-limited captured keys
-    and every editable Inline kind. Key values use kind=ref/name; inline uses
-    kind=inline/module at every depth. Inline values contain only branch tags
+    and every editable Inline kind. A key is authored as type=ref/name, or
+    style=ref/name for a waveform; inline contents are the Spec's own fields at
+    every depth. Inline option values contain only branch tags
     and fields names the selected
     child form. The key option command to_inline (Convert to inline) copies
     supported captured Spec content in one write. An ordinary switch to an
@@ -117,13 +94,6 @@ class Form[C: ConfigBase]:
     core cfg Forms. Named mode supplies identity admission and participants
     validation, rejecting duplicate default names with indices. Slot mode fixes
     only an active list's length and leaves all element values editable.
-    seed_metadata maps canonical paths to explicit source descriptions and
-    calibration, with priority over Template metadata. template_seed_metadata is
-    a read-only path mapping of FieldMeta hints from Templates actually adopted
-    at the last default_input Open/Reset, empty before that call. seed_sources
-    retains the same Open/Reset provenance facts. A host preserving input across
-    Refresh transfers all three public mappings unchanged to the replacement
-    Form; Reset recomputes template_seed_metadata and seed_sources.
     """
 
     def __init__(
@@ -144,11 +114,6 @@ class Form[C: ConfigBase]:
             raise ValueError(f"field_order contains unknown fields: {sorted(unknown)}")
         if field_order and core_cfg in PERSISTENT_SPECS:
             raise ValueError("field_order is supported only for core-cfg Forms")
-        self.seed_metadata: Mapping[FormWritePath, FieldMeta] = MappingProxyType({})
-        self.seed_sources: Mapping[FormWritePath, SeedSource] = MappingProxyType({})
-        self.template_seed_metadata: Mapping[FormWritePath, FieldMeta] = (
-            MappingProxyType({})
-        )
         self._core_cfg = core_cfg
         self._initial_values = initial_values
         self._section: Section | SpecSection = (
@@ -161,21 +126,6 @@ class Form[C: ConfigBase]:
             if not issubclass(self.model, FixedElementsForm):
                 raise ValueError("Fixed elements require a core cfg Form")
             self.model.fixed_elements = fixed_elements
-
-    def with_seed_metadata(
-        self, mapping: Mapping[FormWritePath, FieldMeta]
-    ) -> "Form[C]":
-        """Return a new Form with these canonical per-position seed descriptions.
-
-        Only forms authoring derived seed candidates need this call. mapping
-        supplies FieldMeta descriptions and calibration, without changing cfg,
-        input, sources or the original Form. A later call replaces the complete
-        mapping, it does not merge it. The new Form shares the declaration model
-        and bound templates; its metadata and future seed snapshots are separate.
-        """
-        form = copy(self)
-        form.seed_metadata = MappingProxyType(dict(mapping))
-        return form
 
     @property
     def core_cfg(self) -> type[C]:
@@ -220,309 +170,7 @@ class Form[C: ConfigBase]:
             if unknown := values.keys() - self.model.model_fields.keys():
                 raise ValueError(f"Unknown initial-value fields: {sorted(unknown)}")
             raw = deepcopy(dict(values))
-        input = self.model.default_input(env, defaults=raw)
-        self.seed_sources = MappingProxyType(
-            capture_seed_sources(raw, input.data, self._section.seed_origins())
-        )
-        self.template_seed_metadata = MappingProxyType(
-            self._section.template_metadata()
-        )
-        return input
-
-    def diagnostics(
-        self, input: FormInput[FormModel], env: FormEnv, errors: FormErrors | None
-    ) -> tuple[FieldDiagnostic, ...]:
-        """Enrich all current fields and supplied errors with captured seed facts.
-
-        input must use this Form model; errors are the caller's current canonical
-        preview/lowered errors, or None. This does not validate or lower cfg.
-        Every model-list position is included, independent of participants or UI
-        selection. Seed facts come from default_input, never from edited values.
-        Unknown calibration stays None. No sources/defaults are recaptured.
-        """
-        self._check_logical_input(input)
-        return field_diagnostics(
-            input,
-            env,
-            errors,
-            self.seed_sources,
-            {**self.template_seed_metadata, **self.seed_metadata},
-        )
-
-    def _check_logical_input(self, input: FormInput[FormModel]) -> None:
-        if not issubclass(input.model, self.model):
-            raise TypeError(
-                "Logical operations require this Form's input or template specialization"
-            )
-
-    def read_logical_field(
-        self, input: FormInput[FormModel], path: FormWritePath, env: FormEnv
-    ) -> LogicalFieldObservation:
-        """Read one detached logical field from input and its fixed capture.
-
-        path omits only generator-owned wrappers; () reads the logical root.
-        Traverse active structure only. Unknown/inactive/whole-leaf descendants
-        raise FormPathError. Ref descendants project captured Specs, never native
-        cfg or assets; unresolved sources raise LogicalSourceError. An unresolved
-        target ref itself remains observable with unavailable value and errors.
-        Authored input remains separate from source values. No defaults, capture,
-        state mutation, publication or materialization occurs. Wrong input model
-        raises TypeError; template projections preserve initial values and
-        requiredness.
-        Named fixed-list descendants include the deepest matching FixedElements
-        identity from this same input, never from participants. Fixed slots do
-        not declare element identity.
-        """
-        self._check_logical_input(input)
-        return read_logical_field(input, path, env)
-
-    def prepare_logical_edits(
-        self, input: FormInput[FormModel], edits: Sequence[LogicalEdit], env: FormEnv
-    ) -> LogicalEditCandidate[FormModel]:
-        """Prepare one detached canonical candidate for a sequence of logical edits.
-
-        Resolve every path against the initial active structure. Duplicate and
-        overlapping paths, ref ancestors, selector replacements and structural/
-        source admission reject the entire batch with LogicalEditError and the
-        original edit index. Whole replacement is also rejected when any declared
-        branch, nested model or container item contains a generated selector. Use
-        reachable logical children and dedicated selector operations instead.
-        Model-list items expose indexed logical paths; other sequence/mapping
-        items remain whole leaves. Ordinary nullable, union and container fields
-        without selectors keep core write semantics.
-        Ordinary invalid values and Expr remain drafts.
-        No live state is installed, captured or published. Use the candidate only
-        within the same guarded owner turn/input/env, without await/reset. Wrong
-        model raises TypeError; declaration/provider failures retain their types.
-        """
-        self._check_logical_input(input)
-        return prepare_logical_edits(input, edits, env)
-
-    def prepare_logical_selection(
-        self,
-        input: FormInput[FormModel],
-        path: FormWritePath,
-        option: str | None,
-        env: FormEnv,
-    ) -> LogicalEditCandidate[FormModel]:
-        """Prepare an exact active Form option label or captured module key.
-
-        path is logical, with original list indexes. None selects only a listed
-        null option. Inline labels use the declared converter and inheritance,
-        not an implicit to_inline command. Unknown/ambiguous options, readonly,
-        ref ancestry and source failures reject without installation. Ordinary
-        invalid values remain draft candidates. Use within one guarded turn.
-        """
-        self._check_logical_input(input)
-        return prepare_logical_selection(input, path, option, env)
-
-    def prepare_command(
-        self,
-        input: FormInput[FormModel],
-        path: FormWritePath,
-        name: str,
-        env: FormEnv,
-    ) -> LogicalEditCandidate[FormModel]:
-        """Prepare an owner command at an active canonical model-field path.
-
-        input belongs to this Form. to_inline on a generated inline selector
-        preserves the complete draft with changed=False, without a menu action.
-        Other commands require a current field/option declaration. Unknown or
-        inactive paths, unavailable commands and source failures raise without
-        installation or publication. Hosts must apply mutation guards first and
-        install the candidate in the same turn using the fixed env capture.
-        """
-        self._check_logical_input(input)
-        return command(input, path, name, env, canonical=True)
-
-    def prepare_logical_command(
-        self,
-        input: FormInput[FormModel],
-        path: FormWritePath,
-        name: str,
-        env: FormEnv,
-    ) -> LogicalEditCandidate[FormModel]:
-        """Prepare an active declared command at a logical field path.
-
-        name is a command identifier, for example to_inline copies the fixed
-        captured Spec. to_inline on an inline selector succeeds with
-        changed=False, preserving the complete draft; nonselector paths reject
-        that command. Unavailable commands, ref ancestors, readonly and source
-        failures preserve input. No defaults,
-        recapture or installation occurs. Candidate lifetime is one guarded turn.
-        """
-        self._check_logical_input(input)
-        return prepare_logical_command(input, path, name, env)
-
-    def prepare_library_selection(
-        self, input: FormInput[FormModel], path: FormWritePath, key: str, env: FormEnv
-    ) -> LogicalEditCandidate[FormModel]:
-        """Prepare a generated selector's actual captured key, never an alias.
-
-        Validate active ancestry, declaration policy, captured family and allowed
-        keys. Ref ancestors and illegal selections raise LogicalEditError without
-        modifying input. Source/provider failures propagate. Wrong model raises
-        TypeError. The result is a same-turn detached candidate, not publication.
-        """
-        self._check_logical_input(input)
-        return select(input, path, env, action="library", key=key)
-
-    def prepare_inline_copy(
-        self, input: FormInput[FormModel], path: FormWritePath, env: FormEnv
-    ) -> LogicalEditCandidate[FormModel]:
-        """Copy this selector's captured Spec into detached inline input explicitly.
-
-        Preserve child keys, omit unsupported fields, never materialize
-        cfg/assets. An inline target returns changed=False. Missing/disabled/
-        unresolved targets raise LogicalEditError; missing/incompatible captured
-        sources raise LogicalSourceError. Ref ancestors must be copied first.
-        No fresh-default fallback, capture, installation or publication occurs.
-        Wrong model raises TypeError. Candidate lifetime is one guarded turn.
-        """
-        self._check_logical_input(input)
-        return select(input, path, env, action="copy")
-
-    def prepare_module_disable(
-        self, input: FormInput[FormModel], path: FormWritePath, env: FormEnv
-    ) -> LogicalEditCandidate[FormModel]:
-        """Prepare null only for a nullable generated selector with writable ancestry.
-
-        Ref ancestors, nonselectors and declaration-fixed/nonnullable selections
-        raise LogicalEditError without modifying input. Wrong model raises
-        TypeError. Source/declaration faults propagate. No capture, installation
-        or publication occurs; use this candidate only in the same guarded turn.
-        """
-        self._check_logical_input(input)
-        return select(input, path, env, action="disable")
-
-    def logical_paths[V](
-        self,
-        input: FormInput[FormModel],
-        entries: Mapping[FormWritePath, V],
-        env: FormEnv,
-        *,
-        omit_wrapper_tags: bool = False,
-    ) -> dict[FormWritePath, V]:
-        """Translate canonical rows using this Form's input and captured env.
-
-        Set omit_wrapper_tags for ordinary leaves, where generated tags have
-        no logical value. Otherwise direct tag rows to their selector. Wrong
-        input model raises TypeError; input and entries stay unchanged.
-        """
-        self._check_logical_input(input)
-        return logical_paths(input, entries, env, omit_wrapper_tags=omit_wrapper_tags)
-
-    def logical_errors(
-        self, input: FormInput[FormModel], errors: FormErrors | None, env: FormEnv
-    ) -> FormErrors | None:
-        """Translate existing canonical directed errors, without evaluating input.
-
-        Only generated wrappers/tags disappear. Real names, container indexes
-        and unknown author error suffixes remain intact; cfg paths already in
-        logical space are not stripped twice. None remains None. Wrong input
-        model raises TypeError. No state, sources or errors are changed.
-        """
-        self._check_logical_input(input)
-        return logical_errors(input, errors, env)
-
-    def _module_field(
-        self, input: FormInput[FormModel], path: FormWritePath
-    ) -> ModuleField:
-        section = self._section
-        raw: JsonValue = input.data
-        remaining = list(path)
-        while remaining:
-            name = remaining.pop(0)
-            if not isinstance(name, str) or not name:
-                break
-            if not remaining:
-                if name in section.modules:
-                    return section.modules[name]
-                if name in section.model.model_fields:
-                    raise ValueError(f"Not a core module field: {path!r}")
-            raw = raw.get(name) if isinstance(raw, dict) else None
-            if name in section.children:
-                if raw is None and type(None) in _members(
-                    section.model.model_fields[name].annotation
-                ):
-                    break
-                section = section.children[name]
-            elif isinstance(section, Section) and name in section.lists and remaining:
-                index = remaining.pop(0)
-                if (
-                    type(index) is not int
-                    or not isinstance(raw, list)
-                    or not 0 <= index < len(raw)
-                ):
-                    break
-                raw = raw[index]
-                section = section.lists[name]
-            else:
-                break
-        raise FormPathError(path, f"Not an active core module field: {path!r}")
-
-    @staticmethod
-    def _input_at(raw: JsonValue, path: FormWritePath) -> JsonValue:
-        for part in path:
-            current: JsonValue = raw
-            if isinstance(current, dict) and isinstance(part, str):
-                raw = current.get(part)
-            elif (
-                isinstance(current, list)
-                and isinstance(part, int)
-                and not isinstance(part, bool)
-                and 0 <= part < len(current)
-            ):
-                raw = current[part]
-            else:
-                return None
-        return raw
-
-    def module_input_kind(
-        self, input: FormInput[FormModel], path: FormWritePath
-    ) -> Literal["ref", "inline"]:
-        """Read an authored core module's tag without evaluating its draft.
-
-        input must belong to this Form; another model raises TypeError. path
-        contains nonempty core field names and int original model-list indexes,
-        not inline descendants.
-        Unknown/nonmodule paths raise ValueError, even if their input has a
-        kind tag. Return ref or inline from the public tagged input, including
-        partial modules and invalid expressions. Disabled, missing or untagged
-        module input raises ValueError naming the field. No validation,
-        expression evaluation, source read, input change or publication occurs.
-        """
-        if input.model is not self.model:
-            raise TypeError("module_input_kind requires this Form's input")
-        self._module_field(input, path)
-        raw = self._input_at(input.data, path)
-        kind = raw.get("kind") if isinstance(raw, dict) else None
-        if kind == "ref":
-            return "ref"
-        if kind == "inline":
-            return "inline"
-        raise ValueError(f"Module input has no ref/inline tag: {path!r}")
-
-    def read_module(
-        self, input: FormInput[FormModel], path: FormWritePath, env: FormEnv
-    ) -> ModuleValues | FormErrors:
-        """Read this module field's evaluated value without mutation or refresh.
-
-        input must belong to this Form; other models raise TypeError. path uses
-        nonempty core field names and int original model-list indexes.
-        Unknown/inactive paths raise FormPathError with the request; a known
-        nonmodule field raises ValueError.
-        env is the fixed capture used to evaluate input. Key mode materializes
-        its captured library Spec; inline mode evaluates this field's input.
-        Other invalid draft fields do not block this read. Only this module's
-        validation/source failures return FormErrors at the consuming path.
-        Values exclude full-input validation: this is not the
-        native cfg after to_cfg. Unexpected source exceptions propagate.
-        """
-        if input.model is not self.model:
-            raise TypeError("read_module requires this Form's input")
-        field = self._module_field(input, path)
-        return field.read(self._input_at(input.data, path), env, path=path)
+        return self.model.default_input(env, defaults=raw)
 
     def template_input(
         self,
@@ -582,9 +230,8 @@ class Form[C: ConfigBase]:
         covariant in its concrete result type. At runtime spec must be exactly
         core_cfg, not a subclass; otherwise raise
         TypeError. Ordinary values and child library keys are copied, and None
-        values stay absent like static defaults. Child keys become ref objects
-        with kind=ref/name; inline children become kind=inline/module wrappers.
-        Values of unsupported module
+        values stay absent like static defaults. Child keys become reference
+        objects (see ModuleRef and WaveformRef). Values of unsupported module
         fields are discarded, so to_cfg restores Spec defaults instead of the
         stored values. env supplies the default input that the projection
         overlays; captured source failures propagate. spec is not modified and
@@ -598,13 +245,7 @@ class Form[C: ConfigBase]:
             )
         state = FormState(self.default_input(env))
         dropped = state.restore_input(
-            FormInput(
-                state.input.model,
-                supported_input(
-                    self._section.editable,
-                    spec.model_dump(mode="json", exclude_none=True),
-                ),
-            ),
+            FormInput(state.input.model, spec_input(self._section.editable, spec)),
             env,
         )
         if dropped:
@@ -617,13 +258,11 @@ class Form[C: ConfigBase]:
         """Project available preview fields into partial persistent Spec JSON.
 
         Pass input and its evaluated preview from this Spec form. Missing and
-        directly invalid leaves are omitted; inline tags and child keys are
-        preserved without Form wrappers. No evaluation or source lookup occurs.
-        Non-Spec forms or an input belonging to another form raise TypeError.
+        directly invalid leaves are omitted; a child reference becomes its key.
+        No evaluation or source lookup occurs. Non-Spec forms raise TypeError.
         """
         if not isinstance(self._section, SpecSection):
             raise TypeError("spec_preview_content requires a persistent Spec form")
-        self._check_logical_input(input)
         errors = preview.errors.messages if preview.errors else {}
         values = {
             path: value for path, value in preview.values.items() if path not in errors
@@ -675,11 +314,11 @@ def module_form[S: ConfigBase](spec_type: type[S]) -> Form[S]:
     spec_type is a member class of ModuleSpec or WaveformSpec, such as PulseSpec
     or PulseReadoutSpec. Union aliases, materialized or native runtime cfgs and
     other classes raise TypeError. The model is a FormModel usable as a
-    FormState root or a ModuleInline module field; hosts add choices through
+    FormState root or a module field's contents; hosts add choices through
     their own choices(env). to_cfg returns spec_type and keeps child library
-    keys without reading the library, assets or building native cfg. Generated
-    str-or-model children use kind=ref/name or kind=inline/module, including
-    nested waveform kinds; to_cfg reverses those wrappers. Generated input
+    keys without reading the library, assets or building native cfg. A
+    key-or-model child is a reference object or the model's own fields; to_cfg
+    turns the reference back into its key. Generated input
     omits module metadata, so to_cfg uses the empty metadata default.
     Use input_from_spec to project the editable fields of an existing Spec.
     """

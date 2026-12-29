@@ -9,7 +9,7 @@ from typing import TypeAliasType, Union, get_args, get_origin
 from pydantic import BaseModel, JsonValue
 from pydantic.fields import FieldInfo
 
-from ._display import field_display
+from ._display import field_display, field_title
 from ._json import copy_json
 from ._selection import Field, Level, literal_values, resolve, root_level, validate_path
 from ._structure import (
@@ -183,14 +183,11 @@ def _metadata(
     fixed, fixed_value = _fixed_value(target)
     hidden_tag = fixed_tag(target.level.model, tags) == target.name
     name = target.name if isinstance(target.name, str) else target.element_name
-    text = name.replace("_", " ")
     return FormFieldDescription(
         path=target.path,
         name=name,
         kind=_kind(target),
-        title=display.label
-        or info.title
-        or (name if isinstance(target.name, int) else text[:1].upper() + text[1:]),
+        title=name if isinstance(target.name, int) else field_title(name, info),
         description=display.description
         if display.description is not None
         else info.description,
@@ -215,20 +212,9 @@ def _metadata(
         selector=display.selector,
         readonly=display.readonly,
         branch=target.branch_option.value if target.branch_option is not None else None,
-        commands=tuple(
-            FormCommandDescription(
-                item.name,
-                item.label,
-                target.path,
-                tuple((*target.path, *path) for path in item.inputs),
-            )
-            for item in target.input_commands
-        )
-        + (
-            (FormCommandDescription("toggle_text", "Edit as text", target.path),)
-            if field_suggestions(info) is not None
-            else ()
-        ),
+        commands=(FormCommandDescription("toggle_text", "Edit as text"),)
+        if field_suggestions(info) is not None
+        else (),
         elements=_elements(target),
     )
 
@@ -307,11 +293,4 @@ def describe(
     level = target.children(env)
     if level is None:
         return FormDescription(path, metadata, ())
-    children = _children(level, tags)
-    if target.options is not None and len(children) == 1:
-        wrapper = children[0]
-        if wrapper.kind == "model" and not wrapper.nullable and wrapper.options is None:
-            nested = level.field(wrapper.name).children(env)
-            if nested is not None:
-                children = _children(nested, tags)
-    return FormDescription(path, metadata, children)
+    return FormDescription(path, metadata, _children(level, tags))

@@ -124,10 +124,6 @@ def test_fixed_branch_and_complete_option_value_depend_on_annotation_not_menu_si
     assert description.target.selection_fixed is selection_fixed
     assert description.target.fixed is fixed
     assert description.target.fixed_value == fixed_value
-    if present and name == "single":
-        assert [child.path for child in description.children] == [
-            ("single", "module", "value")
-        ]
     if present and name == "multi":
         assert [child.name for child in description.children] == ["module"]
         assert description.children[0].selection_fixed is False

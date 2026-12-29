@@ -4,7 +4,6 @@ from zcu_tools.cfg_model import Range, Template
 from zcu_tools.gui.form_adapter import Form, FormContext
 
 from zcu_lab.v2.support.measure.ctx_helpers import source, t1_initial_time
-from zcu_lab.v2.support.measure.seed_metadata import pulse_readout_seed_metadata
 
 from .core import ReadoutChainT1Cfg
 
@@ -23,11 +22,7 @@ def make_form(ctx: FormContext) -> Form[ReadoutChainT1Cfg]:
             "readout": source(
                 ctx,
                 "$resonator.module.readout",
-                Template(
-                    "readout",
-                    bindings={"resonator": "$resonator"},
-                    seed_metadata=pulse_readout_seed_metadata(gain=0.1),
-                ),
+                Template("readout", bindings={"resonator": "$resonator"}),
             ),
             "delay": Range(0.0, stop, expts=101),
             "sampling": "linear",

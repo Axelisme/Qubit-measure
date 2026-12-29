@@ -9,7 +9,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
     report_number,
 )
@@ -29,7 +28,6 @@ class StirapDelayInputs(RecipeInputs):
     options; overrides supply the selected waveform's parameters.
     """
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     start_us: float = Field(
@@ -124,7 +122,6 @@ async def stirap_delay(
     """
     tab = session.open_tab(
         "twotone/stirap/delay",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.select("readout", inputs.readout_ref)

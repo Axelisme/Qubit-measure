@@ -201,7 +201,7 @@ def test_snapshot_rejects_foreign_draft(stage: str, closed: bool) -> None:
         state,
         MagicMock(),
         form_resources(state),
-        form_sources=lambda aliases: form_sources(state, aliases),
+        form_sources=lambda: form_sources(state),
         writeback=local,
     )
     with pytest.raises(InvalidInputError, match="unknown writeback draft"):
@@ -225,7 +225,7 @@ def test_snapshot_projects_empty_writeback_draft_existence() -> None:
         state,
         MagicMock(),
         form_resources(state),
-        form_sources=lambda aliases: form_sources(state, aliases),
+        form_sources=lambda: form_sources(state),
         writeback=factory,
     ).get_snapshot("tab")
 
@@ -253,7 +253,7 @@ def test_snapshot_rejects_closed_owned_draft() -> None:
             state,
             MagicMock(),
             form_resources(state),
-            form_sources=lambda aliases: form_sources(state, aliases),
+            form_sources=lambda: form_sources(state),
             writeback=factory,
         ).get_snapshot("tab")
 
