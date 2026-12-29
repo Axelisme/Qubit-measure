@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
-from zcu_tools.datafile import JsonObject, load_native
+from zcu_tools.datafile import JsonObject, load_v4
 from zcu_tools.experiment.native_persistence import metadata_from_container
 from zcu_tools.experiment.workflows.saved_run import native_path
 from zcu_tools.resources.entry.storage import bind_record_table
@@ -108,12 +108,12 @@ def native_devices(
     """Copy the last saved acquisition's complete device snapshot, or null.
 
     files follow scientific acquisition order, including rejected/partial traces.
-    Explicit references are checked through the native owner, never inferred by
+    Check every reference as Native major 4, never infer files by
     scanning. Missing/malformed native files raise; no live capture substitutes.
     """
     devices: dict[str, JsonObject] | None = None
     for file in files:
-        metadata = metadata_from_container(load_native(native_path(directory, file)))
+        metadata = metadata_from_container(load_v4(native_path(directory, file)))
         devices = (
             None
             if metadata.device_snapshot is None
