@@ -16,7 +16,6 @@ from zcu_tools.datafile import (
     Axis,
     DataVariable,
     Variable,
-    load,
     load_grouped_labber_data,
     load_labber_data,
     load_v4,
@@ -54,7 +53,6 @@ from tests.experiment._optional_variables_support import (
     DiagnosticResult,
     diagnostic_record,
     diagnostic_spec,
-    invalid_diagnostic_export_spec,
 )
 from tests.experiment._saving_support import (
     SavingCfg,
@@ -217,22 +215,20 @@ def test_grouped_artifacts_obey_declared_layout_and_preserve_native_ledger_seman
         if independent:
             assert labber.error is None
             loaded = load_grouped_labber_data(
-                str(labber.output.path), required_variables=spec.required_variables
+                str(labber.output.path), required_variables=("signals", "detunes")
             )
             assert_mixed_disk_values(loaded.variables)
         else:
             assert labber.error and "common grid" in labber.error
             assert not labber.output.path.exists()
-        stored = load(native.output.path)
-        assert set(stored.vars) == {"signals", "detunes"}
-        np.testing.assert_allclose(
-            stored.vars["signals"].values, source.result.signals * 1e-3
+        stored = load_v4(native.output.path)
+        assert set(stored.vars) == {"Delay", "Tone", "signals", "detunes"}
+        np.testing.assert_array_equal(
+            stored.vars["signals"].values, source.result.signals
         )
-        np.testing.assert_array_equal(stored.vars["signals"].axes[0].values, [2, 5])
-        np.testing.assert_allclose(
-            stored.vars["signals"].axes[1].values, [1e-6, 2e-6, 4e-6]
-        )
-        np.testing.assert_allclose(
+        np.testing.assert_array_equal(stored.vars["Tone"].values, [2, 5])
+        np.testing.assert_array_equal(stored.vars["Delay"].values, [1e-6, 2e-6, 4e-6])
+        np.testing.assert_array_equal(
             stored.vars["detunes"].values, [250_000.0, -500_000.0]
         )
         assert stored.docs["metadata"] == metadata.model_dump(mode="json")
@@ -286,8 +282,8 @@ def test_artifact_data_projects_labber_without_losing_native_diagnostic(
     (labber,) = (item for item in report.outputs if item.output.format == "labber")
     assert native.status == "saved", native.error
     assert labber.status == "saved", labber.error
-    stored = load(native.output.path)
-    assert set(stored.vars) == {"data", "diagnostics"}
+    stored = load_v4(native.output.path)
+    assert set(stored.vars) == {"Time", "data", "diagnostics"}
     np.testing.assert_array_equal(stored.vars["diagnostics"].values, [[2, 10], [3, 16]])
     exported = load_labber_data(str(labber.output.path))
     assert exported.data.name == "data"
@@ -377,18 +373,21 @@ def test_derived_grid_failure_does_not_block_native_save(tmp_path: Path) -> None
     outcomes = {entry.output.format: entry for entry in report.outputs}
     native = outcomes["data_h5"]
     assert native.status == "saved", native.error
-    assert set(load(native.output.path).vars) == {"data", "diagnostics"}
+    assert set(load_v4(native.output.path).vars) == {"Time", "data", "diagnostics"}
     labber = outcomes["labber"]
     assert labber.status == "failed"
     assert labber.error and "grid" in labber.error.lower()
 
 
 def test_artifact_save_isolates_invalid_unselected_variable(tmp_path: Path) -> None:
-    spec = invalid_diagnostic_export_spec()
+    spec = replace(diagnostic_spec(), labber_variables=("data",))
     metadata, layout, ledger = storage(tmp_path)
     metadata = metadata.model_copy(update={"experiment": spec.tag})
+    valid = diagnostic_record(present=True)
     source = replace(
-        diagnostic_record(present=True), metadata=metadata.model_dump(mode="json")
+        valid,
+        result=replace(valid.result, diagnostics=np.ones((3, 2))),
+        metadata=metadata.model_dump(mode="json"),
     )
     report = save_artifacts(
         (
@@ -418,7 +417,7 @@ def test_artifact_save_isolates_invalid_unselected_variable(tmp_path: Path) -> N
     assert {item.output.format for item in failed} == {"data_h5", "labber"}
     for item in failed:
         assert item.error is not None
-        assert f"{spec.tag}: /vars/diagnostics: duplicate axis" in item.error
+        assert "/vars/diagnostics" in item.error and "Time" in item.error
         assert not item.output.path.exists()
     figures = [item for item in report.outputs if item.output.format == "png"]
     assert figures
