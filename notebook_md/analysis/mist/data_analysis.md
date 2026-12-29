@@ -73,7 +73,7 @@ if "sample_f" in allows:
 
 # Dispersive shift
 
-Use the Native `data.h5` for each Dispersive, CKP, and AC Stark run. Both Native majors 3 and 4 are accepted. For historical Labber logs, see the [offline migration tools](../../../migrations/README.md).
+Use the Native 4 `data.h5` for each Dispersive, CKP, and AC Stark run. The [notebook loader](../../../lib/zcu_tools/notebook/README.md#共用實驗入口) does not read older Native files or Labber logs.
 
 ```python
 filepath = Path("path/to/two-tone-dispersive-run/data.h5")
@@ -149,16 +149,11 @@ with np.load(sim_filepath) as data:
     sim_populations = data["populations_over_flx"]
 ```
 
+Set each list to the Native 4 `mist/flux_dep` runs for that preparation. Use an empty list for an unmeasured preparation. The heatmaps use the recorded flux values and gains.
+
 ```python
-filepaths = [
-    r"../../../Database/Q12_2D[5]/Q1/Q1_mist_over_flux@-7.000mA_1.hdf5",
-    r"../../../Database/Q12_2D[5]/Q1/Q1_autofluxdep_onlyfreq@-2.500mA_mist_g_signals_g_2.hdf5",
-    # r"../../../Database/Q12_2D[5]/Q1/Q1_mist_over_flux@-2.600mA_1.hdf5",
-    # r"../../../Database/Q12_2D[5]/Q1/Q1_autofluxdep_onlyfreq@-2.500mA_mist_e_signals_e_2.hdf5",
-]
-e_filepaths = [
-    r"../../../Database/Q12_2D[5]/Q1/Q1_autofluxdep_onlyfreq@-2.500mA_mist_e_signals_e_2.hdf5"
-]
+filepaths = [Path("path/to/ground-mist-flux-run/data.h5")]
+e_filepaths = [Path("path/to/excited-mist-flux-run/data.h5")]
 
 # ac_coeff = 1e4
 map_flxs = 1 - sim_flxs
@@ -167,14 +162,13 @@ from zcu_tools.notebook.analysis.mist.branch import plot_cn_with_mist
 from zcu_tools.notebook.analysis.fluxdep import add_secondary_xaxis
 from plotly.subplots import make_subplots
 
-exp = ze.mist.flux_dep.core.FluxDepExp()
+mist_exp = nb_adapter(ze.mist.flux_dep.core.FluxDepExp())
 
 # The notebook owns this Plotly composition; the core returns numerical records.
 fig = make_subplots(rows=2, cols=1, vertical_spacing=0.1)
 for row, paths in enumerate((filepaths, e_filepaths), start=1):
     for filepath in paths:
-        mist_run = exp.load(Path(filepath))
-        mist = mist_run.result
+        mist = mist_exp.load(filepath).result
         fig.add_trace(
             go.Heatmap(
                 x=value2flux(mist.values, mA_c, period),

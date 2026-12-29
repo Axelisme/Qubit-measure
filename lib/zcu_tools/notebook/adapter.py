@@ -380,8 +380,8 @@ class NotebookExperiment(Generic[CoreT]):
         No hardware is required. Return the core RunRecord, including cfg=None
         and its warning when historical cfg is incompatible. Successful load
         clears analysis, presentation references and acquisition evidence;
-        failure retains all prior results. Labber-only files must be converted
-        offline with the migrations tools before using the default core loader.
+        failure retains all prior results. Only Native major 4 is accepted.
+        Labber logs and older Native files cannot be loaded here.
         """
         record = load_run_with_metadata(source, spec=self._declared_spec())
         self._last_run = record

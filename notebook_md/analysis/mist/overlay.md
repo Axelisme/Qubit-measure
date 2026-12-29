@@ -62,7 +62,7 @@ sim_flxs = np.linspace(-0.05, 0.55, 200)
 
 # Process data
 
-Choose the Native `data.h5` from a One-tone flux sweep. The notebook loader accepts both supported Native layouts; it does not import Labber files.
+Choose the Native 4 `data.h5` from a One-tone flux sweep. The [notebook loader](../../../lib/zcu_tools/notebook/README.md#共用實驗入口) does not read older Native files or Labber logs.
 
 ```python
 %matplotlib widget
@@ -91,7 +91,7 @@ period = selection.result.flux_period
 1e3 * mA_c, 1e3 * mA_e
 ```
 
-Choose the Native `data.h5` for each Dispersive and AC Stark run. Both Native majors 3 and 4 are accepted. For historical Labber logs, use the [offline migration tools](../../../migrations/README.md) before loading.
+Choose the Native 4 `data.h5` for each Dispersive and AC Stark run.
 
 ```python
 %matplotlib inline
@@ -117,26 +117,23 @@ ac_coeff = ac_stark_analysis.result.ac_coeff
 fig = ac_stark_analysis.figures["fit"]
 ```
 
+Set `filepaths` to the Native 4 `mist/flux_dep` runs to compare with the simulation.
+
 ```python
 from zcu_lab.v2.mist.flux_dep.core import mist_signal2real
 
-filepaths = [
-    # r"..\..\..\Database\Q12_2D[4]\Q4\2025\11\Data_1116\Q4_mist_flux_bare@-4.990mA_1.hdf5",
-    r"../../../Database/Q12_2D[5]/Q1/Q1_mist_over_flux@-7.000mA_1.hdf5"
-]
+mist_exp = nb_adapter(ze.mist.flux_dep.core.FluxDepExp())
+filepaths = [Path("path/to/mist-flux-run/data.h5")]
 
 ac_coeff = 1e3
 
 fig = go.Figure()
 
 for filepath in filepaths:
-    mist_run = ze.mist.flux_dep.core.FluxDepExp().load(Path(filepath))
-    signals, As, pdrs = mist_run.result.signals, mist_run.result.values, mist_run.result.gains
-
-    flxs = value2flux(As, mA_c, period)
-    photons = ac_coeff * pdrs**2
-
-    real_signals = mist_signal2real(signals.astype(np.complex128))
+    mist = mist_exp.load(filepath).result
+    flxs = value2flux(mist.values, mA_c, period)
+    photons = ac_coeff * mist.gains**2
+    real_signals = mist_signal2real(mist.signals)
 
     fig.add_trace(
         go.Heatmap(
@@ -199,16 +196,11 @@ map_flxs = 1 - sim_flxs
 fig = make_subplots(rows=3, cols=1, shared_xaxes=True)
 fig.update_layout(height=600, margin=dict(t=10, b=20, l=20))
 
-from zcu_lab.v2.mist.flux_dep.core import mist_signal2real
-
 for filepath in filepaths:
-    mist_run = ze.mist.flux_dep.core.FluxDepExp().load(Path(filepath))
-    signals, As, pdrs = mist_run.result.signals, mist_run.result.values, mist_run.result.gains
-
-    flxs = value2flux(As, mA_c, period)
-    photons = ac_coeff * pdrs**2
-
-    real_signals = mist_signal2real(signals.astype(np.complex128))
+    mist = mist_exp.load(filepath).result
+    flxs = value2flux(mist.values, mA_c, period)
+    photons = ac_coeff * mist.gains**2
+    real_signals = mist_signal2real(mist.signals)
     fig.add_trace(
         go.Heatmap(
             x=flxs,
