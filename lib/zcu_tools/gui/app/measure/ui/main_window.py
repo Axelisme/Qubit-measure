@@ -39,6 +39,7 @@ from zcu_tools.gui.app.measure.events.startup import StartupChangedPayload
 from zcu_tools.gui.app.measure.remote.dialogs import DialogName
 from zcu_tools.gui.app.measure.services.experiment_reload import ReloadReport
 from zcu_tools.gui.app.measure.services.load import LoadDataError
+from zcu_tools.gui.app.measure.services.workflow_tab import FormKind
 from zcu_tools.gui.app.measure.writeback import PaneWrite
 from zcu_tools.gui.control_identity import ControlStatus
 from zcu_tools.gui.expected_error import ExpectedError, FailedPreconditionError
@@ -341,7 +342,7 @@ class MainWindow(QMainWindow):
         self._tabs.setTabsClosable(writable)
         self._tabs.setMovable(writable)
         for tab in self._tab_widgets.values():
-            tab.set_writable(writable=writable and not workflow_busy)
+            tab.set_writable(writable=writable)
 
     def _build_status_bar(self) -> QStatusBar:
         """Create the status bar and its selectable message label (``Ready``)."""
@@ -396,8 +397,8 @@ class MainWindow(QMainWindow):
         # Attach before currentChanged projects the displayed cfg diagnostic.
         tab_w.set_writable(
             writable=self._ctrl.control_identity.status().holder == "gui"
-            and not any(s.busy for s in self._ctrl.workflow_control().tabs())
         )
+        tab_w.set_workflow_busy(busy=self._workflow_busy)
         tab_w.attach(snapshot, self._tab_actions)
         self._tab_widgets[tab_id] = tab_w
         self._tabs.addTab(tab_w, tab_label)
@@ -434,8 +435,15 @@ class MainWindow(QMainWindow):
     ) -> None:
         """Follow an explicit command, including on the already active tab."""
         widget = self._tab_widgets[tab_id]
+        if self._workflow_mode:
+            self.toggle_workflows()
         widget.select_pane(pane)
         self._tabs.setCurrentWidget(widget)
+
+    def select_workflow_form(self, tab_id: str, form: FormKind) -> None:
+        """Follow an explicit workflow command; see RenderView.select_workflow_form."""
+        self._show_workflows()
+        self._workflow_tabs.select_form(tab_id, form)
 
     def has_tab_widget(self, tab_id: str) -> bool:
         return tab_id in self._tab_widgets
@@ -804,7 +812,7 @@ class MainWindow(QMainWindow):
         if busy != self._workflow_busy:
             self._workflow_busy = busy
             for tab in self._tab_widgets.values():
-                tab.set_writable(writable=self._writable and not busy)
+                tab.set_workflow_busy(busy=busy)
         self._dialog_registry.set_running(
             running=self._ctrl.tab_control.get_running_tab_id() is not None or busy
         )

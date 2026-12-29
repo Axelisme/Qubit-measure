@@ -771,7 +771,7 @@ class MeasureMcpSession:
             key = pattern.format(
                 tab_id=params.get("tab_id", ""),
                 name=params.get("name", ""),
-                run_id=params.get("run_id", ""),
+                run_id=result.get("run_id", ""),
             )
             self._operation_handles[key] = handle
             result["handle"] = handle

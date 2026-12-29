@@ -20,7 +20,9 @@ from zcu_tools.gui.app.measure.figure_export import render_figure_reading_png
 from zcu_tools.gui.form import (
     FormEnv,
     FormErrors,
+    FormInput,
     FormModel,
+    FormPath,
     FormState,
 )
 from zcu_tools.gui.form_adapter import DraftOp, apply_ops, view
@@ -28,6 +30,8 @@ from zcu_tools.gui.session.services.build import SessionServices
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.plotting.plots import PlotHost
 
+from .guard import AdmissionDecision
+from .tab_input import StartupWorkflow, TabInput, WorkflowDrafts
 from .workflow_attachment import Attachment
 from .workflow_run import PendingQuestion, QuestionExchange
 from .workflow_tab import FormKind, WorkflowTab, WorkflowTabPort
@@ -65,6 +69,21 @@ class WorkflowDraftEdit:
     errors: FormErrors | None
 
 
+def _restore(tab: WorkflowTabPort, drafts: WorkflowDrafts) -> tuple[FormPath, ...]:
+    """Overlay drafts on a new tab; return what its forms no longer accept."""
+    dropped: list[FormPath] = []
+    saved: tuple[tuple[FormKind, TabInput], ...] = (
+        ("plan", drafts.plan),
+        ("tunables", drafts.tunables),
+    )
+    for form, text in saved:
+        state = tab.form_state(form)
+        authored = FormInput.from_json(state.input.model, text.form_json)
+        paths = state.restore_input(authored, tab.form_env(form))
+        dropped.extend((form, *path) for path in paths)
+    return tuple(dropped)
+
+
 class WorkflowControlFacet:
     """Own the tab registry and route commands to headless workflow owners.
 
@@ -87,6 +106,7 @@ class WorkflowControlFacet:
         self._services = services
         self._factories: dict[str, Callable[[str], WorkflowTabPort]] = {}
         self._tabs: dict[str, WorkflowTabPort] = {}
+        self._dropped: dict[str, tuple[FormPath, ...]] = {}
         self._next_id = 0
         self._listeners: list[Callable[[], None]] = []
 
@@ -119,14 +139,42 @@ class WorkflowControlFacet:
         """Return registration names in caller order; empty until configure."""
         return tuple(self._factories)
 
-    def open(self, name: str) -> str:
-        """Create independent captured drafts for name and return a stable tab_id."""
+    def open(self, name: str, *, drafts: WorkflowDrafts | None = None) -> str:
+        """Create independent captured drafts for name and return a stable tab_id.
+
+        drafts overlays saved input on the fresh defaults. Paths the current
+        forms no longer accept are logged and kept in dropped_input_paths.
+        Malformed drafts raise ValueError and open nothing.
+        """
         tab_id = f"workflow-{self._next_id + 1}"
         tab = self._factories[name](tab_id)
+        dropped = () if drafts is None else _restore(tab, drafts)
+        if dropped:
+            logger.warning(
+                "Workflow %s discarded incompatible input paths: %s", name, dropped
+            )
+        self._dropped[tab_id] = dropped
         self._next_id += 1
         self._tabs[tab_id] = tab
         self._notify()
         return tab_id
+
+    def read_inputs(self) -> tuple[StartupWorkflow, ...]:
+        """Copy every open tab's name and drafts in opening order, without I/O."""
+        return tuple(
+            StartupWorkflow(
+                tab.name,
+                WorkflowDrafts(
+                    plan=TabInput(tab.form_state("plan").input.to_json()),
+                    tunables=TabInput(tab.form_state("tunables").input.to_json()),
+                ),
+            )
+            for tab in self._tabs.values()
+        )
+
+    def dropped_input_paths(self, tab_id: str) -> tuple[FormPath, ...]:
+        """Return the saved paths open discarded, each led by "plan" or "tunables"."""
+        return self._dropped[tab_id]
 
     def has_tab(self, tab_id: str) -> bool:
         """Check whether tab_id names an open workflow without reading run state."""
@@ -143,7 +191,7 @@ class WorkflowControlFacet:
         if tab.busy:
             return False
         tab.release()
-        del self._tabs[tab_id]
+        del self._tabs[tab_id], self._dropped[tab_id]
         self._notify()
         return True
 
@@ -189,10 +237,20 @@ class WorkflowControlFacet:
                 return tab
         raise RunMismatch(run_id, None)
 
+    def start_admission(self, tab_id: str) -> AdmissionDecision:
+        """Read whether tab_id could start now, without evaluating its drafts.
+
+        Reason codes, in first-failure order: no_active_context (no open entry),
+        no_context (tab opened before an entry and not refreshed since), no_soc,
+        tab_busy. message is the shared tooltip and error text. Draft errors come
+        from start instead, and the hardware gate still owns competing work.
+        Unknown tabs raise KeyError.
+        """
+        return self._tabs[tab_id].start_admission()
+
     def start(
         self,
         tab_id: str,
-        run_id: str,
         *,
         plan_errors: FormErrors | None = None,
         tunables_errors: FormErrors | None = None,
@@ -200,24 +258,16 @@ class WorkflowControlFacet:
         """Run both current drafts; return pending token or directed form errors.
 
         Use the sources the tab already holds, like an experiment Run; prepare_forms
-        and reset_forms replace them. run_id must be 32 lowercase hexadecimal
-        characters and unique across tabs. Invalid IDs raise ValueError before
-        admission. plan_errors and tunables_errors are renderer-local errors that
-        block submission. FailedPreconditionError reports no open entry, or a tab
-        opened before one and not refreshed since.
+        and reset_forms replace them. Each accepted Start gets a new run ID, which
+        tabs() reports as soon as the token returns. plan_errors and tunables_errors
+        are renderer-local errors that block submission. A busy tab raises
+        InvalidRunState; any other start_admission denial raises GuardError with
+        the same reason and message.
         The session hardware gate arbitrates experiments and every workflow tab.
         Native/source/admission failures propagate without accepting draft bases.
         """
-        tab = self._tabs[tab_id]
-        if any(
-            other is not tab and other.run.run_id == run_id
-            for other in self._tabs.values()
-        ):
-            raise ValueError(f"Duplicate workflow run_id: {run_id}")
-        return tab.start(
-            run_id,
-            plan_errors=plan_errors,
-            tunables_errors=tunables_errors,
+        return self._tabs[tab_id].start(
+            plan_errors=plan_errors, tunables_errors=tunables_errors
         )
 
     def status(self, run_id: str) -> RunStatus | None:

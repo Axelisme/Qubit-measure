@@ -11,7 +11,7 @@ _TAB = required_string(
 )
 _RUN = required_string(
     "run_id",
-    "Native workflow root: 32 lowercase hexadecimal characters ([0-9a-f]{32}), not an operation handle",
+    "Run ID from the workflow.start reply or workflow.status, not an operation handle",
 )
 _REQUIRED_BATCH = ParamSpec(
     "batch", JsonType.JSON, description="Ordered logical draft operations."
@@ -62,8 +62,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
     ),
     _entry(
         "start",
-        "Submit workflow Start under a lease exclusive with Run and other workflows. run_id is required and must be 32 lowercase hexadecimal characters (e.g. uuid4().hex); local GUI Start generates it. Invalid IDs are rejected before operation admission or hardware access. Runs both current drafts with the sources the tab already holds, like tab.run_start; edit them with draft.edit first, and call workflow.refresh_sources or workflow.reset_cfg to replace the sources. Returns pending operation_id, not native acceptance. No retry.",
-        (_TAB, _RUN),
+        "Submit workflow Start under a lease exclusive with Run and other workflows. Runs both current drafts with the sources the tab already holds, like tab.run_start; edit them with draft.edit first, and call workflow.refresh_sources or workflow.reset_cfg to replace the sources. Returns the generated run_id and a pending operation_id, not native acceptance. Shows the Plan. Do not retry a lost reply: workflow.status lists each tab with its run_id.",
+        (_TAB,),
         operation=True,
     ),
     method_entry(

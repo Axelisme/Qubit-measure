@@ -95,9 +95,9 @@ def build_workflow_tools(ctx: MeasureToolContext) -> ToolTable:
         "workflow_start": _tool(
             ctx,
             "workflow.start",
-            "Start a workflow under a lease exclusive with Run and other workflows. run_id requires 32 lowercase hex characters, e.g. uuid4().hex; invalid IDs fail before hardware access. Runs the current drafts with the tab's fixed sources; rpc_call workflow.refresh_sources or workflow.reset_cfg replaces them. Returns pending handle, not acceptance; wait(op=handle) for terminal delivery.",
-            {"tab_id": _STRING, "run_id": _STRING},
-            ("tab_id", "run_id"),
+            "Start a workflow under a lease exclusive with Run and other workflows. Runs the current drafts with the tab's fixed sources; rpc_call workflow.refresh_sources or workflow.reset_cfg replaces them. Returns the generated run_id and a pending handle, not acceptance; wait(op=handle) for terminal delivery.",
+            {"tab_id": _STRING},
+            ("tab_id",),
         ),
         "workflow_stop": _tool(
             ctx,

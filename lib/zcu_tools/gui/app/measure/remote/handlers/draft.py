@@ -34,7 +34,7 @@ from ..form_observation import (
     form_error_rows,
     observe_draft,
 )
-from ._common import follow_tab
+from ._common import follow_tab, follow_workflow
 from ._draft_ops import decode_draft_ops, decode_draft_path
 from ._wire_values import context_wire_value
 
@@ -79,7 +79,13 @@ def _resolve_target(adapter: RemoteControlAdapter, raw: object) -> _DraftAccess:
             )
 
         def edit_workflow(ops: Sequence[DraftOp]) -> tuple[bool, FormErrors | None]:
-            result = control.edit_draft(tab_id, form, ops)
+            before = control.form_state(tab_id, form).input
+            try:
+                result = control.edit_draft(tab_id, form, ops)
+            finally:
+                # A refused op leaves the ops before it, so check the draft itself.
+                if not control.form_state(tab_id, form).input.same_as(before):
+                    follow_workflow(adapter, tab_id, form)
             return result.changed, result.errors
 
         return _DraftAccess(read_workflow, edit_workflow)
@@ -207,8 +213,9 @@ def h_draft_edit(
     params supplies target and ops. Each operation names a logical path and one
     value/select/command action. The first refused op stops the list: the
     error identifies it and the ops before it stay in the draft. Ordinary
-    invalid values install and appear in the readiness errors. Only a changed
-    experiment tab follows its Run pane.
+    invalid values install and appear in the readiness errors. A changed
+    experiment tab shows its Run pane, and a changed workflow tab shows the
+    edited form. Writeback drafts do not move the view.
     """
     access = _resolve_target(adapter, params["target"])
     ops = decode_draft_ops(params["ops"])

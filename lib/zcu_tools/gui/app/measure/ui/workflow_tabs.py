@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 from qtpy.QtCore import QTimer
 from qtpy.QtWidgets import QTabBar, QTabWidget, QToolButton, QWidget
 
+from zcu_tools.gui.app.measure.events.startup import STARTUP_ORIGIN
+from zcu_tools.gui.app.measure.services.workflow_tab import FormKind
 from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.session.events import GateChangedPayload
 
@@ -125,7 +127,9 @@ class WorkflowTabs(QTabWidget):
                         if button is not None:
                             button.setToolTip(f"Close {label}")
                 self.setCurrentIndex(index)
-                self._activate()
+                # Restoring tabs at startup leaves the user on the experiments.
+                if self._ctrl.get_bus().current_origin != STARTUP_ORIGIN:
+                    self._activate()
         self._refresh()
         self._lock_changed()
 
@@ -153,6 +157,12 @@ class WorkflowTabs(QTabWidget):
             self._activate()
             self.setCurrentWidget(pane)
             pane.focus_question()
+
+    def select_form(self, tab_id: str, form: FormKind) -> None:
+        """Show form of the mounted tab_id; an unknown tab raises KeyError."""
+        pane = self._panes[tab_id]
+        self.setCurrentWidget(pane)
+        pane.select_form(form)
 
     def _close_requested(self, index: int) -> None:
         if not self._writable:

@@ -11,6 +11,7 @@ from qtpy.QtWidgets import QApplication
 from zcu_tools.experiment.workflows import Live, WorkflowEnv, workflow
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
+from zcu_tools.gui.app.measure.remote import ControlOptions, RemoteControlAdapter
 from zcu_tools.gui.app.measure.services.workflow_attachment import WorkflowAttachment
 from zcu_tools.gui.app.measure.services.workflow_control import WorkflowControlFacet
 from zcu_tools.gui.app.measure.state import State
@@ -39,6 +40,7 @@ from tests.gui.app.measure._workflow_window import (
     host_window,
     toggle_tab_family,
 )
+from tests.gui.app.measure.remote._form_rpc import FormRpc, ImmediateScheduler
 
 
 @dataclass
@@ -409,13 +411,18 @@ def test_running_close_lock_and_badge_navigation(workflow_window, tmp_path):
     _shot(driver, tmp_path, "03-running-close-refused")
     assert driver.tabs("synthetic (1)").captions == ("synthetic (1)", "synthetic (2)")
     driver.select_tab("synthetic (2)")
-    _shot(driver, tmp_path, "04-other-locked")
-    assert not driver.observe("Refresh").enabled
-    assert not driver.observe("Defaults").enabled
+    _shot(driver, tmp_path, "04-other-tab")
+    assert driver.observe("Refresh").enabled
+    assert driver.observe("Defaults").enabled
     assert not driver.observe("Start").enabled
     toggle_tab_family(driver)
-    _shot(driver, tmp_path, "05-experiment-locked")
-    assert not driver.observe("Run").enabled
+    driver.enter_text(value="0.2", object_name="form.input.gain")
+    _shot(driver, tmp_path, "05-experiment-usable-except-run")
+    run = driver.observe("Run")
+    assert (run.enabled, run.tooltip) == (False, "Another tab is running")
+    assert driver.observe("Refresh").enabled
+    assert driver.observe("Defaults").enabled
+    assert driver.observe(object_name="form.input.gain").text == "0.2"
     driver.click(object_name="workflow.badge")
     _shot(driver, tmp_path, "06-badge-navigation")
     assert driver.tabs("synthetic (1)").current == "synthetic (1)"
@@ -433,6 +440,90 @@ def test_running_close_lock_and_badge_navigation(workflow_window, tmp_path):
     _shot(driver, tmp_path, "12-closed-after-stop")
     assert driver.tabs("synthetic (2)").captions == ("synthetic (2)",)
     assert driver.observe("Start").enabled
+    toggle_tab_family(driver)
+    _shot(driver, tmp_path, "13-experiment-after-stop")
+    assert driver.observe("Run").enabled
+
+
+def test_start_is_disabled_with_the_reason_beside_it(workflow_window, tmp_path):
+    ctrl, window = workflow_window
+    driver = ComponentDriver(window)
+    toggle_tab_family(driver)
+    _open(driver, tmp_path / "01-valid.png")
+    assert driver.observe("Start").enabled
+    driver.enter_text(value="(", object_name="form.input.cycles")
+    driver.select_tab("Tunables")
+    driver.enter_text(value="(", object_name="form.input.gain")
+    _shot(driver, tmp_path, "02-invalid")
+    start = driver.observe("Start")
+    assert (start.enabled, start.tooltip) == (
+        False,
+        "See the configuration form for errors",
+    )
+    assert _text(driver, "workflow.cfg_error") == "Config invalid: 2 fields"
+    driver.enter_text(value="0.5", object_name="form.input.gain")
+    assert _text(driver, "workflow.cfg_error") == "Config invalid: 1 field"
+    driver.select_tab("Plan")
+    driver.enter_text(value="2", object_name="form.input.cycles")
+    assert driver.observe("Start").enabled
+
+    ctrl.session_services.soc_connection.uninstall_soc()
+    qt_until(lambda: not driver.observe("Start").enabled, label="Start without a SoC")
+    _shot(driver, tmp_path, "03-no-soc")
+    assert "requires connected SoC" in driver.observe("Start").tooltip
+
+
+def test_remote_commands_show_the_form_they_used(workflow_window, tmp_path):
+    ctrl, window = workflow_window
+    driver = ComponentDriver(window)
+    remote = RemoteControlAdapter(
+        ctrl, ControlOptions(port=0), ImmediateScheduler(), render_view=window
+    )
+    rpc = FormRpc(remote)
+
+    def call(method: str, **params: object) -> dict[str, object]:
+        reply = rpc.call(method, params)
+        assert reply["ok"], reply
+        return reply["result"]
+
+    def shown() -> str | None:
+        names = {w.object_name for w in driver.visible().widgets}
+        if "workflow.status" not in names:
+            return None
+        return "plan" if "form.input.cycles" in names else "tunables"
+
+    try:
+        ctrl.tab_control.new_tab("experiment")
+        tab = call("workflow.open", name="synthetic")["tab_id"]
+        call("workflow.open", name="synthetic")
+        toggle_tab_family(driver)
+        _shot(driver, tmp_path, "01-experiments")
+        target = {"kind": "workflow", "tab_id": tab, "form": "tunables"}
+        same = [{"path": ["gain"], "value": 0.25}]
+        call("draft.edit", target=target, ops=same)
+        assert shown() is None, "An edit that changes nothing leaves the view alone"
+        call("draft.edit", target=target, ops=[{"path": ["gain"], "value": 0.5}])
+        _shot(driver, tmp_path, "02-edited-tunables")
+        assert shown() == "tunables"
+        assert driver.tabs("synthetic (1)").current == "synthetic (1)"
+        call("workflow.refresh_sources", tab_id=tab)
+        assert shown() == "plan"
+        driver.select_tab("Tunables")
+        call("workflow.reset_cfg", tab_id=tab)
+        assert shown() == "plan"
+        driver.select_tab("Tunables")
+        run_id = call("workflow.start", tab_id=tab)["run_id"]
+        _shot(driver, tmp_path, "03-started")
+        assert shown() == "plan"
+        assert call("workflow.status", run_id=run_id)["tab_id"] == tab
+
+        experiment = {"kind": "tab", "tab_id": ctrl.tab_control.list_tab_ids()[0]}
+        call("draft.edit", target=experiment, ops=[{"path": ["gain"], "value": 0.2}])
+        _shot(driver, tmp_path, "04-edited-experiment")
+        assert shown() is None
+        assert driver.observe("Run").text == "Run"
+    finally:
+        remote.on_client_close(rpc.link, on_owner_thread=True)
 
 
 @pytest.mark.parametrize(

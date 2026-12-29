@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Literal
 
 from zcu_tools.gui.app.measure.services import TabAction
+from zcu_tools.gui.app.measure.services.workflow_tab import FormKind
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 
 if TYPE_CHECKING:
@@ -43,6 +44,12 @@ def follow_tab(
     """Select the command's view before mutation; headless has no view to follow."""
     if adapter.render_view is not None:
         adapter.render_view.select_tab_pane(tab_id, pane)
+
+
+def follow_workflow(adapter: RemoteControlAdapter, tab_id: str, form: FormKind) -> None:
+    """Show the workflow draft a command just used; headless has no view to follow."""
+    if adapter.render_view is not None:
+        adapter.render_view.select_workflow_form(tab_id, form)
 
 
 def render_view(adapter: RemoteControlAdapter) -> RenderView:

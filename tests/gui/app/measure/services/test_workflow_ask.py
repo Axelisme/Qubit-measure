@@ -11,7 +11,6 @@ from zcu_tools.experiment.workflows import (
     RunMismatch,
 )
 from zcu_tools.gui.app.measure.services.workflow_control import WorkflowControlFacet
-from zcu_tools.gui.form import FormErrors
 from zcu_tools.gui.form_adapter import LogicalEdit
 from zcu_tools.gui.session.ports import OperationConflictError
 from zcu_tools.resources.entry import ResultEntry
@@ -21,10 +20,7 @@ from tests._filesystem import DIRECTORY_OPEN_ERROR
 from tests.gui.app.measure._workflow_ask import AskAuthor, Decision, OtherAnswer
 from tests.program._profiles import load_soccfg
 
-from ._workflow_harness import StartHarness
-
-RUN_ID = "21ed5156dc9b441a8b5cda3cf26633f7"
-OTHER_RUN_ID = "ffffffffffffffffffffffffffffffff"
+from ._workflow_harness import StartHarness, start_run
 
 
 @pytest.fixture
@@ -44,17 +40,16 @@ def asking(tmp_path):
     control = WorkflowControlFacet(harness.state, harness.services)
     control.configure((author.attachment(),))
     tab = control.open("asking")
-    token = control.start(tab, RUN_ID)
-    assert not isinstance(token, FormErrors)
+    run_id, token = start_run(control, tab)
     harness.background.start()
     try:
         harness.wait_for(
-            lambda: control.pending_question(RUN_ID) is not None,
+            lambda: control.pending_question(run_id) is not None,
             label="native Ask publication",
         )
-        yield control, harness, author, tab, token
+        yield control, harness, author, tab, run_id, token
     finally:
-        control.stop(RUN_ID)
+        control.stop(run_id)
         if harness.background.worker is not None:
             harness.finish_worker()
         elif harness.background.work is not None:
@@ -73,21 +68,21 @@ def workflow_lease_presence(harness: StartHarness) -> tuple[tuple[str, str, str]
 
 
 def test_answer_keeps_invocation_operation_and_lease_until_owner_delivery(asking):
-    control, harness, author, tab, token = asking
+    control, harness, author, tab, run_id, token = asking
     lease = workflow_lease_presence(harness)
     assert lease
-    question = control.pending_question(RUN_ID)
+    question = control.pending_question(run_id)
     assert question is not None, "Facet must publish the native Ask envelope"
     assert question["question_type"] == "Choose"
     assert question["question"] == {"question_type": "authored evidence", "point": 4}
     assert question["answer_schema"]["properties"]["value"]["type"] == "integer"
     request_id = question["request_id"]
     control.apply_tunables(
-        RUN_ID, [LogicalEdit(("value",), 9)], actor=Actor("user", "test")
+        run_id, [LogicalEdit(("value",), 9)], actor=Actor("user", "test")
     )
-    assert control.answer(RUN_ID, {"value": 23}, request_id=request_id) == token
+    assert control.answer(run_id, {"value": 23}, request_id=request_id) == token
     with pytest.raises(QuestionMismatch):
-        control.answer(RUN_ID, {"value": 24}, request_id=request_id)
+        control.answer(run_id, {"value": 24}, request_id=request_id)
     other = control.open("asking")
     try:
         harness.wait_for(
@@ -102,68 +97,67 @@ def test_answer_keeps_invocation_operation_and_lease_until_owner_delivery(asking
         assert workflow_lease_presence(harness) == lease
         assert not control.close(tab)
         with pytest.raises(OperationConflictError):
-            control.start(other, OTHER_RUN_ID)
+            control.start(other)
         harness.finish_worker()
         assert control.tabs()[0].operation_id is None
         assert workflow_lease_presence(harness) == ()
-        assert control.records(RUN_ID)[0].revision == 0
-        assert control.records(RUN_ID)[0].encoded_record.value == {"value": 23}
+        assert control.records(run_id)[0].revision == 0
+        assert control.records(run_id)[0].encoded_record.value == {"value": 23}
         assert harness.handles.outcome(token).status == "finished"
-        replacement = control.start(other, OTHER_RUN_ID)
-        assert isinstance(replacement, int)
+        replacement, _ = start_run(control, other)
         harness.background.start()
         harness.wait_for(
-            lambda: control.pending_question(OTHER_RUN_ID) is not None,
+            lambda: control.pending_question(replacement) is not None,
             label="replacement Ask publication",
         )
-        control.stop(OTHER_RUN_ID)
+        control.stop(replacement)
         harness.finish_worker()
     finally:
         control.close(other)
 
 
 def test_wrong_typed_answer_delivery_stays_waiting_and_can_retry(asking, tmp_path):
-    control, harness, author, tab, token = asking
+    control, harness, author, tab, run_id, token = asking
     lease = workflow_lease_presence(harness)
     assert lease
-    question = control.pending_question(RUN_ID)
+    question = control.pending_question(run_id)
     assert question is not None
     request_id = question["request_id"]
     with pytest.raises(
         TypeError, match="Answer must match the question's declared model"
     ):
-        control.answer(RUN_ID, OtherAnswer(value=7), request_id=request_id)
-    assert control.status(RUN_ID).lifecycle == "waiting"
+        control.answer(run_id, OtherAnswer(value=7), request_id=request_id)
+    assert control.status(run_id).lifecycle == "waiting"
     assert control.tabs()[0].operation_id == token
-    assert control.pending_question(RUN_ID) == question
+    assert control.pending_question(run_id) == question
     assert workflow_lease_presence(harness) == lease
     assert not control.close(tab)
     assert harness.handles.outcome(token) is None
     assert author.deliveries == []
-    assert control.answer(RUN_ID, Decision(value=8), request_id=request_id) == token
+    assert control.answer(run_id, Decision(value=8), request_id=request_id) == token
     harness.finish_worker()
-    assert control.status(RUN_ID).lifecycle == "done"
+    assert control.status(run_id).lifecycle == "done"
     assert harness.handles.outcome(token).status == "finished"
     assert workflow_lease_presence(harness) == ()
 
 
 def test_invalid_json_answer_is_rejected_without_consuming_question(asking):
-    control, harness, author, _tab, token = asking
-    question = control.pending_question(RUN_ID)
+    control, harness, author, _tab, run_id, token = asking
+    question = control.pending_question(run_id)
     assert question is not None
     request_id = question["request_id"]
     with pytest.raises(ValidationError, match="Decision"):
-        control.answer(RUN_ID, {"value": "not an integer"}, request_id=request_id)
+        control.answer(run_id, {"value": "not an integer"}, request_id=request_id)
     assert not harness.background.completed.is_set()
-    assert control.pending_question(RUN_ID) == question
-    assert control.status(RUN_ID).lifecycle == "waiting"
+    assert control.pending_question(run_id) == question
+    assert control.status(run_id).lifecycle == "waiting"
     assert control.tabs()[0].operation_id == token
     with pytest.raises(RunMismatch):
         control.answer("stale", {"value": 8}, request_id=request_id)
-    control.answer(RUN_ID, {"value": 8}, request_id=request_id)
+    control.answer(run_id, {"value": 8}, request_id=request_id)
     harness.finish_worker()
     with pytest.raises(QuestionMismatch):
-        control.answer(RUN_ID, {"value": 9}, request_id=request_id)
+        control.answer(run_id, {"value": 9}, request_id=request_id)
     assert len(author.deliveries) == 1
 
 
@@ -185,10 +179,10 @@ def failed_journal_write(tmp_path):
 def test_waiting_ask_stop_drains_on_worker_before_terminal_owner_delivery(
     asking, tmp_path, io_failure
 ):
-    control, harness, author, tab, token = asking
+    control, harness, author, tab, run_id, token = asking
     lease = workflow_lease_presence(harness)
     assert lease
-    assert control.pending_question(RUN_ID) is not None
+    assert control.pending_question(run_id) is not None
     cleanup_entered, release_cleanup = Event(), Event()
 
     def hold_cleanup():
@@ -200,9 +194,9 @@ def test_waiting_ask_stop_drains_on_worker_before_terminal_owner_delivery(
     try:
         if io_failure:
             with failed_journal_write(tmp_path), pytest.raises(DIRECTORY_OPEN_ERROR):
-                control.stop(RUN_ID)
+                control.stop(run_id)
         else:
-            assert control.stop(RUN_ID).lifecycle == "stopping"
+            assert control.stop(run_id).lifecycle == "stopping"
         # Stop must reach the retained coroutine's finally without owner delivery.
         assert cleanup_entered.wait(5), (
             "Stop must drain author cleanup even after journal failure"
@@ -217,7 +211,7 @@ def test_waiting_ask_stop_drains_on_worker_before_terminal_owner_delivery(
         # A broken baseline may reject Stop before releasing the Ask. Restore the
         # filesystem first, then retry only for bounded fixture cleanup.
         if io_failure and not cleanup_entered.is_set():
-            control.stop(RUN_ID)
+            control.stop(run_id)
     harness.wait_for(harness.background.completed.is_set, label="Stop worker return")
     assert control.tabs()[0].operation_id == token
     assert workflow_lease_presence(harness) == lease
@@ -225,7 +219,7 @@ def test_waiting_ask_stop_drains_on_worker_before_terminal_owner_delivery(
     harness.finish_worker()
     assert control.tabs()[0].operation_id is None
     assert workflow_lease_presence(harness) == ()
-    assert control.status(RUN_ID).lifecycle == ("failed" if io_failure else "cancelled")
+    assert control.status(run_id).lifecycle == ("failed" if io_failure else "cancelled")
     assert harness.handles.outcome(token).status == (
         "failed" if io_failure else "cancelled"
     )

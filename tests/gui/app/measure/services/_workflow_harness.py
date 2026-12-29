@@ -6,7 +6,9 @@ from threading import Event, Thread
 from time import monotonic
 
 from zcu_tools.device import DeviceManager, FakeDevice
+from zcu_tools.gui.app.measure.services.workflow_control import WorkflowControlFacet
 from zcu_tools.gui.event_bus import BaseEventBus
+from zcu_tools.gui.form import FormErrors
 from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
 from zcu_tools.gui.session.hardware_gate import RunBlocksHardwareGate
 from zcu_tools.gui.session.operation_handles import OperationHandles
@@ -20,6 +22,15 @@ from zcu_tools.gui.session.services.progress import ProgressService
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
+
+
+def start_run(control: WorkflowControlFacet, tab: str) -> tuple[str, int]:
+    """Start tab's valid drafts and return the generated run ID and operation token."""
+    token = control.start(tab)
+    assert not isinstance(token, FormErrors), token
+    run_id = next(item.run_id for item in control.tabs() if item.tab_id == tab)
+    assert run_id is not None
+    return run_id, token
 
 
 class DeferredBackground:
