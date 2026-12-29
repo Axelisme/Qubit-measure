@@ -67,15 +67,15 @@ def _history_view(
 ) -> AutoSearchView:
     view = recorded_search_view(
         result,
-        cfg=cfg,
         kind="ge_snr",
-        points=result.points,
+        space=search_space(cfg.freq, cfg.gain, cfg.length, cfg.kappa),
         scores=_snr(result.stats.readout.sums),
         confirmation=SearchConfirmation(
             None if result.confirm_stats is None else result.confirm_stats.readout.sums,
             _snr,
             _ln_sigma(cfg.confirm_reps),
         ),
+        max_iterations=cfg.max_iterations,
     )
     return replace(
         view,

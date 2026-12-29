@@ -13,7 +13,7 @@ from pydantic import Field, field_validator, model_validator
 from zcu_tools.analysis.readout_search import ReadoutSearch
 from zcu_tools.analysis.readout_tuning import score_readout_tuning
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataArray
+from zcu_tools.datafile import Axis, DataArray, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
@@ -71,9 +71,8 @@ class _ConfirmationCoordinates(BaseResult):
 class ReadoutTuneAutoResult(FiveReadResult):
     """Completed length programs and search decisions, followed by confirmation.
 
-    freq, gain, length: (n,) float64 arrays of frequency (MHz), signed gain
-        and ADC window (µs). The same index identifies a point in all three
-        arrays, iterations and sums.
+    points: (n, 3) float64 rows of frequency (MHz), signed gain and ADC
+        window (µs), in the same order as iterations and sums.
     iterations: (n,) int64 array, with iteration zero denoting the coarse look.
     sums: (n, 56) float64 array of normalized five-read sums in acquisition order.
     confirm_point: (3,) float64 endpoint in the same units, or None without one.
@@ -83,14 +82,9 @@ class ReadoutTuneAutoResult(FiveReadResult):
     rounds: (k, 24) float64 SearchRound rows, including only completed rounds.
     """
 
-    freq: Annotated[
-        NDArray[np.float64], DataMeta("point_freq", dims=("Search point",), unit="MHz")
-    ]
-    gain: Annotated[
-        NDArray[np.float64], DataMeta("point_gain", dims=("Search point",), unit="a.u.")
-    ]
-    length: Annotated[
-        NDArray[np.float64], DataMeta("point_length", dims=("Search point",), unit="us")
+    points: Annotated[
+        NDArray[np.float64],
+        DataMeta("points", dims=("Search point", "Parameter"), unit="(MHz, a.u., us)"),
     ]
     iterations: Annotated[
         NDArray[np.int64], DataMeta("iterations", dims=("Search point",))
@@ -137,6 +131,8 @@ class ReadoutTuneAutoResult(FiveReadResult):
         return result
 
     def _validate_native_shapes(self) -> None:
+        if self.points.ndim != 2 or self.points.shape[1] != 3:
+            raise ValueError("Search points require three coordinates each")
         if self.coarse.shape != (6,) or self.rounds.shape[1:] != (24,):
             raise ValueError(
                 "Expected a six-column coarse record and 24-column round records"
@@ -266,6 +262,17 @@ def _validate_result(result: ReadoutTuneAutoResult) -> None:
         raise ValueError("Confirmation requires all three endpoint coordinates")
 
 
+def _labber_search(result: ReadoutTuneAutoResult) -> dict[str, Variable]:
+    freq, gain, length = result.points.T
+    axes = (Axis("Search point", "", np.arange(len(result.points))),)
+    return {
+        "point_freq": Variable(freq * 1e6, axes, "Hz"),
+        "point_gain": Variable(gain, axes, "a.u."),
+        "point_length": Variable(length * 1e-6, axes, "s"),
+        "iterations": Variable(result.iterations, axes, ""),
+    }
+
+
 class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
     """Find and separately confirm a high-r² readout setting."""
 
@@ -274,7 +281,7 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
         result_type=ReadoutTuneAutoResult,
         cfg_type=ReadoutTuneAutoCfg,
         cfg_schema_version="3.0",
-        labber_variables=("point_freq", "point_gain", "point_length", "iterations"),
+        labber_builder=_labber_search,
     )
 
     def run(
@@ -408,9 +415,7 @@ class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
             confirm_sums = np.full(SUM_COUNT, np.nan) if stopped else confirm.array
 
         result = ReadoutTuneAutoResult(
-            freq=view.points[:, 0],
-            gain=view.points[:, 1],
-            length=view.points[:, 2],
+            points=view.points,
             iterations=view.iterations,
             sums=sums,
             confirm_point=confirm_point,
@@ -523,13 +528,13 @@ def _result_view(
     """Rebuild the same terminal view for Run, Analyze and the GUI summary."""
     return recorded_search_view(
         result,
-        cfg=cfg,
         kind="chain_r2",
-        points=np.column_stack((result.freq, result.gain, result.length)),
+        space=search_space(cfg.freq, cfg.gain, cfg.length, cfg.kappa),
         scores=_scores(result.sums),
         confirmation=SearchConfirmation(
             result.confirm_sums, _scores, _sigma(cfg.confirm_reps)
         ),
+        max_iterations=cfg.max_iterations,
     )
 
 
