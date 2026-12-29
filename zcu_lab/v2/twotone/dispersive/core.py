@@ -37,8 +37,6 @@ from zcu_tools.program.v2 import (
 
 from zcu_lab.v2.support import live_line
 
-_PREPARATION_STATES = (0, 1)
-
 
 @dataclass(frozen=True)
 class DispersiveResult(BaseResult):
@@ -53,10 +51,10 @@ class DispersiveResult(BaseResult):
         NDArray[np.complex128],
         DataMeta("data", dims=("Amplitude", "Frequency"), unit="a.u."),
     ]
-    preparation: Annotated[tuple[int, ...], DataMeta("Amplitude")] = _PREPARATION_STATES
+    preparation: Annotated[tuple[int, ...], DataMeta("Amplitude")] = (0, 1)
 
     def __post_init__(self) -> None:
-        if self.preparation != _PREPARATION_STATES:
+        if self.preparation != DispersiveResult.preparation:
             raise ValueError("Preparation coordinate must be (0, 1)")
 
 

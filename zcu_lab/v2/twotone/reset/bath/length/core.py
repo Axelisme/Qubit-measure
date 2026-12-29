@@ -43,8 +43,6 @@ from zcu_lab.v2.twotone.reset._iq import (
 )
 from zcu_lab.v2.twotone.reset._projection import principal_iq_direction
 
-_PHASES = (0.0, 90.0, 180.0, 270.0)
-
 
 @dataclass(frozen=True)
 class LengthResult(BaseResult):
@@ -60,10 +58,10 @@ class LengthResult(BaseResult):
     ] = None
     phase_coordinates: Annotated[
         tuple[float, ...], DataMeta("Pi2 Phase", unit="deg")
-    ] = _PHASES
+    ] = (0.0, 90.0, 180.0, 270.0)
 
     def __post_init__(self) -> None:
-        if self.phase_coordinates != _PHASES:
+        if self.phase_coordinates != LengthResult.phase_coordinates:
             raise ValueError("Unexpected Pi2 Phase coordinates")
         if self.stats is None or self.average is not None:
             reset_mean(self.stats, self.average)
@@ -260,8 +258,9 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         projection_ax.set(
             xlabel="Qubit-tone duration (µs)", ylabel="Mean IQ on principal axis (a.u.)"
         )
-        viewer = live_errorbar(projection_ax, num_lines=4)
-        for line, phase in zip(projection_ax.lines, _PHASES, strict=True):
+        phases = LengthResult.phase_coordinates
+        viewer = live_errorbar(projection_ax, num_lines=len(phases))
+        for line, phase in zip(projection_ax.lines, phases, strict=True):
             line.set_label(f"π/2 at {phase:g}°")
         projection_ax.legend(loc="upper right", ncols=4)
 
@@ -283,7 +282,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
 
         fig.show()
         buffer = SignalBuffer(
-            (rounds, len(lengths), len(_PHASES), IQ.Q2 + 1),
+            (rounds, len(lengths), len(phases), IQ.Q2 + 1),
             dtype=np.float64,
             on_update=update,
         )
@@ -299,7 +298,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                             reps=cfg.reps,
                             relax_delay=cfg.relax_delay,
                         )
-                        builder.add_loop("phase", 4)
+                        builder.add_loop("phase", len(phases))
                         if cfg.reset is not None:
                             builder.emit(Reset("reset", cfg.reset))
                         builder.emit(Pulse("init_pulse", cfg.init_pulse))
@@ -309,7 +308,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                                 cfg.tested_reset,
                                 qub_length=length,
                                 res_length=length + length_diff,
-                                pi2_phase=QickSweep1D("phase", 0.0, 270.0),
+                                pi2_phase=QickSweep1D("phase", phases[0], phases[-1]),
                             )
                         )
                         builder.emit(Readout("readout", cfg.readout))
@@ -370,7 +369,9 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                 if result.stats is None
                 else iq_shot_sem(result.stats.readout.sums, direction=direction)
             )
-            for phase, means, errors in zip(_PHASES, values.T, sem.T, strict=True):
+            for phase, means, errors in zip(
+                result.phase_coordinates, values.T, sem.T, strict=True
+            ):
                 ax.errorbar(
                     lens,
                     means,

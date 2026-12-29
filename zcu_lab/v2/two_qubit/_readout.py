@@ -26,18 +26,6 @@ MuxResetCfg: TypeAlias = Annotated[
 ]
 
 
-# These protocol axes have no coordinate array to establish their length.
-_FIXED_SIZES = {
-    "Arm": 2,
-    "Prepared Qubit1": 2,
-    "Prepared Qubit2": 2,
-    "Projection": 2,
-    "Spectator preparation": 2,
-    "Target": 2,
-    "X mask": 4,
-}
-
-
 class PairCountsResult(BaseResult):
     """Base for pair experiments storing Class counts with fixed protocol axes."""
 
@@ -48,8 +36,18 @@ class PairCountsResult(BaseResult):
         counts = data["Class counts"]
         if counts.dims is None:
             raise ValueError("Class counts requires explicit dimensions")
+        # These protocol axes have no coordinate array to establish their length.
+        protocol_sizes = {
+            "Arm": 2,
+            "Prepared Qubit1": 2,
+            "Prepared Qubit2": 2,
+            "Projection": 2,
+            "Spectator preparation": 2,
+            "Target": 2,
+            "X mask": 4,
+        }
         for name, length in zip(counts.dims, counts.values.shape, strict=True):
-            required = _FIXED_SIZES.get(name)
+            required = protocol_sizes.get(name)
             if required is not None and length != required:
                 raise ValueError(
                     f"Class counts {name} axis must have length {required}, got {length}"

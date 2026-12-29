@@ -34,8 +34,6 @@ from zcu_tools.utils.process import rotate2real
 from zcu_lab.v2.support import live_heatmap
 from zcu_lab.v2.support.resonance import get_resonance_freq
 
-_PREPARATION_STATES = (0, 1)
-
 
 @dataclass(frozen=True)
 class CKP_Result(BaseResult):
@@ -57,12 +55,10 @@ class CKP_Result(BaseResult):
             unit="a.u.",
         ),
     ]
-    preparation: Annotated[tuple[int, ...], DataMeta("Initial State")] = (
-        _PREPARATION_STATES
-    )
+    preparation: Annotated[tuple[int, ...], DataMeta("Initial State")] = (0, 1)
 
     def __post_init__(self) -> None:
-        if self.preparation != _PREPARATION_STATES:
+        if self.preparation != CKP_Result.preparation:
             raise ValueError("Preparation coordinate must be (0, 1)")
 
 

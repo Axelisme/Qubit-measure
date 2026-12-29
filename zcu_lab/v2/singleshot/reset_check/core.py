@@ -35,7 +35,6 @@ from zcu_lab.v2.support import live_errorbar
 
 BRANCH_LABELS = ("Before reset", "Reset only", "Reset + Rabi")
 BRANCH_COUNT = len(BRANCH_LABELS)
-_RESET_STATES = tuple(range(BRANCH_COUNT))
 
 
 class ResetCheckStats(ProductSums):
@@ -58,10 +57,12 @@ class ResetCheckResult(BaseResult):
             "Class counts", dims=("Gain", "Reset State", "Readout class"), unit="count"
         ),
     ]
-    reset_states: Annotated[tuple[int, ...], DataMeta("Reset State")] = _RESET_STATES
+    reset_states: Annotated[tuple[int, ...], DataMeta("Reset State")] = tuple(
+        range(BRANCH_COUNT)
+    )
 
     def __post_init__(self) -> None:
-        if self.reset_states != _RESET_STATES:
+        if self.reset_states != ResetCheckResult.reset_states:
             raise ValueError("Reset State must be (0, 1, 2) in branch order")
 
 

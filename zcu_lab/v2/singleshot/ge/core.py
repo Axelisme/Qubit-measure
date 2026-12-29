@@ -52,8 +52,6 @@ from zcu_lab.v2.support.singleshot.ge_diagnostic import (
 )
 from zcu_lab.v2.support.singleshot.util import ge_signals_by_state, raw_shots_to_signal
 
-_PREPARED_STATES = (0, 1)
-
 
 @dataclass(frozen=True)
 class GE_Result(BaseResult):
@@ -64,12 +62,10 @@ class GE_Result(BaseResult):
         DataMeta("Signal", dims=("Prepared State", "Shot Index"), unit="a.u."),
     ]
     shot_indices: Annotated[NDArray[np.int64], DataMeta("Shot Index")]
-    prepared_states: Annotated[tuple[int, ...], DataMeta("Prepared State")] = (
-        _PREPARED_STATES
-    )
+    prepared_states: Annotated[tuple[int, ...], DataMeta("Prepared State")] = (0, 1)
 
     def __post_init__(self) -> None:
-        if self.prepared_states != _PREPARED_STATES:
+        if self.prepared_states != GE_Result.prepared_states:
             raise ValueError("Prepared State must be (0, 1) for probe off/on")
 
 
