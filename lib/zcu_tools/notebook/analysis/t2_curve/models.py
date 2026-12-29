@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -18,8 +18,6 @@ from .fit import ParameterName, T2FitParams, T2FitResult
 MechanismName = Literal["flux_noise", "photon_shot_noise"]
 MechanismOrParamName = Literal["flux_noise", "photon_shot_noise", "A_phi", "n_th"]
 ProbeStatistic = Literal["min", "median", "mean", "p90", "max", "half_flux"]
-
-DisplayFn = Callable[[object], None]
 
 DEFAULT_THERMAL_PROBE_N_TH = (0.0, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2)
 

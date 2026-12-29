@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping, MutableMapping
 from typing import Any, Literal
 
-from . import math, process, tomography
+from . import math, process
 from .atomic import atomic_replace
 from .cache import user_cache_root
 
@@ -84,7 +84,6 @@ __all__ = [
     # modules
     "math",
     "process",
-    "tomography",
     # utils
     "atomic_replace",
     "deepupdate",

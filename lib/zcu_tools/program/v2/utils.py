@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from typing import Literal, Protocol, TypeGuard
+from typing import Protocol, TypeGuard
 
 import numpy as np
 from numpy.typing import NDArray
@@ -14,7 +14,6 @@ from .sweep import SweepCfg
 logger = logging.getLogger(__name__)
 
 _UINT32_MODULUS = 2**32
-FrequencyWordKind = Literal["gen", "ro"]
 
 
 class QickParamLike(Protocol):

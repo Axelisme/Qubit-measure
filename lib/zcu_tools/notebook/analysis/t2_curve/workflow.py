@@ -33,9 +33,6 @@ from .fit import (
 )
 from .models import DEFAULT_THERMAL_PROBE_N_TH
 from .models import (
-    DisplayFn as DisplayFn,
-)
-from .models import (
     MechanismName as MechanismName,
 )
 from .models import (
