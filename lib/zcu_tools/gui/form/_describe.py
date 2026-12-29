@@ -293,11 +293,4 @@ def describe(
     level = target.children(env)
     if level is None:
         return FormDescription(path, metadata, ())
-    children = _children(level, tags)
-    if target.options is not None and len(children) == 1:
-        wrapper = children[0]
-        if wrapper.kind == "model" and not wrapper.nullable and wrapper.options is None:
-            nested = level.field(wrapper.name).children(env)
-            if nested is not None:
-                children = _children(nested, tags)
-    return FormDescription(path, metadata, children)
+    return FormDescription(path, metadata, _children(level, tags))

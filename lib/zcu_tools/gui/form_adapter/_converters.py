@@ -2,14 +2,10 @@
 
 from collections.abc import Mapping
 from functools import partial
-from typing import Literal, get_args, get_origin
+from typing import get_args, get_origin
 
 from pydantic import BaseModel, JsonValue
 
-from zcu_tools.cfg_model import (
-    ModuleSpec,
-    WaveformSpec,
-)
 from zcu_tools.gui.form import (
     FormCommandContext,
     FormCommandSnapshot,
@@ -23,64 +19,30 @@ from zcu_tools.gui.form import (
 )
 from zcu_tools.gui.form.commands import ReadonlyFormInput
 
-from ._seeds import inline_wrapper, selected_model, spec_annotation, supported_input
-from ._types import branch_metadata, branch_tag, members
-from .input_types import KeyRef
-
-_PERSISTENT = tuple(
-    item
-    for alias in (ModuleSpec, WaveformSpec)
-    for item in members(alias)
-    if isinstance(item, type) and issubclass(item, BaseModel)
-)
+from ._seeds import selected_model, spec_input, spec_model
+from ._types import branch_metadata, branch_tag, members, model_members
+from .input_types import LibraryRef
 
 
-def _persistent(model: type[BaseModel]) -> type[BaseModel]:
-    return next(item for item in _PERSISTENT if issubclass(model, item))
-
-
-def _source(
-    old: FormCommandSnapshot,
-    models: tuple[type[BaseModel], ...],
+def _captured_source(
+    ref: type[LibraryRef],
+    annotation: object,
+    raw: Mapping[str, JsonValue],
     env: FormEnv,
-    *,
-    waveform: bool,
-) -> tuple[type[BaseModel], dict[str, JsonValue]] | None:
-    raw = old.copy_input()
-    if not isinstance(raw, dict):
-        return None
-    if raw.get("kind") == "ref":
-        key = raw.get("name")
-        if env.library is None or not isinstance(key, str):
-            raise FormConversionError(
-                "Missing captured library/key for inline conversion"
-            )
-        try:
-            spec = (
-                env.library.waveform_spec(key)
-                if waveform
-                else env.library.module_spec(key)
-            )
-        except KeyError as exc:
-            raise FormConversionError(f"Missing captured source {key!r}") from exc
-        model = next((model for model in models if issubclass(model, type(spec))), None)
-        if model is None:
-            # A ref family can be narrower than inline families, but never outside them.
-            raise FormConversionError(f"Incompatible library family for {key!r}")
-        return model, supported_input(
-            model, spec.model_dump(mode="json", exclude_none=True)
-        )
-    module = raw.get("module")
-    if raw.get("kind") == "inline" and isinstance(module, dict):
-        model = (
-            selected_model(
-                spec_annotation(old.structure.model_fields["module"].annotation), module
-            )
-            if old.structure is not None
-            else selected_model(models[0], module)
-        )
-        return model, module
-    return None
+) -> tuple[type[BaseModel], dict[str, JsonValue]]:
+    """Read the contents a reference names, so that a switch can inherit them."""
+    key = raw.get("name")
+    if env.library is None or not isinstance(key, str):
+        raise FormConversionError("Missing captured library/key for inline conversion")
+    try:
+        spec = ref.read(key, env)
+    except KeyError as exc:
+        raise FormConversionError(f"Missing captured source {key!r}") from exc
+    model = spec_model(annotation, spec)
+    if model is None:
+        # A ref family can be narrower than inline families, but never outside them.
+        raise FormConversionError(f"Incompatible library family for {key!r}")
+    return model, spec_input(model, spec)
 
 
 def _editable_type(annotation: object) -> object:
@@ -91,8 +53,8 @@ def _editable_type(annotation: object) -> object:
             return _editable_type(alternatives[0])
         return frozenset(_editable_type(item) for item in alternatives)
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        # Generated Spec subclasses share a nominal persistent base. Pure tagged
-        # wrappers have no such base, so their declared fields define their type.
+        # Generated Spec subclasses share a nominal persistent base. References
+        # have no such base, so their declared fields define their type.
         persistent = next(
             (
                 base
@@ -113,6 +75,12 @@ def _editable_type(annotation: object) -> object:
     return annotation
 
 
+def _initial(model: type[BaseModel], env: FormEnv) -> dict[str, JsonValue]:
+    return (
+        model.defaults(env) if issubclass(model, FormModel) else static_defaults(model)
+    )
+
+
 # Traverse the input tree through annotations so nested defaults never fill
 # authored missing leaves, while newly declared fields still get initial input.
 def _inherit_value(
@@ -125,10 +93,7 @@ def _inherit_value(
         ]
     if not isinstance(raw, dict) or "expr" in raw:
         return raw
-    if not any(
-        isinstance(item, type) and issubclass(item, BaseModel)
-        for item in members(target)
-    ):
+    if not model_members(target, BaseModel):
         return raw
     try:
         old_model = selected_model(source, raw)
@@ -150,11 +115,7 @@ def _inherit(
     Missing matching fields remain missing, including when target has an initial
     value. Expressions and invalid values survive without evaluation.
     """
-    result = (
-        target.defaults(env)
-        if issubclass(target, FormModel)
-        else static_defaults(target)
-    )
+    result = _initial(target, env)
     for name, info in target.model_fields.items():
         old_info = source.model_fields.get(name)
         if old_info is None or _editable_type(old_info.annotation) != _editable_type(
@@ -170,7 +131,7 @@ def _inherit(
     return result
 
 
-def _convert(
+def _switch(
     old: FormCommandSnapshot,
     selection: ReadonlyFormInput,
     _context: FormCommandContext,
@@ -180,77 +141,35 @@ def _convert(
 ) -> FormConversionResult:
     if selection is None:
         return FormConversionResult(None, None)
-    if not isinstance(selection, Mapping):
-        raise FormConversionError("Module selection must be a tagged object")
-    if selection.get("kind") == "ref":
-        ref = next(
-            item
-            for item in members(annotation)
-            if isinstance(item, type) and issubclass(item, KeyRef)
-        )
-        key = selection.get("name")
-        if not isinstance(key, str):
-            raise FormConversionError("Module reference needs a literal key")
-        return FormConversionResult(ref, {"kind": "ref", "name": key})
-    wrapper = inline_wrapper(annotation)
-    requested = selection.get("module")
-    if wrapper is None or not isinstance(requested, Mapping):
-        raise FormConversionError("Inline selection needs a declared module kind")
-    tags = {key: value for key, value in requested.items() if isinstance(value, str)}
-    target = selected_model(spec_annotation(annotation), tags)
-    models = tuple(
-        item
-        for item in members(spec_annotation(annotation))
-        if isinstance(item, type) and issubclass(item, BaseModel)
-    )
-    source = _source(
-        old, models, env, waveform=_persistent(target) in members(WaveformSpec)
-    )
-    module = (
-        _inherit(source[0], target, source[1], env)
-        if source is not None
-        else target.defaults(env)
-        if issubclass(target, FormModel)
-        else static_defaults(target)
-    )
-    return FormConversionResult(wrapper, {"kind": "inline", "module": module})
-
-
-def _model_branch(
-    old: FormCommandSnapshot,
-    selection: ReadonlyFormInput,
-    _context: FormCommandContext,
-    *,
-    models: tuple[type[BaseModel], ...],
-    env: FormEnv,
-) -> FormConversionResult:
-    if selection is None:
-        return FormConversionResult(None, None)
-    if not isinstance(selection, Mapping) or not selection:
+    models = model_members(annotation, BaseModel)
+    tag = branch_tag(models)
+    if tag is None or not isinstance(selection, Mapping):
         raise FormConversionError("Model selection needs a declared literal tag")
-    matches = [
-        model
-        for model in models
-        if all(
-            key in model.model_fields
-            and get_origin(model.model_fields[key].annotation) is Literal
-            and value in get_args(model.model_fields[key].annotation)
-            for key, value in selection.items()
-        )
-    ]
-    if len(matches) != 1:
+    target = next(
+        (
+            model
+            for model in models
+            if selection.get(tag) in get_args(model.model_fields[tag].annotation)
+        ),
+        None,
+    )
+    if target is None:
         raise FormConversionError("Model selection must identify one declared branch")
-    target = matches[0]
-    raw = old.copy_input()
-    if old.structure is target and isinstance(raw, dict):
+    source, raw = old.structure, old.copy_input()
+    if (
+        source is not None
+        and issubclass(source, LibraryRef)
+        and not issubclass(target, LibraryRef)
+        and isinstance(raw, dict)
+    ):
+        source, raw = _captured_source(source, annotation, raw, env)
+    if source is None or not isinstance(raw, dict):
+        data = _initial(target, env)
+    elif source is target:
         data = raw
-    elif old.structure is not None and isinstance(raw, dict):
-        data = _inherit(old.structure, target, raw, env)
-    elif issubclass(target, FormModel):
-        data = target.defaults(env)
     else:
-        data = static_defaults(target)
-    # Tags identify the target; other fields follow the shared raw inheritance.
+        data = _inherit(source, target, raw, env)
+    # The selected values identify the target; the rest follows raw inheritance.
     for key, value in selection.items():
         if isinstance(value, (str, int, float, bool)) or value is None:
             data[key] = value
@@ -263,27 +182,21 @@ def model_converters(
     """Declare raw-inheriting switching for generated unions of tagged models.
 
     Only fields with two or more model alternatives sharing a Literal tag are
-    selected. Scalar unions and generated ref/inline wrappers are excluded.
-    None disables the field. Branches inherit identically named, same-editable-
+    selected, including a library reference beside its contents. Scalar unions
+    are excluded. None disables the field. Branches inherit identically named, same-editable-
     type raw fields; other fields use target defaults. Target validation reports
     inherited values outside its constraints. Selecting the active branch keeps
-    its raw draft. Required values are not invented. Construction reads no
-    source; execution uses target defaults in the same fixed env.
+    its raw draft. Required values are not invented. Leaving a reference inherits
+    from its captured Spec instead. Construction reads no source; execution uses
+    target defaults in the same fixed env.
     """
     result: dict[FormPath, InputConverter] = {}
     for name, info in model.model_fields.items():
-        alternatives = tuple(
-            item for item in members(info.annotation) if item is not type(None)
-        )
-        models = tuple(
-            item
-            for item in alternatives
-            if isinstance(item, type) and issubclass(item, BaseModel)
-        )
+        alternatives = [m for m in members(info.annotation) if m is not type(None)]
+        models = model_members(info.annotation, BaseModel)
         if (
             len(models) < 2
             or len(models) != len(alternatives)
-            or inline_wrapper(info.annotation) is not None
             or any(isinstance(item, InputConverter) for item in info.metadata)
             or any(
                 isinstance(item, InputConverter)
@@ -293,21 +206,19 @@ def model_converters(
         ):
             continue
         if branch_tag(models) is not None:
-            result[(name,)] = InputConverter(
-                partial(_model_branch, models=models, env=env)
-            )
+            result[(name,)] = branch_converter(info.annotation, env)
     return result
 
 
-def module_converter(annotation: object, env: FormEnv) -> InputConverter:
-    """Bind one selector's converter to the caller's fixed capture.
+def branch_converter(annotation: object, env: FormEnv) -> InputConverter:
+    """Bind one tagged-union field's switching to the caller's fixed capture.
 
-    annotation is the generated ref/inline field type. No library is read here;
-    the returned converter reads it only during a guarded selection write.
+    annotation is the field type. No library is read here; the returned
+    converter reads it only during a guarded selection write.
     Each target field inherits raw input (including missing or invalid drafts)
     only from an identically named field with the same editable Form type.
     Generated Spec classes compare by their persistent base, not per-occurrence
     identity; nested content follows the same rule at each level. Other fields
     use target initial input. No expression is evaluated or asset read.
     """
-    return InputConverter(partial(_convert, annotation=annotation, env=env))
+    return InputConverter(partial(_switch, annotation=annotation, env=env))

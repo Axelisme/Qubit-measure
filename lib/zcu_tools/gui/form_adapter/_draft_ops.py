@@ -1,7 +1,9 @@
 """Ordered edits of one logical draft, stopping at the first refusal."""
 
 from collections.abc import Callable, Sequence
+from typing import get_args
 
+from pydantic import BaseModel
 from pydantic_core import PydanticCustomError
 
 from zcu_tools.gui.form import (
@@ -12,14 +14,15 @@ from zcu_tools.gui.form import (
     FormModel,
     FormPathError,
     FormState,
+    FormWritePath,
     StructureError,
 )
+from zcu_tools.gui.form._selection import resolve
+from zcu_tools.gui.form._structure import selected
 
-from ._logical import (
-    prepare_logical_command,
-    prepare_logical_edits,
-    prepare_logical_selection,
-)
+from ._reading import reference, resolve_field
+from ._types import members
+from .input_types import LibraryRef, ref_type
 from .logical import (
     DraftOp,
     LogicalEdit,
@@ -39,10 +42,9 @@ def apply_ops[F: FormModel](
 ) -> bool:
     """Run ordered logical ops on state's draft and return whether it changed.
 
-    Each op sees the structure left by the previous one. Paths omit generated
-    module wrappers and retain original list indexes. Use select or command for
-    generated module selectors; ordinary values follow logical write rules, and
-    invalid values stay in the draft.
+    Each op sees the structure left by the previous one. Paths retain original
+    list indexes. Use select or command for module and waveform fields, not a
+    value; invalid ordinary values stay in the draft.
 
     The first op refused for its path, guard, structure, option or source stops
     the list: the ops before it stay in the draft, the ones after it never run,
@@ -77,10 +79,11 @@ def _apply_op[F: FormModel](
 ) -> FormInput[F]:
     try:
         if isinstance(op, LogicalEdit):
-            return prepare_logical_edits(input, (op,), env).input
+            return _write(input, op, env)
         if isinstance(op, LogicalSelection):
-            return prepare_logical_selection(input, op.path, op.select, env).input
-        return prepare_logical_command(input, op.path, op.command, env).input
+            return _select(input, op, env)
+        resolve_field(input, op.path, env, writing=True)
+        return prepare_command(input, op.path, op.command, env)
     except (
         FormPathError,
         FormInputRejected,
@@ -96,6 +99,88 @@ def _apply_op[F: FormModel](
             if isinstance(exc, LogicalSourceError)
             else None,
         ) from exc
+
+
+def _write[F: FormModel](
+    input: FormInput[F], op: LogicalEdit, env: FormEnv
+) -> FormInput[F]:
+    field, _ = resolve_field(input, op.path, env, writing=True)
+    if _offers_reference(field.info.annotation):
+        raise LogicalEditError(
+            "Edit selector-bearing containers through logical children; "
+            "use select or command for module selection",
+            reason_code="module_selector",
+            path=op.path,
+            selector_path=op.path if ref_type(field.info.annotation) else None,
+        )
+    return FormState(input).prepare_write({op.path: op.value}, env)
+
+
+def _offers_reference(annotation: object) -> bool:
+    """Whether a value of this type could replace a library reference.
+
+    Look through every declared branch and container item, active or not.
+    """
+    pending: list[object] = [annotation]
+    seen: set[object] = set()
+    while pending:
+        for member in members(pending.pop()):
+            if member in seen:
+                continue
+            seen.add(member)
+            if not isinstance(member, type) or not issubclass(member, BaseModel):
+                pending.extend(get_args(member))
+            elif issubclass(member, LibraryRef):
+                return True
+            else:
+                pending.extend(i.annotation for i in member.model_fields.values())
+    return False
+
+
+def _select[F: FormModel](
+    input: FormInput[F], op: LogicalSelection, env: FormEnv
+) -> FormInput[F]:
+    field, _ = resolve_field(input, op.path, env, writing=True)
+    matches = [
+        option
+        for option in field.options or ()
+        if (option.value is None if op.select is None else option.label == op.select)
+    ]
+    if len(matches) == 1:
+        return FormState(input).prepare_selection(op.path, matches[0].value, env)
+    if op.select is None and ref_type(field.info.annotation) is not None:
+        raise LogicalEditError(
+            "Selector is not nullable",
+            reason_code="module_selector",
+            path=op.path,
+            selector_path=op.path,
+        )
+    raise LogicalEditError(
+        "Unknown or ambiguous Form option",
+        reason_code="form_option",
+        path=op.path,
+        selector_path=op.path,
+    )
+
+
+def prepare_command[F: FormModel](
+    input: FormInput[F], path: FormWritePath, name: str, env: FormEnv
+) -> FormInput[F]:
+    """Return input after one declared command at path, without installing it.
+
+    to_inline copies a library reference's captured Spec. On contents that are
+    already inline it returns the input unchanged. Unknown or inactive paths
+    raise FormPathError, unavailable commands FormCommandError; guard and
+    source errors propagate.
+    """
+    if name == "to_inline":
+        field = resolve(input.model, input.data, path, env, input.selections)
+        inline = selected(field.info, field.level.value(field.name)) is not None
+        if ref_type(field.info.annotation) and inline and reference(field) is None:
+            return input
+    state = FormState(input)
+    state.run_command(path, name, env)
+    return state.input
 
 
 def _reason(

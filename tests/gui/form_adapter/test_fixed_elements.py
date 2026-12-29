@@ -34,14 +34,14 @@ def test_native_model_list_generates_indexed_modules_sweeps_and_lowers():
     except TypeError as exc:
         pytest.fail(f"Native model-list seeds must generate editable inputs: {exc}")
     assert element(state.input.data, 0)["drive"] == {
-        "kind": "ref",
+        "type": "ref",
         "name": "Q.drive",
     }
     sweep = state.describe(("tones", 1, "sweep"), env)
     assert sweep.target is not None and sweep.target.options
     sibling = element(state.input.data, 0)
     state.run_command(("tones", 1, "drive"), "to_inline", env)
-    state.write({("tones", 1, "drive", "module", "gain"): {"expr": "3 / 10"}}, env)
+    state.write({("tones", 1, "drive", "gain"): {"expr": "3 / 10"}}, env)
     state.select(("tones", 1, "sweep"), {"kind": "center"}, env)
     assert element(state.input.data, 0) == sibling
     result = state.result(env)
@@ -63,7 +63,7 @@ def test_native_model_list_defaults_are_projected_without_losing_values():
     raw = element(state.input.data, 0)
     assert raw["sweep"] == {"kind": "linrange", "start": 3.0, "stop": 7.0, "n": 3}
     drive = raw["drive"]
-    assert isinstance(drive, dict) and drive["kind"] == "inline"
+    assert isinstance(drive, dict) and drive["type"] == "pulse"
     result = state.result(env)
     assert not isinstance(result, core.FormErrors), result
     cfg = definition.to_cfg(result, env)
@@ -183,10 +183,8 @@ def test_hidden_module_list_keeps_values_and_sources_per_position():
     )
     state = core.FormState(definition.default_input(env))
     for index in (0, 1):
-        for suffix in (("freq",), ("waveform", "module", "length")):
-            target = state.describe(
-                ("tones", index, "drive", "module", *suffix), env
-            ).target
+        for suffix in (("freq",), ("waveform", "length")):
+            target = state.describe(("tones", index, "drive", *suffix), env).target
             assert target is not None and target.hidden
     result = state.result(env)
     assert not isinstance(result, core.FormErrors), result
@@ -244,9 +242,7 @@ def test_nullable_module_list_keeps_hidden_policy_with_explicit_none(inactive_in
     env = core.FormEnv()
     state = core.FormState(definition.default_input(env))
     active_index = 1 - inactive_index
-    target = state.describe(
-        ("tones", active_index, "drive", "module", "freq"), env
-    ).target
+    target = state.describe(("tones", active_index, "drive", "freq"), env).target
     assert target is not None and target.hidden
     result = state.result(env)
     assert not isinstance(result, core.FormErrors), result
@@ -307,7 +303,7 @@ def test_indexed_read_rejects_inactive_ancestry_with_original_path():
     state.write({("tones", 0, "section"): None}, env)
     path = ("tones", 0, "section", "drive")
     with pytest.raises(core.FormPathError) as caught:
-        definition.read_logical_field(state.input, path, env)
+        adapter.read_field(state.input, path, env)
     assert caught.value.path == path
 
 

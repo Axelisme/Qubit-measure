@@ -85,13 +85,11 @@ def test_native_indexed_module_and_sweep_navigation_keeps_visible_drafts(
             object_name="form.input.tones.1.drive", action="Convert to inline"
         )
         driver.click(object_name="form.fold.tones.1.drive")
-        driver.enter_text(
-            object_name="form.input.tones.1.drive.module.gain", value="broken"
-        )
+        driver.enter_text(object_name="form.input.tones.1.drive.gain", value="broken")
         driver.screenshot(tmp_path / "02-inline-invalid.png")
         assert (
             "could not convert"
-            in driver.observe(object_name="form.row.tones.1.drive.module.gain").tooltip
+            in driver.observe(object_name="form.row.tones.1.drive.gain").tooltip
         )
         driver.choose_option(object_name="form.picker.tones", value="0: A")
         driver.screenshot(tmp_path / "03-sibling-reference.png")
@@ -99,12 +97,9 @@ def test_native_indexed_module_and_sweep_navigation_keeps_visible_drafts(
         assert driver.observe(object_name="form.input.participants").text == "[1, 0]"
         driver.choose_option(object_name="form.picker.tones", value="1: B")
         assert (
-            driver.observe(object_name="form.input.tones.1.drive.module.gain").text
-            == "broken"
+            driver.observe(object_name="form.input.tones.1.drive.gain").text == "broken"
         )
-        driver.enter_text(
-            object_name="form.input.tones.1.drive.module.gain", value="0.4"
-        )
+        driver.enter_text(object_name="form.input.tones.1.drive.gain", value="0.4")
         driver.invoke_context_action(
             object_name="form.fold.tones.1.sweep", action="Center / Span / Expts"
         )
@@ -112,10 +107,7 @@ def test_native_indexed_module_and_sweep_navigation_keeps_visible_drafts(
         assert (
             driver.observe(object_name="form.input.tones.1.sweep.center").text == "12.0"
         )
-        assert (
-            driver.observe(object_name="form.input.tones.1.drive.module.gain").text
-            == "0.4"
-        )
+        assert driver.observe(object_name="form.input.tones.1.drive.gain").text == "0.4"
         driver.choose_option(object_name="form.picker.tones", value="0: A")
         driver.screenshot(tmp_path / "05-sibling-range-preserved.png")
         assert (

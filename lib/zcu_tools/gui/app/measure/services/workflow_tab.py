@@ -26,7 +26,7 @@ from zcu_tools.experiment.workflows import (
 from zcu_tools.experiment.workflows.clock import UtcClock
 from zcu_tools.gui.expected_error import FailedPreconditionError
 from zcu_tools.gui.form import FormEnv, FormErrors, FormInput, FormModel, FormState
-from zcu_tools.gui.form_adapter import DraftOp, logical_paths
+from zcu_tools.gui.form_adapter import DraftOp, shown_errors
 from zcu_tools.gui.session.ports import BackgroundError
 from zcu_tools.gui.session.services.build import SessionServices
 from zcu_tools.gui.session.state import SessionState
@@ -248,7 +248,7 @@ class WorkflowTab[C]:
         state = self.form_state(form)
         value = state.result(self._env)
         if isinstance(value, FormErrors):
-            return FormErrors(logical_paths(state.input, value.messages, self._env))
+            return shown_errors(state.input, value)
         return value, state.input
 
     def start(

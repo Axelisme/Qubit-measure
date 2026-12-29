@@ -19,8 +19,8 @@ from zcu_tools.gui.app.measure.remote.form_errors import recipe_form_errors
 from zcu_tools.gui.app.measure.remote.form_observation import (
     describe_draft,
     form_error_rows,
+    form_observation,
     observe_draft,
-    observe_recaptured_form,
 )
 from zcu_tools.gui.app.measure.services.tab_form import TabFormResource, TabFormSources
 from zcu_tools.gui.form import FormEnv
@@ -273,7 +273,7 @@ class LookbackGui:
                         for op in params["ops"]
                     ]
                 )
-                errors = self.owner.recipe_ready_errors()
+                errors = self.owner.view().errors
                 return {
                     "changed": changed,
                     "errors": form_error_rows(errors.messages) if errors else [],
@@ -306,7 +306,7 @@ class LookbackGui:
             return deepcopy(observations[method])
         if method == "tab.reset_cfg":
             self.reset_form()
-            return dict(observe_recaptured_form(self.owner))
+            return dict(form_observation(self.owner.view()))
         if method == "tab.run_start":
             assert params == {
                 "tab_id": "t",

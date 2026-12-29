@@ -781,7 +781,7 @@ def test_option_command_runs_through_the_resource_and_locks_while_busy(
         capture=module_sources,
         mutation_allowed=lambda: True,
     )
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
+    resource.write({("pulse",): {"type": "ref", "name": "Q1.pi"}})
     view = open_tab(resource=resource)
     published: list[str] = []
     resource.subscribe(lambda: published.append("changed"))

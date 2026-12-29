@@ -16,21 +16,16 @@ from zcu_tools.gui.form import (
     FormErrors,
     FormModel,
     FormPathError,
+    FormPreview,
     FormState,
     FormWritePath,
 )
-from zcu_tools.gui.form_adapter import (
-    DraftOp,
-    authored_view,
-    logical_errors,
-    logical_paths,
-    read_logical_field,
-)
+from zcu_tools.gui.form_adapter import DraftOp, read_field, view
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.gui.session.library_entry import ModuleEntryForm
 
 from ..draft_types import DRAFT_TARGET
-from ..form_description import DraftDescription
+from ..form_description import DraftDescription, draft_description_wire
 from ..form_errors import FormError, recipe_form_errors
 from ..form_observation import (
     DraftObservation,
@@ -38,7 +33,6 @@ from ..form_observation import (
     draft_read_wire,
     form_error_rows,
     observe_draft,
-    project_draft_description,
 )
 from ._common import follow_tab
 from ._draft_ops import decode_draft_ops, decode_draft_path
@@ -112,7 +106,7 @@ def _resolve_target(adapter: RemoteControlAdapter, raw: object) -> _DraftAccess:
             # A refused op leaves the ops before it, so check the draft itself.
             if not resource.input.same_as(before):
                 follow_tab(adapter, tab_id, "run")
-        return changed, resource.recipe_ready_errors()
+        return changed, resource.view().errors
 
     return _DraftAccess(partial(adapter.cfg_lookup, tab_id), edit_tab)
 
@@ -130,15 +124,13 @@ def _read_form(
     state, env = draft.state, draft.env
     input = state.input
     if path:
-        read_logical_field(input, path, env)
+        read_field(input, path, env)
     preview = state.preview(env)
-    result = draft.result() if isinstance(draft, ModuleEntryForm) else preview.errors
-    return draft_read_wire(
-        path,
-        authored_view(input, env),
-        logical_paths(input, preview.values, env, omit_wrapper_tags=True),
-        logical_errors(input, result if isinstance(result, FormErrors) else None, env),
-    )
+    if isinstance(draft, ModuleEntryForm):
+        result = draft.result()
+        errors = result if isinstance(result, FormErrors) else None
+        preview = FormPreview(preview.values, errors)
+    return draft_read_wire(path, view(input, preview))
 
 
 def h_draft_read(
@@ -197,9 +189,7 @@ def h_draft_describe(
                 "source": None,
                 "readonly": draft.readonly,
             }
-        input, env = draft.state.input, draft.env
-        field = read_logical_field(input, path, env)
-        return project_draft_description(field, authored_view(input, env))
+        return draft_description_wire(read_field(draft.state.input, path, draft.env))
 
 
 class DraftEditResult(TypedDict):

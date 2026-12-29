@@ -22,10 +22,11 @@ from zcu_tools.gui.app.measure.services.workflow_control import (
     WorkflowTabSnapshot,
 )
 from zcu_tools.gui.form import FormErrors
+from zcu_tools.gui.form_adapter import view
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 
 from ..form_errors import recipe_form_errors
-from ..form_observation import FormObservation, observe_workflow_form
+from ..form_observation import FormObservation, form_observation
 from ..workflow_types import project_record, project_status
 from ._draft_ops import decode_draft_ops
 from ._wire_values import cancel_scope_arguments
@@ -183,9 +184,11 @@ def _replace_sources(
     with _workflow_errors():
         replace(tab_id)
     env = control.form_env(tab_id, "plan")
+    plan = control.form_state(tab_id, "plan")
+    tunables = control.form_state(tab_id, "tunables")
     return {
-        "plan": observe_workflow_form(control.form_state(tab_id, "plan"), env),
-        "tunables": observe_workflow_form(control.form_state(tab_id, "tunables"), env),
+        "plan": form_observation(view(plan.input, plan.preview(env))),
+        "tunables": form_observation(view(tunables.input, tunables.preview(env))),
     }
 
 

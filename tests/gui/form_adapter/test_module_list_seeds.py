@@ -91,7 +91,7 @@ def test_module_list_seeds_preserve_typed_fields_and_expression_defaults(source)
         pytest.fail(
             f"Typed model-list initial values must build editable input: {error}"
         )
-    path = ("readout", "module", "tones")
+    path = ("readout", "tones")
     description = state.describe(path, env)
     assert description.target is not None and description.target.kind == "elements"
     assert [item.path for item in description.children] == [(*path, 0), (*path, 1)]
@@ -120,7 +120,7 @@ def test_module_list_seeds_preserve_typed_fields_and_expression_defaults(source)
 
 
 def test_nested_fixed_slots_allow_value_edits_and_module_branch_switches():
-    path = ("readout", "module", "tones")
+    path = ("readout", "tones")
     try:
         declaration = FixedElements(path)
     except TypeError as error:
@@ -168,10 +168,10 @@ def test_nested_fixed_slots_allow_value_edits_and_module_branch_switches():
     )
     for replacement in replacements:
         with pytest.raises(FormInputRejected):
-            state.write({path: replacement, ("readout", "module", "length"): 5.0}, env)
+            state.write({path: replacement, ("readout", "length"): 5.0}, env)
         assert state.input.same_as(saved)
-    state.select(("readout",), {"kind": "ref", "name": "R.default"}, env)
-    assert state.input.data["readout"] == {"kind": "ref", "name": "R.default"}
+    state.select(("readout",), {"type": "ref", "name": "R.default"}, env)
+    assert state.input.data["readout"] == {"type": "ref", "name": "R.default"}
     state.run_command(("readout",), "to_inline", env)
     state.write({(*path, 0, "label"): "Copied and editable"}, env)
     with pytest.raises(FormInputRejected):
@@ -213,7 +213,7 @@ def test_model_list_expression_seed_does_not_fall_back_to_element_static_default
     env = module_env()
     state = FormState(form.default_input(env))
     preview = state.preview(env)
-    path = ("readout", "module", "tones")
+    path = ("readout", "tones")
     assert preview.errors is not None, (
         "An invalid authored expression must leave phase required"
     )

@@ -21,7 +21,7 @@ from tests.gui.form_adapter._input_models import specialize_input
 
 
 class InlinePulse(FormModel):
-    kind: Literal["inline"] = "inline"
+    type: Literal["pulse"] = "pulse"
     freq: Annotated[float, Display(readonly=True)] = 100.0
     gain: float = 0.2
 
@@ -31,7 +31,7 @@ class SourceExtras(RebuildingForm):
         ("pulse",): (ModuleRef, InlinePulse)
     }
     pulse: ModuleRef | InlinePulse = Field(
-        default_factory=InlinePulse, discriminator="kind"
+        default_factory=InlinePulse, discriminator="type"
     )
 
 
@@ -49,6 +49,6 @@ def test_readonly_inline_child_allows_ancestor_library_selection() -> None:
     with pytest.raises(FormInputRejected) as rejected:
         state.write({("pulse", "freq"): 125.0}, env)
     assert rejected.value.reason == "readonly"
-    state.select(("pulse",), {"kind": "ref"}, env)
+    state.select(("pulse",), {"type": "ref"}, env)
     state.write({("pulse", "name"): "Q.drive"}, env)
-    assert state.input.data["pulse"] == {"kind": "ref", "name": "Q.drive"}
+    assert state.input.data["pulse"] == {"type": "ref", "name": "Q.drive"}

@@ -30,7 +30,7 @@ from tools.entry_snapshot import capture_snapshot, main, select_snapshot_adapter
 from tools.git_provenance import SnapshotRevision
 
 _ADAPTER = "synthetic/tone"
-_FREQ = "pulse.module.freq"
+_FREQ = "pulse.freq"
 _REVISION = SnapshotRevision(commit="fixture-commit", dirty=False)
 
 
@@ -305,7 +305,7 @@ def test_compare_reports_hidden_change_inside_a_library_reference(
             (directory / summary["adapters"][_ADAPTER]).read_text(encoding="utf-8")
         )
         assert record["fields"]["pulse"]["branch"] == {
-            "kind": "ref",
+            "type": "ref",
             "name": "Q.tone",
         }
         assert record["result"]["cfg"]["pulse"]["freq"] == 234.0
@@ -330,7 +330,7 @@ def test_compare_reports_changed_waveform_inside_a_referenced_module(
 
     assert main(["compare", str(before), str(after)]) == 1
     assert capsys.readouterr().out.splitlines() == [
-        f"{_ADAPTER} [inline] pulse.module.waveform.module.length hidden: true -> false",
+        f"{_ADAPTER} [inline] pulse.waveform.length hidden: true -> false",
     ]
 
 

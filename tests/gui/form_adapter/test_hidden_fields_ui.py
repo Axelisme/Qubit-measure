@@ -81,10 +81,10 @@ def test_hidden_module_inputs_do_not_block_operator_completion(
     assert not driver.observe("Submit").enabled
     assert (
         "Field required"
-        in driver.observe(object_name="form.row.readout.module.gen_ch").tooltip
+        in driver.observe(object_name="form.row.readout.gen_ch").tooltip
     )
     assert not any(
-        widget.object_name == "form.input.readout.module.freq"
+        widget.object_name == "form.input.readout.freq"
         for widget in driver.visible().widgets
     )
 
@@ -96,16 +96,16 @@ def test_hidden_module_inputs_do_not_block_operator_completion(
 
     driver.click(object_name="form.fold.readout")
     driver.screenshot(tmp_path / "03-required-channel.png")
-    driver.enter_text(object_name="form.input.readout.module.gen_ch", value="1")
+    driver.enter_text(object_name="form.input.readout.gen_ch", value="1")
     driver.screenshot(tmp_path / "04-channel-complete.png")
     assert driver.observe("Submit").enabled
     assert (
         "Field required"
-        not in driver.observe(object_name="form.row.readout.module.gen_ch").tooltip
+        not in driver.observe(object_name="form.row.readout.gen_ch").tooltip
     )
 
     assert not any(
-        widget.object_name == "form.input.readout.module.waveform.module.length"
+        widget.object_name == "form.input.readout.waveform.length"
         for widget in driver.visible().widgets
     )
     assert driver.observe("Submit").enabled

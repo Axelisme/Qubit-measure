@@ -13,7 +13,7 @@ from zcu_tools.core.json_values import json_values_equal
 from zcu_tools.format_version import YamlMap
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.form import FormErrors, FormWritePath
-from zcu_tools.gui.form_adapter import DraftOp, apply_ops, logical_errors
+from zcu_tools.gui.form_adapter import DraftOp, apply_ops, shown_errors
 from zcu_tools.gui.session.context_control import ContextControlPort
 from zcu_tools.gui.session.context_types import CommandOrigin, DocumentSetRef
 from zcu_tools.gui.session.library_entry import ModuleEntryForm
@@ -475,11 +475,9 @@ class WritebackDraft:
         form = self._require_form(entry)
         changed = apply_ops(form.state, ops, form.env)
         result = form.result()
-        return changed, logical_errors(
-            form.state.input,
-            result if isinstance(result, FormErrors) else None,
-            form.env,
-        )
+        if isinstance(result, FormErrors):
+            return changed, shown_errors(form.state.input, result)
+        return changed, None
 
     def apply(
         self,

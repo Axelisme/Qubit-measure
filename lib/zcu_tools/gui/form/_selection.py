@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Literal, get_args, get_origin
 
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, JsonValue, create_model
 from pydantic.fields import FieldInfo
 
 from ._display import field_display, field_title
@@ -283,6 +284,32 @@ class Field:
             None,
         )
 
+    def alone(self) -> tuple[type[FormModel], dict[str, JsonValue]]:
+        """Build a one-field form and its input, to evaluate this field by itself.
+
+        The field is named value and keeps its constraints, choices and options.
+        """
+        choices, options = self.choices, self.options
+
+        class LocalField(FormModel):
+            @classmethod
+            def choices(
+                cls, _env: FormEnv, /
+            ) -> Mapping[FormPath, tuple[JsonValue, ...]]:
+                return {("value",): choices} if choices is not None else {}
+
+            @classmethod
+            def options(cls, _env: FormEnv, /) -> Mapping[FormPath, tuple[Option, ...]]:
+                return {("value",): options} if options is not None else {}
+
+        model = create_model(
+            "LocalField",
+            __base__=LocalField,
+            value=(self.info.annotation, deepcopy(self.info)),
+        )
+        raw = self.level.value(self.name)
+        return model, {"value": raw} if self.input_present else {}
+
     @property
     def branch_option(self) -> Option | None:
         """Option describing raw children, independently of current selection."""
@@ -449,15 +476,19 @@ def _local_converters(
 
 
 def root_level(
-    model: type[FormModel],
+    model: type[BaseModel],
     data: Mapping[str, JsonValue],
     env: FormEnv,
     selections: Mapping[FormWritePath, JsonValue] | None = None,
+    prefix: FormWritePath = (),
 ) -> Level:
-    """Read only root hooks; nested declarations are read when reached."""
+    """Read only root hooks; nested declarations are read when reached.
+
+    prefix is the path of data inside a larger draft, if it is not the root.
+    """
     return Level(
         model,
-        (),
+        prefix,
         data,
         local_choices(model, env),
         _local_options(model, env),

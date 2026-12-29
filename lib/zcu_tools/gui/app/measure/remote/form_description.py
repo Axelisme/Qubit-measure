@@ -128,8 +128,7 @@ class FormDescriptionWire(TypedDict):
     """path is the requested model-field path, [] for root.
 
     target is field metadata, None only at root. children contains only direct
-    metadata in declaration order, with canonical paths through flattened
-    wrappers. Leaves, refs, disabled models and unmatched selectors have none.
+    metadata in declaration order, with canonical paths. Leaves, refs, disabled models and unmatched selectors have none.
     """
 
     path: list[str | int]
@@ -240,8 +239,8 @@ class RecipeSourceWire(TypedDict):
 class DraftDescription(FormDescriptionWire):
     """One active logical layer plus same-turn draft observations.
 
-    input_present distinguishes missing input from null; input omits generated
-    wrappers. value is the ordinary observation, with value_status reporting
+    input_present distinguishes missing input from null; input shows a library
+    reference as its key. value is the ordinary observation, with value_status reporting
     whether it is available, missing or unavailable. errors are local Form
     errors. selector describes the target, source the nearest captured ref;
     either is None if absent. readonly includes refs and declaration locks.
@@ -257,12 +256,9 @@ class DraftDescription(FormDescriptionWire):
     readonly: bool
 
 
-def draft_description_wire(
-    observation: LogicalFieldObservation, input: JsonValue
-) -> DraftDescription:
-    """Serialize a logical observation and its projected authored input.
+def draft_description_wire(observation: LogicalFieldObservation) -> DraftDescription:
+    """Serialize one field observation.
 
-    input is the value at the requested path with generated wrappers removed.
     This does not resolve sources or evaluate input. Ordinary values use the
     existing JSON/complex codec and containers are detached.
     """
@@ -272,7 +268,7 @@ def draft_description_wire(
     return {
         **description_wire(observation.description),
         "input_present": observation.input_present,
-        "input": input,
+        "input": observation.input,
         "value": context_wire_value(observation.value),
         "errors": [
             {"path": list(path), "message": message}

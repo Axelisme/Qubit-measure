@@ -88,18 +88,16 @@ class FormElementDescription:
 class FormFieldDescription:
     """Metadata for one model field, deliberately without child-name hints.
 
-    path is its full canonical model-field path, even through a flattened
-    wrapper. name is path's final component. kind selects the input control
-    category; union/unknown leaves retain validation in the model owner.
+    path is its full canonical model-field path. name is path's final
+    component. kind selects the input control category; union/unknown leaves retain validation in the model owner.
     title is the Display label, Field title or humanized field name.
     description/unit/placeholder are optional explanatory text. decimals is
     the declared float display precision, not input rounding. hidden hides a
     row, not its validation. group names a same-level display group or None;
     collapsed is a model's initial fold hint. can_expand means the current
     active structure reaches a model or selected option with fields; expansion
-    may still return no children after hooks, fixed-field omission or wrapper
-    flattening. It is false for whole leaves, disabled nullable models and
-    unmatched/no-fields options. It never runs child hooks. nullable means
+    may still return no children after hooks or fixed-field omission. It is
+    false for whole leaves, disabled nullable models and unmatched/no-fields options. It never runs child hooks. nullable means
     null is allowed.
     expression indicates that an explicit Expr envelope can be evaluated.
     choices is the detached dynamic legal-value list, or None if undeclared;
@@ -168,8 +166,6 @@ class FormDescription:
     path is the requested canonical model-field tuple; () means root. target
     is None only at root, otherwise the requested field metadata. children
     contains metadata only, in declaration order, with full canonical paths.
-    A selected option with just one nonnullable, non-selector model wrapper
-    lists that wrapper's fields instead; the wrapper path remains queryable.
     Leaves, disabled nullable models, refs and unmatched selectors have no
     children. This is input description, not validation or evaluated values.
     """

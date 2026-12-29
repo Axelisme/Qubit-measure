@@ -114,7 +114,7 @@ def form_owner() -> tuple[TabFormResource, Responder]:
                 raw = params["ops"]
                 assert isinstance(raw, list)
                 changed = owner.apply_draft_ops([_draft_op(op) for op in raw])
-                errors = owner.recipe_ready_errors()
+                errors = owner.view().errors
                 return {
                     "changed": changed,
                     "errors": form_error_rows(errors.messages) if errors else [],
@@ -502,7 +502,7 @@ def test_structured_overrides_cannot_replace_generated_selectors(
                 "overrides": [
                     {
                         "path": ["pulse"],
-                        "value": {"kind": "ref", "name": "Q.drive"},
+                        "value": {"type": "ref", "name": "Q.drive"},
                     }
                 ],
             },

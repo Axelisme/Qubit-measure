@@ -248,7 +248,7 @@ def h_tab_refresh_sources(
     the new input/values/errors projection and follow the Run pane on success.
     """
     from ..form_errors import cfg_error_to_remote
-    from ..form_observation import observe_recaptured_form
+    from ..form_observation import form_observation
 
     tab_id = str(params["tab_id"])
     try:
@@ -257,14 +257,14 @@ def h_tab_refresh_sources(
     except CfgPreconditionError as exc:
         raise cfg_error_to_remote(exc) from exc
     follow_tab(adapter, tab_id, "run")
-    return dict(observe_recaptured_form(resource))
+    return dict(form_observation(resource.view()))
 
 
 def h_tab_reset_cfg(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
     from ..form_errors import cfg_error_to_remote
-    from ..form_observation import observe_recaptured_form
+    from ..form_observation import form_observation
 
     tab_id = str(params["tab_id"])
     try:
@@ -273,4 +273,4 @@ def h_tab_reset_cfg(
     except CfgPreconditionError as exc:
         raise cfg_error_to_remote(exc) from exc
     follow_tab(adapter, tab_id, "run")
-    return dict(observe_recaptured_form(resource))
+    return dict(form_observation(resource.view()))

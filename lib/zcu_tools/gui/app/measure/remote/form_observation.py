@@ -8,21 +8,8 @@ from typing import TypedDict
 from pydantic import JsonValue
 
 from zcu_tools.gui.app.measure.services.tab_form import TabFormResource
-from zcu_tools.gui.form import (
-    FormEnv,
-    FormErrors,
-    FormModel,
-    FormPath,
-    FormState,
-    FormValue,
-    FormWritePath,
-)
-from zcu_tools.gui.form_adapter import (
-    LogicalFieldObservation,
-    authored_view,
-    logical_errors,
-    logical_paths,
-)
+from zcu_tools.gui.form import FormPath, FormWritePath
+from zcu_tools.gui.form_adapter import DraftView
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.gui.session.library_entry import (
     LibraryEntryInvalid,
@@ -54,10 +41,10 @@ class FormObservation(TypedDict):
 
 
 class DraftObservation(TypedDict):
-    """Draft slice with absolute logical paths.
+    """Draft slice with absolute paths.
 
-    path identifies the requested subtree; input is its authored JSON, without
-    generated wrappers, or None if absent. values lists ordinary preview
+    path identifies the requested subtree; input is its authored JSON, with a
+    library reference as its key, or None if absent. values lists ordinary preview
     leaves and errors lists validation failures within that subtree.
     """
 
@@ -76,17 +63,11 @@ def observe_draft(resource: TabFormResource, path: FormWritePath) -> DraftObserv
     """
     if path:
         resource.read_recipe_field(path)
-    draft = resource.draft_snapshot()
-    return draft_read_wire(path, draft.input, draft.values, draft.errors)
+    return draft_read_wire(path, resource.view())
 
 
-def draft_read_wire(
-    path: FormWritePath,
-    input: JsonValue,
-    values: Mapping[FormPath, FormValue],
-    errors: FormErrors | None,
-) -> DraftObservation:
-    """Slice logical root input and filter absolute value/error rows by path.
+def draft_read_wire(path: FormWritePath, draft: DraftView) -> DraftObservation:
+    """Slice the root input and filter absolute value/error rows by path.
 
     The caller validates path first. Missing authored input is null; row paths
     stay absolute.
@@ -94,15 +75,15 @@ def draft_read_wire(
     size = len(path)
     return {
         "path": list(path),
-        "input": _authored_at(input, path),
+        "input": draft.input_at(path),
         "values": [
             {"path": list(leaf), "value": context_wire_value(value)}
-            for leaf, value in values.items()
+            for leaf, value in draft.values.items()
             if leaf[:size] == path
         ],
         "errors": [
             {"path": list(leaf), "message": message}
-            for leaf, message in (errors.messages.items() if errors else ())
+            for leaf, message in (draft.errors.messages.items() if draft.errors else ())
             if leaf[:size] == path
         ],
     }
@@ -115,80 +96,33 @@ def describe_draft(resource: TabFormResource, path: FormWritePath) -> DraftDescr
     fixed selection, and declared readonly. Invalid paths/source/lifetime
     errors propagate; no capture, lowering or installation occurs.
     """
-    field = resource.read_recipe_field(path)
-    return project_draft_description(field, authored_view(resource.input, resource.env))
+    return draft_description_wire(resource.read_recipe_field(path))
 
 
-def project_draft_description(
-    field: LogicalFieldObservation, input: JsonValue
-) -> DraftDescription:
-    """Encode a logical field and slice its wrapper-free root input.
-
-    Both arguments describe the same owner turn. No evaluation or mutation
-    occurs in this projection.
-    """
-    return draft_description_wire(field, _authored_at(input, field.description.path))
-
-
-def _authored_at(raw: JsonValue, path: FormWritePath) -> JsonValue:
-    for part in path:
-        if isinstance(raw, dict) and isinstance(part, str):
-            raw = raw.get(part)
-        elif isinstance(raw, list) and isinstance(part, int) and 0 <= part < len(raw):
-            raw = raw[part]
-        else:
-            return None
-    return raw
-
-
-def observe_recaptured_form(resource: TabFormResource) -> FormObservation:
-    """Project a recaptured draft with logical preview and cfg error paths."""
-    return _form_wire(
-        authored_view(resource.input, resource.env),
-        resource.recipe_preview().values,
-        resource.recipe_ready_errors(),
-    )
-
-
-def observe_workflow_form(state: FormState[FormModel], env: FormEnv) -> FormObservation:
-    """Project a complete workflow draft with logical preview and error paths."""
-    input, preview = state.input, state.preview(env)
-    return _form_wire(
-        authored_view(input, env),
-        logical_paths(input, preview.values, env, omit_wrapper_tags=True),
-        logical_errors(input, preview.errors, env),
-    )
-
-
-def _form_wire(
-    input: dict[str, JsonValue],
-    values: Mapping[FormPath, FormValue],
-    errors: FormErrors | None,
-) -> FormObservation:
+def form_observation(draft: DraftView) -> FormObservation:
+    """Project a complete draft view, for example after its sources were recaptured."""
     return {
-        "input": input,
+        "input": draft.input,
         "values": [
             {"path": list(path), "value": context_wire_value(value)}
-            for path, value in values.items()
+            for path, value in draft.values.items()
         ],
-        "errors": form_error_rows(errors.messages if errors is not None else {}),
+        "errors": form_error_rows(draft.errors.messages if draft.errors else {}),
     }
 
 
 def entry_invalid_to_remote(
-    exc: LibraryEntryInvalid, *, spec_paths: bool
+    exc: LibraryEntryInvalid,
 ) -> RemoteError:
     """Report invalid_params with reason form_errors for a rejected entry.
 
-    data.errors lists {path, message} rows. Use spec_paths for submission
-    edits that address the saved Spec, not canonical Form fields.
+    data.errors lists {path, message} rows addressing the saved Spec.
     """
-    errors = exc.spec_errors if spec_paths else exc.errors
     return RemoteError(
         ErrorCode.INVALID_PARAMS,
         str(exc),
         reason="form_errors",
-        data={"errors": form_error_rows(errors.messages)},
+        data={"errors": form_error_rows(exc.errors.messages)},
     )
 
 

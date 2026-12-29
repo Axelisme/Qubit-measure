@@ -43,6 +43,7 @@ from ._modules import (
     ModuleField,
     editable_spec,
     module_specs,
+    reference_options,
 )
 from ._seeds import (
     disabled_model_defaults,
@@ -207,8 +208,8 @@ class SpecSection:
     """A persistent module or waveform Spec root converts input back to that Spec.
 
     The generated model subclasses both FormModel and the Spec's input model, so
-    hosts use it as a FormState root or as a ModuleInline module field. Child
-    library keys use tagged inputs and lower back to strings; nothing is
+    hosts use it as a FormState root or as a module field's contents. Child
+    library keys use tagged references and lower back to strings; nothing is
     looked up or materialized.
     spec is a concrete persistent ConfigBase type; tree must be empty or
     construction raises ValueError. editable is its input projection; model is
@@ -256,14 +257,9 @@ class SpecSection:
 
 
 def _section_converters(
-    fields: Mapping[str, ModuleField],
-    core: type[BaseModel],
-    _cls: type[FormModel],
-    env: FormEnv,
-) -> Mapping[tuple[str | int, ...], InputConverter]:
-    converters = model_converters(_cls, env) | {
-        (name,): field.converter(env) for name, field in fields.items()
-    }
+    core: type[BaseModel], _cls: type[FormModel], env: FormEnv
+) -> Mapping[FormPath, InputConverter]:
+    converters = model_converters(_cls, env)
     if issubclass(core, FormModel):
         converters.update(core.converters(env))
     return converters
@@ -334,11 +330,9 @@ class Section:
                 field_info.metadata = [
                     item for item in field_info.metadata if isinstance(item, Display)
                 ]
-            if (
-                name in self.modules
-                or SweepCfg in _members(info.annotation)
-                or isinstance(node, LogPoints)
-            ):
+            if name in self.modules:
+                field_info.discriminator = self.modules[name].tag
+            elif SweepCfg in _members(info.annotation) or isinstance(node, LogPoints):
                 field_info.discriminator = "kind"
             if isinstance(node, Expr):
                 field_info.default = PydanticUndefined
@@ -355,7 +349,8 @@ class Section:
             _cls: type[FormModel], env: FormEnv
         ) -> Mapping[tuple[str | int, ...], tuple[Option, ...]]:
             result: dict[tuple[str | int, ...], tuple[Option, ...]] = {
-                (name,): field.options(env) for name, field in section.modules.items()
+                (name,): reference_options(field.annotation, env)
+                for name, field in section.modules.items()
             }
             result.update(
                 {
@@ -382,7 +377,7 @@ class Section:
             return result
 
         namespace.update(
-            converters=classmethod(partial(_section_converters, section.modules, core)),
+            converters=classmethod(partial(_section_converters, core)),
             __annotations__=annotations,
             defaults=classmethod(defaults),
             options=classmethod(options),
@@ -419,11 +414,7 @@ class Section:
                 node if isinstance(node, (Slot, Template)) else None,
             )
             self.modules[name] = field
-            return (
-                union_type((field.annotation, type(None)))
-                if type(None) in _members(info.annotation)
-                else field.annotation
-            )
+            return field.annotation
         if SweepCfg in _members(info.annotation):
             return _sweep_model(node, info)
         if get_origin(info.annotation) is list:
@@ -544,7 +535,7 @@ class Section:
         for name, field in self.modules.items():
             native = data.get(name)
             if isinstance(native, dict):
-                result[name] = field.native_input(native)
+                result[name] = field.project(native)
         for name, child in self.lists.items():
             native = data.get(name)
             if isinstance(native, list):
@@ -619,7 +610,7 @@ class Section:
         for name, field in self.modules.items():
             item = result.get(name)
             if isinstance(item, dict):
-                result[name] = field.native_input(item)
+                result[name] = field.project(item)
         for name, child in self.children.items():
             item = result.get(name)
             if isinstance(item, dict):
@@ -701,7 +692,7 @@ class Section:
         """
         for field in self.modules.values():
             try:
-                field.validate_templates(catalog)
+                field.bind(catalog)
             except (ValueError, TypeError) as exc:
                 raise ValueError(
                     f"Adapter {adapter!r}, {'.'.join(field.path)}: {exc}"
@@ -717,8 +708,19 @@ class Section:
         for seeds in self.element_seeds.values():
             for seed in seeds:
                 seed.bind_templates(catalog, adapter)
-        for field in self.modules.values():
-            field.catalog = catalog
+        # Parent Forms already hold this class, so replace its module fields in place.
+        namespace: dict[str, object] = {
+            "__module__": self.model.__module__,
+            "__annotations__": {n: f.annotation for n, f in self.modules.items()},
+            **{name: deepcopy(self.model.model_fields[name]) for name in self.modules},
+        }
+        bound = new_class(
+            "Bound", (self.model,), exec_body=lambda n: n.update(namespace)
+        )
+        if not issubclass(bound, FormModel):
+            raise TypeError("Generated model must implement FormModel")
+        for name in self.modules:
+            self.model.model_fields[name] = bound.model_fields[name]
         self.model.model_rebuild(force=True)
 
     def _list_raw(

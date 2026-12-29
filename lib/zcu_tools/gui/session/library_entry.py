@@ -50,7 +50,7 @@ from zcu_tools.gui.form import (
     FormPath,
     FormState,
 )
-from zcu_tools.gui.form_adapter import module_form
+from zcu_tools.gui.form_adapter import module_form, shown_errors
 from zcu_tools.gui.session.context_types import LibraryChange
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.resources.context.library import LibraryKind, library_spec_content
@@ -85,21 +85,13 @@ LIBRARY_WRITE_ERRORS = (ExpectedError, KeyError, ValueError, OSError)
 class LibraryEntryInvalid(InvalidInputError):
     """A library entry form was submitted while its input is invalid.
 
-    errors holds every message by form field path, as FormState.result reports
-    them; an empty path is a model-wide error. spec_errors holds the same
-    failures addressed by saved Spec paths. The exception text lists the Form
-    errors as "dotted.path: message". Nothing was written.
+    errors holds every message by saved Spec path; an empty path is a model-wide
+    error. The exception text lists them as "dotted.path: message". Nothing was
+    written.
     """
 
-    def __init__(
-        self,
-        kind: LibraryKind,
-        errors: FormErrors,
-        *,
-        spec_errors: FormErrors | None = None,
-    ) -> None:
+    def __init__(self, kind: LibraryKind, errors: FormErrors) -> None:
         self.errors = errors
-        self.spec_errors = errors if spec_errors is None else spec_errors
         details = "; ".join(
             f"{'.'.join(str(part) for part in path) or kind}: {message}"
             for path, message in errors.messages.items()
@@ -257,7 +249,7 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
             content = self._form.spec_preview_content(input, preview)
             # Failures from lowering an otherwise valid preview are already in Spec paths.
             errors = (
-                self._form.logical_errors(input, preview.errors, self._env)
+                shown_errors(input, preview.errors)
                 if preview.errors is not None
                 else value
             )
@@ -276,8 +268,7 @@ class LibraryEntryForm[S: ModuleSpec | WaveformSpec](ABC):
         input = self._state.input
         value = self._state.result(self._env)
         if isinstance(value, FormErrors):
-            spec_errors = self._form.logical_errors(input, value, self._env)
-            raise LibraryEntryInvalid(self.kind, value, spec_errors=spec_errors)
+            raise LibraryEntryInvalid(self.kind, shown_errors(input, value))
         spec = self._lower_value(value)
         if isinstance(spec, FormErrors):
             raise LibraryEntryInvalid(self.kind, spec)
@@ -547,7 +538,7 @@ def _with_arb_choices(
 def _arb_data_paths(
     model: type[BaseModel], prefix: tuple[str, ...]
 ) -> list[tuple[str, ...]]:
-    """Find arb data leaves in the generated Form, including any actual wrappers."""
+    """Find arb data leaves in the generated Form."""
     if issubclass(model, ArbWaveformCfg):
         return [(*prefix, "data")]
     paths: list[tuple[str, ...]] = []

@@ -321,24 +321,18 @@ def test_run_inputs_detaches_reference_shape_and_values() -> None:
     cfg.write(
         {
             ("asset",): {
-                "kind": "inline",
-                "module": {
-                    "type": "pulse",
-                    "ch": 0,
-                    "nqz": 1,
-                    "gain": 0.25,
-                    "freq": 4000,
-                    "phase": 0,
-                    "waveform": {
-                        "kind": "inline",
-                        "module": {"style": "const", "length": 0.4},
-                    },
-                },
+                "type": "pulse",
+                "ch": 0,
+                "nqz": 1,
+                "gain": 0.25,
+                "freq": 4000,
+                "phase": 0,
+                "waveform": {"style": "const", "length": 0.4},
             },
         }
     )
     inputs = _make_guard(state).capture_run_inputs(tab_id)
-    cfg.write({("asset", "module", "gain"): 0.75})
+    cfg.write({("asset", "gain"): 0.75})
     payload = inputs.accepted_cfg.values["asset"]
     assert isinstance(payload, dict)
     assert payload["gain"] == 0.25

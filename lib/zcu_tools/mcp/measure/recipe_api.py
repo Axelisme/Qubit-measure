@@ -110,7 +110,7 @@ type FormValue = (
 """Native values, named Form models or unevaluated JSON Form input mappings.
 
 Expr carries unevaluated text. Structured input accepts the existing authored
-ModuleRef, ModuleInline, SweepInput branches and Log/List integer-point models
+ModuleRef, module Specs, SweepInput branches and Log/List integer-point models
 through their BaseModel base. These have no equivalent typed input carrier in
 the current remote contract. The GUI owner validates their declared shape,
 source and path compatibility; arbitrary BaseModel subclasses gain no new

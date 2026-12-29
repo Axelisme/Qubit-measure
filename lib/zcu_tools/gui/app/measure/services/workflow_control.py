@@ -23,7 +23,7 @@ from zcu_tools.gui.form import (
     FormModel,
     FormState,
 )
-from zcu_tools.gui.form_adapter import DraftOp, apply_ops, logical_errors
+from zcu_tools.gui.form_adapter import DraftOp, apply_ops, view
 from zcu_tools.gui.session.services.build import SessionServices
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.plotting.plots import PlotHost
@@ -290,9 +290,7 @@ class WorkflowControlFacet:
             raise RuntimeError("Workflow plan is locked during a run")
         state, env = tab.form_state(form), tab.form_env(form)
         changed = apply_ops(state, ops, env, on_change=self._notify)
-        return WorkflowDraftEdit(
-            changed, logical_errors(state.input, state.preview(env).errors, env)
-        )
+        return WorkflowDraftEdit(changed, view(state.input, state.preview(env)).errors)
 
     def discard_tunables(self, tab_id: str) -> None:
         """Restore a tab's latest accepted tunables without native publication.

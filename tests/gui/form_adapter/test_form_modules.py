@@ -23,7 +23,13 @@ from zcu_tools.gui.form import (
     FormModel,
     FormState,
 )
-from zcu_tools.gui.form_adapter import Form, module_form
+from zcu_tools.gui.form_adapter import (
+    Form,
+    LogicalCommand,
+    apply_ops,
+    module_form,
+    read_field,
+)
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.program.v2.modules import CZGateCfg, PulseCfg
 from zcu_tools.resources.context.library import (
@@ -71,9 +77,7 @@ def test_module_node_readonly_preserves_initial_source_and_subtree(copy: bool) -
     current = before.data["probe"]
     state.write({("probe",): current}, env)
     replacement: JsonValue = (
-        {"kind": "ref", "name": "Q.probe"}
-        if copy
-        else {"kind": "inline", "module": {"type": "pulse"}}
+        {"type": "ref", "name": "Q.probe"} if copy else {"type": "pulse"}
     )
     with pytest.raises(FormInputRejected) as caught:
         state.write({("probe",): replacement}, env)
@@ -81,7 +85,7 @@ def test_module_node_readonly_preserves_initial_source_and_subtree(copy: bool) -
     assert caught.value.current == current
     if copy:
         with pytest.raises(FormInputRejected):
-            state.write({("probe", "module", "gain"): 0.9}, env)
+            state.write({("probe", "gain"): 0.9}, env)
     assert state.input.same_as(before)
 
 
@@ -96,15 +100,15 @@ def test_generated_module_options_offer_typed_keys_and_single_inline(
         (["None"] if nullable else []) + ["Q.probe", "Inline"]
     )
     key = next(option for option in options if option.label == "Q.probe")
-    assert key.value == {"kind": "ref", "name": "Q.probe"}
+    assert key.value == {"type": "ref", "name": "Q.probe"}
     assert key.fields is None
     inline = options[-1]
-    assert inline.value == {"kind": "inline", "module": {"type": "pulse"}}
+    assert inline.value == {"type": "pulse"}
     state = FormState(form.default_input(env))
     state.select(("probe",), inline.value, env)
     children = state.describe(("probe",), env).children
     assert {field.path[-1] for field in children} >= {"ch", "freq", "gain", "waveform"}
-    assert all(field.path[:2] == ("probe", "module") for field in children)
+    assert all(field.path[:1] == ("probe",) for field in children)
 
 
 def test_generated_multi_kind_options_keep_editable_kinds_and_filter_keys() -> None:
@@ -118,8 +122,7 @@ def test_generated_multi_kind_options_keep_editable_kinds_and_filter_keys() -> N
         *expected,
     ]
     assert [option.value for option in options[("reset",)]] == [
-        {"kind": "inline", "module": {"type": kind}}
-        for kind in ("reset/pulse", "reset/two_pulse", "reset/bath")
+        {"type": kind} for kind in ("reset/pulse", "reset/two_pulse", "reset/bath")
     ]
     state = FormState(form.default_input(env))
     expected_fields = [
@@ -140,7 +143,7 @@ def test_module_key_command_copies_captured_content_in_one_write() -> None:
     state = FormState(
         FormInput(
             form.model,
-            {"modules": {"probe": {"kind": "ref", "name": "Q.probe"}}},
+            {"modules": {"probe": {"type": "ref", "name": "Q.probe"}}},
         )
     )
     target = state.describe(("modules", "probe"), env).target
@@ -153,19 +156,13 @@ def test_module_key_command_copies_captured_content_in_one_write() -> None:
 
     state.run_command(("modules", "probe"), "to_inline", env)
 
-    copied = expect_object(expect_object(state.input.data["modules"])["probe"])
-    assert copied["kind"] == "inline"
-    module = expect_object(copied["module"])
+    module = expect_object(expect_object(state.input.data["modules"])["probe"])
+    assert module["type"] == "pulse"
     assert (module["ch"], module["freq"], module["gain"]) == (1, 100.0, 0.3)
-    assert module["waveform"] == {
-        "kind": "inline",
-        "module": {"style": "const", "length": 0.1},
-    }
+    assert module["waveform"] == {"style": "const", "length": 0.1}
     assert "metadata" not in module
     assert notifications == ["changed"]
-    observed = form.read_logical_field(
-        state.input, ("modules", "probe", "freq"), FormEnv()
-    )
+    observed = read_field(state.input, ("modules", "probe", "freq"), FormEnv())
     assert observed.value == 100.0
     assert env.library is not None
     assert env.library.module_spec("Q.probe").metadata == {"fidelity": 0.995}
@@ -178,9 +175,9 @@ def test_inline_copy_preserves_draft_without_sources_or_notifications(
     form = Form(ModuleSection, {}) if scope == "core" else module_form(PulseSpec)
     path = ("probe",) if scope == "core" else ("waveform",)
     inline: JsonValue = (
-        {"kind": "inline", "module": {"type": "pulse", "freq": {"expr": "bad"}}}
+        {"type": "pulse", "freq": {"expr": "bad"}}
         if scope == "core"
-        else {"kind": "inline", "module": {"style": "const", "length": -1}}
+        else {"style": "const", "length": -1}
     )
     env = FormEnv()
     state = FormState(FormInput(form.model, {path[0]: inline}))
@@ -188,12 +185,8 @@ def test_inline_copy_preserves_draft_without_sources_or_notifications(
     notifications: list[str] = []
     state.subscribe(lambda: notifications.append("changed"))
 
-    candidate = form.prepare_logical_command(state.input, path, "to_inline", env)
-    repeated = form.prepare_logical_command(candidate.input, path, "to_inline", env)
+    assert not apply_ops(state, [LogicalCommand(path, "to_inline")] * 2, env)
 
-    assert not candidate.changed and not repeated.changed
-    assert candidate.input.same_as(before)
-    assert repeated.input.same_as(before)
     assert state.input.same_as(before)
     assert notifications == []
 
@@ -228,18 +221,15 @@ def test_generated_inline_selection_preserves_same_type_draft_and_copies_fixed_r
     inline = options[-1]
     assert inline.fields is not None and issubclass(inline.fields, FormModel)
     defaults = inline.fields.defaults(env)
-    assert expect_object(defaults["module"])["freq"] == 90.0
+    assert expect_object(defaults)["freq"] == 90.0
 
     state.select(("probe",), inline.value, env)
-    copied = expect_object(expect_object(state.input.data["probe"])["module"])
+    copied = expect_object(state.input.data["probe"])
     assert (copied["freq"], copied["gain"]) == (90.0, 0.2)
-    state.write({("probe", "module", "freq"): 250.0}, env)
+    state.write({("probe", "freq"): 250.0}, env)
     state.select(("probe",), options[0].value, env)
     state.select(("probe",), inline.value, env)
-    assert (
-        expect_object(expect_object(state.input.data["probe"])["module"])["freq"]
-        == 100.0
-    )
+    assert expect_object(state.input.data["probe"])["freq"] == 100.0
 
 
 @pytest.mark.parametrize(
@@ -282,9 +272,9 @@ def test_template_kind_reselection_at_each_depth_is_fresh(depth: int) -> None:
     selection_path = (root,)
     if depth:
         if depth == 2:
-            selection_path = (*selection_path, "module", "pulse_cfg")
-        selection_path = (*selection_path, "module", "waveform")
-    path = (*selection_path, "module")
+            selection_path = (*selection_path, "pulse_cfg")
+        selection_path = (*selection_path, "waveform")
+    path = (*selection_path,)
     target = state.describe(selection_path, env).target
     assert target is not None and target.options is not None
     options = target.options
@@ -301,10 +291,10 @@ def test_template_kind_reselection_at_each_depth_is_fresh(depth: int) -> None:
 
     leaf = "length" if depth else "pulse_cfg"
     expected: JsonValue = (
-        {"expr": "2 * .2"} if depth else {"kind": "ref", "name": "Q.probe"}
+        {"expr": "2 * .2"} if depth else {"type": "ref", "name": "Q.probe"}
     )
     assert current()[leaf] == expected
-    state.write({(*path, leaf): 1.7 if depth else {"kind": "inline"}}, env)
+    state.write({(*path, leaf): 1.7 if depth else {"type": "pulse"}}, env)
     choose("Inline: cosine" if depth else "Inline: reset/two_pulse")
     assert current() == (
         {"style": "cosine", "length": 1.7} if depth else {"type": "reset/two_pulse"}
@@ -325,7 +315,7 @@ def test_missing_module_key_reports_captured_library_and_full_key(key: str) -> N
     state = FormState(
         FormInput(
             form.model,
-            {"modules": {"probe": {"kind": "ref", "name": key}}},
+            {"modules": {"probe": {"type": "ref", "name": key}}},
         )
     )
 
@@ -368,7 +358,7 @@ def test_generated_module_copy_and_nullable_result(nullable: bool) -> None:
     form = Form(NullableModuleCore if nullable else ModuleSection, {})
     env = module_env()
     state = FormState(
-        FormInput(form.model, {"probe": {"kind": "ref", "name": "Q.probe"}})
+        FormInput(form.model, {"probe": {"type": "ref", "name": "Q.probe"}})
     )
     assert not isinstance(state.result(env), FormErrors)
     state.run_command(("probe",), "to_inline", env)
@@ -394,21 +384,15 @@ def test_module_reference_or_inline_materializes_to_native_core(mode: str) -> No
         )
     env = module_env()
     module: JsonValue = (
-        {"kind": "ref", "name": "Q.probe"}
+        {"type": "ref", "name": "Q.probe"}
         if mode == "ref"
         else {
-            "kind": "inline",
-            "module": {
-                "type": "pulse",
-                "ch": 2,
-                "nqz": 1,
-                "freq": 200,
-                "gain": 0.1,
-                "waveform": {
-                    "kind": "inline",
-                    "module": {"style": "const", "length": 0.2},
-                },
-            },
+            "type": "pulse",
+            "ch": 2,
+            "nqz": 1,
+            "freq": 200,
+            "gain": 0.1,
+            "waveform": {"style": "const", "length": 0.2},
         }
     )
     state = FormState(FormInput(form.model, {"modules": {"probe": module}}))
@@ -460,7 +444,7 @@ def test_inline_module_rejects_metadata_writes() -> None:
     state = FormState(
         FormInput(
             form.model,
-            {"modules": {"probe": {"kind": "ref", "name": "Q.probe"}}},
+            {"modules": {"probe": {"type": "ref", "name": "Q.probe"}}},
         )
     )
     target = state.describe(("modules", "probe"), env).target
@@ -469,7 +453,7 @@ def test_inline_module_rejects_metadata_writes() -> None:
     state.select(("modules", "probe"), inline, env)
 
     with pytest.raises(ValueError, match="Unknown.*field path"):
-        state.write({("modules", "probe", "module", "metadata"): {"note": "new"}}, env)
+        state.write({("modules", "probe", "metadata"): {"note": "new"}}, env)
 
 
 def test_bound_slot_materializes_metadata_without_putting_it_in_form_input() -> None:
@@ -477,7 +461,7 @@ def test_bound_slot_materializes_metadata_without_putting_it_in_form_input() -> 
     form = Form(ModuleCore, {"modules": {"probe": Slot("Q.probe")}})
     state = FormState(form.default_input(env))
     probe = expect_object(expect_object(state.input.data["modules"])["probe"])
-    assert probe == {"kind": "ref", "name": "Q.probe"}
+    assert probe == {"type": "ref", "name": "Q.probe"}
     value = state.result(env)
     assert not isinstance(value, FormErrors), value
     cfg = form.to_cfg(value, env)
@@ -497,7 +481,7 @@ def test_inline_copy_of_library_entry_replaces_unsupported_values_with_defaults(
         state = FormState(
             FormInput(
                 form.model,
-                {"modules": {"probe": {"kind": "ref", "name": "Q.probe"}}},
+                {"modules": {"probe": {"type": "ref", "name": "Q.probe"}}},
             )
         )
         state.run_command(("modules", "probe"), "to_inline", env)
@@ -548,7 +532,7 @@ def test_required_module_branch_switch_uses_blank_defaults(missing: str) -> None
     env = FormEnv() if missing == "library" else module_env()
     # FormInput can preserve an invalid draft; ordinary write rejects missing refs.
     input = FormInput(
-        form.model, {"modules": {"probe": {"kind": "ref", "name": "Q.missing"}}}
+        form.model, {"modules": {"probe": {"type": "ref", "name": "Q.missing"}}}
     )
     before = input.data
     state = FormState(input)
@@ -607,7 +591,7 @@ def test_cz_slot_can_convert_the_gate_to_inline_and_edit_both_pulses() -> None:
         env = FormEnv(parameters=capture, library=capture.library)
         form = Form(GateCore, {"gate": Slot("$coupler.module.cz")})
         state = FormState(form.default_input(env))
-        assert state.input.data["gate"] == {"kind": "ref", "name": key}
+        assert state.input.data["gate"] == {"type": "ref", "name": key}
         value = state.result(env)
         assert not isinstance(value, FormErrors), value
         cfg = form.to_cfg(value, env)
@@ -618,8 +602,8 @@ def test_cz_slot_can_convert_the_gate_to_inline_and_edit_both_pulses() -> None:
         state.run_command(("gate",), "to_inline", env)
         state.write(
             {
-                ("gate", "module", "pulse_qubit1", "gain"): 0.44,
-                ("gate", "module", "pulse_qubit2", "gain"): 0.55,
+                ("gate", "pulse_qubit1", "gain"): 0.44,
+                ("gate", "pulse_qubit2", "gain"): 0.55,
             },
             env,
         )
@@ -662,10 +646,10 @@ def test_mux_ref_to_inline_keeps_labels_and_detaches_json_edits() -> None:
     )
     form = Form(MuxCore, {})
     state = FormState(
-        FormInput(form.model, {"readout": {"kind": "ref", "name": "MG.rf"}})
+        FormInput(form.model, {"readout": {"type": "ref", "name": "MG.rf"}})
     )
     path = ("readout", "tones")
-    ref = form.read_logical_field(state.input, path, env)
+    ref = read_field(state.input, path, env)
     assert ref.value == [
         {
             "freq": 6020.0,
@@ -677,11 +661,11 @@ def test_mux_ref_to_inline_keeps_labels_and_detaches_json_edits() -> None:
         }
     ]
     state.run_command(("readout",), "to_inline", env)
-    inline = form.read_logical_field(state.input, path, FormEnv())
+    inline = read_field(state.input, path, FormEnv())
     assert not inline.readonly and inline.value == ref.value
     state.write(
         {
-            ("readout", "module", "tones"): [
+            ("readout", "tones"): [
                 {"freq": 6030.0, "gain": 0.1, "ro_ch": 7, "label": "Edited"}
             ]
         },

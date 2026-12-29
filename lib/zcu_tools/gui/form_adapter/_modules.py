@@ -38,7 +38,7 @@ from zcu_tools.gui.form import (
     FormCommandSnapshot,
     FormEnv,
     FormModel,
-    InputConverter,
+    FormPath,
     Option,
     OptionCommand,
     static_defaults,
@@ -50,28 +50,33 @@ from zcu_tools.program.v2.modules.waveform import (
     WaveformCfgFactory as NativeWaveformFactory,
 )
 
-from ._converters import model_converters, module_converter
+from ._converters import model_converters
 from ._display import field_display
 from ._seeds import (
     IncompatibleSlotFamilyError,
     complete_input,
     declaration_seed,
-    inline_wrapper,
     persistent_input,
     scalar_seed,
     selected_model,
     set_path,
     set_slot_path,
     slot_key,
-    spec_annotation,
+    spec_input,
+    spec_model,
     supported_input,
     template_input,
     template_seed_tree,
     unsupported_module_field,
 )
-from ._types import annotated_type, members, union_type
-from .input_types import KeyRef, ModuleInline, ModuleRef
-from .logical import ModuleSelector
+from ._types import annotated_type, members, model_members, union_type
+from .input_types import (
+    LibraryRef,
+    ModuleRef,
+    WaveformRef,
+    content_models,
+    ref_type,
+)
 
 
 def module_specs(annotation: object) -> tuple[type[ConfigBase], ...]:
@@ -95,26 +100,10 @@ def module_specs(annotation: object) -> tuple[type[ConfigBase], ...]:
     return tuple(specs)
 
 
-_PERSISTENT_SPECS = tuple(
-    model
-    for model in (*members(ModuleSpec), *members(WaveformSpec))
-    if isinstance(model, type) and issubclass(model, ConfigBase)
+_PERSISTENT_SPECS = (
+    *model_members(ModuleSpec, ConfigBase),
+    *model_members(WaveformSpec, ConfigBase),
 )
-
-
-def _key_specs(annotation: object) -> tuple[type[ConfigBase], ...]:
-    wrapper = inline_wrapper(annotation)
-    if wrapper is None:
-        return ()
-    annotation = spec_annotation(annotation)
-    return tuple(
-        spec
-        for spec in _PERSISTENT_SPECS
-        if any(
-            isinstance(member, type) and issubclass(member, spec)
-            for member in members(annotation)
-        )
-    )
 
 
 def _spec_tag(model: type[BaseModel]) -> tuple[str, str]:
@@ -129,143 +118,80 @@ def _spec_tag(model: type[BaseModel]) -> tuple[str, str]:
 _SPEC_BY_TAG = {_spec_tag(model): model for model in _PERSISTENT_SPECS}
 
 
-def _inline_kinds(annotation: object) -> tuple[type[BaseModel], ...]:
+def _editable_kinds(annotation: object) -> tuple[type[BaseModel], ...]:
+    """Return content models that have a field to edit besides their tag."""
     return tuple(
         model
-        for model in members(annotation)
-        if isinstance(model, type)
-        and issubclass(model, BaseModel)
-        and model.model_fields.keys() - {"type", "style"}
+        for model in content_models(annotation)
+        if model.model_fields.keys() - {"type", "style"}
     )
 
 
-def _module_options(
-    keys: tuple[tuple[str, OptionCommand], ...],
-    kinds: list[tuple[type[BaseModel], type[BaseModel]]],
+def _reference_or(
+    models: tuple[type[BaseModel], ...],
+    specs: tuple[type[ConfigBase], ...],
     *,
-    nullable: bool,
-) -> tuple[Option, ...]:
-    """Format ordered None/ref/inline selections from caller-owned fields/commands."""
-    options = [Option("None", None)] if nullable else []
-    options.extend(
-        Option(key, {"kind": "ref", "name": key}, commands=(command,))
-        for key, command in keys
-    )
-    for kind, fields in kinds:
+    checked: bool,
+) -> object:
+    """Build one tagged field that holds a library reference or one of models.
+
+    specs and checked configure the reference, as LibraryRef describes them.
+    """
+    base = WaveformRef if set(specs) <= set(members(WaveformSpec)) else ModuleRef
+    ref = create_model(base.__name__, __base__=base)
+    ref.specs, ref.checked = specs, checked
+    return annotated_type(union_type((ref, *models)), Field(discriminator=ref.tag))
+
+
+def reference_options(annotation: object, env: FormEnv) -> tuple[Option, ...]:
+    """List None, captured keys and inline kinds of a module or waveform field.
+
+    Keys follow the reference's families in the fixed env, each with its
+    to_inline command. Inline values select the family tag; the converter
+    supplies the rest. Kinds without editable fields get no option.
+    """
+    ref = ref_type(annotation)
+    if ref is None:
+        raise TypeError("Reference options require a module or waveform field")
+    options = [Option("None", None)] if type(None) in members(annotation) else []
+    for key in ref.keys(env):
+        copy = partial(_copy_spec, ref, key, annotation, env)
+        command = OptionCommand("to_inline", "Convert to inline", copy)
+        options.append(Option(key, ref.draft(key), commands=(command,)))
+    kinds = _editable_kinds(annotation)
+    for kind in kinds:
         tag, value = _spec_tag(kind)
-        options.append(
-            Option(
-                "Inline" if len(kinds) == 1 else f"Inline: {value}",
-                {"kind": "inline", "module": {tag: value}},
-                fields=fields,
-            )
-        )
+        label = "Inline" if len(kinds) == 1 else f"Inline: {value}"
+        options.append(Option(label, {tag: value}, fields=kind))
     return tuple(options)
 
 
-def _spec_options(
-    model: type[BaseModel],
-    env: FormEnv,
-    inline_fields: dict[tuple[type[BaseModel], type[BaseModel]], type[BaseModel]],
-) -> Mapping[tuple[str | int, ...], tuple[Option, ...]]:
-    declared: dict[tuple[str | int, ...], tuple[Option, ...]] = {}
-    for name, info in model.model_fields.items():
-        specs = _key_specs(info.annotation)
-        if not specs:
-            continue
-        wrapper = inline_wrapper(info.annotation)
-        if wrapper is None:
-            raise TypeError("Spec options require a tagged inline wrapper")
-        key_commands: tuple[tuple[str, OptionCommand], ...] = ()
-        if env.library is not None and any(
-            isinstance(member, type) and issubclass(member, KeyRef)
-            for member in members(info.annotation)
-        ):
-            waveform = all(spec in members(WaveformSpec) for spec in specs)
-            keys = (
-                env.library.waveform_keys() if waveform else env.library.module_keys()
-            )
-            read = env.library.waveform_spec if waveform else env.library.module_spec
-            key_commands = tuple(
-                (
-                    key,
-                    OptionCommand(
-                        "to_inline",
-                        "Convert to inline",
-                        partial(
-                            _copy_spec,
-                            key,
-                            _inline_kinds(spec_annotation(info.annotation)),
-                            waveform=waveform,
-                            env=env,
-                            wrapper=wrapper,
-                        ),
-                    ),
-                )
-                for key in keys
-                if isinstance(read(key), specs)
-            )
-        kinds = _inline_kinds(spec_annotation(info.annotation))
-        kind_fields: list[tuple[type[BaseModel], type[BaseModel]]] = []
-        for kind in kinds:
-            key = (wrapper, kind)
-            fields = inline_fields.get(key)
-            if fields is None:
-                fields = create_model(
-                    f"{kind.__name__}Fields", __base__=wrapper, module=(kind, ...)
-                )
-                inline_fields[key] = fields
-            kind_fields.append((kind, fields))
-        declared[(name,)] = _module_options(
-            key_commands, kind_fields, nullable=type(None) in members(info.annotation)
-        )
-    return declared
-
-
 def _copy_spec(
+    ref: type[LibraryRef],
     key: str,
-    models: tuple[type[BaseModel], ...],
+    annotation: object,
+    env: FormEnv,
     _snapshot: FormCommandSnapshot,
     _context: FormCommandContext,
-    *,
-    env: FormEnv,
-    waveform: bool,
-    wrapper: type[BaseModel],
 ) -> FormCommandResult:
     """Copy one captured persistent key into supported detached input.
 
-    models are the permitted generated editable branches. No materialization or
-    asset read occurs; child keys stay keys. Missing capture/key, wrong family
-    and source faults propagate before the caller can publish a write.
+    No materialization or asset read occurs; child keys stay keys. Source
+    faults and wrong families propagate before the caller can publish a write.
     """
-    if env.library is None:
-        raise ValueError("Missing captured library for inline conversion")
-    spec = env.library.waveform_spec(key) if waveform else env.library.module_spec(key)
-    model = next((model for model in models if issubclass(model, type(spec))), None)
+    spec = ref.read(key, env)
+    model = spec_model(annotation, spec)
     if model is None:
         raise ValueError(f"Incompatible library family for {key!r}")
     tag, value = _spec_tag(model)
-    return FormCommandResult(
-        selection={"kind": "inline", "module": {tag: value}},
-        structure=wrapper,
-        input={
-            "module": supported_input(
-                model, spec.model_dump(mode="json", exclude_none=True)
-            )
-        },
-    )
+    return FormCommandResult({tag: value}, model, spec_input(model, spec))
 
 
 def _editable(annotation: object, seeds: Mapping[str, JsonValue]) -> object:
-    wrapper = inline_wrapper(annotation)
-    if wrapper is not None or (
-        str in members(annotation)
-        and any(
-            isinstance(member, type) and issubclass(member, BaseModel)
-            for member in members(annotation)
-        )
+    if model_members(annotation, BaseModel) and (
+        str in members(annotation) or ref_type(annotation) is not None
     ):
-        return _tagged_annotation(annotation, seeds)
+        return _child_reference(annotation, seeds)
     if isinstance(annotation, TypeAliasType):
         return _editable(annotation.__value__, seeds)
     args = get_args(annotation)
@@ -273,8 +199,7 @@ def _editable(annotation: object, seeds: Mapping[str, JsonValue]) -> object:
     if origin is Annotated:
         result = _editable(args[0], seeds)
         for metadata in args[1:]:
-            if not isinstance(metadata, ModuleSelector):
-                result = annotated_type(result, metadata)
+            result = annotated_type(result, metadata)
         return result
     if origin in (Union, UnionType):
         items = tuple(
@@ -290,54 +215,23 @@ def _editable(annotation: object, seeds: Mapping[str, JsonValue]) -> object:
     return annotation
 
 
-def _tagged_annotation(
-    annotation: object,
-    seeds: Mapping[str, JsonValue],
-) -> object:
-    """Derive one family-limited tagged selector, retaining nullable shape.
+def _child_reference(annotation: object, seeds: Mapping[str, JsonValue]) -> object:
+    """Turn a Spec's key-or-model child into a tagged field, retaining None.
 
-    Re-derivation for a template unwraps the existing input annotation first;
-    persistent seed paths do not contain wrapper segments.
+    A Spec keeps child keys as written, so this reference is not checked
+    against the capture. Re-derivation for a template passes an annotation
+    that already has a reference.
     """
-    models = tuple(
-        editable_spec(member, seeds)
-        for member in members(spec_annotation(annotation))
-        if isinstance(member, type) and issubclass(member, BaseModel)
-    )
-    if not models:
-        raise TypeError("Tagged inline input needs a persistent child model")
-    first = next(iter(models))
-    module = union_type(models)
-    if len(models) > 1:
-        module = annotated_type(module, Field(discriminator=_spec_tag(first)[0]))
-    inline = create_model(
-        f"{first.__name__}Inline",
-        __base__=FormModel,
-        kind=(Literal["inline"], "inline"),
-        module=(module, ...),
-    )
-    tagged = annotated_type(union_type((KeyRef, inline)), Field(discriminator="kind"))
+    models = tuple(editable_spec(m, seeds) for m in content_models(annotation))
     specs = tuple(
         spec
         for spec in _PERSISTENT_SPECS
         if any(issubclass(model, spec) for model in models)
     )
-    result = (
-        union_type((tagged, type(None)))
-        if type(None) in members(annotation)
-        else tagged
-    )
-    return annotated_type(
-        result,
-        ModuleSelector(
-            "module",
-            specs,
-            specs,
-            "waveform"
-            if all(spec in members(WaveformSpec) for spec in specs)
-            else "module",
-        ),
-    )
+    field = _reference_or(models, specs, checked=False)
+    if type(None) in members(annotation):
+        return union_type((field, type(None)))
+    return field
 
 
 def _spec_display(name: str, info: FieldInfo) -> Display | None:
@@ -375,8 +269,8 @@ def editable_spec(
 
     seeds marks Expr initial values, whose fields lose static defaults.
     QickParam alternatives are removed. FieldMeta becomes Display metadata.
-    str-or-model children become tagged ref/name or inline/module wrappers;
-    persistent seed paths still name Spec fields, without envelopes.
+    A str-or-model child becomes a tagged union of a library reference and the
+    model, so draft paths equal the Spec's field paths.
     Module metadata is omitted from input, descriptions and writes.
     Validating the projected data as the Spec uses the empty metadata default.
     The Spec's validators are inherited; the Spec class is not modified.
@@ -401,15 +295,8 @@ def editable_spec(
         )
         annotations[name] = _editable(info.annotation, fields)
         derived = deepcopy(info)
-        if inline_wrapper(annotations[name]) is not None:
-            derived.discriminator = (
-                "kind"
-                if any(
-                    isinstance(member, type) and issubclass(member, KeyRef)
-                    for member in members(annotations[name])
-                )
-                else None
-            )
+        if (ref := ref_type(annotations[name])) is not None:
+            derived.discriminator = ref.tag
         if isinstance(seed, dict) and "expr" in seed:
             derived.default = PydanticUndefined
             derived.default_factory = None
@@ -424,29 +311,20 @@ def editable_spec(
             derived.metadata.append(display)
         namespace[name] = derived
 
-    # Each generated model owns its classes; option values and sources stay fresh.
-    inline_fields: dict[tuple[type[BaseModel], type[BaseModel]], type[BaseModel]] = {}
-
     def options(
         cls: type[FormModel], env: FormEnv
-    ) -> Mapping[tuple[str | int, ...], tuple[Option, ...]]:
-        return _spec_options(cls, env, inline_fields)
+    ) -> Mapping[FormPath, tuple[Option, ...]]:
+        return {
+            (name,): reference_options(info.annotation, env)
+            for name, info in cls.model_fields.items()
+            if ref_type(info.annotation) is not None
+        }
 
     def defaults(cls: type[FormModel], env: FormEnv) -> dict[str, JsonValue]:
         del env
         return supported_input(cls, complete_input(cls, {}))
 
-    def converters(
-        cls: type[FormModel],
-        env: FormEnv,
-    ) -> Mapping[tuple[str | int, ...], InputConverter]:
-        return model_converters(cls, env) | {
-            (name,): module_converter(info.annotation, env)
-            for name, info in cls.model_fields.items()
-            if inline_wrapper(info.annotation) is not None
-        }
-
-    namespace["converters"] = classmethod(converters)
+    namespace["converters"] = classmethod(model_converters)
     namespace["options"] = classmethod(options)
     namespace["defaults"] = classmethod(defaults)
     bases = (model,) if issubclass(model, FormModel) else (FormModel, model)
@@ -461,14 +339,17 @@ def editable_spec(
 def _template_subtree(
     data: dict[str, JsonValue], ancestry: tuple[tuple[str, str, str], ...]
 ) -> dict[str, JsonValue] | None:
-    """Select an authored position only when every persistent branch tag matches."""
+    """Select an authored position only when every persistent branch tag matches.
+
+    The input is persistent JSON: a child key ends the path.
+    """
     for name, tag, value in ancestry:
         if name:
             child = data.get(name)
             if not isinstance(child, dict):
                 return None
             data = child
-        if tag and data.get(tag) != value:
+        if data.get(tag) != value:
             return None
     return data
 
@@ -487,10 +368,7 @@ def bind_template_defaults(
     """
 
     def bind(
-        model: type[BaseModel],
-        ancestry: tuple[tuple[str, str, str], ...],
-        *,
-        wrapper: bool = False,
+        model: type[BaseModel], ancestry: tuple[tuple[str, str, str], ...]
     ) -> None:
         if not issubclass(model, FormModel):
             raise TypeError("Template defaults require generated FormModel types")
@@ -500,25 +378,12 @@ def bind_template_defaults(
             subtree = _template_subtree(data, ancestry)
             if subtree is None:
                 return static_defaults(cls)
-            data = subtree
-            if wrapper:
-                content = cls.model_fields["module"].annotation
-                child = selected_model(content, data)
-                return {
-                    "kind": "inline",
-                    "module": supported_input(child, complete_input(child, data)),
-                }
-            return supported_input(cls, complete_input(cls, data))
+            return supported_input(cls, complete_input(cls, subtree))
 
-        # Internal kind switches call the child defaults, not the root wrapper.
-        # Bind the same path/branch policy on each separately generated child.
         # Install the descriptor, not a bound method; typed assignment expects the latter.
         type.__setattr__(model, "defaults", classmethod(defaults))
-        for name, info in () if wrapper else model.model_fields.items():
-            inline = inline_wrapper(info.annotation)
-            if inline is not None:
-                bind(inline, (*ancestry, (name, "", "")), wrapper=True)
-            for child in _inline_kinds(spec_annotation(info.annotation)):
+        for name, info in model.model_fields.items():
+            for child in _editable_kinds(info.annotation):
                 tag, value = _spec_tag(child)
                 bind(child, (*ancestry, (name, tag, value)))
 
@@ -528,7 +393,10 @@ def bind_template_defaults(
 
 
 class ModuleField:
-    """A core module field's family-limited ref/inline input and lowering policy."""
+    """A core module field: a library reference or editable contents, and lowering.
+
+    annotation is the generated field type, including None when nullable.
+    """
 
     def __init__(
         self,
@@ -547,248 +415,74 @@ class ModuleField:
         self.shared_hidden_paths: frozenset[str] = frozenset()
         self.nullable = type(None) in members(annotation)
         self.catalog: Mapping[str, TemplateDef] = {}
-        self.editable = tuple(editable_spec(spec, {}) for spec in self.specs)
-        self.waveform = all(spec in members(WaveformSpec) for spec in self.specs)
+        self.waveform = set(self.specs) <= set(members(WaveformSpec))
         self.tag = _spec_tag(self.specs[0])[0]
-        self.native = any(
-            isinstance(member, type)
-            and issubclass(member, (NativeModuleBase, NativeWaveformBase))
-            for member in members(annotation)
+        self.native = bool(
+            model_members(annotation, NativeModuleBase)
+            or model_members(annotation, NativeWaveformBase)
         )
-        field = self
+        self._generate({})
 
-        def choices(
-            cls: type[ModuleRef], env: FormEnv
-        ) -> Mapping[tuple[str | int, ...], tuple[JsonValue, ...]]:
-            del cls
-            keys: tuple[JsonValue, ...] = ()
-            if env.library is not None:
-                candidates = (
-                    env.library.waveform_keys()
-                    if field.waveform
-                    else env.library.module_keys()
-                )
-                read = (
-                    env.library.waveform_spec
-                    if field.waveform
-                    else env.library.module_spec
-                )
-                keys = tuple(
-                    key for key in candidates if isinstance(read(key), field.ref_specs)
-                )
-            return {("name",): keys}
+    def _generate(self, seeds: Mapping[str, JsonValue]) -> None:
+        """Build the editable models and field type for authored Hidden and Expr seeds."""
+        self.editable = tuple(editable_spec(spec, seeds) for spec in self.specs)
+        field = _reference_or(self.editable, self.ref_specs, checked=True)
+        self.annotation = union_type((field, type(None))) if self.nullable else field
 
-        ref = new_class(
-            f"{''.join(path)}Ref",
-            (ModuleRef,),
-            exec_body=lambda ns: ns.update(
-                {
-                    "__module__": __name__,
-                    "choices": classmethod(choices),
-                    "spec_kind": "waveform" if field.waveform else "module",
-                }
-            ),
-        )
-        if not issubclass(ref, ModuleRef):
-            raise TypeError("Generated reference model must implement ModuleRef")
-        self.ref = ref
-        module = union_type(self.editable)
-        if len(self.specs) > 1:
-            module = annotated_type(module, Field(discriminator=self.tag))
-        namespace: dict[str, object] = {
-            "__module__": __name__,
-            "__annotations__": {"module": module},
-        }
-
-        def defaults(cls: type[ModuleInline], env: FormEnv) -> dict[str, JsonValue]:
-            del cls
-            return field.fresh_inline_input(env)
-
-        namespace["defaults"] = classmethod(defaults)
-        inline = new_class(
-            f"{''.join(path)}Inline",
-            (ModuleInline,),
-            exec_body=lambda ns: ns.update(namespace),
-        )
-        if not issubclass(inline, ModuleInline):
-            raise TypeError("Generated inline model must implement ModuleInline")
-        self.inline = inline
-        self._inline_fields: dict[type[BaseModel], type[BaseModel]] = {}
-        self.annotation = annotated_type(
-            union_type((ref, inline)), Field(discriminator="kind")
-        )
-        self.annotation = annotated_type(
-            self.annotation,
-            ModuleSelector("module", self.specs, self.ref_specs, "module"),
-        )
-
-    def converter(self, env: FormEnv) -> InputConverter:
-        """Bind this field's single converter to a fixed host capture."""
-        return module_converter(self.annotation, env)
-
-    def options(self, env: FormEnv) -> tuple[Option, ...]:
-        """Declare nullable/key/kind selections in the existing module input shape.
-
-        Keys are limited to this field's persistent families in the fixed env.
-        Inline values select kind tags; this field's converter supplies input.
-        Fields reuse a class per inline wrapper/kind for this field's lifetime,
-        describe the selected inline wrapper and omit its structural tags.
-        Empty kinds have no editable content and do not get an Inline selection.
-        """
-        key_commands: tuple[tuple[str, OptionCommand], ...] = ()
-        if env.library is not None:
-            candidates = (
-                env.library.waveform_keys()
-                if self.waveform
-                else env.library.module_keys()
-            )
-            read = (
-                env.library.waveform_spec if self.waveform else env.library.module_spec
-            )
-            key_commands = tuple(
-                (
-                    key,
-                    OptionCommand(
-                        "to_inline",
-                        "Convert to inline",
-                        partial(
-                            _copy_spec,
-                            key,
-                            self.editable,
-                            waveform=self.waveform,
-                            env=env,
-                            wrapper=self.inline,
-                        ),
-                    ),
-                )
-                for key in candidates
-                if isinstance(read(key), self.ref_specs)
-            )
-        kind_fields: list[tuple[type[BaseModel], type[BaseModel]]] = []
-        for kind in _inline_kinds(union_type(self.editable)):
-            fields = self._inline_fields.get(kind)
-            if fields is None:
-                fields = create_model(
-                    f"{kind.__name__}InlineFields",
-                    __base__=self.inline,
-                    module=(kind, ...),
-                )
-                self._inline_fields[kind] = fields
-            kind_fields.append((kind, fields))
-        return _module_options(key_commands, kind_fields, nullable=self.nullable)
-
-    def validate_templates(self, catalog: Mapping[str, TemplateDef]) -> None:
-        self._bind_projection(self.node, catalog)
-
-    def _bind_projection(
-        self,
-        node: Slot | Template | None,
-        catalog: Mapping[str, TemplateDef],
-    ) -> None:
-        template = node if isinstance(node, Template) else None
+    def bind(self, catalog: Mapping[str, TemplateDef]) -> None:
+        """Validate the node against catalog and regenerate annotation for it."""
+        node = self.node
         seeds: dict[str, JsonValue] = {}
-        if template is not None:
-            template_input(template, catalog, self.editable, None)
-            seeds = template_seed_tree(template, catalog)
-        if isinstance(node, Slot):
+        if isinstance(node, Template):
+            template_input(node, catalog, self.editable, None)
+            seeds = template_seed_tree(node, catalog)
+        elif node is not None:
             for path, value in node.set.items():
                 set_path(seeds, path, declaration_seed(value))
         for path in self.shared_hidden_paths:
             set_path(seeds, path, {"hidden": True})
-        self.editable = tuple(editable_spec(spec, seeds) for spec in self.specs)
-        module = union_type(self.editable)
-        if len(self.specs) > 1:
-            module = annotated_type(module, Field(discriminator=self.tag))
-        # Parent Forms already borrow this wrapper; keep its identity
-        # while binding the authored Hidden and Expr projection.
-        parsed = create_model(
-            self.inline.__name__,
-            __base__=self.inline,
-            __module__=__name__,
-            module=(module, deepcopy(self.inline.model_fields["module"])),
-        )
-        self.inline.model_fields["module"] = parsed.model_fields["module"]
-        self.inline.model_rebuild(force=True)
-        self._inline_fields.clear()
-        if template is not None:
-            bind_template_defaults(self.editable, template, catalog)
+        self._generate(seeds)
+        if isinstance(node, Template):
+            bind_template_defaults(self.editable, node, catalog)
+        self.catalog = catalog
 
     def initial_input(self, env: FormEnv) -> dict[str, JsonValue] | None:
+        """Build fresh input from the Slot or Template; an unresolved Slot gives None."""
         node = self.node
         if isinstance(node, Template):
-            return {
-                "kind": "inline",
-                "module": self._project(
-                    template_input(node, self.catalog, self.editable, env)
-                ),
-            }
+            return self.project(template_input(node, self.catalog, self.editable, env))
         if node is None:
             return None
+        ref = ref_type(self.annotation)
         key = slot_key(node, env, waveform=self.waveform)
-        if key is not None and env.library is not None:
-            spec = (
-                env.library.waveform_spec(key)
-                if self.waveform
-                else env.library.module_spec(key)
-            )
-            if not isinstance(spec, self.specs):
-                raise IncompatibleSlotFamilyError(node.path)
-            if not node.copy:
-                return {"kind": "ref", "name": key}
-            model = selected_model(
-                union_type(self.editable), spec.model_dump(mode="json")
-            )
-            module = persistent_input(
-                model,
-                supported_input(model, spec.model_dump(mode="json", exclude_none=True)),
-            )
-        else:
+        if key is None or ref is None:
             return None
+        spec = ref.read(key, env)
+        model = spec_model(self.annotation, spec)
+        if model is None:
+            raise IncompatibleSlotFamilyError(node.path)
+        if not node.copy:
+            return ref.draft(key)
+        data = persistent_input(model, spec_input(model, spec))
         for path, value in node.set.items():
-            set_slot_path(model, module, path, scalar_seed(value), env)
-        selected = selected_model(union_type(self.editable), module)
-        return {
-            "kind": "inline",
-            "module": supported_input(
-                selected, complete_input(selected, complete_input(type(spec), module))
-            ),
-        }
+            set_slot_path(model, data, path, scalar_seed(value), env)
+        return self.project(complete_input(model, complete_input(type(spec), data)))
 
-    def native_input(self, data: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
-        """Project a native module default to detached editable inline input.
+    def project(self, data: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
+        """Turn persistent or native module JSON into this field's inline draft.
 
-        data is the JSON dump of this field's native family. Unsupported fields
-        are omitted just as for captured Specs; child values receive generated
-        wrappers. No sources, defaults, converters or materialization run.
+        Unsupported fields are omitted and child key strings become references.
+        No sources, defaults, converters or materialization run.
         """
-        return {"kind": "inline", "module": self._project(data)}
-
-    def _project(self, module: Mapping[str, JsonValue]) -> dict[str, JsonValue]:
-        return supported_input(
-            selected_model(union_type(self.editable), module), module
-        )
-
-    def fresh_inline_input(self, env: FormEnv) -> dict[str, JsonValue]:
-        """Build fresh Template/blank input without copying any prior ref."""
-        node = self.node
-        template = node if isinstance(node, Template) else None
-        if template is not None:
-            module = template_input(template, self.catalog, self.editable, env)
-        elif len(self.editable) == 1:
-            module = complete_input(self.editable[0], {})
-        else:
-            return static_defaults(self.inline)
-        return {"kind": "inline", "module": self._project(module)}
+        return supported_input(selected_model(self.annotation, data), data)
 
     def materialize(self, item: BaseModel, env: FormEnv) -> ConfigBase:
-        if isinstance(item, ModuleRef):
-            raw = item.name
-        elif isinstance(item, ModuleInline):
-            raw = persistent_input(
-                type(item.module), item.module.model_dump(mode="json")
-            )
-        else:
-            raise TypeError("Expected a module reference or inline input")
+        """Resolve this field's validated value into the cfg family it declares."""
+        raw = (
+            item.name
+            if isinstance(item, LibraryRef)
+            else persistent_input(type(item), item.model_dump(mode="json"))
+        )
         context = env.library.validation_context() if env.library is not None else None
         if self.waveform:
             waveform = WaveformCfgFactory.from_raw(raw, context=context)

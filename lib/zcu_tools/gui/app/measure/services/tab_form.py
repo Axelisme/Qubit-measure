@@ -27,17 +27,18 @@ from zcu_tools.gui.form import (
     FormPath,
     FormPreview,
     FormState,
-    FormValue,
     FormWritePath,
 )
 from zcu_tools.gui.form_adapter import (
     DraftOp,
+    DraftView,
     Form,
     FormContext,
-    LogicalEditCandidate,
     LogicalFieldObservation,
     apply_ops,
-    authored_view,
+    prepare_command,
+    read_field,
+    view,
 )
 
 from .tab_input import TabInput
@@ -70,20 +71,6 @@ class AcceptedFormConfig:
     cfg: ConfigBase
     values: dict[str, ExperimentCfgValue]
     source_basis: SourceBasis
-
-
-@dataclass(frozen=True)
-class TabDraftSnapshot:
-    """Detached tab draft with absolute logical paths and fixed-source facts.
-
-    input is the full authored JSON without generated wrappers. values maps
-    currently available ordinary leaves. errors contains complete readiness
-    errors (None if ready).
-    """
-
-    input: JsonValue
-    values: Mapping[FormWritePath, FormValue]
-    errors: FormErrors | None
 
 
 @dataclass(frozen=True)
@@ -337,16 +324,16 @@ class TabFormResource:
             self._notify()
 
     def read_recipe_field(self, path: FormWritePath) -> LogicalFieldObservation:
-        """Read one logical field using current input and the fixed capture.
+        """Read one field using current input and the fixed capture.
 
-        path contains field names without generated wrappers; () reads root.
+        path contains field names and list indexes; () reads root.
         Ref descendants project captured Spec values, never writable drafts.
         Busy, observer and notification reads are allowed. Revocation raises
         RESOURCE_GONE. Adapter path/source failures propagate without changing
         input, base, library, notifications or publication. No capture occurs.
         """
         self._require_open()
-        return self._form.read_logical_field(self._state.input, path, self._sources.env)
+        return read_field(self._state.input, path, self._sources.env)
 
     def apply_draft_ops(self, ops: Sequence[DraftOp]) -> bool:
         """Apply ordered logical draft ops in one guarded mutation.
@@ -362,57 +349,16 @@ class TabFormResource:
                 self._state, ops, self._sources.env, on_change=self._notify
             )
 
-    def recipe_ready_errors(self) -> FormErrors | None:
-        """Read all logical Form and lowered cfg errors from the fixed capture.
+    def view(self) -> DraftView:
+        """Return the whole draft with its values and every Run-blocking error.
 
-        Validate the current draft without mutation, capture, publication or Run.
-        Return None when executable, otherwise every owner path/reason. Reads
-        remain allowed while busy; revoked resources and author failures raise.
-        """
-        result = self.result()
-        return self._form.logical_errors(
-            self._state.input,
-            result if isinstance(result, FormErrors) else None,
-            self._sources.env,
-        )
-
-    def draft_snapshot(self) -> TabDraftSnapshot:
-        """Observe the full logical draft and readiness using the current capture.
-
-        Reads are allowed while busy and never recapture, install or publish.
-        Revoked resources raise RESOURCE_GONE. Author failures propagate.
+        errors include cfg conversion failures. Reads are allowed while busy and
+        never recapture, install or publish. Revoked resources raise
+        RESOURCE_GONE. Author failures propagate.
         """
         result = self.result()
         errors = result if isinstance(result, FormErrors) else None
-        input = self._state.input
-        env = self._sources.env
-        return TabDraftSnapshot(
-            authored_view(input, env),
-            self._form.logical_paths(
-                input, self.preview().values, env, omit_wrapper_tags=True
-            ),
-            self._form.logical_errors(input, errors, env),
-        )
-
-    def recipe_preview(self) -> FormPreview:
-        """Return current preview values and errors at logical paths."""
-        preview = self.preview()
-        input = self._state.input
-        env = self._sources.env
-        return FormPreview(
-            self._form.logical_paths(
-                input, preview.values, env, omit_wrapper_tags=True
-            ),
-            self._form.logical_errors(input, preview.errors, env),
-        )
-
-    def _install_recipe_candidate(
-        self, candidate: LogicalEditCandidate[FormModel]
-    ) -> bool:
-        if candidate.changed:
-            self._state.install_input(candidate.input)
-            self._notify()
-        return candidate.changed
+        return view(self._state.input, FormPreview(self.preview().values, errors))
 
     def run_command(self, path: FormWritePath, name: str) -> None:
         """Execute a current option's named command against the fixed capture.
@@ -435,10 +381,11 @@ class TabFormResource:
             if self._state.run_presentation_command(path, name, self._sources.env):
                 self._notify()
                 return
-            candidate = self._form.prepare_command(
-                self._state.input, path, name, self._sources.env
-            )
-            self._install_recipe_candidate(candidate)
+            before = self._state.input
+            candidate = prepare_command(before, path, name, self._sources.env)
+            if not candidate.same_as(before):
+                self._state.install_input(candidate)
+                self._notify()
 
     def restore_input(self, saved: FormInput[FormModel]) -> tuple[FormPath, ...]:
         """Restore saved authored input and report dropped paths using Core rules.

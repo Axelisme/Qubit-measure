@@ -58,14 +58,12 @@ def test_waveform_switch_preserves_shared_length_and_sigma(source, target):
         draft["sigma"] = {"expr": "1 / 5"}
     if source == "drag":
         draft.update(delta=33, alpha=0.8)
-    state = FormState(
-        FormInput(form.model, {"waveform": {"kind": "inline", "module": draft}})
-    )
+    state = FormState(FormInput(form.model, {"waveform": draft}))
     choose(state, ("waveform",), f"Inline: {target}", env)
     expected: dict[str, JsonValue] = {"style": target, "length": {"expr": "4 / 5"}}
     if {source, target} == {"gauss", "drag"}:
         expected["sigma"] = {"expr": "1 / 5"}
-    assert state.input.data["waveform"] == {"kind": "inline", "module": expected}
+    assert state.input.data["waveform"] == expected
 
 
 def test_ref_inline_copy_is_fixed_and_flat_top_inherits_only_shared_length():
@@ -80,35 +78,27 @@ def test_ref_inline_copy_is_fixed_and_flat_top_inherits_only_shared_length():
         )
     )
     state = FormState(
-        FormInput(form.model, {"waveform": {"kind": "ref", "name": "Q.shape"}})
+        FormInput(form.model, {"waveform": {"style": "ref", "name": "Q.shape"}})
     )
     choose(state, ("waveform",), "Inline: gauss", env)
     assert state.input.data["waveform"] == {
-        "kind": "inline",
-        "module": {"style": "gauss", "length": 0.8, "sigma": 0.2},
+        "style": "gauss",
+        "length": 0.8,
+        "sigma": 0.2,
     }
     choose(state, ("waveform",), "Inline: flat_top", env)
-    assert state.input.data["waveform"] == {
-        "kind": "inline",
-        "module": {"style": "flat_top", "length": 0.8},
-    }
-    state.write({("waveform", "module", "length"): {"expr": "1 / 0"}}, env)
+    assert state.input.data["waveform"] == {"style": "flat_top", "length": 0.8}
+    state.write({("waveform", "length"): {"expr": "1 / 0"}}, env)
     before = state.input.data
     choose(state, ("waveform",), "Inline: flat_top", env)
     assert state.input.data == before, "Same-type invalid/missing input must survive"
     choose(state, ("waveform",), "Inline: arb", env)
-    assert state.input.data["waveform"] == {
-        "kind": "inline",
-        "module": {"style": "arb"},
-    }
-    state.write({("waveform", "module", "data"): "draft-asset"}, env)
+    assert state.input.data["waveform"] == {"style": "arb"}
+    state.write({("waveform", "data"): "draft-asset"}, env)
     choose(state, ("waveform",), "Inline: arb", env)
-    assert obj(obj(state.input.data["waveform"])["module"])["data"] == "draft-asset"
+    assert obj(obj(state.input.data["waveform"]))["data"] == "draft-asset"
     choose(state, ("waveform",), "Inline: const", env)
-    assert state.input.data["waveform"] == {
-        "kind": "inline",
-        "module": {"style": "const"},
-    }
+    assert state.input.data["waveform"] == {"style": "const"}
 
 
 def module_selection_model() -> type[FormModel]:
@@ -131,46 +121,34 @@ def module_selection_model() -> type[FormModel]:
 def test_pulse_to_readout_retains_nested_raw_draft_and_missing_fields():
     env = FormEnv()
     waveform: dict[str, JsonValue] = {
-        "kind": "inline",
-        "module": {
-            "style": "flat_top",
-            "length": {"expr": "1 / 0"},
-            "raise_waveform": {
-                "kind": "inline",
-                "module": {"style": "drag", "length": "invalid", "alpha": -7},
-            },
-        },
+        "style": "flat_top",
+        "length": {"expr": "1 / 0"},
+        "raise_waveform": {"style": "drag", "length": "invalid", "alpha": -7},
     }
     state = FormState(
         FormInput(
             module_selection_model(),
             {
                 "selection": {
-                    "kind": "inline",
-                    "module": {
-                        "type": "pulse",
-                        "ch": 4,
-                        "nqz": 2,
-                        "freq": {"expr": "100 + 3"},
-                        "gain": "invalid",
-                        "waveform": waveform,
-                    },
+                    "type": "pulse",
+                    "ch": 4,
+                    "nqz": 2,
+                    "freq": {"expr": "100 + 3"},
+                    "gain": "invalid",
+                    "waveform": waveform,
                 }
             },
         )
     )
     choose(state, ("selection",), "Inline: readout/pulse", env)
     assert state.input.data["selection"] == {
-        "kind": "inline",
-        "module": {
-            "type": "readout/pulse",
-            "classifier": None,
-            "nqz": 2,
-            "freq": {"expr": "100 + 3"},
-            "gain": "invalid",
-            "waveform": waveform,
-            "trig_offset": 0.0,
-        },
+        "type": "readout/pulse",
+        "classifier": None,
+        "nqz": 2,
+        "freq": {"expr": "100 + 3"},
+        "gain": "invalid",
+        "waveform": waveform,
+        "trig_offset": 0.0,
     }
     assert isinstance(state.result(env), FormErrors)
 
@@ -182,31 +160,25 @@ def test_readout_to_mux_compares_declared_types_not_raw_python_values():
             module_selection_model(),
             {
                 "selection": {
-                    "kind": "inline",
-                    "module": {
-                        "type": "readout/pulse",
-                        "gen_ch": "invalid channel",
-                        "nqz": 2,
-                        "mixer_freq": 300.0,
-                        "ro_length": {"expr": "2 / 5"},
-                        "pre_delay": {"expr": "1 / 0"},
-                        "post_delay": -1,
-                    },
+                    "type": "readout/pulse",
+                    "gen_ch": "invalid channel",
+                    "nqz": 2,
+                    "mixer_freq": 300.0,
+                    "ro_length": {"expr": "2 / 5"},
+                    "pre_delay": {"expr": "1 / 0"},
+                    "post_delay": -1,
                 }
             },
         )
     )
     choose(state, ("selection",), "Inline: readout/mux", env)
     assert state.input.data["selection"] == {
-        "kind": "inline",
-        "module": {
-            "type": "readout/mux",
-            "gen_ch": "invalid channel",
-            "nqz": 2,
-            "ro_length": {"expr": "2 / 5"},
-            "pre_delay": {"expr": "1 / 0"},
-            "post_delay": -1,
-        },
+        "type": "readout/mux",
+        "gen_ch": "invalid channel",
+        "nqz": 2,
+        "ro_length": {"expr": "2 / 5"},
+        "pre_delay": {"expr": "1 / 0"},
+        "post_delay": -1,
     }
     assert isinstance(state.result(env), FormErrors)
 
@@ -226,42 +198,27 @@ def test_reset_nested_waveform_switch_inherits_raw_length(kind: str, child: str)
             module_selection_model(),
             {
                 "selection": {
-                    "kind": "inline",
-                    "module": {
-                        "type": kind,
-                        child: {
-                            "kind": "inline",
-                            "module": {
-                                "type": "pulse",
-                                "freq": {"expr": "missing"},
-                                "waveform": {
-                                    "kind": "inline",
-                                    "module": {
-                                        "style": "gauss",
-                                        "length": {"expr": "4 / 5"},
-                                        "sigma": 0.2,
-                                    },
-                                },
-                            },
+                    "type": kind,
+                    child: {
+                        "type": "pulse",
+                        "freq": {"expr": "missing"},
+                        "waveform": {
+                            "style": "gauss",
+                            "length": {"expr": "4 / 5"},
+                            "sigma": 0.2,
                         },
                     },
                 }
             },
         )
     )
-    path = ("selection", "module", child, "module", "waveform")
+    path = ("selection", child, "waveform")
     choose(state, path, "Inline: flat_top", env)
-    pulse = obj(obj(obj(state.input.data["selection"])["module"])[child])
+    pulse = obj(obj(obj(state.input.data["selection"]))[child])
     assert pulse == {
-        "kind": "inline",
-        "module": {
-            "type": "pulse",
-            "freq": {"expr": "missing"},
-            "waveform": {
-                "kind": "inline",
-                "module": {"style": "flat_top", "length": {"expr": "4 / 5"}},
-            },
-        },
+        "type": "pulse",
+        "freq": {"expr": "missing"},
+        "waveform": {"style": "flat_top", "length": {"expr": "4 / 5"}},
     }
 
 
@@ -282,24 +239,27 @@ def test_two_fixed_captures_do_not_share_converter_sources():
             "Q.shape", GaussWaveformCfg(length=1.6, sigma=0.4)
         )
     )
-    raw: dict[str, JsonValue] = {"waveform": {"kind": "ref", "name": "Q.shape"}}
+    raw: dict[str, JsonValue] = {"waveform": {"style": "ref", "name": "Q.shape"}}
     first = FormState(FormInput(form.model, raw))
     second = FormState(FormInput(form.model, raw))
     choose(first, ("waveform",), "Inline: gauss", first_env)
     choose(second, ("waveform",), "Inline: gauss", second_env)
     assert first.input.data["waveform"] == {
-        "kind": "inline",
-        "module": {"style": "gauss", "length": 0.8, "sigma": 0.2},
+        "style": "gauss",
+        "length": 0.8,
+        "sigma": 0.2,
     }
     assert second.input.data["waveform"] == {
-        "kind": "inline",
-        "module": {"style": "gauss", "length": 1.6, "sigma": 0.4},
+        "style": "gauss",
+        "length": 1.6,
+        "sigma": 0.4,
     }
     first.describe(("waveform",), second_env)
     first.preview(second_env)
     assert first.input.data["waveform"] == {
-        "kind": "inline",
-        "module": {"style": "gauss", "length": 0.8, "sigma": 0.2},
+        "style": "gauss",
+        "length": 0.8,
+        "sigma": 0.2,
     }
 
 
@@ -337,10 +297,10 @@ def test_handwritten_module_field_uses_same_converter_and_preserves_invalid_draf
             )
         )
     )
-    state = FormState(FormInput(model, {"pulse": {"kind": "ref", "name": "Q.probe"}}))
+    state = FormState(FormInput(model, {"pulse": {"type": "ref", "name": "Q.probe"}}))
     choose(state, ("pulse",), "Inline", env)
-    assert obj(obj(state.input.data["pulse"])["module"])["freq"] == 100
-    state.write({("pulse", "module", "freq"): {"expr": "1 / 0"}}, env)
+    assert obj(obj(state.input.data["pulse"]))["freq"] == 100
+    state.write({("pulse", "freq"): {"expr": "1 / 0"}}, env)
     before = state.input.data
     choose(state, ("pulse",), "Inline", env)
     assert state.input.data == before

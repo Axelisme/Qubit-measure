@@ -81,7 +81,7 @@ def test_dangling_module_rejects_unrelated_rpc_write_without_publication(
                 owner.input.model,
                 {
                     **owner.input.data,
-                    "pulse": {"kind": "ref", "name": "Q1.gone"},
+                    "pulse": {"type": "ref", "name": "Q1.gone"},
                 },
             )
         )

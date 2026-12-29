@@ -121,7 +121,7 @@ def test_indexed_restore_uses_saved_positions_selections_and_reports_dropped():
     )
     try:
         resource.run_command(("tones", 1, "drive"), "to_inline")
-        resource.write({("tones", 1, "drive", "module", "gain"): {"expr": "2 / 5"}})
+        resource.write({("tones", 1, "drive", "gain"): {"expr": "2 / 5"}})
         saved = resource.input
         raw = saved.data
         retained = element(raw, 1)
@@ -398,16 +398,14 @@ def test_refresh_explicit_branch_updates_projection_without_reseeding(
             assert resource.input.to_json() == before
             gain = next(
                 field
-                for field in resource.describe(("pulse", "module")).children
+                for field in resource.describe(("pulse",)).children
                 if field.name == "gain"
             )
             assert gain.hidden is (projection == "hidden" and not has_source)
             result = resource.result()
             if projection == "expression" and not available and not has_source:
                 assert isinstance(result, FormErrors)
-                assert result.messages == {
-                    ("pulse", "module", "phase"): "Field required"
-                }
+                assert result.messages == {("pulse", "phase"): "Field required"}
             else:
                 assert not isinstance(result, FormErrors), result
         assert initializations == ["fresh"]

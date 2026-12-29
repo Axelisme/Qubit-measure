@@ -2,37 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
 from pydantic import JsonValue
 
-from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.core.element import ElementIdentity
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
 from zcu_tools.gui.form import (
     FormDescription,
     FormErrors,
-    FormInput,
-    FormModel,
+    FormPath,
     FormValue,
     FormWritePath,
 )
-
-
-@dataclass(frozen=True)
-class ModuleSelector:
-    """Generator-owned annotation metadata, without environment or state.
-
-    inline_field names the generated content wrapper. specs is the nonempty
-    persistent inline family; ref_specs is its nonempty captured reference
-    subset. source_kind chooses the module/waveform library namespace.
-    """
-
-    inline_field: str
-    specs: tuple[type[ConfigBase], ...]
-    ref_specs: tuple[type[ConfigBase], ...]
-    source_kind: Literal["module", "waveform"]
 
 
 @dataclass(frozen=True)
@@ -40,9 +24,8 @@ class LogicalEdit:
     """One logical field and its exact authored JSON replacement, Expr retained.
 
     A model/container target replaces its entire raw subtree without merging
-    defaults; leaf targets replace only that leaf. Generated selector-bearing
-    containers require the dedicated selection operations instead. Paths in a
-    batch must be nonoverlapping. No old branch is evaluated or converted.
+    defaults; leaf targets replace only that leaf. A field that holds a library
+    reference, or contains one, requires the selection operations instead.
     """
 
     path: FormWritePath
@@ -51,7 +34,7 @@ class LogicalEdit:
 
 @dataclass(frozen=True)
 class LogicalSelection:
-    """Select one active branch at path, without generated wrapper segments.
+    """Select one active branch at path.
 
     select is an exact GUI option label or captured library key. None selects
     the disabled branch when the field supports it.
@@ -63,7 +46,7 @@ class LogicalSelection:
 
 @dataclass(frozen=True)
 class LogicalCommand:
-    """Run the declared command name at path, without generated wrapper segments."""
+    """Run the declared command name at path."""
 
     path: FormWritePath
     command: str
@@ -74,15 +57,30 @@ type DraftOp = LogicalEdit | LogicalSelection | LogicalCommand
 
 
 @dataclass(frozen=True)
-class LogicalEditCandidate[F: FormModel]:
-    """Complete detached input candidate and content-change flag, not valid cfg.
+class DraftView:
+    """One detached draft as a user sees it, addressed by draft path.
 
-    input retains the incoming model specialization. changed compares authored
-    content only. Install only in the same host-guarded turn/current input/env.
+    input is the authored JSON with each library reference as its key string.
+    values maps the currently available leaves. errors holds every message, or
+    is None without one.
     """
 
-    input: FormInput[F]
-    changed: bool
+    input: dict[str, JsonValue]
+    values: Mapping[FormPath, FormValue]
+    errors: FormErrors | None
+
+    def input_at(self, path: FormWritePath) -> JsonValue:
+        """Return the authored JSON at path, or None where nothing is authored."""
+        raw: JsonValue = self.input
+        for part in path:
+            match raw, part:
+                case dict() as fields, str() as name:
+                    raw = fields.get(name)
+                case list() as items, int() as index if 0 <= index < len(items):
+                    raw = items[index]
+                case _:
+                    return None
+        return raw
 
 
 @dataclass(frozen=True)
@@ -106,7 +104,7 @@ class LogicalSource:
 
     selector_path locates that ref logically; key is its actual library key.
     source_kind identifies its namespace. spec_path locates the requested value
-    from that persistent Spec root, without generated wrapper names.
+    from that persistent Spec root.
     """
 
     selector_path: FormWritePath
@@ -119,9 +117,9 @@ class LogicalSource:
 class LogicalFieldObservation:
     """One detached logical read from a fixed input/environment.
 
-    description uses logical paths for target and direct children. input_present
-    distinguishes authored missing from explicit null; input is authored JSON,
-    never projection data. value_status distinguishes available (including null),
+    input_present
+    distinguishes authored missing from explicit null; input is the authored JSON
+    as DraftView shows it, never captured data. value_status distinguishes available (including null),
     missing and unavailable; only available has a meaningful ordinary value.
     selector describes only a generated target. source identifies the nearest
     supplying captured ref, or None. readonly means a ref ancestor was crossed,

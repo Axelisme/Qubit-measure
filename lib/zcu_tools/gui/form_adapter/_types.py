@@ -19,6 +19,17 @@ def members(annotation: object) -> tuple[object, ...]:
     return (annotation,)
 
 
+def model_members[M: BaseModel](
+    annotation: object, base: type[M]
+) -> tuple[type[M], ...]:
+    """Return the union members that are base or a subclass, in declaration order."""
+    return tuple(
+        member
+        for member in members(annotation)
+        if isinstance(member, type) and issubclass(member, base)
+    )
+
+
 def branch_metadata(annotation: object, member: type) -> tuple[object, ...]:
     """Read metadata on one type branch, including annotations inside nullable unions."""
     if isinstance(annotation, TypeAliasType):

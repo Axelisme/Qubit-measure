@@ -16,7 +16,7 @@ from zcu_tools.gui.form import (
     FormModel,
     FormState,
 )
-from zcu_tools.gui.form_adapter import DraftOp, apply_ops, logical_paths
+from zcu_tools.gui.form_adapter import DraftOp, apply_ops, shown_errors
 
 
 class TunablesHost[F: FormModel, C]:
@@ -155,9 +155,7 @@ class TunablesHost[F: FormModel, C]:
         apply_ops(self.state, batch, self._env)
         result = self.apply(actor=actor)
         if isinstance(result, FormErrors):
-            return FormErrors(
-                logical_paths(self.state.input, result.messages, self._env)
-            )
+            return shown_errors(self.state.input, result)
         return result
 
     def discard(self) -> None:

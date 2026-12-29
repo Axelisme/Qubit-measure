@@ -63,7 +63,7 @@ def test_native_module_default_is_valid_selectable_and_round_trips() -> None:
     assert target is not None and target.options is not None
     assert target.selected is not None
     selected = target.options[target.selected]
-    assert selected.value == {"kind": "inline", "module": {"type": "pulse"}}
+    assert selected.value == {"type": "pulse"}
     state.select(("pulse",), selected.value, env)
     value = state.result(env)
     assert not isinstance(value, FormErrors), value
@@ -164,7 +164,7 @@ def test_slot_resolution_ref_copy_or_invalid(scenario: str) -> None:
     assert cfg.probe.ch == 1
     probe = state.input.data["probe"]
     assert isinstance(probe, dict)
-    assert probe["kind"] == ("ref" if scenario == "key" else "inline")
+    assert probe["type"] == ("ref" if scenario == "key" else "pulse")
     if scenario == "key":
         assert probe["name"] == "Q.probe"
 
@@ -173,9 +173,7 @@ def test_template_required_nested_defaults_omit_none() -> None:
     form = bound_form(Template("pulse"))
     env = environment()
     state = FormState(form.default_input(env))
-    probe = state.input.data["probe"]
-    assert isinstance(probe, dict)
-    module = probe["module"]
+    module = state.input.data["probe"]
     assert isinstance(module, dict)
     assert module["phase"] == 0
     assert "mixer_freq" not in module
@@ -195,7 +193,7 @@ def test_copy_command_does_not_reapply_initial_set() -> None:
     assert not isinstance(value, FormErrors), value
     initial = form.to_cfg(value, env)
     assert isinstance(initial, Core) and initial.probe.gain == 0.8
-    state.select(("probe",), {"kind": "ref", "name": "Q.probe"}, env)
+    state.select(("probe",), {"type": "ref", "name": "Q.probe"}, env)
     state.run_command(("probe",), "to_inline", env)
     value = state.result(env)
     assert not isinstance(value, FormErrors), value
@@ -213,8 +211,8 @@ def test_root_slot_expression_overrides_require_input(
     result = state.result(env)
     if expression != "2 * 3":
         assert isinstance(result, FormErrors), result
-        assert result.messages == {("probe", "module", "phase"): "Field required"}
-        state.write({("probe", "module", "phase"): 4}, env)
+        assert result.messages == {("probe", "phase"): "Field required"}
+        state.write({("probe", "phase"): 4}, env)
         result = state.result(env)
     if isinstance(result, FormErrors):
         pytest.fail(str(result.messages))
@@ -291,7 +289,7 @@ def test_default_none_module_is_explicit_and_selectable(
     assert cfg == (NestedCore(modules=OptionalCore()) if nested else OptionalCore())
 
     # Disabling is only an initial choice; a captured module remains selectable.
-    state.write({path: {"kind": "ref", "name": "Q.probe"}}, env)
+    state.write({path: {"type": "ref", "name": "Q.probe"}}, env)
     value = state.result(env)
     if isinstance(value, FormErrors):
         pytest.fail(str(value.messages))
@@ -320,8 +318,8 @@ def test_optional_module_keeps_available_initial_selection(
     state = FormState(form.default_input(env))
     probe_input = state.input.data["probe"]
     assert isinstance(probe_input, dict)
-    assert probe_input["kind"] == (
-        "ref" if isinstance(node, Slot) and not node.copy else "inline"
+    assert probe_input["type"] == (
+        "ref" if isinstance(node, Slot) and not node.copy else "pulse"
     )
     value = state.result(env)
     if isinstance(value, FormErrors):
@@ -356,16 +354,14 @@ def test_template_nested_slot_is_direct_key_or_unfilled_invalid(path: str) -> No
     value = state.result(env)
     if path != "Q.probe":
         assert isinstance(value, FormErrors)
-        assert any(
-            error[:3] == ("reset", "module", "pi2_cfg") for error in value.messages
-        )
+        assert any(error[:3] == ("reset", "pi2_cfg") for error in value.messages)
         return
     assert not isinstance(value, FormErrors), value
     reset = state.input.data["reset"]
     assert isinstance(reset, dict)
-    module = reset["module"]
+    module = reset
     assert isinstance(module, dict) and module["pi2_cfg"] == {
-        "kind": "ref",
+        "type": "ref",
         "name": "Q.probe",
     }
     cfg = form.to_cfg(value, env)
@@ -411,27 +407,15 @@ def test_nested_template_expression_failure_requires_input(expression: str) -> N
     result = state.result(env)
     assert isinstance(result, FormErrors), result
     assert result.messages == {
-        ("readout", "module", "trig_offset"): "Field required",
-        ("readout", "module", "phase"): "Field required",
-        (
-            "readout",
-            "module",
-            "waveform",
-            "module",
-            "length",
-        ): "Field required",
+        ("readout", "trig_offset"): "Field required",
+        ("readout", "phase"): "Field required",
+        ("readout", "waveform", "length"): "Field required",
     }
     state.write(
         {
-            ("readout", "module", "trig_offset"): 0.4,
-            ("readout", "module", "phase"): 0.4,
-            (
-                "readout",
-                "module",
-                "waveform",
-                "module",
-                "length",
-            ): 0.4,
+            ("readout", "trig_offset"): 0.4,
+            ("readout", "phase"): 0.4,
+            ("readout", "waveform", "length"): 0.4,
         },
         env,
     )
@@ -456,11 +440,11 @@ def test_nested_template_expression_and_static_defaults_are_isolated(
     state = FormState(form.default_input(env))
     readout = state.input.data["readout"]
     assert isinstance(readout, dict)
-    module = readout["module"]
+    module = readout
     assert isinstance(module, dict)
     waveform_wrapper = module["waveform"]
     assert isinstance(waveform_wrapper, dict)
-    waveform = waveform_wrapper["module"]
+    waveform = waveform_wrapper
     assert isinstance(waveform, dict)
     expected = 0.0 if expression is None else 0.4
     expected_input: JsonValue = 0.0 if expression is None else {"expr": "2 * .2"}
@@ -649,17 +633,17 @@ def test_hidden_module_seeds_supply_literals_at_dotted_spec_paths(
     form = bound_form(node)
     state = FormState(form.default_input(env))
     for path in (
-        ("probe", "module", "freq"),
-        ("probe", "module", "waveform", "module", "length"),
+        ("probe", "freq"),
+        ("probe", "waveform", "length"),
     ):
         description = state.describe(path, env).target
         assert description is not None and description.hidden
-    gain = state.describe(("probe", "module", "gain"), env).target
+    gain = state.describe(("probe", "gain"), env).target
     assert gain is not None and not gain.hidden and not gain.readonly
     cfg = configured(form, state, env)
     assert cfg.probe.freq == 0.0
     assert cfg.probe.waveform.length == 0.5
-    state.write({("probe", "module", "gain"): 0.2}, env)
+    state.write({("probe", "gain"): 0.2}, env)
     assert configured(form, state, env).probe.gain == 0.2
 
 
@@ -674,7 +658,7 @@ def test_hidden_module_fill_does_not_bypass_spec_validation(placement: str) -> N
     form = bound_form(node)
     result = FormState(form.default_input(env)).result(env)
     assert isinstance(result, FormErrors)
-    assert ("probe", "module", "freq") in result.messages
+    assert ("probe", "freq") in result.messages
 
 
 def input_object(value: JsonValue) -> dict[str, JsonValue]:
@@ -720,7 +704,7 @@ def test_slot_copy_overrides_child_without_changing_captured_source(
         )
     )
     assert configured(form, state, later).probe.waveform.length == 0.03
-    state.write({("probe", "module", "waveform", "module", "length"): 0.06}, later)
+    state.write({("probe", "waveform", "length"): 0.06}, later)
     assert configured(form, state, later).probe.waveform.length == 0.06
     assert env.library.document() == original
 
@@ -753,14 +737,11 @@ def test_slot_copy_expands_only_the_overridden_reference_path(placement: str) ->
         }
     form.bind_templates(catalog, adapter="synthetic-copy")
     state = FormState(form.default_input(env))
-    reset = input_object(input_object(state.input.data["reset"])["module"])
-    assert reset["cavity_tone_cfg"] == {"kind": "ref", "name": "Q.probe"}
-    assert reset["qubit_tone_cfg"] == {"kind": "ref", "name": "Q.probe"}
-    pi2 = input_object(input_object(reset["pi2_cfg"])["module"])
-    assert pi2["waveform"] == {
-        "kind": "inline",
-        "module": {"style": "const", "length": 0.03},
-    }
+    reset = input_object(state.input.data["reset"])
+    assert reset["cavity_tone_cfg"] == {"type": "ref", "name": "Q.probe"}
+    assert reset["qubit_tone_cfg"] == {"type": "ref", "name": "Q.probe"}
+    pi2 = input_object(reset["pi2_cfg"])
+    assert pi2["waveform"] == {"style": "const", "length": 0.03}
     cfg = configured(form, state, env)
     assert cfg.reset.pi2_cfg.waveform.length == 0.03
     assert cfg.reset.cavity_tone_cfg.waveform.length == 0.04
@@ -773,7 +754,7 @@ def test_slot_copy_none_child_override_requires_manual_value(inline: bool) -> No
     env = nested_copy_env(inline=inline)
     form = bound_form(Slot("Q.probe", copy=True, set={"waveform.length": None}))
     state = FormState(form.default_input(env))
-    path = ("probe", "module", "waveform", "module", "length")
+    path = ("probe", "waveform", "length")
     result = state.result(env)
     assert isinstance(result, FormErrors)
     assert path in result.messages

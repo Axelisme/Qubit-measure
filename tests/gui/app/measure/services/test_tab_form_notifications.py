@@ -45,7 +45,7 @@ def notification_resource() -> tuple[TabFormResource, VersionTable]:
         capture=lambda: TabFormSources(FormEnv(library=library)),
         mutation_allowed=lambda: True,
     )
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
+    resource.write({("pulse",): {"type": "ref", "name": "Q1.pi"}})
     version = VersionTable()
 
     def cfg_changed() -> None:

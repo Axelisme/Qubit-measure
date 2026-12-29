@@ -89,7 +89,7 @@ def _seed(
 def test_numeric_edit_keeps_the_child_waveform_key(session: LibrarySession) -> None:
     capture = _seed(session)
     entry = open_library_entry(capture, "module", PULSE, arb_names=())
-    assert entry.state.input.data["waveform"] == {"kind": "ref", "name": WAVEFORM}
+    assert entry.state.input.data["waveform"] == {"style": "ref", "name": WAVEFORM}
     entry.state.write({("gain",): 0.5}, entry.env)
     session.control.apply_library_change(entry.parameters, entry.replace(PULSE, PULSE))
     written = capture_focus(session.control).library.module_spec(PULSE)
@@ -285,10 +285,10 @@ def test_inline_arb_data_in_a_pulse_uses_the_captured_names(
         ),
     )
     entry = open_library_entry(capture, "module", PULSE, arb_names=("first",))
-    entry.state.write({("waveform", "module", "data"): "missing"}, entry.env)
+    entry.state.write({("waveform", "data"): "missing"}, entry.env)
     with pytest.raises(LibraryEntryInvalid) as error:
         entry.replace(PULSE, PULSE)
-    assert set(error.value.errors.messages) == {("waveform", "module", "data")}
+    assert set(error.value.errors.messages) == {("waveform", "data")}
 
 
 def test_inline_cz_pulse_arb_choices_use_the_captured_names(
@@ -309,7 +309,7 @@ def test_inline_cz_pulse_arb_choices_use_the_captured_names(
     entry = open_library_entry(
         capture_focus(session.control), "module", name, arb_names=("first", "second")
     )
-    path = ("pulse_qubit2", "waveform", "module", "data")
+    path = ("pulse_qubit2", "waveform", "data")
     data = entry.state.describe(path, entry.env).target
     assert data is not None and data.choices == ("first", "second")
 
@@ -342,7 +342,7 @@ def test_module_edit_keeps_opened_metadata_on_inline_children(
     entry = open_library_entry(
         capture_focus(session.control), "module", path, arb_names=()
     )
-    entry.state.write({("pulse_cfg", "module", "gain"): 0.5}, entry.env)
+    entry.state.write({("pulse_cfg", "gain"): 0.5}, entry.env)
     session.control.apply_library_change(entry.parameters, entry.replace(path, path))
     written = session.entry.library("a").snapshot().module_spec(path)
     assert isinstance(written, PulseResetSpec) and isinstance(

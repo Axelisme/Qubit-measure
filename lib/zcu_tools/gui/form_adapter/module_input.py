@@ -11,10 +11,11 @@ from zcu_tools.gui.form import (
     Option,
 )
 
-from ._modules import ModuleField
+from ._converters import branch_converter
+from ._modules import ModuleField, reference_options
 from ._seeds import persistent_input
 from ._types import members, union_type
-from .input_types import ModuleInline, ModuleRef
+from .input_types import ModuleRef
 
 _MODULE_SPEC = TypeAdapter[ModuleSpec](ModuleSpec)
 
@@ -50,12 +51,12 @@ class ModuleInputField:
     not inline kinds. Invalid declarations raise TypeError, or ValueError for a
     ref family outside family, at construction, before any sources are read.
 
-    annotation is the generated Pydantic field type: ModuleRef/ModuleInline
-    subclasses selected by kind, plus None when nullable. Inline content uses
-    generated tagged children and omits optional hardware fields; persistent
+    annotation is the generated Pydantic field type: a ModuleRef subclass or a
+    subclass of one Spec in family, selected by type, plus None when nullable.
+    Contents omit optional hardware fields; persistent
     conversion restores Spec defaults. Use annotation in create_model or runtime
     annotations. Static type checkers cannot reflect these generated types;
-    ModuleRef | ModuleInline is their nominal value view, not a persistent Spec.
+    ModuleInput is their nominal value view. Always convert with to_spec.
     options(env) supplies the same field's S1 key/inline/None selections and
     explicit copy command. A handwritten model declares them at its field path
     in its options hook, and converter(env) at the same path in converters(env). Existing most-local choices semantics still apply.
@@ -80,11 +81,7 @@ class ModuleInputField:
             raise ValueError("Reference family must be a subset of inline family")
         annotation = union_type((*specs, type(None))) if nullable else union_type(specs)
         self._field = ModuleField(annotation, (), None, specs=specs, ref_specs=refs)
-        self.annotation: object = (
-            union_type((self._field.annotation, type(None)))
-            if nullable
-            else self._field.annotation
-        )
+        self.annotation: object = self._field.annotation
 
     def converter(self, env: FormEnv) -> InputConverter:
         """Bind the field's conversion policy to this fixed host capture.
@@ -94,7 +91,7 @@ class ModuleInputField:
         to that model occurrence. The callable is synchronous and valid only
         within the capture lifetime; binding does not read sources.
         """
-        return self._field.converter(env)
+        return branch_converter(self.annotation, env)
 
     def options(self, env: FormEnv) -> tuple[Option, ...]:
         """Return this field's S1 options against a fixed captured environment.
@@ -106,17 +103,15 @@ class ModuleInputField:
         and discarding screened hardware values. Missing/unreadable sources
         propagate; no sources or input are mutated by declaring options.
         """
-        return self._field.options(env)
+        return reference_options(self.annotation, env)
 
     @overload
-    def to_spec(self, value: ModuleRef | ModuleInline) -> str | ModuleSpec: ...
+    def to_spec(self, value: ModuleRef | ModuleSpec) -> str | ModuleSpec: ...
 
     @overload
     def to_spec(self, value: None) -> None: ...
 
-    def to_spec(
-        self, value: ModuleRef | ModuleInline | None
-    ) -> str | ModuleSpec | None:
+    def to_spec(self, value: ModuleRef | ModuleSpec | None) -> str | ModuleSpec | None:
         """Project this generated field's ordinary result to persistent form.
 
         Pass the field value from a successful FormState.result, not input JSON
@@ -132,11 +127,11 @@ class ModuleInputField:
             if not self._field.nullable:
                 raise TypeError("None requires a nullable module input field")
             return None
-        if isinstance(value, self._field.ref):
+        if type(value) not in members(self.annotation):
+            raise TypeError("Expected this field's generated reference or contents")
+        if isinstance(value, ModuleRef):
             return value.name
-        if not isinstance(value, self._field.inline):
-            raise TypeError("Expected this field's generated ref or inline result")
-        raw = persistent_input(type(value.module), value.module.model_dump(mode="json"))
+        raw = persistent_input(type(value), value.model_dump(mode="json"))
         spec = _MODULE_SPEC.validate_python(raw)
         if not isinstance(spec, self._field.specs):
             raise ValueError("Persistent Spec is outside this module input family")

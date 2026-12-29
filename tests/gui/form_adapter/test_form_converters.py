@@ -72,8 +72,8 @@ def test_declared_root_converter_and_generated_module_converter_both_use_fixed_e
     state = FormState(form.default_input(env))
     state.select(("sampling",), {"kind": "captured"}, env)
     assert state.input.data["sampling"] == {"kind": "captured", "start": 17.0}
-    state.select(("drive",), {"kind": "inline", "module": {"type": "pulse"}}, env)
+    state.select(("drive",), {"type": "pulse"}, env)
     drive = state.input.data["drive"]
-    assert isinstance(drive, dict) and drive["kind"] == "inline"
-    module = drive["module"]
+    assert isinstance(drive, dict) and drive["type"] == "pulse"
+    module = drive
     assert isinstance(module, dict) and module["freq"] == 100.0

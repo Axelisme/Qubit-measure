@@ -7,8 +7,9 @@ from zcu_tools.gui.form import FormEnv, FormErrors, FormInput, FormModel, FormSt
 from zcu_tools.gui.form_adapter import (
     Form,
     LogicalEdit,
+    LogicalSelection,
     SweepInput,
-    prepare_logical_selection,
+    apply_ops,
 )
 from zcu_tools.program.v2.sweep import SweepCfg
 
@@ -277,8 +278,8 @@ def test_describe_and_logical_select_share_field_title_labels(sweep_state):
         "Center / Span / Step": "center_step",
     }
     for option in target.options:
-        logical = prepare_logical_selection(state.input, path, option.label, env)
-        direct = FormState(state.input)
+        logical, direct = FormState(state.input), FormState(state.input)
+        apply_ops(logical, [LogicalSelection(path, option.label)], env)
         direct.select(path, option.value, env)
         assert logical.input.same_as(direct.input)
 
@@ -313,16 +314,11 @@ def test_complete_logical_sweep_edit_does_not_require_old_draft_to_convert():
     state = FormState(
         FormInput(form.model, {"sweep": {"kind": "center", "span": "bad"}})
     )
-    before = state.input
     replacement: dict[str, JsonValue] = {
         "kind": "linrange",
         "start": {"expr": "10"},
         "stop": 14,
         "n": 3,
     }
-    candidate = form.prepare_logical_edits(
-        state.input, (LogicalEdit(("sweep",), replacement),), env
-    )
-    assert state.input.same_as(before)
-    state.install_input(candidate.input)
+    apply_ops(state, [LogicalEdit(("sweep",), replacement)], env)
     assert state.input.data == {"sweep": replacement}

@@ -1,8 +1,7 @@
 """Shared captured module and seed policy for native calibrated workflows.
 
-Module input aliases describe generated ref/inline values, not persistent Specs.
-Always use the owning ModuleInputField.to_spec before native materialization;
-never inspect their module content through the static nominal type view.
+Module input aliases describe generated references and contents, not persistent
+Specs. Always use the owning ModuleInputField.to_spec before native materialization.
 Inline module input omits desc; to_spec uses its Spec default, and copying a
 library key to Inline drops the entry's description. Pulse has no persistent
 ro_ch. Flat PulseReadoutCfg.ro_ch stays required input.
@@ -158,7 +157,7 @@ def _probe_default(env: FormEnv) -> JsonValue:
     try:
         key = env.parameters.resolve_path("$qubit.qub_probe")
         if key in env.library.module_keys():
-            return {"kind": "ref", "name": key}
+            return {"type": "ref", "name": key}
         pi_key = env.parameters.library_key("$qubit.module.x180")
     except ModuleSlotError:
         return None
@@ -171,10 +170,7 @@ def _probe_default(env: FormEnv) -> JsonValue:
     pulse.set_param("gain", 0.1)
     pulse.set_param("length", 5.0)
     spec = PulseSpec.model_validate(pulse.model_dump(mode="json"))
-    return {
-        "kind": "inline",
-        "module": module_form(PulseSpec).input_from_spec(spec, env).data,
-    }
+    return module_form(PulseSpec).input_from_spec(spec, env).data
 
 
 def calibration_defaults(

@@ -1,6 +1,7 @@
 """Execution module observations and guarded conversion through the Form owner."""
 
 import pytest
+from pydantic import JsonValue
 from zcu_tools.cfg_model import (
     ConfigBase,
     ConstWaveformCfg,
@@ -13,7 +14,7 @@ from zcu_tools.gui.app.measure.services.form_contracts import (
     CfgPreconditionReason,
 )
 from zcu_tools.gui.app.measure.services.tab_form import TabFormResource, TabFormSources
-from zcu_tools.gui.form import FormEnv, FormPathError
+from zcu_tools.gui.form import FormEnv, FormInput, FormPathError
 from zcu_tools.gui.form_adapter import Form, LogicalCommand, LogicalSelection
 from zcu_tools.resources.context.library import (
     LibrarySnapshot,
@@ -62,7 +63,7 @@ def test_module_read_and_conversion_use_capture_until_reset() -> None:
         capture=capture,
         mutation_allowed=lambda: True,
     )
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
+    resource.write({("pulse",): {"type": "ref", "name": "Q1.pi"}})
     before = resource.input.data
     latest = 200.0
     assert resource.read_recipe_field(("pulse", "freq")).value == 100.0
@@ -71,9 +72,26 @@ def test_module_read_and_conversion_use_capture_until_reset() -> None:
     assert resource.read_recipe_field(("pulse", "freq")).value == 100.0
     assert captures == [100.0]
     resource.reset()
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
+    resource.write({("pulse",): {"type": "ref", "name": "Q1.pi"}})
     assert resource.read_recipe_field(("pulse", "freq")).value == 200.0
     assert captures == [100.0, 200.0]
+
+
+def test_a_saved_draft_with_wrapped_modules_resets_only_its_module_fields() -> None:
+    resource = TabFormResource(
+        lambda _ctx: Form(ModuleCore, {}),
+        capture=lambda: TabFormSources(module_env(100.0)),
+        mutation_allowed=lambda: True,
+    )
+    saved: dict[str, JsonValue] = {
+        "pulse": {"kind": "ref", "name": "Q1.pi"},
+        "locked": {"kind": "inline", "module": {"type": "pulse", "freq": 5.0}},
+        "amount": 2.5,
+    }
+    fresh = resource.input.data
+    dropped = resource.restore_input(FormInput(resource.input.model, saved))
+    assert resource.input.data == {**fresh, "amount": 2.5}
+    assert {path[0] for path in dropped} == {"pulse", "locked"}
 
 
 def test_option_command_copies_fixed_capture_and_publishes_once() -> None:
@@ -89,7 +107,7 @@ def test_option_command_copies_fixed_capture_and_publishes_once() -> None:
         capture=capture,
         mutation_allowed=lambda: True,
     )
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
+    resource.write({("pulse",): {"type": "ref", "name": "Q1.pi"}})
     notifications: list[str] = []
     state_notifications: list[str] = []
     resource.subscribe(lambda: notifications.append("changed"))
@@ -102,17 +120,17 @@ def test_option_command_copies_fixed_capture_and_publishes_once() -> None:
     assert notifications == ["changed"]
     assert state_notifications == ["changed"]
     assert captures == [100.0]
-    resource.write({("pulse", "module", "freq"): 125.0})
+    resource.write({("pulse", "freq"): 125.0})
     assert resource.read_recipe_field(("pulse", "freq")).value == 125.0
     assert resource.accept().values["pulse"] is not None
     resource.reset()
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
+    resource.write({("pulse",): {"type": "ref", "name": "Q1.pi"}})
     resource.run_command(("pulse",), "to_inline")
     assert resource.read_recipe_field(("pulse", "freq")).value == 200.0
     assert captures == [100.0, 200.0]
 
 
-@pytest.mark.parametrize("recipe", [False, True], ids=["canonical", "logical"])
+@pytest.mark.parametrize("recipe", [False, True], ids=["command", "ops"])
 @pytest.mark.parametrize("nested", [False, True], ids=["module", "waveform"])
 def test_inline_command_preserves_invalid_draft_without_capture_or_publication(
     recipe: bool, nested: bool
@@ -131,15 +149,9 @@ def test_inline_command_preserves_invalid_draft_without_capture_or_publication(
     resource.write(
         {
             ("pulse",): {
-                "kind": "inline",
-                "module": {
-                    "type": "pulse",
-                    "freq": {"expr": "invalid"},
-                    "waveform": {
-                        "kind": "inline",
-                        "module": {"style": "const", "length": -1},
-                    },
-                },
+                "type": "pulse",
+                "freq": {"expr": "invalid"},
+                "waveform": {"style": "const", "length": -1},
             }
         }
     )
@@ -147,9 +159,7 @@ def test_inline_command_preserves_invalid_draft_without_capture_or_publication(
     notifications: list[str] = []
     resource.subscribe(lambda: notifications.append("changed"))
     resource.editor_state.subscribe(lambda: notifications.append("state changed"))
-    path = ("pulse",)
-    if nested:
-        path = ("pulse", "waveform") if recipe else ("pulse", "module", "waveform")
+    path = ("pulse", "waveform") if nested else ("pulse",)
 
     for _ in range(2):
         if recipe:
@@ -176,7 +186,7 @@ def test_option_command_guards_busy_lifetime_and_peer_reentry() -> None:
 
     resource = pool.create("target", lambda _ctx: form, capture=capture)
     peer = pool.create("peer", lambda _ctx: form, capture=capture)
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
+    resource.write({("pulse",): {"type": "ref", "name": "Q1.pi"}})
     assert hasattr(resource, "run_command"), "Missing guarded option command host"
     before = resource.input.data
     notifications: list[str] = []
@@ -215,7 +225,7 @@ def test_option_command_guards_busy_lifetime_and_peer_reentry() -> None:
         (("missing",), "to_inline"),
         (("amount",), "to_inline"),
         (("pulse",), "missing"),
-        (("pulse", "module", "freq"), "to_inline"),
+        (("pulse", "freq"), "to_inline"),
     ],
 )
 def test_option_command_rejection_is_atomic(path: tuple[str, ...], name: str) -> None:
@@ -224,12 +234,12 @@ def test_option_command_rejection_is_atomic(path: tuple[str, ...], name: str) ->
         capture=lambda: TabFormSources(module_env(100.0)),
         mutation_allowed=lambda: True,
     )
-    resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
+    resource.write({("pulse",): {"type": "ref", "name": "Q1.pi"}})
     before = resource.input.data
     notifications: list[str] = []
     resource.subscribe(lambda: notifications.append("changed"))
     assert hasattr(resource, "run_command"), "Missing guarded option command host"
-    if path in (("missing",), ("pulse", "module", "freq")):
+    if path in (("missing",), ("pulse", "freq")):
         with pytest.raises(FormPathError) as invalid_path:
             resource.run_command(path, name)
         assert invalid_path.value.path == path

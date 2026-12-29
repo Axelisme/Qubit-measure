@@ -21,7 +21,7 @@ from zcu_lab.components.mux import MuxGroupSchema
 from .ctx_helpers import source, t1_initial_time
 from .mux_bindings import require_mux_group, require_mux_qubits
 
-READOUT_ELEMENTS = FixedElements(("readout", "module", "tones"))
+READOUT_ELEMENTS = FixedElements(("readout", "tones"))
 
 
 def mux_tone_initials(

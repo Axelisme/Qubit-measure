@@ -59,8 +59,9 @@ from __future__ import annotations
 # tab.writeback_preview adds unavailable_reasons when proposals were omitted.
 # draft.read drops seed diagnostics; tab.describe_cfg, tab.edit_cfg and tab.run_cfg_command are gone.
 # Edit lists keep the ops before a refused one; workflow.start takes no batches; workflow.refresh_sources and reset_cfg are new; tab Reset, Refresh and Run take no aliases.
-WIRE_VERSION = 164
+# A library reference is one level: option values are {type: ref, name} or {type: kind}, and error paths have no module segment.
+WIRE_VERSION = 165
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 196
+GUI_VERSION = 197

@@ -373,7 +373,7 @@ class FormModel(BaseModel):
     nested BaseModel types remain supported without inheriting FormModel.
     default_input and FormInput reject untagged str | Model
     fields with ValueError naming the field path, even in inactive branches.
-    Use a tagged ref/inline union instead.
+    Use a tagged union of models instead.
     """
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
@@ -735,10 +735,8 @@ class FormState[F: FormModel]:
         capture for choices/options hooks. Return detached named metadata, not
         JSON Schema or evaluated values. Children have full paths and no
         descendants. Each field's can_expand reports structural reachability
-        without calling child hooks, not a promise of nonempty children. A
-        selected option's lone ordinary model wrapper flattens one display
-        layer without introducing a path alias. Ordinary missing
-        models retain declared fields. Disabled nullable models and unmatched
+        without calling child hooks, not a promise of nonempty children.
+        Ordinary missing models retain declared fields. Disabled nullable models and unmatched
         options expose metadata only, never guessed defaults. Unknown paths,
         inactive descendants, invalid or out-of-range model-list indexes and
         traversal into whole leaves raise FormPathError with the full requested path. Unsupported declarations and other
