@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Annotated, ClassVar
 
 import numpy as np
@@ -17,6 +17,7 @@ from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
     config,
@@ -40,36 +41,6 @@ from zcu_tools.utils.process import find_rotate_angle
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.iq_mean import mean_iq
 from zcu_lab.v2.twotone._control_stats import ControlReadoutStats
-
-
-@dataclass(frozen=True)
-class AllXY_Result(BaseResult):
-    """IQ on the gate pair index axis from shot sums or a mean-only source."""
-
-    gate_pairs: Annotated[NDArray[np.int64], DataMeta("Gate Pair Index")] = field(
-        default_factory=lambda: np.arange(len(ALLXY_SEQUENCE), dtype=np.int64)
-    )
-    average: Annotated[
-        NDArray[np.complex128] | None,
-        DataMeta("Signal", dims=("Gate Pair Index",), unit="a.u."),
-    ] = None
-    stats: Annotated[
-        ControlReadoutStats | None, DataMeta("IQ sums", dims=("Gate Pair Index",))
-    ] = None
-
-    def validate(self) -> None:
-        """Raise ValueError for inconsistent IQ sources or gate pair order."""
-        super().validate()
-        if self.stats is None or self.average is not None:
-            _ = self.signals
-        if not np.array_equal(self.gate_pairs, np.arange(len(ALLXY_SEQUENCE))):
-            raise ValueError("AllXY requires the fixed 21 gate-pair indices.")
-
-    @property
-    def signals(self) -> NDArray[np.complex128]:
-        """Return mean IQ, derived from the retained shots when available."""
-        return mean_iq(None if self.stats is None else self.stats.iq, self.average)
-
 
 # Standard AllXY sequence of 21 gate pairs
 ALLXY_SEQUENCE = [
@@ -95,6 +66,42 @@ ALLXY_SEQUENCE = [
     ("X90", "X90"),
     ("Y90", "Y90"),
 ]
+
+
+@dataclass(frozen=True)
+class AllXY_Result(BaseResult):
+    """IQ on the gate pair index axis from shot sums or a mean-only source."""
+
+    average: Annotated[
+        NDArray[np.complex128] | None,
+        DataMeta(
+            "Signal",
+            dims=(
+                Dim(
+                    "Gate Pair Index",
+                    labels=tuple(
+                        f"{first}, {second}" for first, second in ALLXY_SEQUENCE
+                    ),
+                ),
+            ),
+            unit="a.u.",
+        ),
+    ] = None
+    stats: Annotated[
+        ControlReadoutStats | None, DataMeta("IQ sums", dims=("Gate Pair Index",))
+    ] = None
+
+    def validate(self) -> None:
+        """Raise ValueError for inconsistent IQ sources."""
+        super().validate()
+        if self.stats is None or self.average is not None:
+            _ = self.signals
+
+    @property
+    def signals(self) -> NDArray[np.complex128]:
+        """Return mean IQ, derived from the retained shots when available."""
+        return mean_iq(None if self.stats is None else self.stats.iq, self.average)
+
 
 GATE_LIST = ["I", "X90", "Y90", "X180", "Y180"]
 ALLXY_GATE1_IDX = [GATE_LIST.index(g1) for g1, _ in ALLXY_SEQUENCE]
@@ -194,7 +201,7 @@ class AllXYCfg(ConfigBase):
 
 def _labber_curve(result: AllXY_Result) -> Mapping[str, Variable]:
     """Export the original mean IQ trace without exporting shot sums."""
-    axis = Axis("Gate Pair Index", "", result.gate_pairs)
+    axis = Axis("Gate Pair Index", "", np.arange(len(ALLXY_SEQUENCE)))
     return {"data": Variable(values=result.signals, axes=(axis,), unit="a.u.")}
 
 
@@ -214,9 +221,9 @@ class AllXY_Exp(Experiment[AllXY_Result, AllXYCfg]):
 
         Reset, play the pair's two register-selected gates in order, then
         read out. Y gates use the corresponding X pulse shifted by 90 degrees;
-        absent I uses a zero-gain X90 pulse. Return gate-pair indices and mean
-        complex IQ, not per-gate fidelities. Gate pulses must satisfy
-        ComputedPulse's common-channel, pre-delay and waveform-style rules.
+        absent I uses a zero-gain X90 pulse. Return mean complex IQ per gate
+        pair, not per-gate fidelities. Gate pulses must satisfy ComputedPulse's
+        common-channel, pre-delay and waveform-style rules.
         """
         # 1. Isolate the gate calibrations used to measure the ALLXY staircase.
         cfg = deepcopy(cfg)

@@ -19,7 +19,7 @@ Freq、Flux、Power 和 Auto optimize 用同批校正後的三階 IQ 統計量�
 
 ### Auto optimize 存檔
 
-五條通道共用 `Iteration` 座標。偏壓用裝置原生 a.u.，頻率存 Hz，功率存 dBm，phase 是整數索引。單位不符時拒讀。
+五條通道共用 `Iteration` 維度，它是從 0 起的索引，不另存座標。偏壓用裝置原生 a.u.，頻率存 Hz，功率存 dBm，phase 是整數索引。單位不符時拒讀。
 
 ## JPA adapters
 

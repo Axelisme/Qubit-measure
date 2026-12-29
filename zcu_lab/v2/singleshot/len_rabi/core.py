@@ -47,7 +47,6 @@ from zcu_lab.v2.support.singleshot.util import (
 @dataclass(frozen=True)
 class LenRabiResult(BaseResult):
     lengths: Annotated[NDArray[np.float64], DataMeta("Length", unit="us")]
-    shot_indices: Annotated[NDArray[np.int64], DataMeta("Shot Index")]
     signals: Annotated[
         NDArray[np.complex128],
         DataMeta("Signal", dims=("Length", "Shot Index"), unit="a.u."),
@@ -431,11 +430,7 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
         # 3. Completed rows survive cancellation; unacquired lengths remain NaN.
         signals = buffer.array
 
-        return LenRabiResult(
-            lengths=lengths,
-            shot_indices=np.arange(cfg.shots, dtype=np.int64),
-            signals=signals,
-        )
+        return LenRabiResult(lengths=lengths, signals=signals)
 
     def analyze(
         self,

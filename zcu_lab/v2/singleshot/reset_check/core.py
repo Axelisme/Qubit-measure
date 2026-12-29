@@ -9,7 +9,7 @@ from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import Axis
-from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire_reduced
@@ -53,18 +53,11 @@ class ResetCheckResult(BaseResult):
     stats: Annotated[
         ResetCheckStats,
         DataMeta(
-            "Class counts", dims=("Gain", "Reset State", "Readout class"), unit="count"
+            "Class counts",
+            dims=("Gain", Dim("Reset State", labels=BRANCH_LABELS), "Readout class"),
+            unit="count",
         ),
     ]
-    reset_states: Annotated[tuple[int, ...], DataMeta("Reset State")] = tuple(
-        range(BRANCH_COUNT)
-    )
-
-    def validate(self) -> None:
-        """Raise ValueError unless reset indices follow the three-branch order."""
-        super().validate()
-        if self.reset_states != ResetCheckResult.reset_states:
-            raise ValueError("Reset State must be (0, 1, 2) in branch order")
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -161,7 +154,7 @@ class ResetCheckExp(Experiment[ResetCheckResult, ResetCheckCfg]):
         labber_builder=lambda result: count_variables(
             result.stats,
             Axis("Gain", "a.u.", result.gains),
-            Axis("Reset State", "None", np.asarray(result.reset_states)),
+            Axis("Reset State", "None", np.arange(BRANCH_COUNT)),
             unit="count",
         ),
     )

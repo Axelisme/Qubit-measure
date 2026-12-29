@@ -113,9 +113,9 @@ def run_ge(cfg: GE_Cfg, *, context: RunContext) -> GE_Result:
     """Collect probe-off/on IQ clouds for ground/excited readout calibration.
 
     Each shot applies optional reset and init, omits or applies the probe
-    pulse, then reads out. Return complex IQ shaped (2, cfg.shots) and shot
-    indices. Rows denote probe off/on, not guaranteed pure ground/excited
-    states. Physical G/E assignment belongs to the caller's analysis.
+    pulse, then reads out. Return complex IQ shaped (2, cfg.shots). Rows
+    denote probe off/on, not guaranteed pure ground/excited states. Physical
+    G/E assignment belongs to the caller's analysis.
 
     Use one round and cfg.shots reps on a copied cfg. Raw-shot conversion
     requires exactly one readout channel. context supplies acquisition and plots;
@@ -178,7 +178,4 @@ def run_ge(cfg: GE_Cfg, *, context: RunContext) -> GE_Result:
     signals = signals_buffer.array
 
     # Keep acquisition order; physical G/E mapping belongs to analysis.
-    return GE_Result(
-        signals=signals,
-        shot_indices=np.arange(signals.shape[1], dtype=np.int64),
-    )
+    return GE_Result(signals=signals)

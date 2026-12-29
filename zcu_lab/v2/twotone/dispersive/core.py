@@ -20,7 +20,7 @@ from zcu_tools.analysis.fitting.resonance import (
 )
 from zcu_tools.analysis.fitting.resonance.base import remove_background
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
@@ -41,22 +41,19 @@ from zcu_lab.v2.support import live_line
 class DispersiveResult(BaseResult):
     """Readout frequencies in MHz and mean IQ shaped (2, Nfreq).
 
-    The fixed branch axis labels 0/1 without/with the qubit preparation pulse;
-    these labels do not certify pure ground/excited populations.
+    The branches are without, then with the qubit preparation pulse; this does
+    not certify pure ground/excited populations.
     """
 
     freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
     signals: Annotated[
         NDArray[np.complex128],
-        DataMeta("data", dims=("Amplitude", "Frequency"), unit="a.u."),
+        DataMeta(
+            "data",
+            dims=(Dim("Amplitude", labels=("Pulse off", "Pulse on")), "Frequency"),
+            unit="a.u.",
+        ),
     ]
-    preparation: Annotated[tuple[int, ...], DataMeta("Amplitude")] = (0, 1)
-
-    def validate(self) -> None:
-        """Raise ValueError unless preparation indices are ordered 0, 1."""
-        super().validate()
-        if self.preparation != DispersiveResult.preparation:
-            raise ValueError("Preparation coordinate must be (0, 1)")
 
 
 @validated_dataclass(frozen=True)

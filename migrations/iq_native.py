@@ -154,9 +154,7 @@ ALLXY = _trace(
     allxy_core.AllXY_Result,
     ControlReadoutStats,
     _signal(
-        VariableAxisSpec(
-            label="Gate Pair Index", unit="", field_name="gate_pairs", dtype=np.int64
-        ),
+        VariableAxisSpec.generated_arange(label="Gate Pair Index", unit=""),
     ),
 )
 LEN_RABI = _trace(

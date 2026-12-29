@@ -17,7 +17,7 @@
 ## Singleshot raw IQ 與分類
 
 Amp Rabi 保留硬體 gain sweep，每個 host round 取所有 gain 的 Reps 筆 raw IQ，跨 round 串接 shots。
-Canonical complex128 shape 為 `(Ngain, Reps * Rounds)`，shot_indices 是 inner axis，gains 是 outer axis。
+Canonical complex128 shape 為 `(Ngain, Reps * Rounds)`。`gains` 是 outer axis，inner axis 依 shot 順序排列，不另存索引。
 完整 round 立即更新 live populations，取消後未完成 round 保持 NaN。
 Analysis 只移除完全缺失的 shot columns，部分缺失的 sweep 明確拒絕。
 

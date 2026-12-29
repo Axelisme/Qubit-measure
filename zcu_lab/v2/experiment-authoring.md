@@ -125,7 +125,7 @@ Core 按需 import 實際使用的 module、掃描或範圍型別與硬體指令
 ### 存檔軸用關鍵字，固定座標不塞進 Result
 
 在 Exp 的 `RUN_SPEC` 指定 tag、cfg 和 Result 型別。在 Result 用 [`DataMeta` 宣告具名陣列](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)。`dims` 按 NumPy 順序列出維度，時間和頻率在記憶體用 µs 和 MHz，存檔預設換成 s 和 Hz。二維掃描見 [FreqGainResult](twotone/ro_optimize/freq_gain/core.py)。
-Run 才確定的值也屬於 Result。例如 [T2Echo](twotone/time_domain/t2echo/core.py) 用零維陣列保存實際 detune。固定索引用 `Dim`，不必另寫座標。[Single-shot T1](singleshot/t1/core.py) 用 `Dim("Initial State", size=2)` 保留兩種準備。[雙 qubit 聯合計數](two_qubit/README.md#固定步數的檢查)用 `labels` 指定步數與順序。
+Run 才確定的值也屬於 Result。例如 [T2Echo](twotone/time_domain/t2echo/core.py) 用零維陣列保存實際 detune。固定索引用 `Dim`，從 0 起的純索引用維度名稱字串，都不另寫座標。Labber 預設補上從 0 起的索引軸；要用實際相位等其他數值時，在 `labber_builder` 產生，例如 [Bath FreqGain](twotone/reset/bath/freq_gain/core.py)。[Single-shot T1](singleshot/t1/core.py) 用 `Dim("Initial State", size=2)` 保留兩種準備。[雙 qubit 聯合計數](two_qubit/README.md#固定步數的檢查)用 `labels` 指定步數與順序。
 
 直接建構不驗證。需要立即確認時呼叫 `result.validate()`。[基類存讀](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)會自動呼叫。只有額外規則才覆寫 `validate()`，先呼叫 `super().validate()`。不要在 `__post_init__` 檢查，也不要重寫存讀方法。
 
@@ -217,7 +217,7 @@ Readout power 的八分支 QND、native tag、指標與 gain 選擇見 [Power gu
 Runtime／GUI 僅載入符合 spec 的 native 資料，legacy npz、sidecar 與 Labber 匯出不屬 native 格式。
 
 Bath reset 的 tomography phase 位置見 [Twotone 掃描軸](twotone/README.md#掃描軸與存檔變數)。
-CKP 的 prepared state 是 initial_states，GE 是 prepared_states，GE raw IQ shape 為 `(2, Nshot)`。
+CKP 和 GE 的準備順序都由 `Dim` 標籤指定。GE raw IQ shape 為 `(2, Nshot)`。
 分類 counts 的類別是最內層軸。Singleshot t1、t1_tone、ac_stark 和 reset_check 依當次讀出的類別數存欄位，Native major 4 的 `Class counts.Readout class` 按順序列出標籤。MIST 和 t1_tone_sweep 仍固定存 g/e/other。
 
 | 實驗 | counts shape | 其餘軸，外到內 |

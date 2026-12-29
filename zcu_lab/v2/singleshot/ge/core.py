@@ -24,7 +24,14 @@ from zcu_tools.cfg_model import (
     FieldMeta,
     LinearClassifier,
 )
-from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunRecord, RunSpec
+from zcu_tools.experiment import (
+    BaseResult,
+    DataMeta,
+    Dim,
+    Experiment,
+    RunRecord,
+    RunSpec,
+)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.utils.single_shot.ge import (
     GEFit,
@@ -63,16 +70,15 @@ class GE_Result(BaseResult):
 
     signals: Annotated[
         NDArray[np.complex128],
-        DataMeta("Signal", dims=("Prepared State", "Shot Index"), unit="a.u."),
+        DataMeta(
+            "Signal",
+            dims=(
+                Dim("Prepared State", labels=("Probe off", "Probe on")),
+                "Shot Index",
+            ),
+            unit="a.u.",
+        ),
     ]
-    shot_indices: Annotated[NDArray[np.int64], DataMeta("Shot Index")]
-    prepared_states: Annotated[tuple[int, ...], DataMeta("Prepared State")] = (0, 1)
-
-    def validate(self) -> None:
-        """Raise ValueError unless probe-off precedes probe-on."""
-        super().validate()
-        if self.prepared_states != GE_Result.prepared_states:
-            raise ValueError("Prepared State must be (0, 1) for probe off/on")
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})
@@ -306,11 +312,11 @@ class GE_Exp(Experiment[GE_Result, GE_Cfg]):
         """Collect probe-off/on IQ clouds for ground/excited readout calibration.
 
         Each shot applies optional reset and init, omits or applies the probe
-        pulse, then reads out. Return complex IQ shaped (2, cfg.shots), shot
-        indices, and prepared_states=[0, 1] denoting probe off/on, not guaranteed
-        pure ground/excited states. Primary analysis maps these rows to physical
-        G/E using its initial_state option; post-analysis derives the readout
-        classifier and confusion matrix from that fit.
+        pulse, then reads out. Return complex IQ shaped (2, cfg.shots), whose
+        rows are probe off, then on, not guaranteed pure ground/excited states.
+        Primary analysis maps these rows to physical G/E using its initial_state
+        option; post-analysis derives the readout classifier and confusion matrix
+        from that fit.
 
         Use one round and cfg.shots reps on a copied cfg. Raw-shot conversion
         requires exactly one readout channel.
@@ -370,10 +376,7 @@ class GE_Exp(Experiment[GE_Result, GE_Cfg]):
         signals = signals_buffer.array
 
         # 2. Keep acquisition order; physical G/E mapping belongs to analysis.
-        return GE_Result(
-            signals=signals,
-            shot_indices=np.arange(signals.shape[1], dtype=np.int64),
-        )
+        return GE_Result(signals=signals)
 
     def analyze(
         self,

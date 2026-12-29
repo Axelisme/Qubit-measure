@@ -15,6 +15,7 @@ from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -38,7 +39,6 @@ from zcu_lab.v2.twotone.reset._iq import (
     ResetStats,
     reset_labber_signal,
     reset_mean,
-    validate_flux_switches,
 )
 from zcu_lab.v2.twotone.reset._projection import principal_iq_direction
 from zcu_lab.v2.twotone.reset.flux._diagnostics import (
@@ -60,7 +60,12 @@ class LengthResult(BaseResult):
     stats: Annotated[
         ResetStats | None,
         DataMeta(
-            "IQ sums", dims=("Before reset pi", "After reset pi", "Flux reset length")
+            "IQ sums",
+            dims=(
+                Dim("Before reset pi", labels=("Off", "On")),
+                Dim("After reset pi", labels=("Off", "On")),
+                "Flux reset length",
+            ),
         ),
     ] = None
     average: Annotated[
@@ -71,13 +76,10 @@ class LengthResult(BaseResult):
             unit="a.u.",
         ),
     ] = None
-    before_pi: Annotated[tuple[int, ...], DataMeta("Before reset pi")] = (0, 1)
-    after_pi: Annotated[tuple[int, ...], DataMeta("After reset pi")] = (0, 1)
 
     def validate(self) -> None:
-        """Raise ValueError for invalid reset switches or IQ sources."""
+        """Raise ValueError for inconsistent IQ sources."""
         super().validate()
-        validate_flux_switches(self.before_pi, self.after_pi)
         if self.stats is None or self.average is not None:
             reset_mean(self.stats, self.average)
 
@@ -192,8 +194,8 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         cfg_schema_version="3.0",
         labber_builder=lambda result: reset_labber_signal(
             result.signals,
-            Axis("Before reset pi (0=off, 1=on)", "None", np.asarray(result.before_pi)),
-            Axis("After reset pi (0=off, 1=on)", "None", np.asarray(result.after_pi)),
+            Axis("Before reset pi (0=off, 1=on)", "None", np.arange(2)),
+            Axis("After reset pi (0=off, 1=on)", "None", np.arange(2)),
             Axis("Flux reset length", "s", result.lengths * 1e-6),
         ),
     )

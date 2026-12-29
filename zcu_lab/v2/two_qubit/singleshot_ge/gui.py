@@ -117,7 +117,7 @@ def _summary_lines(source: SingleshotGERun) -> tuple[str, ...]:
         f"{name} {kept}"
         for name, kept in zip(PREPARATIONS, result.kept_shots(), strict=True)
     )
-    return (f"Kept shots {counts} of {result.shot_indices.size} each",)
+    return (f"Kept shots {counts} of {result.signals.shape[2]} each",)
 
 
 DEFINITION = Adapter(

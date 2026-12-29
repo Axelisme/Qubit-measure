@@ -87,7 +87,7 @@ fig.savefig(image_dir / "dispersive_shift.png")
 
 # CKP
 
-Load one canonical CKP file containing the `Initial State` axis. Replace the example path with a file saved by the current CKP experiment; the old pair of ground/excited files is not this schema.
+Load one canonical CKP file whose `data` array has the `Initial State` dimension. Replace the example path with a file saved by the current CKP experiment; the old pair of ground/excited files is not this schema.
 
 ```python
 filepath = Path("path/to/ckp-run/data.h5")

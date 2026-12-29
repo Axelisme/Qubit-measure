@@ -19,6 +19,7 @@ from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -43,15 +44,12 @@ class GELookbackResult(BaseResult):
     times: Annotated[NDArray[np.float64], DataMeta("Time", unit="us")]
     signals: Annotated[
         NDArray[np.complex128],
-        DataMeta("Signal", dims=("Prepared State", "Time"), unit="a.u."),
+        DataMeta(
+            "Signal",
+            dims=(Dim("Prepared State", labels=("g", "e")), "Time"),
+            unit="a.u.",
+        ),
     ]
-    prepared: Annotated[tuple[int, ...], DataMeta("Prepared State")] = (0, 1)
-
-    def validate(self) -> None:
-        """Raise ValueError unless the π-off trace precedes the π-on trace."""
-        super().validate()
-        if self.prepared != (0, 1):
-            raise ValueError("Prepared State must be [0, 1] (π off, π on).")
 
 
 @pydantic_dataclass(frozen=True)
@@ -391,9 +389,7 @@ def _labber_traces(result: GELookbackResult) -> dict[str, Variable]:
         "data": Variable(
             result.signals,
             (
-                Axis(
-                    "Prepared State", "", np.asarray(result.prepared, dtype=np.float64)
-                ),
+                Axis("Prepared State", "", np.arange(2, dtype=np.float64)),
                 Axis("Time", "s", result.times * 1e-6),
             ),
             "a.u.",

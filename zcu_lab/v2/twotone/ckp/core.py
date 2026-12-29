@@ -15,7 +15,7 @@ from zcu_tools.analysis.fitting import (
     lorfunc,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
@@ -38,8 +38,8 @@ from zcu_lab.v2.support.resonance import get_resonance_freq
 class CKP_Result(BaseResult):
     """Probe frequencies in MHz and mean IQ shaped (2, Nres_freq, Nqub_freq).
 
-    The fixed state axis labels nominal ground/excited preparations as 0/1,
-    not independently measured state populations.
+    The state axis holds the nominal ground, then excited preparation, not
+    independently measured state populations.
     """
 
     res_freqs: Annotated[
@@ -50,17 +50,14 @@ class CKP_Result(BaseResult):
         NDArray[np.complex128],
         DataMeta(
             "data",
-            dims=("Initial State", "Resonator Frequency", "Qubit Frequency"),
+            dims=(
+                Dim("Initial State", labels=("g", "e")),
+                "Resonator Frequency",
+                "Qubit Frequency",
+            ),
             unit="a.u.",
         ),
     ]
-    preparation: Annotated[tuple[int, ...], DataMeta("Initial State")] = (0, 1)
-
-    def validate(self) -> None:
-        """Raise ValueError unless preparation indices are ordered 0, 1."""
-        super().validate()
-        if self.preparation != CKP_Result.preparation:
-            raise ValueError("Preparation coordinate must be (0, 1)")
 
 
 @dataclass(frozen=True)

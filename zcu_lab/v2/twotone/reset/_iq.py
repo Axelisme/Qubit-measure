@@ -21,16 +21,6 @@ def reset_labber_signal(
     return {"data": Variable(signals, axes, "a.u.")}
 
 
-def validate_flux_switches(
-    before_pi: tuple[int, ...], after_pi: tuple[int, ...]
-) -> None:
-    """Reject any order other than off, on for either flux-reset pi switch."""
-    if before_pi != (0, 1):
-        raise ValueError("Unexpected Before reset pi coordinates")
-    if after_pi != (0, 1):
-        raise ValueError("Unexpected After reset pi coordinates")
-
-
 def reset_mean(
     stats: ResetStats | None, average: NDArray[np.complex128] | None
 ) -> NDArray[np.complex128]:

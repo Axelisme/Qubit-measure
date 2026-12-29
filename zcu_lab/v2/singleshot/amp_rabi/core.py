@@ -47,7 +47,6 @@ from zcu_lab.v2.support.singleshot.util import (
 @dataclass(frozen=True)
 class AmpRabiResult(BaseResult):
     gains: Annotated[NDArray[np.float64], DataMeta("Gain", unit="a.u.")]
-    shot_indices: Annotated[NDArray[np.int64], DataMeta("Shot Index")]
     signals: Annotated[
         NDArray[np.complex128],
         DataMeta("Signal", dims=("Gain", "Shot Index"), unit="a.u."),
@@ -471,9 +470,7 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
 
         # 3. Unacquired rounds remain NaN.
         buffer.flush_pending_update()
-        return AmpRabiResult(
-            gains, np.arange(rounds * cfg.reps, dtype=np.int64), buffer.array
-        )
+        return AmpRabiResult(gains, buffer.array)
 
     def analyze(
         self,
@@ -485,10 +482,11 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
         # 1. Fit the raw IQ and interpret the readout calibration.
         """Fit raw IQ jointly, return gain calibrations, and draw populations and readout diagnostics."""
         result = source.result
-        if result.signals.shape != (
-            result.gains.size,
-            result.shot_indices.size,
-        ) or not np.iscomplexobj(result.signals):
+        if (
+            result.signals.ndim != 2
+            or len(result.signals) != result.gains.size
+            or not np.iscomplexobj(result.signals)
+        ):
             raise ValueError("Amp Rabi requires raw IQ with shape (gain, shot)")
         # Cancelled rounds occupy entirely missing shot columns. Do not turn
         # partially missing sweeps into unequal per-gain sample counts.

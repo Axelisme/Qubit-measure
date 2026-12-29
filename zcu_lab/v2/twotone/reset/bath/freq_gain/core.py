@@ -10,8 +10,8 @@ from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from qick.asm_v2 import QickSweep1D
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import variable_from_array
-from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.datafile import Axis
+from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import Schedule, SignalBuffer, run_acquire
@@ -28,6 +28,10 @@ from zcu_tools.program.v2 import (
 from zcu_tools.utils.process import SmoothingOptions, SmoothMethod, smooth_signal_nd
 
 from zcu_lab.v2.support import live_heatmap
+from zcu_lab.v2.twotone.reset._iq import reset_labber_signal
+
+# Tomography phases in degrees, added to the configured π/2 phase.
+_PHASE_OFFSETS = (0.0, 90.0, 180.0, 270.0)
 
 
 @dataclass(frozen=True)
@@ -40,22 +44,17 @@ class FreqGainResult(BaseResult):
         NDArray[np.complex128],
         DataMeta(
             "Signal",
-            dims=("Pi2 Phase", "Cavity drive Gain", "Cavity Frequency"),
+            dims=(
+                Dim(
+                    "Pi2 Phase",
+                    labels=tuple(f"Offset {phase:g} deg" for phase in _PHASE_OFFSETS),
+                ),
+                "Cavity drive Gain",
+                "Cavity Frequency",
+            ),
             unit="a.u.",
         ),
     ]
-    phase_offsets: Annotated[tuple[float, ...], DataMeta("Pi2 Phase", unit="deg")] = (
-        0.0,
-        90.0,
-        180.0,
-        270.0,
-    )
-
-    def validate(self) -> None:
-        """Raise ValueError unless phase offsets follow tomography order."""
-        super().validate()
-        if self.phase_offsets != (0.0, 90.0, 180.0, 270.0):
-            raise ValueError("Unexpected tomography phase offsets")
 
 
 @pydantic_dataclass(frozen=True)
@@ -160,9 +159,12 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
         result_type=FreqGainResult,
         cfg_type=FreqGainCfg,
         cfg_schema_version="3.0",
-        labber_builder=lambda result: {
-            "data": variable_from_array(result.save(), "Signal")
-        },
+        labber_builder=lambda result: reset_labber_signal(
+            result.signals,
+            Axis("Pi2 Phase", "deg", np.array(_PHASE_OFFSETS)),
+            Axis("Cavity drive Gain", "a.u.", result.gains),
+            Axis("Cavity Frequency", "Hz", result.freqs * 1e6),
+        ),
     )
 
     def run(

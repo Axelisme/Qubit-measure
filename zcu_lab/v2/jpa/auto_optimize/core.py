@@ -14,6 +14,7 @@ from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
@@ -53,7 +54,6 @@ class JPAOptimizeResult(BaseResult):
     NaN. Phase labels record the search stage, not a physical pulse phase.
     """
 
-    iterations: Annotated[NDArray[np.int64], DataMeta("Iteration", unit="a.u.")]
     fluxes: Annotated[
         NDArray[np.float64], DataMeta("jpa_flux", dims=("Iteration",), unit="a.u.")
     ]
@@ -203,13 +203,21 @@ class JPAOptCfg(ConfigBase):
     ]
 
 
+def _labber_trials(result: JPAOptimizeResult) -> dict[str, Variable]:
+    axis = Axis("Iteration", "a.u.", np.arange(result.signals.size))
+    return {
+        name: Variable(array.values, (axis,), array.unit)
+        for name, array in result.save().items()
+    }
+
+
 class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
     RUN_SPEC: ClassVar[RunSpec[JPAOptimizeResult, JPAOptCfg]] = RunSpec(
         tag="jpa/auto_optimize",
         result_type=JPAOptimizeResult,
         cfg_type=JPAOptCfg,
         cfg_schema_version="3.0",
-        labber_variables=("jpa_flux", "jpa_freq", "jpa_power", "jpa_phase", "snr"),
+        labber_builder=_labber_trials,
     )
 
     def run(self, cfg: JPAOptCfg, *, context: RunContext) -> JPAOptimizeResult:
@@ -238,7 +246,6 @@ class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
         optimizer = JPAOptimizer(
             flux_sweep, freq_sweep, gain_sweep, num_points, cfg.seed
         )
-        iterations = np.arange(num_points, dtype=np.int64)
         fluxes, freqs, powers = np.full((3, num_points), np.nan, dtype=np.float64)
         phases = np.zeros(num_points, dtype=np.int32)
         unit = "a.u." if cfg.flux_unit == "native" else cfg.flux_unit
@@ -246,7 +253,7 @@ class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
 
         def plot_fn(data: NDArray[np.float64]) -> None:
             """Update the live JPA artists from the latest acquired signals."""
-            update(JPAOptimizeResult(iterations, fluxes, freqs, powers, phases, data))
+            update(JPAOptimizeResult(fluxes, freqs, powers, phases, data))
 
         signals_buffer = SignalBuffer(
             (num_points,), dtype=np.float64, on_update=plot_fn
@@ -318,9 +325,7 @@ class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
                 )
 
         # 4. Keep candidates, search phases, and measured SNR paired by iteration.
-        return JPAOptimizeResult(
-            iterations, fluxes, freqs, powers, phases, signals_buffer.array
-        )
+        return JPAOptimizeResult(fluxes, freqs, powers, phases, signals_buffer.array)
 
     def _search_panels(
         self, plots: Plots, name: str, unit: str
@@ -417,7 +422,7 @@ class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
         unit = "a.u." if unit == "native" else unit
         fig, axes = self._search_panels(plots, "fit", unit)
         measured = np.isfinite(snrs)
-        candidates = result.iterations + 1
+        candidates = np.arange(1, len(snrs) + 1)
         axes[0].plot(candidates, snrs, "-", color="0.5", zorder=1)
         stages = phases[measured]
         norm = Normalize(vmin=float(stages.min()), vmax=float(stages.max()))

@@ -25,7 +25,6 @@ def _jpa_column(name: str, signal: VariableZSpec) -> VariableSpec:
 def _restore_jpa(data: GroupedLoadData[JPAOptCfg]) -> JPAOptimizeResult:
     scores = data.variable("snr")
     result = JPAOptimizeResult(
-        iterations=scores.axes[0],
         fluxes=data.variable("jpa_flux").z,
         freqs=data.variable("jpa_freq").z,
         powers=data.variable("jpa_power").z,
@@ -33,7 +32,7 @@ def _restore_jpa(data: GroupedLoadData[JPAOptCfg]) -> JPAOptimizeResult:
         signals=scores.z,
     )
     if any(
-        column.shape != result.iterations.shape
+        column.shape != result.signals.shape
         for column in (result.fluxes, result.freqs, result.powers, result.phases)
     ):
         raise ValueError("JPA auto-optimize variables must share the iteration length")

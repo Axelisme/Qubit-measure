@@ -13,6 +13,7 @@ from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -44,19 +45,23 @@ from zcu_lab.v2.twotone.reset.rabi_check.fit import RabiCheckFit, fit_reset_rabi
 class RabiCheckResult(BaseResult):
     gains: Annotated[NDArray[np.float64], DataMeta("Amplitude", unit="a.u.")]
     stats: Annotated[
-        ResetStats | None, DataMeta("IQ sums", dims=("Reset", "Amplitude"))
+        ResetStats | None,
+        DataMeta(
+            "IQ sums",
+            dims=(
+                Dim("Reset", labels=("Rabi", "Rabi + reset", "Rabi + reset + Rabi")),
+                "Amplitude",
+            ),
+        ),
     ] = None
     average: Annotated[
         NDArray[np.complex128] | None,
         DataMeta("Average IQ", dims=("Reset", "Amplitude"), unit="a.u."),
     ] = None
-    branches: Annotated[tuple[int, ...], DataMeta("Reset")] = (0, 1, 2)
 
     def validate(self) -> None:
-        """Raise ValueError for invalid branch order or IQ sources."""
+        """Raise ValueError for inconsistent IQ sources."""
         super().validate()
-        if self.branches != (0, 1, 2):
-            raise ValueError("Unexpected Reset coordinates")
         if self.stats is None or self.average is not None:
             reset_mean(self.stats, self.average)
 
@@ -153,7 +158,7 @@ class RabiCheckExp(Experiment[RabiCheckResult, RabiCheckCfg]):
         cfg_schema_version="3.0",
         labber_builder=lambda result: reset_labber_signal(
             result.signals,
-            Axis("Reset", "None", np.asarray(result.branches)),
+            Axis("Reset", "None", np.arange(3)),
             Axis("Amplitude", "a.u.", result.gains),
         ),
     )

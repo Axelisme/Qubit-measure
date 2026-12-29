@@ -11,11 +11,11 @@ from zcu_tools.program.v2.read_axes import ProductSums
 def raw_iq_labber_variables(result: BaseResult) -> dict[str, Variable]:
     """Export the Signal grid as Labber's historical data channel and units.
 
-    The Result must declare a Signal array and its numeric coordinates.
-    A missing Signal raises KeyError; missing or inconsistent coordinates fail
-    validation.
+    The Result must declare a Signal array. A dimension without a coordinate
+    exports its zero-based index. A missing Signal raises KeyError; inconsistent
+    coordinates fail validation.
     """
-    signal = variable_from_array(result.save(), "Signal")
+    signal = variable_from_array(result.save(), "Signal", index_missing=True)
     axes = tuple(
         Axis(axis.name, axis.unit or "None", axis.values) for axis in signal.axes
     )

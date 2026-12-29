@@ -10,6 +10,7 @@ from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.singleshot import classify_result
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -23,15 +24,13 @@ from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import Pulse, Readout, Reset, TimelineBuilder
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg, circle_classifier
 
-from zcu_lab.v2.singleshot._calibration_labber import raw_iq_labber_variables
 from zcu_lab.v2.support.singleshot.util import raw_shots_to_signal
 
 
 @dataclass(frozen=True)
 class CheckResult(BaseResult):
-    """Raw complex IQ and its zero-based shot coordinate, with NaNs left in place."""
+    """Raw complex IQ in shot order, with NaNs left in place."""
 
-    shots: Annotated[NDArray[np.int64], DataMeta("shot", unit="point")]
     signals: Annotated[
         NDArray[np.complex128], DataMeta("Signal", dims=("shot",), unit="a.u.")
     ]
@@ -90,6 +89,11 @@ class CheckCfg(ConfigBase):
     ]
 
 
+def _labber_shots(result: CheckResult) -> dict[str, Variable]:
+    axis = Axis("shot", "point", np.arange(result.signals.size))
+    return {"data": Variable(result.signals, (axis,), "a.u.")}
+
+
 class CheckExp(Experiment[CheckResult, CheckCfg]):
     Options: ClassVar[type[CheckAnalyzeOptions]] = CheckAnalyzeOptions
 
@@ -98,14 +102,14 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
         result_type=CheckResult,
         cfg_type=CheckCfg,
         cfg_schema_version="4.0",
-        labber_builder=raw_iq_labber_variables,
+        labber_builder=_labber_shots,
     )
 
     def run(self, cfg: CheckCfg, *, context: RunContext) -> CheckResult:
         """Collect an IQ cloud after a fixed qubit preparation and probe.
 
         Repeat optional reset, optional init pulse, probe pulse, then readout
-        for cfg.shots shots. Return shot indices and one complex IQ per shot,
+        for cfg.shots shots. Return one complex IQ per shot,
         not an averaged response. Analyze uses the saved readout's circle
         to inspect preparation and readout separation. Raw Run needs no classifier.
 
@@ -158,8 +162,7 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
         signals_buffer.flush_pending_update()
         signals = signals_buffer.array
 
-        shots = np.arange(cfg.shots, dtype=np.int64)
-        return CheckResult(shots=shots, signals=signals)
+        return CheckResult(signals=signals)
 
     def analyze(
         self,

@@ -87,7 +87,7 @@ Freq、FreqGain、Length 和 Auto 的三階 IQ 總和都用 [`labels.Prepared St
 
 `PowerResult` 用 `Dim("Branch", size=8)` 要求每個 gain 都有[八個分支](ro_optimize/power/guide.md#sequence-and-key-settings)。未量到的分支保留位置，總和填 `NaN`。[存檔和讀檔時自動檢查](../../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)，直接建構時不檢查。
 
-[GE Lookback](ro_optimize/weights/guide.md) 在固定的 RF 條件下量測 π off／on 的平均 IQ。Native 保存 `Time`、`Prepared State` 和兩條平均 trace，不存逐發資料。時間零點是 ADC 窗起點。載入後即使缺少 cfg，也能從這些量重算權重預覽。
+[GE Lookback](ro_optimize/weights/guide.md) 在固定的 RF 條件下量測 π off／on 的平均 IQ。Native 保存 `Time` 和兩條平均 trace，並以標籤 g、e 標示準備順序，不存逐發資料。時間零點是 ADC 窗起點。載入後即使缺少 cfg，也能從這些量重算權重預覽。
 
 使用者 2026-12-27 裁定，以下規則只適用於 GE Lookback 第一版：
 

@@ -192,7 +192,7 @@ MIGRATION_EXPERIMENTS = (
         "3.0",
         jpa_check.CheckResult,
         VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),
-        VariableAxisSpec("JPA Output", "a.u.", field_name="outputs", dtype=np.int_),
+        VariableAxisSpec.generated_arange(label="JPA Output", unit="a.u."),
     ),
     _single(
         "jpa/flux",
@@ -269,7 +269,7 @@ MIGRATION_EXPERIMENTS = (
         mux_singleshot_ge.MuxGECfg,
         "4.0",
         mux_singleshot_ge.MuxGEResult,
-        VariableAxisSpec("Shot Index", "", field_name="shot_indices", dtype=np.int64),
+        VariableAxisSpec.generated_arange(label="Shot Index", unit=""),
         VariableAxisSpec(values=(0, 1), label="Probe On", unit="", dtype=np.int64),
         VariableAxisSpec("Tone", "", field_name="tone_indices", dtype=np.int64),
     ),
@@ -313,9 +313,7 @@ MIGRATION_EXPERIMENTS = (
         singleshot_amp_rabi.AmpRabiCfg,
         "3.0",
         singleshot_amp_rabi.AmpRabiResult,
-        VariableAxisSpec(
-            "Shot Index", "None", field_name="shot_indices", dtype=np.int64
-        ),
+        VariableAxisSpec.generated_arange(label="Shot Index", unit="None"),
         VariableAxisSpec("Gain", "a.u.", field_name="gains"),
     ),
     _single(
@@ -323,16 +321,14 @@ MIGRATION_EXPERIMENTS = (
         singleshot_check.CheckCfg,
         "4.0",
         singleshot_check.CheckResult,
-        VariableAxisSpec("shot", "point", field_name="shots", dtype=np.int64),
+        VariableAxisSpec.generated_arange(label="shot", unit="point"),
     ),
     _single(
         "singleshot/ge",
         singleshot_ge.GE_Cfg,
         "4.0",
         singleshot_ge.GE_Result,
-        VariableAxisSpec(
-            "Shot Index", "None", field_name="shot_indices", dtype=np.int64
-        ),
+        VariableAxisSpec.generated_arange(label="Shot Index", unit="None"),
         VariableAxisSpec(
             values=(0, 1), label="Prepared State", unit="None", dtype=np.int64
         ),
@@ -342,9 +338,7 @@ MIGRATION_EXPERIMENTS = (
         singleshot_len_rabi.LenRabiCfg,
         "4.0",
         singleshot_len_rabi.LenRabiResult,
-        VariableAxisSpec(
-            "Shot Index", "None", field_name="shot_indices", dtype=np.int64
-        ),
+        VariableAxisSpec.generated_arange(label="Shot Index", unit="None"),
         VariableAxisSpec("Length", "s", field_name="lengths", scale=1e-6),
     ),
     *SINGLESHOT_COUNTS,

@@ -47,6 +47,7 @@ from zcu_tools.datafile import Variable, variable_from_array
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunRecord,
     RunSpec,
@@ -97,9 +98,8 @@ from zcu_lab.v2.support.singleshot.util import ge_signals_by_state
 class MuxGEResult(BaseResult):
     """Paired ADC-length-normalized raw complex IQ, not averaged or classified.
 
-    signals is complex128 (K,2,S), original active tone order, probe off/on,
-    then shot. shot_indices is int64 arange(S); the fixed preparation axis is [0,1]
-    (probe off/on, not physical pure-state labels), tone_indices is int64 (K,)
+    signals is complex128 (K,2,S), original active tone order, probe off/on
+    (not physical pure-state labels), then shot. tone_indices is int64 (K,)
     of original full-readout indices. All tones at a preparation/shot position
     share the same acquisition shot. The two preparations are separate acquires,
     not a four-state joint assignment calibration. Exactly one completed round
@@ -108,17 +108,17 @@ class MuxGEResult(BaseResult):
 
     signals: Annotated[
         NDArray[np.complex128],
-        DataMeta("Signal", dims=("Tone", "Probe On", "Shot Index"), unit="a.u."),
+        DataMeta(
+            "Signal",
+            dims=("Tone", Dim("Probe On", labels=("Off", "On")), "Shot Index"),
+            unit="a.u.",
+        ),
     ]
-    shot_indices: Annotated[NDArray[np.int64], DataMeta("Shot Index")]
     tone_indices: Annotated[NDArray[np.int64], DataMeta("Tone")]
-    probe_on: Annotated[tuple[int, ...], DataMeta("Probe On")] = (0, 1)
 
     def validate(self) -> None:
         """Raise ValueError for invalid axes or unpaired shots across tones."""
         super().validate()
-        if self.probe_on != (0, 1):
-            raise ValueError("Probe On must be ordered as (0, 1)")
         validate_ge_result(self)
 
 
@@ -548,8 +548,8 @@ def validate_ge_result(result: MuxGEResult) -> None:
     """Raise ValueError for malformed raw axes or broken cross-tone shot availability.
 
     Require (K,2,S) complex128, K,S>0, unique original nonnegative
-    int64 indices, [0,1] preparations and arange(S) shots. Missing preparation
-    rows must be wholly NaN across all tones/shots; finite rows stay unfiltered.
+    int64 indices. Missing preparation rows must be wholly NaN across all
+    tones/shots; finite rows stay unfiltered.
     Raises ValueError; no cfg, fitting, mutation or hardware access occurs.
     """
     indices = result.tone_indices
@@ -571,10 +571,6 @@ def validate_ge_result(result: MuxGEResult) -> None:
         or signals.shape[2] == 0
     ):
         raise ValueError("signals must be complex128 (K,2,S), K,S>0")
-    if result.shot_indices.dtype != np.int64 or not np.array_equal(
-        result.shot_indices, np.arange(signals.shape[2])
-    ):
-        raise ValueError("shot/preparation axes must preserve acquisition order")
     for preparation in range(2):
         row = signals[:, preparation, :]
         if np.isinf(row).any() or not (np.isfinite(row).all() or np.isnan(row).all()):
@@ -607,14 +603,15 @@ def _validate_source(source: RunRecord[MuxGECfg, MuxGEResult]) -> None:
     if source.cfg is not None:
         cfg = source.cfg.model_copy(deep=True)
         indices = list(cfg.participants)
-        if not np.array_equal(indices, source.result.tone_indices) or cfg.shots != len(
-            source.result.shot_indices
+        if (
+            not np.array_equal(indices, source.result.tone_indices)
+            or cfg.shots != source.result.signals.shape[2]
         ):
             raise ValueError("source cfg active indices/shots do not match raw result")
 
 
 def _labber_ge(result: MuxGEResult) -> dict[str, Variable]:
-    return {"data": variable_from_array(result.save(), "Signal")}
+    return {"data": variable_from_array(result.save(), "Signal", index_missing=True)}
 
 
 class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
@@ -652,7 +649,6 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
         readout = cfg.readout.with_updates(
             tones=[cfg.readout.tones[i] for i in indices]
         )
-        shots = np.arange(cfg.shots, dtype=np.int64)
 
         # Show paired preparations without averaging away their IQ spread.
         empty = np.empty(0, dtype=np.complex128)
@@ -721,7 +717,6 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
         # 3. Keep completed preparations in participant/preparation/shot order.
         return MuxGEResult(
             buffer.array.transpose(2, 0, 1).copy(),
-            shots,
             np.asarray(indices, dtype=np.int64),
         )
 

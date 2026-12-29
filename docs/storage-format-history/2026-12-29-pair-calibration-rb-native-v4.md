@@ -10,7 +10,7 @@
 | `two_qubit/rb` | 9.1 | `Class counts`（float64，count） | `Seed`, `Arm`, `Clifford depth` |
 | `two_qubit/rb_heralded` | 7.1 | `Class counts`（float64，count） | `Seed`, `Arm`, `Clifford depth`, `X mask` |
 
-GE 的 `Qubit` 存 int64 的 1、2；`Preparation` 存字串 gg、ge、eg、ee，第一個字母是 Qubit1。`Shot Index` 存從 0 開始的 int64。三個座標無單位。兩顆的 IQ 在同一準備態、同一 shot index 是同一發。IQ 除以 ADC 積分長度，不扣 offset。被篩掉的發和未量的準備態保留 NaN。Analyze 仍從逐發觀測校準，不要求 cfg。
+GE 的 `Qubit` 依序是 Qubit1、Qubit2；`Preparation` 依序是 gg、ge、eg、ee，第一個字母是 Qubit1。兩者以 `Signal` 的標籤屬性保存。`Shot Index` 從 0 起。三個維度都[不另存座標](2026-12-30-native-fixed-dimensions.md#固定座標不再另存)。兩顆的 IQ 在同一準備態、同一 shot index 是同一發。IQ 除以 ADC 積分長度，不扣 offset。被篩掉的發和未量的準備態保留 NaN。Analyze 仍從逐發觀測校準，不要求 cfg。
 
 兩個 RB 的 `Seed` 和 `Clifford depth` 是無單位的 int64 座標。`Arm` 的索引 0、1 分別是 reference、CZ interleaved。`X mask` 的索引 0–3 依序是 II、IX、XI、XX。Arm 與 mask 不另存座標。[存讀與分析的步數檢查](../../zcu_lab/v2/two_qubit/README.md#固定步數的檢查)：兩個 RB 的 `Arm` 長度都是 2，Heralded RB 的 `X mask` 長度是 4。
 

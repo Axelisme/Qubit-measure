@@ -2,11 +2,11 @@
 
 # Twotone 脈衝控制的 Native major 4
 
-新 Run 寫 `zcu.container` 4.0。實驗 tag 與 `cfg_schema_version` 不變。各座標存為同名的一維陣列。下表按 NumPy 順序列維度，最右側最快變動。
+新 Run 寫 `zcu.container` 4.0。實驗 tag 與 `cfg_schema_version` 不變。各掃描座標存為同名的一維陣列。下表按 NumPy 順序列維度，最右側最快變動。
 
 | Native tag | Cfg schema | 量測陣列及座標 |
 | --- | --- | --- |
-| `twotone/ge/allxy` | `3.0` | `IQ sums`：`Gate Pair Index`、`IQ sums.Moment`。Gate pair 依 AllXY 的 21 組固定順序，無單位的 int64 索引 0–20。 |
+| `twotone/ge/allxy` | `3.0` | `IQ sums`：`Gate Pair Index`、`IQ sums.Moment`。Gate pair 依 AllXY 的 21 組固定順序，以標籤屬性保存，[不另存座標](2026-12-30-native-fixed-dimensions.md#固定座標不再另存)。 |
 | `twotone/ge/rabi_length` | `3.0` | `IQ sums`：`Length`、`IQ sums.Moment`。Length 是實際掃描長度，float64，盤上 s、Result µs。只取平均的 workflow 改存 `Signal`，只有 `Length` 維。 |
 | `twotone/ge/rb` | `5.0` | `data`：`Seed`、`Arm (0=reference, 1=interleaved)`、`Depth`。三條座標均為 int64。Seed 與 Arm 無單位，Depth 沿用 `a.u.`。 |
 | `twotone/ge/zigzag` | `3.0` | `IQ sums`：`Times`、`IQ sums.Moment`。Times 為 int64 重複次數（`a.u.`），從 0 開始。 |

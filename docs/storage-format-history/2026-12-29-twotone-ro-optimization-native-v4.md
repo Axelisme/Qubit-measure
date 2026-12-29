@@ -11,7 +11,7 @@
 | `twotone/ge/ro_optimize/length` | `3.1` | `IQ sums`：`Readout Length`, `Prepared State`, `IQ sums.Moment`。`Readout Length` 存 s，只累加完整掃描。 | `data`，`Readout Length` |
 | `twotone/ro_optimize/power_qnd` | `2.0` | `IQ sums`：`Gain`, `Branch`, `IQ sums.Moment`, `IQ sums.Moment`。後兩軸依序是 R1、R2。 | `sums`，`Gain` × `Branch` × `R1 features` × `R2 features` |
 | `twotone/ge/ro_optimize/auto` | `4.0` | `point_freq`（Hz）、`point_gain`（a.u.）、`point_length`（s）、`iterations` 沿 `Search point`。`IQ sums` 另有 `Prepared State` 和 `IQ sums.Moment`。`coarse`、`rounds` 保存決策紀錄。 | 依序 `point_freq`、`point_gain`、`point_length`、`iterations` |
-| `twotone/ge/ro_optimize/weights` | `3.0` | `Signal`：`Prepared State`, `Time`，兩條未扣 ADC 零點的平均 IQ。`Prepared State` 保存 π off／on 的順序 `[0, 1]`，`Time` 存 s。 | `data`，`Prepared State` × `Time` |
+| `twotone/ge/ro_optimize/weights` | `3.0` | `Signal`：`Prepared State`, `Time`，兩條未扣 ADC 零點的平均 IQ。`Prepared State` 依序是 π off、on，以標籤 g、e 保存，[不另存座標](2026-12-30-native-fixed-dimensions.md#固定座標不再另存)。`Time` 存 s。 | `data`，`Prepared State` × `Time` |
 
 Freq、FreqGain 和 Length 用校正後的三階總和與純量 `Skew penalty` 重算 SNR，不另存分數。這三個實驗的舊 Native `data` 只有 SNR。只有分數的 Result 存為 major 4 時寫 `Signal` 而非補出 `IQ sums` 或 `Skew penalty`。三階矩依每個準備方式的實收發數正規化，準備順序是 g 後 e。未知點仍為 NaN。
 

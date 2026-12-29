@@ -10,7 +10,7 @@
 | `mux/rabi/len` | 5.0 | `Pulse length`，`(Tone, Point)`，s | `(Tone, Point)` |
 | `mux/t1` | 5.0 | `Delay`，`(Delay,)`，s | `(Tone, Delay)` |
 | `mux/time_domain/t2echo`、`mux/time_domain/t2ramsey` | 4.0 | `Requested delay`，`(Requested delay,)`，s；`Actual detune`，`(Tone,)`，Hz | `(Tone, Requested delay)` |
-| `mux/singleshot/ge` | 4.0 | `Probe On` 為 `[0, 1]`；`Shot Index` 為零基整數索引 | `(Tone, Probe On, Shot Index)` |
+| `mux/singleshot/ge` | 4.0 | 只有共用的 `Tone`。`Probe On` 以標籤 Off、On 保存順序，`Shot Index` 是零基索引，兩者[不另存座標](2026-12-30-native-fixed-dimensions.md#固定座標不再另存) | `(Tone, Probe On, Shot Index)` |
 
 Rabi 掃描各 tone 的配對點，不展開為 Cartesian product。Gain 保存編譯後的量化值；Length 保存量化的要求總長度，不是波形實測時長。Len Rabi 的硬體 table 與 host 掃描都沿用這個座標契約。T1 線性採樣保存要求時間；非等距 decay 採樣保存量化 table。Echo、Ramsey 的延遲保持要求值，實際 detune 另存一次，不沿延遲展開。未知 detune 留 NaN，已知零留 0；carrier 仍在當次 cfg。記憶體中時間用 µs，detune 用 MHz。
 

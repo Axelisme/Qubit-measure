@@ -28,7 +28,7 @@ from zcu_tools.cfg_model import (
     LinearClassifier,
 )
 from zcu_tools.datafile import Axis, Variable
-from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Dim, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.utils.single_shot.ge import (
@@ -66,22 +66,21 @@ class SingleshotGEResult(BaseResult):
     One (preparation, shot) pair is the same shot for both qubits. IQ is the
     ADC sum divided by its integration length, without offset subtraction. A
     shot that the herald rejected is NaN, and so is a preparation that was not
-    measured. shot_indices is arange(shots).
+    measured.
     """
 
     signals: Annotated[
         NDArray[np.complex128],
-        DataMeta("Signal", dims=("Qubit", "Preparation", "Shot Index"), unit="a.u."),
+        DataMeta(
+            "Signal",
+            dims=(
+                Dim("Qubit", labels=("Qubit1", "Qubit2")),
+                Dim("Preparation", labels=PREPARATIONS),
+                "Shot Index",
+            ),
+            unit="a.u.",
+        ),
     ]
-    shot_indices: Annotated[NDArray[np.int64], DataMeta("Shot Index")]
-    qubits: Annotated[tuple[int, ...], DataMeta("Qubit")] = (1, 2)
-    preparations: Annotated[tuple[str, ...], DataMeta("Preparation")] = PREPARATIONS
-
-    def validate(self) -> None:
-        """Raise ValueError for incorrect qubit or preparation order."""
-        super().validate()
-        if self.qubits != (1, 2) or self.preparations != PREPARATIONS:
-            raise ValueError("Expected Qubit1/Qubit2 and gg/ge/eg/ee in that order")
 
     def kept_shots(self) -> NDArray[np.int64]:
         """Count the shots that are not NaN in each of the four preparations."""
@@ -350,13 +349,13 @@ def _labber_variables(result: SingleshotGEResult) -> dict[str, Variable]:
         "data": Variable(
             values=result.signals,
             axes=(
-                Axis("Qubit", "", np.asarray(result.qubits, dtype=np.int64)),
+                Axis("Qubit", "", np.array([1, 2])),
                 Axis(
                     "Preparation (0=gg, 1=ge, 2=eg, 3=ee)",
                     "",
                     np.arange(len(PREPARATIONS)),
                 ),
-                Axis("Shot Index", "", result.shot_indices),
+                Axis("Shot Index", "", np.arange(result.signals.shape[2])),
             ),
             unit="a.u.",
         )
@@ -441,10 +440,7 @@ class SingleshotGEExp(Experiment[SingleshotGEResult, SingleshotGECfg]):
                 )
                 buffer[i] = np.where(acquired.mask[0], iq, np.nan)
         buffer.flush_pending_update()
-        return SingleshotGEResult(
-            signals=buffer.array.swapaxes(0, 1),
-            shot_indices=np.arange(config.shots, dtype=np.int64),
-        )
+        return SingleshotGEResult(signals=buffer.array.swapaxes(0, 1))
 
     def analyze(
         self,
