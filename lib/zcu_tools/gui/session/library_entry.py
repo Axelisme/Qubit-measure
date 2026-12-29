@@ -14,17 +14,12 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping, Sequence
 from copy import copy, deepcopy
 from dataclasses import dataclass
-from types import UnionType, new_class
+from types import new_class
 from typing import (
-    Annotated,
     ClassVar,
     Literal,
     Self,
-    TypeAliasType,
     TypeIs,
-    Union,
-    get_args,
-    get_origin,
 )
 
 from pydantic import BaseModel, JsonValue, TypeAdapter
@@ -50,7 +45,7 @@ from zcu_tools.gui.form import (
     FormPath,
     FormState,
 )
-from zcu_tools.gui.form_adapter import module_form, shown_errors
+from zcu_tools.gui.form_adapter import model_members, module_form, shown_errors
 from zcu_tools.gui.session.context_types import LibraryChange
 from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.resources.context.library import LibraryKind, library_spec_content
@@ -543,22 +538,6 @@ def _arb_data_paths(
         return [(*prefix, "data")]
     paths: list[tuple[str, ...]] = []
     for name, info in model.model_fields.items():
-        for child in _model_members(info.annotation):
+        for child in model_members(info.annotation, BaseModel):
             paths.extend(_arb_data_paths(child, (*prefix, name)))
     return paths
-
-
-def _model_members(annotation: object) -> tuple[type[BaseModel], ...]:
-    """Return the Pydantic models an annotation can hold, through aliases and unions."""
-    if isinstance(annotation, TypeAliasType):
-        return _model_members(annotation.__value__)
-    origin = get_origin(annotation)
-    if origin is Annotated:
-        return _model_members(get_args(annotation)[0])
-    if origin in (Union, UnionType):
-        return tuple(
-            model for member in get_args(annotation) for model in _model_members(member)
-        )
-    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        return (annotation,)
-    return ()

@@ -3,21 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Literal
 
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 
-from zcu_tools.notebook.analysis.fit_tools import (
-    FluxResidualWeighting,
-    MeasurementErrorPolicy,
-)
 from zcu_tools.resources.qubit_params import T1CurveFit
 
 from .base import T2ChannelCurves
-from .fit import ParameterName, ResidualMode, T2FitParams, T2FitResult
+from .fit import ParameterName, T2FitParams, T2FitResult
 
 MechanismName = Literal["flux_noise", "photon_shot_noise"]
 MechanismOrParamName = Literal["flux_noise", "photon_shot_noise", "A_phi", "n_th"]
@@ -26,65 +22,6 @@ ProbeStatistic = Literal["min", "median", "mean", "p90", "max", "half_flux"]
 DisplayFn = Callable[[object], None]
 
 DEFAULT_THERMAL_PROBE_N_TH = (0.0, 1e-4, 3e-4, 1e-3, 3e-3, 1e-2)
-
-
-@dataclass(frozen=True, slots=True)
-class T2CurveAnalysisConfig:
-    """CSV/params paths and fit/plot controls for the staged echo analysis.
-
-    Missing dispersive inputs disable photon shot noise regardless of requested
-    active/fixed mechanisms. Flux windows use normalized Phi0; lifetimes and
-    error policies use us; readout linewidth uses MHz. fluxs is a finite 1D
-    normalized Phi0 array, one value per CSV row in row order. samples_filename
-    selects the CSV inside result_dir or an absolute path. Stages do not correct
-    flux or infer any preprocessing the author performed.
-    """
-
-    result_dir: str
-    fluxs: NDArray[np.float64]
-    analysis_flux_range: tuple[float, float] = (0.49, 0.53)
-    readout_kappa_over_2pi_mhz: float = 14.75412896809815
-    image_dir: str | None = None
-    samples_filename: str = "samples.csv"
-    t_flux_count: int = 1000
-    max_rel_t2e_err: float = 0.5
-    use_weighted_points_only: bool = False
-    T1_error_policy: MeasurementErrorPolicy = field(
-        default_factory=lambda: MeasurementErrorPolicy(
-            nan_policy="bin_median",
-            fallback_error=1.0,
-        )
-    )
-    T2e_error_policy: MeasurementErrorPolicy = field(
-        default_factory=lambda: MeasurementErrorPolicy(
-            nan_policy="bin_median",
-            absolute_floor=0.2,
-            relative_floor=0.05,
-        )
-    )
-    flux_weighting: FluxResidualWeighting = field(
-        default_factory=lambda: FluxResidualWeighting(
-            mode="equal_flux_bin",
-            bin_width=0.002,
-        )
-    )
-    active_mechanisms: tuple[MechanismName, ...] = ("flux_noise", "photon_shot_noise")
-    fixed_mechanisms: tuple[MechanismOrParamName, ...] = ()
-    fit_A_phi_init: float | None = None
-    fit_n_th_init: float | None = None
-    fit_bounds: Mapping[str, tuple[float, float]] | None = None
-    flux_probe_min_sensitivity_fraction: float = 1e-3
-    residual_mode: ResidualMode = "gamma"
-    loss: str = "linear"
-    max_nfev: int = 10000
-    thermal_probe_n_th: tuple[float, ...] = DEFAULT_THERMAL_PROBE_N_TH
-    thermal_n_th_range: tuple[float, float] = (1e-5, 1e-1)
-    thermal_n_th_count: int = 400
-    progress: bool = True
-    verbose: bool = True
-    display_tables: bool = True
-    save_figures: bool = True
-    show_figures: bool = True
 
 
 @dataclass(frozen=True, slots=True)

@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import least_squares, minimize
-from tqdm.auto import tqdm
+from scipy.optimize import least_squares
 
-from .base import encode_params, quadratic_fit, quadratic_fit_wo_a, retrieve_params
+from .base import encode_params, quadratic_fit, quadratic_fit_wo_a
 
 
-# tolerated: fit_hyperbolic/fit_anticross2d unpack conic coefficients in public scalar order.
+# tolerated: fit_hyperbolic/fit_anticross unpack conic coefficients in public scalar order.
 def get_predict_ys(  # noqa: PLR0913
     xs: NDArray[np.float64], a: float, b: float, c: float, d: float, e: float, f: float
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
@@ -136,60 +135,3 @@ def fit_anticross(
     fit_freqs1, fit_freqs2 = get_predict_ys(xs, *params)
 
     return *encode_params(*params), fit_freqs1, fit_freqs2, params
-
-
-def fit_anticross2d(
-    xs: NDArray[np.float64], freqs: NDArray[np.float64], signals: NDArray[np.complex128]
-) -> tuple[float, float, float, float, float]:
-    MAX_ITER = 1000
-
-    pbar = tqdm(total=MAX_ITER, desc="Auto fitting", leave=False)
-
-    def update_pbar(cx: float, cy: float, width: float) -> None:
-        pbar.update(1)
-        pbar.set_postfix_str(f"({cx:.3f}, {cy:.3f}, {width:.3f})")
-
-    amps = np.abs(signals).astype(np.float64)
-
-    # determine whether fit the value to max or min
-    if np.sum(amps[:, amps.shape[1] // 2] - amps[:, 0]) > 0:
-        amps = np.max(amps) - amps  # make peak always is the maximum
-
-    # guess the initial parameters
-    cx = np.sum(xs[:, None] * amps) / np.sum(amps)
-    cy = freqs[np.argmin(np.max(amps, axis=1))]
-    width = (freqs.max() - freqs.min()) / 100
-    m1 = 0.0
-    m2 = 1.0
-
-    # derive the fitting tolerance
-    ftol = np.max(amps) * 1e-4
-
-    def loss_fn(cx: float, cy: float, width: float, m1: float, m2: float) -> float:
-        update_pbar(cx, cy, width)
-
-        fit_freqs1, fit_freqs2 = get_predict_ys(
-            xs, *retrieve_params(cx, cy, width, m1, m2)
-        )
-
-        # 用線性插值取得每個 rf_0 對應的 signal
-        vals1 = [np.interp(f, freqs, amps[i]) for i, f in enumerate(fit_freqs1)]
-        vals2 = [np.interp(f, freqs, amps[i]) for i, f in enumerate(fit_freqs2)]
-        return float(-np.nanmean(vals1) - np.nanmean(vals2))
-
-    fit_kwargs = dict(
-        method="L-BFGS-B",
-        options={"disp": False, "maxiter": MAX_ITER, "ftol": ftol},
-    )
-
-    res = minimize(
-        lambda p: loss_fn(*p),
-        x0=[cx, cy, width, m1, m2],
-        **fit_kwargs,
-    )
-    if not isinstance(res, np.ndarray):
-        res = res.x  # compatibility with scipy < 1.7
-
-    cx, cy, width, m1, m2 = res
-
-    return cx, cy, width, m1, m2

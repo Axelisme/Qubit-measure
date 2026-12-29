@@ -10,11 +10,11 @@ status: accepted
 
 [`OwnerScheduler`](../../lib/zcu_tools/gui/session/ports.py) 是 thread-safe 的投遞接縫。`post()` 排入 owner queue，不等待結果；`call()` 讓非 owner 呼叫者等待結果，在 owner 呼叫會拋 `RuntimeError`，避免等自己的 queue。`is_owner_thread()` 讓 runtime 判斷能不能阻塞等待 owner delivery。同一執行緒依序送出的 callback 保持投遞順序。
 
-Executor 跑 work；domain owner 決定如何提交結果。Headless executor 透過 `OwnerScheduler.post()` 交回 terminal callback。Qt 的投遞 adapter 是 [`QtOwnerScheduler`](../../lib/zcu_tools/gui/session/adapters/qt_owner_scheduler.py)；何時使用 Qt 與 headless 的投遞及 drain，見 [GUI 的 owner-loop 接縫](../../lib/zcu_tools/gui/README.md#owner-loop-execution-sessionadapters)。只有單執行緒測試能 inline 投遞；搭配 thread pool 會讓 worker 代替 owner 執行終局。只有真正的 Web 或 headless consumer 需要 asyncio adapter 時才考慮新增。
+Executor 跑 work；domain owner 決定如何提交結果。[Qt 背景執行器](../../lib/zcu_tools/gui/session/adapters/qt_background.py)以 queued signal 交回 terminal callback。`OwnerScheduler` 的 Qt adapter 是 [`QtOwnerScheduler`](../../lib/zcu_tools/gui/session/adapters/qt_owner_scheduler.py)，沒有 Qt event loop 的 owner 用 [`ManualOwnerScheduler`](../../lib/zcu_tools/gui/session/adapters/manual_owner_scheduler.py)；如何選用及 drain，見 [GUI 的 owner-loop 接縫](../../lib/zcu_tools/gui/README.md#owner-loop-execution-sessionadapters)。只有單執行緒測試能 inline 投遞；搭配背景 worker 會讓 worker 代替 owner 執行終局。只有真正的 Web 或 headless consumer 需要 asyncio adapter 時才考慮新增。
 
 `call()` 不設等待期限，不替代 RPC 的有界等待。RPC 回覆逾時不代表已回滾，重送規則見 [ADR-0068〈Method 與一致性〉](0068-remote-transport.md#method-與一致性)；一般 handler 的投遞與限時等待、`operation.await` 的例外，見 [Measure RPC〈Authority and dispatch〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#authority-and-dispatch)。
 
-**依據。** [退役 ADR-0053](retired/0053-owner-scheduler-and-gate-presence.md#0053--owner-scheduler-seam-與-hardware-gate-presence) 記錄 owner port 於 2026-07-12 凍結，也提供舊 Qt dispatcher、headless 驗證摘要與原版 Git 線索。
+**依據。** [退役 ADR-0053](retired/0053-owner-scheduler-and-gate-presence.md#0053--owner-scheduler-seam-與-hardware-gate-presence) 記錄 owner port 於 2026-07-12 凍結，也提供舊 Qt dispatcher、headless 驗證摘要與原版 Git 線索。使用者 2026-12-29 裁定移除沒有正式使用者的 headless 背景執行器；日後要做網頁或無視窗版本時，從 `e1e321b50` 的 `lib/zcu_tools/gui/session/adapters/thread_pool_background.py` 取回。
 
 ## 資源版本表
 

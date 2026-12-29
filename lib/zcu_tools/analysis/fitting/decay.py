@@ -21,7 +21,6 @@ from .base import (
 )
 from .quality import compute_fit_quality, decay_time_bounds, is_at_upper_limit
 from .results import DecayFit, DecayFringeFit, DualDecayFit, GaussDecayFit
-from .shared import FitTrace, ParameterSpec, fit_shared
 
 
 def fit_decay(
@@ -141,97 +140,6 @@ def fit_dual_decay(
     )
     return DualDecayFit(
         (t1, t1err, t1b, t1berr, fit_signals, (pOpt, pCov)), quality=quality
-    )
-
-
-def fit_ge_decay(
-    times: NDArray[np.float64],
-    g_populations: NDArray[np.float64],
-    e_populations: NDArray[np.float64],
-    fit_params: Sequence[float | None] | None = None,
-    fixedparams: Sequence[float | None] | None = None,
-    *,
-    share_t1: bool = True,
-) -> tuple[
-    tuple[
-        float, float, NDArray[np.float64], FitParameters | tuple[float, float, float]
-    ],
-    tuple[
-        float, float, NDArray[np.float64], FitParameters | tuple[float, float, float]
-    ],
-]:
-    """return [(g_t1, g_t1err, g_fit_signals, g_params), (e_t1, e_t1err, e_fit_signals, e_params)]"""
-    g_params, g_pCov = fitexp(
-        times, g_populations, fitparams=fit_params, fixedparams=fixedparams
-    )  # (y0, yscale, decay)
-    e_params, e_pCov = fitexp(
-        times, e_populations, fitparams=fit_params, fixedparams=fixedparams
-    )  # (y0, yscale, decay)
-
-    if share_t1:
-        fixed = (
-            tuple(value is not None for value in fixedparams)
-            if fixedparams is not None
-            else (False, False, False)
-        )
-        result = fit_shared(
-            traces=(
-                FitTrace(times, g_populations, expfunc, ("g_y0", "g_scale", "t1")),
-                FitTrace(times, e_populations, expfunc, ("e_y0", "e_scale", "t1")),
-            ),
-            parameters=(
-                ParameterSpec("g_y0", g_params[0], fixed=fixed[0]),
-                ParameterSpec(
-                    "g_scale",
-                    g_params[1],
-                    fixed=fixed[1],
-                    limits=(-2 * np.abs(g_params[1]), 2 * np.abs(g_params[1])),
-                ),
-                ParameterSpec(
-                    "e_y0",
-                    e_params[0],
-                    fixed=fixed[0],
-                ),
-                ParameterSpec(
-                    "e_scale",
-                    e_params[1],
-                    fixed=fixed[1],
-                    limits=(-2 * np.abs(e_params[1]), 2 * np.abs(e_params[1])),
-                ),
-                ParameterSpec(
-                    "t1",
-                    0.5 * (g_params[2] + e_params[2]),
-                    fixed=fixed[2],
-                    limits=(0.0, None),
-                ),
-            ),
-        )
-        shared_t1 = result.values["t1"]
-        g_params = (result.values["g_y0"], result.values["g_scale"], shared_t1)
-        e_params = (result.values["e_y0"], result.values["e_scale"], shared_t1)
-        shared_t1_error = np.sqrt(result.variance("t1"))
-        g_t1err = shared_t1_error
-        e_t1err = shared_t1_error
-    else:
-        g_t1err = np.sqrt(g_pCov[2, 2])
-        e_t1err = np.sqrt(e_pCov[2, 2])
-
-    g_t1 = g_params[2]
-    e_t1 = e_params[2]
-
-    if g_t1 > 0.8 * np.max(times) or g_t1 < 3 * (times[1] - times[0]):
-        g_t1 = np.nan
-        g_t1err = np.inf
-    if e_t1 > 0.8 * np.max(times) or e_t1 < 3 * (times[1] - times[0]):
-        e_t1 = np.nan
-        e_t1err = np.inf
-
-    g_fit_signals = expfunc(times, *g_params)
-    e_fit_signals = expfunc(times, *e_params)
-
-    return (
-        (g_t1, g_t1err, g_fit_signals, g_params),
-        (e_t1, e_t1err, e_fit_signals, e_params),
     )
 
 

@@ -1,37 +1,15 @@
-"""Exercise session connection and cancellation through public headless adapters."""
+"""Exercise session connection and cancellation without any app window."""
 
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable
 from typing import Any
 
 import pytest
 from zcu_tools.device import DeviceActivity
-from zcu_tools.gui.session.adapters.manual_owner_scheduler import ManualOwnerScheduler
-from zcu_tools.gui.session.ports import ProgressEvent
 
-from tests.gui._lifecycle_waits import manual_until
+from tests.gui._qt_waits import qt_until
 from tests.program._profiles import load_soccfg
-
-
-class OwnerProgressTransport:
-    """Post progress to the supplied owner, rejecting missing or repeated receivers."""
-
-    def __init__(self, owner: ManualOwnerScheduler) -> None:
-        self._owner = owner
-        self._receiver: Callable[[ProgressEvent], None] | None = None
-
-    def emit(self, event: ProgressEvent) -> None:
-        receiver = self._receiver
-        if receiver is None:
-            raise RuntimeError("progress receiver is not installed")
-        self._owner.post(lambda: receiver(event))
-
-    def set_receiver(self, receiver: Callable[[ProgressEvent], None]) -> None:
-        if self._receiver is not None:
-            raise RuntimeError("progress receiver is already installed")
-        self._receiver = receiver
 
 
 class InMemoryDeviceRegistry:
@@ -79,14 +57,14 @@ def unexpected_driver_factory(type_name: str, address: str) -> Any:
 
 # tolerated: Keep same-session success/cancel assertions and release/quiesce together.
 def test_session_core_connects_and_cancels_on_owner_thread(  # noqa: PLR0915
+    qapp,
     request: pytest.FixtureRequest,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from zcu_tools.device.fake import FakeDevice
     from zcu_tools.gui.event_bus import BaseEventBus, EventOrigin
-    from zcu_tools.gui.session.adapters.thread_pool_background import (
-        ThreadPoolBackgroundExecutor,
-    )
+    from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
+    from zcu_tools.gui.session.adapters.qt_progress_transport import QtProgressTransport
     from zcu_tools.gui.session.events import (
         ConnectionFinishedPayload,
         GateChangedPayload,
@@ -117,11 +95,6 @@ def test_session_core_connects_and_cancels_on_owner_thread(  # noqa: PLR0915
     from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
     owner_id = threading.get_ident()
-    owner = ManualOwnerScheduler()
-
-    def pump_until(predicate: Callable[[], bool]) -> None:
-        manual_until(owner, predicate)
-
     state = SessionState(
         SessionEnv(
             parameters=None,
@@ -132,17 +105,16 @@ def test_session_core_connects_and_cancels_on_owner_thread(  # noqa: PLR0915
     bus = BaseEventBus()
     gate = RunBlocksHardwareGate(run_kinds=("run",), bus=bus)
     handles = OperationHandles()
-    progress = ProgressService(OwnerProgressTransport(owner))
-    background = ThreadPoolBackgroundExecutor(owner, max_pool_workers=2)
+    progress = ProgressService(QtProgressTransport())
+    background = BackgroundRunner()
 
     releases: list[threading.Event] = []
 
     def quiesce_background() -> None:
         for release in releases:
             release.set()
-        # Accepted workers post terminal delivery; pumping also handles failed assertions.
-        manual_until(owner, lambda: background.quiesce(timeout=30))
-        assert background.quiesce(timeout=30)
+        # Released workers and their terminal deliveries drain even after a failure.
+        assert background.quiesce(timeout_ms=30_000)
 
     request.addfinalizer(quiesce_background)
     runner = OperationRunner(gate, handles, progress, background, bus)
@@ -203,7 +175,7 @@ def test_session_core_connects_and_cancels_on_owner_thread(  # noqa: PLR0915
     assert handles.outcome(success_token) is None
     assert len(gate.snapshot()) == 1
     assert gate.snapshot()[0].note == "connect SoC at 192.0.2.1:8888"
-    pump_until(lambda: handles.outcome(success_token) is not None)
+    qt_until(lambda: handles.outcome(success_token) is not None)
     success_outcome = handles.outcome(success_token)
     assert success_outcome is not None and success_outcome.status == "finished"
     assert session.soc_connection.has_soc()
@@ -254,9 +226,9 @@ def test_session_core_connects_and_cancels_on_owner_thread(  # noqa: PLR0915
     assert gate.snapshot()[0].note == "headless cancel"
     # The accepted cancellation worker signals after posting progress.
     assert cancel_started.wait(timeout=30)
-    pump_until(lambda: bool(session.progress.bars_for_operation(cancel_token)))
+    qt_until(lambda: bool(session.progress.bars_for_operation(cancel_token)))
     assert handles.cancel(cancel_token)
-    pump_until(lambda: handles.outcome(cancel_token) is not None)
+    qt_until(lambda: handles.outcome(cancel_token) is not None)
 
     cancel_outcome = handles.outcome(cancel_token)
     assert cancel_outcome is not None and cancel_outcome.status == "cancelled"
@@ -264,7 +236,7 @@ def test_session_core_connects_and_cancels_on_owner_thread(  # noqa: PLR0915
     assert session.progress.bars_for_operation(cancel_token) == ()
     assert gate.snapshot() == ()
     assert handles.live_count() == 0
-    assert background.quiesce(timeout=30)
+    assert background.quiesce(timeout_ms=30_000)
 
     assert terminal_threads == [owner_id, owner_id]
     assert worker_threads and all(thread_id != owner_id for thread_id in worker_threads)

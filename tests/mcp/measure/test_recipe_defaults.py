@@ -1,6 +1,6 @@
 """Optional recipe defaults compose with authored steps through the wire seam."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import pytest
@@ -122,7 +122,7 @@ def test_owner_analysis_diagnostics_flow_into_recipe_report(tmp_path: Path) -> N
             return {
                 "summary": {
                     "estimate": 1.234567890123,
-                    "quality": quality.to_summary_dict(),
+                    "quality": asdict(quality),
                 },
                 "invalid": [],
             }

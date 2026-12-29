@@ -234,15 +234,12 @@ class TimelineAdvance(TimedMacro):
         # QICK eagerly formats macros even when debug logging is disabled.
         return f"{type(self).__name__}()"
 
-    def __init__(
-        self, book, timeline, duration, *, tag=None, aligned=False, range_hint=None
-    ):
+    def __init__(self, book, timeline, duration, *, tag=None, range_hint=None):
         super().__init__(tag=tag)
         self.book = book
         self.timeline = timeline
         self.duration = duration
         self.range_hint = range_hint
-        self.aligned = aligned
         self.event_ends: tuple[EventEnd | SelectedEventEnd, ...] = ()
 
     def preprocess(self, prog) -> None:
@@ -253,8 +250,7 @@ class TimelineAdvance(TimedMacro):
         else:
             duration = (
                 step_time(prog, self.duration)
-                if self.aligned
-                or isinstance(self.duration, QickParam)
+                if isinstance(self.duration, QickParam)
                 and not isinstance(self.duration, TableParam)
                 else self.duration
             )
@@ -388,11 +384,7 @@ class TimelineAdvance(TimedMacro):
             # Apply the shared float-noise policy only to the complete aggregate.
             result: Time = ceil_tick(float(exact)) / get_fclk(prog)
         else:
-            result = (
-                fractional
-                if self.aligned
-                else align_end(prog, fractional, event.native)
-            )
+            result = align_end(prog, fractional, event.native)
         for register in registers:
             result = self.book.math.add(register, result)
         if (

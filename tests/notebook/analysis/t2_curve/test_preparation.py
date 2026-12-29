@@ -10,12 +10,15 @@ import pytest
 from numpy.typing import NDArray
 from zcu_tools.notebook.analysis.fit_tools import predict_f01_mhz
 from zcu_tools.notebook.analysis.t2_curve import (
-    T2CurveAnalysisConfig,
+    MeasurementErrorPolicy,
+    analyze_flux_noise_limit,
+    analyze_photon_shot_noise_limit,
     calibrate_t2_flux,
+    fit_t2_curve,
     load_t2_curve_context,
+    make_t2_fit_init,
     plot_t2_dephasing_data,
     prepare_t2_dephasing_data,
-    run_t2_curve_analysis,
 )
 from zcu_tools.resources.qubit_params import DispersiveFit, FluxDepFit, QubitParams
 
@@ -68,8 +71,8 @@ def test_author_flux_is_not_automatically_corrected(sample_dir: Path) -> None:
     np.testing.assert_allclose(data.window.fluxs, [0.52])
 
 
-def test_missing_dispersive_disables_photon_channel_and_completes_analysis(
-    sample_dir: Path, capsys: pytest.CaptureFixture[str]
+def test_missing_dispersive_disables_photon_channel_and_completes_fit(
+    sample_dir: Path,
 ) -> None:
     path = sample_dir / "params.json"
     raw = json.loads(path.read_text())
@@ -79,26 +82,32 @@ def test_missing_dispersive_disables_photon_channel_and_completes_analysis(
         {"flux": np.linspace(0.51, 0.53, 8), "t1_us": 40, "t2e_us": 20}
     ).to_csv(sample_dir / "samples.csv", index=False)
 
-    result = run_t2_curve_analysis(
-        T2CurveAnalysisConfig(
-            result_dir=str(sample_dir),
-            fluxs=np.linspace(0.51, 0.53, 8),
-            t_flux_count=12,
-            progress=False,
-            save_figures=False,
-            show_figures=False,
-        )
+    context = load_t2_curve_context(
+        result_dir=str(sample_dir), fluxs=np.linspace(0.51, 0.53, 8)
     )
+    data = prepare_t2_dephasing_data(calibrate_t2_flux(context))
+    flux_probe = analyze_flux_noise_limit(data, readout_kappa_over_2pi_mhz=14.75)
+    photon_probe = analyze_photon_shot_noise_limit(
+        data, readout_kappa_over_2pi_mhz=14.75
+    )
+    init = make_t2_fit_init(active_mechanisms=("flux_noise",), flux_probe=flux_probe)
+    fit = fit_t2_curve(
+        data,
+        readout_kappa_over_2pi_mhz=14.75,
+        init=init,
+        T1_error_policy=MeasurementErrorPolicy(
+            nan_policy="bin_median", fallback_error=1.0
+        ),
+        T2_error_policy=MeasurementErrorPolicy(
+            nan_policy="bin_median", absolute_floor=0.2, relative_floor=0.05
+        ),
+    ).fit_result
 
-    assert result.combined_fit.fit_result.success
-    assert result.combined_fit.fit_result.params.n_th is None
-    assert result.photon_probe is None
-    assert not result.context.photon_shot_noise_enabled
-    assert "photon shot noise disabled" in capsys.readouterr().out
-    for resolution in (
-        result.combined_fit.fit_result.T1_error_resolution,
-        result.combined_fit.fit_result.T2_error_resolution,
-    ):
+    assert fit.success
+    assert fit.params.n_th is None
+    assert photon_probe is None
+    assert not context.photon_shot_noise_enabled
+    for resolution in (fit.T1_error_resolution, fit.T2_error_resolution):
         assert resolution is not None
         assert resolution.nan_mask.all()
         assert np.isfinite(resolution.effective_errors).all()

@@ -1,16 +1,13 @@
 from .allxy import AllXYFitResult, fit_allxy_errors, predict_state_with_error
-from .anticross import fit_anticross, fit_anticross2d
+from .anticross import fit_anticross
 from .base import (
     assign_init_p,
-    asym_lorfunc,
     cosfunc,
     decaycos,
     dual_expfunc,
     expfunc,
-    fit_asym_lor,
     fit_dualexp,
     fit_func,
-    fit_line,
     fitcos,
     fitdecaycos,
     fitexp,
@@ -25,7 +22,6 @@ from .decay import (
     fit_decay_fringe,
     fit_dual_decay,
     fit_gauss_decay,
-    fit_ge_decay,
 )
 from .gaussian_fringe import fit_gauss_decay_fringe
 from .multi_decay import (

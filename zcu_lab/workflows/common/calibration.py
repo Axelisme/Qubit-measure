@@ -9,14 +9,10 @@ from typing import Literal
 
 import numpy as np
 from pydantic import BaseModel
-from qick import QickConfig
 from zcu_tools.experiment.run_core import run_core
 from zcu_tools.experiment.scope import Scope
-from zcu_tools.experiment.v2.utils.time_sweep import plan_time_sweep
 from zcu_tools.experiment.workflows import Failed
-from zcu_tools.program import shot_time_s
 from zcu_tools.program.v2 import SweepCfg
-from zcu_tools.program.v2.modules import ReadoutCfg
 from zcu_tools.utils.process import SmoothingOptions, smooth_signal_nd
 
 from zcu_lab.v2.twotone.rabi.len_rabi.core import (
@@ -132,24 +128,6 @@ class CalibrationSource(BaseModel):
     fallback: bool = True
 
 
-def apply_readout_calibration(
-    readout: ReadoutCfg,
-    cal: Calibrated,
-    gain_clamped: list[GainClamp] | None = None,
-) -> None:
-    """Apply accepted readout scalars to a caller-owned native cfg in place.
-
-    Updates the shared generator/ADC frequency in MHz and native readout gain.
-    Clip gain to [0, 1], appending any before/after change to gain_clamped.
-    Callers must copy any template they need to retain before calling.
-    Native set_param errors propagate. No acquisition or saving occurs.
-    """
-    readout.set_param("freq", cal.readout_freq_mhz)
-    readout.set_param(
-        "gain", clamp_gain(cal.readout_gain, "readout", gain_clamped, lower=0.0)
-    )
-
-
 def _validate_calibration_inputs(flux: float, t1_estimate_us: float) -> None:
     """Reject nonfinite flux and nonpositive/nonfinite T1 estimates in µs."""
     if not math.isfinite(t1_estimate_us) or t1_estimate_us <= 0:
@@ -240,60 +218,6 @@ def _len_rabi_sweep(settings: CalibrationTunables, guess: RabiGuess) -> SweepCfg
         stop=stop,
         expts=settings.rabi_points,
         step=(stop - start) / (settings.rabi_points - 1),
-    )
-
-
-def estimate_len_rabi_time_s(
-    pulses: CalibrationPulses,
-    settings: CalibrationTunables,
-    *,
-    soccfg: QickConfig,
-    guess: RabiGuess,
-) -> float:
-    """Return nominal Length-Rabi shot seconds, or zero in amp_only mode.
-
-    pulses supplies scalar drive delays and retained readout timing in us.
-    settings supplies rabi_points, averaging and sweep/relax rules. soccfg is
-    the offline QICK compile configuration, used to plan the same clock-aligned
-    grid as acquisition; no board connection occurs. guess.prior_pi_us and
-    target_pi_us are positive finite pi durations in us defining the sweep
-    bounds with the configured floors/factors. guess.relax_us is the caller's
-    positive finite T1 us for auto relaxation with its factor/floor. Fixed relax
-    uses rabi_relax_delay_us. Other guess fields do not affect shot duration.
-    No history is read. Count full rounds without retries, early stop, frequency
-    widening or multiple candidates. Exclude overhead/flux ramp; pulse blocking
-    clock rounding is not modeled. Inputs are unchanged. Invalid timing, an arb
-    drive or an unplannable grid raise ValueError; non-scalar timing raises
-    TypeError. Caller supplies current-point frequency acceptance separately.
-    """
-    if settings.rabi_mode == "amp_only":
-        return 0.0
-    _validate_calibration_inputs(0.0, guess.relax_us)
-    if any(
-        not math.isfinite(x) or x <= 0 for x in (guess.prior_pi_us, guess.target_pi_us)
-    ):
-        raise ValueError("Rabi pi duration guesses must be positive and finite")
-    if pulses.qub.waveform.style == "arb":
-        raise ValueError("Len Rabi cannot sweep an arb waveform's asset-derived length")
-    sweep = plan_time_sweep(
-        _len_rabi_sweep(settings, guess),
-        soccfg,
-        gen_ch=pulses.qub.ch,
-    )
-    drive = pulses.qub
-    pulse_us = (
-        np.linspace(sweep.start, sweep.stop, sweep.expts)
-        + float(drive.pre_delay)
-        + float(drive.post_delay)
-    )
-    ro = pulses.readout
-    readout_us = ro.nominal_duration_us()
-    relax_us = settings.resolve_rabi_relax_us(guess.relax_us)
-    return shot_time_s(
-        rounds=settings.rabi_rounds,
-        reps=settings.rabi_reps,
-        shot_lengths_us=pulse_us + readout_us,
-        relax_delay_us=relax_us,
     )
 
 
@@ -539,37 +463,6 @@ def readout_due(point_index: int, tun: CalibrationTunables) -> bool:
 
 READOUT_FREQ_POINTS = 51
 READOUT_GAIN_POINTS = 31
-
-
-def estimate_readout_time_s(
-    pulses: ReadoutPulses, settings: CalibrationTunables, *, guess_us: float
-) -> float:
-    """Return nominal readout-optimization shot seconds for a complete landscape.
-
-    pulses supplies the calibrated scalar pi and retained readout, with timing
-    in us. settings supplies ro_reps/rounds and auto/fixed relaxation. guess_us
-    is positive finite T1 us supplied by the caller, not read from history.
-    Auto relax applies ro_relax_factor and ro_relax_min_us; fixed uses
-    ro_relax_delay_us. Count both equally weighted pi-off/on preparations at
-    every frequency/gain pair. Search widths and skew penalty affect the
-    landscape, not duration. Caller applies optimize_readout and ro_every.
-    Use full rounds without retries, early stop, frequency widening or multiple
-    candidates. Exclude overhead/flux ramp and clock rounding; inputs unchanged.
-    Invalid guess/counts/timing raise ValueError; non-scalar timing raises
-    TypeError. Return float seconds even when the landscape would be rejected.
-    """
-    _validate_calibration_inputs(0.0, guess_us)
-    pi, ro = pulses.pi, pulses.readout
-    pulse_us = float(pi.pre_delay) + float(pi.waveform.length) + float(pi.post_delay)
-    readout_us = ro.nominal_duration_us()
-    relax_us = settings.resolve_readout_relax_us(guess_us)
-    return shot_time_s(
-        rounds=settings.ro_rounds,
-        reps=settings.ro_reps,
-        shot_lengths_us=[readout_us, readout_us + pulse_us]
-        * (READOUT_FREQ_POINTS * READOUT_GAIN_POINTS),
-        relax_delay_us=relax_us,
-    )
 
 
 async def calibrate_readout(

@@ -557,7 +557,6 @@ source_modules =
     zcu_lab.workflows.common.calibration
     zcu_lab.workflows.common.point_calibration
     zcu_lab.workflows.common.calibration_stage_types
-    zcu_lab.workflows.coherence_fluxdep.calibration
     zcu_lab.workflows.coherence_fluxdep.workflow
     zcu_lab.workflows.coherence_fluxdep.history
     zcu_lab.workflows.coherence_fluxdep.stages.ramsey

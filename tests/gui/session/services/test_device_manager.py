@@ -32,7 +32,7 @@ from zcu_tools.gui.session.operation_runner import (
     OperationRunner,
 )
 from zcu_tools.gui.session.ports import DeviceMemoryInfo
-from zcu_tools.gui.session.services.device import DeviceRegistrationError, DeviceService
+from zcu_tools.gui.session.services.device import DeviceService
 from zcu_tools.gui.session.services.progress import ProgressService
 from zcu_tools.gui.session.state import DeviceStatus
 
@@ -322,21 +322,6 @@ def test_devicemanager_get_value_and_set_via_setup(qapp):
     assert svc.get_device_value_for_new_context("flux") == pytest.approx(2.71)
 
 
-def test_get_device_unit_strict_whitelisted_device(qapp):
-    # Connected FakeDevice Info declares the native coordinate (no raise).
-    dev = FakeDevice(fast_mode=True)
-    svc, _ = _make_real_svc(driver=dev)
-    _register(svc, "flux")
-    assert svc.get_device_unit_strict("flux") == "native"
-
-
-def test_get_device_unit_strict_unknown_device_raises(qapp):
-    # No device by that name -> Fast-Fail (binding must reference a known device).
-    svc, _ = _make_real_svc()
-    with pytest.raises(DeviceRegistrationError):
-        svc.get_device_unit_strict("does_not_exist")
-
-
 def test_devicemanager_get_all_info(qapp):
     dev = FakeDevice(fast_mode=True)
     dev.set_value(1.0)
@@ -352,15 +337,7 @@ def test_devicemanager_get_all_info(qapp):
 
 
 def test_direct_poll_skips_terminal_admission_without_reading_driver(qapp) -> None:
-    from zcu_tools.gui.session.adapters.manual_owner_scheduler import (
-        ManualOwnerScheduler,
-    )
-    from zcu_tools.gui.session.adapters.thread_pool_background import (
-        ThreadPoolBackgroundExecutor,
-    )
-
-    scheduler = ManualOwnerScheduler()
-    bg = ThreadPoolBackgroundExecutor(scheduler)
+    bg = _bg()
     driver = FakeDevice(fast_mode=True)
     bus = EventBus()
     state = State(MagicMock())
@@ -381,11 +358,10 @@ def test_direct_poll_skips_terminal_admission_without_reading_driver(qapp) -> No
     )
     try:
         svc.start_connect_device(ConnectDeviceRequest("YOKOGS200", "test_dev", "none"))
-        # The accepted connect worker posts its terminal to this manual owner.
-        assert scheduler.pump_once(block=True, timeout=30)
+        bg.stop_accepting()
+        # The accepted connect worker and its terminal delivery must drain.
+        assert bg.quiesce(timeout_ms=30_000)
         assert svc.get_connected_devices()
-        # Connect was delivered; its worker and owner acknowledgement must drain.
-        assert bg.quiesce(timeout=30)
         before = svc.get_device_snapshot("test_dev")
         error: Exception | None = None
         try:
@@ -396,7 +372,6 @@ def test_direct_poll_skips_terminal_admission_without_reading_driver(qapp) -> No
         assert svc.get_device_snapshot("test_dev") == before
         assert handles.live_count() == 0
     finally:
-        scheduler.pump_all()
         # All accepted connect deliveries are acknowledged before driver disposal.
-        assert bg.quiesce(timeout=30)
+        assert bg.quiesce(timeout_ms=30_000)
         driver.close()

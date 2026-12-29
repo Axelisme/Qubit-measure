@@ -3,6 +3,7 @@
 from ._draft_ops import apply_ops, prepare_command
 from ._reading import read_field, shown_errors, view
 from ._seeds import IncompatibleSlotFamilyError
+from ._types import model_members
 from .context import FormContext
 from .device_name import DeviceName
 from .fixed_elements import FixedElements, FixedElementsForm

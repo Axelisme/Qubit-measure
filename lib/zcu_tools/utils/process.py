@@ -3,7 +3,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, TypeAlias, TypeVar, cast
+from typing import Any, Literal, TypeAlias, TypeVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -477,110 +477,3 @@ def smooth_signal_nd(
             )
         return out
     raise ValueError(f"Invalid smoothing method: {options.method}")
-
-
-def calculate_noise(signals: NDArray[T_dtype]) -> tuple[float, NDArray[T_dtype]]:
-    """
-    Calculate the noise level of the signals
-    by comparing the signals with a smoothed version of themselves
-    using Gaussian filtering.
-
-    Parameters
-    ----------
-    signals : ndarray
-        The signals array to process. Can be real or complex valued.
-
-    Returns
-    -------
-    float
-        The noise level of the signals, defined as the mean absolute difference
-        between the original signals and the smoothed signals.
-    ndarray
-        The smoothed signals obtained by applying Gaussian filtering.
-    """
-    m_signals = gaussian_filter1d(signals, sigma=1)
-    # tolerated(cast): SciPy's default output keeps input dtype; its inferred type loses T_dtype.
-    m_signals = cast(NDArray[T_dtype], m_signals)
-
-    return np.abs(np.subtract(signals, m_signals)).mean(), m_signals
-
-
-def peak_n_avg(
-    data: NDArray[np.float64], n: int, mode: Literal["max", "min"] = "max"
-) -> float:
-    """
-    Find the first n max/min points in the data, and return their average
-    Parameters
-    ----------
-    data : ndarray
-        The data to process.
-    n : int
-        The number of points to find.
-    mode : str
-        The mode to find, either "max" or "min". Default is "max".
-    Returns
-
-    -------
-    float
-        The average of the first n max/min points.
-    """
-
-    if mode not in ("max", "min"):
-        raise ValueError(f"Invalid mode: {mode}")
-
-    if n <= 0:
-        raise ValueError(f"n should be positive, but get {n}")
-
-    if np.sum(~np.isnan(data)) <= n:
-        return float(np.nanmean(data))
-
-    # Replace NaN with a sentinel that loses the argpartition race so NaN
-    # positions are never selected as top-n candidates.
-    # For "max": NaN -> -inf (guaranteed smaller than any finite value).
-    # For "min": NaN -> +inf (guaranteed larger than any finite value).
-    sentinel = -np.inf if mode == "max" else np.inf
-    flat = data.flatten()
-    masked = np.where(np.isnan(flat), sentinel, flat)
-
-    if mode == "max":
-        # argpartition(-n:) contains indices of the n largest values in O(N).
-        # The slice is unordered, but we only need the mean — order doesn't matter.
-        top_indices = np.argpartition(masked, -n)[-n:]
-    else:
-        top_indices = np.argpartition(masked, n)[:n]
-
-    return float(np.mean(flat[top_indices]))
-
-
-def rotate_phase(
-    freqs: NDArray[np.float64], signals: NDArray[np.complex128], phase_slope: float
-) -> NDArray[np.complex128]:
-    """
-    Rotate the phase of complex signals based on frequency points
-
-    Parameters
-    ----------
-    freqs : ndarray
-        Frequency points array
-    signals : ndarray
-        Complex signal array to be phase-rotated
-    phase_slope : float
-        Phase rotation slope in degrees per frequency unit
-
-    Returns
-    -------
-    ndarray
-        Phase-rotated complex signals
-
-    Notes
-    -----
-    This function applies a frequency-dependent phase rotation to complex signals.
-    The rotation angle is calculated as: angle = freqs * phase_slope * π/180
-    """
-    Is, Qs = signals.real, signals.imag
-
-    angles = freqs * phase_slope * np.pi / 180
-    Is_rot = Is * np.cos(angles) - Qs * np.sin(angles)
-    Qs_rot = Is * np.sin(angles) + Qs * np.cos(angles)
-
-    return Is_rot + 1j * Qs_rot

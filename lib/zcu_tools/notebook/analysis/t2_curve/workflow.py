@@ -51,9 +51,6 @@ from .models import (
     T2CombinedFit as T2CombinedFit,
 )
 from .models import (
-    T2CurveAnalysisConfig as T2CurveAnalysisConfig,
-)
-from .models import (
     T2CurveAnalysisResult as T2CurveAnalysisResult,
 )
 from .models import (
@@ -92,7 +89,6 @@ from .preparation import (
 from .preparation import (
     prepare_t2_dephasing_data as prepare_t2_dephasing_data,
 )
-from .presentation import emit_t2_curve_outputs, save_t2_standard_figures
 from .presentation import (
     plot_flux_noise_probe as plot_flux_noise_probe,
 )
@@ -637,108 +633,6 @@ def collect_t2_curve_result(  # noqa: PLR0913
         summary_table=summary_table,
         figure_paths={} if figure_paths is None else dict(figure_paths),
     )
-
-
-def run_t2_curve_analysis(
-    config: T2CurveAnalysisConfig,
-    *,
-    display_fn: DisplayFn | None = None,
-) -> T2CurveAnalysisResult:
-    context = load_t2_curve_context(
-        result_dir=config.result_dir,
-        fluxs=config.fluxs,
-        samples_filename=config.samples_filename,
-        image_dir=config.image_dir,
-    )
-    calibration = calibrate_t2_flux(context)
-    data = prepare_t2_dephasing_data(
-        calibration,
-        analysis_flux_range=config.analysis_flux_range,
-        max_rel_t2e_err=config.max_rel_t2e_err,
-        use_weighted_points_only=config.use_weighted_points_only,
-    )
-    flux_probe = analyze_flux_noise_limit(
-        data,
-        readout_kappa_over_2pi_mhz=config.readout_kappa_over_2pi_mhz,
-        A_phi_init=config.fit_A_phi_init,
-        min_sensitivity_fraction=config.flux_probe_min_sensitivity_fraction,
-        residual_mode=config.residual_mode,
-        loss=config.loss,
-        max_nfev=config.max_nfev,
-        T1_error_policy=config.T1_error_policy,
-        T2_error_policy=config.T2e_error_policy,
-        flux_weighting=config.flux_weighting,
-        progress=config.progress,
-    )
-    photon_probe = analyze_photon_shot_noise_limit(
-        data,
-        readout_kappa_over_2pi_mhz=config.readout_kappa_over_2pi_mhz,
-        n_th_init=config.fit_n_th_init,
-        thermal_probe_n_th=config.thermal_probe_n_th,
-        residual_mode=config.residual_mode,
-        loss=config.loss,
-        max_nfev=config.max_nfev,
-        T1_error_policy=config.T1_error_policy,
-        T2_error_policy=config.T2e_error_policy,
-        flux_weighting=config.flux_weighting,
-        progress=config.progress,
-    )
-    fit_init = make_t2_fit_init(
-        active_mechanisms=tuple(
-            mechanism
-            for mechanism in config.active_mechanisms
-            if mechanism != "photon_shot_noise" or context.photon_shot_noise_enabled
-        ),
-        flux_probe=flux_probe,
-        photon_probe=photon_probe,
-        A_phi=config.fit_A_phi_init,
-        n_th=config.fit_n_th_init,
-    )
-    combined_fit = fit_t2_curve(
-        data,
-        readout_kappa_over_2pi_mhz=config.readout_kappa_over_2pi_mhz,
-        init=fit_init,
-        bounds=config.fit_bounds or make_t2_fit_bounds(fit_init),
-        fixed=mechanisms_to_fixed_params(config.fixed_mechanisms),
-        residual_mode=config.residual_mode,
-        loss=config.loss,
-        max_nfev=config.max_nfev,
-        progress=config.progress,
-        T1_error_policy=config.T1_error_policy,
-        T2_error_policy=config.T2e_error_policy,
-        flux_weighting=config.flux_weighting,
-    )
-    channel_analysis = build_t2_channel_curves(
-        combined_fit,
-        t_flux_count=config.t_flux_count,
-        flux_range=config.analysis_flux_range,
-    )
-
-    figure_paths: dict[str, str] = {}
-    if config.save_figures or config.show_figures:
-        figure_paths = save_t2_standard_figures(
-            flux_probe,
-            photon_probe,
-            channel_analysis,
-            config=config,
-        )
-    result = collect_t2_curve_result(
-        context=context,
-        calibration=calibration,
-        data=data,
-        flux_probe=flux_probe,
-        photon_probe=photon_probe,
-        combined_fit=combined_fit,
-        channel_analysis=channel_analysis,
-        figure_paths=figure_paths,
-    )
-    emit_t2_curve_outputs(
-        result,
-        display_fn=display_fn,
-        verbose=config.verbose,
-        tables=config.display_tables,
-    )
-    return result
 
 
 def _thermal_estimate(

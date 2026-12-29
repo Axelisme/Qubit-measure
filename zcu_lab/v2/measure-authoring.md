@@ -345,7 +345,7 @@ Framework 依 RunRecord/spec 提供 `data_item` 與 `analysis_item`，作者不�
 只保存已提交輸出與歷史分析輸入，不取草稿或目前表單。缺 cfg 不補值；
 準備失敗只使該 data output 失敗，不阻塞獨立的圖與分析，檔案寫入由保存流程負責。
 Host 將 native 分析結果交給 [Measure 的共用摘要轉換](../../lib/zcu_tools/gui/app/measure/README.md#immutable-definition-values)，Save／MCP 共用這個入口。
-實驗端不提供 `to_summary_dict` 或原生 JSON 投影，也不繼承已退休的結果 base。
+實驗端不提供原生 JSON 投影，也不繼承已退休的結果 base。
 結果根須為 dataclass、pydantic model 或字串 key 的 Mapping，summary 固定為 strict JSON object。
 Key 使用原生結果欄位名，recipe／workflow 依這些欄位讀取，不提供舊 key alias，也不重寫舊存檔。
 Converter 將非有限數值轉為 null，Live RPC 的 `invalid` 列出路徑。
