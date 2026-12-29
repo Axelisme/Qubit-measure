@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import replace
 from typing import Literal
@@ -29,7 +29,7 @@ from tests.gui.app.fluxdep.ui.interactive._preview_queue import (
 @contextmanager
 def _preview(
     qapp, twotone_inputs: TwoToneInputs
-) -> Iterator[tuple[FindPointsWidget, TwoTonePickContext, PreviewQueue]]:
+) -> Generator[tuple[FindPointsWidget, TwoTonePickContext, PreviewQueue]]:
     plugin = TwoTonePickPlugin(twotone_inputs)
     ctx = TwoTonePickContext("synthetic", plugin, plugin.open(ManualOwnerScheduler()))
     queue = PreviewQueue()
