@@ -35,10 +35,6 @@ from zcu_tools.simulate import value2flux
 from zcu_lab.v2.support import live_heatmap, live_line
 from zcu_lab.v2.support.device import set_flux
 
-_TITLE = "MIST flux map"
-_GAIN_LABEL = "Probe gain (a.u.)"
-_SHIFT_LABEL = "Magnitude of mean IQ shift (a.u.)"
-_CMAP = "viridis"
 _HISTORY = 4
 
 
@@ -208,14 +204,14 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
 
         fig, _ = context.plots.subplots(1, 2, num="measurement", figsize=(10, 4))
         heat_ax, line_ax = fig.axes
-        fig.suptitle(_TITLE)
+        fig.suptitle("MIST flux map")
         heat_ax.set(
             xlabel=_flux_label(cfg),
-            ylabel=_GAIN_LABEL,
+            ylabel="Probe gain (a.u.)",
         )
         line_ax.set(
-            xlabel=_GAIN_LABEL,
-            ylabel=_SHIFT_LABEL,
+            xlabel="Probe gain (a.u.)",
+            ylabel="Magnitude of mean IQ shift (a.u.)",
             title="Latest bias row and recent rows",
         )
         heat_ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
@@ -223,8 +219,8 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
         heat_ax.grid(False)
         heatmap = live_heatmap(heat_ax)
         image = heat_ax.images[0]
-        image.set_cmap(_CMAP)
-        fig.colorbar(image, ax=heat_ax, label=_SHIFT_LABEL)
+        image.set_cmap("viridis")
+        fig.colorbar(image, ax=heat_ax, label="Magnitude of mean IQ shift (a.u.)")
         lines = live_line(line_ax, num_lines=_HISTORY)
         for artist in line_ax.lines[:-1]:
             artist.set(marker="None", color="0.6")
@@ -318,7 +314,7 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
         amp_diff = mist_signal2real(signals)
         if options.ac_coeff is None:
             ys = gains
-            ylabel = _GAIN_LABEL
+            ylabel = "Probe gain (a.u.)"
         else:
             ys = options.ac_coeff * gains**2
             ylabel = r"Mean photon number $\bar n$"
@@ -329,8 +325,8 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
         ax.set(xlabel=xlabel, ylabel=ylabel)
         ax.grid(False)
         ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
-        image = ax.pcolormesh(xs, ys, amp_diff.T, shading="nearest", cmap=_CMAP)
-        fig.colorbar(image, ax=ax, label=_SHIFT_LABEL)
+        image = ax.pcolormesh(xs, ys, amp_diff.T, shading="nearest", cmap="viridis")
+        fig.colorbar(image, ax=ax, label="Magnitude of mean IQ shift (a.u.)")
 
         if flux_half is not None and flux_period is not None:
             # Retain device-value references when the main axis uses calibrated flux.
@@ -343,9 +339,9 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
                 xs[tick_indices],
                 labels=[f"{value:.3g}" for value in dev_values[tick_indices]],
             )
-            fig.suptitle(_TITLE)
+            fig.suptitle("MIST flux map")
         else:
-            ax.set_title(_TITLE)
+            ax.set_title("MIST flux map")
 
         if options.auto_range:
             ax.set_xlim(xs[0], xs[-1])

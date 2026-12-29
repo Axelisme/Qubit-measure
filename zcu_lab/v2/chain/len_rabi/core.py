@@ -36,9 +36,6 @@ from zcu_lab.v2.chain.storage import (
     ChainTimeResult,
 )
 
-_TITLE = "Readout-chain length Rabi"
-_LENGTH_LABEL = "Pulse length (µs)"
-
 
 @dataclass(frozen=True)
 class ReadoutChainLenRabiResult(ChainTimeResult):
@@ -144,7 +141,11 @@ class ReadoutChainLenRabiExp(
                 "waveforms. Use the ordinary length Rabi for other waveforms."
             )
         _, ax = context.plots.subplots(num="measurement", figsize=(12, 9))
-        ax.set(title=_TITLE, xlabel=_LENGTH_LABEL, ylabel="Read-pair correlation")
+        ax.set(
+            title="Readout-chain length Rabi",
+            xlabel="Pulse length (µs)",
+            ylabel="Read-pair correlation",
+        )
 
         # 2. Play a length-swept pulse before each pair of identical reads.
         builder = TimelineBuilder(
@@ -211,7 +212,7 @@ class ReadoutChainLenRabiExp(
 
         # 2. Compare the measured transition probabilities with the fitted Rabi curve.
         fig, ax = plots.subplots(num="fit", figsize=(12, 9), layout="constrained")
-        ax.set(title=_TITLE, xlabel=_LENGTH_LABEL)
+        ax.set(title="Readout-chain length Rabi", xlabel="Pulse length (µs)")
         markers = draw_rabi_markers(ax, fit.pi_len_us, fit.pi2_len_us)
         draw_pulsed_chain_fit(
             ax,

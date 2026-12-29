@@ -35,11 +35,6 @@ from zcu_tools.utils.process import SmoothingOptions, SmoothMethod, smooth_signa
 
 from zcu_lab.v2.support import live_heatmap
 
-_TITLE = "Dual-tone reset gains"
-_XLABEL = "Tone 1 gain (a.u.)"
-_YLABEL = "Tone 2 gain (a.u.)"
-_COLOR_LABEL = "|Mean IQ − low-gain corner IQ| (a.u.)"
-
 
 @dataclass(frozen=True)
 class PowerResult(BaseResult):
@@ -190,9 +185,13 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         # 2. Display contrast relative to the minimum-gain corner in either scan direction.
         plots = context.plots
         fig, ax = plots.subplots(num="measurement")
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Tone 1 gain (a.u.)",
+            ylabel="Tone 2 gain (a.u.)",
+            title="Dual-tone reset gains",
+        )
         viewer = live_heatmap(ax)
-        fig.colorbar(ax.images[0], ax=ax, label=_COLOR_LABEL)
+        fig.colorbar(ax.images[0], ax=ax, label="|Mean IQ − low-gain corner IQ| (a.u.)")
         ax.grid(False)
 
         @plots.on_plot_thread
@@ -274,7 +273,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
 
         viewer = live_heatmap(ax)
         (image,) = viewer.set(gains1, gains2, np.abs(signals - signals[ref_i, ref_j]))
-        fig.colorbar(image, ax=ax, label=_COLOR_LABEL)
+        fig.colorbar(image, ax=ax, label="|Mean IQ − low-gain corner IQ| (a.u.)")
         ax.grid(False)
         ax.scatter(
             gain1_opt,
@@ -286,9 +285,13 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
             label=f"Selected gain pair = ({gain1_opt:.4g}, {gain2_opt:.4g}) a.u.",
         )
         ax.set(
-            xlabel=_XLABEL if options.xname is None else f"{options.xname} · {_XLABEL}",
-            ylabel=_YLABEL if options.yname is None else f"{options.yname} · {_YLABEL}",
-            title=_TITLE,
+            xlabel="Tone 1 gain (a.u.)"
+            if options.xname is None
+            else f"{options.xname} · Tone 1 gain (a.u.)",
+            ylabel="Tone 2 gain (a.u.)"
+            if options.yname is None
+            else f"{options.yname} · Tone 2 gain (a.u.)",
+            title="Dual-tone reset gains",
         )
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16))
         fig.tight_layout()

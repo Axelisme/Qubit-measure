@@ -128,9 +128,6 @@ from zcu_lab.v2.support.mux_sweep_cfg import (
     validate_mux_scan,
 )
 
-_SWEEP_LABEL = "Drive pulse gain (a.u.)"
-_IQ_LABEL = "IQ projection (a.u.)"
-
 
 @validated_dataclass(frozen=True)
 class AmpRabiAnalyzeOptions:
@@ -380,7 +377,7 @@ class MuxAmpRabiExp(Experiment[MuxAmpRabiResult, MuxAmpRabiCfg]):
                 num=f"measurement_{index}", layout="constrained"
             )
             fig.suptitle(f"Mux amplitude Rabi · {cfg.tones[index].name}")
-            ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
+            ax.set(xlabel="Drive pulse gain (a.u.)", ylabel="IQ projection (a.u.)")
             viewer = live_errorbar(ax)
             ax.lines[0].set(marker="o", markersize=3, label="Measured IQ ± shot SEM")
             ax.legend(loc="upper right")
@@ -495,7 +492,7 @@ class MuxAmpRabiExp(Experiment[MuxAmpRabiResult, MuxAmpRabiCfg]):
             cfg = source.cfg
             tone = f"Tone {index}" if cfg is None else cfg.tones[index].name
             fig, ax = plots.subplots(num=f"fit_{index}", figsize=(7, 5))
-            ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
+            ax.set(xlabel="Drive pulse gain (a.u.)", ylabel="IQ projection (a.u.)")
             fig.suptitle(f"Mux amplitude Rabi · {tone}")
             real, sem = project_iq(
                 signal,

@@ -40,9 +40,6 @@ from zcu_lab.v2.twotone.reset._iq import (
 )
 from zcu_lab.v2.twotone.reset.rabi_check.fit import RabiCheckFit, fit_reset_rabi
 
-_TITLE = "Reset Rabi check"
-_XLABEL = "Rabi pulse gain (a.u.)"
-_YLABEL = "Mean IQ on before-reset axis (a.u.)"
 _BRANCH_LABELS = ("Rabi only (before reset)", "Rabi + reset", "Rabi + reset + Rabi")
 
 
@@ -184,7 +181,11 @@ class RabiCheckExp(Experiment[RabiCheckResult, RabiCheckCfg]):
         # 2. Project all three mean-IQ curves onto the before-reset IQ axis.
         plots = context.plots
         fig, ax = plots.subplots(num="measurement")
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Rabi pulse gain (a.u.)",
+            ylabel="Mean IQ on before-reset axis (a.u.)",
+            title="Reset Rabi check",
+        )
         viewer = live_errorbar(ax, num_lines=3)
         for line, label in zip(ax.lines, _BRANCH_LABELS, strict=True):
             line.set_label(label)
@@ -281,7 +282,7 @@ class RabiCheckExp(Experiment[RabiCheckResult, RabiCheckCfg]):
         )
         before_ax, reset_ax, after_ax, residual_ax = fig.axes
         fig.suptitle(
-            f"{_TITLE}\nf = {fit.frequency:.4g} cycles/a.u. · After/before contrast = {fit.contrast_ratio:.3g} a.u."
+            f"Reset Rabi check\nf = {fit.frequency:.4g} cycles/a.u. · After/before contrast = {fit.contrast_ratio:.3g} a.u."
         )
         dense_gains = np.linspace(np.min(gains), np.max(gains), 600)
         branches = (fit.before, fit.reset, fit.after)
@@ -320,12 +321,14 @@ class RabiCheckExp(Experiment[RabiCheckResult, RabiCheckCfg]):
                 label=f"{label}: {branch.residual_rms:.3g} a.u.",
             )
         before_ax.set_ylabel("Projected IQ (a.u.)")
-        after_ax.set(xlabel=_XLABEL, ylabel="Projected IQ (a.u.)")
+        after_ax.set(xlabel="Rabi pulse gain (a.u.)", ylabel="Projected IQ (a.u.)")
         after_ax.set_title(
             f"{_BRANCH_LABELS[2]}\nf amplitude = {fit.after.amplitude:.3g} a.u.; 2f = {fit.after.second_harmonic_amplitude:.3g} a.u."
         )
         residual_ax.set(
-            xlabel=_XLABEL, ylabel="Measured − fitted IQ (a.u.)", title="Fit residuals"
+            xlabel="Rabi pulse gain (a.u.)",
+            ylabel="Measured − fitted IQ (a.u.)",
+            title="Fit residuals",
         )
         residual_ax.axhline(0, color="gray", linewidth=0.8)
         residual_ax.legend(

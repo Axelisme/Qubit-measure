@@ -45,8 +45,6 @@ from zcu_lab.v2.support.readout_tuning import (
     tuning_reducer,
 )
 
-_TITLE = "Readout frequency and gain tuning"
-
 
 @dataclass(frozen=True)
 class ReadoutTuneFreqGainResult(FiveReadResult):
@@ -325,7 +323,7 @@ def _draw_map(
     # Rebuild the panels together: both the r² range and the R extension can
     # change as completed rounds are pooled.
     fig.clear()
-    fig.suptitle(_TITLE)
+    fig.suptitle("Readout frequency and gain tuning")
     grid = fig.add_gridspec(2, 2, width_ratios=(1.5, 1))
     main = fig.add_subplot(grid[:, 0])
     qnd = fig.add_subplot(grid[0, 1])

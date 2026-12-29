@@ -181,11 +181,7 @@ class LengthCfg(ConfigBase):
     ]
 
 
-_TITLE = "Flux reset duration sweep"
-_XLABEL = "Flux reset duration (µs)"
 _BRANCH_LABELS = ("No π pulses", "π after", "π before", "π before and after")
-_I_LABEL = "Mean IQ real (a.u.)"
-_Q_LABEL = "Mean IQ imaginary (a.u.)"
 
 
 class LengthExp(Experiment[LengthResult, LengthCfg]):
@@ -224,9 +220,9 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         plots = context.plots
         fig, ax = plots.subplots(num="measurement", layout="constrained")
         ax.set(
-            xlabel=_XLABEL,
+            xlabel="Flux reset duration (µs)",
             ylabel="Mean IQ on no-π principal axis (a.u.)",
-            title=_TITLE,
+            title="Flux reset duration sweep",
         )
         viewer = live_errorbar(ax, num_lines=4)
         for line, label in zip(ax.lines, _BRANCH_LABELS, strict=True):
@@ -368,7 +364,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
             layout="constrained",
         )
         i_ax, q_ax, ratio_ax, residual_ax = fig.axes
-        fig.suptitle(_TITLE)
+        fig.suptitle("Flux reset duration sweep")
         # Keep both readout quadratures to diagnose branch motion hidden by a single axis.
         for ax, values, direction in (
             (i_ax, signals.real, (1.0, 0.0)),
@@ -388,8 +384,8 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                 ax.errorbar(
                     lengths, trace, yerr=err, fmt=".-", markersize=5, label=label
                 )
-        i_ax.set_ylabel(_I_LABEL)
-        q_ax.set_ylabel(_Q_LABEL)
+        i_ax.set_ylabel("Mean IQ real (a.u.)")
+        q_ax.set_ylabel("Mean IQ imaginary (a.u.)")
         i_ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncols=2)
 
         ratio_sem = (
@@ -400,8 +396,12 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         plot_flux_ratio_residual(
             (ratio_ax, residual_ax), lengths, ratio, residual, ratio_sem, selected_index
         )
-        ratio_ax.set(xlabel=_XLABEL, ylabel="Contrast ratio r (a.u.)")
-        residual_ax.set(xlabel=_XLABEL, ylabel="Residual with p₀ ≈ 0 (a.u.)")
+        ratio_ax.set(
+            xlabel="Flux reset duration (µs)", ylabel="Contrast ratio r (a.u.)"
+        )
+        residual_ax.set(
+            xlabel="Flux reset duration (µs)", ylabel="Residual with p₀ ≈ 0 (a.u.)"
+        )
         residual_ax.axhline(
             epsilon,
             color="gray",

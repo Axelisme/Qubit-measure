@@ -394,16 +394,12 @@ def _validate_result(result: MuxT1Result) -> None:
         raise ValueError("invalid MuxT1Result axes or IQ shape/dtype")
 
 
-_DELAY_LABEL = "Wait after π pulse (µs)"
-_IQ_LABEL = "IQ projection (a.u.)"
-
-
 def _show_live_t1(plots: Plots, cfg: MuxT1Cfg, times: NDArray[np.float64]):
     viewers = []
     for index in cfg.participants:
         fig, ax = plots.subplots(num=f"measurement_{index}")
         fig.suptitle(f"Mux T1 · {cfg.tones[index].name}")
-        ax.set(xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
+        ax.set(xlabel="Wait after π pulse (µs)", ylabel="IQ projection (a.u.)")
         viewer = live_errorbar(ax)
         ax.lines[0].set(marker="o", markersize=3, label="Measured IQ ± shot SEM")
         ax.legend(loc="upper right")
@@ -491,7 +487,7 @@ def fit_and_plot_t1(
         fig, ax = plots.subplots(
             num=f"fit_{index}", figsize=(7, 5), layout="constrained"
         )
-        ax.set(xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
+        ax.set(xlabel="Wait after π pulse (µs)", ylabel="IQ projection (a.u.)")
         fig.suptitle(f"Mux T1 · {tone}")
         real, sem = project_iq(
             signal, None if moments is None else moments[row, options.skip :][finite]

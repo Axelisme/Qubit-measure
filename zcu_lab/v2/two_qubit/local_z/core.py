@@ -56,8 +56,6 @@ from .._local_z import (
 from .._phase_persistence import count_variables
 from .._readout import MuxResetCfg, PairCountsResult, PairStats, select_pair_tones
 
-_FIGURE_SIZE = (12, 9)
-_CAP_SIZE = 3
 _QUBIT_STYLES = (("Qubit1", "C0", "o"), ("Qubit2", "C1", "s"))
 
 
@@ -266,11 +264,11 @@ def _start_live_view(
     Each qubit gets one curve of accumulated phase with shot SEM. No fit is made. The
     returned function may be called from any thread.
     """
-    fig, ax = plots.subplots(num="local_z", figsize=_FIGURE_SIZE, layout="constrained")
+    fig, ax = plots.subplots(num="local_z", figsize=(12, 9), layout="constrained")
     fig.suptitle(title, fontsize=15)
     _format_axes(ax, gate_counts)
     curves = [
-        live_errorbar(ax, label=qubit, capsize=_CAP_SIZE, marker=marker)
+        live_errorbar(ax, label=qubit, capsize=3, marker=marker)
         for qubit, _, marker in _QUBIT_STYLES
     ]
     ax.legend(loc="upper left")
@@ -303,7 +301,7 @@ def _draw_analysis(
 
     Without a line, that qubit's points are connected as in Run.
     """
-    fig, ax = plots.subplots(num="local_z", figsize=_FIGURE_SIZE, layout="constrained")
+    fig, ax = plots.subplots(num="local_z", figsize=(12, 9), layout="constrained")
     _format_axes(ax, gate_counts)
     dense = np.linspace(gate_counts[0], gate_counts[-1], 201)
     for (name, color, marker), values, variances, fit in zip(
@@ -316,7 +314,7 @@ def _draw_analysis(
             yerr=sem,
             fmt=f"{marker}-" if fit.slope_deg is None else marker,
             color=color,
-            capsize=_CAP_SIZE,
+            capsize=3,
             label=f"{name} ± shot SEM",
         )
         if fit.slope_deg is not None and fit.intercept_deg is not None:

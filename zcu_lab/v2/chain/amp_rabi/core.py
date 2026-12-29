@@ -37,9 +37,6 @@ from zcu_lab.v2.chain.storage import (
     ChainTimeResult,
 )
 
-_TITLE = "Readout-chain amplitude Rabi"
-_GAIN_LABEL = "Pulse gain (a.u.)"
-
 
 @dataclass(frozen=True)
 class ReadoutChainAmpRabiResult(ChainTimeResult):
@@ -142,7 +139,11 @@ class ReadoutChainAmpRabiExp(
             cfg.gain, "gain", {"soccfg": context.soccfg, "gen_ch": cfg.qub_pulse.ch}
         )
         _, ax = context.plots.subplots(num="measurement", figsize=(12, 9))
-        ax.set(title=_TITLE, xlabel=_GAIN_LABEL, ylabel="Read-pair correlation")
+        ax.set(
+            title="Readout-chain amplitude Rabi",
+            xlabel="Pulse gain (a.u.)",
+            ylabel="Read-pair correlation",
+        )
 
         # 2. Play a gain-swept pulse before each pair of identical reads.
         builder = TimelineBuilder(
@@ -200,7 +201,7 @@ class ReadoutChainAmpRabiExp(
 
         # 2. Compare the measured transition probabilities with the fitted Rabi curve.
         fig, ax = plots.subplots(num="fit", figsize=(12, 9), layout="constrained")
-        ax.set(title=_TITLE, xlabel=_GAIN_LABEL)
+        ax.set(title="Readout-chain amplitude Rabi", xlabel="Pulse gain (a.u.)")
         markers = draw_rabi_markers(ax, fit.pi_gain, fit.pi2_gain)
         draw_pulsed_chain_fit(
             ax,

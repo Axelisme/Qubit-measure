@@ -63,9 +63,6 @@ from .._readout import (
 )
 from .config import ConditionalPhaseHeraldedCfg
 
-_FIGURE_SIZE = (12, 9)
-_CAP_SIZE = 2
-_MARKER_SIZE = 4.5
 # One color and marker per number of CZs. C0 and C3 are the distance and the result.
 _TRAIN_STYLES = (
     ("C4", "o"),
@@ -235,7 +232,7 @@ def _start_live_view(
     shot SEM. A curve stays empty until its first round. No fit is made. The
     returned function may be called from any thread.
     """
-    fig, ax = plots.subplots(num="phase", figsize=_FIGURE_SIZE, layout="constrained")
+    fig, ax = plots.subplots(num="phase", figsize=(12, 9), layout="constrained")
     fig.suptitle(title, fontsize=15)
     _format_excess_axis(ax, frequencies)
     ax.set(
@@ -245,7 +242,7 @@ def _start_live_view(
     styles = [_train_style(index) for index in range(len(gate_counts))]
     ax.set_prop_cycle(color=[to_hex(color) for color, _ in styles])
     curves = [
-        live_errorbar(ax, label=f"{n} CZ", capsize=_CAP_SIZE, marker=marker)
+        live_errorbar(ax, label=f"{n} CZ", capsize=2, marker=marker)
         for n, (_, marker) in zip(gate_counts, styles, strict=True)
     ]
     ax.legend(loc="lower left")
@@ -281,7 +278,7 @@ def _draw_analysis(
         1,
         num="conditional_phase",
         sharex=True,
-        figsize=_FIGURE_SIZE,
+        figsize=(12, 9),
         layout="constrained",
         gridspec_kw={"height_ratios": (1.5, 1)},
     )
@@ -300,9 +297,9 @@ def _draw_analysis(
             yerr=error,
             fmt=f"{marker}-",
             color=color,
-            markersize=_MARKER_SIZE,
+            markersize=4.5,
             linewidth=1.1,
-            capsize=_CAP_SIZE,
+            capsize=2,
             label=f"{n} CZ",
         )
     bottom.plot(
@@ -310,7 +307,7 @@ def _draw_analysis(
         distance_from_180(excess),
         "o-",
         color="C0",
-        markersize=_MARKER_SIZE,
+        markersize=4.5,
         linewidth=1.1,
         label="RMS distance of all curves",
     )

@@ -155,9 +155,6 @@ from zcu_lab.v2.support.mux_sweep_cfg import (
     validate_mux_scan,
 )
 
-_SWEEP_LABEL = "Drive pulse length (µs)"
-_IQ_LABEL = "IQ projection (a.u.)"
-
 
 @validated_dataclass(frozen=True)
 class LenRabiAnalyzeOptions:
@@ -436,7 +433,7 @@ class MuxLenRabiExp(Experiment[MuxLenRabiResult, MuxLenRabiCfg]):
         for index in scan.indices:
             fig, ax = context.plots.subplots(num=f"measurement_{index}")
             fig.suptitle(f"Mux length Rabi · {cfg.tones[index].name}")
-            ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
+            ax.set(xlabel="Drive pulse length (µs)", ylabel="IQ projection (a.u.)")
             viewer = live_errorbar(ax)
             ax.lines[0].set(marker="o", markersize=3, label="Measured IQ ± shot SEM")
             ax.legend(loc="upper right")
@@ -522,7 +519,7 @@ class MuxLenRabiExp(Experiment[MuxLenRabiResult, MuxLenRabiCfg]):
         for index in scan.indices:
             fig, ax = context.plots.subplots(num=f"measurement_{index}")
             fig.suptitle(f"Mux length Rabi · {cfg.tones[index].name}")
-            ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
+            ax.set(xlabel="Drive pulse length (µs)", ylabel="IQ projection (a.u.)")
             viewer = live_errorbar(ax)
             ax.lines[0].set(marker="o", markersize=3, label="Measured IQ ± shot SEM")
             ax.legend(loc="upper right")
@@ -640,7 +637,7 @@ class MuxLenRabiExp(Experiment[MuxLenRabiResult, MuxLenRabiCfg]):
             fig, ax = plots.subplots(
                 num=f"fit_{index}", figsize=(7, 5), layout="constrained"
             )
-            ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
+            ax.set(xlabel="Drive pulse length (µs)", ylabel="IQ projection (a.u.)")
             fig.suptitle(f"Mux length Rabi · {tone}")
             real, sem = project_iq(
                 signal, None if moments is None else moments[row, finite]

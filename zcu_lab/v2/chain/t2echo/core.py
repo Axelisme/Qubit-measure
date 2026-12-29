@@ -37,9 +37,6 @@ from zcu_lab.v2.chain.storage import (
 )
 from zcu_lab.v2.support.detune import actual_detune
 
-_TITLE = "Readout-chain echo"
-_DELAY_LABEL = "Total echo delay (µs)"
-
 
 @dataclass(frozen=True)
 class ReadoutChainT2EchoResult(ChainTimeResult):
@@ -169,7 +166,11 @@ class ReadoutChainT2EchoExp(
             time_scaler=0.5,
         )
         _, ax = context.plots.subplots(num="measurement", figsize=(12, 9))
-        ax.set(title=_TITLE, xlabel=_DELAY_LABEL, ylabel="Read-pair correlation")
+        ax.set(
+            title="Readout-chain echo",
+            xlabel="Total echo delay (µs)",
+            ylabel="Read-pair correlation",
+        )
 
         # 2. Apply echo with a phase ramp only on the final π/2 before each pair of reads.
         builder = TimelineBuilder(
@@ -239,7 +240,7 @@ class ReadoutChainT2EchoExp(
 
         # 2. Compare the fitted transitions with the measured probabilities.
         fig, ax = plots.subplots(num="fit", figsize=(12, 9), layout="constrained")
-        ax.set(title=_TITLE, xlabel=_DELAY_LABEL)
+        ax.set(title="Readout-chain echo", xlabel="Total echo delay (µs)")
         draw_pulsed_chain_fit(
             ax,
             fit,

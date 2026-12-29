@@ -37,9 +37,6 @@ from zcu_lab.v2.chain.storage import (
 )
 from zcu_lab.v2.support.detune import actual_detune
 
-_TITLE = "Readout-chain Ramsey"
-_DELAY_LABEL = "Free-evolution delay (µs)"
-
 
 @dataclass(frozen=True)
 class ReadoutChainT2RamseyResult(ChainTimeResult):
@@ -162,7 +159,11 @@ class ReadoutChainT2RamseyExp(
             time_scaler=1.0,
         )
         _, ax = context.plots.subplots(num="measurement", figsize=(12, 9))
-        ax.set(title=_TITLE, xlabel=_DELAY_LABEL, ylabel="Read-pair correlation")
+        ax.set(
+            title="Readout-chain Ramsey",
+            xlabel="Free-evolution delay (µs)",
+            ylabel="Read-pair correlation",
+        )
 
         # 2. Apply the phase-ramped Ramsey pair before each pair of reads.
         builder = TimelineBuilder(
@@ -223,7 +224,7 @@ class ReadoutChainT2RamseyExp(
 
         # 2. Compare the fitted transitions with the measured probabilities.
         fig, ax = plots.subplots(num="fit", figsize=(12, 9), layout="constrained")
-        ax.set(title=_TITLE, xlabel=_DELAY_LABEL)
+        ax.set(title="Readout-chain Ramsey", xlabel="Free-evolution delay (µs)")
         draw_pulsed_chain_fit(
             ax,
             fit,

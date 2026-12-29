@@ -37,9 +37,6 @@ from zcu_lab.v2.support.resonator import (
     fit_resonance,
 )
 
-_RF_LABEL = "Nominal readout RF frequency (MHz)"
-_IQ_LABEL = "|Mean IQ| (a.u.)"
-
 
 def _plot_phase_diagnostics(
     plots: Plots,
@@ -71,7 +68,9 @@ def _plot_phase_diagnostics(
     model_phase += 360 * np.round((phase[0] - model_phase[0]) / 360)
     phase_ax.plot(freqs, phase, "o", ms=3, label="Measured phase")
     phase_ax.plot(grid, model_phase, label="Model")
-    phase_ax.set(xlabel=_RF_LABEL, ylabel="Unwrapped IQ phase (deg)")
+    phase_ax.set(
+        xlabel="Nominal readout RF frequency (MHz)", ylabel="Unwrapped IQ phase (deg)"
+    )
     phase_ax.set_title(f"Electrical delay = {fit.edelay:.4g} µs")
     phase_ax.legend(loc="upper left")
 
@@ -363,7 +362,9 @@ class MuxOnetoneExp(Experiment[MuxOnetoneResult, MuxOnetoneCfg]):
             name = tone.label or f"Tone {index}"
             fig, ax = context.plots.subplots(num=f"measurement_{index}")
             fig.suptitle(f"Mux one-tone spectrum · {name}")
-            ax.set(xlabel=_RF_LABEL, ylabel=_IQ_LABEL)
+            ax.set(
+                xlabel="Nominal readout RF frequency (MHz)", ylabel="|Mean IQ| (a.u.)"
+            )
             viewer = live_line(ax)
             ax.lines[0].set(marker="o", markersize=3, label="Measured IQ")
             ax.legend(loc="lower right")
@@ -451,7 +452,9 @@ class MuxOnetoneExp(Experiment[MuxOnetoneResult, MuxOnetoneCfg]):
             signals = source.result.signals[:, column]
             name = tone.label or f"Tone {index}"
             fig, ax = plots.subplots(num=f"fit_{index}", figsize=(7, 5))
-            ax.set(xlabel=_RF_LABEL, ylabel=_IQ_LABEL)
+            ax.set(
+                xlabel="Nominal readout RF frequency (MHz)", ylabel="|Mean IQ| (a.u.)"
+            )
             fig.suptitle(f"Mux one-tone spectrum · {name}")
             (measured,) = ax.plot(
                 freqs, np.abs(signals), "o", ms=3, label="Measured IQ"

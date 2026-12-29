@@ -92,10 +92,6 @@ def t2ramsey_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]
     return signals.real * i + signals.imag * q
 
 
-_DELAY_LABEL = "Free-evolution delay (µs)"
-_IQ_LABEL = "IQ projection (a.u.)"
-
-
 class T2RamseyCfg(ConfigBase):
     reset: Annotated[Reset.Cfg | None, FieldMeta(label="Reset")] = None
     pi2_pulse: Annotated[Pulse.Cfg, FieldMeta(label="Pi/2 Pulse")]
@@ -173,7 +169,11 @@ class T2RamseyExp(Experiment[T2RamseyResult, T2RamseyCfg]):
 
         # 2. Display the IQ projection while averaging the delay sweep.
         fig, ax = context.plots.subplots(num="measurement")
-        ax.set(title="Ramsey", xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
+        ax.set(
+            title="Ramsey",
+            xlabel="Free-evolution delay (µs)",
+            ylabel="IQ projection (a.u.)",
+        )
         ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
         viewer = live_errorbar(ax)
 
@@ -306,7 +306,11 @@ class T2RamseyExp(Experiment[T2RamseyResult, T2RamseyCfg]):
         title = f"Ramsey · T₂* = {t2r:.2f} ± {t2rerr:.2f} µs"
         if fit_fringe:
             title += f"\nFringe frequency = {detune:.4f} ± {detune_err:.4f} MHz"
-        ax.set(title=title, xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
+        ax.set(
+            title=title,
+            xlabel="Free-evolution delay (µs)",
+            ylabel="IQ projection (a.u.)",
+        )
         ax.legend(loc="upper right")
 
         fig.tight_layout()

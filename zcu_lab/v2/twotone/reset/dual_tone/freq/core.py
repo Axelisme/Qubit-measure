@@ -40,11 +40,6 @@ from zcu_tools.utils.process import (
 
 from zcu_lab.v2.support import live_heatmap, live_line
 
-_TITLE = "Dual-tone reset carriers"
-_XLABEL = "Tone 1 RF frequency (MHz)"
-_YLABEL = "Tone 2 RF frequency (MHz)"
-_COLOR_LABEL = "|Mean IQ − median IQ| (a.u.)"
-
 
 @dataclass(frozen=True)
 class FreqResult(BaseResult):
@@ -219,10 +214,18 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         # 1. Track the dual-tone contrast map and the current tone-1 frequency trace.
         fig, _ = plots.subplots(nrows=1, ncols=2, num="measurement")
         map_ax, line_ax = fig.axes
-        map_ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
-        line_ax.set(xlabel=_XLABEL, ylabel=_COLOR_LABEL, title="Current tone 2 row")
+        map_ax.set(
+            xlabel="Tone 1 RF frequency (MHz)",
+            ylabel="Tone 2 RF frequency (MHz)",
+            title="Dual-tone reset carriers",
+        )
+        line_ax.set(
+            xlabel="Tone 1 RF frequency (MHz)",
+            ylabel="|Mean IQ − median IQ| (a.u.)",
+            title="Current tone 2 row",
+        )
         viewer = live_heatmap(map_ax)
-        fig.colorbar(map_ax.images[0], ax=map_ax, label=_COLOR_LABEL)
+        fig.colorbar(map_ax.images[0], ax=map_ax, label="|Mean IQ − median IQ| (a.u.)")
         map_ax.grid(False)
         line = live_line(line_ax)
         line_ax.lines[0].set(marker=".", color="C0")
@@ -286,9 +289,13 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         plots = context.plots
         # 1. Monitor dual-tone reset contrast across the hardware frequency grid.
         fig, ax = plots.subplots(num="measurement")
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Tone 1 RF frequency (MHz)",
+            ylabel="Tone 2 RF frequency (MHz)",
+            title="Dual-tone reset carriers",
+        )
         viewer = live_heatmap(ax)
-        fig.colorbar(ax.images[0], ax=ax, label=_COLOR_LABEL)
+        fig.colorbar(ax.images[0], ax=ax, label="|Mean IQ − median IQ| (a.u.)")
         ax.grid(False)
 
         @plots.on_plot_thread
@@ -368,7 +375,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
 
         viewer = live_heatmap(ax)
         (image,) = viewer.set(freqs1, freqs2, dual_reset_signal2real(signals))
-        fig.colorbar(image, ax=ax, label=_COLOR_LABEL)
+        fig.colorbar(image, ax=ax, label="|Mean IQ − median IQ| (a.u.)")
         ax.grid(False)
         ax.scatter(
             freq1_opt,
@@ -380,9 +387,13 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             label=f"Selected RF pair = ({freq1_opt:.3f}, {freq2_opt:.3f}) MHz",
         )
         ax.set(
-            xlabel=_XLABEL if options.xname is None else f"{options.xname} · {_XLABEL}",
-            ylabel=_YLABEL if options.yname is None else f"{options.yname} · {_YLABEL}",
-            title=_TITLE,
+            xlabel="Tone 1 RF frequency (MHz)"
+            if options.xname is None
+            else f"{options.xname} · Tone 1 RF frequency (MHz)",
+            ylabel="Tone 2 RF frequency (MHz)"
+            if options.yname is None
+            else f"{options.yname} · Tone 2 RF frequency (MHz)",
+            title="Dual-tone reset carriers",
         )
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16))
         fig.tight_layout()

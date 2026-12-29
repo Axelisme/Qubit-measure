@@ -172,11 +172,6 @@ class LengthCfg(ConfigBase):
     ]
 
 
-_XLABEL = "Qubit-tone duration (µs)"
-_CONTRAST_LABEL = "Opposite-phase IQ contrast (a.u.²)"
-_TITLE = "Bath reset duration"
-
-
 def _combine_outer_rounds(
     outer_moments: NDArray[np.float64],
 ) -> tuple[NDArray[np.complex128], NDArray[np.float64]]:
@@ -259,10 +254,12 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
             layout="constrained",
         )
         contrast_ax, projection_ax = fig.axes
-        fig.suptitle(_TITLE)
-        contrast_ax.set_ylabel(_CONTRAST_LABEL)
+        fig.suptitle("Bath reset duration")
+        contrast_ax.set_ylabel("Opposite-phase IQ contrast (a.u.²)")
         contrast = live_errorbar(contrast_ax)
-        projection_ax.set(xlabel=_XLABEL, ylabel="Mean IQ on principal axis (a.u.)")
+        projection_ax.set(
+            xlabel="Qubit-tone duration (µs)", ylabel="Mean IQ on principal axis (a.u.)"
+        )
         viewer = live_errorbar(projection_ax, num_lines=4)
         for line, phase in zip(projection_ax.lines, _PHASES, strict=True):
             line.set_label(f"π/2 at {phase:g}°")
@@ -353,7 +350,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
             num="fit", nrows=3, sharex=True, figsize=(8, 8), layout="constrained"
         )
         contrast_ax, i_ax, q_ax = fig.axes
-        fig.suptitle(_TITLE)
+        fig.suptitle("Bath reset duration")
         contrast_sem = (
             None
             if result.stats is None
@@ -362,7 +359,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         contrast_ax.errorbar(
             lens, real_signals, yerr=contrast_sem, fmt=".-", markersize=5
         )
-        contrast_ax.set_ylabel(_CONTRAST_LABEL)
+        contrast_ax.set_ylabel("Opposite-phase IQ contrast (a.u.²)")
         # Show both readout quadratures so the components behind the invariant contrast remain visible.
         for ax, values, direction in (
             (i_ax, signals.real, (1.0, 0.0)),
@@ -383,5 +380,5 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                     label=f"π/2 at {phase:g}°",
                 )
         i_ax.set_ylabel("Mean IQ real (a.u.)")
-        q_ax.set(xlabel=_XLABEL, ylabel="Mean IQ imaginary (a.u.)")
+        q_ax.set(xlabel="Qubit-tone duration (µs)", ylabel="Mean IQ imaginary (a.u.)")
         q_ax.legend(loc="upper right", ncols=4)

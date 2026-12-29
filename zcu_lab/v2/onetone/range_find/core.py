@@ -38,7 +38,6 @@ DEFAULT_MAX_FWHM_MHZ = 25.0
 DEFAULT_MIN_SEPARATION_MHZ = 1.0
 _MAX_UNNAMED = 10
 _MAX_NAMES = 64  # The framework caps each summary sequence at 64 elements.
-_FIGURE_TITLE = "One-tone range find"
 
 type RangeFindGateValue = Annotated[
     float, Field(gt=0, strict=True, allow_inf_nan=False)
@@ -204,7 +203,7 @@ class RangeFindExp(Experiment[RangeFindResult, RangeFindCfg]):
         freqs = linear_freqs(cfg.freq, cfg.readout, context=context)
         # 2. Preview magnitude dips while preserving complex IQ for dip detection.
         fig, ax = context.plots.subplots(num="measurement", layout="constrained")
-        fig.suptitle(_FIGURE_TITLE)
+        fig.suptitle("One-tone range find")
         ax.set(
             xlabel="Readout RF frequency (MHz)", ylabel="Magnitude of mean IQ (a.u.)"
         )
@@ -341,7 +340,7 @@ def _plot_dips(
 ) -> None:
     """Overlay named and other dips on the original, sorted magnitude samples."""
     fig, ax = plots.subplots(num="fit", layout="constrained")
-    fig.suptitle(_FIGURE_TITLE)
+    fig.suptitle("One-tone range find")
     ax.set(xlabel="Readout RF frequency (MHz)", ylabel="Magnitude of mean IQ (a.u.)")
     ax.plot(
         freqs,

@@ -27,9 +27,6 @@ from zcu_tools.program.v2 import Pulse, PulseReadout, Readout, Reset, TimelineBu
 
 from zcu_lab.v2.support import live_line
 
-_TIME_LABEL = "Time from readout start (µs)"
-_MAGNITUDE_LABEL = "|Mean IQ| (a.u.)"
-
 
 @dataclass(frozen=True)
 class LookbackResult(BaseResult):
@@ -112,8 +109,8 @@ class LookbackExp(Experiment[LookbackResult, LookbackCfg]):
         fig, ax = context.plots.subplots(num="measurement", layout="tight")
         ax.set(
             title=f"{title}\nFull ADC window per shot",
-            xlabel=_TIME_LABEL,
-            ylabel=_MAGNITUDE_LABEL,
+            xlabel="Time from readout start (µs)",
+            ylabel="|Mean IQ| (a.u.)",
         )
         line = live_line(ax)
         fig.show()
@@ -188,8 +185,8 @@ class LookbackExp(Experiment[LookbackResult, LookbackCfg]):
         _, ax = plots.subplots(num="fit", figsize=config.figsize, layout="constrained")
         ax.set(
             title=f"Lookback · {adc} · Magnitude",
-            xlabel=_TIME_LABEL,
-            ylabel=_MAGNITUDE_LABEL,
+            xlabel="Time from readout start (µs)",
+            ylabel="|Mean IQ| (a.u.)",
         )
         ax.plot(
             Ts,
@@ -228,7 +225,7 @@ class LookbackExp(Experiment[LookbackResult, LookbackCfg]):
         )
         iq_ax.set(
             title=f"Lookback · {adc} · Quadratures",
-            xlabel=_TIME_LABEL,
+            xlabel="Time from readout start (µs)",
             ylabel="Mean IQ (a.u.)",
         )
         iq_ax.plot(Ts, np.real(signals), ".-", color="C0", label="I (in-phase)")

@@ -122,9 +122,6 @@ from zcu_lab.v2.support.mux_sweep_cfg import (
     validate_mux_scan,
 )
 
-_SWEEP_LABEL = "Qubit drive RF frequency (MHz)"
-_IQ_LABEL = "|Background-subtracted mean IQ| (a.u.)"
-
 
 @validated_dataclass(frozen=True)
 class FreqAnalyzeOptions:
@@ -375,7 +372,10 @@ class MuxFreqExp(Experiment[MuxFreqResult, MuxFreqCfg]):
         for index in scan.indices:
             fig, ax = context.plots.subplots(num=f"measurement_{index}")
             fig.suptitle(f"Mux two-tone spectrum · {cfg.tones[index].name}")
-            ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
+            ax.set(
+                xlabel="Qubit drive RF frequency (MHz)",
+                ylabel="|Background-subtracted mean IQ| (a.u.)",
+            )
             viewer = live_line(ax)
             ax.lines[0].set(marker="o", markersize=3, label="Measured IQ")
             ax.legend(loc="upper right")
@@ -476,7 +476,10 @@ class MuxFreqExp(Experiment[MuxFreqResult, MuxFreqCfg]):
             cfg = source.cfg
             tone = f"Tone {index}" if cfg is None else cfg.tones[index].name
             fig, ax = plots.subplots(num=f"fit_{index}", figsize=(7, 5))
-            ax.set(xlabel=_SWEEP_LABEL, ylabel=_IQ_LABEL)
+            ax.set(
+                xlabel="Qubit drive RF frequency (MHz)",
+                ylabel="|Background-subtracted mean IQ| (a.u.)",
+            )
             fig.suptitle(f"Mux two-tone spectrum · {tone}")
 
             # Fit only acquired points; six points are needed for the five-parameter model.

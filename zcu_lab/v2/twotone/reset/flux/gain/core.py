@@ -162,11 +162,7 @@ class GainCfg(ConfigBase):
     ]
 
 
-_TITLE = "Flux reset gain sweep"
-_XLABEL = "Flux reset gain (a.u.)"
 _BRANCH_LABELS = ("No π pulses", "π after", "π before", "π before and after")
-_I_LABEL = "Mean IQ real (a.u.)"
-_Q_LABEL = "Mean IQ imaginary (a.u.)"
 
 
 class GainExp(Experiment[GainResult, GainCfg]):
@@ -203,9 +199,9 @@ class GainExp(Experiment[GainResult, GainCfg]):
         plots = context.plots
         fig, ax = plots.subplots(num="measurement", layout="constrained")
         ax.set(
-            xlabel=_XLABEL,
+            xlabel="Flux reset gain (a.u.)",
             ylabel="Mean IQ on no-π principal axis (a.u.)",
-            title=_TITLE,
+            title="Flux reset gain sweep",
         )
         viewer = live_errorbar(ax, num_lines=4)
         for line, label in zip(ax.lines, _BRANCH_LABELS, strict=True):
@@ -341,7 +337,7 @@ class GainExp(Experiment[GainResult, GainCfg]):
             layout="constrained",
         )
         i_ax, q_ax, ratio_ax, residual_ax = fig.axes
-        fig.suptitle(_TITLE)
+        fig.suptitle("Flux reset gain sweep")
         # Keep both readout quadratures to diagnose branch motion hidden by a single axis.
         for ax, values, direction in (
             (i_ax, signals.real, (1.0, 0.0)),
@@ -359,8 +355,8 @@ class GainExp(Experiment[GainResult, GainCfg]):
                 strict=True,
             ):
                 ax.errorbar(gains, trace, yerr=err, fmt=".-", markersize=5, label=label)
-        i_ax.set_ylabel(_I_LABEL)
-        q_ax.set_ylabel(_Q_LABEL)
+        i_ax.set_ylabel("Mean IQ real (a.u.)")
+        q_ax.set_ylabel("Mean IQ imaginary (a.u.)")
         i_ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncols=2)
 
         ratio_sem = (
@@ -371,8 +367,10 @@ class GainExp(Experiment[GainResult, GainCfg]):
         plot_flux_ratio_residual(
             (ratio_ax, residual_ax), gains, ratio, residual, ratio_sem, selected_index
         )
-        ratio_ax.set(xlabel=_XLABEL, ylabel="Contrast ratio r (a.u.)")
-        residual_ax.set(xlabel=_XLABEL, ylabel="Residual with p₀ ≈ 0 (a.u.)")
+        ratio_ax.set(xlabel="Flux reset gain (a.u.)", ylabel="Contrast ratio r (a.u.)")
+        residual_ax.set(
+            xlabel="Flux reset gain (a.u.)", ylabel="Residual with p₀ ≈ 0 (a.u.)"
+        )
         if selected_index is None:
             residual_ax.set_title("No finite gain candidate")
         else:

@@ -47,9 +47,6 @@ from zcu_lab.v2.twotone.time_domain.trace import (
     trace_labber,
 )
 
-_DELAY_LABEL = "Total echo delay (µs)"
-_IQ_LABEL = "IQ projection (a.u.)"
-
 
 @dataclass(frozen=True)
 class T2EchoResult(LifetimeTrace):
@@ -180,8 +177,8 @@ class T2EchoExp(Experiment[T2EchoResult, T2EchoCfg]):
         fig, ax = context.plots.subplots(num="measurement")
         ax.set(
             title="Spin echo",
-            xlabel=_DELAY_LABEL,
-            ylabel=_IQ_LABEL,
+            xlabel="Total echo delay (µs)",
+            ylabel="IQ projection (a.u.)",
         )
         ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
         viewer = live_errorbar(ax)
@@ -297,7 +294,11 @@ class T2EchoExp(Experiment[T2EchoResult, T2EchoCfg]):
             else iq_shot_sem(result.stats.readout.sums[1:][valid], direction=(i, q))
         )
         _, ax = plots.subplots(num="fit", figsize=config.figsize, layout="constrained")
-        ax.set(title="Spin echo", xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
+        ax.set(
+            title="Spin echo",
+            xlabel="Total echo delay (µs)",
+            ylabel="IQ projection (a.u.)",
+        )
         if sem is not None and np.isfinite(sem).any():
             measured, _, _ = ax.errorbar(
                 xs, real_signals, yerr=sem, fmt=".-", label="Measured ± shot SEM"

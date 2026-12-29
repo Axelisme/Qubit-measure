@@ -71,9 +71,6 @@ from .._readout import (
     unplayed_classes,
 )
 
-_RETURN_LABEL = "Return probability to the starting state"
-_FIGURE_SIZE = (12, 9)
-_CAP_SIZE = 3
 _ARM_STYLES = (("Reference", "C0", "o"), ("CZ interleaved", "C3", "s"))
 
 RepsPerMask: TypeAlias = Annotated[
@@ -327,7 +324,10 @@ def _build_program(
 
 
 def _format_axes(ax: Axes) -> None:
-    ax.set(xlabel="Number of random Cliffords", ylabel=_RETURN_LABEL)
+    ax.set(
+        xlabel="Number of random Cliffords",
+        ylabel="Return probability to the starting state",
+    )
 
 
 def _plot_dots(
@@ -355,12 +355,12 @@ def _start_live_view(
     above the plot counts the sequences that each arm has measured so far.
     No fit is made. The returned function may be called from any thread.
     """
-    fig, ax = plots.subplots(num="return", figsize=_FIGURE_SIZE, layout="constrained")
+    fig, ax = plots.subplots(num="return", figsize=(12, 9), layout="constrained")
     fig.suptitle(title, fontsize=15)
     _format_axes(ax)
     ax.set_prop_cycle(color=[to_hex(color) for _, color, _ in _ARM_STYLES])
     curves = [
-        live_errorbar(ax, label=arm, capsize=_CAP_SIZE, marker=marker)
+        live_errorbar(ax, label=arm, capsize=3, marker=marker)
         for arm, _, marker in _ARM_STYLES
     ]
     empty = np.empty(0)
@@ -399,7 +399,7 @@ def _draw_analysis(
     result is the estimate with the decays of the reference and interleaved arm, or the
     reason why there is none. Without fits the mean points are connected as in Run.
     """
-    fig, ax = plots.subplots(num="return", figsize=_FIGURE_SIZE, layout="constrained")
+    fig, ax = plots.subplots(num="return", figsize=(12, 9), layout="constrained")
     _format_axes(ax)
     means, sems = mean_returns(returns)
     for arm, (name, color, marker) in enumerate(_ARM_STYLES):
@@ -410,7 +410,7 @@ def _draw_analysis(
             yerr=sems[arm],
             fmt=f"{marker}-" if isinstance(result, str) else marker,
             color=color,
-            capsize=_CAP_SIZE,
+            capsize=3,
             label=name,
         )
     if isinstance(result, str):

@@ -30,9 +30,6 @@ from zcu_tools.utils.process import find_rotate_angle
 
 from zcu_lab.v2.support import live_errorbar
 
-_PULSE_GAIN_LABEL = "Pulse gain (a.u.)"
-_IQ_PROJECTION_LABEL = "IQ projection (a.u.)"
-
 
 class AmpRabiStats(ProductSums):
     """Second-order, offset-corrected statistics of one integrated readout."""
@@ -223,8 +220,8 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
         fig, ax = context.plots.subplots(num="measurement")
         ax.set(
             title="Amplitude Rabi",
-            xlabel=_PULSE_GAIN_LABEL,
-            ylabel=_IQ_PROJECTION_LABEL,
+            xlabel="Pulse gain (a.u.)",
+            ylabel="IQ projection (a.u.)",
         )
         ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
         viewer = live_errorbar(ax)
@@ -330,8 +327,8 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
         )
         ax.axvspan(pi2_amp - pi2_amp_err, pi2_amp + pi2_amp_err, color="red", alpha=0.2)
         ax.set(
-            xlabel=_PULSE_GAIN_LABEL,
-            ylabel=_IQ_PROJECTION_LABEL,
+            xlabel="Pulse gain (a.u.)",
+            ylabel="IQ projection (a.u.)",
         )
         fig.suptitle("Amplitude Rabi")
         ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncols=2)

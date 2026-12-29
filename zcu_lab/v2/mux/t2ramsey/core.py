@@ -154,9 +154,6 @@ from zcu_lab.v2.support.mux_coherence_analysis import (
 )
 from zcu_lab.v2.support.mux_coherence_persistence import coherence_run_spec
 
-_IQ_LABEL = "IQ projection (a.u.)"
-_DELAY_LABEL = "Requested free-evolution delay (µs)"
-
 
 @validated_dataclass(frozen=True)
 class T2RamseyAnalyzeOptions:
@@ -263,7 +260,9 @@ def _show_live(plots: Plots, cfg: MuxT2RamseyCfg, times: NDArray[np.float64]):
     for index in cfg.participants:
         fig, ax = plots.subplots(num=f"measurement_{index}", layout="constrained")
         fig.suptitle(f"Mux Ramsey · {cfg.tones[index].name}")
-        ax.set(xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
+        ax.set(
+            xlabel="Requested free-evolution delay (µs)", ylabel="IQ projection (a.u.)"
+        )
         viewer = live_errorbar(ax)
         for artist in viewer.set(empty, empty, empty):
             if isinstance(artist, Line2D):
@@ -461,7 +460,10 @@ class MuxT2RamseyExp(Experiment[MuxCoherenceResult, MuxT2RamseyCfg]):
             fig, ax = plots.subplots(
                 num=f"fit_{trace.index}", figsize=(8, 5), layout="constrained"
             )
-            ax.set(xlabel=_DELAY_LABEL, ylabel=_IQ_LABEL)
+            ax.set(
+                xlabel="Requested free-evolution delay (µs)",
+                ylabel="IQ projection (a.u.)",
+            )
             fig.suptitle(f"Mux Ramsey · {name}")
             projected = None
             try:

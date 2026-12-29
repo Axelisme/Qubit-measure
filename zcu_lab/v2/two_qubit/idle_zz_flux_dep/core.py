@@ -260,7 +260,6 @@ _BRANCH_COLORS = ("#1268b6", "#d64b0b")
 _BRANCH_MARKERS = ("o", "^")
 _DIFFERENCE_COLOR = "#037c70"
 _ZERO_LINE_COLOR = "#5a7080"
-_CAP_SIZE = 2.2
 # Simulated noise alone gives 2 to 4; a contrast amplitude of 0.02 at 10,000
 # shots per point gives more than 20.
 _MIN_FRINGE_F = 8
@@ -333,13 +332,13 @@ def _show_live(
         live_errorbar(
             top,
             label=f"{_spectator(cfg)}: {name}",
-            capsize=_CAP_SIZE,
+            capsize=2.2,
             marker=marker,
         )
         for name, marker in zip(_BRANCH_NAMES, _BRANCH_MARKERS, strict=True)
     ]
     top.get_lines()[0].set_markerfacecolor("white")  # Visible under triangles.
-    latest_difference = live_errorbar(middle, capsize=_CAP_SIZE)
+    latest_difference = live_errorbar(middle, capsize=2.2)
     difference_map = live_heatmap(bottom)
     image = bottom.images[0]
     fig.colorbar(image, ax=bottom, label="ΔC  (Xπ − I)", pad=0.02)
@@ -529,7 +528,7 @@ class IdleZZFluxDepExp(Experiment[IdleZZFluxDepResult, IdleZZFluxDepCfg]):
             color=_DIFFERENCE_COLOR,
             marker="o",
             markersize=5.5,
-            capsize=_CAP_SIZE,
+            capsize=2.2,
         )
         # Keep the whole scan in view when the first or last biases have no ζ.
         ax.update_datalim([(value, 0.0) for value in biases_shown], updatey=False)

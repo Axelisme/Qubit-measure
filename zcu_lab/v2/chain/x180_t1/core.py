@@ -36,9 +36,6 @@ from zcu_lab.v2.chain.storage import (
 )
 from zcu_lab.v2.chain.t1_wait import T1Sampling, add_t1_wait_sweep
 
-_TITLE = "Readout-chain X180 T1"
-_DELAY_LABEL = "Relaxation delay (µs)"
-
 
 @dataclass(frozen=True)
 class ReadoutChainX180T1Result(ChainTimeResult):
@@ -153,7 +150,11 @@ class ReadoutChainX180T1Exp(
             builder, cfg.delay, sampling=cfg.sampling, soccfg=context.soccfg
         )
         _, ax = context.plots.subplots(num="measurement", figsize=(12, 9))
-        ax.set(title=_TITLE, xlabel=_DELAY_LABEL, ylabel="Read-pair correlation")
+        ax.set(
+            title="Readout-chain X180 T1",
+            xlabel="Relaxation delay (µs)",
+            ylabel="Read-pair correlation",
+        )
 
         # 2. Start the swept wait after X180; then make two identical reads.
         def drive_and_wait(phase_deg: float) -> None:
@@ -215,7 +216,7 @@ class ReadoutChainX180T1Exp(
             )
             lines.append(f"X180 leakage to f = {percent}")
         fig, ax = plots.subplots(num="fit", figsize=(12, 9), layout="constrained")
-        ax.set(title=_TITLE, xlabel=_DELAY_LABEL)
+        ax.set(title="Readout-chain X180 T1", xlabel="Relaxation delay (µs)")
         draw_pulsed_chain_fit(ax, fit, lines)
         fig.show()
         return report

@@ -190,8 +190,6 @@ class SpectroscopyCfg(ConfigBase):
 _STATES = ("gg", "ge", "eg", "ee")  # Prepared Qubit1, Qubit2 in count order.
 _RETURNS = ("ee", "eg", "ge", "gg")  # What the double Xπ makes of each state.
 _MARKERS = ("o", "s", "^", "D")
-_MARKER_SIZE = 4
-_CAP_SIZE = 1.6
 
 
 def _label_axes(ax: Axes, *, corrected: bool) -> None:
@@ -293,13 +291,11 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
         fig.suptitle("Conditional spectroscopy", fontsize=15)
         _label_axes(ax, corrected=corrected)
         traces = [
-            live_errorbar(
-                ax, label=f"{state} → P({back})", capsize=_CAP_SIZE, marker=marker
-            )
+            live_errorbar(ax, label=f"{state} → P({back})", capsize=1.6, marker=marker)
             for state, back, marker in zip(_STATES, _RETURNS, _MARKERS, strict=True)
         ]
         for line in ax.get_lines():
-            line.set_markersize(_MARKER_SIZE)
+            line.set_markersize(4)
         ax.legend(loc="lower left", title="Preparation → readout", title_fontsize=10)
         fig.show()
 
@@ -377,10 +373,10 @@ class SpectroscopyExp(Experiment[SpectroscopyResult, SpectroscopyCfg]):
                 yerr=errors[state],
                 color=f"C{state}",
                 marker=_MARKERS[state],
-                markersize=_MARKER_SIZE,
+                markersize=4,
                 linestyle="none" if fitted else "-",
                 linewidth=0.9,
-                capsize=_CAP_SIZE,
+                capsize=1.6,
                 alpha=0.65,
             )
             if fitted:

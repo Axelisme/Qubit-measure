@@ -32,12 +32,6 @@ from zcu_tools.program.v2 import (
 
 from zcu_lab.v2.support import live_heatmap
 
-_TITLE = "MIST frequency map"
-_FREQ_LABEL = "Probe carrier frequency (MHz)"
-_GAIN_LABEL = "Probe gain (a.u.)"
-_SHIFT_LABEL = "Magnitude of mean IQ shift (a.u.)"
-_CMAP = "viridis"
-
 
 @dataclass(frozen=True)
 class DriveFreqResult(BaseResult):
@@ -173,16 +167,16 @@ class DriveFreqExp(Experiment[DriveFreqResult, DriveFreqCfg]):
 
         fig, ax = context.plots.subplots(num="measurement", figsize=(8, 4))
         ax.set(
-            xlabel=_FREQ_LABEL,
-            ylabel=_GAIN_LABEL,
-            title=_TITLE,
+            xlabel="Probe carrier frequency (MHz)",
+            ylabel="Probe gain (a.u.)",
+            title="MIST frequency map",
         )
         ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
         ax.grid(False)
         viewer = live_heatmap(ax)
         image = ax.images[0]
-        image.set_cmap(_CMAP)
-        fig.colorbar(image, ax=ax, label=_SHIFT_LABEL)
+        image.set_cmap("viridis")
+        fig.colorbar(image, ax=ax, label="Magnitude of mean IQ shift (a.u.)")
 
         @context.plots.on_plot_thread
         def update(data: NDArray[np.complex128]) -> Iterable[Artist]:
@@ -241,10 +235,14 @@ class DriveFreqExp(Experiment[DriveFreqResult, DriveFreqCfg]):
 
         # 2. Show MIST contrast over probe frequency and gain without a population fit.
         fig, ax = plots.subplots(num="fit", figsize=config.figsize)
-        ax.set(xlabel=_FREQ_LABEL, ylabel=_GAIN_LABEL, title=_TITLE)
+        ax.set(
+            xlabel="Probe carrier frequency (MHz)",
+            ylabel="Probe gain (a.u.)",
+            title="MIST frequency map",
+        )
         ax.xaxis.set_major_locator(MaxNLocator(nbins=5))
         ax.grid(False)
         image = ax.pcolormesh(
-            freqs, gains, real_signals.T, shading="nearest", cmap=_CMAP
+            freqs, gains, real_signals.T, shading="nearest", cmap="viridis"
         )
-        fig.colorbar(image, ax=ax, label=_SHIFT_LABEL)
+        fig.colorbar(image, ax=ax, label="Magnitude of mean IQ shift (a.u.)")

@@ -30,11 +30,6 @@ from zcu_tools.utils.process import SmoothingOptions, SmoothMethod, smooth_signa
 
 from zcu_lab.v2.support import live_heatmap
 
-_TITLE = "Bath reset cavity sweep"
-_XLABEL = "Cavity drive RF frequency (MHz)"
-_YLABEL = "Cavity drive gain (a.u.)"
-_COLOR_LABEL = "Opposite-phase IQ contrast (a.u.²)"
-
 
 @dataclass(frozen=True)
 class FreqGainResult(BaseResult):
@@ -204,9 +199,13 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
         # 2. Display opposite-phase contrast while retaining all four complex IQ planes.
         plots = context.plots
         fig, ax = plots.subplots(num="measurement")
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Cavity drive RF frequency (MHz)",
+            ylabel="Cavity drive gain (a.u.)",
+            title="Bath reset cavity sweep",
+        )
         viewer = live_heatmap(ax)
-        fig.colorbar(ax.images[0], ax=ax, label=_COLOR_LABEL)
+        fig.colorbar(ax.images[0], ax=ax, label="Opposite-phase IQ contrast (a.u.²)")
         ax.grid(False)
 
         @plots.on_plot_thread
@@ -285,7 +284,7 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
 
         viewer = live_heatmap(ax)
         (image,) = viewer.set(freqs, gains, bathreset_signal2real(signals).T)
-        fig.colorbar(image, ax=ax, label=_COLOR_LABEL)
+        fig.colorbar(image, ax=ax, label="Opposite-phase IQ contrast (a.u.²)")
         ax.grid(False)
         ax.scatter(
             freq_opt,
@@ -296,7 +295,11 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
             marker="*",
             label=f"Selected cavity drive = {freq_opt:.3f} MHz, {gain_opt:.4g} a.u.",
         )
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Cavity drive RF frequency (MHz)",
+            ylabel="Cavity drive gain (a.u.)",
+            title="Bath reset cavity sweep",
+        )
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16))
         fig.tight_layout()
 

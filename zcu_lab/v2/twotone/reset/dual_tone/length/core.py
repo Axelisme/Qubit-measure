@@ -135,11 +135,6 @@ class LengthCfg(ConfigBase):
     ]
 
 
-_XLABEL = "Tone 1 pulse duration (µs)"
-_YLABEL = "Mean IQ on principal axis (a.u.)"
-_TITLE = "Dual-tone reset"
-
-
 class LengthExp(Experiment[LengthResult, LengthCfg]):
     RUN_SPEC: ClassVar[RunSpec[LengthResult, LengthCfg]] = RunSpec(
         tag="twotone/reset/dual_tone/length",
@@ -193,7 +188,11 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         # 2. Retain complex IQ while displaying its common-axis projection.
         plots = context.plots
         fig, ax = plots.subplots(num="measurement")
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Tone 1 pulse duration (µs)",
+            ylabel="Mean IQ on principal axis (a.u.)",
+            title="Dual-tone reset",
+        )
         viewer = live_errorbar(ax)
 
         @plots.on_plot_thread
@@ -266,5 +265,9 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                 direction=principal_iq_direction(signals),
             )
             ax.errorbar(lens, real_signals, yerr=sem, fmt=".-", markersize=5)
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Tone 1 pulse duration (µs)",
+            ylabel="Mean IQ on principal axis (a.u.)",
+            title="Dual-tone reset",
+        )
         fig.tight_layout()

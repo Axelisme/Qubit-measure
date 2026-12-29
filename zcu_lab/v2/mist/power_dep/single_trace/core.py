@@ -41,10 +41,6 @@ from zcu_lab.v2.support.iq_mean import mean_iq
 
 logger = logging.getLogger(__name__)
 
-_TITLE = "MIST probe-gain trace"
-_GAIN_LABEL = "Probe gain (a.u.)"
-_IQ_LABEL = "Mean IQ displacement (a.u.)"
-
 
 class PowerDepStats(ProductSums):
     """Second-order sums of the final offset-corrected IQ readout."""
@@ -280,8 +276,8 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
         )
 
         fig, ax = context.plots.subplots(num="measurement")
-        fig.suptitle(_TITLE)
-        ax.set(xlabel=_GAIN_LABEL, ylabel=_IQ_LABEL)
+        fig.suptitle("MIST probe-gain trace")
+        ax.set(xlabel="Probe gain (a.u.)", ylabel="Mean IQ displacement (a.u.)")
         ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
         viewer = live_errorbar(ax)
         # 2. Reset and initialize before each gain-swept probe and readout.
@@ -359,15 +355,15 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
         # 2. Use photon number only when a gain-squared calibration is supplied.
         if ac_coeff is None:
             xs = gains
-            xlabel = _GAIN_LABEL
+            xlabel = "Probe gain (a.u.)"
         else:
             xs = ac_coeff * gains**2
             xlabel = "Mean photon number"
 
         # 3. Connect the measured points and show uncertainty when moments are available.
         fig, ax = plots.subplots(num="fit", figsize=config.figsize)
-        fig.suptitle(_TITLE)
-        ax.set(xlabel=xlabel, ylabel=_IQ_LABEL)
+        fig.suptitle("MIST probe-gain trace")
+        ax.set(xlabel=xlabel, ylabel="Mean IQ displacement (a.u.)")
         ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
         ax.plot(xs, displacement, ".-")
         if result.stats is not None:

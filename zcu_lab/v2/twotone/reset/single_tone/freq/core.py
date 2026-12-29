@@ -36,10 +36,6 @@ from zcu_tools.utils.process import rotate2real
 
 from zcu_lab.v2.support import live_line
 
-_TITLE = "Single-tone reset resonance"
-_XLABEL = "Reset drive RF frequency (MHz)"
-_YLABEL = "Mean IQ on principal axis (a.u.)"
-
 
 @dataclass(frozen=True)
 class FreqResult(BaseResult):
@@ -160,7 +156,11 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         # 2. Retain complex IQ and display its projection along the response axis.
         plots = context.plots
         fig, ax = plots.subplots(num="measurement")
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Reset drive RF frequency (MHz)",
+            ylabel="Mean IQ on principal axis (a.u.)",
+            title="Single-tone reset resonance",
+        )
         viewer = live_line(ax)
         ax.lines[0].set(marker=".", markersize=5)
 
@@ -232,7 +232,11 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             ls="--",
             label=f"Reset RF = {freq:.3f} ± {freq_err:.2g} MHz\nFWHM = {fwhm:.3g} ± {fwhm_err:.2g} MHz",
         )
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Reset drive RF frequency (MHz)",
+            ylabel="Mean IQ on principal axis (a.u.)",
+            title="Single-tone reset resonance",
+        )
         ax.legend(loc="upper right", ncols=2)
 
         fig.tight_layout()

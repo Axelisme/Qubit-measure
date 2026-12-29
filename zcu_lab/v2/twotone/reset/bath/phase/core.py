@@ -140,11 +140,6 @@ class PhaseCfg(ConfigBase):
     ]
 
 
-_XLABEL = "Tomography π/2 phase (deg)"
-_YLABEL = "Mean IQ on principal axis (a.u.)"
-_TITLE = "Bath reset phase"
-
-
 class PhaseExp(Experiment[PhaseResult, PhaseCfg]):
     RUN_SPEC: ClassVar[RunSpec[PhaseResult, PhaseCfg]] = RunSpec(
         tag="twotone/reset/bath/phase",
@@ -188,7 +183,11 @@ class PhaseExp(Experiment[PhaseResult, PhaseCfg]):
         # 2. Display the phase fringe without discarding the complex IQ response.
         plots = context.plots
         fig, ax = plots.subplots(num="measurement")
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Tomography π/2 phase (deg)",
+            ylabel="Mean IQ on principal axis (a.u.)",
+            title="Bath reset phase",
+        )
         viewer = live_errorbar(ax)
 
         @plots.on_plot_thread
@@ -291,7 +290,11 @@ class PhaseExp(Experiment[PhaseResult, PhaseCfg]):
             linestyle="--",
             label=f"Minimum = {min_phase:.2f} ± {phase_error:.2g} deg",
         )
-        ax.set(xlabel=_XLABEL, ylabel=_YLABEL, title=_TITLE)
+        ax.set(
+            xlabel="Tomography π/2 phase (deg)",
+            ylabel="Mean IQ on principal axis (a.u.)",
+            title="Bath reset phase",
+        )
         ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncols=2)
 
         fig.tight_layout()

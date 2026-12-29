@@ -246,7 +246,6 @@ _BRANCH_MARKERS = ("o", "^")
 _BRANCH_FILLS = ("white", "#d64b0b")  # Open circles stay visible under triangles.
 _DIFFERENCE_COLOR = "#037c70"
 _DIFFERENCE_FIT_COLOR = "#064750"
-_CAP_SIZE = 2.2
 
 
 def _draw_title(fig: Figure) -> None:
@@ -352,12 +351,12 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
         spectator_name = "Qubit2" if config.target == "qubit1" else "Qubit1"
         fringes = [
             live_errorbar(
-                top, label=f"{spectator_name}: {name}", capsize=_CAP_SIZE, marker=marker
+                top, label=f"{spectator_name}: {name}", capsize=2.2, marker=marker
             )
             for name, marker in zip(_BRANCH_NAMES, _BRANCH_MARKERS, strict=True)
         ]
         top.get_lines()[0].set_markerfacecolor(_BRANCH_FILLS[0])
-        difference = live_errorbar(bottom, capsize=_CAP_SIZE)
+        difference = live_errorbar(bottom, capsize=2.2)
         fig.legend(loc="upper right", ncols=2, fontsize=14, frameon=False)
         fig.show()
 
@@ -456,7 +455,7 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
                 markersize=5.5,
                 markerfacecolor=_BRANCH_FILLS[branch],
                 linestyle="none" if fitted else "-",
-                capsize=_CAP_SIZE,
+                capsize=2.2,
             )
             if fitted:
                 top.plot(fit.curve_delays, fit.curve, color=color, linewidth=2)
@@ -470,7 +469,7 @@ class IdleZZExp(Experiment[IdleZZResult, IdleZZCfg]):
             markersize=4.5,
             linestyle="none" if both_fitted else "-",
             label="ΔC data",
-            capsize=_CAP_SIZE,
+            capsize=2.2,
         )
         if isinstance(idle, BranchFit) and isinstance(flipped, BranchFit):
             bottom.plot(
