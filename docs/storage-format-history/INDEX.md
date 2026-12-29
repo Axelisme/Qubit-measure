@@ -8,6 +8,8 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-30 | `922ce6d40` | [固定座標與純索引不再另存](2026-12-30-native-fixed-dimensions.md#固定座標不再另存) | `attrs.labels.Prepared State`、`attrs.labels.Pi2 Phase`、`attrs.labels.Gate Pair Index`、`Shot Index` | 有舊座標的 4.0 開發檔仍可讀，只核對長度。要確認順序，看檔案裡的座標。 |
+| 2026-12-30 | `1afd52a4d` | [讀出鏈欄名改存為屬性](2026-12-30-native-fixed-dimensions.md#讀出鏈欄名改存為屬性) | `attrs.labels.Statistic`、`Statistic labels` | 有 `Statistic labels` 的開發檔只核對欄數。分欄存座標或確認點的 Auto 檔用原版本讀取。 |
 | 2026-12-30 | `8b92a2d37` | [Native 4 固定維度的長度與標籤](2026-12-30-native-fixed-dimensions.md) | `attrs.labels.Projection`、`attrs.labels.Prepared State`、`attrs.labels.Parameter` | 缺固定標籤仍驗長度，不必轉檔。已有標籤但內容或順序不符時拒讀。 |
 | 2026-12-29 | `72355301a` | [讀出鏈 Auto 的確認點改存向量](2026-12-29-native-chain-tune.md#auto-的搜尋點與確認點) | `readout_tune_auto`、`confirm_point`、`confirm_sums` | 確認點分存為 `confirm_freq`、`confirm_gain` 和 `confirm_length` 的開發版舊檔用原版本讀取。 |
 | 2026-12-29 | `fa1fcef09` | [讀出鏈 Auto 的搜尋座標合為一份矩陣](2026-12-29-native-chain-tune.md#auto-的搜尋點與確認點) | `readout_tune_auto`、`points`、`(MHz, a.u., us)` | 分存為 `point_freq`、`point_gain` 和 `point_length` 的開發版舊檔用原版本讀取。 |
