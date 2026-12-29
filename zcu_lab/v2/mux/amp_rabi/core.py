@@ -345,7 +345,6 @@ class MuxAmpRabiExp(Experiment[MuxAmpRabiResult, MuxAmpRabiCfg]):
         MuxAmpRabiResult,
         MuxAmpRabiCfg,
         tag="mux/rabi/amp",
-        coordinate_label="Pulse gain",
         unit="",
     )
 

@@ -12,15 +12,12 @@ from zcu_tools.datafile import Container
 from zcu_tools.experiment import (
     AxesSpec,
     Axis,
-    Experiment,
     GroupedAxesSpec,
-    RunSpec,
     VariableAxisSpec,
     VariableZSpec,
     ZSpec,
     load_run,
 )
-from zcu_tools.experiment.base import persistence_spec
 from zcu_tools.experiment.metadata import CfgSnapshot, validate_cfg_snapshot
 
 from migrations.legacy_labber import LegacyAxisSchema, LegacyVariableSchema
@@ -91,44 +88,22 @@ def _legacy_schemas(
     return (_legacy_schema(spec.data_variable, spec.axes, spec.z),)
 
 
-def historical_axes(
-    core: type[Experiment[ResultT, CfgT]],
-) -> AxesSpec[ResultT, CfgT] | GroupedAxesSpec[ResultT, CfgT]:
-    """Return the declared major-3 layout or raise if the core has no such reader."""
-    spec = persistence_spec(core)
-    axes = spec.native_v3 if isinstance(spec, RunSpec) else spec
-    if axes is None:
-        raise ValueError(
-            f"{core.__name__} has no historical Native major-3 declaration"
-        )
-    return axes
-
-
 def declare_migration_experiment(
-    spec: type[Experiment[ResultT, CfgT]]
-    | AxesSpec[ResultT, CfgT]
-    | GroupedAxesSpec[ResultT, CfgT]
-    | None,
+    spec: AxesSpec[ResultT, CfgT] | GroupedAxesSpec[ResultT, CfgT],
     *,
     source_tag: str | None = None,
     schemas: tuple[LegacyVariableSchema, ...] | None = None,
     project_payload: Callable[[Container], Container] | None = None,
 ) -> MigrationExperiment:
-    """Bind the current native spec to its explicit historical migration identity.
+    """Bind an offline Native 3 declaration to its historical input identity.
 
-    Supply an experiment class with a major-3 declaration or an explicit
-    offline axis spec for the native cfg and file validators. None or a core
-    without such a declaration raises ValueError.
+    The declaration supplies the typed file and cfg validators.
     source_tag defaults to the native tag. Pass schemas to retain an exact
     historical Labber disk declaration. An empty tuple raises ValueError.
     None derives the schemas from all native variables. No files are read
     until a validator is called. project_payload optionally maps validated
     historical data to the native payload before publication.
     """
-    if isinstance(spec, type):
-        spec = historical_axes(spec)
-    if spec is None:
-        raise ValueError("Missing native experiment declaration")
     if schemas is not None and not schemas:
         raise ValueError("schemas must declare at least one legacy log")
 

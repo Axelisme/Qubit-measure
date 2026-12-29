@@ -131,7 +131,7 @@ The adapter below owns component proposals using the captured binding.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Annotated, ClassVar, Literal, Self
 
 import numpy as np
@@ -150,17 +150,12 @@ from zcu_tools.analysis.fitting import (
     fit_dual_decay,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable, Variable
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -190,14 +185,12 @@ from zcu_tools.program.v2.read_axes import IQStats
 
 from zcu_lab.v2.mux._moments import (
     MuxIQStats,
-    iq_moments_variable,
     project_iq,
-    restore_iq_moments,
     validate_iq_moments,
 )
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.acquire import mux_mean_snr_checker
-from zcu_lab.v2.support.iq_mean import average_without_sums, mean_iq
+from zcu_lab.v2.support.iq_mean import mean_iq
 from zcu_lab.v2.support.mux import MuxFitFailure
 from zcu_lab.v2.support.mux_sweep_cfg import MuxDriveToneCfg, validate_mux_tones
 
@@ -565,33 +558,12 @@ def fit_and_plot_t1(
     return tuple(outcomes)
 
 
-_T1_AXES = (
-    VariableAxisSpec(label="Delay", unit="s", field_name="times", scale=1e-6),
-    VariableAxisSpec(label="Tone", unit="", field_name="tone_indices", dtype=np.int64),
-)
-
-
-def _restore_t1(data: GroupedLoadData[MuxT1Cfg]) -> MuxT1Result:
-    mean = data.variable("data")
-    times, indices = mean.axes
-    moments = restore_iq_moments(data.variables.get(DataVariable("iq_moments")), mean)
-    return MuxT1Result(
-        times,
-        indices,
-        average=average_without_sums(moments, mean.z),
-        stats=None if moments is None else MuxIQStats(moments),
-    )
-
-
-_T1_SIGNAL = VariableSpec(
-    "data",
-    _T1_AXES,
-    VariableZSpec("signals", label="Signal", unit="a.u.", dtype=np.complex128),
-)
-
-
 def _labber_t1(result: MuxT1Result) -> dict[str, Variable]:
-    return {"data": _T1_SIGNAL.variable_from_result(result, context="mux/t1")}
+    axes = (
+        Axis("Tone", "", result.tone_indices),
+        Axis("Delay", "s", result.times * 1e-6),
+    )
+    return {"data": Variable(result.signals, axes, "a.u.")}
 
 
 class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
@@ -608,18 +580,6 @@ class MuxT1Exp(Experiment[MuxT1Result, MuxT1Cfg]):
         cfg_type=MuxT1Cfg,
         cfg_schema_version="5.0",
         labber_builder=_labber_t1,
-        native_v3=GroupedAxesSpec(
-            variables=(
-                replace(_T1_SIGNAL, z=replace(_T1_SIGNAL.z, field_name="average")),
-                iq_moments_variable(_T1_AXES),
-            ),
-            result_type=MuxT1Result,
-            cfg_type=MuxT1Cfg,
-            cfg_schema_version="5.0",
-            tag="mux/t1",
-            result_builder=_restore_t1,
-            labber_variables=("data",),
-        ),
     )
 
     Options: ClassVar[type[T1AnalyzeOptions]] = T1AnalyzeOptions

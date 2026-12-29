@@ -4,12 +4,12 @@ from functools import partial
 
 import numpy as np
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.experiment import AxesSpec, Axis, Experiment, GroupedAxesSpec, ZSpec
+from zcu_tools.experiment import AxesSpec, Axis, ZSpec
 
-from migrations import iq_native
+from migrations import iq_native, mux_native
 from migrations.amp_rabi_native import AMP_RABI_V3
 from migrations.counts_native import AC_STARK, PAIR_EXPERIMENTS, SINGLESHOT_COUNTS
-from migrations.experiment_declaration import MigrationExperiment, historical_axes
+from migrations.experiment_declaration import MigrationExperiment
 from migrations.experiment_declaration import (
     declare_migration_experiment as _declaration,
 )
@@ -37,14 +37,8 @@ from zcu_lab.v2.jpa.power import core as jpa_power
 from zcu_lab.v2.lookback import core as lookback
 from zcu_lab.v2.mist.flux_dep import core as mist_flux_dep
 from zcu_lab.v2.mist.power_dep.drive_freq import core as mist_power_dep_drive_freq
-from zcu_lab.v2.mux.amp_rabi import core as mux_amp_rabi
-from zcu_lab.v2.mux.len_rabi import core as mux_len_rabi
 from zcu_lab.v2.mux.onetone import core as mux_onetone
 from zcu_lab.v2.mux.singleshot_ge import core as mux_singleshot_ge
-from zcu_lab.v2.mux.t1 import core as mux_t1
-from zcu_lab.v2.mux.t2echo import core as mux_t2echo
-from zcu_lab.v2.mux.t2ramsey import core as mux_t2ramsey
-from zcu_lab.v2.mux.twotone_spectrum import core as mux_twotone_spectrum
 from zcu_lab.v2.onetone.flux_dep import core as onetone_flux_dep
 from zcu_lab.v2.onetone.power_dep import core as onetone_power_dep
 from zcu_lab.v2.singleshot.amp_rabi import core as singleshot_amp_rabi
@@ -132,13 +126,6 @@ def _single[R, C: ConfigBase](
 # Explicit core declarations, including notebook-only experiments. No discovery,
 # import of GUI definitions, mutable registry or kind registration occurs here.
 # Changes to this declaration surface also bump the concrete mapping revisions.
-def _grouped[R, C: ConfigBase](core: type[Experiment[R, C]]) -> GroupedAxesSpec[R, C]:
-    axes = historical_axes(core)
-    if not isinstance(axes, GroupedAxesSpec):
-        raise ValueError(f"{core.__name__} requires grouped historical variables")
-    return axes
-
-
 MIGRATION_EXPERIMENTS = (
     _single(
         "fastflux/distortion/acc_phase",
@@ -257,9 +244,9 @@ MIGRATION_EXPERIMENTS = (
         iq_native.MIST_GAIN,
         schemas=_MIST_GAIN_SCHEMA,
     ),
-    _declaration(mux_amp_rabi.MuxAmpRabiExp),
-    _declaration(mux_twotone_spectrum.MuxFreqExp, source_tag="mux/freq"),
-    _declaration(mux_len_rabi.MuxLenRabiExp),
+    _declaration(mux_native.AMP_RABI),
+    _declaration(mux_native.SPECTRUM, source_tag="mux/freq"),
+    _declaration(mux_native.LEN_RABI),
     _single(
         "mux/onetone",
         mux_onetone.MuxOnetoneCfg,
@@ -277,22 +264,18 @@ MIGRATION_EXPERIMENTS = (
         Axis(values=(0, 1), label="Probe On", unit="", dtype=np.int64),
         Axis("tone_indices", "Tone", "", dtype=np.int64),
     ),
-    _declaration(mux_t1.MuxT1Exp),
+    _declaration(mux_native.T1),
     _declaration(
-        mux_t2echo.MuxT2EchoExp,
+        mux_native.ECHO,
         source_tag="mux/time_domain/t2echo",
         schemas=MUX_COHERENCE_SCHEMA,
-        project_payload=partial(
-            project_mux_coherence, spec=_grouped(mux_t2echo.MuxT2EchoExp)
-        ),
+        project_payload=partial(project_mux_coherence, spec=mux_native.ECHO),
     ),
     _declaration(
-        mux_t2ramsey.MuxT2RamseyExp,
+        mux_native.RAMSEY,
         source_tag="mux/time_domain/t2ramsey",
         schemas=MUX_COHERENCE_SCHEMA,
-        project_payload=partial(
-            project_mux_coherence, spec=_grouped(mux_t2ramsey.MuxT2RamseyExp)
-        ),
+        project_payload=partial(project_mux_coherence, spec=mux_native.RAMSEY),
     ),
     _single(
         "onetone/flux_dep",

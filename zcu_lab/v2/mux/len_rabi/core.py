@@ -386,7 +386,6 @@ class MuxLenRabiExp(Experiment[MuxLenRabiResult, MuxLenRabiCfg]):
         MuxLenRabiResult,
         MuxLenRabiCfg,
         tag="mux/rabi/len",
-        coordinate_label="Pulse length",
         unit="s",
     )
 
