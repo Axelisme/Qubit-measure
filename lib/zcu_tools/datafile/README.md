@@ -44,7 +44,7 @@ from zcu_tools.datafile import Container, ContainerAttrs, DataArray, read_doc, r
 container = Container(
     vars={
         "Time": DataArray([0.0, 1e-6], unit="s"),
-        "Offset": DataArray(0.0, dims=(), unit="Hz"),
+        "Offset": DataArray(0.0, unit="Hz"),
     },
     docs={"metadata": {"description": "Synthetic data"}},
     groups={},
@@ -60,7 +60,7 @@ with TemporaryDirectory() as directory:
 
 ### 陣列、維度與單位
 
-- 每份資料是 `/vars/<name>` dataset。`dims` 是 UTF-8 字串向量，順序和 NumPy 維度一致；`unit` 是 UTF-8 純量，無單位用空字串。`DataArray(..., dims=None)` 省略一維資料的維度名，保存時寫成 `(key,)`。純量的形狀是 `()`，須明寫 `dims=()`，盤上的 `dims` 是長度 0 的向量。
+- 每份資料是 `/vars/<name>` dataset。`dims` 是 UTF-8 字串向量，順序和 NumPy 維度一致；`unit` 是 UTF-8 純量，無單位用空字串。`DataArray` 省略 `dims` 時，Python 純量沒有維度，陣列和序列用容器的 key 作為唯一維度。純量在檔案中的形狀是 `()`，`dims` 是長度 0 的向量。
 - 同名維度的長度必須相同，包括同一個陣列中重複出現的名稱。維度不必有同名 dataset。座標可有多個維度，也不必由其他陣列引用。容器只核對長度，不從值或形狀猜測座標關係，也不換算單位。
 - `DataArray.values` 一律是 ndarray。Python `bool`、`int`、`float`、`complex`、`str` 純量及同質一維 list／tuple 分別用 bool、int64、float64、complex128 或 Unicode。空 list／tuple 預設用 float64；要指定 dtype，傳 ndarray。數值 ndarray 保留 dtype，字串存為 UTF-8，讀回為 Unicode ndarray。拒絕 `object`、structured dtype、datetime 和其他特殊 dtype。
 

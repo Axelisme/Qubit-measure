@@ -54,9 +54,7 @@ class ReadoutChainT2EchoResult(ChainTimeResult):
         NDArray[np.int64], DataMeta("pair_counts", dims=("Time",), unit="count")
     ]
     """Number of adjacent pairs of blocks contributing to the across-block terms."""
-    true_activate_detune: Annotated[
-        float | None, DataMeta("Actual detune", dims=(), unit="MHz")
-    ]
+    true_activate_detune: Annotated[float | None, DataMeta("Actual detune", unit="MHz")]
     """Actual phase-ramp frequency in MHz after hardware rounding, or None if unknown."""
 
 

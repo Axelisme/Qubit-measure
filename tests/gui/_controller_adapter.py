@@ -28,7 +28,7 @@ class RecordingCfg(ConfigBase):
 
 @dataclass
 class RecordingResult(BaseResult):
-    value: Annotated[float, DataMeta("value", dims=())] = 0.0
+    value: Annotated[float, DataMeta("value")] = 0.0
 
 
 def RecordingAdapter_make_form(ctx: FormContext) -> Form[RecordingCfg]:

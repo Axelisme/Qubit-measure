@@ -36,15 +36,13 @@ def test_result_uses_storage_units_and_reconstructs_memory_types() -> None:
         frequencies: Annotated[
             NDArray[np.float32], experiment.DataMeta("Frequency", unit="MHz")
         ]
-        detune: Annotated[
-            float | None, experiment.DataMeta("Detune", dims=(), unit="MHz")
-        ]
+        detune: Annotated[float | None, experiment.DataMeta("Detune", unit="MHz")]
         time: Annotated[
-            float, experiment.DataMeta("Time", dims=(), unit="us", storage_unit="us")
+            float, experiment.DataMeta("Time", unit="us", storage_unit="us")
         ]
         labels: Annotated[tuple[str, ...], experiment.DataMeta("Labels")]
         samples: Annotated[list[int], experiment.DataMeta("Samples")]
-        missing: Annotated[float | None, experiment.DataMeta("Missing", dims=())] = 7.0
+        missing: Annotated[float | None, experiment.DataMeta("Missing")] = 7.0
 
     result = Result(
         np.array([1.25, np.nan], dtype=np.float32), 0.0, 2.0, ("e", "g"), [], None
@@ -53,9 +51,13 @@ def test_result_uses_storage_units_and_reconstructs_memory_types() -> None:
     assert arrays["Frequency"].unit == "Hz"
     assert arrays["Frequency"].values.dtype == np.float32
     assert_allclose(arrays["Frequency"].values.astype(np.float32), [1250000.0, np.nan])
+    assert arrays["Detune"].dims == ()
     assert arrays["Detune"].values.shape == ()
     assert arrays["Detune"].values.item() == 0.0
+    assert arrays["Time"].dims == ()
     assert arrays["Time"].unit == "us"
+    assert arrays["Labels"].dims == ("Labels",)
+    assert arrays["Samples"].dims == ("Samples",)
     assert arrays["Samples"].values.dtype == np.int64
     assert "Missing" not in arrays
     restored = Result.load(arrays)

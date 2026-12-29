@@ -91,8 +91,15 @@ class _ArrayField:
     dtype: np.dtype[np.generic]
     optional: bool
 
+    def _dims(self, meta: DataMeta) -> tuple[str, ...]:
+        if self.container is np.ndarray or self.element is not None:
+            return logical_dims(meta)
+        if meta.dims:
+            raise ValueError("a scalar field cannot have named dimensions")
+        return ()
+
     def encode(self, value: object, meta: DataMeta) -> dict[str, DataArray]:
-        dims = logical_dims(meta)
+        dims = self._dims(meta)
         if self.container is np.ndarray:
             if not isinstance(value, np.ndarray):
                 raise ValueError("expected ndarray")
@@ -114,8 +121,6 @@ class _ArrayField:
         self, value: object, dims: tuple[str, ...]
     ) -> NDArray[np.generic]:
         if self.element is None:
-            if dims:
-                raise ValueError("a scalar field requires dims=()")
             _check_scalar(value, self.container)
         else:
             if len(dims) != 1 or not isinstance(value, self.container):
@@ -128,7 +133,7 @@ class _ArrayField:
         return np.asarray(value, dtype=self.dtype)
 
     def decode(self, data: Mapping[str, DataArray], meta: DataMeta) -> object:
-        dims = logical_dims(meta)
+        dims = self._dims(meta)
         dtype = np.dtype(np.str_) if self.dtype.kind == "S" else self.dtype
         values = read_array(
             data, meta.name, dims=dims, unit=storage_unit(meta), dtype=dtype

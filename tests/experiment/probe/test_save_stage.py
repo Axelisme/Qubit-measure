@@ -188,7 +188,7 @@ class _ScalarResult(BaseResult):
     """A signal with a nullable scalar estimate in MHz."""
 
     coordinate: Annotated[NDArray[np.float64], DataMeta("coordinate", unit="s")]
-    estimate: Annotated[float | None, DataMeta("estimate", dims=(), unit="MHz")]
+    estimate: Annotated[float | None, DataMeta("estimate", unit="MHz")]
     signal: Annotated[
         NDArray[np.complex128], DataMeta("signal", dims=("coordinate",), unit="V")
     ]

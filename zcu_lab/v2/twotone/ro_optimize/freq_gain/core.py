@@ -61,7 +61,7 @@ class FreqGainResult(BaseResult):
         ReadoutStats | None,
         DataMeta("IQ sums", dims=("Prepared State", "Frequency", "Gain")),
     ] = None
-    skew_penalty: Annotated[float | None, DataMeta("Skew penalty", dims=())] = None
+    skew_penalty: Annotated[float | None, DataMeta("Skew penalty")] = None
 
     def __post_init__(self) -> None:
         check_score_source(self.stats, self.saved_scores, self.skew_penalty, ge_axis=0)

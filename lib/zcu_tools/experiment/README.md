@@ -45,7 +45,7 @@ data = result.save()  # Frequency is a DataArray in Hz.
 restored = SweepResult.load(data)  # frequencies is again in MHz.
 ```
 
-[`DataMeta`](data_meta.py) 的 `name` 是 `DataArray` 的 key。`dims` 按 NumPy 順序，省略等於 `(name,)`，純量明寫 `dims=()`。`unit` 是記憶體單位；預設 `MHz` 存 `Hz`，`us` 存 `s`，其他單位不換算。用 `storage_unit` 明示保留原單位；白名單外的換算不接受。數值 ndarray 保留 dtype。單位換算發生溢位或下溢時拋出 `ValueError`。Python `bool`、`int`、`float`、`complex`、`str` 與其同質一維 list 或 tuple 依註記還原。`None` 省略選填陣列，`NaN` 保留陣列內的缺測位置。缺少必填陣列或存在不相容的陣列都會報錯。
+[`DataMeta`](data_meta.py) 的 `name` 是 `DataArray` 的 key。純量和以自己為軸的一維陣列都省略 `dims`。`BaseResult` 按宣告型別把純量存成零維，陣列和序列的預設維度是 `(name,)`。共用別的軸或有多個維度時，按 NumPy 順序列出 `dims`。`unit` 是記憶體單位；預設 `MHz` 存 `Hz`，`us` 存 `s`，其他單位不換算。用 `storage_unit` 明示保留原單位；白名單外的換算不接受。數值 ndarray 保留 dtype。單位換算發生溢位或下溢時拋出 `ValueError`。Python `bool`、`int`、`float`、`complex`、`str` 與其同質一維 list 或 tuple 依註記還原。`None` 省略選填陣列，`NaN` 保留陣列內的缺測位置。缺少必填陣列或存在不相容的陣列都會報錯。
 
 具體的 [`ProductSums`](../program/README.md#具名統計) 子類別可直接作為欄位型別。`DataMeta.dims` 列掃描、批次和分類維度，不含 IQ 特徵。`<name>.Moment` 保存 IQ 欄序；只有相同欄序才能共用維度。同欄位若有另一種 IQ 階數，使用 `<name>.Moment.<order>`。`<name>.<class dim>` 保存當次類別順序；其 `.Confusion matrix` 若存在，以真實類別為列，以判讀類別為欄。Load 核對陣列契約，不用 `readouts`、`reduction` 或 `axis_roles` 說明重排資料。
 

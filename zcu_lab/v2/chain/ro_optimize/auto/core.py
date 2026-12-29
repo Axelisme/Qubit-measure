@@ -62,13 +62,9 @@ from zcu_lab.v2.support.readout_tuning import (
 class _ConfirmationCoordinates(BaseResult):
     """Store the optional endpoint vector as three scalars with separate units."""
 
-    confirm_freq: Annotated[float | None, DataMeta("confirm_freq", dims=(), unit="MHz")]
-    confirm_gain: Annotated[
-        float | None, DataMeta("confirm_gain", dims=(), unit="a.u.")
-    ]
-    confirm_length: Annotated[
-        float | None, DataMeta("confirm_length", dims=(), unit="us")
-    ]
+    confirm_freq: Annotated[float | None, DataMeta("confirm_freq", unit="MHz")]
+    confirm_gain: Annotated[float | None, DataMeta("confirm_gain", unit="a.u.")]
+    confirm_length: Annotated[float | None, DataMeta("confirm_length", unit="us")]
 
 
 @dataclass(frozen=True)

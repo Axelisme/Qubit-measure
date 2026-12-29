@@ -31,7 +31,7 @@ def test_named_spectrum_retains_real_coordinates_and_metadata(tmp_path: Path) ->
                 "signals": DataArray(
                     np.eye(2, dtype=complex), dims=("Current", "Frequency"), unit="V"
                 ),
-                "note": DataArray("offline", dims=()),
+                "note": DataArray("offline"),
             },
             docs={"metadata": {"experiment": "test/scan"}},
             groups={},

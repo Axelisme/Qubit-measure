@@ -58,7 +58,7 @@ class T2RamseyResult(LifetimeTrace):
     """Time trace and realized phase-ramp frequency in MHz, or None if unknown."""
 
     true_activate_detune: Annotated[
-        float | None, DataMeta("Actual detune", dims=(), unit="MHz")
+        float | None, DataMeta("Actual detune", unit="MHz")
     ] = None
 
 

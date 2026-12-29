@@ -104,7 +104,7 @@ def test_empty_namespaces_and_scalar(tmp_path: Path, namespace: str) -> None:
     assert getattr(datafile.load(path), namespace) == {}
     datafile.save(
         path,
-        replace(_container(), vars={"scalar": datafile.DataArray(3, dims=())}),
+        replace(_container(), vars={"scalar": datafile.DataArray(3)}),
         replace=True,
     )
     assert datafile.load(path).vars["scalar"].values == 3
@@ -118,7 +118,7 @@ def test_invalid_names_fail_before_publication(
     path = tmp_path / "invalid.h5"
     container = _container()
     if namespace == "vars":
-        container = replace(container, vars={name: datafile.DataArray(1, dims=())})
+        container = replace(container, vars={name: datafile.DataArray(1)})
     elif namespace == "docs":
         container = replace(container, docs={name: {}})
     else:

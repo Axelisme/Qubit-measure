@@ -43,11 +43,11 @@ def test_data_array_normalizes_values_without_losing_type(
     values: datafile.ArrayValues,
     expected: NDArray[np.generic],
 ) -> None:
-    dims = () if expected.ndim == 0 else ("Point",)
-    data = datafile.DataArray(values, dims=dims)
+    data = datafile.DataArray(values)
     np.testing.assert_array_equal(data.values, expected)
     assert data.values.dtype == expected.dtype
-    assert data.dims == dims
+    expected_dims = () if expected.ndim == 0 else None
+    assert data.dims == expected_dims
 
 
 def test_native_v4_is_self_describing_without_the_optional_signal(
@@ -62,7 +62,7 @@ def test_native_v4_is_self_describing_without_the_optional_signal(
                 dims=("Tone", "Frequency point"),
                 unit="Hz",
             ),
-            "Detune": datafile.DataArray(0.0, dims=(), unit="Hz"),
+            "Detune": datafile.DataArray(0.0, unit="Hz"),
             "Confusion": datafile.DataArray(
                 np.array([[0.9, 0.1], [0.2, 0.8]]),
                 dims=("Tone", "Tone"),

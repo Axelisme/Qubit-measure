@@ -37,7 +37,7 @@ class LineCfg(ConfigBase):
 
 @dataclass
 class LineResult(BaseResult):
-    value: Annotated[float, DataMeta("value", dims=())] = 1.0
+    value: Annotated[float, DataMeta("value")] = 1.0
 
 
 def RecipeLines_make_form(ctx: FormContext) -> Form[LineCfg]:

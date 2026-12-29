@@ -35,8 +35,9 @@ class DataArray:
     Numeric ndarrays keep their dtype and are not copied. Byte-string ndarrays
     decode as UTF-8. Unsupported dtypes and mixed sequences raise ValueError.
 
-    dims=None defers the single dimension's name to the container key; scalars
-    use dims=(). Repeated names are allowed, but must have matching lengths.
+    With dims omitted, Python scalars have no axes. Arrays and sequences
+    default to one axis named by the container key. Repeated dimension names
+    are allowed, but must have matching lengths.
     unit is the unit of values (empty for unitless). attrs is a read-only copy
     of supplemental text, int64, float64, or boolean scalars or homogeneous 1D
     sequences, normalized to tuples. No nested values or nulls are allowed.
@@ -55,6 +56,8 @@ class DataArray:
         attrs: Mapping[str, AttrValue] | None = None,
     ) -> None:
         array = _array(values)
+        if dims is None and isinstance(values, ArrayScalar):
+            dims = ()
         validate_dims(array.shape, dims)
         _validate_text(unit, "unit")
         annotations = MappingProxyType({} if attrs is None else _normalize_attrs(attrs))

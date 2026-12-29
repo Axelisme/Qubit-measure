@@ -22,8 +22,9 @@ class DataMeta:
     """Declare a Result field's primary dataset without repeating its dtype.
 
     name is its key under /vars. dims lists dimensions in NumPy order;
-    None means (name,) and () denotes a scalar. For ProductSums, dims omits
-    the IQ feature axes but includes the trailing classification dimensions.
+    Omit dims for Python scalars (no axes) and vectors named by their key.
+    For ProductSums, dims omits the IQ feature axes but includes the trailing
+    classification dimensions.
     unit is the memory unit. storage_unit defaults to Hz for MHz and s for
     us, otherwise unit. Only those conversions and identity are supported.
     """
@@ -41,7 +42,7 @@ class DataMeta:
 
 
 def logical_dims(meta: DataMeta) -> tuple[str, ...]:
-    """Resolve omission to the declared dataset name."""
+    """Resolve an omitted dimension on an array or ProductSums to its key."""
     return (meta.name,) if meta.dims is None else meta.dims
 
 

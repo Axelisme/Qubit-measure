@@ -32,7 +32,7 @@ class ManualResult(experiment.BaseResult):
     rate_mhz: float
 
     def save(self) -> dict[str, DataArray]:
-        return {"Rate": DataArray(self.rate_mhz * 1e6, dims=(), unit="Hz")}
+        return {"Rate": DataArray(self.rate_mhz * 1e6, unit="Hz")}
 
     @classmethod
     def load(cls, data: Mapping[str, DataArray], /, **_custom_fields: object) -> Self:
@@ -165,7 +165,7 @@ def test_native_boundary_validates_manual_result_arrays_and_requires_cfg(
     stored = load(path)
     save(
         path,
-        replace(stored, vars={"Rate": DataArray(1.25, dims=(), unit="MHz")}),
+        replace(stored, vars={"Rate": DataArray(1.25, unit="MHz")}),
         replace=True,
     )
     with pytest.raises(ValueError, match="run.h5: /vars/Rate"):

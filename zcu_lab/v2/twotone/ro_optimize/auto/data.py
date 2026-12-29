@@ -185,14 +185,11 @@ class AutoOptResult(BaseResult):
         NDArray[np.float64],
         DataMeta("rounds", dims=("Completed iteration", "Search round record column")),
     ]
-    confirm_freq: Annotated[
-        float | None, DataMeta("confirm_freq", dims=(), unit="MHz")
-    ] = None
-    confirm_gain: Annotated[
-        float | None, DataMeta("confirm_gain", dims=(), unit="a.u.")
-    ] = None
+    confirm_freq: Annotated[float | None, DataMeta("confirm_freq", unit="MHz")] = None
+    confirm_gain: Annotated[float | None, DataMeta("confirm_gain", unit="a.u.")] = None
     confirm_length: Annotated[
-        float | None, DataMeta("confirm_length", dims=(), unit="us")
+        float | None,
+        DataMeta("confirm_length", unit="us"),
     ] = None
     confirm_stats: Annotated[
         ReadoutStats | None, DataMeta("Confirmation IQ sums", dims=("Prepared State",))

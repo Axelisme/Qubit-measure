@@ -85,7 +85,7 @@ def test_tab_factory_errors_surface_at_use_and_reset_keeps_live_form(
 
     @dataclass
     class FactoryResult(BaseResult):
-        value: Annotated[float, DataMeta("value", dims=())] = 0.0
+        value: Annotated[float, DataMeta("value")] = 0.0
 
     def FactoryAdapter_make_form(ctx: FormContext) -> Form[FactoryCfg]:
         del ctx

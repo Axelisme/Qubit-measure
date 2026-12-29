@@ -14,7 +14,7 @@ from zcu_tools.plotting.plots import Plots
 
 @dataclass
 class DummyResult(BaseResult):
-    value: Annotated[float, DataMeta("value", dims=())] = 0.0
+    value: Annotated[float, DataMeta("value")] = 0.0
 
 
 @dataclass
