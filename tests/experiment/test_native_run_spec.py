@@ -5,26 +5,22 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Annotated, ClassVar, Self, assert_type
 
+import h5py
 import numpy as np
 import pytest
 import zcu_tools.experiment as experiment
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
-    Container,
-    ContainerAttrs,
     DataArray,
     FormatError,
-    load,
     load_labber_data,
     load_v4,
-    save,
     save_v4,
 )
 from zcu_tools.experiment.native_persistence import restore_run
 
 from tests._native_support import native_metadata
-from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingCore
 
 
 class Cfg(ConfigBase):
@@ -100,8 +96,6 @@ def test_explicit_major_four_roundtrip_with_fully_custom_result(tmp_path: Path) 
     assert stored.vars["Rate"].values.item() == 1250000.0
     assert stored.docs["cfg"]["schema_version"] == "5.0"
     assert stored.docs["metadata"]["experiment"] == spec.tag
-    with pytest.raises(FormatError, match="expected major 3"):
-        load(path)
     restored, snapshot = experiment.load_run(path, spec=spec)
     assert_type(restored, experiment.RunRecord[Cfg, ManualResult])
     assert restored.cfg == Cfg(cycles=7)
@@ -143,60 +137,22 @@ def test_unavailable_historical_cfg_does_not_discard_result(tmp_path: Path) -> N
         )
 
 
-def test_restore_checks_header_before_selecting_the_run_layout(tmp_path: Path) -> None:
-    previous = SavingCore.AXES_SPEC
-    spec = replace(NamedSavingCore.RUN_SPEC, tag=previous.tag, native_v3=previous)
-    cfg = SavingCfg()
-    record = experiment.RunRecord(
-        cfg,
-        SavingCore().run(cfg, context=None),
-        native_metadata(spec.tag).model_dump(mode="json"),
-    )
+def test_restore_and_load_reject_an_unsupported_header_before_reading_arrays(
+    tmp_path: Path,
+) -> None:
+    spec = _spec()
     path = tmp_path / "scan.h5"
-    experiment.save_run(record, path, spec=spec)
+    experiment.save_run(_record(spec), path, spec=spec)
     named = load_v4(path)
     with pytest.raises(ValueError, match="format_version"):
         restore_run(
             replace(named, attrs=replace(named.attrs, format_version="3.0")), spec=spec
         )
 
-    experiment.save_run(record, path, spec=previous, replace=True)
-    attached = load(path)
-    view = replace(attached, attrs=replace(attached.attrs, format_version="4.0"))
-    with pytest.raises(ValueError, match="format_version"):
-        restore_run(view, spec=spec)
-    with pytest.raises(ValueError, match="format_version"):
-        restore_run(view, spec=previous)
-
-
-def test_declared_major_three_reader_preserves_history_but_new_saves_use_four(
-    tmp_path: Path,
-) -> None:
-    previous = SavingCore.AXES_SPEC
-    cfg = SavingCfg(gain=2.0)
-    record = experiment.RunRecord(
-        cfg,
-        SavingCore().run(cfg, context=None),
-        native_metadata(previous.tag).model_dump(mode="json"),
-    )
-    path = tmp_path / "old.h5"
-    experiment.save_run(record, path, spec=previous)
-    spec = replace(NamedSavingCore.RUN_SPEC, tag=previous.tag, native_v3=previous)
-    restored, _ = experiment.load_run(path, spec=spec)
-    assert restored.cfg == cfg
-    np.testing.assert_array_equal(restored.result.signal, record.result.signal)
-    new_path = tmp_path / "new.h5"
-    experiment.save_run(restored, new_path, spec=spec)
-    assert load_v4(new_path).vars["signal"].dims == ("frequency",)
-    with pytest.raises(ValueError, match="tag"):
-        replace(spec, tag="other")
-
-
-def test_native_run_format_is_selected_by_declaration(tmp_path: Path) -> None:
-    path = tmp_path / "old.h5"
-    save(path, Container({}, {}, {}, ContainerAttrs("3.0", "test", None, {})))
+    with h5py.File(path, "r+") as file:
+        file.attrs["format_version"] = "3.0"
     with pytest.raises(FormatError, match="expected major 4"):
-        experiment.load_run(path, spec=_spec())
+        experiment.load_run(path, spec=spec)
 
 
 def test_native_boundary_validates_manual_result_arrays_and_requires_cfg(

@@ -25,7 +25,6 @@ from zcu_tools.datafile import (
     encode_labber_comment,
     format_ext,
     load,
-    load_native,
     load_v4,
     read_doc,
     save,
@@ -381,13 +380,12 @@ def restore_trace(
             raise ValueError("Expected exactly one exported workflow trace")
         ((name, variable),) = variables.items()
     else:
-        axes = spec.native_v3 if isinstance(spec, RunSpec) else spec
-        if axes is None or not isinstance(stored, Container):
+        if isinstance(spec, RunSpec) or not isinstance(stored, Container):
             raise ValueError("Expected a major-3 trace declaration")
         name = (
-            str(axes.required_variables[0])
-            if isinstance(axes, GroupedAxesSpec)
-            else str(axes.data_variable)
+            str(spec.required_variables[0])
+            if isinstance(spec, GroupedAxesSpec)
+            else str(spec.data_variable)
         )
         variable = stored.vars[name]
     if not variable.axes or not variable.values.size:
@@ -502,16 +500,10 @@ def load_run_with_metadata(
     and document/data validation errors name source; I/O errors propagate.
     Incompatible typed cfg warns and yields cfg=None after successful Result
     reconstruction. No live capture, registry lookup or Labber fallback occurs.
-    RunSpec reads major 4 and any explicitly declared native_v3 history.
-    Axis declarations select major 3. Metadata keys
-    are retained; keep the original container to retain other documents.
+    RunSpec requires major 4. Metadata keys are retained; keep the original
+    container to retain other documents.
     """
-    if isinstance(spec, RunSpec):
-        container = (
-            load_native(source) if spec.native_v3 is not None else load_v4(source)
-        )
-    else:
-        container = load(source)
+    container = load_v4(source) if isinstance(spec, RunSpec) else load(source)
     try:
         return restore_run(container, spec=spec).record
     except ValueError as error:
@@ -608,9 +600,8 @@ def restore_run(
     """Restore a typed record and cfg diagnostic from an already-read container.
 
     RunSpec validates the named arrays of ContainerV4 before handing
-    them to result_type.load(). Only native_v3 or an axis declaration
-    accepts Container. Version or
-    tag mismatches and malformed data or docs raise ValueError. An unavailable
+    them to result_type.load(). Version or tag mismatches and malformed
+    data or docs raise ValueError. An unavailable
     historical cfg warns and yields cfg=None with a diagnostic, while keeping
     the restored Result and original metadata.
     """
@@ -619,8 +610,6 @@ def restore_run(
     )
     if isinstance(spec, RunSpec):
         if isinstance(stored, Container):
-            if spec.native_v3 is not None:
-                return _restore_v3_run(stored, spec.native_v3)
             raise ValueError("RunSpec requires a major-4 ContainerV4")
         return _restore_v4_run(stored, spec)
     if not isinstance(stored, Container):
