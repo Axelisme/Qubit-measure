@@ -20,9 +20,10 @@ from .data_meta import (
 )
 
 _StatsT = TypeVar("_StatsT", bound=ProductSums)
-_QUADRATIC = ("1", "I", "Q", "I²", "IQ", "Q²")
-_CUBIC = (*_QUADRATIC, "I³", "I²Q", "IQ²", "Q³")
-_CONFUSION_SUFFIX = ".Confusion matrix"
+
+
+def _confusion_name(name: str) -> str:
+    return f"{name}.Confusion matrix"
 
 
 def product_sum_array_names(
@@ -77,9 +78,9 @@ def encode_product_sums(stats: ProductSums, meta: DataMeta) -> dict[str, DataArr
         if classes.confusion is not None:
             if classes.confusion.dtype != np.float64:
                 raise ValueError(
-                    f"/vars/{name}{_CONFUSION_SUFFIX}: expected dtype float64"
+                    f"/vars/{_confusion_name(name)}: expected dtype float64"
                 )
-            result[name + _CONFUSION_SUFFIX] = DataArray(
+            result[_confusion_name(name)] = DataArray(
                 classes.confusion,
                 dims=(name, name),
                 attrs={"axis_roles": ("True class", "Predicted class")},
@@ -122,7 +123,7 @@ def decode_product_sums(
 
 def _read_classes(data: Mapping[str, DataArray], name: str) -> ReadoutClasses:
     labels = read_array(data, name, dims=(name,), unit="", dtype=np.dtype(np.str_))
-    table = name + _CONFUSION_SUFFIX
+    table = _confusion_name(name)
     confusion = None
     if table in data:
         values = read_array(
@@ -159,13 +160,15 @@ def _layout(stats_type: type[ProductSums], meta: DataMeta) -> _StatsLayout:
             output_dims.append(moment)
         else:
             output_dims.append(next(class_dims))
+    quadratic = ("1", "I", "Q", "I²", "IQ", "Q²")
+    cubic = (*quadratic, "I³", "I²Q", "IQ²", "Q³")
     features = {
-        name: (_QUADRATIC if order == 2 else _CUBIC) for order, name in moments.items()
+        name: (quadratic if order == 2 else cubic) for order, name in moments.items()
     }
     names = (
         meta.name,
         *classes,
-        *(name + _CONFUSION_SUFFIX for name in classes),
+        *(_confusion_name(name) for name in classes),
         *features,
     )
     if len(set(names)) != len(names):

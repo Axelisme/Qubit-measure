@@ -10,15 +10,6 @@ from .container_nodes import name_segment, text_attr, validate_variable, write_a
 from .data_array import AttrScalar, AttrValue, DataArray
 from .native_nodes import known_node
 
-_UTF8 = h5.string_dtype("utf-8")
-_ATTR_PREFIX = "attrs."
-_ANNOTATION_DTYPES = {
-    bool: np.dtype(np.bool_),
-    int: np.dtype(np.int64),
-    float: np.dtype(np.float64),
-    str: _UTF8,
-}
-
 
 def variable_from_array(
     arrays: Mapping[str, DataArray], name: str, *, index_missing: bool = False
@@ -73,18 +64,19 @@ def validate_data_arrays(arrays: Mapping[str, object]) -> None:
 
 def write_data_array(group: h5.Group, name: str, array: DataArray) -> None:
     """Write a validated standalone dataset with dims, unit and prefixed attributes."""
+    utf8 = h5.string_dtype("utf-8")
     if array.values.dtype.kind == "U":
-        dataset = write_array(group, name, array.values.astype(object), dtype=_UTF8)
+        dataset = write_array(group, name, array.values.astype(object), dtype=utf8)
     else:
         dataset = write_array(group, name, array.values)
     attrs = dataset.attrs
     for key in tuple(attrs):
-        if key.startswith(_ATTR_PREFIX):
+        if key.startswith("attrs."):
             del attrs[key]
-    attrs.create("dims", np.asarray(_dims(name, array), dtype=object), dtype=_UTF8)
+    attrs.create("dims", np.asarray(_dims(name, array), dtype=object), dtype=utf8)
     attrs["unit"] = array.unit
     for key, value in array.attrs.items():
-        _write_annotation(attrs, f"{_ATTR_PREFIX}{key}", value)
+        _write_annotation(attrs, f"attrs.{key}", value)
 
 
 def read_data_array(group: h5.Group, name: str) -> DataArray:
@@ -101,9 +93,9 @@ def read_data_array(group: h5.Group, name: str) -> DataArray:
         dims = _read_dims(dataset)
         unit = text_attr(dataset, "unit")
         attrs = {
-            key.removeprefix(_ATTR_PREFIX): _read_annotation(dataset.attrs[key], key)
+            key.removeprefix("attrs."): _read_annotation(dataset.attrs[key], key)
             for key in dataset.attrs
-            if key.startswith(_ATTR_PREFIX)
+            if key.startswith("attrs.")
         }
         if h5.check_string_dtype(dataset.dtype) is not None:
             values = np.asarray(dataset.asstr(encoding="utf-8")[()], dtype=np.str_)
@@ -121,10 +113,14 @@ def _dims(name: str, array: DataArray) -> tuple[str, ...]:
 def _write_annotation(
     attrs: h5.AttributeManager, key: str, value: AttrScalar | tuple[AttrScalar, ...]
 ) -> None:
-    if isinstance(value, tuple):
-        dtype = _ANNOTATION_DTYPES[type(value[0])] if value else np.dtype(np.uint8)
+    if isinstance(value, tuple) and not value:
+        dtype = np.dtype(np.uint8)
     else:
-        dtype = _ANNOTATION_DTYPES[type(value)]
+        scalar = value[0] if isinstance(value, tuple) else value
+        if isinstance(scalar, str):
+            dtype = h5.string_dtype("utf-8")
+        else:
+            dtype = np.dtype(np.int64 if type(scalar) is int else type(scalar))
     attrs.create(key, np.asarray(value, dtype=dtype), dtype=dtype)
 
 

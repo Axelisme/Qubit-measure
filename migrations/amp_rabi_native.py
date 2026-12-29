@@ -23,10 +23,6 @@ class _HistoricalResult:
     iq_moments: NDArray[np.float64] | None
 
 
-_GAIN = VariableAxisSpec(field_name="amps", label="Gain", unit="")
-_COLUMNS = (0, 1, 2, 3, 4, 5)
-
-
 def _restore(data: GroupedLoadData[AmpRabiCfg]) -> _HistoricalResult:
     signal = data.variable("data")
     gains = signal.axes[0]
@@ -36,7 +32,7 @@ def _restore(data: GroupedLoadData[AmpRabiCfg]) -> _HistoricalResult:
     columns, moment_gains = moments.axes
     if not np.array_equal(gains, moment_gains):
         raise ValueError("/vars/iq_moments: Gain axis must equal /vars/data Gain axis")
-    if not np.array_equal(columns, _COLUMNS):
+    if not np.array_equal(columns, np.arange(6)):
         raise ValueError(
             "/vars/iq_moments: Moment axis must contain columns 0 through 5"
         )
@@ -49,12 +45,15 @@ AMP_RABI_V3 = GroupedAxesSpec(
     variables=(
         VariableSpec(
             "data",
-            (_GAIN,),
+            (VariableAxisSpec(field_name="amps", label="Gain", unit=""),),
             VariableZSpec("signals", label="Signal", unit="a.u.", dtype=np.complex128),
         ),
         VariableSpec(
             "iq_moments",
-            (VariableAxisSpec(label="Moment", unit="", values=_COLUMNS), _GAIN),
+            (
+                VariableAxisSpec(label="Moment", unit="", values=tuple(range(6))),
+                VariableAxisSpec(field_name="amps", label="Gain", unit=""),
+            ),
             VariableZSpec("iq_moments", label="IQ moments", unit=""),
             required=False,
         ),

@@ -8,8 +8,13 @@ from numpy.typing import NDArray
 
 from zcu_tools.datafile import DataArray
 
-_DEFAULT_STORAGE = {"MHz": "Hz", "us": "s"}
-_UNIT_FACTORS = {("MHz", "Hz"): 1e6, ("us", "s"): 1e-6}
+
+def _default_storage(unit: str) -> tuple[str, float]:
+    if unit == "MHz":
+        return "Hz", 1e6
+    if unit == "us":
+        return "s", 1e-6
+    return unit, 1.0
 
 
 @dataclass(frozen=True)
@@ -29,8 +34,9 @@ class DataMeta:
     storage_unit: str | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
-        pair = self.unit, storage_unit(self)
-        if pair[0] != pair[1] and pair not in _UNIT_FACTORS:
+        default, _ = _default_storage(self.unit)
+        if self.storage_unit not in (None, self.unit, default):
+            pair = self.unit, self.storage_unit
             raise ValueError(f"/vars/{self.name}: unsupported unit conversion {pair!r}")
 
 
@@ -41,16 +47,18 @@ def logical_dims(meta: DataMeta) -> tuple[str, ...]:
 
 def storage_unit(meta: DataMeta) -> str:
     """Resolve omission using the whitelist defaults."""
-    return (
-        _DEFAULT_STORAGE.get(meta.unit, meta.unit)
-        if meta.storage_unit is None
-        else meta.storage_unit
-    )
+    if meta.storage_unit is not None:
+        return meta.storage_unit
+    unit, _ = _default_storage(meta.unit)
+    return unit
 
 
 def storage_scale(meta: DataMeta) -> float:
     """Return the factor that converts this field's working values to storage."""
-    return _UNIT_FACTORS.get((meta.unit, storage_unit(meta)), 1.0)
+    if meta.storage_unit == meta.unit:
+        return 1.0
+    _, scale = _default_storage(meta.unit)
+    return scale
 
 
 def to_storage(values: NDArray[np.generic], meta: DataMeta) -> NDArray[np.generic]:

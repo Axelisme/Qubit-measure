@@ -9,15 +9,14 @@ from pathlib import Path
 import numpy as np
 from zcu_tools.datafile.container import load
 
-_EXPERIMENT = "twotone/ge/rabi_gain"
-
 
 def _export(source: Path, destination: Path) -> None:
     stored = load(source)
     experiment = stored.docs.get("metadata", {}).get("experiment")
-    if experiment != _EXPERIMENT:
+    expected = "twotone/ge/rabi_gain"
+    if experiment != expected:
         raise ValueError(
-            f"{source}: /docs/metadata experiment {experiment!r}; expected {_EXPERIMENT!r}"
+            f"{source}: /docs/metadata experiment {experiment!r}; expected {expected!r}"
         )
     if set(stored.vars) != {"data"}:
         raise ValueError(

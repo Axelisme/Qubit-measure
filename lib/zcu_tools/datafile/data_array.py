@@ -24,15 +24,6 @@ ArrayValues = (
 AttrScalar = str | int | float | bool
 AttrValue = AttrScalar | Sequence[AttrScalar]
 
-_SCALAR_DTYPES = {
-    bool: np.dtype(np.bool_),
-    int: np.dtype(np.int64),
-    float: np.dtype(np.float64),
-    complex: np.dtype(np.complex128),
-    str: np.dtype(np.str_),
-}
-_ATTR_TYPES = (str, int, float, bool)
-
 
 @dataclass(frozen=True, init=False, eq=False)
 class DataArray:
@@ -93,9 +84,9 @@ def _array(values: ArrayValues) -> NDArray[np.generic]:
             raise ValueError("values must be a homogeneous one-dimensional sequence")
     else:
         value_type = type(values)
-    dtype = _SCALAR_DTYPES.get(value_type)
-    if dtype is None:
+    if value_type not in (bool, int, float, complex, str):
         raise ValueError(f"unsupported array value type: {value_type.__name__}")
+    dtype = np.dtype(np.int64 if value_type is int else value_type)
     try:
         return np.asarray(values, dtype=dtype)
     except OverflowError as error:
@@ -140,7 +131,8 @@ def _normalize_attrs(
 
 
 def _attr_scalar(key: str, value: object) -> AttrScalar:
-    if not isinstance(value, _ATTR_TYPES) or type(value) not in _ATTR_TYPES:
+    allowed = (str, int, float, bool)
+    if not isinstance(value, allowed) or type(value) not in allowed:
         raise ValueError(f"attribute {key!r} must contain str, int, float or bool")
     if isinstance(value, str):
         _validate_text(value, f"attribute {key!r}")

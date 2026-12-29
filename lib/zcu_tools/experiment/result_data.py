@@ -33,14 +33,6 @@ from .data_meta import (
 if TYPE_CHECKING:
     from zcu_tools.program.v2.read_axes import ProductSums
 
-_PYTHON_DTYPES = {
-    bool: np.dtype(np.bool_),
-    int: np.dtype(np.int64),
-    float: np.dtype(np.float64),
-    complex: np.dtype(np.complex128),
-    str: np.dtype(np.str_),
-}
-
 
 class BaseResult:
     """Optional default save/load for dataclasses with Annotated DataMeta fields.
@@ -205,14 +197,17 @@ def _field_codec(hint: object, *, optional: bool) -> _ArrayField | _StatsField:
 def _array_field(hint: object, *, optional: bool) -> _ArrayField | None:
     origin = get_origin(hint)
     args = get_args(hint)
-    if isinstance(hint, type) and hint in _PYTHON_DTYPES:
-        return _ArrayField(hint, None, _PYTHON_DTYPES[hint], optional)
+    scalar_types = (bool, int, float, complex, str)
+    if isinstance(hint, type) and hint in scalar_types:
+        dtype = np.dtype(np.int64 if hint is int else hint)
+        return _ArrayField(hint, None, dtype, optional)
     if (origin is list and len(args) == 1) or (
         origin is tuple and len(args) == 2 and args[1] is Ellipsis
     ):
         element = args[0]
-        if isinstance(element, type) and element in _PYTHON_DTYPES:
-            return _ArrayField(origin, element, _PYTHON_DTYPES[element], optional)
+        if isinstance(element, type) and element in scalar_types:
+            dtype = np.dtype(np.int64 if element is int else element)
+            return _ArrayField(origin, element, dtype, optional)
     if origin is np.ndarray and len(args) == 2 and get_origin(args[1]) is np.dtype:
         (scalar,) = get_args(args[1])
         if isinstance(scalar, type) and issubclass(scalar, np.generic):
