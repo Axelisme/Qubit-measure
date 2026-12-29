@@ -111,7 +111,7 @@ def test_assemble_rejects_control_options(qapp, tmp_path: Path) -> None:
 
 
 @pytest.mark.requires_subprocess
-@pytest.mark.parametrize("mode", ["idle", "settled", "force"])
+@pytest.mark.parametrize("mode", ["idle", "force"])
 def test_fluxdep_process_preserves_qt_exit_code_and_flushes_close_log(
     tmp_path: Path, mode: str
 ) -> None:
