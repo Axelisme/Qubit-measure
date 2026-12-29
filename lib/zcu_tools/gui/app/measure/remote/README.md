@@ -77,7 +77,7 @@ MCP 如何查控制權與接手連線，見[連線與觀察](../../../../mcp/mea
 
 `draft.read` 缺 `path` 或用 `[]` 表示根，回該範圍的 `input`、`values`、`errors`；tab 的 `errors` 另含 Run 放行所用的錯誤。它不讀 Qt 尚未提交的文字。`input` 的引用投影成 library key，inline 仍帶 Spec 標籤，不含生成 wrapper。局部 `input` 要先從回覆列的路徑切掉 `path` 前綴才能索引。普通 mapping、純量清單不能以 API 讀內部鍵或位置，即使錯誤列用其位置標示驗證原因。
 
-`draft.describe` 必填 `path`，回同一次觀察的 `target` 與單層 `children`，包括 `input_present`、`input`、`value`、`value_status`、局部 `errors`、`selector`、`source`、`readonly`。Model-list 的既有元素用原始 index 定址，例如 `["tones",1,"gain"]`，`input_present` 為 true；`target.elements` 列原 index、captured name 和路徑，不是 model-list 時為 null。數字字串不轉 index。唯讀狀態包含祖先引用及欄位宣告。讀取不切焦點、不重抓來源，observer 或 busy 時仍可讀。
+`draft.describe` 必填 `path`，回同一次觀察的 `target` 與單層 `children`，包括 `input_present`、`input`、`value`、`value_status`、局部 `errors`、`selector`、`source`、`readonly`。Model-list 的既有元素用原始 index 定址，例如 `["tones",1,"gain"]`，`input_present` 為 true；`target.elements` 列原 index、captured name 和路徑，不是 model-list 時為 null。數字字串不轉 index。`options` 的 `label` 就是 `select` 要填的名稱。`target.selector` 只說 GUI 把選項放在哪裡（`dropdown`、`menu` 或 `text`），不限制 `select`；頂層的 `selector` 則是 module 來源的狀態。唯讀狀態包含祖先引用及欄位宣告。讀取不切焦點、不重抓來源，observer 或 busy 時仍可讀。
 
 `draft.edit` 必填 ordered `ops`；每筆帶 `path` 及 `value`、`select` 或 `command` 之一。字串內的點不拆段。生成的 module selector 用 `select`／`command`，含 selector 的容器不可用 `value` 整筆替換；普通 union 照常。結構或來源拒絕回 `ops[i]`、請求路徑，不安裝前綴；可表示的一般無效值仍可留在草稿。回 `{changed, errors}`。變更實驗 tab 時才切 Run pane；修改 writeback 則標該項未套用。編輯需 holder 並受各 target 的 busy、lifetime 限制。實驗 tab 另驗通知重入，no-op 也先驗；成功改稿不更換 base，只發布一次。無效路徑回 `invalid_params/form_path`，`data.form_path` 保留原請求。框架 logical path 與 canonical path 的差異見 [Form adapter〈Logical 操作〉](../../../form_adapter/README.md#logical-操作)。
 

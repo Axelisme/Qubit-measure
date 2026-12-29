@@ -63,7 +63,7 @@ def host(qapp: QApplication) -> Iterator[Host]:
     qapp.processEvents()
 
 
-def test_single_sweep_group_merges_title_and_preserves_commands_and_paths(
+def test_single_sweep_group_merges_title_and_preserves_menu_and_paths(
     host: Host, tmp_path: Path
 ) -> None:
     form = Form(FlatCfg, {"scan_window": Range(10.0, 20.0, expts=11)})
@@ -79,7 +79,7 @@ def test_single_sweep_group_merges_title_and_preserves_commands_and_paths(
     driver.enter_text(object_name="form.input.scan_window.start", value="12")
     driver.screenshot(tmp_path / "02-edited-axis.png")
     driver.invoke_context_action(
-        object_name="form.fold.scan_window", action="Switch to Center / Span"
+        object_name="form.fold.scan_window", action="Center / Span / Expts"
     )
     driver.screenshot(tmp_path / "03-center-span.png")
     assert driver.observe(object_name="form.input.scan_window.center").text == "16.0"

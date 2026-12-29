@@ -123,16 +123,13 @@ def _sweep_model(node: FormNode, info: FieldInfo) -> object:
         _sweep_branch(base, node, decimals, meta.unit if meta is not None else None)
         for base in (LinRange, CenterSpan, StepRange, StepCenter)
     )
-    annotation: object = Annotated[
-        union_type(branches), Field(discriminator="kind"), sweep_converter(branches)
-    ]
+    annotation: object = Annotated[union_type(branches), Field(discriminator="kind")]
     for item in branch_metadata(info.annotation, SweepCfg):
         annotation = annotated_type(annotation, item)
-    return (
-        union_type((annotation, type(None)))
-        if type(None) in _members(info.annotation)
-        else annotation
-    )
+    if type(None) in _members(info.annotation):
+        annotation = union_type((annotation, type(None)))
+    # The field's own metadata holds the converter, also around a nullable union.
+    return annotated_type(annotation, sweep_converter(branches))
 
 
 def _section_type(annotation: object) -> type[BaseModel] | None:
@@ -183,7 +180,9 @@ def _field_info(info: FieldInfo, *, endpoint_display: Display | None) -> FieldIn
         result.metadata.append(suggestions)
     display = field_display(info)
     if SweepCfg in _members(info.annotation):
-        display = (display or Display()).overlay(Display(decimals=None, selector=False))
+        display = (display or Display()).overlay(
+            Display(decimals=None, selector="menu")
+        )
     elif (
         display is not None
         and display.decimals is not None

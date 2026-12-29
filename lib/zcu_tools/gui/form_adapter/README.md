@@ -54,9 +54,9 @@ Module 選項可含 None、符合 family 的 captured keys 與可編輯的 Inlin
 
 ## Sweep 表示
 
-[`SweepInput`](sweep.py) 是 Range／Center × Expts／Step 四種 tagged 輸入。沒有作者初值時只選 Range + Expts，`start`、`stop` 和 `n` 留空必填。沒有 explicit-list branch。用 `Display(selector=False)` 隱藏模式下拉而保留 active 子欄與 row commands；[Qt 編輯器〈提交輸入〉](../widgets/form/README.md#提交輸入)說明命令如何掛在 Sweep 控件。
+[`SweepInput`](sweep.py) 是 Range／Center × Expts／Step 四種 tagged 輸入。沒有作者初值時只選 Range + Expts，`start`、`stop` 和 `n` 留空必填。沒有 explicit-list branch。四個選項用 `Display(selector="menu")` 列在標題的右鍵選單，名稱是可見欄位名稱，例如 `Start / Stop / Expts`；草稿存的 `kind` 仍是 `linrange`、`center`、`linrange_step`、`center_step`。[Qt 編輯器〈提交輸入〉](../widgets/form/README.md#提交輸入)說明選單。
 
-普通 select 與明確 command 的換算門檻見 [ADR-0079〈共用 inline 政策〉](../../../../docs/adr/0079-form-field-transitions.md#共用-inline-政策)。座標 command 不求值或驗證 `n` 或 `step`；採樣 command 則要求座標和目前採樣值有效。不參與的原文或缺席狀態保留。整份 sweep 若不含 module selector，可用 logical write 替換，不必先使舊 branch 可換算。
+[ADR-0079〈共用 inline 政策〉](../../../../docs/adr/0079-form-field-transitions.md#共用-inline-政策)規定算不出值也照樣切換，該欄留空。只換座標時不讀 `n` 或 `step`，保留其原稿。Expts 換成 Step 時座標保留原稿。Step 換成 Expts 時兩個座標也寫成數字，終點改成最後一個掃描點：0 到 10 每隔 3 一點，換完是 0 到 9 共 4 點，仍掃 0、3、6、9。零跨度多點或非零跨度單點沒有對應的步長，Step 留空。整份 sweep 若不含 module selector，可用 logical write 替換，不必先使舊 branch 可換算。
 
 Step 的 model 固定 `start` 和 `step`，用 floor count 計算實際 stop／center／span，整數附近採相對容差 `1e-9`。零跨度配零步長才是單點。非零跨度拒絕零步長、方向錯誤或步長大於跨度，不縮成單點。`preview`／`result` 給有效端點，`to_cfg` 使用此值與原 step，原稿不改。Native `SweepCfg` 仍驗單點與點數一致性。
 

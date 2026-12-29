@@ -38,11 +38,11 @@ def test_native_model_list_generates_indexed_modules_sweeps_and_lowers():
         "name": "Q.drive",
     }
     sweep = state.describe(("tones", 1, "sweep"), env)
-    assert sweep.target is not None and sweep.target.commands
+    assert sweep.target is not None and sweep.target.options
     sibling = element(state.input.data, 0)
     state.run_command(("tones", 1, "drive"), "to_inline", env)
     state.write({("tones", 1, "drive", "module", "gain"): {"expr": "3 / 10"}}, env)
-    state.run_command(("tones", 1, "sweep"), "to_center", env)
+    state.select(("tones", 1, "sweep"), {"kind": "center"}, env)
     assert element(state.input.data, 0) == sibling
     result = state.result(env)
     assert not isinstance(result, core.FormErrors), result
@@ -455,18 +455,11 @@ def test_resource_uses_declaring_owner_for_whole_list_and_recipe_edits():
         resource.revoke()
 
 
-@pytest.mark.parametrize("operation", ["command", "converter", "install"])
-def test_owner_checks_complete_command_converter_and_prepared_replacements(operation):
+@pytest.mark.parametrize("operation", ["converter", "install"])
+def test_owner_checks_complete_converter_and_prepared_replacements(operation):
     owner = owner_model()
 
-    def replace(_snapshot, _context):
-        return core.FormCommandResult(None, None, [])
-
-    class Commands(owner):
-        tones: Annotated[
-            list[Element], core.InputCommand("clear", "Clear", (), replace)
-        ]
-
+    class Clearable(owner):
         @classmethod
         def options(
             cls, _env: core.FormEnv
@@ -483,19 +476,17 @@ def test_owner_checks_complete_command_converter_and_prepared_replacements(opera
                 )
             }
 
-    state = core.FormState(Commands.default_input(core.FormEnv()))
+    state = core.FormState(Clearable.default_input(core.FormEnv()))
     before, base = state.input, state.base
     events = []
     state.subscribe(lambda: events.append(state.input))
 
     def mutate() -> None:
-        if operation == "command":
-            state.run_command(("tones",), "clear", core.FormEnv())
-        elif operation == "converter":
+        if operation == "converter":
             state.select(("tones",), [], core.FormEnv())
         else:
             state.install_input(
-                core.FormInput(Commands, {"tones": [], "participants": [1]})
+                core.FormInput(Clearable, {"tones": [], "participants": [1]})
             )
 
     with pytest.raises(core.FormInputRejected, match="identity"):

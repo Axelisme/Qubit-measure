@@ -20,7 +20,7 @@ from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
 from zcu_tools.gui.event_bus import BaseEventBus
-from zcu_tools.gui.form import FormCommandError, FormModel, InputCommand, InputConverter
+from zcu_tools.gui.form import FormCommandError, FormModel, InputConverter
 from zcu_tools.gui.form_adapter import FixedElements, Form, FormContext
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
@@ -66,7 +66,6 @@ class DiagnosticCfg(SampleCfg):
         PrimaryMode | AlternateMode,
         Field(discriminator="kind"),
         InputConverter(reject_mode_change),
-        InputCommand("alternate", "Activate alternate", (), reject_mode_change),
     ] = Field(default_factory=PrimaryMode)
 
     @field_validator("reps")
@@ -359,9 +358,8 @@ def test_run_explains_lowering_and_local_text_at_the_same_field(
     assert not lowering_summary.visible
 
 
-@pytest.mark.parametrize("operation", ["select", "command"])
 def test_rejected_mode_change_notifies_without_joining_run_errors(
-    diagnostic_window: tuple[Controller, MainWindow], tmp_path: Path, operation: str
+    diagnostic_window: tuple[Controller, MainWindow], tmp_path: Path
 ) -> None:
     ctrl, window = diagnostic_window
     open_tab(ctrl, window)
@@ -371,15 +369,7 @@ def test_rejected_mode_change_notifies_without_joining_run_errors(
     assert ui.observe("Run").enabled
     assert ui.observe(object_name="form.input.mode").text == "primary"
 
-    def try_alternate() -> None:
-        if operation == "select":
-            ui.choose_option(object_name="form.input.mode", value="alternate")
-        else:
-            ui.invoke_context_action(
-                object_name="form.input.mode", action="Activate alternate"
-            )
-
-    try_alternate()
+    ui.choose_option(object_name="form.input.mode", value="alternate")
     ui.screenshot(tmp_path / "01-rejected.png")
     run = ui.observe("Run")
     status = ui.status().text
@@ -388,7 +378,7 @@ def test_rejected_mode_change_notifies_without_joining_run_errors(
     notice = ui.observe(object_name="run.cfg_error")
 
     ui.enter_text(object_name="form.input.reps", value="-")
-    try_alternate()
+    ui.choose_option(object_name="form.input.mode", value="alternate")
     ui.screenshot(tmp_path / "02-rejected-with-invalid-reps.png")
     assert not ui.observe("Run").enabled
     assert ui.observe(object_name="form.input.reps").text == "-"

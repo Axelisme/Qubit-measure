@@ -34,7 +34,6 @@ from .model import (
     FormState,
     FormValue,
     FormWritePath,
-    InputCommand,
     InputConverter,
     InputDefault,
     InputPolicy,

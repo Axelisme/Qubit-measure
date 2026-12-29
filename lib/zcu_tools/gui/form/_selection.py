@@ -10,7 +10,7 @@ from typing import Literal, get_args, get_origin
 from pydantic import BaseModel, JsonValue
 from pydantic.fields import FieldInfo
 
-from ._display import field_display
+from ._display import field_display, field_title
 from ._json import default_json
 from ._sources import local_choices
 from ._structure import (
@@ -27,7 +27,6 @@ from .model import (
     FormPath,
     FormPathError,
     FormWritePath,
-    InputCommand,
     InputConverter,
 )
 from .options import Option
@@ -128,6 +127,15 @@ def _local_options(
     return {**suggestions, **declared}
 
 
+def _field_titles(model: type[BaseModel], tag: str) -> str:
+    """Name a menu option by the titles of the branch fields a user sees."""
+    return " / ".join(
+        field_title(name, info)
+        for name, info in model.model_fields.items()
+        if name != tag and not field_display(info).hidden
+    )
+
+
 def _automatic_options(
     info: FieldInfo, choices: tuple[JsonValue, ...] | None
 ) -> tuple[Option, ...] | None:
@@ -135,8 +143,13 @@ def _automatic_options(
         return tuple(Option(str(value), value) for value in choices)
     tag = discriminator(info)
     if tag is not None:
+        menu = field_display(info).selector == "menu"
         options = tuple(
-            Option(str(value), {tag: value}, fields=model)
+            Option(
+                _field_titles(model, tag) if menu else str(value),
+                {tag: value},
+                fields=model,
+            )
             for model in model_types(info.annotation)
             for value in intrinsic_tags(model, tag)
         )
@@ -281,28 +294,6 @@ class Field:
                 and option.matches(self.level.value(self.name))
             ),
             None,
-        )
-
-    @property
-    def input_commands(self) -> tuple[InputCommand, ...]:
-        """Mounted actions whose result branch the field annotation accepts."""
-        model = self.active_model
-        declared = (
-            model.input_commands
-            if model is not None and issubclass(model, FormModel)
-            else ()
-        )
-        return tuple(
-            item
-            for item in (*self.info.metadata, *declared)
-            if isinstance(item, InputCommand)
-            and (
-                item.result_tag is None
-                or any(
-                    item.result_tag[1] in intrinsic_tags(model, item.result_tag[0])
-                    for model in model_types(self.info.annotation)
-                )
-            )
         )
 
     @property

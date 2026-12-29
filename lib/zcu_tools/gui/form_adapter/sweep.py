@@ -1,9 +1,9 @@
-"""Signed sweep coordinates, sampling and atomic representation changes."""
+"""Signed sweep coordinates, sampling and switching between the four forms."""
 
 import math
 from collections.abc import Mapping
 from functools import cached_property
-from typing import Annotated, ClassVar, Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import Field, JsonValue, model_validator
 
@@ -11,92 +11,15 @@ from zcu_tools.gui.form import (
     Display,
     FormCommandContext,
     FormCommandError,
-    FormCommandResult,
     FormCommandSnapshot,
     FormConversionError,
     FormConversionResult,
-    FormInput,
     FormModel,
-    InputCommand,
     InputConverter,
     InputDefault,
     field_error,
 )
-from zcu_tools.gui.form.commands import ReadonlyFormInput, readonly_input
-
-from ._converters import inherit_raw
-
-
-def _data(snapshot: FormCommandSnapshot) -> dict[str, JsonValue]:
-    data = snapshot.copy_input()
-    if not isinstance(data, dict):
-        raise FormCommandError("Cannot convert coordinates: expected a sweep object")
-    return data
-
-
-def _number(context: FormCommandContext, name: str) -> float:
-    try:
-        value = context.evaluate((name,))
-    except FormCommandError as exc:
-        raise FormCommandError(f"Cannot convert coordinates: {exc}") from exc
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
-        raise FormCommandError(f"Cannot convert coordinates: {name} is not numeric")
-    return float(value)
-
-
-def _converted(data: dict[str, JsonValue]) -> FormCommandResult:
-    kinds = {
-        model.model_fields["kind"].default: model
-        for model in (LinRange, CenterSpan, StepRange, StepCenter)
-    }
-    kind = data["kind"]
-    if not isinstance(kind, str):
-        raise FormCommandError("Invalid sweep kind")
-    return FormCommandResult({"kind": kind}, kinds[kind], data)
-
-
-def _center_data(
-    snapshot: FormCommandSnapshot, context: FormCommandContext
-) -> dict[str, JsonValue]:
-    data = _data(snapshot)
-    start, stop = _number(context, "start"), _number(context, "stop")
-    sampling = "step" if data.get("kind") == "linrange_step" else "n"
-    result: dict[str, JsonValue] = {
-        "kind": "center_step" if sampling == "step" else "center",
-        "center": start / 2 + stop / 2,
-        "span": stop - start,
-    }
-    if sampling in data:
-        result[sampling] = data[sampling]
-    return result
-
-
-def _to_center(
-    snapshot: FormCommandSnapshot, context: FormCommandContext
-) -> FormCommandResult:
-    return _converted(_center_data(snapshot, context))
-
-
-def _range_data(
-    snapshot: FormCommandSnapshot, context: FormCommandContext
-) -> dict[str, JsonValue]:
-    data = _data(snapshot)
-    center, span = _number(context, "center"), _number(context, "span")
-    sampling = "step" if data.get("kind") == "center_step" else "n"
-    result: dict[str, JsonValue] = {
-        "kind": "linrange_step" if sampling == "step" else "linrange",
-        "start": center - span / 2,
-        "stop": center + span / 2,
-    }
-    if sampling in data:
-        result[sampling] = data[sampling]
-    return result
-
-
-def _to_range(
-    snapshot: FormCommandSnapshot, context: FormCommandContext
-) -> FormCommandResult:
-    return _converted(_range_data(snapshot, context))
+from zcu_tools.gui.form.commands import ReadonlyFormInput
 
 
 def _step_count(span: float, step: float) -> int:
@@ -119,134 +42,13 @@ def _step_count(span: float, step: float) -> int:
     return math.floor(quotient) + 1
 
 
-def _expts_step(span: float, n: int) -> float:
-    if n == 1:
-        if span != 0:
-            raise ValueError("A single point requires zero span")
-        return 0
-    if span == 0:
-        raise ValueError("Zero span requires a single point")
-    return span / (n - 1)
-
-
-def _sampling_change(
-    snapshot: FormCommandSnapshot, context: FormCommandContext, *, to_step: bool
-) -> dict[str, JsonValue]:
-    data = _data(snapshot)
-    center_mode = data.get("kind") in ("center", "center_step")
-    if center_mode:
-        center, span = _number(context, "center"), _number(context, "span")
-        start, stop = center - span / 2, center + span / 2
-    else:
-        start, stop = _number(context, "start"), _number(context, "stop")
-    try:
-        if to_step:
-            count = context.evaluate(("n",))
-            if not isinstance(count, int) or isinstance(count, bool):
-                raise FormCommandError("Cannot convert sampling: n is not an integer")
-            step = _expts_step(stop - start, count)
-            sampling: dict[str, JsonValue] = {"step": step}
-        else:
-            step = _number(context, "step")
-            count = _step_count(stop - start, step)
-            stop = start + step * (count - 1)
-            sampling = {"n": count}
-    except ValueError as exc:
-        raise FormCommandError(f"Cannot convert sampling: {exc}") from exc
-    if center_mode:
-        return {
-            "kind": "center_step" if to_step else "center",
-            "center": start / 2 + stop / 2,
-            "span": stop - start,
-            **sampling,
-        }
-    return {
-        "kind": "linrange_step" if to_step else "linrange",
-        "start": start,
-        "stop": stop,
-        **sampling,
-    }
-
-
-def _to_step(
-    snapshot: FormCommandSnapshot, context: FormCommandContext
-) -> FormCommandResult:
-    return _converted(_sampling_change(snapshot, context, to_step=True))
-
-
-def _to_expts(
-    snapshot: FormCommandSnapshot, context: FormCommandContext
-) -> FormCommandResult:
-    return _converted(_sampling_change(snapshot, context, to_step=False))
-
-
-_CENTER = InputCommand(
-    "to_center",
-    "Switch to Center / Span",
-    (("start",), ("stop",)),
-    _to_center,
-    result_tag=("kind", "center"),
-)
-_STEP_CENTER = InputCommand(
-    "to_center",
-    "Switch to Center / Span",
-    (("start",), ("stop",)),
-    _to_center,
-    result_tag=("kind", "center_step"),
-)
-_RANGE = InputCommand(
-    "to_range",
-    "Switch to Range",
-    (("center",), ("span",)),
-    _to_range,
-    result_tag=("kind", "linrange"),
-)
-_STEP_RANGE = InputCommand(
-    "to_range",
-    "Switch to Range",
-    (("center",), ("span",)),
-    _to_range,
-    result_tag=("kind", "linrange_step"),
-)
-_RANGE_STEP = InputCommand(
-    "to_step",
-    "Switch to Step",
-    (("start",), ("stop",), ("n",)),
-    _to_step,
-    result_tag=("kind", "linrange_step"),
-)
-_CENTER_STEP = InputCommand(
-    "to_step",
-    "Switch to Step",
-    (("center",), ("span",), ("n",)),
-    _to_step,
-    result_tag=("kind", "center_step"),
-)
-_RANGE_EXPTS = InputCommand(
-    "to_expts",
-    "Switch to Expts",
-    (("start",), ("stop",), ("step",)),
-    _to_expts,
-    result_tag=("kind", "linrange"),
-)
-_CENTER_EXPTS = InputCommand(
-    "to_expts",
-    "Switch to Expts",
-    (("center",), ("span",), ("step",)),
-    _to_expts,
-    result_tag=("kind", "center"),
-)
-
-
 class LinRange(FormModel):
     """Range + Expts in caller units, including descending sweeps.
 
     kind selects the branch. start/stop are finite endpoints; n is a positive
     count. Native consistency (including single points) belongs to cfg lowering.
-    Commands require authored participants and replace them with direct values.
     """
 
-    input_commands: ClassVar[tuple[InputCommand, ...]] = (_CENTER, _RANGE_STEP)
     kind: Annotated[Literal["linrange"], Display(hidden=True)] = "linrange"
     start: float
     stop: float
@@ -260,7 +62,6 @@ class CenterSpan(FormModel):
     span is stop minus start; n is a positive count. No old-mode cache exists.
     """
 
-    input_commands: ClassVar[tuple[InputCommand, ...]] = (_RANGE, _CENTER_STEP)
     kind: Annotated[Literal["center"], Display(hidden=True)] = "center"
     center: float
     span: float
@@ -286,7 +87,6 @@ class StepRange(FormModel):
     n uses floor(span/step)+1, repairing near integers with relative 1e-9 tolerance.
     """
 
-    input_commands: ClassVar[tuple[InputCommand, ...]] = (_STEP_CENTER, _RANGE_EXPTS)
     kind: Annotated[Literal["linrange_step"], Display(hidden=True)] = "linrange_step"
     start: float
     stop: float
@@ -317,7 +117,6 @@ class StepCenter(FormModel):
     interval on the authored midpoint. FormInput still holds the authored fields.
     """
 
-    input_commands: ClassVar[tuple[InputCommand, ...]] = (_STEP_RANGE, _CENTER_EXPTS)
     kind: Annotated[Literal["center_step"], Display(hidden=True)] = "center_step"
     center: float
     span: float
@@ -350,52 +149,74 @@ class StepCenter(FormModel):
         return _step_count(self.span, self.step)
 
 
-def _select_numeric(
-    old: FormCommandSnapshot, kind: str, context: FormCommandContext
-) -> dict[str, JsonValue]:
-    raw = _data(old)
-    source_center = raw.get("kind") in ("center", "center_step")
-    target_center = kind in ("center", "center_step")
-    source_step = raw.get("kind") in ("linrange_step", "center_step")
-    target_step = kind in ("linrange_step", "center_step")
-    participants = ["center", "span"] if source_center else ["start", "stop"]
-    if source_step != target_step:
-        participants.append("step" if source_step else "n")
-    if any(
-        not isinstance(raw.get(name), (int, float)) or isinstance(raw.get(name), bool)
-        for name in participants
-    ):
-        raise FormCommandError("Sweep selection requires direct numeric participants")
-    # Validate participants before the arithmetic boundary: provider failures
-    # must propagate, while invalid authored values still trigger raw inheritance.
-    numeric = {name: context.evaluate((name,)) for name in participants}
-    context = FormCommandContext(lambda path: numeric[str(path[0])])
+# Coordinate pair and sampling field of each stored kind.
+_FIELDS = {
+    "linrange": ("start", "stop", "n"),
+    "center": ("center", "span", "n"),
+    "linrange_step": ("start", "stop", "step"),
+    "center_step": ("center", "span", "step"),
+}
+
+
+def _number(context: FormCommandContext, name: str) -> float:
+    """Evaluate one typed field; NaN marks a missing or unusable value."""
     try:
-        if source_step != target_step:
-            raw = _sampling_change(old, context, to_step=target_step)
-            # The second command consumes the first command's detached numeric result,
-            # not the old context's coordinates or sampling.
-            old = FormCommandSnapshot(None, None, readonly_input(raw), True)
-            numeric = {
-                name: value
-                for name, value in raw.items()
-                if isinstance(value, (int, float))
-            }
-            context = FormCommandContext(lambda path: numeric[str(path[0])])
-        if source_center != target_center:
-            return (_range_data if source_center else _center_data)(old, context)
-        return raw
-    except OverflowError as exc:
-        raise FormCommandError("Sweep selection arithmetic overflowed") from exc
+        value = context.evaluate((name,))
+    except FormCommandError:
+        return math.nan
+    return value if isinstance(value, (int, float)) else math.nan
+
+
+def _switch(
+    raw: Mapping[str, JsonValue], source: str, target: str, context: FormCommandContext
+) -> dict[str, JsonValue]:
+    """Return target's fields computed from raw, omitting those without a value.
+
+    Fields that both kinds share and the switch does not recompute stay as
+    typed. NaN passes through the arithmetic, so a field depending on an
+    unusable value is itself not finite and stays empty.
+    """
+    x, y, sampling = _FIELDS[source]
+    to_x, to_y, to_sampling = _FIELDS[target]
+    first, second = _number(context, x), _number(context, y)
+    if x == "center":
+        start, stop, span = first - second / 2, first + second / 2, second
+    else:
+        start, stop, span = first, second, second - first
+    computed: dict[str, float] = {}
+    if to_sampling != sampling:
+        size = _number(context, sampling)
+        try:
+            if to_sampling == "step":
+                # Only one point fits a zero span, and one point fits only that.
+                single = 0 if size == 1 else math.nan
+                computed["step"] = single if span == 0 else span / (size - 1)
+            else:
+                computed["n"] = _step_count(span, size)
+                # Expts scans to its stop, so it takes the last scanned point.
+                span = size * (computed["n"] - 1)
+                stop = start + span
+        except (ValueError, ArithmeticError):
+            pass
+    if to_x != x or "n" in computed:
+        ends = (start / 2 + stop / 2, span) if to_x == "center" else (start, stop)
+        computed |= zip((to_x, to_y), ends, strict=True)
+    kept = {name: raw[name] for name in _FIELDS[target] if name in raw}
+    return {
+        "kind": target,
+        **{name: value for name, value in kept.items() if name not in computed},
+        **{name: value for name, value in computed.items() if math.isfinite(value)},
+    }
 
 
 def sweep_converter(models: tuple[type[FormModel], ...]) -> InputConverter:
-    """Convert direct coordinates and sampling between supplied sweep models.
+    """Switch between the supplied sweep models, keeping the scanned points.
 
-    Models are the four sweep branches or their generated subclasses. Invalid,
-    missing or expression participants fall back to same-name, same-type raw
-    inheritance. Selecting the active branch preserves its complete draft;
-    null disables it. Unknown selections raise FormConversionError.
+    Models are the four sweep branches or their generated subclasses. Every
+    switch succeeds: target fields are computed from evaluated numbers, and one
+    whose inputs are missing or invalid stays empty. Fields taking no part keep
+    their typed input. Selecting the active branch preserves its complete
+    draft; null disables it. Unknown selections raise FormConversionError.
     """
     kinds = {model.model_fields["kind"].default: model for model in models}
 
@@ -409,27 +230,13 @@ def sweep_converter(models: tuple[type[FormModel], ...]) -> InputConverter:
         kind = selection.get("kind") if isinstance(selection, Mapping) else None
         if not isinstance(kind, str) or kind not in kinds:
             raise FormConversionError("Sweep selection must identify a declared branch")
-        target = kinds[kind]
         raw = old.copy_input()
-        if old.structure is target and isinstance(raw, dict):
-            return FormConversionResult(target, raw)
-        inherited: dict[str, JsonValue] = {"kind": target.model_fields["kind"].default}
         if old.structure is None or not isinstance(raw, dict):
-            return FormConversionResult(target, inherited)
-        # Sweep branches have no numeric defaults; only matching raw fields survive.
-        inherited = inherit_raw(old.structure, target, raw, inherited)
-        try:
-            data = _select_numeric(old, kind, context)
-        except FormCommandError:
-            data = inherited
-        else:
-            try:
-                # Command arithmetic can overflow even with finite authored inputs.
-                # Use Core's JSON admission before select commits, so it can fall back.
-                data = FormInput(target, data).data
-            except ValueError:
-                data = inherited
-        return FormConversionResult(target, data)
+            return FormConversionResult(kinds[kind], {"kind": kind})
+        if old.structure is not kinds[kind]:
+            source = old.structure.model_fields["kind"].default
+            raw = _switch(raw, source, kind, context)
+        return FormConversionResult(kinds[kind], raw)
 
     return InputConverter(convert)
 
@@ -441,7 +248,7 @@ def _fresh_sweep() -> JsonValue:
 SweepInput = Annotated[
     LinRange | CenterSpan | StepRange | StepCenter,
     Field(discriminator="kind"),
-    Display(selector=False),
+    Display(selector="menu"),
     InputDefault(_fresh_sweep),
     sweep_converter((LinRange, CenterSpan, StepRange, StepCenter)),
 ]

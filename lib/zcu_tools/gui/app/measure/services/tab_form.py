@@ -417,7 +417,7 @@ class TabFormResource:
         """Execute a current option's named command against the fixed capture.
 
         path is a typed tuple of field names/model-list indexes identifying an active field.
-        name comes from field commands or selected option commands, for example
+        name comes from the selected option or the field's display commands, for example
         run_command(("modules", "qub_pulse"), "to_inline"). The Form owner
         computes the replacement; this host never copies or refreshes sources.
         Changed input commits one atomic FormState write and publishes once

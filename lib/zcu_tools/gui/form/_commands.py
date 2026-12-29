@@ -179,10 +179,7 @@ def prepare_command[F: FormModel](
         if target.options is not None and target.selected is not None
         else None
     )
-    commands = (
-        *target.input_commands,
-        *(option.commands if option is not None else ()),
-    )
+    commands = option.commands if option is not None else ()
     command = next((item for item in commands if item.name == name), None)
     if command is None:
         raise FormCommandError(f"Unavailable field command {name!r} at {path!r}")

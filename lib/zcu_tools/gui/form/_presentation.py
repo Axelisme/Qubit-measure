@@ -17,7 +17,7 @@ def present(
         text = item.path in text_fields
         return replace(
             item,
-            selector=not text,
+            selector="text" if text else "dropdown",
             commands=tuple(
                 replace(command, label="Choose from list" if text else "Edit as text")
                 if command.name == "toggle_text"

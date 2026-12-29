@@ -22,9 +22,9 @@ Only the probe gain is swept. **Readout › Gain** stays fixed. Use one readout 
 
 ### Set the gain window
 
-In **Probe gain sweep**, the visible child fields show how the sweep is set. **Start** and **Stop** mean Range, while **Center** and **Span** specify the midpoint and signed full width. **Expts** is the point count, while **Step** is a signed gain increment. There is no mode dropdown on the sweep row. If a Form printout leaves the parent value blank, read the active child fields instead of using the printed Choices as menu items.
+In **Probe gain sweep**, the visible child fields show how the sweep is set. **Start** and **Stop** mean Range, while **Center** and **Span** specify the midpoint and signed full width. **Expts** is the point count, while **Step** is a signed gain increment. There is no mode dropdown on the sweep row. If a Form printout leaves the parent value blank, read the active child fields.
 
-To change which fields you edit, right-click the **Probe gain sweep** heading. Use **Switch to Center / Span** or **Switch to Range** to change coordinates, and **Switch to Step** or **Switch to Expts** to change sampling. Enter valid values in the fields used by the switch first.
+To change which fields you edit, right-click the **Probe gain sweep** heading. The menu lists **Start / Stop / Expts**, **Center / Span / Expts**, **Start / Stop / Step** and **Center / Span / Step**, with the current one checked. Choosing one computes its fields from the current values. A field that cannot be computed is left empty for you to fill. Changing Step to Expts moves **Stop** to the last scanned point.
 
 With **Start**, **Stop** and **Expts** active, the sweep includes both endpoints. For more than one point the nominal step is `(Stop − Start) / (Expts − 1)` in a.u. A descending sweep has a negative step and still uses its first points for the default reference. Start in the weak-probe region if that reference should represent weak drive.
 

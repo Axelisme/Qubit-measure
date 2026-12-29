@@ -9,15 +9,13 @@ from zcu_tools.cfg_model import Range
 from zcu_tools.gui.app.measure.adapter import (
     Adapter,
 )
-from zcu_tools.gui.app.measure.services.form_contracts import (
-    CfgPreconditionError,
-    CfgPreconditionReason,
-)
-from zcu_tools.gui.form import FormInput, FormModel
+from zcu_tools.gui.form import FormEnv, FormInput, FormModel, FormState
 from zcu_tools.gui.form_adapter import Form, FormContext
+from zcu_tools.gui.widgets.form import FormEditor
 
 from tests.device._snapshot_fakes import SnapshotDevice
 from tests.gui._context_reads import capture_focus
+from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._live_form import LiveBiasAdapter, other_hardware_operation
 from tests.gui.app.measure._synthetic import SampleAdapter, SampleCfg
 
@@ -479,73 +477,76 @@ def test_run_aliases_rejected_before_view_or_operation_effects(form_rpc) -> None
     assert fixture.ctrl.tab_control.get_running_tab_id() is None
 
 
-def test_headless_sampling_commands_project_actual_values_and_reset(form_rpc):
+def test_step_sweep_reads_the_scanned_end_and_reset_restores_the_default(form_rpc):
     fixture, tab, rpc = form_rpc
     owner = fixture.ctrl.cfg_resources.lookup(tab)
-    owner.write({("sweep", "start"): 0, ("sweep", "stop"): 1, ("sweep", "n"): 5})
-    commands = describe(rpc, tab, ["sweep"])["target"].get("commands", [])
-    command = next(item for item in commands if item["name"] == "to_step")
-    assert command["inputs"] == [
-        ["sweep", "start"],
-        ["sweep", "stop"],
-        ["sweep", "n"],
-    ]
-    reply = run_command(rpc, tab, ["sweep"], command["name"])
-    assert reply["ok"], reply
-    owner.write({("sweep", "step"): 0.3})
-    before = owner.input.to_json()
+    owner.write(
+        {("sweep",): {"kind": "linrange_step", "start": 0, "stop": 1, "step": 0.3}}
+    )
     stop = ["sweep", "stop"]
     observed = rpc.call(
         "draft.read", {"target": {"kind": "tab", "tab_id": tab}, "path": stop}
     )["result"]
     assert observed["input"] == 1
     assert observed["values"] == [{"path": stop, "value": pytest.approx(0.9)}]
-    assert owner.input.to_json() == before
     reset = rpc.call("tab.reset_cfg", {"tab_id": tab})
     assert reset["ok"], reset
     assert "n" in reset["result"]["input"]["sweep"]
     assert "step" not in reset["result"]["input"]["sweep"]
 
 
-def test_headless_coordinate_command_observation_and_active_paths(form_rpc):
+@pytest.mark.parametrize(
+    ("raw", "label"),
+    [
+        ({"kind": "linrange", "start": 10, "stop": 4}, "Center / Span / Step"),
+        (
+            {"kind": "linrange", "start": {"expr": "5 + 5"}, "stop": 4, "n": 4},
+            "Center / Span / Expts",
+        ),
+        (
+            {"kind": "linrange", "start": {"expr": "1 / 0"}, "stop": 4, "n": 4},
+            "Center / Span / Expts",
+        ),
+        (
+            {"kind": "linrange_step", "start": 0, "stop": 10, "step": 3},
+            "Start / Stop / Expts",
+        ),
+    ],
+)
+def test_sweep_switch_gives_the_same_draft_from_rpc_menu_and_python(
+    form_rpc, tmp_path, raw, label
+):
     fixture, tab, rpc = form_rpc
     owner = fixture.ctrl.cfg_resources.lookup(tab)
-    owner.write({("sweep", "start"): 10, ("sweep", "stop"): 4, ("sweep", "n"): 4})
-    commands = describe(rpc, tab, ["sweep"])["target"].get("commands", [])
-    assert commands, "Sweep row must expose coordinate commands"
-    command = commands[0]
-    assert command["inputs"] == [["sweep", "start"], ["sweep", "stop"]]
-    assert command["target"] == ["sweep"]
-    changed = run_command(rpc, tab, ["sweep"], command["name"])
-    assert changed["ok"], changed
-    assert owner.input.data["sweep"] == {
-        "kind": "center",
-        "center": 7.0,
-        "span": -6.0,
-        "n": 4,
-    }
-    assert owner.accept().values["sweep"] == {
-        "start": 10.0,
-        "stop": 4.0,
-        "expts": 4,
-        "step": -2.0,
-    }
-    inactive = run_command(rpc, tab, ["sweep", "start"], command["name"])
-    assert not inactive["ok"]
-    assert inactive["error"]["reason"] == "form_path"
-    before = owner.input.to_json()
-    unknown = run_command(rpc, tab, ["sweep"], "not-a-command")
-    assert not unknown["ok"]
-    assert owner.input.to_json() == before
-    owner.write({("sweep", "center"): {"expr": "1 / 0"}})
-    back = describe(rpc, tab, ["sweep"])["target"]["commands"][0]["name"]
-    before = owner.input.to_json()
-    rejected = run_command(rpc, tab, ["sweep"], back)
-    assert not rejected["ok"]
-    assert owner.input.to_json() == before
-    with pytest.raises(CfgPreconditionError) as invalid:
-        owner.accept()
-    assert invalid.value.reason is CfgPreconditionReason.NOT_VALID
+    owner.write({("sweep",): raw})
+    options = describe(rpc, tab, ["sweep"])["target"]["options"]
+    value = next(item["value"] for item in options if item["label"] == label)
+
+    python = FormState(owner.input)
+    python.select(("sweep",), value, FormEnv())
+    menu = FormState(owner.input)
+    editor = FormEditor(menu, FormEnv())
+    editor.resize(700, 600)
+    editor.show()
+    try:
+        ComponentDriver(editor).invoke_context_action(
+            object_name="form.fold.sweep",
+            action=label,
+            evidence=tmp_path / "menu.png",
+        )
+    finally:
+        editor.close()
+        editor.deleteLater()
+    reply = rpc.call(
+        "draft.edit",
+        {
+            "target": {"kind": "tab", "tab_id": tab},
+            "ops": [{"path": ["sweep"], "select": label}],
+        },
+    )
+    assert reply["ok"], reply
+    assert owner.input.data["sweep"] != raw
+    assert menu.input.data == python.input.data == owner.input.data
 
 
 def describe(rpc: FormRpc, tab: str, path: list[str | int]) -> dict[str, Any]:
@@ -555,16 +556,3 @@ def describe(rpc: FormRpc, tab: str, path: list[str | int]) -> dict[str, Any]:
     )
     assert reply["ok"], reply
     return reply["result"]
-
-
-def run_command(
-    rpc: FormRpc, tab: str, path: list[str | int], name: str
-) -> dict[str, Any]:
-    """Reply of a draft.edit holding only one field command."""
-    return rpc.call(
-        "draft.edit",
-        {
-            "target": {"kind": "tab", "tab_id": tab},
-            "ops": [{"path": path, "command": name}],
-        },
-    )

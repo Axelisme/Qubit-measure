@@ -1,38 +1,19 @@
 """Neutral model lists expose positions without assigning element identities."""
 
-from typing import Annotated
-
 import pytest
 from pydantic import BaseModel, Field
 from zcu_tools.gui.form import (
-    FormCommandContext,
-    FormCommandResult,
-    FormCommandSnapshot,
     FormEnv,
     FormErrors,
     FormInput,
     FormModel,
     FormState,
-    InputCommand,
 )
-
-
-def double_gain(
-    _snapshot: FormCommandSnapshot, context: FormCommandContext
-) -> FormCommandResult:
-    """Return a replacement for the indexed scalar mounted by the declaration."""
-    gain = context.evaluate(())
-    assert isinstance(gain, (int, float))
-    return FormCommandResult(selection=None, structure=None, input=gain * 2)
 
 
 class Item(BaseModel):
     name: str
-    gain: Annotated[
-        float,
-        Field(gt=0),
-        InputCommand("double", "Double", ((),), double_gain),
-    ]
+    gain: float = Field(gt=0)
 
 
 class Section(FormModel):
@@ -82,19 +63,6 @@ def test_plain_model_list_describes_and_edits_original_positions():
     assert len(state.describe(("section", "items"), env).children) == 1
     state.write({("section", "items"): []}, env)
     assert state.describe(("section", "items"), env).children == ()
-
-
-def test_plain_model_list_runs_indexed_command_atomically():
-    state = list_state()
-    env = FormEnv()
-    target = state.describe(("section", "items"), env).target
-    assert target is not None and target.can_expand
-    events = []
-    state.subscribe(lambda: events.append(state.input))
-    state.run_command(("section", "items", 1, "gain"), "double", env)
-    assert state.preview(env).values[("section", "items", 1, "gain")] == 4
-    assert state.preview(env).values[("section", "items", 0, "gain")] == 1
-    assert len(events) == 1
 
 
 @pytest.mark.parametrize("index", [-1, 2, True, "1"])

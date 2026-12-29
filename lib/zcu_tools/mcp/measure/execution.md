@@ -52,8 +52,8 @@ Report the outcome as unknown if the evidence cannot be tied to the original ope
 另填下列其中一項操作。零項或多項在輸入驗證時拒絕。
 
 - `value` 原樣交給 `tab.set`。可填原生 Form JSON，expression 用 `{"expr": "2 + 3"}`。Value 不選來源或轉換選項。
-- `select` 交給 `tab.select`。可填精確選項標籤或 captured library key，null 清空可為空的 selector。
-- `command` 交給 `tab.command`。填該欄位宣告的名稱，例如 `to_inline` 或 sweep 的轉換指令。
+- `select` 交給 `tab.select`。可填精確選項標籤或 captured library key，null 清空可為空的 selector。Sweep 的填法也用標籤切換，例如 `Center / Span / Step`。
+- `command` 交給 `tab.command`。填該欄位宣告的名稱，例如 `to_inline`。
 
 `apply_overrides` 從頭依序送出每筆操作，不去重。Owner 拒絕時，錯誤指出從 0 起算的序號與路徑陣列，例如 `overrides[1] (["drive", "gain"])`。
 已完成的操作留在 tab，後續操作不執行。自訂步驟見[作者範例](recipe-authoring.md#自訂步驟)。

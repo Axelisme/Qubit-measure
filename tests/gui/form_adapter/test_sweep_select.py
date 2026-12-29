@@ -1,10 +1,15 @@
-"""Ordinary sweep selection preserves direct numeric intervals and sampling."""
+"""Sweep selection computes the target fields and keeps the scanned points."""
 
 import pytest
 from pydantic import JsonValue
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.gui.form import FormEnv, FormInput, FormModel, FormState
-from zcu_tools.gui.form_adapter import Form, LogicalEdit, SweepInput
+from zcu_tools.gui.form import FormEnv, FormErrors, FormInput, FormModel, FormState
+from zcu_tools.gui.form_adapter import (
+    Form,
+    LogicalEdit,
+    SweepInput,
+    prepare_logical_selection,
+)
 from zcu_tools.program.v2.sweep import SweepCfg
 
 
@@ -89,106 +94,123 @@ def test_select_converts_both_dimensions_and_roundtrips(sweep_state, source, tar
 @pytest.mark.parametrize(
     ("source", "target", "expected"),
     [
-        (
-            {"kind": "linrange", "start": {"expr": "10"}, "stop": 14, "n": 3},
+        pytest.param(
+            {"kind": "linrange", "start": {"expr": "5 + 5"}, "stop": 14, "n": 3},
             "center",
-            {"kind": "center", "n": 3},
+            {"center": 12, "span": 4, "n": 3},
+            id="expression-is-computed",
         ),
-        (
-            {"kind": "center", "center": 12, "span": {"expr": "1 / 0"}, "n": 3},
-            "linrange",
-            {"kind": "linrange", "n": 3},
+        pytest.param(
+            {"kind": "linrange", "start": {"expr": "5 + 5"}, "stop": 14, "n": 3},
+            "linrange_step",
+            {"start": {"expr": "5 + 5"}, "stop": 14, "step": 2},
+            id="shared-expression-stays-typed",
         ),
-        (
-            {"kind": "linrange", "stop": 14, "n": 3},
+        pytest.param(
+            {"kind": "linrange", "start": {"expr": "1 / 0"}, "stop": 14, "n": 3},
             "center",
-            {"kind": "center", "n": 3},
+            {"n": 3},
+            id="failed-expression-empties-both-coordinates",
         ),
-        (
+        pytest.param(
+            {"kind": "linrange", "stop": 14, "n": {"expr": "2 + 2"}},
+            "center",
+            {"n": {"expr": "2 + 2"}},
+            id="missing-start-keeps-sampling",
+        ),
+        pytest.param(
             {"kind": "linrange", "start": "bad", "stop": 14, "n": 3},
-            "center",
-            {"kind": "center", "n": 3},
+            "linrange_step",
+            {"start": "bad", "stop": 14},
+            id="invalid-start-stays-where-it-is-shared",
         ),
-        (
-            {"kind": "linrange", "start": True, "stop": 14, "n": 3},
-            "center",
-            {"kind": "center", "n": 3},
-        ),
-        (
-            {"kind": "linrange", "start": "10", "stop": 14, "n": 3},
-            "center",
-            {"kind": "center", "n": 3},
-        ),
-        (
+        pytest.param(
             {"kind": "linrange", "start": 10, "stop": 14, "n": {"expr": "3"}},
             "center_step",
-            {"kind": "center_step"},
+            {"center": 12, "span": 4, "step": 2},
+            id="both-dimensions",
         ),
-        (
+        pytest.param(
             {"kind": "linrange", "start": 10, "stop": 14, "n": {"expr": "1 / 0"}},
-            "linrange_step",
-            {"kind": "linrange_step", "start": 10, "stop": 14},
-        ),
-        (
-            {"kind": "linrange", "start": 10, "stop": 14},
             "center_step",
-            {"kind": "center_step"},
-        ),
-        pytest.param(
-            {"kind": "linrange", "start": 10, "stop": 14, "n": 10**309},
-            "linrange_step",
-            {"kind": "linrange_step", "start": 10, "stop": 14},
-            id="overflow-same-coordinates",
+            {"center": 12, "span": 4},
+            id="failed-count-empties-only-step",
         ),
         pytest.param(
             {"kind": "linrange", "start": 10, "stop": 14, "n": 10**309},
             "center_step",
-            {"kind": "center_step"},
-            id="overflow-cross-coordinates",
+            {"center": 12, "span": 4},
+            id="count-overflow-empties-only-step",
         ),
-        (
+        pytest.param(
             {"kind": "linrange", "start": 10, "stop": 14, "n": 1},
+            "linrange_step",
+            {"start": 10, "stop": 14},
+            id="single-point-with-span-has-no-step",
+        ),
+        pytest.param(
+            {"kind": "linrange", "start": 10, "stop": 10, "n": 3},
             "center_step",
-            {"kind": "center_step"},
+            {"center": 10, "span": 0},
+            id="several-points-without-span-have-no-step",
         ),
-        (
-            {"kind": "linrange", "start": 10, "stop": 14, "n": 0},
-            "center_step",
-            {"kind": "center_step"},
+        pytest.param(
+            {"kind": "linrange", "start": -1e308, "stop": 1e308, "n": 3},
+            "center",
+            {"center": 0, "n": 3},
+            id="span-overflow-keeps-center",
         ),
-        (
-            {"kind": "center_step", "center": 12, "span": 4, "step": 0},
-            "linrange",
-            {"kind": "linrange"},
-        ),
-        (
+        pytest.param(
             {"kind": "linrange_step", "start": 10, "stop": 14, "step": -2},
             "center",
-            {"kind": "center"},
+            {"center": 12, "span": 4},
+            id="wrong-direction-has-no-count",
         ),
-        (
-            {"kind": "linrange_step", "start": 10, "stop": 14, "step": 5},
+        pytest.param(
+            {"kind": "linrange_step", "start": 0, "stop": 10, "step": 3},
             "center",
-            {"kind": "center"},
+            {"center": 4.5, "span": 9, "n": 4},
+            id="count-uses-the-scanned-interval",
         ),
-        (
-            {"kind": "center_step", "center": 12, "span": 4, "step": {"expr": "2"}},
-            "center",
-            {"kind": "center", "center": 12, "span": 4},
+        pytest.param(
+            {"kind": "center_step", "center": 12, "span": 4, "step": 1.5},
+            "linrange",
+            {"start": 10, "stop": 13, "n": 3},
+            id="scanned-interval-keeps-its-start",
         ),
-        (
-            {
-                "kind": "linrange",
-                "start": {"expr": "10"},
-                "stop": 14,
-                "n": {"expr": "3"},
-            },
+        pytest.param(
+            {"kind": "center_step", "center": 12, "span": 4, "step": {"expr": "1/0"}},
+            "linrange_step",
+            {"start": 10, "stop": 14, "step": {"expr": "1/0"}},
+            id="coordinates-ignore-invalid-step",
+        ),
+        pytest.param(
+            {"kind": "center", "span": 6, "n": 4},
+            "center_step",
+            {"span": 6, "step": 2},
+            id="step-needs-no-center",
+        ),
+        pytest.param(
+            {"kind": "center_step", "center": {"expr": "1/0"}, "span": 10, "step": 3},
             "center",
-            {"kind": "center", "n": {"expr": "3"}},
+            {"span": 9, "n": 4},
+            id="shortened-interval-needs-a-center",
+        ),
+        pytest.param(
+            {"kind": "linrange", "start": 10, "stop": 10, "n": 1},
+            "center_step",
+            {"center": 10, "span": 0, "step": 0},
+            id="single-point",
+        ),
+        pytest.param(
+            {"kind": "center_step", "center": 10, "span": 0, "step": 0},
+            "linrange",
+            {"start": 10, "stop": 10, "n": 1},
+            id="single-point-back",
         ),
     ],
 )
-def test_failed_select_falls_back_without_partial_conversion(
+def test_select_fills_what_can_be_computed_and_leaves_the_rest_empty(
     sweep_state, source, target, expected
 ):
     state, path, env = sweep_state
@@ -197,80 +219,83 @@ def test_failed_select_falls_back_without_partial_conversion(
     events = []
     state.subscribe(lambda: events.append("changed"))
     state.select(path, {"kind": target}, env)
-    assert state.input.data == replace_sweep(before.data, path, expected)
+    assert state.input.data == replace_sweep(
+        before.data, path, {"kind": target, **expected}
+    )
     assert state.base.same_as(base)
     assert events == ["changed"]
 
 
 @pytest.mark.parametrize(
-    ("source", "target", "expected"),
-    [
-        (
-            {"kind": "linrange_step", "start": 10, "stop": 14, "step": 1.5},
-            "center",
-            {"kind": "center", "center": 11.5, "span": 3, "n": 3},
-        ),
-        (
-            {"kind": "center_step", "center": 12, "span": 4, "step": 1.5},
-            "linrange",
-            {"kind": "linrange", "start": 10, "stop": 13, "n": 3},
-        ),
-        (
-            {"kind": "linrange", "start": 14, "stop": 10, "n": 3},
-            "center_step",
-            {"kind": "center_step", "center": 12, "span": -4, "step": -2},
-        ),
-        (
-            {"kind": "linrange_step", "start": 1, "stop": 0, "step": -0.3},
-            "center",
-            {"kind": "center", "center": 0.55, "span": -0.9, "n": 4},
-        ),
-        (
-            {"kind": "linrange_step", "start": 0, "stop": 0.3, "step": 0.1},
-            "linrange",
-            {"kind": "linrange", "start": 0, "stop": 0.3, "n": 4},
-        ),
-        (
-            {"kind": "linrange", "start": 10, "stop": 10, "n": 1},
-            "center_step",
-            {"kind": "center_step", "center": 10, "span": 0, "step": 0},
-        ),
-        (
-            {"kind": "center_step", "center": 10, "span": 0, "step": 0},
-            "linrange",
-            {"kind": "linrange", "start": 10, "stop": 10, "n": 1},
-        ),
-        (
-            {"kind": "linrange", "start": 10, "stop": 14, "n": {"expr": "3"}},
-            "center",
-            {"kind": "center", "center": 12, "span": 4, "n": {"expr": "3"}},
-        ),
-    ],
+    "route",
+    [["center_step"], ["center", "center_step"], ["linrange_step", "center_step"]],
+    ids=lambda route: "-".join(route),
 )
-def test_select_uses_command_sampling_rules_and_only_needed_values(
-    sweep_state, source, target, expected
+def test_sweep_without_count_converts_the_same_in_one_or_two_switches(
+    sweep_state, route
 ):
     state, path, env = sweep_state
-    state.write({path: source}, env)
-    state.select(path, {"kind": target}, env)
-    data = state.input.data
-    actual = data["sweep"] if len(path) == 1 else data["items"][1]["sweep"]
-    assert actual.keys() == expected.keys()
-    for name, value in expected.items():
-        assert actual[name] == (
-            pytest.approx(value) if isinstance(value, (int, float)) else value
-        )
-
-
-def test_select_unrepresentable_coordinates_fall_back_without_error(sweep_state):
-    state, path, env = sweep_state
-    source = {"kind": "linrange", "start": -1e308, "stop": 1e308, "n": 3}
-    state.write({path: source}, env)
+    state.write({path: {"kind": "linrange", "start": 10, "stop": 4}}, env)
     before = state.input
-    state.select(path, {"kind": "center"}, env)
+    for kind in route:
+        state.select(path, {"kind": kind}, env)
     assert state.input.data == replace_sweep(
-        before.data, path, {"kind": "center", "n": 3}
+        before.data, path, {"kind": "center_step", "center": 7, "span": -6}
     )
+
+
+@pytest.mark.parametrize("target", ["linrange", "center", "center_step"])
+def test_step_sweep_scans_the_same_points_after_switching(target):
+    env = FormEnv()
+    form = Form(SweepPlan, {})
+    state = FormState(
+        FormInput(
+            form.model,
+            {
+                "sweep": {"kind": "linrange_step", "start": 0, "stop": 10, "step": 3},
+                "other": 1,
+            },
+        )
+    )
+    state.select(("sweep",), {"kind": target}, env)
+    result = state.result(env)
+    assert not isinstance(result, FormErrors)
+    cfg = form.to_cfg(result, env)
+    assert not isinstance(cfg, FormErrors)
+    assert cfg.sweep == SweepCfg(start=0, stop=9, expts=4, step=3)
+
+
+def test_describe_and_logical_select_share_field_title_labels(sweep_state):
+    state, path, env = sweep_state
+    target = state.describe(path, env).target
+    assert target is not None and target.options is not None
+    assert target.selector == "menu"
+    assert {option.label: option.value["kind"] for option in target.options} == {
+        "Start / Stop / Expts": "linrange",
+        "Center / Span / Expts": "center",
+        "Start / Stop / Step": "linrange_step",
+        "Center / Span / Step": "center_step",
+    }
+    for option in target.options:
+        logical = prepare_logical_selection(state.input, path, option.label, env)
+        direct = FormState(state.input)
+        direct.select(path, option.value, env)
+        assert logical.input.same_as(direct.input)
+
+
+def test_nullable_generated_sweep_converts_and_disables():
+    class OptionalPlan(ConfigBase):
+        sweep: SweepCfg | None = None
+
+    env = FormEnv()
+    state = FormState(Form(OptionalPlan, {}).default_input(env))
+    state.select(("sweep",), {"kind": "linrange"}, env)
+    assert state.input.data == {"sweep": {"kind": "linrange"}}
+    state.write({("sweep", "start"): 10, ("sweep", "stop"): 4}, env)
+    state.select(("sweep",), {"kind": "center"}, env)
+    assert state.input.data == {"sweep": {"kind": "center", "center": 7, "span": -6}}
+    state.select(("sweep",), None, env)
+    assert state.input.data == {"sweep": None}
 
 
 def test_reselect_active_branch_keeps_invalid_raw(sweep_state):

@@ -47,13 +47,13 @@ class Plan(FormModel):
 
 
 class SweepPlan(FormModel):
-    fluxes: Annotated[SweepInput, Display(label="Fluxes", selector=False)] = Field(
+    fluxes: Annotated[SweepInput, Display(label="Fluxes")] = Field(
         default_factory=lambda: LinRange(start=0, stop=1, n=3)
     )
 
 
 class RequiredSweepPlan(FormModel):
-    fluxes: Annotated[SweepInput, Display(label="Fluxes", selector=False)] = Field(
+    fluxes: Annotated[SweepInput, Display(label="Fluxes")] = Field(
         description="Ordered absolute device setpoints"
     )
 

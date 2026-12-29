@@ -257,10 +257,10 @@ def test_text_command_publishes_a_presentation_change_without_changing_input() -
     before = resource.input
     notifications: list[str] = []
     resource.subscribe(lambda: notifications.append("changed"))
-    for selector in (False, True):
+    for selector in ("text", "dropdown"):
         resource.run_command(("instrument",), "toggle_text")
         target = resource.describe(("instrument",)).target
-        assert target is not None and target.selector is selector
+        assert target is not None and target.selector == selector
     assert notifications == ["changed", "changed"]
     assert resource.input.same_as(before)
 

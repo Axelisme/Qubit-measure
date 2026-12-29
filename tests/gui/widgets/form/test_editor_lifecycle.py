@@ -14,9 +14,11 @@ from zcu_tools.gui.form import (
     FormCommandError,
     FormEnv,
     FormModel,
+    FormPath,
     FormState,
     FormWritePath,
-    InputCommand,
+    Option,
+    OptionCommand,
     WriteRejected,
 )
 from zcu_tools.gui.widgets.form import FormEditor, FormHostCommands, FormHostFeedback
@@ -37,16 +39,22 @@ class Alternate(FormModel):
 
 
 class HostForm(AmountForm):
-    mode: Annotated[
-        Primary | Alternate,
-        Field(discriminator="kind"),
-        InputCommand(
-            "activate",
-            "Activate",
-            (),
-            lambda *_args: pytest.fail("Command bypassed host"),
-        ),
-    ] = Field(default_factory=Primary)
+    mode: Annotated[Primary | Alternate, Field(discriminator="kind")] = Field(
+        default_factory=Primary
+    )
+
+    @classmethod
+    def options(cls, _env: FormEnv, /) -> Mapping[FormPath, tuple[Option, ...]]:
+        """Give the current branch an action that only the host may run."""
+        activate = OptionCommand(
+            "activate", "Activate", lambda *_args: pytest.fail("Command bypassed host")
+        )
+        return {
+            ("mode",): (
+                Option("primary", {"kind": "primary"}, Primary, (activate,)),
+                Option("alternate", {"kind": "alternate"}, Alternate),
+            )
+        }
 
 
 @pytest.fixture(

@@ -106,7 +106,7 @@ def test_native_indexed_module_and_sweep_navigation_keeps_visible_drafts(
             object_name="form.input.tones.1.drive.module.gain", value="0.4"
         )
         driver.invoke_context_action(
-            object_name="form.fold.tones.1.sweep", action="Switch to Center / Span"
+            object_name="form.fold.tones.1.sweep", action="Center / Span / Expts"
         )
         driver.screenshot(tmp_path / "04-corrected-center.png")
         assert (
@@ -211,7 +211,9 @@ def test_readonly_refusal_is_visible_and_navigation_still_works(
     class Element(core.FormModel):
         label: Annotated[str, core.Display(readonly=True)]
         gain: float
+        sweep: Annotated[owner.SweepInput, core.Display(readonly=True)]
 
+    sweep = {"kind": "linrange", "start": 0, "stop": 1, "n": 3}
     model = create_model(
         "Owner",
         __base__=owner.FixedElementsForm,
@@ -219,14 +221,11 @@ def test_readonly_refusal_is_visible_and_navigation_still_works(
             Annotated[
                 list[Element],
                 core.Display(element_label="label"),
-                core.InputCommand(
-                    "clear",
-                    "Clear elements",
-                    (),
-                    lambda _snapshot, _context: core.FormCommandResult(None, None, []),
-                ),
             ],
-            [{"label": "A", "gain": 1}, {"label": "B", "gain": 2}],
+            [
+                {"label": "A", "gain": 1, "sweep": sweep},
+                {"label": "B", "gain": 2, "sweep": sweep},
+            ],
         ),
         participants=(list[int], [1]),
     )
@@ -246,12 +245,14 @@ def test_readonly_refusal_is_visible_and_navigation_still_works(
             for item in driver.visible().widgets
         )
         driver.invoke_context_action(
-            object_name="form.fold.tones",
-            action="Clear elements",
+            object_name="form.fold.tones.0.sweep",
+            action="Center / Span / Expts",
             evidence=tmp_path / "02-owner-menu.png",
         )
         driver.screenshot(tmp_path / "03-owner-refused.png")
-        assert "Readonly" in driver.observe(object_name="form.row.tones").tooltip
+        assert (
+            "Readonly" in driver.observe(object_name="form.row.tones.0.sweep").tooltip
+        )
         assert driver.observe(object_name="form.picker.tones").text == "0: A"
         driver.choose_option(object_name="form.picker.tones", value="1: B")
         assert driver.observe(object_name="form.input.tones.1.gain").visible

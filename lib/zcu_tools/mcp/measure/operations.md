@@ -151,7 +151,7 @@ Raw RPC 不做 MCP 的結果聚合或 PNG 解碼。裝置 setup 的接續流程�
 - 先用 `draft_describe(target, [])` 讀根，再用回覆的子欄位路徑逐層查詢。描述 model-list 欄位時，`target.elements` 列原始索引與名稱，不受參與清單影響。
 - `draft_edit(target, ops)` 按序執行 `{path,value}`、`{path,select}` 或 `{path,command}`。例如先對 `["pulse"]` 執行 `to_inline`，再寫 `["pulse","gain"]`。結構或來源錯誤不安裝任何前綴；一般無效值可留在草稿。只有 holder 可編輯；observer 與 busy tab 仍可讀取。
 
-`select` 接受精確選項標籤或捕捉的 library key；可清空的 selector 可傳 null。
+`select` 接受精確選項標籤或捕捉的 library key；可清空的 selector 可傳 null。Sweep 的填法用 `Center / Span / Expts` 這類標籤切換，算不出的欄位留空，換完用 `draft_read` 核對。
 `command` 執行欄位列出的命令；`to_inline` 複製固定 library 來源，之後才能編輯原本唯讀的後代。
 普通字串是 literal，表達式用 `{"expr": "text"}`，complex 用可逆 `__complex__` tag。部分更新 range 時只寫要改的葉欄位。
 

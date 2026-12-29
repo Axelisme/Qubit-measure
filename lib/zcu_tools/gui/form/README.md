@@ -16,7 +16,7 @@
 
 用 [`FormState.describe(path, env)`](model.py) 查指定欄位和下一層，根路徑是 `()`。路徑的整數是原始 model-list index，不是 picker 中的顯示順序。無效路徑報 `FormPathError`；這個 API 不求值、不寫 input、不補 defaults。[`FormFieldDescription`](description.py) 說明 `can_expand`、`branch`、`selected` 與 `selection_fixed` 的不同意義：例如 wrapper 攤平不改完整路徑，能展開也不保證有子欄。`fixed` 和 `selection_fixed` 都由宣告決定，不用當次 env 的選項數推定。每個 intrinsic tag 是一個選項；同一 model 的多個 tag 共用 branch fields，保留 JSON 型別與宣告順序。Branch 身分來自 annotation，不從動態選項推定。
 
-宣告 [`Display`](model.py) 提供標籤、群組和其他呈現提示。合併時用 `overlay`，不要用公開屬性的預設值重建 metadata；只有外層明示的屬性才蓋掉內層；其他類型的 metadata 不用此合併規則。普通 model 的單值結構 tag 不顯示。唯讀由 Core 強制，不由前端決定，同值可寫，替換 parent 或批次寫入也不能變更唯讀後代。[ADR-0079〈宣告唯讀與子樹〉](../../../../docs/adr/0079-form-field-transitions.md#宣告唯讀與子樹)說明作用範圍。
+宣告 [`Display`](model.py) 提供標籤、群組和其他呈現提示。合併時用 `overlay`，不要用公開屬性的預設值重建 metadata；只有外層明示的屬性才蓋掉內層；其他類型的 metadata 不用此合併規則。`Display(selector=...)` 宣告選項放在標題旁的下拉（`"dropdown"`，預設）或標題的右鍵選單（`"menu"`）；後者的選項以可見欄位名稱命名，select 也收這個名稱。普通 model 的單值結構 tag 不顯示。唯讀由 Core 強制，不由前端決定，同值可寫，替換 parent 或批次寫入也不能變更唯讀後代。[ADR-0079〈宣告唯讀與子樹〉](../../../../docs/adr/0079-form-field-transitions.md#宣告唯讀與子樹)說明作用範圍。
 
 `list[Model]` 可依索引編輯；`describe` 回 `elements` 供前端選列。純量清單與 mapping 是整個 leaf。需鎖定名稱、順序或長度時，由 [Form adapter 的固定元素宣告](../form_adapter/README.md#固定元素宣告)提供政策，Core 不猜 identity。
 
@@ -28,7 +28,7 @@
 
 用 [`InputConverter`](model.py) 宣告同一欄位的選項轉換。較深的宣告優先；同一 model 的 hook 覆蓋自身 metadata。Converter 回完整新 input 和結構，Core 不補 defaults。沒有 converter 時，model select 只改選項覆寫，`selected` 可以和實際 `branch` 不同；scalar select 則寫選定值。一般有 env 的驗證只對明確覆寫查當前選單，不把選單當 raw branch 的完整值域。
 
-要提供明確動作，使用 [`OptionCommand`](options.py) 或 [`InputCommand`](model.py)。Option command 只由當前匹配的選項提供；field command 掛在欄位或 active model。`run_command` 只改掛載欄位及後代；求值的路徑相對於該欄位，不補參與欄位的缺值。Callable 讀深度唯讀的 [`FormCommandSnapshot`](commands.py)，回 `FormCommandResult(selection, structure, input)`，以整個掛載子樹為單位。未知、不適用或執行失敗的命令不安裝候選。
+要提供明確動作，使用 [`OptionCommand`](options.py)，只由當前匹配的選項提供。`run_command` 只改掛載欄位及後代。Converter 和 command 求值的路徑相對於該欄位，不補參與欄位的缺值。Callable 讀深度唯讀的 [`FormCommandSnapshot`](commands.py)，回 `FormCommandResult(selection, structure, input)`，以整個掛載子樹為單位。未知、不適用或執行失敗的命令不安裝候選。
 
 ### InputSuggestions
 

@@ -37,13 +37,6 @@ class FormCommandWire(TypedDict):
     label: str
 
 
-class FormInputCommandWire(FormCommandWire):
-    """target is the replaced model path; inputs are participating field paths."""
-
-    target: list[str | int]
-    inputs: list[list[str | int]]
-
-
 class FormOptionWire(TypedDict):
     """Ordered option: label is UI text; value is detached writable input JSON.
 
@@ -84,9 +77,10 @@ class FormFieldWire(TypedDict):
     a branch, even while disabled. It carries no value and ignores dynamic
     menu size. fixed
     constrains the complete value, fixed_value is meaningful only when fixed.
-    Both flags may be true. constraints are hints. commands lists field actions
-    with target and participating inputs. selector=False hides the dropdown,
-    retaining options and active structure.
+    Both flags may be true. constraints are hints. commands lists the field's
+    display actions. selector tells where the GUI offers options: "dropdown",
+    "menu" (the title's right-click menu) or "text" (shown as text, none
+    listed). Every mode accepts select with an option label.
     """
 
     path: list[str | int]
@@ -125,8 +119,8 @@ class FormFieldWire(TypedDict):
     readonly: bool
     fixed_value: JsonValue
     constraints: FormConstraintsWire
-    commands: list[FormInputCommandWire]
-    selector: bool
+    commands: list[FormCommandWire]
+    selector: Literal["dropdown", "menu", "text"]
     elements: list[FormElementWire] | None
 
 
@@ -202,13 +196,7 @@ def _field_wire(field: FormFieldDescription) -> FormFieldWire:
         "readonly": field.readonly,
         "fixed_value": field.fixed_value,
         "commands": [
-            {
-                "name": item.name,
-                "label": item.label,
-                "target": list(item.target),
-                "inputs": [list(path) for path in item.inputs],
-            }
-            for item in field.commands
+            {"name": item.name, "label": item.label} for item in field.commands
         ],
         "constraints": {
             "ge": hints.ge,

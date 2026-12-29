@@ -293,7 +293,6 @@ def _select_flux_input(
 FluxInput = Annotated[
     SweepInput | FluxList,
     Field(discriminator="kind"),
-    Display(selector=True),
     InputDefault(lambda: {"kind": "linrange"}),
     InputConverter(_select_flux_input),
 ]

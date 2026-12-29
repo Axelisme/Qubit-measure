@@ -70,7 +70,7 @@ class LogicalCommand:
 
 
 type DraftOp = LogicalEdit | LogicalSelection | LogicalCommand
-"""One authored value replacement, option selection, or field command."""
+"""One authored value replacement, option selection, or declared command."""
 
 
 @dataclass(frozen=True)

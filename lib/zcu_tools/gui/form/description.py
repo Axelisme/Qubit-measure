@@ -50,14 +50,10 @@ class FormCommandDescription:
 
     name is the identifier passed to run_command; label is display text.
     Both are nonempty and names are unique within their option or field.
-    For field conversions, target is the replaced model's canonical path and
-    inputs are participating canonical paths. Option actions leave both empty.
     """
 
     name: str
     label: str
-    target: FormWritePath = ()
-    inputs: tuple[FormWritePath, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -119,12 +115,15 @@ class FormFieldDescription:
     this leaf or the complete option value; fixed_value is that detached JSON
     value (meaningful only when fixed, otherwise None). An outer model branch
     can be selection_fixed while inner choices keep fixed False. Both flags
-    may be True. constraints contains finite leaf hints. commands lists explicit
-    field actions with replacement target and participating inputs. selector=False
-    hides the dropdown only, not its options or active structure. branch is the
-    detached option value describing actual child structure, independently of
-    selected; None denotes no matched structural option. A selection-only write
-    changes selected without rebuilding branch or its local child drafts.
+    may be True. constraints contains finite leaf hints. commands lists the
+    field's own display actions; data actions belong to options. selector says
+    how an editor offers options: "dropdown" beside the title, "menu" in the
+    title's right-click menu, or "text" for a suggestion field in text mode,
+    which lists none until switched back. All three keep options and active
+    structure. branch is the detached option value describing actual child
+    structure, independently of selected; None denotes no matched structural
+    option. A selection-only write changes selected without rebuilding branch
+    or its local child drafts.
     A list[Model] field has kind "elements", can_expand and its element models
     as children; elements lists current indices and display labels. A child
     element path ends in its index. elements is None for every other field.
@@ -156,7 +155,7 @@ class FormFieldDescription:
     fixed_value: JsonValue
     constraints: FormConstraints
     commands: tuple[FormCommandDescription, ...] = ()
-    selector: bool = True
+    selector: Literal["dropdown", "menu", "text"] = "dropdown"
     readonly: bool = False
     branch: JsonValue = None
     elements: tuple[FormElementDescription, ...] | None = None

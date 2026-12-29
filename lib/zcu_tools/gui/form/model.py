@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from logging import getLogger
-from typing import TYPE_CHECKING, ClassVar, Literal, Self, TypedDict, Unpack
+from typing import TYPE_CHECKING, Literal, Self, TypedDict, Unpack
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 from pydantic_core import PydanticCustomError
@@ -22,7 +22,6 @@ from zcu_tools.resources.context.library import LibrarySnapshot
 if TYPE_CHECKING:
     from .commands import (
         FormCommandContext,
-        FormCommandResult,
         FormCommandSnapshot,
         FormConversionResult,
         ReadonlyFormInput,
@@ -118,25 +117,6 @@ class FormPathError(ValueError):
 
 
 @dataclass(frozen=True)
-class InputCommand:
-    """A mounted-field action replacing only that field and descendants.
-
-    name/label identify the action. inputs names participating relative paths;
-    views reject local parse errors only on those paths. run receives a readonly
-    field snapshot and local evaluate context, and returns a complete named
-    replacement. It must not mutate sources, state or UI. result_tag limits
-    availability to annotations accepting that (field, literal value) branch.
-    Declare in field metadata or on an active FormModel.input_commands tuple.
-    """
-
-    name: str
-    label: str
-    inputs: tuple[FormWritePath, ...]
-    run: Callable[[FormCommandSnapshot, FormCommandContext], FormCommandResult]
-    result_tag: tuple[str, str] | None = None
-
-
-@dataclass(frozen=True)
 class InputSuggestions:
     """Non-validating scalar options with a transient list/text presentation.
 
@@ -201,7 +181,7 @@ class _DisplayProperties(TypedDict, total=False):
     decimals: int | None
     hidden: bool
     group: str | None
-    selector: bool
+    selector: Literal["dropdown", "menu"]
     element_label: str | None
     readonly: bool
 
@@ -227,8 +207,11 @@ class Display:
     editor places the group at its first visible member. None leaves the field
     ungrouped; an empty name raises ValueError here. Groups never change
     validation, defaults, choices or input.
-    selector=False hides the dropdown, retaining its description and active
-    branch. Explicit commands then provide the editing action.
+    selector says where the editor lists a field's options. "dropdown" shows a
+    dropdown beside the title. "menu" lists a tagged model union in the title's
+    right-click menu, current option checked, and names each option by its
+    visible field titles joined with " / ", as describe and select also do;
+    each branch then needs its own set of visible fields.
     element_label names a model-list element field to use as picker text;
     None uses the index. readonly=True makes the field's current raw subtree
     non-editable in every ordinary Form mutation, including ancestor writes,
@@ -246,7 +229,7 @@ class Display:
     decimals: int | None = None
     hidden: bool = False
     group: str | None = None
-    selector: bool = True
+    selector: Literal["dropdown", "menu"] = "dropdown"
     element_label: str | None = None
     readonly: bool = False
 
@@ -394,8 +377,6 @@ class FormModel(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-    input_commands: ClassVar[tuple[InputCommand, ...]] = ()
-    """Actions mounted on occurrences of this active model, not its parent."""
 
     @classmethod
     def default_input(
@@ -804,11 +785,11 @@ class FormState[F: FormModel]:
         return True
 
     def run_command(self, path: FormWritePath, name: str, env: FormEnv) -> None:
-        """Execute a declared field action or a selected option's named action.
+        """Execute a selected option's named action, or toggle_text.
 
-        path addresses an active field; name comes from its commands or the
-        selected option's commands. Both replace only the mounted field, with
-        no fresh defaults. Callables receive a readonly snapshot and a context
+        path addresses an active field; name comes from the selected option's
+        commands or the field's own display command. An option action replaces
+        only the mounted field, with no fresh defaults. Callables receive a readonly snapshot and a context
         that evaluates only requested participants. FormCommandError rejects
         unavailable actions, failed participants and illegal structure atomically.
         Resolve declarations with the same fixed env used by the host for writes

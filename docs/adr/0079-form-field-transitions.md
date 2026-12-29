@@ -31,9 +31,9 @@ Core 對 Qt、MCP 和 RPC 強制同一唯讀規則。接受同值寫入，拒絕
 
 ### 原始草稿、求值與失敗
 
-Converter 或 command 可用唯讀快照只求值需要的欄位，不要求整份表單已有效。無法求出必要值、結構錯誤或越出作用範圍時拒絕並保留原稿。結構合法但普通值無效時仍安裝草稿並回診斷。Core 以型別和宣告檢查結構，不另建可執行 schema。宿主管來源的生命週期。
+Converter 或 command 可用唯讀快照只求值需要的欄位，不要求整份表單已有效。結構錯誤或越出作用範圍時拒絕並保留原稿。求不出需要的值時，由宣告者決定拒絕或留空；[Sweep 切換](#共用-inline-政策)留空。結構合法但普通值無效時仍安裝草稿並回診斷。Core 以型別和宣告檢查結構，不另建可執行 schema。宿主管來源的生命週期。
 
-`FormInput` 保存未填、null 與 expression 原文，普通字串保持 literal，不把求值結果寫回。使用者 2026-11-02 裁定，支援 Expression 的欄位保留合法 expression 初值，讓操作者看得見原式。有 choices 卻沒有 Expression 模式的欄位仍可接受求值後的合法 direct 初值。Core 在建立初值時依宣告決定如何保存，不增加新模式。還原不求值存檔原稿；失敗及其餘欄位型別見 [Form Core README 的初值契約](../../lib/zcu_tools/gui/form/README.md)。
+`FormInput` 保存未填、null 與 expression 原文，普通字串保持 literal，不把求值結果寫回；[Sweep 切換](#共用-inline-政策)例外，參與換算的 expression 改寫成數字。使用者 2026-11-02 裁定，支援 Expression 的欄位保留合法 expression 初值，讓操作者看得見原式。有 choices 卻沒有 Expression 模式的欄位仍可接受求值後的合法 direct 初值。Core 在建立初值時依宣告決定如何保存，不增加新模式。還原不求值存檔原稿；失敗及其餘欄位型別見 [Form Core README 的初值契約](../../lib/zcu_tools/gui/form/README.md)。
 
 ### 表單錯誤的呈現
 
@@ -43,7 +43,9 @@ Converter 或 command 可用唯讀快照只求值需要的欄位，不要求整�
 
 使用者 2026-10-18 裁定 `gui.form_adapter` 的 module 切換按同名、同可編輯 Form 型別繼承 raw，其餘用目標初值。這樣不必維護來源／目標配對表，亦不為每個實驗另寫規則。一般生成 tagged-model union 沿用同一規則，是 designer 2026-10-29 代裁，使用者未覆核。宣告者可覆寫通用 converter；Core 不自行補 defaults。明確的 Convert to inline 複製固定 library Spec，不重讀 live library。本文沒有記這項複製規則的裁定者或日期。繼承、同型判準及 ref／inline 見 [Form adapter README 的 module 切換](../../lib/zcu_tools/gui/form_adapter/README.md)。
 
-使用者 2026-10-29 裁定 Sweep 的普通切換在座標和採樣兩個維度都可換算。生成器只在必要值都是有效 direct 數字時換算；不適用或失敗就整次退回 raw 繼承。明確 Sweep command 可求值參與欄位，成功才一次寫入 direct 值，失敗保留原稿。Qt 和 MCP 讀共用投影，不另算有效端點。見[生成器的 Sweep 表示](../../lib/zcu_tools/gui/form_adapter/README.md#sweep-表示)。
+**規則。** Sweep 的四種填法只用 select 切換，算不出值也照樣切換。生成器的 converter 對參與換算的欄位求值，算得出的目標欄位寫成數字，算不出的留空，沒有參與的欄位保留原稿。Qt、MCP 和 Python 對同一份草稿得到同一個結果，不各自換算。選項名稱取自各填法的可見欄位名稱，右鍵選單、description 和 select 共用；草稿存的 `kind` 不跟著改名。欄位細節見[生成器的 Sweep 表示](../../lib/zcu_tools/gui/form_adapter/README.md#sweep-表示)。
+
+**依據。** 使用者 2026-12-29 裁定。缺一個值或寫了 expression，不該擋住切換，也不該讓其他算得出的值消失。後端只留一種切換操作，前端直接列出選項，不為 Sweep 另寫顯示邏輯。這取代使用者 2026-10-29 的裁定：普通切換只換算 direct 數字，另設會求值、失敗就保留原稿的 Sweep command。
 
 ### 保存與還原
 

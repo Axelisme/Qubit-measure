@@ -287,9 +287,7 @@ def _shell(target: Field) -> tuple[type[FormModel], dict[str, JsonValue]]:
     return model, data
 
 
-def _metadata(
-    position: _Position, root: type[FormModel], env: FormEnv
-) -> FormFieldDescription:
+def _metadata(position: _Position, root: type[FormModel]) -> FormFieldDescription:
     level = position.target.level
     description = describe_field(position.target, roots=(root, level.model))
     path = position.path
@@ -302,25 +300,11 @@ def _metadata(
         else tuple(
             replace(item, path=(*path, item.index)) for item in description.elements
         ),
-        commands=tuple(
-            replace(
-                command,
-                target=path,
-                inputs=tuple(
-                    (
-                        *path[:-1],
-                        *_logical_path(level, entry[len(level.prefix) :], env).path,
-                    )
-                    for entry in command.inputs
-                ),
-            )
-            for command in description.commands
-        ),
     )
 
 
 def _children(
-    level: Level | None, prefix: FormWritePath, root: type[FormModel], env: FormEnv
+    level: Level | None, prefix: FormWritePath, root: type[FormModel]
 ) -> tuple[FormFieldDescription, ...]:
     if level is None:
         return ()
@@ -329,7 +313,7 @@ def _children(
         target = level.field(name)
         if target.pinned:
             continue
-        metadata = _metadata(_Position(target, (*prefix, name)), root, env)
+        metadata = _metadata(_Position(target, (*prefix, name)), root)
         if not metadata.hidden:
             result.append(metadata)
     return tuple(result)
@@ -482,7 +466,7 @@ def _read_reference(
     )
     return LogicalFieldObservation(
         FormDescription(
-            path, replace(metadata, can_expand=True), _children(level, path, root, env)
+            path, replace(metadata, can_expand=True), _children(level, path, root)
         ),
         input_present,
         raw,
@@ -530,7 +514,7 @@ def _read(
         level = root_level(input.model, input.data, env, input.selections)
         value, errors = _ordinary_level(level, env)
         observed = LogicalFieldObservation(
-            FormDescription((), None, _children(level, (), root, env)),
+            FormDescription((), None, _children(level, (), root)),
             True,
             input.data,
             "available",
@@ -543,7 +527,7 @@ def _read(
         return _with_input_errors(input, observed, env)
     position = _resolve(input, path, env)
     target, marker = position.target, position.marker
-    metadata = _metadata(position, input.model, env)
+    metadata = _metadata(position, input.model)
     selector = _selector(target, marker, env) if marker is not None else None
     authored = position.source is None
     input_present = authored and target.input_present
@@ -573,7 +557,7 @@ def _read(
         else "missing"
     )
     observed = LogicalFieldObservation(
-        FormDescription(path, metadata, _children(level, path, root, env)),
+        FormDescription(path, metadata, _children(level, path, root)),
         input_present,
         raw,
         status,

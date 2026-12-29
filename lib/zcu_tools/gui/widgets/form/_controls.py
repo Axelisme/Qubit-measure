@@ -302,8 +302,8 @@ class FieldRow:
 
         changed(path, batch) writes parsed input; batch contains the row path.
         unparsed(path, text) reports view-local drafts. select(path, value) sends
-        the declared option value, separately from raw value writes.
-        command(path, name) sends a triggered option command.
+        the option picked in the dropdown or title menu, separately from raw
+        value writes. command(path, name) sends a triggered command.
         Callbacks run synchronously for user input, never during display:
         for text, on Enter or focus loss while the row is editable, and not
         for text that already shows state's input.
@@ -345,9 +345,9 @@ class FieldRow:
         header = QHBoxLayout()
         self.layout.addLayout(header)
         self.label = self._build_label(header)
-        self._sync_field_commands(editable=True)
+        self._sync_title_menu(editable=True)
         self._build_control(header)
-        self._sync_field_commands(editable=True)
+        self._sync_title_menu(editable=True)
         self.unit: QLabel | None = None
         if not field.section:
             self.unit = _tight_label(field.unit, self.widget)
@@ -551,11 +551,26 @@ class FieldRow:
         self.layout.addWidget(self.group)
         return title
 
-    def _sync_field_commands(self, *, editable: bool) -> None:
-        """Keep the mounted row's context actions aligned with its description."""
-        listed = self.field.commands
+    def _sync_title_menu(self, *, editable: bool) -> None:
+        """Keep the row's own right-click actions aligned with its description."""
+        menu = self.field.menu
+        entries = [
+            (
+                f"{self._name('option')}.{index}",
+                option.label,
+                partial(self._menu_chosen, index),
+            )
+            for index, (option, _) in enumerate(menu)
+        ] + [
+            (
+                f"{self._name('command')}.{item.name}",
+                item.label,
+                partial(self._command_triggered, item.name),
+            )
+            for item in self.field.commands
+        ]
         if [(a.objectName(), a.text()) for a in self._field_actions] != [
-            (f"{self._name('command')}.{item.name}", item.label) for item in listed
+            (name, text) for name, text, _ in entries
         ]:
             for action in self._field_actions:
                 self.label.removeAction(action)
@@ -564,20 +579,22 @@ class FieldRow:
                 action.setObjectName("")
                 action.deleteLater()
             self._field_actions = []
-            for item in listed:
-                action = QAction(item.label, self.label)
-                action.setObjectName(f"{self._name('command')}.{item.name}")
-                self._scope.connect(
-                    action.triggered, partial(self._command_triggered, item.name)
-                )
+            for name, text, trigger in entries:
+                action = QAction(text, self.label)
+                action.setObjectName(name)
+                self._scope.connect(action.triggered, trigger)
                 self.label.addAction(action)
                 self._field_actions.append(action)
-        if listed:
+        if entries:
             self.label.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
         for action in self._field_actions:
             action.setEnabled(editable)
             if self.input is not None:
                 self.input.addAction(action)
+        # Qt toggles a checkable action when picked, so restore the draft's mark.
+        for action, (_, selected) in zip(self._field_actions, menu, strict=False):
+            action.setCheckable(True)
+            action.setChecked(selected)
 
     def _build_control(self, header: QHBoxLayout) -> None:
         """Build the input or navigation control selected by this row's metadata."""
@@ -662,6 +679,10 @@ class FieldRow:
         if self._displaying or not 0 <= index < len(options):
             return
         self._select(self.field.path, options[index].value)
+
+    def _menu_chosen(self, index: int) -> None:
+        option, _ = self.field.menu[index]
+        self._select(self.field.path, option.value)
 
     def _command_triggered(self, name: str) -> None:
         if not self._displaying:
@@ -861,7 +882,7 @@ class FieldRow:
         fold stays as built or as the user last set it.
         """
         self.field = field
-        self._sync_field_commands(editable=editable)
+        self._sync_title_menu(editable=editable)
         for action in self._commands:
             action.setEnabled(editable)
         self._local = local
