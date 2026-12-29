@@ -7,6 +7,7 @@ from qtpy.QtWidgets import QApplication, QWidget
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
 
+from tests.gui._observations import PlotAxesObservation
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._window import COLD_COMPILE_MS, close_discarding_changes
 
@@ -53,6 +54,12 @@ def full_draws(canvas: FigureCanvasQTAgg) -> Generator[list[bool]]:
         yield draws
     finally:
         canvas.mpl_disconnect(cid)
+
+
+def spectrum_axes(ui: ComponentDriver) -> PlotAxesObservation:
+    """The one visible spectrum plot, whatever histograms are shown beside it."""
+    (axes,) = [a for a in ui.plots().axes if a.ylabel == "Frequency (GHz)"]
+    return axes
 
 
 def spectrum_point(canvas: FigureCanvasQTAgg, x: float, y: float) -> tuple[int, int]:

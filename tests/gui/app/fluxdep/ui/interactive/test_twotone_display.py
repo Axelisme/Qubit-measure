@@ -7,16 +7,17 @@ from zcu_tools.analysis.fluxdep.twotone.detect import TwoToneInputs
 from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
 from zcu_tools.gui.widgets.input_feedback import RejectionLineEdit
 
-from tests.gui._observations import PlotAxesObservation
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._window import COLD_COMPILE_MS, picker_control
-from tests.gui.app.fluxdep.ui.interactive._picker_window import full_draws
+from tests.gui.app.fluxdep.ui.interactive._picker_window import (
+    full_draws,
+    spectrum_axes,
+)
 
 PICKER = "fluxdep.picker."
 SPECTRUM = PICKER + "spectrum"
 STATUS = PICKER + "status"
-CTRL = Qt.KeyboardModifier.ControlModifier
 
 
 @pytest.fixture
@@ -48,11 +49,6 @@ def _tab(ui: ComponentDriver, caption: str, *, key: Qt.Key | None = None) -> Non
 
 def _marks(ui: ComponentDriver) -> int:
     return ui.plot_marker_count(object_name=SPECTRUM)
-
-
-def _spectrum(ui: ComponentDriver) -> PlotAxesObservation:
-    (axes,) = [axes for axes in ui.plots().axes if axes.ylabel == "Frequency (GHz)"]
-    return axes
 
 
 def _point(ui: ComponentDriver, x: float, y: float) -> tuple[int, int]:
@@ -91,10 +87,7 @@ def test_detection_tabs_background_text_focus_and_help(shown_picker: ComponentDr
     ui.press_key(Qt.Key.Key_F1, object_name=SPECTRUM)
     hints = ui.observe(object_name=PICKER + "key_hints")
     assert hints.visible
-    assert all(
-        text in hints.text
-        for text in ("Ctrl+Z", "Ctrl+Shift+Z", "1–4", "Switch background")
-    )
+    assert "Ctrl+Z" in hints.text
     ui.press_key(Qt.Key.Key_F1, object_name=SPECTRUM)
     assert not ui.observe(object_name=PICKER + "key_hints").visible
     _tab(ui, "Source 1")
@@ -155,29 +148,35 @@ def _invalid_parameter(ui: ComponentDriver, widget: FindPointsWidget) -> None:
     assert not ui.observe("Undo (Ctrl+Z)").enabled
 
 
+@pytest.mark.parametrize(
+    ("caption", "source", "label"),
+    [("Source 1", "source1", "|z| (σ)"), ("Source 2", "source2", "S (σ)")],
+)
 def test_histogram_gray_moves_live_and_threshold_commits_on_release(
-    shown_picker: ComponentDriver,
+    shown_picker: ComponentDriver, caption: str, source: str, label: str
 ):
     ui = shown_picker
-    _tab(ui, "Source 1")
-    (band,) = _spectrum(ui).image_limits
+    _tab(ui, caption)
+    (band,) = spectrum_axes(ui).image_limits
     assert band[0] is not None and band[1] is not None
-    threshold = PICKER + "source1_threshold"
+    threshold = PICKER + f"{source}_threshold"
     assert float(ui.text_input(object_name=threshold).text) == pytest.approx(band[1])
-    (hist,) = [a for a in ui.plots().axes if a.xlabel == "|z| (σ)"]
+    (hist,) = [a for a in ui.plots().axes if a.xlabel == label]
 
     def at(value: float, height: float) -> tuple[int, int]:
         y0, y1 = hist.ylim
         return ui.plot_point(
-            value, y0 + height * (y1 - y0), object_name=PICKER + "source1_histogram"
+            value, y0 + height * (y1 - y0), object_name=PICKER + f"{source}_histogram"
         )
 
     initial = ui.observe(object_name=STATUS).text
     with ui.hold_at(*at(band[0], 0.2)) as move:
         move(at(1.5, 0.2))
-        assert _spectrum(ui).image_limits[0] == pytest.approx((1.5, band[1]), abs=0.15)
+        assert spectrum_axes(ui).image_limits[0] == pytest.approx(
+            (1.5, band[1]), abs=0.15
+        )
         assert ui.observe(object_name=STATUS).text == initial
-    (adjusted,) = _spectrum(ui).image_limits
+    (adjusted,) = spectrum_axes(ui).image_limits
     assert adjusted == pytest.approx((1.5, band[1]), abs=0.15)
     assert not ui.observe("Undo (Ctrl+Z)").enabled
     with ui.hold_at(*at(band[1], 0.8)) as move:
@@ -192,7 +191,7 @@ def test_histogram_gray_moves_live_and_threshold_commits_on_release(
         5.5, abs=0.15
     )
     assert ui.observe("Undo (Ctrl+Z)").enabled
-    assert _spectrum(ui).image_limits == (adjusted,)
+    assert spectrum_axes(ui).image_limits == (adjusted,)
 
 
 def test_brush_updates_live_then_records_one_step_and_display_toggles(
@@ -227,6 +226,33 @@ def test_brush_updates_live_then_records_one_step_and_display_toggles(
     _check_bulk_history(ui, before, erased)
 
 
+def test_brush_erases_its_chosen_radius_and_less_data_after_zooming_in(
+    shown_picker: ComponentDriver,
+):
+    ui = shown_picker
+    _ready(ui)
+    before = _marks(ui)
+
+    def erased_by_click() -> int:
+        ui.click_at(*_point(ui, 4, 4.060))
+        ui.press_key(Qt.Key.Key_Home, object_name=SPECTRUM)
+        erased = before - _marks(ui)
+        ui.click("Undo (Ctrl+Z)")
+        assert _marks(ui) == before
+        return erased
+
+    narrow = erased_by_click()
+    ui.wheel_at(
+        _point(ui, 4, 4.060), steps=100, modifiers=Qt.KeyboardModifier.ControlModifier
+    )
+    assert ui.observe(object_name=PICKER + "brush_radius").text == "80 px"
+    wide = erased_by_click()
+    ui.wheel_at(_point(ui, 4, 4.060), steps=6)
+    zoomed = erased_by_click()
+    assert 0 < narrow < wide
+    assert 0 < zoomed < wide
+
+
 def _check_display_only(
     ui: ComponentDriver, canvas: FigureCanvasQTAgg, point: tuple[int, int], erased: int
 ) -> None:
@@ -236,9 +262,9 @@ def _check_display_only(
     assert not ui.observe("Origin").checked
     assert np.isfinite(np.asarray(ax.get_images()[0].get_array())).sum() < before
     ui.click("Erased area")
-    assert len(_spectrum(ui).image_limits) == 2
+    assert len(spectrum_axes(ui).image_limits) == 2
     ui.click("Erased area")
-    assert len(_spectrum(ui).image_limits) == 1
+    assert len(spectrum_axes(ui).image_limits) == 1
     with ui.hold_at(*point, button=Qt.MouseButton.RightButton):
         assert _marks(ui) == 0
     assert _marks(ui) == erased

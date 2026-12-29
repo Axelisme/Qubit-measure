@@ -27,7 +27,6 @@ from tests.gui.app.fluxdep._window import (
     named,
 )
 from tests.gui.app.fluxdep.ui._fit_window import FitWindow
-from tests.gui.app.fluxdep.ui._fit_window import fit_window as fit_window
 
 _WAITING = "正在等待背景工作…"
 _TIMEOUT = "背景工作仍在執行"

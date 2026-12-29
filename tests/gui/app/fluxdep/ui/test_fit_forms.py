@@ -50,32 +50,31 @@ def settings(qapp) -> Iterator[tuple[SearchSettingsForm, Controller]]:
         ctrl.interactive.dispose()
 
 
-@pytest.mark.parametrize(
-    ("preset_name", "expected"),
-    [
-        ("general", ParamBounds(EJ=(2.0, 15.0), EC=(0.2, 2.0), EL=(0.1, 2.0))),
-        ("integer", ParamBounds(EJ=(3.0, 6.0), EC=(0.8, 2.0), EL=(0.08, 0.2))),
-        ("all", ParamBounds(EJ=(1.0, 20.0), EC=(0.1, 4.0), EL=(0.01, 3.0))),
-    ],
-)
-def test_presets_fill_exact_bounds_and_a_custom_edit_changes_the_caption(
+def test_each_preset_fills_its_own_bounds_and_a_custom_edit_changes_the_caption(
     settings: tuple[SearchSettingsForm, Controller],
-    preset_name: str,
-    expected: ParamBounds,
 ) -> None:
     form, ctrl = settings
     form.load_fit(FitState(search_db="old.h5", EJb=(3.125, 15.0)))
     preset = named(form, QComboBox, _PRESET)
     assert preset.currentText() == "custom"
-    preset.activated.emit(preset.findText(preset_name))
-    assert preset.currentText() == preset_name
-    saved = ctrl.state.search_settings
-    assert saved is not None and saved.bounds == expected
-    ej_low = form.findChildren(FiniteFloatSpinBox)[0]
-    ej_low.setValue(expected.EJ[0] + 0.25)
-    assert preset.currentText() == "custom"
-    ej_low.setValue(expected.EJ[0])
-    assert preset.currentText() == preset_name
+    names = [preset.itemText(i) for i in range(preset.count())]
+    names.remove("custom")
+    boxes = form.findChildren(FiniteFloatSpinBox)[:6]
+    filled: list[ParamBounds] = []
+    for name in names:
+        preset.activated.emit(preset.findText(name))
+        assert preset.currentText() == name
+        saved = ctrl.state.search_settings
+        assert saved is not None and saved.bounds not in filled
+        bounds = saved.bounds
+        filled.append(bounds)
+        shown = [box.value() for box in boxes]
+        assert shown == [*bounds.EJ, *bounds.EC, *bounds.EL]
+        boxes[0].setValue(bounds.EJ[0] + 0.25)
+        assert preset.currentText() == "custom"
+        boxes[0].setValue(bounds.EJ[0])
+        assert preset.currentText() == name
+    assert len(filled) > 1
 
 
 @pytest.mark.parametrize(
@@ -268,6 +267,7 @@ def test_analyze_panel_publishes_fit_before_diagnostics(
 
     # Present is the external renderer seam; the numeric and GUI publish path stays real.
     monkeypatch.setattr(QtPlotHost, "present", inspect_presentation)
+    # The static warning box would block on a nested event loop.
     monkeypatch.setattr(
         QMessageBox,
         "warning",

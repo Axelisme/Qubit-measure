@@ -93,6 +93,15 @@ def test_align_drag_previews_then_undo_redo_and_swap_both_lines(
     ui.click("Undo")
     assert _lines(ui) == (1.9, 2)
 
+    ui.drag_at(
+        spectrum_point(line_view.canvas, 2, 4.5),
+        spectrum_point(line_view.canvas, 4, 4.5),
+    )
+    half, integer = _lines(ui)
+    assert half == 1.9 and integer == pytest.approx(4, abs=0.1)
+    ui.click("Undo")
+    assert _lines(ui) == (1.9, 2)
+
 
 def test_align_enter_preserves_other_fields_rejection_and_equal_value_history(
     line_view: LinePickerWidget,

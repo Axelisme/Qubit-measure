@@ -13,7 +13,10 @@ from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
 from tests.gui.app.fluxdep._points import synthetic_pick_state
 from tests.gui.app.fluxdep._window import COLD_COMPILE_MS, SPECTRUM_CHOICE
-from tests.gui.app.fluxdep.ui.interactive._picker_window import picker_window
+from tests.gui.app.fluxdep.ui.interactive._picker_window import (
+    picker_window,
+    spectrum_axes,
+)
 
 SAMPLE = "fluxdep.stage.sample"
 ALIGN = "fluxdep.stage.align"
@@ -52,11 +55,6 @@ def _wait_picker(ui: ComponentDriver) -> None:
         label="Sample preview published",
         watchdog_ms=COLD_COMPILE_MS,
     )
-
-
-def _spectrum(ui: ComponentDriver) -> PlotAxesObservation:
-    (axes,) = [a for a in ui.plots().axes if a.ylabel == "Frequency (GHz)"]
-    return axes
 
 
 def test_twotone_publication_gates_commands_and_recovers_without_replacing_last_points(
@@ -102,6 +100,51 @@ def test_twotone_publication_gates_commands_and_recovers_without_replacing_last_
         )
 
 
+@pytest.mark.parametrize(
+    ("stage", "write", "label"),
+    [
+        (ALIGN, "set_alignment", "1 Align"),
+        ("fluxdep.fit.stage.filter", "set_selection", "1 Filter"),
+    ],
+)
+def test_stage_button_shows_write_failure_until_next_success(
+    qapp,
+    onetone_controller: Controller,
+    cross_controller: Controller,
+    monkeypatch: pytest.MonkeyPatch,
+    stage: str,
+    write: str,
+    label: str,
+):
+    ctrl = onetone_controller if stage == ALIGN else cross_controller
+
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        raise ValueError("State rejected the result")
+
+    with picker_window(ctrl) as ui:
+        if stage == ALIGN:
+            ui.click(object_name=ALIGN)
+        else:
+            ui.select_tab("Fit")
+
+        def edit(half: str) -> None:
+            if stage == ALIGN:
+                ui.enter_text(object_name="fluxdep.picker.half", value=half)
+            else:
+                ui.click("Erase all")
+
+        assert ui.observe(object_name=stage).text == f"{label} ✓"
+        # The window borrows Controller's owner, which takes no publication port.
+        with monkeypatch.context() as rejected:
+            rejected.setattr(ctrl.state, write, unavailable)
+            edit("0.4")
+            failure = ui.observe(object_name=stage)
+            assert failure.text == f"{label} · unpublished"
+            assert failure.tooltip == "State rejected the result"
+        edit("0.3")
+        assert ui.observe(object_name=stage).text == f"{label} ✓"
+
+
 def _check_busy(ui: ComponentDriver) -> None:
     assert ui.observe(object_name=SAMPLE).text == "2 Sample · computing"
     for name in (ALIGN, SAMPLE, SPECTRUM_CHOICE):
@@ -144,7 +187,7 @@ def test_twotone_view_and_history_survive_switches_and_outside_edits_leave_fit_v
         ui.press_key(Qt.Key.Key_BracketRight, object_name=SPECTRUM)
         assert ui.observe(object_name="fluxdep.picker.brush_radius").text == "16 px"
         ui.wheel_at(ui.plot_point(0, 4.8, object_name=SPECTRUM), steps=2)
-        limits = _spectrum(ui)
+        limits = spectrum_axes(ui)
         assert limits.xlim[1] - limits.xlim[0] < 2
         ui.select_tab("Source 2")
         _wait_picker(ui)
@@ -165,13 +208,13 @@ def _check_restored_view(
     assert ui.tabs("Display").current == "Source 2"
     assert ui.observe("Select (S)").checked
     assert ui.observe(object_name="fluxdep.picker.brush_radius").text == "16 px"
-    assert _spectrum(ui).xlim == limits.xlim
+    assert spectrum_axes(ui).xlim == limits.xlim
     ui.click(object_name=ALIGN)
     assert ui.observe(object_name=ALIGN).checked
     ui.click(object_name=SAMPLE)
     _wait_picker(ui)
     assert ui.tabs("Display").current == "Source 2"
-    assert _spectrum(ui).ylim == limits.ylim
+    assert spectrum_axes(ui).ylim == limits.ylim
     ui.select_tab("Display")
     _wait_picker(ui)
     assert ui.text_input(object_name="fluxdep.picker.gray_lower").text == "-0.5"

@@ -23,7 +23,6 @@ from tests.gui.app.analysis_project._native import native_spectrum_file
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
 from tests.gui.app.fluxdep._window import SPECTRUM_CHOICE
 from tests.gui.app.fluxdep.ui._export_fields import ENTRY, PREDICTOR, QUBIT
-from tests.gui.app.fluxdep.ui._export_fields import export_entry as export_entry
 from tests.gui.app.fluxdep.ui._session_driver import pick_session_path, session_window
 
 _OPEN = "Open Fluxdep session"
@@ -168,6 +167,7 @@ def test_save_suggests_source_then_recalls_last_success_and_protects_occupied_fi
 
         driver.click("Save…")
         pick_session_path(driver.dialog(_SAVE), existing, "&Save")
+        # Only the final file replacement can fail like a full disk.
         with monkeypatch.context() as patch:
             patch.setattr(fluxdep_session_file, "atomic_replace", _disk_full)
             _accept_replace(driver, existing, "Replace")
@@ -337,6 +337,7 @@ def test_open_checks_unsaved_work_and_aborts_on_save_failure(
         driver.click("Open…")
         _unsaved(driver).click("Save")
         pick_session_path(driver.dialog(_SAVE), notebook_work, "&Save")
+        # Only the final file replacement can fail like a full disk.
         with monkeypatch.context() as patch:
             patch.setattr(fluxdep_session_file, "atomic_replace", _disk_full)
             _accept_replace(driver, notebook_work, "Replace")
@@ -380,6 +381,7 @@ def test_close_cancel_and_failed_save_leave_the_window_open_until_save_succeeds(
         driver.close_window()
         _unsaved(driver).click("Save")
         pick_session_path(driver.dialog(_SAVE), notebook_work, "&Save")
+        # Only the final file replacement can fail like a full disk.
         with monkeypatch.context() as patch:
             patch.setattr(fluxdep_session_file, "atomic_replace", _disk_full)
             _accept_replace(driver, notebook_work, "Replace")

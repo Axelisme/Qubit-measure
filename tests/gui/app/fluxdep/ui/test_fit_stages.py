@@ -2,7 +2,9 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from matplotlib.axes import Axes
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.collections import PathCollection
 from matplotlib.patches import Rectangle
 from qtpy.QtCore import Qt
 from zcu_tools.analysis.fluxdep.models import TransitionDict
@@ -13,7 +15,6 @@ from zcu_tools.gui.app.fluxdep.services.fit import FitService, PbarFactory, Sear
 from zcu_tools.gui.session.adapters.qt_progress_transport import QtProgressTransport
 from zcu_tools.gui.session.services.progress import ProgressService
 
-from tests.gui._observations import PlotAxesObservation
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._points import synthetic_pick_state
@@ -28,6 +29,7 @@ from tests.gui.app.fluxdep.ui.interactive._picker_window import (
     analysis_window,
     full_draws,
     picker_window,
+    spectrum_axes,
 )
 
 FILTER = "fluxdep.fit.stage.filter"
@@ -54,11 +56,6 @@ def _spectra(ui: ComponentDriver) -> None:
     assert ui.tabs("Fit").current == "Spectra"
 
 
-def _axes(ui: ComponentDriver) -> PlotAxesObservation:
-    (axes,) = [a for a in ui.plots().axes if a.ylabel == "Frequency (GHz)"]
-    return axes
-
-
 def _point(ui: ComponentDriver, x: float, y: float) -> tuple[int, int]:
     return ui.plot_point(x, y, object_name=SPECTRUM)
 
@@ -73,7 +70,7 @@ def test_filter_opens_all_selected_and_brush_history_survives_reopen(
         assert ui.observe(object_name=SEARCH_STAGE).enabled
         _status(ui, "4/4")
         qt_until(
-            lambda: len(_axes(ui).image_limits) == 2,
+            lambda: len(spectrum_axes(ui).image_limits) == 2,
             label="Filter backgrounds delivered",
             watchdog_ms=COLD_COMPILE_MS,
         )
@@ -91,14 +88,14 @@ def test_filter_opens_all_selected_and_brush_history_survives_reopen(
         assert ui.observe("Undo (Ctrl+Z)").enabled
         ui.click("Erased area")
         assert ui.observe("Erased area").checked
-        assert len(_axes(ui).image_limits) == 4
+        assert len(spectrum_axes(ui).image_limits) == 4
         ui.click(object_name=SEARCH_STAGE)
         assert ui.observe(object_name=SEARCH_STAGE).checked
         ui.click(object_name=FILTER)
         _status(ui, "2/4")
         assert ui.observe("Erased area").checked
         assert not ui.observe("Erased").checked
-        assert len(_axes(ui).image_limits) == 4
+        assert len(spectrum_axes(ui).image_limits) == 4
         ui.click("Undo (Ctrl+Z)")
         _status(ui, "4/4")
         assert not ui.observe("Undo (Ctrl+Z)").enabled
@@ -144,6 +141,55 @@ def test_filter_toolbar_stays_usable_and_remembers_each_background_range(
         )
 
 
+def test_filter_brush_covers_its_chosen_radius_and_less_data_after_zooming_in(
+    qapp, cross_controller: Controller
+):
+    with picker_window(cross_controller) as ui:
+        _fit(ui)
+        _status(ui, "4/4")
+        # Two points share the grid cell centred here; the brush selects by cell.
+        x, y = _point(ui, 0.4, 4.3)
+        beside = (x + 50, y)
+        ui.click_at(*beside)
+        _status(ui, "4/4")
+        ui.wheel_at(beside, steps=100, modifiers=Qt.KeyboardModifier.ControlModifier)
+        assert ui.observe(object_name="fluxdep.picker.brush_radius").text == "80 px"
+        ui.click_at(*beside)
+        _status(ui, "2/4")
+        ui.click("Undo (Ctrl+Z)")
+        _status(ui, "4/4")
+        # Zoom keeps the data under the pointer, so the cell moves out of reach.
+        ui.wheel_at(beside, steps=6)
+        ui.click_at(*beside)
+        _status(ui, "4/4")
+
+
+def test_floating_filter_toolbar_works_and_closes_with_the_window(
+    qapp, cross_controller: Controller
+):
+    tools = "fluxdep.picker.tools"
+    with analysis_window(cross_controller) as window:
+        ui = ComponentDriver(window)
+        _fit(ui)
+        bounds = ui.observe(object_name=tools).bounds
+        assert bounds is not None and not ui.observe(object_name=tools).top_level
+        x, y, _, height = bounds
+        grip = (x + 7, y + height // 2)
+        with ui.hold_at(*grip) as move:
+            move((grip[0] + 33, grip[1]))
+            move((grip[0] + 300, grip[1] + 300))
+        assert ui.observe(object_name=tools).top_level
+        ui.click("Select (S)")
+        assert ui.observe("Select (S)").checked
+        ui.click("Erase all")
+        _status(ui, "0/4")
+        ui.close_window()
+        ui.dialog("Unsaved changes").click("Don't save")
+        qt_until(
+            lambda: not ui.visible().widgets, label="Filter and its toolbar closed"
+        )
+
+
 def _change_and_revisit_gray_ranges(ui: ComponentDriver) -> None:
     prefix = "fluxdep.picker.filter_background_"
     edited = {}
@@ -151,12 +197,12 @@ def _change_and_revisit_gray_ranges(ui: ComponentDriver) -> None:
         ui.click(object_name=prefix + mode)
         assert ui.observe(object_name=prefix + mode).checked
         qt_until(
-            lambda: len(_axes(ui).image_limits) == 1,
+            lambda: len(spectrum_axes(ui).image_limits) == 1,
             label=f"{mode} background delivered",
             watchdog_ms=COLD_COMPILE_MS,
         )
         (hist,) = [axis for axis in ui.plots().axes if axis.xlabel == label]
-        (bounds,) = _axes(ui).image_limits
+        (bounds,) = spectrum_axes(ui).image_limits
         low, high = bounds
         assert low is not None and high is not None and low < high
         target = (low + high) / 2
@@ -164,7 +210,7 @@ def _change_and_revisit_gray_ranges(ui: ComponentDriver) -> None:
         start = ui.plot_point(high, y, object_name="fluxdep.picker.filter_histogram")
         end = ui.plot_point(target, y, object_name="fluxdep.picker.filter_histogram")
         ui.drag_at(start, end)
-        (result,) = _axes(ui).image_limits
+        (result,) = spectrum_axes(ui).image_limits
         assert result == pytest.approx((low, target), abs=(high - low) * 0.03)
         edited[mode] = result
     # QAction shortcuts use the real focus, which the last histogram drag held.
@@ -173,7 +219,7 @@ def _change_and_revisit_gray_ranges(ui: ComponentDriver) -> None:
     for mode in ("z", "s", "mag"):
         ui.press_key(Qt.Key.Key_V, object_name=SPECTRUM)
         assert ui.observe(object_name=prefix + mode).checked
-        assert _axes(ui).image_limits == (edited[mode],)
+        assert spectrum_axes(ui).image_limits == (edited[mode],)
     assert not ui.observe("Undo (Ctrl+Z)").enabled
 
 
@@ -228,29 +274,33 @@ def test_unchecked_spectrum_cannot_be_edited_but_still_contributes_to_search(
         return perfect_fit_for_capture(inputs)
 
     monkeypatch.setattr(FitService, "compute_search", fit)
-    with analysis_window(ctrl) as window:
-        ui = ComponentDriver(window)
-        _fit(ui)
-        canvas = picker_control(window, "spectrum", FigureCanvasQTAgg)
-        _check_hidden_spectrum(ui, canvas)
-        ui.click(object_name=SEARCH_STAGE)
-        assert ui.observe(object_name=SEARCH_STAGE).checked
-        assert ui.observe(object_name=SEARCH).enabled
-        ui.click(object_name=SEARCH)
-        assert ui.observe(object_name="fluxdep.fit.cancel").enabled
-        assert background.work is not None
-        background.deliver(background.work())
-        assert ui.observe(object_name=SHOW_STAGE).enabled
-        ui.click(object_name=SHOW_STAGE)
-        assert any("Explained 1 of 1 points" in w.text for w in ui.visible().widgets)
-    progress.deleteLater()
+    try:
+        with analysis_window(ctrl) as window:
+            ui = ComponentDriver(window)
+            _fit(ui)
+            canvas = picker_control(window, "spectrum", FigureCanvasQTAgg)
+            _check_hidden_spectrum(ui, canvas)
+            ui.click(object_name=SEARCH_STAGE)
+            assert ui.observe(object_name=SEARCH_STAGE).checked
+            assert ui.observe(object_name=SEARCH).enabled
+            ui.click(object_name=SEARCH)
+            assert ui.observe(object_name="fluxdep.fit.cancel").enabled
+            assert background.work is not None
+            background.deliver(background.work())
+            assert ui.observe(object_name=SHOW_STAGE).enabled
+            ui.click(object_name=SHOW_STAGE)
+            assert any(
+                "Explained 1 of 1 points" in w.text for w in ui.visible().widgets
+            )
+    finally:
+        progress.deleteLater()
 
 
 def _check_hidden_spectrum(ui: ComponentDriver, canvas: FigureCanvasQTAgg) -> None:
     hidden = "fluxdep.picker.spectrum_row.b"
     visible = "fluxdep.picker.spectrum_row.a"
     qt_until(
-        lambda: len(_axes(ui).image_limits) == 2,
+        lambda: len(spectrum_axes(ui).image_limits) == 2,
         label="both scan backgrounds delivered",
         watchdog_ms=COLD_COMPILE_MS,
     )
@@ -258,7 +308,7 @@ def _check_hidden_spectrum(ui: ComponentDriver, canvas: FigureCanvasQTAgg) -> No
     assert not ui.observe(object_name=hidden).checked
     ui.plot_pointer_at(_point(ui, 0.4, 4.3), object_name=SPECTRUM)
     assert ui.plot_marker_count(object_name=SPECTRUM) == 3
-    assert len(_axes(ui).image_limits) == 1
+    assert len(spectrum_axes(ui).image_limits) == 1
 
     def visible_frames() -> list[Rectangle]:
         return [
@@ -273,7 +323,7 @@ def _check_hidden_spectrum(ui: ComponentDriver, canvas: FigureCanvasQTAgg) -> No
     (frame,) = visible_frames()
     assert frame.get_bbox().bounds == pytest.approx((0, 4, 1, 1.2))
     assert ui.plot_marker_count(object_name=SPECTRUM) == 4
-    assert len(_axes(ui).image_limits) == 1
+    assert len(spectrum_axes(ui).image_limits) == 1
     ui.click_at(*_point(ui, 0.4, 4.3))
     assert "2 of 3 points kept" in ui.observe(object_name=visible).text
     assert "1 of 1 points kept" in ui.observe(object_name=hidden).text
@@ -290,17 +340,43 @@ def _check_hidden_spectrum(ui: ComponentDriver, canvas: FigureCanvasQTAgg) -> No
 def test_filter_refreshes_from_alignment_and_new_points_without_losing_zoom(
     qapp, onetone_controller: Controller
 ):
-    with picker_window(onetone_controller) as ui:
+    ctrl = onetone_controller
+    with analysis_window(ctrl) as window:
+        ui = ComponentDriver(window)
+
+        def plot() -> Axes:
+            # Sample keeps a hidden canvas of the same name.
+            (canvas,) = (
+                c
+                for c in window.findChildren(FigureCanvasQTAgg, SPECTRUM)
+                if c.isVisible()
+            )
+            return canvas.figure.axes[0]
+
+        def background() -> tuple[float, ...]:
+            # The driver reports colour limits, not where an image lies.
+            return next((tuple(i.get_extent()) for i in plot().get_images()), ())
+
+        def marked_fluxes() -> list[float]:
+            return sorted(
+                float(x)
+                for marks in plot().collections
+                if isinstance(marks, PathCollection) and marks.get_visible()
+                for x, _ in np.asarray(marks.get_offsets()).tolist()
+            )
+
         ui.click(object_name="fluxdep.stage.sample")
         assert ui.observe(object_name=STATUS).text == "Threshold: 1, points: 2"
         _fit(ui)
         _status(ui, "2/2")
-        before = _axes(ui)
+        before = spectrum_axes(ui)
         ui.wheel_at(_point(ui, sum(before.xlim) / 2, sum(before.ylim) / 2), steps=1)
-        zoom = _axes(ui)
+        zoom = spectrum_axes(ui)
         assert zoom.xlim != before.xlim
         row = "fluxdep.picker.spectrum_row.one"
         assert "flux 0.30–1.30" in ui.observe(object_name=row).text
+        qt_until(lambda: bool(background()), label="first background delivered")
+        old_background, old_marks = background(), marked_fluxes()
         _spectra(ui)
         ui.click(object_name="fluxdep.stage.align")
         assert ui.observe(object_name="fluxdep.stage.align").checked
@@ -309,7 +385,16 @@ def test_filter_refreshes_from_alignment_and_new_points_without_losing_zoom(
         _fit(ui)
         _status(ui, "2/2")
         assert "flux 0.22–1.33" in ui.observe(object_name=row).text
-        assert (_axes(ui).xlim, _axes(ui).ylim) == (zoom.xlim, zoom.ylim)
+        qt_until(
+            lambda: background() not in ((), old_background),
+            label="background moved to the new alignment",
+        )
+        assert background()[:2] == pytest.approx((0.22, 1.33), abs=0.02)
+        assert len(marked_fluxes()) == 2 and marked_fluxes() != old_marks
+        assert (spectrum_axes(ui).xlim, spectrum_axes(ui).ylim) == (
+            zoom.xlim,
+            zoom.ylim,
+        )
         _spectra(ui)
         ui.click(object_name="fluxdep.stage.sample")
         assert ui.observe(object_name=STATUS).text == "Threshold: 1, points: 2"
@@ -322,7 +407,21 @@ def test_filter_refreshes_from_alignment_and_new_points_without_losing_zoom(
         assert ui.observe(object_name=STATUS).text == "Threshold: 1, points: 2"
         _fit(ui)
         _status(ui, "2/2")
-        assert (_axes(ui).xlim, _axes(ui).ylim) == (zoom.xlim, zoom.ylim)
+        assert (spectrum_axes(ui).xlim, spectrum_axes(ui).ylim) == (
+            zoom.xlim,
+            zoom.ylim,
+        )
+        _spectra(ui)
+        ctrl.set_points(
+            "one",
+            np.array([0.5]),
+            np.array([5.5]),
+            synthetic_pick_state(ctrl.state, "one"),
+        )
+        _fit(ui)
+        _status(ui, "1/1")
+        # Half 0.25 and integer 0.7 give a 0.9 period around flux 0.5.
+        assert marked_fluxes() == pytest.approx([0.5 + 0.25 / 0.9])
 
 
 def test_filter_locks_unaligned_points_and_search_waits_for_new_mask(

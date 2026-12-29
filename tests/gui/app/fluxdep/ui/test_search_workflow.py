@@ -17,9 +17,6 @@ from tests.gui.app.fluxdep.ui._fit_window import (
     STATUS,
     FitWindow,
 )
-from tests.gui.app.fluxdep.ui._fit_window import (
-    fit_window as fit_window,
-)
 
 _DB = "fluxdep.fit.search_db"
 _PRESET = "fluxdep.fit.bounds_preset"

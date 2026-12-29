@@ -7,16 +7,10 @@ assertion rather than as an attribute error.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from pathlib import Path
 from typing import Literal, TypeVar
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from qtpy.QtCore import QMetaObject, Qt, QTimer
 from qtpy.QtWidgets import (
-    QApplication,
-    QDialog,
-    QFileDialog,
     QPushButton,
     QStackedWidget,
     QTabWidget,
@@ -119,42 +113,3 @@ def show_canvas(root: QWidget) -> FigureCanvasQTAgg:
     found = root.findChild(FigureCanvasQTAgg, "fluxdep.show.canvas")
     assert found is not None, "missing Show canvas"
     return found
-
-
-def choose_file(path: Path | str, activate: Callable[[], None], *, cancel=False):
-    """Accept or cancel the real Local file chooser that activate() opens."""
-    errors: list[Exception] = []
-    seen: list[str] = []
-
-    def respond() -> None:
-        chooser = QApplication.activeModalWidget()
-        try:
-            assert isinstance(chooser, QFileDialog)
-            seen.append(chooser.windowTitle())
-            chooser.selectFile(str(path))
-            QMetaObject.invokeMethod(
-                chooser,
-                "reject" if cancel else "accept",
-                Qt.ConnectionType.DirectConnection,
-            )
-        except (AssertionError, RuntimeError, TypeError) as exc:
-            errors.append(exc)
-            if isinstance(chooser, QDialog):
-                chooser.reject()
-
-    def abort() -> None:
-        chooser = QApplication.activeModalWidget()
-        errors.append(AssertionError("Static chooser did not finish within 2 seconds"))
-        if isinstance(chooser, QDialog):
-            chooser.reject()
-
-    timeout = QTimer()
-    timeout.setSingleShot(True)
-    timeout.timeout.connect(abort)
-    timeout.start(2000)
-    QTimer.singleShot(0, respond)
-    activate()
-    timeout.stop()
-    if errors:
-        raise errors[0]
-    assert seen, "The action must present a real modal file chooser"

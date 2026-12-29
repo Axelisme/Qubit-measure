@@ -72,6 +72,7 @@ def fields(
     qapp.processEvents()
 
 
+@pytest.mark.parametrize("source", ["source1", "source2"])
 @pytest.mark.parametrize(
     ("name", "value", "expected"),
     [
@@ -81,27 +82,40 @@ def fields(
     ],
 )
 def test_nfa_and_threshold_convert_and_reset_prominence(
-    fields, name: str, value: str, expected: float
+    fields,
+    source: Literal["source1", "source2"],
+    name: str,
+    value: str,
+    expected: float,
 ):
     form, submitted, rejected = fields
-    params = replace(
-        TwoToneDetectorParams(), source1=PeakSourceParams(nfa=1, prominence=7)
-    )
-    form.project(params, "source1", TwoTonePreviewResults(source1=_source()))
+    defaults = TwoToneDetectorParams()
+    if source == "source1":
+        params = replace(defaults, source1=PeakSourceParams(nfa=1, prominence=7))
+        box, preview = form.source1, TwoTonePreviewResults(source1=_source())
+    else:
+        params = replace(
+            defaults,
+            source2=replace(
+                defaults.source2, peaks=PeakSourceParams(nfa=1, prominence=7)
+            ),
+        )
+        box, preview = form.source2, TwoTonePreviewResults(source2=_source())
+    form.project(params, source, preview)
     assert float(
-        picker_control(form.source1, "source1_threshold", QLineEdit).text()
+        picker_control(box, f"{source}_threshold", QLineEdit).text()
     ) == pytest.approx(2.145966)
-    _type(picker_control(form.source1, f"source1_{name}", QLineEdit), value)
+    _type(picker_control(box, f"{source}_{name}", QLineEdit), value)
     assert not rejected
     (changed,) = submitted
-    assert changed.source1.nfa == pytest.approx(expected)
-    assert changed.source1.prominence is None
-    form.project(changed, "source1", TwoTonePreviewResults(source1=_source()))
-    assert (
-        float(picker_control(form.source1, "source1_prominence", QLineEdit).text())
-        == 2.0
-    )
-    assert changed.signal == params.signal and changed.source2 == params.source2
+    edited = changed.source1 if source == "source1" else changed.source2.peaks
+    assert edited.nfa == pytest.approx(expected)
+    assert edited.prominence is None
+    # Nothing but the edited source moved.
+    assert replace(changed, **{source: getattr(params, source)}) == params
+    form.project(changed, source, preview)
+    prominence = picker_control(box, f"{source}_prominence", QLineEdit)
+    assert float(prominence.text()) == 2.0
 
 
 @pytest.mark.parametrize(

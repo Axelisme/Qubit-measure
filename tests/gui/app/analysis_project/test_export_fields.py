@@ -184,6 +184,7 @@ def test_dangling_symlink_requires_replacement_confirmation(
         decisions.append(spec)
         on_decision(confirm)
 
+    # SavePathField builds its own presenter, so the answer cannot be injected.
     monkeypatch.setattr(QtDialogPresenter, "destructive_confirm", answer)
     browse.click()
     (chooser,) = chooser_sink

@@ -25,7 +25,6 @@ from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._export import aligned_export_state
 from tests.gui.app.fluxdep._window import close_discarding_changes, named
 from tests.gui.app.fluxdep.ui._export_fields import ENTRY, EXPORT, PREDICTOR, QUBIT
-from tests.gui.app.fluxdep.ui._export_fields import export_entry as export_entry
 
 _MESSAGE = "fluxdep.fit.export_message"
 _BROWSE = "fluxdep.fit.predictor_browse"

@@ -101,6 +101,20 @@ def test_obsolete_background_stays_hidden_while_the_chosen_one_is_pending(select
     assert len(jobs) == 2
 
 
+def test_obsolete_background_error_stays_silent_while_the_chosen_one_is_pending(
+    selector,
+):
+    widget, _, jobs = selector
+    (old,) = jobs
+    picker_button(widget, "filter_background_mag").click()
+    waiting = picker_control(widget, "status", QLabel).text()
+    old.on_error(RuntimeError("obsolete background failure"))
+    assert picker_control(widget, "status", QLabel).text() == waiting
+    current = jobs[1]
+    current.on_done(replace(current.compute(), limits=(0.15, 0.85)))
+    assert _limits(widget) == ((0.15, 0.85),) * 2
+
+
 def _gray_cuts(widget: SelectorWidget) -> list[float]:
     """The histogram's visible gray handles, in x-axis values."""
     (axes,) = picker_control(widget, "filter_histogram", FigureCanvasQTAgg).figure.axes

@@ -11,9 +11,6 @@ from tests.gui.app.fluxdep.ui._fit_window import (
     SHOW_STAGE,
     FitWindow,
 )
-from tests.gui.app.fluxdep.ui._fit_window import (
-    fit_window as fit_window,
-)
 
 _CANVAS = "fluxdep.show.canvas"
 _TRANSITIONS = "fluxdep.show.transitions.transitions"
@@ -28,7 +25,7 @@ def _show_first_fit(host: FitWindow) -> None:
     assert host.driver.plots().axes[0].title == "EJ/EC/EL = (5.00, 1.00, 0.50)"
 
 
-def _realign(driver: ComponentDriver) -> None:
+def _swap_lines(driver: ComponentDriver) -> None:
     driver.select_tab("Spectra")
     assert driver.tabs("Spectra").current == "Spectra"
     half = float(driver.text_input(object_name="fluxdep.picker.half").text)
@@ -36,6 +33,10 @@ def _realign(driver: ComponentDriver) -> None:
     driver.click("Swap Lines")
     assert float(driver.text_input(object_name="fluxdep.picker.half").text) == integer
     assert float(driver.text_input(object_name="fluxdep.picker.integer").text) == half
+
+
+def _realign(driver: ComponentDriver) -> None:
+    _swap_lines(driver)
     driver.select_tab("Fit")
     assert driver.tabs("Fit").current == "Fit"
 
@@ -176,6 +177,7 @@ def test_show_redraws_only_after_hidden_inputs_change(
         host.stage(SEARCH_STAGE)
         assert not driver.observe(object_name=_CANVAS).visible
         host.stage(SHOW_STAGE)
+        qapp.processEvents()
         assert events == []
         assert driver.plots().axes[0] == original
 
@@ -183,12 +185,22 @@ def test_show_redraws_only_after_hidden_inputs_change(
         assert not driver.observe(object_name=_CANVAS).visible
         host.start_search()
         host.finish_search(ej=6.0)
+        qapp.processEvents()  # draw_idle only queues the repaint it would leak here.
         assert events == []
         host.stage(SHOW_STAGE)
         qt_until(
             lambda: bool(events), label="changed fit drawn when Show becomes visible"
         )
         assert driver.plots().axes[0].title == "EJ/EC/EL = (6.00, 1.00, 0.50)"
+
+        qapp.processEvents()
+        events.clear()
+        _swap_lines(driver)  # Spectra hides Fit while Show stays its current stage.
+        qapp.processEvents()
+        assert events == []
+        driver.select_tab("Fit")
+        qt_until(lambda: bool(events), label="outdated fit drawn when Fit reappears")
+        assert "Outdated" in driver.plots().axes[0].title
     finally:
         canvas.mpl_disconnect(listener)
 

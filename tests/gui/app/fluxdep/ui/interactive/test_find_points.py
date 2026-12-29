@@ -121,6 +121,29 @@ def test_pages_fill_only_missing_stages_in_the_existing_preview(
 
 
 @pytest.mark.parametrize("stale_delivery", ["success", "failure"])
+def test_superseded_preview_is_ignored_while_the_new_one_is_pending(
+    preview, stale_delivery: Literal["success", "failure"]
+):
+    widget, ctx, queue = preview
+    stale = _request(queue)
+    params = stale.compute.params
+    ctx.plugin.set_settings.execute(
+        ctx.session, replace(params, merge=replace(params.merge, min_spacing_mhz=34))
+    )
+    latest = _request(queue)
+    waiting = _status(widget)
+    if stale_delivery == "success":
+        _complete(stale)
+    else:
+        stale.on_error(RuntimeError("obsolete error"))
+    assert widget.preview_view() is None
+    assert _status(widget) == waiting
+    _complete(latest)
+    view = widget.preview_view()
+    assert view is not None and view.state.params == latest.compute.params
+
+
+@pytest.mark.parametrize("stale_delivery", ["success", "failure"])
 def test_superseded_preview_cannot_replace_new_success(
     preview, stale_delivery: Literal["success", "failure"]
 ):
