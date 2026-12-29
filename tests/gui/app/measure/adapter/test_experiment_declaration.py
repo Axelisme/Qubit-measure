@@ -3,11 +3,11 @@
 from pathlib import Path
 
 import numpy as np
-from zcu_tools.datafile import load
+from zcu_tools.datafile import load_v4
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.gui.app.measure.adapter import Adapter
 
-from tests.experiment._saving_support import SavingCfg, SavingCore
+from tests.experiment._saving_support import NamedSavingCore, SavingCfg
 from tests.gui.app.measure._load_support import write_native_file
 from tests.gui.app.measure._native_save_support import SavingAdapter
 
@@ -15,12 +15,12 @@ from tests.gui.app.measure._native_save_support import SavingAdapter
 def test_adapter_restores_from_the_declaration_without_constructing_core(
     tmp_path: Path,
 ) -> None:
-    class NeedsArgs(SavingCore):
+    class NeedsArgs(NamedSavingCore):
         def __init__(self, required: object) -> None:
             raise AssertionError("Restoring a declaration must not construct a core")
 
     definition = Adapter(
-        spec=NeedsArgs.AXES_SPEC,
+        spec=NeedsArgs.RUN_SPEC,
         make_form=SavingAdapter.make_form,
         run=SavingAdapter.run,
         guide=None,
@@ -28,7 +28,7 @@ def test_adapter_restores_from_the_declaration_without_constructing_core(
 
     path = tmp_path / "data.h5"
     metadata = write_native_file(path, tag="test/saving", gain=2.0)
-    restored = definition.restore(load(path))
+    restored = definition.restore(load_v4(path))
     assert restored.cfg_issue is None
     assert restored.record.cfg == SavingCfg(gain=2.0)
     assert RunMetadataContent(restored.record.metadata).project() == metadata

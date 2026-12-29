@@ -42,7 +42,7 @@ from zcu_tools.gui.session.context_types import (
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.resources.entry import ArtifactKey
 
-from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
+from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
 from tests.gui._context_reads import capture_focus
 from tests.gui._dialog_fakes import RecordingDialogPresenter
 from tests.gui._qt_waits import qt_until
@@ -74,7 +74,7 @@ class NativeFit:
 
 
 def run(cfg: SavingCfg, *, context: RunContext) -> RunRecord[SavingCfg, SavingResult]:
-    return RunRecord(cfg, SavingCore().run(cfg, context=context))
+    return RunRecord(cfg, NamedSavingCore().run(cfg, context=context))
 
 
 def analyze(
@@ -172,7 +172,7 @@ class Host:
 def host(tmp_path: Path, qapp) -> Iterator[Host]:
     producer = NativeProducer()
     definition = Adapter(
-        spec=SavingCore.AXES_SPEC,
+        spec=NamedSavingCore.RUN_SPEC,
         make_form=lambda context: Form(SavingCfg, {}),
         run=run,
         guide=None,
@@ -194,7 +194,7 @@ def host(tmp_path: Path, qapp) -> Iterator[Host]:
     storage = captured.capture_storage()
     metadata = RunMetadata(
         run_id="20261008T000000Z-a1b2c3",
-        experiment=SavingCore.AXES_SPEC.tag,
+        experiment=NamedSavingCore.RUN_SPEC.tag,
         started_at=None,
         finished_at=None,
         completion="complete",
@@ -219,7 +219,7 @@ def host(tmp_path: Path, qapp) -> Iterator[Host]:
         RunPaneState(
             result=RunRecord(
                 cfg,
-                SavingCore().run(cfg, context=None),
+                NamedSavingCore().run(cfg, context=None),
                 metadata=metadata.model_dump(mode="json"),
             ),
             storage=captured.storage,

@@ -8,7 +8,7 @@ import h5py
 import pytest
 from qtpy.QtCore import QTimer
 from qtpy.QtWidgets import QApplication
-from zcu_tools.datafile import Container, ContainerAttrs, save
+from zcu_tools.datafile import ContainerAttrs, ContainerV4, save_v4
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.state import State
@@ -30,10 +30,10 @@ def test_close_drains_mid_entry_without_opening_the_rest(
     small.mkdir(parents=True)
     large = tmp_path / "Database/legacy-Axel.bak/runs"
     fixture = tmp_path / "native.h5"
-    save(
+    save_v4(
         fixture,
-        Container(
-            {}, {"metadata": {}, "cfg": {}}, {}, ContainerAttrs("3.0", "test", None, {})
+        ContainerV4(
+            {}, {"metadata": {}, "cfg": {}}, {}, ContainerAttrs("4.0", "test", None, {})
         ),
     )
     fixture_bytes = fixture.read_bytes()

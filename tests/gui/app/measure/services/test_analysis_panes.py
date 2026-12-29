@@ -44,7 +44,7 @@ from zcu_tools.gui.session.services.progress import ProgressService
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 from zcu_tools.resources.entry import ArtifactKey, JsonObject
 
-from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
+from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
 from tests.gui._progress_fakes import DirectProgressTransport
 from tests.gui.app.measure._cfg_fakes import (
     parameter_capture,
@@ -232,7 +232,7 @@ def analysis_panes(native_session: NativeSaveSession):
             result=replace(
                 _pane_source_with_excited_initial_state(),
                 metadata=native_session.metadata.model_copy(
-                    update={"experiment": SavingCore.AXES_SPEC.tag}
+                    update={"experiment": NamedSavingCore.RUN_SPEC.tag}
                 ).model_dump(mode="json"),
             ),
             storage=_pane_capture(state.get_tab(tab_id).run.parameters).storage,

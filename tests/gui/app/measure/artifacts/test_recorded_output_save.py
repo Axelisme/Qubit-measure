@@ -6,7 +6,7 @@ from shutil import rmtree
 
 import numpy as np
 import pytest
-from zcu_tools.datafile import load
+from zcu_tools.datafile import load_v4
 from zcu_tools.experiment.metadata import RunSnapshot
 from zcu_tools.experiment.native_persistence import metadata_from_container
 from zcu_tools.gui.app.measure.artifacts import SaveStatus
@@ -92,11 +92,13 @@ def test_storage_free_save_keeps_declarations_and_publishes_recorded_outputs(
         )
         assert native.status == "saved", native.error
         assert native.output.path == run_dir / "data.h5"
-        restored = load(native.output.path)
+        restored = load_v4(native.output.path)
         assert metadata_from_container(restored) == metadata
-        variable = next(iter(restored.vars.values()))
-        np.testing.assert_allclose(variable.values, original.result.signal)
-        np.testing.assert_allclose(variable.axes[0].values, [1e9, 1.001e9, 1.002e9])
+        variable = restored.vars["signal"]
+        np.testing.assert_array_equal(variable.values, original.result.signal)
+        np.testing.assert_array_equal(
+            restored.vars["frequency"].values, [1e9, 1.001e9, 1.002e9]
+        )
         assert list((run_dir / "analysis").glob("*.json"))
         figures = [item for item in report.outputs if item.output.format == "png"]
         assert figures
@@ -143,7 +145,7 @@ def test_storage_free_save_keeps_declarations_and_publishes_recorded_outputs(
             )
             == native.output.path
         )
-        assert metadata_from_container(load(native.output.path)) == metadata
+        assert metadata_from_container(load_v4(native.output.path)) == metadata
     finally:
         plots.release()
 
@@ -185,7 +187,7 @@ def test_missing_historical_point_previews_and_saves_entry_figures(
     native = next(
         item.output.path for item in report.outputs if item.output.format == "data_h5"
     )
-    assert metadata_from_container(load(native)).snapshot.point is None
+    assert metadata_from_container(load_v4(native)).snapshot.point is None
 
 
 def test_save_uses_validated_metadata_for_output_planning(
@@ -216,7 +218,7 @@ def test_save_uses_validated_metadata_for_output_planning(
         / f"saving_{metadata.run_id}"
         / "data.h5"
     )
-    assert metadata_from_container(load(native)) == session.metadata
+    assert metadata_from_container(load_v4(native)) == session.metadata
 
 
 def test_open_with_only_global_and_points_saves_before_first_ledger_append(
@@ -241,4 +243,4 @@ def test_open_with_only_global_and_points_saves_before_first_ledger_append(
     native = next(
         item.output.path for item in report.outputs if item.output.format == "data_h5"
     )
-    assert metadata_from_container(load(native)) == session.metadata
+    assert metadata_from_container(load_v4(native)) == session.metadata

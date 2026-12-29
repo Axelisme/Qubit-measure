@@ -19,7 +19,7 @@ from zcu_tools.gui.form_adapter import Form
 from zcu_tools.gui.session.context_types import EntryRequest
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 
-from tests.experiment._saving_support import SavingCfg, SavingCore
+from tests.experiment._saving_support import NamedSavingCore, SavingCfg
 from tests.gui._qt_waits import qt_until
 from tests.gui.app.measure._native_save_support import native_save_session
 from tests.program._profiles import load_soccfg
@@ -33,7 +33,7 @@ def FiguresAdapter_make_form(ctx):
 
 
 def FiguresAdapter_run(cfg, *, context):
-    return RunRecord(cfg=cfg, result=SavingCore().run(cfg, context=context))
+    return RunRecord(cfg=cfg, result=NamedSavingCore().run(cfg, context=context))
 
 
 def FiguresAdapter_analyze(req, *, plots) -> None:
@@ -43,7 +43,7 @@ def FiguresAdapter_analyze(req, *, plots) -> None:
 
 
 FiguresAdapter = Adapter(
-    spec=SavingCore.AXES_SPEC,
+    spec=NamedSavingCore.RUN_SPEC,
     make_form=FiguresAdapter_make_form,
     run=FiguresAdapter_run,
     guide=None,

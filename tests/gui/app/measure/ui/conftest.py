@@ -8,7 +8,7 @@ import pytest
 from qtpy.QtCore import Qt
 from qtpy.QtGui import QImage
 from qtpy.QtWidgets import QApplication, QWidget
-from zcu_tools.datafile import Container, ContainerAttrs, JsonObject, save
+from zcu_tools.datafile import ContainerAttrs, ContainerV4, JsonObject, save_v4
 from zcu_tools.experiment.metadata import RunMetadata, RunSnapshot, SoftwareProvenance
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
@@ -107,16 +107,16 @@ def populated_browser(
                 hostname=None,
             ),
         )
-        save(
+        save_v4(
             run / "data.h5",
-            Container(
+            ContainerV4(
                 vars={},
                 docs={
                     "metadata": metadata.model_dump(mode="json"),
                     "cfg": saved_cfg,
                 },
                 groups={},
-                attrs=ContainerAttrs("3.0", "synthetic-browser", None, {}),
+                attrs=ContainerAttrs("4.0", "synthetic-browser", None, {}),
             ),
         )
         (run / "analysis").mkdir()

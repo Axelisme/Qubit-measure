@@ -63,7 +63,7 @@ class NamedSavingCore(Experiment[SavingResult, SavingCfg]):
     """A second producer using named arrays instead of attached axes."""
 
     RUN_SPEC: ClassVar[RunSpec[SavingResult, SavingCfg]] = RunSpec(
-        tag="test/named-saving", result_type=SavingResult, cfg_type=SavingCfg
+        tag="test/saving", result_type=SavingResult, cfg_type=SavingCfg
     )
 
     def run(self, config: SavingCfg, *, context: RunContext | None) -> SavingResult:

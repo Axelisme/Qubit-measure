@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 from qtpy.QtWidgets import QApplication
-from zcu_tools.datafile import load
+from zcu_tools.datafile import load_v4
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.app.measure.services.load import LoadService
@@ -33,7 +33,7 @@ def test_named_run_save_listing_index_and_load_keep_the_same_identity(
         session.save()
         path = session.native_data_path
         (listed,) = session.control.list_saved_runs()
-        assert listed.experiment == "test/named-saving"
+        assert listed.experiment == "test/saving"
         index = scan_results(tmp_path)
         (run,) = index.runs
         assert run.experiment == listed.experiment
@@ -58,7 +58,7 @@ def test_base_adapter_load_reads_native_record_and_full_history(
         session.save()
         path = session.native_data_path
 
-        restored = AnalysisSavingAdapter.restore(load(path))
+        restored = AnalysisSavingAdapter.restore(load_v4(path))
         record = restored.record
 
         assert isinstance(record, RunRecord)

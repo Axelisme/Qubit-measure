@@ -3,12 +3,11 @@
 from dataclasses import replace
 from pathlib import Path
 
-from zcu_tools.datafile import save
 from zcu_tools.experiment.metadata import RunMetadata, RunSnapshot, SoftwareProvenance
 from zcu_tools.experiment.native_persistence import prepare_run_data
 from zcu_tools.experiment.records import RunRecord
 
-from tests.experiment._saving_support import SavingCfg, SavingCore
+from tests.experiment._saving_support import NamedSavingCore, SavingCfg
 
 
 def write_native_file(
@@ -19,9 +18,9 @@ def write_native_file(
     cfg_schema_version: str | None = None,
 ) -> RunMetadata:
     """Write offline three-point native data with fixed history at an exact path."""
-    core = SavingCore()
+    core = NamedSavingCore()
     cfg = SavingCfg(gain=gain)
-    spec = replace(core.AXES_SPEC, tag=tag)
+    spec = replace(core.RUN_SPEC, tag=tag)
     if cfg_schema_version is not None:
         spec = replace(spec, cfg_schema_version=cfg_schema_version)
     prepared = prepare_run_data(
@@ -30,7 +29,7 @@ def write_native_file(
         comment="history",
     )
     metadata = historical_metadata().model_copy(update={"experiment": tag})
-    save(path, prepared.to_container(metadata.model_dump(mode="json")))
+    prepared.save_native(path, metadata.model_dump(mode="json"))
     return metadata
 
 

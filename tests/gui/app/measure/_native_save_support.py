@@ -46,7 +46,7 @@ from zcu_tools.plotting.plots import NonPresentingHost, Plots
 from zcu_tools.resources.entry import ResultEntry
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
-from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
+from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._form_fakes import make_form
 
@@ -77,11 +77,11 @@ def SavingAdapter_run(
     cfg: SavingCfg, *, context: RunContext
 ) -> RunRecord[SavingCfg, SavingResult]:
     """Acquire a typed record using only the offline fake backend."""
-    return RunRecord(cfg=cfg, result=SavingCore().run(cfg, context=context))
+    return RunRecord(cfg=cfg, result=NamedSavingCore().run(cfg, context=context))
 
 
 SavingAdapter = Adapter(
-    spec=SavingCore.AXES_SPEC,
+    spec=NamedSavingCore.RUN_SPEC,
     make_form=SavingAdapter_make_form,
     run=SavingAdapter_run,
     guide=None,
@@ -203,7 +203,7 @@ def native_save_session(
     captured = capture_focus(context_control)
     storage = captured.capture_storage()
     cfg = SavingCfg()
-    record = RunRecord(cfg, SavingCore().run(cfg, context=None))
+    record = RunRecord(cfg, NamedSavingCore().run(cfg, context=None))
     metadata = RunMetadata(
         run_id="20261008T000000Z-a1b2c3",
         experiment=adapter.experiment_tag,

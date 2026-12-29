@@ -5,7 +5,7 @@ from threading import Event
 
 import numpy as np
 import pytest
-from zcu_tools.datafile import load
+from zcu_tools.datafile import load_v4
 from zcu_tools.experiment.native_persistence import metadata_from_container
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import Adapter
@@ -162,8 +162,8 @@ def test_window_rpc_acquisition_saves_iq_and_completion(noise_run, outcome):
     assert saved["ok"], saved
     runs = ctrl.save_control.list_saved_runs()
     assert len(runs) == 1 and runs[0].data_path is not None
-    stored = load(runs[0].data_path)
-    variable = next(iter(stored.vars.values()))
+    stored = load_v4(runs[0].data_path)
+    variable = stored.vars["signal"]
     np.testing.assert_array_equal(variable.values, 0)
     assert metadata_from_container(stored).completion == (
         "stopped" if outcome == "stopped" else "complete"

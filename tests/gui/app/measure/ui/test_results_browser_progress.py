@@ -13,7 +13,7 @@ import pytest
 from qtpy.QtCore import Qt, QTimer
 from qtpy.QtGui import QImage
 from qtpy.QtWidgets import QApplication, QWidget
-from zcu_tools.datafile import load, save
+from zcu_tools.datafile import load_v4, save_v4
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.services.caretaker import create_persistence_caretaker
@@ -79,7 +79,7 @@ def _make_saved_rows(tmp_path: Path, qapp: QApplication) -> tuple[Path, Path]:
     with native_save_session(tmp_path, qapp) as session:
         session.save()
         first = session.native_data_path
-    content = load(first)
+    content = load_v4(first)
     later = tmp_path / "Database/zeta/runs"
     second = later / "one" / "data.h5"
     other = later / "two" / "data.h5"
@@ -88,7 +88,7 @@ def _make_saved_rows(tmp_path: Path, qapp: QApplication) -> tuple[Path, Path]:
         metadata = dict(content.docs["metadata"])
         if path == other:
             metadata["experiment"] = "aaa"
-        save(path, replace(content, docs=dict(content.docs, metadata=metadata)))
+        save_v4(path, replace(content, docs=dict(content.docs, metadata=metadata)))
     for data in (first, second, other):
         analysis = data.parent / "analysis"
         analysis.mkdir()

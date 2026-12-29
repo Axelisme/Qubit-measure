@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from qtpy.QtWidgets import QApplication
 from zcu_tools.cfg_model import PulseSpec
-from zcu_tools.datafile import load, save
+from zcu_tools.datafile import load_v4, save_v4
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import (
     Adapter,
@@ -247,10 +247,10 @@ def test_controller_run_save_load_analyze_and_post_need_no_original_point(
     portable.parent.mkdir()
     copyfile(native.output.path, portable)
     if legacy:
-        stored = load(portable)
+        stored = load_v4(portable)
         document = dict(stored.docs["metadata"])
         document.pop("parameter_snapshot")
-        save(
+        save_v4(
             portable,
             replace(stored, docs={**stored.docs, "metadata": document}),
             replace=True,
@@ -287,7 +287,7 @@ def test_controller_run_save_load_analyze_and_post_need_no_original_point(
     )
     assert rewritten == native.output.path
     np.testing.assert_array_equal(
-        next(iter(load(rewritten).vars.values())).values,
+        load_v4(rewritten).vars["signal"].values,
         require_record(tab.run).result.signal,
     )
     assert list(rewritten.parent.glob("analysis/*.json"))

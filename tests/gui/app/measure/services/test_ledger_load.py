@@ -9,7 +9,7 @@ from uuid import uuid4
 import h5py as h5
 import pytest
 from qtpy.QtWidgets import QApplication, QPushButton, QTableWidget
-from zcu_tools.datafile import load, save
+from zcu_tools.datafile import ContainerAttrs, ContainerV4, load_v4, save_v4
 from zcu_tools.gui.app.measure.services.load import LoadDataError, LoadService
 from zcu_tools.gui.app.measure.ui.run_load_dialog import RunLoadDialog
 from zcu_tools.gui.expected_error import FailedPreconditionError
@@ -20,7 +20,6 @@ from zcu_tools.resources.entry import (
     SavedPayload,
 )
 
-from tests._native_support import native_container
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._native_save_support import (
     NativeSaveSession,
@@ -48,7 +47,15 @@ def native_file(session: NativeSaveSession, *, completion: str = "complete") -> 
         metadata = metadata.model_copy(
             update={"started_at": None, "finished_at": None, "completion": "unknown"}
         )
-    save(path, native_container(metadata=metadata))
+    save_v4(
+        path,
+        ContainerV4(
+            vars={},
+            docs={"metadata": metadata.model_dump(mode="json")},
+            groups={},
+            attrs=ContainerAttrs("4.0", "test", "experiment-run", {}),
+        ),
+    )
     return path
 
 
@@ -64,6 +71,32 @@ def acquired(session: NativeSaveSession, run_id: str) -> None:
             ),
         )
     )
+
+
+def test_direct_load_checks_header_before_experiment_identity(
+    session: NativeSaveSession,
+) -> None:
+    path = native_file(session)
+    with h5.File(path, "r+") as file:
+        file.attrs["format_version"] = "3.0"
+        del file["docs/metadata"]
+
+    with pytest.raises(LoadDataError, match="format_version") as caught:
+        LoadService(session.state).load_result("tab", str(path))
+    assert caught.value.reason_code == "invalid_data_file"
+
+
+def test_listing_keeps_path_but_rejects_identity_from_unsupported_header(
+    session: NativeSaveSession,
+) -> None:
+    path = native_file(session)
+    with h5.File(path, "r+") as file:
+        file.attrs["format_version"] = "3.0"
+
+    (row,) = session.control.list_saved_runs()
+    assert row.data_path == path
+    assert row.metadata_error and "format_version" in row.metadata_error
+    assert (row.run_id, row.experiment) == ("", "")
 
 
 def test_query_lists_native_files_without_ledger_and_keeps_unknown_history(
@@ -91,13 +124,13 @@ def test_query_lists_native_files_without_ledger_and_keeps_unknown_history(
 @pytest.mark.parametrize("snapshot", [{"point": "p"}, None])
 def test_listing_needs_no_provenance_or_complete_snapshot(session, snapshot):
     path = native_file(session)
-    container = load(path)
+    container = load_v4(path)
     metadata = dict(container.docs["metadata"])
     metadata.pop("provenance")
     metadata.pop("snapshot")
     if snapshot is not None:
         metadata["snapshot"] = snapshot
-    save(path, replace(container, docs={"metadata": metadata}), replace=True)
+    save_v4(path, replace(container, docs={"metadata": metadata}), replace=True)
 
     (row,) = session.control.list_saved_runs()
 

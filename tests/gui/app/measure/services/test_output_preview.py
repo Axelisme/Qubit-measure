@@ -4,7 +4,7 @@ from collections.abc import Generator
 from pathlib import Path
 
 import pytest
-from zcu_tools.datafile import load, save
+from zcu_tools.datafile import load_v4, save_v4
 from zcu_tools.gui.app.measure.controller import Controller
 from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.session.context_types import CommandOrigin
@@ -51,9 +51,9 @@ def test_controller_load_previews_without_rejecting_unreadable_snapshot(
     session.save()
     source = session.native_data_path
     if malformed_snapshot:
-        stored = load(source)
+        stored = load_v4(source)
         stored.docs["metadata"]["snapshot"] = "malformed"
-        save(source, stored, replace=True)
+        save_v4(source, stored, replace=True)
     original_bytes = source.read_bytes()
     ctrl.run_analyze_control.load_tab_result(tab_id, str(source))
     loaded = ctrl.tab_control.get_tab_snapshot(tab_id)

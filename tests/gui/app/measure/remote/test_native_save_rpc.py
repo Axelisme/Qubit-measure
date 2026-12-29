@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from qtpy.QtWidgets import QApplication
-from zcu_tools.datafile import load
+from zcu_tools.datafile import load_v4
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.metadata import (
     RunMetadata,
@@ -215,10 +215,10 @@ def assert_loaded_rpc_save_preserves_complete_data(
         output.path for output in outputs
     ]
     assert all(output.status == "saved" for output in saved.members["data"])
-    stored = load(path)
+    stored = load_v4(path)
     assert metadata_from_container(stored) == metadata
     np.testing.assert_array_equal(
-        next(iter(stored.vars.values())).values, [1 + 2j, 3 - 4j, 5 + 6j]
+        stored.vars["signal"].values, [1 + 2j, 3 - 4j, 5 + 6j]
     )
     assert session.entry.ledger.events()[:-1] == events
 
@@ -250,7 +250,7 @@ def test_native_load_rpc_retains_history_on_analysis_partial_failure(
     ):
         session.save()
         path = session.native_data_path
-        stored = load(path)
+        stored = load_v4(path)
         events = session.entry.ledger.events()
         tab = session.state.get_tab("tab")
         if unbound_capture:
@@ -325,7 +325,7 @@ def test_native_open_file_rpc_retains_history_after_explicit_context_read(
     ):
         session.save()
         path = session.native_data_path
-        history = metadata_from_container(load(path))
+        history = metadata_from_container(load_v4(path))
         events = session.entry.ledger.events()
         session.state.set_active_tab("tab")
         if unbound_capture:

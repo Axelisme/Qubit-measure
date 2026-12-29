@@ -5,7 +5,7 @@ import sys
 import numpy as np
 import pytest
 import yaml
-from zcu_tools.datafile import load
+from zcu_tools.datafile import load_v4
 from zcu_tools.experiment.native_persistence import metadata_from_container
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import Adapter
@@ -154,8 +154,8 @@ def test_ftf_yaml_environment_runs_and_saves_only_public_iq(ftf_window):
     assert saved["ok"], saved
     runs = ctrl.save_control.list_saved_runs()
     assert len(runs) == 1 and runs[0].data_path is not None
-    stored = load(runs[0].data_path)
-    values = next(iter(stored.vars.values())).values
+    stored = load_v4(runs[0].data_path)
+    values = stored.vars["signal"].values
     assert np.isfinite(values).all()
     assert np.any(values != 0)
     assert metadata_from_container(stored).completion == "complete"

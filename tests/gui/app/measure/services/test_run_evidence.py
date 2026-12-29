@@ -12,7 +12,7 @@ import pytest
 from pydantic import TypeAdapter
 from qtpy.QtWidgets import QApplication
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import load
+from zcu_tools.datafile import load_v4
 from zcu_tools.device import FakeDevice, FakeDeviceInfo
 from zcu_tools.experiment.acquisition import new_run_id
 from zcu_tools.experiment.context import RunContext
@@ -39,7 +39,7 @@ from zcu_tools.gui.session.state import DeviceState, DeviceStatus
 from zcu_tools.simulators.environment import white_noise
 
 from tests.device._snapshot_fakes import SnapshotDevice
-from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
+from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._cfg_fakes import parameter_capture
 from tests.gui.app.measure._form_fakes import make_form
@@ -356,7 +356,7 @@ def test_gui_run_publishes_the_typed_record_and_declared_metadata(
     assert isinstance(record.cfg, SavingCfg)
     assert record.cfg == cfg
     assert record.result is result
-    assert metadata.experiment == SavingCore.AXES_SPEC.tag
+    assert metadata.experiment == NamedSavingCore.RUN_SPEC.tag
     assert metadata.completion == "complete"
     outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "finished"
@@ -501,7 +501,7 @@ def test_run_and_native_save_keep_admitted_device_alias_after_rebinding(
             for item in report.outputs
             if item.output.format == "data_h5"
         )
-        restored = load(path)
+        restored = load_v4(path)
         assert metadata_from_container(restored).snapshot.roles["flux_dev"] == "yoko1"
         assert TypeAdapter(CfgSnapshot).validate_python(restored.docs["cfg"]).values[
             "dev"
@@ -539,7 +539,7 @@ def test_gui_save_uses_fixed_run_device_snapshot(
             for item in report.outputs
             if item.output.format == "data_h5"
         )
-        restored = load(path)
+        restored = load_v4(path)
         device_snapshot = metadata_from_container(restored).device_snapshot
         assert device_snapshot is not None
         assert device_snapshot["flux"]["value"] == 0.25

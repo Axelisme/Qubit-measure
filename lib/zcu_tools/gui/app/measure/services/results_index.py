@@ -10,13 +10,11 @@ from functools import cached_property
 from pathlib import Path
 from types import MappingProxyType
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 from zcu_tools.datafile import JsonObject, read_doc, read_docs
 from zcu_tools.resources.entry import validate_path_segment
 from zcu_tools.resources.entry.aliases import AliasValue
-
-_JSON = TypeAdapter(JsonObject)
 
 
 class _SavedSnapshot(BaseModel):
@@ -184,7 +182,7 @@ class ResultsIndex:
         Path errors match checked_data_path; container/document errors propagate
         from datafile.read_doc.
         """
-        return read_doc(self.checked_data_path(key), "metadata", major="3-or-4")
+        return read_doc(self.checked_data_path(key), "metadata", major=4)
 
     def read_cfg(self, key: str) -> JsonObject:
         """Read the full native cfg envelope for key, without arrays.
@@ -192,7 +190,7 @@ class ResultsIndex:
         Path errors match checked_data_path; container/document errors propagate
         from datafile.read_doc.
         """
-        return read_doc(self.checked_data_path(key), "cfg", major="3-or-4")
+        return read_doc(self.checked_data_path(key), "cfg", major=4)
 
     def read_analysis(self, key: str, selector: str) -> JsonObject:
         """Read a finite JSON object from an indexed analysis filename.
@@ -462,7 +460,7 @@ def _select_member(paths: tuple[Path, ...], selector: str, *, kind: str) -> Path
 
 def _read_json(path: Path) -> JsonObject:
     try:
-        return _JSON.validate_json(path.read_bytes())
+        return RootModel[JsonObject].model_validate_json(path.read_bytes()).root
     except ValueError as error:
         raise ValueError(f"{path}: {error}") from error
 
@@ -501,7 +499,7 @@ def _native_documents(
     if path is None:
         return None, None
     try:
-        docs = read_docs(path, ("metadata", "cfg"), major="3-or-4")
+        docs = read_docs(path, ("metadata", "cfg"), major=4)
     except (OSError, KeyError, ValueError) as error:
         # File-wide failures affect both documents but do not remove the run.
         issues.extend((f"{path}: {error}", f"{path}: cfg: {error}"))

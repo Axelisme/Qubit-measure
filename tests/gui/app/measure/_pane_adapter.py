@@ -22,7 +22,7 @@ from zcu_tools.gui.app.measure.adapter.types import T_PostAnalyzeResult
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.plotting.plots import Plots
 
-from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
+from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
 from tests.gui.app.measure._synthetic import EmptyParams
 
 
@@ -108,11 +108,11 @@ def PaneAdapter_get_post_writeback_items(
 def saving_run(
     cfg: SavingCfg, *, context: RunContext
 ) -> RunRecord[SavingCfg, SavingResult]:
-    return RunRecord(cfg=cfg, result=SavingCore().run(cfg, context=context))
+    return RunRecord(cfg=cfg, result=NamedSavingCore().run(cfg, context=context))
 
 
 PaneAdapter = Adapter(
-    spec=replace(SavingCore.AXES_SPEC, tag="test/saving"),
+    spec=replace(NamedSavingCore.RUN_SPEC, tag="test/saving"),
     make_form=saving_form,
     run=saving_run,
     guide=None,
