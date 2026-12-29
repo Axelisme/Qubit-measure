@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import partial
 from typing import Annotated, ClassVar, Self
 
 import numpy as np
@@ -14,16 +13,11 @@ from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from qick import QickConfig
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -59,7 +53,7 @@ from .._local_z import (
     fit_corrections,
     validate_sequence,
 )
-from .._phase_persistence import phase_labber_variables
+from .._phase_persistence import count_variables
 from .._readout import MuxResetCfg, PairCountsResult, PairStats, select_pair_tones
 
 _FIGURE_SIZE = (12, 9)
@@ -196,20 +190,6 @@ class LocalZCfg(ConfigBase):
             self.gate, [self.x90_qubit1], [self.x90_qubit2], self.gate_count
         )
         return self
-
-
-def restore_result(data: GroupedLoadData[LocalZCfg]) -> LocalZResult:
-    """Restore summed counts and their numbers of CZs from a native file.
-
-    Files without counts or their class labels raise ValueError. The loaded data is not
-    changed and no raw IQ is reconstructed.
-    """
-    sums = data.variable("sums")
-    classes = data.run_values.readout_classes("stats.classes")
-    return LocalZResult(
-        gate_counts=sums.axes[2].astype(np.int64),
-        stats=PairStats(sums.z, classes=classes),
-    )
 
 
 def _measured(stats: PairStats, *, correct: bool = True) -> QubitProjections:
@@ -351,49 +331,6 @@ def _draw_analysis(
     fig.legend(loc="outside lower center", ncols=4)
 
 
-_NATIVE_V3: GroupedAxesSpec[LocalZResult, LocalZCfg] = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            variable="sums",
-            axes=(
-                VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                VariableAxisSpec(
-                    label="CZ gate count",
-                    unit="",
-                    field_name="gate_counts",
-                    dtype=np.int64,
-                ),
-                VariableAxisSpec(
-                    label="Projection X or Y",
-                    unit="",
-                    values=(0, 1),
-                    dtype=np.int64,
-                ),
-                VariableAxisSpec(
-                    label="Target Qubit1 or Qubit2",
-                    unit="",
-                    values=(0, 1),
-                    dtype=np.int64,
-                ),
-            ),
-            z=VariableZSpec(
-                field_name="stats.sums",
-                label="Joint class counts",
-                unit="",
-                dtype=np.float64,
-            ),
-        ),
-    ),
-    run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-    result_type=LocalZResult,
-    cfg_type=LocalZCfg,
-    cfg_schema_version="8.1",
-    tag="two_qubit/local_z",
-    result_builder=restore_result,
-)
-
-
 class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
     """Measure each qubit's phase per CZ and the pair of corrections that undo it."""
 
@@ -402,8 +339,12 @@ class LocalZExp(Experiment[LocalZResult, LocalZCfg]):
         result_type=LocalZResult,
         cfg_type=LocalZCfg,
         cfg_schema_version="8.1",
-        native_v3=_NATIVE_V3,
-        labber_builder=partial(phase_labber_variables, _NATIVE_V3),
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Target Qubit1 or Qubit2", "", np.arange(2)),
+            Axis("Projection X or Y", "", np.arange(2)),
+            Axis("CZ gate count", "", result.gate_counts),
+        ),
     )
 
     def run(self, config: LocalZCfg, *, context: RunContext) -> LocalZResult:

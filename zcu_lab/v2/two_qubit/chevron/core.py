@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import partial
 from textwrap import fill
 from typing import Annotated, ClassVar, Literal, Self
 
@@ -24,16 +23,11 @@ from zcu_tools.analysis.fitting.spectrum import (
     fit_spectrum,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -65,7 +59,7 @@ from zcu_lab.v2.support.rabi_duration import (
     fit_duration_rates,
 )
 
-from .._phase_persistence import phase_labber_variables
+from .._phase_persistence import count_variables
 from .._rabi_scan import RabiScanResult
 from .._readout import MuxResetCfg, PairStats, select_pair_tones
 from .._target_state import (
@@ -249,22 +243,6 @@ class ChevronCfg(ConfigBase):
         return self
 
 
-def restore_result(data: GroupedLoadData[ChevronCfg]) -> ChevronResult:
-    """Restore summed counts with their frequency and duration axes from a native file.
-
-    Files without sums or saved readout classes raise ValueError. The loaded data is not
-    changed and no raw IQ is reconstructed.
-    """
-    sums = data.variable("sums")
-    return ChevronResult(
-        coordinates=sums.axes[3].astype(np.float64),
-        durations=sums.axes[2].astype(np.float64),
-        stats=PairStats(
-            sums.z, classes=data.run_values.readout_classes("stats.classes")
-        ),
-    )
-
-
 def _return_label(target: TargetState) -> str:
     """Name the joint probability that reads as an unchanged target state."""
     qubit1, qubit2 = return_outcome(target)
@@ -321,43 +299,6 @@ def _build_program(
     return builder.build()
 
 
-_NATIVE_V3: GroupedAxesSpec[ChevronResult, ChevronCfg] = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            variable="sums",
-            axes=(
-                VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                VariableAxisSpec(
-                    label="Drive duration",
-                    unit="s",
-                    field_name="durations",
-                    scale=1e-6,
-                ),
-                VariableAxisSpec(
-                    label="Common drive frequency",
-                    unit="Hz",
-                    field_name="coordinates",
-                    scale=1e6,
-                ),
-            ),
-            z=VariableZSpec(
-                field_name="stats.sums",
-                label="Terminal class counts",
-                unit="",
-                dtype=np.float64,
-            ),
-        ),
-    ),
-    result_type=ChevronResult,
-    cfg_type=ChevronCfg,
-    run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-    cfg_schema_version="7.2",
-    tag="two_qubit/chevron",
-    result_builder=restore_result,
-)
-
-
 class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
     """Scan the drives' common frequency and duration for one target state."""
 
@@ -366,8 +307,11 @@ class ChevronExp(Experiment[ChevronResult, ChevronCfg]):
         result_type=ChevronResult,
         cfg_type=ChevronCfg,
         cfg_schema_version="7.2",
-        native_v3=_NATIVE_V3,
-        labber_builder=partial(phase_labber_variables, _NATIVE_V3),
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Common drive frequency", "Hz", result.coordinates * 1e6),
+            Axis("Drive duration", "s", result.durations * 1e-6),
+        ),
     )
 
     def run(self, config: ChevronCfg, *, context: RunContext) -> ChevronResult:

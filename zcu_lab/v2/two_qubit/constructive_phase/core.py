@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import partial
 from textwrap import fill
 from typing import Annotated, ClassVar, Self
 
@@ -21,16 +20,11 @@ from zcu_tools.analysis.fitting.phase_modulation import (
 )
 from zcu_tools.analysis.fitting.quality import FitQuality
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -57,7 +51,7 @@ from zcu_lab.v2.support import live_heatmap
 from zcu_lab.v2.support.paired_counts import validate_classified_tones
 from zcu_lab.v2.support.rabi_duration import RabiRate, ReturnData, fit_duration_rates
 
-from .._phase_persistence import phase_labber_variables
+from .._phase_persistence import count_variables
 from .._rabi_scan import RabiScanResult
 from .._readout import MuxResetCfg, PairStats, select_pair_tones
 from .._target_state import (
@@ -231,24 +225,6 @@ class ConstructivePhaseCfg(ConfigBase):
         return self
 
 
-def restore_result(
-    data: GroupedLoadData[ConstructivePhaseCfg],
-) -> ConstructivePhaseResult:
-    """Restore summed counts with their phase and duration axes from a native file.
-
-    Files without sums or saved readout classes raise ValueError. The loaded data is not
-    changed and no raw IQ is reconstructed.
-    """
-    sums = data.variable("sums")
-    return ConstructivePhaseResult(
-        coordinates=sums.axes[3].astype(np.float64),
-        durations=sums.axes[2].astype(np.float64),
-        stats=PairStats(
-            sums.z, classes=data.run_values.readout_classes("stats.classes")
-        ),
-    )
-
-
 def _label_map(fig: Figure, ax: Axes, target: TargetState, *, corrected: bool) -> None:
     """Label the return map that Run and Analyze share; ax already holds its image."""
     qubit1, qubit2 = return_outcome(target)
@@ -324,45 +300,6 @@ def _build_program(
     return builder.build()
 
 
-_NATIVE_V3: GroupedAxesSpec[ConstructivePhaseResult, ConstructivePhaseCfg] = (
-    GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                    VariableAxisSpec(
-                        label="Drive duration",
-                        unit="s",
-                        field_name="durations",
-                        scale=1e-6,
-                    ),
-                    VariableAxisSpec(
-                        label="Qubit2 relative to Qubit1 phase",
-                        unit="deg",
-                        field_name="coordinates",
-                        scale=1.0,
-                    ),
-                ),
-                z=VariableZSpec(
-                    field_name="stats.sums",
-                    label="Terminal class counts",
-                    unit="",
-                    dtype=np.float64,
-                ),
-            ),
-        ),
-        result_type=ConstructivePhaseResult,
-        cfg_type=ConstructivePhaseCfg,
-        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-        cfg_schema_version="7.2",
-        tag="two_qubit/constructive_phase",
-        result_builder=restore_result,
-    )
-)
-
-
 class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhaseCfg]):
     """Scan the drives' relative phase and duration for one target state."""
 
@@ -372,8 +309,11 @@ class ConstructivePhaseExp(Experiment[ConstructivePhaseResult, ConstructivePhase
             result_type=ConstructivePhaseResult,
             cfg_type=ConstructivePhaseCfg,
             cfg_schema_version="7.2",
-            native_v3=_NATIVE_V3,
-            labber_builder=partial(phase_labber_variables, _NATIVE_V3),
+            labber_builder=lambda result: count_variables(
+                result.stats,
+                Axis("Qubit2 relative to Qubit1 phase", "deg", result.coordinates),
+                Axis("Drive duration", "s", result.durations * 1e-6),
+            ),
         )
     )
 

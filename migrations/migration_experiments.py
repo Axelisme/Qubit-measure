@@ -18,6 +18,7 @@ from migrations.legacy_run_values import (
     project_unknown_detune,
 )
 from migrations.onetone_mean import MEAN_SPEC, reject_mean_projection
+from migrations.pair_native import PAIR_EXPERIMENTS
 from zcu_lab.v2.fastflux.distortion.acc_phase import (
     core as fastflux_distortion_acc_phase,
 )
@@ -59,16 +60,6 @@ from zcu_lab.v2.singleshot.mist.pre_freq import core as singleshot_mist_pre_freq
 from zcu_lab.v2.singleshot.reset_check import core as singleshot_reset_check
 from zcu_lab.v2.singleshot.t1 import core as singleshot_t1
 from zcu_lab.v2.singleshot.t1_tone import core as singleshot_t1_tone
-from zcu_lab.v2.two_qubit.chevron import core as ftf_chevron
-from zcu_lab.v2.two_qubit.conditional_phase import core as ftf_conditional_phase
-from zcu_lab.v2.two_qubit.conditional_spectroscopy import (
-    core as ftf_conditional_spectroscopy,
-)
-from zcu_lab.v2.two_qubit.constructive_phase import core as ftf_constructive_phase
-from zcu_lab.v2.two_qubit.cz_amplitude import core as ftf_cz_amplitude
-from zcu_lab.v2.two_qubit.idle_zz import core as ftf_idle_zz
-from zcu_lab.v2.two_qubit.local_z import core as ftf_local_z
-from zcu_lab.v2.two_qubit.rb import core as ftf_rb
 from zcu_lab.v2.twotone.ac_stark import core as twotone_ac_stark
 from zcu_lab.v2.twotone.ac_stark_ramsey import core as twotone_ac_stark_ramsey
 from zcu_lab.v2.twotone.allxy import core as twotone_allxy
@@ -157,14 +148,7 @@ MIGRATION_EXPERIMENTS = (
     _declaration(fastflux_mist.MistExp),
     _declaration(fastflux_t1.T1Exp),
     _declaration(fastflux_twotone.TwoToneExp),
-    _declaration(ftf_chevron.ChevronExp),
-    _declaration(ftf_conditional_phase.ConditionalPhaseExp),
-    _declaration(ftf_conditional_spectroscopy.SpectroscopyExp),
-    _declaration(ftf_constructive_phase.ConstructivePhaseExp),
-    _declaration(ftf_cz_amplitude.CZAmplitudeExp),
-    _declaration(ftf_idle_zz.IdleZZExp),
-    _declaration(ftf_local_z.LocalZExp),
-    _declaration(ftf_rb.RBExp),
+    *PAIR_EXPERIMENTS,
     _declaration(jpa_auto_optimize.AutoOptimizeExp),
     _declaration(jpa_check.CheckExp),
     _declaration(jpa_flux.FluxExp),

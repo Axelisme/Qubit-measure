@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import partial
 from textwrap import fill
 from typing import Annotated, ClassVar, Self
 
@@ -18,16 +17,11 @@ from pydantic import model_validator
 from qick import QickConfig
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.fitting import FitQuality, IRBFitResult, analyze_irb
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -56,7 +50,7 @@ from zcu_lab.v2.support.paired_rb_scheduling import (
 )
 from zcu_lab.v2.support.paired_rb_sequence import RBArm, make_rb_arms
 
-from .._phase_persistence import phase_labber_variables
+from .._phase_persistence import count_variables
 from .._rb import ArmDecay, SequenceReturns, mean_returns
 from .._readout import (
     MuxResetCfg,
@@ -133,24 +127,6 @@ class RBCfg(RBInputs[MuxResetCfg]):
         )
         select_pair_tones(self.readout, self.reset, self.qubit1_tone, self.qubit2_tone)
         return self
-
-
-def restore_result(data: GroupedLoadData[RBCfg]) -> RBResult:
-    """Restore counts on (seed, arm, depth, Qubit1, Qubit2) from saved arrays.
-
-    data supplies the grouped sums variable and its persisted scan axes. Return
-    this experiment's Result with float64 class counts and its original axis
-    ordering. Missing counts or readout classes propagate load errors. Do not
-    mutate the loaded data, acquire or draw; no raw-IQ reconstruction is attempted.
-    """
-    sums = data.variable("sums")
-    return RBResult(
-        depths=sums.axes[2].astype(np.int64),
-        seeds=sums.axes[4].astype(np.int64),
-        stats=PairStats(
-            sums.z, classes=data.run_values.readout_classes("stats.classes")
-        ),
-    )
 
 
 def _build_program(
@@ -337,51 +313,20 @@ def _draw_analysis(
     fig.suptitle(f"{title}\n{headline}", fontsize=15)
 
 
-_NATIVE_V3 = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            variable="sums",
-            axes=(
-                VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                VariableAxisSpec(
-                    label="Clifford depth",
-                    unit="",
-                    field_name="depths",
-                    dtype=np.int64,
-                ),
-                VariableAxisSpec(label="Arm", unit="", values=(0, 1), dtype=np.int64),
-                VariableAxisSpec(
-                    label="Seed", unit="", field_name="seeds", dtype=np.int64
-                ),
-            ),
-            z=VariableZSpec(
-                field_name="stats.sums",
-                label="Joint class counts",
-                unit="",
-                dtype=np.float64,
-            ),
-        ),
-    ),
-    result_type=RBResult,
-    cfg_type=RBCfg,
-    run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-    cfg_schema_version="9.1",
-    tag="two_qubit/rb",
-    result_builder=restore_result,
-)
-
-
 class RBExp(Experiment[RBResult, RBCfg]):
     """Compare random Clifford sequences without and with an added CZ."""
 
     RUN_SPEC: ClassVar[RunSpec[RBResult, RBCfg]] = RunSpec(
-        tag=_NATIVE_V3.tag,
+        tag="two_qubit/rb",
         result_type=RBResult,
         cfg_type=RBCfg,
-        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
-        native_v3=_NATIVE_V3,
-        labber_builder=partial(phase_labber_variables, _NATIVE_V3),
+        cfg_schema_version="9.1",
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Seed", "", result.seeds),
+            Axis("Arm", "", np.arange(2)),
+            Axis("Clifford depth", "", result.depths),
+        ),
     )
 
     Options = RBOptions

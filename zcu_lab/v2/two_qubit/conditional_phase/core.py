@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import partial
 from typing import Annotated, ClassVar, Literal, Self
 
 import numpy as np
@@ -16,16 +15,11 @@ from numpy.typing import NDArray
 from pydantic import Field, model_validator
 from qick import QickConfig
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -65,7 +59,7 @@ from .._conditional_phase import (
     wrapped_phase_plot_data,
 )
 from .._idle_ramsey import target_contrast
-from .._phase_persistence import phase_labber_variables
+from .._phase_persistence import count_variables
 from .._readout import MuxResetCfg, PairCountsResult, PairStats, select_pair_tones
 
 _FIGURE_SIZE = (12, 9)
@@ -271,23 +265,6 @@ class ConditionalPhaseCfg(ConfigBase):
         return half_pi, flip
 
 
-def restore_result(
-    data: GroupedLoadData[ConditionalPhaseCfg],
-) -> ConditionalPhaseResult:
-    """Restore summed counts and their scan axes from a native file.
-
-    Files without counts or their class labels raise ValueError. The loaded data is not
-    changed and no raw IQ is reconstructed.
-    """
-    sums = data.variable("sums")
-    classes = data.run_values.readout_classes("stats.classes")
-    return ConditionalPhaseResult(
-        gate_counts=sums.axes[3].astype(np.int64),
-        frequencies=sums.axes[2].astype(np.float64),
-        stats=PairStats(sums.z, classes=classes),
-    )
-
-
 def _measured(
     stats: PairStats,
     target: Literal["qubit1", "qubit2"],
@@ -472,58 +449,6 @@ def _draw_analysis(
     fig.legend(loc="outside lower center", ncols=4)
 
 
-_NATIVE_V3: GroupedAxesSpec[ConditionalPhaseResult, ConditionalPhaseCfg] = (
-    GroupedAxesSpec(
-        variables=(
-            VariableSpec(
-                variable="sums",
-                axes=(
-                    VariableAxisSpec.generated_arange(label="terminal_qubit2", unit=""),
-                    VariableAxisSpec.generated_arange(label="terminal_qubit1", unit=""),
-                    VariableAxisSpec(
-                        label="Common CZ frequency",
-                        unit="Hz",
-                        field_name="frequencies",
-                        dtype=np.float64,
-                        scale=1e6,
-                    ),
-                    VariableAxisSpec(
-                        label="CZ gate count",
-                        unit="",
-                        field_name="gate_counts",
-                        dtype=np.int64,
-                    ),
-                    VariableAxisSpec(
-                        label="Projection X or Y",
-                        unit="",
-                        values=(0, 1),
-                        dtype=np.int64,
-                    ),
-                    VariableAxisSpec(
-                        label="Spectator I or Xπ",
-                        unit="",
-                        values=(0, 1),
-                        dtype=np.int64,
-                    ),
-                ),
-                z=VariableZSpec(
-                    field_name="stats.sums",
-                    label="Joint class counts",
-                    unit="",
-                    dtype=np.float64,
-                ),
-            ),
-        ),
-        run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
-        result_type=ConditionalPhaseResult,
-        cfg_type=ConditionalPhaseCfg,
-        cfg_schema_version="9.2",
-        tag="two_qubit/conditional_phase",
-        result_builder=restore_result,
-    )
-)
-
-
 class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg]):
     """Scan the common CZ frequency and compare the target's phase per CZ."""
 
@@ -532,8 +457,13 @@ class ConditionalPhaseExp(Experiment[ConditionalPhaseResult, ConditionalPhaseCfg
         result_type=ConditionalPhaseResult,
         cfg_type=ConditionalPhaseCfg,
         cfg_schema_version="9.2",
-        native_v3=_NATIVE_V3,
-        labber_builder=partial(phase_labber_variables, _NATIVE_V3),
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Spectator I or Xπ", "", np.arange(2)),
+            Axis("Projection X or Y", "", np.arange(2)),
+            Axis("CZ gate count", "", result.gate_counts),
+            Axis("Common CZ frequency", "Hz", result.frequencies * 1e6),
+        ),
     )
 
     def run(
