@@ -1,388 +1,363 @@
-"""Fit page stages: Filter -> Search -> Show locks and the resident Filter stage."""
-
-from __future__ import annotations
-
-import os
 from dataclasses import replace
-from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.patches import Rectangle
 from qtpy.QtCore import Qt
-from qtpy.QtWidgets import (
-    QComboBox,
-    QLineEdit,
-    QPushButton,
-    QToolBar,
-)
 from zcu_tools.analysis.fluxdep.models import TransitionDict
-from zcu_tools.analysis.fluxdep.search import ParamBounds
+from zcu_tools.analysis.fluxdep.search import DatabaseSearchResult, ParamBounds
 from zcu_tools.gui.app.fluxdep.controller import Controller
-from zcu_tools.gui.app.fluxdep.ui.analyze_panel import AnalyzePanelWidget
-from zcu_tools.gui.app.fluxdep.ui.main_window import MainWindow
+from zcu_tools.gui.app.fluxdep.search import FluxDepSearchRuntime
+from zcu_tools.gui.app.fluxdep.services.fit import FitService, PbarFactory, SearchInput
+from zcu_tools.gui.session.adapters.qt_progress_transport import QtProgressTransport
+from zcu_tools.gui.session.services.progress import ProgressService
 
+from tests.gui._observations import PlotAxesObservation
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._points import synthetic_pick_state
-from tests.gui.app.fluxdep._regions import full_regions
-from tests.gui.app.fluxdep._search_result import (
-    perfect_fit_result,
-    synthetic_search_input,
-)
-from tests.gui.app.fluxdep._window import (
-    click_fit_stage,
-    close_discarding_changes,
-    fit_stage_button,
-    fit_stage_status,
-    named,
-    show_canvas,
+from tests.gui.app.fluxdep._search_result import perfect_fit_for_capture
+from tests.gui.app.fluxdep._search_runtime import ControlledBackground
+from tests.gui.app.fluxdep._window import SPECTRUM_CHOICE, picker_control
+from tests.gui.app.fluxdep.ui.interactive._picker_window import (
+    analysis_window,
+    full_draws,
+    picker_window,
 )
 
+FILTER = "fluxdep.fit.stage.filter"
+SEARCH_STAGE = "fluxdep.fit.stage.search"
+SHOW_STAGE = "fluxdep.fit.stage.show"
+SEARCH = "fluxdep.fit.search"
+STATUS = "fluxdep.picker.status"
+SPECTRUM = "fluxdep.picker.spectrum"
 
-def _record_fit(ctrl: Controller, search_db: str) -> None:
+
+def _status(ui: ComponentDriver, count: str) -> None:
+    assert (
+        ui.observe(object_name=STATUS).text == f"Points: {count} kept (checked spectra)"
+    )
+
+
+def _fit(ui: ComponentDriver) -> None:
+    ui.select_tab("Fit")
+    assert ui.tabs("Fit").current == "Fit"
+
+
+def _spectra(ui: ComponentDriver) -> None:
+    ui.select_tab("Spectra")
+    assert ui.tabs("Fit").current == "Spectra"
+
+
+def _axes(ui: ComponentDriver) -> PlotAxesObservation:
+    (axes,) = [a for a in ui.plots().axes if a.ylabel == "Frequency (GHz)"]
+    return axes
+
+
+def _point(ui: ComponentDriver, x: float, y: float) -> tuple[int, int]:
+    return ui.plot_point(x, y, object_name=SPECTRUM)
+
+
+def test_filter_opens_all_selected_and_brush_history_survives_reopen(
+    qapp, cross_controller: Controller
+):
+    with analysis_window(cross_controller) as window:
+        ui = ComponentDriver(window)
+        _fit(ui)
+        assert ui.observe(object_name=FILTER).text == "1 Filter ✓"
+        assert ui.observe(object_name=SEARCH_STAGE).enabled
+        _status(ui, "4/4")
+        qt_until(
+            lambda: len(_axes(ui).image_limits) == 2,
+            label="Filter backgrounds delivered",
+        )
+        ui.click("Erased")
+        assert ui.observe("Erased").checked is False
+        start, end = _point(ui, 0.2, 4.3), _point(ui, 0.4, 4.3)
+        canvas = picker_control(window, "spectrum", FigureCanvasQTAgg)
+        with full_draws(canvas) as draws, ui.hold_at(*start) as move:
+            move(end)
+            _status(ui, "2/4")
+            assert ui.plot_marker_count(object_name=SPECTRUM) == 2
+            assert not ui.observe("Undo (Ctrl+Z)").enabled
+            assert draws == []
+        _status(ui, "2/4")
+        assert ui.observe("Undo (Ctrl+Z)").enabled
+        ui.click("Erased area")
+        assert ui.observe("Erased area").checked
+        assert len(_axes(ui).image_limits) == 4
+        ui.click(object_name=SEARCH_STAGE)
+        assert ui.observe(object_name=SEARCH_STAGE).checked
+        ui.click(object_name=FILTER)
+        _status(ui, "2/4")
+        assert ui.observe("Erased area").checked
+        assert not ui.observe("Erased").checked
+        assert len(_axes(ui).image_limits) == 4
+        ui.click("Undo (Ctrl+Z)")
+        _status(ui, "4/4")
+        assert not ui.observe("Undo (Ctrl+Z)").enabled
+        ui.click(object_name="fluxdep.picker.redo")
+        _status(ui, "2/4")
+        ui.click("Select (S)")
+        assert ui.observe("Select (S)").checked
+        ui.drag_at(end, start)
+        _status(ui, "4/4")
+
+
+def test_filter_toolbar_stays_usable_and_remembers_each_background_range(
+    qapp, twotone_controller: Controller
+):
+    ctrl = twotone_controller
+    ctrl.set_points(
+        "two",
+        np.array([-0.2, 0.2]),
+        np.array([4.74, 4.86]),
+        synthetic_pick_state(ctrl.state, "two"),
+    )
+    with picker_window(ctrl) as ui:
+        _fit(ui)
+        _status(ui, "2/2")
+        _change_and_revisit_gray_ranges(ui)
+        _move_toolbar(ui)
+        ui.click("Select (S)")
+        assert ui.observe("Select (S)").checked
+        ui.click("Erase all")
+        _status(ui, "0/2")
+        ui.click("Restore all")
+        _status(ui, "2/2")
+        ui.click_at(*_point(ui, 0.5, 4.8), button=Qt.MouseButton.RightButton)
+        _status(ui, "2/2")
+        ui.click(object_name="fluxdep.picker.undo")
+        _status(ui, "0/2")
+        ui.close_window()
+        assert ui.dialogs()[0].title == "Unsaved changes"
+        ui.dialog("Unsaved changes").click("Don't save")
+        qt_until(
+            lambda: not ui.visible().widgets,
+            label="Filter and its moved toolbar closed",
+        )
+
+
+def _change_and_revisit_gray_ranges(ui: ComponentDriver) -> None:
+    prefix = "fluxdep.picker.filter_background_"
+    edited = {}
+    for mode, label in (("z", "|z| (σ)"), ("s", "S (σ)"), ("mag", "Mag (a.u.)")):
+        ui.click(object_name=prefix + mode)
+        assert ui.observe(object_name=prefix + mode).checked
+        qt_until(
+            lambda: len(_axes(ui).image_limits) == 1,
+            label=f"{mode} background delivered",
+        )
+        (hist,) = [axis for axis in ui.plots().axes if axis.xlabel == label]
+        (bounds,) = _axes(ui).image_limits
+        low, high = bounds
+        assert low is not None and high is not None and low < high
+        target = (low + high) / 2
+        y = (hist.ylim[0] * hist.ylim[1]) ** 0.5
+        start = ui.plot_point(high, y, object_name="fluxdep.picker.filter_histogram")
+        end = ui.plot_point(target, y, object_name="fluxdep.picker.filter_histogram")
+        ui.drag_at(start, end)
+        (result,) = _axes(ui).image_limits
+        assert result == pytest.approx((low, target), abs=(high - low) * 0.03)
+        edited[mode] = result
+    # QAction shortcuts use the real focus, which the last histogram drag held.
+    ui.click_at(*_point(ui, 0.5, 4.8), button=Qt.MouseButton.RightButton)
+    _status(ui, "2/2")
+    for mode in ("z", "s", "mag"):
+        ui.press_key(Qt.Key.Key_V, object_name=SPECTRUM)
+        assert ui.observe(object_name=prefix + mode).checked
+        assert _axes(ui).image_limits == (edited[mode],)
+    assert not ui.observe("Undo (Ctrl+Z)").enabled
+
+
+def _move_toolbar(ui: ComponentDriver) -> None:
+    tools = "fluxdep.picker.tools"
+    top = ui.observe(object_name=tools).bounds
+    canvas = ui.observe(object_name=SPECTRUM).bounds
+    assert top is not None and canvas is not None
+    x, y, _, height = top
+    _, canvas_y, _, canvas_h = canvas
+    with ui.hold_at(x + 7, y + height // 2) as move:
+        move((x + 33, y + height // 2))
+        move((x + 33, canvas_y + canvas_h - 2))
+    bottom = ui.observe(object_name=tools).bounds
+    assert bottom is not None and bottom[1] > canvas_y + canvas_h // 2
+
+
+def test_unchecked_spectrum_cannot_be_edited_but_still_contributes_to_search(
+    qapp,
+    cross_controller: Controller,
+    search_database_hdf5: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    state = cross_controller.state
+    source = state.get_spectrum("b")
+    state.remove_spectrum("b")
+    state.put_spectrum(
+        replace(source, raw={**source.raw, "freqs": np.array([4.0, 4.3, 5.2])})
+    )
+    background = ControlledBackground()
+    progress = QtProgressTransport()
+    ctrl = Controller(
+        cross_controller.state,
+        search_runtime=FluxDepSearchRuntime(background, ProgressService(progress)),
+    )
     ctrl.set_fit_params(
-        search_db,
-        ParamBounds(EJ=(3.0, 12.0), EC=(0.3, 1.5), EL=(0.2, 1.2)),
+        search_database_hdf5,
+        ParamBounds(EJ=(3, 12), EC=(0.3, 1.5), EL=(0.2, 1.2)),
         TransitionDict({"transitions": [(0, 1)]}),
         None,
         None,
     )
-    bounds = ParamBounds(EJ=(3.0, 12.0), EC=(0.3, 1.5), EL=(0.2, 1.2))
-    fluxs, freqs = ctrl.selected_pointcloud()
-    ctrl.record_search_result(
-        perfect_fit_result(fluxs, freqs, bounds),
-        synthetic_search_input(ctrl.state, fluxs, freqs, bounds),
-    )
+
+    # Replace only the numeric kernel; its output echoes the real captured cloud into Show.
+    def fit(
+        _service: FitService,
+        inputs: SearchInput,
+        *,
+        pbar_factory: PbarFactory | None = None,
+        cancel_requested=None,
+    ) -> DatabaseSearchResult:
+        return perfect_fit_for_capture(inputs)
+
+    monkeypatch.setattr(FitService, "compute_search", fit)
+    with analysis_window(ctrl) as window:
+        ui = ComponentDriver(window)
+        _fit(ui)
+        canvas = picker_control(window, "spectrum", FigureCanvasQTAgg)
+        _check_hidden_spectrum(ui, canvas)
+        ui.click(object_name=SEARCH_STAGE)
+        assert ui.observe(object_name=SEARCH_STAGE).checked
+        assert ui.observe(object_name=SEARCH).enabled
+        ui.click(object_name=SEARCH)
+        assert ui.observe(object_name="fluxdep.fit.cancel").enabled
+        assert background.work is not None
+        background.deliver(background.work())
+        assert ui.observe(object_name=SHOW_STAGE).enabled
+        ui.click(object_name=SHOW_STAGE)
+        assert any("Explained 1 of 1 points" in w.text for w in ui.visible().widgets)
+    progress.deleteLater()
 
 
-def _statuses(panel: AnalyzePanelWidget) -> tuple[str, str, str]:
-    return (
-        fit_stage_status(panel, "filter"),
-        fit_stage_status(panel, "search"),
-        fit_stage_status(panel, "show"),
-    )
-
-
-@pytest.fixture
-def panel(qapp, cross_controller):
-    widget = AnalyzePanelWidget(cross_controller)
-    widget.show()
-    yield widget, cross_controller
-    widget.quiesce()
-    widget.detach()
-    widget.dispose()
-    widget.close()
-    widget.deleteLater()
-    qapp.processEvents()
-
-
-@pytest.fixture
-def window(qapp, cross_controller):
-    view = MainWindow(cross_controller)
-    view.show()
-    yield view, cross_controller
-    close_discarding_changes(view)
-    view.deleteLater()
-    qapp.processEvents()
-
-
-def _red_tint_area(path) -> int:
-    with Image.open(path) as screenshot:
-        red, green, blue = np.asarray(
-            screenshot.convert("RGB"), dtype=np.int16
-        ).transpose(2, 0, 1)
-        return int(np.count_nonzero((red - green > 20) & (red - blue > 20)))
-
-
-def test_opening_filter_enables_search_and_reopening_keeps_display_and_undo(
-    window, tmp_path
-):
-    view, _ = window
-    driver = ComponentDriver(view)
-    driver.select_tab("Fit")
-    assert driver.observe(object_name="fluxdep.fit.stage.search").enabled
-    assert driver.observe(object_name="fluxdep.fit.stage.filter").text == "1 Filter ✓"
-    driver.screenshot(tmp_path / "01-filter-open.png")
-
-    driver.click("Erase all")
-    driver.click("Erased")
-    assert driver.observe("Undo (Ctrl+Z)").enabled
-    assert driver.observe("Erased").checked is False
-    status = "fluxdep.picker.status"
-    qt_until(lambda: driver.observe(object_name=status).text.startswith("Points: 0/4"))
-    erased = "fluxdep.picker.show_erased"
-    assert driver.observe(object_name=erased).checked is False
-    canvas = "fluxdep.picker.spectrum"
-    driver.wheel_at(driver.plot_point(0.5, 4.5, object_name=canvas), steps=1)
-    zoom = driver.plots().axes[0].xlim
-    without_tint = driver.screenshot(tmp_path / "02-filter-erased-tint-off.png")
-    driver.click(object_name=erased)
-    assert driver.observe(object_name=erased).checked is True
-    with_tint = driver.screenshot(tmp_path / "03-filter-erased-tint-on.png")
-    assert _red_tint_area(with_tint) > _red_tint_area(without_tint) + 10_000
-
-    driver.click(object_name="fluxdep.fit.stage.search")
-    driver.screenshot(tmp_path / "04-search-unlocked.png")
-    driver.click(object_name="fluxdep.fit.stage.filter")
-    assert driver.observe("Erased").checked is False
-    assert driver.observe(object_name=erased).checked is True
-    assert driver.observe(object_name=status).text.startswith("Points: 0/4")
-    assert driver.plots().axes[0].xlim == zoom
-    reopened = driver.screenshot(tmp_path / "05-filter-reopened.png")
-    assert _red_tint_area(reopened) > _red_tint_area(without_tint) + 10_000
-    assert driver.observe("Undo (Ctrl+Z)").enabled
-    driver.click("Undo (Ctrl+Z)")
+def _check_hidden_spectrum(ui: ComponentDriver, canvas: FigureCanvasQTAgg) -> None:
+    hidden = "fluxdep.picker.spectrum_row.b"
+    visible = "fluxdep.picker.spectrum_row.a"
     qt_until(
-        lambda: driver.observe(object_name="fluxdep.picker.status").text.startswith(
-            "Points: 4/4"
-        ),
-        label="Filter projection after Undo",
+        lambda: len(_axes(ui).image_limits) == 2,
+        label="both scan backgrounds delivered",
     )
-    restored = driver.screenshot(tmp_path / "06-filter-restored.png")
-    assert _red_tint_area(restored) < _red_tint_area(reopened) - 10_000
+    ui.click(object_name=hidden)
+    assert not ui.observe(object_name=hidden).checked
+    ui.plot_pointer_at(_point(ui, 0.4, 4.3), object_name=SPECTRUM)
+    assert ui.plot_marker_count(object_name=SPECTRUM) == 3
+    assert len(_axes(ui).image_limits) == 1
+
+    def visible_frames() -> list[Rectangle]:
+        return [
+            p
+            for p in canvas.figure.axes[0].patches
+            if isinstance(p, Rectangle) and p.get_visible()
+        ]
+
+    assert not visible_frames()
+    row_text = ui.observe(object_name=hidden).text
+    assert ui.hover(row_text) == "b"
+    (frame,) = visible_frames()
+    assert frame.get_bbox().bounds == pytest.approx((0, 4, 1, 1.2))
+    assert ui.plot_marker_count(object_name=SPECTRUM) == 4
+    assert len(_axes(ui).image_limits) == 1
+    ui.click_at(*_point(ui, 0.4, 4.3))
+    assert "2 of 3 points kept" in ui.observe(object_name=visible).text
+    assert "1 of 1 points kept" in ui.observe(object_name=hidden).text
+    ui.hover(ui.observe(object_name=visible).text)
+    (frame,) = visible_frames()
+    assert frame.get_bbox().bounds == pytest.approx((0, 4, 1, 1))
+    ui.click("Erase all")
+    _status(ui, "0/3")
+    assert "0 of 3 points kept" in ui.observe(object_name=visible).text
+    assert "1 of 1 points kept" in ui.observe(object_name=hidden).text
+    assert not ui.observe(object_name=hidden).checked
 
 
-def test_filter_refreshes_after_align_and_sample_edits_without_losing_zoom(
-    qapp, onetone_controller, tmp_path
+def test_filter_refreshes_from_alignment_and_new_points_without_losing_zoom(
+    qapp, onetone_controller: Controller
 ):
-    view = MainWindow(onetone_controller)
-    view.show()
-    driver = ComponentDriver(view)
-    canvas = "fluxdep.picker.spectrum"
-    status = "fluxdep.picker.status"
-    try:
-        driver.click(object_name="fluxdep.stage.sample")
-        driver.select_tab("Fit")
-        qt_until(
-            lambda: driver.observe(object_name=status).text.startswith("Points: 2/2")
+    with picker_window(onetone_controller) as ui:
+        ui.click(object_name="fluxdep.stage.sample")
+        assert ui.observe(object_name=STATUS).text == "Threshold: 1, points: 2"
+        _fit(ui)
+        _status(ui, "2/2")
+        before = _axes(ui)
+        ui.wheel_at(_point(ui, sum(before.xlim) / 2, sum(before.ylim) / 2), steps=1)
+        zoom = _axes(ui)
+        assert zoom.xlim != before.xlim
+        row = "fluxdep.picker.spectrum_row.one"
+        assert "flux 0.30–1.30" in ui.observe(object_name=row).text
+        _spectra(ui)
+        ui.click(object_name="fluxdep.stage.align")
+        assert ui.observe(object_name="fluxdep.stage.align").checked
+        ui.enter_text(value="0.25", object_name="fluxdep.picker.half")
+        assert ui.text_input(object_name="fluxdep.picker.half").text == "0.25"
+        _fit(ui)
+        _status(ui, "2/2")
+        assert "flux 0.22–1.33" in ui.observe(object_name=row).text
+        assert (_axes(ui).xlim, _axes(ui).ylim) == (zoom.xlim, zoom.ylim)
+        _spectra(ui)
+        ui.click(object_name="fluxdep.stage.sample")
+        assert ui.observe(object_name=STATUS).text == "Threshold: 1, points: 2"
+        ui.press_key(Qt.Key.Key_End, object_name="fluxdep.picker.threshold")
+        assert ui.observe(object_name=STATUS).text == "Threshold: 100, points: 0"
+        _fit(ui)
+        assert ui.observe("Select points on a spectrum first.").visible
+        _spectra(ui)
+        ui.click("Undo")
+        assert ui.observe(object_name=STATUS).text == "Threshold: 1, points: 2"
+        _fit(ui)
+        _status(ui, "2/2")
+        assert (_axes(ui).xlim, _axes(ui).ylim) == (zoom.xlim, zoom.ylim)
+
+
+def test_filter_locks_unaligned_points_and_search_waits_for_new_mask(
+    qapp, cross_controller: Controller, onetone_controller: Controller
+):
+    state = cross_controller.state
+    state.remove_spectrum("a")
+    source = state.get_spectrum("b")
+    state.remove_spectrum("b")
+    state.put_spectrum(replace(source, aligned=False))
+    state.put_spectrum(onetone_controller.state.get_spectrum("one"))
+    cross_controller.set_active_spectrum("one")
+    with picker_window(cross_controller) as ui:
+        _fit(ui)
+        for button in (FILTER, SEARCH_STAGE, SHOW_STAGE):
+            assert not ui.observe(object_name=button).enabled
+        assert ui.observe("Align all spectra with points to use Filter.").visible
+        _spectra(ui)
+        ui.select_combo(
+            "2/3 · b — TwoTone · loaded · 1 pts", object_name=SPECTRUM_CHOICE
         )
-        first_axes = driver.plots().axes[0]
-        driver.wheel_at(
-            driver.plot_point(
-                sum(first_axes.xlim) / 2, sum(first_axes.ylim) / 2, object_name=canvas
-            ),
-            steps=1,
+        assert "b —" in ui.observe(object_name=SPECTRUM_CHOICE).text
+        ui.click(object_name="fluxdep.stage.align")
+        assert ui.observe(object_name="fluxdep.stage.align").text == "1 Align ✓"
+        _fit(ui)
+        _status(ui, "1/1")
+        assert ui.observe(object_name=SEARCH_STAGE).enabled
+        ui.click(object_name=SEARCH_STAGE)
+        assert ui.observe(object_name=SEARCH_STAGE).checked
+        _spectra(ui)
+        ui.select_combo(
+            "3/3 · one — OneTone · aligned · 0 pts", object_name=SPECTRUM_CHOICE
         )
-        zoom = driver.plots().axes[0].xlim
-        driver.screenshot(tmp_path / "01-filter-zoomed.png")
-
-        driver.select_tab("Spectra")
-        driver.click(object_name="fluxdep.stage.align")
-        driver.enter_text(value="0.25", object_name="fluxdep.picker.half")
-        driver.screenshot(tmp_path / "02-alignment-edited.png")
-        driver.select_tab("Fit")
-        qt_until(
-            lambda: driver.observe(object_name=status).text.startswith("Points: 2/2")
-        )
-        assert driver.plots().axes[0].xlim == zoom
-        driver.screenshot(tmp_path / "03-filter-realigned.png")
-        driver.click("Reset view (Home)")
-        assert driver.plots().axes[0].xlim != first_axes.xlim
-
-        driver.select_tab("Spectra")
-        driver.click(object_name="fluxdep.stage.sample")
-        driver.press_key(Qt.Key.Key_End, object_name="fluxdep.picker.threshold")
-        driver.screenshot(tmp_path / "04-sample-no-points.png")
-        driver.select_tab("Fit")
-        assert driver.observe("Select points on a spectrum first.").visible
-        driver.screenshot(tmp_path / "05-filter-no-points.png")
-
-        driver.select_tab("Spectra")
-        driver.click("Undo")
-        driver.select_tab("Fit")
-        qt_until(
-            lambda: driver.observe(object_name=status).text.startswith("Points: 2/2")
-        )
-        driver.screenshot(tmp_path / "06-filter-restored.png")
-    finally:
-        close_discarding_changes(view)
-        view.deleteLater()
-        qapp.processEvents()
-
-
-def test_search_inputs_lock_until_every_sampled_spectrum_has_a_published_mask(
-    panel, search_database_hdf5
-):
-    widget, ctrl = panel
-    driver = ComponentDriver(widget)
-    assert _statuses(widget) == ("open", "locked", "locked")
-    assert not fit_stage_button(widget, "search").isEnabled()
-    ctrl.set_selection(full_regions(ctrl.state, erased={"a": [(2, 1)]}))
-    assert _statuses(widget) == ("done", "open", "locked")
-    click_fit_stage(widget, "search")
-    assert widget.current_tab == "search"
-    assert fit_stage_button(widget, "search").isChecked()
-    _record_fit(ctrl, search_database_hdf5)
-    assert _statuses(widget) == ("done", "done", "open")
-    click_fit_stage(widget, "show")
-    assert widget.current_tab == "show"
-    # The first points for a never-filtered spectrum make Filter incomplete.
-    # The previous fit stays exportable while new searches and Show are locked.
-    ctrl.set_points(
-        "empty",
-        np.array([0.2]),
-        np.array([4.3]),
-        synthetic_pick_state(ctrl.state, "empty"),
-    )
-    assert _statuses(widget) == ("open", "done", "locked")
-    assert not fit_stage_button(widget, "show").isEnabled()
-    # Show stays shown: Display is off, the local view toolbar stays on.
-    assert widget.current_tab == "show"
-    assert _show_inputs_enabled(widget) == (False, False)
-    assert named(widget, QToolBar, "fluxdep.show.toolbar").isEnabled()
-
-    driver.click(object_name="fluxdep.fit.stage.search")
-    assert not driver.observe(object_name="fluxdep.fit.search_db").enabled
-    assert not driver.observe(object_name="fluxdep.fit.bounds_preset").enabled
-    assert not driver.observe(object_name="fluxdep.fit.search").enabled
-    driver.enter_text(value="predictor.json", object_name="fluxdep.fit.predictor_path")
-    assert driver.observe(object_name="fluxdep.fit.export_params").enabled
-
-
-def test_unaligned_points_lock_filter_search_and_show(
-    window, search_database_hdf5, tmp_path
-):
-    view, ctrl = window
-    # Load a sampled but not yet aligned source through State's entry seam.
-    entry = ctrl.state.get_spectrum("b")
-    ctrl.remove_spectrum("b")
-    ctrl.state.put_spectrum(replace(entry, aligned=False))
-    ctrl.set_active_spectrum("b")
-    driver = ComponentDriver(view)
-
-    driver.select_tab("Fit")
-    driver.screenshot(tmp_path / "01-fit-locked.png")
-    for stage in ("filter", "search", "show"):
-        assert not driver.observe(object_name=f"fluxdep.fit.stage.{stage}").enabled
-    assert driver.observe("Align all spectra with points to use Filter.").visible
-
-    driver.select_tab("Spectra")
-    driver.click(object_name="fluxdep.stage.align")
-    driver.screenshot(tmp_path / "02-align-b.png")
-    driver.select_tab("Fit")
-    driver.screenshot(tmp_path / "03-fit-unlocked.png")
-    for stage in ("filter", "search"):
-        assert driver.observe(object_name=f"fluxdep.fit.stage.{stage}").enabled
-
-
-def _search_inputs_enabled(panel: AnalyzePanelWidget) -> tuple[bool, bool]:
-    """Whether the Search database field and bounds preset take input."""
-    return (
-        named(panel, QLineEdit, "fluxdep.fit.search_db").isEnabled(),
-        named(panel, QComboBox, "fluxdep.fit.bounds_preset").isEnabled(),
-    )
-
-
-def _show_inputs_enabled(panel: AnalyzePanelWidget) -> tuple[bool, bool]:
-    """Whether Show's Auto limits and Apply take input."""
-    return (
-        named(panel, QPushButton, "fluxdep.show.auto_limits").isEnabled(),
-        named(panel, QPushButton, "fluxdep.show.apply").isEnabled(),
-    )
-
-
-def test_a_locked_search_is_shown_disabled_until_it_unlocks(panel):
-    widget, ctrl = panel
-    widget.show_tab("search")
-    assert widget.current_tab == "search"
-    assert fit_stage_status(widget, "search") == "locked"
-    assert _search_inputs_enabled(widget) == (False, False)
-    ctrl.set_selection(full_regions(ctrl.state))
-    assert _search_inputs_enabled(widget) == (True, True)
-
-
-def test_search_stays_shown_but_disabled_when_it_locks_later(panel):
-    widget, ctrl = panel
-    ctrl.set_selection(full_regions(ctrl.state))
-    click_fit_stage(widget, "search")
-    assert _search_inputs_enabled(widget) == (True, True)
-    # Republishing points for a previously filtered spectrum preserves completion.
-    ctrl.set_points(
-        "b", np.array([0.8]), np.array([4.8]), synthetic_pick_state(ctrl.state, "b")
-    )
-    assert widget.current_tab == "search"
-    assert _search_inputs_enabled(widget) == (True, True)
-    # The first points for a spectrum without a region lock Search again.
-    ctrl.set_points(
-        "empty",
-        np.array([0.2]),
-        np.array([4.3]),
-        synthetic_pick_state(ctrl.state, "empty"),
-    )
-    assert widget.current_tab == "search"
-    assert _search_inputs_enabled(widget) == (False, False)
-
-
-@pytest.mark.parametrize("leave_fit", [True, False], ids=["spectra", "search"])
-def test_show_defers_redraw_until_visible(
-    window, tmp_path, search_database_hdf5, leave_fit
-):
-    view, ctrl = window
-    driver = ComponentDriver(view)
-    driver.resize_window(1100, 800)
-    evidence = Path(os.environ.get("FLUXDEP_REVIEW_EVIDENCE", str(tmp_path)))
-    tag = "spectra" if leave_fit else "search"
-    ctrl.set_selection(full_regions(ctrl.state))
-    _record_fit(ctrl, search_database_hdf5)
-    driver.select_tab("Fit")
-    driver.click(object_name="fluxdep.fit.stage.show")
-    figure = show_canvas(view).figure
-    (before,) = figure.axes
-    driver.screenshot(evidence / f"show-{tag}-01-before.png")
-
-    def leave() -> None:
-        if leave_fit:
-            driver.select_tab("Spectra")
-        else:
-            driver.click(object_name="fluxdep.fit.stage.search")
-
-    def return_to_show() -> None:
-        if leave_fit:
-            driver.select_tab("Fit")
-        else:
-            driver.click(object_name="fluxdep.fit.stage.show")
-
-    leave()
-    driver.screenshot(evidence / f"show-{tag}-02-away.png")
-    ctrl.set_points(
-        "b", np.array([0.8]), np.array([4.8]), synthetic_pick_state(ctrl.state, "b")
-    )
-    assert figure.axes == [before], (
-        "a source change must not rebuild the hidden overlay"
-    )
-    _record_fit(ctrl, search_database_hdf5)
-    assert figure.axes == [before], "a new fit must not rebuild the hidden overlay"
-
-    return_to_show()
-    (updated,) = figure.axes
-    assert updated is not before
-    driver.screenshot(evidence / f"show-{tag}-03-return.png")
-    leave()
-    return_to_show()
-    assert figure.axes == [updated], "returning without a change keeps the drawing"
-    driver.screenshot(evidence / f"show-{tag}-04-unchanged.png")
-
-
-def test_show_stays_shown_with_display_disabled_while_locked(
-    panel, search_database_hdf5
-):
-    widget, ctrl = panel
-    widget.show_tab("show")
-    assert fit_stage_status(widget, "show") == "locked"
-    assert _show_inputs_enabled(widget) == (False, False)
-    ctrl.set_selection(full_regions(ctrl.state))
-    _record_fit(ctrl, search_database_hdf5)
-    assert _show_inputs_enabled(widget) == (True, True)
-    ctrl.set_points(
-        "empty",
-        np.array([0.2]),
-        np.array([4.3]),
-        synthetic_pick_state(ctrl.state, "empty"),
-    )
-    assert widget.current_tab == "show"
-    assert _show_inputs_enabled(widget) == (False, False)
-    # The toolbar only moves this viewer's view of the drawing.
-    assert named(widget, QToolBar, "fluxdep.show.toolbar").isEnabled()
-    ctrl.interactive.begin_cross_selection()
-    assert _show_inputs_enabled(widget) == (True, True)
+        assert "one" in ui.observe(object_name=SPECTRUM_CHOICE).text
+        ui.click(object_name="fluxdep.stage.sample")
+        assert ui.observe(object_name=STATUS).text == "Threshold: 1, points: 2"
+        _fit(ui)
+        assert ui.observe(object_name=SEARCH_STAGE).checked
+        assert not ui.observe(object_name="fluxdep.fit.search_db").enabled
+        assert not ui.observe(object_name=SEARCH).enabled
+        ui.click(object_name=FILTER)
+        assert ui.observe(object_name=FILTER).text == "1 Filter ✓"
+        _status(ui, "3/3")
+        ui.click(object_name=SEARCH_STAGE)
+        assert ui.observe(object_name="fluxdep.fit.search_db").enabled

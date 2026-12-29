@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 from dataclasses import replace
 
+import numpy as np
 import pytest
 from qtpy.QtCore import Qt
 from zcu_tools.gui.app.fluxdep.controller import Controller
@@ -10,6 +11,7 @@ from tests.gui._observations import PlotAxesObservation
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._interactive_runtime import InteractiveQueue
+from tests.gui.app.fluxdep._points import synthetic_pick_state
 from tests.gui.app.fluxdep._window import SPECTRUM_CHOICE
 from tests.gui.app.fluxdep.ui.interactive._picker_window import picker_window
 
@@ -182,13 +184,27 @@ def _check_restored_view(
 
 
 def _check_fit_stays_visible(ui: ComponentDriver, ctrl: Controller) -> None:
+    ctrl.set_points(
+        "other.h5",
+        np.array([0.0]),
+        np.array([4.8]),
+        synthetic_pick_state(ctrl.state, "other.h5"),
+    )
     ui.select_tab("Fit")
     assert ui.tabs("Fit").current == "Fit"
+    filter_button = "fluxdep.fit.stage.filter"
+    ui.click(object_name=filter_button)
+    assert ui.observe(object_name=filter_button).checked
+    row = "fluxdep.picker.spectrum_row.other.h5"
+    before = ui.observe(object_name=row).text
     # The local Spectrum and Align controls are hidden on Fit; upstream owners can still edit.
     ctrl.set_active_spectrum("other.h5")
     assert ui.tabs("Fit").current == "Fit"
+    assert ui.observe(object_name=row).text == before
     ctrl.set_alignment("other.h5", -0.2, 0.5)
     assert ui.tabs("Fit").current == "Fit"
+    assert ui.observe(object_name=filter_button).checked
+    assert "flux -0.07–1.36" in ui.observe(object_name=row).text
     ui.select_tab("Spectra")
     assert "other.h5" in ui.observe(object_name=SPECTRUM_CHOICE).text
     ui.click(object_name=ALIGN)

@@ -14,11 +14,18 @@ from tests.gui.app.fluxdep._window import close_discarding_changes
 @contextmanager
 def picker_window(controller: Controller) -> Generator[ComponentDriver]:
     """Mount an analysis window; use the driver for interaction and observations."""
+    with analysis_window(controller) as window:
+        yield ComponentDriver(window)
+
+
+@contextmanager
+def analysis_window(controller: Controller) -> Generator[MainWindow]:
+    """Own the shown analysis window and its lifecycle."""
     window = MainWindow(controller)
     window.resize(1120, 800)
     window.show()
     try:
-        yield ComponentDriver(window)
+        yield window
     finally:
         close_discarding_changes(window)
         window.deleteLater()
@@ -34,6 +41,18 @@ def picker_view(widget: QWidget) -> Generator[ComponentDriver]:
         yield ComponentDriver(widget)
     finally:
         widget.close()
+
+
+@contextmanager
+def full_draws(canvas: FigureCanvasQTAgg) -> Generator[list[bool]]:
+    """Record public full-frame events, not updates to blitted overlays."""
+    QApplication.processEvents()
+    draws: list[bool] = []
+    cid = canvas.mpl_connect("draw_event", lambda _: draws.append(True))
+    try:
+        yield draws
+    finally:
+        canvas.mpl_disconnect(cid)
 
 
 def spectrum_point(canvas: FigureCanvasQTAgg, x: float, y: float) -> tuple[int, int]:

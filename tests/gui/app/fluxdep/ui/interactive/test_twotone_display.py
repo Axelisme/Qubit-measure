@@ -1,11 +1,7 @@
-from collections.abc import Generator
-from contextlib import contextmanager
-
 import numpy as np
 import pytest
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from qtpy.QtCore import Qt
-from qtpy.QtWidgets import QApplication
 from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.twotone.detect import TwoToneInputs
 from zcu_tools.gui.app.fluxdep.ui.interactive.find_points import FindPointsWidget
@@ -15,6 +11,7 @@ from tests.gui._observations import PlotAxesObservation
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.fluxdep._window import picker_control
+from tests.gui.app.fluxdep.ui.interactive._picker_window import full_draws
 
 PICKER = "fluxdep.picker."
 SPECTRUM = PICKER + "spectrum"
@@ -188,18 +185,6 @@ def test_histogram_gray_moves_live_and_threshold_commits_on_release(
     assert _spectrum(ui).image_limits == (adjusted,)
 
 
-@contextmanager
-def _full_draws(canvas: FigureCanvasQTAgg) -> Generator[list[bool]]:
-    # Public draw_event distinguishes full background redraws from overlay blits.
-    QApplication.processEvents()
-    draws: list[bool] = []
-    cid = canvas.mpl_connect("draw_event", lambda _: draws.append(True))
-    try:
-        yield draws
-    finally:
-        canvas.mpl_disconnect(cid)
-
-
 def test_brush_updates_live_then_records_one_step_and_display_toggles(
     shown_picker_widget: FindPointsWidget,
 ):
@@ -208,7 +193,7 @@ def test_brush_updates_live_then_records_one_step_and_display_toggles(
     canvas = picker_control(shown_picker_widget, "spectrum", FigureCanvasQTAgg)
     before = _marks(ui)
     start, middle, end = (_point(ui, x, 4.060) for x in (1, 3, 6))
-    with _full_draws(canvas) as draws:
+    with full_draws(canvas) as draws:
         ui.plot_pointer_at(start, object_name=SPECTRUM)
         assert draws == [] and _marks(ui) == before
         with ui.hold_at(*start) as move:
