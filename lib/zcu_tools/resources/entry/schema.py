@@ -276,6 +276,13 @@ def _parameter_field_error(
     return ProjectionPathError(segment)
 
 
+def _captured_general(value: YamlValue) -> YamlValue:
+    # Historical snapshots predate path-based identity. Keep their raw fields intact.
+    if isinstance(value, dict):
+        value.pop("entry_id", None)
+    return value
+
+
 class ParameterContent(RootModel[YamlValue]):
     """Detached working-unit parameter content, decoded only when requested.
 
@@ -377,7 +384,10 @@ class ParameterContent(RootModel[YamlValue]):
         malformed components/general and model invariants raise owner errors.
         No file is read and no missing identity or timestamp is synthesized.
         """
-        return ParameterDocument.model_validate(self.captured().root)
+        document = self.captured().root
+        if isinstance(document, dict) and "general" in document:
+            document["general"] = _captured_general(document["general"])
+        return ParameterDocument.model_validate(document)
 
     def projection(self, segments: ProjectionPath) -> object:
         """Project one native document subtree, validating only that selection.
@@ -551,7 +561,7 @@ class ParameterContent(RootModel[YamlValue]):
         """Decode captured general metadata, or None when absent."""
         if isinstance(self.root, dict) and "general" not in self.root:
             return None
-        value = self.section("general")
+        value = _captured_general(self.section("general"))
         return None if value is None else ParameterGeneral.model_validate(value)
 
     @property

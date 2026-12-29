@@ -14,7 +14,7 @@ basis:
 
 ## 結論
 
-使用者 2026-12-02 指定辨識順序：先確認實驗家族，再驗資料版面，最後才看 cfg。當時的預覽遇到 cfg 不能解碼，仍列出已辨識的家族和版面，但不據此聲稱已核對實際座標。後續的[容器選讀](2026-12-02-native-sweep-identity-and-selective-read.md)可獨立核對 IQ 和座標。只有 gain 有唯一證據，且另存結果能由當時的現行 Load 開啟，工具才另存。輸入家族與 cfg 證據見 [migrations〈舊 Zigzag gain → Native〉](../../migrations/README.md#舊-zigzag-gain--native)。
+使用者 2026-12-02 指定辨識順序：先確認實驗家族，再驗資料版面，最後才看 cfg。當時的預覽遇到 cfg 不能解碼，仍列出已辨識的家族和版面，但不據此聲稱已核對實際座標。後續的[容器選讀](2026-12-02-native-sweep-identity-and-selective-read.md)可獨立核對 IQ 和座標。只有 gain 有唯一證據，且另存結果能由當時的現行 Load 開啟，工具才另存。輸入家族與 cfg 證據見 [migrations〈舊 Zigzag gain → Native〉](../../migrations/README.md#legacy-zigzag-gain-to-native)。
 
 ## 為什麼不能只換 tag
 

@@ -8,6 +8,7 @@ from ruamel.yaml import YAML
 
 from zcu_tools.format_version import (
     FormatVersion,
+    VersionError,
     YamlMap,
     YamlValue,
     validate_header,
@@ -129,25 +130,32 @@ def open_library_store(
 
     Invalid disk Specs are omitted from the snapshot and recorded by key in
     invalid_entries. Header/container errors propagate; an unsupported major raises
-    VersionError. Strict refresh rejects
+    VersionError with an offline migration note. Strict refresh rejects
     invalid Specs instead of omitting them. Draft operations remain strict.
     allow_absent supplies an empty snapshot with revision None for a missing
     file. Nonempty edits then create it. No references materialize and reads
     never create missing files or directories.
     """
-    return DocumentStore(
-        path,
-        ModuleLibraryDocument,
-        format=MODULE_LIBRARY_FORMAT,
-        supported_version=MODULE_LIBRARY_VERSION,
-        validate=lambda document: document.validate_content(),
-        read_normalize=_read_document,
-        absent_document=(
-            ModuleLibraryDocument(
-                format=MODULE_LIBRARY_FORMAT,
-                format_version=MODULE_LIBRARY_VERSION_TEXT,
-            )
-            if allow_absent
-            else None
-        ),
-    )
+    try:
+        return DocumentStore(
+            path,
+            ModuleLibraryDocument,
+            format=MODULE_LIBRARY_FORMAT,
+            supported_version=MODULE_LIBRARY_VERSION,
+            validate=lambda document: document.validate_content(),
+            read_normalize=_read_document,
+            absent_document=(
+                ModuleLibraryDocument(
+                    format=MODULE_LIBRARY_FORMAT,
+                    format_version=MODULE_LIBRARY_VERSION_TEXT,
+                )
+                if allow_absent
+                else None
+            ),
+        )
+    except VersionError as error:
+        error.add_note(
+            "For older library formats, see migrations/README.md. "
+            "Use historical converters only on a copy in an isolated checkout."
+        )
+        raise

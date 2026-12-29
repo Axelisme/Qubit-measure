@@ -2,7 +2,7 @@
 
 **Readers:** operator, lab-author, framework-dev. Use this directory for one-time conversions. Runtime packages must not import it (ADR-0072). The next format change can add a converter here if data arrives late from another machine.
 
-## 資料狀態 → 工具 → 結果
+## Choose a migration
 
 | Input | What to do |
 | --- | --- |
@@ -21,19 +21,19 @@ git show c8cde6520:migrations/README.md
 
 The historical `migrate_storage` importer and its mapping rules are documented in [Storage migration](../docs/storage-migration.md). Do not resume a historical manifest against a migrated tree.
 
-## Library 條目拿掉分組
+## Ungroup library entries
 
 Use the historical `upgrade_library` tool for a 2.x entry. The current library reader rejects a different major version.
 
-## Module 描述 → metadata
+## Module descriptions to metadata
 
 The historical `migrate_module_desc` tool moved top-level descriptions into module metadata.
 
-## 舊 Zigzag gain → Native
+## Legacy Zigzag gain to Native
 
 Inspect `git show c8cde6520:migrations/zigzag-gain.md` before using the historical gain converter. It cannot convert a length sweep.
 
-## 窄掃頻譜離線重分析
+## Reanalyze mean spectra offline
 
 Use `migrations.onetone_mean.MEAN_SPEC` at `c8cde6520` for mean-only `onetone/freq` files with a `data` variable. A mean does not determine shot totals or second moments. The historical reader does not accept `signal` in place of `data`.
 

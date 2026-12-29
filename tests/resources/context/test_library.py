@@ -158,6 +158,7 @@ def test_opening_a_grouped_library_reports_version_error(
     with pytest.raises(VersionError) as error:
         ModuleLibrary(library_path)
     assert str(library_path) in str(error.value)
+    assert error.value.__notes__
     assert library_path.read_bytes() == original
 
 

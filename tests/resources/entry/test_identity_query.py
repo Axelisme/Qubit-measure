@@ -13,7 +13,7 @@ def global_parameters(tmp_path: Path) -> Path:
     source.parent.mkdir()
     source.write_text(
         'format: zcu.parameter-container\nformat_version: "2.0"\n'
-        'general:\n  created_at: "2026-10-23T00:00:00Z"\n'
+        'general:\n  entry_id: old\n  description: [invalid]\n  created_at: "2026-10-23T00:00:00Z"\n'
         "components:\n  Q1:\n    kind: not-registered-for-browser/qubit\n"
         "    historical_field: 123\n",
         encoding="utf-8",

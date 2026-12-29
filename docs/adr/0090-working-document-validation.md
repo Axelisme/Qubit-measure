@@ -36,4 +36,4 @@ status: accepted
 
 長期升級不依賴一次性的 `migrations/`。離線匯入可重用 lab 純轉換，先組完整文件、驗現行 schema，再發布；不讓框架猜 lab 欄位或接管舊工具的資料。離線驗證只查裝置名稱語法，不查連線中的裝置清單；實際取用的裝置檢查見 [ADR-0062〈Capability 與 driver limits〉](0062-experiment-workflow.md#capability-與-driver-limits)。框架對 lab、migrations 與 scripts 的匯入限制見 [ADR-0072〈可執行投影〉](0072-module-boundaries.md#可執行投影)。舊 chip／qubit 目錄的資料搬移、路徑防護與清理由歷史版本的[離線遷移工具](../storage-migration.md)處理。
 
-**依據。** 使用者 2026-10-28 裁定升級與遷移的[備份位置](../parameter-upgrades.md#備份位置)，2026-10-29 確認逐檔升級共用此規則，並裁定[統一文件名](../storage-format-history/document-file-names.md)。整樹遷移見[正式執行與備份](../storage-migration.md#正式執行與備份)。分開驗證、轉換與發布，不讓讀者把一次讀取變成對原檔的修改。
+**依據。** 使用者 2026-10-28 裁定升級與遷移的[備份位置](../parameter-upgrades.md#備份位置)，2026-10-29 確認逐檔升級共用此規則，並裁定[統一文件名](../storage-format-history/document-file-names.md)。整樹遷移見[正式執行與備份](../storage-migration.md#back-up-before-importing)。分開驗證、轉換與發布，不讓讀者把一次讀取變成對原檔的修改。

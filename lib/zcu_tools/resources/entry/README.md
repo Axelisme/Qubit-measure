@@ -6,7 +6,7 @@
 | --- | --- |
 | 開啟條目或建立 point | [條目身分](#result-entry-的身分)、[文件與 seed](#文件與-seed) |
 | 修改工作文件 | [Notebook 文件組](#notebook-文件組)、[單一 scope 的 library](#resultentrylibrary)、[alias 表](#global-與-point-alias-表) |
-| 查參數為何不能保存 | [視圖與 metadata](#視圖與-metadata)、[保存與版本](#保存與版本)。需要離線轉換時，先[按資料狀態選工具](../../../../migrations/README.md#資料狀態--工具--結果)。 |
+| 查參數為何不能保存 | [視圖與 metadata](#視圖與-metadata)、[保存與版本](#保存與版本)。需要離線轉換時，先[按資料狀態選工具](../../../../migrations/README.md#choose-a-migration)。 |
 | 追查一次寫回 | 看[寫回流程](#apply_writeback)與[事件紀錄](#records-ledger)。要查元件的歷次數值，改看[樣本歷史](#樣本歷史)。 |
 | 定位 Run 產物 | [輸出位置](#輸出位置) |
 
@@ -32,7 +32,7 @@
 
 工作文件是 `parameters.yaml`、`library.yaml`、`aliases.yaml`，global 和每個 point 各有一組。整組選擇及不逐名回退的規則見 [ADR-0081〈同一種資料不因 global 或 point 分兩套〉](../../../../docs/adr/0081-point-data-disk-sync.md#同一種資料不因-global-或-point-分兩套)。舊檔名在離線模式明確升級，runtime 不雙讀；先依[升級指南](../../../../docs/parameter-upgrades.md#先改檔名再升級內容)改名，再升內容。
 
-`ParameterDocument` 無 scope 欄位，`general` 固定欄位為 `created_at`、`description`、`ext`。`general.ext.flux_value` 或 `flux_unit` 是 caller 自有 YAML 值，文件不驗物理量也不換算。完整驗證將 `general.entry_id` 視為未知欄位。舊文件先依[基準變更](../../../../docs/storage-format-history/2026-12-30-migration-baseline.md)處理。讀建立時間仍要求 UTC。
+`ParameterDocument` 無 scope 欄位，`general` 固定欄位為 `created_at`、`description`、`ext`。`general.ext.flux_value` 或 `flux_unit` 是 caller 自有 YAML 值，文件不驗物理量也不換算。完整驗證將 `general.entry_id` 視為未知欄位。舊文件先依[基準變更](../../../../docs/storage-format-history/2026-12-30-migration-baseline.md)處理。`read_identity` 只驗檔頭和 UTC 建立時間。歷史快照投影 `general` 或完整文件時忽略 `general.entry_id`，不改動原始快照。
 
 ### ResultEntry.new_point
 

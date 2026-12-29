@@ -12,7 +12,7 @@
 
 舊 result 以 chip／qubit 分層，參數分散在根 `meta_info.json`、`params.json`、`module_cfg.yaml` 與工作點子目錄。工作點可位於 `exps/<sub>/` 或舊直屬 child。樣本放在根 `samples.csv`。Database 在同一組 chip／qubit 下保存 Labber HDF5，而不是 native run 容器。
 
-以下檔案形狀取自 [mapping 表](../storage-migration.md#來源檔案與目的)，尖括號為該文件的路徑參數：
+以下檔案形狀取自 [mapping 表](../storage-migration.md#source-and-destination-paths)，尖括號為該文件的路徑參數：
 
 ```text
 result/<chip>/<qubit>/meta_info.json
@@ -112,4 +112,4 @@ Native `data.h5` 保存實驗的全部 Data Variables 與 cfg／metadata，Labbe
 
 ## 後記（2026-11-23）
 
-〈遷移〉原文把變數與軸的名稱、單位、dtype 與 shape 誤列為 `--run-evidence` 的內容。請依[操作指南〈先執行 dry-run〉](../storage-migration.md#先執行-dry-run)準備 run evidence，並查閱歷史資料 schema 的來源。
+〈遷移〉原文把變數與軸的名稱、單位、dtype 與 shape 誤列為 `--run-evidence` 的內容。請依[操作指南〈先執行 dry-run〉](../storage-migration.md#preview-the-import)準備 run evidence，並查閱歷史資料 schema 的來源。
