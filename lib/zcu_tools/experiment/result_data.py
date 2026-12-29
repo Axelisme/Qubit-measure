@@ -35,17 +35,25 @@ if TYPE_CHECKING:
 
 
 class BaseResult:
-    """Optional default save/load for dataclasses with Annotated DataMeta fields.
+    """Map a dataclass's Annotated DataMeta fields without file I/O or cfg.
 
-    Inherit the pair, override both methods, or delegate only the annotated
-    fields to super(). The result type is not responsible for file I/O or cfg.
+    Inherit save and load. Override validate only for experiment rules that
+    the field declarations cannot express.
     """
+
+    def validate(self) -> None:
+        """Check experiment rules on in-memory values without changing them.
+
+        The default accepts all values. Raise ValueError on a violation.
+        BaseResult calls this after field checks on save and load, not during
+        construction. Calling it directly does not check the declarations.
+        """
 
     def save(self) -> dict[str, DataArray]:
         """Encode declared fields using storage units; omit optional None values.
 
-        Invalid declarations, incompatible values or conflicting named
-        dimensions raise ValueError. Undeclared fields are left to the author.
+        Check the declared fields and shared dimensions, then call validate.
+        Invalid data raises ValueError. Undeclared fields are not encoded.
         """
         data: dict[str, DataArray] = {}
         for name, meta, codec, _ in _declarations(type(self)):
@@ -58,11 +66,12 @@ class BaseResult:
                 raise ValueError(f"/vars/{meta.name}: {error}") from error
             data.update(arrays)
         validate_data_arrays(data)
+        self.validate()
         return data
 
     @classmethod
     def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
-        """Decode declared arrays and construct the concrete Result once.
+        """Decode declared arrays, construct the Result once and call validate.
 
         A partial override can call super().load(data, field=value) with
         already-decoded constructor arguments for undeclared fields. The
@@ -81,7 +90,9 @@ class BaseResult:
                 if codec.optional and data.keys().isdisjoint(keys)
                 else codec.decode(data, meta)
             )
-        return cls(**values)
+        result = cls(**values)
+        result.validate()
+        return result
 
 
 @dataclass(frozen=True)

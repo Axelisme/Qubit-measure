@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, replace
-from typing import Annotated, ClassVar, Self
+from typing import Annotated, ClassVar
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -13,7 +13,7 @@ from pydantic import Field, field_validator, model_validator
 from zcu_tools.analysis.readout_search import ReadoutSearch
 from zcu_tools.analysis.readout_tuning import score_readout_tuning
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import Axis, DataArray, Variable
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
     DataMeta,
     Experiment,
@@ -94,19 +94,8 @@ class ReadoutTuneAutoResult(FiveReadResult):
         NDArray[np.float64], DataMeta("rounds", dims=("Round", "Round column"))
     ]
 
-    def save(self) -> dict[str, DataArray]:
-        """Save the search, rejecting malformed rows or a partial confirmation."""
-        self._validate_native_shapes()
-        return super().save()
-
-    @classmethod
-    def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
-        """Restore the search, rejecting malformed rows or a partial confirmation."""
-        result = super().load(data, **custom_fields)
-        result._validate_native_shapes()
-        return result
-
-    def _validate_native_shapes(self) -> None:
+    def validate(self) -> None:
+        """Reject incomplete confirmation data or malformed search records."""
         if (self.confirm_point is None) != (self.confirm_sums is None):
             raise ValueError(
                 "Confirmation requires both coordinates and five-read sums"

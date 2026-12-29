@@ -106,6 +106,32 @@ def test_numpy_byte_strings_use_utf8_storage_and_restore_the_declared_dtype() ->
     assert restored.labels.tolist() == [label]
 
 
+@dataclass
+class Bounds(experiment.BaseResult):
+    lower: Annotated[float | None, experiment.DataMeta("Lower", unit="MHz")]
+    upper: Annotated[float | None, experiment.DataMeta("Upper", unit="MHz")]
+
+    def validate(self) -> None:
+        if (self.lower is None) != (self.upper is None):
+            raise ValueError("Bounds must be supplied together")
+
+
+def test_save_rejects_incomplete_bounds_without_restricting_construction() -> None:
+    pending = Bounds(1.0, None)
+    with pytest.raises(ValueError, match="Bounds must be supplied together"):
+        pending.save()
+
+
+def test_load_validates_the_restored_result_with_optional_fields() -> None:
+    complete = Bounds(1.0, 2.0)
+    data = complete.save()
+    assert Bounds.load(data) == complete
+    assert Bounds.load({}) == Bounds(None, None)
+    del data["Lower"]
+    with pytest.raises(ValueError, match="Bounds must be supplied together"):
+        Bounds.load(data)
+
+
 def test_direct_save_and_load_agree_on_shared_named_lengths() -> None:
     @dataclass
     class Result(experiment.BaseResult):

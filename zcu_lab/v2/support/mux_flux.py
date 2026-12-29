@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Annotated, Self
+from typing import Annotated
 
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import Axis, DataArray, Variable
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
@@ -41,15 +40,9 @@ class MuxFluxResult(BaseResult):
         DataMeta("Signal", dims=("Tone", "Flux point", "Frequency point"), unit="a.u."),
     ]
 
-    def save(self) -> dict[str, DataArray]:
+    def validate(self) -> None:
+        """Reject empty or nonfinite map grids, invalid tone indices or mismatched IQ."""
         validate_flux_result(self)
-        return super().save()
-
-    @classmethod
-    def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
-        result = super().load(data, **custom_fields)
-        validate_flux_result(result)
-        return result
 
 
 @dataclass(frozen=True)

@@ -1,13 +1,12 @@
 """Named mux results with independent per-tone coordinates and mean IQ."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Annotated, Literal, Self
+from typing import Annotated, Literal
 
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import Axis, DataArray, Variable
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
@@ -31,15 +30,9 @@ class MuxFreqResult(MuxSweepResult, BaseResult):
         DataMeta("Signal", dims=("Tone", "Frequency point"), unit="a.u."),
     ]
 
-    def save(self) -> dict[str, DataArray]:
+    def validate(self) -> None:
+        """Reject invalid tone indices, empty or nonfinite sweeps or mismatched IQ."""
         validate_mux_result(self)
-        return super().save()
-
-    @classmethod
-    def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
-        result = super().load(data, **custom_fields)
-        validate_mux_result(result)
-        return result
 
 
 def _labber_sweep(

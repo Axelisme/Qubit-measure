@@ -49,6 +49,10 @@ restored = SweepResult.load(data)  # frequencies is again in MHz.
 
 具體的 [`ProductSums`](../program/README.md#具名統計) 子類別可直接作為欄位型別。`DataMeta.dims` 列掃描、批次和分類維度，不含 IQ 特徵。`<name>.Moment` 保存 IQ 欄序；只有相同欄序才能共用維度。同欄位若有另一種 IQ 階數，使用 `<name>.Moment.<order>`。`<name>.<class dim>` 保存當次類別順序；其 `.Confusion matrix` 若存在，以真實類別為列，以判讀類別為欄。Load 核對陣列契約，不用 `readouts`、`reduction` 或 `axis_roles` 說明重排資料。
 
+實驗直接繼承 [`BaseResult`](result_data.py) 的 `save()` 和 `load()`。欄位宣告無法表達的規則才寫在 `validate(self) -> None`，例如[讀出鏈 Auto 的確認點和補量](../../../zcu_lab/v2/chain/README.md#讀出調參的保存)必須同時有值或同時缺席。`validate()` 只檢查記憶體中的值，不修改資料。違規時拋出 `ValueError`。
+
+基類在存出前檢查宣告和共用維度，再呼叫一次 `validate()`。讀回時先檢查陣列並還原 Result，再呼叫一次 `validate()`。直接建構 Result 不會呼叫它。沒有額外規則時無須實作。
+
 完全手寫的 Result 覆寫 `save()` 和 `load()`。部分手寫時，不給手寫欄位 `DataMeta`。`save()` 合併 `super().save()` 與手寫陣列。`load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self` 保留基類簽名；先還原手寫欄位，再以 `super().load(data, stats=stats, **custom_fields)` 一次建構物件。呼叫端只傳 `data`。手寫統計也可用 [`encode_product_sums(stats, meta)` 和 `decode_product_sums(data, stats_type, meta)`](stats_data.py)。作者核對手寫陣列的實驗語意；通用的名稱、rank 和同名維度長度由 [datafile](../datafile/README.md#陣列維度與單位) 核對。
 
 ### 宣告 Result 的映射
