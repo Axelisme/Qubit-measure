@@ -322,7 +322,8 @@ class LenRabiExp(Experiment[LenRabiResult, LenRabiCfg]):
                         accumulate=True,
                         reducer=product_sums(prog, ControlReadoutStats.axes),
                     )
-                if sched.is_stop() or check_snr():
+                # A stopped or cancelled acquisition leaves its length unmeasured.
+                if np.isfinite(signals.array).all() and check_snr():
                     break
         return LenRabiResult(lengths=lengths, stats=ControlReadoutStats(signals.array))
 

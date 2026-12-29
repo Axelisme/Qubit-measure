@@ -4,7 +4,7 @@ import re
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from functools import partial
-from typing import Unpack
+from typing import Any, Unpack
 
 import numpy as np
 import pytest
@@ -27,6 +27,7 @@ from zcu_tools.program.acquisition import (
     AcquisitionContractError,
     CancelFlagProtocol,
     ShotReducer,
+    StoppedPartialAcquireError,
 )
 from zcu_tools.program.v2 import TimelineProgramV2
 from zcu_tools.program.v2.modules.readout import PulseReadoutCfg
@@ -361,6 +362,121 @@ def test_host_rescan_accumulates_each_point_and_stops_between_points(
     np.testing.assert_equal(
         counts.array[:, 0], [np.nan if n is None else n for n in expected]
     )
+
+
+def test_accumulation_starts_each_unmeasured_cell_from_its_first_result() -> None:
+    counts = SignalBuffer((3, 1), dtype=np.float64)
+    with Schedule(scope=Scope("run")) as sched:
+        for rows in (2, 3):
+            run_acquire_reduced(
+                sched,
+                ShotCounter(),
+                object(),
+                reducer=SumRounds(lambda iq: iq[0]),
+                out=counts[:rows],
+                accumulate=True,
+                options=RunOptions(converter=partial(np.full, (rows, 1))),
+            )
+    np.testing.assert_equal(counts.array, [[6], [6], [3]])
+
+
+class FlakyCounter:
+    """Reduced producer whose first attempts fail after delivering five shots.
+
+    stop requests a Schedule stop "with failure", or "in retry" before the first
+    successful attempt completes a round.
+    """
+
+    def __init__(
+        self, sched: Schedule[Any], errors: list[Exception], *, stop: str = "never"
+    ) -> None:
+        self.sched = sched
+        self.errors = errors
+        self.stop = stop
+
+    def acquire_reduced[State](
+        self,
+        soc: object,
+        *,
+        reducer: ShotReducer[State],
+        rounds: int = 1,
+        step_rounds: bool = False,
+        **qick_options: Any,
+    ) -> NDArray[np.float64]:
+        if not self.errors and self.stop == "in retry":
+            self.sched.set_stop()
+            raise StoppedPartialAcquireError("no completed round")
+        qick_options["round_hook"](1, np.array([5.0]), qick_options["cancel_flag"])
+        if self.errors:
+            if self.stop == "with failure":
+                self.sched.set_stop()
+            raise self.errors.pop(0)
+        return np.array([5.0 * rounds])
+
+
+@pytest.mark.parametrize("error_type", [RuntimeError, AcquisitionContractError])
+@pytest.mark.parametrize(
+    ("ending", "expected"), [("recovered", 20), ("stopped", 10), ("exhausted", 10)]
+)
+def test_failed_attempts_add_nothing_to_accumulated_output(
+    error_type: type[Exception], ending: str, expected: float
+) -> None:
+    counts = SignalBuffer((1,), dtype=np.float64)
+    counts[...] = np.array([10.0])
+    errors = [error_type(f"attempt {n}") for n in (1, 2)]
+    last = errors[-1]
+    if ending != "exhausted":
+        errors.pop()
+    with Schedule(scope=Scope("run")) as sched:
+        stop = "in retry" if ending == "stopped" else "never"
+        program = FlakyCounter(sched, errors, stop=stop)
+        with (
+            pytest.raises(error_type) if ending == "exhausted" else nullcontext()
+        ) as caught:
+            run_acquire_reduced(
+                sched,
+                program,
+                object(),
+                reducer=SumRounds(lambda iq: iq[0]),
+                out=counts,
+                accumulate=True,
+                rounds=2,
+            )
+        if caught is not None:
+            assert caught.value is last
+    np.testing.assert_array_equal(counts.array, [expected])
+
+
+@pytest.mark.parametrize("live_fails", [False, True])
+def test_overrun_with_concurrent_stop_restores_output_and_keeps_its_error(
+    *, live_fails: bool
+) -> None:
+    error = AcquisitionContractError("too many shots")
+    writes: list[float] = []
+
+    def draw(data: NDArray[np.float64]) -> None:
+        writes.append(float(data[0]))
+        if live_fails and len(writes) == 3:
+            raise LookupError("cannot draw")
+
+    counts = SignalBuffer((1,), dtype=np.float64, on_update=draw, update_interval=None)
+    counts[...] = np.array([10.0])
+
+    with Schedule(scope=Scope("run")) as sched:
+        with pytest.raises(AcquisitionContractError) as caught:
+            run_acquire_reduced(
+                sched,
+                FlakyCounter(sched, [error], stop="with failure"),
+                object(),
+                reducer=SumRounds(lambda iq: iq[0]),
+                out=counts,
+                rounds=2,
+            )
+        assert caught.value is error
+        assert isinstance(error.__cause__, LookupError) == live_fails
+        assert sched.outcome.status == "stopped"
+        np.testing.assert_array_equal(counts.array, [10.0])
+        assert writes == [10.0, 5.0, 10.0]
 
 
 def test_run_reduced_writes_raw_cumulative_sums_by_default(

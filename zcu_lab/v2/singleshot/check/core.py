@@ -155,6 +155,7 @@ class CheckExp(Experiment[CheckResult, CheckCfg]):
             )
             if shots is not None:
                 signals_buffer[...] = raw_shots_to_signal(shots, program)[0]
+        signals_buffer.flush_pending_update()
         signals = signals_buffer.array
 
         shots = np.arange(cfg.shots, dtype=np.int64)

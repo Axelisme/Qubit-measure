@@ -21,7 +21,8 @@ class SignalBuffer:
     """Result array starting at NaN, with a throttled Live callback.
 
     Read the live data from array. Write a selection with buffer[i] = data or
-    buffer[i] += data, using integers and slices; buffer[...] selects everything.
+    buffer[i] += data, using Python ints and slices; buffer[...] selects everything.
+    A NumPy integer selecting a single cell raises ValueError.
     data must have the selection's exact shape (a number for one cell), otherwise
     ValueError leaves the array unchanged. += follows NumPy, so NaN stays NaN.
     Each write notifies on_update once with the full array. Pass the buffer or
@@ -87,6 +88,7 @@ class SignalSlot:
     """Writable selection of a SignalBuffer, obtained with buffer[index].
 
     view shares memory with buffer.array and has shape () for a single cell.
+    Add with buffer[index] += value; += on a stored slot only computes the sum.
     """
 
     buffer: SignalBuffer

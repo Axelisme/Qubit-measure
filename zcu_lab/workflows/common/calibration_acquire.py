@@ -279,7 +279,8 @@ def _run_len_rabi_host(
                     accumulate=True,
                     options=RunOptions(retry=retry, converter=round_with_count),
                 )
-            if sched.is_stop() or check_snr():
+            # A stopped or cancelled acquisition leaves its length unmeasured.
+            if np.isfinite(totals.array).all() and check_snr():
                 break
     return LenRabiResult(lengths=lengths, average=mean_iq(totals.array))
 

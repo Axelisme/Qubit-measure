@@ -90,7 +90,7 @@ class ResultTree(Generic[T_Env]):
 
     def trigger_update(self, *, flush: bool = False) -> None:
         """Send every subscribed measurement its current result."""
-        self._emit_path_update((), self._env, flush=flush)
+        self._emit_path_update((), flush=flush)
 
     def get_path(self, path: tuple[Hashable, ...]) -> Any:
         if self._is_measurement_view_path(path):
@@ -146,15 +146,10 @@ class ResultTree(Generic[T_Env]):
         """
         self._ensure_direct_update_can_emit(path)
         self.set_path(path, value)
-        self._emit_path_update(path, self._env, flush=flush)
+        self._emit_path_update(path, flush=flush)
 
-    def _emit_path_update(
-        self,
-        path: tuple[Hashable, ...],
-        env: T_Env | None,
-        *,
-        flush: bool,
-    ) -> None:
+    def _emit_path_update(self, path: tuple[Hashable, ...], *, flush: bool) -> None:
+        env = self._env
         names = self._measurement_names_for_path(path)
         for name in names:
             self._result_cache.pop(name, None)

@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 from zcu_tools.experiment.v2.runtime import SignalBuffer
-from zcu_tools.utils import func_tools
+
+from tests.experiment.v2.runtime._flow_fakes import VirtualClock
 
 
 def _recorded(
@@ -27,21 +26,21 @@ def _recorded(
 def test_trigger_update_flush_draws_despite_the_throttle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    updates: list[np.ndarray[Any, Any]] = []
-    times = iter([10.0, 12.0, 12.1, 13.0, 14.0])
-    monkeypatch.setattr(func_tools.time, "time", lambda: next(times))
-    buffer = SignalBuffer(
-        (1,),
-        dtype=np.float64,
-        on_update=lambda data: updates.append(data.copy()),
-        update_interval=0.5,
-    )
+    clock = VirtualClock(monkeypatch)
+    frames: list[float] = []
 
-    buffer.trigger_update()
-    buffer.trigger_update()
+    def draw(data: NDArray[np.float64]) -> None:
+        clock.now += 1.0
+        frames.append(float(data[0]))
+
+    buffer = SignalBuffer((1,), dtype=np.float64, on_update=draw, update_interval=0.5)
+    buffer[0] = 1.0
+    buffer[0] = 2.0
+    assert frames == [1.0]
+
     buffer.trigger_update(flush=True)
 
-    assert len(updates) == 2
+    assert frames == [1.0, 2.0]
 
 
 def test_writes_publish_the_whole_buffer_once_per_write() -> None:

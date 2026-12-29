@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Any
 
 import numpy as np
+import pytest
 from numpy.typing import NDArray
 from zcu_tools.experiment.stop_signal import StopSignal
 from zcu_tools.program.acquisition import StoppedPartialAcquireError
@@ -17,6 +19,18 @@ from zcu_tools.progress_bar.base import ProgressTotal, ProgressValue
 def scalar_signal(raw: list[NDArray[np.float64]]) -> NDArray[np.float64]:
     """Recover the scalar float signal from one ADC and one read."""
     return np.asarray(raw[0][0, ..., 0])
+
+
+class VirtualClock:
+    """Stand in for the wall clock that throttles Live updates.
+
+    The throttle has no public clock setting, so tests advance now instead of
+    waiting for real drawing time.
+    """
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.now = 100.0
+        monkeypatch.setattr(time, "time", lambda: self.now)
 
 
 class FakeModule(Module):

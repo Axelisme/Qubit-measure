@@ -57,7 +57,7 @@ for _, rep in sched.repeat("round", cfg.rounds):
         )
 ```
 
-累加的是取數開始前的值加上本次的實收值。重試不會重複計入失敗的 attempt。未量到的點維持 NaN，中途停止時各點可有不同發數。只累加總和或計數。`run_acquire` 預設寫入的是平均 IQ，跨次相加不是總平均。
+累加的是取數開始前的值加上本次的實收值。還是 NaN 的格子直接寫入首次結果。Attempt 失敗時，`out` 先回復到取數開始前，再重試或拋錯，所以失敗的 attempt 不計入。未量到的點維持 NaN，中途停止時各點可有不同發數。只累加總和或計數。`run_acquire` 預設寫入的是平均 IQ，跨次相加不是總平均。
 
 需要等整趟掃完才能入帳時，不用 `accumulate`。先覆寫一份暫存，整趟完成再加到結果，例如 [`ReadoutTuneLengthExp.run`](../../../../../zcu_lab/v2/chain/ro_optimize/length/core.py)。
 
@@ -69,6 +69,6 @@ for _, rep in sched.repeat("round", cfg.rounds):
 
 - **外部停止。** `out` 保留已交付的資料；未寫入維持 NaN。首輪前停止也會合作返回，raw-shot 入口不再讀 raw buffer。只有 Schedule 自己的 token 停止才記 `stopped`；只停 acquire 不阻止下一次 acquire。想觀察單次合作停止，用 [`RunOptions.on_stop`](run_acquisition.py)，在 scope 與 progress 清理後、返回前呼叫一次。純 data stop 或例外不呼叫；callback 自身的錯不重試，也不改 outcome。
 - **資料達標。** `stop_condition` 在已完成的 round 寫入後判斷，命中只停止下一輪，`Schedule.outcome` 仍為 `completed`。回 bool 或 `StopDecision`；真的提早結束才記 info，含已完成 rounds 和可用的有限 scalar。外部停止、失敗或最後一輪才達標不記這筆。這不是 [GUI Run 的外部停止 `completion`](../../../gui/app/measure/services/README.md#run-證據)，也不進 [Workflow operation wire](../../../gui/app/measure/remote/README.md#workflow-operation-facts)。
-- **取數失敗。** `RunOptions(retry=N)` 的 N 是額外次數，預設 1，0 為不重試。Retry 從第一輪重跑同一 program 的 acquire，用新 producer buffer，不重新 build。超量 shot 將 `out` 回復到本次 acquire 開始前；warning 記原因和下一次 attempt，超量另有 shot 診斷。耗盡或此時 Schedule 已停止，原 producer 錯照樣拋出，不當作 stopped partial。Converter、update callback、build 和 `KeyboardInterrupt` 不重試，也不改成 acquisition failure。`KeyboardInterrupt` 直接傳出，保留已寫 buffer；Notebook 的 SIGINT 政策見 [Notebook〈共用實驗入口〉](../../../notebook/README.md#共用實驗入口)。
+- **取數失敗。** `RunOptions(retry=N)` 的 N 是額外次數，預設 1，0 為不重試。Retry 從第一輪重跑同一 program 的 acquire，用新 producer buffer，不重新 build。超量 shot 將 `out` 回復到本次 acquire 開始前，此時 Schedule 已停止也一樣；`accumulate=True` 時任何失敗都回復。回復時若 Live callback 出錯，該錯成為原 producer 錯的 cause，原錯照原規則重試或拋出；warning 記原因和下一次 attempt，超量另有 shot 診斷。耗盡或此時 Schedule 已停止，原 producer 錯照樣拋出，不當作 stopped partial。Converter、update callback、build 和 `KeyboardInterrupt` 不重試，也不改成 acquisition failure。`KeyboardInterrupt` 直接傳出，保留已寫 buffer；Notebook 的 SIGINT 政策見 [Notebook〈共用實驗入口〉](../../../notebook/README.md#共用實驗入口)。
 
 [`ScheduleOutcome` 與 `RunStatus`](outcome.py) 是作者工具狀態，不是前端 run 終局；可從 runtime 或 `runtime.schedule` 匯入。`AcquisitionRunner` 和 [`AcquireOptions`](acquisition.py) 的 docstring 說明 progress、停止觀察及 producer 例外的先後；要保留實收 shot 矩，選 [Program〈Reduced acquisition〉](../../../program/README.md#reduced-acquisition) 的 reducer，不從設定的 reps／rounds 補算。

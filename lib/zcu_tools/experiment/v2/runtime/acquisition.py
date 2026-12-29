@@ -129,7 +129,7 @@ class AcquireOptions:
     shot overrun (AcquisitionContractError). Zero never retries. Exhausted
     producer failures propagate unchanged, even if cancellation was also requested.
     Each retry reruns all rounds on the same program with fresh producer buffers;
-    overrun discards the failed attempt's slot data.
+    overrun, or any failure while accumulating, discards the attempt's slot data.
     External cancellation and interruption are never retried. progress
     defaults to hiding native acquisition progress. progress_label names the
     rounds bar (default "rounds"). progress_leave=None keeps the completed bar
@@ -227,19 +227,21 @@ class AcquisitionRunner:
         progress and data stop; nonpositive rounds or negative retry raise
         ValueError. The owner must be active. out selects a buffer or one
         writable view. With accumulate, add each cumulative payload to the
-        pre-acquisition data, never to an earlier delivery of this acquisition.
+        pre-acquisition data, never to an earlier delivery of this acquisition;
+        cells that were NaN take the payload itself.
         External cancellation returns partial data; only cancellation of the
         Schedule itself records its stopped outcome. options.on_stop observes
         cancellation after scope release and progress cleanup.
         KeyboardInterrupt propagates unchanged without retry. Producer failures
         use options.retry, then propagate unchanged. A concurrent stop prevents retry but
-        does not suppress the failure. Overrun restores the pre-acquire slot.
+        does not suppress the failure. When accumulating, every failed attempt
+        restores the pre-acquire slot; otherwise only an overrun does. A Live
+        error during that restore becomes the cause of the producer failure,
+        which keeps its own retry and propagation.
         Conversion/update errors propagate without retry. A throttled last Live
         frame is delivered when the Schedule exits without an exception.
         """
         rounds = require_positive_rounds(options.rounds)
-        if options.retry < 0:
-            raise ValueError("retry must be non-negative")
         self._schedule.ensure_active()
         slot = out[...] if isinstance(out, SignalBuffer) else out
         # Drawing after each acquisition would defeat the throttle of a host scan.
@@ -251,8 +253,8 @@ class AcquisitionRunner:
             if accumulate:
                 # Hooks and the final result are snapshots, including on retry.
                 require_same_shape(slot.view, data)
-                if not np.isnan(initial_signal).all():
-                    data = initial_signal + data
+                unmeasured = np.isnan(initial_signal)
+                data = np.where(unmeasured, data, initial_signal + data)
             slot.set(data)
 
         def attempt(observation: _AcquireProgress) -> T_Raw:
@@ -270,19 +272,26 @@ class AcquisitionRunner:
                 except Exception as exc:
                     raise _CallbackError(exc) from exc
 
-            return self._acquire_once(
-                acquire=acquire,
-                options=options,
-                acquire_kwargs=dict(acquire_kwargs, rounds=rounds),
-                round_hook=update_hook,
-            )
+            try:
+                return self._acquire_once(
+                    acquire=acquire,
+                    options=options,
+                    acquire_kwargs=dict(acquire_kwargs, rounds=rounds),
+                    round_hook=update_hook,
+                )
+            except (_AcquireStopped, _CallbackError):
+                raise
+            except Exception as exc:
+                # Rounds of a failed attempt must not be added to its retry.
+                if accumulate or isinstance(exc, AcquisitionContractError):
+                    try:
+                        slot.set(initial_signal)
+                    except Exception as update_error:
+                        # The data is back; a failed redraw must not hide exc.
+                        raise exc from update_error
+                raise
 
-        self._run_attempts(
-            attempt=attempt,
-            options=options,
-            on_completed=publish,
-            on_overrun=lambda: slot.set(initial_signal),
-        )
+        self._run_attempts(attempt=attempt, options=options, on_completed=publish)
         return slot.view
 
     def run_shots(
@@ -333,7 +342,6 @@ class AcquisitionRunner:
         attempt: Callable[[_AcquireProgress], T_Raw],
         options: AcquireOptions,
         on_completed: Callable[[T_Raw], None],
-        on_overrun: Callable[[], None] | None = None,
     ) -> bool:
         rounds, retry = options.rounds, options.retry
         if retry < 0:
@@ -369,11 +377,6 @@ class AcquisitionRunner:
                 except Exception as exc:
                     if self._schedule.check_stop_requested(exception=exc):
                         raise
-                    if (
-                        isinstance(exc, AcquisitionContractError)
-                        and on_overrun is not None
-                    ):
-                        on_overrun()
                     if not observation.retry_after(exc, retry):
                         self._schedule.mark_failed(exc)
                         raise

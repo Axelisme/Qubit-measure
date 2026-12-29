@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
 from typing import Any
 
@@ -19,7 +18,11 @@ from zcu_tools.experiment.v2.runtime import (
     run_acquire,
 )
 
-from tests.experiment.v2.runtime._flow_fakes import FakeScalarProgram, scalar_signal
+from tests.experiment.v2.runtime._flow_fakes import (
+    FakeScalarProgram,
+    VirtualClock,
+    scalar_signal,
+)
 
 
 def _acquire(
@@ -31,14 +34,6 @@ def _acquire(
     program = FakeScalarProgram("soccfg", value=value, modules=[], sweep=None)
     options = RunOptions[list[NDArray[np.float64]]](converter=scalar_signal)
     run_acquire(owner, program, "soc", out=buffer[index], options=options)
-
-
-class VirtualClock:
-    """Replace time.time so rendering takes one second without waiting."""
-
-    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        self.now = 100.0
-        monkeypatch.setattr(time, "time", lambda: self.now)
 
 
 class SlowLive:

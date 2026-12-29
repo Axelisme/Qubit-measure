@@ -57,7 +57,8 @@ class RunOptions(Generic[T_Raw]):
     retry is the nonnegative number of extra attempts (default one), including
     shot overrun. Zero never retries. Exhausted producer failures propagate as
     the original exception; concurrent cancellation does not suppress them.
-    Overrun restores the pre-acquire slot. External stop and interruption never
+    Overrun restores the pre-acquire slot, and so does every failed attempt when
+    accumulating. External stop and interruption never
     retry. progress=False hides native acquisition progress; the rounds bar uses
     label "rounds" and remains visible only at the
     root. stop_condition is a no-argument callback run after each completed round
@@ -217,9 +218,10 @@ def run_acquire(
     data-driven stopping via options.stop_condition. Native program acquire
     only returns data; this function owns the run side effects.
     owner is an active Schedule or step. out is a SignalBuffer or indexed
-    selection matching the converted shape. Overwrite by default. For additive
-    data, accumulate=True adds this acquisition to the previous output once;
-    an untouched (all NaN) selection receives its first result directly.
+    selection matching the converted shape. Overwrite by default.
+    accumulate=True adds this acquisition to the previous output once, and a
+    cell still NaN takes its first result directly. Accumulate only sums and
+    counts: added means, such as default IQ, are not the overall mean.
     program supplies synchronous acquire; soc is its borrowed transport.
     options controls retry, native progress, stop and raw conversion. With
     no converter, require one ADC and one read per shot, otherwise raise
@@ -315,9 +317,10 @@ def run_acquire_decimated(
     data-driven stopping via options.stop_condition. Native program acquire
     only returns data; this function owns the run side effects.
     owner is an active Schedule or step. out is a SignalBuffer or indexed
-    selection matching the converted shape. Overwrite by default. For additive
-    data, accumulate=True adds this acquisition to the previous output once;
-    an untouched (all NaN) selection receives its first result directly.
+    selection matching the converted shape. Overwrite by default.
+    accumulate=True adds this acquisition to the previous output once, and a
+    cell still NaN takes its first result directly. Accumulate only sums and
+    counts: added means, such as default IQ, are not the overall mean.
     program supplies synchronous acquire_decimated; soc is its transport.
     options controls retry, native progress, stop and raw conversion. With
     no converter, require one ADC, otherwise raise ValueError requesting an
@@ -366,9 +369,10 @@ def run_acquire_reduced[State](  # noqa: PLR0913
     data-driven stopping via options.stop_condition. Native program acquire
     only returns data; this function owns the run side effects.
     owner is an active Schedule or step. out is a SignalBuffer or indexed
-    selection matching the converted shape. Overwrite by default. For additive
-    data, accumulate=True adds this acquisition to the previous output once;
-    an untouched (all NaN) selection receives its first result directly.
+    selection matching the converted shape. Overwrite by default.
+    accumulate=True adds this acquisition to the previous output once, and a
+    cell still NaN takes its first result directly. Accumulate only sums and
+    counts: added means, such as default IQ, are not the overall mean.
     program needs only acquire_reduced; soc is its transport. Each completed
     round updates reducer state with normalized visible ADC IQ and a keep mask.
     options selects retry/progress/stop and conversion; converter=None writes
