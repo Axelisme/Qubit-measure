@@ -243,6 +243,19 @@ def _write_legacy_and_detailed_work(
     return old, updated
 
 
+def _observe_restored_sample_and_filter(driver: ComponentDriver) -> None:
+    assert driver.plot_marker_count(object_name=_PREVIEW) == 2
+    assert not driver.observe(object_name=_SAMPLE).checked
+    driver.click(object_name=_SAMPLE)
+    assert driver.observe(object_name=_SAMPLE).checked
+    assert driver.text_input(object_name="fluxdep.picker.min_spacing_mhz").text == "27"
+    assert driver.plot_marker_count(object_name="fluxdep.picker.spectrum") == 2
+    assert not driver.observe(object_name=_UNDO).enabled
+    _fit(driver, "fluxdep.fit.stage.filter")
+    assert "Points: 1/3" in driver.observe(object_name=_STATUS).text
+    assert not driver.observe(object_name=_UNDO).enabled
+
+
 def test_open_replaces_work_restores_published_editors_and_keeps_export_fields_local(
     qapp: QApplication,
     notebook_work: Path,
@@ -272,18 +285,7 @@ def test_open_replaces_work_restores_published_editors_and_keeps_export_fields_l
             driver.observe(object_name=SPECTRUM_CHOICE).text
             == "1/2 · active/data.h5 — TwoTone · sampled · 2 pts · 1 excluded"
         )
-        assert driver.plot_marker_count(object_name=_PREVIEW) == 2
-        assert not driver.observe(object_name=_SAMPLE).checked
-        driver.click(object_name=_SAMPLE)
-        assert driver.observe(object_name=_SAMPLE).checked
-        assert (
-            driver.text_input(object_name="fluxdep.picker.min_spacing_mhz").text == "27"
-        )
-        assert driver.plot_marker_count(object_name="fluxdep.picker.spectrum") == 2
-        assert not driver.observe(object_name=_UNDO).enabled
-        _fit(driver, "fluxdep.fit.stage.filter")
-        assert "Points: 1/3" in driver.observe(object_name=_STATUS).text
-        assert not driver.observe(object_name=_UNDO).enabled
+        _observe_restored_sample_and_filter(driver)
         _fit_stage(driver, _SHOW_STAGE)
         _observe_long_result(driver)
         _fit_stage(driver, _SEARCH_STAGE)
@@ -348,6 +350,16 @@ def test_open_checks_unsaved_work_and_aborts_on_save_failure(
         assert driver.observe(object_name=SPECTRUM_CHOICE).text.startswith(
             "1/1 · next-scan"
         )
+        _dirty_settings(driver, database)
+        driver.click("Open…")
+        _unsaved(driver).click("Save")
+        copy = tmp_path / "saved-draft.h5"
+        pick_session_path(driver.dialog(_SAVE), copy, "&Save")
+        _open_from_chooser(driver, notebook_work)
+        assert driver.observe(object_name=SPECTRUM_CHOICE).text.startswith("1/2 · ")
+        _open(driver, copy)
+        _fit(driver, _SEARCH_STAGE)
+        assert driver.text_input(object_name=_DB).text == database
 
 
 def test_close_cancel_and_failed_save_leave_the_window_open_until_save_succeeds(
