@@ -1,25 +1,25 @@
 """New mux cfg and helper results use the existing numeric-axis storage seam."""
 
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Annotated
 
 import numpy as np
+from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
-    encode_labber_comment,
     load_labber_data,
-    write_labber,
 )
 from zcu_tools.experiment import (
-    AxesSpec,
+    BaseResult,
+    DataMeta,
     RunRecord,
-    ZSpec,
+    RunSpec,
     load_run,
-    prepare_run_data,
+    save_labber,
     save_run,
 )
-from zcu_tools.experiment.axes_spec import Axis
 from zcu_tools.program.v2.modules import readout
 
 from tests._native_support import native_metadata
@@ -31,10 +31,12 @@ class MuxCfg(ConfigBase):
 
 
 @dataclass
-class MuxResult:
-    offsets: np.ndarray
-    tones: np.ndarray
-    signals: np.ndarray
+class MuxResult(BaseResult):
+    offsets: Annotated[NDArray[np.float64], DataMeta("Frequency offset", unit="MHz")]
+    tones: Annotated[NDArray[np.int64], DataMeta("Tone")]
+    signals: Annotated[
+        NDArray[np.complex128], DataMeta("signals", dims=("Frequency offset", "Tone"))
+    ]
 
 
 def test_mux_numeric_tones_and_order_survive_native_and_labber(tmp_path: Path):
@@ -52,12 +54,7 @@ def test_mux_numeric_tones_and_order_survive_native_and_labber(tmp_path: Path):
         np.arange(2, dtype=np.int64),
         iq[..., 0] + 1j * iq[..., 1],
     )
-    spec = AxesSpec(
-        axes=(
-            Axis("tones", "Tone", "", dtype=np.int64),
-            Axis("offsets", "Frequency offset", "Hz", scale=1e6),
-        ),
-        z=ZSpec("signals", "Signal", "", dtype=np.complex128),
+    spec = RunSpec(
         result_type=MuxResult,
         cfg_type=MuxCfg,
         tag="test/mux",
@@ -81,15 +78,8 @@ def test_mux_numeric_tones_and_order_survive_native_and_labber(tmp_path: Path):
     assert isinstance(restored.cfg.to_dict()["readout"]["tones"], list)
     assert [t["ro_ch"] for t in restored.cfg.to_dict()["readout"]["tones"]] == [4, 1]
 
-    prepared = prepare_run_data(record, spec=spec, comment="")
-    labber = tmp_path / "labber.h5"
-    write_labber(
-        labber,
-        prepared.container,
-        metadata=replace(
-            prepared.labber_metadata, comment=encode_labber_comment(prepared.cfg.values)
-        ),
-    )
+    labber = tmp_path / "labber.hdf5"
+    save_labber(record, labber, spec=spec)
     loaded = load_labber_data(str(labber))
     np.testing.assert_array_equal(loaded.z, result.signals)
     np.testing.assert_array_equal(loaded.axes[0][2], [0, 1])

@@ -2,30 +2,13 @@
 
 import logging
 from dataclasses import fields, is_dataclass
-from typing import TypeVar
 
 import numpy as np
 
 from zcu_tools.cfg_model import ConfigBase
 
-from ..axes_spec import (
-    AxesSpec,
-    Axis,
-    VariableAxisSpec,
-    VariableZSpec,
-    ZSpec,
-)
 from ..result_data import BaseResult, field_storage_scales
-from ..run_spec import PersistenceSpec, RunSpec
-from ..run_values import (
-    ReadoutClassesSpec,
-    RunValueDeclaration,
-    read_result_field,
-    result_field_root,
-)
-
-_Cfg = TypeVar("_Cfg", bound=ConfigBase)
-_Result = TypeVar("_Result")
+from ..run_spec import RunSpec
 
 
 def _scaled_component_equal(before: np.ndarray, after: np.ndarray) -> bool:
@@ -63,102 +46,23 @@ def _comparison_difference(
     return None if equal else "values differ"
 
 
-def _compare_field(
-    name: str,
-    before_value: object,
-    after_value: object,
-    comparisons: list[tuple[float, int | None, int]],
-) -> bool:
-    """Check presence, each declared region and the exact, undeclared remainder."""
-    logger = logging.getLogger("zcu_tools.experiment.probe")
-    if before_value is None and after_value is None:
+def _compare_field(name: str, before: object, after: object, scale: float) -> bool:
+    if before is None and after is None:
         return True
-    if (before_value is None or after_value is None) and (
-        isinstance(before_value, np.ndarray) or isinstance(after_value, np.ndarray)
+    if (before is None and isinstance(after, np.ndarray)) or (
+        after is None and isinstance(before, np.ndarray)
     ):
-        logger.warning(
-            "Roundtrip field=%s index_axis=None index=None: None and array differ",
-            name,
-        )
-        return False
-    before, after = np.asarray(before_value), np.asarray(after_value)
-    if before.shape != after.shape:
-        logger.warning(
-            "Roundtrip field=%s index_axis=None index=None: shape %s != %s",
-            name,
-            before.shape,
-            after.shape,
-        )
-        return False
-    covered = np.zeros(before.shape, dtype=bool)
-    equal = True
-    for scale, index, index_axis in comparisons or [(1.0, None, -1)]:
-        selection: list[slice | int] = [slice(None)] * before.ndim
-        if index is not None:
-            selection[index_axis] = index
-        region = tuple(selection)
-        covered[region] = True
-        # A slice that selects one element is a NumPy scalar, or the bare Python
-        # object (e.g. None) for object arrays; keep it an ndarray to compare.
+        difference = "None and array differ"
+    else:
         difference = _comparison_difference(
-            np.asarray(before[region]), np.asarray(after[region]), scale=scale
+            np.asarray(before), np.asarray(after), scale=scale
         )
-        if difference is not None:
-            logger.warning(
-                "Roundtrip field=%s index_axis=%s index=%s: %s",
-                name,
-                index_axis,
-                index,
-                difference,
-            )
-            equal = False
-    if not np.all(covered):
-        difference = _comparison_difference(before[~covered], after[~covered], scale=1)
-        if difference is not None:
-            logger.warning(
-                "Roundtrip field=%s index_axis=None index=None (undeclared): %s",
-                name,
-                difference,
-            )
-            equal = False
-    return equal
-
-
-type _Declaration = (
-    Axis | ZSpec | VariableAxisSpec | VariableZSpec | RunValueDeclaration
-)
-
-
-def _compared_names(field_name: str, declared: list[_Declaration]) -> list[str]:
-    """Name the declared data inside a Result field, or the field itself."""
-    inner = {
-        entry.field_name: None
-        for entry in declared
-        if entry.field_name is not None
-        and entry.field_name != field_name
-        and result_field_root(entry.field_name) == field_name
-    }
-    return list(inner) or [field_name]
-
-
-def _compare_declared(
-    name: str, before: object, after: object, declared: list[_Declaration]
-) -> bool:
-    """Compare one field with the scales, regions or classes its entries declare."""
-    comparisons: list[tuple[float, int | None, int]] = []
-    for entry in declared:
-        if isinstance(entry, ReadoutClassesSpec):
-            if before == after:
-                return True
-            logging.getLogger("zcu_tools.experiment.probe").warning(
-                "Roundtrip field=%s: classes differ", name
-            )
-            return False
-        if isinstance(entry, VariableZSpec):
-            comparisons.append((entry.scale, entry.index, entry.index_axis))
-        else:
-            comparisons.append((entry.scale, None, -1))
-    return _compare_field(name, before, after, comparisons)
+    if difference is None:
+        return True
+    logging.getLogger("zcu_tools.experiment.probe").warning(
+        "Roundtrip field=%s: %s", name, difference
+    )
+    return False
 
 
 def _compare_named(name: str, before: object, after: object, scale: float) -> bool:
@@ -175,34 +79,27 @@ def _compare_named(name: str, before: object, after: object, scale: float) -> bo
                 "Roundtrip field=%s: statistics type or classes differ", name
             )
             return False
-        return _compare_field(
-            f"{name}.sums", before.sums, after.sums, [(scale, None, -1)]
-        )
-    return _compare_field(name, before, after, [(scale, None, -1)])
+        return _compare_field(f"{name}.sums", before.sums, after.sums, scale)
+    return _compare_field(name, before, after, scale)
 
 
-def compare_roundtrip(
-    original: _Result,
-    restored: _Result,
+def compare_roundtrip[ResultT, CfgT: ConfigBase](
+    original: ResultT,
+    restored: ResultT,
     *,
-    spec: PersistenceSpec[_Result, _Cfg],
+    spec: RunSpec[ResultT, CfgT],
 ) -> bool:
     """Compare in-memory Results before save and after native restore.
 
     Both inputs must be dataclass instances of spec.result_type with the same
     fields; otherwise raise TypeError. Compare every field, including fields
     not named by the persistence declaration.
-    A field whose inner data is declared, such as "stats.sums", compares by that
-    declared data. Return False for any differing field shape or dtype. None equals None but
-    never an array. Otherwise field values compare as np.asarray(value), so a
-    scalar float field restored as None differs in dtype (float64 vs object).
-    RunSpec compares ProductSums by type, ordered classes, calibration and sums.
-    DataMeta fields and axis-based channels, axes and fixed values with a finite, nonzero
-    scale other than 1 allow relative error <= 2*eps, atol=0, for
+    Return False for differing shape or dtype. None equals None but never
+    an array. Compare ProductSums by type, ordered classes, calibration and
+    sums. For DataMeta fields with a storage scale other than 1 allow relative error <= 2*eps, atol=0, for
     floating values (each real/imaginary component for complex arrays). eps is
     the actual real storage dtype's machine epsilon. NaN component positions
     must match and infinities must match sign. Zero has no absolute allowance.
-    Fixed/generated axes without a Result field are excluded.
     Other fields and integer/discrete arrays remain exact,
     with NaNs equal under NumPy array_equal semantics.
 
@@ -212,13 +109,9 @@ def compare_roundtrip(
     hence relative error <= 2*u + u**2 < 2*eps. This assumes no additional
     lossy dtype conversion. Underflow, overflow and invalid scales do not have
     this guarantee; they receive no enlarged tolerance or repaired values.
-    Grouped declarations compare each selected index on its index_axis with
-    its own scale. Overlapping regions must satisfy every declaration; unselected
-    regions remain exact. Return a bool.
-    Log each mismatching slice at WARNING through "zcu_tools.experiment.probe", naming
-    field, index_axis, index and the shape, dtype or value difference. Matching
-    slices produce no warning. Continue comparing other slices after a mismatch.
-    A whole-field shape mismatch is logged with index_axis=None and index=None.
+    Log each mismatching field and its shape, dtype or value difference at
+    WARNING through "zcu_tools.experiment.probe". Compare every field even
+    after a mismatch.
     Other persistence validation and I/O remain the caller's responsibility.
     """
     if (
@@ -234,36 +127,15 @@ def compare_roundtrip(
         item.name for item in fields(restored)
     }:
         raise TypeError("Roundtrip Results must have the same fields")
-    if isinstance(spec, RunSpec):
-        if not isinstance(original, BaseResult):
-            raise TypeError("RunSpec requires a BaseResult")
-        scales = field_storage_scales(type(original))
-        equal = True
-        for item in fields(original):
-            equal &= _compare_named(
-                item.name,
-                getattr(original, item.name),
-                getattr(restored, item.name),
-                scales.get(item.name, 1.0),
-            )
-        return equal
-    declarations = (
-        (*spec.axes, spec.z)
-        if isinstance(spec, AxesSpec)
-        else tuple(
-            declaration
-            for variable in spec.variables
-            for declaration in (*variable.axes, variable.z)
-        )
-    )
-    declared = [*declarations, *spec.run_values]
+    if not isinstance(original, BaseResult):
+        raise TypeError("RunSpec requires a BaseResult")
+    scales = field_storage_scales(type(original))
     equal = True
     for item in fields(original):
-        for name in _compared_names(item.name, declared):
-            equal &= _compare_declared(
-                name,
-                read_result_field(original, name),
-                read_result_field(restored, name),
-                [entry for entry in declared if entry.field_name == name],
-            )
+        equal &= _compare_named(
+            item.name,
+            getattr(original, item.name),
+            getattr(restored, item.name),
+            scales.get(item.name, 1.0),
+        )
     return equal

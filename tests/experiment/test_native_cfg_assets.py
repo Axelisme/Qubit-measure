@@ -2,19 +2,20 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Self
+from typing import Annotated, Self
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 from pydantic import model_validator
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import load
+from zcu_tools.datafile import load_v4
 from zcu_tools.experiment import (
-    AxesSpec,
-    Axis,
+    BaseResult,
     CfgUnavailableWarning,
+    DataMeta,
     RunRecord,
-    ZSpec,
+    RunSpec,
     restore_run,
     save_run,
 )
@@ -23,9 +24,11 @@ from tests._native_support import native_metadata
 
 
 @dataclass
-class Result:
-    frequency: np.ndarray
-    signal: np.ndarray
+class Result(BaseResult):
+    frequency: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="Hz")]
+    signal: Annotated[
+        NDArray[np.complex128], DataMeta("signal", dims=("Frequency",), unit="V")
+    ]
 
 
 def test_restore_retains_measurements_when_cfg_asset_was_moved(tmp_path: Path) -> None:
@@ -37,9 +40,7 @@ def test_restore_retains_measurements_when_cfg_asset_was_moved(tmp_path: Path) -
             self.asset.read_bytes()
             return self
 
-    spec = AxesSpec(
-        axes=(Axis("frequency", "Frequency", "Hz"),),
-        z=ZSpec("signal", "Signal", "V"),
+    spec = RunSpec(
         result_type=Result,
         cfg_type=AssetCfg,
         tag="test/cfg_asset",
@@ -57,7 +58,7 @@ def test_restore_retains_measurements_when_cfg_asset_was_moved(tmp_path: Path) -
     asset.rename(tmp_path / "moved.bin")
 
     with pytest.warns(CfgUnavailableWarning, match="waveform.bin") as caught:
-        restored = restore_run(load(path), spec=spec)
+        restored = restore_run(load_v4(path), spec=spec)
 
     assert restored.record.cfg is None
     assert restored.cfg_issue == str(caught[0].message)

@@ -1,7 +1,7 @@
 """Acquisition boundary for the independent offline run stage."""
 
 from datetime import datetime, timezone
-from typing import Protocol, TypeVar
+from typing import Protocol
 
 from qick import QickConfig
 
@@ -18,11 +18,8 @@ from ..base import Experiment
 from ..context import RunContext
 from ..metadata import RunMetadata, RunSnapshot
 from ..records import RunRecord
-from ..run_spec import PersistenceSpec
+from ..run_spec import RunSpec
 from ..scope import Scope
-
-_Cfg = TypeVar("_Cfg", bound=ConfigBase)
-_Result = TypeVar("_Result")
 
 
 class AcquisitionEnvironment(Protocol):
@@ -44,13 +41,13 @@ class AcquisitionEnvironment(Protocol):
         ...
 
 
-def acquire_record(
-    experiment: Experiment[_Result, _Cfg],
-    cfg: _Cfg,
+def acquire_record[ResultT, CfgT: ConfigBase](
+    experiment: Experiment[ResultT, CfgT],
+    cfg: CfgT,
     environment: AcquisitionEnvironment,
     plots: Plots,
-    spec: PersistenceSpec[_Result, _Cfg],
-) -> RunRecord[_Cfg, _Result]:
+    spec: RunSpec[ResultT, CfgT],
+) -> RunRecord[CfgT, ResultT]:
     """Acquire one record with fresh Scope and caller-owned hardware and plots.
 
     spec supplies the experiment tag; cfg must match its concrete model.

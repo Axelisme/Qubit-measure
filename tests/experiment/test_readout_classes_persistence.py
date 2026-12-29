@@ -2,22 +2,19 @@
 
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Annotated
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
-from pydantic import JsonValue
 from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import load, save
+from zcu_tools.datafile import load_v4, save_v4
 from zcu_tools.experiment import (
-    GroupedAxesSpec,
-    GroupedLoadData,
-    ReadoutClassesSpec,
+    BaseResult,
+    DataMeta,
     RunRecord,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
+    RunSpec,
     load_run,
     save_run,
 )
@@ -37,36 +34,18 @@ class PairStats(ProductSums):
 
 
 @dataclass(frozen=True)
-class PairResult:
-    delays: NDArray[np.float64]
-    stats: PairStats
+class PairResult(BaseResult):
+    delays: Annotated[NDArray[np.float64], DataMeta("Delay", unit="us")]
+    stats: Annotated[
+        PairStats,
+        DataMeta("Counts", dims=("Delay", "First class", "Second class"), unit="count"),
+    ]
 
 
-def restore_pair(data: GroupedLoadData[SyntheticCfg]) -> PairResult:
-    counts = data.variable("counts")
-    classes = data.run_values.readout_classes("stats.classes")
-    return PairResult(counts.axes[-1], PairStats(counts.z, classes=classes))
-
-
-SPEC = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            variable="counts",
-            axes=(
-                VariableAxisSpec.generated_arange(label="Qubit2 class", unit=""),
-                VariableAxisSpec.generated_arange(label="Qubit1 class", unit=""),
-                VariableAxisSpec(
-                    field_name="delays", label="Delay", unit="s", scale=1e-6
-                ),
-            ),
-            z=VariableZSpec("stats.sums", label="Counts", unit="count"),
-        ),
-    ),
-    run_values=(ReadoutClassesSpec(field_name="stats.classes"),),
+SPEC = RunSpec(
     result_type=PairResult,
     cfg_type=SyntheticCfg,
     tag="test/readout-classes",
-    result_builder=restore_pair,
 )
 LINEAR = ReadoutClasses(("g", "e"), np.array([[0.95, 0.05], [0.1, 0.9]]))
 CIRCLE = ReadoutClasses(("g", "e", "other"), None)
@@ -112,32 +91,21 @@ def test_roundtrip_comparison_sees_changed_counts_and_classes() -> None:
     )
 
 
-def test_load_rejects_counts_without_their_classes(tmp_path: Path) -> None:
-    path = tmp_path / "data.h5"
-    save_run(record(LINEAR, CIRCLE), path, spec=replace(SPEC, run_values=()))
-    before = path.read_bytes()
-    with pytest.raises(ValueError, match="readout_classes.*missing"):
-        load_run(path, spec=SPEC)
-    assert path.read_bytes() == before
-
-
-@pytest.mark.parametrize(
-    ("entry", "message"),
-    [
-        ({"labels": ["g", "g"], "confusion": None}, "distinct"),
-        ({"labels": ["g", "e"], "confusion": [[1.0, 0.0]]}, "shape"),
-        ({"labels": ["g", "e"]}, "confusion"),
-        ({"labels": ["g", 1], "confusion": None}, "labels"),
-    ],
-)
-def test_load_rejects_malformed_classes(
-    tmp_path: Path, entry: dict[str, JsonValue], message: str
+@pytest.mark.parametrize("defect", ["missing", "duplicate"])
+def test_load_rejects_counts_without_valid_class_labels(
+    tmp_path: Path, defect: str
 ) -> None:
     path = tmp_path / "data.h5"
     save_run(record(LINEAR, CIRCLE), path, spec=SPEC)
-    stored = load(path)
-    document = {"version": 1, "values": {"readout_classes": {"value": [entry, entry]}}}
-    docs = {**stored.docs, "run_values": document}
-    save(path, replace(stored, docs=docs), replace=True)
-    with pytest.raises(ValueError, match=rf"(?s)readout_classes/value.*{message}"):
+    stored = load_v4(path)
+    arrays = dict(stored.vars)
+    name = "Counts.First class"
+    if defect == "missing":
+        del arrays[name]
+    else:
+        arrays[name] = replace(arrays[name], values=np.array(["g", "g"]))
+    save_v4(path, replace(stored, vars=arrays), replace=True)
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="Counts.First class"):
         load_run(path, spec=SPEC)
+    assert path.read_bytes() == before
