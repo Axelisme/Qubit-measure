@@ -1,7 +1,7 @@
 """Recording analysis/post adapters with distinct named figures and proposals."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
@@ -22,7 +22,7 @@ from zcu_tools.gui.app.measure.adapter.types import T_PostAnalyzeResult
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.plotting.plots import Plots
 
-from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
+from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 from tests.gui.app.measure._synthetic import EmptyParams
 
 
@@ -108,11 +108,11 @@ def PaneAdapter_get_post_writeback_items(
 def saving_run(
     cfg: SavingCfg, *, context: RunContext
 ) -> RunRecord[SavingCfg, SavingResult]:
-    return RunRecord(cfg=cfg, result=NamedSavingCore().run(cfg, context=context))
+    return RunRecord(cfg=cfg, result=SavingCore().run(cfg, context=context))
 
 
 PaneAdapter = Adapter(
-    spec=replace(NamedSavingCore.RUN_SPEC, tag="test/saving"),
+    spec=SavingCore.RUN_SPEC,
     make_form=saving_form,
     run=saving_run,
     guide=None,

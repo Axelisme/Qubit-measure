@@ -39,7 +39,7 @@ from zcu_tools.gui.session.state import DeviceState, DeviceStatus
 from zcu_tools.simulators.environment import white_noise
 
 from tests.device._snapshot_fakes import SnapshotDevice
-from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
+from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._cfg_fakes import parameter_capture
 from tests.gui.app.measure._form_fakes import make_form
@@ -356,7 +356,7 @@ def test_gui_run_publishes_the_typed_record_and_declared_metadata(
     assert isinstance(record.cfg, SavingCfg)
     assert record.cfg == cfg
     assert record.result is result
-    assert metadata.experiment == NamedSavingCore.RUN_SPEC.tag
+    assert metadata.experiment == SavingCore.RUN_SPEC.tag
     assert metadata.completion == "complete"
     outcome = handles.outcome(token)
     assert outcome is not None and outcome.status == "finished"

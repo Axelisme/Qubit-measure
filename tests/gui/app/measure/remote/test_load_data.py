@@ -18,7 +18,7 @@ from zcu_tools.gui.app.measure.services.pane_commit import commit_run
 from zcu_tools.gui.app.measure.state import RunPaneState
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 
-from tests.experiment._saving_support import NamedSavingCore, SavingResult
+from tests.experiment._saving_support import SavingCore, SavingResult
 from tests.gui.app.measure._load_support import write_native_file
 from tests.gui.app.measure._native_save_support import SavingAdapter
 from tests.gui.app.measure._record_support import require_record
@@ -26,7 +26,7 @@ from tests.gui.app.measure._record_support import require_record
 from ._helpers import Fixture, dispatch_handler
 
 StoredAdapter = Adapter(
-    spec=replace(NamedSavingCore.RUN_SPEC, tag="test/load", cfg_schema_version="2.0"),
+    spec=replace(SavingCore.RUN_SPEC, tag="test/load", cfg_schema_version="2.0"),
     make_form=SavingAdapter.make_form,
     run=SavingAdapter.run,
     guide=None,

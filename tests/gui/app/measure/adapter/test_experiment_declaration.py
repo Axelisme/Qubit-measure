@@ -7,7 +7,7 @@ from zcu_tools.datafile import load_v4
 from zcu_tools.experiment.metadata import RunMetadataContent
 from zcu_tools.gui.app.measure.adapter import Adapter
 
-from tests.experiment._saving_support import NamedSavingCore, SavingCfg
+from tests.experiment._saving_support import SavingCfg, SavingCore
 from tests.gui.app.measure._load_support import write_native_file
 from tests.gui.app.measure._native_save_support import SavingAdapter
 
@@ -15,7 +15,7 @@ from tests.gui.app.measure._native_save_support import SavingAdapter
 def test_adapter_restores_from_the_declaration_without_constructing_core(
     tmp_path: Path,
 ) -> None:
-    class NeedsArgs(NamedSavingCore):
+    class NeedsArgs(SavingCore):
         def __init__(self, required: object) -> None:
             raise AssertionError("Restoring a declaration must not construct a core")
 

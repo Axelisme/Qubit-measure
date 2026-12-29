@@ -10,13 +10,9 @@ from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.experiment import (
-    AxesSpec,
-    Axis,
     BaseResult,
     DataMeta,
     RunSpec,
-    RunValueSpec,
-    ZSpec,
     native_persistence,
     probe,
 )
@@ -62,7 +58,7 @@ def test_save_returns_restored_record_and_native_roundtrip_without_run(tmp_path:
         frequency=np.array([1000.123456789, 1001.987654321]),
         signal=np.array([2 + 4j, 6 - 8j]),
     )
-    spec = SavingCore.AXES_SPEC
+    spec = SavingCore.RUN_SPEC
     record = RunRecord(
         SavingCfg(gain=2), result, native_metadata(spec.tag).model_dump(mode="json")
     )
@@ -92,10 +88,8 @@ def test_save_reports_a_differing_result_field_through_public_comparison(
     class AuxiliaryResult(SavingResult):
         auxiliary: NDArray[np.float64] = field(default_factory=lambda: np.array([0.0]))
 
-    original = SavingCore.AXES_SPEC
-    spec = AxesSpec(
-        axes=original.axes,
-        z=original.z,
+    original = SavingCore.RUN_SPEC
+    spec = RunSpec(
         result_type=AuxiliaryResult,
         cfg_type=SavingCfg,
         tag=original.tag,
@@ -120,23 +114,10 @@ def test_save_reports_a_differing_result_field_through_public_comparison(
 
 
 def test_save_stage_accepts_unit_rounding_for_a_fixed_scalar(tmp_path: Path) -> None:
-    spec = AxesSpec(
-        axes=(Axis("coordinate", "Coordinate", "s"),),
-        z=ZSpec("signal", "Signal", "V"),
-        result_type=_RunOnlyScalarResult,
-        cfg_type=SavingCfg,
-        tag="test/scaled_run_value",
-        run_values=(
-            RunValueSpec(
-                field_name="estimate",
-                wire_name="estimate",
-                unit="Hz",
-                scale=1e6,
-                allow_unknown=True,
-            ),
-        ),
+    spec = RunSpec(
+        result_type=_ScalarResult, cfg_type=SavingCfg, tag="test/scaled_run_value"
     )
-    result = _RunOnlyScalarResult(np.array([1.0]), 1 / 37, np.array([1 + 2j]))
+    result = _ScalarResult(np.array([1.0]), 1 / 37, np.array([1 + 2j]))
     record = RunRecord(
         SavingCfg(), result, native_metadata(spec.tag).model_dump(mode="json")
     )
@@ -152,10 +133,8 @@ def test_save_preserves_native_cfg_diagnostic(tmp_path: Path):
     class PositiveCfg(SavingCfg):
         gain: float = Field(default=1.0, gt=0)
 
-    original = SavingCore.AXES_SPEC
-    spec = AxesSpec(
-        axes=original.axes,
-        z=original.z,
+    original = SavingCore.RUN_SPEC
+    spec = RunSpec(
         result_type=SavingResult,
         cfg_type=PositiveCfg,
         tag=original.tag,
@@ -173,7 +152,7 @@ def test_save_preserves_native_cfg_diagnostic(tmp_path: Path):
 
 
 def test_save_propagates_native_io_failure(tmp_path: Path):
-    spec = SavingCore.AXES_SPEC
+    spec = SavingCore.RUN_SPEC
     record = RunRecord(
         SavingCfg(),
         SavingResult(np.array([1.0]), np.array([2 + 3j])),
@@ -187,7 +166,7 @@ def test_save_propagates_native_io_failure(tmp_path: Path):
 def test_save_propagates_original_native_restore_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    spec = SavingCore.AXES_SPEC
+    spec = SavingCore.RUN_SPEC
     record = RunRecord(
         SavingCfg(),
         SavingResult(np.array([1.0]), np.array([2 + 3j])),
@@ -205,38 +184,36 @@ def test_save_propagates_original_native_restore_error(
 
 
 @dataclass
-class _RunOnlyScalarResult:
-    """Coordinate and signal arrays plus a scalar estimate only run produces."""
+class _ScalarResult(BaseResult):
+    """A signal with a nullable scalar estimate in MHz."""
 
-    coordinate: NDArray[np.float64]
-    estimate: float | None
-    signal: NDArray[np.complex128]
+    coordinate: Annotated[NDArray[np.float64], DataMeta("coordinate", unit="s")]
+    estimate: Annotated[float | None, DataMeta("estimate", dims=(), unit="MHz")]
+    signal: Annotated[
+        NDArray[np.complex128], DataMeta("signal", dims=("coordinate",), unit="V")
+    ]
 
 
 @pytest.fixture
-def run_only_scalar_spec() -> AxesSpec[_RunOnlyScalarResult, SavingCfg]:
-    return AxesSpec(
-        axes=(Axis("coordinate", "coordinate", "s"),),
-        z=ZSpec("signal", "signal", "V"),
-        result_type=_RunOnlyScalarResult,
+def scalar_spec() -> RunSpec[_ScalarResult, SavingCfg]:
+    return RunSpec(
+        result_type=_ScalarResult,
         cfg_type=SavingCfg,
-        tag="test/run_only_scalar",
+        tag="test/scalar",
     )
 
 
 def test_scalar_field_restored_as_none_reports_dtype_and_keeps_comparing(
-    run_only_scalar_spec: AxesSpec[_RunOnlyScalarResult, SavingCfg],
+    scalar_spec: RunSpec[_ScalarResult, SavingCfg],
     caplog: pytest.LogCaptureFixture,
 ):
-    original = _RunOnlyScalarResult(
+    original = _ScalarResult(
         coordinate=np.array([1.0, 2.0]),
         estimate=0.5,
         signal=np.array([1 + 2j, 3 - 4j]),
     )
     restored = replace(original, estimate=None, signal=np.array([1 + 2j, 5 - 4j]))
-    assert (
-        probe.compare_roundtrip(original, restored, spec=run_only_scalar_spec) is False
-    )
+    assert probe.compare_roundtrip(original, restored, spec=scalar_spec) is False
     warnings = [
         record.message
         for record in caplog.records
@@ -261,18 +238,16 @@ def test_optional_array_does_not_compare_equal_to_none() -> None:
 
 
 def test_scalar_field_none_on_both_sides_is_equal(
-    run_only_scalar_spec: AxesSpec[_RunOnlyScalarResult, SavingCfg],
+    scalar_spec: RunSpec[_ScalarResult, SavingCfg],
     caplog: pytest.LogCaptureFixture,
 ):
-    original = _RunOnlyScalarResult(
+    original = _ScalarResult(
         coordinate=np.array([1.0, 2.0]),
         estimate=None,
         signal=np.array([1 + 2j, 3 - 4j]),
     )
     restored = replace(original, signal=original.signal.copy())
-    assert (
-        probe.compare_roundtrip(original, restored, spec=run_only_scalar_spec) is True
-    )
+    assert probe.compare_roundtrip(original, restored, spec=scalar_spec) is True
     assert not [
         record
         for record in caplog.records

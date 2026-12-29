@@ -29,7 +29,7 @@ from tests.experiment._optional_variables_support import (
     diagnostic_spec,
 )
 from tests.experiment._probe_support import ProbeExperiment
-from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
+from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 from tests.program._profiles import load_soccfg
 
 
@@ -46,8 +46,8 @@ def environment():
 def test_named_run_stage_preserves_the_declared_tag(
     environment: SimulationEnvironment,
 ) -> None:
-    stage = probe.run_stage(NamedSavingCore(), SavingCfg(), environment)
-    assert stage.record.metadata["experiment"] == NamedSavingCore.RUN_SPEC.tag
+    stage = probe.run_stage(SavingCore(), SavingCfg(), environment)
+    assert stage.record.metadata["experiment"] == SavingCore.RUN_SPEC.tag
     np.testing.assert_array_equal(stage.record.result.frequency, [1000, 1001, 1002])
 
 
@@ -106,7 +106,7 @@ def test_run_rejects_result_shape_that_disagrees_with_axes(
             result.signal = result.signal[:2]
             return result
 
-    with pytest.raises(ValueError, match="shape|dimensions"):
+    with pytest.raises(ValueError, match=r"dimension .*frequency.*signal"):
         probe.run_stage(WrongShape(), SavingCfg(), environment)
 
 

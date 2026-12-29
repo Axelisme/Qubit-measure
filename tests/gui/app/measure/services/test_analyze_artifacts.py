@@ -26,7 +26,7 @@ from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.resources.entry import ArtifactKey
 
-from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
+from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 from tests.gui.app.measure._cfg_fakes import parameter_capture
 from tests.gui.app.measure._components import QubitSchema
 from tests.gui.app.measure._native_save_support import (
@@ -102,7 +102,7 @@ def test_typed_gui_analysis_publishes_typed_result_and_saveable_named_fit(
             result=replace(
                 source,
                 metadata=native_session.metadata.model_copy(
-                    update={"experiment": NamedSavingCore.RUN_SPEC.tag}
+                    update={"experiment": SavingCore.RUN_SPEC.tag}
                 ).model_dump(mode="json"),
             ),
             storage=_flux_parameters(tab.run.parameters).storage,

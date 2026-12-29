@@ -36,7 +36,7 @@ from zcu_tools.plotting.plots import NonPresentingHost, Plots
 from zcu_tools.resources.entry import ResultEntry
 from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
-from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
+from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 from tests.gui._progress_fakes import DirectProgressTransport
 from tests.gui.app.measure._form_fakes import make_form
 from tests.gui.app.measure._record_support import require_record
@@ -123,13 +123,13 @@ def test_host_retains_adapter_record_and_native_load_never_refills_input(
         actual = SavingCfg(gain=inp.amplitude_percent / 100.0)
         record = RunRecord(
             cfg=actual if cfg_available else None,
-            result=NamedSavingCore().run(actual, context=context),
+            result=SavingCore().run(actual, context=context),
         )
         returned.append(record)
         return record
 
     definition = Adapter(
-        spec=NamedSavingCore.RUN_SPEC,
+        spec=SavingCore.RUN_SPEC,
         make_form=input_form,
         run=run,
         guide=None,

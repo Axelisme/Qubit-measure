@@ -10,13 +10,13 @@ from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.form_adapter import Form
 from zcu_tools.resources.entry import ArtifactKey
 
-from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
+from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 
 
 def saving_run(
     cfg: SavingCfg, *, context: RunContext
 ) -> RunRecord[SavingCfg, SavingResult]:
-    return RunRecord(cfg, NamedSavingCore().run(cfg, context=context))
+    return RunRecord(cfg, SavingCore().run(cfg, context=context))
 
 
 @dataclass(frozen=True)
@@ -29,7 +29,7 @@ class NativeFit:
 @pytest.mark.parametrize("pane", ["analysis", "post_analysis"])
 def test_native_result_handover_keeps_fields_arrays_and_complex(pane):
     definition = Adapter(
-        spec=NamedSavingCore.RUN_SPEC,
+        spec=SavingCore.RUN_SPEC,
         make_form=lambda context: Form(SavingCfg, {}),
         run=saving_run,
         guide=None,

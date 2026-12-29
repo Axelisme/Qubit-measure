@@ -16,7 +16,7 @@ from zcu_tools.gui.app.measure.state import (
 )
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 
-from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
+from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 from tests.gui.app.measure._form_fakes import form_resources, form_sources
 from tests.gui.app.measure._pane_adapter import saving_form, saving_run
 
@@ -80,7 +80,7 @@ def test_generated_options_supply_schema_and_edits_until_source_replacement() ->
         return Options(scale)
 
     definition = adapter.Adapter(
-        spec=NamedSavingCore.RUN_SPEC,
+        spec=SavingCore.RUN_SPEC,
         make_form=saving_form,
         run=saving_run,
         guide=None,
@@ -104,7 +104,7 @@ def test_generated_options_supply_schema_and_edits_until_source_replacement() ->
         form_sources=lambda aliases: form_sources(state, aliases),
     )
     cfg = SavingCfg()
-    source = RunRecord(cfg, NamedSavingCore().run(cfg, context=None))
+    source = RunRecord(cfg, SavingCore().run(cfg, context=None))
     commit_run(state, "saving", RunPaneState(result=source))
     assert service.prepare_result_analysis("saving").error is None
     for _ in range(2):
@@ -145,7 +145,7 @@ def test_generated_options_supply_schema_and_edits_until_source_replacement() ->
     assert generated == [9.0]
 
     cfg = SavingCfg(gain=2.0)
-    replacement = RunRecord(cfg, NamedSavingCore().run(cfg, context=None))
+    replacement = RunRecord(cfg, SavingCore().run(cfg, context=None))
     commit_run(state, "saving", RunPaneState(result=replacement))
     assert service.prepare_result_analysis("saving").error is None
     assert state.get_tab("saving").analysis.params == Options(18.0)

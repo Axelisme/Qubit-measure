@@ -5,7 +5,7 @@ from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.form_adapter import Form, FormContext
 
-from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
+from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 from tests.experiment._snapshot_support import SnapshotCore
 
 
@@ -21,7 +21,7 @@ def SnapshotCore_run(
 
 
 SnapshotAdapter = Adapter(
-    spec=NamedSavingCore.RUN_SPEC,
+    spec=SavingCore.RUN_SPEC,
     make_form=SnapshotAdapter_make_form,
     run=SnapshotCore_run,
     guide=None,

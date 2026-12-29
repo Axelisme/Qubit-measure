@@ -10,7 +10,7 @@ from zcu_tools.gui.app.measure.adapter import Adapter
 from zcu_tools.gui.app.measure.services.load import LoadService
 from zcu_tools.gui.app.measure.services.results_index import scan_results
 
-from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
+from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 from tests.gui.app.measure._native_save_support import (
     AnalysisSavingAdapter,
     native_save_session,
@@ -22,7 +22,7 @@ def test_named_run_save_listing_index_and_load_keep_the_same_identity(
     tmp_path: Path, qapp: QApplication
 ) -> None:
     adapter = Adapter(
-        spec=NamedSavingCore.RUN_SPEC,
+        spec=SavingCore.RUN_SPEC,
         make_form=AnalysisSavingAdapter.make_form,
         run=AnalysisSavingAdapter.run,
         analysis=AnalysisSavingAdapter.analysis,

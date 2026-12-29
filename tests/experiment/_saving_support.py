@@ -9,13 +9,10 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.experiment import (
-    AxesSpec,
-    Axis,
     BaseResult,
     DataMeta,
     Experiment,
     RunSpec,
-    ZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 
@@ -40,12 +37,8 @@ class SavingResult(BaseResult):
 class SavingCore(Experiment[SavingResult, SavingCfg]):
     """Acquire a typed three-point signal without consulting hardware."""
 
-    AXES_SPEC: ClassVar[AxesSpec[SavingResult, SavingCfg]] = AxesSpec(
-        axes=(Axis("frequency", "frequency", "Hz", scale=1e6),),
-        z=ZSpec("signal", "signal", "V"),
-        result_type=SavingResult,
-        cfg_type=SavingCfg,
-        tag="test/saving",
+    RUN_SPEC: ClassVar[RunSpec[SavingResult, SavingCfg]] = RunSpec(
+        tag="test/saving", result_type=SavingResult, cfg_type=SavingCfg
     )
 
     def run(self, config: SavingCfg, *, context: RunContext | None) -> SavingResult:
@@ -57,17 +50,6 @@ class SavingCore(Experiment[SavingResult, SavingCfg]):
                 dtype=np.complex128,
             ),
         )
-
-
-class NamedSavingCore(Experiment[SavingResult, SavingCfg]):
-    """A second producer using named arrays instead of attached axes."""
-
-    RUN_SPEC: ClassVar[RunSpec[SavingResult, SavingCfg]] = RunSpec(
-        tag="test/saving", result_type=SavingResult, cfg_type=SavingCfg
-    )
-
-    def run(self, config: SavingCfg, *, context: RunContext | None) -> SavingResult:
-        return SavingCore().run(config, context=context)
 
 
 def saving_figure() -> Figure:

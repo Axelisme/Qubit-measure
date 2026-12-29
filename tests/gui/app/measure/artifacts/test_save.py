@@ -56,7 +56,7 @@ from zcu_tools.resources.entry import (
     SaveLayout,
 )
 
-from tests.experiment._saving_support import NamedSavingCore, SavingCfg
+from tests.experiment._saving_support import SavingCfg, SavingCore
 from tests.gui.app.measure._native_save_support import (
     GUI_ORIGIN,
     NativeSaveSession,
@@ -75,7 +75,7 @@ def test_data_preparation_failure_reports_outputs_and_saves_other_artifacts(
 ) -> None:
     session = native_session
     cfg = SavingCfg()
-    result = NamedSavingCore().run(cfg, context=None)
+    result = SavingCore().run(cfg, context=None)
     if failure == "invalid_shape":
         result.signal = result.signal[:1]
     source = RunRecord(cfg=None if failure == "missing_cfg" else cfg, result=result)

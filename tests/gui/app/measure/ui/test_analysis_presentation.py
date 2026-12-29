@@ -29,7 +29,7 @@ from zcu_tools.gui.session.context_types import (
     PointCreateRequest,
 )
 
-from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
+from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 from tests.gui._qt_waits import qt_until
 from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._native_save_support import (
@@ -91,10 +91,10 @@ _WORKFLOW_RUN_ID = "abcd0123abcd0123abcd0123abcd0123-000012-3"
 def _save_source(path: Path, cfg: SavingCfg, metadata: RunMetadata) -> Path:
     source = RunRecord(
         cfg,
-        NamedSavingCore().run(cfg, context=None),
+        SavingCore().run(cfg, context=None),
         metadata=metadata.model_dump(mode="json"),
     )
-    save_run(source, path, spec=NamedSavingCore.RUN_SPEC)
+    save_run(source, path, spec=SavingCore.RUN_SPEC)
     return path
 
 

@@ -7,7 +7,7 @@ from zcu_tools.experiment.metadata import RunMetadata, RunSnapshot, SoftwareProv
 from zcu_tools.experiment.native_persistence import prepare_run_data
 from zcu_tools.experiment.records import RunRecord
 
-from tests.experiment._saving_support import NamedSavingCore, SavingCfg
+from tests.experiment._saving_support import SavingCfg, SavingCore
 
 
 def write_native_file(
@@ -18,7 +18,7 @@ def write_native_file(
     cfg_schema_version: str | None = None,
 ) -> RunMetadata:
     """Write offline three-point native data with fixed history at an exact path."""
-    core = NamedSavingCore()
+    core = SavingCore()
     cfg = SavingCfg(gain=gain)
     spec = replace(core.RUN_SPEC, tag=tag)
     if cfg_schema_version is not None:

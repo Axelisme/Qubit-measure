@@ -33,7 +33,7 @@ from zcu_tools.experiment.workflows.export import (
 
 from tests._filesystem import symlink_or_skip
 from tests._native_support import native_cfg, native_container, native_metadata
-from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
+from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 
 
 def test_named_trace_uses_the_declared_curve_and_rejects_unknown_versions(
@@ -43,7 +43,7 @@ def test_named_trace_uses_the_declared_curve_and_rejects_unknown_versions(
         axis = ContainerAxis("Frequency", "Hz", result.frequency * 1e6)
         return {"power": Variable(np.abs(result.signal) ** 2, (axis,), "W")}
 
-    spec = replace(NamedSavingCore.RUN_SPEC, labber_builder=derived)
+    spec = replace(SavingCore.RUN_SPEC, labber_builder=derived)
     metadata = native_metadata(spec.tag).model_dump(mode="json")
     source = RunRecord(
         SavingCfg(),

@@ -10,7 +10,7 @@ from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 
-from tests.experiment._saving_support import NamedSavingCore, SavingCfg, SavingResult
+from tests.experiment._saving_support import SavingCfg, SavingCore, SavingResult
 
 
 def saving_form(context: FormContext) -> Form[SavingCfg]:
@@ -21,7 +21,7 @@ def saving_form(context: FormContext) -> Form[SavingCfg]:
 def saving_run(
     cfg: SavingCfg, *, context: RunContext
 ) -> RunRecord[SavingCfg, SavingResult]:
-    return RunRecord(cfg=cfg, result=NamedSavingCore().run(cfg, context=context))
+    return RunRecord(cfg=cfg, result=SavingCore().run(cfg, context=context))
 
 
 @dataclass(frozen=True)
@@ -60,7 +60,7 @@ def test_registry_publishes_an_immutable_value_and_rejects_invalid_registrations
     None
 ):
     definition = adapter.Adapter(
-        spec=NamedSavingCore.RUN_SPEC,
+        spec=SavingCore.RUN_SPEC,
         make_form=saving_form,
         run=saving_run,
         guide=None,
@@ -76,9 +76,7 @@ def test_registry_publishes_an_immutable_value_and_rejects_invalid_registrations
     assert definition.capabilities.load_data
     assert definition.guide().resource_dir is None
     pytest.raises(TypeError, adapter.Adapter)
-    pytest.raises(
-        FrozenInstanceError, setattr, definition, "run", NamedSavingCore().run
-    )
+    pytest.raises(FrozenInstanceError, setattr, definition, "run", SavingCore().run)
     with pytest.raises(ValueError, match="already registered"):
         registry.register("saving", definition)
     with pytest.raises(ValueError, match="Invalid adapter name"):
@@ -91,7 +89,7 @@ def test_generated_options_and_post_options_use_the_declared_source_and_primary(
     None
 ):
     definition = adapter.Adapter(
-        spec=NamedSavingCore.RUN_SPEC,
+        spec=SavingCore.RUN_SPEC,
         make_form=saving_form,
         run=saving_run,
         guide=None,
@@ -102,7 +100,7 @@ def test_generated_options_and_post_options_use_the_declared_source_and_primary(
         ),
     )
     cfg = SavingCfg()
-    source = RunRecord(cfg, NamedSavingCore().run(cfg, context=None))
+    source = RunRecord(cfg, SavingCore().run(cfg, context=None))
     env = adapter.SessionEnv(parameters=None, soc=None, soccfg=None)
     options = definition.get_analyze_params(source, env)
     if options is None:
