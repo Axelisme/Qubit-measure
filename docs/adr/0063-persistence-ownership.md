@@ -54,6 +54,10 @@ Native writer 驗後寫 caller 指定的 exact path，不把格式錯誤降成 d
 
 Native 與 Labber 分開宣告所需變數及匯出選集。Labber 可以選用 Native 變數，也可以由實驗從同一個 Result 推導匯出通道，兩者互斥。推導只在匯出時執行，失敗不阻擋有效的 Native 保存。通用容器不解讀實驗統計量。實驗層驗所有要保存的 native 變數，未選入 Labber 的也不略過；Labber 預設要求 common grid；異質 grid 必須由實驗明示，不能為修正一個匯出個案而放寬其他實驗的檢查。只有確認該家族僅有模擬測試資料時，才允許變更結果 layout 而不支援不相容的舊檔，不改動原檔。不確定有沒有實機資料時，先問使用者。完整驗證、缺 cfg 時的可用入口與選集宣告，見 [experiment 資料介面](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)。
 
+**規則。** 對支援 Native major 3 平均 IQ 和選填六矩的實驗，實驗層[逐點選擇平均來源](../../zcu_lab/v2/support/iq_mean.py)。有實收發數和總和時，Load、分析和 Labber 一律用總和重算平均，即使結果與舊檔的平均不同。沒有總和的點保留原有平均，不補矩。零發不是缺測，平均仍為 NaN。
+
+**依據。** 使用者 2026-12-29 裁定新舊檔用同一份總和計算平均與矩，不因原存平均的差異切換來源。
+
 **規則。** [One-tone 窄掃](../../zcu_lab/v2/onetone/README.md#freq-的統計與保存)是已核准的例外。Native 只存同批 shots 的總和，平均由總和推導。僅有平均的舊檔改走[離線重分析](../../migrations/README.md#窄掃頻譜離線重分析)，一般 Load 不猜發數或補二階矩。
 
 [TwoTone Gain Amp Rabi 與其校準 workflow](0092-experiment-figure-presentation.md#能推導的誤差棒都畫)也只從總和取平均。一般 Load 不接受兩者的 Native major 3。只有平均的舊檔可[離線匯出 CSV](../storage-format-history/2026-12-29-gain-amp-rabi.md#舊檔怎麼讀)。這兩項例外不適用於其他實驗。
