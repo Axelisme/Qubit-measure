@@ -134,6 +134,8 @@ def _read_container_v4(file: h5.File, attrs: ContainerAttrs) -> ContainerV4:
     validate_data_arrays(arrays)
     docs = {name: read_doc(documents, name) for name in node_names(documents)}
     group_names = node_names(opaque)
-    image = file.id.get_file_image() if group_names else b""
+    # Future minors can add attributes outside opaque groups.
+    preserve_image = bool(group_names) or attrs.format_version != "4.0"
+    image = file.id.get_file_image() if preserve_image else b""
     groups = {name: GroupSource(image, f"/groups/{name}") for name in group_names}
     return _DetachedContainerV4(arrays, docs, groups, attrs, image)

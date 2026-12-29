@@ -205,9 +205,17 @@ def test_future_extensions_survive_detached_edit_and_rewrite(
     tmp_path: Path, with_groups: bool
 ) -> None:
     source = tmp_path / "future.h5"
-    datafile.save(source, replace(_container(), docs={"note": {"value": 1}}))
+    datafile.save_v4(
+        source,
+        datafile.ContainerV4(
+            vars={"sample": datafile.DataArray([2])},
+            docs={"note": {"value": 1}},
+            groups={},
+            attrs=datafile.ContainerAttrs("4.7", "synthetic", None, {}),
+        ),
+    )
     with h5py.File(source, "r+") as file:
-        file.attrs["format_version"] = "3.7"
+        file["vars/sample"].attrs["future_scale"] = 0.5
         file["docs"].attrs["future_namespace"] = "documents"
         file["groups"].attrs["future_namespace"] = "opaque"
         file["docs/note"].attrs["future_hint"] = np.array([3, 5], dtype="i2")
@@ -215,13 +223,14 @@ def test_future_extensions_survive_detached_edit_and_rewrite(
             group = file.create_group("groups/extension")
             group.attrs["label"] = "preserved"
             group.create_dataset("counts", data=[7, 9])
-    loaded = datafile.load(source)
+    loaded = datafile.load_v4(source)
     source.unlink()
     destination = tmp_path / "edited.h5"
-    datafile.save(destination, replace(loaded, docs={"note": {"value": 2}}))
-    assert datafile.load(destination).docs["note"] == {"value": 2}
+    datafile.save_v4(destination, replace(loaded, docs={"note": {"value": 2}}))
+    assert datafile.load_v4(destination).docs["note"] == {"value": 2}
     with h5py.File(destination, "r") as file:
-        assert file.attrs["format_version"] == "3.7"
+        assert file.attrs["format_version"] == "4.7"
+        assert file["vars/sample"].attrs.get("future_scale") == 0.5
         assert file["docs"].attrs.get("future_namespace") == "documents"
         assert file["groups"].attrs.get("future_namespace") == "opaque"
         np.testing.assert_array_equal(file["docs/note"].attrs["future_hint"], [3, 5])
