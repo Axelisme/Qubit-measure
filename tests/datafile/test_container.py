@@ -18,9 +18,9 @@ def _dataset(file: h5py.File, name: str) -> h5py.Dataset:
     return node
 
 
-def _container() -> datafile.Container:
-    return datafile.Container(
-        {}, {}, {}, datafile.ContainerAttrs("3.0", "synthetic", None, {})
+def _container() -> datafile.ContainerV4:
+    return datafile.ContainerV4(
+        {}, {}, {}, datafile.ContainerAttrs("4.0", "synthetic", None, {})
     )
 
 
@@ -65,45 +65,49 @@ def test_namespaces_roundtrip_and_detached_groups(tmp_path: Path) -> None:
         group.attrs["label"] = "opaque"
         group.create_dataset("nested/counts", data=[7, 9])
     path = tmp_path / "container.h5"
-    axis = datafile.Axis("frequency", "Hz", np.array([2.0, 4.0]))
     container = replace(
         _container(),
-        vars={"signal": datafile.Variable(np.array([1 + 2j, 3 + 4j]), (axis,), "V")},
+        vars={
+            "frequency": datafile.DataArray([2.0, 4.0], unit="Hz"),
+            "signal": datafile.DataArray(
+                [1 + 2j, 3 + 4j], dims=("frequency",), unit="V"
+            ),
+        },
         docs={"custom": {"nested": [None, True, {"unknown": "保留"}]}},
         groups={"opaque": datafile.GroupSource(source, "/custom")},
     )
-    datafile.save(path, container)
-    loaded = datafile.load(path)
+    datafile.save_v4(path, container)
+    loaded = datafile.load_v4(path)
     path.unlink()
     source.unlink()
     rewritten = tmp_path / "rewritten.h5"
-    datafile.save(rewritten, loaded)
-    actual = datafile.load(rewritten)
+    datafile.save_v4(rewritten, loaded)
+    actual = datafile.load_v4(rewritten)
     np.testing.assert_array_equal(actual.vars["signal"].values, [1 + 2j, 3 + 4j])
-    assert actual.vars["signal"].axes[0].name == "frequency"
+    assert actual.vars["signal"].dims == ("frequency",)
+    np.testing.assert_array_equal(actual.vars["frequency"].values, [2.0, 4.0])
     assert actual.docs == {"custom": {"nested": [None, True, {"unknown": "保留"}]}}
     with h5py.File(rewritten, "r") as file:
         assert file.attrs["format"] == "zcu.container"
-        assert file.attrs["format_version"] == "3.0"
+        assert file.attrs["format_version"] == "4.0"
         assert file["groups/opaque"].attrs["label"] == "opaque"
         np.testing.assert_array_equal(file["groups/opaque/nested/counts"], [7, 9])
-        assert (
-            _dataset(file, "vars/signal/values").dims[0][0].name
-            == "/vars/signal/axes/frequency"
+        np.testing.assert_array_equal(
+            _dataset(file, "vars/signal").attrs["dims"], ["frequency"]
         )
 
 
 @pytest.mark.parametrize("namespace", ["vars", "docs", "groups"])
 def test_empty_namespaces_and_scalar(tmp_path: Path, namespace: str) -> None:
     path = tmp_path / "empty.h5"
-    datafile.save(path, _container())
-    assert getattr(datafile.load(path), namespace) == {}
-    datafile.save(
+    datafile.save_v4(path, _container())
+    assert getattr(datafile.load_v4(path), namespace) == {}
+    datafile.save_v4(
         path,
-        replace(_container(), vars={"scalar": datafile.Variable(np.array(3), (), "")}),
+        replace(_container(), vars={"scalar": datafile.DataArray(3, dims=())}),
         replace=True,
     )
-    assert datafile.load(path).vars["scalar"].values == 3
+    assert datafile.load_v4(path).vars["scalar"].values == 3
 
 
 @pytest.mark.parametrize("name", ["", ".", "..", "a/b", "a\x00b"])
@@ -114,9 +118,7 @@ def test_invalid_names_fail_before_publication(
     path = tmp_path / "invalid.h5"
     container = _container()
     if namespace == "vars":
-        container = replace(
-            container, vars={name: datafile.Variable(np.array(1), (), "")}
-        )
+        container = replace(container, vars={name: datafile.DataArray(1, dims=())})
     elif namespace == "docs":
         container = replace(container, docs={name: {}})
     else:
@@ -124,7 +126,7 @@ def test_invalid_names_fail_before_publication(
             container, groups={name: datafile.GroupSource(path, "/custom")}
         )
     with pytest.raises(ValueError, match="name"):
-        datafile.save(path, container)
+        datafile.save_v4(path, container)
     assert not path.exists()
 
 
@@ -133,12 +135,18 @@ def test_nonfinite_json_is_rejected_without_replacing(
     tmp_path: Path, value: float
 ) -> None:
     path = tmp_path / "valid.h5"
-    datafile.save(path, replace(_container(), docs={"doc": {"value": 2}}))
+    datafile.save_v4(path, replace(_container(), docs={"doc": {"value": 2}}))
     with pytest.raises(ValueError, match="JSON|finite"):
-        datafile.save(
+        datafile.save_v4(
             path, replace(_container(), docs={"doc": {"nested": [value]}}), replace=True
         )
-    assert datafile.load(path).docs["doc"] == {"value": 2}
+    assert datafile.load_v4(path).docs["doc"] == {"value": 2}
+
+
+def _attached_container() -> datafile.Container:
+    return datafile.Container(
+        {}, {}, {}, datafile.ContainerAttrs("3.0", "synthetic", None, {})
+    )
 
 
 def test_shape_and_duplicate_axes_are_rejected(tmp_path: Path) -> None:
@@ -147,14 +155,15 @@ def test_shape_and_duplicate_axes_are_rejected(tmp_path: Path) -> None:
         datafile.save(
             tmp_path / "shape.h5",
             replace(
-                _container(), vars={"v": datafile.Variable(np.ones(3), (axis,), "")}
+                _attached_container(),
+                vars={"v": datafile.Variable(np.ones(3), (axis,), "")},
             ),
         )
     with pytest.raises(ValueError, match="duplicate"):
         datafile.save(
             tmp_path / "axes.h5",
             replace(
-                _container(),
+                _attached_container(),
                 vars={"v": datafile.Variable(np.ones((2, 2)), (axis, axis), "")},
             ),
         )
@@ -166,13 +175,15 @@ def test_inspect_reports_schema_without_reading_values(tmp_path: Path) -> None:
     datafile.save(
         path,
         replace(
-            _container(),
+            _attached_container(),
             vars={
                 "v": datafile.Variable(np.array([1, 2], dtype=np.int16), (axis,), "A")
             },
             docs={"note": {"x": 1}},
         ),
     )
+    with h5py.File(path, "r") as file:
+        assert _dataset(file, "vars/v/values").dims[0][0].name == "/vars/v/axes/x"
     info = datafile.inspect(path)
     assert info.vars["v"].shape == (2,)
     assert info.vars["v"].dtype == np.dtype("int16")
@@ -184,17 +195,17 @@ def test_inspect_reports_schema_without_reading_values(tmp_path: Path) -> None:
 def test_forward_minor_attrs_survive_load_modify_save(tmp_path: Path) -> None:
     path = tmp_path / "future.h5"
     attrs = datafile.ContainerAttrs(
-        "3.7", "original", "original-kind", {"unknown": "保留", "count": 2}
+        "4.7", "original", "original-kind", {"unknown": "保留", "count": 2}
     )
-    datafile.save(path, replace(_container(), attrs=attrs))
-    loaded = datafile.load(path)
+    datafile.save_v4(path, replace(_container(), attrs=attrs))
+    loaded = datafile.load_v4(path)
     assert loaded.attrs == attrs
     rewritten = tmp_path / "rewritten.h5"
-    datafile.save(rewritten, replace(loaded, docs={"new": {"ok": True}}))
-    assert datafile.load(rewritten).attrs == attrs
-    for version in ("2.1", "4.0", "3.invalid"):
+    datafile.save_v4(rewritten, replace(loaded, docs={"new": {"ok": True}}))
+    assert datafile.load_v4(rewritten).attrs == attrs
+    for version in ("3.0", "5.0", "4.invalid"):
         with pytest.raises(datafile.FormatError, match="version|major"):
-            datafile.save(
+            datafile.save_v4(
                 tmp_path / "invalid-version.h5",
                 replace(loaded, attrs=replace(attrs, format_version=version)),
             )
@@ -239,15 +250,13 @@ def test_future_extensions_survive_detached_edit_and_rewrite(
             np.testing.assert_array_equal(file["groups/extension/counts"], [7, 9])
 
 
-@pytest.mark.parametrize("target", ["groups/b/data", "vars/signal/values"])
+@pytest.mark.parametrize("target", ["groups/b/data", "vars/signal"])
 def test_detached_rewrite_preserves_canonical_reference_targets(
     tmp_path: Path, target: str
 ) -> None:
     source = tmp_path / "references.h5"
-    variable = datafile.Variable(
-        np.array([1.0, 2.0]), (datafile.Axis("x", "s", np.array([0.0, 1.0])),), "V"
-    )
-    datafile.save(source, replace(_container(), vars={"signal": variable}))
+    variable = datafile.DataArray([1.0, 2.0], dims=("x",), unit="V")
+    datafile.save_v4(source, replace(_container(), vars={"signal": variable}))
     with h5py.File(source, "r+") as file:
         group = file.create_group("groups/a")
         file.create_dataset("groups/b/data", data=[7, 9])
@@ -255,29 +264,28 @@ def test_detached_rewrite_preserves_canonical_reference_targets(
         group.create_dataset(
             "references", data=[file[target].ref], dtype=h5py.ref_dtype
         )
-    loaded = datafile.load(source)
+    loaded = datafile.load_v4(source)
     source.unlink()
     destination = tmp_path / "rewritten.h5"
     changed = replace(variable, values=np.array([4.0, 8.0]))
-    datafile.save(destination, replace(loaded, vars={"signal": changed}))
+    datafile.save_v4(destination, replace(loaded, vars={"signal": changed}))
     with h5py.File(destination, "r") as file:
         canonical = file[target]
         assert file[file["groups/a"].attrs["target"]].id == canonical.id
         assert file[_dataset(file, "groups/a/references")[0]].id == canonical.id
-        np.testing.assert_array_equal(file["vars/signal/values"], [4.0, 8.0])
+        np.testing.assert_array_equal(file["vars/signal"], [4.0, 8.0])
 
 
-@pytest.mark.parametrize("target", ["vars/signal/values", "vars/signal/axes/x"])
+@pytest.mark.parametrize("target", ["vars/signal", "vars/x"])
 def test_dtype_change_keeps_object_and_region_references_canonical(
     tmp_path: Path, target: str
 ) -> None:
     source = tmp_path / "dtype.h5"
-    variable = datafile.Variable(
-        np.array([1, 2, 3, 4]),
-        (datafile.Axis("x", "s", np.array([0, 1, 2, 3])),),
-        "V",
-    )
-    datafile.save(source, replace(_container(), vars={"signal": variable}))
+    arrays = {
+        "signal": datafile.DataArray([1, 2, 3, 4], dims=("x",), unit="V"),
+        "x": datafile.DataArray([0, 1, 2, 3], unit="s"),
+    }
+    datafile.save_v4(source, replace(_container(), vars=arrays))
     with h5py.File(source, "r+") as file:
         dataset = _dataset(file, target)
         group = file.create_group("groups/references")
@@ -287,16 +295,15 @@ def test_dtype_change_keeps_object_and_region_references_canonical(
         group.create_dataset(
             "regions", data=[dataset.regionref[1::2]], dtype=h5py.regionref_dtype
         )
-    loaded = datafile.load(source)
+    loaded = datafile.load_v4(source)
     source.unlink()
-    changed = datafile.Variable(
-        np.array([10.5, 20.5, 30.5, 40.5]),
-        (datafile.Axis("x", "s", np.array([0.5, 1.5, 2.5, 3.5])),),
-        "mV",
-    )
+    changed = {
+        "signal": datafile.DataArray([10.5, 20.5, 30.5, 40.5], dims=("x",), unit="mV"),
+        "x": datafile.DataArray([0.5, 1.5, 2.5, 3.5], unit="s"),
+    }
     destination = tmp_path / "rewritten.h5"
-    datafile.save(destination, replace(loaded, vars={"signal": changed}))
-    expected = [20.5, 40.5] if target.endswith("values") else [1.5, 3.5]
+    datafile.save_v4(destination, replace(loaded, vars=changed))
+    expected = [20.5, 40.5] if target == "vars/signal" else [1.5, 3.5]
     with h5py.File(destination, "r") as file:
         canonical = _dataset(file, target)
         assert canonical.dtype == np.dtype("float64")
@@ -312,10 +319,10 @@ def test_dtype_change_keeps_object_and_region_references_canonical(
         ):
             assert file[region].id == canonical.id
             np.testing.assert_array_equal(canonical[region], expected)
-    restored = datafile.load(destination).vars["signal"]
-    assert restored.unit == "mV"
-    np.testing.assert_array_equal(restored.values, changed.values)
-    np.testing.assert_array_equal(restored.axes[0].values, changed.axes[0].values)
+    restored = datafile.load_v4(destination).vars
+    assert restored["signal"].unit == "mV"
+    np.testing.assert_array_equal(restored["signal"].values, changed["signal"].values)
+    np.testing.assert_array_equal(restored["x"].values, changed["x"].values)
 
 
 def test_opaque_group_references_remain_readable_after_rewrite(tmp_path: Path) -> None:
@@ -325,16 +332,16 @@ def test_opaque_group_references_remain_readable_after_rewrite(tmp_path: Path) -
         target = group.create_dataset("values", data=[7, 9])
         group.attrs["target"] = target.ref
     path = tmp_path / "container.h5"
-    datafile.save(
+    datafile.save_v4(
         path,
         replace(
             _container(),
             groups={"extension": datafile.GroupSource(source, "/extension")},
         ),
     )
-    loaded = datafile.load(path)
+    loaded = datafile.load_v4(path)
     source.unlink()
-    datafile.save(path, loaded, replace=True)
+    datafile.save_v4(path, loaded, replace=True)
     with h5py.File(path, "r") as file:
         reference = file["groups/extension"].attrs["target"]
         assert reference, "opaque group object references must survive copying"
@@ -345,24 +352,24 @@ def test_null_root_extension_roundtrips_as_json_scalar(tmp_path: Path) -> None:
     path = tmp_path / "null.h5"
     container = replace(
         _container(),
-        attrs=datafile.ContainerAttrs("3.0", "test", None, {"nullable": None}),
+        attrs=datafile.ContainerAttrs("4.0", "test", None, {"nullable": None}),
     )
     try:
-        datafile.save(path, container)
+        datafile.save_v4(path, container)
     except ValueError as error:
         pytest.fail(f"JSON null is a supported root scalar: {error}")
-    assert datafile.load(path).attrs.extra == {"nullable": None}
+    assert datafile.load_v4(path).attrs.extra == {"nullable": None}
 
 
 def test_unsupported_major_and_nonfinite_wire_json(tmp_path: Path) -> None:
     path = tmp_path / "bad.h5"
-    datafile.save(path, replace(_container(), docs={"note": {}}))
+    datafile.save_v4(path, replace(_container(), docs={"note": {}}))
     with h5py.File(path, "r+") as file:
-        file.attrs["format_version"] = "4.0"
-    with pytest.raises(datafile.FormatError, match="4.0"):
-        datafile.load(path)
+        file.attrs["format_version"] = "5.0"
+    with pytest.raises(datafile.FormatError, match="5.0"):
+        datafile.load_v4(path)
     with h5py.File(path, "r+") as file:
-        file.attrs["format_version"] = "3.8"
+        file.attrs["format_version"] = "4.8"
         _dataset(file, "docs/note")[()] = '{"value": NaN}'
     with pytest.raises(datafile.FormatError, match="JSON|finite"):
-        datafile.load(path)
+        datafile.load_v4(path)
