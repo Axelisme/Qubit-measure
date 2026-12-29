@@ -17,17 +17,12 @@ from qick import QickConfig
 from scipy.ndimage import gaussian_filter1d
 from zcu_tools.analysis.fitting import fit_decay, fit_decay_fringe
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import Variable
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -202,102 +197,14 @@ def _summarize_t2(
     )
 
 
-CPMG_LENGTHS_VARIABLE = "lengths"
-CPMG_SIGNALS_VARIABLE = "signals"
-
-
-def _validate_cpmg_arrays(
-    times: NDArray[np.int64],
-    lengths: NDArray[np.float64],
-    signals: NDArray[np.complex128],
-) -> None:
-    """Reject saved arrays that do not match this experiment's result layout."""
-    if times.ndim != 1:
-        raise ValueError(f"CPMG ns must be 1-D, got shape {times.shape}")
-    if lengths.ndim != 2:
-        raise ValueError(f"CPMG delays must be 2-D, got shape {lengths.shape}")
-    if signals.shape != lengths.shape:
-        raise ValueError(
-            "CPMG signals shape must match delays shape "
-            f"(got signals={signals.shape}, delays={lengths.shape})"
-        )
-    if lengths.shape[0] != times.shape[0]:
-        raise ValueError(
-            "CPMG delays first dimension must match ns length "
-            f"(got delays={lengths.shape}, ns={times.shape})"
-        )
-
-
-def _validate_cpmg_result(result: CPMG_Result) -> None:
-    """Reject saved arrays that do not match this experiment's result layout."""
-    _validate_cpmg_arrays(
-        np.asarray(result.ns, dtype=np.int64),
-        np.asarray(result.delays, dtype=np.float64),
-        np.asarray(result.signals, dtype=np.complex128),
-    )
-
-
-def _build_cpmg_result(data: GroupedLoadData[CPMG_Cfg]) -> CPMG_Result:
-    """Restore the experiment result from its saved variables and axis coordinates."""
-    lengths_variable = data.variable(CPMG_LENGTHS_VARIABLE)
-    signals_variable = data.variable(CPMG_SIGNALS_VARIABLE)
-    ns = lengths_variable.axes[1].astype(np.int64)
-    delays = lengths_variable.z.astype(np.float64)
-    signals = signals_variable.z.astype(np.complex128)
-    _validate_cpmg_arrays(ns, delays, signals)
-    return CPMG_Result(
-        ns=ns,
-        delays=delays,
-        signals=signals,
-    )
-
-
-_CPMG_VARIABLE_AXES = (
-    VariableAxisSpec.generated_arange(label="Time Index", unit="a.u.", dtype=np.int64),
-    VariableAxisSpec(
-        label="Number of Pi", unit="a.u.", field_name="ns", dtype=np.int64
-    ),
-)
-_CPMG_NATIVE_V3 = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            variable=CPMG_LENGTHS_VARIABLE,
-            axes=_CPMG_VARIABLE_AXES,
-            z=VariableZSpec(
-                field_name="delays",
-                label="Length",
-                unit="s",
-                scale=1e-6,
-                dtype=np.float64,
-            ),
-        ),
-        VariableSpec(
-            variable=CPMG_SIGNALS_VARIABLE,
-            axes=_CPMG_VARIABLE_AXES,
-            z=VariableZSpec(
-                field_name="signals",
-                label="Signal",
-                unit="a.u.",
-                dtype=np.complex128,
-            ),
-        ),
-    ),
-    result_type=CPMG_Result,
-    cfg_type=CPMG_Cfg,
-    cfg_schema_version="4.0",
-    tag="twotone/ge/cpmg",
-    result_builder=_build_cpmg_result,
-    result_validator=_validate_cpmg_result,
-)
-
-
 def _labber_curves(result: CPMG_Result) -> Mapping[str, Variable]:
-    # Labber retains the historical index grid and the two selected channels.
+    axes = (
+        Axis("Number of Pi", "a.u.", result.ns),
+        Axis("Time Index", "a.u.", np.arange(result.delays.shape[1])),
+    )
     return {
-        str(variable.data_variable): variable.variable_from_result(
-            result, context="CPMG Labber"
-        )
-        for variable in _CPMG_NATIVE_V3.variables
+        "lengths": Variable(result.delays * 1e-6, axes, "s"),
+        "signals": Variable(result.signals, axes, "a.u."),
     }
 
 
@@ -521,7 +428,6 @@ class CPMG_Exp(Experiment[CPMG_Result, CPMG_Cfg]):
         cfg_schema_version="4.0",
         tag="twotone/ge/cpmg",
         labber_builder=_labber_curves,
-        native_v3=_CPMG_NATIVE_V3,
     )
 
     Options: ClassVar[type[CPMGAnalyzeOptions]] = CPMGAnalyzeOptions

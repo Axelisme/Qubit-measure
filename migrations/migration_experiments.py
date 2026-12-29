@@ -12,13 +12,14 @@ from migrations.experiment_declaration import MigrationExperiment, historical_ax
 from migrations.experiment_declaration import (
     declare_migration_experiment as _declaration,
 )
+from migrations.grouped_native import CPMG, JPA_AUTO, POWER_QND
 from migrations.legacy_labber import LegacyAxisSchema, LegacyVariableSchema
 from migrations.legacy_run_values import (
     MUX_COHERENCE_SCHEMA,
     project_mux_coherence,
     project_unknown_detune,
 )
-from migrations.onetone_mean import MEAN_SPEC, reject_mean_projection
+from migrations.onetone_mean import MEAN_SPEC, SUMS_SPEC, reject_mean_projection
 from zcu_lab.v2.fastflux.distortion.acc_phase import (
     core as fastflux_distortion_acc_phase,
 )
@@ -27,7 +28,6 @@ from zcu_lab.v2.fastflux.distortion.phase import core as fastflux_distortion_pha
 from zcu_lab.v2.fastflux.mist import core as fastflux_mist
 from zcu_lab.v2.fastflux.t1 import core as fastflux_t1
 from zcu_lab.v2.fastflux.twotone import core as fastflux_twotone
-from zcu_lab.v2.jpa.auto_optimize import core as jpa_auto_optimize
 from zcu_lab.v2.jpa.check import core as jpa_check
 from zcu_lab.v2.jpa.flux import core as jpa_flux
 from zcu_lab.v2.jpa.flux_onetone import core as jpa_flux_onetone
@@ -46,7 +46,6 @@ from zcu_lab.v2.mux.t2echo import core as mux_t2echo
 from zcu_lab.v2.mux.t2ramsey import core as mux_t2ramsey
 from zcu_lab.v2.mux.twotone_spectrum import core as mux_twotone_spectrum
 from zcu_lab.v2.onetone.flux_dep import core as onetone_flux_dep
-from zcu_lab.v2.onetone.freq import core as onetone_freq
 from zcu_lab.v2.onetone.power_dep import core as onetone_power_dep
 from zcu_lab.v2.singleshot.amp_rabi import core as singleshot_amp_rabi
 from zcu_lab.v2.singleshot.check import core as singleshot_check
@@ -83,8 +82,6 @@ from zcu_lab.v2.twotone.ro_optimize.freq_gain import (
     core as twotone_ro_optimize_freq_gain,
 )
 from zcu_lab.v2.twotone.ro_optimize.length import core as twotone_ro_optimize_length
-from zcu_lab.v2.twotone.ro_optimize.power import core as twotone_ro_optimize_power
-from zcu_lab.v2.twotone.time_domain.cpmg import core as twotone_time_domain_cpmg
 from zcu_lab.v2.twotone.time_domain.t1 import core as twotone_time_domain_t1
 from zcu_lab.v2.twotone.time_domain.t1 import (
     scan_t1_with_tone as twotone_time_domain_scan_t1_with_tone,
@@ -206,7 +203,7 @@ MIGRATION_EXPERIMENTS = (
         Axis("gains", "Flux Pulse Gain", "a.u."),
     ),
     *PAIR_EXPERIMENTS,
-    _declaration(jpa_auto_optimize.AutoOptimizeExp),
+    _declaration(JPA_AUTO),
     _single(
         "jpa/check",
         jpa_check.CheckCfg,
@@ -320,7 +317,7 @@ MIGRATION_EXPERIMENTS = (
         Axis("values", "Flux device value", "a.u."),
     ),
     _declaration(
-        onetone_freq.FreqExp,
+        SUMS_SPEC,
         schemas=_declaration(MEAN_SPEC).schemas,
         project_payload=reject_mean_projection,
     ),
@@ -488,8 +485,8 @@ MIGRATION_EXPERIMENTS = (
         Axis("lengths", "Readout Length", "s", scale=1e-6),
         z=ZSpec("saved_scores", "Signal", "a.u.", dtype=np.float64),
     ),
-    _declaration(twotone_ro_optimize_power.PowerExp),
-    _declaration(twotone_time_domain_cpmg.CPMG_Exp),
+    _declaration(POWER_QND),
+    _declaration(CPMG),
     _declaration(twotone_time_domain_t1.T1Exp),
     _single(
         "twotone/ge/t1_with_tone",

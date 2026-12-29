@@ -31,13 +31,7 @@ from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    LoadedVariableData,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
     decode_product_sums,
     encode_product_sums,
 )
@@ -302,22 +296,6 @@ def _covariance(sums: NDArray[np.float64]) -> NDArray[np.float64]:
         return covariance
 
 
-class _MomentVariable(VariableSpec):
-    """Reject lossy disk types before the normal memory-unit conversions."""
-
-    def loaded_from_variable(
-        self, variable: Variable, *, context: str
-    ) -> LoadedVariableData:
-        """Restore totals and axes; unlike ordinary spectra require exact disk dtypes."""
-        if variable.values.dtype != self.z.dtype:
-            raise ValueError(f"{context}: incorrect IQ sums dtype")
-        # VariableSpec checks the axis count and reports the experiment and path.
-        for axis, expected in zip(reversed(variable.axes), self.axes, strict=False):
-            if axis.values.dtype != expected.dtype:
-                raise ValueError(f"{context}: incorrect {axis.name} dtype")
-        return super().loaded_from_variable(variable, context=context)
-
-
 def _validate_sweep(result: FreqResult) -> None:
     """Validate the Native sweep in memory units before save and after load."""
     freqs = result.freqs
@@ -330,12 +308,6 @@ def _validate_sweep(result: FreqResult) -> None:
     if stats.shape != freqs.shape:
         raise ValueError("Frequency and IQ totals must have the same sweep shape")
     _covariance(stats.sums)
-
-
-def _restore_freq(data: GroupedLoadData[FreqCfg]) -> FreqResult:
-    """Build the narrow-sweep result from the loaded MHz axis and IQ sums."""
-    saved = data.variable("sums")
-    return FreqResult(freqs=saved.axes[-1], sums=saved.z)
 
 
 def _mean_curve(result: FreqResult) -> Mapping[str, Variable]:
@@ -353,26 +325,6 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         cfg_type=FreqCfg,
         cfg_schema_version="3.0",
         labber_builder=_mean_curve,
-        native_v3=GroupedAxesSpec(
-            variables=(
-                _MomentVariable(
-                    variable="sums",
-                    axes=(
-                        VariableAxisSpec.generated_arange(label="Moment", unit=""),
-                        VariableAxisSpec(
-                            field_name="freqs", label="Frequency", unit="Hz", scale=1e6
-                        ),
-                    ),
-                    z=VariableZSpec("sums", label="IQ sums", unit="", dtype=np.float64),
-                ),
-            ),
-            result_type=FreqResult,
-            cfg_type=FreqCfg,
-            cfg_schema_version="3.0",
-            tag="onetone/freq",
-            result_builder=_restore_freq,
-            result_validator=_validate_sweep,
-        ),
     )
 
     def run(self, config: FreqCfg, *, context: RunContext) -> FreqResult:

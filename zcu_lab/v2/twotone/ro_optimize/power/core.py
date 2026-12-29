@@ -11,17 +11,12 @@ from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.readout_metrics import first_read_contrast, readout_metrics
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataArray, Variable
+from zcu_tools.datafile import Axis, DataArray, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
     decode_product_sums,
     encode_product_sums,
 )
@@ -164,29 +159,14 @@ class PowerCfg(ConfigBase):
     ]
 
 
-def restore_result(data: GroupedLoadData[PowerCfg]) -> PowerResult:
-    """Restore paired IQ sums and the gain axis from the QND native record."""
-    variable = data.variable("sums")
-    return PowerResult(
-        gains=variable.axes[3].astype(np.float64),
-        sums=variable.z.astype(np.float64),
-    )
-
-
-_PAIRED_LABBER = VariableSpec(
-    variable="sums",
-    axes=(
-        VariableAxisSpec(label="R2 features", unit="", values=tuple(range(6))),
-        VariableAxisSpec(label="R1 features", unit="", values=tuple(range(6))),
-        VariableAxisSpec(label="Branch", unit="", values=tuple(range(8))),
-        VariableAxisSpec(label="Gain", unit="a.u.", field_name="gains"),
-    ),
-    z=VariableZSpec(field_name="sums", label="Shot sums", unit="", dtype=np.float64),
-)
-
-
 def _labber_sums(result: PowerResult) -> dict[str, Variable]:
-    return {"sums": _PAIRED_LABBER.variable_from_result(result, context="Power QND")}
+    axes = (
+        Axis("Gain", "a.u.", result.gains),
+        Axis("Branch", "", np.arange(8, dtype=np.float64)),
+        Axis("R1 features", "", np.arange(6, dtype=np.float64)),
+        Axis("R2 features", "", np.arange(6, dtype=np.float64)),
+    )
+    return {"sums": Variable(result.sums, axes, "")}
 
 
 class PowerExp(Experiment[PowerResult, PowerCfg]):
@@ -199,14 +179,6 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         cfg_type=PowerCfg,
         cfg_schema_version="2.0",
         labber_builder=_labber_sums,
-        native_v3=GroupedAxesSpec(
-            variables=(_PAIRED_LABBER,),
-            result_type=PowerResult,
-            cfg_type=PowerCfg,
-            cfg_schema_version="2.0",
-            tag="twotone/ro_optimize/power_qnd",
-            result_builder=restore_result,
-        ),
     )
 
     def run(

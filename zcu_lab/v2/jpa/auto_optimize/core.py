@@ -18,12 +18,7 @@ from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -86,25 +81,6 @@ class JPAOptimizeAnalysis:
     best_flux: float
     best_freq: float
     best_power: float
-
-
-def _build_jpa_auto_result(data: GroupedLoadData[JPAOptCfg]) -> JPAOptimizeResult:
-    """Restore an iteration-aligned result from historical grouped arrays."""
-    scores = data.variable("snr")
-    result = JPAOptimizeResult(
-        iterations=scores.axes[0],
-        fluxes=data.variable("jpa_flux").z,
-        freqs=data.variable("jpa_freq").z,
-        powers=data.variable("jpa_power").z,
-        phases=data.variable("jpa_phase").z,
-        signals=scores.z,
-    )
-    if any(
-        column.shape != result.iterations.shape
-        for column in (result.fluxes, result.freqs, result.powers, result.phases)
-    ):
-        raise ValueError("JPA auto-optimize variables must share the iteration length")
-    return result
 
 
 class JPAOptCfg(ConfigBase):
@@ -227,83 +203,13 @@ class JPAOptCfg(ConfigBase):
     ]
 
 
-_JPA_AUTO_ITERATION_AXIS = (
-    VariableAxisSpec.generated_arange(label="Iteration", unit="a.u.", dtype=np.int64),
-)
-_NATIVE_V3 = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            variable="jpa_flux",
-            axes=_JPA_AUTO_ITERATION_AXIS,
-            z=VariableZSpec(
-                field_name="fluxes",
-                label="JPA Flux",
-                # Canonical flux unit is the neutral device-native value: the
-                # generic set_flux knob carries no physical-unit guarantee, so
-                # a.u. is the only honest cross-device contract (identity
-                # scale; legacy 'A' grouped files migrate, never load).
-                unit="a.u.",
-                dtype=np.float64,
-            ),
-        ),
-        VariableSpec(
-            variable="jpa_freq",
-            axes=_JPA_AUTO_ITERATION_AXIS,
-            z=VariableZSpec(
-                field_name="freqs",
-                label="JPA Frequency",
-                unit="Hz",
-                scale=1e6,
-                dtype=np.float64,
-            ),
-        ),
-        VariableSpec(
-            variable="jpa_power",
-            axes=_JPA_AUTO_ITERATION_AXIS,
-            z=VariableZSpec(
-                field_name="powers",
-                label="JPA Power",
-                unit="dBm",
-                dtype=np.float64,
-            ),
-        ),
-        VariableSpec(
-            variable="jpa_phase",
-            axes=_JPA_AUTO_ITERATION_AXIS,
-            z=VariableZSpec(
-                field_name="phases",
-                label="JPA Phase",
-                unit="index",
-                dtype=np.int32,
-            ),
-        ),
-        VariableSpec(
-            variable="snr",
-            axes=_JPA_AUTO_ITERATION_AXIS,
-            z=VariableZSpec(
-                field_name="signals",
-                label="SNR",
-                unit="a.u.",
-                dtype=np.float64,
-            ),
-        ),
-    ),
-    result_type=JPAOptimizeResult,
-    cfg_type=JPAOptCfg,
-    tag="jpa/auto_optimize",
-    cfg_schema_version="3.0",
-    result_builder=_build_jpa_auto_result,
-)
-
-
 class AutoOptimizeExp(Experiment[JPAOptimizeResult, JPAOptCfg]):
     RUN_SPEC: ClassVar[RunSpec[JPAOptimizeResult, JPAOptCfg]] = RunSpec(
-        tag=_NATIVE_V3.tag,
+        tag="jpa/auto_optimize",
         result_type=JPAOptimizeResult,
         cfg_type=JPAOptCfg,
-        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        cfg_schema_version="3.0",
         labber_variables=("jpa_flux", "jpa_freq", "jpa_power", "jpa_phase", "snr"),
-        native_v3=_NATIVE_V3,
     )
 
     def run(self, cfg: JPAOptCfg, *, context: RunContext) -> JPAOptimizeResult:
