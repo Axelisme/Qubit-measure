@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import numpy as np
@@ -29,12 +28,6 @@ def fixture_drain_qt_events(qapp):
     yield
     qapp.processEvents()
     qapp.processEvents()
-
-
-@pytest.fixture
-def evidence(tmp_path: Path) -> Path:
-    """Write screenshots to the caller's evidence directory or the test temp dir."""
-    return Path(os.environ.get("FLUXDEP_SESSION_EVIDENCE", str(tmp_path)))
 
 
 @pytest.fixture

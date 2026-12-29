@@ -35,7 +35,6 @@ def test_load_reselects_device_for_each_run(qapp, tmp_path: Path, monkeypatch) -
             "coil" if source.docs["metadata"]["experiment"] == "synthetic/one" else None
         ),
     )
-    evidence = Path(os.environ.get("FLUXDEP_DEFAULTS_EVIDENCE", str(tmp_path)))
     behavior = FluxDepGuiBehavior(lab, tmp_path)
     assembly = behavior.assemble(None)
     window = assembly.window
@@ -47,13 +46,11 @@ def test_load_reselects_device_for_each_run(qapp, tmp_path: Path, monkeypatch) -
         load_dialog = driver.dialog("Load spectrum")
         try:
             load_dialog.enter_text(object_name="load.file", value=str(run))
-            load_dialog.screenshot(evidence / "01-recorded.png")
             assert load_dialog.observe(object_name="native_device").text == "coil"
             load_dialog.enter_text(
                 object_name="load.device.text", value="manual", commit=False
             )
             load_dialog.click("▶")
-            load_dialog.screenshot(evidence / "02-older.png")
             assert (
                 load_dialog.observe(object_name="native_device").text
                 == "unnamed_device"
@@ -61,12 +58,11 @@ def test_load_reselects_device_for_each_run(qapp, tmp_path: Path, monkeypatch) -
             load_dialog.click("◀")
             assert load_dialog.observe(object_name="native_device").text == "coil"
             assert load_dialog.observe(object_name="load.file").text == str(new)
-            load_dialog.screenshot(evidence / "03-back-to-recorded.png")
             load_dialog.click("OK")
         except Exception:
             load_dialog.click("Cancel")
             raise
-        _assert_save_names(driver, evidence)
+        _assert_save_names(driver)
     finally:
         close_discarding_changes(window)
         behavior.close(assembly)
@@ -74,11 +70,10 @@ def test_load_reselects_device_for_each_run(qapp, tmp_path: Path, monkeypatch) -
         qapp.processEvents()
 
 
-def _assert_save_names(driver: ComponentDriver, evidence: Path) -> None:
+def _assert_save_names(driver: ComponentDriver) -> None:
     driver.click("Save…")
     chooser = driver.dialog("Save Fluxdep session")
     try:
-        chooser.screenshot(evidence / "04-first-save.png")
         assert (
             chooser.text_input(object_name="fileNameEdit").text
             == "coil-sweep_fluxdep.hdf5"
@@ -94,7 +89,6 @@ def _assert_save_names(driver: ComponentDriver, evidence: Path) -> None:
     driver.click("Save…")
     chooser = driver.dialog("Save Fluxdep session")
     try:
-        chooser.screenshot(evidence / "05-previous-save.png")
         assert chooser.text_input(object_name="fileNameEdit").text == "my-session.hdf5"
     finally:
         chooser.click("Cancel")
