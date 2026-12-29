@@ -15,4 +15,4 @@ GUI 不再開啟或分析下列實驗的存檔：
 
 這些實驗只有模擬資料。使用者 2026-12-21 裁定不支援舊檔，所以沒有相容讀取，也不轉檔。既有檔案不動。
 
-[離線 Storage migration](../../migrations/storage_migration/README.md#native-歷史證據) 不再宣告 Joint readout，fluxonium 與 transmon 的 mapping revision 分別升到 `1.40`、`1.41`。不續跑舊版 mapping 的 manifest。
+[離線 Storage migration](../storage-migration.md#historical-native-evidence) 不再宣告 Joint readout，fluxonium 與 transmon 的 mapping revision 分別升到 `1.40`、`1.41`。不續跑舊版 mapping 的 manifest。

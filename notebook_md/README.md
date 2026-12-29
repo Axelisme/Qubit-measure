@@ -18,7 +18,7 @@
 | 擬合弛豫或 echo 資料 | [T1](analysis/T1_curve.md)／[T2](analysis/T2_curve.md) | 可保存分析圖。查[各曲線的輸入與擬合](../lib/zcu_tools/notebook/analysis/README.md)或[共用誤差與權重](../lib/zcu_tools/notebook/analysis/fit_tools/README.md#缺測誤差與-flux-權重)。 |
 | 設計電路或匯出 GDS | [平面電路](circuit_design/R59_C1,1_3Q.md)／[其他電路工具](circuit_design/) | 先選 [Python 3.12 的設計環境](../README.md#其他執行環境)；可呼叫的介面見 [電路設計支援程式](../lib/zcu_tools/notebook/circuit_design/README.md)。 |
 
-需要既有 entry 的範例使用現行格式。若手上只有舊 `exps/` 或 `meta_info.json`，先看[離線遷移工具](../migrations/README.md#資料狀態--工具--結果)。要從 Python 取得實驗、開 entry 或把新 run 存回，見 [Notebook 支援程式](../lib/zcu_tools/notebook/README.md)；[ADR-0069〈顯式 cfg 與裝置環境〉](../docs/adr/0069-experiment-core-and-frontends.md#顯式-cfg-與裝置環境)說明前端與實驗的責任。
+需要既有 entry 的範例使用現行格式。若手上只有舊 `exps/` 或 `meta_info.json`，先看[離線遷移工具](../migrations/README.md#choose-a-migration)。要從 Python 取得實驗、開 entry 或把新 run 存回，見 [Notebook 支援程式](../lib/zcu_tools/notebook/README.md)；[ADR-0069〈顯式 cfg 與裝置環境〉](../docs/adr/0069-experiment-core-and-frontends.md#顯式-cfg-與裝置環境)說明前端與實驗的責任。
 
 ## 開啟 FTF Notebook
 

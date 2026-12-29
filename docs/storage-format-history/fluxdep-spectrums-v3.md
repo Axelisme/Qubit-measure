@@ -1,5 +1,7 @@
 # Fluxdep spectrums v3
 
+> 本頁的 `migrations` 指令屬於歷史版本 `c8cde6520`，只在隔離 checkout 對資料副本執行。
+
 **讀者：** operator、framework-dev。辨識 Fluxdep 分析工作檔，核對可交換的資料與舊檔升級規則。
 
 ## 管轄與識別
@@ -52,4 +54,4 @@ uv run --directory . --no-sync -- python -m migrations.upgrade_spectrums /path/s
 
 舊群組名成為 `source`，不猜原始路徑。工具保存原生掃描值、GHz 頻率、訊號、已發布的原生點及能辨識的 metadata。v2 用 `offset` 和帶號 `period` 還原半磁通與整數磁通兩條線，也保留儀器、單位和 snapshot。未標版沿用 `flux_half`、`flux_period` 與 `unnamed_device/native` 的解讀，整數線取 half 減去半個帶號 period。未記譜種類時寫明 `TwoTone`。不複製可由校準重算的 flux 陣列；舊檔沒有的 picker 設定、選區、搜尋與 fit 不補做。舊格式的未轉內容仍在原始備份。
 
-整棵專案另走 [storage migration](../../migrations/storage_migration/README.md#processed-spectrum-mapping)。它直接寫 v3，未映射的資料仍放在 companion，不由 Open 讀取。
+整棵專案另走 [storage migration](../storage-migration.md#processed-spectrum-mapping)。它直接寫 v3，未映射的資料仍放在 companion，不由 Open 讀取。

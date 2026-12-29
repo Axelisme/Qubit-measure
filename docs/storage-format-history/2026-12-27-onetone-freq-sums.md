@@ -7,7 +7,7 @@
 | Native 變數 | 內容 | 怎麼分析 |
 | --- | --- | --- |
 | `/vars/sums` | float64，NumPy 維序是 Frequency（Hz）、Moment（無單位）。Moment 座標 0 到 5 依序代表 N、ΣI、ΣQ、ΣI²、ΣIQ、ΣQ²。 | [一般 Load](../../zcu_lab/v2/onetone/README.md#freq-的統計與保存) 可還原平均與逐點協方差。 |
-| `/vars/data` | 一維複數平均，Frequency（Hz）。 | 用 [MEAN_SPEC 離線讀取與重分析](../../migrations/README.md#窄掃頻譜離線重分析)。缺少可用 cfg 仍可分析，不提供寫回。 |
+| `/vars/data` | 一維複數平均，Frequency（Hz）。 | 用 [MEAN_SPEC 離線讀取與重分析](../../migrations/README.md#reanalyze-mean-spectra-offline)。缺少可用 cfg 仍可分析，不提供寫回。 |
 
 兩種格式不互轉。舊檔沒有實收發數或二階矩，無法從平均推回 shot SEM。舊 Labber 匯入列 pending。新 Labber 只匯出平均曲線。這次變更不涵蓋 `signal`、`OneTone/single` 或廣掃。
 

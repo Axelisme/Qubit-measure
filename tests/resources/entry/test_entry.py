@@ -77,9 +77,8 @@ def test_fixed_identity_rejects_naive_creation_time_before_creating_directories(
     assert all(not root.exists() for root in entry_roots)
 
 
-@pytest.mark.parametrize("legacy", [None, "not-a-uuid", {"malformed": [1]}])
-def test_legacy_entry_identity_is_ignored_until_explicit_write(
-    entry: ResultEntry, entry_roots: tuple[Path, Path], legacy: object
+def test_parameter_edits_preserve_general_extensions(
+    entry: ResultEntry, entry_roots: tuple[Path, Path]
 ) -> None:
     point = entry.new_point("working")
     yaml = YAML(typ="safe")
@@ -89,10 +88,7 @@ def test_legacy_entry_identity_is_ignored_until_explicit_write(
     ]
     for path in paths:
         document = yaml.load(path.read_text(encoding="utf-8"))
-        document["general"].pop("entry_id", None)
         document["general"]["ext"] = {"note": "kept"}
-        if legacy is not None:
-            document["general"]["entry_id"] = legacy
         with path.open("w", encoding="utf-8") as stream:
             yaml.dump(document, stream)
     before = {path: path.read_bytes() for path in paths}
@@ -181,18 +177,14 @@ def test_global_edit_discards_body_failure_and_allows_the_next_transaction(
     assert entry.parameters().description == "next annotation"
 
 
-@pytest.mark.parametrize(
-    "legacy", ["00000000-0000-4000-8000-000000000001", {"obsolete": "identity"}]
-)
-def test_global_refresh_publishes_replacement_content_ignoring_legacy_identity(
-    entry_roots: tuple[Path, Path], entry: ResultEntry, legacy: str | dict[str, str]
+def test_global_refresh_publishes_replacement_content(
+    entry_roots: tuple[Path, Path], entry: ResultEntry
 ) -> None:
     results, _database = entry_roots
     entry.parameters().description = "original annotation"
     global_path = results / "entry" / "parameters.yaml"
     yaml = YAML(typ="safe")
     document = yaml.load(global_path.read_text(encoding="utf-8"))
-    document["general"]["entry_id"] = legacy
     document["general"]["description"] = "external annotation"
     with global_path.open("w", encoding="utf-8") as stream:
         yaml.dump(document, stream)

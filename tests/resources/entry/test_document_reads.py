@@ -21,6 +21,23 @@ from zcu_tools.resources.entry.schema import ParameterContent, ParameterDocument
 from .view_support import create_entry, registered_model
 
 
+def test_snapshot_projects_general_without_mutating_identity() -> None:
+    timestamp = "2026-10-23T00:00:00Z"
+    content = ParameterContent(
+        {
+            "format": "zcu.parameter-container",
+            "format_version": "2.0",
+            "schema_version": 1,
+            "general": {"entry_id": "old", "created_at": timestamp},
+            "components": {},
+        }
+    )
+    assert content.general is not None
+    assert content.general.created_at == timestamp
+    assert content.project().general == content.general
+    assert content.section("general") == {"entry_id": "old", "created_at": timestamp}
+
+
 @pytest.mark.parametrize("owner", ["global", "point"])
 def test_static_units_follow_declared_fields_without_reading_values(
     tmp_path: Path, registry_state_guard: None, owner: str

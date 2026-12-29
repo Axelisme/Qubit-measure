@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-30 | `e8139e684` | [歷史匯入工具退役與 Run 檔名](2026-12-30-migration-baseline.md) | `data.h5`、`legacy.h5`、`general.entry_id` | 封存檔保留原始內容。舊轉換指令查 `c8cde6520`，只對副本操作。 |
 | 2026-12-29 | `94d9bab51` | [表單草稿的 module 欄位不再多包一層](2026-12-29-form-draft-shape.md) | GUI 記住的 `measure-session.json`；tab `input` 裡的 `{"kind": "ref", ...}`、`{"kind": "inline", "module": ...}` 改成 `{"type": "ref", ...}` 和 Spec 本身 | 舊草稿照開，不轉換：module 與 waveform 欄位回預設值，其他欄位還原。 |
 | 2026-12-28 | `7407478fe` | [Reset check 分析摘要欄位改名](2026-12-27-ac-stark-reset-check-readout-classes.md#reset-check-分析摘要) | `singleshot/reset_check` 的 `analysis/*.json`；`summary.max_p_other` 沒有值時為 `null` | 舊摘要不轉檔。可載入的 Run 可重新 Analyze。 |
 | 2026-12-28 | `424d3667a` | [Heralded 條件相位與 Local Z 保存讀出類別](2026-12-28-heralded-phase-local-z-readout-classes.md) | `two_qubit/conditional_phase_heralded`、`two_qubit/local_z_heralded`；`docs/run_values/values/readout_classes` | 缺少類別清單的舊檔不轉檔，用 `7cc09a59d` 離線讀取。 |
@@ -57,8 +58,8 @@
 | 2026-12-17 | `ae74321d6`（`c1d297ef8`） | [Fluxdep spectrums v3](fluxdep-spectrums-v3.md#寫入與升級) 依各譜遮罩篩點，不再保存距離門檻。Fit 改存解釋點數，不存距離分數或殘差。 | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=3`；新 `fit/explained/`；舊 `selection/` attr `min_distance`、`fit/` attr `best_distance` 和 `fit/quality/` | 舊 v3 直接開啟。忽略舊欄位，不轉換遮罩或統計；再次存檔省略舊欄位。 |
 | 2026-12-17 | `6b8d4c79b` | [自動讀出搜尋的長度改為 ADC 窗](2026-12-17-readout-auto-length.md)。格式不變。 | Tag `twotone/ge/ro_optimize/auto`；`cfg_schema_version: 3.0`；變數 `readout_length` | 當時照讀、不換算；現行版本[不再讀取 3.0 檔](2026-12-17-ro-optimize-auto-search.md#舊檔怎麼讀)。 |
 | 2026-12-16 | `cf8907fae` | [Predictor v2](predictor-v2.md) 的 flux frame 改由所有已對齊的譜推導，格式不變。 | JSON `format: zcu.predictor`、`version: 2`；`flux: {offset, period, unit}` | 舊 v2 檔照常讀取，不需轉換。 |
-| 2026-12-15 | `2e74266c4` | [Fluxdep spectrums v3](fluxdep-spectrums-v3.md) | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=3`；`spectrums/` 下的 `source` attr | 共用 reader 只讀 v3；舊檔用 [`migrations.upgrade_spectrums`](fluxdep-spectrums-v3.md#離線升級) 預覽及備份後轉換。 |
-| 2026-12-14 | `e30a92ff9` | [舊匯入 run 目錄加上實驗名](2026-12-14-legacy-run-names.md) | `producer=zcu_tools offline historical import`；`groups/legacy` attrs `experiment`、`run_id` | 用 `migrations.rename_legacy_runs` 逐 entry 預覽與改名；保留完整 run_id 尾碼、檔案與匯入報告。 |
+| 2026-12-15 | `2e74266c4` | [Fluxdep spectrums v3](fluxdep-spectrums-v3.md) | HDF5 根 attrs `format=zcu.fluxdep-spectrums`、`version=3`；`spectrums/` 下的 `source` attr | 共用 reader 只讀 v3；舊檔用歷史版本 [`migrations.upgrade_spectrums`](fluxdep-spectrums-v3.md#離線升級) 預覽及備份後轉換。 |
+| 2026-12-14 | `e30a92ff9` | [舊匯入 run 目錄加上實驗名](2026-12-14-legacy-run-names.md) | `producer=zcu_tools offline historical import`；`groups/legacy` attrs `experiment`、`run_id` | 用歷史版本 `migrations.rename_legacy_runs` 逐 entry 預覽與改名；保留完整 run_id 尾碼、檔案與匯入報告。 |
 | 2026-12-13 | `d6e60b274` | [四個讀出鏈實驗改存正規化 IQ 的總和](2026-12-13-readout-normalization.md)。欄位與格式不變。 | `sums`；`readout_chain_t1`、`readout_tune_freq`、`readout_tune_power`、`readout_tune_length` | 同版舊檔的和仍是原始擷取單位；讀取不辨識、不換算。 |
 | 2026-12-12 | `88500f9e3` | [T1 讀出鏈樣本紀錄的單側上限](2026-12-12-readout-chain-t1-sample-upper-limit.md)。點估計和上限分欄，已由[標準誤格式](2026-12-17-readout-chain-t1-standard-error.md)取代。 | `t1_upper95_us` | 舊列照讀，不補欄；缺少欄位的舊列不能靠它辨識單側上限。 |
 | 2026-12-12 | `ce1e29077` | <a id="readout-chain-t1-stats49"></a>[T1 讀出鏈的 49 個總和](2026-12-12-readout-chain-t1-stats49.md)。Tag `readout_chain_t1`；`cfg_schema_version: 4.0`；grouped 變數 `sums`、`block_counts`、`pair_counts`。 | `n90_sums`；`/vars: missing variables ['block_counts', 'pair_counts', 'sums']` | 3.0 的 N90 總和與 cycle 數無法還原新統計量，現行程式不讀；用 `480c1e279` 讀取舊結果。 |

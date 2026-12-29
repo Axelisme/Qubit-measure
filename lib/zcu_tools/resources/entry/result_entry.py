@@ -640,7 +640,10 @@ class ResultEntry:
                     YAML(typ="safe").load(stream)
                 )
             validate_parameter_header(document, source=source)
-            general = ParameterGeneral.model_validate(document.get("general"))
+            fields = TypeAdapter(YamlMap).validate_python(document.get("general"))
+            general = ParameterGeneral.model_validate(
+                {"created_at": fields.get("created_at")}
+            )
         except (ValueError, YAMLError) as error:
             raise ValueError(f"{source}: {error}") from error
         return EntryIdentity(
