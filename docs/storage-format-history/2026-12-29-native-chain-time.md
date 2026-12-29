@@ -21,6 +21,6 @@ Echo 和 Ramsey 另存 `Actual detune`。它是硬體量化後的相位斜坡頻
 
 ## 歷史 Native 與 Labber
 
-原先可載入的 major 3 檔按各 [`RunSpec`](../../lib/zcu_tools/experiment/run_spec.py) 的 `native_v3` 讀取。它們的統計欄位仍用舊順序，echo 和 Ramsey 的斜坡仍從 `docs/run_values` 讀取。`chain/t1` 的 cfg `4.0` 若沒有 `sampling`，仍還原為 `linear`。不批次轉檔，不改寫舊檔；退役的同名 `1.0` 實驗與前一版 `readout_chain_t1` tag 不因此恢復支援。
+[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。Major 3 的統計欄位按舊順序排列，Echo 和 Ramsey 的斜坡記在 `docs/run_values`。`chain/t1` 的 cfg `4.0` 若沒有 `sampling`，仍還原為 `linear`。不批次轉檔，不改寫舊檔；退役的同名 `1.0` 實驗與前一版 `readout_chain_t1` tag 不因此恢復支援。
 
 Labber 仍各自匯出 `sums`、`block_counts`、`pair_counts` 三個 log。`sums` 的 `Statistic` 是數值索引 0–48；Labber 不另匯出標籤或 `Actual detune`。Native 檔才是 Load 和重分析的正本。

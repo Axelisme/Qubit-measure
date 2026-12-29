@@ -15,7 +15,7 @@
 
 ## 歷史 Load
 
-從同一實驗入口讀受支援的 major 3。舊 One-tone 將訊號和兩軸放在 `data`；舊 Two-tone 用 `coordinates` 和 `signals`；舊 flux map 用 `flux_values`、`frequencies` 和 `signals`。由 [RunSpec 的歷史宣告](../../lib/zcu_tools/experiment/README.md#讀寫明確路徑)按檔頭版本選讀，不靠陣列形狀猜格式。cfg 不相容時仍可讀有效的 Result；不從目前表單補 cfg。One-tone 的重新擬合仍需要可讀的原 cfg。舊檔保留原樣，不批次轉檔。既有 [Labber 離線匯入](../../migrations/README.md#legacy-resultdatabase--native-storage)仍用歷史 mapping。
+[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。舊 One-tone 將訊號和兩軸放在 `data`；舊 Two-tone 用 `coordinates` 和 `signals`；舊 flux map 用 `flux_values`、`frequencies` 和 `signals`。Native 4 的 cfg 不相容時仍可讀有效的 Result；不從目前表單補 cfg。One-tone 的重新擬合仍需要可讀的原 cfg。舊檔保留原樣，不批次轉檔。既有 [Labber 離線匯入](../../migrations/README.md#legacy-resultdatabase--native-storage)仍用歷史 mapping。
 
 ## Labber 衍生輸出
 

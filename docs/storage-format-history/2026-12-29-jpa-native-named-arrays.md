@@ -17,6 +17,6 @@
 
 ## 舊檔怎麼讀
 
-每個入口按檔頭的 major 版本選擇映射，仍讀取符合原有軸、單位和形狀的 Native major 3。Auto optimize 舊檔的五個 grouped 變數必須對齊同一個 iteration 長度。偏壓單位為 `A` 的舊 grouped 變數仍不符合直接 Load 契約。離線 migration 保留原來的匯入映射。新版不批次轉換或覆寫舊檔，也不從名目設定補缺值。
+[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。離線匯入保留原對照。Auto optimize 舊檔的五個 grouped 變數必須對齊同一個 iteration 長度。偏壓單位為 `A` 的舊 grouped 變數不符合原單位契約。新版不批次轉換或覆寫舊檔，也不從名目設定補缺值。
 
 Labber 繼續匯出前五個入口的 `data` trace 或網格；Auto optimize 則在同一個 iteration 網格匯出原來五條通道。Labber 不作為 Native Load 輸入。

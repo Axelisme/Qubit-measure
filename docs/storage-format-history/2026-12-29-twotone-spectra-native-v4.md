@@ -20,6 +20,6 @@
 
 ## Load 與匯出
 
-同一入口仍接受原 tag 的 Native major 3，按原有軸名、軸序、單位和 cfg 版號讀取。`twotone/freq` 的 major 3 頻率存 MHz；其他頻率軸原本就存 Hz。GUI registry key、持久 tag 和 cfg schema 版號不變。若歷史 cfg 的具體設定無法重建，保留可用 Result，不借用目前表單。舊檔不轉寫；歷史 Labber 檔仍走[離線遷移](../../migrations/README.md)，不由 Notebook 或 Measure Load 直接匯入。
+[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。`twotone/freq` 的 major 3 頻率存 MHz；其他頻率軸原本就存 Hz。GUI registry key、持久 tag 和 cfg schema 版號不變。若歷史 cfg 的具體設定無法重建，保留可用 Result，不借用目前表單。舊檔不轉寫；歷史 Labber 檔仍走[離線遷移](../../migrations/README.md)，不由 Notebook 或 Measure Load 直接匯入。
 
-Labber 匯出仍只包含 `data` 與其步進軸，CKP 保留同一個三維 log。匯出頻率使用新宣告的 Hz；CKP 和 Dispersive 的準備軸單位改為空字串。獨立校準 workflow 的單次頻率掃描使用同一份 `twotone/freq` 宣告。Trace 讀取仍選 `data`，major 3 回 MHz，major 4 回 Hz，均保留原複數值。
+Labber 匯出仍只包含 `data` 與其步進軸，CKP 保留同一個三維 log。匯出頻率使用新宣告的 Hz；CKP 和 Dispersive 的準備軸單位改為空字串。獨立校準 workflow 的單次頻率掃描使用同一份 `twotone/freq` 宣告。Trace 讀取 `data`，頻率用 Hz，保留原複數值。

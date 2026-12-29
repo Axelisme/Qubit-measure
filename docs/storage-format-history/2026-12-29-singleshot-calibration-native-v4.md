@@ -1,6 +1,6 @@
 # 單發校準與檢查：Native major 4
 
-**讀者：** operator、lab-author。核對校準 Run 的欄位，以及哪些舊檔仍可 Load。
+**讀者：** operator、lab-author。核對校準 Run 的欄位，以及舊檔的讀取限制。
 
 新 Run 使用 `zcu.container` 4.0。五個持久 tag 與 `cfg_schema_version` 4.0 不變。各份量測和座標是 `/vars/<name>` 的獨立 dataset，按 NumPy 順序標明 `dims`。cfg 仍保留在 `/docs/cfg`，Analysis／Post-Analysis 摘要不變。
 
@@ -14,4 +14,4 @@
 
 Raw IQ 不縮減為發數。Raw IQ 和 counts 中的 NaN 留在原來的缺測位置，不以零補值。`Class counts.Readout class` 保存當次欄序；`Class counts.Readout class.Confusion matrix` 的列是真實類別、欄是判讀類別，沒有校準表時省略。Labber 保留原有 raw IQ 或 counts 匯出，不加入字串標籤或校準表。Coherence fluxdep 的 `singleshot-ge.h5` 和一般 GE Run 使用同一格式。
 
-原本可讀的 Native major 3 仍由各入口的 `RunSpec.native_v3` 讀取，不改寫原檔。缺 `readout_classes` 的舊 AC Stark 和 Reset check Run 仍拒讀，因為無法從欄數判斷第三類。舊格式的離線讀取方法見 [AC Stark 和 Reset check 保存讀出類別](2026-12-27-ac-stark-reset-check-readout-classes.md)。
+[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。缺 `readout_classes` 的舊 AC Stark 和 Reset check Run 仍拒讀，因為無法從欄數判斷第三類。舊格式的離線讀取方法見 [AC Stark 和 Reset check 保存讀出類別](2026-12-27-ac-stark-reset-check-readout-classes.md)。

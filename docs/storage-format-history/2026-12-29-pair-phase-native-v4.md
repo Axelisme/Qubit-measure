@@ -20,6 +20,6 @@
 
 ## 舊檔與 Labber
 
-Native major 3 仍讀 `/vars/sums` 的附軸資料及 `/docs/run_values` 內的 `readout_classes`。同一個 `RunSpec` 依容器版號選擇對應映射，不靠形狀推定，不改寫舊檔。缺少歷史分類清單的檔案仍不可直接 Load，依原紀錄選用可讀的版本：[Chevron／Constructive phase／CZ amplitude](2026-12-27-target-state-rb-readout-classes.md)、[Conditional phase／Local Z](2026-12-27-conditional-and-local-z-readout-classes.md)、[兩個 Heralded 版](2026-12-28-heralded-phase-local-z-readout-classes.md)。
+[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。Major 3 使用 `/vars/sums` 的附軸資料及 `/docs/run_values` 內的 `readout_classes`。缺少歷史分類清單的檔案仍不可直接 Load，依原紀錄選用可讀的版本：[Chevron／Constructive phase／CZ amplitude](2026-12-27-target-state-rb-readout-classes.md)、[Conditional phase／Local Z](2026-12-27-conditional-and-local-z-readout-classes.md)、[兩個 Heralded 版](2026-12-28-heralded-phase-local-z-readout-classes.md)。
 
 Labber 從同一份 Result 匯出原來的 `sums` 通道、數字步進軸與 SI 座標，不含標籤或讀錯機率表。要重做分類條件分析，使用 Native Run。

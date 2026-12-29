@@ -13,8 +13,8 @@
 | `twotone/ge/ro_optimize/auto` | `4.0` | `point_freq`（Hz）、`point_gain`（a.u.）、`point_length`（s）、`iterations` 沿 `Search point`。`IQ sums` 另有 `Prepared State` 和 `IQ sums.Moment`。`coarse`、`rounds` 保存決策紀錄。 | 依序 `point_freq`、`point_gain`、`point_length`、`iterations` |
 | `twotone/ge/ro_optimize/weights` | `3.0` | `Signal`：`Prepared State`, `Time`，兩條未扣 ADC 零點的平均 IQ。`Prepared State` 保存 π off／on 的順序 `[0, 1]`，`Time` 存 s。 | `data`，`Prepared State` × `Time` |
 
-Freq、FreqGain 和 Length 用校正後的三階總和與純量 `Skew penalty` 重算 SNR，不另存分數。這三個實驗的舊 Native `data` 只有 SNR。讀回後保留這份分數；若以新格式儲存，就寫 `Signal` 而非補出 `IQ sums` 或 `Skew penalty`。三階矩依每個準備方式的實收發數正規化，準備順序是 g 後 e。未知點仍為 NaN。
+Freq、FreqGain 和 Length 用校正後的三階總和與純量 `Skew penalty` 重算 SNR，不另存分數。這三個實驗的舊 Native `data` 只有 SNR。只有分數的 Result 存為 major 4 時寫 `Signal` 而非補出 `IQ sums` 或 `Skew penalty`。三階矩依每個準備方式的實收發數正規化，準備順序是 g 後 e。未知點仍為 NaN。
 
 Power QND 的分支索引是 `4 * prepare_pi + 2 * r1_on + middle_pi`。`IQ sums[..., 1, 2]` 是同一發扣零點後 `I_R1 × Q_R2` 的總和，不是把兩份邊際總和相乘。Native 以欄名保存特徵順序，Labber 仍以數字索引。Auto 在 `confirm_freq`、`confirm_gain`、`confirm_length` 保存已選終點，並在 `Confirmation IQ sums` 保存獨立補量；未選終點時沒有這四份陣列，已選但未完成補量時總和為 NaN。
 
-各入口按原有 major 3 契約讀取舊檔，不修改原檔，也不擴大舊檔支援。Auto 的較早格式與 Power QND 的不支援版本仍按各自歷史條目的方式讀取。舊 cfg 能否還原仍依該入口原有 cfg 規則判定。
+[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。Auto 的較早格式與 Power QND 的不支援版本仍按各自歷史條目的方式讀取。舊 cfg 能否還原仍依該入口原有 cfg 規則判定。

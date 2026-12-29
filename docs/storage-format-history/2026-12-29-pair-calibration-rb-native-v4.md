@@ -20,6 +20,6 @@ RB 保存未正規化的計數。有量測但零發是 0，未量座標是 NaN�
 
 ## 舊 Native 與 Labber
 
-Load 依容器 major 選映射，不從形狀判版本。Major 3 的 GE 仍從附軸 `data` 還原；兩個 RB 從 `sums` 和 `docs/run_values/values/readout_classes` 還原。原檔不改寫、不轉檔。缺少類別清單或分類前軸不相容的舊 RB 仍不可直接 Load，分別參照 [普通 RB 的類別變更](2026-12-27-target-state-rb-readout-classes.md)、[Heralded RB 的類別變更](2026-12-27-heralded-spectra-rb-readout-classes.md)與 [Heralded RB 的 X mask 變更](2026-12-21-rb-heralded-x-mask.md)。
+[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。Major 3 的 GE 使用附軸 `data`。兩個 RB 使用 `sums` 和 `docs/run_values/values/readout_classes`。原檔不改寫、不轉檔。缺少類別清單或分類前軸不相容的舊 RB 仍不可直接 Load，分別參照 [普通 RB 的類別變更](2026-12-27-target-state-rb-readout-classes.md)、[Heralded RB 的類別變更](2026-12-27-heralded-spectra-rb-readout-classes.md)與 [Heralded RB 的 X mask 變更](2026-12-21-rb-heralded-x-mask.md)。
 
 Labber 沿用歷史單通道：GE 是 `data`（a.u.），軸依序是 `Qubit`、`Preparation (0=gg, 1=ge, 2=eg, 3=ee)`、`Shot Index`；兩個 RB 都是 `sums`（無單位），依序是 `Seed`、`Arm`、`Clifford depth`、Heralded 版的 `X mask (0=II, 1=IX, 2=XI, 3=XX)`，最後接各讀出的數字分類軸。Labber 的軸均無單位。不把 Native 類別名稱或機率表匯成通道；要重做校正與分析時用 Native Run。

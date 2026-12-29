@@ -16,6 +16,6 @@
 
 `IQ sums` 是 float64 同批 shot 總和。`IQ sums.Moment` 按 `1`、`I`、`Q`、`I²`、`IQ`、`Q²` 標列，Load 核對欄序。平均與協方差都從同一份總和推導。其他四項的 `data` 是 complex128 平均 IQ，Lookback 的值是 decimated ADC 樣本，不是積分點。缺測仍用 NaN。
 
-一般 Load 保留上述五項已支援的 major 3 版面。窄掃 major 3 要有 [`sums`](2026-12-27-onetone-freq-sums.md)；只有平均 `data` 時仍須走[離線重分析](../../migrations/README.md#窄掃頻譜離線重分析)，不補發數或矩。既有匯入規則不變，不搬移或改寫歷史檔。Labber 的複數 `data` 與軸、單位不變；窄掃只匯出推導的平均，不帶矩。
+[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。窄掃 major 3 有總和的版面見 [`sums`](2026-12-27-onetone-freq-sums.md)；只有平均 `data` 時仍須走[離線重分析](../../migrations/README.md#窄掃頻譜離線重分析)，不補發數或矩。既有匯入規則不變，不搬移或改寫歷史檔。Labber 的複數 `data` 與軸、單位不變；窄掃只匯出推導的平均，不帶矩。
 
 [回到歷程](INDEX.md)

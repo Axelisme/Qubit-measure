@@ -18,6 +18,6 @@ Auto 的 `iterations` 沿 `Search point` 保存 int64；0 是粗看。`coarse` �
 
 四個掃描的 Labber 匯出仍用 `sums` 和數字統計索引。Auto 仍只匯出 `point_freq`、`point_gain`、`point_length` 和 `iterations`。Labber 匯出不取代 Native 正本。
 
-Native major 3 的欄位與附軸解析不變。每個 `RunSpec.native_v3` 繼續還原該 tag 原先支援的舊檔；不轉檔、不改原始檔。Auto 的舊欄位見[原格式紀錄](2026-12-17-readout-tune-auto.md)。
+[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。Auto 的舊欄位見[原格式紀錄](2026-12-17-readout-tune-auto.md)。
 
 [回到歷程](INDEX.md)

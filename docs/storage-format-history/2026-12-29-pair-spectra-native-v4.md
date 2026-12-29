@@ -21,6 +21,6 @@
 
 ## 舊檔與 Labber
 
-Native major 3 照原宣告讀取 `/vars/sums` 的附軸資料與 `/docs/run_values` 的分類清單，不依形狀猜格式，不改寫舊檔。若舊檔缺清單，仍須用歷史版本：[普通條件頻譜](2026-12-27-conditional-and-local-z-readout-classes.md)、[Heralded 條件頻譜](2026-12-27-heralded-spectra-rb-readout-classes.md)、[Idle ZZ](2026-12-27-idle-zz-readout-classes.md)。不支援的舊掃描形狀也不新增讀取方式。
+[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。Major 3 使用 `/vars/sums` 的附軸資料與 `/docs/run_values` 的分類清單。若舊檔缺清單，仍須用歷史版本：[普通條件頻譜](2026-12-27-conditional-and-local-z-readout-classes.md)、[Heralded 條件頻譜](2026-12-27-heralded-spectra-rb-readout-classes.md)、[Idle ZZ](2026-12-27-idle-zz-readout-classes.md)。不支援的舊掃描形狀也不新增讀取方式。
 
 Labber 從同一份 Result 匯出原有 `sums` 通道、數字分類軸與原有座標單位。不輸出分類標籤或讀錯機率表。要做分類條件分析，使用 Native Run。

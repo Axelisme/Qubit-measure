@@ -1,4 +1,4 @@
-**讀者：** operator、lab-author、framework-dev、agent。辨認 Fastflux Run 的座標、單位與可用的舊檔讀取入口。
+**讀者：** operator、lab-author、framework-dev、agent。辨認 Fastflux Run 的座標、單位與舊檔處理方式。
 
 # Fastflux 改用 Native major 4
 
@@ -21,7 +21,7 @@ Result 仍用 µs 與 MHz。Analyze 用已保存的脈衝設定，將失真掃�
 
 ## 舊檔與 Labber
 
-在原實驗入口直接 Load 同 tag 的 Native major 3，無須轉檔。`RunSpec.native_v3` 保留原附軸和 cfg 對應；離線舊資料匯入仍使用這套映射。兩種 Native 版本都不從當前表單補歷史 cfg。要按脈衝設定分析的失真實驗在 cfg 不可用時仍可讀取 Result，但不能執行 Analyze。
+[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。不從當前表單補歷史 cfg。要按脈衝設定分析的失真實驗在 cfg 不可用時仍可讀取 Result，但不能執行 Analyze。
 
 Labber 照常匯出單一 `data` 通道及兩條實際掃描座標，單位不變。座標不是額外的訊號通道。
 

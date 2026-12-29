@@ -21,4 +21,4 @@ Labber 沿用 `data` 或 `counts` 通道及原先的數值軸。Tone sweep 的�
 
 ## 舊檔處理
 
-同 tag 且符合原資料契約的 Native major 3 可用 `RunSpec.native_v3` Load。不轉檔，也不改原檔。缺 raw IQ 的 Rabi 檔仍拒讀。普通 T1 和固定 tone 的舊檔必須帶 [`docs/run_values` 的讀出類別](2026-12-27-t1-readout-classes.md)。拆分後的 Gain／Freq major 3 用舊數值軸還原固定的 g/e/Other 順序；其校正仍從該 Run 已保存的 cfg 讀取。Gain Load 保留舊檔的負值，新 Run 仍拒絕負增益端點。舊共用 tone sweep tag 不能確定外軸，仍不接受 Load。
+[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。以下是 major 3 的歷史版面。缺 raw IQ 的 Rabi 檔仍拒讀。普通 T1 和固定 tone 的舊檔必須帶 [`docs/run_values` 的讀出類別](2026-12-27-t1-readout-classes.md)。拆分後的 Gain／Freq major 3 用舊數值軸還原固定的 g/e/Other 順序；其校正仍從該 Run 已保存的 cfg 讀取。歷史 Gain 可能有負值，新 Run 仍拒絕負增益端點。舊共用 tone sweep tag 不能確定外軸，仍不接受 Load。
