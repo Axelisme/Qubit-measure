@@ -628,9 +628,10 @@ class RecipeTab:
         """Apply selected IDs and optional edits, Primary then Post.
 
         Use selections from the latest proposal for this tab. Repeated or unknown
-        IDs raise before Apply. The GUI owner validates edits and writes the
-        resulting plans at the current destinations. Existing draft edits and
-        retargets remain in effect. Confirmed prefixes survive write failures.
+        IDs raise before Apply. Existing draft edits and retargets remain in
+        effect. The GUI checks everything before writing to the current
+        destinations; a refusal raises GuiRpcError and writes nothing. A write that
+        stops partway returns a failed receipt listing what was written.
         """
         return self._runtime.accept_writeback(self.tab, selections)
 

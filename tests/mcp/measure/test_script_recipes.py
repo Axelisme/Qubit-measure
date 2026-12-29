@@ -215,9 +215,7 @@ def test_writeback_question_validates_before_accept_and_save(
         if decision.accepted:
             receipt = tab.accept_writeback(decision.selections)
             assert receipt.status == "completed"
-            assert receipt.items[0].destination.path == "Q1.freq"
-            assert receipt.items[0].destination.entry_name == entry_name
-            assert receipt.items[0].destination.point == point
+            assert receipt.items[0].target == "Q1.freq"
         tab.save()
         return Report(count=inputs.count)
 
@@ -230,6 +228,11 @@ def test_writeback_question_validates_before_accept_and_save(
         assert pending is not None
         question = pending.question
         items = question.model_dump(mode="json")["proposal"]["items"]
+        assert items[0]["destination"] == {
+            "path": "Q1.freq",
+            "entry_name": entry_name,
+            "point": point,
+        }
         with pytest.raises((ValueError, ValidationError)):
             answer_and_wait(
                 execution,
@@ -254,7 +257,7 @@ def test_writeback_question_validates_before_accept_and_save(
         )
         assert reply.data["outcome"]["status"] == "completed"
         methods = [method for method, _ in client.transport.sent]
-        assert methods.index("tab.writeback_accept") < methods.index(
+        assert methods.index("tab.writeback_apply") < methods.index(
             "tab.save_artifacts"
         )
     finally:
@@ -802,6 +805,16 @@ def test_mapping_writeback_round_trips_without_guessing_or_mutating_owner_values
                 ],
                 "destination_context": {"entry_name": "entry", "point": "current"},
             }
+        if method == "tab.writeback_apply":
+            written = {
+                "subtab_id": "analysis",
+                "id": "param-0",
+                "kind": "module",
+                "target": "library:opaque.key",
+                "value": proposed,
+                "destination": {"entry_name": "entry", "point": "current"},
+            }
+            return {"status": "completed", "items": [written], "error": None}
         return gui.respond(method, params)
 
     @recipe("synthetic", "Confirm an opaque persistent module value")
@@ -838,7 +851,7 @@ def test_mapping_writeback_round_trips_without_guessing_or_mutating_owner_values
         writes = [
             params["stages"]
             for method, params in client.transport.sent
-            if method == "tab.writeback_accept"
+            if method == "tab.writeback_apply"
         ]
         assert writes == [[{"subtab_id": "analysis", "ids": ["param-0"]}]]
     finally:

@@ -42,6 +42,8 @@ from tests.gui.app.measure._synthetic import (
     SampleRun,
 )
 
+from ._submit import apply_items
+
 
 def ReviewAdapter_get_writeback_items(
     req: WritebackRequest[SampleRun, SampleAnalysis],
@@ -123,7 +125,7 @@ def review(
         widget.populate(draft.preview(), draft.preview_values())
 
     def apply() -> None:
-        draft.apply()
+        apply_items(service, draft)
         populate()
 
     widget.apply_requested.connect(apply)

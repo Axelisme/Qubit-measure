@@ -732,8 +732,8 @@ class RecipeRuntime:
     ) -> WritebackReceipt:
         """Write IDs from the latest tab proposal using current owner drafts.
 
-        Reject duplicate or unknown IDs. The GUI owner validates edits before
-        writing. The receipt retains the confirmed prefix and captured candidates.
+        Reject duplicate or unknown IDs. The run retains every returned receipt.
+        Errors follow send_writeback.
         """
         run = self._current_runs.get(tab)
         captured = run.candidates if run is not None else ()

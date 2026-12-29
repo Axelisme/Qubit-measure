@@ -25,6 +25,7 @@ from zcu_tools.gui.app.measure.registry import Registry
 from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
+from zcu_tools.gui.app.measure.writeback import PaneWrite, Submission, WrittenItem
 from zcu_tools.gui.event_bus import BaseEventBus as EventBus
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
@@ -166,10 +167,18 @@ def test_main_window_successful_writeback_relies_on_event_owned_projection(
         "tab-1", has_figure=False
     )
     ctrl.tab_control.has_tab.return_value = True
-    ctrl.writeback_control.apply_writeback_for_pane.return_value = {
-        "applied_ids": ["param-1"],
-        "written": {"parameter": ["r_f"], "ml_modules": [], "ml_waveforms": []},
-    }
+    ctrl.writeback_control.submit_writeback.return_value = Submission(
+        (
+            WrittenItem(
+                "analysis",
+                "param-1",
+                "parameter",
+                "r_f",
+                1.0,
+                {"entry_name": "entry", "point": None},
+            ),
+        )
+    )
     window = MainWindow(ctrl, templates=lambda: {})
     main_window_control_factory.own(window)
     window.add_tab_widget("tab-1", "fake")
@@ -180,8 +189,8 @@ def test_main_window_successful_writeback_relies_on_event_owned_projection(
 
         window.apply_tab_writeback("tab-1", pane="analysis")
 
-        ctrl.writeback_control.apply_writeback_for_pane.assert_called_once_with(
-            "tab-1", "analysis"
+        ctrl.writeback_control.submit_writeback.assert_called_once_with(
+            "tab-1", (PaneWrite("analysis"),)
         )
         window.refresh_tab_writeback.assert_not_called()
         window.show_status_message.assert_called_once_with("Writeback applied: param-1")

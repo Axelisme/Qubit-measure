@@ -338,7 +338,6 @@ class Controller:
             bus=bus,
             registry=registry,
             progress_transport=transport,
-            resource_versions=self.resources_versions,
             render_host=lambda: self._render_host,
             owner_scheduler=owner_scheduler,
             project_root=self._project_root,

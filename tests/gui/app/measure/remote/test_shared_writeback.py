@@ -10,13 +10,14 @@ from zcu_tools.gui.app.measure import adapter as proposals
 from zcu_tools.gui.app.measure.services import AdmissionDecision, TabAction
 from zcu_tools.gui.app.measure.services.ports import AnalysisPaneSnapshot, TabSnapshot
 from zcu_tools.gui.app.measure.writeback import (
+    PaneWrite,
+    Submission,
     WritebackDraft,
-    WritebackEdit,
     WritebackService,
 )
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import InvalidInputError
-from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
+from zcu_tools.gui.remote.errors import RemoteError
 from zcu_tools.gui.session.context_types import (
     DocumentSetRef,
 )
@@ -89,10 +90,15 @@ class WritebackHarness:
     ):
         return self.draft.preview_values(session_id=session_id)
 
-    def write_writeback_for_pane(
-        self, tab_id: str, pane: str, changes: tuple[WritebackEdit, ...]
-    ):
-        return self.draft.writeback_write(changes)
+    def submit_writeback(
+        self, tab_id: str, writes: tuple[PaneWrite, ...]
+    ) -> Submission:
+        return self.service.submit([(self.draft, write) for write in writes])
+
+
+def write_params(*ids: str) -> dict[str, object]:
+    """Return tab.writeback_apply parameters that write ids of the analysis pane."""
+    return {"tab_id": "tab", "stages": [{"subtab_id": "analysis", "ids": list(ids)}]}
 
 
 def context_at(
@@ -145,15 +151,7 @@ def test_preview_projects_current_location_without_authorizing_apply(
     if scope == "empty":
         assert items[0]["current"] is None
         with pytest.raises(RemoteError) as error:
-            dispatch_handler(
-                harness,
-                "tab.writeback_write",
-                {
-                    "tab_id": "tab",
-                    "subtab_id": "analysis",
-                    "write": [{"id": "param-1"}],
-                },
-            )
+            dispatch_handler(harness, "tab.writeback_apply", write_params("param-1"))
         assert error.value.reason == "no_context"
     assert entry.ledger.events() == ()
 
@@ -182,21 +180,19 @@ def test_sample_write_receipt_reads_latest_jsonl_at_current_point(
     entry.new_point("b")
     context.use_point("b")
     harness = WritebackHarness(context, service, draft)
-    params = {"tab_id": "tab", "subtab_id": "analysis", "write": [{"id": "record-1"}]}
-    first = dispatch_handler(harness, "tab.writeback_write", params)
+    params = write_params("record-1")
+    first = dispatch_handler(harness, "tab.writeback_apply", params)
     row = entry.records("Q1").latest("run-fixed")
     assert row is not None
-    assert first == {
-        "written": [
-            {
-                "id": "record-1",
-                "kind": "record",
-                "target": "Q1",
-                "before": None,
-                "after": row,
-            }
-        ]
+    item = {
+        "subtab_id": "analysis",
+        "id": "record-1",
+        "kind": "record",
+        "target": "Q1",
+        "value": row,
+        "destination": {"entry_name": "entry", "point": "b"},
     }
+    assert first == {"status": "completed", "items": [item], "error": None}
     assert row == {
         "component": "Q1",
         "t1_us": 20.09,
@@ -206,21 +202,10 @@ def test_sample_write_receipt_reads_latest_jsonl_at_current_point(
         "source": entry.ledger.events()[-1].id,
     }
     entry.records("Q1").append(run_id="run-fixed", point="a", t1_us=35.0)
-    latest = entry.records("Q1").latest("run-fixed")
-    second = dispatch_handler(harness, "tab.writeback_write", params)
+    second = dispatch_handler(harness, "tab.writeback_apply", params)
     updated = entry.records("Q1").latest("run-fixed")
     assert updated is not None
-    assert second == {
-        "written": [
-            {
-                "id": "record-1",
-                "kind": "record",
-                "target": "Q1",
-                "before": latest,
-                "after": updated,
-            }
-        ]
-    }
+    assert second["items"] == [item | {"value": updated}]
     assert updated == row | {
         "at": updated["at"],
         "source": entry.ledger.events()[-1].id,
@@ -294,10 +279,8 @@ def test_record_preview_selection_and_apply_preserve_adapter_json(
     expected_preview = [row | {"note": None} for row in expected_preview]
     assert preview["items"] == expected_preview
     draft.edit("param-1", selected=False)
-    receipt = dispatch_handler(
-        harness, "tab.writeback_write", params | {"write": [{"id": "record-1"}]}
-    )
-    written = TypeAdapter(list[dict[str, object]]).validate_python(receipt["written"])
+    receipt = dispatch_handler(harness, "tab.writeback_apply", write_params("record-1"))
+    written = TypeAdapter(list[dict[str, object]]).validate_python(receipt["items"])
     assert [item["id"] for item in written] == ["record-1"]
     assert entry.parameters("a").description is None
     row = entry.records("Q1").read().iloc[0].to_dict()
@@ -342,15 +325,13 @@ def test_preview_displays_adapter_note_and_current_manual_selection(
     draft.edit("param-1", selected=True)
     selected = dispatch_handler(harness, "tab.writeback_preview", params)
     assert selected["items"] == [rows[0] | {"selected": True}]
-    dispatch_handler(
-        harness, "tab.writeback_write", params | {"write": [{"id": "param-1"}]}
-    )
+    dispatch_handler(harness, "tab.writeback_apply", write_params("param-1"))
     applied = dispatch_handler(harness, "tab.writeback_preview", params)
     assert applied["items"] == [rows[0] | {"selected": True, "current": 5.0}]
     assert not original.selected
 
 
-def test_partial_failure_preserves_expected_cause_wire_category(tmp_path: Path) -> None:
+def test_failed_write_reports_the_original_cause(tmp_path: Path) -> None:
     entry, context = context_at(tmp_path, rejecting=True)
     service = WritebackService(context, arb_names=lambda: ())
     draft = service.create_draft(
@@ -368,23 +349,12 @@ def test_partial_failure_preserves_expected_cause_wire_category(tmp_path: Path) 
     )
     harness = WritebackHarness(context, service, draft)
     before_description = entry.parameters("a").description
-    with pytest.raises(RemoteError) as caught:
-        dispatch_handler(
-            harness,
-            "tab.writeback_write",
-            {
-                "tab_id": "tab",
-                "subtab_id": "analysis",
-                "write": [{"id": f"param-{i}"} for i in (1, 2, 3)],
-            },
-        )
-    error = caught.value
-    assert (error.code, error.message, error.reason, error.data) == (
-        ErrorCode.INVALID_PARAMS,
-        "rejected fit",
-        "fit_rejected",
-        None,
-    )
+    params = write_params("param-1", "param-2", "param-3")
+    assert dispatch_handler(harness, "tab.writeback_apply", params) == {
+        "status": "failed",
+        "items": [],
+        "error": "rejected fit",
+    }
     assert draft.get_all_applied() == {
         "param-1": False,
         "param-2": False,

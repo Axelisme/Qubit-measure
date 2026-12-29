@@ -9,7 +9,7 @@ A timeout ends the wait, not the work. Do not resend the original command. Choos
 - Local execution: in the same MCP session, call `status(execution=...)` or resume with `wait(execution=...)`. A new MCP session cannot look up the old execution ID.
 - GUI operation: while the connection is intact, resume with `wait(op=...)`. After a disconnect, [reconnect and check the GUI](operations.md#連線與觀察). Find the matching live operation in `status().running` and use its new handle. The old handle is invalid.
 
-If the operation is no longer listed, check the relevant tab, device or SoC snapshot. For Run or Analyze, compare [result provenance](../../gui/app/measure/remote/README.md#completion-and-provenance) in `tab.snapshot` with the original request. An MCP handle is not a native ID. Check [Save receipts](#保存收據) for individual files and [writeback receipts](operations.md#分析與寫回) for submitted changes.
+If the operation is no longer listed, check the relevant tab, device or SoC snapshot. For Run or Analyze, compare [result provenance](../../gui/app/measure/remote/README.md#completion-and-provenance) in `tab.snapshot` with the original request. An MCP handle is not a native ID. Check [Save receipts](#保存收據) for individual files and compare the [writeback preview](operations.md#分析與寫回) with the destination for submitted changes.
 
 Report the outcome as unknown if the evidence cannot be tied to the original operation. Neither absence from `running` nor an accepted [cancellation request](#取消與缺參) proves that cleanup finished.
 

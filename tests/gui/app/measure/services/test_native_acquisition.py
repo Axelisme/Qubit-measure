@@ -256,7 +256,6 @@ def role_application(
         bus=bus,
         registry=registry,
         progress_transport=DirectProgressTransport(),
-        resource_versions=state.version.snapshot,
         render_host=lambda: None,
         owner_scheduler=QtOwnerScheduler(),
         project_root=str(tmp_path),

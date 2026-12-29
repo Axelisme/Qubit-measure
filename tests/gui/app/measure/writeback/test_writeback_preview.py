@@ -25,7 +25,7 @@ from zcu_tools.gui.session.state import SessionState
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.program.v2 import SweepCfg
 from zcu_tools.resources.entry import ComponentSchema, ResultEntry
-from zcu_tools.resources.waveform_assets import ArbWaveformDatabase, ArbWaveformError
+from zcu_tools.resources.waveform_assets import ArbWaveformDatabase
 
 from tests.gui._context_reads import capture_focus
 from tests.gui.app.measure._synthetic import (
@@ -38,6 +38,8 @@ from tests.gui.app.measure._synthetic import (
 )
 from tests.resources.entry.fakes import register_fakes, registry_state, restore_registry
 from tests.resources.entry.view_support import registered_model
+
+from ._submit import submit
 
 
 @pytest.fixture
@@ -106,11 +108,11 @@ def test_module_form_accepts_arb_key_proposed_later_in_same_draft(make_arb_draft
 def test_all_selected_arb_asset_commits_before_the_referencing_library_item(
     session, make_arb_draft
 ):
-    entry, control, _service = session
+    entry, control, service = session
     draft = make_arb_draft()
-    result = draft.accept(("ml-1", "arb-1"))
+    result = submit(service, draft, ("ml-1", "arb-1"))
     assert result.error is None
-    assert [(row.id, row.kind) for row in result.values] == [
+    assert [(row.id, row.kind) for row in result.items] == [
         ("arb-1", "arb_asset"),
         ("ml-1", "module"),
     ]
@@ -134,12 +136,12 @@ def test_all_selected_arb_asset_commits_before_the_referencing_library_item(
     ids=["retarget", "replace-value", "form-edit"],
 )
 def test_arb_publish_refuses_edits_before_writing(session, make_arb_draft, change):
-    entry, _control, _service = session
+    entry, _control, service = session
     draft = make_arb_draft()
     with pytest.raises(
         InvalidInputError, match=r"arb-1.*arb asset.*cannot be edited or retargeted"
     ):
-        draft.writeback_write((change,))
+        submit(service, draft, ("arb-1",), change)
     assert draft.preview()[1].target_name == ARB_PROPOSAL_KEY
     assert entry.ledger.events() == ()
 
@@ -170,8 +172,8 @@ def test_invalid_arb_key_rejects_draft_before_ledger_append(session):
         experiment_name="synthetic/arb",
     )
 
-    with pytest.raises(ArbWaveformError, match="data key must match"):
-        draft.apply()
+    with pytest.raises(InvalidInputError, match="data key must match"):
+        submit(service, draft)
 
     assert entry.ledger.events() == ()
     assert not (entry.database_path / "arb_waveforms").exists()

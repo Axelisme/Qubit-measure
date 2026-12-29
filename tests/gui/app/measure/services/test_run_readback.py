@@ -76,7 +76,6 @@ def test_measure_terminal_reads_back_on_worker_and_commits_on_owner(
         bus=BaseEventBus(),
         registry=Registry(),
         progress_transport=DirectProgressTransport(),
-        resource_versions=lambda: {},
         render_host=lambda: None,
         owner_scheduler=QtOwnerScheduler(),
         project_root=str(tmp_path),

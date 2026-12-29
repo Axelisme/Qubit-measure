@@ -1,10 +1,10 @@
-**讀者：** framework-dev。維護 Measure 的寫回提案、審查視窗、Apply 和提交收據。
+**讀者：** framework-dev。維護 Measure 的寫回提案、審查視窗、Apply 和寫入結果。
 
 # `gui.app.measure.writeback`
 
-Adapter 交 [`items.py`](items.py) 的 parameter、module、record 或 arb 資產提案。[`WritebackService`](service.py) 建立 draft，注入 context 的寫入能力；`WritebackDraft` 持有來源、Form、目前內容及 applied state。[`contracts.py`](contracts.py) 定義 edit、preview 及提交型別。[`WritebackControlFacet`](control.py) 負責 tab／pane 放行和 detached receipt，Qt 與 RPC 走這個入口。命令與保存的權責見 [ADR-0008〈Writeback proposal 與提交〉](../../../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
+Adapter 交 [`items.py`](items.py) 的 parameter、module、record 或 arb 資產提案。[`WritebackService`](service.py) 建立 draft，注入 context 的寫入能力；`WritebackDraft` 持有來源、Form、目前內容及 applied state。[`contracts.py`](contracts.py) 定義 edit、preview 及提交型別。[`WritebackControlFacet`](control.py) 負責 tab／pane 放行，並提供唯一的寫入入口 `submit_writeback`；Apply 按鈕和 RPC 都走這裡。命令與保存的權責見 [ADR-0008〈Writeback proposal 與提交〉](../../../../../../docs/adr/0008-cfg-editor-session.md#writeback-proposal-與提交)。
 
-查目的地與分組順序，讀 [Apply](#apply)。核對預檢與已確認的寫入，讀 [Captured acceptance](#captured-acceptance)。需要追查一次提交的結果，讀 [Submission receipts](#submission-receipts)。
+查目的地與分組順序，讀 [Apply](#apply)。核對預檢與已確認的寫入，讀 [Captured acceptance](#captured-acceptance)。
 
 舊 Run 擷取的 library 若是別的主版本，任何一筆提案要讀它時，draft 不含提案，`unavailable_reasons` 寫明原因；分析結果照常發布。其他錯誤仍讓分析失敗。
 
@@ -38,7 +38,7 @@ Module Form 建立時固定 arb 選項，包含既有資產、同 draft 資產�
 
 ## Apply
 
-來源 capture 供提案取值與解 alias／slot，不決定目的地。Preview 和 Apply 都查當下作用中的文件組；Preview 不鎖住 Apply 位置。未開 entry 仍可預覽且 current 為 null。UI／RPC 的寫入入口先走 [WRITEBACK admission](../README.md#tab-admission)，即使送空選取也先驗 entry，未開 entry 回 `no_context`。直接呼叫 draft 的 Apply 不走這份 guard；選取為空時是 no-op，有項目才要求寫入位置，缺位置也回 `no_context`。缺來源文件不自動阻擋 concrete parameter 或 record；Record 仍須可用的 `run_id`，提交到 global 時樣本 point 為 null。
+來源 capture 供提案取值與解 alias／slot，不決定目的地。Preview 和 Apply 都查當下作用中的文件組；Preview 不鎖住 Apply 位置。未開 entry 仍可預覽且 current 為 null。寫入入口先走 [WRITEBACK admission](../README.md#tab-admission)，即使送空選取也先驗 entry，未開 entry 回 `no_context`。缺來源文件不自動阻擋 concrete parameter 或 record；Record 仍須可用的 `run_id`，提交到 global 時樣本 point 為 null。
 
 `ParameterWriteback.create_kind` 預設 None，元件不存在就失敗。明給 registered kind 可新增元件，未提議欄位用 model defaults；已存在時只改提案欄位，不改 kind。建立與修改同屬 parameter 單檔 edit。
 
@@ -52,12 +52,12 @@ Primary 和 Post 同時選取時按此順序提交。兩者是分開的 accepted
 
 ## Captured acceptance
 
-[`WritebackService.accept_drafts`](service.py) 在同一次 owner 呼叫先檢查所有 owner、draft 存活和選取 IDs，再安裝 edits 並驗所有選定草稿的最終內容。Unknown 或 duplicate ID 在寫入前拒絕；目的地還未寫時的預檢拒絕不回滾已安裝的 draft 編輯。Edits 停在第一筆被拒的操作，之前的項目與操作留在草稿。普通無效值也可留在草稿。預檢驗的是選定提案，不保證稍後每個目的地都可寫，也不驗 module 的 arb 引用。ID 只在當前 draft 內有意義，例如 Primary 換稿後若重用 `ml-1`，原題的 `ml-1` 指到新稿那一列。問答期間 draft 編輯或替換的裁定見 [ADR-0075〈Captured writeback acceptance〉](../../../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
+`submit_writeback` 收依序的 `PaneWrite`，交給 [`WritebackService.submit`](service.py) 在同一次 owner 呼叫內完成。它先檢查所有草稿仍存活、選取的 ID 有效，再安裝 edits，並驗所有選定草稿的最終內容。到這裡為止的問題都直接 raise，一筆不寫。
 
-實際寫入 owner 在單組成功時交逐項 actual values。GUI 依 committed index 對回 item、pane 和固定目的地，不以 path 或 applied 數猜，也不在整批最後 readback。失敗可回已確認前綴及診斷。單一 draft 的 `WritebackDraftApplication.applied_ids`、`values` 已確認，`.written` 卻是準備路徑，不等於已提交。跨 pane 的 `WritebackAcceptance.written` 則保存各 pane 的確認值。RPC 的 `written` 是另一次投影，見 [Captured writeback](../remote/README.md#captured-writeback)。
+- Edits 停在第一筆被拒的操作，之前的項目與操作留在草稿，不回滾。普通無效值也可留在草稿。
+- 預檢驗的是選定提案，不保證稍後每個目的地都可寫，也不驗 module 的 arb 引用。
+- ID 只在當前 draft 內有意義。例如 Primary 換稿後若重用 `ml-1`，原題的 `ml-1` 指到新稿那一列。問答期間 draft 編輯或替換的裁定見 [ADR-0075〈Captured writeback acceptance〉](../../../../../../docs/adr/0075-agent-interface-layers.md#captured-writeback-acceptance)。
 
-## Submission receipts
+接著依序寫入。還沒存下任何東西就失敗，例如參數檔損壞或 ledger 寫不進去，一樣直接 raise。開始寫入後才失敗就回 Submission；第一組就被拒時，`items` 是空的。`Submission.items` 只列已確認的寫入，`Submission.error` 是停下的原因，沒有就是 None。實際寫入 owner 在單組成功時交逐項 actual values；GUI 依 committed index 對回 item、pane 和固定目的地，不以 path 猜，也不在最後 readback。GUI 不保留 Submission；事後只查得到 ledger 的 accepted 事件，它記的是寫回意圖，不是已寫入的清單。Wire 投影見 [Captured writeback](../remote/README.md#captured-writeback)。
 
-用已存在的 tab 呼叫 `begin_writeback(tab_id)` 保留一次性 `submission_id`，不驗 draft、不寫入，也不授權。帶 ID 給 `write_writeback_for_pane` 或 `accept_writeback`，仍在 owner thread 同步執行。未知、其他 tab 或已用的 ID 會拒絕。
-
-`get_writeback_receipt` 回 detached 的 pending／completed／failed 與成功前綴。Pending 可能是只 reserve，也可能還在執行。成功列保存 pane、item、實際值及當次位置；不因後續編輯或換位置而變。[`WritebackSubmissions`](submissions.py) 把收據保留到 GUI owner 銷毀，關 tab 不會清除。逾時不取消同步寫入。查詢方式見 [Measure RPC〈Captured writeback〉](../remote/README.md#captured-writeback)。
+`named_writes` 把 `target_name` 換成 `PaneWrite`，供沒有先讀 ID 的 agent 直接寫回。未知、重複或跨 pane 同名就 raise。

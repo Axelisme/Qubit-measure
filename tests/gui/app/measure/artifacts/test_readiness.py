@@ -119,7 +119,6 @@ def test_assembled_save_driving_entry_observes_shared_catalog_access(
             bus=session.bus,
             registry=Registry(),
             progress_transport=MagicMock(),
-            resource_versions=lambda: {},
             render_host=lambda: None,
             owner_scheduler=QtOwnerScheduler(),
             project_root=str(tmp_path),

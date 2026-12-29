@@ -63,9 +63,9 @@ class RecipeRunDetail:
     immediately before Run, including inputs, values and validation diagnostics;
     None means capture did not complete. analyses retains completed stage facts
     in order. writeback is the last explicit proposal for this Run, or None if
-    the author never requested it. writeback_receipts retains each explicit accept
-    attempt, including confirmed prefixes and diagnostics. Reading details sends
-    no RPC and saves nothing.
+    the author never requested it. writeback_receipts retains the receipt of each
+    explicit accept that the GUI did not refuse. Reading details sends no RPC and
+    saves nothing.
     """
 
     tab: str

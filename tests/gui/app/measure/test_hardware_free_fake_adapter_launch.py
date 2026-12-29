@@ -23,6 +23,7 @@ from zcu_tools.gui.app.measure.services import create_persistence_caretaker
 from zcu_tools.gui.app.measure.state import State
 from zcu_tools.gui.app.measure.ui.exp_tab_widget import ExpTabWidget
 from zcu_tools.gui.app.measure.ui.main_window import MainWindow
+from zcu_tools.gui.app.measure.writeback import PaneWrite
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.session.context_types import (
     CommandOrigin,
@@ -197,7 +198,7 @@ def test_hardware_free_fake_shows_run_tree_and_analysis_ledger(hw_fixture):
     assert any(current in label.text() for label in current_labels)
     assert any(proposed in label.text() for label in proposed_labels)
     assert len(tab.writeback_widget.findChildren(QCheckBox)) >= 1
-    ctrl.writeback_control.apply_writeback_for_pane(tab_id, "analysis")
+    ctrl.writeback_control.submit_writeback(tab_id, [PaneWrite("analysis")])
     assert capture_focus(ctrl.context_control).value("R1.freq") == 6100.0
     ctrl.tab_control.close_tab(tab_id)
     QApplication.processEvents()

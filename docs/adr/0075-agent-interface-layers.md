@@ -115,11 +115,13 @@ Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口。A
 
 ### Captured writeback acceptance
 
-**規則。** Recipe 問答捕捉候選，接受時把選擇和同題的可選覆寫交給 GUI owner。問答期間 holder 編輯或替換草稿是有效意圖，不用舊 proposal 覆蓋或用 revision 拒絕。Owner 在寫入前核對選擇與編輯，通過後依 Primary、Post 的順序提交目前草稿；各 pane 把候選交給保存 executor，executor 再按目的地分組。首錯停止，後續不寫；哪些項目已提交要查收據，不能從候選順序或回答 accepted 推定。
+**規則。** Recipe 問答捕捉候選，接受時把選擇和同題的可選覆寫交給 GUI owner。問答期間 holder 編輯或替換草稿是有效意圖，不用舊 proposal 覆蓋或用 revision 拒絕。檢查、寫入順序和失敗時的行為，與 GUI 按鈕、agent 直接寫回相同，見 [ADR-0008〈Writeback proposal 與提交〉](0008-cfg-editor-session.md#writeback-proposal-與提交)。哪些項目已提交要看當次回覆，不能從候選順序或回答 accepted 推定。
 
-一個同步寫入若逾時，先查該次提交的收據，不從目前草稿或目的地重建寫入事實。查詢、一次性 ID 與確認欄位見 [Measure RPC〈Captured writeback〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)；寫回提交與紀錄的 owner 見 [ADR-0008〈Writeback proposal 與提交〉](0008-cfg-editor-session.md#writeback-proposal-與提交)。把覆寫移出問題會讓參數與 module 的答法不對稱；同一題可直接表達選擇和編輯。
+寫入是一次同步呼叫，已確認的項目都在當次回覆裡，不另設提交 ID 或收據查詢。逾時或斷線時不知道寫了沒有，照一般 RPC 錯誤回報；agent 重讀 preview 比對目的地後再決定，不自動重送。寫回一次的時間遠短於 handler 時限，為逾時保留收據會讓每次寫入多一次往返，GUI 和 MCP 也要各維護一份提交狀態。真的出現逾時再加機制。呼叫與回覆欄位見 [Measure RPC〈Captured writeback〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#captured-writeback)。
 
-**依據。** 使用者 2026-10-23 裁定問答期間的草稿編輯有效，因為 holder 改稿是有意的操作（Git `acab11b8e`）。使用者 2026-12-03 裁定[同題逐筆選擇與覆寫](../discussions/2026-12-03-recipe-writeback-review.md)，2026-12-15 裁定[保留覆寫並統一成 ops](../discussions/2026-12-15-agent-draft-tools.md)。
+把覆寫移出問題會讓參數與 module 的答法不對稱；同一題可直接表達選擇和編輯。
+
+**依據。** 使用者 2026-10-23 裁定問答期間的草稿編輯有效，因為 holder 改稿是有意的操作（Git `acab11b8e`）。使用者 2026-12-03 裁定[同題逐筆選擇與覆寫](../discussions/2026-12-03-recipe-writeback-review.md)，2026-12-15 裁定[保留覆寫並統一成 ops](../discussions/2026-12-15-agent-draft-tools.md)。使用者 2026-12-29 裁定取消提交 ID 與收據查詢，2026-12-30 裁定維持同步寫入與原有時限。
 
 ### Recipe 寫回審查圖
 
