@@ -145,6 +145,11 @@ def _parser() -> argparse.ArgumentParser:
         help="List the full plan without making changes",
     )
     bisync.add_argument(
+        "--verbose",
+        action="store_true",
+        help="List each planned action before applying changes",
+    )
+    bisync.add_argument(
         "--force", action="store_true", help="Apply planned deletions without asking"
     )
     bisync.add_argument(
@@ -279,6 +284,7 @@ def _bisync(
                 state_dir=state_dir,
                 dry_run=args.dry_run,
                 force=args.force,
+                verbose=args.verbose,
             ),
         )
 

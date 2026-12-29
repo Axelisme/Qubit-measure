@@ -36,6 +36,7 @@ class BisyncOptions:
     state_dir: Path  # Absolute directory whose bisync lock the caller holds.
     dry_run: bool  # Plan only, with no writes or prompts.
     force: bool  # Apply planned deletions without confirmation.
+    verbose: bool = False  # List each planned action before applying changes.
 
 
 @dataclass
@@ -249,6 +250,17 @@ class _Run:
                 encoding="utf-8",
                 newline="\n",
             )
+            direction = (
+                "Uploading to Google Drive"
+                if upload
+                else "Downloading from Google Drive"
+            )
+            print(f"{direction}: files={len(files)}", flush=True)
+            progress = (
+                ["--progress", "--stats", "1s"]
+                if sys.stdout.isatty() and sys.stderr.isatty()
+                else ["--stats", "10s", "--stats-log-level", "NOTICE"]
+            )
             result = rclone.run_cli(
                 binary,
                 options.config_dir,
@@ -256,6 +268,7 @@ class _Run:
                     "copy",
                     source,
                     target,
+                    *progress,
                     "--files-from-raw",
                     str(manifest),
                     "--ignore-times",
@@ -395,14 +408,23 @@ def _action_label(action: Action) -> str:
     ]
 
 
-def _print_plan(plan: SyncPlan, *, dry_run: bool) -> None:
-    if dry_run:
-        print("Dry run: no changes")
+def _print_actions(plan: SyncPlan) -> None:
     for action in plan.actions:
         path = repr(action.path)
         if action.previous_path is not None:
             path = f"{action.previous_path!r} -> {path}"
         print(f"{_action_label(action)} {action.target}: {path}")
+
+
+def _print_plan(plan: SyncPlan, options: BisyncOptions) -> None:
+    if options.dry_run:
+        print("Dry run: no changes")
+    if options.dry_run or options.verbose:
+        _print_actions(plan)
+    elif plan.actions:
+        print(
+            f"Sync plan: {_effects(plan, sizes=True)} conflicts={len(plan.conflicts)} skipped={len(plan.skipped)}"
+        )
     for conflict in plan.conflicts:
         print(
             f"Conflict {conflict.path!r}: local={conflict.local}; cloud={conflict.cloud}"
@@ -427,14 +449,25 @@ def _confirm_deletions(actions: list[Action], *, force: bool) -> bool:
         return False
 
 
-def _print_summary(plan: SyncPlan, *, declined: int) -> None:
+def _effects(plan: SyncPlan, *, sizes: bool) -> str:
     counts = Counter(map(_action_label, plan.actions))
-    effects = " ".join(
-        f"{kind.lower()}={counts[kind]}"
+    suffix: dict[str, str] = {}
+    if sizes:
+        for kind in ("Upload", "Download"):
+            amounts = [a.copy_bytes for a in plan.actions if _action_label(a) == kind]
+            known = [n for n in amounts if n is not None]
+            if known:
+                extra = " + unknown" if len(known) < len(amounts) else ""
+                suffix[kind] = f" ({sum(known):,} bytes{extra})"
+    return " ".join(
+        f"{kind.lower()}={counts[kind]}{suffix.get(kind, '')}"
         for kind in ("Move", "Mkdir", "Upload", "Download", "Mtime", "Delete")
     )
+
+
+def _print_summary(plan: SyncPlan, *, declined: int) -> None:
     print(
-        f"Summary: {effects} conflicts={len(plan.conflicts)} skipped={len(plan.skipped)} declined={declined}"
+        f"Summary: {_effects(plan, sizes=False)} conflicts={len(plan.conflicts)} skipped={len(plan.skipped)} declined={declined}"
     )
 
 
@@ -476,7 +509,7 @@ def run_bisync(
         scope.ancestors,
     )
     plan = run.plan(baseline)
-    _print_plan(plan, dry_run=options.dry_run)
+    _print_plan(plan, options)
     declined = 0
     if not options.dry_run:
         run.save_state(plan.state, baseline)
