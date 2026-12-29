@@ -43,7 +43,8 @@ class GELookbackResult(BaseResult):
     ]
     prepared: Annotated[tuple[int, ...], DataMeta("Prepared State")] = (0, 1)
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError unless the π-off trace precedes the π-on trace."""
         if self.prepared != (0, 1):
             raise ValueError("Prepared State must be [0, 1] (π off, π on).")
 

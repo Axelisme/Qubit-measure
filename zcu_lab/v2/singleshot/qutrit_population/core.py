@@ -39,7 +39,8 @@ class QutritPopulationResult(BaseResult):
     shot_indices: Annotated[NDArray[np.int64], DataMeta("Shot Index")]
     prepared_states: Annotated[tuple[int, ...], DataMeta("Prepared State")] = (0, 1, 2)
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError unless preparation rows are ordered g, e, f."""
         if self.prepared_states != (0, 1, 2):
             raise ValueError("Prepared State must be (0, 1, 2) for g/e/f preparations")
 

@@ -53,7 +53,8 @@ class RabiCheckResult(BaseResult):
     ] = None
     branches: Annotated[tuple[int, ...], DataMeta("Reset")] = (0, 1, 2)
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError for invalid branch order or IQ sources."""
         if self.branches != (0, 1, 2):
             raise ValueError("Unexpected Reset coordinates")
         if self.stats is None or self.average is not None:

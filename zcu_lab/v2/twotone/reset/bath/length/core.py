@@ -60,7 +60,8 @@ class LengthResult(BaseResult):
         tuple[float, ...], DataMeta("Pi2 Phase", unit="deg")
     ] = (0.0, 90.0, 180.0, 270.0)
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError for inconsistent IQ sources or phase order."""
         if self.phase_coordinates != LengthResult.phase_coordinates:
             raise ValueError("Unexpected Pi2 Phase coordinates")
         if self.stats is None or self.average is not None:

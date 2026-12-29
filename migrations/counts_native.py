@@ -3,6 +3,7 @@
 import numpy as np
 from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.cfg_model import ConfigBase
+from zcu_tools.experiment import BaseResult
 from zcu_tools.program.v2.read_axes import ProductSums
 
 from migrations.experiment_declaration import (
@@ -54,7 +55,7 @@ from zcu_lab.v2.two_qubit.local_z.core import LocalZCfg, LocalZResult
 from zcu_lab.v2.two_qubit.rb.core import RBCfg, RBResult
 
 
-def _counts[R, C: ConfigBase](
+def _counts[R: BaseResult, C: ConfigBase](
     tag: str,
     cfg_type: type[C],
     version: str,
@@ -93,6 +94,7 @@ def _counts[R, C: ConfigBase](
             cfg_schema_version=version,
             tag=tag,
             result_builder=restore,
+            result_validator=result_type.validate,
             run_values=()
             if stats_type is MISTStats
             else (ReadoutClassesSpec(field_name="stats.classes"),),
@@ -100,7 +102,7 @@ def _counts[R, C: ConfigBase](
     )
 
 
-def _pair[R, C: ConfigBase](
+def _pair[R: BaseResult, C: ConfigBase](
     tag: str,
     cfg_type: type[C],
     version: str,
@@ -269,7 +271,7 @@ AC_STARK = _counts(
 )
 
 
-def _mist[R, C: ConfigBase](
+def _mist[R: BaseResult, C: ConfigBase](
     tag: str, cfg_type: type[C], result_type: type[R], *axes: VariableAxisSpec
 ) -> MigrationExperiment:
     return _counts(

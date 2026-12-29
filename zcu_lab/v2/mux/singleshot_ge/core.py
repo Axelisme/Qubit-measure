@@ -114,7 +114,8 @@ class MuxGEResult(BaseResult):
     tone_indices: Annotated[NDArray[np.int64], DataMeta("Tone")]
     probe_on: Annotated[tuple[int, ...], DataMeta("Probe On")] = (0, 1)
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError for invalid axes or unpaired shots across tones."""
         if self.probe_on != (0, 1):
             raise ValueError("Probe On must be ordered as (0, 1)")
         validate_ge_result(self)

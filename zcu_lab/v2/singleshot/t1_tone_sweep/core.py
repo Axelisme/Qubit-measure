@@ -72,7 +72,8 @@ class T1WithToneSweepResult(BaseResult):
     lengths: Annotated[NDArray[np.float64], DataMeta("Time", unit="us")]
     stats: T1WithToneSweepStats
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError unless both preparations use g/e/Other class order."""
         require_two_preparations(self.stats.shape)
         if self.stats.state.labels != CircleClassifier.labels:
             raise ValueError("T1 tone sweep requires g/e/Other classes in that order")

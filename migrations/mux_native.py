@@ -115,6 +115,7 @@ def _rabi[R: MuxRabiResult, C: ConfigBase](
         tag=tag,
         cfg_schema_version="5.0",
         result_builder=restore,
+        result_validator=result_type.validate,
     )
 
 
@@ -156,6 +157,7 @@ T1 = GroupedAxesSpec(
     tag="mux/t1",
     cfg_schema_version="5.0",
     result_builder=_restore_t1,
+    result_validator=MuxT1Result.validate,
 )
 
 

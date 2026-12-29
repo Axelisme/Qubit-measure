@@ -53,7 +53,8 @@ class DispersiveResult(BaseResult):
     ]
     preparation: Annotated[tuple[int, ...], DataMeta("Amplitude")] = (0, 1)
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError unless preparation indices are ordered 0, 1."""
         if self.preparation != DispersiveResult.preparation:
             raise ValueError("Preparation coordinate must be (0, 1)")
 

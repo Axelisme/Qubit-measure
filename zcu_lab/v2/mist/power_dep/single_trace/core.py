@@ -66,7 +66,8 @@ class PowerDepResult(BaseResult):
         PowerDepStats | None, DataMeta("IQ sums", dims=("Drive Power",))
     ] = None
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError for missing or overlapping IQ sources."""
         if self.stats is None or self.mean_iq is not None:
             _ = self.signals
 

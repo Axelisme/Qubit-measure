@@ -218,7 +218,8 @@ class MuxT1Result(BaseResult):
         None
     )
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError for inconsistent IQ sources or invalid shot moments."""
         if self.stats is None or self.average is not None:
             _ = self.signals
         if self.stats is not None:

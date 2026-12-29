@@ -64,7 +64,8 @@ class GE_Result(BaseResult):
     shot_indices: Annotated[NDArray[np.int64], DataMeta("Shot Index")]
     prepared_states: Annotated[tuple[int, ...], DataMeta("Prepared State")] = (0, 1)
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError unless probe-off precedes probe-on."""
         if self.prepared_states != GE_Result.prepared_states:
             raise ValueError("Prepared State must be (0, 1) for probe off/on")
 

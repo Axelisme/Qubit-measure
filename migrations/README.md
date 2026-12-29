@@ -33,6 +33,8 @@
 
 **整樹匯入產生的歷史 Run 是 Native major 3，不能用現行 GUI、Notebook 或 workflow 開啟。** [`migration_experiments.py`](migration_experiments.py) 按來源身分選歷史 Labber 宣告。[離線驗證](experiment_declaration.py)依這些宣告及[歷史 Native 規格](native.py)讀回產物，不從現役實驗的 `RunSpec` 或 Labber 匯出選集推導版面。
 
+離線還原不經過 Native 4 的 `Result.load()`。如果還原出的 Result 有實驗規則，在 [`GroupedAxesSpec`](native.py) 的 `result_validator` 指定對應的驗證方法。不能假設建構時已檢查過。
+
 Mux Ramsey／Echo 依原 Tone 順序將實際 detune 寫入 `docs/run_values`，原 carrier log 仍保全，離線還原的 carrier 取歷史 cfg。沒有實際 detune 的單 qubit Ramsey／Echo 寫 null，不代入名目值。MIST gain 的歷史單 log 與只可原樣保全的身分見 [Native 歷史證據](storage_migration/README.md#native-歷史證據)。[ADR-0063〈設定快照與 Acquired 事實〉](../docs/adr/0063-persistence-ownership.md#設定快照與-acquired-事實)說明哪些歷史值不能補造。
 
 ## Library 條目拿掉分組

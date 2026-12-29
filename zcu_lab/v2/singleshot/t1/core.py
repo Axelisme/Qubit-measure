@@ -77,7 +77,8 @@ class T1Result(BaseResult):
         ),
     ]
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError unless counts include both preparation indices."""
         require_two_preparations(self.stats.shape)
 
 

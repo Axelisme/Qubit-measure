@@ -4,6 +4,7 @@ import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import DataVariable
+from zcu_tools.experiment import BaseResult
 from zcu_tools.program.v2.read_axes import ProductSums
 
 from migrations.native import (
@@ -75,7 +76,7 @@ def _signal(*axes: VariableAxisSpec, mean_field: str = "average") -> VariableSpe
     )
 
 
-def _trace[R, C: ConfigBase](
+def _trace[R: BaseResult, C: ConfigBase](
     tag: str,
     cfg_type: type[C],
     result_type: type[R],
@@ -105,6 +106,7 @@ def _trace[R, C: ConfigBase](
         cfg_schema_version=version,
         tag=tag,
         result_builder=restore,
+        result_validator=result_type.validate,
         run_values=run_values,
     )
 

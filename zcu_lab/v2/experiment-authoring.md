@@ -127,6 +127,8 @@ Core 按需 import 實際使用的 module、掃描或範圍型別與硬體指令
 在 Exp 的 `RUN_SPEC` 指定 tag、cfg 和 Result 型別。在 Result 用 [`DataMeta` 宣告具名陣列](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)。`dims` 按 NumPy 順序列出維度，時間和頻率在記憶體用 µs 和 MHz，存檔預設換成 s 和 Hz。二維掃描見 [FreqGainResult](twotone/ro_optimize/freq_gain/core.py)。
 Run 才確定的值也屬於 Result。例如 [T2Echo](twotone/time_domain/t2echo/core.py) 用零維陣列保存實際 detune。固定索引不必另寫座標，作者要在 Load 核對長度，見 [Two-qubit 的固定軸](two_qubit/_readout.py)。
 
+實驗特有的檢查寫在 `Result.validate()`，不放在 `__post_init__`。例如 [Single-shot T1](singleshot/t1/core.py) 每個延遲都要保留兩種準備。直接建構不做這些檢查。需要立即確認時呼叫 `result.validate()`。[基類存讀](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)會自動呼叫。使用者 2026-12-29 裁定。
+
 陣列名、維度名、順序與單位都是檔案契約，不是圖上的標籤。Labber 另選通道或從 Result 推導，見[匯出規則](../../lib/zcu_tools/experiment/README.md#讀寫明確路徑)。實驗只讀寫 Native major 4。舊格式的宣告和讀取都放在[離線遷移工具](../../migrations/README.md#資料狀態--工具--結果)。依 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本) 分別判斷結果和 cfg 是否相容。
 
 [round_zcu.py](../../lib/zcu_tools/experiment/v2/utils/round_zcu.py) 的 `sweep2array` 展開量化座標。

@@ -195,7 +195,8 @@ class AutoOptResult(BaseResult):
         ReadoutStats | None, DataMeta("Confirmation IQ sums", dims=("Prepared State",))
     ] = None
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError for malformed search or confirmation records."""
         n = len(self.freqs)
         if (
             self.freqs.shape != (n,)

@@ -75,7 +75,8 @@ class LengthResult(BaseResult):
     before_pi: Annotated[tuple[int, ...], DataMeta("Before reset pi")] = (0, 1)
     after_pi: Annotated[tuple[int, ...], DataMeta("After reset pi")] = (0, 1)
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError for invalid reset switches or IQ sources."""
         validate_flux_switches(self.before_pi, self.after_pi)
         if self.stats is None or self.average is not None:
             reset_mean(self.stats, self.average)

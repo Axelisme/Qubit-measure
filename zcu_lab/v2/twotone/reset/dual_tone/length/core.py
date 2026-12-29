@@ -54,7 +54,8 @@ class LengthResult(BaseResult):
         DataMeta("Average IQ", dims=("Length",), unit="a.u."),
     ] = None
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError for missing or overlapping IQ sources."""
         if self.stats is None or self.average is not None:
             reset_mean(self.stats, self.average)
 

@@ -33,7 +33,8 @@ class LifetimeTrace(BaseResult):
     ] = None
     stats: Annotated[LifetimeStats | None, DataMeta("IQ sums", dims=("Time",))] = None
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError for missing or overlapping IQ sources."""
         if self.stats is None or self.average is not None:
             _ = self.signals
 

@@ -100,7 +100,8 @@ class MuxCoherenceResult(BaseResult):
         MuxIQStats | None, DataMeta("IQ sums", dims=("Tone", "Requested delay"))
     ] = None
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError for invalid tone, delay, IQ or detune data."""
         validate_coherence_result(self)
 
     @property

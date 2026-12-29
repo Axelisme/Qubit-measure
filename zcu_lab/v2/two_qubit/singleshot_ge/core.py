@@ -77,7 +77,8 @@ class SingleshotGEResult(BaseResult):
     qubits: Annotated[tuple[int, ...], DataMeta("Qubit")] = (1, 2)
     preparations: Annotated[tuple[str, ...], DataMeta("Preparation")] = PREPARATIONS
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError for incorrect qubit or preparation order."""
         if self.qubits != (1, 2) or self.preparations != PREPARATIONS:
             raise ValueError("Expected Qubit1/Qubit2 and gg/ge/eg/ee in that order")
 

@@ -61,7 +61,8 @@ class FreqResult(BaseResult):
     ] = None
     skew_penalty: Annotated[float | None, DataMeta("Skew penalty")] = None
 
-    def __post_init__(self) -> None:
+    def validate(self) -> None:
+        """Raise ValueError unless given g/e sums with a penalty or scores alone."""
         check_score_source(self.stats, self.saved_scores, self.skew_penalty, ge_axis=0)
 
     @property

@@ -4,6 +4,7 @@ from functools import partial
 
 import numpy as np
 from zcu_tools.cfg_model import ConfigBase
+from zcu_tools.experiment import BaseResult
 
 from migrations import iq_native, mux_native
 from migrations.amp_rabi_native import AMP_RABI_V3
@@ -91,7 +92,7 @@ def _mean_log(label: str, unit: str) -> LegacyVariableSchema:
     )
 
 
-def _single[R, C: ConfigBase](
+def _single[R: BaseResult, C: ConfigBase](
     tag: str,
     cfg_type: type[C],
     version: str,
@@ -121,6 +122,7 @@ def _single[R, C: ConfigBase](
         GroupedAxesSpec(
             variables=(VariableSpec("data", axes, channel),),
             result_builder=restore,
+            result_validator=result_type.validate,
             result_type=result_type,
             cfg_type=cfg_type,
             cfg_schema_version=version,
