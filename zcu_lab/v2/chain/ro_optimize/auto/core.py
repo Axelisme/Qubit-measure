@@ -13,17 +13,12 @@ from pydantic import Field, field_validator, model_validator
 from zcu_tools.analysis.readout_search import ReadoutSearch
 from zcu_tools.analysis.readout_tuning import score_readout_tuning
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataArray, DataVariable
+from zcu_tools.datafile import DataArray
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -276,31 +271,6 @@ class ReadoutTuneAutoCfg(ConfigBase):
         return self
 
 
-def _restore(data: GroupedLoadData[ReadoutTuneAutoCfg]) -> ReadoutTuneAutoResult:
-    """Rebuild the search arrays in working units without replaying the search."""
-    points = np.column_stack(
-        tuple(
-            data.variable(name).z
-            for name in ("point_freq", "point_gain", "point_length")
-        )
-    )
-    confirm_coordinates = [
-        data.variable(f"confirm_{name}").z.item()
-        for name, *_ in _COORDINATES
-        if DataVariable(f"confirm_{name}") in data.variables
-    ]
-    confirm_sums = data.variables.get(DataVariable("confirm_sums"))
-    return ReadoutTuneAutoResult(
-        points=points,
-        iterations=data.variable("iterations").z,
-        sums=data.variable("sums").z,
-        confirm_point=np.array(confirm_coordinates) if confirm_coordinates else None,
-        confirm_sums=None if confirm_sums is None else confirm_sums.z,
-        coarse=data.variable("coarse").z,
-        rounds=data.variable("rounds").z,
-    )
-
-
 def _validate_result(result: ReadoutTuneAutoResult) -> None:
     if (result.confirm_point is None) != (result.confirm_sums is None):
         raise ValueError("Confirmation requires both coordinates and five-read sums")
@@ -308,121 +278,15 @@ def _validate_result(result: ReadoutTuneAutoResult) -> None:
         raise ValueError("Confirmation requires all three endpoint coordinates")
 
 
-_POINT = VariableAxisSpec.generated_arange(label="Search point", unit="")
-_STAT = VariableAxisSpec.generated_arange(label="Statistic", unit="")
-_COLUMN = VariableAxisSpec.generated_arange(label="Column", unit="")
-_COORDINATES = (
-    ("freq", "frequency", "Hz", 1e6),
-    ("gain", "gain", "a.u.", 1.0),
-    ("length", "length", "s", 1e-6),
-)
-
-
 class ReadoutTuneAutoExp(Experiment[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]):
     """Find and separately confirm a high-r² readout setting."""
 
-    _NATIVE_V3: ClassVar[GroupedAxesSpec[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]] = (
-        GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    "point_freq",
-                    (_POINT,),
-                    VariableZSpec(
-                        "points",
-                        label="Readout frequency",
-                        unit="Hz",
-                        scale=1e6,
-                        index=0,
-                        index_axis=1,
-                    ),
-                ),
-                VariableSpec(
-                    "point_gain",
-                    (_POINT,),
-                    VariableZSpec(
-                        "points",
-                        label="Readout gain",
-                        unit="a.u.",
-                        index=1,
-                        index_axis=1,
-                    ),
-                ),
-                VariableSpec(
-                    "point_length",
-                    (_POINT,),
-                    VariableZSpec(
-                        "points",
-                        label="Readout length",
-                        unit="s",
-                        scale=1e-6,
-                        index=2,
-                        index_axis=1,
-                    ),
-                ),
-                VariableSpec(
-                    "iterations",
-                    (_POINT,),
-                    VariableZSpec(
-                        "iterations", label="Iteration", unit="", dtype=np.int64
-                    ),
-                ),
-                VariableSpec(
-                    "sums",
-                    (_STAT, _POINT),
-                    VariableZSpec("sums", label="Five-read sums", unit=""),
-                ),
-                *(
-                    VariableSpec(
-                        f"confirm_{name}",
-                        (),
-                        VariableZSpec(
-                            "confirm_point",
-                            label=f"Endpoint {label}",
-                            unit=unit,
-                            scale=scale,
-                            index=i,
-                        ),
-                        required=False,
-                    )
-                    for i, (name, label, unit, scale) in enumerate(_COORDINATES)
-                ),
-                VariableSpec(
-                    "confirm_sums",
-                    (_STAT,),
-                    VariableZSpec("confirm_sums", label="Confirmation sums", unit=""),
-                    required=False,
-                ),
-                VariableSpec(
-                    "coarse",
-                    (_COLUMN,),
-                    VariableZSpec("coarse", label="Coarse look record", unit=""),
-                ),
-                VariableSpec(
-                    "rounds",
-                    (
-                        _COLUMN,
-                        VariableAxisSpec.generated_arange(label="Round", unit=""),
-                    ),
-                    VariableZSpec("rounds", label="Search round record", unit=""),
-                ),
-            ),
-            result_type=ReadoutTuneAutoResult,
-            cfg_type=ReadoutTuneAutoCfg,
-            cfg_schema_version="3.0",
-            tag="readout_tune_auto",
-            result_builder=_restore,
-            result_validator=_validate_result,
-            labber_variables=("point_freq", "point_gain", "point_length", "iterations"),
-        )
-    )
-
     RUN_SPEC: ClassVar[RunSpec[ReadoutTuneAutoResult, ReadoutTuneAutoCfg]] = RunSpec(
-        tag=_NATIVE_V3.tag,
+        tag="readout_tune_auto",
         result_type=ReadoutTuneAutoResult,
         cfg_type=ReadoutTuneAutoCfg,
         cfg_schema_version="3.0",
         labber_variables=("point_freq", "point_gain", "point_length", "iterations"),
-        native_v3=_NATIVE_V3,
     )
 
     def run(

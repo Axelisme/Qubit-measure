@@ -20,10 +20,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -37,8 +34,6 @@ from zcu_lab.v2.chain.cycle import (
 from zcu_lab.v2.chain.figures import draw_chain_transitions
 from zcu_lab.v2.chain.storage import (
     ChainTimeResult,
-    chain_stat_variables,
-    load_chain_statistics,
 )
 from zcu_lab.v2.chain.t1_wait import T1Sampling, add_t1_wait_sweep
 
@@ -110,16 +105,6 @@ class ReadoutChainT1Result(ChainTimeResult):
     ]
 
 
-def _restore_result(data: GroupedLoadData[ReadoutChainT1Cfg]) -> ReadoutChainT1Result:
-    delays, stats = load_chain_statistics(data)
-    return ReadoutChainT1Result(
-        delays, stats.sums, stats.block_counts, stats.pair_counts
-    )
-
-
-_DELAY_AXIS = VariableAxisSpec(label="Delay", unit="s", field_name="delays", scale=1e-6)
-
-
 class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
     """Acquire sums from eight wait/read/read segments per cycle.
 
@@ -127,26 +112,13 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
     Individual IQ shots are neither returned nor persisted.
     """
 
-    _NATIVE_V3: ClassVar[GroupedAxesSpec[ReadoutChainT1Result, ReadoutChainT1Cfg]] = (
-        GroupedAxesSpec(
-            variables=chain_stat_variables(_DELAY_AXIS),
-            result_type=ReadoutChainT1Result,
-            cfg_type=ReadoutChainT1Cfg,
-            cfg_schema_version="4.1",
-            tag="chain/t1",
-            result_builder=_restore_result,
-            labber_layout="independent",
-        )
-    )
-
     RUN_SPEC: ClassVar[RunSpec[ReadoutChainT1Result, ReadoutChainT1Cfg]] = RunSpec(
-        tag=_NATIVE_V3.tag,
+        tag="chain/t1",
         result_type=ReadoutChainT1Result,
         cfg_type=ReadoutChainT1Cfg,
-        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        cfg_schema_version="4.1",
         labber_layout="independent",
         labber_variables=("sums", "block_counts", "pair_counts"),
-        native_v3=_NATIVE_V3,
     )
 
     def run(

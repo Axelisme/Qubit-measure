@@ -12,11 +12,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    RunValueSpec,
-    VariableAxisSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -38,8 +34,6 @@ from zcu_lab.v2.chain.report import (
 )
 from zcu_lab.v2.chain.storage import (
     ChainTimeResult,
-    chain_stat_variables,
-    load_chain_statistics,
 )
 from zcu_lab.v2.support.detune import actual_detune
 
@@ -138,57 +132,19 @@ class ReadoutChainT2EchoCfg(ConfigBase):
     ] = 1
 
 
-def _restore_result(
-    data: GroupedLoadData[ReadoutChainT2EchoCfg],
-) -> ReadoutChainT2EchoResult:
-    """Restore the shared delay axis, statistics and saved phase-ramp frequency."""
-    times, stats = load_chain_statistics(data)
-    return ReadoutChainT2EchoResult(
-        times,
-        stats.sums,
-        stats.block_counts,
-        stats.pair_counts,
-        data.run_values.nullable_scalar("true_activate_detune"),
-    )
-
-
 class ReadoutChainT2EchoExp(
     Experiment[ReadoutChainT2EchoResult, ReadoutChainT2EchoCfg]
 ):
     """Sweep free evolution and infer coherence without retaining raw IQ."""
 
-    _NATIVE_V3: ClassVar[
-        GroupedAxesSpec[ReadoutChainT2EchoResult, ReadoutChainT2EchoCfg]
-    ] = GroupedAxesSpec(
-        variables=chain_stat_variables(
-            VariableAxisSpec(field_name="times", label="Time", unit="s", scale=1e-6)
-        ),
-        run_values=(
-            RunValueSpec(
-                field_name="true_activate_detune",
-                wire_name="true_activate_detune",
-                unit="Hz",
-                scale=1e6,
-                allow_unknown=True,
-            ),
-        ),
-        result_type=ReadoutChainT2EchoResult,
-        cfg_type=ReadoutChainT2EchoCfg,
-        cfg_schema_version="2.0",
-        tag="chain/t2echo",
-        result_builder=_restore_result,
-        labber_layout="independent",
-    )
-
     RUN_SPEC: ClassVar[RunSpec[ReadoutChainT2EchoResult, ReadoutChainT2EchoCfg]] = (
         RunSpec(
-            tag=_NATIVE_V3.tag,
+            tag="chain/t2echo",
             result_type=ReadoutChainT2EchoResult,
             cfg_type=ReadoutChainT2EchoCfg,
-            cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+            cfg_schema_version="2.0",
             labber_layout="independent",
             labber_variables=("sums", "block_counts", "pair_counts"),
-            native_v3=_NATIVE_V3,
         )
     )
 

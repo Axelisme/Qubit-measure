@@ -37,11 +37,11 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 
 六個 `chain/` Rabi 與時域入口新寫 Native major 4。`sums` 保留原本的 49 個總和；`Statistic labels` 指明各欄內容。`block_counts` 和 `pair_counts` 分別是區塊數和相鄰區塊配對數。兩種 T1 分別保留無脈衝的 `Delay` 與 X180 後的 `Time`，不共用 tag 或分析模型。
 
-原先支援的 Native major 3 檔仍可 Load。[格式紀錄](../../../docs/storage-format-history/2026-12-29-native-chain-time.md)列出各入口的座標、實際 detune 與 Labber 選集。
+Load 只接受 Native major 4。[格式紀錄](../../../docs/storage-format-history/2026-12-29-native-chain-time.md)列出各入口的座標、實際 detune 與 Labber 選集。
 
 ## 讀出調參的保存
 
-五個 `readout_tune_*` 實驗新寫 Native major 4，仍用原 tag 和 cfg 版號讀取 major 3。`sums` 最內層的 `Statistic` 對應 `Statistic labels` 的 56 個具名欄位。欄位是五讀區塊數、各次讀出的 IQ 和二階矩總和，以及同區塊的讀出對總和。這不是單發分類計數或 g/e 分離 SNR。未量測的格保留 NaN。
+五個 `readout_tune_*` 實驗只讀寫 Native major 4，tag 和 cfg 版號不變。`sums` 最內層的 `Statistic` 對應 `Statistic labels` 的 56 個具名欄位。欄位是五讀區塊數、各次讀出的 IQ 和二階矩總和，以及同區塊的讀出對總和。這不是單發分類計數或 g/e 分離 SNR。未量測的格保留 NaN。
 
 單軸掃描保留 Frequency、Gain 或 Length 座標；雙軸固定先 Frequency、後 Gain。Auto 按搜尋點記錄獨立的頻率、gain、長度與輪次。終點座標和補量可以一起省略；若在補量時停止，保存終點座標及全 NaN 的補量陣列。完整陣列、單位和 Labber 選集見[格式紀錄](../../../docs/storage-format-history/2026-12-29-native-chain-tune.md)。
 

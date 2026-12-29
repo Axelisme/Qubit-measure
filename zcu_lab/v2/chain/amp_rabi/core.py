@@ -12,10 +12,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -38,8 +35,6 @@ from zcu_lab.v2.chain.report import (
 )
 from zcu_lab.v2.chain.storage import (
     ChainTimeResult,
-    chain_stat_variables,
-    load_chain_statistics,
 )
 
 _TITLE = "Readout-chain amplitude Rabi"
@@ -117,44 +112,19 @@ class ReadoutChainAmpRabiCfg(ConfigBase):
     ] = 1
 
 
-def _restore_result(
-    data: GroupedLoadData[ReadoutChainAmpRabiCfg],
-) -> ReadoutChainAmpRabiResult:
-    """Restore actual gains and the three aligned datasets or reject mismatched axes."""
-    amps, statistics = load_chain_statistics(data)
-    return ReadoutChainAmpRabiResult(
-        amps, statistics.sums, statistics.block_counts, statistics.pair_counts
-    )
-
-
 class ReadoutChainAmpRabiExp(
     Experiment[ReadoutChainAmpRabiResult, ReadoutChainAmpRabiCfg]
 ):
     """Sweep drive gain and infer transition probabilities without retaining raw IQ."""
 
-    _NATIVE_V3: ClassVar[
-        GroupedAxesSpec[ReadoutChainAmpRabiResult, ReadoutChainAmpRabiCfg]
-    ] = GroupedAxesSpec(
-        variables=chain_stat_variables(
-            VariableAxisSpec(field_name="amps", label="Gain", unit="")
-        ),
-        result_type=ReadoutChainAmpRabiResult,
-        cfg_type=ReadoutChainAmpRabiCfg,
-        cfg_schema_version="2.0",
-        tag="chain/amp_rabi",
-        result_builder=_restore_result,
-        labber_layout="independent",
-    )
-
     RUN_SPEC: ClassVar[RunSpec[ReadoutChainAmpRabiResult, ReadoutChainAmpRabiCfg]] = (
         RunSpec(
-            tag=_NATIVE_V3.tag,
+            tag="chain/amp_rabi",
             result_type=ReadoutChainAmpRabiResult,
             cfg_type=ReadoutChainAmpRabiCfg,
-            cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+            cfg_schema_version="2.0",
             labber_layout="independent",
             labber_variables=("sums", "block_counts", "pair_counts"),
-            native_v3=_NATIVE_V3,
         )
     )
 

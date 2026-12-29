@@ -12,10 +12,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -36,8 +33,6 @@ from zcu_lab.v2.chain.report import (
 )
 from zcu_lab.v2.chain.storage import (
     ChainTimeResult,
-    chain_stat_variables,
-    load_chain_statistics,
 )
 from zcu_lab.v2.chain.t1_wait import T1Sampling, add_t1_wait_sweep
 
@@ -125,44 +120,19 @@ class ReadoutChainX180T1Cfg(ConfigBase):
     ] = 1
 
 
-def _restore_result(
-    data: GroupedLoadData[ReadoutChainX180T1Cfg],
-) -> ReadoutChainX180T1Result:
-    """Restore the delays and three datasets, rejecting mismatched sweep axes."""
-    times, statistics = load_chain_statistics(data)
-    return ReadoutChainX180T1Result(
-        times, statistics.sums, statistics.block_counts, statistics.pair_counts
-    )
-
-
 class ReadoutChainX180T1Exp(
     Experiment[ReadoutChainX180T1Result, ReadoutChainX180T1Cfg]
 ):
     """Drive X180 before each wait and read pair, returning sufficient statistics without raw IQ."""
 
-    _NATIVE_V3: ClassVar[
-        GroupedAxesSpec[ReadoutChainX180T1Result, ReadoutChainX180T1Cfg]
-    ] = GroupedAxesSpec(
-        variables=chain_stat_variables(
-            VariableAxisSpec(field_name="times", label="Time", unit="s", scale=1e-6)
-        ),
-        result_type=ReadoutChainX180T1Result,
-        cfg_type=ReadoutChainX180T1Cfg,
-        cfg_schema_version="2.0",
-        tag="chain/x180_t1",
-        result_builder=_restore_result,
-        labber_layout="independent",
-    )
-
     RUN_SPEC: ClassVar[RunSpec[ReadoutChainX180T1Result, ReadoutChainX180T1Cfg]] = (
         RunSpec(
-            tag=_NATIVE_V3.tag,
+            tag="chain/x180_t1",
             result_type=ReadoutChainX180T1Result,
             cfg_type=ReadoutChainX180T1Cfg,
-            cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+            cfg_schema_version="2.0",
             labber_layout="independent",
             labber_variables=("sums", "block_counts", "pair_counts"),
-            native_v3=_NATIVE_V3,
         )
     )
 

@@ -14,8 +14,7 @@ from zcu_tools.analysis.readout_tuning import (
     analyze_readout_tuning,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
-from zcu_tools.experiment import AxesSpec, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import (
@@ -134,30 +133,13 @@ class ReadoutTuneLengthCfg(ConfigBase):
 class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLengthCfg]):
     """Measure five-read repeatability while resizing generator and ADC together."""
 
-    _NATIVE_V3: ClassVar[AxesSpec[ReadoutTuneLengthResult, ReadoutTuneLengthCfg]] = (
-        AxesSpec(
-            axes=(
-                AxesSpec.Axis(
-                    label="Statistic", unit="", values=tuple(range(SUM_COUNT))
-                ),
-                AxesSpec.Axis("lengths", label="Length", unit="µs"),
-            ),
-            z=AxesSpec.Z("sums", label="Five-read sums", unit="", dtype=np.float64),
-            result_type=ReadoutTuneLengthResult,
-            cfg_type=ReadoutTuneLengthCfg,
-            tag="readout_tune_length",
-            data_variable=DataVariable("sums"),
-            cfg_schema_version="4.1",
-        )
-    )
     RUN_SPEC: ClassVar[RunSpec[ReadoutTuneLengthResult, ReadoutTuneLengthCfg]] = (
         RunSpec(
-            tag=_NATIVE_V3.tag,
+            tag="readout_tune_length",
             result_type=ReadoutTuneLengthResult,
             cfg_type=ReadoutTuneLengthCfg,
             cfg_schema_version="4.1",
             labber_variables=("sums",),
-            native_v3=_NATIVE_V3,
         )
     )
 

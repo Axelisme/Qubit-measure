@@ -12,10 +12,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -37,8 +34,6 @@ from zcu_lab.v2.chain.report import (
 )
 from zcu_lab.v2.chain.storage import (
     ChainTimeResult,
-    chain_stat_variables,
-    load_chain_statistics,
 )
 
 _TITLE = "Readout-chain length Rabi"
@@ -116,44 +111,19 @@ class ReadoutChainLenRabiCfg(ConfigBase):
     ] = 1
 
 
-def _restore_result(
-    data: GroupedLoadData[ReadoutChainLenRabiCfg],
-) -> ReadoutChainLenRabiResult:
-    """Restore actual lengths and the three aligned datasets or reject mismatched axes."""
-    lengths, statistics = load_chain_statistics(data)
-    return ReadoutChainLenRabiResult(
-        lengths, statistics.sums, statistics.block_counts, statistics.pair_counts
-    )
-
-
 class ReadoutChainLenRabiExp(
     Experiment[ReadoutChainLenRabiResult, ReadoutChainLenRabiCfg]
 ):
     """Sweep drive length and infer transition probabilities without retaining raw IQ."""
 
-    _NATIVE_V3: ClassVar[
-        GroupedAxesSpec[ReadoutChainLenRabiResult, ReadoutChainLenRabiCfg]
-    ] = GroupedAxesSpec(
-        variables=chain_stat_variables(
-            VariableAxisSpec(field_name="lengths", label="Length", unit="s", scale=1e-6)
-        ),
-        result_type=ReadoutChainLenRabiResult,
-        cfg_type=ReadoutChainLenRabiCfg,
-        cfg_schema_version="2.0",
-        tag="chain/len_rabi",
-        result_builder=_restore_result,
-        labber_layout="independent",
-    )
-
     RUN_SPEC: ClassVar[RunSpec[ReadoutChainLenRabiResult, ReadoutChainLenRabiCfg]] = (
         RunSpec(
-            tag=_NATIVE_V3.tag,
+            tag="chain/len_rabi",
             result_type=ReadoutChainLenRabiResult,
             cfg_type=ReadoutChainLenRabiCfg,
-            cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+            cfg_schema_version="2.0",
             labber_layout="independent",
             labber_variables=("sums", "block_counts", "pair_counts"),
-            native_v3=_NATIVE_V3,
         )
     )
 
