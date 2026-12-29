@@ -78,9 +78,9 @@ class FormFieldWire(TypedDict):
     menu size. fixed
     constrains the complete value, fixed_value is meaningful only when fixed.
     Both flags may be true. constraints are hints. commands lists the field's
-    display actions. selector tells where the GUI offers options: "dropdown",
-    "menu" (the title's right-click menu) or "text" (shown as text, none
-    listed). Every mode accepts select with an option label.
+    display actions. selector tells where the GUI offers options: "dropdown" or
+    "menu" (the title's right-click menu). "text" is GUI display state that a
+    draft description never reports. Both modes accept select with an option label.
     """
 
     path: list[str | int]

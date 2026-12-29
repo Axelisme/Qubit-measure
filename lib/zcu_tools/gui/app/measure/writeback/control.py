@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeAlias
 
 from zcu_tools.gui.app.measure.events.tab import (
@@ -11,7 +12,6 @@ from zcu_tools.gui.app.measure.events.tab import (
     TabInteractionFact,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
-from zcu_tools.gui.form_adapter import LogicalEditError
 
 from ..services.guard import TabAction
 from .contracts import WritebackAcceptance, WritebackApplied, WritebackSelection
@@ -231,15 +231,9 @@ class WritebackControlFacet:
         self._guard.require_admission(tab_id, TabAction.WRITEBACK)
         draft = self._draft_for_pane(tab_id, pane)
         draft.validate_selection(self._writeback, ())
-        try:
-            changed, errors = draft.edit_item_draft(session_id, ops)
-        except LogicalEditError:
-            # The ops before the refused one may already have changed the draft.
-            self._emit_draft_changed(tab_id)
-            raise
-        if changed:
-            self._emit_draft_changed(tab_id)
-        return changed, errors
+        return draft.edit_item_draft(
+            session_id, ops, on_change=partial(self._emit_draft_changed, tab_id)
+        )
 
     def get_writeback_item_form_for_pane(
         self, tab_id: str, pane: WritebackPane, session_id: str

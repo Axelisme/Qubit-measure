@@ -156,9 +156,10 @@ class LogicalEditError(InvalidInputError):
     """Rejected logical mutation; an ordered list keeps the ops before it.
 
     reason_code classifies path/option/ref ancestry/selector/structure/source
-    admission. path is the full request; edit_index is its original zero-based
-    list index, or None for selector operations. selector_path identifies the
-    blocking selector, or None. message is diagnostic only.
+    admission. path is the full request; edit_index is the refused op's
+    zero-based index in its ordered list, whatever its action, or None outside a
+    list. selector_path identifies the blocking selector, or None. message is
+    diagnostic only.
     """
 
     def __init__(

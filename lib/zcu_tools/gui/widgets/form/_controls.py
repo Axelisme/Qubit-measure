@@ -592,6 +592,7 @@ class FieldRow:
             if self.input is not None:
                 self.input.addAction(action)
         # Qt toggles a checkable action when picked, so restore the draft's mark.
+        # Options come first in entries; the commands after them have no mark.
         for action, (_, selected) in zip(self._field_actions, menu, strict=False):
             action.setCheckable(True)
             action.setChecked(selected)

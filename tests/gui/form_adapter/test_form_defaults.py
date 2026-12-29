@@ -440,15 +440,11 @@ def test_nested_template_expression_and_static_defaults_are_isolated(
     state = FormState(form.default_input(env))
     readout = state.input.data["readout"]
     assert isinstance(readout, dict)
-    module = readout
-    assert isinstance(module, dict)
-    waveform_wrapper = module["waveform"]
-    assert isinstance(waveform_wrapper, dict)
-    waveform = waveform_wrapper
+    waveform = readout["waveform"]
     assert isinstance(waveform, dict)
     expected = 0.0 if expression is None else 0.4
     expected_input: JsonValue = 0.0 if expression is None else {"expr": "2 * .2"}
-    assert module["trig_offset"] == module["phase"] == expected_input
+    assert readout["trig_offset"] == readout["phase"] == expected_input
     assert waveform["length"] == (0.2 if expression is None else expected_input)
     result = state.result(env)
     if isinstance(result, FormErrors):

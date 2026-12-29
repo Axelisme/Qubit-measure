@@ -22,7 +22,7 @@ def inline_fields(options: tuple[Option, ...]) -> dict[str, type[BaseModel]]:
 
 
 @pytest.mark.parametrize("owner", ["module_input", "core_form", "spec_form"])
-def test_inline_fields_reuse_is_scoped_to_wrapper_and_kind(owner: str) -> None:
+def test_inline_fields_reuse_is_scoped_to_field_and_kind(owner: str) -> None:
     read: Callable[[FormEnv], tuple[Option, ...]]
     other: Callable[[FormEnv], tuple[Option, ...]]
     if owner == "module_input":

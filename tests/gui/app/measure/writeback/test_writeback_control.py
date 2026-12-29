@@ -32,6 +32,7 @@ from zcu_tools.gui.app.measure.writeback import (
 )
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
+from zcu_tools.gui.form_adapter import DraftOp, LogicalEdit, LogicalEditError
 from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.resources.entry import ResultEntry
@@ -216,6 +217,26 @@ def test_pane_writeback_reads_edits_and_applies_its_own_draft(
     assert [event.fact for event in events] == [
         TabInteractionFact.WRITEBACK_DRAFT_CHANGED
     ] * 2
+
+
+@pytest.mark.parametrize(
+    ("item_id", "accepted"),
+    [("param-1", LogicalEdit((), 9)), ("ml-1", LogicalEdit(("gain",), 0.5))],
+)
+@pytest.mark.parametrize("keep_first", [True, False])
+def test_refused_edit_list_notifies_only_when_the_draft_changed(
+    control_session: ControlSession, item_id: str, accepted: DraftOp, keep_first: bool
+) -> None:
+    facet = control_session.facet
+    events = []
+    control_session.bus.subscribe(TabInteractionChangedPayload, events.append)
+    refused = LogicalEdit(("missing",), 1)
+    ops = [accepted, refused] if keep_first else [refused, accepted]
+    with pytest.raises(LogicalEditError):
+        facet.edit_item_draft("tab-1", "analysis", item_id, ops)
+    assert len(events) == keep_first
+    facet.edit_item_draft("tab-1", "analysis", item_id, [accepted])
+    assert len(events) == 1  # Repeating the kept op changes nothing.
 
 
 @pytest.mark.parametrize("item_ids", [("param-1",), ()])

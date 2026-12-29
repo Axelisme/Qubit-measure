@@ -447,7 +447,7 @@ class WritebackDraft:
         return snapshot_item_value(entry.item)
 
     def edit_item_draft(
-        self, session_id: str, ops: Sequence[DraftOp]
+        self, session_id: str, ops: Sequence[DraftOp], *, on_change: Callable[[], None]
     ) -> tuple[bool, FormErrors | None]:
         """Apply ordered logical ops to an active editable item.
 
@@ -456,7 +456,7 @@ class WritebackDraft:
         with a LogicalEditError; the ops before it stay in the draft. Ordinary
         invalid values stay authored. Return whether input changed and all
         current Spec errors, if any. A change marks this item unapplied without
-        writing.
+        writing, then calls on_change, before any refusal is raised.
         """
         self._require_active()
         entry = self._find_draft_entry(session_id)
@@ -465,6 +465,8 @@ class WritebackDraft:
             value, refusal = read_parameter_ops(item.proposed_value, ops)
             changed = not self._values_equal(value, item.proposed_value)
             self.edit(session_id, proposed_value=value)
+            if changed:
+                on_change()
             if refusal is not None:
                 raise refusal
             return changed, None
@@ -473,7 +475,7 @@ class WritebackDraft:
                 f"{writeback_kind(item)} writeback items are read-only"
             )
         form = self._require_form(entry)
-        changed = apply_ops(form.state, ops, form.env)
+        changed = apply_ops(form.state, ops, form.env, on_change=on_change)
         result = form.result()
         if isinstance(result, FormErrors):
             return changed, shown_errors(form.state.input, result)
