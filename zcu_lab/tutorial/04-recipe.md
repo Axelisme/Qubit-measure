@@ -26,15 +26,13 @@ GUI cfg、Form 初值與量測序列仍由原實驗擁有，不在 recipe 再建
 from pydantic import Field
 
 from zcu_tools.mcp.measure.recipe_api import (
-    Overrides, RecipeInputs, RecipeReport, RecipeSession, ReuseTabId,
-    SingleTarget, recipe,
+    Overrides, RecipeInputs, RecipeReport, RecipeSession, ReuseTabId, recipe,
 )
 
 
 class PowerMapInputs(RecipeInputs):
-    """Use the captured Form with optional target, reuse and ordered overrides."""
+    """Use the captured Form with optional reuse and ordered overrides."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
 
@@ -53,19 +51,14 @@ async def power_map(
 ) -> PowerMapReport:
     """Acquire the tab's frequency/gain map without fitting or writeback.
 
-    Target selects this Reset's qubit alias; overrides edit the captured Form.
+    The active alias table selects the qubit; overrides edit the captured Form.
     Form defaults supply the scan and pulses. check_ready reports missing cfg
     values before Run. After a child Run stop, the Run can return the data it
     acquired, which the Save scope saves on this worker. A root cancellation
     during Run drains it and raises before the scope is entered, leaving any
     acquired data in the tab.
     """
-    # Capture the requested target without changing the global aliases.
-    tab = session.open_tab(
-        "twotone/power_map",
-        target={"qubit": inputs.target},
-        reuse=inputs.reuse_tab_id,
-    )
+    tab = session.open_tab("twotone/power_map", reuse=inputs.reuse_tab_id)
     tab.apply_overrides(inputs.overrides)
     tab.check_ready()
 
@@ -86,14 +79,13 @@ Report 是作者選擇的具名 model，不需要 SummaryParameter、SummaryEsti
 框架另外回 `RecipeOutcome(status, report, runs)`，runs 記每次 Run 與 Save 收據。
 `map_acquired=True` 只表示程式走到該處，不表示所有格式都保存成功。
 
-`target` 只覆寫這個 tab 在 Reset 時捕捉的 qubit alias，不改 GUI 全域 aliases。
-其他角色沿用該 entry 的 alias 關係。省略／KEEP／null target 都保留全域 alias。
+Tab 在 Reset 時捕捉作用中的 alias 表。要換 qubit，先改 `aliases.yaml` 並 `context.reload`，再執行 recipe。
 `reuse_tab_id` 指定 idle matching tab，省略／KEEP／null 則開新 tab。
 
 加入可省略的 Form 欄位時，從 recipe_api import `KEEP, Keep`，宣告 `T | None | Keep = KEEP`。
 省略保留 Form 值，明填 null 原樣交 owner。KEEP 不是 JSON 值，schema 不列 Keep 或 KEEP default。
 主體先明寫選 module 與逐欄 set，再用 `tab.apply_overrides` 依序套 overrides，最後 check_ready。
-`RecipeInputs` 不宣告欄位。`target`、`reuse_tab_id` 與 `overrides` 都由 recipe 按需宣告。
+`RecipeInputs` 不宣告欄位。`reuse_tab_id` 與 `overrides` 都由 recipe 按需宣告。
 作者呼叫 `tab.set("freq.n", inputs.points)` 時仍用 dotted string。
 Recipe 輸入的 `FieldEdit.path` 用陣列，例如 `{"path": ["freq", "n"], "value": 51}`。
 每筆 override 只能填一種操作：`value`、`select` 或 `command`。`select: null` 清空 nullable selector。
@@ -170,7 +162,7 @@ Lab async 函式的 await 與序列執行限制遵循 [ADR-0095](../../docs/adr/
 Recipe 不需註冊。檔案結尾的 `DEFINITION = power_map` 就是執行入口。GUI 已連線、校準與硬體授權都備妥時，用路徑執行：
 
 ```text
-recipe_run(path="zcu_lab/recipes/power_map.py", inputs={"target": "Q1"})
+recipe_run(path="zcu_lab/recipes/power_map.py", inputs={})
 ```
 
 每次執行都重新讀檔，改完直接再呼叫一次，不必重啟 MCP server。改動的生效範圍與載入錯誤見 [Measure MCP〈執行 recipe 檔〉](../../lib/zcu_tools/mcp/measure/execution.md#執行-recipe-檔)。

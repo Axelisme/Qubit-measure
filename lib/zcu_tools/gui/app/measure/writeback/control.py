@@ -11,6 +11,7 @@ from zcu_tools.gui.app.measure.events.tab import (
     TabInteractionFact,
 )
 from zcu_tools.gui.expected_error import FailedPreconditionError, InvalidInputError
+from zcu_tools.gui.form_adapter import LogicalEditError
 
 from ..services.guard import TabAction
 from .contracts import WritebackAcceptance, WritebackApplied, WritebackSelection
@@ -68,7 +69,8 @@ class WritebackControlPort(Protocol):
         Apply ordered ops to the live draft only. Module ops use Spec paths;
         parameters only accept value at []. Record and arb items are read-only.
         A missing or inactive pane draft raises FailedPreconditionError. Tab
-        admission, unknown item IDs and illegal ops reject before mutation.
+        admission and unknown item IDs reject before mutation. The first
+        refused op raises LogicalEditError and keeps the ops before it.
         Return (changed, Spec errors or None); ordinary invalid values stay
         editable. A change marks the item unapplied and notifies observers.
         Nothing is written to the destination.
@@ -220,7 +222,8 @@ class WritebackControlFacet:
         Apply ordered ops to the live draft only. Module ops use Spec paths;
         parameters only accept value at []. Record and arb items are read-only.
         A missing or inactive pane draft raises FailedPreconditionError. Tab
-        admission, unknown item IDs and illegal ops reject before mutation.
+        admission and unknown item IDs reject before mutation. The first
+        refused op raises LogicalEditError and keeps the ops before it.
         Return (changed, Spec errors or None); ordinary invalid values stay
         editable. A change marks the item unapplied and notifies observers.
         Nothing is written to the destination.
@@ -228,7 +231,12 @@ class WritebackControlFacet:
         self._guard.require_admission(tab_id, TabAction.WRITEBACK)
         draft = self._draft_for_pane(tab_id, pane)
         draft.validate_selection(self._writeback, ())
-        changed, errors = draft.edit_item_draft(session_id, ops)
+        try:
+            changed, errors = draft.edit_item_draft(session_id, ops)
+        except LogicalEditError:
+            # The ops before the refused one may already have changed the draft.
+            self._emit_draft_changed(tab_id)
+            raise
         if changed:
             self._emit_draft_changed(tab_id)
         return changed, errors

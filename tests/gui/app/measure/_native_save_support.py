@@ -1,6 +1,6 @@
 """Synchronous native Save through real state, writers and ledger."""
 
-from collections.abc import Generator, Mapping
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -40,7 +40,6 @@ from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
 from zcu_tools.gui.session.context_types import CommandOrigin
 from zcu_tools.gui.session.operation_handles import OperationHandles
-from zcu_tools.gui.session.parameters import DocumentSetCapture
 from zcu_tools.gui.session.services.context import ContextService
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 from zcu_tools.resources.entry import ResultEntry
@@ -149,16 +148,6 @@ class NativeSaveSession:
         """Return this fixture's canonical native destination, even before Save."""
         sections = self.state.get_artifact_snapshots("tab")
         return sections[0].artifacts[0].members[0].outputs[0].path
-
-    def capture_parameters(
-        self, aliases: Mapping[str, str] | None
-    ) -> DocumentSetCapture | None:
-        """Use current aliases, retaining EMPTY deferred reads without overrides."""
-        if self.state.session_env.parameters is None and not aliases:
-            return None
-        return self.context.read_context(
-            aliases=aliases, point=self.context.current_point_label()
-        )
 
     def save(self, *, origin: CommandOrigin = GUI_ORIGIN) -> SaveReport:
         """Observe native writes and State publication before the public call returns."""

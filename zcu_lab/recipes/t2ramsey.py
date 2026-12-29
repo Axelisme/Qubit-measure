@@ -12,7 +12,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
     report_number,
 )
@@ -23,7 +22,6 @@ from zcu_lab.v2.twotone.time_domain.t2ramsey.gui import T2RamseySummary
 class T2RamseyInputs(RecipeInputs):
     """Inputs for t2ramsey; all units and null policies are declared per field."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
@@ -103,7 +101,6 @@ async def t2ramsey(session: RecipeSession, inputs: T2RamseyInputs) -> T2RamseyRe
     """
     tab = session.open_tab(
         "twotone/time_domain/t2ramsey",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.select("reset", inputs.use_reset)

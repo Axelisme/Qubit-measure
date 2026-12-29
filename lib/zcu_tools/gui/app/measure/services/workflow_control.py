@@ -23,7 +23,7 @@ from zcu_tools.gui.form import (
     FormModel,
     FormState,
 )
-from zcu_tools.gui.form_adapter import DraftOp, logical_errors, prepare_ops
+from zcu_tools.gui.form_adapter import DraftOp, apply_ops, logical_errors
 from zcu_tools.gui.session.services.build import SessionServices
 from zcu_tools.gui.session.state import SessionState
 from zcu_tools.plotting.plots import PlotHost
@@ -194,17 +194,17 @@ class WorkflowControlFacet:
         tab_id: str,
         run_id: str,
         *,
-        plan_batch: Sequence[DraftOp] | None = None,
-        tunables_batch: Sequence[DraftOp] | None = None,
         plan_errors: FormErrors | None = None,
         tunables_errors: FormErrors | None = None,
     ) -> int | FormErrors:
-        """Submit fixed captured forms; return pending token or directed form errors.
+        """Run both current drafts; return pending token or directed form errors.
 
-        run_id must be 32 lowercase hexadecimal characters and unique across tabs.
-        Invalid IDs raise ValueError before admission. None batches read draft
-        plus optional renderer errors; explicit batches apply logical ops to fresh
-        Start defaults.
+        Use the sources the tab already holds, like an experiment Run; prepare_forms
+        and reset_forms replace them. run_id must be 32 lowercase hexadecimal
+        characters and unique across tabs. Invalid IDs raise ValueError before
+        admission. plan_errors and tunables_errors are renderer-local errors that
+        block submission. FailedPreconditionError reports no open entry, or a tab
+        opened before one and not refreshed since.
         The session hardware gate arbitrates experiments and every workflow tab.
         Native/source/admission failures propagate without accepting draft bases.
         """
@@ -216,8 +216,6 @@ class WorkflowControlFacet:
             raise ValueError(f"Duplicate workflow run_id: {run_id}")
         return tab.start(
             run_id,
-            plan_batch=plan_batch,
-            tunables_batch=tunables_batch,
             plan_errors=plan_errors,
             tunables_errors=tunables_errors,
         )
@@ -283,20 +281,17 @@ class WorkflowControlFacet:
 
         tab_id names an open owner and form selects its plan or tunables draft.
         Unknown tabs raise KeyError; a busy plan raises RuntimeError before edits.
-        Structural/option/path refusals reject every op. Ordinary invalid values
+        The first structural/option/path refusal raises LogicalEditError and keeps
+        the ops before it. Ordinary invalid values
         remain editable. No source recapture, lowering or native submission occurs.
         """
         tab = self._tabs[tab_id]
         if tab.busy and form == "plan":
             raise RuntimeError("Workflow plan is locked during a run")
         state, env = tab.form_state(form), tab.form_env(form)
-        candidate = prepare_ops(state.input, ops, env)
-        if candidate.changed:
-            state.install_input(candidate.input)
-            self._notify()
+        changed = apply_ops(state, ops, env, on_change=self._notify)
         return WorkflowDraftEdit(
-            candidate.changed,
-            logical_errors(state.input, state.preview(env).errors, env),
+            changed, logical_errors(state.input, state.preview(env).errors, env)
         )
 
     def discard_tunables(self, tab_id: str) -> None:
@@ -324,16 +319,19 @@ class WorkflowControlFacet:
 
         None uses the parsed GUI draft and optional renderer-local errors. An
         empty batch submits the current draft. Returns native revision/values or
-        Form errors; stale run, pending acceptance and structural failures raise.
+        Form errors; stale run and pending acceptance raise. A refused op raises
+        LogicalEditError, keeps the ops before it in the draft and submits nothing.
         """
-        result = self._run_tab(run_id).run.apply_tunables(
-            run_id,
-            batch,
-            actor=actor,
-            local_errors=local_errors,
-        )
-        self._notify()
-        return result
+        try:
+            return self._run_tab(run_id).run.apply_tunables(
+                run_id,
+                batch,
+                actor=actor,
+                local_errors=local_errors,
+            )
+        finally:
+            # A refused batch may still have changed the draft.
+            self._notify()
 
     def records(self, run_id: str, *, since: int = 0) -> tuple[CommittedRecord, ...]:
         """Read committed summaries strictly after since; never scan saved files."""

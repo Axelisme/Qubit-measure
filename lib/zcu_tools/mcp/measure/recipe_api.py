@@ -239,14 +239,6 @@ Overrides = Annotated[
 ]
 
 
-SingleTarget = Annotated[
-    str | None | Keep,
-    Field(
-        default_factory=lambda: KEEP,
-        description="Concrete target for this Reset; omission/null keeps global aliases.",
-    ),
-]
-
 ReuseTabId = Annotated[
     str | None | Keep,
     Field(
@@ -413,24 +405,17 @@ class RecipeSession:
         self,
         adapter: str,
         *,
-        target: Mapping[str, str | None | Keep] | None = None,
         reuse: str | None | Keep = None,
     ) -> RecipeTab:
         """Open adapter or validate reuse, then Reset its fixed Form capture.
 
-        target maps alias names to concrete targets, for example {"qubit": "Q1"}.
-        Omitted/KEEP/null entries retain global aliases for this Reset.
+        The capture resolves the working point's installed aliases.
         reuse is an idle matching tab ID; KEEP/null opens a new tab.
         No automatic tab search or close occurs. Busy, mismatch, source and
         holder failures propagate without retry or fallback.
         """
         return self._runtime.open_tab(
             adapter,
-            aliases={
-                key: value
-                for key, value in (target or {}).items()
-                if value is not None and not isinstance(value, Keep)
-            },
             reuse=None if isinstance(reuse, Keep) else reuse,
         )
 

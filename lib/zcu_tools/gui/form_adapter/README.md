@@ -78,9 +78,9 @@ Logical path 只略過 `ModuleSelector` 宣告的 wrapper；這份 metadata 記�
 | [`logical_paths`、`logical_errors`](_logical.py) | 只翻譯既有 canonical 路徑。可略過 wrapper tag 的葉值，tag 的錯誤仍指向 selector。 |
 | [`authored_view`](_logical.py) | 去包裝的原稿 JSON：ref 是 key，inline 含 Spec tag，保留 expression。路徑遇缺值停在缺席處，穿過 ref 則在 key 停下，不把後代錯誤改指祖先。 |
 | [`prepare_logical_edits`、`prepare_logical_selection`、`prepare_logical_command`](_logical.py) | 純寫值批次用呼叫開始時的結構解所有不重疊路徑。單次 select 收精確 GUI 選項文字、library key 或可停用欄位的 None；command 用宣告名。 |
-| [`prepare_ops`](_draft_ops.py) | 混合 write／select／command 依序準備，每筆看見上一筆結果。生成 selector 及含它的容器不可用普通值替換；ref 後代先轉 inline。拒絕帶 `ops[i]` 和請求路徑，不裝前綴；一般 invalid 值留在候選。`changed` 不表示有效。 |
+| [`apply_ops`](_draft_ops.py) | 對一份 `FormState` 依序執行 write／select／command，每筆看見上一筆結果。生成 selector 及含它的容器不可用普通值替換；ref 後代先轉 inline。停在第一筆被拒的操作：前面的留在草稿，錯誤帶 `ops[i]`、請求路徑和前後筆數。一般 invalid 值留在草稿，不算拒絕。整份清單只安裝一次；回傳值只說草稿有沒有變，不表示有效。 |
 
-Caller 在同一 guarded turn 準備與安裝；adapter 不取得控制權或自行發布 state。[ADR-0079〈值寫入與選項切換〉](../../../../docs/adr/0079-form-field-transitions.md#值寫入與選項切換)說明原子安裝與普通 write 的限制。
+Caller 在自己的 guard 內呼叫，用 `on_change` 通知宿主的訂閱者；adapter 不取得控制權。[ADR-0079〈值寫入與選項切換〉](../../../../docs/adr/0079-form-field-transitions.md#值寫入與選項切換)說明單次操作與清單被拒時草稿如何保留，以及普通 write 的限制。
 
 ## 依賴方向
 

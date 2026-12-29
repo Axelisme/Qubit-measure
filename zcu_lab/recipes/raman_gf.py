@@ -12,7 +12,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
     report_number,
 )
@@ -21,7 +20,6 @@ from zcu_tools.mcp.measure.recipe_api import (
 class RamanGFInputs(RecipeInputs):
     """Raman controls; omitted fields retain the Form, null goes to its owner."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
@@ -118,7 +116,6 @@ async def raman_gf(session: RecipeSession, inputs: RamanGFInputs) -> RamanGFRepo
     """
     tab = session.open_tab(
         "twotone/raman_gf",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.select("readout", inputs.readout_ref)

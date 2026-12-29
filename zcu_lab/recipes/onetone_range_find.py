@@ -11,7 +11,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
 )
 
@@ -30,12 +29,6 @@ class OnetoneRangeFindInputs(RecipeInputs):
     positive finite numbers and do not change the acquisition grid.
     """
 
-    target: Annotated[
-        SingleTarget,
-        Field(
-            description="Resonator binding for the survey readout; omit or pass null to keep the current alias."
-        ),
-    ]
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     freq: ToneRangeInputs = Field(
@@ -99,7 +92,6 @@ async def onetone_range_find(
     """
     tab = session.open_tab(
         "onetone/range_find",
-        target={"resonator": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.set("freq.start", inputs.freq.start)

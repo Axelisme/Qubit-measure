@@ -14,7 +14,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
     report_number,
 )
@@ -26,7 +25,6 @@ class TwotoneSpectrumInputs(RecipeInputs):
     """Inputs for twotone spectrum; all units and null policies are declared per
     field."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
@@ -112,7 +110,6 @@ async def twotone_spectrum(
     """
     tab = session.open_tab(
         "twotone/freq",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.select("readout", inputs.readout_ref)

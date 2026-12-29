@@ -95,15 +95,9 @@ def build_workflow_tools(ctx: MeasureToolContext) -> ToolTable:
         "workflow_start": _tool(
             ctx,
             "workflow.start",
-            "Start a workflow under a lease exclusive with Run and other workflows. run_id requires 32 lowercase hex characters, e.g. uuid4().hex; invalid IDs fail before hardware access. Omit/null plan/tunables for shared drafts; explicit batches apply logical draft ops to fresh captured defaults. Returns pending handle, not acceptance; wait(op=handle) for terminal delivery.",
-            {
-                "tab_id": _STRING,
-                "run_id": _STRING,
-                "plan": {"anyOf": [DRAFT_OPS_SCHEMA, {"type": "null"}]},
-                "tunables": {"anyOf": [DRAFT_OPS_SCHEMA, {"type": "null"}]},
-            },
+            "Start a workflow under a lease exclusive with Run and other workflows. run_id requires 32 lowercase hex characters, e.g. uuid4().hex; invalid IDs fail before hardware access. Runs the current drafts with the tab's fixed sources; rpc_call workflow.refresh_sources or workflow.reset_cfg replaces them. Returns pending handle, not acceptance; wait(op=handle) for terminal delivery.",
+            {"tab_id": _STRING, "run_id": _STRING},
             ("tab_id", "run_id"),
-            defs=DRAFT_OPS_DEFS,
         ),
         "workflow_stop": _tool(
             ctx,
@@ -115,7 +109,7 @@ def build_workflow_tools(ctx: MeasureToolContext) -> ToolTable:
         "workflow_tunables": _tool(
             ctx,
             "workflow.tunables",
-            "Apply logical draft ops to the run's shared tunables draft; [] submits current draft, not defaults. Returns native revision/values.",
+            "Apply logical draft ops to the run's shared tunables draft, then submit it; a refused op keeps the ones before it and submits nothing. [] submits current draft, not defaults. Returns native revision/values.",
             {"run_id": _STRING, "batch": DRAFT_OPS_SCHEMA},
             ("run_id", "batch"),
             defs=DRAFT_OPS_DEFS,

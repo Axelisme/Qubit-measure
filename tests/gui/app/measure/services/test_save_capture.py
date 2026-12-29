@@ -90,7 +90,7 @@ def test_storage_and_alias_names_stay_fixed_after_switch(
     )
     session.context.install_entry(other)
 
-    storage = session.control.capture_storage(capture)
+    storage = capture.capture_storage()
     assert storage.entry_name == session.entry.result_path.name
     assert storage.entry_name == "entry-a"
     assert storage.point == "p"
@@ -118,14 +118,10 @@ def test_current_storage_description_updates_without_rewriting_old_capture(
     old = capture_focus(session.control)
     session.control.set_parameter(require_target(old), "general.description", "new")
     fresh = capture_focus(session.control)
-    assert session.control.capture_storage(fresh).description == "new"
-    assert session.control.capture_storage(old).description != "new"
-    assert (
-        session.control.capture_storage(
-            session.control.read_target(require_target(old))
-        ).description
-        == "new"
-    )
+    assert fresh.capture_storage().description == "new"
+    assert old.capture_storage().description != "new"
+    current = session.control.read_target(require_target(old))
+    assert current.capture_storage().description == "new"
 
 
 @pytest.mark.parametrize("kind", ["module", "waveform"])
@@ -143,8 +139,8 @@ def test_library_publication_preserves_storage_origin(
         session.control.set_waveform(
             require_target(original), "Q1.base", ConstWaveformCfg(length=1.0)
         )
-    storage = session.control.capture_storage(capture_focus(session.control))
-    assert storage == session.control.capture_storage(original)
+    storage = capture_focus(session.control).capture_storage()
+    assert storage == original.capture_storage()
 
 
 def test_storage_requires_saved_origin_and_readable_sources(
@@ -162,14 +158,14 @@ def test_storage_requires_saved_origin_and_readable_sources(
         source_faults=(fault,),
     )
     with pytest.raises(ContextSourceUnavailableError):
-        session.control.capture_storage(unavailable)
+        unavailable.capture_storage()
     unbound = DocumentSetCapture(
         point=saved.document(), library=saved.library, target=saved.target
     )
     with pytest.raises(FailedPreconditionError, match="saved-point storage"):
-        session.control.capture_storage(unbound)
+        unbound.capture_storage()
     session.context.install_entry(session.entry)
-    global_storage = session.control.capture_storage(capture_focus(session.control))
+    global_storage = capture_focus(session.control).capture_storage()
     assert global_storage.point is None
     assert global_storage.result_path == session.entry.result_path
 
@@ -201,7 +197,7 @@ def test_tab_without_context_saves_recorded_names_not_later_selection(
             registry,
             form_resources(empty_state),
             writeback=MagicMock(),
-            form_sources=lambda aliases: form_sources(empty_state, aliases),
+            form_sources=lambda: form_sources(empty_state),
         )
         tab_id = tabs.new_tab("pure")
         commit_run(

@@ -155,11 +155,11 @@ type LogicalEditReason = Literal[
 
 
 class LogicalEditError(InvalidInputError):
-    """Rejected logical mutation; no prefix of a batch has been installed.
+    """Rejected logical mutation; an ordered list keeps the ops before it.
 
     reason_code classifies path/option/ref ancestry/selector/structure/source
     admission. path is the full request; edit_index is its original zero-based
-    batch index, or None for selector operations. selector_path identifies the
+    list index, or None for selector operations. selector_path identifies the
     blocking selector, or None. message is diagnostic only.
     """
 
@@ -179,10 +179,15 @@ class LogicalEditError(InvalidInputError):
         self.selector_path = selector_path
         self._reason: LogicalEditReason = reason_code
 
-    def at_op(self, index: int, path: FormWritePath) -> LogicalEditError:
-        """Copy the rejection details and identify the failing op and request."""
+    def at_op(self, index: int, path: FormWritePath, count: int) -> LogicalEditError:
+        """Copy the rejection as op index of an ordered list of count ops.
+
+        The message also tells how many ops were applied before it and how many
+        after it never ran.
+        """
         return LogicalEditError(
-            f"ops[{index}] at {path!r}: {self}",
+            f"ops[{index}] at {path!r}: {self} "
+            f"({index} earlier applied, {count - index - 1} later not run)",
             reason_code=self._reason,
             path=path,
             edit_index=index,

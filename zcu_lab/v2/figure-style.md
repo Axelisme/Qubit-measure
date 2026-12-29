@@ -311,7 +311,7 @@ Analysis 與 Post-analysis 面板的參數也照 F1–F3：單位宣告在 `Fiel
 
 ### S1：input 指明對應的表單欄位
 
-對應表單量測參數的 input，description 用與表單相同的 label 與單位，並寫出它設定哪個欄位。若同名欄位出現在多處，連同上層 label 一起寫。控制欄位如 `target`、`reuse_tab_id` 與 `overrides` 說明自己的作用，見[Recipe 撰寫](measure-authoring.md#recipe-撰寫)。
+對應表單量測參數的 input，description 用與表單相同的 label 與單位，並寫出它設定哪個欄位。若同名欄位出現在多處，連同上層 label 一起寫。控制欄位如 `reuse_tab_id` 與 `overrides` 說明自己的作用，見[Recipe 撰寫](measure-authoring.md#recipe-撰寫)。
 
 - 壞例：Ramsey 的 `max_delay_us` 只寫「掃描上限」，沒有指出是時間掃描或對應哪一欄。
 - 好例：若表單的 `Delay › Stop` 標 µs，description 就寫「設定 Delay › Stop (µs)，即自由演化時間掃描的終點。」若 recipe 的 `points` 設的是 `Delay › Expts`，就寫「設定 Delay › Expts (count)，即延遲掃描的點數。」

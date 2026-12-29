@@ -317,7 +317,7 @@ def parameter_writeback_pane(
         application.state,
         registry,
         form_resources(application.state),
-        lambda aliases: form_sources(application.state, aliases),
+        lambda: form_sources(application.state),
         writeback=service,
     )
     application.remote.tab_control = TabControlFacet(

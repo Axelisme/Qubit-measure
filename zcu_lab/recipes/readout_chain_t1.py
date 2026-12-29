@@ -9,7 +9,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
 )
 
@@ -20,7 +19,6 @@ from zcu_lab.v2.chain.t1_wait import T1Sampling
 class ReadoutChainT1Inputs(RecipeInputs):
     """Set the readout and wait sweep for one qubit, or keep the Form values."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
@@ -72,9 +70,7 @@ async def readout_chain_t1(
     with standard errors. Write only confirmed proposals. Save the 49 sums
     and their counts even if analysis has no result.
     """
-    tab = session.open_tab(
-        "chain/t1", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id
-    )
+    tab = session.open_tab("chain/t1", reuse=inputs.reuse_tab_id)
     tab.select("readout", inputs.readout_ref)
     tab.set("delay.stop", inputs.max_delay_us)
     tab.set("delay.n", inputs.points)

@@ -19,7 +19,7 @@ Qt 和 remote 操作同一份 headless 草稿。開關 editor 不提交、不重
 
 ### 值寫入與選項切換
 
-Write 覆寫 typed path 指定的完整 raw 子樹，清除該處及下層的選項 overrides，不合併、不補 defaults。只有明確選項切換跑 converter。結構或來源拒絕不留下成功前綴。生成 selector 的限制及兩個入口見 [Form adapter〈Logical 操作〉](../../lib/zcu_tools/gui/form_adapter/README.md#logical-操作)，agent 入口見 [Measure RPC〈草稿讀寫〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#草稿讀寫)。
+Write 覆寫 typed path 指定的完整 raw 子樹，清除該處及下層的選項 overrides，不合併、不補 defaults。只有明確選項切換跑 converter。單次 write（含多個路徑）、select 或 command 被結構或來源拒絕時，草稿不變。依序執行的操作清單則保留被拒那筆之前的操作，見 [ADR-0075〈Agent 草稿工具〉](0075-agent-interface-layers.md#agent-草稿工具)。生成 selector 的限制及兩個入口見 [Form adapter〈Logical 操作〉](../../lib/zcu_tools/gui/form_adapter/README.md#logical-操作)，agent 入口見 [Measure RPC〈草稿讀寫〉](../../lib/zcu_tools/gui/app/measure/remote/README.md#草稿讀寫)。
 
 **依據。** 使用者 2026-10-19 裁定值寫入一律覆寫，選項切換才做轉換，免得普通值更新有兩種語意。
 

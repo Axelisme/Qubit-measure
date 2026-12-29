@@ -1,6 +1,6 @@
-"""Ordered edits against a detached logical draft."""
+"""Ordered edits of one logical draft, stopping at the first refusal."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from pydantic_core import PydanticCustomError
 
@@ -11,6 +11,7 @@ from zcu_tools.gui.form import (
     FormInputRejected,
     FormModel,
     FormPathError,
+    FormState,
     StructureError,
 )
 
@@ -22,7 +23,6 @@ from ._logical import (
 from .logical import (
     DraftOp,
     LogicalEdit,
-    LogicalEditCandidate,
     LogicalEditError,
     LogicalEditReason,
     LogicalSelection,
@@ -30,53 +30,72 @@ from .logical import (
 )
 
 
-def prepare_ops[F: FormModel](
-    input: FormInput[F], ops: Sequence[DraftOp], env: FormEnv
-) -> LogicalEditCandidate[F]:
-    """Prepare ordered logical draft operations in the fixed environment.
+def apply_ops[F: FormModel](
+    state: FormState[F],
+    ops: Sequence[DraftOp],
+    env: FormEnv,
+    *,
+    on_change: Callable[[], None] = lambda: None,
+) -> bool:
+    """Run ordered logical ops on state's draft and return whether it changed.
 
-    Each op sees the active structure left by the previous one. Paths omit
-    generated module wrappers and retain original list indexes. Use select or
-    command for generated module selectors; ordinary values (including unions
-    without generated selectors) follow logical write rules. Invalid values stay
-    in the draft. Expected path, guard, structure, option and source refusals
-    raise LogicalEditError with the failing index and logical path. No prefix
-    is installed and no sources are recaptured.
+    Each op sees the structure left by the previous one. Paths omit generated
+    module wrappers and retain original list indexes. Use select or command for
+    generated module selectors; ordinary values follow logical write rules, and
+    invalid values stay in the draft.
+
+    The first op refused for its path, guard, structure, option or source stops
+    the list: the ops before it stay in the draft, the ones after it never run,
+    and LogicalEditError names its index and logical path. Any other exception
+    propagates without changing the draft. The result is installed once, and
+    on_change runs right after an installation, before a refusal is raised. No
+    sources are recaptured.
     """
-    current = FormInput(input.model, input.data, selections=input.selections)
+    current = state.input
     for index, op in enumerate(ops):
         try:
             current = _apply_op(current, op, env)
         except LogicalEditError as exc:
-            raise exc.at_op(index, op.path) from exc
-        except (
-            FormPathError,
-            FormInputRejected,
-            FormCommandError,
-            PydanticCustomError,
-            LogicalSourceError,
-        ) as exc:
-            raise LogicalEditError(
-                f"ops[{index}] at {op.path!r}: {exc}",
-                reason_code=_reason(exc),
-                path=op.path,
-                edit_index=index,
-                selector_path=exc.selector_path
-                if isinstance(exc, LogicalSourceError)
-                else None,
-            ) from exc
-    # Ops can cancel each other; changed describes the net effect of the batch.
-    return LogicalEditCandidate(current, not current.same_as(input))
+            _install(state, current, on_change)
+            raise exc.at_op(index, op.path, len(ops)) from exc
+    # Ops can cancel each other; the result describes the net effect of the list.
+    return _install(state, current, on_change)
+
+
+def _install[F: FormModel](
+    state: FormState[F], input: FormInput[F], on_change: Callable[[], None]
+) -> bool:
+    if input.same_as(state.input):
+        return False
+    state.install_input(input)
+    on_change()
+    return True
 
 
 def _apply_op[F: FormModel](
     input: FormInput[F], op: DraftOp, env: FormEnv
 ) -> FormInput[F]:
-    if isinstance(op, LogicalEdit):
-        return prepare_logical_edits(input, (op,), env).input
-    if isinstance(op, LogicalSelection):
-        return prepare_logical_selection(input, op.path, op.select, env).input
-    return prepare_logical_command(input, op.path, op.command, env).input
+    try:
+        if isinstance(op, LogicalEdit):
+            return prepare_logical_edits(input, (op,), env).input
+        if isinstance(op, LogicalSelection):
+            return prepare_logical_selection(input, op.path, op.select, env).input
+        return prepare_logical_command(input, op.path, op.command, env).input
+    except (
+        FormPathError,
+        FormInputRejected,
+        FormCommandError,
+        PydanticCustomError,
+        LogicalSourceError,
+    ) as exc:
+        raise LogicalEditError(
+            str(exc),
+            reason_code=_reason(exc),
+            path=op.path,
+            selector_path=exc.selector_path
+            if isinstance(exc, LogicalSourceError)
+            else None,
+        ) from exc
 
 
 def _reason(

@@ -17,6 +17,11 @@ _REQUIRED_BATCH = ParamSpec(
     "batch", JsonType.JSON, description="Ordered logical draft operations."
 )
 
+_FORMS_REPLY = (
+    "Returns {plan, tunables}, each with logical input, values and errors. A running "
+    "workflow, a busy device or a failed device read is refused and leaves both drafts unchanged."
+)
+
 
 def _entry(
     name: str,
@@ -57,14 +62,29 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
     ),
     _entry(
         "start",
-        "Submit workflow Start under a lease exclusive with Run and other workflows. run_id is required and must be 32 lowercase hexadecimal characters (e.g. uuid4().hex); local GUI Start generates it. Invalid IDs are rejected before operation admission or hardware access. Omitted/null batches use shared parsed drafts; explicit batches apply ordered logical draft ops to fresh captured defaults. Returns pending operation_id, not native acceptance. No retry.",
-        (
-            _TAB,
-            _RUN,
-            ParamSpec("plan", JsonType.JSON, required=False),
-            ParamSpec("tunables", JsonType.JSON, required=False),
-        ),
+        "Submit workflow Start under a lease exclusive with Run and other workflows. run_id is required and must be 32 lowercase hexadecimal characters (e.g. uuid4().hex); local GUI Start generates it. Invalid IDs are rejected before operation admission or hardware access. Runs both current drafts with the sources the tab already holds, like tab.run_start; edit them with draft.edit first, and call workflow.refresh_sources or workflow.reset_cfg to replace the sources. Returns pending operation_id, not native acceptance. No retry.",
+        (_TAB, _RUN),
         operation=True,
+    ),
+    method_entry(
+        "workflow.refresh_sources",
+        "workflow:h_workflow_refresh_sources",
+        MethodSpec(
+            30.0,
+            "Same as the GUI Refresh: read connected devices, recapture parameter/library/alias sources and keep both drafts. "
+            + _FORMS_REPLY,
+            (_TAB,),
+        ),
+    ),
+    method_entry(
+        "workflow.reset_cfg",
+        "workflow:h_workflow_reset_cfg",
+        MethodSpec(
+            30.0,
+            "Same as the GUI Defaults: read connected devices, recapture sources and replace both drafts with fresh defaults. "
+            + _FORMS_REPLY,
+            (_TAB,),
+        ),
     ),
     method_entry(
         "workflow.cancel",
@@ -87,7 +107,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
     ),
     _entry(
         "tunables",
-        "Apply ordered logical draft ops to the run's shared tunables draft. [] submits current draft, never defaults. Returns native revision/values.",
+        "Apply ordered logical draft ops to the run's shared tunables draft, then submit it. A refused op keeps the ones before it in the draft and submits nothing. [] submits current draft, never defaults. Returns native revision/values.",
         (_RUN, _REQUIRED_BATCH),
     ),
     _entry(

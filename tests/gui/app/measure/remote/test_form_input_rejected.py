@@ -103,16 +103,14 @@ RefusalAdapter = Adapter(
     ],
     ids=["readonly", "fixed-list"],
 )
-def test_edit_refusal_reports_path_and_reason_without_partial_write(
+def test_edit_refusal_reports_path_and_reason_and_keeps_earlier_edit(
     form_rpc, path, value, reason
 ) -> None:
     fixture, _, rpc = form_rpc
     fixture.registry.register("refusal", RefusalAdapter)
     tab = fixture.ctrl.tab_control.new_tab("refusal")
     try:
-        before = rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})[
-            "result"
-        ]
+        before = fixture.ctrl.cfg_resources.lookup(tab).input.data
         refused = rpc.call(
             "draft.edit",
             {
@@ -130,10 +128,8 @@ def test_edit_refusal_reports_path_and_reason_without_partial_write(
         assert error["data"] == {"path": path, "edit_index": 1}
         if path == ["slots"]:
             assert "Fixed slot count changed" in error["message"]
-        assert (
-            rpc.call("draft.read", {"target": {"kind": "tab", "tab_id": tab}})["result"]
-            == before
-        )
+        draft = fixture.ctrl.cfg_resources.lookup(tab).input.data
+        assert draft == {**before, "gain": 0.75}
 
     finally:
         fixture.ctrl.tab_control.close_tab(tab)

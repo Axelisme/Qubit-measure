@@ -74,7 +74,7 @@ def assert_rejected_write_preserves_context(fx, sock, tab, value):
         tab, "analysis", "param-1", proposed_value=value
     )
     captured = capture_focus(context)
-    storage = context.capture_storage(captured)
+    storage = captured.capture_storage()
     before_context = call(sock, "context.snapshot", {})
     assert before_context["ok"], before_context
     before_point = captured.document()
@@ -104,7 +104,7 @@ def assert_rejected_write_preserves_context(fx, sock, tab, value):
         assert current.target == captured.target
         assert current.alias_names() == captured.alias_names()
         assert current.aliases == captured.aliases
-        assert context.capture_storage(current).ledger.events() == before_events
+        assert current.capture_storage().ledger.events() == before_events
         assert control.get_context_version() == before_version
         assert fx.state.version.snapshot() == before_versions
 
@@ -377,19 +377,9 @@ def test_module_draft_validation_and_applied_state(module_fixture):
         assert rejected["error"]["reason"] == "form_path"
         assert rejected["error"]["data"]["form_path"] == legacy_path
         assert "ops[1]" in rejected["error"]["message"]
-        assert call(sock, "draft.read", address) == root
-
-        repaired = call(
-            sock,
-            "draft.edit",
-            {
-                **address,
-                "ops": [
-                    {"path": ["waveform", "length"], "value": 0.31},
-                ],
-            },
-        )
-        assert repaired["ok"], repaired
+        kept = call(sock, "draft.read", address)["result"]
+        assert kept["input"]["waveform"]["length"] == 0.31
+        assert kept["errors"] == []
         pane = {"tab_id": tab, "subtab_id": "analysis"}
         written = call(sock, "tab.writeback_write", {**pane, "write": [{"id": "ml-1"}]})
         assert written["ok"], written
@@ -457,12 +447,8 @@ def test_parameter_draft_has_only_one_editable_value(module_fixture):
         assert rejected["error"]["reason"] == "form_path"
         assert rejected["error"]["data"]["form_path"] == path
         assert "ops[1]" in rejected["error"]["message"]
-        assert call(sock, "draft.read", address) == root
-        edited = call(
-            sock, "draft.edit", {**address, "ops": [{"path": [], "value": 0.42}]}
-        )
-        assert edited["ok"], edited
-        assert edited["result"] == {"changed": True, "errors": []}
+        assert "1 earlier applied, 0 later not run" in rejected["error"]["message"]
+        assert call(sock, "draft.read", address)["result"]["input"] == 0.42
         written = call(
             sock,
             "tab.writeback_write",
@@ -597,11 +583,13 @@ def test_writeback_submission_applies_ordered_spec_ops(module_fixture, submissio
         assert submit([{"path": error["path"], "value": 0.21}])["ok"]
 
         path = ["waveform", "module", "length"]
-        rejected = submit([{"path": path, "value": 0.42}])
+        rejected = submit(
+            [{"path": error["path"], "value": 0.42}, {"path": path, "value": 0.42}]
+        )
         assert not rejected["ok"], rejected
         assert rejected["error"]["reason"] == "form_path"
         assert rejected["error"]["data"]["form_path"] == path
-        assert "ops[0]" in rejected["error"]["message"]
+        assert "ops[1]" in rejected["error"]["message"]
         assert (
             capture_focus(fx.ctrl.context_control).library.module_spec(
                 MODULE_PROPOSAL_TARGET

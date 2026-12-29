@@ -58,8 +58,9 @@ from __future__ import annotations
 # ml_render_role drops partition; library keys and snapshot paths are component.name.
 # tab.writeback_preview adds unavailable_reasons when proposals were omitted.
 # draft.read drops seed diagnostics; tab.describe_cfg, tab.edit_cfg and tab.run_cfg_command are gone.
-WIRE_VERSION = 163
+# Edit lists keep the ops before a refused one; workflow.start takes no batches; workflow.refresh_sources and reset_cfg are new; tab Reset, Refresh and Run take no aliases.
+WIRE_VERSION = 164
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 195
+GUI_VERSION = 196

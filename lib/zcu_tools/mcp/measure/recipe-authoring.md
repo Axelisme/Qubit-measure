@@ -14,15 +14,13 @@ Inputs 與 Report 是作者選擇的 `BaseModel`，可分別繼承 `RecipeInputs
 Recipe inputs 只由 pydantic 驗證，不渲染 GUI Form。
 Adapter tab 的 Form 仍由 GUI owner 產生與驗證。
 
-宣告可省略欄位、target、reuse_tab_id 和 overrides 時，讀[共用輸入與自訂步驟](execution.md#共用輸入與自訂步驟)。
+宣告可省略欄位、reuse_tab_id 和 overrides 時，讀[共用輸入與自訂步驟](execution.md#共用輸入與自訂步驟)。
 
 Lab 作者的 await 邊界與檢查入口見 [recipe 作者契約](../../../../zcu_lab/recipes/README.md#作者可呼叫的操作)。
 
 ## 讀寫草稿
 
-`session.open_tab(adapter, target=..., reuse=...)` 開 tab 或驗證 reuse，再 Reset 捕捉來源。
-target 是 alias 到 concrete target 的 mapping，例如 `{"qubit": inputs.target}`。
-省略、KEEP 或 null 的 mapping 項目保留全域 alias，只對這次 Reset 生效。
+`session.open_tab(adapter, reuse=...)` 開 tab 或驗證 reuse，再 Reset 捕捉作用中的參數、library 與 alias 表。
 reuse 是 idle matching tab ID；省略、KEEP 或 null 開新 tab。
 Recipe 不自動選重用 tab，也不自動關閉 tab；關閉用 `tab_close`。
 
@@ -61,12 +59,11 @@ set／select 收到 KEEP 就跳過 mutation。None 原樣交 Form，表示清空
 ```python
 from zcu_tools.mcp.measure.recipe_api import (
     KEEP, Keep, Overrides, RecipeInputs, RecipeReport, RecipeSession,
-    ReuseTabId, SingleTarget, recipe,
+    ReuseTabId, recipe,
 )
 
 
 class PulseInputs(RecipeInputs):
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     gain: float | None | Keep = KEEP
@@ -74,9 +71,7 @@ class PulseInputs(RecipeInputs):
 
 @recipe("synthetic_pulse", "Set a pulse gain and acquire the current form")
 async def synthetic_pulse(session: RecipeSession, inputs: PulseInputs) -> RecipeReport:
-    tab = session.open_tab(
-        "synthetic", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id,
-    )
+    tab = session.open_tab("synthetic", reuse=inputs.reuse_tab_id)
     if not isinstance(inputs.gain, Keep):
         tab.command("pulse", "to_inline")
     tab.set("pulse.gain", inputs.gain)

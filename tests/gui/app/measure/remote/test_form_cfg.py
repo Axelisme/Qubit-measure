@@ -251,7 +251,7 @@ def test_reset_returns_fresh_form_defaults_and_keeps_results(form_rpc) -> None:
     assert reply["result"]["errors"] == []
 
 
-def test_reset_aliases_fixes_parameter_reads_until_next_reset(form_rpc) -> None:
+def test_reloaded_aliases_file_reaches_a_tab_at_its_next_reset(form_rpc) -> None:
     from tests.resources.entry.fakes import (
         register_fakes,
         registry_state,
@@ -269,14 +269,29 @@ def test_reset_aliases_fixes_parameter_reads_until_next_reset(form_rpc) -> None:
         context.add_component(
             "Q2", "fake/drive/a", {"rate": 20.0}, point=context.current_point_label()
         )
-        rows = context.get_aliases(point=context.current_point_label())
-        reset = rpc.call("tab.reset_cfg", {"tab_id": tab, "aliases": {"qubit": "Q2"}})
+
+        def reload_aliases(qubit: str) -> None:
+            (file,) = (
+                item
+                for item in context.get_file_revisions()
+                if item.document == "aliases"
+            )
+            file.path.write_text(
+                f'format: zcu.aliases\nformat_version: "1.0"\naliases:\n  qubit: {qubit}\n'
+            )
+            installed = {"path": str(file.path), "expected_revision": file.revision}
+            reply = rpc.call("context.reload", installed)
+            assert reply["ok"], reply
+
+        reload_aliases("Q2")
+        reset = rpc.call("tab.reset_cfg", {"tab_id": tab})
         assert reset["ok"], reset
         context.set_parameter(
             capture_focus(context).target,
             "Q2.rate",
             25.0,
         )
+        reload_aliases("Q1")
         query = {"tab_id": tab, "paths": ["$qubit.rate"], "module_refs": []}
         frozen = rpc.call("tab.parameter_read", query)
         assert frozen["ok"], frozen
@@ -287,8 +302,7 @@ def test_reset_aliases_fixes_parameter_reads_until_next_reset(form_rpc) -> None:
             ]["input"]
             == reset["result"]["input"]
         )
-        assert context.get_aliases(point=context.current_point_label()) == rows
-        reset = rpc.call("tab.reset_cfg", {"tab_id": tab, "aliases": {"qubit": "Q1"}})
+        reset = rpc.call("tab.reset_cfg", {"tab_id": tab})
         assert reset["ok"], reset
         assert rpc.call("tab.parameter_read", query)["result"]["values"] == {
             "$qubit.rate": 10.0
@@ -320,16 +334,13 @@ def test_refresh_rpc_recaptures_aliases_preserving_input_and_obeys_admission(
         owner = fixture.ctrl.cfg_resources.lookup(tab)
         owner.write({("gain",): {"expr": "$qubit.rate / 100"}})
         authored = owner.input.data
-        rows = context.get_aliases(point=context.current_point_label())
-        reply = rpc.call(
-            "tab.refresh_sources", {"tab_id": tab, "aliases": {"qubit": "Q2"}}
-        )
+        context.apply_aliases({"qubit": "Q2"}, point=context.current_point_label())
+        reply = rpc.call("tab.refresh_sources", {"tab_id": tab})
         assert reply["ok"], reply
         assert reply["result"]["input"] == authored
         assert {
             tuple(item["path"]): item["value"] for item in reply["result"]["values"]
         }[("gain",)] == 0.2
-        assert context.get_aliases(point=context.current_point_label()) == rows
         context.set_parameter(
             capture_focus(context).target,
             "Q2.rate",
@@ -464,17 +475,6 @@ def test_extras_errors_keep_authored_input_and_other_preview_values(form_rpc) ->
         assert leaves[("gain",)] == 0.1
     finally:
         fixture.ctrl.tab_control.close_tab(tab)
-
-
-def test_run_aliases_rejected_before_view_or_operation_effects(form_rpc) -> None:
-    fixture, tab, rpc = form_rpc
-    selected = []
-    fixture.view.select_tab_pane.side_effect = lambda *args: selected.append(args)
-    reply = rpc.call("tab.run_start", {"tab_id": tab, "aliases": {"qubit": "Q2"}})
-    assert reply["ok"] is False
-    assert reply["error"]["reason"] == "run_aliases_not_supported", reply
-    assert selected == []
-    assert fixture.ctrl.tab_control.get_running_tab_id() is None
 
 
 def test_step_sweep_reads_the_scanned_end_and_reset_restores_the_default(form_rpc):

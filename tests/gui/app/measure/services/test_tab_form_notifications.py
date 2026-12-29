@@ -42,7 +42,7 @@ def notification_resource() -> tuple[TabFormResource, VersionTable]:
     )
     resource = TabFormResource(
         lambda _ctx: Form(SubscriberCfg, {}),
-        capture=lambda _aliases: TabFormSources(FormEnv(library=library)),
+        capture=lambda: TabFormSources(FormEnv(library=library)),
         mutation_allowed=lambda: True,
     )
     resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})

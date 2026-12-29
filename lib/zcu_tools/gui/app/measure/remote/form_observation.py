@@ -9,14 +9,19 @@ from pydantic import JsonValue
 
 from zcu_tools.gui.app.measure.services.tab_form import TabFormResource
 from zcu_tools.gui.form import (
+    FormEnv,
     FormErrors,
+    FormModel,
     FormPath,
+    FormState,
     FormValue,
     FormWritePath,
 )
 from zcu_tools.gui.form_adapter import (
     LogicalFieldObservation,
     authored_view,
+    logical_errors,
+    logical_paths,
 )
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from zcu_tools.gui.session.library_entry import (
@@ -138,12 +143,33 @@ def _authored_at(raw: JsonValue, path: FormWritePath) -> JsonValue:
 
 def observe_recaptured_form(resource: TabFormResource) -> FormObservation:
     """Project a recaptured draft with logical preview and cfg error paths."""
-    errors = resource.recipe_ready_errors()
+    return _form_wire(
+        authored_view(resource.input, resource.env),
+        resource.recipe_preview().values,
+        resource.recipe_ready_errors(),
+    )
+
+
+def observe_workflow_form(state: FormState[FormModel], env: FormEnv) -> FormObservation:
+    """Project a complete workflow draft with logical preview and error paths."""
+    input, preview = state.input, state.preview(env)
+    return _form_wire(
+        authored_view(input, env),
+        logical_paths(input, preview.values, env, omit_wrapper_tags=True),
+        logical_errors(input, preview.errors, env),
+    )
+
+
+def _form_wire(
+    input: dict[str, JsonValue],
+    values: Mapping[FormPath, FormValue],
+    errors: FormErrors | None,
+) -> FormObservation:
     return {
-        "input": authored_view(resource.input, resource.env),
+        "input": input,
         "values": [
             {"path": list(path), "value": context_wire_value(value)}
-            for path, value in resource.recipe_preview().values.items()
+            for path, value in values.items()
         ],
         "errors": form_error_rows(errors.messages if errors is not None else {}),
     }

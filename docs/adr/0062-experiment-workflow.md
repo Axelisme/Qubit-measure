@@ -42,9 +42,19 @@ Engine 接受顯式 Stop 或未帶序號與 expected 的根取消時，先在 ow
 
 **依據。** 使用者 2026-11-01 裁定 Stop 的 scope 分界與移除 Pause／Resume。Engine 先記 Stop 再通知 Host 的接線見 [Engine 的實作](../../lib/zcu_tools/experiment/workflows/execution.py)；這項接線的裁定者本文沒有記。
 
+## 操作對齊單次 Run
+
+**規則。** Workflow 分頁的同名操作和實驗分頁有相同效果，被拒時也留下相同的狀態。要做得不同，須有 workflow 本身的理由，並在說明該操作的文件寫出來。說不出理由的差異要改成和 Run 一樣。
+
+Start 因此只執行目前草稿。求值、存檔位置與 provenance 都取自分頁已固定的來源；換工作點或改 alias 後，先做 Refresh 或 Defaults 才採用新來源。Start 不帶編輯，要改先編草稿。Refresh 與 Defaults 在 GUI 和 RPC 是同一個動作，更換來源的規則見 [ADR-0065〈固定來源與 Form library key〉](0065-cfg-editing.md#固定來源與-form-library-key)。
+
+例外的寫法以執行中修改 Tunables 為例：Run 執行中不能改表單，workflow 可以，因為它跨多次取數，作者下次讀 `tun.current` 才採用新值，不影響已固定的 cfg。
+
+**依據。** 使用者 2026-12-29 裁定 workflow 的每個行為都對齊 Run，除非有特殊理由，免得使用者意外。
+
 ## 裝置讀回
 
-**規則。** Workflow Start 的表單用 DeviceService 的型別化快取，不逐台讀裝置，也不把快照寫入啟動 journal。每次 `run_core` 在該次 workflow lease 內、呼叫 core 前讀一次全部已連線裝置，不以快取替代。快照交給 `RunRecord.metadata` 與 native saver，不進 operation 或 commit 信封，也不更新 GUI State。讀回失敗的處置見 [Experiment〈擷取 Run 證據〉](../../lib/zcu_tools/experiment/README.md#擷取-run-證據)。
+**規則。** Workflow Start 沿用分頁固定的裝置資訊，不重取快取、不逐台讀裝置，也不把快照寫入啟動 journal。每次 `run_core` 在該次 workflow lease 內、呼叫 core 前讀一次全部已連線裝置，不以快取替代。快照交給 `RunRecord.metadata` 與 native saver，不進 operation 或 commit 信封，也不更新 GUI State。讀回失敗的處置見 [Experiment〈擷取 Run 證據〉](../../lib/zcu_tools/experiment/README.md#擷取-run-證據)。
 
 Measure 宿主在 workflow 完成、失敗或取消並交還硬體後，沿用單次 Run 的[背景裝置讀回](0076-device-activity-and-readback.md#活動資訊與數值讀回)。讀回只更新觀察快取，不是 Engine 的終局條件，也不改當次 capture 或保存的 provenance。讀值不承諾跨欄位、跨裝置或跨程序的原子性，也不是硬體復原指令。
 

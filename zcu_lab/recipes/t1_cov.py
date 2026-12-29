@@ -12,7 +12,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
     report_number,
 )
@@ -23,7 +22,6 @@ from zcu_lab.v2.twotone.time_domain.t1_cov.core import T1CovAnalysis
 class T1CovInputs(RecipeInputs):
     """Inputs for t1_cov. Omitted controls keep their Form or analysis values."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
@@ -102,7 +100,6 @@ async def t1_cov(session: RecipeSession, inputs: T1CovInputs) -> T1CovReport:
     """
     tab = session.open_tab(
         "twotone/time_domain/t1_cov",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.select("reset", inputs.use_reset)

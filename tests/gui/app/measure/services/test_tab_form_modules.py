@@ -53,7 +53,7 @@ def test_module_read_and_conversion_use_capture_until_reset() -> None:
     latest = 100.0
     captures: list[float] = []
 
-    def capture(_aliases: object) -> TabFormSources:
+    def capture() -> TabFormSources:
         captures.append(latest)
         return TabFormSources(module_env(latest))
 
@@ -80,7 +80,7 @@ def test_option_command_copies_fixed_capture_and_publishes_once() -> None:
     latest = 100.0
     captures: list[float] = []
 
-    def capture(_aliases: object) -> TabFormSources:
+    def capture() -> TabFormSources:
         captures.append(latest)
         return TabFormSources(module_env(latest))
 
@@ -119,7 +119,7 @@ def test_inline_command_preserves_invalid_draft_without_capture_or_publication(
 ) -> None:
     captures: list[str] = []
 
-    def capture(_aliases: object) -> TabFormSources:
+    def capture() -> TabFormSources:
         captures.append("capture")
         return TabFormSources(FormEnv())
 
@@ -171,7 +171,7 @@ def test_option_command_guards_busy_lifetime_and_peer_reentry() -> None:
     pool = TabFormResources(mutation_allowed=lambda _tab: allowed)
     form = Form(ModuleCore, {})
 
-    def capture(_aliases: object) -> TabFormSources:
+    def capture() -> TabFormSources:
         return TabFormSources(module_env(100.0))
 
     resource = pool.create("target", lambda _ctx: form, capture=capture)
@@ -221,7 +221,7 @@ def test_option_command_guards_busy_lifetime_and_peer_reentry() -> None:
 def test_option_command_rejection_is_atomic(path: tuple[str, ...], name: str) -> None:
     resource = TabFormResource(
         lambda _ctx: Form(ModuleCore, {}),
-        capture=lambda _aliases: TabFormSources(module_env(100.0)),
+        capture=lambda: TabFormSources(module_env(100.0)),
         mutation_allowed=lambda: True,
     )
     resource.write({("pulse",): {"kind": "ref", "name": "Q1.pi"}})
@@ -251,7 +251,7 @@ def test_text_command_publishes_a_presentation_change_without_changing_input() -
 
     resource = TabFormResource(
         lambda _ctx: Form(DeviceCore, {}),
-        capture=lambda _aliases: TabFormSources(FormEnv()),
+        capture=lambda: TabFormSources(FormEnv()),
         mutation_allowed=lambda: True,
     )
     before = resource.input
@@ -268,7 +268,7 @@ def test_text_command_publishes_a_presentation_change_without_changing_input() -
 def test_recipe_ref_read_is_detached_and_does_not_authorize_descendant_write() -> None:
     resource = TabFormResource(
         lambda _ctx: Form(ModuleCore, {}),
-        capture=lambda _aliases: TabFormSources(module_env(100.0)),
+        capture=lambda: TabFormSources(module_env(100.0)),
         mutation_allowed=lambda: True,
     )
     resource.apply_draft_ops([LogicalSelection(("pulse",), "Q1.pi")])
@@ -301,14 +301,14 @@ def test_recipe_ref_read_is_detached_and_does_not_authorize_descendant_write() -
         )
     assert rejected.value.reason_code == "ref_ancestor"
     assert rejected.value.edit_index == 1
-    assert resource.input.data == before
-    assert notifications == []
+    assert resource.input.data == {**before, "amount": 2.0}
+    assert notifications == ["changed"]
 
 
 def test_recipe_copy_and_batch_install_once_without_replacing_base() -> None:
     resource = TabFormResource(
         lambda _ctx: Form(ModuleCore, {}),
-        capture=lambda _aliases: TabFormSources(module_env(100.0)),
+        capture=lambda: TabFormSources(module_env(100.0)),
         mutation_allowed=lambda: True,
     )
     from zcu_tools.gui.form_adapter import LogicalEdit
@@ -346,7 +346,7 @@ def test_recipe_inline_noop_still_takes_busy_notification_and_lifetime_guards() 
     allowed = True
     resource = TabFormResource(
         lambda _ctx: Form(ModuleCore, {}),
-        capture=lambda _aliases: TabFormSources(module_env(100.0)),
+        capture=lambda: TabFormSources(module_env(100.0)),
         mutation_allowed=lambda: allowed,
     )
     resource.apply_draft_ops([LogicalSelection(("pulse",), "Q1.pi")])
@@ -401,7 +401,7 @@ def test_nested_selectors_require_explicit_ancestor_copies() -> None:
     library_before = library.module_spec("Q1.pi").model_dump()
     resource = TabFormResource(
         lambda _ctx: Form(ModuleCore, {}),
-        capture=lambda _aliases: TabFormSources(FormEnv(library=library)),
+        capture=lambda: TabFormSources(FormEnv(library=library)),
         mutation_allowed=lambda: True,
     )
     resource.apply_draft_ops([LogicalSelection(("pulse",), "Q1.pi")])

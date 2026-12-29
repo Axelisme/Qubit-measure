@@ -50,7 +50,6 @@ async def two_qubit_rb_heralded(
     """
     tab = session.open_tab(
         "two_qubit/rb_heralded",
-        target=inputs.target.aliases() if inputs.target is not None else None,
         reuse=inputs.reuse_tab_id,
     )
     tab.set("depth", inputs.depths)

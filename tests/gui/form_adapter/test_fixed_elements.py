@@ -433,7 +433,7 @@ def test_resource_uses_declaring_owner_for_whole_list_and_recipe_edits():
                 adapter.FixedElements(("tones",), "label", ("participants",)),
             ),
         ),
-        capture=lambda _aliases: TabFormSources(core.FormEnv()),
+        capture=lambda: TabFormSources(core.FormEnv()),
         mutation_allowed=lambda: True,
     )
     events = []

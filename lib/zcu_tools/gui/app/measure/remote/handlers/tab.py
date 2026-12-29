@@ -197,8 +197,8 @@ def h_tab_parameter_read(
     """Read paths and module_refs through fixed sources for the named tab.
 
     tab_id is an existing GUI tab. paths and module_refs are arrays of non-empty
-    strings, with $alias.path distinct from concrete component paths. Reset may
-    capture single-use aliases without changing globals; reads never recapture.
+    strings, with $alias.path distinct from concrete component paths. Reads
+    never recapture.
     Query only these requested data.
     Missing leaves and explicit null follow TabParameterRead. Module lookup uses
     the parameter owner's role/slot resolution and library membership. Unknown
@@ -237,44 +237,12 @@ def h_tab_parameter_read(
     return {"values": values, "modules": modules}
 
 
-def temporary_aliases(params: Mapping[str, object]) -> dict[str, str] | None:
-    """Decode optional named component overrides; None and {} mean no override.
-
-    Reject malformed objects or empty/non-string keys and values with
-    invalid_aliases. Identifier and source errors belong to the context owner.
-    """
-    raw = params.get("aliases")
-    if raw is None:
-        return None
-    if not isinstance(raw, dict):
-        raise RemoteError(
-            ErrorCode.INVALID_PARAMS,
-            "aliases must be an object",
-            reason="invalid_aliases",
-        )
-    aliases: dict[str, str] = {}
-    for alias, component in raw.items():
-        if (
-            not isinstance(alias, str)
-            or not alias.strip()
-            or not isinstance(component, str)
-            or not component.strip()
-        ):
-            raise RemoteError(
-                ErrorCode.INVALID_PARAMS,
-                "aliases must map non-empty names to components",
-                reason="invalid_aliases",
-            )
-        aliases[alias] = component
-    return aliases or None
-
-
 def h_tab_refresh_sources(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
     """Recapture tab sources on the owner thread, preserving all input.
 
-    params requires tab_id and accepts single-capture aliases overrides. The
+    params requires tab_id. The
     adapter retains resource ownership. Admission failures become remote cfg
     errors; unexpected capture/factory failures propagate to dispatch. Return
     the new input/values/errors projection and follow the Run pane on success.
@@ -285,7 +253,7 @@ def h_tab_refresh_sources(
     tab_id = str(params["tab_id"])
     try:
         resource = adapter.cfg_lookup(tab_id)
-        resource.refresh_sources(aliases=temporary_aliases(params))
+        resource.refresh_sources()
     except CfgPreconditionError as exc:
         raise cfg_error_to_remote(exc) from exc
     follow_tab(adapter, tab_id, "run")
@@ -301,7 +269,7 @@ def h_tab_reset_cfg(
     tab_id = str(params["tab_id"])
     try:
         resource = adapter.cfg_lookup(tab_id)
-        resource.reset(aliases=temporary_aliases(params))
+        resource.reset()
     except CfgPreconditionError as exc:
         raise cfg_error_to_remote(exc) from exc
     follow_tab(adapter, tab_id, "run")

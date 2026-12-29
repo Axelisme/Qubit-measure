@@ -36,8 +36,8 @@ from zcu_tools.gui.form_adapter import (
     FormContext,
     LogicalEditCandidate,
     LogicalFieldObservation,
+    apply_ops,
     authored_view,
-    prepare_ops,
 )
 
 from .tab_input import TabInput
@@ -120,7 +120,7 @@ class TabFormResource:
         self,
         make_form: Callable[[FormContext], Form[C] | FormFactoryFailure],
         *,
-        capture: Callable[[Mapping[str, str] | None], TabFormSources],
+        capture: Callable[[], TabFormSources],
         mutation_allowed: Callable[[], bool],
         read_devices: Callable[[], None] = lambda: None,
         notification_active: Callable[[], bool] = lambda: False,
@@ -134,8 +134,7 @@ class TabFormResource:
         Form. Open then keeps an unavailable resource; Reset re-raises that
         failure and publishes its new reason while no Form exists. Other reads
         or edits requiring Form input raise NOT_VALID. No empty Form is created.
-        capture uses published values and accepts one-shot named alias overrides,
-        or None for global rows. read_devices synchronously updates device
+        capture uses published values. read_devices synchronously updates device
         observations before Refresh or Reset recaptures, even without an active
         context or when Reset has no Form to replace. Open does not call it.
         Its precondition errors propagate before the tab changes; omission
@@ -154,7 +153,7 @@ class TabFormResource:
         self._make_form = make_form
         self._mutation_allowed = mutation_allowed
         self._notification_active = notification_active
-        self._sources = capture(None)
+        self._sources = capture()
         self._content: _FormContent | None = None
         self._unavailable_reason: str | None = None
         form = make_form(
@@ -352,14 +351,16 @@ class TabFormResource:
     def apply_draft_ops(self, ops: Sequence[DraftOp]) -> bool:
         """Apply ordered logical draft ops in one guarded mutation.
 
-        Each op sees the preceding candidate. Any path, source, structure or
-        field-guard refusal discards the whole candidate. Ordinary invalid
-        values remain authored. Return True and publish once only if input
-        changed. Busy, retired, or reentrant mutations reject even empty ops.
+        Stop at the first path, source, structure or field-guard refusal, keep
+        the ops before it and raise its LogicalEditError; see apply_ops.
+        Ordinary invalid values remain authored. Publish once if input changed,
+        and return whether it did. Busy, retired, or reentrant mutations reject
+        even empty ops.
         """
         with self._mutation():
-            candidate = prepare_ops(self._state.input, ops, self._sources.env)
-            return self._install_recipe_candidate(candidate)
+            return apply_ops(
+                self._state, ops, self._sources.env, on_change=self._notify
+            )
 
     def recipe_ready_errors(self) -> FormErrors | None:
         """Read all logical Form and lowered cfg errors from the fixed capture.
@@ -451,11 +452,10 @@ class TabFormResource:
             self._notify()
             return dropped
 
-    def refresh_sources(self, *, aliases: Mapping[str, str] | None = None) -> None:
+    def refresh_sources(self) -> None:
         """Read devices, recapture sources and revalidate without changing input.
 
-        Call on the owner thread. aliases optionally overrides named bindings
-        for this capture only; it never changes the global table. Expression
+        Call on the owner thread. Expression
         drafts, explicit selections and resolved direct defaults stay intact,
         including invalid input. Hidden and
         expression requiredness follow the newly captured branch without reseeding.
@@ -466,7 +466,7 @@ class TabFormResource:
         reentrant tab commands raise CfgPreconditionError before device reads.
         """
         with self._mutation(read_devices=True):
-            sources = self._capture(aliases)
+            sources = self._capture()
             form = self._make_form(
                 FormContext(sources.env.parameters, sources.env.devices)
             )
@@ -480,11 +480,10 @@ class TabFormResource:
             self._content = _FormContent(form, state)
             self._notify()
 
-    def reset(self, *, aliases: Mapping[str, str] | None = None) -> None:
+    def reset(self) -> None:
         """Read devices, then replace sources and input with fresh defaults.
 
-        On the owner thread, aliases optionally overrides bindings just for this
-        capture; it is not written to the global table. Device admission or reads
+        Call on the owner thread. Device admission or reads
         can raise FailedPreconditionError (device_busy or device_read_failed).
         Device, capture, factory and default failures preserve shape, input and
         sources. Device rejection also preserves an unavailable history resource's
@@ -494,7 +493,7 @@ class TabFormResource:
         """
         with self._mutation(read_devices=True):
             try:
-                sources = self._capture(aliases)
+                sources = self._capture()
                 form = self._make_form(
                     FormContext(sources.env.parameters, sources.env.devices)
                 )
@@ -615,7 +614,7 @@ class TabFormResources:
         tab_id: str,
         make_form: Callable[[FormContext], Form[C] | FormFactoryFailure],
         *,
-        capture: Callable[[Mapping[str, str] | None], TabFormSources],
+        capture: Callable[[], TabFormSources],
         initial: Mapping[str, JsonValue] | TabInput | None = None,
     ) -> TabFormResource:
         """Prepare one fixed capture and optional compatible restoration before registration.

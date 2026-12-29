@@ -9,7 +9,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
 )
 
@@ -18,7 +17,6 @@ class MistPowerTraceInputs(RecipeInputs):
     """Inputs for mist power trace; all units and null policies are declared per
     field."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     probe_ref: str | None | Keep = Field(
@@ -70,7 +68,6 @@ async def mist_power_trace(
     """
     tab = session.open_tab(
         "mist/power_dep/single_trace",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.select("probe_pulse", inputs.probe_ref)

@@ -203,7 +203,7 @@ def test_run_blocker_counts_resource_errors_with_component_driver(
 
     resource = TabFormResource(
         lambda _ctx: Form(TwoFields, {}),
-        capture=lambda _aliases: TabFormSources(FormEnv()),
+        capture=lambda: TabFormSources(FormEnv()),
         mutation_allowed=lambda: True,
     )
     view = open_tab(resource=resource)
@@ -236,7 +236,7 @@ def test_run_shows_domain_decision_before_hardware_gate(
 
     resource = TabFormResource(
         lambda _ctx: Form(RequiredValue, {}),
-        capture=lambda _aliases: TabFormSources(FormEnv()),
+        capture=lambda: TabFormSources(FormEnv()),
         mutation_allowed=lambda: True,
     )
     view = open_tab(resource=resource)
@@ -454,7 +454,7 @@ def test_refresh_capture_failure_is_presented_and_keeps_visible_input(
 ) -> None:
     failed = False
 
-    def capture(_aliases: object) -> TabFormSources:
+    def capture() -> TabFormSources:
         if failed:
             raise OSError("Source capture unavailable")
         return TabFormSources(FormEnv())
@@ -482,7 +482,7 @@ def test_refresh_capture_failure_is_presented_and_keeps_visible_input(
 def test_defaults_presents_correctable_source_error_with_a_form(open_tab, qtbot):
     failed = False
 
-    def capture(_aliases: object) -> TabFormSources:
+    def capture() -> TabFormSources:
         if failed:
             raise InvalidInputError(
                 "Choose another source", reason_code="alias_invalid"
@@ -758,7 +758,7 @@ class ModuleCore(ConfigBase):
     pulse: PulseCfg | None = None
 
 
-def module_sources(_aliases: object) -> TabFormSources:
+def module_sources() -> TabFormSources:
     """Capture one library pulse module, Q1.pi, at Open and Reset."""
     pulse = PulseSpec(
         ch=0, nqz=1, freq=100.0, gain=0.2, waveform=ConstWaveformCfg(length=0.1)

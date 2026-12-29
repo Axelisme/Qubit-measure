@@ -124,22 +124,18 @@ def test_ops_select_copy_and_write_successive_drafts():
         form_adapter.LogicalEdit((*path, "freq"), {"expr": "100 + 300"}),
         form_adapter.LogicalEdit((*path, "gain"), "not-a-number"),
     ]
-    candidate = form_adapter.prepare_ops(draft, edits, env)
-    assert draft.data == {"selection": None}
-    assert candidate.changed and candidate.input.model is model
-    freq = form_adapter.read_logical_field(candidate.input, (*path, "freq"), env)
+    state = FormState(draft)
+    assert form_adapter.apply_ops(state, edits, env)
+    freq = form_adapter.read_logical_field(state.input, (*path, "freq"), env)
     assert freq.input == {"expr": "100 + 300"} and freq.value == 400
-    gain = form_adapter.read_logical_field(candidate.input, (*path, "gain"), env)
+    gain = form_adapter.read_logical_field(state.input, (*path, "gain"), env)
     assert gain.input == "not-a-number"
     assert gain.errors is not None and (*path, "gain") in gain.errors.messages
 
-    disabled = form_adapter.prepare_ops(
-        candidate.input, [form_adapter.LogicalSelection(path, None)], env
-    )
-    assert not disabled.input.same_as(candidate.input) and disabled.input.same_as(draft)
-    assert not form_adapter.prepare_ops(
-        draft, edits[:2] + [form_adapter.LogicalSelection(path, None)], env
-    ).changed
+    disable = form_adapter.LogicalSelection(path, None)
+    assert form_adapter.apply_ops(state, [disable], env)
+    assert state.input.same_as(draft)
+    assert not form_adapter.apply_ops(state, [*edits[:2], disable], env)
 
 
 def selection_result(

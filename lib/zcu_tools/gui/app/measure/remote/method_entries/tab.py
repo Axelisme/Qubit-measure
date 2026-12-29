@@ -99,8 +99,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         MethodSpec(
             5.0,
             "Read requested paths and module_refs from the tab's fixed Open/Reset "
-            "parameter capture. Reset with aliases before querying overrides. "
-            "Returns {values, modules}: absent values are "
+            "parameter capture. Returns {values, modules}: absent values are "
             "omitted, null is retained; each module ref maps to an existing "
             "canonical library key or null for missing slots/entries. Invalid key syntax, "
             "invalid paths, unknown roles and source failures propagate.",
@@ -117,22 +116,14 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "tab:h_tab_refresh_sources",
         MethodSpec(
             30.0,
-            "Read connected devices before capturing sources, optionally overriding named "
-            "aliases for this Refresh only. Preserve all input, expression drafts and "
+            "Read connected devices, then capture current parameter/library/alias "
+            "sources. Preserve all input, expression drafts and "
             "explicit selections; return unwrapped input, logical values and errors. "
-            "Overrides do not change global aliases. Busy, revoked and "
+            "Busy, revoked and "
             "notification-reentrant mutations are rejected. A busy device or failed "
             "device read preserves the previous form, as does capture/factory failure. "
             "Does not reset defaults or results.",
-            (
-                required_string("tab_id"),
-                ParamSpec(
-                    "aliases",
-                    JsonType.OBJECT,
-                    required=False,
-                    description="Single Refresh alias-name to component-name capture overrides",
-                ),
-            ),
+            (required_string("tab_id"),),
         ),
     ),
     method_entry(
@@ -140,21 +131,13 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "tab:h_tab_reset_cfg",
         MethodSpec(
             30.0,
-            "Read connected devices before capturing sources, optionally overriding named "
-            "aliases for this Reset only, and restore fresh adapter Form defaults. "
-            "Returns unwrapped input, logical values and errors. Overrides are not persisted "
-            "or written to global aliases. Busy and notification-reentrant resets "
+            "Read connected devices, then capture current parameter/library/alias "
+            "sources and restore fresh adapter Form defaults. "
+            "Returns unwrapped input, logical values and errors. "
+            "Busy and notification-reentrant resets "
             "are rejected. A busy device or failed device read preserves the previous "
             "form. Does not clear results or save artifacts.",
-            (
-                required_string("tab_id"),
-                ParamSpec(
-                    "aliases",
-                    JsonType.OBJECT,
-                    required=False,
-                    description="Single Reset alias-name to component-name capture overrides",
-                ),
-            ),
+            (required_string("tab_id"),),
         ),
     ),
 )

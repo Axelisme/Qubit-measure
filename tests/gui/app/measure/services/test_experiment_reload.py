@@ -60,7 +60,7 @@ def app() -> App:
         registry,
         form_resources(state),
         writeback=writeback,
-        form_sources=lambda aliases: form_sources(state, aliases),
+        form_sources=lambda: form_sources(state),
     )
     workspace = WorkspaceService(state, tabs, bus)
     loader = Loader()

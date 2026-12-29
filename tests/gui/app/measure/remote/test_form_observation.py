@@ -28,7 +28,7 @@ def test_cfg_observation_keeps_accepted_input_and_not_editor_local_text(
 ) -> None:
     resource = TabFormResource(
         lambda _ctx: Form(RepsCfg, {}),
-        capture=lambda _aliases: TabFormSources(FormEnv()),
+        capture=lambda: TabFormSources(FormEnv()),
         mutation_allowed=lambda: True,
     )
     editor = FormEditor(

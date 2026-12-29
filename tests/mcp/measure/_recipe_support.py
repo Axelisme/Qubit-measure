@@ -32,7 +32,6 @@ from zcu_tools.resources.context.library import (
     LibrarySnapshot,
     ModuleLibraryDocument,
 )
-from zcu_tools.resources.entry.alias_table import AliasTable
 from zcu_tools.resources.entry.schema import (
     ComponentSchema,
     ParameterDocument,
@@ -134,7 +133,7 @@ class LookbackGui:
     def owner(self, resource: TabFormResource) -> None:
         self._owner = resource
 
-    def capture_parameters(self, aliases=None):
+    def capture_parameters(self):
         resonator = FormulaComponent.model_validate(
             {
                 "kind": "resonator",
@@ -192,10 +191,9 @@ class LookbackGui:
             ),
             target=DocumentSetRef(entry_name="recipe-entry", point="working"),
         )
-        table = AliasTable({"resonator": "R1", "qubit": "Q1", "custom": "C1"})
-        for alias, component in (aliases or {}).items():
-            table = table.with_override(alias, component)
-        return parameters.bind_aliases(table.aliases)
+        return parameters.bind_aliases(
+            {"resonator": "R1", "qubit": "Q1", "custom": "C1"}
+        )
 
     def make_form(self):
         form = Form(
@@ -213,11 +211,11 @@ class LookbackGui:
         form.bind_templates({"readout": READOUT_TEMPLATE}, adapter="lookback")
         return form
 
-    def reset_form(self, aliases=None):
+    def reset_form(self):
         self.fixed_values = deepcopy(self.md)
 
-        def sources(overrides):
-            parameters = self.capture_parameters(overrides)
+        def sources():
+            parameters = self.capture_parameters()
             return TabFormSources(
                 FormEnv(parameters=parameters, library=parameters.library)
             )
@@ -228,7 +226,7 @@ class LookbackGui:
                 capture=sources,
                 mutation_allowed=lambda: True,
             )
-        self.owner.reset(aliases=aliases)
+        self.owner.reset()
 
     def _observations(self) -> dict[str, dict[str, Any]]:
         return {
@@ -307,7 +305,7 @@ class LookbackGui:
                 assert params == expected[method]
             return deepcopy(observations[method])
         if method == "tab.reset_cfg":
-            self.reset_form(params.get("aliases"))
+            self.reset_form()
             return dict(observe_recaptured_form(self.owner))
         if method == "tab.run_start":
             assert params == {

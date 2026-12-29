@@ -56,7 +56,9 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         "draft:h_draft_edit",
         MethodSpec(
             5.0,
-            "Install ordered value, select, or command operations atomically. "
+            "Install ordered value, select, or command operations. The first "
+            "refused one stops the list; those before it stay in the draft and the "
+            "error names its index. "
             "Ordinary invalid values remain; returns changed and full errors.",
             (
                 _TARGET,

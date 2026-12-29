@@ -1,6 +1,6 @@
 """Qt-free Form generator from core cfg declarations and authored starting trees."""
 
-from ._draft_ops import prepare_ops
+from ._draft_ops import apply_ops
 from ._logical import (
     authored_view,
     logical_errors,

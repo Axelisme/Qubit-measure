@@ -101,7 +101,7 @@ def test_generated_options_supply_schema_and_edits_until_source_replacement() ->
         registry,
         form_resources(state),
         writeback=MagicMock(),
-        form_sources=lambda aliases: form_sources(state, aliases),
+        form_sources=lambda: form_sources(state),
     )
     cfg = SavingCfg()
     source = RunRecord(cfg, SavingCore().run(cfg, context=None))

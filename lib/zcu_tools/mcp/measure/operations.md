@@ -149,21 +149,20 @@ Raw RPC 不做 MCP 的結果聚合或 PNG 解碼。裝置 setup 的接續流程�
 
 - `draft_read(target, path=[])` 讀指定部位的輸入、普通葉值和驗證錯誤。省略路徑讀根；Run 前用根回覆核對整表 readiness。
 - 先用 `draft_describe(target, [])` 讀根，再用回覆的子欄位路徑逐層查詢。描述 model-list 欄位時，`target.elements` 列原始索引與名稱，不受參與清單影響。
-- `draft_edit(target, ops)` 按序執行 `{path,value}`、`{path,select}` 或 `{path,command}`。例如先對 `["pulse"]` 執行 `to_inline`，再寫 `["pulse","gain"]`。結構或來源錯誤不安裝任何前綴；一般無效值可留在草稿。只有 holder 可編輯；observer 與 busy tab 仍可讀取。
+- `draft_edit(target, ops)` 按序執行 `{path,value}`、`{path,select}` 或 `{path,command}`。例如先對 `["pulse"]` 執行 `to_inline`，再寫 `["pulse","gain"]`。遇到第一筆結構或來源錯誤就停，前面的操作留在草稿，後面的不執行；訊息指出 `ops[i]` 與前後筆數，修正後只重送未生效的部分。一般無效值可留在草稿。只有 holder 可編輯；observer 與 busy tab 仍可讀取。
 
 `select` 接受精確選項標籤或捕捉的 library key；可清空的 selector 可傳 null。Sweep 的填法用 `Center / Span / Expts` 這類標籤切換，算不出的欄位留空，換完用 `draft_read` 核對。
 `command` 執行欄位列出的命令；`to_inline` 複製固定 library 來源，之後才能編輯原本唯讀的後代。
 普通字串是 literal，表達式用 `{"expr": "text"}`，complex 用可逆 `__complex__` tag。部分更新 range 時只寫要改的葉欄位。
 
 草稿取自 GUI 已接受的內容，不含 Qt 還沒接受的文字。
-Refresh 和 Reset 依 GUI 規則先同步讀取已連線儀器。先結束正在占用硬體的操作；讀取失敗時，先處理訊息指名的儀器再重試。錯誤的 `reason`、覆寫、無包裝 input 及 logical values／errors 見 [Measure RPC〈Source refresh〉](../../gui/app/measure/remote/README.md#source-refresh)。
+Refresh 和 Reset 依 GUI 規則先同步讀取已連線儀器。先結束正在占用硬體的操作；讀取失敗時，先處理訊息指名的儀器再重試。錯誤的 `reason`、無包裝 input 及 logical values／errors 見 [Measure RPC〈Source refresh〉](../../gui/app/measure/remote/README.md#source-refresh)。
 
 Open 與明確 Reset 各捕捉來源一次；Open 不做同步讀取。Recipe 建立或重用 tab 後都先 Reset 再編輯，Reset 失敗就不進到編輯。
-Reset 的 aliases 是單次來源覆寫，不改全域 aliases 或保存 input。
 Parameter read、cfg、edit 與 Run 沿用 capture，直到下一次明確 Refresh／Reset。
-`tab.parameter_read` 與草稿工具不收 aliases。
-`tab.run_start` 在焦點或 operation 效果前拒絕非空 aliases；
-None 或 {} 使用目前顯示值。Run 只接受目前合法 Form values。
+要換 qubit，先依 [Point 檔案讀寫](#point-檔案讀寫) 改作用中的 `aliases.yaml` 並呼叫 `context.reload`，再 Refresh、Reset 或執行 recipe。
+改動會留著，之後開的 tab 都用新的 qubit；要換回來就再改一次。
+Run 使用目前顯示值，只接受合法 Form values。
 Load 只恢復 results 與分析來源，不回填 Form input；歷史 native cfg 另讀結果。
 
 Recipe 的欄位操作見[讀寫草稿](recipe-authoring.md#讀寫草稿)，傳入 overrides 見[共用輸入與自訂步驟](execution.md#共用輸入與自訂步驟)。
@@ -179,7 +178,7 @@ Recipe 的欄位操作見[讀寫草稿](recipe-authoring.md#讀寫草稿)，傳�
 | `workflow_open` | `name`，回新 tab，內容和 `workflow_status` 列的 tab 相同，可同名多開。 |
 | `workflow_close` | `tab_id`，回 `tab_id/closed`。Busy 回 false，不替 caller Stop。 |
 | `workflow_status` | 可選 `run_id`。明填回 native status 與 tab 識別，省略/null 回 names 與全部 opened tabs。 |
-| `workflow_start` | `tab_id/run_id`，可選 `plan/tunables` batches。`run_id` 為 32 個小寫十六進位字元。回 pending `handle`，不是 native run 已放行的證明；用 `wait(op=handle)` 觀察終局。 |
+| `workflow_start` | `tab_id/run_id`，執行目前兩份草稿。`run_id` 為 32 個小寫十六進位字元。回 pending `handle`，不是 native run 已放行的證明；用 `wait(op=handle)` 觀察終局。 |
 | `workflow_stop` | 明填 native `run_id`。Stop 取消整條 workflow，等 terminal delivery。 |
 | `cancel` | 明填 `run_id`，可選 scope 與 expected，經 `workflow.cancel` 核對 native scope，不另建 workflow execution。 |
 | `draft_read` | Workflow target 加可選 logical `path`；省略讀根，回 authored input、普通葉值與 Form 錯誤。 |
@@ -192,7 +191,7 @@ Recipe 的欄位操作見[讀寫草稿](recipe-authoring.md#讀寫草稿)，傳�
 | `workflow_answer` | `run_id/request_id/answer`，request_id 必須是原題 `pending_question.request_id`，answer 符合其 answer_schema。回 Start 的同一 pending handle，不宣稱已完成。 |
 
 Workflow target 是 `{"kind":"workflow","tab_id":"workflow-1","form":"plan"}`，
-`form` 也可選 `"tunables"`。Start、Apply 與 `draft_edit` 使用同一套 ops。
+`form` 也可選 `"tunables"`。Apply 與 `draft_edit` 使用同一套 ops。
 每筆是 `{path, value}`、`{path, select}` 或 `{path, command}`。
 路徑是欄位名與原始清單索引，不含生成的包裝層。
 例如先用 `{"path":["readout"],"command":"to_inline"}` 複製固定來源的引用，
@@ -200,9 +199,10 @@ Workflow target 是 `{"kind":"workflow","tab_id":"workflow-1","form":"plan"}`，
 MCP 不計算 defaults，也不另建 Engine、run registry 或 holder 規則。
 生成表單的顯示單位與群組提示見 [form adapter 的 `Display` 投影](../../gui/form_adapter/README.md#依賴方向)。
 
-Start 的 `plan` 與 `tunables` 各自判定。省略或傳 null 使用當前 GUI 草稿。
-明填 batch（含 `[]`）則套用到 owner 當次捕捉來源後產生的預設值。
-Tunables Apply 的 ops 套用到當前草稿，`[]` 直接提交當前草稿。
+Start 用分頁已固定的來源執行當前草稿，和 Run 相同。改過 point、alias 或校準後，先經 `rpc_call` 呼叫
+`workflow.refresh_sources` 保留草稿並更換來源，或 `workflow.reset_cfg` 連草稿一起換成新的預設值。
+兩者等同畫面的 Refresh 與 Defaults，回兩份草稿的 input、values 與 errors；執行中會被拒。
+Tunables Apply 的 ops 套用到當前草稿，`[]` 直接提交當前草稿。有一筆被拒時，前面的留在草稿，不提交。
 執行中不能改 plan，但仍可編輯 tunables；要更新 native revision，另呼叫 `workflow_tunables`。
 
 工具表是固定手寫，沿 live catalog 的 timeout、權限及 session operation mapping。

@@ -8,7 +8,7 @@ Recipe 選來源、設定 GUI tab，並決定 Run、Analyze 和寫回問答的�
 
 以 [`@recipe(name, description)`](../../lib/zcu_tools/mcp/measure/recipe_api.py) 裝飾 `async def run_recipe(session: RecipeSession, inputs: Inputs) -> Report`。Lab 的 `Inputs` 繼承 `RecipeInputs`，逐欄寫單位、預設和 null 的意思。這是本目錄的慣例；[框架接受 Pydantic model](../../lib/zcu_tools/mcp/measure/recipe-authoring.md#作者-api)，用它驗證 `recipe_run` 的 inputs，不畫 GUI Form。
 
-要選目標、重用 tab 或最後改欄位時，由 Inputs 明加 `target`、`reuse_tab_id`、`overrides`，型別從 `recipe_api` 匯入。單目標用 `SingleTarget`，多角色可用 [`TwoQubitTarget`](two_qubit_helpers.py) 或宣告自己的 model。可省略的實驗輸入用 `T | None | Keep = KEEP`，省略保留 Form 值、null 交 owner 驗證。KEEP 是 Python 省略標記，不是 JSON 輸入。
+要重用 tab 或最後改欄位時，由 Inputs 明加 `reuse_tab_id`、`overrides`，型別從 `recipe_api` 匯入。Recipe 不收換 qubit 的輸入：呼叫端先改 alias 表再執行，見 [Measure MCP〈Tab cfg 協定〉](../../lib/zcu_tools/mcp/measure/operations.md#tab-cfg-協定)。可省略的實驗輸入用 `T | None | Keep = KEEP`，省略保留 Form 值、null 交 owner 驗證。KEEP 是 Python 省略標記，不是 JSON 輸入。
 
 `Report` 可繼承 `RecipeReport`。轉出分析 owner 已算的診斷，不新增門檻。GE 的 `fit_quality` 是 joint 擬合，`ground_fit_quality` 與 `excited_fit_quality` 分列兩個直方圖的診斷；[mux GE](mux_singleshot_ge.py) 逐 tone 回報，不合併成頂層值。非有限或不可估計的 scalar 用 `report_number` 轉成 null。沒有 fit 的流程不補 fit，例如 [`onetone_range_find`](onetone_range_find.py) 直接轉出 `RangeFindSummary`。
 
@@ -20,7 +20,7 @@ Recipe 選來源、設定 GUI tab，並決定 Run、Analyze 和寫回問答的�
 
 | 操作 | 何時用 |
 | --- | --- |
-| `session.open_tab(adapter, target=..., reuse=...)` | 用 role mapping 覆寫本次 Open／Reset 來源；例如 range find 用 `resonator`，mux 用 `mux`。未指定的 role 沿用 alias，不寫回 alias 表。重用須是同 adapter 的 idle tab。 |
+| `session.open_tab(adapter, reuse=...)` | 開 tab 並 Reset，來源是作用中的參數、library 與 alias 表。重用須是同 adapter 的 idle tab。 |
 | `tab.read_parameter`、`session.device_unit` | 讀 tab 固定參數、讀裝置快取單位；不刷新硬體。 |
 | `tab.read`、`tab.set` | 當前 Form 欄位用 dotted path，例如 `tones.2.drive.gain`。索引屬於完整清單，module 和 sweep 欄位不加外層包裝。Set 不切換引用或轉換單位。 |
 | `tab.select`、`tab.command` | Select 用精確 option label 或 captured key。Inline 選項是 `Inline` 或 `Inline: <kind>`，以 owner 實際提供的為準；nullable selector 用 null 關閉。改 scalar 前先 command `to_inline`，複製當前來源與 waveform family；已 inline 不改值，所有 scalar 都省略則不切來源。來源壞了不換 fallback。 |

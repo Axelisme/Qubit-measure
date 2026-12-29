@@ -349,7 +349,7 @@ def test_batch_rejection_has_original_index_and_no_success_prefix(
         (adapter.LogicalCommand(("reps",), "unknown"), "form_option", "Unavailable"),
     ],
 )
-def test_ops_rejection_identifies_op_and_leaves_original_draft(
+def test_refused_op_keeps_earlier_ops_and_skips_later_ones(
     op: adapter.DraftOp, reason: str, message: str
 ) -> None:
     class ExtraFields(FormModel):
@@ -369,14 +369,19 @@ def test_ops_rejection_identifies_op_and_leaves_original_draft(
         specialize_input(form, ExtraFields),
         {**start.data, **ExtraFields.default_input(env).data},
     )
-    before = input.to_json()
+    state = FormState(input)
+    published: list[JsonValue] = []
+    state.subscribe(lambda: published.append(state.input.data["reps"]))
+    ops = [adapter.LogicalEdit(("reps",), value) for value in (7, 8, 9)]
     with pytest.raises(adapter.LogicalEditError) as failure:
-        adapter.prepare_ops(input, [adapter.LogicalEdit(("reps",), 8), op], env)
+        adapter.apply_ops(state, [*ops[:2], op, ops[2]], env)
     assert failure.value.reason_code == reason
-    assert (failure.value.edit_index, failure.value.path) == (1, op.path)
-    assert f"ops[1] at {op.path!r}" in str(failure.value)
+    assert (failure.value.edit_index, failure.value.path) == (2, op.path)
+    assert f"ops[2] at {op.path!r}" in str(failure.value)
     assert message in str(failure.value)
-    assert input.to_json() == before
+    assert "2 earlier applied, 1 later not run" in str(failure.value)
+    assert state.input.data == {**input.data, "reps": 8}
+    assert published == [8]
 
 
 @pytest.mark.parametrize("value", [4])

@@ -201,10 +201,10 @@ Recipe 放在 [`../recipes/`](../recipes/README.md)。撰寫時遵守以下六�
 
 以下骨架使用 `recipe_api` 的真實介面與 twotone owner 的具名 summary。
 輸入繼承 `RecipeInputs`，報告繼承 `RecipeReport`。`RecipeInputs` 不宣告欄位。
-Recipe 可按需宣告 `target: SingleTarget`、`reuse_tab_id: ReuseTabId` 與 `overrides: Overrides`。
-`target` 指定本次開啟或重設表單所用的綁定，`reuse_tab_id` 選擇要重用的 tab，
+Recipe 可按需宣告 `reuse_tab_id: ReuseTabId` 與 `overrides: Overrides`。
+`reuse_tab_id` 選擇要重用的 tab，
 `overrides` 在實驗欄位設好後套用額外的表單操作。
-多角色可以改用自己的 target model。基底也不提供通用 library／inline 輸入。
+基底不提供換 qubit 或通用 library／inline 的輸入。Tab 用作用中的 alias 表。
 可省略的實驗欄位用 `T | None | Keep = KEEP`，省略保留，null 原樣交 owner。
 以下例子的掃描端點與 pulse length 都必填，分析選項可省略。
 `Expts (count)` 和 `Length (µs)` 是顯示詞彙遷移後的目標，不是現行 UI 文字，也不改 cfg 或存檔格式。
@@ -219,14 +219,13 @@ from typing import Literal
 from pydantic import Field
 from zcu_tools.mcp.measure.recipe_api import (
     KEEP, Keep, Overrides, RecipeInputs, RecipeReport, RecipeSession,
-    ReuseTabId, SingleTarget, recipe, report_number,
+    ReuseTabId, recipe, report_number,
 )
 from zcu_lab.v2.twotone.freq.gui import TwotoneSpectrumSummary
 
 class Inputs(RecipeInputs):
     """Sweep the RF drive frequency with a custom probe-pulse duration."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     start_mhz: float = Field(description="Set Frequency › Start (MHz), the first RF frequency.")
@@ -262,9 +261,7 @@ async def custom_spectrum(session: RecipeSession, inputs: Inputs) -> Report:
     Invalid Form values stop Run. If Analyze produces no result, report its
     failure reason and save the acquired data.
     """
-    tab = session.open_tab(
-        "twotone/freq", target={"qubit": inputs.target}, reuse=inputs.reuse_tab_id,
-    )
+    tab = session.open_tab("twotone/freq", reuse=inputs.reuse_tab_id)
 
     tab.command("qub_pulse", "to_inline")
     tab.command("qub_pulse.waveform", "to_inline")

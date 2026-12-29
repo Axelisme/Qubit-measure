@@ -9,7 +9,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
 )
 
@@ -19,7 +18,6 @@ from zcu_lab.v2.support.auto_search import AutoSearchAnalysis
 class ReadoutTuneAutoInputs(RecipeInputs):
     """Set the readout search form for one qubit; omission keeps the form value."""
 
-    target: SingleTarget
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     x_ref: str | None | Keep = Field(
@@ -106,7 +104,6 @@ async def readout_tune_auto(
     """
     tab = session.open_tab(
         "chain/ro_optimize/auto",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.select("qub_pulse", inputs.x_ref)

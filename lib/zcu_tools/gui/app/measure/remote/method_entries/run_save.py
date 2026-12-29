@@ -16,8 +16,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             5.0,
             "Start the current cfg inputs with fixed execution values. "
             "Requires an explicitly selected or newly created working point. "
-            "Nonempty aliases are rejected before focus or operation effects. "
-            "Reset with aliases first. None and {} use displayed Form values and "
+            "Uses the displayed Form values and "
             "the fixed Open/Reset parameter capture. Invalid Form errors reject "
             "admission. Use wait(op=handle) for terminal "
             "status and failure or cancellation. The GUI "
@@ -28,15 +27,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             "After completion, read result state with "
             "rpc_call on tab.snapshot, or the run figure with rpc_call on "
             "tab.get_figure using subtab_id=run.",
-            (
-                required_string("tab_id"),
-                ParamSpec(
-                    "aliases",
-                    JsonType.OBJECT,
-                    required=False,
-                    description="Nonempty overrides are rejected; Reset with aliases first. None and {} use the fixed tab capture.",
-                ),
-            ),
+            (required_string("tab_id"),),
         ),
         agent=AgentMethodPolicy(
             operation_key="tab:{tab_id}",

@@ -9,7 +9,6 @@ It does not require qubit drives. For qubit-drive inputs and reports, see [Choos
 
 | Input | Meaning | If omitted |
 | --- | --- | --- |
-| `target` | MuxGroup for this Open or Reset | Use the current `$mux` alias |
 | `reuse_tab_id` | Idle matching tab to Reset | Open a new tab |
 | `participants` | Unique original readout indices in execution order | Keep Active tones |
 | `df` | `{start, stop}` common offset in MHz, added to each base frequency | Keep the Form range |
@@ -27,7 +26,8 @@ The Form chooses captured sources at Open or Reset. The recipe sets participants
 df/n and counts, then applies overrides in order and calls `check_ready()`.
 Omission retains a Form input. Explicit null clears it, including range bounds.
 Analysis inputs also retain settings when omitted; null goes to the analysis owner.
-Null has the same effect as omission for each of `target` and `reuse_tab_id`.
+A null `reuse_tab_id` has the same effect as omission.
+To measure another group, point `mux` at it in the active `aliases.yaml` and [reload the file](../../lib/zcu_tools/mcp/measure/operations.md#point-檔案讀寫) before running the recipe. The change stays until you edit it again.
 
 Analyze reports each original index, bound name, display label, frequency,
 kappa, fit_quality, and any per-tone failure. `resonators_diagnostic` explains
@@ -60,7 +60,7 @@ Range editors derive the core SweepCfg step and expts. Counts must be positive;
 a one-point scan requires equal bounds. Analysis needs at least two completed
 DC points.
 
-`target` overrides `$mux` for this Open or Reset without editing aliases. Omit it or pass null to use the current alias. Set `reuse_tab_id` independently to reset an idle matching tab; omit it or pass null to open a new tab. `participants` is an optional ordered list of unique original
+The tab uses the group that `$mux` names at Open or Reset. Set `reuse_tab_id` to reset an idle matching tab; omit it or pass null to open a new tab. `participants` is an optional ordered list of unique original
 tone indices. Omission retains the Form selection; null clears it.
 The Form chooses sources. Range/count edits follow, then `overrides` applies last.
 Use [`draft_describe`](../../lib/zcu_tools/mcp/measure/operations.md#tab-cfg-協定) to find edit paths and original full-list positions. Omitted inputs keep
@@ -80,7 +80,6 @@ The numeric bounds are illustrative, not device limits or known calibration.
 
 ```json
 {
-  "target": "MG",
   "participants": [2, 0],
   "df": {"start": -2.0, "stop": 2.0},
   "n": 31,
@@ -260,14 +259,13 @@ The qubit-drive recipes below accept the following controls and Form edits. Use 
 
 | Input | What to supply | If omitted |
 | --- | --- | --- |
-| `target` | MuxGroup component name, such as `MG3`, for this Open or Reset; does not edit saved aliases | Use the current `$mux` alias |
 | `reuse_tab_id` | An idle matching tab to Reset | Open a new tab |
 | `participants` | Nonempty, unique original tone indices in measurement order. Selects active drives and their corresponding mux readout tones. | Keep Reset defaults |
 | `overrides` | Ordered edits with a `path` array and one of `value`, `select`, or `command` | No extra edits |
 
 Explicit null clears a Form input. Null `participants` does not retain the
-selection; it produces a missing selection. Null `target` or `reuse_tab_id`
-retains the Open/Reset control behavior shown above. `overrides` cannot be null.
+selection; it produces a missing selection. Null `reuse_tab_id` opens a new
+tab. `overrides` cannot be null.
 
 Selecting just one participant removes the other drives and their readout tones.
 To keep the readout and turn off only a drive, keep the participant and set its
@@ -318,7 +316,6 @@ For example, set a common point count and override Q3's amplitude range:
 
 ```json
 {
-  "target": "MG3",
   "participants": [2, 0],
   "n": 51,
   "overrides": [

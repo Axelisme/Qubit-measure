@@ -29,7 +29,6 @@ async def two_qubit_conditional_phase_heralded(
     """
     tab = session.open_tab(
         "two_qubit/conditional_phase_heralded",
-        target=inputs.target.aliases() if inputs.target is not None else None,
         reuse=inputs.reuse_tab_id,
     )
     tab.set("target", inputs.ramsey_role)

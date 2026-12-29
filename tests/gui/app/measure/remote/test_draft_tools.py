@@ -152,7 +152,7 @@ def test_draft_describe_combines_one_layer_with_captured_source_observation(
     }
 
 
-def test_draft_edit_orders_mixed_ops_and_keeps_invalid_values_without_partial_commits(
+def test_draft_edit_runs_mixed_ops_in_order_until_one_is_refused(
     module_draft,
 ) -> None:
     _, rpc, target = module_draft
@@ -171,11 +171,7 @@ def test_draft_edit_orders_mixed_ops_and_keeps_invalid_values_without_partial_co
     assert failure["error"]["reason"] == "form_path"
     assert "ops[3]" in failure["error"]["message"]
     assert failure["error"]["data"]["form_path"] == missing
-    assert _result(rpc, "draft.read", target=target) == initial
-
-    accepted = _result(rpc, "draft.edit", target=target, ops=ops)
     root = _result(rpc, "draft.read", target=target)
-    assert accepted == {"changed": True, "errors": root["errors"]}
     pulse = root["input"]["pulse"]
     assert pulse["type"] == "pulse"
     assert pulse["gain"] == {"expr": "1 / 0"}
@@ -205,7 +201,7 @@ def test_draft_edit_can_replace_a_complete_sweep_with_another_branch(form_rpc) -
     assert {"path": ["sweep", "center"], "value": 10.0} in observed["values"]
 
 
-def test_draft_edit_rejects_value_at_branch_before_following_tab(module_draft) -> None:
+def test_draft_edit_follows_the_tab_only_when_its_draft_changed(module_draft) -> None:
     fixture, rpc, target = module_draft
     view = fixture.view
     assert view is not None
@@ -217,7 +213,8 @@ def test_draft_edit_rejects_value_at_branch_before_following_tab(module_draft) -
     assert error["code"] == "invalid_params" and error["data"]["path"] == path
     assert "ops[0]" in error["message"] and "select or command" in error["message"]
     view.select_tab_pane.assert_not_called()
-    _result(rpc, "draft.edit", target=target, ops=[{"path": path, "select": None}])
+    refused = [{"path": path, "select": None}, {"path": ["missing"], "value": 1}]
+    assert not rpc.call("draft.edit", {"target": target, "ops": refused})["ok"]
     view.select_tab_pane.assert_called_once_with(target["tab_id"], "run")
 
 

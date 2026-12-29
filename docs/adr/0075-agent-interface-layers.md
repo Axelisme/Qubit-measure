@@ -36,9 +36,9 @@ Recipe 透過 GUI owner 操作。Workflow 在 Measure 宿主持有的[同一次 
 
 **規則。** L1 由 agent 選擇何時停下或修正。L2 與 L3 workflow 由作者決定交接；等待 Run 或 Analyze 不等於提問。驗證答案後，是否採用寫回仍由作者決定。跨實驗分析則由程式管理前置條件、計算與發布，agent 可判讀、中途改選分析或重做。Recipe 與 workflow 共用 [ADR-0095 的等待、Ask 及取消契約](0095-workflow-recipe-cooperation.md#async-協作與控制命令)；需要向 agent 補問輸入時走 [Ask 的輸入題](0095-workflow-recipe-cooperation.md#通用契約只有-ask-與正常結束)，不同於 [Recipe 因缺參結束](../../lib/zcu_tools/mcp/measure/execution.md#取消與缺參)。
 
-Recipe 輸入由作者宣告。Framework 用作者的 pydantic `BaseModel` 驗證輸入，拒絕時才把它的 JSON schema 回給 agent，不渲染 GUI Form；lab 用 [RecipeInputs 慣例](../../zcu_lab/recipes/README.md)，workflow 表單則由宿主提供。`target`、`reuse_tab_id`、`overrides` 是各 recipe 按需宣告的欄位，不放在基底；避免把開窗、重用或覆寫的選擇變成 framework 政策。各欄位與開 tab、Reset 的用法見 [Measure recipe 輸入](../../lib/zcu_tools/mcp/measure/execution.md#共用輸入與自訂步驟)。
+Recipe 輸入由作者宣告。Framework 用作者的 pydantic `BaseModel` 驗證輸入，拒絕時才把它的 JSON schema 回給 agent，不渲染 GUI Form；lab 用 [RecipeInputs 慣例](../../zcu_lab/recipes/README.md)，workflow 表單則由宿主提供。`reuse_tab_id`、`overrides` 是各 recipe 按需宣告的欄位，不放在基底；避免把重用或覆寫的選擇變成 framework 政策。Recipe 不收換 qubit 的輸入，理由見 [ADR-0065〈固定來源與 Form library key〉](0065-cfg-editing.md#固定來源與-form-library-key)。各欄位與開 tab、Reset 的用法見 [Measure recipe 輸入](../../lib/zcu_tools/mcp/measure/execution.md#共用輸入與自訂步驟)。
 
-**依據。** 使用者 2026-10-12 裁定[誰選交接點](../discussions/2026-10-12-agent-interface-layers.md#討論中使用者的判斷與修正)，2026-10-21 裁定[作者慣例與實驗無關的驅動分開](../discussions/2026-10-21-recipe-interface-redesign.md)，2026-11-20 確認[自行宣告 overrides](../discussions/2026-11-20-logical-cfg-paths-and-overrides.md)與 [target、reuse_tab_id](../discussions/2026-11-20-two-qubit-recipes.md)。
+**依據。** 使用者 2026-10-12 裁定[誰選交接點](../discussions/2026-10-12-agent-interface-layers.md#討論中使用者的判斷與修正)，2026-10-21 裁定[作者慣例與實驗無關的驅動分開](../discussions/2026-10-21-recipe-interface-redesign.md)，2026-11-20 確認[自行宣告 overrides](../discussions/2026-11-20-logical-cfg-paths-and-overrides.md)與 [reuse_tab_id](../discussions/2026-11-20-two-qubit-recipes.md)。同一討論確認的 `target` 由使用者 2026-12-29 裁定移除。
 
 ### 用路徑執行 recipe
 
@@ -109,9 +109,9 @@ Agent 傳給 API 的路徑參數一律寫成陣列。字串段是欄位名或 ma
 
 路徑及回覆的 `input` 用草稿自己的資料形狀，不曝露表單包裝層。採同一組 `value`、`select`、`command` 操作，草稿有對應機制才接受。引用用 key，inline 用 Spec，保留表達式原文供檢查。分支選擇用 select 或 command；可寫選項與格式見 Measure MCP 的 [Tab cfg 協定](../../lib/zcu_tools/mcp/measure/operations.md#tab-cfg-協定)、[Workflow tools](../../lib/zcu_tools/mcp/measure/operations.md#workflow-tools)及[分析與寫回](../../lib/zcu_tools/mcp/measure/operations.md#分析與寫回)。選項仍用 GUI 標籤或 library key，未改成資料 tag。
 
-Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口，帶的編輯沿用同一套 ops。GUI editor 與 lab-author Python API 不改。持久檔案與點字串例外見[〈Agent 編輯規則〉](#agent-編輯規則)。
+Reset、Refresh、Start、Apply 與 Accept 是動作，各留自己的入口。Apply 與 Accept 可帶編輯，沿用同一套 ops；其餘不帶編輯。操作清單依序執行，停在第一筆被拒的操作，前面的留在草稿，後面的不執行，錯誤指出停在哪一筆。寫回仍要全部通過才寫入目的地。GUI editor 與 lab-author Python API 不改。持久檔案與點字串例外見[〈Agent 編輯規則〉](#agent-編輯規則)。
 
-**依據。** 使用者 2026-12-05 裁定工具、路徑、操作、select 識別與 input 形狀，2026-12-15 裁定 target 形狀與保留寫回題內的覆寫。生成 selector 的限縮由整合 agent 代裁，使用者未覆核。見[草稿工具的取捨與實作邊界](../discussions/2026-12-15-agent-draft-tools.md)。
+**依據。** 使用者 2026-12-05 裁定工具、路徑、操作、select 識別與 input 形狀，2026-12-15 裁定 target 形狀與保留寫回題內的覆寫，2026-12-29 裁定清單遇拒即停、保留前面成功的操作，寫回草稿也一樣。生成 selector 的限縮由整合 agent 代裁，使用者未覆核。見[草稿工具的取捨與實作邊界](../discussions/2026-12-15-agent-draft-tools.md)。
 
 ### Captured writeback acceptance
 

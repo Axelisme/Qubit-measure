@@ -465,7 +465,7 @@ def test_run_and_native_save_keep_admitted_device_alias_after_rebinding(
         state.get_tab("tab").adapter = adapter
         resource = TabFormResource(
             lambda _ctx: Form(SavingCfg, {}),
-            capture=lambda _aliases: TabFormSources(
+            capture=lambda: TabFormSources(
                 FormEnv(parameters=captured, library=captured.library)
             ),
             mutation_allowed=lambda: True,

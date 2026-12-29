@@ -108,12 +108,7 @@ def test_workflow_start_uses_existing_session_operation_mapping(tmp_path):
 
     client = make_client(tmp_path, respond)
     try:
-        args = {
-            "tab_id": "workflow-1",
-            "run_id": "native",
-            "plan": [{"path": ["drive"], "select": "Q1.pi"}],
-            "tunables": None,
-        }
+        args = {"tab_id": "workflow-1", "run_id": "native"}
         started = client.call("workflow_start", args)
         assert ("workflow.start", args) in client.transport.sent
         assert "operation_id" not in started

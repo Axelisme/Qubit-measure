@@ -43,9 +43,8 @@ Report the outcome as unknown if the evidence cannot be tied to the original ope
 實驗輸入使用 `T | None | Keep = KEEP` 宣告可省略欄位。JSON schema 不列 Keep 或 KEEP default。
 省略保留 Form 值，null 清空或關閉可為空的欄位。
 
-接受 Open／Reset 控制的 recipe 自己宣告 `target` 與 `reuse_tab_id`。這兩個欄位不編輯 Form。
-單目標可用 `target: SingleTarget`。多角色 recipe 可定義自己的 target model，再把角色對照表交給 `open_tab`。
-省略或 null 的角色沿用全域 alias。`reuse_tab_id: ReuseTabId` 指定同 adapter 的 idle tab；省略或 null 開新 tab。
+要讓呼叫端重用 tab，recipe 自己宣告 `reuse_tab_id: ReuseTabId`，指定同 adapter 的 idle tab；省略或 null 開新 tab。這個欄位不編輯 Form。
+Recipe 用作用中 point 的 alias 表。要換 qubit，先改表再執行，見 [Tab cfg 協定](operations.md#tab-cfg-協定)。
 
 需要最終編輯的 recipe 可宣告 `overrides: Overrides`。省略時是空列表，不接受 null。
 每筆 `FieldEdit` 填非空的 logical `path` 陣列，例如 `["tones",2,"drive","waveform"]`。字串段寫欄位名，含點的名稱不拆開。整數段是完整清單的原始索引，從 0 起算。輸入驗證拒絕點字串路徑、空陣列、空白名稱、bool 與負索引。

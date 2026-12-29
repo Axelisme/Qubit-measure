@@ -16,7 +16,6 @@ from zcu_tools.mcp.measure.recipe_api import (
     RecipeReport,
     RecipeSession,
     ReuseTabId,
-    SingleTarget,
     recipe,
     report_number,
 )
@@ -40,12 +39,6 @@ class OnetoneSpectrumOverFluxInputs(RecipeInputs):
     """Inputs for onetone spectrum over flux; all units and null policies are
     declared per field."""
 
-    target: Annotated[
-        SingleTarget,
-        Field(
-            description="Qubit binding used to resolve its resonator; omit or pass null to keep the current alias."
-        ),
-    ]
     reuse_tab_id: ReuseTabId
     overrides: Overrides
     readout_ref: str | None | Keep = Field(
@@ -130,7 +123,6 @@ async def onetone_spectrum_over_flux(
     """
     tab = session.open_tab(
         "onetone/flux_dep",
-        target={"qubit": inputs.target},
         reuse=inputs.reuse_tab_id,
     )
     tab.select("readout", inputs.readout_ref)

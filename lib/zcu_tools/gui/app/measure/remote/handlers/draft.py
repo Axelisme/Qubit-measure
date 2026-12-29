@@ -63,7 +63,6 @@ type _DraftView = (
 class _DraftAccess:
     read: Callable[[], _DraftView]
     edit: Callable[[Sequence[DraftOp]], tuple[bool, FormErrors | None]]
-    follow_after_change: Callable[[], None] | None = None
 
 
 # ADR-0068 (draft tools): resolve a shared address without changing owner guards.
@@ -106,14 +105,16 @@ def _resolve_target(adapter: RemoteControlAdapter, raw: object) -> _DraftAccess:
 
     def edit_tab(ops: Sequence[DraftOp]) -> tuple[bool, FormErrors | None]:
         resource = adapter.cfg_lookup(tab_id)
-        changed = resource.apply_draft_ops(ops)
+        before = resource.input
+        try:
+            changed = resource.apply_draft_ops(ops)
+        finally:
+            # A refused op leaves the ops before it, so check the draft itself.
+            if not resource.input.same_as(before):
+                follow_tab(adapter, tab_id, "run")
         return changed, resource.recipe_ready_errors()
 
-    return _DraftAccess(
-        partial(adapter.cfg_lookup, tab_id),
-        edit_tab,
-        partial(follow_tab, adapter, tab_id, "run"),
-    )
+    return _DraftAccess(partial(adapter.cfg_lookup, tab_id), edit_tab)
 
 
 def _open_view(access: _DraftAccess, path: FormWritePath) -> _DraftView:
@@ -214,16 +215,15 @@ def h_draft_edit(
     """Apply ordered ops to the addressed draft under holder and owner guards.
 
     params supplies target and ops. Each operation names a logical path and one
-    value/select/command action. A structural refusal preserves the draft and
-    identifies the failing op. Ordinary invalid values install and appear in
-    the readiness errors. Only a changed experiment tab follows its Run pane.
+    value/select/command action. The first refused op stops the list: the
+    error identifies it and the ops before it stay in the draft. Ordinary
+    invalid values install and appear in the readiness errors. Only a changed
+    experiment tab follows its Run pane.
     """
     access = _resolve_target(adapter, params["target"])
     ops = decode_draft_ops(params["ops"])
     with recipe_form_errors():
         changed, errors = access.edit(ops)
-    if changed and access.follow_after_change is not None:
-        access.follow_after_change()
     return {
         "changed": changed,
         "errors": form_error_rows(errors.messages) if errors else [],
