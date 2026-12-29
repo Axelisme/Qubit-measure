@@ -2,6 +2,8 @@
 
 **讀者：** operator、agent。預覽並另存可由現行 Load 讀取的舊 Zigzag gain 量測。
 
+> 本頁的 `migrations` 指令屬於歷史版本 `c8cde6520`，只在隔離 checkout 對資料副本執行。
+
 ## 先預覽，再寫入
 
 從 checkout 根目錄執行。列出每份來源 `data.h5` 的路徑，路徑含空白或括號時加引號。工具不掃目錄。選一個不在來源資料樹內的輸出目錄。

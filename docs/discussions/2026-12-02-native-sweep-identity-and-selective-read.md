@@ -21,7 +21,7 @@ basis:
 
 只改 tag 仍可能收到同名雙軸 cfg；舊驗證只查 dict，甚至讓只有另一條軸的屬性物件通過。改由各家族分別宣告 gain、freq cfg，取數與分析的計算由兩組家族各自共用。Run 依變體取所需設定，圖用該變體自己的軸，不從歷史 cfg 猜軸。Cfg 改名升 major、不留舊名，通則見 [ADR-0063〈歷史 Load 與 cfg 版本〉](../adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 
-舊 Labber 原樣寫成 Native 會寫出當時 Load 無法開啟的檔；逐筆猜變體則超過證據。故沿用[兩個舊 tag 及其證據保全規則](../../migrations/storage_migration/README.md#native-歷史證據)，新 mapping revision 不復用舊 Native 分配。
+舊 Labber 原樣寫成 Native 會寫出當時 Load 無法開啟的檔；逐筆猜變體則超過證據。故沿用[兩個舊 tag 及其證據保全規則](../storage-migration.md#native-歷史證據)，新 mapping revision 不復用舊 Native 分配。
 
 ## 當時不處理的資料
 

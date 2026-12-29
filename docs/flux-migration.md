@@ -91,7 +91,7 @@ flux:
 
 ## Storage 匯入的來源與覆寫
 
-舊 repo 的 `migrate_storage` 共用轉換，但分批匯入有獨立的來源規則。
+歷史 checkout `c8cde6520` 的 `migrate_storage` 使用當時的共用轉換，但分批匯入有獨立的來源規則。
 每批與最終輸出的 `flux_dev` 都只來自明示來源，沒有時留空，form device 留空必填。
 明示來源包含完整 overlay 中有效的 global／mapping 繼承來源，不要求 point 本批重複宣告。
 不從單位、校準 entry、live device 或佔位名稱猜來源。
@@ -118,7 +118,7 @@ Partial 包含混合版本、只搬一半欄位或校準缺任一數字。
 
 Corrupt 包含 NaN、infinity、boolean、零 period、非法 device 名稱、spacing 錯誤、mux membership 錯誤或同 device 撞鍵。
 缺來源名稱本身不再拒絕，使用佔位並提醒改名。
-Upgrade CLI 與 `migrate_storage` 都逐實際目的位置報告 `unnamed_device`／`unnamed_coil`，不只列一次樣板路徑。
+Upgrade CLI 與歷史版本的 `migrate_storage` 都逐實際目的位置報告 `unnamed_device`／`unnamed_coil`，不只列一次樣板路徑。
 
 離線只驗 device 名稱語法，拒絕 ASCII `.`、空字串與全空白，不 trim 合法名稱。
 升級不查 device catalog，成功不代表 device 已存在或接線。

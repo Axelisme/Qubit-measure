@@ -24,7 +24,7 @@ Designer 代裁、使用者 2026-11-23 追認：在離線遷移固定 `mist/gain
 
 歷史 reader 以 Native 變數推預期 log。Native 加可選六矩後，原本可轉的單 log 檔被要求有第二個 log，在同一版號下改被列為 pending。當代 Labber 雖仍匯出單 log，不能用它證明歷史身分、版式或 marker。[Native 加可選六矩的來由](2026-11-23-mist-trace-propagated-sem.md)在另一篇；本次只修歷史匯入，照 [coherence 的分開宣告](2026-11-23-coherence-native-shot-moments.md)處理，固定 MIST 的歷史輸入：`data` 的軸 Drive Power、訊號 Signal 都用 `a.u.`。轉出保留 float64 軸、complex128 資料，由當時的 Native spec 驗證。
 
-不修改宣告會縮小同版接受範圍；直接升兩個 revision 則要用舊工具續跑或重驗。升版是無法證明等價時的另案，不自動採用。全面拆開歷史 registry 要逐一考證原版式、驗證規則和版號，超出這次範圍；也不為了離線讀檔撤回 Native 六矩。現行 owner 見[離線 registry](../../migrations/migration_experiments.py)及[遷移說明](../../migrations/README.md)。
+不修改宣告會縮小同版接受範圍；直接升兩個 revision 則要用舊工具續跑或重驗。升版是無法證明等價時的另案，不自動採用。全面拆開歷史 registry 要逐一考證原版式、驗證規則和版號，超出這次範圍；也不為了離線讀檔撤回 Native 六矩。當時的 owner 見離線 registry（`c8cde6520:migrations/migration_experiments.py`）及[遷移說明](../../migrations/README.md)。
 
 ## 依據
 

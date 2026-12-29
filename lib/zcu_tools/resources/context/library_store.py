@@ -24,6 +24,8 @@ from .library import (
 
 _ENTRY_SPEC = TypeAdapter[object](LibrarySpec)
 _ENTRY_YAML = TypeAdapter(YamlValue)
+
+
 class _LibraryContainer(BaseModel):
     """Validate the container shape without parsing individual Specs."""
 

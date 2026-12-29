@@ -32,7 +32,7 @@
 
 工作文件是 `parameters.yaml`、`library.yaml`、`aliases.yaml`，global 和每個 point 各有一組。整組選擇及不逐名回退的規則見 [ADR-0081〈同一種資料不因 global 或 point 分兩套〉](../../../../docs/adr/0081-point-data-disk-sync.md#同一種資料不因-global-或-point-分兩套)。舊檔名在離線模式明確升級，runtime 不雙讀；先依[升級指南](../../../../docs/parameter-upgrades.md#先改檔名再升級內容)改名，再升內容。
 
-`ParameterDocument` 無 scope 欄位，`general` 固定欄位為 `created_at`、`description`、`ext`。`general.ext.flux_value` 或 `flux_unit` 是 caller 自有 YAML 值，文件不驗物理量也不換算。舊 `general.entry_id` 不判定歸屬，讀時忽略，明確修改才移除。讀建立時間仍要求 UTC。
+`ParameterDocument` 無 scope 欄位，`general` 固定欄位為 `created_at`、`description`、`ext`。`general.ext.flux_value` 或 `flux_unit` 是 caller 自有 YAML 值，文件不驗物理量也不換算。完整驗證將 `general.entry_id` 視為未知欄位。舊文件先依[基準變更](../../../../docs/storage-format-history/2026-12-30-migration-baseline.md)處理。讀建立時間仍要求 UTC。
 
 ### ResultEntry.new_point
 

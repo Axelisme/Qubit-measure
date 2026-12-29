@@ -1,5 +1,7 @@
 # 舊匯入 run 目錄加上實驗名
 
+> 本頁的 `migrations` 指令屬於歷史版本 `c8cde6520`，只在隔離 checkout 對資料副本執行。
+
 **讀者：** operator、framework-dev、agent。辨識只含 run_id 的舊匯入目錄，預覽改名，並從舊路徑找回資料。
 
 ## 改了什麼

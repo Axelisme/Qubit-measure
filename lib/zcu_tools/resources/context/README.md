@@ -10,7 +10,7 @@
 
 [`open_library_store`](library_store.py) 的 docstring 列出讀取、無效 Spec、缺檔與 strict refresh 的行為。寬鬆讀取隔離單筆無效 Spec，`snapshot.invalid_entries()` 查 key 和原因；容器、檔頭、I/O 錯誤仍傳出。普通讀取、strict refresh 和空 edit 都不改 disk bytes。Header-only 文件表示空庫。
 
-Writer 新建時寫 `zcu.module-library` 3.0；較新的 minor 及未知容器欄位保留。非空提交移除已略過的無效 Spec。2.x 檔拒絕開啟，訊息寫出[離線升級指令](../../../../migrations/README.md#library-條目拿掉分組)。容器版號何時變更見 [ADR-0074〈表單與持久資料〉](../../../../docs/adr/0074-flat-readout-module.md#表單與持久資料)。
+Writer 新建時寫 `zcu.module-library` 3.0；較新的 minor 及未知容器欄位保留。非空提交移除已略過的無效 Spec。2.x 檔依版本契約拒讀。要轉換舊副本，查歷史版本的[離線升級指令](../../../../migrations/README.md#library-條目拿掉分組)。容器版號何時變更見 [ADR-0074〈表單與持久資料〉](../../../../docs/adr/0074-flat-readout-module.md#表單與持久資料)。
 
 [`ModuleLibrary`](library.py) 的 `modules`、`waveforms` 各存自己的具名 Spec。直接改 handle 後用 `save()`，或在 `with library.edit()` 內修改，正常離開才提交。`snapshot()` 取已發布資料，draft 的 snapshot 則含該 draft 目前的寫入。單檔衝突、通知及快取沿用 [DocumentStore](../README.md#單檔交易)。缺檔時非空提交才建立；外部先建會報 `ConflictError`，可用 `refresh(strict=True)` 明確驗證並安裝外部檔。
 

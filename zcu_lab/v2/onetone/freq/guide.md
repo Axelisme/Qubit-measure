@@ -27,7 +27,7 @@ Analyze fits both quadratures: the center locates the resonance, and FWHM gives 
 
 Run and Load use the same shot totals. Vertical bars show one standard error of the mean, propagated through magnitude or corrected phase with the fit held fixed. The calculation includes I/Q covariance. A missing bar can mean too few shots, missing statistics or an undefined derivative, for example at zero magnitude. The IQ scatter has no bars.
 
-Native Load requires shot totals. Use [offline analysis](../../../../migrations/README.md#窄掃頻譜離線重分析) for older mean-only Native files. Labber exports the mean curve only.
+Native Load requires shot totals. Use the historical checkout for [offline analysis](../../../../migrations/README.md#窄掃頻譜離線重分析) for older mean-only Native files. Labber exports the mean curve only.
 
 - **Run** plots `|mean(I + iQ)|` (a.u.) versus acquired absolute RF (MHz). Widen the scan if either flank is clipped. Increase averaging when noise hides the feature.
 - In **Analyze**, leave **Fit mode** at **One pole** for the single-resonance result below. Choose **Two poles** to fit a mixture to the same sweep without running again.

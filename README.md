@@ -41,7 +41,7 @@ uv run --directory . --no-sync -- python -m apps.measure
 | 啟動其他 GUI 或使用資料工具 | [Scripts](scripts/README.md) 列入口、設定與副作用；[GUI 組合根](apps/README.md) 列查詢啟動選項的命令。 |
 | 用 Notebook 量測、分析或設計電路 | [Notebook 用途入口](notebook_md/README.md)；設計及註冊 CZ 起始波形則看 [FAST-DRAG 指南](docs/fast-drag-guide.md)。 |
 | 同步不同電腦的 LabData | [資料同步指南](docs/data-sync.md) 說明本機與雲端設定，以及複製、鏡像與雙向同步的差別。 |
-| 開啟或搬移舊資料 | [離線遷移工具](migrations/README.md#資料狀態--工具--結果) 按來源格式選擇整樹匯入、參數升級或個別檔案轉換。 |
+| 開啟或搬移舊資料 | [離線遷移工具](migrations/README.md#資料狀態--工具--結果) 區分現行參數升級、歷史工具與封存 Run。 |
 | 新增 component、experiment 或 recipe | 從 [lab 教學](zcu_lab/tutorial/README.md) 動手；[zcu_lab 入口](zcu_lab/README.md) 列各類定義的位置。 |
 | 派 agent 操作量測 | 先用 [量測任務 skill](.agents/skills/measure-task/SKILL.md) 規劃，再依 [GUI 操作 skill](.agents/skills/run-measure-gui/SKILL.md) 核對連線與授權。 |
 | 設定 Measure MCP 的 stdio 程序 | [MCP 組合根](mcp_servers/README.md) 說明如何啟動與注入 lab。 |
