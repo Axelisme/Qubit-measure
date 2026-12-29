@@ -9,18 +9,15 @@ from typing import TypeVar
 import numpy as np
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import Container
-from zcu_tools.experiment import (
-    AxesSpec,
-    Axis,
-    GroupedAxesSpec,
-    VariableAxisSpec,
-    VariableZSpec,
-    ZSpec,
-    load_run,
-)
 from zcu_tools.experiment.metadata import CfgSnapshot, validate_cfg_snapshot
 
 from migrations.legacy_labber import LegacyAxisSchema, LegacyVariableSchema
+from migrations.native import (
+    GroupedAxesSpec,
+    VariableAxisSpec,
+    VariableZSpec,
+    load_run,
+)
 
 
 @dataclass(frozen=True)
@@ -57,7 +54,7 @@ CfgT = TypeVar("CfgT", bound=ConfigBase)
 
 
 def _legacy_schema(
-    variable: str, axes: Sequence[Axis | VariableAxisSpec], z: ZSpec | VariableZSpec
+    variable: str, axes: Sequence[VariableAxisSpec], z: VariableZSpec
 ) -> LegacyVariableSchema:
     return LegacyVariableSchema(
         variable=variable,
@@ -66,7 +63,7 @@ def _legacy_schema(
                 name=axis.label,
                 unit=axis.unit,
                 dtype=np.dtype(axis.dtype)
-                if isinstance(axis, VariableAxisSpec) and axis.generated == "arange"
+                if axis.generated == "arange"
                 else (np.empty(0, dtype=axis.dtype) * axis.scale).dtype,
             )
             for axis in axes
@@ -78,18 +75,15 @@ def _legacy_schema(
 
 
 def _legacy_schemas(
-    spec: AxesSpec[ResultT, CfgT] | GroupedAxesSpec[ResultT, CfgT],
+    spec: GroupedAxesSpec[ResultT, CfgT],
 ) -> tuple[LegacyVariableSchema, ...]:
-    if isinstance(spec, GroupedAxesSpec):
-        return tuple(
-            _legacy_schema(item.data_variable, item.axes, item.z)
-            for item in spec.variables
-        )
-    return (_legacy_schema(spec.data_variable, spec.axes, spec.z),)
+    return tuple(
+        _legacy_schema(item.data_variable, item.axes, item.z) for item in spec.variables
+    )
 
 
 def declare_migration_experiment(
-    spec: AxesSpec[ResultT, CfgT] | GroupedAxesSpec[ResultT, CfgT],
+    spec: GroupedAxesSpec[ResultT, CfgT],
     *,
     source_tag: str | None = None,
     schemas: tuple[LegacyVariableSchema, ...] | None = None,
@@ -106,6 +100,12 @@ def declare_migration_experiment(
     """
     if schemas is not None and not schemas:
         raise ValueError("schemas must declare at least one legacy log")
+
+    if not any(item.required for item in spec.variables):
+        raise ValueError("An import needs at least one required variable")
+    names = [item.data_variable for item in spec.variables]
+    if len(set(names)) != len(names):
+        raise ValueError(f"Duplicate variable in {spec.tag}")
 
     def validate_cfg(snapshot: CfgSnapshot) -> None:
         validate_cfg_snapshot(snapshot)

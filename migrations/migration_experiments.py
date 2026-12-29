@@ -4,7 +4,6 @@ from functools import partial
 
 import numpy as np
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.experiment import AxesSpec, Axis, ZSpec
 
 from migrations import iq_native, mux_native
 from migrations.amp_rabi_native import AMP_RABI_V3
@@ -19,6 +18,13 @@ from migrations.legacy_run_values import (
     MUX_COHERENCE_SCHEMA,
     project_mux_coherence,
     project_unknown_detune,
+)
+from migrations.native import (
+    GroupedAxesSpec,
+    GroupedLoadData,
+    VariableAxisSpec,
+    VariableSpec,
+    VariableZSpec,
 )
 from migrations.onetone_mean import MEAN_SPEC, SUMS_SPEC, reject_mean_projection
 from zcu_lab.v2.fastflux.distortion.acc_phase import (
@@ -73,31 +79,16 @@ from zcu_lab.v2.twotone.time_domain.t1 import (
     t1_with_tone as twotone_time_domain_t1_with_tone,
 )
 
-# Historical disk schemas precede shot moments and run values. Neither the
-# current native variables nor the Labber export projection defines these logs.
-_SINGLE_COHERENCE_SCHEMA = (
-    LegacyVariableSchema(
-        variable="data",
-        axes=(LegacyAxisSchema(name="Time", unit="s", dtype=np.dtype("float64")),),
-        signal_name="Signal",
-        signal_unit="a.u.",
-        signal_dtype=np.dtype("complex128"),
-    ),
-)
 
-_MIST_GAIN_SCHEMA = (
-    LegacyVariableSchema(
+def _mean_log(label: str, unit: str) -> LegacyVariableSchema:
+    # These Labber logs predate shot moments and fixed run values.
+    return LegacyVariableSchema(
         variable="data",
-        axes=(
-            LegacyAxisSchema(
-                name="Drive Power", unit="a.u.", dtype=np.dtype("float64")
-            ),
-        ),
+        axes=(LegacyAxisSchema(name=label, unit=unit, dtype=np.dtype("float64")),),
         signal_name="Signal",
         signal_unit="a.u.",
         signal_dtype=np.dtype("complex128"),
-    ),
-)
+    )
 
 
 def _single[R, C: ConfigBase](
@@ -105,15 +96,31 @@ def _single[R, C: ConfigBase](
     cfg_type: type[C],
     version: str,
     result_type: type[R],
-    *axes: Axis,
-    z: ZSpec | None = None,
+    *axes: VariableAxisSpec,
+    z: VariableZSpec | None = None,
     source_tag: str | None = None,
 ) -> MigrationExperiment:
     """Bind a single historical log in inner-first disk order."""
+    channel = (
+        VariableZSpec("signals", "Signal", "a.u.", dtype=np.complex128)
+        if z is None
+        else z
+    )
+
+    def restore(data: GroupedLoadData[C]) -> R:
+        saved = data.variable("data")
+        fields = {
+            axis.field_name: values
+            for axis, values in zip(axes, saved.axes, strict=True)
+            if axis.field_name is not None
+        }
+        fields[channel.field_name] = saved.z
+        return result_type(**fields)
+
     return _declaration(
-        AxesSpec(
-            axes=axes,
-            z=ZSpec("signals", "Signal", "a.u.") if z is None else z,
+        GroupedAxesSpec(
+            variables=(VariableSpec("data", axes, channel),),
+            result_builder=restore,
             result_type=result_type,
             cfg_type=cfg_type,
             cfg_schema_version=version,
@@ -132,48 +139,48 @@ MIGRATION_EXPERIMENTS = (
         fastflux_distortion_acc_phase.AccPhaseCfg,
         "3.0",
         fastflux_distortion_acc_phase.AccPhaseResult,
-        Axis("phases", "Phase", "deg"),
-        Axis("lengths", "Wait Time", "s", scale=1e-6),
+        VariableAxisSpec("Phase", "deg", field_name="phases"),
+        VariableAxisSpec("Wait Time", "s", field_name="lengths", scale=1e-6),
     ),
     _single(
         "fastflux/distortion/freq",
         fastflux_distortion_freq.FreqCfg,
         "3.0",
         fastflux_distortion_freq.FreqResult,
-        Axis("freqs", "Frequency", "Hz", scale=1e6),
-        Axis("lengths", "Wait Time", "s", scale=1e-6),
+        VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),
+        VariableAxisSpec("Wait Time", "s", field_name="lengths", scale=1e-6),
     ),
     _single(
         "fastflux/distortion/phase",
         fastflux_distortion_phase.PhaseCfg,
         "3.0",
         fastflux_distortion_phase.PhaseResult,
-        Axis("phases", "Phase", "deg"),
-        Axis("lengths", "Wait Time", "s", scale=1e-6),
+        VariableAxisSpec("Phase", "deg", field_name="phases"),
+        VariableAxisSpec("Wait Time", "s", field_name="lengths", scale=1e-6),
     ),
     _single(
         "fastflux/mist",
         fastflux_mist.MistCfg,
         "3.0",
         fastflux_mist.MistResult,
-        Axis("mist_gains", "Mist Pulse Gain", "a.u."),
-        Axis("flux_gains", "Flux Pulse Gain", "a.u."),
+        VariableAxisSpec("Mist Pulse Gain", "a.u.", field_name="mist_gains"),
+        VariableAxisSpec("Flux Pulse Gain", "a.u.", field_name="flux_gains"),
     ),
     _single(
         "fastflux/t1",
         fastflux_t1.T1Cfg,
         "3.0",
         fastflux_t1.T1Result,
-        Axis("lengths", "Time", "s", scale=1e-6),
-        Axis("gains", "Flux Pulse Gain", "a.u."),
+        VariableAxisSpec("Time", "s", field_name="lengths", scale=1e-6),
+        VariableAxisSpec("Flux Pulse Gain", "a.u.", field_name="gains"),
     ),
     _single(
         "fastflux/twotone",
         fastflux_twotone.TwotoneCfg,
         "3.0",
         fastflux_twotone.TwoToneResult,
-        Axis("freqs", "Frequency", "Hz", scale=1e6),
-        Axis("gains", "Flux Pulse Gain", "a.u."),
+        VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),
+        VariableAxisSpec("Flux Pulse Gain", "a.u.", field_name="gains"),
     ),
     *PAIR_EXPERIMENTS,
     _declaration(JPA_AUTO),
@@ -182,67 +189,67 @@ MIGRATION_EXPERIMENTS = (
         jpa_check.CheckCfg,
         "3.0",
         jpa_check.CheckResult,
-        Axis("freqs", "Frequency", "Hz", scale=1e6),
-        Axis("outputs", "JPA Output", "a.u.", dtype=np.int_),
+        VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),
+        VariableAxisSpec("JPA Output", "a.u.", field_name="outputs", dtype=np.int_),
     ),
     _single(
         "jpa/flux",
         jpa_flux.FluxCfg,
         "3.0",
         jpa_flux.FluxResult,
-        Axis("fluxes", "JPA Flux value", "a.u."),
-        z=ZSpec("signals", "Signal", "a.u.", dtype=np.float64),
+        VariableAxisSpec("JPA Flux value", "a.u.", field_name="fluxes"),
+        z=VariableZSpec("signals", "Signal", "a.u.", dtype=np.float64),
     ),
     _single(
         "jpa/flux_onetone",
         jpa_flux_onetone.OneToneFluxCfg,
         "3.0",
         jpa_flux_onetone.OneToneFluxResult,
-        Axis("freqs", "Readout frequency", "Hz", scale=1e6),
-        Axis("fluxes", "JPA Flux value", "a.u."),
+        VariableAxisSpec("Readout frequency", "Hz", field_name="freqs", scale=1e6),
+        VariableAxisSpec("JPA Flux value", "a.u.", field_name="fluxes"),
     ),
     _single(
         "jpa/freq",
         jpa_freq.FreqCfg,
         "3.0",
         jpa_freq.FreqResult,
-        Axis("freqs", "JPA Frequency", "Hz", scale=1e6),
-        z=ZSpec("signals", "Signal", "a.u.", dtype=np.float64),
+        VariableAxisSpec("JPA Frequency", "Hz", field_name="freqs", scale=1e6),
+        z=VariableZSpec("signals", "Signal", "a.u.", dtype=np.float64),
     ),
     _single(
         "jpa/power",
         jpa_power.PowerCfg,
         "3.0",
         jpa_power.PowerResult,
-        Axis("powers", "JPA Power", "dBm"),
-        z=ZSpec("signals", "Signal", "a.u.", dtype=np.float64),
+        VariableAxisSpec("JPA Power", "dBm", field_name="powers"),
+        z=VariableZSpec("signals", "Signal", "a.u.", dtype=np.float64),
     ),
     _single(
         "lookback",
         lookback.LookbackCfg,
         "4.0",
         lookback.LookbackResult,
-        Axis("times", "Time", "s", scale=1e-6),
+        VariableAxisSpec("Time", "s", field_name="times", scale=1e-6),
     ),
     _single(
         "mist/flux_dep",
         mist_flux_dep.FluxDepCfg,
         "3.0",
         mist_flux_dep.FluxDepResult,
-        Axis("gains", "Power", "a.u."),
-        Axis("values", "Flux value", "a.u."),
+        VariableAxisSpec("Power", "a.u.", field_name="gains"),
+        VariableAxisSpec("Flux value", "a.u.", field_name="values"),
     ),
     _single(
         "mist/",
         mist_power_dep_drive_freq.DriveFreqCfg,
         "3.0",
         mist_power_dep_drive_freq.DriveFreqResult,
-        Axis("gains", "Pulse gain", "a.u."),
-        Axis("freqs", "Pulse frequency", "Hz", scale=1e6),
+        VariableAxisSpec("Pulse gain", "a.u.", field_name="gains"),
+        VariableAxisSpec("Pulse frequency", "Hz", field_name="freqs", scale=1e6),
     ),
     _declaration(
         iq_native.MIST_GAIN,
-        schemas=_MIST_GAIN_SCHEMA,
+        schemas=(_mean_log("Drive Power", "a.u."),),
     ),
     _declaration(mux_native.AMP_RABI),
     _declaration(mux_native.SPECTRUM, source_tag="mux/freq"),
@@ -252,17 +259,17 @@ MIGRATION_EXPERIMENTS = (
         mux_onetone.MuxOnetoneCfg,
         "4.0",
         mux_onetone.MuxOnetoneResult,
-        Axis("tone_indices", "Tone", "", dtype=np.int64),
-        Axis("dfs", "Frequency offset", "Hz", scale=1e6),
+        VariableAxisSpec("Tone", "", field_name="tone_indices", dtype=np.int64),
+        VariableAxisSpec("Frequency offset", "Hz", field_name="dfs", scale=1e6),
     ),
     _single(
         "mux/singleshot/ge",
         mux_singleshot_ge.MuxGECfg,
         "4.0",
         mux_singleshot_ge.MuxGEResult,
-        Axis("shot_indices", "Shot Index", "", dtype=np.int64),
-        Axis(values=(0, 1), label="Probe On", unit="", dtype=np.int64),
-        Axis("tone_indices", "Tone", "", dtype=np.int64),
+        VariableAxisSpec("Shot Index", "", field_name="shot_indices", dtype=np.int64),
+        VariableAxisSpec(values=(0, 1), label="Probe On", unit="", dtype=np.int64),
+        VariableAxisSpec("Tone", "", field_name="tone_indices", dtype=np.int64),
     ),
     _declaration(mux_native.T1),
     _declaration(
@@ -282,8 +289,8 @@ MIGRATION_EXPERIMENTS = (
         onetone_flux_dep.FluxDepCfg,
         "3.0",
         onetone_flux_dep.FluxDepResult,
-        Axis("freqs", "Frequency", "Hz", scale=1e6),
-        Axis("values", "Flux device value", "a.u."),
+        VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),
+        VariableAxisSpec("Flux device value", "a.u.", field_name="values"),
     ),
     _declaration(
         SUMS_SPEC,
@@ -295,8 +302,8 @@ MIGRATION_EXPERIMENTS = (
         onetone_power_dep.PowerDepCfg,
         "3.0",
         onetone_power_dep.PowerDepResult,
-        Axis("freqs", "Frequency", "Hz", scale=1e6),
-        Axis("gains", "Power", "a.u."),
+        VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),
+        VariableAxisSpec("Power", "a.u.", field_name="gains"),
     ),
     AC_STARK,
     _single(
@@ -304,31 +311,39 @@ MIGRATION_EXPERIMENTS = (
         singleshot_amp_rabi.AmpRabiCfg,
         "3.0",
         singleshot_amp_rabi.AmpRabiResult,
-        Axis("shot_indices", "Shot Index", "None", dtype=np.int64),
-        Axis("gains", "Gain", "a.u."),
+        VariableAxisSpec(
+            "Shot Index", "None", field_name="shot_indices", dtype=np.int64
+        ),
+        VariableAxisSpec("Gain", "a.u.", field_name="gains"),
     ),
     _single(
         "singleshot/check",
         singleshot_check.CheckCfg,
         "4.0",
         singleshot_check.CheckResult,
-        Axis("shots", "shot", "point", dtype=np.int64),
+        VariableAxisSpec("shot", "point", field_name="shots", dtype=np.int64),
     ),
     _single(
         "singleshot/ge",
         singleshot_ge.GE_Cfg,
         "4.0",
         singleshot_ge.GE_Result,
-        Axis("shot_indices", "Shot Index", "None", dtype=np.int64),
-        Axis(values=(0, 1), label="Prepared State", unit="None", dtype=np.int64),
+        VariableAxisSpec(
+            "Shot Index", "None", field_name="shot_indices", dtype=np.int64
+        ),
+        VariableAxisSpec(
+            values=(0, 1), label="Prepared State", unit="None", dtype=np.int64
+        ),
     ),
     _single(
         "singleshot/len_rabi",
         singleshot_len_rabi.LenRabiCfg,
         "4.0",
         singleshot_len_rabi.LenRabiResult,
-        Axis("shot_indices", "Shot Index", "None", dtype=np.int64),
-        Axis("lengths", "Length", "s", scale=1e-6),
+        VariableAxisSpec(
+            "Shot Index", "None", field_name="shot_indices", dtype=np.int64
+        ),
+        VariableAxisSpec("Length", "s", field_name="lengths", scale=1e-6),
     ),
     *SINGLESHOT_COUNTS,
     _single(
@@ -336,16 +351,16 @@ MIGRATION_EXPERIMENTS = (
         twotone_ac_stark.AcStarkCfg,
         "4.0",
         twotone_ac_stark.AcStarkResult,
-        Axis("freqs", "Frequency", "Hz", scale=1e6),
-        Axis("gains", "Stark Pulse Gain", "a.u."),
+        VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),
+        VariableAxisSpec("Stark Pulse Gain", "a.u.", field_name="gains"),
     ),
     _single(
         "twotone/ge/ac_stark_ramsey",
         twotone_ac_stark_ramsey.AcStarkRamseyCfg,
         "4.0",
         twotone_ac_stark_ramsey.AcStarkRamseyResult,
-        Axis("lengths", "Time", "s", scale=1e-6),
-        Axis("gains", "Stark Pulse Gain", "a.u."),
+        VariableAxisSpec("Time", "s", field_name="lengths", scale=1e-6),
+        VariableAxisSpec("Stark Pulse Gain", "a.u.", field_name="gains"),
     ),
     _declaration(iq_native.ALLXY),
     _single(
@@ -353,25 +368,29 @@ MIGRATION_EXPERIMENTS = (
         twotone_ckp.CKP_Cfg,
         "3.0",
         twotone_ckp.CKP_Result,
-        Axis("qub_freqs", "Qubit Frequency", "Hz", scale=1e6),
-        Axis("res_freqs", "Resonator Frequency", "Hz", scale=1e6),
-        Axis(values=(0, 1), label="Initial State", unit="None", dtype=np.int64),
+        VariableAxisSpec("Qubit Frequency", "Hz", field_name="qub_freqs", scale=1e6),
+        VariableAxisSpec(
+            "Resonator Frequency", "Hz", field_name="res_freqs", scale=1e6
+        ),
+        VariableAxisSpec(
+            values=(0, 1), label="Initial State", unit="None", dtype=np.int64
+        ),
     ),
     _single(
         "twotone/ge/dispersive",
         twotone_dispersive.DispersiveCfg,
         "3.0",
         twotone_dispersive.DispersiveResult,
-        Axis("freqs", "Frequency", "Hz", scale=1e6),
-        Axis(values=(0, 1), label="Amplitude", unit="None", dtype=np.int64),
+        VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),
+        VariableAxisSpec(values=(0, 1), label="Amplitude", unit="None", dtype=np.int64),
     ),
     _single(
         "twotone/flux_dep/freq",
         twotone_fluxdep.FreqFluxCfg,
         "3.1",
         twotone_fluxdep.FreqFluxResult,
-        Axis("freqs", "Frequency", "Hz", scale=1e6),
-        Axis("values", "Flux device value", "a.u."),
+        VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),
+        VariableAxisSpec("Flux device value", "a.u.", field_name="values"),
     ),
     # This historical disk axis used MHz, not Hz.
     _single(
@@ -379,15 +398,15 @@ MIGRATION_EXPERIMENTS = (
         twotone_freq.FreqCfg,
         "3.0",
         twotone_freq.FreqResult,
-        Axis("freqs", "Frequency", "MHz"),
+        VariableAxisSpec("Frequency", "MHz", field_name="freqs"),
     ),
     _single(
         "twotone/power_dep",
         twotone_power_dep.PowerCfg,
         "3.0",
         twotone_power_dep.PowerResult,
-        Axis("freqs", "Frequency", "Hz", scale=1e6),
-        Axis("gains", "Power", "a.u."),
+        VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),
+        VariableAxisSpec("Power", "a.u.", field_name="gains"),
     ),
     _declaration(AMP_RABI_V3),
     _declaration(iq_native.LEN_RABI),
@@ -396,9 +415,11 @@ MIGRATION_EXPERIMENTS = (
         twotone_reset_bath_freq_gain.FreqGainCfg,
         "3.0",
         twotone_reset_bath_freq_gain.FreqGainResult,
-        Axis("freqs", "Cavity Frequency", "Hz", scale=1e6),
-        Axis("gains", "Cavity drive Gain", "a.u."),
-        Axis(values=(0.0, 90.0, 180.0, 270.0), label="Pi2 Phase", unit="deg"),
+        VariableAxisSpec("Cavity Frequency", "Hz", field_name="freqs", scale=1e6),
+        VariableAxisSpec("Cavity drive Gain", "a.u.", field_name="gains"),
+        VariableAxisSpec(
+            values=(0.0, 90.0, 180.0, 270.0), label="Pi2 Phase", unit="deg"
+        ),
     ),
     _declaration(iq_native.BATH_LENGTH),
     _declaration(iq_native.BATH_PHASE),
@@ -407,8 +428,8 @@ MIGRATION_EXPERIMENTS = (
         twotone_reset_dual_tone_freq.FreqCfg,
         "3.0",
         twotone_reset_dual_tone_freq.FreqResult,
-        Axis("freqs2", "Frequency2", "Hz", scale=1e6),
-        Axis("freqs1", "Frequency1", "Hz", scale=1e6),
+        VariableAxisSpec("Frequency2", "Hz", field_name="freqs2", scale=1e6),
+        VariableAxisSpec("Frequency1", "Hz", field_name="freqs1", scale=1e6),
     ),
     _declaration(iq_native.DUAL_TONE_LENGTH),
     _single(
@@ -416,8 +437,8 @@ MIGRATION_EXPERIMENTS = (
         twotone_reset_dual_tone_power.PowerCfg,
         "3.0",
         twotone_reset_dual_tone_power.PowerResult,
-        Axis("gains2", "Power2", "a.u."),
-        Axis("gains1", "Power1", "a.u."),
+        VariableAxisSpec("Power2", "a.u.", field_name="gains2"),
+        VariableAxisSpec("Power1", "a.u.", field_name="gains1"),
     ),
     _declaration(iq_native.RABI_CHECK),
     _single(
@@ -425,7 +446,7 @@ MIGRATION_EXPERIMENTS = (
         twotone_reset_single_tone_freq.FreqCfg,
         "3.0",
         twotone_reset_single_tone_freq.FreqResult,
-        Axis("freqs", "Frequency", "Hz", scale=1e6),
+        VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),
     ),
     _declaration(iq_native.SINGLE_TONE_LENGTH),
     _single(
@@ -433,17 +454,17 @@ MIGRATION_EXPERIMENTS = (
         twotone_ro_optimize_freq.FreqCfg,
         "3.0",
         twotone_ro_optimize_freq.FreqResult,
-        Axis("freqs", "Frequency", "Hz", scale=1e6),
-        z=ZSpec("saved_scores", "Signal", "a.u.", dtype=np.float64),
+        VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),
+        z=VariableZSpec("saved_scores", "Signal", "a.u.", dtype=np.float64),
     ),
     _single(
         "twotone/ge/ro_optimize/freq_gain",
         twotone_ro_optimize_freq_gain.FreqGainCfg,
         "3.0",
         twotone_ro_optimize_freq_gain.FreqGainResult,
-        Axis("gains", "Gain", "a.u."),
-        Axis("freqs", "Frequency", "Hz", scale=1e6),
-        z=ZSpec("saved_scores", "Signal", "a.u.", dtype=np.float64),
+        VariableAxisSpec("Gain", "a.u.", field_name="gains"),
+        VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),
+        z=VariableZSpec("saved_scores", "Signal", "a.u.", dtype=np.float64),
         source_tag="twotone/ge/ro_optimize/freq",
     ),
     _single(
@@ -451,8 +472,8 @@ MIGRATION_EXPERIMENTS = (
         twotone_ro_optimize_length.LengthCfg,
         "3.1",
         twotone_ro_optimize_length.LengthResult,
-        Axis("lengths", "Readout Length", "s", scale=1e-6),
-        z=ZSpec("saved_scores", "Signal", "a.u.", dtype=np.float64),
+        VariableAxisSpec("Readout Length", "s", field_name="lengths", scale=1e-6),
+        z=VariableZSpec("saved_scores", "Signal", "a.u.", dtype=np.float64),
     ),
     _declaration(POWER_QND),
     _declaration(CPMG),
@@ -462,26 +483,26 @@ MIGRATION_EXPERIMENTS = (
         twotone_time_domain_t1_with_tone.T1WithToneCfg,
         "3.0",
         twotone_time_domain_t1.T1Result,
-        Axis("times", "Time", "s", scale=1e-6),
-        z=ZSpec("average", "Signal", "a.u."),
+        VariableAxisSpec("Time", "s", field_name="times", scale=1e-6),
+        z=VariableZSpec("average", "Signal", "a.u.", dtype=np.complex128),
     ),
     _single(
         "twotone/ge/t1_with_tone_sweep",
         twotone_time_domain_scan_t1_with_tone.ScanT1WithToneCfg,
         "4.0",
         twotone_time_domain_scan_t1_with_tone.ScanT1WithToneResult,
-        Axis("times", "Time", "s", scale=1e-6),
-        Axis("values", "Readout Gain", "a.u."),
+        VariableAxisSpec("Time", "s", field_name="times", scale=1e-6),
+        VariableAxisSpec("Readout Gain", "a.u.", field_name="values"),
     ),
     _declaration(
         iq_native.ECHO,
         source_tag="twotone/ge/t2echo",
-        schemas=_SINGLE_COHERENCE_SCHEMA,
+        schemas=(_mean_log("Time", "s"),),
         project_payload=partial(project_unknown_detune, spec=iq_native.ECHO),
     ),
     _declaration(
         iq_native.RAMSEY,
-        schemas=_SINGLE_COHERENCE_SCHEMA,
+        schemas=(_mean_log("Time", "s"),),
         project_payload=partial(
             project_unknown_detune,
             spec=iq_native.RAMSEY,

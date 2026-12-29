@@ -373,7 +373,7 @@ def restore_trace(
     restored = restore_run(stored, spec=spec)
     if isinstance(stored, ContainerV4) and isinstance(spec, RunSpec):
         prepared = _prepare_named(
-            stored, _read_cfg_snapshot(stored), restored.record.result, spec, ""
+            stored, _read_cfg_snapshot(stored.docs), restored.record.result, spec, ""
         )
         variables = prepared.to_labber_container().vars
         if len(variables) != 1:
@@ -631,7 +631,12 @@ def _restore_v4_run(
         raise ValueError(f"/vars: missing array {error}") from error
     if not isinstance(result, spec.result_type):
         raise TypeError(f"Result.load must return {result_type.__name__}")
-    return _restored_record(stored, result, _read_cfg_snapshot(stored), spec)
+    return restore_record(
+        stored.docs,
+        result,
+        cfg_type=spec.cfg_type,
+        cfg_schema_version=spec.cfg_schema_version,
+    )
 
 
 def _restore_v3_run(
@@ -672,7 +677,6 @@ def _restore_v3_run(
         for variable in variables
         if str(variable.data_variable) in stored.vars
     }
-    cfg_snapshot = _read_cfg_snapshot(stored)
     run_values = decode_run_values(stored.docs, spec.run_values, stored.vars)
     if isinstance(spec, GroupedAxesSpec):
         result = spec.result_builder(
@@ -693,7 +697,12 @@ def _restore_v3_run(
         }
         fields[spec.z.field_name] = variable.z
         result = spec.result_type(**fields, **run_values.result_fields())
-    return _restored_record(stored, result, cfg_snapshot, spec)
+    return restore_record(
+        stored.docs,
+        result,
+        cfg_type=spec.cfg_type,
+        cfg_schema_version=spec.cfg_schema_version,
+    )
 
 
 def _check_stored_tag(stored: Container | ContainerV4, tag: str) -> None:
@@ -704,52 +713,54 @@ def _check_stored_tag(stored: Container | ContainerV4, tag: str) -> None:
         )
 
 
-def _read_cfg_snapshot(stored: Container | ContainerV4) -> CfgSnapshot:
+def _read_cfg_snapshot(docs: Mapping[str, JsonObject]) -> CfgSnapshot:
     try:
-        cfg = _CFG.validate_python(stored.docs["cfg"])
+        cfg = TypeAdapter(CfgSnapshot).validate_python(docs["cfg"])
     except (KeyError, ValidationError) as error:
         raise ValueError(f"/docs/cfg: {error}") from error
     validate_cfg_snapshot(cfg)
     return cfg
 
 
-def _restored_record(
-    stored: Container | ContainerV4,
+def restore_record(
+    docs: Mapping[str, JsonObject],
     result: ResultT,
-    snapshot: CfgSnapshot,
-    spec: RunSpec[ResultT, CfgT]
-    | AxesSpec[ResultT, CfgT]
-    | GroupedAxesSpec[ResultT, CfgT],
+    *,
+    cfg_type: type[CfgT],
+    cfg_schema_version: str,
 ) -> RestoredRun[RunRecord[CfgT, ResultT]]:
-    cfg, cfg_issue = _restore_cfg(snapshot, spec=spec)
+    """Join a decoded Result with its original metadata and typed cfg.
+
+    The caller has checked the metadata tag. A missing or malformed cfg
+    envelope raises ValueError. An incompatible model, version or inaccessible
+    asset emits CfgUnavailableWarning and leaves cfg=None with a diagnostic.
+    """
+    snapshot = _read_cfg_snapshot(docs)
+    cfg, cfg_issue = _restore_cfg(snapshot, cfg_type, cfg_schema_version)
     if cfg_issue is not None:
         warnings.warn(cfg_issue, CfgUnavailableWarning, stacklevel=4)
     return RestoredRun(
-        RunRecord(cfg=cfg, result=result, metadata=stored.docs["metadata"]), cfg_issue
+        RunRecord(cfg=cfg, result=result, metadata=docs["metadata"]), cfg_issue
     )
 
 
 def _restore_cfg(
     cfg: CfgSnapshot,
-    *,
-    spec: RunSpec[ResultT, CfgT]
-    | AxesSpec[ResultT, CfgT]
-    | GroupedAxesSpec[ResultT, CfgT],
+    cfg_type: type[CfgT],
+    cfg_schema_version: str,
 ) -> tuple[CfgT | None, str | None]:
-    if cfg.cfg_type != spec.cfg_type.__name__:
+    if cfg.cfg_type != cfg_type.__name__:
         return (
             None,
-            f"/cfg: cfg_type {cfg.cfg_type!r} does not match {spec.cfg_type.__name__!r}",
+            f"/cfg: cfg_type {cfg.cfg_type!r} does not match {cfg_type.__name__!r}",
         )
-    if int(cfg.schema_version.split(".")[0]) != int(
-        spec.cfg_schema_version.split(".")[0]
-    ):
+    if int(cfg.schema_version.split(".")[0]) != int(cfg_schema_version.split(".")[0]):
         return (
             None,
-            f"/cfg: schema major {cfg.schema_version!r} does not match {spec.cfg_schema_version!r} for {cfg.cfg_type}",
+            f"/cfg: schema major {cfg.schema_version!r} does not match {cfg_schema_version!r} for {cfg.cfg_type}",
         )
     try:
-        return spec.cfg_type.model_validate(deepcopy(cfg.values), extra="ignore"), None
+        return cfg_type.model_validate(deepcopy(cfg.values), extra="ignore"), None
     except (ValidationError, OSError) as error:
         # An unavailable cfg asset must not discard validated acquired data.
         return None, f"/cfg: {cfg.cfg_type} validation failed: {error}"

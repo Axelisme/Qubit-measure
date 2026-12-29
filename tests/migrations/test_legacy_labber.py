@@ -16,19 +16,19 @@ from zcu_tools.datafile import (
     load_labber_logs,
 )
 from zcu_tools.datafile.grouped import write_grouped_labber_data_file
-from zcu_tools.experiment import (
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
-)
 
 from migrations.experiment_declaration import declare_migration_experiment
 from migrations.legacy_labber import (
     LegacyAxisSchema,
     LegacyVariableSchema,
     load_legacy_labber_payload,
+)
+from migrations.native import (
+    GroupedAxesSpec,
+    GroupedLoadData,
+    VariableAxisSpec,
+    VariableSpec,
+    VariableZSpec,
 )
 
 

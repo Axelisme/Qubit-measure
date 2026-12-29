@@ -1,43 +1,37 @@
-"""Project the four historical coherence Labber layouts to current Native data."""
+"""Project the four historical coherence Labber layouts to Native 3."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 import numpy as np
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import Container, Variable
-from zcu_tools.experiment import (
-    MHZ_TO_HZ,
+
+from migrations.legacy_labber import LegacyAxisSchema, LegacyVariableSchema
+from migrations.native import (
     GroupedAxesSpec,
+    LoadedVariableData,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
 )
-from zcu_tools.experiment.axes_spec import LoadedVariableData
-from zcu_tools.experiment.run_values import encode_run_values
-
-from migrations.legacy_labber import LegacyAxisSchema, LegacyVariableSchema
+from migrations.run_values import encode_detune
 from zcu_lab.v2.support.mux_coherence import (
     MuxCoherenceResult,
     validate_coherence_result,
 )
 
-_TONE_AXIS = LegacyAxisSchema(name="Tone", unit="", dtype=np.dtype("float64"))
-_DETUNES_LOG = LegacyVariableSchema(
-    variable="actual_detunes",
-    axes=(_TONE_AXIS,),
-    signal_name="Actual detune",
-    signal_unit="Hz",
-    signal_dtype=np.dtype("float64"),
-)
-_CARRIER_LOG = LegacyVariableSchema(
-    variable="source_frequencies",
-    axes=(_TONE_AXIS,),
-    signal_name="Source frequency",
-    signal_unit="Hz",
-    signal_dtype=np.dtype("float64"),
-)
-# Historical disk schema, independent of the current Native and Labber outputs.
+
+def _tone_log(variable: str, label: str) -> LegacyVariableSchema:
+    return LegacyVariableSchema(
+        variable=variable,
+        axes=(LegacyAxisSchema(name="Tone", unit="", dtype=np.dtype("float64")),),
+        signal_name=label,
+        signal_unit="Hz",
+        signal_dtype=np.dtype("float64"),
+    )
+
+
 MUX_COHERENCE_SCHEMA = (
     LegacyVariableSchema(
         variable="signals",
@@ -45,14 +39,14 @@ MUX_COHERENCE_SCHEMA = (
             LegacyAxisSchema(
                 name="Requested delay", unit="s", dtype=np.dtype("float64")
             ),
-            _TONE_AXIS,
+            LegacyAxisSchema(name="Tone", unit="", dtype=np.dtype("float64")),
         ),
         signal_name="Signal",
         signal_unit="a.u.",
         signal_dtype=np.dtype("complex128"),
     ),
-    _DETUNES_LOG,
-    _CARRIER_LOG,
+    _tone_log("actual_detunes", "Actual detune"),
+    _tone_log("source_frequencies", "Source frequency"),
 )
 
 
@@ -74,7 +68,7 @@ def _load_tone_log(
             field_name=schema.variable,
             label=schema.signal_name,
             unit=schema.signal_unit,
-            scale=MHZ_TO_HZ,
+            scale=1e6,
             dtype=np.float64,
         ),
     )
@@ -86,7 +80,7 @@ def _load_tone_log(
 def project_mux_coherence[Cfg: ConfigBase](
     payload: Container, *, spec: GroupedAxesSpec[MuxCoherenceResult, Cfg]
 ) -> Container:
-    """Project a validated historical three-log mux payload using the leaf spec.
+    """Project a validated historical three-log mux payload using its offline schema.
 
     Typed Tone positions must match in original order across the logs. Preserve
     IQ, disk coordinates and the raw Labber group without rewriting them. Carry
@@ -100,8 +94,9 @@ def project_mux_coherence[Cfg: ConfigBase](
     )
     iq = signal_spec.loaded_from_variable(signals, context="signals")
     tone_indices = iq.axes[1]
-    detunes = _load_tone_log(_DETUNES_LOG, payload.vars)
-    carrier = _load_tone_log(_CARRIER_LOG, payload.vars)
+    _, detune_log, carrier_log = MUX_COHERENCE_SCHEMA
+    detunes = _load_tone_log(detune_log, payload.vars)
+    carrier = _load_tone_log(carrier_log, payload.vars)
     for log in (detunes, carrier):
         if not np.array_equal(log.axes[0], tone_indices):
             raise ValueError(
@@ -112,20 +107,10 @@ def project_mux_coherence[Cfg: ConfigBase](
     result = MuxCoherenceResult(tone_indices, iq.axes[0], iq.z, detunes.z)
     validate_coherence_result(result)
     variables = {"signals": signals}
-    run_values = encode_run_values(
-        variables,
-        result=result,
-        declarations=spec.run_values,
-        version=spec.run_values_version,
-    )
+    run_values = encode_detune(variables, spec.run_values, result.actual_detunes)
     return replace(
         payload, vars=variables, docs={**payload.docs, "run_values": run_values}
     )
-
-
-@dataclass(frozen=True)
-class _UnknownDetune:
-    true_activate_detune: None = None
 
 
 def project_unknown_detune[Result, Cfg: ConfigBase](
@@ -134,13 +119,8 @@ def project_unknown_detune[Result, Cfg: ConfigBase](
     """Encode the absent detune for a historical single-qubit coherence log.
 
     payload supplies historical data/Time and the opaque Labber group. The
-    current Echo or Ramsey spec declares a nullable scalar detune, which is
+    historical Echo or Ramsey spec declares a nullable scalar detune, which is
     written as unknown. Preserve all payload data and documents without I/O.
     """
-    run_values = encode_run_values(
-        payload.vars,
-        result=_UnknownDetune(),
-        declarations=spec.run_values,
-        version=spec.run_values_version,
-    )
+    run_values = encode_detune(payload.vars, spec.run_values, None)
     return replace(payload, docs={**payload.docs, "run_values": run_values})

@@ -1,13 +1,12 @@
 """Offline one-tone narrow sweeps: mean-only logs and recorded IQ totals."""
 
 from dataclasses import dataclass
-from typing import Final
 
 import numpy as np
 from numpy.typing import NDArray
-from zcu_tools.datafile import Container, DataVariable, Variable
-from zcu_tools.experiment import (
-    AxesSpec,
+from zcu_tools.datafile import Container, Variable
+
+from migrations.native import (
     GroupedAxesSpec,
     GroupedLoadData,
     LoadedVariableData,
@@ -15,7 +14,6 @@ from zcu_tools.experiment import (
     VariableSpec,
     VariableZSpec,
 )
-
 from zcu_lab.v2.onetone.freq.core import FreqCfg, FreqResult
 
 
@@ -27,15 +25,24 @@ class MeanSpectrum:
     signals: NDArray[np.complex128]
 
 
-# Freeze the historical layout independently of the live experiment's declaration.
-MEAN_SPEC: Final[AxesSpec[MeanSpectrum, FreqCfg]] = AxesSpec(
-    axes=(AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),),
-    z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
+def _restore_mean(data: GroupedLoadData[FreqCfg]) -> MeanSpectrum:
+    saved = data.variable("data")
+    return MeanSpectrum(saved.axes[0], saved.z)
+
+
+MEAN_SPEC = GroupedAxesSpec(
+    variables=(
+        VariableSpec(
+            "data",
+            (VariableAxisSpec("Frequency", "Hz", field_name="freqs", scale=1e6),),
+            VariableZSpec("signals", "Signal", "a.u.", dtype=np.complex128),
+        ),
+    ),
     result_type=MeanSpectrum,
     cfg_type=FreqCfg,
     cfg_schema_version="3.0",
     tag="onetone/freq",
-    data_variable=DataVariable("data"),
+    result_builder=_restore_mean,
 )
 
 

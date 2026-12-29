@@ -80,7 +80,7 @@ from pathlib import Path
 
 from migrations.onetone_mean import MEAN_SPEC
 from zcu_lab.v2.onetone.freq.core import FreqExp, analyze_mean_spectrum
-from zcu_tools.experiment import load_run
+from migrations.native import load_run
 from zcu_tools.plotting.plots import NonPresentingHost, Plots
 
 record, snapshot = load_run(Path("/path/to/old/data.h5"), spec=MEAN_SPEC)

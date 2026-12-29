@@ -5,14 +5,14 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.datafile import DataVariable
-from zcu_tools.experiment import (
+
+from migrations.native import (
     GroupedAxesSpec,
     GroupedLoadData,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
 )
-
 from zcu_lab.v2.twotone.rabi.amp_rabi.core import AmpRabiCfg
 
 

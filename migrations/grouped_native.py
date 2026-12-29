@@ -1,14 +1,14 @@
 """Historical multi-variable scans with their measured coordinate grids."""
 
 import numpy as np
-from zcu_tools.experiment import (
+
+from migrations.native import (
     GroupedAxesSpec,
     GroupedLoadData,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
 )
-
 from zcu_lab.v2.jpa.auto_optimize.core import JPAOptCfg, JPAOptimizeResult
 from zcu_lab.v2.twotone.ro_optimize.power.core import PowerCfg, PowerResult
 from zcu_lab.v2.twotone.time_domain.cpmg.core import CPMG_Cfg, CPMG_Result

@@ -4,17 +4,17 @@ import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import DataVariable
-from zcu_tools.experiment import (
+from zcu_tools.program.v2.read_axes import ProductSums
+
+from migrations.native import (
     GroupedAxesSpec,
     GroupedLoadData,
     LoadedVariableData,
-    RunValueSpec,
     VariableAxisSpec,
     VariableSpec,
     VariableZSpec,
 )
-from zcu_tools.program.v2.read_axes import ProductSums
-
+from migrations.run_values import RunValueSpec
 from zcu_lab.v2.mist.power_dep.single_trace import core as mist_gain_core
 from zcu_lab.v2.mist.power_dep.single_trace.core import PowerDepStats
 from zcu_lab.v2.support.iq_mean import average_without_sums
