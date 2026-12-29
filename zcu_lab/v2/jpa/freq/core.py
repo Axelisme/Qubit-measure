@@ -11,7 +11,6 @@ from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
 from zcu_tools.experiment import (
-    AxesSpec,
     BaseResult,
     DataMeta,
     Experiment,
@@ -113,25 +112,14 @@ class FreqCfg(ConfigBase):
     ]
 
 
-_NATIVE_V3 = AxesSpec(
-    axes=(AxesSpec.Axis("freqs", label="JPA Frequency", unit="Hz", scale=1e6),),
-    z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.float64),
-    result_type=FreqResult,
-    cfg_type=FreqCfg,
-    tag="jpa/freq",
-    cfg_schema_version="3.0",
-)
-
-
 class FreqExp(Experiment[FreqResult, FreqCfg]):
     # jpa_freq stored as Hz on disk -> scale=1e6; signals are SNR (float64)
     RUN_SPEC: ClassVar[RunSpec[FreqResult, FreqCfg]] = RunSpec(
-        tag=_NATIVE_V3.tag,
+        tag="jpa/freq",
         result_type=FreqResult,
         cfg_type=FreqCfg,
-        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        cfg_schema_version="3.0",
         labber_variables=("data",),
-        native_v3=_NATIVE_V3,
     )
 
     def run(self, cfg: FreqCfg, *, context: RunContext) -> FreqResult:

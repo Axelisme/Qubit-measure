@@ -12,7 +12,6 @@ from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.analysis.fitting import fitlor
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
-    AxesSpec,
     BaseResult,
     DataMeta,
     Experiment,
@@ -100,17 +99,6 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         cfg_type=FreqCfg,
         cfg_schema_version="3.0",
         labber_variables=("data",),
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-                AxesSpec.Axis("lengths", label="Wait Time", unit="s", scale=1e-6),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-            result_type=FreqResult,
-            cfg_type=FreqCfg,
-            cfg_schema_version="3.0",
-            tag="fastflux/distortion/freq",
-        ),
     )
 
     def run(self, config: FreqCfg, *, context: RunContext) -> FreqResult:

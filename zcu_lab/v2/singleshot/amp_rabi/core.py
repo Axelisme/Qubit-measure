@@ -22,7 +22,7 @@ from zcu_tools.analysis.fitting.singleshot_rabi import (
 from zcu_tools.analysis.shot_uncertainty import class_probability_covariance
 from zcu_tools.analysis.singleshot import classify_rabi_iq, classify_result
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_shots
@@ -361,19 +361,6 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
         result_type=AmpRabiResult,
         cfg_type=AmpRabiCfg,
         cfg_schema_version="3.0",
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis(
-                    "shot_indices", label="Shot Index", unit="None", dtype=np.int64
-                ),
-                AxesSpec.Axis("gains", label="Gain", unit="a.u.", dtype=np.float64),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
-            result_type=AmpRabiResult,
-            cfg_type=AmpRabiCfg,
-            cfg_schema_version="3.0",
-            tag="singleshot/amp_rabi",
-        ),
         labber_builder=raw_iq_labber_variables,
     )
 

@@ -12,7 +12,6 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 from scipy.ndimage import gaussian_filter1d
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
-    AxesSpec,
     BaseResult,
     DataMeta,
     Experiment,
@@ -96,14 +95,6 @@ class LookbackExp(Experiment[LookbackResult, LookbackCfg]):
         cfg_type=LookbackCfg,
         tag="lookback",
         cfg_schema_version="4.0",
-        native_v3=AxesSpec(
-            axes=(AxesSpec.Axis("times", label="Time", unit="s", scale=1e-6),),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-            result_type=LookbackResult,
-            cfg_type=LookbackCfg,
-            cfg_schema_version="4.0",
-            tag="lookback",
-        ),
     )
 
     def run(self, config: LookbackCfg, *, context: RunContext) -> LookbackResult:

@@ -12,7 +12,6 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
-    AxesSpec,
     BaseResult,
     DataMeta,
     Experiment,
@@ -183,17 +182,6 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
         cfg_type=FreqGainCfg,
         cfg_schema_version="3.0",
         labber_builder=_labber_scores,
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("gains", label="Gain", unit="a.u."),
-                AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-            ),
-            z=AxesSpec.Z("saved_scores", label="Signal", unit="a.u.", dtype=np.float64),
-            result_type=FreqGainResult,
-            cfg_type=FreqGainCfg,
-            cfg_schema_version="3.0",
-            tag="twotone/ge/ro_optimize/freq_gain",
-        ),
     )
 
     def run(

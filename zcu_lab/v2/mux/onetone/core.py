@@ -15,7 +15,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.fitting import HangerModel, TransmissionModel
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import Axis, Variable
-from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import (
@@ -323,17 +323,6 @@ class MuxOnetoneExp(Experiment[MuxOnetoneResult, MuxOnetoneCfg]):
         cfg_type=MuxOnetoneCfg,
         cfg_schema_version="4.0",
         labber_builder=_labber_spectra,
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("tone_indices", label="Tone", unit="", dtype=np.int64),
-                AxesSpec.Axis("dfs", label="Frequency offset", unit="Hz", scale=1e6),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-            result_type=MuxOnetoneResult,
-            cfg_type=MuxOnetoneCfg,
-            cfg_schema_version="4.0",
-            tag="mux/onetone",
-        ),
     )
 
     Options = MuxOnetoneAnalyzeOptions

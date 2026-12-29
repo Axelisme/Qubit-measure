@@ -10,7 +10,7 @@ from numpy.typing import NDArray
 from scipy.ndimage import gaussian_filter1d
 from zcu_tools.analysis.fitting import fit_decay
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -125,17 +125,6 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
         cfg_type=T1Cfg,
         cfg_schema_version="3.0",
         labber_variables=("data",),
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("lengths", label="Time", unit="s", scale=1e-6),
-                AxesSpec.Axis("gains", label="Flux Pulse Gain", unit="a.u."),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-            result_type=T1Result,
-            cfg_type=T1Cfg,
-            cfg_schema_version="3.0",
-            tag="fastflux/t1",
-        ),
     )
 
     def run(self, config: T1Cfg, *, context: RunContext) -> T1Result:

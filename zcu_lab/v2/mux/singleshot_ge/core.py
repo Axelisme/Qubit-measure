@@ -45,7 +45,6 @@ from zcu_tools.analysis.singleshot import (
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import Variable, variable_from_array
 from zcu_tools.experiment import (
-    AxesSpec,
     BaseResult,
     DataMeta,
     Experiment,
@@ -625,20 +624,6 @@ class MuxGEExp(Experiment[MuxGEResult, MuxGECfg]):
         cfg_type=MuxGECfg,
         cfg_schema_version="4.0",
         labber_builder=_labber_ge,
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis(
-                    "shot_indices", label="Shot Index", unit="", dtype=np.int64
-                ),
-                AxesSpec.Axis(values=(0, 1), label="Probe On", unit="", dtype=np.int64),
-                AxesSpec.Axis("tone_indices", label="Tone", unit="", dtype=np.int64),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
-            result_type=MuxGEResult,
-            cfg_type=MuxGECfg,
-            cfg_schema_version="4.0",
-            tag="mux/singleshot/ge",
-        ),
     )
 
     Options: ClassVar[type[MuxGEAnalyzeOptions]] = MuxGEAnalyzeOptions

@@ -11,7 +11,6 @@ from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
 from zcu_tools.experiment import (
-    AxesSpec,
     BaseResult,
     DataMeta,
     Experiment,
@@ -113,25 +112,14 @@ class PowerCfg(ConfigBase):
     ]
 
 
-_NATIVE_V3 = AxesSpec(
-    axes=(AxesSpec.Axis("powers", label="JPA Power", unit="dBm"),),
-    z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.float64),
-    result_type=PowerResult,
-    cfg_type=PowerCfg,
-    tag="jpa/power",
-    cfg_schema_version="3.0",
-)
-
-
 class PowerExp(Experiment[PowerResult, PowerCfg]):
     # powers stored in dBm on disk -> scale=IDENTITY (1.0); signals are real -> ZSpec dtype float64
     RUN_SPEC: ClassVar[RunSpec[PowerResult, PowerCfg]] = RunSpec(
-        tag=_NATIVE_V3.tag,
+        tag="jpa/power",
         result_type=PowerResult,
         cfg_type=PowerCfg,
-        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        cfg_schema_version="3.0",
         labber_variables=("data",),
-        native_v3=_NATIVE_V3,
     )
 
     def run(self, cfg: PowerCfg, *, context: RunContext) -> PowerResult:

@@ -13,7 +13,7 @@ from numpy.typing import NDArray
 from pydantic import AfterValidator
 from zcu_tools.analysis.fitting import HangerModel, TransmissionModel
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire
@@ -272,17 +272,6 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
         cfg_type=PowerDepCfg,
         tag="onetone/power_dep",
         cfg_schema_version="3.0",
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-                AxesSpec.Axis("gains", label="Power", unit="a.u."),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-            result_type=PowerDepResult,
-            cfg_type=PowerDepCfg,
-            cfg_schema_version="3.0",
-            tag="onetone/power_dep",
-        ),
     )
 
     def run(self, config: PowerDepCfg, *, context: RunContext) -> PowerDepResult:

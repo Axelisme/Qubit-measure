@@ -11,7 +11,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 from qick.asm_v2 import QickSweep1D
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import variable_from_array
-from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -167,31 +167,6 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
         labber_builder=lambda result: {
             "data": variable_from_array(result.save(), "Signal")
         },
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis(
-                    "freqs",
-                    label="Cavity Frequency",
-                    unit="Hz",
-                    scale=1e6,
-                    dtype=np.float64,
-                ),
-                AxesSpec.Axis(
-                    "gains", label="Cavity drive Gain", unit="a.u.", dtype=np.float64
-                ),
-                AxesSpec.Axis(
-                    values=(0.0, 90.0, 180.0, 270.0),
-                    label="Pi2 Phase",
-                    unit="deg",
-                    dtype=np.float64,
-                ),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
-            result_type=FreqGainResult,
-            cfg_type=FreqGainCfg,
-            cfg_schema_version="3.0",
-            tag="twotone/reset/bath/freq_gain",
-        ),
     )
 
     def run(

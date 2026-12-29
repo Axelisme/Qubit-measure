@@ -11,7 +11,7 @@ from matplotlib.image import NonUniformImage
 from matplotlib.ticker import MaxNLocator, ScalarFormatter
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -136,17 +136,6 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         cfg_type=PowerCfg,
         cfg_schema_version="3.0",
         labber_variables=("data",),
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-                AxesSpec.Axis("gains", label="Power", unit="a.u."),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-            result_type=PowerResult,
-            cfg_type=PowerCfg,
-            cfg_schema_version="3.0",
-            tag="twotone/power_dep",
-        ),
     )
 
     def run(

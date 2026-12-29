@@ -12,7 +12,6 @@ from zcu_tools.analysis.fitting.base import lorfunc
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import variable_from_array
 from zcu_tools.experiment import (
-    AxesSpec,
     BaseResult,
     DataMeta,
     Experiment,
@@ -137,14 +136,6 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
         labber_builder=lambda result: {
             "data": variable_from_array(result.save(), "Signal")
         },
-        native_v3=AxesSpec(
-            axes=(AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
-            result_type=FreqResult,
-            cfg_type=FreqCfg,
-            cfg_schema_version="3.0",
-            tag="twotone/reset/single_tone/freq",
-        ),
     )
 
     def run(self, cfg: FreqCfg, *, context: RunContext) -> FreqResult:

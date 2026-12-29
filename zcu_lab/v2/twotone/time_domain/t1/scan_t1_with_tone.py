@@ -16,7 +16,7 @@ from zcu_tools.analysis.fitting import (
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import Axis, Variable
-from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -104,17 +104,6 @@ class ScanT1WithToneExp(Experiment[ScanT1WithToneResult, ScanT1WithToneCfg]):
         cfg_schema_version="4.0",
         tag="twotone/ge/t1_with_tone_sweep",
         labber_builder=_labber_scan,
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("times", label="Time", unit="s", scale=1e-6),
-                AxesSpec.Axis("values", label="Readout Gain", unit="a.u."),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-            result_type=ScanT1WithToneResult,
-            cfg_type=ScanT1WithToneCfg,
-            cfg_schema_version="4.0",
-            tag="twotone/ge/t1_with_tone_sweep",
-        ),
     )
 
     def run(

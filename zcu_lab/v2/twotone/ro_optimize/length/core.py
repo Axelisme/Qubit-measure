@@ -13,7 +13,7 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.failure import AnalysisFailed
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import Axis, Variable
-from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
@@ -160,16 +160,6 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         cfg_type=LengthCfg,
         cfg_schema_version="3.1",
         labber_builder=_labber_scores,
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("lengths", label="Readout Length", unit="s", scale=1e-6),
-            ),
-            z=AxesSpec.Z("saved_scores", label="Signal", unit="a.u.", dtype=np.float64),
-            result_type=LengthResult,
-            cfg_type=LengthCfg,
-            cfg_schema_version="3.1",
-            tag="twotone/ge/ro_optimize/length",
-        ),
     )
 
     def run(

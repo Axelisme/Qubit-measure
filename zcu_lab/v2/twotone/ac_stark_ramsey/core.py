@@ -12,7 +12,7 @@ from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -164,17 +164,6 @@ class AcStarkRamseyExp(Experiment[AcStarkRamseyResult, AcStarkRamseyCfg]):
         cfg_type=AcStarkRamseyCfg,
         cfg_schema_version="4.0",
         labber_variables=("data",),
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("lengths", label="Time", unit="s", scale=1e-6),
-                AxesSpec.Axis("gains", label="Stark Pulse Gain", unit="a.u."),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-            result_type=AcStarkRamseyResult,
-            cfg_type=AcStarkRamseyCfg,
-            cfg_schema_version="4.0",
-            tag="twotone/ge/ac_stark_ramsey",
-        ),
     )
 
     def run(

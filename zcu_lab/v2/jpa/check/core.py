@@ -11,7 +11,6 @@ from matplotlib.lines import Line2D
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
 from zcu_tools.experiment import (
-    AxesSpec,
     BaseResult,
     DataMeta,
     Experiment,
@@ -104,30 +103,16 @@ class CheckCfg(ConfigBase):
     ]
 
 
-_NATIVE_V3 = AxesSpec(
-    axes=(
-        AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-        AxesSpec.Axis("outputs", label="JPA Output", unit="a.u.", dtype=np.int_),
-    ),
-    z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-    result_type=CheckResult,
-    cfg_type=CheckCfg,
-    tag="jpa/check",
-    cfg_schema_version="3.0",
-)
-
-
 class CheckExp(Experiment[CheckResult, CheckCfg]):
     OUTPUT_MAP: ClassVar[dict[int, Literal["off", "on"]]] = {0: "off", 1: "on"}
 
     # freqs stored as Hz on disk -> scale=1e6; outputs are int JPA labels.
     RUN_SPEC: ClassVar[RunSpec[CheckResult, CheckCfg]] = RunSpec(
-        tag=_NATIVE_V3.tag,
+        tag="jpa/check",
         result_type=CheckResult,
         cfg_type=CheckCfg,
-        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        cfg_schema_version="3.0",
         labber_variables=("data",),
-        native_v3=_NATIVE_V3,
     )
 
     def run(self, cfg: CheckCfg, *, context: RunContext) -> CheckResult:

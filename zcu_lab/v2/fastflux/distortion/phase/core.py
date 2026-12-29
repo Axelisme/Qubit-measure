@@ -8,7 +8,7 @@ import numpy as np
 from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -131,17 +131,6 @@ class PhaseExp(Experiment[PhaseResult, PhaseCfg]):
         cfg_type=PhaseCfg,
         cfg_schema_version="3.0",
         labber_variables=("data",),
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("phases", label="Phase", unit="deg"),
-                AxesSpec.Axis("lengths", label="Wait Time", unit="s", scale=1e-6),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-            result_type=PhaseResult,
-            cfg_type=PhaseCfg,
-            cfg_schema_version="3.0",
-            tag="fastflux/distortion/phase",
-        ),
     )
 
     def run(self, config: PhaseCfg, *, context: RunContext) -> PhaseResult:

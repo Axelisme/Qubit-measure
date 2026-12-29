@@ -11,7 +11,6 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.singleshot import classify_result
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
-from zcu_tools.experiment.axes_spec import AxesSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_shots
@@ -87,25 +86,14 @@ class CheckCfg(ConfigBase):
     ]
 
 
-_NATIVE_V3 = AxesSpec(
-    axes=(AxesSpec.Axis("shots", label="shot", unit="point", dtype=np.int64),),
-    z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
-    result_type=CheckResult,
-    cfg_type=CheckCfg,
-    cfg_schema_version="4.0",
-    tag="singleshot/check",
-)
-
-
 class CheckExp(Experiment[CheckResult, CheckCfg]):
     Options: ClassVar[type[CheckAnalyzeOptions]] = CheckAnalyzeOptions
 
     RUN_SPEC: ClassVar[RunSpec[CheckResult, CheckCfg]] = RunSpec(
-        tag=_NATIVE_V3.tag,
+        tag="singleshot/check",
         result_type=CheckResult,
         cfg_type=CheckCfg,
-        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
-        native_v3=_NATIVE_V3,
+        cfg_schema_version="4.0",
         labber_builder=raw_iq_labber_variables,
     )
 

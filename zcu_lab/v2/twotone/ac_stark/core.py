@@ -13,7 +13,6 @@ from pydantic import Field
 from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
-    AxesSpec,
     BaseResult,
     DataMeta,
     Experiment,
@@ -174,17 +173,6 @@ class AcStarkExp(Experiment[AcStarkResult, AcStarkCfg]):
         cfg_type=AcStarkCfg,
         cfg_schema_version="4.0",
         labber_variables=("data",),
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-                AxesSpec.Axis("gains", label="Stark Pulse Gain", unit="a.u."),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-            result_type=AcStarkResult,
-            cfg_type=AcStarkCfg,
-            cfg_schema_version="4.0",
-            tag="twotone/ge/ac_stark",
-        ),
     )
 
     def run(

@@ -10,7 +10,6 @@ from matplotlib.ticker import MaxNLocator
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
-    AxesSpec,
     BaseResult,
     DataMeta,
     Experiment,
@@ -139,17 +138,6 @@ class DriveFreqExp(Experiment[DriveFreqResult, DriveFreqCfg]):
         cfg_type=DriveFreqCfg,
         tag="mist/",
         cfg_schema_version="3.0",
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("gains", label="Pulse gain", unit="a.u."),
-                AxesSpec.Axis("freqs", label="Pulse frequency", unit="Hz", scale=1e6),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-            result_type=DriveFreqResult,
-            cfg_type=DriveFreqCfg,
-            cfg_schema_version="3.0",
-            tag="mist/",
-        ),
     )
 
     def run(

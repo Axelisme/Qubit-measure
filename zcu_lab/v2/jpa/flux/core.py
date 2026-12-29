@@ -12,7 +12,6 @@ from pydantic import Field
 from scipy.ndimage import gaussian_filter1d
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
 from zcu_tools.experiment import (
-    AxesSpec,
     BaseResult,
     DataMeta,
     Experiment,
@@ -138,25 +137,14 @@ class FluxCfg(ConfigBase):
     ]
 
 
-_NATIVE_V3 = AxesSpec(
-    axes=(AxesSpec.Axis("fluxes", label="JPA Flux value", unit="a.u."),),
-    z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.float64),
-    result_type=FluxResult,
-    cfg_type=FluxCfg,
-    tag="jpa/flux",
-    cfg_schema_version="3.0",
-)
-
-
 class FluxExp(Experiment[FluxResult, FluxCfg]):
     # jpa_flux stored as-is (a.u.) on disk -> scale=IDENTITY; signals are float64
     RUN_SPEC: ClassVar[RunSpec[FluxResult, FluxCfg]] = RunSpec(
-        tag=_NATIVE_V3.tag,
+        tag="jpa/flux",
         result_type=FluxResult,
         cfg_type=FluxCfg,
-        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
+        cfg_schema_version="3.0",
         labber_variables=("data",),
-        native_v3=_NATIVE_V3,
     )
 
     def run(self, cfg: FluxCfg, *, context: RunContext) -> FluxResult:

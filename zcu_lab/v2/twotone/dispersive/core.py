@@ -20,7 +20,7 @@ from zcu_tools.analysis.fitting.resonance import (
 )
 from zcu_tools.analysis.fitting.resonance.base import remove_background
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, BaseResult, DataMeta, Experiment, RunSpec
+from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -177,22 +177,6 @@ class DispersiveExp(Experiment[DispersiveResult, DispersiveCfg]):
         cfg_type=DispersiveCfg,
         cfg_schema_version="3.0",
         labber_variables=("data",),
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-                AxesSpec.Axis(
-                    values=_PREPARATION_STATES,
-                    label="Amplitude",
-                    unit="None",
-                    dtype=np.int64,
-                ),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-            result_type=DispersiveResult,
-            cfg_type=DispersiveCfg,
-            cfg_schema_version="3.0",
-            tag="twotone/ge/dispersive",
-        ),
     )
 
     def run(

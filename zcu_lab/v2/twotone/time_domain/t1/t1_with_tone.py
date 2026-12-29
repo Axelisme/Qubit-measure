@@ -15,7 +15,7 @@ from zcu_tools.analysis.fitting import (
     fit_dual_decay,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.experiment import AxesSpec, Experiment, RunSpec, config
+from zcu_tools.experiment import Experiment, RunSpec, config
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import run_acquire
@@ -83,14 +83,6 @@ class T1WithToneExp(Experiment[T1Result, T1WithToneCfg]):
         cfg_schema_version="3.0",
         tag="twotone/ge/t1_with_tone",
         labber_builder=trace_labber,
-        native_v3=AxesSpec(
-            axes=(AxesSpec.Axis("times", label="Time", unit="s", scale=1e-6),),
-            z=AxesSpec.Z("average", label="Signal", unit="a.u."),
-            result_type=T1Result,
-            cfg_type=T1WithToneCfg,
-            cfg_schema_version="3.0",
-            tag="twotone/ge/t1_with_tone",
-        ),
     )
 
     def run(self, cfg: T1WithToneCfg, *, context: RunContext) -> T1Result:

@@ -11,7 +11,6 @@ from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
 from zcu_tools.experiment import (
-    AxesSpec,
     BaseResult,
     DataMeta,
     Experiment,
@@ -177,17 +176,6 @@ class FluxDepExp(Experiment[FluxDepResult, FluxDepCfg]):
         cfg_type=FluxDepCfg,
         tag="mist/flux_dep",
         cfg_schema_version="3.0",
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("gains", label="Power", unit="a.u."),
-                AxesSpec.Axis("values", label="Flux value", unit="a.u."),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-            result_type=FluxDepResult,
-            cfg_type=FluxDepCfg,
-            tag="mist/flux_dep",
-            cfg_schema_version="3.0",
-        ),
     )
 
     def run(

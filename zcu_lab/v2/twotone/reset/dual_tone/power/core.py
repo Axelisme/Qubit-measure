@@ -11,7 +11,6 @@ from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import variable_from_array
 from zcu_tools.experiment import (
-    AxesSpec,
     BaseResult,
     DataMeta,
     Experiment,
@@ -161,17 +160,6 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         labber_builder=lambda result: {
             "data": variable_from_array(result.save(), "Signal")
         },
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("gains2", label="Power2", unit="a.u."),  # inner
-                AxesSpec.Axis("gains1", label="Power1", unit="a.u."),  # outer
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-            result_type=PowerResult,
-            cfg_type=PowerCfg,
-            cfg_schema_version="3.0",
-            tag="twotone/reset/dual_tone/power",
-        ),
     )
 
     def run(self, cfg: PowerCfg, *, context: RunContext) -> PowerResult:

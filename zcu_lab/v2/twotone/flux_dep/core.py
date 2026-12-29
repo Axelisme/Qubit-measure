@@ -11,7 +11,6 @@ from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.cfg_model import ConfigBase, DeviceName, FieldMeta
 from zcu_tools.experiment import (
-    AxesSpec,
     BaseResult,
     DataMeta,
     Experiment,
@@ -144,17 +143,6 @@ class FreqFluxExp(Experiment[FreqFluxResult, FreqFluxCfg]):
         cfg_type=FreqFluxCfg,
         cfg_schema_version="3.1",
         labber_variables=("data",),
-        native_v3=AxesSpec(
-            axes=(
-                AxesSpec.Axis("freqs", label="Frequency", unit="Hz", scale=1e6),
-                AxesSpec.Axis("values", label="Flux device value", unit="a.u."),
-            ),
-            z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-            result_type=FreqFluxResult,
-            cfg_type=FreqFluxCfg,
-            tag="twotone/flux_dep/freq",
-            cfg_schema_version="3.1",
-        ),
     )
 
     def run(

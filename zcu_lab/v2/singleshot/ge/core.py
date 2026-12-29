@@ -25,7 +25,6 @@ from zcu_tools.cfg_model import (
     LinearClassifier,
 )
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunRecord, RunSpec
-from zcu_tools.experiment.axes_spec import AxesSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.utils.single_shot.ge import (
     GEFit,
@@ -289,31 +288,15 @@ class GE_Cfg(ConfigBase):
     ]
 
 
-_NATIVE_V3 = AxesSpec(
-    axes=(
-        AxesSpec.Axis("shot_indices", label="Shot Index", unit="None", dtype=np.int64),
-        AxesSpec.Axis(
-            values=_PREPARED_STATES, label="Prepared State", unit="None", dtype=np.int64
-        ),
-    ),
-    z=AxesSpec.Z("signals", label="Signal", unit="a.u.", dtype=np.complex128),
-    result_type=GE_Result,
-    cfg_type=GE_Cfg,
-    cfg_schema_version="4.0",
-    tag="singleshot/ge",
-)
-
-
 class GE_Exp(Experiment[GE_Result, GE_Cfg]):
     Options: ClassVar[type[GEAnalyzeOptions]] = GEAnalyzeOptions
     PostOptions: ClassVar[type[GEPostAnalyzeOptions]] = GEPostAnalyzeOptions
 
     RUN_SPEC: ClassVar[RunSpec[GE_Result, GE_Cfg]] = RunSpec(
-        tag=_NATIVE_V3.tag,
+        tag="singleshot/ge",
         result_type=GE_Result,
         cfg_type=GE_Cfg,
-        cfg_schema_version=_NATIVE_V3.cfg_schema_version,
-        native_v3=_NATIVE_V3,
+        cfg_schema_version="4.0",
         labber_builder=raw_iq_labber_variables,
     )
 
