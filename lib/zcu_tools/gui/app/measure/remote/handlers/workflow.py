@@ -6,11 +6,11 @@ from base64 import b64encode
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict
+from functools import partial
 from typing import TYPE_CHECKING, TypedDict
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 
-from zcu_tools.experiment.metadata import validate_workflow_run_id
 from zcu_tools.experiment.workflows import (
     Actor,
     InvalidRunState,
@@ -28,6 +28,7 @@ from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 from ..form_errors import recipe_form_errors
 from ..form_observation import FormObservation, form_observation
 from ..workflow_types import project_record, project_status
+from ._common import follow_workflow
 from ._draft_ops import decode_draft_ops
 from ._wire_values import cancel_scope_arguments
 
@@ -154,20 +155,22 @@ def h_workflow_status(
 def h_workflow_start(
     adapter: RemoteControlAdapter, params: Mapping[str, object]
 ) -> Mapping[str, object]:
-    """Run params.tab_id's current drafts as params.run_id; return pending operation_id.
+    """Run params.tab_id's current drafts; return its new run_id and pending operation_id.
 
-    Reject run_id outside [0-9a-f]{32} as invalid_params before entering the owner.
+    The Plan is shown before the run starts, once only the hardware gate can refuse;
+    a view failure starts nothing. Earlier refusals leave the view alone.
     """
-    tab_id, run_id = str(params["tab_id"]), str(params["run_id"])
-    try:
-        validate_workflow_run_id(run_id)
-    except ValueError as exc:
-        raise RemoteError(ErrorCode.INVALID_PARAMS, str(exc)) from exc
+    tab_id = str(params["tab_id"])
     control = adapter.workflow_control
     _tab(control, tab_id)
     with _workflow_errors():
-        operation = _valid(control.start(tab_id, run_id))
-    return {"tab_id": tab_id, "run_id": run_id, "operation_id": operation}
+        show_plan = partial(follow_workflow, adapter, tab_id, "plan")
+        operation = _valid(control.start(tab_id, before_submit=show_plan))
+    return {
+        "tab_id": tab_id,
+        "run_id": _tab(control, tab_id).run_id,
+        "operation_id": operation,
+    }
 
 
 class WorkflowForms(TypedDict):
@@ -178,11 +181,13 @@ class WorkflowForms(TypedDict):
 
 
 def _replace_sources(
-    control: WorkflowControlFacet, tab_id: str, replace: Callable[[str], None]
+    adapter: RemoteControlAdapter, tab_id: str, replace: Callable[[str], None]
 ) -> WorkflowForms:
+    control = adapter.workflow_control
     _tab(control, tab_id)
     with _workflow_errors():
         replace(tab_id)
+    follow_workflow(adapter, tab_id, "plan")
     env = control.form_env(tab_id, "plan")
     plan = control.form_state(tab_id, "plan")
     tunables = control.form_state(tab_id, "tunables")
@@ -198,9 +203,10 @@ def h_workflow_refresh_sources(
     """Do params.tab_id's Refresh: read devices, recapture sources, keep both drafts.
 
     A busy workflow is invalid_run_state; device refusals keep their own reason.
+    Success shows the Plan.
     """
-    control = adapter.workflow_control
-    return _replace_sources(control, str(params["tab_id"]), control.prepare_forms)
+    replace = adapter.workflow_control.prepare_forms
+    return _replace_sources(adapter, str(params["tab_id"]), replace)
 
 
 def h_workflow_reset_cfg(
@@ -209,9 +215,10 @@ def h_workflow_reset_cfg(
     """Do params.tab_id's Defaults: read devices, recapture, rebuild both drafts.
 
     Refusals match h_workflow_refresh_sources and leave both drafts unchanged.
+    Success shows the Plan.
     """
-    control = adapter.workflow_control
-    return _replace_sources(control, str(params["tab_id"]), control.reset_forms)
+    replace = adapter.workflow_control.reset_forms
+    return _replace_sources(adapter, str(params["tab_id"]), replace)
 
 
 def h_workflow_tunables(
@@ -220,16 +227,17 @@ def h_workflow_tunables(
     """Apply params.batch logical ops and return native revision/values or form_errors.
 
     An empty batch submits the run's current tunables draft unchanged. A refused
-    op keeps the ops before it in that draft and submits nothing.
+    op keeps the ops before it in that draft and submits nothing. The Tunables are
+    shown first, for any batch.
     """
     run_id = str(params["run_id"])
+    control = adapter.workflow_control
     with _workflow_errors():
-        tab = _run(adapter.workflow_control, run_id)
-        snapshot = _valid(
-            adapter.workflow_control.apply_tunables(
-                run_id, decode_draft_ops(params["batch"]), actor=Actor("agent", "rpc")
-            )
-        )
+        tab = _run(control, run_id)
+        ops = decode_draft_ops(params["batch"])
+        follow_workflow(adapter, tab.tab_id, "tunables")
+        applied = control.apply_tunables(run_id, ops, actor=Actor("agent", "rpc"))
+        snapshot = _valid(applied)
     return {
         "tab_id": tab.tab_id,
         "run_id": run_id,

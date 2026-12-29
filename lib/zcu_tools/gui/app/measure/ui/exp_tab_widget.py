@@ -65,6 +65,7 @@ from .experiment_ledger import (
     primary_action_button,
 )
 from .guide_view import GuideView
+from .run_admission import blocked_reason, config_notice
 from .tab_defaults import DEFAULTS_MESSAGE, DEFAULTS_TITLE
 
 logger = logging.getLogger(__name__)
@@ -1080,25 +1081,15 @@ class ExpTabWidget(QWidget):
         """
         errors = None if self._editor is None else self._editor.errors()
         count = errors.count if errors is not None else 0
-        noun = "field" if count == 1 else "fields"
-        self._run_cfg_notice.setText(f"Config invalid: {count} {noun}" if count else "")
+        self._run_cfg_notice.setText(config_notice(count))
         self._run_cfg_notice.setVisible(count > 0)
         decision = self._ctrl.admit(self.tab_id, TabAction.RUN)
-        repair_hint = "See the configuration form for errors"
-        if not decision.allowed:
-            reason = (
-                repair_hint
-                if decision.reason == "not_valid" and count
-                else decision.message
-            )
-        elif count:
-            reason = repair_hint
-        elif state.startup_active:
-            reason = "Startup script is running"
-        elif state.global_run_active:
-            reason = "Another tab is running"
-        else:
-            reason = ""
+        reason = blocked_reason(
+            decision,
+            count,
+            startup_active=state.startup_active,
+            run_active=state.global_run_active or self._ctrl.has_active_run_lease(),
+        )
         self.run_btn.setEnabled(writable and decision.allowed and not reason)
         self.run_btn.setToolTip(reason)
 

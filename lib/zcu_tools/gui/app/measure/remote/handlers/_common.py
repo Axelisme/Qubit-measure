@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Literal
 
 from zcu_tools.gui.app.measure.services import TabAction
+from zcu_tools.gui.app.measure.services.workflow_tab import FormKind
 from zcu_tools.gui.remote.errors import ErrorCode, RemoteError
 
 if TYPE_CHECKING:
@@ -38,11 +39,21 @@ def require_tab_admission(
 def follow_tab(
     adapter: RemoteControlAdapter,
     tab_id: str,
-    pane: Literal["run", "analysis", "post_analysis", "data"],
+    pane: Literal["run", "analysis", "post_analysis", "data"] | None,
 ) -> None:
-    """Select the command's view before mutation; headless has no view to follow."""
+    """Show the command's tab and pane; headless has no view to follow.
+
+    Call before a mutation, so that a view failure prevents it. None keeps the
+    tab's current pane, for a tab the command just opened.
+    """
     if adapter.render_view is not None:
         adapter.render_view.select_tab_pane(tab_id, pane)
+
+
+def follow_workflow(adapter: RemoteControlAdapter, tab_id: str, form: FormKind) -> None:
+    """Show the workflow draft a command just used; headless has no view to follow."""
+    if adapter.render_view is not None:
+        adapter.render_view.select_workflow_form(tab_id, form)
 
 
 def render_view(adapter: RemoteControlAdapter) -> RenderView:

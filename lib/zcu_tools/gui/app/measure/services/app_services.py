@@ -17,6 +17,7 @@ from zcu_tools.gui.app.measure.startup_context import (
     StartupSetup,
     StartupSoc,
     StartupTabs,
+    StartupWorkflows,
 )
 from zcu_tools.gui.form import FormEnv
 from zcu_tools.gui.session.adapters.qt_background import BackgroundRunner
@@ -269,12 +270,14 @@ def build_app_services(  # noqa: PLR0913
     )
     startup = StartupService(runner, bus, state)
     calls = OwnerCalls(owner_scheduler, bus)
+    workflow = WorkflowControlFacet(state, session)
     startup_context = StartupContext(
         soc=StartupSoc(calls, session.soc_connection, handles),
         devices=StartupDevices(calls, device, handles),
         setup=StartupSetup(calls, session.entry_control),
         context=StartupParameters(calls, session.context_control),
         tabs=StartupTabs(calls, tab_control),
+        workflows=StartupWorkflows(calls, workflow),
         calls=calls,
         register_close=startup.on_close,
         report_progress=startup.progress,
@@ -286,7 +289,7 @@ def build_app_services(  # noqa: PLR0913
             Path(project_root), background, owner_scheduler
         ),
         session=session,
-        workflow=WorkflowControlFacet(state, session),
+        workflow=workflow,
         startup=startup,
         startup_context=startup_context,
         experiment_access=access,

@@ -22,7 +22,6 @@ from zcu_tools.gui.form import FormEnv, FormModel, FormPath, InputConverter, Opt
 from zcu_tools.gui.form_adapter import ModuleInputField
 from zcu_tools.gui.remote.errors import RemoteError
 from zcu_tools.gui.remote.rpc_endpoint import ClientLink
-from zcu_tools.mcp.measure.session import GuiRpcError
 from zcu_tools.resources.entry import ResultEntry
 from zcu_tools.simulators.environment import white_noise
 
@@ -37,8 +36,6 @@ from tests.program._profiles import load_soccfg
 from tests.resources.entry.fakes import register_fakes, registry_state, restore_registry
 
 from ._form_rpc import FormRpc, ImmediateScheduler
-
-RUN_ID = "21ed5156dc9b441a8b5cda3cf26633f7"
 
 
 class Values(FormModel):
@@ -208,7 +205,7 @@ def test_running_workflow_blocks_replacing_any_workflow_drafts(workflow_rpc, met
     tab, idle = (
         result(rpc, "workflow.open", name="asking")["tab_id"] for _ in range(2)
     )
-    result(rpc, "workflow.start", tab_id=tab, run_id=RUN_ID)
+    result(rpc, "workflow.start", tab_id=tab)
     for refused, reason in ((tab, "invalid_run_state"), (idle, "device_busy")):
         target = {"kind": "workflow", "tab_id": refused, "form": "tunables"}
         result(rpc, "draft.edit", target=target, ops=[{"path": ["value"], "value": 7}])
@@ -269,10 +266,11 @@ def test_live_workflow_blocks_shutdown_and_cancels_by_generic_handle(workflow_rp
     controller, rpc = workflow_rpc
     controller.workflow_control().configure((AskAuthor().attachment(),))
     tab = result(rpc, "workflow.open", name="asking")["tab_id"]
-    token = result(rpc, "workflow.start", tab_id=tab, run_id=RUN_ID)["operation_id"]
+    started = result(rpc, "workflow.start", tab_id=tab)
+    token, run_id = started["operation_id"], started["run_id"]
     # The author waits at Ask until answered or stopped; it cannot finish on its own.
     qt_until(
-        lambda: controller.workflow_control().pending_question(RUN_ID) is not None,
+        lambda: controller.workflow_control().pending_question(run_id) is not None,
         label="workflow reaches the pending question",
     )
     assert controller.active_operation_count() == 1
@@ -319,13 +317,14 @@ def test_mcp_status_question_envelope_and_answer_share_native_operation(
     client = make_client(tmp_path, respond)
     try:
         tab = client.call("workflow_open", {"name": "asking"})["tab_id"]
-        started = client.call("workflow_start", {"tab_id": tab, "run_id": RUN_ID})
+        started = client.call("workflow_start", {"tab_id": tab})
+        run_id = started["run_id"]
         # Pending Ask is read-only status, not a terminal owner notification.
         qt_until(
-            lambda: controller.workflow_control().pending_question(RUN_ID) is not None,
+            lambda: controller.workflow_control().pending_question(run_id) is not None,
             label="MCP pending Ask",
         )
-        status = client.call("workflow_status", {"run_id": RUN_ID})
+        status = client.call("workflow_status", {"run_id": run_id})
         question = status.get("pending_question")
         assert question is not None, "Status must expose the native question envelope"
         assert question["question_type"] == "Choose"
@@ -340,20 +339,20 @@ def test_mcp_status_question_envelope_and_answer_share_native_operation(
             client.call(
                 "workflow_answer",
                 {
-                    "run_id": RUN_ID,
+                    "run_id": run_id,
                     "request_id": question["request_id"],
                     "answer": {"value": "bad"},
                 },
             )
         assert invalid.value.code == "invalid_params"
         assert (
-            client.call("workflow_status", {"run_id": RUN_ID})["pending_question"]
+            client.call("workflow_status", {"run_id": run_id})["pending_question"]
             == question
         )
         answered = client.call(
             "workflow_answer",
             {
-                "run_id": RUN_ID,
+                "run_id": run_id,
                 "request_id": question["request_id"],
                 "answer": {"value": 29},
             },
@@ -370,85 +369,11 @@ def test_mcp_status_question_envelope_and_answer_share_native_operation(
         )
         assert author.deliveries[0][0] == Decision(value=29)
         assert (
-            client.call("workflow_status", {"run_id": RUN_ID})["pending_question"]
+            client.call("workflow_status", {"run_id": run_id})["pending_question"]
             is None
         )
     finally:
         client.context.session.close()
-
-
-@pytest.fixture(params=[False, True], ids=["rpc", "mcp"])
-def workflow_start_call(workflow_rpc, tmp_path, request):
-    _, rpc = workflow_rpc
-
-    def respond(method, params):
-        reply = rpc.call(method, params)
-        if not reply["ok"]:
-            error = reply["error"]
-            raise RemoteError(
-                error["code"],
-                error["message"],
-                reason=error.get("reason"),
-                data=error.get("data"),
-            )
-        return reply["result"]
-
-    client = make_client(tmp_path, respond) if request.param else None
-    call = respond if client is None else client.call
-    method = "workflow.start" if client is None else "workflow_start"
-    try:
-        yield lambda params: call(method, params)
-    finally:
-        if client is not None:
-            client.context.session.close()
-
-
-@pytest.mark.parametrize(
-    "run_id",
-    [
-        "q1-parity-51-20261025",
-        RUN_ID.upper(),
-        RUN_ID[:-1],
-        RUN_ID + "0",
-        "g" * 32,
-        RUN_ID + "-000000-1",
-        RUN_ID + "\n",
-    ],
-    ids=[
-        "label",
-        "uppercase",
-        "short",
-        "long",
-        "nonhex",
-        "operation",
-        "newline",
-    ],
-)
-def test_invalid_run_id_is_input_error_without_operation(
-    workflow_rpc, workflow_start_call, run_id
-):
-    _, rpc = workflow_rpc
-    tab = result(rpc, "workflow.open", name="synthetic")["tab_id"]
-    before = result(rpc, "workflow.status")
-    operations = result(rpc, "operation.active")
-    with pytest.raises((RemoteError, GuiRpcError)) as rejected:
-        workflow_start_call({"tab_id": tab, "run_id": run_id})
-    assert rejected.value.code == "invalid_params"
-    assert "run_id" in str(rejected.value)
-    assert "32 lowercase hexadecimal characters" in str(rejected.value)
-    assert "[0-9a-f]{32}" in str(rejected.value)
-    assert result(rpc, "operation.active") == operations == {"operations": []}
-    assert result(rpc, "workflow.status") == before
-
-
-def test_empty_run_id_keeps_nonempty_admission_error(workflow_rpc, workflow_start_call):
-    _, rpc = workflow_rpc
-    tab = result(rpc, "workflow.open", name="synthetic")["tab_id"]
-    with pytest.raises((RemoteError, GuiRpcError)) as rejected:
-        workflow_start_call({"tab_id": tab, "run_id": ""})
-    assert rejected.value.code == "invalid_params"
-    assert "'run_id' must be non-empty" in str(rejected.value)
-    assert result(rpc, "operation.active") == {"operations": []}
 
 
 def test_workflow_scoped_cancel_uses_native_host_and_preserves_stop(workflow_rpc):
@@ -456,24 +381,24 @@ def test_workflow_scoped_cancel_uses_native_host_and_preserves_stop(workflow_rpc
     facet = controller.workflow_control()
     facet.configure((AskAuthor().attachment(),))
     tab = result(rpc, "workflow.open", name="asking")["tab_id"]
-    result(rpc, "workflow.start", tab_id=tab, run_id=RUN_ID)
+    run_id = result(rpc, "workflow.start", tab_id=tab)["run_id"]
     qt_until(
-        lambda: facet.pending_question(RUN_ID) is not None,
+        lambda: facet.pending_question(run_id) is not None,
         label="native Ask for scoped control",
     )
     rejected = result(
-        rpc, "workflow.cancel", run_id=RUN_ID, scope="workflow", expected=1
+        rpc, "workflow.cancel", run_id=run_id, scope="workflow", expected=1
     )
     assert rejected["accepted"] is False
     assert rejected["reason"] == "sequence mismatch"
-    status = result(rpc, "workflow.status", run_id=RUN_ID)
+    status = result(rpc, "workflow.status", run_id=run_id)
     assert status["status"]["live_paths"] == ["workflow:asking"]
-    accepted = result(rpc, "workflow.cancel", run_id=RUN_ID, scope="workflow:asking")
+    accepted = result(rpc, "workflow.cancel", run_id=run_id, scope="workflow:asking")
     assert accepted["accepted"] is True
-    result(rpc, "workflow.stop", run_id=RUN_ID)
+    result(rpc, "workflow.stop", run_id=run_id)
     qt_until(lambda: not facet.tabs()[0].busy, label="script Stop terminal delivery")
     assert (
-        result(rpc, "workflow.status", run_id=RUN_ID)["status"]["lifecycle"]
+        result(rpc, "workflow.status", run_id=run_id)["status"]["lifecycle"]
         == "cancelled"
     )
 
@@ -488,17 +413,17 @@ def test_root_cancel_stops_the_workflow_and_keeps_its_question(
     client = make_client(tmp_path, lambda method, params: result(rpc, method, **params))
     try:
         tab = client.call("workflow_open", {"name": "asking"})["tab_id"]
-        client.call("workflow_start", {"tab_id": tab, "run_id": RUN_ID})
+        run_id = client.call("workflow_start", {"tab_id": tab})["run_id"]
         qt_until(
-            lambda: facet.pending_question(RUN_ID) is not None,
+            lambda: facet.pending_question(run_id) is not None,
             label="native Ask before root cancel",
         )
-        question = client.call("workflow_status", {"run_id": RUN_ID})[
+        question = client.call("workflow_status", {"run_id": run_id})[
             "pending_question"
         ]
-        assert client.call("cancel", {"run_id": RUN_ID, **selector})["accepted"] is True
+        assert client.call("cancel", {"run_id": run_id, **selector})["accepted"] is True
         qt_until(lambda: not facet.tabs()[0].busy, label="root cancel delivery")
-        stopped = client.call("workflow_status", {"run_id": RUN_ID})
+        stopped = client.call("workflow_status", {"run_id": run_id})
         assert stopped["status"]["lifecycle"] == "cancelled"
         assert stopped["last_exchange"] == {
             "question": question,
@@ -514,20 +439,20 @@ def test_answer_is_required_but_explicit_null_reaches_the_answer_schema(workflow
     facet = controller.workflow_control()
     facet.configure((AskAuthor().attachment(),))
     tab = result(rpc, "workflow.open", name="asking")["tab_id"]
-    result(rpc, "workflow.start", tab_id=tab, run_id=RUN_ID)
+    run_id = result(rpc, "workflow.start", tab_id=tab)["run_id"]
     qt_until(
-        lambda: facet.pending_question(RUN_ID) is not None,
+        lambda: facet.pending_question(run_id) is not None,
         label="native Ask for answer admission",
     )
-    question = result(rpc, "workflow.status", run_id=RUN_ID)["pending_question"]
-    target = {"run_id": RUN_ID, "request_id": question["request_id"]}
+    question = result(rpc, "workflow.status", run_id=run_id)["pending_question"]
+    target = {"run_id": run_id, "request_id": question["request_id"]}
 
     with pytest.raises(RemoteError, match="missing 'answer'") as missing:
         rpc.call("workflow.answer", target)
     assert missing.value.code == "invalid_params"
     null = rpc.call("workflow.answer", {**target, "answer": None})["error"]
     assert (null["code"], null["reason"]) == ("invalid_params", "answer_validation")
-    status = result(rpc, "workflow.status", run_id=RUN_ID)
+    status = result(rpc, "workflow.status", run_id=run_id)
     assert status["pending_question"] == question
 
 
@@ -540,26 +465,26 @@ def test_mcp_status_retains_accepted_exchange_after_answer(workflow_rpc, tmp_pat
         opened = client.call("workflow_open", {"name": "asking"})
         assert client.call("workflow_status", {})["tabs"] == [opened]
         tab = opened["tab_id"]
-        client.call("workflow_start", {"tab_id": tab, "run_id": RUN_ID})
+        run_id = client.call("workflow_start", {"tab_id": tab})["run_id"]
         # The retained invocation must publish its answerable Ask on-owner.
         qt_until(
-            lambda: control.pending_question(RUN_ID) is not None,
+            lambda: control.pending_question(run_id) is not None,
             label="exchange Ask",
         )
-        waiting = client.call("workflow_status", {"run_id": RUN_ID})
+        waiting = client.call("workflow_status", {"run_id": run_id})
         question = waiting["pending_question"]
         assert waiting["last_exchange"] is None
         client.call(
             "workflow_answer",
             {
-                "run_id": RUN_ID,
+                "run_id": run_id,
                 "request_id": question["request_id"],
                 "answer": {"value": 31},
             },
         )
         # The answered coroutine must reach terminal owner delivery.
         qt_until(lambda: not control.tabs()[0].busy, label="exchange answer delivery")
-        status = client.call("workflow_status", {"run_id": RUN_ID})
+        status = client.call("workflow_status", {"run_id": run_id})
         assert status.get("last_exchange") == {
             "question": question,
             "answer": {"value": 31},
@@ -577,44 +502,44 @@ def test_mcp_operation_projection_replaces_the_whole_set(workflow_rpc, tmp_path)
     client = make_client(tmp_path, lambda method, params: result(rpc, method, **params))
     try:
         tab = client.call("workflow_open", {"name": "operation-plots"})["tab_id"]
-        client.call("workflow_start", {"tab_id": tab, "run_id": RUN_ID})
+        run_id = client.call("workflow_start", {"tab_id": tab})["run_id"]
         for stage, expected in (
             (1, ["trend", "operation/measurement", "operation/diagnostic"]),
             (2, ["trend", "operation/measurement"]),
         ):
             qt_until(
                 lambda: (
-                    control.pending_question(RUN_ID) is not None
+                    control.pending_question(run_id) is not None
                     or not control.tabs()[0].busy
                 ),
                 label=f"operation {stage} question or terminal delivery",
             )
-            status = client.call("workflow_status", {"run_id": RUN_ID})
+            status = client.call("workflow_status", {"run_id": run_id})
             assert status["pending_question"] is not None, status
             assert status["pending_question"]["question"]["point"] == stage
             assert (
-                client.call("workflow_figures", {"run_id": RUN_ID})["names"] == expected
+                client.call("workflow_figures", {"run_id": run_id})["names"] == expected
             )
             for name in expected:
-                reply = client.call("workflow_figure", {"run_id": RUN_ID, "name": name})
+                reply = client.call("workflow_figure", {"run_id": run_id, "name": name})
                 assert reply.images[0].data.startswith(b"\x89PNG\r\n\x1a\n")
             client.call(
                 "workflow_answer",
                 {
-                    "run_id": RUN_ID,
+                    "run_id": run_id,
                     "request_id": status["pending_question"]["request_id"],
                     "answer": {"value": stage},
                 },
             )
             qt_until(
                 lambda stage=stage: (
-                    (question := control.pending_question(RUN_ID)) is None
+                    (question := control.pending_question(run_id)) is None
                     or question["question"]["point"] != stage
                 ),
                 label=f"operation {stage} answer consumed",
             )
         qt_until(lambda: not control.tabs()[0].busy, label="plot terminal delivery")
-        assert client.call("workflow_figures", {"run_id": RUN_ID})["names"] == [
+        assert client.call("workflow_figures", {"run_id": run_id})["names"] == [
             "trend",
             "operation/measurement",
         ]
@@ -661,8 +586,8 @@ def test_workflow_start_runs_the_draft_and_keeps_terminal_data(workflow_rpc):
         target={"kind": "workflow", "tab_id": tab, "form": "tunables"},
         ops=[{"path": ["value"], "value": 9}],
     )
-    receipt = result(rpc, "workflow.start", tab_id=tab, run_id=RUN_ID)
-    assert receipt["run_id"] == RUN_ID
+    receipt = result(rpc, "workflow.start", tab_id=tab)
+    run_id = receipt["run_id"]
     assert receipt["operation_id"] > 0
     assert not result(rpc, "workflow.close", tab_id=tab)["closed"]
     # Submitted worker and queued delivery must settle; the timer is only a watchdog.
@@ -670,10 +595,10 @@ def test_workflow_start_runs_the_draft_and_keeps_terminal_data(workflow_rpc):
         lambda: not controller.workflow_control().tabs()[0].busy,
         label="workflow terminal delivery",
     )
-    status = result(rpc, "workflow.status", run_id=RUN_ID)
+    status = result(rpc, "workflow.status", run_id=run_id)
     assert status["tab_id"] == tab
     assert status["status"]["lifecycle"] == "done"
-    records = result(rpc, "workflow.records", run_id=RUN_ID)["records"]
+    records = result(rpc, "workflow.records", run_id=run_id)["records"]
     assert records[0]["encoded_record"]["value"] == {"value": 9}
     operation = records[0]["operations"][0]
     assert (operation["kind"], operation["iteration"], operation["attempt"]) == (
@@ -684,12 +609,12 @@ def test_workflow_start_runs_the_draft_and_keeps_terminal_data(workflow_rpc):
     assert operation["stopped"] is False
     assert operation["outcome"] == "completed"
     assert operation["reason"] is None
-    native = controller.workflow_control().records(RUN_ID)[0].operations[0]
+    native = controller.workflow_control().records(run_id)[0].operations[0]
     assert operation["started_at"] == native.started_at.isoformat()
     assert operation["finished_at"] == native.finished_at.isoformat()
-    assert result(rpc, "workflow.records", run_id=RUN_ID, since=1)["records"] == []
-    assert result(rpc, "workflow.figures", run_id=RUN_ID)["names"] == ["trend"]
-    png = result(rpc, "workflow.figure", run_id=RUN_ID, name="trend")
+    assert result(rpc, "workflow.records", run_id=run_id, since=1)["records"] == []
+    assert result(rpc, "workflow.figures", run_id=run_id)["names"] == ["trend"]
+    png = result(rpc, "workflow.figure", run_id=run_id, name="trend")
     assert png_size(base64.b64decode(png["png_b64"])) == reading_png_size()
 
 
@@ -701,10 +626,10 @@ def test_workflow_busy_plan_is_locked_but_tunables_edit_and_apply_are_separate(
     tab = result(rpc, "workflow.open", name="asking")["tab_id"]
     plan = {"kind": "workflow", "tab_id": tab, "form": "plan"}
     knobs = {**plan, "form": "tunables"}
-    result(rpc, "workflow.start", tab_id=tab, run_id=RUN_ID)
+    run_id = result(rpc, "workflow.start", tab_id=tab)["run_id"]
     qt_until(
         lambda: (
-            result(rpc, "workflow.status", run_id=RUN_ID)["pending_question"]
+            result(rpc, "workflow.status", run_id=run_id)["pending_question"]
             is not None
         ),
         label="waiting workflow permits tunables Apply",
@@ -717,16 +642,16 @@ def test_workflow_busy_plan_is_locked_but_tunables_edit_and_apply_are_separate(
     assert result(rpc, "draft.read", target=plan)["input"] == {"value": 3}
 
     result(rpc, "draft.edit", target=knobs, ops=[{"path": ["value"], "value": 9}])
-    applied = result(rpc, "workflow.tunables", run_id=RUN_ID, batch=[])
+    applied = result(rpc, "workflow.tunables", run_id=run_id, batch=[])
     assert applied["revision"] == 1 and applied["values"] == {"value": 9}
     batch = [{"path": ["value"], "value": 11}, {"path": ["value"], "value": 13}]
-    applied = result(rpc, "workflow.tunables", run_id=RUN_ID, batch=batch)
+    applied = result(rpc, "workflow.tunables", run_id=run_id, batch=batch)
     assert applied["revision"] == 2 and applied["values"] == {"value": 13}
     refused = [{"path": ["value"], "value": 15}, {"path": ["missing"], "value": 1}]
-    rejected = rpc.call("workflow.tunables", {"run_id": RUN_ID, "batch": refused})
+    rejected = rpc.call("workflow.tunables", {"run_id": run_id, "batch": refused})
     assert rejected["error"]["data"]["edit_index"] == 1
     assert result(rpc, "draft.read", target=knobs)["input"] == {"value": 15}
-    applied = result(rpc, "workflow.tunables", run_id=RUN_ID, batch=[])
+    applied = result(rpc, "workflow.tunables", run_id=run_id, batch=[])
     assert applied["revision"] == 3 and applied["values"] == {"value": 15}
 
 

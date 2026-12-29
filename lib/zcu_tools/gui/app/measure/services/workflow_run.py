@@ -176,7 +176,7 @@ class WorkflowController[F: FormModel, C]:
         """Return current native target, including pending/terminal, or None.
 
         Start publishes it before admission notifications. Synchronous Start
-        rejection clears the pending binding. It is not an operation token.
+        rejection restores the previous one. It is not an operation token.
         """
         binding = self.binding
         return None if binding is None else binding.run_id
@@ -222,7 +222,7 @@ class WorkflowController[F: FormModel, C]:
         Pending/active/finishing replacement raises InvalidRunState before
         mutation. An undeclared script raises ValueError synchronously. Engine
         validates native values on the worker. Admission, factory and submit
-        errors propagate, clear pending ownership and create no native files.
+        errors propagate, restore the previous run and create no native files.
         Stop before worker startup does not create a native run.
         Startup errors retain partial files and deliver the original error.
         The returned token is a receipt, not native acceptance or completion.
@@ -240,7 +240,7 @@ class WorkflowController[F: FormModel, C]:
                 raise RunMismatch(identity.run_id, binding.run_id)
             if binding.engine is not None:
                 raise RuntimeError("Start requires a pending tunables binding")
-            run = _Run(binding)
+            run, previous = _Run(binding), self._run
             self._run = run
 
         def opened(token: int) -> None:
@@ -280,7 +280,7 @@ class WorkflowController[F: FormModel, C]:
                 )
             )
         except Exception:
-            self._run = None
+            self._run = previous
             raise
         if run.phase == "starting":
             run.phase = "producing"

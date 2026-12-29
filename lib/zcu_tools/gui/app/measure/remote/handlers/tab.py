@@ -25,6 +25,7 @@ def h_tab_new(
     if name not in adapter.ctrl.get_adapter_names():
         raise RemoteError(ErrorCode.INVALID_PARAMS, f"unknown adapter: {name!r}")
     tab_id = adapter.tab_control.new_tab(name)
+    follow_tab(adapter, tab_id, None)
     return {"tab_id": tab_id}
 
 
@@ -36,9 +37,9 @@ def h_tab_open_file(
     name = str(params["adapter_name"])
     if name not in adapter.ctrl.get_adapter_names():
         raise RemoteError(ErrorCode.INVALID_PARAMS, f"unknown adapter: {name!r}")
-    return project_load_outcome(
-        adapter.tab_control.open_tab_from_file(name, str(params["data_path"]))
-    )
+    outcome = adapter.tab_control.open_tab_from_file(name, str(params["data_path"]))
+    follow_tab(adapter, outcome.tab_id, None)
+    return project_load_outcome(outcome)
 
 
 def h_tab_close(
