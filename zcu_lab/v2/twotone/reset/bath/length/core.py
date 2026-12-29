@@ -42,9 +42,6 @@ from zcu_lab.v2.twotone.reset._iq import (
 )
 from zcu_lab.v2.twotone.reset._projection import principal_iq_direction
 
-# Absolute tomography π/2 phases in degrees.
-_PHASES = (0.0, 90.0, 180.0, 270.0)
-
 
 @dataclass(frozen=True)
 class LengthResult(BaseResult):
@@ -57,7 +54,7 @@ class LengthResult(BaseResult):
             "IQ sums",
             dims=(
                 "Length",
-                Dim("Pi2 Phase", labels=tuple(f"{phase:g} deg" for phase in _PHASES)),
+                Dim("Pi2 Phase", labels=("0 deg", "90 deg", "180 deg", "270 deg")),
             ),
         ),
     ] = None
@@ -185,7 +182,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         labber_builder=lambda result: reset_labber_signal(
             result.signals,
             Axis("Length", "s", result.lengths * 1e-6),
-            Axis("Pi2 Phase", "deg", np.array(_PHASES)),
+            Axis("Pi2 Phase", "deg", np.arange(4) * 90.0),
         ),
     )
 
@@ -242,7 +239,7 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         projection_ax.set(
             xlabel="Qubit-tone duration (µs)", ylabel="Mean IQ on principal axis (a.u.)"
         )
-        phases = _PHASES
+        phases = (0.0, 90.0, 180.0, 270.0)
         viewer = live_errorbar(projection_ax, num_lines=len(phases))
         for line, phase in zip(projection_ax.lines, phases, strict=True):
             line.set_label(f"π/2 at {phase:g}°")
@@ -356,7 +353,9 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
                 if result.stats is None
                 else iq_shot_sem(result.stats.readout.sums, direction=direction)
             )
-            for phase, means, errors in zip(_PHASES, values.T, sem.T, strict=True):
+            for phase, means, errors in zip(
+                (0, 90, 180, 270), values.T, sem.T, strict=True
+            ):
                 ax.errorbar(
                     lens,
                     means,

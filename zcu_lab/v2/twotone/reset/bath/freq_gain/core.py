@@ -30,9 +30,6 @@ from zcu_tools.utils.process import SmoothingOptions, SmoothMethod, smooth_signa
 from zcu_lab.v2.support import live_heatmap
 from zcu_lab.v2.twotone.reset._iq import reset_labber_signal
 
-# Tomography phases in degrees, added to the configured π/2 phase.
-_PHASE_OFFSETS = (0.0, 90.0, 180.0, 270.0)
-
 
 @dataclass(frozen=True)
 class FreqGainResult(BaseResult):
@@ -47,7 +44,12 @@ class FreqGainResult(BaseResult):
             dims=(
                 Dim(
                     "Pi2 Phase",
-                    labels=tuple(f"Offset {phase:g} deg" for phase in _PHASE_OFFSETS),
+                    labels=(
+                        "Offset 0 deg",
+                        "Offset 90 deg",
+                        "Offset 180 deg",
+                        "Offset 270 deg",
+                    ),
                 ),
                 "Cavity drive Gain",
                 "Cavity Frequency",
@@ -161,7 +163,7 @@ class FreqGainExp(Experiment[FreqGainResult, FreqGainCfg]):
         cfg_schema_version="3.0",
         labber_builder=lambda result: reset_labber_signal(
             result.signals,
-            Axis("Pi2 Phase", "deg", np.array(_PHASE_OFFSETS)),
+            Axis("Pi2 Phase", "deg", np.arange(4) * 90.0),
             Axis("Cavity drive Gain", "a.u.", result.gains),
             Axis("Cavity Frequency", "Hz", result.freqs * 1e6),
         ),
