@@ -33,6 +33,14 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 
 檔案不保存參考中心或尺度。T1 與脈衝讀出鏈的 `readout.centers_iq` 與 `readout.noise_sigma` 是本次量測的相對值，不可跨次比較，見[存檔格式紀錄](../../../docs/storage-format-history/2026-12-13-readout-normalization.md)。
 
+## 統計欄名的存讀
+
+**規則。** 欄數相同不代表每一欄的意思相同。[`ReadoutChainResult`](storage.py) 存檔時把欄名另存成 `Statistic labels`，讓 Labber 的步進軸保留數值。讀回時逐欄核對，欄名缺漏、名稱不符或順序不同就拒讀。
+
+[`ChainTimeResult`](storage.py) 和 [`FiveReadResult`](ro_optimize/storage.py) 只提供各自的欄名。實驗繼承對應的類別，不用覆寫 `save()` 或 `load()`。
+
+**依據。** 使用者 2026-12-29 裁定。
+
 ## Rabi 與時域實驗的保存
 
 六個 `chain/` Rabi 與時域入口新寫 Native major 4。`sums` 保留原本的 49 個總和；`Statistic labels` 指明各欄內容。`block_counts` 和 `pair_counts` 分別是區塊數和相鄰區塊配對數。兩種 T1 分別保留無脈衝的 `Delay` 與 X180 後的 `Time`，不共用 tag 或分析模型。
