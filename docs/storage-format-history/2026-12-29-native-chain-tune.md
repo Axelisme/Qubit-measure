@@ -20,12 +20,12 @@
 
 `coarse` 的 `Coarse column` 有 6 欄。`rounds` 用 `Round × Round column` 保存完成的輪次，每輪有 24 欄。這兩份紀錄在原計算單位下保存，[CoarseLook 和 SearchRound](../../lib/zcu_tools/analysis/readout_search.py) 說明欄位順序。
 
-`confirm_freq`、`confirm_gain` 和 `confirm_length` 各存成純量，單位依序為 Hz、a.u. 和 s。`confirm_sums` 共用 `Statistic`。沒有終點時四者一起省略。在補量時停止則保留座標並將補量填滿 NaN。四者只保存一部分時拒讀。
+`confirm_point` 是沿 `Parameter` 的 float64 向量，三個值的順序和單位與 `points` 的一列相同。`confirm_sums` 沿 `Statistic` 保存獨立補量的總和。沒有終點時兩者一起省略。在補量時停止則保留終點並將補量填滿 NaN。只存其中一份時拒讀。
 
 ## Labber 匯出與舊檔
 
 四個掃描的 Labber 匯出仍用 `sums` 和數字統計索引。Auto 只在匯出時將 `points` 拆為 `point_freq`（Hz）、`point_gain`（a.u.）和 `point_length`（s），再附上 `iterations`。Labber 匯出不取代 Native 正本。
 
-[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。較早的開發版即使檔頭是 `4.0`，若搜尋座標分存為 `point_freq`、`point_gain` 和 `point_length`，現行 Auto 也不能直接載入。保留原檔，用產生該檔的版本讀取。Auto 的舊欄位見[原格式紀錄](2026-12-17-readout-tune-auto.md)。
+[一般 Load 只接受 major 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。較早的開發版也用 `4.0`。若搜尋座標分存為 `point_freq`、`point_gain`、`point_length`，或確認點分存為 `confirm_freq`、`confirm_gain`、`confirm_length`，請保留原檔，用產生該檔的版本讀取。現行 Auto 不讀這兩種分欄格式。Auto 的舊欄位見[原格式紀錄](2026-12-17-readout-tune-auto.md)。
 
 [回到歷程](INDEX.md)
