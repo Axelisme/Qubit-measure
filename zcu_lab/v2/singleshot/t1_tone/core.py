@@ -13,11 +13,11 @@ from zcu_tools.analysis.fitting.multi_decay import (
 )
 from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedLoadData,
     RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
@@ -47,10 +47,9 @@ from zcu_tools.program.v2 import (
 )
 from zcu_tools.program.v2.read_axes import Classify, ProductSums, product_sums
 
+from zcu_lab.v2.singleshot._calibration_labber import count_variables
 from zcu_lab.v2.singleshot._t1_persistence import (
     require_two_preparations,
-    t1_run_spec,
-    validate_legacy_preparations,
 )
 from zcu_lab.v2.support import live_errorbar
 
@@ -168,23 +167,20 @@ class T1WithToneCfg(ConfigBase):
     ]
 
 
-def _restore_v3(data: GroupedLoadData[T1WithToneCfg]) -> T1WithToneResult:
-    """Restore the v3 sweep and the classes recorded with its counts."""
-    variable = data.variable("counts")
-    _, preparations, lengths = variable.axes
-    validate_legacy_preparations(preparations)
-    classes = data.run_values.readout_classes("stats.classes")
-    return T1WithToneResult(lengths, T1WithToneStats(variable.z, classes=classes))
-
-
 class T1WithToneExp(Experiment[T1WithToneResult, T1WithToneCfg]):
     Options: ClassVar[type[T1WithToneAnalyzeOptions]] = T1WithToneAnalyzeOptions
 
-    RUN_SPEC: ClassVar[RunSpec[T1WithToneResult, T1WithToneCfg]] = t1_run_spec(
-        T1WithToneResult,
-        T1WithToneCfg,
+    RUN_SPEC: ClassVar[RunSpec[T1WithToneResult, T1WithToneCfg]] = RunSpec(
+        result_type=T1WithToneResult,
+        cfg_type=T1WithToneCfg,
         tag="singleshot/t1/t1_with_tone",
-        restore_v3=_restore_v3,
+        cfg_schema_version="5.0",
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Time", "s", result.lengths * 1e-6),
+            Axis("Initial State", "None", np.arange(2)),
+            unit="count",
+        ),
     )
 
     def _live_update(

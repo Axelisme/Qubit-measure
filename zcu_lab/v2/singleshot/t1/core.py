@@ -13,11 +13,11 @@ from zcu_tools.analysis.fitting.multi_decay import (
 )
 from zcu_tools.analysis.readout_classes import ReadoutClasses
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedLoadData,
     RunSpec,
 )
 from zcu_tools.experiment.context import RunContext
@@ -45,10 +45,9 @@ from zcu_tools.program.v2 import (
 )
 from zcu_tools.program.v2.read_axes import Classify, ProductSums, product_sums
 
+from zcu_lab.v2.singleshot._calibration_labber import count_variables
 from zcu_lab.v2.singleshot._t1_persistence import (
     require_two_preparations,
-    t1_run_spec,
-    validate_legacy_preparations,
 )
 from zcu_lab.v2.support import live_errorbar
 
@@ -145,25 +144,22 @@ class T1Cfg(ConfigBase):
     ]
 
 
-def _restore_v3(data: GroupedLoadData[T1Cfg]) -> T1Result:
-    """Restore the v3 sweep and the classes recorded with its counts."""
-    variable = data.variable("counts")
-    _, preparations, lengths = variable.axes
-    validate_legacy_preparations(preparations)
-    classes = data.run_values.readout_classes("stats.classes")
-    return T1Result(lengths, T1Stats(variable.z, classes=classes))
-
-
 class T1Exp(Experiment[T1Result, T1Cfg]):
     """Measure I/pi-prepared relaxation and fit the transition rates between classes."""
 
     Options: ClassVar[type[T1AnalyzeOptions]] = T1AnalyzeOptions
 
-    RUN_SPEC: ClassVar[RunSpec[T1Result, T1Cfg]] = t1_run_spec(
-        T1Result,
-        T1Cfg,
+    RUN_SPEC: ClassVar[RunSpec[T1Result, T1Cfg]] = RunSpec(
+        result_type=T1Result,
+        cfg_type=T1Cfg,
         tag="singleshot/t1",
-        restore_v3=_restore_v3,
+        cfg_schema_version="5.0",
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Time", "s", result.lengths * 1e-6),
+            Axis("Initial State", "None", np.arange(2)),
+            unit="count",
+        ),
     )
 
     def _live_update(

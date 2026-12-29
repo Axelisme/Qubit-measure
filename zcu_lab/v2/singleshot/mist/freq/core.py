@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Annotated, ClassVar
@@ -14,17 +13,12 @@ from zcu_tools.analysis.shot_uncertainty import (
 )
 from zcu_tools.analysis.singleshot import correct_populations
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import Variable
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -45,9 +39,9 @@ from zcu_tools.program.v2.modules.readout import (
 )
 from zcu_tools.program.v2.read_axes import product_sums
 
+from zcu_lab.v2.singleshot._calibration_labber import count_variables
 from zcu_lab.v2.singleshot.mist.statistics import (
     MIST_LABELS,
-    POPULATION_AXIS,
     MISTStats,
 )
 from zcu_lab.v2.support import live_errorbar
@@ -136,32 +130,6 @@ class FreqCfg(ConfigBase):
     ]
 
 
-def _restore_counts(data: GroupedLoadData[FreqCfg]) -> FreqResult:
-    """Restore the Native v3 sweep and its fixed g/e/Other count axis."""
-    counts = data.variable("counts")
-    indices, freqs = counts.axes
-    return FreqResult(freqs, MISTStats.from_legacy(indices, counts.z))
-
-
-_COUNTS_V3 = VariableSpec(
-    "counts",
-    (
-        POPULATION_AXIS,
-        VariableAxisSpec(field_name="freqs", label="Drive Freq", unit="Hz", scale=1e6),
-    ),
-    VariableZSpec("stats.sums", label="Counts", unit="shots", dtype=np.float64),
-)
-
-
-def _labber_counts(result: FreqResult) -> Mapping[str, Variable]:
-    """Export the measured counts with their historical numeric population axis."""
-    return {
-        "counts": _COUNTS_V3.variable_from_result(
-            result, context="singleshot/mist/freq"
-        )
-    }
-
-
 class FreqDepExp(Experiment[FreqResult, FreqCfg]):
     Options: ClassVar[type[FreqAnalyzeOptions]] = FreqAnalyzeOptions
 
@@ -170,15 +138,11 @@ class FreqDepExp(Experiment[FreqResult, FreqCfg]):
         result_type=FreqResult,
         cfg_type=FreqCfg,
         cfg_schema_version="4.0",
-        native_v3=GroupedAxesSpec(
-            variables=(_COUNTS_V3,),
-            result_type=FreqResult,
-            cfg_type=FreqCfg,
-            cfg_schema_version="4.0",
-            tag="singleshot/mist/freq",
-            result_builder=_restore_counts,
+        labber_builder=lambda result: count_variables(
+            result.stats,
+            Axis("Drive Freq", "Hz", result.freqs * 1e6),
+            unit="shots",
         ),
-        labber_builder=_labber_counts,
     )
 
     def run(self, cfg: FreqCfg, *, context: RunContext) -> FreqResult:
