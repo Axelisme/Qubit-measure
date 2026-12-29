@@ -12,7 +12,7 @@ from matplotlib.transforms import BboxBase, ScaledTranslation
 from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.readout_chain.stats import (
-    READOUT_CHAIN_LABELS,
+    READOUT_CHAIN_STATISTICS,
     ReadoutChainSums,
 )
 from zcu_tools.analysis.readout_chain.t1 import (
@@ -100,7 +100,9 @@ class ReadoutChainT1Result(BaseResult):
     delays: Annotated[NDArray[np.float64], DataMeta("Delay", unit="us")]
     sums: Annotated[
         NDArray[np.float64],
-        DataMeta("sums", dims=("Delay", Dim("Statistic", labels=READOUT_CHAIN_LABELS))),
+        DataMeta(
+            "sums", dims=("Delay", Dim("Statistic", labels=READOUT_CHAIN_STATISTICS))
+        ),
     ]
     block_counts: Annotated[
         NDArray[np.int64], DataMeta("block_counts", dims=("Delay",), unit="count")
@@ -123,7 +125,6 @@ class ReadoutChainT1Exp(Experiment[ReadoutChainT1Result, ReadoutChainT1Cfg]):
         cfg_type=ReadoutChainT1Cfg,
         cfg_schema_version="4.1",
         labber_layout="independent",
-        labber_variables=("sums", "block_counts", "pair_counts"),
     )
 
     def run(

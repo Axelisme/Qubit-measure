@@ -19,4 +19,4 @@
 
 ## 讀出鏈欄名改存為屬性
 
-早期的開發版檔案把 49 或 56 個欄名存成 `/vars/Statistic labels`，沒有 `attrs.labels.Statistic`。現行程式不寫也不讀這個 dataset。這類檔案仍可讀，但只核對欄數。要確認欄序，請直接拿檔案裡的 `Statistic labels` 與[讀出鏈的欄名](../../zcu_lab/v2/chain/README.md#統計欄名的存讀)比對。
+早期的開發版檔案把 49 或 56 個欄名存成 `/vars/Statistic labels`，沒有 `attrs.labels.Statistic`。現行程式不寫也不讀這個 dataset。這類檔案仍可讀，但只核對欄數。例外是把座標或確認點分欄存放的 Auto 檔，見[讀出鏈 Auto 的舊檔](2026-12-29-native-chain-tune.md)。要確認欄序，請直接拿檔案裡的 `Statistic labels` 與[讀出鏈的欄名](../../zcu_lab/v2/chain/README.md#統計欄名的存讀)比對。

@@ -13,7 +13,7 @@
 | `chain/t2ramsey` | `2.0` | `Time` | `s`，兩個 π/2 之間的等待 |
 | `chain/x180_t1` | `2.0` | `Time` | `s`，X180 後的等待 |
 
-`sums` 是 `float64`，維度依序為上表的掃描軸和 `Statistic`。`sums` 的 HDF5 屬性 `attrs.labels.Statistic` 保存 49 欄的名稱和順序，對應 [ReadoutChainSums](../../lib/zcu_tools/analysis/readout_chain/stats.py)。`a`、`b` 是同區塊的兩次讀出，`m` 是它們的平均，`n` 是同一輪下一個區塊的平均。標籤只命名欄位，不存第二份 IQ 平均。Load 拒絕欄數不是 49 或欄序不符的檔案。早期的開發版把標籤另存成 `Statistic labels` dataset，見[讀出鏈欄名改存為屬性](2026-12-30-native-fixed-dimensions.md#讀出鏈欄名改存為屬性)。
+`sums` 是 `float64`，維度依序為上表的掃描軸和 `Statistic`。`sums` 的 HDF5 屬性 `attrs.labels.Statistic` 保存 49 欄的名稱和順序，對應 [ReadoutChainSums](../../lib/zcu_tools/analysis/readout_chain/stats.py)。`a`、`b` 是同區塊的兩次讀出，`m` 是它們的平均，`n` 是同一輪下一個區塊的平均。標籤只命名欄位，不存第二份 IQ 平均。Load 拒絕欄數不是 49 的檔案。檔案有這項屬性時，也拒絕欄序不符的檔案。早期的開發版把標籤另存成 `Statistic labels` dataset，見[讀出鏈欄名改存為屬性](2026-12-30-native-fixed-dimensions.md#讀出鏈欄名改存為屬性)。
 
 `block_counts` 和 `pair_counts` 是共用掃描軸的 `int64` 計數，單位為 `count`。兩次讀出組成一個區塊，相鄰區塊的配對不跨掃描點或輪次。未量測點的 `sums` 全為 NaN，兩種計數皆為零。不保存逐發 IQ。這六個入口不使用讀出調參的五讀區塊。
 

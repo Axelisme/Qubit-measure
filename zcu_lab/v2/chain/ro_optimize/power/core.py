@@ -117,7 +117,6 @@ class ReadoutTunePowerExp(Experiment[ReadoutTunePowerResult, ReadoutTunePowerCfg
         result_type=ReadoutTunePowerResult,
         cfg_type=ReadoutTunePowerCfg,
         cfg_schema_version="4.1",
-        labber_variables=("sums",),
     )
 
     def run(

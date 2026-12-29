@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.readout_chain.pulsed import fit_readout_chain_len_rabi
 from zcu_tools.analysis.readout_chain.stats import (
-    READOUT_CHAIN_LABELS,
+    READOUT_CHAIN_STATISTICS,
     ReadoutChainSums,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
@@ -48,7 +48,7 @@ class ReadoutChainLenRabiResult(BaseResult):
     sums: Annotated[
         NDArray[np.float64],
         DataMeta(
-            "sums", dims=("Length", Dim("Statistic", labels=READOUT_CHAIN_LABELS))
+            "sums", dims=("Length", Dim("Statistic", labels=READOUT_CHAIN_STATISTICS))
         ),
     ]
     """Normalized IQ statistics, or NaNs at points without a completed round."""
@@ -127,7 +127,6 @@ class ReadoutChainLenRabiExp(
             cfg_type=ReadoutChainLenRabiCfg,
             cfg_schema_version="2.0",
             labber_layout="independent",
-            labber_variables=("sums", "block_counts", "pair_counts"),
         )
     )
 

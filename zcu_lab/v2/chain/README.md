@@ -35,7 +35,7 @@ Readout auto tuning 以粗看第一格的前四個五發區塊為參考，搜尋
 
 ## 統計欄名的存讀
 
-**規則。** 欄數相同不代表每一欄的意思相同，所以 `sums` 的最後一維用 [`Dim`](../../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result) 宣告欄名。Rabi 與時域實驗用 [`READOUT_CHAIN_LABELS`](../../../lib/zcu_tools/analysis/readout_chain/stats.py) 的 49 個欄名，讀出調參用 [`FIVE_READ_STATISTICS`](../../../lib/zcu_tools/analysis/readout_tuning.py) 的 56 個。兩份欄名各自跟決定加總順序的程式放在一起。
+**規則。** 欄數相同不代表每一欄的意思相同，所以 `sums` 的最後一維用 [`Dim`](../../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result) 宣告欄名。Rabi 與時域實驗用 [`READOUT_CHAIN_STATISTICS`](../../../lib/zcu_tools/analysis/readout_chain/stats.py) 的 49 個欄名，讀出調參用 [`FIVE_READ_STATISTICS`](../../../lib/zcu_tools/analysis/readout_tuning.py) 的 56 個。兩份欄名各自跟決定加總順序的程式放在一起。
 
 檔案把欄名存在 `sums` 的 `attrs["labels.Statistic"]`，Auto 的 `confirm_sums` 也有一份。欄數不符，或檔案的欄名內容、順序不同就拒讀。檔案沒有欄名時只核對欄數，無法證明欄序。Labber 的步進軸仍是數字。
 

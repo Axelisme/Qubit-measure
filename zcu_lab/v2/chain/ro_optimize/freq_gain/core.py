@@ -155,7 +155,6 @@ class ReadoutTuneFreqGainExp(
             result_type=ReadoutTuneFreqGainResult,
             cfg_type=ReadoutTuneFreqGainCfg,
             cfg_schema_version="3.1",
-            labber_variables=("sums",),
         )
     )
 

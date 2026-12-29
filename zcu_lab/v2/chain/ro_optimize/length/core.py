@@ -140,7 +140,6 @@ class ReadoutTuneLengthExp(Experiment[ReadoutTuneLengthResult, ReadoutTuneLength
             result_type=ReadoutTuneLengthResult,
             cfg_type=ReadoutTuneLengthCfg,
             cfg_schema_version="4.1",
-            labber_variables=("sums",),
         )
     )
 

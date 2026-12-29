@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 from pydantic import AliasChoices, Field
 from zcu_tools.analysis.readout_chain.pulsed import fit_readout_chain_ramsey
 from zcu_tools.analysis.readout_chain.stats import (
-    READOUT_CHAIN_LABELS,
+    READOUT_CHAIN_STATISTICS,
     ReadoutChainSums,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
@@ -48,7 +48,9 @@ class ReadoutChainT2RamseyResult(BaseResult):
     """Free-evolution delays in µs after hardware rounding."""
     sums: Annotated[
         NDArray[np.float64],
-        DataMeta("sums", dims=("Time", Dim("Statistic", labels=READOUT_CHAIN_LABELS))),
+        DataMeta(
+            "sums", dims=("Time", Dim("Statistic", labels=READOUT_CHAIN_STATISTICS))
+        ),
     ]
     """Normalized IQ statistics, or NaNs at points without a completed round."""
     block_counts: Annotated[
@@ -139,7 +141,6 @@ class ReadoutChainT2RamseyExp(
             cfg_type=ReadoutChainT2RamseyCfg,
             cfg_schema_version="2.0",
             labber_layout="independent",
-            labber_variables=("sums", "block_counts", "pair_counts"),
         )
     )
 

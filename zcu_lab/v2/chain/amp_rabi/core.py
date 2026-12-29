@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.readout_chain.pulsed import fit_readout_chain_amp_rabi
 from zcu_tools.analysis.readout_chain.stats import (
-    READOUT_CHAIN_LABELS,
+    READOUT_CHAIN_STATISTICS,
     ReadoutChainSums,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
@@ -48,7 +48,9 @@ class ReadoutChainAmpRabiResult(BaseResult):
     """Drive gain as a full-scale fraction, after hardware rounding."""
     sums: Annotated[
         NDArray[np.float64],
-        DataMeta("sums", dims=("Gain", Dim("Statistic", labels=READOUT_CHAIN_LABELS))),
+        DataMeta(
+            "sums", dims=("Gain", Dim("Statistic", labels=READOUT_CHAIN_STATISTICS))
+        ),
     ]
     """Normalized IQ statistics, or NaNs at points without a completed round."""
     block_counts: Annotated[
@@ -126,7 +128,6 @@ class ReadoutChainAmpRabiExp(
             cfg_type=ReadoutChainAmpRabiCfg,
             cfg_schema_version="2.0",
             labber_layout="independent",
-            labber_variables=("sums", "block_counts", "pair_counts"),
         )
     )
 

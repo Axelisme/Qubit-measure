@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.readout_chain.pulsed import fit_readout_chain_x180_t1
 from zcu_tools.analysis.readout_chain.stats import (
-    READOUT_CHAIN_LABELS,
+    READOUT_CHAIN_STATISTICS,
     ReadoutChainSums,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
@@ -47,7 +47,9 @@ class ReadoutChainX180T1Result(BaseResult):
     """Swept wait after the X180 module, after hardware rounding, in µs."""
     sums: Annotated[
         NDArray[np.float64],
-        DataMeta("sums", dims=("Time", Dim("Statistic", labels=READOUT_CHAIN_LABELS))),
+        DataMeta(
+            "sums", dims=("Time", Dim("Statistic", labels=READOUT_CHAIN_STATISTICS))
+        ),
     ]
     """Normalized IQ statistic sums, or NaNs at points without a completed round."""
     block_counts: Annotated[
@@ -134,7 +136,6 @@ class ReadoutChainX180T1Exp(
             cfg_type=ReadoutChainX180T1Cfg,
             cfg_schema_version="2.0",
             labber_layout="independent",
-            labber_variables=("sums", "block_counts", "pair_counts"),
         )
     )
 

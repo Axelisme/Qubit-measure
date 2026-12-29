@@ -27,7 +27,7 @@ def _transfer_labels(left: str, right: str) -> tuple[str, ...]:
 
 # Column order of ReadoutChainSums.sums: a and b are the reads of one block,
 # m is their mean, and n is the mean of the next block in the same round.
-READOUT_CHAIN_LABELS: Final = (
+READOUT_CHAIN_STATISTICS: Final = (
     "Re(m^3)",
     "Im(m^3)",
     "Re(m^4)",
@@ -45,7 +45,6 @@ READOUT_CHAIN_LABELS: Final = (
     "abs(a-b)^2",
     *_product_labels("m", "n^3"),
 )
-READOUT_CHAIN_STATISTICS: Final = len(READOUT_CHAIN_LABELS)
 
 
 @dataclass(frozen=True)
@@ -101,7 +100,7 @@ def readout_chain_round_sums(reads: NDArray[np.float64]) -> ReadoutChainSums:
         raise ValueError("Readout-chain reads must be finite")
 
     points, cycles = reads.shape[:2]
-    sums = np.empty((points, READOUT_CHAIN_STATISTICS), dtype=np.float64)
+    sums = np.empty((points, len(READOUT_CHAIN_STATISTICS)), dtype=np.float64)
     for point, row in zip(reads, sums, strict=True):
         _sum_point(point, row)
     blocks = np.full(points, 8 * cycles, dtype=np.int64)

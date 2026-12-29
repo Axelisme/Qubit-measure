@@ -99,7 +99,7 @@ def acquire_readout_chain(
         ).astype(np.float64, copy=False)
 
     # Each row ends with the block and adjacent-pair counts.
-    columns = READOUT_CHAIN_STATISTICS + 2
+    columns = len(READOUT_CHAIN_STATISTICS) + 2
     buffer = SignalBuffer(
         (len(coordinates), columns), dtype=np.float64, on_update=update
     )
@@ -116,8 +116,7 @@ def acquire_readout_chain(
 
 
 def _unpack_sums(data: NDArray[np.float64]) -> ReadoutChainSums:
-    # SignalBuffer starts at NaN; an untouched row has zero completed terms.
-    counts = np.nan_to_num(data[:, READOUT_CHAIN_STATISTICS:], nan=0.0).astype(np.int64)
-    return ReadoutChainSums(
-        data[:, :READOUT_CHAIN_STATISTICS], counts[:, 0], counts[:, 1]
-    )
+    # Each row ends with the block and adjacent-pair counts. SignalBuffer starts
+    # at NaN; an untouched row has zero completed terms.
+    counts = np.nan_to_num(data[:, -2:], nan=0.0).astype(np.int64)
+    return ReadoutChainSums(data[:, :-2], counts[:, 0], counts[:, 1])

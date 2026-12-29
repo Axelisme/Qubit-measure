@@ -114,7 +114,6 @@ class ReadoutTuneFreqExp(Experiment[ReadoutTuneFreqResult, ReadoutTuneFreqCfg]):
         result_type=ReadoutTuneFreqResult,
         cfg_type=ReadoutTuneFreqCfg,
         cfg_schema_version="4.0",
-        labber_variables=("sums",),
     )
 
     def run(
