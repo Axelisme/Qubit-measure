@@ -102,6 +102,7 @@ class MuxCoherenceResult(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError for invalid tone, delay, IQ or detune data."""
+        super().validate()
         validate_coherence_result(self)
 
     @property

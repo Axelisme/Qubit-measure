@@ -54,6 +54,7 @@ class FreqGainResult(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError unless phase offsets follow tomography order."""
+        super().validate()
         if self.phase_offsets != (0.0, 90.0, 180.0, 270.0):
             raise ValueError("Unexpected tomography phase offsets")
 

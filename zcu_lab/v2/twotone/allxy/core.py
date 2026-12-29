@@ -60,6 +60,7 @@ class AllXY_Result(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError for inconsistent IQ sources or gate pair order."""
+        super().validate()
         if self.stats is None or self.average is not None:
             _ = self.signals
         if not np.array_equal(self.gate_pairs, np.arange(len(ALLXY_SEQUENCE))):

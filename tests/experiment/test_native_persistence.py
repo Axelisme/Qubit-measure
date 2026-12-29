@@ -24,6 +24,7 @@ from zcu_tools.experiment import (
     BaseResult,
     CfgUnavailableWarning,
     DataMeta,
+    Dim,
     PreparedRunData,
     RunRecord,
     RunSpec,
@@ -288,6 +289,35 @@ def test_prepare_rejects_wrong_result_type(result: SingleResult) -> None:
 def test_prepare_rejects_non_text_comment(comment: str) -> None:
     with pytest.raises(ValidationError, match="string"):
         prepare_run_data(single_record(), spec=SINGLE, comment=comment)
+
+
+def test_native_fixed_labels_keep_labber_axis_numeric(tmp_path: Path) -> None:
+    @dataclass
+    class ProjectionResult(BaseResult):
+        signal: Annotated[
+            NDArray[np.float64],
+            DataMeta("Signal", dims=(Dim("Projection", labels=("X", "Y")),)),
+        ]
+
+    spec = RunSpec(
+        result_type=ProjectionResult, cfg_type=NativeCfg, tag="test/projection"
+    )
+    record = RunRecord(
+        NativeCfg(),
+        ProjectionResult(np.array([0.25, 0.75])),
+        metadata=native_metadata(spec.tag).model_dump(mode="json"),
+    )
+    native, export = tmp_path / "native.h5", tmp_path / "labber.h5"
+    save_run(record, native, spec=spec)
+    arrays = load(native).vars
+    assert set(arrays) == {"Signal"}
+    assert arrays["Signal"].attrs["labels.Projection"] == ("X", "Y")
+    restored, _ = load_run(native, spec=spec)
+    save_labber(restored, export, spec=spec)
+    exported = load_labber_data(str(export))
+    assert exported.data.name == "Signal"
+    np.testing.assert_array_equal(exported.axes[0].values, [0, 1])
+    np.testing.assert_array_equal(exported.z, record.result.signal)
 
 
 def test_scalar_round_trips_in_native_but_cannot_export_to_labber(

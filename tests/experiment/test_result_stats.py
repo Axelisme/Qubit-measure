@@ -74,6 +74,48 @@ def test_partial_custom_result_uses_the_same_save_and_load() -> None:
     assert_array_equal(restored.stats.iq.mean, [3.0 + 4.0j])
 
 
+def test_validate_checks_the_full_stats_view_and_shared_scan_length() -> None:
+    @dataclass
+    class Result(experiment.BaseResult):
+        times: Annotated[NDArray[np.float64], experiment.DataMeta("Time")]
+        stats: Annotated[Mixed, experiment.DataMeta("Totals", dims=("Time", "Class"))]
+
+    stats = Mixed(np.zeros((3, 6, 2, 10)), classes=(ReadoutClasses(("g", "e"), None),))
+    Result(np.zeros(3), stats).validate()
+    with pytest.raises(ValueError, match="dimension 'Time'"):
+        Result(np.zeros(2), stats).validate()
+    with pytest.raises(ValueError, match="conditioned"):
+        Result(np.zeros(3), stats[stats.state.g]).validate()
+
+
+def test_fixed_branch_count_applies_to_logical_axes_not_iq_columns() -> None:
+    meta = experiment.DataMeta("Sums", dims=("Gain", experiment.Dim("Branch", size=8)))
+
+    @dataclass
+    class Result(experiment.BaseResult):
+        stats: Annotated[DualIQ, meta]
+
+    good = Result(DualIQ(np.full((1, 8, 6, 6), np.nan)))
+    saved = good.save()
+    assert saved["Sums"].dims == ("Gain", "Branch", "Sums.Moment", "Sums.Moment")
+    assert "labels.Branch" not in saved["Sums"].attrs
+    assert Result.load(saved).stats.shape == (1, 8)
+
+    short = DualIQ(np.zeros((1, 7, 6, 6)))
+    invalid = Result(short)
+    with pytest.raises(ValueError, match="Branch"):
+        invalid.validate()
+    with pytest.raises(ValueError, match="Branch"):
+        invalid.save()
+    with pytest.raises(ValueError, match="Branch"):
+        experiment.encode_product_sums(short, meta)
+    saved["Sums"] = DataArray(short.sums, dims=saved["Sums"].dims)
+    with pytest.raises(ValueError, match="Branch"):
+        experiment.decode_product_sums(saved, DualIQ, meta)
+    with pytest.raises(ValueError, match="Branch"):
+        Result.load(saved)
+
+
 def test_automatic_dual_iq_load_uses_dims_not_readout_description() -> None:
     @dataclass
     class Result(experiment.BaseResult):
@@ -109,6 +151,55 @@ def test_automatic_dual_iq_load_uses_dims_not_readout_description() -> None:
     data["IQ sums.Moment"] = DataArray(["1", "Q", "I", "I²", "IQ", "Q²"])
     with pytest.raises(ValueError, match="/vars/IQ sums.Moment.*feature"):
         Result.load(data)
+
+
+def test_optional_stats_share_fixed_labels_with_the_main_field() -> None:
+    meta = experiment.DataMeta(
+        "Totals", dims=("Time", experiment.Dim("Prepared", labels=("g", "e")))
+    )
+
+    @dataclass
+    class Result(experiment.BaseResult):
+        confirm: Annotated[
+            DualIQ | None, experiment.DataMeta("Check", dims=("Prepared",))
+        ]
+        main: Annotated[DualIQ, meta]
+
+    stats = DualIQ(np.zeros((3, 2, 6, 6)))
+    confirm = DualIQ(stats.sums[0])
+    data = Result(confirm, stats).save()
+    for key in ("Totals", "Check"):
+        assert data[key].attrs["labels.Prepared"] == ("g", "e")
+        assert data[key].attrs["readouts"] == ("r1", "r2")
+    assert Result.load(Result(None, stats).save()).confirm is None
+    for key in ("Totals", "Check"):
+        bad = DataArray(
+            data[key].values, dims=data[key].dims, attrs={"labels.Prepared": ("e", "g")}
+        )
+        with pytest.raises(ValueError, match="Prepared"):
+            Result.load({**data, key: bad})
+    assert (
+        experiment.encode_product_sums(stats, meta)["Totals"].attrs
+        == data["Totals"].attrs
+    )
+
+
+def test_run_classes_do_not_inherit_fixed_labels_for_a_local_name() -> None:
+    @dataclass
+    class Result(experiment.BaseResult):
+        prepared: Annotated[
+            NDArray[np.float64],
+            experiment.DataMeta(
+                "Pulse", dims=(experiment.Dim("State", labels=("g", "e")),)
+            ),
+        ]
+        counts: Annotated[Mixed, experiment.DataMeta("Counts", dims=("State",))]
+
+    classes = ReadoutClasses(("g", "e", "Other"), None)
+    counts = Mixed(np.zeros((6, 3, 10)), classes=(classes,))
+    data = Result(np.zeros(2), counts).save()
+    assert "labels.State" not in data["Counts"].attrs
+    assert Result.load(data).counts.classes == (classes,)
 
 
 def test_joint_counts_store_ordered_labels_and_read_errors() -> None:

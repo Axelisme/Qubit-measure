@@ -17,6 +17,7 @@ from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -73,7 +74,7 @@ class HeraldedSpectroscopyResult(BaseResult):
             "Class counts",
             dims=(
                 "Probe frequency",
-                "X mask",
+                Dim("X mask", labels=("II", "IX", "XI", "XX")),
                 "Herald Qubit1",
                 "Herald Qubit2",
                 "Terminal Qubit1",

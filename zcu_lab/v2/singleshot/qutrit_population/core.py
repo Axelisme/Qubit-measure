@@ -41,6 +41,7 @@ class QutritPopulationResult(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError unless preparation rows are ordered g, e, f."""
+        super().validate()
         if self.prepared_states != (0, 1, 2):
             raise ValueError("Prepared State must be (0, 1, 2) for g/e/f preparations")
 

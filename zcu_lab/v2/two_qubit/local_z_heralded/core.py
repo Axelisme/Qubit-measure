@@ -17,6 +17,7 @@ from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -80,10 +81,10 @@ class LocalZHeraldedResult(BaseResult):
         DataMeta(
             "Class counts",
             dims=(
-                "Target",
-                "Projection",
+                Dim("Target", labels=("Qubit1", "Qubit2")),
+                Dim("Projection", labels=("X", "Y")),
                 "CZ gate count",
-                "X mask",
+                Dim("X mask", labels=("II", "IX", "XI", "XX")),
                 "Herald Qubit1",
                 "Herald Qubit2",
                 "Terminal Qubit1",

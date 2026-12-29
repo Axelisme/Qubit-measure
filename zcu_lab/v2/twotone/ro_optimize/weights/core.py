@@ -45,6 +45,7 @@ class GELookbackResult(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError unless the π-off trace precedes the π-on trace."""
+        super().validate()
         if self.prepared != (0, 1):
             raise ValueError("Prepared State must be [0, 1] (π off, π on).")
 

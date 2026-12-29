@@ -79,6 +79,7 @@ class SingleshotGEResult(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError for incorrect qubit or preparation order."""
+        super().validate()
         if self.qubits != (1, 2) or self.preparations != PREPARATIONS:
             raise ValueError("Expected Qubit1/Qubit2 and gg/ge/eg/ee in that order")
 

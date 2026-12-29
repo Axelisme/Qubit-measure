@@ -62,6 +62,7 @@ class LengthResult(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError for inconsistent IQ sources or phase order."""
+        super().validate()
         if self.phase_coordinates != LengthResult.phase_coordinates:
             raise ValueError("Unexpected Pi2 Phase coordinates")
         if self.stats is None or self.average is not None:

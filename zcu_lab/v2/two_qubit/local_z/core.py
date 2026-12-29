@@ -17,6 +17,7 @@ from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -73,8 +74,8 @@ class LocalZResult(BaseResult):
         DataMeta(
             "Class counts",
             dims=(
-                "Target",
-                "Projection",
+                Dim("Target", labels=("Qubit1", "Qubit2")),
+                Dim("Projection", labels=("X", "Y")),
                 "CZ gate count",
                 "Terminal Qubit1",
                 "Terminal Qubit2",

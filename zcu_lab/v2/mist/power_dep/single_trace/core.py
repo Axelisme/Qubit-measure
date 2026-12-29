@@ -68,6 +68,7 @@ class PowerDepResult(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError for missing or overlapping IQ sources."""
+        super().validate()
         if self.stats is None or self.mean_iq is not None:
             _ = self.signals
 

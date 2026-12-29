@@ -59,6 +59,7 @@ class CKP_Result(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError unless preparation indices are ordered 0, 1."""
+        super().validate()
         if self.preparation != CKP_Result.preparation:
             raise ValueError("Preparation coordinate must be (0, 1)")
 

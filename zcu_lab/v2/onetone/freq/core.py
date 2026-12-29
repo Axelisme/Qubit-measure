@@ -258,14 +258,13 @@ class FreqResult(BaseResult):
 
     def validate(self) -> None:
         """Reject nonfinite or reversing sweeps and inconsistent IQ totals."""
+        super().validate()
         freqs = self.freqs
-        if freqs.ndim != 1 or freqs.dtype != np.float64 or not np.isfinite(freqs).all():
+        if not np.isfinite(freqs).all():
             raise ValueError("Frequency must be a vector of finite float64 MHz samples")
         # Hardware rounding of a linear sweep can repeat a point but cannot reverse it.
         if np.any(freqs[1:] < freqs[:-1]) and np.any(freqs[1:] > freqs[:-1]):
             raise ValueError("Frequency must not change direction within a sweep")
-        if self.stats.shape != freqs.shape:
-            raise ValueError("Frequency and IQ totals must have the same sweep shape")
         _covariance(self.stats.sums)
 
 

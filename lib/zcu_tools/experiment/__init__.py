@@ -23,7 +23,7 @@ if TYPE_CHECKING:
         save_artifacts,
     )
     from .base import Experiment
-    from .data_meta import DataMeta
+    from .data_meta import DataMeta, Dim
     from .metadata import (
         CfgSnapshot,
         MetadataFieldError,
@@ -91,6 +91,7 @@ __all__ = [
     "Experiment",
     "BaseResult",
     "DataMeta",
+    "Dim",
     "encode_product_sums",
     "decode_product_sums",
 ]
@@ -136,6 +137,7 @@ _EXPORT_MODULES = {
     "Experiment": ".base",
     "BaseResult": ".result_data",
     "DataMeta": ".data_meta",
+    "Dim": ".data_meta",
     "encode_product_sums": ".stats_data",
     "decode_product_sums": ".stats_data",
 }

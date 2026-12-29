@@ -17,13 +17,11 @@ def check_score_source(
     stats: ReadoutStats | None,
     saved_scores: NDArray[np.float64] | None,
     skew_penalty: float | None,
-    *,
-    ge_axis: int,
 ) -> None:
     """Require either g/e sums with their scoring weight or historical scores.
 
-    Raise ValueError on an invalid preparation axis or if both representations
-    are present. Neither scores nor a scoring weight can replace missing sums.
+    Raise ValueError for mixed sources or a missing, negative or nonfinite
+    weight on IQ sums. The Result declaration fixes the preparation axis.
     """
     if stats is None:
         if saved_scores is None or skew_penalty is not None:
@@ -33,10 +31,8 @@ def check_score_source(
         or skew_penalty is None
         or not np.isfinite(skew_penalty)
         or skew_penalty < 0
-        or len(stats.shape) <= ge_axis
-        or stats.shape[ge_axis] != 2
     ):
-        raise ValueError("IQ sums require g/e preparations and a valid skew penalty")
+        raise ValueError("IQ sums require a valid skew penalty and no saved scores")
 
 
 def readout_scores(

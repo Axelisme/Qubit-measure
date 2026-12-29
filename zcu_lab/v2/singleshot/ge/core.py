@@ -66,6 +66,7 @@ class GE_Result(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError unless probe-off precedes probe-on."""
+        super().validate()
         if self.prepared_states != GE_Result.prepared_states:
             raise ValueError("Prepared State must be (0, 1) for probe off/on")
 

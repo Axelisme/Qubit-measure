@@ -17,6 +17,7 @@ from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -46,9 +47,6 @@ from zcu_tools.program.v2 import (
 from zcu_tools.program.v2.read_axes import Classify, ProductSums, product_sums
 
 from zcu_lab.v2.singleshot._calibration_labber import count_variables
-from zcu_lab.v2.singleshot._t1_persistence import (
-    require_two_preparations,
-)
 from zcu_lab.v2.support import live_errorbar
 
 
@@ -72,14 +70,10 @@ class T1Result(BaseResult):
         T1Stats,
         DataMeta(
             "Class counts",
-            dims=("Time", "Initial State", "Readout class"),
+            dims=("Time", Dim("Initial State", size=2), "Readout class"),
             unit="count",
         ),
     ]
-
-    def validate(self) -> None:
-        """Raise ValueError unless counts include both preparation indices."""
-        require_two_preparations(self.stats.shape)
 
 
 @pydantic_dataclass(frozen=True, config={"arbitrary_types_allowed": True})

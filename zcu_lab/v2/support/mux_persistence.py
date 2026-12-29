@@ -32,6 +32,7 @@ class MuxFreqResult(MuxSweepResult, BaseResult):
 
     def validate(self) -> None:
         """Reject invalid tone indices, empty or nonfinite sweeps or mismatched IQ."""
+        super().validate()
         validate_mux_result(self)
 
 

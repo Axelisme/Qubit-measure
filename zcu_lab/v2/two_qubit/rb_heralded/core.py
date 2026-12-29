@@ -28,6 +28,7 @@ from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -102,9 +103,9 @@ class RBHeraldedResult(BaseResult):
             "Class counts",
             dims=(
                 "Seed",
-                "Arm",
+                Dim("Arm", labels=("Reference", "CZ interleaved")),
                 "Clifford depth",
-                "X mask",
+                Dim("X mask", labels=("II", "IX", "XI", "XX")),
                 "Herald Qubit1",
                 "Herald Qubit2",
                 "Terminal Qubit1",

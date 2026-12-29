@@ -14,6 +14,7 @@ from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -53,12 +54,9 @@ class PowerResult(BaseResult):
     """
 
     gains: Annotated[NDArray[np.float64], DataMeta("Gain", unit="a.u.")]
-    stats: Annotated[PowerStats, DataMeta("IQ sums", dims=("Gain", "Branch"))]
-
-    def validate(self) -> None:
-        """Raise ValueError unless the statistics cover all gains with eight branches each."""
-        if self.stats.shape != (len(self.gains), 8):
-            raise ValueError("Paired IQ requires eight branches per gain")
+    stats: Annotated[
+        PowerStats, DataMeta("IQ sums", dims=("Gain", Dim("Branch", size=8)))
+    ]
 
 
 @pydantic_dataclass(frozen=True)

@@ -16,8 +16,10 @@ def test_unit_conversion_preserves_representable_values_or_rejects_loss() -> Non
             NDArray[np.float16], experiment.DataMeta("Frequency", unit="MHz")
         ]
 
+    large = Sweep(np.array([1.0], dtype=np.float16))
+    large.validate()  # Valid in memory, not representable in the storage unit.
     with pytest.raises(ValueError, match="Frequency.*representable"):
-        Sweep(np.array([1.0], dtype=np.float16)).save()
+        large.save()
     with pytest.raises(ValueError, match="Frequency.*representable"):
         Sweep.load(
             {"Frequency": DataArray(np.array([0.001], dtype=np.float16), unit="Hz")}
@@ -112,8 +114,17 @@ class Bounds(experiment.BaseResult):
     upper: Annotated[float | None, experiment.DataMeta("Upper", unit="MHz")]
 
     def validate(self) -> None:
+        super().validate()
         if (self.lower is None) != (self.upper is None):
             raise ValueError("Bounds must be supplied together")
+
+
+def test_bounds_validate_checks_fields_before_the_pair_rule() -> None:
+    invalid = Bounds(True, None)
+    with pytest.raises(ValueError, match="Lower.*float"):
+        invalid.validate()
+    with pytest.raises(ValueError, match="Lower.*float"):
+        invalid.save()
 
 
 def test_save_rejects_incomplete_bounds_without_restricting_construction() -> None:
@@ -132,6 +143,56 @@ def test_load_validates_the_restored_result_with_optional_fields() -> None:
         Bounds.load(data)
 
 
+def test_fixed_labels_are_ordered_per_dimension_and_optional_on_disk() -> None:
+    @dataclass
+    class Result(experiment.BaseResult):
+        signal: Annotated[
+            NDArray[np.float64],
+            experiment.DataMeta(
+                "Signal",
+                dims=(
+                    experiment.Dim("Projection", labels=("X", "Y")),
+                    experiment.Dim("Pulse", labels=("I", "Xπ")),
+                ),
+            ),
+        ]
+
+    result = Result(np.full((2, 2), np.nan))
+    data = result.save()
+    assert data["Signal"].dims == ("Projection", "Pulse")
+    assert data["Signal"].attrs == {
+        "labels.Projection": ("X", "Y"),
+        "labels.Pulse": ("I", "Xπ"),
+    }
+    old = DataArray(result.signal, dims=data["Signal"].dims)
+    np.testing.assert_array_equal(Result.load({"Signal": old}).signal, result.signal)
+    with pytest.raises(ValueError, match="Projection"):
+        Result(np.zeros((3, 2))).validate()
+    with pytest.raises(ValueError, match="Pulse"):
+        Result.load({"Signal": DataArray(np.zeros((2, 1)), dims=old.dims)})
+    wrong = DataArray(old.values, dims=old.dims, attrs={"labels.Pulse": ("Xπ", "I")})
+    with pytest.raises(ValueError, match="Pulse"):
+        Result.load({"Signal": wrong})
+
+
+def test_repeated_dimension_cannot_declare_two_index_orders() -> None:
+    @dataclass
+    class Result(experiment.BaseResult):
+        table: Annotated[
+            NDArray[np.float64],
+            experiment.DataMeta(
+                "Counts",
+                dims=(
+                    experiment.Dim("State", labels=("g", "e")),
+                    experiment.Dim("State", labels=("e", "g")),
+                ),
+            ),
+        ]
+
+    with pytest.raises(ValueError, match="State"):
+        Result(np.zeros((2, 2))).validate()
+
+
 def test_direct_save_and_load_agree_on_shared_named_lengths() -> None:
     @dataclass
     class Result(experiment.BaseResult):
@@ -141,8 +202,11 @@ def test_direct_save_and_load_agree_on_shared_named_lengths() -> None:
         ]
 
     result = Result(np.array([1.0, 2.0]), np.zeros(2))
+    invalid = replace(result, signal=np.zeros(3))
     with pytest.raises(ValueError, match="dimension 'Time'"):
-        replace(result, signal=np.zeros(3)).save()
+        invalid.validate()
+    with pytest.raises(ValueError, match="dimension 'Time'"):
+        invalid.save()
     arrays = result.save()
     arrays["Time"] = DataArray(
         [1.0, 2.0]

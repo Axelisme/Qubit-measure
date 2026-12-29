@@ -42,6 +42,7 @@ class MuxFluxResult(BaseResult):
 
     def validate(self) -> None:
         """Reject empty or nonfinite map grids, invalid tone indices or mismatched IQ."""
+        super().validate()
         validate_flux_result(self)
 
 

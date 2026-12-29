@@ -16,6 +16,7 @@ from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -65,7 +66,7 @@ class IdleZZFluxDepResult(BaseResult):
             "Class counts",
             dims=(
                 "DC source value",
-                "Spectator preparation",
+                Dim("Spectator preparation", labels=("I", "Xπ")),
                 "Delay",
                 "Terminal Qubit1",
                 "Terminal Qubit2",

@@ -16,6 +16,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -74,7 +75,14 @@ class ReadoutTuneAutoResult(FiveReadResult):
 
     points: Annotated[
         NDArray[np.float64],
-        DataMeta("points", dims=("Search point", "Parameter"), unit="(MHz, a.u., us)"),
+        DataMeta(
+            "points",
+            dims=(
+                "Search point",
+                Dim("Parameter", labels=("Frequency", "Gain", "ADC window")),
+            ),
+            unit="(MHz, a.u., us)",
+        ),
     ]
     iterations: Annotated[
         NDArray[np.int64], DataMeta("iterations", dims=("Search point",))
@@ -89,22 +97,20 @@ class ReadoutTuneAutoResult(FiveReadResult):
     confirm_sums: Annotated[
         NDArray[np.float64] | None, DataMeta("confirm_sums", dims=("Statistic",))
     ]
-    coarse: Annotated[NDArray[np.float64], DataMeta("coarse", dims=("Coarse column",))]
+    coarse: Annotated[
+        NDArray[np.float64], DataMeta("coarse", dims=(Dim("Coarse column", size=6),))
+    ]
     rounds: Annotated[
-        NDArray[np.float64], DataMeta("rounds", dims=("Round", "Round column"))
+        NDArray[np.float64],
+        DataMeta("rounds", dims=("Round", Dim("Round column", size=24))),
     ]
 
     def validate(self) -> None:
         """Reject incomplete confirmation data or malformed search records."""
+        super().validate()
         if (self.confirm_point is None) != (self.confirm_sums is None):
             raise ValueError(
                 "Confirmation requires both coordinates and five-read sums"
-            )
-        if self.points.ndim != 2 or self.points.shape[1] != 3:
-            raise ValueError("Search points require three coordinates each")
-        if self.coarse.shape != (6,) or self.rounds.shape[1:] != (24,):
-            raise ValueError(
-                "Expected a six-column coarse record and 24-column round records"
             )
 
 

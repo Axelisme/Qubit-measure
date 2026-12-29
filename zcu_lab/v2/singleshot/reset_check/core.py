@@ -63,6 +63,7 @@ class ResetCheckResult(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError unless reset indices follow the three-branch order."""
+        super().validate()
         if self.reset_states != ResetCheckResult.reset_states:
             raise ValueError("Reset State must be (0, 1, 2) in branch order")
 

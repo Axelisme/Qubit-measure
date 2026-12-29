@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, fields, is_dataclass, replace
 from types import UnionType
 from typing import (
     TYPE_CHECKING,
@@ -16,13 +16,16 @@ from typing import (
 )
 
 import numpy as np
-from numpy.typing import NDArray
 
 from zcu_tools.datafile import DataArray, validate_data_arrays
 
 from .data_meta import (
     DataMeta,
+    check_labels,
+    check_shape,
+    fixed_dimensions,
     from_storage,
+    label_attrs,
     logical_dims,
     read_array,
     storage_scale,
@@ -42,19 +45,29 @@ class BaseResult:
     """
 
     def validate(self) -> None:
-        """Check experiment rules on in-memory values without changing them.
+        """Check in-memory fields and shared lengths without converting values.
 
-        The default accepts all values. Raise ValueError on a violation.
-        BaseResult calls this after field checks on save and load, not during
-        construction. Calling it directly does not check the declarations.
+        Raise ValueError on invalid data. Overrides must call super().validate()
+        first, then check experiment rules. Save and load call this once each;
+        construction does not.
         """
+        lengths: dict[str, int] = {}
+        for name, meta, codec, _ in _declarations(type(self)):
+            value: object = getattr(self, name)
+            if value is None and codec.optional:
+                continue
+            try:
+                codec.validate(value, meta, lengths)
+            except ValueError as error:
+                raise ValueError(f"/vars/{meta.name}: {error}") from error
 
     def save(self) -> dict[str, DataArray]:
-        """Encode declared fields using storage units; omit optional None values.
+        """Validate, then encode declared fields using storage units.
 
-        Check the declared fields and shared dimensions, then call validate.
-        Invalid data raises ValueError. Undeclared fields are not encoded.
+        Omit optional None values and undeclared fields. Invalid data or
+        unrepresentable unit conversions raise ValueError.
         """
+        self.validate()
         data: dict[str, DataArray] = {}
         for name, meta, codec, _ in _declarations(type(self)):
             value: object = getattr(self, name)
@@ -66,7 +79,6 @@ class BaseResult:
                 raise ValueError(f"/vars/{meta.name}: {error}") from error
             data.update(arrays)
         validate_data_arrays(data)
-        self.validate()
         return data
 
     @classmethod
@@ -102,15 +114,17 @@ class _ArrayField:
     dtype: np.dtype[np.generic]
     optional: bool
 
-    def _dims(self, meta: DataMeta) -> tuple[str, ...]:
+    def dims(self, meta: DataMeta) -> tuple[str, ...]:
         if self.container is np.ndarray or self.element is not None:
             return logical_dims(meta)
         if meta.dims:
             raise ValueError("a scalar field cannot have named dimensions")
         return ()
 
-    def encode(self, value: object, meta: DataMeta) -> dict[str, DataArray]:
-        dims = self._dims(meta)
+    def validate(self, value: object, meta: DataMeta, lengths: dict[str, int]) -> None:
+        check_shape(meta, self.dims(meta), self.shape(value), lengths)
+
+    def shape(self, value: object) -> tuple[int, ...]:
         if self.container is np.ndarray:
             if not isinstance(value, np.ndarray):
                 raise ValueError("expected ndarray")
@@ -118,37 +132,42 @@ class _ArrayField:
                 self.dtype.kind in "US" and value.dtype.kind == self.dtype.kind
             ):
                 raise ValueError(f"expected dtype {self.dtype}, got {value.dtype}")
+            return value.shape
+        if self.element is None:
+            _check_scalar(value, self.container)
+            return ()
+        if not isinstance(value, (list, tuple)) or not isinstance(
+            value, self.container
+        ):
+            raise ValueError(f"expected a one-dimensional {self.container.__name__}")
+        for item in value:
+            _check_scalar(item, self.element)
+        return (len(value),)
+
+    def encode(self, value: object, meta: DataMeta) -> dict[str, DataArray]:
+        dims = self.dims(meta)
+        if isinstance(value, np.ndarray):
             # Use the same UTF-8 normalization as raw DataArray inputs before scaling.
             values = DataArray(value, dims=dims).values
         else:
-            values = self._encode_python(value, dims)
+            values = np.asarray(value, dtype=self.dtype)
         return {
             meta.name: DataArray(
-                to_storage(values, meta), dims=dims, unit=storage_unit(meta)
+                to_storage(values, meta),
+                dims=dims,
+                unit=storage_unit(meta),
+                attrs=label_attrs(meta),
             )
         }
 
-    def _encode_python(
-        self, value: object, dims: tuple[str, ...]
-    ) -> NDArray[np.generic]:
-        if self.element is None:
-            _check_scalar(value, self.container)
-        else:
-            if len(dims) != 1 or not isinstance(value, self.container):
-                raise ValueError(
-                    f"expected a one-dimensional {self.container.__name__}"
-                )
-            if isinstance(value, (list, tuple)):
-                for item in value:
-                    _check_scalar(item, self.element)
-        return np.asarray(value, dtype=self.dtype)
-
     def decode(self, data: Mapping[str, DataArray], meta: DataMeta) -> object:
-        dims = self._dims(meta)
+        dims = self.dims(meta)
         dtype = np.dtype(np.str_) if self.dtype.kind == "S" else self.dtype
         values = read_array(
             data, meta.name, dims=dims, unit=storage_unit(meta), dtype=dtype
         )
+        check_labels(meta, data[meta.name])
+        check_shape(meta, dims, values.shape, {})
         try:
             restored = from_storage(values, meta)
         except ValueError as error:
@@ -180,8 +199,20 @@ class _StatsField:
     stats_type: type[ProductSums]
     optional: bool
 
-    def encode(self, value: object, meta: DataMeta) -> dict[str, DataArray]:
+    def dims(self, meta: DataMeta) -> tuple[str, ...]:
+        from .stats_data import batch_dims
+
+        return batch_dims(self.stats_type, meta)
+
+    def validate(self, value: object, meta: DataMeta, lengths: dict[str, int]) -> None:
+        from .stats_data import validate_product_sums
+
         if type(value) is not self.stats_type:
+            raise ValueError(f"expected {self.stats_type.__name__}")
+        validate_product_sums(value, meta, lengths)
+
+    def encode(self, value: object, meta: DataMeta) -> dict[str, DataArray]:
+        if not isinstance(value, self.stats_type):
             raise ValueError(f"expected {self.stats_type.__name__}")
         from .stats_data import encode_product_sums
 
@@ -287,4 +318,21 @@ def _declarations(cls: type[BaseResult]) -> list[_Declaration]:
             raise ValueError(f"{cls.__name__}.{member.name}: {error}") from error
         declared.append((member.name, meta, codec, keys))
         names.update(keys)
-    return declared
+    return _resolve_dimensions(declared)
+
+
+def _resolve_dimensions(declared: list[_Declaration]) -> list[_Declaration]:
+    # Include absent optional fields, regardless of declaration order.
+    fixed = fixed_dimensions(meta for _, meta, _, _ in declared)
+    if not fixed:
+        return declared
+
+    resolved: list[_Declaration] = []
+    for name, meta, codec, keys in declared:
+        dims = codec.dims(meta)
+        if any(dim in fixed for dim in dims):
+            shared = tuple(fixed.get(dim, dim) for dim in dims)
+            local = logical_dims(meta)[len(dims) :]
+            meta = replace(meta, dims=shared + local)
+        resolved.append((name, meta, codec, keys))
+    return resolved

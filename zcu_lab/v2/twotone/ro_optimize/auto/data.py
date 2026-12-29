@@ -12,6 +12,7 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
+    Dim,
     RunSpec,
 )
 from zcu_tools.program.v2 import Pulse, PulseReadout, RangeCfg, Reset
@@ -176,14 +177,21 @@ class AutoOptResult(BaseResult):
         NDArray[np.int64], DataMeta("iterations", dims=("Search point",))
     ]
     stats: Annotated[
-        ReadoutStats, DataMeta("IQ sums", dims=("Search point", "Prepared State"))
+        ReadoutStats,
+        DataMeta(
+            "IQ sums", dims=("Search point", Dim("Prepared State", labels=("g", "e")))
+        ),
     ]
     coarse: Annotated[
-        NDArray[np.float64], DataMeta("coarse", dims=("Coarse look record column",))
+        NDArray[np.float64],
+        DataMeta("coarse", dims=(Dim("Coarse look record column", size=6),)),
     ]
     rounds: Annotated[
         NDArray[np.float64],
-        DataMeta("rounds", dims=("Completed iteration", "Search round record column")),
+        DataMeta(
+            "rounds",
+            dims=("Completed iteration", Dim("Search round record column", size=24)),
+        ),
     ]
     confirm_freq: Annotated[float | None, DataMeta("confirm_freq", unit="MHz")] = None
     confirm_gain: Annotated[float | None, DataMeta("confirm_gain", unit="a.u.")] = None
@@ -197,32 +205,14 @@ class AutoOptResult(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError for malformed search or confirmation records."""
-        n = len(self.freqs)
-        if (
-            self.freqs.shape != (n,)
-            or self.gains.shape != (n,)
-            or self.lengths.shape != (n,)
-            or self.iterations.shape != (n,)
-            or self.stats.shape != (n, 2)
-        ):
-            raise ValueError(
-                "Search requires three coordinates and g/e statistics per point"
-            )
-        if (
-            self.coarse.shape != (6,)
-            or self.rounds.ndim != 2
-            or self.rounds.shape[1] != 24
-        ):
-            raise ValueError("Invalid coarse or local search record shape")
+        super().validate()
         endpoint = (self.confirm_freq, self.confirm_gain, self.confirm_length)
         if self.confirm_stats is None:
             if any(value is not None for value in endpoint):
                 raise ValueError(
                     "Endpoint coordinates require confirmation IQ statistics"
                 )
-        elif any(value is None for value in endpoint) or self.confirm_stats.shape != (
-            2,
-        ):
+        elif any(value is None for value in endpoint):
             raise ValueError(
                 "Confirmation requires all endpoint coordinates and g/e statistics"
             )

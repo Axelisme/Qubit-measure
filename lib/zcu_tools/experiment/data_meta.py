@@ -1,12 +1,13 @@
 """Names, NumPy-ordered dimensions and units of Result arrays."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 import numpy as np
 from numpy.typing import NDArray
 
 from zcu_tools.datafile import DataArray
+from zcu_tools.datafile.data_array import validate_dims
 
 
 def _default_storage(unit: str) -> tuple[str, float]:
@@ -18,10 +19,48 @@ def _default_storage(unit: str) -> tuple[str, float]:
 
 
 @dataclass(frozen=True)
+class Dim:
+    """A logical axis with a fixed size or ordered index labels, not both.
+
+    name identifies the shared dimension. size is its positive length, inferred
+    from labels when supplied. Invalid declarations raise ValueError.
+    """
+
+    name: str
+    size: int
+    labels: tuple[str, ...] | None
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        size: int | None = None,
+        labels: tuple[str, ...] | None = None,
+    ) -> None:
+        if type(name) is not str or not name or "\0" in name:
+            raise ValueError("expected a nonempty dimension name without NUL")
+        if labels is not None:
+            if size is not None:
+                raise ValueError(
+                    f"dimension {name!r}: specify size or labels, not both"
+                )
+            if type(labels) is not tuple or any(
+                type(label) is not str or "\0" in label for label in labels
+            ):
+                raise ValueError(f"dimension {name!r}: expected a tuple of text labels")
+            size = len(labels)
+        if type(size) is not int or size < 1:
+            raise ValueError(f"dimension {name!r}: expected a positive size or labels")
+        object.__setattr__(self, "name", name)
+        object.__setattr__(self, "size", size)
+        object.__setattr__(self, "labels", labels)
+
+
+@dataclass(frozen=True)
 class DataMeta:
     """Declare a Result field's primary dataset without repeating its dtype.
 
-    name is its key under /vars. dims lists dimensions in NumPy order;
+    name is its key under /vars. dims lists names or Dim objects in NumPy order.
     Omit dims for Python scalars (no axes) and vectors named by their key.
     For ProductSums, dims omits the IQ feature axes but includes the trailing
     classification dimensions.
@@ -30,7 +69,7 @@ class DataMeta:
     """
 
     name: str
-    dims: tuple[str, ...] | None = None
+    dims: tuple[str | Dim, ...] | None = None
     unit: str = ""
     storage_unit: str | None = field(default=None, kw_only=True)
 
@@ -43,7 +82,67 @@ class DataMeta:
 
 def logical_dims(meta: DataMeta) -> tuple[str, ...]:
     """Resolve an omitted dimension on an array or ProductSums to its key."""
-    return (meta.name,) if meta.dims is None else meta.dims
+    if meta.dims is None:
+        return (meta.name,)
+    return tuple(dim.name if isinstance(dim, Dim) else dim for dim in meta.dims)
+
+
+def fixed_dimensions(fields: Iterable[DataMeta]) -> dict[str, Dim]:
+    """Combine compatible size and label declarations or raise ValueError."""
+    fixed: dict[str, Dim] = {}
+    for meta in fields:
+        for dim in meta.dims or ():
+            if not isinstance(dim, Dim):
+                continue
+            previous = fixed.get(dim.name)
+            if previous is not None:
+                if previous.size != dim.size:
+                    raise ValueError(f"dimension {dim.name!r}: conflicting sizes")
+                if dim.labels is None:
+                    continue
+                if previous.labels is not None and previous.labels != dim.labels:
+                    raise ValueError(f"dimension {dim.name!r}: conflicting labels")
+            fixed[dim.name] = dim
+    return fixed
+
+
+def label_attrs(meta: DataMeta) -> dict[str, tuple[str, ...]]:
+    """Return the fixed index labels stored on this field's primary array."""
+    return {
+        f"labels.{dim.name}": dim.labels
+        for dim in fixed_dimensions((meta,)).values()
+        if dim.labels is not None
+    }
+
+
+def check_labels(meta: DataMeta, array: DataArray) -> None:
+    """Allow absent index labels, but reject a different order or content."""
+    for key, expected in label_attrs(meta).items():
+        if key in array.attrs and array.attrs[key] != expected:
+            raise ValueError(f"/vars/{meta.name}: expected {key} {expected!r}")
+
+
+def check_shape(
+    meta: DataMeta,
+    dims: tuple[str, ...],
+    shape: tuple[int, ...],
+    lengths: dict[str, int],
+) -> None:
+    """Register field lengths, raising ValueError for invalid or mismatched axes."""
+    validate_dims(shape, dims)
+    for fixed in fixed_dimensions((meta,)).values():
+        expected = lengths.setdefault(fixed.name, fixed.size)
+        if expected != fixed.size:
+            raise ValueError(
+                f"dimension {fixed.name!r}: expected length {fixed.size}, got {expected}"
+            )
+    for dim, size in zip(dims, shape, strict=True):
+        expected = lengths.setdefault(dim, size)
+        if size != expected:
+            raise ValueError(
+                f"dimension {dim!r}: expected length {expected}, "
+                f"/vars/{meta.name} has length {size}"
+            )
 
 
 def storage_unit(meta: DataMeta) -> str:

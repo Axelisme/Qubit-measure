@@ -16,6 +16,7 @@ from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -62,7 +63,7 @@ class IdleZZResult(BaseResult):
         DataMeta(
             "Class counts",
             dims=(
-                "Spectator preparation",
+                Dim("Spectator preparation", labels=("I", "Xπ")),
                 "Delay",
                 "Terminal Qubit1",
                 "Terminal Qubit2",

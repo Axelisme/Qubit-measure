@@ -101,6 +101,7 @@ class MuxRabiResult(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError for an invalid tone grid, IQ source or shot moments."""
+        super().validate()
         validate_mux_result(self)
         if self.stats is not None:
             validate_iq_moments(self.stats.sums, self.signals)

@@ -16,6 +16,7 @@ from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -75,8 +76,8 @@ class SpectroscopyFluxDepResult(BaseResult):
             "Class counts",
             dims=(
                 "DC source value",
-                "Prepared Qubit1",
-                "Prepared Qubit2",
+                Dim("Prepared Qubit1", labels=("g", "e")),
+                Dim("Prepared Qubit2", labels=("g", "e")),
                 "Probe frequency",
                 "Terminal Qubit1",
                 "Terminal Qubit2",

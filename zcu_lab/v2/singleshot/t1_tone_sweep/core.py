@@ -48,9 +48,6 @@ from zcu_tools.program.v2.modules.readout import (
 from zcu_tools.program.v2.read_axes import Classify, ProductSums, product_sums
 from zcu_tools.progress_bar import make_pbar
 
-from zcu_lab.v2.singleshot._t1_persistence import (
-    require_two_preparations,
-)
 from zcu_lab.v2.support import live_errorbar
 
 
@@ -74,7 +71,7 @@ class T1WithToneSweepResult(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError unless both preparations use g/e/Other class order."""
-        require_two_preparations(self.stats.shape)
+        super().validate()
         if self.stats.state.labels != CircleClassifier.labels:
             raise ValueError("T1 tone sweep requires g/e/Other classes in that order")
 

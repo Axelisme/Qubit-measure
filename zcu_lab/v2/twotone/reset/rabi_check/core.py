@@ -55,6 +55,7 @@ class RabiCheckResult(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError for invalid branch order or IQ sources."""
+        super().validate()
         if self.branches != (0, 1, 2):
             raise ValueError("Unexpected Reset coordinates")
         if self.stats is None or self.average is not None:

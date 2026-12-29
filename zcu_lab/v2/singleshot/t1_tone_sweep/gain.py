@@ -7,7 +7,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass
 from zcu_tools.cfg_model import FieldMeta
-from zcu_tools.experiment import DataMeta, RunSpec
+from zcu_tools.experiment import DataMeta, Dim, RunSpec
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.plotting.plots import Plots
 from zcu_tools.program.v2 import SweepCfg
@@ -56,7 +56,7 @@ class T1WithToneSweepGainResult(T1WithToneSweepResult):
         T1WithToneSweepStats,
         DataMeta(
             "Class counts",
-            dims=("Gain", "Initial State", "Time", "Readout class"),
+            dims=("Gain", Dim("Initial State", size=2), "Time", "Readout class"),
             unit="count",
         ),
     ]

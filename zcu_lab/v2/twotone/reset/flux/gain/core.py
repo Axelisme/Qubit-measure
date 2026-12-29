@@ -75,6 +75,7 @@ class GainResult(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError for invalid reset switches or IQ sources."""
+        super().validate()
         validate_flux_switches(self.before_pi, self.after_pi)
         if self.stats is None or self.average is not None:
             reset_mean(self.stats, self.average)

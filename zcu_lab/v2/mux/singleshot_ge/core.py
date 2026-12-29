@@ -116,6 +116,7 @@ class MuxGEResult(BaseResult):
 
     def validate(self) -> None:
         """Raise ValueError for invalid axes or unpaired shots across tones."""
+        super().validate()
         if self.probe_on != (0, 1):
             raise ValueError("Probe On must be ordered as (0, 1)")
         validate_ge_result(self)

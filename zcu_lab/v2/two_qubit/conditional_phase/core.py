@@ -19,6 +19,7 @@ from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
+    Dim,
     Experiment,
     RunSpec,
 )
@@ -82,8 +83,8 @@ class ConditionalPhaseResult(BaseResult):
         DataMeta(
             "Class counts",
             dims=(
-                "Spectator preparation",
-                "Projection",
+                Dim("Spectator preparation", labels=("I", "Xπ")),
+                Dim("Projection", labels=("X", "Y")),
                 "CZ gate count",
                 "Common CZ frequency",
                 "Terminal Qubit1",
