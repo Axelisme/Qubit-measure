@@ -8,6 +8,7 @@
 
 | 日期 | Commit | 變更 | 資料中的識別 | 舊資料處理 |
 | --- | --- | --- | --- | --- |
+| 2026-12-29 | `fa1fcef09` | [讀出鏈 Auto 的搜尋座標合為一份矩陣](2026-12-29-native-chain-tune.md#auto-的搜尋點與確認點) | `readout_tune_auto`、`points`、`(MHz, a.u., us)` | 分存為 `point_freq`、`point_gain` 和 `point_length` 的開發版舊檔用原版本讀取。 |
 | 2026-12-29 | `1d3059446`（`79a907bcf`、`7fd345d49`、`7a5b08848`、`354c8b2fd`） | [所有實驗只讀寫 Native 4](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4) | `format="zcu.container"`、`format_version="4.0"` | 保留原檔，用歷史版本或對應的離線工具。 |
 | 2026-12-29 | `cb1af6548` | [Single-shot Rabi、T1改用 Native 4](2026-12-29-singleshot-rabi-t1-native-v4.md) | `singleshot/amp_rabi`、`singleshot/len_rabi`、`singleshot/t1`、`singleshot/t1/t1_with_tone`、`singleshot/t1_tone_sweep/freq`、`singleshot/t1_tone_sweep/gain` | [只讀 major 4，舊檔另處理](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。 |
 | 2026-12-29 | `a2b9947d3`（`88598a766`、`97f22f2aa`） | [Mux 時域與 GE改用 Native 4](native-v4-mux-time.md) | `mux/rabi/amp`、`mux/rabi/len`、`mux/singleshot/ge`、`mux/t1`、`mux/time_domain/t2echo`、`mux/time_domain/t2ramsey` | [只讀 major 4，舊檔另處理](2026-12-29-native-named-arrays.md#一般讀取只接受-major-4)。 |
