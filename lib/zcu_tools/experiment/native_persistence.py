@@ -584,15 +584,14 @@ def metadata_from_container(container: Container | ContainerV4) -> RunMetadata:
 def read_run_metadata(path: Path) -> RunMetadata:
     """Read typed run metadata without loading arrays, cfg or the whole container.
 
-    This reader accepts zcu.container 3.x or 4.x files (ADR-0080), not legacy
-    zcu.experiment-data 2.x files.
+    Only zcu.container 4.x headers are accepted (ADR-0080).
     This is an explicit complete projection using the full RunMetadata schema;
     unlike restore_run it validates every metadata field.
     Invalid metadata/format raises path-qualified ValueError; missing documents
     raise path-qualified KeyError and I/O errors propagate. No full-load fallback,
     live capture, registry lookup or filename-derived identity is used.
     """
-    doc = read_doc(path, "metadata", major="3-or-4")
+    doc = read_doc(path, "metadata", major=4)
     try:
         return _validate_metadata_doc(doc)
     except ValueError as error:

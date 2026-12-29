@@ -24,13 +24,13 @@ def metadata_doc() -> datafile.JsonObject:
 def metadata_path(tmp_path: Path, metadata_doc: datafile.JsonObject) -> Path:
     """Create a generic container without requiring experiment cfg or arrays."""
     path = tmp_path / "saved-run.h5"
-    datafile.save(
+    datafile.save_v4(
         path,
-        datafile.Container(
+        datafile.ContainerV4(
             {},
             {"metadata": metadata_doc},
             {},
-            datafile.ContainerAttrs("3.0", "synthetic", "experiment-run", {}),
+            datafile.ContainerAttrs("4.0", "synthetic", "experiment-run", {}),
         ),
     )
     return path
@@ -40,11 +40,11 @@ def test_metadata_from_container_returns_typed_evidence_without_io(
     metadata_doc: datafile.JsonObject,
 ) -> None:
     metadata_doc["future"] = {"unknown": [True, None]}
-    container = datafile.Container(
+    container = datafile.ContainerV4(
         {},
         {"metadata": metadata_doc},
         {},
-        datafile.ContainerAttrs("3.0", "synthetic", "experiment-run", {}),
+        datafile.ContainerAttrs("4.0", "synthetic", "experiment-run", {}),
     )
     actual = native_persistence.metadata_from_container(container)
     assert actual == native_metadata()
@@ -57,11 +57,11 @@ def test_native_metadata_preserves_ordered_alias_lists(
     snapshot = metadata_doc["snapshot"]
     assert isinstance(snapshot, dict)
     snapshot["roles"] = {"participants": ["Q3", "Q1"], "qubit": "Q1"}
-    container = datafile.Container(
+    container = datafile.ContainerV4(
         {},
         {"metadata": metadata_doc},
         {},
-        datafile.ContainerAttrs("3.0", "synthetic", "experiment-run", {}),
+        datafile.ContainerAttrs("4.0", "synthetic", "experiment-run", {}),
     )
     try:
         actual = native_persistence.metadata_from_container(container)
@@ -72,8 +72,8 @@ def test_native_metadata_preserves_ordered_alias_lists(
 
 
 def test_metadata_from_container_rejects_missing_metadata() -> None:
-    container = datafile.Container(
-        {}, {}, {}, datafile.ContainerAttrs("3.0", "synthetic", None, {})
+    container = datafile.ContainerV4(
+        {}, {}, {}, datafile.ContainerAttrs("4.0", "synthetic", None, {})
     )
     with pytest.raises(ValueError, match="/docs/metadata"):
         native_persistence.metadata_from_container(container)
@@ -84,11 +84,11 @@ def test_metadata_from_container_rejects_invalid_metadata(
     metadata_doc: datafile.JsonObject, completion: datafile.JsonScalar
 ) -> None:
     metadata_doc["completion"] = completion
-    container = datafile.Container(
+    container = datafile.ContainerV4(
         {},
         {"metadata": metadata_doc},
         {},
-        datafile.ContainerAttrs("3.0", "synthetic", None, {}),
+        datafile.ContainerAttrs("4.0", "synthetic", None, {}),
     )
     with pytest.raises(ValueError, match="/docs/metadata"):
         native_persistence.metadata_from_container(container)
@@ -101,29 +101,19 @@ def test_read_run_metadata_returns_typed_evidence_despite_unreadable_vars(
         file.create_group("vars/broken")
         file.create_dataset("docs/cfg", data="not JSON")
     with pytest.raises(datafile.FormatError):
-        datafile.load(metadata_path)
+        datafile.load_v4(metadata_path)
     actual = native_persistence.read_run_metadata(metadata_path)
     assert actual == native_metadata()
     assert actual.snapshot.entry_name == "entry"
     assert actual.provenance.hostname == "synthetic-host"
 
 
-def test_read_run_metadata_for_named_arrays_ignores_broken_vars(
-    tmp_path: Path, metadata_doc: datafile.JsonObject
-) -> None:
-    path = tmp_path / "run.h5"
-    datafile.save_v4(
-        path,
-        datafile.ContainerV4(
-            {},
-            {"metadata": metadata_doc},
-            {},
-            datafile.ContainerAttrs("4.0", "synthetic", "experiment-run", {}),
-        ),
-    )
-    with h5py.File(path, "r+") as file:
-        file.create_group("vars/broken")
-    assert native_persistence.read_run_metadata(path) == native_metadata()
+def test_read_run_metadata_requires_current_header(metadata_path: Path) -> None:
+    with h5py.File(metadata_path, "r+") as file:
+        file.attrs["format_version"] = "3.0"
+    with pytest.raises(datafile.FormatError, match="format_version") as caught:
+        native_persistence.read_run_metadata(metadata_path)
+    assert str(metadata_path) in str(caught.value)
 
 
 def test_read_run_metadata_missing_doc_names_source(metadata_path: Path) -> None:
