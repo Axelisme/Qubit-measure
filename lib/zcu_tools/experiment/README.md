@@ -106,7 +106,7 @@ Recipe 與 Workflow 各有自己的上層環境，共用 [`ScriptHost`](script_h
 
 Run 和 analysis 回傳 `dict[str, bytes]`，以 `live-`／`analysis-` 加 URL-escaped 圖名和 `.png`，按 Figure 目前尺寸、100 dpi 編碼。Stage 釋放自己的呈現，不重設環境 seed、不改接線或關閉 caller 的環境；[模擬環境](../simulators/README.md#environment-ownership)定義何時明確 close。Caller 自存 bytes，[probe snapshot 工具](../../../tools/snapshots.md#probe-snapshots)另管 snapshot 格式及比較。
 
-[`probe.generators`](probe/generators.py) 的 `synthesize` 對公開 model 的輸出加高斯噪聲，`sample_iq_shots` 依 excited population 取 raw complex IQ；兩者各用本地 RNG，shape 與參數見 docstring。由 caller 組 Result，再單獨驗 save 或 analysis。`compare_roundtrip` 可直接比較兩份 Result，規則見 [比較函式的 docstring](probe/_comparison.py)：一般欄位 exact。`ProductSums` 比對型別、類別順序、校準與總和。直接用 `DataMeta` 宣告換算的浮點欄位容許 `2 * eps` 相對誤差。手寫轉換的欄位逐值精確比較，即使內部用另一個 Result 轉換單位。遇到混合單位時另按欄核對，例如[讀出鏈 Auto](../../../zcu_lab/v2/chain/README.md#讀出調參的保存)。輸出 `False` 不等同 I/O 或 restore 失敗；後兩者會拋例外。固定 Run 值的範例見 [Lab 的 T2Echo 保存驗收](../../../zcu_lab/README.md#準備-python-檔)。
+[`probe.generators`](probe/generators.py) 的 `synthesize` 對公開 model 的輸出加高斯噪聲，`sample_iq_shots` 依 excited population 取 raw complex IQ；兩者各用本地 RNG，shape 與參數見 docstring。由 caller 組 Result，再單獨驗 save 或 analysis。`compare_roundtrip` 可直接比較兩份 Result，規則見 [比較函式的 docstring](probe/_comparison.py)：一般欄位 exact。`ProductSums` 比對型別、類別順序、校準與總和。直接用 `DataMeta` 宣告換算的浮點欄位容許 `2 * eps` 相對誤差。手寫轉換的欄位仍逐值精確比較。只標單位、不換算的欄位也精確比較，例如[讀出鏈 Auto 的搜尋座標和確認點](../../../zcu_lab/v2/chain/README.md#讀出調參的保存)。輸出 `False` 不等同 I/O 或 restore 失敗；後兩者會拋例外。固定 Run 值的範例見 [Lab 的 T2Echo 保存驗收](../../../zcu_lab/README.md#準備-python-檔)。
 
 ## GE 模型診斷
 

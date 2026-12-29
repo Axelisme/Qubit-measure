@@ -15,7 +15,6 @@ from zcu_tools.analysis.readout_tuning import score_readout_tuning
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import Axis, DataArray, Variable
 from zcu_tools.experiment import (
-    BaseResult,
     DataMeta,
     Experiment,
     RunSpec,
@@ -59,15 +58,6 @@ from zcu_lab.v2.support.readout_tuning import (
 
 
 @dataclass(frozen=True)
-class _ConfirmationCoordinates(BaseResult):
-    """Store the optional endpoint vector as three scalars with separate units."""
-
-    confirm_freq: Annotated[float | None, DataMeta("confirm_freq", unit="MHz")]
-    confirm_gain: Annotated[float | None, DataMeta("confirm_gain", unit="a.u.")]
-    confirm_length: Annotated[float | None, DataMeta("confirm_length", unit="us")]
-
-
-@dataclass(frozen=True)
 class ReadoutTuneAutoResult(FiveReadResult):
     """Completed length programs and search decisions, followed by confirmation.
 
@@ -92,7 +82,10 @@ class ReadoutTuneAutoResult(FiveReadResult):
     sums: Annotated[
         NDArray[np.float64], DataMeta("sums", dims=("Search point", "Statistic"))
     ]
-    confirm_point: NDArray[np.float64] | None
+    confirm_point: Annotated[
+        NDArray[np.float64] | None,
+        DataMeta("confirm_point", dims=("Parameter",), unit="(MHz, a.u., us)"),
+    ]
     confirm_sums: Annotated[
         NDArray[np.float64] | None, DataMeta("confirm_sums", dims=("Statistic",))
     ]
@@ -102,35 +95,22 @@ class ReadoutTuneAutoResult(FiveReadResult):
     ]
 
     def save(self) -> dict[str, DataArray]:
-        """Save the declared fields and split the endpoint vector by unit."""
-        _validate_result(self)
+        """Save the search, rejecting malformed rows or a partial confirmation."""
         self._validate_native_shapes()
-        endpoint = self.confirm_point
-        if endpoint is None:
-            confirm = (None, None, None)
-        else:
-            if endpoint.dtype != np.float64:
-                raise ValueError("Confirmation coordinates must have dtype float64")
-            confirm = (float(endpoint[0]), float(endpoint[1]), float(endpoint[2]))
-        return super().save() | _ConfirmationCoordinates(*confirm).save()
+        return super().save()
 
     @classmethod
     def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
-        """Restore the recorded search; reject incomplete endpoint coordinates."""
-        coords = _ConfirmationCoordinates.load(data)
-        endpoint = (coords.confirm_freq, coords.confirm_gain, coords.confirm_length)
-        if any(value is None for value in endpoint):
-            if not all(value is None for value in endpoint):
-                raise ValueError("Confirmation requires all three endpoint coordinates")
-            confirm_point = None
-        else:
-            confirm_point = np.array(endpoint, dtype=np.float64)
-        result = super().load(data, confirm_point=confirm_point, **custom_fields)
-        _validate_result(result)
+        """Restore the search, rejecting malformed rows or a partial confirmation."""
+        result = super().load(data, **custom_fields)
         result._validate_native_shapes()
         return result
 
     def _validate_native_shapes(self) -> None:
+        if (self.confirm_point is None) != (self.confirm_sums is None):
+            raise ValueError(
+                "Confirmation requires both coordinates and five-read sums"
+            )
         if self.points.ndim != 2 or self.points.shape[1] != 3:
             raise ValueError("Search points require three coordinates each")
         if self.coarse.shape != (6,) or self.rounds.shape[1:] != (24,):
@@ -253,13 +233,6 @@ class ReadoutTuneAutoCfg(ConfigBase):
         space = search_space(self.freq, self.gain, self.length, self.kappa)
         initial_point(space, self.init_freq, self.init_gain, self.init_length)
         return self
-
-
-def _validate_result(result: ReadoutTuneAutoResult) -> None:
-    if (result.confirm_point is None) != (result.confirm_sums is None):
-        raise ValueError("Confirmation requires both coordinates and five-read sums")
-    if result.confirm_point is not None and result.confirm_point.shape != (3,):
-        raise ValueError("Confirmation requires all three endpoint coordinates")
 
 
 def _labber_search(result: ReadoutTuneAutoResult) -> dict[str, Variable]:
