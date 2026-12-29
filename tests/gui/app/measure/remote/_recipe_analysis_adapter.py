@@ -2,9 +2,10 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Annotated
 
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.experiment import AxesSpec, RunRecord, ZSpec
+from zcu_tools.experiment import BaseResult, DataMeta, RunRecord, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.gui.app.measure.adapter import (
     Adapter,
@@ -35,8 +36,8 @@ class LineCfg(ConfigBase):
 
 
 @dataclass
-class LineResult:
-    value: float = 1.0
+class LineResult(BaseResult):
+    value: Annotated[float, DataMeta("value", dims=())] = 1.0
 
 
 def RecipeLines_make_form(ctx: FormContext) -> Form[LineCfg]:
@@ -70,9 +71,7 @@ def RecipeLines_get_writeback_items(
 
 
 RecipeLines = Adapter(
-    spec=AxesSpec(
-        axes=(),
-        z=ZSpec("value", "data", ""),
+    spec=RunSpec(
         result_type=LineResult,
         cfg_type=LineCfg,
         tag="test/RecipeLines",

@@ -1,9 +1,10 @@
 """Synthetic registered value shared by GUI registry and reload tests."""
 
 from dataclasses import dataclass
+from typing import Annotated
 
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.experiment import AxesSpec, ZSpec
+from zcu_tools.experiment import BaseResult, DataMeta, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.gui.app.measure.adapter import Adapter, Analysis, AnalyzeRequest
@@ -12,8 +13,8 @@ from zcu_tools.plotting.plots import Plots
 
 
 @dataclass
-class DummyResult:
-    value: float = 0.0
+class DummyResult(BaseResult):
+    value: Annotated[float, DataMeta("value", dims=())] = 0.0
 
 
 @dataclass
@@ -45,9 +46,7 @@ def dummy_analyze[C: ConfigBase](
 
 
 DummyAdapter = Adapter(
-    spec=AxesSpec(
-        axes=(),
-        z=ZSpec("value", "value", ""),
+    spec=RunSpec(
         result_type=DummyResult,
         cfg_type=ConfigBase,
         tag="test/dummy",

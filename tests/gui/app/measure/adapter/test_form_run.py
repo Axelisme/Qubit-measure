@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.experiment import AxesSpec, ZSpec
+from zcu_tools.experiment import BaseResult, RunSpec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.scope import Scope
@@ -19,7 +19,7 @@ class MeasurementCfg(ConfigBase):
 
 
 @dataclass
-class MeasurementResult:
+class MeasurementResult(BaseResult):
     cfg: MeasurementCfg
 
 
@@ -34,9 +34,7 @@ def measurement_form(ctx: FormContext) -> Form[MeasurementCfg]:
 
 
 FormAdapter = Adapter(
-    spec=AxesSpec(
-        axes=(),
-        z=ZSpec("cfg", "cfg", ""),
+    spec=RunSpec(
         result_type=MeasurementResult,
         cfg_type=MeasurementCfg,
         tag="test/measurement",

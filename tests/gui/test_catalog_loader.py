@@ -161,18 +161,17 @@ def test_deferred_import_cannot_use_previous_bytecode(
         """
         from reload_fixture.core import Base
         from dataclasses import dataclass
-        from zcu_tools.experiment import AxesSpec, ZSpec
+        from zcu_tools.experiment import BaseResult, RunSpec
         from zcu_tools.cfg_model import ConfigBase
         from tests.gui._adapter_fakes import DummyAdapter
         @dataclass
-        class Result:
+        class Result(BaseResult):
             label: str
         def run(cfg, *, context):
             from reload_fixture.domain.experiment import Experiment
             from zcu_tools.experiment.records import RunRecord
             return RunRecord(cfg=cfg, result=Result(Experiment().label()))
-        Adapter = Base(spec=AxesSpec(axes=(), z=ZSpec("label", "label", ""),
-            result_type=Result, cfg_type=ConfigBase, tag="test/deferred"),
+        Adapter = Base(spec=RunSpec(result_type=Result, cfg_type=ConfigBase, tag="test/deferred"),
             make_form=DummyAdapter.make_form, run=run, guide=None)
     """,
     )
