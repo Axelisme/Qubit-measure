@@ -20,16 +20,7 @@ from zcu_tools.analysis.fitting import (
 )
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import DataMeta, Experiment, RunSpec, config
-from zcu_tools.experiment.axes_spec import (
-    GroupedAxesSpec,
-    GroupedLoadData,
-    RunValueSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
-)
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
 from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
@@ -50,7 +41,6 @@ from zcu_tools.utils.process import find_rotate_angle, rotate2real
 
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.detune import actual_detune
-from zcu_lab.v2.support.iq_mean import average_without_sums
 from zcu_lab.v2.twotone.time_domain.trace import (
     LifetimeStats,
     LifetimeTrace,
@@ -150,33 +140,6 @@ class T2EchoCfg(ConfigBase):
     ]
 
 
-_TIME_AXIS = VariableAxisSpec(field_name="times", label="Time", unit="s", scale=1e-6)
-_MOMENT_COLUMNS = (0, 1, 2, 3, 4, 5)
-
-
-def _build_result(data: GroupedLoadData[T2EchoCfg]) -> T2EchoResult:
-    """Restore mean IQ and optional moments aligned to the same delays."""
-    signal = data.variable("data")
-    (times,) = signal.axes
-    detune = data.run_values.nullable_scalar("true_activate_detune")
-    moments = data.variables.get(DataVariable("iq_moments"))
-    if moments is None:
-        return T2EchoResult(times, average=signal.z, true_activate_detune=detune)
-    columns, moment_times = moments.axes
-    if not np.array_equal(times, moment_times):
-        raise ValueError("/vars/iq_moments: Time axis must equal /vars/data Time axis")
-    if not np.array_equal(columns, _MOMENT_COLUMNS):
-        raise ValueError(
-            "/vars/iq_moments: Moment axis must contain columns 0 through 5"
-        )
-    return T2EchoResult(
-        times,
-        average=average_without_sums(moments.z, signal.z),
-        stats=LifetimeStats(moments.z),
-        true_activate_detune=detune,
-    )
-
-
 class T2EchoExp(Experiment[T2EchoResult, T2EchoCfg]):
     Options: ClassVar[type[T2EchoAnalyzeOptions]] = T2EchoAnalyzeOptions
 
@@ -186,43 +149,6 @@ class T2EchoExp(Experiment[T2EchoResult, T2EchoCfg]):
         cfg_schema_version="4.0",
         tag="twotone/ge/t2echo",
         labber_builder=trace_labber,
-        native_v3=GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    "data",
-                    (_TIME_AXIS,),
-                    VariableZSpec(
-                        "average", label="Signal", unit="a.u.", dtype=np.complex128
-                    ),
-                ),
-                VariableSpec(
-                    "iq_moments",
-                    (
-                        VariableAxisSpec(
-                            label="Moment", unit="", values=_MOMENT_COLUMNS
-                        ),
-                        _TIME_AXIS,
-                    ),
-                    VariableZSpec("stats", label="IQ moments", unit=""),
-                    required=False,
-                ),
-            ),
-            result_type=T2EchoResult,
-            cfg_type=T2EchoCfg,
-            cfg_schema_version="4.0",
-            tag="twotone/ge/t2echo",
-            result_builder=_build_result,
-            labber_variables=("data",),
-            run_values=(
-                RunValueSpec(
-                    field_name="true_activate_detune",
-                    wire_name="true_activate_detune",
-                    unit="Hz",
-                    scale=1e6,
-                    allow_unknown=True,
-                ),
-            ),
-        ),
     )
 
     def run(self, cfg: T2EchoCfg, *, context: RunContext) -> T2EchoResult:

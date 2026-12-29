@@ -12,17 +12,12 @@ from numpy.typing import NDArray
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.shot_uncertainty import IQCovarianceError, iq_mean_covariance
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import Axis, DataVariable, Variable
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
     config,
 )
 from zcu_tools.experiment.context import RunContext
@@ -42,15 +37,13 @@ from zcu_tools.program.v2 import (
 from zcu_tools.program.v2.read_axes import IQStats, ProductSums, product_sums
 
 from zcu_lab.v2.support import live_errorbar
-from zcu_lab.v2.support.iq_mean import average_without_sums, mean_iq
+from zcu_lab.v2.support.iq_mean import mean_iq
 
 logger = logging.getLogger(__name__)
 
 _TITLE = "MIST probe-gain trace"
 _GAIN_LABEL = "Probe gain (a.u.)"
 _IQ_LABEL = "Mean IQ displacement (a.u.)"
-_GAIN_AXIS = VariableAxisSpec(field_name="gains", label="Drive Power", unit="a.u.")
-_MOMENT_COLUMNS = np.arange(6, dtype=np.float64)
 
 
 class PowerDepStats(ProductSums):
@@ -244,29 +237,6 @@ class PowerDepCfg(ConfigBase):
     ]
 
 
-def _build_result(data: GroupedLoadData[PowerDepCfg]) -> PowerDepResult:
-    """Restore historical mean IQ or same-shot sums on its validated gain grid."""
-    signal = data.variable("data")
-    (gains,) = signal.axes
-    moments = data.variables.get(DataVariable("iq_moments"))
-    if moments is None:
-        return PowerDepResult(gains, signal.z)
-    columns, moment_gains = moments.axes
-    if not np.array_equal(gains, moment_gains):
-        raise ValueError(
-            "/vars/iq_moments: Drive Power axis must equal /vars/data axis"
-        )
-    if not np.array_equal(columns, _MOMENT_COLUMNS):
-        raise ValueError(
-            "/vars/iq_moments: Moment axis must contain columns 0 through 5"
-        )
-    return PowerDepResult(
-        gains,
-        mean_iq=average_without_sums(moments.z, signal.z),
-        stats=PowerDepStats(moments.z),
-    )
-
-
 def _labber_mean(result: PowerDepResult) -> Mapping[str, Variable]:
     """Export only mean complex IQ on the historical gain axis."""
     gain = Axis("Drive Power", "a.u.", result.gains)
@@ -282,34 +252,6 @@ class PowerDepExp(Experiment[PowerDepResult, PowerDepCfg]):
         cfg_schema_version="3.0",
         tag="mist/gain",
         labber_builder=_labber_mean,
-        native_v3=GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    "data",
-                    (_GAIN_AXIS,),
-                    VariableZSpec(
-                        "mean_iq", label="Signal", unit="a.u.", dtype=np.complex128
-                    ),
-                ),
-                VariableSpec(
-                    "iq_moments",
-                    (
-                        VariableAxisSpec(
-                            label="Moment", unit="", values=_MOMENT_COLUMNS
-                        ),
-                        _GAIN_AXIS,
-                    ),
-                    VariableZSpec("stats.sums", label="IQ moments", unit=""),
-                    required=False,
-                ),
-            ),
-            result_type=PowerDepResult,
-            cfg_type=PowerDepCfg,
-            cfg_schema_version="3.0",
-            tag="mist/gain",
-            result_builder=_build_result,
-            labber_variables=("data",),
-        ),
     )
 
     def run(

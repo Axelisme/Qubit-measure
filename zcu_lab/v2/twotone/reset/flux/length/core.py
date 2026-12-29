@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
-from functools import partial
 from typing import Annotated, ClassVar
 
 import numpy as np
@@ -12,17 +11,12 @@ from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -43,7 +37,6 @@ from zcu_tools.program.v2.read_axes import IQStats, product_sums
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.twotone.reset._iq import (
     ResetStats,
-    average_without_sums,
     reset_labber_signal,
     reset_mean,
     validate_flux_switches,
@@ -188,68 +181,11 @@ class LengthCfg(ConfigBase):
     ]
 
 
-_SCAN_AXIS = VariableAxisSpec(
-    field_name="lengths",
-    label="Flux reset length",
-    unit="s",
-    scale=1e-6,
-    dtype=np.float64,
-)
-_BRANCH_0 = VariableAxisSpec(
-    values=(0, 1), label="After reset pi (0=off, 1=on)", unit="None", dtype=np.int64
-)
-_BRANCH_1 = VariableAxisSpec(
-    values=(0, 1), label="Before reset pi (0=off, 1=on)", unit="None", dtype=np.int64
-)
-_MEAN_AXES = (_SCAN_AXIS, _BRANCH_0, _BRANCH_1)
-_MOMENT_COLUMNS = (0, 1, 2, 3, 4, 5)
 _TITLE = "Flux reset duration sweep"
 _XLABEL = "Flux reset duration (µs)"
 _BRANCH_LABELS = ("No π pulses", "π after", "π before", "π before and after")
 _I_LABEL = "Mean IQ real (a.u.)"
 _Q_LABEL = "Mean IQ imaginary (a.u.)"
-
-
-def _restore(data: GroupedLoadData[LengthCfg]) -> LengthResult:
-    """Load mean-only files or the mean and moments sharing its acquisition grid."""
-    mean = data.variable("data")
-    moments = data.variables.get(DataVariable("iq_moments"))
-    if moments is None:
-        return LengthResult(mean.axes[0], average=mean.z)
-    if not np.array_equal(moments.axes[0], _MOMENT_COLUMNS) or not all(
-        np.array_equal(old, new)
-        for old, new in zip(mean.axes, moments.axes[1:], strict=True)
-    ):
-        raise ValueError(
-            "iq_moments axes do not match the stored IQ grid and moment columns"
-        )
-    stats = ResetStats(moments.z)
-    return LengthResult(mean.axes[0], stats, average_without_sums(stats, mean.z))
-
-
-_NATIVE_V3 = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            "data",
-            _MEAN_AXES,
-            VariableZSpec("average", label="Signal", unit="a.u.", dtype=np.complex128),
-        ),
-        VariableSpec(
-            "iq_moments",
-            (
-                VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                *_MEAN_AXES,
-            ),
-            VariableZSpec("stats.sums", label="IQ moments", unit=""),
-            required=False,
-        ),
-    ),
-    result_type=LengthResult,
-    cfg_type=LengthCfg,
-    cfg_schema_version="3.0",
-    tag="twotone/reset/flux/length",
-    result_builder=_restore,
-)
 
 
 class LengthExp(Experiment[LengthResult, LengthCfg]):
@@ -260,8 +196,12 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         result_type=LengthResult,
         cfg_type=LengthCfg,
         cfg_schema_version="3.0",
-        native_v3=_NATIVE_V3,
-        labber_builder=partial(reset_labber_signal, _NATIVE_V3.variables[0]),
+        labber_builder=lambda result: reset_labber_signal(
+            result.signals,
+            Axis("Before reset pi (0=off, 1=on)", "None", np.asarray(result.before_pi)),
+            Axis("After reset pi (0=off, 1=on)", "None", np.asarray(result.after_pi)),
+            Axis("Flux reset length", "s", result.lengths * 1e-6),
+        ),
     )
 
     def run(self, cfg: LengthCfg, *, context: RunContext) -> LengthResult:

@@ -20,17 +20,10 @@ from zcu_tools.analysis.fitting import (
 )
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import (
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    RunValueSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
     config,
 )
 from zcu_tools.experiment.context import RunContext
@@ -48,12 +41,11 @@ from zcu_tools.program.v2 import (
     SweepCfg,
     TimelineBuilder,
 )
-from zcu_tools.program.v2.read_axes import IQStats, product_sums
+from zcu_tools.program.v2.read_axes import IQ, IQStats, product_sums
 from zcu_tools.utils.process import find_rotate_angle
 
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.support.detune import actual_detune
-from zcu_lab.v2.support.iq_mean import average_without_sums
 from zcu_lab.v2.twotone.time_domain.trace import (
     LifetimeStats,
     LifetimeTrace,
@@ -100,33 +92,8 @@ def t2ramsey_signal2real(signals: NDArray[np.complex128]) -> NDArray[np.float64]
     return signals.real * i + signals.imag * q
 
 
-_TIME_AXIS = VariableAxisSpec(label="Time", unit="s", scale=1e-6, field_name="times")
-_MOMENT_COLUMNS = tuple(range(6))
 _DELAY_LABEL = "Free-evolution delay (µs)"
 _IQ_LABEL = "IQ projection (a.u.)"
-
-
-def _build_result(data: GroupedLoadData[T2RamseyCfg]) -> T2RamseyResult:
-    """Restore mean IQ and optional sums on the same saved delay grid."""
-    trace = data.variable("data")
-    (times,) = trace.axes
-    detune = data.run_values.nullable_scalar("true_activate_detune")
-    moments = data.variables.get(DataVariable("iq_moments"))
-    if moments is None:
-        return T2RamseyResult(times, average=trace.z, true_activate_detune=detune)
-    columns, moment_times = moments.axes
-    if not np.array_equal(times, moment_times) or not np.array_equal(
-        columns, _MOMENT_COLUMNS
-    ):
-        raise ValueError(
-            "/vars/iq_moments: expected columns 0–5 on the /vars/data delay grid"
-        )
-    return T2RamseyResult(
-        times,
-        average=average_without_sums(moments.z, trace.z),
-        stats=LifetimeStats(moments.z),
-        true_activate_detune=detune,
-    )
 
 
 class T2RamseyCfg(ConfigBase):
@@ -176,43 +143,6 @@ class T2RamseyExp(Experiment[T2RamseyResult, T2RamseyCfg]):
         cfg_schema_version="4.0",
         tag="twotone/ge/t2ramsey",
         labber_builder=trace_labber,
-        native_v3=GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    "data",
-                    (_TIME_AXIS,),
-                    VariableZSpec(
-                        "average", label="Signal", unit="a.u.", dtype=np.complex128
-                    ),
-                ),
-                VariableSpec(
-                    "iq_moments",
-                    (
-                        VariableAxisSpec(
-                            label="Moment", unit="", values=_MOMENT_COLUMNS
-                        ),
-                        _TIME_AXIS,
-                    ),
-                    VariableZSpec("stats", label="IQ moments", unit=""),
-                    required=False,
-                ),
-            ),
-            result_builder=_build_result,
-            labber_variables=("data",),
-            run_values=(
-                RunValueSpec(
-                    field_name="true_activate_detune",
-                    wire_name="true_activate_detune",
-                    unit="Hz",
-                    scale=1e6,
-                    allow_unknown=True,
-                ),
-            ),
-            result_type=T2RamseyResult,
-            cfg_type=T2RamseyCfg,
-            cfg_schema_version="4.0",
-            tag="twotone/ge/t2ramsey",
-        ),
     )
 
     def run(self, cfg: T2RamseyCfg, *, context: RunContext) -> T2RamseyResult:
@@ -257,7 +187,7 @@ class T2RamseyExp(Experiment[T2RamseyResult, T2RamseyCfg]):
 
         fig.show()
         signals_buffer = SignalBuffer(
-            (len(lengths), len(_MOMENT_COLUMNS)), dtype=np.float64, on_update=update
+            (len(lengths), IQ.Q2 + 1), dtype=np.float64, on_update=update
         )
         # 3. Measure freely evolving coherence with a phase-ramped final projection.
         with Schedule(signals_buffer, scope=context.scope) as sched:

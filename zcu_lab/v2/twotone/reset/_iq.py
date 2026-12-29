@@ -1,12 +1,8 @@
 """Named statistics and the mean-IQ view used by reset diagnostics."""
 
-from dataclasses import replace
-from typing import Protocol
-
 import numpy as np
 from numpy.typing import NDArray
-from zcu_tools.datafile import Variable
-from zcu_tools.experiment import VariableSpec
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.program.v2.read_axes import IQ, ProductSums
 
 from zcu_lab.v2.support import iq_mean
@@ -18,17 +14,11 @@ class ResetStats(ProductSums):
     readout = IQ("readout")
 
 
-class _HasResetSignals(Protocol):
-    @property
-    def signals(self) -> NDArray[np.complex128]: ...
-
-
 def reset_labber_signal(
-    variable: VariableSpec, result: _HasResetSignals
+    signals: NDArray[np.complex128], *axes: Axis
 ) -> dict[str, Variable]:
-    """Export the derived mean IQ using the historical variable's labels and axes."""
-    mean = replace(variable, z=replace(variable.z, field_name="signals"))
-    return {"data": mean.variable_from_result(result, context="Reset mean IQ")}
+    """Export complex means on the supplied outer-to-inner reset axes."""
+    return {"data": Variable(signals, axes, "a.u.")}
 
 
 def validate_flux_switches(

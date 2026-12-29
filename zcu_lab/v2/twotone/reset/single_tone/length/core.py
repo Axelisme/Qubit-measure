@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
-from functools import partial
 from typing import Annotated, ClassVar
 
 import numpy as np
@@ -10,17 +9,12 @@ from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
     config,
 )
 from zcu_tools.experiment.context import RunContext
@@ -42,7 +36,6 @@ from zcu_tools.program.v2.read_axes import IQStats, product_sums
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.twotone.reset._iq import (
     ResetStats,
-    average_without_sums,
     reset_labber_signal,
     reset_mean,
 )
@@ -141,55 +134,9 @@ class LengthCfg(ConfigBase):
     ]
 
 
-_SCAN_AXIS = VariableAxisSpec(
-    field_name="lengths", label="Length", unit="s", scale=1e-6
-)
-_MOMENT_COLUMNS = (0, 1, 2, 3, 4, 5)
 _XLABEL = "Reset pulse duration (µs)"
 _YLABEL = "Mean IQ on principal axis (a.u.)"
 _TITLE = "Single-tone reset"
-
-
-def _restore(data: GroupedLoadData[LengthCfg]) -> LengthResult:
-    """Restore the historical mean and, if present, moments on the same scan grid."""
-    mean = data.variable("data")
-    moments = data.variables.get(DataVariable("iq_moments"))
-    if moments is None:
-        return LengthResult(mean.axes[0], average=mean.z)
-    columns, scan = moments.axes
-    if not np.array_equal(columns, _MOMENT_COLUMNS) or not np.array_equal(
-        scan, mean.axes[0]
-    ):
-        raise ValueError(
-            "iq_moments axes do not match the stored scan and moment columns"
-        )
-    stats = ResetStats(moments.z)
-    return LengthResult(mean.axes[0], stats, average_without_sums(stats, mean.z))
-
-
-_NATIVE_V3 = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            "data",
-            (_SCAN_AXIS,),
-            VariableZSpec("average", label="Signal", unit="a.u.", dtype=np.complex128),
-        ),
-        VariableSpec(
-            "iq_moments",
-            (
-                VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                _SCAN_AXIS,
-            ),
-            VariableZSpec("stats.sums", label="IQ moments", unit=""),
-            required=False,
-        ),
-    ),
-    result_type=LengthResult,
-    cfg_type=LengthCfg,
-    cfg_schema_version="3.0",
-    tag="twotone/reset/single_tone/length",
-    result_builder=_restore,
-)
 
 
 class LengthExp(Experiment[LengthResult, LengthCfg]):
@@ -198,8 +145,10 @@ class LengthExp(Experiment[LengthResult, LengthCfg]):
         result_type=LengthResult,
         cfg_type=LengthCfg,
         cfg_schema_version="3.0",
-        native_v3=_NATIVE_V3,
-        labber_builder=partial(reset_labber_signal, _NATIVE_V3.variables[0]),
+        labber_builder=lambda result: reset_labber_signal(
+            result.signals,
+            Axis("Length", "s", result.lengths * 1e-6),
+        ),
     )
 
     def run(self, cfg: LengthCfg, *, context: RunContext) -> LengthResult:

@@ -12,18 +12,13 @@ from numpy.typing import NDArray
 from pydantic import Field
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import Axis, DataVariable, Variable
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunRecord,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.v2.runtime import run_acquire_reduced
@@ -41,7 +36,7 @@ from zcu_tools.program.v2.read_axes import IQStats, product_sums
 from zcu_tools.utils.process import find_rotate_angle
 
 from zcu_lab.v2.support import live_errorbar
-from zcu_lab.v2.support.iq_mean import average_without_sums, mean_iq
+from zcu_lab.v2.support.iq_mean import mean_iq
 from zcu_lab.v2.twotone._control_stats import ControlReadoutStats
 
 
@@ -122,36 +117,6 @@ def _direction(signals: NDArray[np.complex128]) -> tuple[float, float]:
     return (float(np.cos(angle)), float(np.sin(angle)))
 
 
-_TRACE_AXIS = VariableAxisSpec(
-    label="Times",
-    unit="a.u.",
-    field_name="times",
-    dtype=np.int64,
-)
-_MOMENT_COLUMNS = tuple(range(6))
-
-
-def _build_result(data: GroupedLoadData[ZigZagCfg]) -> ZigZagResult:
-    """Restore the measured trace and any shot moments on the same native axis."""
-    trace = data.variable("data")
-    (coordinates,) = trace.axes
-    moments = data.variables.get(DataVariable("iq_moments"))
-    if moments is None:
-        return ZigZagResult(coordinates, average=trace.z)
-    columns, moment_coordinates = moments.axes
-    if not np.array_equal(coordinates, moment_coordinates) or not np.array_equal(
-        columns, _MOMENT_COLUMNS
-    ):
-        raise ValueError(
-            "/vars/iq_moments: expected columns 0–5 on the /vars/data grid"
-        )
-    return ZigZagResult(
-        coordinates,
-        average=average_without_sums(moments.z, trace.z),
-        stats=ControlReadoutStats(moments.z),
-    )
-
-
 def _labber_curve(result: ZigZagResult) -> Mapping[str, Variable]:
     """Export the original mean IQ trace without exporting shot sums."""
     axis = Axis("Times", "a.u.", result.times)
@@ -165,34 +130,6 @@ class ZigZagExp(Experiment[ZigZagResult, ZigZagCfg]):
         cfg_type=ZigZagCfg,
         cfg_schema_version="3.0",
         labber_builder=_labber_curve,
-        native_v3=GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    "data",
-                    (_TRACE_AXIS,),
-                    VariableZSpec(
-                        "average", label="Signal", unit="a.u.", dtype=np.complex128
-                    ),
-                ),
-                VariableSpec(
-                    "iq_moments",
-                    (
-                        VariableAxisSpec(
-                            label="Moment", unit="", values=_MOMENT_COLUMNS
-                        ),
-                        _TRACE_AXIS,
-                    ),
-                    VariableZSpec("stats", label="IQ moments", unit=""),
-                    required=False,
-                ),
-            ),
-            result_builder=_build_result,
-            labber_variables=("data",),
-            result_type=ZigZagResult,
-            cfg_type=ZigZagCfg,
-            cfg_schema_version="3.0",
-            tag="twotone/ge/zigzag",
-        ),
     )
 
     def run(self, cfg: ZigZagCfg, *, context: RunContext) -> ZigZagResult:

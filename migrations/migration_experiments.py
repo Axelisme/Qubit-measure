@@ -6,6 +6,7 @@ import numpy as np
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.experiment import AxesSpec, Axis, Experiment, GroupedAxesSpec, ZSpec
 
+from migrations import iq_native
 from migrations.amp_rabi_native import AMP_RABI_V3
 from migrations.counts_native import AC_STARK, PAIR_EXPERIMENTS, SINGLESHOT_COUNTS
 from migrations.experiment_declaration import MigrationExperiment, historical_axes
@@ -36,7 +37,6 @@ from zcu_lab.v2.jpa.power import core as jpa_power
 from zcu_lab.v2.lookback import core as lookback
 from zcu_lab.v2.mist.flux_dep import core as mist_flux_dep
 from zcu_lab.v2.mist.power_dep.drive_freq import core as mist_power_dep_drive_freq
-from zcu_lab.v2.mist.power_dep.single_trace import core as mist_power_dep_single_trace
 from zcu_lab.v2.mux.amp_rabi import core as mux_amp_rabi
 from zcu_lab.v2.mux.len_rabi import core as mux_len_rabi
 from zcu_lab.v2.mux.onetone import core as mux_onetone
@@ -53,29 +53,18 @@ from zcu_lab.v2.singleshot.ge import core as singleshot_ge
 from zcu_lab.v2.singleshot.len_rabi import core as singleshot_len_rabi
 from zcu_lab.v2.twotone.ac_stark import core as twotone_ac_stark
 from zcu_lab.v2.twotone.ac_stark_ramsey import core as twotone_ac_stark_ramsey
-from zcu_lab.v2.twotone.allxy import core as twotone_allxy
 from zcu_lab.v2.twotone.ckp import core as twotone_ckp
 from zcu_lab.v2.twotone.dispersive import core as twotone_dispersive
 from zcu_lab.v2.twotone.flux_dep import core as twotone_fluxdep
 from zcu_lab.v2.twotone.freq import core as twotone_freq
 from zcu_lab.v2.twotone.power_dep import core as twotone_power_dep
-from zcu_lab.v2.twotone.rabi.len_rabi import core as twotone_rabi_len_rabi
 from zcu_lab.v2.twotone.reset.bath.freq_gain import core as twotone_reset_bath_freq_gain
-from zcu_lab.v2.twotone.reset.bath.length import core as twotone_reset_bath_length
-from zcu_lab.v2.twotone.reset.bath.phase import core as twotone_reset_bath_phase
 from zcu_lab.v2.twotone.reset.dual_tone.freq import core as twotone_reset_dual_tone_freq
-from zcu_lab.v2.twotone.reset.dual_tone.length import (
-    core as twotone_reset_dual_tone_length,
-)
 from zcu_lab.v2.twotone.reset.dual_tone.power import (
     core as twotone_reset_dual_tone_power,
 )
-from zcu_lab.v2.twotone.reset.rabi_check import core as twotone_reset_rabi_check
 from zcu_lab.v2.twotone.reset.single_tone.freq import (
     core as twotone_reset_single_tone_freq,
-)
-from zcu_lab.v2.twotone.reset.single_tone.length import (
-    core as twotone_reset_single_tone_length,
 )
 from zcu_lab.v2.twotone.ro_optimize.freq import core as twotone_ro_optimize_freq
 from zcu_lab.v2.twotone.ro_optimize.freq_gain import (
@@ -89,9 +78,6 @@ from zcu_lab.v2.twotone.time_domain.t1 import (
 from zcu_lab.v2.twotone.time_domain.t1 import (
     t1_with_tone as twotone_time_domain_t1_with_tone,
 )
-from zcu_lab.v2.twotone.time_domain.t2echo import core as twotone_time_domain_t2echo
-from zcu_lab.v2.twotone.time_domain.t2ramsey import core as twotone_time_domain_t2ramsey
-from zcu_lab.v2.twotone.zigzag import core as twotone_zigzag
 
 # Historical disk schemas precede shot moments and run values. Neither the
 # current native variables nor the Labber export projection defines these logs.
@@ -268,7 +254,7 @@ MIGRATION_EXPERIMENTS = (
         Axis("freqs", "Pulse frequency", "Hz", scale=1e6),
     ),
     _declaration(
-        mist_power_dep_single_trace.PowerDepExp,
+        iq_native.MIST_GAIN,
         schemas=_MIST_GAIN_SCHEMA,
     ),
     _declaration(mux_amp_rabi.MuxAmpRabiExp),
@@ -378,7 +364,7 @@ MIGRATION_EXPERIMENTS = (
         Axis("lengths", "Time", "s", scale=1e-6),
         Axis("gains", "Stark Pulse Gain", "a.u."),
     ),
-    _declaration(twotone_allxy.AllXY_Exp),
+    _declaration(iq_native.ALLXY),
     _single(
         "twotone/ge/ckp",
         twotone_ckp.CKP_Cfg,
@@ -421,7 +407,7 @@ MIGRATION_EXPERIMENTS = (
         Axis("gains", "Power", "a.u."),
     ),
     _declaration(AMP_RABI_V3),
-    _declaration(twotone_rabi_len_rabi.LenRabiExp),
+    _declaration(iq_native.LEN_RABI),
     _single(
         "twotone/reset/bath/freq_gain",
         twotone_reset_bath_freq_gain.FreqGainCfg,
@@ -431,8 +417,8 @@ MIGRATION_EXPERIMENTS = (
         Axis("gains", "Cavity drive Gain", "a.u."),
         Axis(values=(0.0, 90.0, 180.0, 270.0), label="Pi2 Phase", unit="deg"),
     ),
-    _declaration(twotone_reset_bath_length.LengthExp),
-    _declaration(twotone_reset_bath_phase.PhaseExp),
+    _declaration(iq_native.BATH_LENGTH),
+    _declaration(iq_native.BATH_PHASE),
     _single(
         "twotone/reset/dual_tone/freq",
         twotone_reset_dual_tone_freq.FreqCfg,
@@ -441,7 +427,7 @@ MIGRATION_EXPERIMENTS = (
         Axis("freqs2", "Frequency2", "Hz", scale=1e6),
         Axis("freqs1", "Frequency1", "Hz", scale=1e6),
     ),
-    _declaration(twotone_reset_dual_tone_length.LengthExp),
+    _declaration(iq_native.DUAL_TONE_LENGTH),
     _single(
         "twotone/reset/dual_tone/power",
         twotone_reset_dual_tone_power.PowerCfg,
@@ -450,7 +436,7 @@ MIGRATION_EXPERIMENTS = (
         Axis("gains2", "Power2", "a.u."),
         Axis("gains1", "Power1", "a.u."),
     ),
-    _declaration(twotone_reset_rabi_check.RabiCheckExp),
+    _declaration(iq_native.RABI_CHECK),
     _single(
         "twotone/reset/single_tone/freq",
         twotone_reset_single_tone_freq.FreqCfg,
@@ -458,7 +444,7 @@ MIGRATION_EXPERIMENTS = (
         twotone_reset_single_tone_freq.FreqResult,
         Axis("freqs", "Frequency", "Hz", scale=1e6),
     ),
-    _declaration(twotone_reset_single_tone_length.LengthExp),
+    _declaration(iq_native.SINGLE_TONE_LENGTH),
     _single(
         "twotone/ge/ro_optimize/freq",
         twotone_ro_optimize_freq.FreqCfg,
@@ -487,7 +473,7 @@ MIGRATION_EXPERIMENTS = (
     ),
     _declaration(POWER_QND),
     _declaration(CPMG),
-    _declaration(twotone_time_domain_t1.T1Exp),
+    _declaration(iq_native.T1),
     _single(
         "twotone/ge/t1_with_tone",
         twotone_time_domain_t1_with_tone.T1WithToneCfg,
@@ -505,20 +491,18 @@ MIGRATION_EXPERIMENTS = (
         Axis("values", "Readout Gain", "a.u."),
     ),
     _declaration(
-        twotone_time_domain_t2echo.T2EchoExp,
+        iq_native.ECHO,
         source_tag="twotone/ge/t2echo",
         schemas=_SINGLE_COHERENCE_SCHEMA,
-        project_payload=partial(
-            project_unknown_detune, spec=_grouped(twotone_time_domain_t2echo.T2EchoExp)
-        ),
+        project_payload=partial(project_unknown_detune, spec=iq_native.ECHO),
     ),
     _declaration(
-        twotone_time_domain_t2ramsey.T2RamseyExp,
+        iq_native.RAMSEY,
         schemas=_SINGLE_COHERENCE_SCHEMA,
         project_payload=partial(
             project_unknown_detune,
-            spec=_grouped(twotone_time_domain_t2ramsey.T2RamseyExp),
+            spec=iq_native.RAMSEY,
         ),
     ),
-    _declaration(twotone_zigzag.ZigZagExp),
+    _declaration(iq_native.ZIGZAG),
 )

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
-from functools import partial
 from typing import Annotated, ClassVar
 
 import numpy as np
@@ -11,17 +10,12 @@ from numpy.typing import NDArray
 from qick.asm_v2 import QickSweep1D
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem, propagated_iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -178,31 +172,9 @@ class LengthCfg(ConfigBase):
     ]
 
 
-_MOMENT_COLUMNS = (0, 1, 2, 3, 4, 5)
-_MEAN_AXES = (
-    VariableAxisSpec(values=_PHASES, label="Pi2 Phase", unit="deg", dtype=np.float64),
-    VariableAxisSpec(
-        field_name="lengths", label="Length", unit="s", scale=1e-6, dtype=np.float64
-    ),
-)
 _XLABEL = "Qubit-tone duration (µs)"
 _CONTRAST_LABEL = "Opposite-phase IQ contrast (a.u.²)"
 _TITLE = "Bath reset duration"
-
-
-def _restore(data: GroupedLoadData[LengthCfg]) -> LengthResult:
-    """Restore historical phase means and optional moments on the same grid."""
-    mean = data.variable("data")
-    moments = data.variables.get(DataVariable("iq_moments"))
-    if moments is None:
-        return LengthResult(mean.axes[1], average=mean.z)
-    if not np.array_equal(moments.axes[0], _MOMENT_COLUMNS) or not all(
-        np.array_equal(one, other)
-        for one, other in zip(mean.axes, moments.axes[1:], strict=True)
-    ):
-        raise ValueError("iq_moments axes do not match the IQ duration and phase grid")
-    stats = ResetStats(moments.z)
-    return LengthResult(mean.axes[1], stats, average_without_sums(stats, mean.z))
 
 
 def _combine_outer_rounds(
@@ -225,39 +197,17 @@ def _combine_outer_rounds(
     return avg, np.where(poolable[..., None], np.nansum(outer_moments, axis=0), np.nan)
 
 
-_NATIVE_V3 = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            "data",
-            _MEAN_AXES,
-            VariableZSpec("average", label="Signal", unit="a.u.", dtype=np.complex128),
-        ),
-        VariableSpec(
-            "iq_moments",
-            (
-                VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                *_MEAN_AXES,
-            ),
-            VariableZSpec("stats.sums", label="IQ moments", unit=""),
-            required=False,
-        ),
-    ),
-    result_type=LengthResult,
-    cfg_type=LengthCfg,
-    cfg_schema_version="3.0",
-    tag="twotone/reset/bath/length",
-    result_builder=_restore,
-)
-
-
 class LengthExp(Experiment[LengthResult, LengthCfg]):
     RUN_SPEC: ClassVar[RunSpec[LengthResult, LengthCfg]] = RunSpec(
         tag="twotone/reset/bath/length",
         result_type=LengthResult,
         cfg_type=LengthCfg,
         cfg_schema_version="3.0",
-        native_v3=_NATIVE_V3,
-        labber_builder=partial(reset_labber_signal, _NATIVE_V3.variables[0]),
+        labber_builder=lambda result: reset_labber_signal(
+            result.signals,
+            Axis("Length", "s", result.lengths * 1e-6),
+            Axis("Pi2 Phase", "deg", np.asarray(result.phase_coordinates)),
+        ),
     )
 
     def run(

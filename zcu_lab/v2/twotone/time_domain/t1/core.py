@@ -19,15 +19,9 @@ from zcu_tools.analysis.fitting import (
 )
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
 from zcu_tools.experiment import (
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -45,11 +39,10 @@ from zcu_tools.program.v2 import (
     SweepCfg,
     TimelineBuilder,
 )
-from zcu_tools.program.v2.read_axes import IQStats, product_sums
+from zcu_tools.program.v2.read_axes import IQ, IQStats, product_sums
 from zcu_tools.utils.process import find_rotate_angle
 
 from zcu_lab.v2.support import live_errorbar
-from zcu_lab.v2.support.iq_mean import average_without_sums
 from zcu_lab.v2.twotone.time_domain.trace import (
     LifetimeStats,
     LifetimeTrace,
@@ -141,36 +134,6 @@ class T1Cfg(ConfigBase):
     ]
 
 
-_TRACE_AXIS = VariableAxisSpec(
-    label="Time",
-    unit="s",
-    field_name="times",
-    scale=1e-6,
-)
-_MOMENT_COLUMNS = tuple(range(6))
-
-
-def _build_result(data: GroupedLoadData[T1Cfg]) -> T1Result:
-    """Restore the measured trace and any shot moments on the same native axis."""
-    trace = data.variable("data")
-    (coordinates,) = trace.axes
-    moments = data.variables.get(DataVariable("iq_moments"))
-    if moments is None:
-        return T1Result(coordinates, average=trace.z)
-    columns, moment_coordinates = moments.axes
-    if not np.array_equal(coordinates, moment_coordinates) or not np.array_equal(
-        columns, _MOMENT_COLUMNS
-    ):
-        raise ValueError(
-            "/vars/iq_moments: expected columns 0–5 on the /vars/data grid"
-        )
-    return T1Result(
-        coordinates,
-        average=average_without_sums(moments.z, trace.z),
-        stats=LifetimeStats(moments.z),
-    )
-
-
 class T1Exp(Experiment[T1Result, T1Cfg]):
     """T1 relaxation time measurement.
 
@@ -186,34 +149,6 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
         cfg_schema_version="4.0",
         tag="twotone/ge/t1",
         labber_builder=trace_labber,
-        native_v3=GroupedAxesSpec(
-            variables=(
-                VariableSpec(
-                    "data",
-                    (_TRACE_AXIS,),
-                    VariableZSpec(
-                        "average", label="Signal", unit="a.u.", dtype=np.complex128
-                    ),
-                ),
-                VariableSpec(
-                    "iq_moments",
-                    (
-                        VariableAxisSpec(
-                            label="Moment", unit="", values=_MOMENT_COLUMNS
-                        ),
-                        _TRACE_AXIS,
-                    ),
-                    VariableZSpec("stats", label="IQ moments", unit=""),
-                    required=False,
-                ),
-            ),
-            result_builder=_build_result,
-            labber_variables=("data",),
-            result_type=T1Result,
-            cfg_type=T1Cfg,
-            cfg_schema_version="4.0",
-            tag="twotone/ge/t1",
-        ),
     )
 
     def run(self, config: T1Cfg, *, context: RunContext) -> T1Result:
@@ -256,7 +191,7 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
 
         fig.show()
         signals = SignalBuffer(
-            (len(lengths), len(_MOMENT_COLUMNS)), dtype=np.float64, on_update=update
+            (len(lengths), IQ.Q2 + 1), dtype=np.float64, on_update=update
         )
         # 3. Measure relaxation after excitation on the uniform delay grid with SNR stopping.
         with Schedule(signals, scope=context.scope) as sched:
@@ -316,7 +251,7 @@ class T1Exp(Experiment[T1Result, T1Cfg]):
 
         fig.show()
         signals = SignalBuffer(
-            (len(lengths), len(_MOMENT_COLUMNS)), dtype=np.float64, on_update=update
+            (len(lengths), IQ.Q2 + 1), dtype=np.float64, on_update=update
         )
         # 3. Measure post-excitation relaxation using table-driven waits with SNR stopping.
         with Schedule(signals, scope=context.scope) as sched:

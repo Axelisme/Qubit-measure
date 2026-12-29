@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
-from functools import partial
 from typing import Annotated, ClassVar
 
 import numpy as np
@@ -10,17 +9,12 @@ from matplotlib.artist import Artist
 from numpy.typing import NDArray
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import DataVariable
+from zcu_tools.datafile import Axis
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
-    GroupedAxesSpec,
-    GroupedLoadData,
     RunSpec,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -41,7 +35,6 @@ from zcu_tools.utils.process import find_rotate_angle
 from zcu_lab.v2.support import live_errorbar
 from zcu_lab.v2.twotone.reset._iq import (
     ResetStats,
-    average_without_sums,
     reset_labber_signal,
     reset_mean,
 )
@@ -156,63 +149,17 @@ class RabiCheckCfg(ConfigBase):
     ]
 
 
-_MEAN_AXES = (
-    VariableAxisSpec(
-        field_name="gains", label="Amplitude", unit="a.u.", dtype=np.float64
-    ),
-    VariableAxisSpec(values=(0, 1, 2), label="Reset", unit="None", dtype=np.int64),
-)
-_MOMENT_COLUMNS = (0, 1, 2, 3, 4, 5)
-
-
-def _restore(data: GroupedLoadData[RabiCheckCfg]) -> RabiCheckResult:
-    """Load old branch means, plus shot moments when saved on the same grid."""
-    mean = data.variable("data")
-    moments = data.variables.get(DataVariable("iq_moments"))
-    if moments is None:
-        return RabiCheckResult(mean.axes[0], average=mean.z)
-    if not np.array_equal(moments.axes[0], _MOMENT_COLUMNS) or not all(
-        np.array_equal(old, new)
-        for old, new in zip(mean.axes, moments.axes[1:], strict=True)
-    ):
-        raise ValueError("iq_moments axes do not match the IQ gain and branch grid")
-    stats = ResetStats(moments.z)
-    return RabiCheckResult(mean.axes[0], stats, average_without_sums(stats, mean.z))
-
-
-_NATIVE_V3 = GroupedAxesSpec(
-    variables=(
-        VariableSpec(
-            "data",
-            _MEAN_AXES,
-            VariableZSpec("average", label="Signal", unit="a.u.", dtype=np.complex128),
-        ),
-        VariableSpec(
-            "iq_moments",
-            (
-                VariableAxisSpec(label="Moment", unit="", values=_MOMENT_COLUMNS),
-                *_MEAN_AXES,
-            ),
-            VariableZSpec("stats.sums", label="IQ moments", unit=""),
-            required=False,
-        ),
-    ),
-    result_type=RabiCheckResult,
-    cfg_type=RabiCheckCfg,
-    cfg_schema_version="3.0",
-    tag="twotone/reset/rabi_check",
-    result_builder=_restore,
-)
-
-
 class RabiCheckExp(Experiment[RabiCheckResult, RabiCheckCfg]):
     RUN_SPEC: ClassVar[RunSpec[RabiCheckResult, RabiCheckCfg]] = RunSpec(
         tag="twotone/reset/rabi_check",
         result_type=RabiCheckResult,
         cfg_type=RabiCheckCfg,
         cfg_schema_version="3.0",
-        native_v3=_NATIVE_V3,
-        labber_builder=partial(reset_labber_signal, _NATIVE_V3.variables[0]),
+        labber_builder=lambda result: reset_labber_signal(
+            result.signals,
+            Axis("Reset", "None", np.asarray(result.branches)),
+            Axis("Amplitude", "a.u.", result.gains),
+        ),
     )
 
     def run(self, cfg: RabiCheckCfg, *, context: RunContext) -> RabiCheckResult:
