@@ -5,7 +5,7 @@ from pathlib import Path
 import h5py
 
 from .container_models import Container
-from .container_v4 import load_native
+from .container_v4 import load_v4
 from .data_array_nodes import variable_from_array
 from .labber_reader import load_labber_data
 from .models import LabberData
@@ -13,9 +13,9 @@ from .models import LabberData
 
 # ADR-0072: choose the file codec here; spectrum-axis semantics belong to analysis.
 def read_spectrum_source(filepath: str) -> Container | LabberData:
-    """Read an exact native Container or Labber log, using its declared header.
+    """Read a Native 4 spectrum or Labber log at the exact path.
 
-    Major 3 returns the detached Container. Major 4 returns a read-only view
+    A Native header requires major 4. The result is a read-only view
     of numeric signals with explicit coordinate vectors and the original docs,
     groups and header. No coordinates are inferred. No accessible signal raises
     ValueError. A declared container never falls back to Labber after validation
@@ -25,9 +25,7 @@ def read_spectrum_source(filepath: str) -> Container | LabberData:
         native = handle.attrs.get("format") == "zcu.container"
     if not native:
         return load_labber_data(filepath)
-    stored = load_native(Path(filepath))
-    if isinstance(stored, Container):
-        return stored
+    stored = load_v4(Path(filepath))
     variables = {}
     for name, array in stored.vars.items():
         if (

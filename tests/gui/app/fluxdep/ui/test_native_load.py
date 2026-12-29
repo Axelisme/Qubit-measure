@@ -7,10 +7,9 @@ from dataclasses import replace
 from pathlib import Path
 from shutil import copyfile
 
-import numpy as np
 import pytest
 from qtpy.QtCore import Qt
-from zcu_tools.datafile import Axis, load, save
+from zcu_tools.datafile import load_v4, save_v4
 from zcu_tools.gui.app.analysis_project.native_dialog import DeviceChoices
 from zcu_tools.gui.app.fluxdep.ui.load_dialog import (
     LoadSpectrumDialog,
@@ -134,9 +133,9 @@ def test_empty_native_axis_keeps_ok_disabled(native_dialog, tmp_path):
 
 def test_native_unique_preselection_and_ambiguous_manual_selection(qapp, tmp_path):
     unique = native_spectrum_file(tmp_path / "unique.h5", None)
-    container = load(unique)
+    container = load_v4(unique)
     ambiguous = tmp_path / "ambiguous.h5"
-    save(
+    save_v4(
         ambiguous,
         replace(container, vars={**container.vars, "second": container.vars["signal"]}),
     )
@@ -190,21 +189,12 @@ def test_native_unique_preselection_and_ambiguous_manual_selection(qapp, tmp_pat
 
 def test_native_axis_ambiguity_requires_explicit_choice(qapp, tmp_path):
     path = native_spectrum_file(tmp_path / "two-frequency-axes.h5", None)
-    source = load(path)
-    variable = source.vars["signal"]
-    save(
+    source = load_v4(path)
+    save_v4(
         path,
         replace(
             source,
-            vars={
-                "signal": replace(
-                    variable,
-                    axes=(
-                        Axis("bias", "GHz", np.array([0.001, 0.002])),
-                        variable.axes[1],
-                    ),
-                )
-            },
+            vars={**source.vars, "bias": replace(source.vars["bias"], unit="GHz")},
         ),
         replace=True,
     )
@@ -261,7 +251,7 @@ def mixed_runs(tmp_path, spectrum_hdf5) -> Path:
         started_at="2026-12-15T12:00:00+00:00",
     )
     native_spectrum_file(group / "b-two.H5", None, experiment="synthetic/two-old")
-    save(runs / "c-no-metadata.h5", replace(load(other), docs={}))
+    save_v4(runs / "c-no-metadata.h5", replace(load_v4(other), docs={}))
     copyfile(spectrum_hdf5[0], runs / "d-labber.hdf5")
     native_spectrum_file(runs / "e-two.hdf5", None, experiment="synthetic/two-freq")
     return runs

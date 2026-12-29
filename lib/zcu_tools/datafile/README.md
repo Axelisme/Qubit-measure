@@ -66,7 +66,7 @@ with TemporaryDirectory() as directory:
 
 `DataArray.attrs` 可放 `str`、`int`、`float`、`bool` 或由其中一種型別組成的一維序列。序列在 Python 中正規化為 tuple；空序列存成長度 0 的 `uint8` 向量，讀回 `()`。例如 `attrs={"unit": "annotation"}` 寫成 `attrs.unit`，不會覆蓋表示資料單位的 `unit`。讀回只去掉一層 `attrs.` 前綴。合併屬性的呼叫端須在建立 mapping 時拒絕重複 key。巢狀內容放 `/docs/<name>` 的有限 JSON object。
 
-根屬性、文件和 opaque 子樹沿用[下節的表示法](#container)。`save_v4` 預設不覆蓋。`replace=True` 在同目錄寫畢後原子替換。`load_v4` 驗證 major 4、已知節點、陣列型別和維度長度。錯誤指向來源檔或出錯的資料。只想取得文件時，用 `read_doc` 或 `read_docs` 並指定 `major=4`。同時讀兩個版本的工具可用 `major="3-or-4"` 選讀文件，或用 `load_native(path)` 依檔頭讀取完整容器。未知版本報錯。
+根屬性、文件和 opaque 子樹沿用[下節的表示法](#container)。`save_v4` 預設不覆蓋。`replace=True` 在同目錄寫畢後原子替換。`load_v4` 驗證 major 4、已知節點、陣列型別和維度長度。錯誤指向來源檔或出錯的資料。只想取得文件時，用 `read_doc` 或 `read_docs` 並指定 `major=4`。檔頭版本不符會報錯。
 
 ## Container
 
@@ -112,7 +112,7 @@ with TemporaryDirectory() as directory:
 
 ## Labber
 
-只有光譜檔名時用 [`read_spectrum_source`](spectrum_source.py)。依檔頭回 `Container` 或 `LabberData`，Native 讀取失敗不回退 Labber。Major 4 回傳同一個 `Container` 介面的光譜檢視，保留文件和檔頭，只列出能按 `dims` 附上同名一維座標的數值訊號。沒有可用訊號會報錯。要完整讀取或另存，改用 `load_v4`。選變數、決定裝置軸與換單位見 [analysis.fluxdep〈Spectrum projection〉](../analysis/fluxdep/README.md#spectrum-projection)。若手上是 Fluxonium 搜尋資料庫，不用光譜 reader，改查 [Database search](../analysis/fluxdep/search.md#database-search) 的資料庫入口。
+只有光譜檔名時用 [`read_spectrum_source`](spectrum_source.py)。它依檔頭區分 Native 和 Labber。宣告 Native 的檔案只接受 major 4，讀取失敗不改用 Labber。Native 回傳 `Container` 的光譜檢視，保留文件和檔頭，只列出能按 `dims` 附上同名一維座標的數值訊號。沒有可用訊號會報錯。要完整讀取或另存，改用 `load_v4`。選變數、決定裝置軸與換單位見 [analysis.fluxdep〈Spectrum projection〉](../analysis/fluxdep/README.md#spectrum-projection)。若手上是 Fluxonium 搜尋資料庫，不用光譜 reader，改查 [Database search](../analysis/fluxdep/search.md#database-search) 的資料庫入口。
 
 ### `write_labber` 與 `encode_labber_comment`
 

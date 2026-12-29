@@ -24,13 +24,13 @@ from zcu_tools.analysis.fluxdep.twotone.detect import (
     TwoToneDetectorParams,
 )
 from zcu_tools.datafile import (
-    Axis,
     Container,
     ContainerAttrs,
+    ContainerV4,
+    DataArray,
     LabberData,
-    Variable,
     read_spectrum_source,
-    save,
+    save_v4,
 )
 from zcu_tools.resources.fluxdep_session_file import (
     FluxdepAlignment,
@@ -53,17 +53,17 @@ def test_round_trips_native_and_labber_scans_without_their_source_files(tmp_path
     signal = np.array([[1j, 2j], [3j, 4j], [5j, 6j]])
     bias = np.array([2.0, -1.0])
     freq = np.array([6e9, 4e9, 5e9])
-    save(
+    save_v4(
         native_path,
-        Container(
+        ContainerV4(
             vars={
-                "iq": Variable(
-                    signal, (Axis("f", "Hz", freq), Axis("bias", "mA", bias)), "a.u."
-                )
+                "f": DataArray(freq, unit="Hz"),
+                "bias": DataArray(bias, unit="mA"),
+                "iq": DataArray(signal, ("f", "bias"), "a.u."),
             },
             groups={},
             docs={},
-            attrs=ContainerAttrs("3.0", "synthetic", None, {}),
+            attrs=ContainerAttrs("4.0", "synthetic", None, {}),
         ),
     )
     labber_hdf5 = labber_path.with_suffix(".hdf5")

@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from zcu_tools.datafile import load, save
+from zcu_tools.datafile import load_v4, save_v4
 from zcu_tools.gui.app.analysis_project.native import NativeSpectrumSelection
 from zcu_tools.gui.app.dispersive.services.load import LoadService
 from zcu_tools.gui.app.dispersive.state import DispersiveState, FluxoniumInputs
@@ -94,8 +94,8 @@ def test_unknown_source_device_is_named(tmp_path, native_state, snapshot):
 
 def test_invalid_metadata_is_not_treated_as_missing_snapshot(tmp_path, native_state):
     path = native_spectrum_file(tmp_path / "metadata.h5", None)
-    source = load(path)
-    save(
+    source = load_v4(path)
+    save_v4(
         path,
         replace(source, docs={"metadata": {"run_id": "invalid"}}),
         replace=True,
@@ -130,18 +130,12 @@ def test_unrecorded_native_axis_and_snapshot_units_match_documented_units(
         tmp_path / "missing-units.h5",
         {"coil": {"value": 0.002, "value_unit": "native"}},
     )
-    source = load(path)
-    variable = source.vars["signal"]
-    axis, frequency = variable.axes
-    save(
+    source = load_v4(path)
+    save_v4(
         path,
         replace(
             source,
-            vars={
-                "signal": replace(
-                    variable, axes=(axis._replace(unit="a.u."), frequency)
-                )
-            },
+            vars={**source.vars, "bias": replace(source.vars["bias"], unit="a.u.")},
         ),
         replace=True,
     )
@@ -185,18 +179,18 @@ def test_explicit_variable_and_reversed_axes_reach_the_shared_projection(
     tmp_path, native_state
 ):
     path = native_spectrum_file(tmp_path / "multiple.h5", {})
-    container = load(path)
+    container = load_v4(path)
     variable = container.vars["signal"]
-    save(
+    save_v4(
         path,
         replace(
             container,
             vars={
-                "signal": variable,
+                **container.vars,
                 "second": replace(
                     variable,
-                    values=variable.values.T * 2,
-                    axes=tuple(reversed(variable.axes)),
+                    values=np.asarray(variable.values, dtype=complex).T * 2,
+                    dims=("frequency", "bias"),
                 ),
             },
         ),

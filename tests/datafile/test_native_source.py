@@ -3,6 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 
+import h5py
 import numpy as np
 import pytest
 from zcu_tools.datafile import (
@@ -10,9 +11,9 @@ from zcu_tools.datafile import (
     ContainerAttrs,
     ContainerV4,
     DataArray,
-    load,
+    FormatError,
+    load_v4,
     read_spectrum_source,
-    save,
     save_v4,
 )
 from zcu_tools.experiment.native_persistence import metadata_from_container
@@ -50,6 +51,18 @@ def test_named_spectrum_retains_real_coordinates_and_metadata(tmp_path: Path) ->
     assert source.docs["metadata"]["experiment"] == "test/scan"
 
 
+def test_spectrum_rejects_prior_native_header_before_decoding_signals(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "old.h5"
+    with h5py.File(path, "w") as file:
+        file.attrs.update(format="zcu.container", format_version="3.0", producer="test")
+        for group in ("vars", "docs", "groups"):
+            file.create_group(group)
+    with pytest.raises(FormatError, match="expected major 4"):
+        read_spectrum_source(str(path))
+
+
 def test_native_read_keeps_acquisition_metadata(tmp_path):
     path = native_spectrum_file(tmp_path / "data.h5", {"coil": {"value": 0.2}})
     source = read_spectrum_source(str(path))
@@ -59,8 +72,10 @@ def test_native_read_keeps_acquisition_metadata(tmp_path):
 
 def test_declared_native_metadata_is_not_hidden_by_a_labber_fallback(tmp_path):
     path = native_spectrum_file(tmp_path / "invalid.h5", None)
-    source = load(path)
-    save(path, replace(source, docs={"metadata": {"run_id": "invalid"}}), replace=True)
+    source = load_v4(path)
+    save_v4(
+        path, replace(source, docs={"metadata": {"run_id": "invalid"}}), replace=True
+    )
     decoded = read_spectrum_source(str(path))
     assert isinstance(decoded, Container)
     with pytest.raises(ValueError, match="/docs/metadata"):

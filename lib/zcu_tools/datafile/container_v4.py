@@ -6,9 +6,8 @@ from pathlib import Path
 
 import h5py as h5
 
-from .container import atomic_container_write, copy_group, node_names, read_container_v3
+from .container import atomic_container_write, copy_group, node_names
 from .container_models import (
-    Container,
     ContainerAttrs,
     FormatError,
     GroupSource,
@@ -108,23 +107,6 @@ def _write_contents(file: h5.File, container: ContainerV4, image: bytes) -> None
         if name in opaque:
             del opaque[name]
         copy_group(opaque, name, source)
-
-
-def load_native(path: Path) -> Container | ContainerV4:
-    """Read one major-3 or major-4 container, selecting by format_version only.
-
-    Return detached content as in load or load_v4. Unknown majors or invalid
-    content raise path-qualified FormatError without retrying another decoder.
-    File I/O errors propagate.
-    """
-    with h5.File(path, "r") as file:
-        try:
-            attrs = root_attrs(file, major="3-or-4")
-            if attrs.format_version.startswith("3."):
-                return read_container_v3(file, attrs)
-            return _read_container_v4(file, attrs)
-        except ValueError as error:
-            raise FormatError(f"{path}: {error}") from error
 
 
 def load_v4(path: Path) -> ContainerV4:

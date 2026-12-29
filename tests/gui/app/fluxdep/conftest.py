@@ -12,11 +12,11 @@ from zcu_tools.analysis.fluxdep.line_state import FluxPickInputs
 from zcu_tools.analysis.fluxdep.twotone.detect import TwoToneInputs
 from zcu_tools.datafile import (
     Axis,
-    Container,
     ContainerAttrs,
+    ContainerV4,
+    DataArray,
     LabberData,
-    Variable,
-    save,
+    save_v4,
 )
 from zcu_tools.gui.app.fluxdep.controller import Controller
 from zcu_tools.gui.app.fluxdep.state import FluxDepState, SpectrumEntry
@@ -48,13 +48,17 @@ def write_spectrum(tmp_path: Path) -> Callable[[str, np.ndarray, str], Path]:
         frequency = Axis("frequency", "Hz", 4e9 + np.arange(n_freq) * 1e9)
         path = tmp_path / f"{name}.hdf5"
         if layout == "native":
-            save(
+            save_v4(
                 path,
-                Container(
-                    vars={"signal": Variable(signals, (device, frequency), "a.u.")},
+                ContainerV4(
+                    vars={
+                        "bias": DataArray(device.values, unit=device.unit),
+                        "frequency": DataArray(frequency.values, unit=frequency.unit),
+                        "signal": DataArray(signals, ("bias", "frequency"), "a.u."),
+                    },
                     docs={},
                     groups={},
-                    attrs=ContainerAttrs("3.0", "test", None, {}),
+                    attrs=ContainerAttrs("4.0", "test", None, {}),
                 ),
             )
         elif layout == "labber":
