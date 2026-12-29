@@ -116,8 +116,8 @@ fig.savefig(image_dir / "ac_stark.png")
 
 # Power dep
 
-Set `filepath` to a Native `singleshot/mist/power` run. Major 4 stores `Class counts`
-with a labelled g/e/Other axis; major 3 files containing `counts` also load.
+Set `filepath` to a Native 4 `singleshot/mist/power` run with `Class counts`
+and a labelled g/e/Other axis.
 Analyze normalizes each point before optional confusion correction and
 photon-number conversion. For older `data` or `signals` files containing only
 fractions, acquire a new run rather than converting fractions to counts.

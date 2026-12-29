@@ -225,15 +225,13 @@ def test_independent_rank_four_raises_before_creation(tmp_path: Path) -> None:
     assert not path.exists()
 
 
-def test_common_grid_failure_does_not_affect_native_save(tmp_path: Path) -> None:
-    container = _container(independent=True)
+def test_common_grid_rejects_independent_coordinates_before_creation(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "invalid.hdf5"
     with pytest.raises(ValueError, match="common"):
-        datafile.write_labber(tmp_path / "invalid.hdf5", container)
-    native = tmp_path / "data.h5"
-    datafile.save(native, container)
-    np.testing.assert_array_equal(
-        datafile.load(native).vars["second"].values, [2, 3, 4]
-    )
+        datafile.write_labber(path, _container(independent=True))
+    assert not path.exists()
 
 
 def test_export_refuses_existing_path(tmp_path: Path) -> None:

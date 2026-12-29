@@ -116,25 +116,18 @@ def test_native_v4_is_self_describing_without_the_optional_signal(
         assert array.attrs == expected.attrs
 
 
-def test_native_versions_select_the_layout_explicitly(tmp_path: Path) -> None:
-    path = tmp_path / "old.h5"
-    datafile.save(
-        path,
-        datafile.Container(
-            vars={"offset": datafile.Variable(np.array(2), (), "Hz")},
-            docs={},
-            groups={},
-            attrs=datafile.ContainerAttrs("3.0", "test", None, {}),
-        ),
-    )
-    assert datafile.load(path).vars["offset"].values.item() == 2
+def test_native_header_is_checked_before_array_layout(tmp_path: Path) -> None:
+    path = tmp_path / "incompatible.h5"
+    with h5.File(path, "w") as file:
+        file.attrs.update(format="zcu.container", format_version="3.0", producer="test")
+        file.create_group("vars/offset")
+        file.create_group("docs")
+        file.create_group("groups")
     with pytest.raises(datafile.FormatError, match="expected major 4"):
         datafile.load_v4(path)
 
     with h5.File(path, "r+") as file:
         file.attrs["format_version"] = "4.0"
-    with pytest.raises(datafile.FormatError, match="expected major 3"):
-        datafile.load(path)
     with pytest.raises(datafile.FormatError, match="/vars/offset: expected dataset"):
         datafile.load_v4(path)
 
