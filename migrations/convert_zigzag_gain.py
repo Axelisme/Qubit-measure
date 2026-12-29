@@ -7,29 +7,39 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
 from pydantic import TypeAdapter
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
-    Axis,
-    Container,
+    ContainerV4,
+    DataArray,
     FormatError,
     JsonObject,
     Variable,
     load,
     read_doc,
     read_variable,
-    save,
+    save_v4,
 )
-from zcu_tools.experiment import AxesSpec, CfgUnavailableWarning, restore_run
+from zcu_tools.experiment import CfgUnavailableWarning, RunSpec, restore_run
 from zcu_tools.experiment.metadata import RunMetadataContent
 
-from migrations.experiment_declaration import historical_axes
 
-_LEGACY_TAG = "twotone/ge/zigzag_sweep"
+class _GainResult(Protocol):
+    """The typed gain constructor owns the destination's array names and units."""
+
+    def __init__(
+        self,
+        *,
+        times: NDArray[np.int64],
+        values: NDArray[np.float64],
+        signals: NDArray[np.complex128],
+    ) -> None: ...
+
+    def save(self) -> dict[str, DataArray]: ...
 
 
 @dataclass
@@ -168,32 +178,16 @@ def _unique_sweep_axis(sweep: JsonObject) -> _SweepAxis | None:
     return key if isinstance(descriptor, dict) and descriptor else None
 
 
-def _project_signal[ResultT, CfgT: ConfigBase](
-    signal: Variable, counts: NDArray[np.int64], spec: AxesSpec[ResultT, CfgT]
-) -> Variable:
-    """Transpose IQ and label unchanged gain/repetition quantities from the target spec."""
-    gain_axis, times_axis = spec.axes
-    if (gain_axis.scale, times_axis.scale, spec.z.scale) != (1.0, 1.0, 1.0):
-        raise ValueError("target spec would scale historical gain, repetitions or IQ")
-    return Variable(
-        signal.values.T,
-        (
-            Axis(times_axis.label, times_axis.unit, counts),
-            Axis(gain_axis.label, gain_axis.unit, signal.axes[0].values),
-        ),
-        spec.z.unit,
-    )
-
-
-def _plan[ResultT, CfgT: ConfigBase](
-    report: _Report, output_dir: Path, spec: AxesSpec[ResultT, CfgT]
-) -> Container | None:
+def _plan[ResultT: _GainResult, CfgT: ConfigBase](
+    report: _Report, output_dir: Path, spec: RunSpec[ResultT, CfgT]
+) -> ContainerV4 | None:
     """Recognize by selective reads before validating the complete new Run."""
     metadata = RunMetadataContent(read_doc(report.source, "metadata"))
     report.source_tag = metadata.experiment
-    if report.source_tag != _LEGACY_TAG:
+    legacy_tag = "twotone/ge/zigzag_sweep"
+    if report.source_tag != legacy_tag:
         report.status = "unsupported"
-        report.reason = f"not the historical {_LEGACY_TAG} experiment"
+        report.reason = f"not the historical {legacy_tag} experiment"
         return None
     checked = _historical_signal(report)
     if checked is None or not _recognize_gain(report):
@@ -202,14 +196,14 @@ def _plan[ResultT, CfgT: ConfigBase](
 
     # Full Load is a publication condition, not a prerequisite for recognition.
     stored = load(report.source)
-    if spec.data_variable in stored.vars:
-        report.status = "unsupported"
-        report.reason = f"/vars/{spec.data_variable}: target variable already exists"
-        return None
     signal, counts = checked
-    output = replace(
-        stored,
-        vars={**stored.vars, spec.data_variable: _project_signal(signal, counts, spec)},
+    result = spec.result_type(
+        times=counts, values=signal.axes[0].values, signals=signal.values.T
+    )
+    output = ContainerV4(
+        vars=result.save(),
+        attrs=replace(stored.attrs, format_version="4.0"),
+        groups={},
         docs={
             **stored.docs,
             "metadata": {**stored.docs["metadata"], "experiment": spec.tag},
@@ -221,11 +215,11 @@ def _plan[ResultT, CfgT: ConfigBase](
     return output
 
 
-def _validate_output[ResultT, CfgT: ConfigBase](
-    output: Container,
+def _validate_output[ResultT: _GainResult, CfgT: ConfigBase](
+    output: ContainerV4,
     output_dir: Path,
     report: _Report,
-    spec: AxesSpec[ResultT, CfgT],
+    spec: RunSpec[ResultT, CfgT],
 ) -> Path:
     """Validate the complete typed Load contract and report its historical cfg result."""
     with warnings.catch_warnings():
@@ -279,7 +273,7 @@ def _batch_has_conflicts(reports: Sequence[_Report]) -> bool:
     return conflict
 
 
-def _publish(plans: Sequence[tuple[_Report, Container]]) -> bool:
+def _publish(plans: Sequence[tuple[_Report, ContainerV4]]) -> bool:
     """Publish a preflighted batch without replacing existing files; stop on error."""
     for row, output in plans:
         destination = row.destination
@@ -287,7 +281,7 @@ def _publish(plans: Sequence[tuple[_Report, Container]]) -> bool:
             raise ValueError("publication requires a planned destination")
         try:
             destination.parent.mkdir(parents=True, exist_ok=True)
-            save(destination, output)  # ADR-0063: never replace an existing file.
+            save_v4(destination, output)  # ADR-0063: never replace an existing file.
         except (OSError, ValueError) as error:
             row.status = "failed"
             row.reason = str(error)
@@ -296,10 +290,10 @@ def _publish(plans: Sequence[tuple[_Report, Container]]) -> bool:
     return True
 
 
-def main[ResultT, CfgT: ConfigBase](
+def main[ResultT: _GainResult, CfgT: ConfigBase](
     argv: Sequence[str] | None = None,
     *,
-    spec: AxesSpec[ResultT, CfgT] | None = None,
+    spec: RunSpec[ResultT, CfgT] | None = None,
 ) -> int:
     """Plan explicit source paths from argv (or sys.argv) and print JSON rows.
 
@@ -307,7 +301,8 @@ def main[ResultT, CfgT: ConfigBase](
     Without --write nothing is created. Conflicts block all writes; an error
     during publication stops later writes without rolling back converted files.
     Existing files and ledgers are not changed. spec selects the current
-    gain reader and disk mapping; None uses the installed lab declaration.
+    gain declaration. Its Result accepts times, values and signals. None uses
+    the installed lab declaration.
     Return 2 for destination conflicts or write errors, 1 if any source could
     not be planned, and 0 otherwise.
     """
@@ -320,23 +315,22 @@ def main[ResultT, CfgT: ConfigBase](
     if spec is None:
         from zcu_lab.v2.twotone.zigzag_scan.gain import ZigZagScanGainExp
 
-        axes = historical_axes(ZigZagScanGainExp)
-        if not isinstance(axes, AxesSpec):
-            raise ValueError("Zigzag gain migration requires one historical variable")
-        return _run_batch(args.sources, output_dir, axes, write=args.write)
+        return _run_batch(
+            args.sources, output_dir, ZigZagScanGainExp.RUN_SPEC, write=args.write
+        )
     return _run_batch(args.sources, output_dir, spec, write=args.write)
 
 
-def _run_batch[ResultT, CfgT: ConfigBase](
+def _run_batch[ResultT: _GainResult, CfgT: ConfigBase](
     sources: Sequence[Path],
     output_dir: Path,
-    spec: AxesSpec[ResultT, CfgT],
+    spec: RunSpec[ResultT, CfgT],
     *,
     write: bool,
 ) -> int:
     """Plan all specified sources, checking collisions before the first write."""
     reports: list[_Report] = []
-    plans: list[tuple[_Report, Container]] = []
+    plans: list[tuple[_Report, ContainerV4]] = []
     for source in sources:
         report = _Report(source=source)
         reports.append(report)

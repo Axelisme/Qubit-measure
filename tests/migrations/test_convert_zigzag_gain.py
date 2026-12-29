@@ -3,6 +3,7 @@
 import json
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Annotated
 
 import h5py as h5
 import numpy as np
@@ -13,17 +14,22 @@ from zcu_tools.datafile import (
     Axis,
     Container,
     ContainerAttrs,
-    GroupSource,
     JsonObject,
     Variable,
-    load,
+    load_v4,
     read_variable,
     save,
 )
-from zcu_tools.experiment import AxesSpec, CfgUnavailableWarning, load_run
+from zcu_tools.experiment import (
+    BaseResult,
+    CfgUnavailableWarning,
+    DataMeta,
+    RunSpec,
+    load_run,
+)
 
 from migrations.convert_zigzag_gain import main
-from tests._native_support import hdf_dataset, hdf_group, native_metadata
+from tests._native_support import hdf_dataset, native_metadata
 
 LEGACY_TAG = "twotone/ge/zigzag_sweep"
 GAIN_TAG = "twotone/zigzag_scan/gain"
@@ -35,18 +41,15 @@ class GainCfg(ConfigBase):
 
 
 @dataclass
-class GainResult:
-    values: NDArray[np.float64]
-    times: NDArray[np.int64]
-    signals: NDArray[np.complex128]
+class GainResult(BaseResult):
+    values: Annotated[NDArray[np.float64], DataMeta("Gain", unit="a.u.")]
+    times: Annotated[NDArray[np.int64], DataMeta("Times", unit="a.u.")]
+    signals: Annotated[
+        NDArray[np.complex128], DataMeta("Signal", dims=("Times", "Gain"), unit="a.u.")
+    ]
 
 
-SPEC = AxesSpec(
-    axes=(
-        AxesSpec.Axis("values", label="Gain", unit="a.u."),
-        AxesSpec.Axis("times", label="Repetitions", unit="count", dtype=np.int64),
-    ),
-    z=AxesSpec.Z("signals", label="IQ", unit="a.u."),
+SPEC = RunSpec(
     result_type=GainResult,
     cfg_type=GainCfg,
     tag=GAIN_TAG,
@@ -54,10 +57,7 @@ SPEC = AxesSpec(
 
 
 @pytest.fixture
-def historical(tmp_path: Path) -> Container:
-    opaque = tmp_path / "opaque.h5"
-    with h5.File(opaque, "w") as file:
-        file.create_group("lab").attrs["note"] = "untouched"
+def historical() -> Container:
     metadata = native_metadata(LEGACY_TAG).model_dump(mode="json")
     metadata["unprojected"] = {"legacy": [False, None, 7]}
     cfg: JsonObject = {
@@ -82,11 +82,10 @@ def historical(tmp_path: Path) -> Container:
                 ),
                 "a.u.",
             ),
-            "aux": Variable(np.array(42), (), "count"),
         },
         docs={"metadata": metadata, "cfg": cfg, "other": {"unused": 17}},
         attrs=ContainerAttrs("3.2", "tests", "experiment-run", {"extra": "keep"}),
-        groups={"lab": GroupSource(opaque, "/lab")},
+        groups={},
     )
 
 
@@ -113,10 +112,6 @@ def test_previews_then_converts_with_current_load_and_preserves_history(
     tmp_path: Path, historical: Container, capsys: pytest.CaptureFixture[str]
 ) -> None:
     source = write_source(tmp_path / "old", historical)
-    with h5.File(source, "r+") as file:
-        lab = hdf_group(file, "/groups/lab")
-        lab["iq"] = h5.SoftLink("/vars/signal/values")
-        lab.attrs["times"] = hdf_dataset(file, "/vars/signal/axes/Times").ref
     ledger = source.parent / "acquired.jsonl"
     ledger.write_bytes(b'{"history":"kept"}\n')
     before = (source.read_bytes(), source.stat().st_mtime_ns, ledger.read_bytes())
@@ -158,24 +153,14 @@ def test_previews_then_converts_with_current_load_and_preserves_history(
         [[1 + 2j, 4 - 5j, -7 + 8j], [-3j, 6j, 9 - 10j]],
         strict=True,
     )
-    result = load(destination)
+    result = load_v4(destination)
     assert result.docs == {
         **historical.docs,
         "metadata": {**historical.docs["metadata"], "experiment": GAIN_TAG},
     }
-    assert result.attrs == historical.attrs
-    assert result.vars["aux"].values.item() == 42
-    assert set(result.vars) == {"aux", "signal", "data"}
-    assert_signal_unchanged(result.vars["signal"], historical.vars["signal"])
-    assert set(result.groups) == {"lab"}
-    with h5.File(destination, "r") as file:
-        lab = hdf_group(file, "/groups/lab")
-        assert lab.attrs["note"] == "untouched"
-        linked = hdf_dataset(file, "/groups/lab/iq")
-        assert linked.id == hdf_dataset(file, "/vars/signal/values").id
-        reference = lab.attrs["times"]
-        assert isinstance(reference, h5.Reference)
-        assert file[reference].id == hdf_dataset(file, "/vars/signal/axes/Times").id
+    assert result.attrs == replace(historical.attrs, format_version="4.0")
+    assert result.vars["Signal"].dims == ("Times", "Gain")
+    assert result.vars["Times"].values.dtype == np.int64
 
 
 @pytest.mark.parametrize(

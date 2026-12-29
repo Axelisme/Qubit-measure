@@ -15,8 +15,6 @@ from zcu_tools.cfg_model import ConfigBase, FieldMeta
 from zcu_tools.datafile import Axis as DataAxis
 from zcu_tools.datafile import Variable
 from zcu_tools.experiment import (
-    AxesSpec,
-    Axis,
     BaseResult,
     DataMeta,
     Experiment,
@@ -161,23 +159,6 @@ def labber_scan(
     times = DataAxis("Times", "a.u.", result.times)
     sweep = DataAxis("Sweep value", sweep_unit, result.values * scale)
     return {"data": Variable(values=result.signals, axes=(times, sweep), unit="a.u.")}
-
-
-def historical_scan_axes[ResultT: ZigZagScanResult, CfgT: ZigZagScanCommonCfg](
-    result_type: type[ResultT], cfg_type: type[CfgT], *, tag: str, sweep_axis: Axis
-) -> AxesSpec[ResultT, CfgT]:
-    """Declare the variant's historical major-3 count and sweep axes."""
-    return AxesSpec(
-        axes=(
-            sweep_axis,
-            AxesSpec.Axis("times", label="Times", unit="a.u.", dtype=np.int64),
-        ),
-        z=AxesSpec.Z("signals", label="Signal", unit="a.u."),
-        result_type=result_type,
-        cfg_type=cfg_type,
-        cfg_schema_version="4.0",
-        tag=tag,
-    )
 
 
 class ZigZagScanBase[ResultT: ZigZagScanResult, CfgT: ZigZagScanCommonCfg](

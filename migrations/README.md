@@ -67,7 +67,7 @@ uv run --directory . --no-sync -- python -m migrations.migrate_module_desc /path
 
 ## 舊 Zigzag gain → native
 
-[Zigzag gain 另存指南](zigzag-gain.md)列預覽命令、可接受的 tag／資料／cfg 與另存結果，不修改來源、不覆寫目的。[`migrations.convert_zigzag_gain`](convert_zigzag_gain.py)用 `ZigZagScanGainExp` 的 major 3 宣告定義目的並驗 Native Load，不另加 runtime loader。辨識順序見 [2026-12-02 的裁定](../docs/discussions/2026-12-02-zigzag-gain-offline-cutover.md#結論)。
+[Zigzag gain 另存指南](zigzag-gain.md)列預覽命令、可接受的 tag／資料／cfg 與另存結果，不修改來源、不覆寫目的。[`migrations.convert_zigzag_gain`](convert_zigzag_gain.py)用 `ZigZagScanGainExp.RUN_SPEC` 產生並驗證 major 4 結果。辨識順序見 [2026-12-02 的裁定](../docs/discussions/2026-12-02-zigzag-gain-offline-cutover.md#結論)。
 
 ## 窄掃頻譜離線重分析
 

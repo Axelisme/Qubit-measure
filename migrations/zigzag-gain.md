@@ -27,7 +27,9 @@ uv run --directory "$PWD" --no-sync -- python -m migrations.convert_zigzag_gain 
 ## 判讀辨識與檢查結果
 
 `source_tag` 記檔內 experiment tag。工具只支援 Container 3.x 的 `twotone/ge/zigzag_sweep`，其歷史 `vars.signal` 按 `(Sweep value, Times)` 排列複數 IQ。
-另存保留 `vars.signal`、舊座標與引用，新增按 `(Times, Sweep value)` 排列的 `vars.data`。新變數的次數無損轉為 int64；IQ 和 gain 座標不重算。
+另存的 Native major 4 檔將複數 IQ 轉置為 `Signal(Times, Gain)`。次數無損轉為 int64，IQ 和 gain 不重算。文件保留歷史內容，只更新 metadata 的實驗 tag。檔頭改為 4.0，保留其他根屬性。
+
+**跨版另存範圍。** 使用者 2026-12-29 裁定，另存只轉量測值、座標與歷史紀錄。其餘變數、不透明子樹和指向舊路徑的連結留在原檔。要查這些內容請開原檔，勿以另存檔取代原檔。
 
 - `data_status: recognized` 確認舊版軸序、單位和 dtype。`values_checked: true` 表示已讀取 IQ 並確認座標可保真轉換。就算 cfg 壞掉，這些結果也不會消失。
 - `target_tag` 有值表示 `LegacyLabberCfg` 1.x 的掃描資訊唯一指向 gain。確認目標不代表能寫檔。若 cfg envelope 或整檔無法由正常 Load 處理，工具不發布。

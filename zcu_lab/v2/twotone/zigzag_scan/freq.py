@@ -7,14 +7,13 @@ from typing import Annotated, ClassVar, Literal
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.cfg_model import FieldMeta
-from zcu_tools.experiment import AxesSpec, DataMeta, RunSpec
+from zcu_tools.experiment import DataMeta, RunSpec
 from zcu_tools.program.v2 import SweepCfg
 
 from .core import (
     ZigZagScanBase,
     ZigZagScanCommonCfg,
     ZigZagScanResult,
-    historical_scan_axes,
     labber_scan,
 )
 
@@ -56,14 +55,6 @@ class ZigZagScanFreqExp(ZigZagScanBase[ZigZagScanFreqResult, ZigZagScanFreqCfg])
         cfg_type=ZigZagScanFreqCfg,
         cfg_schema_version="4.0",
         labber_builder=partial(labber_scan, sweep_unit="Hz", scale=1e6),
-        native_v3=historical_scan_axes(
-            ZigZagScanFreqResult,
-            ZigZagScanFreqCfg,
-            tag="twotone/zigzag_scan/freq",
-            sweep_axis=AxesSpec.Axis(
-                "values", label="Sweep value", unit="Hz", scale=1e6
-            ),
-        ),
     )
 
     def _sweep(self, cfg: ZigZagScanFreqCfg) -> SweepCfg:
