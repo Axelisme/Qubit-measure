@@ -362,32 +362,21 @@ def _prepare_named(
 
 
 def restore_trace(
-    stored: Container | ContainerV4, *, spec: PersistenceSpec[ResultT, CfgT]
+    stored: ContainerV4, *, spec: RunSpec[ResultT, CfgT]
 ) -> LabberPayload:
-    """Restore one workflow trace without requiring a currently usable typed cfg.
+    """Project one validated trace without requiring a usable typed cfg.
 
-    Enforce restore_run's contract. Major 3 retains its first required channel.
-    Major 4 requires exactly one selected or derived Labber channel. Return
-    disk units and inner-first axes. An empty or ambiguous trace raises ValueError.
+    Use the selected or derived Labber channel in disk units, with inner-first
+    axes. An empty or ambiguous acquisition raises ValueError.
     """
     restored = restore_run(stored, spec=spec)
-    if isinstance(stored, ContainerV4) and isinstance(spec, RunSpec):
-        prepared = _prepare_named(
-            stored, _read_cfg_snapshot(stored.docs), restored.record.result, spec, ""
-        )
-        variables = prepared.to_labber_container().vars
-        if len(variables) != 1:
-            raise ValueError("Expected exactly one exported workflow trace")
-        ((name, variable),) = variables.items()
-    else:
-        if isinstance(spec, RunSpec) or not isinstance(stored, Container):
-            raise ValueError("Expected a major-3 trace declaration")
-        name = (
-            str(spec.required_variables[0])
-            if isinstance(spec, GroupedAxesSpec)
-            else str(spec.data_variable)
-        )
-        variable = stored.vars[name]
+    prepared = _prepare_named(
+        stored, _read_cfg_snapshot(stored.docs), restored.record.result, spec, ""
+    )
+    variables = prepared.to_labber_container().vars
+    if len(variables) != 1:
+        raise ValueError("Expected exactly one exported workflow trace")
+    ((name, variable),) = variables.items()
     if not variable.axes or not variable.values.size:
         raise ValueError("Empty acquisition")
     return LabberPayload(

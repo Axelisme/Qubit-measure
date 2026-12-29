@@ -13,7 +13,7 @@ from zcu_tools.datafile import (
     ContainerV4,
     LabberPayload,
     encode_labber_comment,
-    load_native,
+    load_v4,
     write_labber,
 )
 from zcu_tools.experiment.metadata import RunSnapshot
@@ -22,7 +22,7 @@ from zcu_tools.experiment.native_persistence import (
     metadata_from_container,
     restore_trace,
 )
-from zcu_tools.experiment.run_spec import PersistenceSpec
+from zcu_tools.experiment.run_spec import RunSpec
 from zcu_tools.resources.entry import (
     ArtifactKey,
     SaveContext,
@@ -54,7 +54,7 @@ class FluxdepExportOutput:
 def load_trace[R, C: ConfigBase](
     directory: Path,
     filename: str,
-    spec: PersistenceSpec[R, C],
+    spec: RunSpec[R, C],
     *,
     allow_stopped: bool = False,
 ) -> LabberPayload:
@@ -69,8 +69,8 @@ def load_trace[R, C: ConfigBase](
     inner-first axes; never re-fit, interpolate or transpose the values.
     """
     path = native_path(directory, filename)
+    stored = load_v4(path)
     try:
-        stored = load_native(path)
         metadata = metadata_from_container(stored)
         completion_allowed = metadata.completion == "complete" or (
             allow_stopped and metadata.completion == "stopped"
