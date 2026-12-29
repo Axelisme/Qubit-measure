@@ -39,9 +39,13 @@ def require_tab_admission(
 def follow_tab(
     adapter: RemoteControlAdapter,
     tab_id: str,
-    pane: Literal["run", "analysis", "post_analysis", "data"],
+    pane: Literal["run", "analysis", "post_analysis", "data"] | None,
 ) -> None:
-    """Select the command's view before mutation; headless has no view to follow."""
+    """Show the command's tab and pane; headless has no view to follow.
+
+    Call before a mutation, so that a view failure prevents it. None keeps the
+    tab's current pane, for a tab the command just opened.
+    """
     if adapter.render_view is not None:
         adapter.render_view.select_tab_pane(tab_id, pane)
 

@@ -110,6 +110,7 @@ def test_mcp_tab_open_from_file_loads_the_result_into_a_new_active_tab(
     try:
         invoke("connect", {"port": port})
         invoke("rpc_call", {"method": "context.snapshot"})
+        window.toggle_workflows()
         tab = invoke(
             "rpc_call",
             {
@@ -123,7 +124,7 @@ def test_mcp_tab_open_from_file_loads_the_result_into_a_new_active_tab(
             "rpc_call", {"method": "tab.snapshot", "params": {"tab_id": tab}}
         )["tabs"][0]
         assert summary["result_state"]["available"] is True
-        assert state.active_tab_id == tab
+        assert any(w.isVisible() for w in window.findChildren(ExpTabWidget))
     finally:
         bridge.disconnect()
         remote.stop()

@@ -430,13 +430,16 @@ class MainWindow(QMainWindow):
         self._tabs.setCurrentWidget(self._tab_widgets[tab_id])
 
     def select_tab_pane(
-        self, tab_id: str, pane: Literal["run", "analysis", "post_analysis", "data"]
+        self,
+        tab_id: str,
+        pane: Literal["run", "analysis", "post_analysis", "data"] | None,
     ) -> None:
         """Follow an explicit command, including on the already active tab."""
         widget = self._tab_widgets[tab_id]
         if self._workflow_mode:
             self.toggle_workflows()
-        widget.select_pane(pane)
+        if pane is not None:
+            widget.select_pane(pane)
         self._tabs.setCurrentWidget(widget)
 
     def select_workflow_form(self, tab_id: str, form: FormKind) -> None:

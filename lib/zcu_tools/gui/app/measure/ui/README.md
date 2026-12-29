@@ -43,7 +43,7 @@ Run、Analysis、Post 和 Workflow 的具名圖用兩欄圖磚，每頁最多四
 
 `WorkflowTabs` 訂閱 [workflow tab owner](../README.md#workflow-hosting)，不另管 tab registry；同名分頁的顯示編號遞增。Status badge 回到作用中的 workflow。[`WorkflowPane`](workflow_pane.py) 用 FormEditor 顯示 Plan 與 Tunables，Start 和 Apply 轉交給 facet。Discard 還原最新 accepted input（Start 前用 captured base）並清 editor 內無效文字，只在可編輯且有變更時可按。Stopping 時鎖編輯、Apply 與 Discard。
 
-按鈕由左至右為 Refresh、Defaults、Start，分頁執行中三者都不顯示。別的分頁在跑時只停用 Start；Refresh、Defaults 和 Plan 照常可用，要讀裝置而硬體忙碌時會失敗。Start 另依 [Workflow hosting](../README.md#workflow-hosting) 的前提、兩份表單的錯誤和 startup 停用，tooltip 的順序同 Run；`workflow.cfg_error` 合計兩份表單的錯誤數，寫法同 Run。Plan 轉換時才發現的錯誤（例如選到不能用的 module）要按下 Start 才知道，這點和 Run 不同：按鈕每 0.1 秒更新一次，而求值一份 Plan 要數毫秒到 0.3 秒。
+按鈕由左至右為 Refresh、Defaults、Start，分頁執行中三者都不顯示。別的分頁在跑時只停用 Start；Refresh、Defaults 和 Plan 照常可用，要讀裝置而硬體忙碌時會失敗。Start 另依 [Workflow hosting](../README.md#workflow-hosting) 的前提、兩份表單的錯誤和 startup 停用，tooltip 的順序同 Run；`workflow.cfg_error` 合計兩份表單的錯誤數，寫法同 Run。選到不能用的 module（例如波形的資料檔不存在）要按下才知道，和 Run 相同：Start 在啟動前跳對話框，Run 則啟動後失敗。
 
 Defaults 與實驗分頁共用確認文字；取消不讀儀器、不重設。確認後，重設成功才清掉兩份表單的未提交文字。Refresh、Defaults 或 Start 失敗時跳出對話框，未提交文字保留。Workflow 執行失敗時，訊息列顯示作者例外或背景錯誤的原因，到下次 Start 才清掉；取消與完成不顯示錯誤。
 

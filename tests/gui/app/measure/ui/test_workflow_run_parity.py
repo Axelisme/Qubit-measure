@@ -77,11 +77,9 @@ def test_remote_commands_show_the_form_they_used(
         return "plan" if "form.input.cycles" in names else "tunables"
 
     try:
-        experiment = ctrl.tab_control.new_tab("experiment")
         tab = call("workflow.open", name="synthetic")["tab_id"]
         call("workflow.open", name="synthetic")
         toggle_tab_family(driver)
-        driver.screenshot(tmp_path / "01-experiments.png")
         target = {"kind": "workflow", "tab_id": tab, "form": "tunables"}
         call("draft.edit", target=target, ops=[{"path": ["gain"], "value": 0.25}])
         assert shown() is None, "An edit that changes nothing leaves the view alone"
@@ -113,10 +111,12 @@ def test_remote_commands_show_the_form_they_used(
         call("workflow.tunables", run_id=run_id, batch=[])
         assert shown() == "tunables"
 
+        experiment = call("tab.new", adapter_name="experiment")["tab_id"]
+        assert driver.observe("Run").text == "Run"
+        toggle_tab_family(driver)
         target = {"kind": "tab", "tab_id": experiment}
         call("draft.edit", target=target, ops=[{"path": ["gain"], "value": 0.2}])
         driver.screenshot(tmp_path / "04-edited-experiment.png")
         assert shown() is None
-        assert driver.observe("Run").text == "Run"
     finally:
         remote.on_client_close(rpc.link, on_owner_thread=True)
