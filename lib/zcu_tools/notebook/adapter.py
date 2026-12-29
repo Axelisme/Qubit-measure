@@ -31,7 +31,7 @@ from zcu_tools.experiment.base import Experiment, persistence_spec
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.native_persistence import load_run_with_metadata, save_labber
 from zcu_tools.experiment.records import AnalysisRecord, PostAnalysisRecord, RunRecord
-from zcu_tools.experiment.run_spec import PersistenceSpec
+from zcu_tools.experiment.run_spec import RunSpec
 from zcu_tools.experiment.scope import Scope
 from zcu_tools.experiment.stop_signal import StopSignal
 from zcu_tools.notebook.plotting import NotebookPlotHost, finish_failed_plots
@@ -395,7 +395,7 @@ class NotebookExperiment(Generic[CoreT]):
 
     def _declared_spec(
         self: NotebookExperiment[Experiment[ResultT, CfgT]],
-    ) -> PersistenceSpec[ResultT, CfgT]:
+    ) -> RunSpec[ResultT, CfgT]:
         spec = persistence_spec(type(self._core))
         if spec is None:
             raise NotImplementedError(

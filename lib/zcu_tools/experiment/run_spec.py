@@ -1,5 +1,6 @@
 """The persistence declaration of a Native major-4 experiment."""
 
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Generic, Literal, TypeVar
@@ -8,7 +9,6 @@ from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import Variable
 from zcu_tools.resources.entry import SaveContext, default_save_stem
 
-from .axes_spec import AxesSpec, GroupedAxesSpec, validate_cfg_schema_version
 from .result_data import BaseResult
 
 ResultT = TypeVar("ResultT")
@@ -48,7 +48,10 @@ class RunSpec(Generic[ResultT, CfgT]):
             raise TypeError("RunSpec.result_type must be a BaseResult subclass")
         if not self.tag:
             raise ValueError("RunSpec.tag must be nonempty")
-        validate_cfg_schema_version(self.cfg_schema_version)
+        if re.fullmatch(r"[0-9]+\.[0-9]+", self.cfg_schema_version) is None:
+            raise ValueError(
+                f"cfg_schema_version must be major.minor, got {self.cfg_schema_version!r}"
+            )
         if self.labber_layout not in {"common", "independent"}:
             raise ValueError("labber_layout must be common or independent")
         if self.labber_variables is not None:
@@ -60,8 +63,3 @@ class RunSpec(Generic[ResultT, CfgT]):
                 self.labber_variables
             ):
                 raise ValueError("labber_variables must be nonempty with unique names")
-
-
-type PersistenceSpec[R, C: ConfigBase] = (
-    RunSpec[R, C] | AxesSpec[R, C] | GroupedAxesSpec[R, C]
-)

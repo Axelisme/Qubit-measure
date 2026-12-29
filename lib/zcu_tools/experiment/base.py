@@ -5,10 +5,9 @@ from typing import Any, ClassVar, Generic, TypeVar
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.plotting.plots import Plots
 
-from .axes_spec import AxesSpec, GroupedAxesSpec
 from .context import RunContext
 from .records import RunRecord
-from .run_spec import PersistenceSpec, RunSpec
+from .run_spec import RunSpec
 
 T_Result = TypeVar("T_Result")
 T_Config = TypeVar("T_Config", bound=ConfigBase)
@@ -19,14 +18,11 @@ class Experiment(Generic[T_Result, T_Config]):
 
     Subclasses implement run and whichever analysis stages they support.
     Unimplemented operations raise NotImplementedError. RUN_SPEC declares
-    Native major 4; unmigrated experiments keep AXES_SPEC for major 3.
+    the experiment identity and Native major 4 storage contract.
     Hosts own records, plots, hardware lifetimes and file paths.
     """
 
-    #: Single/grouped mapping of Result and cfg, or None without persistence.
-    AXES_SPEC: ClassVar[AxesSpec[Any, Any] | GroupedAxesSpec[Any, Any] | None] = None
-
-    #: Named-array persistence declaration, or None for unmigrated experiments.
+    #: Named-array persistence declaration, or None without persistence.
     RUN_SPEC: ClassVar[RunSpec[Any, Any] | None] = None
 
     def run(self, cfg: T_Config, /, *, context: RunContext) -> T_Result:
@@ -65,10 +61,6 @@ class Experiment(Generic[T_Result, T_Config]):
 
 def persistence_spec(
     core: type[Experiment[T_Result, T_Config]],
-) -> PersistenceSpec[T_Result, T_Config] | None:
-    """Return the core's active declaration, or None if saving is unsupported.
-
-    A RUN_SPEC always governs new saves and reads, including any historical
-    mapping explicitly attached to it. Only unmigrated cores use AXES_SPEC.
-    """
-    return core.RUN_SPEC if core.RUN_SPEC is not None else core.AXES_SPEC
+) -> RunSpec[T_Result, T_Config] | None:
+    """Return the core's typed declaration, or None if saving is unsupported."""
+    return core.RUN_SPEC

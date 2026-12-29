@@ -2,7 +2,7 @@
 
 # `zcu_tools.experiment`
 
-[`Experiment`](base.py) 宣告 `run`、`analyze`、`post_analyze` 和保存規格，不持有上次結果。實驗用 `RUN_SPEC` 寫 Native major 4。框架也接受 major 3 的 `AXES_SPEC`。核心與 GUI、Notebook、Workflow 的分工見 [ADR-0069](../../../docs/adr/0069-experiment-core-and-frontends.md)，保存與歷史資料的分工見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md)。
+[`Experiment`](base.py) 宣告 `run`、`analyze`、`post_analyze` 和保存規格，不持有上次結果。實驗用 `RUN_SPEC` 讀寫 Native major 4。核心與 GUI、Notebook、Workflow 的分工見 [ADR-0069](../../../docs/adr/0069-experiment-core-and-frontends.md)，保存與歷史資料的分工見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md)。
 
 - 編排 host 迴圈或選取數入口，從 [v2](v2/README.md) 進入 Runtime。建構硬體 program 才看 [program/v2](../program/v2/README.md)。
 - 查保存時的值從哪裡來，先看[擷取 Run 證據](#擷取-run-證據)和[宣告 Result 的映射](#宣告-result-的映射)。寫檔時按需求選[明確路徑](#讀寫明確路徑)或[一組產物](#保存一組產物)。
@@ -53,24 +53,22 @@ restored = SweepResult.load(data)  # frequencies is again in MHz.
 
 ### 宣告 Result 的映射
 
-框架保留 Native major 3 的讀寫契約。`RunSpec.native_v3` 可指定同 tag 的舊宣告，用來還原歷史檔。[`AxesSpec`](axes_spec.py) 依 inner-first 順序宣告單變數軸與 channel。`Axis` 只能選 Result 欄位或固定 `values`，固定軸不傳進 Result constructor。Unit 和 scale 宣告存檔單位與記憶體值的映射；Container 軸走 NumPy 維度順序，資料不 transpose。一次有數個變數時用 `GroupedAxesSpec`／`VariableSpec`，由 typed builder 重建 Result。要存 Result 欄位內的陣列，例如具名統計的總和，也用這組宣告，欄名寫成 `"stats.sums"`。每組至少一個 required variable；`required=False` 只在整個 z 欄為 `None` 時略寫，讀時缺席不傳 builder，存在但不合宣告仍拒絕。欄名、generated axis、slice 與建構限制見 [`axes_spec.py`](axes_spec.py)。
-
-[ADR-0063〈Run 時固定值〉](../../../docs/adr/0063-persistence-ownership.md#run-時固定值)區分 Run 固定值、掃描軸與 cfg。用 [`RunValueSpec` 和 `RunValueAxis`](run_values.py) 宣告欄名、盤上 key、單位、scale、dtype、是否允許 unknown，以及向量參照的具名軸。單變數直接回 Result 欄位，分組由 `GroupedLoadData.run_values` 查 scalar 或向量。分類讀出的類別用 `ReadoutClassesSpec(field_name="stats.classes")` 宣告，讀回時用 `data.run_values.readout_classes("stats.classes")`，缺少就拒讀。`run_values_version` 現只收整數 1，不影響 cfg 或容器版號。缺欄按宣告處理，壞的宣告欄拒讀；原 Container 才保留 typed spec 不認識的值。Labber 不投影固定值，不受 Native 專有的編碼錯誤阻擋。
+[`RunSpec`](run_spec.py) 宣告持久 tag、Result 與 cfg 型別、cfg 版號、檔名和 Labber 匯出選項。座標、量測值和固定值都由 [Result 欄位](#宣告具名陣列的-result)宣告。歷史格式只由[離線遷移工具](../../../migrations/README.md)處理，不向實驗查詢舊宣告。
 
 ### 讀寫明確路徑
 
 | 要做的事 | 入口與限制 |
 | --- | --- |
-| Native 保存 | [`save_run(record, path, spec=...)`](native_persistence.py) 用 record 自帶的 cfg、metadata 與明確 spec。`RunSpec` 寫 major 4，軸規格寫 major 3。寫前驗完整 metadata、有限 JSON 和 tag，保留作者 keys。覆寫須明示 `replace=True`。 |
-| Native 讀回 | [`load_run_with_metadata`、`load_run`、`restore_run`](native_persistence.py) 按 spec 限定主版，不回退。`RunSpec` 預設只讀 major 4。要保留既有 major 3 的讀取契約，將同 tag、Result 和 cfg 型別的歷史軸規格傳入 `native_v3`，只在檔頭明示 major 3 時用它。新寫入仍用 major 4。前者回 record，`load_run` 另回歷史 snapshot。`restore_run` 接已讀回的 `ContainerV4` 或 `Container`，不重讀資料檔。 |
-| 只讀證據 | [`read_run_metadata`](native_persistence.py) 不載 vars 或 cfg。此入口接受 major 3 和 4。`metadata_from_container` 投影完整 metadata，`metadata_content_from_container` 延遲驗欄，`device_snapshot_from_container` 只投影裝置設定，區分缺值和空 mapping。 |
+| Native 保存 | [`save_run(record, path, spec=...)`](native_persistence.py) 用 record 自帶的 cfg、metadata 與明確 spec。Native 固定寫 major 4。寫前驗完整 metadata、有限 JSON 和 tag，保留作者 keys。覆寫須明示 `replace=True`。 |
+| Native 讀回 | [`load_run_with_metadata`、`load_run`、`restore_run`](native_persistence.py) 只收 Native major 4，按檔頭判版。前者回 record，`load_run` 另回歷史 snapshot。`restore_run` 接已讀回的 `ContainerV4`，不重讀資料檔。 |
+| 只讀證據 | [`read_run_metadata`](native_persistence.py) 不載 vars 或 cfg。此入口只接受 major 4。`metadata_from_container` 投影完整 metadata，`metadata_content_from_container` 延遲驗欄，`device_snapshot_from_container` 只投影裝置設定，區分缺值和空 mapping。 |
 | 單檔 Labber 匯出 | [`save_labber`](native_persistence.py) 接 caller 指定的本機路徑及非空 cfg，會正規化 Labber 副檔名。不讀 Labber 當 Native。安置舊檔見 [離線遷移](../../../migrations/README.md)。 |
 
 還原按 spec 驗 tag、軸、單位、dtype、shape 和變數，重建純 Result。缺 cfg 文件或 envelope 壞掉會拒讀；envelope 合法但 type、major 或 concrete validation 不相容時保留資料和 metadata，`cfg=None`，用 `CfgUnavailableWarning` 與 `RestoredRun.cfg_issue` 報原因。Cfg validator 若讀資產失敗也走此診斷，不補設定。未用的 metadata 欄位不擋還原。要保留未知 vars、docs、groups 或 raw cfg 必須保留原 Container。
 
-[`prepare_run_data`](native_persistence.py) 不做 I/O，先驗所有 present SI variables，再投影 Labber 選集，不能用匯出選集略過 Native 檢查。Variable 診斷指明 experiment tag 與 `/vars/<name>`。Labber 預設 common grid，需異質 grid 明示 `labber_layout="independent"`，與選集無關。Native、Labber writer 邊界見 [datafile](../datafile/README.md)。
+[`prepare_run_data`](native_persistence.py) 不做 I/O，先驗所有要保存的具名陣列，匯出時才投影 Labber 選集。選集不能略過 Native 檢查。Labber 預設 common grid，需異質 grid 明示 `labber_layout="independent"`，與選集無關。Native、Labber writer 邊界見 [datafile](../datafile/README.md)。
 
-`RunSpec` 和 `GroupedAxesSpec` 可指定 `labber_variables` 匯出部分變數，或指定 `labber_builder(result)` 產生衍生通道。不指定就匯出所有存在的變數。對具名陣列，`labber_variables` 只篩選名稱，匯出順序依 `Result.save()` 的鍵序。預設略過純量與以自己為唯一維度的座標。訊號按 `dims` 附上同名一維座標，未保存座標的維度用從零開始的索引。文字座標、多維座標或重複的軸名不符合 Labber 網格時，用 builder 明示要看的曲線。同時指定會在建立宣告時報錯。Builder 接收記憶體單位的 Result，回傳非空的名稱到 [Variable](../datafile/README.md#container) 映射，軸與值已換成匯出單位。保存期間不可修改 Result。單檔與整組保存只在匯出時呼叫 builder，名稱、軸、形狀或 grid 不符只影響 Labber。見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
+`RunSpec` 可指定 `labber_variables` 匯出部分變數，或指定 `labber_builder(result)` 產生衍生通道。不指定就匯出所有存在的變數。對具名陣列，`labber_variables` 只篩選名稱，匯出順序依 `Result.save()` 的鍵序。預設略過純量與以自己為唯一維度的座標。訊號按 `dims` 附上同名一維座標，未保存座標的維度用從零開始的索引。文字座標、多維座標或重複的軸名不符合 Labber 網格時，用 builder 明示要看的曲線。同時指定會在建立宣告時報錯。Builder 接收記憶體單位的 Result，回傳非空的名稱到 [Variable](../datafile/README.md#container) 映射，軸與值已換成匯出單位。保存期間不可修改 Result。單檔與整組保存只在匯出時呼叫 builder，名稱、軸、形狀或 grid 不符只影響 Labber。見 [ADR-0063](../../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。
 
 ### 保存一組產物
 

@@ -32,7 +32,7 @@ from zcu_tools.experiment.metadata import (
     RunSnapshot,
     has_native_metadata,
 )
-from zcu_tools.experiment.run_spec import PersistenceSpec
+from zcu_tools.experiment.run_spec import RunSpec
 from zcu_tools.format_version import YamlMap
 from zcu_tools.resources.entry import (
     AcquiredPayload,
@@ -95,7 +95,7 @@ class SavedRun(Generic[CfgT, ResultT]):
         *,
         source: RunRecord[CfgT, ResultT],
         cfg: CfgT,
-        spec: PersistenceSpec[ResultT, CfgT],
+        spec: RunSpec[ResultT, CfgT],
         acquisition: AcquisitionEvidence,
         aliases: Mapping[str, str] | None = None,
     ) -> None:

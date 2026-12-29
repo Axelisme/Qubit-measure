@@ -1,4 +1,4 @@
-"""Typed Result/metadata mapping over the standalone numeric/JSON Container."""
+"""Map typed Results to Native 4 arrays and project Labber channels on demand."""
 
 import warnings
 from collections.abc import Callable, Mapping
@@ -6,9 +6,8 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
-from typing import Generic, Literal, TypeVar, overload
+from typing import Generic, Literal, TypeVar
 
-import numpy as np
 from pydantic import TypeAdapter, ValidationError
 
 from zcu_tools.cfg_model import ConfigBase
@@ -24,10 +23,8 @@ from zcu_tools.datafile import (
     Variable,
     encode_labber_comment,
     format_ext,
-    load,
     load_v4,
     read_doc,
-    save,
     save_v4,
     validate_data_arrays,
     validate_variable,
@@ -36,14 +33,6 @@ from zcu_tools.datafile import (
 )
 from zcu_tools.datafile.container_nodes import version_minor
 
-from .axes_spec import (
-    AxesSpec,
-    GroupedAxesSpec,
-    GroupedLoadData,
-    VariableAxisSpec,
-    VariableSpec,
-    VariableZSpec,
-)
 from .metadata import (
     CfgSnapshot,
     RunMetadata,
@@ -54,16 +43,12 @@ from .metadata import (
 )
 from .records import RunRecord
 from .result_data import BaseResult
-from .run_spec import PersistenceSpec, RunSpec
-from .run_values import decode_run_values, encode_run_values
+from .run_spec import RunSpec
 
 CfgT = TypeVar("CfgT", bound=ConfigBase)
 ResultT = TypeVar("ResultT")
 NativeT = TypeVar("NativeT", bound=Container | ContainerV4, covariant=True)
 RecordT = TypeVar("RecordT", covariant=True)
-_METADATA = TypeAdapter(RunMetadata)
-_CFG = TypeAdapter(CfgSnapshot)
-_JSON = TypeAdapter(JsonObject)
 
 
 class CfgUnavailableWarning(UserWarning):
@@ -95,8 +80,7 @@ class PreparedRunData(Generic[NativeT]):
     experiment_tag is the persistence declaration identity, independent of
     mutable Labber export tags. Construction copies mappings and cfg/metadata
     but shares large arrays.
-    Fixed run values are captured during preparation. Only Native output uses
-    them or reports an encoding error. Callers must not mutate shared measurement
+    Callers must not mutate shared measurement
     arrays or a Result used for derived export during saving. Preparation
     performs no I/O.
     """
@@ -108,9 +92,6 @@ class PreparedRunData(Generic[NativeT]):
     labber_layout: Literal["common", "independent"] = "common"
     labber_variables: tuple[str, ...] | None = field(default=None, kw_only=True)
     _labber_projection: Callable[[], Mapping[str, Variable]] | None = field(
-        default=None, kw_only=True, repr=False, compare=False
-    )
-    _run_values: JsonObject | Exception | None = field(
         default=None, kw_only=True, repr=False, compare=False
     )
 
@@ -175,36 +156,34 @@ class PreparedRunData(Generic[NativeT]):
         return projected
 
     def save_native(
-        self, path: Path, metadata: JsonObject, *, replace: bool = False
+        self: "PreparedRunData[ContainerV4]",
+        path: Path,
+        metadata: JsonObject,
+        *,
+        replace: bool = False,
     ) -> None:
-        """Validate as in to_container and write this Run at path in its Native major.
+        """Write the named arrays and validated documents at an exact path.
 
         Refuse existing files unless replace=True. Validation and I/O errors propagate.
         """
-        native = self.to_container(metadata)
-        if isinstance(native, ContainerV4):
-            save_v4(path, native, replace=replace)
-        else:
-            save(path, native, replace=replace)
+        save_v4(path, self.to_container(metadata), replace=replace)
 
-    def to_container(self, metadata: JsonObject) -> NativeT:
-        """Return prepared arrays and validated cfg, metadata and run value docs.
+    def to_container(
+        self: "PreparedRunData[ContainerV4]", metadata: JsonObject
+    ) -> ContainerV4:
+        """Attach the saved record's complete metadata and cfg to the named arrays.
 
-        metadata is the saving record's JSON document. Validate the native schema
-        and declaration tag while retaining every key. Include the captured
-        docs/run_values or raise its preparation error. Invalid cfg or metadata
-        raises ValueError. No live state is captured, paths chosen or files written.
-        Unknown prepared docs/groups and container attributes remain intact.
+        Reject invalid cfg or metadata and mismatched tags with ValueError.
+        Keep unknown documents, groups and attributes. No I/O occurs.
         """
         validate_cfg_snapshot(self.cfg)
         self.validate_metadata(metadata)
+        json_object = TypeAdapter(JsonObject)
         docs = dict(self.container.docs)
-        docs["cfg"] = _JSON.validate_python(_CFG.dump_python(self.cfg, mode="json"))
-        docs["metadata"] = deepcopy(_JSON.validate_python(metadata))
-        if isinstance(self._run_values, Exception):
-            raise self._run_values.with_traceback(None)
-        if self._run_values is not None:
-            docs["run_values"] = deepcopy(self._run_values)
+        docs["cfg"] = json_object.validate_python(
+            TypeAdapter(CfgSnapshot).dump_python(self.cfg, mode="json")
+        )
+        docs["metadata"] = deepcopy(json_object.validate_python(metadata))
         return replace(self.container, docs=docs)
 
 
@@ -230,42 +209,18 @@ def _labber_container(variables: Mapping[str, Variable]) -> Container:
     )
 
 
-@overload
-def prepare_run_data(
-    source: RunRecord[CfgT, ResultT],
-    *,
-    spec: AxesSpec[ResultT, CfgT] | GroupedAxesSpec[ResultT, CfgT],
-    comment: str,
-) -> PreparedRunData[Container]: ...
-
-
-@overload
 def prepare_run_data(
     source: RunRecord[CfgT, ResultT],
     *,
     spec: RunSpec[ResultT, CfgT],
     comment: str,
-) -> PreparedRunData[ContainerV4]: ...
+) -> PreparedRunData[ContainerV4]:
+    """Prepare every Native array, the cfg snapshot and raw Labber comment.
 
-
-def prepare_run_data(
-    source: RunRecord[CfgT, ResultT],
-    *,
-    spec: PersistenceSpec[ResultT, CfgT],
-    comment: str,
-) -> PreparedRunData[Container | ContainerV4]:
-    """Prepare SI variables/cfg and raw Labber comment from one typed record.
-
-    cfg must be present and match spec.cfg_type; result must match result_type.
-    Run the grouped result validator, then validate every mapped SI variable's
-    structure with the datafile validator before any Labber projection.
-    A labber_builder is deferred until export and must not mutate the Result.
-    Variable errors identify the experiment tag and /vars/<name>. Preserve the
-    declared Labber layout without checking common-grid compatibility here.
-    Metadata may be absent during preparation; native saving requires it.
-    Snapshot declared fixed values as a Native document or a Native-only error.
-    Invalid shared inputs raise TypeError, ValueError or AttributeError.
-    No I/O, live capture or source mutation occurs.
+    Validate all arrays before selecting channels. Defer derived channels
+    and Labber grid validation until export. Metadata may be absent until
+    Native saving. Invalid cfg, result or comment raises TypeError or
+    ValueError. No I/O, live capture or source mutation occurs.
     """
     if source.cfg is None:
         raise ValueError("RunRecord.cfg is None; cannot save without configuration")
@@ -274,70 +229,22 @@ def prepare_run_data(
     if not isinstance(source.result, spec.result_type):
         raise TypeError(f"Result must be {spec.result_type.__name__}")
     comment = TypeAdapter(str).validate_python(comment, strict=True)
-    if isinstance(spec, RunSpec):
-        if not isinstance(source.result, BaseResult):
-            raise TypeError("RunSpec requires a BaseResult")
-        arrays = source.result.save()
-        validate_data_arrays(arrays)
-        container_v4 = ContainerV4(
-            vars=arrays,
-            docs={},
-            groups={},
-            attrs=ContainerAttrs("4.0", "zcu_tools.experiment", "experiment-run", {}),
-        )
-        return _prepare_named(
-            container_v4,
-            _cfg_snapshot(source.cfg, spec.cfg_type, spec.cfg_schema_version),
-            source.result,
-            spec,
-            comment,
-        )
-    if isinstance(spec, GroupedAxesSpec) and spec.result_validator is not None:
-        spec.result_validator(source.result)
-    variables = {
-        str(variable.data_variable): variable.variable_from_result(
-            source.result, context=f"{spec.tag}: /vars/{variable.data_variable}"
-        )
-        for variable in _variable_specs(spec)
-        if not variable.is_omitted(source.result)
-    }
-    for name, variable in variables.items():
-        try:
-            validate_variable(variable)
-        except ValueError as error:
-            raise ValueError(f"{spec.tag}: /vars/{name}: {error}") from error
-    container = Container(
-        vars=variables,
+    if not isinstance(source.result, BaseResult):
+        raise TypeError("RunSpec requires a BaseResult")
+    arrays = source.result.save()
+    validate_data_arrays(arrays)
+    container_v4 = ContainerV4(
+        vars=arrays,
         docs={},
         groups={},
-        attrs=ContainerAttrs("3.0", "zcu_tools.experiment", "experiment-run", {}),
+        attrs=ContainerAttrs("4.0", "zcu_tools.experiment", "experiment-run", {}),
     )
-    cfg = _cfg_snapshot(source.cfg, spec.cfg_type, spec.cfg_schema_version)
-    run_values: JsonObject | Exception | None = None
-    if spec.run_values:
-        try:
-            run_values = encode_run_values(
-                variables,
-                result=source.result,
-                declarations=spec.run_values,
-                version=spec.run_values_version,
-            )
-        except (ValueError, TypeError, AttributeError) as error:
-            # Keep invalid run values from blocking Labber; detach the stack.
-            run_values = error.with_traceback(None)
-    return PreparedRunData(
-        container,
-        cfg,
-        LabberMetadata(comment=comment, tags=spec.tag),
-        spec.tag,
-        spec.labber_layout if isinstance(spec, GroupedAxesSpec) else "common",
-        labber_variables=spec.labber_variables
-        if isinstance(spec, GroupedAxesSpec)
-        else None,
-        _labber_projection=partial(spec.labber_builder, source.result)
-        if isinstance(spec, GroupedAxesSpec) and spec.labber_builder is not None
-        else None,
-        _run_values=run_values,
+    return _prepare_named(
+        container_v4,
+        _cfg_snapshot(source.cfg, spec.cfg_type, spec.cfg_schema_version),
+        source.result,
+        spec,
+        comment,
     )
 
 
@@ -388,7 +295,7 @@ def save_labber(
     source: RunRecord[CfgT, ResultT],
     destination: Path,
     *,
-    spec: PersistenceSpec[ResultT, CfgT],
+    spec: RunSpec[ResultT, CfgT],
     comment: str | None = None,
     tag: str | None = None,
 ) -> None:
@@ -419,17 +326,14 @@ def save_run(
     source: RunRecord[CfgT, ResultT],
     destination: Path,
     *,
-    spec: RunSpec[ResultT, CfgT]
-    | AxesSpec[ResultT, CfgT]
-    | GroupedAxesSpec[ResultT, CfgT],
+    spec: RunSpec[ResultT, CfgT],
     replace: bool = False,
 ) -> None:
     """Save a typed record with its own metadata at the exact native path.
 
     source.cfg and metadata must be present; metadata.experiment must match tag.
-    RunSpec writes major 4 using result.save() in storage units. Axis specs retain
-    major 3 and their fixed-value documents. Both store cfg and metadata as
-    JSON docs. Invalid inputs raise ValueError or
+    Store result.save() in Native major 4 storage units alongside cfg and
+    metadata JSON documents. Invalid inputs raise ValueError or
     TypeError before I/O. Existing files raise FileExistsError unless replace=True.
     Atomic publication and I/O errors belong to datafile. No live state or legacy
     format is guessed.
@@ -451,7 +355,7 @@ def _cfg_snapshot(
     if not isinstance(cfg, cfg_type):
         raise TypeError(f"cfg must be {cfg_type.__name__}")
     return CfgSnapshot(
-        values=_JSON.validate_python(cfg.model_dump(mode="json")),
+        values=TypeAdapter(JsonObject).validate_python(cfg.model_dump(mode="json")),
         cfg_type=cfg_type.__name__,
         schema_version=version,
     )
@@ -460,9 +364,7 @@ def _cfg_snapshot(
 def load_run(
     source: Path,
     *,
-    spec: RunSpec[ResultT, CfgT]
-    | AxesSpec[ResultT, CfgT]
-    | GroupedAxesSpec[ResultT, CfgT],
+    spec: RunSpec[ResultT, CfgT],
 ) -> tuple[RunRecord[CfgT, ResultT], RunSnapshot]:
     """Load a record and its historical snapshot using an explicit declaration.
 
@@ -479,9 +381,7 @@ def load_run(
 def load_run_with_metadata(
     source: Path,
     *,
-    spec: RunSpec[ResultT, CfgT]
-    | AxesSpec[ResultT, CfgT]
-    | GroupedAxesSpec[ResultT, CfgT],
+    spec: RunSpec[ResultT, CfgT],
 ) -> RunRecord[CfgT, ResultT]:
     """Read a Container once and return a typed record carrying all run metadata.
 
@@ -492,20 +392,18 @@ def load_run_with_metadata(
     RunSpec requires major 4. Metadata keys are retained; keep the original
     container to retain other documents.
     """
-    container = load_v4(source) if isinstance(spec, RunSpec) else load(source)
+    container = load_v4(source)
     try:
         return restore_run(container, spec=spec).record
     except ValueError as error:
         raise ValueError(f"{source}: {error}") from error
     except TypeError as error:
-        if not isinstance(spec, RunSpec):
-            raise
         raise TypeError(f"{source}: {error}") from error
 
 
 def _validate_metadata_doc(doc: JsonObject) -> RunMetadata:
     try:
-        return _METADATA.validate_python(doc)
+        return TypeAdapter(RunMetadata).validate_python(doc)
     except ValidationError as error:
         raise ValueError(f"/docs/metadata: {error}") from error
 
@@ -580,11 +478,9 @@ def read_run_metadata(path: Path) -> RunMetadata:
 
 
 def restore_run(
-    stored: Container | ContainerV4,
+    stored: ContainerV4,
     *,
-    spec: RunSpec[ResultT, CfgT]
-    | AxesSpec[ResultT, CfgT]
-    | GroupedAxesSpec[ResultT, CfgT],
+    spec: RunSpec[ResultT, CfgT],
 ) -> RestoredRun[RunRecord[CfgT, ResultT]]:
     """Restore a typed record and cfg diagnostic from an already-read container.
 
@@ -594,21 +490,7 @@ def restore_run(
     historical cfg warns and yields cfg=None with a diagnostic, while keeping
     the restored Result and original metadata.
     """
-    version_minor(
-        stored.attrs.format_version, 4 if isinstance(stored, ContainerV4) else 3
-    )
-    if isinstance(spec, RunSpec):
-        if isinstance(stored, Container):
-            raise ValueError("RunSpec requires a major-4 ContainerV4")
-        return _restore_v4_run(stored, spec)
-    if not isinstance(stored, Container):
-        raise ValueError("axis declarations require a major-3 Container")
-    return _restore_v3_run(stored, spec)
-
-
-def _restore_v4_run(
-    stored: ContainerV4, spec: RunSpec[ResultT, CfgT]
-) -> RestoredRun[RunRecord[CfgT, ResultT]]:
+    version_minor(stored.attrs.format_version, 4)
     _check_stored_tag(stored, spec.tag)
     validate_data_arrays(stored.vars)
     result_type = spec.result_type
@@ -628,73 +510,7 @@ def _restore_v4_run(
     )
 
 
-def _restore_v3_run(
-    stored: Container,
-    spec: AxesSpec[ResultT, CfgT] | GroupedAxesSpec[ResultT, CfgT],
-) -> RestoredRun[RunRecord[CfgT, ResultT]]:
-    """Restore typed arrays/cfg/metadata from an already-read major-3 Container.
-
-    Validate the experiment tag, required variables, units/axes/dtypes/shapes and
-    cfg envelope. Keep the original metadata JSON detached from the container;
-    readers validate requested fields through RunMetadataContent or the complete
-    document through RunMetadata.model_validate. Reconstruct and validate Result
-    before concrete cfg validation; grouped builders receive loaded arrays
-    without absent optional variables, plus decoded fixed values. Missing run
-    values become unknown only when allowed by their declaration. The reader
-    performs no container I/O, but the concrete cfg validator may open assets.
-    Extra variables/unknown cfg keys remain in the Container, not the typed record.
-    Malformed docs or data raise ValueError/TypeError. An incompatible cfg
-    type/schema/model or a cfg asset I/O failure yields cfg=None, cfg_issue and
-    one CfgUnavailableWarning, retaining data and record.metadata.
-    Inputs are not changed and no current settings substitute historical values.
-    """
-    _check_stored_tag(stored, spec.tag)
-    variables = _variable_specs(spec)
-    missing = {
-        str(variable.data_variable) for variable in variables if variable.required
-    } - stored.vars.keys()
-    if missing:
-        raise ValueError(
-            f"/vars: missing variables {sorted(missing)}; "
-            "see docs/storage-format-history/INDEX.md"
-        )
-    loaded = {
-        variable.data_variable: variable.loaded_from_variable(
-            stored.vars[str(variable.data_variable)],
-            context=f"{spec.tag}: /vars/{variable.data_variable}",
-        )
-        for variable in variables
-        if str(variable.data_variable) in stored.vars
-    }
-    run_values = decode_run_values(stored.docs, spec.run_values, stored.vars)
-    if isinstance(spec, GroupedAxesSpec):
-        result = spec.result_builder(
-            GroupedLoadData(variables=loaded, run_values=run_values)
-        )
-        if not isinstance(result, spec.result_type):
-            raise TypeError(
-                f"GroupedAxesSpec builder must return {spec.result_type.__name__}"
-            )
-        if spec.result_validator is not None:
-            spec.result_validator(result)
-    else:
-        variable = loaded[spec.data_variable]
-        fields: dict[str, np.ndarray] = {
-            axis.field_name: values
-            for axis, values in zip(spec.axes, variable.axes, strict=True)
-            if axis.field_name is not None
-        }
-        fields[spec.z.field_name] = variable.z
-        result = spec.result_type(**fields, **run_values.result_fields())
-    return restore_record(
-        stored.docs,
-        result,
-        cfg_type=spec.cfg_type,
-        cfg_schema_version=spec.cfg_schema_version,
-    )
-
-
-def _check_stored_tag(stored: Container | ContainerV4, tag: str) -> None:
+def _check_stored_tag(stored: ContainerV4, tag: str) -> None:
     recorded = metadata_content_from_container(stored).experiment
     if recorded != tag:
         raise ValueError(
@@ -727,7 +543,7 @@ def restore_record(
     snapshot = _read_cfg_snapshot(docs)
     cfg, cfg_issue = _restore_cfg(snapshot, cfg_type, cfg_schema_version)
     if cfg_issue is not None:
-        warnings.warn(cfg_issue, CfgUnavailableWarning, stacklevel=4)
+        warnings.warn(cfg_issue, CfgUnavailableWarning, stacklevel=3)
     return RestoredRun(
         RunRecord(cfg=cfg, result=result, metadata=docs["metadata"]), cfg_issue
     )
@@ -753,33 +569,3 @@ def _restore_cfg(
     except (ValidationError, OSError) as error:
         # An unavailable cfg asset must not discard validated acquired data.
         return None, f"/cfg: {cfg.cfg_type} validation failed: {error}"
-
-
-def _variable_specs(
-    spec: AxesSpec[ResultT, CfgT] | GroupedAxesSpec[ResultT, CfgT],
-) -> tuple[VariableSpec, ...]:
-    if isinstance(spec, GroupedAxesSpec):
-        return spec.variables
-    return (
-        VariableSpec(
-            variable=spec.data_variable,
-            axes=tuple(
-                VariableAxisSpec(
-                    field_name=axis.field_name,
-                    label=axis.label,
-                    unit=axis.unit,
-                    scale=axis.scale,
-                    dtype=axis.dtype,
-                    values=axis.values,
-                )
-                for axis in spec.axes
-            ),
-            z=VariableZSpec(
-                field_name=spec.z.field_name,
-                label=spec.z.label,
-                unit=spec.z.unit,
-                scale=spec.z.scale,
-                dtype=spec.z.dtype,
-            ),
-        ),
-    )

@@ -7,7 +7,7 @@ from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.experiment.metadata import RunSnapshot
 from zcu_tools.experiment.native_persistence import save_run
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.run_spec import PersistenceSpec
+from zcu_tools.experiment.run_spec import RunSpec
 from zcu_tools.experiment.workflows import Completed, RunIdentity, record_with_metadata
 
 
@@ -15,7 +15,7 @@ def save_native[Cfg: ConfigBase, Result](
     source: Completed[RunRecord[Cfg, Result]],
     destination: Path,
     *,
-    spec: PersistenceSpec[Result, Cfg],
+    spec: RunSpec[Result, Cfg],
     snapshot: RunSnapshot,
     identity: RunIdentity,
     completion: Literal["complete", "partial", "stopped", "unknown"],

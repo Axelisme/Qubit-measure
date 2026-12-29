@@ -9,11 +9,11 @@ from typing import Generic, Literal
 from typing_extensions import TypeVar
 
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import Container, ContainerV4
+from zcu_tools.datafile import ContainerV4
 from zcu_tools.experiment.artifacts import AnalysisDocument, AnalysisItem, DataItem
 from zcu_tools.experiment.native_persistence import RestoredRun, restore_run
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.run_spec import PersistenceSpec
+from zcu_tools.experiment.run_spec import RunSpec
 from zcu_tools.gui.form_adapter import Form, FormContext
 from zcu_tools.gui.session.types import SessionEnv
 from zcu_tools.plotting.plots import Plots
@@ -151,7 +151,7 @@ class Adapter(
     isolation and widget lifetimes.
     """
 
-    spec: PersistenceSpec[T_Result, T_Cfg]
+    spec: RunSpec[T_Result, T_Cfg]
     make_form: Callable[[FormContext], Form[T_Input]]
     run: RunHook[T_Input, T_Cfg, T_Result]
     _guide: Guide | None
@@ -163,7 +163,7 @@ class Adapter(
     def __init__(
         self,
         *,
-        spec: PersistenceSpec[T_Result, T_Cfg],
+        spec: RunSpec[T_Result, T_Cfg],
         make_form: Callable[[FormContext], Form[T_Input]],
         run: RunHook[T_Input, T_Cfg, T_Result],
         guide: Guide | None,
@@ -246,9 +246,7 @@ class Adapter(
             schematic=self._guide.schematic,
         )
 
-    def restore(
-        self, stored: Container | ContainerV4
-    ) -> RestoredRun[RunRecord[T_Cfg, T_Result]]:
+    def restore(self, stored: ContainerV4) -> RestoredRun[RunRecord[T_Cfg, T_Result]]:
         """Restore an already-read Container with this spec, without I/O.
 
         Return the typed record and optional cfg_issue. Invalid metadata/tag,

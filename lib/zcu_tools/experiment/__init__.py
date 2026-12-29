@@ -22,20 +22,6 @@ if TYPE_CHECKING:
         encode_analysis_document,
         save_artifacts,
     )
-    from .axes_spec import (
-        IDENTITY,
-        MHZ_TO_HZ,
-        US_TO_S,
-        AxesSpec,
-        Axis,
-        GroupedAxesSpec,
-        GroupedLoadData,
-        LoadedVariableData,
-        VariableAxisSpec,
-        VariableSpec,
-        VariableZSpec,
-        ZSpec,
-    )
     from .base import Experiment
     from .data_meta import DataMeta
     from .metadata import (
@@ -61,7 +47,6 @@ if TYPE_CHECKING:
     from .records import AnalysisRecord, RunRecord
     from .result_data import BaseResult
     from .run_spec import RunSpec
-    from .run_values import ReadoutClassesSpec, RunValueAxis, RunValueSpec
     from .scope import Scope, ScriptCancelled
     from .stats_data import decode_product_sums, encode_product_sums
 
@@ -108,21 +93,6 @@ __all__ = [
     "DataMeta",
     "encode_product_sums",
     "decode_product_sums",
-    "Axis",
-    "ZSpec",
-    "AxesSpec",
-    "VariableAxisSpec",
-    "VariableZSpec",
-    "VariableSpec",
-    "LoadedVariableData",
-    "GroupedLoadData",
-    "GroupedAxesSpec",
-    "ReadoutClassesSpec",
-    "RunValueAxis",
-    "RunValueSpec",
-    "IDENTITY",
-    "MHZ_TO_HZ",
-    "US_TO_S",
 ]
 
 _EXPORT_MODULES = {
@@ -168,21 +138,6 @@ _EXPORT_MODULES = {
     "DataMeta": ".data_meta",
     "encode_product_sums": ".stats_data",
     "decode_product_sums": ".stats_data",
-    "Axis": ".axes_spec",
-    "ZSpec": ".axes_spec",
-    "AxesSpec": ".axes_spec",
-    "VariableAxisSpec": ".axes_spec",
-    "VariableZSpec": ".axes_spec",
-    "VariableSpec": ".axes_spec",
-    "LoadedVariableData": ".axes_spec",
-    "GroupedLoadData": ".axes_spec",
-    "GroupedAxesSpec": ".axes_spec",
-    "ReadoutClassesSpec": ".run_values",
-    "RunValueAxis": ".run_values",
-    "RunValueSpec": ".run_values",
-    "IDENTITY": ".axes_spec",
-    "MHZ_TO_HZ": ".axes_spec",
-    "US_TO_S": ".axes_spec",
 }
 
 
