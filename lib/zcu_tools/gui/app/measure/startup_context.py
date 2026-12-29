@@ -17,7 +17,13 @@ from zcu_tools.device.base import BaseDevice, BaseDeviceInfo
 from zcu_tools.format_version import YamlMap
 from zcu_tools.gui.app.measure.events.startup import STARTUP_ORIGIN
 from zcu_tools.gui.app.measure.services.tab_control import TabControlPort
-from zcu_tools.gui.app.measure.services.tab_input import StartupTab, TabInput
+from zcu_tools.gui.app.measure.services.tab_input import (
+    StartupTab,
+    StartupWorkflow,
+    TabInput,
+    WorkflowDrafts,
+)
+from zcu_tools.gui.app.measure.services.workflow_control import WorkflowControlFacet
 from zcu_tools.gui.event_bus import BaseEventBus
 from zcu_tools.gui.form import FormPath
 from zcu_tools.gui.session.context_control import ContextControlPort
@@ -364,6 +370,39 @@ class StartupTabs:
 
 
 @dataclass(frozen=True)
+class StartupWorkflows:
+    """Workflow tab facet; calls selects owner and control owns tab lifetime."""
+
+    calls: OwnerCalls
+    control: WorkflowControlFacet
+
+    def current(self) -> tuple[StartupWorkflow, ...]:
+        """Copy every open workflow tab's name and both drafts, without I/O.
+
+        Worker/owner safe. Later GUI edits do not change these copies.
+        """
+        return self.calls.call(self.control.read_inputs)
+
+    def open(self, name: str, *, drafts: WorkflowDrafts | None = None) -> str:
+        """Open a registered workflow in the background and return its tab ID.
+
+        drafts overlays input saved by current on fresh defaults; incompatible
+        paths are discarded and logged. The window stays on the experiments.
+        Unknown names raise KeyError and malformed drafts ValueError, before
+        publication. Worker/owner safe; no run starts.
+        """
+        return self.calls.call(lambda: self.control.open(name, drafts=drafts))
+
+    def dropped_input_paths(self, tab_id: str) -> tuple[FormPath, ...]:
+        """Return the saved paths open discarded when it created this open tab.
+
+        Each path starts with "plan" or "tunables"; () means every saved path
+        was accepted. An unknown or closed tab_id raises KeyError.
+        """
+        return self.calls.call(lambda: self.control.dropped_input_paths(tab_id))
+
+
+@dataclass(frozen=True)
 class StartupContext:
     """Capabilities passed to trusted startup(ctx), without persistent session state.
 
@@ -371,7 +410,7 @@ class StartupContext:
     to GUI ownership (ADR-0064). setup creates or selects entry/point. context edits
     aliases/components.
     tabs creates tabs from ready sources and reads authored
-    inputs. calls selects the session owner. register_close records callbacks in
+    inputs. workflows does the same for workflow tabs. calls selects the session owner. register_close records callbacks in
     the runner; report_progress publishes progress and report_summary sets final
     status. These callbacks are owner commands reached through calls.
     cache_root is the absolute user cache directory for scripts to choose their
@@ -385,6 +424,7 @@ class StartupContext:
     setup: StartupSetup
     context: StartupParameters
     tabs: StartupTabs
+    workflows: StartupWorkflows
     calls: OwnerCalls
     register_close: Callable[[Callable[[], None]], None]
     report_progress: Callable[[str], None]

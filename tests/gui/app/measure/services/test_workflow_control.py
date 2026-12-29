@@ -21,15 +21,13 @@ from zcu_tools.gui.session.context_types import (
 from zcu_tools.gui.session.ports import OperationConflictError
 from zcu_tools.plotting.plots import NonPresentingHost
 from zcu_tools.resources.entry import ResultEntry
+from zcu_tools.simulators.environment import white_noise
 
 from tests.device._snapshot_fakes import SnapshotDevice
 from tests.gui._context_reads import capture_focus
 from tests.program._profiles import load_soccfg
 
-from ._workflow_harness import StartHarness
-
-RUN_ID = "21ed5156dc9b441a8b5cda3cf26633f7"
-OTHER_RUN_ID = "ffffffffffffffffffffffffffffffff"
+from ._workflow_harness import StartHarness, start_run
 
 
 class Values(FormModel):
@@ -74,14 +72,13 @@ def make_control(
     harness.services.context.install_entry(entry)
     harness.services.context.use_point("source")
 
-    from zcu_tools.simulators.environment import white_noise
-
     board = white_noise(load_soccfg(), std_adc=1.0, seed=None, routes=((0, 0),))
     harness.services.soc_connection.install_soc(board.soc, board.soccfg)
     control = facet_type(harness.state, harness.services)
 
     @workflow("synthetic", "Synthetic form and record hosting")
     async def script(env: WorkflowEnv[None], plan: Native, tun: Live[Native]) -> None:
+        env.plots.subplots(num="trend")
         await env.wait_until(env.started_at)
         env.commit(Native(value=tun.current.value))
 
@@ -102,33 +99,6 @@ def make_control(
     return control, harness
 
 
-@pytest.mark.parametrize(
-    "run_id",
-    [
-        "q1-parity-51-20261025",
-        "",
-        "21ed5156dc9b441a8b5cda3cf26633f",
-        "021ed5156dc9b441a8b5cda3cf26633f7",
-        "21ED5156DC9B441A8B5CDA3CF26633F7",
-        "g1ed5156dc9b441a8b5cda3cf26633f7",
-        "２１ed5156dc9b441a8b5cda3cf26633f7",
-        "21ed5156dc9b441a8b5cda3cf26633f7\n",
-        "20261025T120000Z-ab12cd",
-        "21ed5156dc9b441a8b5cda3cf26633f7-000001-1",
-    ],
-)
-def test_start_rejects_invalid_root_before_operation_admission(tmp_path, run_id):
-    control, harness = make_control(tmp_path)
-    tab = control.open("synthetic")
-    with pytest.raises(ValueError, match="run_id.*32.*lowercase.*hex"):
-        control.start(tab, run_id)
-    snapshot = control.tabs()[0]
-    assert snapshot.run_id is None
-    assert snapshot.operation_id is None
-    assert harness.background.work is None
-    assert control.close(tab)
-
-
 def test_same_name_tabs_keep_independent_drafts_and_close_without_session_shutdown(
     tmp_path,
 ):
@@ -147,9 +117,8 @@ def test_same_name_tabs_keep_independent_drafts_and_close_without_session_shutdo
     assert capture_focus(harness.services.context).capture_storage().point == "source"
     # Closing the last borrower does not stop admission on the session runner.
     third = control.open("synthetic")
-    token = control.start(third, RUN_ID)
+    _, token = start_run(control, third)
     harness.complete_segment()
-    assert not isinstance(token, FormErrors)
     assert harness.handles.outcome(token) is not None
 
 
@@ -167,14 +136,13 @@ def test_start_runs_the_draft_with_the_sources_the_tab_already_holds(tmp_path):
         PointCreateRequest("next", description="", origin=CommandOrigin("gui"))
     )
     harness.services.context.apply_aliases({"drive": "Q3"}, point="next")
-    token = control.start(tab, RUN_ID)
+    run_id, token = start_run(control, tab)
     assert control.form_env(tab, "tunables") is held
-    assert not isinstance(token, FormErrors)
     assert token > 0
     harness.complete_segment()
-    status = control.status(RUN_ID)
+    status = control.status(run_id)
     assert status is not None and status.lifecycle == "done"
-    assert control.tunables(RUN_ID).values == {"value": 11}
+    assert control.tunables(run_id).values == {"value": 11}
     assert snapshots == [
         RunSnapshot(
             entry_name="synthetic",
@@ -182,9 +150,9 @@ def test_start_runs_the_draft_with_the_sources_the_tab_already_holds(tmp_path):
             roles={"drive": "Q1", "participants": ["Q2", "Q1"]},
         )
     ]
-    assert len(control.records(RUN_ID)) == 1
-    assert control.figures(RUN_ID) == ()
-    assert control.pending_question(RUN_ID) is None
+    assert len(control.records(run_id)) == 1
+    assert control.figures(run_id) == ("trend",)
+    assert control.pending_question(run_id) is None
     with pytest.raises(RunMismatch):
         control.stop("not-this-run")
     assert control.close(tab)
@@ -194,18 +162,19 @@ def test_pending_run_retains_global_lease_and_rejects_tab_close(tmp_path):
     control, harness = make_control(tmp_path)
     tab = control.open("synthetic")
     other = control.open("synthetic")
-    control.start(tab, RUN_ID)
+    first, _ = start_run(control, tab)
     assert not control.close(tab)
     with pytest.raises(OperationConflictError):
-        control.start(other, OTHER_RUN_ID)
+        control.start(other)
     harness.background.execute()
     # Producer return is not owner delivery: close and competing Run still reject.
     assert not control.close(tab)
     harness.background.deliver()
     assert control.close(tab)
-    control.start(other, OTHER_RUN_ID)
+    second, _ = start_run(control, other)
+    assert second != first
     harness.complete_segment()
-    status = control.status(OTHER_RUN_ID)
+    status = control.status(second)
     assert status is not None and status.lifecycle == "done"
 
 
@@ -214,7 +183,7 @@ def test_prepare_forms_recaptures_after_terminal_without_losing_authored_draft(
 ):
     control, harness = make_control(tmp_path)
     tab = control.open("synthetic")
-    control.start(tab, RUN_ID)
+    run_id, _ = start_run(control, tab)
     harness.complete_segment()
     control.edit_draft(tab, "tunables", [LogicalEdit(("value",), 19)])
     old = control.form_env(tab, "tunables")
@@ -231,7 +200,7 @@ def test_prepare_forms_recaptures_after_terminal_without_losing_authored_draft(
     assert refreshed.parameters is not None
     assert refreshed.parameters.capture_storage().point == "next"
     assert control.form_state(tab, "tunables").input.data["value"] == 19
-    assert control.tunables(RUN_ID).values == {"value": 3}
+    assert control.tunables(run_id).values == {"value": 3}
 
 
 def _connect_bias(harness: StartHarness) -> SnapshotDevice:
@@ -265,7 +234,7 @@ def test_prepare_forms_reads_live_devices_and_preserves_drafts(tmp_path, with_co
     assert control.form_state(tab, "tunables").input.data["value"] == 19
     if not with_context:
         with pytest.raises(FailedPreconditionError) as no_context:
-            control.start(tab, RUN_ID)
+            control.start(tab)
         assert no_context.value.reason_code == "no_active_context"
         harness.services.context.install_entry(
             ResultEntry.open(
@@ -276,13 +245,73 @@ def test_prepare_forms_reads_live_devices_and_preserves_drafts(tmp_path, with_co
         )
         harness.services.context.use_point("source")
         with pytest.raises(FailedPreconditionError, match="Refresh") as not_captured:
-            control.start(tab, RUN_ID)
+            control.start(tab)
         assert not_captured.value.reason_code == "no_context"
         assert reads == ["bias"]
 
 
+def test_start_admission_names_the_reason_start_gives(tmp_path):
+    control, harness = make_control(tmp_path)
+    ready = control.open("synthetic")
+    services = harness.services
+    services.context.clear_context()
+    no_entry = control.open("synthetic")
+
+    def refused(tab: str) -> str | None:
+        decision = control.start_admission(tab)
+        with pytest.raises(FailedPreconditionError) as start:
+            control.start(tab)
+        assert (start.value.reason_code, str(start.value)) == (
+            decision.reason,
+            decision.message,
+        )
+        return decision.reason
+
+    assert refused(ready) == "no_active_context"
+    services.context.install_entry(
+        ResultEntry.open(
+            "synthetic",
+            result_root=tmp_path / "result",
+            database_root=tmp_path / "database",
+        )
+    )
+    assert refused(no_entry) == "no_context"
+    services.soc_connection.uninstall_soc()
+    assert refused(ready) == "no_soc"
+    control.edit_draft(ready, "plan", [LogicalEdit(("value",), "bad")])
+    assert isinstance(control.start(ready), FormErrors), "Run names form errors first"
+    control.edit_draft(ready, "plan", [LogicalEdit(("value",), 3)])
+    board = white_noise(load_soccfg(), std_adc=1.0, seed=None, routes=((0, 0),))
+    services.soc_connection.install_soc(board.soc, board.soccfg)
+    assert control.start_admission(ready).allowed
+    start_run(control, ready)
+    assert control.start_admission(ready).reason == "tab_busy"
+    harness.complete_segment()
+
+
+@pytest.mark.parametrize("refusal", ["busy", "submit"])
+def test_refused_start_keeps_the_last_run_and_newer_drafts(tmp_path, refusal):
+    control, harness = make_control(tmp_path)
+    tab = control.open("synthetic")
+    run_id, _ = start_run(control, tab)
+    harness.complete_segment()
+    control.edit_draft(tab, "tunables", [LogicalEdit(("value",), 19)])
+    if refusal == "busy":
+        start_run(control, control.open("synthetic"))
+    harness.background.fail_submit = refusal == "submit"
+    with pytest.raises((OperationConflictError, OSError)):
+        control.start(tab)
+    assert control.form_state(tab, "tunables").input.data["value"] == 19
+    status = control.status(run_id)
+    assert status is not None and status.lifecycle == "done"
+    if refusal == "busy":
+        assert control.figures(run_id) == ("trend",)
+        harness.complete_segment()
+
+
 @pytest.mark.parametrize("after_run", [False, True])
 def test_reset_forms_rebuilds_both_drafts_without_touching_run(tmp_path, after_run):
+    run_id = ""
     control, harness = make_control(tmp_path, knobs_model=DeviceDefaults)
     device = _connect_bias(harness)
     if not after_run:
@@ -292,7 +321,7 @@ def test_reset_forms_rebuilds_both_drafts_without_touching_run(tmp_path, after_r
     control.edit_draft(tab, "tunables", [LogicalEdit(("value",), 19)])
     if after_run:
         reads_before_start = device.events.count("read")
-        control.start(tab, RUN_ID)
+        run_id, _ = start_run(control, tab)
         assert device.events.count("read") == reads_before_start
         harness.complete_segment()
         harness.complete_segment()  # Terminal device readback.
@@ -307,7 +336,7 @@ def test_reset_forms_rebuilds_both_drafts_without_touching_run(tmp_path, after_r
     assert control.form_state(tab, "tunables").input.data["value"] == 75
     assert (control.form_env(tab, "plan").parameters is not None) == after_run
     if after_run:
-        assert control.tunables(RUN_ID).values == {"value": 19}
+        assert control.tunables(run_id).values == {"value": 19}
 
 
 def test_reset_forms_keeps_both_drafts_if_second_default_fails(tmp_path):
@@ -331,7 +360,7 @@ def test_reset_forms_keeps_both_drafts_if_second_default_fails(tmp_path):
 def test_busy_workflow_names_each_refused_tab_action(tmp_path):
     control, harness = make_control(tmp_path)
     tab = control.open("synthetic")
-    control.start(tab, RUN_ID)
+    start_run(control, tab)
     try:
         for action, command in (
             ("refresh sources", lambda: control.prepare_forms(tab)),
@@ -359,7 +388,7 @@ def test_device_refusal_keeps_both_workflow_drafts(
     old = control.form_env(tab, "plan")
     reads = device.events.count("read")
     if blocked_by_workflow:
-        control.start(control.open("synthetic"), RUN_ID)
+        start_run(control, control.open("synthetic"))
         error_type = OperationConflictError
         reason = "device_busy"
         message = "workflow is active"

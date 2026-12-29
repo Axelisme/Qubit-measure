@@ -5,7 +5,7 @@ may import and call startup(ctx) from here.
 
 Only this script owns measure-session.json under ctx.cache_root. Aliases remain
 point-local in points/<label>/aliases.yaml and return when that point is selected.
-Authored tab inputs are copied as opaque Form JSON.
+Authored tab inputs and workflow drafts are copied as opaque Form JSON.
 No hardware settings, raw measurement data or component bindings are saved here.
 """
 
@@ -20,7 +20,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from zcu_tools.gui.app.measure.services.tab_input import TabInput
+from zcu_tools.gui.app.measure.services.tab_input import TabInput, WorkflowDrafts
 from zcu_tools.gui.app.measure.startup_context import StartupContext
 
 logger = logging.getLogger(__name__)
@@ -42,6 +42,12 @@ class _Tab(BaseModel):
     input: str
 
 
+class _Workflow(BaseModel):
+    name: str
+    plan: str
+    tunables: str
+
+
 class _Session(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -51,6 +57,7 @@ class _Session(BaseModel):
     entry: str | None = None
     point: str | None = None
     tabs: tuple[_Tab, ...] = ()
+    workflows: tuple[_Workflow, ...] = ()
 
 
 def _save(ctx: StartupContext, path: Path, failed_soc: _Soc | None) -> None:
@@ -68,6 +75,14 @@ def _save(ctx: StartupContext, path: Path, failed_soc: _Soc | None) -> None:
         tabs=tuple(
             _Tab(adapter=tab.adapter_name, input=tab.input.form_json)
             for tab in ctx.tabs.current()
+        ),
+        workflows=tuple(
+            _Workflow(
+                name=workflow.name,
+                plan=workflow.drafts.plan.form_json,
+                tunables=workflow.drafts.tunables.form_json,
+            )
+            for workflow in ctx.workflows.current()
         ),
     )
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -115,6 +130,12 @@ class _Restore:
         if self.ctx.tabs.dropped_input_paths(tab_id):
             self.reset += 1
 
+    def workflow(self, saved: _Workflow) -> None:
+        drafts = WorkflowDrafts(TabInput(saved.plan), TabInput(saved.tunables))
+        tab_id = self.ctx.workflows.open(saved.name, drafts=drafts)
+        if self.ctx.workflows.dropped_input_paths(tab_id):
+            self.reset += 1
+
     def finish(self) -> None:
         message = f"Startup: {self.restored} restored, {self.failed} failed, {self.skipped} skipped"
         if self.reset:
@@ -147,14 +168,17 @@ def _restore_tabs(ctx: StartupContext, saved: _Session, restore: _Restore) -> No
         or restore.attempt(f"point {point}", partial(ctx.setup.use_point, point))
     )
     if not selection_ready:
-        restore.skipped += len(saved.tabs)
-        if saved.tabs:
-            logger.warning(
-                "Startup skipped %s tabs: entry/point not ready", len(saved.tabs)
-            )
+        skipped = len(saved.tabs) + len(saved.workflows)
+        restore.skipped += skipped
+        if skipped:
+            logger.warning("Startup skipped %s tabs: entry/point not ready", skipped)
         return
     for tab in saved.tabs:
         restore.attempt(f"tab {tab.adapter}", partial(restore.tab, tab))
+    for workflow in saved.workflows:
+        restore.attempt(
+            f"workflow {workflow.name}", partial(restore.workflow, workflow)
+        )
 
 
 def startup(ctx: StartupContext) -> None:
@@ -162,7 +186,8 @@ def startup(ctx: StartupContext) -> None:
 
     Called by the trusted script runner on a worker. SoC and each device failure
     is logged without dialogs; failed devices remain remembered for Reconnect.
-    Tabs open after this run opens the saved entry and, when non-null, its point.
+    Experiment and workflow tabs open after this run opens the saved entry and,
+    when non-null, its point. Workflows return idle, without their runs.
     A null point uses Global. A failed explicit point never falls back to Global.
     No later source selection retries skipped tabs. On-close saves the then-live
     state, so anything not open then is forgotten. Only a SoC endpoint that failed

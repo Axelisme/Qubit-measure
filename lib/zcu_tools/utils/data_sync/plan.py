@@ -31,6 +31,7 @@ class Action:
     mtime_ms: int | None = (
         None  # Cloud timestamp (Unix milliseconds) for mtime actions.
     )
+    copy_bytes: int | None = None  # Source bytes for a copy, if known.
 
 
 @dataclass(frozen=True)
@@ -796,7 +797,8 @@ def _effects(
     if entry.local_edit != entry.cloud_edit:
         if not _match_content(left, right, md5, trust_mtime=False):
             target = "cloud" if entry.local_edit else "local"
-            return [*actions, Action("copy", target, path, False)]
+            size = left.size if entry.local_edit else right.size
+            return [*actions, Action("copy", target, path, False, copy_bytes=size)]
         if (
             right.id != entry.old.cloud_id
             and not entry.local_move
@@ -821,11 +823,23 @@ def _adopt(
         left, right = local.get(path), cloud.get(path)
         if left is None and right is not None:
             actions.append(
-                Action("mkdir" if right.is_dir else "copy", "local", path, right.is_dir)
+                Action(
+                    "mkdir" if right.is_dir else "copy",
+                    "local",
+                    path,
+                    right.is_dir,
+                    copy_bytes=None if right.is_dir else right.size,
+                )
             )
         elif right is None and left is not None:
             actions.append(
-                Action("mkdir" if left.is_dir else "copy", "cloud", path, left.is_dir)
+                Action(
+                    "mkdir" if left.is_dir else "copy",
+                    "cloud",
+                    path,
+                    left.is_dir,
+                    copy_bytes=None if left.is_dir else left.size,
+                )
             )
         elif left is not None and right is not None:
             if not _match_content(left, right, md5, trust_mtime=True):

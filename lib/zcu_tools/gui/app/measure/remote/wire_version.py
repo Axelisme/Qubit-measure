@@ -61,8 +61,9 @@ from __future__ import annotations
 # Edit lists keep the ops before a refused one; workflow.start takes no batches; workflow.refresh_sources and reset_cfg are new; tab Reset, Refresh and Run take no aliases.
 # A library reference is one level: option values are {type: ref, name} or {type: kind}, and error paths have no module segment.
 # tab.writeback_apply replaces writeback_begin, writeback_write, writeback_accept and writeback_receipt.
-WIRE_VERSION = 166
+# workflow.start takes only tab_id and returns the run_id it generated.
+WIRE_VERSION = 167
 
 # Bump for meaningful GUI code changes that need a reload signal.
 # Wire-contract changes bump both versions.
-GUI_VERSION = 198
+GUI_VERSION = 199

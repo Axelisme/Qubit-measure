@@ -40,7 +40,7 @@ Overnight forms 保留固定 pair 與 interval。
 `relax_factor` 乘 T1 估計，不乘 Echo guess。T1 member 用 `t1_guess_us`；Echo 優先用本輪剛接受的 T1，未接受時用 `t1_guess_us`。
 兩個 member 的等待時間都不低於 `relax_min_us`（預設 1 µs，允許 0），表單以 µs 顯示並傳入 tunables。Fit 不改 delay grid、pulse 或 readout。
 `OvernightTunablesForm.sampling` 的標籤是 Sampling，預設 linear。設 decay 只改 T1 在同一視窗內的 delay 分布，不改 Echo。
-`OvernightMuxPlanForm` 使用手寫 FormModel 與 ModuleInputField，提供 mux readout、nullable reset、完整 tone model list 與 participants 原始索引。
+`OvernightMuxPlanForm` 使用手寫 FormModel 與 ModuleInputField，提供 mux readout、nullable reset、完整 tone model list 與 participants 原始索引。選中的 participant 沒有 pulse 時，要按下 Start 才回報。
 `OvernightMuxToneForm.drive` 選已校準的 x180，`pi2_pulse` 另選已校準的 x90，不從半 gain 推導。
 [`measure_mux_echo`](overnight_mux/stages.py) 建立 `MuxT2EchoCfg` 時，把表單的 x180 `drive` 傳給 `MuxEchoToneCfg.pi_pulse`，把 x90 `pi2_pulse` 傳給 `MuxEchoToneCfg.drive`。後者繼承自 `MuxCoherenceToneCfg`，不是表單上同名的 x180。
 Fresh defaults 從固定 capture 的 `$mux.qubits` 建立完整名稱順序；`$participants` 缺少或未綁定時選所有 qubit，已有選擇則保留其順序。
@@ -105,12 +105,9 @@ Live/summary 只建立 enabled lifetime 圖。具名圖沿 retained Plots 與 ow
 
 ## Draft 與來源生命週期
 
-每個 opened workflow tab 保留自己的 RAM parsed drafts。同名多開不共用 input。
-Refresh（`prepare_forms`）與 Defaults（`reset_forms`）的草稿規則見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。Core FormState 的 restore_input 等共用能力由 Form owner 提供，不表示宿主自動讀寫草稿檔。
+每個 opened workflow tab 有自己的 Plan 與 Tunables 草稿。同名多開不共用 input。
+Refresh（`prepare_forms`）與 Defaults（`reset_forms`）的草稿規則見 [Measure〈Workflow hosting〉](../../lib/zcu_tools/gui/app/measure/README.md#workflow-hosting)。關閉 GUI 後草稿如何保存與還原，見 [Measure〈Composition root〉](../../lib/zcu_tools/gui/app/measure/README.md#composition-root)。
 
-舊 workflows app 的 SingleFileCaretaker 與 panel bounded reload 隨獨立 app 移除。
-Measure 不自動保存或還原 workflow drafts，也沒有舊 app 的 --clean 草稿檔行為。
-Measure 的一般啟動腳本、window layout 保存與 experiment reload 仍依其既有契約。
 替換 workflow registrations 前要關閉全部 workflow owners，facet 不在已有 run 的
 binding 上套用新附件。Run、capture、取消與保存邊界見 ADR-0062、ADR-0063、
 ADR-0067、ADR-0068。

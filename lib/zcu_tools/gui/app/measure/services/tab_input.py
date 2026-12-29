@@ -28,3 +28,23 @@ class StartupTab:
 
     adapter_name: str
     input: TabInput
+
+
+@dataclass(frozen=True)
+class WorkflowDrafts:
+    """Both authored drafts of one workflow tab, each a FormInput.to_json() text."""
+
+    plan: TabInput
+    tunables: TabInput
+
+
+@dataclass(frozen=True)
+class StartupWorkflow:
+    """One open workflow tab: its registered name and detached drafts.
+
+    Runs, records, figures and captured sources are not included. Later edits
+    do not change this value.
+    """
+
+    name: str
+    drafts: WorkflowDrafts

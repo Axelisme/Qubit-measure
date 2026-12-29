@@ -278,6 +278,17 @@ class OperationRunner:
             raise
         return OperationLease(token, operation_origin, settle, self._bus, factory)
 
+    def ensure_can_start(self, kind: str) -> None:
+        """Raise OperationConflictError if the hardware gate refuses kind now.
+
+        Callers use it before replacing state that a refused begin must keep.
+        begin checks again; this reserves nothing. A runner without a gate raises
+        RuntimeError.
+        """
+        if self._gate is None:
+            raise RuntimeError("operation requires an exclusion gate")
+        self._gate.ensure_can_start(kind)
+
     def begin(self, spec: OperationSpec) -> int:
         """Synchronously open the operation and submit the work.
 

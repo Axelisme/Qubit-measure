@@ -15,6 +15,7 @@ from tests.gui.app.measure._history_form_support import history_controller
 from tests.gui.app.measure._load_support import write_native_file
 from tests.gui.app.measure._startup_support import run_script, write_script
 from tests.gui.app.measure._synthetic import SampleAdapter
+from tests.gui.app.measure._workflow_ask import AskAuthor
 from tests.program._profiles import load_soccfg
 
 
@@ -226,3 +227,47 @@ def test_close_drops_a_tab_whose_experiment_no_longer_exists(startup_app, tmp_pa
     behavior.close(assembly)
 
     assert saved_gains(json.loads(path.read_text(encoding="utf-8"))) == [0.35]
+
+
+def test_workflow_drafts_survive_a_restart_behind_the_experiment_tabs(
+    startup_app, tmp_path
+):
+    behavior, assembly, ctrl, window, _probe = startup_app
+    window.show()
+    control = ctrl.workflow_control()
+    control.configure((AskAuthor().attachment(),))
+
+    def saved_workflow(name: str, **removed: int) -> dict[str, str]:
+        plan = {"value": {"expr": "unfinished +"}, **removed}
+        return {
+            "name": name,
+            "plan": json.dumps({"data": plan, "selections": []}),
+            "tunables": json.dumps({"data": {"value": "wrong"}, "selections": []}),
+        }
+
+    path = run_default_startup(
+        ctrl,
+        tmp_path,
+        {
+            "entry": "synthetic",
+            "point": "first",
+            "tabs": [sample_tab(0.35)],
+            "workflows": [saved_workflow("asking", removed=1), saved_workflow("gone")],
+        },
+    )
+
+    (tab,) = control.tabs()
+    assert (tab.name, tab.run_id) == ("asking", None)
+    shown = ComponentDriver(window)
+    assert shown.status().text == (
+        "Startup: 4 restored, 1 failed, 0 skipped; "
+        "tabs with fields reset to defaults: 1 (see log)"
+    )
+    assert shown.observe("Run").text == "Run"
+
+    behavior.close(assembly)
+
+    (saved,) = json.loads(path.read_text(encoding="utf-8"))["workflows"]
+    assert saved["name"] == "asking"
+    assert json.loads(saved["plan"])["data"] == {"value": {"expr": "unfinished +"}}
+    assert json.loads(saved["tunables"])["data"] == {"value": "wrong"}

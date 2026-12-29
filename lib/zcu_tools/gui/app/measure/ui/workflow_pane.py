@@ -1,6 +1,7 @@
 """Driving workflow pane: render owner drafts and forward commands to the facet.
 
-Visible run controls (availability still follows writable/lease/accepted gates):
+Visible run controls (Start follows run_admission; Refresh, Defaults and Plan stay
+usable while another tab runs):
 
 ============================  ==============
 Run state                     Controls
@@ -20,7 +21,6 @@ from __future__ import annotations
 import json
 import logging
 from typing import TYPE_CHECKING
-from uuid import uuid4
 
 from pydantic import JsonValue, TypeAdapter
 from qtpy.QtCore import Qt
@@ -37,6 +37,7 @@ from qtpy.QtWidgets import (
 )
 
 from zcu_tools.experiment.workflows import Actor
+from zcu_tools.gui.app.measure.services.operation_gate import OperationKind
 from zcu_tools.gui.app.measure.services.workflow_control import (
     WorkflowTabSnapshot,
 )
@@ -47,6 +48,7 @@ from zcu_tools.gui.lifetime import LifetimeScope
 from zcu_tools.gui.widgets.form import FormEditor
 from zcu_tools.gui.widgets.selectable_text import make_label_selectable
 
+from .run_admission import blocked_reason, config_notice
 from .tab_defaults import DEFAULTS_MESSAGE, DEFAULTS_TITLE
 from .workflow_figures import WorkflowFigures
 
@@ -56,13 +58,21 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Failures of the commands shared with an experiment tab open a dialog there too.
+_DIALOG_TITLES = {
+    "Refresh": "Refresh sources failed",
+    "Defaults": "Reset config failed",
+    "Start": "Start failed",
+}
+
 
 class WorkflowPane(QWidget):
     """Show Plan, Tunables and Ask for one facet-owned tab.
 
     The facet owns capture, lowering, tunables binding and run/lease lifetime.
     controller supplies the shared RUN gate and owner scheduler. tab_id names
-    an open facet tab. dialog_presenter asks before discarding either draft.
+    an open facet tab. dialog_presenter asks before discarding either draft and
+    reports a failed Refresh, Defaults or Start.
     Call refresh on owner-loop polls and dispose after accepted close, before
     destroying Qt children. Rejected closes must leave the pane intact.
     """
@@ -99,7 +109,11 @@ class WorkflowPane(QWidget):
         self._add_form_page("tunables", "Tunables")
         self._add_ask_page()
         column.addWidget(self._subtabs, 1)
+        self._cfg_notice = QLabel(left)
+        self._cfg_notice.setObjectName("workflow.cfg_error")
+        self._cfg_notice.setWordWrap(True)
         self._add_feedback(left, column)
+        column.addWidget(self._cfg_notice)
         actions = QHBoxLayout()
         self._buttons: dict[str, QPushButton] = {}
         for caption in ("Refresh", "Defaults", "Start", "Stop"):
@@ -221,6 +235,7 @@ class WorkflowPane(QWidget):
             self._states[kind] = state
             self._envs[kind] = env
             self._editing.pop(kind, None)
+            lifetime.connect(editor.errors_changed, self._refresh_start)
             if kind == "tunables":
                 lifetime.add_cleanup(
                     state.subscribe(lifetime.callback(self._refresh_discard))
@@ -242,6 +257,21 @@ class WorkflowPane(QWidget):
                 or self._editors["tunables"].local_parse_errors() is not None
             )
         )
+
+    def _refresh_start(self) -> None:
+        errors = [editor.errors() for editor in self._editors.values()]
+        count = sum(shown.count for shown in errors if shown is not None)
+        self._cfg_notice.setText(config_notice(count))
+        self._cfg_notice.setVisible(count > 0)
+        leases = {lease.kind for lease in self._ctrl.get_hardware_gate_presence()}
+        reason = blocked_reason(
+            self._control.start_admission(self._tab_id),
+            count,
+            startup_active=OperationKind.STARTUP in leases,
+            run_active=self._ctrl.has_active_run_lease(),
+        )
+        self._buttons["Start"].setEnabled(self._writable and not reason)
+        self._buttons["Start"].setToolTip(reason)
 
     def set_writable(self, *, writable: bool) -> None:
         """Set local command availability; the next refresh applies it to controls."""
@@ -267,8 +297,7 @@ class WorkflowPane(QWidget):
         self._live_paths.setText("" if status is None else "\n".join(status.live_paths))
         self._live_paths.setVisible(status is not None)
         writable = self._writable
-        lease_active = self._ctrl.has_active_run_lease()
-        idle = writable and not lease_active and not snapshot.busy
+        idle = writable and not snapshot.busy
         self._bind_form("plan", editable=idle)
         self._bind_form(
             "tunables",
@@ -301,7 +330,9 @@ class WorkflowPane(QWidget):
         accepted = snapshot.status is not None and snapshot.run_id is not None
         for caption in ("Refresh", "Defaults", "Start"):
             self._buttons[caption].setVisible(not snapshot.busy)
-            self._buttons[caption].setEnabled(idle)
+        self._buttons["Refresh"].setEnabled(idle)
+        self._buttons["Defaults"].setEnabled(idle)
+        self._refresh_start()
         self._buttons["Stop"].setVisible(snapshot.busy)
         self._buttons["Stop"].setEnabled(snapshot.busy)
         self._apply.setEnabled(
@@ -350,6 +381,10 @@ class WorkflowPane(QWidget):
             }[exchange.state]
         )
 
+    def select_form(self, form: FormKind) -> None:
+        """Show the Plan or Tunables page."""
+        self._subtabs.setCurrentIndex(("plan", "tunables").index(form))
+
     def focus_question(self) -> None:
         """Show the pending Ask after badge navigation, without submitting anything."""
         if self._ask_pending:
@@ -371,11 +406,15 @@ class WorkflowPane(QWidget):
     def _command(self, command: str) -> None:
         self._command_notice = None
         try:
-            self._command_error = self._submit(command)
-        except Exception as error:
+            error = self._submit(command)
+        except Exception as exc:
             logger.exception("Workflow UI command failed: %s", command)
-            self._command_error = str(error)
+            error = str(exc)
+        title = _DIALOG_TITLES.get(command)
+        self._command_error = error if title is None else None
         self.refresh()
+        if title is not None and error is not None:
+            self._dialog_presenter.critical(self, title, error)
 
     def _submit(self, command: str) -> str | None:
         snapshot = next(s for s in self._control.tabs() if s.tab_id == self._tab_id)
@@ -387,7 +426,6 @@ class WorkflowPane(QWidget):
         elif command == "Start":
             result = self._control.start(
                 self._tab_id,
-                uuid4().hex,
                 plan_errors=self._editors["plan"].local_parse_errors(),
                 tunables_errors=self._editors["tunables"].local_parse_errors(),
             )

@@ -28,7 +28,7 @@ from tests.gui._user_input import ComponentDriver
 from tests.gui.app.measure._workflow_ask import Choose, Native, Values
 from tests.program._profiles import load_soccfg
 
-RUN_ID = "21ed5156dc9b441a8b5cda3cf26633f7"
+from ._workflow_harness import start_run
 
 
 @pytest.fixture
@@ -134,17 +134,17 @@ def _observe_reads(
     return reads
 
 
-def _deliver_terminal(services: AppServices, terminal: str) -> None:
+def _deliver_terminal(services: AppServices, run_id: str, terminal: str) -> None:
     control = services.workflow
-    qt_until(lambda: control.pending_question(RUN_ID) is not None, label="workflow Ask")
-    question = control.pending_question(RUN_ID)
+    qt_until(lambda: control.pending_question(run_id) is not None, label="workflow Ask")
+    question = control.pending_question(run_id)
     assert question is not None
     if terminal == "closing":
         services.background.stop_accepting()
     if terminal in {"cancelled", "closing"}:
-        control.stop(RUN_ID)
+        control.stop(run_id)
     else:
-        control.answer(RUN_ID, {"value": 1}, request_id=question["request_id"])
+        control.answer(run_id, {"value": 1}, request_id=question["request_id"])
     qt_until(lambda: not control.tabs()[0].busy, label="workflow terminal delivery")
 
 
@@ -162,14 +162,13 @@ def test_workflow_terminal_reads_back_without_holding_hardware(
     release = Event()
     reads = _observe_reads(good, bad, release)
     tab = control.open("readback")
-    token = control.start(tab, RUN_ID)
-    assert isinstance(token, int)
+    run_id, token = start_run(control, tab)
     try:
-        _deliver_terminal(services, terminal)
+        _deliver_terminal(services, run_id, terminal)
         assert not services.operation_gate.has_active("workflow")
         outcome = services.handles.outcome(token)
         expected = "cancelled" if terminal == "closing" else terminal
-        status = control.status(RUN_ID)
+        status = control.status(run_id)
         assert status is not None and status.lifecycle == expected
         assert outcome is not None and outcome.status == (
             "finished" if expected == "done" else expected
@@ -184,13 +183,13 @@ def test_workflow_terminal_reads_back_without_holding_hardware(
     finally:
         release.set()
         if control.tabs()[0].busy:
-            control.stop(RUN_ID)
+            control.stop(run_id)
         assert services.background.quiesce(timeout_ms=30_000)
 
     assert services.handles.outcome(token) == outcome
-    assert control.status(RUN_ID) == status
+    assert control.status(run_id) == status
     assert control.tabs()[0].error == tab_error
-    assert control.records(RUN_ID)[0].encoded_record.value == {"value": 17}
+    assert control.records(run_id)[0].encoded_record.value == {"value": 17}
     assert journal.read_bytes() == saved
     assert control.form_env(tab, "plan").devices["good"].model_dump()["value"] == 0.25
     devices = services.session.device_control

@@ -409,13 +409,18 @@ def test_running_close_lock_and_badge_navigation(workflow_window, tmp_path):
     _shot(driver, tmp_path, "03-running-close-refused")
     assert driver.tabs("synthetic (1)").captions == ("synthetic (1)", "synthetic (2)")
     driver.select_tab("synthetic (2)")
-    _shot(driver, tmp_path, "04-other-locked")
-    assert not driver.observe("Refresh").enabled
-    assert not driver.observe("Defaults").enabled
-    assert not driver.observe("Start").enabled
+    driver.enter_text(value="7", object_name="form.input.cycles")
+    _shot(driver, tmp_path, "04-other-tab")
+    usable = [driver.observe(b).enabled for b in ("Refresh", "Defaults", "Start")]
+    assert usable == [True, True, False]
+    assert driver.observe("Start").tooltip == "Another tab is running"
     toggle_tab_family(driver)
-    _shot(driver, tmp_path, "05-experiment-locked")
-    assert not driver.observe("Run").enabled
+    driver.enter_text(value="0.2", object_name="form.input.gain")
+    _shot(driver, tmp_path, "05-experiment-usable-except-run")
+    run = driver.observe("Run")
+    assert (run.enabled, run.tooltip) == (False, "Another tab is running")
+    assert all(driver.observe(b).enabled for b in ("Refresh", "Defaults"))
+    assert driver.observe(object_name="form.input.gain").text == "0.2"
     driver.click(object_name="workflow.badge")
     _shot(driver, tmp_path, "06-badge-navigation")
     assert driver.tabs("synthetic (1)").current == "synthetic (1)"
@@ -433,6 +438,9 @@ def test_running_close_lock_and_badge_navigation(workflow_window, tmp_path):
     _shot(driver, tmp_path, "12-closed-after-stop")
     assert driver.tabs("synthetic (2)").captions == ("synthetic (2)",)
     assert driver.observe("Start").enabled
+    toggle_tab_family(driver)
+    _shot(driver, tmp_path, "13-experiment-after-stop")
+    assert driver.observe("Run").enabled
 
 
 @pytest.mark.parametrize(
