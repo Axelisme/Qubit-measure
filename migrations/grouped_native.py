@@ -10,7 +10,7 @@ from migrations.native import (
     VariableZSpec,
 )
 from zcu_lab.v2.jpa.auto_optimize.core import JPAOptCfg, JPAOptimizeResult
-from zcu_lab.v2.twotone.ro_optimize.power.core import PowerCfg, PowerResult
+from zcu_lab.v2.twotone.ro_optimize.power.core import PowerCfg, PowerResult, PowerStats
 from zcu_lab.v2.twotone.time_domain.cpmg.core import CPMG_Cfg, CPMG_Result
 
 
@@ -110,7 +110,7 @@ CPMG = GroupedAxesSpec(
 
 def _restore_power(data: GroupedLoadData[PowerCfg]) -> PowerResult:
     sums = data.variable("sums")
-    return PowerResult(gains=sums.axes[3], sums=sums.z)
+    return PowerResult(gains=sums.axes[3], stats=PowerStats(sums.z))
 
 
 POWER_QND = GroupedAxesSpec(

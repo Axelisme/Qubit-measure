@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Annotated, ClassVar, Self
+from typing import Annotated, ClassVar
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -14,11 +14,10 @@ from pydantic.dataclasses import dataclass as validated_dataclass
 from zcu_tools.analysis.fitting import FitQuality, cosfunc, fit_rabi
 from zcu_tools.analysis.shot_uncertainty import iq_shot_sem
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import Axis, DataArray, Variable
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import BaseResult, DataMeta, Experiment, RunSpec, config
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
-from zcu_tools.experiment.stats_data import decode_product_sums, encode_product_sums
 from zcu_tools.experiment.v2.runtime import RunOptions, run_acquire_reduced
 from zcu_tools.experiment.v2.runtime.schedule import Schedule, SignalBuffer
 from zcu_tools.experiment.v2.utils.round_zcu import sweep2array
@@ -37,35 +36,17 @@ class AmpRabiStats(ProductSums):
     iq = IQ("readout")
 
 
-_IQ_SUMS_META = DataMeta("IQ sums", dims=("Gain",))
-
-
 @dataclass(frozen=True)
 class AmpRabiResult(BaseResult):
     """Drive gains (DAC full-scale fractions) and retained-shot IQ sums.
 
-    amps has shape (Ngain,); sums has shape (Ngain, 6) in the offset-corrected
-    IQ frame, with all-NaN rows for unmeasured gains. Read the mean and moments
+    amps has shape (Ngain,). stats.sums holds (Ngain, 6) offset-corrected
+    totals with all-NaN rows for unmeasured gains. Read the mean and moments
     from stats.iq; there is no separately stored mean.
     """
 
     amps: Annotated[NDArray[np.float64], DataMeta("Gain")]
-    sums: NDArray[np.float64]
-
-    @property
-    def stats(self) -> AmpRabiStats:
-        """Interpret the original sums without copying or trimming gains."""
-        return AmpRabiStats(self.sums)
-
-    def save(self) -> dict[str, DataArray]:
-        """Encode the gain coordinate, IQ sums and ordered moment labels."""
-        return {**super().save(), **encode_product_sums(self.stats, _IQ_SUMS_META)}
-
-    @classmethod
-    def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
-        """Restore gains and sums, rejecting incompatible dimensions or labels."""
-        stats = decode_product_sums(data, AmpRabiStats, _IQ_SUMS_META)
-        return super().load(data, sums=stats.sums, **custom_fields)
+    stats: Annotated[AmpRabiStats, DataMeta("IQ sums", dims=("Gain",))]
 
 
 @validated_dataclass(frozen=True)
@@ -263,7 +244,7 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
                 ),
             )
 
-        return AmpRabiResult(amps=gains, sums=buffer.array)
+        return AmpRabiResult(amps=gains, stats=AmpRabiStats(buffer.array))
 
     def analyze(
         self,
@@ -286,7 +267,7 @@ class AmpRabiExp(Experiment[AmpRabiResult, AmpRabiCfg]):
 
         kept = slice(options.skip, None)
         gains = result.amps[kept]
-        real_signals, sem = rabi_contrast_with_sem(AmpRabiStats(result.sums[kept]).iq)
+        real_signals, sem = rabi_contrast_with_sem(IQStats(result.stats.sums[kept]))
 
         zero_signal = real_signals[np.argmin(np.abs(gains))]
         if zero_signal > 0.5 * (np.max(real_signals) + np.min(real_signals)):

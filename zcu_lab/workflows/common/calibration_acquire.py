@@ -340,7 +340,7 @@ def run_amp_rabi(
             ),
         )
 
-    return AmpRabiResult(amps=gains, sums=buffer.array)
+    return AmpRabiResult(amps=gains, stats=AmpRabiStats(buffer.array))
 
 
 def run_freq_gain(

@@ -81,7 +81,7 @@ Reset 前分支決定共同 IQ 投影與基頻，reset-only 用同基頻，reset
 
 [Readout AutoOpt](ro_optimize/auto/gui.py) 的 cfg 用連續範圍，不指定點數。[Native RunSpec](ro_optimize/auto/data.py) 保存搜尋座標、決策紀錄與搜尋和獨立補量的具名三階 IQ 總和。Analyze 需要同次保存的 cfg，並用紀錄畫 fit 圖、發布搜尋摘要，不重跑搜尋。只有補量得到有效分數時才提出最佳頻率、gain、長度與 readout_dpm 寫回。
 
-Freq、FreqGain 和 Length 以 g、e 順序保存同一批 shots 的三階 IQ 總和。Live、Analyze 和 Labber 使用以發數正規化的矩和當次 skew penalty 算 SNR。Length 只累加完整掃描輪次。若 Result 只有分數，分析不補造總和。[Power QND](ro_optimize/power/core.py) 保存同一發 R1 與 R2 的外積總和；第三維是 R1，第四維是 R2。Labber 維持原有數字特徵軸。五個 adapter 的提案條件見[讀出寫回](#讀出寫回)。
+Freq、FreqGain 和 Length 以 g、e 順序保存同一批 shots 的三階 IQ 總和。Live、Analyze 和 Labber 使用以發數正規化的矩和當次 skew penalty 算 SNR。Length 只累加完整掃描輪次。若 Result 只有分數，分析不補造總和。[Power QND](ro_optimize/power/core.py) 的 `result.stats.sums` 保存同一發 R1 與 R2 的外積總和。第三維是 R1，第四維是 R2。Labber 維持原有數字特徵軸。五個 adapter 的提案條件見[讀出寫回](#讀出寫回)。
 
 [GE Lookback](ro_optimize/weights/guide.md) 在固定的 RF 條件下量測 π off／on 的平均 IQ。Native 保存 `Time`、`Prepared State` 和兩條平均 trace，不存逐發資料。時間零點是 ADC 窗起點。載入後即使缺少 cfg，也能從這些量重算權重預覽。
 
@@ -135,6 +135,8 @@ Run 要求 centroid3。Analyze 有完整 saved cfg 與合規 counts 時，即使
 TwoTone FluxDep 的 run 回傳 RunRecord，Analyze 只讀該 source。Half／integer 的選項與對齊用 [`support.flux_alignment`](../support/README.md#flux-對稱點)，和 [OneTone FluxDep](../onetone/README.md#one-tone-adapters) 相同。TwoTone Freq 的 FIT 回傳頻率與線寬及其誤差，fit 圖另交 Plots；TwoTone PowerDep 的 run 回傳 canonical records。
 
 Freq、FluxDep、PowerDep、CKP、Dispersive、AC Stark 與 AC Stark Ramsey 用 `RUN_SPEC` 讀寫 Native major 4。獨立校準 workflow 的[頻率掃描](../../workflows/common/frequency_scan.py)沿用 Freq 的宣告。座標、單位與分支次序見 [Twotone 頻譜與診斷的保存格式](../../../docs/storage-format-history/2026-12-29-twotone-spectra-native-v4.md)。
+
+[Gain Amp Rabi](rabi/amp_rabi/core.py) 和[校準 workflow](../../workflows/common/calibration_acquire.py) 都以 `stats=AmpRabiStats(buffer.array)` 建構 `AmpRabiResult`。從 `result.stats.iq.mean` 讀平均，從 `result.stats.sums` 讀完整總和。分析的 `skip` 不會裁切保存的資料。
 
 TwoTone AmpRabi／LenRabi 的 run 回傳 RunRecord，FIT 以 explicit source 與 typed options 分析，結果包含 scalar 與 core fit_quality，`fit` 圖交給 Plots。校準 pulse module writeback 只從該 source.cfg 複製 qub_pulse。缺 cfg 時，AmpRabi 不提案，LenRabi 只提出 `rabi_freq`。AmpRabi 的滿刻度處理見[振幅 Rabi 寫回](../measure-authoring.md#振幅-rabi-寫回)。
 AllXY、LenRabi 與固定設定 ZigZag 的新 Native 檔保存同一批 shots 的具名 IQ 總和。Live、Analyze 和 Labber 的平均 IQ 從這批總和計算，不另存平均值。LenRabi 的 const／flat-top 路徑在 FPGA 掃長度，其他可編輯長度的取樣波形由 host 逐點取數。兩條路徑都在完成一輪後才判斷是否提前停止。獨立校準 workflow 用同一個 LenRabi `RUN_SPEC` 保存，但它只取得平均 IQ，沒有 shot SEM。

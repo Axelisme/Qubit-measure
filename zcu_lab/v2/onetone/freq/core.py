@@ -4,7 +4,7 @@ import logging
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Annotated, Any, ClassVar, Literal, Self
+from typing import Annotated, Any, ClassVar, Literal
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -26,14 +26,12 @@ from zcu_tools.analysis.shot_uncertainty import (
     iq_mean_covariance,
 )
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import Axis, DataArray, Variable
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
     RunSpec,
-    decode_product_sums,
-    encode_product_sums,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -247,37 +245,28 @@ class FreqStats(ProductSums):
     iq = IQ("readout", offset_corrected=True)
 
 
-_TOTALS_META = DataMeta("IQ sums", dims=("Frequency",))
-
-
 @dataclass(frozen=True)
 class FreqResult(BaseResult):
-    """Hardware frequencies in MHz (P,) and corrected IQ totals (P, 6).
+    """Hardware frequencies in MHz (P,) and corrected IQ totals in stats.sums (P, 6).
 
     Each row holds N, sum I, sum Q, sum I², sum IQ and sum Q² across completed
     rounds. Missing points are NaN. Both arrays use float64.
     """
 
     freqs: Annotated[NDArray[np.float64], DataMeta("Frequency", unit="MHz")]
-    sums: NDArray[np.float64]
+    stats: Annotated[FreqStats, DataMeta("IQ sums", dims=("Frequency",))]
 
-    @property
-    def stats(self) -> FreqStats:
-        """Read the borrowed sums; reject the wrong feature width or dtype."""
-        return FreqStats(self.sums)
-
-    def save(self) -> dict[str, DataArray]:
-        """Encode the actual sweep and same-batch totals, never a second mean."""
-        _validate_sweep(self)
-        return super().save() | encode_product_sums(self.stats, _TOTALS_META)
-
-    @classmethod
-    def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
-        """Restore and validate the sweep and the ordered IQ feature totals."""
-        stats = decode_product_sums(data, FreqStats, _TOTALS_META)
-        result = super().load(data, sums=stats.sums, **custom_fields)
-        _validate_sweep(result)
-        return result
+    def validate(self) -> None:
+        """Reject nonfinite or reversing sweeps and inconsistent IQ totals."""
+        freqs = self.freqs
+        if freqs.ndim != 1 or freqs.dtype != np.float64 or not np.isfinite(freqs).all():
+            raise ValueError("Frequency must be a vector of finite float64 MHz samples")
+        # Hardware rounding of a linear sweep can repeat a point but cannot reverse it.
+        if np.any(freqs[1:] < freqs[:-1]) and np.any(freqs[1:] > freqs[:-1]):
+            raise ValueError("Frequency must not change direction within a sweep")
+        if self.stats.shape != freqs.shape:
+            raise ValueError("Frequency and IQ totals must have the same sweep shape")
+        _covariance(self.stats.sums)
 
 
 def _covariance(sums: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -294,20 +283,6 @@ def _covariance(sums: NDArray[np.float64]) -> NDArray[np.float64]:
                     "IQ covariance unavailable at point %d: %s", index, error
                 )
         return covariance
-
-
-def _validate_sweep(result: FreqResult) -> None:
-    """Validate the Native sweep in memory units before save and after load."""
-    freqs = result.freqs
-    if freqs.ndim != 1 or freqs.dtype != np.float64 or not np.isfinite(freqs).all():
-        raise ValueError("Frequency must be a vector of finite float64 MHz samples")
-    # Hardware rounding of a linear sweep can repeat a point but cannot reverse it.
-    if np.any(freqs[1:] < freqs[:-1]) and np.any(freqs[1:] > freqs[:-1]):
-        raise ValueError("Frequency must not change direction within a sweep")
-    stats = result.stats
-    if stats.shape != freqs.shape:
-        raise ValueError("Frequency and IQ totals must have the same sweep shape")
-    _covariance(stats.sums)
 
 
 def _mean_curve(result: FreqResult) -> Mapping[str, Variable]:
@@ -396,7 +371,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
                 reducer=reducer,
                 rounds=cfg.rounds,
             )
-        return FreqResult(freqs=freqs, sums=totals.array)
+        return FreqResult(freqs=freqs, stats=FreqStats(totals.array))
 
     def analyze(
         self,
@@ -428,7 +403,7 @@ class FreqExp(Experiment[FreqResult, FreqCfg]):
             signals,
             options,
             plots=plots,
-            sums=result.sums,
+            sums=result.stats.sums,
         )
 
 

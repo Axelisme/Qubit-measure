@@ -1,8 +1,7 @@
 """Sweep readout gain using paired IQ moments to compare separation and QND."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any, ClassVar, Self
+from typing import Annotated, Any, ClassVar
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -11,14 +10,12 @@ from pydantic import Field
 from pydantic.dataclasses import dataclass as pydantic_dataclass
 from zcu_tools.analysis.readout_metrics import first_read_contrast, readout_metrics
 from zcu_tools.cfg_model import ConfigBase, FieldMeta
-from zcu_tools.datafile import Axis, DataArray, Variable
+from zcu_tools.datafile import Axis, Variable
 from zcu_tools.experiment import (
     BaseResult,
     DataMeta,
     Experiment,
     RunSpec,
-    decode_product_sums,
-    encode_product_sums,
 )
 from zcu_tools.experiment.context import RunContext
 from zcu_tools.experiment.records import RunRecord
@@ -51,31 +48,16 @@ class PowerResult(BaseResult):
     """Quantized gains in a.u. and unnormalized paired-read IQ statistics.
 
     Branch = prepare_pi*4 + r1_on*2 + middle_pi. The final feature axes of
-    sums (gain, branch, 6, 6) are R1 then R2. Unmeasured points have NaN sums.
+    stats.sums (gain, branch, 6, 6) are R1 then R2. Unmeasured points have
+    NaN sums. Construction raises ValueError unless each gain has eight branches.
     """
 
     gains: Annotated[NDArray[np.float64], DataMeta("Gain", unit="a.u.")]
-    sums: NDArray[np.float64]
-    _SUMS: ClassVar[DataMeta] = DataMeta("IQ sums", dims=("Gain", "Branch"))
+    stats: Annotated[PowerStats, DataMeta("IQ sums", dims=("Gain", "Branch"))]
 
     def __post_init__(self) -> None:
         if self.stats.shape != (len(self.gains), 8):
             raise ValueError("Paired IQ requires eight branches per gain")
-
-    @property
-    def stats(self) -> PowerStats:
-        """View the same sums by readout, without copying or recomputing them."""
-        return PowerStats(self.sums)
-
-    def save(self) -> dict[str, DataArray]:
-        """Save gains and the joint sums with their ordered IQ feature names."""
-        return super().save() | encode_product_sums(self.stats, self._SUMS)
-
-    @classmethod
-    def load(cls, data: Mapping[str, DataArray], /, **custom_fields: object) -> Self:
-        """Restore gains and joint sums, rejecting incompatible axes or features."""
-        stats = decode_product_sums(data, PowerStats, cls._SUMS)
-        return super().load(data, sums=stats.sums, **custom_fields)
 
 
 @pydantic_dataclass(frozen=True)
@@ -166,7 +148,7 @@ def _labber_sums(result: PowerResult) -> dict[str, Variable]:
         Axis("R1 features", "", np.arange(6, dtype=np.float64)),
         Axis("R2 features", "", np.arange(6, dtype=np.float64)),
     )
-    return {"sums": Variable(result.sums, axes, "")}
+    return {"sums": Variable(result.stats.sums, axes, "")}
 
 
 class PowerExp(Experiment[PowerResult, PowerCfg]):
@@ -257,7 +239,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
                 options=RunOptions(converter=np.copy),
                 **(acquire_kwargs or {}),
             )
-        return PowerResult(gains, buffer.array)
+        return PowerResult(gains=gains, stats=PowerStats(buffer.array))
 
     def analyze(
         self,
@@ -275,7 +257,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         """
         # 1. Derive paired-read metrics and identify nondominated separation/QND settings.
         result = source.result
-        metrics = [readout_metrics(sums) for sums in result.sums]
+        metrics = [readout_metrics(sums) for sums in result.stats.sums]
         arrays = {
             name: np.array(
                 [getattr(point, name) for point in metrics], dtype=np.float64
@@ -311,7 +293,7 @@ class PowerExp(Experiment[PowerResult, PowerCfg]):
         # 2. Compare the live first-read contrast with the manual selection.
         fig, ax = plots.subplots(num="contrast")
         fig.suptitle("Paired-read gain sweep · First-read contrast")
-        contrast = first_read_contrast(result.sums)
+        contrast = first_read_contrast(result.stats.sums)
         ax.plot(result.gains, contrast.values, "o-", color="C0")
         ax.errorbar(
             result.gains, contrast.values, yerr=contrast.sem, fmt="none", ecolor="C0"
