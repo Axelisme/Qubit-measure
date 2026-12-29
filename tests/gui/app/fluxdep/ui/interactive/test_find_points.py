@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from typing import Literal
 
@@ -25,20 +26,28 @@ from tests.gui.app.fluxdep.ui.interactive._preview_queue import (
 )
 
 
-@pytest.fixture
-def preview(
+@contextmanager
+def _preview(
     qapp, twotone_inputs: TwoToneInputs
 ) -> Iterator[tuple[FindPointsWidget, TwoTonePickContext, PreviewQueue]]:
     plugin = TwoTonePickPlugin(twotone_inputs)
     ctx = TwoTonePickContext("synthetic", plugin, plugin.open(ManualOwnerScheduler()))
     queue = PreviewQueue()
     widget = FindPointsWidget(ctx, submit_preview=queue.submit)
-    yield widget, ctx, queue
-    widget.teardown()
-    widget.close()
-    widget.deleteLater()
-    ctx.session.dispose()
-    qapp.processEvents()
+    try:
+        yield widget, ctx, queue
+    finally:
+        widget.teardown()
+        widget.close()
+        widget.deleteLater()
+        ctx.session.dispose()
+        qapp.processEvents()
+
+
+@pytest.fixture
+def preview(qapp, twotone_inputs: TwoToneInputs):
+    with _preview(qapp, twotone_inputs) as setup:
+        yield setup
 
 
 def _request(queue: PreviewQueue) -> PreviewRequest:
@@ -70,39 +79,45 @@ def _tab(widget: FindPointsWidget, index: int) -> None:
     ],
 )
 def test_preview_requests_only_the_stages_needed_by_the_page(
-    preview, tab: int, background: str | None, stages: set[str]
+    qapp,
+    twotone_inputs: TwoToneInputs,
+    tab: int,
+    background: str | None,
+    stages: set[str],
 ):
-    widget, _, queue = preview
-    _tab(widget, tab)
-    if background is not None:
-        picker_button(widget, f"signal_background_{background}").click()
-    if stages:
-        job = _request(queue)
-        assert job.compute.stages == stages
-        _complete(job)
+    # Choose the page before pytest-qt can drain the editor's startup debounce.
+    with _preview(qapp, twotone_inputs) as (widget, _, queue):
+        _tab(widget, tab)
+        if background is not None:
+            picker_button(widget, f"signal_background_{background}").click()
+        if stages:
+            job = _request(queue)
+            assert job.compute.stages == stages
+            _complete(job)
+        else:
+            assert not queue.requests
+            assert widget.preview_view() is None
         assert _status(widget).startswith("Points:")
-    else:
+
+
+def test_pages_fill_only_missing_stages_in_the_existing_preview(
+    qapp, twotone_inputs: TwoToneInputs
+):
+    with _preview(qapp, twotone_inputs) as (widget, _, queue):
+        for tab, missing in (
+            (0, {"signal"}),
+            (2, {"scan", "source2"}),
+            (1, {"source1"}),
+            (3, {"merged"}),
+        ):
+            _tab(widget, tab)
+            job = _request(queue)
+            assert job.compute.stages == missing
+            _complete(job)
+        _tab(widget, 2)
         assert _status(widget).startswith("Points:")
         assert not queue.requests
-        assert widget.preview_view() is None
-
-
-def test_pages_fill_only_missing_stages_in_the_existing_preview(preview):
-    widget, _, queue = preview
-    for tab, missing in (
-        (0, {"signal"}),
-        (2, {"scan", "source2"}),
-        (1, {"source1"}),
-        (3, {"merged"}),
-    ):
-        _tab(widget, tab)
-        job = _request(queue)
-        assert job.compute.stages == missing
-        _complete(job)
-    _tab(widget, 2)
-    assert _status(widget).startswith("Points:")
-    assert not queue.requests
-    assert widget.preview_view() is not None
+        assert widget.preview_view() is not None
 
 
 @pytest.mark.parametrize("stale_delivery", ["success", "failure"])
@@ -178,6 +193,7 @@ def test_reset_restores_only_its_group_in_one_undo_step(
 
 def test_newer_detector_edit_cancels_inflight_source_gray_reset(preview):
     widget, ctx, queue = preview
+    _complete(_request(queue))
     default = ctx.session.snapshot().params
     changed = replace(default, source1=replace(default.source1, nfa=2))
     ctx.plugin.set_settings.execute(ctx.session, changed)

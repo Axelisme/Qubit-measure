@@ -114,24 +114,33 @@ def test_detector_edit_rejection_and_each_reset_button(
     for tab, name, changed, reset in (
         ("Signal", "sg_window_mhz", "35", "Reset signal processing"),
         ("Source 1", "source1_max_fwhm_mhz", "31", "Reset source 1"),
-        ("Source 2", "clip", "2", "Reset source 2"),
+        ("Source 2", "min_cell_amplitude", "100", "Reset source 2"),
         ("Display", "min_spacing_mhz", "25", "Reset merge"),
     ):
         _tab(ui, tab)
         field = PICKER + name
         default = ui.text_input(object_name=field).text
+        source2_marks = _marks(ui) if tab == "Source 2" else None
+        if source2_marks is not None:
+            assert source2_marks > 0
         if tab == "Signal":
             _invalid_parameter(ui, shown_picker_widget)
         ui.enter_text(object_name=field, value=changed)
         _ready(ui)
         assert ui.text_input(object_name=field).text == changed != default
+        if source2_marks is not None:
+            assert _marks(ui) == 0
         assert ui.observe("Undo (Ctrl+Z)").enabled
         ui.click(reset)
         _ready(ui)
         assert ui.text_input(object_name=field).text == default
+        if source2_marks is not None:
+            assert _marks(ui) == source2_marks
         ui.click("Undo (Ctrl+Z)")
         _ready(ui)
         assert ui.text_input(object_name=field).text == changed
+        if source2_marks is not None:
+            assert _marks(ui) == 0
 
 
 def _invalid_parameter(ui: ComponentDriver, widget: FindPointsWidget) -> None:
