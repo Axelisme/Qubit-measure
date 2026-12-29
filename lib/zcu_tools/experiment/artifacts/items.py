@@ -8,7 +8,6 @@ from typing import TypeVar
 from matplotlib.figure import Figure
 
 from zcu_tools.cfg_model import ConfigBase
-from zcu_tools.datafile import ContainerV4
 from zcu_tools.resources.entry import ArtifactKey
 
 from ..native_persistence import PreparedRunData, prepare_run_data
@@ -75,7 +74,7 @@ class DataItem(ArtifactItem):
     No unvalidated content can stand in for PreparedRunData.
     """
 
-    data: PreparedRunData[ContainerV4] | DataPreparationFailure
+    data: PreparedRunData | DataPreparationFailure
 
     def __post_init__(self) -> None:
         """Require data identity and a typed preparation outcome."""

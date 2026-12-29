@@ -8,12 +8,12 @@ from typing import Literal
 import numpy as np
 from numpy.typing import NDArray
 from zcu_tools.datafile import (
-    Axis,
-    Container,
     ContainerAttrs,
+    ContainerV4,
+    DataArray,
     LabberMetadata,
     LabberPayload,
-    Variable,
+    validate_data_arrays,
 )
 from zcu_tools.experiment.metadata import CfgSnapshot
 from zcu_tools.experiment.native_persistence import PreparedRunData
@@ -115,7 +115,7 @@ def prepare_export(
     points: tuple[SavedRecord[MISTPoint], ...],
     *,
     mode: Literal["excited", "ground"] | None = None,
-) -> PreparedRunData[Container]:
+) -> PreparedRunData:
     """Assemble raw MIST response across flux and gain for offline analysis.
 
     Stopped partial traces retain their native reference with success=False.
@@ -148,18 +148,19 @@ def prepare_export(
     signal = np.full((len(fluxes), len(gains)), complex(np.nan, np.nan))
     for index, trace in traces.items():
         signal[index] = trace.z
-    flux_axis = Axis("Flux", plan.flux_unit, fluxes)
+    arrays = {
+        "Flux": DataArray(fluxes, unit=plan.flux_unit),
+        "Readout Gain": DataArray(gains, unit="a.u."),
+        "signal": DataArray(signal, dims=("Flux", "Readout Gain"), unit="a.u."),
+        "success": DataArray(success, dims=("Flux",)),
+    }
+    validate_data_arrays(arrays)
     return PreparedRunData(
-        Container(
-            vars={
-                "signal": Variable(
-                    signal, (flux_axis, Axis("Readout Gain", "a.u.", gains)), "a.u."
-                ),
-                "success": Variable(success, (flux_axis,), ""),
-            },
+        ContainerV4(
+            vars=arrays,
             docs={},
             groups={},
-            attrs=ContainerAttrs("3.0", "zcu_lab", "workflow-export", {}),
+            attrs=ContainerAttrs("4.0", "zcu_lab", "workflow-export", {}),
         ),
         CfgSnapshot(
             values=plan.model_dump(mode="json"),

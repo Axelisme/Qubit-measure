@@ -286,7 +286,7 @@ def test_trace_completion_policy_keeps_validation_and_source_diagnostics(
 def inputs(
     tmp_path: Path,
     lifecycle: Literal["done", "cancelled", "failed"] = "done",
-) -> tuple[RunManifest, PreparedRunData[ContainerV4], RunSnapshot]:
+) -> tuple[RunManifest, PreparedRunData, RunSnapshot]:
     metadata = native_metadata()
     now = datetime(2026, 10, 12, tzinfo=UTC)
     manifest = TypeAdapter(RunManifest).validate_python(

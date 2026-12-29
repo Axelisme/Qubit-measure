@@ -47,7 +47,6 @@ from .run_spec import RunSpec
 
 CfgT = TypeVar("CfgT", bound=ConfigBase)
 ResultT = TypeVar("ResultT")
-NativeT = TypeVar("NativeT", bound=Container | ContainerV4, covariant=True)
 RecordT = TypeVar("RecordT", covariant=True)
 
 
@@ -69,7 +68,7 @@ class RestoredRun(Generic[RecordT]):
 
 
 @dataclass(frozen=True)
-class PreparedRunData(Generic[NativeT]):
+class PreparedRunData:
     """One record's detached cfg, numeric container and Labber export options.
 
     container holds Native arrays in storage units. cfg retains complete JSON
@@ -85,7 +84,7 @@ class PreparedRunData(Generic[NativeT]):
     performs no I/O.
     """
 
-    container: NativeT
+    container: ContainerV4
     cfg: CfgSnapshot
     labber_metadata: LabberMetadata
     experiment_tag: str
@@ -125,21 +124,8 @@ class PreparedRunData(Generic[NativeT]):
             for name, variable in variables.items():
                 DataVariable(name)
                 validate_variable(variable)
-            if isinstance(self.container, Container):
-                return replace(self.container, vars=variables)
             return _labber_container(variables)
-        if isinstance(self.container, ContainerV4):
-            return _project_arrays(self.container.vars, self.labber_variables)
-        if self.labber_variables is None:
-            return self.container
-        return replace(
-            self.container,
-            vars={
-                name: variable
-                for name, variable in self.container.vars.items()
-                if name in self.labber_variables
-            },
-        )
+        return _project_arrays(self.container.vars, self.labber_variables)
 
     def validate_metadata(self, metadata: JsonObject) -> RunMetadata:
         """Validate native history and its declaration tag without performing I/O.
@@ -156,7 +142,7 @@ class PreparedRunData(Generic[NativeT]):
         return projected
 
     def save_native(
-        self: "PreparedRunData[ContainerV4]",
+        self,
         path: Path,
         metadata: JsonObject,
         *,
@@ -168,9 +154,7 @@ class PreparedRunData(Generic[NativeT]):
         """
         save_v4(path, self.to_container(metadata), replace=replace)
 
-    def to_container(
-        self: "PreparedRunData[ContainerV4]", metadata: JsonObject
-    ) -> ContainerV4:
+    def to_container(self, metadata: JsonObject) -> ContainerV4:
         """Attach the saved record's complete metadata and cfg to the named arrays.
 
         Reject invalid cfg or metadata and mismatched tags with ValueError.
@@ -214,7 +198,7 @@ def prepare_run_data(
     *,
     spec: RunSpec[ResultT, CfgT],
     comment: str,
-) -> PreparedRunData[ContainerV4]:
+) -> PreparedRunData:
     """Prepare every Native array, the cfg snapshot and raw Labber comment.
 
     Validate all arrays before selecting channels. Defer derived channels
@@ -254,7 +238,7 @@ def _prepare_named(
     result: ResultT,
     spec: RunSpec[ResultT, CfgT],
     comment: str,
-) -> PreparedRunData[ContainerV4]:
+) -> PreparedRunData:
     return PreparedRunData(
         container,
         cfg,

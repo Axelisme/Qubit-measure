@@ -9,8 +9,6 @@ from typing import Literal
 
 from zcu_tools.cfg_model import ConfigBase
 from zcu_tools.datafile import (
-    Container,
-    ContainerV4,
     LabberPayload,
     encode_labber_comment,
     load_v4,
@@ -86,7 +84,7 @@ def load_trace[R, C: ConfigBase](
 
 def write_outputs(
     manifest: RunManifest,
-    prepared: PreparedRunData[Container | ContainerV4],
+    prepared: PreparedRunData,
     snapshot: RunSnapshot,
     *,
     database: Path | None,
