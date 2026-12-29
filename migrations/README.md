@@ -31,7 +31,9 @@
 
 [Storage migration 規格](storage_migration/README.md)有來源路由、欄位對照、備份、發布及重跑條件。組合根是 [`migrations.migrate_storage`](migrate_storage.py)。[`storage_mapping.py`](storage_mapping.py) 固定 profile 與 mapping revision。
 
-[`migration_experiments.py`](migration_experiments.py) 固定歷史 Labber 宣告，不以現行 Labber 匯出選集推導。匯入目的仍是 major 3。已切換的實驗使用[明列的歷史軸規格](../lib/zcu_tools/experiment/README.md#讀寫明確路徑)。一般 Load 不接納舊版的 Amp Rabi 另用[離線宣告](amp_rabi_native.py)驗證原版面，不建立 major 4 資料。Mux Ramsey／Echo 依原 Tone 順序將實際 detune 寫入 `docs/run_values`，原 carrier log 仍保全，typed Load 的 carrier 取歷史 cfg。沒有實際 detune 的單 qubit Ramsey／Echo 寫 null，不代入名目值。MIST gain 的歷史單 log 與只可原樣保全的身分見 [Native 歷史證據](storage_migration/README.md#native-歷史證據)。[ADR-0063〈設定快照與 Acquired 事實〉](../docs/adr/0063-persistence-ownership.md#設定快照與-acquired-事實)說明哪些歷史值不能補造。
+**整樹匯入產生的歷史 Run 是 Native major 3，不能用現行 GUI、Notebook 或 workflow 開啟。** [`migration_experiments.py`](migration_experiments.py) 按來源身分選歷史 Labber 宣告。[離線驗證](experiment_declaration.py)依這些宣告及[歷史 Native 規格](native.py)讀回產物，不從現役實驗的 `RunSpec` 或 Labber 匯出選集推導版面。
+
+Mux Ramsey／Echo 依原 Tone 順序將實際 detune 寫入 `docs/run_values`，原 carrier log 仍保全，離線還原的 carrier 取歷史 cfg。沒有實際 detune 的單 qubit Ramsey／Echo 寫 null，不代入名目值。MIST gain 的歷史單 log 與只可原樣保全的身分見 [Native 歷史證據](storage_migration/README.md#native-歷史證據)。[ADR-0063〈設定快照與 Acquired 事實〉](../docs/adr/0063-persistence-ownership.md#設定快照與-acquired-事實)說明哪些歷史值不能補造。
 
 ## Library 條目拿掉分組
 

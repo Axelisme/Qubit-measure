@@ -28,6 +28,6 @@ If the saved table is missing, cannot be inverted, or gives a nonfinite value at
 
 Writeback proposes T1 under the probe tone in µs at `$qubit.ext.t1_with_tone`. After Apply, the fixed-tone, tone gain, and tone frequency forms use five times the saved value as their [initial exposure Stop](../../measure-authoring.md#t1-與等待). This starting window may miss the tail. Check the last points of both preparations and extend Stop if either trace is still changing. Ordinary `$qubit.t1` is not updated.
 
-Save writes [Native major 4](../../../../docs/storage-format-history/2026-12-29-singleshot-rabi-t1-native-v4.md). Load also accepts major 3 files that record their class labels. Load refuses files without these labels and leaves them unchanged.
+Save writes [Native major 4](../../../../docs/storage-format-history/2026-12-29-singleshot-rabi-t1-native-v4.md). Load requires the recorded class labels. It rejects files without them and leaves the original unchanged.
 
 For general operations, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

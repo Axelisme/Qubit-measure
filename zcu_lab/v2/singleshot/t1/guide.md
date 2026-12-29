@@ -28,6 +28,6 @@ If the saved table is missing, cannot be inverted, or gives a nonfinite value at
 
 Check the last points of both preparations. If either trace is still changing, extend Stop and keep enough points near the early drop. Writeback proposes T1 in µs at `$qubit.t1`. Use Apply to store it.
 
-Save writes [Native major 4](../../../../docs/storage-format-history/2026-12-29-singleshot-rabi-t1-native-v4.md). Load also accepts major 3 files that record their class labels. Load refuses files without these labels and leaves them unchanged.
+Save writes [Native major 4](../../../../docs/storage-format-history/2026-12-29-singleshot-rabi-t1-native-v4.md). Load requires the recorded class labels. It rejects files without them and leaves the original unchanged.
 
 For general operations, see [`zcu_lab/v2/operator-workflow.md`](../../operator-workflow.md).

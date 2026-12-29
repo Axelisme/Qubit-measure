@@ -286,7 +286,7 @@
 - 2026-11-23 [舊 MIST gain Labber 的同版轉換](2026-11-23-mist-legacy-labber-equivalence.md)：歷史匯入。固定原 MIST 單 log 宣告，兩個 profile 經等價驗證才保留版號。
 - 2026-11-24 [掃頻 drive cfg 的值域擴張升 minor](2026-11-24-swept-drive-cfg-minor.md)：Cfg 版號（已取代）。使用者追認五個入口以 minor 標示值域擴張，兩個來源載波後改為單一 gate。
 - 2026-11-24 [CZ 最佳化的具名 Native 與 Labber 欄位](2026-11-24-cz-optimize-native-labber-format.md)：參數欄位。逐欄保存參數與單位，cfg 不能還原仍留資料與可用分析，舊格式用原版開。
-- 2026-11-24 [Run 時固定值另存 Native 文件](2026-11-24-run-values-native-document.md)：Run 固定值。另存 Native 文件，由實驗編解碼；缺文件按缺欄處理。
+- 2026-11-24 [Run 時固定值另存 Native 文件](2026-11-24-run-values-native-document.md)：Run 固定值。Major 3 另存文件，缺文件按缺欄處理。Major 4 改用[具名陣列](../adr/0063-persistence-ownership.md#run-時固定值)。
 - 2026-12-02 [舊 Zigzag gain 離線另存](2026-12-02-zigzag-gain-offline-cutover.md)：實機舊檔。先驗家族與版面，再查 cfg；只另存有唯一 gain 證據且能被現行 Load 讀取的資料。
 - 2026-12-02 [掃描身分與容器選讀](2026-12-02-native-sweep-identity-and-selective-read.md)：掃描身分。先選讀實際量測再查 cfg，各變體只要求自己的掃描欄位，舊共用 tag 不猜變體。
 

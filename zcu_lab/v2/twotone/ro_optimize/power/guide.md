@@ -34,6 +34,6 @@ Repeat runs before relying on small differences. Compare adjacent gains before c
 
 Leave **Selected gain (a.u.)** blank for no proposal. Reanalyze with a finite value in [−1, 1] to propose that exact value, without snapping. The proposal updates `$qubit.ext.best_ro_gain` and, if the Run cfg and other calibration coordinates are available, the resonator DPM readout module and slot.
 
-Paired-read files with cfg 1.0 still load and analyze. The Run settings are not restored, so you can propose the qubit gain but not the readout module. Old SNR-only files cannot load as QND runs. See the [power storage history](../../../../../docs/storage-format-history/2026-11-01-readout-power-qnd.md).
+Analyze can use Native 4 paired-read data even if the saved cfg is version 1.0. The Run settings are not restored, so you can propose the qubit gain but not the readout module. Old SNR-only files cannot load as QND runs. See the [power storage history](../../../../../docs/storage-format-history/2026-11-01-readout-power-qnd.md).
 
 Shared GUI steps: [`zcu_lab/v2/operator-workflow.md`](../../../operator-workflow.md).

@@ -90,7 +90,7 @@ V2 CSV 自帶 `dev_value/dev_unit`，不需 legacy CSV 宣告。假設單位只�
 
 - global parameters、points、libraries 與分析 JSON 的值都有來源。磁通數字有明示單位或報告中的假設宣告。
 - predictor、dispersive、T1 與 samples 已轉換，或逐項列 pending；未知欄位仍可在目的容器與報告指定的位置讀到。
-- 按[遷移規格〈來源檔案與目的〉](../migrations/storage_migration/README.md#來源檔案與目的)核對圖、未轉檔案、Labber 原檔與 Native 結果的位置。
+- 按[遷移規格〈來源檔案與目的〉](../migrations/storage_migration/README.md#來源檔案與目的)核對圖、未轉檔案、Labber 原檔與 Native 結果的位置。[匯入的歷史 Run](../migrations/README.md#legacy-resultdatabase--native-storage)不能直接在現行量測 GUI 或 Notebook 載入。
 - 核對 Native 的時間與 run_id 是否有歷史證據；未知值和「遷移賦值」見[遷移規格〈Native 歷史證據〉](../migrations/storage_migration/README.md#native-歷史證據)。
 - Legacy CSV 有非法或缺證據的列時，合法列照常轉換，完整 CSV 另保存在新 entry 的 `samples.csv`。Pending 按來源列定位。
 - 用 GUI 或 Notebook 開啟 [spectrums v3](storage-format-history/fluxdep-spectrums-v3.md)正式檔。若報告另列 `spectrums.legacy.hdf5`，按[遷移規格〈Processed spectrum mapping〉](../migrations/storage_migration/README.md#processed-spectrum-mapping)核對未轉原文。

@@ -64,7 +64,7 @@ Prior 同樣只查 capture 的 resonator.ext.edelay，按原始 tone 的 generat
 
 ## 時域與 GE 的保存與讀回
 
-Amp Rabi、Len Rabi、T1、Echo 和 Ramsey 各自保存每個 tone 的同發 IQ 特徵總和，不做跨 tone 外積。Native 從總和還原平均 IQ 和分析所需的矩，不另存平均。原本只有平均的來源仍只有平均。GE 保存 probe off/on 的 raw IQ，Load 後可重做逐 tone 校準。六個入口的 tag、cfg 版本與 Labber 選集不變；已支援的 major 3 仍可 Load。各座標、缺測值及 overnight mux 的平均資料見 [Mux 時域的格式變更](../../../docs/storage-format-history/native-v4-mux-time.md)。
+Amp Rabi、Len Rabi、T1、Echo 和 Ramsey 各自保存每個 tone 的同發 IQ 特徵總和，不做跨 tone 外積。Native 從總和還原平均 IQ 和分析所需的矩，不另存平均。原本只有平均的來源仍只有平均。GE 保存 probe off/on 的 raw IQ，Load 後可重做逐 tone 校準。六個入口的 tag、cfg 版本與 Labber 選集不變。各座標、缺測值及 overnight mux 的平均資料見 [Mux 時域的格式變更](../../../docs/storage-format-history/native-v4-mux-time.md)。
 
 ## Mux Ramsey
 

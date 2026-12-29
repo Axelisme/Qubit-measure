@@ -27,7 +27,7 @@ status: accepted
 | 配置 schema 與多個有狀態模組共用的依賴契約 | `cfg_model` | 定義值和 Protocol，不執行 I/O。 |
 | 與實驗無關的進度列 | `progress_bar` | 不管理工作終局。GUI 進度的配置與清理由 [ADR-0066〈Runner 與工作 owner〉](0066-operation-lifecycle.md#runner-與工作-owner)分工。 |
 | 不能歸入其他 owner 的通用工具 | `utils` | 有明確 owner 時不用 `utils`。 |
-| 實驗介面、RunSpec、AxesSpec、RunContext、RunRecord、runtime 及註冊 | `experiment` | 不擁有檔案格式、具體實驗或前端。 |
+| 實驗介面、RunSpec、RunContext、RunRecord、runtime 及註冊 | `experiment` | 不擁有檔案格式、具體實驗或前端。 |
 | GUI session、表單、app 核心與視圖組裝 | `gui` | 框架定義它消費的接縫，不攜帶實驗室宣告。 |
 | Notebook 專用接縫 | `notebook` | 通用分析回到 `analysis`，具體實驗在 lab。 |
 | MCP server 框架與應用契約的投影 | `mcp` | 不放具體 recipe，也不從 Qt 視圖派送命令。 |

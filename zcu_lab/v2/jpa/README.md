@@ -15,11 +15,11 @@
 
 Freq、Flux、Power 和 Auto optimize 用同批校正後的三階 IQ 統計量計算 g/e separation score。各準備分支以自身的實收發數正規化。結果保留分數，不另存 IQ 總和。Check 和 Flux onetone 保留複數平均 IQ，不增加逐發取數。
 
-六個入口用 `RunSpec` 寫 Native major 4，也讀取符合原契約的 major 3。掃描座標不排序，缺測點留為 NaN。盤上欄位與 Labber 選集見[存檔格式歷程](../../../docs/storage-format-history/2026-12-29-jpa-native-named-arrays.md)。
+六個入口用 `RunSpec` 讀寫 Native major 4。掃描座標不排序，缺測點留為 NaN。盤上欄位與 Labber 選集見[存檔格式歷程](../../../docs/storage-format-history/2026-12-29-jpa-native-named-arrays.md)。
 
 ### Auto optimize 存檔
 
-五條通道共用 `Iteration` 座標。偏壓用裝置原生 a.u.，頻率存 Hz，功率存 dBm，phase 是整數索引。原本不符合單位契約的舊檔仍拒讀。
+五條通道共用 `Iteration` 座標。偏壓用裝置原生 a.u.，頻率存 Hz，功率存 dBm，phase 是整數索引。單位不符時拒讀。
 
 ## JPA adapters
 

@@ -23,7 +23,7 @@
 
 實驗作者選擇擬合的資料、參數和 covariance，將 `fit_quality` 附在摘要。數值可用 [`compute_fit_quality`](../../lib/zcu_tools/analysis/fitting/README.md#fitting-helpers) 計算。框架不靠該欄位重判接受或寫回，見 [ADR-0085〈實驗保留的責任〉](../../docs/adr/0085-numerical-fitting-owners.md#實驗保留的責任)。分析的原生回傳值交給 [Measure 摘要驗證](../../lib/zcu_tools/gui/app/measure/README.md#immutable-definition-values)，不在 adapter 另寫 serializer。
 
-Gain 和 Freq 掃描各有自己的 Exp、Cfg、Native tag 及 GUI／MCP registry key，不用共用舊 tag 猜掃描軸。從 [`singleshot.t1_tone_sweep`](singleshot/t1_tone_sweep/__init__.py) 和 [`twotone`](twotone/__init__.py) 查 Notebook imports；從各變體的 `RUN_SPEC.result_type` 查[具名陣列宣告](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)。頻率座標在 Native 用 Hz，在 Result 和圖用 MHz。對舊檔先按 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)分清結果 tag 與 cfg 相容性，再選入口。變體拆分的理由見[掃描身分裁定](../../docs/discussions/2026-12-02-native-sweep-identity-and-selective-read.md)。
+Gain 和 Freq 掃描各有自己的 Exp、Cfg、Native tag 及 GUI／MCP registry key，不用共用舊 tag 猜掃描軸。從 [`singleshot.t1_tone_sweep`](singleshot/t1_tone_sweep/__init__.py) 和 [`twotone`](twotone/__init__.py) 查 Notebook imports；從各變體的 `RUN_SPEC.result_type` 查[具名陣列宣告](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)。頻率座標在 Native 用 Hz，在 Result 和圖用 MHz。Load 只讀 Native major 4。檔案版本、結果 tag 與 cfg 相容性分開判定，見 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本)。變體拆分的理由見[掃描身分裁定](../../docs/discussions/2026-12-02-native-sweep-identity-and-selective-read.md)。
 
 ## 家族索引
 

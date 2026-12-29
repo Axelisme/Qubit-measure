@@ -42,7 +42,7 @@ Classifier 複數持久格式由 cfg_model 與 core complex codec 擁有。
 
 GE、Check 和 Qutrit population 保存逐發的 complex IQ 與 shot 索引，缺測位置保留 NaN。GE 與 Qutrit population 另存固定的準備順序；準備索引不是讀出分類。Check 的分析仍用同次 Run 的 cfg 取得 circle 校準。
 
-AC Stark 和 Reset check 保存具名 class counts、當次欄序和可用的讀錯機率表。分析不從 cfg 補校準，也不從欄數推測第三類。新寫 Native major 4，仍可 Load 原本支援的 major 3。各入口的軸、單位與舊檔限制見[格式變更條目](../../../docs/storage-format-history/2026-12-29-singleshot-calibration-native-v4.md)。
+AC Stark 和 Reset check 保存具名 class counts、當次欄序和可用的讀錯機率表。分析不從 cfg 補校準，也不從欄數推測第三類。各入口的軸與單位見[格式變更條目](../../../docs/storage-format-history/2026-12-29-singleshot-calibration-native-v4.md)。
 
 ## Singleshot initial state
 
@@ -56,7 +56,7 @@ GE `consider_other` 只控制 radius 選擇的 midpoint-other 懲罰，校正矩
 
 ## MIST 與 T1
 
-MIST Freq／Power／PreFreq／FreqPower 的 Result 保存具名 g／e／Other 計數。Native major 4 另存當次類別和可用的讀錯機率表；原先支援的 Native major 3 計數檔照常載入。詳見 [MIST 保存格式](../../../docs/storage-format-history/2026-12-29-mist-native-v4.md)。
+MIST Freq／Power／PreFreq／FreqPower 的 Result 保存具名 g／e／Other 計數。Native major 4 另存當次類別和可用的讀錯機率表。詳見 [MIST 保存格式](../../../docs/storage-format-history/2026-12-29-mist-native-v4.md)。
 這四個 MIST 與 Gain／Freq Tone sweep 都需要 g／e／Other。Linear 和 centroid3 不提供 Other，因此 Run 會在取數前停止。先做 single-shot GE circle 校準並套用 Post（含 radius）再重試。MIST 可以在沒有讀錯機率表時取數，Analyze 輸出未校正的分類比例。
 其 analyze 接對應 options，允許 cfg=None，只發布 fit。Power 支援 photon 軸與 log scale，FreqPower 只提供已實作的軸選項。
 單 sweep 與二維 Ground／Excited／Other 面板發布為 measurement，Population 表示 counts 正規化的三態比例。

@@ -55,7 +55,7 @@ Run 明傳 builder 的 reps／relax_delay，acquire 明傳 rounds。
 
 這次不改資料形狀。`PowerMapResult` 保留 `gains`、以 MHz 表示的 `freqs`，
 以及 shape 為 `(Ngain, Nfreq)` 的 complex IQ `signals`。
-把 `RUN_SPEC.tag` 改成 `"twotone/power_map"`，並讓 `result_type`、`cfg_type` 指向新型別。新入口沒有歷史檔，不複製 `native_v3`。
+把 `RUN_SPEC.tag` 改成 `"twotone/power_map"`，並讓 `result_type`、`cfg_type` 指向新型別。
 Result 沿用 `DataMeta`：`gains` 對應 `Power`，`freqs` 對應 `Frequency`。`Frequency` 的記憶體單位是 MHz，保存時自動換成 Hz。
 `signals` 用 `DataMeta("data", dims=("Power", "Frequency"), unit="a.u.")` 依 NumPy 順序保存。Labber 選集仍是 `("data",)`，不把兩條座標當成獨立訊號。見 [具名陣列的 Result 宣告](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)。
 

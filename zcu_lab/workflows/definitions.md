@@ -252,9 +252,9 @@ Merged 輸出依使用者 2026-10-25 裁定移除，見 [ADR-0062](../../docs/ad
 每列的 directory 來自 commit 信封，工具只讀 point 中具名的 native reference。Coherence 從 t1、t2ramsey、t2echo 欄位取各量測的原生檔名；None 不產生該量測的 channel。Generic saved_run 不解讀 lab 欄位，也不轉換舊 measurements 格式。
 沒有 record.json 的配置目錄不產生 row。Reader 不從 raw 檔推造遺失 record，export receipt 的 missing_records 保留為空 tuple。
 壞資料指名 source，不讀 journal、掃 native 候選或重抓目前 GUI。
-Coherence 各已量 lifetime 分別輸出 Signal/Time Flux×Index 與 Flux-only lifetime，保留各自 actual delay。重新匯出沿各 lifetime 的 `RUN_SPEC` 讀 Native major 3 或 4，只取原有的 `data` 通道與以秒為單位的 `Time`。
+Coherence 各已量 lifetime 分別輸出 Signal/Time Flux×Index 與 Flux-only lifetime，保留各自 actual delay。重新匯出依各 lifetime 的 `RUN_SPEC` 讀 Native major 4，取平均 IQ 與以秒為單位的 `Time`。
 Disabled 項目沒有 channel，rejected fit 保留 raw 與 NaN lifetime，不 union、插值或重 fit。
-MIST 重匯出接受 Native major 3 和 4。以保存的 actual gain 作為 inner-first Signal 軸，另寫 Flux-only Success。詳見 [MIST 保存格式](../../docs/storage-format-history/2026-12-29-mist-native-v4.md#舊檔與匯出)。
+MIST 重匯出只讀 Native major 4。以保存的 actual gain 作為 inner-first Signal 軸，另寫 Flux-only Success。詳見 [MIST 保存格式](../../docs/storage-format-history/2026-12-29-mist-native-v4.md#舊檔與匯出)。
 所有已取得 trace 的 actual gain grid 必須完全相同，否則拒絕並列出兩點的 index 與值。
 Plan gain grid 是請求，不拿它與 QICK 量化後的實際值比較。
 

@@ -24,9 +24,9 @@ Live `measurement_i` and Analyze `fit_i` use the original tone index `i`, not th
 
 Shot SEM bars show the expected error of each projected mean: the sample standard deviation of the same shots that gave that point, divided by the square root of their count. They are not single-shot scatter, round-to-round scatter or fit uncertainty. Fewer than two shots give no bar.
 
-After loading a Native file with shot moments, run Analyze with the same options to see the same bars as before saving. Older Native files without shot moments still load; Analyze shows no bars for those files. Labber exports do not include shot moments.
+After loading a Native file with shot moments, run Analyze with the same options to see the same bars as before saving. For a mean-only trace, Analyze shows no bars. Labber exports do not include shot moments.
 
-The ± on T2 echo or fringe rate is the fitted parameter's standard error. R² measures explained variation; normalized residual RMS is the residual RMS divided by the observed signal span. Check the source Run ID in the experiment tab tooltip. The Analyze summary shows Reps×Rounds from the Run's available configuration and the actual quantized applied detune when saved. Older Native files without saved Run values omit the applied detune. Decay fitting does not need it.
+The ± on T2 echo or fringe rate is the fitted parameter's standard error. R² measures explained variation; normalized residual RMS is the residual RMS divided by the observed signal span. Check the source Run ID in the experiment tab tooltip. The Analyze summary shows Reps×Rounds from the Run's available configuration and the actual quantized applied detune when saved. The summary omits the applied detune for a tone whose ramp rate is unknown. Decay fitting does not need it.
 
 ## Next step
 

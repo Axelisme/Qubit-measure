@@ -4,7 +4,7 @@
 
 本文說明來源與目的的欄位對照。操作前先讀 [Storage migration CLI 指南](../../docs/storage-migration.md)的[路徑與授權](../../docs/storage-migration.md#確認路徑與授權)與[預覽](../../docs/storage-migration.md#先執行-dry-run)。中斷續跑或完成後重驗時，再讀[重跑步驟](../../docs/storage-migration.md#中斷與完成後重跑)。
 
-套件公開 [`migrate_storage`](converter.py)、[`load_run_evidence`](evidence.py) 與[輸入及報告型別](__init__.py)。[CLI 組合根](../migrate_storage.py)提供明示 mapping、entry kind 註冊、分配 Run ID 前的 cfg 驗證及發布後的 Native Load 驗證。套件使用 experiment 的 metadata 型別，但不匯入具體 lab 定義。
+套件公開 [`migrate_storage`](converter.py)、[`load_run_evidence`](evidence.py) 與[輸入及報告型別](__init__.py)。[CLI 組合根](../migrate_storage.py)提供明示 mapping、entry kind 註冊、分配 Run ID 前的 cfg 驗證及發布後的[歷史 Native 驗證](../README.md#legacy-resultdatabase--native-storage)。套件使用 experiment 的 metadata 型別，但不匯入具體 lab 定義。
 
 - [ADR-0072〈分層〉](../../docs/adr/0072-module-boundaries.md#分層)區分離線工具與 runtime。
 - [ADR-0090〈失敗路徑與遷移邊界〉](../../docs/adr/0090-working-document-validation.md#失敗路徑與遷移邊界)說明整批轉換後才驗現行 schema 的規則。
@@ -137,7 +137,7 @@ Manifest 保存兩組假設單位及 CSV 欄位、單位這四項宣告。重跑
 | Labber `Instrument config` | `device_snapshot`；不能表示時為 None 並報 pending，量測資料仍可轉換。 |
 | 原 Labber 新位置 | Migration report／manifest，原 comment、tags、project、user、creation_time 留在 Labber，不移入 `RunMetadata`。 |
 
-- `LegacyRunEvidence` 提供歷史事實；`MigrationMapping.data_schemas` 提供獨立的 disk schema。兩者不取代。具標記的 Labber 依變數身分配對，未標記按 schema 順序對 root、`Log_2` 等。軸從內到外宣告，反序的實讀軸長須符合訊號 shape。見 [`load_legacy_labber_payload`](../legacy_labber.py)。`declare_migration_experiment` 預設用 Native 全部變數宣告舊 schema；兩版不同時明列 `schemas`。例如 [MIST gain](../migration_experiments.py) 固定 `mist/gain / PowerDepCfg` 的歷史單 log。新 Labber 匯出選集不是舊輸入證據。Native 的必填與可選變數由 [Experiment 資料介面](../../lib/zcu_tools/experiment/README.md#實驗介面與資料)定義。
+- `LegacyRunEvidence` 提供歷史事實；`MigrationMapping.data_schemas` 提供獨立的 disk schema。兩者不取代。具標記的 Labber 依變數身分配對，未標記按 schema 順序對 root、`Log_2` 等。軸從內到外宣告，反序的實讀軸長須符合訊號 shape。見 [`load_legacy_labber_payload`](../legacy_labber.py)。[`declare_migration_experiment`](../experiment_declaration.py) 預設從離線 Native 宣告的全部變數取得舊 Labber schema。兩種版面不同時明列 `schemas`。例如 [MIST gain](../migration_experiments.py) 固定 `mist/gain / PowerDepCfg` 的歷史單 log。新 Labber 匯出選集不是舊輸入證據。必填與可選變數見[離線資料型別](../native.py)。
 - Callback 依 `(source tag, cfg_type)` 驗 cfg 並投影資料，再分配 Run ID；保留原 Labber 與未更動陣列。缺身分、schema 不符、typed cfg 無效或投影拒絕只列 pending，不退回 tag-only。兩個共用 tag 歷史身分例外：`singleshot/t1/t1_with_tone_sweep / T1WithToneSweepCfg` 與 `twotone/ge/zigzag_scan / ZigZagScanCfg` 無法確定當次掃描軸，只報 `preserved`，不分配 Native ID 或寫 ledger。現行 profile 不續跑舊分配。
 - 缺 ID 時用 entry 的 [`new_run_id`](../../lib/zcu_tools/resources/entry/save_layout.py) 分配，報「遷移賦值」，不當成量測時間。非法非空 ID 或時間不當成缺失。持久化分配即固定來源、hash、ID、輸出時間及完整 evidence；重跑不再分配。Legacy evidence 1.x 的參數、來源及 clone shape 見 [`LegacyParameterSnapshot` 等歷史型別](models.py)，完整原文留 manifest，不投影到 Native。
 - 歷史參數的來源事件 ID 原樣保留在 manifest。依 [ADR-0091〈Ledger 只作紀錄〉](../../docs/adr/0091-records-ledger.md#ledger-只作紀錄)，預覽和正式轉換都不查目的 entry 的 ledger 來決定能否遷移，也不補造事件。
@@ -156,6 +156,6 @@ Manifest 保存兩組假設單位及 CSV 欄位、單位這四項宣告。重跑
 
 Parameters 和 data 可分開跑；第二部分用同一宣告換 part 即續接同一 manifest，不必另加 `--resume`。核對 request、mapping 版本、已固定 run evidence、備份與所有受管目的後，才能續接或判定已完成。相同文件的 owner typed 值與 unknown raw 相同即可，排版不是差異；binary／JSONL 比已驗 SHA256。文件發布先固定 prepared 狀態、預期值及前值，再替換；重跑只接受預期值，或尚在 prepared 的前值。Point 先準備完整暫存 inventory 再 rename，重跑不重生 `created_at`。Manifest 1.0 的 `"setup"`／`"point"` 依文件路徑分類，不依 `ParameterView` 型別。Report 和 manifest 保留同 major 不認識的欄位，不從舊 raw 補回已移除的已知欄位。
 
-完成後重跑只比既有產物。不重跑 Labber parser 或 typed Native Load；首次 Native 發布才讀回做 typed Load，再驗 hash 並記 `native_validated`。相同項目回傳 `skipped` 快照，不重寫 manifest、目的或原報告。合法人工修改也是差異；`MigrationInputError.differences` 定位來源、目的及預期與實際，CLI exit 2。
+完成後重跑只比既有產物。不重跑 Labber parser 或離線讀回驗證。首次發布歷史 Run 後才依離線宣告讀回，再驗 hash 並記 `native_validated`。相同項目回傳 `skipped` 快照，不重寫 manifest、目的或原報告。合法人工修改也是差異；`MigrationInputError.differences` 定位來源、目的及預期與實際，CLI exit 2。
 
 兩部分及所有 publication 完成，無暫待 point files 或 failure 時，才可清理本次兩棵來源。永久 pending 的定位改指備份。工具重驗備份及完整來源，新增、變更或非工具搬移造成的缺檔都阻擋清理。先持久化 `cleaning`，逐檔驗 hash 再刪除，移除空目錄。中斷後只收尾；已核實刪除的檔案可缺席。完成後放回和原 baseline 相同的來源時保留，不刪第二次。Dry-run 只讀與驗證，不寫入、移動或清理。本套件不提供掉電交易或並行 writer 協調。

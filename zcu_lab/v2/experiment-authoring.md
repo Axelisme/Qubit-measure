@@ -118,7 +118,7 @@ Pulse Advanced group 保留 NQZ、Phase、Pre-delay、Post-delay、Mixer freq �
 Tone lists 保留逐元素結構。只宣告實驗會使用的取數欄位。
 實驗 cfg 不宣告 `initial_delay`，共用 cfg 與 workflow 的輸入也不代傳。Notebook 建構 cfg 時省略這個 key，新版 cfg 會拒絕它。首發等待見[下方 builder 用法](#builder-與-module-的生命週期)。
 平鋪 cfg 使用 `cfg_schema_version="3.0"`，後續契約變更依各實驗提升版本。
-Load 保留舊 major 的資料與 metadata，回 `record.cfg=None` 與 `cfg_issue`，不轉換舊巢狀 cfg。
+Native 4 的資料有效但 cfg major 不相容時，Load 保留 Result 與 metadata，回 `record.cfg=None` 與 `cfg_issue`，不轉換舊巢狀 cfg。
 Core 按需 import 實際使用的 module、掃描或範圍型別與硬體指令。
 父層型別與執行前組裝見 [父層 README](../../lib/zcu_tools/experiment/README.md#cfg-與父層支援)。
 
@@ -127,7 +127,7 @@ Core 按需 import 實際使用的 module、掃描或範圍型別與硬體指令
 在 Exp 的 `RUN_SPEC` 指定 tag、cfg 和 Result 型別。在 Result 用 [`DataMeta` 宣告具名陣列](../../lib/zcu_tools/experiment/README.md#宣告具名陣列的-result)。`dims` 按 NumPy 順序列出維度，時間和頻率在記憶體用 µs 和 MHz，存檔預設換成 s 和 Hz。二維掃描見 [FreqGainResult](twotone/ro_optimize/freq_gain/core.py)。
 Run 才確定的值也屬於 Result。例如 [T2Echo](twotone/time_domain/t2echo/core.py) 用零維陣列保存實際 detune。固定索引不必另寫座標，作者要在 Load 核對長度，見 [Two-qubit 的固定軸](two_qubit/_readout.py)。
 
-陣列名、維度名、順序與單位都是檔案契約，不是圖上的標籤。Labber 另選通道或從 Result 推導，見[匯出規則](../../lib/zcu_tools/experiment/README.md#讀寫明確路徑)。有舊檔需求時，將原先 inner-first 的 [major 3 宣告](../../lib/zcu_tools/experiment/README.md#宣告-result-的映射) 交給 `RunSpec.native_v3`。依 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本) 分別判斷結果和 cfg 是否相容。
+陣列名、維度名、順序與單位都是檔案契約，不是圖上的標籤。Labber 另選通道或從 Result 推導，見[匯出規則](../../lib/zcu_tools/experiment/README.md#讀寫明確路徑)。實驗只讀寫 Native major 4。舊格式的宣告和讀取都放在[離線遷移工具](../../migrations/README.md#資料狀態--工具--結果)。依 [ADR-0063〈歷史 Load 與 cfg 版本〉](../../docs/adr/0063-persistence-ownership.md#歷史-load-與-cfg-版本) 分別判斷結果和 cfg 是否相容。
 
 [round_zcu.py](../../lib/zcu_tools/experiment/v2/utils/round_zcu.py) 的 `sweep2array` 展開量化座標。
 
@@ -208,16 +208,15 @@ Readout power 的八分支 QND、native tag、指標與 gain 選擇見 [Power gu
 
 ### 版本實驗的資料形狀
 
-以下軸序指 Result-native shape。Native major 3 的 spec axes 為 inner-first，Native major 4 的 `DataMeta.dims` 按 NumPy 順序。
+以下軸序與 `DataMeta.dims` 都按 NumPy 索引順序。
 多個陣列的範例見 [Twotone 的 CPMG 與讀出搜尋](twotone/README.md#掃描軸與存檔變數)。共用 `Iteration` 維度的具名陣列見 [JPA Auto optimize](jpa/README.md#auto-optimize-存檔)。
-舊檔的座標單位依各實驗的 `native_v3` 宣告。
 單音偏壓掃描的軸序見 [One-tone FluxDep](onetone/README.md#fluxdep-存檔)。
 舊 Labber Frequency MHz/Hz、Yoko flux 軸、ADC unit channel 由 [離線 migrations](../../migrations/README.md#legacy-resultdatabase--native-storage) 轉換。
 Runtime／GUI 僅載入符合 spec 的 native 資料，legacy npz、sidecar 與 Labber 匯出不屬 native 格式。
 
 Bath reset 的 tomography phase 位置見 [Twotone 掃描軸](twotone/README.md#掃描軸與存檔變數)。
 CKP 的 prepared state 是 initial_states，GE 是 prepared_states，GE raw IQ shape 為 `(2, Nshot)`。
-分類 counts 的類別是最內層軸。Singleshot t1、t1_tone、ac_stark 和 reset_check 依當次讀出的類別數存欄位，Native major 4 的 `Class counts.Readout class` 按順序列出標籤。Major 3 的標籤保存在 `docs/run_values`。MIST 和 t1_tone_sweep 仍固定存 g/e/other。
+分類 counts 的類別是最內層軸。Singleshot t1、t1_tone、ac_stark 和 reset_check 依當次讀出的類別數存欄位，Native major 4 的 `Class counts.Readout class` 按順序列出標籤。MIST 和 t1_tone_sweep 仍固定存 g/e/other。
 
 | 實驗 | counts shape | 其餘軸，外到內 |
 | --- | --- | --- |
