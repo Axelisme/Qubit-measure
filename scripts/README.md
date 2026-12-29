@@ -42,6 +42,6 @@ scripts\app\run_measure_gui.bat --script zcu_lab\kickstart\FTF\startup.py
 | [`sync.py`](sync.py) | 以 Jupytext、Git 同步 `notebook_md/` 與 `notebook/`。**是否為正式發布流程待確認。** | `md2nb` 建立或互動確認覆寫 ipynb；`nb2md` 反向建立或直接覆寫 Markdown。 |
 | [`generate_fluxonium_sample.py`](generate_fluxonium_sample.py) | 用數值依賴和指定參數範圍產生 Fluxonium 樣本供搜尋。 | 寫 HDF5，可能占大量 CPU 與磁碟，不連硬體。預演也會寫一份 HDF5。資料庫如何使用見 [Fluxdep Notebook](../lib/zcu_tools/notebook/analysis/fluxdep/README.md)。 |
 
-要選擇舊 spectrum 或其他歷史檔案的轉換工具，見[離線遷移工具](../migrations/README.md#資料狀態--工具--結果)。
+要選擇舊 spectrum 或其他歷史檔案的轉換工具，見[離線遷移工具](../migrations/README.md#choose-a-migration)。
 
 [ADR-0072〈可執行投影〉](../docs/adr/0072-module-boundaries.md#可執行投影)說明腳本和共用模組的邊界。[ADR-0068〈分層與連線〉](../docs/adr/0068-remote-transport.md#分層與連線)區分 Measure 遠端控制與 [MCP 組合根](../mcp_servers/README.md)。同步工具如何偵測變更而不讓 rclone 決定覆寫，見 [ADR-0087](../docs/adr/0087-data-sync-change-detection.md)。

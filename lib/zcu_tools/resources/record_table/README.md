@@ -27,4 +27,4 @@ Nested 缺少裝置值和 dotted 的 NaN cell 都不計該儀器。只有 nested
 舊 record 的 `dev_value`／`dev_unit` 要換成具名裝置時，依 [record 升級指南](../../../../docs/record-device-upgrades.md)選明確名稱和備份位置，先 dry-run，Apply 前才停 writers。[`upgrade_record_files`](upgrade.py) 逐實體行分類，不去重；dry-run 不寫，apply 持 [同機同使用者鎖](../README.md#檔案鎖) 重讀、備份原 bytes 再原子替換。一般 append 不取這把鎖。任一壞列拒整檔，其餘檔繼續。它不補 frame、component 或其他裝置欄。
 
 - 只需 flat v2 DataFrame：用 [`migrate_record_table_v2`](schema.py) 指定來源單位並換算到 A 或 V，不原地改表。
-- 要把舊 CSV 追加到條目的樣本歷史：依[舊樣本 CSV 轉 JSONL](../../../../migrations/README.md#sample-csv--jsonl)先用 `plan_sample_csv` 預覽，再決定是否追加。JSONL reader 不回退讀 CSV。
+- 要把舊 CSV 追加到條目的樣本歷史：依[舊樣本 CSV 轉 JSONL](../../../../migrations/README.md#sample-csv--jsonl)在歷史 checkout 用 `plan_sample_csv` 預覽，再決定是否追加。JSONL reader 不回退讀 CSV。

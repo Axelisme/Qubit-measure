@@ -150,5 +150,5 @@ Flux 使用處依各自持有的 device 資料檢查，不要求完整參數文�
 ## 相關工具與格式
 
 - [同一長期 CLI 的 component 文件範圍](parameter-upgrades.md) 處理 YAML 版本鏈，不把 record 形狀放進 component 步驟。
-- [舊儲存庫匯入](storage-migration.md) 處理舊 result／Database；[migrations 工具](../migrations/README.md) 另有舊樣本 CSV 的匯入範圍。
+- [舊儲存庫匯入](storage-migration.md) 記錄歷史 checkout 如何處理舊 result／Database；[migrations 工具](../migrations/README.md) 另有舊樣本 CSV 的匯入範圍。
 - [Record device 格式歷程](storage-format-history/record-devices.md) 記錄辨識與保留範圍。[Record owner](../lib/zcu_tools/resources/record_table/README.md) 說明框架公開接縫。

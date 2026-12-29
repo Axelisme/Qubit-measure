@@ -6,7 +6,7 @@
 
 同一 Result root 下，entry 以資料夾名稱歸屬。新 global、point、ledger 事件與 Run metadata 不再產生 entry UUID。Run ID 與 event ID 保持原契約。
 
-Global／point 的 general 保留 created_at、description 與 ext。EntryIdentity 可固定 UTC 建立時間，不含 UUID。舊 entry_id 缺少、值不合法或形狀不同都不影響讀取，read／refresh 不改原檔 bytes。明確修改時移除舊欄位，其他參數及容器擴充欄位沿 owner 的保存規則保留。
+Global／point 的 general 保留 created_at、description 與 ext。EntryIdentity 可固定 UTC 建立時間，不含 UUID。當時舊 entry_id 缺少、值不合法或形狀不同都不影響讀取，read／refresh 不改原檔 bytes。明確修改時移除舊欄位，其他參數及容器擴充欄位沿 owner 的保存規則保留。
 
 開啟中的 global 文件同名換檔後，公開 refresh、new_point 或重新 open 使用新內容，不以 UUID 拒絕。這項身分規則不增加自動監看。Point source、owning roots、安全路徑段與 symlink 邊界仍要核對。
 
@@ -33,6 +33,8 @@ GUI Save 使用目前 result／Database roots 加上 metadata 記錄的 entry、
 Writeback 的歷史內容供提案求值及 alias／slot 路徑使用。Preview／Apply 寫到命令當下 GUI 選定的 point，不寫回歷史來源。未選 point 時拒絕，空歷史環境不是拒絕理由。
 
 ## 離線 migration
+
+本節描述 `c8cde6520` 的整樹匯入工具。現行 general 的欄位驗證與舊檔處置見[基準變更](2026-12-30-migration-baseline.md)。
 
 MigrationIdentity 與 MigrationReport 使用 migration_id 保護一次遷移操作。初始化暫存名稱使用 .migration-operation-<migration_id.hex>。這個 token 不用於 entry 歸屬，不寫進 global、point、Run 或 ledger。
 

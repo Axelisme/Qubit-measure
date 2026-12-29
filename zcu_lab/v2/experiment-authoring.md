@@ -218,7 +218,7 @@ Readout power 的八分支 QND、native tag、指標與 gain 選擇見 [Power gu
 Grouped 變數見 [Twotone 的 CPMG 與讀出搜尋](twotone/README.md#掃描軸與存檔變數)、[JPA Auto optimize](jpa/README.md#auto-optimize-存檔)。
 Grouped 頻率與時間在盤上為 Hz／s，typed loader 回復 MHz／us。
 單音偏壓掃描的軸序見 [One-tone FluxDep](onetone/README.md#fluxdep-存檔)。
-舊 Labber Frequency MHz/Hz、Yoko flux 軸、ADC unit channel 由 [離線 migrations](../../migrations/README.md#legacy-resultdatabase--native-storage) 轉換。
+舊 Labber Frequency MHz/Hz、Yoko flux 軸、ADC unit channel 由歷史版本的 [離線 migrations](../../migrations/README.md#legacy-resultdatabase--native-storage) 轉換。
 Runtime／GUI 僅載入符合 spec 的 native 資料，legacy npz、sidecar 與 Labber 匯出不屬 native 格式。
 
 Bath reset 的 tomography phase 位置見 [Twotone 掃描軸](twotone/README.md#掃描軸與存檔變數)。

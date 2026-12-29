@@ -2,6 +2,8 @@
 
 # 舊 result／Database 與 sample CSV 遷入 native entry
 
+> 本頁的 `migrations` 指令屬於歷史版本 `c8cde6520`，只在隔離 checkout 對資料副本執行。
+
 日期為 2026-10-11，作為這組離線工具的歷程摘要。Git 的 `--follow` 歷史顯示，storage CLI 在 2026-10-06 的 `56cd6c22f` 落地，於 2026-10-11 的 `b41f0153f` 移入根 `migrations/`。Sample CSV converter 在同日的 `06465058f` 落地。本篇整理目前工具的來源與目的形狀，不表示後續的 Container 與 record 命名已在 10-11 全部存在，也不追溯更早歷史。
 
 範圍是舊 `result/<chip>/<qubit>/`、`Database/<chip>/<qubit>/` 到具名 entry，以及 sample CSV 到 record JSONL 的 v2 分析欄位。不涵蓋 flux 格式與後續 record 的 flux_frame／component 變更。
@@ -10,7 +12,7 @@
 
 舊 result 以 chip／qubit 分層，參數分散在根 `meta_info.json`、`params.json`、`module_cfg.yaml` 與工作點子目錄。工作點可位於 `exps/<sub>/` 或舊直屬 child。樣本放在根 `samples.csv`。Database 在同一組 chip／qubit 下保存 Labber HDF5，而不是 native run 容器。
 
-以下檔案形狀取自 [mapping 表](../../migrations/storage_migration/README.md#來源檔案與目的)，尖括號為該文件的路徑參數：
+以下檔案形狀取自 [mapping 表](../storage-migration.md#source-and-destination-paths)，尖括號為該文件的路徑參數：
 
 ```text
 result/<chip>/<qubit>/meta_info.json
@@ -21,7 +23,7 @@ result/<chip>/<qubit>/samples.csv
 Database/<chip>/<qubit>/<來源相對路徑>
 ```
 
-具體的 Labber 例子來自 [migration fixture](../../tests/migrations/storage_migration/fakes.py) 的 `write_run`：
+具體的 Labber 例子來自 migration fixture（`c8cde6520:tests/migrations/storage_migration/fakes.py`） 的 `write_run`：
 
 ```text
 Database/chip/qubit/2025/10/scan.hdf5
@@ -29,7 +31,7 @@ Database/chip/qubit/2025/10/scan.hdf5
 
 它含 signal `[1+2j, 3+4j]`，單位 V，x 軸 `[0.0, 1.0]`，單位 s。Comment 的 cfg 為 `{"frequency": 12.5}`，tag 為 synthetic_scan。這是測試中的合成資料，不是真實量測。
 
-舊 CSV 不一定明示座標單位。例如 [sample publication 測試](../../tests/migrations/storage_migration/test_params_samples.py) 的來源原文為下列內容，檔案使用 CRLF：
+舊 CSV 不一定明示座標單位。例如 sample publication 測試（`c8cde6520:tests/migrations/storage_migration/test_params_samples.py`） 的來源原文為下列內容，檔案使用 CRLF：
 
 ```csv
 calibrated mA,T1 (us)
@@ -37,7 +39,7 @@ calibrated mA,T1 (us)
 bad,60
 ```
 
-V2 CSV 已改為 `dev_value`／`dev_unit`，但仍是交換檔，不是 JSONL 歷史。[CSV converter 測試](../../tests/migrations/test_sample_csv.py) 中也有這份來源：
+V2 CSV 已改為 `dev_value`／`dev_unit`，但仍是交換檔，不是 JSONL 歷史。CSV converter 測試（`c8cde6520:tests/migrations/test_sample_csv.py`） 中也有這份來源：
 
 ```csv
 dev_value,dev_unit,T1 (us),comment
@@ -58,7 +60,7 @@ dev_value,dev_unit,T1 (us),comment
 | Labber 原檔 | `Database/<entry>/Labber/<來源相對路徑>` |
 | 可轉換的量測 | `Database/<entry>/runs/<experiment>_<run_id>/data.h5` |
 
-[歷史 identity 測試](../../tests/migrations/storage_migration/test_run_history.py) 為同一個 scan 明示可信的 run_id `20251001T000000Z-abc123`，目的 entry 名為 destination。轉換後同時保留原 Labber 與新增 native：
+歷史 identity 測試（`c8cde6520:tests/migrations/storage_migration/test_run_history.py`） 為同一個 scan 明示可信的 run_id `20251001T000000Z-abc123`，目的 entry 名為 destination。轉換後同時保留原 Labber 與新增 native：
 
 ```text
 Database/destination/Labber/2025/10/scan.hdf5
@@ -110,4 +112,4 @@ Native `data.h5` 保存實驗的全部 Data Variables 與 cfg／metadata，Labbe
 
 ## 後記（2026-11-23）
 
-〈遷移〉原文把變數與軸的名稱、單位、dtype 與 shape 誤列為 `--run-evidence` 的內容。請依[操作指南〈先執行 dry-run〉](../storage-migration.md#先執行-dry-run)準備 run evidence，並查閱歷史資料 schema 的來源。
+〈遷移〉原文把變數與軸的名稱、單位、dtype 與 shape 誤列為 `--run-evidence` 的內容。請依[操作指南〈先執行 dry-run〉](../storage-migration.md#preview-the-import)準備 run evidence，並查閱歷史資料 schema 的來源。
