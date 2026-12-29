@@ -118,7 +118,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             30.0,
             "Read connected devices, then capture current parameter/library/alias "
             "sources. Preserve all input, expression drafts and "
-            "explicit selections; return unwrapped input, logical values and errors. "
+            "explicit selections; return input, logical values and errors. "
             "Busy, revoked and "
             "notification-reentrant mutations are rejected. A busy device or failed "
             "device read preserves the previous form, as does capture/factory failure. "
@@ -133,7 +133,7 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
             30.0,
             "Read connected devices, then capture current parameter/library/alias "
             "sources and restore fresh adapter Form defaults. "
-            "Returns unwrapped input, logical values and errors. "
+            "Returns input, logical values and errors. "
             "Busy and notification-reentrant resets "
             "are rejected. A busy device or failed device read preserves the previous "
             "form. Does not clear results or save artifacts.",

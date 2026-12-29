@@ -78,7 +78,7 @@ Recipe 輸入由作者宣告。Framework 用作者的 pydantic `BaseModel` 驗�
 
 ### Agent 編輯規則
 
-**規則。** Agent 改作用中的 `parameters.yaml`、`library.yaml`、`aliases.yaml` 這三份持久文件時，直接編輯檔案，再呼叫 `context.reload(path, expected_revision)`。作用中的三份文件由 GUI 目前開啟的 entry 決定。Entry 是用 `entry.new` 或 `entry.open` 開啟的工作區，有一組 global 檔案，也可以有多個工作點（point）。未選 point 時用 global 檔案，選了 point 之後整組換成該 point 的檔案。`expected_revision` 是編輯前已安裝的 revision，可以從 `entry.info` 或 `status` 讀到。Reload 會改變 GUI 已安裝的內容，所以 agent 必須是 holder，即目前持有 GUI 控制權的一方，見 [[0070]]。RPC 沒有這三份文件的寫入方法。檔案裡引用既有條目時寫 library key 字串，用 inline 時寫 Spec 內容本身，不寫 GUI 表單的選項或包裝層。
+**規則。** Agent 改作用中的 `parameters.yaml`、`library.yaml`、`aliases.yaml` 這三份持久文件時，直接編輯檔案，再呼叫 `context.reload(path, expected_revision)`。作用中的三份文件由 GUI 目前開啟的 entry 決定。Entry 是用 `entry.new` 或 `entry.open` 開啟的工作區，有一組 global 檔案，也可以有多個工作點（point）。未選 point 時用 global 檔案，選了 point 之後整組換成該 point 的檔案。`expected_revision` 是編輯前已安裝的 revision，可以從 `entry.info` 或 `status` 讀到。Reload 會改變 GUI 已安裝的內容，所以 agent 必須是 holder，即目前持有 GUI 控制權的一方，見 [[0070]]。RPC 沒有這三份文件的寫入方法。檔案裡引用既有條目時寫 library key 字串，用 inline 時寫 Spec 內容本身，不寫 GUI 表單內部的 `{"type": "ref", "name": ...}`。
 
 新建 library 條目時，agent 先用 `context.ml_list_roles` 選範本，再呼叫唯讀的 `context.ml_render_role(role_id)`。回覆包含存檔形狀的內容、建議的 library key，以及還缺的欄位。Agent 補齊欄位，把內容寫進 `library.yaml`，再 reload。
 

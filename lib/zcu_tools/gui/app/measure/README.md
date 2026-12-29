@@ -105,7 +105,7 @@ Run 只透過 `capture_run_inputs` 做一次 admission 並接受當前 cfg。`Ta
 
 ## Shared owners and decisions
 
-[Session](../../session/README.md) 提供 SoC、裝置、context 與操作接縫；[Form](../../form/README.md) 定義原始輸入如何還原，[Form adapter](../../form_adapter/README.md) 定義 Spec 與 Form 路徑的轉換；[Plotting](../../plotting/README.md) 管理 Figure host。
+[Session](../../session/README.md) 提供 SoC、裝置、context 與操作接縫；[Form](../../form/README.md) 定義原始輸入如何還原，[Form adapter](../../form_adapter/README.md) 由 cfg 產生表單，並負責讀寫一份草稿；[Plotting](../../plotting/README.md) 管理 Figure host。
 
 - [ADR-0073](../../../../../docs/adr/0073-measure-form-derivation.md)／[ADR-0079](../../../../../docs/adr/0079-form-field-transitions.md)：表單推導、欄位轉換與還原。
 - [ADR-0063](../../../../../docs/adr/0063-persistence-ownership.md)／[ADR-0008](../../../../../docs/adr/0008-cfg-editor-session.md)：Run 持久化和寫回。[ADR-0089](../../../../../docs/adr/0089-inspect-document-commit.md)另管 Inspect 的提交。

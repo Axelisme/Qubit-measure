@@ -128,7 +128,8 @@ class FormDescriptionWire(TypedDict):
     """path is the requested model-field path, [] for root.
 
     target is field metadata, None only at root. children contains only direct
-    metadata in declaration order, with canonical paths. Leaves, refs, disabled models and unmatched selectors have none.
+    metadata in declaration order, with full paths. Leaves, references, disabled
+    models and unmatched selectors have none.
     """
 
     path: list[str | int]

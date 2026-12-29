@@ -66,8 +66,8 @@ METHODS: tuple[RemoteMethodEntry, ...] = (
         MethodSpec(
             10.0,
             "Edit write=[{id,target?,value?,edits?}] sequentially in the shared draft. "
-            "Module edits use ordered value/select/command ops at Spec paths, without "
-            "generated wrappers. An edit failure, "
+            "Module edits use ordered value/select/command ops at Spec paths. "
+            "An edit failure, "
             "including a listed module whose form is invalid, preserves the draft "
             "prefix and starts no context write; an invalid module form fails with "
             "invalid_params, reason form_errors and data.errors [{path, message}]. "

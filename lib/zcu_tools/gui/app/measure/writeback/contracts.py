@@ -23,8 +23,8 @@ class WritebackEdit:
     session_id is the draft-local item ID. target_name, when given, retargets
     the item. proposed_value, when supplied, replaces a parameter proposal.
     edits, when given, is an ordered list of value, select or command
-    operations at module Spec paths, without generated Form wrappers. It stops
-    at the first refused one and keeps those before it in the draft.
+    operations at module Spec paths. It stops at the first refused one and
+    keeps those before it in the draft.
     """
 
     session_id: str
