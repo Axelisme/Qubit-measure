@@ -31,7 +31,7 @@ The historical `migrate_module_desc` tool moved top-level descriptions into modu
 
 ## 舊 Zigzag gain → Native
 
-See the [historical gain converter](zigzag-gain.md). It cannot convert a length sweep.
+Inspect `git show c8cde6520:migrations/zigzag-gain.md` before using the historical gain converter. It cannot convert a length sweep.
 
 ## 窄掃頻譜離線重分析
 

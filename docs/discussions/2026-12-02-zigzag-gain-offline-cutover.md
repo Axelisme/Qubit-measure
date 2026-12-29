@@ -26,4 +26,4 @@ basis:
 
 ## 範圍與依據
 
-Git `e349e3688` 可查舊 writer 的三種掃描與轉置。實檔預檢確認可保留複數 IQ、gain 座標、cfg 文件，只需換軸並把已驗可整數化的次數轉成 int64。盤點及預檢工作檔未入庫。不轉 freq、length、其他同 tag 版面或 T1 tone sweep，不修 cfg、原檔或歷史 ledger；不接續既有 storage migration manifest，也不重建歷史 ledger。[遷移指南](../../migrations/zigzag-gain.md)列實際軸序、`values_checked`、發布條件、pending 和工具退休。
+Git `e349e3688` 可查舊 writer 的三種掃描與轉置。實檔預檢確認可保留複數 IQ、gain 座標、cfg 文件，只需換軸並把已驗可整數化的次數轉成 int64。盤點及預檢工作檔未入庫。不轉 freq、length、其他同 tag 版面或 T1 tone sweep，不修 cfg、原檔或歷史 ledger；不接續既有 storage migration manifest，也不重建歷史 ledger。轉換工具已退役。當時的軸序與發布條件見 `c8cde6520:migrations/zigzag-gain.md`，現行處置見[遷移基準](../storage-format-history/2026-12-30-migration-baseline.md)。

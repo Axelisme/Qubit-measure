@@ -48,4 +48,4 @@ Commit 或 refresh 成功才安裝新快照。Observer 在釋放鎖後收到變�
 
 [`parameter_upgrade.py`](parameter_upgrade.py) 只管版本鏈、逐檔 dry-run、備份和替換。Caller 用 [`ParameterSchemaPolicy`](parameter_schema.py) 指定目前版本與命令，另以 `UpgradePlan` 提供分類、逐版驗證和純函式步驟。未標版只在明確升級流程辨識；runtime 不寫入升級。轉換的 notes 隨結果呈現，不寫入 YAML。Predictor 與 record 的升級有各自 owner，不走 component schema plan。
 
-[`upgrade_backup.py`](upgrade_backup.py) 提供共用備份定位，規則見 [備份位置](../../../docs/parameter-upgrades.md#備份位置)。[升級指南](../../../docs/parameter-upgrades.md#先改檔名再升級內容)區分不改 bytes 的改檔名與內容升級。Legacy CSV 和需跨格式轉換的歷史資料交 [migrations](../../../migrations/README.md)，`lib` 不反向 import。
+[`upgrade_backup.py`](upgrade_backup.py) 提供共用備份定位，規則見 [備份位置](../../../docs/parameter-upgrades.md#備份位置)。[升級指南](../../../docs/parameter-upgrades.md#先改檔名再升級內容)區分不改 bytes 的改檔名與內容升級。Legacy CSV 和歷史匯入工具所在版本見 [migrations](../../../migrations/README.md)，`lib` 不反向 import。

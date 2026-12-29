@@ -2,7 +2,7 @@
 
 # 開發工具
 
-在目標 worktree 根目錄執行。下表省略 `uv run --directory . --no-sync -- python`。用 `--help` 查命令選項；未顯示的預設值查工具入口。板端、GUI 啟動與資料工具另見 [Scripts](../scripts/README.md)。離線轉換先從[遷移索引](../migrations/README.md)選工具；要匯入舊 `result`／`Database` 或處理 pending、續跑與 component kind，先讀 [Storage migration 指南](../docs/storage-migration.md)。
+在目標 worktree 根目錄執行。下表省略 `uv run --directory . --no-sync -- python`。用 `--help` 查命令選項；未顯示的預設值查工具入口。板端、GUI 啟動與資料工具另見 [Scripts](../scripts/README.md)。離線轉換先從[遷移索引](../migrations/README.md)選工具；查舊 `result`／`Database` 匯入、pending 和續跑的歷史版本，見 [Storage migration 指南](../docs/storage-migration.md)。
 
 | 要回答的問題 | 命令 | 判讀 |
 | --- | --- | --- |
