@@ -422,9 +422,7 @@ def _print_plan(plan: SyncPlan, options: BisyncOptions) -> None:
     if options.dry_run or options.verbose:
         _print_actions(plan)
     elif plan.actions:
-        print(
-            f"Sync plan: {_effects(plan, sizes=True)} conflicts={len(plan.conflicts)} skipped={len(plan.skipped)}"
-        )
+        print(f"Sync plan: {_format_counts(plan, sizes=True)}")
     for conflict in plan.conflicts:
         print(
             f"Conflict {conflict.path!r}: local={conflict.local}; cloud={conflict.cloud}"
@@ -449,26 +447,29 @@ def _confirm_deletions(actions: list[Action], *, force: bool) -> bool:
         return False
 
 
-def _effects(plan: SyncPlan, *, sizes: bool) -> str:
+def _format_counts(plan: SyncPlan, *, sizes: bool) -> str:
     counts = Counter(map(_action_label, plan.actions))
     suffix: dict[str, str] = {}
     if sizes:
-        for kind in ("Upload", "Download"):
-            amounts = [a.copy_bytes for a in plan.actions if _action_label(a) == kind]
+        for target, kind in (("cloud", "Upload"), ("local", "Download")):
+            amounts = [
+                a.copy_bytes
+                for a in plan.actions
+                if a.kind == "copy" and a.target == target
+            ]
             known = [n for n in amounts if n is not None]
             if known:
                 extra = " + unknown" if len(known) < len(amounts) else ""
                 suffix[kind] = f" ({sum(known):,} bytes{extra})"
-    return " ".join(
+    effects = " ".join(
         f"{kind.lower()}={counts[kind]}{suffix.get(kind, '')}"
         for kind in ("Move", "Mkdir", "Upload", "Download", "Mtime", "Delete")
     )
+    return f"{effects} conflicts={len(plan.conflicts)} skipped={len(plan.skipped)}"
 
 
 def _print_summary(plan: SyncPlan, *, declined: int) -> None:
-    print(
-        f"Summary: {_effects(plan, sizes=False)} conflicts={len(plan.conflicts)} skipped={len(plan.skipped)} declined={declined}"
-    )
+    print(f"Summary: {_format_counts(plan, sizes=False)} declined={declined}")
 
 
 def run_bisync(
@@ -476,8 +477,12 @@ def run_bisync(
 ) -> int:
     """Scan and synchronize the selected PATH for validated roots with eligible Drive access.
 
-    The caller holds the bisync lock in options.state_dir. Print the plan and
-    return 0 or 3 (unresolved conflicts or declined deletions).
+    The caller holds the bisync lock in options.state_dir. Print action counts
+    to stdout before applying changes, or list actions for dry_run or verbose.
+    Each transfer announces its direction on stdout. With both output streams
+    on terminals, rclone displays live progress; otherwise it logs periodic
+    NOTICE statistics to stderr under default logging settings.
+    Return 0 or 3 (unresolved conflicts or declined deletions).
     Filesystem, Drive, rclone or state failures raise for the CLI to report.
     """
     try:

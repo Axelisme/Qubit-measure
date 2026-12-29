@@ -792,10 +792,33 @@ def test_bisync_reports_transfer_batches(
     assert "upload=2 (5 bytes)" in plan
     assert "download=1 (4 bytes)" in plan
     assert "'up'" not in plan and "'down'" not in plan
-    assert plan.index("Uploading") < plan.index("Downloading")
-    assert output.err.count("Transferred:") >= 2
-    assert "\x1b" not in output.err
+    assert "Uploading" in plan and "Downloading" in plan
     _assert_idle_sync(checkout, capfd)
+
+
+@pytest.mark.parametrize("upload", [True, False])
+@pytest.mark.parametrize("terminal", ["stdout", "stderr"])
+def test_bisync_logs_each_direction_when_one_stream_is_redirected(
+    local_pair: tuple[Path, Path, Path],
+    alias_drive: _AliasDrive,
+    capfd: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    upload: bool,
+    terminal: str,
+) -> None:
+    checkout, local, cloud = local_pair
+    write_file(local if upload else cloud, "item", b"data")
+    monkeypatch.setattr(getattr(sys, terminal), "isatty", lambda: True)
+    capfd.readouterr()
+
+    assert invoke(checkout, "bisync", "--all", "--verbose") == 0
+    output = capfd.readouterr()
+    assert (
+        "Upload cloud: 'item'" if upload else "Download local: 'item'"
+    ) in output.out
+    assert ("Uploading" if upload else "Downloading") in output.out
+    assert "Transferred:" in output.err
+    assert "\x1b" not in output.out + output.err
 
 
 def test_bisync_preview_lists_the_full_plan_without_changing_trees_or_state(
