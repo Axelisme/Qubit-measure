@@ -109,7 +109,7 @@ def echo_spec() -> GroupedAxesSpec[_EchoResult, _EchoCfg]:
             ),
             VariableSpec(
                 "iq_moments",
-                (VariableAxisSpec(label="Moment", unit="", generated="arange"), time),
+                (VariableAxisSpec.generated_arange(label="Moment", unit=""), time),
                 VariableZSpec("iq_moments", label="Moments", unit="a.u."),
                 required=False,
             ),
@@ -148,6 +148,23 @@ def test_declared_historical_echo_schema_reads_unmarked_log_with_native_moments(
     assert [item.variable for item in declaration.schemas] == ["data"]
     loaded, _ = load_legacy_labber_payload(source, schema=declaration.schemas)
     np.testing.assert_array_equal(loaded.vars["data"].values, [1 + 2j, 3 + 4j])
+
+
+def test_import_keeps_fractional_index_axis_for_validation(
+    tmp_path: Path, echo_spec: GroupedAxesSpec[_EchoResult, _EchoCfg]
+) -> None:
+    moments = declare_migration_experiment(echo_spec).schemas[1]
+    source = tmp_path / "moments.hdf5"
+    indices = np.array([0.4, 1.4, 2.4])
+    LabberData(
+        ("Moments", "a.u.", np.ones((2, 3))),
+        [("Moment", "", indices), ("Time", "s", np.array([0.0, 1e-6]))],
+    ).save(str(source))
+
+    loaded, _ = load_legacy_labber_payload(source, schema=(moments,))
+
+    axes = {axis.name: axis.values for axis in loaded.vars["iq_moments"].axes}
+    np.testing.assert_array_equal(axes["Moment"], indices)
 
 
 def test_unmarked_file_does_not_guess_multiple_variable_identities(

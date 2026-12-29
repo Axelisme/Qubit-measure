@@ -226,8 +226,8 @@ CKP 和 GE 的準備順序都由 `Dim` 標籤指定。GE raw IQ shape 為 `(2, N
 | MIST power_freq | `(Ngain, Nfreq, 3)` | gains、freqs |
 | Singleshot ac_stark | `(Ngain, Nfreq, 類別數)` | gains、freqs |
 | Singleshot reset_check | `(Ngain, 3, 類別數)` | gains、reset branch |
-| Singleshot t1／t1_tone | `(Nt, 2, 類別數)` | lengths、initial_states |
-| Singleshot t1_tone_sweep | `(Nx, 2, Nt, 3)` | xs、initial_states、lengths |
+| Singleshot t1／t1_tone | `(Nt, 2, 類別數)` | lengths、不打／打 π |
+| Singleshot t1_tone_sweep | `(Nx, 2, Nt, 3)` | xs、不打／打 π、lengths |
 
 按類別數存欄位的實驗不讀缺少類別名稱的舊檔，也不提供轉換 adapter。
 `cfg_schema_version` 只標記 cfg 契約，不當作 Result 資料版本。

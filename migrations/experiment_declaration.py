@@ -62,9 +62,8 @@ def _legacy_schema(
             LegacyAxisSchema(
                 name=axis.label,
                 unit=axis.unit,
-                dtype=np.dtype(axis.dtype)
-                if axis.generated == "arange"
-                else (np.empty(0, dtype=axis.dtype) * axis.scale).dtype,
+                # Integer axes stay float here so the reader can reject fractions.
+                dtype=(np.empty(0, dtype=axis.dtype) * axis.scale).dtype,
             )
             for axis in axes
         ),

@@ -35,9 +35,9 @@
 | `jpa/check` | `JPA Output` | Off、On |
 | `jpa/auto_optimize` | `Iteration` | 純索引，無標籤 |
 
-早期的開發版檔案仍有這些 dataset，沒有對應的標籤。現行程式讀得到量測陣列，但不讀也不核對多出的 dataset，只核對固定維度的長度。要確認順序，請直接看檔案裡的 dataset。
+早期的開發版檔案仍有這些 dataset，沒有對應的標籤。現行程式仍讀得到量測陣列。它只核對長度：固定維度要有宣告的格數，多出的 dataset 要和同名維度等長。它不核對多出的 dataset 內容，也不放進 Result。要確認順序，請直接看檔案裡的 dataset。
 
-Labber 匯出的通道、數字軸和單位不變。匯出時才產生這些軸。[離線遷移](../../migrations/README.md)讀舊檔時仍核對索引軸是 0 到 N−1。
+Labber 匯出的通道、數字軸和單位不變。匯出時才產生這些軸。[離線遷移](../../migrations/README.md)讀舊檔時要求索引軸是 0 到 N−1，否則拒讀。Single-shot GE、Rabi、Check 和 JPA Check 原本只要求整數。
 
 `twotone/ge/rb` 的 `Arm (0=reference, 1=interleaved)` 和三個 ZigZag 的 `Times` 仍是座標 dataset。前者依當次設定有一或兩支，後者是實際掃描的重複次數。
 
